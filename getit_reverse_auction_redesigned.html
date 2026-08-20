@@ -3995,10 +3995,10 @@ svg { display: block; }
             <!-- 2. Kream Transaction Summary Dashboard (구매 내역 / 판매 내역) -->
             <div class="kream-trade-section">
               <!-- Purchase History Summary Section -->
-              <div class="kream-section-block">
+              <div class="kream-section-block" data-go="purchase-history" style="cursor:pointer;">
                 <div class="kream-section-head">
                   <strong>구매 내역</strong>
-                  <em data-go="escrow" style="cursor:pointer;">전체 2건 ›</em>
+                  <em style="color:var(--muted);">전체 2건 ›</em>
                 </div>
                 <div class="kream-trade-grid-box">
                   <div class="kream-trade-step">
@@ -4017,10 +4017,10 @@ svg { display: block; }
               </div>
 
               <!-- Complete Sale History (Reverse Auction & General C2C) -->
-              <div class="kream-section-block">
+              <div class="kream-section-block" data-go="sales-history" style="cursor:pointer;">
                 <div class="kream-section-head">
                   <strong>판매 내역</strong>
-                  <em data-go="sell-create" style="cursor:pointer;">+ 판매/역경매 등록 ›</em>
+                  <em style="color:var(--muted);">전체 3건 ›</em>
                 </div>
                 <div class="kream-trade-grid-box">
                   <div class="kream-trade-step highlight">
@@ -4096,6 +4096,132 @@ svg { display: block; }
           </div>
         </div>
         <div class="nav">NAV</div>
+      </section>
+
+      <!-- PURCHASE HISTORY SCREEN -->
+      <section class="screen" data-screen="purchase-history">
+        <div class="header">
+          <button class="icon" data-back><svg><use href="#left"></use></svg></button>
+          <div class="header-title" style="flex:1;text-align:center;">구매 내역 (2)</div>
+          <span></span>
+        </div>
+
+        <div class="scroll">
+          <div class="kream-segment-tab" style="margin:16px 20px 12px;">
+            <button class="kream-tab-btn active">전체 (2)</button>
+            <button class="kream-tab-btn">입찰 중 (1)</button>
+            <button class="kream-tab-btn">진행 중 (1)</button>
+            <button class="kream-tab-btn">종료 (0)</button>
+          </div>
+
+          <div class="seller-wrap" style="padding-top:4px;">
+            <!-- Purchase 1 -->
+            <div class="kream-deal-card" data-go="escrow">
+              <div class="thumb-box"><img src="assets/airpods-hero.webp" alt="에어팟"></div>
+              <div class="kream-card-main">
+                <div class="kream-badge-row">
+                  <span class="badge-safe"><svg><use href="#shield"></use></svg>GETIT 페이 보관</span>
+                  <span style="font-size:11px;color:var(--green-deep);font-weight:700;">배송 중</span>
+                </div>
+                <h3>AirPods Max USB-C 미드나이트</h3>
+                <div class="kream-price-row">
+                  <strong class="cur-p">383,000원</strong>
+                  <span style="font-size:11px;color:var(--muted);">구매확정 대기</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Purchase 2 -->
+            <div class="kream-deal-card" data-go="agent-active">
+              <div class="thumb-box"><img src="assets/camera.webp" alt="카메라"></div>
+              <div class="kream-card-main">
+                <div class="kream-badge-row">
+                  <span class="badge"><svg><use href="#shield"></use></svg>AI 에이전트 결제대기</span>
+                  <span style="font-size:11px;color:var(--muted);">입찰 중</span>
+                </div>
+                <h3>Sony A7C II 번들킷</h3>
+                <div class="kream-price-row">
+                  <strong class="cur-p">1,453,000원</strong>
+                  <span style="font-size:11px;color:var(--muted);">자동구매 감시 중</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SALES HISTORY SCREEN -->
+      <section class="screen" data-screen="sales-history">
+        <div class="header">
+          <button class="icon" data-back><svg><use href="#left"></use></svg></button>
+          <div class="header-title" style="flex:1;text-align:center;">판매 내역 (3)</div>
+          <button class="mini-link" data-go="sell-create" style="font-size:12px;font-weight:700;color:var(--green-deep);">+ 등록</button>
+        </div>
+
+        <div class="scroll">
+          <div class="kream-segment-tab" style="margin:16px 20px 12px;">
+            <button class="kream-tab-btn active">전체 (3)</button>
+            <button class="kream-tab-btn">역경매 진행 (2)</button>
+            <button class="kream-tab-btn">일반 판매 (1)</button>
+            <button class="kream-tab-btn">판매 완료 (1)</button>
+          </div>
+
+          <div class="seller-wrap" style="padding-top:4px;">
+            <!-- Sale 1 -->
+            <div class="kream-deal-card" data-go="reverse-detail">
+              <div class="thumb-box"><img src="assets/airpods-thumb.webp" alt="에어팟"></div>
+              <div class="kream-card-main">
+                <div class="kream-badge-row">
+                  <span class="badge-auction"><svg><use href="#clock"></use></svg>실시간 인하 중</span>
+                  <span style="font-size:11px;color:var(--muted);">19시간 남음</span>
+                </div>
+                <h3>AirPods Max USB-C 미드나이트</h3>
+                <div class="kream-price-row">
+                  <div>
+                    <span style="font-size:11px;color:var(--muted);display:block;">현재가</span>
+                    <strong class="cur-p">425,000원</strong>
+                  </div>
+                  <span class="next-p">↓ 42분 후 420,000원</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Sale 2 -->
+            <div class="kream-deal-card" data-go="reverse-detail">
+              <div class="thumb-box"><img src="assets/camera.webp" alt="카메라"></div>
+              <div class="kream-card-main">
+                <div class="kream-badge-row">
+                  <span class="badge-auction"><svg><use href="#clock"></use></svg>실시간 인하 중</span>
+                  <span style="font-size:11px;color:var(--muted);">11시간 남음</span>
+                </div>
+                <h3>Sony A7C II 바디 실버</h3>
+                <div class="kream-price-row">
+                  <div>
+                    <span style="font-size:11px;color:var(--muted);display:block;">현재가</span>
+                    <strong class="cur-p">1,480,000원</strong>
+                  </div>
+                  <span class="next-p">↓ 15분 후 1,470,000원</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Sale 3 -->
+            <div class="kream-deal-card">
+              <div class="thumb-box"><img src="assets/shoes.webp" alt="닌텐도"></div>
+              <div class="kream-card-main">
+                <div class="kream-badge-row">
+                  <span class="badge-safe"><svg><use href="#shield"></use></svg>일반 판매</span>
+                  <span style="font-size:11px;color:var(--muted);">판매 중</span>
+                </div>
+                <h3>닌텐도 스위치 OLED 화이트</h3>
+                <div class="kream-price-row">
+                  <strong class="cur-p">280,000원</strong>
+                  <span style="font-size:11px;color:var(--muted);">서울 강남구</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       </section>
 
       <!-- WISHLIST (관심 중고 매물 목록) SCREEN -->
