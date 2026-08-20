@@ -4707,7 +4707,7 @@ function navMarkup(active) {
           <button data-go="search" class="${active==='search'?'active':''}"><svg><use href="#search"></use></svg>검색</button>
           <button data-go="agent-home" class="${active==='agent'?'active':''}"><span class="agent-mark">G</span>에이전트</button>
           <button data-go="chat-list" class="${active==='chat'?'active':''}"><svg><use href="#message"></use></svg>채팅</button>
-          <button data-go="seller-auction" class="${active==='my'?'active':''}"><svg><use href="#user"></use></svg>나의 GETIT</button>`;
+          <button data-go="seller-auction" class="${active==='my'?'active':''}"><svg><use href="#user"></use></svg>MY</button>`;
 }
 
 function updateNavActive(screenName) {
@@ -4715,9 +4715,9 @@ function updateNavActive(screenName) {
     const parent = n.closest('.screen')?.dataset.screen || screenName;
     const activeTab = (parent === 'home') ? 'home' :
                       (parent === 'search') ? 'search' :
-                      (parent === 'agent-home' || parent === 'agent-review' || parent === 'agent-active' || parent === 'agent-match') ? 'agent' :
+                      (parent === 'agent-home' || parent === 'agent-review' || parent === 'agent-active' || parent === 'agent-match' || parent === 'agent-chat-new' || parent === 'agent-form-create') ? 'agent' :
                       (parent === 'chat-list' || parent === 'chat-room' || parent === 'agent-chat') ? 'chat' :
-                      (parent === 'seller-auction' || parent === 'trade' || parent === 'wishlist') ? 'my' : '';
+                      (parent === 'seller-auction' || parent === 'trade' || parent === 'wishlist' || parent === 'purchase-history' || parent === 'sales-history' || parent === 'profile-edit' || parent === 'recent-viewed' || parent === 'reviews-list' || parent === 'address-manage' || parent === 'payment-methods' || parent === 'notification-settings' || parent === 'support-center') ? 'my' : '';
     n.innerHTML = navMarkup(activeTab);
   });
 }
@@ -4736,6 +4736,13 @@ function show(name, opt = { push: true }) {
 }
 
 document.addEventListener('click', e => {
+  const lineTab = e.target.closest('.kream-line-btn');
+  if (lineTab) {
+    lineTab.parentElement.querySelectorAll('.kream-line-btn').forEach(b => b.classList.remove('active'));
+    lineTab.classList.add('active');
+    return;
+  }
+
   const wPill = e.target.closest('[data-wish-filter]');
   if (wPill) {
     wPill.parentElement.querySelectorAll('[data-wish-filter]').forEach(b => b.classList.remove('active'));
@@ -4755,14 +4762,6 @@ document.addEventListener('click', e => {
   if (kTab) {
     kTab.parentElement.querySelectorAll('.kream-tab-btn').forEach(b => b.classList.remove('active'));
     kTab.classList.add('active');
-    const id = kTab.id;
-    const vRev = document.getElementById('viewReverse');
-    const vDeals = document.getElementById('viewDeals');
-    const vSvc = document.getElementById('viewServices');
-    
-    if (vRev) vRev.style.display = (id === 'tabReverse') ? 'block' : 'none';
-    if (vDeals) vDeals.style.display = (id === 'tabDeals') ? 'block' : 'none';
-    if (vSvc) vSvc.style.display = (id === 'tabServices') ? 'block' : 'none';
     return;
   }
   
@@ -4853,29 +4852,30 @@ function setEscrow(productAmount) {
 
 renderAuctionState();
 
-document.getElementById('publishReverse').onclick = () => { pop('역경매를 시작했어요'); setTimeout(() => show('seller-auction'), 650); };
-document.getElementById('buyReverse').onclick = () => { setEscrow(auctionState.currentPrice); pop(money(auctionState.currentPrice) + ' 안전결제가 완료됐어요'); setTimeout(() => show('escrow'), 650); };
-document.getElementById('startReverseAgent').onclick = () => { pop('목표가 자동구매를 시작했어요'); };
-document.getElementById('stopReverseAgent').onclick = () => { pop('자동구매를 해제했어요'); setTimeout(() => show('reverse-detail'), 650); };
-document.getElementById('confirmEscrow').onclick = () => {
+document.getElementById('publishReverse')?.addEventListener('click', () => { pop('역경매를 시작했어요'); setTimeout(() => show('seller-auction'), 650); });
+document.getElementById('buyReverse')?.addEventListener('click', () => { setEscrow(auctionState.currentPrice); pop(money(auctionState.currentPrice) + ' 안전결제가 완료됐어요'); setTimeout(() => show('escrow'), 650); });
+document.getElementById('startReverseAgent')?.addEventListener('click', () => { pop('목표가 자동구매를 시작했어요'); });
+document.getElementById('stopReverseAgent')?.addEventListener('click', () => { pop('자동구매를 해제했어요'); setTimeout(() => show('reverse-detail'), 650); });
+document.getElementById('confirmEscrow')?.addEventListener('click', () => {
   setText('escrowStatus', '구매확정 · 판매자 정산이 시작됐어요');
   setText('holdingState', '보관 해제');
   setText('settlementState', '정산 진행');
   document.getElementById('settlementStep')?.classList.add('done');
   const btn = document.getElementById('confirmEscrow');
-  btn.textContent = '구매확정 완료';
-  btn.disabled = true;
-  btn.classList.add('done');
+  if (btn) {
+    btn.textContent = '구매확정 완료';
+    btn.disabled = true;
+    btn.classList.add('done');
+  }
   pop('구매확정이 완료됐어요');
-};
-document.getElementById('submitDispute').onclick = () => {
+});
+document.getElementById('submitDispute')?.addEventListener('click', () => {
   setText('escrowStatus', '문제 신고 접수 · 판매자 정산 보류 중');
   setText('holdingState', '보관 유지');
   setText('settlementState', '정산 보류');
   pop('문제 신고를 접수했어요');
   setTimeout(() => show('escrow'), 650);
-};
-document.getElementById('endAuction').onclick = () => { pop('역경매 조기 종료 요청을 반영했어요'); };
+});
 </script>
 </body>
 </html>
