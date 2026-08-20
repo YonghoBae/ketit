@@ -3168,11 +3168,11 @@ svg { display: block; }
             <h1>AI 구매 에이전트</h1>
             
             <div class="agent-start">
-              <button class="primary" data-go="agent-chat">
+              <button class="primary" data-go="agent-chat-new">
                 <svg><use href="#message"></use></svg>
                 <strong>AI 대화로 생성</strong>
               </button>
-              <button data-go="agent-review">
+              <button data-go="agent-form-create">
                 <svg><use href="#sliders"></use></svg>
                 <strong>조건 직접 설정</strong>
               </button>
@@ -3330,6 +3330,88 @@ svg { display: block; }
         <div class="chat-compose">
           <div class="chat-input">추가 조건을 입력해보세요</div>
           <button class="send"><svg><use href="#arrow-up"></use></svg></button>
+        </div>
+      </section>
+
+      <!-- AGENT CHAT NEW (새 에이전트 대화 생성) -->
+      <section class="screen chat-screen" data-screen="agent-chat-new">
+        <div class="backbar chat-head">
+          <button class="icon" data-back><svg><use href="#left"></use></svg></button>
+          <strong>새 구매 에이전트 생성</strong>
+          <span></span>
+        </div>
+        <div class="scroll">
+          <div class="chat-body" id="agentChatNewBody">
+            <div class="bubble bot">
+              안녕하세요! GETIT AI 구매 에이전트입니다. 🤖<br><br>
+              어떤 중고 상품을 구매하고 싶으신가요? 희망 상품명, 목표 가격, 상태 조건을 편하게 입력해 주세요!
+            </div>
+            <div class="quick">
+              <button class="quick-agent-btn" data-go="agent-review">에어팟 맥스 40만 원 이하</button>
+              <button class="quick-agent-btn" data-go="agent-review">맥북 프로 250만 원 이하</button>
+              <button class="quick-agent-btn" data-go="agent-review">소니 A7C II 145만 원 이하</button>
+            </div>
+          </div>
+        </div>
+        <div class="chat-compose">
+          <div class="chat-input" contenteditable="true" style="flex:1;background:var(--soft);border:1px solid var(--line);border-radius:999px;padding:10px 16px;font-size:13px;outline:none;color:var(--ink);">원하는 중고 상품과 목표 가격을 입력해보세요</div>
+          <button class="send" data-go="agent-review"><svg><use href="#arrow-up"></use></svg></button>
+        </div>
+      </section>
+
+      <!-- AGENT FORM CREATE (조건 직접 설정 폼) -->
+      <section class="screen" data-screen="agent-form-create">
+        <div class="backbar">
+          <button class="icon" data-back><svg><use href="#left"></use></svg></button>
+          <strong>에이전트 조건 직접 설정</strong>
+          <span></span>
+        </div>
+        <div class="scroll">
+          <div class="review" style="padding:16px;">
+            <div class="review-intro" style="margin-bottom:16px;">
+              <strong>구매하고 싶은 상품의 조건과 한도를 직접 입력하세요</strong>
+              <p>설정한 모든 조건을 만족하는 매물이 등록되면 에이전트가 자동 탐지해요.</p>
+            </div>
+
+            <div class="form-card" style="padding:16px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-md);margin-bottom:16px;">
+              <div style="margin-bottom:14px;">
+                <label style="font-size:11.5px;font-weight:700;color:var(--muted);display:block;margin-bottom:6px;">구매 희망 상품명</label>
+                <input type="text" value="AirPods Max USB-C" placeholder="예: 에어팟 맥스, 소니 A7C II" style="width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--line);border-radius:var(--radius-sm);font-size:13px;font-weight:700;color:var(--ink);">
+              </div>
+
+              <div style="margin-bottom:14px;">
+                <label style="font-size:11.5px;font-weight:700;color:var(--muted);display:block;margin-bottom:6px;">목표 희망 가격 (원)</label>
+                <input type="text" value="400,000원" placeholder="예: 400,000원" style="width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--line);border-radius:var(--radius-sm);font-size:14px;font-weight:900;color:var(--green-deep);">
+              </div>
+
+              <div style="margin-bottom:14px;">
+                <label style="font-size:11.5px;font-weight:700;color:var(--muted);display:block;margin-bottom:6px;">희망 상품 상태</label>
+                <div style="display:flex;gap:6px;">
+                  <button class="kream-tab-btn active" style="border:1px solid var(--line);">A급 이상</button>
+                  <button class="kream-tab-btn" style="border:1px solid var(--line);">S급(미개봉)</button>
+                  <button class="kream-tab-btn" style="border:1px solid var(--line);">전체</button>
+                </div>
+              </div>
+
+              <div>
+                <label style="font-size:11.5px;font-weight:700;color:var(--muted);display:block;margin-bottom:6px;">판매자 신뢰 조건</label>
+                <input type="text" value="본인인증 완료 · 거래 5회 이상" style="width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--line);border-radius:var(--radius-sm);font-size:12px;color:var(--ink);background:var(--soft);" readonly>
+              </div>
+            </div>
+
+            <div class="authority" style="margin-bottom:16px;">
+              <h3>구매 및 결제 방식</h3>
+              <div class="authority-option selected">
+                <span class="radio"></span>
+                <div>
+                  <strong>조건 충족 시 GETIT 페이 자동 결제</strong>
+                  <span style="font-size:10.5px;color:var(--muted);display:block;margin-top:2px;">설정한 조건에 100% 부합하는 즉시 결제 승인</span>
+                </div>
+              </div>
+            </div>
+
+            <button class="review-cta" data-go="agent-active">이 조건으로 에이전트 시작하기</button>
+          </div>
         </div>
       </section>
 
