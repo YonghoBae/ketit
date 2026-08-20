@@ -3976,6 +3976,19 @@ svg { display: block; }
               </div>
             </div>
 
+            <!-- Asset & Pay Money Quick View Banner -->
+            <div style="background:var(--soft);border:1px solid var(--line-subtle);border-radius:var(--radius-md);padding:14px 16px;margin:16px 0;display:flex;align-items:center;justify-content:space-between;">
+              <div>
+                <span style="font-size:11px;color:var(--muted);font-weight:600;display:block;">GETIT 페이 보유 잔액</span>
+                <strong style="font-size:18px;font-weight:900;color:var(--ink);font-variant-numeric:tabular-nums;">383,000원</strong>
+                <span style="font-size:11px;color:var(--muted);margin-top:2px;display:block;">포인트 2,500 P · 할인쿠폰 1장</span>
+              </div>
+              <div style="display:flex;gap:6px;">
+                <button style="padding:6px 12px;background:var(--surface);border:1px solid var(--line);border-radius:999px;font-size:11.5px;font-weight:700;" data-go="escrow">충전</button>
+                <button style="padding:6px 12px;background:var(--surface);border:1px solid var(--line);border-radius:999px;font-size:11.5px;font-weight:700;" data-go="escrow">환급</button>
+              </div>
+            </div>
+
             <!-- 2. Kream Transaction Summary Dashboard (구매 내역 / 판매 내역) -->
             <div class="kream-trade-section">
               <!-- Purchase History Summary Section -->
@@ -4023,7 +4036,7 @@ svg { display: block; }
               </div>
             </div>
 
-            <!-- 3. Kream Activity & Asset Shortcuts (Cleaned of Bottom Nav Duplicates) -->
+            <!-- 3. Kream Activity & Asset Shortcuts -->
             <div class="kream-menu-group">
               <div class="kream-menu-title">나의 거래 & 자산 관리</div>
               <div class="kream-menu-item" data-go="wishlist">
@@ -4034,9 +4047,26 @@ svg { display: block; }
                 <span>GETIT 페이 보관 자산</span>
                 <em>383,000원 (국민은행 4821) ›</em>
               </div>
+              <div class="kream-menu-item" data-go="detail">
+                <span>최근 본 중고 매물</span>
+                <em>4개 매물 ›</em>
+              </div>
             </div>
 
-            <!-- 4. Kream Settings & Info Group -->
+            <!-- 4. Community Trust & Manner Rating -->
+            <div class="kream-menu-group">
+              <div class="kream-menu-title">매너 평가 및 거래 후기</div>
+              <div class="kream-menu-item">
+                <span>매너 온도</span>
+                <em style="color:var(--green-deep);font-weight:700;">42.1°C (따뜻한 매너) ›</em>
+              </div>
+              <div class="kream-menu-item">
+                <span>받은 거래 후기</span>
+                <em>12개 후기 보기 ›</em>
+              </div>
+            </div>
+
+            <!-- 5. Kream Settings & Info Group -->
             <div class="kream-menu-group">
               <div class="kream-menu-title">내 정보 & 설정</div>
               <div class="kream-menu-item">
@@ -4048,8 +4078,16 @@ svg { display: block; }
                 <em>국민 4821 / 현대 4921 ›</em>
               </div>
               <div class="kream-menu-item">
+                <span>알림 설정</span>
+                <em>키워드·인하·결제 ON ›</em>
+              </div>
+              <div class="kream-menu-item">
                 <span>고객센터 & 공지사항</span>
                 <em>1:1 문의 ›</em>
+              </div>
+              <div class="kream-menu-item">
+                <span style="color:var(--muted);">로그아웃</span>
+                <em>계정 관리 ›</em>
               </div>
             </div>
           </div>
