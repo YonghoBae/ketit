@@ -2347,52 +2347,55 @@ svg { display: block; }
   text-align: center;
 }
 
-/* History Screen High-Finish Segmented Tab Bar */
-.history-tab-bar {
+/* Kream Authentic Resale Line Tab Component (100% Monotone C2C) */
+.kream-line-tab {
   display: flex;
-  margin: 14px 20px 16px;
-  background: var(--soft);
-  padding: 3px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--line-subtle);
-  gap: 2px;
+  margin: 0 20px 14px;
+  border-bottom: 1px solid var(--line);
 }
 
-.history-tab-btn {
+.kream-line-btn {
   flex: 1;
-  height: 38px;
+  height: 44px;
   border: 0;
   background: transparent;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  font-size: 12px;
-  font-weight: 700;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
   color: var(--muted);
-  border-radius: var(--radius-sm);
+  position: relative;
   cursor: pointer;
-  transition: all 0.15s ease;
-  padding: 0 4px;
+  padding: 0;
+  transition: color 0.15s ease;
 }
 
-.history-tab-btn .tab-count {
-  font-size: 11px;
-  font-weight: 900;
-  font-variant-numeric: tabular-nums;
-  opacity: 0.6;
-}
-
-.history-tab-btn.active {
-  background: var(--surface);
-  color: var(--ink);
+.kream-line-btn .tab-count {
+  font-size: 12px;
   font-weight: 800;
-  box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
 }
 
-.history-tab-btn.active .tab-count {
-  color: var(--green-deep);
-  opacity: 1;
+.kream-line-btn.active {
+  color: var(--ink);
+  font-weight: 900;
+}
+
+.kream-line-btn.active .tab-count {
+  color: var(--ink);
+}
+
+.kream-line-btn.active::after {
+  content: "";
+  position: absolute;
+  bottom: -1px;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--ink);
 }
 
 .kream-trade-head {
@@ -4155,11 +4158,11 @@ svg { display: block; }
         </div>
 
         <div class="scroll">
-          <div class="history-tab-bar">
-            <button class="history-tab-btn active">전체 <span class="tab-count">2</span></button>
-            <button class="history-tab-btn">입찰 중 <span class="tab-count">1</span></button>
-            <button class="history-tab-btn">진행 중 <span class="tab-count">1</span></button>
-            <button class="history-tab-btn">종료 <span class="tab-count">0</span></button>
+          <div class="kream-line-tab">
+            <button class="kream-line-btn active">전체 <span class="tab-count">2</span></button>
+            <button class="kream-line-btn">입찰 중 <span class="tab-count">1</span></button>
+            <button class="kream-line-btn">진행 중 <span class="tab-count">1</span></button>
+            <button class="kream-line-btn">종료 <span class="tab-count">0</span></button>
           </div>
 
           <div class="seller-wrap" style="padding-top:4px;">
@@ -4207,11 +4210,11 @@ svg { display: block; }
         </div>
 
         <div class="scroll">
-          <div class="history-tab-bar">
-            <button class="history-tab-btn active">전체 <span class="tab-count">3</span></button>
-            <button class="history-tab-btn">역경매 <span class="tab-count">2</span></button>
-            <button class="history-tab-btn">일반판매 <span class="tab-count">1</span></button>
-            <button class="history-tab-btn">완료 <span class="tab-count">1</span></button>
+          <div class="kream-line-tab">
+            <button class="kream-line-btn active">전체 <span class="tab-count">3</span></button>
+            <button class="kream-line-btn">역경매 <span class="tab-count">2</span></button>
+            <button class="kream-line-btn">일반판매 <span class="tab-count">1</span></button>
+            <button class="kream-line-btn">완료 <span class="tab-count">1</span></button>
           </div>
 
           <div class="seller-wrap" style="padding-top:4px;">
@@ -4281,11 +4284,10 @@ svg { display: block; }
         </div>
 
         <div class="scroll">
-          <!-- Kream Style Segmented Switcher Tab Bar (100% Unified) -->
-          <div class="kream-segment-tab" style="margin:16px 20px 12px;">
-            <button class="kream-tab-btn active" data-wish-filter="all">전체 (5)</button>
-            <button class="kream-tab-btn" data-wish-filter="auction">역경매 (2)</button>
-            <button class="kream-tab-btn" data-wish-filter="general">일반 매물 (3)</button>
+          <div class="kream-line-tab" id="wishPillBar">
+            <button class="kream-line-btn active" data-wish-filter="all">전체 <span class="tab-count">5</span></button>
+            <button class="kream-line-btn" data-wish-filter="auction">역경매 <span class="tab-count">2</span></button>
+            <button class="kream-line-btn" data-wish-filter="general">일반 매물 <span class="tab-count">3</span></button>
           </div>
 
           <div class="seller-wrap" style="padding-top:4px;">
