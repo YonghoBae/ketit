@@ -4020,11 +4020,11 @@ svg { display: block; }
               <div class="kream-profile-info">
                 <div style="display:flex;align-items:center;gap:8px;">
                   <strong>제이엠</strong>
-                  <span style="background:#edf8f2;color:var(--green-deep);font-size:11px;font-weight:800;padding:2px 8px;border-radius:999px;border:1px solid rgba(14,166,104,0.2);">GETIT Lv.42</span>
+                  <span style="background:#edf8f2;color:var(--green-deep);font-size:11px;font-weight:800;padding:2px 8px;border-radius:999px;border:1px solid rgba(14,166,104,0.2);" data-go="reviews-list">GETIT Lv.42</span>
                 </div>
                 <span>jeim@getit.com · 본인인증 완료</span>
                 <div class="kream-profile-actions">
-                  <button>프로필 관리</button>
+                  <button data-go="profile-edit">프로필 관리</button>
                   <button data-go="wishlist">관심 상품 5</button>
                 </div>
               </div>
@@ -4101,7 +4101,7 @@ svg { display: block; }
                 <span>GETIT 페이 보관 자산</span>
                 <em>383,000원 (국민은행 4821) ›</em>
               </div>
-              <div class="kream-menu-item" data-go="detail">
+              <div class="kream-menu-item" data-go="recent-viewed">
                 <span>최근 본 중고 매물</span>
                 <em>4개 매물 ›</em>
               </div>
@@ -4110,11 +4110,11 @@ svg { display: block; }
             <!-- 4. Community Trust & Level Rating -->
             <div class="kream-menu-group">
               <div class="kream-menu-title">신뢰 등급 및 거래 후기</div>
-              <div class="kream-menu-item">
+              <div class="kream-menu-item" data-go="reviews-list">
                 <span>GETIT 레벨</span>
                 <em style="color:var(--green-deep);font-weight:700;">GETIT Lv.42 (클린 거래자) ›</em>
               </div>
-              <div class="kream-menu-item">
+              <div class="kream-menu-item" data-go="reviews-list">
                 <span>받은 거래 후기</span>
                 <em>12개 후기 보기 ›</em>
               </div>
@@ -4123,23 +4123,23 @@ svg { display: block; }
             <!-- 5. Kream Settings & Info Group -->
             <div class="kream-menu-group">
               <div class="kream-menu-title">내 정보 & 설정</div>
-              <div class="kream-menu-item">
+              <div class="kream-menu-item" data-go="address-manage">
                 <span>주소록 관리</span>
                 <em>서울 강남구 테헤란로 ›</em>
               </div>
-              <div class="kream-menu-item">
+              <div class="kream-menu-item" data-go="payment-methods">
                 <span>결제 정보 & 정산 계좌</span>
                 <em>국민 4821 / 현대 4921 ›</em>
               </div>
-              <div class="kream-menu-item">
+              <div class="kream-menu-item" data-go="notification-settings">
                 <span>알림 설정</span>
                 <em>키워드·인하·결제 ON ›</em>
               </div>
-              <div class="kream-menu-item">
+              <div class="kream-menu-item" data-go="support-center">
                 <span>고객센터 & 공지사항</span>
                 <em>1:1 문의 ›</em>
               </div>
-              <div class="kream-menu-item">
+              <div class="kream-menu-item" data-go="profile-edit">
                 <span style="color:var(--muted);">로그아웃</span>
                 <em>계정 관리 ›</em>
               </div>
@@ -4147,6 +4147,286 @@ svg { display: block; }
           </div>
         </div>
         <div class="nav">NAV</div>
+      </section>
+
+      <!-- RECENT VIEWED SCREEN -->
+      <section class="screen" data-screen="recent-viewed">
+        <div class="header">
+          <button class="icon" data-back><svg><use href="#left"></use></svg></button>
+          <div class="header-title" style="flex:1;text-align:center;">최근 본 중고 매물 (4)</div>
+          <button class="mini-link" style="font-size:12px;font-weight:700;color:var(--muted);">전체 삭제</button>
+        </div>
+        <div class="scroll">
+          <div class="seller-wrap" style="padding-top:16px;">
+            <div class="kream-deal-card" data-go="reverse-detail">
+              <div class="thumb-box"><img src="assets/airpods-thumb.webp" alt="에어팟"></div>
+              <div class="kream-card-main">
+                <div class="kream-badge-row">
+                  <span class="badge-auction"><svg><use href="#clock"></use></svg>실시간 인하 중</span>
+                  <button class="wish-heart-btn active"><svg><use href="#heart"></use></svg></button>
+                </div>
+                <h3>AirPods Max USB-C 미드나이트</h3>
+                <div class="kream-price-row">
+                  <strong class="cur-p">425,000원</strong>
+                  <span class="next-p">↓ 42분 후 420,000원</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="kream-deal-card" data-go="detail">
+              <div class="thumb-box"><img src="assets/camera.webp" alt="카메라"></div>
+              <div class="kream-card-main">
+                <div class="kream-badge-row">
+                  <span class="badge-safe"><svg><use href="#shield"></use></svg>GETIT 페이</span>
+                  <button class="wish-heart-btn active"><svg><use href="#heart"></use></svg></button>
+                </div>
+                <h3>Sony A7C II 바디 실버</h3>
+                <div class="kream-price-row">
+                  <strong class="cur-p">1,480,000원</strong>
+                  <span style="font-size:11px;color:var(--muted);">서울 강남구</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="kream-deal-card" data-go="detail">
+              <div class="thumb-box"><img src="assets/shoes.webp" alt="맥북"></div>
+              <div class="kream-card-main">
+                <div class="kream-badge-row">
+                  <span class="badge-safe"><svg><use href="#shield"></use></svg>GETIT 페이</span>
+                  <button class="wish-heart-btn"><svg><use href="#heart"></use></svg></button>
+                </div>
+                <h3>MacBook Pro 16 M3 Pro 실버</h3>
+                <div class="kream-price-row">
+                  <strong class="cur-p">2,650,000원</strong>
+                  <span style="font-size:11px;color:var(--muted);">서울 서초구</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="kream-deal-card" data-go="detail">
+              <div class="thumb-box"><img src="assets/airpods-hero.webp" alt="아이패드"></div>
+              <div class="kream-card-main">
+                <div class="kream-badge-row">
+                  <span class="badge-safe"><svg><use href="#shield"></use></svg>GETIT 페이</span>
+                  <button class="wish-heart-btn"><svg><use href="#heart"></use></svg></button>
+                </div>
+                <h3>iPad Pro 11 M2 128GB Wi-Fi</h3>
+                <div class="kream-price-row">
+                  <strong class="cur-p">890,000원</strong>
+                  <span style="font-size:11px;color:var(--muted);">경기 성남시</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- REVIEWS LIST SCREEN -->
+      <section class="screen" data-screen="reviews-list">
+        <div class="header">
+          <button class="icon" data-back><svg><use href="#left"></use></svg></button>
+          <div class="header-title" style="flex:1;text-align:center;">신뢰 등급 & 거래 후기</div>
+          <span></span>
+        </div>
+        <div class="scroll">
+          <div style="padding:16px 20px;">
+            <div style="background:var(--soft);border:1px solid var(--line-subtle);border-radius:var(--radius-md);padding:18px;text-align:center;margin-bottom:20px;">
+              <span style="font-size:11px;color:var(--muted);font-weight:700;display:block;">나의 GETIT 신뢰 등급</span>
+              <strong style="font-size:24px;font-weight:900;color:var(--green-deep);display:block;margin:6px 0 2px;">GETIT Lv.42</strong>
+              <span style="font-size:12px;font-weight:700;color:var(--ink);">클린 거래자 (상위 2% 매너)</span>
+              <p style="font-size:11px;color:var(--muted);margin:8px 0 0;">분쟁 0건 · 약속 준수율 100% · 정산 속도 0.1초</p>
+            </div>
+
+            <div style="font-size:14px;font-weight:800;color:var(--ink);margin-bottom:12px;">받은 거래 후기 (12건)</div>
+
+            <div style="border-bottom:1px solid var(--line-subtle);padding:12px 0;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                <strong style="font-size:13px;color:var(--ink);">민수 님</strong>
+                <time style="font-size:11px;color:var(--muted);">3일 전</time>
+              </div>
+              <p style="font-size:12px;color:var(--ink);line-height:1.4;margin:0;">"역경매로 좋은 가격에 에어팟 맥스 잘 구했습니다! 안전결제로 직거래했는데 상태 너무 좋네요."</p>
+              <span style="font-size:11px;color:var(--muted);margin-top:4px;display:block;">구매품목: AirPods Max USB-C</span>
+            </div>
+
+            <div style="border-bottom:1px solid var(--line-subtle);padding:12px 0;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                <strong style="font-size:13px;color:var(--ink);">카메라조아 님</strong>
+                <time style="font-size:11px;color:var(--muted);">1주일 전</time>
+              </div>
+              <p style="font-size:12px;color:var(--ink);line-height:1.4;margin:0;">"AI 에이전트 결제로 순식간에 거래 체결해주셔서 감사합니다. 우체국 택배 칼발송해드렸어요!"</p>
+              <span style="font-size:11px;color:var(--muted);margin-top:4px;display:block;">구매품목: Sony A7C II</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PROFILE EDIT SCREEN -->
+      <section class="screen" data-screen="profile-edit">
+        <div class="header">
+          <button class="icon" data-back><svg><use href="#left"></use></svg></button>
+          <div class="header-title" style="flex:1;text-align:center;">프로필 관리</div>
+          <button class="mini-link" style="font-size:12px;font-weight:700;color:var(--green-deep);" data-back>완료</button>
+        </div>
+        <div class="scroll">
+          <div style="padding:20px;">
+            <div style="display:flex;flex-direction:column;align-items:center;margin-bottom:24px;">
+              <div class="avatar" style="width:72px;height:72px;font-size:24px;margin-bottom:10px;">JM</div>
+              <button style="font-size:12px;font-weight:700;color:var(--green-deep);">프로필 사진 변경</button>
+            </div>
+
+            <div class="form-card" style="padding:16px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-md);">
+              <div style="margin-bottom:14px;">
+                <label style="font-size:11.5px;font-weight:700;color:var(--muted);display:block;margin-bottom:6px;">닉네임</label>
+                <input type="text" value="제이엠" style="width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--line);border-radius:var(--radius-sm);font-size:13px;font-weight:700;color:var(--ink);">
+              </div>
+
+              <div style="margin-bottom:14px;">
+                <label style="font-size:11.5px;font-weight:700;color:var(--muted);display:block;margin-bottom:6px;">이메일 계정</label>
+                <input type="text" value="jeim@getit.com" style="width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--line);border-radius:var(--radius-sm);font-size:13px;color:var(--muted);background:var(--soft);" readonly>
+              </div>
+
+              <div>
+                <label style="font-size:11.5px;font-weight:700;color:var(--muted);display:block;margin-bottom:6px;">본인인증 상태</label>
+                <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;background:var(--soft);border:1px solid var(--line);border-radius:var(--radius-sm);font-size:12px;font-weight:700;color:var(--green-deep);">
+                  <span>● PASS 본인인증 완료 (010-••••-4821)</span>
+                  <span style="color:var(--muted);font-weight:500;">재인증 ›</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ADDRESS MANAGE SCREEN -->
+      <section class="screen" data-screen="address-manage">
+        <div class="header">
+          <button class="icon" data-back><svg><use href="#left"></use></svg></button>
+          <div class="header-title" style="flex:1;text-align:center;">주소록 관리</div>
+          <button class="mini-link" style="font-size:12px;font-weight:700;color:var(--green-deep);">+ 추가</button>
+        </div>
+        <div class="scroll">
+          <div style="padding:16px 20px;">
+            <div style="background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-md);padding:16px;margin-bottom:12px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <strong style="font-size:13.5px;color:var(--ink);">우리집 (기본 배송지)</strong>
+                  <span style="background:#edf8f2;color:var(--green-deep);font-size:10px;font-weight:800;padding:2px 6px;border-radius:999px;">기본</span>
+                </div>
+                <button style="font-size:11.5px;font-weight:700;color:var(--muted);">수정</button>
+              </div>
+              <p style="font-size:12px;color:var(--ink);margin:4px 0 2px;line-height:1.4;">서울특별시 강남구 테헤란로 124 겟잇타워 8층 802호</p>
+              <span style="font-size:11px;color:var(--muted);">제이엠 · 010-4821-9981</span>
+            </div>
+
+            <div style="background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-md);padding:16px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                <strong style="font-size:13.5px;color:var(--ink);">회사 (직거래/택배 수령)</strong>
+                <button style="font-size:11.5px;font-weight:700;color:var(--muted);">수정</button>
+              </div>
+              <p style="font-size:12px;color:var(--ink);margin:4px 0 2px;line-height:1.4;">서울특별시 서초구 서초대로 396 강남빌딩 12층</p>
+              <span style="font-size:11px;color:var(--muted);">제이엠 · 010-4821-9981</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PAYMENT METHODS SCREEN -->
+      <section class="screen" data-screen="payment-methods">
+        <div class="header">
+          <button class="icon" data-back><svg><use href="#left"></use></svg></button>
+          <div class="header-title" style="flex:1;text-align:center;">결제 수단 & 정산 계좌</div>
+          <span></span>
+        </div>
+        <div class="scroll">
+          <div style="padding:16px 20px;">
+            <div style="font-size:13px;font-weight:800;color:var(--ink);margin-bottom:8px;">자동결제 수단 (안전결제용)</div>
+            <div style="background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-md);padding:16px;margin-bottom:20px;display:flex;justify-content:space-between;align-items:center;">
+              <div>
+                <strong style="font-size:13.5px;color:var(--ink);display:block;">현대카드 ZERO (주 결제카드)</strong>
+                <span style="font-size:11px;color:var(--muted);">•••• •••• •••• 4921 · 승인 1회 한도 300만원</span>
+              </div>
+              <span style="background:#edf8f2;color:var(--green-deep);font-size:10px;font-weight:800;padding:2px 8px;border-radius:999px;">기본</span>
+            </div>
+
+            <div style="font-size:13px;font-weight:800;color:var(--ink);margin-bottom:8px;">판매 정산 계좌</div>
+            <div style="background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-md);padding:16px;display:flex;justify-content:space-between;align-items:center;">
+              <div>
+                <strong style="font-size:13.5px;color:var(--ink);display:block;">KB국민은행</strong>
+                <span style="font-size:11px;color:var(--muted);">•••••••• 4821 (예금주: 제이엠)</span>
+              </div>
+              <span style="color:var(--green-deep);font-size:11px;font-weight:800;">● 인증 완료</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- NOTIFICATION SETTINGS SCREEN -->
+      <section class="screen" data-screen="notification-settings">
+        <div class="header">
+          <button class="icon" data-back><svg><use href="#left"></use></svg></button>
+          <div class="header-title" style="flex:1;text-align:center;">알림 설정</div>
+          <span></span>
+        </div>
+        <div class="scroll">
+          <div style="padding:16px 20px;">
+            <div class="kream-menu-group" style="margin-top:0;">
+              <div class="kream-menu-title">실시간 푸시 알림</div>
+              <div class="kream-menu-item">
+                <div>
+                  <strong style="font-size:13px;color:var(--ink);display:block;">AI 에이전트 결제/탐지 알림</strong>
+                  <span style="font-size:11px;color:var(--muted);">목표가 충족 및 자동 안전결제 즉시 알림</span>
+                </div>
+                <input type="checkbox" checked style="accent-color:var(--green-deep);transform:scale(1.3);">
+              </div>
+              <div class="kream-menu-item">
+                <div>
+                  <strong style="font-size:13px;color:var(--ink);display:block;">역경매 실시간 가격 인하 알림</strong>
+                  <span style="font-size:11px;color:var(--muted);">관심 역경매 매물의 시간별 가격 하강 알림</span>
+                </div>
+                <input type="checkbox" checked style="accent-color:var(--green-deep);transform:scale(1.3);">
+              </div>
+              <div class="kream-menu-item">
+                <div>
+                  <strong style="font-size:13px;color:var(--ink);display:block;">1:1 거래 채팅 알림</strong>
+                  <span style="font-size:11px;color:var(--muted);">구매자/판매자 채팅 메시지 및 직거래 요청</span>
+                </div>
+                <input type="checkbox" checked style="accent-color:var(--green-deep);transform:scale(1.3);">
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SUPPORT CENTER SCREEN -->
+      <section class="screen" data-screen="support-center">
+        <div class="header">
+          <button class="icon" data-back><svg><use href="#left"></use></svg></button>
+          <div class="header-title" style="flex:1;text-align:center;">고객센터 & 1:1 문의</div>
+          <span></span>
+        </div>
+        <div class="scroll">
+          <div style="padding:16px 20px;">
+            <div style="background:var(--soft);border:1px solid var(--line-subtle);border-radius:var(--radius-md);padding:16px;margin-bottom:20px;text-align:center;">
+              <strong style="font-size:15px;color:var(--ink);display:block;">GETIT 24시 고객 만족 센터</strong>
+              <p style="font-size:11.5px;color:var(--muted);margin:4px 0 12px;">안전결제 분쟁, 환불, 거래 지연 1:1 전담 문의</p>
+              <button class="primary-wide" style="height:38px;font-size:12.5px;" data-go="chat-room">1:1 고객센터 상담 시작</button>
+            </div>
+
+            <div style="font-size:13px;font-weight:800;color:var(--ink);margin-bottom:8px;">자주 묻는 질문 (FAQ)</div>
+            <div class="kream-menu-item">
+              <span>Q. 역경매 최저가 도달 후 유지는 어떻게 되나요?</span>
+              <em>자세히 ›</em>
+            </div>
+            <div class="kream-menu-item">
+              <span>Q. GETIT 페이 안전결제 환불 정책이 궁금해요.</span>
+              <em>자세히 ›</em>
+            </div>
+            <div class="kream-menu-item">
+              <span>Q. AI 에이전트 자동 결제 기준은 무엇인가요?</span>
+              <em>자세히 ›</em>
+            </div>
+          </div>
+        </div>
       </section>
 
       <!-- PURCHASE HISTORY SCREEN -->
