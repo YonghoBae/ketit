@@ -3193,7 +3193,10 @@ svg { display: block; }
                 <div>최대 결제<b>403,000원</b></div>
                 <div>최근 확인<b>3분 전</b></div>
               </div>
-              <button class="open" data-go="agent-active">진행 상태 보기</button>
+              <div style="display:flex;gap:8px;margin-top:12px;">
+                <button class="open" style="flex:1;" data-go="agent-active">진행 상태 보기</button>
+                <button class="open" style="flex:1;background:var(--soft);color:var(--ink);" data-go="agent-chat">AI 대화로 조건 수정</button>
+              </div>
             </div>
             
             <div class="agent-card">
@@ -3220,20 +3223,7 @@ svg { display: block; }
         </div>
         <div class="scroll">
           <div class="chat-list">
-            <!-- Pinned AI Agent Chat -->
-            <div class="chat-item" data-go="agent-chat">
-              <div class="chat-avatar ai-avatar">G</div>
-              <div class="chat-info">
-                <strong>GETIT 구매 에이전트 <span class="chat-badge">AI</span></strong>
-                <p>AirPods Max 조건 수집 완료 · 매물 감시 중</p>
-              </div>
-              <div class="chat-meta">
-                <time>방금</time>
-                <span class="unread-badge">N</span>
-              </div>
-            </div>
-            
-            <!-- User 1:1 Transaction Chats -->
+            <!-- User 1:1 Transaction Chats (Purified C2C Only) -->
             <div class="chat-item" data-go="chat-room">
               <div class="chat-avatar">JM</div>
               <div class="chat-info">
