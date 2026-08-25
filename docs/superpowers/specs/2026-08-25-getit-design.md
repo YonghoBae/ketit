@@ -3,7 +3,7 @@
 티켓 중고거래 플랫폼. 일반거래 · 더치옥션 · 조건 기반 자동결제 · 조건 검색 챗봇.
 
 - 작성일: 2026-08-25
-- 상태: **부분 확정** — 챗봇까지 확정, 3개 영역 미결정 (§13)
+- 상태: **부분 확정** — 일반거래까지 확정, 2개 영역 미결정 (§14)
 - 이 문서가 원본입니다. 기능 요구사항 정의서 · ERD · API 명세 · 시퀀스 다이어그램은 여기서 파생시킵니다.
 
 ---
@@ -339,12 +339,14 @@ performance_session   performance_id, starts_at                    ← 판매자
 listing               seller_id, session_id, type(NORMAL/DUTCH), quantity,
                       seat_type, seat_grade, floor, zone, row_no, entry_no,
                       seat_numbers(JSON), is_adjacent, delivery(JSON),
-                      price, face_value, status
+                      price, face_value, negotiable, status, reserved_buyer_id?, reserved_until?
 listing_dutch         start_price, floor_price, step_amount, step_interval_min, started_at
 order                 listing_id, buyer_id, agent_id?, price(스냅샷), status
 agent                 user_id, 조건(JSON 포함), locked_amount, status, created_at
-chat_room
-chat_message
+chat_room             listing_id, buyer_id, order_id?, seller_last_read_id, buyer_last_read_id
+chat_message          room_id, sender_id, type(TEXT/IMAGE), text?
+chat_message_image    message_id, file_path, original_name, mime_type, size
+price_offer           listing_id, room_id, buyer_id, offered_price, status, expires_at
 review                order_id, score → user.trust_score
 dispute               order_id, reason, description, status, resolution, resolved_by
 dispute_evidence      dispute_id, file_path, original_name, mime_type, size
@@ -468,10 +470,85 @@ LLM 출력은 허용된 필드·타입·enum만 통과시키며 SQL이나 실행
 
 ---
 
-## 13. 미결정 — 다음 세션에서 이어갈 것
+## 13. 일반거래 — 채팅과 가격제안
 
-1. **일반거래(1번 기능)** — 채팅·가격제안의 범위
-2. **수수료·정산 정책**
-3. **테스트 전략**
+### 13.1 채팅 범위
+
+채팅은 **일반매물의 구매 전 문의·협상**을 위한 1:1 채팅입니다. 구매 희망자가 시작하며 `매물 + 구매자`당 방 하나만 만듭니다. 구매가 체결된 방은 같은 참여자가 주문 채팅으로 계속 사용합니다. 낙찰받지 못한 다른 구매자의 방은 매물이 판매·취소되면 읽기 전용으로 바꿉니다.
+
+사용자가 보낼 수 있는 메시지는 텍스트와 이미지만입니다.
+
+- 이미지: 메시지당 최대 5장, 장당 최대 5MB
+- 형식: JPEG · PNG (WebP 제외)
+- 저장: 앱 서버 로컬 디스크, DB에는 파일 경로·원본명·MIME 타입·크기
+- 제외: 파일·음성·반응·답장·수정·삭제·입력 중 표시
+
+참여자별 `last_read_message_id`로 방 단위 안 읽은 수만 계산합니다. 메시지별 읽음 표시는 만들지 않습니다.
+
+이전 메시지 조회와 텍스트·이미지 전송은 REST, 새 메시지 알림은 WebSocket으로 처리합니다. 메시지를 MySQL에 먼저 커밋한 뒤 WebSocket으로 알립니다. 연결이 끊겨도 메시지는 유효하고, 재연결하면 REST로 마지막으로 읽은 메시지 이후를 조회해 누락분을 복구합니다.
+
+### 13.2 가격제안이 별도 기능인 이유
+
+일반매물의 공개가격을 특정 구매자와 합의한 가격으로 내리면 §2.2의 **매물 수정 시 에이전트 매칭**이 실행돼 협상 상대보다 선등록 에이전트가 먼저 체결될 수 있습니다.
+
+가격제안은 공개 `listing.price`를 바꾸지 않는 별도 `price_offer`입니다. 판매자가 수락해도 에이전트 매칭을 실행하지 않고, 해당 구매자에게만 제안가 결제 권한을 줍니다. 주문 체결 시 `order.price`에 제안 단가를 스냅샷합니다.
+
+### 13.3 제안 가능 여부와 금액
+
+판매자는 일반매물 등록 시 **가격제안 가능/불가**만 선택합니다. 최저 제안가는 따로 입력하지 않습니다. 가격제안 불가 매물은 채팅은 열 수 있지만 가격제안 버튼을 보여주지 않습니다.
+
+제안은 장당 단가이며 다음 조건을 모두 만족해야 합니다.
+
+```
+최소 제안 단가 = ceil(face_value × 10% / 1,000) × 1,000
+```
+
+- 티켓 장당 정가의 10% 이상
+- 현재 공개 단가 미만
+- 1,000원 단위
+
+예를 들어 정가가 132,000원이면 10%인 13,200원을 1,000원 단위로 올림해 최소 제안 단가는 14,000원입니다.
+
+### 13.4 제안 횟수와 상태
+
+- 구매자별·매물별 최대 3회
+- 동시에 활성화할 수 있는 `PENDING` 제안은 구매자당 하나
+- 거절·구매자 철회·수락 후 예약 만료도 3회 한도에 포함
+- 판매자 역제안 없음
+- 판매자는 여러 구매자의 `PENDING` 제안을 비교할 수 있지만 하나만 수락 가능
+- 하나를 수락하면 나머지 `PENDING` 제안은 모두 `REJECTED`
+- `PENDING`은 구매자가 철회할 수 있지만, `ACCEPTED` 이후에는 철회 불가
+
+```
+PENDING → ACCEPTED → PAID
+        → REJECTED
+        → WITHDRAWN
+ACCEPTED → EXPIRED
+```
+
+가격제안은 채팅방에서 카드 형태의 거래 이벤트로 표시하며 사용자가 보내는 채팅 메시지 종류에는 포함하지 않습니다.
+
+### 13.5 수락과 10분 예약
+
+```
+구매자 가격제안
+→ 판매자 수락
+→ 해당 구매자에게 매물 10분 예약
+→ 구매자가 제안가로 결제
+→ 주문 생성 + 에스크로 예치
+```
+
+수락 즉시 매물을 해당 구매자 전용으로 10분간 예약합니다. 이 시간에는 다른 수동 구매와 에이전트 매칭을 막고 공개가격은 그대로 유지합니다.
+
+10분 안에 결제하지 않으면 제안은 `EXPIRED`, 매물은 `AVAILABLE`로 복귀합니다. 복귀 직후 기존 공개가격을 기준으로 에이전트 매칭을 다시 실행합니다.
+
+제안 수락, 예약, 제안가 결제, 예약 만료는 모두 매물 행에 `SELECT ... FOR UPDATE`를 적용해 다른 수동 구매·에이전트 매칭과의 중복 체결을 막습니다.
+
+---
+
+## 14. 미결정 — 다음 세션에서 이어갈 것
+
+1. **수수료·정산 정책**
+2. **테스트 전략**
 
 미결정 항목을 정한 뒤에 기능 요구사항 정의서 · ERD · API 명세 · 시퀀스 다이어그램을 이 문서에서 파생시킵니다. 문서를 미리 쪼개면 설계가 바뀔 때마다 넷을 같이 고쳐야 하고, 결국 서로 다른 말을 하게 됩니다.
