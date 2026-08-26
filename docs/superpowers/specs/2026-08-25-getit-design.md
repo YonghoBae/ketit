@@ -98,6 +98,7 @@ WHERE id = :id AND status = 'ACTIVE';
 |---|---|
 | 순서 | 먼저 등록한 에이전트 우선 (`created_at`, 동시각이면 `id`) |
 | 조건 수정 | **등록시각 갱신** (오래된 에이전트를 고쳐 쓰며 1순위를 영구 점유하는 것 방지) |
+| 유효시간 연장 | **등록시각 갱신** (반복 연장으로 1순위를 영구 점유하는 것 방지) |
 | 매물 선택 | 먼저 등록된 매물 우선 (`created_at`, 동시각이면 `id`) |
 | 잔액 부족 | 그 후보만 건너뛰고 다음으로 |
 | 에이전트 vs 수동구매 | 에이전트 우선 (매물 등록 트랜잭션 안에서 결정) |
@@ -243,11 +244,17 @@ boolean adjacent = max(nums) - min(nums) + 1 == nums.size();
 
 **좌석유형을 안 고른 채 앞번호 상한만 넣으면** 열 20인지 입장번호 20인지 알 수 없으므로, 유형 선택을 전제로 잠급니다.
 
-### 7.3 자동 결정 (입력 안 받음)
+### 7.3 유효시간과 종료
 
 - **취소**: 사용자가 취소하면 `CANCELLED` + 잠긴 예치금 즉시 전액 해제
-- **만료**: 해당 공연 마지막 회차 시작시각 → `EXPIRED` + 잠긴 예치금 자동 해제
+- **만료**: 설정한 만료시각 또는 해당 공연 마지막 회차 시작시각 중 빠른 시각 → `EXPIRED` + 잠긴 예치금 자동 해제
 - **잠금액**: `최대가격 × 매수 + (배송 허용 시 3,000)`. 부족하면 등록 거부
+
+등록 시 `10분 / 30분 / 1시간 / 3시간` 빠른 선택과 직접 만료시각 입력을 제공합니다. 한 번에 설정할 수 있는 만료시각은 현재부터 최대 24시간이며 해당 공연 마지막 회차 시작시각을 넘을 수 없습니다.
+
+`ACTIVE` 상태에서는 만료 전에 유효시간을 연장할 수 있습니다. 연장 시점부터 다시 최대 24시간 범위에서 만료시각을 정하고, `created_at`을 현재 시각으로 갱신해 구매자 대기열 뒤로 이동합니다. 반복 연장으로 최초 등록자가 우선순위를 영구 점유하지 못하게 하기 위해서입니다.
+
+만료된 에이전트는 자동으로 연장하거나 재등록하지 않습니다. 사용자는 이전 조건을 불러와 같은 내용으로 새 에이전트를 등록할 수 있으며, 이때 가용 잔액을 다시 확인해 잠그고 새 `id`와 `created_at`을 부여합니다.
 
 자동구매는 짧은 기간 동안 체결을 기다리는 기능이므로 일시정지·재개를 제공하지 않습니다. 잠시 멈추려면 취소하고 다시 등록하며, 새 에이전트는 새 `created_at`으로 우선순위를 받습니다.
 
@@ -382,7 +389,7 @@ listing               seller_id, session_id, type(NORMAL/DUTCH), quantity,
                       price, face_value, negotiable, status, reserved_buyer_id?, reserved_until?
 listing_dutch         start_price, floor_price, step_amount, step_interval_min, started_at
 order                 listing_id, buyer_id, agent_id?, price(스냅샷), delivery_method, status
-agent                 user_id, 조건(JSON 포함), locked_amount,
+agent                 user_id, 조건(JSON 포함), locked_amount, expires_at,
                       status(ACTIVE/PROCESSING/DONE/CANCELLED/EXPIRED), created_at
 chat_room             listing_id, buyer_id, order_id?, seller_last_read_id, buyer_last_read_id
 chat_message          room_id, sender_id, type(TEXT/IMAGE), text?
