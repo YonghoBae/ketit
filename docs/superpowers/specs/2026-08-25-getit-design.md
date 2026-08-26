@@ -3,7 +3,7 @@
 티켓 중고거래 플랫폼. 일반거래 · 더치옥션 · 조건 기반 자동결제 · 조건 검색 챗봇.
 
 - 작성일: 2026-08-25
-- 상태: **부분 확정** — 수수료·정산까지 확정, 테스트 전략만 미결정 (§15)
+- 상태: **설계 확정** — 카드 자동결제·정산·테스트 전략까지 확정
 - 이 문서가 원본입니다. 기능 요구사항 정의서 · ERD · API 명세 · 시퀀스 다이어그램은 여기서 파생시킵니다.
 
 ---
@@ -16,9 +16,12 @@
 | 기간·인원 | 6주 × 6명 × 하루 6시간 |
 | 스택 | Spring Boot + JPA + MySQL + React |
 | 현재 인프라 기준 | 앱 서버 1 + MySQL 1 (필요한 인프라 추가를 금지하는 제약은 아님) |
+| 결제 전제 | SSAFY 금융망 `정기결제 즉시 결제`가 등록 카드의 임의 금액 승인을 지원 |
 | 범위 밖 | 실결제(PG 테스트 결제만), 암표 규제 대응, 실제 예매처 연동 |
 
 현재 설계에는 Redis · Kafka · 별도 배치 서버를 쓰지 않습니다. 6주 안에 4개 기능을 모두 동작시키려면 새 미들웨어를 배울 시간이 없고, 데모 규모에서는 성능 차이도 없습니다. 다만 이후 기능에 명확한 필요가 생기면 인프라 추가 자체를 배제하지 않습니다.
+
+구현 시작 전에 SSAFY 금융망의 정기결제 등록·즉시 결제·이력 조회·카드 결제 취소 요청/응답 필드를 확인합니다. 임의 금액 즉시 승인이나 기관거래고유번호 기반 결과 조회를 지원하지 않으면 현재 자동결제 설계의 전제가 깨지므로 구현을 진행하지 않고 결제 경계를 다시 설계합니다.
 
 ---
 
@@ -86,11 +89,11 @@ void onListingAvailable(Long listingId) {
 
 ```sql
 UPDATE agent
-SET status = 'PROCESSING'
+SET status = 'PAYMENT_PENDING'
 WHERE id = :id AND status = 'ACTIVE';
 ```
 
-영향받은 행이 1개인 트랜잭션만 결제를 계속합니다. 0개면 다른 매칭이 이미 선점했거나 에이전트가 비활성 상태이므로 해당 후보를 건너뜁니다. 결제 성공 시 `DONE`으로 바꾸고, 결제 도중 예외가 발생하면 전체 트랜잭션 롤백으로 `ACTIVE`가 유지됩니다. `PROCESSING`은 사용자 조작 상태가 아니라 체결 트랜잭션 안에서만 존재하는 내부 상태입니다.
+영향받은 행이 1개인 트랜잭션만 결제를 계속합니다. 0개면 다른 매칭이 이미 선점했거나 에이전트가 비활성 상태이므로 해당 후보를 건너뜁니다. 선점 트랜잭션에서 매물과 결제 요청도 함께 `PAYMENT_PENDING`으로 저장한 뒤 외부 금융망을 호출합니다. 결제 성공 시 `DONE`, 명확한 실패 시 `PAYMENT_FAILED`로 바꿉니다.
 
 ### 2.5 우선순위 규칙
 
@@ -100,7 +103,7 @@ WHERE id = :id AND status = 'ACTIVE';
 | 조건 수정 | **등록시각 갱신** (오래된 에이전트를 고쳐 쓰며 1순위를 영구 점유하는 것 방지) |
 | 유효시간 연장 | **등록시각 갱신** (반복 연장으로 1순위를 영구 점유하는 것 방지) |
 | 매물 선택 | 먼저 등록된 매물 우선 (`created_at`, 동시각이면 `id`) |
-| 잔액 부족 | 그 후보만 건너뛰고 다음으로 |
+| 카드 결제 실패 | 해당 에이전트 종료 후 다음 후보로 |
 | 에이전트 vs 수동구매 | 에이전트 우선 (매물 등록 트랜잭션 안에서 결정) |
 | 밀린 후보 | 알림 없음 |
 
@@ -111,16 +114,18 @@ WHERE id = :id AND status = 'ACTIVE';
 에스크로 방식입니다.
 
 ```
-결제(예치금 차감) → 판매자 발송/전달 → 구매자 인수 → 구매확정 → 판매자 정산
+카드 승인 → 판매자 발송/전달 → 구매자 인수 → 구매확정 → 판매자 계좌 정산
 ```
 
-티켓 인수는 사람이 합니다 (PIN · 직거래 · 택배). **자동화 경계는 "조건 충족 → 결제(에스크로 예치) → 알림"까지**이고, 인수와 구매확정은 사람이 합니다.
+티켓 인수는 사람이 합니다 (PIN · 직거래 · 택배). **자동화 경계는 "조건 충족 → 카드 승인 → 주문 생성 → 알림"까지**이고, 인수와 구매확정은 사람이 합니다.
 
-### 3.1 지갑
+### 3.1 카드 결제와 직접 정산
 
-`balance`(가용)와 `locked`(에이전트 예약분)를 분리합니다. 에이전트 등록 시 잠금액을 `locked`로 옮겨두므로 매칭 순간 잔액을 재확인할 필요가 없습니다.
+GETIT 자체 지갑·충전·출금·예치금 잠금은 만들지 않습니다. 자동구매 전에 사용자가 SSAFY 교육용 금융망의 정기결제에 카드를 등록하고, 에이전트마다 사용할 자동결제 수단 하나를 지정합니다. 매칭 순간 `정기결제 즉시 결제`를 호출하며 카드 한도·상태는 실제 승인 단계에서 판단합니다.
 
-**모든 금액 변동은 `wallet_tx`에 한 줄씩 남깁니다.** 돈이 안 맞을 때 추적할 방법이 이것뿐이라 여기는 줄이지 않습니다.
+카드 승인금은 구매확정 전까지 논리적 에스크로로 보유합니다. 구매확정 또는 자동확정 후 플랫폼 정산 계좌에서 판매자의 1원 인증 완료 계좌로 직접 이체합니다. 환불은 GETIT 잔액 지급이 아니라 원 카드 거래 취소로 처리합니다.
+
+카드번호 전체와 CVC는 저장하지 않습니다. 금융망 자동결제 등록 식별자, 카드사, 마스킹 번호, 별칭만 저장합니다.
 
 ### 3.2 배송비
 
@@ -177,7 +182,7 @@ if (dutch.startPrice > faceValue) reject(...);   // 더치는 내려가기만 �
 
 `dtguidance`는 `"화~금(19:30), 토(15:00,19:00)"` 형태의 문자열입니다. 요일 파서 + 기간 전개 + 예외 회차 처리는 며칠을 먹고 결국 틀립니다. 판매자는 자기 티켓의 날짜·시간을 정확히 알고 있으므로 **직접 입력 → `performance_session` 없으면 생성, 있으면 재사용**합니다.
 
-> **미확인**: KOPIS 응답 필드명(`pcseguidance`, `dtguidance`, `seatscale`)은 문서 페이지가 JS 렌더링이라 웹으로 원문 확인에 실패했습니다. API 키 발급 후 아래로 5분 안에 검증할 것.
+> **구현 전 검증**: KOPIS 응답 필드명(`pcseguidance`, `dtguidance`, `seatscale`)은 API 키 발급 후 아래 요청으로 확인합니다.
 > ```
 > curl "http://kopis.or.kr/openApi/restful/pblprfr/PF251017?service=YOUR_KEY"
 > ```
@@ -229,7 +234,7 @@ if (dutch.startPrice > faceValue) reject(...);   // 더치는 내려가기만 �
 
 | 항목 | 필수 | 비우면 |
 |---|---|---|
-| 공연 / 최대가격(장당) / 매수 | 필수 | — |
+| 공연 / 최대가격(장당) / 매수 / 자동결제 카드 | 필수 | — |
 | 회차 | 선택 | 전 회차 |
 | 좌석등급 (복수) | 선택 | 전 등급 |
 | 좌석유형 | 선택 | 둘 다 |
@@ -247,15 +252,18 @@ if (dutch.startPrice > faceValue) reject(...);   // 더치는 내려가기만 �
 
 ### 7.3 유효시간과 종료
 
-- **취소**: 사용자가 취소하면 `CANCELLED` + 잠긴 예치금 즉시 전액 해제
-- **만료**: 설정한 만료시각 또는 해당 공연 마지막 회차 시작시각 중 빠른 시각 → `EXPIRED` + 잠긴 예치금 자동 해제
-- **잠금액**: `최대가격 × 매수 + (배송 허용 시 3,000)`. 부족하면 등록 거부
+- **취소**: 사용자가 취소하면 `CANCELLED`
+- **만료**: 설정한 만료시각 또는 해당 공연 마지막 회차 시작시각 중 빠른 시각 → `EXPIRED`
 
 등록 시 `10분 / 30분 / 1시간 / 3시간` 빠른 선택과 직접 만료시각 입력을 제공합니다. 한 번에 설정할 수 있는 만료시각은 현재부터 최대 24시간이며 해당 공연 마지막 회차 시작시각을 넘을 수 없습니다.
 
 `ACTIVE` 상태에서는 만료 전에 유효시간을 연장할 수 있습니다. 연장 시점부터 다시 최대 24시간 범위에서 만료시각을 정하고, `created_at`을 현재 시각으로 갱신해 구매자 대기열 뒤로 이동합니다. 반복 연장으로 최초 등록자가 우선순위를 영구 점유하지 못하게 하기 위해서입니다.
 
-만료된 에이전트는 자동으로 연장하거나 재등록하지 않습니다. 사용자는 이전 조건을 불러와 같은 내용으로 새 에이전트를 등록할 수 있으며, 이때 가용 잔액을 다시 확인해 잠그고 새 `id`와 `created_at`을 부여합니다.
+만료된 에이전트는 자동으로 연장하거나 재등록하지 않습니다. 사용자는 이전 조건을 불러와 같은 내용으로 새 에이전트를 등록할 수 있으며 새 `id`와 `created_at`을 부여합니다.
+
+등록 시 카드 잔여 한도나 결제 가능 금액을 확인하지 않습니다. `ACTIVE` 상태에서 조건·최대가격·매수·카드·만료시각을 수정할 수 있으며 모든 수정은 `created_at`을 갱신합니다. `PAYMENT_PENDING`부터는 조회만 가능하고 수정·취소·연장할 수 없습니다.
+
+자동결제 카드는 사용자 결제수단으로 유지해 여러 에이전트에서 재사용합니다. 사용자가 카드를 연결 해지하면 이를 참조하는 `ACTIVE` 에이전트는 `PAYMENT_METHOD_INVALID`로 종료합니다. 이미 `PAYMENT_PENDING`인 결제는 결과를 확정한 뒤 해지를 마무리합니다.
 
 자동구매는 짧은 기간 동안 체결을 기다리는 기능이므로 일시정지·재개를 제공하지 않습니다. 잠시 멈추려면 취소하고 다시 등록하며, 새 에이전트는 새 `created_at`으로 우선순위를 받습니다.
 
@@ -274,7 +282,7 @@ if (dutch.startPrice > faceValue) reject(...);   // 더치는 내려가기만 �
 
 구매자는 허용할 거래방식만 순서 없는 복수 선택으로 저장합니다. 판매 매물과 에이전트의 거래방식 교집합이 하나라도 있으면 조건이 일치합니다. 교집합이 없으면 불일치입니다.
 
-교집합에 여러 방식이 있으면 서버가 고정 순서 `PIN → 현장 → 배송 → 기타`로 실제 주문 방식을 하나 선택합니다. 이 순서는 내부 결정 규칙이며 구매자에게 선호 순서를 입력받지 않습니다. 선택된 방식이 배송일 때만 고정 배송비 3,000원을 결제하고, 배송이 아니면 이를 대비해 잠가둔 금액을 잔여 잠금액과 함께 즉시 해제합니다.
+교집합에 여러 방식이 있으면 서버가 고정 순서 `PIN → 현장 → 배송 → 기타`로 실제 주문 방식을 하나 선택합니다. 이 순서는 내부 결정 규칙이며 구매자에게 선호 순서를 입력받지 않습니다. 선택된 방식이 배송일 때만 고정 배송비 3,000원을 결제합니다.
 
 거래방식을 하나도 지정하지 않으면 네 방식을 모두 허용한 것으로 해석합니다.
 
@@ -334,30 +342,36 @@ GROUP BY floor ORDER BY floor
 
 ### 9.1 체결
 
-```java
-boolean tryPurchase(Agent a, Listing l, int price) {
-    DeliveryMethod delivery = selectFirstPreferredMethod(a, l);
-    if (delivery == null) return false;
+카드 승인은 외부 금융망 호출이므로 한 DB 트랜잭션에 넣지 않고 로컬 선점, 외부 승인, 결과 확정으로 나눕니다.
 
-    int total = price * l.getQuantity() + (delivery == SHIPPING ? SHIPPING_FEE : 0);
-    if (a.getLockedAmount() < total) return false;   // 다음 후보로
-    if (agentRepo.claim(a.getId()) != 1) return false; // ACTIVE → PROCESSING 조건부 선점
+```
+1. 선점 트랜잭션
+   매물 AVAILABLE → PAYMENT_PENDING
+   에이전트 ACTIVE → PAYMENT_PENDING 조건부 갱신
+   payment REQUESTED 생성
+   체결 단가·수량·거래방식·배송비·총액 스냅샷
+   커밋
 
-    wallet.pay(a.getUserId(), total);                            // locked -= total, wallet_tx(PAY)
-    wallet.unlock(a.getUserId(), a.getLockedAmount() - total);   // 남은 잠금 해제
-    orderRepo.save(new Order(l, a, price, delivery, PAID));      // 체결가·거래방식 스냅샷
-    l.setStatus(SOLD);
-    a.setStatus(DONE);                               // PROCESSING → DONE
-    notifyAfterCommit(a.getUserId(), l.getSellerId());
-    return true;
-}
+2. 외부 호출
+   에이전트가 지정한 카드로 정기결제 즉시 결제
+
+3. 결과 트랜잭션
+   성공 → payment SUCCEEDED + order PAID + 매물 SOLD + 에이전트 DONE
+   실패 → payment FAILED + 매물 AVAILABLE + 에이전트 PAYMENT_FAILED
+   불명확 → payment UNKNOWN + 매물·에이전트 PAYMENT_PENDING 유지
 ```
 
-**한 트랜잭션 안에서 끝냅니다.** 지갑·주문·매물·에이전트가 같은 DB라 가능하고, 중간에 터지면 통째로 롤백됩니다.
+명확한 결제 실패는 해당 에이전트를 종료하고 다음 후보 매칭을 즉시 실행합니다. 사용자는 실패 원인을 확인한 뒤 같은 조건을 불러와 새 에이전트를 등록할 수 있습니다. 여러 카드를 차례로 승인 시도하지 않습니다.
+
+`payment.institution_tx_id`, `order.listing_id`, `order.payment_id`는 각각 유일합니다. 하나의 에이전트에는 성공 주문이 최대 하나이며 같은 `payment` 승인 API는 한 번만 호출합니다. HTTP 재요청은 기존 결제 상태를 반환하고 새 결제를 만들지 않습니다.
+
+타임아웃·응답 유실은 실패가 아니라 `UNKNOWN`입니다. 5초·15초·30초·60초·120초에 결제 이력을 조회해 성공 또는 실패를 확정합니다. 2분 후에도 판별하지 못하면 `REVIEW_REQUIRED`로 바꾸고 관리자 확인 전까지 매물을 보류합니다. 새 기관거래고유번호로 재승인하지 않습니다.
+
+승인 성공 후 주문 확정이 실패하면 복구 작업이 주문 완성을 우선 재시도합니다. 끝내 완성할 수 없을 때만 원 카드 결제를 취소하고 매물을 재공개합니다.
 
 **알림은 커밋 이후**(`afterCommit`)에 보냅니다. 롤백됐는데 "구매 완료" 푸시가 나가면 수습이 안 됩니다. 반대로 알림 발송이 실패해도 거래는 유효합니다.
 
-`order.price`는 반드시 체결 순간의 복사본입니다. 더치는 시간이 지나면 계산값이 달라집니다.
+`payment`와 `order`의 가격은 반드시 체결 순간의 복사본입니다. 더치는 시간이 지나면 계산값이 달라집니다.
 
 ### 9.2 더치옥션 틱
 
@@ -382,11 +396,13 @@ void tick() {
 |---|---|
 | 매칭 중 매물이 팔림 | 첫 줄에서 종료 |
 | 같은 에이전트가 다른 매물에 먼저 선점됨 | 해당 후보를 건너뛰고 다음 후보 |
-| 1순위 잔액 부족 | 건너뛰고 다음 후보 |
+| 1순위 카드 결제 실패 | 에이전트 `PAYMENT_FAILED`, 다음 후보 매칭 |
 | 후보 전원 탈락 | `AVAILABLE` 유지, 다음 틱에 재시도 |
+| 결제 응답 불명확 | `UNKNOWN`, 최대 2분 조회 후 `REVIEW_REQUIRED` |
+| 승인 성공 후 DB 확정 실패 | 주문 완성 재시도, 불가하면 카드 취소 보상 |
 | 알림 발송 실패 | 거래는 유효, 앱에서 확인 가능 |
 | 트랜잭션 중 예외 | 전체 롤백, 다음 틱에 재시도 |
-| 공연일 지남 | 만료 스케줄러가 `EXPIRED` + 예치금 반환 |
+| 공연일 지남 | `ACTIVE` 에이전트만 `EXPIRED`; `PAYMENT_PENDING`은 결과 확정 |
 
 ### 9.4 SMS 알림
 
@@ -402,24 +418,30 @@ SMS는 알림 수단일 뿐 거래 상태의 원본이 아닙니다. 발송 실�
 
 ```
 user                  nickname, trust_score, seller_status, sell_suspended_until
-wallet                user_id, balance, locked
-wallet_tx             type(CHARGE/LOCK/UNLOCK/PAY/REFUND/SETTLE/WITHDRAW/RESTORE),
-                      amount, ref_id
 linked_account        user_id, bank_code, account_no, holder_name, verified_at
-wallet_charge         user_id, amount, status, institution_tx_id
-withdrawal            user_id, amount, status, institution_tx_id
+payment_method        user_id, subscription_id, issuer_code, masked_number, alias,
+                      status(ACTIVE/REVOKED)
 performance           KOPIS 적재
 performance_session   performance_id, starts_at                    ← 판매자가 생성/재사용
 listing               seller_id, session_id, type(NORMAL/DUTCH), quantity,
                       seat_type, seat_grade, floor, zone, row_no, entry_no,
                       seat_numbers(JSON), seller_attested_adjacent, delivery(JSON),
                       price, face_value, negotiable,
-                      status(AVAILABLE/RESERVED/SUSPENDED_BY_POLICY/SOLD),
+                      status(AVAILABLE/RESERVED/PAYMENT_PENDING/SUSPENDED_BY_POLICY/SOLD),
                       reserved_buyer_id?, reserved_until?
 listing_dutch         start_price, floor_price, step_amount, step_interval_min, started_at
-order                 listing_id, buyer_id, agent_id?, price(스냅샷), delivery_method, status
-agent                 user_id, 조건(JSON 포함), locked_amount, expires_at,
-                      status(ACTIVE/PROCESSING/DONE/CANCELLED/EXPIRED), created_at
+payment               listing_id, agent_id?, buyer_id, payment_method_id?, unit_price,
+                      quantity, shipping_fee, total_amount, institution_tx_id,
+                      status(REQUESTED/UNKNOWN/SUCCEEDED/FAILED/REVIEW_REQUIRED/CANCELLED)
+order                 payment_id, listing_id, buyer_id, agent_id?, price(스냅샷),
+                      quantity, shipping_fee, total_amount, delivery_method, status
+agent                 user_id, payment_method_id, 조건(JSON 포함), expires_at,
+                      status(ACTIVE/PAYMENT_PENDING/DONE/PAYMENT_FAILED/
+                      PAYMENT_METHOD_INVALID/CANCELLED/EXPIRED), created_at
+settlement            order_id, seller_id, linked_account_id, amount, institution_tx_id,
+                      status(REQUESTED/UNKNOWN/SUCCEEDED/FAILED/REVIEW_REQUIRED)
+refund                order_id, payment_id, amount, institution_tx_id,
+                      status(REQUESTED/UNKNOWN/SUCCEEDED/FAILED/REVIEW_REQUIRED)
 notification          user_id, type, ref_id, title, body, read_at
 chat_room             listing_id, buyer_id, order_id?, seller_last_read_id, buyer_last_read_id
 chat_message          room_id, sender_id, type(TEXT/IMAGE), text?
@@ -443,7 +465,7 @@ seller_violation      seller_id, dispute_id, type(FALSE_ADJACENCY), sequence_no,
 ### 11.1 기본 흐름
 
 ```
-구매 → 구매대금 에스크로 예치 → 판매자 티켓 전달 → 구매자 수령
+구매 → 카드 승인금 에스크로 보유 → 판매자 티켓 전달 → 구매자 수령
      → 구매자 구매확정 → 판매자 정산
 ```
 
@@ -455,17 +477,17 @@ seller_violation      seller_id, dispute_id, type(FALSE_ADJACENCY), sequence_no,
 PAID ──판매자 티켓 전송──> TICKET_SENT
 PAID 또는 TICKET_SENT ──구매자 구매확정──> CONFIRMED
 PAID 또는 TICKET_SENT ──공연 시작 24시간 경과──> CONFIRMED
-PAID ──판매자 취소──> CANCELLED + 구매자 전액 환불
+PAID ──판매자 취소──> REFUND_PENDING ──카드 취소 성공──> CANCELLED
 PAID 또는 TICKET_SENT ──구매자 분쟁──> DISPUTED
-DISPUTED ──관리자 구매자 승소──> REFUNDED
+DISPUTED ──관리자 구매자 승소──> REFUND_PENDING ──카드 취소 성공──> REFUNDED
 DISPUTED ──관리자 판매자 승소──> CONFIRMED
 ```
 
 - `TICKET_SENT`는 판매자의 이행 표시일 뿐 구매확정이 아닙니다. 판매자가 표시를 빠뜨려도 구매자는 구매확정할 수 있고 기한이 지나면 자동확정됩니다.
-- `CONFIRMED`, `CANCELLED`, `REFUNDED`는 종결 상태입니다.
+- `CONFIRMED`, `CANCELLED`, `REFUNDED`는 종결 상태이고 `REFUND_PENDING`은 카드 취소 결과를 기다리는 상태입니다.
 - 구매자는 결제 후 단순 변심으로 취소할 수 없습니다. 조건 충족 시 확정 구매한다는 에이전트 자동결제에도 같은 규칙을 적용합니다.
 - 판매자는 티켓 전송 전인 `PAID`에서만 취소할 수 있습니다. 구매자에게 전액 환불하고 판매자 신뢰도에 불이익을 줍니다.
-- 구매확정과 관리자 판정은 주문 상태 변경, 지갑 변동, `wallet_tx` 기록을 한 트랜잭션에서 처리합니다.
+- 구매확정은 주문을 `CONFIRMED`로 바꾸고 `settlement(REQUESTED)`를 만드는 한 트랜잭션으로 처리합니다. 관리자 구매자 승소와 판매자 취소는 주문을 `REFUND_PENDING`으로 바꾸고 `refund(REQUESTED)`를 만드는 한 트랜잭션으로 처리한 뒤 외부 금융망을 호출합니다.
 
 ### 11.3 분쟁·환불
 
@@ -482,7 +504,7 @@ DISPUTED ──관리자 판매자 승소──> CONFIRMED
 
 | 판정 | 처리 |
 |---|---|
-| 구매자 승소 | `REFUNDED` + 에스크로 전액 환불 |
+| 구매자 승소 | `REFUND_PENDING` + 원 카드 거래 전액 취소 요청 |
 | 판매자 승소 | `CONFIRMED` + 판매자 전액 정산 |
 
 부분환불과 분쟁 상담 기능은 만들지 않습니다. 자동확정 후에는 에스크로 분쟁·환불을 허용하지 않습니다. 별도 신고 기능을 두더라도 종결된 주문 상태와 정산은 되돌리지 않습니다.
@@ -615,8 +637,8 @@ ACCEPTED → EXPIRED
 구매자 가격제안
 → 판매자 수락
 → 해당 구매자에게 매물 10분 예약
-→ 구매자가 제안가로 결제
-→ 주문 생성 + 에스크로 예치
+→ 구매자가 제안가로 일반 카드 결제
+→ 주문 생성 + 카드 승인금 에스크로 보유
 ```
 
 수락 즉시 매물을 해당 구매자 전용으로 10분간 예약합니다. 이 시간에는 다른 수동 구매와 에이전트 매칭을 막고 공개가격은 그대로 유지합니다.
@@ -639,66 +661,72 @@ ACCEPTED → EXPIRED
 플랫폼 수수료 = 0원
 ```
 
-구매확정 또는 공연 시작 24시간 후 자동확정 시 에스크로 전액을 판매자 `wallet.balance`로 즉시 옮기고 `wallet_tx(SETTLE)`를 기록합니다. 분쟁 중에는 정산하지 않습니다. 구매자 승소 또는 판매자 취소 시 배송비를 포함한 에스크로 전액을 구매자 지갑으로 환불합니다.
+구매확정 또는 공연 시작 24시간 후 자동확정 시 상품금액과 배송비 전액을 판매자의 인증 계좌로 정산합니다. 분쟁 중에는 정산하지 않습니다. 구매자 승소 또는 판매자 취소 시 배송비를 포함한 카드 승인 전액을 취소합니다. 교육용 데모에서는 카드 수수료를 계산하지 않습니다.
 
 ### 14.2 금융망 연동 경계
 
-SSAFY 교육용 금융망은 내부 거래마다 호출하지 않고 **외부 계좌와 GETIT 지갑 사이의 충전·출금 경계에서만** 사용합니다.
+SSAFY 교육용 금융망은 카드 승인·취소와 판매자 계좌 정산 경계에서 사용합니다. GETIT 지갑·충전·출금은 없습니다.
 
 | 동작 | 처리 위치 |
 |---|---|
-| 계좌 연결 | 금융망 1원 송금 → 인증코드 검증 |
-| 충전 | 사용자 연결계좌 → 플랫폼 계좌 이체 |
-| 출금 | 플랫폼 계좌 → 사용자 연결계좌 이체 |
-| 에이전트 잠금·구매·환불·판매자 정산 | MySQL 내부 원장 |
+| 자동결제 카드 등록 | 금융망 정기결제 등록, 식별자만 GETIT 저장 |
+| 자동구매 | 금융망 정기결제 즉시 결제 |
+| 수동구매·가격제안 | 금융망 일반 카드 결제 |
+| 환불 | 원 카드 거래 취소 |
+| 판매자 계좌 연결 | 금융망 1원 송금 → 인증코드 검증 |
+| 판매자 정산 | 플랫폼 정산 계좌 → 판매자 인증 계좌 이체 |
 
-충전·출금은 1,000원 이상, 1,000원 단위입니다. GETIT 자체 최대금액·일일 한도는 만들지 않고 금융망 계좌 잔액과 이체 한도를 따릅니다.
+자동구매는 사용자가 지정한 자동결제 카드 하나만 사용하고 실패 시 다른 카드를 연속 시도하지 않습니다. 수동구매와 가격제안은 사용자가 결제 화면에서 일반 카드 결제를 진행합니다. 세 경로는 승인 후 공통 `payment`와 `order` 흐름으로 합류합니다.
 
 외부 API 호출은 DB 트랜잭션 안에서 수행하지 않습니다. 외부 이체 요청을 DB에 먼저 커밋하고 결과를 별도 상태로 반영합니다.
 
-### 14.3 충전
+### 14.3 판매자 정산
 
 ```
-충전 요청 저장
-→ 금융망 계좌이체
-→ 성공 확인
-→ wallet.balance 증가 + wallet_tx(CHARGE)
-```
-
-| 내부 상태 | 사용자 표시 | 지갑 처리 |
-|---|---|---|
-| `REQUESTED` | 충전 요청됨 | 잔액 증가 없음 |
-| `UNKNOWN` | 충전 처리 중 | 잔액 증가 없음 |
-| `SUCCEEDED` | 충전 완료 | 성공 확인 시 한 번만 증가 |
-| `FAILED` | 충전 실패 | 잔액 변화 없음 |
-
-API 응답이 불명확하면 `UNKNOWN`으로 두고 금융망 거래내역을 조회해 확인합니다. 확인 전에는 사용할 수 있는 잔액을 올리지 않습니다.
-
-### 14.4 출금
-
-```
-출금 요청
-→ 내부 가용 잔액 차감·보류
-→ withdrawal(REQUESTED) 커밋
-→ 금융망 계좌이체
+order CONFIRMED + settlement REQUESTED 저장
+→ 커밋
+→ 판매자 인증 계좌로 금융망 이체
 → SUCCEEDED / FAILED / UNKNOWN
 ```
 
-| 내부 상태 | 사용자 표시 | 지갑 처리 |
+| 내부 상태 | 처리 |
 |---|---|---|
-| `REQUESTED` | 출금 요청됨 | 출금액 사용 불가 |
-| `UNKNOWN` | 출금 처리 중 | 출금액 사용 불가 |
-| `SUCCEEDED` | 출금 완료 | 최종 차감 |
-| `FAILED` | 출금 실패 · 잔액 복구 | `wallet_tx(RESTORE)`로 가용 잔액 복구 |
+| `REQUESTED` | 정산 요청 저장, 아직 외부 호출 결과 없음 |
+| `UNKNOWN` | 기관거래고유번호로 이체 내역 조회 |
+| `SUCCEEDED` | 판매자 정산 완료 |
+| `FAILED` | 판매자가 계좌 수정 후 같은 정산 건 재시도 가능 |
+| `REVIEW_REQUIRED` | 자동 판별 불가, 관리자 확인 |
 
-`UNKNOWN`은 사용자에게 그대로 노출하지 않습니다. 중복 출금을 막기 위해 같은 출금의 재요청을 허용하지 않고, 앱 스케줄러가 금융망 거래내역을 조회해 성공·실패를 확정합니다. 계속 판별할 수 없으면 금액을 보류한 채 관리자 확인 대상으로 전환합니다.
+정산 실패가 주문의 `CONFIRMED` 상태를 되돌리지는 않습니다. 같은 정산 건을 중복 이체하지 않도록 기관거래고유번호를 유일하게 관리합니다.
 
-모든 내부 금액 변화는 `wallet_tx`에 기록하며, 같은 충전·출금 결과를 두 번 반영하지 않도록 외부 기관거래고유번호와 내부 요청 ID를 유일하게 관리합니다.
+### 14.4 환불
+
+```
+order REFUND_PENDING + refund REQUESTED 저장
+→ 커밋
+→ 원 카드 결제 취소
+→ 성공 시 CANCELLED 또는 REFUNDED
+```
+
+판매자 취소, 관리자 구매자 승소, 카드 승인 후 주문 복구 불가 상황에 사용합니다. 취소 성공 전에는 주문을 종결 상태로 표시하지 않습니다. 응답이 불명확하면 원 결제와 기관거래고유번호로 결과를 조회하며 새 취소 요청을 중복 생성하지 않습니다. 계속 판별할 수 없으면 `REVIEW_REQUIRED`로 전환합니다.
 
 ---
 
-## 15. 미결정 — 다음 세션에서 이어갈 것
+## 15. 테스트 전략
 
-1. **테스트 전략**
+금융 API 자체보다 중복 결제·중복 주문·이중 판매 방지를 최우선으로 검증합니다.
 
-미결정 항목을 정한 뒤에 기능 요구사항 정의서 · ERD · API 명세 · 시퀀스 다이어그램을 이 문서에서 파생시킵니다. 문서를 미리 쪼개면 설계가 바뀔 때마다 넷을 같이 고쳐야 하고, 결국 서로 다른 말을 하게 됩니다.
+### 15.1 단위·통합 테스트
+
+- 단위 테스트: 조건 매칭, 더치 가격, 거래방식, 상태 전이, 결제·정산·환불 금액 스냅샷, 카드 해지 시 에이전트 종료
+- MySQL 통합 테스트: 동일 매물 동시 매칭 시 주문 하나, 동일 에이전트 동시 매칭 시 결제 하나, 기관거래고유번호 유일성, 결제 실패 후 다음 후보 매칭
+- `UNKNOWN` 동안 매물 재판매 차단, 만료와 결제 선점 충돌 시 `PAYMENT_PENDING` 우선
+- MySQL 잠금 동작은 H2로 대체하지 않고 Testcontainers MySQL로 검증
+
+### 15.2 금융망 계약·복구 테스트
+
+자동 테스트는 가짜 금융망 서버로 성공·실패·타임아웃·지연·잘못된 응답을 재현합니다. 승인 성공 후 HTTP 응답 유실, 결과 조회의 지연 확정, 카드 취소·계좌 정산의 불명확 응답, 같은 `payment` 승인 API 중복 호출 방지를 검증합니다.
+
+서버가 선점 직후 또는 카드 승인 직후 종료되는 상황을 만들고 재시작 후 `REQUESTED/UNKNOWN` 복구와 복구 불가 승인 건의 카드 취소 보상을 확인합니다. 실제 SSAFY 금융망은 소수의 수동 샌드박스 시나리오로 요청·응답 필드와 정기결제 즉시 결제의 임의 금액 지원 여부를 검증합니다.
+
+이 문서에서 기능 요구사항 정의서 · ERD · API 명세 · 시퀀스 다이어그램을 파생합니다.
