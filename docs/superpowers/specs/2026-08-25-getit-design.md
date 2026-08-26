@@ -195,13 +195,13 @@ if (dutch.startPrice > faceValue) reject(...);   // 더치는 내려가기만 �
 
 **구역**은 같은 층 안의 블록입니다. 좌석번호가 구역마다 1번부터 다시 시작하므로 큰 공연장에서는 좌석 특정에 필요하지만, 이름 체계가 공연장마다 다르고(`가/나/다`, `A/B/C`, `201·202`) 소극장에는 아예 없습니다. **필수가 아니며, 있는 공연장만 입력합니다.**
 
-**연석은 입력받지 않고 유도합니다.**
+**연석은 판매자가 실제 배치를 확인하고 보증합니다.** 티켓의 층·구역·열·좌석번호만으로 번호 연속 여부는 확인할 수 있지만, 실제 통로나 블록 경계까지 플랫폼이 알 수 없기 때문입니다.
 
-```java
-boolean adjacent = max(nums) - min(nums) + 1 == nums.size();
-```
+지정석 2장 이상인 매물에만 다음 확인란을 노출합니다.
 
-판매자가 체크하는 항목이 아니라 입력값에서 나오는 값이므로, 물어볼 이유도 거짓말할 구멍도 없습니다. `is_adjacent` 컬럼에 저장은 합니다 (매칭 쿼리에서 인덱스를 타야 하므로 매번 JSON 파싱할 수 없음).
+> 같은 회차의 좌석들이 실제로 나란히 붙어 있으며 중간에 통로나 다른 좌석이 없습니다.
+
+체크하지 않으면 일반 다매수 매물이고, 체크하면 `seller_attested_adjacent = true`로 저장합니다. 서버는 같은 회차·층·구역·열인지 확인하고 좌석번호 중복을 금지하지만 번호가 반드시 연속일 것을 요구하지는 않습니다. 공연장에 따라 홀수·짝수 번호 체계가 있을 수 있기 때문입니다. 스탠딩 입장번호에는 연석을 적용하지 않습니다.
 
 ---
 
@@ -219,6 +219,7 @@ boolean adjacent = max(nums) - min(nums) + 1 == nums.size();
 | 층 · 열 | 필수 | — |
 | 좌석번호 (매수만큼) | 필수 | — |
 | 입장번호 (매수만큼) | — | 필수 |
+| 실제 연석 보증 (2장 이상) | 선택 | — |
 | 구역 | 선택 | 선택 |
 | 설명 | 선택 | 선택 |
 
@@ -282,24 +283,11 @@ boolean adjacent = max(nums) - min(nums) + 1 == nums.size();
 - **부분 구매 없음** — 3장짜리를 2장만 살 수 없습니다. 매물이 거래 단위입니다.
 - **매수는 정확히 일치** — 2장 조건에 3장 매물은 안 잡힙니다. "이하 허용"은 원하지 않는 장수를 사게 되는 사고를 냅니다.
 
-### 7.7 연석 조건의 구매자 확인
+### 7.7 연석 조건 자동구매
 
-플랫폼은 티켓의 층·구역·열·좌석번호로 연속 번호 여부를 확인할 수 있지만 실제 통로나 블록 경계까지 알 수 없습니다. 따라서 연석 조건을 사용한 자동구매는 조건 충족 즉시 결제하지 않고, 매물을 5분간 임시 예약한 뒤 구매자가 좌석정보를 직접 확인하고 수락해야 결제합니다.
+연석 조건은 지정석 2장 이상일 때만 설정할 수 있습니다. 조건을 켜면 `seller_attested_adjacent = true`인 매물만 후보가 되며, 다른 조건까지 충족하면 별도 구매자 확인 없이 §9.1의 자동결제를 즉시 실행합니다.
 
-```
-연석 조건 매칭
-→ 매물 RESERVED_AUTO + 에이전트 CONFIRMING
-→ 웹 내부 알림 저장
-→ 커밋 후 SMS 발송
-→ 5분 안에 구매자가 좌석 확인·수락
-→ 결제 + 주문 생성 + 매물 SOLD + 에이전트 DONE
-```
-
-확인 화면에는 공연·회차·층·구역·열·전체 좌석번호·체결 단가·수량·거래방식·배송비·총 결제액을 표시합니다. 확인 기한은 매칭 시각부터 5분, 에이전트 만료시각, 공연 회차 시작시각 중 가장 빠른 시각입니다. 매칭 시점의 단가와 거래방식을 확인 요청에 스냅샷하고 예약 중 가격이 내려가더라도 승인 결제액은 바꾸지 않습니다.
-
-구매자가 거절하거나 확인 기한이 지나면 에이전트를 `CANCELLED`로 종료하고 잠금액을 전액 해제합니다. 매물은 `AVAILABLE`로 복귀시킨 뒤 다음 구매자와 즉시 재매칭합니다. 해당 에이전트는 다른 매물을 계속 탐색하지 않으며, 사용자가 다시 원하면 새 자동구매를 등록합니다.
-
-예약 중에는 수동구매·다른 자동구매·가격제안을 막습니다. 수락 시 매물 행을 다시 잠그고 예약 구매자·에이전트 상태·확인 기한을 검증한 뒤 기존 §9.1의 한 트랜잭션 결제를 실행합니다. 거절·시간 초과 처리도 매물 상태 변경, 에이전트 종료, 잠금 해제, 원장 기록을 한 트랜잭션에서 처리합니다.
+판매자의 보증이 실제와 다르면 구매자는 자동확정 전에 `허위 연석` 사유로 분쟁을 제기합니다. 관리자 판정에서 구매자가 승소하면 상품금액과 배송비를 전액 환불하고 판매자에게 정산하지 않으며, 판매자 신뢰도를 크게 낮추고 판매 기능을 일정 기간 제한합니다. 반복 위반 시 판매 기능을 정지합니다. 별도 보증금, 지갑 음수, 추가 금전 차감은 구현하지 않습니다.
 
 ---
 
@@ -392,9 +380,9 @@ void tick() {
 
 백그라운드 Web Push는 구현하지 않습니다. 사용자가 즉시 확인해야 하는 자동구매 이벤트는 GETIT 웹 내부 알림을 DB에 먼저 저장하고, 트랜잭션 커밋 후 외부 SMS 발송 API를 호출해 회원의 인증된 휴대전화번호로 보조 알림을 보냅니다.
 
-SMS에는 GETIT 웹 확인 페이지로 연결되는 짧은 일회성 URL을 넣습니다. URL을 열어도 로그인 사용자와 일회성 토큰, 확인 기한을 서버에서 다시 검증하며 기한이 지나거나 이미 사용된 URL은 거부합니다. 발신번호는 문자 발송 서비스에 사전 등록·인증하고 API 키는 서버에서만 관리합니다.
+SMS에는 GETIT 웹의 자동구매 주문 상세 페이지로 연결되는 URL을 넣습니다. 주문 상세는 로그인한 구매자만 조회할 수 있습니다. 발신번호는 문자 발송 서비스에 사전 등록·인증하고 API 키는 서버에서만 관리합니다.
 
-SMS는 알림 수단일 뿐 거래 상태의 원본이 아닙니다. 발송 실패가 발생해도 매칭과 예약은 유효하며, 사용자는 웹 알림함에서 같은 내용을 확인할 수 있습니다. 발송 실패 때문에 확인 기한을 연장하거나 거래를 롤백하지 않습니다.
+SMS는 알림 수단일 뿐 거래 상태의 원본이 아닙니다. 발송 실패가 발생해도 자동구매 체결은 유효하며, 사용자는 웹 알림함에서 같은 내용을 확인할 수 있습니다. 발송 실패 때문에 거래를 롤백하지 않습니다.
 
 ---
 
@@ -412,18 +400,14 @@ performance           KOPIS 적재
 performance_session   performance_id, starts_at                    ← 판매자가 생성/재사용
 listing               seller_id, session_id, type(NORMAL/DUTCH), quantity,
                       seat_type, seat_grade, floor, zone, row_no, entry_no,
-                      seat_numbers(JSON), is_adjacent, delivery(JSON),
+                      seat_numbers(JSON), seller_attested_adjacent, delivery(JSON),
                       price, face_value, negotiable,
-                      status(AVAILABLE/RESERVED/RESERVED_AUTO/SOLD),
+                      status(AVAILABLE/RESERVED/SOLD),
                       reserved_buyer_id?, reserved_until?
 listing_dutch         start_price, floor_price, step_amount, step_interval_min, started_at
 order                 listing_id, buyer_id, agent_id?, price(스냅샷), delivery_method, status
 agent                 user_id, 조건(JSON 포함), locked_amount, expires_at,
-                      status(ACTIVE/PROCESSING/CONFIRMING/DONE/CANCELLED/EXPIRED), created_at
-auto_purchase_confirmation
-                      listing_id, agent_id, buyer_id, unit_price, delivery_method,
-                      shipping_fee, total_amount, expires_at,
-                      status(PENDING/ACCEPTED/REJECTED/EXPIRED)
+                      status(ACTIVE/PROCESSING/DONE/CANCELLED/EXPIRED), created_at
 notification          user_id, type, ref_id, title, body, read_at
 chat_room             listing_id, buyer_id, order_id?, seller_last_read_id, buyer_last_read_id
 chat_message          room_id, sender_id, type(TEXT/IMAGE), text?
@@ -475,6 +459,7 @@ DISPUTED ──관리자 판매자 승소──> CONFIRMED
 
 - 티켓 미전달
 - 티켓 정보 불일치
+- 허위 연석
 - 사용 불가·중복 티켓
 - 정가 허위
 - 기타
