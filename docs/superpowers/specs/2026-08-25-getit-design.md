@@ -75,7 +75,17 @@ void onListingAvailable(Long listingId) {
 
 `SELECT ... FOR UPDATE`로 **매물 한 줄만, 짧게** 잡습니다. 여러 행을 잡기 시작하면 데드락이 생깁니다.
 
-에이전트끼리는 순차 반복이라 경합이 없습니다. 락이 필요한 건 서버 매칭 vs 수동 구매 버튼 충돌뿐입니다. 수동 구매 경로도 같은 `findByIdForUpdate`를 지나므로, 먼저 락을 잡은 쪽이 이기고 진 쪽은 `SOLD`를 보고 종료합니다.
+서버 매칭과 수동 구매의 충돌은 두 경로가 같은 `findByIdForUpdate`를 지나게 해 막습니다. 먼저 매물 행 잠금을 잡은 쪽이 이기고 진 쪽은 `SOLD`를 보고 종료합니다.
+
+서로 다른 매물이 동시에 같은 에이전트를 선택하는 충돌은 에이전트 행을 미리 조회 잠금하지 않고 조건부 갱신으로 선점합니다.
+
+```sql
+UPDATE agent
+SET status = 'PROCESSING'
+WHERE id = :id AND status = 'ACTIVE';
+```
+
+영향받은 행이 1개인 트랜잭션만 결제를 계속합니다. 0개면 다른 매칭이 이미 선점했거나 에이전트가 비활성 상태이므로 해당 후보를 건너뜁니다. 결제 성공 시 `DONE`으로 바꾸고, 결제 도중 예외가 발생하면 전체 트랜잭션 롤백으로 `ACTIVE`가 유지됩니다. `PROCESSING`은 사용자 조작 상태가 아니라 체결 트랜잭션 안에서만 존재하는 내부 상태입니다.
 
 ### 2.5 우선순위 규칙
 
@@ -286,12 +296,13 @@ GROUP BY floor ORDER BY floor
 boolean tryPurchase(Agent a, Listing l, int price) {
     int total = price * l.getQuantity() + (배송 ? SHIPPING_FEE : 0);
     if (a.getLockedAmount() < total) return false;   // 다음 후보로
+    if (agentRepo.claim(a.getId()) != 1) return false; // ACTIVE → PROCESSING 조건부 선점
 
     wallet.pay(a.getUserId(), total);                            // locked -= total, wallet_tx(PAY)
     wallet.unlock(a.getUserId(), a.getLockedAmount() - total);   // 남은 잠금 해제
     orderRepo.save(new Order(l, a, price, PAID));                // 체결가 스냅샷
     l.setStatus(SOLD);
-    a.setStatus(DONE);
+    a.setStatus(DONE);                               // PROCESSING → DONE
     notifyAfterCommit(a.getUserId(), l.getSellerId());
     return true;
 }
@@ -325,6 +336,7 @@ void tick() {
 | 상황 | 결과 |
 |---|---|
 | 매칭 중 매물이 팔림 | 첫 줄에서 종료 |
+| 같은 에이전트가 다른 매물에 먼저 선점됨 | 해당 후보를 건너뛰고 다음 후보 |
 | 1순위 잔액 부족 | 건너뛰고 다음 후보 |
 | 후보 전원 탈락 | `AVAILABLE` 유지, 다음 틱에 재시도 |
 | 알림 발송 실패 | 거래는 유효, 앱에서 확인 가능 |
@@ -351,7 +363,8 @@ listing               seller_id, session_id, type(NORMAL/DUTCH), quantity,
                       price, face_value, negotiable, status, reserved_buyer_id?, reserved_until?
 listing_dutch         start_price, floor_price, step_amount, step_interval_min, started_at
 order                 listing_id, buyer_id, agent_id?, price(스냅샷), status
-agent                 user_id, 조건(JSON 포함), locked_amount, status, created_at
+agent                 user_id, 조건(JSON 포함), locked_amount,
+                      status(ACTIVE/PAUSED/PROCESSING/DONE), created_at
 chat_room             listing_id, buyer_id, order_id?, seller_last_read_id, buyer_last_read_id
 chat_message          room_id, sender_id, type(TEXT/IMAGE), text?
 chat_message_image    message_id, file_path, original_name, mime_type, size
