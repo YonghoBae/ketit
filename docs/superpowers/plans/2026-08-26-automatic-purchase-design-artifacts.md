@@ -18,7 +18,7 @@
 - External financial calls run outside DB transactions and use a unique institution transaction ID.
 - Matching order is `listing.created_at, listing.id`, then `agent.created_at, agent.id`.
 - A card failure ends the agent as `PAYMENT_FAILED`. An ambiguous card result leaves listing and agent `PAYMENT_PENDING` and changes only payment to `REVIEW_REQUIRED` after two minutes. Settlement and refund may independently become `REVIEW_REQUIRED` after unresolved `UNKNOWN` reconciliation.
-- Seller settlement goes to a verified linked account; refunds cancel the original card transaction.
+- Seller settlement goes to a verified linked account; refunds transfer the full paid amount from the platform settlement account to the buyer's verified linked account. Card-transaction cancel is never used (provider cancel requires stored card number/CVC, subscription payments return no cancelable transaction id, and billed transactions cannot be canceled — see `docs/integrations/ssafy-card-payment-contract.md`). A refund without a buyer verified account stays `REQUESTED` until the buyer links one.
 - Platform fee is 0%, shipping is a fixed 3,000 KRW only when `SHIPPING` is selected.
 - Preserve all unrelated workspace changes and commit only the artifact files named by each task.
 
@@ -87,9 +87,9 @@ For card-payment ambiguity, only `payment` becomes `REVIEW_REQUIRED`; its `listi
 - Provider raw payloads, full card numbers, CVC, institution credentials, and internal subscription identifiers never appear in user-facing responses.
 - `provider_request_id` is a GETIT-generated immutable UUID identifying one financial operation. `institution_tx_id` is the provider envelope ID sent on the original authorization and is never reused. Every history or cancellation call uses a fresh provider-required institution transaction ID while carrying the provider's documented original-transaction lookup/cancellation identifier. `provider_transaction_id` stores that returned identifier when found.
 - Before the first authorization call, persist `provider_request_id`, the authorization's `institution_tx_id`, and `provider_request_started_at` in a committed transaction. Once `provider_request_started_at` is non-null, every retry or restart performs history lookup only and must never call authorization again. If lookup cannot distinguish “not called” from “lost response”, retain the operation for reconciliation and ultimately `REVIEW_REQUIRED`; do not trade safety for an automatic retry.
-- Settlement and refund use the same durable fields and rule: persist their internal request ID, original-call institution transaction ID, and request-start time before the external transfer/cancellation; after the marker exists, recovery uses history lookup only and never issues a second transfer or cancellation.
+- Settlement and refund use the same durable fields and rule: both are account transfers from the platform settlement account; persist their internal request ID, original-call institution transaction ID, and request-start time in a committed marker before the external transfer; after the marker exists, recovery uses history lookup only and never issues a second transfer.
 - Every provider-changing call—including subscription register/update/cancel and one-won account verification—first creates a durable `financial_operation` marker. It stores owner, operation type, internal request ID, original-call institution transaction ID, start time, provider transaction ID, and status. After start, retry uses a verified provider lookup/idempotency mechanism only; if Task 1 cannot prove recovery without repeating the mutation, verdict is STOP.
-- `financial_operation.owner_type` is one of `PAYMENT_METHOD`, `LINKED_ACCOUNT`, `PAYMENT`, `SETTLEMENT`, `REFUND`. `operation_type` is one of `SUBSCRIPTION_REGISTER`, `SUBSCRIPTION_UPDATE`, `SUBSCRIPTION_CANCEL`, `ACCOUNT_AUTH_OPEN`, `ACCOUNT_AUTH_CHECK`, `CARD_AUTHORIZE`, `CARD_CANCEL`, `ACCOUNT_TRANSFER`, `HISTORY_LOOKUP`. Original mutations have null `parent_operation_id`; every lookup/cancel/recovery operation references the original through non-null `parent_operation_id` and uses a fresh institution transaction ID.
+- `financial_operation.owner_type` is one of `PAYMENT_METHOD`, `LINKED_ACCOUNT`, `PAYMENT`, `SETTLEMENT`, `REFUND`. `operation_type` is one of `SUBSCRIPTION_REGISTER`, `SUBSCRIPTION_UPDATE`, `SUBSCRIPTION_CANCEL`, `ACCOUNT_AUTH_OPEN`, `ACCOUNT_AUTH_CHECK`, `CARD_AUTHORIZE`, `ACCOUNT_TRANSFER`, `HISTORY_LOOKUP` (refunds use `ACCOUNT_TRANSFER` with `owner_type = REFUND`; there is no card-cancel operation). Original mutations have null `parent_operation_id`; every lookup/cancel/recovery operation references the original through non-null `parent_operation_id` and uses a fresh institution transaction ID.
 - Financial-operation transitions are `PREPARED → STARTED → SUCCEEDED|FAILED|UNKNOWN`, `UNKNOWN → SUCCEEDED|FAILED|REVIEW_REQUIRED`, and `REVIEW_REQUIRED → SUCCEEDED|FAILED` by an administrator. Only PREPARED may issue the original mutation; STARTED and later may only create a child lookup/cancel operation permitted by the owner workflow.
 - Task 1 must prove CAP-11 as an application-level at-most-once contract, not provider same-ID replay: GETIT never resends authorization with the same or a new envelope ID after the durable start marker, and provider history can correlate the original operation. If correlation is absent or undocumented, the exact verdict is STOP.
 
@@ -104,7 +104,7 @@ Indexed scalar conditions are typed columns, not JSON: `performance_id`, nullabl
 - Implementers read the brief first, do not read the entire plan, do not spawn subagents, and modify only their task's declared files.
 - Tasks execute serially. Tasks 2–6 receive the committed outputs of all preceding tasks explicitly.
 - Every task ends with an implementer report, task-scoped review package, independent Luna Max review, and correction loop before the next task begins.
-- User-selected routing for this plan: every implementer and task reviewer uses `gpt-5.6-luna` with reasoning effort `max`; the final whole-artifact review also uses `gpt-5.6-luna` with reasoning effort `max` unless the user changes this choice.
+- User-selected routing for this plan (2026-08-26 변경): every implementer, task reviewer, and the final whole-artifact reviewer is a Claude subagent dispatched with `model: opus` (Opus 5). The originally named `gpt-5.6-luna` is unavailable in this environment.
 
 ---
 
@@ -166,11 +166,11 @@ Record PASS or FAIL with cited provider fields for:
 CAP-01 recurring-card registration returns a reusable identifier
 CAP-02 immediate payment accepts an arbitrary per-request KRW amount
 CAP-03 history lookup can reconcile an ambiguous request
-CAP-04 cancellation targets the original successful card transaction
+CAP-04 refund transfer to the buyer's verified account is executable and reconcilable via transfer history without repeating the transfer
 CAP-05 an institution transaction ID can be persisted and correlated
 CAP-06 repeated lookup does not create another charge
 CAP-07 subscription registration/update/cancellation supports lost-response correlation or provider idempotency without repeating a mutation
-CAP-08 ordinary card payment returns a cancelable transaction identifier
+CAP-08 ordinary card payment returns a persistent transaction identifier for reconciliation
 CAP-09 verified-account transfer and transfer-history lookup support settlement reconciliation
 CAP-10 one-won account verification supports the linked-account prerequisite and lost-response recovery without repeating the transfer
 CAP-11 GETIT can enforce application-level at-most-once authorization: after its durable request-start marker it never resends authorization, and provider history can correlate the original operation without reusing an institution transaction ID
@@ -284,7 +284,7 @@ Create this manifest before prose. Preserve every ID and normative rule verbatim
 | AP-PAY-005 | Ambiguous response writes only payment UNKNOWN; listing and agent stay PAYMENT_PENDING. |
 | AP-PAY-006 | Reconciliation polls at 5, 15, 30, 60, and 120 seconds from UNKNOWN. |
 | AP-PAY-007 | After 120 seconds only payment becomes REVIEW_REQUIRED and no second authorization occurs. |
-| AP-PAY-008 | Approval followed by local failure retries finalization before card-cancel compensation. |
+| AP-PAY-008 | Approval followed by local failure retries finalization before refund-transfer compensation. |
 | AP-PAY-009 | Institution transaction ID, internal provider request ID, scoped HTTP idempotency tuple, order listing, order payment, and non-null order agent are unique. |
 | AP-PAY-010 | Manual and offer purchases use ordinary card payment; automatic purchase uses immediate subscription payment. |
 | AP-REC-001 | Administrator reconciliation resolves REVIEW_REQUIRED through normal success or failure transitions. |
@@ -303,7 +303,7 @@ Create this manifest before prose. Preserve every ID and normative rule verbatim
 | AP-ORDER-008 | Settlement/refund persist a durable request-start marker before one external call; afterward UNKNOWN recovery uses history lookup only and may become REVIEW_REQUIRED. |
 | AP-TEST-001 | MySQL concurrency proves one order per listing and one successful order per agent. |
 | AP-TEST-002 | Contract doubles cover success, decline, timeout, lost response, delayed result, and malformed response. |
-| AP-TEST-003 | Restart recovery and card-cancel compensation are verified. |
+| AP-TEST-003 | Restart recovery and refund-transfer compensation are verified. |
 | AP-TEST-004 | SMS failure after commit is verified not to alter the transaction result. |
 ```
 
@@ -339,7 +339,7 @@ Document SQL-filtered candidate selection, detailed matching, seller-attested ad
 - **AP-PAY-005** 불명확 응답은 payment UNKNOWN으로 기록하고 listing과 agent는 PAYMENT_PENDING으로 유지한다.
 - **AP-PAY-006** UNKNOWN부터 5·15·30·60·120초에 이력을 조회한다.
 - **AP-PAY-007** 120초 후 payment만 REVIEW_REQUIRED로 바꾸고 재승인하지 않는다.
-- **AP-PAY-008** 승인 후 로컬 확정 실패는 확정 재시도 후에만 카드 취소 보상을 수행한다.
+- **AP-PAY-008** 승인 후 로컬 확정 실패는 확정 재시도 후에만 구매자 계좌 환불 이체 보상을 수행한다.
 - **AP-PAY-009** institution transaction ID·내부 provider request ID·scoped idempotency tuple과 order의 listing/payment 및 non-null agent가 유일하다.
 - **AP-PAY-010** 수동·가격제안 구매는 일반 카드 결제, 자동구매는 정기결제 즉시 결제를 사용한다.
 ```
@@ -452,7 +452,7 @@ order: id, payment_id, listing_id, buyer_id, agent_id, price, quantity,
 settlement: id, order_id, seller_id, linked_account_id, amount,
             provider_request_id, institution_tx_id, provider_transaction_id,
             provider_request_started_at, status, created_at, updated_at
-refund: id, order_id, payment_id, amount, provider_request_id,
+refund: id, order_id, payment_id, linked_account_id, amount, provider_request_id,
         institution_tx_id, provider_transaction_id,
         provider_request_started_at, status, created_at, updated_at
 dispute_evidence: id, dispute_id, file_path, original_name, mime_type, size
@@ -489,6 +489,7 @@ CREATE UNIQUE INDEX ux_settlement_order ON settlement (order_id);
 CREATE UNIQUE INDEX ux_settlement_provider_request ON settlement (provider_request_id);
 CREATE UNIQUE INDEX ux_settlement_institution ON settlement (institution_tx_id);
 CREATE UNIQUE INDEX ux_refund_order ON refund (order_id);
+CREATE UNIQUE INDEX ux_refund_payment ON refund (payment_id);
 CREATE UNIQUE INDEX ux_refund_provider_request ON refund (provider_request_id);
 CREATE UNIQUE INDEX ux_refund_institution ON refund (institution_tx_id);
 CREATE UNIQUE INDEX ux_order_payment ON `order` (payment_id);
@@ -506,7 +507,7 @@ MySQL permits multiple NULL values in a unique index, so `ux_order_agent` enforc
 
 `resource_scope_key` is always non-null. For an existing resource it is `<resource-type>:<id>`; before a create result exists it is `CREATE:<canonical-route-template>` (for example `CREATE:/api/automatic-purchases`). Thus POST payment-method, linked-account, agent, listing-purchase, and offer-purchase requests are protected before an ID is allocated. `method` and `route_template` store canonical, not raw parameterized, values.
 
-Settlement and refund are one-to-one with order. Their provider request IDs and original-call institution transaction IDs are non-null and unique per operation; fresh lookup/cancel envelope IDs are recorded as separate `financial_operation` rows rather than overwriting the original ID.
+Settlement is one-to-one with order. Refund is one-to-one with payment (`ux_refund_payment`); `refund.order_id` is NULL only for approval-compensation refunds (no order exists), so `ux_refund_order` still enforces at most one refund per order under MySQL's multi-NULL unique semantics. `refund.linked_account_id` references the buyer's verified account and is NULL until the buyer links one; the external transfer requires it. Settlement provider request IDs and original-call institution transaction IDs are non-null; refund's are assigned in the committed marker transaction immediately before its first transfer attempt and are non-null from then on. All are unique when present; fresh lookup envelope IDs are recorded as separate `financial_operation` rows rather than overwriting the original ID.
 
 - [ ] **Step 5: Add state transition tables**
 
@@ -644,7 +645,7 @@ POST /api/admin/refunds/{refundId}/reconcile
 
 Responses must expose user-safe payment states without leaking institution keys or raw financial responses. Define exact preconditions and resulting order/settlement/refund states for every POST. Financial reconciliation mutations require `Idempotency-Key`; ordinary order state commands require `version`.
 
-For every endpoint, include HTTP method/path, actor role, ownership predicate, request schema, response schema, state/version precondition, idempotency behavior, side effects, and complete error set. Both manual listing purchase and accepted-price-offer purchase require scoped `Idempotency-Key`, exactly-once external authorization, and participate in the same listing-row-lock race; listing-triggered automatic matching owns the lock first when concurrent. Linked-account creation and verification establish the verified settlement destination. Settlement/refund create commands and every reconciliation command require both the owning resource `version` and `Idempotency-Key`.
+For every endpoint, include HTTP method/path, actor role, ownership predicate, request schema, response schema, state/version precondition, idempotency behavior, side effects, and complete error set. Both manual listing purchase and accepted-price-offer purchase require scoped `Idempotency-Key`, exactly-once external authorization, and participate in the same listing-row-lock race; listing-triggered automatic matching owns the lock first when concurrent. Linked-account creation and verification establish the verified settlement and refund destinations (seller accounts for settlement, buyer accounts for refund). Settlement/refund create commands and every reconciliation command require both the owning resource `version` and `Idempotency-Key`.
 
 For every external-call endpoint and internal recovery trigger, map the parent domain resource to `financial_operation.owner_type`, `operation_type`, parent/child relationship, allowed transition, and the requirement and sequence that demonstrate it.
 
@@ -734,7 +735,7 @@ Create `SEQ-04 카드 자동결제 성공`, `SEQ-05 명확한 카드 거절과 �
 
 - [ ] **Step 3: Add compensation and concurrency diagrams**
 
-Create `SEQ-08 승인 후 DB 확정 실패와 카드취소 보상`, `SEQ-09 자동매칭·수동구매·두 서버가 한 매물 경쟁`, and `SEQ-10 두 매물이 한 에이전트 경쟁`. SEQ-09 must contain both a concurrent manual-purchase lane and two automatic matcher lanes, and show listing-triggered automatic matching acquiring the listing lock first. Show listing `FOR UPDATE`, conditional agent claim, unique constraints, retry after restart, and which contender loses without calling the financial API.
+Create `SEQ-08 승인 후 DB 확정 실패와 환불 이체 보상`, `SEQ-09 자동매칭·수동구매·두 서버가 한 매물 경쟁`, and `SEQ-10 두 매물이 한 에이전트 경쟁`. SEQ-09 must contain both a concurrent manual-purchase lane and two automatic matcher lanes, and show listing-triggered automatic matching acquiring the listing lock first. Show listing `FOR UPDATE`, conditional agent claim, unique constraints, retry after restart, and which contender loses without calling the financial API.
 
 - [ ] **Step 4: Add lifecycle and notification diagrams**
 
@@ -742,7 +743,7 @@ Create `SEQ-11 만료와 PAYMENT_PENDING 경쟁`, `SEQ-12 자동결제 카드 �
 
 - [ ] **Step 5: Add settlement and refund diagrams**
 
-Create `SEQ-14 구매확정·자동확정과 판매자 정산` and `SEQ-15 판매자 취소·분쟁 승소와 카드 환불`. Include linked-account verification, settlement/refund `REQUESTED`, durable request-start marker, external call, lookup-only restart recovery, `UNKNOWN`, `REVIEW_REQUIRED`, successful terminal state, and original-transaction correlation while each provider request uses a fresh institution transaction ID. SEQ-15 has two explicit branches: seller cancellation ends the order as `CANCELLED`, while buyer dispute victory ends it as `REFUNDED`; its dispute branch also shows false-adjacency evidence, violation sequencing, seller suspension, listing policy suspension, preservation of ongoing orders/reserved offers, absence of monetary/trust-score deductions, and manual reactivation after a temporary suspension.
+Create `SEQ-14 구매확정·자동확정과 판매자 정산` and `SEQ-15 판매자 취소·분쟁 승소와 계좌 환불`. Include linked-account verification, settlement/refund `REQUESTED`, durable request-start marker, external call, lookup-only restart recovery, `UNKNOWN`, `REVIEW_REQUIRED`, successful terminal state, and original-transaction correlation while each provider request uses a fresh institution transaction ID. SEQ-15 has two explicit branches: seller cancellation ends the order as `CANCELLED`, while buyer dispute victory ends it as `REFUNDED`; its dispute branch also shows false-adjacency evidence, violation sequencing, seller suspension, listing policy suspension, preservation of ongoing orders/reserved offers, absence of monetary/trust-score deductions, and manual reactivation after a temporary suspension.
 
 Every diagram must use this exact structure so validation can associate one heading, one block, and one identity comment:
 
