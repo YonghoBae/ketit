@@ -116,7 +116,7 @@ seller_status        = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
 - `settlement`와 `refund`는 각자의 `UNKNOWN` 대사가 실패하면 독립적으로 자신의 `REVIEW_REQUIRED`가 될 수 있다.
 - `payment = CANCELLED`는 "환불 완료로 결제가 상쇄됨"을 의미하며 `refund = SUCCEEDED`와 같은 트랜잭션에서 기록한다. 카드 거래 취소를 뜻하지 않는다.
 - 에이전트 종결 상태는 `DONE`, `PAYMENT_FAILED`, `PAYMENT_METHOD_INVALID`, `CANCELLED`, `EXPIRED`다.
-- `financial_operation` 전이는 `PREPARED → STARTED → SUCCEEDED|FAILED|UNKNOWN`, `UNKNOWN → SUCCEEDED|FAILED|REVIEW_REQUIRED`, `REVIEW_REQUIRED → SUCCEEDED|FAILED`(관리자)뿐이다. 원 mutation은 `PREPARED`에서만 발행하고, `STARTED` 이후에는 `parent_operation_id`를 가진 조회 작업만 생성한다.
+- `financial_operation` 전이는 `PREPARED → STARTED → SUCCEEDED|FAILED|UNKNOWN`, `UNKNOWN → SUCCEEDED|FAILED|REVIEW_REQUIRED`, `REVIEW_REQUIRED → SUCCEEDED|FAILED`(관리자)뿐이다. 원 mutation은 `PREPARED`에서만 발행하고, `STARTED` 이후에는 조회 작업 또는 소유 워크플로가 허용하는 멱등 취소 재호출만 생성한다. 두 경우 모두 원 작업을 `parent_operation_id`로 참조하는 새 `PREPARED` 작업이며 새 기관거래고유번호와 자체 시작 마커를 쓴다.
 - `financial_operation.owner_type`은 `PAYMENT_METHOD`, `LINKED_ACCOUNT`, `PAYMENT`, `SETTLEMENT`, `REFUND`. `operation_type`은 `SUBSCRIPTION_REGISTER`, `SUBSCRIPTION_UPDATE`, `SUBSCRIPTION_CANCEL`, `ACCOUNT_AUTH_OPEN`, `ACCOUNT_AUTH_CHECK`, `CARD_AUTHORIZE`, `ACCOUNT_TRANSFER`, `HISTORY_LOOKUP`. 카드 취소 operation은 존재하지 않으며 환불은 `owner_type = REFUND` + `ACCOUNT_TRANSFER`를 쓴다.
 
 ### 3.2 고정 값
@@ -150,7 +150,7 @@ seller_status        = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
   - 원본 에이전트의 종결 상태는 그대로 유지하고, 카드가 `REVOKED`이거나 타인 소유면 생성하지 않는다.
 - **AP-REG-008** 결제수단 등록·수정·해지와 계좌 인증은 외부 호출 전에 financial_operation 시작 마커를 커밋한다. 시작 후에는 제공자 조회·멱등 기능으로만 복구하고 mutation을 반복하지 않는다. 결제수단 해지는 연결된 ACTIVE 에이전트를 PAYMENT_METHOD_INVALID로 종료하고 PAYMENT_PENDING 에이전트는 결제 결과 확정 뒤 해지한다.
   - GETIT은 카드번호 전체와 CVC를 저장하지 않는다. 금융망 정기결제 식별자, 카드사, 마스킹 번호, 별칭만 저장한다.
-  - 등록 응답 유실은 `E4034`(동일 카드·서비스 활성 구독 존재)와 고유 서비스명 목록 조회로 판별하고, 해지 응답 유실은 `subscriptionId` 재호출 안전성(`E4037` 이미 해지)으로 판별한다.
+  - 등록 응답 유실은 `E4034`(동일 카드·서비스 활성 구독 존재)와 고유 서비스명 목록 조회로 판별하고, 해지 응답 유실은 원 작업을 `parent_operation_id`로 참조하는 새 `PREPARED` `SUBSCRIPTION_CANCEL` 작업에서 같은 `subscriptionId`로 재호출해 판별한다. `E4037`(이미 해지)이 원 요청 도달을 확인해 주므로 이 재호출은 해지 효과를 중복 적용하지 않으며, 따라서 mutation을 반복하는 것이 아니다.
 
 ## 5. 매칭 요구사항
 
@@ -301,7 +301,7 @@ seller_status        = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
 | AC-AP-REG-005 | PAYMENT_PENDING 에이전트와 EXPIRED 에이전트 | 수정·연장·취소를 각각 요청 | 모두 409 상태 충돌, agent status와 version 불변, payment 불변 | 0 | 알림 없음 | 카드 승인 호출 없음 |
 | AC-AP-REG-006 | EXPIRED 에이전트를 가진 구매자 | 일시정지를 시도하고 만료 후 24시간 대기 | 일시정지 엔드포인트 부재로 404, EXPIRED 유지, 자동 연장·자동 재생성으로 만들어진 agent 0건 | 0 | 알림 없음 | 카드 승인 호출 없음 |
 | AC-AP-REG-007 | PAYMENT_FAILED 에이전트와 ACTIVE 카드 | 같은 조건으로 재생성 요청 | 새 agent가 새 id·현재 created_at·version 0·ACTIVE로 생성, 원본은 PAYMENT_FAILED 유지, 카드가 REVOKED면 409 상태 충돌이고 미생성 | 0 | 알림 없음 | 카드 승인 호출 없음 |
-| AC-AP-REG-008 | 같은 카드를 참조하는 ACTIVE 에이전트 1건과 PAYMENT_PENDING 에이전트 1건 | 구매자가 결제수단 해지 요청 | financial_operation PREPARED 후 STARTED 커밋, payment_method REVOKED, ACTIVE agent PAYMENT_METHOD_INVALID, PAYMENT_PENDING agent는 결제 확정 후 종결 | 정기결제 취소 1회, 응답 유실 시 취소 재호출 최대 1회(E4037 이미 해지로 기해지 판별) + 필요 시 구독 목록 조회 | 해지 웹 알림 저장 후 SMS 발송 | 해지 성공, 재호출은 기해지 확인으로만 귀결되고 새 해지 효과 없음 |
+| AC-AP-REG-008 | 같은 카드를 참조하는 ACTIVE 에이전트 1건과 PAYMENT_PENDING 에이전트 1건 | 구매자가 결제수단 해지 요청 | financial_operation PREPARED 후 STARTED 커밋, payment_method REVOKED, ACTIVE agent PAYMENT_METHOD_INVALID, PAYMENT_PENDING agent는 결제 확정 후 종결 | 정기결제 취소 1회, 응답 유실 시 원 작업을 parent_operation_id로 참조하는 새 PREPARED SUBSCRIPTION_CANCEL 작업으로 재호출 최대 1회(E4037로 기해지 판별) + 필요 시 구독 목록 조회 | 해지 웹 알림 저장 후 SMS 발송 | 해지 성공, 재호출은 기해지 확인으로만 귀결되고 새 해지 효과 없음 |
 
 ### 10.2 매칭
 
