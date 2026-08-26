@@ -229,7 +229,7 @@ boolean adjacent = max(nums) - min(nums) + 1 == nums.size();
 | 층 (복수) | 선택 | 전 층 · 지정석 선택 시만 노출 |
 | 앞번호 상한 | 선택 | 제한 없음 · **좌석유형 선택 시만 입력 가능** |
 | 연석 | 선택 | 상관없음 · 2장 이상일 때만 노출 |
-| 거래방식 (복수) | 선택 | 전부 |
+| 거래방식 (복수·선호 순서) | 선택 | 전부 (기본 순서 PIN → 현장 → 배송 → 기타) |
 | 판매자 최소평점 | 선택 | 제한 없음 |
 
 필수는 3개뿐입니다. 폼이 길면 에이전트를 아무도 만들지 않고, 그러면 서비스의 핵심 기능이 죽습니다.
@@ -254,7 +254,15 @@ boolean adjacent = max(nums) - min(nums) + 1 == nums.size();
 
 **따라서 판매자 필수 항목만 구매자 조건이 될 수 있습니다.**
 
-### 7.5 기타 매칭 규칙
+### 7.5 자동구매 거래방식 선택
+
+에이전트에 허용 거래방식과 구매자의 선호 순서를 함께 저장합니다. 매칭 시 구매자의 선호 순서대로 확인해 판매 매물이 지원하는 첫 번째 방식을 주문의 거래방식으로 선택합니다. 교집합이 없으면 불일치입니다.
+
+예를 들어 에이전트가 `배송 → PIN` 순으로 허용하고 매물이 `PIN · 배송`을 지원하면 배송으로 체결합니다. 선택된 방식이 배송일 때만 고정 배송비 3,000원을 결제하고, 배송이 아니면 이를 대비해 잠가둔 금액을 잔여 잠금액과 함께 즉시 해제합니다.
+
+거래방식을 하나도 지정하지 않으면 전부 허용으로 해석하되 기본 선호 순서 `PIN → 현장 → 배송 → 기타`를 적용합니다. 같은 허용 집합이라도 순서를 바꾸면 체결 결과가 달라질 수 있으므로 거래방식 순서 변경도 조건 수정으로 취급해 `created_at`을 갱신합니다.
+
+### 7.6 기타 매칭 규칙
 
 - **부분 구매 없음** — 3장짜리를 2장만 살 수 없습니다. 매물이 거래 단위입니다.
 - **매수는 정확히 일치** — 2장 조건에 3장 매물은 안 잡힙니다. "이하 허용"은 원하지 않는 장수를 사게 되는 사고를 냅니다.
@@ -294,13 +302,16 @@ GROUP BY floor ORDER BY floor
 
 ```java
 boolean tryPurchase(Agent a, Listing l, int price) {
-    int total = price * l.getQuantity() + (배송 ? SHIPPING_FEE : 0);
+    DeliveryMethod delivery = selectFirstPreferredMethod(a, l);
+    if (delivery == null) return false;
+
+    int total = price * l.getQuantity() + (delivery == SHIPPING ? SHIPPING_FEE : 0);
     if (a.getLockedAmount() < total) return false;   // 다음 후보로
     if (agentRepo.claim(a.getId()) != 1) return false; // ACTIVE → PROCESSING 조건부 선점
 
     wallet.pay(a.getUserId(), total);                            // locked -= total, wallet_tx(PAY)
     wallet.unlock(a.getUserId(), a.getLockedAmount() - total);   // 남은 잠금 해제
-    orderRepo.save(new Order(l, a, price, PAID));                // 체결가 스냅샷
+    orderRepo.save(new Order(l, a, price, delivery, PAID));      // 체결가·거래방식 스냅샷
     l.setStatus(SOLD);
     a.setStatus(DONE);                               // PROCESSING → DONE
     notifyAfterCommit(a.getUserId(), l.getSellerId());
@@ -362,7 +373,7 @@ listing               seller_id, session_id, type(NORMAL/DUTCH), quantity,
                       seat_numbers(JSON), is_adjacent, delivery(JSON),
                       price, face_value, negotiable, status, reserved_buyer_id?, reserved_until?
 listing_dutch         start_price, floor_price, step_amount, step_interval_min, started_at
-order                 listing_id, buyer_id, agent_id?, price(스냅샷), status
+order                 listing_id, buyer_id, agent_id?, price(스냅샷), delivery_method, status
 agent                 user_id, 조건(JSON 포함), locked_amount,
                       status(ACTIVE/PAUSED/PROCESSING/DONE), created_at
 chat_room             listing_id, buyer_id, order_id?, seller_last_read_id, buyer_last_read_id
