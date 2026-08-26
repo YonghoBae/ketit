@@ -282,6 +282,25 @@ boolean adjacent = max(nums) - min(nums) + 1 == nums.size();
 - **부분 구매 없음** — 3장짜리를 2장만 살 수 없습니다. 매물이 거래 단위입니다.
 - **매수는 정확히 일치** — 2장 조건에 3장 매물은 안 잡힙니다. "이하 허용"은 원하지 않는 장수를 사게 되는 사고를 냅니다.
 
+### 7.7 연석 조건의 구매자 확인
+
+플랫폼은 티켓의 층·구역·열·좌석번호로 연속 번호 여부를 확인할 수 있지만 실제 통로나 블록 경계까지 알 수 없습니다. 따라서 연석 조건을 사용한 자동구매는 조건 충족 즉시 결제하지 않고, 매물을 5분간 임시 예약한 뒤 구매자가 좌석정보를 직접 확인하고 수락해야 결제합니다.
+
+```
+연석 조건 매칭
+→ 매물 RESERVED_AUTO + 에이전트 CONFIRMING
+→ 웹 내부 알림 저장
+→ 커밋 후 SMS 발송
+→ 5분 안에 구매자가 좌석 확인·수락
+→ 결제 + 주문 생성 + 매물 SOLD + 에이전트 DONE
+```
+
+확인 화면에는 공연·회차·층·구역·열·전체 좌석번호·체결 단가·수량·거래방식·배송비·총 결제액을 표시합니다. 확인 기한은 매칭 시각부터 5분, 에이전트 만료시각, 공연 회차 시작시각 중 가장 빠른 시각입니다. 매칭 시점의 단가와 거래방식을 확인 요청에 스냅샷하고 예약 중 가격이 내려가더라도 승인 결제액은 바꾸지 않습니다.
+
+구매자가 거절하거나 확인 기한이 지나면 에이전트를 `CANCELLED`로 종료하고 잠금액을 전액 해제합니다. 매물은 `AVAILABLE`로 복귀시킨 뒤 다음 구매자와 즉시 재매칭합니다. 해당 에이전트는 다른 매물을 계속 탐색하지 않으며, 사용자가 다시 원하면 새 자동구매를 등록합니다.
+
+예약 중에는 수동구매·다른 자동구매·가격제안을 막습니다. 수락 시 매물 행을 다시 잠그고 예약 구매자·에이전트 상태·확인 기한을 검증한 뒤 기존 §9.1의 한 트랜잭션 결제를 실행합니다. 거절·시간 초과 처리도 매물 상태 변경, 에이전트 종료, 잠금 해제, 원장 기록을 한 트랜잭션에서 처리합니다.
+
 ---
 
 ## 8. 검색 필터
@@ -394,11 +413,18 @@ performance_session   performance_id, starts_at                    ← 판매자
 listing               seller_id, session_id, type(NORMAL/DUTCH), quantity,
                       seat_type, seat_grade, floor, zone, row_no, entry_no,
                       seat_numbers(JSON), is_adjacent, delivery(JSON),
-                      price, face_value, negotiable, status, reserved_buyer_id?, reserved_until?
+                      price, face_value, negotiable,
+                      status(AVAILABLE/RESERVED/RESERVED_AUTO/SOLD),
+                      reserved_buyer_id?, reserved_until?
 listing_dutch         start_price, floor_price, step_amount, step_interval_min, started_at
 order                 listing_id, buyer_id, agent_id?, price(스냅샷), delivery_method, status
 agent                 user_id, 조건(JSON 포함), locked_amount, expires_at,
-                      status(ACTIVE/PROCESSING/DONE/CANCELLED/EXPIRED), created_at
+                      status(ACTIVE/PROCESSING/CONFIRMING/DONE/CANCELLED/EXPIRED), created_at
+auto_purchase_confirmation
+                      listing_id, agent_id, buyer_id, unit_price, delivery_method,
+                      shipping_fee, total_amount, expires_at,
+                      status(PENDING/ACCEPTED/REJECTED/EXPIRED)
+notification          user_id, type, ref_id, title, body, read_at
 chat_room             listing_id, buyer_id, order_id?, seller_last_read_id, buyer_last_read_id
 chat_message          room_id, sender_id, type(TEXT/IMAGE), text?
 chat_message_image    message_id, file_path, original_name, mime_type, size
