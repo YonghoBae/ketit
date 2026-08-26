@@ -177,6 +177,7 @@ seller_status        = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
   - 매칭은 `SELECT ... FOR UPDATE`로 매물 한 줄만 짧게 잡는다. 여러 행을 잡지 않는다.
   - 에이전트는 조회 잠금 없이 `UPDATE agent SET status = 'PAYMENT_PENDING' WHERE id = :id AND status = 'ACTIVE'`로 선점한다. 영향 행이 1인 트랜잭션만 결제를 계속하고, 0이면 해당 후보를 건너뛴다.
   - 수동 구매·가격제안 결제·예약 만료도 같은 매물 행 잠금을 지나므로, 먼저 잠금을 잡은 쪽이 이기고 진 쪽은 바뀐 상태를 보고 종료한다.
+  - 자동 매칭이 동시 수동 구매를 이기는 근거는 매물 등록·수정 매칭이 그 매물의 등록·수정 트랜잭션 안에서, 이미 매물 행 잠금을 보유한 상태로 실행된다는 것이다. 따라서 그 경쟁에서는 자동 매칭이 항상 먼저 잠금을 보유한다.
   - 밀린 후보에게는 알림을 보내지 않는다.
 - **AP-MATCH-009** 더치옥션 장당 가격은 `max(최저가, 시작가 - 하락폭 × ⌊(now - 시작시각) / 하락간격⌋)`로 체결 시각에 계산하고 `payment`와 `order`에 스냅샷한다.
   - 더치 가격은 DB에 갱신하지 않고 가격 변동 이력 테이블도 두지 않는다. 스냅샷 이후의 가격 하락은 확정된 주문 금액을 바꾸지 않는다.
@@ -236,7 +237,7 @@ seller_status        = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
 - **AP-ORDER-003** 자동확정은 공연 시작 24시간 후에 일어나며 분쟁이 접수되면 중단한다.
   - 거래방식과 판매자의 발송·전달 표시 시각은 자동확정 시각을 바꾸지 않는다. 자동확정 후에는 에스크로 분쟁·환불을 허용하지 않는다.
 - **AP-ORDER-004** 정산 이체는 판매자의 1원 인증 완료 계좌로 총액을 보내며 DB 트랜잭션 밖에서 실행한다.
-  - 이체 실패는 주문의 `CONFIRMED`를 되돌리지 않는다. 판매자가 계좌를 수정한 뒤 같은 정산 건을 재시도할 수 있다.
+  - 이체 실패는 주문의 `CONFIRMED`를 되돌리지 않는다. 판매자가 계좌를 수정한 뒤 같은 정산 건을 재시도할 수 있으며, 재시도는 AP-ORDER-008에 따라 새 `PREPARED` financial_operation으로만 수행한다.
 - **AP-ORDER-005** 판매자는 티켓 전송 전 PAID에서만 취소할 수 있고, 취소는 refund REQUESTED와 order REFUND_PENDING을 만든다.
   - 배송비를 포함한 결제 전액을 구매자 인증 계좌로 환불 이체하고 판매자 신뢰도에 불이익을 준다.
 - **AP-ORDER-006** 허위 연석 분쟁이 구매자 승소로 확정되면 1·2·3회 위반에 각각 판매 7일 정지·30일 정지·영구 정지를 적용하고 AVAILABLE 매물을 SUSPENDED_BY_POLICY로 바꾼다. 진행 중 주문과 이미 예약된 가격제안은 취소하지 않는다. 별도 벌금·보증금·지갑 차감·추가 금전 공제는 없으며 trust_score도 직접 차감하지 않는다. 임시 정지 종료 후 판매자가 기존 매물을 직접 재활성화한다.
@@ -249,7 +250,8 @@ seller_status        = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
   - 환불이 완료되면 같은 트랜잭션에서 원 `payment`를 `CANCELLED`로 기록해 결제가 상쇄되었음을 남긴다.
   - 구매자 인증 계좌가 없으면 환불을 `REQUESTED`로 보류하고 계좌 연결을 안내하며, 1원 인증이 끝나는 즉시 이체를 실행한다.
 - **AP-ORDER-008** 정산과 환불은 외부 호출 한 번 전에 durable 시작 마커를 커밋하고, 이후의 UNKNOWN 복구는 이력 조회만 사용하며 판별 불가 시 REVIEW_REQUIRED가 될 수 있다.
-  - 마커는 내부 요청 ID, 원 호출 기관거래고유번호, 요청 시작 시각을 담는다. 마커가 존재하면 두 번째 이체를 발행하지 않는다.
+  - 마커는 내부 요청 ID, 원 호출 기관거래고유번호, 요청 시작 시각을 담는다. 마커가 존재하면 그 작업에 대해 두 번째 이체를 발행하지 않는다.
+  - 두 번째 이체 금지는 `UNKNOWN` 복구에만 적용한다. 명확히 `FAILED`로 확정된 이체는 판매자가 계좌를 수정한 뒤 재시도할 수 있으나, 반드시 새 `PREPARED` financial_operation을 만들고 새 기관거래고유번호와 자체 시작 마커를 커밋한 뒤 호출한다. 원래의 `FAILED` 작업은 어떤 경우에도 재전송하지 않는다.
   - 정산과 환불은 모두 플랫폼 정산 계좌에서 나가는 계좌 이체다. 내부 `provider_request_id`를 이체 요약 텍스트에 기록하고, 응답 유실 시 플랫폼 계좌 거래 내역 기간 조회에서 그 값으로 원거래를 찾는다.
   - 계속 판별할 수 없으면 `REVIEW_REQUIRED`로 전환하고 관리자가 `SUCCEEDED` 또는 `FAILED`로 해소한다.
 
@@ -298,8 +300,8 @@ seller_status        = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
 | AC-AP-REG-004 | created_at이 10분 전인 ACTIVE 에이전트와 더 늦게 등록된 다른 에이전트 | 최대가격을 수정하거나 만료시각을 연장 | agent created_at이 현재로, version이 1 증가, 매칭 우선순위는 늦게 등록된 에이전트가 앞섬 | 0 | 알림 없음 | 카드 승인 호출 없음 |
 | AC-AP-REG-005 | PAYMENT_PENDING 에이전트와 EXPIRED 에이전트 | 수정·연장·취소를 각각 요청 | 모두 409 상태 충돌, agent status와 version 불변, payment 불변 | 0 | 알림 없음 | 카드 승인 호출 없음 |
 | AC-AP-REG-006 | EXPIRED 에이전트를 가진 구매자 | 일시정지를 시도하고 만료 후 24시간 대기 | 일시정지 엔드포인트 부재로 404, EXPIRED 유지, 자동 연장·자동 재생성으로 만들어진 agent 0건 | 0 | 알림 없음 | 카드 승인 호출 없음 |
-| AC-AP-REG-007 | PAYMENT_FAILED 에이전트와 ACTIVE 카드 | 같은 조건으로 재생성 요청 | 새 agent가 새 id·현재 created_at·version 0·ACTIVE로 생성, 원본은 PAYMENT_FAILED 유지, 카드가 REVOKED면 422이고 미생성 | 0 | 알림 없음 | 카드 승인 호출 없음 |
-| AC-AP-REG-008 | 같은 카드를 참조하는 ACTIVE 에이전트 1건과 PAYMENT_PENDING 에이전트 1건 | 구매자가 결제수단 해지 요청 | financial_operation PREPARED 후 STARTED 커밋, payment_method REVOKED, ACTIVE agent PAYMENT_METHOD_INVALID, PAYMENT_PENDING agent는 결제 확정 후 종결 | 정기결제 취소 1회, 응답 유실 시 조회만 추가 | 해지 웹 알림 저장 후 SMS 발송 | 해지 성공, 재호출로 mutation 반복 없음 |
+| AC-AP-REG-007 | PAYMENT_FAILED 에이전트와 ACTIVE 카드 | 같은 조건으로 재생성 요청 | 새 agent가 새 id·현재 created_at·version 0·ACTIVE로 생성, 원본은 PAYMENT_FAILED 유지, 카드가 REVOKED면 409 상태 충돌이고 미생성 | 0 | 알림 없음 | 카드 승인 호출 없음 |
+| AC-AP-REG-008 | 같은 카드를 참조하는 ACTIVE 에이전트 1건과 PAYMENT_PENDING 에이전트 1건 | 구매자가 결제수단 해지 요청 | financial_operation PREPARED 후 STARTED 커밋, payment_method REVOKED, ACTIVE agent PAYMENT_METHOD_INVALID, PAYMENT_PENDING agent는 결제 확정 후 종결 | 정기결제 취소 1회, 응답 유실 시 취소 재호출 최대 1회(E4037 이미 해지로 기해지 판별) + 필요 시 구독 목록 조회 | 해지 웹 알림 저장 후 SMS 발송 | 해지 성공, 재호출은 기해지 확인으로만 귀결되고 새 해지 효과 없음 |
 
 ### 10.2 매칭
 
@@ -311,8 +313,8 @@ seller_status        = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
 | AC-AP-MATCH-004 | 매수 2·최대가격 90,000원 조건 에이전트 | 매수 3 매물과 최대가격 초과 매물이 각각 등록됨 | SQL 후보 0건, agent ACTIVE 유지, listing AVAILABLE 유지, payment 미생성 | 0 | 알림 없음 | 카드 승인 호출 없음 |
 | AC-AP-MATCH-005 | RESERVED 2매 연석 조건 에이전트, 판매자 최소평점 4.0 조건 | 같은 회차·층·구역·열에 좌석번호 5와 7이고 seller_attested_adjacent = true인 매물, 그리고 attested = false 매물이 등록됨 | 번호가 비연속이어도 attested 매물이 체결되어 SOLD, attested = false 매물과 평점 미달 매물은 AVAILABLE 유지, 거래방식 교집합에서 PIN이 선택되면 배송비 0원 | 체결 건에 카드 승인 1회 | 체결 건만 알림 | 승인 성공 |
 | AC-AP-MATCH-006 | 층 조건이 [] 이고 좌석유형이 NULL인 에이전트, 층 조건이 [1]인 다른 에이전트 | floor가 NULL인 매물이 등록됨 | 조건이 빈 에이전트는 통과해 체결, 층을 요구한 에이전트는 불일치로 ACTIVE 유지 | 카드 승인 1회 | 체결 에이전트만 알림 | 승인 성공 |
-| AC-AP-MATCH-007 | 매수 2 조건 에이전트 | 매수 3 매물이 등록되고 부분 구매를 시도 | 후보 제외로 listing AVAILABLE, agent ACTIVE, 부분 구매 요청은 422, order 0건 | 0 | 알림 없음 | 카드 승인 호출 없음 |
-| AC-AP-MATCH-008 | 같은 매물을 노리는 구매자 두 명의 수동 구매와 매물 트리거 자동 매칭이 동시 도착 | 두 경로가 같은 매물 행 잠금을 경합 | 매물 행 잠금 순서대로 자동 매칭이 먼저 잠금을 잡아 승리, listing 1회만 PAYMENT_PENDING, order 1건, 진 수동 구매는 409 | 승리한 경로만 카드 승인 1회 | 체결자 1명만 알림 | 승인 성공 1건, 중복 승인 0건 |
+| AC-AP-MATCH-007 | 매수 2 조건 에이전트 | 매수 3 매물이 등록되고 부분 구매를 시도 | 후보 제외로 listing AVAILABLE, agent ACTIVE, 부분 구매는 기능 자체가 없으므로 404, order 0건 | 0 | 알림 없음 | 카드 승인 호출 없음 |
+| AC-AP-MATCH-008 | 같은 매물을 노리는 구매자 두 명의 수동 구매와 매물 등록·수정 트리거 자동 매칭이 동시 도착 | 두 경로가 같은 매물 행 잠금을 경합 | 등록·수정 트랜잭션이 매물 행 잠금을 보유한 채 매칭을 실행하므로 그 경쟁에서는 자동 매칭이 승리하고, 그 외 일반 동시 경쟁은 먼저 매물 행 잠금을 잡은 경로만 체결, listing은 1회만 PAYMENT_PENDING, order 1건, 진 쪽은 바뀐 상태를 확인한 뒤 종료하고 수동 구매자는 409 충돌 응답 | 승리한 경로만 카드 승인 1회 | 체결자 1명만 알림 | 승인 성공 1건, 중복 승인 0건 |
 | AC-AP-MATCH-009 | 시작가 100,000원·하락폭 10,000원·간격 10분인 더치 매물 | 두 번째 하락 직후 매칭이 체결되고 이후 가격이 더 하락 | payment.unit_price와 order.price가 체결 시각 계산값 80,000원으로 고정, 이후 하락에도 불변, 총액은 단가×매수+배송비 | 카드 승인 1회, 금액은 스냅샷 총액 | 체결 알림 1건 | 스냅샷 금액으로 승인 성공 |
 
 ### 10.3 카드 결제·복구
@@ -345,14 +347,14 @@ seller_status        = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
 
 | ID | Given | When | Then (DB 상태) | 외부 호출 수 | 알림 결과 | 승인 결과 |
 |---|---|---|---|---|---|---|
-| AC-AP-ORDER-001 | order PAID인 자동구매 주문 | 판매자가 TICKET_SENT로 표시하고 구매확정 전까지 대기 | order TICKET_SENT, settlement 0건, 판매자 계좌 입금 없음, 구매자 단순 변심 취소 요청은 422 | 정산 이체 0회 | 발송 알림 1건 | 카드 승인금은 에스크로 보유 |
+| AC-AP-ORDER-001 | order PAID인 자동구매 주문 | 판매자가 TICKET_SENT로 표시하고 구매확정 전까지 대기 | order TICKET_SENT, settlement 0건, 판매자 계좌 입금 없음, 구매자 단순 변심 취소는 기능 자체가 없으므로 404 | 정산 이체 0회 | 발송 알림 1건 | 카드 승인금은 에스크로 보유 |
 | AC-AP-ORDER-002 | order PAID 또는 TICKET_SENT | 구매자가 구매확정 | 한 트랜잭션에서 order CONFIRMED와 settlement REQUESTED 생성, 정산액은 상품금액과 배송비 전액, 수수료 0원 | 트랜잭션 안 외부 호출 0회 | 구매확정 알림 1건 | 승인금이 정산 대상으로 확정 |
-| AC-AP-ORDER-003 | 공연 시작 후 24시간이 지난 order TICKET_SENT와 DISPUTED 주문 | 자동확정 스케줄러 동작 | TICKET_SENT는 CONFIRMED와 settlement REQUESTED, DISPUTED는 상태 유지와 settlement 0건, 발송 표시 시각은 자동확정 시각에 영향 없음 | 트랜잭션 안 외부 호출 0회 | 자동확정 알림 1건 | 승인금이 정산 대상으로 확정 |
-| AC-AP-ORDER-004 | settlement REQUESTED와 인증 완료된 판매자 계좌 | 커밋 후 정산 이체 실행, 이후 실패 케이스 재시도 | 성공 시 settlement SUCCEEDED, 실패 시 settlement FAILED이고 order CONFIRMED 유지, 계좌 수정 후 같은 정산 건 재시도 가능 | 계좌 이체 1회, DB 트랜잭션 밖 | 정산 결과 알림 1건 | 총액 이체 성공 또는 실패 |
+| AC-AP-ORDER-003 | 공연 시작 후 24시간이 지난 order PAID, order TICKET_SENT, DISPUTED 주문 | 자동확정 스케줄러 동작 | PAID와 TICKET_SENT는 모두 CONFIRMED와 settlement REQUESTED, DISPUTED는 상태 유지와 settlement 0건, 발송 표시 시각은 자동확정 시각에 영향 없음 | 트랜잭션 안 외부 호출 0회 | 자동확정 알림 1건 | 승인금이 정산 대상으로 확정 |
+| AC-AP-ORDER-004 | settlement REQUESTED와 인증 완료된 판매자 계좌 | 커밋 후 정산 이체 실행, 이후 실패 케이스 재시도 | 성공 시 settlement SUCCEEDED, 실패 시 settlement FAILED이고 order CONFIRMED 유지, 계좌 수정 후 같은 정산 건을 새 PREPARED financial_operation과 새 기관거래고유번호로 재시도 가능 | 최초 계좌 이체 1회, 재시도 시 새 작업으로 1회, 모두 DB 트랜잭션 밖 | 정산 결과 알림 1건 | 총액 이체 성공 또는 실패 |
 | AC-AP-ORDER-005 | order PAID이고 티켓 미전송 | 판매자가 취소 | 한 트랜잭션에서 order REFUND_PENDING과 refund REQUESTED 생성, TICKET_SENT 이후 취소 요청은 409, 환불액은 배송비 포함 결제 전액 | 트랜잭션 안 외부 호출 0회 | 취소 알림 1건 | 카드 취소 0회, 계좌 이체로 처리 예정 |
 | AC-AP-ORDER-006 | 허위 연석 사유 분쟁이 OPEN이고 판매자 위반 이력 1회 | 관리자가 BUYER_WON으로 판정 | order REFUND_PENDING과 refund REQUESTED 생성, seller_violation sequence_no 2와 seller_status TEMPORARILY_SUSPENDED·sell_suspended_until 30일 기록, AVAILABLE 매물 SUSPENDED_BY_POLICY, 진행 중 주문과 예약된 가격제안 유지, trust_score 직접 차감 없음 | 트랜잭션 안 외부 호출 0회 | 판정 알림을 구매자와 판매자에게 각 1건 | 판매자 정산 0회, 환불 이체 예정 |
 | AC-AP-ORDER-007 | 판매자 취소 원인 refund와 구매자 승소 원인 refund | 각 환불 이체가 성공 | 판매자 취소 건은 order CANCELLED, 구매자 승소 건은 order REFUNDED, 두 건 모두 refund SUCCEEDED와 원 payment CANCELLED를 같은 트랜잭션에 기록, 인증 계좌가 없으면 refund REQUESTED 보류 | 건당 계좌 이체 1회 | 환불 완료 알림 1건, 계좌 미연결 시 연결 안내 알림 | 카드 취소 0회 |
-| AC-AP-ORDER-008 | refund 또는 settlement 이체 응답이 유실 | 재시작 후 복구 실행 | 시작 마커로 두 번째 이체를 발행하지 않고 거래 내역에서 provider_request_id 요약으로 대사, 판별되면 SUCCEEDED 또는 FAILED, 계속 판별 불가면 REVIEW_REQUIRED | 이체 1회, 이후 거래 내역 조회만 | 확정 시점에 알림 1건 | 이체 중복 0회 |
+| AC-AP-ORDER-008 | refund 또는 settlement 이체 응답이 유실된 UNKNOWN 건과 명확히 FAILED로 확정된 건 | 재시작 후 복구 실행, FAILED 건은 계좌 수정 후 재시도 | UNKNOWN 건은 시작 마커로 두 번째 이체를 발행하지 않고 거래 내역에서 provider_request_id 요약으로 대사해 SUCCEEDED 또는 FAILED, 계속 판별 불가면 REVIEW_REQUIRED, FAILED 건은 원 작업을 재전송하지 않고 새 PREPARED financial_operation과 새 기관거래고유번호로만 재시도 | UNKNOWN 건은 이체 1회 후 거래 내역 조회만, FAILED 재시도는 새 작업으로 이체 1회 | 확정 시점에 알림 1건 | 같은 작업의 이체 중복 0회 |
 
 ### 10.6 검증
 
