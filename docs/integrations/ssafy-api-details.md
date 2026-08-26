@@ -1,0 +1,256 @@
+# SSAFY 금융망 API 상세 명세 발췌 (원문 증거)
+
+> 출처: https://project.ssafy.com/docs/ssafy-finance (로그인 필요). 사용자가 2026-08-26 원문을 복사해 제공.
+> GETIT 자동구매 설계 검증(Task 1)에 필요한 엔드포인트만 발췌. 공통 Header 필드는 각 예시에 포함된 형태를 기준으로 한다.
+> 기관거래고유번호(institutionTransactionUniqueNo): "API 요청 시 항상 새로운 번호로 임의 채번해야 함" (용어 정리). 중복 시 `H1007 기관거래고유번호가 중복된 값입니다.`
+
+## 2.8.9 카드 결제 (createCreditCardTransaction)
+
+- URL: `https://finopenapi.ssafy.io/ssafy/api/v1/edu/creditCard/createCreditCardTransaction` / POST
+
+요청:
+
+| 변수명 | 설명 | TYPE | 길이 | 필수 | 비고 |
+|---|---|---|---|---|---|
+| Header | 공통 | | | Y | userKey 포함 |
+| cardNo | 카드번호 | String | 16 | Y | |
+| cvc | 카드보안코드 | String | 3 | Y | |
+| merchantId | 가맹점ID | Long | | Y | |
+| paymentBalance | 거래금액 | Long | | Y | |
+
+응답 REC:
+
+| 변수명 | 설명 | TYPE | 필수 |
+|---|---|---|---|
+| transactionUniqueNo | 거래고유번호 | Long | Y |
+| categoryId / categoryName | 카테고리 | String | Y |
+| merchantId / merchantName | 가맹점 | | Y |
+| transactionDate | 거래일자 YYYYMMDD | String | Y |
+| transactionTime | 거래시각 HHMMSS | String | Y |
+| paymentBalance | 거래금액 | Long | Y |
+
+에러: H1000~H1010(헤더·기관거래고유번호), A1054 카드번호, A1055 CVC, A1056 가맹점 ID, A1057 결제 금액.
+
+## 2.8.10 카드 결제 내역 조회 (inquireCreditCardTransactionList)
+
+- URL: `https://finopenapi.ssafy.io/ssafy/api/v1/edu/creditCard/inquireCreditCardTransactionList` / POST
+
+요청: Header(공통, userKey 포함), `cardNo`(16, Y), `cvc`(3, Y), `startDate`(YYYYMMDD, Y), `endDate`(YYYYMMDD, Y)
+
+응답 REC: `cardIssuerCode`, `cardIssuerName`, `cardName`, `cardNo`, `estimatedBalance`(청구예정금액), `transactionList[]`:
+
+```json
+{
+  "transactionUniqueNo": "20",
+  "categoryId": "CG-3fa85f6425e811e",
+  "categoryName": "주유",
+  "merchantId": "1",
+  "merchantName": "SK 에너지",
+  "transactionDate": "20240418",
+  "transactionTime": "094431",
+  "transactionBalance": "1000000",
+  "cardStatus": "승인",
+  "billStatementsYn": "N",
+  "billStatementsStatus": "미결제"
+}
+```
+
+에러: H계열, A1004/A1005 조회 일자, A1054 카드번호, A1055 CVC.
+
+## 2.8.11 카드 결제 취소 (deleteTransaction)
+
+- URL: `https://finopenapi.ssafy.io/ssafy/api/v1/edu/creditCard/deleteTransaction` / POST
+- 설명: 거래 고유번호를 이용하여 결제를 취소. **청구서가 발행된 거래는 취소 불가.**
+
+요청: Header(공통, userKey 포함), `cardNo`(16, Y), `cvc`(3, Y), `transactionUniqueNo`(Long, Y)
+
+응답 REC: `transactionUniqueNo`, `categoryId`, `categoryName`, `merchantId`, `merchantName`, `transactionDate`, `transactionTime`, `transactionBalance`, `status`(= `CANCEL`)
+
+에러: H계열, A1010 거래고유번호, A1054 카드번호, A1055 CVC, A1058 청구 완료된 거래내역은 취소 불가.
+
+## 2.9.1 1원 송금 (openAccountAuth)
+
+- URL: `https://finopenapi.ssafy.io/ssafy/api/v1/edu/accountAuth/openAccountAuth` / POST
+- 원화 수시입출금 상품에만 사용 가능. 거래 내역에 '기업명 인증코드' 형식으로 표시(예: `SSAFY 1234`).
+
+요청: Header(공통, userKey 포함), `accountNo`(16, Y), `authText`(기업명, 20, Y)
+
+응답 REC: `transactionUniqueNo`(Long, Y), `accountNo`(String 16, Y)
+
+에러: H계열, A1001 은행코드, A1003 계좌번호, A1089 기업명.
+
+## 2.9.2 1원 송금 검증 (checkAuthCode)
+
+- URL: `https://finopenapi.ssafy.io/ssafy/api/v1/edu/accountAuth/checkAuthCode` / POST
+
+요청: Header(공통, userKey 포함), `accountNo`(16, Y), `authText`(20, Y), `authCode`(숫자 4자리, Y)
+
+응답 REC: `status`(`SUCCESS`/`FAIL`), `transactionUniqueNo`(Long), `accountNo`
+
+에러: H계열, A1001, A1003, A1086 인증코드 발급 기록 없음, A1087 인증 시간 만료, A1088 인증코드 불일치, A1089 기업명, A1090 인증코드.
+
+## 2.18.1 정기결제 등록 (subscriptionPayment)
+
+- URL: `https://finopenapi.ssafy.io/ssafy/api/v1/edu/creditCard/subscriptionPayment` / POST
+
+요청:
+
+| 변수명 | 설명 | TYPE | 길이 | 필수 | 비고 |
+|---|---|---|---|---|---|
+| Header | 공통 요청 헤더 | Object | | Y | userKey 포함 |
+| cardNo | 결제 카드번호 | String | 16 | Y | |
+| serviceId | 서비스 ID | String | | Y | |
+| billingCycle | 결제 주기 | String | | Y | MONTHLY, DAILY |
+| paymentDay | 결제일 | String | 2 | N | 월 결제 시 사용 |
+| startDate | 구독 시작일 | String | 8 | Y | YYYYMMDD |
+| endDate | 구독 종료일 | String | 8 | N | 빈 문자열 가능 |
+
+응답 REC (HTTP 201, responseCode H0000):
+
+| 변수명 | 설명 | 필수 | 비고 |
+|---|---|---|---|
+| subscriptionId | 정기구독 ID | Y | 예: SUB20260731150347067 |
+| cardNo | 마스킹된 결제 카드번호 | Y | 예: 100576******8098 |
+| serviceId / merchantId / subscriptionName | 서비스 정보 | Y | |
+| paymentAmount | 결제 금액 | Y | 숫자 문자열 |
+| billingCycle / dailyAmount / paymentDay | 주기 정보 | | |
+| nextPaymentDate | 다음 결제일 YYYYMMDD | Y | |
+| endDate | 종료일 | N | |
+| status | 정기구독 상태 | Y | ACTIVE, PAUSED, CANCELED |
+| category / createdAt | | Y | |
+
+에러: E4014 종료일<시작일, E4030 카드 없음, E4031 카드 소유자 아님, E4032 실물 카드 비정상, E4033 서비스·가맹점 없음, **E4034 동일 카드·서비스의 활성 구독이 이미 존재**, E4035 결제일 오류, E4036 카드 만료, E4039 필드 타입, E4045~E4047 가상카드, E4100 결제 주기.
+
+## 2.18.4 정기결제 수정 (updateSubscription)
+
+- URL: `https://finopenapi.ssafy.io/ssafy/api/v1/edu/creditCard/updateSubscription` / POST
+
+요청: Header(userKey 포함), `subscriptionId`(Y), `cardNo`(16, N, 미입력 시 기존 유지), `paymentDay`(2, N)
+
+응답 REC: 2.18.1과 동일 형태(수정 반영된 구독 정보).
+
+에러: E4030~E4033, E4035, E4036, **E4037 구독을 찾을 수 없거나 이미 해지됨**, E4038 구독 소유자 아님, E4039, E4045~E4047.
+
+## 2.18.5 정기결제 취소 (cancelSubscription)
+
+- URL: `https://finopenapi.ssafy.io/ssafy/api/v1/edu/creditCard/cancelSubscription` / POST
+
+요청: Header(userKey 포함), `subscriptionId`(Y)
+
+응답 REC: 구독 정보, `status` = `CANCELED`.
+
+에러: E4033, **E4037 구독을 찾을 수 없음**, E4038 소유자 아님, E4039.
+
+## 2.18.3 정기결제 목록 조회 (inquireSubscriptionList)
+
+- URL: `https://finopenapi.ssafy.io/ssafy/api/v1/edu/creditCard/inquireSubscriptionList` / POST
+
+요청: Header(userKey 포함), `status`(N, ACTIVE/PAUSED/CANCELED)
+
+응답 REC: `totalMonthlyAmount`, `activeCount`, `subscriptions[]`(subscriptionId, subscriptionName, paymentAmount, billingCycle, dailyAmount, nextPaymentDate, status)
+
+## 2.18.7 정기결제 이력 조회 (inquireSubscriptionHistory)
+
+- URL: `https://finopenapi.ssafy.io/ssafy/api/v1/edu/creditCard/inquireSubscriptionHistory` / POST
+
+요청: Header(userKey 포함), `subscriptionId`(Y)
+
+응답 REC `history[]`:
+
+| 변수명 | 설명 | TYPE | 길이 | 필수 |
+|---|---|---|---|---|
+| paymentDate | 결제일자 YYYYMMDD | String | 8 | Y |
+| paymentAmount | 결제 금액 | String | | Y |
+| resultCode | 처리 결과코드 (정상 H0000) | String | | Y |
+| retryCount | 재시도 횟수 | String | | Y |
+| resultMessage | 처리 결과메시지 | String | | Y |
+
+> 주의: history 항목에 거래고유번호(transactionUniqueNo)나 기관거래고유번호가 없다. 식별 가능한 축은 (subscriptionId, paymentDate, paymentAmount)뿐이다.
+
+에러: E4037 구독 없음, E4038 소유자 아님, E4039 필드 타입.
+
+## 2.18.10 정기결제 즉시 결제 (paySubscriptionNow)
+
+- URL: `https://finopenapi.ssafy.io/ssafy/api/v1/edu/creditCard/paySubscriptionNow` / POST
+- 설명: 활성 정기결제를 지정일에 즉시 결제.
+
+요청:
+
+| 변수명 | 설명 | TYPE | 길이 | 필수 | 비고 |
+|---|---|---|---|---|---|
+| Header | 공통 요청 헤더 | Object | | Y | userKey 포함 |
+| subscriptionId | 정기구독 ID | String | | Y | |
+| amount | 결제 금액 | String | | N | **미입력 시 서비스 결제 금액** — 임의 금액 지정 가능 |
+| payDate | 결제 기준일 | String | 8 | N | YYYYMMDD, 미입력 시 당일 |
+
+응답 REC:
+
+| 변수명 | 설명 | 필수 |
+|---|---|---|
+| subscriptionId | 요청한 구독 ID | Y |
+| paidAmount | 결제 완료금액 | Y |
+| paymentDate | 결제일자 YYYYMMDD | Y |
+| resultCode | 처리 결과코드 (정상 H0000) | Y |
+| resultMessage | 처리 결과메시지 | Y |
+| nextPaymentDate | 다음 결제일 YYYYMMDD | Y |
+
+> 주의: 응답에 카드 거래고유번호(transactionUniqueNo)가 없다. 취소용 식별자가 즉시 결제 응답에 포함되지 않는다.
+
+에러: E4014, E4030~E4032, E4036, E4037 구독 없음, E4038 소유자 아님, E4039, E4045~E4047, E4100, **E4101 활성 구독이 아님**.
+
+## 2.4.10 계좌 이체 (updateDemandDepositAccountTransfer)
+
+- URL: `https://finopenapi.ssafy.io/ssafy/api/v1/edu/demandDeposit/updateDemandDepositAccountTransfer` / POST
+
+요청:
+
+| 변수명 | 설명 | TYPE | 길이 | 필수 | 비고 |
+|---|---|---|---|---|---|
+| Header | 공통 | | | Y | userKey 포함 |
+| depositAccountNo | 입금계좌번호 | String | 16 | Y | |
+| transactionBalance | 거래금액 | Long | | Y | |
+| withdrawalAccountNo | 출금계좌번호 | String | 16 | Y | 원화 계좌만 |
+| depositTransactionSummary | 거래 요약내용(입금계좌) | String | 255 | N | 자유 텍스트 |
+| withdrawalTransactionSummary | 거래 요약내용(출금계좌) | String | 255 | N | 자유 텍스트 |
+
+응답 REC (거래목록, 출금·입금 두 레그):
+
+| 변수명 | 설명 | TYPE | 필수 |
+|---|---|---|---|
+| transactionUniqueNo | 거래고유번호 | Long | Y |
+| accountNo | 계좌번호 | String 16 | Y |
+| transactionDate | 거래일자 YYYYMMDD | String | Y |
+| transactionType / transactionTypeName | 거래유형 (1 입금이체 / 2 출금이체) | String | Y |
+| transactionAccountNo | 상대 계좌번호 | String 16 | Y |
+
+에러: H계열, A1003 계좌번호, A1011 거래금액, A1014 잔액 부족, A1016 1회 한도 초과, A1017 1일 한도 초과, A1018 요약내용 길이.
+
+## 2.4.12 계좌 거래 내역 조회 (inquireTransactionHistoryList)
+
+- URL: `https://finopenapi.ssafy.io/ssafy/api/v1/edu/demandDeposit/inquireTransactionHistoryList` / POST
+
+요청: Header(userKey 포함), `accountNo`(16, Y), `startDate`(YYYYMMDD, Y), `endDate`(YYYYMMDD, Y), `transactionType`(M 입금/D 출금/A 전체, Y), `orderByType`(ASC/DESC, N)
+
+응답 REC: `totalCount`, `list[]`: `transactionUniqueNo`, `transactionDate`, `transactionTime`, `transactionType`(1/2), `transactionTypeName`, `transactionAccountNo`(상대 계좌), `transactionBalance`, `transactionAfterBalance`, `transactionSummary`(255, 요청 시 넣은 자유 텍스트가 그대로 조회됨), `transactionMemo`
+
+## 2.4.13 계좌 거래 내역 조회 단건 (inquireTransactionHistory)
+
+- URL: `https://finopenapi.ssafy.io/ssafy/api/v1/edu/demandDeposit/inquireTransactionHistory` / POST
+
+요청: Header(userKey 포함), `accountNo`(16, Y), `transactionUniqueNo`(Long, Y)
+
+응답 REC: 2.4.12의 list 항목과 동일 필드 단건.
+
+에러: H계열, A1003 계좌번호, A1010 거래고유번호.
+
+## 2.9.x 참고 — 1원 인증 검증 에러의 상태 판별력
+
+`checkAuthCode` 에러코드: A1086 인증코드 발급 기록이 없습니다 / A1087 인증 시간이 만료되었습니다 / A1088 인증코드가 일치하지 않습니다. → 1원 송금 요청의 응답 유실 시 `checkAuthCode` 호출 결과로 원 요청 도달 여부를 비변경 방식으로 판별 가능(A1086 = 미도달, A1087/A1088/SUCCESS = 도달).
+
+## 공통 Header (예시 기준)
+
+요청 Header: `apiName`, `transmissionDate`(YYYYMMDD), `transmissionTime`(HHMMSS), `institutionCode`("00100" 고정), `fintechAppNo`("001" 고정), `apiServiceCode`, `institutionTransactionUniqueNo`(항상 신규 채번, 20자리), `apiKey`, `userKey`(사용자 귀속 API만).
+
+응답 Header: `responseCode`(정상 `H0000`), `responseMessage`, 이하 요청 echo.
+
+공통 에러: H1000~H1010 (H1007 = 기관거래고유번호 중복, H1009 = USER_KEY 오류), Q1000 기타, Q1001 본문 형식 오류.
