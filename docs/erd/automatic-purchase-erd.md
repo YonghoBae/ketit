@@ -214,7 +214,7 @@ erDiagram
     int shipping_fee
     int total_amount
     varchar institution_tx_id UK
-    char idempotency_key FK
+    char idempotency_key "논리 참조"
     char request_fingerprint
     varchar status "REQUESTED|UNKNOWN|SUCCEEDED|FAILED|REVIEW_REQUIRED|CANCELLED"
     datetime unknown_since
@@ -417,8 +417,8 @@ erDiagram
 |---|---|---|---|---|---|---|
 | `id` | `BIGINT` | NOT NULL, AI | PK | — | 본인 | 계좌 식별자 |
 | `user_id` | `BIGINT` | NOT NULL | FK → `user.id` | `ux_linked_account_user_no` | 본인 | 계좌 소유자(판매자 정산 또는 구매자 환불 수취) |
-| `bank_code` | `VARCHAR(3)` | NOT NULL | — | — | 본인 | 금융망 은행 코드 |
-| `account_no` | `VARCHAR(16)` | NOT NULL | — | `ux_linked_account_user_no (user_id, account_no)` | 본인(마스킹) | 계좌번호. 제공자 계약의 `accountNo` 16자 |
+| `bank_code` | `VARCHAR(3)` | NOT NULL | — | — | 본인 | 금융망 은행 코드. 길이 3은 제공자 예시값(`001` 등)에 기반한 **GETIT 가정**이며 계약 문서가 명시한 값이 아니다 |
+| `account_no` | `VARCHAR(16)` | NOT NULL | — | `ux_linked_account_user_no (user_id, account_no)` | 본인(마스킹) | 계좌번호. 길이 16은 제공자 예시 계좌번호에 기반한 **GETIT 가정**이며 계약 문서에 고정 길이 명시가 없다. 실제 응답 길이가 다르면 구현 전에 이 값만 조정한다 |
 | `holder_name` | `VARCHAR(60)` | NOT NULL | — | — | 본인 | 예금주명 |
 | `verified_at` | `DATETIME(6)` | NULL | — | `ix_linked_account_verified (user_id, verified_at)` | 본인 | 1원 인증(`openAccountAuth` → `checkAuthCode`) 완료 시각. **NULL이면 정산·환불 이체 대상이 아니다** |
 | `created_at` | `DATETIME(6)` | NOT NULL | — | — | 비노출 | 생성 시각 |
@@ -529,7 +529,7 @@ erDiagram
 | `shipping_fee` | `INT` | NOT NULL | — | — | 본인 | `SHIPPING`이면 3,000, 그 외 0 |
 | `total_amount` | `INT` | NOT NULL | — | — | 본인 | `unit_price × quantity + shipping_fee`. 승인 요청 금액이자 대사 축의 금액 |
 | `institution_tx_id` | `VARCHAR(20)` | NULL | — | `ux_payment_institution_tx` | 비노출 | 승인 호출에 사용할 기관거래고유번호(20자리). 마커 커밋 전에는 NULL이며 채번 후 재사용하지 않는다 |
-| `idempotency_key` | `CHAR(36)` | NULL | FK → `idempotency_record.id` | `ix_payment_idem (idempotency_key)` | 비노출 | **원문 HTTP 헤더 값이 아니다.** 요청을 보호한 멱등 레코드의 내부 식별자를 참조한다. 매칭 서비스가 시작한 자동구매 결제는 HTTP 요청이 없으므로 NULL |
+| `idempotency_key` | `CHAR(36)` | NULL | 논리 참조(`idempotency_record.id`, **FK 제약 없음**) | `ix_payment_idem (idempotency_key)` | 비노출 | **원문 HTTP 헤더 값이 아니다.** 요청을 보호한 멱등 레코드의 내부 식별자를 담는다. FK 제약을 두지 않는 이유는 `ix_idempotency_created`로 보관 기간이 지난 `idempotency_record` 행을 삭제할 때 `RESTRICT`가 정리를 영구히 막지 않게 하기 위해서다(§4.4). 매칭 서비스가 시작한 자동구매 결제는 HTTP 요청이 없으므로 NULL |
 | `request_fingerprint` | `CHAR(64)` | NULL | — | — | 비노출 | 결제 요청 payload의 SHA-256. 멱등 레코드 정리 후에도 결제 행 단독으로 같은 요청을 판별하기 위해 보존한다 |
 | `status` | `VARCHAR(30)` | NOT NULL, DEFAULT `'REQUESTED'` | — | `ix_payment_recovery` | 본인 | `REQUESTED`·`UNKNOWN`·`SUCCEEDED`·`FAILED`·`REVIEW_REQUIRED`·`CANCELLED` |
 | `unknown_since` | `DATETIME(6)` | NULL | — | `ix_payment_recovery` | 비노출 | `UNKNOWN` 진입 시각. 5·15·30·60·120초 대사 시점과 120초 경과 후 `REVIEW_REQUIRED` 전이의 기준 |
@@ -582,6 +582,8 @@ erDiagram
 | `status` | `VARCHAR(30)` | NOT NULL, DEFAULT `'REQUESTED'` | — | `ix_settlement_recovery (status, updated_at)` | 본인 | `REQUESTED`·`UNKNOWN`·`SUCCEEDED`·`FAILED`·`REVIEW_REQUIRED` |
 | `created_at` | `DATETIME(6)` | NOT NULL | — | — | 본인 | 구매확정·자동확정 트랜잭션 시각 |
 | `updated_at` | `DATETIME(6)` | NOT NULL | — | `ix_settlement_recovery` | 비노출 | 갱신 시각 |
+
+`linked_account_id`의 NULL 허용은 설계 §10(`settlement`에 `linked_account_id`를 필수처럼 나열)과 **의도적으로 다른 결정**이다. AP-ORDER-002가 `order CONFIRMED`와 `settlement REQUESTED`를 한 트랜잭션으로 요구하므로, 판매자 인증 계좌가 아직 없을 때 정산 행 생성이 막히면 주문이 종결 불가 상태로 남는다. 따라서 `refund`와 같은 형태로 인증 계좌가 없으면 `REQUESTED`로 보류하고 계좌 연결을 안내하며, 외부 이체 실행 전에는 non-null이어야 한다.
 
 ### 3.12 `refund`
 
@@ -708,7 +710,7 @@ SMS 발송 결과는 저장하지 않는다. SMS는 보조 알림이고 거래 �
 
 | 컬럼 | MySQL 타입 | NULL/기본값 | PK/FK | 유니크/인덱스 | API 노출 | 설명 |
 |---|---|---|---|---|---|---|
-| `id` | `CHAR(36)` | NOT NULL | PK | — | 비노출 | 멱등 레코드 식별자(UUID). 기본키가 `VARCHAR` 계열인 유일한 예외이며 `payment.idempotency_key`가 이 값을 참조한다 |
+| `id` | `CHAR(36)` | NOT NULL | PK | — | 비노출 | 멱등 레코드 식별자(UUID). 기본키가 `VARCHAR` 계열인 유일한 예외이며 `payment.idempotency_key`가 이 값을 **논리적으로** 참조한다(FK 제약 없음 — 보관 기간 경과분 정리가 `payment`를 건드리지 않고 삭제될 수 있어야 한다) |
 | `owner_user_id` | `BIGINT` | NOT NULL | FK → `user.id` | `ux_idempotency_scope` | 비노출 | 인증 사용자. 다른 사용자의 키와 절대 충돌하지 않는다 |
 | `operation` | `VARCHAR(60)` | NOT NULL | — | — | 비노출 | 논리 명령명(예: `CREATE_AUTOMATIC_PURCHASE`) |
 | `resource_type` | `VARCHAR(40)` | NOT NULL | — | — | 비노출 | 대상 리소스 종류(예: `AGENT`, `PAYMENT_METHOD`, `REFUND`) |
@@ -761,11 +763,11 @@ CREATE INDEX ix_payment_recovery ON payment (status, unknown_since, updated_at);
 - MySQL은 유니크 인덱스에 NULL을 여러 개 허용한다. 따라서 `ux_order_agent`는 non-null 자동구매 에이전트마다 주문 하나를 강제하면서 `agent_id = NULL`인 수동 주문은 여러 개를 허용한다. 자동 결제 생성에는 **같은 에이전트에 두 번째 결제 행을 거부하는 애플리케이션 가드**도 함께 둔다.
 - `ux_payment_agent`가 에이전트당 결제 하나, `ux_order_listing`이 매물당 주문 하나, `ux_order_payment`가 결제당 주문 하나를 보장한다. 이 세 제약이 이중 승인·이중 판매·중복 주문의 마지막 방어선이다.
 - `ux_payment_institution_tx`와 `ux_payment_provider_request`는 마커 커밋 전 NULL을 허용하고, 값이 생기면 재사용을 금지한다.
-- `payment.idempotency_key`는 **내부 파생 식별자이며 원문 HTTP 헤더 값이 아니다.** 전체 스코프 튜플에서 파생하거나 `idempotency_record.id`를 참조한다(본 ERD는 참조 방식을 택한다). 클라이언트가 보낸 원문 키는 오직 `ux_idempotency_scope` 범위 안에서만 유일하다.
+- `payment.idempotency_key`는 **내부 파생 식별자이며 원문 HTTP 헤더 값이 아니다.** 전체 스코프 튜플에서 파생하거나 `idempotency_record.id`를 참조한다(본 ERD는 **FK 제약 없는 논리 참조** 방식을 택한다 — §4.4). 클라이언트가 보낸 원문 키는 오직 `ux_idempotency_scope` 범위 안에서만 유일하다.
 - `resource_scope_key`는 항상 non-null이다. 기존 리소스에는 `<resource-type>:<id>`, 생성 결과가 존재하기 전에는 `CREATE:<정규 라우트 템플릿>`(예: `CREATE:/api/automatic-purchases`)이다. 따라서 결제수단·연결계좌·에이전트·매물 구매·제안 구매의 POST 요청도 ID가 배정되기 전에 보호된다. `method`와 `route_template`에는 원문 파라미터 경로가 아니라 정규 값을 저장한다.
 - 정산은 주문과 1:1이다. 환불은 결제와 1:1(`ux_refund_payment`)이며 `refund.order_id`는 승인 보상 환불(주문 부재)에서만 NULL이므로, MySQL의 다중 NULL 유니크 의미 아래에서 `ux_refund_order`는 여전히 "주문당 환불 최대 하나"를 강제한다.
 - `refund.linked_account_id`는 구매자 인증 계좌를 가리키며 구매자가 계좌를 연결할 때까지 NULL이다. 외부 이체에는 non-null이 필수다.
-- 정산의 `provider_request_id`와 원 호출 기관거래고유번호는 non-null이다. 환불의 두 값은 첫 이체 시도 직전 커밋되는 마커 트랜잭션에서 배정되며 그 시점부터 non-null이다. 모두 존재할 때 유일하다. **조회 봉투의 새 ID는 원래 값을 덮어쓰지 않고 별도 `financial_operation` 행으로 기록한다.**
+- 정산의 `provider_request_id`와 현재 유효한 시도의 기관거래고유번호는 non-null이다(재시도 시 두 값을 새 시도 값으로 갱신하는 규칙은 §3.12). 환불의 두 값은 첫 이체 시도 직전 커밋되는 마커 트랜잭션에서 배정되며 그 시점부터 non-null이다. 모두 존재할 때 유일하다. **조회 봉투의 새 ID는 원래 값을 덮어쓰지 않고 별도 `financial_operation` 행으로 기록한다.**
 
 ### 4.3 추가 인덱스
 
@@ -797,6 +799,8 @@ CREATE INDEX ix_payment_recovery ON payment (status, unknown_since, updated_at);
 ### 4.4 외래키와 삭제 정책
 
 거래·금융 데이터는 삭제하지 않는다. 모든 외래키는 기본 동작인 `RESTRICT`를 쓰고 `CASCADE` 삭제를 두지 않는다. 예외는 `listing_dutch`(`listing_id`)와 `dispute_evidence`(`dispute_id`)로, 부모가 삭제될 수 있는 경로가 없으므로 실질적으로 동일하다. `financial_operation`의 소유 참조는 다형이므로 FK가 없고(§1), `notification.ref_id`와 `price_offer.room_id`는 논리 참조다.
+
+`payment.idempotency_key`도 같은 이유가 아니라 **정리(purge) 때문에** 의도적으로 FK 없는 논리 참조다. `idempotency_record`는 `ix_idempotency_created`로 보관 기간이 지난 행을 주기적으로 삭제하는 유일한 테이블인데, FK를 걸면 `RESTRICT`가 참조된 행의 삭제를 영구히 막아 정리가 성립하지 않는다. 멱등 레코드가 사라진 뒤에도 결제 행은 `idempotency_key`와 `request_fingerprint`만으로 같은 요청을 판별할 수 있다(§3.9).
 
 ### 4.5 애플리케이션이 강제하는 불변식
 
@@ -862,7 +866,7 @@ DB 제약으로 표현하지 않고 애플리케이션에서 검증하는 규칙
 
 | From | To | 주체 | 전이 전 검사 불변식 |
 |---|---|---|---|
-| (신규) | `REQUESTED` | 매칭 서비스 / 수동·제안 결제 서비스 | 선점 트랜잭션에서 `listing`·`agent`가 함께 `PAYMENT_PENDING`, 단가·매수·거래방식·배송비·총액 스냅샷 저장 |
+| (신규) | `REQUESTED` | 매칭 서비스 / 수동·제안 결제 서비스 | 선점 트랜잭션에서 `listing`이 `PAYMENT_PENDING`, 자동구매(`agent_id` non-null)면 `agent`도 함께 `PAYMENT_PENDING`(수동·제안 결제는 `agent_id`가 NULL이므로 에이전트 전이가 없다), 단가·매수·거래방식·배송비·총액 스냅샷 저장 |
 | `REQUESTED` | `SUCCEEDED` | 결제 결과 서비스 | 제공자 응답이 명확한 성공, 마커(`provider_request_started_at`) 존재. `order PAID`·`listing SOLD`·`agent DONE`과 원자적 |
 | `REQUESTED` | `FAILED` | 결제 결과 서비스 | 제공자 응답이 명확한 거절(한도 초과 등). `listing AVAILABLE`·`agent PAYMENT_FAILED`와 원자적 |
 | `REQUESTED` | `UNKNOWN` | 결제 결과 서비스 | 타임아웃·응답 유실·형식 오류. `unknown_since` 기록, `listing`·`agent`는 `PAYMENT_PENDING` 유지 |
