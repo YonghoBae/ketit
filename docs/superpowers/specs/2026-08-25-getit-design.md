@@ -287,7 +287,19 @@ if (dutch.startPrice > faceValue) reject(...);   // 더치는 내려가기만 �
 
 연석 조건은 지정석 2장 이상일 때만 설정할 수 있습니다. 조건을 켜면 `seller_attested_adjacent = true`인 매물만 후보가 되며, 다른 조건까지 충족하면 별도 구매자 확인 없이 §9.1의 자동결제를 즉시 실행합니다.
 
-판매자의 보증이 실제와 다르면 구매자는 자동확정 전에 `허위 연석` 사유로 분쟁을 제기합니다. 관리자 판정에서 구매자가 승소하면 상품금액과 배송비를 전액 환불하고 판매자에게 정산하지 않으며, 판매자 신뢰도를 크게 낮추고 판매 기능을 일정 기간 제한합니다. 반복 위반 시 판매 기능을 정지합니다. 별도 보증금, 지갑 음수, 추가 금전 차감은 구현하지 않습니다.
+판매자의 보증이 실제와 다르면 구매자는 자동확정 전에 `허위 연석` 사유로 분쟁을 제기합니다. 관리자 판정에서 구매자가 승소하면 상품금액과 배송비를 전액 환불하고 판매자에게 정산하지 않으며 판매 기능을 제한합니다. 별도 보증금, 지갑 음수, 추가 금전 차감은 구현하지 않습니다.
+
+허위 연석 제재는 관리자 판정으로 구매자 승소가 확정된 횟수에 따라 고정합니다.
+
+| 누적 확정 횟수 | 판매자 제재 |
+|---|---|
+| 1회 | 7일 판매 제한 |
+| 2회 | 30일 판매 제한 |
+| 3회 | 판매 기능 영구 정지 |
+
+판매 제한 중에도 구매, 기존 주문 이행, 채팅, 분쟁 대응은 가능하지만 신규 매물 등록과 기존 매물 활성화는 할 수 없습니다. 제재 시작 시 판매자의 `AVAILABLE` 매물은 `SUSPENDED_BY_POLICY`로 바꾸고 에이전트 매칭에서 제외합니다. 기간이 끝나도 자동으로 재판매하지 않으며 판매자가 직접 다시 활성화해야 합니다. 재활성화된 매물은 §2.2에 따라 즉시 매칭합니다. 진행 중 주문과 이미 예약된 가격제안은 제재로 취소하지 않습니다.
+
+리뷰 평균인 `trust_score`를 임의로 직접 차감하지 않습니다. 허위 연석 위반 횟수와 판매 제한 상태를 별도 기록하고 판매자 화면에 제재 상태를 표시합니다. 각 위반 기록은 근거가 된 분쟁과 관리자 판정자를 참조해 감사 가능하게 남깁니다.
 
 ---
 
@@ -389,7 +401,7 @@ SMS는 알림 수단일 뿐 거래 상태의 원본이 아닙니다. 발송 실�
 ## 10. 테이블
 
 ```
-user                  nickname, trust_score
+user                  nickname, trust_score, seller_status, sell_suspended_until
 wallet                user_id, balance, locked
 wallet_tx             type(CHARGE/LOCK/UNLOCK/PAY/REFUND/SETTLE/WITHDRAW/RESTORE),
                       amount, ref_id
@@ -402,7 +414,7 @@ listing               seller_id, session_id, type(NORMAL/DUTCH), quantity,
                       seat_type, seat_grade, floor, zone, row_no, entry_no,
                       seat_numbers(JSON), seller_attested_adjacent, delivery(JSON),
                       price, face_value, negotiable,
-                      status(AVAILABLE/RESERVED/SOLD),
+                      status(AVAILABLE/RESERVED/SUSPENDED_BY_POLICY/SOLD),
                       reserved_buyer_id?, reserved_until?
 listing_dutch         start_price, floor_price, step_amount, step_interval_min, started_at
 order                 listing_id, buyer_id, agent_id?, price(스냅샷), delivery_method, status
@@ -416,6 +428,8 @@ price_offer           listing_id, room_id, buyer_id, offered_price, status, expi
 review                order_id, score → user.trust_score
 dispute               order_id, reason, description, status, resolution, resolved_by
 dispute_evidence      dispute_id, file_path, original_name, mime_type, size
+seller_violation      seller_id, dispute_id, type(FALSE_ADJACENCY), sequence_no,
+                      suspended_until, created_at
 ```
 
 더치 컬럼만 자식 테이블로 뺐습니다. 일반매물에 NULL 5개가 붙는 것을 피하기 위해서입니다. `listing.price`는 일반매물만 사용하고, 더치는 항상 계산합니다.
