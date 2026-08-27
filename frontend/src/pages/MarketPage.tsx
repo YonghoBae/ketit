@@ -22,8 +22,8 @@ export default function MarketPage() {
   }
 
   return (
-    <div className="flex flex-col gap-5">
-      <h1 className="text-2xl font-bold text-ink">마켓</h1>
+    <div className="flex flex-col gap-4 md:gap-5">
+      <h1 className="sr-only text-2xl font-bold text-ink md:not-sr-only">마켓</h1>
       <label className="flex flex-col gap-1.5">
         <span className="sr-only">공연 검색</span>
         <input

@@ -13,7 +13,7 @@ export default function UrgentStrip() {
         {urgentItems.map((item) => (
           <li
             key={item.id}
-            className="flex gap-2.5 rounded-md border border-line bg-surface p-2.5 shadow-sm"
+            className="flex gap-2 rounded-md border border-line bg-surface p-2 shadow-sm"
           >
             <img
               src={item.poster}
@@ -31,7 +31,7 @@ export default function UrgentStrip() {
               >
                 {item.value}
               </p>
-              <p className="mt-1 truncate text-xs text-ink-secondary">
+              <p className="mt-1 truncate text-[11px] text-ink-secondary">
                 {item.title} · {won(item.price)}
               </p>
             </div>
