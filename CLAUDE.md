@@ -26,6 +26,7 @@ npm run build      # tsc -b && vite build
 | `docs/api/*.md` | API 명세 7개 문서 (엔드포인트 70개) |
 | `docs/sequences/` | 시퀀스 다이어그램 (자동구매 15개만 존재) |
 | `docs/integrations/` | SSAFY 금융망 API 계약과 원문 발췌 |
+| `docs/conventions/` | 개발 컨벤션 3종 — Git 브랜치·커밋·PR, REST API 공통 규칙, Spring 구현 규칙 |
 
 ## 반드시 지킬 것
 

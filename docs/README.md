@@ -28,6 +28,7 @@ GETIT은 티켓 중고거래 플랫폼이다. 일반거래·더치옥션·조건
 | [`integrations/ssafy-card-payment-contract.md`](integrations/ssafy-card-payment-contract.md) | SSAFY 금융망이 설계 전제를 만족하는지에 대한 검증 판정(VERDICT: PASS)과 환불 경계 재설계 근거 | 결제·정산·환불을 구현하기 전에 |
 | [`integrations/ssafy-api-details.md`](integrations/ssafy-api-details.md) | 사용할 금융망 엔드포인트의 요청/응답 필드 원문 발췌 | 금융망 호출 코드를 실제로 짤 때 |
 | [`integrations/ssafy-api-list.md`](integrations/ssafy-api-list.md) | 금융망 전체 API 목록(이름·URL·메서드) | 필요한 금융망 API가 존재하는지 찾을 때 |
+| [`conventions/README.md`](conventions/README.md) | 개발 컨벤션 3종의 색인. Git 브랜치·커밋·PR, REST API 공통 규칙, Spring 구현 규칙 | 브랜치를 만들거나 커밋·PR을 올릴 때, 엔드포인트를 구현할 때 |
 | [`superpowers/plans/2026-08-26-automatic-purchase-design-artifacts.md`](superpowers/plans/2026-08-26-automatic-purchase-design-artifacts.md) | 위 설계 산출물들을 만든 작업 계획과 교차 정합 검증 절차 | 문서가 어떤 순서·기준으로 만들어졌는지 확인할 때 |
 | [`superpowers/specs/2026-08-27-react-frontend-prototype-design.md`](superpowers/specs/2026-08-27-react-frontend-prototype-design.md) | React 프로토타입의 화면·라우팅·목데이터 설계 | 프론트엔드 프로토타입 작업 |
 | [`superpowers/plans/2026-08-27-react-frontend-prototype.md`](superpowers/plans/2026-08-27-react-frontend-prototype.md) | 그 프로토타입의 태스크 단위 구현 계획 | 프론트엔드 프로토타입 구현 |
