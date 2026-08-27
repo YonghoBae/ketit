@@ -14,6 +14,9 @@ export default function TradePage() {
   if (!order || !ticket) return <Navigate to="/" replace />
 
   const confirmed = order.status === 'CONFIRMED'
+  // DISPUTED 동안 구매확정·판매자 취소·자동확정이 모두 거부된다 (ESCROW-STATE-006).
+  // 되돌리는 컨트롤도 두지 않는다.
+  const disputed = order.status === 'DISPUTED'
 
   return (
     <div className="flex flex-col gap-5">
@@ -27,7 +30,9 @@ export default function TradePage() {
             <h2 className="mt-1.5 text-[17px] font-extrabold tracking-[-0.03em] text-ink">
               {confirmed
                 ? '보관하던 구매대금을 정산했어요'
-                : '구매대금을 안전하게 보관 중이에요'}
+                : disputed
+                  ? '분쟁 조정 중이라 정산이 보류됐어요'
+                  : '구매대금을 안전하게 보관 중이에요'}
             </h2>
             <p className="mt-2.5 text-[28px] font-extrabold tracking-[-0.04em] tabular-nums text-ink">
               {won(order.amount + order.deliveryFee)}
@@ -42,12 +47,18 @@ export default function TradePage() {
               <CheckIcon className="size-6" />
             </span>
             <p className="text-lg font-bold text-ink">
-              {confirmed ? '구매확정이 완료됐어요' : '안전결제가 완료됐어요'}
+              {confirmed
+                ? '구매확정이 완료됐어요'
+                : disputed
+                  ? '문제 신고가 접수됐어요'
+                  : '안전결제가 완료됐어요'}
             </p>
             <p className="mt-1 text-sm text-ink-secondary">
               {confirmed
                 ? '판매자 정산계좌로 대금이 입금됐어요. 이 주문은 종결됐어요.'
-                : '판매자 양도부터 양도 확인까지 거래 상태를 계속 확인해요.'}
+                : disputed
+                  ? '관리자가 증빙을 검토하는 동안 구매확정과 판매자 정산이 모두 멈춰요.'
+                  : '판매자 양도부터 양도 확인까지 거래 상태를 계속 확인해요.'}
             </p>
             <p className="mt-3 text-sm text-ink-secondary">
               {order.method} · {won(order.amount + order.deliveryFee)} · {order.paidAtLabel}
@@ -109,7 +120,17 @@ export default function TradePage() {
               </dd>
             </div>
           </dl>
-          {confirmed ? (
+          {disputed ? (
+            <div className="flex flex-col gap-2">
+              <p className="rounded-md bg-orange-soft px-4 py-3 text-center text-sm font-bold text-ink">
+                분쟁 조정 중 (DISPUTED)
+              </p>
+              <p className="text-xs text-ink-secondary">
+                신고가 접수돼 구매확정 · 판매자 취소 · 24시간 자동 구매확정이 모두 중단됐어요.
+                조정 결과가 나오기 전까지 이 주문의 상태는 바뀌지 않아요.
+              </p>
+            </div>
+          ) : confirmed ? (
             <div className="flex flex-col gap-2">
               <p className="rounded-md bg-green-soft px-4 py-3 text-center text-sm font-bold text-green-deep">
                 구매확정 완료
@@ -124,7 +145,7 @@ export default function TradePage() {
               {/* 원본 `.escrow-actions` — 문제 신고 | 구매확정 2열. */}
               <div className="grid grid-cols-[1fr_1.3fr] gap-2.5">
                 <Link
-                  to="/my"
+                  to={`/trade/${order.id}/dispute`}
                   className="flex min-h-[50px] items-center justify-center rounded-md border border-line px-3 text-center text-sm font-bold text-ink transition-colors hover:bg-soft"
                 >
                   문제 신고 (분쟁 접수)

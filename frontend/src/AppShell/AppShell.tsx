@@ -51,6 +51,11 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
     chrome: { backBar: { title: '안전결제' }, bottomNav: false, padBottom: 'pb-28' },
   },
   {
+    // 원본 search (4016): 백바 + 하단 탭.
+    path: '/search',
+    chrome: { backBar: { title: '검색 · AI 필터' }, bottomNav: true, padBottom: 'pb-24' },
+  },
+  {
     // 원본 agent-chat-new (4308)
     path: '/agents/new/chat',
     chrome: { backBar: { title: '예약구매 조건 대화 설정' }, bottomNav: false, padBottom: 'pb-28' },

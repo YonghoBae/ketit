@@ -138,17 +138,30 @@ describe('2차 이관 라우트', () => {
 })
 
 describe('/search', () => {
-  it('renders the market listing', () => {
+  it('renders the dedicated search screen, not the market home', () => {
     renderAt('/search')
-    expect(screen.getByRole('heading', { level: 1, name: '검색' })).toBeInTheDocument()
-    expect(screen.getByText('뮤지컬 지킬앤하이드')).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { level: 1, name: '검색 · AI 필터' }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'AI 변환 필터' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '공연 임박 매물' })).not.toBeInTheDocument()
   })
 })
 
 describe('route chrome', () => {
-  it.each([['/'], ['/search']])('keeps the global header and bottom nav on %s', (path) => {
-    renderAt(path)
+  it('keeps the global header and bottom nav on /', () => {
+    renderAt('/')
     expect(screen.getByRole('banner', { name: '모바일 헤더' })).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: '주요 화면' })).toBeInTheDocument()
+  })
+
+  // 원본 search (4016)은 글로벌 헤더가 아니라 백바 + 하단 탭이다.
+  it('gives /search a 검색 · AI 필터 back bar and keeps the bottom nav', () => {
+    renderAt('/search')
+    expect(screen.queryByRole('banner', { name: '모바일 헤더' })).not.toBeInTheDocument()
+    const backBar = screen.getByRole('banner', { name: '화면 헤더' })
+    expect(within(backBar).getByText('검색 · AI 필터')).toBeInTheDocument()
+    expect(within(backBar).getByRole('button', { name: '뒤로' })).toBeInTheDocument()
     expect(screen.getByRole('navigation', { name: '주요 화면' })).toBeInTheDocument()
   })
 

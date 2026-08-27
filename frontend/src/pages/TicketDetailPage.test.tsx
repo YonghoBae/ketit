@@ -59,10 +59,21 @@ describe('TicketDetailPage', () => {
     expect(screen.getByRole('heading', { level: 1, name: '마켓' })).toBeInTheDocument()
   })
 
-  it('creates a PAID order and moves to the trade route', async () => {
+  it('sends the CTA to checkout without creating an order', async () => {
     const user = userEvent.setup()
     renderAt('/tickets/day6')
     await user.click(screen.getByRole('button', { name: '안전결제로 구매하기' }))
+    // 확인 단계일 뿐 — 아직 주문은 없다.
+    expect(screen.getByRole('heading', { level: 1, name: '안전결제' })).toBeInTheDocument()
+    expect(screen.queryByText('안전결제가 완료됐어요')).not.toBeInTheDocument()
+    expect(screen.getByText('DAY6 2026 WORLD TOUR')).toBeInTheDocument()
+  })
+
+  it('creates the PAID order only when checkout is approved', async () => {
+    const user = userEvent.setup()
+    renderAt('/tickets/day6')
+    await user.click(screen.getByRole('button', { name: '안전결제로 구매하기' }))
+    await user.click(screen.getByRole('button', { name: '121,000원 안전결제 승인하기' }))
     expect(screen.getByRole('heading', { level: 1, name: '거래 진행' })).toBeInTheDocument()
     expect(screen.getByText('안전결제가 완료됐어요')).toBeInTheDocument()
     expect(screen.getByText('DAY6 2026 WORLD TOUR')).toBeInTheDocument()
@@ -189,6 +200,8 @@ describe('TicketDetailPage', () => {
     const user = userEvent.setup()
     renderAt('/tickets/laughs')
     await user.click(screen.getByRole('button', { name: '181,000원 안전결제' }))
+    expect(screen.getByRole('heading', { level: 1, name: '안전결제' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '181,000원 안전결제 승인하기' }))
     expect(screen.getByRole('heading', { level: 1, name: '거래 진행' })).toBeInTheDocument()
     expect(screen.getByText('뮤지컬 웃는 남자')).toBeInTheDocument()
   })

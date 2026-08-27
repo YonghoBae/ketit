@@ -9,6 +9,7 @@ import ChatRoomPage from './pages/ChatRoomPage'
 import CheckoutPage from './pages/CheckoutPage'
 import DisputePage from './pages/DisputePage'
 import MarketPage from './pages/MarketPage'
+import SearchPage from './pages/SearchPage'
 import SellCreatePage from './pages/SellCreatePage'
 import StubPage from './pages/StubPage'
 import TicketDetailPage from './pages/TicketDetailPage'
@@ -36,7 +37,7 @@ export default function App() {
         <Route path="/tickets/:ticketId" element={<TicketDetailPage />} />
         <Route path="/checkout/:ticketId" element={<CheckoutPage />} />
         {/* 웨이브 D가 전용 검색 화면으로 교체한다. 그때까지 마켓 홈 재사용. */}
-        <Route path="/search" element={<MarketPage />} />
+        <Route path="/search" element={<SearchPage />} />
 
         <Route path="/agents" element={<AgentListPage />} />
         <Route path="/agents/new" element={<AgentCreatePage />} />

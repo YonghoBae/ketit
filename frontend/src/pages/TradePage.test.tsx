@@ -30,6 +30,7 @@ describe('TradePage', () => {
     const user = userEvent.setup()
     renderAt('/tickets/iu')
     await user.click(screen.getByRole('button', { name: '안전결제로 구매하기' }))
+    await user.click(screen.getByRole('button', { name: '152,000원 안전결제 승인하기' }))
     expect(screen.getByText(/현대카드 •••• 4921 · 152,000원/)).toBeInTheDocument()
     expect(screen.getByText('배송비').nextElementSibling).toHaveTextContent('3,000원')
     expect(screen.getByText('판매자 정산 예정액').nextElementSibling).toHaveTextContent(
@@ -54,7 +55,7 @@ describe('TradePage', () => {
     const user = userEvent.setup()
     renderAt('/trade/order-1')
     const dispute = screen.getByRole('link', { name: '문제 신고 (분쟁 접수)' })
-    expect(dispute).toHaveAttribute('href', '/my')
+    expect(dispute).toHaveAttribute('href', '/trade/order-1/dispute')
     await user.click(screen.getByRole('button', { name: '구매확정하기' }))
     expect(
       screen.queryByRole('link', { name: '문제 신고 (분쟁 접수)' }),
