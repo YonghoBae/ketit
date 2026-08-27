@@ -17,7 +17,9 @@
 - 결제수단(정기결제 카드) 등록·교체·해지, 그리고 계좌 연결·결제수단 외부 호출의 `financial_operation` 시작 마커와 복구 규칙. `AP-REG-008`이 정본이며 여기서는 재정의하지 않는다. 계좌 연결의 **사용자 측 계약**(누가·몇 개·어떻게 인증·교체·미연결의 효과)은 §5-2가 정의한다.
 - 정산·환불 이체의 실행과 보류 해소. `AP-ORDER-004`·`AP-ORDER-007`이 정본이며 §5-2는 인증 계좌 부재가 그 보류로 귀결된다는 사실만 지목한다.
 - SMS 발송 절차 자체(웹 알림 선저장, 커밋 후 발송, 발신번호 사전 등록, 발송 실패의 무해성). `AP-NOTIFY-001~003`이 정본이며 이 문서는 **발송 대상이 될 수 있는 휴대전화번호의 조건**만 정의한다.
-- 판매자 제재의 발생 조건·누적 횟수·기간 산정·판정 절차. `AP-ORDER-006`과 에스크로 주문 요구사항 문서(분쟁)가 정본이며 이 문서는 **제재 상태의 효과 범위와 노출**만 정의한다.
+- 판매자 제재의 발생 조건·누적 횟수·기간 산정·판정 절차. `AP-ORDER-006`과 에스크로 주문 요구사항 문서(분쟁)가 정본이며 이 문서는 **제재 상태의 효과 범위와 노출, 그리고 임시 정지 기간이 끝났을 때의 상태 복귀(`ACC-SANCT-006`)**만 정의한다.
+- 제재로 `SUSPENDED_BY_POLICY`가 된 매물의 재활성화와 `AVAILABLE` 복귀 경로의 판매자 상태 가드. `LIST-STATE-006`·`LIST-STATE-007`이 정본이다.
+- HTTP 오류코드 관례(스키마에 없는 필드 400, 스키마에 있는 필드의 잘못된 값 422, 타인 리소스 행위 403, 없는 기능 404). `escrow-order-requirements.md` §1.2가 정본이며 이 문서는 그 관례를 적용만 한다.
 - 분쟁 제기·증빙·판정, 주문 상태 전이, 정산·환불. 에스크로 주문 요구사항 문서와 `AP-ORDER-001~008`이 정본이다.
 - 매칭에서 `min_seller_trust_score`를 비교하는 방식. `AP-MATCH-005`·`AP-MATCH-006`이 정본이며 이 문서는 비교 대상 값인 `trust_score`의 산출과 미평가 표현만 정의한다.
 - GETIT 자체 잔액·충전·출금, 벌금·보증금, 플랫폼 수수료. 원본 §3.1·§7.7·§14.1이 만들지 않기로 한 것이다.
@@ -31,7 +33,7 @@
 - 인증 서비스 (토큰 발급·검증)
 - 리뷰 집계 서비스 (`trust_score` 재계산)
 - SMS 제공자 (휴대전화 인증코드 발송)
-- 판매 정지 만료 스케줄러 (`AP-ORDER-006` 소유, 이 문서는 노출만 참조)
+- 판매 정지 만료 스케줄러 (이 문서가 `ACC-SANCT-006`으로 소유한다. 제재의 발생 자체는 `AP-ORDER-006`이 정본)
 
 ## 3. 요구사항 매니페스트
 
@@ -60,7 +62,7 @@
 | ACC-PROF-004 | The public profile exposes only nickname, trust_score, seller_status, and cumulative seller cancellations, while sell_suspended_until, email, and phone number are visible to the owner and ADMIN only. |
 | ACC-PROF-005 | Cumulative seller cancellations are aggregated from that seller's CANCELLED orders and are the only reputation consequence of AP-ORDER-005. |
 | ACC-REV-001 | Exactly one review per order may be written, by that order's buyer, about that order's seller. |
-| ACC-REV-002 | A review may be written only after the order reaches CONFIRMED, and never for CANCELLED, REFUNDED, DISPUTED, PAID, or TICKET_SENT orders. |
+| ACC-REV-002 | A review may be written only after the order reaches CONFIRMED, and never for CANCELLED, REFUNDED, REFUND_PENDING, DISPUTED, PAID, or TICKET_SENT orders. |
 | ACC-REV-003 | A review score is an integer from 1 to 5 and a free-text comment is optional. |
 | ACC-REV-004 | Reviews cannot be edited or deleted after submission. |
 | ACC-REV-005 | Writing a review recalculates the seller's trust_score as the average of all that seller's review scores in the same transaction. |
@@ -70,6 +72,7 @@
 | ACC-SANCT-003 | A permission denial caused by a sanction carries seller_status and, for a temporary suspension, sell_suspended_until in its response body. |
 | ACC-SANCT-004 | The seller's own screen shows the sanction state, the release time for a temporary suspension, and the count of listings awaiting manual reactivation. |
 | ACC-SANCT-005 | Each violation record is readable by its seller and ADMIN and references the deciding dispute and the resolving administrator. |
+| ACC-SANCT-006 | When sell_suspended_until passes, the expiry scheduler sets seller_status to ACTIVE and sell_suspended_until to NULL, never expires PERMANENTLY_SUSPENDED, and reactivates no listing. |
 
 ## 4. 인증·계정 요구사항
 
@@ -164,7 +167,8 @@
 - **ACC-REV-001** 리뷰는 주문 하나당 정확히 1건이며, 그 주문의 구매자가 그 주문의 판매자에 대해 작성한다.
   - `review.order_id`는 유일하다. 같은 주문에 두 번째 리뷰를 쓰려는 요청은 409다.
   - 구매자가 아닌 사용자의 작성 요청은 403이다. 판매자가 구매자를 평가하는 역방향 리뷰는 만들지 않는다.
-- **ACC-REV-002** 리뷰는 주문이 `CONFIRMED`가 된 이후에만 작성할 수 있고 `CANCELLED`·`REFUNDED`·`DISPUTED`·`PAID`·`TICKET_SENT` 주문에는 작성할 수 없다.
+- **ACC-REV-002** 리뷰는 주문이 `CONFIRMED`가 된 이후에만 작성할 수 있고 `CANCELLED`·`REFUNDED`·`REFUND_PENDING`·`DISPUTED`·`PAID`·`TICKET_SENT` 주문에는 작성할 수 없다.
+  - 열거는 `CONFIRMED`를 뺀 `order` 상태 전부다. `REFUND_PENDING`은 환불 이체 결과를 기다리는 중간 상태이고 그 끝은 `CANCELLED` 또는 `REFUNDED`이므로(`ESCROW-FLOW-002`) 어느 쪽으로 끝나도 리뷰 대상이 아니다.
   - 구매확정과 자동확정 모두 `CONFIRMED`이므로 두 경로 모두 리뷰 대상이다.
   - 거래가 끝나지 않았거나 환불로 끝난 주문에 평점을 남기면 `trust_score`가 거래 결과와 무관해진다. `CONFIRMED` 하나로 제한해 그 경우를 없앤다.
   - 조건을 만족하지 않는 주문에 대한 작성 요청은 409이고 `review`를 만들지 않는다.
@@ -202,6 +206,12 @@
 - **ACC-SANCT-005** 각 위반 기록은 근거가 된 분쟁과 판정한 관리자를 참조하며 해당 판매자 본인과 `ADMIN`만 조회할 수 있다.
   - `seller_violation`은 `dispute_id`와 위반 순번을 가지고, 판정자는 그 분쟁의 `resolved_by`로 추적한다. 위반 하나가 어느 분쟁의 `BUYER_WON` 판정에서 나왔는지 언제든 되짚을 수 있어야 한다.
   - 위반 기록은 공개 프로필에 노출하지 않는다. 공개 노출은 ACC-PROF-004의 `seller_status`까지다.
+- **ACC-SANCT-006** 판매 정지 만료 스케줄러는 `sell_suspended_until`이 지난 `TEMPORARILY_SUSPENDED` 회원을 찾아 같은 트랜잭션에서 `seller_status = ACTIVE`, `sell_suspended_until = NULL`로 기록한다.
+  - `PERMANENTLY_SUSPENDED`는 종료 시각이 없으므로(`ACC-SANCT-001`) 이 스캔의 대상이 아니며 어떤 경과로도 `ACTIVE`가 되지 않는다.
+  - **매물은 자동으로 재활성화하지 않는다.** 이 스케줄러는 `listing`을 한 행도 쓰지 않으며, `SUSPENDED_BY_POLICY → AVAILABLE`을 기록하는 유일한 주체는 여전히 `LIST-STATE-006`의 판매자 직접 재활성화 요청이다. 그 쓰기도 `LIST-STATE-007`의 판매자 상태 확인을 지나므로, 상태가 `ACTIVE`로 돌아온 뒤에야 재활성화가 성립한다. 판매자 화면이 이 사실을 보여주는 것은 `ACC-SANCT-004`다.
+  - 이 전이의 설계 출처는 ERD 문서 §5.9의 `seller_status` 상태 정의이며, 제재가 애초에 걸리는 조건과 기간 산정은 `AP-ORDER-006`이 정본이다. 두 문서 어디에도 만료 전이를 **수행하는 주체**가 요구사항으로 적혀 있지 않아 이 문서가 그 소유권을 가져온다.
+  - 스캔 주기는 1분이며(§10의 가정 A12) 다른 스케줄러와 같은 주기를 써서 종류를 늘리지 않는다. 만료 시각을 조금 넘겨 `ACTIVE`가 되는 것은 무해하다 — 그 사이 판매자 행위는 `AP-ORDER-006`에 따라 계속 거부될 뿐이다.
+  - 스케줄러가 한동안 돌지 못했다면 다음 실행이 밀린 회원을 모두 한 번에 처리한다. 밀린 주기를 되돌려 실행하는 보정 로직을 두지 않는다.
 
 ## 9. 인수 조건
 
@@ -224,22 +234,23 @@
 | AC-ACC-BANK-004 | 계좌 A를 인증한 회원 | 계좌 B 연결을 시작해 인증에 실패한 뒤, 다시 시도해 성공 | 실패 시점에는 인증 계좌가 여전히 A이고 그 사이 발생한 정산 이체가 A로 실행됨, 성공 시점에만 인증 계좌가 B로 대체됨 |
 | AC-ACC-BANK-005 | 인증 계좌가 없는 판매자와 인증 계좌가 없는 구매자 | 판매자가 매물을 등록해 판매하고 구매확정이 발생, 구매자 쪽에서는 판매자 취소로 환불이 발생 | 등록·구매 요청 모두 성공하고 계좌 미연결을 이유로 한 거부 0건, `settlement`와 `refund`는 각각 `REQUESTED`로 보류, 계좌 연결 후 보류된 이체가 이어서 실행됨 |
 | AC-ACC-NOTIF-001 | 안 읽은 알림 3건을 가진 회원 A와 다른 회원 B | A가 알림 목록을 조회하고 1건을 읽음 처리한 뒤 같은 알림에 다시 읽음 처리를 요청하며, B가 A의 알림 조회를 시도 | 목록은 최신순 3건이고 안 읽은 수 3, 읽음 처리 후 그 행에만 `read_at` 기록되고 안 읽은 수 2, 재요청은 처음 읽은 시각을 덮어쓰지 않음, B의 조회는 403 |
-| AC-ACC-PROF-001 | 방금 생성된 user | 프로필 조회 | nickname 존재, trust_score NULL, seller_status ACTIVE, sell_suspended_until NULL. seller_status에 세 값 이외의 값을 넣는 요청은 422 |
+| AC-ACC-PROF-001 | 방금 생성된 user | 프로필 조회, 이어서 `seller_status`를 직접 쓰는 엔드포인트를 탐색해 호출 | nickname 존재, trust_score NULL, seller_status ACTIVE, sell_suspended_until NULL. `seller_status`를 사용자·관리자가 직접 쓰는 엔드포인트는 존재하지 않으므로 그 호출은 404이고(`escrow-order-requirements.md` §1.2 (d)) 값은 불변. 이 컬럼을 쓰는 경로는 `AP-ORDER-006`의 제재 적용과 `ACC-SANCT-006`의 만료 스케줄러뿐 |
 | AC-ACC-PROF-002 | 닉네임을 가진 회원 A와 다른 닉네임을 가진 회원 B | A가 자신의 닉네임을 변경하고, B의 닉네임과 같은 값으로도 변경 시도하고, C가 A의 닉네임 변경을 시도 | 첫 요청 200과 version 1 증가, 중복 값 요청 409, 타인 요청 403. 낡은 version을 보낸 요청은 409이고 nickname 불변 |
 | AC-ACC-PROF-003 | trust_score가 4.0인 판매자 | trust_score를 직접 쓰는 엔드포인트를 호출하고, 허위 연석 위반을 확정 | 직접 쓰기 엔드포인트 404, trust_score 4.0 불변. 위반 확정 후에도 trust_score 4.0 불변이고 seller_violation과 seller_status만 변경 |
 | AC-ACC-PROF-004 | TEMPORARILY_SUSPENDED 판매자 | 타인·비로그인·본인·ADMIN이 각각 그 프로필을 조회 | 타인과 비로그인은 nickname·trust_score·seller_status·누적 판매자 취소 건수만 수신. 본인과 ADMIN은 sell_suspended_until·이메일·휴대전화번호도 수신. 계좌·결제수단·위반 기록은 어느 응답에도 없음 |
 | AC-ACC-PROF-005 | CANCELLED 주문 2건을 가진 판매자 | 공개 프로필 조회 | 누적 판매자 취소 건수 2. 별도 취소 카운트 컬럼 0개이고 값은 order 집계에서 산출. trust_score는 변하지 않음 |
 | AC-ACC-REV-001 | CONFIRMED 주문 1건 | 구매자가 리뷰를 쓰고 다시 쓰며, 판매자와 제3자도 같은 주문에 리뷰를 시도 | 첫 요청만 review 1건 생성. 두 번째 요청 409, 판매자와 제3자 요청 403, review 총 1건 |
-| AC-ACC-REV-002 | PAID·TICKET_SENT·DISPUTED·CANCELLED·REFUNDED·CONFIRMED 주문 각 1건 | 구매자가 각각 리뷰 작성 | CONFIRMED 주문만 review 1건 생성. 나머지 다섯은 409이고 review 미생성, trust_score 불변 |
+| AC-ACC-REV-002 | PAID·TICKET_SENT·DISPUTED·REFUND_PENDING·CANCELLED·REFUNDED·CONFIRMED 주문 각 1건 | 구매자가 각각 리뷰 작성 | CONFIRMED 주문만 review 1건 생성. 나머지 여섯은 409이고 review 미생성, trust_score 불변 |
 | AC-ACC-REV-003 | CONFIRMED 주문 1건 | score 0·6·3.5·3으로 각각 작성 시도 | 앞의 세 요청 422이고 review 미생성. score 3 요청만 review 생성, 코멘트를 생략해도 정상 생성 |
 | AC-ACC-REV-004 | 이미 작성된 review 1건 | 수정과 삭제를 각각 요청 | 두 요청 모두 404, review 내용과 판매자 trust_score 불변 |
 | AC-ACC-REV-005 | 점수 5·3 리뷰를 받아 trust_score가 4.0인 판매자와 그 판매자의 새 CONFIRMED 주문 | 구매자가 점수 1로 리뷰 작성 | 같은 트랜잭션에서 review 1건 생성과 trust_score 3.0 기록. 트랜잭션 롤백 시 review 미생성이고 trust_score 4.0 유지 |
 | AC-ACC-REV-006 | 리뷰가 0건인 판매자의 AVAILABLE 매물과 min_seller_trust_score 4.0을 지정한 ACTIVE 에이전트, 그리고 min_seller_trust_score 미지정 에이전트 | 두 에이전트에 대해 매칭 실행 | trust_score NULL이므로 4.0을 지정한 에이전트는 불일치로 후보 탈락. 미지정 에이전트는 다른 조건 충족 시 정상 체결 |
-| AC-ACC-SANCT-001 | ACTIVE·TEMPORARILY_SUSPENDED·PERMANENTLY_SUSPENDED 판매자 각 1명 | 세 회원의 sell_suspended_until 확인 | TEMPORARILY_SUSPENDED만 non-null. 나머지 둘은 NULL이고, PERMANENTLY_SUSPENDED에 종료 시각을 쓰려는 요청은 422 |
+| AC-ACC-SANCT-001 | ACTIVE·TEMPORARILY_SUSPENDED·PERMANENTLY_SUSPENDED 판매자 각 1명 | 세 회원의 sell_suspended_until 확인, 이어서 PERMANENTLY_SUSPENDED 회원에게 종료 시각을 쓰는 엔드포인트를 탐색해 호출 | TEMPORARILY_SUSPENDED만 non-null이고 나머지 둘은 NULL. `sell_suspended_until`을 직접 쓰는 엔드포인트가 존재하지 않으므로 그 호출은 404이고(`escrow-order-requirements.md` §1.2 (d)) 세 값 모두 불변. 이 컬럼을 쓰는 경로는 `AP-ORDER-006`의 제재 적용과 `ACC-SANCT-006`의 만료 스케줄러뿐 |
 | AC-ACC-SANCT-002 | TEMPORARILY_SUSPENDED 판매자 | 매물 구매, 채팅 전송, 분쟁 증빙 제출을 각각 수행하고 각 요청 처리 경로를 확인 | 세 요청 모두 성공하고, 구매자 측 엔드포인트에서 seller_status를 읽는 검사 0건 |
 | AC-ACC-SANCT-003 | TEMPORARILY_SUSPENDED 판매자와 PERMANENTLY_SUSPENDED 판매자 | 각자 AP-ORDER-006이 금지한 판매자 행위를 하나씩 요청 | 두 응답 모두 본문에 seller_status를 포함하고, 임시 정지 건만 sell_suspended_until을 함께 포함하며 영구 정지 건은 그 값이 NULL. 두 경우 모두 상태 변경 0건 |
 | AC-ACC-SANCT-004 | SUSPENDED_BY_POLICY 매물 3건을 가진 TEMPORARILY_SUSPENDED 판매자 | 본인 판매자 화면 조회 | seller_status TEMPORARILY_SUSPENDED, 해제 시각, 재활성화 대기 매물 수 3을 수신. 조회로 인한 상태 변경 0건이고 매물은 자동 재활성화되지 않음 |
 | AC-ACC-SANCT-005 | BUYER_WON 판정으로 생성된 seller_violation 1건 | 해당 판매자 본인·ADMIN·제3자가 각각 조회 | 본인과 ADMIN은 dispute_id와 그 분쟁의 resolved_by를 포함한 기록 수신, 제3자는 403. 같은 기록이 공개 프로필 응답에는 없음 |
+| AC-ACC-SANCT-006 | `sell_suspended_until`이 방금 지난 TEMPORARILY_SUSPENDED 판매자(그 판매자의 SUSPENDED_BY_POLICY 매물 2건 포함), 아직 남은 TEMPORARILY_SUSPENDED 판매자, PERMANENTLY_SUSPENDED 판매자 | 만료 스케줄러가 1회 동작 | 첫 판매자만 seller_status ACTIVE·sell_suspended_until NULL로 갱신되고, 두 번째와 세 번째는 불변이며 영구 정지는 어떤 경과로도 만료되지 않음. 세 경우 모두 `listing` UPDATE 0건이라 매물 2건은 SUSPENDED_BY_POLICY 그대로이고, 첫 판매자가 LIST-STATE-006의 재활성화를 요청할 때만 AVAILABLE이 됨 |
 
 ## 10. 미결 사항
 
@@ -256,3 +267,4 @@
 - **A9. 공개 프로필 노출 범위.** 원본은 `user`의 항목만 나열하고 누구에게 무엇을 보일지 규정하지 않는다. 공개는 `nickname`·`trust_score`·`seller_status`·누적 판매자 취소 건수까지, 본인과 `ADMIN`에게만 `sell_suspended_until`·이메일·휴대전화번호로 확정한다(ACC-PROF-004). 근거: 구매자가 판매자를 판단하는 데 필요한 최소값과, `AP-MATCH-005`의 판매자 평점 조건이 참조하는 값이 일치해야 한다.
 - **A10. 1원 인증 상수.** 원본 §14.2는 1원 송금과 인증코드 검증 흐름만 적고 코드 길이·유효시간·시도 상한을 규정하지 않는다. 4자리 코드, 10분 만료, 5회 실패 후 폐기로 확정한다(ACC-BANK-002·ACC-BANK-003). 근거: 4자리는 입금 적요에 담기는 통상적인 길이이고, 유효시간을 휴대전화 인증(3분)보다 길게 잡은 것은 사용자가 은행 앱에서 입금 내역을 확인하고 돌아오는 시간이 필요하기 때문이다. 시도 상한은 4자리 공간에 대한 무차별 대입을 막는 최소값으로 휴대전화 인증과 같은 5회를 썼다.
 - **A11. 알림함 표면.** 원본 §9.4와 `AP-NOTIFY-001~003`은 알림의 저장과 발송만 규정하고 사용자가 그것을 어떻게 읽는지는 규정하지 않는다. 최신순 커서 조회, 건별 읽음 처리, `read_at` 한 컬럼으로 확정하고 삭제·읽음 취소는 만들지 않는다(ACC-NOTIF-001). 근거: 웹 알림함이 알림의 원본이라는 `AP-NOTIFY-002`의 전제를 성립시키려면 읽는 경로가 있어야 하고, 그 이상은 데모에 필요 없다.
+- **A12. 판매 정지 만료의 수행 주체와 주기.** `AP-ORDER-006`은 임시 정지의 기간만 정하고 `TEMPORARILY_SUSPENDED → ACTIVE` 전이를 수행하는 주체를 규정하지 않는다. 그 전이는 ERD 문서 §5.9의 상태 정의에만 존재했다. 별도 배치 서버를 두지 않는다는 전제에 따라 앱 서버 내 스케줄러가 1분 주기로 `sell_suspended_until`이 지난 회원을 스캔하는 것으로 확정한다(ACC-SANCT-006). 근거: 자동확정 스케줄러·더치 틱과 같은 주기를 써서 스케줄러 종류를 늘리지 않았고, 만료가 1분 늦게 반영되는 것은 그 사이 판매자 행위가 계속 거부될 뿐이라 무해하다.

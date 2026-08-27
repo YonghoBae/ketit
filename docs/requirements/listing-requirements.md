@@ -18,7 +18,8 @@
 - `listing`의 `RESERVED` 진입과 해제: `OFFER`가 정본이며 이 문서는 `RESERVED`로 전이시키지 않는다.
 - 카드 승인·주문·정산·환불과 `PAYMENT_PENDING`·`SOLD` 전이: `AP-PAY-001~010`, `ESCROW`가 정본이다.
 - KOPIS 적재와 `pcseguidance` 정가 파싱 구현: `PERF`가 정본이며 여기서는 파싱 결과를 매물이 어떻게 소비하는지만 정의한다.
-- 판매자 제재의 판정·누적 횟수·기간과 그로 인한 매물 측 효과: `AP-ORDER-006`이 정본이며 여기서는 그 결과인 `SUSPENDED_BY_POLICY → AVAILABLE` 재활성화 전이만 정의한다.
+- 판매자 제재의 판정·누적 횟수·기간과 그로 인한 매물 측 효과: `AP-ORDER-006`이 정본이며 여기서는 그 결과인 `SUSPENDED_BY_POLICY → AVAILABLE` 재활성화 전이(`LIST-STATE-006`)와 `AVAILABLE` 복귀 경로의 판매자 상태 가드(`LIST-STATE-007`)만 정의한다.
+- 제재 기간 만료로 `seller_status`가 `ACTIVE`로 돌아오는 전이: `ACC-SANCT-006`이 정본이며 여기서는 그 값을 읽는 관점만 정의한다.
 - 회차 확보(생성·재사용·유일성)와 회차 시각의 공연기간 검증: `PERF-SESSION-003`·`PERF-SESSION-005`가 정본이다.
 - 좌석등급별 정가의 출처와 파싱 성공·실패 분기: `PERF-PRICE-004`·`PERF-PRICE-005`가 정본이며 여기서는 그 결과가 `listing.face_value`에 어떻게 앉는지만 정의한다.
 - 가격 변동 이력 테이블, 더치 가격의 주기적 DB 갱신, 판매자별 배송비 설정, 부분 판매. 원본 문서가 만들지 않기로 한 것이다.
@@ -45,7 +46,8 @@
 | LIST-PRICE-002 | A NORMAL listing whose price exceeds face_value is rejected at registration and at edit. |
 | LIST-PRICE-003 | A DUTCH listing whose start price exceeds face_value is rejected, and only the start price is checked against face_value. |
 | LIST-PRICE-004 | On parse success the seller can neither set nor edit face value, and on parse failure it is a required seller-supplied field rejected with 422 when missing. |
-| LIST-PRICE-005 | Every listing card renders face value, current unit price, and the derived discount rate. |
+| LIST-PRICE-005 | Every listing card renders face value, current unit price, and the derived discount rate truncated to an integer percent. |
+| LIST-PRICE-006 | listing.price and the Dutch start and floor prices are multiples of 1,000 KRW with a minimum of 1,000, rejected with 422 otherwise. |
 | LIST-DUTCH-001 | The current Dutch unit price is computed as max(floor price, start price - step amount x floor((now - start time) / step interval)) and is never written back to the database. |
 | LIST-DUTCH-002 | No Dutch price history table exists. |
 | LIST-DUTCH-003 | Lowest-price sorting evaluates the same Dutch formula as a SQL expression rather than a stored price column. |
@@ -57,8 +59,9 @@
 | LIST-STATE-002 | A seller may edit a listing only while it is AVAILABLE, and a successful edit re-triggers matching. |
 | LIST-STATE-003 | A seller may delete or deactivate a listing only while it is AVAILABLE. |
 | LIST-STATE-006 | The SUSPENDED_BY_POLICY to AVAILABLE transition is written only by an explicit reactivation request from that listing's own seller. |
+| LIST-STATE-007 | Any path that would write a listing back to AVAILABLE first reads the seller's seller_status and writes SUSPENDED_BY_POLICY instead whenever it is not ACTIVE. |
 | LIST-DELIV-001 | A listing must offer at least one of PIN, ONSITE, SHIPPING, and OTHER, stored as a JSON set. |
-| LIST-DELIV-002 | The seller cannot submit a shipping fee and a request carrying one is rejected with 422; the constant itself is defined by ESCROW-AMT-002. |
+| LIST-DELIV-002 | The seller cannot submit a shipping fee and a request carrying one is rejected with 400; the constant itself is defined by ESCROW-AMT-002. |
 
 ## 2. 액터
 
@@ -82,9 +85,9 @@ listing   = AVAILABLE, RESERVED, PAYMENT_PENDING, SUSPENDED_BY_POLICY, SOLD
 ```
 
 - 좌석유형의 `RESERVED`(지정석)와 `listing.status`의 `RESERVED`(예약됨)는 이름이 같지만 서로 다른 컬럼의 값이다. 이 문서에서 좌석 문맥의 `RESERVED`는 항상 `listing.seat_type`을 가리킨다.
-- 이 문서가 직접 기록하는 전이는 `(신규) → AVAILABLE`, `AVAILABLE → (삭제·비활성)`, `SUSPENDED_BY_POLICY → AVAILABLE`뿐이다. `AVAILABLE → SUSPENDED_BY_POLICY`는 `AP-ORDER-006`이, `PAYMENT_PENDING`·`SOLD`는 `AP-PAY-*`가, `RESERVED`는 `OFFER`가 기록한다.
+- 이 문서가 직접 기록하는 전이는 `(신규) → AVAILABLE`, `AVAILABLE → (삭제·비활성)`, `SUSPENDED_BY_POLICY → AVAILABLE`, 그리고 `LIST-STATE-007`이 규정하는 **`AVAILABLE` 복귀의 `SUSPENDED_BY_POLICY` 대체 기록**뿐이다. `AVAILABLE → SUSPENDED_BY_POLICY`는 `AP-ORDER-006`이, `PAYMENT_PENDING`·`SOLD`는 `AP-PAY-*`가, `RESERVED`는 `OFFER`가 기록한다.
 - 금액은 음이 아닌 정수 KRW다. 시각은 API에서 ISO-8601 `+09:00`, 저장은 MySQL `DATETIME(6)` UTC이며 변환 기준은 `Asia/Seoul`이다.
-- 변경 API는 정수 `version`을 받고 불일치 시 409를 반환한다. 값 검증 실패는 422, 없는 리소스·없는 기능은 404, 상태 충돌은 409다.
+- 변경 API는 정수 `version`을 받고 불일치 시 409를 반환한다. 요청 필드 단위의 오류코드 관례(스키마에 없는 필드 400, 스키마에 있는 필드의 잘못된 값 422, 타인 리소스 행위 403, 없는 기능 404)는 `escrow-order-requirements.md` §1.2가 정본이며 여기서 다시 정의하지 않는다.
 
 ## 4. 등록 항목 요구사항
 
@@ -130,6 +133,7 @@ listing   = AVAILABLE, RESERVED, PAYMENT_PENDING, SUSPENDED_BY_POLICY, SOLD
 - **LIST-REG-006** 매물유형이 `NORMAL`이면 `listing.price`와 가격제안 가능 여부(`negotiable`)를 저장하고, `DUTCH`이면 시작가·최저가·하락폭·하락간격·시작시각을 `listing_dutch`에 저장한다.
   - 더치 컬럼을 자식 테이블로 분리한 이유는 일반매물 행마다 `NULL` 5개가 붙는 것을 피하기 위해서다. `listing.price`는 일반매물만 사용한다.
   - 최저가는 0보다 크고 시작가 이하여야 하며, 하락폭과 하락간격은 1 이상이어야 한다. 위반은 422다.
+  - 시작가와 최저가에는 `LIST-PRICE-006`의 1,000원 단위·1,000원 하한이 함께 걸린다. 하락폭에는 걸지 않는다 — 하락폭이 1,000원 배수가 아니어도 시작가와 최저가가 배수이면 계산 결과가 최저가 아래로 내려가지 않아 체결 단가는 언제나 1,000원 이상이기 때문이다.
 
 ## 5. 좌석 모델과 연석 요구사항
 
@@ -162,8 +166,14 @@ listing   = AVAILABLE, RESERVED, PAYMENT_PENDING, SUSPENDED_BY_POLICY, SOLD
 - **LIST-PRICE-004** 파싱 성공 공연에서 판매자는 `face_value`를 지정할 수도 수정할 수도 없고(요청에 실린 값은 `PERF-PRICE-004`에 따라 무시된다), 파싱 실패 공연에서는 판매자 입력이 필수이며 빠지면 422로 거절한다.
   - 어느 쪽 분기인지는 `performance`의 파싱 결과 불리언으로 판정한다(`PERF-PRICE-003`). 매물 수정에서도 같은 분기가 적용되어 파싱 성공 공연의 `face_value` 수정 요청은 값이 반영되지 않는다.
   - 파싱 실패 시 판매자가 정가를 부풀려 상한을 우회할 수 있다는 것은 알고 있다. 그러나 정가는 구매자에게 그대로 보이고 실제 티켓에도 인쇄돼 있어 인수 시점에 드러난다. 구매자는 구매확정을 거부하고 `FALSE_FACE_VALUE` 사유로 분쟁을 제기하며 전액 환불받는다. 에스크로가 이미 잡는 문제이므로 외부 시세 조회나 관리자 승인 같은 사전 검증 장치를 만들지 않는다.
-- **LIST-PRICE-005** 매물 카드는 `정가 132,000 → 105,000 (-20%)` 형태로 정가, 현재 장당 가격, 할인율을 함께 표기한다.
+- **LIST-PRICE-005** 매물 카드는 `정가 132,000 → 105,000 (-20%)` 형태로 정가, 현재 장당 가격, 할인율을 함께 표기하며, 할인율은 `floor((face_value - 현재가) × 100 / face_value)`로 정수 퍼센트까지 **버림**한 값이다.
   - 할인율은 `face_value`와 현재가에서 파생되는 표시값이며 저장하지 않는다. 더치옥션은 시간이 갈수록 이 숫자가 커진다.
+  - 위 예시의 실제 할인율은 20.45%이고 버림하면 20%다. 버림을 택한 이유는 표시된 할인율이 실제 할인율을 넘지 않아야 하기 때문이다 — 반올림하면 20.5% 할인을 21%로 적어 구매자가 받는 혜택을 과장하게 된다.
+
+- **LIST-PRICE-006** 일반매물의 `listing.price`와 더치 매물의 시작가·최저가는 1,000원의 배수이며 최솟값은 1,000원이다. 위반하면 등록과 수정을 422로 거절한다.
+  - 가격제안 단가에 이미 1,000원 단위 조건이 걸려 있으므로(`OFFER-OFFER-004`) 공개가격에도 같은 단위를 적용해 두 값이 같은 눈금 위에 놓이게 한다.
+  - 이 규칙이 `AP-PAY-002`의 `total_amount >= 2` 불변식을 수식으로 성립시킨다. 장당 단가가 1,000원 이상이고 매수가 1 이상이므로 총액은 언제나 1,000원 이상이며, 따라서 정확히 1원인 제공자 이력 항목은 GETIT 주문일 수 없다.
+  - 더치 매물의 계산 현재가는 최저가 아래로 내려가지 않으므로(`LIST-DUTCH-001`) 최저가 하한 하나로 모든 시점의 단가가 1,000원 이상임이 보장된다. 계산 현재가 자체에 1,000원 단위를 다시 요구하지 않는다.
 
 ## 7. 더치옥션 요구사항
 
@@ -216,20 +226,31 @@ void tick() {
   - 다른 상태에서의 삭제 요청은 409다. 진행 중인 주문의 근거 데이터를 판매자가 지울 수 없어야 한다.
 `AP-ORDER-006`이 정본이며 매물 측 효과(`AVAILABLE → SUSPENDED_BY_POLICY`, 매칭 제외, 임시 정지 종료 후 판매자 직접 재활성화)는 그 규칙의 결과다. 아래 `LIST-STATE-006`은 그 결과 중 이 문서가 실제로 기록하는 전이 한 줄만 규정한다.
 
-- **LIST-STATE-006** `SUSPENDED_BY_POLICY → AVAILABLE` 전이는 그 매물의 판매자 본인이 보낸 명시적 재활성화 요청으로만 기록되며, 성공하면 그 즉시 매칭이 실행된다.
-  - 시간 경과나 스케줄러가 이 전이를 기록하지 않는다. 제재 기간이 끝나 `seller_status`가 `ACTIVE`로 돌아와도 `listing.status`는 그대로다.
+- **LIST-STATE-006** `SUSPENDED_BY_POLICY → AVAILABLE` 전이는 그 매물의 판매자 본인이 보낸 명시적 재활성화 요청으로만 기록되며, 성공하면 그 즉시 매칭이 실행된다. 이때의 매칭 실행은 `AP-MATCH-001`의 **"매물이 거래 가능 상태로 등록·수정된 순간"** 트리거 계열에 속하며, 여섯 번째 트리거를 새로 만드는 것이 아니다.
+  - 시간 경과나 스케줄러가 이 전이를 기록하지 않는다. 제재 기간이 끝나 `seller_status`가 `ACTIVE`로 돌아와도(`ACC-SANCT-006`) `listing.status`는 그대로다.
   - 판매자 본인이 아닌 요청은 403, 매물이 `SUSPENDED_BY_POLICY`가 아니거나 판매자가 아직 제재 중이면 409다.
-  - 재활성화된 매물의 매칭은 `AP-MATCH-001`의 매물 활성화 트리거를 따른다.
+  - 재활성화 쓰기도 `LIST-STATE-007`의 판매자 상태 확인을 지난다. 판매자가 아직 제재 중이면 그 확인 이전에 409로 걸리므로 두 규칙이 충돌하지 않는다.
+
+- **LIST-STATE-007** `listing.status`를 `AVAILABLE`로 되돌리는 **모든 경로**는 쓰기 직전에 그 매물 판매자의 `seller_status`를 읽고, 값이 `ACTIVE`가 아니면 `AVAILABLE` 대신 `SUSPENDED_BY_POLICY`를 기록한다.
+  - 이 확인이 걸리는 복귀 경로는 다음과 같다.
+    - 가격제안 10분 예약 만료(`OFFER-RESV-003`)
+    - 카드 승인 실패·명확한 거절로 인한 복귀(`AP-PAY-004`)
+    - 승인 결과가 뒤집혀 체결이 보상 취소되면서 매물이 다시 걸리는 경로(`AP-REC-001`·`AP-PAY-004`의 대사 결과 반영)
+    - 판매자 본인의 재활성화 요청(`LIST-STATE-006`)
+    - `AVAILABLE` 매물 복구 스캔(`AP-MATCH-001`)
+  - 제재의 판정·기간·매물 측 효과 자체는 `AP-ORDER-006`이 정본이며 여기서 다시 쓰지 않는다. 이 규칙은 그 제재가 걸린 시점에 `AVAILABLE`이 아니었던 매물 — 예약 중이거나 결제 대기 중이던 매물 — 이 나중에 복귀할 때 제재를 우회하지 못하게 하는 매물 측 가드 하나만 더한다.
+  - 가드를 매칭 선별이 아니라 `listing.status` 쓰기에 두는 이유는, 매칭 후보 선별(`AP-MATCH-004`)이 `listing.status`만 읽고 수동 구매(`ESCROW-BUY-001`)와 검색 결과(`SRCH-FLT-006`)도 같은 컬럼을 읽기 때문이다. 상태 컬럼을 진실로 유지하면 그 세 곳을 고칠 필요가 없다.
+  - 이 쓰기는 복귀를 수행하는 트랜잭션 안에서 함께 일어난다. 별도 스캔이나 보정 배치를 두지 않는다.
 
 ### 8.2 거래방식과 배송비
 
 - **LIST-DELIV-001** 매물은 `PIN`, `ONSITE`, `SHIPPING`, `OTHER` 중 최소 1개를 제공해야 하며 선택된 방식들을 `listing.delivery` JSON 집합으로 저장한다.
   - 0개면 422다. 판매자가 빈 값을 남기면 어떤 에이전트와도 교집합이 생기지 않아 팔리지 않는 매물이 되므로 등록 단계에서 막는다.
   - 교집합이 여러 개일 때 실제 주문 방식을 고르는 고정 순서는 `AP-MATCH-005`가 정본이다.
-- **LIST-DELIV-002** 판매자는 배송비를 입력할 수 없으며, 배송비를 담은 등록·수정 요청은 422로 거절한다.
+- **LIST-DELIV-002** 판매자는 배송비를 입력할 수 없으며, 배송비를 담은 등록·수정 요청은 400 형식 오류로 거절한다.
   - 배송비 상수 자체(거래방식 `SHIPPING`일 때 3,000원, 나머지 0원)는 `ESCROW-AMT-002`가 정본이며 여기서 다시 정의하지 않는다.
   - 판매자가 배송비를 자유롭게 정할 수 있으면 정가 초과분을 배송비에 숨길 수 있다. `LIST-PRICE-002`의 상한이 티켓값에만 걸리므로, 배송비가 판매자 입력이면 상한 전체가 무의미해진다.
-  - 조용히 무시하지 않고 422로 거절하는 이유는, 무시하면 판매자가 자기가 설정한 값이 반영됐다고 믿기 때문이다.
+  - 배송비는 등록·수정 엔드포인트의 스키마에 아예 없는 필드이므로 값 검증(422)이 아니라 형식 오류(400)다. 오류코드 관례는 `escrow-order-requirements.md` §1.2가 정본이다. 조용히 무시하지 않고 거절하는 이유는, 무시하면 판매자가 자기가 설정한 값이 반영됐다고 믿기 때문이다.
 
 ## 9. 인수 조건
 
@@ -249,7 +270,8 @@ void tick() {
 | AC-LIST-PRICE-002 | `face_value` 132,000원인 일반매물 | 가격 140,000원으로 등록, 이어서 105,000원으로 등록한 뒤 140,000원으로 수정 | 첫 등록 422, 두 번째 등록 성공, 수정은 422이고 `price`는 105,000원 유지 |
 | AC-LIST-PRICE-003 | `face_value` 132,000원 | 시작가 140,000원 더치 등록, 이어서 시작가 130,000·최저가 20,000원 더치 등록 | 전자는 422, 후자는 생성되고 최저가는 정가와 비교하지 않음 |
 | AC-LIST-PRICE-004 | `pcseguidance` 파싱에 성공한 공연(등급 정가 132,000원)과 실패한 공연 | 성공 공연에 `face_value` 200,000원을 실어 등록하고, 실패 공연에 `face_value` 없이 등록한 뒤 값을 채워 재등록 | 성공 공연은 저장값 132,000원이고 요청 값 무시, 실패 공연의 누락 요청은 422이고 미생성, 값을 채운 요청은 외부 검증·관리자 승인 없이 등록됨 |
-| AC-LIST-PRICE-005 | `face_value` 132,000원·현재가 105,000원인 매물 | 매물 카드를 조회 | 응답에 정가 132,000, 현재가 105,000, 할인율 -20%가 함께 포함되고 할인율은 저장 컬럼이 아님 |
+| AC-LIST-PRICE-005 | `face_value` 132,000원·현재가 105,000원인 매물 | 매물 카드를 조회 | 응답에 정가 132,000, 현재가 105,000, 할인율 -20%가 함께 포함되고, 실제 비율 20.45%가 버림되어 20으로 표시되며 할인율은 저장 컬럼이 아님 |
+| AC-LIST-PRICE-006 | `face_value` 132,000원인 공연 | 일반매물을 가격 105,500원으로 등록, 이어서 105,000원으로 등록, 이어서 시작가 100,500·최저가 60,000원 더치 등록, 이어서 시작가 100,000·최저가 500원 더치 등록 | 105,500원 등록과 두 더치 등록은 모두 422이고 미생성, 105,000원 등록만 성공하며 저장된 모든 가격이 1,000의 배수이자 1,000 이상이어서 `AP-PAY-002`의 `total_amount >= 2` 불변식이 성립 |
 | AC-LIST-DUTCH-001 | 시작가 100,000·최저가 60,000·하락폭 10,000·간격 10분·시작 후 25분 경과한 더치 매물 | 매물 상세를 조회 | 현재가 80,000원이 계산으로 반환되고 조회 전후로 `listing`·`listing_dutch`에 UPDATE가 발생하지 않음 |
 | AC-LIST-DUTCH-002 | 여러 번 하락한 더치 매물 | 스키마와 하락 이력을 확인 | 가격 이력 테이블이 존재하지 않고, 시작가·하락폭·간격·시작시각으로 과거 임의 시점 가격을 재계산할 수 있음 |
 | AC-LIST-DUTCH-003 | 현재가 80,000원 더치 매물과 90,000원·70,000원 일반매물 | 낮은가격순 정렬로 목록을 조회 | 70,000 → 80,000 → 90,000 순으로 반환되고 정렬 키가 저장된 더치 가격 컬럼이 아닌 SQL 수식 |
@@ -261,13 +283,15 @@ void tick() {
 | AC-LIST-STATE-002 | `AVAILABLE` 매물과 `PAYMENT_PENDING` 매물 | 각각 가격 인하 수정을 요청하고, `AVAILABLE` 매물에는 어긋난 `version`으로도 요청 | `AVAILABLE` 정상 요청만 성공하며 매칭을 재실행하고, `PAYMENT_PENDING` 요청과 `version` 불일치 요청은 409 |
 | AC-LIST-STATE-003 | `AVAILABLE` 매물과 `SOLD` 매물 | 각각 판매자가 삭제를 요청 | `AVAILABLE`만 삭제·비활성 처리되고 `SOLD` 요청은 409이며 주문 근거 데이터가 유지됨 |
 | AC-LIST-STATE-006 | 임시 정지가 끝나 `seller_status`가 `ACTIVE`로 돌아온 판매자의 `SUSPENDED_BY_POLICY` 매물 | 기간 종료 시점을 지나 대기한 뒤, 제3자가 재활성화를 요청하고 이어서 판매자 본인이 요청 | 기간 종료만으로는 상태가 그대로이고 스케줄러의 전이 0건, 제3자 요청은 403, 판매자 본인 요청 시에만 `AVAILABLE`이 되며 그 즉시 매칭이 1회 실행됨 |
+| AC-LIST-STATE-007 | `seller_status`가 `TEMPORARILY_SUSPENDED`인 판매자와, 제재 시점에 가격제안 수락으로 `RESERVED` 상태였던 그 판매자의 매물 1건, 그리고 조건이 맞는 `ACTIVE` 에이전트 1건 | 10분 예약이 만료되어 예약 만료 스케줄러가 매물을 복귀시킴 | `listing.status`가 `AVAILABLE`이 아니라 `SUSPENDED_BY_POLICY`로 기록되고, `reserved_buyer_id`·`reserved_until`은 비워지며, 매칭 실행 0회·`order` 0건. 같은 상황에서 판매자가 `ACTIVE`이면 `AVAILABLE`로 복귀하고 매칭이 1회 실행됨 |
 | AC-LIST-DELIV-001 | 등록 요청 2건 | 하나는 거래방식 `PIN`·`SHIPPING`, 다른 하나는 거래방식 0개로 전송 | 전자는 `delivery` JSON에 두 값이 저장되고, 후자는 422이며 미생성 |
-| AC-LIST-DELIV-002 | 거래방식 `SHIPPING`을 포함한 매물 | 배송비 10,000원을 지정한 등록 요청, 이어서 같은 값을 실은 수정 요청, 이어서 배송비 필드 없는 등록 | 두 배송비 포함 요청은 모두 422이고 `listing` 미생성·미변경, 배송비 없는 등록만 성공하며 체결 시 배송비는 `ESCROW-AMT-002`가 계산 |
+| AC-LIST-DELIV-002 | 거래방식 `SHIPPING`을 포함한 매물 | 배송비 10,000원을 지정한 등록 요청, 이어서 같은 값을 실은 수정 요청, 이어서 배송비 필드 없는 등록 | 두 배송비 포함 요청은 모두 400 형식 오류이고 `listing` 미생성·미변경, 배송비 없는 등록만 성공하며 체결 시 배송비는 `ESCROW-AMT-002`가 계산 |
 
 ## 10. 미결 사항
 
-원본 설계 문서에 직접 근거가 없어 가정한 항목은 다음 셋이다.
+원본 설계 문서에 직접 근거가 없어 가정한 항목은 다음 넷이다.
 
 1. **더치 계수 수정 금지(`LIST-DUTCH-007`)** — 원본은 진행 중 더치 매물의 수정 가능 여부를 적지 않았다. 가격이 시간의 함수이고 이력을 저장하지 않는다는 §2.1의 전제를 지키려면 계수는 시작 후 불변이어야 하므로 수정 불가로 확정했다.
 2. **판매자 수정·삭제의 허용 상태(`LIST-STATE-002`·`LIST-STATE-003`)** — 원본은 매물 수정이 매칭을 촉발한다고만 적고 어떤 상태에서 허용되는지는 적지 않았다. `RESERVED`·`PAYMENT_PENDING`·`SOLD`에서의 변경은 진행 중인 결제·예약의 스냅샷 근거를 흔들므로 `AVAILABLE` 한 상태로 한정했다.
-3. **배송비 입력 필드에 대한 응답(`LIST-DELIV-002`)** — 원본은 배송비가 플랫폼 상수라고만 적었다. 값을 조용히 무시하면 판매자가 반영됐다고 오해하므로 422로 거절하는 쪽을 택했다.
+3. **배송비 입력 필드에 대한 응답(`LIST-DELIV-002`)** — 원본은 배송비가 플랫폼 상수라고만 적었다. 값을 조용히 무시하면 판매자가 반영됐다고 오해하므로 거절하는 쪽을 택했고, 스키마에 없는 필드이므로 `escrow-order-requirements.md` §1.2 (a)의 400을 적용한다.
+4. **매물 가격의 1,000원 단위와 1,000원 하한(`LIST-PRICE-006`)** — 원본 설계 문서는 `listing.price`와 더치 시작가·최저가에 어떤 단위도 하한도 걸지 않는다. 그러나 `AP-PAY-002`가 정확히 1원인 제공자 이력 항목을 GETIT 주문이 아닌 것으로 걸러내는 근거로 "단가 1,000원 단위와 `quantity >= 1`에서 나오는 불변식 `total_amount >= 2`"를 든다. 그 전제를 실제로 성립시키는 규칙이 어느 문서에도 없으면 1원짜리 매물 하나로 대사 축이 모호해지므로, 이미 확정된 가격제안 단가의 1,000원 단위 조건(`OFFER-OFFER-004`)과 같은 눈금을 공개가격에도 적용하는 것으로 확정했다. 대사 불변식을 뒷받침하기 위해 원본에 없는 규칙을 채택한 것이며, 값 자체(1,000원)는 원본이 이미 쓰고 있는 상수다.
