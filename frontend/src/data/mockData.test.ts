@@ -66,4 +66,19 @@ describe('agentFromDraft', () => {
     expect(agent.maxPrice).toBe(150000)
     expect(agent.conditionSummary).toBe('VIP석 / R석 · 2매 · 150,000원 이하')
   })
+
+  it('uses the matching fixture poster, falling back when the title is unknown', () => {
+    const draft = {
+      title: 'DAY6 2026 WORLD TOUR',
+      quantityLabel: '1매',
+      seatGrade: '스탠딩',
+      maxPrice: 130000,
+      payMode: 'NOTIFY_ONLY',
+    } as const
+
+    expect(agentFromDraft(draft, 1).poster).toBe('/assets/poster-day6.svg')
+    expect(agentFromDraft({ ...draft, title: '알 수 없는 공연' }, 2).poster).toBe(
+      '/assets/poster-jekyll.svg',
+    )
+  })
 })

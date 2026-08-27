@@ -87,7 +87,7 @@ export const tickets: Ticket[] = [
     id: 'laughs',
     title: '뮤지컬 웃는 남자',
     category: '뮤지컬',
-    venue: '예술의전당 오페라극장',
+    venue: '세종문화회관 대극장',
     dateLabel: '9/2(화) 19:30',
     dday: 'D-9',
     seatGrade: 'VIP석',
@@ -210,7 +210,7 @@ export function agentFromDraft(draft: AgentDraft, seq: number): Agent {
   return {
     id: `agent-${seq}`,
     title: draft.title,
-    poster: '/assets/poster-jekyll.svg',
+    poster: tickets.find((t) => t.title === draft.title)?.poster ?? '/assets/poster-jekyll.svg',
     conditionSummary: `${draft.seatGrade} · ${draft.quantityLabel} · ${won(draft.maxPrice)} 이하`,
     maxPrice: draft.maxPrice,
     quantityLabel: draft.quantityLabel,
