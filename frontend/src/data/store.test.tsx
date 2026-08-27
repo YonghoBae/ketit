@@ -85,3 +85,245 @@ describe('useStore', () => {
     expect(result.current.orders).toHaveLength(1)
   })
 })
+
+describe('useStore — 분쟁 (ESCROW-STATE-006)', () => {
+  it('moves a PAID order to DISPUTED', () => {
+    const { result } = renderHook(() => useStore(), { wrapper })
+    act(() => {
+      result.current.disputeOrder('order-1')
+    })
+    expect(result.current.getOrder('order-1')!.status).toBe('DISPUTED')
+  })
+
+  it('leaves an already CONFIRMED order untouched', () => {
+    const { result } = renderHook(() => useStore(), { wrapper })
+    act(() => {
+      result.current.confirmOrder('order-1')
+    })
+    act(() => {
+      result.current.disputeOrder('order-1')
+    })
+    expect(result.current.getOrder('order-1')!.status).toBe('CONFIRMED')
+  })
+
+  it('refuses to confirm a DISPUTED order', () => {
+    const { result } = renderHook(() => useStore(), { wrapper })
+    act(() => {
+      result.current.disputeOrder('order-1')
+    })
+    act(() => {
+      result.current.confirmOrder('order-1')
+    })
+    expect(result.current.getOrder('order-1')!.status).toBe('DISPUTED')
+  })
+})
+
+describe('useStore — 채팅', () => {
+  it('appends my message to the thread', () => {
+    const { result } = renderHook(() => useStore(), { wrapper })
+    const before = result.current.chatMessages.length
+    act(() => {
+      result.current.sendMessage('thread-jekyll', '내일 오전에 연락드릴게요.')
+    })
+    expect(result.current.chatMessages).toHaveLength(before + 1)
+    const last = result.current.chatMessages.at(-1)!
+    expect(last).toMatchObject({ threadId: 'thread-jekyll', from: 'me', kind: 'text' })
+  })
+
+  it('ignores an empty message', () => {
+    const { result } = renderHook(() => useStore(), { wrapper })
+    const before = result.current.chatMessages.length
+    act(() => {
+      result.current.sendMessage('thread-jekyll', '   ')
+    })
+    expect(result.current.chatMessages).toHaveLength(before)
+  })
+
+  it('creates a PENDING offer with an offer bubble', () => {
+    const { result } = renderHook(() => useStore(), { wrapper })
+    let id = ''
+    act(() => {
+      id = result.current.createPriceOffer('thread-jekyll', 135000)!.id
+    })
+    const offer = result.current.priceOffers.find((o) => o.id === id)!
+    expect(offer.status).toBe('PENDING')
+    expect(offer.ticketId).toBe('jekyll')
+    expect(offer.pricePerTicket).toBe(135000)
+    expect(result.current.chatMessages.at(-1)).toMatchObject({ kind: 'offer', offerId: id })
+  })
+
+  it('refuses an offer on an unknown thread or a non-positive price', () => {
+    const { result } = renderHook(() => useStore(), { wrapper })
+    const before = result.current.priceOffers.length
+    act(() => {
+      expect(result.current.createPriceOffer('thread-none', 1000)).toBeUndefined()
+      expect(result.current.createPriceOffer('thread-jekyll', 0)).toBeUndefined()
+    })
+    expect(result.current.priceOffers).toHaveLength(before)
+  })
+
+  it('gives two offers made in one handler distinct ids', () => {
+    const { result } = renderHook(() => useStore(), { wrapper })
+    let a = ''
+    let b = ''
+    act(() => {
+      a = result.current.createPriceOffer('thread-jekyll', 130000)!.id
+      b = result.current.createPriceOffer('thread-jekyll', 131000)!.id
+    })
+    expect(a).not.toBe(b)
+    expect(result.current.priceOffers.filter((o) => o.id === a || o.id === b)).toHaveLength(2)
+  })
+
+  it('accepts a PENDING offer', () => {
+    const { result } = renderHook(() => useStore(), { wrapper })
+    act(() => {
+      result.current.acceptPriceOffer('OF-84771')
+    })
+    expect(result.current.priceOffers.find((o) => o.id === 'OF-84771')!.status).toBe('ACCEPTED')
+    expect(result.current.chatMessages.at(-1)).toMatchObject({
+      kind: 'offerAccepted',
+      offerId: 'OF-84771',
+    })
+  })
+
+  it('leaves a non-PENDING offer untouched', () => {
+    const { result } = renderHook(() => useStore(), { wrapper })
+    const before = result.current.chatMessages.length
+    act(() => {
+      result.current.acceptPriceOffer('OF-84512') // EXPIRED
+      result.current.acceptPriceOffer('OF-84920') // ACCEPTED
+    })
+    expect(result.current.priceOffers.find((o) => o.id === 'OF-84512')!.status).toBe('EXPIRED')
+    expect(result.current.priceOffers.find((o) => o.id === 'OF-84920')!.status).toBe('ACCEPTED')
+    expect(result.current.chatMessages).toHaveLength(before)
+  })
+})
+
+describe('useStore — MY', () => {
+  it('toggles a ticket out of and back into the wishlist', () => {
+    const { result } = renderHook(() => useStore(), { wrapper })
+    act(() => {
+      result.current.toggleWishlist('jekyll')
+    })
+    expect(result.current.wishlist.some((w) => w.ticketId === 'jekyll')).toBe(false)
+    act(() => {
+      result.current.toggleWishlist('jekyll')
+    })
+    expect(result.current.wishlist.some((w) => w.ticketId === 'jekyll')).toBe(true)
+  })
+
+  it('links a dutch ticket added to the wishlist to its reverse listing', () => {
+    const { result } = renderHook(() => useStore(), { wrapper })
+    act(() => {
+      result.current.toggleWishlist('laughs')
+    })
+    act(() => {
+      result.current.toggleWishlist('laughs')
+    })
+    expect(result.current.wishlist.at(-1)).toMatchObject({
+      ticketId: 'laughs',
+      reverseListingId: 'rv-laughs',
+    })
+  })
+
+  it('ignores an unknown ticket', () => {
+    const { result } = renderHook(() => useStore(), { wrapper })
+    const before = result.current.wishlist.length
+    act(() => {
+      result.current.toggleWishlist('nope')
+    })
+    expect(result.current.wishlist).toHaveLength(before)
+  })
+
+  it('clears recently viewed', () => {
+    const { result } = renderHook(() => useStore(), { wrapper })
+    expect(result.current.recentlyViewed.length).toBeGreaterThan(0)
+    act(() => {
+      result.current.clearRecentlyViewed()
+    })
+    expect(result.current.recentlyViewed).toHaveLength(0)
+  })
+})
+
+describe('useStore — 판매·역경매', () => {
+  it('adds an AVAILABLE normal listing', () => {
+    const { result } = renderHook(() => useStore(), { wrapper })
+    let id = ''
+    act(() => {
+      id = result.current.addSellerListing({
+        ticketId: 'jekyll',
+        kind: 'NORMAL',
+        badge: '판매 중',
+        subLabel: '9/2(화) 19:30 · D-6',
+      }).id
+    })
+    const listing = result.current.sellerListings.find((l) => l.id === id)!
+    expect(listing.status).toBe('AVAILABLE')
+    expect(listing.reverseListingId).toBeUndefined()
+  })
+
+  it('adds a dutch listing together with its reverse listing', () => {
+    const { result } = renderHook(() => useStore(), { wrapper })
+    const before = result.current.reverseListings.length
+    let reverseId: string | undefined
+    act(() => {
+      reverseId = result.current.addSellerListing({
+        ticketId: 'jekyll',
+        kind: 'DUTCH',
+        badge: '실시간 인하 중',
+        subLabel: '공연까지 6일',
+        reverse: {
+          sessionId: 'jekyll-0902',
+          startPrice: 190000,
+          currentPrice: 190000,
+          nextPrice: 186000,
+          floorPrice: 140000,
+          stepAmount: 4000,
+          stepIntervalLabel: '1시간',
+          nextDropLabel: '01:00:00',
+          endLabel: '공연 시작 시각',
+        },
+      }).reverseListingId
+    })
+    expect(result.current.reverseListings).toHaveLength(before + 1)
+    const reverse = result.current.reverseListings.find((r) => r.id === reverseId)!
+    expect(reverse.status).toBe('AVAILABLE')
+    expect(reverse.ticketId).toBe('jekyll')
+  })
+
+  it('adds a target reservation with the total computed in the store', () => {
+    const { result } = renderHook(() => useStore(), { wrapper })
+    let id = ''
+    act(() => {
+      id = result.current.addTargetReservation({
+        reverseListingId: 'rv-deathnote',
+        targetPrice: 150000,
+        payMode: 'AUTO_PAY',
+        quantityLabel: '1매',
+        deliveryFee: 3000,
+        platformFee: 0,
+        methodLabel: '현대카드 •••• 4921',
+        checklist: [],
+      }).id
+    })
+    const reservation = result.current.targetReservations.find((t) => t.id === id)!
+    expect(reservation.status).toBe('ACTIVE')
+    expect(reservation.maxTotal).toBe(153000)
+  })
+
+  it('cancels an ACTIVE reservation and leaves a cancelled one untouched', () => {
+    const { result } = renderHook(() => useStore(), { wrapper })
+    act(() => {
+      result.current.cancelTargetReservation('target-1')
+    })
+    expect(result.current.targetReservations.find((t) => t.id === 'target-1')!.status).toBe(
+      'CANCELLED',
+    )
+    act(() => {
+      result.current.cancelTargetReservation('target-1')
+    })
+    expect(result.current.targetReservations.find((t) => t.id === 'target-1')!.status).toBe(
+      'CANCELLED',
+    )
+  })
+})
