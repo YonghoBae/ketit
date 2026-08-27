@@ -1,7 +1,8 @@
-import { Navigate, useParams } from 'react-router'
+import { Link, Navigate, useParams } from 'react-router'
 import { won } from '../data/mockData'
 import { useStore } from '../data/store'
 import EscrowTimeline from '../features/trade/EscrowTimeline'
+import TransferTimeline from '../features/trade/TransferTimeline'
 
 export default function TradePage() {
   const { orderId } = useParams()
@@ -15,9 +16,22 @@ export default function TradePage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <h1 className="text-2xl font-bold text-ink">거래 진행</h1>
+      <h1 className="sr-only text-2xl font-bold text-ink md:not-sr-only">거래 진행</h1>
       <div className="grid grid-cols-1 gap-6 md:grid-cols-[1fr_360px]">
         <div className="flex flex-col gap-4">
+          <section className="rounded-lg border border-green-line bg-green-soft p-5">
+            <p className="text-xs font-extrabold tracking-[0.04em] text-green-deep">
+              GETIT 에스크로 주문
+            </p>
+            <h2 className="mt-1.5 text-[17px] font-extrabold tracking-[-0.03em] text-ink">
+              {confirmed
+                ? '보관하던 구매대금을 정산했어요'
+                : '구매대금을 안전하게 보관 중이에요'}
+            </h2>
+            <p className="mt-2.5 text-[28px] font-extrabold tracking-[-0.04em] tabular-nums text-ink">
+              {won(order.amount + order.deliveryFee)}
+            </p>
+          </section>
           <div className="rounded-md bg-surface p-5">
             <p className="text-lg font-bold text-ink">
               {confirmed ? '구매확정이 완료됐어요' : '안전결제가 완료됐어요'}
@@ -31,7 +45,14 @@ export default function TradePage() {
               {order.method} · {won(order.amount + order.deliveryFee)} · {order.paidAtLabel}
             </p>
           </div>
-          <EscrowTimeline status={order.status} />
+          <section className="flex flex-col gap-2">
+            <h2 className="text-sm font-bold text-ink">양도 진행</h2>
+            <TransferTimeline order={order} />
+          </section>
+          <section className="flex flex-col gap-2">
+            <h2 className="text-sm font-bold text-ink">주문 상태 흐름</h2>
+            <EscrowTimeline status={order.status} />
+          </section>
         </div>
         <aside className="flex h-fit flex-col gap-4 rounded-md bg-surface p-5">
           <div>
@@ -74,6 +95,14 @@ export default function TradePage() {
             >
               구매확정하기
             </button>
+          )}
+          {!confirmed && (
+            <Link
+              to="/my"
+              className="flex min-h-[44px] items-center justify-center rounded-md border border-line px-4 text-sm font-semibold text-ink transition-colors hover:bg-soft"
+            >
+              문제 신고 (분쟁 접수)
+            </Link>
           )}
           {!confirmed && (
             <p className="text-xs text-ink-secondary">
