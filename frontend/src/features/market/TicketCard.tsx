@@ -31,7 +31,7 @@ export default function TicketCard({ ticket }: { ticket: Ticket }) {
       </div>
       <div>
         <h3 className="text-base font-bold text-ink">{ticket.title}</h3>
-        <p className="mt-0.5 text-sm text-muted">
+        <p className="mt-0.5 text-sm text-ink-secondary">
           {ticket.dateLabel} · {ticket.dday}
         </p>
         <p className="mt-0.5 text-sm text-ink-secondary">
@@ -40,10 +40,10 @@ export default function TicketCard({ ticket }: { ticket: Ticket }) {
       </div>
       <div className="mt-auto">
         <p className="text-lg font-bold text-ink">{won(ticket.price)}</p>
-        <p className="text-xs text-muted">
+        <p className="text-xs text-ink-secondary">
           정가 {won(ticket.listPrice)} <span className="text-green-deep">-{ticket.discountPct}%</span>
         </p>
-        <p className="mt-1 text-xs text-muted">{ticket.delivery}</p>
+        <p className="mt-1 text-xs text-ink-secondary">{ticket.delivery}</p>
       </div>
     </Link>
   )

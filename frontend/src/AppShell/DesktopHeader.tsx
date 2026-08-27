@@ -26,7 +26,7 @@ export default function DesktopHeader() {
             </NavLink>
           ))}
         </nav>
-        <p className="ml-auto text-xs text-muted">모든 매물이 정가 이하 · 수수료 포함</p>
+        <p className="ml-auto text-xs text-ink-secondary">모든 매물이 정가 이하 · 수수료 포함</p>
       </div>
     </header>
   )

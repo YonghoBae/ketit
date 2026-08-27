@@ -31,15 +31,15 @@ export default function AgentCard({ agent }: { agent: Agent }) {
         <p className="text-sm text-ink-secondary">{agent.conditionSummary}</p>
         <dl className="mt-auto flex flex-wrap gap-x-5 gap-y-1 text-xs">
           <div className="flex gap-1.5">
-            <dt className="text-muted">구매 방식</dt>
+            <dt className="text-ink-secondary">구매 방식</dt>
             <dd className="font-semibold text-ink">{payModeLabel[agent.payMode]}</dd>
           </div>
           <div className="flex gap-1.5">
-            <dt className="text-muted">희망 상한</dt>
+            <dt className="text-ink-secondary">희망 상한</dt>
             <dd className="font-semibold text-ink">{won(agent.maxPrice)}</dd>
           </div>
           <div className="flex gap-1.5">
-            <dt className="text-muted">최근 탐지</dt>
+            <dt className="text-ink-secondary">최근 탐지</dt>
             <dd className="font-semibold text-ink">{agent.lastSeen}</dd>
           </div>
         </dl>

@@ -84,7 +84,7 @@ export default function AgentForm({
             onChange={(e) => setMaxPrice(e.target.value)}
           />
         </label>
-        <span id="max-price-hint" className="text-xs text-muted">정가 이하 금액만 등록할 수 있어요.</span>
+        <span id="max-price-hint" className="text-xs text-ink-secondary">정가 이하 금액만 등록할 수 있어요.</span>
       </div>
 
       <fieldset className="flex flex-col gap-2">
@@ -106,7 +106,7 @@ export default function AgentForm({
             />
             <span>
               <span className="block text-sm font-semibold text-ink">{label}</span>
-              <span className="block text-xs text-muted">{hint}</span>
+              <span className="block text-xs text-ink-secondary">{hint}</span>
             </span>
           </label>
         ))}

@@ -57,7 +57,7 @@ export default function MarketPage() {
       </div>
       <p className="text-sm text-muted">모든 매물이 정가 이하 · 수수료 포함</p>
       {results.length === 0 ? (
-        <p className="rounded-md bg-surface p-8 text-center text-sm text-muted">
+        <p className="rounded-md bg-surface p-8 text-center text-sm text-ink-secondary">
           조건에 맞는 매물이 없어요.
         </p>
       ) : (

@@ -35,24 +35,24 @@ export default function TradePage() {
         </div>
         <aside className="flex h-fit flex-col gap-4 rounded-md bg-surface p-5">
           <div>
-            <p className="text-xs text-muted">티켓</p>
+            <p className="text-xs text-ink-secondary">티켓</p>
             <p className="text-base font-bold text-ink">{ticket.title}</p>
-            <p className="mt-0.5 text-sm text-muted">
+            <p className="mt-0.5 text-sm text-ink-secondary">
               {ticket.dateLabel} · {ticket.seatGrade} {ticket.seatDetail} ·{' '}
               {ticket.quantityLabel}
             </p>
           </div>
           <dl className="flex flex-col gap-2 border-t border-line pt-4">
             <div className="flex justify-between gap-4">
-              <dt className="text-sm text-muted">티켓 금액</dt>
+              <dt className="text-sm text-ink-secondary">티켓 금액</dt>
               <dd className="text-sm font-semibold text-ink">{won(order.amount)}</dd>
             </div>
             <div className="flex justify-between gap-4">
-              <dt className="text-sm text-muted">배송비</dt>
+              <dt className="text-sm text-ink-secondary">배송비</dt>
               <dd className="text-sm font-semibold text-ink">{won(order.deliveryFee)}</dd>
             </div>
             <div className="flex justify-between gap-4">
-              <dt className="text-sm text-muted">플랫폼 중개 수수료</dt>
+              <dt className="text-sm text-ink-secondary">플랫폼 중개 수수료</dt>
               <dd className="text-sm font-semibold text-ink">0원 (수수료 무료)</dd>
             </div>
             <div className="flex justify-between gap-4 border-t border-line pt-2">
@@ -76,7 +76,7 @@ export default function TradePage() {
             </button>
           )}
           {!confirmed && (
-            <p className="text-xs text-muted">
+            <p className="text-xs text-ink-secondary">
               구매확정하면 되돌릴 수 없어요. 확정하지 않으면 공연 시작 24시간 후 자동으로
               확정돼요.
             </p>

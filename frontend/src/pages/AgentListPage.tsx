@@ -23,7 +23,7 @@ export default function AgentListPage() {
         진행 중인 예약구매 ({agents.length}건)
       </h2>
       {agents.length === 0 ? (
-        <p className="rounded-md bg-surface p-8 text-center text-sm text-muted">
+        <p className="rounded-md bg-surface p-8 text-center text-sm text-ink-secondary">
           등록된 예약구매 조건이 없어요.
         </p>
       ) : (

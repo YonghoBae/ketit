@@ -36,7 +36,7 @@ export default function EscrowTimeline({ status }: { status: OrderStatus }) {
             />
             <div className="flex-1">
               <p className="text-sm font-semibold text-ink">{step.title}</p>
-              <p className="mt-0.5 text-xs text-muted">{step.body}</p>
+              <p className="mt-0.5 text-xs text-ink-secondary">{step.body}</p>
             </div>
             <span
               className={`rounded-pill px-2 py-0.5 text-xs font-semibold ${

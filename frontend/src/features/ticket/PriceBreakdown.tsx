@@ -26,7 +26,7 @@ export default function PriceBreakdown({
     <dl className="flex flex-col gap-2 rounded-md bg-soft p-4">
       {rows.map((row) => (
         <div key={row.label} className="flex items-baseline justify-between gap-4">
-          <dt className="text-sm text-muted">{row.label}</dt>
+          <dt className="text-sm text-ink-secondary">{row.label}</dt>
           <dd className="text-sm font-semibold text-ink">{row.value}</dd>
         </div>
       ))}

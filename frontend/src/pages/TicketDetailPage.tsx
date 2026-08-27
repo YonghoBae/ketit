@@ -24,23 +24,23 @@ export default function TicketDetailPage() {
         <div className="flex flex-col gap-4">
           <div>
             <h2 className="text-xl font-bold text-ink">{ticket.title}</h2>
-            <p className="mt-1 text-sm text-muted">
+            <p className="mt-1 text-sm text-ink-secondary">
               {ticket.dateLabel} · {ticket.dday}
             </p>
           </div>
           <dl className="grid grid-cols-2 gap-3 rounded-md bg-surface p-4">
             <div>
-              <dt className="text-xs text-muted">공연장</dt>
+              <dt className="text-xs text-ink-secondary">공연장</dt>
               <dd className="text-sm font-semibold text-ink">{ticket.venue}</dd>
             </div>
             <div>
-              <dt className="text-xs text-muted">좌석</dt>
+              <dt className="text-xs text-ink-secondary">좌석</dt>
               <dd className="text-sm font-semibold text-ink">
                 {ticket.seatGrade} {ticket.seatDetail} · {ticket.quantityLabel}
               </dd>
             </div>
             <div className="col-span-2">
-              <dt className="text-xs text-muted">캐스팅</dt>
+              <dt className="text-xs text-ink-secondary">캐스팅</dt>
               <dd className="text-sm font-semibold text-ink">{ticket.casting}</dd>
             </div>
           </dl>
@@ -58,7 +58,7 @@ export default function TicketDetailPage() {
           >
             안전결제로 구매하기
           </button>
-          <p className="text-xs text-muted">
+          <p className="text-xs text-ink-secondary">
             결제 대금은 GETIT 에스크로가 보관하며, 구매확정 시 판매자에게 정산돼요.
           </p>
         </div>
