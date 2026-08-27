@@ -1,19 +1,27 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, useLocation } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import App from '../App'
 import { StoreProvider } from '../data/store'
+
+function ShowUrl() {
+  const { pathname, search } = useLocation()
+  return <p data-testid="url">{pathname + search}</p>
+}
 
 function renderAt(path: string) {
   return render(
     <StoreProvider>
       <MemoryRouter initialEntries={[path]}>
         <App />
+        <ShowUrl />
       </MemoryRouter>
     </StoreProvider>,
   )
 }
+
+const cardCount = () => screen.getAllByRole('link', { name: /뮤지컬|DAY6|IU/ }).length
 
 describe('MarketPage', () => {
   it('lists every ticket with price, list price and discount', () => {
@@ -51,6 +59,50 @@ describe('MarketPage', () => {
   it('shows an empty state when nothing matches', () => {
     renderAt('/?q=없는공연')
     expect(screen.getByText('조건에 맞는 매물이 없어요.')).toBeInTheDocument()
+  })
+
+  it('filters the grid and the URL when a category chip is picked', async () => {
+    const user = userEvent.setup()
+    renderAt('/')
+    await user.click(screen.getByRole('button', { name: '콘서트' }))
+    expect(cardCount()).toBe(2)
+    expect(screen.getByText('DAY6 2026 WORLD TOUR')).toBeInTheDocument()
+    expect(screen.queryByText('뮤지컬 지킬앤하이드')).not.toBeInTheDocument()
+    expect(screen.getByTestId('url')).toHaveTextContent(`/?category=${encodeURIComponent('콘서트')}`)
+    expect(screen.getByRole('button', { name: '콘서트' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+  })
+
+  it('filters by the category search param on load', () => {
+    renderAt('/?category=콘서트')
+    expect(cardCount()).toBe(2)
+    expect(screen.getByText('IU THE GOLDEN HOUR')).toBeInTheDocument()
+    expect(screen.queryByText('뮤지컬 데스노트')).not.toBeInTheDocument()
+  })
+
+  it('intersects a category with a query', () => {
+    renderAt('/?q=지킬&category=뮤지컬')
+    expect(cardCount()).toBe(1)
+    expect(screen.getByText('뮤지컬 지킬앤하이드')).toBeInTheDocument()
+  })
+
+  it('keeps the query when a category chip is picked', async () => {
+    const user = userEvent.setup()
+    renderAt('/?q=뮤지컬')
+    await user.click(screen.getByRole('button', { name: '뮤지컬' }))
+    expect(screen.getByTestId('url')).toHaveTextContent('q=%EB%AE%A4%EC%A7%80%EC%BB%AC')
+    expect(cardCount()).toBe(3)
+  })
+
+  it('restores every ticket when 전체 is picked', async () => {
+    const user = userEvent.setup()
+    renderAt('/?category=콘서트')
+    await user.click(screen.getByRole('button', { name: '전체' }))
+    expect(cardCount()).toBe(5)
+    expect(screen.getByTestId('url')).toHaveTextContent('/')
+    expect(screen.getByTestId('url')).not.toHaveTextContent('category')
   })
 
   it('links a card to its detail route', () => {

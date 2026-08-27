@@ -3,11 +3,21 @@ import { searchTickets } from '../data/mockData'
 import { useStore } from '../data/store'
 import TicketCard from '../features/market/TicketCard'
 
+const categories = ['전체', '콘서트', '뮤지컬'] as const
+
 export default function MarketPage() {
   const { tickets } = useStore()
   const [params, setParams] = useSearchParams()
   const q = params.get('q') ?? ''
-  const results = searchTickets(tickets, q)
+  const category = params.get('category') ?? ''
+  const results = searchTickets(tickets, q).filter(
+    (t) => !category || t.category === category,
+  )
+
+  const next = (patch: Record<string, string>) => {
+    const merged = { ...(q ? { q } : {}), ...(category ? { category } : {}), ...patch }
+    return Object.fromEntries(Object.entries(merged).filter(([, v]) => v))
+  }
 
   return (
     <div className="flex flex-col gap-5">
@@ -17,14 +27,34 @@ export default function MarketPage() {
         <input
           type="search"
           value={q}
-          onChange={(e) =>
-            setParams(e.target.value ? { q: e.target.value } : {}, { replace: true })
-          }
+          onChange={(e) => setParams(next({ q: e.target.value }), { replace: true })}
           placeholder="공연명을 검색하세요"
           aria-label="공연 검색"
-          className="min-h-[44px] rounded-md border border-line bg-surface px-4 text-base text-ink placeholder:text-muted2 focus:border-green focus:outline-none"
+          className="min-h-[44px] rounded-md border border-line bg-surface px-4 text-base text-ink placeholder:text-ink-secondary focus:border-green focus:outline-none"
         />
       </label>
+      <div className="flex flex-wrap gap-2" role="group" aria-label="카테고리">
+        {categories.map((c) => {
+          const value = c === '전체' ? '' : c
+          const active = value === category
+          return (
+            <button
+              key={c}
+              type="button"
+              aria-pressed={active}
+              onClick={() => setParams(next({ category: value }), { replace: true })}
+              className={`flex min-h-[44px] items-center gap-1 rounded-pill border px-4 text-sm ${
+                active
+                  ? 'border-green-deep bg-green-soft font-bold text-green-deep'
+                  : 'border-line bg-surface font-semibold text-ink-secondary'
+              }`}
+            >
+              {active && <span aria-hidden="true">✓</span>}
+              {c}
+            </button>
+          )
+        })}
+      </div>
       <p className="text-sm text-muted">모든 매물이 정가 이하 · 수수료 포함</p>
       {results.length === 0 ? (
         <p className="rounded-md bg-surface p-8 text-center text-sm text-muted">
