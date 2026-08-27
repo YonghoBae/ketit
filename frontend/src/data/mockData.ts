@@ -36,7 +36,6 @@ export type Agent = {
   poster: string
   conditionSummary: string
   maxPrice: number
-  quantityLabel: string
   payMode: PayMode
   status: 'ACTIVE' | 'PAUSED'
   lastSeen: string
@@ -49,7 +48,6 @@ export type Order = {
   method: string
   amount: number
   deliveryFee: number
-  listPrice: number
   paidAtLabel: string
 }
 
@@ -173,7 +171,6 @@ export const initialAgents: Agent[] = [
     poster: '/assets/poster-jekyll.svg',
     conditionSummary: 'VIP/R석 · 2매 연석 · 150,000원 이하',
     maxPrice: 150000,
-    quantityLabel: '2매 연석',
     payMode: 'AUTO_PAY',
     status: 'ACTIVE',
     lastSeen: '방금 전',
@@ -184,7 +181,6 @@ export const initialAgents: Agent[] = [
     poster: '/assets/poster-day6.svg',
     conditionSummary: '스탠딩 · 1매 · 130,000원 이하',
     maxPrice: 130000,
-    quantityLabel: '1매',
     payMode: 'NOTIFY_ONLY',
     status: 'PAUSED',
     lastSeen: '2시간 전',
@@ -199,7 +195,6 @@ export const initialOrders: Order[] = [
     method: '현대카드 •••• 4921',
     amount: 148000,
     deliveryFee: 0,
-    listPrice: 160000,
     paidAtLabel: '방금',
   },
 ]
@@ -217,7 +212,6 @@ export function agentFromDraft(draft: AgentDraft, seq: number): Agent {
     poster: tickets.find((t) => t.title === draft.title)?.poster ?? '/assets/poster-jekyll.svg',
     conditionSummary: `${draft.seatGrade} · ${draft.quantityLabel} · ${won(draft.maxPrice)} 이하`,
     maxPrice: draft.maxPrice,
-    quantityLabel: draft.quantityLabel,
     payMode: draft.payMode,
     status: 'ACTIVE',
     lastSeen: '방금 전',

@@ -40,7 +40,6 @@ describe('useStore', () => {
     const order = result.current.getOrder(id)!
     expect(order.status).toBe('PAID')
     expect(order.amount).toBe(121000)
-    expect(order.listPrice).toBe(132000)
     expect(order.deliveryFee).toBe(0)
   })
 

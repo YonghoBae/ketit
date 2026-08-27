@@ -51,7 +51,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           method: '현대카드 •••• 4921',
           amount: ticket.price,
           deliveryFee: ticket.deliveryFee,
-          listPrice: ticket.listPrice,
           paidAtLabel: '방금',
         }
         setOrders((prev) => [...prev, order])
