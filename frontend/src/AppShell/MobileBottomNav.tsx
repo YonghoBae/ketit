@@ -1,25 +1,51 @@
+import type { ReactNode } from 'react'
 import { NavLink } from 'react-router'
+import { HomeIcon, MessageIcon, SearchIcon, UserIcon } from './icons'
 
-const links = [
-  { to: '/', label: '마켓' },
-  { to: '/agents', label: '예약구매' },
+const tabs: { to: string; label: string; mark: (active: boolean) => ReactNode }[] = [
+  { to: '/', label: '홈', mark: () => <HomeIcon /> },
+  { to: '/search', label: '검색', mark: () => <SearchIcon /> },
+  {
+    to: '/agents',
+    label: '예약구매',
+    mark: (active) => (
+      <span
+        aria-hidden="true"
+        className={`text-[20px] font-black leading-[19px] tracking-[-0.08em] ${
+          active ? 'text-ink' : 'text-green'
+        }`}
+      >
+        G
+      </span>
+    ),
+  },
+  { to: '/chat', label: '채팅', mark: () => <MessageIcon /> },
+  { to: '/my', label: 'MY', mark: () => <UserIcon /> },
 ]
 
 export default function MobileBottomNav() {
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-10 flex border-t border-line bg-surface md:hidden">
-      {links.map((link) => (
+    <nav
+      aria-label="주요 화면"
+      className="fixed inset-x-0 bottom-0 z-30 grid h-[72px] grid-cols-5 border-t border-line bg-surface/95 px-1 pb-3.5 pt-1.5 backdrop-blur-lg md:hidden"
+    >
+      {tabs.map((tab) => (
         <NavLink
-          key={link.to}
-          to={link.to}
-          end={link.to === '/'}
+          key={tab.to}
+          to={tab.to}
+          end={tab.to === '/'}
           className={({ isActive }) =>
-            `flex min-h-[56px] flex-1 items-center justify-center text-sm font-semibold ${
-              isActive ? 'text-green-deep' : 'text-ink-secondary'
+            `flex min-h-11 flex-col items-center justify-center gap-[3px] text-[11px] ${
+              isActive ? 'font-extrabold text-ink' : 'font-bold text-ink-secondary'
             }`
           }
         >
-          {link.label}
+          {({ isActive }) => (
+            <>
+              {tab.mark(isActive)}
+              {tab.label}
+            </>
+          )}
         </NavLink>
       ))}
     </nav>
