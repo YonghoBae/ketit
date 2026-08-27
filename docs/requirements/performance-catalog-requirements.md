@@ -1,0 +1,194 @@
+# 공연 카탈로그·회차 기능 요구사항 정의서
+
+> 파생 원본: `docs/superpowers/specs/2026-08-25-getit-design.md` (§4 정가 규칙, §5 KOPIS 연동, §6 좌석 모델, §7.1 등록 항목)
+> 작성일: 2026-08-27 · 접두사: `PERF`
+> 이 문서의 요구사항 ID는 ERD·API 명세·시퀀스 다이어그램이 참조하는 유일한 식별자 집합이다.
+
+## 1. 목적과 범위
+
+공연 카탈로그를 KOPIS에서 주 1회 배치로 당겨 GETIT DB에 적재하는 경계, `pcseguidance` 문자열에서 좌석등급과 등급별 정가를 뽑는 파싱 규칙, 그리고 판매자 입력으로 만들어지는 `performance_session`(회차)의 생성·재사용 규칙을 정의한다.
+
+이 문서가 정본인 것은 다음 세 가지다.
+
+- KOPIS 배치 적재의 주기·멱등성·부분 실패 처리
+- `performance`와 그 좌석등급·정가 데이터의 출처와 신뢰도
+- `performance_session`의 생성 주체와 유일성
+
+### 1.1 범위 밖
+
+- **KOPIS가 주지 않는 것**: 좌석 배치도, 구역·열·좌석번호, 잔여좌석, 실시간 예매 데이터. 공연시설 API가 주는 좌석 정보는 `seatscale`(총 객석수) 숫자 하나뿐이며, 이 값으로는 좌석을 특정할 수 없다. 층·구역·열·좌석번호·입장번호는 전부 판매자 입력이다.
+- **`dtguidance` 요일 파서**: 회차를 KOPIS 문자열에서 만들어내는 기능은 구현하지 않는다(근거는 §6).
+- **실시간 KOPIS 호출**: 화면 요청이 KOPIS를 직접 부르는 경로는 만들지 않는다.
+- **포스터 이미지 미러링·리사이즈·CDN 업로드**: KOPIS가 준 이미지 URL 문자열만 저장한다.
+- **공연 검색·필터·정렬·검색 챗봇**: `SRCH` 문서가 정본이다. 이 문서는 검색이 읽어 갈 카탈로그 데이터의 출처와 갱신 규칙까지만 정의한다.
+- **매물의 좌석 입력 항목과 정가 초과 등록 거부**: `LIST` 문서가 정본이다. 이 문서는 매물 등록 화면이 소비하는 좌석등급·정가의 출처와 자동 입력 가능 여부까지만 정의한다.
+- **에이전트 만료시각 상한과 결제·정산 경계**: `AP-REG-003`과 `AP-*`가 정본이다. 이 문서는 그 규칙이 참조하는 "마지막 회차 시작시각"이 어떤 데이터에서 나오는지만 정의한다.
+
+## 2. 액터
+
+- 판매자
+- 구매자
+- 관리자
+- KOPIS 공연예술통합전산망 OpenAPI
+- KOPIS 주간 적재 배치 스케줄러
+- 매물 등록 서비스
+- 회차 확보 서비스
+
+## 3. 요구사항 매니페스트
+
+아래 표가 규범(normative) 원본이다. 각 ID는 §4–§7에 원자적 한국어 요구사항으로, §8에 `AC-<ID>` 인수 조건 한 행으로 정확히 한 번씩 대응한다.
+
+| ID | Normative rule |
+|---|---|
+| PERF-BATCH-001 | A weekly scheduled batch is the only path that reads KOPIS, and no user request calls KOPIS synchronously. |
+| PERF-BATCH-002 | KOPIS unavailability never fails a GETIT read or write; the catalog serves the last successfully loaded snapshot. |
+| PERF-BATCH-003 | The batch stops when its configured daily call budget is exhausted and resumes from the unprocessed remainder at the next run. |
+| PERF-BATCH-004 | Reloading is idempotent on the KOPIS performance identifier: an existing row is updated in place and no duplicate performance row is created. |
+| PERF-BATCH-005 | Each performance is loaded in its own transaction, so one failing item is skipped with its previously stored values intact while the run continues. |
+| PERF-BATCH-006 | Every run records started time, finished time, attempted/updated/created/skipped counts, and per-item failure reasons. |
+| PERF-BATCH-007 | Skipped items are retried only by the next weekly run; no mid-week automatic retry loop exists. |
+| PERF-BATCH-008 | A performance that KOPIS stops returning is never deleted or hidden, because listings and sessions reference it. |
+| PERF-BATCH-009 | The loaded field set is exactly performance title, period, genre, poster URL, and venue name from KOPIS plus seat grades and face values from `pcseguidance`. |
+| PERF-PRICE-001 | Seat grades and per-grade face values are populated only by parsing the `pcseguidance` string during the batch. |
+| PERF-PRICE-002 | Parsing succeeds only when every fragment of the string resolves to a grade-name and non-negative integer KRW amount pair and at least one pair is produced. |
+| PERF-PRICE-003 | Parse outcome is stored as an explicit boolean on the performance row, and a false value means zero seat-grade rows exist for it. |
+| PERF-PRICE-004 | When parsing succeeded, choosing a seat grade fills face value automatically and the server ignores any seller-supplied face value for that listing. |
+| PERF-PRICE-005 | When parsing failed, the seller types both seat grade and face value, and both are required. |
+| PERF-PRICE-006 | No pre-validation of a seller-typed face value is built, because escrow already catches an inflated value at handover. |
+| PERF-PRICE-007 | A later reload that changes grades or face values never rewrites `listing.face_value` on existing listings. |
+| PERF-SESSION-001 | `dtguidance` is never parsed and no session is ever created by the batch. |
+| PERF-SESSION-002 | The seller supplies the session date and time when registering a listing. |
+| PERF-SESSION-003 | `performance_session` carries a unique constraint on (`performance_id`, `starts_at`), and session lookup reuses an existing row or creates one. |
+| PERF-SESSION-004 | Concurrent creation of the same session resolves by catching the uniqueness violation and reusing the winning row, leaving exactly one row. |
+| PERF-SESSION-005 | A submitted session start must fall inside the performance period loaded from KOPIS, otherwise the listing registration is rejected. |
+| PERF-SESSION-006 | Sessions are never deleted by the batch or by any catalog operation. |
+| PERF-VERIFY-001 | Before implementation the KOPIS response field names are confirmed with an issued API key, and a mismatch changes only the field mapping, never the ingestion boundary. |
+| PERF-VERIFY-002 | `seatscale` is stored as venue capacity reference only and is never used as a basis for any seat-selection, availability, or adjacency feature. |
+
+## 4. KOPIS 배치 적재 요구사항
+
+KOPIS는 일일 호출 제한이 있고, KOPIS가 죽어도 GETIT은 멀쩡해야 한다. 그래서 실시간 호출을 만들지 않고 주 1회 배치로 당겨 우리 DB에 적재한다. 화면은 언제나 우리 DB만 읽는다.
+
+- **PERF-BATCH-001** KOPIS를 읽는 경로는 주간 적재 배치 하나뿐이며, 사용자 요청 처리 중에 KOPIS를 동기 호출하지 않는다.
+  - 배치는 앱 서버의 `@Scheduled`로 실행한다. 별도 배치 서버를 두지 않는다.
+  - 공연 목록·상세·검색·매물 등록 화면은 전부 GETIT DB만 조회한다.
+- **PERF-BATCH-002** KOPIS 장애는 GETIT의 어떤 조회·등록도 실패시키지 않으며, 카탈로그는 마지막으로 성공 적재된 스냅샷을 계속 제공한다.
+  - 배치 실행이 전부 실패해도 기존 `performance` 행은 그대로 남고, 그 시점의 매물 등록과 검색은 정상 동작한다.
+  - 배치 전체 실패는 실행 기록에 남기고 다음 주 실행으로 넘긴다.
+- **PERF-BATCH-003** 배치는 설정된 일일 호출 한도를 초과하면 중단하고, 처리하지 못한 나머지를 다음 실행에서 이어받는다.
+  - 한도 초과 중단은 실패가 아니라 정상 종료로 기록하며, 이미 적재한 공연은 커밋된 상태로 남는다.
+- **PERF-BATCH-004** 재적재는 KOPIS 공연 식별자를 기준으로 멱등하다. 같은 식별자의 행이 있으면 제자리에서 갱신하고 새 `performance` 행을 만들지 않는다.
+  - `performance`는 KOPIS 공연 식별자에 유일 제약을 둔다. 같은 배치를 두 번 돌려도 행 수가 늘지 않는다.
+  - 좌석등급·정가도 같은 공연의 기존 등급 행을 등급명 기준으로 갱신·삭제·추가해 최종 상태가 KOPIS 문자열과 일치하게 만든다.
+- **PERF-BATCH-005** 공연 한 건을 트랜잭션 하나로 적재하므로, 한 건이 실패해도 그 공연의 기존 저장값은 그대로 유지되고 실행은 다음 공연으로 계속된다.
+  - 실패한 항목은 부분 갱신된 상태로 남지 않는다. 갱신 전체가 커밋되거나 전체가 롤백된다.
+  - 응답 필드 누락, 형식 오류, 개별 호출 실패는 모두 그 공연 한 건의 실패로만 처리한다.
+- **PERF-BATCH-006** 모든 실행은 시작 시각, 종료 시각, 시도·생성·갱신·건너뜀 건수, 항목별 실패 사유를 기록한다.
+  - 관리자는 이 기록으로 적재 상태를 확인한다. 실패 사유에는 KOPIS 응답 원문 대신 분류된 사유와 공연 식별자를 남긴다.
+- **PERF-BATCH-007** 건너뛴 항목은 다음 주간 실행에서만 재시도하며, 주중 자동 재시도 루프를 만들지 않는다.
+  - 카탈로그는 주 단위로 갱신되면 충분한 데이터다. 실패 항목마다 백오프 재시도 스케줄러를 만들 이유가 없다.
+- **PERF-BATCH-008** KOPIS가 더 이상 반환하지 않는 공연도 삭제하거나 숨기지 않는다.
+  - 이미 `listing`과 `performance_session`이 그 공연을 참조하고 있고, 종료된 공연의 과거 주문·분쟁도 같은 행을 참조한다.
+  - 공연이 카탈로그에서 사라져야 하는지는 공연 기간과 회차 시작시각으로 판단할 문제이지 적재 배치가 행을 지울 문제가 아니다.
+- **PERF-BATCH-009** 적재 대상 필드는 KOPIS에서 오는 공연명·공연기간·장르·포스터 URL·공연장명, 그리고 `pcseguidance`에서 파싱한 좌석등급과 등급별 정가로 한정한다.
+  - 포스터는 KOPIS가 준 이미지 URL 문자열만 저장하고 이미지를 내려받지 않는다.
+  - 공연기간은 시작일과 종료일 두 값이며, 회차 시각은 여기 포함되지 않는다(§6).
+
+## 5. 좌석등급·정가 파싱 요구사항
+
+`listing.face_value`(장당 정가)는 필수이고, 정가 초과 판매는 등록 자체가 불가하다. 그 정가의 출처가 이 절이다. KOPIS는 등급별 정가를 구조화된 필드로 주지 않고 `pcseguidance` 한 문자열에 몰아 넣는다. 그래서 파싱이 필요하고, 파싱은 실패할 수 있다.
+
+- **PERF-PRICE-001** 좌석등급과 등급별 정가는 배치가 `pcseguidance` 문자열을 파싱해서만 채운다.
+  - 관리자 수기 입력 화면을 만들지 않는다. 파싱이 안 되는 공연은 판매자 직접 입력 경로로 넘긴다(PERF-PRICE-005).
+- **PERF-PRICE-002** 파싱 성공은 문자열의 모든 조각이 등급명과 음이 아닌 정수 KRW 금액 쌍으로 해석되고 쌍이 하나 이상 나올 때만 성립한다.
+  - 해석하지 못한 조각이 하나라도 남으면 그 공연은 파싱 실패다. 일부만 저장하면 등급 목록에 없는 등급의 티켓을 가진 판매자가 등록을 못 하거나 잘못된 등급을 고르게 된다.
+  - 금액 표기의 천 단위 구분자와 `원` 표기는 제거한 뒤 정수로 변환한다. 변환 결과가 정수가 아니면 그 조각은 미해석으로 취급한다.
+  - 같은 등급명이 서로 다른 금액으로 두 번 나오면 파싱 실패다. 어느 쪽이 맞는지 판정할 근거가 없다.
+- **PERF-PRICE-003** 파싱 결과는 `performance` 행의 명시적 불리언 값으로 저장하며, 값이 거짓이면 그 공연의 좌석등급 행은 0건이다.
+  - 판별 기준을 "등급 행이 0건인지"만으로 두지 않는 이유는, 적재 자체가 안 된 공연과 적재는 됐지만 파싱에 실패한 공연을 구분해야 하기 때문이다. 불리언 값과 등급 행 수는 항상 함께 갱신한다.
+  - 재적재로 파싱 결과가 뒤집히면 이 값도 함께 뒤집는다. 실패에서 성공으로 바뀌면 등급 행이 생기고, 성공에서 실패로 바뀌면 등급 행을 0건으로 만든다.
+- **PERF-PRICE-004** 파싱이 성공한 공연에서는 판매자가 좌석등급을 고르면 정가가 자동 입력되고 수정할 수 없으며, 서버는 요청에 실린 판매자 정가 값을 무시하고 저장된 등급 정가를 사용한다.
+  - 화면에서 입력칸을 잠그는 것만으로는 부족하다. 클라이언트가 보낸 값을 서버가 그대로 믿으면 잠금이 의미가 없다.
+  - 저장된 등급 목록에 없는 등급을 고른 요청은 값 검증 실패로 거부한다.
+- **PERF-PRICE-005** 파싱이 실패한 공연에서는 판매자가 좌석등급과 정가를 직접 입력하며 둘 다 필수다.
+  - 정가는 티켓에 인쇄돼 있으므로 판매자가 알고 있다.
+  - 매물 등록 화면의 나머지 좌석 입력 항목과 필수·선택 구분은 `LIST` 문서가 정본이다.
+- **PERF-PRICE-006** 판매자가 직접 입력한 정가에 대한 사전 검증 기능을 만들지 않는다.
+  - 정가를 부풀려 적을 수 있지만, 구매자에게 정가가 그대로 보이고 티켓에도 찍혀 있어 인수 시점에 드러난다. 구매확정을 거부하고 `정가 허위` 사유로 분쟁을 제기하면 에스크로가 환불로 되돌린다. 이미 잡히는 문제에 사전 검증을 하나 더 얹지 않는다.
+  - 분쟁 사유·판정·환불 경계는 `AP-ORDER-006`·`AP-ORDER-007`이 정본이며 여기서는 사전 검증을 두지 않는다는 결정만 확정한다.
+- **PERF-PRICE-007** 이후 재적재로 등급 구성이나 정가가 바뀌어도 이미 등록된 `listing.face_value`는 바뀌지 않는다.
+  - `face_value`는 등록 시각의 스냅샷이다. `order.price` 스냅샷과 같은 이유이며, 파싱 실패 공연에서는 판매자 입력값이 들어와야 하므로 `performance` 쪽 등급 행을 참조로 대체할 수 없다.
+  - 진행 중인 주문·분쟁의 금액 판단 근거가 배치 실행 때문에 사후에 달라지면 안 된다.
+
+## 6. 회차 요구사항
+
+KOPIS의 `dtguidance`는 `"화~금(19:30), 토(15:00,19:00)"` 형태의 안내 문자열이다. 여기서 실제 회차 목록을 뽑으려면 요일 파서, 공연기간 전개, 그리고 공연장마다 다른 예외 회차 처리를 전부 만들어야 한다. 6주 일정에서 며칠을 먹고 결국 틀린다. 틀린 회차가 카탈로그에 박히면 판매자가 없는 회차를 고르고 구매자가 없는 회차를 기다린다. 반면 판매자는 자기 티켓의 날짜·시간을 정확히 알고 있다. 그래서 회차는 파싱하지 않고 판매자 입력으로 만든다.
+
+- **PERF-SESSION-001** `dtguidance`를 파싱하지 않으며 배치는 어떤 회차도 생성하지 않는다.
+  - `dtguidance` 문자열을 저장하더라도 회차 생성의 근거로 사용하지 않는다. 요일 파서·기간 전개·예외 회차 처리 기능은 만들지 않는다.
+- **PERF-SESSION-002** 회차의 날짜와 시간은 매물 등록 시 판매자가 직접 입력한다.
+  - 공연 자체는 카탈로그에서 선택하고, 회차만 직접 입력한다.
+  - 매물 등록 항목 전체에서 회차가 필수라는 규정은 `LIST` 문서가 정본이다.
+- **PERF-SESSION-003** `performance_session`은 (`performance_id`, `starts_at`)에 유일 제약을 두고, 회차 확보는 같은 값의 행이 있으면 재사용하고 없으면 생성한다.
+  - 같은 회차를 파는 판매자가 여러 명이어도 회차 행은 하나다. 회차 행이 갈라지면 구매자 에이전트의 회차 조건과 검색 필터가 같은 공연 시각을 서로 다른 값으로 보게 된다.
+- **PERF-SESSION-004** 같은 회차를 동시에 만들려는 경쟁은 유일 제약 위반을 잡아 이긴 행을 다시 조회해 재사용하며, 최종적으로 행은 정확히 하나만 남는다.
+  - 애플리케이션 선점 조회만으로는 두 트랜잭션이 동시에 "없음"을 보고 둘 다 INSERT하는 경쟁을 막지 못한다. 판정은 DB 유일 제약이 하고, 애플리케이션은 위반을 잡아 재조회할 뿐이다. 별도 분산 락을 두지 않는다.
+  - 재조회로 얻은 기존 회차로 매물 등록을 계속 진행하며 판매자에게 오류를 노출하지 않는다.
+- **PERF-SESSION-005** 입력한 회차 시작시각은 KOPIS에서 적재한 공연기간 안에 있어야 하며, 벗어나면 매물 등록을 값 검증 실패로 거부한다.
+  - 판매자 입력을 신뢰 경계로 보고 최소한의 범위 검증만 건다. 기간 밖 시각은 오타이거나 다른 공연의 티켓이다.
+  - 검증은 공연기간 시작일 0시부터 종료일 24시까지를 `Asia/Seoul` 기준으로 판정한다.
+- **PERF-SESSION-006** 회차는 배치도, 어떤 카탈로그 작업도 삭제하지 않는다.
+  - `listing`, `order`, 그리고 구매자 에이전트의 회차 조건이 이 행을 참조한다.
+  - 에이전트 만료 상한이 참조하는 "공연 마지막 회차 시작시각"은 그 공연에 대해 생성된 `performance_session.starts_at`의 최댓값이다. 따라서 판매자가 아직 등록하지 않은 회차는 그 상한에 반영되지 않는다. 만료 규칙 자체는 `AP-REG-003`이 정본이며 여기서는 그 값의 출처만 확정한다.
+
+## 7. 구현 전 검증 요구사항
+
+- **PERF-VERIFY-001** 구현 착수 전에 발급받은 API 키로 KOPIS 응답 필드명(`pcseguidance`, `dtguidance`, `seatscale`)을 실제 호출로 확인하며, 이름이 다르면 필드 매핑만 고치고 적재 경계는 바꾸지 않는다.
+  - 확인 요청은 `curl "http://kopis.or.kr/openApi/restful/pblprfr/PF251017?service=YOUR_KEY"`이다.
+  - 필드명이 달라도 "주 1회 배치 적재", "회차는 판매자 입력", "정가는 문자열 파싱"이라는 세 결정은 유지한다. 이 결정들은 필드 이름이 아니라 호출 제한과 문자열 구조에서 나온 것이기 때문이다.
+  - 등급·정가에 해당하는 필드가 아예 없다는 것이 확인되면 파싱 실패로 적재하고 전 공연이 PERF-PRICE-005의 판매자 직접 입력 경로를 쓴다.
+- **PERF-VERIFY-002** `seatscale`은 공연장 총 객석수 참고값으로만 저장하며, 좌석 선택·잔여좌석·연석 판정 등 어떤 기능의 근거로도 사용하지 않는다.
+  - 총 객석수 하나로는 좌석을 특정할 수 없다. 층·구역·열·좌석번호와 연석 보증은 전부 판매자 입력과 판매자 보증이며 그 규칙은 `LIST` 문서가 정본이다.
+
+## 8. 인수 조건
+
+매니페스트의 모든 ID에 `AC-<ID>` 한 행이 대응한다.
+
+| ID | Given | When | Then |
+|---|---|---|---|
+| AC-PERF-BATCH-001 | KOPIS 적재가 한 번 완료된 상태 | 공연 목록·상세·매물 등록 화면을 각각 호출 | 세 화면 모두 정상 응답, 요청 처리 중 KOPIS 호출 0회, KOPIS 호출은 주간 배치 실행에서만 발생 |
+| AC-PERF-BATCH-002 | 이미 적재된 공연 100건이 있고 KOPIS가 전부 오류를 반환 | 주간 배치 실행 후 공연 조회와 매물 등록을 수행 | 조회와 등록 모두 성공, `performance` 행 100건 불변, 배치 실행 기록에 전체 실패가 남고 별도 사용자 오류 없음 |
+| AC-PERF-BATCH-003 | 일일 호출 한도가 남은 처리 대상보다 작은 상태 | 주간 배치 실행 | 한도 소진 시점에 정상 종료로 기록, 그때까지 적재된 공연은 커밋 유지, 미처리 대상은 다음 실행에서 처리 |
+| AC-PERF-BATCH-004 | 같은 KOPIS 공연 식별자를 포함한 응답 | 주간 배치를 연속 두 번 실행 | `performance` 행 수 불변, 두 번째 실행 후 필드값이 최신 응답과 일치, 중복 행 0건, 등급 행도 최종 상태가 문자열과 일치 |
+| AC-PERF-BATCH-005 | 공연 3건 중 두 번째 응답의 필수 필드가 누락 | 주간 배치 실행 | 1·3번 공연은 갱신 커밋, 2번 공연은 기존 저장값 그대로 유지되고 부분 갱신 0건, 실행은 3번까지 계속 진행 |
+| AC-PERF-BATCH-006 | 성공 2건과 실패 1건이 섞인 실행 | 배치 종료 | 실행 기록에 시작·종료 시각과 시도 3·건너뜀 1 건수, 실패 공연 식별자와 분류된 사유가 남음 |
+| AC-PERF-BATCH-007 | 직전 실행에서 건너뛴 공연 1건 | 다음 주간 실행 전까지 대기 | 주중 재시도로 발생한 KOPIS 호출 0회, 다음 주간 실행에서 해당 공연을 다시 시도 |
+| AC-PERF-BATCH-008 | 매물과 회차가 달린 공연이 KOPIS 응답에서 사라짐 | 주간 배치 실행 | `performance` 행 유지, 삭제·숨김 플래그 변경 0건, 해당 공연의 기존 매물과 주문 조회가 정상 동작 |
+| AC-PERF-BATCH-009 | KOPIS가 공연명·기간·장르·포스터 URL·공연장명과 `pcseguidance`를 반환 | 주간 배치 실행 | 여섯 값이 저장되고 등급·정가는 파싱 결과로 저장, 포스터는 URL 문자열만 저장되고 이미지 다운로드 0회, 회차 행 생성 0건 |
+| AC-PERF-PRICE-001 | 좌석등급 행이 0건인 공연 | 관리자와 판매자가 등급·정가를 카탈로그에 직접 넣으려 시도 | 카탈로그 등급 직접 입력 기능이 없으므로 404, 등급 행 0건 유지, 등급·정가는 배치 파싱으로만 생성됨 |
+| AC-PERF-PRICE-002 | 전부 해석 가능한 문자열, 미해석 조각이 남는 문자열, 같은 등급명이 다른 금액으로 두 번 나오는 문자열 | 각각 파싱 | 첫 번째만 파싱 성공으로 등급 행 생성, 나머지 두 건은 파싱 실패로 등급 행 0건, 금액은 음이 아닌 정수 KRW |
+| AC-PERF-PRICE-003 | 아직 적재되지 않은 공연, 파싱 성공 공연, 파싱 실패 공연 | 각 공연의 파싱 상태를 판별 | 미적재는 `performance` 행 자체가 없고, 성공은 불리언 참과 등급 행 1건 이상, 실패는 불리언 거짓과 등급 행 0건으로 세 경우가 구분됨 |
+| AC-PERF-PRICE-004 | 등급 `VIP` 정가 132,000원이 저장된 파싱 성공 공연 | 판매자가 `VIP`를 고르고 정가 200,000원을 실어 매물 등록을 요청 | 저장된 `listing.face_value`가 132,000원, 요청 값 무시, 저장 목록에 없는 등급을 고른 요청은 422 값 검증 실패이고 매물 미생성 |
+| AC-PERF-PRICE-005 | 파싱 실패 공연 | 판매자가 좌석등급 또는 정가 없이 매물 등록을 요청하고, 이어서 둘 다 채워 재요청 | 누락 요청은 422 값 검증 실패이고 매물 미생성, 둘 다 채운 요청은 입력값 그대로 저장되어 등록 성공 |
+| AC-PERF-PRICE-006 | 파싱 실패 공연에 실제보다 높은 정가를 적은 매물 | 매물 등록과 이후 인수·분쟁 진행 | 등록 단계의 사전 검증 거부 0건이고 등록 성공, 정가는 구매자 화면에 그대로 노출, 인수 후 `정가 허위` 사유 분쟁으로만 되돌려짐 |
+| AC-PERF-PRICE-007 | 등급 `VIP` 정가 132,000원으로 등록된 매물 1건 | 재적재로 같은 등급 정가가 150,000원으로 변경 | `listing.face_value` 132,000원 불변, `performance` 쪽 등급 정가만 150,000원으로 갱신, 이후 신규 등록만 새 값 자동 입력 |
+| AC-PERF-SESSION-001 | `dtguidance` 문자열을 포함한 KOPIS 응답 | 주간 배치 실행 | `performance_session` 생성 0건, 요일 파서 호출 0회, 공연 필드만 적재됨 |
+| AC-PERF-SESSION-002 | 회차 행이 0건인 적재 완료 공연 | 판매자가 공연을 고르고 날짜·시간을 입력해 매물 등록 | 입력한 시각으로 회차 1건 생성, 매물이 그 회차를 참조, 회차 목록을 KOPIS에서 받아오는 호출 0회 |
+| AC-PERF-SESSION-003 | 특정 공연·시각의 회차가 이미 1건 존재 | 다른 판매자가 같은 공연·같은 시각으로 매물 등록 | 회차 신규 생성 0건, 기존 회차 재사용, 회차 행 총 1건, 다른 시각 입력은 새 회차 1건 생성 |
+| AC-PERF-SESSION-004 | 같은 공연·같은 시각으로 동시에 도착한 매물 등록 요청 두 건 | 두 요청이 동시에 회차 확보를 수행 | 유일 제약으로 한쪽 INSERT만 성공하고 진 쪽은 위반을 잡아 기존 행을 재조회해 재사용, 회차 행 총 1건, 두 매물 모두 등록 성공하고 판매자에게 오류 미노출 |
+| AC-PERF-SESSION-005 | 공연기간이 2026-09-01부터 2026-09-30인 공연 | 판매자가 2026-10-05 19:30 회차로 매물 등록을 요청하고, 이어서 2026-09-15 19:30으로 재요청 | 기간 밖 요청은 422 값 검증 실패이고 회차·매물 미생성, 기간 안 요청은 회차 생성과 등록 성공 |
+| AC-PERF-SESSION-006 | 매물과 주문이 달린 회차 1건, 그리고 공연에 회차 2건이 존재 | 주간 배치 실행과 카탈로그 갱신 수행 | 회차 삭제 0건, 마지막 회차 시작시각은 두 회차의 `starts_at` 최댓값으로 계산됨 |
+| AC-PERF-VERIFY-001 | 발급된 KOPIS API 키 | 구현 착수 전 실제 응답으로 필드명을 확인 | 세 필드명 확인 결과가 기록되고, 이름이 다르면 매핑만 수정하며 주 1회 배치·판매자 회차 입력·문자열 정가 파싱 세 결정은 불변, 등급·정가 필드 부재 시 전 공연이 파싱 실패로 적재됨 |
+| AC-PERF-VERIFY-002 | `seatscale` 값이 적재된 공연장 | 좌석 선택·잔여좌석·연석 판정 화면을 조회 | `seatscale`을 근거로 하는 좌석 관련 기능 0건, 좌석 정보는 전부 판매자 입력값으로만 표시됨 |
+
+## 9. 미결 사항
+
+원본 설계 문서에 근거가 없어 이 문서에서 가정으로 확정한 항목이다.
+
+1. **KOPIS 응답 필드명 미확인.** 이 문서를 작성한 2026-08-27 시점에 KOPIS API 키가 발급되지 않아 `pcseguidance`, `dtguidance`, `seatscale` 세 필드명과 응답 구조를 실제 호출로 확인하지 못했다. 원본 문서 §5.2의 검증 지시를 PERF-VERIFY-001로 옮겨 두었으며, 구현 착수 전 확인이 이 문서의 선행 조건이다.
+2. **배치 실행 시각.** "주 1회"만 확정돼 있어 실행 시각을 `Asia/Seoul` 기준 매주 월요일 04:00으로 가정했다. 트래픽이 가장 적은 시간대이며 주 초에 갱신하면 주말 공연 정보가 최신이라는 판단이다.
+3. **일일 호출 한도 값.** KOPIS의 정확한 일일 제한 수치를 확인하지 못해 설정값으로 두고 배치가 그 값을 지키도록 했다. 실제 수치는 PERF-VERIFY-001 확인 시 함께 확정한다.
+4. **`pcseguidance` 문자열 구조.** 실제 응답 샘플이 없어 "등급명과 금액 쌍의 나열"이라는 구조만 가정하고, 구분자와 표기 변형은 파싱 실패로 흡수되도록 설계했다. 파싱 실패는 오류가 아니라 판매자 직접 입력 경로로 넘어가는 정상 분기이므로, 구조 가정이 빗나가도 서비스는 동작한다.
+5. **포스터 저장 방식.** 원본 문서는 포스터를 적재 대상으로만 적고 저장 형태를 정하지 않았다. 이미지 파일을 내려받지 않고 KOPIS가 준 URL 문자열만 저장하는 것으로 가정했다. 6주 데모에서 이미지 미러링은 저장 용량과 갱신 문제만 늘린다.
+6. **회차 시각의 공연기간 검증.** 원본 문서에 판매자 입력 회차의 범위 검증 규정이 없어 PERF-SESSION-005를 가정으로 추가했다. 판매자 입력은 신뢰 경계이고, 기간 밖 시각은 오타이거나 다른 공연의 티켓이므로 최소한의 범위 검증은 있어야 한다.
+7. **파싱 상태 저장 방식.** 원본 문서는 "파싱 성공/실패"라는 분기만 적고 저장 형태를 정하지 않았다. `performance` 행의 불리언 한 컬럼으로 가정했다. 별도 상태 enum을 만들 만큼 값의 종류가 많지 않다.

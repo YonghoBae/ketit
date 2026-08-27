@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 450" width="300" height="450">
+  <rect width="300" height="450" fill="#7d1626"/>
+  <circle cx="150" cy="180" r="96" fill="none" stroke="#e8c9ce" stroke-width="1.2" opacity="0.55"/>
+  <path d="M62 214 Q150 306 238 214" fill="none" stroke="#f7ece0" stroke-width="7" stroke-linecap="round"/>
+  <circle cx="112" cy="150" r="5.5" fill="#f7ece0"/>
+  <circle cx="188" cy="150" r="5.5" fill="#f7ece0"/>
+  <text x="150" y="44" text-anchor="middle" font-family="Helvetica Neue,Arial,sans-serif" font-size="11" font-weight="700" letter-spacing="7" fill="#e8a9b2">MUSICAL</text>
+  <text x="150" y="352" text-anchor="middle" font-family="Helvetica Neue,Arial,sans-serif" font-size="27" font-weight="700" letter-spacing="2" fill="#f7ece0">L&#8217;HOMME</text>
+  <text x="150" y="384" text-anchor="middle" font-family="Helvetica Neue,Arial,sans-serif" font-size="27" font-weight="700" letter-spacing="6" fill="#f2c0a0">QUI RIT</text>
+  <text x="150" y="424" text-anchor="middle" font-family="Helvetica Neue,Arial,sans-serif" font-size="9" font-weight="700" letter-spacing="3" fill="#d09aa2">SEJONG CENTER</text>
+</svg>

@@ -1,0 +1,210 @@
+# 회원·계정·판매자 신뢰도 기능 요구사항 정의서
+
+> 파생 원본: `docs/superpowers/specs/2026-08-25-getit-design.md` (§7.7, §9.4, §10, §11.3)
+> 공유 계약: 고정 어휘·문서 형식·경계 규칙은 GETIT 요구사항 공유 계약을 따른다.
+> 작성일: 2026-08-27 · 접두사: `ACC`
+
+## 1. 목적과 범위
+
+이 문서는 GETIT의 계정 경계를 정의한다. 회원가입과 로그인, 인증 토큰, SMS 알림이 사용할 인증된 휴대전화번호, `user` 프로필(`nickname`, `trust_score`, `seller_status`, `sell_suspended_until`), 주문 리뷰와 그로부터 파생되는 `trust_score`, 그리고 **판매 제한 상태를 가진 사용자가 무엇을 할 수 있고 없는가와 그 상태의 노출**이 범위다.
+
+원본 설계 문서에는 인증·회원가입 절이 없다. 따라서 이 문서의 인증 관련 조항은 §10 `user` 테이블과 §9.4 "회원의 인증된 휴대전화번호", 공유 계약의 `Authorization: Bearer <access-token>` 규율에서 파생한 최소 설계이며, 파생 근거는 §10 미결 사항에 모두 기록한다.
+
+### 1.1 범위 밖 (원본 문서가 만들지 않기로 한 것 + 다른 문서가 정본인 것)
+
+- 소셜 로그인, 비밀번호 재설정 흐름, 이메일 인증, 리프레시 토큰 회전, 다중 기기 세션 관리, 2단계 인증. 원본 문서에 근거가 없고 6주 데모의 어떤 기능도 이것을 필요로 하지 않는다.
+- 백그라운드 Web Push. 원본 §9.4가 구현하지 않기로 한 것이다.
+- 계좌 연결(1원 인증)과 결제수단(정기결제 카드) 등록·교체·해지. `AP-REG-008`이 정본이며 여기서는 재정의하지 않는다.
+- SMS 발송 절차 자체(웹 알림 선저장, 커밋 후 발송, 발신번호 사전 등록, 발송 실패의 무해성). `AP-NOTIFY-001~003`이 정본이며 이 문서는 **발송 대상이 될 수 있는 휴대전화번호의 조건**만 정의한다.
+- 판매자 제재의 발생 조건·누적 횟수·기간 산정·판정 절차. `AP-ORDER-006`과 에스크로 주문 요구사항 문서(분쟁)가 정본이며 이 문서는 **제재 상태의 효과 범위와 노출**만 정의한다.
+- 분쟁 제기·증빙·판정, 주문 상태 전이, 정산·환불. 에스크로 주문 요구사항 문서와 `AP-ORDER-001~008`이 정본이다.
+- 매칭에서 `min_seller_trust_score`를 비교하는 방식. `AP-MATCH-005`·`AP-MATCH-006`이 정본이며 이 문서는 비교 대상 값인 `trust_score`의 산출과 미평가 표현만 정의한다.
+- GETIT 자체 잔액·충전·출금, 벌금·보증금, 플랫폼 수수료. 원본 §3.1·§7.7·§14.1이 만들지 않기로 한 것이다.
+
+## 2. 액터
+
+- 회원 (구매자와 판매자를 겸하는 하나의 계정)
+- 관리자
+- 비로그인 방문자
+- API
+- 인증 서비스 (토큰 발급·검증)
+- 리뷰 집계 서비스 (`trust_score` 재계산)
+- SMS 제공자 (휴대전화 인증코드 발송)
+- 판매 정지 만료 스케줄러 (`AP-ORDER-006` 소유, 이 문서는 노출만 참조)
+
+## 3. 요구사항 매니페스트
+
+아래 표가 규범(normative) 원본이다. 각 ID는 §4–§8에 원자적 한국어 요구사항으로, §9에 `AC-<ID>` 인수 조건 한 행으로 정확히 한 번씩 대응한다.
+
+| ID | Normative rule |
+|---|---|
+| ACC-AUTH-001 | Sign-up requires a unique email, a password, and a unique nickname, and creates one user with default seller_status ACTIVE. |
+| ACC-AUTH-002 | Passwords are stored only as a one-way salted hash and are never returned by any API. |
+| ACC-AUTH-003 | Login returns one access token on success and one indistinguishable rejection for wrong email and wrong password. |
+| ACC-AUTH-004 | Every protected endpoint authenticates by Bearer access token, USER reaches only its own resources, and ADMIN reaches disputes and reconciliation. |
+| ACC-AUTH-005 | The access token expires 24 hours after issue and there is no refresh token, session listing, or server-side revocation. |
+| ACC-PHONE-001 | Phone verification sends a numeric code to the submitted number and records verified_at only when that code is checked successfully. |
+| ACC-PHONE-002 | A verification code is 6 digits, expires 3 minutes after issue, and is discarded after 5 failed checks. |
+| ACC-PHONE-003 | A verified phone number belongs to exactly one account, and replacing a number clears verified_at until the new number is verified. |
+| ACC-PHONE-004 | SMS is dispatched only to a number with verified_at set; without one the web notification is still persisted and no SMS call is made. |
+| ACC-PROF-001 | The user record carries nickname, trust_score, seller_status, and sell_suspended_until, defaulting to seller_status ACTIVE, sell_suspended_until NULL, and trust_score NULL. |
+| ACC-PROF-002 | Nickname is unique across accounts and only its owner may change it, with an integer version on the update. |
+| ACC-PROF-003 | trust_score is derived only from the average of that user's review scores and no endpoint or administrator action writes it directly. |
+| ACC-PROF-004 | The public profile exposes only nickname, trust_score, seller_status, and cumulative seller cancellations, while sell_suspended_until, email, and phone number are visible to the owner and ADMIN only. |
+| ACC-PROF-005 | Cumulative seller cancellations are aggregated from that seller's CANCELLED orders and are the only reputation consequence of AP-ORDER-005. |
+| ACC-REV-001 | Exactly one review per order may be written, by that order's buyer, about that order's seller. |
+| ACC-REV-002 | A review may be written only after the order reaches CONFIRMED, and never for CANCELLED, REFUNDED, DISPUTED, PAID, or TICKET_SENT orders. |
+| ACC-REV-003 | A review score is an integer from 1 to 5 and a free-text comment is optional. |
+| ACC-REV-004 | Reviews cannot be edited or deleted after submission. |
+| ACC-REV-005 | Writing a review recalculates the seller's trust_score as the average of all that seller's review scores in the same transaction. |
+| ACC-REV-006 | A seller with no review has trust_score NULL, which mismatches any agent that sets min_seller_trust_score. |
+| ACC-SANCT-001 | sell_suspended_until is non-null only while seller_status is TEMPORARILY_SUSPENDED and is NULL for ACTIVE and PERMANENTLY_SUSPENDED. |
+| ACC-SANCT-002 | A suspended seller may still buy, fulfil existing orders, chat, and respond to disputes. |
+| ACC-SANCT-003 | A suspended seller may not create a new listing nor reactivate a SUSPENDED_BY_POLICY listing, and such requests are rejected as a state conflict without changing anything. |
+| ACC-SANCT-004 | The seller's own screen shows the sanction state, the release time for a temporary suspension, and the count of listings awaiting manual reactivation. |
+| ACC-SANCT-005 | Each violation record is readable by its seller and ADMIN and references the deciding dispute and the resolving administrator. |
+
+## 4. 인증·계정 요구사항
+
+원본 문서는 인증 방식을 규정하지 않지만 `Authorization: Bearer <access-token>`, `USER`는 본인 리소스만, `ADMIN`은 분쟁·대사라는 접근 규율은 공유 계약에 고정되어 있다. 아래 요구사항은 그 규율을 성립시키는 최소 집합이다. 6주 안에 자동구매·에스크로·검색·채팅을 모두 동작시켜야 하므로 계정 기능은 그 이상으로 넓히지 않는다.
+
+- **ACC-AUTH-001** 회원가입은 유일한 이메일, 비밀번호, 유일한 닉네임을 받아 `user` 1건을 생성하고 `seller_status = ACTIVE`, `sell_suspended_until = NULL`, `trust_score = NULL`로 초기화한다.
+  - 이메일 형식 위반, 비밀번호 길이 미달, 닉네임 길이 위반은 값 검증 실패(422)이고 `user`를 만들지 않는다.
+  - 이미 사용 중인 이메일 또는 닉네임은 충돌(409)이고 `user`를 만들지 않는다.
+  - 가입 시점에는 휴대전화 인증, 계좌 연결, 결제수단 등록을 요구하지 않는다. 각각 §5, `AP-REG-008`이 필요한 시점에 요구한다.
+- **ACC-AUTH-002** 비밀번호는 솔트를 포함한 단방향 해시로만 저장하며 어떤 API 응답·알림 본문·로그에도 원문이나 해시를 싣지 않는다.
+  - 복호화 가능한 형태로 저장하지 않는다. 비밀번호를 되찾는 경로가 없다는 뜻이며, 이는 §10의 가정 A1에 따른 의도된 결과다.
+- **ACC-AUTH-003** 로그인 성공은 액세스 토큰 1개를 발급하고, 존재하지 않는 이메일과 틀린 비밀번호는 구분되지 않는 동일한 인증 실패(401)로 응답한다.
+  - 응답 본문과 응답 시간으로 계정 존재 여부를 알아낼 수 없어야 한다. 계정 열거를 막기 위한 규칙이다.
+- **ACC-AUTH-004** 보호 대상 엔드포인트는 `Authorization: Bearer <access-token>`으로 인증하며, `USER` 권한은 본인 소유 리소스만, `ADMIN` 권한은 분쟁과 대사 리소스를 다룰 수 있다.
+  - 토큰이 없거나 유효하지 않으면 401, 유효하지만 타인 리소스에 접근하면 403이다.
+  - `ADMIN` 권한은 회원가입으로 얻을 수 없고 초기 데이터로만 부여한다. 권한 승격 엔드포인트를 만들지 않는다.
+- **ACC-AUTH-005** 액세스 토큰은 발급 후 24시간에 만료되며 리프레시 토큰, 세션 목록, 서버측 강제 폐기는 제공하지 않는다.
+  - 만료된 토큰은 401이고 사용자는 다시 로그인한다. 토큰을 저장하지 않으므로 로그아웃은 클라이언트가 토큰을 버리는 것으로 끝난다.
+  - 자동구매·에스크로 흐름은 모두 사용자가 화면 앞에 있는 동안 일어나거나 서버 스케줄러가 수행하므로 장기 세션이 필요하지 않다.
+
+## 5. 휴대전화 인증 요구사항
+
+원본 §9.4는 자동구매 이벤트의 보조 알림을 "회원의 인증된 휴대전화번호"로 보낸다고 규정한다. 따라서 SMS가 겨냥할 수 있는 번호는 인증을 통과한 번호뿐이며, 이 절은 그 인증의 성립 조건만 정의한다. 발송 절차와 실패 처리는 `AP-NOTIFY-001~003`이 정본이다.
+
+- **ACC-PHONE-001** 회원이 휴대전화번호를 제출하면 서버가 인증코드를 그 번호로 발송하고, 회원이 같은 코드를 제출해 검증에 성공한 경우에만 해당 번호와 `verified_at`을 기록한다.
+  - 인증코드 발송은 SMS 제공자 호출이므로 DB 트랜잭션 밖에서 수행한다.
+  - 발송 실패는 인증을 성립시키지 않는다. 회원은 같은 번호로 다시 요청할 수 있다.
+- **ACC-PHONE-002** 인증코드는 6자리 숫자이고 발급 후 3분에 만료하며 검증 실패 5회 이후에는 폐기해 더 이상 사용할 수 없다.
+  - 폐기된 코드나 만료된 코드로는 검증할 수 없고, 회원은 새 코드를 요청해야 한다.
+  - 시도 제한은 무차별 대입과 SMS 발송 비용 남용을 막는 신뢰 경계이므로 생략하지 않는다.
+- **ACC-PHONE-003** 인증 완료된 휴대전화번호는 계정 하나에만 속하며, 회원이 번호를 교체하면 `verified_at`을 비우고 새 번호가 검증을 통과하기 전까지 인증되지 않은 상태로 둔다.
+  - 다른 계정이 이미 인증한 번호로의 인증 요청은 충돌(409)이고 어떤 상태도 바꾸지 않는다.
+  - 교체 도중에는 인증된 번호가 없으므로 ACC-PHONE-004에 따라 SMS 대상에서 제외된다.
+- **ACC-PHONE-004** SMS는 `verified_at`이 기록된 번호로만 발송하고, 인증된 번호가 없는 회원에게는 웹 알림만 저장하며 SMS 발송 API를 호출하지 않는다.
+  - 웹 알림은 SMS 가능 여부와 무관하게 항상 저장한다. 웹 알림함이 알림의 원본이라는 `AP-NOTIFY-002`의 전제를 이 규칙이 지탱한다.
+  - 인증된 번호의 부재는 거래를 막지 않는다. 자동구매 체결과 주문 상태 전이는 그대로 진행한다.
+
+## 6. 프로필·신뢰도 요구사항
+
+원본 §10의 `user`는 `nickname`, `trust_score`, `seller_status`, `sell_suspended_until` 네 항목만 갖는다. 이 절은 그 네 항목의 기본값·소유·노출 범위와 `trust_score`의 산출 경계를 고정한다.
+
+- **ACC-PROF-001** `user`는 `nickname`, `trust_score`, `seller_status`, `sell_suspended_until`을 가지며 생성 시 `seller_status = ACTIVE`, `sell_suspended_until = NULL`, `trust_score = NULL`이다.
+  - `seller_status`의 값 집합은 `ACTIVE`, `TEMPORARILY_SUSPENDED`, `PERMANENTLY_SUSPENDED`뿐이다.
+  - 별도의 구매자 계정과 판매자 계정을 두지 않는다. 같은 회원이 매물을 등록하면 판매자, 주문을 만들면 구매자다.
+- **ACC-PROF-002** 닉네임은 계정 간 유일하며 본인만 변경할 수 있고, 변경 요청은 정수 `version`을 함께 보내 불일치 시 409로 거부한다.
+  - 이미 사용 중인 닉네임으로의 변경은 409, 길이 제약 위반은 422다.
+  - 닉네임 변경 이력은 저장하지 않는다.
+- **ACC-PROF-003** `trust_score`는 해당 회원이 받은 리뷰 점수의 평균에서만 파생되며, 이 값을 직접 쓰는 사용자 엔드포인트도 관리자 기능도 존재하지 않는다.
+  - 원본 §7.7이 명시한 규칙이다. 허위 연석 위반은 `seller_violation`과 `seller_status`로 기록할 뿐 `trust_score`를 차감하지 않는다.
+  - 판정·제재·주문 취소를 이유로 `trust_score`를 조정하는 경로를 만들면 리뷰 평균이라는 정의가 깨지므로 만들지 않는다.
+- **ACC-PROF-004** 타인에게 보이는 공개 프로필은 `nickname`, `trust_score`, `seller_status`, 누적 판매자 취소 건수만 담고, `sell_suspended_until`·이메일·휴대전화번호는 본인과 `ADMIN`에게만 보인다.
+  - 계좌 정보, 결제수단, 주문 내역, 위반 기록은 공개 프로필에 넣지 않는다.
+  - 비로그인 방문자도 공개 프로필을 조회할 수 있다. 매물 목록에서 판매자 평점을 보고 판단하는 것이 구매 흐름의 전제이기 때문이다.
+- **ACC-PROF-005** 누적 판매자 취소 건수는 그 판매자의 `CANCELLED` 주문을 집계해 산출하며, `AP-ORDER-005`가 말하는 판매자 신뢰도 불이익은 이 노출 하나로만 나타난다.
+  - 별도 컬럼을 두지 않고 주문 집계로 계산한다. 취소 이력이 이미 `order`에 남아 있으므로 중복 저장할 이유가 없다.
+  - 이 규칙이 `AP-ORDER-005`의 "신뢰도 불이익"과 ACC-PROF-003의 "직접 차감 금지"를 모순 없이 성립시킨다.
+
+## 7. 리뷰 요구사항
+
+원본 §10은 `review order_id, score → user.trust_score` 한 줄만 규정한다. 작성 가능 시점과 수정·삭제 가능 여부는 원본에 없으므로 §10의 가정 A4에 따라 6주 데모에 맞는 최소 형태로 확정한다.
+
+- **ACC-REV-001** 리뷰는 주문 하나당 정확히 1건이며, 그 주문의 구매자가 그 주문의 판매자에 대해 작성한다.
+  - `review.order_id`는 유일하다. 같은 주문에 두 번째 리뷰를 쓰려는 요청은 409다.
+  - 구매자가 아닌 사용자의 작성 요청은 403이다. 판매자가 구매자를 평가하는 역방향 리뷰는 만들지 않는다.
+- **ACC-REV-002** 리뷰는 주문이 `CONFIRMED`가 된 이후에만 작성할 수 있고 `CANCELLED`·`REFUNDED`·`DISPUTED`·`PAID`·`TICKET_SENT` 주문에는 작성할 수 없다.
+  - 구매확정과 자동확정 모두 `CONFIRMED`이므로 두 경로 모두 리뷰 대상이다.
+  - 거래가 끝나지 않았거나 환불로 끝난 주문에 평점을 남기면 `trust_score`가 거래 결과와 무관해진다. `CONFIRMED` 하나로 제한해 그 경우를 없앤다.
+  - 조건을 만족하지 않는 주문에 대한 작성 요청은 409이고 `review`를 만들지 않는다.
+- **ACC-REV-003** 리뷰 점수는 1 이상 5 이하의 정수이고 자유 서술 코멘트는 선택이다.
+  - 범위를 벗어난 점수와 정수가 아닌 점수는 422다.
+  - 이미지 첨부, 항목별 세부 평점, 판매자 답글은 만들지 않는다.
+- **ACC-REV-004** 제출된 리뷰는 수정·삭제할 수 없다.
+  - 수정·삭제를 허용하면 `trust_score` 재계산 경로가 늘고 평점 조작 여지가 생긴다. 6주 데모에서는 한 번 쓰고 끝내는 편이 짧고 안전하다.
+  - 수정·삭제 엔드포인트를 만들지 않으므로 해당 요청은 404다.
+- **ACC-REV-005** 리뷰 저장과 같은 트랜잭션에서 해당 판매자의 `trust_score`를 그 판매자가 받은 전체 리뷰 점수의 평균으로 다시 계산한다.
+  - 증분 갱신이 아니라 전체 평균 재계산이다. 리뷰 수가 데모 규모이므로 집계 한 번이면 충분하고, 값이 실제 평균에서 어긋날 수 없다.
+  - 트랜잭션이 롤백되면 리뷰와 `trust_score`가 함께 롤백된다.
+- **ACC-REV-006** 리뷰가 하나도 없는 판매자의 `trust_score`는 `NULL`이며, `min_seller_trust_score`를 지정한 에이전트에 대해서는 불일치다.
+  - 판매자 쪽 빈 값은 불일치라는 원본 §7.4의 NULL 해석 규칙을 그대로 적용한 결과다. 확인할 수 없는 평점을 통과시키지 않는다.
+  - `min_seller_trust_score`를 지정하지 않은 에이전트는 제한 없음이므로 `trust_score`가 `NULL`인 판매자와도 매칭된다. 비교 규칙 자체는 `AP-MATCH-005`·`AP-MATCH-006`이 정본이다.
+
+## 8. 판매자 제재 상태 요구사항
+
+제재의 발생 조건, 누적 횟수별 기간, 판정 절차는 `AP-ORDER-006`과 에스크로 주문 요구사항 문서가 정본이다. 이 절은 **이미 제재 상태인 회원이 무엇을 할 수 있고 없는가**와 **그 상태를 누구에게 어떻게 보이는가**만 정의한다.
+
+- **ACC-SANCT-001** `sell_suspended_until`은 `seller_status = TEMPORARILY_SUSPENDED`일 때만 값을 가지며 `ACTIVE`와 `PERMANENTLY_SUSPENDED`에서는 `NULL`이다.
+  - 영구 정지에는 종료 시각이 없다. `sell_suspended_until`이 `NULL`이라는 사실만으로 제재 여부를 판단하면 안 되고 항상 `seller_status`를 함께 본다.
+- **ACC-SANCT-002** 판매 제한 중에도 회원은 구매, 기존 주문 이행, 채팅, 분쟁 대응을 할 수 있다.
+  - 구매에는 수동 구매, 가격제안, 자동구매 에이전트 등록과 체결이 모두 포함된다. 제재는 판매자로서의 행위만 제한한다.
+  - 진행 중인 주문과 이미 예약된 가격제안은 제재로 취소하지 않는다. 티켓 전달과 구매확정 대응은 계속 가능해야 구매자가 손해를 보지 않는다.
+- **ACC-SANCT-003** 판매 제한 중인 회원은 신규 매물을 등록할 수 없고 `SUSPENDED_BY_POLICY` 매물을 다시 활성화할 수도 없으며, 두 요청 모두 상태 충돌(409)로 거부하고 어떤 상태도 바꾸지 않는다.
+  - 거부 응답에는 `seller_status`와, 임시 정지인 경우 `sell_suspended_until`을 함께 담아 사용자가 언제부터 다시 판매할 수 있는지 알 수 있게 한다.
+  - 제재 시작 시 `AVAILABLE` 매물이 `SUSPENDED_BY_POLICY`로 바뀌는 것과 임시 정지 종료 후 판매자가 직접 재활성화한다는 것은 `AP-ORDER-006`이 정본이다.
+- **ACC-SANCT-004** 판매자 본인 화면은 현재 제재 상태, 임시 정지일 경우 해제 시각, 그리고 직접 재활성화해야 하는 `SUSPENDED_BY_POLICY` 매물 수를 표시한다.
+  - 표시는 상태 조회일 뿐이며 어떤 상태도 바꾸지 않는다.
+  - 기간이 끝나도 매물이 자동으로 다시 팔리지 않는다는 사실을 화면에서 알 수 있어야 한다. 그렇지 않으면 판매자는 정지가 풀린 뒤 매물이 보이지 않는 이유를 알 수 없다.
+- **ACC-SANCT-005** 각 위반 기록은 근거가 된 분쟁과 판정한 관리자를 참조하며 해당 판매자 본인과 `ADMIN`만 조회할 수 있다.
+  - `seller_violation`은 `dispute_id`와 위반 순번을 가지고, 판정자는 그 분쟁의 `resolved_by`로 추적한다. 위반 하나가 어느 분쟁의 `BUYER_WON` 판정에서 나왔는지 언제든 되짚을 수 있어야 한다.
+  - 위반 기록은 공개 프로필에 노출하지 않는다. 공개 노출은 ACC-PROF-004의 `seller_status`까지다.
+
+## 9. 인수 조건
+
+매니페스트의 모든 ID에 `AC-<ID>` 한 행이 대응한다.
+
+| ID | Given | When | Then |
+|---|---|---|---|
+| AC-ACC-AUTH-001 | 가입된 계정이 없는 상태 | 유일한 이메일·비밀번호·닉네임으로 회원가입 | user 1건 생성, seller_status ACTIVE, sell_suspended_until NULL, trust_score NULL. 같은 이메일이나 같은 닉네임 재요청은 409이고 user 미생성, 형식 위반은 422이고 user 미생성 |
+| AC-ACC-AUTH-002 | 회원가입을 마친 계정 | 회원가입 응답·본인 프로필 조회·서버 로그를 확인 | 어디에도 비밀번호 원문과 해시가 없고, DB에는 솔트를 포함한 단방향 해시만 저장되며 복호화 가능한 형태의 저장이 0건 |
+| AC-ACC-AUTH-003 | 가입된 계정 하나와 가입되지 않은 이메일 하나 | 틀린 비밀번호로 로그인하고 가입되지 않은 이메일로도 로그인 | 두 요청 모두 동일한 401 본문, 계정 존재 여부를 구분할 수 있는 응답 차이 0건. 올바른 비밀번호는 200과 액세스 토큰 1개 |
+| AC-ACC-AUTH-004 | 서로 다른 회원 A·B와 ADMIN 계정 | A의 토큰으로 A의 프로필과 B의 프로필을 각각 조회하고, 토큰 없이도 조회 | A 조회 200, B 조회 403, 토큰 없음 401. ADMIN은 분쟁·대사 리소스 접근 200이고 권한 승격 엔드포인트는 404 |
+| AC-ACC-AUTH-005 | 발급 후 24시간이 지난 액세스 토큰 | 그 토큰으로 보호 엔드포인트 호출 | 401. 재로그인으로 받은 새 토큰은 200. 리프레시 토큰 엔드포인트와 세션 목록 엔드포인트는 404이고 서버에 저장된 세션 레코드 0건 |
+| AC-ACC-PHONE-001 | 인증된 번호가 없는 회원 | 휴대전화번호를 제출해 코드를 받고 그 코드를 제출 | 검증 성공 시 번호와 verified_at 기록. 코드 발송 실패나 검증 미수행 상태에서는 verified_at NULL 유지. SMS 제공자 호출은 DB 트랜잭션 밖에서 1회 |
+| AC-ACC-PHONE-002 | 발급된 6자리 인증코드 | 3분 경과 후 제출, 그리고 별도 코드로 5회 연속 오답 후 정답 제출 | 두 경우 모두 검증 실패이고 verified_at NULL 유지. 5회 실패한 코드는 폐기되어 정답으로도 통과하지 않으며 새 코드 요청만 가능 |
+| AC-ACC-PHONE-003 | 회원 A가 인증을 마친 번호와 회원 B | B가 같은 번호로 인증을 시도하고, 이어서 A가 다른 번호로 교체 | B의 요청은 409이고 A의 verified_at 불변. A의 교체는 verified_at을 비우고, 새 번호 검증 성공 후에만 다시 기록 |
+| AC-ACC-PHONE-004 | 인증된 번호가 없는 회원과 인증된 번호가 있는 회원 | 두 회원 각각에게 자동구매 체결 알림이 발생 | 두 회원 모두 notification 1건 저장. 인증된 번호가 없는 회원에 대한 SMS 발송 호출 0회, 있는 회원에 대해 1회. 두 경우 모두 payment·order 상태 동일 |
+| AC-ACC-PROF-001 | 방금 생성된 user | 프로필 조회 | nickname 존재, trust_score NULL, seller_status ACTIVE, sell_suspended_until NULL. seller_status에 세 값 이외의 값을 넣는 요청은 422 |
+| AC-ACC-PROF-002 | 닉네임을 가진 회원 A와 다른 닉네임을 가진 회원 B | A가 자신의 닉네임을 변경하고, B의 닉네임과 같은 값으로도 변경 시도하고, C가 A의 닉네임 변경을 시도 | 첫 요청 200과 version 1 증가, 중복 값 요청 409, 타인 요청 403. 낡은 version을 보낸 요청은 409이고 nickname 불변 |
+| AC-ACC-PROF-003 | trust_score가 4.0인 판매자 | trust_score를 직접 쓰는 엔드포인트를 호출하고, 허위 연석 위반을 확정 | 직접 쓰기 엔드포인트 404, trust_score 4.0 불변. 위반 확정 후에도 trust_score 4.0 불변이고 seller_violation과 seller_status만 변경 |
+| AC-ACC-PROF-004 | TEMPORARILY_SUSPENDED 판매자 | 타인·비로그인·본인·ADMIN이 각각 그 프로필을 조회 | 타인과 비로그인은 nickname·trust_score·seller_status·누적 판매자 취소 건수만 수신. 본인과 ADMIN은 sell_suspended_until·이메일·휴대전화번호도 수신. 계좌·결제수단·위반 기록은 어느 응답에도 없음 |
+| AC-ACC-PROF-005 | CANCELLED 주문 2건을 가진 판매자 | 공개 프로필 조회 | 누적 판매자 취소 건수 2. 별도 취소 카운트 컬럼 0개이고 값은 order 집계에서 산출. trust_score는 변하지 않음 |
+| AC-ACC-REV-001 | CONFIRMED 주문 1건 | 구매자가 리뷰를 쓰고 다시 쓰며, 판매자와 제3자도 같은 주문에 리뷰를 시도 | 첫 요청만 review 1건 생성. 두 번째 요청 409, 판매자와 제3자 요청 403, review 총 1건 |
+| AC-ACC-REV-002 | PAID·TICKET_SENT·DISPUTED·CANCELLED·REFUNDED·CONFIRMED 주문 각 1건 | 구매자가 각각 리뷰 작성 | CONFIRMED 주문만 review 1건 생성. 나머지 다섯은 409이고 review 미생성, trust_score 불변 |
+| AC-ACC-REV-003 | CONFIRMED 주문 1건 | score 0·6·3.5·3으로 각각 작성 시도 | 앞의 세 요청 422이고 review 미생성. score 3 요청만 review 생성, 코멘트를 생략해도 정상 생성 |
+| AC-ACC-REV-004 | 이미 작성된 review 1건 | 수정과 삭제를 각각 요청 | 두 요청 모두 404, review 내용과 판매자 trust_score 불변 |
+| AC-ACC-REV-005 | 점수 5·3 리뷰를 받아 trust_score가 4.0인 판매자와 그 판매자의 새 CONFIRMED 주문 | 구매자가 점수 1로 리뷰 작성 | 같은 트랜잭션에서 review 1건 생성과 trust_score 3.0 기록. 트랜잭션 롤백 시 review 미생성이고 trust_score 4.0 유지 |
+| AC-ACC-REV-006 | 리뷰가 0건인 판매자의 AVAILABLE 매물과 min_seller_trust_score 4.0을 지정한 ACTIVE 에이전트, 그리고 min_seller_trust_score 미지정 에이전트 | 두 에이전트에 대해 매칭 실행 | trust_score NULL이므로 4.0을 지정한 에이전트는 불일치로 후보 탈락. 미지정 에이전트는 다른 조건 충족 시 정상 체결 |
+| AC-ACC-SANCT-001 | ACTIVE·TEMPORARILY_SUSPENDED·PERMANENTLY_SUSPENDED 판매자 각 1명 | 세 회원의 sell_suspended_until 확인 | TEMPORARILY_SUSPENDED만 non-null. 나머지 둘은 NULL이고, PERMANENTLY_SUSPENDED에 종료 시각을 쓰려는 요청은 422 |
+| AC-ACC-SANCT-002 | TEMPORARILY_SUSPENDED 판매자 | 매물 구매, 기존 PAID 주문의 티켓 전송, 채팅 전송, 분쟁 증빙 제출을 각각 수행 | 네 요청 모두 성공. order가 TICKET_SENT로 전이하고 chat_message와 dispute_evidence가 정상 저장. 진행 중 주문과 예약된 price_offer는 취소되지 않음 |
+| AC-ACC-SANCT-003 | TEMPORARILY_SUSPENDED 판매자와 그의 SUSPENDED_BY_POLICY 매물 1건 | 신규 매물 등록과 기존 매물 활성화를 각각 요청 | 두 요청 모두 409이고 응답에 seller_status와 sell_suspended_until 포함. listing 신규 생성 0건, 기존 매물 status는 SUSPENDED_BY_POLICY 유지 |
+| AC-ACC-SANCT-004 | SUSPENDED_BY_POLICY 매물 3건을 가진 TEMPORARILY_SUSPENDED 판매자 | 본인 판매자 화면 조회 | seller_status TEMPORARILY_SUSPENDED, 해제 시각, 재활성화 대기 매물 수 3을 수신. 조회로 인한 상태 변경 0건이고 매물은 자동 재활성화되지 않음 |
+| AC-ACC-SANCT-005 | BUYER_WON 판정으로 생성된 seller_violation 1건 | 해당 판매자 본인·ADMIN·제3자가 각각 조회 | 본인과 ADMIN은 dispute_id와 그 분쟁의 resolved_by를 포함한 기록 수신, 제3자는 403. 같은 기록이 공개 프로필 응답에는 없음 |
+
+## 10. 미결 사항
+
+원본 설계 문서에 인증·회원가입 절이 없으므로 아래 항목은 파생 가정이다. 각 가정은 6주 데모에서 동작하는 최소 형태를 택했고, 요구사항 본문은 §3~§8에서 확정해 기술했다.
+
+- **A1. 자격 증명 모델.** 원본에 로그인 수단 규정이 없다. 이메일 + 비밀번호 하나만 채택하고 소셜 로그인, 비밀번호 재설정, 이메일 인증은 만들지 않는다(ACC-AUTH-001~003). 근거: 원본 §1의 6주 제약과 공유 계약 §0의 "추측성 기능을 요구사항으로 만들지 않는다". 결과적으로 비밀번호를 잊으면 되찾을 수 없으며, 이는 데모 범위에서 수용한 한계다.
+- **A2. 토큰 수명과 리프레시 부재.** 공유 계약이 `Bearer <access-token>`만 고정하고 수명·갱신을 규정하지 않는다. 액세스 토큰 24시간 단일 토큰으로 확정하고 리프레시 토큰·세션 관리·서버측 폐기를 만들지 않는다(ACC-AUTH-005). 근거: 서버가 세션을 저장하지 않는 편이 짧고, 데모의 모든 흐름이 24시간 안에 끝난다.
+- **A3. 휴대전화 인증 상수.** 원본 §9.4는 "인증된 휴대전화번호"만 말하고 절차와 상수를 규정하지 않는다. 6자리 코드, 3분 만료, 5회 실패 후 폐기로 확정한다(ACC-PHONE-002). 근거: 원본에 없는 값이므로 SMS 비용 남용과 무차별 대입을 막는 가장 작은 조합을 택했다.
+- **A4. 리뷰 작성 시점과 불변성.** 원본 §10은 `review order_id, score → user.trust_score` 한 줄뿐이다. 주문이 `CONFIRMED`가 된 이후 주문당 1회 작성, 수정·삭제 없음, 점수는 1~5 정수로 확정한다(ACC-REV-001~004). 근거: 구매확정과 자동확정이 모두 `CONFIRMED`이므로 시점 판정이 단순하고, 수정·삭제를 빼면 `trust_score` 재계산 경로가 하나로 줄어든다.
+- **A5. 미평가 판매자의 표현.** 원본은 리뷰가 없는 판매자의 `trust_score`를 규정하지 않는다. `NULL`로 두고 `min_seller_trust_score`가 지정된 경우 불일치로 확정한다(ACC-REV-006). 근거: 원본 §7.4의 "판매자 쪽 빈 값은 불일치". 0점으로 초기화하면 신규 판매자가 최저 평점으로 보이고 평균 계산도 오염된다.
+- **A6. 판매자 신뢰도 불이익의 해석.** `AP-ORDER-005`는 판매자 취소 시 "판매자 신뢰도에 불이익"을 준다고만 하고, 원본 §7.7은 `trust_score` 직접 차감을 금지한다. 두 조항을 모순 없이 성립시키기 위해 불이익을 `CANCELLED` 주문 집계의 공개 노출로 확정한다(ACC-PROF-005). 근거: 새 컬럼도 새 차감 경로도 만들지 않고 이미 있는 주문 데이터만 쓴다.
+- **A7. 닉네임 제약.** 원본은 `nickname`의 유일성과 변경 가능 여부를 규정하지 않는다. 계정 간 유일, 본인만 변경, `version` 동반으로 확정한다(ACC-PROF-002). 근거: 채팅과 공개 프로필에서 사람을 식별하는 유일한 표시값이므로 중복을 허용할 수 없다.
+- **A8. 관리자 권한 부여 경로.** 원본은 `ADMIN`이 분쟁·대사를 다룬다고만 하고 계정 생성 방법을 규정하지 않는다. 초기 데이터로만 부여하고 권한 승격 엔드포인트를 만들지 않는다(ACC-AUTH-004). 근거: 데모에 관리자 계정은 소수이고, 승격 경로는 그 자체가 취약점이다.
+- **A9. 공개 프로필 노출 범위.** 원본은 `user`의 항목만 나열하고 누구에게 무엇을 보일지 규정하지 않는다. 공개는 `nickname`·`trust_score`·`seller_status`·누적 판매자 취소 건수까지, 본인과 `ADMIN`에게만 `sell_suspended_until`·이메일·휴대전화번호로 확정한다(ACC-PROF-004). 근거: 구매자가 판매자를 판단하는 데 필요한 최소값과, `AP-MATCH-005`의 판매자 평점 조건이 참조하는 값이 일치해야 한다.

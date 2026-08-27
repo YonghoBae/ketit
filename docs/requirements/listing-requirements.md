@@ -1,0 +1,267 @@
+# 매물 등록·수정·더치옥션 기능 요구사항 정의서
+
+> 파생 원본: `docs/superpowers/specs/2026-08-25-getit-design.md` (§2.1, §4, §6, §7.1, §9.2, §10)
+> 공유 계약: `docs/requirements/` 공통 어휘·형식 계약 (2026-08-27)
+> 작성일: 2026-08-27 · 상태: 확정. 이 문서의 `LIST-*` ID는 ERD·API 명세·시퀀스 다이어그램이 참조하는 식별자 집합이다.
+
+## 1. 목적과 범위
+
+판매자가 티켓 매물을 등록·수정·삭제하는 절차, 지정석·스탠딩 좌석 모델과 연석 보증, 정가 상한 규칙, 더치옥션 가격 계산과 하락 틱, 그리고 `listing` 행이 거치는 상태 전이 중 이 문서가 소유하는 부분을 정의한다.
+
+이 문서는 **매물이라는 데이터가 어떻게 만들어지고 어떤 값을 가지며 언제 거래 가능해지는가**만 다룬다. 그 매물을 누가 사가는가는 다루지 않는다.
+
+### 1.1 범위 밖 (원본 문서가 만들지 않기로 한 것 + 다른 문서가 정본인 것)
+
+- 매칭 알고리즘·우선순위·에이전트 생명주기: `AP-MATCH-001~009`, `AP-REG-001~008`이 정본이며 여기서는 매칭을 촉발하는 매물 측 사건만 정의한다.
+- 검색 필터·정렬 UI와 옵션 집계: `SRCH`가 정본이며 여기서는 낮은가격순 정렬이 의존하는 더치 가격 SQL 표현식만 정의한다.
+- 가격제안 제출·수락·10분 예약: `OFFER`가 정본이다.
+- `listing`의 `RESERVED` 진입과 해제: `OFFER`가 정본이며 이 문서는 `RESERVED`로 전이시키지 않는다.
+- 카드 승인·주문·정산·환불과 `PAYMENT_PENDING`·`SOLD` 전이: `AP-PAY-001~010`, `ESCROW`가 정본이다.
+- KOPIS 적재와 `pcseguidance` 정가 파싱 구현: `PERF`가 정본이며 여기서는 파싱 결과를 매물이 어떻게 소비하는지만 정의한다.
+- 허위 연석 분쟁 판정과 제재 횟수 산정: `ESCROW`·`ACC`가 정본이며 여기서는 제재가 매물에 미치는 효과만 정의한다.
+- 가격 변동 이력 테이블, 더치 가격의 주기적 DB 갱신, 판매자별 배송비 설정, 부분 판매. 원본 문서가 만들지 않기로 한 것이다.
+
+### 1.2 요구사항 매니페스트
+
+아래 표가 규범(normative) 원본이다. 각 ID는 §4–§8에 원자적 한국어 요구사항으로, §9에 `AC-<ID>` 인수 조건 한 행으로 정확히 한 번씩 대응한다.
+
+| ID | Normative rule |
+|---|---|
+| LIST-REG-001 | Every listing requires performance, session, quantity, seat type, seat grade, face value, at least one delivery method, and the pricing fields of its listing type. |
+| LIST-REG-002 | A RESERVED listing additionally requires floor, row number, and exactly one seat number per ticket. |
+| LIST-REG-003 | A STANDING listing additionally requires exactly one entry number per ticket and rejects floor and row number. |
+| LIST-REG-004 | Zone and description are optional for both seat types and an absent zone is never substituted with a placeholder. |
+| LIST-REG-005 | The seller enters the session date and time, which creates a performance_session or reuses the existing one. |
+| LIST-REG-006 | A NORMAL listing stores price and a negotiable flag; a DUTCH listing stores start price, floor price, step amount, step interval, and start time in listing_dutch. |
+| LIST-SEAT-001 | row_no and entry_no are separate columns and are never merged into one seat-type-dependent column. |
+| LIST-SEAT-002 | The adjacency attestation checkbox is shown only for RESERVED listings of two or more tickets. |
+| LIST-SEAT-003 | Attested adjacency requires one session, one floor, one zone, and one row with no duplicate seat numbers, and never requires arithmetic continuity of those numbers. |
+| LIST-SEAT-004 | Adjacency attestation is not available for STANDING listings and seller_attested_adjacent stays false for them. |
+| LIST-PRICE-001 | face_value is mandatory per ticket and is snapshotted on the listing row at registration. |
+| LIST-PRICE-002 | A NORMAL listing whose price exceeds face_value is rejected at registration and at edit. |
+| LIST-PRICE-003 | A DUTCH listing whose start price exceeds face_value is rejected, and only the start price is checked against face_value. |
+| LIST-PRICE-004 | A parsed face value is auto-filled and read-only, and a parse failure lets the seller type it in with no additional pre-validation. |
+| LIST-PRICE-005 | Every listing card renders face value, current unit price, and the derived discount rate. |
+| LIST-DUTCH-001 | The current Dutch unit price is computed as max(floor price, start price - step amount x floor((now - start time) / step interval)) and is never written back to the database. |
+| LIST-DUTCH-002 | No Dutch price history table exists. |
+| LIST-DUTCH-003 | Lowest-price sorting evaluates the same Dutch formula as a SQL expression rather than a stored price column. |
+| LIST-DUTCH-004 | A @Scheduled(fixedDelay = 60_000) tick selects AVAILABLE Dutch listings that crossed a drop boundary within the last 70 seconds and invokes matching once per listing in its own transaction. |
+| LIST-DUTCH-005 | The 70-second window deliberately overlaps the 60-second period, and no last-run timestamp or event queue is stored. |
+| LIST-DUTCH-006 | Drops that occurred while the server was down are picked up by the recovery scan instead of a catch-up replay. |
+| LIST-DUTCH-007 | Dutch parameters and listing type cannot be edited after the auction has started. |
+| LIST-STATE-001 | A successful registration persists the listing as AVAILABLE and triggers matching. |
+| LIST-STATE-002 | A seller may edit a listing only while it is AVAILABLE, and a successful edit re-triggers matching. |
+| LIST-STATE-003 | A seller may delete or deactivate a listing only while it is AVAILABLE. |
+| LIST-STATE-004 | A selling sanction turns the seller's AVAILABLE listings into SUSPENDED_BY_POLICY and excludes them from matching without touching orders or reservations in progress. |
+| LIST-STATE-005 | A sanctioned seller can neither register a new listing nor activate an existing one. |
+| LIST-STATE-006 | After a temporary suspension ends, only the seller reactivates a SUSPENDED_BY_POLICY listing back to AVAILABLE, and nothing is resold automatically. |
+| LIST-DELIV-001 | A listing must offer at least one of PIN, ONSITE, SHIPPING, and OTHER, stored as a JSON set. |
+| LIST-DELIV-002 | The shipping fee is a platform constant of 3,000 KRW for SHIPPING and 0 KRW otherwise, and no seller input can change it. |
+
+## 2. 액터
+
+- 판매자
+- 구매자 (매물 카드·상세 조회)
+- 관리자 (제재 부과)
+- API
+- 매칭 서비스 (`AP-MATCH-*`)
+- 더치 틱 스케줄러
+- AVAILABLE 매물 복구 스케줄러
+- 공연 카탈로그 (`PERF`, 좌석등급·정가 파싱 결과 제공)
+
+## 3. 상태와 고정 값
+
+이 문서가 사용하는 `listing` 상태 집합은 아래로 고정하며 새 상태를 만들지 않는다.
+
+```text
+listing   = AVAILABLE, RESERVED, PAYMENT_PENDING, SUSPENDED_BY_POLICY, SOLD
+좌석유형   = RESERVED, STANDING
+매물유형   = NORMAL, DUTCH
+거래방식   = PIN, ONSITE, SHIPPING, OTHER   (UI 라벨: PIN, 현장, 배송, 기타)
+```
+
+- 좌석유형의 `RESERVED`(지정석)와 `listing.status`의 `RESERVED`(예약됨)는 이름이 같지만 서로 다른 컬럼의 값이다. 이 문서에서 좌석 문맥의 `RESERVED`는 항상 `listing.seat_type`을 가리킨다.
+- 이 문서가 직접 기록하는 전이는 `(신규) → AVAILABLE`, `AVAILABLE → (삭제·비활성)`, `AVAILABLE → SUSPENDED_BY_POLICY`, `SUSPENDED_BY_POLICY → AVAILABLE`뿐이다. `PAYMENT_PENDING`·`SOLD`는 `AP-PAY-*`가, `RESERVED`는 `OFFER`가 기록한다.
+- 금액은 음이 아닌 정수 KRW다. 시각은 API에서 ISO-8601 `+09:00`, 저장은 MySQL `DATETIME(6)` UTC이며 변환 기준은 `Asia/Seoul`이다.
+- 변경 API는 정수 `version`을 받고 불일치 시 409를 반환한다. 값 검증 실패는 422, 없는 리소스·없는 기능은 404, 상태 충돌은 409다.
+
+## 4. 등록 항목 요구사항
+
+### 4.1 지정석과 스탠딩을 분기시킨 이유
+
+좌석 항목을 하나의 공통 폼으로 받으면 스탠딩 판매자는 층과 열을 비울 수 없으므로 `0`이나 `-` 같은 값을 채워 넣는다. 그런 값은 데이터로서는 존재하지만 의미가 없고, 층 조건으로 후보를 거르는 매칭과 층 목록을 집계하는 검색 필터가 그것을 실재하는 층으로 취급한다. 판매자 데이터의 빈 값은 불일치로 안전하게 처리되지만 `0`으로 채워진 값은 불일치로 처리되지 않는다. 그래서 좌석유형을 폼 분기점으로 삼아 스탠딩에서는 층·열 입력 자체를 없앤다.
+
+원본 §7.1 표를 그대로 옮기면 다음과 같다.
+
+| 항목 | 지정석 | 스탠딩 |
+|---|---|---|
+| 공연 / 회차(날짜·시간) / 매수 | 필수 | 필수 |
+| 가격(일반) 또는 시작가·최저가·하락폭·간격(더치) | 필수 | 필수 |
+| 정가 (`face_value`) | 필수 | 필수 |
+| 거래방식 (PIN/배송/현장/기타, 최소 1개) | 필수 | 필수 |
+| 좌석유형 / 좌석등급 | 필수 | 필수 |
+| 층 · 열 | 필수 | 해당 없음 |
+| 좌석번호 (매수만큼) | 필수 | 해당 없음 |
+| 입장번호 (매수만큼) | 해당 없음 | 필수 |
+| 실제 연석 보증 (2장 이상) | 선택 | 해당 없음 |
+| 구역 | 선택 | 선택 |
+| 설명 | 선택 | 선택 |
+
+### 4.2 요구사항
+
+- **LIST-REG-001** 모든 매물은 공연, 회차, 매수, 좌석유형, 좌석등급, `face_value`, 거래방식 1개 이상, 그리고 매물유형에 해당하는 가격 항목을 갖춰야 등록된다.
+  - 하나라도 빠지면 422로 거절하고 `listing` 행을 만들지 않는다.
+  - 매수는 1 이상의 정수다. 매물이 거래 단위이므로 부분 판매를 위한 항목은 두지 않는다(`AP-MATCH-007`).
+- **LIST-REG-002** 좌석유형이 `RESERVED`인 매물은 층, 열, 그리고 매수와 정확히 같은 개수의 좌석번호를 추가로 요구한다.
+  - 좌석번호 개수가 매수와 다르면 422다.
+  - `entry_no`는 `NULL`로 남긴다.
+- **LIST-REG-003** 좌석유형이 `STANDING`인 매물은 매수와 정확히 같은 개수의 입장번호를 요구하며, 층과 열이 함께 전송되면 422로 거절한다.
+  - `floor`와 `row_no`는 `NULL`로 남긴다. 서버가 임의의 기본값으로 채우지 않는다.
+- **LIST-REG-004** 구역과 설명은 두 좌석유형 모두에서 선택 항목이며, 구역이 없으면 `NULL`로 저장하고 대체 문자열을 넣지 않는다.
+  - 구역은 같은 층 안의 블록이고 이름 체계가 공연장마다 다르며(`가/나/다`, `A/B/C`, `201·202`) 소극장에는 아예 없다. 따라서 필수로 만들 수 없다.
+- **LIST-REG-005** 판매자가 입력한 회차 날짜·시간으로 해당 공연의 `performance_session`을 조회해 없으면 생성하고 있으면 재사용한다.
+  - KOPIS `dtguidance`는 `"화~금(19:30), 토(15:00,19:00)"` 형태의 문자열이라 요일 파서와 기간 전개, 예외 회차 처리에 며칠을 쓰고도 틀린다. 판매자는 자기 티켓의 날짜·시간을 정확히 알고 있으므로 직접 입력이 더 짧고 더 정확하다.
+- **LIST-REG-006** 매물유형이 `NORMAL`이면 `listing.price`와 가격제안 가능 여부(`negotiable`)를 저장하고, `DUTCH`이면 시작가·최저가·하락폭·하락간격·시작시각을 `listing_dutch`에 저장한다.
+  - 더치 컬럼을 자식 테이블로 분리한 이유는 일반매물 행마다 `NULL` 5개가 붙는 것을 피하기 위해서다. `listing.price`는 일반매물만 사용한다.
+  - 최저가는 0보다 크고 시작가 이하여야 하며, 하락폭과 하락간격은 1 이상이어야 한다. 위반은 422다.
+
+## 5. 좌석 모델과 연석 요구사항
+
+```
+지정석:  좌석등급 + 층 + [구역] + 열 + 좌석번호[]
+스탠딩:  좌석등급 +      [구역] +      입장번호[]
+```
+
+- **LIST-SEAT-001** `row_no`(열)와 `entry_no`(입장번호)는 `listing`의 별도 컬럼이며 하나로 합치지 않는다.
+  - 한 컬럼에 두 의미를 담으면 값을 읽을 때마다 `seat_type`을 먼저 확인해야 하고, 6주 뒤에는 이 컬럼의 `20`이 열 20인지 입장번호 20인지 아무도 못 읽는다. 같은 이유로 에이전트의 앞번호 상한도 좌석유형 선택을 전제로 잠근다(`AP-REG-001`).
+- **LIST-SEAT-002** 실제 연석 보증 확인란은 좌석유형이 `RESERVED`이고 매수가 2 이상인 매물에만 노출하며, 체크하면 `seller_attested_adjacent = true`로 저장한다.
+  - 노출되지 않는 조건에서 `true`가 전송되면 422로 거절한다.
+  - 체크하지 않은 다매수 매물은 연석이 아닌 일반 다매수 매물이다.
+- **LIST-SEAT-003** `seller_attested_adjacent = true`인 매물은 모든 좌석이 같은 회차·층·구역·열이어야 하고 좌석번호가 중복되지 않아야 하지만, 서버는 좌석번호가 산술적으로 연속일 것을 요구하지 않는다.
+  - 공연장에 따라 홀수·짝수 번호 체계가 있어 나란히 붙은 좌석이 5·7이 될 수 있다. 연속성을 강제하면 실제 연석이 거절된다.
+  - 핵심은 **판매자가 티켓의 실제 배치를 확인하고 보증한다**는 것이다. 플랫폼은 통로와 블록 경계를 알 수 없으므로 표기만으로 붙어 있음을 판정할 수 없고, 판정하는 척하지 않는다. 보증이 사실과 다르면 구매자가 `FALSE_ADJACENCY` 사유로 분쟁을 제기하고 제재로 이어진다(`ESCROW`).
+- **LIST-SEAT-004** 좌석유형이 `STANDING`인 매물에는 연석 개념을 적용하지 않으며 `seller_attested_adjacent`는 항상 `false`다.
+  - 입장번호는 입장 순서일 뿐 좌석 위치가 아니므로 번호가 붙어 있어도 나란히 서게 되지 않는다.
+
+## 6. 정가 규칙 요구사항
+
+**정가 초과 판매는 등록 자체가 불가하다.**
+
+- **LIST-PRICE-001** `listing.face_value`(장당 정가)는 필수이며 등록 시점의 값을 `listing` 행에 스냅샷으로 저장한다.
+  - 공연의 등급별 정가를 참조만 하지 않는 이유는 두 가지다. 파싱 실패 시 판매자 입력값이 들어와야 하고, 나중에 카탈로그의 정가가 갱신돼도 등록 당시 값이 남아야 한다. `order.price` 스냅샷과 같은 이유다.
+- **LIST-PRICE-002** 매물유형이 `NORMAL`이고 `price > face_value`이면 등록과 수정을 422로 거절한다.
+- **LIST-PRICE-003** 매물유형이 `DUTCH`이고 시작가가 `face_value`를 넘으면 422로 거절하며, 최저가와 계산된 현재가는 `face_value`와 비교하지 않는다.
+  - 더치 가격은 시작가에서 내려가기만 하므로 시작가만 막으면 이후 모든 시점의 가격이 정가 이하임이 수식으로 보장된다. 틱마다 상한을 다시 검사할 필요가 없다.
+- **LIST-PRICE-004** 좌석등급에 대한 정가 파싱이 성공한 공연은 등급 선택 시 `face_value`를 자동 입력하고 수정할 수 없게 하며, 파싱에 실패한 공연은 판매자가 직접 입력하게 하고 별도의 사전 검증을 두지 않는다.
+  - 파싱 실패 시 판매자가 정가를 부풀려 상한을 우회할 수 있다는 것은 알고 있다. 그러나 정가는 구매자에게 그대로 보이고 실제 티켓에도 인쇄돼 있어 인수 시점에 드러난다. 구매자는 구매확정을 거부하고 `FALSE_FACE_VALUE` 사유로 분쟁을 제기하며 전액 환불받는다. 에스크로가 이미 잡는 문제이므로 외부 시세 조회나 관리자 승인 같은 사전 검증 장치를 만들지 않는다.
+- **LIST-PRICE-005** 매물 카드는 `정가 132,000 → 105,000 (-20%)` 형태로 정가, 현재 장당 가격, 할인율을 함께 표기한다.
+  - 할인율은 `face_value`와 현재가에서 파생되는 표시값이며 저장하지 않는다. 더치옥션은 시간이 갈수록 이 숫자가 커진다.
+
+## 7. 더치옥션 요구사항
+
+### 7.1 가격은 상태가 아니라 시간의 함수
+
+```
+현재가 = max(최저가, 시작가 - 하락폭 × ⌊(now - 시작시각) / 하락간격⌋)
+```
+
+- **LIST-DUTCH-001** 더치 매물의 장당 현재가는 조회 시점에 위 수식으로 계산하며, 계산 결과를 DB에 갱신하지 않는다.
+  - 옥션이 몇 개든 백그라운드 UPDATE가 0건이고, 서버가 꺼졌다 켜져도 가격은 항상 정확하다.
+  - 체결 시점의 계산값은 `payment`와 `order`에 스냅샷한다(`AP-MATCH-009`가 정본).
+- **LIST-DUTCH-002** 더치 가격 변동 이력 테이블을 만들지 않는다.
+  - 시작가·하락폭·간격·시작시각 네 값이 있으면 임의 시점의 가격을 되짚을 수 있다. 수식이 곧 이력이다.
+- **LIST-DUTCH-003** 낮은가격순 정렬은 저장된 가격 컬럼이 아니라 위 수식을 SQL 표현식으로 계산해 일반매물의 `price`와 함께 정렬한다.
+  - 정렬 대상이 되는 시점 기준은 쿼리 실행 시각이다. 검색 결과 응답 형식과 필터 조합은 `SRCH`가 정본이다.
+
+### 7.2 하락 틱
+
+```java
+@Scheduled(fixedDelay = 60_000)
+void tick() {
+    for (Long id : dutchRepo.findRecentlyDropped()) {   // 최근 70초 내 하락 경계를 넘긴 AVAILABLE 더치
+        self.onListingAvailable(id);                    // 건별 트랜잭션
+    }
+}
+```
+
+- **LIST-DUTCH-004** `@Scheduled(fixedDelay = 60_000)` 틱은 최근 70초 안에 하락 경계를 넘긴 `AVAILABLE` 더치 매물만 골라 매물 하나마다 별도 트랜잭션으로 매칭을 호출한다.
+  - 경계 판정은 SQL 한 줄이다. `⌊경과분 / 간격⌋` 값이 70초 전과 지금이 다른 매물만 대상이며, 대부분의 분에는 0~2건이다.
+  - `AVAILABLE`이 아닌 더치 매물은 대상에서 제외한다. 매칭 함수 첫 줄에서 어차피 걸러지지만 조회 단계에서 빼는 편이 짧다.
+  - 한 매물의 트랜잭션이 실패해도 같은 틱의 나머지 매물 처리를 중단하지 않는다.
+- **LIST-DUTCH-005** 조회 창을 주기(60초)보다 긴 70초로 잡아 연속한 두 틱의 대상이 겹치도록 하고, 마지막 실행 시각이나 별도 이벤트 큐를 저장하지 않는다.
+  - 매칭 함수는 매물 행을 잠그고 `AVAILABLE`이 아니면 즉시 종료하므로 같은 매물에 두 번 호출돼도 주문이 두 개 생기지 않는다. **중복 호출이 무해하니 놓치는 것보다 겹치는 게 낫다.** 반대로 창을 정확히 60초로 잡으면 스케줄러 지연 한 번에 하락 한 칸이 통째로 사라진다.
+- **LIST-DUTCH-006** 서버가 꺼져 있던 동안 지나간 하락은 밀린 틱을 되돌려 실행하지 않고 `AVAILABLE` 매물 복구 스캔이 메꾼다.
+  - 복구 스캔은 `AP-MATCH-001`이 정본이다. 재시작 후 첫 스캔이 그 매물을 다시 검사할 때 가격은 이미 수식으로 정확하므로, 놓친 하락 횟수를 따로 셀 필요가 없다.
+- **LIST-DUTCH-007** 옥션이 시작된 뒤에는 시작가·최저가·하락폭·하락간격·시작시각과 매물유형을 수정할 수 없다.
+  - 진행 중인 옥션의 계수를 바꾸면 이미 표시된 가격 곡선이 소급해 달라지고, 수식이 곧 이력이라는 전제가 깨진다. 조건을 바꾸려면 매물을 삭제하고 다시 등록한다.
+
+## 8. 상태 전이·거래방식 요구사항
+
+### 8.1 이 문서가 소유하는 전이
+
+- **LIST-STATE-001** 등록 검증을 통과한 매물은 `AVAILABLE` 상태로 저장되고, 같은 트랜잭션에서 해당 매물에 대한 매칭을 실행한다.
+  - 매칭 트리거·후보 순서·동시성은 `AP-MATCH-001`·`AP-MATCH-008`이 정본이다.
+- **LIST-STATE-002** 판매자는 `AVAILABLE` 상태에서만 매물을 수정할 수 있고, 수정이 성공하면 매칭을 다시 실행한다.
+  - `RESERVED`·`PAYMENT_PENDING`·`SOLD`·`SUSPENDED_BY_POLICY`에서의 수정 요청은 409다. `version`이 어긋나도 409다.
+  - 공개가격을 특정 구매자와 합의한 값으로 내리는 협상은 수정이 아니라 `price_offer`로 처리한다(`OFFER`가 정본). 공개가격 수정은 선등록 에이전트를 즉시 깨우기 때문이다.
+- **LIST-STATE-003** 판매자는 `AVAILABLE` 상태에서만 매물을 삭제하거나 비활성화할 수 있다.
+  - 다른 상태에서의 삭제 요청은 409다. 진행 중인 주문의 근거 데이터를 판매자가 지울 수 없어야 한다.
+- **LIST-STATE-004** 판매 제한 제재가 시작되면 해당 판매자의 `AVAILABLE` 매물을 모두 `SUSPENDED_BY_POLICY`로 바꾸고 매칭 후보에서 제외하며, 진행 중인 주문과 이미 예약된 가격제안은 취소하지 않는다.
+  - 제재 사유·기간·누적 횟수 산정은 `ESCROW`·`ACC`가 정본이다.
+- **LIST-STATE-005** `seller_status`가 `TEMPORARILY_SUSPENDED` 또는 `PERMANENTLY_SUSPENDED`인 판매자는 신규 매물을 등록할 수 없고 기존 매물을 활성화할 수도 없다.
+  - 두 요청 모두 409다. 제한 중에도 구매, 기존 주문 이행, 채팅, 분쟁 대응은 가능하다.
+- **LIST-STATE-006** 임시 정지 기간이 끝나도 매물을 자동으로 다시 판매하지 않으며, `seller_status`가 `ACTIVE`로 돌아온 판매자가 직접 재활성화한 `SUSPENDED_BY_POLICY` 매물만 `AVAILABLE`이 되고 즉시 매칭된다.
+  - 자동 재판매를 하지 않는 이유는 제재 기간 중 공연이 이미 끝났거나 판매자가 티켓을 달리 처분했을 수 있기 때문이다. 판매자가 지금도 팔 수 있음을 확인하고 누르는 것이 맞다.
+  - 재활성화된 매물의 매칭은 `AP-MATCH-001`의 매물 활성화 트리거를 따른다.
+
+### 8.2 거래방식과 배송비
+
+- **LIST-DELIV-001** 매물은 `PIN`, `ONSITE`, `SHIPPING`, `OTHER` 중 최소 1개를 제공해야 하며 선택된 방식들을 `listing.delivery` JSON 집합으로 저장한다.
+  - 0개면 422다. 판매자가 빈 값을 남기면 어떤 에이전트와도 교집합이 생기지 않아 팔리지 않는 매물이 되므로 등록 단계에서 막는다.
+  - 교집합이 여러 개일 때 실제 주문 방식을 고르는 고정 순서는 `AP-MATCH-005`가 정본이다.
+- **LIST-DELIV-002** 배송비는 거래방식이 `SHIPPING`으로 결정된 주문에만 정확히 3,000원, 나머지는 0원인 플랫폼 고정 상수이며 판매자는 등록·수정 어디에서도 이 값을 지정할 수 없다.
+  - 판매자가 배송비를 자유롭게 정할 수 있으면 정가 초과분을 배송비에 숨길 수 있다. `LIST-PRICE-002`의 상한이 티켓값에만 걸리므로, 배송비가 판매자 입력이면 상한 전체가 무의미해진다.
+  - 배송비를 담은 요청 필드가 오면 무시하지 않고 422로 거절한다. 조용히 무시하면 판매자는 자기가 설정한 값이 반영됐다고 믿는다.
+
+## 9. 인수 조건
+
+| ID | Given | When | Then |
+|---|---|---|---|
+| AC-LIST-REG-001 | 정상 판매자와 적재된 공연 | 필수 항목을 모두 채운 등록 요청, 그리고 좌석등급을 뺀 등록 요청을 각각 전송 | 전자는 `listing` 1건 `AVAILABLE`·`version` 0, 후자는 422이고 `listing` 미생성 |
+| AC-LIST-REG-002 | 좌석유형 `RESERVED`, 매수 3 | 층·열과 좌석번호 3개를 담아 등록, 이어서 좌석번호 2개만 담아 등록 | 전자는 `seat_numbers` 3개·`entry_no` NULL로 생성, 후자는 422이고 미생성 |
+| AC-LIST-REG-003 | 좌석유형 `STANDING`, 매수 2 | 입장번호 2개만 담아 등록, 이어서 층·열을 함께 담아 등록 | 전자는 `floor`·`row_no` NULL로 생성, 후자는 422이고 미생성 |
+| AC-LIST-REG-004 | 구역 표기가 없는 소극장 공연 | 구역과 설명을 비운 채 등록 | `zone`과 설명이 NULL로 저장되고 `-`·`0` 같은 대체 문자열이 들어가지 않음 |
+| AC-LIST-REG-005 | 같은 공연에 `2026-09-12 19:30` 회차가 없는 상태 | 두 판매자가 같은 날짜·시간으로 각각 등록 | 첫 요청이 `performance_session` 1건 생성, 두 번째는 같은 `session_id`를 재사용하고 회차는 여전히 1건 |
+| AC-LIST-REG-006 | 매물유형 `DUTCH` | 시작가 100,000·최저가 60,000·하락폭 10,000·간격 10분으로 등록, 이어서 최저가 120,000으로 등록 | 전자는 `listing_dutch` 1건 생성·`listing.price` 미사용, 후자는 422이고 미생성 |
+| AC-LIST-SEAT-001 | 지정석 매물과 스탠딩 매물 각 1건 | 두 매물을 조회 | 지정석은 `row_no`에만, 스탠딩은 `entry_no`에만 값이 있고 두 컬럼이 각각 독립적으로 존재 |
+| AC-LIST-SEAT-002 | 지정석 1매 매물과 스탠딩 2매 매물의 등록 폼 | 두 경우 모두 연석 보증에 `true`를 담아 전송 | 두 요청 모두 422, 폼에도 확인란이 노출되지 않음 |
+| AC-LIST-SEAT-003 | 지정석 2매, 같은 회차·층·구역·열 | 좌석번호 5와 7로 연석 보증을 체크해 등록, 이어서 5와 5로 등록, 이어서 열이 다른 두 좌석으로 등록 | 첫 요청은 번호가 비연속이어도 `seller_attested_adjacent = true`로 생성, 나머지 두 요청은 422 |
+| AC-LIST-SEAT-004 | 스탠딩 3매 매물 | 입장번호 11·12·13으로 등록 | `seller_attested_adjacent = false`로 저장되고 연석 검증을 수행하지 않음 |
+| AC-LIST-PRICE-001 | 정가 132,000원으로 파싱된 등급 | 매물을 등록한 뒤 공연 카탈로그의 등급 정가가 150,000원으로 갱신됨 | `listing.face_value`는 등록 당시 값 132,000원 그대로 유지 |
+| AC-LIST-PRICE-002 | `face_value` 132,000원인 일반매물 | 가격 140,000원으로 등록, 이어서 105,000원으로 등록한 뒤 140,000원으로 수정 | 첫 등록 422, 두 번째 등록 성공, 수정은 422이고 `price`는 105,000원 유지 |
+| AC-LIST-PRICE-003 | `face_value` 132,000원 | 시작가 140,000원 더치 등록, 이어서 시작가 130,000·최저가 20,000원 더치 등록 | 전자는 422, 후자는 생성되고 최저가는 정가와 비교하지 않음 |
+| AC-LIST-PRICE-004 | `pcseguidance` 파싱에 성공한 공연과 실패한 공연 | 각각 등록 폼에서 등급을 선택 | 성공 공연은 `face_value`가 자동 입력되고 판매자 입력값이 무시되며, 실패 공연은 판매자 입력을 받고 외부 검증·관리자 승인 절차 없이 등록됨 |
+| AC-LIST-PRICE-005 | `face_value` 132,000원·현재가 105,000원인 매물 | 매물 카드를 조회 | 응답에 정가 132,000, 현재가 105,000, 할인율 -20%가 함께 포함되고 할인율은 저장 컬럼이 아님 |
+| AC-LIST-DUTCH-001 | 시작가 100,000·최저가 60,000·하락폭 10,000·간격 10분·시작 후 25분 경과한 더치 매물 | 매물 상세를 조회 | 현재가 80,000원이 계산으로 반환되고 조회 전후로 `listing`·`listing_dutch`에 UPDATE가 발생하지 않음 |
+| AC-LIST-DUTCH-002 | 여러 번 하락한 더치 매물 | 스키마와 하락 이력을 확인 | 가격 이력 테이블이 존재하지 않고, 시작가·하락폭·간격·시작시각으로 과거 임의 시점 가격을 재계산할 수 있음 |
+| AC-LIST-DUTCH-003 | 현재가 80,000원 더치 매물과 90,000원·70,000원 일반매물 | 낮은가격순 정렬로 목록을 조회 | 70,000 → 80,000 → 90,000 순으로 반환되고 정렬 키가 저장된 더치 가격 컬럼이 아닌 SQL 수식 |
+| AC-LIST-DUTCH-004 | 최근 70초 안에 하락 경계를 넘긴 `AVAILABLE` 더치 2건, 경계를 넘지 않은 1건, 이미 `SOLD`인 1건 | 틱이 1회 실행됨 | 대상 2건에만 매칭이 각각 별도 트랜잭션으로 1회씩 호출되고, 한 건이 예외로 롤백돼도 나머지 한 건은 정상 처리 |
+| AC-LIST-DUTCH-005 | 같은 하락 경계가 연속한 두 틱의 70초 창에 모두 걸리는 더치 매물 | 두 틱이 연달아 실행됨 | 매칭이 2회 호출되지만 `order`는 최대 1건, 마지막 실행 시각이나 이벤트 큐 행이 생성되지 않음 |
+| AC-LIST-DUTCH-006 | 하락 3회분 동안 서버가 중단됐던 더치 매물 | 서버 재시작 후 복구 스캔이 실행됨 | 밀린 3회 틱을 재생하지 않고 스캔이 현재 계산가로 매칭을 1회 실행 |
+| AC-LIST-DUTCH-007 | 시작된 더치 매물 | 하락폭을 5,000원으로 바꾸는 수정과 `NORMAL`로 바꾸는 수정을 각각 요청 | 두 요청 모두 409이고 `listing_dutch` 값과 `listing.type`이 변경되지 않음 |
+| AC-LIST-STATE-001 | 조건이 맞는 `ACTIVE` 에이전트 1건 | 매물 등록이 성공 | `listing`이 `AVAILABLE`로 저장되고 같은 트랜잭션에서 매칭이 1회 실행됨 |
+| AC-LIST-STATE-002 | `AVAILABLE` 매물과 `PAYMENT_PENDING` 매물 | 각각 가격 인하 수정을 요청하고, `AVAILABLE` 매물에는 어긋난 `version`으로도 요청 | `AVAILABLE` 정상 요청만 성공하며 매칭을 재실행하고, `PAYMENT_PENDING` 요청과 `version` 불일치 요청은 409 |
+| AC-LIST-STATE-003 | `AVAILABLE` 매물과 `SOLD` 매물 | 각각 판매자가 삭제를 요청 | `AVAILABLE`만 삭제·비활성 처리되고 `SOLD` 요청은 409이며 주문 근거 데이터가 유지됨 |
+| AC-LIST-STATE-004 | 판매자의 `AVAILABLE` 매물 2건, 진행 중인 주문 1건, `RESERVED` 매물 1건 | 관리자 판정으로 7일 판매 제한이 시작됨 | `AVAILABLE` 2건만 `SUSPENDED_BY_POLICY`가 되어 매칭 후보에서 빠지고, 주문과 `RESERVED` 매물은 그대로 유지 |
+| AC-LIST-STATE-005 | `seller_status`가 `TEMPORARILY_SUSPENDED`인 판매자 | 신규 매물 등록과 `SUSPENDED_BY_POLICY` 매물 활성화를 각각 시도하고, 같은 시점에 구매와 채팅을 시도 | 등록과 활성화는 409이고 `listing` 변화 없음, 구매와 채팅은 정상 처리 |
+| AC-LIST-STATE-006 | 임시 정지가 끝나 `seller_status`가 `ACTIVE`로 돌아온 판매자의 `SUSPENDED_BY_POLICY` 매물 | 기간 종료 시점을 지나 대기한 뒤, 판매자가 재활성화를 요청 | 기간 종료만으로는 상태가 그대로이고, 재활성화 요청 시에만 `AVAILABLE`이 되며 그 즉시 매칭이 1회 실행됨 |
+| AC-LIST-DELIV-001 | 등록 요청 2건 | 하나는 거래방식 `PIN`·`SHIPPING`, 다른 하나는 거래방식 0개로 전송 | 전자는 `delivery` JSON에 두 값이 저장되고, 후자는 422이며 미생성 |
+| AC-LIST-DELIV-002 | 거래방식 `SHIPPING`을 포함한 매물 | 배송비 10,000원을 지정한 등록 요청, 이어서 배송비 필드 없는 등록 후 `SHIPPING`으로 체결 | 전자는 422, 후자는 생성되고 체결 시 배송비가 정확히 3,000원으로 계산됨 |
+
+## 10. 미결 사항
+
+원본 설계 문서에 직접 근거가 없어 가정한 항목은 다음 셋이다.
+
+1. **더치 계수 수정 금지(`LIST-DUTCH-007`)** — 원본은 진행 중 더치 매물의 수정 가능 여부를 적지 않았다. 가격이 시간의 함수이고 이력을 저장하지 않는다는 §2.1의 전제를 지키려면 계수는 시작 후 불변이어야 하므로 수정 불가로 확정했다.
+2. **판매자 수정·삭제의 허용 상태(`LIST-STATE-002`·`LIST-STATE-003`)** — 원본은 매물 수정이 매칭을 촉발한다고만 적고 어떤 상태에서 허용되는지는 적지 않았다. `RESERVED`·`PAYMENT_PENDING`·`SOLD`에서의 변경은 진행 중인 결제·예약의 스냅샷 근거를 흔들므로 `AVAILABLE` 한 상태로 한정했다.
+3. **배송비 입력 필드에 대한 응답(`LIST-DELIV-002`)** — 원본은 배송비가 플랫폼 상수라고만 적었다. 값을 조용히 무시하면 판매자가 반영됐다고 오해하므로 422로 거절하는 쪽을 택했다.
