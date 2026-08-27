@@ -25,7 +25,9 @@
 
 모든 엔드포인트는 `Authorization: Bearer <access-token>`을 요구한다. 토큰이 없거나 유효하지 않으면 `401 UNAUTHENTICATED`다.
 
-각 엔드포인트는 **소유 조건(ownership predicate)** 을 명시한다. 소유 조건을 만족하지 않는 접근은 리소스의 존재 자체를 알리지 않기 위해 `404`로 응답한다. 역할이 부족한 접근(`USER`가 `/api/admin/**` 호출)은 `403 FORBIDDEN`이다. 즉 **역할 불일치는 403, 소유 불일치는 404**다.
+각 엔드포인트는 **소유 조건(ownership predicate)** 을 명시한다. 소유 조건을 만족하지 않는 접근은 `403 FORBIDDEN`이다 — 존재를 은닉하지 않는다. 역할이 부족한 접근(`USER`가 `/api/admin/**` 호출)도 `403 FORBIDDEN`이다. 즉 **역할 불일치도 소유 불일치도 403**이고, `404`는 누구에게도 존재하지 않는 리소스와 아예 없는 기능에만 쓴다.
+
+> 오류 코드 규율의 정본은 `docs/requirements/escrow-order-requirements.md` §1.2다(타인 소유 리소스에 대한 행위 → 403, 존재 은닉 금지). 이 문서는 그 규율을 따른다.
 
 ### 1.2 시각·금액 (Frozen Contracts 원문)
 
@@ -186,15 +188,15 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | 202 | 접수 | 카드 승인 응답이 불명확해 결과가 아직 확정되지 않음. 202를 반환하는 두 경로(수동구매·제안가 결제)는 §4.3에 따라 같은 결과 트랜잭션에서 `REVIEW_REQUIRED`까지 전이하므로 응답 스냅샷은 `paymentState = UNDER_REVIEW`다 |
 | 400 | 형식 오류 | JSON 파싱 실패, 필수 헤더 누락, 커서 해석 실패 |
 | 401 | 미인증 | 토큰 없음·만료 |
-| 403 | 권한 없음 | 역할 불일치(`USER`의 `/api/admin/**` 접근) |
-| 404 | 부재 | 리소스 없음, 소유 조건 불일치, **존재하지 않는 기능**(부분 구매, 에이전트 일시정지, 구매자 변심 취소) |
+| 403 | 권한 없음 | 역할 불일치(`USER`의 `/api/admin/**` 접근), 소유 조건 불일치(타인 소유 리소스에 대한 행위) |
+| 404 | 부재 | 누구에게도 존재하지 않는 리소스, **존재하지 않는 기능**(부분 구매, 에이전트 일시정지, 권한 승격) |
 | 409 | 상태·version·멱등 충돌 | 상태 전이 불가, `version` 불일치, 멱등키 재사용, 행 잠금 경쟁 패배 |
 | 422 | 도메인 검증 실패 | 값·범위·조합 위반, 제공자의 명확한 거절(한도 초과 등) |
 | 429 | 제한 초과 | 인증 시도·알림 발송 등 호출 제한 |
 | 503 | 제공자 실패·미확정 | 제공자 연결 실패(`PROVIDER_UNAVAILABLE`), 결과 판별 불가(`PROVIDER_RESULT_UNKNOWN`) |
 | 500 | 서버 오류 | 그 외 서버 실패 |
 
-**규율 세 줄.** 없는 리소스와 없는 기능은 404다. 상태·version·멱등 충돌은 409다. 값·도메인 위반은 422다. 이 세 줄로 판단이 갈리지 않는 오류는 이 명세에 존재하지 않는다.
+**규율 네 줄.** 없는 리소스와 없는 기능은 404다. 타인 소유 리소스에 대한 행위와 역할 불일치는 403이다. 상태·version·멱등 충돌은 409다. 값·도메인 위반은 422다. 이 네 줄로 판단이 갈리지 않는 오류는 이 명세에 존재하지 않는다.
 
 에이전트 관련 두 코드는 다음과 같이 고정한다.
 
@@ -209,7 +211,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | 400 | `IDEMPOTENCY_KEY_REQUIRED` | 필수 `Idempotency-Key` 누락 |
 | 400 | `VERSION_REQUIRED` | 필수 `version` 누락 |
 | 401 | `UNAUTHENTICATED` | 인증 실패 |
-| 403 | `FORBIDDEN` | 역할 불일치 |
+| 403 | `FORBIDDEN` | 역할 불일치 또는 소유 조건 불일치 |
 | 409 | `VERSION_CONFLICT` | `version` 불일치 |
 | 409 | `IDEMPOTENCY_KEY_REUSED` | 같은 키·다른 지문 |
 | 409 | `IDEMPOTENCY_REQUEST_IN_PROGRESS` | 같은 키의 요청이 처리 중 |
@@ -280,7 +282,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 이 절의 모든 제공자 변경 엔드포인트는 §1.7의 마커 순서를 따르고 `Idempotency-Key`를 요구한다. 제공자 요청·응답 필드는 검증된 계약(`docs/integrations/ssafy-card-payment-contract.md`, VERDICT PASS)에 문서화된 것만 사용하며, 그 값은 사용자 응답에 나가지 않는다.
 
-**공통 소유 조건**: `payment_method.user_id = :authUserId`, `linked_account.user_id = :authUserId`. 불일치는 404다.
+**공통 소유 조건**: `payment_method.user_id = :authUserId`, `linked_account.user_id = :authUserId`. 불일치는 403 `FORBIDDEN`이고, 어느 사용자에게도 없는 식별자는 404다.
 
 ### 2.1 정본 결제수단 표현
 
@@ -496,7 +498,8 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 | HTTP | `code` | 조건 |
 |---|---|---|
-| 404 | `PAYMENT_METHOD_NOT_FOUND` | 부재 또는 타인 소유 |
+| 403 | `FORBIDDEN` | 타인 소유 결제수단 |
+| 404 | `PAYMENT_METHOD_NOT_FOUND` | 어느 사용자에게도 없는 결제수단 |
 | 409 | `VERSION_CONFLICT` | `version` 불일치 |
 | 409 | `PAYMENT_METHOD_REVOKED` | 이미 해지됨 |
 | 409 | `PAYMENT_METHOD_REVOCATION_PENDING` | 해지 지연 중 |
@@ -578,7 +581,8 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 |---|---|---|
 | 400 | `VERSION_REQUIRED` | `version` 쿼리 누락 |
 | 400 | `IDEMPOTENCY_KEY_REQUIRED` | 멱등키 누락 |
-| 404 | `PAYMENT_METHOD_NOT_FOUND` | 부재 또는 타인 소유 |
+| 403 | `FORBIDDEN` | 타인 소유 결제수단 |
+| 404 | `PAYMENT_METHOD_NOT_FOUND` | 어느 사용자에게도 없는 결제수단 |
 | 409 | `VERSION_CONFLICT` | `version` 불일치 |
 | 409 | `PAYMENT_METHOD_REVOKED` | 이미 해지됨 |
 | 409 | `PAYMENT_METHOD_REVOCATION_PENDING` | 다른 키로 지연 해지 재요청 |
@@ -696,7 +700,8 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 | HTTP | `code` | 조건 |
 |---|---|---|
-| 404 | `LINKED_ACCOUNT_NOT_FOUND` | 부재 또는 타인 소유 |
+| 403 | `FORBIDDEN` | 타인 소유 연결계좌 |
+| 404 | `LINKED_ACCOUNT_NOT_FOUND` | 어느 사용자에게도 없는 연결계좌 |
 | 409 | `LINKED_ACCOUNT_ALREADY_VERIFIED` | 이미 인증됨 |
 | 409 | `ACCOUNT_AUTH_NOT_ISSUED` | 인증 개시 기록 없음(`A1086`) |
 | 409 | `ACCOUNT_AUTH_EXPIRED` | 인증코드 만료(`A1087`). 계좌를 다시 연결해 인증을 재개시한다 |
@@ -713,7 +718,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 에이전트는 데이터 한 줄이며 스레드·큐를 갖지 않는다. 이 절의 엔드포인트는 그 한 줄의 조건과 상태를 다루고, 매칭 실행 자체는 내부 트리거다(§6.2).
 
-**공통 소유 조건**: `agent.user_id = :authUserId`. 불일치는 404 `AGENT_NOT_FOUND`다.
+**공통 소유 조건**: `agent.user_id = :authUserId`. 불일치는 403 `FORBIDDEN`이고, 어느 사용자에게도 없는 `agentId`는 404 `AGENT_NOT_FOUND`다.
 
 ### 3.1 에이전트 표현
 
@@ -774,7 +779,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 결제수단 검증은 값 검증이 아니라 상태 검증이므로 422가 아니다.
 
-- 부재·타인 소유: `404 PAYMENT_METHOD_NOT_FOUND`
+- 부재: `404 PAYMENT_METHOD_NOT_FOUND` / 타인 소유: `403 FORBIDDEN`
 - `REVOKED`이거나 `subscription_id IS NULL`이거나 해지 지연 중: `409 PAYMENT_METHOD_INVALID`
 
 **등록 시 카드 한도·결제 가능 금액을 조회하지 않는다**(AP-REG-002). 한도는 체결 시각의 승인 호출에서만 판단하며 한도 초과는 AP-PAY-004의 명확한 실패로 처리한다.
@@ -839,7 +844,8 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | HTTP | `code` | 조건 |
 |---|---|---|
 | 400 | `IDEMPOTENCY_KEY_REQUIRED` | 멱등키 누락 |
-| 404 | `PAYMENT_METHOD_NOT_FOUND` | 결제수단 부재·타인 소유 |
+| 403 | `FORBIDDEN` | 타인 소유 결제수단 |
+| 404 | `PAYMENT_METHOD_NOT_FOUND` | 어느 사용자에게도 없는 결제수단 |
 | 409 | `PAYMENT_METHOD_INVALID` | 결제수단이 `REVOKED`·식별자 미확정·해지 지연 중 |
 | 409 | `IDEMPOTENCY_KEY_REUSED` | 같은 키·다른 지문 |
 | 422 | `VALIDATION_FAILED` | §3.2 검증 실패 |
@@ -963,7 +969,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 - `allowedActions`는 §1.13의 "허용 다음 행동"을 그대로 반영한다. `ACTIVE`는 `["PATCH", "EXTEND", "CANCEL"]`, `PAYMENT_PENDING`은 `[]`, 종결 상태는 `["RECREATE"]`다.
 - `payment.state`는 사용자 노출 상태다. `REQUESTED`·`UNKNOWN`은 모두 `AWAITING_RESULT`으로만 보이고 기관거래고유번호·내부 요청 ID·제공자 응답은 노출하지 않는다.
 
-오류: 404 `AGENT_NOT_FOUND`(부재·타인 소유), 401.
+오류: 404 `AGENT_NOT_FOUND`(어느 사용자에게도 없음), 403 `FORBIDDEN`(타인 소유), 401.
 
 - **요구사항**: AP-REG-005, AP-PAY-005, AP-PAY-007, AP-NOTIFY-003
 
@@ -1029,7 +1035,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 2. 커밋 이후 에이전트 활성화 트리거로 매칭을 다시 실행한다(AP-MATCH-001).
 3. 외부 호출 0회, `financial_operation` 0건, 알림 없음.
 
-오류: 404 `AGENT_NOT_FOUND`, 409 `AGENT_NOT_MUTABLE`, 409 `VERSION_CONFLICT`, 409 `PAYMENT_METHOD_INVALID`, 404 `PAYMENT_METHOD_NOT_FOUND`, 422 `VALIDATION_FAILED`, 400 `VERSION_REQUIRED`.
+오류: 403 `FORBIDDEN`(타인 소유 에이전트·결제수단), 404 `AGENT_NOT_FOUND`, 409 `AGENT_NOT_MUTABLE`, 409 `VERSION_CONFLICT`, 409 `PAYMENT_METHOD_INVALID`, 404 `PAYMENT_METHOD_NOT_FOUND`, 422 `VALIDATION_FAILED`, 400 `VERSION_REQUIRED`.
 
 - **요구사항**: AP-REG-003, AP-REG-004, AP-REG-005, AP-MATCH-001, AP-MATCH-003, AP-MATCH-006
 
@@ -1070,7 +1076,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 부수 효과: `expires_at` 갱신, `created_at = now`, `version + 1`을 한 트랜잭션에 기록하고 커밋 이후 매칭을 다시 실행한다. 외부 호출 0회. **자동 연장은 존재하지 않는다**(AP-REG-006).
 
-오류: 404 `AGENT_NOT_FOUND`, 409 `AGENT_NOT_MUTABLE`, 409 `VERSION_CONFLICT`, 422 `VALIDATION_FAILED`, 400 `VERSION_REQUIRED`.
+오류: 403 `FORBIDDEN`(타인 소유), 404 `AGENT_NOT_FOUND`, 409 `AGENT_NOT_MUTABLE`, 409 `VERSION_CONFLICT`, 422 `VALIDATION_FAILED`, 400 `VERSION_REQUIRED`.
 
 - **요구사항**: AP-REG-003, AP-REG-004, AP-REG-005, AP-REG-006, AP-MATCH-001, AP-MATCH-003
 
@@ -1093,7 +1099,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 부수 효과: `status = CANCELLED`, `version + 1`. 외부 호출 0회, 알림 없음. **일시정지는 존재하지 않으므로** 잠시 멈추려면 취소하고 다시 등록한다. 새 에이전트는 새 `created_at`으로 우선순위를 받는다(AP-REG-006). `POST /api/automatic-purchases/{agentId}/pause` 같은 경로는 존재하지 않으므로 404다.
 
-오류: 404 `AGENT_NOT_FOUND`, 409 `AGENT_NOT_MUTABLE`, 409 `VERSION_CONFLICT`, 400 `VERSION_REQUIRED`.
+오류: 403 `FORBIDDEN`(타인 소유), 404 `AGENT_NOT_FOUND`, 409 `AGENT_NOT_MUTABLE`, 409 `VERSION_CONFLICT`, 400 `VERSION_REQUIRED`.
 
 - **요구사항**: AP-REG-005, AP-REG-006
 
@@ -1164,8 +1170,9 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | HTTP | `code` | 조건 |
 |---|---|---|
 | 400 | `IDEMPOTENCY_KEY_REQUIRED` | 멱등키 누락 |
-| 404 | `AGENT_NOT_FOUND` | 원본 부재·타인 소유 |
-| 404 | `PAYMENT_METHOD_NOT_FOUND` | 지정 결제수단 부재·타인 소유 |
+| 403 | `FORBIDDEN` | 타인 소유 원본 에이전트 또는 타인 소유 결제수단 |
+| 404 | `AGENT_NOT_FOUND` | 어느 사용자에게도 없는 원본 에이전트 |
+| 404 | `PAYMENT_METHOD_NOT_FOUND` | 어느 사용자에게도 없는 결제수단 |
 | 409 | `AGENT_NOT_RECREATABLE` | 원본 상태가 재생성 허용 목록에 없음 |
 | 409 | `PAYMENT_METHOD_INVALID` | 결제수단 상태 불가 |
 | 409 | `IDEMPOTENCY_KEY_REUSED` | 같은 키·다른 지문 |
@@ -1231,7 +1238,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 `AVAILABLE` 매물을 일반 카드 결제로 즉시 구매한다(수동구매).
 
 - **액터**: `USER`(구매자). 자신의 매물은 구매할 수 없다.
-- **소유 조건**: `listing.status = 'AVAILABLE' AND listing.seller_id <> :authUserId`. 판매자 자신의 호출은 `409 SELF_PURCHASE_FORBIDDEN`이다.
+- **소유 조건**: `listing.status = 'AVAILABLE' AND listing.deleted_at IS NULL AND listing.seller_id <> :authUserId`. 판매자 자신의 호출은 `409 SELF_PURCHASE_FORBIDDEN`이다. 비활성(소프트 삭제)된 매물은 `409 LISTING_NOT_AVAILABLE`이다.
 - **헤더**: `Authorization` 필수, `Idempotency-Key` 필수(스코프 `LISTING:5120`)
 - **`version`**: 요구하지 않는다. 가격 보호는 `expectedUnitPrice`로 한다(더치 매물의 단가는 시간의 함수이므로 `version`이 바뀌지 않아도 값이 달라진다).
 
@@ -1367,7 +1374,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 부수 효과: 수동구매와 동일한 3단계(선점 → `CARD_AUTHORIZE` 마커 후 1회 승인 → 결과 확정)를 수행하고, 추가로 성공 시 `price_offer.status = 'PAID'`를 같은 결과 트랜잭션에 기록한다. 단가는 `offered_price`이며 총액은 `offered_price × quantity + shippingFee`다.
 
-오류: 수동구매의 오류 집합에서 `PRICE_CHANGED`·`SELF_PURCHASE_FORBIDDEN`을 제외하고 `404 PRICE_OFFER_NOT_FOUND`, `409 PRICE_OFFER_NOT_PAYABLE`, `409 RESERVATION_EXPIRED`를 더한다.
+오류: 수동구매의 오류 집합에서 `PRICE_CHANGED`·`SELF_PURCHASE_FORBIDDEN`을 제외하고 `403 FORBIDDEN`(타인의 가격제안), `404 PRICE_OFFER_NOT_FOUND`(어느 사용자에게도 없음), `409 PRICE_OFFER_NOT_PAYABLE`, `409 RESERVATION_EXPIRED`를 더한다.
 
 - **요구사항**: AP-MATCH-001(예약 만료 트리거), AP-MATCH-008, AP-PAY-001, AP-PAY-005, AP-PAY-009, AP-PAY-010, AP-ORDER-001
 
@@ -1376,7 +1383,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 주문 상세를 조회한다. 자동구매·수동구매·제안가 결제 주문이 같은 표현을 쓴다.
 
 - **액터**: `USER`(구매자 또는 판매자), `ADMIN`
-- **소유 조건**: `order.buyer_id = :authUserId` 또는 `listing.seller_id = :authUserId`. `ADMIN`은 전체 조회가 가능하다. 그 외는 404 `ORDER_NOT_FOUND`다.
+- **소유 조건**: `order.buyer_id = :authUserId` 또는 `listing.seller_id = :authUserId`. `ADMIN`은 전체 조회가 가능하다. 그 외는 403 `FORBIDDEN`이고, 존재하지 않는 `orderId`는 404 `ORDER_NOT_FOUND`다.
 
 응답 `200 OK` (구매자 시점)
 
@@ -1423,7 +1430,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 - `unitPrice`는 `` `order`.price `` 컬럼의 API 표기다(§1.9).
 - 기관거래고유번호·내부 요청 ID·제공자 거래 식별자·정기결제 식별자는 어떤 역할에도 노출하지 않는다.
 
-오류: 404 `ORDER_NOT_FOUND`, 401.
+오류: 403 `FORBIDDEN`(당사자가 아님), 404 `ORDER_NOT_FOUND`, 401.
 
 - **요구사항**: AP-ORDER-001, AP-ORDER-003, AP-NOTIFY-003, AP-PAY-003
 
@@ -1432,7 +1439,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 결제 하나의 사용자 안전 상태를 조회한다.
 
 - **액터**: `USER`(결제 소유 구매자), `ADMIN`
-- **소유 조건**: `payment.buyer_id = :authUserId` 또는 `ADMIN`. 그 외는 404 `PAYMENT_NOT_FOUND`다.
+- **소유 조건**: `payment.buyer_id = :authUserId` 또는 `ADMIN`. 그 외는 403 `FORBIDDEN`이고, 존재하지 않는 `paymentId`는 404 `PAYMENT_NOT_FOUND`다.
 
 응답 `200 OK`
 
@@ -1468,7 +1475,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 **비노출**: `institution_tx_id`, `provider_request_id`, `provider_transaction_id`, `provider_request_started_at`, `provider_pay_date`, `history_count_snapshot`, `unknown_since`, `idempotency_key`, `request_fingerprint`, 제공자 원문 응답. 실패 사유도 제공자 코드가 아니라 사용자 행동 안내로만 표현한다(AP-NOTIFY-003).
 
-오류: 404 `PAYMENT_NOT_FOUND`, 401.
+오류: 403 `FORBIDDEN`(당사자가 아님), 404 `PAYMENT_NOT_FOUND`, 401.
 
 - **요구사항**: AP-PAY-005, AP-PAY-007, AP-NOTIFY-003, AP-ORDER-007
 
@@ -1477,7 +1484,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 판매자가 티켓 발송·전달을 표시한다. 이행 표시일 뿐 구매확정이 아니다.
 
 - **액터**: `USER`(판매자)
-- **소유 조건**: `listing.seller_id = :authUserId`. 구매자·제3자 호출은 404 `ORDER_NOT_FOUND`다.
+- **소유 조건**: `listing.seller_id = :authUserId`. 구매자·제3자 호출은 403 `FORBIDDEN`이고, 존재하지 않는 `orderId`는 404 `ORDER_NOT_FOUND`다.
 - **헤더**: `Authorization` 필수. 외부 호출·정산·환불 생성이 없으므로 `Idempotency-Key`는 요구하지 않는다.
 - **`version`**: 필수
 
@@ -1497,7 +1504,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 부수 효과: `status = TICKET_SENT`, `version + 1`. `settlement`을 만들지 않고 정산도 하지 않는다. 카드 승인금은 계속 논리적 에스크로다(AP-ORDER-001). `autoConfirmAt`은 바뀌지 않는다(AP-ORDER-003). 구매자 웹 알림 저장 후 커밋 이후 SMS 발송.
 
-오류: 404 `ORDER_NOT_FOUND`, 409 `ORDER_NOT_MUTABLE`, 409 `VERSION_CONFLICT`, 400 `VERSION_REQUIRED`.
+오류: 403 `FORBIDDEN`(판매자가 아님), 404 `ORDER_NOT_FOUND`, 409 `ORDER_NOT_MUTABLE`, 409 `VERSION_CONFLICT`, 400 `VERSION_REQUIRED`.
 
 - **요구사항**: AP-ORDER-001, AP-ORDER-003, AP-NOTIFY-001
 
@@ -1506,7 +1513,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 구매자가 구매확정한다. **`settlement`을 만드는 명령이므로 `version`과 `Idempotency-Key`를 모두 요구한다.**
 
 - **액터**: `USER`(구매자)
-- **소유 조건**: `order.buyer_id = :authUserId`. 그 외는 404 `ORDER_NOT_FOUND`다.
+- **소유 조건**: `order.buyer_id = :authUserId`. 그 외는 403 `FORBIDDEN`이고, 존재하지 않는 `orderId`는 404 `ORDER_NOT_FOUND`다.
 - **헤더**: `Authorization` 필수, `Idempotency-Key` 필수(스코프 `ORDER:9107`)
 - **`version`**: 필수
 
@@ -1548,7 +1555,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 멱등 동작: 같은 키·같은 지문의 재요청은 원 응답을 재생하며 두 번째 `settlement`을 만들지 않는다(`ux_settlement_order`가 마지막 방어선). 같은 키·다른 지문은 409 `IDEMPOTENCY_KEY_REUSED`다.
 
-오류: 404 `ORDER_NOT_FOUND`, 409 `ORDER_NOT_MUTABLE`, 409 `ORDER_DISPUTED`, 409 `VERSION_CONFLICT`, 409 `IDEMPOTENCY_KEY_REUSED`, 400 `VERSION_REQUIRED`, 400 `IDEMPOTENCY_KEY_REQUIRED`.
+오류: 403 `FORBIDDEN`(구매자가 아님), 404 `ORDER_NOT_FOUND`, 409 `ORDER_NOT_MUTABLE`, 409 `ORDER_DISPUTED`, 409 `VERSION_CONFLICT`, 409 `IDEMPOTENCY_KEY_REUSED`, 400 `VERSION_REQUIRED`, 400 `IDEMPOTENCY_KEY_REQUIRED`.
 
 - **요구사항**: AP-ORDER-001, AP-ORDER-002, AP-ORDER-004, AP-ORDER-008, AP-NOTIFY-001
 
@@ -1557,7 +1564,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 판매자가 티켓 전송 전에 주문을 취소한다. **`refund`를 만드는 명령이므로 `version`과 `Idempotency-Key`를 모두 요구한다.**
 
 - **액터**: `USER`(판매자)
-- **소유 조건**: `listing.seller_id = :authUserId`. **구매자에게는 이 경로가 없다.** 구매자가 호출하면 소유 조건 불일치로 404 `ORDER_NOT_FOUND`다. 결제 후 단순 변심 취소는 기능 자체가 존재하지 않는다(AP-ORDER-001).
+- **소유 조건**: `listing.seller_id = :authUserId`. **구매자에게는 이 경로가 없다.** 구매자가 호출하면 소유 조건 불일치로 403 `FORBIDDEN`이다. 결제 후 단순 변심 취소는 기능 자체가 존재하지 않는다(AP-ORDER-001).
 - **헤더**: `Authorization` 필수, `Idempotency-Key` 필수(스코프 `ORDER:9107`)
 - **`version`**: 필수
 
@@ -1600,7 +1607,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 5. 판매자 취소는 신뢰도 불이익 대상으로 기록한다. `trust_score` 계산은 리뷰·신뢰도 서비스의 책임이며 이 API는 어떤 벌금·보증금·추가 금전 공제도 하지 않는다.
 6. 구매자 알림을 저장하고 커밋 이후 SMS를 발송한다. 계좌 미연결이면 계좌 연결 안내 알림을 함께 저장한다.
 
-오류: 404 `ORDER_NOT_FOUND`, 409 `ORDER_NOT_CANCELLABLE`, 409 `VERSION_CONFLICT`, 409 `IDEMPOTENCY_KEY_REUSED`, 422 `VALIDATION_FAILED`(`reason` 누락), 400 `VERSION_REQUIRED`, 400 `IDEMPOTENCY_KEY_REQUIRED`.
+오류: 403 `FORBIDDEN`(판매자가 아님), 404 `ORDER_NOT_FOUND`, 409 `ORDER_NOT_CANCELLABLE`, 409 `VERSION_CONFLICT`, 409 `IDEMPOTENCY_KEY_REUSED`, 422 `VALIDATION_FAILED`(`reason` 누락), 400 `VERSION_REQUIRED`, 400 `IDEMPOTENCY_KEY_REQUIRED`.
 
 - **요구사항**: AP-ORDER-005, AP-ORDER-007, AP-ORDER-008, AP-NOTIFY-001, AP-ORDER-001(구매자 변심 취소 부재)
 
@@ -1609,16 +1616,18 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 구매자가 자동확정 전에 분쟁을 제기한다.
 
 - **액터**: `USER`(구매자)
-- **소유 조건**: `order.buyer_id = :authUserId`. 그 외는 404 `ORDER_NOT_FOUND`다.
+- **소유 조건**: `order.buyer_id = :authUserId`. 그 외는 403 `FORBIDDEN`이고, 존재하지 않는 `orderId`는 404 `ORDER_NOT_FOUND`다.
 - **헤더**: `Authorization` 필수. `Content-Type: multipart/form-data`. 외부 호출·정산·환불 생성이 없으므로 `Idempotency-Key`는 요구하지 않는다.
 - **`version`**: 필수(주문 상태를 `DISPUTED`로 바꾼다)
 
 요청(`multipart/form-data`)
 
-| 파트 | 필수 | 검증 |
-|---|---|---|
-| `payload`(JSON) | Y | 아래 스키마 |
-| `evidence`(파일, 반복) | N | 분쟁당 최대 3장, 장당 5MB, `image/jpeg`·`image/png`만 |
+| 파트 이름 | 반복 | 필수 | 검증 |
+|---|---|---|---|
+| `payload`(JSON) | 1회 | Y | 아래 스키마 |
+| `evidence`(파일) | 최대 4회 | N | 이미지와 영상이 같은 파트 이름을 공유하고 서버가 **실제 MIME**으로 분류한다. 이미지 최대 3장·장당 5MB(`image/jpeg`·`image/png`), 영상 최대 1개·20MB·재생 30초(`video/mp4`) |
+
+검증 순서와 위반 코드는 `docs/api/order-api.md` §5(분쟁 접수의 요청 모양·검증표)가 정본이며 여기서 다시 쓰지 않는다. 확장자가 아니라 실제 MIME으로 판정하고, 하나라도 걸리면 어떤 파일도 디스크에 쓰지 않는다.
 
 ```json
 {
@@ -1642,20 +1651,30 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
   "version": 0,
   "evidence": [
     { "id": 301, "originalName": "seat-a.jpg", "mimeType": "image/jpeg", "size": 1843200 },
-    { "id": 302, "originalName": "seat-b.png", "mimeType": "image/png", "size": 2201044 }
+    { "id": 302, "originalName": "seat-b.png", "mimeType": "image/png", "size": 2201044 },
+    { "id": 304, "originalName": "entrance.mp4", "mimeType": "video/mp4", "size": 18874368 }
   ],
   "order": { "id": 9107, "status": "DISPUTED", "version": 1 },
   "createdAt": "2026-08-29T10:12:00+09:00"
 }
 ```
 
-파일 경로는 노출하지 않는다. 증빙은 별도 다운로드 경로로만 제공하며 그 경로는 자동구매 범위 밖이다.
+파일 경로는 노출하지 않는다. 증빙 파일은 `GET /api/disputes/{disputeId}/evidence/{evidenceId}`로만 내려받으며, 그 엔드포인트는 `docs/api/order-api.md` §4가 정본이다.
 
 상태·version 선행조건
 
-- `order.status ∈ {PAID, TICKET_SENT}`여야 한다. 그 외는 409 `ORDER_NOT_MUTABLE`이다.
-- 자동확정 시각(`sessionStartsAt + 24h`)을 지났으면 409 `AUTO_CONFIRM_PASSED`다. 자동확정 후에는 에스크로 분쟁·환불을 허용하지 않는다(AP-ORDER-003).
-- 같은 주문에 `OPEN` 분쟁이 있으면 409 `DISPUTE_ALREADY_OPEN`이다(주문당 `OPEN` 분쟁 하나).
+- `order.status ∈ {PAID, TICKET_SENT, CONFIRMED}`여야 한다. 그 외(`DISPUTED`, `REFUND_PENDING`, `CANCELLED`, `REFUNDED`)는 409 `ORDER_NOT_MUTABLE`이다.
+
+| 주문 상태 | 접수 가능 | 추가 조건 |
+|---|---|---|
+| `PAID`, `TICKET_SENT` | 가능 | 공연 시작 +24시간 전 |
+| `CONFIRMED` | 조건부 가능 | 공연 시작 +24시간이 아직 지나지 않았고 **그리고** 그 주문의 `settlement` 외부 이체가 아직 실행되지 않았을 것 |
+| `DISPUTED`, `REFUND_PENDING`, `CANCELLED`, `REFUNDED` | 불가 | — |
+
+- `CONFIRMED`를 받는 여덟 번째 화살표는 `ESCROW-STATE-006`이 확정했고, 정산 이체를 공연 시작 +24시간까지 미루는 `ESCROW-STATE-009`가 그 창을 실제로 열어 준다. 정본 서술은 `docs/api/order-api.md` §6.3이다.
+- 공연 시작 +24시간(`sessionStartsAt + 24h`)을 지났으면 상태와 무관하게 409 `AUTO_CONFIRM_PASSED`다. 없는 기능(404)이 아니라 시한이 지난 상태 충돌이다(AP-ORDER-003, `ESCROW-DISPUTE-005`).
+- `CONFIRMED` 주문의 `settlement` 외부 이체가 이미 실행되었으면 409 `SETTLEMENT_ALREADY_TRANSFERRED`다. 판매자에게 나간 돈을 되찾을 수단이 없다.
+- 같은 주문에 `OPEN` 분쟁이 있으면 409 `DISPUTE_ALREADY_OPEN`, `RESOLVED` 분쟁이 있으면 409 `DISPUTE_ALREADY_RESOLVED`다. 주문당 분쟁은 이력을 통틀어 하나이며 심사 결과를 뒤집는 경로를 만들지 않는다(`ESCROW-DISPUTE-004`).
 - `version` 불일치는 409 `VERSION_CONFLICT`다.
 
 동결된 연석 규칙 검증 (`reason = FALSE_ADJACENCY`)
@@ -1667,19 +1686,19 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 부수 효과
 
 1. 한 트랜잭션에서 `dispute`(`status = OPEN`, `version = 0`), `dispute_evidence` 행들, `order DISPUTED`(`version + 1`)를 기록한다.
-2. **자동확정 스케줄러와 정산을 중단한다.** `DISPUTED` 주문은 자동확정 후보에서 제외되고 `settlement`을 만들지 않는다(AP-ORDER-003).
+2. **자동확정 스케줄러와 정산을 중단한다.** `DISPUTED` 주문은 자동확정 후보에서 제외되고 `settlement`을 만들지 않는다(AP-ORDER-003). `CONFIRMED`에서 접수된 경우 이미 만들어진 `settlement` 행은 삭제하지 않고 이체만 보류한다(`ESCROW-STATE-006`).
 3. 구매자·판매자·관리자 알림을 저장하고 커밋 이후 SMS를 발송한다.
 4. 외부 호출 0회.
 
-오류: 404 `ORDER_NOT_FOUND`, 409 `ORDER_NOT_MUTABLE`, 409 `AUTO_CONFIRM_PASSED`, 409 `DISPUTE_ALREADY_OPEN`, 409 `VERSION_CONFLICT`, 422 `ADJACENCY_NOT_APPLICABLE`, 422 `ADJACENCY_NOT_ATTESTED`, 422 `EVIDENCE_TOO_MANY`, 422 `EVIDENCE_TOO_LARGE`, 422 `EVIDENCE_TYPE_NOT_ALLOWED`, 422 `VALIDATION_FAILED`, 400 `VERSION_REQUIRED`.
+오류: 403 `FORBIDDEN`(구매자가 아님), 404 `ORDER_NOT_FOUND`, 409 `ORDER_NOT_MUTABLE`, 409 `AUTO_CONFIRM_PASSED`, 409 `DISPUTE_ALREADY_OPEN`, 409 `DISPUTE_ALREADY_RESOLVED`, 409 `SETTLEMENT_ALREADY_TRANSFERRED`, 409 `VERSION_CONFLICT`, 422 `ADJACENCY_NOT_APPLICABLE`, 422 `ADJACENCY_NOT_ATTESTED`, 422 `EVIDENCE_TOO_MANY`, 422 `EVIDENCE_TOO_LARGE`, 422 `EVIDENCE_TYPE_NOT_ALLOWED`, 422 `VIDEO_TOO_MANY`, 422 `VIDEO_TOO_LONG`, 422 `VALIDATION_FAILED`, 400 `VERSION_REQUIRED`.
 
-- **요구사항**: AP-ORDER-006, AP-ORDER-003, AP-MATCH-005(연석 규칙), AP-NOTIFY-001
+- **요구사항**: AP-ORDER-006, AP-ORDER-003, AP-MATCH-005(연석 규칙), AP-NOTIFY-001, `ESCROW-STATE-006`·`ESCROW-STATE-009`·`ESCROW-DISPUTE-003`·`ESCROW-DISPUTE-004`(허용 상태 확장·영상 증빙)
 
 ---
 
 ## 5. 관리자 API
 
-`ADMIN` 역할만 접근한다. `USER` 토큰의 호출은 `403 FORBIDDEN`이다(소유 조건이 아니라 역할 문제이므로 404가 아니다).
+`ADMIN` 역할만 접근한다. `USER` 토큰의 호출은 `403 FORBIDDEN`이다(역할 불일치). 이 절의 404는 `ADMIN`에게도 존재하지 않는 식별자에만 쓴다.
 
 관리자 대사는 **정상 성공 전이 또는 정상 실패 전이로만** `REVIEW_REQUIRED`를 해소한다. 관리자 전용 상태를 새로 만들지 않고, 어떤 대사도 새 승인·새 이체를 발행하지 않는다(AP-REC-001·AP-ORDER-008). 대사 근거 조회는 `HISTORY_LOOKUP` 자식 작업으로만 수행한다.
 
@@ -2075,7 +2094,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | 서버 재시작 복구 | 부팅 후 | 마커 없는 `REQUESTED`는 마커 생성 후 승인 1회, 마커 있는 건은 조회만. 중복 결제 0건 | AP-REC-002 |
 | 승인 후 확정 실패 복구 | 확정 실패 감지 시 | 주문 완성을 먼저 재시도하고, 끝내 불가하면 `refund(order_id NULL, cause = APPROVAL_COMPENSATION)`로 보상 이체 후 매물 재공개 | AP-PAY-008 |
 | 자동 구매확정 | `ix_order_autoconfirm` 스캔, `session.starts_at + 24h` | `PAID`·`TICKET_SENT`를 `CONFIRMED`로 전이하고 같은 트랜잭션에서 `settlement REQUESTED` 생성. `DISPUTED`는 제외 | AP-ORDER-003, AP-ORDER-002 |
-| 정산 이체 실행·복구 | 정산 생성 커밋 이후, 그리고 `ix_settlement_recovery` 스캔 | 마커 커밋 후 DB 트랜잭션 밖에서 이체 1회. `UNKNOWN`은 거래 내역 요약 조회로만 대사하고 두 번째 이체를 발행하지 않으며 판별 불가 시 `REVIEW_REQUIRED` | AP-ORDER-004, AP-ORDER-008 |
+| 정산 이체 실행·복구 | **공연 시작 +24시간이 지난 뒤**(`ESCROW-STATE-009`), 그리고 `ix_settlement_recovery` 스캔 | 정산 생성 커밋만으로 이체하지 않는다. 공연 시작 +24시간이 지났고 그 주문에 `OPEN` 분쟁이 없을 때에만 집어 간다 — 그 시각 전까지는 `CONFIRMED` 주문도 분쟁을 받을 수 있기 때문이다(`ESCROW-STATE-006`). 조건을 만족하면 마커 커밋 후 DB 트랜잭션 밖에서 이체 1회. `UNKNOWN`은 거래 내역 요약 조회로만 대사하고 두 번째 이체를 발행하지 않으며 판별 불가 시 `REVIEW_REQUIRED` | AP-ORDER-004, AP-ORDER-008 |
 | 환불 이체 실행·복구 | 환불 생성 커밋 이후, 그리고 `ix_refund_recovery` 스캔 | 동일 규칙. 카드 취소는 호출하지 않는다 | AP-ORDER-007, AP-ORDER-008 |
 | 보류 이체 해소 | 계좌 인증 완료 커밋 이후 | `linked_account_id`가 NULL로 보류된 `settlement`·`refund`에 계좌를 바인딩하고 이체 실행 | AP-ORDER-007, AP-ORDER-004 |
 | 실패 이체 재시도(상대 계좌측 원인) | 계좌 수정·재연결 이후 | 원 실패 작업을 부모로 하는 **새 `PREPARED` `ACCOUNT_TRANSFER`** 와 새 기관거래고유번호로만 재시도. 원 작업 재전송 0회 | AP-ORDER-008 |
@@ -2145,7 +2164,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 - 스케줄러 전용 요구사항(AP-MATCH-002·004·009, AP-PAY-006, AP-REC-002·003, AP-NOTIFY-002)은 `내부`로만 표기된다.
 - AP-PAY-002는 마커·직렬화 자체는 내부지만, 엔드포인트 3(카드 교체)이 `REQUESTED`/`UNKNOWN` 결제 존재 시 `409 PAYMENT_IN_PROGRESS`로 직렬화 불변식을 지키므로 사용자 엔드포인트를 하나 갖는다.
-- AP-MATCH-007의 엔드포인트 14는 **`quantity` 파라미터의 부재**로, AP-ORDER-001의 엔드포인트 22는 **구매자 변심 취소 경로의 부재(구매자 호출은 404)** 로 요구사항을 구현한다. 기능의 부재도 계약이다.
+- AP-MATCH-007의 엔드포인트 14는 **`quantity` 파라미터의 부재**로, AP-ORDER-001의 엔드포인트 22는 **구매자 변심 취소 경로의 부재(구매자 호출은 403)** 로 요구사항을 구현한다. 기능의 부재도 계약이다.
 - `AP-TEST-*`는 검증 요구사항이므로 엔드포인트를 갖지 않는다.
 
 ### 6.4 외부 호출 · `financial_operation` 매핑

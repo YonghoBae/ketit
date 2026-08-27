@@ -5,6 +5,8 @@
 > 요구사항: `docs/requirements/automatic-purchase-requirements.md` (동결된 45개 `AP-*` ID)
 > 작성일: 2026-08-26 · 상태: 동결(freeze). 이 문서의 엔터티·컬럼·제약 이름은 API 명세와 시퀀스 다이어그램이 참조하는 유일한 정본이다.
 
+**이 문서는 파일 이름이 자동구매를 가리키지만 GETIT 플랫폼 스키마 전체의 단일 정본이다.** 계정·공연 카탈로그·매물·검색·채팅·주문 API 명세가 선언한 컬럼과 테이블도 여기에 합쳐 두며, 각 영역 문서는 이 문서를 참조할 뿐 자기 스키마를 따로 정의하지 않는다.
+
 ## 0. 표기 규약
 
 - 식별자는 영문 `snake_case`, 설명은 한국어다.
@@ -13,7 +15,7 @@
 - 시각은 모두 `DATETIME(6)`이며 정규화된 UTC를 저장한다. API는 ISO-8601 `+09:00`으로 변환해 노출하고 변환 기준은 `Asia/Seoul`이다.
 - 금액은 음이 아닌 정수 KRW이며 `INT`다. 신뢰점수는 `DECIMAL(3,2)`(0.00–5.00)다.
 - `order`와 `idempotency_record.key`는 MySQL 예약어이므로 **모든 SQL에서 백틱으로 감싼다**(`` `order` ``, `` `key` ``).
-- API로 변경되는 리소스에는 정수 `version`을 둔다. 대상은 `listing`, `agent`, `payment_method`, `order`, `dispute`다. 새 행은 `version = 0`으로 시작하고 성공한 변경마다 1 증가한다. `payment`·`settlement`·`refund`·`financial_operation`은 사용자가 직접 상태를 바꾸는 리소스가 아니라 서버·스케줄러가 결과를 기록하는 리소스이므로 `version`을 두지 않고, 이들을 만드는 명령은 `Idempotency-Key`로 보호한다.
+- API로 변경되는 리소스에는 정수 `version`을 둔다. 대상은 `listing`, `agent`, `payment_method`, `order`, `dispute`, 그리고 `user`(닉네임 변경, §3.1)다. 새 행은 `version = 0`으로 시작하고 성공한 변경마다 1 증가한다. `payment`·`settlement`·`refund`·`financial_operation`은 사용자가 직접 상태를 바꾸는 리소스가 아니라 서버·스케줄러가 결과를 기록하는 리소스이므로 `version`을 두지 않고, 이들을 만드는 명령은 `Idempotency-Key`로 보호한다.
 - API 노출 열의 값은 `공개`(목록·상세 응답), `본인`(소유자 또는 거래 상대만), `ADMIN`(대사·분쟁 판정 엔드포인트만), `비노출`(어떤 사용자 응답에도 나가지 않음)이다.
 - 다중 선택 조건은 JSON 배열이며 **SQL NULL을 쓰지 않는다**. `[]`는 제한 없음, 비어 있지 않은 배열은 그중 하나 일치다.
 
@@ -42,8 +44,14 @@
 | `dispute_evidence` | 분쟁 증빙 파일 메타데이터 | 구매자 | **공유 경계.** 파일은 앱 서버 로컬 디스크, DB에는 경로·원본명·MIME·크기만 남는다 |
 | `seller_violation` | 확정된 허위 연석 위반 이력 | 관리자 판정 트랜잭션 | 누적 횟수(`sequence_no`)가 `user.seller_status` 제재 단계를 결정한다 |
 | `idempotency_record` | HTTP 멱등키 범위와 재생용 원 응답 | API 필터 | 금융 변경 API의 재요청을 원 응답 재생 또는 409로 확정한다 |
+| `phone_verification` | 휴대전화 인증 코드 해시·만료·시도 횟수 | 계정 서비스 | `account-api.md` §1.7이 선언. 자동구매는 `user.phone_number`의 인증 여부만 소비한다 |
+| `performance_sync_run` | KOPIS 주간 적재 실행 1회의 통계와 실패 목록 | 적재 배치 | `performance-catalog-api.md` §1.3이 선언. 자동구매 경로에서 읽지 않는다 |
+| `chat_room` | 매물 × 구매자 하나의 대화방 | 구매자·판매자 | 공유 계약 §3이 선언. `price_offer.room_id`가 논리 참조하고 주문 생성 트랜잭션이 `order_id`를 채운다 |
+| `chat_message` | 방 안의 텍스트·이미지 메시지 1건 | 발신 참여자 | 공유 계약 §3이 선언. 수정·삭제가 없어 `version`·`updated_at`이 없다 |
+| `chat_message_image` | 이미지 메시지의 파일 메타데이터 | 발신 참여자 | 공유 계약 §3이 선언. 파일은 앱 서버 로컬 디스크, DB에는 경로·원본명·MIME·크기만 남는다 |
+| `review` | 구매확정 주문에 대한 구매자의 판매자 평가 1건 | 구매자 | 공유 계약 §3이 선언. `user.trust_score`가 이 테이블의 평균 캐시다 |
 
-범위 밖 엔터티: `chat_room`, `chat_message`, `chat_message_image`, `review`. 설계 §10·§13에 정의되어 있고 자동구매는 `price_offer.room_id`(논리 참조)와 `user.trust_score`(리뷰 평균의 캐시)로만 접한다.
+위 표의 마지막 일곱 엔터티(`phone_verification`, `performance_sync_run`, `chat_room`, `chat_message`, `chat_message_image`, `review`)는 **자동구매 흐름 밖**이며 각각 계정·공연 카탈로그·채팅·리뷰 영역이 소유한다. 자동구매는 이 중 `price_offer.room_id`(논리 참조)와 `user.trust_score`(리뷰 평균의 캐시)로만 접한다. 스키마 정본을 한 곳에 두기 위해 카탈로그·다이어그램·컬럼 카탈로그에 함께 싣는다.
 
 `financial_operation`은 `owner_type`·`owner_id`로 다섯 소유 엔터티(`payment_method`, `linked_account`, `payment`, `settlement`, `refund`)를 가리키는 다형 참조이므로 DB FK를 두지 않는다. 정합성은 애플리케이션이 `owner_type`별 저장소를 통해 보장한다.
 
@@ -85,14 +93,27 @@ erDiagram
   USER ||--o{ IDEMPOTENCY_RECORD : scopes
   IDEMPOTENCY_RECORD ||--o{ PAYMENT : guards
   FINANCIAL_OPERATION ||--o{ FINANCIAL_OPERATION : parents
+  USER ||--o{ PHONE_VERIFICATION : requests
+  LISTING ||--o{ CHAT_ROOM : hosts
+  USER ||--o{ CHAT_ROOM : chats
+  ORDER ||--o| CHAT_ROOM : binds
+  CHAT_ROOM ||--o{ CHAT_MESSAGE : carries
+  USER ||--o{ CHAT_MESSAGE : sends
+  CHAT_MESSAGE ||--o{ CHAT_MESSAGE_IMAGE : attaches
+  ORDER ||--o| REVIEW : rates
+  USER ||--o{ REVIEW : writes
 
   USER {
     bigint id PK
+    varchar email UK
+    varchar password_hash
     varchar nickname UK
-    varchar phone_number
-    decimal trust_score
+    varchar phone_number "NULL 허용"
+    datetime phone_verified_at
+    decimal trust_score "리뷰 없으면 NULL"
     varchar seller_status "ACTIVE|TEMPORARILY_SUSPENDED|PERMANENTLY_SUSPENDED"
     datetime sell_suspended_until "임시 정지만"
+    int version
     datetime created_at
     datetime updated_at
   }
@@ -107,6 +128,7 @@ erDiagram
     date starts_on
     date ends_on
     json seat_grade_prices "pcseguidance 파싱 결과"
+    boolean seat_grade_parsed "파싱 성공 여부"
     datetime last_synced_at
     datetime created_at
     datetime updated_at
@@ -168,6 +190,7 @@ erDiagram
     varchar status "AVAILABLE|RESERVED|PAYMENT_PENDING|SUSPENDED_BY_POLICY|SOLD"
     bigint reserved_buyer_id FK
     datetime reserved_until
+    datetime deleted_at "소프트 삭제(비활성)"
     int version
     datetime created_at
     datetime updated_at
@@ -363,6 +386,71 @@ erDiagram
     json response_body
     datetime created_at
   }
+
+  PHONE_VERIFICATION {
+    bigint id PK
+    bigint user_id FK
+    varchar phone_number
+    varchar code_hash
+    datetime expires_at
+    int attempt_count
+    datetime consumed_at
+    datetime created_at
+  }
+
+  PERFORMANCE_SYNC_RUN {
+    bigint id PK
+    datetime started_at
+    datetime finished_at
+    int attempted_count
+    int created_count
+    int updated_count
+    int skipped_count
+    boolean budget_exhausted
+    json failures
+    datetime created_at
+  }
+
+  CHAT_ROOM {
+    bigint id PK
+    bigint listing_id FK
+    bigint buyer_id FK
+    bigint order_id FK
+    bigint seller_last_read_message_id
+    bigint buyer_last_read_message_id
+    boolean read_only
+    datetime created_at
+    datetime updated_at
+  }
+
+  CHAT_MESSAGE {
+    bigint id PK
+    bigint room_id FK
+    bigint sender_id FK
+    varchar type "TEXT|IMAGE"
+    varchar text
+    datetime created_at
+  }
+
+  CHAT_MESSAGE_IMAGE {
+    bigint id PK
+    bigint message_id FK
+    varchar file_path
+    varchar original_name
+    varchar mime_type
+    int size
+    datetime created_at
+  }
+
+  REVIEW {
+    bigint id PK
+    bigint order_id FK,UK
+    bigint reviewer_id FK
+    bigint seller_id FK
+    int score
+    varchar comment
+    datetime created_at
+  }
 ```
 
 다이어그램의 타입은 도형 제약 때문에 길이를 생략한 요약이다. **정확한 타입·길이·NULL 여부는 §3의 컬럼 카탈로그가 정본이다.** `FINANCIAL_OPERATION`이 소유 엔터티로 향하는 다형 참조는 FK가 없어 다이어그램에 선으로 표현하지 않는다(§1 마지막 문단). 반면 `IDEMPOTENCY_RECORD ||--o{ PAYMENT`는 **FK 없는 논리 참조를 표기용으로 남긴 관계선**이다(`payment.idempotency_key` → `idempotency_record.id`, §4.4). 두 경우의 차이는 표기 규칙 하나다. 대상이 한 엔터티로 고정된 논리 참조는 선으로 그리고, 소유 타입이 런타임에 갈리는 다형 참조는 그리지 않는다.
@@ -376,15 +464,19 @@ erDiagram
 | 컬럼 | MySQL 타입 | NULL/기본값 | PK/FK | 유니크/인덱스 | API 노출 | 설명 |
 |---|---|---|---|---|---|---|
 | `id` | `BIGINT` | NOT NULL, AI | PK | — | 공개 | 회원 식별자 |
+| `email` | `VARCHAR(120)` | NOT NULL | — | `ux_user_email` | 본인 | 로그인 식별자. 계정마다 유일하다(`ACC-AUTH-001`·`ACC-AUTH-003`) |
+| `password_hash` | `VARCHAR(100)` | NOT NULL | — | — | 비노출 | 솔트를 포함한 단방향 해시. 원문과 해시 모두 어떤 응답에도 나가지 않는다(`ACC-AUTH-002`) |
 | `nickname` | `VARCHAR(30)` | NOT NULL | — | `ux_user_nickname` | 공개 | 표시 이름 |
-| `phone_number` | `VARCHAR(20)` | NOT NULL | — | — | 본인 | 인증된 휴대전화번호. SMS 보조 알림 수신처(AP-NOTIFY-001) |
-| `trust_score` | `DECIMAL(3,2)` | NOT NULL, DEFAULT 0.00 | — | — | 공개 | 리뷰 평균의 캐시(0.00–5.00). `min_seller_trust_score` 비교 대상. 제재로 직접 차감하지 않는다(AP-ORDER-006) |
+| `phone_number` | `VARCHAR(20)` | NULL | — | — | 본인 | 휴대전화번호. SMS 보조 알림 수신처(AP-NOTIFY-001). **가입 시 인증을 요구하지 않으므로 NULL을 허용한다**(`ACC-AUTH-001`) |
+| `phone_verified_at` | `DATETIME(6)` | NULL | — | `ux_user_phone_verified (phone_number)`는 이 값이 non-null인 행에만 적용되는 **애플리케이션 유일성** | 본인 | 휴대전화 인증 성공 시각. 인증된 번호는 계정 하나에만 속한다(`ACC-PHONE-001`·`ACC-PHONE-003`) |
+| `trust_score` | `DECIMAL(3,2)` | NULL, DEFAULT NULL | — | — | 공개 | 리뷰 평균의 캐시(0.00–5.00). **리뷰가 하나도 없으면 NULL이다** — 0.00으로 초기화하면 신규 판매자가 최저 평점으로 보이고 `min_seller_trust_score` 비교가 오염된다(`ACC-PROF-001`·`ACC-REV-006`). `min_seller_trust_score`를 요구한 에이전트는 NULL 판매자를 불일치로 본다. 제재로 직접 차감하지 않는다(AP-ORDER-006) |
 | `seller_status` | `VARCHAR(30)` | NOT NULL, DEFAULT `'ACTIVE'` | — | — | 공개 | `ACTIVE`·`TEMPORARILY_SUSPENDED`·`PERMANENTLY_SUSPENDED` |
 | `sell_suspended_until` | `DATETIME(6)` | NULL | — | `ix_user_suspension (seller_status, sell_suspended_until)` | 본인 | 임시 정지의 종료 시각. 영구 정지와 정상 상태는 NULL |
+| `version` | `INT` | NOT NULL, DEFAULT 0 | — | — | 본인 | 변경 동시성 토큰. 닉네임 변경이 사용자 변경 경로가 되면서 필요해졌다(`ACC-PROF-002`). `seller_status`·`sell_suspended_until`을 바꾸는 제재 판정·만료 스케줄러는 이 토큰을 요구하지도 증가시키지도 않는다 |
 | `created_at` | `DATETIME(6)` | NOT NULL | — | — | 비노출 | 가입 시각 |
 | `updated_at` | `DATETIME(6)` | NOT NULL | — | — | 비노출 | 갱신 시각 |
 
-로그인 자격증명 컬럼은 인증 영역이며 자동구매 범위 밖이다. `user`는 소유자가 상태를 직접 바꾸는 리소스가 아니므로 `version`을 두지 않는다(`seller_status`는 관리자 판정 트랜잭션과 정지 만료 스케줄러만 바꾼다).
+로그인 자격증명(`email`·`password_hash`)은 계정 영역이 소유하며 `account-api.md` §1.7이 근거다. `user`에 `version`을 둔 것도 같은 문서의 선언이며, 자동구매 경로는 이 토큰을 읽지도 쓰지도 않는다(`seller_status`는 관리자 판정 트랜잭션과 정지 만료 스케줄러만 바꾼다).
 
 ### 3.2 `performance`
 
@@ -398,6 +490,7 @@ erDiagram
 | `poster_url` | `VARCHAR(512)` | NULL | — | — | 공개 | 포스터 URL |
 | `starts_on` | `DATE` | NOT NULL | — | — | 공개 | 공연 시작일 |
 | `ends_on` | `DATE` | NOT NULL | — | — | 공개 | 공연 종료일 |
+| `seat_grade_parsed` | `BOOLEAN` | NOT NULL, DEFAULT FALSE | — | — | 공개 | `pcseguidance` 파싱 성공 여부. TRUE면 `seat_grade_prices`에 쌍이 1개 이상, FALSE면 정확히 `{}`이며 두 값은 항상 같은 트랜잭션에서 함께 갱신한다. 적재가 안 된 공연과 적재는 됐으나 파싱에 실패한 공연을 구분하기 위한 명시적 불리언이다(`PERF-PRICE-003`) |
 | `seat_grade_prices` | `JSON` | NOT NULL, DEFAULT (`'{}'`) | — | — | 공개 | `pcseguidance` 파싱 결과인 `{등급: 장당 정가}` 맵. 매물 등록 시 `face_value` 자동 입력에 쓰고 파싱 실패면 `{}`로 두어 판매자 직접 입력을 받는다(설계 §4) |
 | `last_synced_at` | `DATETIME(6)` | NULL | — | — | 비노출 | 마지막 KOPIS 적재 시각 |
 | `created_at` | `DATETIME(6)` | NOT NULL | — | — | 비노출 | 생성 시각 |
@@ -472,11 +565,12 @@ erDiagram
 | `status` | `VARCHAR(30)` | NOT NULL, DEFAULT `'AVAILABLE'` | — | `ix_listing_recovery`, `ix_listing_match` | 공개 | `AVAILABLE`·`RESERVED`·`PAYMENT_PENDING`·`SUSPENDED_BY_POLICY`·`SOLD` |
 | `reserved_buyer_id` | `BIGINT` | NULL | FK → `user.id` | — | 본인 | 가격제안 수락으로 10분 예약된 구매자 |
 | `reserved_until` | `DATETIME(6)` | NULL | — | `ix_listing_reservation (status, reserved_until)` | 본인 | 예약 만료 시각. 만료 스케줄러가 `AVAILABLE`로 복귀시키고 매칭을 재실행한다 |
+| `deleted_at` | `DATETIME(6)` | NULL, DEFAULT NULL | — | `ix_listing_match`, `ix_listing_recovery` | 공개 | **소프트 삭제(비활성) 시각.** 판매자의 `DELETE /api/listings/{listingId}`와 회차 경과 비활성 스케줄러가 이 컬럼에 시각을 쓴다. `listing.status`는 비활성 직전 값 그대로 남는다 — `SUSPENDED_BY_POLICY`는 "정책 위반으로 정지됨"을 뜻하므로 판매자가 스스로 내린 매물과 회차가 지난 매물에 쓰지 않는다(`LIST-STATE-003`·`LIST-STATE-008`). **모든 읽기 경로가 `deleted_at IS NULL`을 함께 확인한다** — 검색 결과와 옵션 집계(`SRCH-FLT-006`), 매물 상세, 매칭 후보 선별(`AP-MATCH-004`), 수동 구매(`ESCROW-BUY-001`)다. 판매자 본인 목록(`GET /api/listings/mine`)만 예외로 보여 준다. `POST /api/listings/{listingId}/reactivate`가 NULL로 되돌리는 유일한 경로다 |
 | `version` | `INT` | NOT NULL, DEFAULT 0 | — | — | 공개 | 변경 동시성 토큰 |
 | `created_at` | `DATETIME(6)` | NOT NULL | — | `ix_listing_recovery` | 공개 | 등록 시각. 에이전트·복구 스캔 매칭의 매물 우선순위 축(AP-MATCH-003) |
 | `updated_at` | `DATETIME(6)` | NOT NULL | — | — | 비노출 | 갱신 시각 |
 
-`entry_no`를 JSON 배열로 둔 근거: 설계 §6·§7.1은 스탠딩에 **매수만큼의 입장번호**를 요구하고, 같은 절은 "`row_no`와 `entry_no`는 별도 컬럼"이라며 좌석유형에 따라 한 컬럼의 의미가 바뀌는 설계를 금지한다. 따라서 `seat_numbers`는 지정석 좌석번호 전용, `entry_no`는 스탠딩 입장번호 전용으로 분리한다. `max_front_number`는 `RESERVED`에서 `seat_numbers`, `STANDING`에서 `entry_no`의 최솟값과 비교한다(AP-MATCH-005).
+`entry_no`를 JSON 배열로 둔 근거: 설계 §6·§7.1은 스탠딩에 **매수만큼의 입장번호**를 요구하고, 같은 절은 "`row_no`와 `entry_no`는 별도 컬럼"이라며 좌석유형에 따라 한 컬럼의 의미가 바뀌는 설계를 금지한다. 따라서 `seat_numbers`는 지정석 좌석번호 전용, `entry_no`는 스탠딩 입장번호 전용으로 분리한다. `max_front_number`는 `RESERVED`에서 `seat_numbers`, `STANDING`에서 `entry_no`의 **모든 번호**와 비교한다. 배열의 번호가 하나라도 상한을 넘으면 불일치이며, 최솟값만 보지 않는다(AP-MATCH-005, `SRCH-FLT-007`).
 
 ### 3.7 `listing_dutch`
 
@@ -692,11 +786,11 @@ SMS 발송 결과는 저장하지 않는다. SMS는 보조 알림이고 거래 �
 | 컬럼 | MySQL 타입 | NULL/기본값 | PK/FK | 유니크/인덱스 | API 노출 | 설명 |
 |---|---|---|---|---|---|---|
 | `id` | `BIGINT` | NOT NULL, AI | PK | — | 본인 | 증빙 식별자 |
-| `dispute_id` | `BIGINT` | NOT NULL | FK → `dispute.id` | `ix_dispute_evidence_dispute (dispute_id)` | 본인 | 소속 분쟁. 분쟁당 최대 3장이며 애플리케이션이 검증한다 |
+| `dispute_id` | `BIGINT` | NOT NULL | FK → `dispute.id` | `ix_dispute_evidence_dispute (dispute_id)` | 본인 | 소속 분쟁. 분쟁당 이미지 최대 3장 + 영상 최대 1개이며 애플리케이션이 검증한다 |
 | `file_path` | `VARCHAR(512)` | NOT NULL | — | — | 비노출 | 앱 서버 로컬 디스크 경로. 사용자에게는 다운로드 엔드포인트로만 제공한다 |
 | `original_name` | `VARCHAR(255)` | NOT NULL | — | — | 본인 | 업로드 원본 파일명 |
-| `mime_type` | `VARCHAR(100)` | NOT NULL | — | — | 본인 | JPEG·PNG만 허용 |
-| `size` | `INT` | NOT NULL | — | — | 본인 | 바이트 크기. 장당 5MB 이하 |
+| `mime_type` | `VARCHAR(100)` | NOT NULL | — | — | 본인 | `image/jpeg`·`image/png`·`video/mp4`만 허용한다. 확장자가 아니라 실제 MIME으로 판정하며, 영상과 이미지는 같은 테이블에서 이 값으로만 구분한다(새 테이블 없음, `ESCROW-DISPUTE-003`) |
+| `size` | `INT` | NOT NULL | — | — | 본인 | 바이트 크기. 이미지는 장당 5MB 이하, 영상은 20MB 이하(재생 30초 이하) |
 
 ### 3.18 `seller_violation`
 
@@ -733,6 +827,95 @@ SMS 발송 결과는 저장하지 않는다. SMS는 보조 알림이고 거래 �
 
 재생은 `version`·상태 검사보다 앞선다. 따라서 같은 payload의 재요청은 새 결제·정산·환불을 만들지 않고 원 응답을 그대로 돌려준다.
 
+### 3.20 `phone_verification` (계정 영역)
+
+| 컬럼 | MySQL 타입 | NULL/기본값 | PK/FK | 유니크/인덱스 | API 노출 | 설명 |
+|---|---|---|---|---|---|---|
+| `id` | `BIGINT` | NOT NULL, AI | PK | — | 본인 | 인증 시도 식별자 |
+| `user_id` | `BIGINT` | NOT NULL | FK → `user.id` | `ix_phone_verification_user (user_id, created_at)` | 본인 | 인증을 요청한 회원 |
+| `phone_number` | `VARCHAR(20)` | NOT NULL | — | — | 본인 | 인증 대상 번호 |
+| `code_hash` | `VARCHAR(100)` | NOT NULL | — | — | 비노출 | 6자리 코드의 해시. **코드 원문은 저장하지 않는다** |
+| `expires_at` | `DATETIME(6)` | NOT NULL | — | — | 본인 | 발급 후 3분 |
+| `attempt_count` | `INT` | NOT NULL, DEFAULT 0 | — | — | 본인 | 실패 시도 횟수. 5회에 도달하면 폐기한다 |
+| `consumed_at` | `DATETIME(6)` | NULL | — | — | 본인 | 검증 성공으로 소진된 시각. 미소진은 NULL |
+| `created_at` | `DATETIME(6)` | NOT NULL | — | `ix_phone_verification_user` | 비노출 | 발급 시각 |
+
+근거는 `account-api.md` §1.7이며 규범 문장은 `ACC-PHONE-002`(6자리·3분 만료·5회 실패 후 폐기)다. 수정 대상이 아니므로 `version`과 `updated_at`을 두지 않는다.
+
+### 3.21 `performance_sync_run` (공연 카탈로그 영역)
+
+| 컬럼 | MySQL 타입 | NULL/기본값 | PK/FK | 유니크/인덱스 | API 노출 | 설명 |
+|---|---|---|---|---|---|---|
+| `id` | `BIGINT` | NOT NULL, AI | PK | — | ADMIN | 적재 실행 식별자 |
+| `started_at` | `DATETIME(6)` | NOT NULL | — | `ix_sync_run_started (started_at)` | ADMIN | 실행 시작 시각 |
+| `finished_at` | `DATETIME(6)` | NULL | — | — | ADMIN | 종료 시각. 진행 중이면 NULL |
+| `attempted_count` | `INT` | NOT NULL | — | — | ADMIN | 시도한 공연 수 |
+| `created_count` | `INT` | NOT NULL | — | — | ADMIN | 새로 만든 공연 수 |
+| `updated_count` | `INT` | NOT NULL | — | — | ADMIN | 갱신한 공연 수 |
+| `skipped_count` | `INT` | NOT NULL | — | — | ADMIN | 건너뛴 공연 수 |
+| `budget_exhausted` | `BOOLEAN` | NOT NULL | — | — | ADMIN | 일일 호출 한도 소진으로 정상 종료했는지 |
+| `failures` | `JSON` | NOT NULL, DEFAULT `('[]')` | — | — | ADMIN | 항목별 실패 목록. 원소는 `{ "kopisId": ..., "reason": ... }`이며 **KOPIS 응답 원문을 담지 않는다** |
+| `created_at` | `DATETIME(6)` | NOT NULL | — | — | ADMIN | 행 생성 시각 |
+
+근거는 `performance-catalog-api.md` §1.3이며 규범 문장은 `PERF-BATCH-006`이다. 수정·삭제가 없으므로 `version`과 `updated_at`을 두지 않는다.
+
+### 3.22 `chat_room` (채팅 영역)
+
+| 컬럼 | MySQL 타입 | NULL/기본값 | PK/FK | 유니크/인덱스 | API 노출 | 설명 |
+|---|---|---|---|---|---|---|
+| `id` | `BIGINT` | NOT NULL, AI | PK | — | 본인 | 방 식별자 |
+| `listing_id` | `BIGINT` | NOT NULL | FK → `listing.id` | `ux_chat_room_listing_buyer (listing_id, buyer_id)` | 본인 | 대상 매물 |
+| `buyer_id` | `BIGINT` | NOT NULL | FK → `user.id` | `ux_chat_room_listing_buyer`, `ix_chat_room_buyer (buyer_id, updated_at)` | 본인 | 구매자. 판매자는 `listing.seller_id`로 결정되므로 컬럼을 두지 않는다 |
+| `order_id` | `BIGINT` | NULL | FK → `` `order`.id `` | — | 본인 | 체결 시 주문 생성 트랜잭션이 채운다 |
+| `seller_last_read_message_id` | `BIGINT` | NULL | 논리 참조(`chat_message.id`) | — | 본인 | 판매자가 마지막으로 읽은 메시지. 안 읽은 수는 `id >` 비교로 센다 |
+| `buyer_last_read_message_id` | `BIGINT` | NULL | 논리 참조(`chat_message.id`) | — | 본인 | 구매자가 마지막으로 읽은 메시지 |
+| `read_only` | `BOOLEAN` | NOT NULL, DEFAULT FALSE | — | — | 본인 | TRUE면 조회만 가능하다. 비낙찰 방과 판매자가 내린 매물의 방이 여기에 해당한다 |
+| `created_at` | `DATETIME(6)` | NOT NULL | — | — | 본인 | 생성 시각 |
+| `updated_at` | `DATETIME(6)` | NOT NULL | — | `ix_chat_room_buyer` | 비노출 | 갱신 시각 |
+
+컬럼 목록은 공유 계약 §3이 고정했다. `(listing_id, buyer_id)`에 유일 제약을 두어 매물 × 구매자 조합마다 방 하나를 강제한다(`OFFER-CHAT-001`·`OFFER-CHAT-002`). 두 `last_read_message_id`를 `chat_message`에 FK로 걸지 않는 이유는 방 생성 시점에 메시지가 없어 NULL이고, 순환 FK(`chat_room` → `chat_message` → `chat_room`)를 만들지 않기 위해서다. 사용자가 상태를 직접 바꾸는 리소스가 아니므로 `version`을 두지 않는다.
+
+### 3.23 `chat_message` (채팅 영역)
+
+| 컬럼 | MySQL 타입 | NULL/기본값 | PK/FK | 유니크/인덱스 | API 노출 | 설명 |
+|---|---|---|---|---|---|---|
+| `id` | `BIGINT` | NOT NULL, AI | PK | — | 본인 | 메시지 식별자이자 정렬·읽음 비교 축 |
+| `room_id` | `BIGINT` | NOT NULL | FK → `chat_room.id` | `ix_chat_message_room (room_id, created_at, id)` | 본인 | 소속 방 |
+| `sender_id` | `BIGINT` | NOT NULL | FK → `user.id` | — | 본인 | 발신 참여자 |
+| `type` | `VARCHAR(20)` | NOT NULL | — | — | 본인 | `TEXT`·`IMAGE` |
+| `text` | `VARCHAR(2000)` | NULL | — | — | 본인 | `type = TEXT`일 때 필수이며 공백만으로 이루어진 값을 금지한다. `IMAGE`는 NULL |
+| `created_at` | `DATETIME(6)` | NOT NULL | — | `ix_chat_message_room` | 본인 | 전송 시각 |
+
+컬럼 목록은 공유 계약 §3이 고정했다. 수정·삭제가 없으므로 `version`도 `updated_at`도 두지 않는다. 가격제안 상태 변화는 이 테이블에 행을 만들지 않는다(`OFFER-OFFER-012`).
+
+### 3.24 `chat_message_image` (채팅 영역)
+
+| 컬럼 | MySQL 타입 | NULL/기본값 | PK/FK | 유니크/인덱스 | API 노출 | 설명 |
+|---|---|---|---|---|---|---|
+| `id` | `BIGINT` | NOT NULL, AI | PK | — | 본인 | 이미지 식별자 |
+| `message_id` | `BIGINT` | NOT NULL | FK → `chat_message.id` | `ix_chat_message_image_message (message_id)` | 본인 | 소속 메시지. 메시지당 1~5장 |
+| `file_path` | `VARCHAR(512)` | NOT NULL | — | — | 비노출 | 앱 서버 로컬 디스크 경로. 사용자에게는 다운로드 경로로만 제공한다 |
+| `original_name` | `VARCHAR(255)` | NOT NULL | — | — | 본인 | 업로드 원본 파일명 |
+| `mime_type` | `VARCHAR(100)` | NOT NULL | — | — | 본인 | `image/jpeg`·`image/png`만 허용. 확장자가 아니라 바이트 스니핑 결과로 판정한다 |
+| `size` | `INT` | NOT NULL | — | — | 본인 | 바이트 크기. 장당 5MB 이하 |
+| `created_at` | `DATETIME(6)` | NOT NULL | — | — | 본인 | 생성 시각 |
+
+컬럼 목록은 공유 계약 §3이 고정했다. 수정·삭제가 없으므로 `version`과 `updated_at`을 두지 않는다.
+
+### 3.25 `review` (리뷰 영역)
+
+| 컬럼 | MySQL 타입 | NULL/기본값 | PK/FK | 유니크/인덱스 | API 노출 | 설명 |
+|---|---|---|---|---|---|---|
+| `id` | `BIGINT` | NOT NULL, AI | PK | — | 공개 | 리뷰 식별자 |
+| `order_id` | `BIGINT` | NOT NULL | FK → `` `order`.id `` | `ux_review_order (order_id)` | 공개 | 대상 주문. **주문당 리뷰 하나** |
+| `reviewer_id` | `BIGINT` | NOT NULL | FK → `user.id` | — | 공개 | 작성자(그 주문의 구매자) |
+| `seller_id` | `BIGINT` | NOT NULL | FK → `user.id` | `ix_review_seller (seller_id, created_at, id)` | 공개 | 평가 대상 판매자. 공개 프로필의 리뷰 목록 조회 축이다 |
+| `score` | `INT` | NOT NULL | — | — | 공개 | 1~5 정수. 애플리케이션이 검증한다 |
+| `comment` | `VARCHAR(1000)` | NULL | — | — | 공개 | 선택 입력 |
+| `created_at` | `DATETIME(6)` | NOT NULL | — | `ix_review_seller` | 공개 | 작성 시각 |
+
+컬럼 목록은 공유 계약 §3이 고정했다. `user.trust_score`는 이 테이블의 `score` 평균 캐시이며 리뷰가 하나도 없는 판매자는 NULL이다(§3.1). 수정·삭제가 없으므로 `version`과 `updated_at`을 두지 않는다(`ACC-REV-004`).
+
 ---
 
 ## 4. 제약과 인덱스
@@ -760,9 +943,14 @@ CREATE UNIQUE INDEX ux_order_listing ON `order` (listing_id);
 CREATE UNIQUE INDEX ux_order_agent ON `order` (agent_id);
 CREATE INDEX ix_agent_candidate
   ON agent (status, performance_id, session_id, quantity, max_unit_price, created_at, id);
-CREATE INDEX ix_listing_recovery ON listing (status, created_at, id);
+CREATE UNIQUE INDEX ux_user_email ON `user` (email);
+CREATE UNIQUE INDEX ux_chat_room_listing_buyer ON chat_room (listing_id, buyer_id);
+CREATE UNIQUE INDEX ux_review_order ON review (order_id);
+CREATE INDEX ix_listing_recovery ON listing (status, deleted_at, created_at, id);
 CREATE INDEX ix_payment_recovery ON payment (status, unknown_since, updated_at);
 ```
+
+위 목록 중 `ux_user_email`·`ux_chat_room_listing_buyer`·`ux_review_order`는 §3.20–§3.25의 새 테이블·컬럼과 함께 들어온 것이며 근거는 각 절이 인용한다. `ix_listing_recovery`에 `deleted_at`이 들어간 이유는 `AVAILABLE` 매물 복구 스캔과 회차 경과 비활성 스케줄러가 둘 다 `status = 'AVAILABLE' AND deleted_at IS NULL`을 함께 읽기 때문이다(§3.6).
 
 `ix_agent_candidate`의 성능 한계(명시): 후보 선별은 `max_unit_price >= :price` 범위 조건과 `session_id IS NULL OR session_id = :id` 형태의 OR 조건을 `created_at`·`id`보다 **앞선** 컬럼에서 쓴다. 범위·OR 술어 이후의 컬럼은 인덱스 순서를 제공하지 못하므로 우선순위 정렬은 filesort로 떨어진다. 6주 데모 규모(공연당 에이전트 수백 건)에서는 수용 가능하며, 후보 스캔 건수가 커지면 `(status, performance_id, quantity, created_at, id)`로 정렬 축을 앞당기고 가격·회차를 필터로 미루는 형태를 재검토한다.
 
@@ -787,7 +975,7 @@ CREATE INDEX ix_payment_recovery ON payment (status, unknown_since, updated_at);
 | `ix_agent_expiry` | `agent (status, expires_at)` | AP-REC-003 만료 스케줄러가 `ACTIVE`만 골라내고 `PAYMENT_PENDING`은 건드리지 않음 |
 | `ix_agent_payment_method` | `agent (payment_method_id, status)` | AP-REG-008 해지 시 종료 대상 `ACTIVE` 에이전트 탐색 |
 | `ix_payment_method_revocation` | `payment_method (revocation_requested_at)` | AP-REG-008 지연 해지의 재시작 후 이어받기 |
-| `ix_listing_match` | `listing (session_id, status, quantity)` | AP-MATCH-004 SQL 후보 선별 |
+| `ix_listing_match` | `listing (session_id, status, deleted_at, quantity)` | AP-MATCH-004 SQL 후보 선별. 모든 읽기 경로가 `deleted_at IS NULL`을 함께 보므로 상태 바로 뒤에 넣는다(§3.6) |
 | `ix_listing_reservation` | `listing (status, reserved_until)` | AP-MATCH-001 예약 만료 트리거 |
 | `ix_dutch_started` | `listing_dutch (started_at)` | AP-MATCH-001 더치 하락 경계 판정 |
 | `ix_order_autoconfirm` | `` `order` (status, created_at) `` | AP-ORDER-003 자동확정 후보 스캔 |
@@ -803,10 +991,18 @@ CREATE INDEX ix_payment_recovery ON payment (status, unknown_since, updated_at);
 | `ux_linked_account_user_no` | `linked_account (user_id, account_no)` | 같은 계좌 중복 연결 방지 |
 | `ux_payment_method_service_name` | `payment_method (subscription_service_name)` | AP-REG-008 등록 응답 유실 복구의 상관 키 |
 | `ix_idempotency_created` | `idempotency_record (created_at)` | 보관 기간 경과분 정리 |
+| `ix_phone_verification_user` | `phone_verification (user_id, created_at)` | ACC-PHONE-002 최근 발급 코드 조회 |
+| `ix_sync_run_started` | `performance_sync_run (started_at)` | PERF-BATCH-006 적재 이력 최신순 조회 |
+| `ix_chat_room_buyer` | `chat_room (buyer_id, updated_at)` | OFFER-CHAT-002 구매자 방 목록 |
+| `ix_chat_message_room` | `chat_message (room_id, created_at, id)` | OFFER-CHAT-005 방 메시지 페이지네이션과 안 읽은 수 계산 |
+| `ix_chat_message_image_message` | `chat_message_image (message_id)` | OFFER-CHAT-006 메시지의 이미지 조회 |
+| `ix_review_seller` | `review (seller_id, created_at, id)` | ACC-REV-005 공개 프로필의 판매자 리뷰 목록 |
 
 ### 4.4 외래키와 삭제 정책
 
-거래·금융 데이터는 삭제하지 않는다. 모든 외래키는 기본 동작인 `RESTRICT`를 쓰고 `CASCADE` 삭제를 두지 않는다. 예외는 `listing_dutch`(`listing_id`)와 `dispute_evidence`(`dispute_id`)로, 부모가 삭제될 수 있는 경로가 없으므로 실질적으로 동일하다. `financial_operation`의 소유 참조는 다형이므로 FK가 없고(§1), `notification.ref_id`와 `price_offer.room_id`는 논리 참조다.
+거래·금융 데이터는 삭제하지 않는다. 모든 외래키는 기본 동작인 `RESTRICT`를 쓰고 `CASCADE` 삭제를 두지 않는다. 예외는 `listing_dutch`(`listing_id`)와 `dispute_evidence`(`dispute_id`)로, 부모가 삭제될 수 있는 경로가 없으므로 실질적으로 동일하다. `financial_operation`의 소유 참조는 다형이므로 FK가 없고(§1), `notification.ref_id`와 `price_offer.room_id`는 논리 참조다. `chat_room`의 두 `last_read_message_id`도 논리 참조다 — `chat_room` → `chat_message` → `chat_room`의 순환 FK를 만들지 않기 위해서다(§3.22).
+
+`listing`을 물리적으로 삭제하는 경로는 존재하지 않는다. `price_offer`·`chat_room`이 `listing_id`를 `RESTRICT`로 참조하므로 물리 삭제는 애초에 불가능하고, 판매자의 매물 비활성은 `listing.deleted_at`에 시각을 쓰는 소프트 삭제다(§3.6, `LIST-STATE-003`).
 
 `payment.idempotency_key`가 FK 없는 논리 참조인 이유는 다형 참조가 아니라 **보관 기간 경과분 정리(purge)** 다. `idempotency_record`는 `ix_idempotency_created`로 보관 기간이 지난 행을 주기적으로 삭제하는 유일한 테이블인데, FK를 걸면 `RESTRICT`가 참조된 행의 삭제를 영구히 막아 정리가 성립하지 않는다. 멱등 레코드가 사라진 뒤에도 결제 행은 `idempotency_key`와 `request_fingerprint`만으로 같은 요청을 판별할 수 있다(§3.9).
 
@@ -855,6 +1051,8 @@ DB 제약으로 표현하지 않고 애플리케이션에서 검증하는 규칙
 | `SUSPENDED_BY_POLICY` | `AVAILABLE` | 판매자(수동 재활성화) | `seller_status = 'ACTIVE'`(임시 정지 종료). 자동 재판매는 없고 복귀 직후 매칭 재실행 |
 
 `payment`가 `UNKNOWN` 또는 `REVIEW_REQUIRED`인 동안 매물은 `PAYMENT_PENDING`에 머문다. 이는 전이가 아니라 전이의 부재이며 매물 재판매를 차단한다(AP-PAY-005·AP-PAY-007).
+
+**판매자의 매물 비활성과 회차 경과 비활성은 이 표에 행을 더하지 않는다.** 둘 다 `listing.status`를 바꾸지 않고 `listing.deleted_at`에 시각을 쓰는 소프트 삭제이기 때문이다(§3.6, `LIST-STATE-003`·`LIST-STATE-008`). `SUSPENDED_BY_POLICY`는 위 표대로 제재 서비스만 기록한다. 재활성화(`SUSPENDED_BY_POLICY → AVAILABLE`)는 같은 트랜잭션에서 `deleted_at`도 NULL로 되돌린다.
 
 ### 5.2 `agent.status`
 
@@ -1005,4 +1203,5 @@ DB 제약으로 표현하지 않고 애플리케이션에서 검증하는 규칙
 | AP-ORDER-004 | `settlement`(`linked_account_id`, `amount`, 마커 3종), `linked_account.verified_at`, `ix_settlement_recovery` |
 | AP-ORDER-005 ~ AP-ORDER-007 | `refund`(`cause`, `linked_account_id`), `ux_refund_order`, `ux_refund_payment`, `seller_violation`, `user.seller_status`·`sell_suspended_until`, `listing.SUSPENDED_BY_POLICY`, §5.4·§5.6·§5.9 |
 | AP-ORDER-008 | `settlement`·`refund`의 마커 3종과 유니크 제약, `financial_operation`(`ACCOUNT_TRANSFER`, `HISTORY_LOOKUP`, `parent_operation_id`), §3.12 마커 갱신 규칙 |
+| `ACC-*`·`PERF-*`·`LIST-*`·`SRCH-*`·`OFFER-*`·`ESCROW-*` | 이 ERD가 담는 영역 밖 요구사항의 추적성은 각 영역 API 명세의 추적성 절이 정본이다. 이 문서는 그 문서들이 선언한 스키마(§3.1 `user`의 계정 컬럼, §3.2 `seat_grade_parsed`, §3.6 `deleted_at`, §3.17 `mime_type`의 `video/mp4`, §3.20–§3.25)만 받아 적는다 |
 | AP-TEST-001 ~ AP-TEST-004 | 검증 대상은 `ux_payment_agent`·`ux_order_listing`·`ux_payment_institution_tx`의 동시성 효과, 마커 컬럼의 재시작 복구, `notification` 행의 커밋 경계 |

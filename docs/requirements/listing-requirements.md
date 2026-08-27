@@ -57,10 +57,10 @@
 | LIST-DUTCH-007 | Dutch parameters and listing type cannot be edited after the auction has started. |
 | LIST-STATE-001 | A successful registration persists the listing as AVAILABLE and triggers matching. |
 | LIST-STATE-002 | A seller may edit a listing only while it is AVAILABLE, and a successful edit re-triggers matching. |
-| LIST-STATE-003 | A seller may delete or deactivate a listing only while it is AVAILABLE. |
+| LIST-STATE-003 | A seller may delete or deactivate a listing only while it is AVAILABLE, and deactivation sets listing.deleted_at instead of moving listing.status. |
 | LIST-STATE-006 | The SUSPENDED_BY_POLICY to AVAILABLE transition is written only by an explicit reactivation request from that listing's own seller. |
 | LIST-STATE-007 | Any path that would write a listing back to AVAILABLE first reads the seller's seller_status and writes SUSPENDED_BY_POLICY instead whenever it is not ACTIVE. |
-| LIST-STATE-008 | A scheduler deactivates every AVAILABLE listing whose session start time has passed, using the same deletion/deactivation mechanism as LIST-STATE-003. |
+| LIST-STATE-008 | A scheduler deactivates every AVAILABLE listing whose session start time has passed, using the same deleted_at deactivation mechanism as LIST-STATE-003. |
 | LIST-DELIV-001 | A listing must offer at least one of PIN, ONSITE, SHIPPING, and OTHER, stored as a JSON set. |
 | LIST-DELIV-002 | The seller cannot submit a shipping fee and a request carrying one is rejected with 400; the constant itself is defined by ESCROW-AMT-002. |
 
@@ -87,7 +87,7 @@ listing   = AVAILABLE, RESERVED, PAYMENT_PENDING, SUSPENDED_BY_POLICY, SOLD
 ```
 
 - 좌석유형의 `RESERVED`(지정석)와 `listing.status`의 `RESERVED`(예약됨)는 이름이 같지만 서로 다른 컬럼의 값이다. 이 문서에서 좌석 문맥의 `RESERVED`는 항상 `listing.seat_type`을 가리킨다.
-- 이 문서가 직접 기록하는 전이는 `(신규) → AVAILABLE`, `AVAILABLE → (삭제·비활성)`, `SUSPENDED_BY_POLICY → AVAILABLE`, 그리고 `LIST-STATE-007`이 규정하는 **`AVAILABLE` 복귀의 `SUSPENDED_BY_POLICY` 대체 기록**뿐이다. `AVAILABLE → SUSPENDED_BY_POLICY`는 `AP-ORDER-006`이, `PAYMENT_PENDING`·`SOLD`는 `AP-PAY-*`가, `RESERVED`는 `OFFER`가 기록한다.
+- 이 문서가 직접 기록하는 전이는 `(신규) → AVAILABLE`, `SUSPENDED_BY_POLICY → AVAILABLE`, 그리고 `LIST-STATE-007`이 규정하는 **`AVAILABLE` 복귀의 `SUSPENDED_BY_POLICY` 대체 기록**뿐이다. **삭제·비활성은 상태 전이가 아니다** — `listing.deleted_at DATETIME(6) NULL`에 시각을 쓰는 것이며 `listing.status`는 그대로 남는다(`LIST-STATE-003`). `AVAILABLE → SUSPENDED_BY_POLICY`는 `AP-ORDER-006`이, `PAYMENT_PENDING`·`SOLD`는 `AP-PAY-*`가, `RESERVED`는 `OFFER`가 기록한다.
 - 금액은 음이 아닌 정수 KRW다. 시각은 API에서 ISO-8601 `+09:00`, 저장은 MySQL `DATETIME(6)` UTC이며 변환 기준은 `Asia/Seoul`이다.
 - 변경 API는 정수 `version`을 받고 불일치 시 409를 반환한다. 요청 필드 단위의 오류코드 관례(스키마에 없는 필드 400, 스키마에 있는 필드의 잘못된 값 422, 타인 리소스 행위 403, 없는 기능 404)는 `escrow-order-requirements.md` §1.2가 정본이며 여기서 다시 정의하지 않는다.
 
@@ -224,8 +224,11 @@ void tick() {
 - **LIST-STATE-002** 판매자는 `AVAILABLE` 상태에서만 매물을 수정할 수 있고, 수정이 성공하면 매칭을 다시 실행한다.
   - `RESERVED`·`PAYMENT_PENDING`·`SOLD`·`SUSPENDED_BY_POLICY`에서의 수정 요청은 409다. `version`이 어긋나도 409다.
   - 공개가격을 특정 구매자와 합의한 값으로 내리는 협상은 수정이 아니라 `price_offer`로 처리한다(`OFFER`가 정본). 공개가격 수정은 선등록 에이전트를 즉시 깨우기 때문이다.
-- **LIST-STATE-003** 판매자는 `AVAILABLE` 상태에서만 매물을 삭제하거나 비활성화할 수 있다.
+- **LIST-STATE-003** 판매자는 `AVAILABLE` 상태에서만 매물을 삭제하거나 비활성화할 수 있으며, 그 처리는 `listing.deleted_at`에 현재 시각을 쓰는 것이다.
   - 다른 상태에서의 삭제 요청은 409다. 진행 중인 주문의 근거 데이터를 판매자가 지울 수 없어야 한다.
+  - **행을 물리적으로 지우지 않고 `listing.status`도 바꾸지 않는다.** `price_offer`·`chat_room`·`chat_message`가 `listing_id`를 `RESTRICT`로 참조하므로 물리 삭제는 불가능하고, `SUSPENDED_BY_POLICY`를 대신 쓰면 판매자가 스스로 내린 매물이 "정책 위반으로 정지됨"으로 표시된다. 그래서 소프트 삭제 컬럼 `listing.deleted_at DATETIME(6) NULL` 하나를 쓴다. 상태 어휘는 그대로다.
+  - 비활성된 매물은 마지막 `status`를 유지한 채 `deleted_at`이 non-null이 되고, 검색 결과·매물 상세·매칭 후보 선별(`AP-MATCH-004`)·수동 구매(`ESCROW-BUY-001`)가 모두 `deleted_at IS NULL`을 함께 확인해 이 매물을 보지 않는다. 판매자 본인 목록(`GET /api/listings/mine`)만 예외로 계속 보여 준다.
+  - `deleted_at`을 다시 NULL로 되돌리는 유일한 경로는 `LIST-STATE-006`의 판매자 재활성화 요청이다.
 `AP-ORDER-006`이 정본이며 매물 측 효과(`AVAILABLE → SUSPENDED_BY_POLICY`, 매칭 제외, 임시 정지 종료 후 판매자 직접 재활성화)는 그 규칙의 결과다. 아래 `LIST-STATE-006`은 그 결과 중 이 문서가 실제로 기록하는 전이 한 줄만 규정한다.
 
 - **LIST-STATE-006** `SUSPENDED_BY_POLICY → AVAILABLE` 전이는 그 매물의 판매자 본인이 보낸 명시적 재활성화 요청으로만 기록되며, 성공하면 그 즉시 매칭이 실행된다. 이때의 매칭 실행은 `AP-MATCH-001`의 **"매물이 거래 가능 상태로 등록·수정된 순간"** 트리거 계열에 속하며, 여섯 번째 트리거를 새로 만드는 것이 아니다.
@@ -245,8 +248,8 @@ void tick() {
   - 가드를 매칭 선별이 아니라 `listing.status` 쓰기에 두는 이유는, 매칭 후보 선별(`AP-MATCH-004`)이 `listing.status`만 읽고 수동 구매(`ESCROW-BUY-001`)와 검색 결과(`SRCH-FLT-006`)도 같은 컬럼을 읽기 때문이다. 상태 컬럼을 진실로 유지하면 그 세 곳을 고칠 필요가 없다.
   - 이 쓰기는 복귀를 수행하는 트랜잭션 안에서 함께 일어난다. 별도 스캔이나 보정 배치를 두지 않는다.
 
-- **LIST-STATE-008** 회차 경과 매물 비활성 스케줄러는 `@Scheduled(fixedDelay = 60_000)` 주기로 `AVAILABLE` 상태이면서 지목한 회차의 `starts_at`이 이미 지난 매물을 찾아, `LIST-STATE-003`이 정의한 것과 **같은 삭제·비활성 처리**를 적용한다.
-  - 새 `listing.status` 값을 만들지 않는다. 비활성 처리된 매물은 단지 `AVAILABLE`이 아니게 되고, 매칭 후보 선별(`AP-MATCH-004`)·수동 구매(`ESCROW-BUY-001`)·검색 결과(`SRCH-FLT-006`)는 셋 다 `listing.status`가 `AVAILABLE`인지만 읽으므로 그 세 곳의 규칙을 하나도 고치지 않고 동시에 이 매물을 보지 않게 된다. 가드를 상태 컬럼 쓰기에 두고 소비자를 그대로 두는 것은 `LIST-STATE-007`이 판매자 제재 가드에 대해 이미 편 논거와 같다.
+- **LIST-STATE-008** 회차 경과 매물 비활성 스케줄러는 `@Scheduled(fixedDelay = 60_000)` 주기로 `AVAILABLE` 상태이고 `deleted_at`이 NULL이면서 지목한 회차의 `starts_at`이 이미 지난 매물을 찾아, `LIST-STATE-003`이 정의한 것과 **같은 삭제·비활성 처리**(`deleted_at = now`)를 적용한다.
+  - 새 `listing.status` 값을 만들지 않고 기존 `listing.status`도 바꾸지 않는다. 비활성 처리된 매물은 `deleted_at`이 non-null이 되며, 매칭 후보 선별(`AP-MATCH-004`)·수동 구매(`ESCROW-BUY-001`)·검색 결과(`SRCH-FLT-006`) 세 곳이 `listing.status = 'AVAILABLE'`과 함께 `deleted_at IS NULL`을 읽으므로 이 매물을 동시에 보지 않게 된다. 회차가 지난 것은 정책 위반이 아니므로 `SUSPENDED_BY_POLICY`로 적지 않는다.
   - 대상은 `AVAILABLE`뿐이다. `RESERVED`와 `PAYMENT_PENDING`은 10분 예약이나 카드 승인이 진행 중인 매물이므로 스케줄러가 건드리지 않고 각자의 규칙대로 끝맺는다. 그 결과 매물이 다시 `AVAILABLE`로 돌아오면 다음 회차 경과 스캔이 그때 집어간다. `SUSPENDED_BY_POLICY`와 `SOLD`는 이미 `AVAILABLE`이 아니므로 대상이 아니다.
   - 등록 시점 검증(`PERF-SESSION-007`)과 이 스케줄러가 짝을 이룬다. 전자는 지난 회차로 새 매물이 들어오는 것을 막고, 후자는 등록 이후 시간이 흘러 회차가 지나간 기존 매물을 유통에서 뺀다. 둘 중 하나만으로는 구멍이 남는다.
   - 판정은 `Asia/Seoul` 기준 현재 시각과 `performance_session.starts_at`의 비교 하나다. 매물 하나마다 별도 트랜잭션으로 처리하며 한 건의 실패가 같은 회차 나머지 매물의 처리를 막지 않는다. 이는 `LIST-DUTCH-004`가 이미 쓰는 처리 형태와 같다.
@@ -290,10 +293,10 @@ void tick() {
 | AC-LIST-DUTCH-007 | 시작된 더치 매물 | 하락폭을 5,000원으로 바꾸는 수정과 `NORMAL`로 바꾸는 수정을 각각 요청 | 두 요청 모두 409이고 `listing_dutch` 값과 `listing.type`이 변경되지 않음 |
 | AC-LIST-STATE-001 | 조건이 맞는 `ACTIVE` 에이전트 1건 | 매물 등록이 성공 | `listing`이 `AVAILABLE`로 저장되고 같은 트랜잭션에서 매칭이 1회 실행됨 |
 | AC-LIST-STATE-002 | `AVAILABLE` 매물과 `PAYMENT_PENDING` 매물 | 각각 가격 인하 수정을 요청하고, `AVAILABLE` 매물에는 어긋난 `version`으로도 요청 | `AVAILABLE` 정상 요청만 성공하며 매칭을 재실행하고, `PAYMENT_PENDING` 요청과 `version` 불일치 요청은 409 |
-| AC-LIST-STATE-003 | `AVAILABLE` 매물과 `SOLD` 매물 | 각각 판매자가 삭제를 요청 | `AVAILABLE`만 삭제·비활성 처리되고 `SOLD` 요청은 409이며 주문 근거 데이터가 유지됨 |
+| AC-LIST-STATE-003 | `AVAILABLE` 매물과 `SOLD` 매물 | 각각 판매자가 삭제를 요청 | `AVAILABLE` 매물만 `deleted_at`이 non-null이 되고 `listing.status`는 `AVAILABLE` 그대로이며 `SUSPENDED_BY_POLICY`로 바뀌지 않음. `listing` 행과 그에 매달린 `price_offer`·`chat_room`·`chat_message`는 한 건도 삭제되지 않음. `SOLD` 요청은 409이며 주문 근거 데이터가 유지됨 |
 | AC-LIST-STATE-006 | 임시 정지가 끝나 `seller_status`가 `ACTIVE`로 돌아온 판매자의 `SUSPENDED_BY_POLICY` 매물 | 기간 종료 시점을 지나 대기한 뒤, 제3자가 재활성화를 요청하고 이어서 판매자 본인이 요청 | 기간 종료만으로는 상태가 그대로이고 스케줄러의 전이 0건, 제3자 요청은 403, 판매자 본인 요청 시에만 `AVAILABLE`이 되며 그 즉시 매칭이 1회 실행됨 |
 | AC-LIST-STATE-007 | `seller_status`가 `TEMPORARILY_SUSPENDED`인 판매자와, 제재 시점에 가격제안 수락으로 `RESERVED` 상태였던 그 판매자의 매물 1건, 그리고 조건이 맞는 `ACTIVE` 에이전트 1건 | 10분 예약이 만료되어 예약 만료 스케줄러가 매물을 복귀시킴 | `listing.status`가 `AVAILABLE`이 아니라 `SUSPENDED_BY_POLICY`로 기록되고, `reserved_buyer_id`·`reserved_until`은 비워지며, 매칭 실행 0회·`order` 0건. 같은 상황에서 판매자가 `ACTIVE`이면 `AVAILABLE`로 복귀하고 매칭이 1회 실행됨 |
-| AC-LIST-STATE-008 | 같은 공연의 이미 시작한 회차를 지목한 `AVAILABLE` 매물 1건·`RESERVED` 매물 1건·`PAYMENT_PENDING` 매물 1건, 그리고 아직 시작하지 않은 회차의 `AVAILABLE` 매물 1건 | 회차 경과 매물 비활성 스케줄러가 1회 실행되고, 이어서 `RESERVED` 매물의 10분 예약이 만료되어 `AVAILABLE`로 복귀한 뒤 스케줄러가 다시 실행됨 | 첫 실행에서 지난 회차의 `AVAILABLE` 매물만 `LIST-STATE-003`과 같은 삭제·비활성 처리를 받고, 나머지 세 건은 무변경. 비활성된 매물은 검색 결과·매물 목록·수동 구매 대상·매칭 후보에서 모두 빠지고 새로운 `listing.status` 값은 생기지 않음. 두 번째 실행에서 복귀한 매물도 비활성 처리되며, 아직 시작하지 않은 회차의 매물은 끝까지 `AVAILABLE` 유지 |
+| AC-LIST-STATE-008 | 같은 공연의 이미 시작한 회차를 지목한 `AVAILABLE` 매물 1건·`RESERVED` 매물 1건·`PAYMENT_PENDING` 매물 1건, 그리고 아직 시작하지 않은 회차의 `AVAILABLE` 매물 1건 | 회차 경과 매물 비활성 스케줄러가 1회 실행되고, 이어서 `RESERVED` 매물의 10분 예약이 만료되어 `AVAILABLE`로 복귀한 뒤 스케줄러가 다시 실행됨 | 첫 실행에서 지난 회차의 `AVAILABLE` 매물만 `LIST-STATE-003`과 같은 삭제·비활성 처리를 받아 `deleted_at`이 non-null이 되고, 나머지 세 건은 무변경. 비활성된 매물의 `listing.status`는 `AVAILABLE` 그대로이며 `SUSPENDED_BY_POLICY`로 바뀌지 않고, 검색 결과·수동 구매 대상·매칭 후보에서 모두 빠지되 판매자 본인 목록에는 `deletedAt`과 함께 남으며 새로운 `listing.status` 값은 생기지 않음. 두 번째 실행에서 복귀한 매물도 비활성 처리되며, 아직 시작하지 않은 회차의 매물은 끝까지 `deleted_at`이 NULL인 `AVAILABLE` 유지 |
 | AC-LIST-DELIV-001 | 등록 요청 2건 | 하나는 거래방식 `PIN`·`SHIPPING`, 다른 하나는 거래방식 0개로 전송 | 전자는 `delivery` JSON에 두 값이 저장되고, 후자는 422이며 미생성 |
 | AC-LIST-DELIV-002 | 거래방식 `SHIPPING`을 포함한 매물 | 배송비 10,000원을 지정한 등록 요청, 이어서 같은 값을 실은 수정 요청, 이어서 배송비 필드 없는 등록 | 두 배송비 포함 요청은 모두 400 형식 오류이고 `listing` 미생성·미변경, 배송비 없는 등록만 성공하며 체결 시 배송비는 `ESCROW-AMT-002`가 계산 |
 
