@@ -42,8 +42,10 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* Fixed bottom nav (md:hidden, 72px) obscures the browser's scroll-into-view
-   target on Tab. Stop short of it by the same 96px <main> already reserves. */
+/* A fixed bottom element (72px nav, or the ticket-detail action bar) obscures
+   the browser's scroll-into-view target on Tab. 6rem clears both. On the one
+   route with neither (/agents/new) the extra padding only overscrolls
+   harmlessly, so this stays a single global value. */
 @media (width < 48rem) {
   html {
     scroll-padding-bottom: 6rem;

@@ -64,3 +64,65 @@ describe('/search', () => {
     expect(screen.getByText('뮤지컬 지킬앤하이드')).toBeInTheDocument()
   })
 })
+
+describe('route chrome', () => {
+  it.each([
+    ['/', true],
+    ['/search', true],
+    ['/agents', true],
+  ])('keeps the global header and bottom nav on %s', (path) => {
+    renderAt(path)
+    expect(screen.getByRole('banner', { name: '모바일 헤더' })).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: '주요 화면' })).toBeInTheDocument()
+  })
+
+  it.each([
+    ['/tickets/jekyll', '티켓 상세'],
+    ['/agents/new', '예약구매 조건 설정'],
+  ])('shows a back bar and no bottom nav on %s', (path, title) => {
+    renderAt(path)
+    expect(screen.queryByRole('banner', { name: '모바일 헤더' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: '주요 화면' })).not.toBeInTheDocument()
+    const backBar = screen.getByRole('banner', { name: '화면 헤더' })
+    expect(within(backBar).getByText(title)).toBeInTheDocument()
+    expect(within(backBar).getByRole('button', { name: '뒤로' })).toBeInTheDocument()
+  })
+
+  it('shows both a back bar and the bottom nav on /trade/:orderId', () => {
+    renderAt('/trade/order-1')
+    expect(screen.queryByRole('banner', { name: '모바일 헤더' })).not.toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: '주요 화면' })).toBeInTheDocument()
+    const backBar = screen.getByRole('banner', { name: '화면 헤더' })
+    expect(within(backBar).getByText('거래 진행')).toBeInTheDocument()
+    expect(within(backBar).getByRole('button', { name: '뒤로' })).toBeInTheDocument()
+    expect(within(backBar).getByRole('link', { name: '판매자와 채팅' })).toHaveAttribute(
+      'href',
+      '/chat',
+    )
+  })
+})
+
+describe('bottom nav active tab', () => {
+  function expectActiveTab(label: string) {
+    const nav = screen.getByRole('navigation', { name: '주요 화면' })
+    const active = within(nav)
+      .getAllByRole('link')
+      .filter((el) => el.getAttribute('aria-current') === 'page')
+    expect(active).toHaveLength(1)
+    expect(active[0]).toHaveAccessibleName(label)
+  }
+
+  it('lights 홈 on /trade/:orderId, not 예약구매', () => {
+    renderAt('/trade/order-1')
+    expectActiveTab('홈')
+  })
+
+  it.each([
+    ['/', '홈'],
+    ['/search', '검색'],
+    ['/agents', '예약구매'],
+  ])('lights %s for %s', (path, label) => {
+    renderAt(path)
+    expectActiveTab(label)
+  })
+})

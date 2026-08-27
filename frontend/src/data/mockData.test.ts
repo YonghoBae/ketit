@@ -4,7 +4,10 @@ import {
   initialAgents,
   initialOrders,
   searchTickets,
+  sellersByTicket,
+  sessionBoards,
   tickets,
+  transferEvents,
 } from './mockData'
 
 describe('fixtures', () => {
@@ -80,5 +83,39 @@ describe('agentFromDraft', () => {
     expect(agentFromDraft({ ...draft, title: '알 수 없는 공연' }, 2).poster).toBe(
       '/assets/poster-jekyll.svg',
     )
+  })
+})
+
+describe('phase 2 fixtures', () => {
+  it('gives every ticket a session board, a seller and delivery options', () => {
+    for (const t of tickets) {
+      expect(sessionBoards[t.id].sessions.length).toBeGreaterThan(0)
+      expect(sellersByTicket[t.id].name).toBeTruthy()
+      expect(t.deliveryOptions.length).toBeGreaterThan(0)
+    }
+  })
+
+  it('ports the jekyll round picker verbatim, sold-out round included', () => {
+    const board = sessionBoards.jekyll
+    expect(board.note).toBe('8월 · 매물 14건')
+    expect(board.sessions.map((s) => s.dayLabel)).toEqual([
+      '8/24 일',
+      '8/25 월',
+      '8/27 수',
+      '8/28 목',
+      '8/29 금',
+    ])
+    expect(board.sessions.filter((s) => s.soldOut).map((s) => s.lowestLabel)).toEqual(['매물 없음'])
+  })
+
+  it('builds the transfer timeline from the order, with the last two steps pending', () => {
+    const events = transferEvents(initialOrders[0])
+    expect(events.map((e) => e.done)).toEqual([true, true, false, false])
+    expect(events[0].description).toBe('현대카드 •••• 4921 · 148,000원')
+  })
+
+  it('completes the transfer timeline once the order is CONFIRMED', () => {
+    const events = transferEvents({ ...initialOrders[0], status: 'CONFIRMED' })
+    expect(events.every((e) => e.done)).toBe(true)
   })
 })
