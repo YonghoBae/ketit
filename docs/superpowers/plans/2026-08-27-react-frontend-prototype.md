@@ -1100,8 +1100,8 @@ describe('MarketPage', () => {
     renderAt('/')
     expect(screen.getAllByRole('link', { name: /뮤지컬|DAY6|IU/ })).toHaveLength(5)
     expect(screen.getByText('148,000원')).toBeInTheDocument()
-    expect(screen.getByText('정가 160,000원')).toBeInTheDocument()
-    expect(screen.getByText('-8%', { exact: false })).toBeInTheDocument()
+    expect(screen.getByText(/정가 160,000원/)).toBeInTheDocument()
+    expect(screen.getAllByText(/-8%/).length).toBe(2)
   })
 
   it('marks the urgent listing', () => {
@@ -1515,7 +1515,7 @@ describe('TradePage', () => {
     renderAt('/trade/order-1')
     expect(screen.getByText('안전결제가 완료됐어요')).toBeInTheDocument()
     expect(screen.getByText('뮤지컬 지킬앤하이드')).toBeInTheDocument()
-    expect(screen.getByText('현대카드 •••• 4921')).toBeInTheDocument()
+    expect(screen.getByText(/현대카드 •••• 4921/)).toBeInTheDocument()
     expect(screen.getByText('1. 결제 완료 (PAID)')).toBeInTheDocument()
     expect(screen.getByText('4. 구매확정 → 판매자 정산 (CONFIRMED)')).toBeInTheDocument()
   })
