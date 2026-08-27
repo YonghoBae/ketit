@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 450" width="300" height="450">
+  <rect width="300" height="450" fill="#0b0b0d"/>
+  <rect x="148" y="0" width="2" height="252" fill="#c8102e"/>
+  <circle cx="149" cy="252" r="7" fill="#c8102e"/>
+  <text x="150" y="46" text-anchor="middle" font-family="Helvetica Neue,Arial,sans-serif" font-size="12" font-weight="700" letter-spacing="7" fill="#c8102e">MUSICAL</text>
+  <text x="150" y="322" text-anchor="middle" font-family="Helvetica Neue,Arial,sans-serif" font-size="52" font-weight="700" letter-spacing="2" fill="#f2f2f2">DEATH</text>
+  <text x="150" y="372" text-anchor="middle" font-family="Helvetica Neue,Arial,sans-serif" font-size="52" font-weight="700" letter-spacing="10" fill="#c8102e">NOTE</text>
+  <rect x="60" y="400" width="180" height="1" fill="#3a3a3e"/>
+  <text x="150" y="422" text-anchor="middle" font-family="Helvetica Neue,Arial,sans-serif" font-size="9" font-weight="700" letter-spacing="3" fill="#75757c">BLUE SQUARE</text>
+</svg>

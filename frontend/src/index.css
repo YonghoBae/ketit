@@ -1,0 +1,43 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink: #111412;
+  --color-ink-secondary: #585e5a;
+  --color-muted: #787f7a;
+  --color-muted2: #9da39e;
+  --color-line: #eaedeb;
+  --color-line-subtle: #f0f3f1;
+  --color-soft: #f5f7f5;
+  --color-surface: #ffffff;
+  --color-page: #eceff0;
+
+  --color-green: #0ea668;
+  --color-green-deep: #0a7a4c;
+  --color-green-soft: #edf8f2;
+  --color-green-line: #d1f0df;
+  --color-orange: #f26522;
+  --color-orange-soft: #fff3ec;
+
+  --shadow-sm: 0 2px 8px rgba(17, 20, 18, 0.04);
+  --shadow-md: 0 8px 24px -4px rgba(17, 20, 18, 0.08), 0 2px 6px -1px rgba(17, 20, 18, 0.04);
+  --shadow-lg: 0 24px 48px -12px rgba(17, 20, 18, 0.14), 0 4px 16px -2px rgba(17, 20, 18, 0.05);
+
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-pill: 999px;
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  --font-sans: Pretendard, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    "Helvetica Neue", sans-serif;
+}
+
+body {
+  margin: 0;
+  background: var(--color-page);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
