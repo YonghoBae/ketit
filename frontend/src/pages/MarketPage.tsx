@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { useLocation, useSearchParams } from 'react-router'
 import { searchTickets } from '../data/mockData'
 import { useStore } from '../data/store'
@@ -10,6 +11,12 @@ export default function MarketPage() {
   const { tickets } = useStore()
   const [params, setParams] = useSearchParams()
   const isSearchRoute = useLocation().pathname === '/search'
+  const searchRef = useRef<HTMLInputElement>(null)
+  // autoFocus is mount-only, and navigating / -> /search reuses this same
+  // MarketPage instance, so focus has to be driven off the route instead.
+  useEffect(() => {
+    if (isSearchRoute) searchRef.current?.focus()
+  }, [isSearchRoute])
   const q = params.get('q') ?? ''
   const category = params.get('category') ?? ''
   const results = searchTickets(tickets, q).filter(
@@ -27,12 +34,12 @@ export default function MarketPage() {
       <label className="flex flex-col gap-1.5">
         <span className="sr-only">공연 검색</span>
         <input
+          ref={searchRef}
           type="search"
           value={q}
           onChange={(e) => setParams(next({ q: e.target.value }), { replace: true })}
           placeholder="공연명을 검색하세요"
           aria-label="공연 검색"
-          autoFocus={isSearchRoute}
           className="min-h-[44px] rounded-md border border-line bg-surface px-4 text-base text-ink placeholder:text-ink-secondary focus:border-green focus:outline-none"
         />
       </label>

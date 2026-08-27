@@ -131,4 +131,20 @@ describe('MarketPage', () => {
       '/tickets/jekyll',
     )
   })
+
+  it('focuses the search field after navigating to /search via the 검색 tab', async () => {
+    const user = userEvent.setup()
+    renderAt('/')
+    const field = screen.getByRole('searchbox', { name: '공연 검색' })
+    expect(field).not.toHaveFocus()
+    // The 검색 tab keeps MarketPage mounted, so autoFocus would never re-fire.
+    await user.click(screen.getAllByRole('link', { name: '검색' }).at(-1)!)
+    expect(screen.getByTestId('url')).toHaveTextContent('/search')
+    expect(field).toHaveFocus()
+  })
+
+  it('leaves the search field unfocused on the market home', () => {
+    renderAt('/')
+    expect(screen.getByRole('searchbox', { name: '공연 검색' })).not.toHaveFocus()
+  })
 })
