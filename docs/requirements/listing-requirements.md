@@ -20,7 +20,7 @@
 - KOPIS 적재와 `pcseguidance` 정가 파싱 구현: `PERF`가 정본이며 여기서는 파싱 결과를 매물이 어떻게 소비하는지만 정의한다.
 - 판매자 제재의 판정·누적 횟수·기간과 그로 인한 매물 측 효과: `AP-ORDER-006`이 정본이며 여기서는 그 결과인 `SUSPENDED_BY_POLICY → AVAILABLE` 재활성화 전이(`LIST-STATE-006`)와 `AVAILABLE` 복귀 경로의 판매자 상태 가드(`LIST-STATE-007`)만 정의한다.
 - 제재 기간 만료로 `seller_status`가 `ACTIVE`로 돌아오는 전이: `ACC-SANCT-006`이 정본이며 여기서는 그 값을 읽는 관점만 정의한다.
-- 회차 확보(생성·재사용·유일성)와 회차 시각의 공연기간 검증: `PERF-SESSION-003`·`PERF-SESSION-005`가 정본이다.
+- 회차 확보(생성·재사용·유일성)와 회차 시각의 검증(공연기간 안 + 미래 시각): `PERF-SESSION-003`·`PERF-SESSION-005`·`PERF-SESSION-007`이 정본이다.
 - 좌석등급별 정가의 출처와 파싱 성공·실패 분기: `PERF-PRICE-004`·`PERF-PRICE-005`가 정본이며 여기서는 그 결과가 `listing.face_value`에 어떻게 앉는지만 정의한다.
 - 가격 변동 이력 테이블, 더치 가격의 주기적 DB 갱신, 판매자별 배송비 설정, 부분 판매. 원본 문서가 만들지 않기로 한 것이다.
 
@@ -36,7 +36,7 @@
 | LIST-REG-002 | A RESERVED listing additionally requires floor, row number, and exactly one seat number per ticket. |
 | LIST-REG-003 | A STANDING listing additionally requires exactly one entry number per ticket and rejects floor and row number. |
 | LIST-REG-004 | Zone and description are optional for both seat types and an absent zone is never substituted with a placeholder. |
-| LIST-REG-005 | Session is a mandatory registration field whose acquisition is canonical in PERF-SESSION-003, and its start time is validated by PERF-SESSION-005. |
+| LIST-REG-005 | Session is a mandatory registration field whose acquisition is canonical in PERF-SESSION-003, and its start time is validated by PERF-SESSION-005 and PERF-SESSION-007. |
 | LIST-REG-006 | A NORMAL listing stores price and a negotiable flag; a DUTCH listing stores start price, floor price, step amount, step interval, and start time in listing_dutch. |
 | LIST-SEAT-001 | row_no and entry_no are separate columns and are never merged into one seat-type-dependent column. |
 | LIST-SEAT-002 | The adjacency attestation checkbox is shown only for RESERVED listings of two or more tickets. |
@@ -60,6 +60,7 @@
 | LIST-STATE-003 | A seller may delete or deactivate a listing only while it is AVAILABLE. |
 | LIST-STATE-006 | The SUSPENDED_BY_POLICY to AVAILABLE transition is written only by an explicit reactivation request from that listing's own seller. |
 | LIST-STATE-007 | Any path that would write a listing back to AVAILABLE first reads the seller's seller_status and writes SUSPENDED_BY_POLICY instead whenever it is not ACTIVE. |
+| LIST-STATE-008 | A scheduler deactivates every AVAILABLE listing whose session start time has passed, using the same deletion/deactivation mechanism as LIST-STATE-003. |
 | LIST-DELIV-001 | A listing must offer at least one of PIN, ONSITE, SHIPPING, and OTHER, stored as a JSON set. |
 | LIST-DELIV-002 | The seller cannot submit a shipping fee and a request carrying one is rejected with 400; the constant itself is defined by ESCROW-AMT-002. |
 
@@ -70,6 +71,7 @@
 - API
 - 매칭 서비스 (`AP-MATCH-*`)
 - 더치 틱 스케줄러
+- 회차 경과 매물 비활성 스케줄러
 - AVAILABLE 매물 복구 스케줄러
 - 공연 카탈로그 (`PERF`, 좌석등급·정가 파싱 결과 제공)
 
@@ -128,7 +130,7 @@ listing   = AVAILABLE, RESERVED, PAYMENT_PENDING, SUSPENDED_BY_POLICY, SOLD
   - 구역은 같은 층 안의 블록이고 이름 체계가 공연장마다 다르며(`가/나/다`, `A/B/C`, `201·202`) 소극장에는 아예 없다. 따라서 필수로 만들 수 없다.
 - **LIST-REG-005** 회차는 필수 등록 항목이며 회차 확보(생성·재사용·유일성)는 `PERF-SESSION-003`이 정본이다.
   - 등록 요청에 회차 날짜·시간이 없으면 422로 거절한다. 매물이 지목할 회차를 확보하는 절차 자체는 `PERF-SESSION-003`·`PERF-SESSION-004`가 수행한다.
-  - 등록 검증 목록에는 `PERF-SESSION-005`도 포함된다. 입력한 회차 시작시각이 KOPIS 공연기간 밖이면 422로 거절하고 회차도 매물도 만들지 않는다.
+  - 등록 검증 목록에는 회차 시각 검증 두 건이 함께 포함된다. 입력한 회차 시작시각이 KOPIS 공연기간 밖이면 `PERF-SESSION-005`에 따라, 등록 처리 시점보다 미래가 아니면 `PERF-SESSION-007`에 따라 각각 422로 거절하고 회차도 매물도 만들지 않는다.
   - KOPIS `dtguidance`는 `"화~금(19:30), 토(15:00,19:00)"` 형태의 문자열이라 요일 파서와 기간 전개, 예외 회차 처리에 며칠을 쓰고도 틀린다. 판매자는 자기 티켓의 날짜·시간을 정확히 알고 있으므로 직접 입력이 더 짧고 더 정확하다.
 - **LIST-REG-006** 매물유형이 `NORMAL`이면 `listing.price`와 가격제안 가능 여부(`negotiable`)를 저장하고, `DUTCH`이면 시작가·최저가·하락폭·하락간격·시작시각을 `listing_dutch`에 저장한다.
   - 더치 컬럼을 자식 테이블로 분리한 이유는 일반매물 행마다 `NULL` 5개가 붙는 것을 피하기 위해서다. `listing.price`는 일반매물만 사용한다.
@@ -237,10 +239,17 @@ void tick() {
     - 카드 승인 실패·명확한 거절로 인한 복귀(`AP-PAY-004`)
     - 승인 결과가 뒤집혀 체결이 보상 취소되면서 매물이 다시 걸리는 경로(`AP-REC-001`·`AP-PAY-004`의 대사 결과 반영)
     - 판매자 본인의 재활성화 요청(`LIST-STATE-006`)
+    - 승인은 성공했으나 로컬 확정이 실패해 보상 환불까지 끝난 뒤 매물을 다시 공개하는 경로(`AP-PAY-008`)
     - `AVAILABLE` 매물 복구 스캔(`AP-MATCH-001`)
   - 제재의 판정·기간·매물 측 효과 자체는 `AP-ORDER-006`이 정본이며 여기서 다시 쓰지 않는다. 이 규칙은 그 제재가 걸린 시점에 `AVAILABLE`이 아니었던 매물 — 예약 중이거나 결제 대기 중이던 매물 — 이 나중에 복귀할 때 제재를 우회하지 못하게 하는 매물 측 가드 하나만 더한다.
   - 가드를 매칭 선별이 아니라 `listing.status` 쓰기에 두는 이유는, 매칭 후보 선별(`AP-MATCH-004`)이 `listing.status`만 읽고 수동 구매(`ESCROW-BUY-001`)와 검색 결과(`SRCH-FLT-006`)도 같은 컬럼을 읽기 때문이다. 상태 컬럼을 진실로 유지하면 그 세 곳을 고칠 필요가 없다.
   - 이 쓰기는 복귀를 수행하는 트랜잭션 안에서 함께 일어난다. 별도 스캔이나 보정 배치를 두지 않는다.
+
+- **LIST-STATE-008** 회차 경과 매물 비활성 스케줄러는 `@Scheduled(fixedDelay = 60_000)` 주기로 `AVAILABLE` 상태이면서 지목한 회차의 `starts_at`이 이미 지난 매물을 찾아, `LIST-STATE-003`이 정의한 것과 **같은 삭제·비활성 처리**를 적용한다.
+  - 새 `listing.status` 값을 만들지 않는다. 비활성 처리된 매물은 단지 `AVAILABLE`이 아니게 되고, 매칭 후보 선별(`AP-MATCH-004`)·수동 구매(`ESCROW-BUY-001`)·검색 결과(`SRCH-FLT-006`)는 셋 다 `listing.status`가 `AVAILABLE`인지만 읽으므로 그 세 곳의 규칙을 하나도 고치지 않고 동시에 이 매물을 보지 않게 된다. 가드를 상태 컬럼 쓰기에 두고 소비자를 그대로 두는 것은 `LIST-STATE-007`이 판매자 제재 가드에 대해 이미 편 논거와 같다.
+  - 대상은 `AVAILABLE`뿐이다. `RESERVED`와 `PAYMENT_PENDING`은 10분 예약이나 카드 승인이 진행 중인 매물이므로 스케줄러가 건드리지 않고 각자의 규칙대로 끝맺는다. 그 결과 매물이 다시 `AVAILABLE`로 돌아오면 다음 회차 경과 스캔이 그때 집어간다. `SUSPENDED_BY_POLICY`와 `SOLD`는 이미 `AVAILABLE`이 아니므로 대상이 아니다.
+  - 등록 시점 검증(`PERF-SESSION-007`)과 이 스케줄러가 짝을 이룬다. 전자는 지난 회차로 새 매물이 들어오는 것을 막고, 후자는 등록 이후 시간이 흘러 회차가 지나간 기존 매물을 유통에서 뺀다. 둘 중 하나만으로는 구멍이 남는다.
+  - 판정은 `Asia/Seoul` 기준 현재 시각과 `performance_session.starts_at`의 비교 하나다. 매물 하나마다 별도 트랜잭션으로 처리하며 한 건의 실패가 같은 회차 나머지 매물의 처리를 막지 않는다. 이는 `LIST-DUTCH-004`가 이미 쓰는 처리 형태와 같다.
 
 ### 8.2 거래방식과 배송비
 
@@ -260,7 +269,7 @@ void tick() {
 | AC-LIST-REG-002 | 좌석유형 `RESERVED`, 매수 3 | 층·열과 좌석번호 3개를 담아 등록, 이어서 좌석번호 2개만 담아 등록 | 전자는 `seat_numbers` 3개·`entry_no` NULL로 생성, 후자는 422이고 미생성 |
 | AC-LIST-REG-003 | 좌석유형 `STANDING`, 매수 2 | 입장번호 2개만 담아 등록, 이어서 층·열을 함께 담아 등록 | 전자는 `floor`·`row_no` NULL로 생성, 후자는 422이고 미생성 |
 | AC-LIST-REG-004 | 구역 표기가 없는 소극장 공연 | 구역과 설명을 비운 채 등록 | `zone`과 설명이 NULL로 저장되고 `-`·`0` 같은 대체 문자열이 들어가지 않음 |
-| AC-LIST-REG-005 | 공연기간이 2026-09-01~2026-09-30인 공연 | 회차 없이 등록 요청, `2026-10-05 19:30` 회차로 등록 요청, `2026-09-12 19:30` 회차로 등록 요청을 각각 전송 | 회차 누락은 422, 기간 밖 회차는 `PERF-SESSION-005`에 따라 422이고 회차·매물 미생성, 기간 안 요청만 성공하며 회차 확보 결과는 `PERF-SESSION-003`을 따름 |
+| AC-LIST-REG-005 | 공연기간이 2026-09-01~2026-09-30인 공연과 현재 시각 2026-09-10 12:00 | 회차 없이 등록 요청, `2026-10-05 19:30` 회차로 등록 요청, `2026-09-05 19:30` 회차로 등록 요청, `2026-09-12 19:30` 회차로 등록 요청을 각각 전송 | 회차 누락은 422, 기간 밖 회차는 `PERF-SESSION-005`에 따라 422, 기간 안이지만 이미 지난 회차는 `PERF-SESSION-007`에 따라 422이고 세 경우 모두 회차·매물 미생성. 마지막 요청만 성공하며 회차 확보 결과는 `PERF-SESSION-003`을 따름 |
 | AC-LIST-REG-006 | 매물유형 `DUTCH` | 시작가 100,000·최저가 60,000·하락폭 10,000·간격 10분으로 등록, 이어서 최저가 120,000으로 등록 | 전자는 `listing_dutch` 1건 생성·`listing.price` 미사용, 후자는 422이고 미생성 |
 | AC-LIST-SEAT-001 | 지정석 매물과 스탠딩 매물 각 1건 | 두 매물을 조회 | 지정석은 `row_no`에만, 스탠딩은 `entry_no`에만 값이 있고 두 컬럼이 각각 독립적으로 존재 |
 | AC-LIST-SEAT-002 | 지정석 1매 매물과 스탠딩 2매 매물의 등록 폼 | 두 경우 모두 연석 보증에 `true`를 담아 전송 | 두 요청 모두 422, 폼에도 확인란이 노출되지 않음 |
@@ -284,14 +293,16 @@ void tick() {
 | AC-LIST-STATE-003 | `AVAILABLE` 매물과 `SOLD` 매물 | 각각 판매자가 삭제를 요청 | `AVAILABLE`만 삭제·비활성 처리되고 `SOLD` 요청은 409이며 주문 근거 데이터가 유지됨 |
 | AC-LIST-STATE-006 | 임시 정지가 끝나 `seller_status`가 `ACTIVE`로 돌아온 판매자의 `SUSPENDED_BY_POLICY` 매물 | 기간 종료 시점을 지나 대기한 뒤, 제3자가 재활성화를 요청하고 이어서 판매자 본인이 요청 | 기간 종료만으로는 상태가 그대로이고 스케줄러의 전이 0건, 제3자 요청은 403, 판매자 본인 요청 시에만 `AVAILABLE`이 되며 그 즉시 매칭이 1회 실행됨 |
 | AC-LIST-STATE-007 | `seller_status`가 `TEMPORARILY_SUSPENDED`인 판매자와, 제재 시점에 가격제안 수락으로 `RESERVED` 상태였던 그 판매자의 매물 1건, 그리고 조건이 맞는 `ACTIVE` 에이전트 1건 | 10분 예약이 만료되어 예약 만료 스케줄러가 매물을 복귀시킴 | `listing.status`가 `AVAILABLE`이 아니라 `SUSPENDED_BY_POLICY`로 기록되고, `reserved_buyer_id`·`reserved_until`은 비워지며, 매칭 실행 0회·`order` 0건. 같은 상황에서 판매자가 `ACTIVE`이면 `AVAILABLE`로 복귀하고 매칭이 1회 실행됨 |
+| AC-LIST-STATE-008 | 같은 공연의 이미 시작한 회차를 지목한 `AVAILABLE` 매물 1건·`RESERVED` 매물 1건·`PAYMENT_PENDING` 매물 1건, 그리고 아직 시작하지 않은 회차의 `AVAILABLE` 매물 1건 | 회차 경과 매물 비활성 스케줄러가 1회 실행되고, 이어서 `RESERVED` 매물의 10분 예약이 만료되어 `AVAILABLE`로 복귀한 뒤 스케줄러가 다시 실행됨 | 첫 실행에서 지난 회차의 `AVAILABLE` 매물만 `LIST-STATE-003`과 같은 삭제·비활성 처리를 받고, 나머지 세 건은 무변경. 비활성된 매물은 검색 결과·매물 목록·수동 구매 대상·매칭 후보에서 모두 빠지고 새로운 `listing.status` 값은 생기지 않음. 두 번째 실행에서 복귀한 매물도 비활성 처리되며, 아직 시작하지 않은 회차의 매물은 끝까지 `AVAILABLE` 유지 |
 | AC-LIST-DELIV-001 | 등록 요청 2건 | 하나는 거래방식 `PIN`·`SHIPPING`, 다른 하나는 거래방식 0개로 전송 | 전자는 `delivery` JSON에 두 값이 저장되고, 후자는 422이며 미생성 |
 | AC-LIST-DELIV-002 | 거래방식 `SHIPPING`을 포함한 매물 | 배송비 10,000원을 지정한 등록 요청, 이어서 같은 값을 실은 수정 요청, 이어서 배송비 필드 없는 등록 | 두 배송비 포함 요청은 모두 400 형식 오류이고 `listing` 미생성·미변경, 배송비 없는 등록만 성공하며 체결 시 배송비는 `ESCROW-AMT-002`가 계산 |
 
 ## 10. 미결 사항
 
-원본 설계 문서에 직접 근거가 없어 가정한 항목은 다음 넷이다.
+원본 설계 문서에 직접 근거가 없어 가정한 항목은 다음 다섯이다.
 
 1. **더치 계수 수정 금지(`LIST-DUTCH-007`)** — 원본은 진행 중 더치 매물의 수정 가능 여부를 적지 않았다. 가격이 시간의 함수이고 이력을 저장하지 않는다는 §2.1의 전제를 지키려면 계수는 시작 후 불변이어야 하므로 수정 불가로 확정했다.
 2. **판매자 수정·삭제의 허용 상태(`LIST-STATE-002`·`LIST-STATE-003`)** — 원본은 매물 수정이 매칭을 촉발한다고만 적고 어떤 상태에서 허용되는지는 적지 않았다. `RESERVED`·`PAYMENT_PENDING`·`SOLD`에서의 변경은 진행 중인 결제·예약의 스냅샷 근거를 흔들므로 `AVAILABLE` 한 상태로 한정했다.
-3. **배송비 입력 필드에 대한 응답(`LIST-DELIV-002`)** — 원본은 배송비가 플랫폼 상수라고만 적었다. 값을 조용히 무시하면 판매자가 반영됐다고 오해하므로 거절하는 쪽을 택했고, 스키마에 없는 필드이므로 `escrow-order-requirements.md` §1.2 (a)의 400을 적용한다.
-4. **매물 가격의 1,000원 단위와 1,000원 하한(`LIST-PRICE-006`)** — 원본 설계 문서는 `listing.price`와 더치 시작가·최저가에 어떤 단위도 하한도 걸지 않는다. 그러나 `AP-PAY-002`가 정확히 1원인 제공자 이력 항목을 GETIT 주문이 아닌 것으로 걸러내는 근거로 "단가 1,000원 단위와 `quantity >= 1`에서 나오는 불변식 `total_amount >= 2`"를 든다. 그 전제를 실제로 성립시키는 규칙이 어느 문서에도 없으면 1원짜리 매물 하나로 대사 축이 모호해지므로, 이미 확정된 가격제안 단가의 1,000원 단위 조건(`OFFER-OFFER-004`)과 같은 눈금을 공개가격에도 적용하는 것으로 확정했다. 대사 불변식을 뒷받침하기 위해 원본에 없는 규칙을 채택한 것이며, 값 자체(1,000원)는 원본이 이미 쓰고 있는 상수다.
+3. **회차 경과 매물 비활성 스케줄러의 주기(`LIST-STATE-008`)** — 원본 설계 문서는 회차가 지난 매물을 언제 유통에서 빼는지도, 그 스캔 주기도 적지 않는다. 지난 회차 매물이 계속 팔리면 구매자가 쓸 수 없는 티켓을 사고 그 주문은 `AP-ORDER-003`의 분쟁 기간(공연 시작 +24시간)이 이미 끝난 채로 생기므로 비활성 처리는 있어야 한다. 주기는 이 문서가 더치 틱(`LIST-DUTCH-004`)에 이미 쓰고 있는 1분(`fixedDelay = 60_000`)을 그대로 재사용하는 것으로 확정했다. 새 주기 상수를 만들 이유가 없고, 회차 경과 판정에 1분 미만의 정밀도가 필요하지 않다.
+4. **배송비 입력 필드에 대한 응답(`LIST-DELIV-002`)** — 원본은 배송비가 플랫폼 상수라고만 적었다. 값을 조용히 무시하면 판매자가 반영됐다고 오해하므로 거절하는 쪽을 택했고, 스키마에 없는 필드이므로 `escrow-order-requirements.md` §1.2 (a)의 400을 적용한다.
+5. **매물 가격의 1,000원 단위와 1,000원 하한(`LIST-PRICE-006`)** — 원본 설계 문서는 `listing.price`와 더치 시작가·최저가에 어떤 단위도 하한도 걸지 않는다. 그러나 `AP-PAY-002`가 정확히 1원인 제공자 이력 항목을 GETIT 주문이 아닌 것으로 걸러내는 근거로 "단가 1,000원 단위와 `quantity >= 1`에서 나오는 불변식 `total_amount >= 2`"를 든다. 그 전제를 실제로 성립시키는 규칙이 어느 문서에도 없으면 1원짜리 매물 하나로 대사 축이 모호해지므로, 이미 확정된 가격제안 단가의 1,000원 단위 조건(`OFFER-OFFER-004`)과 같은 눈금을 공개가격에도 적용하는 것으로 확정했다. 대사 불변식을 뒷받침하기 위해 원본에 없는 규칙을 채택한 것이며, 값 자체(1,000원)는 원본이 이미 쓰고 있는 상수다.
