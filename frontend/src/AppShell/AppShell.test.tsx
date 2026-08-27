@@ -31,6 +31,33 @@ describe('mobile bottom nav', () => {
   })
 })
 
+describe('desktop header', () => {
+  it('exposes every destination the mobile chrome has, with the right hrefs', () => {
+    renderAt('/')
+    const header = screen.getByRole('banner', { name: '데스크톱 헤더' })
+    const expected = [
+      ['GETIT', '/'],
+      ['마켓', '/'],
+      ['검색', '/search'],
+      ['예약구매', '/agents'],
+      ['채팅', '/chat'],
+      ['판매', '/sell'],
+      ['알림', '/notifications'],
+      ['MY', '/my'],
+    ]
+    for (const [name, href] of expected) {
+      expect(within(header).getByRole('link', { name })).toHaveAttribute('href', href)
+    }
+  })
+
+  it('marks MY — not 마켓 — as current on /trade/order-1', () => {
+    renderAt('/trade/order-1')
+    const header = screen.getByRole('banner', { name: '데스크톱 헤더' })
+    expect(within(header).getByRole('link', { name: 'MY' })).toHaveAttribute('aria-current', 'page')
+    expect(within(header).getByRole('link', { name: '마켓' })).not.toHaveAttribute('aria-current')
+  })
+})
+
 describe('mobile header', () => {
   it('exposes the sell pill and the two icon buttons by accessible name', () => {
     renderAt('/')
