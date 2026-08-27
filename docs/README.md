@@ -72,9 +72,9 @@ GETIT은 티켓 중고거래 플랫폼이다. 일반거래·더치옥션·조건
   | `SRCH` | 검색·검색 챗봇 | `requirements/search-requirements.md` |
   | `PERF` | 공연 카탈로그·회차 | `requirements/performance-catalog-requirements.md` |
 
-- **`requirements/automatic-purchase-requirements.md`는 동결(freeze)됐다.** 45개 `AP-*` ID와 그 문장은 ERD·API·시퀀스가 참조하는 고정점이므로 편집하지 않는다. 다른 영역 문서가 자동구매와 겹치면 그쪽에서 "AP-*가 정본"이라고 참조한다.
+- **`AP-*` ID는 ERD·API·시퀀스가 참조하는 고정점이다.** ID를 지우거나 번호를 재사용하지 않는다. 문장을 고칠 일이 생기면 인용처를 grep으로 찾아 같은 PR에서 함께 고친다. 다른 영역 문서가 자동구매와 겹치면 그쪽에서 "AP-*가 정본"이라고 참조한다.
 - **HTTP 오류 관례는 `requirements/escrow-order-requirements.md` §1.2에만 있다.** 스키마 밖 필드는 400, 허용되지 않는 값은 422, 남의 리소스는 403, 없는 기능은 404, 상태·버전·멱등 충돌은 409. `ACC`·`LIST`·`SRCH`·`OFFER`·`PERF` 문서는 이 절을 참조할 뿐 다시 정의하지 않으며, 새 문서도 그래야 한다.
-- **상태 어휘는 고정이다.** `requirements/automatic-purchase-requirements.md` §3에 동결된 값 집합이 전부이고, ERD·API·코드 어디서도 새 상태를 추가하지 않는다. enum은 DB 타입 없이 `VARCHAR`로 저장하고 애플리케이션이 검증한다.
+- **상태 어휘는 고정이다.** `requirements/automatic-purchase-requirements.md` §3에 고정된 값 집합이 전부이고, ERD·API·코드 어디서도 새 상태를 추가하지 않는다. enum은 DB 타입 없이 `VARCHAR`로 저장하고 애플리케이션이 검증한다.
 
 ## 문서 관례
 

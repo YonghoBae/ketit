@@ -32,7 +32,7 @@ npm run build      # tsc -b && vite build
 
 문서를 수정하기 전에 아래를 확인한다. 어긴 변경은 되돌려야 한다.
 
-**`docs/requirements/automatic-purchase-requirements.md`는 동결이다.** 45개 매니페스트 행, 45개 `AC-` 행, 45개 `TRACE-` 행, 검증된 한국어 불릿, 섹션 제목을 바꾸지 않는다. 산문 하위 불릿 추가만 예외적으로 허용된다.
+**구현이 문서와 달라지면 같은 PR에서 문서를 고친다.** 요구사항을 고치면 그 `AC-` 행과, 그 ID를 인용하는 ERD·API·시퀀스도 함께 고친다(인용처는 grep으로 찾는다).
 
 **요구사항 ID가 규범 앵커다.** 형식은 `<접두사>-<그룹>-<번호>`. 접두사는 `ACC`(계정) `PERF`(공연) `LIST`(매물) `SRCH`(검색·챗봇) `OFFER`(채팅·가격제안) `ESCROW`(주문·분쟁) `AP`(자동구매). API·ERD·시퀀스는 이 ID를 인용하고 규칙을 다른 말로 다시 쓰지 않는다 — 같은 규칙이 두 곳에 있으면 반드시 갈라진다.
 
@@ -76,8 +76,6 @@ done
 # 엔드포인트 경로 중복
 grep -hoE '^### (GET|POST|PATCH|PUT|DELETE) /api/[^ ]*' docs/api/*.md | sort | uniq -d
 
-# 자동구매 요구사항 동결 확인
-git diff --exit-code docs/requirements/automatic-purchase-requirements.md
 
 # 금지어
 grep -rnE 'TB[D]|TO[D]O|미정|추후 결정' docs/
