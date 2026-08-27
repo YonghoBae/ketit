@@ -3,7 +3,7 @@
 > 파생 원본: `docs/superpowers/specs/2026-08-25-getit-design.md` (§2.1, §4, §6, §7.1, §9.2, §10)
 > 요구사항: `docs/requirements/listing-requirements.md` (동결된 31개 `LIST-*` ID)
 > ERD: `docs/erd/getit-erd.md` §3.6 `listing`, §3.7 `listing_dutch`, §5.1 `listing.status`
-> 공통 규약: `docs/api/automatic-purchase-api.md` §1 (인증·페이지네이션·`version`·오류 형태)
+> 공통 규약: `docs/api/trade-api.md` §1 (인증·페이지네이션·`version`·오류 형태)
 > 작성일: 2026-08-27 · 상태: 확정. 이 문서의 메서드·경로·필드명·오류코드는 매물 영역의 유일한 정본이다.
 
 ## 목차
@@ -31,13 +31,13 @@
 
 | 주제 | 정본 |
 |---|---|
-| `POST /api/listings/{listingId}/purchase` (수동 구매) | `docs/api/automatic-purchase-api.md` §4 |
-| `POST /api/price-offers/{priceOfferId}/purchase`, 주문·결제·환불 | `docs/api/automatic-purchase-api.md` §4 |
+| `POST /api/listings/{listingId}/purchase` (수동 구매) | `docs/api/trade-api.md` §4 |
+| `POST /api/price-offers/{priceOfferId}/purchase`, 주문·결제·환불 | `docs/api/trade-api.md` §4 |
 | 매물 검색·필터·정렬·옵션 집계 | `search-api.md` (`SRCH-*`) |
 | 공연 적재·회차 확보·좌석등급 정가 파싱 | `performance-catalog-api.md` (`PERF-*`) |
 | 가격제안 제출·수락·10분 예약과 `listing.status = RESERVED` | `offer-chat-api.md` (`OFFER-*`) |
-| 매칭 알고리즘·후보 선별·우선순위 | `automatic-purchase-api.md` §4 (`AP-MATCH-*`) |
-| 판매자 제재 판정·기간·`AVAILABLE → SUSPENDED_BY_POLICY` | `automatic-purchase-api.md` (`AP-ORDER-006`) |
+| 매칭 알고리즘·후보 선별·우선순위 | `trade-api.md` §4 (`AP-MATCH-*`) |
+| 판매자 제재 판정·기간·`AVAILABLE → SUSPENDED_BY_POLICY` | `trade-api.md` (`AP-ORDER-006`) |
 | 배송비 상수(`SHIPPING` 3000, 그 외 0) | `escrow-order-requirements.md` (`ESCROW-AMT-002`) |
 
 ### 1.3 공통 규약 요약
@@ -375,7 +375,7 @@ discountRate     = ⌊(face_value - currentUnitPrice) × 100 / face_value⌋
 - `nextDropAt`·`nextUnitPrice`는 같은 네 파라미터에서 나오는 파생값이며 `currentUnitPrice`가 이미 `floorPrice`면 둘 다 `null`이다.
 - `NORMAL` 매물은 `dutch: null`, `price = currentUnitPrice`다.
 - 상태가 `AVAILABLE`이 아닌 매물도 조회된다. 구매 가능 여부는 `status`로 판단한다.
-- 구매는 `POST /api/listings/{listingId}/purchase`이며 `automatic-purchase-api.md` §4가 정본이다. 이 문서는 그 경로를 정의하지 않는다.
+- 구매는 `POST /api/listings/{listingId}/purchase`이며 `trade-api.md` §4가 정본이다. 이 문서는 그 경로를 정의하지 않는다.
 
 오류
 
@@ -631,7 +631,7 @@ discountRate     = ⌊(face_value - currentUnitPrice) × 100 / face_value⌋
 6. `deleted_at`을 NULL로 되돌리고 `status`가 `SUSPENDED_BY_POLICY`였다면 `AVAILABLE`로 쓴 뒤 `version`을 1 증가시킨다.
 7. **같은 트랜잭션에서 매칭을 1회 실행한다.** 이 실행은 `AP-MATCH-001`의 "매물이 거래 가능 상태로 등록·수정된 순간" 트리거 계열에 속하며 새 트리거를 만드는 것이 아니다.
 
-시간 경과나 스케줄러는 이 전이를 절대 기록하지 않는다. 제재 기간이 끝나 `seller_status`가 `ACTIVE`로 돌아와도(`ACC-SANCT-006`) `listing.status`는 그대로이며, 판매자 본인의 이 요청만이 매물을 되살린다. `seller_status`를 되돌리는 만료 스케줄러는 `automatic-purchase-api.md` §6.2의 `판매 정지 만료`이며 매물을 자동 재활성화하지 않는다.
+시간 경과나 스케줄러는 이 전이를 절대 기록하지 않는다. 제재 기간이 끝나 `seller_status`가 `ACTIVE`로 돌아와도(`ACC-SANCT-006`) `listing.status`는 그대로이며, 판매자 본인의 이 요청만이 매물을 되살린다. `seller_status`를 되돌리는 만료 스케줄러는 `trade-api.md` §6.2의 `판매 정지 만료`이며 매물을 자동 재활성화하지 않는다.
 
 오류
 
@@ -673,7 +673,7 @@ void tick() {
 - `AVAILABLE`이 아닌 더치 매물은 조회 단계에서 뺀다. 매칭 함수 첫 줄에서 어차피 걸러지지만 조회에서 빼는 편이 짧다.
 - 매물 하나의 트랜잭션이 실패해도 같은 틱의 나머지 매물 처리를 중단하지 않는다.
 - **조회 창 70초는 주기 60초보다 일부러 길다.** 연속한 두 틱의 대상이 겹치게 해 스케줄러가 한 번 지연돼도 하락 한 칸이 통째로 사라지지 않게 한다. 매칭 함수가 매물 행을 잠그고 `AVAILABLE`이 아니면 즉시 끝나므로 같은 매물에 두 번 호출돼도 `order`는 최대 1건이다. 중복 호출이 무해하니 놓치는 것보다 겹치는 게 낫다.
-- 마지막 실행 시각도 이벤트 큐도 저장하지 않는다. 서버가 꺼져 있던 동안 지나간 하락은 밀린 틱을 되돌려 실행하지 않고 `AVAILABLE` 매물 복구 스캔(`AP-MATCH-001`, `automatic-purchase-api.md` §6.2)이 메꾼다. 재시작 후 첫 스캔이 그 매물을 다시 볼 때 가격은 이미 수식으로 정확하므로 놓친 하락 횟수를 셀 필요가 없다.
+- 마지막 실행 시각도 이벤트 큐도 저장하지 않는다. 서버가 꺼져 있던 동안 지나간 하락은 밀린 틱을 되돌려 실행하지 않고 `AVAILABLE` 매물 복구 스캔(`AP-MATCH-001`, `trade-api.md` §6.2)이 메꾼다. 재시작 후 첫 스캔이 그 매물을 다시 볼 때 가격은 이미 수식으로 정확하므로 놓친 하락 횟수를 셀 필요가 없다.
 - 체결 시각의 계산 단가는 `payment`·`order`에 스냅샷된다(`AP-MATCH-009`가 정본).
 
 ### 4.2 회차 경과 매물 비활성 스케줄러
@@ -766,7 +766,7 @@ void tick() {
 
 | 경로 | 정본 |
 |---|---|
-| `POST /api/listings/{listingId}/purchase` | `automatic-purchase-api.md` §4 |
+| `POST /api/listings/{listingId}/purchase` | `trade-api.md` §4 |
 | 매물 검색·필터·정렬 | `search-api.md` |
 | 공연·회차 조회 | `performance-catalog-api.md` |
 | 가격제안·채팅 | `offer-chat-api.md` |

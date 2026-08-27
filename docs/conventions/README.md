@@ -13,7 +13,7 @@
 컨벤션과 명세가 어긋나면 **명세가 이긴다.**
 
 - 오류 코드 매핑: [`../requirements/escrow-order-requirements.md`](../requirements/escrow-order-requirements.md) §1.2
-- 공통 API 규약(인증·페이지네이션·`version`·`Idempotency-Key`·오류 형태): [`../api/automatic-purchase-api.md`](../api/automatic-purchase-api.md) §1
+- 공통 API 규약(인증·페이지네이션·`version`·`Idempotency-Key`·오류 형태): [`../api/trade-api.md`](../api/trade-api.md) §1
 - 컬럼·제약·상태 전이: [`../erd/getit-erd.md`](../erd/getit-erd.md)
 - 개별 엔드포인트 계약: [`../api/`](../api/)의 해당 문서
 

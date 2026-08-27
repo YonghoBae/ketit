@@ -1,10 +1,12 @@
-# 자동구매 API 명세
+# 거래 API 명세
+
+돈이 오가는 경로 전체를 담는다 — 결제수단, 자동구매, 매물 구매, 주문, 분쟁, 관리자 대사.
 
 > 파생 원본: `docs/superpowers/specs/2026-08-25-getit-design.md` (§§1–15)
 > 제공자 계약: `docs/integrations/ssafy-card-payment-contract.md` (VERDICT: PASS, 2026-08-26)
-> 요구사항: `docs/requirements/automatic-purchase-requirements.md` (동결된 45개 `AP-*` ID)
+> 요구사항: `docs/requirements/automatic-purchase-requirements.md` (45개 `AP-*` ID), `docs/requirements/escrow-order-requirements.md` (27개 `ESCROW-*` ID)
 > ERD: `docs/erd/getit-erd.md` (엔터티·컬럼·제약·전이표의 정본)
-> 작성일: 2026-08-26 · 상태: 동결(freeze). 이 문서의 메서드·경로·필드명·오류코드는 시퀀스 다이어그램이 참조하는 유일한 정본이다.
+> 작성일: 2026-08-26. 이 문서의 메서드·경로·필드명·오류코드는 시퀀스 다이어그램이 참조하는 정본이다.
 
 ## 목차
 

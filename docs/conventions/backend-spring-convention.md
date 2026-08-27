@@ -140,7 +140,7 @@ Optional<Listing> findByIdForUpdate(@Param("id") Long id);
 
 - 마커가 이미 있으면 원 호출을 재전송하지 않고 조회 전용 복구 경로로만 진행한다.
 - 알림 발송·SMS 등 커밋 이후 동작은 트랜잭션 커밋 후에 실행한다.
-- 자세한 절차는 `docs/api/automatic-purchase-api.md` §1.7과 `docs/sequences/automatic-purchase-sequences.md`가 정본이다.
+- 자세한 절차는 `docs/api/trade-api.md` §1.7과 `docs/sequences/automatic-purchase-sequences.md`가 정본이다.
 
 ---
 

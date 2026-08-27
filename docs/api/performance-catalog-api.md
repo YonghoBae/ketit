@@ -3,12 +3,12 @@
 > 파생 원본: `docs/superpowers/specs/2026-08-25-getit-design.md` (§4 정가 규칙, §5 KOPIS 연동, §6 좌석 모델)
 > 요구사항: `docs/requirements/performance-catalog-requirements.md` (`PERF-*` 25개)
 > ERD: `docs/erd/getit-erd.md` §3.2 `performance`, §3.3 `performance_session`
-> 형식·공통 규약 정본: `docs/api/automatic-purchase-api.md` §1
+> 형식·공통 규약 정본: `docs/api/trade-api.md` §1
 > 작성일: 2026-08-27
 
 ## 1. 범위와 경계
 
-이 문서가 정의하는 엔드포인트는 정확히 5개다. 공통 규약(인증, 커서 페이지네이션, 시각·금액 표기, 오류 응답 형태, HTTP 상태 코드 규율, 비노출 규칙)은 `docs/api/automatic-purchase-api.md` §1이 정본이며 여기서 다시 쓰지 않는다.
+이 문서가 정의하는 엔드포인트는 정확히 5개다. 공통 규약(인증, 커서 페이지네이션, 시각·금액 표기, 오류 응답 형태, HTTP 상태 코드 규율, 비노출 규칙)은 `docs/api/trade-api.md` §1이 정본이며 여기서 다시 쓰지 않는다.
 
 이 문서가 정본인 것:
 
@@ -21,7 +21,7 @@
 다른 문서가 정본인 것:
 
 - **매물 검색·필터·정렬**은 `docs/api/search-api.md`, **매물 등록·수정**은 `docs/api/listing-api.md`가 정본이다. 이 문서의 공연 목록 조회는 매물 검색이 아니라 카탈로그 탐색이다.
-- 결제·정산·에이전트·분쟁은 `docs/api/automatic-purchase-api.md`가 정본이다. 이 문서는 그 26개 경로를 재정의하지 않는다.
+- 결제·정산·에이전트·분쟁은 `docs/api/trade-api.md`가 정본이다. 이 문서는 그 26개 경로를 재정의하지 않는다.
 
 ### 1.1 공개 읽기
 
@@ -401,7 +401,7 @@ HTTP 경로가 없는 내부 동작이다. `POST /api/listings`(정본: `listing
 
 두 검증은 **신규 등록 요청에만** 걸린다. 재적재가 공연기간을 좁혀도 기존 회차와 그 회차를 지목한 매물·주문은 아무것도 바뀌지 않고, 시간이 지나 과거가 된 회차 행도 그대로 남는다(`PERF-SESSION-005`·`PERF-SESSION-007`의 비소급 규정).
 
-에이전트 만료 상한이 참조하는 "공연 마지막 회차 시작시각"은 그 공연의 `performance_session.starts_at` 최댓값이다. 회차가 0건인 공연에서는 이 값이 존재하지 않으므로 회차 기반 상한이 계산되지 않고 `AP-REG-003`의 24시간 상한만 적용된다. 0이나 현재 시각 같은 대체값을 쓰지 않는다(`PERF-SESSION-006`). 만료 규칙 자체는 `automatic-purchase-api.md`가 정본이다.
+에이전트 만료 상한이 참조하는 "공연 마지막 회차 시작시각"은 그 공연의 `performance_session.starts_at` 최댓값이다. 회차가 0건인 공연에서는 이 값이 존재하지 않으므로 회차 기반 상한이 계산되지 않고 `AP-REG-003`의 24시간 상한만 적용된다. 0이나 현재 시각 같은 대체값을 쓰지 않는다(`PERF-SESSION-006`). 만료 규칙 자체는 `trade-api.md`가 정본이다.
 
 ---
 

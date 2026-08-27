@@ -2,7 +2,7 @@
 
 > 파생 원본: `docs/superpowers/specs/2026-08-25-getit-design.md` (§13 전체, §10 `chat_room`·`chat_message`·`chat_message_image`·`price_offer`)
 > 요구사항: `docs/requirements/offer-chat-requirements.md` (동결된 30개 `OFFER-*` ID)
-> 형식·공통규약 정본: `docs/api/automatic-purchase-api.md` §1
+> 형식·공통규약 정본: `docs/api/trade-api.md` §1
 > ERD: `docs/erd/getit-erd.md` (`listing`·`price_offer`의 정본), 공유 계약 §3 (`chat_room`·`chat_message`·`chat_message_image`의 정본)
 > 작성일: 2026-08-27
 
@@ -45,7 +45,7 @@ POST   /api/price-offers/{priceOfferId}/withdraw
 
 | 대상 | 정본 | 이 문서의 역할 |
 |---|---|---|
-| 제안가 결제 `POST /api/price-offers/{priceOfferId}/purchase` | `docs/api/automatic-purchase-api.md` §4 | **이 문서는 정의하지 않는다.** 수락이 부여한 결제 권한을 그 엔드포인트가 소비한다 |
+| 제안가 결제 `POST /api/price-offers/{priceOfferId}/purchase` | `docs/api/trade-api.md` §4 | **이 문서는 정의하지 않는다.** 수락이 부여한 결제 권한을 그 엔드포인트가 소비한다 |
 | 카드 승인·대사 절차 | `escrow-order-requirements.md`, AP-PAY-010, AP-REC-001 | 대사 결과가 `price_offer`에 미치는 결말만 정의(§6.2) |
 | 에이전트 매칭 알고리즘 | AP-MATCH-001~009 | 예약이 매칭을 막는다는 사실과 복귀 시 재실행된다는 사실만 정의 |
 | 매물 등록의 `negotiable` 항목 | `listing-requirements.md`(LIST) | 그 값이 가격제안 가능 여부를 결정한다는 것만 정의(OFFER-OFFER-002) |
@@ -54,7 +54,7 @@ POST   /api/price-offers/{priceOfferId}/withdraw
 
 ### 1.3 공통 규약 승계
 
-`docs/api/automatic-purchase-api.md` §1을 그대로 따른다. 이 문서에서 실제로 걸리는 항목만 다시 적는다.
+`docs/api/trade-api.md` §1을 그대로 따른다. 이 문서에서 실제로 걸리는 항목만 다시 적는다.
 
 - 인증은 `Authorization: Bearer <access-token>`. 없으면 `401 UNAUTHENTICATED`.
 - **소유 불일치는 403이다.** `escrow-order-requirements.md` §1.2가 정본이며(타인 소유 리소스에 대한 행위 → 403, 존재 은닉 안 함), 이 문서는 그 규율을 따른다. 아예 없는 리소스·없는 기능은 404다.

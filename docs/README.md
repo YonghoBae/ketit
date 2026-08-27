@@ -17,7 +17,7 @@ GETIT은 티켓 중고거래 플랫폼이다. 일반거래·더치옥션·조건
 | [`requirements/search-requirements.md`](requirements/search-requirements.md) | 검색 필터·정렬·검색 챗봇 요구사항 34개 `SRCH-*` | 검색 화면, 필터 조합, 챗봇 |
 | [`requirements/performance-catalog-requirements.md`](requirements/performance-catalog-requirements.md) | 공연·회차 카탈로그, KOPIS 주간 적재, 정가 검증 요구사항 25개 `PERF-*` | 공연 검색·회차 선택·정가 상한 |
 | [`erd/getit-erd.md`](erd/getit-erd.md) | 플랫폼 스키마 전체. 엔터티 25개의 컬럼·제약·인덱스·상태 전이표 | 테이블/엔티티/마이그레이션을 만들 때. 컬럼 이름의 유일한 정본 |
-| [`api/automatic-purchase-api.md`](api/automatic-purchase-api.md) | 결제수단·연결계좌·에이전트·주문·관리자 엔드포인트 26개 + **공통 규약(§1)** | 자동구매 API. 인증·페이지네이션·`version`·`Idempotency-Key`·오류 형태의 정본 |
+| [`api/trade-api.md`](api/trade-api.md) | 결제수단·연결계좌·에이전트·주문·관리자 엔드포인트 26개 + **공통 규약(§1)** | 자동구매 API. 인증·페이지네이션·`version`·`Idempotency-Key`·오류 형태의 정본 |
 | [`api/account-api.md`](api/account-api.md) | 계정·프로필·리뷰·알림 엔드포인트 14개 | 회원 관련 API |
 | [`api/offer-chat-api.md`](api/offer-chat-api.md) | 채팅·가격제안 엔드포인트 11개 | 채팅/제안 API |
 | [`api/listing-api.md`](api/listing-api.md) | 매물 엔드포인트 6개 + 매물 측 스케줄러 | 매물 API |
@@ -39,7 +39,7 @@ GETIT은 티켓 중고거래 플랫폼이다. 일반거래·더치옥션·조건
 1. **설계 개요** — `superpowers/specs/2026-08-25-getit-design.md`를 훑는다. 전체 그림과 "왜"가 여기에만 있다.
 2. **내 기능의 요구사항** — `requirements/` 에서 담당 영역 한 편을 §1(범위)과 §3(요구사항 매니페스트) 위주로 읽는다.
 3. **ERD** — `erd/getit-erd.md`에서 그 기능이 건드리는 엔터티의 컬럼과 상태 전이표를 본다.
-4. **내 기능의 API** — `api/` 의 해당 문서. 처음이라면 `api/automatic-purchase-api.md` §1(공통 규약)을 먼저 읽는다. 모든 API 문서가 그 절을 참조하며 다시 정의하지 않는다.
+4. **내 기능의 API** — `api/` 의 해당 문서. 처음이라면 `api/trade-api.md` §1(공통 규약)을 먼저 읽는다. 모든 API 문서가 그 절을 참조하며 다시 정의하지 않는다.
 
 **요구사항 문서가 규범(normative) 원본이다.** ERD와 API 명세는 요구사항에서 파생된 표현이며, 셋이 어긋나면 요구사항이 이긴다. 요구사항끼리 어긋나면 설계 원본 스펙이 이긴다. 반대로 컬럼 이름은 ERD가, 메서드·경로·필드명·오류코드는 API 명세가 정본이므로, 요구사항 문서를 근거로 컬럼명이나 경로를 바꾸지는 않는다.
 
@@ -47,13 +47,13 @@ GETIT은 티켓 중고거래 플랫폼이다. 일반거래·더치옥션·조건
 
 | 하려는 일 | 볼 곳 |
 |---|---|
-| 새 엔드포인트 구현 | 해당 영역 `api/*.md`의 엔드포인트 절 → `api/automatic-purchase-api.md` §1(공통 규약) → 근거 요구사항 ID |
+| 새 엔드포인트 구현 | 해당 영역 `api/*.md`의 엔드포인트 절 → `api/trade-api.md` §1(공통 규약) → 근거 요구사항 ID |
 | 테이블 만들기 | `erd/getit-erd.md` §3 컬럼 카탈로그, §4 제약과 인덱스 |
 | 결제 흐름 이해 | `requirements/automatic-purchase-requirements.md` §6 → `sequences/automatic-purchase-sequences.md` §2 → `integrations/ssafy-card-payment-contract.md` |
 | 상태 전이 확인 | `erd/getit-erd.md` §5 상태 전이 → `requirements/escrow-order-requirements.md` §5(주문), `requirements/listing-requirements.md`(매물) |
-| 오류 코드 규칙 | `requirements/escrow-order-requirements.md` §1.2 (유일한 규범 진술) → `api/automatic-purchase-api.md` §1 오류 응답 형태 |
+| 오류 코드 규칙 | `requirements/escrow-order-requirements.md` §1.2 (유일한 규범 진술) → `api/trade-api.md` §1 오류 응답 형태 |
 | 분쟁 처리 | `requirements/escrow-order-requirements.md` §6 → `api/order-api.md` 분쟁 엔드포인트 → `erd/getit-erd.md` `dispute`·`dispute_evidence` |
-| 자동구매 동작 | `requirements/automatic-purchase-requirements.md` 전체 → `sequences/automatic-purchase-sequences.md` → `api/automatic-purchase-api.md` §3 |
+| 자동구매 동작 | `requirements/automatic-purchase-requirements.md` 전체 → `sequences/automatic-purchase-sequences.md` → `api/trade-api.md` §3 |
 | 정산·환불 | `requirements/automatic-purchase-requirements.md` §8 → `sequences/automatic-purchase-sequences.md` §5 |
 | 검색 필터 조합 | `requirements/search-requirements.md` → `api/search-api.md` |
 | 채팅·가격제안 | `requirements/offer-chat-requirements.md` → `api/offer-chat-api.md` |

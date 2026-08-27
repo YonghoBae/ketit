@@ -536,7 +536,7 @@ git commit -m "docs: add automatic purchase ERD"
 ### Task 4: Automatic Purchase API Specification
 
 **Files:**
-- Create: `docs/api/automatic-purchase-api.md`
+- Create: `docs/api/trade-api.md`
 - Read: `docs/superpowers/specs/2026-08-25-getit-design.md`
 - Read: `docs/integrations/ssafy-card-payment-contract.md`
 - Read: `docs/requirements/automatic-purchase-requirements.md`
@@ -661,10 +661,10 @@ Run:
 
 ```bash
 set -euo pipefail
-rg -n "^### (GET|POST|PATCH|DELETE) /api/" docs/api/automatic-purchase-api.md
-rg '^### (GET|POST|PATCH|DELETE) /api/' docs/api/automatic-purchase-api.md | awk 'END { exit NR == 26 ? 0 : 1 }'
+rg -n "^### (GET|POST|PATCH|DELETE) /api/" docs/api/trade-api.md
+rg '^### (GET|POST|PATCH|DELETE) /api/' docs/api/trade-api.md | awk 'END { exit NR == 26 ? 0 : 1 }'
 while IFS= read -r endpoint; do
-  rg -F "### $endpoint" docs/api/automatic-purchase-api.md | awk 'END { exit NR == 1 ? 0 : 1 }'
+  rg -F "### $endpoint" docs/api/trade-api.md | awk 'END { exit NR == 1 ? 0 : 1 }'
 done <<'ENDPOINTS'
 POST /api/payment-methods/automatic
 GET /api/payment-methods
@@ -693,13 +693,13 @@ POST /api/admin/disputes/{disputeId}/resolve
 POST /api/admin/settlements/{settlementId}/reconcile
 POST /api/admin/refunds/{refundId}/reconcile
 ENDPOINTS
-if rg -n "TB[D]|TO[D]O|wallet|locked_amount" docs/api/automatic-purchase-api.md; then exit 1; fi
+if rg -n "TB[D]|TO[D]O|wallet|locked_amount" docs/api/trade-api.md; then exit 1; fi
 ```
 
 Expected: all listed endpoints are present; the placeholder/obsolete-term scan is empty.
 
 ```bash
-git add docs/api/automatic-purchase-api.md
+git add docs/api/trade-api.md
 git commit -m "docs: add automatic purchase API specification"
 ```
 
@@ -713,7 +713,7 @@ git commit -m "docs: add automatic purchase API specification"
 - Read: `docs/integrations/ssafy-card-payment-contract.md`
 - Read: `docs/requirements/automatic-purchase-requirements.md`
 - Read: `docs/erd/getit-erd.md`
-- Read: `docs/api/automatic-purchase-api.md`
+- Read: `docs/api/trade-api.md`
 
 **Interfaces:**
 - Consumes: Approved states, database operations, and HTTP endpoints from Tasks 1–4.
@@ -789,7 +789,7 @@ git commit -m "docs: add automatic purchase sequences"
 **Files:**
 - Modify: `docs/requirements/automatic-purchase-requirements.md`
 - Modify: `docs/erd/getit-erd.md`
-- Modify: `docs/api/automatic-purchase-api.md`
+- Modify: `docs/api/trade-api.md`
 - Modify: `docs/sequences/automatic-purchase-sequences.md`
 
 **Interfaces:**
@@ -855,7 +855,7 @@ Run:
 
 ```bash
 set -euo pipefail
-for file in docs/requirements/automatic-purchase-requirements.md docs/erd/getit-erd.md docs/api/automatic-purchase-api.md docs/sequences/automatic-purchase-sequences.md; do
+for file in docs/requirements/automatic-purchase-requirements.md docs/erd/getit-erd.md docs/api/trade-api.md docs/sequences/automatic-purchase-sequences.md; do
   rg '^```' "$file" | awk 'END { exit NR % 2 }' || exit 1
 done
 ```
@@ -866,7 +866,7 @@ Expected: exit code 0.
 
 ```bash
 git diff --check
-git diff -- docs/requirements/automatic-purchase-requirements.md docs/erd/getit-erd.md docs/api/automatic-purchase-api.md docs/sequences/automatic-purchase-sequences.md
-git add docs/requirements/automatic-purchase-requirements.md docs/erd/getit-erd.md docs/api/automatic-purchase-api.md docs/sequences/automatic-purchase-sequences.md
+git diff -- docs/requirements/automatic-purchase-requirements.md docs/erd/getit-erd.md docs/api/trade-api.md docs/sequences/automatic-purchase-sequences.md
+git add docs/requirements/automatic-purchase-requirements.md docs/erd/getit-erd.md docs/api/trade-api.md docs/sequences/automatic-purchase-sequences.md
 git commit -m "docs: align automatic purchase design artifacts"
 ```

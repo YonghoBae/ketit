@@ -2,13 +2,13 @@
 
 > 파생 원본: `docs/superpowers/specs/2026-08-25-getit-design.md` §3·§11·§13.5·§14
 > 요구사항: `docs/requirements/escrow-order-requirements.md` (27개 `ESCROW-*` ID)
-> 형식·공통 규약 정본: `docs/api/automatic-purchase-api.md` §1 (인증, 커서 페이지네이션, `version`, `Idempotency-Key`, 오류 응답, 상태 노출 매핑)
+> 형식·공통 규약 정본: `docs/api/trade-api.md` §1 (인증, 커서 페이지네이션, `version`, `Idempotency-Key`, 오류 응답, 상태 노출 매핑)
 > ERD: `docs/erd/getit-erd.md` §3.10 `` `order` ``, §3.16 `dispute`, §3.17 `dispute_evidence`
 > 작성일: 2026-08-27
 
 ## 1. 범위와 경계
 
-이 문서는 **주문 영역의 진입점**이다. 주문 생성·전이·분쟁 판정 엔드포인트 열세 개는 이미 `docs/api/automatic-purchase-api.md`가 정본으로 정의했으므로 여기서 계약을 다시 쓰지 않는다. §2의 색인이 그 열세 개를 한 줄씩 가리킨다.
+이 문서는 **주문 영역의 진입점**이다. 주문 생성·전이·분쟁 판정 엔드포인트 열세 개는 이미 `docs/api/trade-api.md`가 정본으로 정의했으므로 여기서 계약을 다시 쓰지 않는다. §2의 색인이 그 열세 개를 한 줄씩 가리킨다.
 
 이 문서가 **직접 정의하는 것**은 다섯 개다. 모두 기존 스물여섯 개 엔드포인트에 없는 경로다.
 
@@ -26,7 +26,7 @@
 
 ## 2. 이미 명세된 주문·분쟁 엔드포인트 색인
 
-정본은 모두 `docs/api/automatic-purchase-api.md`다. 이 표는 찾아가기 위한 색인이며 계약을 요약하거나 대체하지 않는다. 계약이 다르면 언제나 정본이 이긴다.
+정본은 모두 `docs/api/trade-api.md`다. 이 표는 찾아가기 위한 색인이며 계약을 요약하거나 대체하지 않는다. 계약이 다르면 언제나 정본이 이긴다.
 
 | 엔드포인트 | 하는 일 | 정본 위치 |
 |---|---|---|
@@ -447,7 +447,7 @@ HTTP로 촉발할 수 있는 경로가 없다. 관리자용 강제 실행 엔드
 
 ### 6.3 여덟 번째 화살표: 분쟁 접수가 `CONFIRMED` 주문도 받는다
 
-`docs/api/automatic-purchase-api.md`의 분쟁 접수 절은 허용 상태를 `PAID`·`TICKET_SENT` 둘로 적었다. `ESCROW-STATE-006`·`ESCROW-DISPUTE-001`이 그보다 나중에 여덟 번째 화살표를 확정했으므로, **같은 엔드포인트가 조건을 만족하는 `CONFIRMED` 주문도 받는다.** 경로·메서드·요청 스키마는 그대로이고 선행조건과 오류 목록만 아래와 같이 확장된다.
+`docs/api/trade-api.md`의 분쟁 접수 절은 허용 상태를 `PAID`·`TICKET_SENT` 둘로 적었다. `ESCROW-STATE-006`·`ESCROW-DISPUTE-001`이 그보다 나중에 여덟 번째 화살표를 확정했으므로, **같은 엔드포인트가 조건을 만족하는 `CONFIRMED` 주문도 받는다.** 경로·메서드·요청 스키마는 그대로이고 선행조건과 오류 목록만 아래와 같이 확장된다.
 
 허용 상태와 추가 선행조건
 

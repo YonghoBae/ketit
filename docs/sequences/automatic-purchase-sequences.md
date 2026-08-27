@@ -1,7 +1,7 @@
 # 자동구매 시퀀스 다이어그램
 
 > 파생 원본: `docs/superpowers/specs/2026-08-25-getit-design.md` (§2·§9·§11·§14)
-> 상위 산출물: `docs/requirements/automatic-purchase-requirements.md`(45개 AP-*), `docs/erd/getit-erd.md`(§5 상태 전이표), `docs/api/automatic-purchase-api.md`(§4.3·§6.4), `docs/integrations/ssafy-card-payment-contract.md`(VERDICT: PASS)
+> 상위 산출물: `docs/requirements/automatic-purchase-requirements.md`(45개 AP-*), `docs/erd/getit-erd.md`(§5 상태 전이표), `docs/api/trade-api.md`(§4.3·§6.4), `docs/integrations/ssafy-card-payment-contract.md`(VERDICT: PASS)
 > 작성일: 2026-08-26 · 이 문서는 자동구매 상호작용의 정본이며 **정확히 15개**의 다이어그램(SEQ-01 ~ SEQ-15)으로 구성된다. API 명세 §6.4의 "시퀀스" 열은 이 목록을 참조하는 조언적 값이고, 다이어그램의 범위와 내용은 이 문서가 정한다.
 
 ## 목차

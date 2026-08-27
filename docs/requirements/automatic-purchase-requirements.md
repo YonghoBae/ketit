@@ -389,7 +389,7 @@ seller_status        = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
 
 Task 1–5 산출물의 교차 정합 결과다. 각 `AP-*` 요구사항은 아래 표에 `TRACE-AP-*` 행 하나로 정확히 한 번 등장한다. 첫 열의 `TRACE-` 접두사는 §1.3 매니페스트 행·§10 인수 조건 행과 기계적으로 구분하기 위한 것이다.
 
-정본 관계는 다음과 같다. 규범 문장은 이 문서, 엔터티·컬럼·제약·전이표는 `docs/erd/getit-erd.md`, 메서드·경로·필드명·오류코드는 `docs/api/automatic-purchase-api.md`, 상호작용과 트랜잭션 경계는 `docs/sequences/automatic-purchase-sequences.md`가 정본이다.
+정본 관계는 다음과 같다. 규범 문장은 이 문서, 엔터티·컬럼·제약·전이표는 `docs/erd/getit-erd.md`, 메서드·경로·필드명·오류코드는 `docs/api/trade-api.md`, 상호작용과 트랜잭션 경계는 `docs/sequences/automatic-purchase-sequences.md`가 정본이다.
 
 ### 11.1 요구사항 → ERD · API · 시퀀스 · 인수 조건
 

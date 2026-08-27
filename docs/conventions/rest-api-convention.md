@@ -120,7 +120,7 @@ POST /api/automatic-purchases/{agentId}/extend
 | 요청·응답 객체 | 요청 DTO·응답 DTO 사용 |
 
 - 데이터베이스 엔티티를 API 요청·응답 객체로 직접 쓰지 않는다.
-- JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1 대응한다(`maxUnitPrice` ↔ `max_unit_price`). 예외는 `docs/api/automatic-purchase-api.md` §1.9의 매핑 표에 있는 것뿐이다.
+- JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1 대응한다(`maxUnitPrice` ↔ `max_unit_price`). 예외는 `docs/api/trade-api.md` §1.9의 매핑 표에 있는 것뿐이다.
 - 명세에 정의된 응답 필드는 생략하지 않는다. 값이 없는 단일 필드는 `null`, 값이 없는 목록은 `[]`로 내보낸다.
 - 응답 스키마에 없는 필드는 반환하지 않는다.
 
@@ -169,7 +169,7 @@ PATCH 요청 DTO는 필드가 전달되었는지 여부를 구분할 수 있도�
 
 - `201 Created` 응답에는 가능한 경우 생성된 리소스의 URL을 `Location` 헤더로 반환한다.
 - `204 No Content` 응답에는 본문을 포함하지 않는다.
-- `202 Accepted`는 **카드 승인 응답이 불명확한 두 경로**(`POST /api/listings/{listingId}/purchase`, `POST /api/price-offers/{priceOfferId}/purchase`)에만 쓴다. 그 응답 스냅샷의 `paymentState`는 `UNDER_REVIEW`이며 관리자 대사로 확정된다(`docs/api/automatic-purchase-api.md` §4.3). 그 밖의 용도로 202를 쓰지 않는다.
+- `202 Accepted`는 **카드 승인 응답이 불명확한 두 경로**(`POST /api/listings/{listingId}/purchase`, `POST /api/price-offers/{priceOfferId}/purchase`)에만 쓴다. 그 응답 스냅샷의 `paymentState`는 `UNDER_REVIEW`이며 관리자 대사로 확정된다(`docs/api/trade-api.md` §4.3). 그 밖의 용도로 202를 쓰지 않는다.
 
 ### 4.2 단일 리소스
 
@@ -246,7 +246,7 @@ PATCH 요청 DTO는 필드가 전달되었는지 여부를 구분할 수 있도�
 - 필수인 엔드포인트에서 헤더가 없으면 `400 IDEMPOTENCY_KEY_REQUIRED`다.
 - 키는 최대 200자 문자열이다.
 
-어떤 명령에 `version`과 `Idempotency-Key` 중 무엇이 필요한지는 `docs/api/automatic-purchase-api.md` §1.6의 요구 매트릭스가 정본이다.
+어떤 명령에 `version`과 `Idempotency-Key` 중 무엇이 필요한지는 `docs/api/trade-api.md` §1.6의 요구 매트릭스가 정본이다.
 
 ---
 
@@ -299,7 +299,7 @@ PATCH 요청 DTO는 필드가 전달되었는지 여부를 구분할 수 있도�
 | `503` | 제공자 연결 실패 또는 결과 판별 불가 |
 | `500` | 그 외 서버 오류 |
 
-공통 오류 코드 목록(`MALFORMED_REQUEST`, `UNAUTHENTICATED`, `FORBIDDEN`, `VERSION_CONFLICT`, `VALIDATION_FAILED`, `RATE_LIMITED`, `PROVIDER_UNAVAILABLE`, `PROVIDER_RESULT_UNKNOWN`, `INTERNAL_ERROR` 등)은 `docs/api/automatic-purchase-api.md` §1.12가 정본이다.
+공통 오류 코드 목록(`MALFORMED_REQUEST`, `UNAUTHENTICATED`, `FORBIDDEN`, `VERSION_CONFLICT`, `VALIDATION_FAILED`, `RATE_LIMITED`, `PROVIDER_UNAVAILABLE`, `PROVIDER_RESULT_UNKNOWN`, `INTERNAL_ERROR` 등)은 `docs/api/trade-api.md` §1.12가 정본이다.
 
 ---
 
@@ -314,7 +314,7 @@ PATCH 요청 DTO는 필드가 전달되었는지 여부를 구분할 수 있도�
 - 카드번호 전체·CVC, 정기결제 식별자, 기관거래고유번호·제공자 거래 식별자
 - 제공자 원문 payload와 응답코드
 
-비노출 값의 전체 목록은 `docs/api/automatic-purchase-api.md` §1.8이 정본이다.
+비노출 값의 전체 목록은 `docs/api/trade-api.md` §1.8이 정본이다.
 
 ---
 

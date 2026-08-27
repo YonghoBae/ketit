@@ -3,7 +3,7 @@
 > 파생 원본: `docs/superpowers/specs/2026-08-25-getit-design.md` (§7.7, §9.4, §10, §11.3)
 > 요구사항: `docs/requirements/account-requirements.md` (동결된 32개 `ACC-*` ID)
 > ERD: `docs/erd/getit-erd.md` (`user`, `linked_account`, `notification`, `seller_violation` 컬럼의 정본)
-> 형식 정본: `docs/api/automatic-purchase-api.md` §1 (공통 규약). 이 문서는 그 규약을 그대로 따르고 다시 정의하지 않는다.
+> 형식 정본: `docs/api/trade-api.md` §1 (공통 규약). 이 문서는 그 규약을 그대로 따르고 다시 정의하지 않는다.
 > 작성일: 2026-08-27 · 상태: 동결(freeze)
 
 ## 목차
@@ -44,10 +44,10 @@
 
 | 대상 | 정본 |
 |---|---|
-| 공통 규약(인증 헤더, 커서 페이지네이션, `version`, `Idempotency-Key`, 시각·금액, 비노출 규칙, 오류 응답 형태) | `docs/api/automatic-purchase-api.md` §1 |
-| 계좌 연결 생성과 1원 인증 개시 | `docs/api/automatic-purchase-api.md`의 `POST /api/linked-accounts`가 정본 |
-| 1원 인증코드 검증 | `docs/api/automatic-purchase-api.md`의 `POST /api/linked-accounts/{linkedAccountId}/verify`가 정본 |
-| 결제수단(정기결제 카드) 등록·목록·교체·해지 | `docs/api/automatic-purchase-api.md` §2의 네 엔드포인트가 정본 |
+| 공통 규약(인증 헤더, 커서 페이지네이션, `version`, `Idempotency-Key`, 시각·금액, 비노출 규칙, 오류 응답 형태) | `docs/api/trade-api.md` §1 |
+| 계좌 연결 생성과 1원 인증 개시 | `docs/api/trade-api.md`의 `POST /api/linked-accounts`가 정본 |
+| 1원 인증코드 검증 | `docs/api/trade-api.md`의 `POST /api/linked-accounts/{linkedAccountId}/verify`가 정본 |
+| 결제수단(정기결제 카드) 등록·목록·교체·해지 | `docs/api/trade-api.md` §2의 네 엔드포인트가 정본 |
 | SMS 발송 절차(웹 알림 선저장, 커밋 후 발송) | `AP-NOTIFY-001~003` |
 | 정산·환불 이체의 실행과 보류 해소 | `AP-ORDER-004`·`AP-ORDER-007` |
 | 판매자 제재의 발생 조건·기간 산정·판정 | `AP-ORDER-006`과 에스크로 주문 요구사항 문서 |

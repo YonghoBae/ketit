@@ -1,7 +1,7 @@
 # 에스크로 주문 기능 요구사항 정의서
 
 > 파생 원본: `docs/superpowers/specs/2026-08-25-getit-design.md` §3 거래·정산 모델, §11 에스크로 상태머신·분쟁, §13.5 제안가 결제, §14 수수료·정산 정책
-> 참조(정본 아님): `docs/requirements/automatic-purchase-requirements.md`(AP-*), `docs/api/automatic-purchase-api.md` §4.3, `docs/integrations/ssafy-card-payment-contract.md`
+> 참조(정본 아님): `docs/requirements/automatic-purchase-requirements.md`(AP-*), `docs/api/trade-api.md` §4.3, `docs/integrations/ssafy-card-payment-contract.md`
 > 작성일: 2026-08-27 · 접두사: `ESCROW`
 
 ## 1. 목적과 범위
@@ -20,7 +20,7 @@ GETIT의 거래 모델은 에스크로다. `카드 승인 → 판매자 발송·
 - **플랫폼 수수료 계산·컬럼·화면**, **부분 구매**, **GETIT 자체 잔액·충전·출금**은 만들지 않는다.
 - 원 카드 거래를 되돌리는 방식의 환불은 쓰지 않는다. 근거는 `docs/integrations/ssafy-card-payment-contract.md`의 3중 제약(카드 원문·CVC 필수, 정기결제 즉시 결제의 취소 식별자 부재, 청구서 발행 후 불가)이며, 환불은 플랫폼 정산 계좌에서 상대방의 1원 인증 완료 계좌로 보내는 전액 이체다.
 - **정산·환불의 외부 이체 실행, durable 시작 마커, `UNKNOWN` 복구, `REVIEW_REQUIRED` 에스컬레이션**은 AP-ORDER-004·007·008이 정본이다. 이 문서는 그 외부 호출을 촉발하는 사건과 주문 측 결과만 정의한다.
-- **카드 승인 자체(요청·응답 분류·재시도 금지·대사)**는 AP-PAY-001~010, AP-REC-001~003이 정본이다. 특히 승인 응답의 세 갈래 분류표는 `docs/api/automatic-purchase-api.md` §4.3이 정본이다.
+- **카드 승인 자체(요청·응답 분류·재시도 금지·대사)**는 AP-PAY-001~010, AP-REC-001~003이 정본이다. 특히 승인 응답의 세 갈래 분류표는 `docs/api/trade-api.md` §4.3이 정본이다.
 - **구매확정·자동확정·판매자 취소가 만드는 트랜잭션의 모양**(무엇을 한 트랜잭션에 기록하고 무엇을 커밋 밖으로 내보내는지, 자동확정 시한과 분쟁 시 중단)은 AP-ORDER-002·003·005가 정본이다. 이 문서는 그 전이를 누가 어떤 상태에서 촉발할 수 있는지와 주문 측 결과만 정의한다.
 - **매물 행 잠금 경쟁의 승패 규칙**은 AP-MATCH-008이 정본이다.
 - **웹 알림 선저장 + 커밋 후 SMS**는 AP-NOTIFY-001~003이 정본이다. 이 문서는 알림을 발생시키는 주문 사건만 지목한다.
@@ -103,7 +103,7 @@ GETIT의 거래 모델은 에스크로다. `카드 승인 → 판매자 발송·
   - 명확한 거절은 `payment FAILED`와 `listing AVAILABLE`로 끝나며 주문을 만들지 않는다. 다른 카드로 연속 승인 시도를 하지 않는다.
   - GETIT은 결제 화면에서 받은 카드번호 전체와 CVC를 저장하지 않는다.
 - **ESCROW-BUY-005** 수동·제안 결제의 불명확한 승인 응답은 주문을 만들지 않고 매물을 `PAYMENT_PENDING`으로 붙잡아 둔 채 관리자 대사를 기다린다.
-  - 응답 분류표와 경로별 대사 계약은 `docs/api/automatic-purchase-api.md` §4.3이 정본이다. 이 경로에 스케줄러 폴링이 0회이고 `UNKNOWN` 기록과 `REVIEW_REQUIRED` 전이가 같은 트랜잭션에서 끝나는 것은 조회 API가 카드번호 원문과 CVC를 요구하는데 GETIT이 둘 다 저장하지 않아 **서버 측 조회 수단이 원천적으로 없기 때문**이다.
+  - 응답 분류표와 경로별 대사 계약은 `docs/api/trade-api.md` §4.3이 정본이다. 이 경로에 스케줄러 폴링이 0회이고 `UNKNOWN` 기록과 `REVIEW_REQUIRED` 전이가 같은 트랜잭션에서 끝나는 것은 조회 API가 카드번호 원문과 CVC를 요구하는데 GETIT이 둘 다 저장하지 않아 **서버 측 조회 수단이 원천적으로 없기 때문**이다.
   - 주문 측 결과는 하나다. 주문이 없으므로 판매자에게 아무 이행 의무가 생기지 않고, 매물이 재판매되지 않으며, 구매자는 확인 대기 안내를 받는다. 재승인은 하지 않는다.
 
 ## 5. 주문 상태머신

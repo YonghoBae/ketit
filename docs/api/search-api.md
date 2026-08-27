@@ -2,7 +2,7 @@
 
 > 파생 원본: `docs/superpowers/specs/2026-08-25-getit-design.md` §8(검색 필터), §12(검색 전용 챗봇)
 > 요구사항: `docs/requirements/search-requirements.md` (동결된 34개 `SRCH-*` ID)
-> 공통 규약 정본: `docs/api/automatic-purchase-api.md` §1 (인증·페이지네이션·오류·시각·금액 표기)
+> 공통 규약 정본: `docs/api/trade-api.md` §1 (인증·페이지네이션·오류·시각·금액 표기)
 > ERD: `docs/erd/getit-erd.md` (`listing`, `listing_dutch`, `performance`, `performance_session` 컬럼의 정본)
 > 작성일: 2026-08-27
 
@@ -29,7 +29,7 @@ GET  /api/search/filter-options   필터 드롭다운 옵션 집계
 POST /api/search/chat             검색 전용 챗봇 질의
 ```
 
-- 경로는 `### METHOD /api/...` 제목 한 줄로 시작한다. 표기·오류·페이지네이션·시각·금액 규약은 `docs/api/automatic-purchase-api.md` §1이 정본이며 이 문서는 그것을 적용만 한다.
+- 경로는 `### METHOD /api/...` 제목 한 줄로 시작한다. 표기·오류·페이지네이션·시각·금액 규약은 `docs/api/trade-api.md` §1이 정본이며 이 문서는 그것을 적용만 한다.
 - **매물 데이터 자체와 DUTCH 현재가 계산식은 `docs/api/listing-api.md`가 정본이다.** 계산식 본문은 `listing-requirements.md` `LIST-DUTCH-001`에 있으며 이 문서는 그 값을 정렬 키와 목록 표시 가격으로 쓰는 관점만 정의한다(`SRCH-FLT-003`, `LIST-DUTCH-003`).
 - **공연·회차 조회와 그 식별자 체계는 `docs/api/performance-catalog-api.md`가 정본이다.** 이 문서는 `performance.title`과 `performance_session.starts_at`을 검색 조건으로 대조하는 관점만 정의한다.
 - 자동구매 에이전트의 조건 항목(`AP-REG-001`)은 검색 필터와 다른 집합이다. 두 곳이 공유하는 것은 앞번호 상한 판정 술어 하나뿐이며 그 정본은 `AP-MATCH-005`다(§2.4).
