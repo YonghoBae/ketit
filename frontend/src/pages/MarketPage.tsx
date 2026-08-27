@@ -17,7 +17,9 @@ export default function MarketPage() {
         <input
           type="search"
           value={q}
-          onChange={(e) => setParams(e.target.value ? { q: e.target.value } : {})}
+          onChange={(e) =>
+            setParams(e.target.value ? { q: e.target.value } : {}, { replace: true })
+          }
           placeholder="공연명을 검색하세요"
           aria-label="공연 검색"
           className="min-h-[44px] rounded-md border border-line bg-surface px-4 text-base text-ink placeholder:text-muted2 focus:border-green focus:outline-none"
