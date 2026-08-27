@@ -39,7 +39,9 @@ describe('useStore', () => {
     expect(agent.seatTypeLabel).toBe('지정석 (RESERVED) · 연석 보증')
     expect(agent.trustScore).toBe('4.0점 이상')
     expect(agent.expiry).toBe('회차 시작 3시간 전 자동 종료')
-    expect(agent.sessionLabel).toBe('8/25(월) 19:30')
+    // 카드 표기는 시드 카드와 같은 짧은 형식이다.
+    expect(agent.sessionLabel).toBe('8/25')
+    expect(agent.conditionSummary).toBe('VIP/R석 · 2매 연석 · 165,000원 이하')
   })
 
   it('creates a PAID order priced from the ticket', () => {

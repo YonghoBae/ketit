@@ -2,9 +2,12 @@ import type { AgentDraft } from './mockData'
 import { describe, expect, it } from 'vitest'
 import {
   agentFromDraft,
+  discountPct,
+  escrowSteps,
   initialAgents,
   initialOrders,
   searchTickets,
+  sessionShowtime,
   sellersByTicket,
   sessionBoards,
   tickets,
@@ -73,9 +76,12 @@ describe('agentFromDraft', () => {
     expect(agent.id).toBe('agent-3')
     expect(agent.status).toBe('ACTIVE')
     expect(agent.maxPrice).toBe(150000)
-    expect(agent.conditionSummary).toBe('VIP석 / R석 · 2매 · 150,000원 이하')
+    // 새로 만든 카드도 시드 카드(`initialAgents[0]`)와 같은 형식이다.
+    expect(agent.conditionSummary).toBe('VIP/R석 · 2매 연석 · 150,000원 이하')
+    expect(agent.conditionSummary).toBe(initialAgents[0].conditionSummary)
     // 복원된 조건이 저장된 예약구매까지 실제로 실린다.
-    expect(agent.sessionLabel).toBe('8/25(월) 19:30, 8/27(수) 19:30')
+    expect(agent.sessionLabel).toBe('8/25, 8/27')
+    expect(agent.sessionLabel).toBe(initialAgents[0].sessionLabel)
     expect(agent.seatTypeLabel).toBe('지정석 (RESERVED) · 연석 보증')
     expect(agent.trustScore).toBe('4.0점 이상')
     expect(agent.expiry).toBe('회차 시작 3시간 전 자동 종료')
@@ -150,21 +156,63 @@ describe('phase 2 fixtures', () => {
     expect(events[0].description).toBe('현대카드 •••• 4921 · 148,000원')
   })
 
-  it('completes the transfer timeline once the order is CONFIRMED', () => {
+  it('never marks 양도 대기 done when a PAID order is confirmed without TICKET_SENT', () => {
+    // ESCROW-STATE-001/002: 구매확정은 판매자 전달을 사후에 사실로 만들지 않는다.
     const events = transferEvents({ ...initialOrders[0], status: 'CONFIRMED' })
-    expect(events.every((e) => e.done)).toBe(true)
+    const waiting = events.find((e) => e.id === 'waiting')!
+    expect(waiting.done).toBe(false)
+    expect(waiting.skipped).toBe(true)
+    expect(waiting.timeLabel).toBe('해당 없음')
+    expect(waiting.description).not.toMatch(/알려드릴게요/)
+    expect(events.find((e) => e.id === 'confirmed')!.done).toBe(true)
+  })
+
+  it('marks 양도 대기 done only from TICKET_SENT', () => {
+    const events = transferEvents({ ...initialOrders[0], status: 'TICKET_SENT' })
+    const waiting = events.find((e) => e.id === 'waiting')!
+    expect(waiting.done).toBe(true)
+    expect(waiting.timeLabel).toBe('완료')
+    expect(events.find((e) => e.id === 'confirmed')!.done).toBe(false)
   })
 
   it('never labels a done transfer step 대기', () => {
-    for (const status of ['PAID', 'CONFIRMED'] as const) {
+    for (const status of ['PAID', 'TICKET_SENT', 'CONFIRMED'] as const) {
       for (const event of transferEvents({ ...initialOrders[0], status })) {
         expect(event.done && event.timeLabel === '대기').toBe(false)
+        expect(event.done && event.skipped).toBe(false)
       }
     }
-    const waiting = transferEvents({ ...initialOrders[0], status: 'CONFIRMED' }).find(
-      (e) => e.id === 'waiting',
-    )!
-    expect(waiting.timeLabel).toBe('완료')
+  })
+
+  it('tells the same story in both timelines at every status the prototype reaches', () => {
+    for (const status of ['PAID', 'TICKET_SENT', 'CONFIRMED'] as const) {
+      const order = { ...initialOrders[0], status }
+      const transfer = transferEvents(order).find((e) => e.id === 'waiting')!
+      const escrow = escrowSteps(order)[1]
+      expect(escrow.done).toBe(transfer.done)
+      expect(escrow.skipped).toBe(transfer.skipped)
+      // 에스크로 보관은 결제 후 활성, 구매확정에서 해제된다 — 2단계보다 앞서지 않는다.
+      const hold = escrowSteps(order)[2]
+      expect(hold.done).toBe(status === 'CONFIRMED')
+      expect(hold.state).toBe(status === 'CONFIRMED' ? '보관 해제' : '보관 중')
+      expect(escrowSteps(order)[3].done).toBe(status === 'CONFIRMED')
+    }
+  })
+
+  it('derives the discount from 정가 and 판매가 so the two can never drift', () => {
+    const jekyll = tickets.find((t) => t.id === 'jekyll')!
+    expect(discountPct(jekyll.listPrice, jekyll.price)).toBe(7.5)
+    for (const t of tickets) {
+      expect(discountPct(t.listPrice, t.price)).toBeGreaterThan(0)
+    }
+  })
+
+  it('formats a round the way the original showtime does', () => {
+    const [, own, other] = sessionBoards.jekyll.sessions
+    expect(sessionShowtime(own)).toBe('8/25(월) 19:30')
+    expect(own.dday).toBe('D-1')
+    expect(sessionShowtime(other)).toBe('8/27(수) 19:30')
+    expect(other.dday).toBe('D-3')
   })
 
   it('gives every ticket a 러닝타임 and 관람등급, jekyll straight from the original', () => {

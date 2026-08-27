@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router'
 import { CheckCircleIcon, ShieldIcon } from '../AppShell/icons'
-import { sellersByTicket, sessionBoards, won } from '../data/mockData'
+import { sellersByTicket, sessionBoards, sessionShowtime, won } from '../data/mockData'
 import { useStore } from '../data/store'
 import DetailActionBar from '../features/ticket/DetailActionBar'
 import PriceBreakdown from '../features/ticket/PriceBreakdown'
@@ -9,6 +9,13 @@ import RoundPicker from '../features/ticket/RoundPicker'
 import SellerCard from '../features/ticket/SellerCard'
 
 /** 원본 detail `.meet-guard` 문구 그대로. */
+/** 원본 detail `.transfer` 칩의 두 번째 줄. */
+const transferHints: Record<string, string> = {
+  '공식 양도': '예매처 링크',
+  '직접 수령': '현장에서 앱 양도',
+  '실물 배송': '등기 발송',
+}
+
 const safetyNotes = [
   ['대금은 공연 시작 후 안전하게 정산돼요.', '문제가 발생하면 문제 신고를 통해 정산이 보류됩니다.'],
   ['앱 외부 송금은 금지돼요.', 'GETIT 에스크로 결제만 법적 보호를 받습니다.'],
@@ -28,8 +35,9 @@ export default function TicketDetailPage() {
 
   const board = sessionBoards[ticket.id]
   const session = board?.sessions.find((s) => s.id === sessionId)
-  // 이 매물의 회차일 때만 원본 표기(요일 괄호 + D-day)를 그대로 쓴다.
-  const ownSession = sessionId === ticket.sessionId
+  // 어느 회차를 골라도 원본 `.showtime` 표기 — `8/25(월) 19:30` + D-day 배지.
+  const showtime = session ? sessionShowtime(session) : ticket.dateLabel
+  const dday = session ? session.dday : ticket.dday
   const seller = sellersByTicket[ticket.id]
   const total = ticket.price + ticket.deliveryFee
   const purchase = () => navigate(`/trade/${createOrder(ticket.id).id}`)
@@ -64,10 +72,11 @@ export default function TicketDetailPage() {
 
           <div>
             <h2 className="text-xl font-bold text-ink">{ticket.title}</h2>
-            <p className="mt-1 text-sm text-ink-secondary">
-              {ownSession || !session
-                ? `${ticket.dateLabel} · ${ticket.dday}`
-                : `${session.dayLabel} ${session.timeLabel} 회차`}
+            <p className="mt-1 flex items-center gap-1.5 text-sm text-ink-secondary">
+              {showtime}
+              <span className="rounded-pill bg-orange-soft px-2 py-0.5 text-xs font-bold text-ink">
+                {dday}
+              </span>
             </p>
           </div>
 
@@ -101,6 +110,9 @@ export default function TicketDetailPage() {
           <dl className="rounded-md bg-surface p-4">
             <dt className="text-xs text-ink-secondary">캐스팅</dt>
             <dd className="text-sm font-semibold text-ink">{ticket.casting}</dd>
+            <dd className="mt-1 text-xs text-ink-secondary">
+              선택한 회차의 확정 캐스팅이며, 공연사 사정으로 변경될 수 있어요.
+            </dd>
           </dl>
 
           {/* 5. 양도 방식 선택 */}
@@ -115,13 +127,18 @@ export default function TicketDetailPage() {
                   type="button"
                   aria-pressed={i === delivery}
                   onClick={() => setDelivery(i)}
-                  className={`min-h-[44px] flex-1 rounded-md border-2 px-3 text-sm ${
+                  className={`flex min-h-[52px] flex-1 flex-col items-center justify-center rounded-md border-2 px-3 py-1.5 text-sm ${
                     i === delivery
                       ? 'border-green-deep bg-green-soft font-extrabold text-ink'
                       : 'border-line bg-surface font-semibold text-ink'
                   }`}
                 >
                   {option}
+                  {transferHints[option] && (
+                    <span className="text-xs font-normal text-ink-secondary">
+                      {transferHints[option]}
+                    </span>
+                  )}
                 </button>
               ))}
             </div>
@@ -156,7 +173,6 @@ export default function TicketDetailPage() {
           <PriceBreakdown
             listPrice={ticket.listPrice}
             price={ticket.price}
-            discountPct={ticket.discountPct}
             deliveryFee={ticket.deliveryFee}
             deliveryLabel={ticket.delivery}
           />
@@ -172,9 +188,15 @@ export default function TicketDetailPage() {
           >
             안전결제로 구매하기
           </button>
-          <p className="text-xs text-ink-secondary">
-            결제 대금은 GETIT 에스크로가 보관하며, 구매확정 시 판매자에게 정산돼요.
-          </p>
+          {/* 원본 `.protection` — 제목 + 설명 한 블록. */}
+          <div className="rounded-md bg-green-soft p-4">
+            <strong className="text-sm font-bold text-green-deep">
+              GETIT 에스크로 안전결제
+            </strong>
+            <p className="mt-1 text-xs text-ink">
+              결제 대금은 GETIT 에스크로가 보관하며, 구매확정 시 판매자에게 정산돼요.
+            </p>
+          </div>
         </div>
       </div>
 

@@ -1,4 +1,5 @@
 import { Link, Navigate, useParams } from 'react-router'
+import { CheckIcon } from '../AppShell/icons'
 import { won } from '../data/mockData'
 import { useStore } from '../data/store'
 import EscrowTimeline from '../features/trade/EscrowTimeline'
@@ -32,7 +33,14 @@ export default function TradePage() {
               {won(order.amount + order.deliveryFee)}
             </p>
           </section>
-          <div className="rounded-md bg-surface p-5">
+          <div className="rounded-md bg-surface p-5 text-center md:text-left">
+            {/* 원본 `.success-icon` — 50px 원형 체크 배지. */}
+            <span
+              aria-hidden="true"
+              className="mx-auto mb-3 grid size-[50px] place-items-center rounded-pill border border-green-line bg-green-soft text-green-deep shadow-sm md:mx-0"
+            >
+              <CheckIcon className="size-6" />
+            </span>
             <p className="text-lg font-bold text-ink">
               {confirmed ? '구매확정이 완료됐어요' : '안전결제가 완료됐어요'}
             </p>
@@ -102,31 +110,40 @@ export default function TradePage() {
             </div>
           </dl>
           {confirmed ? (
-            <p className="rounded-md bg-green-soft px-4 py-3 text-center text-sm font-semibold text-green-deep">
-              정산 완료
-            </p>
+            <div className="flex flex-col gap-2">
+              <p className="rounded-md bg-green-soft px-4 py-3 text-center text-sm font-bold text-green-deep">
+                구매확정 완료
+              </p>
+              <p className="text-xs text-ink-secondary">
+                구매확정은 되돌릴 수 없어요. 보관하던 대금은 판매자 정산계좌로 지급됐고, 이
+                주문은 더 이상 상태가 바뀌지 않아요.
+              </p>
+            </div>
           ) : (
-            <button
-              type="button"
-              onClick={() => confirmOrder(order.id)}
-              className="min-h-[52px] rounded-md bg-green-deep text-base font-bold text-surface transition-colors hover:bg-green"
-            >
-              구매확정하기
-            </button>
-          )}
-          {!confirmed && (
-            <Link
-              to="/my"
-              className="flex min-h-[44px] items-center justify-center rounded-md border border-line px-4 text-sm font-semibold text-ink transition-colors hover:bg-soft"
-            >
-              문제 신고 (분쟁 접수)
-            </Link>
-          )}
-          {!confirmed && (
-            <p className="text-xs text-ink-secondary">
-              구매확정하면 되돌릴 수 없어요. 확정하지 않으면 공연 시작 24시간 후 자동으로
-              확정돼요.
-            </p>
+            <>
+              {/* 원본 `.escrow-actions` — 문제 신고 | 구매확정 2열. */}
+              <div className="grid grid-cols-[1fr_1.3fr] gap-2.5">
+                <Link
+                  to="/my"
+                  className="flex min-h-[50px] items-center justify-center rounded-md border border-line px-3 text-center text-sm font-bold text-ink transition-colors hover:bg-soft"
+                >
+                  문제 신고 (분쟁 접수)
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => confirmOrder(order.id)}
+                  className="min-h-[50px] rounded-md bg-green-deep text-base font-bold text-surface transition-colors hover:bg-green"
+                >
+                  구매확정하기
+                </button>
+              </div>
+              <p className="rounded-md border border-line bg-surface p-3 text-xs leading-relaxed text-ink-secondary">
+                티켓 대금은 <b className="font-bold text-ink">공연 시작 후</b> 정산돼요.{' '}
+                <b className="font-bold text-ink">현장 입장 확인을 위함이며</b>, 문제 신고가
+                없으면 <b className="font-bold text-ink">공연 시작 24시간 후</b> 자동으로
+                구매확정 처리됩니다.
+              </p>
+            </>
           )}
         </aside>
       </div>

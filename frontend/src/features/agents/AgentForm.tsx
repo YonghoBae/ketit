@@ -2,6 +2,9 @@ import { useState } from 'react'
 import {
   agentFormOptions,
   paymentMethodLabel,
+  posterForTitle,
+  shortSessionLabel,
+  tickets,
   won,
   type AgentDraft,
   type PayMode,
@@ -190,12 +193,26 @@ export default function AgentForm({
         </div>
 
         <div className="rounded-md bg-surface p-4 shadow-sm">
-          <div className="mb-1 flex items-center justify-between gap-3">
-            <strong className="text-base font-bold text-ink">{review.title}</strong>
+          {/* 원본 `.condition-product` — 48x72 썸네일 | 공연명 + 공연장 · 회차 | 조건 변경. */}
+          <div className="mb-1 flex items-center gap-3">
+            <img
+              src={posterForTitle(review.title)}
+              alt=""
+              width={48}
+              height={72}
+              className="h-[72px] w-12 shrink-0 rounded-sm object-cover"
+            />
+            <div className="min-w-0 flex-1">
+              <strong className="block text-base font-bold text-ink">{review.title}</strong>
+              <span className="text-xs text-ink-secondary">
+                {tickets.find((t) => t.title === review.title)?.venue ?? 'KOPIS 연동 공연장'} ·{' '}
+                {shortSessionLabel(review.sessions)} 회차
+              </span>
+            </div>
             <button
               type="button"
               onClick={() => setReview(null)}
-              className="min-h-[44px] rounded-sm px-3 text-sm font-bold text-green-deep underline"
+              className="min-h-[44px] shrink-0 rounded-sm px-3 text-sm font-bold text-green-deep underline"
             >
               조건 변경
             </button>
@@ -218,12 +235,15 @@ export default function AgentForm({
           <Row label="예약구매 만료" value={review.expiry} />
         </div>
 
-        <fieldset className="flex flex-col gap-2">
+        {/* 원본 `.authority` — 위아래 카드와 같은 시각 계열의 블록. */}
+        <fieldset className="rounded-md bg-surface p-4 shadow-sm">
           <legend className="mb-1.5 text-sm font-bold text-ink">구매 권한 설정</legend>
-          <PayModeChoice
-            value={review.payMode}
-            onChange={(payMode) => setReview({ ...review, payMode })}
-          />
+          <div className="flex flex-col gap-2">
+            <PayModeChoice
+              value={review.payMode}
+              onChange={(payMode) => setReview({ ...review, payMode })}
+            />
+          </div>
         </fieldset>
 
         {/* 원본 `.limit-card` — 승인 한도와 그 한도가 걸리는 결제수단. */}

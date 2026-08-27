@@ -29,7 +29,8 @@ describe('MarketPage', () => {
     expect(screen.getAllByRole('link', { name: /뮤지컬|DAY6|IU/ })).toHaveLength(5)
     expect(screen.getByText('148,000원')).toBeInTheDocument()
     expect(screen.getByText(/정가 160,000원/)).toBeInTheDocument()
-    expect(screen.getAllByText(/-8%/).length).toBe(2)
+    // 할인율은 정가·판매가에서 계산한다 (148,000 / 160,000 = 7.5%).
+    expect(screen.getByText(/-7\.5%/)).toBeInTheDocument()
   })
 
   it('marks the urgent listing', () => {

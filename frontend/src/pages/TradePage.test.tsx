@@ -72,14 +72,48 @@ describe('TradePage', () => {
     await user.click(screen.getByRole('button', { name: '구매확정하기' }))
     expect(screen.getByText('구매확정이 완료됐어요')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '구매확정하기' })).not.toBeInTheDocument()
+    // 확정 뒤에도 화면은 무엇이 끝났는지 말한다 (빈 자리로 남지 않는다).
+    expect(screen.getByText('구매확정 완료')).toBeInTheDocument()
+    expect(screen.getByText(/구매확정은 되돌릴 수 없어요/)).toBeInTheDocument()
     expect(screen.getByText('정산 완료')).toBeInTheDocument()
-    expect(screen.getAllByText('완료')).toHaveLength(4)
-    expect(screen.queryByText('대기')).not.toBeInTheDocument()
-    expect(screen.queryByText(/공연 시작 24시간 후 자동으로/)).not.toBeInTheDocument()
+    expect(screen.getByText('보관 해제')).toBeInTheDocument()
+    // CONFIRMED는 종결 — 상태를 바꾸는 컨트롤이 하나도 남지 않는다.
+    expect(screen.queryByRole('button', { name: /확정|취소|신고|환불/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /신고/ })).not.toBeInTheDocument()
+    expect(screen.queryByText('현장 입장 확인을 위함이며')).not.toBeInTheDocument()
+  })
+
+  it('never claims the ticket was transferred after confirming a PAID order', async () => {
+    const user = userEvent.setup()
+    renderAt('/trade/order-1')
+    await user.click(screen.getByRole('button', { name: '구매확정하기' }))
+    // ESCROW-STATE-001: 판매자 전달은 일어나지 않았다 — 완료로 주장하지 않는다.
+    for (const title of ['양도 대기', '2. 티켓 전달 (TICKET_SENT)']) {
+      const row = screen.getByText(title).closest('li')!
+      expect(row).toHaveTextContent('해당 없음')
+      expect(row).not.toHaveTextContent('완료')
+    }
+    expect(screen.queryByText(/알려드릴게요/)).not.toBeInTheDocument()
+    // 두 타임라인이 같은 이야기를 한다.
+    expect(screen.getAllByText('해당 없음')).toHaveLength(2)
+  })
+
+  it('holds the escrow money while PAID and releases it on CONFIRMED', async () => {
+    const user = userEvent.setup()
+    renderAt('/trade/order-1')
+    const hold = screen.getByText('3. GETIT 대금 보관 (에스크로)').closest('li')!
+    expect(hold).toHaveTextContent('보관 중')
+    // 아직 일어나지 않은 2단계 위에서 완료로 서지 않는다.
+    expect(hold).not.toHaveTextContent('완료')
+    await user.click(screen.getByRole('button', { name: '구매확정하기' }))
+    expect(screen.getByText('3. GETIT 대금 보관 (에스크로)').closest('li')).toHaveTextContent(
+      '보관 해제',
+    )
   })
 
   it('shows the auto-confirm footnote only while the order is open', () => {
     renderAt('/trade/order-1')
-    expect(screen.getByText(/공연 시작 24시간 후 자동으로/)).toBeInTheDocument()
+    expect(screen.getByText('현장 입장 확인을 위함이며')).toBeInTheDocument()
+    expect(screen.getByText('공연 시작 24시간 후')).toBeInTheDocument()
   })
 })

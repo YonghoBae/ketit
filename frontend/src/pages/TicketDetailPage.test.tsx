@@ -109,7 +109,8 @@ describe('TicketDetailPage', () => {
 
     expect(own).toHaveAttribute('aria-pressed', 'true')
     expect(first).toHaveAttribute('aria-pressed', 'false')
-    expect(screen.getByText('8/25(월) 19:30 · D-1')).toBeInTheDocument()
+    expect(screen.getByText(/8\/25\(월\) 19:30/)).toBeInTheDocument()
+    expect(screen.getByText('D-1')).toBeInTheDocument()
     expect(soldOut).toBeDisabled()
     expect(soldOut).toHaveTextContent('매물 없음')
 
@@ -117,16 +118,19 @@ describe('TicketDetailPage', () => {
     await user.click(third)
     expect(third).toHaveAttribute('aria-pressed', 'true')
     expect(own).toHaveAttribute('aria-pressed', 'false')
-    expect(screen.getByText('8/27 수 19:30 회차')).toBeInTheDocument()
-    expect(screen.queryByText('8/25(월) 19:30 · D-1')).not.toBeInTheDocument()
+    // 원본 `.showtime` 형식과 D-day 배지는 어느 회차를 골라도 유지된다.
+    expect(screen.getByText(/8\/27\(수\) 19:30/)).toBeInTheDocument()
+    expect(screen.getByText('D-3')).toBeInTheDocument()
+    expect(screen.queryByText('D-1')).not.toBeInTheDocument()
     expect(screen.getByText('결제 금액').nextElementSibling).toHaveTextContent('148,000원')
   })
 
   it('selects a 양도 방식 without changing the price', async () => {
     const user = userEvent.setup()
     renderAt('/tickets/jekyll')
-    const official = screen.getByRole('button', { name: '공식 양도' })
-    const pickup = screen.getByRole('button', { name: '직접 수령' })
+    // 칩은 원본처럼 두 줄이라 접근성 이름에 보조 문구가 함께 들어간다.
+    const official = screen.getByRole('button', { name: /^공식 양도/ })
+    const pickup = screen.getByRole('button', { name: /^직접 수령/ })
     expect(official).toHaveAttribute('aria-pressed', 'true')
     await user.click(pickup)
     expect(pickup).toHaveAttribute('aria-pressed', 'true')
@@ -137,6 +141,21 @@ describe('TicketDetailPage', () => {
   it('explains the 양도 방식 with the 공연 당일 12:00 deadline', () => {
     renderAt('/tickets/jekyll')
     expect(screen.getByText(/공연 당일 12:00까지 전달되고/)).toBeInTheDocument()
+  })
+
+  it('keeps the 정가 struck through and computes the discount from the two prices', () => {
+    renderAt('/tickets/jekyll')
+    const listPrice = screen.getByText('정가 (KOPIS 연동)').nextElementSibling!
+    expect(listPrice.className).toContain('line-through')
+    expect(screen.getByText('148,000원 (7.5% 할인)')).toBeInTheDocument()
+  })
+
+  it('carries the casting caveat and the 에스크로 block title', () => {
+    renderAt('/tickets/jekyll')
+    expect(
+      screen.getByText('선택한 회차의 확정 캐스팅이며, 공연사 사정으로 변경될 수 있어요.'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('GETIT 에스크로 안전결제')).toBeInTheDocument()
   })
 
   it('states the 정가 상한 and the 안전 거래 notes verbatim', () => {

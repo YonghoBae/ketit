@@ -1,5 +1,5 @@
 import { Link } from 'react-router'
-import { won, type Ticket } from '../../data/mockData'
+import { discountPct, won, type Ticket } from '../../data/mockData'
 
 export default function TicketCard({ ticket }: { ticket: Ticket }) {
   return (
@@ -47,7 +47,7 @@ export default function TicketCard({ ticket }: { ticket: Ticket }) {
         <div className="mt-auto">
           <p className="text-base font-bold text-ink md:text-lg">{won(ticket.price)}</p>
           <p className="text-xs text-ink-secondary">
-            정가 {won(ticket.listPrice)} <span className="text-green-deep">-{ticket.discountPct}%</span>
+            정가 {won(ticket.listPrice)} <span className="text-green-deep">-{discountPct(ticket.listPrice, ticket.price)}%</span>
           </p>
           <p className="mt-1 hidden text-xs text-ink-secondary md:block">{ticket.delivery}</p>
         </div>

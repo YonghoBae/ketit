@@ -33,6 +33,21 @@ describe('AgentListPage', () => {
     expect(screen.getByText('일시정지')).toBeInTheDocument()
   })
 
+  it('heads the screen with the original body headline', () => {
+    renderAt('/agents')
+    expect(
+      screen.getByRole('heading', { level: 1, name: '티켓 맞춤 예약구매' }),
+    ).toBeInTheDocument()
+  })
+
+  it('shows the review product header with a poster and the venue', async () => {
+    const user = userEvent.setup()
+    renderAt('/agents/new')
+    await user.type(screen.getByLabelText('공연명 (KOPIS 연동)'), '뮤지컬 데스노트')
+    await user.click(screen.getByRole('button', { name: '구매 조건 검토하기' }))
+    expect(screen.getByText('충무아트센터 대극장 · 8/25, 8/27 회차')).toBeInTheDocument()
+  })
+
   it('offers both entry CTAs, the conversational one pointing at the chat stub', () => {
     renderAt('/agents')
     expect(screen.getByRole('link', { name: '조건 직접 입력' })).toHaveAttribute(
@@ -169,9 +184,12 @@ describe('AgentCreatePage', () => {
 
     await user.click(screen.getByRole('button', { name: '이 조건으로 예약구매 등록하기' }))
 
-    expect(screen.getByRole('heading', { level: 1, name: '예약구매' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { level: 1, name: '티켓 맞춤 예약구매' }),
+    ).toBeInTheDocument()
     expect(screen.getByText('진행 중인 예약구매 (3건)')).toBeInTheDocument()
-    expect(screen.getByText('VIP석 / R석 · 2매 · 165,000원 이하')).toBeInTheDocument()
+    // 새 카드도 시드 카드와 같은 형식으로 선다.
+    expect(screen.getByText('VIP/R석 · 2매 연석 · 165,000원 이하')).toBeInTheDocument()
   })
 
   it('shows the restored conditions on the review step and keeps them on the saved agent', async () => {

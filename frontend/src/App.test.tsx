@@ -18,7 +18,7 @@ describe('routes', () => {
   it.each([
     ['/', '마켓'],
     ['/tickets/jekyll', '티켓 상세'],
-    ['/agents', '예약구매'],
+    ['/agents', '티켓 맞춤 예약구매'],
     ['/agents/new', '예약구매 조건 설정'],
     ['/trade/order-1', '거래 진행'],
   ])('renders %s with heading %s', (path, heading) => {
