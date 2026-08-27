@@ -4,6 +4,7 @@ type Props = {
   listPrice: number
   price: number
   discountPct: number
+  deliveryFee: number
   deliveryLabel: string
 }
 
@@ -11,12 +12,13 @@ export default function PriceBreakdown({
   listPrice,
   price,
   discountPct,
+  deliveryFee,
   deliveryLabel,
 }: Props) {
   const rows = [
     { label: '정가 (KOPIS 연동)', value: won(listPrice) },
     { label: '판매단가', value: `${won(price)} (${discountPct}% 할인)` },
-    { label: '배송비', value: `0원 (${deliveryLabel})` },
+    { label: '배송비', value: `${won(deliveryFee)} (${deliveryLabel})` },
     { label: '플랫폼 중개 수수료', value: '0원 (수수료 무료)' },
   ]
 
@@ -30,7 +32,7 @@ export default function PriceBreakdown({
       ))}
       <div className="mt-1 flex items-baseline justify-between gap-4 border-t border-line pt-3">
         <dt className="text-sm font-semibold text-ink">결제 금액</dt>
-        <dd className="text-xl font-bold text-ink">{won(price)}</dd>
+        <dd className="text-xl font-bold text-ink">{won(price + deliveryFee)}</dd>
       </div>
     </dl>
   )

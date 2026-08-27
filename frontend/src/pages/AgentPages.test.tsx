@@ -46,6 +46,15 @@ describe('AgentCreatePage', () => {
     ).toBeInTheDocument()
   })
 
+  it('associates the price-cap hint with the input', () => {
+    renderAt('/agents/new')
+    const input = screen.getByLabelText('최대 희망 단가 (1매당 상한선)')
+    const hintId = input.getAttribute('aria-describedby')!
+    expect(document.getElementById(hintId)).toHaveTextContent(
+      '정가 이하 금액만 등록할 수 있어요.',
+    )
+  })
+
   it('rejects a non-positive price cap', async () => {
     const user = userEvent.setup()
     renderAt('/agents/new')

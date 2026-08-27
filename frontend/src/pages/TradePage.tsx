@@ -28,7 +28,7 @@ export default function TradePage() {
                 : '판매자 양도부터 양도 확인까지 거래 상태를 계속 확인해요.'}
             </p>
             <p className="mt-3 text-sm text-ink-secondary">
-              {order.method} · {won(order.amount)} · {order.paidAtLabel}
+              {order.method} · {won(order.amount + order.deliveryFee)} · {order.paidAtLabel}
             </p>
           </div>
           <EscrowTimeline status={order.status} />
@@ -57,7 +57,9 @@ export default function TradePage() {
             </div>
             <div className="flex justify-between gap-4 border-t border-line pt-2">
               <dt className="text-sm font-semibold text-ink">판매자 정산 예정액</dt>
-              <dd className="text-sm font-bold text-ink">{won(order.amount)}</dd>
+              <dd className="text-sm font-bold text-ink">
+                {won(order.amount + order.deliveryFee)}
+              </dd>
             </div>
           </dl>
           {confirmed ? (

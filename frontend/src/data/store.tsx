@@ -50,9 +50,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           status: 'PAID',
           method: '현대카드 •••• 4921',
           amount: ticket.price,
-          deliveryFee: 0,
+          deliveryFee: ticket.deliveryFee,
           listPrice: ticket.listPrice,
-          fee: 0,
           paidAtLabel: '방금',
         }
         setOrders((prev) => [...prev, order])

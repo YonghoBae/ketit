@@ -25,6 +25,17 @@ describe('TradePage', () => {
     expect(screen.getByText('4. 구매확정 → 판매자 정산 (CONFIRMED)')).toBeInTheDocument()
   })
 
+  it('pays out 상품금액 + 배송비 to the seller on a 실물배송 order', async () => {
+    const user = userEvent.setup()
+    renderAt('/tickets/iu')
+    await user.click(screen.getByRole('button', { name: '안전결제로 구매하기' }))
+    expect(screen.getByText(/현대카드 •••• 4921 · 152,000원/)).toBeInTheDocument()
+    expect(screen.getByText('배송비').nextElementSibling).toHaveTextContent('3,000원')
+    expect(screen.getByText('판매자 정산 예정액').nextElementSibling).toHaveTextContent(
+      '152,000원',
+    )
+  })
+
   it('redirects an unknown order id to the market home', () => {
     renderAt('/trade/nope')
     expect(screen.getByRole('heading', { level: 1, name: '마켓' })).toBeInTheDocument()

@@ -48,6 +48,7 @@ export default function TicketDetailPage() {
             listPrice={ticket.listPrice}
             price={ticket.price}
             discountPct={ticket.discountPct}
+            deliveryFee={ticket.deliveryFee}
             deliveryLabel={ticket.delivery}
           />
           <button

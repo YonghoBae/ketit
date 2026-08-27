@@ -23,6 +23,7 @@ export type Ticket = {
   listPrice: number
   discountPct: number
   delivery: string
+  deliveryFee: number
   poster: string
   casting: string
   urgent: boolean
@@ -49,7 +50,6 @@ export type Order = {
   amount: number
   deliveryFee: number
   listPrice: number
-  fee: number
   paidAtLabel: string
 }
 
@@ -78,6 +78,7 @@ export const tickets: Ticket[] = [
     listPrice: 160000,
     discountPct: 8,
     delivery: '모바일 · 공식양도',
+    deliveryFee: 0,
     poster: '/assets/poster-jekyll.svg',
     casting: '지킬/하이드 홍광호 · 루시 선민 · 엠마 윤공주',
     urgent: true,
@@ -97,6 +98,7 @@ export const tickets: Ticket[] = [
     listPrice: 190000,
     discountPct: 6,
     delivery: '지류 · 실물배송',
+    deliveryFee: 3000,
     poster: '/assets/poster-laughs.svg',
     casting: '박효신 · 박강현',
     urgent: false,
@@ -116,6 +118,7 @@ export const tickets: Ticket[] = [
     listPrice: 132000,
     discountPct: 8,
     delivery: '모바일 · 공식양도',
+    deliveryFee: 0,
     poster: '/assets/poster-day6.svg',
     casting: 'DAY6',
     urgent: false,
@@ -135,6 +138,7 @@ export const tickets: Ticket[] = [
     listPrice: 170000,
     discountPct: 2,
     delivery: '모바일 · 공식양도',
+    deliveryFee: 0,
     poster: '/assets/poster-deathnote.svg',
     casting: '옥주현 · 김준수',
     urgent: false,
@@ -154,6 +158,7 @@ export const tickets: Ticket[] = [
     listPrice: 154000,
     discountPct: 3,
     delivery: '지류 · 실물배송',
+    deliveryFee: 3000,
     poster: '/assets/poster-iu.svg',
     casting: '아이유',
     urgent: false,
@@ -195,7 +200,6 @@ export const initialOrders: Order[] = [
     amount: 148000,
     deliveryFee: 0,
     listPrice: 160000,
-    fee: 0,
     paidAtLabel: '방금',
   },
 ]

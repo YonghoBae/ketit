@@ -41,7 +41,16 @@ describe('useStore', () => {
     expect(order.status).toBe('PAID')
     expect(order.amount).toBe(121000)
     expect(order.listPrice).toBe(132000)
-    expect(order.fee).toBe(0)
+    expect(order.deliveryFee).toBe(0)
+  })
+
+  it('snapshots the 3,000원 shipping fee for a 실물배송 ticket', () => {
+    const { result } = renderHook(() => useStore(), { wrapper })
+    let id = ''
+    act(() => {
+      id = result.current.createOrder('iu').id
+    })
+    expect(result.current.getOrder(id)!.deliveryFee).toBe(3000)
   })
 
   it('confirms a PAID order', () => {

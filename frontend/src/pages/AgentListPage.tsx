@@ -27,7 +27,7 @@ export default function AgentListPage() {
           등록된 예약구매 조건이 없어요.
         </p>
       ) : (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {agents.map((agent) => (
             <AgentCard key={agent.id} agent={agent} />
           ))}

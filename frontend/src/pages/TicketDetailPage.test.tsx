@@ -32,6 +32,13 @@ describe('TicketDetailPage', () => {
     expect(screen.getByText('160,000원')).toBeInTheDocument()
     expect(screen.getByText('148,000원')).toBeInTheDocument()
     expect(screen.getByText('0원 (수수료 무료)')).toBeInTheDocument()
+    expect(screen.getByText('0원 (모바일 · 공식양도)')).toBeInTheDocument()
+  })
+
+  it('charges 3,000원 배송비 on a 실물배송 ticket and adds it to the total', () => {
+    renderAt('/tickets/laughs')
+    expect(screen.getByText('3,000원 (지류 · 실물배송)')).toBeInTheDocument()
+    expect(screen.getByText('결제 금액').nextElementSibling).toHaveTextContent('181,000원')
   })
 
   it('redirects an unknown ticket id to the market home', () => {
