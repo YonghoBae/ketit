@@ -585,3 +585,819 @@ export const agentFormOptions = {
   trustScores: ['무관', '3.5점 이상', '4.0점 이상', '4.5점 이상'],
   expiries: ['회차 시작 3시간 전 자동 종료', '회차 당일 자동 종료', '직접 종료할 때까지 유지'],
 }
+
+/* ── Phase 0b fixtures (ported from getit-before.html @ bbe9b00) ─────────
+ * 웨이브 A(채팅) · B(MY) · C(판매·역경매) · D(결제·분쟁·매칭·검색)가 쓰는
+ * fixture만 모았다. 화면·컴포넌트는 각 웨이브가 만든다.
+ * 값은 원본 화면 전사이며, 원본이 자기모순이거나 값을 주지 않는 곳만 창작이다
+ * (보고서 "invented" 항목 참고).
+ */
+
+/* ── 웨이브 A — 채팅 (원본 chat-list 4165 · chat-room 4212) ───────────── */
+
+export type PriceOfferStatus =
+  | 'PENDING'
+  | 'ACCEPTED'
+  | 'PAID'
+  | 'REJECTED'
+  | 'WITHDRAWN'
+  | 'EXPIRED'
+
+export type ChatThread = {
+  id: string
+  /** 이 대화가 걸린 매물. `tickets`의 id. */
+  ticketId: string
+  peerName: string
+  /** 아바타 이니셜 */
+  peerInitials: string
+  peerTrustScore: number
+  /** 목록 줄 제목 — 원본 `제이엠 · 지킬앤하이드` */
+  listTitle: string
+  preview: string
+  /** fixture 문자열. Date/타이머를 쓰지 않는다. */
+  timeLabel: string
+  unread: number
+}
+
+export const chatThreads: ChatThread[] = [
+  {
+    id: 'thread-jekyll',
+    ticketId: 'jekyll',
+    peerName: '제이엠',
+    peerInitials: 'JM',
+    peerTrustScore: 4.8,
+    listTitle: '제이엠 · 지킬앤하이드',
+    preview: '네, 공연 당일 12시 전에 양도 링크 보내드릴게요.',
+    timeLabel: '5분 전',
+    unread: 1,
+  },
+  {
+    id: 'thread-day6',
+    ticketId: 'day6',
+    peerName: '데이식스팬',
+    peerInitials: 'D6',
+    peerTrustScore: 4.9,
+    listTitle: '데이식스팬 · DAY6 콘서트',
+    preview: '안전결제로 진행해 주시면 바로 양도 처리할게요.',
+    timeLabel: '1시간 전',
+    unread: 0,
+  },
+  {
+    id: 'thread-iu',
+    ticketId: 'iu',
+    peerName: '골든아워',
+    peerInitials: 'IU',
+    peerTrustScore: 4.7,
+    listTitle: '골든아워 · IU 콘서트',
+    preview: '양도 완료했어요. 예매처에서 확인 부탁드려요!',
+    timeLabel: '어제',
+    unread: 0,
+  },
+]
+
+/**
+ * 가격제안. 프로토타입은 생성·수락만 만들고 나머지 상태는 표시용이다.
+ * 할인율은 저장하지 않는다 — `discountPct(ticket.listPrice, pricePerTicket)`.
+ */
+export type PriceOffer = {
+  id: string
+  threadId: string
+  ticketId: string
+  /** 1매당 제안가 */
+  pricePerTicket: number
+  status: PriceOfferStatus
+  /** 수락 시 단독 예약 잔여 표기. fixture 문자열. */
+  reserveLabel: string
+  /** 수락 시 매물이 잠기는 시간 */
+  reserveWindowLabel: string
+}
+
+export const priceOffers: PriceOffer[] = [
+  {
+    id: 'OF-84920',
+    threadId: 'thread-jekyll',
+    ticketId: 'jekyll',
+    pricePerTicket: 140000,
+    status: 'ACCEPTED',
+    reserveLabel: '09:58 남음',
+    reserveWindowLabel: '10분',
+  },
+  {
+    id: 'OF-84771',
+    threadId: 'thread-day6',
+    ticketId: 'day6',
+    pricePerTicket: 115000,
+    status: 'PENDING',
+    reserveLabel: '수락 대기 중',
+    reserveWindowLabel: '10분',
+  },
+  {
+    id: 'OF-84512',
+    threadId: 'thread-iu',
+    ticketId: 'iu',
+    pricePerTicket: 132000,
+    status: 'EXPIRED',
+    reserveLabel: '기한 만료',
+    reserveWindowLabel: '10분',
+  },
+]
+
+export type ChatMessage = {
+  id: string
+  threadId: string
+  from: 'me' | 'peer'
+  /** `offer`·`offerAccepted`는 본문 대신 `offerId`의 카드를 그린다. */
+  kind: 'text' | 'offer' | 'offerAccepted'
+  text: string
+  offerId?: string
+}
+
+/** 원본 chat-room 말풍선 순서 그대로. `bubble bot` = peer, `bubble user` = me. */
+export const chatMessages: ChatMessage[] = [
+  {
+    id: 'msg-1',
+    threadId: 'thread-jekyll',
+    from: 'peer',
+    kind: 'text',
+    text: '안녕하세요! 지킬앤하이드 8/25(월) 19:30 R석 2층 3열 2매 연석 양도합니다.',
+  },
+  {
+    id: 'msg-2',
+    threadId: 'thread-jekyll',
+    from: 'me',
+    kind: 'text',
+    text: '안녕하세요! 공연이 내일인데 양도 가능한 시간이 어떻게 되나요?',
+  },
+  {
+    id: 'msg-3',
+    threadId: 'thread-jekyll',
+    from: 'peer',
+    kind: 'text',
+    text: '공연 당일 12시까지 인터파크 공식 양도로 보내드려요. 모바일 티켓이라 바로 예매처로 전송해드립니다.',
+  },
+  {
+    id: 'msg-4',
+    threadId: 'thread-jekyll',
+    from: 'me',
+    kind: 'offer',
+    text: '⚡ 가격제안을 보냈어요',
+    offerId: 'OF-84920',
+  },
+  {
+    id: 'msg-5',
+    threadId: 'thread-jekyll',
+    from: 'peer',
+    kind: 'offerAccepted',
+    text: '🎉 가격제안이 수락되었습니다!',
+    offerId: 'OF-84920',
+  },
+  {
+    id: 'msg-6',
+    threadId: 'thread-jekyll',
+    from: 'me',
+    kind: 'text',
+    text: '감사합니다! 지금 바로 제안가로 결제할게요.',
+  },
+  {
+    id: 'msg-7',
+    threadId: 'thread-day6',
+    from: 'peer',
+    kind: 'text',
+    text: '안전결제로 진행해 주시면 바로 양도 처리할게요.',
+  },
+  {
+    id: 'msg-8',
+    threadId: 'thread-iu',
+    from: 'peer',
+    kind: 'text',
+    text: '양도 완료했어요. 예매처에서 확인 부탁드려요!',
+  },
+]
+
+/** 원본 `agent-chat` — 대화로 예약구매 조건을 만드는 흐름의 스크립트. */
+export type AgentChatTurn = {
+  id: string
+  from: 'me' | 'bot'
+  text: string
+  /** 봇 턴이 제시하는 빠른 선택 칩 */
+  chips?: string[]
+}
+
+export const agentChatScript: AgentChatTurn[] = [
+  {
+    id: 'ac-1',
+    from: 'bot',
+    text: '어떤 공연 티켓을 찾으세요? 공연명과 회차, 좌석 조건을 편하게 말해주세요.',
+  },
+  {
+    id: 'ac-2',
+    from: 'me',
+    text: '지킬앤하이드 8월 회차 찾고 있어. 15만원 아래였으면 좋겠고 R석 이상 2매 연석이면 좋겠어. 공식 양도면 돼.',
+  },
+  {
+    id: 'ac-3',
+    from: 'bot',
+    text: '좋아요. 지금까지는 지킬앤하이드 / 8월 회차 / R석 이상 / 2매 연석 / 15만원 이하 / 공식 양도로 이해했어요. 판매자는 양도 이력이 있는 사람만 볼까요?',
+    chips: ['양도 5회 이상', '본인인증 필수', '상관없어요'],
+  },
+  {
+    id: 'ac-4',
+    from: 'me',
+    text: '본인인증은 되어 있어야 하고 양도 5회 이상이면 좋겠어.',
+  },
+  {
+    id: 'ac-5',
+    from: 'bot',
+    text: '조건을 정리했어요. 다음 화면에서 상한가와 자동 안전결제 여부를 최종 확인할게요.',
+  },
+]
+
+/** 원본 `agent-chat-new` 첫 화면. */
+export const agentChatIntro = {
+  greeting: '안녕하세요! GETIT 티켓 맞춤 예약구매 서비스입니다. 🎫',
+  body: '어떤 티켓을 찾으시나요? 공연명, 원하는 회차, 좌석 등급, 희망 상한가를 편하게 말씀해 주세요! 조건에 부합하는 티켓이 등록되면 즉시 자동 매칭해 드려요.',
+  suggestions: ['지킬앤하이드 15만 원 이하', '데스노트 17만 원 이하', 'DAY6 콘서트 13만 원 이하'],
+  placeholder: '원하는 공연과 회차, 상한가를 입력해보세요',
+  composePlaceholder: '메시지를 입력하세요...',
+  /** 조건 정리를 마쳤을 때의 CTA (원본 `agent-chat`). */
+  confirmLabel: '정리된 조건 확인하기',
+}
+
+/* ── 웨이브 B — MY (원본 seller-auction 5195 외) ──────────────────────── */
+
+export type SellerAccountStatus = 'ACTIVE' | 'TEMPORARILY_SUSPENDED' | 'PERMANENTLY_SUSPENDED'
+
+export type UserProfile = {
+  id: string
+  name: string
+  initials: string
+  email: string
+  trustScore: number
+  verifiedLabel: string
+  /** 마스킹된 인증 번호. 원문 저장 금지. */
+  phoneMasked: string
+  sellerStatus: SellerAccountStatus
+  sellerStatusLabel: string
+  sellerCancelLabel: string
+  level: string
+  levelTitle: string
+  levelStats: string
+  /** GETIT 페이 보관 자산 */
+  payBalance: number
+  payAccountLabel: string
+}
+
+export const userProfile: UserProfile = {
+  id: 'me',
+  name: '제이엠',
+  initials: 'JM',
+  email: 'jeim@getit.com',
+  trustScore: 4.8,
+  verifiedLabel: '휴대전화 본인인증 완료',
+  phoneMasked: '010-••••-4821',
+  sellerStatus: 'ACTIVE',
+  sellerStatusLabel: '정상 (ACTIVE)',
+  sellerCancelLabel: '0건 (0%)',
+  level: 'GETIT Lv.42',
+  levelTitle: '클린 거래자 (상위 2% 매너)',
+  levelStats: '분쟁 0건 · 양도 확인율 100% · 정가 초과 등록 0건',
+  payBalance: 383000,
+  payAccountLabel: '국민은행 4821',
+}
+
+/**
+ * 관심 티켓·최근 본 티켓의 공통 줄. 가격은 저장하지 않는다 —
+ * `reverseListingId`가 있으면 그 역경매의 `currentPrice`, 없으면 `ticket.price`.
+ */
+export type TicketRef = {
+  id: string
+  ticketId: string
+  badge: string
+  reverseListingId?: string
+}
+
+export const wishlist: TicketRef[] = [
+  { id: 'wish-laughs', ticketId: 'laughs', badge: '실시간 인하 중', reverseListingId: 'rv-laughs' },
+  { id: 'wish-deathnote', ticketId: 'deathnote', badge: '실시간 인하 중', reverseListingId: 'rv-deathnote' },
+  { id: 'wish-day6', ticketId: 'day6', badge: '안전결제' },
+  { id: 'wish-iu', ticketId: 'iu', badge: '안전결제' },
+  { id: 'wish-jekyll', ticketId: 'jekyll', badge: '직접 수령' },
+]
+
+export const recentlyViewed: TicketRef[] = [
+  { id: 'recent-laughs', ticketId: 'laughs', badge: '실시간 인하 중', reverseListingId: 'rv-laughs' },
+  { id: 'recent-day6', ticketId: 'day6', badge: 'GETIT 페이' },
+  { id: 'recent-deathnote', ticketId: 'deathnote', badge: 'GETIT 페이' },
+  { id: 'recent-iu', ticketId: 'iu', badge: 'GETIT 페이' },
+]
+
+export type Review = {
+  id: string
+  author: string
+  timeLabel: string
+  body: string
+  /** 관람 공연 — `tickets`의 title */
+  performance: string
+}
+
+/** 원본은 12건이라고 쓰고 2건만 보여준다. 총 건수는 `reviewCount`. */
+export const reviewCount = 12
+
+export const reviews: Review[] = [
+  {
+    id: 'review-1',
+    author: '민수 님',
+    timeLabel: '3일 전',
+    body: '"역경매로 정가보다 싸게 잘 구했습니다! 공연장 앞에서 직접 수령했는데 좌석도 설명 그대로였어요."',
+    performance: '뮤지컬 웃는 남자',
+  },
+  {
+    id: 'review-2',
+    author: '카메라조아 님',
+    timeLabel: '1주일 전',
+    body: '"예약구매로 순식간에 거래 체결해주셔서 감사합니다. 양도 링크 바로 보내드렸어요!"',
+    performance: 'DAY6 2026 WORLD TOUR',
+  },
+]
+
+export type Address = {
+  id: string
+  label: string
+  isDefault: boolean
+  address: string
+  receiver: string
+}
+
+export const addresses: Address[] = [
+  {
+    id: 'addr-home',
+    label: '우리집 (기본 배송지)',
+    isDefault: true,
+    address: '서울특별시 강남구 테헤란로 124 겟잇타워 8층 802호',
+    receiver: '제이엠 · 010-4821-9981',
+  },
+  {
+    id: 'addr-office',
+    label: '회사 (실물 티켓 수령)',
+    isDefault: false,
+    address: '서울특별시 서초구 서초대로 396 강남빌딩 12층',
+    receiver: '제이엠 · 010-4821-9981',
+  },
+]
+
+/** 카드 원문·CVC는 어디에도 두지 않는다. 마스킹 표기만. */
+export type PaymentMethod = {
+  id: string
+  /** 주문·예약구매 화면이 쓰는 짧은 표기 */
+  label: string
+  brand: string
+  editionLabel: string
+  maskedNumber: string
+  holder: string
+  expires: string
+  primary: boolean
+}
+
+export const paymentMethods: PaymentMethod[] = [
+  {
+    id: 'pm-hyundai',
+    label: paymentMethodLabel,
+    brand: 'SSAFY CARD',
+    editionLabel: 'ZERO Edition',
+    maskedNumber: '•••• •••• •••• 4921',
+    holder: 'KIM SSAFY',
+    expires: '08/29',
+    primary: true,
+  },
+  {
+    id: 'pm-shinhan',
+    label: '신한카드 •••• 8820',
+    brand: 'Shinhan Card',
+    editionLabel: 'GETIT PAY',
+    maskedNumber: '•••• •••• •••• 8820',
+    holder: 'KIM SSAFY',
+    expires: '11/28',
+    primary: false,
+  },
+]
+
+/** 판매 대금 정산 계좌 (에스크로 입금). 환불도 이 계좌 이체로 돌아간다. */
+export const settlementAccount = {
+  bank: 'KB국민은행',
+  bankInitials: 'KB',
+  maskedNumber: '•••••••• 4821',
+  holder: '김싸피',
+  verifiedLabel: '인증 완료',
+  /** 판매 등록 화면의 짧은 표기 */
+  shortLabel: '국민은행 •••• 4821',
+}
+
+export type NotificationSetting = {
+  id: string
+  title: string
+  description: string
+  defaultOn: boolean
+}
+
+export const notificationSettings: NotificationSetting[] = [
+  {
+    id: 'noti-match',
+    title: '예약구매 매칭 / 결제 알림',
+    description: '희망 조건 충족 티켓 매칭 및 자동 결제 즉시 알림',
+    defaultOn: true,
+  },
+  {
+    id: 'noti-drop',
+    title: '역경매 실시간 가격 인하 알림',
+    description: '관심 티켓의 시간별 가격 하강 알림',
+    defaultOn: true,
+  },
+  {
+    id: 'noti-chat',
+    title: '1:1 거래 채팅 알림',
+    description: '구매자/판매자 채팅 메시지 및 가격제안 수락 알림',
+    defaultOn: true,
+  },
+]
+
+export type FaqEntry = {
+  id: string
+  question: string
+  answer: string
+}
+
+export const faqEntries: FaqEntry[] = [
+  {
+    id: 'faq-reverse',
+    question: 'Q. 역경매 최저가 도달 후 유지는 어떻게 되나요?',
+    answer:
+      '최저가에 도달하면 더 내려가지 않고 그 가격으로 공연 시작까지 유지돼요. 공연이 시작되면 매물이 자동으로 내려갑니다.',
+  },
+  {
+    id: 'faq-refund',
+    question: 'Q. GETIT 페이 에스크로 안전결제 환불 정책이 궁금해요.',
+    answer:
+      '구매확정 전에는 대금을 GETIT이 보관해요. 환불이 확정되면 카드 취소가 아니라 1원 인증을 마친 본인 계좌로 이체해 드립니다.',
+  },
+  {
+    id: 'faq-agent',
+    question: 'Q. 티켓 예약구매 조건 매칭 및 자동 결제 기준은 무엇인가요?',
+    answer:
+      '공연·회차·좌석 등급·매수·상한가·판매자 신뢰점수를 모두 충족하는 매물이 등록되는 첫 시점에 선착순으로 결제를 시도해요. 자동 안전결제를 끄면 결제 전에 알림으로 먼저 확인합니다.',
+  },
+]
+
+export const supportCenter = {
+  title: 'GETIT 24시 고객 만족 센터',
+  description: '안전결제 분쟁, 환불, 거래 지연 1:1 전담 문의',
+  ctaLabel: '1:1 고객센터 상담 시작',
+}
+
+/* ── 웨이브 C — 판매·역경매 (원본 sell-create 4653 · reverse-* 4864) ──── */
+
+export type ListingStatus =
+  | 'AVAILABLE'
+  | 'RESERVED'
+  | 'PAYMENT_PENDING'
+  | 'SUSPENDED_BY_POLICY'
+  | 'SOLD'
+
+/**
+ * 더치옥션 매물. **가격은 고정 fixture 값이다** — 하락 틱을 시뮬레이션하지 않고
+ * `currentPrice`/`nextPrice`/`nextDropLabel`을 그대로 표시한다.
+ */
+export type ReverseListing = {
+  id: string
+  ticketId: string
+  /** `sessionBoards`의 회차 id */
+  sessionId: string
+  status: ListingStatus
+  /** 시작가 = 정가 */
+  startPrice: number
+  currentPrice: number
+  nextPrice: number
+  floorPrice: number
+  stepAmount: number
+  stepIntervalLabel: string
+  /** 다음 자동 인하까지. fixture 문자열. */
+  nextDropLabel: string
+  endLabel: string
+}
+
+export const reverseListings: ReverseListing[] = [
+  {
+    id: 'rv-laughs',
+    ticketId: 'laughs',
+    sessionId: 'laughs-0902',
+    status: 'AVAILABLE',
+    startPrice: 190000,
+    currentPrice: 178000,
+    nextPrice: 174000,
+    floorPrice: 140000,
+    stepAmount: 4000,
+    stepIntervalLabel: '1시간',
+    nextDropLabel: '00:42:16',
+    endLabel: '공연 시작 시각',
+  },
+  {
+    id: 'rv-deathnote',
+    ticketId: 'deathnote',
+    sessionId: 'deathnote-0909',
+    status: 'AVAILABLE',
+    startPrice: 170000,
+    currentPrice: 168000,
+    nextPrice: 164000,
+    floorPrice: 140000,
+    stepAmount: 4000,
+    stepIntervalLabel: '1시간',
+    nextDropLabel: '01:12:40',
+    endLabel: '공연 시작 시각',
+  },
+]
+
+/** 내 판매 매물 (원본 `sales-history`). 더치는 `reverseListingId`가 가격을 갖는다. */
+export type SellerListing = {
+  id: string
+  ticketId: string
+  kind: 'NORMAL' | 'DUTCH'
+  status: ListingStatus
+  badge: string
+  subLabel: string
+  reverseListingId?: string
+}
+
+export const sellerListings: SellerListing[] = [
+  {
+    id: 'sl-laughs',
+    ticketId: 'laughs',
+    kind: 'DUTCH',
+    status: 'AVAILABLE',
+    badge: '실시간 인하 중',
+    subLabel: '공연까지 9일',
+    reverseListingId: 'rv-laughs',
+  },
+  {
+    id: 'sl-deathnote',
+    ticketId: 'deathnote',
+    kind: 'DUTCH',
+    status: 'AVAILABLE',
+    badge: '실시간 인하 중',
+    subLabel: '공연까지 16일',
+    reverseListingId: 'rv-deathnote',
+  },
+  {
+    id: 'sl-iu',
+    ticketId: 'iu',
+    kind: 'NORMAL',
+    status: 'AVAILABLE',
+    badge: '판매 중',
+    subLabel: '9/13(토) 18:00 · D-20',
+  },
+]
+
+/**
+ * 목표가 예약 (원본 `reverse-setup` · `reverse-agent`). 역경매 1건만 단독 감시한다.
+ * 상태 어휘는 예약구매(agent)와 같다.
+ */
+export type TargetReservation = {
+  id: string
+  reverseListingId: string
+  targetPrice: number
+  payMode: PayMode
+  status: 'ACTIVE' | 'PAYMENT_PENDING' | 'DONE' | 'CANCELLED' | 'EXPIRED'
+  quantityLabel: string
+  deliveryFee: number
+  platformFee: number
+  /** 최대 총 결제금액 = targetPrice + deliveryFee + platformFee */
+  maxTotal: number
+  methodLabel: string
+  checklist: string[]
+}
+
+export const targetReservations: TargetReservation[] = [
+  {
+    id: 'target-1',
+    reverseListingId: 'rv-laughs',
+    targetPrice: 158000,
+    payMode: 'AUTO_PAY',
+    status: 'ACTIVE',
+    quantityLabel: '1매',
+    deliveryFee: 3000,
+    platformFee: 0,
+    maxTotal: 161000,
+    methodLabel: paymentMethodLabel,
+    checklist: [
+      '티켓 판매 중 · 정가 이하',
+      '판매자 본인인증 · ★ 4.8 확인',
+      'GETIT 에스크로 안전결제 적용',
+      `${paymentMethodLabel} 결제 준비 완료`,
+      '목표 가격 158,000원 이하 대기 중',
+    ],
+  },
+]
+
+/** 원본 `reverse-setup`의 목표가 도달 시 선택지. */
+export const targetPayModeOptions: { id: PayMode; title: string; description: string }[] = [
+  {
+    id: 'NOTIFY_ONLY',
+    title: '결제 전에 나에게 확인',
+    description: '조건을 충족하면 알림을 보내고 승인 후 결제해요.',
+  },
+  {
+    id: 'AUTO_PAY',
+    title: '자동 안전결제',
+    description: '미리 승인한 한도 안에서 바로 안전결제를 시도해요.',
+  },
+]
+
+/** 원본 `reverse-detail`의 예약 권한 범위 문구. */
+export const targetScopeNotes = [
+  '이 티켓 1건만 단독 매칭',
+  '구매 성공 시 예약구매 자동 종료',
+  '다른 티켓에는 결제 권한을 사용하지 않음',
+]
+
+/** 원본 `sell-create`의 선택지. 배송비는 플랫폼 표준값이며 판매자가 정하지 않는다. */
+export const sellFormOptions = {
+  saleTypes: [
+    {
+      id: 'NORMAL' as const,
+      title: '일반 판매',
+      description: '고정 가격으로 판매하며, 가격제안을 허용할 수 있어요.',
+    },
+    {
+      id: 'DUTCH' as const,
+      title: '역경매 (더치옥션)',
+      description: '시작가부터 최저가까지 설정한 주기마다 자동 인하돼요.',
+    },
+  ],
+  quantities: ['1매', '2매', '3매', '4매'],
+  seatTypes: ['지정석 (좌석 번호)', '스탠딩 (입장 번호)'],
+  seatGrades: ['VIP석', 'R석', 'S석', 'A석'],
+  /** 양도 / 배송 방식 (1개 이상 선택). 배송비는 고정. */
+  deliveryMethods: [
+    { id: 'pin', label: 'PIN / 모바일 전달', fee: 0 },
+    { id: 'meet', label: '현장 수령', fee: 0 },
+    { id: 'post', label: '배송 / 등기', fee: 3000 },
+    { id: 'etc', label: '기타 방식', fee: 0 },
+  ],
+  dropAmounts: ['2,000원씩', '4,000원씩', '6,000원씩', '10,000원씩'],
+  dropIntervals: ['30분마다', '1시간마다', '3시간마다', '6시간마다'],
+}
+
+/** 원본 `sell-create` 더치옥션 폼의 초기값 (웃는 남자 VIP석 기준). */
+export const sellDutchDefaults = {
+  listPrice: 190000,
+  startPrice: 190000,
+  floorPrice: 140000,
+  stepAmount: 4000,
+  stepIntervalLabel: '1시간마다',
+  startAtLabel: '등록 즉시 (2026-08-27 12:00)',
+  simulationLabel: '190,000원(정가) ➔ 최저 140,000원 (총 13회 인하)',
+  platformFeeLabel: '0원 (수수료 0% 무료)',
+}
+
+/* ── 웨이브 D — 결제·분쟁·매칭·검색 ─────────────────────────────────── */
+
+/** 원본 `dispute` 5146의 고정 사유. 확장은 화면이 아니라 여기서 한다. */
+export type DisputeReason = { id: string; label: string }
+
+export const disputeReasons: DisputeReason[] = [
+  { id: 'fake-adjacent', label: '허위 연석 (지정석 연석 보증 불일치)' },
+  { id: 'mismatch', label: '티켓 정보 불일치 또는 위조 티켓' },
+  { id: 'entry-denied', label: '현장에서 입장 불가 / 무효 티켓' },
+  { id: 'not-delivered', label: '기한 내 티켓 미전달' },
+  { id: 'etc', label: '기타 분쟁 사유' },
+]
+
+export const disputeCopy = {
+  banner: '에스크로 정산이 즉시 보류돼요',
+  bannerBody:
+    '신고 접수 즉시 주문 상태가 DISPUTED로 전환되며, 판매자 정산 및 24시간 자동 구매확정이 중단되고 관리자가 증빙을 검토합니다.',
+  reasonLegend: '신고 사유를 선택해주세요 (필수)',
+  detailLegend: '상세 내용 설명 (필수)',
+  evidenceLegend: '증빙 사진 첨부 (최대 3장 · 장당 5MB 이하)',
+  evidenceMax: 3,
+  processTitle: '관리자 분쟁 조정 절차',
+  processBody:
+    '구매자 제출 증빙 및 거래 채팅 내역을 기반으로 사실 확인 후, 구매자 승소 시 결제대금 전액 환불 및 판매자 제재 조치가 진행됩니다.',
+  submitLabel: '이 사유로 문제 신고 접수하기',
+}
+
+/** 원본 `search` 4016의 챗봇 변환 필터 칩 (SRCH-BOT-009). */
+export const searchFilterChips: { id: string; label: string; defaultOn: boolean }[] = [
+  { id: 'sort-price', label: '낮은가격순 정렬', defaultOn: true },
+  { id: 'session', label: '8/25(월) 19:30 (4)', defaultOn: true },
+  { id: 'seat', label: '지정석 R석 (3)', defaultOn: true },
+  { id: 'adjacent', label: '2매 연석 보증 (2)', defaultOn: true },
+  { id: 'mobile', label: '모바일 공식양도 (5)', defaultOn: false },
+]
+
+export const searchCopy = {
+  defaultQuery: '뮤지컬 지킬앤하이드 R석 2연석',
+  placeholder: "공연명 또는 '지킬앤하이드 주말 2연석' 자연어 검색",
+  sortLabel: '✓ 낮은가격순 (정가 대비 할인순)',
+  resultCount: 4,
+  emptyTitle: '원하는 조건의 매물이 없으신가요?',
+  emptyBody:
+    '현재 검색 조건을 그대로 티켓 예약구매로 등록하면, 티켓이 등록되는 즉시 선착순 자동결제까지 수행해요.',
+  emptyCta: '현재 조건으로 예약구매 걸기',
+}
+
+/** 원본 `search` 결과 카드. 같은 공연의 서로 다른 매물이라 티켓과 1:1이 아니다. */
+export type SearchResult = {
+  id: string
+  ticketId: string
+  castingLabel: string
+  seatLabel: string
+  price: number
+  dutch: boolean
+  /** 하단 보조 줄 */
+  noteLabel: string
+  adjacentGuaranteed: boolean
+}
+
+export const searchResults: SearchResult[] = [
+  {
+    id: 'sr-jekyll-1',
+    ticketId: 'jekyll',
+    castingLabel: '홍광호 · 선민 · 윤공주',
+    seatLabel: 'R석 2층 3열',
+    price: 148000,
+    dutch: false,
+    noteLabel: '모바일 · 가격제안 가능',
+    adjacentGuaranteed: true,
+  },
+  {
+    id: 'sr-jekyll-2',
+    ticketId: 'jekyll',
+    castingLabel: '신성록 · 아이비',
+    seatLabel: 'R석 1층 7열',
+    price: 152000,
+    dutch: true,
+    noteLabel: '실시간 인하 · 30분마다 2,000원↓',
+    adjacentGuaranteed: true,
+  },
+]
+
+/** 원본 `payment` 3944. 배송비는 티켓, 결제수단은 `paymentMethods`에서 온다. */
+export const checkoutCopy = {
+  platformFee: 0,
+  platformFeeLabel: '0원 (무료)',
+  installmentLabel: '💳 일시불 (수수료 0원)',
+  recurringLabel: '✓ 정기결제 1회 승인',
+  escrowTitle: 'GETIT 안전결제 (에스크로 보호)',
+  escrowBody:
+    '결제 즉시 판매자에게 돈이 송금되지 않으며, 티켓 전달 확인 후 공연 시작 24시간 뒤에 정산됩니다.',
+  capNote: '개정 공연법에 따라 결제 총액이 정가를 초과하는 거래는 원천 차단됩니다.',
+  changeMethodLabel: '카드 변경',
+}
+
+/**
+ * 원본 `agent-match` 4554. `AUTO_PAY`는 결제 완료, `NOTIFY_ONLY`는 결제 링크 제시 —
+ * 결과가 갈리는 근거는 `agent.payMode`이므로 여기 다시 쓰지 않는다.
+ */
+export type AgentMatch = {
+  id: string
+  agentId: string
+  ticketId: string
+  sessionId: string
+  pricePerTicket: number
+  quantityLabel: string
+  seatLabel: string
+  deliveryLabel: string
+  /** 자동결제 진행 문구 */
+  progressLabel: string
+}
+
+export const agentMatches: AgentMatch[] = [
+  {
+    id: 'match-1',
+    agentId: 'agent-1',
+    ticketId: 'jekyll',
+    sessionId: 'jekyll-0825',
+    pricePerTicket: 148000,
+    quantityLabel: '2매 연석 보증',
+    seatLabel: 'R석 2층 3열 · 2매 연석 보증',
+    deliveryLabel: '모바일 공식 양도 (배송비 0원)',
+    progressLabel: 'SSAFY 정기결제 카드로 안전결제 처리 중...',
+  },
+  {
+    id: 'match-2',
+    agentId: 'agent-2',
+    ticketId: 'day6',
+    sessionId: 'day6-0905',
+    pricePerTicket: 121000,
+    quantityLabel: '1매',
+    seatLabel: '스탠딩 A구역 312번 · 1매',
+    deliveryLabel: '모바일 공식 양도 (배송비 0원)',
+    progressLabel: '알림전용이라 결제는 승인 후에 진행돼요.',
+  },
+]
+
+export const agentMatchCopy = {
+  title: '설정한 조건을 100% 충족하는 티켓이 매칭되었어요',
+  body: '공연·회차·지정석 연석·가격·판매자 신뢰 조건을 모두 만족하며, 선착순 자동결제가 승인되었습니다.',
+  autoPayCta: '자동결제 완료 내역 보기',
+  notifyOnlyCta: '지금 결제하러 가기',
+}

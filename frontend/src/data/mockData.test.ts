@@ -12,6 +12,24 @@ import {
   sessionBoards,
   tickets,
   transferEvents,
+  addresses,
+  agentChatScript,
+  agentMatches,
+  chatMessages,
+  chatThreads,
+  disputeReasons,
+  faqEntries,
+  notificationSettings,
+  paymentMethods,
+  priceOffers,
+  recentlyViewed,
+  reverseListings,
+  reviews,
+  searchFilterChips,
+  searchResults,
+  sellerListings,
+  targetReservations,
+  wishlist,
 } from './mockData'
 
 describe('fixtures', () => {
@@ -223,5 +241,157 @@ describe('phase 2 fixtures', () => {
     const jekyll = tickets.find((t) => t.id === 'jekyll')!
     expect(jekyll.runtime).toBe('160분 (인터미션 20분)')
     expect(jekyll.ageRating).toBe('만 8세 이상')
+  })
+})
+
+/* ── Phase 0b fixtures ─────────────────────────────────────────────────── */
+
+const ticketIds = new Set(tickets.map((t) => t.id))
+const sessionIds = new Set(Object.values(sessionBoards).flatMap((b) => b.sessions.map((s) => s.id)))
+const threadIds = new Set(chatThreads.map((t) => t.id))
+const offerIds = new Set(priceOffers.map((o) => o.id))
+const reverseIds = new Set(reverseListings.map((r) => r.id))
+const agentIds = new Set(initialAgents.map((a) => a.id))
+
+const collections: Record<string, { id: string }[]> = {
+  chatThreads,
+  chatMessages,
+  priceOffers,
+  agentChatScript,
+  wishlist,
+  recentlyViewed,
+  reviews,
+  addresses,
+  paymentMethods,
+  notificationSettings,
+  faqEntries,
+  reverseListings,
+  sellerListings,
+  targetReservations,
+  disputeReasons,
+  searchFilterChips,
+  searchResults,
+  agentMatches,
+}
+
+describe('phase 0b collections', () => {
+  it.each(Object.keys(collections))('%s is non-empty with unique ids', (name) => {
+    const rows = collections[name]
+    expect(rows.length).toBeGreaterThan(0)
+    expect(new Set(rows.map((r) => r.id)).size).toBe(rows.length)
+  })
+})
+
+describe('phase 0b referential integrity', () => {
+  it('points every chat thread at a real ticket', () => {
+    for (const t of chatThreads) expect(ticketIds.has(t.ticketId)).toBe(true)
+  })
+
+  it('points every message at a real thread, and offer messages at a real offer', () => {
+    for (const m of chatMessages) {
+      expect(threadIds.has(m.threadId)).toBe(true)
+      if (m.kind === 'text') expect(m.offerId).toBeUndefined()
+      else expect(offerIds.has(m.offerId as string)).toBe(true)
+    }
+  })
+
+  it('points every price offer at a real thread whose ticket it shares', () => {
+    for (const o of priceOffers) {
+      const thread = chatThreads.find((t) => t.id === o.threadId)
+      expect(thread?.ticketId).toBe(o.ticketId)
+    }
+  })
+
+  it('offers at or below the ticket list price', () => {
+    for (const o of priceOffers) {
+      const ticket = tickets.find((t) => t.id === o.ticketId)!
+      expect(o.pricePerTicket).toBeLessThanOrEqual(ticket.listPrice)
+    }
+  })
+
+  it('points wishlist and recently-viewed rows at real tickets and reverse listings', () => {
+    for (const row of [...wishlist, ...recentlyViewed]) {
+      expect(ticketIds.has(row.ticketId)).toBe(true)
+      if (row.reverseListingId) expect(reverseIds.has(row.reverseListingId)).toBe(true)
+    }
+  })
+
+  it('names a real performance in every review', () => {
+    for (const r of reviews) expect(tickets.some((t) => t.title === r.performance)).toBe(true)
+  })
+
+  it('points every reverse listing at a real ticket and session', () => {
+    for (const r of reverseListings) {
+      expect(ticketIds.has(r.ticketId)).toBe(true)
+      expect(sessionIds.has(r.sessionId)).toBe(true)
+    }
+  })
+
+  it('points every seller listing at a real ticket, and dutch ones at a reverse listing', () => {
+    for (const l of sellerListings) {
+      expect(ticketIds.has(l.ticketId)).toBe(true)
+      if (l.kind === 'DUTCH') expect(reverseIds.has(l.reverseListingId as string)).toBe(true)
+      else expect(l.reverseListingId).toBeUndefined()
+    }
+  })
+
+  it('points every target reservation at a real reverse listing', () => {
+    for (const t of targetReservations) expect(reverseIds.has(t.reverseListingId)).toBe(true)
+  })
+
+  it('points every agent match at a real agent, ticket and session', () => {
+    for (const m of agentMatches) {
+      expect(agentIds.has(m.agentId)).toBe(true)
+      expect(ticketIds.has(m.ticketId)).toBe(true)
+      expect(sessionIds.has(m.sessionId)).toBe(true)
+    }
+  })
+
+  it('points every search result at a real ticket', () => {
+    for (const r of searchResults) expect(ticketIds.has(r.ticketId)).toBe(true)
+  })
+})
+
+describe('phase 0b money and masking', () => {
+  it('keeps dutch prices between the floor and the start price', () => {
+    for (const r of reverseListings) {
+      expect(r.floorPrice).toBeLessThanOrEqual(r.nextPrice)
+      expect(r.nextPrice).toBeLessThan(r.currentPrice)
+      expect(r.currentPrice).toBeLessThanOrEqual(r.startPrice)
+      expect(r.currentPrice - r.nextPrice).toBe(r.stepAmount)
+      const ticket = tickets.find((t) => t.id === r.ticketId)!
+      expect(r.startPrice).toBeLessThanOrEqual(ticket.listPrice)
+    }
+  })
+
+  it('totals every target reservation as target + delivery + platform fee', () => {
+    for (const t of targetReservations) {
+      expect(t.maxTotal).toBe(t.targetPrice + t.deliveryFee + t.platformFee)
+      const listing = reverseListings.find((r) => r.id === t.reverseListingId)!
+      const ticket = tickets.find((x) => x.id === listing.ticketId)!
+      expect(t.deliveryFee).toBe(ticket.deliveryFee)
+    }
+  })
+
+  it('reuses the order fixture card string and never stores a full PAN or CVC', () => {
+    expect(paymentMethods[0].label).toBe(initialOrders[0].method)
+    for (const m of paymentMethods) {
+      expect(m.maskedNumber).toMatch(/^•••• •••• •••• \d{4}$/)
+      expect(Object.values(m).join(' ')).not.toMatch(/\d{7,}/)
+    }
+  })
+
+  it('prices search results at or below the ticket list price', () => {
+    for (const r of searchResults) {
+      const ticket = tickets.find((t) => t.id === r.ticketId)!
+      expect(r.price).toBeLessThanOrEqual(ticket.listPrice)
+    }
+  })
+
+  it('matches every agent under its own max price', () => {
+    for (const m of agentMatches) {
+      const agent = initialAgents.find((a) => a.id === m.agentId)!
+      expect(m.pricePerTicket).toBeLessThanOrEqual(agent.maxPrice)
+    }
   })
 })
