@@ -4,6 +4,20 @@
 > 제공자 계약: `docs/integrations/ssafy-card-payment-contract.md` (VERDICT: PASS, 2026-08-26)
 > 작성일: 2026-08-26 · 상태: 동결(freeze). 이 문서의 요구사항 ID는 ERD·API 명세·시퀀스 다이어그램이 참조하는 유일한 식별자 집합이다.
 
+## 목차
+
+- [1. 목적과 범위](#1-목적과-범위)
+- [2. 액터](#2-액터)
+- [3. 상태 정의](#3-상태-정의)
+- [4. 등록·수정·종료 요구사항](#4-등록수정종료-요구사항)
+- [5. 매칭 요구사항](#5-매칭-요구사항)
+- [6. 카드 결제·복구 요구사항](#6-카드-결제복구-요구사항)
+- [7. 알림 요구사항](#7-알림-요구사항)
+- [8. 정산·환불 연계 요구사항](#8-정산환불-연계-요구사항)
+- [9. 비기능 요구사항](#9-비기능-요구사항)
+- [10. 인수 조건](#10-인수-조건)
+- [11. 추적성 매트릭스](#11-추적성-매트릭스)
+
 ## 1. 목적과 범위
 
 조건 등록부터 카드 자동결제 결과 확정, 실패 복구, 알림까지를 정의한다.
@@ -375,7 +389,7 @@ seller_status        = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
 
 Task 1–5 산출물의 교차 정합 결과다. 각 `AP-*` 요구사항은 아래 표에 `TRACE-AP-*` 행 하나로 정확히 한 번 등장한다. 첫 열의 `TRACE-` 접두사는 §1.3 매니페스트 행·§10 인수 조건 행과 기계적으로 구분하기 위한 것이다.
 
-정본 관계는 다음과 같다. 규범 문장은 이 문서, 엔터티·컬럼·제약·전이표는 `docs/erd/automatic-purchase-erd.md`, 메서드·경로·필드명·오류코드는 `docs/api/automatic-purchase-api.md`, 상호작용과 트랜잭션 경계는 `docs/sequences/automatic-purchase-sequences.md`가 정본이다.
+정본 관계는 다음과 같다. 규범 문장은 이 문서, 엔터티·컬럼·제약·전이표는 `docs/erd/getit-erd.md`, 메서드·경로·필드명·오류코드는 `docs/api/automatic-purchase-api.md`, 상호작용과 트랜잭션 경계는 `docs/sequences/automatic-purchase-sequences.md`가 정본이다.
 
 ### 11.1 요구사항 → ERD · API · 시퀀스 · 인수 조건
 

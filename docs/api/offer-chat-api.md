@@ -3,8 +3,28 @@
 > 파생 원본: `docs/superpowers/specs/2026-08-25-getit-design.md` (§13 전체, §10 `chat_room`·`chat_message`·`chat_message_image`·`price_offer`)
 > 요구사항: `docs/requirements/offer-chat-requirements.md` (동결된 30개 `OFFER-*` ID)
 > 형식·공통규약 정본: `docs/api/automatic-purchase-api.md` §1
-> ERD: `docs/erd/automatic-purchase-erd.md` (`listing`·`price_offer`의 정본), 공유 계약 §3 (`chat_room`·`chat_message`·`chat_message_image`의 정본)
+> ERD: `docs/erd/getit-erd.md` (`listing`·`price_offer`의 정본), 공유 계약 §3 (`chat_room`·`chat_message`·`chat_message_image`의 정본)
 > 작성일: 2026-08-27
+
+## 목차
+
+- [1. 범위와 경계](#1-범위와-경계)
+- [2. 채팅방 API](#2-채팅방-api)
+  - [POST /api/chat-rooms](#post-apichat-rooms)
+  - [GET /api/chat-rooms](#get-apichat-rooms)
+  - [GET /api/chat-rooms/{roomId}](#get-apichat-roomsroomid)
+- [3. 메시지 API](#3-메시지-api)
+  - [GET /api/chat-rooms/{roomId}/messages](#get-apichat-roomsroomidmessages)
+  - [POST /api/chat-rooms/{roomId}/messages](#post-apichat-roomsroomidmessages)
+  - [POST /api/chat-rooms/{roomId}/read](#post-apichat-roomsroomidread)
+- [4. 가격제안 API](#4-가격제안-api)
+  - [POST /api/price-offers](#post-apiprice-offers)
+  - [GET /api/price-offers](#get-apiprice-offers)
+  - [POST /api/price-offers/{priceOfferId}/accept](#post-apiprice-offerspriceofferidaccept)
+  - [POST /api/price-offers/{priceOfferId}/reject](#post-apiprice-offerspriceofferidreject)
+  - [POST /api/price-offers/{priceOfferId}/withdraw](#post-apiprice-offerspriceofferidwithdraw)
+- [5. WebSocket 알림 계약 (HTTP 엔드포인트가 아님)](#5-websocket-알림-계약-http-엔드포인트가-아님)
+- [6. 추적성](#6-추적성)
 
 ## 1. 범위와 경계
 

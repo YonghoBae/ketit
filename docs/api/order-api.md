@@ -3,7 +3,7 @@
 > 파생 원본: `docs/superpowers/specs/2026-08-25-getit-design.md` §3·§11·§13.5·§14
 > 요구사항: `docs/requirements/escrow-order-requirements.md` (27개 `ESCROW-*` ID)
 > 형식·공통 규약 정본: `docs/api/automatic-purchase-api.md` §1 (인증, 커서 페이지네이션, `version`, `Idempotency-Key`, 오류 응답, 상태 노출 매핑)
-> ERD: `docs/erd/automatic-purchase-erd.md` §3.10 `` `order` ``, §3.16 `dispute`, §3.17 `dispute_evidence`
+> ERD: `docs/erd/getit-erd.md` §3.10 `` `order` ``, §3.16 `dispute`, §3.17 `dispute_evidence`
 > 작성일: 2026-08-27
 
 ## 1. 범위와 경계

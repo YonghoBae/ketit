@@ -3,8 +3,21 @@
 > 파생 원본: `docs/superpowers/specs/2026-08-25-getit-design.md` §8(검색 필터), §12(검색 전용 챗봇)
 > 요구사항: `docs/requirements/search-requirements.md` (동결된 34개 `SRCH-*` ID)
 > 공통 규약 정본: `docs/api/automatic-purchase-api.md` §1 (인증·페이지네이션·오류·시각·금액 표기)
-> ERD: `docs/erd/automatic-purchase-erd.md` (`listing`, `listing_dutch`, `performance`, `performance_session` 컬럼의 정본)
+> ERD: `docs/erd/getit-erd.md` (`listing`, `listing_dutch`, `performance`, `performance_session` 컬럼의 정본)
 > 작성일: 2026-08-27
+
+## 목차
+
+- [1. 범위와 경계](#1-범위와-경계)
+- [2. 공통 검색 조건](#2-공통-검색-조건)
+- [3. 매물 검색](#3-매물-검색)
+  - [GET /api/search/listings](#get-apisearchlistings)
+- [4. 필터 옵션 조회](#4-필터-옵션-조회)
+  - [GET /api/search/filter-options](#get-apisearchfilter-options)
+- [5. 검색 전용 챗봇](#5-검색-전용-챗봇)
+  - [POST /api/search/chat](#post-apisearchchat)
+- [6. 요구사항 추적성](#6-요구사항-추적성)
+- [7. 추가 결정](#7-추가-결정)
 
 ## 1. 범위와 경계
 

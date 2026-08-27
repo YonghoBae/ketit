@@ -2,7 +2,7 @@
 
 > 파생 원본: `docs/superpowers/specs/2026-08-25-getit-design.md` (§4 정가 규칙, §5 KOPIS 연동, §6 좌석 모델)
 > 요구사항: `docs/requirements/performance-catalog-requirements.md` (`PERF-*` 25개)
-> ERD: `docs/erd/automatic-purchase-erd.md` §3.2 `performance`, §3.3 `performance_session`
+> ERD: `docs/erd/getit-erd.md` §3.2 `performance`, §3.3 `performance_session`
 > 형식·공통 규약 정본: `docs/api/automatic-purchase-api.md` §1
 > 작성일: 2026-08-27
 
@@ -35,7 +35,7 @@
 
 ### 1.3 추가 컬럼·테이블
 
-ERD `docs/erd/automatic-purchase-erd.md`에 없고 이 문서가 요구하는 두 가지다. 관례는 기존 ERD와 동일하다(PK `BIGINT AUTO_INCREMENT`, 시각 `DATETIME(6)`).
+ERD `docs/erd/getit-erd.md`에 없고 이 문서가 요구하는 두 가지다. 관례는 기존 ERD와 동일하다(PK `BIGINT AUTO_INCREMENT`, 시각 `DATETIME(6)`).
 
 | 대상 | 정의 | 근거 |
 |---|---|---|

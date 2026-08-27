@@ -2,9 +2,24 @@
 
 > 파생 원본: `docs/superpowers/specs/2026-08-25-getit-design.md` (§2.1, §4, §6, §7.1, §9.2, §10)
 > 요구사항: `docs/requirements/listing-requirements.md` (동결된 31개 `LIST-*` ID)
-> ERD: `docs/erd/automatic-purchase-erd.md` §3.6 `listing`, §3.7 `listing_dutch`, §5.1 `listing.status`
+> ERD: `docs/erd/getit-erd.md` §3.6 `listing`, §3.7 `listing_dutch`, §5.1 `listing.status`
 > 공통 규약: `docs/api/automatic-purchase-api.md` §1 (인증·페이지네이션·`version`·오류 형태)
 > 작성일: 2026-08-27 · 상태: 확정. 이 문서의 메서드·경로·필드명·오류코드는 매물 영역의 유일한 정본이다.
+
+## 목차
+
+- [1. 범위와 경계](#1-범위와-경계)
+- [2. 정가·가격·더치 계산 공통 규칙](#2-정가가격더치-계산-공통-규칙)
+- [3. 매물 엔드포인트](#3-매물-엔드포인트)
+  - [POST /api/listings](#post-apilistings)
+  - [GET /api/listings/{listingId}](#get-apilistingslistingid)
+  - [PATCH /api/listings/{listingId}](#patch-apilistingslistingid)
+  - [DELETE /api/listings/{listingId}](#delete-apilistingslistingid)
+  - [GET /api/listings/mine](#get-apilistingsmine)
+  - [POST /api/listings/{listingId}/reactivate](#post-apilistingslistingidreactivate)
+- [4. 내부 트리거 (엔드포인트 없음)](#4-내부-트리거-엔드포인트-없음)
+- [5. 추가 결정](#5-추가-결정)
+- [6. 요구사항 추적성](#6-요구사항-추적성)
 
 ## 1. 범위와 경계
 

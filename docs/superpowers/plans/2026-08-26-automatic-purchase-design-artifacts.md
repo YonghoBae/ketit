@@ -382,7 +382,7 @@ git commit -m "docs: add automatic purchase requirements"
 ### Task 3: Automatic Purchase ERD
 
 **Files:**
-- Create: `docs/erd/automatic-purchase-erd.md`
+- Create: `docs/erd/getit-erd.md`
 - Read: `docs/superpowers/specs/2026-08-25-getit-design.md`
 - Read: `docs/integrations/ssafy-card-payment-contract.md`
 - Read: `docs/requirements/automatic-purchase-requirements.md`
@@ -518,8 +518,8 @@ List allowed transitions for listing, agent, payment, order, settlement, refund,
 Run:
 
 ```bash
-rg -n "PAYMENT_PENDING|PAYMENT_FAILED|PAYMENT_METHOD_INVALID|REVIEW_REQUIRED" docs/erd/automatic-purchase-erd.md
-rg -n "wallet|locked_amount|TB[D]|TO[D]O" docs/erd/automatic-purchase-erd.md
+rg -n "PAYMENT_PENDING|PAYMENT_FAILED|PAYMENT_METHOD_INVALID|REVIEW_REQUIRED" docs/erd/getit-erd.md
+rg -n "wallet|locked_amount|TB[D]|TO[D]O" docs/erd/getit-erd.md
 ```
 
 Expected: all current states are present; obsolete wallet terms and placeholders are absent.
@@ -527,7 +527,7 @@ Expected: all current states are present; obsolete wallet terms and placeholders
 - [ ] **Step 7: Commit the ERD**
 
 ```bash
-git add docs/erd/automatic-purchase-erd.md
+git add docs/erd/getit-erd.md
 git commit -m "docs: add automatic purchase ERD"
 ```
 
@@ -540,7 +540,7 @@ git commit -m "docs: add automatic purchase ERD"
 - Read: `docs/superpowers/specs/2026-08-25-getit-design.md`
 - Read: `docs/integrations/ssafy-card-payment-contract.md`
 - Read: `docs/requirements/automatic-purchase-requirements.md`
-- Read: `docs/erd/automatic-purchase-erd.md`
+- Read: `docs/erd/getit-erd.md`
 
 **Interfaces:**
 - Consumes: Canonical IDs, enums, fields, and transitions from Tasks 1–3.
@@ -712,7 +712,7 @@ git commit -m "docs: add automatic purchase API specification"
 - Read: `docs/superpowers/specs/2026-08-25-getit-design.md`
 - Read: `docs/integrations/ssafy-card-payment-contract.md`
 - Read: `docs/requirements/automatic-purchase-requirements.md`
-- Read: `docs/erd/automatic-purchase-erd.md`
+- Read: `docs/erd/getit-erd.md`
 - Read: `docs/api/automatic-purchase-api.md`
 
 **Interfaces:**
@@ -788,7 +788,7 @@ git commit -m "docs: add automatic purchase sequences"
 
 **Files:**
 - Modify: `docs/requirements/automatic-purchase-requirements.md`
-- Modify: `docs/erd/automatic-purchase-erd.md`
+- Modify: `docs/erd/getit-erd.md`
 - Modify: `docs/api/automatic-purchase-api.md`
 - Modify: `docs/sequences/automatic-purchase-sequences.md`
 
@@ -855,7 +855,7 @@ Run:
 
 ```bash
 set -euo pipefail
-for file in docs/requirements/automatic-purchase-requirements.md docs/erd/automatic-purchase-erd.md docs/api/automatic-purchase-api.md docs/sequences/automatic-purchase-sequences.md; do
+for file in docs/requirements/automatic-purchase-requirements.md docs/erd/getit-erd.md docs/api/automatic-purchase-api.md docs/sequences/automatic-purchase-sequences.md; do
   rg '^```' "$file" | awk 'END { exit NR % 2 }' || exit 1
 done
 ```
@@ -866,7 +866,7 @@ Expected: exit code 0.
 
 ```bash
 git diff --check
-git diff -- docs/requirements/automatic-purchase-requirements.md docs/erd/automatic-purchase-erd.md docs/api/automatic-purchase-api.md docs/sequences/automatic-purchase-sequences.md
-git add docs/requirements/automatic-purchase-requirements.md docs/erd/automatic-purchase-erd.md docs/api/automatic-purchase-api.md docs/sequences/automatic-purchase-sequences.md
+git diff -- docs/requirements/automatic-purchase-requirements.md docs/erd/getit-erd.md docs/api/automatic-purchase-api.md docs/sequences/automatic-purchase-sequences.md
+git add docs/requirements/automatic-purchase-requirements.md docs/erd/getit-erd.md docs/api/automatic-purchase-api.md docs/sequences/automatic-purchase-sequences.md
 git commit -m "docs: align automatic purchase design artifacts"
 ```

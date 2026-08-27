@@ -2,9 +2,37 @@
 
 > 파생 원본: `docs/superpowers/specs/2026-08-25-getit-design.md` (§7.7, §9.4, §10, §11.3)
 > 요구사항: `docs/requirements/account-requirements.md` (동결된 32개 `ACC-*` ID)
-> ERD: `docs/erd/automatic-purchase-erd.md` (`user`, `linked_account`, `notification`, `seller_violation` 컬럼의 정본)
+> ERD: `docs/erd/getit-erd.md` (`user`, `linked_account`, `notification`, `seller_violation` 컬럼의 정본)
 > 형식 정본: `docs/api/automatic-purchase-api.md` §1 (공통 규약). 이 문서는 그 규약을 그대로 따르고 다시 정의하지 않는다.
 > 작성일: 2026-08-27 · 상태: 동결(freeze)
+
+## 목차
+
+- [1. 범위와 경계](#1-범위와-경계)
+- [2. 인증 API](#2-인증-api)
+  - [POST /api/auth/signup](#post-apiauthsignup)
+  - [POST /api/auth/login](#post-apiauthlogin)
+- [3. 휴대전화 인증 API](#3-휴대전화-인증-api)
+  - [POST /api/phone-verifications](#post-apiphone-verifications)
+  - [POST /api/phone-verifications/{phoneVerificationId}/verify](#post-apiphone-verificationsphoneverificationidverify)
+- [4. 프로필 API](#4-프로필-api)
+  - [GET /api/users/me](#get-apiusersme)
+  - [PATCH /api/users/me](#patch-apiusersme)
+  - [GET /api/users/{userId}](#get-apiusersuserid)
+  - [GET /api/admin/users/{userId}](#get-apiadminusersuserid)
+- [5. 리뷰 API](#5-리뷰-api)
+  - [POST /api/orders/{orderId}/reviews](#post-apiordersorderidreviews)
+  - [GET /api/users/{userId}/reviews](#get-apiusersuseridreviews)
+- [6. 판매자 위반 기록 API](#6-판매자-위반-기록-api)
+  - [GET /api/users/{userId}/violations](#get-apiusersuseridviolations)
+- [7. 알림함 API](#7-알림함-api)
+  - [GET /api/notifications](#get-apinotifications)
+  - [POST /api/notifications/{notificationId}/read](#post-apinotificationsnotificationidread)
+- [8. 연결 계좌 읽기 API와 기존 엔드포인트에 부가되는 ACC 규칙](#8-연결-계좌-읽기-api와-기존-엔드포인트에-부가되는-acc-규칙)
+  - [GET /api/linked-accounts](#get-apilinked-accounts)
+- [9. 추가 결정](#9-추가-결정)
+- [10. 요구사항 추적성](#10-요구사항-추적성)
+- [11. 내부 트리거 (엔드포인트 없음)](#11-내부-트리거-엔드포인트-없음)
 
 ## 1. 범위와 경계
 
