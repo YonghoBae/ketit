@@ -11,7 +11,8 @@ export default function AgentListPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <h1 className="text-2xl font-bold text-ink">예약구매</h1>
+      {/* 모바일에서는 타이틀 바가 같은 제목을 이미 보여준다 (AppShell chromeByRoute). */}
+      <h1 className="sr-only text-2xl font-bold text-ink md:not-sr-only">예약구매</h1>
       <p className="text-sm text-ink-secondary">
         조건에 맞는 매물이 등록되면 GETIT이 대신 찾아 알려주거나 자동으로 결제해요.
       </p>

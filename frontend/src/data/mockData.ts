@@ -29,6 +29,10 @@ export type Ticket = {
   ageRating: string
   /** 양도 방식 선택지. 원본 detail `양도 방식` 블록. */
   deliveryOptions: string[]
+  /** 원본 detail `양도 방식` 설명 문단. */
+  transferNote: string
+  /** 이 매물이 걸린 회차 (`sessionBoards`의 id). */
+  sessionId: string
   deliveryFee: number
   poster: string
   casting: string
@@ -89,11 +93,17 @@ export type AgentDraft = {
   payMode: PayMode
 }
 
+/** 프로토타입 전역 결제수단. 주문 fixture와 예약구매 검토 화면이 함께 쓴다. */
+export const paymentMethodLabel = '현대카드 •••• 4921'
+
 export const won = (value: number) => `${value.toLocaleString('ko-KR')}원`
 
 export const tickets: Ticket[] = [
   {
     id: 'jekyll',
+    sessionId: 'jekyll-0825',
+    transferNote:
+      '모바일 티켓이라 지류 발송 없이 결제 즉시 양도할 수 있어요. 공식 양도는 인터파크 티켓 양도 기능으로 공연 당일 12:00까지 전달되고, D-1 같은 임박 회차에도 안전해요.',
     title: '뮤지컬 지킬앤하이드',
     category: '뮤지컬',
     venue: '샤롯데씨어터',
@@ -117,6 +127,9 @@ export const tickets: Ticket[] = [
   },
   {
     id: 'laughs',
+    sessionId: 'laughs-0902',
+    transferNote:
+      '지류 티켓이라 등기 발송으로 양도돼요. 공연 당일 12:00까지 도착하도록 발송되며, 직접 수령을 고르면 공연장에서 앱으로 양도해요.',
     title: '뮤지컬 웃는 남자',
     category: '뮤지컬',
     venue: '세종문화회관 대극장',
@@ -140,6 +153,9 @@ export const tickets: Ticket[] = [
   },
   {
     id: 'day6',
+    sessionId: 'day6-0905',
+    transferNote:
+      '모바일 티켓이라 지류 발송 없이 결제 즉시 양도할 수 있어요. 공식 양도는 예매처 티켓 양도 기능으로 공연 당일 12:00까지 전달돼요.',
     title: 'DAY6 2026 WORLD TOUR',
     category: '콘서트',
     venue: 'KSPO DOME',
@@ -163,6 +179,9 @@ export const tickets: Ticket[] = [
   },
   {
     id: 'deathnote',
+    sessionId: 'deathnote-0909',
+    transferNote:
+      '모바일 티켓이라 지류 발송 없이 결제 즉시 양도할 수 있어요. 공식 양도는 예매처 티켓 양도 기능으로 공연 당일 12:00까지 전달돼요.',
     title: '뮤지컬 데스노트',
     category: '뮤지컬',
     venue: '충무아트센터 대극장',
@@ -186,6 +205,9 @@ export const tickets: Ticket[] = [
   },
   {
     id: 'iu',
+    sessionId: 'iu-0913',
+    transferNote:
+      '지류 티켓이라 등기 발송으로 양도돼요. 공연 당일 12:00까지 도착하도록 발송되며, 직접 수령을 고르면 공연장에서 앱으로 양도해요.',
     title: 'IU THE GOLDEN HOUR',
     category: '콘서트',
     venue: '고척스카이돔',
@@ -245,7 +267,7 @@ export const initialOrders: Order[] = [
     id: 'order-1',
     ticketId: 'jekyll',
     status: 'PAID',
-    method: '현대카드 •••• 4921',
+    method: paymentMethodLabel,
     amount: 148000,
     deliveryFee: 0,
     paidAtLabel: '방금',
@@ -422,8 +444,18 @@ export type TransferEvent = {
   done: boolean
 }
 
+/**
+ * 두 타임라인(양도 진행 · 주문 상태 흐름)이 같은 주문에서 서로 다른 이야기를
+ * 하지 않도록, 단계 진행 여부를 여기 한 곳에서만 판정한다.
+ */
+export function orderProgress(order: Order) {
+  const confirmed = order.status === 'CONFIRMED'
+  return { confirmed, ticketSent: confirmed || order.status === 'TICKET_SENT' }
+}
+
 /** 원본 `trade` 화면의 양도 진행 타임라인. 1단계는 주문 값을 그대로 쓴다. */
 export function transferEvents(order: Order): TransferEvent[] {
+  const { confirmed, ticketSent } = orderProgress(order)
   return [
     {
       id: 'paid',
@@ -443,15 +475,51 @@ export function transferEvents(order: Order): TransferEvent[] {
       id: 'waiting',
       title: '양도 대기',
       description: '예매처 양도 링크가 등록되면 알려드릴게요.',
-      timeLabel: order.status === 'CONFIRMED' ? '완료' : '대기',
-      done: order.status === 'CONFIRMED',
+      timeLabel: ticketSent ? '완료' : '대기',
+      done: ticketSent,
     },
     {
       id: 'confirmed',
       title: '양도 확인 · 구매확정',
       description: '예매처에서 내 예매 내역을 확인한 뒤 구매를 확정해요.',
-      timeLabel: order.status === 'CONFIRMED' ? '완료' : '대기',
-      done: order.status === 'CONFIRMED',
+      timeLabel: confirmed ? '완료' : '대기',
+      done: confirmed,
+    },
+  ]
+}
+
+export type EscrowStep = { title: string; body: string; state: string; done: boolean }
+
+/**
+ * 원본 `escrow` 화면의 주문 상태 흐름. `transferEvents`와 같은 `orderProgress`를
+ * 쓰므로 2단계(티켓 전달)와 양도 타임라인의 `양도 대기`는 항상 같은 상태다.
+ */
+export function escrowSteps(order: Order): EscrowStep[] {
+  const { confirmed, ticketSent } = orderProgress(order)
+  return [
+    {
+      title: '1. 결제 완료 (PAID)',
+      body: '등록된 카드로 안전결제가 승인되었어요.',
+      state: '완료',
+      done: true,
+    },
+    {
+      title: '2. 티켓 전달 (TICKET_SENT)',
+      body: '판매자가 모바일 티켓 링크를 구매자에게 전송해요.',
+      state: ticketSent ? '완료' : '대기',
+      done: ticketSent,
+    },
+    {
+      title: '3. GETIT 대금 보관 (에스크로)',
+      body: '입장 거부 등 현장 확인을 위해 공연 시점까지 대금을 보호해요.',
+      state: confirmed ? '완료' : '보관 중',
+      done: true,
+    },
+    {
+      title: '4. 구매확정 → 판매자 정산 (CONFIRMED)',
+      body: '구매확정 시 판매자 정산계좌로 대금이 100% 입금돼요.',
+      state: confirmed ? '완료' : '대기',
+      done: confirmed,
     },
   ]
 }

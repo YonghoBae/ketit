@@ -9,6 +9,10 @@ const payModeLabel = {
   NOTIFY_ONLY: '알림 전용 (NOTIFY_ONLY)',
 } as const
 
+/**
+ * 원본 `.agent-card-stats`는 구매 방식 / 희망 상한 / 최근 탐지 3개뿐이다.
+ * 좌석 형태·신뢰점수·만료 조건은 조건에 저장은 되지만 검토 화면에만 나온다.
+ */
 export default function AgentCard({ agent }: { agent: Agent }) {
   const active = agent.status === 'ACTIVE'
 
@@ -50,18 +54,6 @@ export default function AgentCard({ agent }: { agent: Agent }) {
           <div className="flex gap-1.5">
             <dt className="text-ink-secondary">최근 탐지</dt>
             <dd className="font-semibold text-ink">{agent.lastSeen}</dd>
-          </div>
-          <div className="flex gap-1.5">
-            <dt className="text-ink-secondary">좌석 형태</dt>
-            <dd className="font-semibold text-ink">{agent.seatTypeLabel}</dd>
-          </div>
-          <div className="flex gap-1.5">
-            <dt className="text-ink-secondary">최소 신뢰점수</dt>
-            <dd className="font-semibold text-ink">{agent.trustScore}</dd>
-          </div>
-          <div className="flex gap-1.5">
-            <dt className="text-ink-secondary">예약 만료</dt>
-            <dd className="font-semibold text-ink">{agent.expiry}</dd>
           </div>
         </dl>
       </div>

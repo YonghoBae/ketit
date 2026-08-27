@@ -1,16 +1,22 @@
-import { useState } from 'react'
 import type { SessionBoard } from '../../data/mockData'
 
 const base =
   'flex min-h-[68px] w-[104px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-md border-2 px-2 py-2 text-center'
 
 /**
- * 원본 detail `.round-picker`. 선택은 **표시 전용 로컬 state**다 — 가격·주문에
- * 영향을 주지 않는다(프로토타입). `매물 없음` 회차는 선택할 수 없다.
+ * 원본 detail `.round-picker`. 선택하면 화면의 회차 표시가 바뀐다. 가격·주문은
+ * 이 매물 기준 그대로다 (프로토타입 — 회차별 매물 목록은 아직 없다).
+ * `매물 없음` 회차는 선택할 수 없다.
  */
-export default function RoundPicker({ board }: { board: SessionBoard }) {
-  const [selected, setSelected] = useState(board.sessions.find((s) => !s.soldOut)?.id)
-
+export default function RoundPicker({
+  board,
+  selected,
+  onSelect,
+}: {
+  board: SessionBoard
+  selected: string
+  onSelect: (id: string) => void
+}) {
   return (
     <section aria-labelledby="round-picker-title" className="flex flex-col gap-2">
       <div className="flex items-baseline justify-between gap-2">
@@ -28,7 +34,7 @@ export default function RoundPicker({ board }: { board: SessionBoard }) {
               type="button"
               disabled={session.soldOut}
               aria-pressed={on}
-              onClick={() => setSelected(session.id)}
+              onClick={() => onSelect(session.id)}
               className={
                 session.soldOut
                   ? `${base} cursor-not-allowed border-line bg-soft text-ink-secondary`
@@ -52,6 +58,10 @@ export default function RoundPicker({ board }: { board: SessionBoard }) {
           )
         })}
       </div>
+      <p className="text-xs text-ink-secondary">
+        지금 보고 있는 매물은 이 티켓의 회차예요. 다른 회차는 최저가만 미리 볼 수 있고, 매물
+        목록은 다음 단계에서 연결돼요.
+      </p>
     </section>
   )
 }

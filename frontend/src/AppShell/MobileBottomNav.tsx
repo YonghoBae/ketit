@@ -3,8 +3,9 @@ import { Link, useLocation } from 'react-router'
 import { HomeIcon, MessageIcon, SearchIcon, UserIcon } from './icons'
 
 /**
- * 활성 탭은 라우트 접두사로 판정한다. `/tickets/*`와 `/trade/*`는 홈,
- * `/agents/*`는 예약구매다.
+ * 활성 탭 판정은 원본 `updateNavActive` (getit-before.html 5943) 매핑 그대로다.
+ * 홈은 `/` **정확히 일치**할 때만 — 접두사로 보면 모든 경로가 홈이 된다.
+ * `/trade/*`는 계정 화면 묶음이라 MY다.
  */
 const tabs: {
   to: string
@@ -15,7 +16,7 @@ const tabs: {
   {
     to: '/',
     label: '홈',
-    isActive: (p) => p === '/' || p.startsWith('/tickets') || p.startsWith('/trade'),
+    isActive: (p) => p === '/',
     mark: () => <HomeIcon />,
   },
   { to: '/search', label: '검색', isActive: (p) => p.startsWith('/search'), mark: () => <SearchIcon /> },
@@ -35,7 +36,12 @@ const tabs: {
     ),
   },
   { to: '/chat', label: '채팅', isActive: (p) => p.startsWith('/chat'), mark: () => <MessageIcon /> },
-  { to: '/my', label: 'MY', isActive: (p) => p.startsWith('/my'), mark: () => <UserIcon /> },
+  {
+    to: '/my',
+    label: 'MY',
+    isActive: (p) => p.startsWith('/my') || p.startsWith('/trade'),
+    mark: () => <UserIcon />,
+  },
 ]
 
 export default function MobileBottomNav() {

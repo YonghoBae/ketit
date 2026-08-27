@@ -20,7 +20,6 @@ async function fillValidForm(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText('공연명 (KOPIS 연동)'), '뮤지컬 데스노트')
   await user.clear(screen.getByLabelText('최대 희망 단가 (1매당 상한선)'))
   await user.type(screen.getByLabelText('최대 희망 단가 (1매당 상한선)'), '165000')
-  await user.click(screen.getByRole('button', { name: '2매' }))
 }
 
 describe('AgentListPage', () => {
@@ -99,33 +98,38 @@ describe('AgentCreatePage', () => {
     ]) {
       expect(screen.getByRole('group', { name: group })).toBeInTheDocument()
     }
-    // 활성 상태는 색이 아니라 aria-pressed 로도 노출된다.
-    expect(screen.getByRole('button', { name: '1매' })).toHaveAttribute('aria-pressed', 'true')
+    // 활성 상태는 색이 아니라 aria-pressed 로도 노출된다. 기본값은 원본과 같은 2매.
+    expect(screen.getByRole('button', { name: '2매' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: '3매' })).toHaveAttribute('aria-pressed', 'false')
   })
 
   it('toggles multiple 희망 회차 chips', async () => {
     const user = userEvent.setup()
     renderAt('/agents/new')
+    // 기본값은 원본과 같은 8/25 · 8/27 두 회차다.
+    const first = screen.getByRole('button', { name: '8/25(월) 19:30' })
     const second = screen.getByRole('button', { name: '8/27(수) 19:30' })
-    await user.click(second)
+    const third = screen.getByRole('button', { name: '8/29(금) 19:30' })
+    expect(first).toHaveAttribute('aria-pressed', 'true')
     expect(second).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('button', { name: '8/25(월) 19:30' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
+    await user.click(third)
+    expect(third).toHaveAttribute('aria-pressed', 'true')
     await user.click(second)
     expect(second).toHaveAttribute('aria-pressed', 'false')
+    expect(first).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('enables 연석 보증 only for 지정석 with 2매 이상', async () => {
     const user = userEvent.setup()
     renderAt('/agents/new')
     const adjacent = () => screen.getByRole('checkbox')
+    // 기본값 2매 · 지정석이라 처음부터 켜져 있다.
+    expect(adjacent()).toBeEnabled()
+    expect(adjacent()).toBeChecked()
+    await user.click(screen.getByRole('button', { name: '1매' }))
     expect(adjacent()).toBeDisabled()
     await user.click(screen.getByRole('button', { name: '2매' }))
     expect(adjacent()).toBeEnabled()
-    expect(adjacent()).toBeChecked()
     await user.click(screen.getByRole('button', { name: '스탠딩 (STANDING)' }))
     expect(adjacent()).toBeDisabled()
     expect(adjacent()).not.toBeChecked()
@@ -160,7 +164,8 @@ describe('AgentCreatePage', () => {
     expect(screen.getByText('165,000원 이하')).toBeInTheDocument()
     expect(screen.getByText('2매 연석 보증 필수')).toBeInTheDocument()
     expect(screen.getByText('4.0점 이상')).toBeInTheDocument()
-    expect(screen.getByText('330,000원')).toBeInTheDocument()
+    // 티켓 상한가와 최대 결제 승인 한도 두 줄에 같은 금액이 선다 (원본 limit-card).
+    expect(screen.getAllByText('330,000원')).toHaveLength(2)
 
     await user.click(screen.getByRole('button', { name: '이 조건으로 예약구매 등록하기' }))
 
@@ -169,26 +174,34 @@ describe('AgentCreatePage', () => {
     expect(screen.getByText('VIP석 / R석 · 2매 · 165,000원 이하')).toBeInTheDocument()
   })
 
-  it('carries every restored condition onto the saved card', async () => {
+  it('shows the restored conditions on the review step and keeps them on the saved agent', async () => {
     const user = userEvent.setup()
     renderAt('/agents/new')
     await fillValidForm(user)
-    // 기본값과 다른 조건을 골라서 카드에 실제로 실렸는지 구분한다.
-    await user.click(screen.getByRole('button', { name: '8/27(수) 19:30' }))
+    // 기본값과 다른 조건을 골라서 실제로 실렸는지 구분한다.
     await user.click(screen.getByRole('button', { name: '4.5점 이상' }))
     await user.click(screen.getByRole('button', { name: '직접 종료할 때까지 유지' }))
     await user.click(screen.getByRole('button', { name: '구매 조건 검토하기' }))
-    await user.click(screen.getByRole('button', { name: '이 조건으로 예약구매 등록하기' }))
 
+    // 원본에서 이 조건들이 보이는 곳은 카드가 아니라 검토 화면이다.
+    expect(screen.getByText('희망 회차').nextElementSibling).toHaveTextContent(
+      '8/25(월) 19:30, 8/27(수) 19:30',
+    )
+    expect(screen.getByText('좌석 유형 · 등급').nextElementSibling).toHaveTextContent(
+      '지정석 (RESERVED) · VIP석 / R석',
+    )
+    expect(screen.getByText('최소 판매자 평점').nextElementSibling).toHaveTextContent(
+      '4.5점 이상',
+    )
+    expect(screen.getByText('예약구매 만료').nextElementSibling).toHaveTextContent(
+      '직접 종료할 때까지 유지',
+    )
+
+    await user.click(screen.getByRole('button', { name: '이 조건으로 예약구매 등록하기' }))
     const card = screen.getAllByRole('article')[0]
     expect(within(card).getByRole('heading', { name: '뮤지컬 데스노트' })).toBeInTheDocument()
-    expect(
-      within(card).getByText('8/25(월) 19:30, 8/27(수) 19:30'),
-    ).toBeInTheDocument()
-    expect(within(card).getByText('VIP석 / R석 · 2매 · 165,000원 이하')).toBeInTheDocument()
-    expect(within(card).getByText('지정석 (RESERVED) · 연석 보증')).toBeInTheDocument()
-    expect(within(card).getByText('4.5점 이상')).toBeInTheDocument()
-    expect(within(card).getByText('직접 종료할 때까지 유지')).toBeInTheDocument()
+    // 카드는 원본대로 3개 통계만 싣는다 — 복원한 조건은 저장만 된다 (store 테스트).
+    expect(within(card).queryByText('4.5점 이상')).not.toBeInTheDocument()
   })
 
   it('shows the seeded 희망 회차 next to the seeded condition summary', () => {

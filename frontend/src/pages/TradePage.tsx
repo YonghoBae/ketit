@@ -51,7 +51,7 @@ export default function TradePage() {
           </section>
           <section className="flex flex-col gap-2">
             <h2 className="text-sm font-bold text-ink">주문 상태 흐름</h2>
-            <EscrowTimeline status={order.status} />
+            <EscrowTimeline order={order} />
           </section>
         </div>
         <aside className="flex h-fit flex-col gap-4 rounded-md bg-surface p-5">
@@ -65,12 +65,30 @@ export default function TradePage() {
           </div>
           <dl className="flex flex-col gap-2 border-t border-line pt-4">
             <div className="flex justify-between gap-4">
+              <dt className="text-sm text-ink-secondary">양도 방식</dt>
+              <dd className="text-sm font-semibold text-ink">
+                {ticket.deliveryOptions[0]} · 에스크로 결제
+              </dd>
+            </div>
+            <div className="flex justify-between gap-4">
+              <dt className="text-sm text-ink-secondary">구매 방식</dt>
+              <dd className="text-sm font-semibold text-ink">조건부 예약구매 완료</dd>
+            </div>
+          </dl>
+          <dl className="flex flex-col gap-2 border-t border-line pt-4">
+            <div className="flex justify-between gap-4">
               <dt className="text-sm text-ink-secondary">티켓 금액</dt>
               <dd className="text-sm font-semibold text-ink">{won(order.amount)}</dd>
             </div>
             <div className="flex justify-between gap-4">
               <dt className="text-sm text-ink-secondary">배송비</dt>
               <dd className="text-sm font-semibold text-ink">{won(order.deliveryFee)}</dd>
+            </div>
+            <div className="flex justify-between gap-4">
+              <dt className="text-sm text-ink-secondary">정가 (KOPIS 연동)</dt>
+              <dd className="text-sm font-semibold text-ink-secondary line-through">
+                {won(ticket.listPrice)}
+              </dd>
             </div>
             <div className="flex justify-between gap-4">
               <dt className="text-sm text-ink-secondary">플랫폼 중개 수수료</dt>

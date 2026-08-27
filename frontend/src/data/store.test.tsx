@@ -32,8 +32,14 @@ describe('useStore', () => {
       })
     })
     expect(result.current.agents).toHaveLength(3)
-    expect(result.current.agents[0].title).toBe('뮤지컬 데스노트')
-    expect(result.current.agents[0].status).toBe('ACTIVE')
+    const agent = result.current.agents[0]
+    expect(agent.title).toBe('뮤지컬 데스노트')
+    expect(agent.status).toBe('ACTIVE')
+    // 카드에는 더 이상 그리지 않지만 복원한 조건은 그대로 저장된다.
+    expect(agent.seatTypeLabel).toBe('지정석 (RESERVED) · 연석 보증')
+    expect(agent.trustScore).toBe('4.0점 이상')
+    expect(agent.expiry).toBe('회차 시작 3시간 전 자동 종료')
+    expect(agent.sessionLabel).toBe('8/25(월) 19:30')
   })
 
   it('creates a PAID order priced from the ticket', () => {

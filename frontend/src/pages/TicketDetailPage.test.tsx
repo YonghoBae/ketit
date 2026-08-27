@@ -20,7 +20,10 @@ describe('TicketDetailPage', () => {
     renderAt('/tickets/jekyll')
     expect(screen.getByText('뮤지컬 지킬앤하이드')).toBeInTheDocument()
     expect(screen.getByText('샤롯데씨어터')).toBeInTheDocument()
-    expect(screen.getByText('R석 2층 3열 · 2매 연석')).toBeInTheDocument()
+    // 원본 `.seat-card`는 좌석등급 / 구역 · 열 / 매수 3칸이다.
+    expect(screen.getByText('좌석등급').nextElementSibling).toHaveTextContent('R석')
+    expect(screen.getByText('구역 · 열').nextElementSibling).toHaveTextContent('2층 3열')
+    expect(screen.getByText('매수').nextElementSibling).toHaveTextContent('2매 연석')
     expect(
       screen.getByText('지킬/하이드 홍광호 · 루시 선민 · 엠마 윤공주'),
     ).toBeInTheDocument()
@@ -99,16 +102,23 @@ describe('TicketDetailPage', () => {
     expect(screen.getByText('8월 · 매물 14건')).toBeInTheDocument()
 
     const first = screen.getByRole('button', { name: /8\/24 일/ })
+    // 기본 선택은 이 매물이 걸린 회차 — 제목의 8/25와 어긋나지 않는다.
+    const own = screen.getByRole('button', { name: /8\/25 월/ })
     const third = screen.getByRole('button', { name: /8\/27 수/ })
     const soldOut = screen.getByRole('button', { name: /8\/28 목/ })
 
-    expect(first).toHaveAttribute('aria-pressed', 'true')
+    expect(own).toHaveAttribute('aria-pressed', 'true')
+    expect(first).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByText('8/25(월) 19:30 · D-1')).toBeInTheDocument()
     expect(soldOut).toBeDisabled()
     expect(soldOut).toHaveTextContent('매물 없음')
 
+    // 다른 회차를 고르면 표시 회차만 바뀌고 결제 금액은 그대로다.
     await user.click(third)
     expect(third).toHaveAttribute('aria-pressed', 'true')
-    expect(first).toHaveAttribute('aria-pressed', 'false')
+    expect(own).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByText('8/27 수 19:30 회차')).toBeInTheDocument()
+    expect(screen.queryByText('8/25(월) 19:30 · D-1')).not.toBeInTheDocument()
     expect(screen.getByText('결제 금액').nextElementSibling).toHaveTextContent('148,000원')
   })
 
@@ -122,6 +132,11 @@ describe('TicketDetailPage', () => {
     expect(pickup).toHaveAttribute('aria-pressed', 'true')
     expect(official).toHaveAttribute('aria-pressed', 'false')
     expect(screen.getByText('결제 금액').nextElementSibling).toHaveTextContent('148,000원')
+  })
+
+  it('explains the 양도 방식 with the 공연 당일 12:00 deadline', () => {
+    renderAt('/tickets/jekyll')
+    expect(screen.getByText(/공연 당일 12:00까지 전달되고/)).toBeInTheDocument()
   })
 
   it('states the 정가 상한 and the 안전 거래 notes verbatim', () => {

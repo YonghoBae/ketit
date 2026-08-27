@@ -66,13 +66,22 @@ describe('/search', () => {
 })
 
 describe('route chrome', () => {
-  it.each([
-    ['/', true],
-    ['/search', true],
-    ['/agents', true],
-  ])('keeps the global header and bottom nav on %s', (path) => {
+  it.each([['/'], ['/search']])('keeps the global header and bottom nav on %s', (path) => {
     renderAt(path)
     expect(screen.getByRole('banner', { name: '모바일 헤더' })).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: '주요 화면' })).toBeInTheDocument()
+  })
+
+  it('gives /agents a 예약 구매 title bar with a bell, no back button, and the bottom nav', () => {
+    renderAt('/agents')
+    expect(screen.queryByRole('banner', { name: '모바일 헤더' })).not.toBeInTheDocument()
+    const titleBar = screen.getByRole('banner', { name: '화면 헤더' })
+    expect(within(titleBar).getByText('예약 구매')).toBeInTheDocument()
+    expect(within(titleBar).queryByRole('button', { name: '뒤로' })).not.toBeInTheDocument()
+    expect(within(titleBar).getByRole('link', { name: '알림' })).toHaveAttribute(
+      'href',
+      '/notifications',
+    )
     expect(screen.getByRole('navigation', { name: '주요 화면' })).toBeInTheDocument()
   })
 
@@ -112,9 +121,10 @@ describe('bottom nav active tab', () => {
     expect(active[0]).toHaveAccessibleName(label)
   }
 
-  it('lights 홈 on /trade/:orderId, not 예약구매', () => {
+  // 원본 updateNavActive는 trade를 계정 화면 묶음(MY)으로 본다.
+  it('lights MY on /trade/:orderId', () => {
     renderAt('/trade/order-1')
-    expectActiveTab('홈')
+    expectActiveTab('MY')
   })
 
   it.each([

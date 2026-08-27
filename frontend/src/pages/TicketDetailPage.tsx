@@ -22,10 +22,14 @@ export default function TicketDetailPage() {
   const ticket = getTicket(ticketId ?? '')
   // 표시 전용 로컬 state — 가격·주문에 영향을 주지 않는다.
   const [delivery, setDelivery] = useState(0)
+  const [sessionId, setSessionId] = useState(ticket?.sessionId ?? '')
 
   if (!ticket) return <Navigate to="/" replace />
 
   const board = sessionBoards[ticket.id]
+  const session = board?.sessions.find((s) => s.id === sessionId)
+  // 이 매물의 회차일 때만 원본 표기(요일 괄호 + D-day)를 그대로 쓴다.
+  const ownSession = sessionId === ticket.sessionId
   const seller = sellersByTicket[ticket.id]
   const total = ticket.price + ticket.deliveryFee
   const purchase = () => navigate(`/trade/${createOrder(ticket.id).id}`)
@@ -54,12 +58,16 @@ export default function TicketDetailPage() {
 
         <div className="flex flex-col gap-4">
           {/* 2. 회차 선택 */}
-          {board && <RoundPicker board={board} />}
+          {board && (
+            <RoundPicker board={board} selected={sessionId} onSelect={setSessionId} />
+          )}
 
           <div>
             <h2 className="text-xl font-bold text-ink">{ticket.title}</h2>
             <p className="mt-1 text-sm text-ink-secondary">
-              {ticket.dateLabel} · {ticket.dday}
+              {ownSession || !session
+                ? `${ticket.dateLabel} · ${ticket.dday}`
+                : `${session.dayLabel} ${session.timeLabel} 회차`}
             </p>
           </div>
 
@@ -78,21 +86,21 @@ export default function TicketDetailPage() {
           </dl>
 
           {/* 4. 좌석 · 캐스팅 */}
-          <dl className="grid grid-cols-2 gap-3 rounded-md bg-surface p-4">
-            <div>
-              <dt className="text-xs text-ink-secondary">좌석</dt>
-              <dd className="text-sm font-semibold text-ink">
-                {ticket.seatGrade} {ticket.seatDetail} · {ticket.quantityLabel}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs text-ink-secondary">티켓 형태</dt>
-              <dd className="text-sm font-semibold text-ink">{ticket.delivery}</dd>
-            </div>
-            <div className="col-span-2">
-              <dt className="text-xs text-ink-secondary">캐스팅</dt>
-              <dd className="text-sm font-semibold text-ink">{ticket.casting}</dd>
-            </div>
+          <dl className="grid grid-cols-3 gap-3 rounded-md bg-surface p-4">
+            {[
+              ['좌석등급', ticket.seatGrade],
+              ['구역 · 열', ticket.seatDetail],
+              ['매수', ticket.quantityLabel],
+            ].map(([label, value]) => (
+              <div key={label}>
+                <dt className="text-xs text-ink-secondary">{label}</dt>
+                <dd className="text-sm font-semibold text-ink">{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <dl className="rounded-md bg-surface p-4">
+            <dt className="text-xs text-ink-secondary">캐스팅</dt>
+            <dd className="text-sm font-semibold text-ink">{ticket.casting}</dd>
           </dl>
 
           {/* 5. 양도 방식 선택 */}
@@ -117,9 +125,7 @@ export default function TicketDetailPage() {
                 </button>
               ))}
             </div>
-            <p className="text-xs text-ink-secondary">
-              판매자가 지원하는 양도 방식이에요. 선택은 안내용이며 결제 금액은 달라지지 않아요.
-            </p>
+            <p className="text-xs text-ink-secondary">{ticket.transferNote}</p>
           </section>
 
           {/* 6. 안전 안내 · 정가 상한 고지 */}
