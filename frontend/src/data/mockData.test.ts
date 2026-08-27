@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest'
+import {
+  agentFromDraft,
+  initialAgents,
+  initialOrders,
+  searchTickets,
+  tickets,
+} from './mockData'
+
+describe('fixtures', () => {
+  it('provides five tickets with unique ids', () => {
+    expect(tickets).toHaveLength(5)
+    expect(new Set(tickets.map((t) => t.id)).size).toBe(5)
+  })
+
+  it('prices every ticket at or below the official list price', () => {
+    for (const t of tickets) {
+      expect(t.price).toBeLessThanOrEqual(t.listPrice)
+    }
+  })
+
+  it('seeds two agents and one PAID order', () => {
+    expect(initialAgents).toHaveLength(2)
+    expect(initialOrders).toHaveLength(1)
+    expect(initialOrders[0].status).toBe('PAID')
+  })
+
+  it('points every seeded order at a real ticket', () => {
+    for (const o of initialOrders) {
+      expect(tickets.some((t) => t.id === o.ticketId)).toBe(true)
+    }
+  })
+})
+
+describe('searchTickets', () => {
+  it('returns everything for an empty query', () => {
+    expect(searchTickets(tickets, '')).toHaveLength(5)
+  })
+
+  it('matches on title regardless of case and surrounding spaces', () => {
+    expect(searchTickets(tickets, '  지킬  ').map((t) => t.id)).toEqual(['jekyll'])
+    expect(searchTickets(tickets, 'day6')).toHaveLength(1)
+    expect(searchTickets(tickets, 'DAY6')).toHaveLength(1)
+  })
+
+  it('returns nothing when no title matches', () => {
+    expect(searchTickets(tickets, '존재하지않는공연')).toHaveLength(0)
+  })
+})
+
+describe('agentFromDraft', () => {
+  it('builds an ACTIVE agent with a summary of the conditions', () => {
+    const agent = agentFromDraft(
+      {
+        title: '지킬앤하이드',
+        quantityLabel: '2매',
+        seatGrade: 'VIP석 / R석',
+        maxPrice: 150000,
+        payMode: 'AUTO_PAY',
+      },
+      3,
+    )
+
+    expect(agent.id).toBe('agent-3')
+    expect(agent.status).toBe('ACTIVE')
+    expect(agent.maxPrice).toBe(150000)
+    expect(agent.conditionSummary).toBe('VIP석 / R석 · 2매 · 150,000원 이하')
+  })
+})
