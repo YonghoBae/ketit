@@ -364,7 +364,7 @@ erDiagram
   }
 ```
 
-다이어그램의 타입은 도형 제약 때문에 길이를 생략한 요약이다. **정확한 타입·길이·NULL 여부는 §3의 컬럼 카탈로그가 정본이다.** `FINANCIAL_OPERATION`이 소유 엔터티로 향하는 다형 참조는 FK가 없어 다이어그램에 선으로 표현하지 않는다(§1 마지막 문단).
+다이어그램의 타입은 도형 제약 때문에 길이를 생략한 요약이다. **정확한 타입·길이·NULL 여부는 §3의 컬럼 카탈로그가 정본이다.** `FINANCIAL_OPERATION`이 소유 엔터티로 향하는 다형 참조는 FK가 없어 다이어그램에 선으로 표현하지 않는다(§1 마지막 문단). 반면 `IDEMPOTENCY_RECORD ||--o{ PAYMENT`는 **FK 없는 논리 참조를 표기용으로 남긴 관계선**이다(`payment.idempotency_key` → `idempotency_record.id`, §4.4). 두 경우의 차이는 표기 규칙 하나다. 대상이 한 엔터티로 고정된 논리 참조는 선으로 그리고, 소유 타입이 런타임에 갈리는 다형 참조는 그리지 않는다.
 
 ---
 
@@ -443,7 +443,7 @@ erDiagram
 | `created_at` | `DATETIME(6)` | NOT NULL | — | — | 본인 | 등록 시각 |
 | `updated_at` | `DATETIME(6)` | NOT NULL | — | — | 비노출 | 갱신 시각 |
 
-**선택 가능 불변식**: 에이전트가 참조할 수 있는 결제수단은 `status = 'ACTIVE' AND subscription_id IS NOT NULL`뿐이다. 등록 마커(`SUBSCRIPTION_REGISTER`)를 커밋하려면 `financial_operation.owner_id`가 가리킬 행이 먼저 있어야 하므로 `payment_method` 행은 `subscription_id`가 NULL인 상태로 먼저 생성되고, 등록이 확정되면 식별자가 채워진다. 등록이 명확히 실패하면 같은 행을 `REVOKED`로 남겨 감사 흔적을 유지한다. 요구사항 §3의 상태 집합에 없는 중간 상태를 새로 만들지 않기 위한 선택이다.
+**선택 가능 불변식**: 에이전트가 참조할 수 있는 결제수단은 `status = 'ACTIVE' AND subscription_id IS NOT NULL`뿐이다. 등록 마커(`SUBSCRIPTION_REGISTER`)를 커밋하려면 `financial_operation.owner_id`가 가리킬 행이 먼저 있어야 하므로 `payment_method` 행은 `subscription_id`가 NULL인 상태로 먼저 생성되고, 등록이 확정되면 식별자가 채워진다. 등록이 명확히 실패하면 같은 행을 `REVOKED`로 남겨 감사 흔적을 유지한다. 요구사항 §3의 상태 집합에 없는 중간 상태를 새로 만들지 않기 위한 선택이다. 그 결과 `status = 'ACTIVE' AND subscription_id IS NULL`인 **등록 확정 전 창구간**이 존재하며, 그 구간의 결제수단은 선택 불가다(§5.7).
 
 ### 3.6 `listing`
 
@@ -800,7 +800,7 @@ CREATE INDEX ix_payment_recovery ON payment (status, unknown_since, updated_at);
 
 거래·금융 데이터는 삭제하지 않는다. 모든 외래키는 기본 동작인 `RESTRICT`를 쓰고 `CASCADE` 삭제를 두지 않는다. 예외는 `listing_dutch`(`listing_id`)와 `dispute_evidence`(`dispute_id`)로, 부모가 삭제될 수 있는 경로가 없으므로 실질적으로 동일하다. `financial_operation`의 소유 참조는 다형이므로 FK가 없고(§1), `notification.ref_id`와 `price_offer.room_id`는 논리 참조다.
 
-`payment.idempotency_key`도 같은 이유가 아니라 **정리(purge) 때문에** 의도적으로 FK 없는 논리 참조다. `idempotency_record`는 `ix_idempotency_created`로 보관 기간이 지난 행을 주기적으로 삭제하는 유일한 테이블인데, FK를 걸면 `RESTRICT`가 참조된 행의 삭제를 영구히 막아 정리가 성립하지 않는다. 멱등 레코드가 사라진 뒤에도 결제 행은 `idempotency_key`와 `request_fingerprint`만으로 같은 요청을 판별할 수 있다(§3.9).
+`payment.idempotency_key`가 FK 없는 논리 참조인 이유는 다형 참조가 아니라 **보관 기간 경과분 정리(purge)** 다. `idempotency_record`는 `ix_idempotency_created`로 보관 기간이 지난 행을 주기적으로 삭제하는 유일한 테이블인데, FK를 걸면 `RESTRICT`가 참조된 행의 삭제를 영구히 막아 정리가 성립하지 않는다. 멱등 레코드가 사라진 뒤에도 결제 행은 `idempotency_key`와 `request_fingerprint`만으로 같은 요청을 판별할 수 있다(§3.9).
 
 ### 4.5 애플리케이션이 강제하는 불변식
 
@@ -858,9 +858,9 @@ DB 제약으로 표현하지 않고 애플리케이션에서 검증하는 규칙
 | `PAYMENT_PENDING` | `PAYMENT_FAILED` | 결제 결과 서비스 / 관리자 대사 | `payment FAILED`가 확정. 다른 카드로 재시도하지 않고 다음 후보 매칭을 실행한다 |
 | `ACTIVE` | `CANCELLED` | 구매자 | `version` 일치, `status = 'ACTIVE'` |
 | `ACTIVE` | `EXPIRED` | 만료 스케줄러 | `min(expires_at, 마지막 회차 시작시각)` 경과 **그리고** `status = 'ACTIVE'`. `PAYMENT_PENDING`은 건드리지 않는다 |
-| `ACTIVE` | `PAYMENT_METHOD_INVALID` | 결제수단 해지 서비스 | 참조 `payment_method`가 `REVOKED`로 확정 |
+| `ACTIVE` | `PAYMENT_METHOD_INVALID` | 결제수단 해지 서비스 | **소유자의 해지 요청이 수락된 시점**(`DELETE /api/payment-methods/{id}`의 첫 트랜잭션)에 전이한다. 제공자 `SUBSCRIPTION_CANCEL` 확정 이전이며, 지연 해지 여부와도 무관하다 |
 
-`PAYMENT_PENDING` 에이전트가 있는 결제수단의 해지는 `revocation_requested_at`만 기록하고 지연한다. 결제가 확정되어 에이전트가 `DONE` 또는 `PAYMENT_FAILED`로 종결한 뒤 해지를 마무리한다. 종결 상태(`DONE`·`PAYMENT_FAILED`·`PAYMENT_METHOD_INVALID`·`CANCELLED`·`EXPIRED`)에서 나가는 전이는 없다. 같은 조건의 재사용은 새 `id`·`created_at`·`version = 0`의 새 행이다(AP-REG-007).
+`ACTIVE → PAYMENT_METHOD_INVALID`의 기준 시각은 **해지 요청 수락 시각**이지 제공자 해지 확정 시각이 아니다. 해지 요청을 받은 트랜잭션에서 참조 `ACTIVE` 에이전트를 먼저 종료하고, 제공자 해지는 그 뒤에 이어진다(API §부수 효과와 순서, SEQ-12). `PAYMENT_PENDING` 에이전트가 있는 결제수단의 해지는 `revocation_requested_at`만 기록하고 지연한다. 결제가 확정되어 에이전트가 `DONE` 또는 `PAYMENT_FAILED`로 종결한 뒤 해지를 마무리한다. 종결 상태(`DONE`·`PAYMENT_FAILED`·`PAYMENT_METHOD_INVALID`·`CANCELLED`·`EXPIRED`)에서 나가는 전이는 없다. 같은 조건의 재사용은 새 `id`·`created_at`·`version = 0`의 새 행이다(AP-REG-007).
 
 ### 5.3 `payment.status`
 
@@ -929,10 +929,13 @@ DB 제약으로 표현하지 않고 애플리케이션에서 검증하는 규칙
 
 | From | To | 주체 | 전이 전 검사 불변식 |
 |---|---|---|---|
-| (신규) | `ACTIVE` | 구매자 / 결제수단 등록 서비스 | `SUBSCRIPTION_REGISTER` 마커 커밋 후 등록 성공(또는 `E4034` + 서비스명 목록 조회로 복구)으로 `subscription_id` 확정 |
+| (신규) | `ACTIVE` | 구매자 / 결제수단 등록 서비스 | **등록 트랜잭션에서 `subscription_id` NULL 상태로 행을 만든다.** `SUBSCRIPTION_REGISTER` 마커의 `owner_id`가 가리킬 행이 먼저 있어야 하므로 등록 성공을 조건으로 삼지 않는다. `version = 0` |
+| `ACTIVE` | `ACTIVE` | 결제수단 등록 서비스 | 등록 성공(또는 `E4034` + 서비스명 목록 조회로 복구)으로 `subscription_id` 확정. 이 갱신 이후에만 에이전트가 선택할 수 있다 |
 | `ACTIVE` | `ACTIVE` | 구매자(수정) | `version` 일치. `SUBSCRIPTION_UPDATE` 마커 커밋 후 호출 |
 | `ACTIVE` | `REVOKED` | 구매자(해지) / 해지 마무리 작업 | `version` 일치, `SUBSCRIPTION_CANCEL` 성공 또는 `E4037`(이미 해지) 확인. **참조하는 `PAYMENT_PENDING` 에이전트가 없어야 하며**, 있으면 `revocation_requested_at`만 기록하고 결제 확정 후 마무리한다 |
-| (신규) | `REVOKED` | 결제수단 등록 서비스 | 등록이 명확히 실패한 경우 `subscription_id` NULL 상태로 남겨 감사 흔적을 유지한다 |
+| `ACTIVE` | `REVOKED` | 결제수단 등록 서비스 | 등록이 명확히 실패한 경우 `subscription_id` NULL 상태 그대로 `REVOKED`로 남겨 감사 흔적을 유지한다 |
+
+**등록 확정 전 창구간(window)**: 행은 `status = 'ACTIVE'`이지만 `subscription_id`가 아직 NULL인 구간이 등록 트랜잭션 커밋부터 등록 결과 확정까지 존재한다. 이 구간의 결제수단은 **선택 불가**다. 선택 가능 조건은 `status = 'ACTIVE' AND subscription_id IS NOT NULL`이며(§3.5), `status`만으로 판단하는 구현은 이 명세를 위반한다. 창구간이 실패로 끝나면 같은 행이 `REVOKED`가 되고, 성공으로 끝나면 `subscription_id`가 채워져 선택 가능해진다. 요구사항 §3에 없는 중간 상태를 만들지 않기 위한 선택이다.
 
 `REVOKED`에서 나가는 전이는 없다. 재등록은 새 행이다.
 
