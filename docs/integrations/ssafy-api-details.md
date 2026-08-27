@@ -169,6 +169,26 @@
 
 에러: E4037 구독 없음, E4038 소유자 아님, E4039 필드 타입.
 
+## 2.18.8 정기결제 서비스 등록 (createSubscriptionService)
+
+- URL: `https://finopenapi.ssafy.io/ssafy/api/v1/edu/creditCard/createSubscriptionService` / POST
+
+요청: Header(userKey 제외), `serviceName`(Y), `merchantId`(Y), `category`(활성 카테고리 코드, Y), `planName`(Y), `monthlyPrice`(숫자 문자열, Y), `logoUrl`(N)
+
+응답 REC: `serviceId`, `merchantId`, `serviceName`, `category`, `planName`, `monthlyPrice`, `dailyPriceSample`(월 금액÷30 반올림)
+
+에러: E4033 가맹점 없음, E4039 필드 타입, **E4102 동일한 구독 서비스가 이미 존재**, E4104 미등록·비활성 카테고리.
+
+## 2.18.2 정기결제 서비스 조회 (inquireSubscriptionService)
+
+- URL: `https://finopenapi.ssafy.io/ssafy/api/v1/edu/creditCard/inquireSubscriptionService` / POST
+
+요청: Header(userKey 제외), `category`(N)
+
+응답 REC `services[]`: `serviceId`, `merchantId`, `serviceName`, `category`, `planName`, `monthlyPrice`
+
+에러: E4039 필드 타입.
+
 ## 2.18.10 정기결제 즉시 결제 (paySubscriptionNow)
 
 - URL: `https://finopenapi.ssafy.io/ssafy/api/v1/edu/creditCard/paySubscriptionNow` / POST
