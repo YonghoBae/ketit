@@ -26,6 +26,14 @@ describe('TicketDetailPage', () => {
     ).toBeInTheDocument()
   })
 
+  it('lists 러닝타임 and 관람등급 in the performance info block', () => {
+    renderAt('/tickets/jekyll')
+    expect(screen.getByText('러닝타임')).toBeInTheDocument()
+    expect(screen.getByText('160분 (인터미션 20분)')).toBeInTheDocument()
+    expect(screen.getByText('관람등급')).toBeInTheDocument()
+    expect(screen.getByText('만 8세 이상')).toBeInTheDocument()
+  })
+
   it('breaks down the price with a zero platform fee', () => {
     renderAt('/tickets/jekyll')
     expect(screen.getByText('정가 (KOPIS 연동)')).toBeInTheDocument()

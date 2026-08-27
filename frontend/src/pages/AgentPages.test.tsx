@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
@@ -167,5 +167,34 @@ describe('AgentCreatePage', () => {
     expect(screen.getByRole('heading', { level: 1, name: '예약구매' })).toBeInTheDocument()
     expect(screen.getByText('진행 중인 예약구매 (3건)')).toBeInTheDocument()
     expect(screen.getByText('VIP석 / R석 · 2매 · 165,000원 이하')).toBeInTheDocument()
+  })
+
+  it('carries every restored condition onto the saved card', async () => {
+    const user = userEvent.setup()
+    renderAt('/agents/new')
+    await fillValidForm(user)
+    // 기본값과 다른 조건을 골라서 카드에 실제로 실렸는지 구분한다.
+    await user.click(screen.getByRole('button', { name: '8/27(수) 19:30' }))
+    await user.click(screen.getByRole('button', { name: '4.5점 이상' }))
+    await user.click(screen.getByRole('button', { name: '직접 종료할 때까지 유지' }))
+    await user.click(screen.getByRole('button', { name: '구매 조건 검토하기' }))
+    await user.click(screen.getByRole('button', { name: '이 조건으로 예약구매 등록하기' }))
+
+    const card = screen.getAllByRole('article')[0]
+    expect(within(card).getByRole('heading', { name: '뮤지컬 데스노트' })).toBeInTheDocument()
+    expect(
+      within(card).getByText('8/25(월) 19:30, 8/27(수) 19:30'),
+    ).toBeInTheDocument()
+    expect(within(card).getByText('VIP석 / R석 · 2매 · 165,000원 이하')).toBeInTheDocument()
+    expect(within(card).getByText('지정석 (RESERVED) · 연석 보증')).toBeInTheDocument()
+    expect(within(card).getByText('4.5점 이상')).toBeInTheDocument()
+    expect(within(card).getByText('직접 종료할 때까지 유지')).toBeInTheDocument()
+  })
+
+  it('shows the seeded 희망 회차 next to the seeded condition summary', () => {
+    renderAt('/agents')
+    const card = screen.getAllByRole('article')[0]
+    expect(within(card).getByText('8/25, 8/27')).toBeInTheDocument()
+    expect(within(card).getByText('VIP/R석 · 2매 연석 · 150,000원 이하')).toBeInTheDocument()
   })
 })

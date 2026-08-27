@@ -100,7 +100,18 @@ export default function AgentForm({
       return
     }
     setError('')
-    setReview({ title: title.trim(), quantityLabel, seatGrade, maxPrice: price, payMode })
+    setReview({
+      title: title.trim(),
+      sessions,
+      quantityLabel,
+      seatType,
+      seatGrade,
+      requireAdjacent: adjacent,
+      maxPrice: price,
+      trustScore,
+      expiry,
+      payMode,
+    })
   }
 
   if (review) {
@@ -126,15 +137,22 @@ export default function AgentForm({
               조건 변경
             </button>
           </div>
-          <Row label="희망 회차" value={sessions.length ? sessions.join(', ') : '전체 회차'} />
+          <Row
+            label="희망 회차"
+            value={review.sessions.length ? review.sessions.join(', ') : '전체 회차'}
+          />
           <Row label="최대 희망 단가" value={`${won(review.maxPrice)} 이하`} />
-          <Row label="좌석 유형 · 등급" value={`${seatType} · ${seatGrade}`} />
+          <Row label="좌석 유형 · 등급" value={`${review.seatType} · ${review.seatGrade}`} />
           <Row
             label="구매 수량"
-            value={adjacent ? `${quantityLabel} 연석 보증 필수` : quantityLabel}
+            value={
+              review.requireAdjacent
+                ? `${review.quantityLabel} 연석 보증 필수`
+                : review.quantityLabel
+            }
           />
-          <Row label="최소 판매자 평점" value={trustScore} />
-          <Row label="예약구매 만료" value={expiry} />
+          <Row label="최소 판매자 평점" value={review.trustScore} />
+          <Row label="예약구매 만료" value={review.expiry} />
           <Row
             label="구매 권한"
             value={

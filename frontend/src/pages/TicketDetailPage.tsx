@@ -67,8 +67,8 @@ export default function TicketDetailPage() {
           <dl className="grid grid-cols-3 gap-2">
             {[
               ['공연장', ticket.venue],
-              ['일시', ticket.dateLabel],
-              ['공연 종류', ticket.category],
+              ['러닝타임', ticket.runtime],
+              ['관람등급', ticket.ageRating],
             ].map(([label, value]) => (
               <div key={label} className="rounded-md bg-soft p-3">
                 <dt className="text-xs text-ink-secondary">{label}</dt>

@@ -20,9 +20,14 @@ describe('useStore', () => {
     act(() => {
       result.current.addAgent({
         title: '뮤지컬 데스노트',
+        sessions: ['8/25(월) 19:30'],
         quantityLabel: '2매',
+        seatType: '지정석 (RESERVED)',
         seatGrade: 'VIP석 / R석',
+        requireAdjacent: true,
         maxPrice: 165000,
+        trustScore: '4.0점 이상',
+        expiry: '회차 시작 3시간 전 자동 종료',
         payMode: 'AUTO_PAY',
       })
     })

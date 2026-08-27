@@ -1,3 +1,4 @@
+import type { AgentDraft } from './mockData'
 import { describe, expect, it } from 'vitest'
 import {
   agentFromDraft,
@@ -56,9 +57,14 @@ describe('agentFromDraft', () => {
     const agent = agentFromDraft(
       {
         title: '지킬앤하이드',
+        sessions: ['8/25(월) 19:30', '8/27(수) 19:30'],
         quantityLabel: '2매',
+        seatType: '지정석 (RESERVED)',
         seatGrade: 'VIP석 / R석',
+        requireAdjacent: true,
         maxPrice: 150000,
+        trustScore: '4.0점 이상',
+        expiry: '회차 시작 3시간 전 자동 종료',
         payMode: 'AUTO_PAY',
       },
       3,
@@ -68,21 +74,51 @@ describe('agentFromDraft', () => {
     expect(agent.status).toBe('ACTIVE')
     expect(agent.maxPrice).toBe(150000)
     expect(agent.conditionSummary).toBe('VIP석 / R석 · 2매 · 150,000원 이하')
+    // 복원된 조건이 저장된 예약구매까지 실제로 실린다.
+    expect(agent.sessionLabel).toBe('8/25(월) 19:30, 8/27(수) 19:30')
+    expect(agent.seatTypeLabel).toBe('지정석 (RESERVED) · 연석 보증')
+    expect(agent.trustScore).toBe('4.0점 이상')
+    expect(agent.expiry).toBe('회차 시작 3시간 전 자동 종료')
   })
 
   it('uses the matching fixture poster, falling back when the title is unknown', () => {
     const draft = {
       title: 'DAY6 2026 WORLD TOUR',
+      sessions: [],
       quantityLabel: '1매',
+      seatType: '스탠딩 (STANDING)',
       seatGrade: '스탠딩',
+      requireAdjacent: false,
       maxPrice: 130000,
+      trustScore: '무관',
+      expiry: '회차 당일 자동 종료',
       payMode: 'NOTIFY_ONLY',
-    } as const
+    } satisfies AgentDraft
 
     expect(agentFromDraft(draft, 1).poster).toBe('/assets/poster-day6.svg')
     expect(agentFromDraft({ ...draft, title: '알 수 없는 공연' }, 2).poster).toBe(
       '/assets/poster-jekyll.svg',
     )
+  })
+
+  it('falls back to 전체 회차 and drops 연석 보증 when the draft asks for neither', () => {
+    const agent = agentFromDraft(
+      {
+        title: 'DAY6 2026 WORLD TOUR',
+        sessions: [],
+        quantityLabel: '1매',
+        seatType: '스탠딩 (STANDING)',
+        seatGrade: '스탠딩',
+        requireAdjacent: false,
+        maxPrice: 130000,
+        trustScore: '무관',
+        expiry: '회차 당일 자동 종료',
+        payMode: 'NOTIFY_ONLY',
+      },
+      4,
+    )
+    expect(agent.sessionLabel).toBe('전체 회차')
+    expect(agent.seatTypeLabel).toBe('스탠딩 (STANDING)')
   })
 })
 
@@ -117,5 +153,27 @@ describe('phase 2 fixtures', () => {
   it('completes the transfer timeline once the order is CONFIRMED', () => {
     const events = transferEvents({ ...initialOrders[0], status: 'CONFIRMED' })
     expect(events.every((e) => e.done)).toBe(true)
+  })
+
+  it('never labels a done transfer step 대기', () => {
+    for (const status of ['PAID', 'CONFIRMED'] as const) {
+      for (const event of transferEvents({ ...initialOrders[0], status })) {
+        expect(event.done && event.timeLabel === '대기').toBe(false)
+      }
+    }
+    const waiting = transferEvents({ ...initialOrders[0], status: 'CONFIRMED' }).find(
+      (e) => e.id === 'waiting',
+    )!
+    expect(waiting.timeLabel).toBe('완료')
+  })
+
+  it('gives every ticket a 러닝타임 and 관람등급, jekyll straight from the original', () => {
+    for (const t of tickets) {
+      expect(t.runtime).toMatch(/분/)
+      expect(t.ageRating).toBeTruthy()
+    }
+    const jekyll = tickets.find((t) => t.id === 'jekyll')!
+    expect(jekyll.runtime).toBe('160분 (인터미션 20분)')
+    expect(jekyll.ageRating).toBe('만 8세 이상')
   })
 })

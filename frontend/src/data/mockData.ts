@@ -23,6 +23,10 @@ export type Ticket = {
   listPrice: number
   discountPct: number
   delivery: string
+  /** 원본 detail `러닝타임` 값. `jekyll`만 원본 전사, 나머지는 창작. */
+  runtime: string
+  /** 원본 detail `관람등급` 값. `jekyll`만 원본 전사, 나머지는 창작. */
+  ageRating: string
   /** 양도 방식 선택지. 원본 detail `양도 방식` 블록. */
   deliveryOptions: string[]
   deliveryFee: number
@@ -36,7 +40,15 @@ export type Agent = {
   id: string
   title: string
   poster: string
+  /** 희망 회차. 원본 agent-home 조건 줄 앞부분. */
+  sessionLabel: string
   conditionSummary: string
+  /** 좌석 형태 (+ 연석 보증). */
+  seatTypeLabel: string
+  /** 최소 판매자 신뢰점수. */
+  trustScore: string
+  /** 예약구매 만료 조건. */
+  expiry: string
   maxPrice: number
   payMode: PayMode
   status: 'ACTIVE' | 'PAUSED'
@@ -65,9 +77,15 @@ export type UrgentItem = {
 
 export type AgentDraft = {
   title: string
+  /** 희망 회차 (복수 선택). 비어 있으면 전체 회차. */
+  sessions: string[]
   quantityLabel: string
+  seatType: string
   seatGrade: string
+  requireAdjacent: boolean
   maxPrice: number
+  trustScore: string
+  expiry: string
   payMode: PayMode
 }
 
@@ -88,6 +106,8 @@ export const tickets: Ticket[] = [
     listPrice: 160000,
     discountPct: 8,
     delivery: '모바일 · 공식양도',
+    runtime: '160분 (인터미션 20분)',
+    ageRating: '만 8세 이상',
     deliveryOptions: ['공식 양도', '직접 수령'],
     deliveryFee: 0,
     poster: '/assets/poster-jekyll.svg',
@@ -109,6 +129,8 @@ export const tickets: Ticket[] = [
     listPrice: 190000,
     discountPct: 6,
     delivery: '지류 · 실물배송',
+    runtime: '165분 (인터미션 20분)',
+    ageRating: '만 8세 이상',
     deliveryOptions: ['실물 배송', '직접 수령'],
     deliveryFee: 3000,
     poster: '/assets/poster-laughs.svg',
@@ -130,6 +152,8 @@ export const tickets: Ticket[] = [
     listPrice: 132000,
     discountPct: 8,
     delivery: '모바일 · 공식양도',
+    runtime: '180분 (인터미션 없음)',
+    ageRating: '만 7세 이상',
     deliveryOptions: ['공식 양도', '직접 수령'],
     deliveryFee: 0,
     poster: '/assets/poster-day6.svg',
@@ -151,6 +175,8 @@ export const tickets: Ticket[] = [
     listPrice: 170000,
     discountPct: 2,
     delivery: '모바일 · 공식양도',
+    runtime: '155분 (인터미션 20분)',
+    ageRating: '만 8세 이상',
     deliveryOptions: ['공식 양도', '직접 수령'],
     deliveryFee: 0,
     poster: '/assets/poster-deathnote.svg',
@@ -172,6 +198,8 @@ export const tickets: Ticket[] = [
     listPrice: 154000,
     discountPct: 3,
     delivery: '지류 · 실물배송',
+    runtime: '150분 (인터미션 없음)',
+    ageRating: '만 7세 이상',
     deliveryOptions: ['실물 배송', '직접 수령'],
     deliveryFee: 3000,
     poster: '/assets/poster-iu.svg',
@@ -186,7 +214,11 @@ export const initialAgents: Agent[] = [
     id: 'agent-1',
     title: '뮤지컬 지킬앤하이드',
     poster: '/assets/poster-jekyll.svg',
+    sessionLabel: '8/25, 8/27',
     conditionSummary: 'VIP/R석 · 2매 연석 · 150,000원 이하',
+    seatTypeLabel: '지정석 (RESERVED) · 연석 보증',
+    trustScore: '4.0점 이상',
+    expiry: '회차 시작 3시간 전 자동 종료',
     maxPrice: 150000,
     payMode: 'AUTO_PAY',
     status: 'ACTIVE',
@@ -196,7 +228,11 @@ export const initialAgents: Agent[] = [
     id: 'agent-2',
     title: 'DAY6 2026 WORLD TOUR',
     poster: '/assets/poster-day6.svg',
+    sessionLabel: '9/5(금) 회차',
     conditionSummary: '스탠딩 · 1매 · 130,000원 이하',
+    seatTypeLabel: '스탠딩 (STANDING)',
+    trustScore: '무관',
+    expiry: '회차 당일 자동 종료',
     maxPrice: 130000,
     payMode: 'NOTIFY_ONLY',
     status: 'PAUSED',
@@ -248,7 +284,11 @@ export function agentFromDraft(draft: AgentDraft, seq: number): Agent {
     id: `agent-${seq}`,
     title: draft.title,
     poster: tickets.find((t) => t.title === draft.title)?.poster ?? '/assets/poster-jekyll.svg',
+    sessionLabel: draft.sessions.length ? draft.sessions.join(', ') : '전체 회차',
     conditionSummary: `${draft.seatGrade} · ${draft.quantityLabel} · ${won(draft.maxPrice)} 이하`,
+    seatTypeLabel: draft.requireAdjacent ? `${draft.seatType} · 연석 보증` : draft.seatType,
+    trustScore: draft.trustScore,
+    expiry: draft.expiry,
     maxPrice: draft.maxPrice,
     payMode: draft.payMode,
     status: 'ACTIVE',
@@ -403,7 +443,7 @@ export function transferEvents(order: Order): TransferEvent[] {
       id: 'waiting',
       title: '양도 대기',
       description: '예매처 양도 링크가 등록되면 알려드릴게요.',
-      timeLabel: '대기',
+      timeLabel: order.status === 'CONFIRMED' ? '완료' : '대기',
       done: order.status === 'CONFIRMED',
     },
     {

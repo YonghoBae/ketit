@@ -33,7 +33,11 @@ export default function AgentCard({ agent }: { agent: Agent }) {
             {active ? '매칭 대기' : '일시정지'}
           </span>
         </div>
-        <p className="text-sm text-ink-secondary">{agent.conditionSummary}</p>
+        <p className="text-sm text-ink-secondary">
+          <span>{agent.sessionLabel}</span>
+          {' · '}
+          <span>{agent.conditionSummary}</span>
+        </p>
         <dl className="mt-auto flex flex-wrap gap-x-5 gap-y-1 text-xs">
           <div className="flex gap-1.5">
             <dt className="text-ink-secondary">구매 방식</dt>
@@ -46,6 +50,18 @@ export default function AgentCard({ agent }: { agent: Agent }) {
           <div className="flex gap-1.5">
             <dt className="text-ink-secondary">최근 탐지</dt>
             <dd className="font-semibold text-ink">{agent.lastSeen}</dd>
+          </div>
+          <div className="flex gap-1.5">
+            <dt className="text-ink-secondary">좌석 형태</dt>
+            <dd className="font-semibold text-ink">{agent.seatTypeLabel}</dd>
+          </div>
+          <div className="flex gap-1.5">
+            <dt className="text-ink-secondary">최소 신뢰점수</dt>
+            <dd className="font-semibold text-ink">{agent.trustScore}</dd>
+          </div>
+          <div className="flex gap-1.5">
+            <dt className="text-ink-secondary">예약 만료</dt>
+            <dd className="font-semibold text-ink">{agent.expiry}</dd>
           </div>
         </dl>
       </div>
