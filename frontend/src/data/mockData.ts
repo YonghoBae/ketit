@@ -51,6 +51,16 @@ export type Order = {
   paidAtLabel: string
 }
 
+export type UrgentItem = {
+  id: string
+  label: string
+  value: string
+  title: string
+  price: number
+  poster: string
+  deadline: boolean
+}
+
 export type AgentDraft = {
   title: string
   quantityLabel: string
@@ -196,6 +206,27 @@ export const initialOrders: Order[] = [
     amount: 148000,
     deliveryFee: 0,
     paidAtLabel: '방금',
+  },
+]
+
+export const urgentItems: UrgentItem[] = [
+  {
+    id: 'jekyll',
+    label: '양도 마감',
+    value: '8/25 12:00',
+    title: '지킬앤하이드',
+    price: 148000,
+    poster: '/assets/poster-jekyll.svg',
+    deadline: true,
+  },
+  {
+    id: 'laughs',
+    label: '다음 인하까지',
+    value: '00:42:16',
+    title: '웃는 남자',
+    price: 174000,
+    poster: '/assets/poster-laughs.svg',
+    deadline: false,
   },
 ]
 

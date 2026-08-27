@@ -34,7 +34,26 @@ describe('MarketPage', () => {
 
   it('marks the urgent listing', () => {
     renderAt('/')
-    expect(screen.getByText('마감임박')).toBeInTheDocument()
+    // 마감임박 appears twice: the strip heading and the badge on the urgent card.
+    expect(screen.getAllByText('마감임박')).toHaveLength(2)
+  })
+
+  it('renders the 마감임박 strip values', () => {
+    renderAt('/')
+    expect(screen.getByRole('heading', { name: '마감임박' })).toBeInTheDocument()
+    expect(screen.getByText('가격이 곧 움직여요')).toBeInTheDocument()
+    expect(screen.getByText('8/25 12:00')).toBeInTheDocument()
+    expect(screen.getByText('00:42:16')).toBeInTheDocument()
+  })
+
+  it('heads the listing section and shows the trust banner copy', () => {
+    renderAt('/')
+    expect(screen.getByRole('heading', { name: '공연 임박 매물' })).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        '구입가격 증빙을 확인한 매물만 등록돼요. 결제 총액이 정가를 넘지 않아요.',
+      ),
+    ).toBeInTheDocument()
   })
 
   it('marks the dutch auction listing', () => {
