@@ -11,7 +11,7 @@ export default function AgentListPage() {
         <h1 className="text-2xl font-bold text-ink">예약구매</h1>
         <Link
           to="/agents/new"
-          className="flex min-h-[44px] items-center rounded-md bg-green px-5 text-sm font-bold text-surface"
+          className="flex min-h-[44px] items-center rounded-md bg-green-deep px-5 text-sm font-bold text-surface transition-colors hover:bg-green"
         >
           조건 직접 입력
         </Link>
@@ -27,7 +27,7 @@ export default function AgentListPage() {
           등록된 예약구매 조건이 없어요.
         </p>
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {agents.map((agent) => (
             <AgentCard key={agent.id} agent={agent} />
           ))}

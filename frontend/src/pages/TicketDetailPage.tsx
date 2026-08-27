@@ -54,7 +54,7 @@ export default function TicketDetailPage() {
           <button
             type="button"
             onClick={() => navigate(`/trade/${createOrder(ticket.id).id}`)}
-            className="min-h-[52px] rounded-md bg-green text-base font-bold text-surface transition-colors hover:bg-green-deep"
+            className="min-h-[52px] rounded-md bg-green-deep text-base font-bold text-surface transition-colors hover:bg-green"
           >
             안전결제로 구매하기
           </button>

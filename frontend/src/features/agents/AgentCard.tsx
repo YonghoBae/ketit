@@ -22,7 +22,7 @@ export default function AgentCard({ agent }: { agent: Agent }) {
           <h3 className="text-base font-bold text-ink">{agent.title}</h3>
           <span
             className={`shrink-0 rounded-pill px-2 py-0.5 text-xs font-semibold ${
-              active ? 'bg-green-soft text-green-deep' : 'bg-soft text-muted'
+              active ? 'bg-green-soft text-green-deep' : 'bg-soft text-ink-secondary'
             }`}
           >
             {active ? '매칭 대기' : '일시정지'}

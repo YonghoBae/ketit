@@ -120,7 +120,7 @@ export default function AgentForm({
 
       <button
         type="submit"
-        className="min-h-[52px] rounded-md bg-green text-base font-bold text-surface transition-colors hover:bg-green-deep"
+        className="min-h-[52px] rounded-md bg-green-deep text-base font-bold text-surface transition-colors hover:bg-green"
       >
         조건 등록하기
       </button>

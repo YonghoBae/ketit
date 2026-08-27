@@ -16,12 +16,12 @@ export default function TicketCard({ ticket }: { ticket: Ticket }) {
       />
       <div className="flex flex-wrap items-center gap-1.5">
         {ticket.urgent && (
-          <span className="rounded-pill bg-orange-soft px-2 py-0.5 text-xs font-semibold text-orange">
+          <span className="rounded-pill bg-orange-soft px-2 py-0.5 text-xs font-semibold text-ink">
             마감임박
           </span>
         )}
         {ticket.dutch && (
-          <span className="rounded-pill bg-orange-soft px-2 py-0.5 text-xs font-semibold text-orange">
+          <span className="rounded-pill bg-orange-soft px-2 py-0.5 text-xs font-semibold text-ink">
             실시간 인하 중
           </span>
         )}
@@ -40,8 +40,8 @@ export default function TicketCard({ ticket }: { ticket: Ticket }) {
       </div>
       <div className="mt-auto">
         <p className="text-lg font-bold text-ink">{won(ticket.price)}</p>
-        <p className="text-xs text-muted2">
-          정가 {won(ticket.listPrice)} <span className="text-green">-{ticket.discountPct}%</span>
+        <p className="text-xs text-muted">
+          정가 {won(ticket.listPrice)} <span className="text-green-deep">-{ticket.discountPct}%</span>
         </p>
         <p className="mt-1 text-xs text-muted">{ticket.delivery}</p>
       </div>

@@ -40,7 +40,7 @@ export default function EscrowTimeline({ status }: { status: OrderStatus }) {
             </div>
             <span
               className={`rounded-pill px-2 py-0.5 text-xs font-semibold ${
-                complete ? 'bg-green-soft text-green-deep' : 'bg-soft text-muted'
+                complete ? 'bg-green-soft text-green-deep' : 'bg-soft text-ink-secondary'
               }`}
             >
               {complete ? '완료' : '대기'}

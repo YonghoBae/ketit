@@ -19,7 +19,7 @@ export default function DesktopHeader() {
               to={link.to}
               end={link.to === '/'}
               className={({ isActive }) =>
-                `text-sm font-semibold ${isActive ? 'text-green' : 'text-muted'}`
+                `text-sm font-semibold ${isActive ? 'text-green-deep' : 'text-ink-secondary'}`
               }
             >
               {link.label}

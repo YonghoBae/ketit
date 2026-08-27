@@ -70,15 +70,17 @@ export default function TradePage() {
             <button
               type="button"
               onClick={() => confirmOrder(order.id)}
-              className="min-h-[52px] rounded-md bg-green text-base font-bold text-surface transition-colors hover:bg-green-deep"
+              className="min-h-[52px] rounded-md bg-green-deep text-base font-bold text-surface transition-colors hover:bg-green"
             >
               구매확정하기
             </button>
           )}
-          <p className="text-xs text-muted">
-            구매확정하면 되돌릴 수 없어요. 확정하지 않으면 공연 시작 24시간 후 자동으로
-            확정돼요.
-          </p>
+          {!confirmed && (
+            <p className="text-xs text-muted">
+              구매확정하면 되돌릴 수 없어요. 확정하지 않으면 공연 시작 24시간 후 자동으로
+              확정돼요.
+            </p>
+          )}
         </aside>
       </div>
     </div>

@@ -29,6 +29,8 @@ describe('TicketDetailPage', () => {
   it('breaks down the price with a zero platform fee', () => {
     renderAt('/tickets/jekyll')
     expect(screen.getByText('정가 (KOPIS 연동)')).toBeInTheDocument()
+    expect(screen.getByText('티켓 금액')).toBeInTheDocument()
+    expect(screen.queryByText('판매단가')).not.toBeInTheDocument()
     expect(screen.getByText('160,000원')).toBeInTheDocument()
     expect(screen.getByText('148,000원')).toBeInTheDocument()
     expect(screen.getByText('0원 (수수료 무료)')).toBeInTheDocument()

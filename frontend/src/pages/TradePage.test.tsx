@@ -48,5 +48,13 @@ describe('TradePage', () => {
     expect(screen.getByText('구매확정이 완료됐어요')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '구매확정하기' })).not.toBeInTheDocument()
     expect(screen.getByText('정산 완료')).toBeInTheDocument()
+    expect(screen.getAllByText('완료')).toHaveLength(4)
+    expect(screen.queryByText('대기')).not.toBeInTheDocument()
+    expect(screen.queryByText(/공연 시작 24시간 후 자동으로/)).not.toBeInTheDocument()
+  })
+
+  it('shows the auto-confirm footnote only while the order is open', () => {
+    renderAt('/trade/order-1')
+    expect(screen.getByText(/공연 시작 24시간 후 자동으로/)).toBeInTheDocument()
   })
 })

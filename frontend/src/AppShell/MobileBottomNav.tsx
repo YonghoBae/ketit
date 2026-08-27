@@ -15,7 +15,7 @@ export default function MobileBottomNav() {
           end={link.to === '/'}
           className={({ isActive }) =>
             `flex min-h-[56px] flex-1 items-center justify-center text-sm font-semibold ${
-              isActive ? 'text-green' : 'text-muted'
+              isActive ? 'text-green-deep' : 'text-ink-secondary'
             }`
           }
         >
