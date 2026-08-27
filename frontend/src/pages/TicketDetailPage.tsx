@@ -24,7 +24,7 @@ const safetyNotes = [
 
 export default function TicketDetailPage() {
   const { ticketId } = useParams()
-  const { getTicket, createOrder } = useStore()
+  const { getTicket } = useStore()
   const navigate = useNavigate()
   const ticket = getTicket(ticketId ?? '')
   // 표시 전용 로컬 state — 가격·주문에 영향을 주지 않는다.
@@ -40,7 +40,8 @@ export default function TicketDetailPage() {
   const dday = session ? session.dday : ticket.dday
   const seller = sellersByTicket[ticket.id]
   const total = ticket.price + ticket.deliveryFee
-  const purchase = () => navigate(`/trade/${createOrder(ticket.id).id}`)
+  // 주문은 체크아웃 화면의 승인 버튼에서만 만들어진다 (원본 payment 3944).
+  const purchase = () => navigate(`/checkout/${ticket.id}`)
 
   return (
     <div className="flex flex-col gap-5">
