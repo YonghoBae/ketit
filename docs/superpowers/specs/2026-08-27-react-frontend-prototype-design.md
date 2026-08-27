@@ -55,7 +55,35 @@ React 앱은 `frontend/` 아래에 만든다. `getit.html`과 `assets/`는 저�
 
 ### 제외
 
-`payment`, `search`, `sell-create`, `chat-list`, `chat-room`, `agent-chat`, `agent-chat-new`, `agent-match`, `dispute`, `reverse-detail`, `reverse-setup`, `reverse-agent`, `seller-auction`, `recent-viewed`, `reviews-list`, `wishlist`, `purchase-history`, `sales-history`, `profile-edit`, `address-manage`, `payment-methods`, `notification-settings`, `support-center`
+없음. 원본 `getit.html`의 `data-screen` 31개를 전부 이관한다.
+
+> 2026-08-27 개정: 최초 스펙은 23개 화면을 제외했다. 전체 이관으로 범위를 넓혔다. 아래 표는 2차 이관분이다.
+
+| `data-screen` | 라우트 | 비고 |
+| --- | --- | --- |
+| `search` | `/search` | 검색 전용 화면 (현재는 마켓 홈 재사용) |
+| `payment` | `/checkout/:ticketId` | 안전결제 확인 단계 |
+| `chat-list` | `/chat` | 채팅 목록 |
+| `chat-room` | `/chat/:threadId` | 1:1 거래 채팅 · 가격제안 |
+| `agent-chat` | `/agents/:agentId/chat` | 조건 정리 대화 |
+| `agent-chat-new` | `/agents/new/chat` | 대화로 조건 설정 |
+| `agent-match` | `/agents/:agentId/match` | 매칭 완료 |
+| `sell-create` | `/sell` | 판매 등록 |
+| `reverse-setup` | `/reverse/new` | 역경매 목표가 설정 |
+| `reverse-agent` | `/reverse/:id` | 역경매 예약 상태 |
+| `reverse-detail` | `/reverse/listings/:id` | 역경매 매물 상세 |
+| `dispute` | `/trade/:orderId/dispute` | 분쟁 접수 |
+| `seller-auction` | `/my` | 판매자 프로필 · MY 홈 |
+| `profile-edit` | `/my/profile` | 프로필 관리 |
+| `wishlist` | `/my/wishlist` | 관심 티켓 |
+| `recent-viewed` | `/my/recent` | 최근 본 티켓 |
+| `reviews-list` | `/my/reviews` | 신뢰 등급 · 거래 후기 |
+| `purchase-history` | `/my/purchases` | 구매 내역 |
+| `sales-history` | `/my/sales` | 판매 내역 |
+| `address-manage` | `/my/addresses` | 주소록 관리 |
+| `payment-methods` | `/my/payments` | 결제 수단 · 정산 계좌 |
+| `notification-settings` | `/my/notifications` | 알림 설정 |
+| `support-center` | `/my/support` | 고객센터 · FAQ |
 
 ## 용어
 
