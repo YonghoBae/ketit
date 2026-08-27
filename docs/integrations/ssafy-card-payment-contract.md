@@ -50,12 +50,12 @@
 
 GETIT의 결제수단 등록 하나는 **`SUBSCRIPTION_REGISTER` operation 아래의 두 제공자 호출**로 구성된다.
 
-1. **`createSubscriptionService`**(2.18.8) — 결제수단마다 고유한 `serviceName`으로 정기결제 서비스를 만들고 `REC.serviceId`를 받는다. 요청은 `serviceName`, `merchantId`, `category`, `planName`, `monthlyPrice`, 선택 `logoUrl`이며 **`userKey`를 쓰지 않는다.** 응답 유실 복구는 재호출로 판별한다: `E4102`(동일한 구독 서비스가 이미 존재)가 원 요청 도달을 확인해 주고, `inquireSubscriptionService`(2.18.2) 목록에서 고유 `serviceName`으로 `serviceId`를 복구한다. 두 API 모두 제공자 상태를 반복 변경하지 않으므로 이 복구는 mutation 반복이 아니다.
+1. **`createSubscriptionService`**(2.18.8) — 결제수단마다 고유한 `serviceName`으로 정기결제 서비스를 만들고 `REC.serviceId`를 받는다. 요청은 `serviceName`, `merchantId`, `category`, `planName`, `monthlyPrice`, 선택 `logoUrl`이며 **`userKey`를 쓰지 않는다.** **응답이 유실되면 재호출하지 않는다.** 복구는 `inquireSubscriptionService`(2.18.2) 목록을 조회해 고유 `serviceName`으로 `serviceId`를 찾는 것 하나뿐이다. 목록에 있으면 원 요청이 도달한 것이고, 없으면 도달하지 않은 것이므로 조회 하나로 도달 여부와 식별자를 동시에 확정한다. 조회 전용이므로 제공자 상태를 바꾸지 않는다. (`E4102`(동일한 구독 서비스가 이미 존재)는 제공자의 중복 방지 장치로 문서화되어 있을 뿐 GETIT의 복구 단계가 아니다.)
 2. **`subscriptionPayment`**(2.18.1) — 위에서 얻은 `serviceId`와 카드번호로 구독을 등록하고 `REC.subscriptionId`를 받는다.
 
 1번은 `SUBSCRIPTION_REGISTER` 마커(`PREPARED`)의 **자식 작업**으로 기록하며 자체 기관거래고유번호를 갖는다(SEQ-04의 사전 건수 조회 자식과 같은 패턴). `REC.serviceId`는 `payment_method.subscription_service_id`에 영속하고 어떤 사용자 응답에도 나가지 않는다.
 
-**등록 파라미터 정책(고정)**: GETIT이 만드는 구독 서비스는 `monthlyPrice = 1`(KRW 센티널), `billingCycle = MONTHLY`, `endDate` 미지정으로 등록한다. 실제 구매 금액은 언제나 `paySubscriptionNow.amount`로 요청별 지정하므로 서비스의 월 금액은 대사에 쓰이지 않는다. 그 결과 **제공자가 스스로 일으키는 월 정기 청구는 금액이 정확히 1원**이어서 대사 축(구독, 결제일, 금액)에서 기계적으로 식별·제외된다. GETIT 승인은 최소 단가 정책상 항상 1원보다 크기 때문이다. 월 1원의 잔여 청구가 샌드박스에 남는 것은 **수용된 한계**이며, 실제 금전 이동이 없는 교육용 금융망이므로 설계를 바꾸지 않는다.
+**등록 파라미터 정책(고정)**: GETIT이 만드는 구독 서비스는 `monthlyPrice = 1`(KRW 센티널), `billingCycle = MONTHLY`, `endDate` 미지정으로 등록한다. 실제 구매 금액은 언제나 `paySubscriptionNow.amount`로 요청별 지정하므로 서비스의 월 금액은 대사에 쓰이지 않는다. 그 결과 **제공자가 스스로 일으키는 월 정기 청구는 금액이 정확히 1원**이어서 대사 축(구독, 결제일, 금액)에서 기계적으로 식별·제외된다. GETIT 승인은 항상 1원보다 크기 때문이다 — 단가 1,000원 단위와 수량 1 이상에서 나오는 불변식 `payment.total_amount >= 2`(ERD §4.5)가 이를 보장한다. 월 1원의 잔여 청구가 샌드박스에 남는 것은 **수용된 한계**이며, 실제 금전 이동이 없는 교육용 금융망이므로 설계를 바꾸지 않는다.
 
 - **중복 카드 등록은 허용되며 무해하다.** 같은 카드를 두 번 등록하면 서로 다른 `serviceName`의 서비스 두 개와 구독 두 개가 생길 뿐이다. `E4034`는 (카드, **같은** 서비스) 조합에서만 발생하는데 GETIT은 결제수단마다 새 서비스를 만들므로 이 코드는 정상 등록 흐름에서 나타나지 않으며, **유실 복구 경로에서도 사용하지 않는다.** GETIT은 같은 카드의 중복 여부를 알 수 없고(카드번호를 저장하지 않는다) 알 필요도 없다.
 - `subscriptionPayment` 응답이 유실되면 **재호출하지 않고** `inquireSubscriptionList`에서 고유 `subscriptionName`(= 서비스명)으로 `subscriptionId`를 조회해 복구한다. 조회로도 판별할 수 없으면 `REVIEW_REQUIRED`로 보류한다.
@@ -102,7 +102,7 @@ GETIT의 결제수단 등록 하나는 **`SUBSCRIPTION_REGISTER` operation 아�
 
 | GETIT 동작 | 제공자 API | 저장 식별자 | 유실 복구 경로 |
 |---|---|---|---|
-| 자동결제 카드 등록 1/2 — 서비스 생성 | `createSubscriptionService`(`monthlyPrice = 1`, `billingCycle = MONTHLY`, `endDate` 미지정) | `payment_method.subscription_service_id` ← `REC.serviceId`, `subscription_service_name` | `E4102`(동일 서비스 존재) + `inquireSubscriptionService` 목록에서 고유 serviceName |
+| 자동결제 카드 등록 1/2 — 서비스 생성 | `createSubscriptionService`(`monthlyPrice = 1`, `billingCycle = MONTHLY`, `endDate` 미지정) | `payment_method.subscription_service_id` ← `REC.serviceId`, `subscription_service_name` | `inquireSubscriptionService` 목록에서 고유 serviceName 조회(조회 전용, 재호출 0회) |
 | 자동결제 카드 등록 2/2 — 구독 등록 | `subscriptionPayment(serviceId, cardNo, …)` | `payment_method.subscription_id` ← `REC.subscriptionId` | `inquireSubscriptionList`(고유 subscriptionName) — 재호출 없음 |
 | 자동구매 승인 | `paySubscriptionNow(subscriptionId, amount, payDate)` | `payment.institution_tx_id`(요청 채번), `provider_request_id` | `inquireSubscriptionHistory` — (구독, 결제일, 금액, 건수 스냅샷) 비교 |
 | 수동구매·가격제안 승인 | `createCreditCardTransaction` | `REC.transactionUniqueNo` | `inquireCreditCardTransactionList`(카드번호·CVC 필요 — 사용자 결제 화면 세션에서만 가능) |
@@ -122,7 +122,7 @@ CAP-04 환불 이체는 정산과 동일한 계좌 이체 API로 실행 가능�
 CAP-05 기관거래고유번호는 GETIT 채번으로 영속 가능하고 응답 Header echo로 상관되며 중복은 H1007로 거부된다(단, 번호로 과거 거래를 조회하는 API는 없음) — PASS
 CAP-06 정기결제 이력 조회는 조회 전용으로 반복 호출해도 추가 결제를 만들지 않는다 — PASS
 CAP-07 구독 등록은 목록 조회로, 수정·취소는 subscriptionId 재호출 안전성(E4037)으로 유실 복구가 성립한다 — PASS
-CAP-07-a (2026-08-27 확장) 등록의 선행 호출 `createSubscriptionService`도 유실 복구가 성립한다: 재호출 시 `E4102`(동일 구독 서비스 존재)가 원 요청 도달을 확인하고, `inquireSubscriptionService` 목록의 고유 `serviceName`으로 `serviceId`를 복구한다. 두 API 모두 원문 발췌(2.18.8·2.18.2)로 검증했으며 서비스 생성은 결제·이체를 만들지 않는다 — PASS
+CAP-07-a (2026-08-27 확장) 등록의 선행 호출 `createSubscriptionService`도 유실 복구가 성립한다: `inquireSubscriptionService` 목록에 고유 `serviceName`이 있는지로 원 요청 도달 여부를 판별하고 같은 조회로 `serviceId`를 복구한다. **조회 전용이며 `createSubscriptionService`를 다시 호출하지 않는다.** 원문 발췌(2.18.8·2.18.2)로 검증했다 — PASS
 CAP-08 일반 카드 결제가 영속 가능한 거래 식별자 `REC.transactionUniqueNo`를 반환해 결제 대사에 사용할 수 있다 — PASS
 CAP-09 계좌 이체가 거래고유번호를 반환하고, 거래 내역 목록·단건 조회와 summary 자유 텍스트로 정산 대사·유실 복구가 성립한다 — PASS
 CAP-10 1원 인증은 checkAuthCode 에러코드(A1086/A1087/A1088)로 송금 반복 없이 원 요청 도달 여부를 판별할 수 있다 — PASS

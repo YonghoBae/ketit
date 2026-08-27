@@ -587,7 +587,9 @@ erDiagram
 
 `linked_account_id`의 NULL 허용은 설계 §10(`settlement`에 `linked_account_id`를 필수처럼 나열)과 **의도적으로 다른 결정**이다. AP-ORDER-002가 `order CONFIRMED`와 `settlement REQUESTED`를 한 트랜잭션으로 요구하므로, 판매자 인증 계좌가 아직 없을 때 정산 행 생성이 막히면 주문이 종결 불가 상태로 남는다. 따라서 `refund`와 같은 형태로 인증 계좌가 없으면 `REQUESTED`로 보류하고 계좌 연결을 안내하며, 외부 이체 실행 전에는 non-null이어야 한다.
 
-**플랫폼 정산 계좌는 DB 엔터티가 아니다.** 정산·환불 이체의 출금 계좌(`withdrawalAccountNo`)와 그 계좌를 소유한 플랫폼 계정의 `userKey`는 **애플리케이션 설정값**(환경 변수·설정 파일)이며 테이블도 컬럼도 만들지 않는다. 값이 하나뿐이고 사용자별로 갈라지지 않으므로 엔터티로 만들 이유가 없다. 데모에서는 이 계좌에 **계좌 입금 API로 시드 금액을 넣어** 잔액을 마련한다. 카드 승인금은 샌드박스에서 이 계좌로 실제로 흘러들어오지 않으며, 에스크로는 어디까지나 **논리적**이다(AP-ORDER-001). 그 결과 잔액 부족(`A1014`)이나 한도 초과(`A1016`·`A1017`)로 이체가 `FAILED`가 될 수 있고, 이 경우는 §5.5·§5.6의 `FAILED → REQUESTED` 복구 경로(정산·환불 복구 서비스의 백오프 재시도)를 그대로 탄다.
+**플랫폼 정산 계좌는 DB 엔터티가 아니다.** 정산·환불 이체의 출금 계좌(`withdrawalAccountNo`)와 그 계좌를 소유한 플랫폼 계정의 `userKey`는 **애플리케이션 설정값**(환경 변수·설정 파일)이며 테이블도 컬럼도 만들지 않는다. 값이 하나뿐이고 사용자별로 갈라지지 않으므로 엔터티로 만들 이유가 없다. 데모에서는 이 계좌에 **계좌 입금 API로 시드 금액을 넣어** 잔액을 마련한다. 카드 승인금은 샌드박스에서 이 계좌로 실제로 흘러들어오지 않으며, 에스크로는 어디까지나 **논리적**이다(AP-ORDER-001). 그 결과 잔액 부족(`A1014`)이나 한도 초과(`A1016`·`A1017`)로 이체가 `FAILED`가 될 수 있고, 이 경우는 §5.5·§5.6의 `FAILED → REQUESTED` 복구 경로(정산·환불 복구 서비스의 지수 백오프 재시도, 최대 5회)를 그대로 탄다.
+
+같은 성격의 설정값이 하나 더 있다. `createSubscriptionService`가 요구하는 `merchantId`와 `category`는 **데모 초기화 시 GETIT이 한 번 등록·고정하는 설정값**이다(가맹점 1개, 활성 카테고리 1개). 결제수단마다 달라지지 않으므로 컬럼도 테이블도 두지 않는다. 따라서 `E4033`(가맹점 없음)과 `E4104`(미등록·비활성 카테고리)는 사용자 입력으로는 발생할 수 없고 **초기화 오류로만 발생**한다.
 
 ### 3.12 `refund`
 
@@ -822,6 +824,7 @@ DB 제약으로 표현하지 않고 애플리케이션에서 검증하는 규칙
 | `agent.expires_at <= min(now + 24h, 마지막 회차 시작시각)` | AP-REG-003 |
 | `shipping_fee = 3000`은 `delivery_method = 'SHIPPING'`일 때만, 그 외 0 | 고정 배송비 |
 | `total_amount = unit_price × quantity + shipping_fee` (`order`는 `price` 기준) | 금액 스냅샷 |
+| `payment.total_amount >= 2` (자동구매 승인 금액) | 단가는 1,000원 단위이고 `quantity >= 1`이므로 자명하지만, AP-PAY-002 대사 축의 **1원 항목 제외 규칙이 이 하한에 의존**하므로 명시한다. 이 불변식이 깨지면 제공자 자체 월 청구(정확히 1원)와 GETIT 승인이 금액으로 구분되지 않는다 |
 | 에이전트 참조 결제수단은 `status = 'ACTIVE' AND subscription_id IS NOT NULL AND revocation_requested_at IS NULL` | §3.5 선택 가능 불변식 |
 | 같은 `payment_method_id`에 `REQUESTED`/`UNKNOWN` 결제가 있으면 새 승인 호출을 지연 | AP-PAY-002 대사 축 직렬화 |
 | 같은 에이전트에 두 번째 결제 행 생성 거부 | `ux_payment_agent`의 애플리케이션 가드 |
@@ -875,7 +878,7 @@ DB 제약으로 표현하지 않고 애플리케이션에서 검증하는 규칙
 |---|---|---|---|
 | (신규) | `REQUESTED` | 매칭 서비스 / 수동·제안 결제 서비스 | 선점 트랜잭션에서 `listing`이 `PAYMENT_PENDING`, 자동구매(`agent_id` non-null)면 `agent`도 함께 `PAYMENT_PENDING`(수동·제안 결제는 `agent_id`가 NULL이므로 에이전트 전이가 없다), 단가·매수·거래방식·배송비·총액 스냅샷 저장 |
 | `REQUESTED` | `SUCCEEDED` | 결제 결과 서비스 | 제공자 응답이 명확한 성공, 마커(`provider_request_started_at`) 존재. `order PAID`·`listing SOLD`·`agent DONE`과 원자적 |
-| `REQUESTED` | `FAILED` | 결제 결과 서비스 | 제공자 응답이 명확한 거절(한도 초과 등). `listing AVAILABLE`·`agent PAYMENT_FAILED`와 원자적 |
+| `REQUESTED` | `FAILED` | 결제 결과 서비스 | 제공자 응답이 명확한 거절. **판정 기준은 API §4.3 분류표가 정본이며, 거기 열거된 업무 거절 코드에 정확히 들어맞는 응답만 이 전이를 쓴다.** 그 밖의 모든 응답은 `UNKNOWN`이다(기본값이 `UNKNOWN`인 이유는 이 전이가 `listing AVAILABLE`·`agent PAYMENT_FAILED`와 원자적이어서 되돌릴 수 없기 때문이다) |
 | `REQUESTED` | `UNKNOWN` | 결제 결과 서비스 | 타임아웃·응답 유실·형식 오류. `unknown_since` 기록, `listing`·`agent`는 `PAYMENT_PENDING` 유지 |
 | `UNKNOWN` | `SUCCEEDED` | 대사 스케줄러 | 이력 조회에서 (구독, 결제일, 금액) 건수가 `history_count_snapshot`보다 증가. 승인 재호출 0회 |
 | `UNKNOWN` | `FAILED` | 대사 스케줄러 | 이력 조회에서 같은 축의 실패가 확정되고 건수 증가 없음 |
@@ -915,7 +918,8 @@ DB 제약으로 표현하지 않고 애플리케이션에서 검증하는 규칙
 | `UNKNOWN` | `REVIEW_REQUIRED` | 정산 복구 서비스 | 반복 조회로도 판별 불가. 이체 재발행 0회 |
 | `REVIEW_REQUIRED` | `SUCCEEDED`, `FAILED` | 관리자 | 거래 내역 근거로 확정 |
 | `FAILED` | `REQUESTED` | 판매자(계좌 수정 후 재시도) | **상대 계좌측 원인**에만 해당. 새 `PREPARED` `financial_operation`(부모 = 실패한 원 작업)과 새 기관거래고유번호로 마커를 커밋하고 행의 마커 3개 컬럼을 갱신. **원래의 실패 작업은 재전송하지 않는다** |
-| `FAILED` | `REQUESTED` | 정산·환불 복구 서비스 | **플랫폼측 원인**(`A1014`·`A1016`·`A1017`)의 자동 재시도. `ix_settlement_recovery`로 `FAILED`를 스캔하고 백오프 간격을 둔 뒤, 위와 같은 규칙(새 `PREPARED` `ACCOUNT_TRANSFER`, 부모 = 실패한 원 작업, 새 기관거래고유번호)으로만 재시도한다. 상대방 개입이 필요 없는 실패에 재시도 주체가 없으면 정산이 영구히 멈추기 때문이다 |
+| `FAILED` | `REQUESTED` | 정산·환불 복구 서비스 | **플랫폼측 원인**(`A1014`·`A1016`·`A1017`)의 자동 재시도. `ix_settlement_recovery`로 `FAILED`를 스캔하고 지수 백오프를 둔 뒤, 위와 같은 규칙(새 `PREPARED` `ACCOUNT_TRANSFER`, 부모 = 실패한 원 작업, 새 기관거래고유번호)으로만 재시도한다. 상대방 개입이 필요 없는 실패에 재시도 주체가 없으면 정산이 영구히 멈추기 때문이다. **자동 재시도는 최대 5회다** |
+| `FAILED` | `REVIEW_REQUIRED` | 정산·환불 복구 서비스 | 플랫폼측 원인의 자동 재시도가 **연속 5회 실패해 한도에 도달**했을 때. 무한 재시도 대신 관리자 대사 경로로 에스컬레이션하며, 이후 해소는 `REVIEW_REQUIRED → SUCCEEDED\|FAILED`(엔드포인트 25)뿐이다. 상대 계좌측 원인의 `FAILED`는 이 전이를 쓰지 않고 판매자의 계좌 수정을 기다린다 |
 
 ### 5.6 `refund.status`
 
@@ -930,7 +934,8 @@ DB 제약으로 표현하지 않고 애플리케이션에서 검증하는 규칙
 | `UNKNOWN` | `REVIEW_REQUIRED` | 환불 복구 서비스 | 반복 조회로도 판별 불가 |
 | `REVIEW_REQUIRED` | `SUCCEEDED`, `FAILED` | 관리자 | 거래 내역 근거로 확정 |
 | `FAILED` | `REQUESTED` | 구매자(계좌 수정 후) | **상대 계좌측 원인**에만 해당. 새 `PREPARED` `financial_operation`과 새 기관거래고유번호로 마커를 커밋. 원 실패 작업은 재전송하지 않는다 |
-| `FAILED` | `REQUESTED` | 정산·환불 복구 서비스 | **플랫폼측 원인**(`A1014`·`A1016`·`A1017`)의 자동 재시도. `ix_refund_recovery`로 `FAILED`를 스캔하고 백오프 후 새 `PREPARED` `ACCOUNT_TRANSFER`(부모 = 실패한 원 작업, 새 기관거래고유번호)로만 재시도한다. 원 실패 작업은 재전송하지 않는다 |
+| `FAILED` | `REQUESTED` | 정산·환불 복구 서비스 | **플랫폼측 원인**(`A1014`·`A1016`·`A1017`)의 자동 재시도. `ix_refund_recovery`로 `FAILED`를 스캔하고 지수 백오프 후 새 `PREPARED` `ACCOUNT_TRANSFER`(부모 = 실패한 원 작업, 새 기관거래고유번호)로만 재시도한다. 원 실패 작업은 재전송하지 않는다. **자동 재시도는 최대 5회다** |
+| `FAILED` | `REVIEW_REQUIRED` | 정산·환불 복구 서비스 | 플랫폼측 원인의 자동 재시도가 **연속 5회 실패해 한도에 도달**했을 때. 관리자 대사 경로(엔드포인트 26)로 에스컬레이션한다. 상대 계좌측 원인의 `FAILED`는 이 전이를 쓰지 않고 구매자의 계좌 연결을 기다린다 |
 
 환불의 어떤 전이도 카드 결제 취소 API를 호출하지 않는다.
 

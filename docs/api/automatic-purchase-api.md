@@ -356,7 +356,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 1. `payment_method` 행을 `status = 'ACTIVE'`, `subscription_id = NULL`, `subscription_service_id = NULL`로 커밋한다. 결제수단마다 고유한 `subscription_service_name`을 이때 배정한다(등록 응답 유실 복구의 상관 키).
 2. `financial_operation(owner_type = PAYMENT_METHOD, operation_type = SUBSCRIPTION_REGISTER, parent_operation_id = NULL)`을 `PREPARED`로 커밋한다.
 3. **1단계 호출 — 서비스 생성.** 이 마커를 부모로 하는 자식 작업(`parent = SUBSCRIPTION_REGISTER`, **자기 기관거래고유번호**)을 `PREPARED → STARTED`로 커밋한 직후 `createSubscriptionService`를 한 번 호출한다. 요청 파라미터는 고정이다 — `serviceName = subscription_service_name`, `monthlyPrice = 1`(KRW 센티널), `billingCycle`은 후속 등록에서 `MONTHLY`, `endDate` 미지정. 응답 `REC.serviceId`를 `payment_method.subscription_service_id`에 기록한다(내부 값, 어떤 응답에도 노출하지 않는다). SEQ-04의 사전 건수 조회 자식과 같은 패턴이다.
-   - 이 호출의 응답이 유실되면 재호출로 판별한다. `E4102`(동일 구독 서비스 존재)가 원 요청 도달을 확인해 주고, `inquireSubscriptionService` 목록에서 고유 `serviceName`으로 `serviceId`를 복구한다. 서비스 생성은 결제·이체를 만들지 않으므로 이 재호출은 금전 효과가 없다.
+   - **이 호출의 응답이 유실되면 다시 호출하지 않는다.** 원 서비스 생성 작업을 `parent_operation_id`로 참조하는 새 `PREPARED` `HISTORY_LOOKUP` 자식 작업을 만들고 `inquireSubscriptionService`를 호출해 고유 `serviceName`을 찾는다. 목록에 있으면 원 요청 도달 + `serviceId` 확보이고, 없으면 미도달이므로 새 `PREPARED` 작업으로 1단계를 처음부터 수행한다. 조회 하나가 도달 여부와 식별자를 동시에 확정하므로 재호출이 필요 없다. (`E4102`는 제공자의 중복 방지 장치일 뿐 복구 단계가 아니다. §1.7의 효과 멱등 재호출은 여전히 해지·카드 교체 두 가지뿐이다.)
 4. **2단계 호출 — 구독 등록.** 원 `SUBSCRIPTION_REGISTER` 작업을 `STARTED`로 커밋한 직후 `subscriptionPayment(serviceId = subscription_service_id, cardNo, billingCycle = MONTHLY, startDate = 오늘, endDate 미지정)`을 한 번 호출한다.
 5. 성공하면 같은 트랜잭션에서 `subscription_id`와 `masked_number`를 기록하고 작업을 `SUCCEEDED`로 만든다. **이 시점부터 에이전트가 이 결제수단을 선택할 수 있다**(`status = 'ACTIVE' AND subscription_id IS NOT NULL AND revocation_requested_at IS NULL`).
 6. 명확한 실패(`E4030`·`E4031`·`E4032`·`E4036`)는 작업을 `FAILED`로, `payment_method`를 `REVOKED`로 남겨 감사 흔적을 유지한다. 요구사항 §3에 없는 중간 상태를 만들지 않기 위한 처리다.
@@ -760,7 +760,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 |---|---|---|
 | `PERFORMANCE_NOT_FOUND` | `performanceId`가 존재해야 한다 | AP-REG-001 |
 | `SESSION_NOT_IN_PERFORMANCE` | `sessionId`는 해당 공연의 회차여야 한다 | ERD §3.8 |
-| `MAX_UNIT_PRICE_INVALID` | `maxUnitPrice`는 1 이상 정수 KRW | AP-REG-001 |
+| `MAX_UNIT_PRICE_INVALID` | `maxUnitPrice`는 1 이상 정수 KRW이며 1,000원 단위다. `quantity >= 1`과 함께 **자동구매 승인 금액 `payment.total_amount >= 2`를 보장**한다(ERD §4.5). 이 하한이 §4.3의 1원 항목 제외 규칙을 성립시킨다 | AP-REG-001, AP-PAY-002 |
 | `QUANTITY_INVALID` | `quantity`는 1 이상 정수 | AP-MATCH-007 |
 | `SEAT_TYPE_INVALID` | `seatType`은 `RESERVED`·`STANDING`·`null` | 요구사항 §3.2 |
 | `SEAT_GRADE_INVALID` | `seatGrades` 항목은 문자열이며 배열은 `null`이 아니다 | AP-MATCH-006 |
@@ -1198,7 +1198,8 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | 관측한 것 | 분류 | 후속 |
 |---|---|---|
 | 응답 Header `responseCode = H0000` | `SUCCEEDED` | AP-PAY-003 |
-| 문서화된 업무 거절 코드: `E4014`, `E4030`, `E4031`, `E4032`, `E4036`, `E4037`, `E4038`, `E4039`, `E4045`, `E4046`, `E4047`, `E4100`, `E4101` | `FAILED`(명확한 거절) | AP-PAY-004 |
+| 문서화된 업무 거절 코드 — 자동구매(`paySubscriptionNow`): `E4014`, `E4030`, `E4031`, `E4032`, `E4036`, `E4037`, `E4038`, `E4039`, `E4045`, `E4046`, `E4047`, `E4100`, `E4101` | `FAILED`(명확한 거절) | AP-PAY-004 |
+| 문서화된 업무 거절 코드 — 수동·제안(`createCreditCardTransaction`): `A1054`(카드번호), `A1055`(CVC), `A1056`(가맹점 ID), `A1057`(결제 금액) | `FAILED`(명확한 거절) | AP-PAY-004. 엔드포인트 14·15의 `422 PAYMENT_DECLINED`가 이 네 코드로 도달 가능한 유일한 경로다 |
 | **그 밖의 모든 것** — 타임아웃, 연결 실패·전송 오류, HTTP 5xx, 본문 파싱 실패·필드 누락, `H1000`~`H1010` 헤더 계열, `Q1000`·`Q1001`, 목록에 없는 미지의 코드 | `UNKNOWN` | AP-PAY-005 → 아래 (2)의 경로별 대사 |
 
 **기본값은 `UNKNOWN`이며 `FAILED`가 아니다.** 위 `FAILED` 목록에 정확히 들어맞지 않는 응답은 예외 없이 `UNKNOWN`으로 떨어진다.
@@ -1214,7 +1215,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | 자동구매(`agent_id` non-null, 정기결제 즉시 결제) | `inquireSubscriptionHistory` | (구독, 결제일, 금액) + 승인 직전 사전 이력 건수 스냅샷. **금액 1원 항목은 축에서 제외한다**(아래) | `unknown_since`로부터 5·15·30·60·120초, 최대 5회 | 판별되면 성공·실패 확정, 120초까지 판별 불가면 `payment`만 `REVIEW_REQUIRED` |
 | 수동구매·제안가 결제(`agent_id` NULL, 일반 카드 결제) | 없음 | — | **없음(0회)** | **즉시 `REVIEW_REQUIRED`** |
 
-**제공자 스스로 일으키는 월 정기 청구의 배제**: GETIT이 만드는 정기결제 서비스는 `monthlyPrice = 1`(KRW 센티널), `billingCycle = MONTHLY`, `endDate` 미지정으로 등록한다(§2 등록 부수 효과). 따라서 제공자가 자체 일정으로 일으키는 청구는 **금액이 정확히 1원**이고, GETIT이 발행하는 승인은 최소 단가 정책상 **항상 1원보다 크다.** 대사는 (구독, 결제일, 금액) 축에서 금액이 일치하는 항목만 세므로 이 1원 청구는 건수 스냅샷 비교를 오염시키지 않는다. 월 1원의 잔여 청구가 샌드박스에 남는 것은 수용된 한계다(제공자 계약 문서 §정기결제 등록).
+**제공자 스스로 일으키는 월 정기 청구의 배제**: GETIT이 만드는 정기결제 서비스는 `monthlyPrice = 1`(KRW 센티널), `billingCycle = MONTHLY`, `endDate` 미지정으로 등록한다(§2 등록 부수 효과). 따라서 제공자가 자체 일정으로 일으키는 청구는 **금액이 정확히 1원**이고, GETIT이 발행하는 승인은 **항상 1원보다 크다** — 불변식 `payment.total_amount >= 2`(ERD §4.5, §3.2 `MAX_UNIT_PRICE_INVALID`)가 이를 보장한다. 대사는 (구독, 결제일, 금액) 축에서 금액이 일치하는 항목만 세므로 이 1원 청구는 건수 스냅샷 비교를 오염시키지 않는다. 월 1원의 잔여 청구가 샌드박스에 남는 것은 수용된 한계다(제공자 계약 문서 §정기결제 등록).
 
 **수동·제안 경로에 서버 측 조회가 없는 이유**: `inquireCreditCardTransactionList`는 카드번호 원문과 CVC를 요구하는데 GETIT은 둘 다 저장하지 않는다(설계 §3.1의 고정 제약). 그 값은 사용자 결제 화면 세션에만 존재하므로 **스케줄러가 나중에 조회할 수단이 원천적으로 없다.** 대안으로 카드 원문을 보관하는 선택지는 고정 제약 위반이므로 존재하지 않는다.
 
@@ -1311,7 +1312,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | 409 | `PRICE_CHANGED` | `expectedUnitPrice` 불일치 |
 | 409 | `IDEMPOTENCY_KEY_REUSED` | 같은 키·다른 지문 |
 | 422 | `DELIVERY_METHOD_NOT_ALLOWED` | 매물이 허용하지 않는 거래방식 |
-| 422 | `PAYMENT_DECLINED` | 제공자의 명확한 거절(한도 초과 등). `payment FAILED`, `listing AVAILABLE`로 복귀 |
+| 422 | `PAYMENT_DECLINED` | 제공자의 명확한 거절. 일반 카드 결제 경로에서는 `A1054`·`A1055`·`A1056`·`A1057` 네 코드가 이 응답의 유일한 근거다(§4.3 분류표). 그 밖의 응답은 거절이 아니라 `UNKNOWN`이다. `payment FAILED`, `listing AVAILABLE`로 복귀 |
 | 422 | `CARD_NUMBER_INVALID` / `VALIDATION_FAILED` | 값 검증 실패 |
 | 503 | `PROVIDER_UNAVAILABLE` | 원 요청 미도달이 확인된 연결 실패. `payment FAILED`, `listing AVAILABLE` |
 
@@ -1935,7 +1936,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 부수 효과
 
 - `SUCCEEDED`: `settlement SUCCEEDED`와 소유 `financial_operation` `SUCCEEDED`를 기록한다. `order`는 `CONFIRMED`에 머무르며 상태가 바뀌지 않는다(`version`은 증가하지 않는다 — 대사 대상은 `settlement`이고 `orderVersion`은 낙관적 잠금 값이다).
-- `FAILED`: `settlement FAILED`를 기록한다. `order CONFIRMED`는 되돌리지 않는다(AP-ORDER-004). 재시도는 이 엔드포인트가 아니라 **새 `PREPARED` `ACCOUNT_TRANSFER`**(원 작업을 부모로 참조, 새 기관거래고유번호)로만 수행하며, 그 트리거는 실패 원인에 따라 둘이다(§6.2). 상대 계좌측 원인이면 판매자에게 계좌 수정 안내 알림을 보내고 계좌 재연결이 재시도를 촉발한다. 플랫폼측 원인(`A1014`·`A1016`·`A1017`)이면 판매자가 할 일이 없으므로 정산·환불 복구 서비스가 `ix_settlement_recovery` 스캔과 백오프로 자동 재시도한다. 원래의 실패 작업은 어떤 경우에도 재전송하지 않는다.
+- `FAILED`: `settlement FAILED`를 기록한다. `order CONFIRMED`는 되돌리지 않는다(AP-ORDER-004). 재시도는 이 엔드포인트가 아니라 **새 `PREPARED` `ACCOUNT_TRANSFER`**(원 작업을 부모로 참조, 새 기관거래고유번호)로만 수행하며, 그 트리거는 실패 원인에 따라 둘이다(§6.2). 상대 계좌측 원인이면 판매자에게 계좌 수정 안내 알림을 보내고 계좌 재연결이 재시도를 촉발한다. 플랫폼측 원인(`A1014`·`A1016`·`A1017`)이면 판매자가 할 일이 없으므로 정산·환불 복구 서비스가 `ix_settlement_recovery` 스캔과 지수 백오프로 **최대 5회** 자동 재시도하고, 연속 5회 실패로 한도에 도달하면 `settlement REVIEW_REQUIRED`로 에스컬레이션해 이 엔드포인트의 대사 대상이 된다(ERD §5.5). 원래의 실패 작업은 어떤 경우에도 재전송하지 않는다.
 - **이 명령은 어떤 경우에도 새 이체를 발행하지 않는다.** 근거 조회는 `HISTORY_LOOKUP` 자식 작업이다.
 - 판매자 알림을 저장하고 커밋 이후 SMS를 발송한다.
 
@@ -2017,7 +2018,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 `payment = CANCELLED`는 **환불 완료로 결제가 상쇄되었음**을 뜻하며 카드 거래 취소가 아니다.
 
-부수 효과 — `outcome = FAILED`: `refund FAILED`를 기록하고 주문은 `REFUND_PENDING`에 머문다. 재시도는 새 `PREPARED` `ACCOUNT_TRANSFER`(원 작업을 부모로, 새 기관거래고유번호)로만 수행하며 원 실패 작업은 재전송하지 않는다. 트리거는 실패 원인에 따라 둘이다(§6.2) — 상대 계좌측 원인이면 구매자의 계좌 재연결이, 플랫폼측 원인(`A1014`·`A1016`·`A1017`)이면 정산·환불 복구 서비스의 `ix_refund_recovery` 스캔과 백오프 재시도가 촉발한다.
+부수 효과 — `outcome = FAILED`: `refund FAILED`를 기록하고 주문은 `REFUND_PENDING`에 머문다. 재시도는 새 `PREPARED` `ACCOUNT_TRANSFER`(원 작업을 부모로, 새 기관거래고유번호)로만 수행하며 원 실패 작업은 재전송하지 않는다. 트리거는 실패 원인에 따라 둘이다(§6.2) — 상대 계좌측 원인이면 구매자의 계좌 재연결이, 플랫폼측 원인(`A1014`·`A1016`·`A1017`)이면 정산·환불 복구 서비스의 `ix_refund_recovery` 스캔과 지수 백오프 재시도(**최대 5회**)가 촉발한다. 연속 5회 실패로 한도에 도달하면 `refund REVIEW_REQUIRED`로 에스컬레이션해 이 엔드포인트의 대사 대상이 된다(ERD §5.6).
 
 **이 명령은 어떤 경우에도 새 이체나 카드 취소를 발행하지 않는다.** 소유 `financial_operation`을 함께 확정하고, 구매자 알림을 저장한 뒤 커밋 이후 SMS를 발송한다.
 
@@ -2078,7 +2079,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | 환불 이체 실행·복구 | 환불 생성 커밋 이후, 그리고 `ix_refund_recovery` 스캔 | 동일 규칙. 카드 취소는 호출하지 않는다 | AP-ORDER-007, AP-ORDER-008 |
 | 보류 이체 해소 | 계좌 인증 완료 커밋 이후 | `linked_account_id`가 NULL로 보류된 `settlement`·`refund`에 계좌를 바인딩하고 이체 실행 | AP-ORDER-007, AP-ORDER-004 |
 | 실패 이체 재시도(상대 계좌측 원인) | 계좌 수정·재연결 이후 | 원 실패 작업을 부모로 하는 **새 `PREPARED` `ACCOUNT_TRANSFER`** 와 새 기관거래고유번호로만 재시도. 원 작업 재전송 0회 | AP-ORDER-008 |
-| 실패 이체 재시도(플랫폼측 원인) | `ix_settlement_recovery`·`ix_refund_recovery`로 `FAILED` 스캔, 백오프 간격 | `A1014` 잔액 부족·`A1016`/`A1017` 한도 초과처럼 **상대방 개입이 필요 없는 실패**를 정산·환불 복구 서비스가 자동 재시도한다. 방식은 위와 같다 — 새 `PREPARED` `ACCOUNT_TRANSFER`(부모 = 실패한 원 작업), 새 기관거래고유번호. 재시도 주체가 없으면 이 실패는 영구히 멈춘다 | AP-ORDER-008, AP-ORDER-004, AP-ORDER-007 |
+| 실패 이체 재시도(플랫폼측 원인) | `ix_settlement_recovery`·`ix_refund_recovery`로 `FAILED` 스캔, 지수 백오프 | `A1014` 잔액 부족·`A1016`/`A1017` 한도 초과처럼 **상대방 개입이 필요 없는 실패**를 정산·환불 복구 서비스가 자동 재시도한다. 방식은 위와 같다 — 새 `PREPARED` `ACCOUNT_TRANSFER`(부모 = 실패한 원 작업), 새 기관거래고유번호. **최대 5회이며 연속 5회 실패로 한도에 도달하면 `settlement`/`refund`를 `REVIEW_REQUIRED`로 에스컬레이션**해 관리자 대사 경로(25·26)로 넘긴다. 무한 재시도를 두지 않기 위한 상한이다 | AP-ORDER-008, AP-ORDER-004, AP-ORDER-007 |
 | 지연 승인 재개 | 주기 스캔 | 직렬화 불변식(AP-PAY-002) 때문에 승인을 미룬 결제를 재개한다. 대상은 `payment.status = 'REQUESTED' AND provider_request_started_at IS NULL`(`ix_payment_recovery`)이며, 같은 결제수단에 `REQUESTED`/`UNKNOWN` 선행 결제가 없어진 건부터 마커를 만들고 승인을 1회 발행한다. 이 트리거가 없으면 지연된 승인은 서버 재시작 전까지 스스로 깨어나지 못한다 | AP-PAY-002, AP-REC-002 |
 | 지연 해지 마무리 | `PAYMENT_PENDING` 결제 확정 직후, `ix_payment_method_revocation` 스캔 | `revocation_requested_at`이 남은 결제수단의 `SUBSCRIPTION_CANCEL`을 수행해 `REVOKED`로 확정 | AP-REG-008 |
 | 판매 정지 만료 | `ix_user_suspension` 스캔 | `sell_suspended_until` 경과 시 `seller_status`를 `ACTIVE`로, `sell_suspended_until`을 NULL로 되돌린다. **매물은 자동 재활성화하지 않는다** | AP-ORDER-006 |
@@ -2155,7 +2156,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 |---|---|---|---|---|---|---|---|
 | 1 `POST /api/payment-methods/automatic` — 2단계 `subscriptionPayment` | `payment_method` | `PAYMENT_METHOD` | `SUBSCRIPTION_REGISTER` | 원 mutation, `parent = NULL` | `PREPARED → STARTED → SUCCEEDED\|FAILED\|UNKNOWN` | AP-REG-008 | SEQ-01(등록 선행조건으로 등장) |
 | 1의 1단계 `createSubscriptionService` | `payment_method` | `PAYMENT_METHOD` | `SUBSCRIPTION_REGISTER` | 자식, `parent = PREPARED 상태의 원 등록 작업`, 자기 행에 새 기관거래고유번호 | `PREPARED → STARTED → SUCCEEDED\|FAILED\|UNKNOWN` | AP-REG-008 | SEQ-01(서비스 생성 단계) |
-| 1의 1단계 유실 복구 | `payment_method` | `PAYMENT_METHOD` | `HISTORY_LOOKUP` | 자식, `parent = 서비스 생성 작업` | `PREPARED → STARTED → SUCCEEDED\|FAILED\|UNKNOWN`, `UNKNOWN → REVIEW_REQUIRED` | AP-REG-008 | SEQ-01(`E4102` + `inquireSubscriptionService`) |
+| 1의 1단계 유실 복구 | `payment_method` | `PAYMENT_METHOD` | `HISTORY_LOOKUP` | 자식, `parent = 서비스 생성 작업` | `PREPARED → STARTED → SUCCEEDED\|FAILED\|UNKNOWN`, `UNKNOWN → REVIEW_REQUIRED` | AP-REG-008 | SEQ-01(`inquireSubscriptionService` 조회 전용) |
 | 1의 2단계 유실 복구 | `payment_method` | `PAYMENT_METHOD` | `HISTORY_LOOKUP` | 자식, `parent = 등록 작업` | `PREPARED → STARTED → SUCCEEDED\|FAILED\|UNKNOWN`, `UNKNOWN → REVIEW_REQUIRED` | AP-REG-008 | SEQ-01(조회 전용 복구 분기) |
 | 3 `PATCH /api/payment-methods/{paymentMethodId}`(카드 교체) | `payment_method` | `PAYMENT_METHOD` | `SUBSCRIPTION_UPDATE` | 원 mutation, `parent = NULL` | 동일 | AP-REG-008 | — |
 | 3의 유실 복구(효과 멱등 재호출, 최대 1회) | `payment_method` | `PAYMENT_METHOD` | `SUBSCRIPTION_UPDATE` | 자식, `parent = 원 교체 작업`, 새 기관거래고유번호, 같은 `subscriptionId`+`cardNo` | `PREPARED → STARTED → SUCCEEDED\|FAILED\|UNKNOWN`, `UNKNOWN → REVIEW_REQUIRED` | AP-REG-008 | — |

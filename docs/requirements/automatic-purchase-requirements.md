@@ -150,7 +150,7 @@ seller_status        = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
   - 원본 에이전트의 종결 상태는 그대로 유지하고, 카드가 `REVOKED`이거나 타인 소유면 생성하지 않는다.
 - **AP-REG-008** 결제수단 등록·수정·해지와 계좌 인증은 외부 호출 전에 financial_operation 시작 마커를 커밋한다. 시작 후에는 제공자 조회·멱등 기능으로만 복구하고 mutation을 반복하지 않는다. 결제수단 해지는 연결된 ACTIVE 에이전트를 PAYMENT_METHOD_INVALID로 종료하고 PAYMENT_PENDING 에이전트는 결제 결과 확정 뒤 해지한다.
   - GETIT은 카드번호 전체와 CVC를 저장하지 않는다. 금융망 정기결제 식별자, 카드사, 마스킹 번호, 별칭만 저장한다.
-  - 등록은 `createSubscriptionService`(고유 서비스명으로 정기결제 서비스 생성, `REC.serviceId` 저장)와 `subscriptionPayment` 두 호출의 복합 작업이다. 1단계 응답 유실은 `E4102`(동일 구독 서비스 존재)와 `inquireSubscriptionService` 목록 조회로 판별하고, 2단계 응답 유실은 재호출 없이 `inquireSubscriptionList`의 고유 서비스명 조회로만 판별한다. 같은 카드를 여러 번 등록하는 것은 허용되며(결제수단마다 별도 서비스·구독) GETIT은 카드번호를 저장하지 않으므로 동일 카드 중복을 탐지하지 않는다. 해지 응답 유실은 원 작업을 `parent_operation_id`로 참조하는 새 `PREPARED` `SUBSCRIPTION_CANCEL` 작업에서 같은 `subscriptionId`로 재호출해 판별한다. `E4037`(이미 해지)이 원 요청 도달을 확인해 주므로 이 재호출은 해지 효과를 중복 적용하지 않으며, 따라서 mutation을 반복하는 것이 아니다.
+  - 등록은 `createSubscriptionService`(고유 서비스명으로 정기결제 서비스 생성, `REC.serviceId` 저장)와 `subscriptionPayment` 두 호출의 복합 작업이다. 1단계 응답 유실은 재호출 없이 `inquireSubscriptionService` 목록의 고유 서비스명 조회로만 판별하고, 2단계 응답 유실도 재호출 없이 `inquireSubscriptionList`의 고유 서비스명 조회로만 판별한다. 같은 카드를 여러 번 등록하는 것은 허용되며(결제수단마다 별도 서비스·구독) GETIT은 카드번호를 저장하지 않으므로 동일 카드 중복을 탐지하지 않는다. 해지 응답 유실은 원 작업을 `parent_operation_id`로 참조하는 새 `PREPARED` `SUBSCRIPTION_CANCEL` 작업에서 같은 `subscriptionId`로 재호출해 판별한다. `E4037`(이미 해지)이 원 요청 도달을 확인해 주므로 이 재호출은 해지 효과를 중복 적용하지 않으며, 따라서 mutation을 반복하는 것이 아니다.
 
 ## 5. 매칭 요구사항
 
@@ -189,7 +189,7 @@ seller_status        = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
 - **AP-PAY-002** 선점 커밋 뒤 provider_request_id와 provider_request_started_at을 별도 커밋한 후 카드 승인 API를 한 번만 호출하며, 마커가 있으면 재시작·재시도는 이력 조회만 수행한다.
   - 마커에는 `provider_request_id`(GETIT 생성 불변 UUID), 승인 호출에 사용할 기관거래고유번호, 시작 시각, 그리고 대사 축인 (구독, 결제일, 금액)의 사전 이력 건수 스냅샷을 함께 커밋한다.
   - 외부 호출은 DB 트랜잭션 밖에서 수행한다. 기관거래고유번호는 모든 요청마다 새로 채번하고 재사용하지 않는다. 조회·복구 작업은 `parent_operation_id`로 원 작업을 참조한다.
-  - 대사 축의 금액 비교에서 **정확히 1원인 이력 항목은 제외한다.** GETIT이 만드는 정기결제 서비스는 `monthlyPrice = 1`(KRW 센티널)·`billingCycle = MONTHLY`·`endDate` 미지정으로 등록하므로 제공자가 자체 일정으로 일으키는 월 정기 청구는 금액이 1원이고, GETIT 승인은 최소 단가 정책상 항상 1원보다 크다. 월 1원의 잔여 청구는 수용된 샌드박스 한계다.
+  - 대사 축의 금액 비교에서 **정확히 1원인 이력 항목은 제외한다.** GETIT이 만드는 정기결제 서비스는 `monthlyPrice = 1`(KRW 센티널)·`billingCycle = MONTHLY`·`endDate` 미지정으로 등록하므로 제공자가 자체 일정으로 일으키는 월 정기 청구는 금액이 1원이고, GETIT 승인은 항상 1원보다 크다 — 단가 1,000원 단위와 `quantity >= 1`에서 나오는 불변식 `payment.total_amount >= 2`(ERD §4.5)가 이 배제 규칙의 근거다. 월 1원의 잔여 청구는 수용된 샌드박스 한계다.
   - 같은 (구독, 결제일, 금액) 축의 승인은 결과 확정 전까지 직렬화한다. 동일 결제수단에 `REQUESTED`나 `UNKNOWN` 결제가 있으면 새 승인 호출을 지연한다. 이 불변식이 없으면 이력 조회로 유실 응답을 판별할 수 없다.
 - **AP-PAY-003** 성공은 payment SUCCEEDED, order PAID, listing SOLD, agent DONE을 원자적으로 기록한다.
 - **AP-PAY-004** 명확한 실패는 payment FAILED, listing AVAILABLE, agent PAYMENT_FAILED로 기록하고 다음 후보를 매칭한다.
@@ -479,12 +479,12 @@ seller_status={ACTIVE,TEMPORARILY_SUSPENDED,PERMANENTLY_SUSPENDED}
 | `settlement` | `UNKNOWN` | §5.5 `REQUESTED → UNKNOWN` | 내부 상태. 노출은 `AWAITING_RESULT` | SEQ-14 | 두 번째 이체 0회 |
 | `settlement` | `SUCCEEDED` | §5.5 `REQUESTED\|UNKNOWN\|REVIEW_REQUIRED → SUCCEEDED` | `SUCCEEDED` + `completedAt` | SEQ-14 | 종결 |
 | `settlement` | `FAILED` | §5.5 `REQUESTED\|UNKNOWN\|REVIEW_REQUIRED → FAILED` | `FAILED` | SEQ-14 | **owner-qualified**. 재시도는 새 `PREPARED` 작업 |
-| `settlement` | `REVIEW_REQUIRED` | §5.5 `UNKNOWN → REVIEW_REQUIRED` | `UNDER_REVIEW` + `operationRef`(ADMIN) | SEQ-14 | 엔드포인트 25가 해소 |
+| `settlement` | `REVIEW_REQUIRED` | §5.5 `UNKNOWN → REVIEW_REQUIRED`, `FAILED → REVIEW_REQUIRED`(자동 재시도 5회 한도 도달) | `UNDER_REVIEW` + `operationRef`(ADMIN) | SEQ-14 | 엔드포인트 25가 해소 |
 | `refund` | `REQUESTED` | §5.6 `(신규) → REQUESTED`, `REQUESTED → REQUESTED`(보류 유지), `FAILED → REQUESTED`(재시도) | `REQUESTED`(+ `awaitingBuyerAccount`) | SEQ-08, SEQ-15 | 계좌 미연결이면 이체 단계에 진입하지 않는다 |
 | `refund` | `UNKNOWN` | §5.6 `REQUESTED → UNKNOWN` | 내부 상태. 노출은 `AWAITING_RESULT` | SEQ-08, SEQ-15 | 두 번째 이체 0회 |
 | `refund` | `SUCCEEDED` | §5.6 `REQUESTED\|UNKNOWN\|REVIEW_REQUIRED → SUCCEEDED` | `SUCCEEDED` + `completedAt` | SEQ-08, SEQ-15 | `payment CANCELLED`와 같은 트랜잭션 |
 | `refund` | `FAILED` | §5.6 `REQUESTED\|UNKNOWN\|REVIEW_REQUIRED → FAILED` | `FAILED` | SEQ-15 | **owner-qualified**. 주문은 `REFUND_PENDING`에 머문다 |
-| `refund` | `REVIEW_REQUIRED` | §5.6 `UNKNOWN → REVIEW_REQUIRED` | `UNDER_REVIEW` + `operationRef`(ADMIN) | SEQ-15 | 엔드포인트 26이 해소 |
+| `refund` | `REVIEW_REQUIRED` | §5.6 `UNKNOWN → REVIEW_REQUIRED`, `FAILED → REVIEW_REQUIRED`(자동 재시도 5회 한도 도달) | `UNDER_REVIEW` + `operationRef`(ADMIN) | SEQ-15 | 엔드포인트 26이 해소 |
 | `financial_operation` | `PREPARED` | §5.8 `(신규) → PREPARED` | 비노출 | SEQ-01, SEQ-04, SEQ-08, SEQ-12, SEQ-14, SEQ-15 | 원 mutation을 발행할 수 있는 유일한 상태 |
 | `financial_operation` | `STARTED` | §5.8 `PREPARED → STARTED` | 비노출 | SEQ-04, SEQ-12, SEQ-14, SEQ-15 | 이후에는 자식 작업 생성만 가능 |
 | `financial_operation` | `UNKNOWN` | §5.8 `STARTED → UNKNOWN` | 비노출 | SEQ-01, SEQ-06, SEQ-12, SEQ-14 | 조회 전용 복구만 |

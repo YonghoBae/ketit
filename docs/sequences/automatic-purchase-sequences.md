@@ -92,9 +92,9 @@ sequenceDiagram
         alt 명확한 성공
             FIN-->>PM: REC.serviceId
         else 응답 유실
-            FIN--xPM: 타임아웃. E4102 동일 서비스 존재 또는 inquireSubscriptionService 목록에서 고유 serviceName 으로 serviceId 복구
+            FIN--xPM: 타임아웃. 재호출 0회. inquireSubscriptionService 목록에 고유 serviceName 이 있는지로 도달 여부와 serviceId 를 함께 확정한다
         end
-        Note over PM,FIN: 서비스 생성은 결제·이체를 만들지 않으므로 재호출에 금전 효과가 없다
+        Note over PM,FIN: 복구는 조회 전용이다. 목록에 없으면 미도달이므로 새 PREPARED 작업으로 1단계를 다시 수행한다
     end
     rect rgb(226, 240, 255)
         Note over PM,DB: TX2-b serviceId 저장과 원 등록 작업 PREPARED → STARTED. 이 커밋 직후에만 구독 등록을 발행한다
