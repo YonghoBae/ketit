@@ -386,7 +386,7 @@ Task 1–5 산출물의 교차 정합 결과다. 각 `AP-*` 요구사항은 아�
 | TRACE-AP-REG-005 | `agent.status`의 종결·`PAYMENT_PENDING` 행에서 나가는 사용자 전이 부재(§5.2), `payment_method.revocation_requested_at` | 10, 11, 12 DELETE, 8, 9(조회만), 4 결제수단 해지의 지연 | SEQ-11, SEQ-12 | §10.1 AC-AP-REG-005 |
 | TRACE-AP-REG-006 | 일시정지 상태가 `agent.status` 집합에 없음(요구사항 §3), 재생성은 새 행(§5.2 마지막 문단) | 11, 12, 13. 자동 연장·자동 재생성 내부 트리거 없음 | SEQ-05, SEQ-11 | §10.1 AC-AP-REG-006 |
 | TRACE-AP-REG-007 | 새 `agent` 행(새 `id`·`created_at`·`version = 0`), 원본 종결 상태 불변, `payment_method` 선택 가능 불변식 | 13 recreate | SEQ-05 | §10.1 AC-AP-REG-007 |
-| TRACE-AP-REG-008 | `payment_method`(`status`, `subscription_id`, `subscription_service_name`, `revocation_requested_at`) + `financial_operation`(`PAYMENT_METHOD`/`LINKED_ACCOUNT` 소유의 `SUBSCRIPTION_REGISTER`·`SUBSCRIPTION_UPDATE`·`SUBSCRIPTION_CANCEL`·`ACCOUNT_AUTH_OPEN`·`ACCOUNT_AUTH_CHECK`·`HISTORY_LOOKUP`, `parent_operation_id`, `provider_request_id`, `institution_tx_id`, `request_started_at`), `ix_agent_payment_method`, `ix_payment_method_revocation`, §5.2·§5.7·§5.8 | 1 등록, 3 카드 교체, 4 해지, 5 계좌 연결, 6 1원 인증 / 내부: 지연 해지 마무리 | SEQ-01(PREPARED → STARTED와 조회 전용 복구), SEQ-12(해지 마커와 효과 멱등 재호출), SEQ-14(계좌 인증 마커) | §10.1 AC-AP-REG-008 |
+| TRACE-AP-REG-008 | `payment_method`(`status`, `subscription_id`, `subscription_service_name`, `revocation_requested_at`) + `financial_operation`(`PAYMENT_METHOD`/`LINKED_ACCOUNT` 소유의 `SUBSCRIPTION_REGISTER`·`SUBSCRIPTION_UPDATE`·`SUBSCRIPTION_CANCEL`·`ACCOUNT_AUTH_OPEN`·`ACCOUNT_AUTH_CHECK`·`HISTORY_LOOKUP`, `parent_operation_id`, `provider_request_id`, `institution_tx_id`, `request_started_at`), `ix_agent_payment_method`, `ix_payment_method_revocation`, §5.2·§5.7·§5.8 | 1 등록, 2 목록 조회, 3 카드 교체, 4 해지, 5 계좌 연결, 6 1원 인증 / 내부: 지연 해지 마무리 | SEQ-01(PREPARED → STARTED와 조회 전용 복구), SEQ-12(해지 마커와 효과 멱등 재호출), SEQ-14(계좌 인증 마커) | §10.1 AC-AP-REG-008 |
 | TRACE-AP-MATCH-001 | `ix_agent_candidate`, `ix_listing_recovery`, `ix_listing_reservation`, `ix_dutch_started`, §5.1 `AVAILABLE → PAYMENT_PENDING` | 7, 10, 11, 13, 15 / 내부: 더치 틱, AVAILABLE 복구 스캔, 예약 만료 처리 | SEQ-01, SEQ-02, SEQ-03 | §10.2 AC-AP-MATCH-001 |
 | TRACE-AP-MATCH-002 | `ix_agent_candidate (status, performance_id, session_id, quantity, max_unit_price, created_at, id)` | 내부: 매물 등록·수정 트리거 매칭 | SEQ-02, SEQ-05 | §10.2 AC-AP-MATCH-002 |
 | TRACE-AP-MATCH-003 | `ix_listing_recovery (status, created_at, id)` + `ix_agent_candidate` 재적용 | 7, 10, 11, 13 / 내부: 복구 스캔 | SEQ-01, SEQ-03 | §10.2 AC-AP-MATCH-003 |
@@ -406,7 +406,7 @@ Task 1–5 산출물의 교차 정합 결과다. 각 `AP-*` 요구사항은 아�
 | TRACE-AP-PAY-008 | `refund`(`order_id` NULL, `payment_id` non-null, `cause = APPROVAL_COMPENSATION`, 마커 3종), `ux_refund_payment`, §4.5 보상 환불 불변식 + `financial_operation`(`REFUND`/`ACCOUNT_TRANSFER`) | 5, 6(보상 환불 수취 계좌), 26 대사 / 내부: 승인 후 확정 실패 복구 | SEQ-08(확정 재시도 → 보상 이체 마커 `PREPARED → STARTED` → 조회 전용 복구) | §10.3 AC-AP-PAY-008 |
 | TRACE-AP-PAY-009 | `ux_payment_institution_tx`, `ux_payment_provider_request`, `ux_payment_agent`, `ux_order_payment`, `ux_order_listing`, `ux_order_agent`, `ux_idempotency_scope`, `idempotency_record` 전체 | 7, 13, 14, 15 / 내부: 멱등 레코드 정리 | SEQ-09, SEQ-10 | §10.3 AC-AP-PAY-009 |
 | TRACE-AP-PAY-010 | `payment.payment_method_id`(자동구매) vs `provider_transaction_id`(일반 카드 결제)의 구분, 공통 `` `order` `` 합류 + `financial_operation`의 같은 `CARD_AUTHORIZE` 타입 | 14, 15 / 내부: 자동구매 승인 | SEQ-04(정기결제 즉시 결제), SEQ-09(일반 카드 결제) | §10.3 AC-AP-PAY-010 |
-| TRACE-AP-REC-001 | `payment`·`settlement`·`refund`의 `REVIEW_REQUIRED → SUCCEEDED|FAILED` 전이(관리자 전용 상태 없음) + `financial_operation` `REVIEW_REQUIRED → SUCCEEDED|FAILED`와 근거 `HISTORY_LOOKUP` 자식 | 18, 19, 25, 26 | SEQ-07(결제), SEQ-14(정산), SEQ-15(환불) | §10.3 AC-AP-REC-001 |
+| TRACE-AP-REC-001 | `payment`·`settlement`·`refund`의 `REVIEW_REQUIRED → SUCCEEDED\|FAILED` 전이(관리자 전용 상태 없음) + `financial_operation` `REVIEW_REQUIRED → SUCCEEDED\|FAILED`와 근거 `HISTORY_LOOKUP` 자식 | 18, 19, 25, 26 | SEQ-07(결제), SEQ-14(정산), SEQ-15(환불) | §10.3 AC-AP-REC-001 |
 | TRACE-AP-REC-002 | `payment.provider_request_started_at`·`institution_tx_id`·`history_count_snapshot`, `ix_payment_recovery` + `financial_operation.request_started_at`(non-null이면 mutation 재전송 금지)과 `HISTORY_LOOKUP` 자식 | 내부: 서버 재시작 복구 | SEQ-03, SEQ-08, SEQ-14(마커 이후 조회 전용 복구) | §10.3 AC-AP-REC-002 |
 | TRACE-AP-REC-003 | `agent.status`·`expires_at`, `ix_agent_expiry (status, expires_at)`, §5.2 `ACTIVE → EXPIRED`(`PAYMENT_PENDING` 제외) | 내부: 에이전트 만료 | SEQ-11 | §10.3 AC-AP-REC-003 |
 | TRACE-AP-NOTIFY-001 | `notification`(결과 트랜잭션 안 INSERT), `ix_notification_user` | 1, 4, 6, 20, 21, 22, 23, 24 / 내부: 커밋 이후 알림 | SEQ-04, SEQ-13 | §10.4 AC-AP-NOTIFY-001 |
@@ -418,7 +418,7 @@ Task 1–5 산출물의 교차 정합 결과다. 각 `AP-*` 요구사항은 아�
 | TRACE-AP-ORDER-004 | `settlement`(`linked_account_id`, `amount`, `provider_request_id`, `institution_tx_id`, `provider_request_started_at`), `linked_account.verified_at`, `ix_settlement_recovery`, `ux_settlement_provider_request`, `ux_settlement_institution` + `financial_operation`(`SETTLEMENT`/`ACCOUNT_TRANSFER`, `HISTORY_LOOKUP` 자식) | 5, 6, 21, 25 / 내부: 정산 이체 실행·복구, 보류 이체 해소 | SEQ-14(마커 `PREPARED → STARTED` → 이체 1회 → 조회 전용 복구) | §10.5 AC-AP-ORDER-004 |
 | TRACE-AP-ORDER-005 | `` `order` `` `PAID → REFUND_PENDING`(§5.4), `refund (신규) → REQUESTED`(`cause = SELLER_CANCEL`), `ux_refund_payment` | 22 cancel | SEQ-15 | §10.5 AC-AP-ORDER-005 |
 | TRACE-AP-ORDER-006 | `dispute`(`resolution`, `resolved_by`), `seller_violation`(`sequence_no`, `ux_seller_violation_dispute`, `ux_seller_violation_sequence`), `user.seller_status`·`sell_suspended_until`, `ix_user_suspension`, `listing SUSPENDED_BY_POLICY`, §5.9 | 23 분쟁 제기, 24 판정 / 내부: 판매 정지 만료 | SEQ-15 | §10.5 AC-AP-ORDER-006 |
-| TRACE-AP-ORDER-007 | `refund.cause`로 갈리는 `` `order` `` `REFUND_PENDING → CANCELLED|REFUNDED`, `payment SUCCEEDED → CANCELLED`, `refund.linked_account_id`, `ux_refund_order`, `ux_refund_payment` + `financial_operation`(`REFUND`/`ACCOUNT_TRANSFER`) | 5, 6, 17, 22, 24, 26 / 내부: 환불 이체 실행·복구, 보류 이체 해소 | SEQ-15(마커 → 이체 1회 → 조회 전용 복구), SEQ-08(보상 환불) | §10.5 AC-AP-ORDER-007 |
+| TRACE-AP-ORDER-007 | `refund.cause`로 갈리는 `` `order` `` `REFUND_PENDING → CANCELLED\|REFUNDED`, `payment SUCCEEDED → CANCELLED`, `refund.linked_account_id`, `ux_refund_order`, `ux_refund_payment` + `financial_operation`(`REFUND`/`ACCOUNT_TRANSFER`) | 5, 6, 17, 22, 24, 26 / 내부: 환불 이체 실행·복구, 보류 이체 해소 | SEQ-15(마커 → 이체 1회 → 조회 전용 복구), SEQ-08(보상 환불) | §10.5 AC-AP-ORDER-007 |
 | TRACE-AP-ORDER-008 | `settlement`·`refund`의 마커 3종과 유니크 제약, §3.12 마커 갱신 규칙 + `financial_operation`(`ACCOUNT_TRANSFER` 원 작업, `HISTORY_LOOKUP` 자식, `FAILED` 재시도용 새 `PREPARED` 작업, `parent_operation_id`), `ix_settlement_recovery`, `ix_refund_recovery`, `ix_fin_op_status` | 21, 22, 24, 25, 26 / 내부: 정산·환불 복구, 실패 이체 재시도 | SEQ-14(정산 `PREPARED`/`STARTED`/복구), SEQ-15(환불 `PREPARED`/`STARTED`/복구) | §10.5 AC-AP-ORDER-008 |
 | TRACE-AP-TEST-001 | 검증 대상 제약: `ux_order_listing`, `ux_payment_agent`, `ux_order_agent`, `ux_payment_institution_tx`와 `listing` 행 잠금·조건부 `agent` 갱신의 동시성 효과 | 내부: 매칭 선점 경로 전체(Testcontainers MySQL) | SEQ-09, SEQ-10 | §10.6 AC-AP-TEST-001 |
 | TRACE-AP-TEST-002 | 검증 대상 컬럼: `payment.status`·`unknown_since`·`history_count_snapshot` + `financial_operation.status`의 여섯 시나리오별 최종값 | 내부: 계약 테스트 더블(제공자 대체) | SEQ-04, SEQ-05, SEQ-06, SEQ-07 | §10.6 AC-AP-TEST-002 |
@@ -445,11 +445,11 @@ seller_status={ACTIVE,TEMPORARILY_SUSPENDED,PERMANENTLY_SUSPENDED}
 
 | 소유자 | 상태 | ERD 전이표 | API 노출(§1.13) | 시퀀스 | 확인 메모 |
 |---|---|---|---|---|---|
-| `payment_method` | `ACTIVE` | §5.7 `(신규) → ACTIVE`, `ACTIVE → ACTIVE` | `ACTIVE` / `revocation: NONE|DEFERRED` | SEQ-01, SEQ-12 | 선택 가능 조건은 `ACTIVE AND subscription_id IS NOT NULL AND revocation = NONE` |
+| `payment_method` | `ACTIVE` | §5.7 `(신규) → ACTIVE`, `ACTIVE → ACTIVE` | `ACTIVE` / `revocation: NONE\|DEFERRED` | SEQ-01, SEQ-12 | 선택 가능 조건은 `ACTIVE AND subscription_id IS NOT NULL AND revocation = NONE` |
 | `payment_method` | `REVOKED` | §5.7 `ACTIVE → REVOKED`(해지·등록 실패) | `REVOKED` / `revocation: COMPLETED` | SEQ-12 | 나가는 전이 없음. 재등록은 새 행 |
 | `listing` | `AVAILABLE` | §5.1 신규·`RESERVED`·`PAYMENT_PENDING`·`SUSPENDED_BY_POLICY`에서 진입 | `AVAILABLE` | SEQ-02, SEQ-03, SEQ-05 | 매칭 후보의 유일한 진입 상태 |
-| `listing` | `RESERVED` | §5.1 `AVAILABLE → RESERVED`(가격제안 수락) | `RESERVED` | SEQ-15(예약 만료는 SEQ-03 트리거) | 자동구매는 이 상태를 소비만 한다(공유 경계) |
-| `listing` | `PAYMENT_PENDING` | §5.1 `AVAILABLE|RESERVED → PAYMENT_PENDING` | `PAYMENT_PENDING`, 허용 행동 없음 | SEQ-02, SEQ-04, SEQ-06, SEQ-07, SEQ-09 | `payment`가 `UNKNOWN`·`REVIEW_REQUIRED`인 동안 머문다(전이의 부재) |
+| `listing` | `RESERVED` | §5.1 `AVAILABLE → RESERVED`(가격제안 수락) | `RESERVED` | — | 자동구매는 이 상태를 소비만 한다(공유 경계). 예약 진입·만료를 그리는 다이어그램은 없다 |
+| `listing` | `PAYMENT_PENDING` | §5.1 `AVAILABLE\|RESERVED → PAYMENT_PENDING` | `PAYMENT_PENDING`, 허용 행동 없음 | SEQ-02, SEQ-04, SEQ-06, SEQ-07, SEQ-09 | `payment`가 `UNKNOWN`·`REVIEW_REQUIRED`인 동안 머문다(전이의 부재) |
 | `listing` | `SUSPENDED_BY_POLICY` | §5.1 `AVAILABLE → SUSPENDED_BY_POLICY`(제재) | `SUSPENDED_BY_POLICY` | SEQ-15 | 판매자 수동 재활성화만 나가는 전이 |
 | `listing` | `SOLD` | §5.1 `PAYMENT_PENDING → SOLD` | `SOLD`, 허용 행동 없음 | SEQ-04, SEQ-06, SEQ-07, SEQ-09 | 종결 |
 | `agent` | `ACTIVE` | §5.2 `(신규) → ACTIVE`, `ACTIVE → ACTIVE` | `ACTIVE`, 행동 `PATCH`·`EXTEND`·`CANCEL` | SEQ-01, SEQ-02 | 등록 응답의 미체결 값 |
@@ -457,40 +457,40 @@ seller_status={ACTIVE,TEMPORARILY_SUSPENDED,PERMANENTLY_SUSPENDED}
 | `agent` | `DONE` | §5.2 `PAYMENT_PENDING → DONE` | `DONE` + `orderId` | SEQ-04, SEQ-06, SEQ-07 | 종결 |
 | `agent` | `PAYMENT_FAILED` | §5.2 `PAYMENT_PENDING → PAYMENT_FAILED` | `PAYMENT_FAILED` + `payment.state = FAILED`, 행동 `RECREATE` | SEQ-05, SEQ-07 | `payment` 소유의 `FAILED`와 다른 토큰이다 |
 | `agent` | `PAYMENT_METHOD_INVALID` | §5.2 `ACTIVE → PAYMENT_METHOD_INVALID`(해지 요청 수락 시점) | `PAYMENT_METHOD_INVALID`, 행동 `RECREATE`(다른 카드) | SEQ-12 | 제공자 해지 확정 이전에 전이한다 |
-| `agent` | `CANCELLED` | §5.2 `ACTIVE → CANCELLED`(구매자) | `CANCELLED`, 행동 `RECREATE` | SEQ-11(대조: 종결 상태 전이 없음) | `payment`·`` `order` `` 소유의 `CANCELLED`와 다른 토큰이다 |
+| `agent` | `CANCELLED` | §5.2 `ACTIVE → CANCELLED`(구매자) | `CANCELLED`, 행동 `RECREATE` | — | 사용자 취소를 그리는 다이어그램은 없다(SEQ-11은 `EXPIRED`만 그린다). `payment`·`` `order` `` 소유의 `CANCELLED`와 다른 토큰이다 |
 | `agent` | `EXPIRED` | §5.2 `ACTIVE → EXPIRED`(만료 스케줄러) | `EXPIRED`, 행동 `RECREATE` | SEQ-11 | `PAYMENT_PENDING`은 만료시키지 않는다 |
 | `payment` | `REQUESTED` | §5.3 `(신규) → REQUESTED` | 내부 상태. 노출은 `AWAITING_RESULT` | SEQ-01, SEQ-02, SEQ-04 | `settlement`·`refund` 소유의 `REQUESTED`와 다른 토큰이다 |
 | `payment` | `UNKNOWN` | §5.3 `REQUESTED → UNKNOWN` | 내부 상태. 노출은 `AWAITING_RESULT` | SEQ-06 | 자동구매만 폴링. 수동·제안은 같은 트랜잭션에서 `REVIEW_REQUIRED` |
-| `payment` | `SUCCEEDED` | §5.3 `REQUESTED|UNKNOWN|REVIEW_REQUIRED → SUCCEEDED` | `PAID` | SEQ-04, SEQ-06, SEQ-07 | 노출 이름이 내부 이름과 다르다 |
-| `payment` | `FAILED` | §5.3 `REQUESTED|UNKNOWN|REVIEW_REQUIRED → FAILED` | `FAILED` | SEQ-05, SEQ-07 | **owner-qualified**. `agent.PAYMENT_FAILED`와 혼동 금지 |
+| `payment` | `SUCCEEDED` | §5.3 `REQUESTED\|UNKNOWN\|REVIEW_REQUIRED → SUCCEEDED` | `PAID` | SEQ-04, SEQ-06, SEQ-07 | 노출 이름이 내부 이름과 다르다 |
+| `payment` | `FAILED` | §5.3 `REQUESTED\|UNKNOWN\|REVIEW_REQUIRED → FAILED` | `FAILED` | SEQ-05, SEQ-07 | **owner-qualified**. `agent.PAYMENT_FAILED`와 혼동 금지 |
 | `payment` | `REVIEW_REQUIRED` | §5.3 `UNKNOWN → REVIEW_REQUIRED` | `UNDER_REVIEW` | SEQ-07 | `listing`·`agent`는 `PAYMENT_PENDING` 유지 |
 | `payment` | `CANCELLED` | §5.3 `SUCCEEDED → CANCELLED`(환불 상쇄) | `OFFSET_BY_REFUND` | SEQ-08, SEQ-15 | 카드 거래 취소가 아니다 |
 | `order` | `PAID` | §5.4 `(신규) → PAID` | `PAID` | SEQ-04, SEQ-06, SEQ-07, SEQ-09 | 에스크로 시작 |
 | `order` | `TICKET_SENT` | §5.4 `PAID → TICKET_SENT` | `TICKET_SENT` | SEQ-14(자동확정 대상에 포함) | 이행 표시일 뿐 구매확정이 아니다 |
-| `order` | `CONFIRMED` | §5.4 `PAID|TICKET_SENT|DISPUTED → CONFIRMED` | `CONFIRMED` + `settlement.state` | SEQ-14 | `settlement REQUESTED`와 원자적 |
+| `order` | `CONFIRMED` | §5.4 `PAID\|TICKET_SENT\|DISPUTED → CONFIRMED` | `CONFIRMED` + `settlement.state` | SEQ-14 | `settlement REQUESTED`와 원자적 |
 | `order` | `REFUND_PENDING` | §5.4 `PAID → REFUND_PENDING`, `DISPUTED → REFUND_PENDING` | `REFUND_PENDING` + `refund.state` | SEQ-15 | `refund REQUESTED`와 원자적 |
 | `order` | `CANCELLED` | §5.4 `REFUND_PENDING → CANCELLED`(`cause = SELLER_CANCEL`) | `CANCELLED` + `refund.state` | SEQ-15 | **owner-qualified**. `agent.CANCELLED`·`payment.CANCELLED`와 다른 토큰 |
-| `order` | `DISPUTED` | §5.4 `PAID|TICKET_SENT → DISPUTED` | `DISPUTED` + `dispute` 요약 | SEQ-15 | 자동확정과 정산을 중단 |
+| `order` | `DISPUTED` | §5.4 `PAID\|TICKET_SENT → DISPUTED` | `DISPUTED` + `dispute` 요약 | SEQ-15 | 자동확정과 정산을 중단 |
 | `order` | `REFUNDED` | §5.4 `REFUND_PENDING → REFUNDED`(`cause = DISPUTE_BUYER_WON`) | `REFUNDED` + `refund.state` | SEQ-15 | 종결 |
 | `settlement` | `REQUESTED` | §5.5 `(신규) → REQUESTED`, `FAILED → REQUESTED`(새 작업) | `REQUESTED`(+ `awaitingSellerAccount`) | SEQ-14 | 인증 계좌가 없으면 이 상태로 보류 |
 | `settlement` | `UNKNOWN` | §5.5 `REQUESTED → UNKNOWN` | 내부 상태. 노출은 `AWAITING_RESULT` | SEQ-14 | 두 번째 이체 0회 |
-| `settlement` | `SUCCEEDED` | §5.5 `REQUESTED|UNKNOWN|REVIEW_REQUIRED → SUCCEEDED` | `SUCCEEDED` + `completedAt` | SEQ-14 | 종결 |
-| `settlement` | `FAILED` | §5.5 `REQUESTED|UNKNOWN|REVIEW_REQUIRED → FAILED` | `FAILED` | SEQ-14 | **owner-qualified**. 재시도는 새 `PREPARED` 작업 |
+| `settlement` | `SUCCEEDED` | §5.5 `REQUESTED\|UNKNOWN\|REVIEW_REQUIRED → SUCCEEDED` | `SUCCEEDED` + `completedAt` | SEQ-14 | 종결 |
+| `settlement` | `FAILED` | §5.5 `REQUESTED\|UNKNOWN\|REVIEW_REQUIRED → FAILED` | `FAILED` | SEQ-14 | **owner-qualified**. 재시도는 새 `PREPARED` 작업 |
 | `settlement` | `REVIEW_REQUIRED` | §5.5 `UNKNOWN → REVIEW_REQUIRED` | `UNDER_REVIEW` + `operationRef`(ADMIN) | SEQ-14 | 엔드포인트 25가 해소 |
 | `refund` | `REQUESTED` | §5.6 `(신규) → REQUESTED`, `REQUESTED → REQUESTED`(보류 유지) | `REQUESTED`(+ `awaitingBuyerAccount`) | SEQ-08, SEQ-15 | 계좌 미연결이면 이체 단계에 진입하지 않는다 |
 | `refund` | `UNKNOWN` | §5.6 `REQUESTED → UNKNOWN` | 내부 상태. 노출은 `AWAITING_RESULT` | SEQ-08, SEQ-15 | 두 번째 이체 0회 |
-| `refund` | `SUCCEEDED` | §5.6 `REQUESTED|UNKNOWN|REVIEW_REQUIRED → SUCCEEDED` | `SUCCEEDED` + `completedAt` | SEQ-08, SEQ-15 | `payment CANCELLED`와 같은 트랜잭션 |
-| `refund` | `FAILED` | §5.6 `REQUESTED|UNKNOWN|REVIEW_REQUIRED → FAILED` | `FAILED` | SEQ-15 | **owner-qualified**. 주문은 `REFUND_PENDING`에 머문다 |
+| `refund` | `SUCCEEDED` | §5.6 `REQUESTED\|UNKNOWN\|REVIEW_REQUIRED → SUCCEEDED` | `SUCCEEDED` + `completedAt` | SEQ-08, SEQ-15 | `payment CANCELLED`와 같은 트랜잭션 |
+| `refund` | `FAILED` | §5.6 `REQUESTED\|UNKNOWN\|REVIEW_REQUIRED → FAILED` | `FAILED` | SEQ-15 | **owner-qualified**. 주문은 `REFUND_PENDING`에 머문다 |
 | `refund` | `REVIEW_REQUIRED` | §5.6 `UNKNOWN → REVIEW_REQUIRED` | `UNDER_REVIEW` + `operationRef`(ADMIN) | SEQ-15 | 엔드포인트 26이 해소 |
 | `financial_operation` | `PREPARED` | §5.8 `(신규) → PREPARED` | 비노출 | SEQ-01, SEQ-04, SEQ-08, SEQ-12, SEQ-14, SEQ-15 | 원 mutation을 발행할 수 있는 유일한 상태 |
 | `financial_operation` | `STARTED` | §5.8 `PREPARED → STARTED` | 비노출 | SEQ-04, SEQ-12, SEQ-14, SEQ-15 | 이후에는 자식 작업 생성만 가능 |
 | `financial_operation` | `UNKNOWN` | §5.8 `STARTED → UNKNOWN` | 비노출 | SEQ-01, SEQ-06, SEQ-12, SEQ-14 | 조회 전용 복구만 |
-| `financial_operation` | `SUCCEEDED` | §5.8 `STARTED|UNKNOWN|REVIEW_REQUIRED → SUCCEEDED` | `SUCCEEDED`(ADMIN) | SEQ-04, SEQ-12 | — |
-| `financial_operation` | `FAILED` | §5.8 `STARTED|UNKNOWN|REVIEW_REQUIRED → FAILED` | `FAILED`(ADMIN) | SEQ-05, SEQ-14 | **owner-qualified**. 원 실패 작업은 재전송 0회 |
+| `financial_operation` | `SUCCEEDED` | §5.8 `STARTED\|UNKNOWN\|REVIEW_REQUIRED → SUCCEEDED` | `SUCCEEDED`(ADMIN) | SEQ-04, SEQ-12 | — |
+| `financial_operation` | `FAILED` | §5.8 `STARTED\|UNKNOWN\|REVIEW_REQUIRED → FAILED` | `FAILED`(ADMIN) | SEQ-05, SEQ-14 | **owner-qualified**. 원 실패 작업은 재전송 0회 |
 | `financial_operation` | `REVIEW_REQUIRED` | §5.8 `UNKNOWN → REVIEW_REQUIRED` | `UNDER_REVIEW`(ADMIN) + `operationRef` | SEQ-07 | 관리자만 해소 |
 | `seller_status` | `ACTIVE` | §5.9 `TEMPORARILY_SUSPENDED → ACTIVE`(정지 만료) | `ACTIVE` | SEQ-15 | 매물은 자동 재활성화하지 않는다 |
-| `seller_status` | `TEMPORARILY_SUSPENDED` | §5.9 `ACTIVE|TEMPORARILY_SUSPENDED → TEMPORARILY_SUSPENDED` | `TEMPORARILY_SUSPENDED` + `sellSuspendedUntil`(본인) | SEQ-15 | `sell_suspended_until`은 이 상태에서만 non-null |
-| `seller_status` | `PERMANENTLY_SUSPENDED` | §5.9 `ACTIVE|TEMPORARILY_SUSPENDED → PERMANENTLY_SUSPENDED` | `PERMANENTLY_SUSPENDED` | SEQ-15 | 나가는 전이 없음 |
+| `seller_status` | `TEMPORARILY_SUSPENDED` | §5.9 `ACTIVE\|TEMPORARILY_SUSPENDED → TEMPORARILY_SUSPENDED` | `TEMPORARILY_SUSPENDED` + `sellSuspendedUntil`(본인) | SEQ-15 | `sell_suspended_until`은 이 상태에서만 non-null |
+| `seller_status` | `PERMANENTLY_SUSPENDED` | §5.9 `ACTIVE\|TEMPORARILY_SUSPENDED → PERMANENTLY_SUSPENDED` | `PERMANENTLY_SUSPENDED` | SEQ-15 | 나가는 전이 없음 |
 
 **동음이의 토큰 확인.** 소유자 없이 쓰면 충돌하는 이름은 다음 넷이며, 위 표에서 모두 소유자 한정 토큰으로 확인했다.
 
