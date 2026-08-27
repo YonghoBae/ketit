@@ -1,4 +1,8 @@
+import { Link } from 'react-router'
 import { won, type Agent } from '../../data/mockData'
+
+const cardAction =
+  'flex min-h-[44px] flex-1 items-center justify-center rounded-sm px-3 text-sm font-bold transition-colors'
 
 const payModeLabel = {
   AUTO_PAY: '자동 결제 (AUTO_PAY)',
@@ -9,7 +13,8 @@ export default function AgentCard({ agent }: { agent: Agent }) {
   const active = agent.status === 'ACTIVE'
 
   return (
-    <article className="flex gap-4 rounded-md bg-surface p-4 shadow-sm">
+    <article className="flex flex-col gap-3 rounded-md bg-surface p-4 shadow-sm">
+      <div className="flex gap-4">
       <img
         src={agent.poster}
         alt=""
@@ -43,6 +48,15 @@ export default function AgentCard({ agent }: { agent: Agent }) {
             <dd className="font-semibold text-ink">{agent.lastSeen}</dd>
           </div>
         </dl>
+      </div>
+      </div>
+      <div className="flex gap-2">
+        <Link to="/my" className={`${cardAction} bg-green-deep text-surface hover:bg-green`}>
+          진행 상태 보기
+        </Link>
+        <Link to="/agents/new" className={`${cardAction} bg-soft text-ink hover:bg-line`}>
+          조건 수정
+        </Link>
       </div>
     </article>
   )

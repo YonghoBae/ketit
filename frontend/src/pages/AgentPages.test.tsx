@@ -15,6 +15,14 @@ function renderAt(path: string) {
   )
 }
 
+/** 폼을 유효한 상태로 채운다 (검토 단계로 넘어갈 수 있는 최소 입력). */
+async function fillValidForm(user: ReturnType<typeof userEvent.setup>) {
+  await user.type(screen.getByLabelText('공연명 (KOPIS 연동)'), '뮤지컬 데스노트')
+  await user.clear(screen.getByLabelText('최대 희망 단가 (1매당 상한선)'))
+  await user.type(screen.getByLabelText('최대 희망 단가 (1매당 상한선)'), '165000')
+  await user.click(screen.getByRole('button', { name: '2매' }))
+}
+
 describe('AgentListPage', () => {
   it('lists the seeded conditions with their state and pay mode', () => {
     renderAt('/agents')
@@ -26,12 +34,26 @@ describe('AgentListPage', () => {
     expect(screen.getByText('일시정지')).toBeInTheDocument()
   })
 
-  it('links to the creation form', () => {
+  it('offers both entry CTAs, the conversational one pointing at the chat stub', () => {
     renderAt('/agents')
     expect(screen.getByRole('link', { name: '조건 직접 입력' })).toHaveAttribute(
       'href',
       '/agents/new',
     )
+    expect(screen.getByRole('link', { name: '대화로 조건 설정' })).toHaveAttribute(
+      'href',
+      '/chat',
+    )
+  })
+
+  it('gives every card both actions, linked to the stub routes', () => {
+    renderAt('/agents')
+    const progress = screen.getAllByRole('link', { name: '진행 상태 보기' })
+    const edit = screen.getAllByRole('link', { name: '조건 수정' })
+    expect(progress).toHaveLength(2)
+    expect(edit).toHaveLength(2)
+    expect(progress[0]).toHaveAttribute('href', '/my')
+    expect(edit[0]).toHaveAttribute('href', '/agents/new')
   })
 })
 
@@ -39,7 +61,7 @@ describe('AgentCreatePage', () => {
   it('rejects an empty performance title', async () => {
     const user = userEvent.setup()
     renderAt('/agents/new')
-    await user.click(screen.getByRole('button', { name: '조건 등록하기' }))
+    await user.click(screen.getByRole('button', { name: '구매 조건 검토하기' }))
     expect(screen.getByText('공연명을 입력해주세요.')).toBeInTheDocument()
     expect(
       screen.getByRole('heading', { level: 1, name: '예약구매 조건 설정' }),
@@ -61,18 +83,86 @@ describe('AgentCreatePage', () => {
     await user.type(screen.getByLabelText('공연명 (KOPIS 연동)'), '뮤지컬 데스노트')
     await user.clear(screen.getByLabelText('최대 희망 단가 (1매당 상한선)'))
     await user.type(screen.getByLabelText('최대 희망 단가 (1매당 상한선)'), '0')
-    await user.click(screen.getByRole('button', { name: '조건 등록하기' }))
+    await user.click(screen.getByRole('button', { name: '구매 조건 검토하기' }))
     expect(screen.getByText('상한가를 1원 이상으로 입력해주세요.')).toBeInTheDocument()
   })
 
-  it('adds the condition and returns to the list', async () => {
+  it('exposes every restored field as an accessible control', () => {
+    renderAt('/agents/new')
+    for (const group of [
+      '희망 회차 (복수 선택 가능)',
+      '구매 수량',
+      '좌석 형태',
+      '좌석 등급',
+      '최소 판매자 신뢰점수 (trust_score)',
+      '예약구매 만료 조건',
+    ]) {
+      expect(screen.getByRole('group', { name: group })).toBeInTheDocument()
+    }
+    // 활성 상태는 색이 아니라 aria-pressed 로도 노출된다.
+    expect(screen.getByRole('button', { name: '1매' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '3매' })).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('toggles multiple 희망 회차 chips', async () => {
     const user = userEvent.setup()
     renderAt('/agents/new')
-    await user.type(screen.getByLabelText('공연명 (KOPIS 연동)'), '뮤지컬 데스노트')
-    await user.clear(screen.getByLabelText('최대 희망 단가 (1매당 상한선)'))
-    await user.type(screen.getByLabelText('최대 희망 단가 (1매당 상한선)'), '165000')
-    await user.selectOptions(screen.getByLabelText('구매 수량'), '2매')
-    await user.click(screen.getByRole('button', { name: '조건 등록하기' }))
+    const second = screen.getByRole('button', { name: '8/27(수) 19:30' })
+    await user.click(second)
+    expect(second).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '8/25(월) 19:30' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await user.click(second)
+    expect(second).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('enables 연석 보증 only for 지정석 with 2매 이상', async () => {
+    const user = userEvent.setup()
+    renderAt('/agents/new')
+    const adjacent = () => screen.getByRole('checkbox')
+    expect(adjacent()).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: '2매' }))
+    expect(adjacent()).toBeEnabled()
+    expect(adjacent()).toBeChecked()
+    await user.click(screen.getByRole('button', { name: '스탠딩 (STANDING)' }))
+    expect(adjacent()).toBeDisabled()
+    expect(adjacent()).not.toBeChecked()
+  })
+
+  it('does not register the agent on the first submit — only after the review confirm', async () => {
+    const user = userEvent.setup()
+    renderAt('/agents/new')
+    await fillValidForm(user)
+    await user.click(screen.getByRole('button', { name: '구매 조건 검토하기' }))
+
+    // 검토 단계에 머무르고 목록은 아직 그대로다.
+    expect(
+      screen.getByRole('heading', { name: '이 조건으로 티켓 예약구매를 등록할까요?' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('진행 중인 예약구매 (3건)')).not.toBeInTheDocument()
+
+    // 폼으로 돌아갔다가 확정하면 그때 딱 1건만 늘어난다 (첫 제출은 등록하지 않았다).
+    await user.click(screen.getByRole('button', { name: '조건 변경' }))
+    expect(screen.getByLabelText('공연명 (KOPIS 연동)')).toHaveValue('뮤지컬 데스노트')
+    await user.click(screen.getByRole('button', { name: '구매 조건 검토하기' }))
+    await user.click(screen.getByRole('button', { name: '이 조건으로 예약구매 등록하기' }))
+    expect(screen.getByText('진행 중인 예약구매 (3건)')).toBeInTheDocument()
+  })
+
+  it('summarises the conditions and adds the agent on the final confirm', async () => {
+    const user = userEvent.setup()
+    renderAt('/agents/new')
+    await fillValidForm(user)
+    await user.click(screen.getByRole('button', { name: '구매 조건 검토하기' }))
+
+    expect(screen.getByText('165,000원 이하')).toBeInTheDocument()
+    expect(screen.getByText('2매 연석 보증 필수')).toBeInTheDocument()
+    expect(screen.getByText('4.0점 이상')).toBeInTheDocument()
+    expect(screen.getByText('330,000원')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '이 조건으로 예약구매 등록하기' }))
 
     expect(screen.getByRole('heading', { level: 1, name: '예약구매' })).toBeInTheDocument()
     expect(screen.getByText('진행 중인 예약구매 (3건)')).toBeInTheDocument()
