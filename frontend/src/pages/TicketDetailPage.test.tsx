@@ -56,4 +56,98 @@ describe('TicketDetailPage', () => {
     expect(screen.getByText('안전결제가 완료됐어요')).toBeInTheDocument()
     expect(screen.getByText('DAY6 2026 WORLD TOUR')).toBeInTheDocument()
   })
+
+  it('renders the nine 원본 blocks in order', () => {
+    const { container } = renderAt('/tickets/jekyll')
+    const order = [
+      container.querySelector('img')!, // 1. 포스터 히어로
+      screen.getByText('회차 선택'),
+      screen.getByText('공연장'),
+      screen.getByText('캐스팅'),
+      screen.getByText('양도 방식'),
+      screen.getByText('안전 거래 안내'),
+      screen.getByText('결제 금액'),
+      screen.getByText('제이엠'),
+      screen.getByRole('button', { name: '148,000원 안전결제' }),
+    ]
+    const all = Array.from(container.querySelectorAll('*'))
+    const positions = order.map((el) => all.indexOf(el))
+    expect(positions.every((p) => p >= 0)).toBe(true)
+    expect(positions).toEqual([...positions].sort((a, b) => a - b))
+  })
+
+  it('shows the poster hero backdrop and a sized poster', () => {
+    const { container } = renderAt('/tickets/jekyll')
+    expect(container.querySelector('[style*="poster-jekyll"]')).toBeInTheDocument()
+    const poster = container.querySelector('img')!
+    expect(poster).toHaveAttribute('width', '320')
+    expect(poster).toHaveAttribute('height', '440')
+    expect(poster.className).toContain('aspect-[2/3]')
+  })
+
+  it('selects a round without changing the price, and blocks 매물 없음 rounds', async () => {
+    const user = userEvent.setup()
+    renderAt('/tickets/jekyll')
+    expect(screen.getByText('8월 · 매물 14건')).toBeInTheDocument()
+
+    const first = screen.getByRole('button', { name: /8\/24 일/ })
+    const third = screen.getByRole('button', { name: /8\/27 수/ })
+    const soldOut = screen.getByRole('button', { name: /8\/28 목/ })
+
+    expect(first).toHaveAttribute('aria-pressed', 'true')
+    expect(soldOut).toBeDisabled()
+    expect(soldOut).toHaveTextContent('매물 없음')
+
+    await user.click(third)
+    expect(third).toHaveAttribute('aria-pressed', 'true')
+    expect(first).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByText('결제 금액').nextElementSibling).toHaveTextContent('148,000원')
+  })
+
+  it('selects a 양도 방식 without changing the price', async () => {
+    const user = userEvent.setup()
+    renderAt('/tickets/jekyll')
+    const official = screen.getByRole('button', { name: '공식 양도' })
+    const pickup = screen.getByRole('button', { name: '직접 수령' })
+    expect(official).toHaveAttribute('aria-pressed', 'true')
+    await user.click(pickup)
+    expect(pickup).toHaveAttribute('aria-pressed', 'true')
+    expect(official).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByText('결제 금액').nextElementSibling).toHaveTextContent('148,000원')
+  })
+
+  it('states the 정가 상한 and the 안전 거래 notes verbatim', () => {
+    renderAt('/tickets/jekyll')
+    expect(
+      screen.getByText(/정가 160,000원보다 12,000원 낮아요\./),
+    ).toHaveTextContent('개정 공연법에 따라 결제 총액은 정가를 초과할 수 없습니다.')
+    expect(screen.getByText('앱 외부 송금은 금지돼요.')).toBeInTheDocument()
+    expect(screen.getByText('대금은 공연 시작 후 안전하게 정산돼요.')).toBeInTheDocument()
+  })
+
+  it('links the seller card to the /my stub', () => {
+    renderAt('/tickets/jekyll')
+    expect(screen.getByText('제이엠').closest('a')).toHaveAttribute('href', '/my')
+    expect(screen.getByText('★ 4.8')).toBeInTheDocument()
+    expect(
+      screen.getByText('휴대전화 본인인증 완료 · 누적 판매 14건 · 판매자 취소 0회'),
+    ).toBeInTheDocument()
+  })
+
+  it('routes the action bar 관심 and 채팅 controls to their stub screens', () => {
+    renderAt('/tickets/jekyll')
+    expect(screen.getByRole('link', { name: '관심 티켓에 담기' })).toHaveAttribute('href', '/my')
+    expect(screen.getByRole('link', { name: '1:1 채팅 · 가격제안' })).toHaveAttribute(
+      'href',
+      '/chat',
+    )
+  })
+
+  it('buys through the fixed action bar CTA, which shows the total', async () => {
+    const user = userEvent.setup()
+    renderAt('/tickets/laughs')
+    await user.click(screen.getByRole('button', { name: '181,000원 안전결제' }))
+    expect(screen.getByRole('heading', { level: 1, name: '거래 진행' })).toBeInTheDocument()
+    expect(screen.getByText('뮤지컬 웃는 남자')).toBeInTheDocument()
+  })
 })

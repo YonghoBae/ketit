@@ -1,49 +1,152 @@
+import { useState } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router'
+import { CheckCircleIcon, ShieldIcon } from '../AppShell/icons'
+import { sellersByTicket, sessionBoards, won } from '../data/mockData'
 import { useStore } from '../data/store'
+import DetailActionBar from '../features/ticket/DetailActionBar'
 import PriceBreakdown from '../features/ticket/PriceBreakdown'
+import RoundPicker from '../features/ticket/RoundPicker'
+import SellerCard from '../features/ticket/SellerCard'
+
+/** 원본 detail `.meet-guard` 문구 그대로. */
+const safetyNotes = [
+  ['대금은 공연 시작 후 안전하게 정산돼요.', '문제가 발생하면 문제 신고를 통해 정산이 보류됩니다.'],
+  ['앱 외부 송금은 금지돼요.', 'GETIT 에스크로 결제만 법적 보호를 받습니다.'],
+  ['직접 수령 시', '공연장 매표소 앞을 권장해요. 위치와 시각이 기록돼요.'],
+]
 
 export default function TicketDetailPage() {
   const { ticketId } = useParams()
   const { getTicket, createOrder } = useStore()
   const navigate = useNavigate()
   const ticket = getTicket(ticketId ?? '')
+  // 표시 전용 로컬 state — 가격·주문에 영향을 주지 않는다.
+  const [delivery, setDelivery] = useState(0)
 
   if (!ticket) return <Navigate to="/" replace />
 
+  const board = sessionBoards[ticket.id]
+  const seller = sellersByTicket[ticket.id]
+  const total = ticket.price + ticket.deliveryFee
+  const purchase = () => navigate(`/trade/${createOrder(ticket.id).id}`)
+
   return (
     <div className="flex flex-col gap-5">
-      <h1 className="text-2xl font-bold text-ink">티켓 상세</h1>
+      {/* 백바가 모바일 상단에서 같은 제목을 이미 보여준다. 데스크톱은 종전 그대로. */}
+      <h1 className="sr-only text-2xl font-bold text-ink md:not-sr-only">티켓 상세</h1>
       <div className="grid grid-cols-1 gap-6 md:grid-cols-[320px_1fr]">
-        <img
-          src={ticket.poster}
-          alt=""
-          width={320}
-          height={440}
-          className="aspect-[8/11] w-full rounded-md object-cover shadow-md"
-        />
+        {/* 1. 포스터 히어로 — 모바일은 같은 이미지를 블러 배경으로 깐다.
+            md:contents 로 데스크톱에서는 래퍼가 사라져 기존 2열 그리드 그대로다. */}
+        <div className="relative -mx-4 grid h-[268px] place-items-center overflow-hidden bg-ink md:contents">
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 scale-125 bg-cover bg-center opacity-45 blur-xl md:hidden"
+            style={{ backgroundImage: `url(${ticket.poster})` }}
+          />
+          <img
+            src={ticket.poster}
+            alt=""
+            width={320}
+            height={440}
+            className="relative aspect-[2/3] w-[152px] rounded-md object-cover shadow-md md:aspect-[8/11] md:w-full"
+          />
+        </div>
+
         <div className="flex flex-col gap-4">
+          {/* 2. 회차 선택 */}
+          {board && <RoundPicker board={board} />}
+
           <div>
             <h2 className="text-xl font-bold text-ink">{ticket.title}</h2>
             <p className="mt-1 text-sm text-ink-secondary">
               {ticket.dateLabel} · {ticket.dday}
             </p>
           </div>
+
+          {/* 3. 공연 정보 */}
+          <dl className="grid grid-cols-3 gap-2">
+            {[
+              ['공연장', ticket.venue],
+              ['일시', ticket.dateLabel],
+              ['공연 종류', ticket.category],
+            ].map(([label, value]) => (
+              <div key={label} className="rounded-md bg-soft p-3">
+                <dt className="text-xs text-ink-secondary">{label}</dt>
+                <dd className="mt-0.5 text-sm font-semibold text-ink">{value}</dd>
+              </div>
+            ))}
+          </dl>
+
+          {/* 4. 좌석 · 캐스팅 */}
           <dl className="grid grid-cols-2 gap-3 rounded-md bg-surface p-4">
-            <div>
-              <dt className="text-xs text-ink-secondary">공연장</dt>
-              <dd className="text-sm font-semibold text-ink">{ticket.venue}</dd>
-            </div>
             <div>
               <dt className="text-xs text-ink-secondary">좌석</dt>
               <dd className="text-sm font-semibold text-ink">
                 {ticket.seatGrade} {ticket.seatDetail} · {ticket.quantityLabel}
               </dd>
             </div>
+            <div>
+              <dt className="text-xs text-ink-secondary">티켓 형태</dt>
+              <dd className="text-sm font-semibold text-ink">{ticket.delivery}</dd>
+            </div>
             <div className="col-span-2">
               <dt className="text-xs text-ink-secondary">캐스팅</dt>
               <dd className="text-sm font-semibold text-ink">{ticket.casting}</dd>
             </div>
           </dl>
+
+          {/* 5. 양도 방식 선택 */}
+          <section aria-labelledby="delivery-title" className="flex flex-col gap-2">
+            <h3 id="delivery-title" className="text-sm font-bold text-ink">
+              양도 방식
+            </h3>
+            <div className="flex gap-2">
+              {ticket.deliveryOptions.map((option, i) => (
+                <button
+                  key={option}
+                  type="button"
+                  aria-pressed={i === delivery}
+                  onClick={() => setDelivery(i)}
+                  className={`min-h-[44px] flex-1 rounded-md border-2 px-3 text-sm ${
+                    i === delivery
+                      ? 'border-green-deep bg-green-soft font-extrabold text-ink'
+                      : 'border-line bg-surface font-semibold text-ink'
+                  }`}
+                >
+                  {option}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-ink-secondary">
+              판매자가 지원하는 양도 방식이에요. 선택은 안내용이며 결제 금액은 달라지지 않아요.
+            </p>
+          </section>
+
+          {/* 6. 안전 안내 · 정가 상한 고지 */}
+          <section aria-labelledby="safety-title" className="flex flex-col gap-3">
+            <h3 id="safety-title" className="sr-only">
+              안전 거래 안내
+            </h3>
+            <div className="flex gap-2 rounded-md bg-green-soft p-3">
+              <ShieldIcon className="mt-0.5 size-5 shrink-0 text-green-deep" />
+              <p className="text-xs text-ink">
+                정가 {won(ticket.listPrice)}보다 {won(ticket.listPrice - ticket.price)} 낮아요. 개정
+                공연법에 따라 결제 총액은 정가를 초과할 수 없습니다.
+              </p>
+            </div>
+            <ul className="flex flex-col gap-2 rounded-md bg-soft p-3">
+              {safetyNotes.map(([lead, rest]) => (
+                <li key={lead} className="flex gap-2">
+                  <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-green-deep" />
+                  <span className="text-xs text-ink">
+                    <b className="font-bold">{lead}</b> {rest}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          {/* 7. 가격 상세 */}
           <PriceBreakdown
             listPrice={ticket.listPrice}
             price={ticket.price}
@@ -51,10 +154,15 @@ export default function TicketDetailPage() {
             deliveryFee={ticket.deliveryFee}
             deliveryLabel={ticket.delivery}
           />
+
+          {/* 8. 판매자 */}
+          {seller && <SellerCard seller={seller} />}
+
+          {/* 데스크톱 인라인 CTA — 모바일에서는 아래 고정 액션바가 대신한다. */}
           <button
             type="button"
-            onClick={() => navigate(`/trade/${createOrder(ticket.id).id}`)}
-            className="min-h-[52px] rounded-md bg-green-deep text-base font-bold text-surface transition-colors hover:bg-green"
+            onClick={purchase}
+            className="hidden min-h-[52px] rounded-md bg-green-deep text-base font-bold text-surface transition-colors hover:bg-green md:block"
           >
             안전결제로 구매하기
           </button>
@@ -63,6 +171,9 @@ export default function TicketDetailPage() {
           </p>
         </div>
       </div>
+
+      {/* 9. 하단 고정 액션바 (모바일 전용) */}
+      <DetailActionBar amount={total} onPurchase={purchase} />
     </div>
   )
 }
