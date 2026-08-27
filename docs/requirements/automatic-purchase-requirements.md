@@ -150,7 +150,7 @@ seller_status        = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
   - 원본 에이전트의 종결 상태는 그대로 유지하고, 카드가 `REVOKED`이거나 타인 소유면 생성하지 않는다.
 - **AP-REG-008** 결제수단 등록·수정·해지와 계좌 인증은 외부 호출 전에 financial_operation 시작 마커를 커밋한다. 시작 후에는 제공자 조회·멱등 기능으로만 복구하고 mutation을 반복하지 않는다. 결제수단 해지는 연결된 ACTIVE 에이전트를 PAYMENT_METHOD_INVALID로 종료하고 PAYMENT_PENDING 에이전트는 결제 결과 확정 뒤 해지한다.
   - GETIT은 카드번호 전체와 CVC를 저장하지 않는다. 금융망 정기결제 식별자, 카드사, 마스킹 번호, 별칭만 저장한다.
-  - 등록 응답 유실은 `E4034`(동일 카드·서비스 활성 구독 존재)와 고유 서비스명 목록 조회로 판별하고, 해지 응답 유실은 원 작업을 `parent_operation_id`로 참조하는 새 `PREPARED` `SUBSCRIPTION_CANCEL` 작업에서 같은 `subscriptionId`로 재호출해 판별한다. `E4037`(이미 해지)이 원 요청 도달을 확인해 주므로 이 재호출은 해지 효과를 중복 적용하지 않으며, 따라서 mutation을 반복하는 것이 아니다.
+  - 등록은 `createSubscriptionService`(고유 서비스명으로 정기결제 서비스 생성, `REC.serviceId` 저장)와 `subscriptionPayment` 두 호출의 복합 작업이다. 1단계 응답 유실은 `E4102`(동일 구독 서비스 존재)와 `inquireSubscriptionService` 목록 조회로 판별하고, 2단계 응답 유실은 재호출 없이 `inquireSubscriptionList`의 고유 서비스명 조회로만 판별한다. 같은 카드를 여러 번 등록하는 것은 허용되며(결제수단마다 별도 서비스·구독) GETIT은 카드번호를 저장하지 않으므로 동일 카드 중복을 탐지하지 않는다. 해지 응답 유실은 원 작업을 `parent_operation_id`로 참조하는 새 `PREPARED` `SUBSCRIPTION_CANCEL` 작업에서 같은 `subscriptionId`로 재호출해 판별한다. `E4037`(이미 해지)이 원 요청 도달을 확인해 주므로 이 재호출은 해지 효과를 중복 적용하지 않으며, 따라서 mutation을 반복하는 것이 아니다.
 
 ## 5. 매칭 요구사항
 
@@ -189,12 +189,15 @@ seller_status        = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
 - **AP-PAY-002** 선점 커밋 뒤 provider_request_id와 provider_request_started_at을 별도 커밋한 후 카드 승인 API를 한 번만 호출하며, 마커가 있으면 재시작·재시도는 이력 조회만 수행한다.
   - 마커에는 `provider_request_id`(GETIT 생성 불변 UUID), 승인 호출에 사용할 기관거래고유번호, 시작 시각, 그리고 대사 축인 (구독, 결제일, 금액)의 사전 이력 건수 스냅샷을 함께 커밋한다.
   - 외부 호출은 DB 트랜잭션 밖에서 수행한다. 기관거래고유번호는 모든 요청마다 새로 채번하고 재사용하지 않는다. 조회·복구 작업은 `parent_operation_id`로 원 작업을 참조한다.
+  - 대사 축의 금액 비교에서 **정확히 1원인 이력 항목은 제외한다.** GETIT이 만드는 정기결제 서비스는 `monthlyPrice = 1`(KRW 센티널)·`billingCycle = MONTHLY`·`endDate` 미지정으로 등록하므로 제공자가 자체 일정으로 일으키는 월 정기 청구는 금액이 1원이고, GETIT 승인은 최소 단가 정책상 항상 1원보다 크다. 월 1원의 잔여 청구는 수용된 샌드박스 한계다.
   - 같은 (구독, 결제일, 금액) 축의 승인은 결과 확정 전까지 직렬화한다. 동일 결제수단에 `REQUESTED`나 `UNKNOWN` 결제가 있으면 새 승인 호출을 지연한다. 이 불변식이 없으면 이력 조회로 유실 응답을 판별할 수 없다.
 - **AP-PAY-003** 성공은 payment SUCCEEDED, order PAID, listing SOLD, agent DONE을 원자적으로 기록한다.
 - **AP-PAY-004** 명확한 실패는 payment FAILED, listing AVAILABLE, agent PAYMENT_FAILED로 기록하고 다음 후보를 매칭한다.
   - 여러 카드를 차례로 승인 시도하지 않는다. 구매자는 실패 원인을 확인한 뒤 AP-REG-007로 같은 조건의 새 에이전트를 등록할 수 있다.
+  - "명확한 실패"의 판정 기준은 API 명세 §4.3의 응답 분류표가 정본이다. 문서화된 업무 거절 코드 목록에 정확히 들어맞는 응답만 `FAILED`이며 그 밖의 모든 응답은 `UNKNOWN`이다.
 - **AP-PAY-005** 불명확 응답은 payment UNKNOWN으로 기록하고 listing과 agent는 PAYMENT_PENDING으로 유지한다.
   - 타임아웃, 응답 유실, 형식이 깨진 응답은 실패가 아니라 `UNKNOWN`이다. `UNKNOWN` 동안 매물을 다시 판매하지 않는다.
+  - 분류의 기본값은 `UNKNOWN`이며 `FAILED`가 아니다. 전송 오류·HTTP 5xx·헤더 계열 오류·미지의 코드를 포함한 전체 분류표는 API 명세 §4.3에 있다. `FAILED`로 오분류하면 매물이 풀리고 에이전트가 종결해 되돌릴 수 없기 때문이다.
 - **AP-PAY-006** UNKNOWN부터 5·15·30·60·120초에 이력을 조회한다.
   - 이 폴링은 **자동구매 경로(정기결제 즉시 결제, `agent_id` non-null) 전용**이다. `inquireSubscriptionHistory`가 구독 식별자만으로 조회되기 때문이다.
   - 수동·가격제안 결제는 일반 카드 결제이고 조회 API가 카드번호 원문과 CVC를 요구하는데 GETIT은 둘 다 저장하지 않으므로 **서버 측 조회 수단이 원천적으로 없다.** 따라서 폴링 0회이며 `UNKNOWN`을 기록한 같은 트랜잭션에서 곧바로 `REVIEW_REQUIRED`로 넘어가 관리자 대사로만 확정한다. 이 경우에도 재승인은 하지 않는다.
@@ -239,7 +242,7 @@ seller_status        = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
 - **AP-ORDER-003** 자동확정은 공연 시작 24시간 후에 일어나며 분쟁이 접수되면 중단한다.
   - 거래방식과 판매자의 발송·전달 표시 시각은 자동확정 시각을 바꾸지 않는다. 자동확정 후에는 에스크로 분쟁·환불을 허용하지 않는다.
 - **AP-ORDER-004** 정산 이체는 판매자의 1원 인증 완료 계좌로 총액을 보내며 DB 트랜잭션 밖에서 실행한다.
-  - 이체 실패는 주문의 `CONFIRMED`를 되돌리지 않는다. 판매자가 계좌를 수정한 뒤 같은 정산 건을 재시도할 수 있으며, 재시도는 AP-ORDER-008에 따라 새 `PREPARED` financial_operation으로만 수행한다.
+  - 이체 실패는 주문의 `CONFIRMED`를 되돌리지 않는다. 재시도는 AP-ORDER-008에 따라 새 `PREPARED` financial_operation으로만 수행하며, 촉발 주체는 실패 원인에 따라 갈린다. 상대 계좌측 원인은 판매자의 계좌 수정이 촉발하고, 플랫폼측 원인(`A1014` 잔액 부족, `A1016`·`A1017` 한도 초과)은 정산·환불 복구 서비스가 `FAILED`를 스캔해 백오프로 자동 재시도한다.
 - **AP-ORDER-005** 판매자는 티켓 전송 전 PAID에서만 취소할 수 있고, 취소는 refund REQUESTED와 order REFUND_PENDING을 만든다.
   - 배송비를 포함한 결제 전액을 구매자 인증 계좌로 환불 이체하고 판매자 신뢰도에 불이익을 준다.
 - **AP-ORDER-006** 허위 연석 분쟁이 구매자 승소로 확정되면 1·2·3회 위반에 각각 판매 7일 정지·30일 정지·영구 정지를 적용하고 AVAILABLE 매물을 SUSPENDED_BY_POLICY로 바꾼다. 진행 중 주문과 이미 예약된 가격제안은 취소하지 않는다. 별도 벌금·보증금·지갑 차감·추가 금전 공제는 없으며 trust_score도 직접 차감하지 않는다. 임시 정지 종료 후 판매자가 기존 매물을 직접 재활성화한다.
@@ -253,7 +256,7 @@ seller_status        = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
   - 구매자 인증 계좌가 없으면 환불을 `REQUESTED`로 보류하고 계좌 연결을 안내하며, 1원 인증이 끝나는 즉시 이체를 실행한다.
 - **AP-ORDER-008** 정산과 환불은 외부 호출 한 번 전에 durable 시작 마커를 커밋하고, 이후의 UNKNOWN 복구는 이력 조회만 사용하며 판별 불가 시 REVIEW_REQUIRED가 될 수 있다.
   - 마커는 내부 요청 ID, 원 호출 기관거래고유번호, 요청 시작 시각을 담는다. 마커가 존재하면 그 작업에 대해 두 번째 이체를 발행하지 않는다.
-  - 두 번째 이체 금지는 `UNKNOWN` 복구에만 적용한다. 명확히 `FAILED`로 확정된 이체는 판매자가 계좌를 수정한 뒤 재시도할 수 있으나, 반드시 새 `PREPARED` financial_operation을 만들고 새 기관거래고유번호와 자체 시작 마커를 커밋한 뒤 호출한다. 원래의 `FAILED` 작업은 어떤 경우에도 재전송하지 않는다.
+  - 두 번째 이체 금지는 `UNKNOWN` 복구에만 적용한다. 명확히 `FAILED`로 확정된 이체는 재시도할 수 있으며, 상대 계좌측 원인은 상대방의 계좌 수정이, 플랫폼측 원인(`A1014`·`A1016`·`A1017`)은 정산·환불 복구 서비스의 백오프 스캔이 촉발한다. 어느 쪽이든 반드시 새 `PREPARED` financial_operation을 만들고 새 기관거래고유번호와 자체 시작 마커를 커밋한 뒤 호출한다. 원래의 `FAILED` 작업은 어떤 경우에도 재전송하지 않는다.
   - 정산과 환불은 모두 플랫폼 정산 계좌에서 나가는 계좌 이체다. 내부 `provider_request_id`를 이체 요약 텍스트에 기록하고, 응답 유실 시 플랫폼 계좌 거래 내역 기간 조회에서 그 값으로 원거래를 찾는다.
   - 계속 판별할 수 없으면 `REVIEW_REQUIRED`로 전환하고 관리자가 `SUCCEEDED` 또는 `FAILED`로 해소한다.
 
@@ -330,7 +333,7 @@ seller_status        = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
 | AC-AP-PAY-005 | 승인 호출이 타임아웃 또는 형식 오류 응답 | 결과 트랜잭션 커밋 | payment UNKNOWN, listing PAYMENT_PENDING 유지, agent PAYMENT_PENDING 유지, order 0건, 매물 재판매 차단 | 승인 1회 | 확정 전 알림 없음 | 승인 결과 미확정 |
 | AC-AP-PAY-006 | 자동구매 경로(agent_id non-null)의 payment UNKNOWN 1건과 수동 경로(agent_id NULL)의 payment UNKNOWN 1건 | 대사 스케줄러가 동작 | 자동구매 건만 5·15·30·60·120초 시점에 이력 조회하고 성공 판별 시 AP-PAY-003 결과, 실패 판별 시 AP-PAY-004 결과. 수동 건은 폴링 대상이 아니며 이미 REVIEW_REQUIRED로 전이되어 있고 listing은 PAYMENT_PENDING 유지 | 자동구매 건 이력 조회 최대 5회, 수동 건 이력 조회 0회, 두 건 모두 승인 0회 | 확정 시점에 알림 1건 | 자동구매는 이력 조회로 확정, 수동은 관리자 대사로 확정 |
 | AC-AP-PAY-007 | 120초 시점 조회까지 판별 불가한 UNKNOWN | 마지막 조회 후 상태 전이 | payment REVIEW_REQUIRED, listing PAYMENT_PENDING 유지, agent PAYMENT_PENDING 유지, order 0건 | 이력 조회 5회, 승인 0회 | 확인 대기 알림 1건 | 재승인 없음 |
-| AC-AP-PAY-008 | 승인 성공 후 결과 트랜잭션이 계속 실패 | 복구 작업이 확정을 재시도하고 끝내 실패 | 확정 재시도 성공 시 AP-PAY-003 결과, 최종 실패 시 refund REQUESTED(order_id NULL, payment 참조) 생성 후 이체 성공 시 payment CANCELLED와 listing AVAILABLE | 확정 재시도에 외부 호출 0회, 보상 환불 이체 1회, 카드 취소 0회 | 보상 환불 알림 1건 | 승인은 성공 상태로 유지되고 계좌 이체로 상쇄 |
+| AC-AP-PAY-008 | 승인 성공 후 결과 트랜잭션이 계속 실패 | 복구 작업이 확정을 재시도하고 끝내 실패 | 확정 재시도 성공 시 AP-PAY-003 결과, 최종 실패 시 refund REQUESTED(order_id NULL, payment 참조) 생성 후 이체 성공 시 같은 트랜잭션에서 payment CANCELLED·listing AVAILABLE·agent PAYMENT_PENDING → PAYMENT_FAILED | 확정 재시도에 외부 호출 0회, 보상 환불 이체 1회, 카드 취소 0회 | 보상 환불 알림 1건 | 승인은 성공 상태로 유지되고 계좌 이체로 상쇄 |
 | AC-AP-PAY-009 | 성공한 자동구매 주문 1건 | 같은 payload로 같은 Idempotency-Key 재요청, 다른 payload로 같은 키 재요청, 같은 매물·에이전트에 두 번째 주문 시도 | 같은 payload는 원 응답 재생, 다른 payload는 409 IDEMPOTENCY_KEY_REUSED, 매물·payment·non-null agent 유일 제약으로 두 번째 order 실패, order 총 1건 | 재요청에 외부 호출 0회 | 재요청으로 추가 알림 없음 | 추가 승인 0회 |
 | AC-AP-PAY-010 | 같은 매물에 대한 자동구매 경로와 수동 구매 경로 | 각각 결제 실행 | 자동구매는 정기결제 즉시 결제 식별자로, 수동·가격제안은 일반 카드 결제 거래고유번호로 payment 기록, 두 경로 모두 order PAID로 합류 | 경로별 승인 1회 | 경로별 알림 1건 | 두 경로 모두 승인 성공 |
 | AC-AP-REC-001 | payment REVIEW_REQUIRED 1건 | 관리자가 이력 근거로 성공 또는 실패로 판정 | 성공 판정은 payment SUCCEEDED·order PAID·listing SOLD·agent DONE, 실패 판정은 payment FAILED·listing AVAILABLE·agent PAYMENT_FAILED, 관리자 전용 상태 신설 없음 | 조회 호출만, 승인 0회 | 판정 결과 알림 1건 | 재승인 없이 확정 |
@@ -391,7 +394,7 @@ Task 1–5 산출물의 교차 정합 결과다. 각 `AP-*` 요구사항은 아�
 | TRACE-AP-MATCH-002 | `ix_agent_candidate (status, performance_id, session_id, quantity, max_unit_price, created_at, id)` | 내부: 매물 등록·수정 트리거 매칭 | SEQ-02, SEQ-05 | §10.2 AC-AP-MATCH-002 |
 | TRACE-AP-MATCH-003 | `ix_listing_recovery (status, created_at, id)` + `ix_agent_candidate` 재적용 | 7, 10, 11, 13 / 내부: 복구 스캔 | SEQ-01, SEQ-03 | §10.2 AC-AP-MATCH-003 |
 | TRACE-AP-MATCH-004 | `ix_listing_match (session_id, status, quantity)`, `ix_agent_candidate`, `agent`의 타입 컬럼 | 내부: 모든 매칭 트리거의 SQL 후보 선별 | SEQ-01, SEQ-02 | §10.2 AC-AP-MATCH-004 |
-| TRACE-AP-MATCH-005 | `listing.seat_type`·`seat_grade`·`floor`·`row_no`·`seat_numbers`·`seller_attested_adjacent`·`delivery`, `agent`의 대응 조건, `user.trust_score`, §4.5 연석 불변식 | 7, 23 분쟁 제기, 24 분쟁 판정 / 내부: 상세 매칭 | SEQ-02, SEQ-15 | §10.2 AC-AP-MATCH-005 |
+| TRACE-AP-MATCH-005 | `listing.seat_type`·`seat_grade`·`floor`·`zone`·`row_no`·`seat_numbers`·`seller_attested_adjacent`·`delivery`, `agent`의 대응 조건, `user.trust_score`, §4.5 연석 불변식 | 7, 23 분쟁 제기, 24 분쟁 판정 / 내부: 상세 매칭 | SEQ-02, SEQ-15 | §10.2 AC-AP-MATCH-005 |
 | TRACE-AP-MATCH-006 | `agent`의 세 JSON 배열 `NOT NULL DEFAULT '[]'`과 nullable 스칼라 조건, `listing`의 nullable 판매자 값 | 7, 10 / 내부: 상세 매칭 | SEQ-02 | §10.2 AC-AP-MATCH-006 |
 | TRACE-AP-MATCH-007 | `agent.quantity` = `listing.quantity` 정확 일치(§3.6), `ix_listing_match`의 `quantity` 축 | 7, 14(`quantity` 파라미터 부재) / 내부: 상세 매칭 | SEQ-02 | §10.2 AC-AP-MATCH-007 |
 | TRACE-AP-MATCH-008 | `listing` 행 잠금 대상 `status`, `agent.status` 조건부 갱신, `ux_order_listing`, `ux_payment_agent`, §5.1·§5.2 | 14, 15 / 내부: 매물 등록·수정 트리거 매칭 | SEQ-09, SEQ-10, SEQ-11 | §10.2 AC-AP-MATCH-008 |
@@ -445,7 +448,7 @@ seller_status={ACTIVE,TEMPORARILY_SUSPENDED,PERMANENTLY_SUSPENDED}
 
 | 소유자 | 상태 | ERD 전이표 | API 노출(§1.13) | 시퀀스 | 확인 메모 |
 |---|---|---|---|---|---|
-| `payment_method` | `ACTIVE` | §5.7 `(신규) → ACTIVE`, `ACTIVE → ACTIVE` | `ACTIVE` / `revocation: NONE\|DEFERRED` | SEQ-01, SEQ-12 | 선택 가능 조건은 `ACTIVE AND subscription_id IS NOT NULL AND revocation = NONE` |
+| `payment_method` | `ACTIVE` | §5.7 `(신규) → ACTIVE`, `ACTIVE → ACTIVE` | `ACTIVE` / `revocation: NONE\|DEFERRED` | SEQ-01, SEQ-12 | 선택 가능 조건은 `ACTIVE AND subscription_id IS NOT NULL AND revocation_requested_at IS NULL`(노출 표현으로는 `revocation = NONE`) |
 | `payment_method` | `REVOKED` | §5.7 `ACTIVE → REVOKED`(해지·등록 실패) | `REVOKED` / `revocation: COMPLETED` | SEQ-12 | 나가는 전이 없음. 재등록은 새 행 |
 | `listing` | `AVAILABLE` | §5.1 신규·`RESERVED`·`PAYMENT_PENDING`·`SUSPENDED_BY_POLICY`에서 진입 | `AVAILABLE` | SEQ-02, SEQ-03, SEQ-05 | 매칭 후보의 유일한 진입 상태 |
 | `listing` | `RESERVED` | §5.1 `AVAILABLE → RESERVED`(가격제안 수락) | `RESERVED` | — | 자동구매는 이 상태를 소비만 한다(공유 경계). 예약 진입·만료를 그리는 다이어그램은 없다 |
@@ -453,9 +456,9 @@ seller_status={ACTIVE,TEMPORARILY_SUSPENDED,PERMANENTLY_SUSPENDED}
 | `listing` | `SUSPENDED_BY_POLICY` | §5.1 `AVAILABLE → SUSPENDED_BY_POLICY`(제재) | `SUSPENDED_BY_POLICY` | SEQ-15 | 판매자 수동 재활성화만 나가는 전이 |
 | `listing` | `SOLD` | §5.1 `PAYMENT_PENDING → SOLD` | `SOLD`, 허용 행동 없음 | SEQ-04, SEQ-06, SEQ-07, SEQ-09 | 종결 |
 | `agent` | `ACTIVE` | §5.2 `(신규) → ACTIVE`, `ACTIVE → ACTIVE` | `ACTIVE`, 행동 `PATCH`·`EXTEND`·`CANCEL` | SEQ-01, SEQ-02 | 등록 응답의 미체결 값 |
-| `agent` | `PAYMENT_PENDING` | §5.2 `ACTIVE → PAYMENT_PENDING`(조건부 1행) | `PAYMENT_PENDING`, 행동 없음(409 `AGENT_NOT_MUTABLE`) | SEQ-04, SEQ-09, SEQ-10, SEQ-11 | 등록 응답이 이 값을 실을 수 있는 경우는 제공자 대사 대기뿐 |
+| `agent` | `PAYMENT_PENDING` | §5.2 `ACTIVE → PAYMENT_PENDING`(조건부 1행) | `PAYMENT_PENDING`, 행동 없음(409 `AGENT_NOT_MUTABLE`) | SEQ-04, SEQ-09, SEQ-10, SEQ-11 | 등록 응답이 이 값을 실을 수 있는 경우는 제공자 대사 대기뿐. 나가는 전이는 `DONE`과 `PAYMENT_FAILED` 둘뿐이며, 보상 환불 경로도 `PAYMENT_FAILED`로 종결하므로 갇히는 경우가 없다 |
 | `agent` | `DONE` | §5.2 `PAYMENT_PENDING → DONE` | `DONE` + `orderId` | SEQ-04, SEQ-06, SEQ-07 | 종결 |
-| `agent` | `PAYMENT_FAILED` | §5.2 `PAYMENT_PENDING → PAYMENT_FAILED` | `PAYMENT_FAILED` + `payment.state = FAILED`, 행동 `RECREATE` | SEQ-05, SEQ-07 | `payment` 소유의 `FAILED`와 다른 토큰이다 |
+| `agent` | `PAYMENT_FAILED` | §5.2 `PAYMENT_PENDING → PAYMENT_FAILED`(결제 결과 서비스·관리자 대사, 그리고 보상 환불 복구 서비스) | `PAYMENT_FAILED` + `payment.state = FAILED\|OFFSET_BY_REFUND`, 행동 `RECREATE` | SEQ-05, SEQ-07, SEQ-08 | `payment` 소유의 `FAILED`와 다른 토큰이다. 보상 환불로 종결한 건은 `payment CANCELLED`와 짝을 이룬다 |
 | `agent` | `PAYMENT_METHOD_INVALID` | §5.2 `ACTIVE → PAYMENT_METHOD_INVALID`(해지 요청 수락 시점) | `PAYMENT_METHOD_INVALID`, 행동 `RECREATE`(다른 카드) | SEQ-12 | 제공자 해지 확정 이전에 전이한다 |
 | `agent` | `CANCELLED` | §5.2 `ACTIVE → CANCELLED`(구매자) | `CANCELLED`, 행동 `RECREATE` | — | 사용자 취소를 그리는 다이어그램은 없다(SEQ-11은 `EXPIRED`만 그린다). `payment`·`` `order` `` 소유의 `CANCELLED`와 다른 토큰이다 |
 | `agent` | `EXPIRED` | §5.2 `ACTIVE → EXPIRED`(만료 스케줄러) | `EXPIRED`, 행동 `RECREATE` | SEQ-11 | `PAYMENT_PENDING`은 만료시키지 않는다 |
@@ -477,7 +480,7 @@ seller_status={ACTIVE,TEMPORARILY_SUSPENDED,PERMANENTLY_SUSPENDED}
 | `settlement` | `SUCCEEDED` | §5.5 `REQUESTED\|UNKNOWN\|REVIEW_REQUIRED → SUCCEEDED` | `SUCCEEDED` + `completedAt` | SEQ-14 | 종결 |
 | `settlement` | `FAILED` | §5.5 `REQUESTED\|UNKNOWN\|REVIEW_REQUIRED → FAILED` | `FAILED` | SEQ-14 | **owner-qualified**. 재시도는 새 `PREPARED` 작업 |
 | `settlement` | `REVIEW_REQUIRED` | §5.5 `UNKNOWN → REVIEW_REQUIRED` | `UNDER_REVIEW` + `operationRef`(ADMIN) | SEQ-14 | 엔드포인트 25가 해소 |
-| `refund` | `REQUESTED` | §5.6 `(신규) → REQUESTED`, `REQUESTED → REQUESTED`(보류 유지) | `REQUESTED`(+ `awaitingBuyerAccount`) | SEQ-08, SEQ-15 | 계좌 미연결이면 이체 단계에 진입하지 않는다 |
+| `refund` | `REQUESTED` | §5.6 `(신규) → REQUESTED`, `REQUESTED → REQUESTED`(보류 유지), `FAILED → REQUESTED`(재시도) | `REQUESTED`(+ `awaitingBuyerAccount`) | SEQ-08, SEQ-15 | 계좌 미연결이면 이체 단계에 진입하지 않는다 |
 | `refund` | `UNKNOWN` | §5.6 `REQUESTED → UNKNOWN` | 내부 상태. 노출은 `AWAITING_RESULT` | SEQ-08, SEQ-15 | 두 번째 이체 0회 |
 | `refund` | `SUCCEEDED` | §5.6 `REQUESTED\|UNKNOWN\|REVIEW_REQUIRED → SUCCEEDED` | `SUCCEEDED` + `completedAt` | SEQ-08, SEQ-15 | `payment CANCELLED`와 같은 트랜잭션 |
 | `refund` | `FAILED` | §5.6 `REQUESTED\|UNKNOWN\|REVIEW_REQUIRED → FAILED` | `FAILED` | SEQ-15 | **owner-qualified**. 주문은 `REFUND_PENDING`에 머문다 |
@@ -499,4 +502,4 @@ seller_status={ACTIVE,TEMPORARILY_SUSPENDED,PERMANENTLY_SUSPENDED}
 - `ACTIVE`: `payment_method`, `agent`, `user.seller_status` 세 소유자가 각자 갖는다.
 - `UNKNOWN`·`REVIEW_REQUIRED`·`SUCCEEDED`·`REQUESTED`: `payment`·`settlement`·`refund`·`financial_operation`이 같은 이름을 쓰지만 각자의 행에서 독립적으로 전이한다. 카드 승인 불명확이 `REVIEW_REQUIRED`로 만드는 것은 `payment` 하나뿐이다(§3.1).
 
-**노출 이름이 내부 이름과 다른 경우**는 셋이다. `payment.REQUESTED`·`UNKNOWN`과 `settlement`·`refund`의 `UNKNOWN`은 `AWAITING_RESULT`, 모든 소유자의 `REVIEW_REQUIRED`는 `UNDER_REVIEW`, `payment.SUCCEEDED`는 `PAID`, `payment.CANCELLED`는 `OFFSET_BY_REFUND`로 보인다. 내부 대사 단계를 사용자 화면 상태로 만들지 않기 위한 규칙이며 새 상태를 만드는 것이 아니다.
+**노출 이름이 내부 이름과 다른 경우**는 넷이다. `payment.REQUESTED`·`UNKNOWN`과 `settlement`·`refund`의 `UNKNOWN`은 `AWAITING_RESULT`, 모든 소유자의 `REVIEW_REQUIRED`는 `UNDER_REVIEW`, `payment.SUCCEEDED`는 `PAID`, `payment.CANCELLED`는 `OFFSET_BY_REFUND`로 보인다. 내부 대사 단계를 사용자 화면 상태로 만들지 않기 위한 규칙이며 새 상태를 만드는 것이 아니다.

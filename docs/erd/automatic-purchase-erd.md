@@ -135,6 +135,7 @@ erDiagram
     bigint user_id FK
     varchar subscription_id UK
     varchar subscription_service_name UK
+    varchar subscription_service_id
     varchar issuer_code
     varchar masked_number
     varchar alias
@@ -433,7 +434,8 @@ erDiagram
 | `id` | `BIGINT` | NOT NULL, AI | PK | — | 본인 | 결제수단 식별자 |
 | `user_id` | `BIGINT` | NOT NULL | FK → `user.id` | `ix_payment_method_user (user_id, status)` | 본인 | 소유 구매자 |
 | `subscription_id` | `VARCHAR(32)` | NULL | — | `ux_payment_method_subscription` | **비노출** | 금융망 정기결제 식별자(`REC.subscriptionId`, 관측값 20자 `SUB`+17자리). 등록 마커 커밋 시점에는 NULL이고 등록 성공 시 기록한다. 내부 정기결제 식별자는 어떤 사용자 응답에도 나가지 않는다 |
-| `subscription_service_name` | `VARCHAR(100)` | NOT NULL | — | `ux_payment_method_service_name` | 비노출 | 결제수단마다 고유하게 발급하는 정기결제 서비스명. 등록 응답 유실 시 `E4034` + `inquireSubscriptionList` 조회로 `subscription_id`를 복구하는 상관 키(AP-REG-008) |
+| `subscription_service_name` | `VARCHAR(100)` | NOT NULL | — | `ux_payment_method_service_name` | 비노출 | 결제수단마다 고유하게 발급하는 정기결제 서비스명. 등록 응답 유실 시 `inquireSubscriptionService`·`inquireSubscriptionList` 목록 조회로 `subscription_service_id`와 `subscription_id`를 복구하는 상관 키(AP-REG-008) |
+| `subscription_service_id` | `VARCHAR(32)` | NULL | — | — | **비노출** | `createSubscriptionService` 응답 `REC.serviceId`. 등록은 서비스 생성 + 구독 등록 두 호출의 복합 작업이며 이 값이 1단계 결과다. `subscriptionPayment`의 `serviceId` 인자이자 유실 복구 시 목록 조회의 조회 결과다. 순수 내부 값이며 어떤 사용자 응답에도 나가지 않는다 |
 | `issuer_code` | `VARCHAR(20)` | NOT NULL | — | — | 본인 | 카드사 코드 |
 | `masked_number` | `VARCHAR(16)` | NOT NULL | — | — | 본인 | 마스킹 카드번호(예: `100576******8098`). 전체 카드번호와 CVC는 저장하지 않는다 |
 | `alias` | `VARCHAR(30)` | NOT NULL | — | — | 본인 | 사용자 지정 별칭 |
@@ -443,7 +445,7 @@ erDiagram
 | `created_at` | `DATETIME(6)` | NOT NULL | — | — | 본인 | 등록 시각 |
 | `updated_at` | `DATETIME(6)` | NOT NULL | — | — | 비노출 | 갱신 시각 |
 
-**선택 가능 불변식**: 에이전트가 참조할 수 있는 결제수단은 `status = 'ACTIVE' AND subscription_id IS NOT NULL`뿐이다. 등록 마커(`SUBSCRIPTION_REGISTER`)를 커밋하려면 `financial_operation.owner_id`가 가리킬 행이 먼저 있어야 하므로 `payment_method` 행은 `subscription_id`가 NULL인 상태로 먼저 생성되고, 등록이 확정되면 식별자가 채워진다. 등록이 명확히 실패하면 같은 행을 `REVOKED`로 남겨 감사 흔적을 유지한다. 요구사항 §3의 상태 집합에 없는 중간 상태를 새로 만들지 않기 위한 선택이다. 그 결과 `status = 'ACTIVE' AND subscription_id IS NULL`인 **등록 확정 전 창구간**이 존재하며, 그 구간의 결제수단은 선택 불가다(§5.7).
+**선택 가능 불변식**: 에이전트가 참조할 수 있는 결제수단은 `status = 'ACTIVE' AND subscription_id IS NOT NULL AND revocation_requested_at IS NULL`뿐이다. 마지막 항은 지연 해지(`revocation = DEFERRED`) 중인 결제수단을 새 에이전트가 고르지 못하게 한다(API §2.1, 요구사항 §11.2와 동일한 조건). 등록 마커(`SUBSCRIPTION_REGISTER`)를 커밋하려면 `financial_operation.owner_id`가 가리킬 행이 먼저 있어야 하므로 `payment_method` 행은 `subscription_id`가 NULL인 상태로 먼저 생성되고, 등록이 확정되면 식별자가 채워진다. 등록이 명확히 실패하면 같은 행을 `REVOKED`로 남겨 감사 흔적을 유지한다. 요구사항 §3의 상태 집합에 없는 중간 상태를 새로 만들지 않기 위한 선택이다. 그 결과 `status = 'ACTIVE' AND subscription_id IS NULL`인 **등록 확정 전 창구간**이 존재하며, 그 구간의 결제수단은 선택 불가다(§5.7).
 
 ### 3.6 `listing`
 
@@ -584,6 +586,8 @@ erDiagram
 | `updated_at` | `DATETIME(6)` | NOT NULL | — | `ix_settlement_recovery` | 비노출 | 갱신 시각 |
 
 `linked_account_id`의 NULL 허용은 설계 §10(`settlement`에 `linked_account_id`를 필수처럼 나열)과 **의도적으로 다른 결정**이다. AP-ORDER-002가 `order CONFIRMED`와 `settlement REQUESTED`를 한 트랜잭션으로 요구하므로, 판매자 인증 계좌가 아직 없을 때 정산 행 생성이 막히면 주문이 종결 불가 상태로 남는다. 따라서 `refund`와 같은 형태로 인증 계좌가 없으면 `REQUESTED`로 보류하고 계좌 연결을 안내하며, 외부 이체 실행 전에는 non-null이어야 한다.
+
+**플랫폼 정산 계좌는 DB 엔터티가 아니다.** 정산·환불 이체의 출금 계좌(`withdrawalAccountNo`)와 그 계좌를 소유한 플랫폼 계정의 `userKey`는 **애플리케이션 설정값**(환경 변수·설정 파일)이며 테이블도 컬럼도 만들지 않는다. 값이 하나뿐이고 사용자별로 갈라지지 않으므로 엔터티로 만들 이유가 없다. 데모에서는 이 계좌에 **계좌 입금 API로 시드 금액을 넣어** 잔액을 마련한다. 카드 승인금은 샌드박스에서 이 계좌로 실제로 흘러들어오지 않으며, 에스크로는 어디까지나 **논리적**이다(AP-ORDER-001). 그 결과 잔액 부족(`A1014`)이나 한도 초과(`A1016`·`A1017`)로 이체가 `FAILED`가 될 수 있고, 이 경우는 §5.5·§5.6의 `FAILED → REQUESTED` 복구 경로(정산·환불 복구 서비스의 백오프 재시도)를 그대로 탄다.
 
 ### 3.12 `refund`
 
@@ -758,6 +762,8 @@ CREATE INDEX ix_listing_recovery ON listing (status, created_at, id);
 CREATE INDEX ix_payment_recovery ON payment (status, unknown_since, updated_at);
 ```
 
+`ix_agent_candidate`의 성능 한계(명시): 후보 선별은 `max_unit_price >= :price` 범위 조건과 `session_id IS NULL OR session_id = :id` 형태의 OR 조건을 `created_at`·`id`보다 **앞선** 컬럼에서 쓴다. 범위·OR 술어 이후의 컬럼은 인덱스 순서를 제공하지 못하므로 우선순위 정렬은 filesort로 떨어진다. 6주 데모 규모(공연당 에이전트 수백 건)에서는 수용 가능하며, 후보 스캔 건수가 커지면 `(status, performance_id, quantity, created_at, id)`로 정렬 축을 앞당기고 가격·회차를 필터로 미루는 형태를 재검토한다.
+
 ### 4.2 유니크 제약의 해석
 
 - MySQL은 유니크 인덱스에 NULL을 여러 개 허용한다. 따라서 `ux_order_agent`는 non-null 자동구매 에이전트마다 주문 하나를 강제하면서 `agent_id = NULL`인 수동 주문은 여러 개를 허용한다. 자동 결제 생성에는 **같은 에이전트에 두 번째 결제 행을 거부하는 애플리케이션 가드**도 함께 둔다.
@@ -816,7 +822,7 @@ DB 제약으로 표현하지 않고 애플리케이션에서 검증하는 규칙
 | `agent.expires_at <= min(now + 24h, 마지막 회차 시작시각)` | AP-REG-003 |
 | `shipping_fee = 3000`은 `delivery_method = 'SHIPPING'`일 때만, 그 외 0 | 고정 배송비 |
 | `total_amount = unit_price × quantity + shipping_fee` (`order`는 `price` 기준) | 금액 스냅샷 |
-| 에이전트 참조 결제수단은 `status = 'ACTIVE' AND subscription_id IS NOT NULL` | §3.5 선택 가능 불변식 |
+| 에이전트 참조 결제수단은 `status = 'ACTIVE' AND subscription_id IS NOT NULL AND revocation_requested_at IS NULL` | §3.5 선택 가능 불변식 |
 | 같은 `payment_method_id`에 `REQUESTED`/`UNKNOWN` 결제가 있으면 새 승인 호출을 지연 | AP-PAY-002 대사 축 직렬화 |
 | 같은 에이전트에 두 번째 결제 행 생성 거부 | `ux_payment_agent`의 애플리케이션 가드 |
 | 이체 실행 전 `settlement.linked_account_id`·`refund.linked_account_id`는 non-null | AP-ORDER-004·AP-ORDER-007 |
@@ -851,16 +857,17 @@ DB 제약으로 표현하지 않고 애플리케이션에서 검증하는 규칙
 
 | From | To | 주체 | 전이 전 검사 불변식 |
 |---|---|---|---|
-| (신규) | `ACTIVE` | 구매자 / API | 본인 소유 결제수단이 `ACTIVE`이고 `subscription_id` non-null, 필수 조건 5종 충족, `expires_at` 두 상한 이내. `version = 0` |
+| (신규) | `ACTIVE` | 구매자 / API | 본인 소유 결제수단이 `ACTIVE`이고 `subscription_id` non-null이며 `revocation_requested_at IS NULL`, 필수 조건 5종 충족, `expires_at` 두 상한 이내. `version = 0` |
 | `ACTIVE` | `ACTIVE` | 구매자(수정·연장) | `version` 일치, `status = 'ACTIVE'`. `created_at`을 현재로 갱신하고 `version`을 1 증가 |
 | `ACTIVE` | `PAYMENT_PENDING` | 매칭 서비스 | 매물 행 잠금 보유 상태에서 조건부 `UPDATE ... WHERE status = 'ACTIVE'`가 1행. 0행이면 후보를 건너뛴다 |
 | `PAYMENT_PENDING` | `DONE` | 결제 결과 서비스 / 관리자 대사 | 같은 트랜잭션에서 `payment SUCCEEDED` + `order PAID` + `listing SOLD` |
 | `PAYMENT_PENDING` | `PAYMENT_FAILED` | 결제 결과 서비스 / 관리자 대사 | `payment FAILED`가 확정. 다른 카드로 재시도하지 않고 다음 후보 매칭을 실행한다 |
+| `PAYMENT_PENDING` | `PAYMENT_FAILED` | 보상 환불 복구 서비스 | 승인 후 확정 불가로 보상 환불이 `SUCCEEDED`가 되어 `payment CANCELLED`-상쇄가 확정된 시점. `listing PAYMENT_PENDING → AVAILABLE`과 같은 트랜잭션이며, 이 전이가 없으면 에이전트가 영원히 `PAYMENT_PENDING`에 갇힌다(AP-PAY-008) |
 | `ACTIVE` | `CANCELLED` | 구매자 | `version` 일치, `status = 'ACTIVE'` |
 | `ACTIVE` | `EXPIRED` | 만료 스케줄러 | `min(expires_at, 마지막 회차 시작시각)` 경과 **그리고** `status = 'ACTIVE'`. `PAYMENT_PENDING`은 건드리지 않는다 |
 | `ACTIVE` | `PAYMENT_METHOD_INVALID` | 결제수단 해지 서비스 | **소유자의 해지 요청이 수락된 시점**(`DELETE /api/payment-methods/{id}`의 첫 트랜잭션)에 전이한다. 제공자 `SUBSCRIPTION_CANCEL` 확정 이전이며, 지연 해지 여부와도 무관하다 |
 
-`ACTIVE → PAYMENT_METHOD_INVALID`의 기준 시각은 **해지 요청 수락 시각**이지 제공자 해지 확정 시각이 아니다. 해지 요청을 받은 트랜잭션에서 참조 `ACTIVE` 에이전트를 먼저 종료하고, 제공자 해지는 그 뒤에 이어진다(API §부수 효과와 순서, SEQ-12). `PAYMENT_PENDING` 에이전트가 있는 결제수단의 해지는 `revocation_requested_at`만 기록하고 지연한다. 결제가 확정되어 에이전트가 `DONE` 또는 `PAYMENT_FAILED`로 종결한 뒤 해지를 마무리한다. 종결 상태(`DONE`·`PAYMENT_FAILED`·`PAYMENT_METHOD_INVALID`·`CANCELLED`·`EXPIRED`)에서 나가는 전이는 없다. 같은 조건의 재사용은 새 `id`·`created_at`·`version = 0`의 새 행이다(AP-REG-007).
+`ACTIVE → PAYMENT_METHOD_INVALID`의 기준 시각은 **해지 요청 수락 시각**이지 제공자 해지 확정 시각이 아니다. 해지 요청을 받은 트랜잭션에서 참조 `ACTIVE` 에이전트를 먼저 종료하고, 제공자 해지는 그 뒤에 이어진다(API §부수 효과와 순서, SEQ-12). `PAYMENT_PENDING` 에이전트가 있는 결제수단의 해지는 `revocation_requested_at`만 기록하고 지연한다. 결제가 확정되어 에이전트가 `DONE` 또는 `PAYMENT_FAILED`로 종결한 뒤 해지를 마무리한다. **보상 환불로 종결하는 경로도 같은 트리거를 만족시킨다** — 위 표의 `보상 환불 복구 서비스` 행이 에이전트를 `PAYMENT_FAILED`로 종결하므로, 확정 불가 승인 건 때문에 지연된 해지도 그 시점에 마무리된다. 종결 상태(`DONE`·`PAYMENT_FAILED`·`PAYMENT_METHOD_INVALID`·`CANCELLED`·`EXPIRED`)에서 나가는 전이는 없다. 같은 조건의 재사용은 새 `id`·`created_at`·`version = 0`의 새 행이다(AP-REG-007).
 
 ### 5.3 `payment.status`
 
@@ -902,12 +909,13 @@ DB 제약으로 표현하지 않고 애플리케이션에서 검증하는 규칙
 |---|---|---|---|
 | (신규) | `REQUESTED` | 구매확정·자동확정·`SELLER_WON` 트랜잭션 | `order CONFIRMED`와 원자적, `amount = order.total_amount`, `provider_request_id`·`institution_tx_id` 배정 |
 | `REQUESTED` | `SUCCEEDED` | 정산 이체 서비스 | `linked_account.verified_at` non-null 상태에서 실행한 이체가 명확히 성공 |
-| `REQUESTED` | `FAILED` | 정산 이체 서비스 | 잔액 부족·한도 초과 등 명확한 실패. `order CONFIRMED`는 되돌리지 않는다 |
+| `REQUESTED` | `FAILED` | 정산 이체 서비스 | 명확한 실패. `order CONFIRMED`는 되돌리지 않는다. 원인은 두 갈래다 — **플랫폼측**(`A1014` 잔액 부족, `A1016`/`A1017` 이체 한도 초과)과 **상대 계좌측**(`A1003` 계좌번호 등) |
 | `REQUESTED` | `UNKNOWN` | 정산 이체 서비스 | 응답 유실·타임아웃. 마커가 있으므로 두 번째 이체를 발행하지 않는다 |
 | `UNKNOWN` | `SUCCEEDED`, `FAILED` | 정산 복구 서비스 | 플랫폼 계좌 거래 내역 기간 조회에서 `provider_request_id` 요약으로 원거래 판별 |
 | `UNKNOWN` | `REVIEW_REQUIRED` | 정산 복구 서비스 | 반복 조회로도 판별 불가. 이체 재발행 0회 |
 | `REVIEW_REQUIRED` | `SUCCEEDED`, `FAILED` | 관리자 | 거래 내역 근거로 확정 |
-| `FAILED` | `REQUESTED` | 판매자(계좌 수정 후 재시도) | 새 `PREPARED` `financial_operation`(부모 = 실패한 원 작업)과 새 기관거래고유번호로 마커를 커밋하고 행의 마커 3개 컬럼을 갱신. **원래의 실패 작업은 재전송하지 않는다** |
+| `FAILED` | `REQUESTED` | 판매자(계좌 수정 후 재시도) | **상대 계좌측 원인**에만 해당. 새 `PREPARED` `financial_operation`(부모 = 실패한 원 작업)과 새 기관거래고유번호로 마커를 커밋하고 행의 마커 3개 컬럼을 갱신. **원래의 실패 작업은 재전송하지 않는다** |
+| `FAILED` | `REQUESTED` | 정산·환불 복구 서비스 | **플랫폼측 원인**(`A1014`·`A1016`·`A1017`)의 자동 재시도. `ix_settlement_recovery`로 `FAILED`를 스캔하고 백오프 간격을 둔 뒤, 위와 같은 규칙(새 `PREPARED` `ACCOUNT_TRANSFER`, 부모 = 실패한 원 작업, 새 기관거래고유번호)으로만 재시도한다. 상대방 개입이 필요 없는 실패에 재시도 주체가 없으면 정산이 영구히 멈추기 때문이다 |
 
 ### 5.6 `refund.status`
 
@@ -916,12 +924,13 @@ DB 제약으로 표현하지 않고 애플리케이션에서 검증하는 규칙
 | (신규) | `REQUESTED` | 판매자 취소·`BUYER_WON` 판정·승인 보상 복구 | `order REFUND_PENDING`과 원자적(보상 환불은 주문 없음), `amount = payment.total_amount`, `cause` 확정 |
 | `REQUESTED` | `REQUESTED` | 환불 서비스(보류 유지) | `linked_account_id`가 NULL이면 이체하지 않고 계좌 연결을 안내한다. 1원 인증 완료 즉시 이체를 실행한다 |
 | `REQUESTED` | `SUCCEEDED` | 환불 이체 서비스 | 마커 커밋 후 실행한 이체가 명확히 성공. 같은 트랜잭션에서 `payment CANCELLED`와 `order CANCELLED`/`REFUNDED`(보상 환불은 `listing AVAILABLE`) |
-| `REQUESTED` | `FAILED` | 환불 이체 서비스 | 명확한 실패. 주문은 `REFUND_PENDING`에 머문다 |
+| `REQUESTED` | `FAILED` | 환불 이체 서비스 | 명확한 실패. 주문은 `REFUND_PENDING`에 머문다. 원인은 **플랫폼측**(`A1014`·`A1016`·`A1017`)과 **상대 계좌측**(`A1003` 등) 두 갈래다 |
 | `REQUESTED` | `UNKNOWN` | 환불 이체 서비스 | 응답 유실·타임아웃. 두 번째 이체를 발행하지 않는다 |
 | `UNKNOWN` | `SUCCEEDED`, `FAILED` | 환불 복구 서비스 | 거래 내역 조회에서 `provider_request_id` 요약으로 원거래 판별 |
 | `UNKNOWN` | `REVIEW_REQUIRED` | 환불 복구 서비스 | 반복 조회로도 판별 불가 |
 | `REVIEW_REQUIRED` | `SUCCEEDED`, `FAILED` | 관리자 | 거래 내역 근거로 확정 |
-| `FAILED` | `REQUESTED` | 구매자(계좌 수정 후) / 복구 서비스 | 새 `PREPARED` `financial_operation`과 새 기관거래고유번호로 마커를 커밋. 원 실패 작업은 재전송하지 않는다 |
+| `FAILED` | `REQUESTED` | 구매자(계좌 수정 후) | **상대 계좌측 원인**에만 해당. 새 `PREPARED` `financial_operation`과 새 기관거래고유번호로 마커를 커밋. 원 실패 작업은 재전송하지 않는다 |
+| `FAILED` | `REQUESTED` | 정산·환불 복구 서비스 | **플랫폼측 원인**(`A1014`·`A1016`·`A1017`)의 자동 재시도. `ix_refund_recovery`로 `FAILED`를 스캔하고 백오프 후 새 `PREPARED` `ACCOUNT_TRANSFER`(부모 = 실패한 원 작업, 새 기관거래고유번호)로만 재시도한다. 원 실패 작업은 재전송하지 않는다 |
 
 환불의 어떤 전이도 카드 결제 취소 API를 호출하지 않는다.
 
@@ -930,12 +939,12 @@ DB 제약으로 표현하지 않고 애플리케이션에서 검증하는 규칙
 | From | To | 주체 | 전이 전 검사 불변식 |
 |---|---|---|---|
 | (신규) | `ACTIVE` | 구매자 / 결제수단 등록 서비스 | **등록 트랜잭션에서 `subscription_id` NULL 상태로 행을 만든다.** `SUBSCRIPTION_REGISTER` 마커의 `owner_id`가 가리킬 행이 먼저 있어야 하므로 등록 성공을 조건으로 삼지 않는다. `version = 0` |
-| `ACTIVE` | `ACTIVE` | 결제수단 등록 서비스 | 등록 성공(또는 `E4034` + 서비스명 목록 조회로 복구)으로 `subscription_id` 확정. 이 갱신 이후에만 에이전트가 선택할 수 있다 |
+| `ACTIVE` | `ACTIVE` | 결제수단 등록 서비스 | 등록 성공(또는 고유 서비스명 목록 조회로 복구)으로 `subscription_service_id`와 `subscription_id` 확정. 이 갱신 이후에만 에이전트가 선택할 수 있다 |
 | `ACTIVE` | `ACTIVE` | 구매자(수정) | `version` 일치. `SUBSCRIPTION_UPDATE` 마커 커밋 후 호출 |
 | `ACTIVE` | `REVOKED` | 구매자(해지) / 해지 마무리 작업 | `version` 일치, `SUBSCRIPTION_CANCEL` 성공 또는 `E4037`(이미 해지) 확인. **참조하는 `PAYMENT_PENDING` 에이전트가 없어야 하며**, 있으면 `revocation_requested_at`만 기록하고 결제 확정 후 마무리한다 |
 | `ACTIVE` | `REVOKED` | 결제수단 등록 서비스 | 등록이 명확히 실패한 경우 `subscription_id` NULL 상태 그대로 `REVOKED`로 남겨 감사 흔적을 유지한다 |
 
-**등록 확정 전 창구간(window)**: 행은 `status = 'ACTIVE'`이지만 `subscription_id`가 아직 NULL인 구간이 등록 트랜잭션 커밋부터 등록 결과 확정까지 존재한다. 이 구간의 결제수단은 **선택 불가**다. 선택 가능 조건은 `status = 'ACTIVE' AND subscription_id IS NOT NULL`이며(§3.5), `status`만으로 판단하는 구현은 이 명세를 위반한다. 창구간이 실패로 끝나면 같은 행이 `REVOKED`가 되고, 성공으로 끝나면 `subscription_id`가 채워져 선택 가능해진다. 요구사항 §3에 없는 중간 상태를 만들지 않기 위한 선택이다.
+**등록 확정 전 창구간(window)**: 행은 `status = 'ACTIVE'`이지만 `subscription_id`가 아직 NULL인 구간이 등록 트랜잭션 커밋부터 등록 결과 확정까지 존재한다. 이 구간의 결제수단은 **선택 불가**다. 선택 가능 조건은 `status = 'ACTIVE' AND subscription_id IS NOT NULL AND revocation_requested_at IS NULL`이며(§3.5), `status`만으로 판단하는 구현은 이 명세를 위반한다. 창구간이 실패로 끝나면 같은 행이 `REVOKED`가 되고, 성공으로 끝나면 `subscription_id`가 채워져 선택 가능해진다. 요구사항 §3에 없는 중간 상태를 만들지 않기 위한 선택이다.
 
 `REVOKED`에서 나가는 전이는 없다. 재등록은 새 행이다.
 
@@ -974,7 +983,7 @@ DB 제약으로 표현하지 않고 애플리케이션에서 검증하는 규칙
 | 요구사항 | 지지하는 엔터티·컬럼·제약 |
 |---|---|
 | AP-REG-001 ~ AP-REG-007 | `agent`(조건 컬럼 전체, `status`, `version`, `created_at`, `expires_at`), `payment_method.status`·`subscription_id`, `ix_agent_expiry`, §4.5의 등록 검증 불변식, §5.2 전이표 |
-| AP-REG-008 | `payment_method.revocation_requested_at`·`subscription_service_name`, `financial_operation`(`SUBSCRIPTION_*`, `parent_operation_id`), `ix_agent_payment_method`, §5.2·§5.7·§5.8 |
+| AP-REG-008 | `payment_method.revocation_requested_at`·`subscription_service_name`·`subscription_service_id`, `financial_operation`(`SUBSCRIPTION_*`, `parent_operation_id`), `ix_agent_payment_method`, §5.2·§5.7·§5.8 |
 | AP-MATCH-001 ~ AP-MATCH-003 | `ix_agent_candidate`, `ix_listing_recovery`, `ix_listing_reservation`, `ix_dutch_started`, `listing.created_at`, `agent.created_at` |
 | AP-MATCH-004 ~ AP-MATCH-007 | `agent`의 타입 컬럼과 세 JSON 배열, `listing`의 좌석·거래방식·`seller_attested_adjacent`, `user.trust_score`, `ix_listing_match` |
 | AP-MATCH-008 | `listing.status`(행 잠금 대상), `agent.status` 조건부 갱신, `ux_order_listing`, §5.1·§5.2 |

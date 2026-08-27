@@ -80,9 +80,31 @@ sequenceDiagram
         PM->>DB: UPDATE financial_operation SET request_started_at=now, status=STARTED
         DB-->>PM: commit
     end
+    rect rgb(226, 240, 255)
+        Note over PM,DB: TX2-a 서비스 생성 자식 작업 마커. 부모는 방금 커밋한 PREPARED SUBSCRIPTION_REGISTER 다
+        PM->>DB: INSERT financial_operation SUBSCRIPTION_REGISTER parent=등록 작업, 자기 행에 새 기관거래고유번호, status=PREPARED
+        PM->>DB: UPDATE status=STARTED, request_started_at=now
+        DB-->>PM: commit
+    end
     rect rgb(255, 244, 229)
-        Note over PM,FIN: 외부 호출 구간 — DB 트랜잭션 밖. 등록 mutation 1회
-        PM->>FIN: createSubscriptionService + subscriptionPayment
+        Note over PM,FIN: 외부 호출 구간 — DB 트랜잭션 밖. 1단계 서비스 생성 1회
+        PM->>FIN: createSubscriptionService 고유 serviceName, monthlyPrice=1, category, planName
+        alt 명확한 성공
+            FIN-->>PM: REC.serviceId
+        else 응답 유실
+            FIN--xPM: 타임아웃. E4102 동일 서비스 존재 또는 inquireSubscriptionService 목록에서 고유 serviceName 으로 serviceId 복구
+        end
+        Note over PM,FIN: 서비스 생성은 결제·이체를 만들지 않으므로 재호출에 금전 효과가 없다
+    end
+    rect rgb(226, 240, 255)
+        Note over PM,DB: TX2-b serviceId 저장과 원 등록 작업 PREPARED → STARTED. 이 커밋 직후에만 구독 등록을 발행한다
+        PM->>DB: payment_method.subscription_service_id 저장, 서비스 생성 자식 작업 SUCCEEDED
+        PM->>DB: UPDATE financial_operation SUBSCRIPTION_REGISTER SET request_started_at=now, status=STARTED
+        DB-->>PM: commit
+    end
+    rect rgb(255, 244, 229)
+        Note over PM,FIN: 외부 호출 구간 — DB 트랜잭션 밖. 2단계 등록 mutation 1회
+        PM->>FIN: subscriptionPayment serviceId, cardNo, billingCycle=MONTHLY, endDate 미지정
         alt 명확한 성공
             FIN-->>PM: REC.subscriptionId, 마스킹 cardNo
         else 응답 유실
@@ -99,7 +121,7 @@ sequenceDiagram
         rect rgb(255, 244, 229)
             Note over PM,FIN: 외부 호출 구간 — DB 트랜잭션 밖. 조회 전용 1회
             PM->>FIN: inquireSubscriptionList 고유 serviceName
-            FIN-->>PM: E4034 로 원 요청 도달 확인 후 subscriptionId 복구
+            FIN-->>PM: 고유 subscriptionName 매칭으로 subscriptionId 복구
             Note over PM,FIN: subscriptionPayment 재호출 0회. 판별 불가면 작업 UNKNOWN 유지 후 503 PROVIDER_RESULT_UNKNOWN
         end
     end
@@ -108,11 +130,12 @@ sequenceDiagram
         PM->>DB: UPDATE payment_method subscription_id·masked_number, financial_operation SUCCEEDED
         DB-->>PM: commit
     end
+    Note over PM,DB: 같은 카드를 다시 등록하면 새 serviceName 의 서비스와 구독이 하나 더 생긴다. GETIT 은 카드번호를 저장하지 않으므로 동일 카드 중복을 탐지하지 않으며 탐지할 필요도 없다
     API-->>Buyer: 201 Created status=ACTIVE
 
     Note over Buyer,PO: 본 흐름 — 에이전트 등록과 기존 매물 즉시 탐색
     Buyer->>API: POST /api/automatic-purchases + Idempotency-Key
-    API->>DB: SELECT payment_method WHERE user_id=본인 AND status=ACTIVE AND subscription_id IS NOT NULL
+    API->>DB: SELECT payment_method WHERE user_id=본인 AND status=ACTIVE AND subscription_id IS NOT NULL AND revocation_requested_at IS NULL
     DB-->>API: 소유·상태 검증 통과
     Note right of API: AP-REG-001 필수 5종 검증. AP-REG-002 카드 한도 조회 0회. AP-REG-003 expires_at 은 now+24h 이내이며 마지막 회차 시작시각 이전
     rect rgb(226, 240, 255)
@@ -152,8 +175,9 @@ sequenceDiagram
 
 확정 사항
 
-- 트랜잭션 경계는 네 개다. 결제수단 행, 마커, 결제수단 결과, 에이전트 생성이 각각 독립 트랜잭션이며 선점은 매물마다 별도 트랜잭션이다. 유실 복구 경로에서는 자식 조회 작업 마커 트랜잭션이 **조회 호출보다 먼저** 커밋된다.
-- 외부 호출 횟수: 정기결제 등록 mutation 1회, 유실 시 조회 전용 목록 조회 1회. 에이전트 등록 자체의 제공자 호출은 **0회**이고 `financial_operation`도 만들지 않는다.
+- 트랜잭션 경계는 여섯 개다. 결제수단 행, 등록 마커(`PREPARED`), 서비스 생성 자식 마커, `serviceId` 저장과 원 작업 `STARTED`, 결제수단 결과, 에이전트 생성이 각각 독립 트랜잭션이며 선점은 매물마다 별도 트랜잭션이다. 유실 복구 경로에서는 자식 조회 작업 마커 트랜잭션이 **조회 호출보다 먼저** 커밋된다.
+- 등록은 **두 호출의 복합 작업**이다. 1단계 `createSubscriptionService`는 `SUBSCRIPTION_REGISTER` 마커의 자식 작업으로 자기 기관거래고유번호를 갖고(SEQ-04의 사전 건수 조회 자식과 같은 패턴), `REC.serviceId`를 `payment_method.subscription_service_id`에 영속한다. 2단계 `subscriptionPayment`가 마커 자신의 호출이다.
+- 외부 호출 횟수: 서비스 생성 1회, 정기결제 등록 mutation 1회, 유실 시 조회 전용 목록 조회 1회. 에이전트 등록 자체의 제공자 호출은 **0회**이고 `financial_operation`도 만들지 않는다.
 - 상태 소유자: `payment_method`는 결제수단 등록 서비스, `agent`의 `(신규) → ACTIVE`는 구매자 API, `ACTIVE → PAYMENT_PENDING`과 `listing AVAILABLE → PAYMENT_PENDING`은 매칭 서비스, `payment (신규) → REQUESTED`도 매칭 서비스다.
 - 등록 응답은 즉시 탐색이 끝난 뒤 반환한다. 체결이 일어났으면 해소된 에이전트 상태를 싣고, 제공자 대사가 필요한 경우에만 `PAYMENT_PENDING`을 싣는다.
 
@@ -254,7 +278,7 @@ sequenceDiagram
             LM->>DB: 후보 에이전트를 agent.created_at, agent.id 순으로 조회
             LM->>DB: UPDATE agent SET status=PAYMENT_PENDING WHERE id=:agentId AND status=ACTIVE
             alt 영향 행 1
-                LM->>DB: listing PAYMENT_PENDING, payment REQUESTED, 계산된 단가를 payment.unit_price 와 order.price 로 스냅샷
+                LM->>DB: listing PAYMENT_PENDING, payment REQUESTED, 계산된 단가를 payment.unit_price 로 스냅샷. order.price 는 결과 트랜잭션에서 이 값을 복사한다
                 DB-->>LM: commit
             else 영향 행 0
                 LM->>LM: 후보 건너뜀
@@ -272,7 +296,7 @@ sequenceDiagram
 
 - 트랜잭션 경계: 매물 1건당 하나다. 스케줄러 조회는 트랜잭션 밖의 읽기다.
 - 외부 호출 횟수: 스케줄링과 매칭 자체는 **0회**. 체결된 매물에 한해 카드 승인 1회.
-- 상태 소유자: `listing`·`agent`·`payment`의 전이는 모두 매칭 서비스이며, 더치 단가는 체결 시각의 계산값을 `payment`와 `order`에 복사한 스냅샷이다. 이후의 추가 하락은 확정 금액을 바꾸지 않는다.
+- 상태 소유자: `listing`·`agent`·`payment`의 전이는 모두 매칭 서비스다. 더치 단가는 체결 시각의 계산값을 선점 트랜잭션에서 `payment.unit_price`에 스냅샷하고, 결과 트랜잭션에서 주문을 만들 때 그 값을 `order.price`로 복사한다. 이후의 추가 하락은 확정 금액을 바꾸지 않는다.
 
 ---
 
@@ -302,6 +326,7 @@ sequenceDiagram
 
     PO->>DB: 같은 결제수단에 REQUESTED 또는 UNKNOWN 결제가 있는지 확인
     DB-->>PO: 없음. 같은 구독·결제일·금액 축의 승인을 직렬화하는 불변식 충족. AP-PAY-002
+    Note over PO,DB: 선행 결제가 있어 승인을 미룬 건은 payment REQUESTED 이고 provider_request_started_at 은 NULL 로 남는다. 지연 승인 재개 스케줄러가 ix_payment_recovery 로 그 집합을 스캔해 선행 결제가 해소된 순간 이 지점부터 다시 진행한다. API 6.2
     rect rgb(226, 240, 255)
         Note over PO,DB: TX1 원 작업을 PREPARED 로 커밋한다. 상태 소유자 = 금융망 연동 서비스
         PO->>DB: INSERT financial_operation owner=PAYMENT type=CARD_AUTHORIZE parent=NULL status=PREPARED, provider_request_id UUID, 새 20자리 기관거래고유번호
@@ -375,7 +400,7 @@ sequenceDiagram
     rect rgb(255, 244, 229)
         Note over PO,FIN: 외부 호출 구간 — DB 트랜잭션 밖. 승인 1회
         PO->>FIN: paySubscriptionNow subscriptionId, amount, payDate
-        FIN-->>PO: E4046 결제 한도 초과. 명확한 거절
+        FIN-->>PO: E4046 가상카드 또는 카드 결제 한도 초과. 문서화된 업무 거절 코드이므로 명확한 거절. API 4.3 분류표
     end
     rect rgb(226, 240, 255)
         Note over PO,NS: 결과 트랜잭션. 세 상태를 원자적으로 기록한다. AP-PAY-004
@@ -642,6 +667,7 @@ sequenceDiagram
         RV->>DB: refund REQUESTED → SUCCEEDED
         RV->>DB: payment SUCCEEDED → CANCELLED. 환불 완료로 결제가 상쇄되었다는 뜻이며 카드 거래 취소가 아니다
         RV->>DB: listing PAYMENT_PENDING → AVAILABLE. 매물 재공개
+        RV->>DB: agent PAYMENT_PENDING → PAYMENT_FAILED. 이 전이가 없으면 에이전트가 영원히 PAYMENT_PENDING 에 갇히고 지연 해지도 끝나지 않는다. ERD 5.2
         RV->>OS: 주문은 처음부터 만들어지지 않았다. order 0건
         RV->>NS: 보상 환불 알림 저장
         DB-->>RV: commit
@@ -670,7 +696,8 @@ sequenceDiagram
 
 - 트랜잭션 경계는 여섯 개다. 실패한 결과 트랜잭션, 확정 재시도, 환불 생성, 계좌 바인딩(또는 인증 완료), 마커, 상쇄 확정. 유실 경로에서는 미확정 기록과 대사 결과 트랜잭션이 더해진다.
 - 외부 호출 횟수: 승인 1회(성공 상태 유지), 확정 재시도에 **0회**, 보상 환불 이체 1회, 카드 취소 **0회**. 유실 시 조회 전용 대사만 추가된다.
-- 상태 소유자: `refund (신규) → REQUESTED`와 `REQUESTED → SUCCEEDED`는 환불 서비스, `payment SUCCEEDED → CANCELLED`도 환불 서비스, `listing PAYMENT_PENDING → AVAILABLE`은 보상 환불 복구 서비스다.
+- 상태 소유자: `refund (신규) → REQUESTED`와 `REQUESTED → SUCCEEDED`는 환불 서비스, `payment SUCCEEDED → CANCELLED`도 환불 서비스, `listing PAYMENT_PENDING → AVAILABLE`과 `agent PAYMENT_PENDING → PAYMENT_FAILED`는 보상 환불 복구 서비스다(ERD §5.1·§5.2).
+- 상쇄 트랜잭션이 에이전트를 `PAYMENT_FAILED`로 종결하므로 이 결제수단에 걸려 있던 **지연 해지도 그 시점에 마무리된다**(API `DELETE /api/payment-methods/{id}` 부수 효과 3, SEQ-12).
 
 > SEQ-09는 세 경로가 같은 매물 행 잠금을 두고 경쟁할 때 누가 이기고 진 쪽이 금융망을 호출하지 않은 채 어떻게 끝나는지를 보인다. 요구사항: AP-MATCH-008, AP-PAY-009, AP-PAY-010, AP-TEST-001.
 
@@ -949,6 +976,7 @@ sequenceDiagram
 - 트랜잭션 경계는 세 개다. 참조 에이전트 정리, 해지 마커, 해지 확정. 지연된 경우 TX2와 TX3은 결제 확정 뒤로 미뤄지고, 유실 복구 경로에서는 자식 `SUBSCRIPTION_CANCEL` 마커 트랜잭션이 **재호출보다 먼저** 커밋된다.
 - 외부 호출 횟수: 해지 1회, 유실 시 효과 멱등 재호출 최대 1회, SMS 1회. 지연 판정 시점의 제공자 호출은 **0회**.
 - 상태 소유자: `agent ACTIVE → PAYMENT_METHOD_INVALID`는 결제수단 해지 서비스, `payment_method ACTIVE → REVOKED`는 해지 마무리 작업, `financial_operation` 전이는 금융망 연동 서비스다.
+- 지연 해지의 해소 조건은 "`PAYMENT_PENDING` 에이전트가 종결할 것" 하나다. 승인 후 확정 불가로 보상 환불이 끝나는 경로도 에이전트를 `PAYMENT_FAILED`로 종결하므로(SEQ-08, ERD §5.2 `보상 환불 복구 서비스` 행) 같은 트리거로 마무리된다. **`PAYMENT_PENDING`에서 나가는 전이가 `DONE`과 `PAYMENT_FAILED` 둘뿐이므로 지연 해지가 영구히 남는 경우는 없다.**
 
 > SEQ-13은 웹 알림이 결과 트랜잭션 안에 저장되고 SMS는 커밋 이후에 나가며, SMS 실패가 거래 상태를 전혀 바꾸지 않음을 보인다. 요구사항: AP-NOTIFY-001, AP-NOTIFY-002, AP-NOTIFY-003, AP-TEST-004.
 
@@ -1091,6 +1119,7 @@ sequenceDiagram
         else 명확한 실패
             ST->>DB: settlement REQUESTED → FAILED, 작업 STARTED → FAILED. order CONFIRMED 는 되돌리지 않는다
             Note over ST,DB: 계좌 수정 후 재시도는 원 작업을 부모로 하는 새 PREPARED ACCOUNT_TRANSFER 와 새 기관거래고유번호로만 한다. 원 실패 작업은 재전송하지 않는다
+            Note over ST,DB: 플랫폼측 실패인 A1014 잔액 부족과 A1016·A1017 한도 초과는 판매자가 할 일이 없다. 정산·환불 복구 서비스가 ix_settlement_recovery 로 FAILED 를 스캔해 백오프 후 같은 규칙의 새 PREPARED ACCOUNT_TRANSFER 로 재시도한다. API 6.2
         else 응답 유실
             ST->>DB: settlement REQUESTED → UNKNOWN, 작업 STARTED → UNKNOWN. 마커가 있으므로 두 번째 이체를 발행하지 않는다
         end
@@ -1135,7 +1164,7 @@ sequenceDiagram
 - 트랜잭션 경계는 여덟 개다. 계좌 생성·개시 마커, 검증 마커, 검증 결과, 확정, 이체 마커, 이체 결과, 복구 조회 마커, 대사 결과. 관리자 대사는 아홉 번째 트랜잭션이다. **이체와 조회는 모두 트랜잭션 밖**이며 결과 기록은 언제나 호출이 끝난 뒤의 별도 트랜잭션이다.
 - `settlement`의 `provider_request_id`와 `institution_tx_id`는 확정 트랜잭션에서 배정되고(ERD §3.11 NOT NULL), 이체 마커는 그 값을 그대로 쓴다. 마커 3개 컬럼은 현재 유효한 시도를 가리키며 `FAILED` 재시도만 새 `PREPARED` 작업의 새 봉투 ID로 갱신한다. 조회의 새 봉투 ID는 이 컬럼을 덮어쓰지 않는다(ERD §3.12).
 - 외부 호출 횟수: 1원 송금 1회, 코드 검증 1회, 정산 이체 1회, 유실 시 조회 전용 대사 n회, 이체 재발행 **0회**. 확정 트랜잭션 안의 외부 호출은 0회다.
-- 상태 소유자: `order → CONFIRMED`는 구매자 또는 자동확정 스케줄러, `settlement (신규) → REQUESTED`는 그 확정 트랜잭션, `REQUESTED → SUCCEEDED|FAILED|UNKNOWN`은 정산 이체 서비스, `UNKNOWN → REVIEW_REQUIRED`는 정산 복구 서비스, `REVIEW_REQUIRED → SUCCEEDED|FAILED`는 관리자다.
+- 상태 소유자: `order → CONFIRMED`는 구매자 또는 자동확정 스케줄러, `settlement (신규) → REQUESTED`는 그 확정 트랜잭션, `REQUESTED → SUCCEEDED|FAILED|UNKNOWN`은 정산 이체 서비스, `UNKNOWN → REVIEW_REQUIRED`와 플랫폼측 실패의 `FAILED → REQUESTED`는 정산·환불 복구 서비스, 상대 계좌측 실패의 `FAILED → REQUESTED`는 판매자, `REVIEW_REQUIRED → SUCCEEDED|FAILED`는 관리자다.
 
 > SEQ-15는 환불의 두 원인이 서로 다른 종결 상태로 끝난다는 것과, 허위 연석 제재의 정확한 범위를 보인다. 판매자 취소는 `CANCELLED`, 구매자 분쟁 승소는 `REFUNDED`다. 요구사항: AP-ORDER-005, AP-ORDER-006, AP-ORDER-007, AP-ORDER-008, AP-MATCH-005, AP-NOTIFY-001.
 
@@ -1217,6 +1246,7 @@ sequenceDiagram
         RF->>FIN: updateDemandDepositAccountTransfer 플랫폼 정산 계좌에서 구매자 인증 계좌로 전액. summary 에 refund.provider_request_id 기록
         FIN-->>RF: REC 출금·입금 두 레그의 transactionUniqueNo
     end
+    Note over RF,FIN: 명확한 실패 시 refund 는 FAILED 가 되고 주문은 REFUND_PENDING 에 머문다. 상대 계좌측 원인은 구매자의 계좌 수정이, 플랫폼측 원인인 A1014 잔액 부족과 A1016·A1017 한도 초과는 정산·환불 복구 서비스의 ix_refund_recovery 스캔과 백오프가 재시도를 촉발한다. 어느 쪽이든 새 PREPARED ACCOUNT_TRANSFER 이며 원 실패 작업은 재전송하지 않는다. API 6.2
     rect rgb(226, 240, 255)
         Note over RF,NS: 종결 트랜잭션. 원인에 따라 종결 상태가 갈린다. AP-ORDER-007
         RF->>DB: refund REQUESTED → SUCCEEDED
@@ -1270,7 +1300,7 @@ sequenceDiagram
 
 - 트랜잭션 경계: 원인별 생성 트랜잭션 하나, 계좌 바인딩 또는 인증 완료 커밋, 이체 마커, 종결 트랜잭션. 유실 경로에는 미확정 기록, 조회 작업 마커, 대사 결과, 관리자 확정 트랜잭션이 더해진다. 이체와 조회만 트랜잭션 밖이다.
 - `refund.linked_account_id`가 NULL인 동안에는 이체 단계에 **진입하지 않는다.** 브랜치 A의 계좌 미연결 케이스는 1원 인증이 끝나 계좌가 바인딩된 뒤에야 공통 이체 단계로 넘어간다.
-- 외부 호출 횟수: 환불 이체 1회, **카드 거래 취소 0회**, 유실 시 조회 전용 대사 n회, 이체 재발행 0회. 판정·취소 트랜잭션 안의 외부 호출은 0회다.
+- 외부 호출 횟수: 환불 이체 1회, **카드 거래 취소 0회**, 유실 시 조회 전용 대사 n회, 같은 작업의 이체 재발행 0회. 판정·취소 트랜잭션 안의 외부 호출은 0회다. 명확한 `FAILED` 재시도는 언제나 새 `PREPARED` 작업이며, 플랫폼측 실패는 정산·환불 복구 서비스가 자동으로 촉발한다.
 - 상태 소유자: `order PAID → REFUND_PENDING`은 판매자, `DISPUTED → REFUND_PENDING`과 제재 기록은 관리자 판정 트랜잭션, `refund REQUESTED → SUCCEEDED`와 `payment SUCCEEDED → CANCELLED`, `order REFUND_PENDING → CANCELLED|REFUNDED`는 환불 이체 서비스다.
 - 종결 상태의 분기는 `refund.cause` 하나로 결정된다. `SELLER_CANCEL`은 `CANCELLED`, `DISPUTE_BUYER_WON`은 `REFUNDED`이며 이체 성공 전에는 어느 쪽도 종결로 표시하지 않는다.
 
