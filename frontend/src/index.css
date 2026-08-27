@@ -41,3 +41,11 @@ body {
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
 }
+
+/* Fixed bottom nav (md:hidden, 72px) obscures the browser's scroll-into-view
+   target on Tab. Stop short of it by the same 96px <main> already reserves. */
+@media (width < 48rem) {
+  html {
+    scroll-padding-bottom: 6rem;
+  }
+}
