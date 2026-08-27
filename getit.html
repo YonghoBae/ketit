@@ -69,175 +69,6 @@ svg { display: block; }
   font-variant-numeric: tabular-nums;
 }
 
-/* Base Demo Container */
-.demo {
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 28px 16px 48px;
-  gap: 16px;
-}
-
-.demo-title {
-  text-align: center;
-}
-
-.demo-title strong {
-  font-size: 20px;
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  color: var(--ink);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-}
-
-.demo-title strong::after {
-  content: "REDESIGNED";
-  font-size:11px;
-  font-weight: 900;
-  letter-spacing: 0.08em;
-  background: var(--green-soft);
-  color: var(--green-deep);
-  border: 1px solid var(--green-line);
-  padding: 2px 7px;
-  border-radius: 999px;
-}
-
-.demo-title p {
-  margin: 6px 0 0;
-  font-size: 12px;
-  color: var(--muted);
-  font-weight: 500;
-}
-
-.switcher {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  align-items: center;
-  max-width: 960px;
-  width: 100%;
-}
-
-.switcher-group {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  flex-wrap: wrap;
-  justify-content: center;
-  background: var(--surface);
-  padding: 6px 12px;
-  border-radius: var(--radius-pill);
-  border: 1px solid #dce0dd;
-  box-shadow: 0 1px 3px rgba(0,0,0,0.02);
-}
-
-.switcher-label {
-  font-size: 11px;
-  font-weight: 800;
-  color: var(--ink);
-  padding: 0 8px 0 4px;
-  letter-spacing: -0.02em;
-  border-right: 1px solid #e0e4e1;
-  margin-right: 2px;
-}
-
-.switcher button {
-  border: 1px solid transparent;
-  background: var(--soft);
-  color: var(--ink-secondary);
-  border-radius: var(--radius-pill);
-  padding: 5px 11px;
-  font-size: 11px;
-  font-weight: 700;
-  transition: all 0.14s var(--ease-out);
-}
-
-.switcher button:hover {
-  background: #eaeaea;
-  color: var(--ink);
-}
-
-.switcher button.on {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: #fff;
-}
-
-/* Phone Frame */
-.phone {
-  width: 393px;
-  height: 852px;
-  border-radius: 44px;
-  overflow: hidden;
-  background: var(--surface);
-  border: 1px solid #d4d8d5;
-  box-shadow: var(--shadow-lg);
-  position: relative;
-  transition: transform 0.2s ease;
-}
-
-/* Dynamic Notch / Island indicator */
-.phone::before {
-  content: "";
-  position: absolute;
-  top: 10px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 120px;
-  height: 30px;
-  background: #000;
-  border-radius: 20px;
-  z-index: 40;
-}
-
-/* Status Bar */
-.status {
-  height: 48px;
-  padding: 12px 24px 0;
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  font-size: 12px;
-  font-weight: 700;
-  background: transparent;
-  position: relative;
-  z-index: 35;
-  color: var(--ink);
-}
-
-.status span {
-  font-weight: 800;
-  letter-spacing: -0.02em;
-}
-
-.status-icons {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-}
-
-.battery {
-  width: 20px;
-  height: 10px;
-  border: 1.5px solid var(--ink);
-  border-radius: 3px;
-  position: relative;
-  padding: 1.5px;
-}
-
-.battery::before {
-  content: "";
-  display: block;
-  height: 100%;
-  width: 70%;
-  background: var(--ink);
-  border-radius: 1px;
-}
-
 .battery::after {
   content: "";
   position: absolute;
@@ -3633,84 +3464,69 @@ a:focus-visible {
   background: linear-gradient(135deg, #0e4e34 0%, #052618 100%);
 }
 
-/* 💻 DESKTOP WEB LAYOUT EXPANSION STYLES */
-.view-mode-switch {
-  display: inline-flex;
-  background: rgba(0, 0, 0, 0.06);
-  padding: 4px;
-  border-radius: 999px;
-  gap: 4px;
-  margin-top: 10px;
+/* 🌐 REAL DESKTOP / RESPONSIVE WEBSITE LAYOUT */
+body {
+  background: var(--bg);
+  min-height: 100vh;
+  margin: 0;
+  padding: 0;
 }
 
-.mode-btn {
-  border: 0;
-  background: transparent;
-  padding: 6px 14px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--muted);
-  cursor: pointer;
+.site-wrapper {
+  width: 100%;
+  min-height: 100vh;
   display: flex;
-  align-items: center;
-  gap: 6px;
-  transition: all 0.2s ease;
-}
-
-.mode-btn.active {
-  background: #ffffff;
-  color: var(--ink);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+  flex-direction: column;
 }
 
 /* WEB GNB HEADER */
 .web-gnb {
-  display: none;
-  background: rgba(255, 255, 255, 0.94);
-  backdrop-filter: blur(12px);
+  display: block;
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--line);
   position: sticky;
   top: 0;
-  z-index: 100;
+  z-index: 1000;
   width: 100%;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.03);
 }
 
 .web-gnb-inner {
   max-width: 1240px;
   margin: 0 auto;
-  height: 68px;
-  padding: 0 28px;
+  height: 72px;
+  padding: 0 24px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 24px;
+  gap: 28px;
 }
 
 .web-logo {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   cursor: pointer;
   text-decoration: none;
 }
 
 .web-logo .logo-badge {
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
   background: var(--green);
   color: #fff;
   font-weight: 900;
-  font-size: 16px;
+  font-size: 18px;
   display: grid;
   place-items: center;
   letter-spacing: -0.05em;
-  box-shadow: 0 4px 10px rgba(21, 127, 61, 0.3);
+  box-shadow: 0 4px 12px rgba(21, 127, 61, 0.35);
 }
 
 .web-logo .logo-text {
-  font-size: 20px;
+  font-size: 22px;
   font-weight: 900;
   letter-spacing: -0.04em;
   color: var(--ink);
@@ -3719,17 +3535,17 @@ a:focus-visible {
 .web-nav-links {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .web-nav-link {
   border: 0;
   background: transparent;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 700;
   color: var(--muted);
-  padding: 8px 14px;
-  border-radius: 8px;
+  padding: 10px 16px;
+  border-radius: 10px;
   cursor: pointer;
   transition: all 0.15s ease;
 }
@@ -3742,31 +3558,32 @@ a:focus-visible {
 .web-nav-link.active {
   color: var(--green-deep);
   font-weight: 800;
+  background: #edf8f2;
 }
 
 .web-search-bar {
   flex: 1;
-  max-width: 360px;
-  height: 40px;
+  max-width: 380px;
+  height: 44px;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 999px;
   display: flex;
   align-items: center;
-  padding: 0 16px;
+  padding: 0 18px;
   gap: 10px;
   cursor: pointer;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .web-search-bar:hover, .web-search-bar:focus-within {
-  border-color: var(--ink);
-  box-shadow: 0 2px 10px rgba(0,0,0,0.06);
+  border-color: var(--green);
+  box-shadow: 0 0 0 3px rgba(21, 127, 61, 0.12);
 }
 
 .web-search-bar svg {
-  width: 16px;
-  height: 16px;
+  width: 17px;
+  height: 17px;
   stroke: var(--muted);
   flex-shrink: 0;
 }
@@ -3775,7 +3592,7 @@ a:focus-visible {
   border: 0;
   background: transparent;
   outline: none;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--ink);
   width: 100%;
 }
@@ -3783,23 +3600,23 @@ a:focus-visible {
 .web-actions {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
 }
 
 .web-sell-btn {
-  height: 38px;
-  padding: 0 16px;
+  height: 42px;
+  padding: 0 18px;
   border-radius: 999px;
   background: var(--green);
   color: #fff;
   border: 0;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 800;
   display: flex;
   align-items: center;
   gap: 6px;
   cursor: pointer;
-  box-shadow: 0 4px 12px rgba(21, 127, 61, 0.25);
+  box-shadow: 0 4px 14px rgba(21, 127, 61, 0.28);
   transition: background 0.2s ease, transform 0.15s ease;
 }
 
@@ -3816,8 +3633,8 @@ a:focus-visible {
 }
 
 .web-icon-btn {
-  width: 38px;
-  height: 38px;
+  width: 42px;
+  height: 42px;
   border-radius: 50%;
   border: 1px solid var(--line);
   background: var(--surface);
@@ -3834,29 +3651,29 @@ a:focus-visible {
 }
 
 .web-icon-btn svg {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   stroke: var(--ink);
 }
 
 .web-icon-btn .badge-dot {
   position: absolute;
-  top: 8px;
-  right: 8px;
-  width: 7px;
-  height: 7px;
+  top: 9px;
+  right: 9px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: var(--orange);
-  border: 1.5px solid #fff;
+  border: 2px solid #fff;
 }
 
 .web-profile-btn {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   border: 1px solid var(--line);
   background: var(--surface);
-  padding: 4px 12px 4px 5px;
+  padding: 5px 14px 5px 6px;
   border-radius: 999px;
   cursor: pointer;
   transition: all 0.15s ease;
@@ -3868,133 +3685,145 @@ a:focus-visible {
 }
 
 .web-profile-btn .user-avatar {
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
   background: var(--ink);
   color: #fff;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   display: grid;
   place-items: center;
 }
 
 .web-profile-btn .user-name {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--ink);
 }
 
-/* VIEW MODE: WEB DESKTOP FULL SCREEN ADAPTATIONS */
-body.view-mode-web .phone {
+/* REAL WEBSITE STAGE & CONTAINER */
+.stage {
+  flex: 1;
   width: 100%;
   max-width: 1240px;
-  height: auto;
-  min-height: 90vh;
-  border-radius: 20px;
-  border: 1px solid var(--line);
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.08);
-  margin: 0 auto 40px;
-  background: var(--bg);
-  overflow: visible;
+  margin: 0 auto;
+  padding: 24px 20px 80px;
+  box-sizing: border-box;
 }
 
-body.view-mode-web .phone::before {
+.screen {
   display: none;
-}
-
-body.view-mode-web .status {
-  display: none;
-}
-
-body.view-mode-web .nav {
-  display: none;
-}
-
-body.view-mode-web .web-gnb {
-  display: block;
-  border-top-left-radius: 20px;
-  border-top-right-radius: 20px;
-}
-
-body.view-mode-web .stage {
-  height: auto;
-  overflow: visible;
+  width: 100%;
   background: transparent;
+  animation: fadeIn 0.2s ease;
 }
 
-body.view-mode-web .screen {
+.screen.active {
+  display: block;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.screen .header {
+  display: none; /* Web GNB replaces screen header */
+}
+
+.screen .scroll {
+  overflow: visible;
   height: auto;
   max-height: none;
-  overflow: visible;
-  padding-bottom: 60px;
+  padding: 0;
 }
 
-body.view-mode-web .screen .header {
-  display: none; /* Web GNB replaces screen header in desktop mode */
-}
-
-body.view-mode-web .screen .scroll {
-  height: auto;
-  max-height: none;
-  overflow: visible;
-  padding: 24px 32px;
-}
-
-/* Desktop Grid Expansions */
-body.view-mode-web .products {
+/* Products Grid */
+.products {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 20px;
+  gap: 22px;
 }
 
-body.view-mode-web .product {
+.product {
   flex-direction: column;
   padding: 16px;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   border: 1px solid var(--line);
   background: var(--surface);
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.03);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+  cursor: pointer;
 }
 
-body.view-mode-web .product:hover {
+.product:hover {
   transform: translateY(-4px);
-  box-shadow: 0 10px 24px rgba(0,0,0,0.08);
-  border-color: #c5cbc7;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.09);
+  border-color: #c0c6c2;
 }
 
-body.view-mode-web .product .thumb {
+.product .thumb {
   width: 100%;
-  height: 220px;
-  margin-bottom: 12px;
-  border-radius: var(--radius-sm);
+  height: 230px;
+  margin-bottom: 14px;
+  border-radius: var(--radius-md);
+  overflow: hidden;
 }
 
-body.view-mode-web .filter-row {
-  padding: 16px 32px 8px;
+.product .thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
-/* Detail & Payment 2-Column Split View on Desktop Web */
-body.view-mode-web .detail-split-layout {
+.product h3 {
+  font-size: 16px;
+  margin: 0 0 6px;
+  color: var(--ink);
+}
+
+.product .price {
+  font-size: 18px;
+}
+
+.filter-row {
+  padding: 12px 0 20px;
+  gap: 8px;
+}
+
+.filter {
+  padding: 8px 16px;
+  font-size: 13px;
+  border-radius: 999px;
+}
+
+/* 2-Column Detail & Payment Layout */
+.detail-split-layout {
   display: grid;
   grid-template-columns: 1.15fr 0.85fr;
   gap: 36px;
   align-items: start;
 }
 
-body.view-mode-web .detail-cover {
-  height: 380px;
-  object-fit: cover;
-  border-radius: 16px;
+.detail-cover {
   width: 100%;
+  height: 400px;
+  object-fit: cover;
+  border-radius: var(--radius-lg);
+  margin-bottom: 20px;
+  border: 1px solid var(--line);
 }
 
-body.view-mode-web .deal-card {
-  border-radius: 16px;
-  padding: 24px;
+.deal-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 28px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.04);
 }
 
-body.view-mode-web .deal-actions {
+.deal-actions {
   position: static;
   padding: 0;
   box-shadow: none;
@@ -4004,131 +3833,163 @@ body.view-mode-web .deal-actions {
   gap: 12px;
 }
 
-body.view-mode-web .deal-actions .btn {
+.deal-actions .btn {
   height: 52px;
   font-size: 15px;
   border-radius: 12px;
 }
 
-/* Reservation Center 2-Column Split View */
-body.view-mode-web .agent-split-layout {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 32px;
-  align-items: start;
+/* Reservation & Agent Center Layout */
+.agent-landing h1 {
+  font-size: 28px;
+  margin-bottom: 20px;
 }
 
-/* My Page & Wallet Web Grid */
-body.view-mode-web .kream-trade-section {
+.agent-start {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-bottom: 32px;
+}
+
+.agent-start button {
+  height: 64px;
+  border-radius: var(--radius-lg);
+  font-size: 16px;
+}
+
+.agent-card {
+  border-radius: var(--radius-lg);
+  padding: 20px;
+  margin-bottom: 16px;
+}
+
+/* My Page & History Grids */
+.seller-wrap {
+  padding: 0;
+}
+
+.kream-trade-section {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 16px;
 }
 
-body.view-mode-web .card-wallet-wrap {
+.card-wallet-wrap {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 20px;
 }
 
-@media (max-width: 520px) {
-  html, body { background: var(--surface); }
-  .demo { padding: 0; display: block; }
-  .demo-title, .switcher, .view-mode-switch { display: none; }
-  .phone { width: 100vw; height: 100dvh; border: 0; border-radius: 0; box-shadow: none; }
-  .phone::before { display: none; }
+.kream-menu-group {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.nav {
+  display: none !important;
+}
+
+/* 🌐 FOOTER */
+.web-footer {
+  background: #ffffff;
+  border-top: 1px solid var(--line);
+  padding: 48px 24px 60px;
+  margin-top: auto;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.web-footer-inner {
+  max-width: 1240px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: 1.5fr 1fr 1fr 1fr;
+  gap: 40px;
+}
+
+.web-footer-col h4 {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--ink);
+  margin: 0 0 16px;
+}
+
+.web-footer-col p {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.6;
+  margin: 0 0 12px;
+}
+
+.web-footer-col ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.web-footer-col li {
+  margin-bottom: 8px;
+}
+
+.web-footer-col a {
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 13px;
+  transition: color 0.15s ease;
+}
+
+.web-footer-col a:hover {
+  color: var(--ink);
+}
+
+.web-footer-bottom {
+  max-width: 1240px;
+  margin: 36px auto 0;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  color: var(--muted);
 }
 </style>
 </head>
 <body>
 
-<div class="demo">
-  <div class="demo-title">
-    <strong>GETIT | 콘서트 · 뮤지컬 티켓 거래</strong>
-    <p>정가 이하 보증 · 공연 임박 자동 인하 · 조건부 예약구매까지 이어지는 티켓 거래 플랫폼</p>
-    <div class="view-mode-switch" id="viewModeSwitch">
-      <button class="mode-btn active" data-view-mode="mobile">📱 모바일 앱 뷰 (390px)</button>
-      <button class="mode-btn" data-view-mode="web">💻 데스크톱 웹 뷰 (1240px 와이드)</button>
-    </div>
-  </div>
-  
-  <div class="switcher" id="switcher">
-    <div class="switcher-group">
-      <span class="switcher-label">티켓마켓</span>
-      <button class="on" data-jump="home">홈</button>
-      <button data-jump="detail">티켓 상세</button>
-      <button data-jump="search">검색</button>
-      <button data-jump="chat-list">채팅 목록</button>
-      <button data-jump="chat-room">1:1 거래 채팅</button>
-      <button data-jump="payment">안전결제</button>
-      <button data-jump="sell-create">판매 등록</button>
-    </div>
-    
-    <div class="switcher-group">
-      <span class="switcher-label">조건 예약구매</span>
-      <button data-jump="agent-home">예약구매 홈</button>
-      <button data-jump="agent-chat">조건 설정</button>
-      <button data-jump="agent-review">조건 확정</button>
-      <button data-jump="agent-active">매칭 대기 중</button>
-      <button data-jump="agent-match">예약구매 매칭</button>
-    </div>
-    
-    <div class="switcher-group">
-      <span class="switcher-label">역경매</span>
-      <button data-jump="reverse-detail">역경매 티켓</button>
-      <button data-jump="reverse-setup">목표가 설정</button>
-      <button data-jump="reverse-agent">목표가 예약</button>
-      <button data-jump="seller-auction">MY (마이페이지)</button>
-    </div>
-    
-    <div class="switcher-group">
-      <span class="switcher-label">GETIT 페이 · 정산</span>
-      <button data-jump="trade">거래 진행</button>
-      <button data-jump="escrow">GETIT 페이</button>
-      <button data-jump="dispute">문제 신고</button>
-    </div>
-  </div>
-  
-  <div class="phone">
-    <!-- Desktop Web GNB (Global Navigation Bar) -->
-    <header class="web-gnb">
-      <div class="web-gnb-inner">
-        <div class="web-logo" data-go="home">
-          <span class="logo-badge">G</span>
-          <span class="logo-text">GETIT</span>
-        </div>
-        <nav class="web-nav-links">
-          <button class="web-nav-link active" data-go="home">티켓 마켓</button>
-          <button class="web-nav-link" data-go="reverse-detail">역경매 실시간</button>
-          <button class="web-nav-link" data-go="agent-home">조건 예약구매</button>
-          <button class="web-nav-link" data-go="escrow">에스크로 안전결제</button>
-        </nav>
-        <div class="web-search-bar" data-go="search">
-          <svg><use href="#search"></use></svg>
-          <input type="text" placeholder="공연명 또는 '지킬앤하이드 2연석' 검색..." />
-        </div>
-        <div class="web-actions">
-          <button class="web-sell-btn" data-go="sell-create"><svg><use href="#plus"></use></svg> 티켓 판매등록</button>
-          <button class="web-icon-btn" data-go="chat-list" title="1:1 채팅"><svg><use href="#message"></use></svg><span class="badge-dot"></span></button>
-          <button class="web-icon-btn" data-go="notification-settings" title="알림"><svg><use href="#bell"></use></svg></button>
-          <button class="web-profile-btn" data-go="seller-auction">
-            <div class="user-avatar">JM</div>
-            <span class="user-name">제이엠 (★4.8)</span>
-          </button>
-        </div>
+<div class="site-wrapper">
+  <!-- Desktop Web GNB (Global Navigation Bar) -->
+  <header class="web-gnb">
+    <div class="web-gnb-inner">
+      <div class="web-logo" data-go="home">
+        <span class="logo-badge">G</span>
+        <span class="logo-text">GETIT</span>
       </div>
-    </header>
+      <nav class="web-nav-links">
+        <button class="web-nav-link active" data-go="home">티켓 마켓</button>
+        <button class="web-nav-link" data-go="reverse-detail">역경매 실시간</button>
+        <button class="web-nav-link" data-go="agent-home">조건 예약구매</button>
+        <button class="web-nav-link" data-go="escrow">에스크로 안전결제</button>
+      </nav>
+      <div class="web-search-bar" data-go="search">
+        <svg><use href="#search"></use></svg>
+        <input type="text" placeholder="공연명, 아티스트, 또는 '지킬앤하이드 2연석' 검색..." />
+      </div>
+      <div class="web-actions">
+        <button class="web-sell-btn" data-go="sell-create"><svg><use href="#plus"></use></svg> 티켓 판매등록</button>
+        <button class="web-icon-btn" data-go="chat-list" title="1:1 채팅"><svg><use href="#message"></use></svg><span class="badge-dot"></span></button>
+        <button class="web-icon-btn" data-go="notification-settings" title="알림"><svg><use href="#bell"></use></svg></button>
+        <button class="web-profile-btn" data-go="seller-auction">
+          <div class="user-avatar">JM</div>
+          <span class="user-name">제이엠 (★4.8)</span>
+        </button>
+      </div>
+    </div>
+  </header>
 
-    <div class="status">
-      <span>9:41</span>
-      <div class="status-icons">
-        <span class="signal"><i></i><i></i><i></i><i></i></span>
-        <span class="wifi"></span>
-        <span class="battery"></span>
-      </div>
-    </div>
-    
-    <main class="stage">
+  <main class="stage">
       <!-- HOME -->
       <section class="screen active" data-screen="home">
         <div class="header">
@@ -6331,8 +6192,56 @@ body.view-mode-web .card-wallet-wrap {
 
       <div class="toast" id="toast">완료됐어요</div>
     </main>
+
+    <!-- 🌐 REAL SERVICE FOOTER -->
+    <footer class="web-footer">
+      <div class="web-footer-inner">
+        <div class="web-footer-col">
+          <div class="web-logo" style="margin-bottom:12px;">
+            <span class="logo-badge" style="width:28px;height:28px;font-size:14px;">G</span>
+            <span class="logo-text" style="font-size:18px;">GETIT</span>
+          </div>
+          <p>개정 공연법을 100% 준수하는 클린 티켓 마켓플레이스.<br>정가 이하 보증, 역경매 실시간 인하, 조건부 예약구매까지 안전하게 거래하세요.</p>
+          <div style="font-size:11px;color:var(--muted);margin-top:16px;line-height:1.5;">
+            (주)겟잇컴퍼니 · 대표: 김싸피 · 사업자등록번호: 120-88-99881<br>
+            통신판매업신고: 2026-서울강남-04821호 · 서울시 강남구 테헤란로 124
+          </div>
+        </div>
+        <div class="web-footer-col">
+          <h4>서비스 안내</h4>
+          <ul>
+            <li><a href="javascript:void(0)" data-go="home">티켓 마켓 둘러보기</a></li>
+            <li><a href="javascript:void(0)" data-go="reverse-detail">역경매 실시간 매물</a></li>
+            <li><a href="javascript:void(0)" data-go="agent-home">조건 예약구매 센터</a></li>
+            <li><a href="javascript:void(0)" data-go="sell-create">티켓 정가 이하 판매등록</a></li>
+          </ul>
+        </div>
+        <div class="web-footer-col">
+          <h4>안전 거래 & 에스크로</h4>
+          <ul>
+            <li><a href="javascript:void(0)" data-go="escrow">GETIT 페이 에스크로 보증</a></li>
+            <li><a href="javascript:void(0)" data-go="dispute">5대 거래 문제 신고 & 환불</a></li>
+            <li><a href="javascript:void(0)" data-go="reviews-list">클린 판매자 신뢰도 시스템</a></li>
+            <li><a href="javascript:void(0)" data-go="payment-methods">결제 수단 & 정산 계좌 관리</a></li>
+          </ul>
+        </div>
+        <div class="web-footer-col">
+          <h4>고객 지원 센터</h4>
+          <p style="font-weight:800;color:var(--ink);font-size:16px;margin-bottom:4px;">1600-4821</p>
+          <p>운영시간: 평일 09:00 ~ 18:00 (에스크로 분쟁 전담팀 24시 대기)</p>
+          <button class="primary-wide" style="height:36px;font-size:12px;margin-top:8px;border-radius:8px;" data-go="support-center">1:1 고객센터 상담</button>
+        </div>
+      </div>
+      <div class="web-footer-bottom">
+        <span>© 2026 GETIT Company Inc. All rights reserved. 개정 공연법 준수 클린 마켓</span>
+        <div style="display:flex;gap:16px;">
+          <a href="javascript:void(0)">이용약관</a>
+          <a href="javascript:void(0)" style="font-weight:700;color:var(--ink);">개인정보처리방침</a>
+          <a href="javascript:void(0)">전자금융거래 기본약관</a>
+        </div>
+      </div>
+    </footer>
   </div>
-</div>
 
 <svg width="0" height="0" style="position:absolute;visibility:hidden">
 <defs>
@@ -6359,29 +6268,10 @@ body.view-mode-web .card-wallet-wrap {
 
 <script>
 const screenEls = [...document.querySelectorAll('.screen')];
-const switchBtns = [...document.querySelectorAll('[data-jump]')];
 let current = 'home';
 const stack = [];
 
-function navMarkup(active) {
-  return `<button data-go="home" class="${active==='home'?'active':''}"><svg><use href="#home"></use></svg>홈</button>
-          <button data-go="search" class="${active==='search'?'active':''}"><svg><use href="#search"></use></svg>검색</button>
-          <button data-go="agent-home" class="${active==='agent'?'active':''}"><span class="agent-mark">G</span>예약구매</button>
-          <button data-go="chat-list" class="${active==='chat'?'active':''}"><svg><use href="#message"></use></svg>채팅</button>
-          <button data-go="seller-auction" class="${active==='my'?'active':''}"><svg><use href="#user"></use></svg>MY</button>`;
-}
-
 function updateNavActive(screenName) {
-  document.querySelectorAll('.nav').forEach(n => {
-    const parent = n.closest('.screen')?.dataset.screen || screenName;
-    const activeTab = (parent === 'home') ? 'home' :
-                      (parent === 'search') ? 'search' :
-                      (parent === 'agent-home' || parent === 'agent-review' || parent === 'agent-active' || parent === 'agent-match' || parent === 'agent-chat-new' || parent === 'agent-form-create') ? 'agent' :
-                      (parent === 'chat-list' || parent === 'chat-room' || parent === 'agent-chat') ? 'chat' :
-                      (parent === 'seller-auction' || parent === 'trade' || parent === 'wishlist' || parent === 'purchase-history' || parent === 'sales-history' || parent === 'profile-edit' || parent === 'recent-viewed' || parent === 'reviews-list' || parent === 'address-manage' || parent === 'payment-methods' || parent === 'notification-settings' || parent === 'support-center') ? 'my' : '';
-    n.innerHTML = navMarkup(activeTab);
-  });
-
   // Sync Desktop Web GNB Active State
   document.querySelectorAll('.web-nav-link').forEach(btn => {
     const target = btn.dataset.go;
@@ -6401,29 +6291,11 @@ function show(name, opt = { push: true }) {
   if (opt.push) stack.push(current);
   current = name;
   screenEls.forEach(s => s.classList.toggle('active', s.dataset.screen === name));
-  switchBtns.forEach(b => b.classList.toggle('on', b.dataset.jump === name));
   updateNavActive(name);
-  const scrollEl = document.querySelector(`.screen[data-screen="${name}"] .scroll`);
-  if (scrollEl) scrollEl.scrollTo({ top: 0, behavior: 'instant' });
+  window.scrollTo({ top: 0, behavior: 'instant' });
 }
 
 document.addEventListener('click', e => {
-  // View Mode Switcher (Mobile App View vs Desktop Web View)
-  const viewModeBtn = e.target.closest('[data-view-mode]');
-  if (viewModeBtn) {
-    document.querySelectorAll('[data-view-mode]').forEach(b => b.classList.remove('active'));
-    viewModeBtn.classList.add('active');
-    const mode = viewModeBtn.dataset.viewMode;
-    if (mode === 'web') {
-      document.body.classList.add('view-mode-web');
-      pop('데스크톱 1240px 와이드 웹 모드로 전환되었어요');
-    } else {
-      document.body.classList.remove('view-mode-web');
-      pop('모바일 390px 앱 뷰 모드로 전환되었어요');
-    }
-    return;
-  }
-
   const lineTab = e.target.closest('.kream-line-btn');
   if (lineTab) {
     lineTab.parentElement.querySelectorAll('.kream-line-btn').forEach(b => b.classList.remove('active'));
