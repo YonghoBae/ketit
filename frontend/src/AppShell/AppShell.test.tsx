@@ -72,15 +72,68 @@ describe('mobile header', () => {
 })
 
 describe('stub routes', () => {
-  it.each([
-    ['/chat', '채팅'],
-    ['/my', 'MY'],
-    ['/sell', '판매 등록'],
-    ['/notifications', '알림'],
-  ])('renders %s with heading %s', (path, heading) => {
+  // 2차 이관 표에 없는 화면만 StubPage로 남는다.
+  it.each([['/notifications', '알림']])('renders %s with heading %s', (path, heading) => {
     renderAt(path)
     expect(screen.getByRole('heading', { level: 1, name: heading })).toBeInTheDocument()
     expect(screen.getByText(/다음 단계/)).toBeInTheDocument()
+  })
+})
+
+// 2차 이관 23화면의 라우트 골격. 웨이브가 각 페이지 본문을 채운다.
+describe('2차 이관 라우트', () => {
+  it.each([
+    ['/checkout/jekyll', '안전결제'],
+    ['/chat', '채팅'],
+    ['/chat/thread-1', '채팅방'],
+    ['/agents/new/chat', '예약구매 조건 대화'],
+    ['/agents/agent-1/chat', '예약구매 조건 대화'],
+    ['/agents/agent-1/match', '예약구매 매칭 완료'],
+    ['/trade/order-1/dispute', '거래 문제 신고 (분쟁)'],
+    ['/sell', '판매 등록'],
+    ['/reverse/new', '자동구매 설정'],
+    ['/reverse/rev-1', '역경매 목표가 예약'],
+    ['/reverse/listings/rev-1', '역경매 티켓'],
+    ['/my', 'MY'],
+    ['/my/profile', '프로필 관리'],
+    ['/my/wishlist', '관심 티켓'],
+    ['/my/recent', '최근 본 티켓'],
+    ['/my/reviews', '신뢰 등급 & 거래 후기'],
+    ['/my/purchases', '구매 내역'],
+    ['/my/sales', '판매 내역'],
+    ['/my/addresses', '주소록 관리'],
+    ['/my/payments', '결제 수단 & 정산 계좌'],
+    ['/my/notifications', '알림 설정'],
+    ['/my/support', '고객센터 & 1:1 문의'],
+  ])('renders %s with heading %s', (path, heading) => {
+    renderAt(path)
+    expect(screen.getByRole('heading', { level: 1, name: heading })).toBeInTheDocument()
+  })
+
+  // 원본 각 화면의 `.backbar` / `.header` / `class="nav"` 유무 그대로.
+  it.each([
+    ['/chat', false, true],
+    ['/my', false, true],
+    ['/my/wishlist', true, true],
+    ['/chat/thread-1', true, false],
+    ['/checkout/jekyll', true, false],
+    ['/sell', true, false],
+    ['/reverse/new', true, false],
+    ['/agents/agent-1/match', true, false],
+    ['/my/support', true, false],
+  ])('gives %s back=%s bottomNav=%s', (path, back, nav) => {
+    renderAt(path)
+    expect(screen.queryByRole('banner', { name: '모바일 헤더' })).not.toBeInTheDocument()
+    const bar = within(screen.getByRole('banner', { name: '화면 헤더' }))
+    expect(!!bar.queryByRole('button', { name: '뒤로' })).toBe(back)
+    expect(!!screen.queryByRole('navigation', { name: '주요 화면' })).toBe(nav)
+  })
+
+  it('carries the original right-hand actions', () => {
+    renderAt('/sell')
+    expect(screen.getByRole('link', { name: '내 판매내역' })).toHaveAttribute('href', '/my/sales')
+    renderAt('/my/sales')
+    expect(screen.getByRole('link', { name: '판매 등록' })).toHaveAttribute('href', '/sell')
   })
 })
 
@@ -158,6 +211,9 @@ describe('bottom nav active tab', () => {
     ['/', '홈'],
     ['/search', '검색'],
     ['/agents', '예약구매'],
+    ['/chat', '채팅'],
+    ['/my', 'MY'],
+    ['/my/wishlist', 'MY'],
   ])('lights %s for %s', (path, label) => {
     renderAt(path)
     expectActiveTab(label)

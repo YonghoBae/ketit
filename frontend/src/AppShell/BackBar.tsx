@@ -3,13 +3,17 @@ import { Link, useNavigate } from 'react-router'
 import { ChevronLeftIcon } from './icons'
 
 export type BackBarAction = {
-  icon: ReactNode
+  /** 아이콘 액션. 텍스트 액션(`text`)이면 비운다. */
+  icon?: ReactNode
+  /** 원본 `.mini-link` 같은 텍스트 액션 */
+  text?: string
   /** 버튼의 접근 가능한 이름 */
   label: string
   to: string
 }
 
 const iconButton = 'grid size-11 place-items-center rounded-full text-ink active:bg-soft'
+const textButton = 'flex h-11 items-center px-2 text-xs font-extrabold text-green-deep active:bg-soft'
 
 /**
  * 모바일 전용 백바. 원본 `.backbar` (getit-before.html 921–940): 52px 높이,
@@ -32,7 +36,7 @@ export default function BackBar({
   return (
     <header
       aria-label="화면 헤더"
-      className="sticky top-0 z-20 grid h-13 grid-cols-[44px_1fr_44px] items-center border-b border-line-subtle bg-surface px-2 md:hidden"
+      className="sticky top-0 z-20 grid h-13 grid-cols-[44px_1fr_auto] items-center border-b border-line-subtle bg-surface px-2 md:hidden"
     >
       {back ? (
         <button type="button" aria-label="뒤로" className={iconButton} onClick={() => navigate(-1)}>
@@ -45,11 +49,15 @@ export default function BackBar({
         {title}
       </strong>
       {action ? (
-        <Link to={action.to} aria-label={action.label} className={iconButton}>
-          {action.icon}
+        <Link
+          to={action.to}
+          aria-label={action.label}
+          className={action.icon ? iconButton : textButton}
+        >
+          {action.icon ?? action.text}
         </Link>
       ) : (
-        <span />
+        <span className="w-11" />
       )}
     </header>
   )

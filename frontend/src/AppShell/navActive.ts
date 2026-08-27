@@ -4,7 +4,11 @@
  * `/trade/*`는 계정 화면 묶음이라 MY다.
  * 데스크톱 헤더와 모바일 하단 탭이 같은 판정을 쓰도록 여기 한 곳에만 둔다.
  */
-const extraPrefixes: Record<string, string[]> = { '/my': ['/my', '/trade'] }
+const extraPrefixes: Record<string, string[]> = {
+  '/my': ['/my', '/trade'],
+  // 역경매 예약도 예약구매 탭이다.
+  '/agents': ['/agents', '/reverse'],
+}
 
 export function isNavActive(to: string, pathname: string) {
   if (to === '/') return pathname === '/'
