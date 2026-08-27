@@ -1,0 +1,66 @@
+import { act, renderHook } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { describe, expect, it } from 'vitest'
+import { StoreProvider, useStore } from './store'
+
+const wrapper = ({ children }: { children: ReactNode }) => (
+  <StoreProvider>{children}</StoreProvider>
+)
+
+describe('useStore', () => {
+  it('starts from the fixtures', () => {
+    const { result } = renderHook(() => useStore(), { wrapper })
+    expect(result.current.tickets).toHaveLength(5)
+    expect(result.current.agents).toHaveLength(2)
+    expect(result.current.orders).toHaveLength(1)
+  })
+
+  it('adds an agent from a draft', () => {
+    const { result } = renderHook(() => useStore(), { wrapper })
+    act(() => {
+      result.current.addAgent({
+        title: '뮤지컬 데스노트',
+        quantityLabel: '2매',
+        seatGrade: 'VIP석 / R석',
+        maxPrice: 165000,
+        payMode: 'AUTO_PAY',
+      })
+    })
+    expect(result.current.agents).toHaveLength(3)
+    expect(result.current.agents[0].title).toBe('뮤지컬 데스노트')
+    expect(result.current.agents[0].status).toBe('ACTIVE')
+  })
+
+  it('creates a PAID order priced from the ticket', () => {
+    const { result } = renderHook(() => useStore(), { wrapper })
+    let id = ''
+    act(() => {
+      id = result.current.createOrder('day6').id
+    })
+    const order = result.current.getOrder(id)!
+    expect(order.status).toBe('PAID')
+    expect(order.amount).toBe(121000)
+    expect(order.listPrice).toBe(132000)
+    expect(order.fee).toBe(0)
+  })
+
+  it('confirms a PAID order', () => {
+    const { result } = renderHook(() => useStore(), { wrapper })
+    act(() => {
+      result.current.confirmOrder('order-1')
+    })
+    expect(result.current.getOrder('order-1')!.status).toBe('CONFIRMED')
+  })
+
+  it('leaves an already CONFIRMED order untouched', () => {
+    const { result } = renderHook(() => useStore(), { wrapper })
+    act(() => {
+      result.current.confirmOrder('order-1')
+    })
+    act(() => {
+      result.current.confirmOrder('order-1')
+    })
+    expect(result.current.getOrder('order-1')!.status).toBe('CONFIRMED')
+    expect(result.current.orders).toHaveLength(1)
+  })
+})
