@@ -60,7 +60,7 @@ describe('stub routes', () => {
 describe('/search', () => {
   it('renders the market listing', () => {
     renderAt('/search')
-    expect(screen.getByRole('heading', { level: 1, name: '마켓' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: '검색' })).toBeInTheDocument()
     expect(screen.getByText('뮤지컬 지킬앤하이드')).toBeInTheDocument()
   })
 })

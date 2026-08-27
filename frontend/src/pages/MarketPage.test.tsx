@@ -87,7 +87,9 @@ describe('MarketPage', () => {
     expect(cardCount()).toBe(2)
     expect(screen.getByText('DAY6 2026 WORLD TOUR')).toBeInTheDocument()
     expect(screen.queryByText('뮤지컬 지킬앤하이드')).not.toBeInTheDocument()
-    expect(screen.getByTestId('url')).toHaveTextContent(`/?category=${encodeURIComponent('콘서트')}`)
+    expect(screen.getByTestId('url')).toHaveTextContent(
+      `/?category=${encodeURIComponent('콘서트')}`,
+    )
     expect(screen.getByRole('button', { name: '콘서트' })).toHaveAttribute(
       'aria-pressed',
       'true',
@@ -146,5 +148,55 @@ describe('MarketPage', () => {
   it('leaves the search field unfocused on the market home', () => {
     renderAt('/')
     expect(screen.getByRole('searchbox', { name: '공연 검색' })).not.toHaveFocus()
+  })
+})
+
+describe('MarketPage on /search', () => {
+  it('drops the promo blocks the market home keeps', () => {
+    renderAt('/search')
+    expect(screen.queryByRole('heading', { name: '마감임박' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(
+        '구입가격 증빙을 확인한 매물만 등록돼요. 결제 총액이 정가를 넘지 않아요.',
+      ),
+    ).not.toBeInTheDocument()
+  })
+
+  it('heads the list with a result count instead of 공연 임박 매물', () => {
+    renderAt('/search')
+    expect(
+      screen.queryByRole('heading', { name: '공연 임박 매물' }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '검색 결과 5건' })).toBeInTheDocument()
+  })
+
+  it('counts the tickets left by the q and category filters', () => {
+    renderAt('/search?q=뮤지컬')
+    expect(screen.getByRole('heading', { name: '검색 결과 3건' })).toBeInTheDocument()
+  })
+
+  it('counts the intersection of a query and a category', () => {
+    renderAt('/search?q=지킬&category=뮤지컬')
+    expect(screen.getByRole('heading', { name: '검색 결과 1건' })).toBeInTheDocument()
+  })
+
+  it('counts by category alone', () => {
+    renderAt('/search?category=콘서트')
+    expect(screen.getByRole('heading', { name: '검색 결과 2건' })).toBeInTheDocument()
+  })
+
+  it('names the query in the empty state', () => {
+    renderAt('/search?q=없는공연')
+    expect(screen.getByText("'없는공연' 검색 결과가 없어요.")).toBeInTheDocument()
+  })
+
+  it('falls back to the generic empty copy with no query', () => {
+    renderAt('/search?category=콘서트&q=없는공연')
+    expect(screen.getByText("'없는공연' 검색 결과가 없어요.")).toBeInTheDocument()
+  })
+
+  it('titles the page 검색', () => {
+    renderAt('/search')
+    expect(screen.getByRole('heading', { level: 1, name: '검색' })).toBeInTheDocument()
   })
 })

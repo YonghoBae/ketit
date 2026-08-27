@@ -30,7 +30,9 @@ export default function MarketPage() {
 
   return (
     <div className="flex flex-col gap-4 md:gap-5">
-      <h1 className="sr-only text-2xl font-bold text-ink md:not-sr-only">마켓</h1>
+      <h1 className="sr-only text-2xl font-bold text-ink md:not-sr-only">
+        {isSearchRoute ? '검색' : '마켓'}
+      </h1>
       <label className="flex flex-col gap-1.5">
         <span className="sr-only">공연 검색</span>
         <input
@@ -68,39 +70,43 @@ export default function MarketPage() {
           )
         })}
       </div>
-      <div className="flex items-center gap-3 rounded-md border border-green-line bg-green-soft p-4">
-        <div>
-          <p className="text-sm font-extrabold text-green-deep">
-            모든 매물이 정가 이하 · 수수료 포함
-          </p>
-          <p className="mt-1 text-xs text-ink">
-            구입가격 증빙을 확인한 매물만 등록돼요. 결제 총액이 정가를 넘지 않아요.
-          </p>
+      {!isSearchRoute && (
+        <div className="flex items-center gap-3 rounded-md border border-green-line bg-green-soft p-4">
+          <div>
+            <p className="text-sm font-extrabold text-green-deep">
+              모든 매물이 정가 이하 · 수수료 포함
+            </p>
+            <p className="mt-1 text-xs text-ink">
+              구입가격 증빙을 확인한 매물만 등록돼요. 결제 총액이 정가를 넘지 않아요.
+            </p>
+          </div>
+          <svg
+            viewBox="0 0 24 24"
+            width={28}
+            height={28}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+            className="ml-auto shrink-0 text-green-deep"
+          >
+            <path d="M12 3l7 3v6c0 4.4-3 7.7-7 9-4-1.3-7-4.6-7-9V6l7-3z" />
+            <path d="M9 12l2 2 4-4" />
+          </svg>
         </div>
-        <svg
-          viewBox="0 0 24 24"
-          width={28}
-          height={28}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={2}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-          className="ml-auto shrink-0 text-green-deep"
-        >
-          <path d="M12 3l7 3v6c0 4.4-3 7.7-7 9-4-1.3-7-4.6-7-9V6l7-3z" />
-          <path d="M9 12l2 2 4-4" />
-        </svg>
-      </div>
-      <UrgentStrip />
+      )}
+      {!isSearchRoute && <UrgentStrip />}
       <section aria-labelledby="listings-heading" className="flex flex-col gap-3">
         <h2 id="listings-heading" className="text-sm font-extrabold text-ink">
-          공연 임박 매물
+          {isSearchRoute ? `검색 결과 ${results.length}건` : '공연 임박 매물'}
         </h2>
         {results.length === 0 ? (
           <p className="rounded-md bg-surface p-8 text-center text-sm text-ink-secondary">
-            조건에 맞는 매물이 없어요.
+            {isSearchRoute && q
+              ? `'${q}' 검색 결과가 없어요.`
+              : '조건에 맞는 매물이 없어요.'}
           </p>
         ) : (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
