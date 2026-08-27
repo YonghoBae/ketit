@@ -22,7 +22,7 @@ export default function TradePage() {
             <p className="text-lg font-bold text-ink">
               {confirmed ? '구매확정이 완료됐어요' : '안전결제가 완료됐어요'}
             </p>
-            <p className="mt-1 text-sm text-muted">
+            <p className="mt-1 text-sm text-ink-secondary">
               {confirmed
                 ? '판매자 정산계좌로 대금이 입금됐어요. 이 주문은 종결됐어요.'
                 : '판매자 양도부터 양도 확인까지 거래 상태를 계속 확인해요.'}

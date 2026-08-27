@@ -16,7 +16,7 @@ export default function AgentListPage() {
           조건 직접 입력
         </Link>
       </div>
-      <p className="text-sm text-muted">
+      <p className="text-sm text-ink-secondary">
         조건에 맞는 매물이 등록되면 GETIT이 대신 찾아 알려주거나 자동으로 결제해요.
       </p>
       <h2 className="text-sm font-semibold text-ink">
