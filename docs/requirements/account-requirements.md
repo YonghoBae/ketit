@@ -14,7 +14,8 @@
 
 - 소셜 로그인, 비밀번호 재설정 흐름, 이메일 인증, 리프레시 토큰 회전, 다중 기기 세션 관리, 2단계 인증. 원본 문서에 근거가 없고 6주 데모의 어떤 기능도 이것을 필요로 하지 않는다.
 - 백그라운드 Web Push. 원본 §9.4가 구현하지 않기로 한 것이다.
-- 계좌 연결(1원 인증)과 결제수단(정기결제 카드) 등록·교체·해지. `AP-REG-008`이 정본이며 여기서는 재정의하지 않는다.
+- 결제수단(정기결제 카드) 등록·교체·해지, 그리고 계좌 연결·결제수단 외부 호출의 `financial_operation` 시작 마커와 복구 규칙. `AP-REG-008`이 정본이며 여기서는 재정의하지 않는다. 계좌 연결의 **사용자 측 계약**(누가·몇 개·어떻게 인증·교체·미연결의 효과)은 §5-2가 정의한다.
+- 정산·환불 이체의 실행과 보류 해소. `AP-ORDER-004`·`AP-ORDER-007`이 정본이며 §5-2는 인증 계좌 부재가 그 보류로 귀결된다는 사실만 지목한다.
 - SMS 발송 절차 자체(웹 알림 선저장, 커밋 후 발송, 발신번호 사전 등록, 발송 실패의 무해성). `AP-NOTIFY-001~003`이 정본이며 이 문서는 **발송 대상이 될 수 있는 휴대전화번호의 조건**만 정의한다.
 - 판매자 제재의 발생 조건·누적 횟수·기간 산정·판정 절차. `AP-ORDER-006`과 에스크로 주문 요구사항 문서(분쟁)가 정본이며 이 문서는 **제재 상태의 효과 범위와 노출**만 정의한다.
 - 분쟁 제기·증빙·판정, 주문 상태 전이, 정산·환불. 에스크로 주문 요구사항 문서와 `AP-ORDER-001~008`이 정본이다.
@@ -47,6 +48,12 @@
 | ACC-PHONE-002 | A verification code is 6 digits, expires 3 minutes after issue, and is discarded after 5 failed checks. |
 | ACC-PHONE-003 | A verified phone number belongs to exactly one account, and replacing a number clears verified_at until the new number is verified. |
 | ACC-PHONE-004 | SMS is dispatched only to a number with verified_at set; without one the web notification is still persisted and no SMS call is made. |
+| ACC-BANK-001 | Both sellers, for settlement, and buyers, for refunds, link a bank account, and a user holds at most one verified account. |
+| ACC-BANK-002 | An account is verified by a 1 KRW transfer whose 4-digit code the user submits back, and only a successful check records verified_at. |
+| ACC-BANK-003 | The verification code lives 10 minutes and is discarded after 5 failed checks, and a discarded or expired code leaves the previously verified account untouched. |
+| ACC-BANK-004 | Linking a new account replaces the previously verified one only at the moment the new one passes verification. |
+| ACC-BANK-005 | No linked account is required to register a listing or to purchase; settlement and refund hold at REQUESTED until one exists. |
+| ACC-NOTIF-001 | A user lists their own notifications newest first and marks them read, where read_at records when that user read it and never gates dispatch. |
 | ACC-PROF-001 | The user record carries nickname, trust_score, seller_status, and sell_suspended_until, defaulting to seller_status ACTIVE, sell_suspended_until NULL, and trust_score NULL. |
 | ACC-PROF-002 | Nickname is unique across accounts and only its owner may change it, with an integer version on the update. |
 | ACC-PROF-003 | trust_score is derived only from the average of that user's review scores and no endpoint or administrator action writes it directly. |
@@ -59,8 +66,8 @@
 | ACC-REV-005 | Writing a review recalculates the seller's trust_score as the average of all that seller's review scores in the same transaction. |
 | ACC-REV-006 | A seller with no review has trust_score NULL, which mismatches any agent that sets min_seller_trust_score. |
 | ACC-SANCT-001 | sell_suspended_until is non-null only while seller_status is TEMPORARILY_SUSPENDED and is NULL for ACTIVE and PERMANENTLY_SUSPENDED. |
-| ACC-SANCT-002 | A suspended seller may still buy, fulfil existing orders, chat, and respond to disputes. |
-| ACC-SANCT-003 | A suspended seller may not create a new listing nor reactivate a SUSPENDED_BY_POLICY listing, and such requests are rejected as a state conflict without changing anything. |
+| ACC-SANCT-002 | Buyer-side endpoints never inspect seller_status, so the scope of a sanction defined by AP-ORDER-006 needs no per-endpoint restatement. |
+| ACC-SANCT-003 | A permission denial caused by a sanction carries seller_status and, for a temporary suspension, sell_suspended_until in its response body. |
 | ACC-SANCT-004 | The seller's own screen shows the sanction state, the release time for a temporary suspension, and the count of listings awaiting manual reactivation. |
 | ACC-SANCT-005 | Each violation record is readable by its seller and ADMIN and references the deciding dispute and the resolving administrator. |
 
@@ -100,6 +107,36 @@
   - 웹 알림은 SMS 가능 여부와 무관하게 항상 저장한다. 웹 알림함이 알림의 원본이라는 `AP-NOTIFY-002`의 전제를 이 규칙이 지탱한다.
   - 인증된 번호의 부재는 거래를 막지 않는다. 자동구매 체결과 주문 상태 전이는 그대로 진행한다.
 
+## 5-2. 계좌 연결(1원 인증) 요구사항
+
+원본 §10의 `linked_account`(`user_id`, `bank_code`, `account_no`, `holder_name`, `verified_at`)와 §14.2의 1원 송금 인증 흐름이 근거다. GETIT의 정산과 환불은 모두 **플랫폼 정산 계좌에서 상대방의 1원 인증 완료 계좌로 보내는 이체**이므로, 계좌를 인증한 사용자가 없으면 돈이 나갈 곳이 없다. 이 절은 그 계좌가 어떻게 인증되고 교체되는지, 그리고 계좌가 없는 상태가 거래를 막는지 아닌지를 정의한다.
+
+외부 금융망 호출 앞뒤의 `financial_operation` 시작 마커와 조회 전용 복구 규칙은 `AP-REG-008`이 정본이며 여기서 다시 쓰지 않는다. 이 절은 사용자에게 보이는 계약만 정한다.
+
+- **ACC-BANK-001** 판매자는 정산 수령을 위해, 구매자는 환불 수령을 위해 계좌를 연결하며, 사용자당 인증 완료 계좌는 하나다.
+  - 구매자와 판매자를 겸하는 하나의 계정이므로 역할별로 계좌를 나누지 않는다. 같은 계좌 하나가 정산과 환불 양쪽의 수령처다.
+  - 여러 계좌를 등록해 두고 고르는 기능은 만들지 않는다. 고를 일이 없는 선택지이고, 어느 계좌로 보냈는지를 정산·환불 건마다 추적할 이유도 없다.
+- **ACC-BANK-002** 계좌 연결은 서버가 입력받은 계좌로 1원을 송금하고, 그 입금 적요에 담긴 4자리 인증코드를 사용자가 되돌려 제출해 검증에 성공한 경우에만 `linked_account`의 `verified_at`을 기록한다.
+  - 검증 전의 계좌는 인증 완료 계좌가 아니며 정산·환불의 수령처가 되지 않는다.
+  - 예금주명(`holder_name`)은 금융망 응답값을 저장하며 사용자가 고쳐 쓸 수 없다.
+- **ACC-BANK-003** 인증코드는 발급 후 10분에 만료하고 검증 실패 5회 이후에는 폐기되며, 폐기·만료는 이전에 인증된 계좌에 아무 영향을 주지 않는다.
+  - 폐기된 코드로는 정답이어도 검증되지 않고 사용자는 1원 송금부터 다시 시작한다.
+  - 시도 제한은 4자리 코드에 대한 무차별 대입과 반복 송금 남용을 막는 신뢰 경계이므로 생략하지 않는다. 상수의 근거는 §10의 가정 A10이다.
+- **ACC-BANK-004** 새 계좌 연결은 그 계좌가 검증을 통과하는 시점에만 기존 인증 계좌를 대체하며, 검증에 실패하거나 중단되면 기존 인증 계좌가 그대로 유효하다.
+  - 교체를 시작했다는 이유만으로 기존 인증을 비우지 않는다. 비우면 교체 도중에 발생한 정산·환불이 보류되어 사용자가 아무것도 하지 않았는데 돈이 멈춘다. 휴대전화 교체(`ACC-PHONE-003`)와 갈리는 지점이며, 인증된 번호가 없는 것은 SMS 한 통을 못 보내는 일이지만 인증된 계좌가 없는 것은 이체가 멈추는 일이기 때문이다.
+- **ACC-BANK-005** 계좌 연결은 매물 등록의 전제 조건도 구매의 전제 조건도 아니며, 인증 계좌가 없으면 정산은 `AP-ORDER-004`에 따라, 환불은 `AP-ORDER-007`에 따라 `REQUESTED`로 보류될 뿐이다.
+  - 판매자는 계좌 없이 매물을 등록하고 팔 수 있다. 구매확정 시점에 인증 계좌가 없으면 `settlement`가 `REQUESTED`로 남고, 계좌 연결이 끝나면 보류된 이체가 이어서 실행된다.
+  - 구매자도 계좌 없이 구매할 수 있다. 환불 사유가 생긴 시점에 계좌가 없으면 `refund`가 `REQUESTED`로 남고 주문은 `REFUND_PENDING`에 머문다.
+  - 등록·구매 앞에 계좌 연결을 세우면 돈 받을 일이 없는 사용자에게까지 금융 인증을 요구하게 되고, 데모의 첫 화면이 계좌 입력이 된다. 보류는 이미 `AP-ORDER-*`가 다루는 정상 분기다.
+
+## 5-3. 알림함 요구사항
+
+- **ACC-NOTIF-001** 회원은 자기 알림을 최신순으로 조회하고 읽음 처리할 수 있으며, `read_at`은 그 회원이 알림을 읽은 시각을 뜻할 뿐 알림의 저장·발송 여부와 무관하다.
+  - 알림의 저장 시점(결과 트랜잭션 안 선저장)과 커밋 후 SMS 발송은 `AP-NOTIFY-001~003`이 정본이다. 이 문서는 저장된 알림을 사용자가 읽는 표면만 정의한다.
+  - 목록은 공유 계약의 커서 기반 페이지네이션을 따르며 본인 알림만 조회된다. 타인의 알림 조회는 403이다.
+  - 읽음 처리는 `read_at`이 `NULL`인 알림에만 값을 쓰고, 이미 읽은 알림에 다시 요청해도 처음 읽은 시각을 덮어쓰지 않는다. 안 읽은 수는 `read_at IS NULL` 개수다.
+  - 알림 삭제와 전체 읽음 취소는 만들지 않는다.
+
 ## 6. 프로필·신뢰도 요구사항
 
 원본 §10의 `user`는 `nickname`, `trust_score`, `seller_status`, `sell_suspended_until` 네 항목만 갖는다. 이 절은 그 네 항목의 기본값·소유·노출 범위와 `trust_score`의 산출 경계를 고정한다.
@@ -131,6 +168,7 @@
   - 구매확정과 자동확정 모두 `CONFIRMED`이므로 두 경로 모두 리뷰 대상이다.
   - 거래가 끝나지 않았거나 환불로 끝난 주문에 평점을 남기면 `trust_score`가 거래 결과와 무관해진다. `CONFIRMED` 하나로 제한해 그 경우를 없앤다.
   - 조건을 만족하지 않는 주문에 대한 작성 요청은 409이고 `review`를 만들지 않는다.
+  - 분쟁에서 진 구매자도 그 주문이 `SELLER_WON`으로 `CONFIRMED`가 되었다면 리뷰를 쓸 수 있다. 판정 결과는 리뷰 작성 권한을 제한하지 않는다. 판정은 그 거래의 환불 여부를 정하는 것이고 리뷰는 구매자가 겪은 거래 경험을 남기는 것이므로, 둘을 연동하면 판매자가 이긴 분쟁마다 평점이 자동으로 보호된다.
 - **ACC-REV-003** 리뷰 점수는 1 이상 5 이하의 정수이고 자유 서술 코멘트는 선택이다.
   - 범위를 벗어난 점수와 정수가 아닌 점수는 422다.
   - 이미지 첨부, 항목별 세부 평점, 판매자 답글은 만들지 않는다.
@@ -150,12 +188,14 @@
 
 - **ACC-SANCT-001** `sell_suspended_until`은 `seller_status = TEMPORARILY_SUSPENDED`일 때만 값을 가지며 `ACTIVE`와 `PERMANENTLY_SUSPENDED`에서는 `NULL`이다.
   - 영구 정지에는 종료 시각이 없다. `sell_suspended_until`이 `NULL`이라는 사실만으로 제재 여부를 판단하면 안 되고 항상 `seller_status`를 함께 본다.
-- **ACC-SANCT-002** 판매 제한 중에도 회원은 구매, 기존 주문 이행, 채팅, 분쟁 대응을 할 수 있다.
-  - 구매에는 수동 구매, 가격제안, 자동구매 에이전트 등록과 체결이 모두 포함된다. 제재는 판매자로서의 행위만 제한한다.
-  - 진행 중인 주문과 이미 예약된 가격제안은 제재로 취소하지 않는다. 티켓 전달과 구매확정 대응은 계속 가능해야 구매자가 손해를 보지 않는다.
-- **ACC-SANCT-003** 판매 제한 중인 회원은 신규 매물을 등록할 수 없고 `SUSPENDED_BY_POLICY` 매물을 다시 활성화할 수도 없으며, 두 요청 모두 상태 충돌(409)로 거부하고 어떤 상태도 바꾸지 않는다.
-  - 거부 응답에는 `seller_status`와, 임시 정지인 경우 `sell_suspended_until`을 함께 담아 사용자가 언제부터 다시 판매할 수 있는지 알 수 있게 한다.
-  - 제재 시작 시 `AVAILABLE` 매물이 `SUSPENDED_BY_POLICY`로 바뀌는 것과 임시 정지 종료 후 판매자가 직접 재활성화한다는 것은 `AP-ORDER-006`이 정본이다.
+`AP-ORDER-006`이 정본이며, ACC는 제재 상태의 **API 표면**(권한 거부 응답에 `seller_status`·`sell_suspended_until` 동봉)과 **화면 노출**만 정의한다. 무엇이 금지되고 무엇이 허용되는지의 목록은 그 규칙에 있으므로 여기서 다시 나열하지 않는다.
+
+- **ACC-SANCT-002** 구매자 측 엔드포인트는 `seller_status`를 검사하지 않는다.
+  - 제재 범위가 판매자 행위에 한정된다는 규칙(`AP-ORDER-006`)이 API 표면에서 성립하는 방식이 이것 하나다. 구매·채팅·분쟁 대응 경로에 제재 검사를 넣지 않으면 그 규칙을 엔드포인트마다 다시 옮겨 적을 필요가 없고, 옮겨 적은 목록이 원본과 어긋날 여지도 없다.
+  - 검사 대상은 판매자 행위 엔드포인트뿐이며, 어떤 엔드포인트가 거기 해당하는지는 `AP-ORDER-006`이 정한다.
+- **ACC-SANCT-003** 제재로 인한 권한 거부 응답에는 `seller_status`와, 임시 정지인 경우 `sell_suspended_until`을 함께 담는다.
+  - 사용자가 거부 사유와 언제부터 다시 판매할 수 있는지를 응답 하나로 알 수 있어야 한다. 상태 코드만 돌려주면 화면이 프로필을 한 번 더 조회해야 한다.
+  - 거부 자체는 어떤 상태도 바꾸지 않는다. 거부 조건과 상태 코드는 `AP-ORDER-006`이 정본이다.
 - **ACC-SANCT-004** 판매자 본인 화면은 현재 제재 상태, 임시 정지일 경우 해제 시각, 그리고 직접 재활성화해야 하는 `SUSPENDED_BY_POLICY` 매물 수를 표시한다.
   - 표시는 상태 조회일 뿐이며 어떤 상태도 바꾸지 않는다.
   - 기간이 끝나도 매물이 자동으로 다시 팔리지 않는다는 사실을 화면에서 알 수 있어야 한다. 그렇지 않으면 판매자는 정지가 풀린 뒤 매물이 보이지 않는 이유를 알 수 없다.
@@ -178,6 +218,12 @@
 | AC-ACC-PHONE-002 | 발급된 6자리 인증코드 | 3분 경과 후 제출, 그리고 별도 코드로 5회 연속 오답 후 정답 제출 | 두 경우 모두 검증 실패이고 verified_at NULL 유지. 5회 실패한 코드는 폐기되어 정답으로도 통과하지 않으며 새 코드 요청만 가능 |
 | AC-ACC-PHONE-003 | 회원 A가 인증을 마친 번호와 회원 B | B가 같은 번호로 인증을 시도하고, 이어서 A가 다른 번호로 교체 | B의 요청은 409이고 A의 verified_at 불변. A의 교체는 verified_at을 비우고, 새 번호 검증 성공 후에만 다시 기록 |
 | AC-ACC-PHONE-004 | 인증된 번호가 없는 회원과 인증된 번호가 있는 회원 | 두 회원 각각에게 자동구매 체결 알림이 발생 | 두 회원 모두 notification 1건 저장. 인증된 번호가 없는 회원에 대한 SMS 발송 호출 0회, 있는 회원에 대해 1회. 두 경우 모두 payment·order 상태 동일 |
+| AC-ACC-BANK-001 | 인증 계좌가 없는 회원 1명 | 계좌 A를 연결해 인증을 마친 뒤 계좌 B를 연결해 인증을 마침 | 어느 시점에도 그 회원의 인증 완료 `linked_account`는 1건뿐이고, 최종 인증 계좌는 B이며, 같은 계좌가 정산과 환불 양쪽의 수령처로 쓰임 |
+| AC-ACC-BANK-002 | 계좌번호를 제출한 회원 | 1원 송금으로 받은 4자리 코드를 제출하고, 별도 회원은 코드를 제출하지 않은 채로 둠 | 코드 검증에 성공한 회원만 `verified_at` 기록, 미제출 회원은 `verified_at` NULL이고 인증 완료 계좌 0건, `holder_name`은 금융망 응답값으로 저장되고 사용자 지정값은 반영되지 않음 |
+| AC-ACC-BANK-003 | 발급된 4자리 인증코드와, 이미 인증을 마친 계좌 A를 가진 회원 | 10분 경과 후 제출, 그리고 별도 코드로 5회 오답 뒤 정답 제출 | 두 경우 모두 검증 실패이고 새 계좌의 `verified_at` NULL, 5회 실패한 코드는 폐기되어 정답으로도 통과하지 않음, 두 경우 모두 계좌 A의 인증은 그대로 유효 |
+| AC-ACC-BANK-004 | 계좌 A를 인증한 회원 | 계좌 B 연결을 시작해 인증에 실패한 뒤, 다시 시도해 성공 | 실패 시점에는 인증 계좌가 여전히 A이고 그 사이 발생한 정산 이체가 A로 실행됨, 성공 시점에만 인증 계좌가 B로 대체됨 |
+| AC-ACC-BANK-005 | 인증 계좌가 없는 판매자와 인증 계좌가 없는 구매자 | 판매자가 매물을 등록해 판매하고 구매확정이 발생, 구매자 쪽에서는 판매자 취소로 환불이 발생 | 등록·구매 요청 모두 성공하고 계좌 미연결을 이유로 한 거부 0건, `settlement`와 `refund`는 각각 `REQUESTED`로 보류, 계좌 연결 후 보류된 이체가 이어서 실행됨 |
+| AC-ACC-NOTIF-001 | 안 읽은 알림 3건을 가진 회원 A와 다른 회원 B | A가 알림 목록을 조회하고 1건을 읽음 처리한 뒤 같은 알림에 다시 읽음 처리를 요청하며, B가 A의 알림 조회를 시도 | 목록은 최신순 3건이고 안 읽은 수 3, 읽음 처리 후 그 행에만 `read_at` 기록되고 안 읽은 수 2, 재요청은 처음 읽은 시각을 덮어쓰지 않음, B의 조회는 403 |
 | AC-ACC-PROF-001 | 방금 생성된 user | 프로필 조회 | nickname 존재, trust_score NULL, seller_status ACTIVE, sell_suspended_until NULL. seller_status에 세 값 이외의 값을 넣는 요청은 422 |
 | AC-ACC-PROF-002 | 닉네임을 가진 회원 A와 다른 닉네임을 가진 회원 B | A가 자신의 닉네임을 변경하고, B의 닉네임과 같은 값으로도 변경 시도하고, C가 A의 닉네임 변경을 시도 | 첫 요청 200과 version 1 증가, 중복 값 요청 409, 타인 요청 403. 낡은 version을 보낸 요청은 409이고 nickname 불변 |
 | AC-ACC-PROF-003 | trust_score가 4.0인 판매자 | trust_score를 직접 쓰는 엔드포인트를 호출하고, 허위 연석 위반을 확정 | 직접 쓰기 엔드포인트 404, trust_score 4.0 불변. 위반 확정 후에도 trust_score 4.0 불변이고 seller_violation과 seller_status만 변경 |
@@ -190,8 +236,8 @@
 | AC-ACC-REV-005 | 점수 5·3 리뷰를 받아 trust_score가 4.0인 판매자와 그 판매자의 새 CONFIRMED 주문 | 구매자가 점수 1로 리뷰 작성 | 같은 트랜잭션에서 review 1건 생성과 trust_score 3.0 기록. 트랜잭션 롤백 시 review 미생성이고 trust_score 4.0 유지 |
 | AC-ACC-REV-006 | 리뷰가 0건인 판매자의 AVAILABLE 매물과 min_seller_trust_score 4.0을 지정한 ACTIVE 에이전트, 그리고 min_seller_trust_score 미지정 에이전트 | 두 에이전트에 대해 매칭 실행 | trust_score NULL이므로 4.0을 지정한 에이전트는 불일치로 후보 탈락. 미지정 에이전트는 다른 조건 충족 시 정상 체결 |
 | AC-ACC-SANCT-001 | ACTIVE·TEMPORARILY_SUSPENDED·PERMANENTLY_SUSPENDED 판매자 각 1명 | 세 회원의 sell_suspended_until 확인 | TEMPORARILY_SUSPENDED만 non-null. 나머지 둘은 NULL이고, PERMANENTLY_SUSPENDED에 종료 시각을 쓰려는 요청은 422 |
-| AC-ACC-SANCT-002 | TEMPORARILY_SUSPENDED 판매자 | 매물 구매, 기존 PAID 주문의 티켓 전송, 채팅 전송, 분쟁 증빙 제출을 각각 수행 | 네 요청 모두 성공. order가 TICKET_SENT로 전이하고 chat_message와 dispute_evidence가 정상 저장. 진행 중 주문과 예약된 price_offer는 취소되지 않음 |
-| AC-ACC-SANCT-003 | TEMPORARILY_SUSPENDED 판매자와 그의 SUSPENDED_BY_POLICY 매물 1건 | 신규 매물 등록과 기존 매물 활성화를 각각 요청 | 두 요청 모두 409이고 응답에 seller_status와 sell_suspended_until 포함. listing 신규 생성 0건, 기존 매물 status는 SUSPENDED_BY_POLICY 유지 |
+| AC-ACC-SANCT-002 | TEMPORARILY_SUSPENDED 판매자 | 매물 구매, 채팅 전송, 분쟁 증빙 제출을 각각 수행하고 각 요청 처리 경로를 확인 | 세 요청 모두 성공하고, 구매자 측 엔드포인트에서 seller_status를 읽는 검사 0건 |
+| AC-ACC-SANCT-003 | TEMPORARILY_SUSPENDED 판매자와 PERMANENTLY_SUSPENDED 판매자 | 각자 AP-ORDER-006이 금지한 판매자 행위를 하나씩 요청 | 두 응답 모두 본문에 seller_status를 포함하고, 임시 정지 건만 sell_suspended_until을 함께 포함하며 영구 정지 건은 그 값이 NULL. 두 경우 모두 상태 변경 0건 |
 | AC-ACC-SANCT-004 | SUSPENDED_BY_POLICY 매물 3건을 가진 TEMPORARILY_SUSPENDED 판매자 | 본인 판매자 화면 조회 | seller_status TEMPORARILY_SUSPENDED, 해제 시각, 재활성화 대기 매물 수 3을 수신. 조회로 인한 상태 변경 0건이고 매물은 자동 재활성화되지 않음 |
 | AC-ACC-SANCT-005 | BUYER_WON 판정으로 생성된 seller_violation 1건 | 해당 판매자 본인·ADMIN·제3자가 각각 조회 | 본인과 ADMIN은 dispute_id와 그 분쟁의 resolved_by를 포함한 기록 수신, 제3자는 403. 같은 기록이 공개 프로필 응답에는 없음 |
 
@@ -208,3 +254,5 @@
 - **A7. 닉네임 제약.** 원본은 `nickname`의 유일성과 변경 가능 여부를 규정하지 않는다. 계정 간 유일, 본인만 변경, `version` 동반으로 확정한다(ACC-PROF-002). 근거: 채팅과 공개 프로필에서 사람을 식별하는 유일한 표시값이므로 중복을 허용할 수 없다.
 - **A8. 관리자 권한 부여 경로.** 원본은 `ADMIN`이 분쟁·대사를 다룬다고만 하고 계정 생성 방법을 규정하지 않는다. 초기 데이터로만 부여하고 권한 승격 엔드포인트를 만들지 않는다(ACC-AUTH-004). 근거: 데모에 관리자 계정은 소수이고, 승격 경로는 그 자체가 취약점이다.
 - **A9. 공개 프로필 노출 범위.** 원본은 `user`의 항목만 나열하고 누구에게 무엇을 보일지 규정하지 않는다. 공개는 `nickname`·`trust_score`·`seller_status`·누적 판매자 취소 건수까지, 본인과 `ADMIN`에게만 `sell_suspended_until`·이메일·휴대전화번호로 확정한다(ACC-PROF-004). 근거: 구매자가 판매자를 판단하는 데 필요한 최소값과, `AP-MATCH-005`의 판매자 평점 조건이 참조하는 값이 일치해야 한다.
+- **A10. 1원 인증 상수.** 원본 §14.2는 1원 송금과 인증코드 검증 흐름만 적고 코드 길이·유효시간·시도 상한을 규정하지 않는다. 4자리 코드, 10분 만료, 5회 실패 후 폐기로 확정한다(ACC-BANK-002·ACC-BANK-003). 근거: 4자리는 입금 적요에 담기는 통상적인 길이이고, 유효시간을 휴대전화 인증(3분)보다 길게 잡은 것은 사용자가 은행 앱에서 입금 내역을 확인하고 돌아오는 시간이 필요하기 때문이다. 시도 상한은 4자리 공간에 대한 무차별 대입을 막는 최소값으로 휴대전화 인증과 같은 5회를 썼다.
+- **A11. 알림함 표면.** 원본 §9.4와 `AP-NOTIFY-001~003`은 알림의 저장과 발송만 규정하고 사용자가 그것을 어떻게 읽는지는 규정하지 않는다. 최신순 커서 조회, 건별 읽음 처리, `read_at` 한 컬럼으로 확정하고 삭제·읽음 취소는 만들지 않는다(ACC-NOTIF-001). 근거: 웹 알림함이 알림의 원본이라는 `AP-NOTIFY-002`의 전제를 성립시키려면 읽는 경로가 있어야 하고, 그 이상은 데모에 필요 없다.

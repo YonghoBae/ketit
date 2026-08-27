@@ -20,6 +20,7 @@ GETIT의 거래 모델은 에스크로다. `카드 승인 → 판매자 발송·
 - 원 카드 거래를 되돌리는 방식의 환불은 쓰지 않는다. 근거는 `docs/integrations/ssafy-card-payment-contract.md`의 3중 제약(카드 원문·CVC 필수, 정기결제 즉시 결제의 취소 식별자 부재, 청구서 발행 후 불가)이며, 환불은 플랫폼 정산 계좌에서 상대방의 1원 인증 완료 계좌로 보내는 전액 이체다.
 - **정산·환불의 외부 이체 실행, durable 시작 마커, `UNKNOWN` 복구, `REVIEW_REQUIRED` 에스컬레이션**은 AP-ORDER-004·007·008이 정본이다. 이 문서는 그 외부 호출을 촉발하는 사건과 주문 측 결과만 정의한다.
 - **카드 승인 자체(요청·응답 분류·재시도 금지·대사)**는 AP-PAY-001~010, AP-REC-001~003이 정본이다. 특히 승인 응답의 세 갈래 분류표는 `docs/api/automatic-purchase-api.md` §4.3이 정본이다.
+- **구매확정·자동확정·판매자 취소가 만드는 트랜잭션의 모양**(무엇을 한 트랜잭션에 기록하고 무엇을 커밋 밖으로 내보내는지, 자동확정 시한과 분쟁 시 중단)은 AP-ORDER-002·003·005가 정본이다. 이 문서는 그 전이를 누가 어떤 상태에서 촉발할 수 있는지와 주문 측 결과만 정의한다.
 - **매물 행 잠금 경쟁의 승패 규칙**은 AP-MATCH-008이 정본이다.
 - **웹 알림 선저장 + 커밋 후 SMS**는 AP-NOTIFY-001~003이 정본이다. 이 문서는 알림을 발생시키는 주문 사건만 지목한다.
 - **허위 연석 판정 결과의 제재 적용(위반 횟수·정지 기간·매물 `SUSPENDED_BY_POLICY` 전환)**은 AP-ORDER-006이 정본이고, **제재 상태에서의 행동 제약과 사용자 화면 표시**는 `docs/requirements/account-requirements.md`(ACC)가 정본이다. 이 문서는 분쟁의 접수·증빙·판정 절차 자체만 정의한다.
@@ -47,10 +48,10 @@ GETIT의 거래 모델은 에스크로다. `카드 승인 → 판매자 발송·
 | ESCROW-BUY-004 | An approved manual or offer purchase joins the common payment and order flow with a null agent reference. |
 | ESCROW-BUY-005 | An ambiguous manual or offer approval creates no order and keeps the listing held until administrator reconciliation. |
 | ESCROW-STATE-001 | Only the seller marks PAID as TICKET_SENT, and the mark is fulfilment evidence rather than purchase confirmation. |
-| ESCROW-STATE-002 | The buyer confirms from PAID or TICKET_SENT, moving the order to CONFIRMED and requesting settlement in one transaction. |
-| ESCROW-STATE-003 | Automatic confirmation runs 24 hours after performance start regardless of delivery method and seller marking times. |
+| ESCROW-STATE-002 | Only that order's buyer may confirm, and only from PAID or TICKET_SENT, with the resulting transaction shape canonical in AP-ORDER-002. |
+| ESCROW-STATE-003 | The automatic confirmation scheduler applies AP-ORDER-003 to due orders, and its order-side effect is identical to a buyer confirmation. |
 | ESCROW-STATE-004 | A buyer cannot cancel a paid order for a change of mind on any purchase path. |
-| ESCROW-STATE-005 | The seller cancels only from PAID, producing a full refund and a seller trust penalty. |
+| ESCROW-STATE-005 | Only the seller may cancel and only from PAID, TICKET_SENT onward being a state conflict, with the resulting transaction shape canonical in AP-ORDER-005. |
 | ESCROW-STATE-006 | A buyer dispute moves PAID or TICKET_SENT to DISPUTED and halts automatic confirmation and settlement. |
 | ESCROW-STATE-007 | Administrator resolution sends a buyer win to REFUND_PENDING and a seller win to CONFIRMED. |
 | ESCROW-STATE-008 | The seven documented arrows are the only order transitions and terminal states have no outgoing transition. |
@@ -60,7 +61,7 @@ GETIT의 거래 모델은 에스크로다. `카드 승인 → 판매자 발송·
 | ESCROW-DISPUTE-004 | The administrator decides BUYER_WON or SELLER_WON from the order and listing snapshot, the trade chat, and the submitted evidence, and the dispute becomes RESOLVED. |
 | ESCROW-DISPUTE-005 | Partial refund, dispute consultation, and post-automatic-confirmation disputes do not exist. |
 | ESCROW-AMT-001 | Escrow amount is unit price times quantity plus shipping fee, snapshotted on the order at approval time. |
-| ESCROW-AMT-002 | The shipping fee is a platform constant of exactly 3,000 KRW for SHIPPING and 0 otherwise, never chosen by the seller. |
+| ESCROW-AMT-002 | This rule is the single normative statement of the shipping fee constant: exactly 3,000 KRW for SHIPPING and 0 otherwise. |
 | ESCROW-AMT-003 | The platform fee is 0% and no fee calculation, column, or screen exists. |
 | ESCROW-AMT-004 | Seller settlement equals goods amount plus the full shipping fee, identical to what the buyer paid. |
 | ESCROW-FLOW-001 | The order lifecycle is identical for automatic, manual, and offer-price purchases and branches only on the agent reference. |
@@ -108,20 +109,21 @@ DISPUTED ──관리자 판매자 승소──> CONFIRMED
 - **ESCROW-STATE-001** 판매자만 `PAID` 주문을 `TICKET_SENT`로 표시할 수 있고, 이 표시는 이행 사실의 기록일 뿐 구매확정이 아니다.
   - 판매자가 표시를 빠뜨려도 구매자는 구매확정할 수 있고 기한이 지나면 자동확정된다. 따라서 `TICKET_SENT`는 어떤 다른 전이의 전제 조건도 아니다.
   - `TICKET_SENT`는 정산을 만들지 않으며 판매자 계좌에 아무것도 입금되지 않는다.
-- **ESCROW-STATE-002** 구매자는 `PAID` 또는 `TICKET_SENT`에서 구매확정할 수 있고, 확정은 주문을 `CONFIRMED`로 바꾸고 `settlement(REQUESTED)`를 만드는 한 트랜잭션으로 처리한다.
-  - 주문의 구매자 본인만 호출할 수 있다.
-  - 정산액 계산과 외부 이체 실행은 각각 §7과 AP-ORDER-002·004가 정본이다. 여기서 규정하는 것은 두 상태 변경이 하나의 트랜잭션이라는 점과, 이 시점부터 주문이 종결되어 되돌릴 수 없다는 점이다.
-- **ESCROW-STATE-003** 구매자가 확정하지 않은 `PAID`·`TICKET_SENT` 주문은 공연 시작 24시간 후 자동으로 `CONFIRMED`가 되며, 결과는 구매확정과 동일하다.
-  - 기준 시각은 거래방식(`PIN`·`ONSITE`·`SHIPPING`·`OTHER`)과 무관하고, 판매자가 `TICKET_SENT`를 언제 표시했는지와도 무관하다. 배송이 늦었다는 이유로 자동확정이 미뤄지지 않는다. 이행 표시 시각을 기준으로 삼으면 판매자가 표시를 늦춰 확정 시점을 조작할 수 있기 때문이다.
-  - `DISPUTED` 주문은 자동확정 대상에서 제외하고 정산을 만들지 않는다.
-  - 자동확정도 §5의 다른 확정과 같은 한 트랜잭션(`CONFIRMED` + `settlement(REQUESTED)`)으로 기록한다.
+- **ESCROW-STATE-002** 구매확정은 그 주문의 구매자 본인만, `PAID` 또는 `TICKET_SENT`에서만 호출할 수 있다.
+  - 판매자·제3자의 호출은 권한 없음, 그 밖의 상태에서의 호출은 상태 충돌로 거부한다.
+  - 확정이 만드는 트랜잭션의 모양(`CONFIRMED` + `settlement(REQUESTED)`를 한 트랜잭션에 기록하고 외부 이체는 커밋 밖에서 실행)은 AP-ORDER-002가 정본이며 여기서 다시 쓰지 않는다. 이 문서가 더하는 것은 호출 주체와 허용 상태, 그리고 이 시점부터 주문이 종결되어 되돌릴 수 없다는 점이다.
+  - 정산액 계산은 §7이 정본이다.
+- **ESCROW-STATE-003** 자동확정 스케줄러는 확정 시한이 지난 `PAID`·`TICKET_SENT` 주문에 AP-ORDER-003을 적용하며, 주문 측 결과는 구매자 구매확정과 완전히 동일하다.
+  - 자동확정의 규범 진술 — 공연 시작 24시간 후, 분쟁 발생 시 중단 — 은 AP-ORDER-003이 정본이다. 기준 시각이 거래방식이나 판매자의 `TICKET_SENT` 표시 시각과 무관하다는 것도 그 규칙에서 나온다.
+  - 이 문서가 더하는 것은 둘이다. 그 판정을 수행하는 주체가 앱 서버 내 자동확정 스케줄러라는 것(§10의 가정 2가 주기를 확정한다)과, 그 결과 주문이 `CONFIRMED`가 되어 `ESCROW-STATE-008`의 종결 상태 규칙을 그대로 따른다는 것이다.
+  - `DISPUTED` 주문은 스캔 대상에서 제외한다. 자동확정 중단 자체는 AP-ORDER-003이, 분쟁이 주문을 `DISPUTED`로 옮기는 것은 `ESCROW-STATE-006`이 규정한다.
 - **ESCROW-STATE-004** 구매자는 결제 후 단순 변심으로 주문을 취소할 수 없으며, 이 규칙은 자동구매·수동구매·제안가 결제에 동일하게 적용한다.
   - 구매자 취소 기능 자체를 만들지 않는다. 요청은 없는 기능으로 응답한다.
   - 구매자가 결제 후 되돌릴 수 있는 경로는 분쟁 제기 하나뿐이며, 그것도 고정 사유와 증빙을 요구하는 관리자 중재형이다.
-- **ESCROW-STATE-005** 판매자는 티켓 전송 전인 `PAID`에서만 취소할 수 있고, 취소는 주문을 `REFUND_PENDING`으로 바꾸고 `refund(REQUESTED)`를 만드는 한 트랜잭션으로 처리한 뒤 외부 금융망을 호출한다.
-  - `TICKET_SENT` 이후의 판매자 취소 요청은 상태 충돌로 거부한다.
-  - 환불액은 배송비를 포함한 결제 전액이다. 판매자에게는 아무것도 정산하지 않는다.
-  - 판매자 신뢰도에 불이익을 준다. 취소 이력은 주문에 원인으로 남기고, 신뢰도 지표의 산식과 화면 표시는 ACC 문서가 정본이다. 이 불이익은 §6의 허위 연석 제재와 별개의 사안이다.
+- **ESCROW-STATE-005** 주문 취소는 판매자만, 티켓 전송 전인 `PAID`에서만 할 수 있다.
+  - `TICKET_SENT` 이후의 판매자 취소 요청은 상태 충돌(409)로 거부한다. 구매자의 취소는 경로 자체가 없다(`ESCROW-STATE-004`).
+  - 취소가 만드는 트랜잭션의 모양(`REFUND_PENDING` + `refund(REQUESTED)`를 한 트랜잭션에 기록하고 외부 이체는 커밋 밖에서 실행)과 전액 환불이라는 것은 AP-ORDER-005가 정본이며 여기서 다시 쓰지 않는다.
+  - 판매자 신뢰도 불이익이 실제로 무엇인지는 `ACC-PROF-005`가 정본이다 — `CANCELLED` 주문 집계로 계산하며 별도 컬럼도 별도 이력 기록도 두지 않는다. 이 불이익은 §6의 허위 연석 제재와 별개의 사안이다.
 - **ESCROW-STATE-006** 구매자 분쟁 접수는 `PAID` 또는 `TICKET_SENT` 주문을 `DISPUTED`로 바꾸고, 그 주문의 자동확정과 정산을 중단한다.
   - `DISPUTED` 동안에는 구매확정, 판매자 취소, 자동확정을 모두 거부한다. 주문을 움직일 수 있는 것은 관리자 판정뿐이다.
   - 분쟁 중에는 `settlement`를 만들지 않는다.
@@ -168,9 +170,9 @@ DISPUTED ──관리자 판매자 승소──> CONFIRMED
   - 스냅샷 항목은 단가, 매수, 거래방식, 배송비, 총액이다. 스냅샷 이후 매물 가격이 바뀌어도 확정된 주문 금액은 바뀌지 않는다.
   - 더치 매물의 체결 시각 단가 계산식은 AP-MATCH-009가 정본이다.
   - 금액은 음이 아닌 정수 KRW다.
-- **ESCROW-AMT-002** 배송비는 거래방식이 `SHIPPING`일 때 정확히 3,000원이고 `PIN`·`ONSITE`·`OTHER`는 0원인 플랫폼 고정 상수다.
-  - **판매자가 배송비를 정할 수 없다.** 판매자가 자유롭게 정할 수 있으면 정가 초과분을 배송비에 숨겨 정가 규칙(설계 §4)을 우회할 수 있기 때문이다. 매물 등록 화면에 배송비 입력 항목을 두지 않는다.
-  - 거래방식이 여럿 가능한 매물에서 실제 주문 거래방식이 하나로 정해진 뒤에 배송비를 계산한다.
+- **ESCROW-AMT-002** 배송비는 거래방식이 `SHIPPING`일 때 정확히 3,000원이고 `PIN`·`ONSITE`·`OTHER`는 0원인 플랫폼 고정 상수다. **이 규칙이 배송비 상수의 유일한 규범 진술이며 다른 문서는 이 ID를 참조한다.**
+  - 거래방식이 여럿 가능한 매물에서 실제 주문 거래방식이 하나로 정해진 뒤에 배송비를 계산한다. 그 선택 순서는 `AP-MATCH-005`가 정본이다.
+  - 판매자가 자유롭게 정할 수 있으면 정가 초과분을 배송비에 숨겨 정가 규칙(설계 §4)을 우회할 수 있으므로 배송비는 판매자 입력이 아니다. 매물 등록 요청에 배송비가 실렸을 때의 처리(422 거절)는 `LIST-DELIV-002`가 정본이다.
 - **ESCROW-AMT-003** 플랫폼 수수료는 0%이며 수수료 계산 로직, DB 컬럼, 화면 표시를 만들지 않는다.
   - 6주 데모에서 쓰지 않을 수익 정책을 미리 구현하지 않는다는 결정이다. 0으로 채워진 수수료 컬럼도 만들지 않는다 — 값이 있으면 화면과 정산 계산이 그 값을 참조하게 되어 실제로는 쓰지 않는 분기가 늘어난다.
   - 교육용 데모이므로 카드 수수료도 계산하지 않는다.
@@ -201,10 +203,10 @@ DISPUTED ──관리자 판매자 승소──> CONFIRMED
 | AC-ESCROW-BUY-004 | 승인 성공 응답을 받은 수동구매 결제 1건 | 결과 트랜잭션 커밋 | 한 트랜잭션에서 `payment SUCCEEDED`·`order PAID`·`listing SOLD` 기록, `order.agent_id`는 NULL, 카드번호 전체와 CVC는 어디에도 저장되지 않음 |
 | AC-ESCROW-BUY-005 | 수동구매 승인 호출이 타임아웃 | 결과 트랜잭션 커밋 | `payment`는 `UNKNOWN` 기록 후 같은 트랜잭션에서 `REVIEW_REQUIRED`, `listing PAYMENT_PENDING` 유지, `order` 0건, 이력 조회 0회, 재승인 0회, 구매자에게 확인 대기 안내 알림 1건 |
 | AC-ESCROW-STATE-001 | `order PAID` 1건 | 판매자가 티켓 전송을 표시하고, 구매자가 같은 표시를 시도 | 판매자 호출로 `order TICKET_SENT`, 구매자 호출은 403 권한 없음, `settlement` 0건, 판매자 계좌 입금 없음 |
-| AC-ESCROW-STATE-002 | `order PAID` 1건과 `order TICKET_SENT` 1건 | 각 주문의 구매자가 구매확정 | 두 건 모두 한 트랜잭션에서 `order CONFIRMED`와 `settlement REQUESTED` 생성, 정산액은 상품금액 + 배송비 전액, 트랜잭션 안 외부 호출 0회 |
-| AC-ESCROW-STATE-003 | 공연 시작 후 24시간이 지난 `PAID` 주문, `TICKET_SENT`를 방금 표시한 주문, `DISPUTED` 주문 | 자동확정 스케줄러 동작 | 앞 두 건은 `CONFIRMED` + `settlement REQUESTED`, 발송 표시 시각과 거래방식은 확정 시각에 영향 없음, `DISPUTED` 건은 상태 유지에 `settlement` 0건 |
+| AC-ESCROW-STATE-002 | `order PAID` 1건, `order TICKET_SENT` 1건, `order CONFIRMED` 1건 | 각 주문의 구매자가 구매확정을 요청하고, 별도로 판매자와 제3자가 `PAID` 주문의 확정을 시도 | 앞 두 건만 성립해 AP-ORDER-002가 규정한 트랜잭션이 실행되고 정산액은 상품금액 + 배송비 전액, `CONFIRMED` 건은 409, 판매자·제3자 호출은 403 |
+| AC-ESCROW-STATE-003 | 확정 시한이 지난 `PAID` 주문, `TICKET_SENT`를 방금 표시했으나 시한이 지난 주문, `DISPUTED` 주문 | 자동확정 스케줄러 동작 | 앞 두 건은 구매자 확정과 동일한 주문 측 결과(`CONFIRMED` + `settlement REQUESTED`)를 얻고 시한 판정은 AP-ORDER-003을 따르며, `DISPUTED` 건은 스캔 대상에서 빠져 상태 유지에 `settlement` 0건 |
 | AC-ESCROW-STATE-004 | `order PAID`인 자동구매 주문과 수동구매 주문 | 각 구매자가 단순 변심 취소를 요청 | 두 건 모두 기능 부재로 404, `order PAID` 유지, `refund` 0건 |
-| AC-ESCROW-STATE-005 | `order PAID`인 주문과 `order TICKET_SENT`인 주문 | 각 판매자가 취소를 요청 | `PAID` 건은 한 트랜잭션에서 `order REFUND_PENDING`과 `refund REQUESTED` 생성 후 외부 호출, 환불액은 배송비 포함 결제 전액, 판매자 신뢰도 불이익 기록, `TICKET_SENT` 건은 409 |
+| AC-ESCROW-STATE-005 | `order PAID`인 주문과 `order TICKET_SENT`인 주문 | 각 판매자가 취소를 요청하고, `PAID` 주문에는 구매자도 취소를 시도 | `PAID` 건의 판매자 요청만 성립해 AP-ORDER-005가 규정한 트랜잭션이 실행되고 환불액은 배송비 포함 결제 전액, `TICKET_SENT` 건은 409, 구매자 요청은 기능 부재로 404, 신뢰도 불이익용 별도 컬럼·이력 행 0건이고 노출은 `ACC-PROF-005`의 집계로만 이뤄짐 |
 | AC-ESCROW-STATE-006 | 자동확정 시각 전의 `order TICKET_SENT` | 구매자가 분쟁을 접수하고 이후 자동확정 스케줄러가 동작 | `order DISPUTED`, `dispute OPEN` 1건, 자동확정 대상에서 제외, `settlement` 0건, 이 상태에서의 구매확정·판매자 취소 요청은 409 |
 | AC-ESCROW-STATE-007 | `order DISPUTED` 2건 | 관리자가 각각 `BUYER_WON`과 `SELLER_WON`으로 판정 | `BUYER_WON` 건은 `order REFUND_PENDING` + `refund REQUESTED`, `SELLER_WON` 건은 `order CONFIRMED` + `settlement REQUESTED`, 두 건 모두 전액이고 부분 금액 필드 없음 |
 | AC-ESCROW-STATE-008 | `order CONFIRMED`, `order CANCELLED`, `order REFUNDED` 각 1건과 `order PAID` 1건 | 종결 주문에 임의 전이를 요청하고, `PAID` 주문에 낡은 `version`으로 전이를 요청 | 종결 주문의 모든 전이 요청은 409 상태 충돌, 낡은 `version` 요청은 409 버전 충돌, 네 건 모두 상태 불변 |
@@ -214,7 +216,7 @@ DISPUTED ──관리자 판매자 승소──> CONFIRMED
 | AC-ESCROW-DISPUTE-004 | `dispute OPEN` 1건 | 일반 사용자가 판정을 시도한 뒤 관리자가 `BUYER_WON`으로 판정하고, 이어서 같은 분쟁을 `SELLER_WON`으로 재판정 시도 | 일반 사용자 호출 403, 관리자 판정으로 같은 트랜잭션에서 `dispute RESOLVED` + `resolution BUYER_WON` + 주문 전이 기록, 재판정 요청은 409이고 판정 불변 |
 | AC-ESCROW-DISPUTE-005 | `dispute OPEN` 1건과 자동확정으로 `CONFIRMED`가 된 주문 1건 | 부분환불 금액을 지정해 판정을 시도하고, 상담 요청을 시도하며, `CONFIRMED` 주문에 분쟁을 접수 | 부분환불 금액 필드가 존재하지 않아 400 형식 오류, 상담은 기능 부재로 404, `CONFIRMED` 주문 접수는 409, 세 경우 모두 `refund` 0건 |
 | AC-ESCROW-AMT-001 | 단가 50,000원·2매·거래방식 `SHIPPING`으로 체결되는 매물 | 결제 승인 성공 후 매물 가격이 변경됨 | `payment`와 `order`에 단가 50,000·매수 2·배송비 3,000·총액 103,000과 거래방식이 스냅샷되고, 이후 가격 변경에도 불변 |
-| AC-ESCROW-AMT-002 | 거래방식이 각각 `SHIPPING`·`PIN`·`ONSITE`·`OTHER`인 주문 4건과 배송비를 지정하려는 판매자 | 각 주문의 금액을 계산하고 판매자가 매물 등록에서 배송비 입력을 시도 | `SHIPPING` 건만 배송비 3,000원이고 나머지 3건은 0원, 배송비 입력 항목이 존재하지 않아 판매자가 지정한 값은 어떤 요청으로도 반영되지 않음 |
+| AC-ESCROW-AMT-002 | 거래방식이 각각 `SHIPPING`·`PIN`·`ONSITE`·`OTHER`인 주문 4건과 배송비를 지정하려는 판매자 | 각 주문의 금액을 계산하고 판매자가 매물 등록에서 배송비 입력을 시도 | `SHIPPING` 건만 배송비 3,000원이고 나머지 3건은 0원, 판매자가 지정한 값은 어떤 주문 금액에도 반영되지 않으며 그 요청 자체는 `LIST-DELIV-002`에 따라 422로 거절됨 |
 | AC-ESCROW-AMT-003 | 총액 103,000원인 `CONFIRMED` 주문 | 정산액을 계산하고 주문·정산 화면을 조회 | 수수료 컬럼과 수수료 표시 항목이 스키마·응답 어디에도 없고, 정산액에서 차감되는 수수료와 카드 수수료가 0건 |
 | AC-ESCROW-AMT-004 | 상품금액 100,000원 + 배송비 3,000원으로 결제된 주문 | 구매확정으로 정산이 요청되고, 별도의 동일 조건 주문이 판매자 취소로 환불됨 | 정산액 103,000원이 판매자 인증 계좌 대상으로 기록되고, 환불액도 103,000원 전액으로 구매자 인증 계좌 대상으로 기록 |
 | AC-ESCROW-FLOW-001 | 같은 공연·같은 금액의 자동구매 주문 1건과 수동구매 주문 1건 | 두 주문에 티켓 전송 표시, 분쟁 접수, 자동확정을 각각 동일하게 시도 | 두 주문이 같은 전이와 같은 시한을 따르고, 유일한 차이는 `order.agent_id`가 non-null / NULL이라는 점뿐 |
@@ -223,9 +225,10 @@ DISPUTED ──관리자 판매자 승소──> CONFIRMED
 
 ## 10. 미결 사항
 
-원본 설계 문서에 명시적 근거가 없어 이 문서에서 확정한 가정은 다음 네 가지다.
+원본 설계 문서에 명시적 근거가 없어 이 문서에서 확정한 가정이다.
 
-1. **자동확정 기준 시각**: 설계 §11.1의 "공연 시작"을 주문이 지목하는 회차(`performance_session`)의 시작시각으로 해석했다. 매물은 하나의 회차를 지목하므로 주문 단위로 기준 시각이 유일하게 정해진다.
+1. **자동확정 기준 시각**: 설계 §11.1의 "공연 시작"을 주문이 지목하는 회차(`performance_session`)의 시작시각으로 해석했다. 매물은 하나의 회차를 지목하므로 주문 단위로 기준 시각이 유일하게 정해진다. 회차 행은 어떤 카탈로그 작업으로도 삭제되지 않으므로(`PERF-SESSION-006`) 이미 확정된 주문의 기준 시각이 사후에 사라지지 않는다.
 2. **자동확정 스캔 주기**: 자동확정 스케줄러는 1분 주기로 대상 주문을 스캔한다. 더치 틱 스케줄러와 같은 주기를 써서 스케줄러 종류를 늘리지 않았다.
 3. **주문당 `OPEN` 분쟁 1건 제한**: 설계 §11.3은 분쟁 개수를 언급하지 않는다. 판정이 승소·패소 두 갈래뿐이고 주문 하나의 결말도 하나이므로 동시에 열린 분쟁을 하나로 제한했다.
-4. **증빙 이미지 허용 MIME 타입**: `image/jpeg`와 `image/png`만 허용한다. 설계 §11.3은 MIME 타입을 기록하라고만 적었고 허용 목록을 정하지 않았으므로, 브라우저가 별도 처리 없이 렌더링하는 두 타입으로 좁혔다.
+4. **증빙 이미지 허용 MIME 타입**: 가정이 아니라 이미 확정된 규칙의 적용이다. 설계 §13.1과 `OFFER-CHAT-005`가 이미지 첨부를 JPEG와 PNG로 고정했고, 분쟁 증빙도 같은 로컬 디스크 저장 경로를 쓰므로 같은 허용 목록(`image/jpeg`, `image/png`)을 그대로 적용한다.
+5. **더치 매물 구매 요청의 화면 단가 대조(`ESCROW-BUY-001`)**: 설계 문서에 없는 규칙을 이 문서가 만들었다. 더치 단가는 시간의 함수라 사용자가 본 가격과 체결 직전 계산값이 다를 수 있는데, 원본은 그 불일치를 어떻게 다룰지 적지 않았다. 구매 요청에 화면 단가를 실어 불일치 시 승인 전에 값 검증 실패로 거부하는 것으로 확정했다. 근거: 사용자가 보지 않은 가격으로 카드가 승인되는 것이 데모에서 가장 나쁜 결말이고, 대조는 요청 필드 하나로 끝난다.

@@ -6,7 +6,9 @@
 
 ## 1. 목적과 범위
 
-일반매물(`listing.type = NORMAL`)의 구매 전 문의·협상 수단인 1:1 채팅과, 공개가격을 건드리지 않는 별도 협상 채널인 가격제안(`price_offer`)을 정의한다. 가격제안이 판매자에게 수락되면 해당 구매자에게만 10분간 매물을 예약해 제안가 결제 권한을 주는 지점까지가 이 문서의 범위다.
+매물의 구매 전 문의 수단인 1:1 채팅과, 일반매물(`listing.type = NORMAL`)의 공개가격을 건드리지 않는 별도 협상 채널인 가격제안(`price_offer`)을 정의한다. 가격제안이 판매자에게 수락되면 해당 구매자에게만 10분간 매물을 예약해 제안가 결제 권한을 주는 지점까지가 이 문서의 범위다.
+
+채팅은 매물유형과 무관하게 열리고, 가격제안만 일반매물로 한정된다. 원본 §13.3이 가격제안 가능 여부(`negotiable`)를 일반매물 등록 항목으로 한정했기 때문이며, 더치 매물의 문의를 막을 근거는 원본 어디에도 없다.
 
 ### 1.1 범위 밖 (원본 문서가 만들지 않기로 한 것 + 다른 문서가 정본인 것)
 
@@ -16,7 +18,7 @@
 - 채팅의 파일·음성 메시지, 반응, 답장, 메시지 수정·삭제, 입력 중 표시는 만들지 않는다.
 - 메시지별 읽음 표시는 만들지 않는다. 방 단위 안 읽은 수만 계산한다.
 - 판매자의 역제안(counter-offer)과 최저 제안가 입력은 만들지 않는다.
-- 더치옥션 매물(`listing.type = DUTCH`)에는 채팅방과 가격제안을 만들지 않는다.
+- 더치옥션 매물(`listing.type = DUTCH`)에는 가격제안을 만들지 않는다. 채팅방은 더치 매물에도 정상적으로 열린다.
 
 ## 2. 액터
 
@@ -28,6 +30,7 @@
 - 로컬 파일 저장소(앱 서버 디스크)
 - 가격제안 서비스
 - 예약 만료 스케줄러
+- 관리자(결제 대사, AP-REC-001 정본)
 - 매칭 서비스(AP-MATCH-* 정본)
 
 ## 3. 요구사항 매니페스트
@@ -36,7 +39,7 @@
 
 | ID | Normative rule |
 |---|---|
-| OFFER-CHAT-001 | A buyer opens exactly one chat room per NORMAL listing and buyer pair. |
+| OFFER-CHAT-001 | A buyer opens exactly one chat room per listing and buyer pair, for DUTCH listings as well as NORMAL ones. |
 | OFFER-CHAT-002 | The purchasing buyer's room continues as the order chat with the same participants. |
 | OFFER-CHAT-003 | Rooms of buyers who did not win become read-only once the listing is sold or cancelled. |
 | OFFER-CHAT-004 | User-sent message types are TEXT and IMAGE only. |
@@ -63,14 +66,16 @@
 | OFFER-RESV-003 | Absence of payment within 10 minutes turns the offer EXPIRED and the listing back to AVAILABLE. |
 | OFFER-RESV-004 | Immediately after the listing returns to AVAILABLE, agent matching runs again on the existing public price. |
 | OFFER-RESV-005 | Offer acceptance, reservation, offer-price payment, and reservation expiry all take SELECT FOR UPDATE on the listing row. |
-| OFFER-RESV-006 | Payment by the reserved buyer snapshots the offered unit price into order.price and turns the offer PAID. |
+| OFFER-RESV-006 | Only the reserved buyer may pay, and a successful payment turns the offer PAID. |
+| OFFER-RESV-007 | An UNKNOWN offer payment suspends the 10-minute clock, and reconciliation resolves the offer to PAID on success or to EXPIRED with the listing back to AVAILABLE on failure. |
 
 ## 4. 채팅 요구사항
 
 채팅은 일반매물의 구매 전 문의·협상 수단이며, 결제·정산 상태를 바꾸는 어떤 권한도 갖지 않는다. 거래 상태의 원본은 언제나 `listing`·`price_offer`·`order`이고 채팅은 그 위의 대화 기록이다.
 
-- **OFFER-CHAT-001** 구매 희망자가 채팅을 시작하며 `매물 + 구매자`당 방을 정확히 하나만 만든다.
+- **OFFER-CHAT-001** 구매 희망자가 채팅을 시작하며 `매물 + 구매자`당 방을 정확히 하나만 만든다. 매물유형이 `DUTCH`여도 방은 열린다.
   - 같은 구매자가 같은 매물에 두 번째 방을 열면 기존 `chat_room`을 반환하고 새 행을 만들지 않는다.
+  - 더치 매물의 방에서는 가격제안 동작만 노출하지 않으며, 그 외 메시지 전송·조회는 일반매물과 같다. 협상할 수 없다는 것과 물어볼 수 없다는 것은 다른 이야기다.
   - 판매자는 방을 먼저 열 수 없다. 판매자 쪽에는 구매자가 만든 방만 목록에 나타난다.
   - 방은 `listing_id`와 `buyer_id`의 조합에 유일 제약을 둔다.
 - **OFFER-CHAT-002** 구매가 체결된 방은 같은 참여자가 그대로 주문 채팅으로 계속 사용한다.
@@ -112,6 +117,7 @@
   - `listing.negotiable` 항목 자체의 등록 규칙은 LIST가 정본이다.
 - **OFFER-OFFER-003** 가격제안 불가 매물은 채팅은 열리지만 가격제안 동작을 노출하지 않는다.
   - 클라이언트는 가격제안 버튼을 그리지 않고, 서버는 해당 매물의 제안 생성 요청을 상태 충돌로 거부한다.
+  - `negotiable = false`인 일반매물과 `DUTCH` 매물이 여기 해당한다. 더치 매물은 `negotiable` 항목 자체를 갖지 않으므로 항상 가격제안 불가다.
 - **OFFER-OFFER-004** 제안 금액은 장당 단가이며 정가의 10% 이상, 현재 공개 단가 미만, 1,000원 단위의 세 조건을 모두 만족해야 한다.
   - 세 조건 중 하나라도 어긋나면 값 검증 실패로 거부하고 `price_offer`를 만들지 않으며 시도 횟수에도 포함하지 않는다.
   - 현재 공개 단가와 같은 금액은 협상이 아니므로 거부한다.
@@ -121,7 +127,7 @@
 - **OFFER-OFFER-006** 한 구매자는 한 매물에 최대 3회까지 제안할 수 있고 거절·철회·수락 후 예약 만료도 이 3회에 포함한다.
   - 횟수는 해당 `listing_id`와 `buyer_id`의 `price_offer` 행 수로 센다. 4번째 생성 요청은 상태 충돌로 거부한다.
   - 무한 재제안으로 판매자를 압박하는 것을 막기 위한 상한이며, 실패로 끝난 제안도 소모된다.
-- **OFFER-OFFER-007** 한 구매자가 같은 매물에 동시에 가질 수 있는 `PENDING` 제안은 하나뿐이다.
+- **OFFER-OFFER-007** 한 구매자가 **같은 매물에** 동시에 가질 수 있는 `PENDING` 제안은 하나뿐이며, 서로 다른 매물에 대한 `PENDING` 제안은 개수를 제한하지 않는다.
   - 이미 `PENDING`이 있으면 새 제안 생성을 상태 충돌로 거부한다. 금액을 바꾸려면 먼저 철회한다.
 - **OFFER-OFFER-008** 판매자 역제안은 제공하지 않는다.
   - 판매자가 취할 수 있는 동작은 수락과 거절뿐이다. 역제안 엔드포인트는 존재하지 않는다.
@@ -146,6 +152,7 @@
   - `listing.price`는 예약 중에도 변하지 않으므로 예약이 풀리면 원래 공개가격 그대로 다시 거래 가능해진다.
 - **OFFER-RESV-003** 예약 구매자가 10분 안에 결제하지 않으면 제안은 `EXPIRED`가 되고 매물은 `AVAILABLE`로 복귀한다.
   - 만료 처리는 `reserved_until`이 지난 `RESERVED` 매물을 스캔하는 스케줄러가 수행하며, 같은 트랜잭션에서 `reserved_buyer_id`와 `reserved_until`을 비운다.
+  - 스캔 대상은 `RESERVED` 매물뿐이다. 결제가 불명확하게 끝나 매물이 `PAYMENT_PENDING`으로 넘어간 제안은 이 스캔에 걸리지 않으며, 그 경우의 결말은 `OFFER-RESV-007`이 정한다.
   - 만료된 제안은 구매자의 3회 한도에 포함된 채로 남는다.
 - **OFFER-RESV-004** 매물이 `AVAILABLE`로 복귀한 직후 기존 공개가격을 기준으로 에이전트 매칭을 다시 실행한다.
   - 이 트리거는 AP-MATCH-001의 다섯 트리거 중 하나이며 알고리즘과 우선순위는 AP-MATCH-001~009가 정본이다.
@@ -153,9 +160,14 @@
 - **OFFER-RESV-005** 제안 수락, 예약, 제안가 결제, 예약 만료는 모두 매물 행에 `SELECT ... FOR UPDATE`를 적용한다.
   - 네 경로 모두 매물 한 줄만 짧게 잠그고, 먼저 잠금을 잡은 쪽이 이기며 진 쪽은 바뀐 상태를 확인하고 종료한다.
   - 같은 잠금을 수동 구매와 에이전트 매칭도 지나므로 한 매물에 주문은 하나만 생성된다(AP-MATCH-008).
-- **OFFER-RESV-006** 예약 구매자가 제안가로 결제하면 `order.price`에 제안 단가를 스냅샷하고 제안을 `PAID`로 바꾼다.
-  - 총액은 `제안 단가 × 매수 + 배송비`이며 배송비는 `SHIPPING`일 때 3,000원, 그 외 0원이다.
-  - 결제 승인 절차 자체는 일반 카드 결제이며 AP-PAY-010과 ESCROW 문서가 정본이다. 여기서는 결제 대상 금액과 권한자가 예약 구매자 한 명이라는 것만 규정한다.
+- **OFFER-RESV-006** 제안가 결제 권한자는 예약 구매자 한 명뿐이며, 결제가 성공하면 제안이 `PAID`가 된다.
+  - `reserved_buyer_id`가 아닌 사용자의 제안가 결제 요청은 상태 충돌로 거부한다.
+  - 주문 금액의 계산과 스냅샷 항목은 `ESCROW-AMT-001`이 정본이다. 배송비 상수는 `ESCROW-AMT-002`, 결제 승인 절차 자체는 AP-PAY-010과 ESCROW 문서가 정본이다. 이 문서가 더하는 것은 제안 상태가 `PAID`로 넘어간다는 사실 하나다.
+- **OFFER-RESV-007** 제안가 결제의 승인 응답이 불명확해 매물이 `PAYMENT_PENDING`이 되면 10분 예약 시계는 더 이상 적용되지 않으며, 관리자 대사(`AP-REC-001`)가 결제를 확정한 결과에 따라 제안의 결말이 갈린다.
+  - 결제가 `SUCCEEDED`로 확정되면 제안은 `PAID`가 된다. 예약 시각이 이미 지났더라도 만료시키지 않는다. 구매자는 시간 안에 결제했고 지연은 승인 응답 쪽에서 생긴 일이기 때문이다.
+  - 결제가 `FAILED`로 확정되면 제안은 `EXPIRED`가 되고 매물은 `AP-PAY-004`에 따라 `AVAILABLE`로 돌아가며, 그 복귀는 `AP-MATCH-001`의 트리거이므로 매칭이 다시 실행된다. 이 만료도 구매자의 3회 한도에 포함된 채로 남는다.
+  - 이 규칙이 없으면 `PAYMENT_PENDING` 매물은 `OFFER-RESV-003`의 `RESERVED` 스캔에 걸리지 않아 제안이 `ACCEPTED`로 영원히 남는다. 대사 결과가 그 매듭을 푸는 유일한 사건이다.
+  - 대사 절차 자체와 결제·매물 측 결과는 `AP-REC-001`·`AP-PAY-003`·`AP-PAY-004`가 정본이며, 여기서는 그에 따라오는 `price_offer` 측 결말만 정의한다.
 
 ## 7. 인수 조건
 
@@ -165,7 +177,7 @@
 
 | ID | Given | When | Then |
 |---|---|---|---|
-| AC-OFFER-CHAT-001 | AVAILABLE 상태의 일반매물과 구매자 B | B가 채팅 시작을 두 번 요청 | chat_room 1건만 존재하고 두 번째 요청은 같은 room_id를 반환, 판매자가 먼저 방을 만드는 요청은 없는 기능으로 404 |
+| AC-OFFER-CHAT-001 | AVAILABLE 상태의 일반매물과 AVAILABLE 상태의 DUTCH 매물, 구매자 B | B가 두 매물에 각각 채팅 시작을 두 번씩 요청 | 매물당 chat_room 1건씩만 존재하고 두 번째 요청은 같은 room_id를 반환, DUTCH 매물도 방이 열리며 가격제안 동작만 노출되지 않음, 판매자가 먼저 방을 만드는 요청은 없는 기능으로 404 |
 | AC-OFFER-CHAT-002 | 구매자 B의 방이 있는 매물을 B가 구매해 order PAID | 체결 트랜잭션 커밋 후 B가 채팅 조회 | 같은 room_id에 chat_room.order_id가 채워지고 이전 메시지가 그대로 조회되며 새 chat_room은 생성되지 않음 |
 | AC-OFFER-CHAT-003 | 같은 매물에 구매자 B와 C의 방이 있고 B가 낙찰 | 매물이 SOLD가 된 뒤 C가 메시지 전송과 가격제안 생성을 시도 | C의 방은 조회만 가능하고 두 요청 모두 409 상태 충돌, chat_message와 price_offer 미생성, B의 방은 계속 전송 가능 |
 | AC-OFFER-CHAT-004 | 열려 있는 채팅방 | type을 TEXT, IMAGE, 그리고 정의되지 않은 값으로 각각 전송 | TEXT와 IMAGE는 chat_message 생성, 정의되지 않은 값은 422 값 검증 실패이고 chat_message 미생성 |
@@ -182,7 +194,7 @@
 |---|---|---|---|
 | AC-OFFER-OFFER-001 | 공개 단가 100,000원인 일반매물과 조건에 맞는 ACTIVE 에이전트 | 구매자가 80,000원을 제안하고 판매자가 수락 | listing.price 100,000원 불변, price_offer ACCEPTED, 에이전트 매칭 실행 0회, agent ACTIVE 유지, order 0건 |
 | AC-OFFER-OFFER-002 | 판매자가 매물을 등록 | 가격제안 가능을 선택하고 최저 제안가 입력을 시도 | listing.negotiable = true로 저장되고 최저 제안가 필드는 요청·스키마 어디에도 존재하지 않아 무시되며 별도 컬럼 0개 |
-| AC-OFFER-OFFER-003 | negotiable = false인 일반매물 | 구매자가 채팅을 열고 가격제안 생성을 요청 | chat_room은 정상 생성, 제안 생성 요청은 409 상태 충돌, price_offer 미생성 |
+| AC-OFFER-OFFER-003 | negotiable = false인 일반매물과 DUTCH 매물 | 각 매물에서 구매자가 채팅을 열고 가격제안 생성을 요청 | 두 매물 모두 chat_room 정상 생성, 두 제안 생성 요청 모두 409 상태 충돌, price_offer 미생성 |
 | AC-OFFER-OFFER-004 | 정가 100,000원, 공개 단가 60,000원인 매물 | 9,000원, 60,000원, 35,500원, 30,000원을 각각 제안 | 앞의 세 건은 422 값 검증 실패이고 price_offer 미생성이며 3회 한도에 미포함, 30,000원만 PENDING으로 생성 |
 | AC-OFFER-OFFER-005 | 정가 132,000원인 매물 | 13,000원과 14,000원을 각각 제안 | 13,000원은 422, 14,000원은 PENDING 생성, 서버가 계산한 최소 제안 단가는 14,000원 |
 | AC-OFFER-OFFER-006 | 같은 매물에 구매자 B의 REJECTED 1건과 WITHDRAWN 1건, EXPIRED 1건 | B가 네 번째 제안을 생성 | 409 상태 충돌, price_offer 총 3건 유지, 다른 구매자 C의 첫 제안은 정상 생성 |
@@ -202,7 +214,8 @@
 | AC-OFFER-RESV-003 | reserved_until이 지난 RESERVED 매물과 그 ACCEPTED 제안 | 예약 만료 스케줄러 동작 | price_offer EXPIRED, listing AVAILABLE, reserved_buyer_id와 reserved_until이 NULL, 해당 구매자의 소모 횟수는 그대로 유지 |
 | AC-OFFER-RESV-004 | 예약 만료로 AVAILABLE이 된 공개 단가 100,000원 매물과 max_unit_price 100,000원인 ACTIVE 에이전트 | 복귀 직후 매칭 재실행 | 공개가격 100,000원 기준으로 매칭이 1회 실행되어 해당 에이전트가 체결, 제안 단가는 매칭 비교에 사용되지 않음 |
 | AC-OFFER-RESV-005 | 같은 매물에 대한 제안 수락, 예약 구매자의 결제, 예약 만료, 다른 구매자의 수동 구매가 동시에 도착 | 네 경로가 같은 매물 행 잠금을 경합 | 먼저 잠금을 잡은 경로만 진행하고 나머지는 바뀐 상태를 확인한 뒤 종료, listing 전이는 1회, order 최대 1건 |
-| AC-OFFER-RESV-006 | 공개 단가 100,000원 매물에 80,000원 ACCEPTED 제안, 매수 2, 거래방식 SHIPPING | 예약 구매자가 제안가로 결제 성공 | order.price 80,000원 스냅샷, quantity 2, shipping_fee 3,000원, total_amount 163,000원, price_offer PAID, listing SOLD, 예약 구매자가 아닌 사용자의 결제 시도는 409 |
+| AC-OFFER-RESV-006 | 공개 단가 100,000원 매물에 80,000원 ACCEPTED 제안, 예약 구매자 A와 제3자 B | A가 제안가로 결제해 성공하고, B도 같은 제안으로 결제를 시도 | A의 결제만 성립해 price_offer PAID, B의 요청은 409 상태 충돌, 주문 금액과 스냅샷 항목은 ESCROW-AMT-001이 규정한 대로 기록됨 |
+| AC-OFFER-RESV-007 | ACCEPTED 제안으로 예약된 매물에서 예약 구매자의 결제 승인이 타임아웃되어 payment UNKNOWN·listing PAYMENT_PENDING인 건 2개 | 예약 만료 스케줄러가 동작한 뒤, 관리자 대사가 한 건은 성공으로 다른 한 건은 실패로 확정 | 스케줄러는 두 건 모두 대상으로 잡지 않아 reserved_until 경과만으로는 상태 불변, 성공 확정 건은 price_offer PAID, 실패 확정 건은 price_offer EXPIRED·listing AVAILABLE이며 그 복귀로 매칭이 1회 실행되고 해당 구매자의 소모 횟수는 그대로 유지 |
 
 ## 8. 미결 사항
 
@@ -211,4 +224,4 @@
 - 예약 만료 판정 주체: 원본은 "10분 안에 결제하지 않으면"이라고만 적었다. 별도 배치 서버를 두지 않는다는 전제에 따라 앱 서버 내 스케줄러가 `reserved_until`이 지난 `RESERVED` 매물을 스캔해 만료시키는 것으로 가정했다.
 - 이미지 형식 판정 기준: 원본은 허용 형식만 적었다. 확장자 위조를 막기 위해 실제 MIME 타입으로 판정하는 것으로 가정했다.
 - 금액 검증에서 탈락한 제안의 횟수 소모 여부: 원본은 "거절·철회·수락 후 예약 만료"만 3회 한도에 포함한다고 적었다. 값 검증 실패는 `price_offer` 행을 만들지 않으므로 횟수를 소모하지 않는 것으로 가정했다.
-- 채팅방 생성 주체: 원본은 "구매 희망자가 시작"이라고 적었다. 판매자가 방을 먼저 여는 엔드포인트는 존재하지 않는 것으로 가정했다.
+- `PENDING` 제안 1건 제한의 범위(OFFER-OFFER-007): 원본 §13.3은 "동시에 하나"라고만 적고 그 단위를 적지 않았다. 3회 한도가 매물당 계산되므로(OFFER-OFFER-006) 같은 단위로 맞춰 **매물당** 하나로 좁혔다. 즉 한 구매자가 서로 다른 매물에 대해 `PENDING` 제안을 여러 건 동시에 가질 수 있다.

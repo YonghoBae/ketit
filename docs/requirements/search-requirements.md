@@ -48,13 +48,13 @@
 | SRCH-OPT-004 | Seat grade narrows floors to those holding that grade, and the chosen floor narrows zones to those on that floor. |
 | SRCH-OPT-005 | A selected value that no longer exists is cleared automatically, announced by a toast, and the search reruns without it. |
 | SRCH-OPT-006 | Every option label carries its listing count. |
-| SRCH-FLT-001 | The filter set is fixed to session datetime, seat type with grade, floor, zone, maximum front number, quantity, adjacent-only, keyword, and delivery method. |
+| SRCH-FLT-001 | The filter set is fixed to session datetime, seat type with grade, floor, zone, maximum front number, quantity, adjacent-only, keyword, and delivery method, with session datetime evaluated as a date range on performance_session.starts_at ANDed with a separate time-of-day condition. |
 | SRCH-FLT-002 | Sorting offers lowest price only and no price filter exists. |
 | SRCH-FLT-003 | DUTCH listings are ordered by their calculated current price expressed in SQL. |
 | SRCH-FLT-004 | Adjacent-only selects RESERVED listings attested adjacent by the seller and never STANDING listings. |
 | SRCH-FLT-005 | The quantity filter matches the listing quantity exactly. |
 | SRCH-FLT-006 | Search results contain AVAILABLE listings only. |
-| SRCH-FLT-007 | Maximum front number compares seat numbers for RESERVED and entry numbers for STANDING. |
+| SRCH-FLT-007 | Maximum front number compares seat numbers for RESERVED and entry numbers for STANDING, and a listing passes only when every one of its numbers is at or below the limit. |
 | SRCH-FLT-008 | Zone is a search filter chosen from seller-entered strings, unlike agent conditions which have no zone. |
 | SRCH-FLT-009 | Keyword matches performance title and listing description. |
 | SRCH-BOT-001 | The chatbot only converts natural language into search conditions and calls the existing search service. |
@@ -98,7 +98,8 @@
 
 - **SRCH-FLT-001** 필터 항목은 공연 일시, 좌석유형+등급, 층, 구역, 앞번호 상한, 수량, 연석만 보기, 검색어, 거래방식으로 고정한다.
   - 거래방식은 `PIN`, `ONSITE`, `SHIPPING`, `OTHER`이며 UI 라벨은 `PIN`, `현장`, `배송`, `기타`다. 복수 선택이며 매물의 거래방식과 교집합이 하나라도 있으면 결과에 포함한다.
-  - 좌석유형은 `RESERVED`, `STANDING`이고 등급은 좌석유형과 함께 고른다. `STANDING`을 고르면 층·열 관련 항목은 노출하지 않는다.
+  - 좌석유형은 `RESERVED`, `STANDING`이고 등급은 좌석유형과 함께 고른다. `STANDING`을 고르면 층 항목은 노출하지 않는다. 열 필터는 애초에 존재하지 않는다 — 열은 매물 상세 표시값일 뿐 검색 조건이 아니다.
+  - 공연 일시는 `performance_session.starts_at`을 기준으로 판정한다. 날짜는 범위 조건(`dateFrom` 이상 `dateTo` 이하)이고 시간대는 그와 별개의 조건으로 AND 결합한다. 두 값을 하나의 타임스탬프 범위로 합치지 않는 이유는 `9월 12~13일 저녁 공연`처럼 날짜 범위와 시간대를 교차해 거는 요청이 그렇게 하면 표현되지 않기 때문이다.
 - **SRCH-FLT-002** 정렬은 낮은가격순 하나만 제공하고 가격 필터는 두지 않는다.
   - 가격 상한을 필터로 두면 상한을 조금 넘는 매물이 목록에서 통째로 사라져 사용자가 그 존재를 알 수 없다. 낮은가격순 정렬은 같은 목적(싼 것부터 보기)을 달성하면서 경계 밖 매물도 아래쪽에 남긴다. 또한 DUTCH 매물의 가격은 시간에 따라 계속 내려가므로 고정 상한은 몇 분 뒤에 의미가 달라진다.
 - **SRCH-FLT-003** `DUTCH` 매물의 현재가는 계산식을 SQL 표현식으로 넣어 정렬한다.
@@ -111,6 +112,7 @@
   - `RESERVED`, `PAYMENT_PENDING`, `SUSPENDED_BY_POLICY`, `SOLD` 매물은 결과와 옵션 집계 양쪽에서 모두 제외한다. 두 곳의 기준이 어긋나면 옵션 건수와 결과 건수가 달라진다.
 - **SRCH-FLT-007** 앞번호 상한은 `RESERVED` 매물에서 좌석번호와, `STANDING` 매물에서 입장번호와 비교한다.
   - 두 값은 별도 컬럼이며 좌석유형에 따라 의미가 바뀌는 단일 컬럼을 쓰지 않는다. 매물의 여러 번호 중 가장 작은 값이 상한 이하이면 통과가 아니라, 모든 번호가 상한 이하일 때 통과한다.
+  - 이 술어는 `AP-MATCH-005`의 앞번호 상한 하위 규칙이 정의한 것과 같다. 검색과 자동구매 매칭이 같은 조건으로 서로 다른 매물 집합을 내놓으면 안 되므로 두 곳이 같은 정의를 쓴다.
 - **SRCH-FLT-008** 구역은 검색 필터에 포함하며 판매자가 실제로 입력한 문자열 목록에서 고른다.
   - 구역 이름 체계는 공연장마다 다르고(`가/나/다`, `A/B/C`, `201·202`) 소극장에는 아예 없다. 구매자가 직접 입력하면 표기가 어긋나 매칭이 실패하지만, SRCH-OPT-001에 따라 등록된 매물의 문자열을 그대로 목록으로 보여주고 고르게 하면 어긋날 수 없다. 이것이 자동구매 에이전트 조건에는 구역이 없는 것(`AP-REG-001`이 정본)과 갈리는 지점이다. 에이전트는 미래에 등록될 매물을 기다리므로 고를 목록 자체가 존재하지 않고, 자유 입력을 받으면 표기 불일치로 영원히 매칭되지 않는 조건이 만들어진다.
 - **SRCH-FLT-009** 검색어는 공연명과 매물 설명을 대상으로 대조한다.
@@ -191,13 +193,13 @@
 | AC-SRCH-OPT-004 | 등급 `P` 매물이 1층에만 있고 1층에 구역 `A`·`B`가 있다 | 구매자가 좌석유형 지정석·등급 `P`를 고른 뒤 1층을 고른다 | 층 옵션은 1층만, 구역 옵션은 `A`와 `B`만 나온다 |
 | AC-SRCH-OPT-005 | 구매자가 구역 `C`를 선택해 검색 중이고 그 구역의 마지막 매물이 팔렸다 | 구매자가 다른 필터를 바꿔 재검색한다 | 구역 조건이 자동 해제되고 토스트가 뜨며, 나머지 조건으로 조회한 결과가 표시된다 |
 | AC-SRCH-OPT-006 | 1층에 조건을 만족하는 매물이 12건 있다 | 층 드롭다운을 연다 | 옵션 라벨이 `1층 (1F) · 12` 형태로 건수를 포함한다 |
-| AC-SRCH-FLT-001 | 구매자가 검색 화면을 연다 | 필터 영역을 확인한다 | 공연 일시·좌석유형+등급·층·구역·앞번호 상한·수량·연석만 보기·검색어·거래방식 아홉 항목만 존재한다 |
+| AC-SRCH-FLT-001 | 9월 12일 15:00 회차와 9월 12일 19:00 회차, 9월 14일 19:00 회차의 매물이 각각 있다 | 필터 영역을 확인하고, 공연 일시를 9월 12~13일 + 저녁 시간대로 지정해 조회한다 | 공연 일시·좌석유형+등급·층·구역·앞번호 상한·수량·연석만 보기·검색어·거래방식 아홉 항목만 존재하고 열 필터는 없으며, 결과는 `starts_at` 날짜 범위와 시간대 조건을 모두 만족하는 9월 12일 19:00 매물 1건뿐이다 |
 | AC-SRCH-FLT-002 | 구매자가 정렬 컨트롤을 연다 | 선택지를 확인한다 | 낮은가격순 하나만 있고 가격 상한·가격 구간 입력이 화면 어디에도 없다 |
 | AC-SRCH-FLT-003 | `NORMAL` 매물 30,000원과 계산 결과 25,000원인 `DUTCH` 매물이 있다 | 낮은가격순으로 조회한다 | `DUTCH` 매물이 앞에 오고, 정렬은 저장된 컬럼이 아니라 조회 시각 기준 계산식으로 수행된다 |
 | AC-SRCH-FLT-004 | 연석 보증 `RESERVED` 매물, 보증 없는 `RESERVED` 매물, `STANDING` 매물이 각각 있다 | 연석만 보기를 켜고 조회한다 | 연석 보증 `RESERVED` 매물만 반환된다 |
 | AC-SRCH-FLT-005 | 2매 매물과 3매 매물이 있다 | 수량 2로 조회한다 | 2매 매물만 반환되고 3매 매물은 제외된다 |
 | AC-SRCH-FLT-006 | 같은 조건의 매물이 `AVAILABLE` 2건, `RESERVED` 1건, `SOLD` 1건이다 | 조회하고 옵션 건수를 확인한다 | 결과는 2건이고 해당 옵션 라벨의 건수도 2다 |
-| AC-SRCH-FLT-007 | 좌석번호 8·9인 `RESERVED` 매물과 입장번호 40인 `STANDING` 매물이 있다 | 앞번호 상한 10으로 조회한다 | `RESERVED` 매물만 반환되고, 좌석번호 중 하나라도 10을 넘는 매물은 제외된다 |
+| AC-SRCH-FLT-007 | 좌석번호 8·9인 `RESERVED` 매물, 좌석번호 8·30인 `RESERVED` 매물, 입장번호 40인 `STANDING` 매물이 있다 | 앞번호 상한 10으로 조회한다 | 8·9 매물만 반환된다. 8·30 매물은 최솟값이 상한 이하여도 30이 상한을 넘으므로 제외되며, 이 술어는 `AP-MATCH-005`와 동일하다 |
 | AC-SRCH-FLT-008 | 판매자가 구역 `가`를 입력한 매물이 있다 | 구매자가 구역 필터를 연다 | 옵션에 `가`가 그대로 나타나고 자유 입력란은 제공되지 않는다 |
 | AC-SRCH-FLT-009 | 설명에 `단독석`이 들어간 매물과 공연명에 `단독`이 들어간 공연의 매물이 있다 | 검색어 `단독`으로 조회한다 | 두 매물이 모두 반환되고 다른 필터와 AND로 결합된다 |
 | AC-SRCH-BOT-001 | 구매자가 "이 조건으로 자동구매 등록해줘"라고 입력한다 | 챗봇이 처리한다 | 에이전트를 생성하지 않고 지원하지 않는 요청임을 알리며, 어떤 상태도 변경되지 않는다 |
@@ -226,6 +228,7 @@
 
 - **챗봇 입력 길이 상한 200자.** 원본은 "입력 길이·형식 검증"만 적고 값을 정하지 않았다. 짧은 한국어 검색 문장을 대상으로 하므로 200자로 확정한다.
 - **수량 필터의 정확 일치(SRCH-FLT-005).** 원본 §8은 항목만 나열한다. 부분 구매 금지 규칙상 매수가 다른 매물은 구매할 수 없으므로 정확 일치로 확정한다.
-- **앞번호 상한의 비교 대상과 판정(SRCH-FLT-007).** 원본 §8은 항목만 나열한다. 좌석 모델의 `RESERVED` 좌석번호·`STANDING` 입장번호 구분과 자동구매의 동일 규칙에 맞춰, 매물의 모든 번호가 상한 이하일 때 통과하는 것으로 확정한다.
+- **앞번호 상한의 비교 대상(SRCH-FLT-007).** 원본 §8은 항목만 나열한다. 좌석 모델의 `RESERVED` 좌석번호·`STANDING` 입장번호 구분에 맞춰 비교 대상을 확정한다. 판정 술어(모든 번호가 상한 이하일 때 통과)는 이 문서의 가정이 아니라 `AP-MATCH-005`의 앞번호 상한 하위 규칙이 정의한 공유 정의이며, 검색은 그것을 그대로 쓴다.
+- **공연 일시 필터의 판정 기준(SRCH-FLT-001).** 원본 §8은 항목명만 적는다. `performance_session.starts_at` 기준 날짜 범위로 판정하고 시간대를 별도 조건으로 AND 결합하는 것으로 확정한다. 근거: 회차 시각이 공연 일시의 유일한 저장값이고(`PERF-SESSION-003`), 챗봇 슬롯 스키마도 `dateFrom`·`dateTo`·`time`을 이미 분리해 두고 있다.
 - **검색어의 대조 대상(SRCH-FLT-009).** 원본은 대상 필드를 적지 않았다. 판매자가 자유 입력하는 필드가 공연명과 매물 설명이므로 이 둘로 확정한다.
 - **DB 대조에서 제외된 값의 표시 구분(SRCH-BOT-007).** 원본은 "사용자에게 알린다"까지만 적는다. 기준 없는 표현(미지원 표현)과 원인이 다르므로 별도 안내로 구분해 표시하는 것으로 확정한다.
