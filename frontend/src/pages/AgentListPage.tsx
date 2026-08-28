@@ -19,7 +19,7 @@ export default function AgentListPage() {
       </p>
       <div className="flex gap-2">
         <Link
-          to="/chat"
+          to="/agents/new/chat"
           className={`${startCta} border-green-deep bg-green-deep text-base text-surface shadow-sm hover:bg-green md:text-sm md:shadow-none`}
         >
           <MessageIcon className="h-6 w-6 md:h-5 md:w-5" />

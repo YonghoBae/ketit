@@ -162,6 +162,21 @@ describe('useStore — 채팅', () => {
     expect(result.current.priceOffers).toHaveLength(before)
   })
 
+  it('refuses an offer above the ticket list price and leaves state untouched', () => {
+    const { result } = renderHook(() => useStore(), { wrapper })
+    const before = result.current.priceOffers.length
+    const messages = result.current.chatMessages.length
+    act(() => {
+      // jekyll 정가 160,000원 — 화면이 아니라 store가 막는다.
+      expect(result.current.createPriceOffer('thread-jekyll', 160001)).toBeUndefined()
+    })
+    expect(result.current.priceOffers).toHaveLength(before)
+    expect(result.current.chatMessages).toHaveLength(messages)
+    act(() => {
+      expect(result.current.createPriceOffer('thread-jekyll', 160000)).toBeDefined()
+    })
+  })
+
   it('gives two offers made in one handler distinct ids', () => {
     const { result } = renderHook(() => useStore(), { wrapper })
     let a = ''
@@ -179,7 +194,10 @@ describe('useStore — 채팅', () => {
     act(() => {
       result.current.acceptPriceOffer('OF-84771')
     })
-    expect(result.current.priceOffers.find((o) => o.id === 'OF-84771')!.status).toBe('ACCEPTED')
+    const accepted = result.current.priceOffers.find((o) => o.id === 'OF-84771')!
+    expect(accepted.status).toBe('ACCEPTED')
+    // 수락 라벨은 '수락 대기 중'으로 남지 않는다.
+    expect(accepted.reserveLabel).toBe('10분간 단독 예약')
     expect(result.current.chatMessages.at(-1)).toMatchObject({
       kind: 'offerAccepted',
       offerId: 'OF-84771',
@@ -255,11 +273,15 @@ describe('useStore — 판매·역경매', () => {
         kind: 'NORMAL',
         badge: '판매 중',
         subLabel: '9/2(화) 19:30 · D-6',
+        pricePerTicket: 150000,
+        seatDetail: 'R석 1층 B구역 2열 14번, 15번',
       }).id
     })
     const listing = result.current.sellerListings.find((l) => l.id === id)!
     expect(listing.status).toBe('AVAILABLE')
     expect(listing.reverseListingId).toBeUndefined()
+    expect(listing.pricePerTicket).toBe(150000)
+    expect(listing.seatDetail).toBe('R석 1층 B구역 2열 14번, 15번')
   })
 
   it('adds a dutch listing together with its reverse listing', () => {

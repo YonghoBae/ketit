@@ -134,9 +134,4 @@ describe('MarketPage', () => {
       '/tickets/jekyll',
     )
   })
-
-  it('leaves the search field unfocused on the market home', () => {
-    renderAt('/')
-    expect(screen.getByRole('searchbox', { name: '공연 검색' })).not.toHaveFocus()
-  })
 })

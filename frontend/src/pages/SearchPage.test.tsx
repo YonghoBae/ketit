@@ -23,16 +23,29 @@ function renderAt(path: string) {
 
 const cards = () => screen.getAllByRole('link', { name: /뮤지컬 지킬앤하이드/ })
 
+/** 회차 칩(8/25)이 기본 ON이라 8/24 회차 매물은 처음엔 걸러져 있다. */
+const showEverySession = (user: ReturnType<typeof userEvent.setup>) =>
+  user.click(screen.getByRole('button', { name: '8/25(월) 19:30 (4)' }))
+
 describe('SearchPage', () => {
-  it('renders the dedicated search screen with its result cards', () => {
+  it('renders the dedicated search screen with the 8/25 회차 result', () => {
     renderAt('/search')
     expect(
       screen.getByRole('heading', { level: 1, name: '검색 · AI 필터' }),
     ).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '검색 결과 2건' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '검색 결과 1건' })).toBeInTheDocument()
     expect(screen.getByText('홍광호 · 선민 · 윤공주')).toBeInTheDocument()
-    expect(screen.getByText('신성록 · 아이비')).toBeInTheDocument()
     expect(screen.getByText('148,000원')).toBeInTheDocument()
+    expect(cards()).toHaveLength(1)
+  })
+
+  it('filters on the 회차 chip — turning it off reveals the 8/24 회차 매물', async () => {
+    const user = userEvent.setup()
+    renderAt('/search')
+    expect(screen.queryByText('신성록 · 아이비')).not.toBeInTheDocument()
+    await showEverySession(user)
+    expect(screen.getByRole('heading', { name: '검색 결과 2건' })).toBeInTheDocument()
+    expect(screen.getByText('신성록 · 아이비')).toBeInTheDocument()
     expect(screen.getByText('현재 152,000원')).toBeInTheDocument()
     expect(cards()).toHaveLength(2)
   })
@@ -58,6 +71,7 @@ describe('SearchPage', () => {
   it('applies a chip that has data behind it', async () => {
     const user = userEvent.setup()
     renderAt('/search')
+    await showEverySession(user)
     await user.click(screen.getByRole('button', { name: '모바일 공식양도 (5)' }))
     expect(screen.getByRole('heading', { name: '검색 결과 1건' })).toBeInTheDocument()
     expect(screen.getByText('모바일 · 가격제안 가능')).toBeInTheDocument()
@@ -73,13 +87,16 @@ describe('SearchPage', () => {
 
   it('filters by the q param and writes typed queries back to the URL', async () => {
     const user = userEvent.setup()
-    renderAt('/search?q=신성록')
+    renderAt('/search?q=홍광호')
     expect(screen.getByRole('heading', { name: '검색 결과 1건' })).toBeInTheDocument()
 
     await user.clear(screen.getByRole('searchbox', { name: '공연 검색' }))
-    await user.type(screen.getByRole('searchbox', { name: '공연 검색' }), '홍광호')
-    expect(screen.getByTestId('url')).toHaveTextContent('/search?q=%ED%99%8D%EA%B4%91%ED%98%B8')
-    expect(screen.getByRole('heading', { name: '검색 결과 1건' })).toBeInTheDocument()
+    await user.type(screen.getByRole('searchbox', { name: '공연 검색' }), '신성록')
+    expect(screen.getByTestId('url')).toHaveTextContent(
+      `/search?q=${encodeURIComponent('신성록')}`,
+    )
+    // 신성록 매물은 8/24 회차라 켜져 있는 회차 칩이 걸러낸다.
+    expect(screen.getByRole('heading', { name: '검색 결과 0건' })).toBeInTheDocument()
   })
 
   it('filters by category the way the market home does', async () => {
@@ -89,7 +106,7 @@ describe('SearchPage', () => {
     expect(screen.getByRole('heading', { name: '검색 결과 0건' })).toBeInTheDocument()
     expect(screen.getByTestId('url')).toHaveTextContent('category')
     await user.click(screen.getByRole('button', { name: '뮤지컬' }))
-    expect(screen.getByRole('heading', { name: '검색 결과 2건' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '검색 결과 1건' })).toBeInTheDocument()
   })
 
   it('names the query in the empty state', () => {
@@ -114,8 +131,16 @@ describe('SearchPage', () => {
     ).toHaveAttribute('href', '/agents/new')
   })
 
-  it('links a result card to its performance detail', () => {
+  it('links a plain result card to its performance detail', () => {
     renderAt('/search')
     expect(cards()[0]).toHaveAttribute('href', '/tickets/jekyll')
+  })
+
+  it('links the dutch result card to its reverse listing', async () => {
+    const user = userEvent.setup()
+    renderAt('/search')
+    await showEverySession(user)
+    const dutch = cards().find((c) => c.textContent?.includes('신성록'))!
+    expect(dutch).toHaveAttribute('href', '/reverse/listings/rv-jekyll')
   })
 })

@@ -44,9 +44,9 @@ describe('SellCreatePage', () => {
   it('adds exactly one AVAILABLE listing for a valid normal sale', async () => {
     const user = userEvent.setup()
     renderSell()
-    expect(probe()).toBe('3/2/AVAILABLE/DUTCH')
+    expect(probe()).toBe('3/3/AVAILABLE/DUTCH')
     await user.click(submit())
-    expect(probe()).toBe('4/2/AVAILABLE/NORMAL')
+    expect(probe()).toBe('4/3/AVAILABLE/NORMAL')
   })
 
   it('rejects a price above the face value and adds nothing', async () => {
@@ -59,7 +59,7 @@ describe('SellCreatePage', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(
       '판매가는 정가 190,000원 이하로만 등록할 수 있어요.',
     )
-    expect(probe()).toBe('3/2/AVAILABLE/DUTCH')
+    expect(probe()).toBe('3/3/AVAILABLE/DUTCH')
   })
 
   it('rejects a dutch floor price above its start price', async () => {
@@ -74,7 +74,7 @@ describe('SellCreatePage', () => {
     await user.type(start, '180000')
     await user.click(submit())
     expect(screen.getByRole('alert')).toHaveTextContent('최저가는 시작가보다 높을 수 없어요.')
-    expect(probe()).toBe('3/2/AVAILABLE/DUTCH')
+    expect(probe()).toBe('3/3/AVAILABLE/DUTCH')
   })
 
   it('rejects a dutch start price above the face value', async () => {
@@ -88,7 +88,7 @@ describe('SellCreatePage', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(
       '시작가는 정가 190,000원 이하로만 등록할 수 있어요.',
     )
-    expect(probe()).toBe('3/2/AVAILABLE/DUTCH')
+    expect(probe()).toBe('3/3/AVAILABLE/DUTCH')
   })
 
   it('creates a linked reverse listing for a valid dutch sale', async () => {
@@ -97,7 +97,7 @@ describe('SellCreatePage', () => {
     await user.click(screen.getByRole('radio', { name: /역경매 \(더치옥션\)/ }))
     expect(screen.getByText('190,000원 ➔ 최저 140,000원 (총 12회 인하)')).toBeInTheDocument()
     await user.click(submit())
-    expect(probe()).toBe('4/3/AVAILABLE/DUTCH')
+    expect(probe()).toBe('4/4/AVAILABLE/DUTCH')
   })
 
   it('requires at least one transfer method', async () => {
@@ -109,6 +109,6 @@ describe('SellCreatePage', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(
       '양도 / 배송 방식을 1개 이상 선택해주세요.',
     )
-    expect(probe()).toBe('3/2/AVAILABLE/DUTCH')
+    expect(probe()).toBe('3/3/AVAILABLE/DUTCH')
   })
 })

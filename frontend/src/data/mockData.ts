@@ -1086,6 +1086,21 @@ export type ReverseListing = {
 
 export const reverseListings: ReverseListing[] = [
   {
+    // 검색 화면 더치 카드(`sr-jekyll-2`)의 실제 매물. 가격은 그 카드와 같은 값이다.
+    id: 'rv-jekyll',
+    ticketId: 'jekyll',
+    sessionId: 'jekyll-0824',
+    status: 'AVAILABLE',
+    startPrice: 160000,
+    currentPrice: 152000,
+    nextPrice: 150000,
+    floorPrice: 140000,
+    stepAmount: 2000,
+    stepIntervalLabel: '30분',
+    nextDropLabel: '00:18:40',
+    endLabel: '공연 시작 시각',
+  },
+  {
     id: 'rv-laughs',
     ticketId: 'laughs',
     sessionId: 'laughs-0902',
@@ -1123,6 +1138,13 @@ export type SellerListing = {
   status: ListingStatus
   badge: string
   subLabel: string
+  /**
+   * 일반 판매 1매당 단가. 정가를 넘을 수 없다. 더치 매물은 가격을 갖지 않는다 —
+   * `reverseListingId`가 정본이다. 배송비는 판매자 입력이 아니다 (ESCROW-AMT-002).
+   */
+  pricePerTicket?: number
+  /** 등록 폼이 받은 좌석 세부 (등급·층·구역·열·좌석번호). */
+  seatDetail?: string
   reverseListingId?: string
 }
 
@@ -1152,6 +1174,8 @@ export const sellerListings: SellerListing[] = [
     status: 'AVAILABLE',
     badge: '판매 중',
     subLabel: '9/13(토) 18:00 · D-20',
+    pricePerTicket: 149000,
+    seatDetail: 'R석 1층 12열 21번, 22번 · 연석 보증',
   },
 ]
 
@@ -1285,9 +1309,15 @@ export const disputeCopy = {
 }
 
 /** 원본 `search` 4016의 챗봇 변환 필터 칩 (SRCH-BOT-009). */
-export const searchFilterChips: { id: string; label: string; defaultOn: boolean }[] = [
+export const searchFilterChips: {
+  id: string
+  label: string
+  defaultOn: boolean
+  /** 회차 칩이 거르는 `sessionBoards` 회차 id. */
+  sessionId?: string
+}[] = [
   { id: 'sort-price', label: '낮은가격순 정렬', defaultOn: true },
-  { id: 'session', label: '8/25(월) 19:30 (4)', defaultOn: true },
+  { id: 'session', label: '8/25(월) 19:30 (4)', defaultOn: true, sessionId: 'jekyll-0825' },
   { id: 'seat', label: '지정석 R석 (3)', defaultOn: true },
   { id: 'adjacent', label: '2매 연석 보증 (2)', defaultOn: true },
   { id: 'mobile', label: '모바일 공식양도 (5)', defaultOn: false },
@@ -1308,6 +1338,10 @@ export const searchCopy = {
 export type SearchResult = {
   id: string
   ticketId: string
+  /** `sessionBoards`의 회차 id — 회차 칩이 이걸로 거른다. */
+  sessionId: string
+  /** 더치 매물이면 그 역경매 매물. 카드가 여기로 간다. */
+  reverseListingId?: string
   castingLabel: string
   seatLabel: string
   price: number
@@ -1321,6 +1355,7 @@ export const searchResults: SearchResult[] = [
   {
     id: 'sr-jekyll-1',
     ticketId: 'jekyll',
+    sessionId: 'jekyll-0825',
     castingLabel: '홍광호 · 선민 · 윤공주',
     seatLabel: 'R석 2층 3열',
     price: 148000,
@@ -1331,6 +1366,8 @@ export const searchResults: SearchResult[] = [
   {
     id: 'sr-jekyll-2',
     ticketId: 'jekyll',
+    sessionId: 'jekyll-0824',
+    reverseListingId: 'rv-jekyll',
     castingLabel: '신성록 · 아이비',
     seatLabel: 'R석 1층 7열',
     price: 152000,

@@ -151,6 +151,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       createPriceOffer(threadId, pricePerTicket) {
         const thread = chatThreadFixtures.find((t) => t.id === threadId)
         if (!thread || !Number.isInteger(pricePerTicket) || pricePerTicket < 1) return undefined
+        // 정가 상한은 화면이 아니라 여기가 지킨다 — 어느 호출자도 우회할 수 없어야 한다.
+        const ticket = getTicket(thread.ticketId)
+        if (!ticket || pricePerTicket > ticket.listPrice) return undefined
         const offer: PriceOffer = {
           id: nextId('OF'),
           threadId,
@@ -178,7 +181,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const offer = offers.find((o) => o.id === offerId)
         if (!offer || offer.status !== 'PENDING') return
         setOffers((prev) =>
-          prev.map((o) => (o.id === offerId && o.status === 'PENDING' ? { ...o, status: 'ACCEPTED' } : o)),
+          prev.map((o) =>
+            o.id === offerId && o.status === 'PENDING'
+              ? { ...o, status: 'ACCEPTED', reserveLabel: `${o.reserveWindowLabel}간 단독 예약` }
+              : o,
+          ),
         )
         setMessages((prev) => [
           ...prev,

@@ -48,7 +48,7 @@ describe('AgentListPage', () => {
     expect(screen.getByText('충무아트센터 대극장 · 8/25, 8/27 회차')).toBeInTheDocument()
   })
 
-  it('offers both entry CTAs, the conversational one pointing at the chat stub', () => {
+  it('offers both entry CTAs, the conversational one pointing at the 예약구매 대화', () => {
     renderAt('/agents')
     expect(screen.getByRole('link', { name: '조건 직접 입력' })).toHaveAttribute(
       'href',
@@ -56,7 +56,7 @@ describe('AgentListPage', () => {
     )
     expect(screen.getByRole('link', { name: '대화로 조건 설정' })).toHaveAttribute(
       'href',
-      '/chat',
+      '/agents/new/chat',
     )
   })
 

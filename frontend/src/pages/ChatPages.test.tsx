@@ -82,6 +82,8 @@ describe('ChatRoomPage', () => {
     // 수락은 PENDING에서만 — 카드가 사라져 두 번 수락할 수 없다.
     expect(screen.queryByRole('button', { name: '판매자 수락 응답 반영' })).not.toBeInTheDocument()
     expect(screen.getAllByText('🎉 가격제안이 수락되었습니다!')).toHaveLength(1)
+    // 배너는 수락으로 확정된 라벨을 그린다 — '수락 대기 중'이 남으면 거짓말이 된다.
+    expect(screen.getByText('10분간 단독 예약')).toBeInTheDocument()
   })
 
   it('refuses an offer above the list price without creating one', async () => {

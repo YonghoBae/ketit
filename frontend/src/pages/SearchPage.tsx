@@ -13,12 +13,12 @@ import { useStore } from '../data/store'
 
 const categories = ['전체', '콘서트', '뮤지컬'] as const
 
-/**
- * 원본 search (4016)의 챗봇 변환 필터 칩. 켜진 칩 = 적용된 조건이다.
- * `session` 칩은 `SearchResult`에 회차 필드가 없어 걸러낼 근거가 없다 —
- * ponytail: 표시 전용. `SearchResult.sessionId`가 생기면 여기 한 줄만 는다.
- */
+/** 회차 칩이 거르는 회차는 칩 fixture가 갖는다 — 여기 다시 쓰지 않는다. */
+const sessionChipId = searchFilterChips.find((c) => c.id === 'session')?.sessionId
+
+/** 원본 search (4016)의 챗봇 변환 필터 칩. 켜진 칩 = 적용된 조건이다. */
 const chipFilters: Record<string, (r: SearchResult) => boolean> = {
+  session: (r) => r.sessionId === sessionChipId,
   seat: (r) => r.seatLabel.startsWith('R석'),
   adjacent: (r) => r.adjacentGuaranteed,
   mobile: (r) => r.noteLabel.includes('모바일'),
@@ -155,10 +155,13 @@ export default function SearchPage() {
         <ul className="flex flex-col gap-3">
           {rows.map(({ result, ticket }) => (
             <li key={result.id}>
-              {/* 더치 매물의 역경매 상세는 fixture에 대응하는 항목이 없어
-                  두 카드 모두 공연 상세로 간다. */}
+              {/* 더치 매물은 자기 역경매 상세로, 그 밖은 공연 상세로 간다. */}
               <Link
-                to={`/tickets/${ticket.id}`}
+                to={
+                  result.reverseListingId
+                    ? `/reverse/listings/${result.reverseListingId}`
+                    : `/tickets/${ticket.id}`
+                }
                 className="flex gap-3 rounded-md bg-surface p-3 shadow-sm transition-shadow hover:shadow-md"
               >
                 <img

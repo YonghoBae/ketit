@@ -347,8 +347,41 @@ describe('phase 0b referential integrity', () => {
     }
   })
 
-  it('points every search result at a real ticket', () => {
-    for (const r of searchResults) expect(ticketIds.has(r.ticketId)).toBe(true)
+  it('points every search result at a real ticket, session and dutch listing', () => {
+    for (const r of searchResults) {
+      expect(ticketIds.has(r.ticketId)).toBe(true)
+      expect(sessionIds.has(r.sessionId)).toBe(true)
+      // 회차는 그 공연 자신의 회차판에 있어야 한다.
+      expect(sessionBoards[r.ticketId].sessions.some((s) => s.id === r.sessionId)).toBe(true)
+      if (r.dutch) {
+        const listing = reverseListings.find((l) => l.id === r.reverseListingId)!
+        expect(listing.ticketId).toBe(r.ticketId)
+        expect(listing.sessionId).toBe(r.sessionId)
+        expect(listing.currentPrice).toBe(r.price)
+      } else {
+        expect(r.reverseListingId).toBeUndefined()
+      }
+    }
+  })
+
+  it('points the 회차 chip at a real session that some result sits on', () => {
+    const chip = searchFilterChips.find((c) => c.id === 'session')!
+    expect(sessionIds.has(chip.sessionId as string)).toBe(true)
+    expect(searchResults.some((r) => r.sessionId === chip.sessionId)).toBe(true)
+    // 걸러낼 것이 없으면 칩은 필터가 아니라 장식이다.
+    expect(searchResults.some((r) => r.sessionId !== chip.sessionId)).toBe(true)
+  })
+
+  it('prices every normal seller listing at or below the face value, dutch ones not at all', () => {
+    for (const l of sellerListings) {
+      const ticket = tickets.find((t) => t.id === l.ticketId)!
+      if (l.kind === 'NORMAL') {
+        expect(l.pricePerTicket).toBeLessThanOrEqual(ticket.listPrice)
+        expect(l.pricePerTicket).toBeGreaterThan(0)
+      } else {
+        expect(l.pricePerTicket).toBeUndefined()
+      }
+    }
   })
 })
 

@@ -171,11 +171,20 @@ export default function SellForm({
     const subLabel = session
       ? `${sessionShowtime(session)} · ${session.dday}`
       : ticket.dateLabel
+    // 좌석 세부는 폼이 유일한 출처다 — 판매 내역이 이 문자열을 그대로 그린다.
+    const seatDetail = reserved
+      ? `${seatGrade} ${seatFloor} ${seatZone} ${seatRow} ${seatNumbers}${
+          adjacentAvailable && attestAdjacent ? ' · 연석 보증' : ''
+        }`
+      : `${seatGrade} ${seatZone} ${seatNumbers}`
     onSubmit({
       ticketId: ticket.id,
       kind,
       badge: kind === 'DUTCH' ? '실시간 인하 중' : '판매 중',
       subLabel,
+      seatDetail,
+      // 더치 매물의 가격은 `reverse`가 갖는다 — 두 곳에 두면 갈라진다.
+      ...(kind === 'NORMAL' ? { pricePerTicket: numeric(normalPrice) } : {}),
       reverse:
         kind === 'DUTCH'
           ? {

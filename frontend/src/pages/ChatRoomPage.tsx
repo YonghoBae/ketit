@@ -140,10 +140,9 @@ export default function ChatRoomPage() {
       {reserved && (
         <p className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-green-deep px-3 py-2 text-xs font-bold text-surface">
           <span>[단독 예약 중] 제안가 {won(reserved.pricePerTicket)}에 결제 가능</span>
-          {/* 원본은 라이브 카운트다운이지만 프로토타입에 타이머가 없어 창(window)만 적는다. */}
-          <span className="rounded-sm bg-ink/25 px-1.5 py-0.5">
-            {reserved.reserveWindowLabel}간 단독 예약
-          </span>
+          {/* 원본은 라이브 카운트다운이지만 프로토타입에 타이머가 없다 —
+              수락 시 store가 확정한 `reserveLabel`을 그대로 그린다. */}
+          <span className="rounded-sm bg-ink/25 px-1.5 py-0.5">{reserved.reserveLabel}</span>
         </p>
       )}
 

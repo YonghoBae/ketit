@@ -130,6 +130,12 @@ describe('구매·판매 내역', () => {
     const sold = screen.getByRole('button', { name: /완료/ })
     expect(within(sold).getByText('0')).toBeInTheDocument()
   })
+
+  it('shows what a normal listing was listed for, and its seat detail', () => {
+    renderAt('/my/sales')
+    expect(screen.getByText('149,000원')).toBeInTheDocument()
+    expect(screen.getByText('R석 1층 12열 21번, 22번 · 연석 보증')).toBeInTheDocument()
+  })
 })
 
 describe('내 정보 & 설정', () => {

@@ -45,8 +45,9 @@ export default function SalesHistoryPage() {
               poster={ticket.poster}
               title={ticket.title}
               badge={listing.badge}
-              price={reverse ? reverse.currentPrice : ticket.price}
+              price={reverse ? reverse.currentPrice : (listing.pricePerTicket ?? ticket.price)}
               nextPrice={reverse?.nextPrice}
+              sub={listing.seatDetail}
               to={reverse ? `/reverse/listings/${reverse.id}` : `/tickets/${ticket.id}`}
               aside={<span className="text-xs text-ink-secondary">{listing.subLabel}</span>}
             />
