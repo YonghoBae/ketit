@@ -1,0 +1,21 @@
+# 에이전트 작업 공간
+.claude/
+.superpowers/
+.agents/
+
+# 환경 변수
+.env
+.env.*
+!.env.example
+
+# OS·에디터
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
+
+# 빌드 산출물
+build/
+out/
+target/
