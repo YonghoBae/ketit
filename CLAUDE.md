@@ -4,6 +4,18 @@
 
 리포는 두 부분이다. **`docs/`가 설계 산출물이고 지금까지 작업의 대부분이며, `frontend/`는 목업 데이터로 도는 React 프로토타입이다. 백엔드 코드는 아직 없다.**
 
+## 프로젝트 구조
+
+```text
+docs/         설계 산출물. 지금까지 작업의 대부분이다
+frontend/     React 프로토타입(목업 데이터, API 미연동). 지침은 frontend/CLAUDE.md
+getit.html    원본 시안. 프론트 화면은 이걸 기준으로 대조한다
+assets/       시안·문서용 이미지
+.agents/      에이전트 스킬. skills/ 아래만 추적한다
+```
+
+백엔드 코드는 아직 없다.
+
 ## 영역별 지침
 
 에이전트는 작업하는 디렉터리의 `CLAUDE.md`를 함께 읽는다. 루트인 이 파일에는 리포 전체에 공통인 것만 둔다.
@@ -16,17 +28,22 @@
 
 ## 문서 구조
 
-`docs/README.md`가 진입점이다. 새 작업 전에 그걸 먼저 읽는다.
+**`docs/README.md`가 진입점이다. 새 작업 전에 그걸 먼저 읽는다.** 문서 전체 지도와 각 문서의 규모는 거기 있고, 여기서는 다시 쓰지 않는다 — 숫자를 두 곳에 적으면 반드시 갈라진다.
 
-| 경로 | 역할 |
+어디가 무엇의 정본인지만 적는다.
+
+| 경로 | 무엇의 정본인가 |
 |---|---|
-| `docs/superpowers/specs/2026-08-25-getit-design.md` | **원본 설계**. 모든 산출물이 여기서 파생됐다. 충돌 시 이 문서가 권위 |
-| `docs/requirements/*.md` | 요구사항 7개 문서. **규범 원본** — API·ERD는 여기서 파생 |
-| `docs/erd/getit-erd.md` | 플랫폼 전체 스키마 정본 (28개 엔터티) |
-| `docs/api/*.md` | API 명세 7개 문서 (엔드포인트 74개) |
-| `docs/sequences/` | 시퀀스 다이어그램 (자동구매 15개만 존재) |
-| `docs/integrations/` | SSAFY 금융망 API 계약과 원문 발췌 |
-| `docs/conventions/` | 개발 컨벤션 3종 — Git 브랜치·커밋·PR, REST API 공통 규칙, Spring 구현 규칙 |
+| `docs/superpowers/specs/2026-08-25-getit-design.md` | 원본 설계. 요구사항끼리 충돌하면 이 문서가 이긴다 |
+| `docs/requirements/` | **규범 원본.** 규칙이 바뀌면 여기부터 고친다. API·ERD는 여기서 파생된다 |
+| `docs/erd/getit-erd.md` | 컬럼 이름의 유일한 정본. 제약·인덱스·상태 전이표 |
+| `docs/api/` | 메서드·경로·필드명·오류코드의 정본. 공통 규약은 `docs/api/trade-api.md` §1. `*-review-table.md`는 검토용 부속 |
+| `docs/sequences/` | 트랜잭션 경계 — 무엇이 TX 안이고 무엇이 밖인가 |
+| `docs/integrations/` | 외부 제공자 계약. 카드결제·환불은 토스페이먼츠, 계좌 이체·1원 인증은 SSAFY 금융망 |
+| `docs/conventions/` | 브랜치·REST·Spring 규칙의 정본 |
+| `docs/presentation/` | 발표 자료 |
+
+세 축이 어긋나면 **요구사항이 이긴다.** 단 컬럼 이름은 ERD가, 메서드·경로·필드명·오류코드는 API 명세가 정본이므로, 요구사항을 근거로 컬럼명이나 경로를 바꾸지는 않는다.
 
 ## 반드시 지킬 것
 
@@ -38,20 +55,17 @@
 
 **매니페스트 ID 하나당 인수조건 행 하나.** 요구사항을 추가·삭제하면 `AC-` 행도 같이 움직여야 한다. 삭제한 ID의 번호는 재사용하지 않는다.
 
-**상태 어휘는 고정이며 확장 금지.**
+**상태 어휘는 고정이며 확장 금지.** 새 상태가 필요해 보이면 대개 설계가 틀린 것이다. 매물 소프트 삭제를 `SUSPENDED_BY_POLICY`로 처리하려다 `deleted_at` 컬럼으로 바꾼 전례가 있다.
 
-```text
-listing        = AVAILABLE, RESERVED, PAYMENT_PENDING, SUSPENDED_BY_POLICY, SOLD
-order          = PAID, TICKET_SENT, CONFIRMED, REFUND_PENDING, CANCELLED, DISPUTED, REFUNDED
-payment        = REQUESTED, UNKNOWN, SUCCEEDED, FAILED, REVIEW_REQUIRED, CANCELLED
-settlement/refund = REQUESTED, UNKNOWN, SUCCEEDED, FAILED, REVIEW_REQUIRED
-agent          = ACTIVE, PAYMENT_PENDING, DONE, PAYMENT_FAILED, PAYMENT_METHOD_INVALID, CANCELLED, EXPIRED
-payment_method = ACTIVE, REVOKED
-seller_status  = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
-price_offer    = PENDING, ACCEPTED, PAID, REJECTED, WITHDRAWN, EXPIRED
-```
+값 목록은 여기 적지 않는다 — 베껴 두면 갈라진다. 정본은 셋이다.
 
-새 상태가 필요해 보이면 대개 설계가 틀린 것이다. 매물 소프트 삭제를 `SUSPENDED_BY_POLICY`로 처리하려다 `deleted_at` 컬럼으로 바꾼 전례가 있다.
+| 대상 | 정본 |
+|---|---|
+| `listing` `agent` `payment` `payment_method` `order` `settlement` `refund` `financial_operation` `seller_status` | `docs/requirements/automatic-purchase-requirements.md` §3 |
+| `price_offer` | `docs/requirements/offer-chat-requirements.md` (`OFFER-OFFER-011`) |
+| 전 엔터티의 컬럼별 허용값 | `docs/erd/getit-erd.md` §3 |
+
+거래방식·좌석유형·분쟁 사유 같은 고정 값은 같은 문서 §3.2에 있다.
 
 **HTTP 오류 규약** — `docs/requirements/escrow-order-requirements.md` §1.2가 정본. 스키마에 없는 필드 **400**, 값 부적합 **422**, 타인 소유 리소스 **403**(존재 은닉 안 함), 없는 기능 **404**, 상태·버전·멱등 충돌 **409**.
 
