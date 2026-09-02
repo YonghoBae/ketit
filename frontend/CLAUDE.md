@@ -1,4 +1,10 @@
-# GETIT 프론트엔드
+# KETIT 프론트엔드
+
+## 현재 디자인 기준 (2026-09-02, #62)
+
+`design/prototype_04_lastcall.html`이 사용자 승인 시안이다. 기존 getit.html보다 이 파일을 우선한다. 기능 계약은 계속 docs/requirements와 docs/api를 따른다. 공통 UI 사용법과 후속 담당 범위는 `design/README.md`에 있다. 홈 본문은 #91, 라스트콜 달력은 #92, 홈 더치 목록은 #93에서 구현한다.
+
+`features/common/Button`, `TextField`, `Modal`을 재사용한다. 비동기 상태는 기존 `AsyncState`, 빈 상태는 `my/ui`의 `EmptyNote`를 사용한다. 메뉴·브랜드·푸터는 AppShell 소유다.
 
 목업 데이터로 도는 React 프로토타입이다. 백엔드가 아직 없어 API를 호출하지 않는다. 붙일 때는 `docs/api/`의 계약을 따른다.
 
@@ -48,7 +54,7 @@ src/pages/      라우트 단위 페이지
 
 숫자는 전부 실측값이다. 바꾸려면 화면을 열어 확인하고 바꾼다.
 
-**색 — filled primary는 `bg-ink` 하나다.** 초록은 accent 전용으로 배지·할인율·선택 상태·상태 pill에만 쓴다. `bg-green-deep`이 남은 4곳은 전부 버튼이 아니다(결제 카드 면, 예약 배너, 상태 pill, 체크 아이콘). 버튼에 초록을 새로 넣지 않는다.
+**색 — 기본 행동은 검정, 시안의 강조 행동은 초록이다.** 공통 Button의 primary/accent/secondary를 사용한다. 각 화면에서 버튼 색을 새로 정의하지 않는다. 보조 텍스트는 접근성을 위해 원본보다 어두운 토큰을 사용한다.
 
 **타이포 — 4층.** 섹션 제목이 카드 가격보다 작으면 제목이 아니다.
 

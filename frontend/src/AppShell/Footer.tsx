@@ -1,0 +1,12 @@
+import { Link } from 'react-router'
+
+export default function Footer() {
+  return <footer className="mx-auto max-w-[1200px] border-t border-line px-4 py-8 text-sm leading-relaxed text-ink-secondary md:px-6">
+    <p><strong className="text-ink">KETIT</strong> · 공연 티켓을 더 쉽고 안전하게 연결합니다.</p>
+    <nav aria-label="보조 메뉴" className="mt-3 flex flex-wrap gap-x-5 gap-y-2">
+      <Link to="/search" className="inline-flex min-h-11 items-center">티켓 검색</Link>
+      <Link to="/chat" className="inline-flex min-h-11 items-center">채팅</Link>
+      <Link to="/notifications" className="inline-flex min-h-11 items-center">알림</Link>
+    </nav>
+  </footer>
+}

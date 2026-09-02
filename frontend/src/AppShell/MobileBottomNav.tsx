@@ -1,39 +1,14 @@
 import type { ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
-import { HomeIcon, MessageIcon, SearchIcon, UserIcon } from './icons'
+import { HomeIcon, PlusIcon, UserIcon } from './icons'
 import { isNavActive } from './navActive'
 
-const tabs: {
-  to: string
-  label: string
-  mark: (active: boolean) => ReactNode
-}[] = [
-  {
-    to: '/',
-    label: '홈',
-    mark: () => <HomeIcon />,
-  },
-  { to: '/search', label: '검색', mark: () => <SearchIcon /> },
-  {
-    to: '/agents',
-    label: '예약구매',
-    mark: (active) => (
-      <span
-        aria-hidden="true"
-        className={`text-[20px] font-black leading-[19px] tracking-[-0.08em] ${
-          active ? 'text-ink' : 'text-green'
-        }`}
-      >
-        G
-      </span>
-    ),
-  },
-  { to: '/chat', label: '채팅', mark: () => <MessageIcon /> },
-  {
-    to: '/my',
-    label: 'MY',
-    mark: () => <UserIcon />,
-  },
+const tabs: { to: string; label: string; mark: () => ReactNode }[] = [
+  { to: '/', label: '티켓', mark: () => <HomeIcon /> },
+  { to: '/lastcall', label: '라스트콜', mark: () => <span aria-hidden="true" className="text-lg">▦</span> },
+  { to: '/sell', label: '판매', mark: () => <PlusIcon /> },
+  { to: '/agents', label: '자동구매', mark: () => <span aria-hidden="true" className="text-xl font-black">K</span> },
+  { to: '/my', label: '마이', mark: () => <UserIcon /> },
 ]
 
 export default function MobileBottomNav() {
@@ -52,10 +27,10 @@ export default function MobileBottomNav() {
             to={tab.to}
             aria-current={active ? 'page' : undefined}
             className={`flex min-h-11 flex-col items-center justify-center gap-[3px] text-[11px] ${
-              active ? 'font-extrabold text-ink' : 'font-bold text-ink-secondary'
+              active ? 'font-extrabold text-green-deep' : 'font-bold text-ink-secondary'
             }`}
           >
-            {tab.mark(active)}
+            <span className={`grid h-7 w-8 place-items-center rounded-sm ${tab.to === '/sell' ? 'bg-ink text-white' : active ? 'bg-green-soft text-green-deep' : ''}`}>{tab.mark()}</span>
             {tab.label}
           </Link>
         )

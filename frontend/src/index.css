@@ -1,30 +1,30 @@
 @import "tailwindcss";
 
 @theme {
-  --color-ink: #111412;
+  --color-ink: #151816;
   --color-ink-secondary: #585e5a;
-  --color-muted: #787f7a;
+  --color-muted: #646c66;
   --color-muted2: #9da39e;
-  --color-line: #eaedeb;
+  --color-line: #e7eae7;
   --color-line-subtle: #f0f3f1;
   --color-soft: #f5f7f5;
   --color-surface: #ffffff;
-  --color-page: #eceff0;
+  --color-page: #f7f8f7;
 
-  --color-green: #0ea668;
-  --color-green-deep: #0a7a4c;
+  --color-green: #10a36a;
+  --color-green-deep: #087a4d;
   --color-green-soft: #edf8f2;
   --color-green-line: #d1f0df;
-  --color-orange: #f26522;
-  --color-orange-soft: #fff3ec;
+  --color-orange: #f07b32;
+  --color-orange-soft: #fff2e8;
 
   --shadow-sm: 0 2px 8px rgba(17, 20, 18, 0.04);
   --shadow-md: 0 8px 24px -4px rgba(17, 20, 18, 0.08), 0 2px 6px -1px rgba(17, 20, 18, 0.04);
   --shadow-lg: 0 24px 48px -12px rgba(17, 20, 18, 0.14), 0 4px 16px -2px rgba(17, 20, 18, 0.05);
 
   --radius-sm: 8px;
-  --radius-md: 14px;
-  --radius-lg: 20px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
   --radius-pill: 999px;
 
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
@@ -35,26 +35,27 @@
 }
 
 /* Authentication lives outside the commerce shell but keeps KETIT's existing tokens. */
-.auth-page { min-height: 100dvh; display: grid; place-items: center; padding: 32px 20px; background: var(--page); }
-.auth-panel { width: min(100%, 440px); padding: 36px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-md); }
-.auth-brand { display: inline-block; color: var(--green-deep); font-size: 24px; font-weight: 900; letter-spacing: -.04em; text-decoration: none; }
-.auth-eyebrow { margin: 30px 0 8px; color: var(--green-deep); font-size: 13px; font-weight: 800; }
-.auth-panel h1 { margin: 0; color: var(--ink); font-size: clamp(28px, 7vw, 38px); letter-spacing: -.04em; }
-.auth-description { margin: 12px 0 28px; color: var(--ink-secondary); line-height: 1.6; }
+.auth-page { min-height: 100dvh; display: grid; place-items: center; padding: 32px 20px; background: var(--color-page); }
+.auth-panel { width: min(100%, 440px); padding: 36px; border: 1px solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface); box-shadow: var(--shadow-md); }
+.auth-brand { display: inline-block; color: var(--color-green-deep); font-size: 24px; font-weight: 900; letter-spacing: -.04em; text-decoration: none; }
+.auth-eyebrow { margin: 30px 0 8px; color: var(--color-green-deep); font-size: 13px; font-weight: 800; }
+.auth-panel h1 { margin: 0; color: var(--color-ink); font-size: clamp(28px, 7vw, 38px); letter-spacing: -.04em; }
+.auth-description { margin: 12px 0 28px; color: var(--color-ink-secondary); line-height: 1.6; }
 .auth-form { display: grid; gap: 18px; }
-.auth-form label { display: grid; gap: 8px; color: var(--ink); font-size: 14px; font-weight: 700; }
-.auth-form input { min-height: 48px; padding: 0 14px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font: inherit; }
-.auth-form input:focus { outline: 3px solid var(--green-soft); border-color: var(--green); }
-.auth-submit { min-height: 50px; border: 0; border-radius: var(--radius-sm); background: var(--green-deep); color: white; font: inherit; font-weight: 800; cursor: pointer; }
+.auth-form label { display: grid; gap: 8px; color: var(--color-ink); font-size: 14px; font-weight: 700; }
+.auth-form input { min-height: 48px; padding: 0 14px; border: 1px solid var(--color-line); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-ink); font: inherit; }
+.auth-form input:focus { outline: 3px solid var(--color-green-soft); border-color: var(--color-green); }
+.auth-submit { min-height: 50px; border: 0; border-radius: var(--radius-sm); background: var(--color-green-deep); color: white; font: inherit; font-weight: 800; cursor: pointer; }
 .auth-submit:active { transform: translateY(1px); }
 .auth-submit:disabled { cursor: wait; opacity: .62; }
 .auth-error { margin: 0; padding: 12px 14px; border-radius: var(--radius-sm); background: #fff0ed; color: #a12a19; font-size: 14px; line-height: 1.5; }
-.auth-switch { margin: 24px 0 0; color: var(--ink-secondary); text-align: center; }
-.auth-switch a { color: var(--green-deep); font-weight: 800; }
-.auth-status { min-height: 45vh; display: grid; place-items: center; color: var(--ink-secondary); }
+.auth-switch { margin: 24px 0 0; color: var(--color-ink-secondary); text-align: center; }
+.auth-switch a { color: var(--color-green-deep); font-weight: 800; }
+.auth-status { min-height: 45vh; display: grid; place-items: center; color: var(--color-ink-secondary); }
 
 @media (max-width: 480px) { .auth-panel { padding: 28px 22px; } }
 
+@layer base {
 body {
   margin: 0;
   background: var(--color-page);
@@ -65,6 +66,8 @@ body {
      원본 getit.html이 갖고 있던 규칙인데 React 이관에서 누락됐다. */
   font-variant-numeric: tabular-nums;
 }
+}
+
 
 /* A fixed bottom element (72px nav, or the ticket-detail action bar) obscures
    the browser's scroll-into-view target on Tab. 6rem clears both. On the one
@@ -95,5 +98,14 @@ body {
     outline: 2px solid var(--color-green-deep);
     outline-offset: 2px;
     border-radius: var(--radius-sm);
+  }
+}
+
+@layer base {
+  html { scroll-padding-top: 5rem; }
+  button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; }
+    button:active:not(:disabled), a:active { transform: none; }
   }
 }
