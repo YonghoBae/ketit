@@ -1,6 +1,20 @@
 package com.getit.performance;
 
+import com.getit.common.error.ApiException;
+import com.getit.common.error.FieldErrorItem;
+import com.getit.common.page.CursorPage;
+import com.getit.common.time.Kst;
+import com.getit.performance.PerformanceCursorCodec.PerformanceCursor;
+import com.getit.performance.PerformanceCursorCodec.SessionCursor;
 import com.getit.performance.dto.PerformanceDetailResponse;
+import com.getit.performance.dto.PerformanceSummaryResponse;
+import com.getit.performance.dto.SeatGradeResponse;
+import com.getit.performance.dto.SessionResponse;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.List;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -13,14 +27,54 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class PerformanceService {
 
+    private static final int DEFAULT_LIMIT = 20;
+    private static final int MAX_LIMIT = 100;
+
     private final PerformanceRepository performanceRepository;
     private final PerformanceSessionRepository performanceSessionRepository;
+    private final PerformanceCursorCodec cursorCodec;
 
     public PerformanceService(
             PerformanceRepository performanceRepository,
-            PerformanceSessionRepository performanceSessionRepository) {
+            PerformanceSessionRepository performanceSessionRepository,
+            PerformanceCursorCodec cursorCodec) {
         this.performanceRepository = performanceRepository;
         this.performanceSessionRepository = performanceSessionRepository;
+        this.cursorCodec = cursorCodec;
+    }
+
+    /** 카탈로그에 적재된 공연 목록. 공연 기간과 요청 기간이 겹치는 항목을 반환한다. */
+    @Transactional(readOnly = true)
+    public CursorPage<PerformanceSummaryResponse> getPerformances(
+            String q,
+            String genre,
+            String startsFromRaw,
+            String startsToRaw,
+            String rawCursor,
+            String rawLimit) {
+        int limit = parseLimit(rawLimit);
+        SearchCondition condition = parseSearchCondition(q, genre, startsFromRaw, startsToRaw);
+        PerformanceCursor cursor = cursorCodec.decodePerformance(rawCursor);
+
+        List<Performance> fetched = performanceRepository.search(
+                condition.q(),
+                condition.genre(),
+                condition.startsFrom(),
+                condition.startsTo(),
+                cursor == null ? null : cursor.startsOn(),
+                cursor == null ? null : cursor.id(),
+                PageRequest.of(0, limit + 1));
+
+        boolean hasNext = fetched.size() > limit;
+        List<Performance> items = hasNext ? fetched.subList(0, limit) : fetched;
+        String nextCursor = hasNext
+                ? cursorCodec.encode(new PerformanceCursor(
+                        items.getLast().getStartsOn(), items.getLast().getId()))
+                : null;
+        return new CursorPage<>(
+                items.stream().map(PerformanceSummaryResponse::from).toList(),
+                nextCursor,
+                hasNext);
     }
 
     /**
@@ -30,10 +84,126 @@ public class PerformanceService {
      */
     @Transactional(readOnly = true)
     public PerformanceDetailResponse getDetail(Long performanceId) {
-        Performance performance = performanceRepository.findById(performanceId)
-                .orElseThrow(PerformanceErrors::performanceNotFound);
+        Performance performance = requirePerformance(performanceId);
 
         long sessionCount = performanceSessionRepository.countByPerformanceId(performanceId);
         return PerformanceDetailResponse.of(performance, sessionCount);
+    }
+
+    /** 매물 등록 폼이 정가 자동 입력 여부와 등급별 정가를 확인하는 좁은 응답. */
+    @Transactional(readOnly = true)
+    public SeatGradeResponse getSeatGrades(Long performanceId) {
+        return SeatGradeResponse.from(requirePerformance(performanceId));
+    }
+
+    /** 판매자가 매물을 등록하며 만들어진 회차 목록. 이 메서드는 회차를 생성하지 않는다. */
+    @Transactional(readOnly = true)
+    public CursorPage<SessionResponse> getSessions(
+            Long performanceId,
+            String rawUpcomingOnly,
+            String rawCursor,
+            String rawLimit) {
+        int limit = parseLimit(rawLimit);
+        boolean upcomingOnly = parseUpcomingOnly(rawUpcomingOnly);
+        SessionCursor cursor = cursorCodec.decodeSession(rawCursor);
+        requirePerformance(performanceId);
+
+        List<PerformanceSession> fetched = performanceSessionRepository.findSessions(
+                performanceId,
+                upcomingOnly ? Kst.now() : null,
+                cursor == null ? null : cursor.startsAt(),
+                cursor == null ? null : cursor.id(),
+                PageRequest.of(0, limit + 1));
+
+        boolean hasNext = fetched.size() > limit;
+        List<PerformanceSession> items = hasNext ? fetched.subList(0, limit) : fetched;
+        String nextCursor = hasNext
+                ? cursorCodec.encode(new SessionCursor(
+                        items.getLast().getStartsAt(), items.getLast().getId()))
+                : null;
+        return new CursorPage<>(
+                items.stream().map(SessionResponse::from).toList(),
+                nextCursor,
+                hasNext);
+    }
+
+    private Performance requirePerformance(Long performanceId) {
+        return performanceRepository.findById(performanceId)
+                .orElseThrow(PerformanceErrors::performanceNotFound);
+    }
+
+    private SearchCondition parseSearchCondition(
+            String q, String genre, String startsFromRaw, String startsToRaw) {
+        List<FieldErrorItem> errors = new ArrayList<>();
+        if (q != null && (q.isEmpty() || q.length() > 100)) {
+            errors.add(new FieldErrorItem(
+                    "q", "SIZE", "검색어는 1자 이상 100자 이하로 입력해 주세요."));
+        }
+
+        LocalDate startsFrom = parseDate("startsFrom", startsFromRaw, errors);
+        LocalDate startsTo = parseDate("startsTo", startsToRaw, errors);
+        if (startsFrom != null && startsTo != null && startsFrom.isAfter(startsTo)) {
+            errors.add(new FieldErrorItem(
+                    "startsFrom", "INVALID_RANGE", "시작일은 종료일보다 늦을 수 없습니다."));
+        }
+        if (!errors.isEmpty()) {
+            throw ApiException.validation(errors);
+        }
+        return new SearchCondition(q, genre, startsFrom, startsTo);
+    }
+
+    private LocalDate parseDate(String field, String raw, List<FieldErrorItem> errors) {
+        if (raw == null) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(raw);
+        } catch (DateTimeParseException e) {
+            errors.add(new FieldErrorItem(
+                    field, "INVALID_FORMAT", "날짜는 YYYY-MM-DD 형식으로 입력해 주세요."));
+            return null;
+        }
+    }
+
+    private int parseLimit(String raw) {
+        if (raw == null) {
+            return DEFAULT_LIMIT;
+        }
+        int limit;
+        try {
+            limit = Integer.parseInt(raw);
+        } catch (NumberFormatException e) {
+            throw invalidLimit();
+        }
+        if (limit < 1 || limit > MAX_LIMIT) {
+            throw invalidLimit();
+        }
+        return limit;
+    }
+
+    private ApiException invalidLimit() {
+        return ApiException.validation(List.of(new FieldErrorItem(
+                "limit", "RANGE", "조회 개수는 1 이상 100 이하로 입력해 주세요.")));
+    }
+
+    private boolean parseUpcomingOnly(String raw) {
+        if (raw == null) {
+            return false;
+        }
+        if ("true".equals(raw)) {
+            return true;
+        }
+        if ("false".equals(raw)) {
+            return false;
+        }
+        throw ApiException.validation(List.of(new FieldErrorItem(
+                "upcomingOnly", "INVALID_BOOLEAN", "true 또는 false를 입력해 주세요.")));
+    }
+
+    private record SearchCondition(
+            String q,
+            String genre,
+            LocalDate startsFrom,
+            LocalDate startsTo) {
     }
 }

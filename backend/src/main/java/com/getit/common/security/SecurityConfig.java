@@ -100,6 +100,10 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.POST, PUBLIC_POST).permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                        .requestMatchers(
+                                "/v3/api-docs/**",
+                                "/swagger-ui.html",
+                                "/swagger-ui/**").permitAll()
                         // 관리자 경로를 먼저 잠근다. USER의 호출은 401이 아니라 403이다(§1.1).
                         .requestMatchers("/api/admin/**").hasRole(Role.ADMIN.name())
                         // 순서가 계약이다 — 공개 와일드카드에 삼켜지는 보호 경로를 먼저 선언한다.

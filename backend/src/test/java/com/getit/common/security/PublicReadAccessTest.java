@@ -33,9 +33,19 @@ class PublicReadAccessTest {
     private MockMvc mockMvc;
 
     @Test
+    @DisplayName("Swagger UI와 OpenAPI 문서는 토큰 없이 열려 있다")
+    void swaggerIsPublic() throws Exception {
+        mockMvc.perform(get("/swagger-ui.html")).andExpect(status().is3xxRedirection());
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.info.title").value("GETIT API"))
+                .andExpect(jsonPath("$.paths['/api/performances']").exists());
+    }
+
+    @Test
     @DisplayName("공연 조회는 토큰 없이 열려 있다")
     void performancesArePublic() throws Exception {
-        mockMvc.perform(get("/api/performances")).andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/performances")).andExpect(status().isOk());
         mockMvc.perform(get("/api/performances/101")).andExpect(status().isNotFound());
         mockMvc.perform(get("/api/performances/101/seat-grades")).andExpect(status().isNotFound());
         mockMvc.perform(get("/api/performances/101/sessions")).andExpect(status().isNotFound());

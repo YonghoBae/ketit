@@ -1,9 +1,22 @@
 package com.getit.performance;
 
+import com.getit.common.error.ApiException;
+import com.getit.common.error.ErrorCode;
+import com.getit.common.page.CursorPage;
 import com.getit.performance.dto.PerformanceDetailResponse;
+import com.getit.performance.dto.PerformanceSummaryResponse;
+import com.getit.performance.dto.SeatGradeResponse;
+import com.getit.performance.dto.SessionResponse;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
+import java.util.Set;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -21,7 +34,14 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/api/performances")
+@Tag(name = "공연 카탈로그", description = "공연·좌석등급·회차 공개 조회 API")
+@SecurityRequirements
 public class PerformanceController {
+
+    private static final Set<String> LIST_QUERY_PARAMETERS =
+            Set.of("q", "genre", "startsFrom", "startsTo", "cursor", "limit");
+    private static final Set<String> SESSION_QUERY_PARAMETERS =
+            Set.of("upcomingOnly", "cursor", "limit");
 
     private final PerformanceService performanceService;
 
@@ -29,8 +49,67 @@ public class PerformanceController {
         this.performanceService = performanceService;
     }
 
+    @GetMapping
+    @Operation(summary = "공연 목록 조회", description = "공연명·장르·기간으로 적재된 공연을 검색합니다.")
+    public CursorPage<PerformanceSummaryResponse> getPerformances(
+            @Parameter(description = "공연명 부분 일치, 1~100자")
+            @RequestParam(required = false) String q,
+            @Parameter(description = "장르 완전 일치")
+            @RequestParam(required = false) String genre,
+            @Parameter(description = "공연 기간 겹침 시작일, YYYY-MM-DD")
+            @RequestParam(required = false) String startsFrom,
+            @Parameter(description = "공연 기간 겹침 종료일, YYYY-MM-DD")
+            @RequestParam(required = false) String startsTo,
+            @Parameter(description = "이전 응답의 불투명 커서")
+            @RequestParam(required = false) String cursor,
+            @Parameter(description = "조회 개수, 기본 20·최대 100", example = "20")
+            @RequestParam(required = false) String limit,
+            HttpServletRequest request) {
+        requireOnly(request, LIST_QUERY_PARAMETERS);
+        return performanceService.getPerformances(q, genre, startsFrom, startsTo, cursor, limit);
+    }
+
     @GetMapping("/{performanceId}")
-    public PerformanceDetailResponse getPerformance(@PathVariable Long performanceId) {
+    @Operation(summary = "공연 상세 조회")
+    public PerformanceDetailResponse getPerformance(
+            @Parameter(description = "공연 식별자", required = true)
+            @PathVariable Long performanceId,
+            HttpServletRequest request) {
+        requireOnly(request, Set.of());
         return performanceService.getDetail(performanceId);
+    }
+
+    @GetMapping("/{performanceId}/seat-grades")
+    @Operation(summary = "좌석 등급·정가 조회")
+    public SeatGradeResponse getSeatGrades(
+            @Parameter(description = "공연 식별자", required = true)
+            @PathVariable Long performanceId,
+            HttpServletRequest request) {
+        requireOnly(request, Set.of());
+        return performanceService.getSeatGrades(performanceId);
+    }
+
+    @GetMapping("/{performanceId}/sessions")
+    @Operation(summary = "공연 회차 조회", description = "판매자가 매물을 등록하며 생성된 회차를 조회합니다.")
+    public CursorPage<SessionResponse> getSessions(
+            @Parameter(description = "공연 식별자", required = true)
+            @PathVariable Long performanceId,
+            @Parameter(description = "true이면 현재 이후 회차만 조회", example = "false")
+            @RequestParam(required = false) String upcomingOnly,
+            @Parameter(description = "이전 응답의 불투명 커서")
+            @RequestParam(required = false) String cursor,
+            @Parameter(description = "조회 개수, 기본 20·최대 100", example = "20")
+            @RequestParam(required = false) String limit,
+            HttpServletRequest request) {
+        requireOnly(request, SESSION_QUERY_PARAMETERS);
+        return performanceService.getSessions(performanceId, upcomingOnly, cursor, limit);
+    }
+
+    private void requireOnly(HttpServletRequest request, Set<String> allowed) {
+        boolean hasUnknown = request.getParameterMap().keySet().stream()
+                .anyMatch(parameter -> !allowed.contains(parameter));
+        if (hasUnknown) {
+            throw ApiException.of(ErrorCode.MALFORMED_REQUEST);
+        }
     }
 }
