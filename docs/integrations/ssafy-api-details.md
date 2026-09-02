@@ -2,6 +2,7 @@
 
 > 출처: https://project.ssafy.com/docs/ssafy-finance (로그인 필요). 사용자가 2026-08-26 원문을 복사해 제공.
 > GETIT 자동구매 설계 검증(Task 1)에 필요한 엔드포인트만 발췌. 공통 Header 필드는 각 예시에 포함된 형태를 기준으로 한다.
+> 2026-09-02 추가분(§1.1·§1.2·§2.4.6)은 제공자 배포본 `SSAFY_교육용_금융망_API_Inferface_예제.xlsx`의 `MEMBER_01`·`MEMBER_02`·`DEMAND_DEPOSIT_06` 시트에서 옮겼다.
 > 기관거래고유번호(institutionTransactionUniqueNo): "API 요청 시 항상 새로운 번호로 임의 채번해야 함" (용어 정리). 중복 시 `H1007 기관거래고유번호가 중복된 값입니다.`
 
 ## 2.8.9 카드 결제 (createCreditCardTransaction)
@@ -266,6 +267,64 @@
 ## 2.9.x 참고 — 1원 인증 검증 에러의 상태 판별력
 
 `checkAuthCode` 에러코드: A1086 인증코드 발급 기록이 없습니다 / A1087 인증 시간이 만료되었습니다 / A1088 인증코드가 일치하지 않습니다. → 1원 송금 요청의 응답 유실 시 `checkAuthCode` 호출 결과로 원 요청 도달 여부를 비변경 방식으로 판별 가능(A1086 = 미도달, A1087/A1088/SUCCESS = 도달).
+
+## 1.1 계정 생성 (member)
+
+- URL: `https://finopenapi.ssafy.io/ssafy/api/v1/member` / POST
+- **공통 Header를 받지 않는다.** `/edu/` 접두사도 없다.
+- 설명: "앱을 이용하기 위한 사용자 회원가입 API 입니다. 회원가입을 통해 사용자 계정을 생성합니다."
+
+요청: `apiKey`(String 10, Y), `userId`(String 40, Y, 이메일 형식)
+
+```json
+{ "apiKey": "8644e48ee75740469ef8b5214499e5f7", "userId": "test@ssafy.co.kr" }
+```
+
+응답: `userId`(40), `username`(10, 이메일 주소의 사용자명(@ 앞)에 해당), `institutionCode`(40, `00100` 고정), `userKey`(60, 랜덤 UUID), `created`, `modified`
+
+```json
+{
+  "userId": "test@ssafy.co.kr",
+  "userName": "test",
+  "institutionCode": "00100",
+  "userKey": "cf1d49ba-663b-495d-9227-fc2643aa7c5e",
+  "created": "2024-03-04T12:41:30.921299+09:00",
+  "modified": "2024-03-04T12:41:30.921295+09:00"
+}
+```
+
+에러: `E4001` 빈 데이터이거나 형식에 맞지 않는 데이터입니다 / `E4002` 이미 존재하는 ID입니다 / `E3003` 현재 사용중인 API KEY가 만료되어 재발급이 불가합니다 / `E4004` 존재하지 않는 API KEY입니다 / `Q1000`, `Q1001`.
+
+## 1.2 계정 조회 (member/search)
+
+- URL: `https://finopenapi.ssafy.io/ssafy/api/v1/member/search` / POST
+- **공통 Header를 받지 않는다.**
+- 설명: "앱에 등록된 사용자의 정보를 조회합니다. 입력 파라미터(userId)와 정확히 일치하는 결과만 조회합니다."
+
+요청: `apiKey`(10, Y), `userId`(40, Y)
+
+응답: §1.1과 동일 필드(`userKey` 포함).
+
+에러: `E4001` / `E4004` 존재하지 않는 ID입니다·존재하지 않는 API KEY입니다 / `Q1000`, `Q1001`.
+
+## 2.4.6 예금주 조회 (inquireDemandDepositAccountHolderName)
+
+- URL: `https://finopenapi.ssafy.io/ssafy/api/v1/edu/demandDeposit/inquireDemandDepositAccountHolderName` / POST
+
+요청: Header(공통, userKey 포함), `accountNo`(16, Y, 외화 계좌 가능)
+
+응답 REC: `bankCode`(String 3, Y), `bankName`(String 20, Y), `accountNo`(String 16, Y), `userName`(예금주명, String 50, Y), `currency`(String 8, Y)
+
+## 1.x 참고 — userKey 발급 흐름
+
+`API+플로우.pdf` 2쪽 업무흐름도 원문:
+
+> 1. 교육생은 API KEY 발급을 통해 apiKey를 발급받아 개발 앱에 설정합니다.
+> 2. 사용자는 앱을 접속하여 계정을 생성합니다.
+> 3. 상품을 등록 또는 조회하여 계좌를 생성합니다. (상품 조회는 계정을 생성하지 않아도 확인 가능)
+> 4. 생성된 계좌를 통해 조회, 입급, 출금, 이체를 진행할 수 있습니다.
+
+흐름도의 앱 측 단계에 **"사용자 정보 + userKey 관리"**가 명시돼 있다. 사용자 귀속 API의 `userKey`는 사용자마다 발급받아 앱이 보관하는 값이며, 플랫폼 계정 하나로 대체하도록 설계된 값이 아니다.
 
 ## 공통 Header (예시 기준)
 

@@ -129,6 +129,7 @@ erDiagram
     varchar seller_status "ACTIVE|TEMPORARILY_SUSPENDED|PERMANENTLY_SUSPENDED"
     datetime sell_suspended_until "임시 정지만"
     int point_balance
+    varchar ssafy_user_key "NULL 허용. 최초 계좌 연결 시 발급"
     int version
     datetime created_at
     datetime updated_at
@@ -504,6 +505,7 @@ erDiagram
 | `seller_status` | `VARCHAR(30)` | NOT NULL, DEFAULT `'ACTIVE'` | — | — | 공개 | `ACTIVE`·`TEMPORARILY_SUSPENDED`·`PERMANENTLY_SUSPENDED` |
 | `sell_suspended_until` | `DATETIME(6)` | NULL | — | `ix_user_suspension (seller_status, sell_suspended_until)` | 본인 | 임시 정지의 종료 시각. 영구 정지와 정상 상태는 NULL |
 | `point_balance` | `INT` | NOT NULL, DEFAULT 0 | — | — | 본인 | `point_transaction`(§3.27) 합계의 캐시(2026-09-01 신설, `ESCROW-PT-003`·`ESCROW-PT-005`). `review_score`·`encore_vibe_score`와 같은 패턴 — 원장은 별도 테이블, 여기엔 캐시값만 둔다 |
+| `ssafy_user_key` | `VARCHAR(60)` | NULL, DEFAULT NULL | — | — | **비노출** | SSAFY 금융망이 계정 생성 시 발급하는 사용자 키(랜덤 UUID). 1원 인증·예금주 조회의 요청 Header에 필요하다(2026-09-02 신설, `ACC-BANK-002`). **가입 시점에 발급하지 않는다** — 계좌 연결은 판매자만 하고 구매자는 환불이 카드 취소라 계좌가 필요 없으므로, 최초 계좌 연결(`POST /api/linked-accounts`) 시점에 발급받아 채운다. 그때까지 NULL이다. 제공자 식별자이므로 어떤 응답·로그에도 나가지 않는다 |
 | `version` | `INT` | NOT NULL, DEFAULT 0 | — | — | 본인 | 변경 동시성 토큰. 닉네임 변경이 사용자 변경 경로가 되면서 필요해졌다(`ACC-PROF-002`). `seller_status`·`sell_suspended_until`을 바꾸는 제재 판정·만료 스케줄러는 이 토큰을 요구하지도 증가시키지도 않는다 |
 | `created_at` | `DATETIME(6)` | NOT NULL | — | — | 비노출 | 가입 시각 |
 | `updated_at` | `DATETIME(6)` | NOT NULL | — | — | 비노출 | 갱신 시각 |
@@ -546,14 +548,14 @@ erDiagram
 |---|---|---|---|---|---|---|
 | `id` | `BIGINT` | NOT NULL, AI | PK | — | 본인 | 계좌 식별자 |
 | `user_id` | `BIGINT` | NOT NULL | FK → `user.id` | `ux_linked_account_user_no` | 본인 | 계좌 소유자(판매자 정산 수취 전용 — 환불은 토스페이먼츠 카드 취소이므로 구매자는 계좌 연결이 불필요하다) |
-| `bank_code` | `VARCHAR(3)` | NOT NULL | — | — | 본인 | 금융망 은행 코드. 길이 3은 제공자 예시값(`001` 등)에 기반한 **GETIT 가정**이며 계약 문서가 명시한 값이 아니다 |
-| `account_no` | `VARCHAR(16)` | NOT NULL | — | `ux_linked_account_user_no (user_id, account_no)` | 본인(마스킹) | 계좌번호. 길이 16은 제공자 예시 계좌번호에 기반한 **GETIT 가정**이며 계약 문서에 고정 길이 명시가 없다. 실제 응답 길이가 다르면 구현 전에 이 값만 조정한다 |
-| `holder_name` | `VARCHAR(60)` | NOT NULL | — | — | 본인 | 예금주명 |
-| `verified_at` | `DATETIME(6)` | NULL | — | `ix_linked_account_verified (user_id, verified_at)` | 본인 | 1원 인증(`openAccountAuth` → `checkAuthCode`) 완료 시각. **NULL이면 정산·환불 이체 대상이 아니다** |
+| `bank_code` | `VARCHAR(3)` | NOT NULL | — | — | 본인 | 금융망 은행 코드. 길이 3은 제공자 명세가 명시한 값이다(예금주 조회 응답 `bankCode` String 3, 2026-09-02 확인). 값은 사용자 입력이 아니라 예금주 조회 응답에서 받는다 |
+| `account_no` | `VARCHAR(16)` | NOT NULL | — | `ux_linked_account_user_no (user_id, account_no)` | 본인(마스킹) | 계좌번호. 길이 16은 제공자 명세가 명시한 값이다(`accountNo` String 16, 2026-09-02 확인) |
+| `holder_name` | `VARCHAR(60)` | NOT NULL | — | — | 본인 | 예금주명. **사용자 입력이 아니라 예금주 조회(`inquireDemandDepositAccountHolderName`) 응답 `userName`(제공자 길이 50)을 저장한다**(`AC-ACC-BANK-002`). 1원 송금·검증 응답에는 예금주명이 없다 |
+| `verified_at` | `DATETIME(6)` | NULL | — | `ix_linked_account_verified (user_id, verified_at)` | 본인 | 1원 인증(`openAccountAuth` → `checkAuthCode`) 완료 시각. **NULL이면 정산 이체 대상이 아니다**(환불은 토스페이먼츠 카드 취소이므로 이 컬럼과 무관하다) |
 | `created_at` | `DATETIME(6)` | NOT NULL | — | — | 비노출 | 생성 시각 |
 | `updated_at` | `DATETIME(6)` | NOT NULL | — | — | 비노출 | 갱신 시각 |
 
-1원 인증의 `authText`는 서비스 상수이고 `authCode`는 사용자 입력값이므로 저장하지 않는다. 인증 호출의 durable 마커는 `financial_operation(owner_type = LINKED_ACCOUNT, operation_type = ACCOUNT_AUTH_OPEN | ACCOUNT_AUTH_CHECK)`에 남는다. 계좌는 인증 후 값이 바뀌지 않고 연결·해지만 있으므로 `version`을 두지 않는다.
+1원 인증의 `authText`는 서비스 상수이고 `authCode`는 사용자 입력값이므로 저장하지 않는다. `openAccountAuth`·`checkAuthCode`·예금주 조회의 요청 Header는 **판매자 본인의** `user.ssafy_user_key`를 쓴다(§3.1). 플랫폼 계정 키는 출금 계좌가 플랫폼인 정산 이체·정산 대사 조회에만 쓴다(§5). 인증 호출의 durable 마커는 `financial_operation(owner_type = LINKED_ACCOUNT, operation_type = ACCOUNT_AUTH_OPEN | ACCOUNT_AUTH_CHECK)`에 남는다. 계좌는 인증 후 값이 바뀌지 않고 연결·해지만 있으므로 `version`을 두지 않는다.
 
 ### 3.5 `payment_method`
 
@@ -718,7 +720,7 @@ erDiagram
 
 **2026-09-01 개정: `linked_account_id`를 NOT NULL로 되돌렸다.** 원래(2026-08-26) 판매자 인증 계좌 없이도 매물을 등록·판매할 수 있게 했던 탓에, `AP-ORDER-002`가 `order CONFIRMED`와 `settlement REQUESTED`를 한 트랜잭션으로 요구하는 시점에 계좌가 없으면 정산 행을 만들 수 없어 주문이 종결 불가 상태로 남는 문제가 있었다. 그래서 한동안 `linked_account_id`를 NULL 허용으로 두고 `REQUESTED`로 보류했다가 계좌 연결 후 이어서 이체하는 방식으로 우회했다(설계 §10이 원래 이 컬럼을 필수처럼 나열한 것과는 다른 결정이었다). 지금은 매물 등록 자체가 인증 계좌를 전제하므로(`LIST-REG-007`) 판매자에게 팔린 매물이 있다는 것은 곧 인증 계좌가 있다는 뜻이고, `ACC-BANK-004`의 원자적 교체 규칙 덕분에 그 이후로도 계좌가 0건이 되지 않는다. 우회가 필요했던 전제 자체가 사라졌으므로 원래 설계대로 NOT NULL로 되돌렸다. `refund`는 카드 취소이므로 애초에 이 컬럼과 무관하다(§3.12).
 
-**플랫폼 정산 계좌는 DB 엔터티가 아니다.** 정산 이체의 출금 계좌(`withdrawalAccountNo`)와 그 계좌를 소유한 플랫폼 계정의 `userKey`는 **애플리케이션 설정값**(환경 변수·설정 파일)이며 테이블도 컬럼도 만들지 않는다. 값이 하나뿐이고 사용자별로 갈라지지 않으므로 엔터티로 만들 이유가 없다. 데모에서는 이 계좌에 **계좌 입금 API로 시드 금액을 넣어** 잔액을 마련한다. 에스크로는 어디까지나 **논리적**이다(AP-ORDER-001). 그 결과 잔액 부족(`A1014`)이나 한도 초과(`A1016`·`A1017`)로 이체가 `FAILED`가 될 수 있고, 이 경우는 §5.5의 `FAILED → REQUESTED` 복구 경로(정산 복구 서비스의 지수 백오프 재시도, 최대 5회)를 그대로 탄다. 환불(§3.12)은 이 계좌를 거치지 않는다 — 토스페이먼츠 카드 취소이므로 GETIT 쪽 플랫폼 계좌 잔액과 무관하다.
+**플랫폼 정산 계좌는 DB 엔터티가 아니다.** 정산 이체의 출금 계좌(`withdrawalAccountNo`)와 그 계좌를 소유한 플랫폼 계정의 `userKey`는 **애플리케이션 설정값**(환경 변수·설정 파일)이며 테이블도 컬럼도 만들지 않는다. 이는 **플랫폼 계정** 키에만 해당한다 — 1원 인증·예금주 조회처럼 판매자 소유 계좌를 대상으로 하는 호출은 판매자 본인의 `user.ssafy_user_key`(§3.1)를 쓰며, 그건 사용자마다 갈라지므로 컬럼으로 둔다. 값이 하나뿐이고 사용자별로 갈라지지 않으므로 엔터티로 만들 이유가 없다. 데모에서는 이 계좌에 **계좌 입금 API로 시드 금액을 넣어** 잔액을 마련한다. 에스크로는 어디까지나 **논리적**이다(AP-ORDER-001). 그 결과 잔액 부족(`A1014`)이나 한도 초과(`A1016`·`A1017`)로 이체가 `FAILED`가 될 수 있고, 이 경우는 §5.5의 `FAILED → REQUESTED` 복구 경로(정산 복구 서비스의 지수 백오프 재시도, 최대 5회)를 그대로 탄다. 환불(§3.12)은 이 계좌를 거치지 않는다 — 토스페이먼츠 카드 취소이므로 GETIT 쪽 플랫폼 계좌 잔액과 무관하다.
 
 ### 3.12 `refund`
 
