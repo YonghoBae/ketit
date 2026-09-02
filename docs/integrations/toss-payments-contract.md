@@ -1,0 +1,90 @@
+# 토스페이먼츠 카드결제 연동 계약
+
+> 근거: 토스페이먼츠 개발자센터 공식 문서(https://docs.tosspayments.com/guides/v2/billing, /guides/v2/billing/integration-api, /guides/v2/cancel-payment, /en/webhooks, /resources/faq). 확인일: 2026-09-01.
+> 이 문서는 `ssafy-card-payment-contract.md`가 원래 다루던 **카드 결제·정기결제 부분**(자동결제 카드 등록·자동구매 승인·수동구매/가격제안 결제·카드결제 취소·정기결제 서비스 관리)을 대체한다. `ssafy-card-payment-contract.md`는 그 부분을 들어내고 지금은 **계좌 이체·1원 인증만** 다룬다 — 이 문서가 다루지 않는 부분이다. 토스페이먼츠는 카드에서 걷어 가맹점(GETIT 플랫폼) 정산계좌로 넣어주는 역할만 하고, 플랫폼이 판매자에게 나눠주는 정산·환불 지급은 여전히 플랫폼의 책임이라 계좌 이체로 남는다.
+
+## 왜 바꿨는가
+
+SSAFY 교육용 금융망은 응답 유실 시 **결과를 알 수 없는 상태(UNKNOWN)**가 근본적으로 생기고, 그걸 판별하려고 `financial_operation` 마커·조회 기반 대사(`inquireSubscriptionHistory` 등)·실패 시 `REVIEW_REQUIRED` 에스컬레이션이라는 복잡한 장치를 이 프로젝트 전체에 깔아야 했다. 토스페이먼츠는 **모든 POST 요청에 `Idempotency-Key` 헤더로 진짜 멱등성을 보장**한다 — 같은 키로 재요청하면 서버가 처리 여부와 무관하게 저장된 원 응답을 그대로 반환한다(최대 300자, 15일 유효). 타임아웃·네트워크 오류가 나도 **같은 키로 재시도만 하면** 원 결과를 확정적으로 받을 수 있으므로, SSAFY용으로 설계한 조회 기반 대사·`UNKNOWN`·`REVIEW_REQUIRED` 에스컬레이션 경로 대부분이 카드결제 쪽에서는 필요 없어진다.
+
+또한 토스페이먼츠는 **자체 `paymentKey`만으로 결제 취소(환불)가 된다** — 카드 원문·CVC가 전혀 필요 없다. SSAFY는 `deleteTransaction`이 카드 원문·CVC를 요구해서 못 썼고(그래서 환불을 계좌 이체로 재설계했었다), 토스페이먼츠에서는 이 제약 자체가 없으므로 **구매자 환불은 카드 취소로 되돌린다.**
+
+## 검증 대상 API
+
+| # | API | 엔드포인트 | GETIT 용도 |
+|---|---|---|---|
+| 1 | 빌링키 발급 | `POST /v1/billing/authorizations/card` | 자동결제 카드 등록(SSAFY의 2단계 등록을 대체하는 단일 호출) |
+| 2 | 빌링 승인(자동청구) | `POST /v1/billing/{billingKey}` | 자동구매 카드 승인(임의 금액) |
+| 3 | 결제 승인(confirm) | `POST /v1/payments/confirm` | 수동구매·가격제안 결제 확정(프론트 위젯이 발급한 `paymentKey` 확정) |
+| 4 | 결제 취소 | `POST /v1/payments/{paymentKey}/cancel` | **환불**(구매자 카드로 직접 취소) — 자동구매·수동구매·제안가 결제 모두 같은 API 하나로 통일 |
+| 5 | 결제 단건 조회 | `GET /v1/payments/{paymentKey}` 또는 `GET /v1/payments/orders/{orderId}` | 보조 대사 수단(1차 수단은 `Idempotency-Key` 재생) |
+| 6 | 빌링키 삭제 | `POST /v1/billing/{billingKey}/... ` (빌링키 삭제 API) | 결제수단 해지 |
+
+## 인증·공통 헤더
+
+- 인증은 `Authorization: Basic base64(시크릿키:)` 헤더 하나다. SSAFY의 `apiKey`+`userKey`+기관코드 조합과 달리 사용자 식별은 GETIT이 정하는 `customerKey`(문자열, 우리 쪽 `user.id` 등을 매핑)로 요청 본문에 싣는다.
+- 멱등성이 필요한 모든 POST 요청에 `Idempotency-Key` 헤더를 싣는다. GETIT은 이미 자체 `Idempotency-Key`(REST 컨벤션 §6.2)를 쓰고 있으므로, **내부 API의 `Idempotency-Key`를 토스 쪽 호출에도 그대로 전달**해 두 계층의 멱등 범위를 일치시킨다.
+- 테스트 환경은 회원가입만으로 즉시 발급되는 테스트 시크릿키로 쓸 수 있다(전자결제 계약 불필요). 라이브 전환 시에만 심사·계약이 필요하며, **자동결제(빌링)는 라이브 전환 시 별도 리스크 검토·추가 계약이 필요**하다(테스트 환경에는 적용되지 않는다).
+
+## 빌링키 발급 (자동결제 카드 등록)
+
+`POST /v1/billing/authorizations/card` — 요청: `customerKey`(Y), `cardNumber`(Y), `cardExpirationYear`/`cardExpirationMonth`(Y), `cardPassword`(카드 비밀번호 앞 2자리, Y), `customerIdentityNumber`(생년월일 6자리 또는 사업자등록번호 10자리 중 하나, Y). 응답: `billingKey`, 마스킹 카드번호, 카드사, `customerKey`.
+
+- **단일 호출로 끝난다.** SSAFY처럼 "서비스 생성 → 구독 등록" 두 단계를 거칠 필요가 없다 — `payment_method.subscription_service_id`/`subscription_service_name`에 해당하는 컬럼과 그 복구 경로(`inquireSubscriptionService`) 자체가 필요 없어진다.
+- 실패하면 명확한 에러코드로 응답한다(카드 정보 불일치, 한도 초과 등). 모호한 응답이 원천적으로 적다 — 그래도 네트워크 타임아웃은 발생할 수 있으므로 `Idempotency-Key`로 재시도해 원 결과를 재생한다.
+
+## 빌링 승인 (자동구매 카드 승인)
+
+`POST /v1/billing/{billingKey}` — 요청: `customerKey`(Y), `amount`(Y, **요청마다 임의 KRW 금액 지정**), `orderId`(Y, GETIT이 채번하는 유일 주문 식별자), `orderName`(Y). 응답: `paymentKey`, `status`(`DONE` 등), `approvedAt`, `totalAmount`.
+
+- **응답이 그 자리에서 승인 결과를 확정한다.** SSAFY의 `paySubscriptionNow`처럼 별도 "취소 대상 식별자 없음" 문제가 없다 — 응답의 `paymentKey`가 곧 이 결제의 영구 식별자이자 취소 시 쓸 키다.
+- 유실 복구는 `Idempotency-Key` 재시도가 1차 수단이다. 그래도 판별이 안 되는 극단적 경우엔 `GET /v1/payments/orders/{orderId}`로 상태를 조회해 확정할 수 있다(카드 원문 불필요, `orderId`만 있으면 됨) — SSAFY의 `inquireSubscriptionHistory`(구독·결제일·금액 스냅샷 비교라는 간접적 방법)보다 훨씬 직접적이다.
+
+## 결제 승인 (수동구매·가격제안 결제)
+
+프론트엔드가 토스페이먼츠 결제위젯으로 카드 인증을 마치면 브라우저가 `paymentKey`·`orderId`·`amount`를 받아 서버로 전달한다. 서버는 그 값을 그대로 실어 `POST /v1/payments/confirm`을 호출해 승인을 확정한다.
+
+- **서버는 카드 원문·CVC를 절대 받지 않는다** — SSAFY 시절엔 GETIT 서버가 `cardNo`+`cvc`를 직접 받아 그대로 전달했지만(§API 요청 본문), 토스페이먼츠는 카드 정보 입력 자체를 프론트 위젯이 처리하고 서버는 위젯이 발급한 결과 키만 받는다. **PATCH 대상은 이 프로젝트의 프론트엔드 결제 화면이며, 지금은 목데이터 단계라 당장 영향은 없다.**
+- `orderId`는 GETIT이 요청 전에 미리 채번해 프론트에 넘겨야 한다(토스 쪽이 만들어주지 않는다). 내부 `order`·`payment` 생성 시점과 순서를 맞춰야 한다.
+- 유실 복구는 자동구매와 동일하게 `Idempotency-Key` 재시도가 1차, `GET /v1/payments/orders/{orderId}` 조회가 보조 수단이다. SSAFY 시절의 "서버 측 조회 복구 수단이 없어 곧바로 `REVIEW_REQUIRED`" 규칙(구 `AP-PAY-005`~`007`)은 이 전환으로 대부분 불필요해진다.
+
+## 결제 취소 (환불)
+
+`POST /v1/payments/{paymentKey}/cancel` — 요청: `cancelReason`(Y, 사용자에게 보일 문구 아님, 내부 사유), `cancelAmount`(N, 미입력 시 전액 취소). 응답: 취소 결과가 담긴 `cancels[]` 배열, 각 항목에 `transactionKey`.
+
+- **카드 원문·CVC가 전혀 필요 없다** — `paymentKey` 하나로 끝난다. 자동구매(빌링 승인)·수동구매·제안가 결제 셋 다 승인 시점에 받은 `paymentKey`를 그대로 쓰므로 환불 경로가 하나로 통일된다.
+- 판매자 취소(`SELLER_CANCEL`)·분쟁 판정(`DISPUTE_BUYER_WON`)·승인 후 로컬 확정 실패 보상(`APPROVAL_COMPENSATION`) 세 경우 모두 이 API 하나로 처리한다. GETIT은 항상 전액 취소만 쓰므로(`cancelAmount` 생략) 부분취소의 결제수단별 제약(가상계좌 미입금 등)은 해당하지 않는다.
+- 카드사·결제수단에 따라 승인 후 일정 기간(예: 매입 마감)이 지나면 취소가 거절되는 정책이 있을 수 있다(원문에 구체 일수는 명시돼 있지 않음 — **원문 미확인, 구현 전 검증 필요**). 거절되면 명확한 에러코드로 응답하며, 그 경우의 처리(관리자 수동 개입 등)는 §추가 검증 필요 항목으로 남긴다.
+- 유실 복구는 `Idempotency-Key` 재시도. 이 취소 요청 자체에도 새 `Idempotency-Key`를 실어 중복 취소를 막는다.
+
+## 빌링키 삭제 (결제수단 해지)
+
+토스페이먼츠는 빌링키 삭제 API를 제공한다(더 이상 쓰지 않을 빌링키를 명시적으로 폐기). 삭제하지 않고 그냥 안 쓰는 것도 가능하지만, GETIT은 해지 요청 시 명시적으로 삭제를 호출해 감사 흔적을 남긴다.
+
+- SSAFY의 `cancelSubscription`과 달리 "이미 해지됨" 재호출 안전성 여부는 **원문 미확인 — 구현 전 검증 필요**. 우선은 `payment_method.status`를 `REVOKED`로 먼저 커밋한 뒤 삭제 호출을 시도하고, 실패해도 GETIT 쪽 상태는 이미 `REVOKED`이므로 사용자 관점의 해지는 성립한다(제공자 쪽 빌링키 잔존은 감사팀이 별도 정리).
+
+## GETIT 매핑
+
+| GETIT 동작 | 제공자 API | 저장 식별자 | 유실 복구 경로 |
+|---|---|---|---|
+| 자동결제 카드 등록 | `POST /v1/billing/authorizations/card` | `payment_method.billing_key` ← `billingKey` | `Idempotency-Key` 재생(1차). 단일 호출이라 SSAFY식 2단계 복구 자체가 불필요 |
+| 자동구매 승인 | `POST /v1/billing/{billingKey}` | `payment.provider_payment_key` ← `paymentKey` | `Idempotency-Key` 재생(1차), `GET /v1/payments/orders/{orderId}` 조회(보조) |
+| 수동구매·가격제안 승인 | `POST /v1/payments/confirm` | `payment.provider_payment_key` ← `paymentKey` | 위와 동일 |
+| 환불(판매자취소·분쟁승소·승인보상) | `POST /v1/payments/{paymentKey}/cancel` | `refund.provider_payment_key`(원 결제의 `paymentKey`를 그대로 참조) | `Idempotency-Key` 재생 |
+| 결제수단 해지 | 빌링키 삭제 API | `payment_method.billing_key` | GETIT 쪽 `REVOKED` 선기록으로 사용자 관점 해지는 항상 성립 |
+| 판매자 정산 | (변경 없음) `updateDemandDepositAccountTransfer` — SSAFY 금융망 | `settlement.provider_request_id` | SSAFY 계약 그대로(`ssafy-card-payment-contract.md` 정산·계좌 API 계약 절 참조) |
+| 판매자 계좌 인증(1원 인증) | (변경 없음) `openAccountAuth`/`checkAuthCode` — SSAFY 금융망 | `linked_account` | SSAFY 계약 그대로 |
+
+## Capability verdict
+
+CAP-T01 빌링키 발급이 재사용 가능한 `billingKey`를 단일 호출로 반환한다(SSAFY의 2단계 대비 단순) — PASS
+CAP-T02 빌링 승인 API가 요청별 임의 KRW 금액을 지정할 수 있다 — PASS
+CAP-T03 `Idempotency-Key`가 진짜 응답 재생을 보장해(15일 유효) 조회 기반 대사 없이도 유실 응답을 결정적으로 복구할 수 있다 — PASS(SSAFY 대비 강화)
+CAP-T04 결제 취소가 `paymentKey`만으로 되며 카드 원문·CVC가 필요 없다 — 환불을 계좌 이체 대신 카드 취소로 되돌릴 수 있다 — PASS
+CAP-T05 결제 단건/주문별 조회 API가 있어 극단적 상황의 보조 대사가 가능하다 — PASS
+CAP-T06 빌링키 삭제 API가 있다 — PASS(재호출 안전성은 **원문 미확인**)
+CAP-T07 테스트 환경은 사업자등록·전자결제 계약 없이 즉시 사용 가능하다(회원가입만 필요) — PASS. 단, **자동결제(빌링)의 라이브 전환에는 별도 리스크 검토·계약이 필요**(테스트 환경엔 미적용) — 참고사항으로 기록
+
+### 판정
+
+VERDICT: PASS — 카드결제 경계를 토스페이먼츠로 교체해 진행한다. **구현 전 검증 필요 항목**: (1) 결제 취소의 매입마감 후 거절 정책과 정확한 기한, (2) 빌링키 삭제 API의 재호출(이미 삭제된 빌링키 재삭제) 안전성. 두 항목 모두 사용자 응답에 영향은 없고(GETIT 쪽 상태는 항상 먼저 확정) 감사 로그 수준의 리스크이므로 구현 착수를 막지 않는다.
