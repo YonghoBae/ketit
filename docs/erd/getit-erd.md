@@ -143,6 +143,7 @@ erDiagram
     varchar poster_url
     date starts_on
     date ends_on
+    int seat_scale "공연장 총 객석수 참고값"
     json seat_grade_prices "pcseguidance 파싱 결과"
     boolean seat_grade_parsed "파싱 성공 여부"
     datetime last_synced_at
@@ -521,11 +522,14 @@ erDiagram
 | `poster_url` | `VARCHAR(512)` | NULL | — | — | 공개 | 포스터 URL |
 | `starts_on` | `DATE` | NOT NULL | — | — | 공개 | 공연 시작일 |
 | `ends_on` | `DATE` | NOT NULL | — | — | 공개 | 공연 종료일 |
+| `seat_scale` | `INT` | NULL | — | — | 공개 | KOPIS `seatscale`(공연장 총 객석수) **참고값**. KOPIS가 주지 않으면 NULL이다. **좌석 선택·잔여좌석·연석 판정의 근거로 쓰지 않는다** — 총 객석수 하나로는 좌석을 특정할 수 없고, 층·구역·열·좌석번호는 전부 판매자 입력이다(`PERF-VERIFY-002`). 적재 대상 필드 집합에 포함된다(`PERF-BATCH-009`) |
 | `seat_grade_parsed` | `BOOLEAN` | NOT NULL, DEFAULT FALSE | — | — | 공개 | `pcseguidance` 파싱 성공 여부. TRUE면 `seat_grade_prices`에 쌍이 1개 이상, FALSE면 정확히 `{}`이며 두 값은 항상 같은 트랜잭션에서 함께 갱신한다. 적재가 안 된 공연과 적재는 됐으나 파싱에 실패한 공연을 구분하기 위한 명시적 불리언이다(`PERF-PRICE-003`) |
 | `seat_grade_prices` | `JSON` | NOT NULL, DEFAULT (`'{}'`) | — | — | 공개 | `pcseguidance` 파싱 결과인 `{등급: 장당 정가}` 맵. 매물 등록 시 `face_value` 자동 입력에 쓰고 파싱 실패면 `{}`로 두어 판매자 직접 입력을 받는다(설계 §4) |
 | `last_synced_at` | `DATETIME(6)` | NULL | — | — | 비노출 | 마지막 KOPIS 적재 시각 |
 | `created_at` | `DATETIME(6)` | NOT NULL | — | — | 비노출 | 생성 시각 |
 | `updated_at` | `DATETIME(6)` | NOT NULL | — | — | 비노출 | 갱신 시각 |
+
+**`seat_scale`은 누락을 메운 것이지 새 결정이 아니다.** 요구사항이 이미 이 값을 저장하도록 정해 두었는데(`PERF-BATCH-009`의 적재 필드 집합, `PERF-VERIFY-002`의 "참고값으로만 저장하며") 이 카탈로그에만 빠져 있었다. 그 사이 `performance-catalog-api.md` §2는 `seatScale`을 응답 필드로 명세했으므로, 컬럼이 없으면 그 계약을 구현할 방법이 없었다. 요구사항이 규범 원본이고 ERD는 그 파생이므로 ERD를 맞춘다.
 
 ### 3.3 `performance_session`
 
