@@ -946,14 +946,30 @@ sequenceDiagram
 
     Note over Seller,FIN: 1단계 — 판매자 연결계좌 1원 인증. AP-REG-008
     Seller->>API: POST /api/linked-accounts with bankCode, accountNo, holderName
+    rect rgb(255, 244, 229)
+        Note over API,FIN: 제공자 사용자 키 확보. 돈이 움직이지 않으므로 마커를 쓰지 않는다. ACC-BANK-002
+        API->>FIN: POST /member apiKey, userId=이메일
+        FIN-->>API: userKey 또는 E4002 이미 존재
+        API->>FIN: E4002 인 경우에만 POST /member/search 로 기존 userKey 회수
+        FIN-->>API: userKey
+    end
+    rect rgb(226, 240, 255)
+        API->>DB: UPDATE user.ssafy_user_key. 이미 채워져 있으면 위 두 호출을 건너뛴다
+        DB-->>API: commit
+    end
+    rect rgb(255, 244, 229)
+        Note over API,FIN: 예금주 조회. holder_name 과 bank_code 의 정본이다. AC-ACC-BANK-002
+        API->>FIN: inquireDemandDepositAccountHolderName accountNo
+        FIN-->>API: bankCode, bankName, accountNo, userName, currency
+    end
     rect rgb(226, 240, 255)
         Note over API,DB: 계좌 행 커밋. verified_at=NULL 이면 이체 대상이 아니다
-        API->>DB: INSERT linked_account verified_at=NULL
+        API->>DB: INSERT linked_account verified_at=NULL, holder_name=userName, bank_code=bankCode
         API->>DB: INSERT financial_operation owner=LINKED_ACCOUNT type=ACCOUNT_AUTH_OPEN parent=NULL, 새 기관거래고유번호, PREPARED → STARTED
         DB-->>API: commit
     end
     rect rgb(255, 244, 229)
-        Note over API,FIN: 외부 호출 구간 — 1원 송금 1회
+        Note over API,FIN: 외부 호출 구간 — 1원 송금 1회. Header userKey 는 이 판매자의 키다
         API->>FIN: openAccountAuth accountNo, authText
         FIN-->>API: 송금 결과
     end
@@ -966,7 +982,7 @@ sequenceDiagram
     rect rgb(255, 244, 229)
         Note over API,FIN: 외부 호출 구간 — 검증 1회. A1086 은 원 요청 미도달, A1087 과 A1088 은 도달을 뜻하므로 송금을 반복하지 않고 판별한다
         API->>FIN: checkAuthCode accountNo, authText, authCode
-        FIN-->>API: 검증 성공
+        FIN-->>API: H0000 과 REC.status=SUCCESS. H0000 이어도 REC.status=FAIL 이면 실패다
     end
     rect rgb(226, 240, 255)
         API->>DB: linked_account.verified_at=now. authCode 는 저장하지 않고 즉시 폐기
@@ -1061,7 +1077,7 @@ sequenceDiagram
 
 - 트랜잭션 경계는 여덟 개다. 계좌 생성·개시 마커, 검증 마커, 검증 결과, 확정, 이체 마커, 이체 결과, 복구 조회 마커, 대사 결과. 관리자 대사는 아홉 번째 트랜잭션이다. **이체와 조회는 모두 트랜잭션 밖**이며 결과 기록은 언제나 호출이 끝난 뒤의 별도 트랜잭션이다.
 - `settlement`의 `provider_request_id`와 `institution_tx_id`는 확정 트랜잭션에서 배정되고(ERD §3.11 NOT NULL), 이체 마커는 그 값을 그대로 쓴다. 마커 3개 컬럼은 현재 유효한 시도를 가리키며 `FAILED` 재시도만 새 `PREPARED` 작업의 새 봉투 ID로 갱신한다. 조회의 새 봉투 ID는 이 컬럼을 덮어쓰지 않는다(ERD §3.12).
-- 외부 호출 횟수: 1원 송금 1회, 코드 검증 1회, 정산 이체 1회, 유실 시 조회 전용 대사 n회, 이체 재발행 **0회**. 확정 트랜잭션 안의 외부 호출은 0회다.
+- 외부 호출 횟수: 사용자 키 확보 1~2회(계정 생성, `E4002`면 계정 조회 1회 추가. 이미 확보된 판매자는 0회), 예금주 조회 1회, 1원 송금 1회, 코드 검증 1회, 정산 이체 1회, 유실 시 조회 전용 대사 n회, 이체 재발행 **0회**. 확정 트랜잭션 안의 외부 호출은 0회다.
 - 상태 소유자: `order → CONFIRMED`는 구매자 또는 자동확정 스케줄러, `settlement (신규) → REQUESTED`는 그 확정 트랜잭션, `REQUESTED → SUCCEEDED|FAILED|UNKNOWN`은 정산 이체 서비스, `UNKNOWN → REVIEW_REQUIRED`와 플랫폼측 실패의 `FAILED → REQUESTED`는 정산·환불 복구 서비스, 상대 계좌측 실패의 `FAILED → REQUESTED`는 판매자, `REVIEW_REQUIRED → SUCCEEDED|FAILED`는 관리자다.
 
 > SEQ-15는 환불의 두 원인이 서로 다른 종결 상태로 끝난다는 것과, 허위 연석 제재의 정확한 범위를 보인다. 판매자 취소는 `CANCELLED`, 구매자 분쟁 승소는 `REFUNDED`다. 환불은 원 결제의 `paymentKey`만으로 되는 토스페이먼츠 카드 취소이므로 `linked_account` 바인딩·1원 인증 대기가 없다 — 결제가 `SUCCEEDED`인 이상 `payment.provider_payment_key`는 항상 이미 있다(`docs/integrations/toss-payments-contract.md`). 요구사항: AP-ORDER-005, AP-ORDER-006, AP-ORDER-007, AP-ORDER-008, AP-MATCH-005, AP-NOTIFY-001.

@@ -167,6 +167,8 @@
    - 명확히 `FAILED`로 확정된 정산 이체의 재시도(새 `PREPARED` `ACCOUNT_TRANSFER`)
 6. 원 작업은 어떤 경우에도 재전송하지 않는다. 반복 조회로도 판별할 수 없으면 `REVIEW_REQUIRED`로 보류하고 관리자가 해소한다.
 
+**Header `userKey`는 호출마다 주체가 다르다.** 판매자 계좌를 대상으로 하는 호출(1원 송금·1원 송금 검증·예금주 조회)은 그 판매자의 `user.ssafy_user_key`를 쓰고, 출금 계좌가 플랫폼인 호출(정산 이체·정산 대사 조회)은 플랫폼 계정 키(설정값, ERD §5)를 쓴다. 판매자 키가 비어 있으면 계좌 연결 최초 호출에서 제공자 계정 생성으로 발급받아 채운다 — 돈이 움직이지 않고 조회로 언제든 같은 값을 회수할 수 있으므로 이 발급 경로는 `financial_operation` 마커를 쓰지 않는다(`ACC-BANK-002`, `docs/integrations/ssafy-card-payment-contract.md`).
+
 `owner_type`은 `LINKED_ACCOUNT`·`SETTLEMENT` 두 개, `operation_type`은 `ACCOUNT_AUTH_OPEN`·`ACCOUNT_AUTH_CHECK`·`ACCOUNT_TRANSFER`·`HISTORY_LOOKUP` 네 개다. **결제수단·결제·환불은 이 테이블을 전혀 쓰지 않는다**(위 (1)). 카드 거래 취소에 대응하는 `financial_operation`도 없다 — 환불의 카드 취소는 `refund.provider_idempotency_key`로만 관리한다.
 
 `institution_tx_id`는 항상 새로 채번하는 20자리 난수 형식이다. 날짜를 박아 넣는 형식은 쓰지 않는다. 중복은 제공자가 `H1007`로 거부하므로 같은 번호 재전송에 의한 이중 승인은 제공자 수준에서도 차단된다.
@@ -183,6 +185,7 @@
 | 빌링키 | `payment_method.billing_key` |
 | 제공자 멱등키·주문 식별자·결제 키·취소 키 | `payment_method`·`payment`·`refund`의 `provider_idempotency_key`, `payment.provider_order_id`, `payment.provider_payment_key`, `refund.provider_cancel_key` |
 | 기관거래고유번호·내부 요청 ID·제공자 거래 식별자(SSAFY 경계) | `linked_account`·`settlement`·`financial_operation`의 `institution_tx_id`, `provider_request_id`, `provider_transaction_id` |
+| 제공자 사용자 키(SSAFY 경계) | `user.ssafy_user_key`. 판매자 귀속 호출의 Header에만 실린다. 플랫폼 계정 키는 설정값이며 역시 노출하지 않는다 |
 | 대사 내부 축 | `payment.unknown_since` |
 | 1원 인증 값 | `authText`(서비스 상수), `authCode`(사용자 입력) — 저장하지 않고 응답에도 넣지 않는다 |
 | 제공자 원문 payload·응답코드 | 사용자 메시지는 GETIT 오류코드와 행동 안내로만 구성한다 |
@@ -671,9 +674,9 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 | 필드 | 필수 | 검증 |
 |---|---|---|
-| `bankCode` | Y | 3자 숫자 |
+| `bankCode` | Y | 3자 숫자. 제공자 예금주 조회 응답 `bankCode`와 다르면 그 응답값을 저장한다 — 사용자 입력은 조회 대상 확인용이다 |
 | `accountNo` | Y | 최대 16자 숫자. 같은 사용자·같은 계좌 중복 연결은 409(`ux_linked_account_user_no`) |
-| `holderName` | Y | 1–60자 |
+| `holderName` | Y | 1–60자. **저장값은 이 입력이 아니라 예금주 조회 응답 `userName`이다**(`AC-ACC-BANK-002`). 불일치는 거부 사유가 아니며 응답에는 조회된 값이 나간다 |
 
 응답 `201 Created`
 
@@ -693,10 +696,12 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 부수 효과와 순서
 
-1. `linked_account` 행을 `verified_at = NULL`로 커밋한다. 이 상태에서는 정산 이체 대상이 아니다. (환불은 카드 결제 취소라 이 테이블과 무관하다 — `AP-PAY-011`)
-2. `financial_operation(owner_type = LINKED_ACCOUNT, operation_type = ACCOUNT_AUTH_OPEN, parent = NULL)`을 `PREPARED → STARTED`로 커밋한 뒤 `openAccountAuth(accountNo, authText)`를 한 번 호출한다.
-3. 사용자는 계좌 거래내역에 표시된 인증코드를 확인해 `POST /api/linked-accounts/{linkedAccountId}/verify`로 제출한다.
-4. 유실 응답 복구: 원 작업을 부모로 하는 새 `PREPARED` `ACCOUNT_AUTH_CHECK` 자식 작업으로 판별한다. `A1086`(발급 기록 없음)은 원 요청 미도달, `A1087`(만료)·`A1088`(코드 불일치)은 도달을 뜻한다. 송금을 반복하지 않고 판별할 수 있다. 판별 불가면 `UNKNOWN`으로 남기고 503 `PROVIDER_RESULT_UNKNOWN`을 반환한다.
+1. 인증 사용자의 `user.ssafy_user_key`가 NULL이면 제공자 계정 생성(`POST /member`, 요청은 `apiKey`와 사용자 이메일뿐)으로 발급받아 커밋한다. `E4002`(이미 존재하는 ID)면 계정 조회(`POST /member/search`)로 같은 값을 회수해 커밋한다. **이 단계는 `financial_operation` 마커를 쓰지 않는다** — 돈이 움직이지 않고 조회로 언제든 같은 값을 얻으므로 재시도가 안전하다(§1.7 (2), `ACC-BANK-002`).
+2. `linked_account` 행을 `verified_at = NULL`로 커밋한다. 이 상태에서는 정산 이체 대상이 아니다. (환불은 카드 결제 취소라 이 테이블과 무관하다 — `AP-PAY-011`)
+3. 예금주 조회(`inquireDemandDepositAccountHolderName`)로 `holder_name`·`bank_code`를 확보해 커밋한다. 조회이므로 마커 없이 호출하며, 제공자가 계좌를 거절하면 422 `ACCOUNT_NOT_VERIFIABLE`이다.
+4. `financial_operation(owner_type = LINKED_ACCOUNT, operation_type = ACCOUNT_AUTH_OPEN, parent = NULL)`을 `PREPARED → STARTED`로 커밋한 뒤 `openAccountAuth(accountNo, authText)`를 한 번 호출한다. 세 호출 모두 Header `userKey`는 이 판매자의 키다.
+5. 사용자는 계좌 거래내역에 표시된 인증코드를 확인해 `POST /api/linked-accounts/{linkedAccountId}/verify`로 제출한다.
+6. 유실 응답 복구: 원 작업을 부모로 하는 새 `PREPARED` `ACCOUNT_AUTH_CHECK` 자식 작업으로 판별한다. `A1086`(발급 기록 없음)은 원 요청 미도달, `A1087`(만료)·`A1088`(코드 불일치)은 도달을 뜻한다. 송금을 반복하지 않고 판별할 수 있다. 판별 불가면 `UNKNOWN`으로 남기고 503 `PROVIDER_RESULT_UNKNOWN`을 반환한다.
 
 오류
 
@@ -750,7 +755,8 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 부수 효과와 순서
 
-1. `financial_operation(LINKED_ACCOUNT, ACCOUNT_AUTH_CHECK, parent = 원 ACCOUNT_AUTH_OPEN 작업)`을 `PREPARED → STARTED`로 커밋한 뒤 `checkAuthCode(accountNo, authText, authCode)`를 호출한다.
+1. `financial_operation(LINKED_ACCOUNT, ACCOUNT_AUTH_CHECK, parent = 원 ACCOUNT_AUTH_OPEN 작업)`을 `PREPARED → STARTED`로 커밋한 뒤 `checkAuthCode(accountNo, authText, authCode)`를 호출한다. Header `userKey`는 이 판매자의 `user.ssafy_user_key`다.
+   - **`Header.responseCode`만으로 성공을 판정하지 않는다.** `checkAuthCode`는 정상 응답(`H0000`)에도 `REC.status`가 `SUCCESS`\|`FAIL`로 갈린다. 두 값을 함께 보고 `SUCCEEDED`\|`FAILED`를 정한다. `H0000` + `FAIL`은 성공이 아니며 `verified_at`을 쓰지 않는다.
 2. 성공하면 `verified_at = now`를 커밋한다. 이 계좌는 그 순간부터 정산 이체 대상이다. 매물 등록이 이미 인증 계좌를 전제하므로(`LIST-REG-007`) 이 시점에 계좌를 기다리는 보류 중인 정산은 없다(2026-09-01 개정 — `POST /api/listings`가 등록 시점에 미리 막는다).
 3. 알림은 웹 알림 저장 후 커밋 이후 SMS 발송이다.
 
@@ -765,6 +771,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | 409 | `ACCOUNT_AUTH_EXPIRED` | 인증코드 만료(`A1087`). 계좌를 다시 연결해 인증을 재개시한다 |
 | 409 | `IDEMPOTENCY_KEY_REUSED` | 같은 키·다른 지문 |
 | 422 | `AUTH_CODE_MISMATCH` | 인증코드 불일치(`A1088`) |
+| 422 | `VALIDATION_FAILED` | 인증코드 형식 부적합. 서버가 4자 숫자 검증에서 먼저 잡으므로 제공자 `A1090`은 정상 경로에서 발생하지 않는다 |
 | 429 | `RATE_LIMITED` | 인증 시도 제한 초과 |
 | 503 | `PROVIDER_UNAVAILABLE` / `PROVIDER_RESULT_UNKNOWN` | 제공자 실패·미확정 |
 
