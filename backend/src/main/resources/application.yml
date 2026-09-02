@@ -41,6 +41,15 @@ spring:
     # 따로 끄지 않는다(Jackson 2의 write-dates-as-timestamps는 3에서 없어졌다).
     # API 표현의 +09:00 오프셋은 com.getit.common.time.Kst가 붙인다(trade-api.md §1.2).
 
+  servlet:
+    multipart:
+      # 분쟁 증빙 한도(order-api.md §5)보다 약간 크게 잡는다. 이건 컨테이너의 하드 컷이고
+      # 실제 판정은 EvidenceValidator가 한다 — 여기서 잘리면 422가 아니라 500이 되어
+      # 사용자가 무엇이 잘못됐는지 알 수 없다.
+      max-file-size: 21MB
+      # 이미지 3장(15MB) + 영상 1개(20MB) + payload가 한 요청에 들어온다.
+      max-request-size: 40MB
+
   threads:
     virtual:
       enabled: true
@@ -87,6 +96,11 @@ getit:
     resume-interval: PT30S
     expiry-interval: PT1M
     recovery-scan-interval: PT1M
+
+  evidence:
+    # 분쟁 증빙 저장 루트. 앱 서버 로컬 디스크이며 단일 인스턴스를 전제한다.
+    # 인스턴스를 늘릴 때는 오브젝트 스토리지로 옮겨야 하고, 교체 지점은 EvidenceStorage 하나다.
+    root: ${GETIT_EVIDENCE_ROOT:./data/evidence}
 
 logging:
   level:

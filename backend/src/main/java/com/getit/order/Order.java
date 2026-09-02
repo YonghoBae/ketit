@@ -128,6 +128,20 @@ public class Order extends BaseTimeEntity {
         this.status = OrderStatus.REFUND_PENDING;
     }
 
+    /**
+     * 분쟁 접수({@code ESCROW-STATE-006}).
+     *
+     * <p><b>자동확정과 정산을 함께 멈춘다.</b> {@code DISPUTED} 주문은 자동확정 후보에서
+     * 빠지고 정산 이체도 실행되지 않는다.
+     *
+     * <p>{@code CONFIRMED}에서 접수된 경우 이미 만들어진 {@code settlement} 행은 <b>지우지
+     * 않는다</b> — 판정이 {@code SELLER_WON}이면 그대로 다시 쓰이고, 지웠다가 다시 만들면
+     * 그 사이 금액이나 계좌가 달라질 수 있다.
+     */
+    public void dispute() {
+        this.status = OrderStatus.DISPUTED;
+    }
+
     /** {@code PAID}에서만 발송 표시와 취소가 가능하다. */
     public boolean isPaid() {
         return status == OrderStatus.PAID;
