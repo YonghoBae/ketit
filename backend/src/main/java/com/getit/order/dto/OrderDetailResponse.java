@@ -97,7 +97,7 @@ public record OrderDetailResponse(
                 order.getDeliveryMethod(),
                 order.getAgentId(),
                 payment == null ? null : new PaymentSummary(
-                        payment.getId(), ExposedState.of(payment.getStatus().name())),
+                        payment.getId(), ExposedState.ofPayment(payment.getStatus().name())),
                 settlement == null || !viewer.seesSettlement() ? null : new SettlementSummary(
                         settlement.getId(),
                         ExposedState.of(settlement.getStatus().name()),
