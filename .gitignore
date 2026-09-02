@@ -1,7 +1,8 @@
 # 에이전트 작업 공간
 .claude/
 .superpowers/
-.agents/
+.agents/*
+!.agents/skills/
 
 # 환경 변수
 .env
