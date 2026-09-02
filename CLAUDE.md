@@ -22,8 +22,8 @@ npm run build      # tsc -b && vite build
 |---|---|
 | `docs/superpowers/specs/2026-08-25-getit-design.md` | **원본 설계**. 모든 산출물이 여기서 파생됐다. 충돌 시 이 문서가 권위 |
 | `docs/requirements/*.md` | 요구사항 7개 문서. **규범 원본** — API·ERD는 여기서 파생 |
-| `docs/erd/getit-erd.md` | 플랫폼 전체 스키마 정본 (25개 엔터티) |
-| `docs/api/*.md` | API 명세 7개 문서 (엔드포인트 70개) |
+| `docs/erd/getit-erd.md` | 플랫폼 전체 스키마 정본 (28개 엔터티) |
+| `docs/api/*.md` | API 명세 7개 문서 (엔드포인트 74개) |
 | `docs/sequences/` | 시퀀스 다이어그램 (자동구매 15개만 존재) |
 | `docs/integrations/` | SSAFY 금융망 API 계약과 원문 발췌 |
 | `docs/conventions/` | 개발 컨벤션 3종 — Git 브랜치·커밋·PR, REST API 공통 규칙, Spring 구현 규칙 |
@@ -55,9 +55,11 @@ price_offer    = PENDING, ACCEPTED, PAID, REJECTED, WITHDRAWN, EXPIRED
 
 **HTTP 오류 규약** — `docs/requirements/escrow-order-requirements.md` §1.2가 정본. 스키마에 없는 필드 **400**, 값 부적합 **422**, 타인 소유 리소스 **403**(존재 은닉 안 함), 없는 기능 **404**, 상태·버전·멱등 충돌 **409**.
 
-**환불은 계좌 이체다.** SSAFY 카드 취소 API는 카드 원문·CVC를 요구하고 정기결제 건은 취소 식별자를 주지 않아 쓸 수 없다. 플랫폼 정산 계좌 → 상대방 1원 인증 계좌 이체로 처리한다. 문서에 "카드 취소"가 환불 수단으로 등장하면 결함이다.
+**카드결제는 토스페이먼츠, 계좌·정산은 SSAFY 금융망이다(2026-09-01부터).** 자동구매 승인·수동구매·가격제안 결제·환불은 전부 토스페이먼츠를 쓴다. 판매자 정산 이체와 1원 계좌 인증만 SSAFY 금융망에 남는다.
 
-**외부 금융망 호출 전에 마커를 커밋한다.** 마커가 있으면 재호출하지 않고 조회로만 복구한다. 응답 유실을 이중 결제로 만들지 않기 위한 핵심 장치다.
+**환불은 카드 결제 취소다.** 원 결제의 `paymentKey`만 있으면 되고 카드 원문은 필요 없다. 예전엔 SSAFY 카드 취소 API의 3중 제약 때문에 계좌 이체로 재설계했었는데, 그 제약이 토스페이먼츠엔 없어서 다시 카드 취소로 되돌린 것이다. 그러니 문서 어디든 환불이 "계좌 이체"나 "구매자 인증 계좌"로 등장하면 그건 결함이다. 판매자에게 나가는 정산은 이 규칙과 무관하며 여전히 계좌 이체다. 근거: `docs/integrations/toss-payments-contract.md`.
+
+**외부 호출 전에 마커를 커밋한다 — 단, 어떤 마커인지는 제공자마다 다르다.** 토스페이먼츠(카드결제·환불) 쪽은 간단하다. `Idempotency-Key`가 진짜 멱등성을 보장하므로, 재시도마다 같은 `provider_idempotency_key`만 재사용하면 끝난다. SSAFY 금융망(정산 이체·1원 인증) 쪽은 이 보장이 없다. 그래서 여전히 `financial_operation` 마커(`PREPARED→STARTED`)를 커밋하고 조회 기반으로 복구해야 한다. `financial_operation` 테이블 자체도 이제 SSAFY 대상(`SETTLEMENT`·`LINKED_ACCOUNT`)에만 쓰인다.
 
 ## 문서 검증
 
