@@ -312,6 +312,23 @@ class PurchaseApiTest {
         verify(pointService, never()).redeem(anyLong(), anyInt(), anyLong());
     }
 
+    @Test
+    @DisplayName("접점 미구현은 UNDER_REVIEW로 삼키지 않는다 — 관리자가 풀 수 없는 건이다")
+    void unimplementedGatewayIsNotSwallowed() throws Exception {
+        given(cardPaymentGateway.confirm(anyString(), anyString(), anyString(), anyInt()))
+                .willThrow(new UnsupportedOperationException(
+                        "CardPaymentGateway.confirm 은 아직 구현되지 않았습니다."));
+
+        // 응답은 202가 아니라 500이다. 조용히 "확인 중"이라고 답하지 않는다.
+        mockMvc.perform(purchase(body("PIN", UNIT_PRICE, UNIT_PRICE * 2, null)))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.paymentState").doesNotExist());
+
+        assertThat(paymentRepository.findAll().getFirst().getStatus())
+                .isEqualTo(PaymentStatus.REQUESTED);
+        assertThat(orderRepository.findAll()).isEmpty();
+    }
+
     // ---- 멱등 -----------------------------------------------------------
 
     @Test
