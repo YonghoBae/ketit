@@ -2,30 +2,31 @@
 
 GETIT은 티켓 중고거래 플랫폼이다. 일반거래·더치옥션·조건 기반 자동결제(예약구매)·조건 검색 챗봇 네 가지를 6주 팀 프로젝트 범위에서 다루며, 거래 모델은 에스크로다(카드 승인 → 판매자 전달 → 구매자 인수 → 구매확정 → 판매자 계좌 정산). `docs/`의 문서 집합은 그 설계를 구현 가능한 수준까지 내린 결과물이다. 모든 문서는 `docs/superpowers/specs/2026-08-25-getit-design.md` 한 편에서 파생됐고, 기능 요구사항 정의서 → ERD → API 명세 → 시퀀스 다이어그램 순으로 서로를 참조한다.
 
-**오늘(2026-08-27) 기준 규모: 요구사항 문서 7개 / 요구사항 224개, API 엔드포인트 70개, ERD 엔터티 25개, 시퀀스 다이어그램 15개.**
+**오늘(2026-09-01) 기준 규모: 요구사항 문서 7개 / 요구사항 236개, API 엔드포인트 74개, ERD 엔터티 28개, 시퀀스 다이어그램 15개.**
 
 ## 문서 지도
 
 | 문서 | 무엇이 들어있나 | 언제 보나 |
 |---|---|---|
 | [`superpowers/specs/2026-08-25-getit-design.md`](superpowers/specs/2026-08-25-getit-design.md) | 전체 설계 원본. 전제·아키텍처·거래 모델·상태머신·수수료·테스트 전략 | 처음 합류했을 때, 그리고 "왜 이렇게 설계했나"를 알아야 할 때 |
-| [`requirements/automatic-purchase-requirements.md`](requirements/automatic-purchase-requirements.md) | 자동구매(예약구매) 요구사항 45개 `AP-*`. 상태 어휘, 매칭·카드결제·복구·알림·정산 연계 | 자동구매 관련 어떤 작업이든. 상태 어휘의 정본 |
-| [`requirements/escrow-order-requirements.md`](requirements/escrow-order-requirements.md) | 주문 생명주기와 수동구매·제안가 결제 요구사항 27개 `ESCROW-*`, 분쟁, 금액 계산 | 주문 상태 전이, 분쟁, 에스크로 금액. **HTTP 오류코드 관례(§1.2)도 여기** |
-| [`requirements/account-requirements.md`](requirements/account-requirements.md) | 회원·인증·프로필·리뷰·알림함·판매자 제재 요구사항 32개 `ACC-*` | 로그인, 휴대전화 인증, 신뢰점수, 제재 표시 |
-| [`requirements/listing-requirements.md`](requirements/listing-requirements.md) | 매물 등록·수정·좌석·배송·더치옥션 요구사항 31개 `LIST-*` | 매물 등록 폼, 매물 상태 전이, 더치 가격 규칙 |
-| [`requirements/offer-chat-requirements.md`](requirements/offer-chat-requirements.md) | 채팅방·가격제안·10분 예약 요구사항 30개 `OFFER-*` | 채팅, 가격제안, 수락 후 결제 권한 |
+| [`requirements/automatic-purchase-requirements.md`](requirements/automatic-purchase-requirements.md) | 자동구매(예약구매) 요구사항 46개 `AP-*`. 상태 어휘, 매칭·카드결제·복구·알림·정산 연계 | 자동구매 관련 어떤 작업이든. 상태 어휘의 정본 |
+| [`requirements/escrow-order-requirements.md`](requirements/escrow-order-requirements.md) | 주문 생명주기와 수동구매·제안가 결제 요구사항 32개 `ESCROW-*`, 분쟁, 금액 계산, 취소 페널티·포인트 | 주문 상태 전이, 분쟁, 에스크로 금액, 판매자 취소 페널티. **HTTP 오류코드 관례(§1.2)도 여기** |
+| [`requirements/account-requirements.md`](requirements/account-requirements.md) | 회원·인증·프로필·리뷰·알림함·판매자 제재 요구사항 35개 `ACC-*` | 로그인, 휴대전화 인증, 신뢰점수, 제재 표시 |
+| [`requirements/listing-requirements.md`](requirements/listing-requirements.md) | 매물 등록·수정·좌석·배송·더치옥션·티켓 OCR 자동 채움 요구사항 37개 `LIST-*`(등록에는 판매자 인증 계좌가 필요하다) | 매물 등록 폼, 매물 상태 전이, 더치 가격 규칙, OCR 자동 채움 |
+| [`requirements/offer-chat-requirements.md`](requirements/offer-chat-requirements.md) | 채팅방·가격제안·10분 예약 요구사항 27개 `OFFER-*`. 채팅방은 결제(주문 생성) 시점에만 만들어진다 — 결제 전 협상은 가격제안만으로 한다(2026-09-01 개정) | 채팅, 가격제안, 수락 후 결제 권한 |
 | [`requirements/search-requirements.md`](requirements/search-requirements.md) | 검색 필터·정렬·검색 챗봇 요구사항 34개 `SRCH-*` | 검색 화면, 필터 조합, 챗봇 |
 | [`requirements/performance-catalog-requirements.md`](requirements/performance-catalog-requirements.md) | 공연·회차 카탈로그, KOPIS 주간 적재, 정가 검증 요구사항 25개 `PERF-*` | 공연 검색·회차 선택·정가 상한 |
-| [`erd/getit-erd.md`](erd/getit-erd.md) | 플랫폼 스키마 전체. 엔터티 25개의 컬럼·제약·인덱스·상태 전이표 | 테이블/엔티티/마이그레이션을 만들 때. 컬럼 이름의 유일한 정본 |
+| [`erd/getit-erd.md`](erd/getit-erd.md) | 플랫폼 스키마 전체. 엔터티 28개의 컬럼·제약·인덱스·상태 전이표(포인트·취소 페널티 포함) | 테이블/엔티티/마이그레이션을 만들 때. 컬럼 이름의 유일한 정본 |
 | [`api/trade-api.md`](api/trade-api.md) | 결제수단·연결계좌·에이전트·주문·관리자 엔드포인트 26개 + **공통 규약(§1)** | 자동구매 API. 인증·페이지네이션·`version`·`Idempotency-Key`·오류 형태의 정본 |
-| [`api/account-api.md`](api/account-api.md) | 계정·프로필·리뷰·알림 엔드포인트 14개 | 회원 관련 API |
-| [`api/offer-chat-api.md`](api/offer-chat-api.md) | 채팅·가격제안 엔드포인트 11개 | 채팅/제안 API |
-| [`api/listing-api.md`](api/listing-api.md) | 매물 엔드포인트 6개 + 매물 측 스케줄러 | 매물 API |
+| [`api/account-api.md`](api/account-api.md) | 계정·프로필·리뷰·알림·포인트 내역 엔드포인트 17개 | 회원 관련 API |
+| [`api/offer-chat-api.md`](api/offer-chat-api.md) | 채팅·가격제안 엔드포인트 10개(채팅방 개설 엔드포인트 없음 — 방은 결제 시 서버가 만든다) | 채팅/제안 API |
+| [`api/listing-api.md`](api/listing-api.md) | 매물 엔드포인트 8개(티켓 OCR 자동 채움 포함) + 매물 측 스케줄러 | 매물 API |
 | [`api/order-api.md`](api/order-api.md) | 주문·분쟁 엔드포인트 5개 | 주문 조회·전이·분쟁 접수 API |
 | [`api/performance-catalog-api.md`](api/performance-catalog-api.md) | 공연·회차 엔드포인트 5개 | 공연 카탈로그 API |
 | [`api/search-api.md`](api/search-api.md) | 검색·챗봇 엔드포인트 3개 | 검색 API |
 | [`sequences/automatic-purchase-sequences.md`](sequences/automatic-purchase-sequences.md) | 자동구매 상호작용 15개(SEQ-01~15). 트랜잭션 경계와 커밋 이후 동작 | "이 호출이 어느 트랜잭션 안이고 무엇이 밖인가"를 확인할 때 |
-| [`integrations/ssafy-card-payment-contract.md`](integrations/ssafy-card-payment-contract.md) | SSAFY 금융망이 설계 전제를 만족하는지에 대한 검증 판정(VERDICT: PASS)과 환불 경계 재설계 근거 | 결제·정산·환불을 구현하기 전에 |
+| [`integrations/toss-payments-contract.md`](integrations/toss-payments-contract.md) | 카드결제 제공자(토스페이먼츠) 검증 판정(VERDICT: PASS, 2026-09-01). 빌링키·결제승인·카드취소 계약과 SSAFY 대비 무엇이 단순화되는지 | 카드결제·자동구매 승인·환불을 구현하기 전에 |
+| [`integrations/ssafy-card-payment-contract.md`](integrations/ssafy-card-payment-contract.md) | SSAFY 금융망 검증 판정(VERDICT: PASS). **카드결제·정기결제 부분은 문서에서 들어냈고 위 토스페이먼츠 계약으로 대체됐다** — 지금은 계좌 이체(판매자 정산)·1원 인증만 다룬다 | 판매자 정산 이체·1원 계좌 인증을 구현하기 전에 |
 | [`integrations/ssafy-api-details.md`](integrations/ssafy-api-details.md) | 사용할 금융망 엔드포인트의 요청/응답 필드 원문 발췌 | 금융망 호출 코드를 실제로 짤 때 |
 | [`integrations/ssafy-api-list.md`](integrations/ssafy-api-list.md) | 금융망 전체 API 목록(이름·URL·메서드) | 필요한 금융망 API가 존재하는지 찾을 때 |
 | [`conventions/README.md`](conventions/README.md) | 개발 컨벤션 3종의 색인. Git 브랜치·커밋·PR, REST API 공통 규칙, Spring 구현 규칙 | 브랜치를 만들거나 커밋·PR을 올릴 때, 엔드포인트를 구현할 때 |
