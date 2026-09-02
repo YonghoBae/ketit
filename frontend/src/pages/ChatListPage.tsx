@@ -32,7 +32,8 @@ export default function ChatListPage() {
               <span className="flex flex-col items-end gap-1 text-right">
                 <span className="text-xs text-ink-secondary">{thread.timeLabel}</span>
                 {thread.unread > 0 && (
-                  <span className="rounded-sm border border-green-line bg-green-soft px-1.5 text-xs font-extrabold text-green-deep">
+                  // 원본 `.unread-badge`는 스타일 없는 맨 숫자다 — 채움 알약이 아니다.
+                  <span className="text-xs font-extrabold tabular-nums text-green-deep">
                     {thread.unread}
                     <span className="sr-only">건 읽지 않음</span>
                   </span>

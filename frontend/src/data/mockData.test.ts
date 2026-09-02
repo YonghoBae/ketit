@@ -316,6 +316,13 @@ describe('phase 0b referential integrity', () => {
     }
   })
 
+  it('leaves some recently-viewed rows unwished so both heart states are visible', () => {
+    const wished = new Set(wishlist.map((w) => w.ticketId))
+    const saved = recentlyViewed.filter((r) => wished.has(r.ticketId))
+    expect(saved.length).toBeGreaterThan(0)
+    expect(saved.length).toBeLessThan(recentlyViewed.length)
+  })
+
   it('names a real performance in every review', () => {
     for (const r of reviews) expect(tickets.some((t) => t.title === r.performance)).toBe(true)
   })
@@ -404,6 +411,12 @@ describe('phase 0b money and masking', () => {
       const ticket = tickets.find((x) => x.id === listing.ticketId)!
       expect(t.deliveryFee).toBe(ticket.deliveryFee)
     }
+  })
+
+  it('keeps GETIT PAY as the brand of the second card, not its edition', () => {
+    const getitPay = paymentMethods.find((m) => m.id === 'pm-shinhan')!
+    expect(getitPay.brand).toBe('GETIT PAY')
+    expect(getitPay.editionLabel).toBe('Shinhan Card')
   })
 
   it('reuses the order fixture card string and never stores a full PAN or CVC', () => {

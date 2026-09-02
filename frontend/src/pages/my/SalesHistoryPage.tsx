@@ -6,6 +6,8 @@ import { useStore } from '../../data/store'
 /**
  * 원본 `sales-history` 5736. 내 매물이므로 주문이 아니라 `sellerListings`에서 파생한다.
  * 원본 탭의 `완료 1`에 해당하는 매물이 데이터에 없어 실제 카운트(0)를 그린다.
+ * 일반판매 줄은 원본대로 배지 `일반 판매` · 배지줄 오른쪽에 판매 상태 ·
+ * 가격줄 오른쪽에 회차(`9/13(토) 18:00 · D-20`)를 둔다.
  */
 export default function SalesHistoryPage() {
   const { sellerListings, tickets, reverseListings } = useStore()
@@ -47,9 +49,13 @@ export default function SalesHistoryPage() {
               badge={listing.badge}
               price={reverse ? reverse.currentPrice : (listing.pricePerTicket ?? ticket.price)}
               nextPrice={reverse?.nextPrice}
-              sub={listing.seatDetail}
+              sub={listing.subLabel}
               to={reverse ? `/reverse/listings/${reverse.id}` : `/tickets/${ticket.id}`}
-              aside={<span className="text-xs text-ink-secondary">{listing.subLabel}</span>}
+              aside={
+                <span className="text-xs text-ink-secondary">
+                  {reverse ? listing.subLabel : listing.status === 'SOLD' ? '판매 완료' : '판매 중'}
+                </span>
+              }
             />
           )
         })}

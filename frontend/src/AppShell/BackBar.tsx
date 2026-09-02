@@ -9,7 +9,12 @@ export type BackBarAction = {
   text?: string
   /** 버튼의 접근 가능한 이름 */
   label: string
-  to: string
+  /** 링크 액션의 목적지. 없으면 버튼 액션이고 `onClick`이 동작을 준다. */
+  to?: string
+  /** 상태를 바꾸는 액션. 라우트 맵이 아니라 페이지가 `useBackBarAction`으로 실어 보낸다. */
+  onClick?: () => void
+  /** 토글 액션의 눌림 상태 (관심 티켓 `편집`). */
+  pressed?: boolean
 }
 
 const iconButton = 'grid size-11 place-items-center rounded-full text-ink active:bg-soft'
@@ -36,28 +41,47 @@ export default function BackBar({
   return (
     <header
       aria-label="화면 헤더"
-      className="sticky top-0 z-20 grid h-13 grid-cols-[44px_1fr_auto] items-center border-b border-line-subtle bg-surface px-2 md:hidden"
+      className={`sticky top-0 z-20 grid h-13 items-center border-b border-line-subtle bg-surface md:hidden ${
+        back ? 'grid-cols-[44px_1fr_auto] px-2' : 'grid-cols-[1fr_auto] px-5'
+      }`}
     >
-      {back ? (
+      {back && (
         <button type="button" aria-label="뒤로" className={iconButton} onClick={() => navigate(-1)}>
           <ChevronLeftIcon />
         </button>
-      ) : (
-        <span />
       )}
-      <strong className="text-center text-[15px] font-extrabold tracking-[-0.02em] text-ink">
+      {/* back bar는 가운데 15px/800, title bar(탭 목적지)는 좌측 20px/900 — 원본 `.header-title`. */}
+      <strong
+        className={
+          back
+            ? 'text-center text-[15px] font-extrabold tracking-[-0.02em] text-ink'
+            : 'text-[20px] font-black tracking-[-0.05em] text-ink'
+        }
+      >
         {title}
       </strong>
       {action ? (
-        <Link
-          to={action.to}
-          aria-label={action.label}
-          className={action.icon ? iconButton : textButton}
-        >
-          {action.icon ?? action.text}
-        </Link>
+        action.to ? (
+          <Link
+            to={action.to}
+            aria-label={action.label}
+            className={action.icon ? iconButton : textButton}
+          >
+            {action.icon ?? action.text}
+          </Link>
+        ) : (
+          <button
+            type="button"
+            onClick={action.onClick}
+            aria-label={action.label}
+            aria-pressed={action.pressed}
+            className={action.icon ? iconButton : textButton}
+          >
+            {action.icon ?? action.text}
+          </button>
+        )
       ) : (
-        <span className="w-11" />
+        back && <span className="w-11" />
       )}
     </header>
   )

@@ -22,7 +22,9 @@ describe('CheckoutPage', () => {
     expect(screen.getByText('뮤지컬 지킬앤하이드')).toBeInTheDocument()
     expect(screen.getByText('결제 금액').nextElementSibling).toHaveTextContent('148,000원')
     expect(screen.getByText('•••• •••• •••• 4921')).toBeInTheDocument()
-    expect(screen.getByText('공식 양도')).toBeInTheDocument()
+    // 결제 화면에는 양도 방식 섹션이 없다 — 그건 상세 화면의 블록이다 (원본 payment 3944).
+    expect(screen.getByRole('heading', { name: '결제 수단' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '양도 방식' })).not.toBeInTheDocument()
     // 아직 주문은 없다.
     expect(screen.queryByText('안전결제가 완료됐어요')).not.toBeInTheDocument()
   })
@@ -77,5 +79,15 @@ describe('CheckoutPage', () => {
   it('redirects an unknown ticket id to the market home', () => {
     renderAt('/checkout/nope')
     expect(screen.getByRole('heading', { level: 1, name: '마켓' })).toBeInTheDocument()
+  })
+
+  // 원본 설계에서 채워진 1차 CTA는 `--ink`다. 초록은 배지·타임라인 점 같은 강조색이라
+  // 여기서 초록으로 되돌아가면 원본과 어긋난다.
+  it('paints the primary CTA with the ink treatment, not green', () => {
+    renderAt('/checkout/jekyll')
+    const cta = screen.getByRole('button', { name: '148,000원 안전결제 승인하기' })
+    expect(cta.className).toContain('bg-ink')
+    expect(cta.className).toContain('text-surface')
+    expect(cta.className).not.toMatch(/bg-green/)
   })
 })

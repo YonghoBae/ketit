@@ -1,4 +1,6 @@
+import { SegmentControl } from '../ui'
 import { useSearchParams } from 'react-router'
+import { SearchIcon } from '../AppShell/icons'
 import { searchTickets } from '../data/mockData'
 import { useStore } from '../data/store'
 import TicketCard from '../features/market/TicketCard'
@@ -21,9 +23,11 @@ export default function MarketPage() {
   }
 
   return (
-    <div className="flex flex-col gap-4 md:gap-5">
+    <div className="flex flex-col gap-3 md:gap-5">
       <h1 className="sr-only text-2xl font-bold text-ink md:not-sr-only">마켓</h1>
-      <label className="flex flex-col gap-1.5">
+      {/* 원본 `.searchbox` — 좌측 19px 돋보기가 필드 안에 든다 (검색창 규칙). */}
+      <label className="flex items-center gap-2 rounded-md border border-line bg-surface px-3">
+        <SearchIcon className="size-5 shrink-0 text-ink-secondary" />
         <span className="sr-only">공연 검색</span>
         <input
           type="search"
@@ -31,35 +35,16 @@ export default function MarketPage() {
           onChange={(e) => setParams(next({ q: e.target.value }), { replace: true })}
           placeholder="공연명을 검색하세요"
           aria-label="공연 검색"
-          className="min-h-[44px] rounded-md border border-line bg-surface px-4 text-base text-ink placeholder:text-ink-secondary focus:border-green focus:outline-none"
+          className="min-h-[44px] w-full bg-transparent text-base text-ink placeholder:text-ink-secondary focus:outline-none"
         />
       </label>
-      <div
-        className="flex gap-1 rounded-pill border border-line bg-soft p-1"
-        role="group"
-        aria-label="카테고리"
-      >
-        {categories.map((c) => {
-          const value = c === '전체' ? '' : c
-          const active = value === category
-          return (
-            <button
-              key={c}
-              type="button"
-              aria-pressed={active}
-              onClick={() => setParams(next({ category: value }), { replace: true })}
-              className={`min-h-[44px] flex-1 rounded-pill text-sm ${
-                active
-                  ? 'bg-surface font-bold text-ink shadow-sm'
-                  : 'font-semibold text-ink-secondary'
-              }`}
-            >
-              {c}
-            </button>
-          )
-        })}
-      </div>
-      <div className="flex items-center gap-3 rounded-md border border-green-line bg-green-soft p-4">
+      <SegmentControl
+        label="카테고리"
+        items={categories.map((c) => ({ id: c === '전체' ? '' : c, label: c }))}
+        value={category}
+        onSelect={(id) => setParams(next({ category: id }), { replace: true })}
+      />
+      <div className="flex items-center gap-3 rounded-md border border-green-line bg-green-soft px-[15px] py-[13px]">
         <div>
           <p className="text-sm font-extrabold text-green-deep">
             모든 매물이 정가 이하 · 수수료 포함
@@ -68,24 +53,26 @@ export default function MarketPage() {
             구입가격 증빙을 확인한 매물만 등록돼요. 결제 총액이 정가를 넘지 않아요.
           </p>
         </div>
-        <svg
-          viewBox="0 0 24 24"
-          width={28}
-          height={28}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={2}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-          className="ml-auto shrink-0 text-green-deep"
-        >
-          <path d="M12 3l7 3v6c0 4.4-3 7.7-7 9-4-1.3-7-4.6-7-9V6l7-3z" />
-          <path d="M9 12l2 2 4-4" />
-        </svg>
+        {/* 원본 `.safe-icon` — 방패는 36px 라운드 사각 배경 안에 든다. 맨 아이콘이 아니다. */}
+        <span className="ml-auto grid size-9 shrink-0 place-items-center rounded-md bg-green-line text-green-deep">
+          <svg
+            viewBox="0 0 24 24"
+            width={19}
+            height={19}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M12 3l7 3v6c0 4.4-3 7.7-7 9-4-1.3-7-4.6-7-9V6l7-3z" />
+            <path d="M9 12l2 2 4-4" />
+          </svg>
+        </span>
       </div>
       <UrgentStrip />
-      <section aria-labelledby="listings-heading" className="flex flex-col gap-3">
+      <section aria-labelledby="listings-heading" className="flex flex-col gap-2.5">
         <h2 id="listings-heading" className="text-sm font-extrabold text-ink">
           공연 임박 매물
         </h2>
@@ -94,7 +81,7 @@ export default function MarketPage() {
             조건에 맞는 매물이 없어요.
           </p>
         ) : (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-4 lg:grid-cols-4">
             {results.map((ticket) => (
               <TicketCard key={ticket.id} ticket={ticket} />
             ))}

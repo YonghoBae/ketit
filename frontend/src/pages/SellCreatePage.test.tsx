@@ -52,7 +52,7 @@ describe('SellCreatePage', () => {
   it('rejects a price above the face value and adds nothing', async () => {
     const user = userEvent.setup()
     renderSell()
-    const price = screen.getByLabelText('1매당 판매 단가')
+    const price = screen.getByLabelText(/1매당 판매 단가/)
     await user.clear(price)
     await user.type(price, '200000')
     await user.click(submit())
@@ -66,10 +66,10 @@ describe('SellCreatePage', () => {
     const user = userEvent.setup()
     renderSell()
     await user.click(screen.getByRole('radio', { name: /역경매 \(더치옥션\)/ }))
-    const floor = screen.getByLabelText('최저 단가 (하한가)')
+    const floor = screen.getByLabelText(/최저 단가 \(하한가\)/)
     await user.clear(floor)
     await user.type(floor, '185000')
-    const start = screen.getByLabelText('시작 단가 (상한)')
+    const start = screen.getByLabelText(/시작 단가 \(상한\)/)
     await user.clear(start)
     await user.type(start, '180000')
     await user.click(submit())
@@ -81,7 +81,7 @@ describe('SellCreatePage', () => {
     const user = userEvent.setup()
     renderSell()
     await user.click(screen.getByRole('radio', { name: /역경매 \(더치옥션\)/ }))
-    const start = screen.getByLabelText('시작 단가 (상한)')
+    const start = screen.getByLabelText(/시작 단가 \(상한\)/)
     await user.clear(start)
     await user.type(start, '195000')
     await user.click(submit())
@@ -110,5 +110,34 @@ describe('SellCreatePage', () => {
       '양도 / 배송 방식을 1개 이상 선택해주세요.',
     )
     expect(probe()).toBe('3/3/AVAILABLE/DUTCH')
+  })
+})
+
+// 결함 11 — 원본이 `*`로 표시하던 필수 항목 7개. 색만이 아니라 이름으로도 읽힌다.
+describe('SellCreatePage 필수 표시', () => {
+  it('marks all seven required labels and announces them to assistive tech', () => {
+    render(
+      <StoreProvider>
+        <MemoryRouter initialEntries={['/sell']}>
+          <App />
+        </MemoryRouter>
+      </StoreProvider>,
+    )
+    const required = [
+      '공연 회차 일시',
+      '판매 수량',
+      '좌석 형태',
+      '좌석 등급',
+      '1매당 판매 단가',
+      '양도 / 배송 방식 (1개 이상 선택)',
+    ]
+    // `*`는 aria-hidden, 뜻은 sr-only `(필수)`가 옮긴다 — 장식으로만 두지 않는다.
+    const markers = screen.getAllByText('*', { selector: '[aria-hidden="true"]' })
+    expect(markers).toHaveLength(required.length)
+    for (const [i, marker] of markers.entries()) {
+      const owner = marker.closest('label, legend')!
+      expect(owner.textContent?.replace(/\s+/g, ' ')).toContain(required[i])
+      expect(marker.nextElementSibling).toHaveTextContent('(필수)')
+    }
   })
 })
