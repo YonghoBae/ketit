@@ -24,9 +24,13 @@ export default function UrgentStrip() {
             />
             <div className="min-w-0">
               <p className="text-xs font-semibold text-ink-secondary">{item.label}</p>
+              {/* 마감 카운트다운은 오렌지 **판**(면 + 테두리) 위의 ink 글자다 —
+                  흰 배경 위 오렌지 글자는 3.05:1이라 AA를 못 넘긴다. 인하 예고는 초록 글자. */}
               <p
                 className={`mt-0.5 text-base font-extrabold tabular-nums ${
-                  item.deadline ? 'text-ink' : 'text-green-deep'
+                  item.deadline
+                    ? 'inline-block whitespace-nowrap rounded-sm border border-orange bg-orange-soft px-1.5 text-ink'
+                    : 'text-green-deep'
                 }`}
               >
                 {item.value}

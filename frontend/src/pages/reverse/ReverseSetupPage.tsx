@@ -12,6 +12,7 @@ import {
   type PayMode,
 } from '../../data/mockData'
 import { useStore } from '../../data/store'
+import { MoneyInput } from '../../ui'
 import SummaryLine from '../../features/reverse/SummaryLine'
 
 const field =
@@ -39,6 +40,7 @@ export default function ReverseSetupPage() {
         0,
     ),
   )
+  const [editing, setEditing] = useState(false)
   const [payMode, setPayMode] = useState<PayMode>('AUTO_PAY')
   const [error, setError] = useState('')
 
@@ -121,24 +123,44 @@ export default function ReverseSetupPage() {
             {session ? sessionShowtime(session) : ticket.dateLabel}
           </span>
         </div>
-        <span className="shrink-0 rounded-pill bg-orange-soft px-2 py-1 text-xs font-bold text-ink">
+        {/* 원본 `.auction-badge` — 초록이다. 오렌지는 마감임박·인하 중 전용. */}
+        <span className="shrink-0 rounded-pill border border-green-line bg-green-soft px-2 py-1 text-xs font-extrabold text-green-deep">
           역경매
         </span>
       </div>
 
-      <div className="rounded-md bg-surface p-4 shadow-sm">
-        <label className="flex flex-col gap-1.5">
-          <span className="text-sm font-semibold text-ink">목표 구매가</span>
-          <input
-            className={field}
-            type="number"
-            min={1}
-            max={listing.currentPrice}
-            inputMode="numeric"
-            value={target}
-            onChange={(e) => setTarget(e.target.value)}
-          />
-        </label>
+      {/* 원본 `.target-card` — 그룹 레이블 + 24px/900 대표 금액 + `금액 변경` 버튼.
+          이 화면의 헤드라인 숫자이므로 평범한 입력 필드로 내리지 않는다. */}
+      <div className="rounded-lg bg-surface p-4 shadow-sm">
+        <span className="text-xs font-semibold text-ink-secondary">목표 구매가</span>
+        <div className="mt-2 flex items-end justify-between gap-3">
+          {editing ? (
+            <div className="min-w-0 flex-1">
+              {/* 필드 밖 `원`이 접근 가능한 이름에 섞이지 않도록 명시적으로 연결한다. */}
+              <label htmlFor="reverse-target" className="sr-only">
+                목표 구매가
+              </label>
+              <MoneyInput
+                id="reverse-target"
+                autoFocus
+                className={field}
+                value={target}
+                onChange={setTarget}
+              />
+            </div>
+          ) : (
+            <b className="text-2xl font-black tracking-[-0.04em] tabular-nums text-ink">
+              {won(targetPrice)}
+            </b>
+          )}
+          <button
+            type="button"
+            onClick={() => setEditing((v) => !v)}
+            className="min-h-11 shrink-0 rounded-sm bg-soft px-3 text-xs font-extrabold text-ink"
+          >
+            {editing ? '입력 완료' : '금액 변경'}
+          </button>
+        </div>
         <p className="mt-2 text-xs text-ink-secondary">
           목표가 자체로 예약결제되는 것은 아니에요. 가격이 목표가 이하가 되는 첫 시점의{' '}
           <b className="font-bold text-ink">실제 현재가</b>로 결제합니다. 예:{' '}
@@ -147,13 +169,18 @@ export default function ReverseSetupPage() {
         </p>
       </div>
 
-      <fieldset className="m-0 rounded-md border-0 bg-surface p-4 shadow-sm">
+      {/* 원본 `.authority-option` — 페이지 바탕 위 흰 옵션 카드. 카드 안 회색 채움 행이 아니다. */}
+      <fieldset className="m-0 border-0 p-0">
         <legend className="mb-2 text-sm font-bold text-ink">목표가 도달 시</legend>
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-2.5">
           {targetPayModeOptions.map((option) => (
             <label
               key={option.id}
-              className="flex min-h-[44px] items-start gap-2.5 rounded-md bg-soft p-3"
+              className={`flex min-h-[44px] cursor-pointer items-start gap-3 rounded-md border-2 p-3 ${
+                payMode === option.id
+                  ? 'border-ink bg-surface shadow-sm'
+                  : 'border-line bg-surface'
+              }`}
             >
               <input
                 type="radio"
@@ -161,10 +188,10 @@ export default function ReverseSetupPage() {
                 value={option.id}
                 checked={payMode === option.id}
                 onChange={() => setPayMode(option.id)}
-                className="mt-1 accent-[#0ea668]"
+                className="mt-0.5 size-[19px] shrink-0 accent-ink"
               />
               <span>
-                <span className="block text-sm font-semibold text-ink">{option.title}</span>
+                <span className="block text-sm font-bold text-ink">{option.title}</span>
                 <span className="block text-xs text-ink-secondary">{option.description}</span>
               </span>
             </label>
@@ -184,18 +211,17 @@ export default function ReverseSetupPage() {
         </ul>
       </div>
 
-      <div className="rounded-md bg-surface p-4 shadow-sm">
-        <SummaryLine label="티켓 목표 상한가" value={won(targetPrice)} />
+      {/* 원본 `.setup-total` — 결제 요약은 통째로 초록을 입고, 초록 글자는 합계 하나뿐이다. */}
+      <div className="rounded-md border border-green-line bg-green-soft p-4">
+        <SummaryLine tinted label="티켓 목표 상한가" value={won(targetPrice)} />
         <SummaryLine
+          tinted
           label="배송비"
           value={`${won(ticket.deliveryFee)} (${ticket.delivery})`}
         />
-        <SummaryLine
-          label="플랫폼 수수료"
-          value={<span className="text-green-deep">0원 (무료)</span>}
-        />
-        <SummaryLine label="결제수단" value={paymentMethodLabel} />
-        <SummaryLine label="최대 총 결제금액" value={won(previewTotal)} total />
+        <SummaryLine tinted label="플랫폼 수수료" value="0원 (무료)" />
+        <SummaryLine tinted label="결제수단" value={paymentMethodLabel} />
+        <SummaryLine tinted label="최대 총 결제금액" value={won(previewTotal)} total />
       </div>
 
       <p className="rounded-md bg-soft p-3 text-xs text-ink-secondary">
@@ -214,7 +240,7 @@ export default function ReverseSetupPage() {
 
       <button
         type="submit"
-        className="min-h-[52px] rounded-md bg-green-deep px-3 text-base font-bold text-surface transition-colors hover:bg-green"
+        className="min-h-[52px] rounded-md bg-ink px-3 text-base font-bold text-surface transition-colors hover:bg-ink-secondary"
       >
         {won(targetPrice)}에 목표가 예약구매 걸기
       </button>

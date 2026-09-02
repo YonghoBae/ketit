@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router'
 import { describe, expect, it } from 'vitest'
@@ -133,5 +133,19 @@ describe('MarketPage', () => {
       'href',
       '/tickets/jekyll',
     )
+  })
+})
+
+// 결함 12 — 홈 역경매 카드는 다음 인하가를 fixture 값 그대로 보여준다.
+describe('MarketPage 역경매 카드', () => {
+  it('shows the next drop price on the 실시간 인하 중 card', () => {
+    renderAt('/')
+    const laughs = screen.getByRole('link', { name: /뮤지컬 웃는 남자/ })
+    expect(within(laughs).getByText('실시간 인하 중')).toBeInTheDocument()
+    expect(within(laughs).getByText('↓ 공연까지 자동 인하 · 다음 174,000원')).toBeInTheDocument()
+
+    // 일반 매물에는 붙지 않는다.
+    const jekyll = screen.getByRole('link', { name: /뮤지컬 지킬앤하이드/ })
+    expect(within(jekyll).queryByText(/↓ 다음/)).not.toBeInTheDocument()
   })
 })

@@ -48,10 +48,14 @@ describe('ReverseDetailPage', () => {
 })
 
 describe('ReverseSetupPage', () => {
-  it('prices the reservation with the platform shipping fee, not the original 0원', () => {
+  it('prices the reservation with the platform shipping fee, not the original 0원', async () => {
+    const user = userEvent.setup()
     renderAt('/reverse/new?listing=rv-laughs')
     expect(screen.getByRole('heading', { level: 1, name: '자동구매 설정' })).toBeInTheDocument()
-    expect(screen.getByLabelText('목표 구매가')).toHaveValue(158000)
+    // 목표가는 24px 대표 금액으로 보이고, `금액 변경`을 눌러야 입력 필드가 열린다.
+    expect(screen.getAllByText('158,000원').length).toBeGreaterThan(0)
+    await user.click(screen.getByRole('button', { name: '금액 변경' }))
+    expect(screen.getByLabelText('목표 구매가')).toHaveValue('158,000')
     expect(screen.getByText('3,000원 (지류 · 실물배송)')).toBeInTheDocument()
     expect(screen.getByText('161,000원')).toBeInTheDocument()
   })
@@ -59,6 +63,7 @@ describe('ReverseSetupPage', () => {
   it('rejects a target above the current price and creates nothing', async () => {
     const user = userEvent.setup()
     renderAt('/reverse/new?listing=rv-laughs')
+    await user.click(screen.getByRole('button', { name: '금액 변경' }))
     const target = screen.getByLabelText('목표 구매가')
     await user.clear(target)
     await user.type(target, '180000')
@@ -72,6 +77,7 @@ describe('ReverseSetupPage', () => {
   it('creates a reservation and lands on its watch screen', async () => {
     const user = userEvent.setup()
     renderAt('/reverse/new?listing=rv-laughs')
+    await user.click(screen.getByRole('button', { name: '금액 변경' }))
     const target = screen.getByLabelText('목표 구매가')
     await user.clear(target)
     await user.type(target, '150000')

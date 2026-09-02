@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useBackBarTitle } from '../../AppShell/backBarTitle'
+import { useBackBarAction, useBackBarTitle } from '../../AppShell/backBarTitle'
 import { refCard } from '../../features/my/derive'
 import { DealCard, EmptyNote, HeartButton, TabBar } from '../../features/my/ui'
 import { useStore } from '../../data/store'
@@ -8,7 +8,10 @@ import { useStore } from '../../data/store'
 export default function WishlistPage() {
   const { wishlist, tickets, reverseListings, toggleWishlist } = useStore()
   const [tab, setTab] = useState('all')
+  const [editing, setEditing] = useState(false)
   useBackBarTitle(`관심 티켓 (${wishlist.length})`)
+  // 원본대로 `편집`은 백바 우측 액션이다 — 본문에 같은 컨트롤을 복제하지 않는다.
+  useBackBarAction(() => setEditing((v) => !v), editing)
 
   const auction = wishlist.filter((w) => w.reverseListingId)
   const general = wishlist.filter((w) => !w.reverseListingId)
@@ -42,11 +45,21 @@ export default function WishlistPage() {
               sub={card.sub}
               to={card.to}
               aside={
-                <HeartButton
-                  title={card.ticket.title}
-                  active
-                  onToggle={() => toggleWishlist(ref.ticketId)}
-                />
+                editing ? (
+                  <button
+                    type="button"
+                    onClick={() => toggleWishlist(ref.ticketId)}
+                    className="relative z-10 ml-auto min-h-[44px] shrink-0 rounded-sm border border-line px-3 text-xs font-bold text-ink-secondary"
+                  >
+                    삭제<span className="sr-only"> {card.ticket.title}</span>
+                  </button>
+                ) : (
+                  <HeartButton
+                    title={card.ticket.title}
+                    active
+                    onToggle={() => toggleWishlist(ref.ticketId)}
+                  />
+                )
               }
             />
           )

@@ -22,8 +22,8 @@ describe('TradePage', () => {
     expect(screen.getByText('뮤지컬 지킬앤하이드')).toBeInTheDocument()
     // 결제수단·금액은 요약 박스와 양도 진행 1단계(fixture) 두 곳에 나온다.
     expect(screen.getAllByText(/현대카드 •••• 4921/)).toHaveLength(2)
-    expect(screen.getByText('1. 결제 완료 (PAID)')).toBeInTheDocument()
-    expect(screen.getByText('4. 구매확정 → 판매자 정산 (CONFIRMED)')).toBeInTheDocument()
+    expect(screen.getByText('1. 결제 완료')).toBeInTheDocument()
+    expect(screen.getByText('4. 구매확정 → 판매자 정산')).toBeInTheDocument()
   })
 
   it('pays out 상품금액 + 배송비 to the seller on a 실물배송 order', async () => {
@@ -31,11 +31,44 @@ describe('TradePage', () => {
     renderAt('/tickets/iu')
     await user.click(screen.getByRole('button', { name: '안전결제로 구매하기' }))
     await user.click(screen.getByRole('button', { name: '152,000원 안전결제 승인하기' }))
-    expect(screen.getByText(/현대카드 •••• 4921 · 152,000원/)).toBeInTheDocument()
+    // 히어로 요약과 양도 진행 1단계가 같은 금액(상품금액 + 배송비)을 말한다.
+    expect(screen.getAllByText(/현대카드 •••• 4921 · 152,000원/)).toHaveLength(2)
     expect(screen.getByText('배송비').nextElementSibling).toHaveTextContent('3,000원')
     expect(screen.getByText('판매자 정산 예정액').nextElementSibling).toHaveTextContent(
       '152,000원',
     )
+  })
+
+  // 결함 1 — 히어로 · 결제 줄 · 양도 진행 1단계 · 정산 예정액이 한 금액을 말해야 한다.
+  it('states one payment amount everywhere on the 지류 trade screen', async () => {
+    const user = userEvent.setup()
+    renderAt('/tickets/laughs')
+    await user.click(screen.getByRole('button', { name: '안전결제로 구매하기' }))
+    await user.click(screen.getByRole('button', { name: '181,000원 안전결제 승인하기' }))
+
+    // 178,000 (티켓 금액) + 3,000 (배송비) = 181,000. 이 화면에 178,000은
+    // `티켓 금액` 내역 한 줄에만 나온다.
+    expect(screen.getAllByText(/현대카드 •••• 4921 · 181,000원/)).toHaveLength(2)
+    expect(screen.getByText('티켓 금액').nextElementSibling).toHaveTextContent('178,000원')
+    expect(screen.getByText('배송비').nextElementSibling).toHaveTextContent('3,000원')
+    expect(screen.getByText('판매자 정산 예정액').nextElementSibling).toHaveTextContent(
+      '181,000원',
+    )
+    // 히어로 · 티켓 카드 결제 금액 행 · 정산 예정액 세 곳이 같은 금액을 말한다.
+    expect(screen.getAllByText('181,000원')).toHaveLength(3)
+    expect(screen.getAllByText('178,000원')).toHaveLength(1)
+  })
+
+  // 결함 2 — 체크아웃으로 만든 주문은 예약구매로 체결됐다고 말하지 않는다.
+  it('does not claim a checkout order completed as a 예약구매', async () => {
+    const user = userEvent.setup()
+    renderAt('/tickets/laughs')
+    await user.click(screen.getByRole('button', { name: '안전결제로 구매하기' }))
+    await user.click(screen.getByRole('button', { name: '181,000원 안전결제 승인하기' }))
+    expect(screen.getByText('구매 방식').nextElementSibling).toHaveTextContent(
+      '직접 결제 (일반 구매)',
+    )
+    expect(screen.queryByText('조건부 예약구매 완료')).not.toBeInTheDocument()
   })
 
   it('shows the escrow hero and the 양도 진행 timeline alongside the order-status one', () => {
@@ -89,7 +122,7 @@ describe('TradePage', () => {
     renderAt('/trade/order-1')
     await user.click(screen.getByRole('button', { name: '구매확정하기' }))
     // ESCROW-STATE-001: 판매자 전달은 일어나지 않았다 — 완료로 주장하지 않는다.
-    for (const title of ['양도 대기', '2. 티켓 전달 (TICKET_SENT)']) {
+    for (const title of ['양도 대기', '2. 티켓 전달']) {
       const row = screen.getByText(title).closest('li')!
       expect(row).toHaveTextContent('해당 없음')
       expect(row).not.toHaveTextContent('완료')

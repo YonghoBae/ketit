@@ -44,6 +44,23 @@ describe('useStore', () => {
     expect(agent.conditionSummary).toBe('VIP/R석 · 2매 연석 · 165,000원 이하')
   })
 
+  it('pauses an ACTIVE agent and leaves a PAUSED one untouched', () => {
+    const { result } = renderHook(() => useStore(), { wrapper })
+    const status = (id: string) => result.current.agents.find((a) => a.id === id)!.status
+    expect(status('agent-2')).toBe('ACTIVE')
+    act(() => {
+      result.current.pauseAgent('agent-2')
+    })
+    expect(status('agent-2')).toBe('PAUSED')
+    // 이미 멈춘 예약구매도, 없는 id도 무변경 — `confirmOrder`와 같은 가드다.
+    act(() => {
+      result.current.pauseAgent('agent-1')
+      result.current.pauseAgent('nope')
+    })
+    expect(status('agent-1')).toBe('PAUSED')
+    expect(result.current.agents).toHaveLength(2)
+  })
+
   it('creates a PAID order priced from the ticket', () => {
     const { result } = renderHook(() => useStore(), { wrapper })
     let id = ''

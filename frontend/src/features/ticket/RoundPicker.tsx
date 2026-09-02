@@ -39,7 +39,7 @@ export default function RoundPicker({
                 session.soldOut
                   ? `${base} cursor-not-allowed border-line bg-soft text-ink-secondary`
                   : on
-                    ? `${base} border-green-deep bg-green-soft text-ink`
+                    ? `${base} border-ink bg-ink text-surface`
                     : `${base} border-line bg-surface text-ink`
               }
             >
@@ -49,7 +49,7 @@ export default function RoundPicker({
               </span>
               <span
                 className={
-                  session.soldOut ? 'text-xs text-ink-secondary' : 'text-xs text-green-deep'
+                  session.soldOut ? 'text-xs text-ink-secondary' : on ? 'text-xs text-surface' : 'text-xs text-green-deep'
                 }
               >
                 {session.lowestLabel}
@@ -58,10 +58,6 @@ export default function RoundPicker({
           )
         })}
       </div>
-      <p className="text-xs text-ink-secondary">
-        지금 보고 있는 매물은 이 티켓의 회차예요. 다른 회차는 최저가만 미리 볼 수 있고, 매물
-        목록은 다음 단계에서 연결돼요.
-      </p>
     </section>
   )
 }

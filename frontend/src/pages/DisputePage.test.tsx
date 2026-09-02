@@ -58,7 +58,7 @@ describe('DisputePage', () => {
     await user.type(screen.getByRole('textbox'), '입장이 거부됐어요.')
     await user.click(submit())
     expect(screen.getByRole('heading', { level: 1, name: '거래 진행' })).toBeInTheDocument()
-    expect(screen.getByText('분쟁 조정 중 (DISPUTED)')).toBeInTheDocument()
+    expect(screen.getByText('분쟁 접수됨')).toBeInTheDocument()
     expect(screen.getByText('문제 신고가 접수됐어요')).toBeInTheDocument()
   })
 
@@ -85,7 +85,7 @@ describe('DisputePage', () => {
     expect(screen.getByText('3. GETIT 대금 보관 (에스크로)').closest('li')).toHaveTextContent(
       '보관 중',
     )
-    expect(screen.getByText('4. 구매확정 → 판매자 정산 (CONFIRMED)').closest('li')).toHaveTextContent(
+    expect(screen.getByText('4. 구매확정 → 판매자 정산').closest('li')).toHaveTextContent(
       '대기',
     )
   })

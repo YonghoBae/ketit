@@ -1,4 +1,4 @@
-import { cardClass } from '../../features/my/ui'
+import { HonestyNote, cardClass } from '../../features/my/ui'
 import { reviewCount, reviews, userProfile } from '../../data/mockData'
 
 /**
@@ -21,9 +21,10 @@ export default function ReviewsPage() {
 
       <section>
         <h2 className="mb-2 px-1 text-sm font-bold text-ink">받은 거래 후기 ({reviewCount}건)</h2>
-        <ul className={`${cardClass} divide-y divide-line-subtle`}>
+        {/* 원본은 후기 사이를 여백으로만 나눈다 — 구분선을 넣지 않는다. */}
+        <ul className={`${cardClass} flex flex-col gap-4`}>
           {reviews.map((review) => (
-            <li key={review.id} className="py-3 first:pt-0 last:pb-0">
+            <li key={review.id}>
               <div className="flex items-center justify-between gap-2">
                 <strong className="text-sm font-bold text-ink">{review.author}</strong>
                 <span className="text-xs text-ink-secondary">{review.timeLabel}</span>
@@ -33,9 +34,12 @@ export default function ReviewsPage() {
             </li>
           ))}
         </ul>
-        <p className="mt-2 px-1 text-xs text-ink-secondary">
-          최근 {reviews.length}건만 보여줘요. 전체 {reviewCount}건은 정산 이후 순서대로 쌓입니다.
-        </p>
+        <div className="mt-2">
+          <HonestyNote>
+            최근 {reviews.length}건만 보여줘요. 전체 {reviewCount}건은 정산 이후 순서대로
+            쌓입니다.
+          </HonestyNote>
+        </div>
       </section>
     </div>
   )

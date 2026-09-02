@@ -23,47 +23,47 @@ function renderAt(path: string) {
 
 const cards = () => screen.getAllByRole('link', { name: /뮤지컬 지킬앤하이드/ })
 
-/** 회차 칩(8/25)이 기본 ON이라 8/24 회차 매물은 처음엔 걸러져 있다. */
-const showEverySession = (user: ReturnType<typeof userEvent.setup>) =>
+/** 조건 칩은 기본 OFF다 — 8/25 회차만 보려면 직접 켠다. */
+const onlyThatSession = (user: ReturnType<typeof userEvent.setup>) =>
   user.click(screen.getByRole('button', { name: '8/25(월) 19:30 (4)' }))
 
 describe('SearchPage', () => {
-  it('renders the dedicated search screen with the 8/25 회차 result', () => {
+  it('opens on the full result set — no filter chip hides a listing on load', () => {
     renderAt('/search')
     expect(
       screen.getByRole('heading', { level: 1, name: '검색 · AI 필터' }),
     ).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '검색 결과 1건' })).toBeInTheDocument()
-    expect(screen.getByText('홍광호 · 선민 · 윤공주')).toBeInTheDocument()
-    expect(screen.getByText('148,000원')).toBeInTheDocument()
-    expect(cards()).toHaveLength(1)
-  })
-
-  it('filters on the 회차 chip — turning it off reveals the 8/24 회차 매물', async () => {
-    const user = userEvent.setup()
-    renderAt('/search')
-    expect(screen.queryByText('신성록 · 아이비')).not.toBeInTheDocument()
-    await showEverySession(user)
     expect(screen.getByRole('heading', { name: '검색 결과 2건' })).toBeInTheDocument()
+    expect(screen.getByText('홍광호 · 선민 · 윤공주')).toBeInTheDocument()
     expect(screen.getByText('신성록 · 아이비')).toBeInTheDocument()
-    expect(screen.getByText('현재 152,000원')).toBeInTheDocument()
+    expect(screen.getByText('148,000원')).toBeInTheDocument()
     expect(cards()).toHaveLength(2)
   })
 
-  it('shows the five AI filter chips with the original on/off state', () => {
+  it('filters on the 회차 chip — turning it on hides the other 회차 매물', async () => {
+    const user = userEvent.setup()
+    renderAt('/search')
+    expect(screen.getByText('신성록 · 아이비')).toBeInTheDocument()
+    await onlyThatSession(user)
+    expect(screen.getByRole('heading', { name: '검색 결과 1건' })).toBeInTheDocument()
+    expect(screen.queryByText('신성록 · 아이비')).not.toBeInTheDocument()
+    expect(cards()).toHaveLength(1)
+  })
+
+  it('shows the five AI filter chips with only the sort chip on', () => {
     renderAt('/search')
     const group = screen.getByRole('group', { name: 'AI 변환 필터' })
-    const chips = ['낮은가격순 정렬', '8/25(월) 19:30 (4)', '지정석 R석 (3)', '2매 연석 보증 (2)']
-    for (const label of chips) {
+    expect(screen.getByRole('button', { name: '낮은가격순 정렬' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    const off = ['8/25(월) 19:30 (4)', '지정석 R석 (3)', '2매 연석 보증 (2)', '모바일 공식양도 (5)']
+    for (const label of off) {
       expect(screen.getByRole('button', { name: label })).toHaveAttribute(
         'aria-pressed',
-        'true',
+        'false',
       )
     }
-    expect(screen.getByRole('button', { name: '모바일 공식양도 (5)' })).toHaveAttribute(
-      'aria-pressed',
-      'false',
-    )
     expect(group).toBeInTheDocument()
     expect(screen.getByText('✓ 낮은가격순 (정가 대비 할인순)')).toBeInTheDocument()
   })
@@ -71,7 +71,6 @@ describe('SearchPage', () => {
   it('applies a chip that has data behind it', async () => {
     const user = userEvent.setup()
     renderAt('/search')
-    await showEverySession(user)
     await user.click(screen.getByRole('button', { name: '모바일 공식양도 (5)' }))
     expect(screen.getByRole('heading', { name: '검색 결과 1건' })).toBeInTheDocument()
     expect(screen.getByText('모바일 · 가격제안 가능')).toBeInTheDocument()
@@ -95,17 +94,6 @@ describe('SearchPage', () => {
     expect(screen.getByTestId('url')).toHaveTextContent(
       `/search?q=${encodeURIComponent('신성록')}`,
     )
-    // 신성록 매물은 8/24 회차라 켜져 있는 회차 칩이 걸러낸다.
-    expect(screen.getByRole('heading', { name: '검색 결과 0건' })).toBeInTheDocument()
-  })
-
-  it('filters by category the way the market home does', async () => {
-    const user = userEvent.setup()
-    renderAt('/search')
-    await user.click(screen.getByRole('button', { name: '콘서트' }))
-    expect(screen.getByRole('heading', { name: '검색 결과 0건' })).toBeInTheDocument()
-    expect(screen.getByTestId('url')).toHaveTextContent('category')
-    await user.click(screen.getByRole('button', { name: '뮤지컬' }))
     expect(screen.getByRole('heading', { name: '검색 결과 1건' })).toBeInTheDocument()
   })
 
@@ -114,13 +102,13 @@ describe('SearchPage', () => {
     expect(screen.getByText("'없는공연' 검색 결과가 없어요.")).toBeInTheDocument()
   })
 
-  it('offers the original suggested query and applies it to the URL', async () => {
-    const user = userEvent.setup()
+  // 원본 search(4016)에는 카테고리 세그먼트도 추천 검색어 pill도 없다. 둘 다
+  // 우리가 발명한 것이라 지웠고, 그것을 단언하던 테스트도 함께 지웠다.
+  it('carries neither the invented category segment nor the 추천 검색어 pill', () => {
     renderAt('/search')
-    await user.click(
-      screen.getByRole('button', { name: '추천 검색어 · 뮤지컬 지킬앤하이드 R석 2연석' }),
-    )
-    expect(screen.getByTestId('url')).toHaveTextContent('q=')
+    for (const name of ['콘서트', '뮤지컬', /추천 검색어/]) {
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
+    }
   })
 
   it('offers the 예약구매 shortcut from the original screen', () => {
@@ -136,10 +124,8 @@ describe('SearchPage', () => {
     expect(cards()[0]).toHaveAttribute('href', '/tickets/jekyll')
   })
 
-  it('links the dutch result card to its reverse listing', async () => {
-    const user = userEvent.setup()
+  it('links the dutch result card to its reverse listing', () => {
     renderAt('/search')
-    await showEverySession(user)
     const dutch = cards().find((c) => c.textContent?.includes('신성록'))!
     expect(dutch).toHaveAttribute('href', '/reverse/listings/rv-jekyll')
   })

@@ -1,10 +1,12 @@
 import { createContext, useContext, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
+  addresses as addressFixtures,
   agentFromDraft,
   chatMessages as chatMessageFixtures,
   chatThreads as chatThreadFixtures,
   initialAgents,
   initialOrders,
+  paymentMethods as paymentMethodFixtures,
   priceOffers as priceOfferFixtures,
   recentlyViewed as recentlyViewedFixtures,
   reverseListings as reverseListingFixtures,
@@ -12,11 +14,13 @@ import {
   targetReservations as targetReservationFixtures,
   tickets as ticketFixtures,
   wishlist as wishlistFixtures,
+  type Address,
   type Agent,
   type AgentDraft,
   type ChatMessage,
   type ChatThread,
   type Order,
+  type PaymentMethod,
   type PriceOffer,
   type ReverseListing,
   type SellerListing,
@@ -45,9 +49,13 @@ type Store = {
   sellerListings: SellerListing[]
   reverseListings: ReverseListing[]
   targetReservations: TargetReservation[]
+  addresses: Address[]
+  paymentMethods: PaymentMethod[]
   getTicket(id: string): Ticket | undefined
   getOrder(id: string): Order | undefined
   addAgent(draft: AgentDraft): Agent
+  /** ACTIVE 예약구매만 멈춘다. 다른 상태는 그대로 둔다. */
+  pauseAgent(agentId: string): void
   createOrder(ticketId: string): Order
   confirmOrder(orderId: string): void
   disputeOrder(orderId: string): void
@@ -59,6 +67,19 @@ type Store = {
   addSellerListing(draft: SellerListingDraft): SellerListing
   addTargetReservation(draft: TargetReservationDraft): TargetReservation
   cancelTargetReservation(id: string): void
+  addAddress(draft: Omit<Address, 'id'>): Address
+  updateAddress(id: string, patch: Partial<Omit<Address, 'id'>>): void
+  removeAddress(id: string): void
+  /** 카드 원문·CVC는 받지 않는다. 마스킹된 표기만 저장한다. */
+  addPaymentMethod(draft: Omit<PaymentMethod, 'id'>): PaymentMethod
+  removePaymentMethod(id: string): void
+}
+
+/** 기본 배송지는 항상 정확히 하나다 — 목록 어디를 고쳐도 이 규칙으로 다시 정리한다. */
+function normalizeDefault(list: Address[], preferredId?: string): Address[] {
+  if (list.length === 0) return list
+  const winner = list.find((a) => a.id === preferredId) ?? list.find((a) => a.isDefault) ?? list[0]
+  return list.map((a) => ({ ...a, isDefault: a.id === winner.id }))
 }
 
 const StoreContext = createContext<Store | null>(null)
@@ -74,6 +95,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [reverseListings, setReverseListings] = useState<ReverseListing[]>(reverseListingFixtures)
   const [targetReservations, setTargetReservations] =
     useState<TargetReservation[]>(targetReservationFixtures)
+  const [addressList, setAddressList] = useState<Address[]>(addressFixtures)
+  const [methods, setMethods] = useState<PaymentMethod[]>(paymentMethodFixtures)
 
   // 한 핸들러에서 두 번 불려도 충돌하지 않도록 배열 길이가 아니라 단조 카운터로 만든다.
   const seq = useRef(0)
@@ -94,12 +117,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       sellerListings,
       reverseListings,
       targetReservations,
+      addresses: addressList,
+      paymentMethods: methods,
       getTicket,
       getOrder: (id) => orders.find((o) => o.id === id),
       addAgent(draft) {
         const agent = agentFromDraft(draft, agents.length + 1)
         setAgents((prev) => [agent, ...prev])
         return agent
+      },
+      pauseAgent(agentId) {
+        setAgents((prev) =>
+          prev.map((a) =>
+            a.id === agentId && a.status === 'ACTIVE' ? { ...a, status: 'PAUSED' } : a,
+          ),
+        )
       },
       createOrder(ticketId) {
         const ticket = getTicket(ticketId)
@@ -112,6 +144,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           amount: ticket.price,
           deliveryFee: ticket.deliveryFee,
           paidAtLabel: '방금',
+          // 체크아웃에서만 불린다. 예약구매 자동결제 경로는 아직 없다.
+          origin: 'CHECKOUT',
         }
         setOrders((prev) => [...prev, order])
         return order
@@ -250,8 +284,44 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           prev.map((t) => (t.id === id && t.status === 'ACTIVE' ? { ...t, status: 'CANCELLED' } : t)),
         )
       },
+      addAddress(draft) {
+        const address: Address = { id: nextId('addr'), ...draft }
+        setAddressList((prev) =>
+          normalizeDefault([...prev, address], draft.isDefault ? address.id : undefined),
+        )
+        return address
+      },
+      updateAddress(id, patch) {
+        setAddressList((prev) =>
+          normalizeDefault(
+            prev.map((a) => (a.id === id ? { ...a, ...patch } : a)),
+            patch.isDefault ? id : undefined,
+          ),
+        )
+      },
+      removeAddress(id) {
+        setAddressList((prev) => normalizeDefault(prev.filter((a) => a.id !== id)))
+      },
+      addPaymentMethod(draft) {
+        const method: PaymentMethod = { id: nextId('pm'), ...draft }
+        setMethods((prev) =>
+          draft.primary
+            ? [...prev.map((m) => ({ ...m, primary: false })), method]
+            : [...prev, method],
+        )
+        return method
+      },
+      removePaymentMethod(id) {
+        setMethods((prev) => {
+          const next = prev.filter((m) => m.id !== id)
+          // 주 결제 카드를 지우면 남은 첫 카드가 이어받는다 — 주 카드 없는 상태를 만들지 않는다.
+          return next.length && !next.some((m) => m.primary)
+            ? next.map((m, i) => ({ ...m, primary: i === 0 }))
+            : next
+        })
+      },
     }
-  }, [agents, orders, messages, offers, wishlist, recentlyViewed, sellerListings, reverseListings, targetReservations])
+  }, [agents, orders, messages, offers, wishlist, recentlyViewed, sellerListings, reverseListings, targetReservations, addressList, methods])
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>
 }

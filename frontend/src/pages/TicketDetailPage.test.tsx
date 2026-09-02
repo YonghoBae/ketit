@@ -86,9 +86,10 @@ describe('TicketDetailPage', () => {
       screen.getByText('회차 선택'),
       screen.getByText('공연장'),
       screen.getByText('캐스팅'),
+      // 원본은 가격 분해·결제 총액을 안내·양도보다 앞에 둔다.
+      screen.getByText('결제 금액'),
       screen.getByText('양도 방식'),
       screen.getByText('안전 거래 안내'),
-      screen.getByText('결제 금액'),
       screen.getByText('제이엠'),
       screen.getByRole('button', { name: '148,000원 안전결제' }),
     ]

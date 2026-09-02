@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
+import { SendButton } from '../../ui'
 
 /**
  * 원본 `.chat-compose`. 모바일에서는 하단 고정(라우트 크롬이 `pb-28`을 비워둔다),
@@ -10,17 +11,15 @@ export default function ChatComposer({
   label,
   placeholder,
   onSend,
-  children,
 }: {
   /** 입력창의 접근성 이름 */
   label: string
   placeholder: string
   onSend: (text: string) => void
-  /** 입력줄 위에 붙는 CTA (원본 `.chat-continue`) */
-  children?: ReactNode
 }) {
   const [text, setText] = useState('')
 
+  // 고정 바는 그림자가 아니라 1px 테두리 + blur로 분리한다 (Elevation).
   return (
     <form
       onSubmit={(e) => {
@@ -29,10 +28,9 @@ export default function ChatComposer({
         onSend(text)
         setText('')
       }}
-      className="fixed inset-x-0 bottom-0 z-30 mx-auto flex max-w-[1200px] flex-col gap-2 border-t border-line bg-page px-4 pb-4 pt-3 md:static md:mt-2 md:rounded-md md:border md:bg-surface md:py-3"
+      className="fixed inset-x-0 bottom-0 z-30 mx-auto flex max-w-[1200px] flex-col gap-2 border-t border-line bg-surface/95 px-4 pb-4 pt-3 backdrop-blur-md md:static md:mt-2 md:rounded-md md:border md:bg-surface md:py-3"
     >
-      {children}
-      <div className="flex gap-2">
+      <div className="flex items-center gap-2">
         <input
           type="text"
           aria-label={label}
@@ -41,12 +39,7 @@ export default function ChatComposer({
           onChange={(e) => setText(e.target.value)}
           className="h-12 min-w-0 flex-1 rounded-md border border-line bg-surface px-3.5 text-sm text-ink placeholder:text-ink-secondary focus:border-green focus:outline-none"
         />
-        <button
-          type="submit"
-          className="h-12 shrink-0 rounded-md bg-ink px-5 text-sm font-bold text-surface"
-        >
-          전송
-        </button>
+        <SendButton />
       </div>
     </form>
   )

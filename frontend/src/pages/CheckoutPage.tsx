@@ -51,23 +51,26 @@ export default function CheckoutPage() {
             </div>
           </section>
 
-          {/* 원본 `.pay-section` 주문 결제 금액 */}
-          <section aria-labelledby="amount-title" className="flex flex-col gap-2">
-            <h2 id="amount-title" className="text-sm font-bold text-ink">
+          {/* 원본 `.pay-section` 주문 결제 금액 — 제목은 카드 바깥·위, 금액은 표면 위 민무늬 행이다. */}
+          <section aria-labelledby="amount-title">
+            <h2 id="amount-title" className="mb-2 text-sm font-bold text-ink">
               주문 결제 금액
             </h2>
-            <PriceBreakdown
-              listPrice={ticket.listPrice}
-              price={ticket.price}
-              deliveryFee={ticket.deliveryFee}
-              deliveryLabel={ticket.delivery}
-            />
-            <div className="flex gap-2 rounded-md bg-green-soft p-3">
-              <ShieldIcon className="mt-0.5 size-5 shrink-0 text-green-deep" />
-              <p className="text-xs text-ink">
-                정가보다 <b className="font-bold">{won(ticket.listPrice - ticket.price)}</b>{' '}
-                낮아요. {checkoutCopy.capNote}
-              </p>
+            <div className="rounded-md bg-surface p-4">
+              <PriceBreakdown
+                listPrice={ticket.listPrice}
+                price={ticket.price}
+                deliveryFee={ticket.deliveryFee}
+                deliveryLabel={ticket.delivery}
+              />
+              {/* 원본 `.cap-bar` */}
+              <div className="mt-3 flex gap-2 rounded-sm border border-green-line bg-green-soft p-2.5">
+                <ShieldIcon className="mt-0.5 size-4 shrink-0 text-green-deep" />
+                <p className="text-xs text-ink">
+                  정가보다 <b className="font-bold">{won(ticket.listPrice - ticket.price)}</b>{' '}
+                  낮아요. {checkoutCopy.capNote}
+                </p>
+              </div>
             </div>
           </section>
 
@@ -80,15 +83,12 @@ export default function CheckoutPage() {
           </div>
         </div>
 
-        <aside className="flex h-fit flex-col gap-3 rounded-md bg-surface p-5">
-          <div className="flex items-center justify-between gap-4">
-            <h2 className="text-sm font-bold text-ink">양도 방식</h2>
-            <p className="text-sm font-semibold text-ink">{ticket.deliveryOptions[0]}</p>
-          </div>
-          <p className="text-xs text-ink-secondary">{ticket.transferNote}</p>
-
-          <div className="flex items-center justify-between gap-4 border-t border-line pt-4">
-            <h2 className="text-sm font-bold text-ink">결제 수단</h2>
+        {/* 원본 `.pay-section` 결제 수단 — 제목과 `카드 변경` 링크는 카드 바깥·위 한 줄이다. */}
+        <section aria-labelledby="method-title" className="h-fit">
+          <div className="mb-2 flex items-center justify-between gap-4">
+            <h2 id="method-title" className="text-sm font-bold text-ink">
+              결제 수단
+            </h2>
             <Link
               to="/my/payments"
               className="flex min-h-[44px] items-center text-sm font-bold text-green-deep"
@@ -96,29 +96,46 @@ export default function CheckoutPage() {
               {checkoutCopy.changeMethodLabel}
             </Link>
           </div>
-          {/* 원본 `.credit-card-plate` — 카드 원문·CVC는 어디에도 두지 않는다. */}
-          <div className="flex flex-col gap-2 rounded-md bg-ink p-4 text-surface">
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="text-sm font-extrabold tracking-[0.1em]">{card.brand}</span>
-              <span className="text-xs">{card.editionLabel}</span>
+          {/* 원본 `.pay-section` — 카드 아트와 일시불 행이 흰 표면 위에 함께 앉는다. */}
+          <div className="rounded-md bg-surface p-4 shadow-sm">
+            {/* 원본 `.credit-card-plate` — 카드 원문·CVC는 어디에도 두지 않는다. */}
+            <div className="rounded-md bg-ink p-4 text-surface shadow-md">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-extrabold tracking-[0.1em]">{card.brand}</p>
+                  <p className="text-xs font-semibold text-line">{card.editionLabel}</p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {/* 원본 `.card-chip` — 금색 그라데이션은 토큰에 없어 line 톤으로 둔다. */}
+                  <span aria-hidden="true" className="h-6 w-9 rounded-sm bg-line" />
+                  {card.primary && (
+                    <span className="rounded-pill border border-surface/30 bg-surface/20 px-2 py-0.5 text-xs font-bold text-surface">
+                      기본 결제카드
+                    </span>
+                  )}
+                </div>
+              </div>
+              <p className="mt-4 text-base tracking-[0.16em] tabular-nums">{card.maskedNumber}</p>
+              {/* 원본 `.card-bottom-row` — 라벨 위, 값 아래. 한 줄로 합치지 않는다. */}
+              <dl className="mt-4 flex justify-between gap-4 text-xs text-line">
+                <div>
+                  <dt>CARD HOLDER</dt>
+                  <dd className="font-bold text-surface">{card.holder}</dd>
+                </div>
+                <div className="text-right">
+                  <dt>EXPIRES</dt>
+                  <dd className="font-bold text-surface">{card.expires}</dd>
+                </div>
+              </dl>
             </div>
-            <p className="text-base tracking-[0.16em] tabular-nums">{card.maskedNumber}</p>
-            <div className="flex justify-between gap-4 text-xs">
-              <span>
-                CARD HOLDER <b className="font-bold">{card.holder}</b>
-              </span>
-              <span>
-                EXPIRES <b className="font-bold">{card.expires}</b>
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-sm bg-soft px-3 py-2">
+              <span className="text-xs text-ink-secondary">{checkoutCopy.installmentLabel}</span>
+              <span className="text-xs font-bold text-green-deep">
+                {checkoutCopy.recurringLabel}
               </span>
             </div>
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-soft px-3 py-2">
-            <span className="text-xs text-ink-secondary">{checkoutCopy.installmentLabel}</span>
-            <span className="text-xs font-bold text-green-deep">
-              {checkoutCopy.recurringLabel}
-            </span>
-          </div>
-        </aside>
+        </section>
       </div>
 
       {/* 원본 `.pay-bottom`. 승인 버튼은 화면에 하나뿐이다 — 모바일에서는 고정 바,
@@ -127,7 +144,7 @@ export default function CheckoutPage() {
         <button
           type="button"
           onClick={pay}
-          className="min-h-[52px] w-full rounded-md bg-green-deep text-base font-bold text-surface transition-colors hover:bg-green"
+          className="min-h-[52px] w-full rounded-md bg-ink text-base font-bold text-surface transition-colors hover:bg-ink-secondary"
         >
           {won(total)} 안전결제 승인하기
         </button>

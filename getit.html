@@ -69,6 +69,175 @@ svg { display: block; }
   font-variant-numeric: tabular-nums;
 }
 
+/* Base Demo Container */
+.demo {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 28px 16px 48px;
+  gap: 16px;
+}
+
+.demo-title {
+  text-align: center;
+}
+
+.demo-title strong {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.demo-title strong::after {
+  content: "REDESIGNED";
+  font-size:11px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  background: var(--green-soft);
+  color: var(--green-deep);
+  border: 1px solid var(--green-line);
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.demo-title p {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.switcher {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+  max-width: 960px;
+  width: 100%;
+}
+
+.switcher-group {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  justify-content: center;
+  background: var(--surface);
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid #dce0dd;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.02);
+}
+
+.switcher-label {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ink);
+  padding: 0 8px 0 4px;
+  letter-spacing: -0.02em;
+  border-right: 1px solid #e0e4e1;
+  margin-right: 2px;
+}
+
+.switcher button {
+  border: 1px solid transparent;
+  background: var(--soft);
+  color: var(--ink-secondary);
+  border-radius: var(--radius-pill);
+  padding: 5px 11px;
+  font-size: 11px;
+  font-weight: 700;
+  transition: all 0.14s var(--ease-out);
+}
+
+.switcher button:hover {
+  background: #eaeaea;
+  color: var(--ink);
+}
+
+.switcher button.on {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+}
+
+/* Phone Frame */
+.phone {
+  width: 393px;
+  height: 852px;
+  border-radius: 44px;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid #d4d8d5;
+  box-shadow: var(--shadow-lg);
+  position: relative;
+  transition: transform 0.2s ease;
+}
+
+/* Dynamic Notch / Island indicator */
+.phone::before {
+  content: "";
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 120px;
+  height: 30px;
+  background: #000;
+  border-radius: 20px;
+  z-index: 40;
+}
+
+/* Status Bar */
+.status {
+  height: 48px;
+  padding: 12px 24px 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 700;
+  background: transparent;
+  position: relative;
+  z-index: 35;
+  color: var(--ink);
+}
+
+.status span {
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.status-icons {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.battery {
+  width: 20px;
+  height: 10px;
+  border: 1.5px solid var(--ink);
+  border-radius: 3px;
+  position: relative;
+  padding: 1.5px;
+}
+
+.battery::before {
+  content: "";
+  display: block;
+  height: 100%;
+  width: 70%;
+  background: var(--ink);
+  border-radius: 1px;
+}
+
 .battery::after {
   content: "";
   position: absolute;
@@ -520,71 +689,33 @@ svg { display: block; }
 }
 
 .products {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
 }
 
 .product {
-  display: flex;
-  flex-direction: column;
-  padding: 16px;
+  display: grid;
+  grid-template-columns: 80px 1fr 22px;
+  gap: 14px;
+  align-items: start;
+  padding: 14px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
+  border-radius: var(--radius-md);
+  background:
+    radial-gradient(circle, #ccd3d0 1.15px, transparent 1.35px) left 99.5px top 7px / 3px 7px repeat-y,
+    var(--surface);
+  /* mask-origin 은 border-box, background-origin 기본값은 padding-box라 그대로 두면
+     천공 점이 노치보다 border 두께(1px)만큼 밀린다. 단축 속성이 origin 을 리셋하므로 뒤에 선언. */
+  background-origin: border-box;
   cursor: pointer;
-  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+  transition: transform 0.12s ease;
   position: relative;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.03);
-}
-
-.product:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 12px 28px rgba(0,0,0,0.08);
-  border-color: #c0c6c2;
+  filter: drop-shadow(0 1px 1px rgba(17,20,18,0.05)) drop-shadow(0 3px 6px rgba(17,20,18,0.05));
 }
 
 .product:active {
-  transform: scale(0.98);
-}
-
-.product .thumb {
-  width: 100%;
-  aspect-ratio: 3 / 4;
-  height: auto;
-  max-height: 240px;
-  border-radius: var(--radius-md);
-  overflow: hidden;
-  margin-bottom: 12px;
-  background: #f0f0f0;
-}
-
-.product .thumb img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.product .heart {
-  position: absolute;
-  top: 26px;
-  right: 26px;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: rgba(0,0,0,0.4);
-  backdrop-filter: blur(4px);
-  display: grid;
-  place-items: center;
-  color: #fff;
-  cursor: pointer;
-}
-
-.product .heart svg {
-  width: 16px;
-  height: 16px;
-  stroke: #fff;
-  fill: none;
+  transform: scale(0.97);
 }
 
 /* Shared form field styles (was duplicated inline on 8 labels + 6 inputs) */
@@ -2862,22 +2993,16 @@ a:focus-visible {
 
 /* Kream Bid & Transaction Card */
 .kream-deal-card {
-  display: flex;
-  gap: 16px;
-  align-items: center;
-  padding: 16px;
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  gap: 14px;
+  padding: 14px;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  margin-bottom: 12px;
+  border-radius: var(--radius-md);
+  margin-bottom: 10px;
   cursor: pointer;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.02);
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
-}
-
-.kream-deal-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.06);
+  transition: transform 0.12s ease;
 }
 
 .kream-deal-card:active {
@@ -2885,7 +3010,7 @@ a:focus-visible {
 }
 
 .kream-deal-card .thumb-box {
-  width: 72px;
+  width: 64px;
   height: 96px;
   border-radius: var(--radius-sm);
   background: var(--soft);
@@ -2893,7 +3018,6 @@ a:focus-visible {
   display: grid;
   place-items: center;
   overflow: hidden;
-  flex-shrink: 0;
 }
 
 .kream-deal-card .thumb-box img {
@@ -3509,980 +3633,71 @@ a:focus-visible {
   background: linear-gradient(135deg, #0e4e34 0%, #052618 100%);
 }
 
-/* 🌐 REAL DESKTOP / RESPONSIVE WEBSITE LAYOUT */
-body {
-  background: var(--bg);
-  min-height: 100vh;
-  margin: 0;
-  padding: 0;
-}
-
-.site-wrapper {
-  width: 100%;
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-}
-
-/* WEB GNB HEADER */
-.web-gnb {
-  display: block;
-  background: rgba(255, 255, 255, 0.95);
-  backdrop-filter: blur(14px);
-  border-bottom: 1px solid var(--line);
-  position: sticky;
-  top: 0;
-  z-index: 1000;
-  width: 100%;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.03);
-}
-
-.web-gnb-inner {
-  max-width: 1240px;
-  margin: 0 auto;
-  height: 72px;
-  padding: 0 24px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 28px;
-}
-
-.web-logo {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  cursor: pointer;
-  text-decoration: none;
-}
-
-.web-logo .logo-badge {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  background: var(--green);
-  color: #fff;
-  font-weight: 900;
-  font-size: 18px;
-  display: grid;
-  place-items: center;
-  letter-spacing: -0.05em;
-  box-shadow: 0 4px 12px rgba(21, 127, 61, 0.35);
-}
-
-.web-logo .logo-text {
-  font-size: 22px;
-  font-weight: 900;
-  letter-spacing: -0.04em;
-  color: var(--ink);
-}
-
-.web-nav-links {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.web-nav-link {
-  border: 0;
-  background: transparent;
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--muted);
-  padding: 10px 16px;
-  border-radius: 10px;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.web-nav-link:hover, .web-nav-link.active {
-  color: var(--ink);
-  background: var(--soft);
-}
-
-.web-nav-link.active {
-  color: var(--green-deep);
-  font-weight: 800;
-  background: #edf8f2;
-}
-
-.web-search-bar {
-  flex: 1;
-  max-width: 380px;
-  height: 44px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  display: flex;
-  align-items: center;
-  padding: 0 18px;
-  gap: 10px;
-  cursor: pointer;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
-}
-
-.web-search-bar:hover, .web-search-bar:focus-within {
-  border-color: var(--green);
-  box-shadow: 0 0 0 3px rgba(21, 127, 61, 0.12);
-}
-
-.web-search-bar svg {
-  width: 17px;
-  height: 17px;
-  stroke: var(--muted);
-  flex-shrink: 0;
-}
-
-.web-search-bar input {
-  border: 0;
-  background: transparent;
-  outline: none;
-  font-size: 14px;
-  color: var(--ink);
-  width: 100%;
-}
-
-/* 🌐 PROFESSIONAL DESKTOP & RESPONSIVE WEBSITE LAYOUT SYSTEM */
-body {
-  background: #f8faf8;
-  min-height: 100vh;
-  margin: 0;
-  padding: 0;
-  color: var(--ink);
-}
-
-.site-wrapper {
-  width: 100%;
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-}
-
-/* WEB GNB HEADER */
-.web-gnb {
-  display: block;
-  background: rgba(255, 255, 255, 0.96);
-  backdrop-filter: blur(16px);
-  border-bottom: 1px solid var(--line);
-  position: sticky;
-  top: 0;
-  z-index: 1000;
-  width: 100%;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.03);
-}
-
-.web-gnb-inner {
-  max-width: 1200px;
-  margin: 0 auto;
-  height: 72px;
-  padding: 0 24px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 28px;
-}
-
-.web-logo {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  cursor: pointer;
-  text-decoration: none;
-}
-
-.web-logo .logo-badge {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  background: var(--green);
-  color: #fff;
-  font-weight: 900;
-  font-size: 18px;
-  display: grid;
-  place-items: center;
-  letter-spacing: -0.05em;
-  box-shadow: 0 4px 12px rgba(21, 127, 61, 0.35);
-}
-
-.web-logo .logo-text {
-  font-size: 22px;
-  font-weight: 900;
-  letter-spacing: -0.04em;
-  color: var(--ink);
-}
-
-.web-nav-links {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.web-nav-link {
-  border: 0;
-  background: transparent;
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--muted);
-  padding: 10px 16px;
-  border-radius: 10px;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.web-nav-link:hover, .web-nav-link.active {
-  color: var(--ink);
-  background: var(--soft);
-}
-
-.web-nav-link.active {
-  color: var(--green-deep);
-  font-weight: 800;
-  background: #edf8f2;
-}
-
-.web-search-bar {
-  flex: 1;
-  max-width: 360px;
-  height: 44px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  display: flex;
-  align-items: center;
-  padding: 0 18px;
-  gap: 10px;
-  cursor: pointer;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
-}
-
-.web-search-bar:hover, .web-search-bar:focus-within {
-  border-color: var(--green);
-  box-shadow: 0 0 0 3px rgba(21, 127, 61, 0.12);
-}
-
-.web-search-bar svg {
-  width: 17px;
-  height: 17px;
-  stroke: var(--muted);
-  flex-shrink: 0;
-}
-
-.web-search-bar input {
-  border: 0;
-  background: transparent;
-  outline: none;
-  font-size: 14px;
-  color: var(--ink);
-  width: 100%;
-}
-
-.web-actions {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-
-.web-sell-btn {
-  height: 42px;
-  padding: 0 18px;
-  border-radius: 999px;
-  background: var(--green);
-  color: #fff;
-  border: 0;
-  font-size: 14px;
-  font-weight: 800;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-  box-shadow: 0 4px 14px rgba(21, 127, 61, 0.28);
-  transition: background 0.2s ease, transform 0.15s ease;
-}
-
-.web-sell-btn:hover {
-  background: var(--green-deep);
-  transform: translateY(-1px);
-}
-
-.web-sell-btn svg {
-  width: 16px;
-  height: 16px;
-  stroke: #fff;
-  stroke-width: 2.5;
-}
-
-.web-icon-btn {
-  width: 42px;
-  height: 42px;
-  border-radius: 50%;
-  border: 1px solid var(--line);
-  background: var(--surface);
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-  position: relative;
-  transition: all 0.15s ease;
-}
-
-.web-icon-btn:hover {
-  background: var(--soft);
-  border-color: #c0c6c2;
-}
-
-.web-icon-btn svg {
-  width: 20px;
-  height: 20px;
-  stroke: var(--ink);
-}
-
-.web-icon-btn .badge-dot {
-  position: absolute;
-  top: 9px;
-  right: 9px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--orange);
-  border: 2px solid #fff;
-}
-
-.web-profile-btn {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  border: 1px solid var(--line);
-  background: var(--surface);
-  padding: 5px 14px 5px 6px;
-  border-radius: 999px;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.web-profile-btn:hover {
-  background: var(--soft);
-  border-color: #c0c6c2;
-}
-
-.web-profile-btn .user-avatar {
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  background: var(--ink);
-  color: #fff;
-  font-size: 12px;
-  font-weight: 800;
-  display: grid;
-  place-items: center;
-}
-
-.web-profile-btn .user-name {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--ink);
-}
-
-/* REAL WEBSITE STAGE & CONTAINER */
-.stage {
-  flex: 1;
-  width: 100%;
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 32px 24px 80px;
-  box-sizing: border-box;
-}
-
-.screen {
-  display: none;
-  width: 100%;
-  animation: fadeIn 0.2s ease;
-}
-
-.screen.active {
-  display: block;
-}
-
-@keyframes fadeIn {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-.screen .header {
-  display: none;
-}
-
-.screen .scroll {
-  overflow: visible;
-  height: auto;
-  max-height: none;
-  padding: 0;
-}
-
-/* Backbar Web Navigation */
-.backbar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 24px;
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--line);
-  font-size: 20px;
-  font-weight: 800;
-  color: var(--ink);
-}
-
-.backbar .icon {
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
-  border: 1px solid var(--line);
-  background: #fff;
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.backbar .icon:hover {
-  background: var(--soft);
-}
-
-.backbar .icon svg {
-  width: 18px;
-  height: 18px;
-  stroke: var(--ink);
-}
-
-/* ============================================================
-   PAGE LAYOUT TYPE 1: WIDE GRID (Home, Search)
-   ============================================================ */
-.pad {
-  padding: 0;
-}
-
-.searchbox {
-  background: #ffffff;
-  border: 1.5px solid var(--line);
-  border-radius: var(--radius-lg);
-  padding: 16px 20px;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--muted);
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 24px;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.02);
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.searchbox:hover {
-  border-color: var(--green);
-  box-shadow: 0 4px 16px rgba(21, 127, 61, 0.08);
-}
-
-.searchbox svg {
-  width: 20px;
-  height: 20px;
-  stroke: var(--muted);
-}
-
-.safe-strip {
-  background: linear-gradient(135deg, #edf8f2 0%, #dff2e7 100%);
-  border: 1px solid rgba(21, 127, 61, 0.18);
-  border-radius: var(--radius-lg);
-  padding: 20px 28px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin: 24px 0 28px;
-}
-
-.safe-strip strong {
-  font-size: 16px;
-  font-weight: 900;
-  color: var(--green-deep);
-  display: block;
-}
-
-.safe-strip p {
-  font-size: 13px;
-  color: #23593b;
-  margin: 4px 0 0;
-  line-height: 1.4;
-}
-
-.safe-icon {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  background: #fff;
-  color: var(--green);
-  display: grid;
-  place-items: center;
-  box-shadow: 0 4px 12px rgba(21, 127, 61, 0.15);
-  flex-shrink: 0;
-}
-
-.safe-icon svg {
-  width: 22px;
-  height: 22px;
-  stroke: var(--green);
-  stroke-width: 2.2;
-}
-
-.urgent-strip {
-  margin: 24px 0 32px;
-}
-
-.urgent-head {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  margin-bottom: 16px;
-}
-
-.urgent-head strong {
-  font-size: 18px;
-  font-weight: 900;
-  color: var(--ink);
-}
-
-.urgent-head span {
-  font-size: 13px;
-  color: var(--muted);
-}
-
-.urgent-scroll {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 20px;
-  overflow: visible;
-  padding: 0;
-}
-
-.urgent-card {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 18px 22px;
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--line);
-  background: #ffffff;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.03);
-  cursor: pointer;
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
-}
-
-.urgent-card:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.07);
-}
-
-.urgent-card .thumb {
-  width: 72px;
-  height: 96px;
-  border-radius: 8px;
-  overflow: hidden;
-  flex-shrink: 0;
-}
-
-.urgent-card .thumb img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.section-h {
-  font-size: 20px;
-  font-weight: 900;
-  letter-spacing: -0.02em;
-  color: var(--ink);
-  margin: 32px 0 18px;
-}
-
-.products {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 24px;
-}
-
-.product {
-  display: flex;
-  flex-direction: column;
-  padding: 16px;
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--line);
-  background: var(--surface);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.03);
-  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
-  cursor: pointer;
-}
-
-.product:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.08);
-  border-color: #c0c6c2;
-}
-
-.product .thumb {
-  width: 100%;
-  height: 240px;
-  margin-bottom: 14px;
-  border-radius: var(--radius-md);
-  overflow: hidden;
-  background: #f0f0f0;
-}
-
-.product .thumb img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.product h3 {
-  font-size: 16px;
-  font-weight: 800;
-  margin: 0 0 6px;
-  color: var(--ink);
-}
-
-.filter-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-bottom: 24px;
-}
-
-.filter {
-  padding: 8px 18px;
-  font-size: 13px;
-  font-weight: 700;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: var(--surface);
-  color: var(--muted);
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.filter.on {
-  background: var(--ink);
-  color: #fff;
-  border-color: var(--ink);
-}
-
-/* ============================================================
-   PAGE LAYOUT TYPE 2: 2-COLUMN SPLIT VIEW (Detail, Reverse-Detail)
-   ============================================================ */
-.screen[data-screen="detail"] .scroll,
-.screen[data-screen="reverse-detail"] .scroll {
-  display: grid;
-  grid-template-columns: 460px 1fr;
-  gap: 48px;
-  align-items: start;
-  max-width: 1160px;
-  margin: 0 auto;
-}
-
-.hero.poster-hero {
-  position: relative;
-  height: 480px;
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-  border: 1px solid var(--line);
-  margin-bottom: 24px;
-}
-
-.hero.poster-hero .backdrop {
-  position: absolute;
-  inset: 0;
-  background-size: cover;
-  background-position: center;
-  filter: blur(24px) brightness(0.65);
-  transform: scale(1.15);
-}
-
-.hero.poster-hero img {
-  position: relative;
-  height: 90%;
-  width: auto;
-  max-width: 80%;
-  object-fit: contain;
-  margin: auto;
-  display: block;
-  top: 5%;
-  border-radius: 12px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
-}
-
-.detail {
-  padding: 0;
-}
-
-.detail h1 {
-  font-size: 28px;
-  font-weight: 900;
-  letter-spacing: -0.03em;
-  margin: 0 0 8px;
-}
-
-.seat-card {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  padding: 16px 20px;
-  margin: 16px 0;
-}
-
-.price-breakdown {
-  background: #ffffff;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  padding: 24px;
-  margin: 20px 0;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.04);
-}
-
-.deal-actions {
-  position: static;
-  padding: 0;
-  box-shadow: none;
-  background: transparent;
-  margin-top: 24px;
-  display: flex;
-  gap: 12px;
-}
-
-.deal-actions .btn {
-  height: 54px;
-  font-size: 16px;
-  border-radius: 12px;
-  flex: 1;
-}
-
-/* ============================================================
-   PAGE LAYOUT TYPE 3: CENTERED FOCUS CARDS (Payment, Sell, Agent, Escrow, Chat)
-   ============================================================ */
-.screen[data-screen="payment"],
-.screen[data-screen="sell-create"],
-.screen[data-screen="agent-chat"],
-.screen[data-screen="agent-chat-new"],
-.screen[data-screen="agent-form-create"],
-.screen[data-screen="agent-review"],
-.screen[data-screen="agent-active"],
-.screen[data-screen="agent-match"],
-.screen[data-screen="trade"],
-.screen[data-screen="escrow"],
-.screen[data-screen="dispute"],
-.screen[data-screen="payment-methods"],
-.screen[data-screen="address-manage"],
-.screen[data-screen="notification-settings"],
-.screen[data-screen="support-center"],
-.screen[data-screen="profile-edit"] {
-  max-width: 640px;
-  margin: 0 auto;
-  background: #ffffff;
-  border: 1px solid var(--line);
-  border-radius: 24px;
-  padding: 36px 40px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.05);
-  box-sizing: border-box;
-}
-
-.screen[data-screen="chat-list"],
-.screen[data-screen="chat-room"] {
-  max-width: 720px;
-  margin: 0 auto;
-  background: #ffffff;
-  border: 1px solid var(--line);
-  border-radius: 24px;
-  padding: 24px 28px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.05);
-  box-sizing: border-box;
-}
-
-.screen[data-screen="seller-auction"],
-.screen[data-screen="purchase-history"],
-.screen[data-screen="sales-history"],
-.screen[data-screen="wishlist"],
-.screen[data-screen="recent-viewed"],
-.screen[data-screen="reviews-list"] {
-  max-width: 980px;
-  margin: 0 auto;
-  background: #ffffff;
-  border: 1px solid var(--line);
-  border-radius: 24px;
-  padding: 36px 40px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.05);
-  box-sizing: border-box;
-}
-
-.screen[data-screen="agent-home"] {
-  max-width: 920px;
-  margin: 0 auto;
-  background: #ffffff;
-  border: 1px solid var(--line);
-  border-radius: 24px;
-  padding: 40px 48px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.05);
-  box-sizing: border-box;
-}
-
-.pay-card {
-  display: flex;
-  gap: 16px;
-  padding: 16px;
-  background: var(--soft);
-  border-radius: var(--radius-md);
-  margin-bottom: 20px;
-}
-
-.pay-card .pic {
-  width: 72px;
-  height: 96px;
-  border-radius: 8px;
-  overflow: hidden;
-  flex-shrink: 0;
-}
-
-.pay-card .pic img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.pay-section {
-  background: #ffffff;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  padding: 20px;
-  margin-bottom: 16px;
-}
-
-.pay-bottom {
-  position: static;
-  padding: 0;
-  background: transparent;
-  box-shadow: none;
-  margin-top: 24px;
-}
-
-.pay-bottom button {
-  width: 100%;
-  height: 54px;
-  border-radius: 12px;
-  background: var(--ink);
-  color: #fff;
-  font-size: 16px;
-  font-weight: 900;
-  border: 0;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.15);
-}
-
-.nav {
-  display: none !important;
-}
-
-/* 🌐 FOOTER */
-.web-footer {
-  background: #ffffff;
-  border-top: 1px solid var(--line);
-  padding: 48px 24px 60px;
-  margin-top: auto;
-  width: 100%;
-  box-sizing: border-box;
-}
-
-.web-footer-inner {
-  max-width: 1200px;
-  margin: 0 auto;
-  display: grid;
-  grid-template-columns: 1.5fr 1fr 1fr 1fr;
-  gap: 40px;
-}
-
-.web-footer-col h4 {
-  font-size: 14px;
-  font-weight: 800;
-  color: var(--ink);
-  margin: 0 0 16px;
-}
-
-.web-footer-col p {
-  font-size: 12px;
-  color: var(--muted);
-  line-height: 1.6;
-  margin: 0 0 12px;
-}
-
-.web-footer-col ul {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-}
-
-.web-footer-col li {
-  margin-bottom: 8px;
-}
-
-.web-footer-col a {
-  color: var(--muted);
-  text-decoration: none;
-  font-size: 13px;
-  transition: color 0.15s ease;
-}
-
-.web-footer-col a:hover {
-  color: var(--ink);
-}
-
-.web-footer-bottom {
-  max-width: 1200px;
-  margin: 36px auto 0;
-  padding-top: 24px;
-  border-top: 1px solid var(--line);
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 11px;
-  color: var(--muted);
+@media (max-width: 520px) {
+  html, body { background: var(--surface); }
+  .demo { padding: 0; display: block; }
+  .demo-title, .switcher { display: none; }
+  .phone { width: 100vw; height: 100dvh; border: 0; border-radius: 0; box-shadow: none; }
+  .phone::before { display: none; }
 }
 </style>
 </head>
 <body>
 
-<div class="site-wrapper">
-  <!-- Desktop Web GNB (Global Navigation Bar) -->
-  <header class="web-gnb">
-    <div class="web-gnb-inner">
-      <div class="web-logo" data-go="home">
-        <span class="logo-badge">G</span>
-        <span class="logo-text">GETIT</span>
-      </div>
-      <nav class="web-nav-links">
-        <button class="web-nav-link active" data-go="home">티켓 마켓</button>
-        <button class="web-nav-link" data-go="reverse-detail">역경매 실시간</button>
-        <button class="web-nav-link" data-go="agent-home">조건 예약구매</button>
-        <button class="web-nav-link" data-go="escrow">에스크로 안전결제</button>
-      </nav>
-      <div class="web-search-bar" data-go="search">
-        <svg><use href="#search"></use></svg>
-        <input type="text" placeholder="공연명, 아티스트, 또는 '지킬앤하이드 2연석' 검색..." />
-      </div>
-      <div class="web-actions">
-        <button class="web-sell-btn" data-go="sell-create"><svg><use href="#plus"></use></svg> 티켓 판매등록</button>
-        <button class="web-icon-btn" data-go="chat-list" title="1:1 채팅"><svg><use href="#message"></use></svg><span class="badge-dot"></span></button>
-        <button class="web-icon-btn" data-go="notification-settings" title="알림"><svg><use href="#bell"></use></svg></button>
-        <button class="web-profile-btn" data-go="seller-auction">
-          <div class="user-avatar">JM</div>
-          <span class="user-name">제이엠 (★4.8)</span>
-        </button>
+<div class="demo">
+  <div class="demo-title">
+    <strong>GETIT | 콘서트 · 뮤지컬 티켓 거래</strong>
+    <p>정가 이하 보증 · 공연 임박 자동 인하 · 조건부 예약구매까지 이어지는 티켓 거래 플랫폼</p>
+  </div>
+  
+  <div class="switcher" id="switcher">
+    <div class="switcher-group">
+      <span class="switcher-label">티켓마켓</span>
+      <button class="on" data-jump="home">홈</button>
+      <button data-jump="detail">티켓 상세</button>
+      <button data-jump="search">검색</button>
+      <button data-jump="chat-list">채팅 목록</button>
+      <button data-jump="chat-room">1:1 거래 채팅</button>
+      <button data-jump="payment">안전결제</button>
+      <button data-jump="sell-create">판매 등록</button>
+    </div>
+    
+    <div class="switcher-group">
+      <span class="switcher-label">조건 예약구매</span>
+      <button data-jump="agent-home">예약구매 홈</button>
+      <button data-jump="agent-chat">조건 설정</button>
+      <button data-jump="agent-review">조건 확정</button>
+      <button data-jump="agent-active">매칭 대기 중</button>
+      <button data-jump="agent-match">예약구매 매칭</button>
+    </div>
+    
+    <div class="switcher-group">
+      <span class="switcher-label">역경매</span>
+      <button data-jump="reverse-detail">역경매 티켓</button>
+      <button data-jump="reverse-setup">목표가 설정</button>
+      <button data-jump="reverse-agent">목표가 예약</button>
+      <button data-jump="seller-auction">MY (마이페이지)</button>
+    </div>
+    
+    <div class="switcher-group">
+      <span class="switcher-label">GETIT 페이 · 정산</span>
+      <button data-jump="trade">거래 진행</button>
+      <button data-jump="escrow">GETIT 페이</button>
+      <button data-jump="dispute">문제 신고</button>
+    </div>
+  </div>
+  
+  <div class="phone">
+    <div class="status">
+      <span>9:41</span>
+      <div class="status-icons">
+        <span class="signal"><i></i><i></i><i></i><i></i></span>
+        <span class="wifi"></span>
+        <span class="battery"></span>
       </div>
     </div>
-  </header>
-
-  <main class="stage">
+    
+    <main class="stage">
       <!-- HOME -->
       <section class="screen active" data-screen="home">
         <div class="header">
@@ -6685,56 +5900,8 @@ body {
 
       <div class="toast" id="toast">완료됐어요</div>
     </main>
-
-    <!-- 🌐 REAL SERVICE FOOTER -->
-    <footer class="web-footer">
-      <div class="web-footer-inner">
-        <div class="web-footer-col">
-          <div class="web-logo" style="margin-bottom:12px;">
-            <span class="logo-badge" style="width:28px;height:28px;font-size:14px;">G</span>
-            <span class="logo-text" style="font-size:18px;">GETIT</span>
-          </div>
-          <p>개정 공연법을 100% 준수하는 클린 티켓 마켓플레이스.<br>정가 이하 보증, 역경매 실시간 인하, 조건부 예약구매까지 안전하게 거래하세요.</p>
-          <div style="font-size:11px;color:var(--muted);margin-top:16px;line-height:1.5;">
-            (주)겟잇컴퍼니 · 대표: 김싸피 · 사업자등록번호: 120-88-99881<br>
-            통신판매업신고: 2026-서울강남-04821호 · 서울시 강남구 테헤란로 124
-          </div>
-        </div>
-        <div class="web-footer-col">
-          <h4>서비스 안내</h4>
-          <ul>
-            <li><a href="javascript:void(0)" data-go="home">티켓 마켓 둘러보기</a></li>
-            <li><a href="javascript:void(0)" data-go="reverse-detail">역경매 실시간 매물</a></li>
-            <li><a href="javascript:void(0)" data-go="agent-home">조건 예약구매 센터</a></li>
-            <li><a href="javascript:void(0)" data-go="sell-create">티켓 정가 이하 판매등록</a></li>
-          </ul>
-        </div>
-        <div class="web-footer-col">
-          <h4>안전 거래 & 에스크로</h4>
-          <ul>
-            <li><a href="javascript:void(0)" data-go="escrow">GETIT 페이 에스크로 보증</a></li>
-            <li><a href="javascript:void(0)" data-go="dispute">5대 거래 문제 신고 & 환불</a></li>
-            <li><a href="javascript:void(0)" data-go="reviews-list">클린 판매자 신뢰도 시스템</a></li>
-            <li><a href="javascript:void(0)" data-go="payment-methods">결제 수단 & 정산 계좌 관리</a></li>
-          </ul>
-        </div>
-        <div class="web-footer-col">
-          <h4>고객 지원 센터</h4>
-          <p style="font-weight:800;color:var(--ink);font-size:16px;margin-bottom:4px;">1600-4821</p>
-          <p>운영시간: 평일 09:00 ~ 18:00 (에스크로 분쟁 전담팀 24시 대기)</p>
-          <button class="primary-wide" style="height:36px;font-size:12px;margin-top:8px;border-radius:8px;" data-go="support-center">1:1 고객센터 상담</button>
-        </div>
-      </div>
-      <div class="web-footer-bottom">
-        <span>© 2026 GETIT Company Inc. All rights reserved. 개정 공연법 준수 클린 마켓</span>
-        <div style="display:flex;gap:16px;">
-          <a href="javascript:void(0)">이용약관</a>
-          <a href="javascript:void(0)" style="font-weight:700;color:var(--ink);">개인정보처리방침</a>
-          <a href="javascript:void(0)">전자금융거래 기본약관</a>
-        </div>
-      </div>
-    </footer>
   </div>
+</div>
 
 <svg width="0" height="0" style="position:absolute;visibility:hidden">
 <defs>
@@ -6761,19 +5928,27 @@ body {
 
 <script>
 const screenEls = [...document.querySelectorAll('.screen')];
+const switchBtns = [...document.querySelectorAll('[data-jump]')];
 let current = 'home';
 const stack = [];
 
+function navMarkup(active) {
+  return `<button data-go="home" class="${active==='home'?'active':''}"><svg><use href="#home"></use></svg>홈</button>
+          <button data-go="search" class="${active==='search'?'active':''}"><svg><use href="#search"></use></svg>검색</button>
+          <button data-go="agent-home" class="${active==='agent'?'active':''}"><span class="agent-mark">G</span>예약구매</button>
+          <button data-go="chat-list" class="${active==='chat'?'active':''}"><svg><use href="#message"></use></svg>채팅</button>
+          <button data-go="seller-auction" class="${active==='my'?'active':''}"><svg><use href="#user"></use></svg>MY</button>`;
+}
+
 function updateNavActive(screenName) {
-  // Sync Desktop Web GNB Active State
-  document.querySelectorAll('.web-nav-link').forEach(btn => {
-    const target = btn.dataset.go;
-    btn.classList.toggle('active', target === screenName || 
-      (target === 'home' && screenName === 'home') ||
-      (target === 'reverse-detail' && (screenName === 'reverse-detail' || screenName === 'reverse-setup' || screenName === 'reverse-agent')) ||
-      (target === 'agent-home' && (screenName === 'agent-home' || screenName === 'agent-chat' || screenName === 'agent-form-create' || screenName === 'agent-review' || screenName === 'agent-active' || screenName === 'agent-match')) ||
-      (target === 'escrow' && (screenName === 'escrow' || screenName === 'trade' || screenName === 'dispute'))
-    );
+  document.querySelectorAll('.nav').forEach(n => {
+    const parent = n.closest('.screen')?.dataset.screen || screenName;
+    const activeTab = (parent === 'home') ? 'home' :
+                      (parent === 'search') ? 'search' :
+                      (parent === 'agent-home' || parent === 'agent-review' || parent === 'agent-active' || parent === 'agent-match' || parent === 'agent-chat-new' || parent === 'agent-form-create') ? 'agent' :
+                      (parent === 'chat-list' || parent === 'chat-room' || parent === 'agent-chat') ? 'chat' :
+                      (parent === 'seller-auction' || parent === 'trade' || parent === 'wishlist' || parent === 'purchase-history' || parent === 'sales-history' || parent === 'profile-edit' || parent === 'recent-viewed' || parent === 'reviews-list' || parent === 'address-manage' || parent === 'payment-methods' || parent === 'notification-settings' || parent === 'support-center') ? 'my' : '';
+    n.innerHTML = navMarkup(activeTab);
   });
 }
 
@@ -6784,8 +5959,10 @@ function show(name, opt = { push: true }) {
   if (opt.push) stack.push(current);
   current = name;
   screenEls.forEach(s => s.classList.toggle('active', s.dataset.screen === name));
+  switchBtns.forEach(b => b.classList.toggle('on', b.dataset.jump === name));
   updateNavActive(name);
-  window.scrollTo({ top: 0, behavior: 'instant' });
+  const scrollEl = document.querySelector(`.screen[data-screen="${name}"] .scroll`);
+  if (scrollEl) scrollEl.scrollTo({ top: 0, behavior: 'instant' });
 }
 
 document.addEventListener('click', e => {
