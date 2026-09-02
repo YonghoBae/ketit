@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Outlet, matchPath, useLocation } from 'react-router'
 import BackBar from './BackBar'
 import type { BackBarAction } from './BackBar'
@@ -6,6 +6,7 @@ import { BackBarTitleContext } from './backBarTitle'
 import DesktopHeader from './DesktopHeader'
 import MobileBottomNav from './MobileBottomNav'
 import MobileHeader from './MobileHeader'
+import Footer from './Footer'
 import { BellIcon, MessageIcon } from './icons'
 
 export type Chrome = {
@@ -23,6 +24,7 @@ const defaultChrome: Chrome = { bottomNav: true, padBottom: 'pb-24' }
  * 페이지 컴포넌트는 자기 크롬을 알지 못한다.
  */
 const chromeByRoute: { path: string; chrome: Chrome }[] = [
+  { path: '/lastcall', chrome: { bottomNav: true, padBottom: 'pb-8' } },
   {
     path: '/tickets/:ticketId',
     // 하단 탭 대신 화면 자체의 고정 액션바가 자리를 쓴다.
@@ -210,12 +212,23 @@ function chromeFor(pathname: string): Chrome {
 }
 
 export default function AppShell() {
-  const chrome = chromeFor(useLocation().pathname)
+  const { pathname } = useLocation()
+  const chrome = chromeFor(pathname)
+  const previousPath = useRef(pathname)
   // 페이지가 단계에 따라 제목을 덮어쓸 수 있다 (`useBackBarTitle`).
   const [override, setOverride] = useState<string | null>(null)
+  useEffect(() => {
+    const title = document.querySelector('main h1')?.textContent ?? '티켓'
+    document.title = `${title} · KETIT`
+    if (previousPath.current !== pathname) {
+      document.getElementById('main-content')?.focus()
+      previousPath.current = pathname
+    }
+  }, [pathname])
 
   return (
-    <div className="min-h-screen bg-page">
+    <div className="min-h-dvh bg-page">
+      <a href="#main-content" className="fixed left-4 top-4 z-50 -translate-y-24 rounded-md bg-ink px-4 py-3 text-white focus:translate-y-0" onClick={() => document.getElementById('main-content')?.focus()}>본문으로 이동</a>
       <DesktopHeader />
       {chrome.backBar ? (
         <BackBar
@@ -227,12 +240,15 @@ export default function AppShell() {
         <MobileHeader />
       )}
       <main
+        id="main-content"
+        tabIndex={-1}
         className={`mx-auto max-w-[1200px] px-4 pt-4 mb-[env(safe-area-inset-bottom)] md:mb-0 md:px-6 md:pb-12 md:pt-8 ${chrome.padBottom}`}
       >
         <BackBarTitleContext.Provider value={setOverride}>
           <Outlet />
         </BackBarTitleContext.Provider>
       </main>
+      <div className={chrome.bottomNav ? 'pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0' : 'pb-28 md:pb-0'}><Footer /></div>
       {chrome.bottomNav && <MobileBottomNav />}
     </div>
   )

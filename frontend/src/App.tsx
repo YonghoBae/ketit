@@ -10,6 +10,7 @@ import ChatRoomPage from './pages/ChatRoomPage'
 import CheckoutPage from './pages/CheckoutPage'
 import DisputePage from './pages/DisputePage'
 import MarketPage from './pages/MarketPage'
+import LastcallPage from './pages/LastcallPage'
 import SearchPage from './pages/SearchPage'
 import ApiSearchPage from './pages/ApiSearchPage'
 import SellCreatePage from './pages/SellCreatePage'
@@ -43,6 +44,7 @@ export default function App() {
       <Route path="/signup" element={<AuthPage mode="signup" />} />
       <Route element={<AppShell />}>
         <Route path="/" element={<MarketPage />} />
+        <Route path="/lastcall" element={<LastcallPage />} />
         <Route path="/tickets/:ticketId" element={USE_REAL_API ? <ApiTicketDetailPage /> : <TicketDetailPage />} />
         <Route path="/search" element={USE_REAL_API ? <ApiSearchPage /> : <SearchPage />} />
         <Route element={<RequireAuth />}>

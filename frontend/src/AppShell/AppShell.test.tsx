@@ -19,11 +19,8 @@ describe('mobile bottom nav', () => {
     renderAt('/')
     const nav = screen.getByRole('navigation', { name: '주요 화면' })
     const expected = [
-      ['홈', '/'],
-      ['검색', '/search'],
-      ['예약구매', '/agents'],
-      ['채팅', '/chat'],
-      ['MY', '/my'],
+      ['티켓', '/'], ['라스트콜', '/lastcall'], ['판매', '/sell'],
+      ['자동구매', '/agents'], ['마이', '/my'],
     ]
     for (const [label, href] of expected) {
       expect(within(nav).getByRole('link', { name: label })).toHaveAttribute('href', href)
@@ -221,16 +218,15 @@ describe('bottom nav active tab', () => {
   // 원본 updateNavActive는 trade를 계정 화면 묶음(MY)으로 본다.
   it('lights MY on /trade/:orderId', () => {
     renderAt('/trade/order-1')
-    expectActiveTab('MY')
+    expectActiveTab('마이')
   })
 
   it.each([
-    ['/', '홈'],
-    ['/search', '검색'],
-    ['/agents', '예약구매'],
-    ['/chat', '채팅'],
-    ['/my', 'MY'],
-    ['/my/wishlist', 'MY'],
+    ['/', '티켓'],
+    ['/lastcall', '라스트콜'],
+    ['/agents', '자동구매'],
+    ['/my', '마이'],
+    ['/my/wishlist', '마이'],
   ])('lights %s for %s', (path, label) => {
     renderAt(path)
     expectActiveTab(label)

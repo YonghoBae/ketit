@@ -1,5 +1,6 @@
 import { NavLink } from 'react-router'
 import { BellIcon, PlusIcon, SearchIcon } from './icons'
+import Brand from './Brand'
 
 const iconButton =
   'grid size-11 place-items-center rounded-full text-ink active:bg-soft'
@@ -10,9 +11,7 @@ export default function MobileHeader() {
       aria-label="모바일 헤더"
       className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-line-subtle bg-surface/95 px-5 backdrop-blur-md md:hidden"
     >
-      <NavLink to="/" className="text-xl font-black tracking-[-0.05em] text-ink">
-        KETIT
-      </NavLink>
+      <Brand />
       <div className="flex items-center gap-1">
         <NavLink
           to="/sell"

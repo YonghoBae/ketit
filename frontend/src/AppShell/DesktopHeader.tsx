@@ -1,26 +1,32 @@
-import { Link, useLocation } from 'react-router'
+import { useState } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router'
+import Brand from './Brand'
+import Button from '../features/common/Button'
+import { buttonClass } from '../features/common/buttonStyles'
+import TextField from '../features/common/TextField'
 import { BellIcon, PlusIcon, UserIcon } from './icons'
 import { isNavActive } from './navActive'
 
 const links = [
   { to: '/', label: '마켓' },
+  { to: '/lastcall', label: '라스트콜' },
   { to: '/search', label: '검색' },
   { to: '/agents', label: '예약구매' },
   { to: '/chat', label: '채팅' },
 ]
 
-const iconButton = 'grid size-10 place-items-center rounded-full text-ink hover:bg-soft'
+const iconButton = 'grid size-11 place-items-center rounded-full text-ink hover:bg-soft'
 
 export default function DesktopHeader() {
   const { pathname } = useLocation()
+  const navigate = useNavigate()
+  const [query, setQuery] = useState('')
 
   return (
     <header aria-label="데스크톱 헤더" className="hidden border-b border-line bg-surface md:block">
-      <div className="mx-auto flex h-16 max-w-[1200px] items-center gap-8 px-6">
-        <Link to="/" className="text-xl font-bold tracking-tight text-ink">
-          KETIT
-        </Link>
-        <nav aria-label="주요 메뉴" className="flex items-center gap-6">
+      <div className="mx-auto flex h-[76px] max-w-[1200px] items-center gap-5 px-6">
+        <Brand />
+        <nav aria-label="주요 메뉴" className="flex shrink-0 items-center gap-4">
           {links.map((link) => {
             const active = isNavActive(link.to, pathname)
             return (
@@ -35,10 +41,14 @@ export default function DesktopHeader() {
             )
           })}
         </nav>
+        <form role="search" aria-label="헤더 티켓 검색" className="ml-auto hidden min-w-0 items-end gap-2 xl:flex" onSubmit={(event) => { event.preventDefault(); navigate(`/search${query.trim() ? `?q=${encodeURIComponent(query.trim())}` : ''}`) }}>
+          <div className="min-w-0 [&_label]:sr-only"><TextField label="공연명, 아티스트 검색" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="공연명, 아티스트 검색" /></div>
+          <Button type="submit" variant="secondary">검색</Button>
+        </form>
         <div className="ml-auto flex items-center gap-2">
           <Link
             to="/sell"
-            className="flex items-center gap-1.5 rounded-pill bg-ink px-3.5 py-2 text-xs font-extrabold text-surface shadow-sm"
+            className={buttonClass()}
           >
             <PlusIcon className="size-3 stroke-[2.5]" />
             판매

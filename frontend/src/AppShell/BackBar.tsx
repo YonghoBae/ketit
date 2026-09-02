@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link, useLocation, useNavigate } from 'react-router'
 import { ChevronLeftIcon } from './icons'
 
 export type BackBarAction = {
@@ -32,6 +32,7 @@ export default function BackBar({
   back?: boolean
 }) {
   const navigate = useNavigate()
+  const location = useLocation()
 
   return (
     <header
@@ -39,7 +40,7 @@ export default function BackBar({
       className="sticky top-0 z-20 grid h-13 grid-cols-[44px_1fr_auto] items-center border-b border-line-subtle bg-surface px-2 md:hidden"
     >
       {back ? (
-        <button type="button" aria-label="뒤로" className={iconButton} onClick={() => navigate(-1)}>
+        <button type="button" aria-label="뒤로" className={iconButton} onClick={() => location.key === 'default' ? navigate('/', { replace: true }) : navigate(-1)}>
           <ChevronLeftIcon />
         </button>
       ) : (
