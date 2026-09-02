@@ -33,11 +33,53 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 @EnableConfigurationProperties({JwtProperties.class, CorsProperties.class})
 public class SecurityConfig {
 
-    /** 토큰 없이 부를 수 있는 경로. account-api.md §2가 정본이다. */
+    /** 토큰을 받기 전에 부르는 경로. account-api.md §2가 정본이다. */
     private static final String[] PUBLIC_POST = {
             "/api/auth/signup",
             "/api/auth/login",
             "/api/auth/refresh"
+    };
+
+    /**
+     * 공개 읽기 경로. 토큰이 없어도 401이 아니고, 타인 것을 봐도 403이 아니다.
+     *
+     * <p>trade-api.md §1.1은 "모든 엔드포인트가 Bearer를 요구한다"고 적지만 그 진술의 범위는
+     * 그 문서가 다루는 거래 엔드포인트다. 영역 문서들이 아래 예외를 명시적으로 선언한다.
+     *
+     * <ul>
+     *   <li>account-api.md §1.3 — {@code GET /api/users/{userId}}, {@code .../reviews}
+     *       ({@code ACC-AUTH-004}, {@code ACC-PROF-004})</li>
+     *   <li>performance-catalog-api.md §2~§4 — 공연·좌석등급·회차 조회 전부</li>
+     *   <li>listing-api.md §1 — {@code GET /api/listings/{listingId}}만</li>
+     *   <li>search-api.md §1.1 — 매물 검색과 필터 옵션. 챗봇({@code /api/search/chat})은 인증 필요</li>
+     * </ul>
+     *
+     * <p>토큰이 실려 오면 {@link JwtAuthenticationFilter}가 그대로 검증해 컨텍스트를 채운다.
+     * 다만 응답 내용은 토큰 유무에 따라 달라지지 않는다(search-api.md §1.1).
+     */
+    private static final String[] PUBLIC_GET = {
+            "/api/users/*/reviews",
+            "/api/users/*",
+            "/api/performances",
+            "/api/performances/*",
+            "/api/performances/*/seat-grades",
+            "/api/performances/*/sessions",
+            "/api/listings/*",
+            "/api/search/listings",
+            "/api/search/filter-options"
+    };
+
+    /**
+     * {@link #PUBLIC_GET}의 와일드카드에 걸리지만 실제로는 인증이 필요한 경로.
+     *
+     * <p>{@code /api/users/*}는 {@code /api/users/me}를, {@code /api/listings/*}는
+     * {@code /api/listings/mine}을 함께 삼킨다. 규칙은 먼저 선언한 쪽이 이기므로
+     * 이 목록을 공개 목록보다 <b>앞에</b> 둔다.
+     */
+    private static final String[] AUTHENTICATED_GET_BEFORE_PUBLIC = {
+            "/api/users/me",
+            "/api/users/*/violations",
+            "/api/listings/mine"
     };
 
     @Bean
@@ -58,7 +100,11 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.POST, PUBLIC_POST).permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                        // 관리자 경로를 먼저 잠근다. USER의 호출은 401이 아니라 403이다(§1.1).
                         .requestMatchers("/api/admin/**").hasRole(Role.ADMIN.name())
+                        // 순서가 계약이다 — 공개 와일드카드에 삼켜지는 보호 경로를 먼저 선언한다.
+                        .requestMatchers(HttpMethod.GET, AUTHENTICATED_GET_BEFORE_PUBLIC).authenticated()
+                        .requestMatchers(HttpMethod.GET, PUBLIC_GET).permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(handling -> handling
                         .authenticationEntryPoint(new RestAuthenticationEntryPoint(objectMapper))
