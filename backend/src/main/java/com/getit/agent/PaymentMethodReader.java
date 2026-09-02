@@ -1,0 +1,88 @@
+package com.getit.agent;
+
+import com.getit.common.error.ApiException;
+import com.getit.common.security.CurrentUserProvider;
+import java.util.Optional;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Component;
+
+/**
+ * 에이전트가 참조할 결제수단의 상태를 읽는다.
+ *
+ * <p>{@code payment_method}는 <b>BE-1이 쓰기를 소유</b>한다. 여기서는 읽기만 하며 값을 바꾸지
+ * 않는다 — 읽기 전용 교차라 접점 인터페이스를 두지 않았다(`com.getit.contract` 패키지 설명 참조).
+ *
+ * <p>BE-1이 아직 {@code PaymentMethod} 엔티티를 만들지 않았으므로 {@link JdbcClient}로 필요한
+ * 세 컬럼만 읽는다. <b>여기서 엔티티를 만들면 BE-1이 만들 때 충돌한다.</b>
+ * BE-1의 결제수단 티켓({@code S15P21B105-40})이 끝나면 그쪽 저장소를 주입받도록 바꾼다.
+ */
+@Component
+public class PaymentMethodReader {
+
+    private final JdbcClient jdbcClient;
+    private final CurrentUserProvider currentUserProvider;
+
+    public PaymentMethodReader(JdbcClient jdbcClient, CurrentUserProvider currentUserProvider) {
+        this.jdbcClient = jdbcClient;
+        this.currentUserProvider = currentUserProvider;
+    }
+
+    /**
+     * 에이전트가 쓸 수 있는 결제수단인지 확인한다.
+     *
+     * <p>세 단계로 갈린다 — 없으면 404, 남의 것이면 403(존재를 은닉하지 않는다),
+     * 상태가 안 되면 409다. 마지막은 값 검증이 아니라 상태 검증이므로 422가 아니다(§3.2).
+     *
+     * <p><b>카드 한도나 결제 가능 금액을 조회하지 않는다</b>({@code AP-REG-002}). 한도는 체결
+     * 시각의 승인 호출에서만 판단하며 초과는 {@code AP-PAY-004}의 명확한 실패로 다룬다.
+     *
+     * @param paymentMethodId 확인할 결제수단
+     * @throws ApiException 404 {@code PAYMENT_METHOD_NOT_FOUND} / 403 {@code FORBIDDEN}
+     *                      / 409 {@code PAYMENT_METHOD_INVALID}
+     */
+    public void requireUsable(Long paymentMethodId) {
+        Row row = jdbcClient.sql("""
+                        SELECT user_id,
+                               status,
+                               billing_key IS NOT NULL AS has_billing_key,
+                               revocation_requested_at IS NOT NULL AS revocation_pending
+                        FROM payment_method
+                        WHERE id = :id
+                        """)
+                .param("id", paymentMethodId)
+                .query((rs, n) -> new Row(
+                        rs.getLong("user_id"),
+                        rs.getString("status"),
+                        rs.getBoolean("has_billing_key"),
+                        rs.getBoolean("revocation_pending")))
+                .optional()
+                .orElseThrow(AgentErrors::paymentMethodNotFound);
+
+        // 남의 결제수단은 존재를 숨기지 않고 403이다(escrow-order-requirements.md §1.2 (c)).
+        currentUserProvider.requireOwner(row.userId());
+
+        boolean usable = "ACTIVE".equals(row.status()) && row.hasBillingKey() && !row.revocationPending();
+        if (!usable) {
+            throw AgentErrors.paymentMethodInvalid();
+        }
+    }
+
+    /** 응답 표현에 싣는 결제수단 요약. 빌링키는 절대 포함하지 않는다(trade-api.md §1.8). */
+    public Optional<Summary> findSummary(Long paymentMethodId) {
+        return jdbcClient.sql("SELECT id, alias, masked_number, status FROM payment_method WHERE id = :id")
+                .param("id", paymentMethodId)
+                .query((rs, n) -> new Summary(
+                        rs.getLong("id"),
+                        rs.getString("alias"),
+                        rs.getString("masked_number"),
+                        rs.getString("status")))
+                .optional();
+    }
+
+    private record Row(long userId, String status, boolean hasBillingKey, boolean revocationPending) {
+    }
+
+    /** 사용자에게 보여도 되는 결제수단 필드만 담는다. */
+    public record Summary(Long id, String alias, String maskedNumber, String status) {
+    }
+}

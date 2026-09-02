@@ -1,0 +1,486 @@
+package com.getit.agent;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.getit.TestcontainersConfiguration;
+import com.getit.common.security.JwtTokenService;
+import com.getit.common.security.Role;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.web.servlet.MockMvc;
+
+/**
+ * 자동구매 에이전트 API의 계약. 정본은 docs/api/trade-api.md §3이다.
+ *
+ * <p>실제 MySQL(Testcontainers)에 붙는다. JSON 컬럼 세 개와 낙관적 잠금이 걸린 경로라
+ * H2로는 검증되지 않는다.
+ *
+ * <p>매칭 엔진({@code S15P21B105-44})이 아직 없으므로 등록 응답의 {@code status}는 항상
+ * {@code ACTIVE}다 — §3의 "체결 시 DONE/PAYMENT_FAILED/PAYMENT_PENDING" 표는 그 티켓에서
+ * 완성된다. 여기서는 "체결 매물 없음" 행만 검증한다.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import(TestcontainersConfiguration.class)
+class AgentApiTest {
+
+    private static final long OWNER = 8001L;
+    private static final long OTHER = 8002L;
+    private static final long PERFORMANCE = 9001L;
+    private static final long SESSION = 9101L;
+    private static final long CARD = 9201L;
+    private static final long OTHER_CARD = 9202L;
+    private static final long REVOKED_CARD = 9203L;
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private JdbcClient jdbcClient;
+
+    @Autowired
+    private JwtTokenService tokenService;
+
+    private String token;
+    private String otherToken;
+
+    @BeforeEach
+    void setUp() {
+        jdbcClient.sql("DELETE FROM agent").update();
+        jdbcClient.sql("DELETE FROM payment_method").update();
+        jdbcClient.sql("DELETE FROM performance_session").update();
+        jdbcClient.sql("DELETE FROM performance").update();
+        jdbcClient.sql("DELETE FROM idempotency_record").update();
+        jdbcClient.sql("DELETE FROM `user`").update();
+
+        insertUser(OWNER, "owner@getit.test", "owner");
+        insertUser(OTHER, "other@getit.test", "other");
+
+        jdbcClient.sql("""
+                INSERT INTO performance (id, kopis_id, title, starts_on, ends_on, created_at, updated_at)
+                VALUES (:id, 'PF-AGENT', '테스트 공연', '2026-09-01', '2026-12-31', NOW(6), NOW(6))
+                """).param("id", PERFORMANCE).update();
+        // 만료 상한이 24시간으로 결정되도록 회차를 멀리 둔다.
+        jdbcClient.sql("""
+                INSERT INTO performance_session (id, performance_id, starts_at, created_at)
+                VALUES (:id, :performanceId, DATE_ADD(NOW(6), INTERVAL 30 DAY), NOW(6))
+                """).param("id", SESSION).param("performanceId", PERFORMANCE).update();
+
+        insertCard(CARD, OWNER, "ACTIVE", true, false);
+        insertCard(OTHER_CARD, OTHER, "ACTIVE", true, false);
+        insertCard(REVOKED_CARD, OWNER, "REVOKED", true, false);
+
+        token = tokenService.issueAccessToken(OWNER, Role.USER);
+        otherToken = tokenService.issueAccessToken(OTHER, Role.USER);
+    }
+
+    // ---- 등록 -----------------------------------------------------------
+
+    @Test
+    @DisplayName("등록하면 ACTIVE·version 0으로 생기고 조건이 그대로 돌아온다")
+    void register() throws Exception {
+        mockMvc.perform(createRequest(body(CARD, 120000, 2, "RESERVED", "[\"VIP\"]", "[1]", true)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.version").value(0))
+                .andExpect(jsonPath("$.maxUnitPrice").value(120000))
+                .andExpect(jsonPath("$.seatGrades[0]").value("VIP"))
+                .andExpect(jsonPath("$.floors[0]").value(1))
+                .andExpect(jsonPath("$.adjacentOnly").value(true))
+                .andExpect(jsonPath("$.orderId").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("복수 선택 조건은 생략해도 null이 아니라 빈 배열이다")
+    void multiSelectConditionsAreNeverNull() throws Exception {
+        String minimal = """
+                {"performanceId":%d,"maxUnitPrice":50000,"quantity":1,"paymentMethodId":%d,
+                 "expiresAt":"%s"}
+                """.formatted(PERFORMANCE, CARD, plusHoursKst(3));
+
+        mockMvc.perform(post("/api/automatic-purchases")
+                        .header("Authorization", "Bearer " + token)
+                        .header("Idempotency-Key", "minimal-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(minimal))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.seatGrades").isArray())
+                .andExpect(jsonPath("$.seatGrades").isEmpty())
+                .andExpect(jsonPath("$.floors").isEmpty())
+                .andExpect(jsonPath("$.deliveryMethods").isEmpty())
+                .andExpect(jsonPath("$.seatType").value(org.hamcrest.Matchers.nullValue()));
+    }
+
+    @Test
+    @DisplayName("Idempotency-Key가 없으면 400이다")
+    void idempotencyKeyRequired() throws Exception {
+        mockMvc.perform(post("/api/automatic-purchases")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body(CARD, 120000, 1, null, "[]", "[]", false)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REQUIRED"));
+    }
+
+    @Test
+    @DisplayName("같은 키·같은 지문의 재전송은 새 에이전트를 만들지 않고 원 응답을 재생한다")
+    void idempotentReplay() throws Exception {
+        String payload = body(CARD, 120000, 1, null, "[]", "[]", false);
+        // createRequest()는 매번 새 키를 붙이므로 여기서는 요청을 직접 짠다.
+        String first = mockMvc.perform(post("/api/automatic-purchases")
+                        .header("Authorization", "Bearer " + token)
+                        .header("Idempotency-Key", "replay-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+
+        String second = mockMvc.perform(post("/api/automatic-purchases")
+                        .header("Authorization", "Bearer " + token)
+                        .header("Idempotency-Key", "replay-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+
+        // 바이트 단위로 같지는 않다 — 저장 컬럼이 MySQL JSON이라 키 순서와 공백이 정규화된다.
+        // 계약이 요구하는 것은 "같은 응답"이지 "같은 바이트"가 아니므로 의미로 비교한다.
+        org.skyscreamer.jsonassert.JSONAssert.assertEquals(first, second, true);
+        org.assertj.core.api.Assertions.assertThat(countAgents()).isEqualTo(1);
+    }
+
+    // ---- 검증 -----------------------------------------------------------
+
+    @Test
+    @DisplayName("연석 조건은 지정석 2매 이상에서만 쓸 수 있다")
+    void adjacencyNotApplicable() throws Exception {
+        mockMvc.perform(createRequest(body(CARD, 120000, 1, "RESERVED", "[]", "[]", true)))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.fieldErrors[?(@.code=='ADJACENCY_NOT_APPLICABLE')]").exists());
+    }
+
+    @Test
+    @DisplayName("층 조건은 지정석에서만, 단가는 1000원 단위다")
+    void floorAndPriceRules() throws Exception {
+        mockMvc.perform(createRequest(body(CARD, 120500, 1, "STANDING", "[]", "[2]", false)))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.fieldErrors[?(@.code=='FLOOR_REQUIRES_RESERVED_SEAT_TYPE')]").exists())
+                .andExpect(jsonPath("$.fieldErrors[?(@.code=='MAX_UNIT_PRICE_INVALID')]").exists());
+    }
+
+    @Test
+    @DisplayName("만료시각이 24시간을 넘으면 422다")
+    void expiresAtOutOfRange() throws Exception {
+        String payload = """
+                {"performanceId":%d,"maxUnitPrice":50000,"quantity":1,"paymentMethodId":%d,
+                 "expiresAt":"%s"}
+                """.formatted(PERFORMANCE, CARD, plusHoursKst(30));
+
+        mockMvc.perform(createRequest(payload))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.fieldErrors[?(@.code=='EXPIRES_AT_OUT_OF_RANGE')]").exists());
+    }
+
+    @Test
+    @DisplayName("스키마에 없는 zone 필드는 400이다")
+    void zoneIsNotACondition() throws Exception {
+        String payload = """
+                {"performanceId":%d,"maxUnitPrice":50000,"quantity":1,"paymentMethodId":%d,
+                 "zone":"A","expiresAt":"%s"}
+                """.formatted(PERFORMANCE, CARD, plusHoursKst(3));
+
+        mockMvc.perform(createRequest(payload))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+    }
+
+    // ---- 결제수단 상태 ----------------------------------------------------
+
+    @Test
+    @DisplayName("해지된 결제수단은 422가 아니라 409다")
+    void revokedPaymentMethodIsConflict() throws Exception {
+        mockMvc.perform(createRequest(body(REVOKED_CARD, 50000, 1, null, "[]", "[]", false)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PAYMENT_METHOD_INVALID"));
+    }
+
+    @Test
+    @DisplayName("타인 소유 결제수단은 존재를 숨기지 않고 403이다")
+    void othersPaymentMethodIsForbidden() throws Exception {
+        mockMvc.perform(createRequest(body(OTHER_CARD, 50000, 1, null, "[]", "[]", false)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    // ---- 수정·연장·취소 ---------------------------------------------------
+
+    @Test
+    @DisplayName("수정하면 version이 오르고 우선순위 축(createdAt)이 현재로 밀린다")
+    void updateMovesPriorityBack() throws Exception {
+        long agentId = createAgent();
+        Instant before = createdAtOf(agentId);
+        Thread.sleep(20);
+
+        mockMvc.perform(patch("/api/automatic-purchases/" + agentId)
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"version\":0,\"maxUnitPrice\":135000}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(1))
+                .andExpect(jsonPath("$.maxUnitPrice").value(135000));
+
+        org.assertj.core.api.Assertions.assertThat(createdAtOf(agentId)).isAfter(before);
+    }
+
+    @Test
+    @DisplayName("version이 어긋나면 409이고 아무것도 바뀌지 않는다")
+    void versionConflictChangesNothing() throws Exception {
+        long agentId = createAgent();
+
+        mockMvc.perform(patch("/api/automatic-purchases/" + agentId)
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"version\":7,\"maxUnitPrice\":135000}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("VERSION_CONFLICT"));
+
+        mockMvc.perform(get("/api/automatic-purchases/" + agentId).header("Authorization", "Bearer " + token))
+                .andExpect(jsonPath("$.version").value(0))
+                .andExpect(jsonPath("$.maxUnitPrice").value(120000));
+    }
+
+    @Test
+    @DisplayName("version이 없으면 400 VERSION_REQUIRED다")
+    void versionRequired() throws Exception {
+        long agentId = createAgent();
+
+        mockMvc.perform(delete("/api/automatic-purchases/" + agentId)
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VERSION_REQUIRED"));
+    }
+
+    @Test
+    @DisplayName("취소하면 CANCELLED가 되고 그 뒤 수정은 409 AGENT_NOT_MUTABLE이다")
+    void cancelThenNotMutable() throws Exception {
+        long agentId = createAgent();
+
+        mockMvc.perform(delete("/api/automatic-purchases/" + agentId + "?version=0")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.version").value(1));
+
+        mockMvc.perform(patch("/api/automatic-purchases/" + agentId)
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"version\":1,\"maxUnitPrice\":50000}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("AGENT_NOT_MUTABLE"));
+    }
+
+    @Test
+    @DisplayName("연장은 축약 응답을 주고 우선순위를 뒤로 보낸다")
+    void extend() throws Exception {
+        long agentId = createAgent();
+
+        mockMvc.perform(post("/api/automatic-purchases/" + agentId + "/extend")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"version\":0,\"expiresAt\":\"%s\"}".formatted(plusHoursKst(6))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(1))
+                .andExpect(jsonPath("$.expiresAt").exists())
+                // 축약 표현이라 조건 필드는 싣지 않는다.
+                .andExpect(jsonPath("$.maxUnitPrice").doesNotExist());
+    }
+
+    // ---- 소유·조회 --------------------------------------------------------
+
+    @Test
+    @DisplayName("타인 에이전트는 403, 없는 에이전트는 404다")
+    void ownershipAndNotFound() throws Exception {
+        long agentId = createAgent();
+
+        mockMvc.perform(get("/api/automatic-purchases/" + agentId)
+                        .header("Authorization", "Bearer " + otherToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+        mockMvc.perform(get("/api/automatic-purchases/999999").header("Authorization", "Bearer " + token))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("AGENT_NOT_FOUND"));
+    }
+
+    @Test
+    @DisplayName("상세는 허용 다음 행동과 결제수단 요약을 주고 빌링키는 주지 않는다")
+    void detailExposesAllowedActionsNotBillingKey() throws Exception {
+        long agentId = createAgent();
+
+        mockMvc.perform(get("/api/automatic-purchases/" + agentId).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.allowedActions", org.hamcrest.Matchers.containsInAnyOrder(
+                        "PATCH", "EXTEND", "CANCEL")))
+                .andExpect(jsonPath("$.paymentMethod.maskedNumber").value("100576******8098"))
+                .andExpect(jsonPath("$.paymentMethod.billingKey").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("목록은 본인 것만 주고 상태로 거를 수 있다")
+    void listIsScopedAndFilterable() throws Exception {
+        long active = createAgent();
+        long cancelled = createAgent();
+        jdbcClient.sql("UPDATE agent SET status = 'CANCELLED' WHERE id = :id").param("id", cancelled).update();
+
+        mockMvc.perform(get("/api/automatic-purchases").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.hasNext").value(false));
+
+        mockMvc.perform(get("/api/automatic-purchases?status=ACTIVE")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(active));
+
+        mockMvc.perform(get("/api/automatic-purchases").header("Authorization", "Bearer " + otherToken))
+                .andExpect(jsonPath("$.items").isEmpty());
+    }
+
+    @Test
+    @DisplayName("알 수 없는 status 값은 400이 아니라 422다")
+    void unknownStatusIsValidationFailure() throws Exception {
+        mockMvc.perform(get("/api/automatic-purchases?status=SLEEPING")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+    }
+
+    // ---- 재생성 -----------------------------------------------------------
+
+    @Test
+    @DisplayName("종결된 에이전트만 재생성할 수 있고 원본은 그대로 남는다")
+    void recreate() throws Exception {
+        long agentId = createAgent();
+
+        // ACTIVE는 재생성 대상이 아니다.
+        mockMvc.perform(post("/api/automatic-purchases/" + agentId + "/recreate")
+                        .header("Authorization", "Bearer " + token)
+                        .header("Idempotency-Key", "recreate-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"expiresAt\":\"%s\"}".formatted(plusHoursKst(5))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("AGENT_NOT_RECREATABLE"));
+
+        jdbcClient.sql("UPDATE agent SET status = 'PAYMENT_FAILED' WHERE id = :id")
+                .param("id", agentId).update();
+
+        mockMvc.perform(post("/api/automatic-purchases/" + agentId + "/recreate")
+                        .header("Authorization", "Bearer " + token)
+                        .header("Idempotency-Key", "recreate-2")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"expiresAt\":\"%s\"}".formatted(plusHoursKst(5))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.version").value(0))
+                .andExpect(jsonPath("$.sourceAgentId").value(agentId))
+                // 조건은 원본에서 복사된다.
+                .andExpect(jsonPath("$.maxUnitPrice").value(120000));
+
+        // 원본은 종결 상태와 version을 그대로 유지한다.
+        mockMvc.perform(get("/api/automatic-purchases/" + agentId).header("Authorization", "Bearer " + token))
+                .andExpect(jsonPath("$.status").value("PAYMENT_FAILED"))
+                .andExpect(jsonPath("$.version").value(0));
+    }
+
+    @Test
+    @DisplayName("일시정지 경로는 존재하지 않는다")
+    void pauseDoesNotExist() throws Exception {
+        long agentId = createAgent();
+
+        mockMvc.perform(post("/api/automatic-purchases/" + agentId + "/pause")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isNotFound());
+    }
+
+    // ---- 도우미 -----------------------------------------------------------
+
+    private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder createRequest(String body) {
+        return post("/api/automatic-purchases")
+                .header("Authorization", "Bearer " + token)
+                .header("Idempotency-Key", "create-" + System.nanoTime())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body);
+    }
+
+    private String body(long cardId, int price, int quantity, String seatType,
+            String seatGrades, String floors, boolean adjacentOnly) {
+        return """
+                {"performanceId":%d,"sessionId":%d,"maxUnitPrice":%d,"quantity":%d,
+                 "paymentMethodId":%d,"seatType":%s,"seatGrades":%s,"floors":%s,
+                 "adjacentOnly":%s,"deliveryMethods":["PIN"],"expiresAt":"%s"}
+                """.formatted(PERFORMANCE, SESSION, price, quantity, cardId,
+                seatType == null ? "null" : "\"" + seatType + "\"",
+                seatGrades, floors, adjacentOnly, plusHoursKst(3));
+    }
+
+    private long createAgent() throws Exception {
+        String response = mockMvc.perform(
+                        createRequest(body(CARD, 120000, 2, "RESERVED", "[\"VIP\"]", "[1]", true)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return Long.parseLong(response.replaceAll(".*\"id\"\\s*:\\s*(\\d+).*", "$1"));
+    }
+
+    private long countAgents() {
+        return jdbcClient.sql("SELECT COUNT(*) FROM agent").query(Long.class).single();
+    }
+
+    private Instant createdAtOf(long agentId) {
+        return jdbcClient.sql("SELECT created_at FROM agent WHERE id = :id")
+                .param("id", agentId)
+                .query((rs, n) -> rs.getTimestamp(1).toInstant())
+                .single();
+    }
+
+    private void insertUser(long id, String email, String nickname) {
+        jdbcClient.sql("""
+                INSERT INTO `user` (id, email, password_hash, nickname, created_at, updated_at)
+                VALUES (:id, :email, 'x', :nickname, NOW(6), NOW(6))
+                """).param("id", id).param("email", email).param("nickname", nickname).update();
+    }
+
+    private void insertCard(long id, long userId, String status, boolean hasBillingKey, boolean revoking) {
+        jdbcClient.sql("""
+                INSERT INTO payment_method
+                    (id, user_id, billing_key, issuer_code, masked_number, alias, status,
+                     revocation_requested_at, created_at, updated_at)
+                VALUES (:id, :userId, :billingKey, 'SHINHAN', '100576******8098', '신한 자동결제',
+                        :status, :revoking, NOW(6), NOW(6))
+                """)
+                .param("id", id)
+                .param("userId", userId)
+                .param("billingKey", hasBillingKey ? "bk-" + id : null)
+                .param("status", status)
+                .param("revoking", revoking ? Instant.now() : null)
+                .update();
+    }
+
+    private static String plusHoursKst(int hours) {
+        return com.getit.common.time.Kst.format(Instant.now().plus(hours, ChronoUnit.HOURS));
+    }
+}
