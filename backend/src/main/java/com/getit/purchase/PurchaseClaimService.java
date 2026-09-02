@@ -1,0 +1,214 @@
+package com.getit.purchase;
+
+import com.getit.matching.DutchPricer;
+import com.getit.matching.ListingRow;
+import com.getit.matching.MatchRules;
+import com.getit.matching.MatchingRepository;
+import com.getit.payment.Payment;
+import com.getit.payment.PaymentRepository;
+import com.getit.payment.ProviderOrderIds;
+import com.getit.contract.PriceOfferService;
+import java.time.Instant;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * 사람이 사는 두 경로의 선점 트랜잭션. 정본은 docs/api/trade-api.md §4다.
+ *
+ * <p><b>매물 행 잠금이 먼저다</b>({@code ESCROW-BUY-003}). 수동구매·제안가 결제·예약 만료·자동
+ * 매칭이 모두 같은 행에 {@code SELECT ... FOR UPDATE}를 걸고 지나가며, 먼저 잡은 쪽만 체결한다.
+ * 진 쪽은 바뀐 상태를 보고 409로 끝낸다 — <b>제공자 호출은 0회다.</b>
+ *
+ * <p>이 트랜잭션 안에서 외부 호출을 하지 않는다. 카드 확정은 커밋 이후 정확히 한 번이다.
+ *
+ * <p>{@link com.getit.matching.MatchClaimService}와 나란한 클래스다. 자동구매는 조건이 맞는
+ * 에이전트를 서버가 고르고, 여기서는 사람이 이미 고른 상태로 온다는 것만 다르다.
+ */
+@Service
+public class PurchaseClaimService {
+
+    private final MatchingRepository matchingRepository;
+    private final PaymentRepository paymentRepository;
+    private final PriceOfferService priceOfferService;
+    private final JdbcClient jdbcClient;
+
+    public PurchaseClaimService(
+            MatchingRepository matchingRepository,
+            PaymentRepository paymentRepository,
+            PriceOfferService priceOfferService,
+            JdbcClient jdbcClient) {
+
+        this.matchingRepository = matchingRepository;
+        this.paymentRepository = paymentRepository;
+        this.priceOfferService = priceOfferService;
+        this.jdbcClient = jdbcClient;
+    }
+
+    /**
+     * 수동구매 선점.
+     *
+     * <p>검증 순서에 뜻이 있다 — 매물 존재(404) → 판매자 본인(409) → 상태(409) → 거래방식(422)
+     * → 가격(409) → 포인트(422). 상태 충돌을 값 검증보다 앞에 두는 이유는, 이미 팔린 매물에
+     * "거래방식이 틀렸다"고 답하면 사용자가 고쳐서 다시 보내도 어차피 실패하기 때문이다.
+     */
+    @Transactional
+    public Claim claimListing(Long listingId, Long buyerId, PurchaseInput input, Instant now) {
+        ListingRow listing = matchingRepository.lockListing(listingId)
+                .orElseThrow(PurchaseErrors::listingNotFound);
+
+        if (listing.sellerId().equals(buyerId)) {
+            throw PurchaseErrors.selfPurchaseForbidden();
+        }
+        requireStatus(listingId, "AVAILABLE");
+        requireDeliveryOffered(listing, input.deliveryMethod());
+
+        int unitPrice = DutchPricer.unitPriceOf(listing, now);
+        if (input.expectedUnitPrice() == null || input.expectedUnitPrice() != unitPrice) {
+            throw PurchaseErrors.priceChanged(unitPrice);
+        }
+        return claim(listing, buyerId, unitPrice, input, null, "AVAILABLE");
+    }
+
+    /**
+     * 제안가 결제 선점.
+     *
+     * <p>단가는 {@code price_offer.offered_price}로 고정이라 가격 보호 필드가 없다. 대신 예약
+     * 창과 예약 구매자를 확인한다({@code ESCROW-BUY-002}).
+     *
+     * <p>제안의 상태·소유·만료 판정은 {@link PriceOfferService}가 한다 — {@code price_offer}의
+     * 소유자는 BE-3이고 여기서 그 규칙을 다시 쓰면 두 곳이 갈라진다.
+     */
+    @Transactional
+    public Claim claimPriceOffer(Long priceOfferId, Long buyerId, PurchaseInput input, Instant now) {
+        PriceOfferService.PayableOffer offer = priceOfferService.requirePayable(priceOfferId, buyerId);
+        ListingRow listing = matchingRepository.lockListing(offer.listingId())
+                .orElseThrow(PurchaseErrors::listingNotFound);
+
+        requireStatus(offer.listingId(), "RESERVED");
+        requireReservedFor(offer.listingId(), buyerId, now);
+        requireDeliveryOffered(listing, input.deliveryMethod());
+
+        return claim(listing, buyerId, offer.unitPrice(), input, priceOfferId, "RESERVED");
+    }
+
+    // ---- 공통 -----------------------------------------------------------
+
+    private Claim claim(
+            ListingRow listing,
+            Long buyerId,
+            int unitPrice,
+            PurchaseInput input,
+            Long priceOfferId,
+            String fromStatus) {
+
+        int shippingFee = MatchRules.shippingFeeFor(input.deliveryMethod());
+        int totalAmount = unitPrice * listing.quantity() + shippingFee;
+        int pointsUsed = requireUsablePoints(buyerId, input.pointsUsed(), totalAmount);
+        int chargeAmount = totalAmount - pointsUsed;
+
+        // 카드 청구액이 0원이 아니면 위젯이 확정한 금액과 서버 계산이 같아야 한다.
+        if (chargeAmount > 0 && (input.amount() == null || input.amount() != chargeAmount)) {
+            throw PurchaseErrors.amountMismatch(chargeAmount);
+        }
+        if (chargeAmount > 0 && (input.paymentKey() == null || input.paymentKey().isBlank())) {
+            throw PurchaseErrors.validation("paymentKey", "REQUIRED", "결제 정보가 없습니다.");
+        }
+
+        if (matchingRepository.transitionListing(listing.id(), fromStatus, "PAYMENT_PENDING") == 0) {
+            // 잠금을 쥐고 있으므로 정상 경로에서는 일어나지 않는다. 일어났다면 경쟁에 진 것이다.
+            throw PurchaseErrors.listingNotAvailable();
+        }
+
+        Payment payment = paymentRepository.saveAndFlush(Payment.forHuman(
+                listing.id(),
+                buyerId,
+                unitPrice,
+                listing.quantity(),
+                shippingFee,
+                pointsUsed,
+                ProviderOrderIds.next(),
+                null,
+                null));
+
+        return new Claim(payment.getId(), payment.getProviderOrderId(), chargeAmount, priceOfferId);
+    }
+
+    /** 상태는 잠금을 잡은 뒤 다시 읽는다. 잠금 전에 읽은 값은 이미 낡았을 수 있다. */
+    private void requireStatus(Long listingId, String expected) {
+        String status = jdbcClient.sql("SELECT status FROM listing WHERE id = :id")
+                .param("id", listingId).query(String.class).single();
+        if (!expected.equals(status)) {
+            throw PurchaseErrors.listingNotAvailable();
+        }
+    }
+
+    private void requireReservedFor(Long listingId, Long buyerId, Instant now) {
+        Reservation reservation = jdbcClient.sql(
+                        "SELECT reserved_buyer_id, reserved_until FROM listing WHERE id = :id")
+                .param("id", listingId)
+                .query((rs, n) -> new Reservation(
+                        rs.getObject("reserved_buyer_id", Long.class),
+                        rs.getTimestamp("reserved_until") == null
+                                ? null : rs.getTimestamp("reserved_until").toInstant()))
+                .single();
+
+        if (!buyerId.equals(reservation.buyerId())) {
+            // 다른 사람의 예약이다. 예약자가 누구인지는 알려 주지 않는다.
+            throw PurchaseErrors.listingNotAvailable();
+        }
+        if (reservation.until() == null || !reservation.until().isAfter(now)) {
+            throw PurchaseErrors.reservationExpired();
+        }
+    }
+
+    private static void requireDeliveryOffered(ListingRow listing, String deliveryMethod) {
+        if (deliveryMethod == null || !listing.delivery().contains(deliveryMethod)) {
+            throw PurchaseErrors.deliveryMethodNotAllowed();
+        }
+    }
+
+    /**
+     * {@code 0 <= pointsUsed <= min(totalAmount, user.point_balance)}({@code ESCROW-PT-005}).
+     *
+     * <p>잔액은 잠금 안에서 읽지만 차감은 성공 확정 시점이다. 그 사이 다른 주문이 같은 포인트를
+     * 쓰면 확정 때 어긋날 수 있는데, 그 경합은 포인트 원장의 소유자(BE-1)가 차감 시점에 막는다.
+     */
+    private int requireUsablePoints(Long buyerId, Integer requested, int totalAmount) {
+        int points = requested == null ? 0 : requested;
+        if (points == 0) {
+            return 0;
+        }
+        if (points < 0) {
+            throw PurchaseErrors.pointsInsufficient(0);
+        }
+        int balance = jdbcClient.sql("SELECT point_balance FROM `user` WHERE id = :id")
+                .param("id", buyerId).query(Integer.class).single();
+        int max = Math.min(totalAmount, balance);
+        if (points > max) {
+            throw PurchaseErrors.pointsInsufficient(max);
+        }
+        return points;
+    }
+
+    /** 선점 결과. 커밋 이후 승인 확정에 필요한 것만 담는다. */
+    public record Claim(Long paymentId, String providerOrderId, int chargeAmount, Long priceOfferId) {
+
+        /** 포인트로 총액을 다 낸 경우. 토스 확정 호출 자체를 건너뛴다(§4 부수 효과 1). */
+        public boolean isFullyPaidByPoints() {
+            return chargeAmount == 0;
+        }
+    }
+
+    private record Reservation(Long buyerId, Instant until) {
+    }
+
+    /** 두 경로의 요청에서 선점이 보는 값만 추린 것. */
+    public record PurchaseInput(
+            String paymentKey,
+            Integer amount,
+            String deliveryMethod,
+            Integer expectedUnitPrice,
+            Integer pointsUsed) {
+    }
+}

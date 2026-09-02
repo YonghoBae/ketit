@@ -130,6 +130,42 @@ public class Payment extends BaseTimeEntity {
         return payment;
     }
 
+    /**
+     * 사람이 직접 사는 두 경로(수동구매·제안가 결제)의 결제.
+     *
+     * <p>{@code agentId}와 {@code paymentMethodId}가 모두 {@code null}인 것이 자동구매와의 차이다.
+     * 저장된 빌링키로 임의 금액을 청구하는 것이 아니라, 프론트 위젯이 발급한 {@code paymentKey}로
+     * 그 자리에서 확정한다. 승인 이후는 같은 흐름으로 합류한다({@code AP-PAY-010}).
+     *
+     * @param idempotencyKey      GETIT API 계층의 멱등키. HTTP 요청이 있는 경로라 non-null이다
+     * @param requestFingerprint  멱등 레코드가 정리된 뒤에도 같은 요청을 판별하려고 보존한다
+     */
+    public static Payment forHuman(
+            Long listingId,
+            Long buyerId,
+            int unitPrice,
+            int quantity,
+            int shippingFee,
+            int pointsUsed,
+            String providerOrderId,
+            String idempotencyKey,
+            String requestFingerprint) {
+
+        Payment payment = new Payment();
+        payment.listingId = listingId;
+        payment.buyerId = buyerId;
+        payment.unitPrice = unitPrice;
+        payment.quantity = quantity;
+        payment.shippingFee = shippingFee;
+        payment.totalAmount = unitPrice * quantity + shippingFee;
+        payment.pointsUsed = pointsUsed;
+        payment.providerOrderId = providerOrderId;
+        payment.idempotencyKey = idempotencyKey;
+        payment.requestFingerprint = requestFingerprint;
+        payment.status = PaymentStatus.REQUESTED;
+        return payment;
+    }
+
     /** 승인에 실제로 청구할 금액. 포인트는 총액에서 먼저 차감한다(ERD §4.5). */
     public int approvalAmount() {
         return totalAmount - pointsUsed;

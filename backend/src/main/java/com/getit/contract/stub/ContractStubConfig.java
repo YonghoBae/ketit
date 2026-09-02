@@ -86,6 +86,12 @@ public class ContractStubConfig {
             }
 
             @Override
+            public CardApproval confirm(
+                    String providerIdempotencyKey, String paymentKey, String providerOrderId, int amount) {
+                throw notImplemented("CardPaymentGateway.confirm", "BE-1");
+            }
+
+            @Override
             public CardCancellation cancel(String providerIdempotencyKey, String providerPaymentKey) {
                 throw notImplemented("CardPaymentGateway.cancel", "BE-1");
             }

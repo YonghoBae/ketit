@@ -42,6 +42,20 @@ public interface CardPaymentGateway {
      * @param providerPaymentKey     원 결제의 {@code payment.provider_payment_key}
      * @return 취소 결과
      */
+    /**
+     * 결제위젯이 발급한 {@code paymentKey}로 승인을 확정한다
+     * ({@code POST /v1/payments/confirm}). 수동구매·가격제안 결제가 쓴다.
+     *
+     * <p>자동구매의 {@link #approve}와 다른 점은 <b>카드 정보를 서버가 갖지 않는다</b>는 것이다.
+     * 카드 입력은 프론트 위젯이 전담하고 서버는 그 결과 키만 받는다. 승인 이후는 두 경로가
+     * 같은 {@code payment}·{@code order} 흐름으로 합류한다({@code AP-PAY-010}).
+     *
+     * @param providerOrderId GETIT이 선점 트랜잭션에서 채번한 {@code payment.provider_order_id}
+     * @param amount          실제 카드 청구액. 포인트를 뺀 뒤의 금액이다
+     */
+    CardApproval confirm(
+            String providerIdempotencyKey, String paymentKey, String providerOrderId, int amount);
+
     CardCancellation cancel(String providerIdempotencyKey, String providerPaymentKey);
 
     /**
