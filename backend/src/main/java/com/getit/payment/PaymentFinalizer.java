@@ -2,7 +2,10 @@ package com.getit.payment;
 
 import com.getit.agent.Agent;
 import com.getit.agent.AgentRepository;
+import com.getit.contract.ChatRoomService;
 import com.getit.contract.NotificationService;
+import com.getit.contract.PointService;
+import com.getit.contract.PriceOfferService;
 import com.getit.matching.ListingRow;
 import com.getit.matching.MatchRules;
 import com.getit.matching.MatchingRepository;
@@ -39,19 +42,28 @@ public class PaymentFinalizer {
     private final AgentRepository agentRepository;
     private final MatchingRepository matchingRepository;
     private final NotificationService notificationService;
+    private final ChatRoomService chatRoomService;
+    private final PointService pointService;
+    private final PriceOfferService priceOfferService;
 
     public PaymentFinalizer(
             PaymentRepository paymentRepository,
             OrderRepository orderRepository,
             AgentRepository agentRepository,
             MatchingRepository matchingRepository,
-            NotificationService notificationService) {
+            NotificationService notificationService,
+            ChatRoomService chatRoomService,
+            PointService pointService,
+            PriceOfferService priceOfferService) {
 
         this.paymentRepository = paymentRepository;
         this.orderRepository = orderRepository;
         this.agentRepository = agentRepository;
         this.matchingRepository = matchingRepository;
         this.notificationService = notificationService;
+        this.chatRoomService = chatRoomService;
+        this.pointService = pointService;
+        this.priceOfferService = priceOfferService;
     }
 
     /**
@@ -77,27 +89,60 @@ public class PaymentFinalizer {
      * 같은 결제를 동시에 확정하려 할 수 있어서, 재진입해도 주문이 둘이 되지 않아야 한다.
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void finalizeSuccess(Long paymentId, String providerPaymentKey, Instant now) {
+    public Long finalizeSuccess(Long paymentId, String providerPaymentKey, Instant now) {
+        return finalizeSuccess(paymentId, providerPaymentKey, now, null);
+    }
+
+    /**
+     * 성공 확정. {@code priceOfferId}가 있으면 같은 트랜잭션에서 그 제안을 {@code PAID}로 옮긴다.
+     *
+     * @return 생성된(또는 이미 있던) 주문 id
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Long finalizeSuccess(Long paymentId, String providerPaymentKey, Instant now, Long priceOfferId) {
         Payment payment = paymentRepository.findById(paymentId).orElseThrow();
         if (payment.getStatus() == PaymentStatus.SUCCEEDED) {
-            return;
+            return orderRepository.findByPaymentId(paymentId).map(Order::getId).orElse(null);
         }
         payment.succeed(providerPaymentKey);
 
         Order order = orderRepository.findByPaymentId(paymentId)
-                .orElseGet(() -> orderRepository.save(buildOrder(payment)));
+                .orElseGet(() -> createOrderWithChatRoom(payment));
 
         // 조건부 전이다. 잠금 밖에서 부르므로 이것이 유일한 방어선이다.
         matchingRepository.transitionListing(payment.getListingId(), "PAYMENT_PENDING", "SOLD");
         if (payment.getAgentId() != null) {
             matchingRepository.finishAgent(payment.getAgentId(), "DONE");
         }
+        if (priceOfferId != null) {
+            priceOfferService.markPaid(priceOfferId);
+        }
+        // 포인트 차감은 성공 확정 시점이다. 실패·미확정에서는 건드리지 않는다(ESCROW-PT-005).
+        if (payment.getPointsUsed() > 0) {
+            pointService.redeem(payment.getBuyerId(), payment.getPointsUsed(), order.getId());
+        }
 
         notificationService.notify(
-                payment.getBuyerId(), "AUTO_PURCHASE_DONE", order.getId(),
-                "자동구매가 체결되었습니다",
+                payment.getBuyerId(), "PURCHASE_DONE", order.getId(),
+                "결제가 완료되었습니다",
                 "주문이 생성되었습니다. 주문 상세에서 거래방식과 금액을 확인해 주세요.");
         log.info("승인 확정. payment={}, order={}, listing={}", paymentId, order.getId(), payment.getListingId());
+        return order.getId();
+    }
+
+    /**
+     * 주문과 채팅방을 <b>같은 트랜잭션에서</b> 만든다({@code OFFER-CHAT-001}).
+     *
+     * <p>방은 주문 생성 시점에만 만들어지고 주문마다 반드시 하나 있어야 한다 — 분쟁 증빙이
+     * 그 방을 참조하기 때문이다({@code ESCROW-DISPUTE-004}). 체결이 롤백되면 방도 함께 롤백된다.
+     *
+     * <p>{@code chat_room}에 직접 INSERT 하지 않는다. 그 테이블의 쓰기 소유자는 BE-3이고,
+     * 여기서는 {@link com.getit.contract.ChatRoomService} 접점으로만 연다.
+     */
+    private Order createOrderWithChatRoom(Payment payment) {
+        Order order = orderRepository.save(buildOrder(payment));
+        chatRoomService.openForOrder(order.getId(), order.getListingId(), order.getBuyerId());
+        return order;
     }
 
     /**
@@ -141,6 +186,31 @@ public class PaymentFinalizer {
             return;
         }
         payment.markUnknown(now);
+    }
+
+    /**
+     * 사람이 기다리는 경로의 미확정 처리(§4.3, {@code ESCROW-BUY-005}).
+     *
+     * <p>자동구매와 다르다. 자동구매는 {@code UNKNOWN}으로 두고 대사 스케줄러가 나중에 집지만,
+     * 수동·제안 결제는 <b>같은 트랜잭션에서 곧바로</b> {@code REVIEW_REQUIRED}까지 옮긴다.
+     * 그래야 그 커밋 이후에 만드는 202 응답이 {@code AWAITING_RESULT}가 아니라 이미 전이된
+     * {@code UNDER_REVIEW}를 실을 수 있다 — 사용자가 화면에서 보는 상태와 DB가 어긋나지 않는다.
+     *
+     * <p>{@code unknown_since}는 기록하되 조회 일정은 잡지 않는다. 매물은 {@code PAYMENT_PENDING}에
+     * 머물러 재판매되지 않는다.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void markUnderReview(Long paymentId, Instant now) {
+        Payment payment = paymentRepository.findById(paymentId).orElseThrow();
+        if (payment.getStatus().isTerminal()) {
+            return;
+        }
+        payment.markUnknown(now);
+        payment.requireReview();
+        notificationService.notify(
+                payment.getBuyerId(), "PURCHASE_REVIEW_REQUIRED", payment.getListingId(),
+                "결제 결과를 확인하고 있습니다",
+                "결제 결과 확인이 끝나는 대로 안내해 드리겠습니다.");
     }
 
     /**

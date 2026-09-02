@@ -20,6 +20,7 @@ import com.getit.agent.AgentRepository;
 import com.getit.common.security.JwtTokenService;
 import com.getit.common.security.Role;
 import com.getit.contract.CardPaymentGateway;
+import com.getit.contract.ChatRoomService;
 import com.getit.contract.ProviderOutcome;
 import com.getit.order.Order;
 import com.getit.order.OrderRepository;
@@ -109,6 +110,13 @@ class AutomaticPurchaseMatchingTest {
      */
     @MockitoBean
     private CardPaymentGateway cardPaymentGateway;
+
+    /**
+     * 주문 생성 트랜잭션이 채팅방을 함께 연다(OFFER-CHAT-001). chat_room의 소유자는 BE-3이라
+     * 접점만 대역으로 둔다.
+     */
+    @MockitoBean
+    private ChatRoomService chatRoomService;
 
     @BeforeEach
     void setUp() {
