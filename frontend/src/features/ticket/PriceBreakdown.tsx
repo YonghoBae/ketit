@@ -22,9 +22,7 @@ export default function PriceBreakdown({
   ]
 
   return (
-    // 원본 `.price-breakdown` / `.pay-line` — 채움 블록이 아니라 표면 위 민무늬 행이다.
-    // 배경은 호출자의 흰 카드가 준다.
-    <dl className="flex flex-col gap-1.5">
+    <dl className="flex flex-col gap-2 rounded-md bg-soft p-4">
       {rows.map((row) => (
         <div key={row.label} className="flex items-baseline justify-between gap-4">
           <dt className="text-sm text-ink-secondary">{row.label}</dt>

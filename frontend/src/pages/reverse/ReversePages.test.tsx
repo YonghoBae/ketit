@@ -48,14 +48,10 @@ describe('ReverseDetailPage', () => {
 })
 
 describe('ReverseSetupPage', () => {
-  it('prices the reservation with the platform shipping fee, not the original 0원', async () => {
-    const user = userEvent.setup()
+  it('prices the reservation with the platform shipping fee, not the original 0원', () => {
     renderAt('/reverse/new?listing=rv-laughs')
     expect(screen.getByRole('heading', { level: 1, name: '자동구매 설정' })).toBeInTheDocument()
-    // 목표가는 24px 대표 금액으로 보이고, `금액 변경`을 눌러야 입력 필드가 열린다.
-    expect(screen.getAllByText('158,000원').length).toBeGreaterThan(0)
-    await user.click(screen.getByRole('button', { name: '금액 변경' }))
-    expect(screen.getByLabelText('목표 구매가')).toHaveValue('158,000')
+    expect(screen.getByLabelText('목표 구매가')).toHaveValue(158000)
     expect(screen.getByText('3,000원 (지류 · 실물배송)')).toBeInTheDocument()
     expect(screen.getByText('161,000원')).toBeInTheDocument()
   })
@@ -63,7 +59,6 @@ describe('ReverseSetupPage', () => {
   it('rejects a target above the current price and creates nothing', async () => {
     const user = userEvent.setup()
     renderAt('/reverse/new?listing=rv-laughs')
-    await user.click(screen.getByRole('button', { name: '금액 변경' }))
     const target = screen.getByLabelText('목표 구매가')
     await user.clear(target)
     await user.type(target, '180000')
@@ -77,7 +72,6 @@ describe('ReverseSetupPage', () => {
   it('creates a reservation and lands on its watch screen', async () => {
     const user = userEvent.setup()
     renderAt('/reverse/new?listing=rv-laughs')
-    await user.click(screen.getByRole('button', { name: '금액 변경' }))
     const target = screen.getByLabelText('목표 구매가')
     await user.clear(target)
     await user.type(target, '150000')
@@ -104,6 +98,11 @@ describe('ReverseAgentPage', () => {
   it('cancels the reservation and stops offering the cancel action', async () => {
     const user = userEvent.setup()
     renderAt('/reverse/target-1')
+    // 해제 버튼도 오렌지 글자가 아니라 오렌지 판 위 ink다 (AA).
+    expect(screen.getByRole('button', { name: '목표가 예약구매 해제' })).toHaveClass(
+      'bg-orange-soft',
+      'text-ink',
+    )
     await user.click(screen.getByRole('button', { name: '목표가 예약구매 해제' }))
     expect(screen.getByText('예약구매 해제됨')).toBeInTheDocument()
     expect(

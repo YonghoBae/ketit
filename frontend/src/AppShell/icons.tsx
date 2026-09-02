@@ -97,17 +97,6 @@ export function HeartIcon(props: IconProps) {
   )
 }
 
-/** 원본 `#more` 심볼 — 백바 우측 오버플로 메뉴. */
-export function MoreIcon(props: IconProps) {
-  return (
-    <Icon {...props}>
-      <circle cx="5" cy="12" r="1" fill="currentColor" stroke="none" />
-      <circle cx="12" cy="12" r="1" fill="currentColor" stroke="none" />
-      <circle cx="19" cy="12" r="1" fill="currentColor" stroke="none" />
-    </Icon>
-  )
-}
-
 export function ShieldIcon(props: IconProps) {
   return (
     <Icon {...props}>
@@ -130,16 +119,6 @@ export function CheckCircleIcon(props: IconProps) {
     <Icon {...props}>
       <circle cx="12" cy="12" r="9" />
       <path d="m8 12 2.5 2.5L16 9" />
-    </Icon>
-  )
-}
-
-/** 원본 `#clock` 심볼. 마감·인하 카운트다운과 대기 상태가 함께 쓴다. */
-export function ClockIcon(props: IconProps) {
-  return (
-    <Icon {...props}>
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 7v5l3 2" />
     </Icon>
   )
 }

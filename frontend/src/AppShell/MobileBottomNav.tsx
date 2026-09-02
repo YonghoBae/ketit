@@ -42,7 +42,7 @@ export default function MobileBottomNav() {
   return (
     <nav
       aria-label="주요 화면"
-      className="fixed inset-x-0 bottom-0 z-30 grid h-[72px] grid-cols-5 border-t border-line bg-surface/95 px-1 pb-3.5 pt-1.5 backdrop-blur-lg md:hidden"
+      className="fixed inset-x-0 bottom-0 z-30 grid min-h-[72px] grid-cols-5 border-t border-line bg-surface/95 px-1 pb-[max(0.875rem,env(safe-area-inset-bottom))] pt-1.5 backdrop-blur-lg md:hidden"
     >
       {tabs.map((tab) => {
         const active = isNavActive(tab.to, pathname)

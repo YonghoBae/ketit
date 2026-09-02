@@ -1,5 +1,4 @@
 import { render, screen, within } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import App from '../App'
@@ -134,47 +133,7 @@ describe('2차 이관 라우트', () => {
     renderAt('/sell')
     expect(screen.getByRole('link', { name: '내 판매내역' })).toHaveAttribute('href', '/my/sales')
     renderAt('/my/sales')
-    expect(screen.getByRole('link', { name: '+ 등록' })).toHaveAttribute('href', '/sell')
-  })
-
-  // 원본은 `편집` · `전체 삭제` · `+ 추가`를 백바 우측에 둔다. 링크가 아니라 상태를
-  // 바꾸는 버튼이라, 표시는 라우트 맵이 정하고 핸들러는 그 화면이 실어 보낸다.
-  it('fires the page handler from a back bar button action', async () => {
-    const user = userEvent.setup()
-    renderAt('/my/recent')
-    const bar = within(screen.getByRole('banner', { name: '화면 헤더' }))
-    expect(screen.getAllByRole('article').length).toBeGreaterThan(0)
-    await user.click(bar.getByRole('button', { name: '전체 삭제' }))
-    expect(screen.queryAllByRole('article')).toHaveLength(0)
-  })
-
-  // 원본이 우측에 두는 공유·`···` 메뉴. 원본에서는 동작이 없어 스텁 화면으로 보낸다.
-  it.each([
-    ['/tickets/jekyll', '공유'],
-    ['/agents/agent-1/chat', '더보기'],
-    ['/chat/thread-jekyll', '더보기'],
-    ['/reverse/target-1', '더보기'],
-  ])('gives %s a named back bar action', (path, name) => {
-    renderAt(path)
-    const bar = within(screen.getByRole('banner', { name: '화면 헤더' }))
-    expect(bar.getByRole('link', { name })).toHaveAttribute('href', '/more')
-  })
-
-  it('carries the peer rating in the chat room title, as the original does', () => {
-    renderAt('/chat/thread-jekyll')
-    const bar = within(screen.getByRole('banner', { name: '화면 헤더' }))
-    expect(bar.getByText('제이엠 ★ 4.8')).toBeInTheDocument()
-  })
-
-  it('toggles 편집 from the wishlist back bar', async () => {
-    const user = userEvent.setup()
-    renderAt('/my/wishlist')
-    const edit = within(screen.getByRole('banner', { name: '화면 헤더' })).getByRole('button', {
-      name: '편집',
-    })
-    expect(edit).toHaveAttribute('aria-pressed', 'false')
-    await user.click(edit)
-    expect(edit).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('link', { name: '판매 등록' })).toHaveAttribute('href', '/sell')
   })
 })
 
@@ -184,8 +143,12 @@ describe('/search', () => {
     expect(
       screen.getByRole('heading', { level: 1, name: '검색 · AI 필터' }),
     ).toBeInTheDocument()
-    expect(screen.getByRole('group', { name: 'AI 변환 필터' })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: '공연 임박 매물' })).not.toBeInTheDocument()
+    // 칩은 검색 후에만 그린다. 검색 전 화면임을 안내 문구로 확인한다.
+    expect(screen.getByText('무엇을 찾으세요?')).toBeInTheDocument()
+    // 섹션 이름이 `공연 임박 매물`에서 바뀌어 기존 단언은 늘 통과했다.
+    expect(
+      screen.queryByRole('heading', { name: '지금 거래 가능한 매물' }),
+    ).not.toBeInTheDocument()
   })
 })
 

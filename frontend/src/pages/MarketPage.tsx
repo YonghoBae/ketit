@@ -1,21 +1,21 @@
-import { SegmentControl } from '../ui'
 import { useSearchParams } from 'react-router'
-import { SearchIcon } from '../AppShell/icons'
-import { searchTickets } from '../data/mockData'
+import { searchTickets, urgentById } from '../data/mockData'
 import { useStore } from '../data/store'
+import { EmptyNote } from '../features/my/ui'
+import CategoryTabs from '../features/market/CategoryTabs'
+import SearchField from '../features/market/SearchField'
 import TicketCard from '../features/market/TicketCard'
-import UrgentStrip from '../features/market/UrgentStrip'
-
-const categories = ['전체', '콘서트', '뮤지컬'] as const
 
 export default function MarketPage() {
   const { tickets } = useStore()
   const [params, setParams] = useSearchParams()
   const q = params.get('q') ?? ''
   const category = params.get('category') ?? ''
-  const results = searchTickets(tickets, q).filter(
-    (t) => !category || t.category === category,
-  )
+  const results = searchTickets(tickets, q)
+    .filter((t) => !category || t.category === category)
+    // 마감·인하 시각이 걸린 매물을 위로. 별도 `마감임박` 섹션을 없앤 자리를
+    // 정렬이 대신한다. sort는 stable이라 나머지는 fixture 순서 그대로다.
+    .sort((a, b) => Number(Boolean(urgentById[b.id])) - Number(Boolean(urgentById[a.id])))
 
   const next = (patch: Record<string, string>) => {
     const merged = { ...(q ? { q } : {}), ...(category ? { category } : {}), ...patch }
@@ -23,65 +23,52 @@ export default function MarketPage() {
   }
 
   return (
-    <div className="flex flex-col gap-3 md:gap-5">
+    <div className="flex flex-col gap-4 md:gap-5">
       <h1 className="sr-only text-2xl font-bold text-ink md:not-sr-only">마켓</h1>
-      {/* 원본 `.searchbox` — 좌측 19px 돋보기가 필드 안에 든다 (검색창 규칙). */}
-      <label className="flex items-center gap-2 rounded-md border border-line bg-surface px-3">
-        <SearchIcon className="size-5 shrink-0 text-ink-secondary" />
-        <span className="sr-only">공연 검색</span>
-        <input
-          type="search"
-          value={q}
-          onChange={(e) => setParams(next({ q: e.target.value }), { replace: true })}
-          placeholder="공연명을 검색하세요"
-          aria-label="공연 검색"
-          className="min-h-[44px] w-full bg-transparent text-base text-ink placeholder:text-ink-secondary focus:outline-none"
-        />
-      </label>
-      <SegmentControl
-        label="카테고리"
-        items={categories.map((c) => ({ id: c === '전체' ? '' : c, label: c }))}
-        value={category}
-        onSelect={(id) => setParams(next({ category: id }), { replace: true })}
+      <SearchField
+        value={q}
+        onChange={(v) => setParams(next({ q: v }), { replace: true })}
+        placeholder="공연명을 검색하세요"
       />
-      <div className="flex items-center gap-3 rounded-md border border-green-line bg-green-soft px-[15px] py-[13px]">
-        <div>
-          <p className="text-sm font-extrabold text-green-deep">
-            모든 매물이 정가 이하 · 수수료 포함
-          </p>
-          <p className="mt-1 text-xs text-ink">
-            구입가격 증빙을 확인한 매물만 등록돼요. 결제 총액이 정가를 넘지 않아요.
-          </p>
-        </div>
-        {/* 원본 `.safe-icon` — 방패는 36px 라운드 사각 배경 안에 든다. 맨 아이콘이 아니다. */}
-        <span className="ml-auto grid size-9 shrink-0 place-items-center rounded-md bg-green-line text-green-deep">
-          <svg
-            viewBox="0 0 24 24"
-            width={19}
-            height={19}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={2}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M12 3l7 3v6c0 4.4-3 7.7-7 9-4-1.3-7-4.6-7-9V6l7-3z" />
-            <path d="M9 12l2 2 4-4" />
-          </svg>
-        </span>
+      <CategoryTabs
+        value={category}
+        onChange={(v) => setParams(next({ category: v }), { replace: true })}
+      />
+      {/* 원본은 제목 + 설명 3줄이었다. 매번 읽을 문장이 아니라 한 줄로 줄이고,
+          비워낸 높이를 매물에 준다. */}
+      <div className="flex items-center gap-2 rounded-md border border-green-line bg-green-soft px-3 py-2.5">
+        <svg
+          viewBox="0 0 24 24"
+          width={18}
+          height={18}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={2}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+          className="shrink-0 text-green-deep"
+        >
+          <path d="M12 3l7 3v6c0 4.4-3 7.7-7 9-4-1.3-7-4.6-7-9V6l7-3z" />
+          <path d="M9 12l2 2 4-4" />
+        </svg>
+        <p className="text-xs font-bold text-green-deep">
+          모든 매물이 정가 이하 · 중개 수수료 0원
+        </p>
       </div>
-      <UrgentStrip />
-      <section aria-labelledby="listings-heading" className="flex flex-col gap-2.5">
-        <h2 id="listings-heading" className="text-sm font-extrabold text-ink">
-          공연 임박 매물
+      <section aria-labelledby="listings-heading" className="flex flex-col gap-3">
+        <h2 id="listings-heading" className="text-base font-extrabold text-ink">
+          지금 거래 가능한 매물
         </h2>
         {results.length === 0 ? (
-          <p className="rounded-md bg-surface p-8 text-center text-sm text-ink-secondary">
-            조건에 맞는 매물이 없어요.
-          </p>
+          <EmptyNote
+            hint="조건을 걸어두면 매물이 등록되는 즉시 알려드려요."
+            action={{ label: '예약구매 걸기', to: '/agents/new' }}
+          >
+            조건에 맞는 매물이 없어요
+          </EmptyNote>
         ) : (
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-4 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
             {results.map((ticket) => (
               <TicketCard key={ticket.id} ticket={ticket} />
             ))}

@@ -20,7 +20,7 @@ export default function RoundPicker({
   return (
     <section aria-labelledby="round-picker-title" className="flex flex-col gap-2">
       <div className="flex items-baseline justify-between gap-2">
-        <h3 id="round-picker-title" className="text-sm font-bold text-ink">
+        <h3 id="round-picker-title" className="text-base font-bold text-ink">
           회차 선택
         </h3>
         <span className="text-xs text-ink-secondary">{board.note}</span>
@@ -39,7 +39,7 @@ export default function RoundPicker({
                 session.soldOut
                   ? `${base} cursor-not-allowed border-line bg-soft text-ink-secondary`
                   : on
-                    ? `${base} border-ink bg-ink text-surface`
+                    ? `${base} border-green-deep bg-green-soft text-ink`
                     : `${base} border-line bg-surface text-ink`
               }
             >
@@ -49,7 +49,7 @@ export default function RoundPicker({
               </span>
               <span
                 className={
-                  session.soldOut ? 'text-xs text-ink-secondary' : on ? 'text-xs text-surface' : 'text-xs text-green-deep'
+                  session.soldOut ? 'text-xs text-ink-secondary' : 'text-xs text-green-deep'
                 }
               >
                 {session.lowestLabel}
@@ -58,6 +58,7 @@ export default function RoundPicker({
           )
         })}
       </div>
+      <p className="text-xs text-ink-secondary">다른 회차는 최저가만 미리 볼 수 있어요.</p>
     </section>
   )
 }

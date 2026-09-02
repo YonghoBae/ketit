@@ -2,11 +2,11 @@ import { useState } from 'react'
 import { Outlet, matchPath, useLocation } from 'react-router'
 import BackBar from './BackBar'
 import type { BackBarAction } from './BackBar'
-import { BackBarActionContext, BackBarTitleContext, type BackBarHandler } from './backBarTitle'
+import { BackBarTitleContext } from './backBarTitle'
 import DesktopHeader from './DesktopHeader'
 import MobileBottomNav from './MobileBottomNav'
 import MobileHeader from './MobileHeader'
-import { BellIcon, MessageIcon, MoreIcon, ShareIcon } from './icons'
+import { BellIcon, MessageIcon } from './icons'
 
 export type Chrome = {
   /** 있으면 모바일 상단이 글로벌 헤더 대신 백바가 된다. */
@@ -26,12 +26,7 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
   {
     path: '/tickets/:ticketId',
     // 하단 탭 대신 화면 자체의 고정 액션바가 자리를 쓴다.
-    // 우측 공유는 원본에서 동작 없는 버튼이라 갈 곳을 만들어 주는 대신 `/more` 스텁으로 보낸다.
-    chrome: {
-      backBar: { title: '티켓 상세', action: { icon: <ShareIcon />, label: '공유', to: '/more' } },
-      bottomNav: false,
-      padBottom: 'pb-28',
-    },
+    chrome: { backBar: { title: '티켓 상세' }, bottomNav: false, padBottom: 'pb-28' },
   },
   {
     // 원본 agent-home (4100)은 글로벌 헤더가 아니라 `예약 구매` 타이틀 바다.
@@ -68,11 +63,7 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
   {
     // 원본 agent-chat (4280)
     path: '/agents/:agentId/chat',
-    chrome: {
-      backBar: { title: '구매 조건 정리', action: { icon: <MoreIcon />, label: '더보기', to: '/more' } },
-      bottomNav: false,
-      padBottom: 'pb-28',
-    },
+    chrome: { backBar: { title: '구매 조건 정리' }, bottomNav: false, padBottom: 'pb-28' },
   },
   {
     // 원본 agent-match (4554)
@@ -95,11 +86,7 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
   {
     // 원본 chat-room (4212): 제목이 상대방 이름이라 페이지가 useBackBarTitle로 덮어쓴다.
     path: '/chat/:threadId',
-    chrome: {
-      backBar: { title: '채팅', action: { icon: <MoreIcon />, label: '더보기', to: '/more' } },
-      bottomNav: false,
-      padBottom: 'pb-28',
-    },
+    chrome: { backBar: { title: '채팅' }, bottomNav: false, padBottom: 'pb-28' },
   },
   {
     path: '/trade/:orderId',
@@ -143,14 +130,7 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
   {
     // 원본 reverse-agent (5025)
     path: '/reverse/:id',
-    chrome: {
-      backBar: {
-        title: '역경매 목표가 예약',
-        action: { icon: <MoreIcon />, label: '더보기', to: '/more' },
-      },
-      bottomNav: false,
-      padBottom: 'pb-8',
-    },
+    chrome: { backBar: { title: '역경매 목표가 예약' }, bottomNav: false, padBottom: 'pb-8' },
   },
   {
     // 원본 seller-auction (5195): `MY` 타이틀 바 + 하단 탭.
@@ -175,22 +155,14 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
     },
   },
   {
-    // 원본 wishlist (5804): 이 화면만 예외적으로 하단 탭이 있다. 우측 `편집`은 페이지가 핸들러를 실어 보낸다.
+    // 원본 wishlist (5804): 이 화면만 예외적으로 하단 탭이 있다. 우측 `편집`은 원본에서 동작 없음.
     path: '/my/wishlist',
-    chrome: {
-      backBar: { title: '관심 티켓', action: { text: '편집', label: '편집' } },
-      bottomNav: true,
-      padBottom: 'pb-24',
-    },
+    chrome: { backBar: { title: '관심 티켓' }, bottomNav: true, padBottom: 'pb-24' },
   },
   {
     // 원본 recent-viewed (5354). 우측 `전체 삭제`는 원본에서 동작 없음.
     path: '/my/recent',
-    chrome: {
-      backBar: { title: '최근 본 티켓', action: { text: '전체 삭제', label: '전체 삭제' } },
-      bottomNav: false,
-      padBottom: 'pb-8',
-    },
+    chrome: { backBar: { title: '최근 본 티켓' }, bottomNav: false, padBottom: 'pb-8' },
   },
   {
     // 원본 reviews-list (5421)
@@ -206,7 +178,7 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
     // 원본 sales-history (5736)
     path: '/my/sales',
     chrome: {
-      backBar: { title: '판매 내역', action: { text: '+ 등록', label: '+ 등록', to: '/sell' } },
+      backBar: { title: '판매 내역', action: { text: '+ 등록', label: '판매 등록', to: '/sell' } },
       bottomNav: false,
       padBottom: 'pb-8',
     },
@@ -214,11 +186,7 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
   {
     // 원본 address-manage (5499). 우측 `+ 추가`는 원본에서 동작 없음.
     path: '/my/addresses',
-    chrome: {
-      backBar: { title: '주소록 관리', action: { text: '+ 추가', label: '+ 추가' } },
-      bottomNav: false,
-      padBottom: 'pb-8',
-    },
+    chrome: { backBar: { title: '주소록 관리' }, bottomNav: false, padBottom: 'pb-8' },
   },
   {
     // 원본 payment-methods (5532)
@@ -245,9 +213,6 @@ export default function AppShell() {
   const chrome = chromeFor(useLocation().pathname)
   // 페이지가 단계에 따라 제목을 덮어쓸 수 있다 (`useBackBarTitle`).
   const [override, setOverride] = useState<string | null>(null)
-  // 상태를 바꾸는 백바 액션의 핸들러는 그 라우트의 페이지가 등록한다.
-  const [handler, setHandler] = useState<BackBarHandler | null>(null)
-  const action = chrome.backBar?.action
 
   return (
     <div className="min-h-screen bg-page">
@@ -255,19 +220,17 @@ export default function AppShell() {
       {chrome.backBar ? (
         <BackBar
           title={override ?? chrome.backBar.title}
-          action={action && (action.to ? action : { ...action, ...handler })}
+          action={chrome.backBar.action}
           back={chrome.backBar.back}
         />
       ) : (
         <MobileHeader />
       )}
       <main
-        className={`mx-auto max-w-[1200px] px-4 pt-4 md:px-6 md:pb-12 md:pt-8 ${chrome.padBottom}`}
+        className={`mx-auto max-w-[1200px] px-4 pt-4 mb-[env(safe-area-inset-bottom)] md:mb-0 md:px-6 md:pb-12 md:pt-8 ${chrome.padBottom}`}
       >
         <BackBarTitleContext.Provider value={setOverride}>
-          <BackBarActionContext.Provider value={setHandler}>
-            <Outlet />
-          </BackBarActionContext.Provider>
+          <Outlet />
         </BackBarTitleContext.Provider>
       </main>
       {chrome.bottomNav && <MobileBottomNav />}

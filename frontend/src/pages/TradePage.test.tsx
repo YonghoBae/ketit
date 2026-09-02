@@ -22,8 +22,8 @@ describe('TradePage', () => {
     expect(screen.getByText('뮤지컬 지킬앤하이드')).toBeInTheDocument()
     // 결제수단·금액은 요약 박스와 양도 진행 1단계(fixture) 두 곳에 나온다.
     expect(screen.getAllByText(/현대카드 •••• 4921/)).toHaveLength(2)
-    expect(screen.getByText('1. 결제 완료')).toBeInTheDocument()
-    expect(screen.getByText('4. 구매확정 → 판매자 정산')).toBeInTheDocument()
+    expect(screen.getByText('1. 결제 완료 (PAID)')).toBeInTheDocument()
+    expect(screen.getByText('4. 구매확정 → 판매자 정산 (CONFIRMED)')).toBeInTheDocument()
   })
 
   it('pays out 상품금액 + 배송비 to the seller on a 실물배송 order', async () => {
@@ -39,7 +39,8 @@ describe('TradePage', () => {
     )
   })
 
-  // 결함 1 — 히어로 · 결제 줄 · 양도 진행 1단계 · 정산 예정액이 한 금액을 말해야 한다.
+  // 한 결제에 금액이 둘 나오던 결함 — 히어로 · 결제 줄 · 양도 진행 1단계 · 정산 예정액이
+  // 모두 같은 금액을 말한다.
   it('states one payment amount everywhere on the 지류 trade screen', async () => {
     const user = userEvent.setup()
     renderAt('/tickets/laughs')
@@ -54,12 +55,10 @@ describe('TradePage', () => {
     expect(screen.getByText('판매자 정산 예정액').nextElementSibling).toHaveTextContent(
       '181,000원',
     )
-    // 히어로 · 티켓 카드 결제 금액 행 · 정산 예정액 세 곳이 같은 금액을 말한다.
-    expect(screen.getAllByText('181,000원')).toHaveLength(3)
     expect(screen.getAllByText('178,000원')).toHaveLength(1)
   })
 
-  // 결함 2 — 체크아웃으로 만든 주문은 예약구매로 체결됐다고 말하지 않는다.
+  // 체크아웃으로 만든 주문은 예약구매로 체결됐다고 말하지 않는다.
   it('does not claim a checkout order completed as a 예약구매', async () => {
     const user = userEvent.setup()
     renderAt('/tickets/laughs')
@@ -87,11 +86,11 @@ describe('TradePage', () => {
   it('hides the dispute entry point once the order is confirmed', async () => {
     const user = userEvent.setup()
     renderAt('/trade/order-1')
-    const dispute = screen.getByRole('link', { name: '문제 신고 (분쟁 접수)' })
+    const dispute = screen.getByRole('link', { name: '문제 신고' })
     expect(dispute).toHaveAttribute('href', '/trade/order-1/dispute')
     await user.click(screen.getByRole('button', { name: '구매확정하기' }))
     expect(
-      screen.queryByRole('link', { name: '문제 신고 (분쟁 접수)' }),
+      screen.queryByRole('link', { name: '문제 신고' }),
     ).not.toBeInTheDocument()
   })
 
@@ -122,7 +121,7 @@ describe('TradePage', () => {
     renderAt('/trade/order-1')
     await user.click(screen.getByRole('button', { name: '구매확정하기' }))
     // ESCROW-STATE-001: 판매자 전달은 일어나지 않았다 — 완료로 주장하지 않는다.
-    for (const title of ['양도 대기', '2. 티켓 전달']) {
+    for (const title of ['양도 대기', '2. 티켓 전달 (TICKET_SENT)']) {
       const row = screen.getByText(title).closest('li')!
       expect(row).toHaveTextContent('해당 없음')
       expect(row).not.toHaveTextContent('완료')

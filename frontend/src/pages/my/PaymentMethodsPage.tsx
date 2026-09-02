@@ -47,7 +47,7 @@ export default function PaymentMethodsPage() {
 
       <section>
         <div className="mb-2 flex items-center justify-between gap-2 px-1">
-          <h2 className="text-sm font-bold text-ink">
+          <h2 className="text-base font-bold text-ink">
             등록된 결제 카드 ({paymentMethods.length})
           </h2>
           <button
@@ -66,8 +66,8 @@ export default function PaymentMethodsPage() {
         {adding && (
           <form onSubmit={save} noValidate className={`${cardClass} mb-3 flex flex-col gap-3`}>
             <p className="text-xs leading-relaxed text-ink-secondary">
-              카드 번호 원문과 보안코드(CVC)는 입력받지도, 저장하지도 않아요. 뒤 4자리만
-              마스킹 표기로 보관합니다.
+              카드 번호 원문과 보안코드(CVC)는 입력받지도, 저장하지도 않아요. 뒤 4자리만 마스킹
+              표기로 보관합니다.
             </p>
             <label className="flex flex-col gap-1.5">
               <span className="text-xs font-bold text-ink-secondary">카드사</span>
@@ -108,13 +108,16 @@ export default function PaymentMethodsPage() {
               />
             </label>
             {error && (
-              <p role="alert" className="rounded-sm bg-orange-soft px-3 py-2 text-sm font-semibold text-ink">
+              <p
+                role="alert"
+                className="rounded-sm bg-orange-soft px-3 py-2 text-sm font-semibold text-ink"
+              >
                 {error}
               </p>
             )}
             <button
               type="submit"
-              className="min-h-[44px] rounded-sm bg-ink px-3 text-sm font-bold text-surface"
+              className="min-h-[44px] rounded-md bg-ink px-3 text-sm font-bold text-surface transition-opacity hover:opacity-90"
             >
               카드 등록
             </button>
@@ -124,39 +127,23 @@ export default function PaymentMethodsPage() {
           {paymentMethods.map((method) => (
             <li
               key={method.id}
-              className={`rounded-md bg-linear-to-br p-4 shadow-sm ${
-                // 원본 `.card-skin-black` / `.card-skin-green` — 둘 다 그라데이션 판이다.
-                // 초록 카드는 진초록 → 잉크(거의 검정)로, 밝은 초록 평면 채움을 만들지 않는다.
-                method.primary ? 'from-ink to-ink' : 'from-green-deep to-ink'
+              className={`rounded-md p-4 shadow-sm ${
+                method.primary ? 'bg-ink' : 'bg-green-deep'
               }`}
             >
-              {/* 원본 `.card-badge-default` — 플레이트 우상단, 칩 옆의 반투명 배지. */}
-              <div className="flex items-start justify-between gap-3">
-                {/* 원본 `.card-brand-title`: 브랜드와 에디션이 한 줄에 나란히 있다. */}
-                <p className="flex min-w-0 items-baseline gap-2 whitespace-nowrap">
-                  <span className="text-sm font-extrabold tracking-widest text-surface">
-                    {method.brand}
-                  </span>
-                  <span className="text-xs font-semibold text-surface/70">
-                    {method.editionLabel}
-                  </span>
+              {method.primary && (
+                <p className="mb-2 inline-block rounded-pill bg-surface px-2 py-0.5 text-xs font-bold text-ink">
+                  주 결제 카드
                 </p>
-                <div className="flex shrink-0 items-center gap-2">
-                  {method.primary && (
-                    <span className="rounded-pill border border-surface/30 bg-surface/20 px-2 py-0.5 text-xs font-bold text-surface">
-                      주 결제 카드
-                    </span>
-                  )}
-                  {/* 원본 `.card-chip` — 위아래 어두운 줄이 그어진 금속 칩.
-                      `{color.card-gold}`는 카드 아트 전용 토큰이다 (DESIGN.md Colors 규칙 3). */}
-                  <span
-                    aria-hidden="true"
-                    className="relative h-7 w-9 shrink-0 overflow-hidden rounded-sm bg-card-gold"
-                  >
-                    <span className="absolute inset-x-0 top-1.5 h-px bg-ink/35" />
-                    <span className="absolute inset-x-0 bottom-1.5 h-px bg-ink/35" />
-                  </span>
+              )}
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-extrabold tracking-widest text-surface">
+                    {method.brand}
+                  </p>
+                  <p className="text-xs font-semibold text-line">{method.editionLabel}</p>
                 </div>
+                <span aria-hidden="true" className="h-6 w-8 rounded-sm bg-line" />
               </div>
               <p className="mt-5 text-lg font-bold tracking-widest text-surface">
                 {method.maskedNumber}
@@ -171,20 +158,18 @@ export default function PaymentMethodsPage() {
                   <dd className="font-bold text-surface">{method.expires}</dd>
                 </div>
               </dl>
-              {/* 원본 카드 플레이트는 브랜드·번호·홀더·만료뿐이다 — 카드 안에 카드(버튼 블록)를 넣지 않는다. */}
             </li>
           ))}
         </ul>
       </section>
 
       <section>
-        <h2 className="mb-2 px-1 text-sm font-bold text-ink">판매 대금 정산 계좌 (에스크로 입금)</h2>
+        <h2 className="mb-2 px-1 text-base font-bold text-ink">판매 대금 정산 계좌 (에스크로 입금)</h2>
         <div className={`${cardClass} flex items-center justify-between gap-3`}>
           <div className="flex min-w-0 items-center gap-3">
-            {/* 원본의 KB 브랜드 원 — `{color.kb-yellow}`도 카드 아트 전용이다. 검정 글자 대비 15.9:1. */}
             <span
               aria-hidden="true"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-pill bg-kb-yellow text-xs font-extrabold text-ink"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-pill bg-soft text-xs font-extrabold text-ink"
             >
               {settlementAccount.bankInitials}
             </span>
@@ -199,17 +184,10 @@ export default function PaymentMethodsPage() {
             {settlementAccount.verifiedLabel}
           </span>
         </div>
-        {/* 원본 안내 카드는 굵은 제목 한 줄로 시작한다. */}
-        <div className="mt-4 rounded-md bg-soft p-3">
-          <strong className="block text-xs font-extrabold text-ink">
-            🔒 안전한 결제 보안 안내
-          </strong>
-          <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
-            등록된 카드는 전자금융거래법 및 PCI-DSS 보안 표준에 따라 암호화 토큰으로 안전하게
-            보호됩니다. 환불이 확정되면 카드 취소가 아니라 1원 인증을 마친 이 계좌로 이체해
-            드려요. 카드 번호 원문과 보안코드는 GETIT이 저장하지 않습니다.
-          </p>
-        </div>
+        <p className="mt-2 rounded-md bg-soft p-3 text-xs leading-relaxed text-ink-secondary">
+          환불이 확정되면 카드 취소가 아니라 1원 인증을 마친 이 계좌로 이체해 드려요. 카드 번호
+          원문과 보안코드는 GETIT이 저장하지 않습니다.
+        </p>
       </section>
     </div>
   )

@@ -88,7 +88,7 @@ export default function AgentChatPage() {
                     key={chip}
                     type="button"
                     onClick={() => say(chip)}
-                    className="min-h-[44px] rounded-pill border border-line bg-surface px-3.5 text-xs font-bold text-ink-secondary hover:border-ink"
+                    className="min-h-[44px] rounded-pill border border-line bg-surface px-3.5 text-xs font-bold text-ink-secondary hover:border-green"
                   >
                     {chip}
                   </button>
@@ -127,7 +127,7 @@ export default function AgentChatPage() {
             </div>
             <div className="flex justify-between gap-4 border-t border-line-subtle pt-2">
               <dt className="text-ink-secondary">구매 방식</dt>
-              <dd className="font-bold text-ink">알림 전용</dd>
+              <dd className="font-bold text-ink">알림 전용 (NOTIFY_ONLY)</dd>
             </div>
           </dl>
           <p className="text-xs text-ink-secondary">
@@ -143,21 +143,27 @@ export default function AgentChatPage() {
               addAgent({ ...defaults, title: condition.title, maxPrice: condition.maxPrice })
               navigate('/agents')
             }}
-            className="min-h-[52px] rounded-md bg-ink text-base font-bold text-surface hover:bg-ink-secondary"
+            className="min-h-[52px] rounded-md bg-ink text-base font-bold text-surface hover:opacity-90"
           >
             이 조건으로 예약구매 등록하기
           </button>
         </section>
       )}
 
-      {/* 원본 `.chat-continue`는 마크업에 있지만 `.chat-body`의 110px 하단 패딩 아래,
-          불투명 컴포저 바에 완전히 가려 화면에 나타나지 않는다. 원본이 보여주지 않는
-          것을 그리는 건 충실도가 아니고, 화면당 주 행동 하나 규칙에도 어긋난다. */}
       <ChatComposer
         label="조건 입력"
         placeholder={agentId ? '추가 조건을 입력해보세요' : agentChatIntro.placeholder}
         onSend={say}
-      />
+      >
+        {agentId && (
+          <Link
+            to="/agents/new"
+            className="flex min-h-[50px] items-center justify-center rounded-md bg-ink text-sm font-extrabold text-surface"
+          >
+            {agentChatIntro.confirmLabel}
+          </Link>
+        )}
+      </ChatComposer>
     </div>
   )
 }

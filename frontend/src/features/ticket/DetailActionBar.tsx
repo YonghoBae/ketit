@@ -15,7 +15,7 @@ type Props = {
  */
 export default function DetailActionBar({ amount, onPurchase }: Props) {
   return (
-    <div className="fixed inset-x-0 bottom-0 z-30 flex items-center gap-2 border-t border-line bg-surface px-4 py-3 md:hidden">
+    <div className="fixed inset-x-0 bottom-0 z-30 flex items-center gap-2 border-t border-line bg-surface px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden">
       <Link
         to="/my"
         aria-label="관심 티켓에 담기"
