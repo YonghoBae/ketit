@@ -1,0 +1,57 @@
+package com.getit.agent;
+
+import com.getit.common.error.ApiException;
+import org.springframework.http.HttpStatus;
+
+/**
+ * 자동구매 영역의 도메인 오류. 정본은 docs/api/trade-api.md §3이다.
+ *
+ * <p>공통 {@code ErrorCode} enum에 넣지 않는다 — 세 영역이 각자의 코드를 거기 밀어넣으면
+ * 그 파일이 상시 머지 충돌 지점이 된다.
+ */
+public final class AgentErrors {
+
+    private AgentErrors() {
+    }
+
+    /** 어느 사용자에게도 없는 에이전트. 타인 소유는 404가 아니라 403이다(escrow §1.2 (c)). */
+    public static ApiException agentNotFound() {
+        return ApiException.of(HttpStatus.NOT_FOUND, "AGENT_NOT_FOUND", "자동구매를 찾을 수 없습니다.");
+    }
+
+    /**
+     * {@code ACTIVE}가 아닌 에이전트를 수정·연장·취소하려 했다.
+     *
+     * <p>{@code PAYMENT_PENDING}과 모든 종결 상태가 여기 해당하며 <b>어떤 상태도 바꾸지 않는다</b>
+     * ({@code AP-REG-005}).
+     */
+    public static ApiException agentNotMutable() {
+        return ApiException.of(HttpStatus.CONFLICT, "AGENT_NOT_MUTABLE",
+                "지금은 이 자동구매를 변경할 수 없습니다.");
+    }
+
+    /** 재생성 허용 목록에 없는 상태. {@code ACTIVE}·{@code PAYMENT_PENDING}·{@code DONE}이 여기다. */
+    public static ApiException agentNotRecreatable() {
+        return ApiException.of(HttpStatus.CONFLICT, "AGENT_NOT_RECREATABLE",
+                "이 자동구매는 다시 등록할 수 없습니다.");
+    }
+
+    public static ApiException paymentMethodNotFound() {
+        return ApiException.of(HttpStatus.NOT_FOUND, "PAYMENT_METHOD_NOT_FOUND",
+                "결제수단을 찾을 수 없습니다.");
+    }
+
+    /**
+     * 결제수단이 선택 가능 조건을 만족하지 않는다.
+     *
+     * <p>선택 가능한 것은 {@code status = ACTIVE AND billing_key IS NOT NULL AND
+     * revocation_requested_at IS NULL}뿐이다(ERD §3.5). 마지막 조건은 지연 해지 중인 카드를
+     * 새 에이전트가 고르지 못하게 막는다.
+     *
+     * <p>값 검증이 아니라 상태 검증이므로 422가 아니라 409다.
+     */
+    public static ApiException paymentMethodInvalid() {
+        return ApiException.of(HttpStatus.CONFLICT, "PAYMENT_METHOD_INVALID",
+                "자동결제 카드를 다시 확인해 주세요.");
+    }
+}
