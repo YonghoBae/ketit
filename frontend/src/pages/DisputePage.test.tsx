@@ -24,28 +24,28 @@ describe('DisputePage', () => {
     const input = screen.getByLabelText('증빙 파일 선택')
     const png = (name: string, mb = 0) =>
       new File([new Uint8Array(mb * 1024 * 1024)], name, { type: 'image/png' })
-    const count = () => screen.getByText(/^사진 \d+\/3 · 동영상 \d+\/1$/).textContent
+    const count = () => screen.getByText(/^선택한 파일/).textContent
 
     await user.upload(input, [png('a.png'), png('b.png')])
-    expect(count()).toBe('사진 2/3 · 동영상 0/1')
+    expect(count()).toBe('선택한 파일 2개')
 
     // ESCROW-DISPUTE-003은 이미지 말고 MP4 1개도 받는다. accept="image/*"가 막고 있었다.
     await user.upload(input, [new File([new Uint8Array(8)], 'c.mp4', { type: 'video/mp4' })])
-    expect(count()).toBe('사진 2/3 · 동영상 1/1')
+    expect(count()).toBe('선택한 파일 3개')
 
     // MIME 거부 경로는 여기서 태우지 않는다 — accept 속성이 picker 단계에서
     // 이미 걸러 change 이벤트가 오지 않는다. 컴포넌트의 가드는 드래그·드롭과
     // `모든 파일`로 연 OS 다이얼로그 대비로 남긴다.
     await user.upload(input, [png('big.png', 6)])
-    expect(screen.getByRole('alert')).toHaveTextContent('5MB를 넘어요')
+    expect(screen.getByRole('alert')).toHaveTextContent('5MB 이하로 선택해주세요.')
     // 흰 배경 위 오렌지 글자는 3.05:1로 AA 미달이다 — 오렌지는 판, 글자는 ink.
     expect(screen.getByRole('alert')).toHaveClass('bg-orange-soft', 'text-ink')
     expect(screen.getByRole('alert')).not.toHaveClass('text-orange')
-    expect(count()).toBe('사진 2/3 · 동영상 1/1')
+    expect(count()).toBe('선택한 파일 3개')
 
     // 전에는 하나를 빼려면 전부 다시 골라야 했다.
     await user.click(screen.getByRole('button', { name: 'a.png 빼기' }))
-    expect(count()).toBe('사진 1/3 · 동영상 1/1')
+    expect(count()).toBe('선택한 파일 2개')
   })
 
   it('lists the five fixed reasons and the escrow hold warning', () => {
