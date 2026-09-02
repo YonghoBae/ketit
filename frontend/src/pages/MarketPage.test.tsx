@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router'
 import { describe, expect, it } from 'vitest'
@@ -33,33 +33,32 @@ describe('MarketPage', () => {
     expect(screen.getByText(/-7\.5%/)).toBeInTheDocument()
   })
 
-  it('marks the urgent listing', () => {
+  it('carries the 마감·인하 시각 on the card badge, not a separate strip', () => {
     renderAt('/')
-    // 마감임박 appears twice: the strip heading and the badge on the urgent card.
-    expect(screen.getAllByText('마감임박')).toHaveLength(2)
+    // 별도 `마감임박` 섹션은 아래 목록과 이름이 겹쳐 없앴다.
+    expect(screen.queryByRole('heading', { name: '마감임박' })).not.toBeInTheDocument()
+    expect(screen.getByText('마감 8/25 12:00')).toBeInTheDocument()
+    expect(screen.getByText('인하까지 00:42:16')).toBeInTheDocument()
+    // 값이 배지를 대신하므로 뭉뚱그린 문구는 더 이상 그리지 않는다.
+    expect(screen.queryByText('마감임박')).not.toBeInTheDocument()
+    expect(screen.queryByText('실시간 인하 중')).not.toBeInTheDocument()
   })
 
-  it('renders the 마감임박 strip values', () => {
+  it('sorts the 마감·인하 listings to the top of the single section', () => {
     renderAt('/')
-    expect(screen.getByRole('heading', { name: '마감임박' })).toBeInTheDocument()
-    expect(screen.getByText('가격이 곧 움직여요')).toBeInTheDocument()
-    expect(screen.getByText('8/25 12:00')).toBeInTheDocument()
-    expect(screen.getByText('00:42:16')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '지금 거래 가능한 매물' })).toBeInTheDocument()
+    const titles = screen
+      .getAllByRole('heading', { level: 3 })
+      .map((h) => h.textContent)
+    expect(titles.slice(0, 2)).toEqual(['뮤지컬 지킬앤하이드', '뮤지컬 웃는 남자'])
   })
 
-  it('heads the listing section and shows the trust banner copy', () => {
+  it('states the 정가 상한 promise in one line', () => {
     renderAt('/')
-    expect(screen.getByRole('heading', { name: '공연 임박 매물' })).toBeInTheDocument()
-    expect(
-      screen.getByText(
-        '구입가격 증빙을 확인한 매물만 등록돼요. 결제 총액이 정가를 넘지 않아요.',
-      ),
-    ).toBeInTheDocument()
-  })
-
-  it('marks the dutch auction listing', () => {
-    renderAt('/')
-    expect(screen.getByText('실시간 인하 중')).toBeInTheDocument()
+    expect(screen.getByText('모든 매물이 정가 이하 · 중개 수수료 0원')).toBeInTheDocument()
+    // LIST-PRICE-004는 사전 검증 장치를 만들지 않는다고 못박는다. 증빙 확인은
+    // 하지 않는 일이라 배너가 약속하면 안 된다.
+    expect(screen.queryByText(/증빙 확인/)).not.toBeInTheDocument()
   })
 
   it('filters by the q search param', () => {
@@ -78,7 +77,12 @@ describe('MarketPage', () => {
 
   it('shows an empty state when nothing matches', () => {
     renderAt('/?q=없는공연')
-    expect(screen.getByText('조건에 맞는 매물이 없어요.')).toBeInTheDocument()
+    expect(screen.getByText('조건에 맞는 매물이 없어요')).toBeInTheDocument()
+    // 막다른 길이 아니어야 한다 — 조건을 걸어두는 쪽으로 내보낸다.
+    expect(screen.getByRole('link', { name: '예약구매 걸기' })).toHaveAttribute(
+      'href',
+      '/agents/new',
+    )
   })
 
   it('filters the grid and the URL when a category chip is picked', async () => {
@@ -133,19 +137,5 @@ describe('MarketPage', () => {
       'href',
       '/tickets/jekyll',
     )
-  })
-})
-
-// 결함 12 — 홈 역경매 카드는 다음 인하가를 fixture 값 그대로 보여준다.
-describe('MarketPage 역경매 카드', () => {
-  it('shows the next drop price on the 실시간 인하 중 card', () => {
-    renderAt('/')
-    const laughs = screen.getByRole('link', { name: /뮤지컬 웃는 남자/ })
-    expect(within(laughs).getByText('실시간 인하 중')).toBeInTheDocument()
-    expect(within(laughs).getByText('↓ 공연까지 자동 인하 · 다음 174,000원')).toBeInTheDocument()
-
-    // 일반 매물에는 붙지 않는다.
-    const jekyll = screen.getByRole('link', { name: /뮤지컬 지킬앤하이드/ })
-    expect(within(jekyll).queryByText(/↓ 다음/)).not.toBeInTheDocument()
   })
 })

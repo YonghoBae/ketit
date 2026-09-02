@@ -1,7 +1,7 @@
-import { MoneyInput } from '../../ui'
 import { useState } from 'react'
-import { CheckCircleIcon } from '../../AppShell/icons'
+import { CheckCircleIcon, CheckIcon } from '../../AppShell/icons'
 import {
+  paymentMethodLabel,
   sellDutchDefaults,
   sellFormOptions,
   sessionBoards,
@@ -13,10 +13,10 @@ import {
 import type { SellerListingDraft } from '../../data/store'
 
 const field =
-  'min-h-[44px] w-full rounded-md border border-line bg-surface px-3 text-base text-ink focus:border-green focus:outline-none'
+  'min-h-[44px] w-full rounded-md border border-line bg-surface px-3 text-base text-ink focus:border-green'
 
 const chipBase =
-  'flex min-h-[44px] items-center justify-center rounded-sm border px-2 text-center text-xs font-bold transition-colors'
+  'flex min-h-[44px] items-center justify-center gap-1 rounded-sm border px-2 text-center text-xs font-bold transition-colors'
 
 function Chip({
   label,
@@ -34,47 +34,28 @@ function Chip({
       onClick={onClick}
       className={`${chipBase} ${
         active
-          ? 'border-ink bg-ink text-surface'
-          : 'border-line bg-surface text-ink hover:border-ink'
+          ? 'border-green bg-green-soft text-green-deep'
+          : 'border-line bg-surface text-ink hover:border-green'
       }`}
     >
+      {active && <CheckIcon className="h-3.5 w-3.5 shrink-0" />}
       {label}
     </button>
-  )
-}
-
-/**
- * 원본 `.field-label`의 필수 표시 `*`. 색만으로 뜻을 전하지 않도록 보조기술에는
- * `(필수)`로 읽힌다 — 대비를 위해 오렌지 대신 green-deep을 쓴다.
- */
-function Req() {
-  return (
-    <>
-      <span aria-hidden="true" className="ml-0.5 font-bold text-green-deep">
-        *
-      </span>
-      <span className="sr-only"> (필수)</span>
-    </>
   )
 }
 
 function ChipGroup({
   label,
   cols,
-  required,
   children,
 }: {
   label: string
   cols: string
-  required?: boolean
   children: React.ReactNode
 }) {
   return (
     <fieldset className="m-0 border-0 p-0">
-      <legend className="mb-1.5 text-sm font-semibold text-ink">
-        {label}
-        {required && <Req />}
-      </legend>
+      <legend className="mb-1.5 text-sm font-semibold text-ink">{label}</legend>
       <div className={`grid gap-1.5 ${cols}`}>{children}</div>
     </fieldset>
   )
@@ -199,7 +180,7 @@ export default function SellForm({
     onSubmit({
       ticketId: ticket.id,
       kind,
-      badge: kind === 'DUTCH' ? '실시간 인하 중' : '일반 판매',
+      badge: kind === 'DUTCH' ? '실시간 인하 중' : '판매 중',
       subLabel,
       seatDetail,
       // 더치 매물의 가격은 `reverse`가 갖는다 — 두 곳에 두면 갈라진다.
@@ -232,25 +213,25 @@ export default function SellForm({
         </p>
       </div>
 
-      {/* 원본 `.method-toggle` — 나란한 카드 2장. 라디오 점은 보이지 않고
-          선택된 카드가 2px ink 테두리를 갖는다. */}
-      <fieldset className="m-0 grid grid-cols-2 gap-2 border-0 p-0">
+      <fieldset className="m-0 grid gap-2 border-0 p-0 sm:grid-cols-2">
         <legend className="sr-only">판매 방식</legend>
         {sellFormOptions.saleTypes.map((type) => (
           <label
             key={type.id}
-            className={`flex min-h-[44px] cursor-pointer flex-col gap-1 rounded-md border-2 p-3 focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink ${
-              kind === type.id ? 'border-ink bg-soft shadow-sm' : 'border-line bg-surface'
+            className={`flex min-h-[44px] cursor-pointer flex-col gap-0.5 rounded-md border-2 p-3 ${
+              kind === type.id ? 'border-green-deep bg-green-soft' : 'border-line bg-surface'
             }`}
           >
-            <input
-              type="radio"
-              name="saleType"
-              checked={kind === type.id}
-              onChange={() => setKind(type.id)}
-              className="sr-only"
-            />
-            <span className="text-sm font-bold text-ink">{type.title}</span>
+            <span className="flex items-center gap-2">
+              <input
+                type="radio"
+                name="saleType"
+                checked={kind === type.id}
+                onChange={() => setKind(type.id)}
+                className="accent-[#0ea668]"
+              />
+              <span className="text-sm font-bold text-ink">{type.title}</span>
+            </span>
             <span className="text-xs text-ink-secondary">{type.description}</span>
           </label>
         ))}
@@ -271,18 +252,13 @@ export default function SellForm({
             {ticket.venue} · {session ? sessionShowtime(session) : ticket.dateLabel}
           </span>
         </div>
-        {/* 원본 `.edit-link` — 별도 셀렉트 블록이 아니라 카드 우측의 `공연 변경` 링크다.
-            셀렉트는 그 링크 위에 투명하게 겹쳐 키보드·스크린리더에 그대로 남는다. */}
-        <span className="relative shrink-0 rounded-sm focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink">
-          <span
-            aria-hidden="true"
-            className="flex min-h-11 items-center px-2 text-xs font-bold text-green-deep"
-          >
-            공연 변경
-          </span>
+      </div>
+
+      <div className="flex flex-col gap-4 rounded-md bg-surface p-4 shadow-sm">
+        <label className="flex flex-col gap-1.5">
+          <span className="text-sm font-semibold text-ink">판매할 공연 (KOPIS 연동)</span>
           <select
-            aria-label="판매할 공연 (KOPIS 연동)"
-            className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+            className={field}
             value={ticketId}
             onChange={(e) => pickTicket(e.target.value)}
           >
@@ -292,24 +268,24 @@ export default function SellForm({
               </option>
             ))}
           </select>
-        </span>
-      </div>
-
-      <div className="flex flex-col gap-4 rounded-md bg-surface p-4 shadow-sm">
-        <label className="flex flex-col gap-1.5">
-          <span className="text-sm font-semibold text-ink">공연 회차 일시
-            <Req />
-          </span>
-          {/* 원본은 읽기 전용 굵은 텍스트 필드다 — 셀렉트도, `D-` 접미도 없다.
-              회차는 공연 선택이 정한다. */}
-          <input
-            className={`${field} font-bold`}
-            value={session ? sessionShowtime(session) : ticket.dateLabel}
-            readOnly
-          />
         </label>
 
-        <ChipGroup label="판매 수량" cols="grid-cols-4" required>
+        <label className="flex flex-col gap-1.5">
+          <span className="text-sm font-semibold text-ink">공연 회차 일시</span>
+          <select
+            className={field}
+            value={sessionId}
+            onChange={(e) => setSessionId(e.target.value)}
+          >
+            {(board?.sessions ?? []).map((s) => (
+              <option key={s.id} value={s.id} disabled={s.soldOut}>
+                {sessionShowtime(s)} · {s.dday}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <ChipGroup label="판매 수량" cols="grid-cols-4">
           {sellFormOptions.quantities.map((q) => (
             <Chip
               key={q}
@@ -320,13 +296,13 @@ export default function SellForm({
           ))}
         </ChipGroup>
 
-        <ChipGroup label="좌석 형태" cols="grid-cols-2" required>
+        <ChipGroup label="좌석 형태" cols="grid-cols-2">
           {sellFormOptions.seatTypes.map((t) => (
             <Chip key={t} label={t} active={seatType === t} onClick={() => setSeatType(t)} />
           ))}
         </ChipGroup>
 
-        <ChipGroup label="좌석 등급" cols="grid-cols-4" required>
+        <ChipGroup label="좌석 등급" cols="grid-cols-4">
           {sellFormOptions.seatGrades.map((g) => (
             <Chip
               key={g}
@@ -389,7 +365,7 @@ export default function SellForm({
                 checked={adjacentAvailable && attestAdjacent}
                 disabled={!adjacentAvailable}
                 onChange={(e) => setAttestAdjacent(e.target.checked)}
-                className="mt-0.5 h-4 w-4 shrink-0 accent-ink"
+                className="mt-0.5 h-4 w-4 shrink-0 accent-[#0ea668]"
               />
               <span
                 className={`text-xs font-bold ${
@@ -432,57 +408,41 @@ export default function SellForm({
         )}
       </div>
 
-      {/* 원본 `.proof-card` — 강조 카드는 통째로 초록을 입는다(부분 채색 금지). */}
-      <div className="rounded-md border border-green-line bg-green-soft p-4">
+      {/* 원본 `.proof-card` — KOPIS 정가와 상한 고지. */}
+      <div className="rounded-md bg-surface p-4 shadow-sm">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <strong className="block text-sm font-bold text-green-deep">
-              공식 정가 (KOPIS 연동)
-            </strong>
+            <strong className="block text-sm font-bold text-ink">공식 정가 (KOPIS 연동)</strong>
             <span className="text-xs text-ink-secondary">
               공연예술통합전산망 정가 정보가 자동 적용되었어요
             </span>
           </div>
-          <em className="flex shrink-0 items-center gap-1 rounded-pill border border-green-line bg-surface px-2 py-1 text-xs font-bold not-italic text-green-deep">
+          <em className="flex shrink-0 items-center gap-1 rounded-pill bg-green-soft px-2 py-1 text-xs font-bold not-italic text-green-deep">
             <CheckCircleIcon className="h-3.5 w-3.5" />
             연동 완료
           </em>
         </div>
-        <div className="mt-2.5 flex items-baseline justify-between gap-3 border-t border-green-line pt-2.5">
-          <span className="text-xs font-bold text-ink-secondary">
-            {seatGrade} 1매 정가 (구입가격 상한)
-          </span>
-          <b className="text-[15px] font-extrabold tracking-[-0.03em] tabular-nums text-green-deep">
-            {won(listPrice)}
-          </b>
-        </div>
-        <p className="mt-2 text-xs text-ink-secondary">
+        <Line label={`${seatGrade} 1매 정가 (구입가격 상한)`} value={won(listPrice)} />
+        <p className="mt-1 text-xs text-ink-secondary">
           개정 공연법에 따라{' '}
-          <b className="font-bold text-green-deep">
-            티켓 정가를 초과하는 판매가는 등록할 수 없습니다.
-          </b>{' '}
+          <b className="font-bold text-ink">티켓 정가를 초과하는 판매가는 등록할 수 없습니다.</b>{' '}
           모든 가격은 {won(listPrice)} 이하로만 설정 가능합니다.
         </p>
       </div>
 
       {kind === 'NORMAL' ? (
         <div className="flex flex-col gap-3 rounded-md bg-surface p-4 shadow-sm">
-          {/* 원본 `.form-row` — 라벨 왼쪽, 우측정렬 110px 필드, `원`은 필드 밖. */}
-          <label className="flex min-h-[44px] items-center justify-between gap-3">
-            <span className="text-sm font-semibold text-ink">
-              1매당 판매 단가
-              <Req />
-            </span>
-            <span className="flex shrink-0 items-center gap-1.5">
-              <input
-                type="text"
-                inputMode="numeric"
-                className="min-h-[44px] w-[110px] rounded-md border border-line bg-surface px-2 text-right text-base font-extrabold tabular-nums text-ink focus:border-green focus:outline-none"
-                value={normalPrice ? Number(normalPrice).toLocaleString('ko-KR') : ''}
-                onChange={(e) => setNormalPrice(e.target.value.replace(/\D/g, ''))}
-              />
-              <span className="text-sm font-bold text-ink">원</span>
-            </span>
+          <label className="flex flex-col gap-1.5">
+            <span className="text-sm font-semibold text-ink">1매당 판매 단가</span>
+            <input
+              className={field}
+              type="number"
+              min={1}
+              max={listPrice}
+              inputMode="numeric"
+              value={normalPrice}
+              onChange={(e) => setNormalPrice(e.target.value)}
+            />
           </label>
           <label className="flex min-h-[44px] items-center justify-between gap-3 border-t border-line-subtle pt-3">
             <span>
@@ -495,21 +455,35 @@ export default function SellForm({
               type="checkbox"
               checked={allowOffers}
               onChange={(e) => setAllowOffers(e.target.checked)}
-              className="h-5 w-5 shrink-0 accent-ink"
+              className="h-5 w-5 shrink-0 accent-[#0ea668]"
             />
           </label>
         </div>
       ) : (
         <div className="flex flex-col gap-3 rounded-md bg-surface p-4 shadow-sm">
           <label className="flex flex-col gap-1.5">
-            <span className="text-sm font-semibold text-ink">시작 단가 (상한)
-            <Req />
-          </span>
-            <MoneyInput className={field} value={startPrice} onChange={setStartPrice} />
+            <span className="text-sm font-semibold text-ink">시작 단가 (상한)</span>
+            <input
+              className={field}
+              type="number"
+              min={1}
+              max={listPrice}
+              inputMode="numeric"
+              value={startPrice}
+              onChange={(e) => setStartPrice(e.target.value)}
+            />
           </label>
           <label className="flex flex-col gap-1.5">
             <span className="text-sm font-semibold text-ink">최저 단가 (하한가)</span>
-            <MoneyInput className={field} value={floorPrice} onChange={setFloorPrice} />
+            <input
+              className={field}
+              type="number"
+              min={1}
+              max={listPrice}
+              inputMode="numeric"
+              value={floorPrice}
+              onChange={(e) => setFloorPrice(e.target.value)}
+            />
           </label>
           <ChipGroup label="인하 금액 단위" cols="grid-cols-2 sm:grid-cols-4">
             {sellFormOptions.dropAmounts.map((a) => (
@@ -545,10 +519,8 @@ export default function SellForm({
       <fieldset className="m-0 rounded-md border-0 bg-surface p-4 shadow-sm">
         <legend className="mb-2 text-sm font-semibold text-ink">
           양도 / 배송 방식 (1개 이상 선택)
-          <Req />
         </legend>
-        {/* 원본은 2×2 그리드다 — 세로 4행 스택이 아니다. */}
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid gap-2 sm:grid-cols-2">
           {sellFormOptions.deliveryMethods.map((m) => (
             <label
               key={m.id}
@@ -558,7 +530,7 @@ export default function SellForm({
                 type="checkbox"
                 checked={deliveryIds.includes(m.id)}
                 onChange={() => toggleDelivery(m.id)}
-                className="h-4 w-4 shrink-0 accent-ink"
+                className="h-4 w-4 shrink-0 accent-[#0ea668]"
               />
               {m.label} ({m.fee === 0 ? '0원' : `+${won(m.fee)}`})
             </label>
@@ -570,28 +542,15 @@ export default function SellForm({
         </p>
       </fieldset>
 
-      {/* 원본 `.account-card` 2장 — 각각 우측에 pill 하나. 한 카드로 합치지 않는다. */}
-      <div className="flex items-center justify-between gap-3 rounded-md border border-line bg-surface p-3.5">
-        <div>
-          <span className="block text-xs text-ink-secondary">GETIT 플랫폼 중개 수수료</span>
-          <b className="mt-1 block text-xs font-extrabold text-green-deep">
-            {sellDutchDefaults.platformFeeLabel}
-          </b>
-        </div>
-        <em className="shrink-0 rounded-pill border border-green-line bg-green-soft px-2 py-1 text-xs font-extrabold not-italic text-green-deep">
-          100% 정산
-        </em>
-      </div>
-      <div className="flex items-center justify-between gap-3 rounded-md border border-line bg-surface p-3.5">
-        <div>
-          <span className="block text-xs text-ink-secondary">정산계좌</span>
-          <b className="mt-1 block text-xs font-extrabold text-ink">
-            {settlementAccount.shortLabel}
-          </b>
-        </div>
-        <em className="shrink-0 rounded-pill border border-green-line bg-green-soft px-2 py-1 text-xs font-extrabold not-italic text-green-deep">
-          {settlementAccount.verifiedLabel}
-        </em>
+      <div className="rounded-md bg-surface p-4 shadow-sm">
+        <Line
+          label="GETIT 플랫폼 중개 수수료"
+          value={
+            <span className="text-green-deep">{sellDutchDefaults.platformFeeLabel}</span>
+          }
+        />
+        <Line label="정산계좌" value={settlementAccount.shortLabel} />
+        <Line label="결제수단 (구매자)" value={paymentMethodLabel} />
       </div>
 
       {error && (
@@ -605,7 +564,7 @@ export default function SellForm({
 
       <button
         type="submit"
-        className="min-h-[52px] rounded-md bg-ink text-base font-bold text-surface transition-colors hover:bg-ink-secondary"
+        className="min-h-[52px] rounded-md bg-ink text-base font-bold text-surface transition-opacity hover:opacity-90"
       >
         티켓 등록 완료하기
       </button>

@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { useBackBarAction } from '../../AppShell/backBarTitle'
 import { cardClass } from '../../features/my/ui'
 import { useStore } from '../../data/store'
 
@@ -11,8 +10,9 @@ type Draft = { label: string; address: string; receiver: string; isDefault: bool
 const blank: Draft = { label: '', address: '', receiver: '', isDefault: false }
 
 /**
- * 원본 `address-manage` 5499. 원본의 `+ 추가` · `수정`은 아무 동작이 없었지만,
- * 주소는 프로토타입 안에서 정직하게 다룰 수 있는 상태라 store에 실제로 쓴다.
+ * 원본 `address-manage` 5499. 주소록 **관리** 화면이므로 실제로 고칠 수 있어야 한다 —
+ * 목록만 그리는 화면은 관리하지 않는다. 주소는 프로토타입 안에서 정직하게 다룰 수
+ * 있는 상태라 store에 실제로 쓴다.
  */
 export default function AddressManagePage() {
   const { addresses, addAddress, updateAddress } = useStore()
@@ -20,14 +20,17 @@ export default function AddressManagePage() {
   const [editing, setEditing] = useState<string | null>(null)
   const [draft, setDraft] = useState<Draft>(blank)
   const [error, setError] = useState('')
-  // 원본대로 `+ 추가`는 백바 우측 액션이다.
-  useBackBarAction(() => open('new'))
 
   function open(id: string) {
     const found = addresses.find((a) => a.id === id)
     setDraft(
       found
-        ? { label: found.label, address: found.address, receiver: found.receiver, isDefault: found.isDefault }
+        ? {
+            label: found.label,
+            address: found.address,
+            receiver: found.receiver,
+            isDefault: found.isDefault,
+          }
         : blank,
     )
     setError('')
@@ -91,21 +94,24 @@ export default function AddressManagePage() {
         <span className="text-sm text-ink">기본 배송지로 설정</span>
       </label>
       {error && (
-        <p role="alert" className="rounded-sm bg-orange-soft px-3 py-2 text-sm font-semibold text-ink">
+        <p
+          role="alert"
+          className="rounded-sm bg-orange-soft px-3 py-2 text-sm font-semibold text-ink"
+        >
           {error}
         </p>
       )}
       <div className="flex gap-2">
         <button
           type="submit"
-          className="min-h-[44px] flex-1 rounded-sm bg-ink px-3 text-sm font-bold text-surface"
+          className="min-h-[44px] flex-1 rounded-md bg-ink px-3 text-sm font-bold text-surface transition-opacity hover:opacity-90"
         >
           저장
         </button>
         <button
           type="button"
           onClick={() => setEditing(null)}
-          className="min-h-[44px] flex-1 rounded-sm border border-line px-3 text-sm font-semibold text-ink"
+          className="min-h-[44px] flex-1 rounded-md border border-line px-3 text-sm font-semibold text-ink"
         >
           취소
         </button>
@@ -116,6 +122,15 @@ export default function AddressManagePage() {
   return (
     <div className="flex flex-col gap-3">
       <h1 className="sr-only">주소록 관리</h1>
+      <div className="flex justify-end">
+        <button
+          type="button"
+          onClick={() => open('new')}
+          className="min-h-[44px] px-2 text-sm font-bold text-green-deep"
+        >
+          + 배송지 추가
+        </button>
+      </div>
       {editing === 'new' && form}
 
       {addresses.length === 0 && (
@@ -136,10 +151,10 @@ export default function AddressManagePage() {
                   기본
                 </span>
               )}
-              {/* 원본에는 `수정` 하나뿐이다 — 삭제 컨트롤을 새로 만들지 않는다. */}
               <button
                 type="button"
                 onClick={() => open(address.id)}
+                aria-label={`${address.label} 수정`}
                 className="ml-auto min-h-[44px] px-2 text-sm font-semibold text-ink-secondary"
               >
                 수정

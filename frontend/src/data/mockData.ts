@@ -76,44 +76,10 @@ export type Order = {
   origin: OrderOrigin
 }
 
-/** 원본 trade 화면의 `구매 방식` 줄. 하드코딩 대신 주문에서 파생한다. */
-export const orderOriginLabel = (order: Order) =>
-  order.origin === 'AGENT' ? '조건부 예약구매 완료' : '직접 결제 (일반 구매)'
-
 /**
- * 고정 상태 어휘 → 화면 문구. `PAID` `TICKET_SENT`는 원본 `purchase-history`
- * 5691의 문구를 그대로 쓴다. 어휘 자체는 늘리지 않는다 — 매핑만 여기 둔다.
+ * 고정 상태 어휘 → 화면 문구. 어휘 자체는 늘리지 않는다 — 매핑만 여기 둔다.
+ * 원시 enum이 화면 글자로 새어나가지 않게 하는 유일한 통로다.
  */
-export const reservationStatusLabel: Record<TargetReservation['status'], string> = {
-  ACTIVE: '목표가 매칭 대기 중',
-  PAYMENT_PENDING: '결제 진행 중',
-  DONE: '구매 완료 · 예약 종료',
-  CANCELLED: '예약구매 해제됨',
-  EXPIRED: '공연 시작 · 예약 만료',
-}
-
-/** 예약구매 결제 권한 → 화면 문구. */
-export const payModeLabel: Record<PayMode, string> = {
-  AUTO_PAY: '자동 결제',
-  NOTIFY_ONLY: '알림 전용',
-}
-
-/** 예약구매(agent) 상태 → 화면 문구. */
-export const agentStatusLabel: Record<Agent['status'], string> = {
-  ACTIVE: '매칭 대기',
-  PAUSED: '일시정지',
-}
-
-/** 가격제안 상태 → 화면 문구. 어휘 6개는 고정이며 확장하지 않는다. */
-export const priceOfferStatusLabel: Record<PriceOfferStatus, string> = {
-  PENDING: '수락 대기 중',
-  ACCEPTED: '수락됨',
-  PAID: '결제 완료',
-  REJECTED: '거절됨',
-  WITHDRAWN: '철회됨',
-  EXPIRED: '기한 만료',
-}
-
 export const orderStatusLabel: Record<OrderStatus, string> = {
   PAID: '양도 대기',
   TICKET_SENT: '양도 확인 대기',
@@ -123,6 +89,16 @@ export const orderStatusLabel: Record<OrderStatus, string> = {
   CANCELLED: '취소됨',
   REFUNDED: '환불 완료',
 }
+
+/** 예약구매(agent) 상태 → 화면 문구. */
+export const agentStatusLabel: Record<Agent['status'], string> = {
+  ACTIVE: '매칭 대기',
+  PAUSED: '일시정지',
+}
+
+/** 원본 trade 화면의 `구매 방식` 줄. 하드코딩 대신 주문에서 파생한다. */
+export const orderOriginLabel = (order: Order) =>
+  order.origin === 'AGENT' ? '조건부 예약구매 완료' : '직접 결제 (일반 구매)'
 
 export type UrgentItem = {
   id: string
@@ -301,7 +277,7 @@ export const initialAgents: Agent[] = [
     maxPrice: 150000,
     payMode: 'AUTO_PAY',
     // 이 공연은 이미 `order-1`로 결제가 끝났다. 같은 회차를 계속 감시하는 예약구매는
-    // 사실과 어긋나므로 멈춘 상태로 둔다 — `/my/purchases`가 같은 포스터를 두 번
+    // 사실과 어긋나므로 멈춘 상태로 둔다 — `/my/purchases`가 같은 공연을 두 줄로
     // 보여주던 원인이기도 하다.
     status: 'PAUSED',
     lastSeen: '2시간 전',
@@ -317,7 +293,7 @@ export const initialAgents: Agent[] = [
     expiry: '회차 당일 자동 종료',
     maxPrice: 130000,
     payMode: 'NOTIFY_ONLY',
-    // 아직 구하지 못한 공연이라 이쪽이 감시 중이다 — 원본 구매 내역 두 번째 줄이 이 카드다.
+    // 아직 구하지 못한 공연이라 이쪽이 감시 중이다.
     status: 'ACTIVE',
     lastSeen: '방금 전',
   },
@@ -357,6 +333,14 @@ export const urgentItems: UrgentItem[] = [
     deadline: false,
   },
 ]
+
+/**
+ * 티켓 id -> 마감/인하 시각. 마켓 카드의 배지가 이 값을 쓴다.
+ * 별도 `마감임박` 섹션이 있었으나 아래 매물 목록과 이름이 겹쳐 카드로 흡수했다.
+ */
+export const urgentById: Record<string, UrgentItem> = Object.fromEntries(
+  urgentItems.map((item) => [item.id, item]),
+)
 
 export function searchTickets(all: Ticket[], q: string): Ticket[] {
   const needle = q.trim().toLowerCase()
@@ -552,6 +536,8 @@ export function transferEvents(order: Order): TransferEvent[] {
     {
       id: 'paid',
       title: '안전결제 완료',
+      // 구매자가 실제로 결제한 금액은 상품금액 + 배송비다 (ESCROW-AMT-001).
+      // 히어로 요약과 이 줄이 갈라지지 않도록 한 곳에서 같은 식을 쓴다.
       description: `${order.method} · ${won(order.amount + order.deliveryFee)}`,
       timeLabel: order.paidAtLabel,
       done: true,
@@ -606,14 +592,14 @@ export function escrowSteps(order: Order): EscrowStep[] {
   const { confirmed, ticketSent, ticketSentSkipped } = orderProgress(order)
   return [
     {
-      title: '1. 결제 완료',
+      title: '1. 결제 완료 (PAID)',
       body: '등록된 카드로 안전결제가 승인되었어요.',
       state: '완료',
       done: true,
       skipped: false,
     },
     {
-      title: '2. 티켓 전달',
+      title: '2. 티켓 전달 (TICKET_SENT)',
       body: ticketSentSkipped
         ? '판매자 전달 기록 없이 구매확정돼서 이 단계는 기록되지 않았어요.'
         : '판매자가 모바일 티켓 링크를 구매자에게 전송해요.',
@@ -629,7 +615,7 @@ export function escrowSteps(order: Order): EscrowStep[] {
       skipped: false,
     },
     {
-      title: '4. 구매확정 → 판매자 정산',
+      title: '4. 구매확정 → 판매자 정산 (CONFIRMED)',
       body: '구매확정 시 판매자 정산계좌로 대금이 100% 입금돼요.',
       state: confirmed ? '정산 완료' : '대기',
       done: confirmed,
@@ -889,13 +875,6 @@ export const agentChatIntro = {
 
 export type SellerAccountStatus = 'ACTIVE' | 'TEMPORARILY_SUSPENDED' | 'PERMANENTLY_SUSPENDED'
 
-/** 판매자 계정 상태 → 화면 문구. 어휘는 고정, 레이블만 매핑한다. */
-export const sellerStatusLabel: Record<SellerAccountStatus, string> = {
-  ACTIVE: '정상',
-  TEMPORARILY_SUSPENDED: '일시 정지',
-  PERMANENTLY_SUSPENDED: '영구 정지',
-}
-
 export type UserProfile = {
   id: string
   name: string
@@ -906,6 +885,7 @@ export type UserProfile = {
   /** 마스킹된 인증 번호. 원문 저장 금지. */
   phoneMasked: string
   sellerStatus: SellerAccountStatus
+  sellerStatusLabel: string
   sellerCancelLabel: string
   level: string
   levelTitle: string
@@ -924,6 +904,7 @@ export const userProfile: UserProfile = {
   verifiedLabel: '휴대전화 본인인증 완료',
   phoneMasked: '010-••••-4821',
   sellerStatus: 'ACTIVE',
+  sellerStatusLabel: '정상 (ACTIVE)',
   sellerCancelLabel: '0건 (0%)',
   level: 'GETIT Lv.42',
   levelTitle: '클린 거래자 (상위 2% 매너)',
@@ -1038,8 +1019,8 @@ export const paymentMethods: PaymentMethod[] = [
   {
     id: 'pm-shinhan',
     label: '신한카드 •••• 8820',
-    brand: 'GETIT PAY',
-    editionLabel: 'Shinhan Card',
+    brand: 'Shinhan Card',
+    editionLabel: 'GETIT PAY',
     maskedNumber: '•••• •••• •••• 8820',
     holder: 'KIM SSAFY',
     expires: '11/28',
@@ -1238,7 +1219,7 @@ export const sellerListings: SellerListing[] = [
     ticketId: 'iu',
     kind: 'NORMAL',
     status: 'AVAILABLE',
-    badge: '일반 판매',
+    badge: '판매 중',
     subLabel: '9/13(토) 18:00 · D-20',
     pricePerTicket: 149000,
     seatDetail: 'R석 1층 12열 21번, 22번 · 연석 보증',
@@ -1363,24 +1344,20 @@ export const disputeReasons: DisputeReason[] = [
 export const disputeCopy = {
   banner: '에스크로 정산이 즉시 보류돼요',
   bannerBody:
-    '신고 접수 즉시 주문 상태가 분쟁 접수됨으로 전환되며, 판매자 정산 및 24시간 자동 구매확정이 중단되고 관리자가 증빙을 검토합니다.',
+    '신고 접수 즉시 주문 상태가 DISPUTED로 전환되며, 판매자 정산 및 24시간 자동 구매확정이 중단되고 관리자가 증빙을 검토합니다.',
   reasonLegend: '신고 사유를 선택해주세요 (필수)',
   detailLegend: '상세 내용 설명 (필수)',
-  evidenceLegend: '증빙 사진 첨부 (최대 3장 · 장당 5MB 이하)',
+  evidenceLegend: '증빙 첨부 (사진 3장 · 장당 5MB, 동영상 1개 · 30초 20MB)',
   evidenceMax: 3,
+  evidenceImageMb: 5,
+  evidenceVideoMb: 20,
   processTitle: '관리자 분쟁 조정 절차',
   processBody:
     '구매자 제출 증빙 및 거래 채팅 내역을 기반으로 사실 확인 후, 구매자 승소 시 결제대금 전액 환불 및 판매자 제재 조치가 진행됩니다.',
   submitLabel: '이 사유로 문제 신고 접수하기',
 }
 
-/**
- * 원본 `search` 4016의 챗봇 변환 필터 칩 (SRCH-BOT-009).
- *
- * 원본은 조건 칩 3개가 켜진 채로 열렸지만 그 칩들은 아무것도 거르지 않는 장식이었다.
- * 여기서는 칩이 실제로 거르므로, 켜진 채로 열면 5건 중 1건만 보이는 화면이 된다.
- * 그래서 조건 칩은 꺼진 상태로 열고 정렬 칩만 켠다 — 화면은 전체 결과에서 시작한다.
- */
+/** 원본 `search` 4016의 챗봇 변환 필터 칩 (SRCH-BOT-009). */
 export const searchFilterChips: {
   id: string
   label: string
@@ -1389,15 +1366,15 @@ export const searchFilterChips: {
   sessionId?: string
 }[] = [
   { id: 'sort-price', label: '낮은가격순 정렬', defaultOn: true },
-  { id: 'session', label: '8/25(월) 19:30 (4)', defaultOn: false, sessionId: 'jekyll-0825' },
-  { id: 'seat', label: '지정석 R석 (3)', defaultOn: false },
-  { id: 'adjacent', label: '2매 연석 보증 (2)', defaultOn: false },
+  { id: 'session', label: '8/25(월) 19:30 (4)', defaultOn: true, sessionId: 'jekyll-0825' },
+  { id: 'seat', label: '지정석 R석 (3)', defaultOn: true },
+  { id: 'adjacent', label: '2매 연석 보증 (2)', defaultOn: true },
   { id: 'mobile', label: '모바일 공식양도 (5)', defaultOn: false },
 ]
 
 export const searchCopy = {
   defaultQuery: '뮤지컬 지킬앤하이드 R석 2연석',
-  placeholder: "공연명 또는 '지킬앤하이드 주말 2연석' 자연어 검색",
+  placeholder: '공연명 또는 자연어로 검색',
   sortLabel: '✓ 낮은가격순 (정가 대비 할인순)',
   emptyTitle: '원하는 조건의 매물이 없으신가요?',
   emptyBody:

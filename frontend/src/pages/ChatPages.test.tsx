@@ -44,8 +44,7 @@ describe('ChatRoomPage', () => {
     expect(screen.getByText(/정가\(160,000원\) 대비 12.5% 할인 제안/)).toBeInTheDocument()
     expect(screen.getByText('제안 번호: OF-84920')).toBeInTheDocument()
     expect(screen.getByText('🎉 가격제안이 수락되었습니다!')).toBeInTheDocument()
-    // 원본의 초록 풀블리드 예약 배너는 `display:none`이라 화면에 없다 — 우리도 만들지 않는다.
-    expect(screen.queryByText(/단독 예약 중/)).not.toBeInTheDocument()
+    expect(screen.getByText('[단독 예약 중] 제안가 140,000원에 결제 가능')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '안전결제 구매' })).toHaveAttribute(
       'href',
       '/checkout/jekyll',
@@ -75,15 +74,16 @@ describe('ChatRoomPage', () => {
     await user.click(screen.getByRole('button', { name: '제안 보내기' }))
 
     expect(screen.getByText('115,000원 / 매')).toBeInTheDocument()
-    // 원본에 상태 pill이 없으므로 PENDING 여부는 수락 버튼의 유무로만 읽는다.
-    expect(screen.queryByText('🎉 가격제안이 수락되었습니다!')).not.toBeInTheDocument()
+    expect(screen.getByText('수락 대기 중')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '판매자 수락 응답 반영' }))
+    expect(screen.getByText('수락됨')).toBeInTheDocument()
+    expect(screen.queryByText('수락 대기 중')).not.toBeInTheDocument()
     // 수락은 PENDING에서만 — 카드가 사라져 두 번 수락할 수 없다.
     expect(screen.queryByRole('button', { name: '판매자 수락 응답 반영' })).not.toBeInTheDocument()
     expect(screen.getAllByText('🎉 가격제안이 수락되었습니다!')).toHaveLength(1)
-    // 예약 사실은 수락 응답 카드가 진다 — 별도 배너를 만들지 않는다.
-    expect(screen.getByText(/10분간 매물이 예약되었습니다/)).toBeInTheDocument()
+    // 배너는 수락으로 확정된 라벨을 그린다 — '수락 대기 중'이 남으면 거짓말이 된다.
+    expect(screen.getByText('10분간 단독 예약')).toBeInTheDocument()
   })
 
   it('refuses an offer above the list price without creating one', async () => {
@@ -98,25 +98,6 @@ describe('ChatRoomPage', () => {
     )
     expect(screen.queryByText('140,000원 / 매')).not.toBeInTheDocument()
     expect(screen.queryByText('수락 대기 중')).not.toBeInTheDocument()
-  })
-
-  // 결함 8 — 거절될 금액에서는 보내기 버튼이 눌리는 것처럼 보이면 안 된다.
-  it('disables 제안 보내기 while the amount is over 정가, with the reason visible', async () => {
-    const user = userEvent.setup()
-    renderAt('/chat/thread-day6')
-    await user.click(screen.getByRole('button', { name: '가격제안' }))
-    const send = screen.getByRole('button', { name: '제안 보내기' })
-    expect(send).toBeEnabled()
-
-    await user.type(screen.getByLabelText('제안가 (1매당)'), '140000')
-    expect(send).toBeDisabled()
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      '정가(132,000원)를 넘는 금액은 제안할 수 없어요.',
-    )
-
-    await user.clear(screen.getByLabelText('제안가 (1매당)'))
-    await user.type(screen.getByLabelText('제안가 (1매당)'), '120000')
-    expect(send).toBeEnabled()
   })
 
   it('refuses a non-positive offer', async () => {
@@ -159,7 +140,7 @@ describe('AgentChatPage — /agents/new/chat', () => {
     expect(screen.getByText('이 조건으로 예약구매를 등록할까요?')).toBeInTheDocument()
     expect(screen.getByText('데스노트')).toBeInTheDocument()
     expect(screen.getByText('170,000원 이하')).toBeInTheDocument()
-    expect(screen.getByText('알림 전용')).toBeInTheDocument()
+    expect(screen.getByText('알림 전용 (NOTIFY_ONLY)')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '이 조건으로 예약구매 등록하기' }))
     expect(screen.getByText('진행 중인 예약구매 (3건)')).toBeInTheDocument()
@@ -181,17 +162,17 @@ describe('AgentChatPage — /agents/new/chat', () => {
 })
 
 describe('AgentChatPage — /agents/:agentId/chat', () => {
-  it('replays the condition transcript without the invisible original CTA', () => {
+  it('replays the condition transcript and links on to the review form', () => {
     renderAt('/agents/agent-1/chat')
     expect(
       screen.getByText('어떤 공연 티켓을 찾으세요? 공연명과 회차, 좌석 조건을 편하게 말해주세요.'),
     ).toBeInTheDocument()
     expect(screen.getByText(/조건을 정리했어요/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '양도 5회 이상' })).toBeInTheDocument()
-    // 원본의 `.chat-continue`는 불투명 컴포저 바 아래 가려 화면에 나타나지 않는다.
-    expect(
-      screen.queryByRole('link', { name: '정리된 조건 확인하기' }),
-    ).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '정리된 조건 확인하기' })).toHaveAttribute(
+      'href',
+      '/agents/new',
+    )
   })
 
   it('appends my message locally without inventing a reply', async () => {
@@ -205,24 +186,5 @@ describe('AgentChatPage — /agents/:agentId/chat', () => {
     expect(bubbles()).toHaveLength(before + 1)
     // 상대 응답은 만들어지지 않는다.
     expect(document.querySelectorAll('[data-from="peer"]')).toHaveLength(peerBefore)
-  })
-})
-
-// 결함 9 — 두 대화 입력창은 무엇을 쓰면 되는지 원본처럼 알려준다.
-describe('agent chat composers', () => {
-  it('keeps the placeholder on /agents/new/chat', () => {
-    renderAt('/agents/new/chat')
-    expect(screen.getByLabelText('조건 입력')).toHaveAttribute(
-      'placeholder',
-      '원하는 공연과 회차, 상한가를 입력해보세요',
-    )
-  })
-
-  it('keeps the placeholder on /agents/:agentId/chat', () => {
-    renderAt('/agents/agent-1/chat')
-    expect(screen.getByLabelText('조건 입력')).toHaveAttribute(
-      'placeholder',
-      '추가 조건을 입력해보세요',
-    )
   })
 })

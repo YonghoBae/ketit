@@ -77,17 +77,6 @@ export default function App() {
             />
           }
         />
-        {/* 원본 백바 우측의 `···`·공유는 동작이 없는 버튼이다. 죽은 컨트롤을 그리는 대신
-            `/notifications`와 같은 스텁으로 보내 아직 없는 기능임을 화면이 직접 말한다. */}
-        <Route
-          path="/more"
-          element={
-            <StubPage
-              title="더보기"
-              note="공유 · 신고 · 차단 같은 부가 메뉴는 다음 단계에서 추가됩니다. 지금은 아직 동작하지 않아요."
-            />
-          }
-        />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

@@ -37,13 +37,24 @@ describe('TicketDetailPage', () => {
     expect(screen.getByText('만 8세 이상')).toBeInTheDocument()
   })
 
+  it('shows the price in the summary block, above 회차 선택', () => {
+    renderAt('/tickets/jekyll')
+    expect(screen.getByText('정가 160,000원')).toBeInTheDocument()
+    expect(screen.getByText('-7.5%')).toBeInTheDocument()
+    // 무엇을 사는지가 언제 볼지보다 먼저 온다.
+    const title = screen.getByRole('heading', { level: 2, name: '뮤지컬 지킬앤하이드' })
+    const picker = screen.getByText('회차 선택')
+    expect(title.compareDocumentPosition(picker)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  })
+
   it('breaks down the price with a zero platform fee', () => {
     renderAt('/tickets/jekyll')
     expect(screen.getByText('정가 (KOPIS 연동)')).toBeInTheDocument()
     expect(screen.getByText('티켓 금액')).toBeInTheDocument()
     expect(screen.queryByText('판매단가')).not.toBeInTheDocument()
     expect(screen.getByText('160,000원')).toBeInTheDocument()
-    expect(screen.getByText('148,000원')).toBeInTheDocument()
+    // 판매가는 상단 요약 블록에도 나오므로 명세 행으로 좁힌다.
+    expect(screen.getByText('결제 금액').nextElementSibling).toHaveTextContent('148,000원')
     expect(screen.getByText('0원 (수수료 무료)')).toBeInTheDocument()
     expect(screen.getByText('0원 (모바일 · 공식양도)')).toBeInTheDocument()
   })
@@ -86,10 +97,9 @@ describe('TicketDetailPage', () => {
       screen.getByText('회차 선택'),
       screen.getByText('공연장'),
       screen.getByText('캐스팅'),
-      // 원본은 가격 분해·결제 총액을 안내·양도보다 앞에 둔다.
-      screen.getByText('결제 금액'),
       screen.getByText('양도 방식'),
       screen.getByText('안전 거래 안내'),
+      screen.getByText('결제 금액'),
       screen.getByText('제이엠'),
       screen.getByRole('button', { name: '148,000원 안전결제' }),
     ]

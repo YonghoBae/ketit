@@ -1,4 +1,4 @@
-import { Link } from "react-router";
+import { Link } from 'react-router'
 import {
   CheckCircleIcon,
   HeartIcon,
@@ -8,53 +8,32 @@ import {
   SlidersIcon,
   UserIcon,
   BellIcon,
-} from "../../AppShell/icons";
+} from '../../AppShell/icons'
 import {
   BackendPendingButton,
   ClockIcon,
   MenuGroup,
   MenuItem,
   cardClass,
-} from "../../features/my/ui";
+} from '../../features/my/ui'
 import {
   notificationSettings,
   reviewCount,
   settlementAccount,
-  sellerStatusLabel,
   userProfile,
   won,
-} from "../../data/mockData";
-import { useStore } from "../../data/store";
+} from '../../data/mockData'
+import { useStore } from '../../data/store'
 
-/**
- * 리스트 행의 우측 값은 11px 한 줄이다 — 원본은 `서울 강남구 테헤란로 ›`,
- * `국민 4821 / 현대 4921 ›`처럼 짧게 줄여 적는다. 데이터는 그대로 두고
- * **표시만** 줄인다.
- */
-const shortAddress = (address: string) =>
-  address.split(' ').slice(0, 3).join(' ').replace('특별시', '').replace('광역시', '')
-
-const tail4 = (masked: string) => masked.match(/(\d{4})\s*$/)?.[1] ?? ''
-
-function Stat({
-  label,
-  value,
-  accent,
-}: {
-  label: string;
-  value: string;
-  accent?: boolean;
-}) {
+function Stat({ label, value, accent }: { label: string; value: string; accent?: boolean }) {
   return (
     <div className="min-w-0 text-center">
       <dt className="text-xs font-semibold text-ink-secondary">{label}</dt>
-      <dd
-        className={`mt-0.5 text-sm font-bold ${accent ? "text-green-deep" : "text-ink"}`}
-      >
+      <dd className={`mt-0.5 text-sm font-bold ${accent ? 'text-green-deep' : 'text-ink'}`}>
         {value}
       </dd>
     </div>
-  );
+  )
 }
 
 function SummaryBlock({
@@ -63,30 +42,29 @@ function SummaryBlock({
   total,
   cells,
 }: {
-  title: string;
-  to: string;
-  total: string;
-  cells: { label: string; value: number; highlight?: boolean }[];
+  title: string
+  to: string
+  total: string
+  cells: { label: string; value: number; highlight?: boolean }[]
 }) {
-  // 원본 `.kream-section-block`: 제목 줄은 카드 **바깥 위**, 카드 안은 배경 없는 세 칸.
   return (
-    <Link to={to} className="block">
-      <div className="mb-2 flex items-center justify-between px-0.5">
+    <Link to={to} className={`${cardClass} block`}>
+      <div className="mb-3 flex items-center justify-between">
         <strong className="text-sm font-bold text-ink">{title}</strong>
         <span className="text-xs text-ink-secondary">{total} ›</span>
       </div>
-      <div
-        data-testid={`summary-card-${to}`}
-        className={`${cardClass} grid grid-cols-3`}
-      >
+      <div className="grid grid-cols-3 gap-2">
         {cells.map((c) => (
-          <div key={c.label} className="min-w-0 text-center">
-            <span className="block truncate text-xs font-semibold text-ink-secondary">
-              {c.label}
-            </span>
+          <div
+            key={c.label}
+            className={`min-w-0 rounded-sm px-2 py-2.5 text-center ${
+              c.highlight ? 'bg-green-soft' : 'bg-soft'
+            }`}
+          >
+            <span className="block truncate text-xs text-ink-secondary">{c.label}</span>
             <strong
-              className={`mt-1 block text-base font-bold ${
-                c.highlight ? "text-green-deep" : "text-ink"
+              className={`mt-0.5 block text-base font-bold ${
+                c.highlight ? 'text-green-deep' : 'text-ink'
               }`}
             >
               {c.value}
@@ -95,7 +73,7 @@ function SummaryBlock({
         ))}
       </div>
     </Link>
-  );
+  )
 }
 
 /**
@@ -104,41 +82,20 @@ function SummaryBlock({
  * 다르면(구매확정 리뷰 14 → 12, 정산 완료 1 → 0) 실제 데이터가 이긴다.
  */
 export default function MyHomePage() {
-  const {
-    orders,
-    agents,
-    wishlist,
-    recentlyViewed,
-    sellerListings,
-    addresses,
-    paymentMethods,
-  } = useStore();
+  const { orders, agents, wishlist, recentlyViewed, sellerListings, addresses, paymentMethods } =
+    useStore()
 
-  const watchingAgents = agents.filter((a) => a.status === "ACTIVE").length;
-  const inEscrow = orders.filter(
-    (o) => o.status === "PAID" || o.status === "TICKET_SENT",
-  ).length;
-  const confirmed = orders.filter((o) => o.status === "CONFIRMED").length;
-  // 구매 내역 화면의 `전체` 탭이 주문 + 예약구매 전부를 싣는다 — 같은 수를 쓴다.
-  const purchaseTotal = orders.length + agents.length;
+  const watchingAgents = agents.filter((a) => a.status === 'ACTIVE').length
+  const inEscrow = orders.filter((o) => o.status === 'PAID' || o.status === 'TICKET_SENT').length
+  const confirmed = orders.filter((o) => o.status === 'CONFIRMED').length
+  const purchaseTotal = orders.length + watchingAgents
 
-  const dutch = sellerListings.filter((l) => l.kind === "DUTCH").length;
-  const normal = sellerListings.filter((l) => l.kind === "NORMAL").length;
-  const settled = sellerListings.filter((l) => l.status === "SOLD").length;
+  const dutch = sellerListings.filter((l) => l.kind === 'DUTCH').length
+  const normal = sellerListings.filter((l) => l.kind === 'NORMAL').length
+  const settled = sellerListings.filter((l) => l.status === 'SOLD').length
 
-  const notificationsOn = notificationSettings.filter(
-    (n) => n.defaultOn,
-  ).length;
-  const escrowOrder = orders[0];
-
-  // 원본 `국민 4821 / 현대 4921` 꼴. 카드 뒤 4자리만 — 원문은 어디에도 없다.
-  const card = paymentMethods[0];
-  const paymentSummary = [
-    `${settlementAccount.bank.replace(/^KB|은행$/g, "")} ${tail4(settlementAccount.shortLabel)}`,
-    card && `${card.brand.split(" ")[0]} ${tail4(card.label)}`,
-  ]
-    .filter(Boolean)
-    .join(" / ");
+  const notificationsOn = notificationSettings.filter((n) => n.defaultOn).length
+  const escrowOrder = orders[0]
 
   return (
     <div className="flex flex-col gap-3">
@@ -147,15 +104,13 @@ export default function MyHomePage() {
       <section className={`${cardClass} flex gap-3`}>
         <span
           aria-hidden="true"
-          className="flex h-14 w-14 shrink-0 items-center justify-center rounded-pill bg-ink text-lg font-bold text-surface"
+          className="flex h-14 w-14 shrink-0 items-center justify-center rounded-pill bg-green-soft text-lg font-bold text-green-deep"
         >
           {userProfile.initials}
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
-            <strong className="text-base font-bold text-ink">
-              {userProfile.name}
-            </strong>
+            <strong className="text-base font-bold text-ink">{userProfile.name}</strong>
             {/* 원본은 이 배지도 후기 화면 링크였지만 44px 타겟이 될 수 없어 표시로만 둔다.
                 후기 화면은 아래 `12개 보기`와 메뉴 두 줄로 여전히 닿는다. */}
             <span className="rounded-pill border border-green-line bg-green-soft px-2 py-0.5 text-xs font-bold text-green-deep">
@@ -168,13 +123,13 @@ export default function MyHomePage() {
           <div className="mt-1 flex gap-2">
             <Link
               to="/my/profile"
-              className="flex min-h-[44px] items-center justify-center rounded-pill border border-line-subtle bg-surface px-4 text-sm font-semibold text-ink"
+              className="flex min-h-[44px] flex-1 items-center justify-center rounded-sm bg-soft px-3 text-sm font-semibold text-ink"
             >
               프로필 관리
             </Link>
             <Link
               to="/my/wishlist"
-              className="flex min-h-[44px] items-center justify-center rounded-pill border border-line-subtle bg-surface px-4 text-sm font-semibold text-ink"
+              className="flex min-h-[44px] flex-1 items-center justify-center rounded-sm bg-soft px-3 text-sm font-semibold text-ink"
             >
               관심 티켓 {wishlist.length}
             </Link>
@@ -183,16 +138,10 @@ export default function MyHomePage() {
       </section>
 
       <dl className={`${cardClass} grid grid-cols-3 divide-x divide-line`}>
-        <Stat
-          label="판매자 상태"
-          value={sellerStatusLabel[userProfile.sellerStatus]}
-          accent
-        />
+        <Stat label="판매자 상태" value={userProfile.sellerStatusLabel} accent />
         <Stat label="판매자 취소" value={userProfile.sellerCancelLabel} />
         <div className="min-w-0 text-center">
-          <dt className="text-xs font-semibold text-ink-secondary">
-            구매확정 리뷰
-          </dt>
+          <dt className="text-xs font-semibold text-ink-secondary">구매확정 리뷰</dt>
           <dd className="text-sm font-bold text-ink">
             <Link
               to="/my/reviews"
@@ -209,9 +158,9 @@ export default function MyHomePage() {
         to="/my/purchases"
         total={`전체 ${purchaseTotal}건`}
         cells={[
-          { label: "예약구매 대기", value: watchingAgents },
-          { label: "에스크로 보관", value: inEscrow, highlight: inEscrow > 0 },
-          { label: "구매확정", value: confirmed },
+          { label: '예약구매 대기', value: watchingAgents },
+          { label: '에스크로 보관', value: inEscrow, highlight: inEscrow > 0 },
+          { label: '구매확정', value: confirmed },
         ]}
       />
 
@@ -220,9 +169,9 @@ export default function MyHomePage() {
         to="/my/sales"
         total={`전체 ${sellerListings.length}건`}
         cells={[
-          { label: "역경매 진행", value: dutch, highlight: dutch > 0 },
-          { label: "일반 판매 중", value: normal },
-          { label: "정산 완료", value: settled },
+          { label: '역경매 진행', value: dutch, highlight: dutch > 0 },
+          { label: '일반 판매 중', value: normal },
+          { label: '정산 완료', value: settled },
         ]}
       />
 
@@ -253,9 +202,7 @@ export default function MyHomePage() {
         <MenuItem
           icon={<UserIcon />}
           label="GETIT 레벨"
-          // 원본 `GETIT Lv.42 (클린 거래자)` — 등급명 뒤 괄호 부연은 후기 화면 몫이다.
-          value={`${userProfile.level} (${userProfile.levelTitle.split(" (")[0]})`}
-          accent
+          value={`${userProfile.level} · ${userProfile.levelTitle}`}
           to="/my/reviews"
         />
         <MenuItem
@@ -270,15 +217,13 @@ export default function MyHomePage() {
         <MenuItem
           icon={<HomeIcon />}
           label="주소록 관리"
-          value={
-            addresses[0] ? shortAddress(addresses[0].address) : "등록된 배송지 없음"
-          }
+          value={addresses[0]?.address ?? '등록된 배송지 없음'}
           to="/my/addresses"
         />
         <MenuItem
           icon={<SlidersIcon />}
           label="결제 정보 & 정산 계좌"
-          value={paymentSummary}
+          value={`${settlementAccount.shortLabel} / ${paymentMethods[0]?.label ?? '등록된 카드 없음'}`}
           to="/my/payments"
         />
         <MenuItem
@@ -295,8 +240,8 @@ export default function MyHomePage() {
         />
       </MenuGroup>
 
-      {/* 원본 seller-auction 하단 두 줄. 둘 다 로그인 세션이 있어야 뜻이 생기는
-          동작이라 지금은 왜 못 하는지 말한다 — 조용히 아무 일도 안 하지 않는다. */}
+      {/* 둘 다 로그인 세션이 있어야 뜻이 생기는 동작이라 지금은 왜 못 하는지 말한다 —
+          조용히 아무 일도 안 하지 않는다. */}
       <MenuGroup title="계정">
         <BackendPendingButton
           label="계정 관리 ›"
@@ -308,5 +253,5 @@ export default function MyHomePage() {
         />
       </MenuGroup>
     </div>
-  );
+  )
 }

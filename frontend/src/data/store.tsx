@@ -69,10 +69,8 @@ type Store = {
   cancelTargetReservation(id: string): void
   addAddress(draft: Omit<Address, 'id'>): Address
   updateAddress(id: string, patch: Partial<Omit<Address, 'id'>>): void
-  removeAddress(id: string): void
   /** 카드 원문·CVC는 받지 않는다. 마스킹된 표기만 저장한다. */
   addPaymentMethod(draft: Omit<PaymentMethod, 'id'>): PaymentMethod
-  removePaymentMethod(id: string): void
 }
 
 /** 기본 배송지는 항상 정확히 하나다 — 목록 어디를 고쳐도 이 규칙으로 다시 정리한다. */
@@ -299,26 +297,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           ),
         )
       },
-      removeAddress(id) {
-        setAddressList((prev) => normalizeDefault(prev.filter((a) => a.id !== id)))
-      },
       addPaymentMethod(draft) {
         const method: PaymentMethod = { id: nextId('pm'), ...draft }
+        // 주 결제 카드는 하나뿐이다 — 새 카드가 주 카드면 나머지가 자리를 비운다.
         setMethods((prev) =>
           draft.primary
             ? [...prev.map((m) => ({ ...m, primary: false })), method]
             : [...prev, method],
         )
         return method
-      },
-      removePaymentMethod(id) {
-        setMethods((prev) => {
-          const next = prev.filter((m) => m.id !== id)
-          // 주 결제 카드를 지우면 남은 첫 카드가 이어받는다 — 주 카드 없는 상태를 만들지 않는다.
-          return next.length && !next.some((m) => m.primary)
-            ? next.map((m, i) => ({ ...m, primary: i === 0 }))
-            : next
-        })
       },
     }
   }, [agents, orders, messages, offers, wishlist, recentlyViewed, sellerListings, reverseListings, targetReservations, addressList, methods])

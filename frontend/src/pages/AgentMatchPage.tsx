@@ -35,11 +35,6 @@ export default function AgentMatchPage() {
     ? orders.find((o) => o.ticketId === ticket.id && o.status !== 'CANCELLED')
     : undefined
 
-  // 자동결제는 실제 주문이 있을 때만 내역을 가리킨다 (없으면 CTA 자체가 없다).
-  const cta = autoPay
-    ? paidOrder && { to: `/trade/${paidOrder.id}`, label: agentMatchCopy.autoPayCta }
-    : { to: `/checkout/${ticket.id}`, label: agentMatchCopy.notifyOnlyCta }
-
   const checks: [string, string][] = [
     ['선택 회차', session ? sessionShowtime(session) : ticket.dateLabel],
     ['좌석 정보', match.seatLabel],
@@ -63,17 +58,16 @@ export default function AgentMatchPage() {
       </h1>
 
       {/* 원본 `.match-alert` */}
-      <section className="flex gap-3 rounded-lg border border-green-line bg-green-soft p-4 shadow-sm">
-        {/* 원본 `.checkcircle` — 연초록 원 + green-deep 체크. 초록 채움이 아니다. */}
+      <section className="flex gap-3 rounded-md border border-green-line bg-green-soft p-4">
         <span
           aria-hidden="true"
-          className="grid size-8 shrink-0 place-items-center rounded-pill bg-green-line text-green-deep"
+          className="grid size-9 shrink-0 place-items-center rounded-pill bg-green-deep text-surface"
         >
-          <CheckIcon className="size-[17px]" />
+          <CheckIcon className="size-5" />
         </span>
         <div>
-          <strong className="text-sm font-bold text-green-deep">{agentMatchCopy.title}</strong>
-          <p className="mt-1 text-xs leading-relaxed text-green-deep">
+          <strong className="text-sm font-bold text-ink">{agentMatchCopy.title}</strong>
+          <p className="mt-1 text-xs leading-relaxed text-ink">
             {autoPay
               ? agentMatchCopy.body
               : '공연·회차·지정석 연석·가격·판매자 신뢰 조건을 모두 만족해요. 알림전용 예약구매라 결제는 아직 승인되지 않았어요.'}
@@ -132,28 +126,28 @@ export default function AgentMatchPage() {
               ? `${paymentMethodLabel} 정기결제 카드로 즉시 승인돼요.`
               : '알림전용이라 결제는 직접 승인해야 진행돼요.'}
           </p>
-          {/* 원본 `.auto-progress` — 카드 표면 위 평문 + 스피너. 채워진 블록이 아니다. */}
-          <p className="mt-2 flex items-center gap-2 text-xs font-extrabold text-green-deep">
-            {autoPay && (
-              <span
-                aria-hidden="true"
-                className="h-[15px] w-[15px] shrink-0 animate-spin rounded-pill border-2 border-green-line border-t-green"
-              />
-            )}
+          <p className="rounded-md bg-soft px-3 py-2 text-xs font-semibold text-ink">
             {match.progressLabel}
           </p>
+          {autoPay ? (
+            paidOrder && (
+              <Link
+                to={`/trade/${paidOrder.id}`}
+                className="flex min-h-[52px] items-center justify-center rounded-md bg-ink text-base font-bold text-surface transition-opacity hover:opacity-90"
+              >
+                {agentMatchCopy.autoPayCta}
+              </Link>
+            )
+          ) : (
+            <Link
+              to={`/checkout/${ticket.id}`}
+              className="flex min-h-[52px] items-center justify-center rounded-md bg-ink text-base font-bold text-surface transition-opacity hover:opacity-90"
+            >
+              {agentMatchCopy.notifyOnlyCta}
+            </Link>
+          )}
         </aside>
       </div>
-
-      {/* 원본 `.complete-btn` — auto-pay 카드의 형제로 바탕 위에 놓인다. */}
-      {cta && (
-        <Link
-          to={cta.to}
-          className="flex min-h-[52px] items-center justify-center rounded-md bg-ink text-base font-bold text-surface shadow-[0_4px_14px_rgba(17,20,18,0.24)] transition-colors hover:bg-ink-secondary"
-        >
-          {cta.label}
-        </Link>
-      )}
     </div>
   )
 }

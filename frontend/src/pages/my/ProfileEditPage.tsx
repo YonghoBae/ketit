@@ -15,10 +15,9 @@ export default function ProfileEditPage() {
       <h1 className="sr-only">프로필 관리</h1>
 
       <div className="flex flex-col items-center gap-2">
-        {/* 원본 `.avatar`는 ink 채움 + 흰 글자다. 채움은 ink, 초록은 액센트. */}
         <span
           aria-hidden="true"
-          className="flex h-18 w-18 items-center justify-center rounded-pill bg-ink text-2xl font-extrabold text-surface"
+          className="flex h-18 w-18 items-center justify-center rounded-pill bg-green-soft text-2xl font-bold text-green-deep"
         >
           {userProfile.initials}
         </span>
@@ -59,19 +58,14 @@ export default function ProfileEditPage() {
 
         <div>
           <p className={labelClass}>본인인증 상태</p>
-          {/* 원본은 `재인증 ›`을 같은 soft 블록 안 우측에 둔다 — 밖으로 꺼내지 않는다. */}
-          <div className="rounded-sm border border-line bg-soft px-3 py-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-sm font-bold text-green-deep">
-                ● PASS 본인인증 완료 ({userProfile.phoneMasked})
-              </p>
-              <BackendPendingButton
-                label="재인증 ›"
-                note="재인증은 PASS 본인인증 연동이 붙는 단계에서 열려요. 지금 프로토타입에는 인증 기관을 부를 서버가 없습니다."
-                className="min-h-[44px] shrink-0 px-0 text-sm font-semibold text-ink-secondary"
-              />
-            </div>
-          </div>
+          <p className="rounded-sm border border-line bg-soft px-3 py-2.5 text-sm font-bold text-green-deep">
+            ● PASS 본인인증 완료 ({userProfile.phoneMasked})
+          </p>
+          <BackendPendingButton
+            label="재인증 ›"
+            note="재인증은 PASS 본인인증 연동이 붙는 단계에서 열려요. 지금 프로토타입에는 인증 기관을 부를 서버가 없습니다."
+            className="min-h-[44px] px-0 text-sm font-bold text-green-deep"
+          />
         </div>
       </div>
     </div>

@@ -20,8 +20,7 @@ export default function ChatRoomPage() {
 
   const thread = chatThreads.find((t) => t.id === threadId)
   const ticket = thread ? getTicket(thread.ticketId) : undefined
-  // 원본 chat-room 백바 제목은 상대 이름 + 신뢰 점수다 (`제이엠 ★ 4.8`).
-  useBackBarTitle(thread ? `${thread.peerName} ★ ${thread.peerTrustScore}` : null)
+  useBackBarTitle(thread?.peerName ?? null)
 
   const [offerOpen, setOfferOpen] = useState(false)
   const [offerPrice, setOfferPrice] = useState('')
@@ -41,12 +40,7 @@ export default function ChatRoomPage() {
 
   const messages = chatMessages.filter((m) => m.threadId === thread.id)
   const offerById = (id?: string) => priceOffers.find((o) => o.id === id)
-
-  // 정가 초과는 입력하는 동안 바로 알린다 — 누른 뒤에야 거절당하지 않도록.
-  const overListPrice = offerPrice !== '' && Number(offerPrice) > ticket.listPrice
-  const overListPriceError = overListPrice
-    ? `정가(${won(ticket.listPrice)})를 넘는 금액은 제안할 수 없어요.`
-    : ''
+  const reserved = priceOffers.find((o) => o.threadId === thread.id && o.status === 'ACCEPTED')
 
   function submitOffer(e: React.FormEvent) {
     e.preventDefault()
@@ -69,9 +63,9 @@ export default function ChatRoomPage() {
     <div className="flex flex-col gap-3">
       <h1 className="sr-only">채팅방</h1>
 
-      {/* 원본 `.chat-product-bar` — 포스터·정보는 좌측, 두 버튼은 같은 행 우측. */}
-      <section className="flex items-center justify-between gap-2 rounded-md bg-surface p-3 shadow-sm">
-        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+      {/* 원본 `.chat-product-bar` — 이 대화가 걸린 매물 요약 */}
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-md bg-surface p-3 shadow-sm">
+        <div className="flex min-w-0 items-center gap-2.5">
           <img
             src={ticket.poster}
             alt=""
@@ -80,13 +74,16 @@ export default function ChatRoomPage() {
             className="aspect-square h-10 w-10 shrink-0 rounded-sm border border-line-subtle bg-soft object-contain"
           />
           <div className="min-w-0">
-            <h2 className="truncate text-sm font-extrabold text-ink">{ticket.title}</h2>
+            <h2 className="truncate text-base font-extrabold text-ink">{ticket.title}</h2>
             <p className="text-xs text-ink-secondary">
               {ticket.dateLabel} · 판매가 {won(ticket.price)}
             </p>
+            <p className="text-xs font-bold text-green-deep">
+              {thread.peerName} ★ {thread.peerTrustScore}
+            </p>
           </div>
         </div>
-        <div className="flex shrink-0 gap-1">
+        <div className="flex gap-2">
           <button
             type="button"
             aria-expanded={offerOpen}
@@ -115,33 +112,39 @@ export default function ChatRoomPage() {
               value={offerPrice}
               onChange={(e) => setOfferPrice(e.target.value)}
               aria-describedby="offer-hint"
-              className="min-h-[44px] rounded-md border border-line bg-surface px-3 text-base text-ink focus:border-green focus:outline-none"
+              className="min-h-[44px] rounded-md border border-line bg-surface px-3 text-base text-ink focus:border-green"
             />
           </label>
           <span id="offer-hint" className="text-xs text-ink-secondary">
             정가 {won(ticket.listPrice)} 이하만 제안할 수 있어요. 수락되면{' '}
             {thread.peerName}님이 10분간 단독 예약해 둡니다.
           </span>
-          {(overListPriceError || offerError) && (
+          {offerError && (
             <p
               role="alert"
               className="rounded-md bg-orange-soft px-4 py-3 text-sm font-semibold text-ink"
             >
-              {overListPriceError || offerError}
+              {offerError}
             </p>
           )}
           <button
             type="submit"
-            disabled={overListPrice}
-            className="min-h-[44px] rounded-md bg-ink text-sm font-bold text-surface disabled:bg-ink-secondary"
+            className="min-h-[44px] rounded-md bg-ink text-sm font-bold text-surface"
           >
             제안 보내기
           </button>
         </form>
       )}
 
-      {/* 원본의 초록 풀블리드 예약 배너는 `display:none`이라 화면에 없다 —
-          예약 사실은 수락 응답 카드가 이미 지고 있으므로 배너를 만들지 않는다. */}
+      {/* 원본 10분 독점 예약 배너 — 수락된 제안이 있을 때만 */}
+      {reserved && (
+        <p className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-green-deep px-3 py-2 text-xs font-bold text-surface">
+          <span>[단독 예약 중] 제안가 {won(reserved.pricePerTicket)}에 결제 가능</span>
+          {/* 원본은 라이브 카운트다운이지만 프로토타입에 타이머가 없다 —
+              수락 시 store가 확정한 `reserveLabel`을 그대로 그린다. */}
+          <span className="rounded-sm bg-ink/25 px-1.5 py-0.5">{reserved.reserveLabel}</span>
+        </p>
+      )}
 
       <div className="flex flex-col gap-3">
         {messages.map((m) => {
