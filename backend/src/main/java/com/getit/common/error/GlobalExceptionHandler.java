@@ -1,0 +1,184 @@
+package com.getit.common.error;
+
+import tools.jackson.databind.exc.UnrecognizedPropertyException;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.ConstraintViolationException;
+import java.util.ArrayList;
+import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.validation.FieldError;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
+
+/**
+ * 모든 오류 응답을 만드는 유일한 지점.
+ *
+ * <p>상태코드 규율의 정본은 docs/requirements/escrow-order-requirements.md §1.2다.
+ * <ul>
+ *   <li>스키마에 없는 필드 → 400 {@code MALFORMED_REQUEST}</li>
+ *   <li>스키마에 있는 필드의 허용되지 않는 값 → 422 {@code VALIDATION_FAILED}</li>
+ *   <li>타인 소유 리소스·역할 불일치 → 403 {@code FORBIDDEN} (존재를 은닉하지 않는다)</li>
+ *   <li>없는 리소스·없는 기능 → 404</li>
+ *   <li>상태·version·멱등 충돌 → 409</li>
+ * </ul>
+ *
+ * <p>응답 본문에 서버 내부 사정을 담지 않는다(docs/conventions/rest-api-convention.md §8).
+ * 스택트레이스와 원인은 로그로만 남긴다.
+ */
+@RestControllerAdvice
+public class GlobalExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+    @ExceptionHandler(ApiException.class)
+    public ResponseEntity<ErrorResponse> handleApi(ApiException e) {
+        if (e.status().is5xxServerError()) {
+            log.error("API 5xx: code={}", e.code(), e);
+        } else {
+            log.debug("API {}: code={} message={}", e.status().value(), e.code(), e.getMessage());
+        }
+        return ResponseEntity.status(e.status()).body(e.toResponse());
+    }
+
+    // ---- 400 형식 오류 -------------------------------------------------
+
+    /**
+     * 본문 파싱 실패. 스키마에 없는 필드가 실린 경우도 여기로 온다 —
+     * {@code spring.jackson.deserialization.fail-on-unknown-properties=true}가 그것을 보장한다(§1.2 (a)).
+     * 조용히 무시하면 요청자가 그 값이 반영됐다고 믿기 때문에 끊는다.
+     */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ErrorResponse> handleUnreadable(HttpMessageNotReadableException e) {
+        if (e.getCause() instanceof UnrecognizedPropertyException unrecognized) {
+            log.debug("스키마에 없는 필드: {}", unrecognized.getPropertyName());
+        }
+        return respond(ErrorCode.MALFORMED_REQUEST);
+    }
+
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<ErrorResponse> handleMissingParam(MissingServletRequestParameterException e) {
+        // 본문 없는 DELETE는 ?version= 으로 version을 보낸다(trade-api.md §1.4).
+        if ("version".equals(e.getParameterName())) {
+            return respond(ErrorCode.VERSION_REQUIRED);
+        }
+        return respond(ErrorCode.MALFORMED_REQUEST);
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ErrorResponse> handleTypeMismatch(MethodArgumentTypeMismatchException e) {
+        log.debug("파라미터 타입 불일치: {}", e.getName());
+        return respond(ErrorCode.MALFORMED_REQUEST);
+    }
+
+    // ---- 401 / 403 -----------------------------------------------------
+
+    @ExceptionHandler(AuthenticationException.class)
+    public ResponseEntity<ErrorResponse> handleAuthentication(AuthenticationException e) {
+        return respond(ErrorCode.UNAUTHENTICATED);
+    }
+
+    /** 역할 불일치도 소유 불일치도 403이다(trade-api.md §1.1). */
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<ErrorResponse> handleAccessDenied(AccessDeniedException e) {
+        return respond(ErrorCode.FORBIDDEN);
+    }
+
+    // ---- 404 / 415 -----------------------------------------------------
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ErrorResponse> handleNoResource(NoResourceFoundException e) {
+        return respond(ErrorCode.NOT_FOUND);
+    }
+
+    /**
+     * 존재하는 경로에 대한 잘못된 메서드. §1.11의 상태코드 목록에 405가 없고
+     * "없는 기능은 404"이므로 404로 내린다.
+     */
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ErrorResponse> handleMethodNotSupported(HttpRequestMethodNotSupportedException e) {
+        return respond(ErrorCode.NOT_FOUND);
+    }
+
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ErrorResponse> handleMediaType(HttpMediaTypeNotSupportedException e) {
+        return respond(ErrorCode.UNSUPPORTED_MEDIA_TYPE);
+    }
+
+    // ---- 409 version 충돌 ----------------------------------------------
+
+    /**
+     * 낙관적 잠금 실패. 어떤 상태도 바꾸지 않고 409로 되돌린다
+     * (docs/conventions/backend-spring-convention.md §5.1).
+     */
+    @ExceptionHandler(OptimisticLockingFailureException.class)
+    public ResponseEntity<ErrorResponse> handleOptimisticLock(OptimisticLockingFailureException e) {
+        log.debug("낙관적 잠금 실패", e);
+        return respond(ErrorCode.VERSION_CONFLICT);
+    }
+
+    // ---- 422 값 검증 ---------------------------------------------------
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ErrorResponse> handleBeanValidation(MethodArgumentNotValidException e) {
+        List<FieldErrorItem> items = new ArrayList<>();
+        for (FieldError fieldError : e.getBindingResult().getFieldErrors()) {
+            String rule = fieldError.getCode();
+            items.add(new FieldErrorItem(
+                    fieldError.getField(),
+                    rule == null ? "INVALID" : toSnakeUpper(rule),
+                    fieldError.getDefaultMessage()));
+        }
+        return ResponseEntity.status(ErrorCode.VALIDATION_FAILED.status())
+                .body(ErrorResponse.validation(ErrorCode.VALIDATION_FAILED.defaultMessage(), items));
+    }
+
+    @ExceptionHandler(ConstraintViolationException.class)
+    public ResponseEntity<ErrorResponse> handleConstraintViolation(ConstraintViolationException e) {
+        List<FieldErrorItem> items = new ArrayList<>();
+        for (ConstraintViolation<?> violation : e.getConstraintViolations()) {
+            String path = violation.getPropertyPath().toString();
+            int dot = path.lastIndexOf(46);
+            String field = dot < 0 ? path : path.substring(dot + 1);
+            items.add(new FieldErrorItem(field, "INVALID", violation.getMessage()));
+        }
+        return ResponseEntity.status(ErrorCode.VALIDATION_FAILED.status())
+                .body(ErrorResponse.validation(ErrorCode.VALIDATION_FAILED.defaultMessage(), items));
+    }
+
+    // ---- 500 -----------------------------------------------------------
+
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<ErrorResponse> handleUnexpected(Exception e) {
+        log.error("처리되지 않은 예외", e);
+        return respond(ErrorCode.INTERNAL_ERROR);
+    }
+
+    private ResponseEntity<ErrorResponse> respond(ErrorCode code) {
+        return ResponseEntity.status(code.status()).body(ErrorResponse.of(code));
+    }
+
+    /** Bean Validation 애너테이션명(NotNull, Size…)을 대문자 SNAKE_CASE 오류코드로 바꾼다. */
+    private static String toSnakeUpper(String camel) {
+        StringBuilder out = new StringBuilder(camel.length() + 4);
+        for (int i = 0; i < camel.length(); i++) {
+            char c = camel.charAt(i);
+            if (Character.isUpperCase(c) && i > 0) {
+                out.append("_");
+            }
+            out.append(Character.toUpperCase(c));
+        }
+        return out.toString();
+    }
+}
