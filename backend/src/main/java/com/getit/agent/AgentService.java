@@ -13,6 +13,8 @@ import com.getit.common.page.CursorCodec;
 import com.getit.common.page.CursorPage;
 import com.getit.common.page.CursorPageRequest;
 import com.getit.common.security.CurrentUserProvider;
+import com.getit.order.Order;
+import com.getit.order.OrderRepository;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -40,6 +42,7 @@ public class AgentService {
     private final AgentActivationTrigger activationTrigger;
     private final CurrentUserProvider currentUserProvider;
     private final CursorCodec cursorCodec;
+    private final OrderRepository orderRepository;
 
     public AgentService(
             AgentRepository agentRepository,
@@ -47,19 +50,21 @@ public class AgentService {
             PaymentMethodReader paymentMethodReader,
             AgentActivationTrigger activationTrigger,
             CurrentUserProvider currentUserProvider,
-            CursorCodec cursorCodec) {
+            CursorCodec cursorCodec,
+            OrderRepository orderRepository) {
         this.agentRepository = agentRepository;
         this.validator = validator;
         this.paymentMethodReader = paymentMethodReader;
         this.activationTrigger = activationTrigger;
         this.currentUserProvider = currentUserProvider;
         this.cursorCodec = cursorCodec;
+        this.orderRepository = orderRepository;
     }
 
     // ---- 생성 -----------------------------------------------------------
 
     @Transactional
-    public AgentResponse register(CreateAgentRequest request) {
+    public Long register(CreateAgentRequest request) {
         Long userId = currentUserProvider.requireUserId();
         Instant now = Instant.now();
 
@@ -81,13 +86,12 @@ public class AgentService {
         validator.validate(candidate, now);
         paymentMethodReader.requireUsable(candidate.paymentMethodId());
 
-        Agent agent = agentRepository.save(toNewAgent(userId, candidate));
-        activateAfterCommit(agent);
-        return AgentResponse.created(agent, null);
+        // 활성화 트리거와 응답 생성은 이 트랜잭션 밖이다. AgentRegistrationService를 보라.
+        return agentRepository.save(toNewAgent(userId, candidate)).getId();
     }
 
     @Transactional
-    public AgentResponse recreate(Long sourceAgentId, RecreateAgentRequest request) {
+    public Long recreate(Long sourceAgentId, RecreateAgentRequest request) {
         Long userId = currentUserProvider.requireUserId();
         Instant now = Instant.now();
 
@@ -109,10 +113,20 @@ public class AgentService {
                 source.getDeliveryMethods(), source.getMinSellerReviewScore(), expiresAt), now);
         paymentMethodReader.requireUsable(paymentMethodId);
 
-        Agent created = agentRepository.save(source.copyForRecreate(paymentMethodId, expiresAt));
-        activateAfterCommit(created);
         // 원본은 종결 상태와 version을 그대로 유지한다.
-        return AgentResponse.created(created, source.getId());
+        return agentRepository.save(source.copyForRecreate(paymentMethodId, expiresAt)).getId();
+    }
+
+    /**
+     * 활성화 트리거가 끝난 뒤 생성 응답을 다시 만든다.
+     *
+     * <p>즉시 탐색에서 체결이 일어났으면 상태가 {@code ACTIVE}가 아니므로, 등록 시점에 만든
+     * 응답을 그대로 돌려주면 사실과 다르다(SEQ-01: "등록 응답은 즉시 탐색이 끝난 뒤 반환한다").
+     */
+    @Transactional(readOnly = true)
+    public AgentResponse createdResponse(Long agentId, Long sourceAgentId) {
+        Agent agent = agentRepository.findById(agentId).orElseThrow();
+        return AgentResponse.created(agent, sourceAgentId, orderIdOf(agent));
     }
 
     // ---- 조회 -----------------------------------------------------------
@@ -146,7 +160,10 @@ public class AgentService {
     public AgentResponse detail(Long agentId) {
         Long userId = currentUserProvider.requireUserId();
         Agent agent = requireOwnAgent(agentId, userId);
-        return AgentResponse.detail(agent, paymentMethodReader.findSummary(agent.getPaymentMethodId()).orElse(null));
+        return AgentResponse.detail(
+                agent,
+                paymentMethodReader.findSummary(agent.getPaymentMethodId()).orElse(null),
+                orderIdOf(agent));
     }
 
     // ---- 변경 -----------------------------------------------------------
@@ -190,7 +207,7 @@ public class AgentService {
 
         flushForVersion();
         activateAfterCommit(agent);
-        return AgentResponse.created(agent, null);
+        return AgentResponse.created(agent, null, orderIdOf(agent));
     }
 
     @Transactional
@@ -240,6 +257,19 @@ public class AgentService {
      */
     private void flushForVersion() {
         agentRepository.flush();
+    }
+
+    /**
+     * 체결된 에이전트의 주문 id. {@code DONE}이 아니면 조회하지 않는다 — {@code orderId}는
+     * {@code status = DONE}일 때만 non-null이라는 것이 §3.1의 불변식이다.
+     *
+     * <p>{@code ux_order_agent}가 에이전트당 주문 하나를 보장하므로 이 조회는 단건이다(ERD §4.2).
+     */
+    private Long orderIdOf(Agent agent) {
+        if (agent.getStatus() != AgentStatus.DONE) {
+            return null;
+        }
+        return orderRepository.findByAgentId(agent.getId()).map(Order::getId).orElse(null);
     }
 
     private Agent requireOwnAgent(Long agentId, Long userId) {

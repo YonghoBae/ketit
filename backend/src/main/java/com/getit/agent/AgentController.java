@@ -41,16 +41,18 @@ import org.springframework.web.bind.annotation.RestController;
 public class AgentController {
 
     private final AgentService agentService;
+    private final AgentRegistrationService registrationService;
 
-    public AgentController(AgentService agentService) {
+    public AgentController(AgentService agentService, AgentRegistrationService registrationService) {
         this.agentService = agentService;
+        this.registrationService = registrationService;
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @Idempotent(operation = "CREATE_AUTOMATIC_PURCHASE", resourceType = "AGENT")
     public AgentResponse register(@RequestBody CreateAgentRequest request) {
-        return agentService.register(request);
+        return registrationService.register(request);
     }
 
     /**
@@ -102,7 +104,7 @@ public class AgentController {
     @ResponseStatus(HttpStatus.CREATED)
     @Idempotent(operation = "RECREATE_AUTOMATIC_PURCHASE", resourceType = "AGENT")
     public AgentResponse recreate(@PathVariable Long agentId, @RequestBody RecreateAgentRequest request) {
-        return agentService.recreate(agentId, request);
+        return registrationService.recreate(agentId, request);
     }
 
     private static List<AgentStatus> parseStatuses(List<String> raw) {

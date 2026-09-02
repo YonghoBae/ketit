@@ -40,4 +40,47 @@ public interface AgentRepository extends JpaRepository<Agent, Long> {
             Limit limit);
 
     Optional<Agent> findByIdAndUserId(Long id, Long userId);
+
+    /**
+     * 매물 트리거 매칭의 후보 에이전트. 정렬은 {@code created_at ASC, id ASC}로
+     * <b>먼저 등록한 사람이 먼저</b>다({@code AP-MATCH-002}). {@code ix_agent_candidate}를 겨냥한다.
+     *
+     * <p>SQL 프리필터가 보는 축은 다섯뿐이다 — 상태·공연·회차·매수·최대단가({@code AP-MATCH-004}).
+     * 좌석·연석·거래방식·평점 같은 나머지 조건은 {@code MatchRules}가 애플리케이션에서 판정한다.
+     * JSON 배열 조건을 SQL로 내리면 인덱스를 못 타는 데다 규칙이 두 언어로 갈라진다.
+     *
+     * <p>{@code sessionId is null}인 에이전트는 그 공연의 전 회차를 받는다.
+     *
+     * <p>만료시각이 지난 에이전트를 여기서 거르지 않는 것은 의도적이다. 만료는 만료 스케줄러가
+     * 소유하는 전이이고, 조건부 선점이 어차피 {@code status = 'ACTIVE'}에서만 성립한다.
+     */
+    @Query("""
+            select a from Agent a
+            where a.status = com.getit.agent.AgentStatus.ACTIVE
+              and a.performanceId = :performanceId
+              and (a.sessionId is null or a.sessionId = :sessionId)
+              and a.quantity = :quantity
+              and a.maxUnitPrice >= :unitPrice
+            order by a.createdAt asc, a.id asc
+            """)
+    List<Agent> findCandidates(
+            @Param("performanceId") Long performanceId,
+            @Param("sessionId") Long sessionId,
+            @Param("quantity") int quantity,
+            @Param("unitPrice") int unitPrice,
+            Limit limit);
+
+    /**
+     * 만료 대상 — 만료시각이 지난 {@code ACTIVE} 에이전트({@code ix_agent_expiry}).
+     *
+     * <p>{@code PAYMENT_PENDING}은 애초에 조회되지 않는다. 진행 중인 승인은 그대로 확정하고
+     * 만료로 되돌리지 않는다(SEQ-11).
+     */
+    @Query("""
+            select a.id from Agent a
+            where a.status = com.getit.agent.AgentStatus.ACTIVE
+              and a.expiresAt <= :now
+            order by a.expiresAt asc
+            """)
+    List<Long> findExpiredIds(@Param("now") Instant now, Limit limit);
 }

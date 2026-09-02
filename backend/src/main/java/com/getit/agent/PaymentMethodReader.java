@@ -79,6 +79,20 @@ public class PaymentMethodReader {
                 .optional();
     }
 
+    /**
+     * 승인 호출에 쓸 빌링키. <b>응답에 절대 싣지 않는다</b> — 이 값을 가진 쪽은 임의 금액을
+     * 청구할 수 있다(trade-api.md §1.8).
+     *
+     * <p>해지된 결제수단도 그대로 읽는다. 이미 선점이 커밋된 결제의 승인을 해지가 취소하지는
+     * 않기 때문이다 — 지연 해지는 진행 중 결제가 끝난 뒤에 마무리된다(SEQ-12).
+     */
+    public Optional<String> findBillingKey(Long paymentMethodId) {
+        return jdbcClient.sql("SELECT billing_key FROM payment_method WHERE id = :id")
+                .param("id", paymentMethodId)
+                .query(String.class)
+                .optional();
+    }
+
     private record Row(long userId, String status, boolean hasBillingKey, boolean revocationPending) {
     }
 

@@ -7,12 +7,12 @@ package com.getit.agent;
  * 매칭하게 되고, 트랜잭션 안에서 부르면 매물 행 잠금 구간에 외부 결제 호출이 끼어든다.
  *
  * <p><b>이 인터페이스는 BE-2 내부 이음매다</b> — 영역 간 접점이 아니라서
- * {@code com.getit.contract}에 두지 않았다. 구현은 매칭 엔진 티켓({@code S15P21B105-44})이
- * 소유하며, 그때까지는 {@link NoOpAgentActivationTrigger}가 아무것도 하지 않는다.
+ * {@code com.getit.contract}에 두지 않았다. 구현은 {@code com.getit.matching}의
+ * {@code MatchingAgentActivationTrigger}이며, 그것이 들어오면서
+ * {@code S15P21B105-43}의 no-op 구현은 삭제됐다.
  *
- * <p>그 결과 <b>지금은 등록 응답이 항상 {@code ACTIVE}다.</b> trade-api.md §3의 POST 응답 표
- * (체결 시 {@code DONE}·{@code PAYMENT_FAILED}·{@code PAYMENT_PENDING})는 매칭 엔진이 붙어야
- * 완성된다.
+ * <p>이음매를 남겨 두는 이유는 방향이다. {@code com.getit.agent}가 매칭을 직접 참조하면
+ * 매칭이 다시 에이전트를 읽는 순환이 패키지 수준으로 굳는다.
  */
 public interface AgentActivationTrigger {
 

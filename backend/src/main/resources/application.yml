@@ -78,6 +78,16 @@ getit:
     access-token-ttl: PT30M
     refresh-token-ttl: P14D
 
+  scheduling:
+    # 대사·만료·복구 스캔. 끄면 UNKNOWN 결제가 영원히 미확정으로 남으므로 운영에서는 켜 둔다.
+    enabled: ${GETIT_SCHEDULING_ENABLED:true}
+    # 대사 간격이 복구 속도를 정하지는 않는다. 실제 복구 수단은 같은 Idempotency-Key
+    # 재전송이고 이 값은 "언제 재전송할지"일 뿐이다(AP-PAY-006).
+    reconciliation-interval: PT30S
+    resume-interval: PT30S
+    expiry-interval: PT1M
+    recovery-scan-interval: PT1M
+
 logging:
   level:
     com.getit: DEBUG
