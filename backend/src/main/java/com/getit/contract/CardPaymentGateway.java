@@ -1,0 +1,65 @@
+package com.getit.contract;
+
+/**
+ * 카드 승인·취소. <b>구현은 BE-1(결제), 호출은 BE-2(매칭·구매·환불)다.</b>
+ *
+ * <p>토스페이먼츠 경계다. BE-2는 토스 API를 직접 부르지 않는다 — 제공자 계약이 바뀌면
+ * 고칠 곳이 한 군데여야 한다.
+ *
+ * <h2>호출자가 지켜야 할 것</h2>
+ * <ul>
+ *   <li><b>DB 트랜잭션 밖에서 부른다.</b> 잠금 구간 안에서 외부 호출을 하지 않는다
+ *       (backend-spring-convention.md §5.2·§6).</li>
+ *   <li><b>{@code providerIdempotencyKey}를 먼저 커밋하고 부른다.</b> 재시도는 항상 같은 값을
+ *       재사용한다. 토스가 원 응답을 재생하므로 두 번째 승인이 발생하지 않는다(§1.7 (1)).</li>
+ *   <li><b>{@link ProviderOutcome#UNKNOWN}에 원 호출을 재전송하지 않는다.</b> 같은 키로 재시도하거나
+ *       조회로 확인하고, 그래도 판별이 안 되면 {@code REVIEW_REQUIRED}로 넘긴다.</li>
+ * </ul>
+ *
+ * <p>이 경계는 {@code financial_operation} 마커를 쓰지 않는다. 그건 SSAFY 금융망 쪽 이야기다.
+ */
+public interface CardPaymentGateway {
+
+    /**
+     * 빌링키로 카드를 승인한다.
+     *
+     * @param providerIdempotencyKey GETIT이 채번해 커밋해 둔 멱등키. 재시도마다 같은 값
+     * @param providerOrderId        GETIT이 채번한 주문 식별자. 조회 시 이 값으로 찾는다
+     * @param billingKey             {@code payment_method.billing_key}
+     * @param amount                 승인 금액(원). 포인트를 뺀 실제 청구액이다
+     * @return 승인 결과
+     */
+    CardApproval approve(String providerIdempotencyKey, String providerOrderId, String billingKey, int amount);
+
+    /**
+     * 승인을 전액 취소한다. 부분 취소는 없다.
+     *
+     * <p>원 결제의 {@code paymentKey}만 있으면 되고 카드 원문은 필요 없다.
+     * <b>환불은 계좌 이체가 아니라 카드 취소다</b> — 문서 어디든 환불이 "계좌 이체"로 등장하면
+     * 그건 결함이다.
+     *
+     * @param providerIdempotencyKey 취소 호출의 멱등키
+     * @param providerPaymentKey     원 결제의 {@code payment.provider_payment_key}
+     * @return 취소 결과
+     */
+    CardCancellation cancel(String providerIdempotencyKey, String providerPaymentKey);
+
+    /**
+     * 승인 결과.
+     *
+     * @param outcome            판정. {@code UNKNOWN}이면 재전송 금지
+     * @param providerPaymentKey 성공 시 토스가 준 {@code paymentKey}. 이 값이 나중에 취소 대상
+     *                           식별자가 된다. 성공이 아니면 {@code null}
+     */
+    record CardApproval(ProviderOutcome outcome, String providerPaymentKey) {
+    }
+
+    /**
+     * 취소 결과.
+     *
+     * @param outcome           판정
+     * @param providerCancelKey 성공 시 {@code cancels[].transactionKey}. 아니면 {@code null}
+     */
+    record CardCancellation(ProviderOutcome outcome, String providerCancelKey) {
+    }
+}
