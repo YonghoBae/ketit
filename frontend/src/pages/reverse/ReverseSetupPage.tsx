@@ -85,8 +85,8 @@ export default function ReverseSetupPage() {
       methodLabel: paymentMethodLabel,
       checklist: [
         '티켓 판매 중 · 정가 이하',
-        `판매자 본인인증 · ★ ${seller?.trustScore ?? '—'} 확인`,
-        'GETIT 에스크로 안전결제 적용',
+        `판매자 본인인증 · ★ ${seller?.reviewScore ?? '—'} 확인`,
+        'KETIT 에스크로 안전결제 적용',
         `${paymentMethodLabel} 결제 준비 완료`,
         `목표 가격 ${won(targetPrice)} 이하 대기 중`,
       ],

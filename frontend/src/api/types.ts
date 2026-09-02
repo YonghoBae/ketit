@@ -1,0 +1,74 @@
+export type SellerStatus = 'ACTIVE' | 'TEMPORARILY_SUSPENDED' | 'PERMANENTLY_SUSPENDED'
+export type ListingStatus = 'AVAILABLE' | 'RESERVED' | 'PAYMENT_PENDING' | 'SUSPENDED_BY_POLICY' | 'SOLD'
+export type OrderStatus = 'PAID' | 'TICKET_SENT' | 'CONFIRMED' | 'REFUND_PENDING' | 'CANCELLED' | 'DISPUTED' | 'REFUNDED'
+export type AgentStatus = 'ACTIVE' | 'PAYMENT_PENDING' | 'DONE' | 'PAYMENT_FAILED' | 'PAYMENT_METHOD_INVALID' | 'CANCELLED' | 'EXPIRED'
+
+export type UserProfile = {
+  id: number
+  nickname: string
+  email: string
+  phoneNumber: string | null
+  phoneVerified: boolean
+  reviewScore: number | null
+  encoreVibeScore: number
+  pointBalance: number
+  sellerStatus: SellerStatus
+  sellSuspendedUntil: string | null
+  sellerCancelledOrderCount: number
+  reactivationPendingListingCount: number
+  version: number
+}
+
+export type PerformanceSummary = {
+  id: number
+  title: string
+  genre: string
+  venueName: string
+  posterUrl: string | null
+  startsOn: string
+  endsOn: string
+}
+
+export type Listing = {
+  listingId: number
+  sellerId?: number
+  performanceId: number
+  sessionId: number
+  sessionStartsAt: string
+  type: 'NORMAL' | 'DUTCH'
+  seatType: 'RESERVED' | 'STANDING'
+  seatGrade: string
+  floor: number | null
+  zone: string | null
+  rowNo: string | null
+  quantity: number
+  sellerAttestedAdjacent: boolean
+  delivery: ('PIN' | 'ONSITE' | 'SHIPPING' | 'OTHER')[]
+  seatNumbers?: number[] | null
+  entryNo?: number[] | null
+  price?: number | null
+  currentUnitPrice: number
+  faceValue: number
+  discountRate?: number
+  negotiable: boolean
+  description?: string | null
+  status: ListingStatus
+  version: number
+  createdAt: string
+}
+
+export type ListingSummary = Omit<
+  Listing,
+  'sellerId' | 'seatNumbers' | 'entryNo' | 'price' | 'currentUnitPrice' | 'discountRate' | 'description'
+> & {
+  performanceTitle: string
+  venueName: string
+  unitPrice: number
+}
+
+export type PerformanceDetail = PerformanceSummary & {
+  seatScale: number | null
+  seatGradeParsed: boolean
+  seatGradePrices: Record<string, number>
+  sessionCount: number
+}

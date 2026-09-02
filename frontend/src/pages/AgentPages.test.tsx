@@ -118,7 +118,7 @@ describe('AgentCreatePage', () => {
       '구매 수량',
       '좌석 형태',
       '좌석 등급',
-      '최소 판매자 신뢰점수 (trust_score)',
+      '최소 판매자 리뷰 평점 (review_score)',
       '예약구매 만료 조건',
     ]) {
       expect(screen.getByRole('group', { name: group })).toBeInTheDocument()

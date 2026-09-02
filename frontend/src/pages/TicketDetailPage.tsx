@@ -24,7 +24,7 @@ const transferHints: Record<string, string> = {
 
 const safetyNotes = [
   ['대금은 공연 시작 후 안전하게 정산돼요.', '문제가 발생하면 문제 신고를 통해 정산이 보류됩니다.'],
-  ['앱 외부 송금은 금지돼요.', 'GETIT 에스크로 결제만 법적 보호를 받습니다.'],
+  ['앱 외부 송금은 금지돼요.', 'KETIT 에스크로 결제만 법적 보호를 받습니다.'],
   ['직접 수령 시', '공연장 매표소 앞을 권장해요. 위치와 시각이 기록돼요.'],
 ]
 
@@ -209,10 +209,10 @@ export default function TicketDetailPage() {
           {/* 원본 `.protection` — 제목 + 설명 한 블록. */}
           <div className="rounded-md bg-green-soft p-4">
             <strong className="text-sm font-bold text-green-deep">
-              GETIT 에스크로 안전결제
+              KETIT 에스크로 안전결제
             </strong>
             <p className="mt-1 text-xs text-ink">
-              결제 대금은 GETIT 에스크로가 보관하며, 구매확정 시 판매자에게 정산돼요.
+              결제 대금은 KETIT 에스크로가 보관하며, 구매확정 시 판매자에게 정산돼요.
             </p>
           </div>
         </div>

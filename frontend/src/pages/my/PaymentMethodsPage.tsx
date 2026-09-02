@@ -11,7 +11,7 @@ const blank = { brand: '', last4: '', holder: '', expires: '' }
 /**
  * 원본 `payment-methods` 5532.
  * **카드 원문·CVC는 어디에도 그리지 않는다.** fixture의 마스킹 표기만 쓴다 —
- * 카드 원문을 요구하는 취소 API를 쓸 수 없어 환불이 계좌 이체로 설계된 바로 그 이유다.
+ * 토스페이먼츠 빌링키와 마스킹 정보만 표시하며 카드 원문·CVC는 저장하지 않는다.
  */
 export default function PaymentMethodsPage() {
   const { paymentMethods, addPaymentMethod } = useStore()
@@ -185,8 +185,8 @@ export default function PaymentMethodsPage() {
           </span>
         </div>
         <p className="mt-2 rounded-md bg-soft p-3 text-xs leading-relaxed text-ink-secondary">
-          환불이 확정되면 카드 취소가 아니라 1원 인증을 마친 이 계좌로 이체해 드려요. 카드 번호
-          원문과 보안코드는 GETIT이 저장하지 않습니다.
+          이 계좌는 판매대금 정산 전용이에요. 구매 환불은 원 결제를 토스페이먼츠에서 카드
+          취소하며, 카드 번호 원문과 보안코드는 KETIT이 저장하지 않습니다.
         </p>
       </section>
     </div>

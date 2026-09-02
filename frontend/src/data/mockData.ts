@@ -49,7 +49,7 @@ export type Agent = {
   /** 좌석 형태 (+ 연석 보증). */
   seatTypeLabel: string
   /** 최소 판매자 신뢰점수. */
-  trustScore: string
+  reviewScore: string
   /** 예약구매 만료 조건. */
   expiry: string
   maxPrice: number
@@ -119,7 +119,7 @@ export type AgentDraft = {
   seatGrade: string
   requireAdjacent: boolean
   maxPrice: number
-  trustScore: string
+  reviewScore: string
   expiry: string
   payMode: PayMode
 }
@@ -272,7 +272,7 @@ export const initialAgents: Agent[] = [
     sessionLabel: '8/25, 8/27',
     conditionSummary: 'VIP/R석 · 2매 연석 · 150,000원 이하',
     seatTypeLabel: '지정석 (RESERVED) · 연석 보증',
-    trustScore: '4.0점 이상',
+    reviewScore: '4.0점 이상',
     expiry: '회차 시작 3시간 전 자동 종료',
     maxPrice: 150000,
     payMode: 'AUTO_PAY',
@@ -289,7 +289,7 @@ export const initialAgents: Agent[] = [
     sessionLabel: '9/5(금) 회차',
     conditionSummary: '스탠딩 · 1매 · 130,000원 이하',
     seatTypeLabel: '스탠딩 (STANDING)',
-    trustScore: '무관',
+    reviewScore: '무관',
     expiry: '회차 당일 자동 종료',
     maxPrice: 130000,
     payMode: 'NOTIFY_ONLY',
@@ -368,7 +368,7 @@ export function agentFromDraft(draft: AgentDraft, seq: number): Agent {
       draft.requireAdjacent ? ' 연석' : ''
     } · ${won(draft.maxPrice)} 이하`,
     seatTypeLabel: draft.requireAdjacent ? `${draft.seatType} · 연석 보증` : draft.seatType,
-    trustScore: draft.trustScore,
+    reviewScore: draft.reviewScore,
     expiry: draft.expiry,
     maxPrice: draft.maxPrice,
     payMode: draft.payMode,
@@ -452,7 +452,7 @@ export type Seller = {
   name: string
   /** 아바타에 쓰는 이니셜 */
   initials: string
-  trustScore: number
+  reviewScore: number
   tradeCount: number
   verified: boolean
   /** 원본 판매자 카드 보조 문구 */
@@ -464,7 +464,7 @@ export const sellersByTicket: Record<string, Seller> = {
   jekyll: {
     name: '제이엠',
     initials: 'JM',
-    trustScore: 4.8,
+    reviewScore: 4.8,
     tradeCount: 14,
     verified: true,
     summary: '휴대전화 본인인증 완료 · 누적 판매 14건 · 판매자 취소 0회',
@@ -472,7 +472,7 @@ export const sellersByTicket: Record<string, Seller> = {
   laughs: {
     name: '하니',
     initials: 'HN',
-    trustScore: 4.6,
+    reviewScore: 4.6,
     tradeCount: 9,
     verified: true,
     summary: '휴대전화 본인인증 완료 · 누적 판매 9건 · 판매자 취소 0회',
@@ -480,7 +480,7 @@ export const sellersByTicket: Record<string, Seller> = {
   day6: {
     name: '데이식스팬',
     initials: 'D6',
-    trustScore: 4.9,
+    reviewScore: 4.9,
     tradeCount: 22,
     verified: true,
     summary: '휴대전화 본인인증 완료 · 누적 판매 22건 · 판매자 취소 0회',
@@ -488,7 +488,7 @@ export const sellersByTicket: Record<string, Seller> = {
   deathnote: {
     name: '노트',
     initials: 'NT',
-    trustScore: 4.4,
+    reviewScore: 4.4,
     tradeCount: 6,
     verified: true,
     summary: '휴대전화 본인인증 완료 · 누적 판매 6건 · 판매자 취소 1회',
@@ -496,7 +496,7 @@ export const sellersByTicket: Record<string, Seller> = {
   iu: {
     name: '유애나',
     initials: 'UA',
-    trustScore: 4.7,
+    reviewScore: 4.7,
     tradeCount: 11,
     verified: true,
     summary: '휴대전화 본인인증 완료 · 누적 판매 11건 · 판매자 취소 0회',
@@ -608,7 +608,7 @@ export function escrowSteps(order: Order): EscrowStep[] {
       skipped: ticketSentSkipped,
     },
     {
-      title: '3. GETIT 대금 보관 (에스크로)',
+      title: '3. KETIT 대금 보관 (에스크로)',
       body: '입장 거부 등 현장 확인을 위해 공연 시점까지 대금을 보호해요.',
       state: confirmed ? '보관 해제' : '보관 중',
       done: confirmed,
@@ -630,7 +630,7 @@ export const agentFormOptions = {
   quantities: ['1매', '2매', '3매', '4매'],
   seatTypes: ['지정석 (RESERVED)', '스탠딩 (STANDING)'],
   seatGrades: ['VIP석 / R석', 'S석 이상', '전체 등급'],
-  trustScores: ['무관', '3.5점 이상', '4.0점 이상', '4.5점 이상'],
+  reviewScores: ['무관', '3.5점 이상', '4.0점 이상', '4.5점 이상'],
   expiries: ['회차 시작 3시간 전 자동 종료', '회차 당일 자동 종료', '직접 종료할 때까지 유지'],
 }
 
@@ -862,7 +862,7 @@ export const agentChatScript: AgentChatTurn[] = [
 
 /** 원본 `agent-chat-new` 첫 화면. */
 export const agentChatIntro = {
-  greeting: '안녕하세요! GETIT 티켓 맞춤 예약구매 서비스입니다. 🎫',
+  greeting: '안녕하세요! KETIT 티켓 맞춤 예약구매 서비스입니다. 🎫',
   body: '어떤 티켓을 찾으시나요? 공연명, 원하는 회차, 좌석 등급, 희망 상한가를 편하게 말씀해 주세요! 조건에 부합하는 티켓이 등록되면 즉시 자동 매칭해 드려요.',
   suggestions: ['지킬앤하이드 15만 원 이하', '데스노트 17만 원 이하', 'DAY6 콘서트 13만 원 이하'],
   placeholder: '원하는 공연과 회차, 상한가를 입력해보세요',
@@ -880,7 +880,9 @@ export type UserProfile = {
   name: string
   initials: string
   email: string
-  trustScore: number
+  reviewScore: number
+  encoreVibeScore: number
+  pointBalance: number
   verifiedLabel: string
   /** 마스킹된 인증 번호. 원문 저장 금지. */
   phoneMasked: string
@@ -890,7 +892,7 @@ export type UserProfile = {
   level: string
   levelTitle: string
   levelStats: string
-  /** GETIT 페이 보관 자산 */
+  /** KETIT 페이 보관 자산 */
   payBalance: number
   payAccountLabel: string
 }
@@ -899,14 +901,16 @@ export const userProfile: UserProfile = {
   id: 'me',
   name: '제이엠',
   initials: 'JM',
-  email: 'jeim@getit.com',
-  trustScore: 4.8,
+  email: 'jeim@ketit.com',
+  reviewScore: 4.8,
+  encoreVibeScore: 78,
+  pointBalance: 10000,
   verifiedLabel: '휴대전화 본인인증 완료',
   phoneMasked: '010-••••-4821',
   sellerStatus: 'ACTIVE',
   sellerStatusLabel: '정상 (ACTIVE)',
   sellerCancelLabel: '0건 (0%)',
-  level: 'GETIT Lv.42',
+  level: 'KETIT Lv.42',
   levelTitle: '클린 거래자 (상위 2% 매너)',
   levelStats: '분쟁 0건 · 양도 확인율 100% · 정가 초과 등록 0건',
   payBalance: 383000,
@@ -933,9 +937,9 @@ export const wishlist: TicketRef[] = [
 
 export const recentlyViewed: TicketRef[] = [
   { id: 'recent-laughs', ticketId: 'laughs', badge: '실시간 인하 중', reverseListingId: 'rv-laughs' },
-  { id: 'recent-day6', ticketId: 'day6', badge: 'GETIT 페이' },
-  { id: 'recent-deathnote', ticketId: 'deathnote', badge: 'GETIT 페이' },
-  { id: 'recent-iu', ticketId: 'iu', badge: 'GETIT 페이' },
+  { id: 'recent-day6', ticketId: 'day6', badge: 'KETIT 페이' },
+  { id: 'recent-deathnote', ticketId: 'deathnote', badge: 'KETIT 페이' },
+  { id: 'recent-iu', ticketId: 'iu', badge: 'KETIT 페이' },
 ]
 
 export type Review = {
@@ -1020,7 +1024,7 @@ export const paymentMethods: PaymentMethod[] = [
     id: 'pm-shinhan',
     label: '신한카드 •••• 8820',
     brand: 'Shinhan Card',
-    editionLabel: 'GETIT PAY',
+    editionLabel: 'KETIT PAY',
     maskedNumber: '•••• •••• •••• 8820',
     holder: 'KIM SSAFY',
     expires: '11/28',
@@ -1028,7 +1032,7 @@ export const paymentMethods: PaymentMethod[] = [
   },
 ]
 
-/** 판매 대금 정산 계좌 (에스크로 입금). 환불도 이 계좌 이체로 돌아간다. */
+/** 판매 대금 정산 전용 계좌. 구매 환불은 원 결제의 카드 취소로 처리한다. */
 export const settlementAccount = {
   bank: 'KB국민은행',
   bankInitials: 'KB',
@@ -1082,20 +1086,20 @@ export const faqEntries: FaqEntry[] = [
   },
   {
     id: 'faq-refund',
-    question: 'Q. GETIT 페이 에스크로 안전결제 환불 정책이 궁금해요.',
+    question: 'Q. KETIT 페이 에스크로 안전결제 환불 정책이 궁금해요.',
     answer:
-      '구매확정 전에는 대금을 GETIT이 보관해요. 환불이 확정되면 카드 취소가 아니라 1원 인증을 마친 본인 계좌로 이체해 드립니다.',
+      '구매확정 전에는 대금을 KETIT이 보관해요. 환불이 확정되면 구매자의 계좌 연결 없이 원 결제를 토스페이먼츠에서 전액 카드 취소합니다.',
   },
   {
     id: 'faq-agent',
     question: 'Q. 티켓 예약구매 조건 매칭 및 자동 결제 기준은 무엇인가요?',
     answer:
-      '공연·회차·좌석 등급·매수·상한가·판매자 신뢰점수를 모두 충족하는 매물이 등록되는 첫 시점에 선착순으로 결제를 시도해요. 자동 안전결제를 끄면 결제 전에 알림으로 먼저 확인합니다.',
+      '공연·회차·좌석 등급·매수·상한가·판매자 리뷰 평점을 모두 충족하는 매물이 등록되는 첫 시점에 선착순으로 결제를 시도해요. 자동 안전결제를 끄면 결제 전에 알림으로 먼저 확인합니다.',
   },
 ]
 
 export const supportCenter = {
-  title: 'GETIT 24시 고객 만족 센터',
+  title: 'KETIT 24시 고객 만족 센터',
   description: '안전결제 분쟁, 환불, 거래 지연 1:1 전담 문의',
   ctaLabel: '1:1 고객센터 상담 시작',
 }
@@ -1260,7 +1264,7 @@ export const targetReservations: TargetReservation[] = [
     checklist: [
       '티켓 판매 중 · 정가 이하',
       '판매자 본인인증 · ★ 4.8 확인',
-      'GETIT 에스크로 안전결제 적용',
+      'KETIT 에스크로 안전결제 적용',
       `${paymentMethodLabel} 결제 준비 완료`,
       '목표 가격 158,000원 이하 대기 중',
     ],
@@ -1431,7 +1435,7 @@ export const checkoutCopy = {
   platformFeeLabel: '0원 (무료)',
   installmentLabel: '💳 일시불 (수수료 0원)',
   recurringLabel: '✓ 정기결제 1회 승인',
-  escrowTitle: 'GETIT 안전결제 (에스크로 보호)',
+  escrowTitle: 'KETIT 안전결제 (에스크로 보호)',
   escrowBody:
     '결제 즉시 판매자에게 돈이 송금되지 않으며, 티켓 전달 확인 후 공연 시작 24시간 뒤에 정산됩니다.',
   capNote: '개정 공연법에 따라 결제 총액이 정가를 초과하는 거래는 원천 차단됩니다.',

@@ -167,7 +167,7 @@ function ReverseDetailBody({
         <strong className="text-sm font-bold text-green-deep">양도 확인 후 정산</strong>
         <p className="mt-1 text-xs text-ink">
           결제된 돈은 판매자에게 바로 지급되지 않아요. 티켓을 수령하고 앱에서 수령확인을 눌러야
-          GETIT이 판매자에게 정산해요. 기한 내 수령확인이 없으면 전액 환불해요.
+          KETIT이 판매자에게 정산해요. 기한 내 수령확인이 없으면 전액 환불해요.
         </p>
       </div>
 

@@ -127,7 +127,7 @@ export default function AgentForm({
   const [seatGrade, setSeatGrade] = useState('VIP석 / R석')
   const [requireAdjacent, setRequireAdjacent] = useState(true)
   const [maxPrice, setMaxPrice] = useState('150000')
-  const [trustScore, setTrustScore] = useState(agentFormOptions.trustScores[2])
+  const [reviewScore, setTrustScore] = useState(agentFormOptions.reviewScores[2])
   const [expiry, setExpiry] = useState(agentFormOptions.expiries[0])
   const [payMode, setPayMode] = useState<PayMode>('AUTO_PAY')
   const [error, setError] = useState('')
@@ -168,7 +168,7 @@ export default function AgentForm({
       seatGrade,
       requireAdjacent: adjacent,
       maxPrice: price,
-      trustScore,
+      reviewScore,
       expiry,
       payMode,
     })
@@ -231,7 +231,7 @@ export default function AgentForm({
                 : review.quantityLabel
             }
           />
-          <Row label="최소 판매자 평점" value={review.trustScore} />
+          <Row label="최소 판매자 평점" value={review.reviewScore} />
           <Row label="예약구매 만료" value={review.expiry} />
         </div>
 
@@ -385,9 +385,9 @@ export default function AgentForm({
           </span>
         </div>
 
-        <ChipGroup label="최소 판매자 신뢰점수 (trust_score)" cols="grid-cols-4">
-          {agentFormOptions.trustScores.map((t) => (
-            <Chip key={t} label={t} active={trustScore === t} onClick={() => setTrustScore(t)} />
+        <ChipGroup label="최소 판매자 리뷰 평점 (review_score)" cols="grid-cols-4">
+          {agentFormOptions.reviewScores.map((t) => (
+            <Chip key={t} label={t} active={reviewScore === t} onClick={() => setTrustScore(t)} />
           ))}
         </ChipGroup>
 

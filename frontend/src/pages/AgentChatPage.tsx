@@ -28,7 +28,7 @@ const defaults = {
   seatType: agentFormOptions.seatTypes[0],
   seatGrade: agentFormOptions.seatGrades[2],
   requireAdjacent: false,
-  trustScore: agentFormOptions.trustScores[0],
+  reviewScore: agentFormOptions.reviewScores[0],
   expiry: agentFormOptions.expiries[2],
   payMode: 'NOTIFY_ONLY',
 } satisfies Omit<AgentDraft, 'title' | 'maxPrice'>

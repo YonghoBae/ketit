@@ -36,7 +36,7 @@ describe('desktop header', () => {
     renderAt('/')
     const header = screen.getByRole('banner', { name: '데스크톱 헤더' })
     const expected = [
-      ['GETIT', '/'],
+      ['KETIT', '/'],
       ['마켓', '/'],
       ['검색', '/search'],
       ['예약구매', '/agents'],

@@ -26,7 +26,7 @@ describe('useStore', () => {
         seatGrade: 'VIP석 / R석',
         requireAdjacent: true,
         maxPrice: 165000,
-        trustScore: '4.0점 이상',
+        reviewScore: '4.0점 이상',
         expiry: '회차 시작 3시간 전 자동 종료',
         payMode: 'AUTO_PAY',
       })
@@ -37,7 +37,7 @@ describe('useStore', () => {
     expect(agent.status).toBe('ACTIVE')
     // 카드에는 더 이상 그리지 않지만 복원한 조건은 그대로 저장된다.
     expect(agent.seatTypeLabel).toBe('지정석 (RESERVED) · 연석 보증')
-    expect(agent.trustScore).toBe('4.0점 이상')
+    expect(agent.reviewScore).toBe('4.0점 이상')
     expect(agent.expiry).toBe('회차 시작 3시간 전 자동 종료')
     // 카드 표기는 시드 카드와 같은 짧은 형식이다.
     expect(agent.sessionLabel).toBe('8/25')

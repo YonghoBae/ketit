@@ -126,7 +126,7 @@ describe('parseCondition', () => {
 describe('AgentChatPage — /agents/new/chat', () => {
   it('opens with the intro and the three suggestions', () => {
     renderAt('/agents/new/chat')
-    expect(screen.getByText(/GETIT 티켓 맞춤 예약구매 서비스입니다/)).toBeInTheDocument()
+    expect(screen.getByText(/KETIT 티켓 맞춤 예약구매 서비스입니다/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '지킬앤하이드 15만 원 이하' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '데스노트 17만 원 이하' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'DAY6 콘서트 13만 원 이하' })).toBeInTheDocument()

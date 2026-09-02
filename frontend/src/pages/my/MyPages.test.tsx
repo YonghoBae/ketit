@@ -30,7 +30,8 @@ describe('MY 홈', () => {
   it('shows the profile, real summary counts and the entry points to the ten sub screens', () => {
     renderAt('/my')
     expect(screen.getByText('제이엠')).toBeInTheDocument()
-    expect(screen.getByText('신뢰점수 ★ 4.8')).toBeInTheDocument()
+    expect(screen.getByText('리뷰 평점 ★ 4.8')).toBeInTheDocument()
+    expect(screen.getByText(/78 \/ 100/)).toBeInTheDocument()
     expect(screen.getByText('정상 (ACTIVE)')).toBeInTheDocument()
 
     // 구매 2 = 주문 1 + ACTIVE 예약구매 1, 판매 3 = sellerListings
@@ -276,7 +277,7 @@ describe('내 정보 & 설정', () => {
 
   it('shows the trust level and both reviews', () => {
     renderAt('/my/reviews')
-    expect(screen.getByText('GETIT Lv.42')).toBeInTheDocument()
+    expect(screen.getByText('KETIT Lv.42')).toBeInTheDocument()
     expect(screen.getByText(`받은 거래 후기 (${reviewCount}건)`)).toBeInTheDocument()
     expect(screen.getByText('민수 님')).toBeInTheDocument()
     expect(screen.getByText('카메라조아 님')).toBeInTheDocument()

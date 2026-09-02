@@ -46,7 +46,7 @@ describe('CheckoutPage', () => {
 
   it('carries the 에스크로 and 정가 상한 copy', () => {
     renderAt('/checkout/jekyll')
-    expect(screen.getByText('GETIT 안전결제 (에스크로 보호)')).toBeInTheDocument()
+    expect(screen.getByText('KETIT 안전결제 (에스크로 보호)')).toBeInTheDocument()
     expect(screen.getByText(/공연 시작 24시간 뒤에 정산됩니다/)).toBeInTheDocument()
     expect(screen.getByText(/정가보다/)).toHaveTextContent(
       '개정 공연법에 따라 결제 총액이 정가를 초과하는 거래는 원천 차단됩니다.',

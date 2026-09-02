@@ -49,7 +49,7 @@ export default function PurchaseHistoryPage() {
               key={order.id}
               poster={ticket.poster}
               title={ticket.title}
-              badge="GETIT 페이 보관"
+              badge="KETIT 페이 보관"
               price={order.amount + order.deliveryFee}
               sub={`${order.paidAtLabel} 결제 · ${order.method}`}
               to={`/trade/${order.id}`}
