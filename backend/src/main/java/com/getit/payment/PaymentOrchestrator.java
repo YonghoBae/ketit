@@ -122,8 +122,13 @@ public class PaymentOrchestrator {
                     payment.getProviderOrderId(),
                     billingKey,
                     payment.approvalAmount());
+        } catch (UnsupportedOperationException e) {
+            // 접점이 아직 구현되지 않았다는 뜻이다. 이건 제공자 결과가 아니라 우리 쪽 결함이므로
+            // UNKNOWN으로 적지 않고 그대로 올린다 — 적어 버리면 미구현이 타임아웃과 구별되지
+            // 않고, 결제가 조용히 미확정으로 쌓이면서 매물이 PAYMENT_PENDING에 갇힌다.
+            throw e;
         } catch (RuntimeException e) {
-            // 예외는 "실패"가 아니라 "모른다"다. 성공했는데 응답만 잃었을 수 있다.
+            // 그 밖의 예외는 "실패"가 아니라 "모른다"다. 성공했는데 응답만 잃었을 수 있다.
             log.warn("승인 호출이 응답을 남기지 않았다. 미확정으로 적는다. payment={}", paymentId, e);
             finalizer.markUnknown(paymentId, Instant.now());
             return;

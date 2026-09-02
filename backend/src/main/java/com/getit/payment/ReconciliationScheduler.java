@@ -117,6 +117,10 @@ public class ReconciliationScheduler {
         CardPaymentGateway.CardApproval looked;
         try {
             looked = cardPaymentGateway.lookupByOrderId(after.getProviderOrderId());
+        } catch (UnsupportedOperationException e) {
+            // 조회 접점이 아직 없다. 이걸 REVIEW_REQUIRED로 적으면 관리자가 확인할 근거가
+            // 없는 건이 큐에 쌓인다 — 미구현은 관리자가 아니라 우리가 풀 문제다.
+            throw e;
         } catch (RuntimeException e) {
             log.warn("주문 조회도 실패했다. 관리자 확인으로 넘긴다. payment={}", after.getId(), e);
             finalizer.markReviewRequired(after.getId());

@@ -117,8 +117,12 @@ public class PurchaseService {
             // ---- 외부 호출 구간. 트랜잭션 밖이며 정확히 1회다 ----
             approval = cardPaymentGateway.confirm(
                     idempotencyKey, paymentKey, claim.providerOrderId(), claim.chargeAmount());
+        } catch (UnsupportedOperationException e) {
+            // 접점 미구현은 제공자 결과가 아니라 우리 쪽 결함이다. UNDER_REVIEW로 적으면
+            // 관리자가 확인할 수 없는 건이 큐에 쌓이고, 미구현이라는 사실은 로그에만 남는다.
+            throw e;
         } catch (RuntimeException e) {
-            // 예외는 "실패"가 아니라 "모른다"다(§4.3 분류표의 기본값).
+            // 그 밖의 예외는 "실패"가 아니라 "모른다"다(§4.3 분류표의 기본값).
             log.warn("결제 확정 호출이 응답을 남기지 않았다. 관리자 대사로 넘긴다. payment={}",
                     claim.paymentId(), e);
             finalizer.markUnderReview(claim.paymentId(), now);

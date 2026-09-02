@@ -245,6 +245,26 @@ class AutomaticPurchaseMatchingTest {
     }
 
     @Test
+    @DisplayName("접점 미구현은 UNKNOWN으로 삼키지 않고 그대로 터진다")
+    void unimplementedGatewayIsNotSwallowed() {
+        long listingId = insertListing(l -> l.price(100_000));
+        long agentId = insertAgent(a -> a.maxUnitPrice(100_000));
+        // 접점 스텁이 던지는 것과 같은 예외다.
+        given(cardPaymentGateway.approve(anyString(), anyString(), anyString(), anyInt()))
+                .willThrow(new UnsupportedOperationException(
+                        "CardPaymentGateway.approve 는 아직 구현되지 않았습니다."));
+
+        org.assertj.core.api.Assertions
+                .assertThatThrownBy(() -> matchingService.matchForListing(listingId))
+                .isInstanceOf(UnsupportedOperationException.class);
+
+        // 미확정으로 적히지 않는다. 적히면 타임아웃과 구별되지 않고 조용히 쌓인다.
+        assertThat(paymentRepository.findByAgentId(agentId).orElseThrow().getStatus())
+                .isEqualTo(PaymentStatus.REQUESTED);
+        assertThat(listingStatus(listingId)).isEqualTo("PAYMENT_PENDING");
+    }
+
+    @Test
     @DisplayName("대사는 같은 멱등키로 재전송해 성공을 확정한다 — 새 키를 채번하지 않는다")
     void reconciliationReplaysSameKey() {
         long listingId = insertListing(l -> l.price(100_000));
