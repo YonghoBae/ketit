@@ -1,8 +1,8 @@
 # 계정·프로필·리뷰·알림 API 명세
 
 > 파생 원본: `docs/superpowers/specs/2026-08-25-getit-design.md` (§7.7, §9.4, §10, §11.3)
-> 요구사항: `docs/requirements/account-requirements.md` (동결된 32개 `ACC-*` ID)
-> ERD: `docs/erd/getit-erd.md` (`user`, `linked_account`, `notification`, `seller_violation` 컬럼의 정본)
+> 요구사항: `docs/requirements/account-requirements.md` (동결된 35개 `ACC-*` ID)
+> ERD: `docs/erd/getit-erd.md` (`user`, `linked_account`, `notification`, `seller_violation`, `point_transaction` 컬럼의 정본)
 > 형식 정본: `docs/api/trade-api.md` §1 (공통 규약). 이 문서는 그 규약을 그대로 따르고 다시 정의하지 않는다.
 > 작성일: 2026-08-27 · 상태: 동결(freeze)
 
@@ -12,6 +12,8 @@
 - [2. 인증 API](#2-인증-api)
   - [POST /api/auth/signup](#post-apiauthsignup)
   - [POST /api/auth/login](#post-apiauthlogin)
+  - [POST /api/auth/refresh](#post-apiauthrefresh)
+  - [POST /api/auth/logout](#post-apiauthlogout)
 - [3. 휴대전화 인증 API](#3-휴대전화-인증-api)
   - [POST /api/phone-verifications](#post-apiphone-verifications)
   - [POST /api/phone-verifications/{phoneVerificationId}/verify](#post-apiphone-verificationsphoneverificationidverify)
@@ -28,8 +30,9 @@
 - [7. 알림함 API](#7-알림함-api)
   - [GET /api/notifications](#get-apinotifications)
   - [POST /api/notifications/{notificationId}/read](#post-apinotificationsnotificationidread)
-- [8. 연결 계좌 읽기 API와 기존 엔드포인트에 부가되는 ACC 규칙](#8-연결-계좌-읽기-api와-기존-엔드포인트에-부가되는-acc-규칙)
+- [8. 연결 계좌·포인트 읽기 API와 기존 엔드포인트에 부가되는 ACC 규칙](#8-연결-계좌포인트-읽기-api와-기존-엔드포인트에-부가되는-acc-규칙)
   - [GET /api/linked-accounts](#get-apilinked-accounts)
+  - [GET /api/users/me/points](#get-apiusersmepoints)
 - [9. 추가 결정](#9-추가-결정)
 - [10. 요구사항 추적성](#10-요구사항-추적성)
 - [11. 내부 트리거 (엔드포인트 없음)](#11-내부-트리거-엔드포인트-없음)
@@ -38,7 +41,7 @@
 
 ### 1.1 이 문서가 정의하는 것
 
-회원가입·로그인·토큰(`ACC-AUTH-*`), 휴대전화 인증(`ACC-PHONE-*`), 본인 프로필과 공개 프로필(`ACC-PROF-*`), 주문 리뷰(`ACC-REV-*`), 알림함(`ACC-NOTIF-*`), 판매자 제재 상태의 노출과 위반 기록 조회(`ACC-SANCT-*`), 그리고 연결 계좌의 **읽기 표면**(`ACC-BANK-*` 중 조회에 해당하는 부분)이다. 이 문서가 정의하는 엔드포인트는 정확히 14개다.
+회원가입·로그인·토큰 갱신·로그아웃(`ACC-AUTH-*`), 휴대전화 인증(`ACC-PHONE-*`), 본인 프로필과 공개 프로필(`ACC-PROF-*`), 주문 리뷰(`ACC-REV-*`), 알림함(`ACC-NOTIF-*`), 판매자 제재 상태의 노출과 위반 기록 조회(`ACC-SANCT-*`), 연결 계좌의 **읽기 표면**(`ACC-BANK-*` 중 조회에 해당하는 부분), 그리고 포인트 내역의 **읽기 표면**(`ESCROW-PT-*` 중 조회에 해당하는 부분, 2026-09-01 신설)이다. 이 문서가 정의하는 엔드포인트는 정확히 17개다.
 
 ### 1.2 다른 문서가 정본인 것 (여기서 다시 정의하지 않는다)
 
@@ -49,18 +52,18 @@
 | 1원 인증코드 검증 | `docs/api/trade-api.md`의 `POST /api/linked-accounts/{linkedAccountId}/verify`가 정본 |
 | 결제수단(정기결제 카드) 등록·목록·교체·해지 | `docs/api/trade-api.md` §2의 네 엔드포인트가 정본 |
 | SMS 발송 절차(웹 알림 선저장, 커밋 후 발송) | `AP-NOTIFY-001~003` |
-| 정산·환불 이체의 실행과 보류 해소 | `AP-ORDER-004`·`AP-ORDER-007` |
+| 정산 이체의 실행, 환불(카드 취소)의 실행 | `AP-ORDER-004`·`AP-PAY-011` |
 | 판매자 제재의 발생 조건·기간 산정·판정 | `AP-ORDER-006`과 에스크로 주문 요구사항 문서 |
 | 매물·주문·분쟁 상태 전이 | 자동구매 API 문서 §4·§5와 에스크로 주문 요구사항 문서 |
 
 ### 1.3 이 문서에서 갈리는 두 규율
 
 - **소유 불일치는 403이다.** 오류 코드 규율의 정본은 `docs/requirements/escrow-order-requirements.md` §1.2이며, 타인 소유 리소스에 대한 행위는 존재를 은닉하지 않고 403으로 응답한다(`ACC-AUTH-004`, `AC-ACC-NOTIF-001`, `AC-ACC-REV-001`, `AC-ACC-SANCT-005`). 자동구매 API 문서 §1.1이 자기 금융 리소스에 대해 404를 쓰는 것은 그 문서 소관 리소스의 국소 규칙이며, 이 문서의 계정·알림·리뷰·위반 리소스에는 403을 적용한다.
-- **공개 읽기 엔드포인트는 본인 리소스 제한의 대상이 아니다.** `GET /api/users/{userId}`와 `GET /api/users/{userId}/reviews`는 토큰이 없어도 401이 아니고 타인을 조회해도 403이 아니라 200이다(`ACC-AUTH-004`, `ACC-PROF-004`). 나머지 12개 엔드포인트는 모두 `Authorization: Bearer <access-token>`을 요구한다.
+- **공개 읽기 엔드포인트는 본인 리소스 제한의 대상이 아니다.** `GET /api/users/{userId}`와 `GET /api/users/{userId}/reviews`는 토큰이 없어도 401이 아니고 타인을 조회해도 403이 아니라 200이다(`ACC-AUTH-004`, `ACC-PROF-004`). 나머지 13개 엔드포인트는 모두 `Authorization: Bearer <access-token>`을 요구한다.
 
 ### 1.4 전역으로 적용되어 엔드포인트마다 반복하지 않는 두 규칙
 
-- **`ACC-AUTH-005`** 액세스 토큰은 발급 후 24시간에 만료된다. 리프레시 토큰, 세션 목록, 서버측 강제 폐기 엔드포인트는 **존재하지 않으므로 그 경로 호출은 404**다. 로그아웃은 클라이언트가 토큰을 버리는 것으로 끝나며 서버 호출이 없다. 비밀번호 재설정 흐름도 같은 이유로 존재하지 않는다(404).
+- **`ACC-AUTH-005`** 액세스 토큰은 발급 후 24시간에 만료되며, 만료 전에 그 토큰 하나만 개별 폐기하는 경로는 없다(404). 로그아웃은 §2의 `POST /api/auth/logout`으로 리프레시 토큰의 세션을 폐기할 뿐 이미 발급된 액세스 토큰을 즉시 무효화하지 않는다. 비밀번호 재설정 흐름은 여전히 존재하지 않는다(404). 세션 **목록** 조회와 다중 기기 강제 로그아웃 엔드포인트도 존재하지 않는다(404) — `ACC-AUTH-006`·`ACC-AUTH-007`이 정의하는 것은 갱신과 자기 세션 하나의 폐기뿐이다.
 - **`ACC-SANCT-002`** 구매자 측 엔드포인트는 `seller_status`를 읽지 않는다. 이 문서의 어떤 엔드포인트도 제재 검사를 하지 않으며, 제재 검사가 걸리는 판매자 행위 엔드포인트의 목록은 `AP-ORDER-006`이 정본이다.
 
 ### 1.5 제재로 인한 권한 거부 응답의 형태 (`ACC-SANCT-003`)
@@ -85,10 +88,11 @@
 
 | 표현 | 필드 | 쓰이는 곳 |
 |---|---|---|
-| 공개 표현 | `id`, `nickname`, `trustScore`, `sellerStatus`, `sellerCancelledOrderCount` | `GET /api/users/{userId}` |
-| 본인 표현 | 공개 표현의 다섯 필드 + `email`, `phoneNumber`, `phoneVerified`, `sellSuspendedUntil`, `reactivationPendingListingCount`, `version` | `GET /api/users/me`, `PATCH /api/users/me`, `GET /api/admin/users/{userId}` |
+| 공개 표현 | `id`, `nickname`, `reviewScore`, `encoreVibeScore`, `sellerStatus`, `sellerCancelledOrderCount` | `GET /api/users/{userId}` |
+| 본인 표현 | 공개 표현의 여섯 필드 + `email`, `phoneNumber`, `phoneVerified`, `sellSuspendedUntil`, `reactivationPendingListingCount`, `version` | `GET /api/users/me`, `PATCH /api/users/me`, `GET /api/admin/users/{userId}` |
 
-- `trustScore`는 리뷰가 하나도 없으면 `null`이다(`ACC-REV-006`). 값이 있으면 소수점 둘째 자리까지의 숫자다(`user.trust_score`, `DECIMAL(3,2)`).
+- `reviewScore`는 리뷰가 하나도 없으면 `null`이다(`ACC-REV-006`). 값이 있으면 소수점 둘째 자리까지의 숫자다(`user.review_score`, `DECIMAL(3,2)`).
+- `encoreVibeScore`는 0~100 정수이고 리뷰가 없어도 `null`이 아니라 baseline 50이다(`ACC-VIBE-001`). `reviewScore`와 달리 전체 재계산이 아니라 리뷰 한 건마다 고정 가감치만큼 증분되는 별도 값이다.
 - `sellerCancelledOrderCount`는 그 판매자의 `CANCELLED` 주문 집계이며 별도 컬럼이 아니다(`ACC-PROF-005`).
 - `reactivationPendingListingCount`는 그 판매자의 `SUSPENDED_BY_POLICY` 매물 수 집계다(`ACC-SANCT-004`).
 - **계좌 정보, 결제수단, 주문 내역, 위반 기록은 두 표현 어디에도 넣지 않는다**(`ACC-PROF-004`). 위반 기록은 §6의 전용 엔드포인트로만 읽는다.
@@ -104,9 +108,11 @@
 | `user.password_hash` | `VARCHAR(100) NOT NULL`, 비노출 | `ACC-AUTH-002`(솔트 포함 단방향 해시만 저장) |
 | `user.phone_number` | ERD의 `NOT NULL`을 **NULL 허용으로 바꾼다** | `ACC-AUTH-001`(가입 시 휴대전화 인증을 요구하지 않는다) |
 | `user.phone_verified_at` | `DATETIME(6) NULL`, `ux_user_phone_verified (phone_number)`는 `phone_verified_at`이 non-null인 행에만 적용되는 애플리케이션 유일성 | `ACC-PHONE-001`(검증 성공 시각 기록), `ACC-PHONE-003`(인증된 번호는 계정 하나에만 속한다) |
-| `user.trust_score` | ERD의 `NOT NULL DEFAULT 0.00`을 **NULL 허용으로 바꾸고 기본값을 NULL로 한다** | `ACC-PROF-001`·`ACC-REV-006`. 0.00으로 초기화하면 신규 판매자가 최저 평점으로 보이고 `min_seller_trust_score` 비교가 오염된다 |
+| `user.review_score` | ERD의 `NOT NULL DEFAULT 0.00`을 **NULL 허용으로 바꾸고 기본값을 NULL로 한다** | `ACC-PROF-001`·`ACC-REV-006`. 0.00으로 초기화하면 신규 판매자가 최저 평점으로 보이고 `min_seller_review_score` 비교가 오염된다 |
+| `user.encore_vibe_score` | `INT NOT NULL DEFAULT 50` | `ACC-VIBE-001`(등급 표시용 0~100 점수, baseline 50에서 리뷰 점수별 고정 가감치로 증분). `review_score`와 별개 컬럼이라 원본 §7.7의 "리뷰 평균 직접 차감 금지"와 무관하다 |
 | `user.version` | `INT NOT NULL DEFAULT 0` | `ACC-PROF-002`(닉네임 변경은 정수 `version` 동반). ERD §3.1은 `seller_status`만 보고 `version`을 두지 않았으나, 닉네임이 사용자 변경 대상이 되면서 필요해졌다. `seller_status`·`sell_suspended_until`을 바꾸는 경로(제재 판정, 만료 스케줄러)는 이 토큰을 요구하지 않으며 증가시키지도 않는다 |
 | `phone_verification` (신규 테이블) | `id`, `user_id`, `phone_number`, `code_hash`, `expires_at`, `attempt_count INT NOT NULL DEFAULT 0`, `consumed_at?`, `created_at`, 인덱스 `ix_phone_verification_user (user_id, created_at)` | `ACC-PHONE-002`(6자리·3분 만료·5회 실패 후 폐기)를 성립시키려면 코드·만료·시도 횟수를 영속해야 한다. 코드 원문은 저장하지 않고 해시만 둔다. 수정 대상이 아니므로 `version`과 `updated_at`을 두지 않는다 |
+| `user_session` (신규 테이블) | `id`, `user_id`, `refresh_token_hash`, `expires_at`, `revoked_at?`, `created_at`, 유니크 `ux_user_session_token (refresh_token_hash)`, 인덱스 `ix_user_session_user (user_id, revoked_at)` | `ACC-AUTH-006`(회전형 리프레시 토큰)·`ACC-AUTH-007`(로그아웃 폐기)를 성립시키려면 세션의 존재·만료·폐기 여부를 영속해야 한다. 토큰 원문은 저장하지 않고 해시만 둔다. 수정 대상 컬럼이 `revoked_at` 하나뿐이라 `version`을 두지 않는다 |
 | `review` (신규 테이블) | `id`, `order_id`, `reviewer_id`, `seller_id`, `score`, `comment?`, `created_at`. `ux_review_order (order_id)` | 공유 계약 §3이 이름과 컬럼을 고정한 테이블이다. 수정·삭제가 없으므로 `version`과 `updated_at`을 두지 않는다(`ACC-REV-004`) |
 
 ---
@@ -119,7 +125,7 @@
 
 - **목적**: 계정 생성.
 - **액터**: 비로그인 방문자. 인증 불필요.
-- **소유 조건**: 없음(새 계정을 만드는 요청이다). `seller_status`·`trust_score`를 요청으로 지정하는 파라미터는 존재하지 않는다.
+- **소유 조건**: 없음(새 계정을 만드는 요청이다). `seller_status`·`review_score`를 요청으로 지정하는 파라미터는 존재하지 않는다.
 - **헤더**: 없음. `Idempotency-Key`를 요구하지 않는다(외부 금융망 호출이 없다).
 - **`version`**: 없음(새 행은 `version = 0`).
 
@@ -148,7 +154,8 @@
   "email": "buyer01@example.com",
   "phoneNumber": null,
   "phoneVerified": false,
-  "trustScore": null,
+  "reviewScore": null,
+  "encoreVibeScore": 50,
   "sellerStatus": "ACTIVE",
   "sellSuspendedUntil": null,
   "sellerCancelledOrderCount": 0,
@@ -165,7 +172,7 @@
 
 부수 효과
 
-1. `user` 1건을 `seller_status = 'ACTIVE'`, `sell_suspended_until = NULL`, `trust_score = NULL`, `phone_number = NULL`, `phone_verified_at = NULL`, `version = 0`으로 커밋한다(`ACC-AUTH-001`, `ACC-PROF-001`).
+1. `user` 1건을 `seller_status = 'ACTIVE'`, `sell_suspended_until = NULL`, `review_score = NULL`, `phone_number = NULL`, `phone_verified_at = NULL`, `version = 0`으로 커밋한다(`ACC-AUTH-001`, `ACC-PROF-001`).
 2. `password_hash`에 솔트를 포함한 단방향 해시만 기록한다(`ACC-AUTH-002`).
 3. 알림·SMS·외부 호출이 없다. 휴대전화 인증, 계좌 연결, 결제수단 등록을 요구하지 않는다.
 
@@ -208,20 +215,24 @@
   "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI1MDEiLCJyb2xlIjoiVVNFUiJ9.4Qc0m1zVn8Hh3Yk",
   "tokenType": "Bearer",
   "expiresAt": "2026-08-28T18:00:00+09:00",
+  "refreshToken": "rt_9f1e7c2a4b3d4e6f8a90b1c2d3e4f5a6",
+  "refreshTokenExpiresAt": "2026-09-10T18:00:00+09:00",
   "userId": 501,
   "role": "USER"
 }
 ```
 
 - `expiresAt`은 발급 시각 + 24시간이다(`ACC-AUTH-005`).
+- `refreshToken`은 불투명 문자열이며 DB에는 해시만 저장된다(`ACC-AUTH-006`). `refreshTokenExpiresAt`은 발급 시각 + 14일이다.
 - `role`은 `USER` 또는 `ADMIN`이다. `ADMIN`은 초기 데이터로만 부여하며 **권한 승격 엔드포인트는 존재하지 않는다**(그 경로 호출은 404, `ACC-AUTH-004`).
-- 리프레시 토큰 필드는 응답에 없다. 서버는 세션 레코드를 저장하지 않는다.
 
 상태·`version` 선행조건: 없음.
 
-멱등성: 해당 없음. 같은 자격증명으로 두 번 로그인하면 서로 다른 토큰 두 개가 발급되고 둘 다 각자의 만료까지 유효하다.
+멱등성: 해당 없음. 같은 자격증명으로 두 번 로그인하면 서로 다른 액세스 토큰·리프레시 토큰 두 쌍이 발급되고, 두 세션은 서로를 폐기하지 않은 채 각자의 만료까지 유효하다(`ACC-AUTH-006`의 다중 기기 로그인 허용).
 
-부수 효과: 없다. DB 쓰기, 알림, 외부 호출이 모두 없다.
+부수 효과
+
+1. `user_session` 1건을 `refresh_token_hash`, `expires_at = now + 14일`, `revoked_at = NULL`로 커밋한다.
 
 오류
 
@@ -234,7 +245,104 @@
 
 계정 열거를 막기 위해 존재하지 않는 이메일에 대해서도 비밀번호 해시 비교와 같은 비용의 더미 연산을 수행한 뒤 같은 본문을 반환한다.
 
-- **요구사항**: ACC-AUTH-002, ACC-AUTH-003, ACC-AUTH-004, ACC-AUTH-005
+- **요구사항**: ACC-AUTH-002, ACC-AUTH-003, ACC-AUTH-004, ACC-AUTH-005, ACC-AUTH-006
+
+### POST /api/auth/refresh
+
+리프레시 토큰으로 액세스 토큰을 갱신하고, 같은 트랜잭션에서 리프레시 토큰을 회전시킨다.
+
+- **목적**: 재로그인 없이 접속 유지.
+- **액터**: 유효한 리프레시 토큰을 가진 누구나. `Authorization` 헤더는 검사하지 않는다 — 액세스 토큰이 이미 만료된 상태에서 호출하는 경로이기 때문이다.
+- **소유 조건**: 리프레시 토큰 자체가 세션을 특정한다. 별도의 사용자 식별 파라미터는 없다.
+- **헤더**: 없음.
+- **`version`**: 없음(`user_session`은 `version`을 두지 않는다).
+
+요청
+
+```json
+{ "refreshToken": "rt_9f1e7c2a4b3d4e6f8a90b1c2d3e4f5a6" }
+```
+
+응답 `200 OK`
+
+```json
+{
+  "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI1MDEiLCJyb2xlIjoiVVNFUiJ9.7Nd2p0xUm6Gg1Xj",
+  "tokenType": "Bearer",
+  "expiresAt": "2026-08-29T09:40:00+09:00",
+  "refreshToken": "rt_3c8b6a1f2e9d4c7b5a01f2e3d4c5b6a7",
+  "refreshTokenExpiresAt": "2026-09-11T09:40:00+09:00",
+  "userId": 501,
+  "role": "USER"
+}
+```
+
+새 `refreshToken`은 이전 값과 다르다. 이전 토큰은 이 응답과 같은 트랜잭션에서 즉시 폐기되며 재사용할 수 없다(`ACC-AUTH-006` 회전).
+
+상태 선행조건
+
+- 제출된 토큰의 해시로 `user_session`이 조회되지 않으면 404 `REFRESH_TOKEN_NOT_FOUND`다.
+- `expires_at <= now`이면 409 `REFRESH_TOKEN_EXPIRED`이고 새 토큰을 발급하지 않는다.
+- `revoked_at IS NOT NULL`(이미 회전·로그아웃으로 폐기됨. 재사용 포함)이면 409 `REFRESH_TOKEN_REVOKED`이고 새 토큰을 발급하지 않는다. **탈취된 토큰의 재사용을 감지해 그 사용자의 다른 세션까지 연쇄 폐기하는 기능은 만들지 않는다**(6주 데모 범위 밖).
+
+멱등성: 해당 없음. 회전이 재전송을 막는다 — 같은 리프레시 토큰으로 다시 요청하면 409 `REFRESH_TOKEN_REVOKED`다.
+
+부수 효과
+
+1. 같은 트랜잭션에서 제출된 세션의 `revoked_at = now`를 기록하고, 같은 `user_id`로 새 `user_session`(`expires_at = now + 14일`)을 커밋한다.
+2. 새 액세스 토큰을 발급한다. 만료는 발급 시각 + 24시간이다(`ACC-AUTH-005`, 세션의 남은 수명과 무관하게 매번 24시간).
+
+오류
+
+| `code` | HTTP | 발생 조건 |
+|---|---|---|
+| `MALFORMED_REQUEST` | 400 | 본문 파싱 실패, 스키마에 없는 필드 |
+| `REFRESH_TOKEN_NOT_FOUND` | 404 | 그런 세션이 없음(형식이 맞지 않는 값 포함) |
+| `REFRESH_TOKEN_EXPIRED` | 409 | 발급 후 14일 경과 |
+| `REFRESH_TOKEN_REVOKED` | 409 | 이미 회전·로그아웃으로 폐기됨(재사용 시도 포함) |
+| `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
+
+- **요구사항**: ACC-AUTH-005, ACC-AUTH-006
+
+### POST /api/auth/logout
+
+리프레시 토큰에 대응하는 세션을 폐기한다.
+
+- **목적**: 리프레시 갱신을 더 이상 쓸 수 없게 만든다.
+- **액터**: 리프레시 토큰을 가진 누구나. `Authorization` 헤더는 요구하지 않는다.
+- **소유 조건**: 리프레시 토큰 자체가 세션을 특정한다.
+- **헤더**: 없음.
+- **`version`**: 없음.
+
+요청
+
+```json
+{ "refreshToken": "rt_3c8b6a1f2e9d4c7b5a01f2e3d4c5b6a7" }
+```
+
+응답 `200 OK`
+
+```json
+{ "loggedOut": true }
+```
+
+상태 선행조건: 없다. 존재하지 않거나 이미 폐기·만료된 토큰을 제출해도 200이고 상태 변경은 없다(`ACC-AUTH-007`, 자연 멱등).
+
+멱등성: 자연 멱등. 같은 토큰으로 몇 번을 반복해도 결과는 같다.
+
+부수 효과
+
+1. 제출된 해시로 `revoked_at IS NULL`인 `user_session`을 찾으면 `revoked_at = now`를 기록한다. 없으면 DB 쓰기가 없다.
+2. **이미 발급된 액세스 토큰은 무효화되지 않는다.** 그 토큰은 `ACC-AUTH-005`에 따라 자신의 24시간 만료까지 그대로 유효하다. 이 세션으로 갱신을 시도하면 이후 `POST /api/auth/refresh`가 404 또는 409로 거부한다.
+
+오류
+
+| `code` | HTTP | 발생 조건 |
+|---|---|---|
+| `MALFORMED_REQUEST` | 400 | 본문 파싱 실패, 스키마에 없는 필드 |
+| `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
+
+- **요구사항**: ACC-AUTH-005, ACC-AUTH-007
 
 ---
 
@@ -391,17 +499,20 @@ SMS 제공자 호출 실패는 이 엔드포인트의 오류가 아니다. 행�
   "email": "seller07@example.com",
   "phoneNumber": "01098765432",
   "phoneVerified": true,
-  "trustScore": 4.00,
+  "reviewScore": 4.00,
+  "encoreVibeScore": 62,
   "sellerStatus": "TEMPORARILY_SUSPENDED",
   "sellSuspendedUntil": "2026-09-03T18:00:00+09:00",
   "sellerCancelledOrderCount": 2,
   "reactivationPendingListingCount": 3,
+  "pointBalance": 21300,
   "version": 5
 }
 ```
 
 - `sellSuspendedUntil`은 `sellerStatus = TEMPORARILY_SUSPENDED`일 때만 non-null이다(`ACC-SANCT-001`).
 - `reactivationPendingListingCount`는 `SUSPENDED_BY_POLICY` 매물 수다. **정지 기간이 끝나도 매물은 자동으로 다시 팔리지 않으며**, `AVAILABLE` 복귀는 `LIST-STATE-006`의 판매자 직접 재활성화 요청뿐이다(`ACC-SANCT-004`).
+- `pointBalance`는 `user.point_balance`를 그대로 노출한다(2026-09-01 신설, `ESCROW-PT-003`·`ESCROW-PT-005`). 내역은 `GET /api/users/me/points`로 따로 조회한다.
 - `version`은 `PATCH /api/users/me`가 요구하는 동시성 토큰이다.
 
 상태·`version` 선행조건: 없음(조회).
@@ -417,7 +528,7 @@ SMS 제공자 호출 실패는 이 엔드포인트의 오류가 아니다. 행�
 | `UNAUTHENTICATED` | 401 | 토큰 없음·만료 |
 | `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
 
-- **요구사항**: ACC-PROF-001, ACC-PROF-004, ACC-PROF-005, ACC-SANCT-001, ACC-SANCT-004, ACC-REV-006
+- **요구사항**: ACC-PROF-001, ACC-PROF-004, ACC-PROF-005, ACC-SANCT-001, ACC-SANCT-004, ACC-REV-006, ESCROW-PT-003(`pointBalance` 노출)
 
 ### PATCH /api/users/me
 
@@ -440,7 +551,7 @@ SMS 제공자 호출 실패는 이 엔드포인트의 오류가 아니다. 행�
 | `version` | Y | 불일치 시 409 `VERSION_CONFLICT`이고 `nickname` 불변 |
 | `nickname` | Y | 1–30자, 계정 간 유일 |
 
-`seller_status`·`sell_suspended_until`·`trust_score`·`email`·`phoneNumber`는 이 요청의 스키마에 없다. 본문에 넣으면 400 `MALFORMED_REQUEST`다. **`trust_score`와 `seller_status`를 직접 쓰는 엔드포인트는 이 API 전체에 존재하지 않는다**(`ACC-PROF-003`, `ACC-SANCT-001`, `AC-ACC-PROF-001`).
+`seller_status`·`sell_suspended_until`·`review_score`·`email`·`phoneNumber`는 이 요청의 스키마에 없다. 본문에 넣으면 400 `MALFORMED_REQUEST`다. **`review_score`와 `seller_status`를 직접 쓰는 엔드포인트는 이 API 전체에 존재하지 않는다**(`ACC-PROF-003`, `ACC-SANCT-001`, `AC-ACC-PROF-001`).
 
 응답 `200 OK` — §1.6의 본인 표현, `version`이 1 증가한 상태
 
@@ -451,7 +562,8 @@ SMS 제공자 호출 실패는 이 엔드포인트의 오류가 아니다. 행�
   "email": "seller07@example.com",
   "phoneNumber": "01098765432",
   "phoneVerified": true,
-  "trustScore": 4.00,
+  "reviewScore": 4.00,
+  "encoreVibeScore": 62,
   "sellerStatus": "TEMPORARILY_SUSPENDED",
   "sellSuspendedUntil": "2026-09-03T18:00:00+09:00",
   "sellerCancelledOrderCount": 2,
@@ -476,7 +588,7 @@ SMS 제공자 호출 실패는 이 엔드포인트의 오류가 아니다. 행�
 
 | `code` | HTTP | 발생 조건 |
 |---|---|---|
-| `MALFORMED_REQUEST` | 400 | 본문 파싱 실패, 스키마에 없는 필드(`trustScore`·`sellerStatus` 등) |
+| `MALFORMED_REQUEST` | 400 | 본문 파싱 실패, 스키마에 없는 필드(`reviewScore`·`sellerStatus` 등) |
 | `VERSION_REQUIRED` | 400 | `version` 누락 |
 | `UNAUTHENTICATED` | 401 | 토큰 없음·만료 |
 | `VERSION_CONFLICT` | 409 | `version` 불일치. `nickname` 불변 |
@@ -502,13 +614,14 @@ SMS 제공자 호출 실패는 이 엔드포인트의 오류가 아니다. 행�
 {
   "id": 733,
   "nickname": "박판매",
-  "trustScore": 4.00,
+  "reviewScore": 4.00,
+  "encoreVibeScore": 62,
   "sellerStatus": "TEMPORARILY_SUSPENDED",
   "sellerCancelledOrderCount": 2
 }
 ```
 
-- 리뷰가 없는 판매자는 `"trustScore": null`이다(`ACC-REV-006`).
+- 리뷰가 없는 판매자는 `"reviewScore": null`이다(`ACC-REV-006`).
 - `sellSuspendedUntil`·이메일·휴대전화번호는 **이 응답에 없다**(`ACC-PROF-004`). 계좌·결제수단·주문 내역·위반 기록도 없다.
 
 상태·`version` 선행조건: 없음(조회).
@@ -547,7 +660,8 @@ SMS 제공자 호출 실패는 이 엔드포인트의 오류가 아니다. 행�
   "email": "seller07@example.com",
   "phoneNumber": "01098765432",
   "phoneVerified": true,
-  "trustScore": 4.00,
+  "reviewScore": 4.00,
+  "encoreVibeScore": 62,
   "sellerStatus": "TEMPORARILY_SUSPENDED",
   "sellSuspendedUntil": "2026-09-03T18:00:00+09:00",
   "sellerCancelledOrderCount": 2,
@@ -562,7 +676,7 @@ SMS 제공자 호출 실패는 이 엔드포인트의 오류가 아니다. 행�
 
 멱등성: 해당 없음(조회).
 
-부수 효과: 없다. 관리자 조회도 어떤 상태도 바꾸지 않으며, 특히 `seller_status`·`sell_suspended_until`·`trust_score`를 쓰지 않는다(`ACC-PROF-003`, `ACC-SANCT-001`).
+부수 효과: 없다. 관리자 조회도 어떤 상태도 바꾸지 않으며, 특히 `seller_status`·`sell_suspended_until`·`review_score`를 쓰지 않는다(`ACC-PROF-003`, `ACC-SANCT-001`).
 
 오류
 
@@ -581,7 +695,7 @@ SMS 제공자 호출 실패는 이 엔드포인트의 오류가 아니다. 행�
 
 ### POST /api/orders/{orderId}/reviews
 
-구매확정된 주문 하나에 대해 리뷰 1건을 작성하고, 같은 트랜잭션에서 판매자 `trust_score`를 재계산한다.
+구매확정된 주문 하나에 대해 리뷰 1건을 작성하고, 같은 트랜잭션에서 판매자 `review_score`를 재계산하고 `encore_vibe_score`를 증분한다.
 
 - **목적**: 주문당 1건의 판매자 평가.
 - **액터**: `USER`(그 주문의 구매자).
@@ -614,15 +728,16 @@ SMS 제공자 호출 실패는 이 엔드포인트의 오류가 아니다. 행�
   "score": 5,
   "comment": "좌석 정보가 정확했고 발송도 빨랐습니다.",
   "createdAt": "2026-08-27T18:20:05+09:00",
-  "sellerTrustScore": 4.20
+  "sellerReviewScore": 4.20,
+  "sellerEncoreVibeScore": 65
 }
 ```
 
-`sellerTrustScore`는 이 리뷰를 반영한 재계산 결과이며 `user.trust_score`의 값이다. `reviewerId`는 응답에 넣지 않고 `reviewerNickname`만 노출한다(공개 표현의 식별 값은 닉네임이다).
+`sellerReviewScore`는 이 리뷰를 반영한 재계산 결과이며 `user.review_score`의 값이다. `sellerEncoreVibeScore`는 이 리뷰의 점수(5점 → `+5`)만큼 증분된 이후 값이며 `user.encore_vibe_score`의 값이다(`ACC-VIBE-001`). `reviewerId`는 응답에 넣지 않고 `reviewerNickname`만 노출한다(공개 표현의 식별 값은 닉네임이다).
 
 상태 선행조건
 
-- 주문이 `CONFIRMED`여야 한다. `PAID`·`TICKET_SENT`·`DISPUTED`·`REFUND_PENDING`·`CANCELLED`·`REFUNDED`는 409 `ORDER_NOT_REVIEWABLE`이고 `review` 미생성, `trust_score` 불변이다(`ACC-REV-002`).
+- 주문이 `CONFIRMED`여야 한다. `PAID`·`TICKET_SENT`·`DISPUTED`·`REFUND_PENDING`·`CANCELLED`·`REFUNDED`는 409 `ORDER_NOT_REVIEWABLE`이고 `review` 미생성, `review_score` 불변이다(`ACC-REV-002`).
 - 구매확정과 자동확정 모두 `CONFIRMED`이므로 두 경로 다 리뷰 대상이다.
 - 분쟁이 `SELLER_WON`(환불 거절)으로 끝나 주문이 `CONFIRMED`가 된 경우도 리뷰 대상이다. **심사 결과는 리뷰 작성 권한을 제한하지 않는다**(`ACC-REV-002`).
 - 그 주문에 이미 리뷰가 있으면 409 `REVIEW_ALREADY_EXISTS`다(`ux_review_order`, `ACC-REV-001`).
@@ -632,11 +747,12 @@ SMS 제공자 호출 실패는 이 엔드포인트의 오류가 아니다. 행�
 부수 효과
 
 1. 한 트랜잭션에서 `review`(`order_id`, `reviewer_id = 구매자`, `seller_id = 판매자`, `score`, `comment`)를 커밋한다.
-2. **같은 트랜잭션에서** 그 판매자가 받은 전체 리뷰 점수의 평균을 다시 계산해 `user.trust_score`에 기록한다. 증분 갱신이 아니라 전체 평균 재계산이다(`ACC-REV-005`). 롤백되면 `review`와 `trust_score`가 함께 롤백된다.
-3. `user.version`은 증가하지 않는다. `trust_score`는 사용자 변경 대상이 아니며 닉네임 동시성과 경쟁하지 않는다.
-4. `seller_status`·`sell_suspended_until`을 건드리지 않고 알림도 만들지 않는다. 외부 호출이 없다.
+2. **같은 트랜잭션에서** 그 판매자가 받은 전체 리뷰 점수의 평균을 다시 계산해 `user.review_score`에 기록한다. 증분 갱신이 아니라 전체 평균 재계산이다(`ACC-REV-005`). 롤백되면 `review`와 `review_score`가 함께 롤백된다.
+3. **같은 트랜잭션에서** `user.encore_vibe_score`를 이번 리뷰의 점수에 대응하는 고정 가감치(1점 −5, 2점 −3, 3점 0, 4점 +3, 5점 +5)만큼 증분하고 0~100으로 클램프한다(`ACC-VIBE-001`). `review_score`와 달리 전체 재계산이 아니라 이번 리뷰 하나의 델타만 반영한다. 롤백되면 이 증분도 함께 롤백된다.
+4. `user.version`은 증가하지 않는다. `review_score`·`encore_vibe_score` 모두 사용자 변경 대상이 아니며 닉네임 동시성과 경쟁하지 않는다.
+5. `seller_status`·`sell_suspended_until`을 건드리지 않고 알림도 만들지 않는다. 외부 호출이 없다.
 
-**수정·삭제 엔드포인트는 존재하지 않는다.** `PATCH`/`DELETE /api/orders/{orderId}/reviews`와 `/api/reviews/{reviewId}`에 대한 어떤 요청도 404이며 리뷰 내용과 `trust_score`는 불변이다(`ACC-REV-004`).
+**수정·삭제 엔드포인트는 존재하지 않는다.** `PATCH`/`DELETE /api/orders/{orderId}/reviews`와 `/api/reviews/{reviewId}`에 대한 어떤 요청도 404이며 리뷰 내용과 `review_score`는 불변이다(`ACC-REV-004`).
 
 오류
 
@@ -651,13 +767,13 @@ SMS 제공자 호출 실패는 이 엔드포인트의 오류가 아니다. 행�
 | `VALIDATION_FAILED` | 422 | `score`가 1–5 정수가 아님, `comment` 길이 초과 |
 | `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
 
-- **요구사항**: ACC-REV-001, ACC-REV-002, ACC-REV-003, ACC-REV-004, ACC-REV-005, ACC-PROF-003
+- **요구사항**: ACC-REV-001, ACC-REV-002, ACC-REV-003, ACC-REV-004, ACC-REV-005, ACC-PROF-003, ACC-VIBE-001
 
 ### GET /api/users/{userId}/reviews
 
 한 판매자가 받은 리뷰를 최신순으로 조회한다. **인증이 필요하지 않다.**
 
-- **목적**: 공개 프로필의 `trustScore` 하나만으로는 판단할 수 없는 근거(점수 분포와 코멘트)를 읽는 경로.
+- **목적**: 공개 프로필의 `reviewScore` 하나만으로는 판단할 수 없는 근거(점수 분포와 코멘트)를 읽는 경로.
 - **액터**: 누구나(비로그인 방문자 포함). `GET /api/users/{userId}`와 같은 공개 읽기 경계다(`ACC-AUTH-004`, `ACC-PROF-004`).
 - **소유 조건**: 없다.
 - **헤더**: 없음.
@@ -687,13 +803,13 @@ SMS 제공자 호출 실패는 이 엔드포인트의 오류가 아니다. 행�
   ],
   "nextCursor": null,
   "hasNext": false,
-  "trustScore": 4.00,
+  "reviewScore": 4.00,
   "reviewCount": 2
 }
 ```
 
 - `orderId`와 `reviewerId`는 공개 응답에 넣지 않는다. 누가 무엇을 언제 샀는지가 공개되면 안 되기 때문이다.
-- 리뷰가 0건이면 `items`는 빈 배열, `trustScore`는 `null`, `reviewCount`는 0이다(`ACC-REV-006`).
+- 리뷰가 0건이면 `items`는 빈 배열, `reviewScore`는 `null`, `reviewCount`는 0이다(`ACC-REV-006`).
 
 상태·`version` 선행조건: 없음(조회).
 
@@ -895,16 +1011,16 @@ SMS 제공자 호출 실패는 이 엔드포인트의 오류가 아니다. 행�
 
 ---
 
-## 8. 연결 계좌 읽기 API와 기존 엔드포인트에 부가되는 ACC 규칙
+## 8. 연결 계좌·포인트 읽기 API와 기존 엔드포인트에 부가되는 ACC 규칙
 
-계좌 연결(`POST /api/linked-accounts`)과 1원 인증코드 검증(`POST /api/linked-accounts/{linkedAccountId}/verify`)은 **자동구매 API 문서 §2가 정본이며 이 문서가 다시 정의하지 않는다.** 이 절은 그 두 엔드포인트가 다루지 않는 **읽기 표면** 하나를 정의하고, `ACC-BANK-*`가 그 두 엔드포인트의 동작에 부가하는 규칙을 명시한다.
+계좌 연결(`POST /api/linked-accounts`)과 1원 인증코드 검증(`POST /api/linked-accounts/{linkedAccountId}/verify`)은 **자동구매 API 문서 §2가 정본이며 이 문서가 다시 정의하지 않는다.** 포인트 적립·사용·복원(취소 페널티, 구매 결제 차감)은 **`escrow-order-requirements.md`의 `ESCROW-PT-*`와 `trade-api.md`의 해당 엔드포인트가 정본이며 이 문서가 다시 정의하지 않는다.** 이 절은 그 엔드포인트들이 다루지 않는 **읽기 표면** 둘(계좌 연결 상태, 포인트 내역)을 정의하고, `ACC-BANK-*`가 계좌 연결 두 엔드포인트의 동작에 부가하는 규칙을 명시한다.
 
 ### GET /api/linked-accounts
 
 본인 계좌 연결 상태를 조회한다.
 
 - **목적**: 인증 완료 계좌와 인증 진행 중 계좌를 한 번에 확인.
-- **액터**: `USER`(본인). 판매자 정산 수취와 구매자 환불 수취가 같은 계좌 하나이므로 역할을 구분하지 않는다(`ACC-BANK-001`).
+- **액터**: `USER`(본인). 판매자 정산 수취 전용이다 — 환불은 카드 결제 취소로 처리하므로 구매자는 계좌를 연결할 필요가 없다(`ACC-BANK-001`, 2026-09-01 개정).
 - **소유 조건**: `linked_account.user_id = :authUserId`인 행만 반환한다. 타인의 계좌를 지정하는 파라미터는 없다.
 - **헤더**: `Authorization` 필수.
 - **쿼리**: 없다. **커서 페이지네이션을 쓰지 않는다** — 인증 완료 계좌는 사용자당 최대 1건이고 인증 대기 계좌도 최신 1건만 의미가 있으므로 목록이 아니라 고정 스키마 객체로 응답한다.
@@ -920,7 +1036,7 @@ SMS 제공자 호출 실패는 이 엔드포인트의 오류가 아니다. 행�
     "holderName": "김구매",
     "verified": true,
     "verifiedAt": "2026-08-26T18:03:11+09:00",
-    "purpose": ["SETTLEMENT", "REFUND"]
+    "purpose": ["SETTLEMENT"]
   },
   "pending": {
     "id": 15,
@@ -929,14 +1045,14 @@ SMS 제공자 호출 실패는 이 엔드포인트의 오류가 아니다. 행�
     "holderName": "김구매",
     "verified": false,
     "verifiedAt": null,
-    "purpose": ["SETTLEMENT", "REFUND"]
+    "purpose": ["SETTLEMENT"]
   }
 }
 ```
 
 - 각 객체의 필드 집합은 자동구매 API 문서 §2의 `linked_account` 표현과 정확히 같다. 필드를 더하지 않는다.
 - 인증 완료 계좌가 없으면 `"verified": null`이다. 인증 진행 중 계좌가 없으면 `"pending": null`이다.
-- `verified`와 `pending`이 동시에 non-null인 상태가 **계좌 교체 진행 중**이다(`ACC-BANK-004`). 이때도 정산·환불의 수취 계좌는 여전히 `verified` 쪽이다.
+- `verified`와 `pending`이 동시에 non-null인 상태가 **계좌 교체 진행 중**이다(`ACC-BANK-004`). 이때도 정산 수취 계좌는 여전히 `verified` 쪽이다. 환불은 이 계좌와 무관하다(카드 결제 취소, `AP-PAY-011`).
 - 계좌번호 원문, `authText`, `authCode`, 기관 인증정보, 제공자 원문 payload는 이 응답에 없다.
 
 상태·`version` 선행조건: 없음(조회). `linked_account`는 `version`을 두지 않는다.
@@ -952,19 +1068,75 @@ SMS 제공자 호출 실패는 이 엔드포인트의 오류가 아니다. 행�
 | `UNAUTHENTICATED` | 401 | 토큰 없음·만료 |
 | `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
 
-계좌가 하나도 없는 회원도 404가 아니라 `{"verified": null, "pending": null}`과 함께 200이다. 계좌 미연결은 정상 상태이며 매물 등록과 구매를 막지 않는다(`ACC-BANK-005`).
+계좌가 하나도 없는 회원도 404가 아니라 `{"verified": null, "pending": null}`과 함께 200이다. 계좌 미연결은 구매자에게는 아무 영향이 없지만, 판매자는 인증 완료 계좌 없이는 매물을 등록할 수 없다(`ACC-BANK-005`, `listing-api.md`의 `LIST-REG-007`이 시행 지점).
 
 - **요구사항**: ACC-BANK-001, ACC-BANK-004, ACC-BANK-005
+
+### GET /api/users/me/points
+
+본인 포인트 내역(원장)을 커서 기반으로 조회한다(2026-09-01 신설).
+
+- **목적**: `point_transaction` 원장 조회. 잔액 자체는 `GET /api/users/me`의 `pointBalance`가 이미 준다.
+- **액터**: `USER`(본인).
+- **소유 조건**: `point_transaction.user_id = :authUserId`인 행만 반환한다.
+- **헤더**: `Authorization` 필수.
+- **쿼리**: `cursor`(선택), `limit`(기본 20, 최대 100).
+
+응답 `200 OK`
+
+```json
+{
+  "items": [
+    {
+      "id": 401,
+      "amount": 21300,
+      "reason": "PENALTY_COMPENSATION",
+      "refId": 88,
+      "createdAt": "2026-08-30T11:02:03+09:00"
+    },
+    {
+      "id": 388,
+      "amount": -5000,
+      "reason": "PURCHASE_REDEMPTION",
+      "refId": 9101,
+      "createdAt": "2026-08-27T19:40:11+09:00"
+    }
+  ],
+  "nextCursor": null,
+  "hasNext": false
+}
+```
+
+- 정렬은 `created_at` 내림차순, 최신 내역부터다.
+- `reason`은 `PENALTY_COMPENSATION`(취소 페널티 보상, `ESCROW-PT-003`)·`PURCHASE_REDEMPTION`(구매 시 사용)·`REDEMPTION_REVERSED`(환불로 사용분 복원, 둘 다 `ESCROW-PT-005`) 셋뿐이다.
+- `refId`는 `reason`에 따라 `cancellation_penalty.id` 또는 `` `order`.id ``를 가리키는 논리 참조다. 어느 리소스를 가리키는지는 `reason`으로 판정한다 — 별도 타입 필드를 두지 않는다.
+- 원장 행은 수정·삭제되지 않는다. 이 API는 조회 전용이며 원장에 쓰기를 하는 경로가 아니다.
+
+상태·`version` 선행조건: 없음(조회). `point_transaction`은 `version`을 두지 않는다.
+
+멱등성: 해당 없음(조회).
+
+부수 효과: 없다.
+
+오류
+
+| `code` | HTTP | 발생 조건 |
+|---|---|---|
+| `MALFORMED_REQUEST` | 400 | `cursor` 해석 실패 |
+| `UNAUTHENTICATED` | 401 | 토큰 없음·만료 |
+| `VALIDATION_FAILED` | 422 | `limit > 100` 또는 정수가 아님 |
+
+- **요구사항**: ESCROW-PT-003, ESCROW-PT-005
 
 ### 8.1 기존 두 엔드포인트에 부가되는 규칙 (새 엔드포인트 없음)
 
 | 규칙 | 적용 대상 | 내용 |
 |---|---|---|
-| `ACC-BANK-001` | `POST /api/linked-accounts/{linkedAccountId}/verify` | 인증 완료 계좌는 사용자당 **정확히 1건**이다. 판매자 정산과 구매자 환불이 같은 계좌를 쓰며 역할별로 나누지 않는다. 여러 계좌 중 하나를 고르는 기능은 존재하지 않으므로 그런 선택 파라미터·엔드포인트 호출은 404다 |
+| `ACC-BANK-001` | `POST /api/linked-accounts/{linkedAccountId}/verify` | 인증 완료 계좌는 사용자당 **정확히 1건**이다. 판매자 정산 수취 전용이며(구매자 환불은 카드 취소라 이 계좌를 쓰지 않는다), 여러 계좌 중 하나를 고르는 기능은 존재하지 않으므로 그런 선택 파라미터·엔드포인트 호출은 404다 |
 | `ACC-BANK-002` | 두 엔드포인트 모두 | 인증은 1원 송금 적요의 **4자리 코드**를 사용자가 되돌려 제출해 성공한 경우에만 `verified_at`을 기록한다. `holder_name`은 금융망 응답값을 저장하며 사용자 지정값은 반영하지 않는다 |
 | `ACC-BANK-003` | `POST /api/linked-accounts/{linkedAccountId}/verify` | 인증코드는 발급 후 **10분**에 만료하고(409 `ACCOUNT_AUTH_EXPIRED`) **5회 실패 후 폐기**된다(429 `RATE_LIMITED` 이후 재제출은 409 `ACCOUNT_AUTH_NOT_ISSUED`로 귀결되며 사용자는 계좌 연결부터 다시 시작한다). **폐기·만료는 이전에 인증된 계좌에 아무 영향을 주지 않는다** |
-| `ACC-BANK-004` | `POST /api/linked-accounts/{linkedAccountId}/verify` | 새 계좌의 검증이 **성공하는 그 트랜잭션에서만** 이전 인증 계좌의 `verified_at`을 `NULL`로 되돌려 인증 완료 계좌를 1건으로 유지한다. 교체를 시작했다는 이유만으로 기존 인증을 비우지 않는다 — 비우면 교체 도중 발생한 정산·환불이 사용자가 아무것도 하지 않았는데 멈춘다 |
-| `ACC-BANK-005` | 매물 등록·구매 경로 전체 | 계좌 연결은 매물 등록의 전제도 구매의 전제도 아니다. 인증 계좌가 없으면 `settlement`는 `AP-ORDER-004`에 따라, `refund`는 `AP-ORDER-007`에 따라 `REQUESTED`로 보류될 뿐이며, 보류 해소 경로는 위 verify 엔드포인트다. **계좌 미연결을 이유로 등록·구매를 거부하는 오류코드는 이 API에 존재하지 않는다** |
+| `ACC-BANK-004` | `POST /api/linked-accounts/{linkedAccountId}/verify` | 새 계좌의 검증이 **성공하는 그 트랜잭션에서만** 이전 인증 계좌의 `verified_at`을 `NULL`로 되돌려 인증 완료 계좌를 1건으로 유지한다. 교체를 시작했다는 이유만으로 기존 인증을 비우지 않는다 — 비우면 교체 도중 발생한 정산이 사용자가 아무것도 하지 않았는데 멈춘다 |
+| `ACC-BANK-005` | `POST /api/listings`(`listing-api.md`), 구매 경로 전체 | 매물 등록은 판매자에게 인증 완료 계좌가 있어야 가능하다 — 없으면 `listing-api.md`가 409 `LINKED_ACCOUNT_NOT_VERIFIED`로 거부한다(`LIST-REG-007`, 2026-09-01 개정). 등록이 성공했다면 그 이후 계좌가 0건이 되는 순간이 없으므로(`ACC-BANK-004`), 구매확정 시점의 정산은 계좌가 없어 보류되는 경우가 생기지 않는다. **`refund`(환불)는 카드 결제 취소라 계좌 연결과 무관하게 항상 즉시 실행된다**(`AP-ORDER-007`). 구매(수동구매·가격제안 결제·자동구매)는 구매자·판매자 어느 쪽에도 계좌를 요구하지 않는다 |
 
 ---
 
@@ -972,7 +1144,7 @@ SMS 제공자 호출 실패는 이 엔드포인트의 오류가 아니다. 행�
 
 요구사항 문서에 엔드포인트로 명시되지 않았으나 이 문서가 정의한 두 가지와 그 근거다.
 
-- **D1. `GET /api/users/{userId}/reviews`.** `ACC-REV-003`이 코멘트를 저장하도록 정했지만 그것을 읽는 경로가 요구사항에 없다. 읽는 경로가 없으면 저장된 코멘트가 죽은 데이터가 되고, 구매자는 `trustScore` 숫자 하나로만 판매자를 판단하게 된다. 공개 프로필과 같은 공개 읽기 경계(`ACC-PROF-004`)에 두고, 주문 식별자와 리뷰어 식별자는 노출하지 않아 공개 범위를 프로필과 동일하게 유지했다.
+- **D1. `GET /api/users/{userId}/reviews`.** `ACC-REV-003`이 코멘트를 저장하도록 정했지만 그것을 읽는 경로가 요구사항에 없다. 읽는 경로가 없으면 저장된 코멘트가 죽은 데이터가 되고, 구매자는 `reviewScore` 숫자 하나로만 판매자를 판단하게 된다. 공개 프로필과 같은 공개 읽기 경계(`ACC-PROF-004`)에 두고, 주문 식별자와 리뷰어 식별자는 노출하지 않아 공개 범위를 프로필과 동일하게 유지했다.
 - **D2. `GET /api/users/{userId}/violations`.** `ACC-SANCT-005`는 위반 기록이 **본인과 `ADMIN`에게만** 조회된다고 규정하지만, `ACC-PROF-004`는 위반 기록을 **어느 프로필 응답에도 넣지 않는다**고 규정한다. 두 규칙을 동시에 만족시키는 방법은 프로필과 분리된 전용 조회 경로뿐이다. 본인용과 관리자용을 두 경로로 나누지 않고 하나로 둔 것은, 반환 필드가 완전히 같고 접근 판정이 `본인 또는 ADMIN` 한 줄이기 때문이다.
 
 이 두 경우를 제외하면 이 문서의 모든 엔드포인트는 §10의 표에서 하나 이상의 `ACC-*` ID에 직접 대응한다.
@@ -986,21 +1158,24 @@ SMS 제공자 호출 실패는 이 엔드포인트의 오류가 아니다. 행�
 | 엔드포인트 | 요구사항 |
 |---|---|
 | `POST /api/auth/signup` | ACC-AUTH-001, ACC-AUTH-002, ACC-PROF-001 |
-| `POST /api/auth/login` | ACC-AUTH-002, ACC-AUTH-003, ACC-AUTH-004, ACC-AUTH-005 |
+| `POST /api/auth/login` | ACC-AUTH-002, ACC-AUTH-003, ACC-AUTH-004, ACC-AUTH-005, ACC-AUTH-006 |
+| `POST /api/auth/refresh` | ACC-AUTH-005, ACC-AUTH-006 |
+| `POST /api/auth/logout` | ACC-AUTH-005, ACC-AUTH-007 |
 | `POST /api/phone-verifications` | ACC-PHONE-001, ACC-PHONE-002, ACC-PHONE-003 |
 | `POST /api/phone-verifications/{phoneVerificationId}/verify` | ACC-PHONE-001, ACC-PHONE-002, ACC-PHONE-003, ACC-PHONE-004 |
-| `GET /api/users/me` | ACC-PROF-001, ACC-PROF-004, ACC-PROF-005, ACC-REV-006, ACC-SANCT-001, ACC-SANCT-004 |
+| `GET /api/users/me` | ACC-PROF-001, ACC-PROF-004, ACC-PROF-005, ACC-REV-006, ACC-VIBE-001, ACC-SANCT-001, ACC-SANCT-004 |
 | `PATCH /api/users/me` | ACC-PROF-002, ACC-PROF-003 |
-| `GET /api/users/{userId}` | ACC-AUTH-004, ACC-PROF-004, ACC-PROF-005, ACC-REV-006 |
-| `GET /api/admin/users/{userId}` | ACC-AUTH-004, ACC-PROF-004 |
-| `POST /api/orders/{orderId}/reviews` | ACC-REV-001, ACC-REV-002, ACC-REV-003, ACC-REV-004, ACC-REV-005, ACC-PROF-003 |
+| `GET /api/users/{userId}` | ACC-AUTH-004, ACC-PROF-004, ACC-PROF-005, ACC-REV-006, ACC-VIBE-001 |
+| `GET /api/admin/users/{userId}` | ACC-AUTH-004, ACC-PROF-004, ACC-VIBE-001 |
+| `POST /api/orders/{orderId}/reviews` | ACC-REV-001, ACC-REV-002, ACC-REV-003, ACC-REV-004, ACC-REV-005, ACC-PROF-003, ACC-VIBE-001 |
 | `GET /api/users/{userId}/reviews` | ACC-REV-003, ACC-REV-006, ACC-PROF-004 (추가 결정 D1) |
 | `GET /api/users/{userId}/violations` | ACC-SANCT-001, ACC-SANCT-005 (추가 결정 D2) |
 | `GET /api/notifications` | ACC-NOTIF-001 |
 | `POST /api/notifications/{notificationId}/read` | ACC-NOTIF-001 |
 | `GET /api/linked-accounts` | ACC-BANK-001, ACC-BANK-004, ACC-BANK-005 |
+| `GET /api/users/me/points` | ESCROW-PT-003, ESCROW-PT-005(`escrow-order-requirements.md` 정본) |
 
-### 10.2 요구사항 → 구현 지점 (32개 전수)
+### 10.2 요구사항 → 구현 지점 (35개 전수)
 
 | ID | 구현 지점 |
 |---|---|
@@ -1008,7 +1183,9 @@ SMS 제공자 호출 실패는 이 엔드포인트의 오류가 아니다. 행�
 | ACC-AUTH-002 | `POST /api/auth/signup`(`password_hash`만 저장), `POST /api/auth/login`, §1.6(어떤 프로필 응답에도 비밀번호 없음) |
 | ACC-AUTH-003 | `POST /api/auth/login` — 단일 401 `AUTHENTICATION_FAILED`, 동일 비용 더미 연산 |
 | ACC-AUTH-004 | §1.3 전역 인증 규율, `GET /api/users/{userId}`(공개 읽기 제외), `GET /api/admin/users/{userId}`(403 역할 불일치), 권한 승격 엔드포인트 부재(404) |
-| ACC-AUTH-005 | §1.4, `POST /api/auth/login`의 `expiresAt` = 발급 + 24시간. 리프레시·세션 목록·강제 폐기 엔드포인트 부재(404) |
+| ACC-AUTH-005 | §1.4, `POST /api/auth/login`·`POST /api/auth/refresh`의 `expiresAt` = 발급 + 24시간. 액세스 토큰 개별 폐기 경로 부재(404), `POST /api/auth/logout`이 액세스 토큰을 무효화하지 않음 |
+| ACC-AUTH-006 | `POST /api/auth/login`(세션 생성), `POST /api/auth/refresh`(회전, 404/409) |
+| ACC-AUTH-007 | `POST /api/auth/logout`(세션 폐기, 자연 멱등) |
 | ACC-PHONE-001 | `POST /api/phone-verifications`(커밋 후 트랜잭션 밖 SMS 1회), `POST .../verify`(성공 시에만 `phone_verified_at` 기록) |
 | ACC-PHONE-002 | `phone_verification`(§1.7) — 6자리, `expires_at = now + 3분`, `attempt_count` 5회 후 `consumed_at` 폐기. 409 `PHONE_CODE_EXPIRED`·`PHONE_CODE_DISCARDED` |
 | ACC-PHONE-003 | `POST /api/phone-verifications`의 409 `PHONE_NUMBER_TAKEN`, `POST .../verify` 부수효과 3(교체는 성공 커밋 시점에만 성립) |
@@ -1017,11 +1194,11 @@ SMS 제공자 호출 실패는 이 엔드포인트의 오류가 아니다. 행�
 | ACC-BANK-002 | §8.1 — 정본은 `POST /api/linked-accounts/{linkedAccountId}/verify` |
 | ACC-BANK-003 | §8.1 — 10분 만료, 5회 실패 후 폐기, 기존 인증 계좌 불변 |
 | ACC-BANK-004 | §8.1, `GET /api/linked-accounts`의 `verified` + `pending` 동시 노출 |
-| ACC-BANK-005 | §8.1, `GET /api/linked-accounts`가 계좌 0건에도 200. 보류는 `AP-ORDER-004`·`AP-ORDER-007` |
+| ACC-BANK-005 | §8.1, `GET /api/linked-accounts`가 계좌 0건에도 200(구매자에겐 문제 없음). 등록 시행 지점은 `listing-api.md`의 `LIST-REG-007` |
 | ACC-NOTIF-001 | `GET /api/notifications`(최신순, `unreadCount`, 본인 한정), `POST /api/notifications/{notificationId}/read`(첫 시각 보존, 타인 403). 삭제·읽음 취소 부재(404) |
 | ACC-PROF-001 | `POST /api/auth/signup` 부수효과 1, `GET /api/users/me` |
 | ACC-PROF-002 | `PATCH /api/users/me` — `version` 필수, 409 `VERSION_CONFLICT`·`NICKNAME_DUPLICATE`, 타인 변경 경로 부재 |
-| ACC-PROF-003 | `PATCH /api/users/me`(스키마에 `trustScore` 없음 → 400), `POST /api/orders/{orderId}/reviews`(유일한 쓰기 경로는 리뷰 평균 재계산) |
+| ACC-PROF-003 | `PATCH /api/users/me`(스키마에 `reviewScore` 없음 → 400), `POST /api/orders/{orderId}/reviews`(유일한 쓰기 경로는 리뷰 평균 재계산) |
 | ACC-PROF-004 | §1.6 두 표현, `GET /api/users/me` / `GET /api/users/{userId}` / `GET /api/admin/users/{userId}` |
 | ACC-PROF-005 | §1.6 `sellerCancelledOrderCount`(`CANCELLED` 주문 집계, 별도 컬럼 없음) |
 | ACC-REV-001 | `POST /api/orders/{orderId}/reviews` — 구매자만(403), `ux_review_order`로 주문당 1건(409) |
@@ -1029,7 +1206,8 @@ SMS 제공자 호출 실패는 이 엔드포인트의 오류가 아니다. 행�
 | ACC-REV-003 | 같은 엔드포인트 — `score` 1–5 정수(422), `comment` 선택 |
 | ACC-REV-004 | 같은 엔드포인트의 "수정·삭제 엔드포인트는 존재하지 않는다"(404) |
 | ACC-REV-005 | 같은 엔드포인트 부수효과 2 — 같은 트랜잭션에서 전체 평균 재계산 |
-| ACC-REV-006 | §1.6 `trustScore = null`, `GET /api/users/{userId}/reviews`의 0건 응답. 비교 규칙은 `AP-MATCH-005`·`AP-MATCH-006`이 정본 |
+| ACC-REV-006 | §1.6 `reviewScore = null`, `GET /api/users/{userId}/reviews`의 0건 응답. 비교 규칙은 `AP-MATCH-005`·`AP-MATCH-006`이 정본 |
+| ACC-VIBE-001 | §1.6 `encoreVibeScore`(baseline 50, null 없음), `POST /api/orders/{orderId}/reviews` 부수효과 3(점수별 고정 가감치 증분, 0~100 클램프) |
 | ACC-SANCT-001 | §1.5 응답 형태, §1.6, `GET /api/users/{userId}/violations`. `sell_suspended_until`을 직접 쓰는 엔드포인트 부재(404) |
 | ACC-SANCT-002 | §1.4 — 이 문서의 어떤 엔드포인트도 `seller_status`를 검사하지 않는다 |
 | ACC-SANCT-003 | §1.5 — 거부 응답 본문에 `sellerStatus`와 `sellSuspendedUntil` 동봉, 상태 변경 0건 |

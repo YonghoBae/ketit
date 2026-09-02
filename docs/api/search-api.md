@@ -81,11 +81,13 @@ POST /api/search/chat             검색 전용 챗봇 질의
 - 정렬 키는 **유효단가**다.
   - `listing.type = 'NORMAL'`이면 `listing.price`.
   - `listing.type = 'DUTCH'`이면 `LIST-DUTCH-001`의 계산식을 SQL 표현식으로 평가한 값이다. 계산에 쓰는 파라미터는 `listing_dutch.start_price`·`floor_price`·`step_amount`·`step_interval_min`·`started_at`이며, 계산 결과를 DB에 쓰지 않으므로 정렬은 항상 **쿼리 실행 시각** 기준이다(`LIST-DUTCH-003`).
-- 동점은 `listing.id ASC`로 결정한다. 따라서 전체 정렬은 `유효단가 ASC, listing.id ASC`다.
+- 유효단가가 완전히 같은 매물끼리는 매물 판매자의 `user.review_score DESC`로 순서를 정한다(`review_score`가 `NULL`인 판매자는 가장 낮은 값 취급해 맨 뒤로 간다). 그마저 같으면 `listing.id ASC`다. 따라서 전체 정렬은 `유효단가 ASC, review_score DESC, listing.id ASC`다(2026-09-01 개정, `SRCH-FLT-002`).
+  - 이건 순수 타이브레이크다. `review_score`를 가격과 합쳐 하나의 점수로 만들지 않으며, 가격 순서 자체는 이 규칙으로 절대 바뀌지 않는다. 정렬 선택지가 늘어난 것도 아니다 — `sort` 파라미터는 여전히 `PRICE_ASC` 하나뿐이고, 그 정렬 하나의 동점 처리 방식만 3단으로 확장됐다.
+  - `review_score`는 `listing_dutch`의 유효단가처럼 조회 시점마다 재계산하는 값이 아니라 `user.review_score` 컬럼을 그대로 읽는다. 정렬에 추가되는 비용이 거의 없다.
 
 ### 2.3 커서 페이지네이션
 
-공유 계약대로 `cursor`(불투명 문자열, 생략 가능)와 `limit`(기본 20, 최대 100)을 받고 응답에 `items`·`nextCursor`·`hasNext`를 담는다. 다만 정렬 축이 `created_at`이 아니므로 **`nextCursor`는 마지막 항목의 `(유효단가, id)`를 인코딩한다.** 해석할 수 없는 커서는 `400 MALFORMED_REQUEST`, `limit > 100`이나 비정수는 `422 VALIDATION_FAILED`다.
+공유 계약대로 `cursor`(불투명 문자열, 생략 가능)와 `limit`(기본 20, 최대 100)을 받고 응답에 `items`·`nextCursor`·`hasNext`를 담는다. 다만 정렬 축이 `created_at`이 아니므로 **`nextCursor`는 마지막 항목의 `(유효단가, review_score, id)`를 인코딩한다.** 정렬이 3단이므로 커서도 그 세 값을 전부 실어야 다음 페이지가 같은 지점에서 정확히 이어진다. 해석할 수 없는 커서는 `400 MALFORMED_REQUEST`, `limit > 100`이나 비정수는 `422 VALIDATION_FAILED`다.
 
 DUTCH 매물의 유효단가는 페이지마다 다시 계산되므로, 페이지를 넘기는 동안 가격이 내려간 매물이 이미 지나온 위치로 이동해 다음 페이지에서 빠질 수 있다. 이는 계산 가격을 저장하지 않기로 한 `LIST-DUTCH-001`의 직접적 귀결이며, 커서를 보정하지 않는다.
 
@@ -667,7 +669,7 @@ Structured Outputs로 강제하는 스키마는 아래 열다섯 키로 **고정
 
 요구사항 문서가 항목만 정하고 값을 정하지 않은 것을 이 문서에서 확정한다.
 
-- **시간대 `time`의 값 집합과 경계.** `SRCH-FLT-001`은 "시간대를 별개 조건으로 AND 결합한다"까지만 정하고 구간을 정하지 않았으며, `SRCH-BOT-005`의 슬롯 스키마도 `time`을 값 없이 `null`로만 예시한다. 서버 조건과 모델 프롬프트가 같은 경계를 써야 하므로 세 값으로 고정한다 — `MORNING`은 `TIME(starts_at) < 12:00`, `AFTERNOON`은 `12:00 <= TIME(starts_at) < 18:00`, `EVENING`은 `18:00 <= TIME(starts_at)`이다. 판정 기준 시각대는 `Asia/Seoul`이다. `AC-SRCH-FLT-001`이 "9월 12일 19:00 회차만 저녁"으로 요구하는 결과와 일치한다.
+- **시간대 `time`의 값 집합과 경계.** `SRCH-FLT-001`은 "시간대를 별개 조건으로 AND 결합한다"까지만 정하고 구간은 정하지 않았다. `SRCH-BOT-005`의 슬롯 스키마도 `time`을 값 없이 `null`로만 예시한다. 서버 조건과 모델 프롬프트가 같은 경계를 써야 하므로, 이 문서가 세 값으로 고정한다. `MORNING`은 `TIME(starts_at) < 12:00`, `AFTERNOON`은 `12:00 <= TIME(starts_at) < 18:00`, `EVENING`은 `18:00 <= TIME(starts_at)`이다. 판정 기준 시각대는 `Asia/Seoul`이다. 이 경계는 `AC-SRCH-FLT-001`이 요구하는 결과("9월 12일 19:00 회차만 저녁")와 일치한다.
 - **경로 접두어 `/api/search/`.** 세 엔드포인트를 `/api/listings/**` 아래 두면 `listing-api.md`의 매물 CRUD 경로와 이름 공간이 섞인다. 검색은 `listing`을 읽기만 하는 별도 관심사이므로 접두어를 분리했다. 기존 26개 엔드포인트 및 `POST /api/listings/{listingId}/purchase`와 경로가 겹치지 않는다.
 - **챗봇만 인증을 요구한다.** 검색 두 개는 공유 계약이 명시한 공개 읽기 예외다. 챗봇은 요청 한 번이 외부 유료 모델 호출 한 번이므로, 익명 호출을 허용하면 비용이 사용자에 묶이지 않아 제한을 걸 대상이 없다. 인증을 요구하고 `429 RATE_LIMITED`로 사용자별 호출 제한을 건다. 챗봇이 반환하는 데이터 자체는 공개 검색 결과와 같으므로 이 인증은 노출 범위를 좁히지 않는다.
 - **챗봇 응답에 커서를 두지 않는다.** `SRCH-BOT-011`이 요청 간 상태 이월을 금지하므로, 챗봇 응답의 다음 페이지는 `interpretation.filters`를 그대로 실어 `GET /api/search/listings`로 이어 가는 것이 유일한 경로다. 챗봇에 커서를 두면 "이전 조건을 이어받는 요청"이 다시 생긴다.
