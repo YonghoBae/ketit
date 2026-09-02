@@ -16,9 +16,29 @@ public final class ExposedState {
     private ExposedState() {
     }
 
+    /** {@code settlement}·{@code refund}·{@code cancellation_penalty}의 노출 상태. */
     public static String of(String internalStatus) {
         return switch (internalStatus) {
             case "UNKNOWN" -> "AWAITING_RESULT";
+            case "REVIEW_REQUIRED" -> "UNDER_REVIEW";
+            default -> internalStatus;
+        };
+    }
+
+    /**
+     * {@code payment}만 매핑이 다르다(§1.13의 결제 상태 표).
+     *
+     * <p>{@code SUCCEEDED}가 {@code PAID}가 되고 {@code REQUESTED}까지 {@code AWAITING_RESULT}로
+     * 합쳐진다. 사용자에게 "요청됨"과 "결과 미확정"은 같은 상황이고, 둘 다 기다리는 것 말고
+     * 할 일이 없다.
+     *
+     * <p>{@code CANCELLED}는 "취소됨"이 아니라 {@code OFFSET_BY_REFUND}다 — 결제가 환불로
+     * 상쇄됐다는 뜻이지 사용자가 취소한 것이 아니다.
+     */
+    public static String ofPayment(String internalStatus) {
+        return switch (internalStatus) {
+            case "REQUESTED", "UNKNOWN" -> "AWAITING_RESULT";
+            case "SUCCEEDED" -> "PAID";
             case "REVIEW_REQUIRED" -> "UNDER_REVIEW";
             case "CANCELLED" -> "OFFSET_BY_REFUND";
             default -> internalStatus;
