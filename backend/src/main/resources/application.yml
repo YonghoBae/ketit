@@ -52,6 +52,18 @@ server:
     whitelabel:
       enabled: false
 
+springdoc:
+  api-docs:
+    enabled: ${SWAGGER_ENABLED:true}
+    path: /v3/api-docs
+  swagger-ui:
+    enabled: ${SWAGGER_ENABLED:true}
+    path: /swagger-ui.html
+    operations-sorter: method
+    tags-sorter: alpha
+    try-it-out-enabled: true
+    display-request-duration: true
+
 getit:
   cors:
     # 프론트엔드 오리진. 와일드카드를 쓰지 않는다 (인증이 Authorization 헤더로 이뤄지므로
