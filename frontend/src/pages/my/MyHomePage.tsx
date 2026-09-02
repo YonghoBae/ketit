@@ -114,7 +114,7 @@ export default function MyHomePage() {
             {/* 원본은 이 배지도 후기 화면 링크였지만 44px 타겟이 될 수 없어 표시로만 둔다.
                 후기 화면은 아래 `12개 보기`와 메뉴 두 줄로 여전히 닿는다. */}
             <span className="rounded-pill border border-green-line bg-green-soft px-2 py-0.5 text-xs font-bold text-green-deep">
-              신뢰점수 ★ {userProfile.trustScore}
+              리뷰 평점 ★ {userProfile.reviewScore}
             </span>
           </div>
           <p className="truncate text-xs text-ink-secondary">
@@ -185,7 +185,7 @@ export default function MyHomePage() {
         {escrowOrder && (
           <MenuItem
             icon={<ShieldIcon />}
-            label="GETIT 페이 보관 자산"
+            label="KETIT 페이 보관 자산"
             value={`${won(userProfile.payBalance)} (${userProfile.payAccountLabel})`}
             to={`/trade/${escrowOrder.id}`}
           />
@@ -200,8 +200,14 @@ export default function MyHomePage() {
 
       <MenuGroup title="신뢰 등급 및 거래 후기">
         <MenuItem
+          icon={<CheckCircleIcon />}
+          label="Encore Vibe"
+          value={`${userProfile.encoreVibeScore} / 100`}
+          to="/my/reviews"
+        />
+        <MenuItem
           icon={<UserIcon />}
-          label="GETIT 레벨"
+          label="KETIT 레벨"
           value={`${userProfile.level} · ${userProfile.levelTitle}`}
           to="/my/reviews"
         />
@@ -214,6 +220,12 @@ export default function MyHomePage() {
       </MenuGroup>
 
       <MenuGroup title="내 정보 & 설정">
+        <MenuItem
+          icon={<CheckCircleIcon />}
+          label="사용 가능 포인트"
+          value={won(userProfile.pointBalance)}
+          to="/my/payments"
+        />
         <MenuItem
           icon={<HomeIcon />}
           label="주소록 관리"

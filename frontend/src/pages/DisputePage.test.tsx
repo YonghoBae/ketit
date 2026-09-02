@@ -112,7 +112,7 @@ describe('DisputePage', () => {
     await user.click(screen.getByRole('radio', { name: '티켓 정보 불일치 또는 위조 티켓' }))
     await user.type(screen.getByRole('textbox'), '좌석이 달라요.')
     await user.click(submit())
-    expect(screen.getByText('3. GETIT 대금 보관 (에스크로)').closest('li')).toHaveTextContent(
+    expect(screen.getByText('3. KETIT 대금 보관 (에스크로)').closest('li')).toHaveTextContent(
       '보관 중',
     )
     expect(screen.getByText('4. 구매확정 → 판매자 정산 (CONFIRMED)').closest('li')).toHaveTextContent(

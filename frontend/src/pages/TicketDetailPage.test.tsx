@@ -177,7 +177,7 @@ describe('TicketDetailPage', () => {
     expect(
       screen.getByText('선택한 회차의 확정 캐스팅이며, 공연사 사정으로 변경될 수 있어요.'),
     ).toBeInTheDocument()
-    expect(screen.getByText('GETIT 에스크로 안전결제')).toBeInTheDocument()
+    expect(screen.getByText('KETIT 에스크로 안전결제')).toBeInTheDocument()
   })
 
   it('states the 정가 상한 and the 안전 거래 notes verbatim', () => {

@@ -45,7 +45,7 @@ export default function AgentMatchPage() {
     [
       '판매자 신뢰',
       seller
-        ? `${seller.verified ? '휴대전화 인증 · ' : ''}★ ${seller.trustScore}점 (${seller.tradeCount}건 거래)`
+        ? `${seller.verified ? '휴대전화 인증 · ' : ''}★ ${seller.reviewScore}점 (${seller.tradeCount}건 거래)`
         : '판매자 정보 없음',
     ],
     ['양도 방식', match.deliveryLabel],

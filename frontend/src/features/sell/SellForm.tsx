@@ -544,12 +544,16 @@ export default function SellForm({
 
       <div className="rounded-md bg-surface p-4 shadow-sm">
         <Line
-          label="GETIT 플랫폼 중개 수수료"
+          label="KETIT 플랫폼 중개 수수료"
           value={
             <span className="text-green-deep">{sellDutchDefaults.platformFeeLabel}</span>
           }
         />
         <Line label="정산계좌" value={settlementAccount.shortLabel} />
+        <p className="mt-2 text-xs leading-relaxed text-ink-secondary">
+          매물 등록에는 인증된 판매 정산계좌와 활성 결제 카드가 모두 필요해요. 등록 카드는
+          판매자 귀책 취소 시 주문 총액의 10% 페널티 청구에 사용됩니다.
+        </p>
         <Line label="결제수단 (구매자)" value={paymentMethodLabel} />
       </div>
 

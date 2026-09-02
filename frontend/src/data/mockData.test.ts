@@ -84,7 +84,7 @@ describe('agentFromDraft', () => {
         seatGrade: 'VIP석 / R석',
         requireAdjacent: true,
         maxPrice: 150000,
-        trustScore: '4.0점 이상',
+        reviewScore: '4.0점 이상',
         expiry: '회차 시작 3시간 전 자동 종료',
         payMode: 'AUTO_PAY',
       },
@@ -101,7 +101,7 @@ describe('agentFromDraft', () => {
     expect(agent.sessionLabel).toBe('8/25, 8/27')
     expect(agent.sessionLabel).toBe(initialAgents[0].sessionLabel)
     expect(agent.seatTypeLabel).toBe('지정석 (RESERVED) · 연석 보증')
-    expect(agent.trustScore).toBe('4.0점 이상')
+    expect(agent.reviewScore).toBe('4.0점 이상')
     expect(agent.expiry).toBe('회차 시작 3시간 전 자동 종료')
   })
 
@@ -114,7 +114,7 @@ describe('agentFromDraft', () => {
       seatGrade: '스탠딩',
       requireAdjacent: false,
       maxPrice: 130000,
-      trustScore: '무관',
+      reviewScore: '무관',
       expiry: '회차 당일 자동 종료',
       payMode: 'NOTIFY_ONLY',
     } satisfies AgentDraft
@@ -135,7 +135,7 @@ describe('agentFromDraft', () => {
         seatGrade: '스탠딩',
         requireAdjacent: false,
         maxPrice: 130000,
-        trustScore: '무관',
+        reviewScore: '무관',
         expiry: '회차 당일 자동 종료',
         payMode: 'NOTIFY_ONLY',
       },

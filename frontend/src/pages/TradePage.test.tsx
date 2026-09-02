@@ -72,7 +72,7 @@ describe('TradePage', () => {
 
   it('shows the escrow hero and the 양도 진행 timeline alongside the order-status one', () => {
     renderAt('/trade/order-1')
-    expect(screen.getByText('GETIT 에스크로 주문')).toBeInTheDocument()
+    expect(screen.getByText('KETIT 에스크로 주문')).toBeInTheDocument()
     expect(screen.getByText('구매대금을 안전하게 보관 중이에요')).toBeInTheDocument()
     // 히어로 금액 = 판매자 정산 예정액 = 헤더 합계
     expect(screen.getByRole('heading', { name: '양도 진행' })).toBeInTheDocument()
@@ -134,12 +134,12 @@ describe('TradePage', () => {
   it('holds the escrow money while PAID and releases it on CONFIRMED', async () => {
     const user = userEvent.setup()
     renderAt('/trade/order-1')
-    const hold = screen.getByText('3. GETIT 대금 보관 (에스크로)').closest('li')!
+    const hold = screen.getByText('3. KETIT 대금 보관 (에스크로)').closest('li')!
     expect(hold).toHaveTextContent('보관 중')
     // 아직 일어나지 않은 2단계 위에서 완료로 서지 않는다.
     expect(hold).not.toHaveTextContent('완료')
     await user.click(screen.getByRole('button', { name: '구매확정하기' }))
-    expect(screen.getByText('3. GETIT 대금 보관 (에스크로)').closest('li')).toHaveTextContent(
+    expect(screen.getByText('3. KETIT 대금 보관 (에스크로)').closest('li')).toHaveTextContent(
       '보관 해제',
     )
   })

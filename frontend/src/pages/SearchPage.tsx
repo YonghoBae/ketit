@@ -13,6 +13,10 @@ import CategoryTabs from '../features/market/CategoryTabs'
 import SearchField from '../features/market/SearchField'
 import TicketTear from '../features/market/TicketTear'
 import { EmptyNote } from '../features/my/ui'
+import { useListingSearch } from '../api/useListingSearch'
+import ApiListingCard from '../features/market/ApiListingCard'
+import { USE_REAL_API } from '../config/runtime'
+import { ErrorState, LoadingState } from '../features/common/AsyncState'
 
 /** 회차 칩이 거르는 회차는 칩 fixture가 갖는다 — 여기 다시 쓰지 않는다. */
 const sessionChipId = searchFilterChips.find((c) => c.id === 'session')?.sessionId
@@ -33,6 +37,16 @@ export default function SearchPage() {
   )
   const q = params.get('q') ?? ''
   const category = params.get('category') ?? ''
+  const api = useListingSearch({
+    keyword: q || undefined,
+    seatTypes: chips.has('seat') ? ['RESERVED'] : undefined,
+    seatGrades: chips.has('seat') ? ['R'] : undefined,
+    adjacentOnly: chips.has('adjacent') || undefined,
+    deliveryMethods: chips.has('mobile') ? ['PIN'] : undefined,
+    sort: 'PRICE_ASC',
+    limit: 40,
+  }, USE_REAL_API && q.trim().length > 0)
+  const apiRows = api.items.filter((item) => !category || item.performance.genre === category)
 
   // URL이 진실 원본 — 마켓 홈과 같은 규칙(`{ replace: true }`)이다.
   const next = (patch: Record<string, string>) => {
@@ -143,17 +157,25 @@ export default function SearchPage() {
 
       {searched && (
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="text-base font-extrabold text-ink">검색 결과 {rows.length}건</h2>
+          <h2 className="text-base font-extrabold text-ink">검색 결과 {USE_REAL_API ? apiRows.length : rows.length}건</h2>
           {chips.has('sort-price') && (
             <p className="text-xs font-bold text-green-deep">{searchCopy.sortLabel}</p>
           )}
         </div>
       )}
 
-      {searched && rows.length === 0 ? (
+      {searched && USE_REAL_API && api.loading ? (
+        <LoadingState message="검색 결과를 불러오는 중이에요." />
+      ) : searched && USE_REAL_API && api.error ? (
+        <ErrorState error={api.error} title="검색 결과를 불러오지 못했어요." />
+      ) : searched && (USE_REAL_API ? apiRows.length === 0 : rows.length === 0) ? (
         <EmptyNote hint="필터를 줄이거나, 아래에서 이 조건을 예약구매로 걸어두세요.">
           {`'${q}' 검색 결과가 없어요`}
         </EmptyNote>
+      ) : USE_REAL_API ? (
+        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+          {apiRows.map((item) => <ApiListingCard key={item.listingId} item={item} />)}
+        </div>
       ) : (
         <ul className="flex flex-col gap-6">
           {rows.map(({ result, ticket }) => (

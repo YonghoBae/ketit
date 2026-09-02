@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes } from 'react-router'
+import RequireAuth from './auth/RequireAuth'
 import AppShell from './AppShell/AppShell'
 import AgentChatPage from './pages/AgentChatPage'
 import AgentCreatePage from './pages/AgentCreatePage'
@@ -10,10 +11,16 @@ import CheckoutPage from './pages/CheckoutPage'
 import DisputePage from './pages/DisputePage'
 import MarketPage from './pages/MarketPage'
 import SearchPage from './pages/SearchPage'
+import ApiSearchPage from './pages/ApiSearchPage'
 import SellCreatePage from './pages/SellCreatePage'
+import ApiSellCreatePage from './pages/ApiSellCreatePage'
+import { USE_REAL_API } from './config/runtime'
 import StubPage from './pages/StubPage'
 import TicketDetailPage from './pages/TicketDetailPage'
+import ApiTicketDetailPage from './pages/ApiTicketDetailPage'
+import ApiCheckoutPage from './pages/ApiCheckoutPage'
 import TradePage from './pages/TradePage'
+import AuthPage from './pages/AuthPage'
 import AddressManagePage from './pages/my/AddressManagePage'
 import MyHomePage from './pages/my/MyHomePage'
 import NotificationSettingsPage from './pages/my/NotificationSettingsPage'
@@ -32,51 +39,40 @@ import ReverseSetupPage from './pages/reverse/ReverseSetupPage'
 export default function App() {
   return (
     <Routes>
+      <Route path="/login" element={<AuthPage mode="login" />} />
+      <Route path="/signup" element={<AuthPage mode="signup" />} />
       <Route element={<AppShell />}>
         <Route path="/" element={<MarketPage />} />
-        <Route path="/tickets/:ticketId" element={<TicketDetailPage />} />
-        <Route path="/checkout/:ticketId" element={<CheckoutPage />} />
-        {/* 웨이브 D가 전용 검색 화면으로 교체한다. 그때까지 마켓 홈 재사용. */}
-        <Route path="/search" element={<SearchPage />} />
-
-        <Route path="/agents" element={<AgentListPage />} />
-        <Route path="/agents/new" element={<AgentCreatePage />} />
-        <Route path="/agents/new/chat" element={<AgentChatPage />} />
-        <Route path="/agents/:agentId/chat" element={<AgentChatPage />} />
-        <Route path="/agents/:agentId/match" element={<AgentMatchPage />} />
-
-        <Route path="/chat" element={<ChatListPage />} />
-        <Route path="/chat/:threadId" element={<ChatRoomPage />} />
-
-        <Route path="/trade/:orderId" element={<TradePage />} />
-        <Route path="/trade/:orderId/dispute" element={<DisputePage />} />
-
-        <Route path="/sell" element={<SellCreatePage />} />
-        <Route path="/reverse/new" element={<ReverseSetupPage />} />
-        <Route path="/reverse/:id" element={<ReverseAgentPage />} />
-        <Route path="/reverse/listings/:id" element={<ReverseDetailPage />} />
-
-        <Route path="/my" element={<MyHomePage />} />
-        <Route path="/my/profile" element={<ProfileEditPage />} />
-        <Route path="/my/wishlist" element={<WishlistPage />} />
-        <Route path="/my/recent" element={<RecentViewedPage />} />
-        <Route path="/my/reviews" element={<ReviewsPage />} />
-        <Route path="/my/purchases" element={<PurchaseHistoryPage />} />
-        <Route path="/my/sales" element={<SalesHistoryPage />} />
-        <Route path="/my/addresses" element={<AddressManagePage />} />
-        <Route path="/my/payments" element={<PaymentMethodsPage />} />
-        <Route path="/my/notifications" element={<NotificationSettingsPage />} />
-        <Route path="/my/support" element={<SupportCenterPage />} />
-
-        <Route
-          path="/notifications"
-          element={
-            <StubPage
-              title="알림"
-              note="알림함은 다음 단계에서 추가됩니다. 예약구매 체결 알림도 그때 함께 들어와요."
-            />
-          }
-        />
+        <Route path="/tickets/:ticketId" element={USE_REAL_API ? <ApiTicketDetailPage /> : <TicketDetailPage />} />
+        <Route path="/search" element={USE_REAL_API ? <ApiSearchPage /> : <SearchPage />} />
+        <Route element={<RequireAuth />}>
+          <Route path="/checkout/:ticketId" element={USE_REAL_API ? <ApiCheckoutPage /> : <CheckoutPage />} />
+          <Route path="/agents" element={<AgentListPage />} />
+          <Route path="/agents/new" element={<AgentCreatePage />} />
+          <Route path="/agents/new/chat" element={<AgentChatPage />} />
+          <Route path="/agents/:agentId/chat" element={<AgentChatPage />} />
+          <Route path="/agents/:agentId/match" element={<AgentMatchPage />} />
+          <Route path="/chat" element={<ChatListPage />} />
+          <Route path="/chat/:threadId" element={<ChatRoomPage />} />
+          <Route path="/trade/:orderId" element={<TradePage />} />
+          <Route path="/trade/:orderId/dispute" element={<DisputePage />} />
+          <Route path="/sell" element={USE_REAL_API ? <ApiSellCreatePage /> : <SellCreatePage />} />
+          <Route path="/reverse/new" element={<ReverseSetupPage />} />
+          <Route path="/reverse/:id" element={<ReverseAgentPage />} />
+          <Route path="/reverse/listings/:id" element={<ReverseDetailPage />} />
+          <Route path="/my" element={<MyHomePage />} />
+          <Route path="/my/profile" element={<ProfileEditPage />} />
+          <Route path="/my/wishlist" element={<WishlistPage />} />
+          <Route path="/my/recent" element={<RecentViewedPage />} />
+          <Route path="/my/reviews" element={<ReviewsPage />} />
+          <Route path="/my/purchases" element={<PurchaseHistoryPage />} />
+          <Route path="/my/sales" element={<SalesHistoryPage />} />
+          <Route path="/my/addresses" element={<AddressManagePage />} />
+          <Route path="/my/payments" element={<PaymentMethodsPage />} />
+          <Route path="/my/notifications" element={<NotificationSettingsPage />} />
+          <Route path="/my/support" element={<SupportCenterPage />} />
+          <Route path="/notifications" element={<StubPage title="알림" note="알림 API 화면은 다음 단계에서 연결됩니다." />} />
+        </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

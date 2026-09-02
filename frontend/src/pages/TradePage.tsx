@@ -26,7 +26,7 @@ export default function TradePage() {
         <div className="flex flex-col gap-4">
           <section className="rounded-lg border border-green-line bg-green-soft p-5">
             <p className="text-xs font-extrabold tracking-[0.04em] text-green-deep">
-              GETIT 에스크로 주문
+              KETIT 에스크로 주문
             </p>
             <h2 className="mt-1.5 text-[17px] font-extrabold tracking-[-0.03em] text-ink">
               {confirmed

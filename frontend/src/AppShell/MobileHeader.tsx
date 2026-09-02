@@ -11,7 +11,7 @@ export default function MobileHeader() {
       className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-line-subtle bg-surface/95 px-5 backdrop-blur-md md:hidden"
     >
       <NavLink to="/" className="text-xl font-black tracking-[-0.05em] text-ink">
-        GETIT
+        KETIT
       </NavLink>
       <div className="flex items-center gap-1">
         <NavLink

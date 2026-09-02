@@ -18,7 +18,7 @@ export default function DesktopHeader() {
     <header aria-label="데스크톱 헤더" className="hidden border-b border-line bg-surface md:block">
       <div className="mx-auto flex h-16 max-w-[1200px] items-center gap-8 px-6">
         <Link to="/" className="text-xl font-bold tracking-tight text-ink">
-          GETIT
+          KETIT
         </Link>
         <nav aria-label="주요 메뉴" className="flex items-center gap-6">
           {links.map((link) => {

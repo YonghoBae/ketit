@@ -11,7 +11,7 @@ export default function ReviewsPage() {
       <h1 className="sr-only">신뢰 등급 & 거래 후기</h1>
 
       <section className={`${cardClass} text-center`}>
-        <p className="text-xs font-bold text-ink-secondary">나의 GETIT 신뢰 등급</p>
+        <p className="text-xs font-bold text-ink-secondary">나의 KETIT 신뢰 등급</p>
         <strong className="mt-1.5 block text-2xl font-extrabold text-green-deep">
           {userProfile.level}
         </strong>

@@ -5,12 +5,17 @@ import { EmptyNote } from '../features/my/ui'
 import CategoryTabs from '../features/market/CategoryTabs'
 import SearchField from '../features/market/SearchField'
 import TicketCard from '../features/market/TicketCard'
+import ApiListingCard from '../features/market/ApiListingCard'
+import { useListingSearch } from '../api/useListingSearch'
+import { USE_REAL_API } from '../config/runtime'
+import { ErrorState, LoadingState } from '../features/common/AsyncState'
 
 export default function MarketPage() {
   const { tickets } = useStore()
   const [params, setParams] = useSearchParams()
   const q = params.get('q') ?? ''
   const category = params.get('category') ?? ''
+  const api = useListingSearch({ keyword: q || undefined, limit: 40 }, USE_REAL_API)
   const results = searchTickets(tickets, q)
     .filter((t) => !category || t.category === category)
     // 마감·인하 시각이 걸린 매물을 위로. 별도 `마감임박` 섹션을 없앤 자리를
@@ -60,7 +65,17 @@ export default function MarketPage() {
         <h2 id="listings-heading" className="text-base font-extrabold text-ink">
           지금 거래 가능한 매물
         </h2>
-        {results.length === 0 ? (
+        {USE_REAL_API && api.loading ? (
+          <LoadingState message="매물을 불러오는 중이에요." />
+        ) : USE_REAL_API && api.error ? (
+          <ErrorState error={api.error} title="매물을 불러오지 못했어요." />
+        ) : USE_REAL_API && api.items.length > 0 ? (
+          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+            {api.items
+              .filter((item) => !category || item.performance.genre === category)
+              .map((item) => <ApiListingCard key={item.listingId} item={item} />)}
+          </div>
+        ) : results.length === 0 || USE_REAL_API ? (
           <EmptyNote
             hint="조건을 걸어두면 매물이 등록되는 즉시 알려드려요."
             action={{ label: '예약구매 걸기', to: '/agents/new' }}
