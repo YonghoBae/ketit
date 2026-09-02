@@ -48,23 +48,25 @@ public record AgentResponse(
 
     /** 목록용. 결제수단 요약과 {@code allowedActions}를 싣지 않는다. */
     public static AgentResponse listItem(Agent agent) {
-        return build(agent, null, null, false);
+        return build(agent, null, null, null, false);
     }
 
     /** 생성·수정 응답. 결제수단 요약은 싣지 않는다(§3의 예시가 그렇다). */
-    public static AgentResponse created(Agent agent, Long sourceAgentId) {
-        return build(agent, null, sourceAgentId, false);
+    public static AgentResponse created(Agent agent, Long sourceAgentId, Long orderId) {
+        return build(agent, null, sourceAgentId, orderId, false);
     }
 
     /** 상세 조회. 결제수단 요약과 허용 다음 행동을 함께 싣는다. */
-    public static AgentResponse detail(Agent agent, PaymentMethodReader.Summary paymentMethod) {
-        return build(agent, paymentMethod, null, true);
+    public static AgentResponse detail(
+            Agent agent, PaymentMethodReader.Summary paymentMethod, Long orderId) {
+        return build(agent, paymentMethod, null, orderId, true);
     }
 
     private static AgentResponse build(
             Agent agent,
             PaymentMethodReader.Summary paymentMethod,
             Long sourceAgentId,
+            Long orderId,
             boolean withAllowedActions) {
 
         return new AgentResponse(
@@ -87,8 +89,10 @@ public record AgentResponse(
                 agent.getMinSellerReviewScore(),
                 Kst.at(agent.getExpiresAt()),
                 Kst.at(agent.getCreatedAt()),
-                // 주문·결제 요약은 매칭 엔진(S15P21B105-44)이 payment·order를 만든 뒤에 채워진다.
-                null,
+                // orderId는 status = DONE일 때만 non-null이다(§3.1의 불변식).
+                agent.getStatus() == AgentStatus.DONE ? orderId : null,
+                // 결제 요약은 주문 조회 티켓(S15P21B105-47)이 채운다. 여기서 카드사·승인시각을
+                // 실으면 에이전트 응답이 결제 표현의 두 번째 정본이 된다.
                 null,
                 withAllowedActions ? allowedActionsFor(agent.getStatus()) : null);
     }

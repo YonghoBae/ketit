@@ -45,6 +45,18 @@ public interface CardPaymentGateway {
     CardCancellation cancel(String providerIdempotencyKey, String providerPaymentKey);
 
     /**
+     * 주문 식별자로 결제 상태를 조회한다({@code GET /v1/payments/orders/{orderId}}).
+     *
+     * <p>유실 복구의 <b>2차</b> 수단이다. 1차는 같은 {@code Idempotency-Key}로 승인을 재시도해
+     * 원 응답을 재생받는 것이고({@code AP-PAY-006}), 그것으로도 판별이 안 될 때만 여기 온다.
+     *
+     * <p>조회 전용이므로 <b>반복해도 결제를 만들지 않는다.</b> 그래서 멱등키를 받지 않는다.
+     * 그래도 판별이 안 되면 {@link ProviderOutcome#UNKNOWN}을 돌려주고, 호출자는 즉시
+     * {@code REVIEW_REQUIRED}로 넘긴다 — 폴링 일정은 없다({@code AP-PAY-007}).
+     */
+    CardApproval lookupByOrderId(String providerOrderId);
+
+    /**
      * 승인 결과.
      *
      * @param outcome            판정. {@code UNKNOWN}이면 재전송 금지

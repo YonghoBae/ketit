@@ -9,6 +9,8 @@ import com.getit.contract.PointService;
 import com.getit.contract.PriceOfferService;
 import com.getit.contract.SellerSanctionService;
 import java.time.Instant;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -26,9 +28,12 @@ import org.springframework.context.annotation.Configuration;
  *
  * <p>스텁을 호출하면 {@link UnsupportedOperationException}이 난다. 조용히 성공한 척하지 않는
  * 이유는, 미구현이 통합 테스트를 통과해 버리면 데모 당일에야 발견되기 때문이다.
+ * <b>알림 스텁 하나만 예외다</b> — 그 이유는 해당 빈 메서드에 적어 두었다.
  */
 @Configuration
 public class ContractStubConfig {
+
+    private static final Logger log = LoggerFactory.getLogger(ContractStubConfig.class);
 
     @Bean
     @ConditionalOnMissingBean(ListingStateService.class)
@@ -84,15 +89,31 @@ public class ContractStubConfig {
             public CardCancellation cancel(String providerIdempotencyKey, String providerPaymentKey) {
                 throw notImplemented("CardPaymentGateway.cancel", "BE-1");
             }
+
+            @Override
+            public CardApproval lookupByOrderId(String providerOrderId) {
+                throw notImplemented("CardPaymentGateway.lookupByOrderId", "BE-1");
+            }
         };
     }
 
+    /**
+     * 알림 스텁만 예외를 던지지 않는다.
+     *
+     * <p>다른 스텁은 시끄럽게 실패하는 것이 맞다 — 구현되지 않은 의존을 조용히 넘기면 잘못된
+     * 결과가 커밋된다. 알림은 반대다. 승인 결과 확정 트랜잭션이 알림 저장을 <b>같은
+     * 트랜잭션</b>에서 하기 때문에(SEQ-04), 여기서 예외를 던지면 이미 카드에 청구된 돈에
+     * 대응하는 주문·매물·에이전트 전이가 통째로 롤백된다. 알림이 없는 것보다 훨씬 나쁘다.
+     *
+     * <p>그래서 이 하나만 로그로 물러선다. BE-1의 실제 구현이 들어오면
+     * {@code @ConditionalOnMissingBean}으로 자동으로 교체된다.
+     */
     @Bean
     @ConditionalOnMissingBean(NotificationService.class)
     public NotificationService notificationServiceStub() {
-        return (userId, type, refId, title, body) -> {
-            throw notImplemented("NotificationService.notify", "BE-1");
-        };
+        return (userId, type, refId, title, body) -> log.warn(
+                "NotificationService가 아직 없어 알림을 버린다(BE-1). user={}, type={}, ref={}",
+                userId, type, refId);
     }
 
     @Bean
