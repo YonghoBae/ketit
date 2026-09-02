@@ -98,6 +98,46 @@ public class Order extends BaseTimeEntity {
         return order;
     }
 
+    /**
+     * 판매자의 발송·전달 표시({@code ESCROW-STATE-001}).
+     *
+     * <p><b>이행 표시일 뿐 구매확정이 아니다.</b> {@code settlement}을 만들지 않고 정산도 하지
+     * 않으며 {@code autoConfirmAt}도 바뀌지 않는다. 승인금은 계속 논리적 에스크로다.
+     */
+    public void markTicketSent() {
+        this.status = OrderStatus.TICKET_SENT;
+    }
+
+    /**
+     * 구매확정({@code ESCROW-STATE-002}).
+     *
+     * <p>일찍 확정해도 보호가 짧아지지 않는다 — 정산 <b>이체</b>는 공연 시작 +24시간 전에
+     * 실행하지 않기 때문이다({@code ESCROW-STATE-009}). 주문 상태와 이체 시점은 별개다.
+     */
+    public void confirm() {
+        this.status = OrderStatus.CONFIRMED;
+    }
+
+    /**
+     * 판매자 취소가 시작한 환불 대기({@code ESCROW-STATE-005}).
+     *
+     * <p>{@code CANCELLED}로 바로 가지 않는 이유는 카드 취소가 아직 나가지 않았기 때문이다.
+     * 취소가 확정되는 순간에야 {@code CANCELLED}가 된다({@code AP-ORDER-007}).
+     */
+    public void requestRefund() {
+        this.status = OrderStatus.REFUND_PENDING;
+    }
+
+    /** {@code PAID}에서만 발송 표시와 취소가 가능하다. */
+    public boolean isPaid() {
+        return status == OrderStatus.PAID;
+    }
+
+    /** 구매확정은 {@code PAID}와 {@code TICKET_SENT} 둘 다에서 가능하다. */
+    public boolean isConfirmable() {
+        return status == OrderStatus.PAID || status == OrderStatus.TICKET_SENT;
+    }
+
     public Long getId() {
         return id;
     }
