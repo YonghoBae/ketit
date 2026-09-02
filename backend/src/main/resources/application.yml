@@ -1,0 +1,71 @@
+spring:
+  application:
+    name: getit
+
+  datasource:
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:getit}?characterEncoding=UTF-8&serverTimezone=UTC&rewriteBatchedStatements=true
+    username: ${DB_USERNAME:getit}
+    password: ${DB_PASSWORD:getit}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      # 스키마 정본은 docs/erd/getit-erd.md이고 반영은 Flyway가 한다.
+      # validate는 엔티티가 그 스키마와 어긋나면 부팅을 실패시켜 둘이 갈라지는 것을 막는다.
+      ddl-auto: validate
+    properties:
+      hibernate:
+        # 저장은 UTC DATETIME(6). API 표현(+09:00) 변환은 애플리케이션이 한다(trade-api.md §1.2).
+        jdbc:
+          time_zone: UTC
+          batch_size: 50
+        order_inserts: true
+        order_updates: true
+        format_sql: false
+
+  flyway:
+    enabled: true
+    baseline-on-migrate: false
+    locations: classpath:db/migration
+    # 사람별 번호 예약: V1~V19 공통, V20~ BE-1(계정·결제), V40~ BE-2(거래·주문), V60~ BE-3(매물·탐색)
+    validate-on-migrate: true
+
+  jackson:
+    default-property-inclusion: always
+    deserialization:
+      # 스키마에 없는 필드는 400이다. 조용히 무시하면 요청자가 반영됐다고 믿는다
+      # (escrow-order-requirements.md §1.2 (a)).
+      fail-on-unknown-properties: true
+    # 날짜를 타임스탬프 숫자가 아니라 ISO-8601 문자열로 쓰는 것은 Jackson 3의 기본값이라
+    # 따로 끄지 않는다(Jackson 2의 write-dates-as-timestamps는 3에서 없어졌다).
+    # API 표현의 +09:00 오프셋은 com.getit.common.time.Kst가 붙인다(trade-api.md §1.2).
+
+  threads:
+    virtual:
+      enabled: true
+
+server:
+  port: ${SERVER_PORT:8080}
+  error:
+    # 오류 본문은 GlobalExceptionHandler만 만든다. 서블릿 기본 오류 페이지를 노출하지 않는다.
+    whitelabel:
+      enabled: false
+
+getit:
+  cors:
+    # 프론트엔드 오리진. 와일드카드를 쓰지 않는다 (인증이 Authorization 헤더로 이뤄지므로
+    # 오리진을 열면 아무 사이트나 브라우저에 남은 토큰으로 API를 부를 수 있다).
+    # 배포 도메인이 생기면 GETIT_CORS_ALLOWED_ORIGINS 환경 변수에 콤마로 추가한다.
+    allowed-origins: ${GETIT_CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
+
+  jwt:
+    # 운영에서는 반드시 환경 변수로 주입한다. 이 기본값은 로컬 개발 전용이다.
+    secret: ${JWT_SECRET:getit-local-development-secret-key-change-me}
+    issuer: getit
+    access-token-ttl: PT30M
+    refresh-token-ttl: P14D
+
+logging:
+  level:
+    com.getit: DEBUG
