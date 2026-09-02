@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router'
 import { disputeCopy, disputeReasons } from '../data/mockData'
-import EvidencePicker, { type Evidence } from '../features/trade/EvidencePicker'
+import EvidencePicker from '../features/trade/EvidencePicker'
 import { useStore } from '../data/store'
 
 /**
@@ -16,7 +16,7 @@ export default function DisputePage() {
   const order = getOrder(orderId ?? '')
   const [reason, setReason] = useState('')
   const [detail, setDetail] = useState('')
-  const [evidence, setEvidence] = useState<Evidence[]>([])
+  const [evidence, setEvidence] = useState<File[]>([])
   const [error, setError] = useState('')
 
   if (!order) return <Navigate to="/" replace />
@@ -95,9 +95,6 @@ export default function DisputePage() {
         <EvidencePicker
           value={evidence}
           onChange={setEvidence}
-          maxImages={disputeCopy.evidenceMax}
-          maxImageMb={disputeCopy.evidenceImageMb}
-          maxVideoMb={disputeCopy.evidenceVideoMb}
         />
       </div>
 
