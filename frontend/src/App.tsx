@@ -27,6 +27,7 @@ import TradePage from './pages/TradePage'
 import AuthPage from './pages/AuthPage'
 import AddressManagePage from './pages/my/AddressManagePage'
 import MyHomePage from './pages/my/MyHomePage'
+import PointsPage from './pages/my/PointsPage'
 import MyViolationsPage from './pages/my/MyViolationsPage'
 import PublicProfilePage from './pages/PublicProfilePage'
 import NotificationSettingsPage from './pages/my/NotificationSettingsPage'
@@ -84,7 +85,7 @@ export default function App() {
           <Route path="/my/profile" element={<ProfileEditPage />} />
           <Route path="/my/violations" element={<MyViolationsPage />} />
           <Route path="/my/accounts" element={<StubPage title="정산 계좌" note="계좌 관리 화면은 준비 중입니다." />} />
-          <Route path="/my/points" element={<StubPage title="포인트" note="포인트 내역 화면은 준비 중입니다." />} />
+          <Route path="/my/points" element={<PointsPage />} />
           <Route path="/my/wishlist" element={<WishlistPage />} />
           <Route path="/my/recent" element={<RecentViewedPage />} />
           <Route path="/my/reviews" element={<ReviewsPage />} />
