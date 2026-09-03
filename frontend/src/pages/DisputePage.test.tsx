@@ -48,17 +48,17 @@ describe('DisputePage', () => {
     expect(count()).toBe('선택한 파일 2개')
   })
 
-  it('lists the five fixed reasons and the escrow hold warning', () => {
+  it('lists the six fixed reasons and the escrow hold warning', () => {
     renderAt('/trade/order-1/dispute')
     expect(
       screen.getByRole('heading', { level: 1, name: '거래 문제 신고 (분쟁)' }),
     ).toBeInTheDocument()
-    expect(screen.getByText('에스크로 정산이 즉시 보류돼요')).toBeInTheDocument()
-    expect(screen.getAllByRole('radio')).toHaveLength(5)
+    expect(screen.getByText('접수 즉시 정산이 보류돼요')).toBeInTheDocument()
+    expect(screen.getAllByRole('radio')).toHaveLength(6)
     expect(
       screen.getByRole('radio', { name: '허위 연석 (지정석 연석 보증 불일치)' }),
     ).toBeInTheDocument()
-    expect(screen.getByText('증빙 첨부 (사진 3장 · 장당 5MB, 동영상 1개 · 30초 20MB)')).toBeInTheDocument()
+    expect(screen.getByText(/사진 최대 3개.*동영상 최대 1개.*영상 30초 이하/)).toBeInTheDocument()
     expect(screen.getByText('관리자 분쟁 조정 절차')).toBeInTheDocument()
   })
 
@@ -81,15 +81,15 @@ describe('DisputePage', () => {
     expect(submit()).toBeInTheDocument()
   })
 
-  it('moves a PAID order to DISPUTED and returns to the trade screen', async () => {
+  it('creates an OPEN dispute and shows its server-shaped detail', async () => {
     const user = userEvent.setup()
     renderAt('/trade/order-1/dispute')
-    await user.click(screen.getByRole('radio', { name: '현장에서 입장 불가 / 무효 티켓' }))
+    await user.click(screen.getByRole('radio', { name: '현장 입장 불가·중복 또는 무효 티켓' }))
     await user.type(screen.getByRole('textbox'), '입장이 거부됐어요.')
     await user.click(submit())
-    expect(screen.getByRole('heading', { level: 1, name: '거래 진행' })).toBeInTheDocument()
-    expect(screen.getByText('분쟁 조정 중 (DISPUTED)')).toBeInTheDocument()
-    expect(screen.getByText('문제 신고가 접수됐어요')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: '문제 신고 상세' })).toBeInTheDocument()
+    expect(await screen.findByText('검토 중')).toBeInTheDocument()
+    expect(screen.getByText('입장이 거부됐어요.')).toBeInTheDocument()
   })
 
   it('leaves a DISPUTED order with no confirm control and no way back out', async () => {
@@ -109,15 +109,10 @@ describe('DisputePage', () => {
   it('keeps the escrow money held while DISPUTED', async () => {
     const user = userEvent.setup()
     renderAt('/trade/order-1/dispute')
-    await user.click(screen.getByRole('radio', { name: '티켓 정보 불일치 또는 위조 티켓' }))
+    await user.click(screen.getByRole('radio', { name: '티켓 정보 불일치' }))
     await user.type(screen.getByRole('textbox'), '좌석이 달라요.')
     await user.click(submit())
-    expect(screen.getByText('3. KETIT 대금 보관 (에스크로)').closest('li')).toHaveTextContent(
-      '보관 중',
-    )
-    expect(screen.getByText('4. 구매확정 → 판매자 정산 (CONFIRMED)').closest('li')).toHaveTextContent(
-      '대기',
-    )
+    expect(await screen.findByText(/결과 전까지 정산과 환불이 보류됩니다/)).toBeInTheDocument()
   })
 
   it('redirects an unknown order id to the market home', () => {
