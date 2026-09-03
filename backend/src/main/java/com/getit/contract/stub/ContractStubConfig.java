@@ -1,5 +1,6 @@
 package com.getit.contract.stub;
 
+import com.getit.contract.BankTransferGateway;
 import com.getit.contract.CancellationPenaltyService;
 import com.getit.contract.CardPaymentGateway;
 import com.getit.contract.ListingStateService;
@@ -111,6 +112,25 @@ public class ContractStubConfig {
         return (userId, type, refId, title, body) -> log.warn(
                 "NotificationService가 아직 없어 알림을 버린다(BE-1). user={}, type={}, ref={}",
                 userId, type, refId);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(BankTransferGateway.class)
+    public BankTransferGateway bankTransferGatewayStub() {
+        return new BankTransferGateway() {
+            @Override
+            public TransferResult transfer(
+                    String institutionTxId, String bankCode, String accountNo,
+                    int amount, String summary) {
+                throw notImplemented("BankTransferGateway.transfer", "BE-1");
+            }
+
+            @Override
+            public TransferResult lookupHistory(
+                    String bankCode, String accountNo, String summaryMarker) {
+                throw notImplemented("BankTransferGateway.lookupHistory", "BE-1");
+            }
+        };
     }
 
     @Bean
