@@ -1,16 +1,57 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
-import { expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import App from '../App'
 import { StoreProvider } from '../data/store'
 
-it('supports direct lastcall entry and provides a working search exit', () => {
-  render(<StoreProvider><MemoryRouter initialEntries={['/lastcall']}><App /></MemoryRouter></StoreProvider>)
-  expect(screen.getByRole('heading', { name: '라스트콜' })).toBeInTheDocument()
-  const nav = screen.getByRole('navigation', { name: '주요 화면' })
-  expect(within(nav).getByRole('link', { name: '라스트콜' })).toHaveAttribute('aria-current', 'page')
-  expect(document.title).toBe('라스트콜 · KETIT')
-  fireEvent.click(within(screen.getByRole('main')).getByRole('link', { name: '티켓 검색' }))
-  expect(screen.getByRole('main')).toHaveFocus()
-  expect(screen.getByRole('heading', { name: '검색 · AI 필터' })).toBeInTheDocument()
+function renderPage() {
+  return render(<StoreProvider><MemoryRouter initialEntries={['/lastcall']}><App /></MemoryRouter></StoreProvider>)
+}
+
+describe('LastcallPage', () => {
+  it('shows the approved list view and keeps the navigation active', () => {
+    renderPage()
+    expect(screen.getByRole('heading', { name: '공연일로 찾는 라스트콜' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '리스트 보기' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText('뮤지컬 웃는 남자')).toBeInTheDocument()
+    expect(screen.getByText('DAY6 2026 WORLD TOUR')).toBeInTheDocument()
+    const nav = screen.getByRole('navigation', { name: '주요 화면' })
+    expect(within(nav).getByRole('link', { name: '라스트콜' })).toHaveAttribute('aria-current', 'page')
+    expect(document.title).toBe('공연일로 찾는 라스트콜 · KETIT')
+  })
+
+  it('switches to the calendar and filters cards by the selected date', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(screen.getByRole('button', { name: '달력 보기' }))
+    expect(screen.getByRole('button', { name: '달력 보기' })).toHaveAttribute('aria-pressed', 'true')
+    const day = screen.getByRole('button', { name: /9월 5일, 라스트콜 1건, 20:00 DAY6 2026 WORLD TOUR/ })
+    expect(within(day).getByText('20:00')).toBeInTheDocument()
+    expect(within(day).getByText('DAY6 2026 WORLD TOUR')).toBeInTheDocument()
+    await user.click(day)
+    const selected = screen.getByRole('region', { name: '9월 5일 라스트콜' })
+    expect(within(selected).getByText('DAY6 2026 WORLD TOUR')).toBeInTheDocument()
+    expect(within(selected).queryByText('뮤지컬 웃는 남자')).not.toBeInTheDocument()
+  })
+
+  it('summarizes multiple listings on September 9', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(screen.getByRole('button', { name: '달력 보기' }))
+    const day = screen.getByRole('button', { name: /9월 9일, 라스트콜 2건, 19:30 뮤지컬 데스노트, 20:00 DAY6 2026 ENCORE/ })
+    expect(within(day).getByText('뮤지컬 데스노트')).toBeInTheDocument()
+    expect(within(day).getByText('DAY6 2026 ENCORE')).toBeInTheDocument()
+    expect(within(day).queryByText('+1건')).not.toBeInTheDocument()
+    await user.click(day)
+    expect(within(screen.getByRole('region', { name: '9월 9일 라스트콜' })).getAllByRole('link', { name: '티켓 보기' })).toHaveLength(2)
+  })
+
+  it('moves between months and offers a search exit for an empty month', () => {
+    renderPage()
+    fireEvent.click(screen.getByRole('button', { name: '다음 달' }))
+    expect(screen.getByText('2026년 10월')).toBeInTheDocument()
+    expect(screen.getByText('이달에는 라스트콜 티켓이 없어요')).toBeInTheDocument()
+    expect(within(screen.getByRole('main')).getByRole('link', { name: '티켓 검색' })).toHaveAttribute('href', '/search')
+  })
 })
