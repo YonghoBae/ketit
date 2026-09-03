@@ -207,7 +207,7 @@ class AutomaticPurchaseMatchingTest {
         long second = insertAgent(a -> a.maxUnitPrice(100_000).userId(BUYER_2).paymentMethodId(CARD_2));
 
         // 첫 승인은 거절, 두 번째는 성공.
-        given(cardPaymentGateway.approve(anyString(), anyString(), anyString(), anyInt()))
+        given(cardPaymentGateway.approve(anyString(), anyString(), anyString(), anyString(), anyInt()))
                 .willReturn(new CardPaymentGateway.CardApproval(ProviderOutcome.FAILED, null))
                 .willReturn(new CardPaymentGateway.CardApproval(ProviderOutcome.SUCCEEDED, "pk-ok"));
 
@@ -230,7 +230,7 @@ class AutomaticPurchaseMatchingTest {
     void unknownKeepsListingHeld() {
         long listingId = insertListing(l -> l.price(100_000));
         long agentId = insertAgent(a -> a.maxUnitPrice(100_000));
-        given(cardPaymentGateway.approve(anyString(), anyString(), anyString(), anyInt()))
+        given(cardPaymentGateway.approve(anyString(), anyString(), anyString(), anyString(), anyInt()))
                 .willThrow(new IllegalStateException("timeout"));
 
         matchingService.matchForListing(listingId);
@@ -250,7 +250,7 @@ class AutomaticPurchaseMatchingTest {
         long listingId = insertListing(l -> l.price(100_000));
         long agentId = insertAgent(a -> a.maxUnitPrice(100_000));
         // 접점 스텁이 던지는 것과 같은 예외다.
-        given(cardPaymentGateway.approve(anyString(), anyString(), anyString(), anyInt()))
+        given(cardPaymentGateway.approve(anyString(), anyString(), anyString(), anyString(), anyInt()))
                 .willThrow(new UnsupportedOperationException(
                         "CardPaymentGateway.approve 는 아직 구현되지 않았습니다."));
 
@@ -269,7 +269,7 @@ class AutomaticPurchaseMatchingTest {
     void reconciliationReplaysSameKey() {
         long listingId = insertListing(l -> l.price(100_000));
         long agentId = insertAgent(a -> a.maxUnitPrice(100_000));
-        given(cardPaymentGateway.approve(anyString(), anyString(), anyString(), anyInt()))
+        given(cardPaymentGateway.approve(anyString(), anyString(), anyString(), anyString(), anyInt()))
                 .willThrow(new IllegalStateException("timeout"));
         matchingService.matchForListing(listingId);
 
@@ -281,7 +281,7 @@ class AutomaticPurchaseMatchingTest {
         // 재전송에서는 제공자가 원 응답을 재생한다.
         // given(mock.approve(...)) 형태로 다시 스텁하면 그 호출 자체가 앞선 예외 스텁을 발동시킨다.
         willReturn(new CardPaymentGateway.CardApproval(ProviderOutcome.SUCCEEDED, "pk-replayed"))
-                .given(cardPaymentGateway).approve(anyString(), anyString(), anyString(), anyInt());
+                .given(cardPaymentGateway).approve(anyString(), anyString(), anyString(), anyString(), anyInt());
 
         scheduler().reconcileUnknown();
 
@@ -291,7 +291,7 @@ class AutomaticPurchaseMatchingTest {
         // 같은 키를 그대로 다시 실었다. 이게 이중 청구를 막는 전부다.
         assertThat(after.getProviderIdempotencyKey()).isEqualTo(originalKey);
         verify(cardPaymentGateway, times(2))
-                .approve(eq(originalKey), anyString(), anyString(), anyInt());
+                .approve(eq(originalKey), anyString(), anyString(), anyString(), anyInt());
 
         assertThat(listingStatus(listingId)).isEqualTo("SOLD");
         assertThat(agentStatus(agentId)).isEqualTo("DONE");
@@ -303,7 +303,7 @@ class AutomaticPurchaseMatchingTest {
     void undeterminedGoesToReview() {
         long listingId = insertListing(l -> l.price(100_000));
         long agentId = insertAgent(a -> a.maxUnitPrice(100_000));
-        given(cardPaymentGateway.approve(anyString(), anyString(), anyString(), anyInt()))
+        given(cardPaymentGateway.approve(anyString(), anyString(), anyString(), anyString(), anyInt()))
                 .willThrow(new IllegalStateException("timeout"));
         matchingService.matchForListing(listingId);
 
@@ -350,7 +350,7 @@ class AutomaticPurchaseMatchingTest {
     void heldListingIsNotRematched() {
         long listingId = insertListing(l -> l.price(100_000));
         insertAgent(a -> a.maxUnitPrice(100_000));
-        given(cardPaymentGateway.approve(anyString(), anyString(), anyString(), anyInt()))
+        given(cardPaymentGateway.approve(anyString(), anyString(), anyString(), anyString(), anyInt()))
                 .willThrow(new IllegalStateException("timeout"));
         matchingService.matchForListing(listingId);
 
@@ -390,7 +390,7 @@ class AutomaticPurchaseMatchingTest {
 
         assertThat(paymentRepository.findAll()).isEmpty();
         assertThat(listingStatus(listingId)).isEqualTo("AVAILABLE");
-        verify(cardPaymentGateway, never()).approve(anyString(), anyString(), anyString(), anyInt());
+        verify(cardPaymentGateway, never()).approve(anyString(), anyString(), anyString(), anyString(), anyInt());
     }
 
     // ---- AP-PAY-002 승인 직렬화 --------------------------------------------
@@ -404,7 +404,7 @@ class AutomaticPurchaseMatchingTest {
         // 두 에이전트가 같은 카드를 쓴다.
         insertAgent(a -> a.maxUnitPrice(100_000));
 
-        given(cardPaymentGateway.approve(anyString(), anyString(), anyString(), anyInt()))
+        given(cardPaymentGateway.approve(anyString(), anyString(), anyString(), anyString(), anyInt()))
                 .willThrow(new IllegalStateException("timeout"));
         matchingService.matchForListing(l1);
         matchingService.matchForListing(l2);
@@ -420,7 +420,7 @@ class AutomaticPurchaseMatchingTest {
             assertThat(p.getStatus()).isEqualTo(PaymentStatus.REQUESTED);
             assertThat(p.getProviderIdempotencyKey()).isNull();
         });
-        verify(cardPaymentGateway, times(1)).approve(anyString(), anyString(), anyString(), anyInt());
+        verify(cardPaymentGateway, times(1)).approve(anyString(), anyString(), anyString(), anyString(), anyInt());
     }
 
     @Test
@@ -437,6 +437,8 @@ class AutomaticPurchaseMatchingTest {
                 eq(payment.getProviderIdempotencyKey()),
                 eq(payment.getProviderOrderId()),
                 eq("bk-" + CARD),
+                // 빌링키를 발급할 때 쓴 값과 같아야 토스가 승인한다.
+                eq("getit-user-" + BUYER),
                 eq(100_000));
     }
 
@@ -490,7 +492,7 @@ class AutomaticPurchaseMatchingTest {
     }
 
     private void approvalSucceeds() {
-        given(cardPaymentGateway.approve(anyString(), anyString(), anyString(), anyInt()))
+        given(cardPaymentGateway.approve(anyString(), anyString(), anyString(), anyString(), anyInt()))
                 .willReturn(new CardPaymentGateway.CardApproval(ProviderOutcome.SUCCEEDED, "pk-ok"));
     }
 

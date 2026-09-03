@@ -73,7 +73,8 @@ public class ContractStubConfig {
         return new CardPaymentGateway() {
             @Override
             public CardApproval approve(
-                    String providerIdempotencyKey, String providerOrderId, String billingKey, int amount) {
+                    String providerIdempotencyKey, String providerOrderId, String billingKey,
+                    String customerKey, int amount) {
                 throw notImplemented("CardPaymentGateway.approve", "BE-1");
             }
 

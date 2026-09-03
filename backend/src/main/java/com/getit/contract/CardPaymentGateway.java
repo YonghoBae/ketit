@@ -26,10 +26,15 @@ public interface CardPaymentGateway {
      * @param providerIdempotencyKey GETIT이 채번해 커밋해 둔 멱등키. 재시도마다 같은 값
      * @param providerOrderId        GETIT이 채번한 주문 식별자. 조회 시 이 값으로 찾는다
      * @param billingKey             {@code payment_method.billing_key}
+     * @param customerKey            빌링키를 발급할 때 쓴 것과 <b>같은</b> 사용자 식별자.
+     *                               토스가 빌링키와 고객을 함께 검증하므로 값이 다르면 거절된다.
+     *                               {@link CustomerKeys#of}가 유일한 채번 지점이다
      * @param amount                 승인 금액(원). 포인트를 뺀 실제 청구액이다
      * @return 승인 결과
      */
-    CardApproval approve(String providerIdempotencyKey, String providerOrderId, String billingKey, int amount);
+    CardApproval approve(
+            String providerIdempotencyKey, String providerOrderId, String billingKey,
+            String customerKey, int amount);
 
     /**
      * 승인을 전액 취소한다. 부분 취소는 없다.
