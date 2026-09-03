@@ -21,6 +21,16 @@ const errorMessages: Record<string, string> = {
   POINTS_INSUFFICIENT: '사용 가능한 포인트가 변경되었습니다. 잔액을 다시 확인해주세요.',
   AMOUNT_MISMATCH: '결제 금액이 변경되었습니다. 결제 정보를 다시 확인해주세요.',
   PROVIDER_RESULT_UNKNOWN: '결제 결과를 확인 중입니다. 중복 결제하지 말고 잠시 기다려주세요.',
+  ORDER_NOT_MUTABLE: '현재 주문 상태에서는 문제 신고를 접수할 수 없습니다.',
+  AUTO_CONFIRM_PASSED: '문제 신고 가능 기한이 지났습니다.',
+  SETTLEMENT_ALREADY_TRANSFERRED: '판매자 정산이 완료되어 문제 신고를 접수할 수 없습니다.',
+  DISPUTE_ALREADY_OPEN: '이미 검토 중인 문제 신고가 있습니다.',
+  DISPUTE_ALREADY_RESOLVED: '이미 처리가 끝난 문제 신고입니다.',
+  EVIDENCE_TYPE_NOT_ALLOWED: '증빙은 JPEG·PNG 이미지 또는 MP4 영상만 등록할 수 있습니다.',
+  EVIDENCE_TOO_MANY: '증빙 이미지는 최대 3장까지 등록할 수 있습니다.',
+  VIDEO_TOO_MANY: '증빙 영상은 최대 1개까지 등록할 수 있습니다.',
+  EVIDENCE_TOO_LARGE: '증빙 파일의 용량 제한을 확인해주세요.',
+  VIDEO_TOO_LONG: '증빙 영상은 30초 이하만 등록할 수 있습니다.',
   RATE_LIMITED: '요청이 너무 많습니다. 잠시 후 다시 시도해주세요.',
   NETWORK_ERROR: '서버에 연결할 수 없습니다. 잠시 후 다시 시도해주세요.',
 }
@@ -139,4 +149,25 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     throw new ApiError(0, 'INVALID_RESPONSE', '서버 응답을 확인할 수 없습니다. 잠시 후 다시 시도해주세요.')
   }
   return payload as T
+}
+
+/** 인증이 필요한 증빙처럼 JSON이 아닌 응답을 내려받는다. */
+export async function apiBlobRequest(path: string, token: string, skipAuthRefresh = false): Promise<Blob> {
+  let response: Response
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      headers: { Authorization: `Bearer ${token}`, Accept: '*/*' },
+    })
+  } catch {
+    throw new ApiError(0, 'NETWORK_ERROR', '서버에 연결할 수 없습니다. 잠시 후 다시 시도해주세요.')
+  }
+  if (response.status === 401 && !skipAuthRefresh && refreshAccessToken) {
+    const nextToken = await refreshAuthSession()
+    if (nextToken) return apiBlobRequest(path, nextToken, true)
+  }
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null) as ApiErrorBody | null
+    throw new ApiError(response.status, payload?.code ?? 'UNKNOWN_ERROR', payload?.message ?? `파일을 불러오지 못했습니다. (${response.status})`)
+  }
+  return response.blob()
 }

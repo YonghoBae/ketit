@@ -1,4 +1,4 @@
-import { apiRequest, createIdempotencyKey, toQuery, type Page } from './client'
+import { apiBlobRequest, apiRequest, createIdempotencyKey, toQuery, type Page } from './client'
 import type { AgentStatus, Listing, ListingDetail, OrderStatus, OwnedListingFilters, OwnedListingPage } from './types'
 
 export type AutomaticPurchase = {
@@ -68,6 +68,19 @@ export type Order = {
   id: number; listingId: number; buyerId: number; sellerId: number; status: OrderStatus
   unitPrice: number; quantity: number; shippingFee: number; totalAmount: number
   pointsUsed: number; cardChargedAmount: number; version: number
+  allowedActions?: ('CONFIRM' | 'OPEN_DISPUTE' | 'MARK_TICKET_SENT' | 'CANCEL')[]
+  disputableUntil?: string
+  disputeStatus?: 'OPEN' | 'RESOLVED' | null
+}
+
+export type DisputeReason = 'TICKET_NOT_DELIVERED' | 'TICKET_INFO_MISMATCH' | 'FALSE_ADJACENCY' | 'UNUSABLE_OR_DUPLICATE_TICKET' | 'FALSE_FACE_VALUE' | 'OTHER'
+export type DisputeEvidence = { id: number; originalName: string; mimeType: 'image/jpeg' | 'image/png' | 'video/mp4'; size: number; downloadUrl?: string }
+export type Dispute = {
+  id: number; orderId: number; reason: DisputeReason; description?: string
+  status: 'OPEN' | 'RESOLVED'; resolution: 'BUYER_WON' | 'SELLER_WON' | null
+  version: number; resolvedAt?: string | null; createdAt: string
+  evidence: DisputeEvidence[]
+  order: { id: number; status: OrderStatus; version: number; totalAmount?: number; sessionStartsAt?: string }
 }
 
 export type CheckoutPayment = {
@@ -202,5 +215,7 @@ export const tradeApi = {
   markTicketSent: (token: string, id: number, version: number) => apiRequest<Order>(`/api/orders/${id}/ticket-sent`, { method: 'POST', token, body: { version } }),
   confirmOrder: (token: string, id: number, version: number) => apiRequest<Order>(`/api/orders/${id}/confirm`, { method: 'POST', token, body: { version } }),
   cancelOrder: (token: string, id: number, version: number) => apiRequest<Order>(`/api/orders/${id}/cancel`, { method: 'POST', token, body: { version } }),
-  createDispute: (token: string, id: number, body: FormData) => apiRequest<Record<string, unknown>>(`/api/orders/${id}/disputes`, { method: 'POST', token, body }),
+  createDispute: (token: string, id: number, body: FormData) => apiRequest<Dispute>(`/api/orders/${id}/disputes`, { method: 'POST', token, body }),
+  dispute: (token: string, id: number) => apiRequest<Dispute>(`/api/disputes/${id}`, { token }),
+  disputeEvidence: (token: string, disputeId: number, evidenceId: number) => apiBlobRequest(`/api/disputes/${disputeId}/evidence/${evidenceId}`, token),
 }

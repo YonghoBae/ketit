@@ -12,6 +12,7 @@ import ChatRoomPage from './pages/ChatRoomPage'
 import CheckoutRoute from './pages/CheckoutRoute'
 import OffersPage from './pages/OffersPage'
 import DisputePage from './pages/DisputePage'
+import DisputeDetailPage from './pages/DisputeDetailPage'
 import MarketPage from './pages/MarketPage'
 import LastcallPage from './pages/LastcallPage'
 import SearchPage from './pages/SearchPage'
@@ -74,6 +75,7 @@ export default function App() {
           <Route path="/trade/:orderId/review" element={<ReviewWritePage />} />
           <Route path="/my/reviews/write" element={<ReviewOrdersPage />} />
           <Route path="/trade/:orderId/dispute" element={<DisputePage />} />
+          <Route path="/disputes/:disputeId" element={<DisputeDetailPage />} />
           <Route path="/sell" element={<ApiSellCreatePage />} />
           <Route path="/sell/:listingId/edit" element={<ApiSellCreatePage />} />
           <Route path="/my/listings" element={<MyListingsPage />} />
