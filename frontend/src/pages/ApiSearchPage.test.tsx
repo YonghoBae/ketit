@@ -66,4 +66,35 @@ describe('ApiSearchPage', () => {
     expect(get).toContain('keyword=%EC%95%84%EC%9D%B4%EC%9C%A0')
     expect(get).not.toContain('adjacentOnly')
   })
+
+  it('200자를 넘는 검색어는 요청하지 않고 입력 오류를 안내한다', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(<MemoryRouter initialEntries={[`/search?q=${'가'.repeat(201)}`]}><ApiSearchPage /></MemoryRouter>)
+
+    expect(screen.getByRole('alert')).toHaveTextContent('검색어는 200자 이하로 입력해주세요.')
+    expect(screen.getByRole('searchbox')).toHaveAttribute('maxlength', '200')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('검색 과정에서 사라진 선택 조건을 자동 해제했다고 알린다', async () => {
+    const response = {
+      ...chatResponse,
+      search: {
+        ...chatResponse.search,
+        clearedSelections: [{ filter: 'seatGrades', value: 'VIP', reason: 'OPTION_DISAPPEARED' }],
+      },
+    }
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/api/search/chat')) return new Response(JSON.stringify(response), { status: 200 })
+      if (url.includes('/api/performances/7')) return new Response(JSON.stringify(performance), { status: 200 })
+      return new Response(null, { status: 404 })
+    }))
+
+    render(<MemoryRouter initialEntries={['/search?q=아이유']}><ApiSearchPage /></MemoryRouter>)
+
+    expect(await screen.findByText('선택할 수 없어진 조건 1개를 자동으로 해제하고 다시 검색했어요.')).toBeInTheDocument()
+  })
 })

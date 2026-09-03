@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { catalogApi, type SearchFilters } from './catalog'
+import { catalogApi, type SearchClearedSelection, type SearchFilters } from './catalog'
 import type { ListingSummary, PerformanceDetail } from './types'
 
 export type ListingSearchItem = ListingSummary & { performance: PerformanceDetail }
@@ -8,9 +8,10 @@ type ListingSearchState = {
   items: ListingSearchItem[]
   loading: boolean
   error: Error | null
+  clearedSelections: SearchClearedSelection[]
 }
 
-const initialState: ListingSearchState = { items: [], loading: false, error: null }
+const initialState: ListingSearchState = { items: [], loading: false, error: null, clearedSelections: [] }
 
 export function useListingSearch(filters: SearchFilters, enabled = true): ListingSearchState {
   const [state, setState] = useState(initialState)
@@ -34,13 +35,14 @@ export function useListingSearch(filters: SearchFilters, enabled = true): Listin
           const performance = byId.get(item.performanceId)
           return performance ? [{ ...item, performance }] : []
         })
-        setState({ items, loading: false, error: null })
+        setState({ items, loading: false, error: null, clearedSelections: result.clearedSelections })
       } catch (error) {
         if (!active || controller.signal.aborted) return
         setState({
           items: [],
           loading: false,
           error: error instanceof Error ? error : new Error('매물 정보를 불러오지 못했습니다.'),
+          clearedSelections: [],
         })
       }
     }

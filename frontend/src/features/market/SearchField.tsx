@@ -12,11 +12,13 @@ export default function SearchField({
   onChange,
   placeholder,
   label = '공연 검색',
+  maxLength,
 }: {
   value: string
   onChange: (next: string) => void
   placeholder: string
   label?: string
+  maxLength?: number
 }) {
   return (
     <label className="flex items-center gap-2 rounded-md border border-line bg-surface px-3 focus-within:outline focus-within:outline-2 focus-within:outline-green-deep focus-within:outline-offset-2">
@@ -28,6 +30,7 @@ export default function SearchField({
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         aria-label={label}
+        maxLength={maxLength}
         className="min-h-[44px] w-full min-w-0 bg-transparent text-base text-ink placeholder:text-ink-secondary focus-visible:outline-none [&::-webkit-search-cancel-button]:hidden"
       />
       {value && (
