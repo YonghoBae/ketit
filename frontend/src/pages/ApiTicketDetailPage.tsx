@@ -31,6 +31,7 @@ export default function ApiTicketDetailPage() {
         <section><h3 className="text-base font-bold">가능한 양도 방식</h3><div className="mt-2 flex flex-wrap gap-2">{listing.delivery.map((method) => <span key={method} className="rounded-pill border border-line bg-surface px-3 py-2 text-sm font-semibold">{deliveryLabel[method] ?? method}</span>)}</div></section>
         {listing.description && <section className="rounded-md bg-soft p-4"><h3 className="text-sm font-bold">판매자 설명</h3><p className="mt-1 whitespace-pre-wrap text-sm text-ink-secondary">{listing.description}</p></section>}
         <div className="rounded-md bg-green-soft p-4 text-sm"><b className="text-green-deep">KETIT 에스크로 안전결제</b><p className="mt-1">구매확정 전까지 결제 대금을 안전하게 보관합니다.</p></div>
+        <Link to={`/tickets/${listing.listingId}/offers`} className="flex min-h-12 items-center justify-center rounded-md border border-line font-bold">가격제안 확인하기</Link>
         <Link to={`/checkout/${listing.listingId}`} className="flex min-h-[52px] items-center justify-center rounded-md bg-ink text-base font-bold text-surface">안전결제로 구매하기</Link>
       </div>
     </div>
