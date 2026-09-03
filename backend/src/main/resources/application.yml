@@ -103,6 +103,12 @@ getit:
     expiry-interval: PT1M
     recovery-scan-interval: PT1M
 
+  sms:
+    # 인증코드를 로그로 볼 수 있게 하는 로컬 전용 스위치(SmsSenderFallbackConfig).
+    # 제공자 구현(S15P21B105-23)이 붙기 전까지 로컬에서 휴대전화 인증을 눌러보려면 켠다.
+    # 배포 환경에서 켜지 않는다 — 로그를 읽는 사람이 누구의 번호든 인증할 수 있게 된다.
+    log-code: ${GETIT_SMS_LOG_CODE:false}
+
   evidence:
     # 분쟁 증빙 저장 루트. 앱 서버 로컬 디스크이며 단일 인스턴스를 전제한다.
     # 인스턴스를 늘릴 때는 오브젝트 스토리지로 옮겨야 하고, 교체 지점은 EvidenceStorage 하나다.

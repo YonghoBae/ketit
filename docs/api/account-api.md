@@ -89,12 +89,13 @@
 | 표현 | 필드 | 쓰이는 곳 |
 |---|---|---|
 | 공개 표현 | `id`, `nickname`, `reviewScore`, `encoreVibeScore`, `sellerStatus`, `sellerCancelledOrderCount` | `GET /api/users/{userId}` |
-| 본인 표현 | 공개 표현의 여섯 필드 + `email`, `phoneNumber`, `phoneVerified`, `sellSuspendedUntil`, `reactivationPendingListingCount`, `version` | `GET /api/users/me`, `PATCH /api/users/me`, `GET /api/admin/users/{userId}` |
+| 본인 표현 | 공개 표현의 여섯 필드 + `email`, `phoneNumber`, `phoneVerified`, `sellSuspendedUntil`, `reactivationPendingListingCount`, `pointBalance`, `version` | `GET /api/users/me`, `PATCH /api/users/me`, `GET /api/admin/users/{userId}` |
 
 - `reviewScore`는 리뷰가 하나도 없으면 `null`이다(`ACC-REV-006`). 값이 있으면 소수점 둘째 자리까지의 숫자다(`user.review_score`, `DECIMAL(3,2)`).
 - `encoreVibeScore`는 0~100 정수이고 리뷰가 없어도 `null`이 아니라 baseline 50이다(`ACC-VIBE-001`). `reviewScore`와 달리 전체 재계산이 아니라 리뷰 한 건마다 고정 가감치만큼 증분되는 별도 값이다.
 - `sellerCancelledOrderCount`는 그 판매자의 `CANCELLED` 주문 집계이며 별도 컬럼이 아니다(`ACC-PROF-005`).
 - `reactivationPendingListingCount`는 그 판매자의 `SUSPENDED_BY_POLICY` 매물 수 집계다(`ACC-SANCT-004`).
+- `pointBalance`는 `user.point_balance`를 그대로 노출한다(`ESCROW-PT-003`). 내역은 `GET /api/users/me/points`로 따로 조회하며 공개 표현에는 없다.
 - **계좌 정보, 결제수단, 주문 내역, 위반 기록은 두 표현 어디에도 넣지 않는다**(`ACC-PROF-004`). 위반 기록은 §6의 전용 엔드포인트로만 읽는다.
 - 비밀번호 원문과 해시는 어떤 응답에도 없다(`ACC-AUTH-002`).
 
@@ -161,6 +162,7 @@
   "sellSuspendedUntil": null,
   "sellerCancelledOrderCount": 0,
   "reactivationPendingListingCount": 0,
+  "pointBalance": 0,
   "version": 0
 }
 ```
@@ -569,6 +571,7 @@ SMS 제공자 호출 실패는 이 엔드포인트의 오류가 아니다. 행�
   "sellSuspendedUntil": "2026-09-03T18:00:00+09:00",
   "sellerCancelledOrderCount": 2,
   "reactivationPendingListingCount": 3,
+  "pointBalance": 21300,
   "version": 6
 }
 ```
@@ -583,7 +586,8 @@ SMS 제공자 호출 실패는 이 엔드포인트의 오류가 아니다. 행�
 부수 효과
 
 1. `user.nickname`을 갱신하고 `version`을 1 증가시킨다.
-2. 변경 이력을 저장하지 않는다(`ACC-PROF-002`). 알림과 외부 호출이 없다.
+2. **제출한 닉네임이 현재 값과 같으면 아무것도 바꾸지 않는다.** 응답은 200이고 `version`도 그대로다 — 프로필 폼을 열어 고치지 않고 저장하는 경로가 정상 사용이며, 그때마다 `version`을 올리면 다른 화면이 들고 있던 토큰이 이유 없이 무효가 된다.
+3. 변경 이력을 저장하지 않는다(`ACC-PROF-002`). 알림과 외부 호출이 없다.
 
 오류
 
@@ -667,6 +671,7 @@ SMS 제공자 호출 실패는 이 엔드포인트의 오류가 아니다. 행�
   "sellSuspendedUntil": "2026-09-03T18:00:00+09:00",
   "sellerCancelledOrderCount": 2,
   "reactivationPendingListingCount": 3,
+  "pointBalance": 21300,
   "version": 6
 }
 ```
