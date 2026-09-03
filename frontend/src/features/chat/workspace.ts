@@ -1,0 +1,56 @@
+import { chatApi, type ChatMessage, type ChatRoom, type ChatRoomItem } from '../../api/chat'
+import { ApiError } from '../../api/client'
+import { USE_MOCK_API } from '../../config/runtime'
+import { connectChat, previewTransport } from './transport'
+import { attachmentPolicies, validateAttachments } from '../common/attachmentPolicy'
+
+export function createChatPreview(): typeof chatApi {
+  const rooms: ChatRoom[] = [7781, 7782, 7783].map((roomId, i) => ({ roomId, orderId: 9107 + i, listingId: 7101 + i, listingType: 'NORMAL', listingStatus: 'SOLD', unitPrice: 50000, faceValue: 100000, quantity: 1, buyerId: 4021, sellerId: 733, counterpartNickname: i === 1 ? '예시 구매자' : '예시 판매자', myRole: i === 1 ? 'SELLER' : 'BUYER', unreadCount: 0, myLastReadMessageId: null, createdAt: '2026-09-01T10:00:00+09:00' }))
+  let sequence = 100
+  const rows: ChatMessage[] = Array.from({ length: 24 }, (_, i) => ({ messageId: i + 1, roomId: 7781, senderId: i % 2 ? 4021 : 733, type: 'TEXT', text: i === 23 ? '티켓 전달 방법을 확인해주세요.' : `예시 주문 대화 ${i + 1}`, images: [], createdAt: new Date(Date.UTC(2026, 8, 1, 1, i)).toISOString() }))
+  const images = new Map<number, Blob>()
+  const room = (id: number) => { const result = rooms.find(r => r.roomId === id); if (!result) throw new ApiError(404, 'CHAT_ROOM_NOT_FOUND', '채팅방을 찾을 수 없습니다.'); return result }
+  const append = (id: number, type: 'TEXT' | 'IMAGE', text: string | null, files: readonly File[] = []) => {
+    const r = room(id)
+    const message: ChatMessage = { messageId: ++sequence, roomId: id, senderId: r.myRole === 'BUYER' ? r.buyerId : r.sellerId, type, text, images: files.map(file => { const imageId = ++sequence; images.set(imageId, file); return { imageId, imageUrl: `/api/chat-images/${imageId}`, originalName: file.name, mimeType: file.type, size: file.size } }), createdAt: new Date().toISOString() }
+    rows.push(message); return structuredClone(message)
+  }
+  return {
+    rooms: async (_token, cursor) => {
+      const start = Number(cursor ?? 0)
+      if (!Number.isInteger(start) || start < 0) throw new ApiError(400, 'MALFORMED_REQUEST', '페이지를 다시 조회해주세요.')
+      const items: ChatRoomItem[] = rooms.slice(start, start + 20).map(r => { const last = rows.filter(m => m.roomId === r.roomId).at(-1); return { roomId: r.roomId, orderId: r.orderId, listingId: r.listingId, myRole: r.myRole, counterpartNickname: r.counterpartNickname, counterpartReviewScore: 4.6, listingTitleSummary: `KETIT 예시 공연 · 주문 ${r.orderId}`, unreadCount: r.unreadCount, lastMessage: last ? { messageId: last.messageId, type: last.type, preview: last.text ?? `사진 ${last.images.length}장`, createdAt: last.createdAt } : null } })
+      return { items, nextCursor: null, hasNext: false }
+    },
+    room: async (_token, id) => structuredClone(room(id)),
+    messages: async (_token, id, query = {}) => {
+      room(id)
+      const start = Number(query.cursor ?? 0)
+      if (!Number.isInteger(start) || start < 0) throw new ApiError(400, 'MALFORMED_REQUEST', '페이지를 다시 조회해주세요.')
+      const data = rows.filter(m => m.roomId === id && (!query.afterMessageId || m.messageId > query.afterMessageId)).sort((a, b) => query.afterMessageId ? a.messageId - b.messageId : b.messageId - a.messageId)
+      const end = start + (query.limit ?? 20)
+      return { items: structuredClone(data.slice(start, end)), hasNext: end < data.length, nextCursor: end < data.length ? String(end) : null }
+    },
+    sendText: async (_token, id, text) => { if (!text.trim() || text.length > 2000) throw new ApiError(422, 'VALIDATION_FAILED', '메시지는 1~2000자로 입력해주세요.'); return append(id, 'TEXT', text) },
+    sendImages: async (_token, id, files) => { const errors = validateAttachments(files, attachmentPolicies.chat); if (!files.length || errors.length) throw new ApiError(422, 'VALIDATION_FAILED', errors.join(' ') || '사진을 선택해주세요.'); return append(id, 'IMAGE', null, files) },
+    markRead: async (_token, id, messageId) => { const r = room(id); if (!rows.some(m => m.roomId === id && m.messageId === messageId)) throw new ApiError(422, 'MESSAGE_NOT_IN_ROOM', '메시지를 확인해주세요.'); r.myLastReadMessageId = Math.max(r.myLastReadMessageId ?? 0, messageId); return { roomId: id, lastReadMessageId: r.myLastReadMessageId, unreadCount: 0 } },
+    image: async (_token, id) => { const blob = images.get(id); if (!blob) throw new ApiError(404, 'IMAGE_NOT_FOUND', '사진을 찾을 수 없습니다.'); return blob },
+  }
+}
+export const chatWorkspace = USE_MOCK_API ? createChatPreview() : chatApi
+export const chatTransport = USE_MOCK_API ? previewTransport : connectChat
+
+// No order->room endpoint exists: resolve the identifiers returned by the authorized list.
+export async function findOrderRoom(token: string, orderId: number) {
+  const cursors = new Set<string>()
+  let cursor: string | undefined
+  do {
+    const page = await chatWorkspace.rooms(token, cursor)
+    const room = page.items.find(item => item.orderId === orderId)
+    if (room) return room.roomId
+    if (!page.hasNext) throw new ApiError(404, 'CHAT_ROOM_NOT_FOUND', '이 주문의 채팅방을 찾을 수 없습니다.')
+    if (!page.nextCursor || cursors.has(page.nextCursor)) throw new Error('채팅방 페이지 정보를 확인할 수 없습니다.')
+    cursor = page.nextCursor; cursors.add(cursor)
+  } while (cursor)
+  throw new Error('채팅방 페이지 정보를 확인할 수 없습니다.')
+}

@@ -72,8 +72,8 @@ describe('mobile header', () => {
 describe('2차 이관 라우트', () => {
   it.each([
     ['/checkout/jekyll', '안전결제'],
-    ['/chat', '채팅'],
-    ['/chat/thread-1', '채팅방'],
+    ['/chat', '주문 채팅'],
+    ['/chat/thread-1', '주문 채팅'],
     ['/agents/new/chat', '예약구매 조건 대화'],
     ['/agents/agent-1/chat', '예약구매 조건 대화'],
     ['/agents/agent-1/match', '예약구매 매칭 완료'],
@@ -95,6 +95,8 @@ describe('2차 이관 라우트', () => {
     ['/my/support', '고객센터 & 1:1 문의'],
   ])('renders %s with heading %s', async (path, heading) => {
     renderAt(path)
+    if (path === '/chat') await screen.findByRole('link', { name: /주문 9107/ })
+    if (path === '/chat/thread-1') await screen.findByRole('alert')
     if (path === '/sell') await screen.findByLabelText('공연 검색')
     if (path === '/my/reviews') await screen.findByText('아직 받은 리뷰가 없습니다.')
     if (path === '/my') await screen.findByText('제이엠')
@@ -115,6 +117,8 @@ describe('2차 이관 라우트', () => {
     ['/my/support', true, false],
   ])('gives %s back=%s bottomNav=%s', async (path, back, nav) => {
     renderAt(path)
+    if (path === '/chat') await screen.findByRole('link', { name: /주문 9107/ })
+    if (path === '/chat/thread-1') await screen.findByRole('alert')
     if (path === '/sell') await screen.findByLabelText('공연 검색')
     if (path === '/my/reviews') await screen.findByText('아직 받은 리뷰가 없습니다.')
     if (path === '/my') await screen.findByText('제이엠')

@@ -5,8 +5,15 @@ import { useStore } from '../data/store'
 import EscrowTimeline from '../features/trade/EscrowTimeline'
 import TicketStub from '../features/trade/TicketStub'
 import TransferTimeline from '../features/trade/TransferTimeline'
+import OrderChatSummary from '../features/chat/OrderChatSummary'
 
 export default function TradePage() {
+  const { orderId } = useParams()
+  if (/^[1-9][0-9]*$/.test(orderId ?? '')) return <OrderChatSummary key={orderId} orderId={Number(orderId)} />
+  return <PrototypeTradePage />
+}
+
+function PrototypeTradePage() {
   const { orderId } = useParams()
   const { getOrder, getTicket, confirmOrder } = useStore()
   const order = getOrder(orderId ?? '')
