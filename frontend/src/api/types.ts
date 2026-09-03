@@ -59,6 +59,15 @@ export type Listing = {
   pricedAt?: string
 }
 
+export type ListingDetail = Listing & {
+  sellerId: number
+  sellerNickname: string
+  sellerReviewScore: number | null
+  offerAvailable: boolean
+  minOfferedPrice: number | null
+  remainingOfferCount: number | null
+}
+
 export type OwnedListing = Pick<Listing, 'listingId' | 'performanceId' | 'sessionStartsAt' | 'type' | 'quantity' | 'seatType' | 'seatGrade' | 'faceValue' | 'currentUnitPrice' | 'delivery' | 'status' | 'version' | 'createdAt'> & {
   performanceTitle: string
   deletedAt: string | null
