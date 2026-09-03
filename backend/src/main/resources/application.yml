@@ -113,9 +113,14 @@ getit:
     settlement-interval: PT1M
     settlement-reconcile-interval: PT1M
 
+  # 솔라피 SMS(getit.sms.solapi.*)는 여기에 기본값을 두지 않는다. 빈 문자열이라도 값이
+  # 있으면 @ConditionalOnProperty가 "설정됨"으로 보고 발송기를 만들려다 기동이 깨진다.
+  # 환경 변수 GETIT_SOLAPI_API_KEY·GETIT_SOLAPI_API_SECRET·GETIT_SOLAPI_SENDER를 주입하면
+  # 스프링이 그대로 바인딩하고, 없으면 로깅 대체 발송기가 남는다.
+  # 계약은 docs/integrations/solapi-sms-contract.md다.
   sms:
     # 인증코드를 로그로 볼 수 있게 하는 로컬 전용 스위치(SmsSenderFallbackConfig).
-    # 제공자 구현(S15P21B105-23)이 붙기 전까지 로컬에서 휴대전화 인증을 눌러보려면 켠다.
+    # 솔라피 키가 없는 환경에서 휴대전화 인증을 눌러보려면 켠다.
     # 배포 환경에서 켜지 않는다 — 로그를 읽는 사람이 누구의 번호든 인증할 수 있게 된다.
     log-code: ${GETIT_SMS_LOG_CODE:false}
 
