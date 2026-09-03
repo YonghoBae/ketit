@@ -36,6 +36,14 @@ export type SearchChatResponse = {
   search: Page<ListingSummary> & { clearedSelections: SearchClearedSelection[] }
 }
 
+export type PerformanceSyncFailureReason = 'REQUIRED_FIELD_MISSING' | 'MALFORMED_RESPONSE' | 'KOPIS_CALL_FAILED' | 'PERSIST_FAILED'
+export type PerformanceSyncRun = {
+  id: number; startedAt: string; finishedAt: string | null
+  attemptedCount: number; createdCount: number; updatedCount: number; skippedCount: number
+  budgetExhausted: boolean
+  failures: { kopisId: string; reason: PerformanceSyncFailureReason }[]
+}
+
 export const catalogApi = {
   performances: (params: { q?: string; startsFrom?: string; startsTo?: string; cursor?: string; limit?: number } = {}) =>
     apiRequest<Page<PerformanceSummary>>(`/api/performances${toQuery(params)}`),
@@ -47,4 +55,6 @@ export const catalogApi = {
     apiRequest<Record<string, unknown>>(`/api/search/filter-options${toQuery(filters)}`),
   searchChat: (token: string, query: string, limit = 20) =>
     apiRequest<SearchChatResponse>('/api/search/chat', { method: 'POST', token, body: { query, limit } }),
+  performanceSyncRuns: (token: string, cursor?: string) =>
+    apiRequest<Page<PerformanceSyncRun>>(`/api/admin/performance-sync-runs${toQuery({ cursor, limit: 20 })}`, { token }),
 }
