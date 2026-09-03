@@ -264,6 +264,34 @@ export const tickets: Ticket[] = [
   },
 ]
 
+/** 라스트콜 달력의 같은 날짜 복수 매물 요약을 확인하기 위한 화면 전용 fixture. */
+export const lastcallExtraTickets: Ticket[] = [
+  {
+    id: 'day6-encore',
+    sessionId: 'day6-encore-0909',
+    transferNote: '모바일 티켓은 예매처 공식 양도로 전달돼요.',
+    title: 'DAY6 2026 ENCORE',
+    category: '콘서트',
+    venue: 'KSPO DOME',
+    dateLabel: '9/9(화) 20:00',
+    dday: 'D-16',
+    seatGrade: '스탠딩',
+    seatDetail: 'B구역 118번',
+    quantityLabel: '1매',
+    price: 124000,
+    listPrice: 132000,
+    delivery: '모바일 · 공식양도',
+    runtime: '180분 (인터미션 없음)',
+    ageRating: '만 7세 이상',
+    deliveryOptions: ['공식 양도', '직접 수령'],
+    deliveryFee: 0,
+    poster: '/assets/poster-day6.svg',
+    casting: 'DAY6',
+    urgent: true,
+    dutch: false,
+  },
+]
+
 export const initialAgents: Agent[] = [
   {
     id: 'agent-1',
