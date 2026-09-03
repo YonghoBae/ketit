@@ -26,13 +26,14 @@ export type SearchInterpretation = {
 }
 
 export type SearchIssue = { expression?: string; filter?: string; value?: string; reason: string }
+export type SearchClearedSelection = { filter: string; value: unknown; reason: 'OPTION_DISAPPEARED' }
 
 export type SearchChatResponse = {
   interpretation: SearchInterpretation
   unsupportedExpressions: SearchIssue[]
   unresolvedValues: SearchIssue[]
   fallback: { reason: string; notice: string } | null
-  search: Page<ListingSummary> & { clearedSelections: unknown[] }
+  search: Page<ListingSummary> & { clearedSelections: SearchClearedSelection[] }
 }
 
 export const catalogApi = {
@@ -41,7 +42,7 @@ export const catalogApi = {
   performance: (id: number) => apiRequest<PerformanceDetail>(`/api/performances/${id}`),
   seatGrades: (id: number) => apiRequest<{ performanceId: number; seatGradeParsed: boolean; faceValueInputRequired: boolean; grades: { name: string; faceValue: number }[] }>(`/api/performances/${id}/seat-grades`),
   sessions: (id: number, cursor?: string) => apiRequest<Page<PerformanceSession>>(`/api/performances/${id}/sessions${toQuery({ upcomingOnly: true, limit: 100, cursor })}`),
-  search: (filters: SearchFilters = {}) => apiRequest<Page<ListingSummary> & { clearedSelections: unknown[] }>(`/api/search/listings${toQuery(filters)}`),
+  search: (filters: SearchFilters = {}) => apiRequest<Page<ListingSummary> & { clearedSelections: SearchClearedSelection[] }>(`/api/search/listings${toQuery(filters)}`),
   filterOptions: (filters: Omit<SearchFilters, 'sort' | 'cursor' | 'limit'> = {}) =>
     apiRequest<Record<string, unknown>>(`/api/search/filter-options${toQuery(filters)}`),
   searchChat: (token: string, query: string, limit = 20) =>

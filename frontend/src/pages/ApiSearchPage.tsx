@@ -43,7 +43,8 @@ export default function ApiSearchPage() {
   const q = params.get('q') ?? ''
   const category = params.get('category') ?? ''
   const searched = q.trim().length > 0
-  const natural = useNaturalLanguageSearch(q, token, searched && Boolean(token))
+  const queryTooLong = q.trim().length > 200
+  const natural = useNaturalLanguageSearch(q, token, searched && !queryTooLong && Boolean(token))
   const response = natural.response
   const chips = useMemo(() => response?.interpretation.chips ?? [], [response])
   const relevantDisabled = chips.filter((_, index) => disabledChips.has(chipKey(q, index))).length
@@ -70,6 +71,10 @@ export default function ApiSearchPage() {
   const refined = useListingSearch(filters, Boolean(response && relevantDisabled > 0))
   const result = relevantDisabled > 0 ? refined : natural
   const rows = result.items.filter((item) => !category || item.performance.genre === category)
+  const clearedSelections = relevantDisabled > 0
+    ? refined.clearedSelections
+    : response?.search.clearedSelections ?? []
+  const pending = searched && !queryTooLong && (natural.loading || !response)
 
   const next = (patch: Record<string, string>) => {
     const merged = { ...(q ? { q } : {}), ...(category ? { category } : {}), ...patch }
@@ -88,6 +93,7 @@ export default function ApiSearchPage() {
         value={q}
         onChange={(value) => setParams(next({ q: value }), { replace: true })}
         placeholder={searchCopy.placeholder}
+        maxLength={200}
       />
       <CategoryTabs
         value={category}
@@ -106,11 +112,15 @@ export default function ApiSearchPage() {
         </div>
       )}
 
+      {queryTooLong && <p role="alert" className="rounded-md border border-orange bg-orange-soft px-4 py-3 text-sm font-semibold text-ink">검색어는 200자 이하로 입력해주세요.</p>}
+
       {response?.fallback && (
         <p role="status" className="rounded-md border border-orange-soft bg-orange-soft px-4 py-3 text-sm font-semibold text-ink">
           {response.fallback.notice}
         </p>
       )}
+
+      {clearedSelections.length > 0 && <p role="status" className="rounded-md border border-orange bg-orange-soft px-4 py-3 text-sm font-semibold text-ink">선택할 수 없어진 조건 {clearedSelections.length}개를 자동으로 해제하고 다시 검색했어요.</p>}
 
       {chips.length > 0 && (
         <div>
@@ -147,14 +157,14 @@ export default function ApiSearchPage() {
         </div>
       ) : null}
 
-      {searched && <h2 className="text-base font-extrabold text-ink">검색 결과 {rows.length}건</h2>}
-      {searched && result.loading ? (
+      {searched && !queryTooLong && <h2 className="text-base font-extrabold text-ink">검색 결과 {rows.length}건</h2>}
+      {pending || (searched && result.loading) ? (
         <LoadingState message="검색 조건을 분석하고 있어요." />
-      ) : searched && result.error ? (
+      ) : searched && !queryTooLong && result.error ? (
         <ErrorState error={result.error} title="검색 결과를 불러오지 못했어요." />
-      ) : searched && rows.length === 0 ? (
+      ) : searched && !queryTooLong && rows.length === 0 ? (
         <EmptyNote hint="조건을 줄이거나 예약구매로 등록해 보세요.">{`'${q}' 검색 결과가 없어요`}</EmptyNote>
-      ) : searched ? (
+      ) : searched && !queryTooLong ? (
         <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
           {rows.map((item) => <ApiListingCard key={item.listingId} item={item} />)}
         </div>
