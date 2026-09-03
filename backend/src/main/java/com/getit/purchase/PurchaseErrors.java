@@ -90,6 +90,18 @@ public final class PurchaseErrors {
                 "예약 시간이 지났습니다. 매물이 다시 판매 중으로 돌아갑니다.");
     }
 
+    /**
+     * {@code Idempotency-Key}가 토스 {@code orderId} 제약을 벗어났다.
+     *
+     * <p>이 값이 곧 {@code provider_order_id}이므로 6–64자, 영문·숫자·{@code -}·{@code _}여야
+     * 한다(§4). 여기서 막지 않으면 승인 호출까지 갔다가 제공자가 거절하고, 그때는 이미 매물이
+     * {@code PAYMENT_PENDING}으로 잡혀 있다.
+     */
+    public static ApiException orderIdFormatInvalid() {
+        return validation("Idempotency-Key", "ORDER_ID_FORMAT_INVALID",
+                "요청 식별자는 6~64자의 영문·숫자·하이픈·밑줄이어야 합니다.");
+    }
+
     public static ApiException validation(String field, String code, String message) {
         return ApiException.validation(List.of(new FieldErrorItem(field, code, message)));
     }
