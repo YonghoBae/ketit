@@ -59,6 +59,7 @@ public class OrderService {
     private final OrderContextReader contextReader;
     private final CurrentUserProvider currentUserProvider;
     private final NotificationService notificationService;
+    private final OrderConfirmationService confirmationService;
 
     public OrderService(
             OrderRepository orderRepository,
@@ -68,7 +69,8 @@ public class OrderService {
             CancellationPenaltyRepository penaltyRepository,
             OrderContextReader contextReader,
             CurrentUserProvider currentUserProvider,
-            NotificationService notificationService) {
+            NotificationService notificationService,
+            OrderConfirmationService confirmationService) {
 
         this.orderRepository = orderRepository;
         this.paymentRepository = paymentRepository;
@@ -78,6 +80,7 @@ public class OrderService {
         this.contextReader = contextReader;
         this.currentUserProvider = currentUserProvider;
         this.notificationService = notificationService;
+        this.confirmationService = confirmationService;
     }
 
     // ---- 조회 -----------------------------------------------------------
@@ -152,26 +155,9 @@ public class OrderService {
             throw OrderErrors.orderDisputed();
         }
 
-        Long linkedAccountId = contextReader.findVerifiedAccountId(context.sellerId())
-                .orElseThrow(OrderErrors::sellerAccountMissing);
-
-        order.confirm();
-        Settlement settlement = settlementRepository.findByOrderId(orderId)
-                .orElseGet(() -> settlementRepository.save(Settlement.requested(
-                        orderId,
-                        context.sellerId(),
-                        linkedAccountId,
-                        order.getTotalAmount(),
-                        UUID.randomUUID().toString(),
-                        newInstitutionTxId())));
-        orderRepository.flush();
-
-        notificationService.notify(context.sellerId(), "ORDER_CONFIRMED", orderId,
-                "구매가 확정되었습니다",
-                "정산이 접수되었습니다. 공연 시작 24시간 이후에 순차적으로 입금됩니다.");
-        notificationService.notify(order.getBuyerId(), "ORDER_CONFIRMED", orderId,
-                "구매확정이 완료되었습니다",
-                "거래가 마무리되었습니다. 이용해 주셔서 감사합니다.");
+        // 주문 측 효과는 자동확정 스케줄러와 완전히 같아야 한다(ESCROW-STATE-003).
+        // 그래서 전이 자체는 공통 서비스가 소유하고, 여기서는 앞단 검사만 한다.
+        Settlement settlement = confirmationService.confirmAndRequestSettlement(order, context.sellerId());
         return OrderConfirmResponse.of(order, settlement);
     }
 
