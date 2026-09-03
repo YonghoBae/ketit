@@ -77,6 +77,7 @@ export default function ApiTicketDetailPage() {
 
         <section aria-labelledby="seller-title" className="rounded-md border border-line bg-surface p-4">
           <h3 id="seller-title" className="text-xs text-ink-secondary">판매자</h3>
+          {listing.sellerId && <Link to={`/users/${listing.sellerId}`} className="inline-flex min-h-11 items-center font-bold text-green-deep">판매자 프로필 보기</Link>}
           <div className="mt-1 flex items-center justify-between gap-3"><strong className="text-sm text-ink">{listing.sellerNickname}</strong><span className="text-sm font-bold text-green-deep">{listing.sellerReviewScore === null ? '첫 거래 판매자' : `★ ${listing.sellerReviewScore.toFixed(1)}`}</span></div>
         </section>
 

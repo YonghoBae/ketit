@@ -73,6 +73,8 @@ describe('stub routes', () => {
   it.each([['/notifications', '알림']])('renders %s with heading %s', async (path, heading) => {
     renderAt(path)
     if (path === '/sell') await screen.findByLabelText('공연 검색')
+    if (path === '/my') await screen.findByText('제이엠')
+    if (path === '/my/profile') await screen.findByLabelText('닉네임')
     expect(screen.getByRole('heading', { level: 1, name: heading })).toBeInTheDocument()
     expect(screen.getByText(/다음 단계/)).toBeInTheDocument()
   })
@@ -106,6 +108,8 @@ describe('2차 이관 라우트', () => {
   ])('renders %s with heading %s', async (path, heading) => {
     renderAt(path)
     if (path === '/sell') await screen.findByLabelText('공연 검색')
+    if (path === '/my') await screen.findByText('제이엠')
+    if (path === '/my/profile') await screen.findByLabelText('닉네임')
     expect(screen.getByRole('heading', { level: 1, name: heading })).toBeInTheDocument()
   })
 
@@ -123,6 +127,8 @@ describe('2차 이관 라우트', () => {
   ])('gives %s back=%s bottomNav=%s', async (path, back, nav) => {
     renderAt(path)
     if (path === '/sell') await screen.findByLabelText('공연 검색')
+    if (path === '/my') await screen.findByText('제이엠')
+    if (path === '/my/profile') await screen.findByLabelText('닉네임')
     expect(screen.queryByRole('banner', { name: '모바일 헤더' })).not.toBeInTheDocument()
     const bar = within(screen.getByRole('banner', { name: '화면 헤더' }))
     expect(!!bar.queryByRole('button', { name: '뒤로' })).toBe(back)
@@ -231,8 +237,9 @@ describe('bottom nav active tab', () => {
     ['/agents', '자동구매'],
     ['/my', '마이'],
     ['/my/wishlist', '마이'],
-  ])('lights %s for %s', (path, label) => {
+  ])('lights %s for %s', async (path, label) => {
     renderAt(path)
+    if (path === '/my') await screen.findByText('제이엠')
     expectActiveTab(label)
   })
 })
