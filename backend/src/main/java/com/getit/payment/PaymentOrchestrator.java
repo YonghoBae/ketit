@@ -126,6 +126,8 @@ public class PaymentOrchestrator {
                     idempotencyKey,
                     payment.getProviderOrderId(),
                     billingKey,
+                    // 빌링키를 발급할 때 쓴 값과 같아야 토스가 승인한다.
+                    com.getit.contract.CustomerKeys.of(payment.getBuyerId()),
                     payment.approvalAmount());
         } catch (UnsupportedOperationException e) {
             // 접점이 아직 구현되지 않았다는 뜻이다. 이건 제공자 결과가 아니라 우리 쪽 결함이므로

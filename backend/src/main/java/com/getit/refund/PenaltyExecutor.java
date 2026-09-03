@@ -77,7 +77,10 @@ public class PenaltyExecutor {
         try {
             // ---- 외부 호출 구간. 트랜잭션 밖이며 재시도는 같은 키로 온다 ----
             approval = cardPaymentGateway.approve(
-                    idempotencyKey, orderId, billingKey, penalty.getAmount());
+                    idempotencyKey, orderId, billingKey,
+                    // 페널티는 판매자 카드로 청구한다. 그 사람의 빌링키에 대응하는 값이다.
+                    com.getit.contract.CustomerKeys.of(penalty.getSellerId()),
+                    penalty.getAmount());
         } catch (UnsupportedOperationException e) {
             throw e;
         } catch (RuntimeException e) {

@@ -306,7 +306,9 @@ public class PaymentMethodService {
 
     /** 제공자에게 보내는 사용자 식별자. 카드와 무관한 우리 쪽 값이다. */
     private static String customerKeyOf(Long userId) {
-        return "getit-user-" + userId;
+        // 승인 시각에 쓰는 값과 반드시 같아야 하므로 채번을 한곳에 모았다(CustomerKeys).
+        // 두 곳에서 따로 만들면 규칙이 갈라지는 순간 모든 자동구매가 거절된다.
+        return com.getit.contract.CustomerKeys.of(userId);
     }
 
     private static String newProviderIdempotencyKey() {

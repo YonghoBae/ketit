@@ -227,7 +227,7 @@ class RefundExecutionTest {
     @DisplayName("페널티가 확정되면 그 전액이 구매자 포인트로 적립된다")
     void penaltySuccessAwardsPoints() {
         long penaltyId = newPenalty();
-        given(cardPaymentGateway.approve(anyString(), anyString(), anyString(), anyInt()))
+        given(cardPaymentGateway.approve(anyString(), anyString(), anyString(), anyString(), anyInt()))
                 .willReturn(new CardPaymentGateway.CardApproval(ProviderOutcome.SUCCEEDED, "pk-pen"));
 
         penaltyExecutor.execute(penaltyId);
@@ -241,7 +241,7 @@ class RefundExecutionTest {
     @DisplayName("페널티 청구가 실패하면 아무것도 적립하지 않는다")
     void penaltyFailureAwardsNothing() {
         long penaltyId = newPenalty();
-        given(cardPaymentGateway.approve(anyString(), anyString(), anyString(), anyInt()))
+        given(cardPaymentGateway.approve(anyString(), anyString(), anyString(), anyString(), anyInt()))
                 .willReturn(new CardPaymentGateway.CardApproval(ProviderOutcome.FAILED, null));
 
         penaltyExecutor.execute(penaltyId);
@@ -257,7 +257,7 @@ class RefundExecutionTest {
         long refundId = newRefund(RefundCause.SELLER_CANCEL);
         long penaltyId = newPenalty();
         markOrderRefundPending();
-        given(cardPaymentGateway.approve(anyString(), anyString(), anyString(), anyInt()))
+        given(cardPaymentGateway.approve(anyString(), anyString(), anyString(), anyString(), anyInt()))
                 .willReturn(new CardPaymentGateway.CardApproval(ProviderOutcome.FAILED, null));
         cancelSucceeds();
 

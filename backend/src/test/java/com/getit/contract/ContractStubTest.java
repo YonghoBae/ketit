@@ -64,7 +64,7 @@ class ContractStubTest {
         assertThatThrownBy(() -> chatRoomService.openForOrder(1L, 2L, 3L))
                 .isInstanceOf(org.springframework.transaction.IllegalTransactionStateException.class);
 
-        assertThatThrownBy(() -> cardPaymentGateway.approve("key", "order", "billing", 10000))
+        assertThatThrownBy(() -> cardPaymentGateway.approve("key", "order", "billing", "customer", 10000))
                 .isInstanceOf(UnsupportedOperationException.class)
                 .hasMessageContaining("BE-1");
 
