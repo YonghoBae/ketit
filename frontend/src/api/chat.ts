@@ -1,10 +1,21 @@
-import { apiRequest, toQuery, type Page } from './client'
+import { apiRequest, apiBlobRequest, toQuery, type Page } from './client'
 
+export type ChatImage = { imageId: number; imageUrl: string; originalName: string; mimeType: string; size: number }
+export type ChatMessage = { messageId: number; roomId: number; senderId: number; type: 'TEXT' | 'IMAGE'; text: string | null; images: ChatImage[]; createdAt: string }
+export type ChatRoom = { roomId: number; listingId: number; listingType: string; listingStatus: string; unitPrice: number; faceValue: number; quantity: number; buyerId: number; sellerId: number; counterpartNickname: string; myRole: 'BUYER' | 'SELLER'; orderId: number; unreadCount: number; myLastReadMessageId: number | null; createdAt: string }
+export type ChatRoomItem = Pick<ChatRoom, 'roomId' | 'listingId' | 'orderId' | 'myRole' | 'counterpartNickname' | 'unreadCount'> & { listingTitleSummary: string; counterpartReviewScore: number | null; lastMessage: { messageId: number; type: 'TEXT' | 'IMAGE'; preview: string; createdAt: string } | null }
+export type MessageQuery = { cursor?: string; afterMessageId?: number; limit?: number }
 export const chatApi = {
-  // 채팅방은 주문 생성 트랜잭션에서 서버가 만든다. 구매 전 생성 API는 호출하지 않는다.
-  rooms: (token: string, cursor?: string) => apiRequest<Page<Record<string, unknown>>>(`/api/chat-rooms${toQuery({ cursor })}`, { token }),
-  room: (token: string, id: number) => apiRequest<Record<string, unknown>>(`/api/chat-rooms/${id}`, { token }),
-  messages: (token: string, id: number, cursor?: string) => apiRequest<Page<Record<string, unknown>>>(`/api/chat-rooms/${id}/messages${toQuery({ cursor })}`, { token }),
-  sendMessage: (token: string, id: number, content: string) => apiRequest<Record<string, unknown>>(`/api/chat-rooms/${id}/messages`, { method: 'POST', token, body: { content } }),
-  markRead: (token: string, id: number) => apiRequest<void>(`/api/chat-rooms/${id}/read`, { method: 'POST', token }),
+  rooms: (token: string, cursor?: string) => apiRequest<Page<ChatRoomItem>>(`/api/chat-rooms${toQuery({ cursor, limit: 20 })}`, { token }),
+  room: (token: string, id: number) => apiRequest<ChatRoom>(`/api/chat-rooms/${id}`, { token }),
+  messages: (token: string, id: number, query: MessageQuery = {}) => apiRequest<Page<ChatMessage>>(`/api/chat-rooms/${id}/messages${toQuery({ limit: 20, ...query })}`, { token }),
+  sendText: (token: string, id: number, text: string) => apiRequest<ChatMessage>(`/api/chat-rooms/${id}/messages`, { method: 'POST', token, body: { type: 'TEXT', text }, skipAuthRefresh: true }),
+  sendImages: (token: string, id: number, images: readonly File[]) => {
+    const body = new FormData()
+    body.append('payload', new Blob([JSON.stringify({ type: 'IMAGE' })], { type: 'application/json' }))
+    images.forEach(file => body.append('images', file))
+    return apiRequest<ChatMessage>(`/api/chat-rooms/${id}/messages`, { method: 'POST', token, body, skipAuthRefresh: true })
+  },
+  markRead: (token: string, id: number, lastReadMessageId: number) => apiRequest<{ roomId: number; lastReadMessageId: number; unreadCount: number }>(`/api/chat-rooms/${id}/read`, { method: 'POST', token, body: { lastReadMessageId } }),
+  image: (token: string, imageId: number) => apiBlobRequest(`/api/chat-images/${imageId}`, token),
 }

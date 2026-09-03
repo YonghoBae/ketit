@@ -11,6 +11,7 @@ import { ProfileError, ProfilePreviewNotice } from '../../features/profile/Profi
 import SellerReviewSection from '../../features/profile/SellerReviewSection'
 
 const entries = [
+  ['주문 채팅', '/chat'],
   ['내 가격제안', '/my/offers'],
   ['정산 계좌', '/my/accounts'], ['등록 카드', '/my/payments'], ['알림함', '/notifications'],
   ['자동구매 · 예약구매', '/agents'], ['구매 내역', '/my/purchases'], ['판매 내역', '/my/sales'],

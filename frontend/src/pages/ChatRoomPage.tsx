@@ -1,180 +1,52 @@
-import { useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { Link, useParams } from 'react-router'
+import { useAuth } from '../auth/AuthProvider'
 import { useBackBarTitle } from '../AppShell/backBarTitle'
-import { won } from '../data/mockData'
-import { useStore } from '../data/store'
-import Bubble from '../features/chat/Bubble'
-import ChatComposer from '../features/chat/ChatComposer'
-import { OfferAccepted, OfferSent } from '../features/chat/OfferCard'
+import { LoadingState } from '../features/common/AsyncState'
+import Button from '../features/common/Button'
+import { ChatError, ChatPreviewNotice } from '../features/chat/ChatFeedback'
+import MessageList from '../features/chat/MessageList'
+import OrderChatComposer from '../features/chat/OrderChatComposer'
+import { useOrderChat } from '../features/chat/useOrderChat'
 
-/**
- * 원본 chat-room (4212). 1:1 거래 채팅 + 가격제안.
- *
- * 제안가는 **정가를 넘을 수 없다** — "모든 매물이 정가 이하"가 플랫폼 핵심 규칙이라
- * 초과 입력은 제안을 만들지 않고 거절한다.
- */
 export default function ChatRoomPage() {
   const { threadId } = useParams()
-  const { chatThreads, chatMessages, priceOffers, getTicket, sendMessage, createPriceOffer, acceptPriceOffer } =
-    useStore()
-
-  const thread = chatThreads.find((t) => t.id === threadId)
-  const ticket = thread ? getTicket(thread.ticketId) : undefined
-  useBackBarTitle(thread?.peerName ?? null)
-
-  const [offerOpen, setOfferOpen] = useState(false)
-  const [offerPrice, setOfferPrice] = useState('')
-  const [offerError, setOfferError] = useState('')
-
-  if (!thread || !ticket) {
-    return (
-      <div className="flex flex-col gap-3">
-        <h1 className="text-xl font-bold text-ink">채팅방</h1>
-        <p className="text-sm text-ink-secondary">이 대화를 찾을 수 없어요.</p>
-        <Link to="/chat" className="text-sm font-bold text-green-deep underline">
-          채팅 목록으로
-        </Link>
-      </div>
-    )
-  }
-
-  const messages = chatMessages.filter((m) => m.threadId === thread.id)
-  const offerById = (id?: string) => priceOffers.find((o) => o.id === id)
-  const reserved = priceOffers.find((o) => o.threadId === thread.id && o.status === 'ACCEPTED')
-
-  function submitOffer(e: React.FormEvent) {
-    e.preventDefault()
-    if (!thread || !ticket) return
-    const price = Number(offerPrice)
-    if (Number.isFinite(price) && price > ticket.listPrice) {
-      setOfferError(`정가(${won(ticket.listPrice)})를 넘는 금액은 제안할 수 없어요.`)
-      return
-    }
-    if (!createPriceOffer(thread.id, price)) {
-      setOfferError('제안가를 1원 이상의 정수로 입력해주세요.')
-      return
-    }
-    setOfferError('')
-    setOfferPrice('')
-    setOfferOpen(false)
-  }
-
-  return (
-    <div className="flex flex-col gap-3">
-      <h1 className="sr-only">채팅방</h1>
-
-      {/* 원본 `.chat-product-bar` — 이 대화가 걸린 매물 요약 */}
-      <section className="flex flex-wrap items-center justify-between gap-3 rounded-md bg-surface p-3 shadow-sm">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <img
-            src={ticket.poster}
-            alt=""
-            width={40}
-            height={40}
-            className="aspect-square h-10 w-10 shrink-0 rounded-sm border border-line-subtle bg-soft object-contain"
-          />
-          <div className="min-w-0">
-            <h2 className="truncate text-base font-extrabold text-ink">{ticket.title}</h2>
-            <p className="text-xs text-ink-secondary">
-              {ticket.dateLabel} · 판매가 {won(ticket.price)}
-            </p>
-            <p className="text-xs font-bold text-green-deep">
-              {thread.peerName} ★ {thread.peerTrustScore}
-            </p>
-          </div>
-        </div>
-        <div className="flex gap-2">
-          <button
-            type="button"
-            aria-expanded={offerOpen}
-            onClick={() => setOfferOpen((v) => !v)}
-            className="min-h-[44px] rounded-sm border border-line bg-soft px-3 text-xs font-extrabold text-ink"
-          >
-            가격제안
-          </button>
-          <Link
-            to={`/checkout/${ticket.id}`}
-            className="flex min-h-[44px] items-center rounded-sm bg-ink px-3 text-xs font-extrabold text-surface"
-          >
-            안전결제 구매
-          </Link>
-        </div>
-      </section>
-
-      {offerOpen && (
-        <form onSubmit={submitOffer} noValidate className="flex flex-col gap-2 rounded-md bg-surface p-4 shadow-sm">
-          <label className="flex flex-col gap-1.5">
-            <span className="text-sm font-semibold text-ink">제안가 (1매당)</span>
-            <input
-              type="number"
-              min={1}
-              max={ticket.listPrice}
-              value={offerPrice}
-              onChange={(e) => setOfferPrice(e.target.value)}
-              aria-describedby="offer-hint"
-              className="min-h-[44px] rounded-md border border-line bg-surface px-3 text-base text-ink focus:border-green"
-            />
-          </label>
-          <span id="offer-hint" className="text-xs text-ink-secondary">
-            정가 {won(ticket.listPrice)} 이하만 제안할 수 있어요. 수락되면{' '}
-            {thread.peerName}님이 10분간 단독 예약해 둡니다.
-          </span>
-          {offerError && (
-            <p
-              role="alert"
-              className="rounded-md bg-orange-soft px-4 py-3 text-sm font-semibold text-ink"
-            >
-              {offerError}
-            </p>
-          )}
-          <button
-            type="submit"
-            className="min-h-[44px] rounded-md bg-ink text-sm font-bold text-surface"
-          >
-            제안 보내기
-          </button>
-        </form>
-      )}
-
-      {/* 원본 10분 독점 예약 배너 — 수락된 제안이 있을 때만 */}
-      {reserved && (
-        <p className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-green-deep px-3 py-2 text-xs font-bold text-surface">
-          <span>[단독 예약 중] 제안가 {won(reserved.pricePerTicket)}에 결제 가능</span>
-          {/* 원본은 라이브 카운트다운이지만 프로토타입에 타이머가 없다 —
-              수락 시 store가 확정한 `reserveLabel`을 그대로 그린다. */}
-          <span className="rounded-sm bg-ink/25 px-1.5 py-0.5">{reserved.reserveLabel}</span>
-        </p>
-      )}
-
-      <div className="flex flex-col gap-3">
-        {messages.map((m) => {
-          const offer = offerById(m.offerId)
-          if (m.kind === 'offer' && offer) {
-            return (
-              <OfferSent
-                key={m.id}
-                offer={offer}
-                ticket={ticket}
-                onAccept={() => acceptPriceOffer(offer.id)}
-              />
-            )
-          }
-          if (m.kind === 'offerAccepted' && offer) {
-            return <OfferAccepted key={m.id} offer={offer} ticket={ticket} />
-          }
-          return (
-            <Bubble key={m.id} from={m.from}>
-              {m.text}
-            </Bubble>
-          )
-        })}
-      </div>
-
-      <ChatComposer
-        label="메시지"
-        placeholder="메시지를 입력하세요..."
-        onSend={(text) => sendMessage(thread.id, text)}
-      />
-    </div>
-  )
+  const { token } = useAuth()
+  return <Room key={`${token}:${threadId}`} roomId={Number(threadId)} token={token} />
+}
+function Room({ roomId, token }: { roomId: number; token: string | null }) {
+  const chat = useOrderChat(token, roomId)
+  const { read } = chat
+  const latest = useRef<HTMLDivElement>(null)
+  const latestId = Math.max(0, ...chat.messages.map(message => message.messageId))
+  useBackBarTitle(chat.room?.counterpartNickname ?? '채팅방')
+  useEffect(() => {
+    const node = latest.current
+    if (!node || !latestId || !('IntersectionObserver' in window)) return
+    let visible = false
+    const mark = () => { if (visible) void read(latestId) }
+    const observer = new IntersectionObserver(entries => { visible = entries[0].isIntersecting; mark() })
+    observer.observe(node)
+    document.addEventListener('visibilitychange', mark)
+    return () => { observer.disconnect(); document.removeEventListener('visibilitychange', mark) }
+  }, [latestId, read, chat.loading, chat.error])
+  const labels = { connecting: '실시간 연결 중', connected: '실시간 연결됨', disconnected: '연결이 끊겼습니다. 재연결 중입니다.', failed: '실시간 연결 실패', preview: '예시 대화' }
+  return <div className="mx-auto grid w-full min-w-0 max-w-3xl gap-4">
+    <h1 className="text-xl font-extrabold">주문 채팅</h1><ChatPreviewNotice />
+    {chat.loading && <LoadingState />}
+    {!!chat.error && <ChatError error={chat.error} retry={chat.reload} />}
+    {!chat.loading && !chat.error && chat.room && token && <>
+      <section className="grid gap-2 rounded-md border border-line bg-surface p-4"><h2 className="font-bold">{chat.room.counterpartNickname} · {chat.room.myRole === 'BUYER' ? '구매자' : '판매자'}로 참여</h2><p>주문 #{chat.room.orderId}</p><div className="flex flex-wrap gap-4"><Link className="inline-flex min-h-11 items-center underline" to={`/trade/${chat.room.orderId}`}>주문 상세</Link><Link className="inline-flex min-h-11 items-center underline" to="/chat">다른 주문 채팅</Link></div></section>
+      <p role="status">{labels[chat.connection]}{chat.recovering && ' · 누락된 메시지 확인 중'}</p>
+      {chat.connection === 'failed' && <Button variant="secondary" onClick={chat.reconnect}>실시간 다시 연결</Button>}
+      <Button variant="secondary" disabled={chat.recovering} onClick={() => void chat.recover()}>최신 메시지 조회</Button>
+      {!!chat.recoveryError && <ChatError error={chat.recoveryError} retry={() => void chat.recover()} />}
+      {chat.nextCursor && <Button variant="secondary" busy={chat.olderBusy} onClick={() => void chat.older()}>이전 메시지 불러오기</Button>}
+      {!!chat.pageError && <ChatError error={chat.pageError} retry={() => void chat.older()} />}
+      <MessageList messages={chat.messages} myId={chat.room.myRole === 'BUYER' ? chat.room.buyerId : chat.room.sellerId} token={token} />
+      <div ref={latest} className="min-h-px" aria-label="최신 메시지 위치" />
+      {!!chat.readError && <><p className="text-sm">읽음 처리에 실패했습니다. 대화는 계속할 수 있습니다.</p><Button variant="secondary" onClick={() => void chat.read(latestId, true)}>읽음 다시 처리</Button></>}
+      <OrderChatComposer token={token} roomId={roomId} onSent={chat.sent} onAccessError={chat.failAccess} />
+    </>}
+  </div>
 }
