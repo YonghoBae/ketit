@@ -2,6 +2,7 @@ package com.getit.common.error;
 
 import tools.jackson.databind.exc.UnrecognizedPropertyException;
 import jakarta.validation.ConstraintViolation;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import java.util.ArrayList;
 import java.util.List;
@@ -21,6 +22,9 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
+import org.springframework.web.multipart.MultipartException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 /**
  * 모든 오류 응답을 만드는 유일한 지점.
@@ -98,8 +102,8 @@ public class GlobalExceptionHandler {
     // ---- 404 / 415 -----------------------------------------------------
 
     @ExceptionHandler(NoResourceFoundException.class)
-    public ResponseEntity<ErrorResponse> handleNoResource(NoResourceFoundException e) {
-        return respond(ErrorCode.NOT_FOUND);
+    public ResponseEntity<ErrorResponse> handleNoResource(NoResourceFoundException e, HttpServletRequest request) {
+        return missingFeature(request);
     }
 
     /**
@@ -107,13 +111,40 @@ public class GlobalExceptionHandler {
      * "없는 기능은 404"이므로 404로 내린다.
      */
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
-    public ResponseEntity<ErrorResponse> handleMethodNotSupported(HttpRequestMethodNotSupportedException e) {
-        return respond(ErrorCode.NOT_FOUND);
+    public ResponseEntity<ErrorResponse> handleMethodNotSupported(HttpRequestMethodNotSupportedException e, HttpServletRequest request) {
+        return missingFeature(request);
     }
 
     @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
-    public ResponseEntity<ErrorResponse> handleMediaType(HttpMediaTypeNotSupportedException e) {
-        return respond(ErrorCode.UNSUPPORTED_MEDIA_TYPE);
+    public ResponseEntity<ErrorResponse> handleMediaType(HttpMediaTypeNotSupportedException e, HttpServletRequest request) {
+        return respond(isChat(request) ? ErrorCode.MALFORMED_REQUEST : ErrorCode.UNSUPPORTED_MEDIA_TYPE);
+    }
+
+    @ExceptionHandler(MissingServletRequestPartException.class)
+    public ResponseEntity<ErrorResponse> handleMissingPart(MissingServletRequestPartException e) {
+        return respond(ErrorCode.MALFORMED_REQUEST);
+    }
+
+    @ExceptionHandler(MultipartException.class)
+    public ResponseEntity<ErrorResponse> handleMultipart(MultipartException e) {
+        if (e instanceof MaxUploadSizeExceededException) {
+            return ResponseEntity.status(413).body(new ErrorResponse(
+                    "PAYLOAD_TOO_LARGE", "업로드 요청이 허용 용량을 초과했습니다.", List.of()));
+        }
+        return respond(ErrorCode.MALFORMED_REQUEST);
+    }
+
+    private ResponseEntity<ErrorResponse> missingFeature(HttpServletRequest request) {
+        if (isChat(request)) {
+            return ResponseEntity.status(404).body(new ErrorResponse(
+                    "FEATURE_NOT_FOUND", "제공하지 않는 기능입니다.", List.of()));
+        }
+        return respond(ErrorCode.NOT_FOUND);
+    }
+
+    private boolean isChat(HttpServletRequest request) {
+        String path = request.getRequestURI().substring(request.getContextPath().length());
+        return path.equals("/api/chat-rooms") || path.startsWith("/api/chat-rooms/");
     }
 
     // ---- 409 version 충돌 ----------------------------------------------
