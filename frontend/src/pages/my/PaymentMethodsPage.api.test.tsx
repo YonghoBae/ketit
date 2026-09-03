@@ -23,7 +23,10 @@ async function fillReplacement(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText('생년월일 또는 사업자등록번호'), '960101')
 }
 
-beforeEach(() => vi.spyOn(tradeApi, 'automaticPurchases').mockResolvedValue({ items: [], nextCursor: null, hasNext: false }))
+beforeEach(() => {
+  vi.spyOn(tradeApi, 'automaticPurchases').mockResolvedValue({ items: [], nextCursor: null, hasNext: false })
+  vi.spyOn(tradeApi, 'linkedAccounts').mockResolvedValue({ verified: null, pending: null })
+})
 afterEach(() => vi.restoreAllMocks())
 
 describe('PaymentMethodsPage API contract', () => {

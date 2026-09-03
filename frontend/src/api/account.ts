@@ -11,6 +11,19 @@ export type LoginResponse = {
   role: 'USER' | 'ADMIN'
 }
 
+export type PhoneVerificationRequest = {
+  id: number
+  phoneNumber: string
+  expiresAt: string
+  remainingAttempts: number
+}
+
+export type PhoneVerificationResult = {
+  phoneNumber: string
+  phoneVerified: true
+  phoneVerifiedAt: string
+}
+
 export const accountApi = {
   signup: (body: { email: string; password: string; nickname: string }) =>
     apiRequest<UserProfile>('/api/auth/signup', { method: 'POST', body }),
@@ -24,11 +37,11 @@ export const accountApi = {
   updateMe: (token: string, body: { version: number; nickname: string }) =>
     apiRequest<UserProfile>('/api/users/me', { method: 'PATCH', token, body }),
   requestPhoneVerification: (token: string, phoneNumber: string) =>
-    apiRequest<{ id: number; phoneNumber: string; expiresAt: string; remainingAttempts: number }>(
+    apiRequest<PhoneVerificationRequest>(
       '/api/phone-verifications', { method: 'POST', token, body: { phoneNumber } },
     ),
   verifyPhone: (token: string, id: number, code: string) =>
-    apiRequest<{ phoneNumber: string; phoneVerified: true; phoneVerifiedAt: string }>(
+    apiRequest<PhoneVerificationResult>(
       `/api/phone-verifications/${id}/verify`, { method: 'POST', token, body: { code } },
     ),
   notifications: (token: string, cursor?: string) =>

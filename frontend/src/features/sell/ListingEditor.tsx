@@ -105,7 +105,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
 
   return <form onSubmit={submit} noValidate className="grid gap-5">
     {sellerBlocked && <div role="alert" className="rounded-md bg-orange-soft p-4 text-sm">
-      {!eligibility.verifiedAccount && <p>판매 등록 전에 정산 계좌 인증이 필요합니다.</p>}
+      {!eligibility.verifiedAccount && <p>판매 등록 전에 정산 계좌 인증이 필요합니다. <Link to="/my/payments" className="underline">정산 계좌 연결</Link></p>}
       {!eligibility.activeCard && <p>사용 가능한 결제 카드를 등록해주세요. <Link to="/my/payments" className="underline">결제수단 관리</Link></p>}
       {eligibility.sellerStatus !== 'ACTIVE' && <p>판매가 제한된 계정입니다. 제재 상태를 확인해주세요.</p>}
       <Button variant="secondary" onClick={onReload}>판매 조건 다시 확인</Button>
@@ -165,7 +165,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
     {errors.form && <p role="alert">{errors.form}</p>}
     {!!submitError && <><ErrorState error={submitError} action={submitError instanceof ApiError && submitError.status === 409 ? <Button onClick={onReload}>최신 상태 다시 불러오기 (입력 초기화)</Button> : undefined} /><FieldErrors error={submitError} />
       {submitError instanceof ApiError && submitError.code === 'PAYMENT_METHOD_NOT_REGISTERED' && <Link to="/my/payments" className="underline">결제수단 관리</Link>}
-      {submitError instanceof ApiError && submitError.code === 'LINKED_ACCOUNT_NOT_VERIFIED' && <p>정산 계좌 인증을 완료한 후 판매 조건을 다시 확인해주세요.</p>}
+      {submitError instanceof ApiError && submitError.code === 'LINKED_ACCOUNT_NOT_VERIFIED' && <p>정산 계좌 인증을 완료한 후 판매 조건을 다시 확인해주세요. <Link to="/my/payments" className="underline">정산 계좌 연결</Link></p>}
     </>}
     <Button type="submit" busy={busy} disabled={sellerBlocked || metadataLoading || !!metadataError || !grades || (submitError instanceof ApiError && submitError.status === 409)}>{busy ? '저장 중…' : original ? '변경 내용 저장' : '매물 등록하기'}</Button>
   </form>

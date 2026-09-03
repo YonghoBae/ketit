@@ -1,0 +1,129 @@
+package com.getit.search;
+
+import com.getit.common.error.ApiException;
+import com.getit.common.error.ErrorCode;
+import com.getit.common.error.FieldErrorItem;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** HTTP 문자열을 엄격하게 검사하고 검색 조건으로 변환한다. */
+public final class SearchQuery {
+    private static final Set<String> FILTER_KEYS = Set.of("dateFrom", "dateTo", "time",
+            "seatTypes", "seatGrades", "floors", "zones", "maxFrontNumber", "quantity",
+            "adjacentOnly", "keyword", "deliveryMethods");
+    private static final Set<String> PAGE_KEYS = Set.of("sort", "cursor", "limit");
+
+    private SearchQuery() {
+    }
+
+    public static SearchFilters filters(Map<String, String> values, boolean paged) {
+        if (values.keySet().stream().anyMatch(k -> !FILTER_KEYS.contains(k)
+                && !(paged && PAGE_KEYS.contains(k)))) {
+            throw ApiException.of(ErrorCode.MALFORMED_REQUEST);
+        }
+        LocalDate from = date(values.get("dateFrom"), "dateFrom");
+        LocalDate to = date(values.get("dateTo"), "dateTo");
+        if (from != null && to != null && from.isAfter(to)) {
+            throw invalid("dateTo");
+        }
+        String time = oneOf(values.get("time"), "time", Set.of("MORNING", "AFTERNOON", "EVENING"));
+        List<String> types = enums(values.get("seatTypes"), "seatTypes", Set.of("RESERVED", "STANDING"));
+        List<String> grades = strings(values.get("seatGrades"), "seatGrades");
+        List<Integer> floors = csv(values.get("floors")).stream().map(v -> positive(v, "floors")).toList();
+        List<String> zones = strings(values.get("zones"), "zones");
+        String adjacent = oneOf(values.get("adjacentOnly"), "adjacentOnly", Set.of("true", "false"));
+        String keyword = values.get("keyword");
+        if (keyword != null && (keyword.isBlank() || keyword.codePointCount(0, keyword.length()) > 100)) {
+            throw invalid("keyword");
+        }
+        oneOf(values.get("sort"), "sort", Set.of("PRICE_ASC"));
+        return new SearchFilters(from, to, time, types, grades, floors, zones,
+                positive(values.get("maxFrontNumber"), "maxFrontNumber"),
+                positive(values.get("quantity"), "quantity"), "true".equals(adjacent), keyword,
+                enums(values.get("deliveryMethods"), "deliveryMethods", Set.of("PIN", "ONSITE", "SHIPPING", "OTHER")));
+    }
+
+    public static int limit(String raw) {
+        if (raw == null) {
+            return 20;
+        }
+        try {
+            int value = Integer.parseInt(raw);
+            if (value < 1 || value > 100) {
+                throw invalid("limit");
+            }
+            return value;
+        } catch (NumberFormatException e) {
+            throw invalid("limit");
+        }
+    }
+
+    private static LocalDate date(String raw, String field) {
+        if (raw == null) {
+            return null;
+        }
+        try {
+            if (!raw.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}")) {
+                throw invalid(field);
+            }
+            LocalDate value = LocalDate.parse(raw);
+            if (value.getYear() < 1000) {
+                throw invalid(field);
+            }
+            return value;
+        } catch (DateTimeParseException e) {
+            throw invalid(field);
+        }
+    }
+
+    private static Integer positive(String raw, String field) {
+        if (raw == null) {
+            return null;
+        }
+        if (!raw.matches("-?[0-9]+")) {
+            throw ApiException.of(ErrorCode.MALFORMED_REQUEST);
+        }
+        try {
+            int value = Integer.parseInt(raw);
+            if (value < 1) {
+                throw invalid(field);
+            }
+            return value;
+        } catch (NumberFormatException e) {
+            throw invalid(field);
+        }
+    }
+
+    private static List<String> csv(String raw) {
+        return raw == null || raw.isEmpty() ? List.of() : Arrays.stream(raw.split(",", -1)).distinct().toList();
+    }
+
+    private static List<String> strings(String raw, String field) {
+        List<String> values = csv(raw);
+        if (values.stream().anyMatch(v -> v.isBlank() || v.codePointCount(0, v.length()) > 30)) {
+            throw invalid(field);
+        }
+        return values;
+    }
+
+    private static List<String> enums(String raw, String field, Set<String> allowed) {
+        List<String> values = csv(raw);
+        values.forEach(v -> oneOf(v, field, allowed));
+        return values;
+    }
+
+    private static String oneOf(String raw, String field, Set<String> allowed) {
+        if (raw != null && !allowed.contains(raw)) {
+            throw invalid(field);
+        }
+        return raw;
+    }
+
+    private static ApiException invalid(String field) {
+        return ApiException.validation(List.of(new FieldErrorItem(field, "VALIDATION_FAILED", "입력값을 확인해 주세요.")));
+    }
+}

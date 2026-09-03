@@ -198,6 +198,16 @@ public class Agent {
         this.status = AgentStatus.CANCELLED;
     }
 
+    /**
+     * 결제수단이 해지돼 더 진행할 수 없다({@code AP-REG-008}).
+     *
+     * <p>{@code ACTIVE}에서만 부른다 — {@code PAYMENT_PENDING}은 승인 결과를 받아야 하므로
+     * 여기서 끊지 않는다. 그 판단은 {@link AgentTerminationServiceImpl}이 한다.
+     */
+    public void invalidatePaymentMethod() {
+        this.status = AgentStatus.PAYMENT_METHOD_INVALID;
+    }
+
     public Long getId() {
         return id;
     }

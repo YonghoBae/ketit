@@ -82,6 +82,7 @@ export default function MyListingsPage() {
       <div className="flex flex-wrap gap-2 text-xs font-bold"><span className="rounded-sm bg-soft px-2 py-1">{item.type === 'DUTCH' ? '더치옥션' : '일반 판매'}</span><span className="rounded-sm bg-green-soft px-2 py-1">{states[item.status]}</span>{item.deletedAt && <span className="rounded-sm bg-orange-soft px-2 py-1">숨김</span>}</div>
       <div><h2 className="text-base font-bold">{item.performanceTitle}</h2><p className="mt-1 text-sm text-ink-secondary">{seoulInput(item.sessionStartsAt).replace('T', ' ')} · {item.seatGrade} · {item.quantity}매</p><p className="mt-2 text-lg font-bold">{won(item.currentUnitPrice)} <span className="text-xs font-normal text-ink-secondary">/ 1매</span></p></div>
       <div className="flex flex-wrap gap-2">
+        {!item.deletedAt && <Link className={buttonClass('secondary')} to={`/tickets/${item.listingId}/offers?role=SELLER`}>받은 가격제안</Link>}
         {!item.deletedAt && <Link className={buttonClass('secondary')} to={`/sell/${item.listingId}/edit`}>{item.status === 'AVAILABLE' ? '수정' : '설명 수정'}</Link>}
         {!item.deletedAt && item.status === 'AVAILABLE' && <Button variant="secondary" onClick={() => { setActionError(null); setConfirmation({ item, action: 'hide' }) }}>숨기기</Button>}
         {item.status === 'AVAILABLE' && <Button variant="secondary" onClick={() => { setActionError(null); setConfirmation({ item, action: 'remove' }) }}>영구 삭제</Button>}

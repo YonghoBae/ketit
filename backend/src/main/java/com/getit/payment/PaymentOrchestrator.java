@@ -47,18 +47,23 @@ public class PaymentOrchestrator {
      */
     private final ObjectProvider<ListingMatchingService> matchingServiceProvider;
 
+    /** 승인 후 확정 실패의 복구(SEQ-08). 돈이 나간 뒤의 유일한 출구다. */
+    private final ApprovalCompensationService compensationService;
+
     public PaymentOrchestrator(
             PaymentRepository paymentRepository,
             PaymentFinalizer finalizer,
             PaymentMethodReader paymentMethodReader,
             CardPaymentGateway cardPaymentGateway,
-            ObjectProvider<ListingMatchingService> matchingServiceProvider) {
+            ObjectProvider<ListingMatchingService> matchingServiceProvider,
+            ApprovalCompensationService compensationService) {
 
         this.paymentRepository = paymentRepository;
         this.finalizer = finalizer;
         this.paymentMethodReader = paymentMethodReader;
         this.cardPaymentGateway = cardPaymentGateway;
         this.matchingServiceProvider = matchingServiceProvider;
+        this.compensationService = compensationService;
     }
 
     /**
@@ -140,7 +145,16 @@ public class PaymentOrchestrator {
     private void apply(Long paymentId, CardPaymentGateway.CardApproval approval) {
         ProviderOutcome outcome = approval.outcome();
         if (outcome == ProviderOutcome.SUCCEEDED) {
-            finalizer.finalizeSuccess(paymentId, approval.providerPaymentKey(), Instant.now());
+            try {
+                finalizer.finalizeSuccess(paymentId, approval.providerPaymentKey(), Instant.now());
+            } catch (UnsupportedOperationException e) {
+                throw e;
+            } catch (RuntimeException e) {
+                // 승인은 이미 성공했다. 돈이 나간 상태이므로 여기서 포기하면 안 된다 —
+                // 주문 완성을 다시 시도하고, 끝내 안 되면 카드 취소로 상쇄한다(SEQ-08).
+                log.warn("승인 후 확정에 실패했다. 복구로 넘긴다. payment={}", paymentId, e);
+                compensationService.recover(paymentId, approval.providerPaymentKey(), Instant.now());
+            }
         } else if (outcome == ProviderOutcome.FAILED) {
             rematchAfter(finalizer.finalizeFailure(paymentId));
         } else {

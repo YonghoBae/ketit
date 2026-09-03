@@ -2,10 +2,10 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEv
 import { ApiError, createIdempotencyKey, tradeApi, type PaymentMethod, type PaymentMethodRegistration, type PaymentMethodRevocation } from '../../api'
 import { useAuth } from '../../auth/AuthProvider'
 import { USE_MOCK_API } from '../../config/runtime'
-import { settlementAccount } from '../../data/mockData'
 import Button from '../../features/common/Button'
 import TextField from '../../features/common/TextField'
 import { cardClass, EmptyNote } from '../../features/my/ui'
+import SettlementAccountPanel from '../../features/account/SettlementAccountPanel'
 
 const emptyDraft = (): PaymentMethodRegistration => ({ cardNumber: '', cardExpirationYear: '', cardExpirationMonth: '', cardPassword: '', customerIdentityNumber: '', issuerCode: '', alias: '' })
 const previewMethods: PaymentMethod[] = [
@@ -133,7 +133,8 @@ export default function PaymentMethodsPage() {
           {selectable && editingAlias !== method.id && replacing !== method.id && <div className="mt-4 flex flex-wrap gap-2 border-t border-line pt-3"><Button variant="secondary" onClick={() => { setEditingAlias(method.id); setAlias(method.alias); setPageError('') }}>별칭 수정</Button><Button variant="secondary" onClick={() => { setReplacing(method.id); setReplacement(emptyDraft()); setFieldErrors({}); setPageError('') }}>카드 교체</Button><button type="button" disabled={busy === `revoke-${method.id}`} className="min-h-11 px-3 text-sm font-bold text-red-800 disabled:opacity-50" onClick={() => void revoke(method)}>카드 해지</button></div>}
         </li>})}</ul>}
     </section>
-    <section><h2 className="mb-2 text-base font-bold text-ink">판매 대금 정산 계좌</h2><div className={`${cardClass} flex items-center justify-between gap-3`}><div><strong className="text-sm text-ink">{settlementAccount.bank}</strong><p className="text-xs text-ink-secondary">{settlementAccount.maskedNumber} (예금주: {settlementAccount.holder})</p></div><span className="rounded-pill bg-green-soft px-2 py-0.5 text-xs font-bold text-green-deep">{settlementAccount.verifiedLabel}</span></div><p className="mt-2 text-xs leading-5 text-ink-secondary">카드번호 원문·비밀번호·생년월일은 등록 또는 교체 요청 동안만 사용하며 앱 상태나 브라우저 저장소에 보관하지 않습니다.</p></section>
+    {token && <SettlementAccountPanel token={token} />}
+    <p className="text-xs leading-5 text-ink-secondary">카드번호 원문·비밀번호·생년월일은 등록 또는 교체 요청 동안만 사용하며 앱 상태나 브라우저 저장소에 보관하지 않습니다.</p>
   </div>
 }
 

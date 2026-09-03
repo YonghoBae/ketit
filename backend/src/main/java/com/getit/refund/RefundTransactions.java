@@ -1,0 +1,152 @@
+package com.getit.refund;
+
+import com.getit.contract.NotificationService;
+import com.getit.contract.PointService;
+import com.getit.order.Order;
+import com.getit.order.OrderRepository;
+import com.getit.payment.Payment;
+import com.getit.payment.PaymentRepository;
+import com.getit.payment.ProviderOrderIds;
+import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * 환불 실행의 트랜잭션 경계만 모은다. 조율은 {@link RefundExecutor}가 한다.
+ *
+ * <p>클래스를 나눈 이유는 정산 쪽과 같다 — 같은 빈 안에서 자기 {@code @Transactional} 메서드를
+ * 부르면 프록시를 거치지 않아 경계가 <b>조용히 사라지고</b>, 외부 호출이 트랜잭션 안으로
+ * 들어간다.
+ */
+@Service
+public class RefundTransactions {
+
+    private static final Logger log = LoggerFactory.getLogger(RefundTransactions.class);
+
+    private final RefundRepository refundRepository;
+    private final PaymentRepository paymentRepository;
+    private final OrderRepository orderRepository;
+    private final NotificationService notificationService;
+    private final PointService pointService;
+
+    public RefundTransactions(
+            RefundRepository refundRepository,
+            PaymentRepository paymentRepository,
+            OrderRepository orderRepository,
+            NotificationService notificationService,
+            PointService pointService) {
+
+        this.refundRepository = refundRepository;
+        this.paymentRepository = paymentRepository;
+        this.orderRepository = orderRepository;
+        this.notificationService = notificationService;
+        this.pointService = pointService;
+    }
+
+    /**
+     * 취소 호출에 필요한 값을 읽는다.
+     *
+     * <p>멱등키는 <b>이미 커밋되어 있다</b> — 환불 행을 만들 때 함께 적었다({@code -46}·
+     * {@code -48}). 정산처럼 발행 직전에 마커를 커밋하는 단계가 없는 이유는 토스가
+     * {@code Idempotency-Key}로 진짜 멱등성을 보장하기 때문이다.
+     *
+     * @return 발행해도 되면 필요한 값들, 아니면 {@code null}
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Cancellation prepare(Long refundId) {
+        Refund refund = refundRepository.findById(refundId).orElse(null);
+        if (refund == null || refund.getStatus().isTerminal()) {
+            return null;
+        }
+        Payment payment = paymentRepository.findById(refund.getPaymentId()).orElse(null);
+        if (payment == null || payment.getProviderPaymentKey() == null) {
+            // 승인된 적이 없는 결제는 취소할 대상이 없다. 사람이 봐야 한다.
+            log.warn("취소할 결제 키가 없다. 관리자 확인으로 넘긴다. refund={}", refundId);
+            refund.requireReview();
+            return null;
+        }
+        if (refund.getProviderIdempotencyKey() == null) {
+            // -46·-48 경로는 행을 만들 때 함께 커밋하지만, 보상 환불처럼 다른 경로가 생기면
+            // 여기서 채운다. 이미 있으면 절대 덮어쓰지 않는다.
+            refund.markIdempotencyKey(ProviderOrderIds.nextIdempotencyKey());
+            refundRepository.flush();
+        }
+        return new Cancellation(
+                refund.getProviderIdempotencyKey(), payment.getProviderPaymentKey(), refund.getCause());
+    }
+
+    /**
+     * 취소 확정({@code AP-ORDER-007}).
+     *
+     * <p>세 상태를 원자적으로 적는다 — {@code refund SUCCEEDED}, {@code payment CANCELLED}
+     * (환불로 결제가 상쇄됐다는 뜻이다), 그리고 주문 종결. <b>주문 종결 상태가 사유에 따라
+     * 다르다</b>: 판매자 취소는 {@code CANCELLED}, 분쟁 승소는 {@code REFUNDED}다
+     * ({@code ESCROW-FLOW-002}).
+     *
+     * <p>보상 환불({@code APPROVAL_COMPENSATION})은 주문이 애초에 없으므로 주문을 건드리지 않는다.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void finalizeSuccess(Long refundId, String providerCancelKey) {
+        Refund refund = refundRepository.findById(refundId).orElseThrow();
+        if (refund.getStatus() == RefundStatus.SUCCEEDED) {
+            return;
+        }
+        refund.succeed(providerCancelKey);
+        paymentRepository.findById(refund.getPaymentId()).ifPresent(Payment::cancelByRefund);
+
+        Optional<Order> order = refund.getOrderId() == null
+                ? Optional.empty()
+                : orderRepository.findById(refund.getOrderId());
+
+        order.ifPresent(o -> {
+            if (refund.getCause() == RefundCause.SELLER_CANCEL) {
+                o.markCancelled();
+            } else {
+                o.markRefunded();
+            }
+            // 결제에 쓴 포인트를 그대로 복원한다(ESCROW-PT-005). 카드로 낸 부분은 취소로
+            // 돌아갔으므로 서로 겹치지 않는다.
+            paymentRepository.findById(refund.getPaymentId())
+                    .filter(p -> p.getPointsUsed() > 0)
+                    .ifPresent(p -> pointService.reverseRedemption(
+                            p.getBuyerId(), p.getPointsUsed(), o.getId()));
+
+            notificationService.notify(o.getBuyerId(), "REFUND_COMPLETED", o.getId(),
+                    "환불이 완료되었습니다",
+                    refund.getAmount() + "원이 결제하신 카드로 취소되었습니다.");
+        });
+        orderRepository.flush();
+    }
+
+    /**
+     * 명확한 거절. <b>주문을 종결로 표시하지 않는다</b>({@code ESCROW-FLOW-002}).
+     *
+     * <p>카드사 매입 마감 이후처럼 취소가 거절되는 경우가 있다. 그때 주문을 {@code CANCELLED}로
+     * 적으면 "환불했다고 표시됐는데 돈은 그대로"가 된다. 사람이 풀어야 하므로 그대로 둔다.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void finalizeFailure(Long refundId) {
+        refundRepository.findById(refundId).ifPresent(Refund::fail);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void markUnknown(Long refundId) {
+        refundRepository.findById(refundId)
+                .filter(r -> !r.getStatus().isTerminal())
+                .ifPresent(Refund::markUnknown);
+    }
+
+    /** 재전송·조회로도 판별하지 못했다. 폴링을 이어 붙이지 않고 사람에게 넘긴다. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void escalate(Long refundId) {
+        refundRepository.findById(refundId).ifPresent(Refund::requireReview);
+    }
+
+    /** 취소 호출에 필요한 값. 트랜잭션 밖으로 들고 나가는 것이라 엔티티를 넘기지 않는다. */
+    public record Cancellation(
+            String providerIdempotencyKey, String providerPaymentKey, RefundCause cause) {
+    }
+}

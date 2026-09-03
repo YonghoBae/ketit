@@ -21,6 +21,10 @@ build/
 out/
 target/
 
+# 채팅 이미지 원본은 로컬 런타임 데이터이며 저장소에 올리지 않는다.
+/data/chat-images/
+/backend/data/chat-images/
+
 # Codex PPT 임시 빌드 파일
 .codex-ppt-build/
 *.pptx.inspect.ndjson

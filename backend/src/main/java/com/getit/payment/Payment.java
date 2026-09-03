@@ -201,6 +201,16 @@ public class Payment extends BaseTimeEntity {
         this.status = PaymentStatus.REVIEW_REQUIRED;
     }
 
+    /**
+     * 환불로 결제가 상쇄됐다({@code AP-ORDER-007}).
+     *
+     * <p>사용자가 취소한 것이 아니라 <b>돌려줘서 없어진 것</b>이다. 그래서 노출 상태도
+     * "취소됨"이 아니라 {@code OFFSET_BY_REFUND}다.
+     */
+    public void cancelByRefund() {
+        this.status = PaymentStatus.CANCELLED;
+    }
+
     public Long getId() {
         return id;
     }
