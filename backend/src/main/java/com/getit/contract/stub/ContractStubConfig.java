@@ -2,7 +2,6 @@ package com.getit.contract.stub;
 
 import com.getit.contract.CancellationPenaltyService;
 import com.getit.contract.CardPaymentGateway;
-import com.getit.contract.ChatRoomService;
 import com.getit.contract.ListingStateService;
 import com.getit.contract.NotificationService;
 import com.getit.contract.PointService;
@@ -48,14 +47,6 @@ public class ContractStubConfig {
             public void releaseReservation(Long listingId) {
                 throw notImplemented("ListingStateService.releaseReservation", "BE-2");
             }
-        };
-    }
-
-    @Bean
-    @ConditionalOnMissingBean(ChatRoomService.class)
-    public ChatRoomService chatRoomServiceStub() {
-        return (orderId, listingId, buyerId) -> {
-            throw notImplemented("ChatRoomService.openForOrder", "BE-3");
         };
     }
 

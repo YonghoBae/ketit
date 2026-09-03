@@ -105,6 +105,8 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.POST, PUBLIC_POST).permitAll()
+                        // 브라우저 WebSocket은 STOMP CONNECT 프레임에서 Bearer를 검증한다.
+                        .requestMatchers(HttpMethod.GET, "/ws-chat").permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                         .requestMatchers(
                                 "/v3/api-docs/**",
