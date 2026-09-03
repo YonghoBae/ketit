@@ -1,7 +1,13 @@
-import { act, render } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, accountApi, refreshAuthSession, type LoginResponse, type UserProfile } from '../api'
-import { AuthProvider } from './AuthProvider'
+import { AuthProvider, useAuth } from './AuthProvider'
+
+function LogoutButton() {
+  const { logout } = useAuth()
+  return <button type="button" onClick={() => void logout()}>로그아웃</button>
+}
 
 vi.mock('../config/runtime', () => ({ USE_MOCK_API: false, USE_REAL_API: true }))
 
@@ -42,6 +48,28 @@ afterEach(() => {
 })
 
 describe('AuthProvider refresh policy', () => {
+  it('clears the local session and revokes the refresh token on logout', async () => {
+    const logout = vi.spyOn(accountApi, 'logout').mockResolvedValue({ loggedOut: true })
+    render(<AuthProvider><LogoutButton /></AuthProvider>)
+
+    await userEvent.click(screen.getByRole('button', { name: '로그아웃' }))
+
+    expect(localStorage.getItem('ketit.auth')).toBeNull()
+    expect(logout).toHaveBeenCalledWith('old-refresh')
+  })
+
+  it('discards a stored session whose refresh token has expired', async () => {
+    localStorage.setItem('ketit.auth', JSON.stringify({
+      ...session,
+      refreshTokenExpiresAt: new Date(Date.now() - 1_000).toISOString(),
+    }))
+
+    render(<AuthProvider><span>app</span></AuthProvider>)
+
+    expect(localStorage.getItem('ketit.auth')).toBeNull()
+    expect(accountApi.me).not.toHaveBeenCalled()
+  })
+
   it('keeps the session on a transient network failure', async () => {
     vi.spyOn(accountApi, 'refresh').mockRejectedValue(new ApiError(0, 'NETWORK_ERROR', '연결 실패'))
     render(<AuthProvider><span>app</span></AuthProvider>)

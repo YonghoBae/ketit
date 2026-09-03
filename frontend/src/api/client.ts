@@ -135,5 +135,8 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
       payload?.fieldErrors ?? [],
     )
   }
+  if (payload === null) {
+    throw new ApiError(0, 'INVALID_RESPONSE', '서버 응답을 확인할 수 없습니다. 잠시 후 다시 시도해주세요.')
+  }
   return payload as T
 }

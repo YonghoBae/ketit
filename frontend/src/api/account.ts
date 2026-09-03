@@ -11,6 +11,8 @@ export type LoginResponse = {
   role: 'USER' | 'ADMIN'
 }
 
+export type LogoutResponse = { loggedOut: true }
+
 export type PhoneVerificationRequest = {
   id: number
   phoneNumber: string
@@ -32,7 +34,7 @@ export const accountApi = {
   refresh: (refreshToken: string) =>
     apiRequest<LoginResponse>('/api/auth/refresh', { method: 'POST', body: { refreshToken }, skipAuthRefresh: true }),
   logout: (refreshToken: string) =>
-    apiRequest<void>('/api/auth/logout', { method: 'POST', body: { refreshToken } }),
+    apiRequest<LogoutResponse>('/api/auth/logout', { method: 'POST', body: { refreshToken }, skipAuthRefresh: true }),
   me: (token: string) => apiRequest<UserProfile>('/api/users/me', { token }),
   updateMe: (token: string, body: { version: number; nickname: string }) =>
     apiRequest<UserProfile>('/api/users/me', { method: 'PATCH', token, body }),

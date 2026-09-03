@@ -6,6 +6,7 @@ import { buttonClass } from '../features/common/buttonStyles'
 import TextField from '../features/common/TextField'
 import { BellIcon, PlusIcon, UserIcon } from './icons'
 import { isNavActive } from './navActive'
+import { useAuth } from '../auth/AuthProvider'
 
 const links = [
   { to: '/', label: '마켓' },
@@ -18,8 +19,10 @@ const links = [
 const iconButton = 'grid size-11 place-items-center rounded-full text-ink hover:bg-soft'
 
 export default function DesktopHeader() {
-  const { pathname } = useLocation()
+  const location = useLocation()
+  const { pathname } = location
   const navigate = useNavigate()
+  const { token, logout } = useAuth()
   const [query, setQuery] = useState('')
 
   return (
@@ -56,16 +59,23 @@ export default function DesktopHeader() {
           <Link to="/notifications" aria-label="알림" className={iconButton}>
             <BellIcon />
           </Link>
-          <Link
-            to="/my"
-            aria-current={isNavActive('/my', pathname) ? 'page' : undefined}
-            className={`flex items-center gap-1.5 rounded-pill px-3 py-2 text-xs font-semibold ${
-              isNavActive('/my', pathname) ? 'text-green-deep' : 'text-ink-secondary'
-            }`}
-          >
-            <UserIcon className="size-4" />
-            MY
-          </Link>
+          {token ? <>
+            <Link
+              to="/my"
+              aria-current={isNavActive('/my', pathname) ? 'page' : undefined}
+              className={`flex min-h-11 items-center gap-1.5 rounded-pill px-3 py-2 text-xs font-semibold ${
+                isNavActive('/my', pathname) ? 'text-green-deep' : 'text-ink-secondary'
+              }`}
+            >
+              <UserIcon className="size-4" />
+              MY
+            </Link>
+            <button type="button" className="min-h-11 px-2 text-xs font-semibold text-ink-secondary" onClick={() => void logout()}>로그아웃</button>
+          </> : (
+            <Link to="/login" state={{ from: `${pathname}${location.search}` }} className="flex min-h-11 items-center gap-1.5 px-2 text-xs font-semibold text-ink-secondary">
+              <UserIcon className="size-4" /> 로그인
+            </Link>
+          )}
         </div>
       </div>
     </header>
