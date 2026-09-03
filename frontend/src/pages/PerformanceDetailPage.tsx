@@ -1,0 +1,120 @@
+import { useMemo, useState } from 'react'
+import { Link, Navigate, useParams } from 'react-router'
+import { won } from '../data/mockData'
+import { ErrorState, LoadingState } from '../features/common/AsyncState'
+import { EmptyNote } from '../features/my/ui'
+import { usePerformanceDetail } from '../api/usePerformanceDetail'
+
+const dateRange = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul',
+  year: 'numeric',
+  month: 'long',
+  day: 'numeric',
+})
+
+const sessionDate = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul',
+  month: 'numeric',
+  day: 'numeric',
+  weekday: 'short',
+})
+
+const sessionTime = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+})
+
+function formatDate(value: string) {
+  return dateRange.format(new Date(`${value}T00:00:00+09:00`))
+}
+
+export default function PerformanceDetailPage() {
+  const { performanceId: rawId } = useParams()
+  const performanceId = rawId && /^\d+$/.test(rawId) ? Number(rawId) : null
+  const { data, loading, error, notFound } = usePerformanceDetail(performanceId)
+  const [selectedSessionId, setSelectedSessionId] = useState<number | null>(null)
+
+  const effectiveSessionId = selectedSessionId ?? data?.sessions[0]?.id ?? null
+
+  const selectedSession = useMemo(
+    () => data?.sessions.find((session) => session.id === effectiveSessionId) ?? null,
+    [data, effectiveSessionId],
+  )
+
+  if (performanceId === null || notFound) return <Navigate to="/" replace />
+  if (loading) return <LoadingState message="공연과 회차를 불러오는 중이에요." />
+  if (error || !data) {
+    return <ErrorState error={error} title="공연 정보를 불러오지 못했어요." action={<Link className="inline-flex min-h-11 items-center font-bold text-green-deep" to="/">마켓으로 돌아가기</Link>} />
+  }
+
+  const { performance, sessions } = data
+  const searchQuery = selectedSession
+    ? `${performance.title} ${sessionDate.format(new Date(selectedSession.startsAt))} ${sessionTime.format(new Date(selectedSession.startsAt))}`
+    : performance.title
+
+  return (
+    <div className="flex flex-col gap-5">
+      <h1 className="sr-only text-2xl font-bold text-ink md:not-sr-only">공연 상세</h1>
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-[320px_1fr]">
+        <div className="relative -mx-4 grid h-[268px] place-items-center overflow-hidden bg-ink md:mx-0 md:h-auto md:self-start md:rounded-md">
+          {performance.posterUrl ? (
+            <>
+              <div aria-hidden="true" className="absolute inset-0 scale-125 bg-cover bg-center opacity-45 blur-xl" style={{ backgroundImage: `url(${performance.posterUrl})` }} />
+              <img src={performance.posterUrl} alt={`${performance.title} 포스터`} width={320} height={480} className="relative aspect-[2/3] h-[236px] w-auto rounded-md object-cover shadow-md md:h-auto md:w-full" />
+            </>
+          ) : (
+            <div className="grid aspect-[2/3] h-[236px] place-items-center rounded-md border border-line bg-soft px-6 text-center text-sm font-bold text-ink-secondary md:h-auto md:w-full">포스터 준비 중</div>
+          )}
+        </div>
+
+        <div className="flex min-w-0 flex-col gap-5">
+          <header>
+            {performance.genre && <p className="text-xs font-bold text-green-deep">{performance.genre}</p>}
+            <h2 className="mt-1 text-xl font-extrabold tracking-[-0.035em] text-ink">{performance.title}</h2>
+            <p className="mt-2 text-sm text-ink-secondary">{performance.venueName ?? '공연장 정보 없음'}</p>
+            <p className="mt-1 text-xs text-ink-secondary">{formatDate(performance.startsOn)} ~ {formatDate(performance.endsOn)}</p>
+          </header>
+
+          <dl className="grid grid-cols-2 gap-2">
+            <div className="rounded-md bg-soft p-3"><dt className="text-xs text-ink-secondary">등록된 회차</dt><dd className="mt-0.5 text-sm font-bold text-ink">{performance.sessionCount.toLocaleString('ko-KR')}개</dd></div>
+            <div className="rounded-md bg-soft p-3"><dt className="text-xs text-ink-secondary">공연장 객석 규모</dt><dd className="mt-0.5 text-sm font-bold text-ink">{performance.seatScale === null ? '정보 없음' : `${performance.seatScale.toLocaleString('ko-KR')}석`}</dd></div>
+          </dl>
+
+          <section aria-labelledby="session-title" className="flex flex-col gap-2">
+            <div className="flex items-end justify-between gap-3">
+              <div><h3 id="session-title" className="text-base font-extrabold text-ink">회차 선택</h3><p className="mt-0.5 text-xs text-ink-secondary">판매자가 등록한 예정 회차만 표시해요.</p></div>
+              <span className="shrink-0 text-xs font-bold text-ink-secondary">{sessions.length}개</span>
+            </div>
+            {sessions.length ? (
+              <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:px-0" role="group" aria-label="공연 회차">
+                {sessions.map((session) => {
+                  const selected = session.id === effectiveSessionId
+                  const startsAt = new Date(session.startsAt)
+                  return <button key={session.id} type="button" aria-pressed={selected} onClick={() => setSelectedSessionId(session.id)} className={`flex min-h-[72px] w-[112px] shrink-0 flex-col items-center justify-center rounded-md border-2 px-2 py-2 ${selected ? 'border-green-deep bg-green-soft text-ink' : 'border-line bg-surface text-ink'}`}><span className="text-xs">{sessionDate.format(startsAt)}</span><strong className="mt-0.5 text-base">{sessionTime.format(startsAt)}</strong></button>
+                })}
+              </div>
+            ) : (
+              <EmptyNote hint="매물이 등록되면 해당 회차가 이곳에 표시됩니다.">아직 등록된 예정 회차가 없어요</EmptyNote>
+            )}
+          </section>
+
+          <section aria-labelledby="grade-title" className="flex flex-col gap-2">
+            <h3 id="grade-title" className="text-base font-extrabold text-ink">좌석 등급별 정가</h3>
+            {performance.seatGradeParsed && Object.keys(performance.seatGradePrices).length ? (
+              <dl className="rounded-md border border-line bg-surface px-4">
+                {Object.entries(performance.seatGradePrices).map(([grade, price]) => <div key={grade} className="flex min-h-11 items-center justify-between gap-4 border-b border-line-subtle last:border-b-0"><dt className="text-sm font-semibold text-ink">{grade}</dt><dd className="text-sm font-bold text-ink">{won(price)}</dd></div>)}
+              </dl>
+            ) : <p className="rounded-md bg-soft p-4 text-sm text-ink-secondary">좌석 등급별 정가 정보는 판매 등록 시 직접 확인해요.</p>}
+          </section>
+
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Link to={`/search?q=${encodeURIComponent(searchQuery)}`} className="flex min-h-[52px] items-center justify-center rounded-md bg-ink px-4 text-sm font-bold text-surface">{selectedSession ? '선택 회차 티켓 찾기' : '이 공연 티켓 찾기'}</Link>
+            <Link to="/agents/new" className="flex min-h-[52px] items-center justify-center rounded-md border border-line bg-surface px-4 text-sm font-bold text-ink">이 공연 자동구매 설정</Link>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}

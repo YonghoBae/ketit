@@ -31,6 +31,10 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
     chrome: { backBar: { title: '티켓 상세' }, bottomNav: false, padBottom: 'pb-28' },
   },
   {
+    path: '/performances/:performanceId',
+    chrome: { backBar: { title: '공연 상세' }, bottomNav: false, padBottom: 'pb-8' },
+  },
+  {
     // 원본 agent-home (4100)은 글로벌 헤더가 아니라 `예약 구매` 타이틀 바다.
     path: '/agents',
     chrome: {

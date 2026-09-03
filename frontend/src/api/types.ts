@@ -83,3 +83,9 @@ export type PerformanceDetail = PerformanceSummary & {
   seatGradePrices: Record<string, number>
   sessionCount: number
 }
+
+export type PerformanceSession = {
+  id: number
+  performanceId: number
+  startsAt: string
+}

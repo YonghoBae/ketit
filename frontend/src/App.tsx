@@ -20,6 +20,7 @@ import StubPage from './pages/StubPage'
 import TicketDetailPage from './pages/TicketDetailPage'
 import ApiTicketDetailPage from './pages/ApiTicketDetailPage'
 import ApiCheckoutPage from './pages/ApiCheckoutPage'
+import PerformanceDetailPage from './pages/PerformanceDetailPage'
 import TradePage from './pages/TradePage'
 import AuthPage from './pages/AuthPage'
 import AddressManagePage from './pages/my/AddressManagePage'
@@ -46,6 +47,7 @@ export default function App() {
         <Route path="/" element={<MarketPage />} />
         <Route path="/lastcall" element={<LastcallPage />} />
         <Route path="/tickets/:ticketId" element={USE_REAL_API ? <ApiTicketDetailPage /> : <TicketDetailPage />} />
+        <Route path="/performances/:performanceId" element={<PerformanceDetailPage />} />
         <Route path="/search" element={USE_REAL_API ? <ApiSearchPage /> : <SearchPage />} />
         <Route element={<RequireAuth />}>
           <Route path="/checkout/:ticketId" element={USE_REAL_API ? <ApiCheckoutPage /> : <CheckoutPage />} />
