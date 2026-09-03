@@ -6,6 +6,7 @@ import CategoryTabs from '../features/market/CategoryTabs'
 import SearchField from '../features/market/SearchField'
 import TicketCard from '../features/market/TicketCard'
 import ApiListingCard from '../features/market/ApiListingCard'
+import PopularChart from '../features/market/PopularChart'
 import { useListingSearch } from '../api/useListingSearch'
 import { USE_REAL_API } from '../config/runtime'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
@@ -61,6 +62,7 @@ export default function MarketPage() {
           모든 매물이 정가 이하 · 중개 수수료 0원
         </p>
       </div>
+      {!USE_REAL_API && !q && !category && <PopularChart tickets={tickets} />}
       <section aria-labelledby="listings-heading" className="flex flex-col gap-3">
         <h2 id="listings-heading" className="text-base font-extrabold text-ink">
           지금 거래 가능한 매물
