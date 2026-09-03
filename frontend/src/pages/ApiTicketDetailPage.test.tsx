@@ -43,7 +43,7 @@ describe('ApiTicketDetailPage', () => {
     expect(screen.getByText('2매 · 연석 보증')).toBeInTheDocument()
     expect(screen.getByText('티켓요정')).toBeInTheDocument()
     expect(screen.getByText('★ 4.6')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '가격제안 · 2회 남음' })).toHaveAttribute('href', '/chat?listingId=5121')
+    expect(screen.getByRole('link', { name: '가격제안 · 2회 남음' })).toHaveAttribute('href', '/tickets/5121/offers')
     expect(screen.getByRole('link', { name: '240,000원 안전결제' })).toHaveAttribute('href', '/checkout/5121')
   })
 

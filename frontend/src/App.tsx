@@ -7,7 +7,8 @@ import AgentListPage from './pages/AgentListPage'
 import AgentMatchPage from './pages/AgentMatchPage'
 import ChatListPage from './pages/ChatListPage'
 import ChatRoomPage from './pages/ChatRoomPage'
-import CheckoutPage from './pages/CheckoutPage'
+import CheckoutRoute from './pages/CheckoutRoute'
+import OffersPage from './pages/OffersPage'
 import DisputePage from './pages/DisputePage'
 import MarketPage from './pages/MarketPage'
 import LastcallPage from './pages/LastcallPage'
@@ -19,7 +20,6 @@ import { USE_REAL_API } from './config/runtime'
 import StubPage from './pages/StubPage'
 import TicketDetailPage from './pages/TicketDetailPage'
 import ApiTicketDetailPage from './pages/ApiTicketDetailPage'
-import ApiCheckoutPage from './pages/ApiCheckoutPage'
 import PerformanceDetailPage from './pages/PerformanceDetailPage'
 import TradePage from './pages/TradePage'
 import AuthPage from './pages/AuthPage'
@@ -50,7 +50,9 @@ export default function App() {
         <Route path="/performances/:performanceId" element={<PerformanceDetailPage />} />
         <Route path="/search" element={USE_REAL_API ? <ApiSearchPage /> : <SearchPage />} />
         <Route element={<RequireAuth />}>
-          <Route path="/checkout/:ticketId" element={USE_REAL_API ? <ApiCheckoutPage /> : <CheckoutPage />} />
+          <Route path="/checkout/:ticketId" element={<CheckoutRoute />} />
+          <Route path="/tickets/:ticketId/offers" element={<OffersPage />} />
+          <Route path="/my/offers" element={<OffersPage />} />
           <Route path="/agents" element={<AgentListPage />} />
           <Route path="/agents/new" element={<AgentCreatePage />} />
           <Route path="/agents/new/chat" element={<AgentChatPage />} />

@@ -24,6 +24,8 @@ const defaultChrome: Chrome = { bottomNav: true, padBottom: 'pb-24' }
  * 페이지 컴포넌트는 자기 크롬을 알지 못한다.
  */
 const chromeByRoute: { path: string; chrome: Chrome }[] = [
+  { path: '/tickets/:ticketId/offers', chrome: { backBar: { title: '가격제안' }, bottomNav: false, padBottom: 'pb-8' } },
+  { path: '/my/offers', chrome: { backBar: { title: '내 가격제안' }, bottomNav: true, padBottom: 'pb-24' } },
   { path: '/lastcall', chrome: { bottomNav: true, padBottom: 'pb-8' } },
   {
     path: '/tickets/:ticketId',
