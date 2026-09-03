@@ -1,4 +1,7 @@
 spring:
+  # 로컬 값(DB 비밀번호·JWT 시크릿·제공자 키)은 이 파일에 적지 않는다. backend/.env에 두면
+  # bootRun이 읽어 환경 변수로 넘긴다(build.gradle). 어떤 키가 필요한지는 .env.example이
+  # 문서이고 .env는 .gitignore가 막는다. 실제 환경 변수가 있으면 그쪽이 이긴다.
   application:
     name: getit
 
