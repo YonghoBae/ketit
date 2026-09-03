@@ -1,0 +1,464 @@
+package com.getit.chat;
+
+import static org.assertj.core.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+import com.getit.TestcontainersConfiguration;
+import com.getit.common.error.ApiException;
+import com.getit.common.security.*;
+import com.getit.contract.ChatRoomService;
+import com.getit.order.Order;
+import com.getit.order.OrderRepository;
+import com.getit.payment.*;
+import java.nio.file.*;
+import java.util.*;
+import java.util.concurrent.*;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.*;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.*;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = "getit.scheduling.enabled=false")
+@AutoConfigureMockMvc
+@Import(TestcontainersConfiguration.class)
+class ChatApiTest {
+    static final long BUYER = 5801, SELLER = 5802, OUTSIDER = 5803;
+    static final byte[] PNG = {(byte) 137,80,78,71,13,10,26,10,1};
+    static final Path IMAGE_DIR = tempDirectory();
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) {
+        registry.add("app.chat.image-dir", () -> IMAGE_DIR.toString());
+    }
+    @Autowired MockMvc mvc;
+    @Autowired JdbcClient jdbc;
+    @Autowired ObjectMapper json;
+    @Autowired JwtTokenService tokens;
+    @Autowired ChatRoomService opening;
+    @Autowired ChatService service;
+    @Autowired PaymentRepository payments;
+    @Autowired OrderRepository orders;
+    @Autowired PaymentFinalizer finalizer;
+    @Autowired PlatformTransactionManager transactions;
+    @org.springframework.boot.test.web.server.LocalServerPort int port;
+    @Autowired org.springframework.messaging.simp.broker.SimpleBrokerMessageHandler broker;
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean ChatImageStorage storage;
+    long listingId, orderId, roomId;
+    String buyer, seller, outsider, admin;
+
+    @BeforeEach
+    void setup() throws Exception {
+        for (String table : List.of("chat_message_image", "chat_message", "chat_room", "`order`", "payment",
+                "listing", "performance_session", "performance", "`user`")) {
+            jdbc.sql("DELETE FROM " + table).update();
+        }
+        removeTestFiles();
+        for (long id : List.of(BUYER, SELLER, OUTSIDER)) {
+            jdbc.sql("""
+                    INSERT INTO `user` (id,email,password_hash,nickname,created_at,updated_at)
+                    VALUES (:id,:email,'unused',:nickname,NOW(6),NOW(6))
+                    """).param("id", id).param("email", id + "@chat.test")
+                    .param("nickname", "사용자" + id).update();
+        }
+        jdbc.sql("""
+                INSERT INTO performance(id,kopis_id,title,starts_on,ends_on,created_at,updated_at)
+                VALUES (5801,'PF-CHAT','채팅 공연','2026-09-01','2026-12-31',NOW(6),NOW(6))
+                """).update();
+        jdbc.sql("""
+                INSERT INTO performance_session(id,performance_id,starts_at,created_at)
+                VALUES (5801,5801,'2026-10-01 09:00:00',NOW(6))
+                """).update();
+        listingId = listing("NORMAL", BUYER);
+        orderId = order(listingId);
+        roomId = tx().execute(status -> opening.openForOrder(orderId, listingId, BUYER));
+        buyer = tokens.issueAccessToken(BUYER, Role.USER);
+        seller = tokens.issueAccessToken(SELLER, Role.USER);
+        outsider = tokens.issueAccessToken(OUTSIDER, Role.USER);
+        admin = tokens.issueAccessToken(OUTSIDER, Role.ADMIN);
+    }
+
+    @Test
+    void orderCreationJoinsTransactionIsUniqueAndRollsBack() {
+        assertThat(opening).isInstanceOf(OrderChatRoomService.class);
+        Long duplicate = tx().execute(status -> opening.openForOrder(orderId, listingId, BUYER));
+        assertThat(duplicate).isEqualTo(roomId);
+        long another = listing("NORMAL", BUYER);
+        assertThatThrownBy(() -> tx().executeWithoutResult(status -> {
+            long createdOrder = order(another);
+            opening.openForOrder(createdOrder, another, BUYER);
+            throw new IllegalStateException("rollback");
+        })).isInstanceOf(IllegalStateException.class);
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM chat_room").query(Long.class).single()).isEqualTo(1);
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM `order`").query(Long.class).single()).isEqualTo(1);
+        assertThatThrownBy(() -> opening.openForOrder(orderId, listingId, BUYER))
+                .isInstanceOf(org.springframework.transaction.IllegalTransactionStateException.class);
+    }
+
+    @Test
+    void emptyRoomRolePriceAndNoReadSideEffects() throws Exception {
+        mvc.perform(get("/api/chat-rooms").header("Authorization", bearer(buyer)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].lastMessage").isEmpty())
+                .andExpect(jsonPath("$.items[0].myRole").value("BUYER"))
+                .andExpect(jsonPath("$.items[0].orderId").value(orderId))
+                .andExpect(jsonPath("$.items[0].counterpartReviewScore").isEmpty());
+        mvc.perform(get("/api/chat-rooms").param("role","SELLER").header("Authorization",bearer(buyer)))
+                .andExpect(jsonPath("$.items").isEmpty());
+        mvc.perform(get("/api/chat-rooms/" + roomId).header("Authorization",bearer(seller)))
+                .andExpect(jsonPath("$.myRole").value("SELLER")).andExpect(jsonPath("$.unitPrice").value(100000))
+                .andExpect(jsonPath("$.myLastReadMessageId").isEmpty());
+        jdbc.sql("UPDATE listing SET type='DUTCH',price=NULL WHERE id=:id").param("id", listingId).update();
+        mvc.perform(get("/api/chat-rooms/" + roomId).header("Authorization",bearer(seller)))
+                .andExpect(jsonPath("$.unitPrice").value(90000)).andExpect(jsonPath("$.listingType").value("DUTCH"));
+    }
+
+    @Test
+    void realPaymentFinalizationCreatesOneRoomAndRetryReusesIt() {
+        long listing = listing("NORMAL", BUYER);
+        jdbc.sql("UPDATE listing SET status='PAYMENT_PENDING' WHERE id=:id").param("id",listing).update();
+        var payment = payments.saveAndFlush(Payment.forHuman(
+                listing,BUYER,90000,2,3000,0,"finalize-"+UUID.randomUUID(),null,null));
+        Long finalized = finalizer.finalizeSuccess(payment.getId(),"chat-payment-key",java.time.Instant.now());
+        assertThat(finalizer.finalizeSuccess(payment.getId(),"chat-payment-key",java.time.Instant.now())).isEqualTo(finalized);
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM chat_room WHERE order_id=:id").param("id",finalized)
+                .query(Long.class).single()).isEqualTo(1);
+        assertThat(jdbc.sql("SELECT buyer_id FROM chat_room WHERE order_id=:id").param("id",finalized)
+                .query(Long.class).single()).isEqualTo(BUYER);
+    }
+
+    @Test
+    void participantOnlyEvenAdminAndMissingResources() throws Exception {
+        mvc.perform(get("/api/chat-rooms/" + roomId)).andExpect(status().isUnauthorized());
+        for (String token : List.of(outsider, admin)) {
+            mvc.perform(get("/api/chat-rooms/" + roomId).header("Authorization",bearer(token)))
+                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ROOM_ACCESS_FORBIDDEN"));
+            send(token, "{\"type\":\"TEXT\",\"text\":\"x\"}").andExpect(status().isForbidden());
+            mvc.perform(post("/api/chat-rooms/" + roomId + "/read").header("Authorization",bearer(token))
+                    .contentType(MediaType.APPLICATION_JSON).content("{\"lastReadMessageId\":1}"))
+                    .andExpect(status().isForbidden());
+        }
+        mvc.perform(get("/api/chat-rooms/9223372036854775807").header("Authorization",bearer(buyer)))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("CHAT_ROOM_NOT_FOUND"));
+        mvc.perform(post("/api/chat-rooms").header("Authorization",bearer(buyer)))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("FEATURE_NOT_FOUND"));
+        mvc.perform(delete("/api/chat-rooms/" + roomId + "/messages/1").header("Authorization",bearer(buyer)))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("FEATURE_NOT_FOUND"));
+    }
+
+    @Test
+    void sendsUnreadReadMonotonicAndRecoveryPagination() throws Exception {
+        long first = sendText("첫째");
+        long second = sendText("둘째");
+        long third = sendText("셋째");
+        mvc.perform(get("/api/chat-rooms/" + roomId).header("Authorization",bearer(seller)))
+                .andExpect(jsonPath("$.unreadCount").value(3)).andExpect(jsonPath("$.myLastReadMessageId").isEmpty());
+        mvc.perform(get("/api/chat-rooms").header("Authorization",bearer(seller)))
+                .andExpect(jsonPath("$.items[0].unreadCount").value(3));
+        mvc.perform(get("/api/chat-rooms/" + roomId).header("Authorization",bearer(buyer)))
+                .andExpect(jsonPath("$.unreadCount").value(0));
+        read(seller, second).andExpect(jsonPath("$.unreadCount").value(1));
+        read(seller, first).andExpect(jsonPath("$.lastReadMessageId").value(second));
+        var page = json.readTree(mvc.perform(get("/api/chat-rooms/" + roomId + "/messages")
+                .param("limit","1").header("Authorization",bearer(seller))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].messageId").value(third)).andReturn().getResponse().getContentAsString());
+        mvc.perform(get("/api/chat-rooms/" + roomId + "/messages").param("limit","1")
+                .param("cursor",page.get("nextCursor").asText()).header("Authorization",bearer(seller)))
+                .andExpect(jsonPath("$.items[0].messageId").value(second));
+        page = json.readTree(mvc.perform(get("/api/chat-rooms/" + roomId + "/messages").param("limit","1")
+                .param("afterMessageId",Long.toString(first)).header("Authorization",bearer(seller)))
+                .andExpect(jsonPath("$.items[0].messageId").value(second))
+                .andReturn().getResponse().getContentAsString());
+        mvc.perform(get("/api/chat-rooms/" + roomId + "/messages").param("limit","1")
+                .param("afterMessageId",Long.toString(first)).param("cursor",page.get("nextCursor").asText())
+                .header("Authorization",bearer(seller))).andExpect(jsonPath("$.items[0].messageId").value(third))
+                .andExpect(jsonPath("$.hasNext").value(false));
+        mvc.perform(get("/api/chat-rooms/" + roomId + "/messages").param("cursor",page.get("nextCursor").asText())
+                .header("Authorization",bearer(seller))).andExpect(status().isBadRequest());
+        read(seller, Long.MAX_VALUE).andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("MESSAGE_NOT_IN_ROOM"));
+    }
+
+    @Test
+    void roomCursorStableTiesAndScoped() throws Exception {
+        long otherListing = listing("NORMAL", BUYER);
+        long otherOrder = order(otherListing);
+        long otherRoom = tx().execute(status -> opening.openForOrder(otherOrder, otherListing, BUYER));
+        jdbc.sql("UPDATE chat_room SET created_at='2026-09-03 00:00:00.000000'").update();
+        JsonNode first = json.readTree(mvc.perform(get("/api/chat-rooms").param("limit","1")
+                .header("Authorization",bearer(buyer))).andExpect(jsonPath("$.items[0].roomId").value(otherRoom))
+                .andReturn().getResponse().getContentAsString());
+        String cursor = first.get("nextCursor").asText();
+        mvc.perform(get("/api/chat-rooms").param("limit","1").param("cursor",cursor)
+                .header("Authorization",bearer(buyer))).andExpect(jsonPath("$.items[0].roomId").value(roomId))
+                .andExpect(jsonPath("$.hasNext").value(false));
+        mvc.perform(get("/api/chat-rooms").param("cursor",cursor).param("role","BUYER")
+                .header("Authorization",bearer(buyer))).andExpect(status().isBadRequest());
+        sendText("최근");
+        mvc.perform(get("/api/chat-rooms").header("Authorization",bearer(buyer)))
+                .andExpect(jsonPath("$.items[0].roomId").value(roomId));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "{\"type\":\"VOICE\"}", "{\"type\":\"TEXT\",\"text\":\"  \"}",
+            "{\"type\":\"TEXT\"}"})
+    void invalidValuesAre422(String payload) throws Exception { send(buyer,payload).andExpect(status().isUnprocessableEntity()); }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{\"type\":\"TEXT\",\"text\":\"x\",\"replyTo\":1}",
+            "{\"type\":\"IMAGE\"}", "{\"type\":\"TEXT\",\"text\":123}", "[]"})
+    void malformedSchemasAre400(String payload) throws Exception { send(buyer,payload).andExpect(status().isBadRequest()); }
+
+    @Test
+    void textAndQueryBoundaries() throws Exception {
+        send(buyer,json.writeValueAsString(Map.of("type","TEXT","text","가".repeat(2000)))).andExpect(status().isCreated());
+        send(buyer,json.writeValueAsString(Map.of("type","TEXT","text","가".repeat(2001)))).andExpect(status().isUnprocessableEntity());
+        for (String limit : List.of("0","101","-1","abc")) {
+            mvc.perform(get("/api/chat-rooms").param("limit",limit).header("Authorization",bearer(buyer)))
+                    .andExpect(status().isUnprocessableEntity());
+        }
+        mvc.perform(get("/api/chat-rooms").param("cursor","bad").header("Authorization",bearer(buyer))).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/chat-rooms").param("typo","x").header("Authorization",bearer(buyer))).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/chat-rooms/" + roomId + "/messages").param("afterMessageId","x")
+                .header("Authorization",bearer(buyer))).andExpect(status().isUnprocessableEntity());
+    }
+
+    @Test
+    void imageBytesAreSniffedStoredPrivatelyAndListed() throws Exception {
+        var result = mvc.perform(multipart("/api/chat-rooms/" + roomId + "/messages")
+                .file(payload()).file(new MockMultipartFile("images","wrong.jpg","text/plain",PNG))
+                .file(new MockMultipartFile("images","two.png","image/png",PNG))
+                .header("Authorization",bearer(buyer))).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.images[0].mimeType").value("image/png"))
+                .andExpect(jsonPath("$.images[0].filePath").doesNotExist())
+                .andExpect(jsonPath("$.text").isEmpty()).andReturn();
+        String url = json.readTree(result.getResponse().getContentAsString()).get("images").get(0).get("imageUrl").asText();
+        mvc.perform(get(url).header("Authorization",bearer(seller))).andExpect(status().isOk())
+                .andExpect(content().bytes(PNG)).andExpect(header().string("Cache-Control","no-store"));
+        mvc.perform(get(url).header("Authorization",bearer(admin))).andExpect(status().isForbidden());
+        mvc.perform(get(url)).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/chat-rooms").header("Authorization",bearer(seller)))
+                .andExpect(jsonPath("$.items[0].lastMessage.preview").value("사진 2장"));
+        assertThat(fileCount()).isEqualTo(2);
+    }
+
+    @Test
+    void invalidImageBatchLeavesNoRowsOrFiles() throws Exception {
+        var six = multipart("/api/chat-rooms/" + roomId + "/messages").file(payload());
+        for (int i=0;i<6;i++) { six.file(new MockMultipartFile("images",i+".png","image/png",PNG)); }
+        mvc.perform(six.header("Authorization",bearer(buyer))).andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("IMAGE_COUNT_EXCEEDED"));
+        mvc.perform(multipart("/api/chat-rooms/" + roomId + "/messages").file(payload())
+                .file(new MockMultipartFile("images","ok.png","image/png",PNG))
+                .file(new MockMultipartFile("images","bad.png","image/png",new byte[]{1,2}))
+                .header("Authorization",bearer(buyer))).andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("IMAGE_TYPE_NOT_ALLOWED"));
+        mvc.perform(multipart("/api/chat-rooms/" + roomId + "/messages").file(payload())
+                .file(new MockMultipartFile("images","big.png","image/png",new byte[5*1024*1024+1]))
+                .header("Authorization",bearer(buyer))).andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("IMAGE_TOO_LARGE"));
+        assertThat(fileCount()).isZero();
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM chat_message").query(Long.class).single()).isZero();
+    }
+
+    @Test
+    void databaseRollbackRemovesImagesAndReadMarker() throws Exception {
+        assertThatThrownBy(() -> tx().executeWithoutResult(status -> {
+            service.send(roomId,BUYER,json.readTree("{\"type\":\"IMAGE\"}"),true,
+                    List.of(new MockMultipartFile("images","a.png","image/png",PNG)));
+            throw new IllegalStateException("rollback");
+        })).isInstanceOf(IllegalStateException.class);
+        assertThat(fileCount()).isZero();
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM chat_message_image").query(Long.class).single()).isZero();
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM chat_message").query(Long.class).single()).isZero();
+        assertThat(service.detail(roomId,BUYER).myLastReadMessageId()).isNull();
+    }
+
+    @Test
+    void partialStorageFailureRollsBackAlreadyStoredImage() throws Exception {
+        org.mockito.Mockito.doAnswer(call -> {
+            if ((int) call.getArgument(2) == 2) {
+                throw ApiException.of(com.getit.common.error.ErrorCode.INTERNAL_ERROR);
+            }
+            return call.callRealMethod();
+        }).when(storage).store(org.mockito.ArgumentMatchers.anyLong(),org.mockito.ArgumentMatchers.anyLong(),
+                org.mockito.ArgumentMatchers.anyInt(),org.mockito.ArgumentMatchers.any());
+        mvc.perform(multipart("/api/chat-rooms/" + roomId + "/messages").file(payload())
+                .file(new MockMultipartFile("images","a.png","image/png",PNG))
+                .file(new MockMultipartFile("images","b.png","image/png",PNG))
+                .header("Authorization",bearer(buyer))).andExpect(status().isInternalServerError());
+        assertThat(fileCount()).isZero();
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM chat_message_image").query(Long.class).single()).isZero();
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM chat_message").query(Long.class).single()).isZero();
+        assertThat(service.detail(roomId,BUYER).myLastReadMessageId()).isNull();
+    }
+
+    @Test
+    void concurrentReadsNeverMoveBackwards() throws Exception {
+        long first=sendText("one"), last=sendText("two");
+        try (var executor=Executors.newFixedThreadPool(2)) {
+            var gate=new CountDownLatch(1);
+            var jobs=List.of(first,last).stream().map(id -> executor.submit(() -> {
+                gate.await();
+                service.read(roomId,SELLER,json.readTree("{\"lastReadMessageId\":"+id+"}"));
+                return true;
+            })).toList();
+            gate.countDown();
+            for (var job:jobs) { assertThat(job.get(10,TimeUnit.SECONDS)).isTrue(); }
+        }
+        assertThat(service.detail(roomId,SELLER).myLastReadMessageId()).isEqualTo(last);
+    }
+
+    @Test
+    void websocketAuthenticatesAuthorizesAndPublishesOnlyCommittedMessages() throws Exception {
+        try (var socket = new RawStompClient(port)) {
+            socket.connect(seller);
+            socket.await("CONNECTED");
+            socket.send("SUBSCRIBE\nid:test\ndestination:/sub/chat-rooms/" + roomId + "\n\n");
+            awaitSubscription();
+            long sent = sendText("실시간");
+            String frame = socket.await("MESSAGE");
+            JsonNode event = json.readTree(frame.substring(frame.indexOf("\n\n") + 2));
+            assertThat(event.get("eventType").asText()).isEqualTo("MESSAGE_CREATED");
+            assertThat(event.get("roomId").asLong()).isEqualTo(roomId);
+            assertThat(event.get("message").get("messageId").asLong()).isEqualTo(sent);
+            assertThat(event.get("message").has("roomId")).isFalse();
+            assertThatThrownBy(() -> tx().executeWithoutResult(status -> {
+                service.send(roomId,BUYER,json.readTree("{\"type\":\"TEXT\",\"text\":\"취소\"}"),false,List.of());
+                throw new IllegalStateException("rollback");
+            })).isInstanceOf(IllegalStateException.class);
+            assertThat(socket.frames.poll(300, TimeUnit.MILLISECONDS)).isNull();
+            assertThat(service.messages(roomId,SELLER,Long.toString(sent),null,null).items()).isEmpty();
+        }
+        for (String token : Arrays.asList(null, "invalid", tokens.issueRefreshToken(BUYER,Role.USER))) {
+            try (var socket = new RawStompClient(port)) {
+                socket.connect(token);
+                socket.await("ERROR");
+                socket.closed.get(10,TimeUnit.SECONDS);
+            }
+        }
+        for (String destination : List.of("/sub/chat-rooms/" + roomId, "/sub/chat-rooms/*",
+                "/sub/chat-rooms/" + roomId + "/extra", "/sub/price-offers/1")) {
+            try (var socket = new RawStompClient(port)) {
+                socket.connect(outsider);
+                socket.await("CONNECTED");
+                socket.send("SUBSCRIBE\nid:denied\ndestination:" + destination + "\n\n");
+                socket.await("ERROR");
+            }
+        }
+        try (var socket = new RawStompClient(port)) {
+            socket.connect(buyer);
+            socket.await("CONNECTED");
+            socket.send("SEND\ndestination:/sub/chat-rooms/" + roomId + "\n\nforged");
+            socket.await("ERROR");
+        }
+    }
+
+    private void awaitSubscription() throws Exception {
+        var headers = org.springframework.messaging.simp.SimpMessageHeaderAccessor.create(
+                org.springframework.messaging.simp.SimpMessageType.MESSAGE);
+        headers.setDestination("/sub/chat-rooms/" + roomId);
+        var message = org.springframework.messaging.support.MessageBuilder.createMessage(new byte[0],headers.getMessageHeaders());
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (broker.getSubscriptionRegistry().findSubscriptions(message).isEmpty()) {
+            if (System.nanoTime() > deadline) { throw new AssertionError("구독 등록 시간 초과"); }
+            Thread.sleep(20);
+        }
+    }
+
+    @Test
+    void realMultipartTransportUsesChatSpecificLimitsIncludingChunkedRequests() throws Exception {
+        try (var client = java.net.http.HttpClient.newHttpClient()) {
+            byte[] valid = multipartBytes(PNG);
+            var response = upload(client,valid,false);
+            assertThat(response.statusCode()).isEqualTo(201);
+            assertThat(json.readTree(response.body()).get("images").get(0).get("mimeType").asText()).isEqualTo("image/png");
+            byte[] oversized = multipartBytes(new byte[26 * 1024 * 1024]);
+            for (boolean chunked : List.of(false,true)) {
+                var rejected = upload(client,oversized,chunked);
+                assertThat(rejected.statusCode()).isEqualTo(413);
+                assertThat(json.readTree(rejected.body()).get("code").asText()).isEqualTo("PAYLOAD_TOO_LARGE");
+            }
+            assertThat(jdbc.sql("SELECT COUNT(*) FROM chat_message").query(Long.class).single()).isEqualTo(1);
+        }
+    }
+
+    private byte[] multipartBytes(byte[] image) throws Exception {
+        var output = new java.io.ByteArrayOutputStream();
+        output.write(("--chat-boundary\r\nContent-Disposition: form-data; name=\"payload\"\r\n"
+                + "Content-Type: application/json\r\n\r\n{\"type\":\"IMAGE\"}\r\n"
+                + "--chat-boundary\r\nContent-Disposition: form-data; name=\"images\"; filename=\"test.png\"\r\n"
+                + "Content-Type: image/png\r\n\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        output.write(image);
+        output.write("\r\n--chat-boundary--\r\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return output.toByteArray();
+    }
+
+    private java.net.http.HttpResponse<String> upload(java.net.http.HttpClient client,byte[] bytes,boolean chunked) throws Exception {
+        var body = chunked
+                ? java.net.http.HttpRequest.BodyPublishers.ofInputStream(() -> new java.io.ByteArrayInputStream(bytes))
+                : java.net.http.HttpRequest.BodyPublishers.ofByteArray(bytes);
+        var request = java.net.http.HttpRequest.newBuilder(java.net.URI.create(
+                "http://localhost:" + port + "/api/chat-rooms/" + roomId + "/messages"))
+                .header("Authorization",bearer(buyer)).header("Content-Type","multipart/form-data; boundary=chat-boundary")
+                .timeout(java.time.Duration.ofSeconds(20)).POST(body).build();
+        return client.send(request,java.net.http.HttpResponse.BodyHandlers.ofString());
+    }
+
+    long listing(String type,long buyerId) {
+        jdbc.sql("""
+                INSERT INTO listing(seller_id,session_id,type,quantity,seat_type,seat_grade,delivery,
+                    price,face_value,status,created_at,updated_at)
+                VALUES (:seller,5801,:type,2,'RESERVED','VIP','["SHIPPING"]',100000,110000,
+                    'SOLD',NOW(6),NOW(6))
+                """).param("seller",SELLER).param("type",type).update();
+        return jdbc.sql("SELECT MAX(id) FROM listing").query(Long.class).single();
+    }
+    long order(long listing) {
+        var payment=payments.saveAndFlush(Payment.forHuman(listing,BUYER,90000,2,3000,0,"chat-"+UUID.randomUUID(),null,null));
+        return orders.saveAndFlush(Order.paid(payment.getId(),listing,BUYER,null,90000,2,3000,183000,"SHIPPING")).getId();
+    }
+    TransactionTemplate tx() { return new TransactionTemplate(transactions); }
+    ResultActions send(String token,String body) throws Exception {
+        return mvc.perform(post("/api/chat-rooms/"+roomId+"/messages").header("Authorization",bearer(token))
+                .contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+    long sendText(String text) throws Exception {
+        return json.readTree(send(buyer,json.writeValueAsString(Map.of("type","TEXT","text",text)))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).get("messageId").asLong();
+    }
+    ResultActions read(String token,long id) throws Exception {
+        return mvc.perform(post("/api/chat-rooms/"+roomId+"/read").header("Authorization",bearer(token))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"lastReadMessageId\":"+id+"}"));
+    }
+    static String bearer(String token) { return "Bearer "+token; }
+    static MockMultipartFile payload() {
+        return new MockMultipartFile("payload","payload.json","application/json","{\"type\":\"IMAGE\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+    static Path tempDirectory() {
+        try { return Files.createTempDirectory("getit-chat-test-").toAbsolutePath().normalize(); }
+        catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
+    }
+    static long fileCount() throws Exception {
+        try (var paths=Files.walk(IMAGE_DIR)) { return paths.filter(Files::isRegularFile).count(); }
+    }
+    static void removeTestFiles() throws Exception {
+        try (var paths=Files.walk(IMAGE_DIR)) {
+            for (Path path:paths.sorted(Comparator.reverseOrder()).toList()) {
+                if (!path.equals(IMAGE_DIR) && path.normalize().startsWith(IMAGE_DIR)) { Files.delete(path); }
+            }
+        }
+    }
+    @AfterAll static void cleanup() throws Exception { removeTestFiles(); Files.delete(IMAGE_DIR); }
+}

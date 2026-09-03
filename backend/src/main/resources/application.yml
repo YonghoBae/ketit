@@ -60,6 +60,9 @@ spring:
 
 server:
   port: ${SERVER_PORT:8080}
+  tomcat:
+    # 업로드 거절 후 남은 본문을 제한적으로 소비해 클라이언트가 연결 리셋 대신 413을 받게 한다.
+    max-swallow-size: 40MB
   error:
     # 오류 본문은 GlobalExceptionHandler만 만든다. 서블릿 기본 오류 페이지를 노출하지 않는다.
     whitelabel:
@@ -119,6 +122,11 @@ getit:
     lookahead-days: 6
     min-request-interval: ${KOPIS_MIN_REQUEST_INTERVAL:PT0.125S}
     cron: ${KOPIS_SYNC_CRON:0 0 4 * * MON}
+
+app:
+  chat:
+    # 단일 앱 서버 로컬 원본 저장소. 다중 인스턴스는 공유 디스크가 필요하다.
+    image-dir: ${CHAT_IMAGE_DIR:./data/chat-images}
 
 logging:
   level:

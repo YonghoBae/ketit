@@ -1,0 +1,193 @@
+package com.getit.chat;
+
+import com.getit.chat.dto.ChatResponses.*;
+import com.getit.common.error.ApiException;
+import com.getit.common.error.ErrorCode;
+import com.getit.common.page.CursorPage;
+import com.getit.common.time.Kst;
+import java.util.*;
+import java.util.stream.Collectors;
+import org.springframework.core.io.Resource;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.web.multipart.MultipartFile;
+import tools.jackson.databind.JsonNode;
+
+@Service
+@Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
+public class ChatService {
+    private final ChatRoomRepository rooms;
+    private final ChatMessageRepository messages;
+    private final ChatMessageImageRepository images;
+    private final ChatQueryRepository queries;
+    private final ChatCursorCodec cursors;
+    private final ChatImageStorage storage;
+    private final ChatEventPublisher events;
+
+    public ChatService(ChatRoomRepository rooms, ChatMessageRepository messages,
+                       ChatMessageImageRepository images, ChatQueryRepository queries,
+                       ChatCursorCodec cursors, ChatImageStorage storage, ChatEventPublisher events) {
+        this.rooms = rooms;
+        this.messages = messages;
+        this.images = images;
+        this.queries = queries;
+        this.cursors = cursors;
+        this.storage = storage;
+        this.events = events;
+    }
+
+    public void requireMember(long roomId, long userId) { queries.require(roomId).requireMember(userId); }
+
+    public CursorPage<RoomItem> rooms(long userId, String role, String cursor, String rawLimit) {
+        if (role != null && !Set.of("BUYER", "SELLER").contains(role)) {
+            throw ChatErrors.invalid("role", "BUYER 또는 SELLER여야 합니다.");
+        }
+        int limit = limit(rawLimit);
+        String scope = "rooms:" + userId + ":" + (role == null ? "ALL" : role);
+        var rows = queries.rooms(userId, role, cursors.decode(cursor, scope), limit + 1);
+        boolean hasNext = rows.size() > limit;
+        var page = rows.subList(0, Math.min(limit, rows.size()));
+        var items = page.stream().map(row -> {
+            var c = row.context();
+            String seat = "RESERVED".equals(c.seatType()) ? "지정석" : "스탠딩";
+            String title = c.title() + " " + c.quantity() + "매 · " + seat + " " + c.seatGrade();
+            LastMessage last = row.messageId() == null ? null : new LastMessage(row.messageId(), row.type(),
+                    "IMAGE".equals(row.type()) ? "사진 " + row.imageCount() + "장" : row.text(),
+                    Kst.at(row.messageTime()));
+            return new RoomItem(c.roomId(), c.listingId(), title, c.nickname(userId),
+                    c.isBuyer(userId) ? c.sellerScore() : c.buyerScore(), c.role(userId), c.orderId(),
+                    row.unreadCount(), last);
+        }).toList();
+        return new CursorPage<>(items, hasNext ? cursors.encode(scope, page.getLast().position()) : null, hasNext);
+    }
+
+    public RoomDetail detail(long roomId, long userId) {
+        var c = queries.require(roomId);
+        c.requireMember(userId);
+        return new RoomDetail(roomId, c.listingId(), c.listingType(), c.listingStatus(), c.unitPrice(),
+                c.faceValue(), c.quantity(), c.buyerId(), c.sellerId(), c.nickname(userId), c.role(userId),
+                c.orderId(), unread(roomId, c.read(userId)), c.read(userId), Kst.at(c.createdAt()));
+    }
+
+    public CursorPage<Message> messages(long roomId, long userId, String rawAfter, String cursor, String rawLimit) {
+        requireMember(roomId, userId);
+        Long after = rawAfter == null ? null : positive(rawAfter, "afterMessageId");
+        int limit = limit(rawLimit);
+        String scope = "messages:" + userId + ":" + roomId + ":" + (after == null ? "DESC" : after);
+        var rows = queries.messages(roomId, after, cursors.decode(cursor, scope), limit + 1);
+        boolean hasNext = rows.size() > limit;
+        var page = rows.subList(0, Math.min(limit, rows.size()));
+        Map<Long, List<Image>> attachments = imageMap(page.stream().map(ChatQueryRepository.MessageRow::id).toList());
+        var items = page.stream().map(m -> new Message(m.id(), roomId, m.senderId(), m.type(), m.text(),
+                attachments.getOrDefault(m.id(), List.of()), Kst.at(m.createdAt()))).toList();
+        String next = null;
+        if (hasNext) {
+            var last = page.getLast();
+            next = cursors.encode(scope, new ChatCursorCodec.Position(last.createdAt(), last.id(), roomId));
+        }
+        return new CursorPage<>(items, next, hasNext);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Message send(long roomId, long userId, JsonNode payload, boolean multipart, List<MultipartFile> files) {
+        requireMember(roomId, userId);
+        requireFields(payload, Set.of("type", "text"));
+        JsonNode typeNode = payload.get("type");
+        if (typeNode != null && !typeNode.isTextual() && !typeNode.isNull()) { throw ChatErrors.malformed(); }
+        String type = typeNode == null ? null : typeNode.asText();
+        if (!"TEXT".equals(type) && !"IMAGE".equals(type)) {
+            throw ChatErrors.invalid("type", "TEXT 또는 IMAGE여야 합니다.");
+        }
+        if (multipart != "IMAGE".equals(type)) { throw ChatErrors.malformed(); }
+        String text = null;
+        List<ChatImageStorage.ValidatedImage> validated = List.of();
+        if ("TEXT".equals(type)) {
+            JsonNode value = payload.get("text");
+            if (value != null && !value.isTextual() && !value.isNull()) { throw ChatErrors.malformed(); }
+            text = value == null || value.isNull() ? null : value.asText();
+            if (text == null || text.isBlank() || text.codePointCount(0, text.length()) > 2000) {
+                throw ChatErrors.invalid("text", "공백이 아닌 1~2000자의 텍스트가 필요합니다.");
+            }
+        } else {
+            if (payload.has("text")) { throw ChatErrors.invalid("text", "IMAGE에는 text를 보내지 않습니다."); }
+            validated = storage.validate(files);
+        }
+        // 방 단위로 전송·읽음 갱신을 직렬화한다. 생성 ID와 커밋 순서가 뒤바뀌지 않는다.
+        ChatRoom room = rooms.findLockedById(roomId).orElseThrow(ChatErrors::roomNotFound);
+        ChatMessage message = messages.saveAndFlush(ChatMessage.create(roomId, userId, type, text));
+        List<Image> savedImages = new ArrayList<>();
+        for (int i = 0; i < validated.size(); i++) {
+            var file = validated.get(i);
+            String path = storage.store(roomId, message.getId(), i + 1, file);
+            savedImages.add(image(images.save(ChatMessageImage.create(message.getId(), path, file))));
+        }
+        room.advanceRead(room.getBuyerId() == userId, message.getId());
+        var response = new Message(message.getId(), roomId, userId, type, text, List.copyOf(savedImages),
+                Kst.at(message.getCreatedAt()));
+        events.afterCommit(response);
+        return response;
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Read read(long roomId, long userId, JsonNode payload) {
+        requireMember(roomId, userId);
+        requireFields(payload, Set.of("lastReadMessageId"));
+        JsonNode id = payload.get("lastReadMessageId");
+        if (id != null && !id.isNull() && !id.isIntegralNumber()) { throw ChatErrors.malformed(); }
+        if (id == null || !id.canConvertToLong() || id.asLong() <= 0) {
+            throw ChatErrors.invalid("lastReadMessageId", "양의 정수가 필요합니다.");
+        }
+        ChatRoom room = rooms.findLockedById(roomId).orElseThrow(ChatErrors::roomNotFound);
+        if (!messages.existsByIdAndRoomId(id.asLong(), roomId)) {
+            throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "MESSAGE_NOT_IN_ROOM",
+                    "해당 방의 메시지가 아닙니다.");
+        }
+        boolean buyer = room.getBuyerId() == userId;
+        room.advanceRead(buyer, id.asLong());
+        long effective = room.lastRead(buyer);
+        return new Read(roomId, buyer ? "BUYER" : "SELLER", effective, unread(roomId, effective));
+    }
+
+    public record ImageDownload(Resource resource, String mimeType, int size) { }
+    public ImageDownload image(long imageId, long userId) {
+        var image = images.findById(imageId).orElseThrow(() -> ApiException.of(ErrorCode.NOT_FOUND));
+        var message = messages.findById(image.getMessageId()).orElseThrow(() -> ApiException.of(ErrorCode.NOT_FOUND));
+        requireMember(message.getRoomId(), userId);
+        return new ImageDownload(storage.resource(image.getFilePath()), image.getMimeType(), image.getSize());
+    }
+
+    private long unread(long roomId, Long marker) {
+        return messages.countByRoomIdAndIdGreaterThan(roomId, marker == null ? 0 : marker);
+    }
+    private Map<Long, List<Image>> imageMap(List<Long> ids) {
+        if (ids.isEmpty()) { return Map.of(); }
+        return images.findByMessageIdInOrderByIdAsc(ids).stream().collect(Collectors.groupingBy(
+                ChatMessageImage::getMessageId, Collectors.mapping(this::image, Collectors.toList())));
+    }
+    private Image image(ChatMessageImage image) {
+        return new Image(image.getId(), "/api/chat-images/" + image.getId(), image.getOriginalName(),
+                image.getMimeType(), image.getSize());
+    }
+    private static void requireFields(JsonNode payload, Set<String> allowed) {
+        if (payload == null || !payload.isObject()) { throw ChatErrors.malformed(); }
+        if (!allowed.containsAll(payload.propertyNames())) { throw ChatErrors.malformed(); }
+    }
+    private static int limit(String value) {
+        if (value == null) { return 20; }
+        long limit = positive(value, "limit");
+        if (limit > 100) { throw ChatErrors.invalid("limit", "1~100이어야 합니다."); }
+        return (int) limit;
+    }
+    private static long positive(String value, String field) {
+        try {
+            if (!value.matches("[0-9]+")) { throw new NumberFormatException(); }
+            long number = Long.parseLong(value);
+            if (number < 1) { throw new NumberFormatException(); }
+            return number;
+        } catch (NumberFormatException e) {
+            throw ChatErrors.invalid(field, "양의 정수가 필요합니다.");
+        }
+    }
+}

@@ -1,5 +1,5 @@
 import { apiRequest, createIdempotencyKey, toQuery, type Page } from './client'
-import type { AgentStatus, Listing, OrderStatus, OwnedListingFilters, OwnedListingPage } from './types'
+import type { AgentStatus, Listing, ListingDetail, OrderStatus, OwnedListingFilters, OwnedListingPage } from './types'
 
 export type AutomaticPurchase = {
   id: number; performanceId: number; sessionId: number | null; maxUnitPrice: number
@@ -95,6 +95,7 @@ export type ListingCreateRequest = ListingBaseRequest &
 export const listingApi = {
   create: (token: string, body: ListingCreateRequest) => apiRequest<Listing>('/api/listings', { method: 'POST', token, body }),
   get: (id: number) => apiRequest<Listing>(`/api/listings/${id}`),
+  detail: (id: number, token?: string | null) => apiRequest<ListingDetail>(`/api/listings/${id}`, { token }),
   update: (token: string, id: number, body: Record<string, unknown>) => apiRequest<Listing>(`/api/listings/${id}`, { method: 'PATCH', token, body }),
   hide: (token: string, id: number, version: number) => apiRequest<{ listingId: number; status: string; deletedAt: string; version: number }>(`/api/listings/${id}/hide`, { method: 'POST', token, body: { version } }),
   remove: (token: string, id: number, version: number) => apiRequest<void>(`/api/listings/${id}${toQuery({ version })}`, { method: 'DELETE', token }),
