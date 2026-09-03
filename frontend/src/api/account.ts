@@ -26,6 +26,18 @@ export type PhoneVerificationResult = {
   phoneVerifiedAt: string
 }
 
+export type NotificationItem = {
+  id: number
+  type: string
+  refId: number | null
+  title: string
+  body: string
+  createdAt: string
+  readAt: string | null
+}
+
+export type NotificationPage = Page<NotificationItem> & { unreadCount: number }
+
 export const accountApi = {
   signup: (body: { email: string; password: string; nickname: string }) =>
     apiRequest<UserProfile>('/api/auth/signup', { method: 'POST', body }),
@@ -46,10 +58,10 @@ export const accountApi = {
     apiRequest<PhoneVerificationResult>(
       `/api/phone-verifications/${id}/verify`, { method: 'POST', token, body: { code } },
     ),
-  notifications: (token: string, cursor?: string) =>
-    apiRequest<Page<{ id: number; type: string; title: string; body: string; createdAt: string; readAt: string | null }> & { unreadCount: number }>(
-      `/api/notifications${toQuery({ cursor })}`, { token },
+  notifications: (token: string, options: { unreadOnly?: boolean; cursor?: string; limit?: number } = {}) =>
+    apiRequest<NotificationPage>(
+      `/api/notifications${toQuery(options)}`, { token },
     ),
   readNotification: (token: string, id: number) =>
-    apiRequest<{ id: number; readAt: string }>(`/api/notifications/${id}/read`, { method: 'POST', token }),
+    apiRequest<{ id: number; readAt: string; unreadCount: number }>(`/api/notifications/${id}/read`, { method: 'POST', token }),
 }

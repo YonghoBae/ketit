@@ -32,6 +32,7 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
   { path: '/my/violations', chrome: { backBar: { title: '내 판매 제재 이력' }, bottomNav: false, padBottom: 'pb-8' } },
   { path: '/my/accounts', chrome: { backBar: { title: '정산 계좌' }, bottomNav: false, padBottom: 'pb-8' } },
   { path: '/my/points', chrome: { backBar: { title: '포인트' }, bottomNav: false, padBottom: 'pb-8' } },
+  { path: '/notifications', chrome: { backBar: { title: '알림' }, bottomNav: false, padBottom: 'pb-8' } },
   { path: '/tickets/:ticketId/offers', chrome: { backBar: { title: '가격제안' }, bottomNav: false, padBottom: 'pb-8' } },
   { path: '/my/offers', chrome: { backBar: { title: '내 가격제안' }, bottomNav: true, padBottom: 'pb-24' } },
   { path: '/lastcall', chrome: { bottomNav: true, padBottom: 'pb-8' } },
