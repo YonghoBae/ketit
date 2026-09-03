@@ -68,7 +68,7 @@ POST /api/search/chat             검색 전용 챗봇 질의
 | 8 | 검색어 | `keyword` | `performance.title`, `listing.description` | 두 필드 중 하나라도 부분 일치하면 통과. 나머지 필터와 AND(`SRCH-FLT-009`) |
 | 9 | 거래방식 | `deliveryMethods` | `listing.delivery` | 복수 선택. 매물의 거래방식 배열과 **교집합이 하나라도 있으면** 통과 |
 
-모든 파라미터는 생략 가능하고, 생략하면 그 조건을 걸지 않는다. 복수 선택 파라미터는 콤마 구분 문자열이다(`floors=1,2`). 빈 문자열로 보낸 복수 선택 파라미터는 생략과 같게 취급한다.
+모든 파라미터는 생략 가능하고, 생략하면 그 조건을 걸지 않는다. 복수 선택 파라미터는 콤마 구분 문자열이다(`floors=1,2`). 빈 문자열로 보낸 복수 선택 파라미터는 생략과 같게 취급한다. 같은 쿼리 키를 반복하면 해석이 모호하므로 `400 MALFORMED_REQUEST`로 거부한다.
 
 - `seatTypes` 허용값: `RESERVED`, `STANDING`.
 - `deliveryMethods` 허용값: `PIN`, `ONSITE`, `SHIPPING`, `OTHER`. UI 라벨은 `PIN` \| `현장` \| `배송` \| `기타`이며 라벨은 클라이언트가 붙인다.
@@ -230,7 +230,7 @@ GET /api/search/listings?dateFrom=2026-09-12&dateTo=2026-09-13&time=EVENING
       "createdAt": "2026-09-07T21:04:10+09:00"
     }
   ],
-  "nextCursor": "eyJ1bml0UHJpY2UiOjk5MDAwLCJpZCI6NDk3N30",
+  "nextCursor": "eyJ1bml0UHJpY2UiOjk5MDAwLCJyZXZpZXdTY29yZSI6NC44LCJpZCI6NDk3N30",
   "hasNext": true,
   "clearedSelections": []
 }
@@ -246,8 +246,8 @@ GET /api/search/listings?dateFrom=2026-09-12&dateTo=2026-09-13&time=EVENING
 
 | `code` | HTTP | 발생 조건 |
 |---|---|---|
-| `MALFORMED_REQUEST` | 400 | 커서 해석 실패, 스키마에 없는 쿼리 파라미터(가격 상한 등), 정수 파라미터에 비정수 문자열 |
-| `VALIDATION_FAILED` | 422 | `limit > 100`, `dateFrom > dateTo`, `sort`·`time`·`seatTypes`·`deliveryMethods`의 허용 enum 위반, `maxFrontNumber`·`quantity` 1 미만, `keyword` 길이 위반 |
+| `MALFORMED_REQUEST` | 400 | 커서 해석 실패, 스키마에 없는 쿼리 파라미터(가격 상한 등), 키 중복, `limit` 이외 정수 파라미터에 비정수 문자열 |
+| `VALIDATION_FAILED` | 422 | `limit`이 1~100 밖이거나 비정수, 잘못된 날짜·`dateFrom > dateTo`, 허용 enum·boolean·문자열 길이 위반, 정수 범위·양수 조건 위반 |
 | `RATE_LIMITED` | 429 | 호출 제한 초과 |
 | `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
 
@@ -275,9 +275,9 @@ GET /api/search/filter-options?dateFrom=2026-09-12&dateTo=2026-09-13&time=EVENIN
 ### 4.1 집계 규칙 (`SRCH-OPT-002`, `SRCH-OPT-003`, `SRCH-OPT-004`, `SRCH-OPT-006`)
 
 - 각 옵션 목록은 **자기 자신을 뺀 나머지 필터를 모두 적용한 상태**에서 집계한다. 예를 들어 `floors` 목록은 일시·등급·구역·수량·거래방식·앞번호·연석·검색어 조건을 적용하고 층 조건만 제외한 뒤 `GROUP BY listing.floor`로 센다. 자기 조건까지 적용하면 이미 고른 층 하나만 남아 다른 층으로 옮겨갈 수 없다.
-- 필터당 쿼리 1번이고 한 요청당 **5~6번**이다. 옵션을 갖는 필터는 공연 일시·좌석유형+등급·층·구역·수량·거래방식 여섯 개이며, `seatTypes = [STANDING]`이면 층 목록을 만들지 않으므로 다섯 번이다. 앞번호 상한·연석만 보기·검색어는 열거 가능한 값 집합이 아니므로 옵션 목록을 만들지 않는다.
+- 필터당 쿼리 1번이고 **집계 1회당 5~6번**이다. 자동 해제가 없으면 요청당 집계 1회이며, §4.3에서 선택값이 해제된 경우에만 다시 집계한다. 옵션을 갖는 필터는 공연 일시·좌석유형+등급·층·구역·수량·거래방식 여섯 개이며, `seatTypes = [STANDING]`이면 층 목록을 만들지 않으므로 다섯 번이다. 앞번호 상한·연석만 보기·검색어는 열거 가능한 값 집합이 아니므로 옵션 목록을 만들지 않는다. `totalCount`는 수량 자기 제외 집계에서 적용 수량의 건수를 합산하므로 별도 COUNT 쿼리를 요구하지 않는다.
 - 공연 일시 옵션은 한 번의 `GROUP BY DATE(starts_at), 시간대` 집계로 `dates`와 `timeSlots` 두 목록을 함께 만든다. 두 목록은 같은 결과 집합의 서로 다른 투영이므로 쿼리는 하나다.
-- **집계 결과를 캐시하지 않는다**(`SRCH-OPT-003`). 매물이 실시간으로 사라지는 서비스라서, 캐시는 이미 팔린 매물에서 뽑힌 유령 옵션을 남기고 사용자가 그것을 고르면 결과 0건이 나온다. 결과 0건을 없애려고 만든 집계가 캐시 때문에 결과 0건을 만드는 셈이므로, 매 요청 집계 5~6번을 그대로 지불한다. 응답에 `Cache-Control: no-store`를 붙인다.
+- **집계 결과를 캐시하지 않는다**(`SRCH-OPT-003`). 매물이 실시간으로 사라지는 서비스라서, 캐시는 이미 팔린 매물에서 뽑힌 유령 옵션을 남기고 사용자가 그것을 고르면 결과 0건이 나온다. 따라서 매 요청 집계를 수행한다. 응답에 `Cache-Control: no-store`를 붙인다.
 - 모든 옵션에 `count`(그 값을 골랐을 때의 매물 건수)를 함께 담는다. 라벨 `1층 (1F) · 12`는 `{ "value": 1, "label": "1층 (1F)", "count": 12 }`로 조립한다.
 - 등급 → 층 → 구역의 연쇄는 이 집계 규칙이 만들어내는 결과이며 별도의 규칙 테이블이 없다(`SRCH-OPT-004`). 등급을 고르면 `floors` 목록이 그 등급 매물이 있는 층으로 줄고, 층을 고르면 `zones` 목록이 그 층의 구역으로 준다.
 - 집계 대상은 검색 결과와 같은 `status = 'AVAILABLE' AND deleted_at IS NULL` 조건이다(`SRCH-FLT-006`). 두 곳의 기준이 같아야 옵션 건수와 결과 건수가 일치한다.
@@ -358,9 +358,11 @@ GET /api/search/filter-options?dateFrom=2026-09-12&dateTo=2026-09-13&time=EVENIN
 `GET /api/search/filter-options`와 `GET /api/search/listings` 두 엔드포인트가 **같은 규칙**을 쓴다.
 
 1. 요청에 담긴 옵션형 조건값 각각이 자기 자신을 뺀 집계 결과에 아직 존재하는지 확인한다. 대상은 `dateFrom`·`dateTo`·`time`·`seatTypes`·`seatGrades`·`floors`·`zones`·`quantity`·`deliveryMethods`다.
+   - `dateFrom`·`dateTo`는 개별 날짜의 정확 일치가 아니라 **범위 안 날짜 존재 여부**로 판단한다. 12~13일 범위에서 13일 회차가 없어도 12일 회차가 있으면 두 경계를 유지한다(`SRCH-OPT-005`, `AC-SRCH-FLT-001`). 범위 안 날짜가 전혀 없으면 두 경계를 해제한다.
+   - `seatTypes = [STANDING]`일 때 전달된 `floors`는 조건에 쓰지 않고 해제 결과에 담는다.
 2. 존재하지 않는 값은 조건에서 **자동으로 제거한다.** 복수 선택 필터는 사라진 원소만 빼고 남은 원소를 유지하며, 원소가 모두 사라지면 그 필터 전체가 해제된다.
 3. 해제된 항목을 `clearedSelections`에 `{ filter, value, reason }`으로 담는다. `reason`은 `OPTION_DISAPPEARED` 하나뿐이다. 클라이언트는 이 배열이 비어 있지 않으면 토스트를 띄운다.
-4. **남은 조건으로 집계와 검색을 그대로 수행해 같은 응답에 담는다.** 사용자가 다시 요청할 필요가 없다.
+4. **남은 조건으로 집계와 검색을 그대로 수행해 같은 응답에 담는다.** 각 회차에서 사라진 값을 함께 제거하고 다시 집계하며, 더 이상 해제할 값이 없으면 끝낸다. 제거된 값을 다시 넣지 않으므로 반복은 유한하다. 사용자가 다시 요청할 필요가 없다.
 
 `maxFrontNumber`·`adjacentOnly`·`keyword`는 옵션 목록에서 고르는 값이 아니므로 해제 대상이 아니다. 이 세 조건 때문에 결과가 0건이 되는 것은 사용자가 직접 입력한 값의 결과이며 유령 옵션이 아니다.
 
@@ -629,7 +631,7 @@ Structured Outputs로 강제하는 스키마는 아래 열다섯 키로 **고정
 | ID | 엔드포인트 | 구현 지점 |
 |---|---|---|
 | SRCH-OPT-001 | `GET /api/search/filter-options` | §4.1 — 옵션은 `status = 'AVAILABLE' AND deleted_at IS NULL` 매물에서만 뽑는다. 옵션 밖 값을 지정할 자유 입력란을 제공하지 않는다 |
-| SRCH-OPT-002 | `GET /api/search/filter-options` | §4.1 — 자기 자신을 뺀 집계, 필터당 쿼리 1번, 요청당 5~6번 |
+| SRCH-OPT-002 | `GET /api/search/filter-options` | §4.1 — 자기 자신을 뺀 집계, 필터당 쿼리 1번, 회차당 5~6번. 자동 해제 시에만 재집계 |
 | SRCH-OPT-003 | `GET /api/search/filter-options` | §4.1 — 캐시 조회·적재 없음, `Cache-Control: no-store` |
 | SRCH-OPT-004 | `GET /api/search/filter-options` | §4.1 — 등급 → 층 → 구역 연쇄는 집계 규칙의 결과이며 별도 규칙 테이블이 없다 |
 | SRCH-OPT-005 | `GET /api/search/filter-options`, `GET /api/search/listings` | §4.3 — `clearedSelections`·`appliedFilters`, 같은 응답에서 재검색 |

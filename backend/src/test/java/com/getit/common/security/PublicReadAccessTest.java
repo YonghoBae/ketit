@@ -62,8 +62,20 @@ class PublicReadAccessTest {
     @DisplayName("매물 상세와 검색은 토큰 없이 열려 있다")
     void listingDetailAndSearchArePublic() throws Exception {
         mockMvc.perform(get("/api/listings/500")).andExpect(status().isNotFound());
-        mockMvc.perform(get("/api/search/listings")).andExpect(status().isNotFound());
-        mockMvc.perform(get("/api/search/filter-options")).andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/search/listings")).andExpect(status().isOk());
+        mockMvc.perform(get("/api/search/filter-options")).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("공개 읽기도 전달된 잘못된 토큰은 익명으로 취급하지 않는다")
+    void publicReadsRejectInvalidOptionalAuthorization() throws Exception {
+        for (String path : java.util.List.of("/api/search/listings", "/api/search/filter-options", "/api/performances")) {
+            for (String authorization : java.util.List.of("Bearer invalid", "Bearer ", "Basic invalid")) {
+                mockMvc.perform(get(path).header("Authorization", authorization))
+                        .andExpect(status().isUnauthorized())
+                        .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+            }
+        }
     }
 
     @Test

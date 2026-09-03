@@ -6,17 +6,20 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.List;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.AuthenticationEntryPoint;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
  * {@code Authorization: Bearer <access-token>}을 읽어 SecurityContext를 채운다.
  *
- * <p>토큰이 없거나 유효하지 않으면 여기서 401을 내지 않고 컨텍스트를 비운 채 통과시킨다.
- * 그 경로가 인증을 요구하면 {@link RestAuthenticationEntryPoint}가 401을,
- * 역할이 부족하면 {@link RestAccessDeniedHandler}가 403을 낸다(trade-api.md §1.1).
+ * <p>공개 읽기는 토큰 부재만 허용한다. 헤더가 있는데 유효하지 않으면 401이다.
+ * 그 밖의 경로는 기존 인가 규칙이 처리한다. 특히 refresh/logout은 만료된 액세스 토큰과
+ * 무관하게 본문의 리프레시 토큰으로 동작한다(account-api.md §2).
  */
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
@@ -24,9 +27,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private static final String PREFIX = "Bearer ";
 
     private final JwtTokenService tokenService;
+    private final RequestMatcher publicReads;
+    private final AuthenticationEntryPoint entryPoint;
 
-    public JwtAuthenticationFilter(JwtTokenService tokenService) {
+    public JwtAuthenticationFilter(JwtTokenService tokenService, RequestMatcher publicReads, AuthenticationEntryPoint entryPoint) {
         this.tokenService = tokenService;
+        this.publicReads = publicReads;
+        this.entryPoint = entryPoint;
     }
 
     @Override
@@ -36,15 +43,19 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             FilterChain filterChain) throws ServletException, IOException {
 
         String token = bearerToken(request);
-        if (token != null && SecurityContextHolder.getContext().getAuthentication() == null) {
-            AuthPrincipal principal = tokenService.parseAccessToken(token);
-            if (principal != null) {
-                var authentication = new UsernamePasswordAuthenticationToken(
-                        principal,
-                        null,
-                        List.of(new SimpleGrantedAuthority(principal.role().authority())));
-                SecurityContextHolder.getContext().setAuthentication(authentication);
-            }
+        AuthPrincipal principal = token == null ? null : tokenService.parseAccessToken(token);
+        if (publicReads.matches(request) && request.getHeader(HEADER) != null
+                && principal == null) {
+            SecurityContextHolder.clearContext();
+            entryPoint.commence(request, response, new BadCredentialsException("유효하지 않은 액세스 토큰입니다."));
+            return;
+        }
+        if (principal != null && SecurityContextHolder.getContext().getAuthentication() == null) {
+            var authentication = new UsernamePasswordAuthenticationToken(
+                    principal,
+                    null,
+                    List.of(new SimpleGrantedAuthority(principal.role().authority())));
+            SecurityContextHolder.getContext().setAuthentication(authentication);
         }
         filterChain.doFilter(request, response);
     }
