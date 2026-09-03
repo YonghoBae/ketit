@@ -14,7 +14,7 @@ beforeEach(() => { vi.restoreAllMocks(); Object.assign(profileWorkspace, createP
 function renderAt(path = '/my/profile') {
   return render(<MemoryRouter initialEntries={[path]}><Link to="/users/734">다른 판매자</Link><Routes>
     <Route path="/my" element={<MyHomePage />} /><Route path="/my/profile" element={<ProfileEditPage />} />
-    <Route path="/users/:userId" element={<PublicProfilePage />} /><Route path="/users/:userId/reviews" element={<PublicProfilePage reviews />} />
+    <Route path="/users/:userId" element={<PublicProfilePage />} /><Route path="/users/:userId/reviews" element={<PublicProfilePage />} />
     <Route path="/my/violations" element={<MyViolationsPage />} />
   </Routes></MemoryRouter>)
 }
@@ -125,10 +125,11 @@ describe('profile read and privacy', () => {
     renderAt('/my'); expect(await screen.findByText('일시 판매 정지')).toBeInTheDocument()
     expect(screen.getByText(/다시 활성화할 매물이 2개/)).toBeInTheDocument()
   })
-  it('provides the review integration destination without implementing review fetches', async () => {
-    renderAt('/users/734'); await userEvent.click(await screen.findByRole('link', { name: '판매자 리뷰 보기' }))
-    expect(await screen.findByRole('region', { name: '판매자 리뷰 연결 영역' })).toHaveAttribute('data-seller-id', '734')
-    expect(screen.getByText('판매자 리뷰 목록은 준비 중입니다.')).toBeInTheDocument()
+  it('loads actual reviews inside the public profile', async () => {
+    renderAt('/users/734')
+    expect(await screen.findByText('아직 받은 리뷰가 없습니다.')).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: '리뷰 페이지' })).toBeInTheDocument()
+    expect(screen.queryByText('판매자 리뷰 목록은 준비 중입니다.')).not.toBeInTheDocument()
   })
 })
 describe('own violations', () => {

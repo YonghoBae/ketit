@@ -140,6 +140,7 @@ export default function TradePage() {
               <p className="rounded-md bg-green-soft px-4 py-3 text-center text-sm font-bold text-green-deep">
                 구매확정 완료
               </p>
+              <Link to="/my/reviews/write" className="inline-flex min-h-11 items-center justify-center font-bold text-green-deep">확정 주문 리뷰 보기</Link>
               <p className="text-xs text-ink-secondary">
                 구매확정은 되돌릴 수 없어요. 보관하던 대금은 판매자 정산계좌로 지급됐고, 이
                 주문은 더 이상 상태가 바뀌지 않아요.

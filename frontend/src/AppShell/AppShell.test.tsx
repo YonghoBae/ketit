@@ -73,6 +73,7 @@ describe('stub routes', () => {
   it.each([['/notifications', '알림']])('renders %s with heading %s', async (path, heading) => {
     renderAt(path)
     if (path === '/sell') await screen.findByLabelText('공연 검색')
+    if (path === '/my/reviews') await screen.findByText('아직 받은 리뷰가 없습니다.')
     if (path === '/my') await screen.findByText('제이엠')
     if (path === '/my/profile') await screen.findByLabelText('닉네임')
     expect(screen.getByRole('heading', { level: 1, name: heading })).toBeInTheDocument()
@@ -98,7 +99,7 @@ describe('2차 이관 라우트', () => {
     ['/my/profile', '프로필 관리'],
     ['/my/wishlist', '관심 티켓'],
     ['/my/recent', '최근 본 티켓'],
-    ['/my/reviews', '신뢰 등급 & 거래 후기'],
+    ['/my/reviews', '받은 거래 리뷰'],
     ['/my/purchases', '구매 내역'],
     ['/my/sales', '판매 내역'],
     ['/my/addresses', '주소록 관리'],
@@ -108,6 +109,7 @@ describe('2차 이관 라우트', () => {
   ])('renders %s with heading %s', async (path, heading) => {
     renderAt(path)
     if (path === '/sell') await screen.findByLabelText('공연 검색')
+    if (path === '/my/reviews') await screen.findByText('아직 받은 리뷰가 없습니다.')
     if (path === '/my') await screen.findByText('제이엠')
     if (path === '/my/profile') await screen.findByLabelText('닉네임')
     expect(screen.getByRole('heading', { level: 1, name: heading })).toBeInTheDocument()
@@ -127,6 +129,7 @@ describe('2차 이관 라우트', () => {
   ])('gives %s back=%s bottomNav=%s', async (path, back, nav) => {
     renderAt(path)
     if (path === '/sell') await screen.findByLabelText('공연 검색')
+    if (path === '/my/reviews') await screen.findByText('아직 받은 리뷰가 없습니다.')
     if (path === '/my') await screen.findByText('제이엠')
     if (path === '/my/profile') await screen.findByLabelText('닉네임')
     expect(screen.queryByRole('banner', { name: '모바일 헤더' })).not.toBeInTheDocument()

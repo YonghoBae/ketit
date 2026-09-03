@@ -35,6 +35,9 @@ import ProfileEditPage from './pages/my/ProfileEditPage'
 import PurchaseHistoryPage from './pages/my/PurchaseHistoryPage'
 import RecentViewedPage from './pages/my/RecentViewedPage'
 import ReviewsPage from './pages/my/ReviewsPage'
+import ReviewWritePage from './pages/ReviewWritePage'
+import ReviewOrdersPage from './pages/ReviewOrdersPage'
+import SellerReviewsPage from './pages/SellerReviewsPage'
 import SalesHistoryPage from './pages/my/SalesHistoryPage'
 import SupportCenterPage from './pages/my/SupportCenterPage'
 import WishlistPage from './pages/my/WishlistPage'
@@ -50,8 +53,9 @@ export default function App() {
       <Route element={<AppShell />}>
         <Route path="/" element={<MarketPage />} />
         <Route path="/lastcall" element={<LastcallPage />} />
+        <Route path="/users/:userId/reviews" element={<SellerReviewsPage />} />
         <Route path="/users/:userId" element={<PublicProfilePage />} />
-        <Route path="/users/:userId/reviews" element={<PublicProfilePage reviews />} />
+
         <Route path="/tickets/:ticketId" element={USE_REAL_API ? <ApiTicketDetailPage /> : <TicketDetailPage />} />
         <Route path="/performances/:performanceId" element={<PerformanceDetailPage />} />
         <Route path="/search" element={USE_REAL_API ? <ApiSearchPage /> : <SearchPage />} />
@@ -67,6 +71,8 @@ export default function App() {
           <Route path="/chat" element={<ChatListPage />} />
           <Route path="/chat/:threadId" element={<ChatRoomPage />} />
           <Route path="/trade/:orderId" element={<TradePage />} />
+          <Route path="/trade/:orderId/review" element={<ReviewWritePage />} />
+          <Route path="/my/reviews/write" element={<ReviewOrdersPage />} />
           <Route path="/trade/:orderId/dispute" element={<DisputePage />} />
           <Route path="/sell" element={<ApiSellCreatePage />} />
           <Route path="/sell/:listingId/edit" element={<ApiSellCreatePage />} />
