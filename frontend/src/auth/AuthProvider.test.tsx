@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, accountApi, refreshAuthSession, type LoginResponse, type UserProfile } from '../api'
 import { AuthProvider } from './AuthProvider'
 
+vi.mock('../config/runtime', () => ({ USE_MOCK_API: false, USE_REAL_API: true }))
+
 const session: LoginResponse = {
   accessToken: 'old-access',
   refreshToken: 'old-refresh',

@@ -29,6 +29,8 @@ function available(item: DemoListing) {
   if (item.status !== 'AVAILABLE') throw new ApiError(409, 'LISTING_NOT_AVAILABLE', '판매 가능한 매물만 변경할 수 있습니다.')
 }
 export const previewListingWorkspace: ListingWorkspace = {
+  ocrAutofill: async () => ({ performanceId: 101, performanceTitle: performance.title, sessionStartsAt: future,
+    seatType: 'RESERVED', seatGrade: 'VIP', floor: 1, zone: 'A', rowNo: '12', seatNumbers: [5], entryNo: null, faceValue: 132000 }),
   performances: async ({ q } = {}) => ({ items: !q || performance.title.includes(q) ? [performance] : [], nextCursor: null, hasNext: false }),
   performance: async () => clone(performance),
   sessions: async () => ({ items: [{ id: 4410, performanceId: 101, startsAt: future }], nextCursor: null, hasNext: false }),

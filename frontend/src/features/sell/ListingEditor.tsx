@@ -7,6 +7,8 @@ import { ErrorState, FieldErrors, LoadingState } from '../common/AsyncState'
 import { won } from '../../data/mockData'
 import { draftFromListing, listingPayload, newListingDraft, seoulInput, validateListing, type GradeResult, type ListingDraft } from './listingForm'
 import type { ListingWorkspace, SellerEligibility } from './listingWorkspace'
+import TicketOcr from './TicketOcr'
+import { applyOcrSuggestion } from './ocrSuggestions'
 
 const inputStyle = 'min-h-12 w-full min-w-0 rounded-md border border-line bg-surface px-3 text-base text-ink disabled:bg-soft'
 const deliveryOptions = [['PIN', '모바일 PIN'], ['ONSITE', '현장 전달'], ['SHIPPING', '배송 (3,000원)'], ['OTHER', '기타']] as const
@@ -54,7 +56,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
       .then(([show, sessionPage, gradePage]) => {
         if (!active) return
         setPerformance(show); setSessions(sessionPage.items); setSessionCursor(sessionPage.nextCursor); setGrades(gradePage)
-        if (!original) setDraft((current) => ({ ...current, session: '', seatGrade: gradePage.grades[0]?.name ?? '', faceValue: '' }))
+        if (!original) setDraft((current) => ({ ...current, seatGrade: current.seatGrade || (gradePage.grades[0]?.name ?? '') }))
       }).catch((error) => { if (active) setMetadataError(error) }).finally(() => { if (active) setMetadataLoading(false) })
     return () => { active = false; selectedPerformance.current = 0 }
   }, [api, performanceId, metadataRetry, original])
@@ -104,6 +106,13 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
   const faceValue = grades?.faceValueInputRequired ? Number(draft.faceValue) : grades?.grades.find((grade) => grade.name === draft.seatGrade)?.faceValue
 
   return <form onSubmit={submit} noValidate className="grid gap-5">
+    {!original && <TicketOcr api={api} token={token} disabled={busy || metadataLoading} onApply={(result) => {
+      setDraft((current) => applyOcrSuggestion(current, result)); setErrors({}); setSubmitError(null)
+      if (result.performanceId !== null) {
+        setPerformanceId(result.performanceId)
+        if (result.performanceId !== performanceId) setPerformance(null)
+      }
+    }} />}
     {sellerBlocked && <div role="alert" className="rounded-md bg-orange-soft p-4 text-sm">
       {!eligibility.verifiedAccount && <p>판매 등록 전에 정산 계좌 인증이 필요합니다.</p>}
       {!eligibility.activeCard && <p>사용 가능한 결제 카드를 등록해주세요. <Link to="/my/payments" className="underline">결제수단 관리</Link></p>}
@@ -116,7 +125,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
           {original ? <p className="text-sm">{performance?.title ?? '공연 정보 확인 중'} · {seoulInput(original.sessionStartsAt).replace('T', ' ')} (한국 시간)<br />공연과 회차는 변경할 수 없습니다.</p> : <>
             <div className="flex min-w-0 items-end gap-2"><div className="min-w-0 flex-1"><TextField label="공연 검색" value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void search() } }} /></div><Button aria-label="공연 찾기" busy={searching} onClick={() => void search()}>검색</Button></div>
             {!!searchError && <ErrorState error={searchError} action={<Button onClick={() => void search()}>다시 검색</Button>} />}
-            <label className="grid gap-2 text-sm font-bold">공연<select className={inputStyle} value={performanceId} onChange={(event) => { setPerformance(null); setPerformanceId(Number(event.target.value)); change('session', '') }}>
+            <label className="grid gap-2 text-sm font-bold">공연<select className={inputStyle} value={performanceId} onChange={(event) => { setPerformance(null); setPerformanceId(Number(event.target.value)); setGrades(null); setMetadataError(null); setMetadataLoading(false); setSessions([]); setSessionCursor(null) }}>
               <option value={0}>공연을 검색하고 선택해주세요</option>
               {performance && !performances.some((show) => show.id === performance.id) && <option value={performance.id}>{performance.title}</option>}
               {performances.map((show) => <option key={show.id} value={show.id}>{show.title} · {show.venueName}</option>)}
@@ -134,7 +143,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
         </Section>
         <Section title="02 좌석 정보">
           <div className="grid grid-cols-2 gap-3">{text('quantity', '매수', { type: 'number', min: 1, step: 1 })}<label className="grid gap-2 text-sm font-bold">좌석 형태<select className={inputStyle} value={draft.seatType} onChange={(event) => { change('seatType', event.target.value as ListingDraft['seatType']); change('adjacent', false); change('numbers', '') }}><option value="RESERVED">지정석</option><option value="STANDING">스탠딩</option></select></label></div>
-          {grades && !grades.faceValueInputRequired ? <label className="grid gap-2 text-sm font-bold">좌석 등급<select className={inputStyle} value={draft.seatGrade} onChange={(event) => change('seatGrade', event.target.value)}><option value="">선택해주세요</option>{grades.grades.map((grade) => <option key={grade.name} value={grade.name}>{grade.name} · 정가 {won(grade.faceValue)}</option>)}</select>{errors.seatGrade && <span role="alert">{errors.seatGrade}</span>}</label> : text('seatGrade', '좌석 등급')}
+          {grades && !grades.faceValueInputRequired ? <label className="grid gap-2 text-sm font-bold">좌석 등급<select className={inputStyle} value={draft.seatGrade} onChange={(event) => change('seatGrade', event.target.value)}><option value="">선택해주세요</option>{draft.seatGrade && !grades.grades.some((grade) => grade.name === draft.seatGrade) && <option value={draft.seatGrade}>{draft.seatGrade} (공연 등급을 다시 선택해주세요)</option>}{grades.grades.map((grade) => <option key={grade.name} value={grade.name}>{grade.name} · 정가 {won(grade.faceValue)}</option>)}</select>{errors.seatGrade && <span role="alert">{errors.seatGrade}</span>}</label> : text('seatGrade', '좌석 등급')}
           {draft.seatType === 'RESERVED' && <div className="grid grid-cols-2 gap-3">{text('floor', '층', { type: 'number', step: 1 })}{text('rowNo', '열')}</div>}
           {text('zone', '구역 (선택)')}
           {text('numbers', draft.seatType === 'RESERVED' ? '좌석 번호' : '입장 번호', { hint: '매수만큼 쉼표로 구분해서 입력해주세요. 예: 5, 7' })}

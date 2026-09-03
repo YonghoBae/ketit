@@ -2,6 +2,7 @@ import { accountApi, apiRequest, catalogApi, listingApi, toQuery, type Listing, 
 
 export type SellerEligibility = { userId: number; sellerStatus: SellerStatus; verifiedAccount: boolean; activeCard: boolean }
 export const realListingWorkspace = {
+  ocrAutofill: listingApi.ocrAutofill,
   performances: catalogApi.performances,
   performance: catalogApi.performance,
   sessions: catalogApi.sessions,
