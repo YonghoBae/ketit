@@ -20,7 +20,6 @@ import ApiSearchPage from './pages/ApiSearchPage'
 import ApiSellCreatePage from './pages/ApiSellCreatePage'
 import MyListingsPage from './pages/MyListingsPage'
 import { USE_REAL_API } from './config/runtime'
-import StubPage from './pages/StubPage'
 import TicketDetailPage from './pages/TicketDetailPage'
 import ApiTicketDetailPage from './pages/ApiTicketDetailPage'
 import PerformanceDetailPage from './pages/PerformanceDetailPage'
@@ -32,6 +31,8 @@ import PointsPage from './pages/my/PointsPage'
 import MyViolationsPage from './pages/my/MyViolationsPage'
 import PublicProfilePage from './pages/PublicProfilePage'
 import NotificationSettingsPage from './pages/my/NotificationSettingsPage'
+import NotificationsPage from './pages/NotificationsPage'
+import StubPage from './pages/StubPage'
 import PaymentMethodsPage from './pages/my/PaymentMethodsPage'
 import ProfileEditPage from './pages/my/ProfileEditPage'
 import PurchaseHistoryPage from './pages/my/PurchaseHistoryPage'
@@ -97,7 +98,7 @@ export default function App() {
           <Route path="/my/payments" element={<PaymentMethodsPage />} />
           <Route path="/my/notifications" element={<NotificationSettingsPage />} />
           <Route path="/my/support" element={<SupportCenterPage />} />
-          <Route path="/notifications" element={<StubPage title="알림" note="알림 API 화면은 다음 단계에서 연결됩니다." />} />
+          <Route path="/notifications" element={<NotificationsPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>

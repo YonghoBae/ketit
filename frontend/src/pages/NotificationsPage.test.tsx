@@ -1,0 +1,53 @@
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import NotificationsPage from './NotificationsPage'
+
+const unread = { id: 9021, type: 'PURCHASE_DONE', refId: 9107, title: '결제가 완료되었습니다', body: '주문 상세에서 확인해 주세요.', readAt: null, createdAt: '2026-09-03T18:10:31+09:00' }
+const read = { id: 8804, type: 'SETTLEMENT_PAID', refId: 9088, title: '정산이 완료되었습니다', body: '정산 이체가 완료되었습니다.', readAt: '2026-09-03T09:14:02+09:00', createdAt: '2026-09-03T08:41:18+09:00' }
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('NotificationsPage', () => {
+  it('최신 알림과 전체 안 읽은 수를 표시하고 한 건을 명시적으로 읽음 처리한다', async () => {
+    const requests: { url: string; init?: RequestInit }[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input); requests.push({ url, init })
+      if (url.includes('/api/notifications/9021/read')) return new Response(JSON.stringify({ id: 9021, readAt: '2026-09-03T18:12:00+09:00', unreadCount: 0 }))
+      if (url.includes('/api/notifications')) return new Response(JSON.stringify({ items: [unread, read], nextCursor: null, hasNext: false, unreadCount: 1 }))
+      return new Response(null, { status: 404 })
+    }))
+    const user = userEvent.setup()
+    render(<MemoryRouter><NotificationsPage /></MemoryRouter>)
+
+    expect(await screen.findByText('안 읽은 알림 1개')).toBeInTheDocument()
+    const first = screen.getAllByRole('listitem')[0]
+    expect(within(first).getByText('결제가 완료되었습니다')).toBeInTheDocument()
+    expect(within(first).getByLabelText('안 읽음')).toBeInTheDocument()
+    expect(within(first).getByRole('link', { name: '관련 내용 보기' })).toHaveAttribute('href', '/trade/9107')
+
+    await user.click(within(first).getByRole('button', { name: '읽음 처리' }))
+    await waitFor(() => expect(requests.some(({ url, init }) => url.includes('/api/notifications/9021/read') && init?.method === 'POST')).toBe(true))
+    expect(screen.getByText('안 읽은 알림 0개')).toBeInTheDocument()
+    expect(within(first).queryByLabelText('안 읽음')).not.toBeInTheDocument()
+  })
+
+  it('안 읽음 필터와 커서를 조회 요청에 반영한다', async () => {
+    const urls: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input); urls.push(url)
+      if (url.includes('cursor=next')) return new Response(JSON.stringify({ items: [read], nextCursor: null, hasNext: false, unreadCount: 1 }))
+      return new Response(JSON.stringify({ items: [unread], nextCursor: 'next', hasNext: true, unreadCount: 1 }))
+    }))
+    const user = userEvent.setup()
+    render(<MemoryRouter><NotificationsPage /></MemoryRouter>)
+    await screen.findByText('결제가 완료되었습니다')
+
+    await user.click(screen.getByRole('button', { name: '안 읽음' }))
+    await waitFor(() => expect(urls.some((url) => url.includes('unreadOnly=true'))).toBe(true))
+    await user.click(screen.getByRole('button', { name: '알림 더 보기' }))
+    await waitFor(() => expect(urls.some((url) => url.includes('cursor=next'))).toBe(true))
+    expect(screen.getByText('정산이 완료되었습니다')).toBeInTheDocument()
+  })
+})

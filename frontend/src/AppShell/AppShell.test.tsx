@@ -68,19 +68,6 @@ describe('mobile header', () => {
   })
 })
 
-describe('stub routes', () => {
-  // 2차 이관 표에 없는 화면만 StubPage로 남는다.
-  it.each([['/notifications', '알림']])('renders %s with heading %s', async (path, heading) => {
-    renderAt(path)
-    if (path === '/sell') await screen.findByLabelText('공연 검색')
-    if (path === '/my/reviews') await screen.findByText('아직 받은 리뷰가 없습니다.')
-    if (path === '/my') await screen.findByText('제이엠')
-    if (path === '/my/profile') await screen.findByLabelText('닉네임')
-    expect(screen.getByRole('heading', { level: 1, name: heading })).toBeInTheDocument()
-    expect(screen.getByText(/다음 단계/)).toBeInTheDocument()
-  })
-})
-
 // 2차 이관 23화면의 라우트 골격. 웨이브가 각 페이지 본문을 채운다.
 describe('2차 이관 라우트', () => {
   it.each([
