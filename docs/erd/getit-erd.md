@@ -504,6 +504,7 @@ erDiagram
 | `encore_vibe_score` | `INT` | NOT NULL, DEFAULT 50 | — | — | 공개 | 0~100으로 클램프되는 누적 점수. 50에서 시작해 리뷰 1건마다 점수 구간별 가감치만큼 증분·차감된다(`ACC-VIBE-001`). `review_score`와 달리 리뷰가 없어도 NULL이 아니라 baseline 50이다 — 애초에 델타 누적 방식이라 "평가 없음"을 별도로 표현할 필요가 없다 |
 | `seller_status` | `VARCHAR(30)` | NOT NULL, DEFAULT `'ACTIVE'` | — | — | 공개 | `ACTIVE`·`TEMPORARILY_SUSPENDED`·`PERMANENTLY_SUSPENDED` |
 | `sell_suspended_until` | `DATETIME(6)` | NULL | — | `ix_user_suspension (seller_status, sell_suspended_until)` | 본인 | 임시 정지의 종료 시각. 영구 정지와 정상 상태는 NULL |
+| `role` | `VARCHAR(20)` | NOT NULL, DEFAULT `'USER'` | — | — | 비노출 | `USER`·`ADMIN`. 로그인 응답의 `role`이 읽는 값이다(`account-api.md` §2). **회원가입은 항상 `USER`를 만들고 `ADMIN`은 이 컬럼을 직접 쓰는 초기 데이터로만 부여한다** — 권한 승격 엔드포인트는 존재하지 않는다(`ACC-AUTH-004`). 2026-09-02 신설, 근거는 `account-api.md` §1.7 |
 | `point_balance` | `INT` | NOT NULL, DEFAULT 0 | — | — | 본인 | `point_transaction`(§3.27) 합계의 캐시(2026-09-01 신설, `ESCROW-PT-003`·`ESCROW-PT-005`). `review_score`·`encore_vibe_score`와 같은 패턴 — 원장은 별도 테이블, 여기엔 캐시값만 둔다 |
 | `ssafy_user_key` | `VARCHAR(60)` | NULL, DEFAULT NULL | — | — | **비노출** | SSAFY 금융망이 계정 생성 시 발급하는 사용자 키(랜덤 UUID). 1원 인증·예금주 조회의 요청 Header에 필요하다(2026-09-02 신설, `ACC-BANK-002`). **가입 시점에 발급하지 않는다** — 계좌 연결은 판매자만 하고 구매자는 환불이 카드 취소라 계좌가 필요 없으므로, 최초 계좌 연결(`POST /api/linked-accounts`) 시점에 발급받아 채운다. 그때까지 NULL이다. 제공자 식별자이므로 어떤 응답·로그에도 나가지 않는다 |
 | `version` | `INT` | NOT NULL, DEFAULT 0 | — | — | 본인 | 변경 동시성 토큰. 닉네임 변경이 사용자 변경 경로가 되면서 필요해졌다(`ACC-PROF-002`). `seller_status`·`sell_suspended_until`을 바꾸는 제재 판정·만료 스케줄러는 이 토큰을 요구하지도 증가시키지도 않는다 |

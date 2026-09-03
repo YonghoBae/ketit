@@ -33,11 +33,17 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 @EnableConfigurationProperties({JwtProperties.class, CorsProperties.class})
 public class SecurityConfig {
 
-    /** 토큰을 받기 전에 부르는 경로. account-api.md §2가 정본이다. */
+    /**
+     * 토큰을 요구하지 않는 POST 경로. account-api.md §2가 정본이다.
+     *
+     * <p>갱신과 로그아웃이 여기 있는 이유는 같다 — 둘 다 액세스 토큰이 이미 만료된 상태에서
+     * 부르는 경로이고, 대상 세션은 본문의 리프레시 토큰이 특정한다(§2 refresh·logout).
+     */
     private static final String[] PUBLIC_POST = {
             "/api/auth/signup",
             "/api/auth/login",
-            "/api/auth/refresh"
+            "/api/auth/refresh",
+            "/api/auth/logout"
     };
 
     /**

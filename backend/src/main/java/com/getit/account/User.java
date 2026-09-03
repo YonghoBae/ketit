@@ -1,0 +1,151 @@
+package com.getit.account;
+
+import com.getit.common.jpa.BaseTimeEntity;
+import com.getit.common.security.Role;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import jakarta.persistence.Version;
+import java.math.BigDecimal;
+import java.time.Instant;
+
+/**
+ * 회원. 스키마 정본은 docs/erd/getit-erd.md §3.1이다.
+ *
+ * <p>가입은 이메일·비밀번호·닉네임 세 값만 받고 {@code seller_status = ACTIVE},
+ * {@code review_score = NULL}, {@code phone_number = NULL}로 시작한다
+ * ({@code ACC-AUTH-001}, {@code ACC-PROF-001}). 휴대전화 인증·계좌 연결·결제수단 등록은
+ * 가입 시점에 요구하지 않는다.
+ *
+ * <p>{@code password_hash}는 솔트를 포함한 단방향 해시이며 원문도 해시도 어떤 응답·로그에도
+ * 나가지 않는다({@code ACC-AUTH-002}). 그래서 그 게터만 package-private이다.
+ *
+ * <p>{@code version}은 닉네임 변경이 사용자 변경 경로이기 때문에 있다({@code ACC-PROF-002}).
+ * 제재 판정과 정지 만료 스케줄러는 이 토큰을 요구하지도 증가시키지도 않는다.
+ *
+ * <p>{@code point_balance}·{@code ssafy_user_key}는 아직 매핑하지 않는다 — 각각 포인트 내역과
+ * 계좌 연결 작업이 소유하며, DB 기본값이 있어 이 엔터티의 INSERT를 막지 않는다.
+ */
+@Entity
+@Table(name = "`user`")
+public class User extends BaseTimeEntity {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(nullable = false, length = 120)
+    private String email;
+
+    /** 비노출. 응답 DTO로 새어 나가지 않도록 게터를 두지 않고 {@link #matches} 안에서만 읽는다. */
+    @Column(name = "password_hash", nullable = false, length = 100)
+    private String passwordHash;
+
+    @Column(nullable = false, length = 30)
+    private String nickname;
+
+    /** 가입 시 인증을 요구하지 않으므로 NULL을 허용한다({@code ACC-AUTH-001}). */
+    @Column(name = "phone_number", length = 20)
+    private String phoneNumber;
+
+    @Column(name = "phone_verified_at")
+    private Instant phoneVerifiedAt;
+
+    /** 리뷰가 하나도 없으면 NULL이다 — 0.00은 최저 평점이라 다른 뜻이다({@code ACC-REV-006}). */
+    @Column(name = "review_score", precision = 3, scale = 2)
+    private BigDecimal reviewScore;
+
+    /** 리뷰가 없어도 NULL이 아니라 baseline 50이다({@code ACC-VIBE-001}). */
+    @Column(name = "encore_vibe_score", nullable = false)
+    private int encoreVibeScore = 50;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "seller_status", nullable = false, length = 30)
+    private SellerStatus sellerStatus = SellerStatus.ACTIVE;
+
+    /** {@code TEMPORARILY_SUSPENDED}에서만 non-null이다({@code ACC-SANCT-001}). */
+    @Column(name = "sell_suspended_until")
+    private Instant sellSuspendedUntil;
+
+    /**
+     * 권한. 회원가입으로는 {@code USER}만 만들어지고 {@code ADMIN}은 초기 데이터로만 부여한다
+     * ({@code ACC-AUTH-004}). 권한 승격 엔드포인트는 존재하지 않는다.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private Role role = Role.USER;
+
+    @Version
+    private int version;
+
+    protected User() {
+    }
+
+    private User(String email, String passwordHash, String nickname) {
+        this.email = email;
+        this.passwordHash = passwordHash;
+        this.nickname = nickname;
+    }
+
+    /** 가입. 호출자는 해시만 넘긴다 — 이 클래스는 비밀번호 원문을 보지 않는다. */
+    public static User signUp(String email, String passwordHash, String nickname) {
+        return new User(email, passwordHash, nickname);
+    }
+
+    /**
+     * 저장된 해시. <b>패키지 밖으로 나가지 않는다</b> — 게터를 package-private으로 두어
+     * 응답 DTO나 다른 영역이 실수로 실을 수 없게 한다({@code ACC-AUTH-002}).
+     */
+    String passwordHash() {
+        return passwordHash;
+    }
+
+    public Long getId() {
+        return id;
+    }
+
+    public String getEmail() {
+        return email;
+    }
+
+    public String getNickname() {
+        return nickname;
+    }
+
+    public String getPhoneNumber() {
+        return phoneNumber;
+    }
+
+    public Instant getPhoneVerifiedAt() {
+        return phoneVerifiedAt;
+    }
+
+    public BigDecimal getReviewScore() {
+        return reviewScore;
+    }
+
+    public int getEncoreVibeScore() {
+        return encoreVibeScore;
+    }
+
+    public SellerStatus getSellerStatus() {
+        return sellerStatus;
+    }
+
+    public Instant getSellSuspendedUntil() {
+        return sellSuspendedUntil;
+    }
+
+    public Role getRole() {
+        return role;
+    }
+
+    public int getVersion() {
+        return version;
+    }
+}

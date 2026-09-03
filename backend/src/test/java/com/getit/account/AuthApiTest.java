@@ -1,0 +1,423 @@
+package com.getit.account;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.getit.TestcontainersConfiguration;
+import com.jayway.jsonpath.JsonPath;
+import java.time.Duration;
+import java.time.OffsetDateTime;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+
+/**
+ * 인증 계약. 정본은 docs/api/account-api.md §2와 {@code ACC-AUTH-001~007}이다.
+ *
+ * <p>이 테스트가 지키려는 것은 두 가지다. 하나는 <b>계정 존재 여부가 응답으로 새지 않는 것</b>
+ * ({@code ACC-AUTH-003}), 다른 하나는 <b>폐기된 리프레시 토큰이 무엇도 주지 않는 것</b>
+ * ({@code ACC-AUTH-006}). 둘 다 통과 케이스만으로는 드러나지 않는다.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import(TestcontainersConfiguration.class)
+@TestPropertySource(properties = "getit.scheduling.enabled=false")
+class AuthApiTest {
+
+    /**
+     * 이 테스트만 쓰는 이메일 도메인.
+     *
+     * <p>스프링 컨텍스트가 캐시되어 테스트 클래스들이 같은 MySQL 컨테이너를 공유한다. 그래서
+     * {@code DELETE FROM `user`}로 통째로 지울 수 없다 — 다른 클래스가 남긴 주문·매물이
+     * {@code user}를 FK로 잡고 있고, 반대로 이쪽 세션 행이 남으면 그쪽 삭제가 깨진다.
+     * 도메인으로 자기 행만 골라 넣고 골라 지운다.
+     */
+    private static final String DOMAIN = "@auth.test";
+
+    private static final String EMAIL = "buyer01" + DOMAIN;
+    private static final String PASSWORD = "getit-demo-2026";
+    private static final String NICKNAME = "김구매";
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private JdbcClient jdbcClient;
+
+    @BeforeEach
+    @AfterEach
+    void clean() {
+        // 뒤에도 지운다 — 남긴 user_session이 다른 클래스의 user 삭제를 FK로 막는다.
+        jdbcClient.sql("""
+                DELETE FROM user_session
+                WHERE user_id IN (SELECT id FROM `user` WHERE email LIKE :domain)
+                """).param("domain", "%" + DOMAIN).update();
+        jdbcClient.sql("DELETE FROM `user` WHERE email LIKE :domain")
+                .param("domain", "%" + DOMAIN).update();
+    }
+
+    // ---- 가입 -----------------------------------------------------------
+
+    @Test
+    @DisplayName("가입은 user 1건을 ACTIVE·review_score NULL·phone_number NULL로 만든다 (AC-ACC-AUTH-001)")
+    void signUpCreatesOneUserWithDefaults() throws Exception {
+        mockMvc.perform(signup(EMAIL, PASSWORD, NICKNAME))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").exists())
+                .andExpect(jsonPath("$.nickname").value(NICKNAME))
+                .andExpect(jsonPath("$.email").value(EMAIL))
+                .andExpect(jsonPath("$.phoneNumber").value((Object) null))
+                .andExpect(jsonPath("$.phoneVerified").value(false))
+                .andExpect(jsonPath("$.reviewScore").value((Object) null))
+                .andExpect(jsonPath("$.encoreVibeScore").value(50))
+                .andExpect(jsonPath("$.sellerStatus").value("ACTIVE"))
+                .andExpect(jsonPath("$.sellSuspendedUntil").value((Object) null))
+                .andExpect(jsonPath("$.sellerCancelledOrderCount").value(0))
+                .andExpect(jsonPath("$.reactivationPendingListingCount").value(0))
+                .andExpect(jsonPath("$.version").value(0));
+
+        assertThat(countUsers()).isEqualTo(1);
+        assertThat(jdbcClient.sql("SELECT role FROM `user` WHERE email = :e")
+                .param("e", EMAIL).query(String.class).single()).isEqualTo("USER");
+    }
+
+    @Test
+    @DisplayName("가입 응답과 DB 어디에도 비밀번호 원문이 없고 해시는 응답에 나가지 않는다 (AC-ACC-AUTH-002)")
+    void passwordNeverLeaves() throws Exception {
+        String body = mockMvc.perform(signup(EMAIL, PASSWORD, NICKNAME))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(body).doesNotContain(PASSWORD).doesNotContain("password");
+
+        String stored = jdbcClient.sql("SELECT password_hash FROM `user` WHERE email = :e")
+                .param("e", EMAIL).query(String.class).single();
+        assertThat(stored).isNotEqualTo(PASSWORD).startsWith("$2");
+        assertThat(body).doesNotContain(stored);
+    }
+
+    @Test
+    @DisplayName("같은 이메일·닉네임은 409이고 user를 만들지 않는다 (AC-ACC-AUTH-001)")
+    void duplicatesConflictAndCreateNothing() throws Exception {
+        mockMvc.perform(signup(EMAIL, PASSWORD, NICKNAME)).andExpect(status().isCreated());
+
+        mockMvc.perform(signup(EMAIL, PASSWORD, "다른닉네임"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("EMAIL_DUPLICATE"));
+        mockMvc.perform(signup("other" + DOMAIN, PASSWORD, NICKNAME))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("NICKNAME_DUPLICATE"));
+
+        assertThat(countUsers()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("형식 위반은 422이고 user를 만들지 않는다 (AC-ACC-AUTH-001)")
+    void validationFailsWithoutCreating() throws Exception {
+        mockMvc.perform(signup("not-an-email", PASSWORD, NICKNAME))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("email"));
+        mockMvc.perform(signup(EMAIL, "short", NICKNAME))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("password"));
+        mockMvc.perform(signup(EMAIL, PASSWORD, "가".repeat(31)))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("nickname"));
+
+        assertThat(countUsers()).isZero();
+    }
+
+    @Test
+    @DisplayName("스키마에 없는 필드는 400이다 (escrow §1.2 (a))")
+    void unknownFieldIsBadRequest() throws Exception {
+        mockMvc.perform(post("/api/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"a@auth.test","password":"getit-demo-2026",
+                                 "nickname":"닉","role":"ADMIN"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+
+        assertThat(countUsers()).isZero();
+    }
+
+    // ---- 로그인 ---------------------------------------------------------
+
+    @Test
+    @DisplayName("없는 이메일과 틀린 비밀번호가 같은 401 본문이다 (AC-ACC-AUTH-003)")
+    void wrongCredentialsAreIndistinguishable() throws Exception {
+        mockMvc.perform(signup(EMAIL, PASSWORD, NICKNAME)).andExpect(status().isCreated());
+
+        String wrongPassword = mockMvc.perform(login(EMAIL, "wrong-password-2026"))
+                .andExpect(status().isUnauthorized())
+                .andReturn().getResponse().getContentAsString();
+        String unknownEmail = mockMvc.perform(login("nobody" + DOMAIN, PASSWORD))
+                .andExpect(status().isUnauthorized())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(wrongPassword).isEqualTo(unknownEmail);
+        assertThat(JsonPath.<String>read(wrongPassword, "$.code")).isEqualTo("AUTHENTICATION_FAILED");
+    }
+
+    @Test
+    @DisplayName("로그인은 액세스 토큰 24시간·리프레시 토큰 14일을 발급하고 세션 1건을 남긴다 (AC-ACC-AUTH-005)")
+    void loginIssuesBothTokens() throws Exception {
+        long userId = signUpAndGetId();
+
+        String body = mockMvc.perform(login(EMAIL, PASSWORD))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tokenType").value("Bearer"))
+                .andExpect(jsonPath("$.userId").value(userId))
+                .andExpect(jsonPath("$.role").value("USER"))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(hoursUntil(JsonPath.read(body, "$.expiresAt"))).isEqualTo(24);
+        assertThat(hoursUntil(JsonPath.read(body, "$.refreshTokenExpiresAt"))).isEqualTo(14 * 24);
+        assertThat(countLiveSessions(userId)).isEqualTo(1);
+        // 원문은 저장하지 않는다 — 해시만 남는다(ACC-AUTH-006).
+        assertThat(jdbcClient.sql("SELECT refresh_token_hash FROM user_session WHERE user_id = :id")
+                        .param("id", userId).query(String.class).single())
+                .isNotEqualTo(JsonPath.<String>read(body, "$.refreshToken"));
+    }
+
+    @Test
+    @DisplayName("두 번 로그인하면 세션 두 건이 서로를 폐기하지 않고 함께 유효하다 (ACC-AUTH-006)")
+    void multipleDevicesKeepSeparateSessions() throws Exception {
+        long userId = signUpAndGetId();
+
+        mockMvc.perform(login(EMAIL, PASSWORD)).andExpect(status().isOk());
+        mockMvc.perform(login(EMAIL, PASSWORD)).andExpect(status().isOk());
+
+        assertThat(countLiveSessions(userId)).isEqualTo(2);
+    }
+
+    // ---- 갱신(회전) -----------------------------------------------------
+
+    @Test
+    @DisplayName("갱신은 새 토큰 두 개를 주고 제출한 토큰을 폐기한다. 재사용은 409다 (AC-ACC-AUTH-006)")
+    void refreshRotatesAndRejectsReuse() throws Exception {
+        long userId = signUpAndGetId();
+        String first = refreshTokenOf(mockMvc.perform(login(EMAIL, PASSWORD))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+
+        String rotated = mockMvc.perform(refresh(first))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.userId").value(userId))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(refreshTokenOf(rotated)).isNotEqualTo(first);
+        assertThat(countLiveSessions(userId)).isEqualTo(1);
+        assertThat(countRevokedSessions(userId)).isEqualTo(1);
+
+        // 같은 토큰으로 다시 — 폐기된 토큰은 아무것도 주지 않는다.
+        mockMvc.perform(refresh(first))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("REFRESH_TOKEN_REVOKED"));
+        assertThat(countLiveSessions(userId)).isEqualTo(1);
+
+        // 회전된 새 토큰은 계속 쓸 수 있다.
+        mockMvc.perform(refresh(refreshTokenOf(rotated))).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("같은 토큰으로 동시에 갱신하면 한 건만 성공한다 (ACC-AUTH-006 회전)")
+    void concurrentRefreshHasOneWinner() throws Exception {
+        long userId = signUpAndGetId();
+        String token = refreshTokenOf(mockMvc.perform(login(EMAIL, PASSWORD))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+
+        // 회전은 탈취된 토큰의 재사용 창을 좁히는 장치다. 동시 요청 둘이 모두 통과하면
+        // 그 창이 그대로 열려 있는 것이다.
+        int attempts = 2;
+        var ready = new java.util.concurrent.CountDownLatch(attempts);
+        var go = new java.util.concurrent.CountDownLatch(1);
+        var statuses = java.util.Collections.synchronizedList(new java.util.ArrayList<Integer>());
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(attempts);
+        try {
+            for (int i = 0; i < attempts; i++) {
+                pool.submit(() -> {
+                    ready.countDown();
+                    go.await();
+                    statuses.add(mockMvc.perform(refresh(token)).andReturn().getResponse().getStatus());
+                    return null;
+                });
+            }
+            ready.await();
+            go.countDown();
+            pool.shutdown();
+            assertThat(pool.awaitTermination(30, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(statuses).hasSize(attempts);
+        assertThat(statuses.stream().filter(status -> status == 200).count()).isEqualTo(1);
+        assertThat(statuses.stream().filter(status -> status == 409).count()).isEqualTo(1);
+        // 새 세션은 1건만 늘어난다 — 원래 세션 1건이 폐기되고 새 세션 1건이 생긴다.
+        assertThat(countLiveSessions(userId)).isEqualTo(1);
+        assertThat(countRevokedSessions(userId)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("존재하지 않는 리프레시 토큰은 404다 (AC-ACC-AUTH-006)")
+    void unknownRefreshTokenIsNotFound() throws Exception {
+        mockMvc.perform(refresh("rt_" + "0".repeat(32)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("REFRESH_TOKEN_NOT_FOUND"));
+    }
+
+    @Test
+    @DisplayName("만료된 세션의 리프레시 토큰은 409이고 새 토큰을 발급하지 않는다 (ACC-AUTH-006)")
+    void expiredRefreshTokenIsConflict() throws Exception {
+        long userId = signUpAndGetId();
+        String token = refreshTokenOf(mockMvc.perform(login(EMAIL, PASSWORD))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+
+        jdbcClient.sql("""
+                UPDATE user_session SET expires_at = DATE_SUB(NOW(6), INTERVAL 1 SECOND)
+                WHERE user_id = :id
+                """).param("id", userId).update();
+
+        mockMvc.perform(refresh(token))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("REFRESH_TOKEN_EXPIRED"));
+        assertThat(countSessions(userId)).isEqualTo(1);
+    }
+
+    // ---- 로그아웃 -------------------------------------------------------
+
+    @Test
+    @DisplayName("로그아웃은 세션을 폐기하지만 이미 발급된 액세스 토큰은 그대로 유효하다 (AC-ACC-AUTH-007)")
+    void logoutRevokesSessionButNotAccessToken() throws Exception {
+        long userId = signUpAndGetId();
+        String login = mockMvc.perform(login(EMAIL, PASSWORD))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String accessToken = JsonPath.read(login, "$.accessToken");
+        String refreshToken = refreshTokenOf(login);
+
+        mockMvc.perform(logout(refreshToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.loggedOut").value(true));
+        assertThat(countRevokedSessions(userId)).isEqualTo(1);
+
+        // 로그아웃은 액세스 토큰을 즉시 무효화하지 않는다(ACC-AUTH-005).
+        mockMvc.perform(get("/api/orders").header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk());
+        // 그러나 그 세션으로 갱신은 더 이상 안 된다.
+        mockMvc.perform(refresh(refreshToken)).andExpect(status().isConflict());
+    }
+
+    @Test
+    @DisplayName("이미 폐기·존재하지 않는 토큰의 로그아웃도 200이고 상태 변경이 없다 (AC-ACC-AUTH-007)")
+    void logoutIsNaturallyIdempotent() throws Exception {
+        long userId = signUpAndGetId();
+        String refreshToken = refreshTokenOf(mockMvc.perform(login(EMAIL, PASSWORD))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+
+        mockMvc.perform(logout(refreshToken)).andExpect(status().isOk());
+        String revokedAt = revokedAtOf(userId);
+
+        mockMvc.perform(logout(refreshToken)).andExpect(status().isOk());
+        mockMvc.perform(logout("rt_없는토큰")).andExpect(status().isOk());
+
+        assertThat(revokedAtOf(userId)).isEqualTo(revokedAt);
+        assertThat(countSessions(userId)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("토큰 없는 보호 엔드포인트 호출은 401이다 (ACC-AUTH-004)")
+    void protectedEndpointRequiresToken() throws Exception {
+        mockMvc.perform(get("/api/orders"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+    }
+
+    // ---- 도우미 ---------------------------------------------------------
+
+    private static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder signup(
+            String email, String password, String nickname) {
+        return post("/api/auth/signup")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"%s\",\"password\":\"%s\",\"nickname\":\"%s\"}"
+                        .formatted(email, password, nickname));
+    }
+
+    private static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder login(
+            String email, String password) {
+        return post("/api/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"%s\",\"password\":\"%s\"}".formatted(email, password));
+    }
+
+    private static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder refresh(
+            String refreshToken) {
+        return post("/api/auth/refresh")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"refreshToken\":\"%s\"}".formatted(refreshToken));
+    }
+
+    private static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder logout(
+            String refreshToken) {
+        return post("/api/auth/logout")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"refreshToken\":\"%s\"}".formatted(refreshToken));
+    }
+
+    private long signUpAndGetId() throws Exception {
+        String body = mockMvc.perform(signup(EMAIL, PASSWORD, NICKNAME))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        return ((Number) JsonPath.read(body, "$.id")).longValue();
+    }
+
+    private static String refreshTokenOf(String responseBody) {
+        return JsonPath.read(responseBody, "$.refreshToken");
+    }
+
+    /** 응답의 KST 표현이 지금부터 몇 시간 뒤인지. 분 단위 오차는 버린다. */
+    private static long hoursUntil(String isoOffsetDateTime) {
+        Duration until = Duration.between(
+                OffsetDateTime.now(), OffsetDateTime.parse(isoOffsetDateTime));
+        return until.plusMinutes(1).toHours();
+    }
+
+    /** 이 테스트가 만든 회원만 센다. 다른 클래스의 회원이 같은 DB에 있을 수 있다. */
+    private long countUsers() {
+        return jdbcClient.sql("SELECT COUNT(*) FROM `user` WHERE email LIKE :domain")
+                .param("domain", "%" + DOMAIN).query(Long.class).single();
+    }
+
+    private long countSessions(long userId) {
+        return jdbcClient.sql("SELECT COUNT(*) FROM user_session WHERE user_id = :id")
+                .param("id", userId).query(Long.class).single();
+    }
+
+    private long countLiveSessions(long userId) {
+        return jdbcClient.sql(
+                        "SELECT COUNT(*) FROM user_session WHERE user_id = :id AND revoked_at IS NULL")
+                .param("id", userId).query(Long.class).single();
+    }
+
+    private long countRevokedSessions(long userId) {
+        return jdbcClient.sql(
+                        "SELECT COUNT(*) FROM user_session WHERE user_id = :id AND revoked_at IS NOT NULL")
+                .param("id", userId).query(Long.class).single();
+    }
+
+    private String revokedAtOf(long userId) {
+        return jdbcClient.sql("SELECT revoked_at FROM user_session WHERE user_id = :id")
+                .param("id", userId).query(String.class).single();
+    }
+}
