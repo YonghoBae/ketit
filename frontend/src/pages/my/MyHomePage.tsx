@@ -176,6 +176,7 @@ export default function MyHomePage() {
       />
 
       <MenuGroup title="나의 거래 & 자산 관리">
+        <MenuItem label="내 매물 관리" value="등록·수정·숨김" to="/my/listings" icon={<HeartIcon />} />
         <MenuItem
           icon={<HeartIcon />}
           label="관심 티켓 목록"

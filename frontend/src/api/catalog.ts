@@ -40,7 +40,7 @@ export const catalogApi = {
     apiRequest<Page<PerformanceSummary>>(`/api/performances${toQuery(params)}`),
   performance: (id: number) => apiRequest<PerformanceDetail>(`/api/performances/${id}`),
   seatGrades: (id: number) => apiRequest<{ performanceId: number; seatGradeParsed: boolean; faceValueInputRequired: boolean; grades: { name: string; faceValue: number }[] }>(`/api/performances/${id}/seat-grades`),
-  sessions: (id: number) => apiRequest<Page<{ id: number; performanceId: number; startsAt: string }>>(`/api/performances/${id}/sessions${toQuery({ upcomingOnly: true, limit: 100 })}`),
+  sessions: (id: number, cursor?: string) => apiRequest<Page<{ id: number; performanceId: number; startsAt: string }>>(`/api/performances/${id}/sessions${toQuery({ upcomingOnly: true, limit: 100, cursor })}`),
   search: (filters: SearchFilters = {}) => apiRequest<Page<ListingSummary> & { clearedSelections: unknown[] }>(`/api/search/listings${toQuery(filters)}`),
   filterOptions: (filters: Omit<SearchFilters, 'sort' | 'cursor' | 'limit'> = {}) =>
     apiRequest<Record<string, unknown>>(`/api/search/filter-options${toQuery(filters)}`),

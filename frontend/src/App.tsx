@@ -13,8 +13,8 @@ import MarketPage from './pages/MarketPage'
 import LastcallPage from './pages/LastcallPage'
 import SearchPage from './pages/SearchPage'
 import ApiSearchPage from './pages/ApiSearchPage'
-import SellCreatePage from './pages/SellCreatePage'
 import ApiSellCreatePage from './pages/ApiSellCreatePage'
+import MyListingsPage from './pages/MyListingsPage'
 import { USE_REAL_API } from './config/runtime'
 import StubPage from './pages/StubPage'
 import TicketDetailPage from './pages/TicketDetailPage'
@@ -58,7 +58,9 @@ export default function App() {
           <Route path="/chat/:threadId" element={<ChatRoomPage />} />
           <Route path="/trade/:orderId" element={<TradePage />} />
           <Route path="/trade/:orderId/dispute" element={<DisputePage />} />
-          <Route path="/sell" element={USE_REAL_API ? <ApiSellCreatePage /> : <SellCreatePage />} />
+          <Route path="/sell" element={<ApiSellCreatePage />} />
+          <Route path="/sell/:listingId/edit" element={<ApiSellCreatePage />} />
+          <Route path="/my/listings" element={<MyListingsPage />} />
           <Route path="/reverse/new" element={<ReverseSetupPage />} />
           <Route path="/reverse/:id" element={<ReverseAgentPage />} />
           <Route path="/reverse/listings/:id" element={<ReverseDetailPage />} />
