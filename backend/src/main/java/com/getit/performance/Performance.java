@@ -81,6 +81,58 @@ public class Performance extends BaseTimeEntity {
     protected Performance() {
     }
 
+    public static Performance create(
+            String kopisId,
+            String title,
+            String genre,
+            String venueName,
+            String posterUrl,
+            LocalDate startsOn,
+            LocalDate endsOn,
+            Integer seatScale,
+            boolean seatGradeParsed,
+            Map<String, Integer> seatGradePrices,
+            Instant syncedAt) {
+        Performance performance = new Performance();
+        performance.kopisId = kopisId;
+        performance.applySync(
+                title,
+                genre,
+                venueName,
+                posterUrl,
+                startsOn,
+                endsOn,
+                seatScale,
+                seatGradeParsed,
+                seatGradePrices,
+                syncedAt);
+        return performance;
+    }
+
+    /** KOPIS 적재 대상 필드를 한 트랜잭션에서 함께 갱신한다. */
+    public void applySync(
+            String title,
+            String genre,
+            String venueName,
+            String posterUrl,
+            LocalDate startsOn,
+            LocalDate endsOn,
+            Integer seatScale,
+            boolean seatGradeParsed,
+            Map<String, Integer> seatGradePrices,
+            Instant syncedAt) {
+        this.title = title;
+        this.genre = genre;
+        this.venueName = venueName;
+        this.posterUrl = posterUrl;
+        this.startsOn = startsOn;
+        this.endsOn = endsOn;
+        this.seatScale = seatScale;
+        this.seatGradeParsed = seatGradeParsed;
+        this.seatGradePrices = seatGradeParsed ? Map.copyOf(seatGradePrices) : Map.of();
+        this.lastSyncedAt = syncedAt;
+    }
+
     public Long getId() {
         return id;
     }

@@ -1,7 +1,9 @@
 package com.getit.performance;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -14,6 +16,10 @@ import org.springframework.data.repository.query.Param;
  * ({@code PERF-BATCH-001}).
  */
 public interface PerformanceRepository extends JpaRepository<Performance, Long> {
+
+    Optional<Performance> findByKopisId(String kopisId);
+
+    boolean existsByKopisIdAndLastSyncedAtGreaterThanEqual(String kopisId, Instant boundary);
 
     @Query("""
             SELECT p

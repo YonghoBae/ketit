@@ -102,6 +102,18 @@ getit:
     # 인스턴스를 늘릴 때는 오브젝트 스토리지로 옮겨야 하고, 교체 지점은 EvidenceStorage 하나다.
     root: ${GETIT_EVIDENCE_ROOT:./data/evidence}
 
+  kopis:
+    # 인증키는 저장소에 두지 않는다. 운영에서 KOPIS_SYNC_ENABLED와 함께 주입한다.
+    enabled: ${KOPIS_SYNC_ENABLED:false}
+    api-key: ${KOPIS_API_KEY:}
+    base-url: ${KOPIS_BASE_URL:http://www.kopis.or.kr/openApi/restful}
+    # 2026-09-02~09-08 실측 765건의 최악 호출 수(1,538회)를 넘도록 잡는다.
+    daily-call-budget: ${KOPIS_DAILY_CALL_BUDGET:2000}
+    page-size: 100
+    lookahead-days: 6
+    min-request-interval: ${KOPIS_MIN_REQUEST_INTERVAL:PT0.125S}
+    cron: ${KOPIS_SYNC_CRON:0 0 4 * * MON}
+
 logging:
   level:
     com.getit: DEBUG
