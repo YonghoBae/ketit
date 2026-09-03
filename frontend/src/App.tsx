@@ -23,6 +23,7 @@ import { USE_REAL_API } from './config/runtime'
 import TicketDetailPage from './pages/TicketDetailPage'
 import ApiTicketDetailPage from './pages/ApiTicketDetailPage'
 import PerformanceDetailPage from './pages/PerformanceDetailPage'
+import PerformanceSyncRunsPage from './pages/PerformanceSyncRunsPage'
 import TradePage from './pages/TradePage'
 import AuthPage from './pages/AuthPage'
 import AddressManagePage from './pages/my/AddressManagePage'
@@ -99,6 +100,7 @@ export default function App() {
           <Route path="/my/notifications" element={<NotificationSettingsPage />} />
           <Route path="/my/support" element={<SupportCenterPage />} />
           <Route path="/notifications" element={<NotificationsPage />} />
+          <Route path="/admin/performance-sync-runs" element={<PerformanceSyncRunsPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
