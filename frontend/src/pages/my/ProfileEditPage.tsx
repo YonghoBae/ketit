@@ -1,74 +1,62 @@
-import { useState } from 'react'
-import { BackendPendingButton, cardClass } from '../../features/my/ui'
-import { userProfile } from '../../data/mockData'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { ApiError } from '../../api/client'
+import type { UserProfile } from '../../api/types'
 import { useAuth } from '../../auth/AuthProvider'
+import { USE_MOCK_API } from '../../config/runtime'
+import Button from '../../features/common/Button'
+import TextField from '../../features/common/TextField'
+import { LoadingState } from '../../features/common/AsyncState'
+import { cardClass } from '../../features/my/ui'
+import { useMyProfile } from '../../features/profile/useProfileResource'
+import { profileWorkspace } from '../../features/profile/workspace'
+import { ProfileError, ProfilePreviewNotice } from '../../features/profile/ProfileFeedback'
 import PhoneVerificationPanel from '../../features/account/PhoneVerificationPanel'
 
-const labelClass = 'mb-1 block text-xs font-bold text-ink-secondary'
-const inputClass =
-  'min-h-[44px] w-full rounded-sm border border-line bg-surface px-3 text-sm text-ink'
-
-/** 원본 `profile-edit` 5462. 우측 `완료`는 크롬(AppShell)이 소유한다. */
+function ProfileForm({ initial, token, reload }: { initial: UserProfile; token: string; reload: () => void }) {
+  const { refreshUser } = useAuth()
+  const [profile, setProfile] = useState(initial)
+  const [nickname, setNickname] = useState(initial.nickname)
+  const [fieldError, setFieldError] = useState('')
+  const [error, setError] = useState<unknown>(null)
+  const [notice, setNotice] = useState('')
+  const [locked, setLocked] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const pending = useRef(false)
+  const active = useRef(true)
+  useEffect(() => { active.current = true; return () => { active.current = false } }, [])
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    if (pending.current || locked) return
+    setFieldError(''); setError(null); setNotice('')
+    if (!nickname.trim() || [...nickname].length > 30) { setFieldError('닉네임은 1~30자로 입력해주세요.'); return }
+    if (nickname === profile.nickname) { setNotice('변경한 내용이 없습니다.'); return }
+    pending.current = true; setBusy(true)
+    try {
+      const next = await profileWorkspace.updateMe(token, { nickname, version: profile.version })
+      if (!active.current) return
+      setProfile(next); setNickname(next.nickname); setNotice('닉네임을 저장했습니다.')
+      if (!USE_MOCK_API) await refreshUser().catch(() => { if (active.current) setNotice('닉네임은 저장됐습니다. 다른 화면의 계정 정보는 새로고침 후 확인해주세요.') })
+    } catch (caught) {
+      if (!active.current) return
+      if (caught instanceof ApiError && (caught.code === 'NICKNAME_DUPLICATE' || caught.status === 422)) setFieldError(caught.userMessage)
+      else { setError(caught); setLocked(true) }
+    } finally { pending.current = false; if (active.current) setBusy(false) }
+  }
+  if (error instanceof ApiError && (error.status === 401 || error.status === 403)) return <ProfileError error={error} retry={reload} />
+  return <><form onSubmit={event => void submit(event)} className={`${cardClass} grid gap-5`}>
+    <TextField label="닉네임" value={nickname} onChange={event => { setNickname(event.target.value); setFieldError(''); setNotice('') }} hint="1~30자 · 다른 회원과 중복되지 않는 닉네임" error={fieldError} disabled={busy || locked} autoComplete="nickname" />
+    <TextField label="이메일" value={profile.email} readOnly />
+    <TextField label="휴대전화" value={profile.phoneNumber ?? '등록되지 않음'} readOnly hint={profile.phoneVerified ? '인증 완료' : '미인증'} />
+    <Button type="submit" busy={busy} disabled={locked}>닉네임 저장</Button>
+    {notice && <p role="status">{notice}</p>}
+    {!!error && <ProfileError error={error} retry={reload} />}
+    {locked && <div className="grid gap-2 text-sm"><p>최신 정보를 다시 조회한 뒤 수정해주세요. 다시 조회하면 입력 중인 내용이 초기화됩니다.</p><Button variant="secondary" onClick={reload}>최신 정보로 다시 시작</Button></div>}
+  </form><div className={cardClass}><PhoneVerificationPanel token={token} verifiedPhoneNumber={profile.phoneVerified ? profile.phoneNumber : null} onVerified={async () => { await refreshUser(); reload() }} /></div></>
+}
 export default function ProfileEditPage() {
-  const auth = useAuth()
-  const [name, setName] = useState(userProfile.name)
-
-  return (
-    <div className="flex flex-col gap-5">
-      <h1 className="sr-only">프로필 관리</h1>
-
-      <div className="flex flex-col items-center gap-2">
-        <span
-          aria-hidden="true"
-          className="flex h-18 w-18 items-center justify-center rounded-pill bg-green-soft text-2xl font-bold text-green-deep"
-        >
-          {userProfile.initials}
-        </span>
-        {/* 업로드는 파일 저장소가 있어야 한다. 버튼은 남기되 왜 안 되는지 말한다. */}
-        <BackendPendingButton
-          label="프로필 사진 변경"
-          note="사진 업로드는 이미지 저장소가 붙는 단계에서 열려요. 지금 프로토타입에는 파일을 올릴 서버가 없습니다."
-          className="min-h-[44px] px-3 text-sm font-bold text-green-deep"
-        />
-      </div>
-
-      <div className={`${cardClass} flex flex-col gap-4`}>
-        <div>
-          <label className={labelClass} htmlFor="profile-name">
-            닉네임
-          </label>
-          <input
-            id="profile-name"
-            type="text"
-            className={`${inputClass} font-bold`}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </div>
-
-        <div>
-          <label className={labelClass} htmlFor="profile-email">
-            이메일 계정
-          </label>
-          <input
-            id="profile-email"
-            type="text"
-            readOnly
-            className={`${inputClass} bg-soft text-ink-secondary`}
-            value={userProfile.email}
-          />
-        </div>
-
-        {auth.token && (
-          <div className="border-t border-line pt-4">
-            <PhoneVerificationPanel
-              token={auth.token}
-              verifiedPhoneNumber={auth.user?.phoneVerified ? auth.user.phoneNumber : null}
-              onVerified={auth.refreshUser}
-            />
-          </div>
-        )}
-      </div>
-    </div>
-  )
+  const { data, token, loading, error, reload } = useMyProfile()
+  return <div className="mx-auto grid w-full max-w-2xl gap-4 px-4 py-6"><h1 className="text-2xl font-extrabold">프로필 관리</h1><ProfilePreviewNotice />
+    {loading && <LoadingState />}{!!error && <ProfileError error={error} retry={() => void reload()} />}
+    {data && token && <ProfileForm key={`${token}:${data.id}:${data.version}`} initial={data} token={token} reload={() => void reload()} />}
+  </div>
 }

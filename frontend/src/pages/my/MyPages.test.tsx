@@ -26,47 +26,24 @@ function renderAt(path: string) {
 }
 
 describe('MY 홈', () => {
-  it('shows the profile, real summary counts and the entry points to the ten sub screens', () => {
+  it('shows the profile contract and account entry points', async () => {
     renderAt('/my')
-    expect(screen.getByText('제이엠')).toBeInTheDocument()
-    expect(screen.getByText('리뷰 평점 ★ 4.8')).toBeInTheDocument()
-    expect(screen.getByText(/78 \/ 100/)).toBeInTheDocument()
-    expect(screen.getByText('정상 (ACTIVE)')).toBeInTheDocument()
-
-    // 구매 2 = 주문 1 + ACTIVE 예약구매 1, 판매 3 = sellerListings
-    const active = initialAgents.filter((a) => a.status === 'ACTIVE').length
-    expect(screen.getByText(`전체 ${initialOrders.length + active}건 ›`)).toBeInTheDocument()
-    expect(screen.getByText(`전체 ${sellerListings.length}건 ›`)).toBeInTheDocument()
-
-    for (const to of [
-      '/my/profile',
-      '/my/wishlist',
-      '/my/recent',
-      '/my/reviews',
-      '/my/purchases',
-      '/my/sales',
-      '/my/addresses',
-      '/my/payments',
-      '/my/notifications',
-      '/my/support',
-    ]) {
+    expect(await screen.findByText('제이엠')).toBeInTheDocument()
+    expect(screen.getByText('아직 받은 리뷰가 없습니다')).toBeInTheDocument()
+    expect(screen.getByRole('meter', { name: 'Encore Vibe' })).toHaveAttribute('value', '50')
+    expect(screen.getByText('판매 가능')).toBeInTheDocument()
+    for (const to of ['/my/profile', '/my/wishlist', '/my/recent', '/users/733/reviews', '/my/purchases', '/my/sales', '/my/addresses', '/my/payments', '/my/notifications', '/my/support', '/my/accounts', '/my/points', '/notifications', '/agents']) {
       expect(document.querySelector(`a[href="${to}"]`)).not.toBeNull()
     }
   })
 
-  it('uses the real 후기 count (12), not the 14 the original screen hardcoded', () => {
+  it('does not invent review or order summary counts', async () => {
     renderAt('/my')
-    expect(screen.getByText(`${reviewCount}개 보기 ›`)).toBeInTheDocument()
-    expect(screen.queryByText(/14개/)).not.toBeInTheDocument()
-  })
-
-  it('shows 정산 완료 0 because no listing is SOLD', () => {
-    renderAt('/my')
-    const cell = screen.getByText('정산 완료').parentElement as HTMLElement
-    expect(within(cell).getByText('0')).toBeInTheDocument()
+    await screen.findByText('제이엠')
+    expect(screen.queryByText(/12개 보기|14개|전체 \d+건/)).not.toBeInTheDocument()
+    expect(screen.getByText('보유 포인트: 0P')).toBeInTheDocument()
   })
 })
-
 describe('관심 티켓 · 최근 본 티켓', () => {
   it('lists every wishlist row with the price its source provides', () => {
     renderAt('/my/wishlist')
@@ -160,11 +137,11 @@ describe('구매·판매 내역', () => {
 })
 
 describe('내 정보 & 설정', () => {
-  it('shows the profile form with a masked verification number', () => {
+  it('shows editable nickname and read-only contact information', async () => {
     renderAt('/my/profile')
-    expect(screen.getByLabelText('닉네임')).toHaveValue('제이엠')
-    expect(screen.getByLabelText('이메일 계정')).toHaveAttribute('readonly')
-    expect(screen.getByText(/010-••••-4821/)).toBeInTheDocument()
+    expect(await screen.findByLabelText('닉네임')).toHaveValue('제이엠')
+    expect(screen.getByLabelText('이메일')).toHaveAttribute('readonly')
+    expect(screen.getByLabelText('휴대전화')).toHaveValue('등록되지 않음')
   })
 
   it('lists both addresses with the default badge', () => {
@@ -268,7 +245,8 @@ describe('내 정보 & 설정', () => {
   it('says why 로그아웃 cannot happen instead of doing nothing', async () => {
     const user = userEvent.setup()
     renderAt('/my')
-    await user.click(screen.getByRole('button', { name: '로그아웃' }))
+    await screen.findByText('제이엠')
+    await user.click(within(screen.getByRole('main')).getByRole('button', { name: '로그아웃' }))
     expect(screen.getByRole('status')).toHaveTextContent('로그인 세션')
   })
 

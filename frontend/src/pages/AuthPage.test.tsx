@@ -7,6 +7,8 @@ import { AuthProvider } from '../auth/AuthProvider'
 import RequireAuth from '../auth/RequireAuth'
 import AuthPage from './AuthPage'
 
+vi.mock('../config/runtime', () => ({ USE_MOCK_API: false, USE_REAL_API: true }))
+
 const session: LoginResponse = {
   accessToken: 'access-token',
   refreshToken: 'refresh-token',

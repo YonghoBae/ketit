@@ -27,6 +27,8 @@ import TradePage from './pages/TradePage'
 import AuthPage from './pages/AuthPage'
 import AddressManagePage from './pages/my/AddressManagePage'
 import MyHomePage from './pages/my/MyHomePage'
+import MyViolationsPage from './pages/my/MyViolationsPage'
+import PublicProfilePage from './pages/PublicProfilePage'
 import NotificationSettingsPage from './pages/my/NotificationSettingsPage'
 import PaymentMethodsPage from './pages/my/PaymentMethodsPage'
 import ProfileEditPage from './pages/my/ProfileEditPage'
@@ -48,6 +50,8 @@ export default function App() {
       <Route element={<AppShell />}>
         <Route path="/" element={<MarketPage />} />
         <Route path="/lastcall" element={<LastcallPage />} />
+        <Route path="/users/:userId" element={<PublicProfilePage />} />
+        <Route path="/users/:userId/reviews" element={<PublicProfilePage reviews />} />
         <Route path="/tickets/:ticketId" element={USE_REAL_API ? <ApiTicketDetailPage /> : <TicketDetailPage />} />
         <Route path="/performances/:performanceId" element={<PerformanceDetailPage />} />
         <Route path="/search" element={USE_REAL_API ? <ApiSearchPage /> : <SearchPage />} />
@@ -72,6 +76,9 @@ export default function App() {
           <Route path="/reverse/listings/:id" element={<ReverseDetailPage />} />
           <Route path="/my" element={<MyHomePage />} />
           <Route path="/my/profile" element={<ProfileEditPage />} />
+          <Route path="/my/violations" element={<MyViolationsPage />} />
+          <Route path="/my/accounts" element={<StubPage title="정산 계좌" note="계좌 관리 화면은 준비 중입니다." />} />
+          <Route path="/my/points" element={<StubPage title="포인트" note="포인트 내역 화면은 준비 중입니다." />} />
           <Route path="/my/wishlist" element={<WishlistPage />} />
           <Route path="/my/recent" element={<RecentViewedPage />} />
           <Route path="/my/reviews" element={<ReviewsPage />} />

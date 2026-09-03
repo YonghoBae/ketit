@@ -24,6 +24,11 @@ const defaultChrome: Chrome = { bottomNav: true, padBottom: 'pb-24' }
  * 페이지 컴포넌트는 자기 크롬을 알지 못한다.
  */
 const chromeByRoute: { path: string; chrome: Chrome }[] = [
+  { path: '/users/:userId', chrome: { backBar: { title: '판매자 프로필' }, bottomNav: false, padBottom: 'pb-8' } },
+  { path: '/users/:userId/reviews', chrome: { backBar: { title: '판매자 리뷰' }, bottomNav: false, padBottom: 'pb-8' } },
+  { path: '/my/violations', chrome: { backBar: { title: '내 판매 제재 이력' }, bottomNav: false, padBottom: 'pb-8' } },
+  { path: '/my/accounts', chrome: { backBar: { title: '정산 계좌' }, bottomNav: false, padBottom: 'pb-8' } },
+  { path: '/my/points', chrome: { backBar: { title: '포인트' }, bottomNav: false, padBottom: 'pb-8' } },
   { path: '/tickets/:ticketId/offers', chrome: { backBar: { title: '가격제안' }, bottomNav: false, padBottom: 'pb-8' } },
   { path: '/my/offers', chrome: { backBar: { title: '내 가격제안' }, bottomNav: true, padBottom: 'pb-24' } },
   { path: '/lastcall', chrome: { bottomNav: true, padBottom: 'pb-8' } },
@@ -156,10 +161,9 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
     },
   },
   {
-    // 원본 profile-edit (5462): 우측 `완료`는 원본에서 뒤로 가기다 → MY 홈.
-    path: '/my/profile',
+      path: '/my/profile',
     chrome: {
-      backBar: { title: '프로필 관리', action: { text: '완료', label: '완료', to: '/my' } },
+        backBar: { title: '프로필 관리' },
       bottomNav: false,
       padBottom: 'pb-8',
     },
