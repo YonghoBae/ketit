@@ -332,6 +332,41 @@ class PurchaseApiTest {
     // ---- 멱등 -----------------------------------------------------------
 
     @Test
+    @DisplayName("멱등키가 그대로 토스 orderId가 된다")
+    void idempotencyKeyBecomesProviderOrderId() throws Exception {
+        confirmSucceeds();
+        String key = "0b6f2e10-4c5a-4d3b-9f11-2a7c8e5d1234";
+
+        mockMvc.perform(post("/api/listings/" + listingId + "/purchase")
+                        .header("Authorization", "Bearer " + buyerToken)
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body("PIN", UNIT_PRICE, UNIT_PRICE * 2, null)))
+                .andExpect(status().isCreated());
+
+        // 위젯이 쓴 값과 서버가 confirm에 실은 값이 같아야 토스가 승인한다.
+        assertThat(paymentRepository.findAll().getFirst().getProviderOrderId()).isEqualTo(key);
+        verify(cardPaymentGateway).confirm(anyString(), eq("pk-widget"), eq(key), anyInt());
+    }
+
+    @Test
+    @DisplayName("orderId로 쓸 수 없는 멱등키는 422다 — 승인까지 가지 않는다")
+    void unusableIdempotencyKeyIsRejected() throws Exception {
+        // 토스 orderId 제약은 6~64자, 영문·숫자·하이픈·밑줄이다.
+        mockMvc.perform(post("/api/listings/" + listingId + "/purchase")
+                        .header("Authorization", "Bearer " + buyerToken)
+                        .header("Idempotency-Key", "짧음")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body("PIN", UNIT_PRICE, UNIT_PRICE * 2, null)))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.fieldErrors[?(@.code=='ORDER_ID_FORMAT_INVALID')]").exists());
+
+        // 매물을 잡지도 않았고 제공자를 부르지도 않았다.
+        assertThat(listingStatus(listingId)).isEqualTo("AVAILABLE");
+        verify(cardPaymentGateway, never()).confirm(anyString(), anyString(), anyString(), anyInt());
+    }
+
+    @Test
     @DisplayName("멱등키가 없으면 400이다")
     void idempotencyKeyRequired() throws Exception {
         mockMvc.perform(post("/api/listings/" + listingId + "/purchase")

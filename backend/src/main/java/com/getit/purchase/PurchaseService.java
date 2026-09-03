@@ -68,27 +68,29 @@ public class PurchaseService {
         this.jdbcClient = jdbcClient;
     }
 
-    public PurchaseResponse purchaseListing(Long listingId, PurchaseListingRequest request) {
+    public PurchaseResponse purchaseListing(
+            Long listingId, PurchaseListingRequest request, String idempotencyKey) {
         Long buyerId = currentUserProvider.requireUserId();
         Instant now = Instant.now();
 
         PurchaseClaimService.Claim claim = claimService.claimListing(listingId, buyerId,
                 new PurchaseClaimService.PurchaseInput(
                         request.paymentKey(), request.amount(), request.deliveryMethod(),
-                        request.expectedUnitPrice(), request.pointsUsed()),
+                        request.expectedUnitPrice(), request.pointsUsed(), idempotencyKey),
                 now);
 
         return confirmAndBuild(claim, request.paymentKey(), request.deliveryMethod(), now);
     }
 
-    public PurchaseResponse purchasePriceOffer(Long priceOfferId, PurchaseOfferRequest request) {
+    public PurchaseResponse purchasePriceOffer(
+            Long priceOfferId, PurchaseOfferRequest request, String idempotencyKey) {
         Long buyerId = currentUserProvider.requireUserId();
         Instant now = Instant.now();
 
         PurchaseClaimService.Claim claim = claimService.claimPriceOffer(priceOfferId, buyerId,
                 new PurchaseClaimService.PurchaseInput(
                         request.paymentKey(), request.amount(), request.deliveryMethod(),
-                        null, request.pointsUsed()),
+                        null, request.pointsUsed(), idempotencyKey),
                 now);
 
         return confirmAndBuild(claim, request.paymentKey(), request.deliveryMethod(), now);
@@ -110,13 +112,14 @@ public class PurchaseService {
             return snapshot(claim, orderId, deliveryMethod);
         }
 
-        String idempotencyKey = finalizer.commitIdempotencyMarker(claim.paymentId());
+        // 이건 클라이언트 멱등키가 아니라 서버가 채번한 제공자 호출용 키다. 둘은 다른 값이다.
+        String providerIdempotencyKey = finalizer.commitIdempotencyMarker(claim.paymentId());
 
         CardPaymentGateway.CardApproval approval;
         try {
             // ---- 외부 호출 구간. 트랜잭션 밖이며 정확히 1회다 ----
             approval = cardPaymentGateway.confirm(
-                    idempotencyKey, paymentKey, claim.providerOrderId(), claim.chargeAmount());
+                    providerIdempotencyKey, paymentKey, claim.providerOrderId(), claim.chargeAmount());
         } catch (UnsupportedOperationException e) {
             // 접점 미구현은 제공자 결과가 아니라 우리 쪽 결함이다. UNDER_REVIEW로 적으면
             // 관리자가 확인할 수 없는 건이 큐에 쌓이고, 미구현이라는 사실은 로그에만 남는다.

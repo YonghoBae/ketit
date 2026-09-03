@@ -6,7 +6,7 @@ import com.getit.matching.MatchRules;
 import com.getit.matching.MatchingRepository;
 import com.getit.payment.Payment;
 import com.getit.payment.PaymentRepository;
-import com.getit.payment.ProviderOrderIds;
+
 import com.getit.contract.PriceOfferService;
 import java.time.Instant;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -27,6 +27,10 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class PurchaseClaimService {
+
+    /** 토스 orderId 제약: 6–64자, 영문·숫자·하이픈·밑줄(§4). */
+    private static final java.util.regex.Pattern ORDER_ID =
+            java.util.regex.Pattern.compile("[A-Za-z0-9_-]{6,64}");
 
     private final MatchingRepository matchingRepository;
     private final PaymentRepository paymentRepository;
@@ -102,6 +106,8 @@ public class PurchaseClaimService {
             Long priceOfferId,
             String fromStatus) {
 
+        requireUsableAsOrderId(input.idempotencyKey());
+
         int shippingFee = MatchRules.shippingFeeFor(input.deliveryMethod());
         int totalAmount = unitPrice * listing.quantity() + shippingFee;
         int pointsUsed = requireUsablePoints(buyerId, input.pointsUsed(), totalAmount);
@@ -127,11 +133,29 @@ public class PurchaseClaimService {
                 listing.quantity(),
                 shippingFee,
                 pointsUsed,
-                ProviderOrderIds.next(),
-                null,
+                // provider_order_id는 채번하지 않고 클라이언트 멱등키를 그대로 쓴다(§4).
+                input.idempotencyKey(),
+                input.idempotencyKey(),
                 null));
 
         return new Claim(payment.getId(), payment.getProviderOrderId(), chargeAmount, priceOfferId);
+    }
+
+    /**
+     * 멱등키가 토스 {@code orderId}로 쓸 수 있는 모양인지 확인한다(§4).
+     *
+     * <p>이 값이 곧 {@code provider_order_id}다. 프론트가 위젯의 {@code orderId}와 이 요청의
+     * {@code Idempotency-Key}에 같은 UUID를 쓰기로 한 결정의 서버 쪽 방어선이다 — 여기서
+     * 막지 않으면 승인 호출까지 갔다가 제공자가 거절하고, 그때는 이미 매물이
+     * {@code PAYMENT_PENDING}으로 잡혀 있다.
+     *
+     * <p>{@code payment.provider_order_id} 컬럼이 VARCHAR(64)라는 것과도 같은 상한이다.
+     * 멱등키 자체는 200자까지 허용되므로(§1.5) 이 경로에서만 좁힌다.
+     */
+    private static void requireUsableAsOrderId(String idempotencyKey) {
+        if (idempotencyKey == null || !ORDER_ID.matcher(idempotencyKey).matches()) {
+            throw PurchaseErrors.orderIdFormatInvalid();
+        }
     }
 
     /** 상태는 잠금을 잡은 뒤 다시 읽는다. 잠금 전에 읽은 값은 이미 낡았을 수 있다. */
@@ -203,12 +227,18 @@ public class PurchaseClaimService {
     private record Reservation(Long buyerId, Instant until) {
     }
 
-    /** 두 경로의 요청에서 선점이 보는 값만 추린 것. */
+    /**
+     * 두 경로의 요청에서 선점이 보는 값만 추린 것.
+     *
+     * @param idempotencyKey 요청 헤더의 {@code Idempotency-Key}. <b>이 값이 곧 토스
+     *                       {@code orderId}이자 {@code payment.provider_order_id}다</b>(§4)
+     */
     public record PurchaseInput(
             String paymentKey,
             Integer amount,
             String deliveryMethod,
             Integer expectedUnitPrice,
-            Integer pointsUsed) {
+            Integer pointsUsed,
+            String idempotencyKey) {
     }
 }

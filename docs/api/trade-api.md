@@ -1301,7 +1301,15 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 - **헤더**: `Authorization` 필수, `Idempotency-Key` 필수(스코프 `LISTING:5120`)
 - **`version`**: 요구하지 않는다. 가격 보호는 `expectedUnitPrice`로 한다(더치 매물의 단가는 시간의 함수이므로 `version`이 바뀌지 않아도 값이 달라진다).
 
-프론트엔드가 토스페이먼츠 결제위젯으로 카드 인증을 마치면 브라우저가 `paymentKey`·`amount`를 받아 서버로 전달한다. `orderId`는 GETIT이 선점 트랜잭션에서 채번한 `payment.provider_order_id`이며 클라이언트가 보내는 값이 아니다.
+프론트엔드가 토스페이먼츠 결제위젯으로 카드 인증을 마치면 브라우저가 `paymentKey`·`amount`를 받아 서버로 전달한다.
+
+**`orderId`는 이 요청의 `Idempotency-Key`와 같은 값이다.** 프론트엔드가 UUID 하나를 만들어 위젯의 `orderId`와 이 요청의 `Idempotency-Key`에 **똑같이** 쓰고, 서버는 선점 트랜잭션에서 그 값을 `payment.provider_order_id`에 그대로 적는다. 요청 본문에는 넣지 않는다.
+
+근거: 토스 위젯은 `requestPayment()`를 부를 때 `orderId`를 미리 받고, 서버의 `POST /v1/payments/confirm`은 그 값이 일치할 때만 승인한다. 따라서 `orderId`는 **위젯 호출 전에** 정해져 있어야 하며 서버가 나중에 채번할 수 없다. 새 준비 엔드포인트를 만들어 미리 받아 오는 방법도 있으나, 그러면 매물을 잡아 둔 채 사용자가 위젯을 닫는 경우의 만료 처리와 그 선점을 악용한 잠금이 새 문제로 따라온다. 클라이언트 멱등키를 그대로 쓰면 왕복도 새 상태도 없다. `docs/integrations/toss-payments-contract.md`가 **내부 `Idempotency-Key`를 토스 호출에 그대로 전달**하기로 이미 정한 것과 같은 방향이다.
+
+- 값은 토스 `orderId` 제약을 만족해야 한다 — **6–64자, 영문·숫자·`-`·`_`**. 위반은 422 `VALIDATION_FAILED`(`field = "Idempotency-Key"`, `code = "ORDER_ID_FORMAT_INVALID"`)다. UUID v4가 이 제약을 만족한다.
+- 매물을 미리 잡지 않으므로 카드 인증 중에 다른 구매자가 먼저 체결할 수 있다. 그 경우 이 요청은 409 `LISTING_NOT_AVAILABLE`(더치 하락이면 409 `PRICE_CHANGED`)로 끝나며 **`POST /v1/payments/confirm`은 호출되지 않는다.** 세 검증(상태·가격·금액)이 모두 승인 호출보다 앞에 있으므로 청구가 일어나지 않는다.
+- 자동구매는 이 규칙과 무관하다. 위젯이 없고 매칭 서비스가 `POST /v1/billing/{billingKey}`를 직접 부르므로 `provider_order_id`를 서버가 채번한다.
 
 요청
 
@@ -1364,7 +1372,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 부수 효과와 순서
 
-1. 선점 트랜잭션: `listing FOR UPDATE` → `AVAILABLE` 확인 → `pointsUsed` 검증(`0 <= pointsUsed <= min(totalAmount, user.point_balance)`) → `listing PAYMENT_PENDING`, `payment REQUESTED`(`agent_id = NULL`, `payment_method_id = NULL`) 생성. 단가·매수·거래방식·배송비·총액·`pointsUsed`를 스냅샷하고 `provider_order_id`를 채번해 커밋한다. **`pointsUsed = totalAmount`(카드 청구액 0원)면 토스 확정 호출 자체를 건너뛰고 바로 3번으로 간다** — 이 경우 `paymentKey`도 받지 않는다. 그 외에는 커밋 이후 `totalAmount - pointsUsed`를 프론트 결제위젯에 전달한다.
+1. 선점 트랜잭션: `listing FOR UPDATE` → `AVAILABLE` 확인 → `pointsUsed` 검증(`0 <= pointsUsed <= min(totalAmount, user.point_balance)`) → `listing PAYMENT_PENDING`, `payment REQUESTED`(`agent_id = NULL`, `payment_method_id = NULL`) 생성. 단가·매수·거래방식·배송비·총액·`pointsUsed`를 스냅샷하고 `provider_order_id`에 **요청의 `Idempotency-Key`를 그대로** 적어 커밋한다(위 `orderId` 절). **`pointsUsed = totalAmount`(카드 청구액 0원)면 토스 확정 호출 자체를 건너뛰고 바로 3번으로 간다** — 이 경우 `paymentKey`도 받지 않는다.
 2. `provider_idempotency_key`를 커밋한 뒤 DB 트랜잭션 밖에서 `POST /v1/payments/confirm(paymentKey, orderId = provider_order_id, amount = totalAmount - pointsUsed)`을 **정확히 한 번** 호출한다(카드 청구액이 0원이면 이 단계 자체가 없다).
 3. 결과 트랜잭션: 성공(또는 카드 청구액 0원) → `payment SUCCEEDED` + `order PAID` + `listing SOLD` 원자적 기록. 카드로 낸 경우 응답의 `paymentKey`를 `payment.provider_payment_key`에 저장. `pointsUsed > 0`이면 같은 트랜잭션에서 `point_transaction`(`-pointsUsed`, `PURCHASE_REDEMPTION`)을 기록하고 `user.point_balance`를 갱신한다(`ESCROW-PT-005`). 명확한 실패 → `payment FAILED` + `listing AVAILABLE`, 포인트는 차감하지 않는다. 불명확 → `payment UNKNOWN`(`unknown_since` 기록) 후 §4.3의 공통 대사 경로로 넘어간다(이 경우도 포인트는 아직 차감하지 않고 대사 확정 시점에 처리한다).
 4. 알림은 결과 트랜잭션 안에 웹 알림을 저장하고 커밋 이후 SMS를 발송한다(AP-NOTIFY-001·002).
@@ -1441,7 +1449,9 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 - `price_offer.expires_at`(10분 예약)이 지나지 않아야 한다. 지났으면 409 `RESERVATION_EXPIRED`이며, 예약 만료 스케줄러가 매물을 `AVAILABLE`로 복귀시키고 매칭을 재실행한다(AP-MATCH-001).
 - 매물이 `RESERVED`가 아니거나 예약 구매자가 다르면 409 `LISTING_NOT_AVAILABLE`이다.
 
-부수 효과: 수동구매와 동일한 단계(선점(`provider_order_id` 채번) → `pointsUsed` 검증 → 카드 청구액 `totalAmount - pointsUsed`로 `provider_idempotency_key` 커밋 후 `POST /v1/payments/confirm` 1회 호출(청구액 0원이면 생략) → 결과 확정 → `pointsUsed > 0`이면 `point_transaction` 기록·환불 시 복원)를 수행하고, 추가로 성공 시 `price_offer.status = 'PAID'`를 같은 결과 트랜잭션에 기록한다. 단가는 `offered_price`이며 총액은 `offered_price × quantity + shippingFee`다(`ESCROW-PT-005`).
+`orderId` 규칙도 수동구매와 같다 — 프론트가 만든 UUID 하나를 위젯의 `orderId`와 이 요청의 `Idempotency-Key`에 똑같이 쓴다.
+
+부수 효과: 수동구매와 동일한 단계(선점(`provider_order_id` = `Idempotency-Key`) → `pointsUsed` 검증 → 카드 청구액 `totalAmount - pointsUsed`로 `provider_idempotency_key` 커밋 후 `POST /v1/payments/confirm` 1회 호출(청구액 0원이면 생략) → 결과 확정 → `pointsUsed > 0`이면 `point_transaction` 기록·환불 시 복원)를 수행하고, 추가로 성공 시 `price_offer.status = 'PAID'`를 같은 결과 트랜잭션에 기록한다. 단가는 `offered_price`이며 총액은 `offered_price × quantity + shippingFee`다(`ESCROW-PT-005`).
 
 오류: 수동구매의 오류 집합(`POINTS_INSUFFICIENT` 포함)에서 `PRICE_CHANGED`·`SELF_PURCHASE_FORBIDDEN`을 제외하고 `403 FORBIDDEN`(타인의 가격제안), `404 PRICE_OFFER_NOT_FOUND`(어느 사용자에게도 없음), `409 PRICE_OFFER_NOT_PAYABLE`, `409 RESERVATION_EXPIRED`를 더한다.
 
