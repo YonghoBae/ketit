@@ -3,6 +3,8 @@ import RequireAuth from './auth/RequireAuth'
 import AppShell from './AppShell/AppShell'
 import AgentChatPage from './pages/AgentChatPage'
 import AgentCreatePage from './pages/AgentCreatePage'
+import ApiAgentCreatePage from './pages/ApiAgentCreatePage'
+import ApiAgentListPage from './pages/ApiAgentListPage'
 import AgentListPage from './pages/AgentListPage'
 import AgentMatchPage from './pages/AgentMatchPage'
 import ChatListPage from './pages/ChatListPage'
@@ -53,8 +55,8 @@ export default function App() {
           <Route path="/checkout/:ticketId" element={<CheckoutRoute />} />
           <Route path="/tickets/:ticketId/offers" element={<OffersPage />} />
           <Route path="/my/offers" element={<OffersPage />} />
-          <Route path="/agents" element={<AgentListPage />} />
-          <Route path="/agents/new" element={<AgentCreatePage />} />
+          <Route path="/agents" element={USE_REAL_API ? <ApiAgentListPage /> : <AgentListPage />} />
+          <Route path="/agents/new" element={USE_REAL_API ? <ApiAgentCreatePage /> : <AgentCreatePage />} />
           <Route path="/agents/new/chat" element={<AgentChatPage />} />
           <Route path="/agents/:agentId/chat" element={<AgentChatPage />} />
           <Route path="/agents/:agentId/match" element={<AgentMatchPage />} />

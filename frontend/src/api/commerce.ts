@@ -3,7 +3,12 @@ import type { AgentStatus, Listing, ListingDetail, OrderStatus, OwnedListingFilt
 
 export type AutomaticPurchase = {
   id: number; performanceId: number; sessionId: number | null; maxUnitPrice: number
-  quantity: number; expiresAt: string; status: AgentStatus; version: number
+  quantity: number; paymentMethodId: number; expiresAt: string; status: AgentStatus; version: number
+  seatType: 'RESERVED' | 'STANDING' | null; seatGrades: string[]; floors: number[]
+  maxFrontNumber: number | null; adjacentOnly: boolean
+  deliveryMethods: ('PIN' | 'ONSITE' | 'SHIPPING' | 'OTHER')[]
+  minSellerReviewScore: number | null; createdAt: string; orderId: number | null
+  payment?: { state: string; totalAmount?: number } | null
 }
 
 export type PaymentMethod = {
@@ -55,6 +60,9 @@ export type LinkedAccountRegistration = {
   accountNo: string
   holderName: string
 }
+
+export type AutomaticPurchaseCreateRequest = Omit<AutomaticPurchase,
+  'id' | 'status' | 'version' | 'createdAt' | 'orderId' | 'payment'>
 
 export type Order = {
   id: number; listingId: number; buyerId: number; sellerId: number; status: OrderStatus
@@ -180,11 +188,11 @@ export const tradeApi = {
     apiRequest<LinkedAccount>(`/api/linked-accounts/${id}/verify`, { method: 'POST', token, body: { authCode }, idempotencyKey }),
   automaticPurchases: (token: string, cursor?: string) => apiRequest<Page<AutomaticPurchase>>(`/api/automatic-purchases${toQuery({ cursor })}`, { token }),
   automaticPurchase: (token: string, id: number) => apiRequest<AutomaticPurchase>(`/api/automatic-purchases/${id}`, { token }),
-  createAutomaticPurchase: (token: string, body: Record<string, unknown>) => apiRequest<AutomaticPurchase>('/api/automatic-purchases', { method: 'POST', token, body, idempotencyKey: createIdempotencyKey() }),
+  createAutomaticPurchase: (token: string, body: AutomaticPurchaseCreateRequest) => apiRequest<AutomaticPurchase>('/api/automatic-purchases', { method: 'POST', token, body, idempotencyKey: createIdempotencyKey() }),
   updateAutomaticPurchase: (token: string, id: number, body: Record<string, unknown>) => apiRequest<AutomaticPurchase>(`/api/automatic-purchases/${id}`, { method: 'PATCH', token, body }),
   extendAutomaticPurchase: (token: string, id: number, body: Record<string, unknown>) => apiRequest<AutomaticPurchase>(`/api/automatic-purchases/${id}/extend`, { method: 'POST', token, body }),
   cancelAutomaticPurchase: (token: string, id: number, version: number) => apiRequest<void>(`/api/automatic-purchases/${id}${toQuery({ version })}`, { method: 'DELETE', token }),
-  recreateAutomaticPurchase: (token: string, id: number) => apiRequest<AutomaticPurchase>(`/api/automatic-purchases/${id}/recreate`, { method: 'POST', token }),
+  recreateAutomaticPurchase: (token: string, id: number, body: { expiresAt: string; paymentMethodId?: number }) => apiRequest<AutomaticPurchase>(`/api/automatic-purchases/${id}/recreate`, { method: 'POST', token, body, idempotencyKey: createIdempotencyKey() }),
   purchaseListing: (token: string, listingId: number, body: CheckoutPayment, idempotencyKey = createIdempotencyKey()) => apiRequest<PurchaseResult>(`/api/listings/${listingId}/purchase`, { method: 'POST', token, body, idempotencyKey }),
   purchaseOffer: (token: string, offerId: number, body: OfferCheckoutPayment, idempotencyKey = createIdempotencyKey()) => apiRequest<PurchaseResult & { priceOfferId?: number }>(`/api/price-offers/${offerId}/purchase`, { method: 'POST', token, body, idempotencyKey }),
   payment: (token: string, paymentId: number) => apiRequest<PaymentStatus>(`/api/payments/${paymentId}`, { token }),
