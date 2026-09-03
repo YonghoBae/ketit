@@ -6,6 +6,27 @@ export type AutomaticPurchase = {
   quantity: number; expiresAt: string; status: AgentStatus; version: number
 }
 
+export type LinkedAccount = {
+  id: number
+  bankCode: string
+  maskedAccountNo: string
+  holderName: string
+  verified: boolean
+  verifiedAt: string | null
+  purpose: ['SETTLEMENT']
+}
+
+export type LinkedAccountState = {
+  verified: LinkedAccount | null
+  pending: LinkedAccount | null
+}
+
+export type LinkedAccountRegistration = {
+  bankCode: string
+  accountNo: string
+  holderName: string
+}
+
 export type Order = {
   id: number; listingId: number; buyerId: number; sellerId: number; status: OrderStatus
   unitPrice: number; quantity: number; shippingFee: number; totalAmount: number
@@ -113,9 +134,11 @@ export const tradeApi = {
   registerPaymentMethod: (token: string, body: Record<string, unknown>) => apiRequest<Record<string, unknown>>('/api/payment-methods/automatic', { method: 'POST', token, body, idempotencyKey: createIdempotencyKey() }),
   updatePaymentMethod: (token: string, id: number, body: Record<string, unknown>) => apiRequest<Record<string, unknown>>(`/api/payment-methods/${id}`, { method: 'PATCH', token, body, idempotencyKey: createIdempotencyKey() }),
   removePaymentMethod: (token: string, id: number, version: number) => apiRequest<Record<string, unknown>>(`/api/payment-methods/${id}${toQuery({ version })}`, { method: 'DELETE', token, idempotencyKey: createIdempotencyKey() }),
-  linkedAccounts: (token: string) => apiRequest<Record<string, unknown>>('/api/linked-accounts', { token }),
-  createLinkedAccount: (token: string, body: Record<string, unknown>) => apiRequest<Record<string, unknown>>('/api/linked-accounts', { method: 'POST', token, body, idempotencyKey: createIdempotencyKey() }),
-  verifyLinkedAccount: (token: string, id: number, code: string) => apiRequest<Record<string, unknown>>(`/api/linked-accounts/${id}/verify`, { method: 'POST', token, body: { code } }),
+  linkedAccounts: (token: string) => apiRequest<LinkedAccountState>('/api/linked-accounts', { token }),
+  createLinkedAccount: (token: string, body: LinkedAccountRegistration, idempotencyKey: string) =>
+    apiRequest<LinkedAccount>('/api/linked-accounts', { method: 'POST', token, body, idempotencyKey }),
+  verifyLinkedAccount: (token: string, id: number, authCode: string, idempotencyKey: string) =>
+    apiRequest<LinkedAccount>(`/api/linked-accounts/${id}/verify`, { method: 'POST', token, body: { authCode }, idempotencyKey }),
   automaticPurchases: (token: string, cursor?: string) => apiRequest<Page<AutomaticPurchase>>(`/api/automatic-purchases${toQuery({ cursor })}`, { token }),
   automaticPurchase: (token: string, id: number) => apiRequest<AutomaticPurchase>(`/api/automatic-purchases/${id}`, { token }),
   createAutomaticPurchase: (token: string, body: Record<string, unknown>) => apiRequest<AutomaticPurchase>('/api/automatic-purchases', { method: 'POST', token, body, idempotencyKey: createIdempotencyKey() }),
