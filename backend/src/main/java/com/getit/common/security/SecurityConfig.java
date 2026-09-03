@@ -3,11 +3,13 @@ package com.getit.common.security;
 import com.getit.common.idempotency.IdempotencyInterceptor;
 import java.time.Duration;
 import java.util.List;
+import java.util.Arrays;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
+import org.springframework.util.AntPathMatcher;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -32,6 +34,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 @Configuration
 @EnableConfigurationProperties({JwtProperties.class, CorsProperties.class})
 public class SecurityConfig {
+    private static final AntPathMatcher PUBLIC_PATH_MATCHER = new AntPathMatcher();
 
     /**
      * 토큰을 요구하지 않는 POST 경로. account-api.md §2가 정본이다.
@@ -120,7 +123,10 @@ public class SecurityConfig {
                         .authenticationEntryPoint(new RestAuthenticationEntryPoint(objectMapper))
                         .accessDeniedHandler(new RestAccessDeniedHandler(objectMapper)))
                 .addFilterBefore(
-                        new JwtAuthenticationFilter(tokenService),
+                        new JwtAuthenticationFilter(tokenService, request -> "GET".equals(request.getMethod())
+                                && Arrays.stream(PUBLIC_GET).anyMatch(pattern -> PUBLIC_PATH_MATCHER.match(
+                                        pattern, request.getRequestURI().substring(request.getContextPath().length()))),
+                                new RestAuthenticationEntryPoint(objectMapper)),
                         UsernamePasswordAuthenticationFilter.class)
                 .build();
     }
