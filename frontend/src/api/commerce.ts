@@ -6,6 +6,35 @@ export type AutomaticPurchase = {
   quantity: number; expiresAt: string; status: AgentStatus; version: number
 }
 
+export type PaymentMethod = {
+  id: number
+  issuerCode: string
+  maskedNumber: string
+  alias: string
+  status: 'ACTIVE' | 'REVOKED'
+  version: number
+  revocation: 'NONE' | 'DEFERRED' | 'COMPLETED'
+}
+
+export type PaymentMethodRegistration = {
+  cardNumber: string
+  cardExpirationYear: string
+  cardExpirationMonth: string
+  cardPassword: string
+  customerIdentityNumber: string
+  issuerCode: string
+  alias: string
+}
+
+export type PaymentMethodReplacement = Omit<PaymentMethodRegistration, 'issuerCode' | 'alias'> & {
+  version: number
+}
+
+export type PaymentMethodRevocation = PaymentMethod & {
+  terminatedAgentIds: number[]
+  deferredAgentIds: number[]
+}
+
 export type Order = {
   id: number; listingId: number; buyerId: number; sellerId: number; status: OrderStatus
   unitPrice: number; quantity: number; shippingFee: number; totalAmount: number
@@ -108,10 +137,13 @@ export const listingApi = {
 }
 
 export const tradeApi = {
-  paymentMethods: (token: string) => apiRequest<{ items: Record<string, unknown>[] }>('/api/payment-methods', { token }),
-  registerPaymentMethod: (token: string, body: Record<string, unknown>) => apiRequest<Record<string, unknown>>('/api/payment-methods/automatic', { method: 'POST', token, body, idempotencyKey: createIdempotencyKey() }),
-  updatePaymentMethod: (token: string, id: number, body: Record<string, unknown>) => apiRequest<Record<string, unknown>>(`/api/payment-methods/${id}`, { method: 'PATCH', token, body, idempotencyKey: createIdempotencyKey() }),
-  removePaymentMethod: (token: string, id: number, version: number) => apiRequest<Record<string, unknown>>(`/api/payment-methods/${id}${toQuery({ version })}`, { method: 'DELETE', token, idempotencyKey: createIdempotencyKey() }),
+  paymentMethods: (token: string) => apiRequest<Page<PaymentMethod>>('/api/payment-methods', { token }),
+  registerPaymentMethod: (token: string, body: PaymentMethodRegistration, idempotencyKey: string) =>
+    apiRequest<PaymentMethod>('/api/payment-methods/automatic', { method: 'POST', token, body, idempotencyKey }),
+  updatePaymentMethod: (token: string, id: number, body: { version: number; alias: string } | PaymentMethodReplacement, idempotencyKey?: string) =>
+    apiRequest<PaymentMethod>(`/api/payment-methods/${id}`, { method: 'PATCH', token, body, idempotencyKey }),
+  removePaymentMethod: (token: string, id: number, version: number, idempotencyKey: string) =>
+    apiRequest<PaymentMethodRevocation>(`/api/payment-methods/${id}${toQuery({ version })}`, { method: 'DELETE', token, idempotencyKey }),
   linkedAccounts: (token: string) => apiRequest<Record<string, unknown>>('/api/linked-accounts', { token }),
   createLinkedAccount: (token: string, body: Record<string, unknown>) => apiRequest<Record<string, unknown>>('/api/linked-accounts', { method: 'POST', token, body, idempotencyKey: createIdempotencyKey() }),
   verifyLinkedAccount: (token: string, id: number, code: string) => apiRequest<Record<string, unknown>>(`/api/linked-accounts/${id}/verify`, { method: 'POST', token, body: { code } }),

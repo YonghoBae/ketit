@@ -1,14 +1,13 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import App from '../../App'
 import { StoreProvider } from '../../data/store'
 import {
   addresses,
   initialAgents,
   initialOrders,
-  paymentMethods,
   recentlyViewed,
   reviewCount,
   sellerListings,
@@ -209,34 +208,61 @@ describe('내 정보 & 설정', () => {
     expect(screen.getAllByText('기본')).toHaveLength(1)
   })
 
-  it('registers a card from a masked tail only', async () => {
+  it('registers a card and keeps only the masked response fields', async () => {
     const user = userEvent.setup()
     renderAt('/my/payments')
     const before = screen.getAllByRole('listitem').length
-    await user.click(screen.getByRole('button', { name: '+ 카드 추가' }))
-    await user.type(screen.getByPlaceholderText('예: 국민카드'), '국민카드')
-    await user.type(screen.getByPlaceholderText('0000'), '1234')
-    await user.type(screen.getByPlaceholderText('KIM SSAFY'), 'kim ssafy')
-    await user.type(screen.getByPlaceholderText('08/29'), '09/30')
     await user.click(screen.getByRole('button', { name: '카드 등록' }))
+    await user.type(screen.getByLabelText('카드사 코드'), 'HYUNDAI')
+    await user.type(screen.getByLabelText('카드 별칭'), '자동구매 카드')
+    await user.type(screen.getByLabelText('카드번호'), '1234567890124921')
+    await user.type(screen.getByLabelText('유효기간 연도'), '29')
+    await user.type(screen.getByLabelText('유효기간 월'), '08')
+    await user.type(screen.getByLabelText('카드 비밀번호 앞 2자리'), '12')
+    await user.type(screen.getByLabelText('생년월일 또는 사업자등록번호'), '960101')
+    await user.click(screen.getByRole('button', { name: '새 카드 등록' }))
     expect(screen.getAllByRole('listitem')).toHaveLength(before + 1)
-    expect(screen.getByText('•••• •••• •••• 1234')).toBeInTheDocument()
-    // 주 결제 카드는 여전히 하나뿐이다.
-    expect(screen.getAllByText('주 결제 카드')).toHaveLength(1)
+    expect(screen.getByText(/•••• 4921/)).toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent('1234567890124921')
+    expect(localStorage.getItem('paymentMethods')).toBeNull()
   })
 
-  it('refuses a card whose tail is not four digits', async () => {
+  it('refuses incomplete raw card information before an API request', async () => {
     const user = userEvent.setup()
     renderAt('/my/payments')
     const before = screen.getAllByRole('listitem').length
-    await user.click(screen.getByRole('button', { name: '+ 카드 추가' }))
-    await user.type(screen.getByPlaceholderText('예: 국민카드'), '국민카드')
-    await user.type(screen.getByPlaceholderText('0000'), '12')
-    await user.type(screen.getByPlaceholderText('KIM SSAFY'), 'kim ssafy')
-    await user.type(screen.getByPlaceholderText('08/29'), '09/30')
     await user.click(screen.getByRole('button', { name: '카드 등록' }))
-    expect(screen.getByRole('alert')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '새 카드 등록' }))
+    expect(screen.getAllByRole('alert').length).toBeGreaterThan(0)
     expect(screen.getAllByRole('listitem')).toHaveLength(before)
+  })
+
+  it('edits an alias with the current version and blocks actions for deferred cards', async () => {
+    const user = userEvent.setup()
+    renderAt('/my/payments')
+    const first = screen.getByText('신한 자동결제').closest('li') as HTMLElement
+    await user.click(within(first).getByRole('button', { name: '별칭 수정' }))
+    const input = within(first).getByLabelText('카드 별칭')
+    await user.clear(input)
+    await user.type(input, '공연 전용')
+    await user.click(within(first).getByRole('button', { name: '별칭 저장' }))
+    expect(screen.getByText('공연 전용')).toBeInTheDocument()
+    expect(within(first).getByText('version 1')).toBeInTheDocument()
+
+    const deferred = screen.getByText('국민 예비').closest('li') as HTMLElement
+    expect(within(deferred).getByText('해지 보류')).toBeInTheDocument()
+    expect(within(deferred).queryByRole('button', { name: '카드 교체' })).not.toBeInTheDocument()
+    expect(within(deferred).getByText(/새 자동구매에는 선택할 수 없습니다/)).toBeInTheDocument()
+  })
+
+  it('revokes a card after confirmation and reports the refreshed agent result', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const user = userEvent.setup()
+    renderAt('/my/payments')
+    const first = screen.getByText('신한 자동결제').closest('li') as HTMLElement
+    await user.click(within(first).getByRole('button', { name: '카드 해지' }))
+    expect(within(first).getByText('해지 완료')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('연결 자동구매 종료 0건을 다시 조회했습니다')
   })
 
   it('says why 로그아웃 cannot happen instead of doing nothing', async () => {
@@ -248,9 +274,8 @@ describe('내 정보 & 설정', () => {
 
   it('never exposes more than a masked card tail', () => {
     renderAt('/my/payments')
-    for (const method of paymentMethods) {
-      expect(screen.getByText(method.maskedNumber)).toBeInTheDocument()
-    }
+    expect(screen.getByText(/•••• 8098/)).toBeInTheDocument()
+    expect(screen.getByText(/•••• 1177/)).toBeInTheDocument()
     expect(screen.getByText(settlementAccount.maskedNumber, { exact: false })).toBeInTheDocument()
     // 7자리 이상 연속 숫자(카드 원문)나 CVC 라벨이 화면 어디에도 없어야 한다.
     const text = document.body.textContent ?? ''
