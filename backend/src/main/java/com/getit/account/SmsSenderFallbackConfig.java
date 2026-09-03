@@ -14,9 +14,10 @@ import org.springframework.context.annotation.Configuration;
  * (account-api.md §3). 그래서 수신 번호의 뒤 4자리와 본문 길이만 남긴다 — 발송이 시도됐는지는
  * 확인할 수 있고 코드는 새지 않는다.
  *
- * <p><b>진짜 구현({@code S15P21B105-23})을 넣을 때는 그 빈에 {@code @Primary}를 붙인다.</b>
- * {@code @ConditionalOnMissingBean}은 자동설정 클래스에서만 평가 순서가 보장되고, 평범한
- * {@code @Configuration}에서는 등록 순서에 따라 두 빈이 함께 남아 기동이 깨질 수 있다.
+ * <p>실제 제공자는 {@link SolapiSmsSender}이며, 키가 설정된 환경에서만 만들어지고
+ * {@code @Primary}로 이 빈을 이긴다({@link SolapiSmsSenderConfig}).
+ * {@code @ConditionalOnMissingBean}만으로는 안 되는데, 그 조건은 자동설정 클래스에서만 평가
+ * 순서가 보장되고 평범한 {@code @Configuration}에서는 두 빈이 함께 남을 수 있기 때문이다.
  *
  * <p>다만 대체 빈이 없으면 제공자가 없는 동안 아무도 로컬에서 인증을 눌러볼 수 없다. 그래서
  * {@code getit.sms.log-code=true}일 때만 본문을 그대로 로그에 찍는다.

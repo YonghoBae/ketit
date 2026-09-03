@@ -848,7 +848,7 @@ SMS 제공자 호출 실패는 이 엔드포인트의 오류가 아니다. 행�
 - **헤더**: `Authorization` 필수.
 - **경로 파라미터**: `userId`(BIGINT, 제재 대상 판매자).
 - **쿼리**: `cursor`, `limit`(기본 20, 최대 100).
-- **정렬**: `sequence_no DESC, id DESC`.
+- **정렬**: `created_at DESC, id DESC`. 공통 커서 축이 `(created_at, id)`이고(`trade-api.md` §1.3) 같은 판매자의 `sequence_no`는 시간순으로 증가하므로 결과 순서는 `sequence_no DESC`와 같다. 커서와 정렬 축이 다르면 페이지 경계에서 행이 새거나 겹친다.
 
 응답 `200 OK`
 

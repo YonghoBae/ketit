@@ -26,6 +26,7 @@ GETIT은 티켓 중고거래 플랫폼이다. 일반거래·더치옥션·조건
 | [`api/search-api.md`](api/search-api.md) | 검색·챗봇 엔드포인트 3개 | 검색 API |
 | `api/*-api-review-table.md` (7개) | 각 API 문서의 엔드포인트별 근거 요구사항 ID와 공통 규약 준수를 한 행씩 정리한 검토 표 | 명세를 리뷰할 때, 새 엔드포인트의 근거 ID를 확인할 때 |
 | [`sequences/automatic-purchase-sequences.md`](sequences/automatic-purchase-sequences.md) | 자동구매 상호작용 15개(SEQ-01~15). 트랜잭션 경계와 커밋 이후 동작 | "이 호출이 어느 트랜잭션 안이고 무엇이 밖인가"를 확인할 때 |
+| [`integrations/solapi-sms-contract.md`](integrations/solapi-sms-contract.md) | SMS 제공자(솔라피) 계약. 인증 헤더·발송 엔드포인트·실패 규율·설정 스위치·비용 | 휴대전화 인증코드나 알림 SMS 발송을 건드리기 전에 |
 | [`integrations/toss-payments-contract.md`](integrations/toss-payments-contract.md) | 카드결제 제공자(토스페이먼츠) 검증 판정(VERDICT: PASS, 2026-09-01). 빌링키·결제승인·카드취소 계약과 SSAFY 대비 무엇이 단순화되는지 | 카드결제·자동구매 승인·환불을 구현하기 전에 |
 | [`integrations/ssafy-card-payment-contract.md`](integrations/ssafy-card-payment-contract.md) | SSAFY 금융망 검증 판정(VERDICT: PASS). **카드결제·정기결제 부분은 문서에서 들어냈고 위 토스페이먼츠 계약으로 대체됐다** — 지금은 계좌 이체(판매자 정산)·1원 인증만 다룬다 | 판매자 정산 이체·1원 계좌 인증을 구현하기 전에 |
 | [`integrations/ssafy-api-details.md`](integrations/ssafy-api-details.md) | 사용할 금융망 엔드포인트의 요청/응답 필드 원문 발췌 | 금융망 호출 코드를 실제로 짤 때 |

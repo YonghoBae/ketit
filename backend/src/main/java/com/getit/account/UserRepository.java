@@ -1,7 +1,13 @@
 package com.getit.account;
 
+import jakarta.persistence.LockModeType;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * {@code user} 저장소.
@@ -9,6 +15,23 @@ import org.springframework.data.jpa.repository.JpaRepository;
 public interface UserRepository extends JpaRepository<User, Long> {
 
     Optional<User> findByEmail(String email);
+
+    /**
+     * 회원 행 하나를 배타 잠금으로 읽는다.
+     *
+     * <p><b>리뷰 작성이 판매자 행에 이것부터 건다.</b> 그러지 않으면 같은 판매자에게 동시에
+     * 리뷰가 달릴 때 InnoDB 데드락이 난다 — {@code review} INSERT가 FK 검사로 판매자
+     * {@code user} 행에 공유 잠금을 잡고, 이어서 두 트랜잭션이 같은 행에 배타 잠금을
+     * 요청하면서 서로를 기다린다. 실제로 동시 요청 테스트가 500(Deadlock)으로 깨져서
+     * 발견했다. 순서를 "먼저 배타 잠금, 그다음 INSERT"로 고정하면 뒤에 온 요청이 앞에서
+     * 기다린다.
+     *
+     * <p>잠그는 것은 <b>행 하나</b>이고 잠금 구간 안에서 외부 호출을 하지 않는다
+     * (docs/conventions/backend-spring-convention.md §5.2).
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from User u where u.id = :id")
+    Optional<User> findByIdForUpdate(@Param("id") Long id);
 
     boolean existsByEmail(String email);
 
@@ -19,6 +42,38 @@ public interface UserRepository extends JpaRepository<User, Long> {
      * non-null인 행에만 적용되기 때문이다(ERD §3.1).
      */
     boolean existsByPhoneNumberAndPhoneVerifiedAtIsNotNullAndIdNot(String phoneNumber, Long id);
+
+    /**
+     * 리뷰가 만드는 두 캐시값을 함께 쓴다.
+     *
+     * <p><b>벌크 UPDATE인 것이 의도다.</b> 엔터티의 세터로 바꾸면 {@code @Version}이 딸려 올라가는데,
+     * §5는 "{@code user.version}은 증가하지 않는다"고 규정한다 — 두 값은 사용자 변경 대상이
+     * 아니고 닉네임 동시성과 경쟁하지 않는다. JPQL 벌크 갱신은 {@code version}을 건드리지 않는다.
+     *
+     * <p><b>앙코르 지수는 델타를 문장 안에서 더한다.</b> 애플리케이션이 현재 값을 읽어 더한 값을
+     * 쓰면, 같은 판매자에게 동시에 리뷰가 달릴 때 둘 다 같은 값을 읽고 하나의 델타가 조용히
+     * 사라진다. {@code review_score}는 전체 평균 재계산이라 스스로 복구되지만
+     * {@code encore_vibe_score}는 누적이고 리뷰는 수정·삭제가 없어({@code ACC-REV-004})
+     * 그 오차가 영구적이다. 클램프도 같은 문장에서 한다({@code ACC-VIBE-001}).
+     *
+     * <p>영속성 컨텍스트를 비우므로({@code clearAutomatically}) 호출 이후 같은 트랜잭션에서
+     * 그 {@code User}를 다시 읽으면 갱신된 값이 온다.
+     */
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            update User u
+               set u.reviewScore = :reviewScore,
+                   u.encoreVibeScore =
+                       greatest(:minVibe, least(:maxVibe, u.encoreVibeScore + :vibeDelta))
+             where u.id = :id
+            """)
+    void applyReviewAggregates(
+            @Param("id") Long id,
+            @Param("reviewScore") java.math.BigDecimal reviewScore,
+            @Param("vibeDelta") int vibeDelta,
+            @Param("minVibe") int minVibe,
+            @Param("maxVibe") int maxVibe);
 
     boolean existsByNickname(String nickname);
 }
