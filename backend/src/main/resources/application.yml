@@ -30,6 +30,10 @@ spring:
     locations: classpath:db/migration
     # 사람별 번호 예약: V1~V19 공통, V20~ BE-1(계정·결제), V40~ BE-2(거래·주문), V60~ BE-3(매물·탐색)
     validate-on-migrate: true
+    # 번호를 사람별로 예약해 두면 낮은 번호가 나중에 들어오는 일이 정상이다. 기본값(false)이면
+    # 이미 V40을 적용한 DB에서 V20이 들어올 때 "Detected resolved migration not applied to
+    # database"로 부팅이 죽는다. 테스트는 매번 빈 스키마에서 순서대로 적용하므로 이걸 잡지 못한다.
+    out-of-order: true
 
   jackson:
     default-property-inclusion: always
@@ -84,7 +88,9 @@ getit:
     # 운영에서는 반드시 환경 변수로 주입한다. 이 기본값은 로컬 개발 전용이다.
     secret: ${JWT_SECRET:getit-local-development-secret-key-change-me}
     issuer: getit
-    access-token-ttl: PT30M
+    # 24시간과 14일은 ACC-AUTH-005·ACC-AUTH-006이 고정한 값이다. 짧게 줄이면
+    # account-api.md §2가 응답에 적는 expiresAt과 어긋난다.
+    access-token-ttl: PT24H
     refresh-token-ttl: P14D
 
   scheduling:

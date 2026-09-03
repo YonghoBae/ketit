@@ -4,6 +4,7 @@ import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.UUID;
 import javax.crypto.spec.SecretKeySpec;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
@@ -69,6 +70,11 @@ public class JwtTokenService {
         Instant now = Instant.now();
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuer(properties.issuer())
+                // 토큰마다 다른 jti를 싣는다. 없으면 같은 초에 같은 사용자로 두 번 발급된 토큰이
+                // 문자열까지 같아지고(iat·exp가 초 단위라서) 그 해시를 유일 키로 쓰는
+                // user_session.refresh_token_hash가 충돌한다 — 두 기기 동시 로그인이나
+                // 로그인 직후 갱신이 500으로 터진다(ACC-AUTH-006).
+                .id(UUID.randomUUID().toString())
                 .subject(String.valueOf(userId))
                 .issuedAt(now)
                 .expiresAt(now.plus(ttl))
