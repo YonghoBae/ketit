@@ -97,6 +97,45 @@ public class Settlement extends BaseTimeEntity {
         return settlement;
     }
 
+    /**
+     * 이체를 발행했다는 표시. {@code financial_operation} 마커와 <b>같은 트랜잭션</b>에서 적는다.
+     *
+     * <p>이 값이 non-null이면 분쟁 접수가 막힌다({@code SETTLEMENT_ALREADY_TRANSFERRED}) —
+     * 판매자에게 나간 돈을 되찾을 수단이 없기 때문이다. 그래서 "보냈다"의 기준이 이 컬럼이다.
+     */
+    public void markTransferStarted(java.time.Instant now) {
+        this.providerRequestStartedAt = now;
+    }
+
+    public void succeed(String providerTransactionId) {
+        this.providerTransactionId = providerTransactionId;
+        this.status = SettlementStatus.SUCCEEDED;
+    }
+
+    public void fail() {
+        this.status = SettlementStatus.FAILED;
+    }
+
+    /** 응답을 잃었다. <b>재이체하지 않는다</b> — 조회로만 대사한다. */
+    public void markUnknown() {
+        this.status = SettlementStatus.UNKNOWN;
+    }
+
+    public void requireReview() {
+        this.status = SettlementStatus.REVIEW_REQUIRED;
+    }
+
+    /**
+     * 자동 재시도를 위해 다시 대기 상태로 돌린다({@code AP-ORDER-008}).
+     *
+     * <p>발행 표시도 함께 지운다 — 그래야 다음 스캔이 집어 가고 <b>새 마커·새
+     * 기관거래고유번호</b>로 이체가 나간다. 원 요청을 재전송하는 것이 아니다.
+     */
+    public void reopenForRetry() {
+        this.status = SettlementStatus.REQUESTED;
+        this.providerRequestStartedAt = null;
+    }
+
     public Long getId() {
         return id;
     }

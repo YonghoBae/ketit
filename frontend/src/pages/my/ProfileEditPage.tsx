@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { BackendPendingButton, cardClass } from '../../features/my/ui'
 import { userProfile } from '../../data/mockData'
+import { useAuth } from '../../auth/AuthProvider'
+import PhoneVerificationPanel from '../../features/account/PhoneVerificationPanel'
 
 const labelClass = 'mb-1 block text-xs font-bold text-ink-secondary'
 const inputClass =
@@ -8,6 +10,7 @@ const inputClass =
 
 /** 원본 `profile-edit` 5462. 우측 `완료`는 크롬(AppShell)이 소유한다. */
 export default function ProfileEditPage() {
+  const auth = useAuth()
   const [name, setName] = useState(userProfile.name)
 
   return (
@@ -56,17 +59,15 @@ export default function ProfileEditPage() {
           />
         </div>
 
-        <div>
-          <p className={labelClass}>본인인증 상태</p>
-          <p className="rounded-sm border border-line bg-soft px-3 py-2.5 text-sm font-bold text-green-deep">
-            ● PASS 본인인증 완료 ({userProfile.phoneMasked})
-          </p>
-          <BackendPendingButton
-            label="재인증 ›"
-            note="재인증은 PASS 본인인증 연동이 붙는 단계에서 열려요. 지금 프로토타입에는 인증 기관을 부를 서버가 없습니다."
-            className="min-h-[44px] px-0 text-sm font-bold text-green-deep"
-          />
-        </div>
+        {auth.token && (
+          <div className="border-t border-line pt-4">
+            <PhoneVerificationPanel
+              token={auth.token}
+              verifiedPhoneNumber={auth.user?.phoneVerified ? auth.user.phoneNumber : null}
+              onVerified={auth.refreshUser}
+            />
+          </div>
+        )}
       </div>
     </div>
   )

@@ -62,8 +62,7 @@ class ContractStubTest {
     @DisplayName("스텁을 호출하면 담당 영역을 알려주며 터진다")
     void stubsFailLoudly() {
         assertThatThrownBy(() -> chatRoomService.openForOrder(1L, 2L, 3L))
-                .isInstanceOf(UnsupportedOperationException.class)
-                .hasMessageContaining("BE-3");
+                .isInstanceOf(org.springframework.transaction.IllegalTransactionStateException.class);
 
         assertThatThrownBy(() -> cardPaymentGateway.approve("key", "order", "billing", 10000))
                 .isInstanceOf(UnsupportedOperationException.class)

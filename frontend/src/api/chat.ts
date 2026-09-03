@@ -7,9 +7,4 @@ export const chatApi = {
   messages: (token: string, id: number, cursor?: string) => apiRequest<Page<Record<string, unknown>>>(`/api/chat-rooms/${id}/messages${toQuery({ cursor })}`, { token }),
   sendMessage: (token: string, id: number, content: string) => apiRequest<Record<string, unknown>>(`/api/chat-rooms/${id}/messages`, { method: 'POST', token, body: { content } }),
   markRead: (token: string, id: number) => apiRequest<void>(`/api/chat-rooms/${id}/read`, { method: 'POST', token }),
-  createOffer: (token: string, body: Record<string, unknown>) => apiRequest<Record<string, unknown>>('/api/price-offers', { method: 'POST', token, body }),
-  offers: (token: string, params: { roomId?: number; cursor?: string } = {}) => apiRequest<Page<Record<string, unknown>>>(`/api/price-offers${toQuery(params)}`, { token }),
-  acceptOffer: (token: string, id: number, version: number) => apiRequest<Record<string, unknown>>(`/api/price-offers/${id}/accept`, { method: 'POST', token, body: { version } }),
-  rejectOffer: (token: string, id: number, version: number) => apiRequest<Record<string, unknown>>(`/api/price-offers/${id}/reject`, { method: 'POST', token, body: { version } }),
-  withdrawOffer: (token: string, id: number, version: number) => apiRequest<Record<string, unknown>>(`/api/price-offers/${id}/withdraw`, { method: 'POST', token, body: { version } }),
 }

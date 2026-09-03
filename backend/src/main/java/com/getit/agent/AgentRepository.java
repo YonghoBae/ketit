@@ -41,6 +41,9 @@ public interface AgentRepository extends JpaRepository<Agent, Long> {
 
     Optional<Agent> findByIdAndUserId(Long id, Long userId);
 
+    /** 결제수단 해지가 정리 대상을 찾는 축. {@code ix_agent_payment_method}를 탄다. */
+    List<Agent> findByPaymentMethodIdAndStatusIn(Long paymentMethodId, List<AgentStatus> statuses);
+
     /**
      * 매물 트리거 매칭의 후보 에이전트. 정렬은 {@code created_at ASC, id ASC}로
      * <b>먼저 등록한 사람이 먼저</b>다({@code AP-MATCH-002}). {@code ix_agent_candidate}를 겨냥한다.

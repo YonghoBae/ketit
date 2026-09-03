@@ -142,6 +142,26 @@ public class Order extends BaseTimeEntity {
         this.status = OrderStatus.DISPUTED;
     }
 
+    /**
+     * 판매자 취소분의 환불이 확정됐다({@code ESCROW-FLOW-002}).
+     *
+     * <p><b>이체가 확정되기 전에는 종결로 표시하지 않는다.</b> {@code REFUND_PENDING}은 "환불
+     * 하기로 했다"이고 {@code CANCELLED}는 "실제로 돌려줬다"다. 둘을 합치면 카드 취소가
+     * 실패했는데 화면에는 환불 완료로 보이는 상태가 생긴다.
+     */
+    public void markCancelled() {
+        this.status = OrderStatus.CANCELLED;
+    }
+
+    /** 분쟁 승소분의 환불이 확정됐다. 판매자 취소분과 종결 상태가 다르다({@code ESCROW-FLOW-002}). */
+    public void markRefunded() {
+        this.status = OrderStatus.REFUNDED;
+    }
+
+    public boolean isRefundPending() {
+        return status == OrderStatus.REFUND_PENDING;
+    }
+
     /** {@code PAID}에서만 발송 표시와 취소가 가능하다. */
     public boolean isPaid() {
         return status == OrderStatus.PAID;

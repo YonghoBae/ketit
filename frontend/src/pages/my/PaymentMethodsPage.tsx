@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { cardClass } from '../../features/my/ui'
-import { settlementAccount } from '../../data/mockData'
 import { useStore } from '../../data/store'
+import { useAuth } from '../../auth/AuthProvider'
+import SettlementAccountPanel from '../../features/account/SettlementAccountPanel'
 
 const field =
   'min-h-[44px] w-full rounded-sm border border-line bg-surface px-3 text-sm text-ink focus:border-green focus:outline-none'
@@ -14,6 +15,7 @@ const blank = { brand: '', last4: '', holder: '', expires: '' }
  * 토스페이먼츠 빌링키와 마스킹 정보만 표시하며 카드 원문·CVC는 저장하지 않는다.
  */
 export default function PaymentMethodsPage() {
+  const { token } = useAuth()
   const { paymentMethods, addPaymentMethod } = useStore()
   const [adding, setAdding] = useState(false)
   const [draft, setDraft] = useState(blank)
@@ -163,32 +165,7 @@ export default function PaymentMethodsPage() {
         </ul>
       </section>
 
-      <section>
-        <h2 className="mb-2 px-1 text-base font-bold text-ink">판매 대금 정산 계좌 (에스크로 입금)</h2>
-        <div className={`${cardClass} flex items-center justify-between gap-3`}>
-          <div className="flex min-w-0 items-center gap-3">
-            <span
-              aria-hidden="true"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-pill bg-soft text-xs font-extrabold text-ink"
-            >
-              {settlementAccount.bankInitials}
-            </span>
-            <div className="min-w-0">
-              <strong className="block text-sm font-bold text-ink">{settlementAccount.bank}</strong>
-              <span className="text-xs text-ink-secondary">
-                {settlementAccount.maskedNumber} (예금주: {settlementAccount.holder})
-              </span>
-            </div>
-          </div>
-          <span className="shrink-0 rounded-pill bg-green-soft px-2 py-0.5 text-xs font-bold text-green-deep">
-            {settlementAccount.verifiedLabel}
-          </span>
-        </div>
-        <p className="mt-2 rounded-md bg-soft p-3 text-xs leading-relaxed text-ink-secondary">
-          이 계좌는 판매대금 정산 전용이에요. 구매 환불은 원 결제를 토스페이먼츠에서 카드
-          취소하며, 카드 번호 원문과 보안코드는 KETIT이 저장하지 않습니다.
-        </p>
-      </section>
+      {token && <SettlementAccountPanel token={token} />}
     </div>
   )
 }

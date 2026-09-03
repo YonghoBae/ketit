@@ -24,11 +24,17 @@ const defaultChrome: Chrome = { bottomNav: true, padBottom: 'pb-24' }
  * 페이지 컴포넌트는 자기 크롬을 알지 못한다.
  */
 const chromeByRoute: { path: string; chrome: Chrome }[] = [
+  { path: '/tickets/:ticketId/offers', chrome: { backBar: { title: '가격제안' }, bottomNav: false, padBottom: 'pb-8' } },
+  { path: '/my/offers', chrome: { backBar: { title: '내 가격제안' }, bottomNav: true, padBottom: 'pb-24' } },
   { path: '/lastcall', chrome: { bottomNav: true, padBottom: 'pb-8' } },
   {
     path: '/tickets/:ticketId',
     // 하단 탭 대신 화면 자체의 고정 액션바가 자리를 쓴다.
     chrome: { backBar: { title: '티켓 상세' }, bottomNav: false, padBottom: 'pb-28' },
+  },
+  {
+    path: '/performances/:performanceId',
+    chrome: { backBar: { title: '공연 상세' }, bottomNav: false, padBottom: 'pb-8' },
   },
   {
     // 원본 agent-home (4100)은 글로벌 헤더가 아니라 `예약 구매` 타이틀 바다.

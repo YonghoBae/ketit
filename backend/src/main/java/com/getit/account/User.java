@@ -28,8 +28,8 @@ import java.time.Instant;
  * <p>{@code version}은 닉네임 변경이 사용자 변경 경로이기 때문에 있다({@code ACC-PROF-002}).
  * 제재 판정과 정지 만료 스케줄러는 이 토큰을 요구하지도 증가시키지도 않는다.
  *
- * <p>{@code point_balance}·{@code ssafy_user_key}는 아직 매핑하지 않는다 — 각각 포인트 내역과
- * 계좌 연결 작업이 소유하며, DB 기본값이 있어 이 엔터티의 INSERT를 막지 않는다.
+ * <p>{@code ssafy_user_key}는 아직 매핑하지 않는다 — 최초 계좌 연결 작업이 소유하며, DB
+ * 기본값이 있어 이 엔터티의 INSERT를 막지 않는다.
  */
 @Entity
 @Table(name = "`user`")
@@ -72,6 +72,10 @@ public class User extends BaseTimeEntity {
     @Column(name = "sell_suspended_until")
     private Instant sellSuspendedUntil;
 
+    /** {@code point_transaction} 합계의 캐시. 원장은 별도 테이블이고 여기엔 캐시값만 둔다. */
+    @Column(name = "point_balance", nullable = false)
+    private int pointBalance;
+
     /**
      * 권한. 회원가입으로는 {@code USER}만 만들어지고 {@code ADMIN}은 초기 데이터로만 부여한다
      * ({@code ACC-AUTH-004}). 권한 승격 엔드포인트는 존재하지 않는다.
@@ -95,6 +99,26 @@ public class User extends BaseTimeEntity {
     /** 가입. 호출자는 해시만 넘긴다 — 이 클래스는 비밀번호 원문을 보지 않는다. */
     public static User signUp(String email, String passwordHash, String nickname) {
         return new User(email, passwordHash, nickname);
+    }
+
+    /**
+     * 닉네임 변경. <b>사용자가 {@code user}를 바꾸는 유일한 경로다</b>({@code ACC-PROF-002}).
+     *
+     * <p>변경 이력을 저장하지 않는다. {@code version}은 JPA가 올린다 — 제재 판정과 정지 만료
+     * 스케줄러는 이 토큰을 요구하지도 증가시키지도 않는다.
+     */
+    public void changeNickname(String newNickname) {
+        this.nickname = newNickname;
+    }
+
+    /**
+     * 휴대전화 인증 성립. 번호와 시각을 함께 바꾼다 — <b>교체는 새 번호의 검증이 성공하는
+     * 시점에만 일어난다</b>({@code ACC-PHONE-003}). 새 번호를 제출하기만 한 단계에서는
+     * 이전 인증이 그대로 유지된다.
+     */
+    public void verifyPhone(String verifiedNumber, Instant at) {
+        this.phoneNumber = verifiedNumber;
+        this.phoneVerifiedAt = at;
     }
 
     /**
@@ -131,6 +155,10 @@ public class User extends BaseTimeEntity {
 
     public int getEncoreVibeScore() {
         return encoreVibeScore;
+    }
+
+    public int getPointBalance() {
+        return pointBalance;
     }
 
     public SellerStatus getSellerStatus() {

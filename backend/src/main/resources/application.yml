@@ -1,4 +1,7 @@
 spring:
+  # 로컬 값(DB 비밀번호·JWT 시크릿·제공자 키)은 이 파일에 적지 않는다. backend/.env에 두면
+  # bootRun이 읽어 환경 변수로 넘긴다(build.gradle). 어떤 키가 필요한지는 .env.example이
+  # 문서이고 .env는 .gitignore가 막는다. 실제 환경 변수가 있으면 그쪽이 이긴다.
   application:
     name: getit
 
@@ -60,6 +63,9 @@ spring:
 
 server:
   port: ${SERVER_PORT:8080}
+  tomcat:
+    # 업로드 거절 후 남은 본문을 제한적으로 소비해 클라이언트가 연결 리셋 대신 413을 받게 한다.
+    max-swallow-size: 40MB
   error:
     # 오류 본문은 GlobalExceptionHandler만 만든다. 서블릿 기본 오류 페이지를 노출하지 않는다.
     whitelabel:
@@ -102,6 +108,16 @@ getit:
     resume-interval: PT30S
     expiry-interval: PT1M
     recovery-scan-interval: PT1M
+    auto-confirm-interval: PT1M
+    # 정산 이체는 "공연 시작 +24시간 경과"가 조건이라 주기가 짧아도 그 전에는 집어 가지 않는다.
+    settlement-interval: PT1M
+    settlement-reconcile-interval: PT1M
+
+  sms:
+    # 인증코드를 로그로 볼 수 있게 하는 로컬 전용 스위치(SmsSenderFallbackConfig).
+    # 제공자 구현(S15P21B105-23)이 붙기 전까지 로컬에서 휴대전화 인증을 눌러보려면 켠다.
+    # 배포 환경에서 켜지 않는다 — 로그를 읽는 사람이 누구의 번호든 인증할 수 있게 된다.
+    log-code: ${GETIT_SMS_LOG_CODE:false}
 
   evidence:
     # 분쟁 증빙 저장 루트. 앱 서버 로컬 디스크이며 단일 인스턴스를 전제한다.
@@ -119,6 +135,11 @@ getit:
     lookahead-days: 6
     min-request-interval: ${KOPIS_MIN_REQUEST_INTERVAL:PT0.125S}
     cron: ${KOPIS_SYNC_CRON:0 0 4 * * MON}
+
+app:
+  chat:
+    # 단일 앱 서버 로컬 원본 저장소. 다중 인스턴스는 공유 디스크가 필요하다.
+    image-dir: ${CHAT_IMAGE_DIR:./data/chat-images}
 
 logging:
   level:
