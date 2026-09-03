@@ -70,8 +70,9 @@ describe('mobile header', () => {
 
 describe('stub routes', () => {
   // 2차 이관 표에 없는 화면만 StubPage로 남는다.
-  it.each([['/notifications', '알림']])('renders %s with heading %s', (path, heading) => {
+  it.each([['/notifications', '알림']])('renders %s with heading %s', async (path, heading) => {
     renderAt(path)
+    if (path === '/sell') await screen.findByLabelText('공연 검색')
     expect(screen.getByRole('heading', { level: 1, name: heading })).toBeInTheDocument()
     expect(screen.getByText(/다음 단계/)).toBeInTheDocument()
   })
@@ -102,8 +103,9 @@ describe('2차 이관 라우트', () => {
     ['/my/payments', '결제 수단 & 정산 계좌'],
     ['/my/notifications', '알림 설정'],
     ['/my/support', '고객센터 & 1:1 문의'],
-  ])('renders %s with heading %s', (path, heading) => {
+  ])('renders %s with heading %s', async (path, heading) => {
     renderAt(path)
+    if (path === '/sell') await screen.findByLabelText('공연 검색')
     expect(screen.getByRole('heading', { level: 1, name: heading })).toBeInTheDocument()
   })
 
@@ -118,17 +120,19 @@ describe('2차 이관 라우트', () => {
     ['/reverse/new', true, false],
     ['/agents/agent-1/match', true, false],
     ['/my/support', true, false],
-  ])('gives %s back=%s bottomNav=%s', (path, back, nav) => {
+  ])('gives %s back=%s bottomNav=%s', async (path, back, nav) => {
     renderAt(path)
+    if (path === '/sell') await screen.findByLabelText('공연 검색')
     expect(screen.queryByRole('banner', { name: '모바일 헤더' })).not.toBeInTheDocument()
     const bar = within(screen.getByRole('banner', { name: '화면 헤더' }))
     expect(!!bar.queryByRole('button', { name: '뒤로' })).toBe(back)
     expect(!!screen.queryByRole('navigation', { name: '주요 화면' })).toBe(nav)
   })
 
-  it('carries the original right-hand actions', () => {
+  it('carries the original right-hand actions', async () => {
     renderAt('/sell')
-    expect(screen.getByRole('link', { name: '내 판매내역' })).toHaveAttribute('href', '/my/sales')
+    await screen.findByLabelText('공연 검색')
+    expect(screen.getAllByRole('link', { name: '내 매물 관리' })[0]).toHaveAttribute('href', '/my/listings')
     renderAt('/my/sales')
     expect(screen.getByRole('link', { name: '판매 등록' })).toHaveAttribute('href', '/sell')
   })

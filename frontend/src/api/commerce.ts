@@ -1,5 +1,5 @@
 import { apiRequest, createIdempotencyKey, toQuery, type Page } from './client'
-import type { AgentStatus, Listing, OrderStatus } from './types'
+import type { AgentStatus, Listing, OrderStatus, OwnedListingFilters, OwnedListingPage } from './types'
 
 export type AutomaticPurchase = {
   id: number; performanceId: number; sessionId: number | null; maxUnitPrice: number
@@ -98,7 +98,7 @@ export const listingApi = {
   update: (token: string, id: number, body: Record<string, unknown>) => apiRequest<Listing>(`/api/listings/${id}`, { method: 'PATCH', token, body }),
   hide: (token: string, id: number, version: number) => apiRequest<{ listingId: number; status: string; deletedAt: string; version: number }>(`/api/listings/${id}/hide`, { method: 'POST', token, body: { version } }),
   remove: (token: string, id: number, version: number) => apiRequest<void>(`/api/listings/${id}${toQuery({ version })}`, { method: 'DELETE', token }),
-  mine: (token: string, cursor?: string) => apiRequest<Page<Listing>>(`/api/listings/mine${toQuery({ cursor })}`, { token }),
+  mine: (token: string, filters: OwnedListingFilters = {}) => apiRequest<OwnedListingPage>(`/api/listings/mine${toQuery(filters)}`, { token }),
   reactivate: (token: string, id: number, version: number) => apiRequest<Listing>(`/api/listings/${id}/reactivate`, { method: 'POST', token, body: { version } }),
   ocrAutofill: (token: string, image: File) => {
     const body = new FormData()

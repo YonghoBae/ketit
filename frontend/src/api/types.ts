@@ -55,7 +55,18 @@ export type Listing = {
   status: ListingStatus
   version: number
   createdAt: string
+  dutch?: { startPrice: number; floorPrice: number; stepAmount: number; stepIntervalMin: number; startedAt: string; nextDropAt?: string | null; nextUnitPrice?: number | null } | null
+  pricedAt?: string
 }
+
+export type OwnedListing = Pick<Listing, 'listingId' | 'performanceId' | 'sessionStartsAt' | 'type' | 'quantity' | 'seatType' | 'seatGrade' | 'faceValue' | 'currentUnitPrice' | 'delivery' | 'status' | 'version' | 'createdAt'> & {
+  performanceTitle: string
+  deletedAt: string | null
+  reservedBuyerId: number | null
+  reservedUntil: string | null
+}
+export type OwnedListingFilters = { status?: ListingStatus; deleted?: boolean; cursor?: string; limit?: number }
+export type OwnedListingPage = { items: OwnedListing[]; nextCursor: string | null; pricedAt: string }
 
 export type ListingSummary = Omit<
   Listing,

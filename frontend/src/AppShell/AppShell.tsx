@@ -112,12 +112,14 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
     chrome: {
       backBar: {
         title: '판매 등록',
-        action: { text: '내 판매내역', label: '내 판매내역', to: '/my/sales' },
+        action: { text: '내 매물 관리', label: '내 매물 관리', to: '/my/listings' },
       },
       bottomNav: false,
       padBottom: 'pb-8',
     },
   },
+  { path: '/sell/:listingId/edit', chrome: { backBar: { title: '매물 수정' }, bottomNav: false, padBottom: 'pb-8' } },
+  { path: '/my/listings', chrome: { backBar: { title: '내 매물 관리' }, bottomNav: true, padBottom: 'pb-24' } },
   // `/reverse/:id`가 `/reverse/new`도 삼키므로 정적 경로가 먼저 와야 한다.
   {
     // 원본 reverse-setup (4948)

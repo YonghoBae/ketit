@@ -1,0 +1,30 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { realListingWorkspace } from './listingWorkspace'
+const response = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+afterEach(() => vi.unstubAllGlobals())
+describe('real listing API contract', () => {
+  it('uses fixed verified account schema and follows card cursors past deferred cards', async () => {
+    const fetcher = vi.fn(async (url: string) => {
+      if (url === '/api/users/me') return response({ id: 1, sellerStatus: 'ACTIVE' })
+      if (url === '/api/linked-accounts') return response({ verified: { verified: true }, pending: null })
+      if (url.includes('cursor=next')) return response({ items: [{ status: 'ACTIVE', revocation: 'NONE' }], nextCursor: null })
+      return response({ items: [{ status: 'ACTIVE', revocation: 'DEFERRED' }], nextCursor: 'next' })
+    })
+    vi.stubGlobal('fetch', fetcher)
+    expect(await realListingWorkspace.eligibility('token')).toEqual({ userId: 1, sellerStatus: 'ACTIVE', verifiedAccount: true, activeCard: true })
+    expect(fetcher.mock.calls.some(([url]) => url.includes('cursor=next'))).toBe(true)
+  })
+  it('sends filters and DELETE version in query while hide version stays in JSON', async () => {
+    const fetcher = vi.fn().mockImplementation(() => Promise.resolve(response({ items: [], nextCursor: null })))
+    vi.stubGlobal('fetch', fetcher)
+    await realListingWorkspace.mine('token', { deleted: false, status: 'AVAILABLE', cursor: 'cursor+1' })
+    expect(fetcher.mock.calls[0][0]).toBe('/api/listings/mine?deleted=false&status=AVAILABLE&cursor=cursor%2B1')
+    fetcher.mockResolvedValueOnce(new Response(null, { status: 204 }))
+    await realListingWorkspace.remove('token', 71, 9)
+    expect(fetcher.mock.calls[1][0]).toBe('/api/listings/71?version=9')
+    expect(fetcher.mock.calls[1][1]).toMatchObject({ method: 'DELETE' })
+    await realListingWorkspace.hide('token', 71, 9)
+    expect(fetcher.mock.calls[2][0]).toBe('/api/listings/71/hide')
+    expect(JSON.parse(fetcher.mock.calls[2][1].body)).toEqual({ version: 9 })
+  })
+})
