@@ -74,7 +74,7 @@ export function OfferAccepted({ offer, ticket }: { offer: PriceOffer; ticket: Ti
         </strong>
         <p className="mt-0.5 text-xs text-ink-secondary">수수료 0원 · 전액 에스크로 보호</p>
         <Link
-          to={`/checkout/${ticket.id}`}
+          to={`/checkout/${ticket.id}?offerId=${encodeURIComponent(offer.id)}&offerPrice=${offer.pricePerTicket}`}
           className="mt-2.5 flex min-h-[44px] items-center justify-center rounded-sm bg-ink px-3 text-sm font-bold text-surface"
         >
           {won(offer.pricePerTicket)} 결제 진행하기

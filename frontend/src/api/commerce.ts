@@ -72,6 +72,13 @@ export type PurchaseResult = {
   version?: number
 }
 
+export type PaymentStatus = {
+  id: number
+  state: 'AWAITING_RESULT' | 'PAID' | 'FAILED' | 'UNDER_REVIEW' | 'OFFSET_BY_REFUND'
+  orderId: number | null
+  nextAction: string
+}
+
 type ListingBaseRequest = {
   performanceId: number
   sessionStartsAt: string
@@ -146,8 +153,9 @@ export const tradeApi = {
   extendAutomaticPurchase: (token: string, id: number, body: Record<string, unknown>) => apiRequest<AutomaticPurchase>(`/api/automatic-purchases/${id}/extend`, { method: 'POST', token, body }),
   cancelAutomaticPurchase: (token: string, id: number, version: number) => apiRequest<void>(`/api/automatic-purchases/${id}${toQuery({ version })}`, { method: 'DELETE', token }),
   recreateAutomaticPurchase: (token: string, id: number) => apiRequest<AutomaticPurchase>(`/api/automatic-purchases/${id}/recreate`, { method: 'POST', token }),
-  purchaseListing: (token: string, listingId: number, body: CheckoutPayment) => apiRequest<PurchaseResult>(`/api/listings/${listingId}/purchase`, { method: 'POST', token, body, idempotencyKey: createIdempotencyKey() }),
-  purchaseOffer: (token: string, offerId: number, body: OfferCheckoutPayment) => apiRequest<PurchaseResult & { priceOfferId?: number }>(`/api/price-offers/${offerId}/purchase`, { method: 'POST', token, body, idempotencyKey: createIdempotencyKey() }),
+  purchaseListing: (token: string, listingId: number, body: CheckoutPayment, idempotencyKey = createIdempotencyKey()) => apiRequest<PurchaseResult>(`/api/listings/${listingId}/purchase`, { method: 'POST', token, body, idempotencyKey }),
+  purchaseOffer: (token: string, offerId: number, body: OfferCheckoutPayment, idempotencyKey = createIdempotencyKey()) => apiRequest<PurchaseResult & { priceOfferId?: number }>(`/api/price-offers/${offerId}/purchase`, { method: 'POST', token, body, idempotencyKey }),
+  payment: (token: string, paymentId: number) => apiRequest<PaymentStatus>(`/api/payments/${paymentId}`, { token }),
   order: (token: string, id: number) => apiRequest<Order>(`/api/orders/${id}`, { token }),
   orders: (token: string, cursor?: string) => apiRequest<Page<Order>>(`/api/orders${toQuery({ cursor })}`, { token }),
   sellerOrders: (token: string, cursor?: string) => apiRequest<Page<Order>>(`/api/seller/orders${toQuery({ cursor })}`, { token }),
