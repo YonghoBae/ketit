@@ -36,7 +36,16 @@ function readStoredAuth(): StoredAuth | null {
     const value = localStorage.getItem(STORAGE_KEY)
     if (!value) return null
     const parsed = JSON.parse(value) as StoredAuth
-    if (!parsed.accessToken || !parsed.refreshToken) {
+    const accessExpiry = new Date(parsed.expiresAt).getTime()
+    const refreshExpiry = new Date(parsed.refreshTokenExpiresAt).getTime()
+    if (
+      !parsed.accessToken ||
+      !parsed.refreshToken ||
+      parsed.tokenType !== 'Bearer' ||
+      !Number.isFinite(accessExpiry) ||
+      !Number.isFinite(refreshExpiry) ||
+      refreshExpiry <= Date.now()
+    ) {
       localStorage.removeItem(STORAGE_KEY)
       return null
     }
@@ -122,7 +131,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!session) return
-    const refreshIn = Math.max(0, new Date(session.expiresAt).getTime() - Date.now() - 60_000)
+    const expiresAt = new Date(session.expiresAt).getTime()
+    const refreshIn = Math.max(0, expiresAt - Date.now() - 60_000)
     const timer = window.setTimeout(() => {
       void refreshAuthSession().catch(() => undefined)
     }, refreshIn)

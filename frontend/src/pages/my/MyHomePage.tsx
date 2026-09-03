@@ -24,6 +24,8 @@ import {
   won,
 } from '../../data/mockData'
 import { useStore } from '../../data/store'
+import { useAuth } from '../../auth/AuthProvider'
+import Button from '../../features/common/Button'
 
 function Stat({ label, value, accent }: { label: string; value: string; accent?: boolean }) {
   return (
@@ -82,6 +84,7 @@ function SummaryBlock({
  * 다르면(구매확정 리뷰 14 → 12, 정산 완료 1 → 0) 실제 데이터가 이긴다.
  */
 export default function MyHomePage() {
+  const auth = useAuth()
   const { orders, agents, wishlist, recentlyViewed, sellerListings, addresses, paymentMethods } =
     useStore()
 
@@ -253,17 +256,9 @@ export default function MyHomePage() {
         />
       </MenuGroup>
 
-      {/* 둘 다 로그인 세션이 있어야 뜻이 생기는 동작이라 지금은 왜 못 하는지 말한다 —
-          조용히 아무 일도 안 하지 않는다. */}
       <MenuGroup title="계정">
-        <BackendPendingButton
-          label="계정 관리 ›"
-          note="계정 관리 화면은 로그인·회원 API가 붙는 단계에서 열려요. 지금 프로토타입에는 계정 서버가 없습니다."
-        />
-        <BackendPendingButton
-          label="로그아웃"
-          note="로그아웃하려면 로그인 세션이 있어야 해요. 지금 프로토타입은 목업 데이터로만 돌아 로그인 상태 자체가 없습니다."
-        />
+        <BackendPendingButton label="계정 관리 ›" note="계정 관리 화면은 다음 단계에서 제공됩니다." />
+        <Button variant="secondary" className="w-full" onClick={() => void auth.logout()}>로그아웃</Button>
       </MenuGroup>
     </div>
   )

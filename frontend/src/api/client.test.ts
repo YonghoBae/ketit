@@ -7,6 +7,17 @@ afterEach(() => {
 })
 
 describe('apiRequest error contract', () => {
+  it('rejects a successful response that is not valid JSON', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<html>app</html>', {
+      status: 200,
+      headers: { 'Content-Type': 'text/html' },
+    })))
+
+    await expect(apiRequest('/api/account/login')).rejects.toMatchObject({
+      code: 'INVALID_RESPONSE',
+    })
+  })
+
   it('preserves backend fieldErrors and exposes a field message', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
       code: 'VALIDATION_FAILED',
