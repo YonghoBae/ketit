@@ -3,6 +3,21 @@ import { realListingWorkspace } from './listingWorkspace'
 const response = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
 afterEach(() => vi.unstubAllGlobals())
 describe('real listing API contract', () => {
+  it('posts one image multipart part with authorization and without a JSON content type or idempotency key', async () => {
+    const fetcher = vi.fn().mockResolvedValue(response({ performanceId: null }))
+    vi.stubGlobal('fetch', fetcher)
+    const image = new File(['ticket'], 'ticket.png', { type: 'image/png' })
+    await realListingWorkspace.ocrAutofill('token', image)
+    const [url, options] = fetcher.mock.calls[0]
+    expect(url).toBe('/api/listings/ocr-autofill')
+    expect(options.method).toBe('POST')
+    expect(Array.from(options.body.keys())).toEqual(['image'])
+    expect(options.body.get('image')).toBe(image)
+    expect(options.headers.get('Authorization')).toBe('Bearer token')
+    expect(options.headers.has('Content-Type')).toBe(false)
+    expect(options.headers.has('Idempotency-Key')).toBe(false)
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
   it('uses fixed verified account schema and follows card cursors past deferred cards', async () => {
     const fetcher = vi.fn(async (url: string) => {
       if (url === '/api/users/me') return response({ id: 1, sellerStatus: 'ACTIVE' })

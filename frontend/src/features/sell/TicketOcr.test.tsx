@@ -1,0 +1,82 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError, type OcrAutofillResult } from '../../api'
+import TicketOcr from './TicketOcr'
+import { previewListingWorkspace } from './previewListingWorkspace'
+
+const empty: OcrAutofillResult = { performanceId: null, performanceTitle: null, sessionStartsAt: null, seatType: null, seatGrade: null, floor: null, zone: null, rowNo: null, seatNumbers: null, entryNo: null, faceValue: null }
+const image = new File(['ticket'], 'ticket.png', { type: 'image/png' })
+beforeEach(() => { vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:test'), revokeObjectURL: vi.fn() })) })
+afterEach(() => vi.unstubAllGlobals())
+function setup(read = vi.fn().mockResolvedValue(empty)) {
+  const onApply = vi.fn()
+  render(<TicketOcr api={{ ...previewListingWorkspace, ocrAutofill: read }} token="token" disabled={false} onApply={onApply} />)
+  return { read, onApply }
+}
+function upload(file = image) { fireEvent.change(screen.getByLabelText('티켓 이미지 선택'), { target: { files: [file] } }) }
+function readTicket() { fireEvent.click(screen.getByRole('button', { name: '티켓 읽기' })) }
+describe('ticket OCR interaction', () => {
+  it.each(['partial', 'empty', 'network'])('exposes development preview case %s without an API call', async (value) => {
+    const { read } = setup()
+    fireEvent.change(screen.getByLabelText('검증용 예시 응답'), { target: { value } })
+    upload(); readTicket()
+    await waitFor(() => expect(screen.queryByRole('button', { name: '티켓 읽는 중…' })).not.toBeInTheDocument())
+    if (value === 'partial') expect(screen.getByText('읽은 정보 확인')).toBeInTheDocument()
+    if (value === 'empty') {
+      expect(screen.queryByText('읽은 정보 확인')).not.toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    }
+    if (value === 'network') expect(screen.getByRole('alert')).toHaveTextContent('서버에 연결할 수 없습니다')
+    expect(read).not.toHaveBeenCalled()
+  })
+  it('reviews partial results before applying and sends the selected image', async () => {
+    const result = { ...empty, faceValue: 132000 }
+    const { read, onApply } = setup(vi.fn().mockResolvedValue(result))
+    upload(); readTicket()
+    await screen.findByText('읽은 정보 확인')
+    expect(read).toHaveBeenCalledWith('token', image)
+    expect(onApply).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '확인한 정보 적용' }))
+    expect(onApply).toHaveBeenCalledWith(result)
+  })
+  it('silently returns to manual entry on an all-null success', async () => {
+    const { onApply } = setup(); upload(); readTicket()
+    await waitFor(() => expect(screen.getByRole('button', { name: '티켓 읽기' })).toBeEnabled())
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByText('읽은 정보 확인')).not.toBeInTheDocument()
+    expect(onApply).not.toHaveBeenCalled()
+  })
+  it.each([
+    [new ApiError(422, 'IMAGE_TOO_LARGE', ''), '5MB 이하'],
+    [new ApiError(422, 'IMAGE_TYPE_NOT_ALLOWED', ''), 'JPEG 또는 PNG'],
+    [new ApiError(429, 'RATE_LIMITED', ''), '1분에 5회'],
+    [new ApiError(401, 'UNAUTHENTICATED', ''), '로그인 상태'],
+    [new Error('network'), '연결을 확인'],
+  ])('supports manual fallback and retry for request errors %s', async (error, message) => {
+    const { read } = setup(vi.fn().mockRejectedValueOnce(error).mockResolvedValue(empty))
+    upload(); readTicket()
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    expect(screen.getByRole('button', { name: '직접 입력하기' })).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: '티켓 다시 읽기' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+    expect(read).toHaveBeenCalledTimes(2)
+  })
+  it('ignores late responses after manual fallback and prevents duplicate requests', async () => {
+    let resolve!: (result: OcrAutofillResult) => void
+    const { read, onApply } = setup(vi.fn(() => new Promise<OcrAutofillResult>((done) => { resolve = done })))
+    upload(); readTicket()
+    fireEvent.click(screen.getByRole('button', { name: '티켓 읽는 중…' }))
+    expect(read).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: '직접 입력하기' }))
+    await act(async () => resolve({ ...empty, faceValue: 132000 }))
+    expect(screen.queryByText('읽은 정보 확인')).not.toBeInTheDocument()
+    expect(onApply).not.toHaveBeenCalled()
+  })
+  it('rejects invalid file metadata before any request', () => {
+    const { read } = setup()
+    upload(new File(['pdf'], 'ticket.pdf', { type: 'application/pdf' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('허용되지 않는 파일')
+    expect(screen.getByRole('button', { name: '티켓 읽기' })).toBeDisabled()
+    expect(read).not.toHaveBeenCalled()
+  })
+})

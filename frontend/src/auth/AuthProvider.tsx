@@ -48,6 +48,20 @@ function readStoredAuth(): StoredAuth | null {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  if (USE_MOCK_API) return <AuthContext.Provider value={previewAuth}>{children}</AuthContext.Provider>
+  return <SessionAuthProvider>{children}</SessionAuthProvider>
+}
+
+// Preview does not read persisted real credentials or start refresh/API effects.
+const previewAuth: AuthState = {
+  token: 'mock-token', user: null, loading: false,
+  login: async () => undefined,
+  signup: async () => undefined,
+  logout: async () => undefined,
+  refreshUser: async () => undefined,
+}
+
+function SessionAuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<StoredAuth | null>(() => readStoredAuth())
   const [user, setUser] = useState<UserProfile | null>(null)
   const [loading, setLoading] = useState(Boolean(session))
