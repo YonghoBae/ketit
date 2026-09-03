@@ -14,5 +14,10 @@ public enum RefundStatus {
 
     FAILED,
 
-    REVIEW_REQUIRED
+    REVIEW_REQUIRED;
+
+    /** 더 이상 손대지 않는 상태. 재전송·재확정 대상이 아니다. */
+    public boolean isTerminal() {
+        return this == SUCCEEDED || this == FAILED;
+    }
 }

@@ -95,6 +95,13 @@ public class Refund extends BaseTimeEntity {
         this.status = RefundStatus.REVIEW_REQUIRED;
     }
 
+    /** 이미 있으면 <b>절대 덮어쓰지 않는다.</b> 새로 채번하면 두 번째 취소가 실제로 나간다. */
+    public void markIdempotencyKey(String key) {
+        if (providerIdempotencyKey == null) {
+            providerIdempotencyKey = key;
+        }
+    }
+
     public Long getId() {
         return id;
     }

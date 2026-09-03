@@ -92,6 +92,18 @@ public class CancellationPenalty extends BaseTimeEntity {
         this.status = PaymentStatus.REVIEW_REQUIRED;
     }
 
+    /**
+     * 승인 발행 전에 커밋하는 멱등키. 이미 있으면 <b>절대 덮어쓰지 않는다.</b>
+     *
+     * <p>재시도가 새 키를 쓰면 제공자의 멱등 보장이 끊겨 판매자에게 두 번 청구된다 —
+     * 자동구매 승인과 같은 사다리다({@code ESCROW-PT-002}).
+     */
+    public void markIdempotencyKey(String key) {
+        if (providerIdempotencyKey == null) {
+            providerIdempotencyKey = key;
+        }
+    }
+
     public Long getId() {
         return id;
     }
