@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router'
 import { describe, expect, it } from 'vitest'
@@ -21,12 +21,27 @@ function renderAt(path: string) {
   )
 }
 
-const cardCount = () => screen.getAllByRole('link', { name: /뮤지컬|DAY6|IU/ }).length
+const listings = () => screen.getByRole('region', { name: '지금 거래 가능한 매물' })
+const cardCount = () => within(listings()).getAllByRole('link', { name: /뮤지컬|DAY6|IU/ }).length
 
 describe('MarketPage', () => {
+  it('shows the realtime popular chart and filters it by genre', async () => {
+    const user = userEvent.setup()
+    renderAt('/')
+    const chart = screen.getByRole('region', { name: '실시간 인기차트' })
+    expect(chart).toHaveTextContent('뮤지컬 지킬앤하이드')
+    expect(chart).toHaveTextContent('DAY6 2026 WORLD TOUR')
+    expect(chart).toHaveTextContent('2계단 상승')
+
+    await user.click(within(chart).getByRole('button', { name: '인기차트 콘서트' }))
+    expect(chart).toHaveTextContent('DAY6 2026 WORLD TOUR')
+    expect(chart).toHaveTextContent('IU THE GOLDEN HOUR')
+    expect(chart).not.toHaveTextContent('뮤지컬 지킬앤하이드')
+  })
+
   it('lists every ticket with price, list price and discount', () => {
     renderAt('/')
-    expect(screen.getAllByRole('link', { name: /뮤지컬|DAY6|IU/ })).toHaveLength(5)
+    expect(within(listings()).getAllByRole('link', { name: /뮤지컬|DAY6|IU/ })).toHaveLength(5)
     expect(screen.getByText('148,000원')).toBeInTheDocument()
     expect(screen.getByText(/정가 160,000원/)).toBeInTheDocument()
     // 할인율은 정가·판매가에서 계산한다 (148,000 / 160,000 = 7.5%).
@@ -133,7 +148,7 @@ describe('MarketPage', () => {
 
   it('links a card to its detail route', () => {
     renderAt('/')
-    expect(screen.getByRole('link', { name: /뮤지컬 지킬앤하이드/ })).toHaveAttribute(
+    expect(within(listings()).getByRole('link', { name: /뮤지컬 지킬앤하이드/ })).toHaveAttribute(
       'href',
       '/tickets/jekyll',
     )
