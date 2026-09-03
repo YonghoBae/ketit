@@ -24,8 +24,11 @@ const defaultChrome: Chrome = { bottomNav: true, padBottom: 'pb-24' }
  * 페이지 컴포넌트는 자기 크롬을 알지 못한다.
  */
 const chromeByRoute: { path: string; chrome: Chrome }[] = [
+  { path: '/users/:userId/reviews', chrome: { backBar: { title: '판매자 거래 리뷰' }, bottomNav: false, padBottom: 'pb-8' } },
+  { path: '/trade/:orderId/review', chrome: { backBar: { title: '거래 리뷰 작성' }, bottomNav: false, padBottom: 'pb-8' } },
+  { path: '/my/reviews/write', chrome: { backBar: { title: '확정 주문 · 거래 리뷰' }, bottomNav: false, padBottom: 'pb-8' } },
   { path: '/users/:userId', chrome: { backBar: { title: '판매자 프로필' }, bottomNav: false, padBottom: 'pb-8' } },
-  { path: '/users/:userId/reviews', chrome: { backBar: { title: '판매자 리뷰' }, bottomNav: false, padBottom: 'pb-8' } },
+
   { path: '/my/violations', chrome: { backBar: { title: '내 판매 제재 이력' }, bottomNav: false, padBottom: 'pb-8' } },
   { path: '/my/accounts', chrome: { backBar: { title: '정산 계좌' }, bottomNav: false, padBottom: 'pb-8' } },
   { path: '/my/points', chrome: { backBar: { title: '포인트' }, bottomNav: false, padBottom: 'pb-8' } },
@@ -181,7 +184,7 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
   {
     // 원본 reviews-list (5421)
     path: '/my/reviews',
-    chrome: { backBar: { title: '신뢰 등급 & 거래 후기' }, bottomNav: false, padBottom: 'pb-8' },
+    chrome: { backBar: { title: '받은 거래 리뷰' }, bottomNav: false, padBottom: 'pb-8' },
   },
   {
     // 원본 purchase-history (5691)

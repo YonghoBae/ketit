@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router'
 import { useBackBarTitle } from '../../AppShell/backBarTitle'
 import { DealCard, EmptyNote, TabBar } from '../../features/my/ui'
 import { agentStatusLabel, orderStatusLabel } from '../../data/mockData'
@@ -27,6 +28,7 @@ export default function PurchaseHistoryPage() {
   return (
     <div>
       <h1 className="sr-only">구매 내역</h1>
+      <Link className="mb-3 inline-flex min-h-11 items-center font-bold text-green-deep" to="/my/reviews/write">확정 주문 · 거래 리뷰</Link>
       <TabBar
         active={tab}
         onSelect={setTab}

@@ -9,7 +9,6 @@ import {
   initialAgents,
   initialOrders,
   recentlyViewed,
-  reviewCount,
   sellerListings,
   settlementAccount,
   wishlist,
@@ -30,6 +29,7 @@ describe('MY 홈', () => {
     renderAt('/my')
     expect(await screen.findByText('제이엠')).toBeInTheDocument()
     expect(screen.getByText('아직 받은 리뷰가 없습니다')).toBeInTheDocument()
+    expect(await screen.findByText('관람객1')).toBeInTheDocument()
     expect(screen.getByRole('meter', { name: 'Encore Vibe' })).toHaveAttribute('value', '50')
     expect(screen.getByText('판매 가능')).toBeInTheDocument()
     for (const to of ['/my/profile', '/my/wishlist', '/my/recent', '/users/733/reviews', '/my/purchases', '/my/sales', '/my/addresses', '/my/payments', '/my/notifications', '/my/support', '/my/accounts', '/my/points', '/notifications', '/agents']) {
@@ -278,11 +278,11 @@ describe('내 정보 & 설정', () => {
     expect(screen.getByText(/최저가에 도달하면/)).toBeVisible()
   })
 
-  it('shows the trust level and both reviews', () => {
+  it('shows own public reviews without invented levels or purchase history', async () => {
     renderAt('/my/reviews')
-    expect(screen.getByText('KETIT Lv.42')).toBeInTheDocument()
-    expect(screen.getByText(`받은 거래 후기 (${reviewCount}건)`)).toBeInTheDocument()
-    expect(screen.getByText('민수 님')).toBeInTheDocument()
-    expect(screen.getByText('카메라조아 님')).toBeInTheDocument()
+    expect(await screen.findByText('아직 받은 리뷰가 없습니다.')).toBeInTheDocument()
+    expect(screen.queryByText('KETIT Lv.42')).not.toBeInTheDocument()
+    expect(screen.queryByText(/관람 공연:/)).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '확정 주문 · 거래 리뷰' })).toBeInTheDocument()
   })
 })
