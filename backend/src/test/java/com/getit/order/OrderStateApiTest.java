@@ -90,6 +90,7 @@ class OrderStateApiTest {
         jdbcClient.sql("DELETE FROM performance_session").update();
         jdbcClient.sql("DELETE FROM performance").update();
         jdbcClient.sql("DELETE FROM idempotency_record").update();
+        jdbcClient.sql("DELETE FROM notification").update();
         jdbcClient.sql("DELETE FROM `user`").update();
 
         insertUser(BUYER, "buyer@getit.test", "구매자");

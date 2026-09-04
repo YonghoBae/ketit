@@ -70,6 +70,7 @@ class OrderListApiTest {
         jdbcClient.sql("DELETE FROM linked_account").update();
         jdbcClient.sql("DELETE FROM performance_session").update();
         jdbcClient.sql("DELETE FROM performance").update();
+        jdbcClient.sql("DELETE FROM notification").update();
         jdbcClient.sql("DELETE FROM `user`").update();
 
         insertUser(BUYER, "buyer@getit.test", "구매자");

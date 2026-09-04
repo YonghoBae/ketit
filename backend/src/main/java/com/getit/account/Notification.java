@@ -12,9 +12,9 @@ import java.time.Instant;
 /**
  * 웹 알림 1건. 스키마 정본은 docs/erd/getit-erd.md §3.14다.
  *
- * <p><b>이 엔터티를 만드는 것은 이 영역이 아니다.</b> 알림 저장과 커밋 이후 SMS 발송은
- * {@code S15P21B105-23}({@link com.getit.contract.NotificationService})이 소유하며, 여기서는
- * 저장된 알림을 읽고 읽음 표시만 한다(account-api.md §7).
+ * <p><b>이 엔터티를 만드는 곳은 {@link NotificationPublisher} 하나다.</b> 알림 저장과 커밋
+ * 이후 SMS 발송은 {@link com.getit.contract.NotificationService}가 소유하고,
+ * {@link NotificationService}는 저장된 알림을 읽고 읽음 표시만 한다(account-api.md §7).
  *
  * <p>{@code read_at}은 그 회원이 읽은 시각일 뿐 발송 여부와 무관하다. 삭제와 읽음 취소는
  * 만들지 않으므로 {@code version}도 {@code updated_at}도 없다({@code ACC-NOTIF-001}).
@@ -47,6 +47,21 @@ public class Notification extends BaseCreatedAtEntity {
     private Instant readAt;
 
     protected Notification() {
+    }
+
+    /**
+     * 알림 1건을 만든다. <b>이 영역 밖에서 부르지 않는다</b> — 발행 경로는
+     * {@link com.getit.contract.NotificationService} 구현 하나뿐이고, 커밋 경계 규칙이
+     * 거기 모여 있다.
+     */
+    static Notification create(Long userId, String type, Long refId, String title, String body) {
+        Notification notification = new Notification();
+        notification.userId = userId;
+        notification.type = type;
+        notification.refId = refId;
+        notification.title = title;
+        notification.body = body;
+        return notification;
     }
 
     public Long getId() {

@@ -111,6 +111,7 @@ class RefundExecutionTest {
         jdbcClient.sql("DELETE FROM payment_method").update();
         jdbcClient.sql("DELETE FROM performance_session").update();
         jdbcClient.sql("DELETE FROM performance").update();
+        jdbcClient.sql("DELETE FROM notification").update();
         jdbcClient.sql("DELETE FROM `user`").update();
 
         insertUser(BUYER, "buyer@getit.test", "구매자");
