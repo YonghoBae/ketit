@@ -56,6 +56,16 @@ public class User extends BaseTimeEntity {
     @Column(name = "phone_verified_at")
     private Instant phoneVerifiedAt;
 
+    /**
+     * SSAFY 금융망이 발급한 사용자 키(2026-09-02 신설, {@code ACC-BANK-002}).
+     *
+     * <p><b>가입 시점에는 NULL이다.</b> 최초 계좌 연결에서 발급받아 채운다 — 구매만 하는 회원은
+     * 계좌가 필요 없고, 가입 경로에 외부 제공자 의존성을 넣으면 가입이 무거워진다.
+     * 제공자 식별자이므로 어떤 응답·로그에도 나가지 않는다(trade-api.md §1.8).
+     */
+    @Column(name = "ssafy_user_key", length = 60)
+    private String ssafyUserKey;
+
     /** 리뷰가 하나도 없으면 NULL이다 — 0.00은 최저 평점이라 다른 뜻이다({@code ACC-REV-006}). */
     @Column(name = "review_score", precision = 3, scale = 2)
     private BigDecimal reviewScore;
@@ -111,6 +121,11 @@ public class User extends BaseTimeEntity {
         this.nickname = newNickname;
     }
 
+    /** 최초 계좌 연결에서 한 번 채운다. 이미 있으면 다시 부르지 않는다({@code ACC-BANK-002}). */
+    public void linkSsafyUserKey(String userKey) {
+        this.ssafyUserKey = userKey;
+    }
+
     /**
      * 휴대전화 인증 성립. 번호와 시각을 함께 바꾼다 — <b>교체는 새 번호의 검증이 성공하는
      * 시점에만 일어난다</b>({@code ACC-PHONE-003}). 새 번호를 제출하기만 한 단계에서는
@@ -131,6 +146,11 @@ public class User extends BaseTimeEntity {
 
     public Long getId() {
         return id;
+    }
+
+    /** <b>응답 DTO에 싣지 않는다</b>(trade-api.md §1.8 비노출). 금융망 요청 Header 전용이다. */
+    public String getSsafyUserKey() {
+        return ssafyUserKey;
     }
 
     public String getEmail() {

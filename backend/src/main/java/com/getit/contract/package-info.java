@@ -24,12 +24,16 @@
  *   <tr><td>{@link com.getit.contract.SellerSanctionService}</td><td>BE-1</td><td>BE-2</td></tr>
  *   <tr><td>{@link com.getit.contract.PointService}</td><td>BE-1</td><td>BE-2</td></tr>
  *   <tr><td>{@link com.getit.contract.CancellationPenaltyService}</td><td>BE-1</td><td>BE-2</td></tr>
+ *   <tr><td>{@link com.getit.contract.BankTransferGateway}</td><td>BE-1</td><td>BE-2</td></tr>
+ *   <tr><td>{@link com.getit.contract.AccountAuthGateway}</td><td>BE-1</td><td>BE-1</td></tr>
  * </table>
  *
- * <h2>지금은 전부 껍데기다</h2>
+ * <h2>구현이 없는 접점은 스텁이 채운다</h2>
  * 구현이 없는 동안 {@code com.getit.contract.stub.ContractStubConfig}가 호출 시
  * {@link java.lang.UnsupportedOperationException}을 던지는 임시 빈을 채운다. 덕분에 세 영역이
- * 서로를 기다리지 않고 컴파일되는 상태로 동시에 진행할 수 있다.
+ * 서로를 기다리지 않고 컴파일되는 상태로 동시에 진행할 수 있다. 실제 구현이 {@code @Service}로
+ * 들어오면 {@code @ConditionalOnMissingBean}으로 스텁이 물러난다 —
+ * {@link com.getit.contract.NotificationService}가 그렇게 교체됐다.
  *
  * <p>진짜 구현을 {@code @Service}로 만들면 임시 빈은 자동으로 물러난다
  * ({@code @ConditionalOnMissingBean}). 스텁을 손으로 지울 필요가 없다.
