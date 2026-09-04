@@ -115,8 +115,10 @@ getit:
 
   # 솔라피 SMS(getit.sms.solapi.*)는 여기에 기본값을 두지 않는다. 빈 문자열이라도 값이
   # 있으면 @ConditionalOnProperty가 "설정됨"으로 보고 발송기를 만들려다 기동이 깨진다.
-  # 환경 변수 GETIT_SOLAPI_API_KEY·GETIT_SOLAPI_API_SECRET·GETIT_SOLAPI_SENDER를 주입하면
-  # 스프링이 그대로 바인딩하고, 없으면 로깅 대체 발송기가 남는다.
+  # 환경 변수 GETIT_SMS_SOLAPI_API_KEY·GETIT_SMS_SOLAPI_API_SECRET·GETIT_SMS_SOLAPI_SENDER를
+  # 주입하면 스프링이 그대로 바인딩하고, 없으면 로깅 대체 발송기가 남는다. 이름은 prefix에서
+  # 나오므로 SMS 토막을 빼면 조용히 대체 발송기가 남는다(SolapiEnvVarNameTest가 고정한다).
+  # 필요한 변수 목록의 정본은 backend/.env.example이다.
   # 계약은 docs/integrations/solapi-sms-contract.md다.
   sms:
     # 인증코드를 로그로 볼 수 있게 하는 로컬 전용 스위치(SmsSenderFallbackConfig).

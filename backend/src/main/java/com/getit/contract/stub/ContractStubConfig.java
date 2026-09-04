@@ -1,5 +1,6 @@
 package com.getit.contract.stub;
 
+import com.getit.contract.AccountAuthGateway;
 import com.getit.contract.BankTransferGateway;
 import com.getit.contract.CancellationPenaltyService;
 import com.getit.contract.CardPaymentGateway;
@@ -113,6 +114,35 @@ public class ContractStubConfig {
         return (userId, type, refId, title, body) -> log.warn(
                 "NotificationService가 아직 없어 알림을 버린다(BE-1). user={}, type={}, ref={}",
                 userId, type, refId);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(AccountAuthGateway.class)
+    public AccountAuthGateway accountAuthGatewayStub() {
+        return new AccountAuthGateway() {
+            @Override
+            public String ensureUserKey(String email) {
+                throw notImplemented("AccountAuthGateway.ensureUserKey", "BE-1");
+            }
+
+            @Override
+            public java.util.Optional<AccountHolder> lookupHolder(String userKey, String accountNo) {
+                throw notImplemented("AccountAuthGateway.lookupHolder", "BE-1");
+            }
+
+            @Override
+            public com.getit.contract.ProviderOutcome openAuth(
+                    String userKey, String institutionTxId, String accountNo, String authText) {
+                throw notImplemented("AccountAuthGateway.openAuth", "BE-1");
+            }
+
+            @Override
+            public CheckResult checkAuth(
+                    String userKey, String institutionTxId, String accountNo,
+                    String authText, String authCode) {
+                throw notImplemented("AccountAuthGateway.checkAuth", "BE-1");
+            }
+        };
     }
 
     @Bean
