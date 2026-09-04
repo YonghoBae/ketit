@@ -65,6 +65,7 @@ class AgentApiTest {
         jdbcClient.sql("DELETE FROM performance_session").update();
         jdbcClient.sql("DELETE FROM performance").update();
         jdbcClient.sql("DELETE FROM idempotency_record").update();
+        jdbcClient.sql("DELETE FROM notification").update();
         jdbcClient.sql("DELETE FROM `user`").update();
 
         insertUser(OWNER, "owner@getit.test", "owner");
