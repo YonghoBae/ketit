@@ -1,5 +1,9 @@
 package com.getit.dispute;
 
+import com.getit.common.page.Cursor;
+import com.getit.common.page.CursorCodec;
+import com.getit.common.page.CursorPage;
+import com.getit.common.page.CursorPageRequest;
 import com.getit.common.error.ApiException;
 import com.getit.common.error.ErrorCode;
 import com.getit.common.security.CurrentUserProvider;
@@ -58,6 +62,8 @@ public class DisputeService {
     private static final int DESCRIPTION_MAX = 1000;
 
     private final DisputeRepository disputeRepository;
+    private final AdminDisputeQueueReader queueReader;
+    private final CursorCodec cursorCodec;
     private final DisputeEvidenceRepository evidenceRepository;
     private final OrderRepository orderRepository;
     private final PaymentRepository paymentRepository;
@@ -72,6 +78,8 @@ public class DisputeService {
 
     public DisputeService(
             DisputeRepository disputeRepository,
+            AdminDisputeQueueReader queueReader,
+            CursorCodec cursorCodec,
             DisputeEvidenceRepository evidenceRepository,
             OrderRepository orderRepository,
             PaymentRepository paymentRepository,
@@ -85,6 +93,8 @@ public class DisputeService {
             SellerSanctionService sellerSanctionService) {
 
         this.disputeRepository = disputeRepository;
+        this.queueReader = queueReader;
+        this.cursorCodec = cursorCodec;
         this.evidenceRepository = evidenceRepository;
         this.orderRepository = orderRepository;
         this.paymentRepository = paymentRepository;
@@ -262,26 +272,31 @@ public class DisputeService {
                 .orElseThrow(DisputeErrors::evidenceNotFound);
     }
 
+    /**
+     * 심사 큐. 조회는 {@link AdminDisputeQueueReader}가 <b>한 번의 질의</b>로 끝낸다.
+     *
+     * <p>다음 페이지가 있는지 보려고 한 건 더 읽고, 그 한 건은 응답에 싣지 않는다. 총 개수를
+     * 세지 않는 이유는 커서 페이지네이션의 요점이 그것이기 때문이다 — {@code COUNT(*)}는
+     * 큐가 길어질수록 페이지마다 같은 비용을 다시 낸다.
+     */
     @Transactional(readOnly = true)
-    public List<AdminDisputeItem> queue(
-            List<DisputeStatus> statuses, DisputeReason reason,
-            Instant cursorCreatedAt, Long cursorId, int fetchSize) {
+    public CursorPage<AdminDisputeItem> queue(
+            List<DisputeStatus> statuses, DisputeReason reason, CursorPageRequest page) {
 
-        return disputeRepository
-                .findQueue(statuses, reason, cursorCreatedAt, cursorId,
-                        org.springframework.data.domain.Limit.of(fetchSize))
-                .stream()
-                .map(this::toAdminItem)
-                .toList();
-    }
+        List<AdminDisputeQueueReader.QueueRow> rows =
+                queueReader.findQueue(statuses, reason, page.cursor(), page.fetchSize());
 
-    private AdminDisputeItem toAdminItem(Dispute dispute) {
-        List<DisputeEvidence> evidence =
-                evidenceRepository.findByDisputeIdOrderByIdAsc(dispute.getId());
-        int videos = (int) evidence.stream().filter(DisputeEvidence::isVideo).count();
-        int orderVersion = orderRepository.findById(dispute.getOrderId())
-                .map(Order::getVersion).orElse(0);
-        return AdminDisputeItem.of(dispute, orderVersion, evidence.size() - videos, videos);
+        boolean hasNext = rows.size() > page.limit();
+        List<AdminDisputeQueueReader.QueueRow> items =
+                hasNext ? rows.subList(0, page.limit()) : rows;
+        List<AdminDisputeItem> mapped = items.stream().map(AdminDisputeItem::of).toList();
+
+        if (!hasNext) {
+            return CursorPage.last(mapped);
+        }
+        AdminDisputeQueueReader.QueueRow last = items.get(items.size() - 1);
+        return CursorPage.of(
+                mapped, cursorCodec.encode(new Cursor(last.createdAt(), last.disputeId())));
     }
 
     // ---- 판정 -----------------------------------------------------------

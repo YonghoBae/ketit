@@ -7,6 +7,7 @@ import com.getit.dispute.dto.AdminDisputeItem;
 import com.getit.dispute.dto.ResolveDisputeRequest;
 import com.getit.dispute.dto.ResolveDisputeResponse;
 import jakarta.servlet.http.HttpServletRequest;
+import com.getit.common.page.CursorPage;
 import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -44,7 +45,7 @@ public class AdminDisputeController {
      * ({@code ESCROW-DISPUTE-006}).
      */
     @GetMapping
-    public List<AdminDisputeItem> queue(
+    public CursorPage<AdminDisputeItem> queue(
             @RequestParam(name = "status", required = false) String status,
             @RequestParam(name = "reason", required = false) DisputeReason reason,
             CursorPageRequest page,
@@ -55,11 +56,7 @@ public class AdminDisputeController {
                 ? List.of(DisputeStatus.OPEN)
                 : List.of(parseStatus(status));
 
-        return disputeService.queue(
-                statuses, reason,
-                page.cursor() == null ? null : page.cursor().createdAt(),
-                page.cursor() == null ? null : page.cursor().id(),
-                page.limit());
+        return disputeService.queue(statuses, reason, page);
     }
 
     @PostMapping("/{disputeId}/resolve")
