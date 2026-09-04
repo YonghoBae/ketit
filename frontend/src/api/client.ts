@@ -31,6 +31,7 @@ const errorMessages: Record<string, string> = {
   VIDEO_TOO_MANY: '증빙 영상은 최대 1개까지 등록할 수 있습니다.',
   EVIDENCE_TOO_LARGE: '증빙 파일의 용량 제한을 확인해주세요.',
   VIDEO_TOO_LONG: '증빙 영상은 30초 이하만 등록할 수 있습니다.',
+  AUTH_REFRESHED_RETRY_REQUIRED: '로그인 상태를 갱신했습니다. 변경 내용을 확인한 뒤 다시 시도해주세요.',
   RATE_LIMITED: '요청이 너무 많습니다. 잠시 후 다시 시도해주세요.',
   NETWORK_ERROR: '서버에 연결할 수 없습니다. 잠시 후 다시 시도해주세요.',
 }
@@ -136,7 +137,19 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   if (!response.ok) {
     if (response.status === 401 && options.token && !options.skipAuthRefresh && refreshAccessToken) {
       const nextToken = await refreshAuthSession()
-      if (nextToken) return apiRequest<T>(path, { ...options, token: nextToken, skipAuthRefresh: true })
+      if (nextToken) {
+        const method = (options.method ?? 'GET').toUpperCase()
+        // 조회는 안전하게 한 번 복구한다. 변경 요청은 서버 도달 여부를 확정할 수
+        // 없으므로 토큰만 갱신하고 자동 재전송하지 않는다.
+        if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
+          return apiRequest<T>(path, { ...options, token: nextToken, skipAuthRefresh: true })
+        }
+        throw new ApiError(
+          401,
+          'AUTH_REFRESHED_RETRY_REQUIRED',
+          '로그인 상태를 갱신했습니다. 변경 내용을 확인한 뒤 다시 시도해주세요.',
+        )
+      }
     }
     throw new ApiError(
       response.status,

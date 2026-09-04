@@ -52,6 +52,36 @@ describe('apiRequest error contract', () => {
     expect(fetchMock).toHaveBeenCalledTimes(4)
   })
 
+  it('refreshes the session but never automatically replays a mutation after 401', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      code: 'UNAUTHENTICATED', message: '만료', fieldErrors: [],
+    }), { status: 401 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const refresh = vi.fn().mockResolvedValue('new-token')
+    configureAuthRefresh(refresh)
+
+    await expect(apiRequest('/api/orders/9107/confirm', {
+      method: 'POST', token: 'old-token', body: { version: 0 },
+    })).rejects.toMatchObject({
+      status: 401,
+      code: 'AUTH_REFRESHED_RETRY_REQUIRED',
+    })
+
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['PATCH', 'PUT', 'DELETE'])('does not replay a %s mutation after refreshing', async (method) => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ code: 'UNAUTHENTICATED' }), { status: 401 }))
+    vi.stubGlobal('fetch', fetchMock)
+    configureAuthRefresh(vi.fn().mockResolvedValue('new-token'))
+
+    await expect(apiRequest('/api/resource/1', { method, token: 'old-token' })).rejects.toMatchObject({
+      code: 'AUTH_REFRESHED_RETRY_REQUIRED',
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
   it('shares one refresh between a timer request and a concurrent 401 response', async () => {
     const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
       const authorization = new Headers(init?.headers).get('Authorization')
