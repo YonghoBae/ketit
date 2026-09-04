@@ -366,17 +366,73 @@ class DisputeApiTest {
     @Test
     @DisplayName("관리자 큐는 기본이 OPEN이고 USER 토큰은 403이다")
     void adminQueue() throws Exception {
+        long disputeId = openAndGetId();
+
+        mockMvc.perform(get("/api/admin/disputes").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.nextCursor").doesNotExist())
+                .andExpect(jsonPath("$.hasNext").value(false))
+                .andExpect(jsonPath("$.items[0].disputeId").value(disputeId))
+                .andExpect(jsonPath("$.items[0].evidenceCount.image").value(1))
+                .andExpect(jsonPath("$.items[0].evidenceCount.video").value(0))
+                .andExpect(jsonPath("$.items[0].orderVersion").value(1));
+
+        mockMvc.perform(get("/api/admin/disputes").header("Authorization", "Bearer " + buyerToken))
+                .andExpect(status().isForbidden());
+    }
+
+    /**
+     * 관리자가 이 목록만 보고 판정할 수 있어야 한다. 하나라도 빠지면 콘솔이 상세를 다시 읽어야
+     * 하고, 그러면 목록이 존재할 이유가 없다. 정본은 order-api.md §4의 응답 예시다.
+     */
+    @Test
+    @DisplayName("큐 항목은 판정에 필요한 필드를 전부 싣는다")
+    void adminQueueCarriesJudgementFields() throws Exception {
         openAndGetId();
 
         mockMvc.perform(get("/api/admin/disputes").header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(1))
-                .andExpect(jsonPath("$[0].evidenceCount.images").value(1))
-                .andExpect(jsonPath("$[0].evidenceCount.videos").value(0))
-                .andExpect(jsonPath("$[0].orderVersion").value(1));
+                .andExpect(jsonPath("$.items[0].orderId").value(orderId))
+                .andExpect(jsonPath("$.items[0].resolution").doesNotExist())
+                .andExpect(jsonPath("$.items[0].orderStatus").value("DISPUTED"))
+                .andExpect(jsonPath("$.items[0].buyerId").value(BUYER))
+                .andExpect(jsonPath("$.items[0].sellerId").value(SELLER))
+                .andExpect(jsonPath("$.items[0].totalAmount").value(TOTAL))
+                .andExpect(jsonPath("$.items[0].deliveryMethod").value("SHIPPING"))
+                .andExpect(jsonPath("$.items[0].sessionStartsAt").exists())
+                // 정산·환불 행이 아직 없다. 빈 문자열이 아니라 null이어야 구분된다.
+                .andExpect(jsonPath("$.items[0].settlementState").doesNotExist())
+                .andExpect(jsonPath("$.items[0].refundState").doesNotExist());
+    }
 
-        mockMvc.perform(get("/api/admin/disputes").header("Authorization", "Bearer " + buyerToken))
-                .andExpect(status().isForbidden());
+    /**
+     * 커서를 받으면서 돌려주지 않으면 2페이지로 갈 방법이 없다. 심사 큐는 기한 경과로 비워지지
+     * 않는 상시 큐라({@code ESCROW-DISPUTE-006}) 이 결함이 곧 "손이 닿지 않는 분쟁"이 된다.
+     */
+    @Test
+    @DisplayName("limit을 넘으면 nextCursor로 다음 장을 이어 읽는다")
+    void adminQueuePaginates() throws Exception {
+        long first = openAndGetId();
+        long second = insertExtraOpenDispute();
+
+        String body = mockMvc.perform(get("/api/admin/disputes?limit=1")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].disputeId").value(first))
+                .andExpect(jsonPath("$.hasNext").value(true))
+                .andExpect(jsonPath("$.nextCursor").isString())
+                .andReturn().getResponse().getContentAsString();
+
+        String cursor = com.jayway.jsonpath.JsonPath.read(body, "$.nextCursor");
+        mockMvc.perform(get("/api/admin/disputes?limit=1&cursor=" + cursor)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                // 첫 장의 건이 다시 나오지 않는다.
+                .andExpect(jsonPath("$.items[0].disputeId").value(second))
+                .andExpect(jsonPath("$.hasNext").value(false));
     }
 
     // ---- 판정 -----------------------------------------------------------
@@ -526,6 +582,27 @@ class DisputeApiTest {
                 .param("amount", TOTAL)
                 .param("startedAt", transferred ? java.sql.Timestamp.from(java.time.Instant.now()) : null)
                 .update();
+    }
+
+    /**
+     * 두 번째 OPEN 분쟁. 주문당 분쟁은 하나뿐이라({@code ESCROW-DISPUTE-004}) 매물과 주문도
+     * 새로 만든다.
+     */
+    private long insertExtraOpenDispute() {
+        long otherListing = insertListing(true);
+        Payment payment = paymentRepository.saveAndFlush(Payment.forHuman(
+                otherListing, BUYER, 105_000, 2, 3_000, 0, "dispute-test-2", null, null));
+        long otherOrder = orderRepository.saveAndFlush(Order.paid(
+                payment.getId(), otherListing, BUYER, null,
+                105_000, 2, 3_000, TOTAL, "SHIPPING")).getId();
+        jdbcClient.sql("UPDATE `order` SET status = 'DISPUTED' WHERE id = :id")
+                .param("id", otherOrder).update();
+        jdbcClient.sql("""
+                        INSERT INTO dispute (order_id, reason, description, status, version, created_at, updated_at)
+                        VALUES (:order, 'TICKET_NOT_DELIVERED', '두 번째 분쟁', 'OPEN', 0,
+                                DATE_ADD(NOW(6), INTERVAL 1 SECOND), NOW(6))
+                        """).param("order", otherOrder).update();
+        return jdbcClient.sql("SELECT MAX(id) FROM dispute").query(Long.class).single();
     }
 
     private long insertOrder() {
