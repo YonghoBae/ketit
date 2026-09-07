@@ -125,8 +125,12 @@ public class SettlementTransactions {
             return;
         }
         settlement.succeed(providerTransactionId);
-        operationRepository.findById(operationId)
-                .ifPresent(operation -> operation.succeed(providerTransactionId));
+        // operationId가 null일 수 있다 — 수취 계좌를 못 찾아 이체를 아예 발행하지 못한 채
+        // REVIEW_REQUIRED로 올라간 정산에는 원 작업이 없다(prepareLookup·escalate 참고).
+        if (operationId != null) {
+            operationRepository.findById(operationId)
+                    .ifPresent(operation -> operation.succeed(providerTransactionId));
+        }
 
         notificationService.notify(settlement.getSellerId(), "SETTLEMENT_PAID", settlement.getOrderId(),
                 "정산이 입금되었습니다",
@@ -143,7 +147,9 @@ public class SettlementTransactions {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void finalizeFailure(Long settlementId, Long operationId) {
         settlementRepository.findById(settlementId).ifPresent(Settlement::fail);
-        operationRepository.findById(operationId).ifPresent(FinancialOperation::fail);
+        if (operationId != null) {
+            operationRepository.findById(operationId).ifPresent(FinancialOperation::fail);
+        }
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)

@@ -54,15 +54,9 @@ public record PaymentDetailResponse(
                 listingVersion);
     }
 
-    /** §1.13의 사용자 노출 상태. {@code REQUESTED}와 {@code UNKNOWN}이 하나로 합쳐진다. */
+    /** 매핑의 정본은 {@link PaymentStatus#userState()}다. 관리자 대사도 같은 것을 쓴다. */
     private static String stateOf(PaymentStatus status) {
-        return switch (status) {
-            case REQUESTED, UNKNOWN -> "AWAITING_RESULT";
-            case SUCCEEDED -> "PAID";
-            case FAILED -> "FAILED";
-            case REVIEW_REQUIRED -> "UNDER_REVIEW";
-            case CANCELLED -> "OFFSET_BY_REFUND";
-        };
+        return status.userState();
     }
 
     /** 상태마다 "지금 무엇을 하면 되는가" 한 문장. 제공자 코드는 절대 넣지 않는다. */
