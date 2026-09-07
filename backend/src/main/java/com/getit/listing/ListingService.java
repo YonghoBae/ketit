@@ -182,10 +182,15 @@ public class ListingService {
             return new Claimed(listing.getId(), Optional.empty());
         }
 
-        if ((request.hasNegotiable() && request.getNegotiable() == null)
-                || (request.hasSellerAttestedAdjacent() && request.getSellerAttestedAdjacent() == null)) {
-            throw ApiException.validation(List.of(new FieldErrorItem(
-                    "negotiable", "REQUIRED", "참/거짓 값을 입력해 주세요.")));
+        List<FieldErrorItem> nullBooleans = new java.util.ArrayList<>();
+        if (request.hasNegotiable() && request.getNegotiable() == null) {
+            nullBooleans.add(new FieldErrorItem("negotiable", "REQUIRED", "참/거짓 값을 입력해 주세요."));
+        }
+        if (request.hasSellerAttestedAdjacent() && request.getSellerAttestedAdjacent() == null) {
+            nullBooleans.add(new FieldErrorItem("sellerAttestedAdjacent", "REQUIRED", "참/거짓 값을 입력해 주세요."));
+        }
+        if (!nullBooleans.isEmpty()) {
+            throw ApiException.validation(nullBooleans);
         }
 
         if (!listing.isAvailable()) {

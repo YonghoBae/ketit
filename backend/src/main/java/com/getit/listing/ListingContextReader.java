@@ -79,8 +79,8 @@ public class ListingContextReader {
      * 쓸 곳이 없으므로 호출자가 {@code null}로 낸다.
      */
     public static int minOfferedPrice(int faceValue) {
-        long tenth = Math.round(Math.ceil(faceValue * 0.1 / 1_000d)) * 1_000L;
-        return (int) tenth;
+        // ceil(faceValue × 0.1 / 1000) × 1000 == ceil(faceValue / 10000) × 1000. 정수 나눗셈으로 부동소수점을 피한다.
+        return (int) ((faceValue + 9_999) / 10_000) * 1_000;
     }
 
     public record SessionContext(Long performanceId, Instant startsAt) {

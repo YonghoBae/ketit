@@ -101,8 +101,11 @@ public class ListingController {
                     "SEAT_FIELDS_NOT_ALLOWED", "좌석유형에 맞는 항목만 입력해 주세요.");
         }
         Set<String> prices = "DUTCH".equals(listingType) ? Set.of("price", "negotiable") : Set.of("dutch");
-        if (prices.stream().anyMatch(body::has)) {
-            throw ApiException.validation(List.of(new FieldErrorItem("type", "FIELD_NOT_EDITABLE", "매물유형에 맞는 가격을 입력해 주세요.")));
+        List<FieldErrorItem> misplaced = prices.stream().sorted().filter(body::has)
+                .map(field -> new FieldErrorItem(field, "FIELD_NOT_EDITABLE", "매물유형에 맞는 가격을 입력해 주세요."))
+                .toList();
+        if (!misplaced.isEmpty()) {
+            throw ApiException.validation(misplaced);
         }
     }
 }
