@@ -1,0 +1,51 @@
+package com.getit.listing;
+
+import com.getit.common.error.ApiException;
+import com.getit.common.error.ErrorCode;
+import com.getit.common.page.CursorPageRequest;
+import com.getit.payment.PaymentOrchestrator;
+import java.util.Set;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.util.MultiValueMap;
+import tools.jackson.databind.JsonNode;
+
+@RestController
+@RequestMapping("/api/listings")
+public class ListingLifecycleController {
+    private final ListingLifecycleService service;
+    private final MyListingsReader reader;
+    private final PaymentOrchestrator payments;
+    public ListingLifecycleController(ListingLifecycleService service,MyListingsReader reader,PaymentOrchestrator payments) { this.service=service; this.reader=reader; this.payments=payments; }
+
+    @PostMapping("/{id}/hide")
+    public ListingLifecycleService.StateResponse hide(@PathVariable Long id,@RequestBody JsonNode body) { return service.hide(id,version(body),false); }
+
+    @DeleteMapping("/{id}") @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@PathVariable Long id,@RequestParam MultiValueMap<String,String> params) {
+        if(params.size()!=1 || params.get("version")==null || params.get("version").size()!=1) throw ApiException.of(HttpStatus.BAD_REQUEST,"VALIDATION_FAILED","version을 입력해 주세요.");
+        try { service.hide(id,Integer.valueOf(params.getFirst("version")),true); }
+        catch(NumberFormatException e) { throw ApiException.of(ErrorCode.VALIDATION_FAILED); }
+    }
+
+    @PostMapping("/{id}/reactivate")
+    public ListingLifecycleService.StateResponse reactivate(@PathVariable Long id,@RequestBody JsonNode body) {
+        var claim=service.reactivate(id,version(body));
+        claim.paymentId().ifPresent(payments::authorize);
+        return service.state(id);
+    }
+
+    @GetMapping("/mine")
+    public MyListingsReader.Page mine(@RequestParam MultiValueMap<String,String> params,CursorPageRequest page) {
+        if(!Set.of("status","deleted","cursor","limit").containsAll(params.keySet()) || params.values().stream().anyMatch(v->v.size()!=1)) throw ApiException.of(ErrorCode.MALFORMED_REQUEST);
+        return reader.read(params.getFirst("status"),params.getFirst("deleted"),page);
+    }
+
+    private static Integer version(JsonNode body) {
+        if(!body.isObject() || !Set.of("version").containsAll(body.propertyNames())) throw ApiException.of(HttpStatus.BAD_REQUEST,"UNKNOWN_FIELD","허용되지 않은 요청 필드입니다.");
+        var v=body.get("version");
+        if(v==null || v.isNull()) return null;
+        if(!v.isIntegralNumber() || !v.canConvertToInt()) throw ApiException.of(ErrorCode.VALIDATION_FAILED);
+        return v.asInt();
+    }
+}

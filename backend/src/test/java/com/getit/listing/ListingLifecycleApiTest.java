@@ -1,0 +1,102 @@
+package com.getit.listing;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import com.getit.TestcontainersConfiguration;
+import com.getit.common.security.JwtTokenService;
+import com.getit.common.security.Role;
+import com.getit.contract.ListingStateService;
+import java.time.Instant;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
+
+@SpringBootTest @AutoConfigureMockMvc @Import(TestcontainersConfiguration.class) @Transactional
+class ListingLifecycleApiTest {
+    @Autowired MockMvc mvc;
+    @Autowired JdbcClient jdbc;
+    @Autowired JwtTokenService tokens;
+    @Autowired ObjectMapper mapper;
+    @Autowired ListingStateService states;
+    String seller,other;
+
+    @BeforeEach void fixtures() {
+        seller="Bearer "+tokens.issueAccessToken(53501L,Role.USER);
+        other="Bearer "+tokens.issueAccessToken(53502L,Role.USER);
+        jdbc.sql("INSERT INTO `user`(id,email,password_hash,nickname,created_at,updated_at) VALUES(53501,'lifecycle1@example.test','x','판매자',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)),(53502,'lifecycle2@example.test','x','구매자',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))").update();
+        jdbc.sql("INSERT INTO performance(id,kopis_id,title,venue_name,starts_on,ends_on,seat_grade_parsed,seat_grade_prices,created_at,updated_at) VALUES(53501,'LIFE53501','공연','공연장','2026-01-01','2099-12-31',FALSE,'{}',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))").update();
+        jdbc.sql("INSERT INTO performance_session(id,performance_id,starts_at,created_at) VALUES(53501,53501,'2099-09-20 10:00:00',UTC_TIMESTAMP(6))").update();
+        for(long id=53501;id<=53503;id++) jdbc.sql("INSERT INTO listing(id,seller_id,session_id,type,quantity,seat_type,seat_grade,floor,row_no,seat_numbers,delivery,price,face_value,created_at,updated_at) VALUES(:id,53501,53501,'NORMAL',1,'RESERVED','VIP',1,'A','[1]','[\"PIN\"]',10000,10000,'2026-09-01 00:00:00',UTC_TIMESTAMP(6))").param("id",id).update();
+    }
+
+    private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder action(long id,String action,int version) {
+        return post("/api/listings/"+id+"/"+action).header("Authorization",seller).contentType(MediaType.APPLICATION_JSON).content("{\"version\":"+version+"}");
+    }
+
+    @Test void hidePreservesStatusAndCanBeReactivated() throws Exception {
+        mvc.perform(action(53501,"hide",0)).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("AVAILABLE"))
+                .andExpect(jsonPath("$.deletedAt").isString()).andExpect(jsonPath("$.version").value(1));
+        mvc.perform(get("/api/listings/53501")).andExpect(status().isNotFound());
+        mvc.perform(action(53501,"hide",1)).andExpect(status().isConflict());
+        mvc.perform(action(53501,"reactivate",1)).andExpect(status().isOk()).andExpect(jsonPath("$.deletedAt").isEmpty()).andExpect(jsonPath("$.version").value(2));
+        mvc.perform(get("/api/listings/53501")).andExpect(status().isOk());
+    }
+
+    @Test void permanentDeletionKeepsRowAndCanNeverBeReactivated() throws Exception {
+        mvc.perform(delete("/api/listings/53501").param("version","0").header("Authorization",seller)).andExpect(status().isNoContent());
+        mvc.perform(get("/api/listings/mine").header("Authorization",seller)).andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(2));
+        mvc.perform(action(53501,"reactivate",1)).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("LISTING_PERMANENTLY_DELETED"));
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM listing WHERE id=53501 AND deleted_at IS NOT NULL AND permanently_deleted_at IS NOT NULL").query(Integer.class).single()).isEqualTo(1);
+    }
+
+    @Test void checksOwnershipVersionStateAndUnknownFields() throws Exception {
+        mvc.perform(post("/api/listings/53501/hide").header("Authorization",other).contentType(MediaType.APPLICATION_JSON).content("{\"version\":0}")).andExpect(status().isForbidden());
+        mvc.perform(action(53501,"hide",4)).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("VERSION_CONFLICT"));
+        jdbc.sql("UPDATE listing SET status='SOLD' WHERE id=53501").update();
+        mvc.perform(action(53501,"hide",0)).andExpect(status().isConflict());
+        mvc.perform(post("/api/listings/53502/hide").header("Authorization",seller).contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isUnprocessableEntity());
+        mvc.perform(post("/api/listings/53502/hide").header("Authorization",seller).contentType(MediaType.APPLICATION_JSON).content("{\"version\":0,\"status\":\"SOLD\"}")).andExpect(status().isBadRequest());
+    }
+
+    @Test void reactivationChecksSellerAndSessionWithoutChangingState() throws Exception {
+        mvc.perform(action(53501,"hide",0)).andExpect(status().isOk());
+        jdbc.sql("UPDATE `user` SET seller_status='TEMPORARILY_SUSPENDED' WHERE id=53501").update();
+        mvc.perform(action(53501,"reactivate",1)).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SELLER_SUSPENDED"));
+        jdbc.sql("UPDATE `user` SET seller_status='ACTIVE' WHERE id=53501").update();
+        jdbc.sql("UPDATE performance_session SET starts_at='2020-01-01 00:00:00' WHERE id=53501").update();
+        mvc.perform(action(53501,"reactivate",1)).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SESSION_ALREADY_STARTED"));
+        assertThat(jdbc.sql("SELECT version FROM listing WHERE id=53501").query(Integer.class).single()).isEqualTo(1);
+    }
+
+    @Test void mineUsesStableCursorAndIncludesHiddenOnlyForOwner() throws Exception {
+        mvc.perform(action(53502,"hide",0)).andExpect(status().isOk());
+        String first=mvc.perform(get("/api/listings/mine").header("Authorization",seller).param("limit","1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].listingId").value(53503)).andReturn().getResponse().getContentAsString();
+        String cursor=mapper.readTree(first).get("nextCursor").asString();
+        mvc.perform(get("/api/listings/mine").header("Authorization",seller).param("cursor",cursor).param("limit","1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].listingId").value(53502));
+        mvc.perform(get("/api/listings/mine").header("Authorization",seller).param("deleted","true"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(1));
+        mvc.perform(get("/api/listings/mine").header("Authorization",other)).andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
+        mvc.perform(get("/api/listings/mine")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/listings/mine").header("Authorization",seller).param("limit","101")).andExpect(status().isUnprocessableEntity());
+        mvc.perform(get("/api/listings/mine").header("Authorization",seller).param("deleted","maybe")).andExpect(status().isUnprocessableEntity());
+    }
+
+    @Test void reservationReleaseUsesSellerGuard() {
+        states.reserveForOffer(53501L,53502L,Instant.now().plusSeconds(600),0);
+        jdbc.sql("UPDATE `user` SET seller_status='TEMPORARILY_SUSPENDED' WHERE id=53501").update();
+        states.releaseReservation(53501L);
+        assertThat(jdbc.sql("SELECT status FROM listing WHERE id=53501").query(String.class).single()).isEqualTo("SUSPENDED_BY_POLICY");
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM listing WHERE id=53501 AND reserved_buyer_id IS NULL AND reserved_until IS NULL").query(Integer.class).single()).isEqualTo(1);
+    }
+}

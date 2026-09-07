@@ -40,4 +40,9 @@ public interface ListingStateService {
      * @param listingId 대상 매물
      */
     void releaseReservation(Long listingId);
+
+    /** LIST-STATE-006·007: 본인 확인 후 호출. 회차·판매자 가드를 확인하고 재활성한다. 호출자 TX에 합류한다. */
+    default void reactivate(Long listingId, int expectedVersion) {
+        throw new UnsupportedOperationException("매물 재활성 상태 전이 구현이 필요합니다.");
+    }
 }
