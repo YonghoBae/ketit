@@ -1,0 +1,149 @@
+package com.getit.search;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/** SRCH-BOT-002·004~006·010·017: 모델 호출 계약을 로컬 HTTP 서버로 검증한다. 실제 모델은 부르지 않는다. */
+class OpenAiSearchClientTest {
+
+    private static final String SLOTS = """
+            {"performanceQuery":"아이유","dateFrom":"2026-09-12","dateTo":"2026-09-13","time":null,
+             "seatTypes":["RESERVED"],"seatGrades":["VIP"],"floors":[1],"zones":[],"maxFrontNumber":null,
+             "quantity":2,"adjacentOnly":true,"deliveryMethods":[],"keyword":null,"sort":"PRICE_ASC",
+             "unsupportedExpressions":["좋은 자리"]}
+            """;
+
+    private final JsonMapper mapper = JsonMapper.builder().build();
+    private final AtomicInteger calls = new AtomicInteger();
+    private final AtomicReference<JsonNode> lastRequest = new AtomicReference<>();
+    private HttpServer server;
+
+    @BeforeEach
+    void start() throws Exception {
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.start();
+    }
+
+    @AfterEach
+    void stop() {
+        server.stop(0);
+    }
+
+    private OpenAiSearchClient client(Duration timeout) {
+        return new OpenAiSearchClient(mapper, "test-only",
+                URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/responses"),
+                HttpClient.newBuilder().connectTimeout(timeout).build(), timeout);
+    }
+
+    private void respondWith(String text) {
+        respond(exchange -> {
+            byte[] body = mapper.writeValueAsBytes(Map.of("status", "completed", "output", List.of(Map.of(
+                    "type", "message", "content", List.of(Map.of("type", "output_text", "text", text))))));
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+        });
+    }
+
+    private interface Handler {
+        void handle(HttpExchange exchange) throws IOException;
+    }
+
+    private void respond(Handler handler) {
+        server.createContext("/responses", exchange -> {
+            calls.incrementAndGet();
+            lastRequest.set(mapper.readTree(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
+            handler.handle(exchange);
+            exchange.close();
+        });
+    }
+
+    @Test
+    void callsOnceWithStrictSchemaAndSeoulClockAndParsesSlots() {
+        respondWith(SLOTS);
+        Instant now = Instant.parse("2026-09-10T12:00:00Z");
+
+        OpenAiSearchClient.Result result = client(Duration.ofSeconds(1)).interpret("이번 주말 아이유 VIP 1층 연석 2장", now);
+
+        assertThat(result.failure()).isNull();
+        assertThat(result.slots().performanceQuery()).isEqualTo("아이유");
+        assertThat(result.slots().quantity()).isEqualTo(2);
+        assertThat(result.slots().adjacentOnly()).isTrue();
+        assertThat(result.slots().unsupportedExpressions()).containsExactly("좋은 자리");
+        assertThat(calls.get()).isEqualTo(1);
+        JsonNode sent = lastRequest.get();
+        assertThat(sent.path("model").asString()).isEqualTo("gpt-5.6-luna");
+        assertThat(sent.path("store").asBoolean()).isFalse();
+        assertThat(sent.at("/text/format/strict").asBoolean()).isTrue();
+        assertThat(sent.at("/text/format/schema/additionalProperties").asBoolean()).isFalse();
+        assertThat(sent.at("/text/format/schema/required").size()).isEqualTo(15);
+        assertThat(sent.path("instructions").asString()).contains("2026-09-10T21:00:00+09:00");
+        assertThat(sent.at("/input/0/content").asString()).isEqualTo("이번 주말 아이유 VIP 1층 연석 2장");
+        assertThat(sent.has("tools")).isFalse();
+    }
+
+    @Test
+    void identifierFieldsAndForbiddenEnumsAreSchemaViolations() {
+        respondWith(SLOTS.replace("\"keyword\":null", "\"keyword\":null,\"performanceId\":17"));
+        assertThat(client(Duration.ofSeconds(1)).interpret("아이유", Instant.now()).failure()).isEqualTo("MODEL_SCHEMA_VIOLATION");
+
+        server.removeContext("/responses");
+        respondWith(SLOTS.replace("PRICE_ASC", "PRICE_DESC"));
+        assertThat(client(Duration.ofSeconds(1)).interpret("아이유", Instant.now()).failure()).isEqualTo("MODEL_SCHEMA_VIOLATION");
+
+        server.removeContext("/responses");
+        respondWith(SLOTS.replace("\"dateTo\":\"2026-09-13\"", "\"dateTo\":\"2026-09-11\""));
+        assertThat(client(Duration.ofSeconds(1)).interpret("아이유", Instant.now()).failure()).isEqualTo("MODEL_SCHEMA_VIOLATION");
+    }
+
+    @Test
+    void providerErrorIsReportedWithoutRetry() {
+        respond(exchange -> exchange.sendResponseHeaders(500, -1));
+
+        assertThat(client(Duration.ofSeconds(1)).interpret("아이유", Instant.now()).failure()).isEqualTo("MODEL_API_ERROR");
+        assertThat(calls.get()).isEqualTo(1);
+    }
+
+    @Test
+    void timeoutCutsTheCallAndNeverRetries() {
+        respond(exchange -> {
+            try {
+                Thread.sleep(1500);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            exchange.sendResponseHeaders(200, -1);
+        });
+
+        assertThat(client(Duration.ofMillis(300)).interpret("아이유", Instant.now()).failure()).isEqualTo("MODEL_TIMEOUT");
+        assertThat(calls.get()).isEqualTo(1);
+    }
+
+    @Test
+    void missingKeyNeverCallsTheModel() {
+        respondWith(SLOTS);
+        OpenAiSearchClient client = new OpenAiSearchClient(mapper, " ",
+                URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/responses"),
+                HttpClient.newHttpClient(), Duration.ofSeconds(1));
+
+        assertThat(client.interpret("아이유", Instant.now()).failure()).isEqualTo("MODEL_API_ERROR");
+        assertThat(calls.get()).isZero();
+    }
+}
