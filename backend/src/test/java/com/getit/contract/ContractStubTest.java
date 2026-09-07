@@ -68,9 +68,10 @@ class ContractStubTest {
                 .isInstanceOf(UnsupportedOperationException.class)
                 .hasMessageContaining("BE-1");
 
-        assertThatThrownBy(() -> listingStateService.releaseReservation(1L))
+        // ListingStateService·PriceOfferService는 구현이 들어와 스텁이 물러났다. 아직 스텁인 접점으로 확인한다.
+        assertThatThrownBy(() -> pointService.award(1L, 1, 1L))
                 .isInstanceOf(UnsupportedOperationException.class)
-                .hasMessageContaining("BE-2");
+                .hasMessageContaining("BE-1");
     }
 
     @Test

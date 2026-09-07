@@ -30,7 +30,12 @@ public interface ListingStateService {
     /**
      * 예약을 풀고 매물을 다시 유통시킨다({@code RESERVED → AVAILABLE}).
      *
-     * <p>가격제안 만료·철회·거절이 호출한다({@code OFFER-RESV-003}).
+     * <p>호출자는 10분 예약 만료 스케줄러 하나다({@code OFFER-RESV-003}). 철회·거절은 예약을 풀지 않는다 —
+     * {@code ACCEPTED} 제안은 철회할 수 없고({@code OFFER-OFFER-010}) 거절은 {@code PENDING}에만 걸리기 때문이다.
+     *
+     * <p><b>멱등이다.</b> 매물이 {@code RESERVED}가 아니면 아무것도 바꾸지 않고 돌아온다. 만료 스케줄러와
+     * 제안가 결제가 같은 매물 잠금을 경합해 결제가 먼저 {@code PAYMENT_PENDING}으로 바꿨으면 여기서 그만둔다
+     * ({@code OFFER-RESV-005}).
      *
      * <p><b>판매자 상태 가드가 이 안에 들어 있다.</b> {@code user.seller_status}가 {@code ACTIVE}가
      * 아니면 {@code AVAILABLE}이 아니라 {@code SUSPENDED_BY_POLICY}로 되돌린다
@@ -40,4 +45,28 @@ public interface ListingStateService {
      * @param listingId 대상 매물
      */
     void releaseReservation(Long listingId);
+
+    /**
+     * 판매자 본인의 요청으로 매물을 되살린다({@code SUSPENDED_BY_POLICY → AVAILABLE}, 또는 숨김
+     * 해제 — {@code deleted_at}을 NULL로 되돌린다).
+     *
+     * <p>{@code POST /api/listings/{listingId}/reactivate}가 소유 확인을 끝낸 뒤 호출한다
+     * ({@code LIST-STATE-006}). 호출자의 트랜잭션에 합류하며, 매물 행 잠금을 잡고 아래를 차례로 본다.
+     * <ul>
+     *   <li>영구 삭제({@code permanently_deleted_at}) — 409 {@code LISTING_PERMANENTLY_DELETED}</li>
+     *   <li>되살릴 상태인가({@code SUSPENDED_BY_POLICY} 또는 숨김) — 아니면 409 {@code LISTING_NOT_SUSPENDED}</li>
+     *   <li>{@code version} 일치 — 아니면 409 {@code VERSION_CONFLICT}</li>
+     *   <li>회차 시작 전인가 — 아니면 409 {@code SESSION_ALREADY_STARTED}(listing-api.md 재활성화 5단계)</li>
+     *   <li>판매자 상태 가드({@code LIST-STATE-007}) — {@code seller_status}가 {@code ACTIVE}가 아니면
+     *       409 {@code SELLER_SUSPENDED}. 이 경로는 복귀 대신 거절한다 — 사람이 낸 요청이라 결과를 바로 돌려줄 수 있다</li>
+     * </ul>
+     *
+     * <p>2026-09-07 BE-2·BE-3 협의로 추가한 접점이다. 매물 재활성이 {@code listing.status}를 쓰는 여섯
+     * 복귀 경로 중 하나(listing-api.md §4.3)이므로 다른 다섯과 같은 소유자가 구현한다.
+     *
+     * @param listingId       대상 매물
+     * @param expectedVersion 호출자가 읽은 {@code listing.version}
+     * @throws com.getit.common.error.ApiException 위 순서의 409 중 하나
+     */
+    void reactivate(Long listingId, int expectedVersion);
 }
