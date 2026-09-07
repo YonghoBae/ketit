@@ -454,7 +454,7 @@ discountRate     = ⌊(face_value - currentUnitPrice) × 100 / face_value⌋
 
 부수 효과와 순서
 
-1. 요청 본문이 `description`(과 `version`) 외의 필드를 하나도 담지 않으면 2~4단계를 건너뛰고 5단계(`description`만 갱신, `version` 불변, 매칭 없음)로 간다. 그 외의 경우 매물 행을 잠그고 `status = 'AVAILABLE'`과 `version` 일치를 확인한다.
+1. 요청 본문이 `description`(과 `version`) 외의 필드를 하나도 담지 않으면 2~4단계를 건너뛰고 5단계(`description`만 갱신, `version` 1 증가, 매칭 없음)로 간다. 그 외의 경우 매물 행을 잠그고 `status = 'AVAILABLE'`과 `version` 일치를 확인한다.
 2. 변경을 기록하고 `version`을 1 증가시킨다.
 3. **같은 트랜잭션에서 매칭을 다시 실행한다**(`LIST-STATE-002`). 공개가격 인하는 선등록 에이전트를 즉시 깨우므로, 특정 구매자와 합의한 값으로 내리는 협상은 수정이 아니라 `price_offer`로 처리한다(`offer-chat-api.md`가 정본).
 4. 매칭이 체결되면 응답의 `status`가 `PAYMENT_PENDING` 또는 `SOLD`일 수 있다.
