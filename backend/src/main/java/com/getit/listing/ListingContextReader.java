@@ -80,7 +80,8 @@ public class ListingContextReader {
      */
     public static int minOfferedPrice(int faceValue) {
         // ceil(faceValue × 0.1 / 1000) × 1000 == ceil(faceValue / 10000) × 1000. 정수 나눗셈으로 부동소수점을 피한다.
-        return (int) ((faceValue + 9_999) / 10_000) * 1_000;
+        // 덧셈 전에 long으로 올려 Integer.MAX_VALUE 근처에서 넘치지 않게 한다. 결과는 최대 214,748,000이라 int에 든다.
+        return (int) (((long) faceValue + 9_999L) / 10_000L * 1_000L);
     }
 
     public record SessionContext(Long performanceId, Instant startsAt) {
