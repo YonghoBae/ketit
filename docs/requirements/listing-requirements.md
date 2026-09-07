@@ -6,7 +6,7 @@
 
 ## 1. 목적과 범위
 
-판매자가 티켓 매물을 등록·수정·삭제하는 절차, 지정석·스탠딩 좌석 모델과 연석 보증, 정가 상한 규칙, 더치옥션 가격 계산과 하락 틱, 그리고 `listing` 행이 거치는 상태 전이 중 이 문서가 소유하는 부분을 정의한다.
+판매자가 티켓 매물을 등록·수정·삭제하는 절차, 지정석·스탠딩 좌석 모델과 연석 보증, 정가 상한 규칙, 더치옥션 가격 계산·하락 틱·홈 노출, 그리고 `listing` 행이 거치는 상태 전이 중 이 문서가 소유하는 부분을 정의한다.
 
 이 문서는 **매물이라는 데이터가 어떻게 만들어지고 어떤 값을 가지며 언제 거래 가능해지는가**만 다룬다. 그 매물을 누가 사가는가는 다루지 않는다.
 
@@ -56,6 +56,7 @@
 | LIST-DUTCH-005 | The 70-second window deliberately overlaps the 60-second period, and no last-run timestamp or event queue is stored. |
 | LIST-DUTCH-006 | Drops that occurred while the server was down are picked up by the recovery scan instead of a catch-up replay. |
 | LIST-DUTCH-007 | Dutch parameters and listing type cannot be edited after the auction has started. |
+| LIST-DUTCH-008 | The public home Dutch feed returns up to the requested limit of active sellable Dutch listings, ordered by current unit price, seller rating, and listing ID, with one server pricing timestamp for the whole response. |
 | LIST-STATE-001 | A successful registration persists the listing as AVAILABLE and triggers matching. |
 | LIST-STATE-002 | A seller may edit a listing only while it is AVAILABLE and a successful edit re-triggers matching, except a description-only edit is allowed in any state and never re-triggers matching; listing type may convert NORMAL to DUTCH but never back, and seat type may convert either direction. |
 | LIST-STATE-003 | A seller may hide a listing only while it is AVAILABLE, and hiding sets listing.deleted_at instead of moving listing.status. |
@@ -228,6 +229,14 @@ void tick() {
 - **LIST-DUTCH-007** 옥션이 시작된 뒤에는 시작가·최저가·하락폭·하락간격·시작시각과 매물유형을 수정할 수 없다.
   - 진행 중인 옥션의 계수를 바꾸면 이미 표시된 가격 곡선이 소급해 달라지고, 수식이 곧 이력이라는 전제가 깨진다. 조건을 바꾸려면 매물을 삭제하고 다시 등록한다.
 
+### 7.2 홈 DUTCH 노출
+
+- **LIST-DUTCH-008** 공개 홈 피드는 `GET /api/home/dutch-listings`로 조회하며, 요청한 `limit` 안에서 판매 가능한 활성 더치 매물을 반환한다.
+  - 적격 조건은 `listing.type = DUTCH`, `listing.status = AVAILABLE`, `listing.deleted_at IS NULL`, `listing.permanently_deleted_at IS NULL`, `listing_dutch.started_at <= pricedAt < performance_session.starts_at`이다. 따라서 `SOLD`·`RESERVED`·`PAYMENT_PENDING`·`SUSPENDED_BY_POLICY`, 숨김·영구 삭제·시작 전 옥션·지난 회차는 제외한다. 최저가에 도달한 매물은 계속 포함한다.
+  - 판매자 제재로 거래할 수 없는 매물은 `LIST-STATE-007`에 따라 `SUSPENDED_BY_POLICY`이므로 별도 `seller_status` 조건을 중복 적용하지 않는다.
+  - 전체 적격 집합을 `currentUnitPrice ASC`, 판매자 `review_score DESC`(`NULL` 마지막), `listing.id ASC`로 정렬한 뒤 `limit`을 적용한다. 동일 공연의 서로 다른 매물은 허용하지만 같은 `listingId`는 한 번만 반환한다.
+  - 서버는 응답 전체에 같은 `pricedAt`을 사용해 현재가·다음 가격·다음 하락 시각·할인율을 계산한다. 클라이언트는 가격을 계산하거나 변경하지 않고 countdown이 0초가 되면 목록 전체를 다시 조회해 교체한다.
+
 ## 8. 상태 전이·거래방식 요구사항
 
 ### 8.1 이 문서가 소유하는 전이
@@ -329,6 +338,7 @@ void tick() {
 | AC-LIST-DUTCH-005 | 같은 하락 경계가 연속한 두 틱의 70초 창에 모두 걸리는 더치 매물 | 두 틱이 연달아 실행됨 | 매칭이 2회 호출되지만 `order`는 최대 1건, 마지막 실행 시각이나 이벤트 큐 행이 생성되지 않음 |
 | AC-LIST-DUTCH-006 | 하락 3회분 동안 서버가 중단됐던 더치 매물 | 서버 재시작 후 복구 스캔이 실행됨 | 밀린 3회 틱을 재생하지 않고 스캔이 현재 계산가로 매칭을 1회 실행 |
 | AC-LIST-DUTCH-007 | 시작된 더치 매물 | 하락폭을 5,000원으로 바꾸는 수정과 `NORMAL`로 바꾸는 수정을 각각 요청 | 두 요청 모두 409이고 `listing_dutch` 값과 `listing.type`이 변경되지 않음 |
+| AC-LIST-DUTCH-008 | 현재가가 서로 다른 활성 더치, 최저가 도달 더치, 같은 공연의 다른 매물 2건, `SOLD`·숨김·정책 정지·지난 회차 매물과 평점 `NULL` 판매자가 섞여 있음 | 공개 홈 피드를 `limit=3`으로 조회 | 제외 대상은 반환되지 않고 최저가 도달 및 같은 공연 매물은 포함되며, 전체 적격 집합에서 현재가 오름차순 → 판매자 평점 내림차순(`NULL` 마지막) → listingId 오름차순으로 고른 최대 3건과 공통 `pricedAt`이 반환되고 listingId 중복이 없음 |
 | AC-LIST-STATE-001 | 조건이 맞는 `ACTIVE` 에이전트 1건 | 매물 등록이 성공 | `listing`이 `AVAILABLE`로 저장되고 같은 트랜잭션에서 매칭이 1회 실행됨 |
 | AC-LIST-STATE-002 | `AVAILABLE` 매물과 `PAYMENT_PENDING` 매물, `AVAILABLE`인 `NORMAL` 매물 1건과 `AVAILABLE`인 `DUTCH` 매물 1건, `AVAILABLE`인 `RESERVED`(지정석) 매물 1건 | 각각 가격 인하 수정을 요청하고, `AVAILABLE` 매물에는 어긋난 `version`으로도 요청하고, `PAYMENT_PENDING` 매물에 `description`만 바꾸는 요청과 `description` + `price`를 함께 바꾸는 요청을 각각 전송하고, `NORMAL` 매물을 `DUTCH`로 전환 요청하고, `DUTCH` 매물을 `NORMAL`로 전환 요청하고, 지정석 매물을 입장번호와 함께 스탠딩으로 전환 요청 | `AVAILABLE` 정상 요청만 성공하며 매칭을 재실행하고, `PAYMENT_PENDING` 요청과 `version` 불일치 요청은 409. `PAYMENT_PENDING`의 `description` 단독 수정은 200으로 성공하고 매칭 재실행 0회, 같은 상태에서 `description` + `price` 요청은 409(예외 미적용). `NORMAL → DUTCH` 전환은 200과 함께 `price NULL`·`negotiable false`·`listing_dutch` 신규 행, `DUTCH → NORMAL` 전환은 422이고 `listing.type` 불변. 지정석 → 스탠딩 전환은 200과 함께 `floor`·`row_no`·`seat_numbers`가 `NULL`로 비워지고 `entry_no`가 채워짐 |
 | AC-LIST-STATE-003 | `AVAILABLE` 매물과 `SOLD` 매물 | 각각 판매자가 숨기기를 요청 | `AVAILABLE` 매물만 `deleted_at`이 non-null이 되고 `listing.status`는 `AVAILABLE` 그대로이며 `SUSPENDED_BY_POLICY`로 바뀌지 않음. `listing` 행과 그에 매달린 `price_offer`·`chat_room`·`chat_message`는 한 건도 삭제되지 않음. `SOLD` 요청은 409이며 주문 근거 데이터가 유지됨 |

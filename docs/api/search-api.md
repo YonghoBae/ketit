@@ -669,6 +669,14 @@ Structured Outputs로 강제하는 스키마는 아래 열다섯 키로 **고정
 
 ## 7. 추가 결정
 
+### 홈 DUTCH 목록과의 경계
+
+현행 `GET /api/search/listings`에는 거래방식 DUTCH 필터와 홈 전용 정렬이 없다. 목록의 `unitPrice`만으로 다음 가격·하락 시각·서버 기준 시각을 알 수 없으므로 #93이 첫 검색 페이지를 걸러 홈 전체 목록인 것처럼 사용하면 안 된다.
+
+홈 DUTCH 목록은 [listing-api.md의 `GET /api/home/dutch-listings`](listing-api.md#get-apihomedutch-listings)가 정본이다. 기존 검색의 아홉 필터, `PRICE_ASC` 정렬, 커서 및 응답은 변경하지 않는다. 두 조회가 같은 SQL 가격식과 동점 정렬을 재사용하더라도 `GET /api/search/listings`에 `type=DUTCH`나 홈 전용 파라미터를 추가하지 않는다. #93은 첫 검색 페이지를 DUTCH로 거르지 않고 홈 전용 endpoint를 사용한다.
+
+### 기존 추가 결정
+
 요구사항 문서가 항목만 정하고 값을 정하지 않은 것을 이 문서에서 확정한다.
 
 - **시간대 `time`의 값 집합과 경계.** `SRCH-FLT-001`은 "시간대를 별개 조건으로 AND 결합한다"까지만 정하고 구간은 정하지 않았다. `SRCH-BOT-005`의 슬롯 스키마도 `time`을 값 없이 `null`로만 예시한다. 서버 조건과 모델 프롬프트가 같은 경계를 써야 하므로, 이 문서가 세 값으로 고정한다. `MORNING`은 `TIME(starts_at) < 12:00`, `AFTERNOON`은 `12:00 <= TIME(starts_at) < 18:00`, `EVENING`은 `18:00 <= TIME(starts_at)`이다. 판정 기준 시각대는 `Asia/Seoul`이다. 이 경계는 `AC-SRCH-FLT-001`이 요구하는 결과("9월 12일 19:00 회차만 저녁")와 일치한다.
