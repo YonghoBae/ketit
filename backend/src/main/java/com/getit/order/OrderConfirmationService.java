@@ -69,10 +69,12 @@ public class OrderConfirmationService {
 
         notificationService.notify(sellerId, "ORDER_CONFIRMED", order.getId(),
                 "구매가 확정되었습니다",
-                "정산이 접수되었습니다. 공연 시작 24시간 이후에 순차적으로 입금됩니다.");
+                "정산이 접수되었습니다. 공연 시작 24시간 이후에 순차적으로 입금됩니다.",
+                "/trade/" + order.getId());
         notificationService.notify(order.getBuyerId(), "ORDER_CONFIRMED", order.getId(),
                 "구매확정이 완료되었습니다",
-                "거래가 마무리되었습니다. 이용해 주셔서 감사합니다.");
+                "거래가 마무리되었습니다. 이용해 주셔서 감사합니다.",
+                "/trade/" + order.getId());
         return settlement;
     }
 

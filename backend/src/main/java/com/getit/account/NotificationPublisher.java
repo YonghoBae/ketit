@@ -1,5 +1,6 @@
 package com.getit.account;
 
+import com.getit.common.security.CorsProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -30,14 +31,17 @@ public class NotificationPublisher implements com.getit.contract.NotificationSer
     private final NotificationRepository notificationRepository;
     private final UserRepository userRepository;
     private final SmsSender smsSender;
+    private final CorsProperties corsProperties;
 
     public NotificationPublisher(
             NotificationRepository notificationRepository,
             UserRepository userRepository,
-            SmsSender smsSender) {
+            SmsSender smsSender,
+            CorsProperties corsProperties) {
         this.notificationRepository = notificationRepository;
         this.userRepository = userRepository;
         this.smsSender = smsSender;
+        this.corsProperties = corsProperties;
     }
 
     /**
@@ -47,7 +51,8 @@ public class NotificationPublisher implements com.getit.contract.NotificationSer
      * 롤백이 알림까지 되돌린다({@code AP-NOTIFY-001}).
      */
     @Override
-    public void notify(Long userId, String type, Long refId, String title, String body) {
+    public void notify(Long userId, String type, Long refId, String title, String body,
+            String path) {
         notificationRepository.save(Notification.create(
                 userId, type, refId, clip(title, TITLE_MAX), clip(body, BODY_MAX)));
 
@@ -60,10 +65,24 @@ public class NotificationPublisher implements com.getit.contract.NotificationSer
             // 인증된 번호가 없으면 웹 알림만 남기고 발송 API를 부르지 않는다(ACC-PHONE-004).
             return;
         }
-        // ponytail: SMS에 주문 상세 URL을 넣지 않는다(AP-NOTIFY-001 하위 항목). 넣으려면
-        // (type, refId) -> 경로 표가 필요한데, refId가 주문·에이전트·매물·분쟁 id로 갈려
-        // 그 표는 호출자 16곳과 갈라진다. 계약에 링크 인자를 추가하는 쪽이 맞다.
-        sendAfterCommit(phoneNumber, title + "\n" + body);
+        sendAfterCommit(phoneNumber, smsText(title, body, path));
+    }
+
+    /**
+     * SMS 본문. 경로가 있으면 오리진을 붙여 링크 한 줄을 더한다({@code AP-NOTIFY-001}).
+     *
+     * <p><b>링크는 SMS에만 붙는다.</b> 웹 알림 본문은 호출자가 준 그대로 저장한다 — 알림함에서는
+     * 그 화면으로 가는 다른 수단이 이미 있다.
+     *
+     * <p>오리진은 새 프로퍼티를 만들지 않고 {@code getit.cors.allowed-origins}의 첫 항목을
+     * 쓴다. 그게 프론트엔드 오리진이고, 두 곳에 적으면 배포 도메인이 생길 때 한쪽만 바뀐다.
+     */
+    private String smsText(String title, String body, String path) {
+        String text = title + "\n" + body;
+        if (path == null || path.isBlank()) {
+            return text;
+        }
+        return text + "\n" + corsProperties.allowedOrigins().get(0) + path;
     }
 
     /** 커밋 이후 1회. 트랜잭션이 없으면(단위 테스트 등) 곧바로 보낸다. */

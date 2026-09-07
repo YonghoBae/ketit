@@ -116,7 +116,8 @@ public class RefundTransactions {
 
             notificationService.notify(o.getBuyerId(), "REFUND_COMPLETED", o.getId(),
                     "환불이 완료되었습니다",
-                    refund.getAmount() + "원이 결제하신 카드로 취소되었습니다.");
+                    refund.getAmount() + "원이 결제하신 카드로 취소되었습니다.",
+                    "/trade/" + o.getId());
         });
         orderRepository.flush();
     }

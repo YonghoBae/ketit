@@ -127,7 +127,8 @@ public class OrderService {
 
         notificationService.notify(order.getBuyerId(), "ORDER_TICKET_SENT", orderId,
                 "판매자가 티켓 전달을 표시했습니다",
-                "채팅에서 전달 내용을 확인해 주세요. 구매확정 시각은 바뀌지 않습니다.");
+                "채팅에서 전달 내용을 확인해 주세요. 구매확정 시각은 바뀌지 않습니다.",
+                "/trade/" + orderId);
         return OrderStateResponse.of(order, autoConfirmAt(context));
     }
 
@@ -208,7 +209,8 @@ public class OrderService {
         // 취소 사유를 그대로 인용한다. 구매자가 무슨 일이 있었는지 알아야 다음 행동을 정한다.
         notificationService.notify(order.getBuyerId(), "ORDER_SELLER_CANCELLED", orderId,
                 "판매자가 주문을 취소했습니다",
-                "사유: " + request.reason() + " 결제하신 금액은 전액 환불됩니다.");
+                "사유: " + request.reason() + " 결제하신 금액은 전액 환불됩니다.",
+                "/trade/" + orderId);
         return OrderCancelResponse.of(order, refund, penalty);
     }
 

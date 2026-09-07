@@ -154,9 +154,11 @@ public class DisputeService {
         orderRepository.flush();
 
         notificationService.notify(order.getBuyerId(), "DISPUTE_OPENED", dispute.getId(),
-                "분쟁이 접수되었습니다", "확인 후 결과를 알려 드리겠습니다.");
+                "분쟁이 접수되었습니다", "확인 후 결과를 알려 드리겠습니다.",
+                disputePath(order.getId()));
         notificationService.notify(context.sellerId(), "DISPUTE_OPENED", dispute.getId(),
-                "구매자가 분쟁을 접수했습니다", "확인이 끝날 때까지 정산이 보류됩니다.");
+                "구매자가 분쟁을 접수했습니다", "확인이 끝날 때까지 정산이 보류됩니다.",
+                disputePath(order.getId()));
 
         return DisputeResponse.of(dispute, order, stored);
     }
@@ -394,8 +396,9 @@ public class DisputeService {
                 : "거래가 확정되어 정산이 진행됩니다.";
 
         notificationService.notify(order.getBuyerId(), "DISPUTE_RESOLVED", dispute.getId(),
-                title, buyerBody);
-        notificationService.notify(sellerId, "DISPUTE_RESOLVED", dispute.getId(), title, sellerBody);
+                title, buyerBody, disputePath(order.getId()));
+        notificationService.notify(sellerId, "DISPUTE_RESOLVED", dispute.getId(), title, sellerBody,
+                disputePath(order.getId()));
     }
 
     // ---- 내부 -----------------------------------------------------------
@@ -444,4 +447,15 @@ public class DisputeService {
         }
         return sb.toString();
     }
+
+    /**
+     * 분쟁 화면 경로.
+     *
+     * <p><b>{@code dispute.id}가 아니라 주문 id를 쓴다.</b> 알림의 {@code refId}는 분쟁
+     * 식별자인데 화면 경로는 주문 아래에 있다 — 이 둘을 혼동하면 남의 주문으로 가거나 404다.
+     */
+    private static String disputePath(Long orderId) {
+        return "/trade/" + orderId + "/dispute";
+    }
+
 }
