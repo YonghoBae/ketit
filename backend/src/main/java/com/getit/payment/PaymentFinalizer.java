@@ -125,7 +125,8 @@ public class PaymentFinalizer {
         notificationService.notify(
                 payment.getBuyerId(), "PURCHASE_DONE", order.getId(),
                 "결제가 완료되었습니다",
-                "주문이 생성되었습니다. 주문 상세에서 거래방식과 금액을 확인해 주세요.");
+                "주문이 생성되었습니다. 주문 상세에서 거래방식과 금액을 확인해 주세요.",
+                "/trade/" + order.getId());
         log.info("승인 확정. payment={}, order={}, listing={}", paymentId, order.getId(), payment.getListingId());
         return order.getId();
     }
@@ -169,7 +170,8 @@ public class PaymentFinalizer {
         notificationService.notify(
                 payment.getBuyerId(), "AUTO_PURCHASE_PAYMENT_FAILED", payment.getAgentId(),
                 "자동구매 결제가 실패했습니다",
-                "결제가 승인되지 않아 자동구매가 종료되었습니다. 같은 조건으로 다시 등록할 수 있습니다.");
+                "결제가 승인되지 않아 자동구매가 종료되었습니다. 같은 조건으로 다시 등록할 수 있습니다.",
+                agentPath(payment.getAgentId()));
         return payment.getListingId();
     }
 
@@ -210,7 +212,8 @@ public class PaymentFinalizer {
         notificationService.notify(
                 payment.getBuyerId(), "PURCHASE_REVIEW_REQUIRED", payment.getListingId(),
                 "결제 결과를 확인하고 있습니다",
-                "결제 결과 확인이 끝나는 대로 안내해 드리겠습니다.");
+                "결제 결과 확인이 끝나는 대로 안내해 드리겠습니다.",
+                "/tickets/" + payment.getListingId());
     }
 
     /**
@@ -229,7 +232,8 @@ public class PaymentFinalizer {
         notificationService.notify(
                 payment.getBuyerId(), "AUTO_PURCHASE_REVIEW_REQUIRED", payment.getAgentId(),
                 "결제 결과를 확인하고 있습니다",
-                "결제 결과 확인이 끝나는 대로 안내해 드리겠습니다.");
+                "결제 결과 확인이 끝나는 대로 안내해 드리겠습니다.",
+                agentPath(payment.getAgentId()));
     }
 
     /**
@@ -273,4 +277,13 @@ public class PaymentFinalizer {
         // 배송 여부만 남긴다 — 잘못된 구체값보다 보수적인 값이 낫다.
         return payment.getShippingFee() > 0 ? "SHIPPING" : "OTHER";
     }
+
+    /**
+     * 자동구매 상세 화면 경로. <b>수동구매 결제는 에이전트가 없어 {@code null}이다</b> —
+     * 그때는 SMS에 링크를 넣지 않는다({@code AP-NOTIFY-001}).
+     */
+    private static String agentPath(Long agentId) {
+        return agentId == null ? null : "/reverse/" + agentId;
+    }
+
 }

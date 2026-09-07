@@ -116,7 +116,7 @@ public class ContractStubConfig {
     @Bean
     @ConditionalOnMissingBean(NotificationService.class)
     public NotificationService notificationServiceStub() {
-        return (userId, type, refId, title, body) -> log.warn(
+        return (userId, type, refId, title, body, path) -> log.warn(
                 "NotificationService가 아직 없어 알림을 버린다(BE-1). user={}, type={}, ref={}",
                 userId, type, refId);
     }

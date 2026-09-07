@@ -78,7 +78,7 @@ class NotificationPublishTest {
     void savesInTransactionAndSendsSmsAfterCommit() {
         tx.executeWithoutResult(status -> {
             notifications.notify(VERIFIED, "PURCHASE_DONE", 9107L,
-                    "결제가 완료되었습니다", "주문 상세에서 확인해 주세요.");
+                    "결제가 완료되었습니다", "주문 상세에서 확인해 주세요.", "/trade/9107");
             // 커밋 전에는 한 통도 나가지 않는다 — 롤백되면 없던 일이어야 하기 때문이다.
             verifyNoInteractions(smsSender);
         });
@@ -88,10 +88,37 @@ class NotificationPublishTest {
     }
 
     @Test
+    @DisplayName("SMS에 로그인 사용자만 볼 수 있는 상세 화면 링크가 붙는다 (AP-NOTIFY-001)")
+    void smsCarriesDetailLink() {
+        tx.executeWithoutResult(status ->
+                notifications.notify(VERIFIED, "PURCHASE_DONE", 9107L,
+                        "결제가 완료되었습니다", "주문 상세에서 확인해 주세요.", "/trade/9107"));
+
+        org.mockito.ArgumentCaptor<String> text = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(smsSender).send(eq(PHONE), text.capture());
+        assertThat(text.getValue()).contains("http://localhost:5173/trade/9107");
+
+        // 링크는 SMS에만 붙는다. 웹 알림 본문은 그대로다.
+        assertThat(bodyOf(VERIFIED)).isEqualTo("주문 상세에서 확인해 주세요.");
+    }
+
+    @Test
+    @DisplayName("경로가 없으면 링크 없이 보낸다 — 빈 URL을 만들지 않는다")
+    void nullPathSendsNoLink() {
+        tx.executeWithoutResult(status ->
+                notifications.notify(VERIFIED, "AUTO_PURCHASE_PAYMENT_FAILED", null,
+                        "자동구매 결제가 실패했습니다", "다시 등록할 수 있습니다.", null));
+
+        org.mockito.ArgumentCaptor<String> text = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(smsSender).send(eq(PHONE), text.capture());
+        assertThat(text.getValue()).doesNotContain("http").doesNotContain("null");
+    }
+
+    @Test
     @DisplayName("롤백된 트랜잭션은 알림 0건이고 SMS 0회다 (AC-AP-NOTIFY-001)")
     void rollbackLeavesNothing() {
         assertThatThrownBy(() -> tx.executeWithoutResult(status -> {
-            notifications.notify(VERIFIED, "PURCHASE_DONE", 9107L, "제목", "본문");
+            notifications.notify(VERIFIED, "PURCHASE_DONE", 9107L, "제목", "본문", "/trade/9107");
             throw new IllegalStateException("결과 트랜잭션이 터졌다");
         })).isInstanceOf(IllegalStateException.class);
 
@@ -105,7 +132,7 @@ class NotificationPublishTest {
         doThrow(new RuntimeException("provider down")).when(smsSender).send(any(), any());
 
         tx.executeWithoutResult(status ->
-                notifications.notify(VERIFIED, "PURCHASE_DONE", 9107L, "제목", "본문"));
+                notifications.notify(VERIFIED, "PURCHASE_DONE", 9107L, "제목", "본문", "/trade/9107"));
 
         assertThat(notificationCountOf(VERIFIED)).isEqualTo(1);
         verify(smsSender, times(1)).send(eq(PHONE), anyString());
@@ -115,8 +142,8 @@ class NotificationPublishTest {
     @DisplayName("인증된 번호가 없으면 웹 알림만 저장하고 SMS는 0회다 (AC-ACC-PHONE-004)")
     void unverifiedNumberGetsWebNotificationOnly() {
         tx.executeWithoutResult(status -> {
-            notifications.notify(VERIFIED, "AGENT_MATCHED", 9107L, "체결", "본문");
-            notifications.notify(UNVERIFIED, "AGENT_MATCHED", 9107L, "체결", "본문");
+            notifications.notify(VERIFIED, "AGENT_MATCHED", 9107L, "체결", "본문", "/trade/9107");
+            notifications.notify(UNVERIFIED, "AGENT_MATCHED", 9107L, "체결", "본문", "/trade/9107");
         });
 
         assertThat(notificationCountOf(VERIFIED)).isEqualTo(1);
@@ -139,6 +166,11 @@ class NotificationPublishTest {
                 .param("phone", phone)
                 .param("verifiedAt", phone == null ? null : java.sql.Timestamp.from(java.time.Instant.now()))
                 .update();
+    }
+
+    private String bodyOf(long userId) {
+        return jdbcClient.sql("SELECT body FROM notification WHERE user_id = :id")
+                .param("id", userId).query(String.class).single();
     }
 
     private long notificationCountOf(long userId) {

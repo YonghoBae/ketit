@@ -88,6 +88,10 @@ class DisputeApiTest {
     @MockitoBean
     private SellerSanctionService sellerSanctionService;
 
+    /** 분쟁 알림 SMS의 링크를 들여다보려고 둔다. 실제 발송기는 이 경로와 무관하다. */
+    @MockitoBean
+    private com.getit.account.SmsSender smsSender;
+
     private String buyerToken;
     private String sellerToken;
     private String outsiderToken;
@@ -515,6 +519,28 @@ class DisputeApiTest {
         resolve(disputeId, "BUYER_WON", 1, 2)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("DISPUTE_NOT_OPEN"));
+    }
+
+    @Test
+    @DisplayName("분쟁 알림 SMS 링크는 dispute.id가 아니라 주문 id를 쓴다 (AP-NOTIFY-001)")
+    void disputeSmsLinksToOrderNotDispute() throws Exception {
+        // 인증된 번호가 있어야 SMS가 나간다(ACC-PHONE-004).
+        jdbcClient.sql("""
+                        UPDATE `user` SET phone_number = '01077778888', phone_verified_at = NOW(6)
+                         WHERE id = :id
+                        """).param("id", BUYER).update();
+
+        long disputeId = openAndGetId();
+
+        // 두 값이 달라야 이 테스트가 무언가를 판별한다.
+        assertThat(disputeId).isNotEqualTo(orderId);
+        org.mockito.ArgumentCaptor<String> text =
+                org.mockito.ArgumentCaptor.forClass(String.class);
+        org.mockito.Mockito.verify(smsSender, org.mockito.Mockito.atLeastOnce())
+                .send(org.mockito.ArgumentMatchers.eq("01077778888"), text.capture());
+        assertThat(text.getValue())
+                .contains("/trade/" + orderId + "/dispute")
+                .doesNotContain("/trade/" + disputeId + "/dispute");
     }
 
     // ---- 도우미 -----------------------------------------------------------

@@ -130,7 +130,8 @@ public class SettlementTransactions {
 
         notificationService.notify(settlement.getSellerId(), "SETTLEMENT_PAID", settlement.getOrderId(),
                 "정산이 입금되었습니다",
-                settlement.getAmount() + "원이 등록하신 계좌로 입금되었습니다.");
+                settlement.getAmount() + "원이 등록하신 계좌로 입금되었습니다.",
+                "/trade/" + settlement.getOrderId());
     }
 
     /**

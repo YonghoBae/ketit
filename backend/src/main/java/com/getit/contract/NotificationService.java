@@ -27,6 +27,7 @@ public interface NotificationService {
      * @param refId  관련 리소스 PK. 주로 {@code order.id} 또는 {@code agent.id}. 없으면 {@code null}
      * @param title  제목
      * @param body   본문
+     * @param path   SMS에 실을 상세 화면 경로(예 {@code /trade/9107}). 없으면 {@code null}
      */
-    void notify(Long userId, String type, Long refId, String title, String body);
+    void notify(Long userId, String type, Long refId, String title, String body, String path);
 }

@@ -47,7 +47,8 @@ public class AgentExpiryService {
         agentRepository.findById(agentId).ifPresent(agent -> notificationService.notify(
                 agent.getUserId(), "AUTO_PURCHASE_EXPIRED", agentId,
                 "자동구매가 만료되었습니다",
-                "설정한 시간 안에 조건에 맞는 매물을 찾지 못했습니다. 같은 조건으로 다시 등록할 수 있습니다."));
+                "설정한 시간 안에 조건에 맞는 매물을 찾지 못했습니다. 같은 조건으로 다시 등록할 수 있습니다.",
+                "/reverse/" + agentId));
         return true;
     }
 }
