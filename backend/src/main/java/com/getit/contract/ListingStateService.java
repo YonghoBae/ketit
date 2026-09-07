@@ -41,8 +41,27 @@ public interface ListingStateService {
      */
     void releaseReservation(Long listingId);
 
-    /** LIST-STATE-006·007: 본인 확인 후 호출. 회차·판매자 가드를 확인하고 재활성한다. 호출자 TX에 합류한다. */
-    default void reactivate(Long listingId, int expectedVersion) {
-        throw new UnsupportedOperationException("매물 재활성 상태 전이 구현이 필요합니다.");
-    }
+    /**
+     * 판매자 본인의 요청으로 매물을 되살린다({@code SUSPENDED_BY_POLICY → AVAILABLE}, 또는 숨김
+     * 해제 — {@code deleted_at}을 NULL로 되돌린다).
+     *
+     * <p>{@code POST /api/listings/{listingId}/reactivate}가 소유 확인을 끝낸 뒤 호출한다
+     * ({@code LIST-STATE-006}). 호출자의 트랜잭션에 합류하며, 매물 행 잠금을 잡고 아래를 차례로 본다.
+     * <ul>
+     *   <li>영구 삭제({@code permanently_deleted_at}) — 409 {@code LISTING_PERMANENTLY_DELETED}</li>
+     *   <li>되살릴 상태인가({@code SUSPENDED_BY_POLICY} 또는 숨김) — 아니면 409 {@code LISTING_NOT_SUSPENDED}</li>
+     *   <li>{@code version} 일치 — 아니면 409 {@code VERSION_CONFLICT}</li>
+     *   <li>회차 시작 전인가 — 아니면 409 {@code SESSION_ALREADY_STARTED}(listing-api.md 재활성화 5단계)</li>
+     *   <li>판매자 상태 가드({@code LIST-STATE-007}) — {@code seller_status}가 {@code ACTIVE}가 아니면
+     *       409 {@code SELLER_SUSPENDED}. 이 경로는 복귀 대신 거절한다 — 사람이 낸 요청이라 결과를 바로 돌려줄 수 있다</li>
+     * </ul>
+     *
+     * <p>2026-09-07 BE-2·BE-3 협의로 추가한 접점이다. 매물 재활성이 {@code listing.status}를 쓰는 여섯
+     * 복귀 경로 중 하나(listing-api.md §4.3)이므로 다른 다섯과 같은 소유자가 구현한다.
+     *
+     * @param listingId       대상 매물
+     * @param expectedVersion 호출자가 읽은 {@code listing.version}
+     * @throws com.getit.common.error.ApiException 위 순서의 409 중 하나
+     */
+    void reactivate(Long listingId, int expectedVersion);
 }

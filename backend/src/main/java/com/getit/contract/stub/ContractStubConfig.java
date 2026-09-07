@@ -49,6 +49,11 @@ public class ContractStubConfig {
             public void releaseReservation(Long listingId) {
                 throw notImplemented("ListingStateService.releaseReservation", "BE-2");
             }
+
+            @Override
+            public void reactivate(Long listingId, int expectedVersion) {
+                throw notImplemented("ListingStateService.reactivate", "BE-2");
+            }
         };
     }
 
