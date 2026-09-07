@@ -3,6 +3,7 @@ package com.getit.matching;
 import com.getit.agent.Agent;
 import com.getit.agent.AgentRepository;
 import com.getit.agent.AgentStatus;
+import com.getit.contract.ListingUnavailableEvent;
 import com.getit.payment.Payment;
 import com.getit.payment.PaymentRepository;
 import com.getit.payment.ProviderOrderIds;
@@ -11,6 +12,7 @@ import java.util.List;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -41,15 +43,18 @@ public class MatchClaimService {
     private final MatchingRepository matchingRepository;
     private final AgentRepository agentRepository;
     private final PaymentRepository paymentRepository;
+    private final ApplicationEventPublisher events;
 
     public MatchClaimService(
             MatchingRepository matchingRepository,
             AgentRepository agentRepository,
-            PaymentRepository paymentRepository) {
+            PaymentRepository paymentRepository,
+            ApplicationEventPublisher events) {
 
         this.matchingRepository = matchingRepository;
         this.agentRepository = agentRepository;
         this.paymentRepository = paymentRepository;
+        this.events = events;
     }
 
     /**
@@ -141,6 +146,8 @@ public class MatchClaimService {
             log.warn("잠금을 보유한 채 매물 전이가 0행이었다. listing={}, agent={}", listing.id(), agent.getId());
             return Optional.empty();
         }
+        // 매물이 AVAILABLE을 벗어났다. 남은 가격제안은 같은 트랜잭션에서 거절된다(OFFER-OFFER-013).
+        events.publishEvent(new ListingUnavailableEvent(listing.id()));
 
         String deliveryMethod = MatchRules.chooseDeliveryMethod(agent, listing);
         Payment payment = paymentRepository.saveAndFlush(Payment.forAgent(

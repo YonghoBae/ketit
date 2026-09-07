@@ -7,8 +7,10 @@ import com.getit.matching.MatchingRepository;
 import com.getit.payment.Payment;
 import com.getit.payment.PaymentRepository;
 
+import com.getit.contract.ListingUnavailableEvent;
 import com.getit.contract.PriceOfferService;
 import java.time.Instant;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,17 +38,20 @@ public class PurchaseClaimService {
     private final PaymentRepository paymentRepository;
     private final PriceOfferService priceOfferService;
     private final JdbcClient jdbcClient;
+    private final ApplicationEventPublisher events;
 
     public PurchaseClaimService(
             MatchingRepository matchingRepository,
             PaymentRepository paymentRepository,
             PriceOfferService priceOfferService,
-            JdbcClient jdbcClient) {
+            JdbcClient jdbcClient,
+            ApplicationEventPublisher events) {
 
         this.matchingRepository = matchingRepository;
         this.paymentRepository = paymentRepository;
         this.priceOfferService = priceOfferService;
         this.jdbcClient = jdbcClient;
+        this.events = events;
     }
 
     /**
@@ -124,6 +129,10 @@ public class PurchaseClaimService {
         if (matchingRepository.transitionListing(listing.id(), fromStatus, "PAYMENT_PENDING") == 0) {
             // 잠금을 쥐고 있으므로 정상 경로에서는 일어나지 않는다. 일어났다면 경쟁에 진 것이다.
             throw PurchaseErrors.listingNotAvailable();
+        }
+        if ("AVAILABLE".equals(fromStatus)) {
+            // 수동구매가 매물을 AVAILABLE에서 빼냈다. 남은 가격제안은 같은 트랜잭션에서 거절된다(OFFER-OFFER-013).
+            events.publishEvent(new ListingUnavailableEvent(listing.id()));
         }
 
         Payment payment = paymentRepository.saveAndFlush(Payment.forHuman(

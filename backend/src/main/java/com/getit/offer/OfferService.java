@@ -1,0 +1,321 @@
+package com.getit.offer;
+
+import com.getit.common.error.ApiException;
+import com.getit.common.error.ErrorCode;
+import com.getit.common.error.FieldErrorItem;
+import com.getit.contract.ListingStateService;
+import com.getit.contract.PriceOfferService;
+import com.getit.listing.ListingContextReader;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
+
+/**
+ * 가격제안. 정본은 offer-chat-api.md §4와 OFFER-OFFER-001~013·OFFER-RESV-001~007이다.
+ *
+ * <p>{@code price_offer}의 쓰기 소유자다. {@code listing}은 행 잠금과 읽기만 하고 상태 쓰기는
+ * {@link ListingStateService}(BE-2)에 위임한다 — {@code listing.status}를 쓰는 곳이 두 곳이면 전이 규칙이
+ * 두 벌이 된다. 제안은 {@code listing.price}를 바꾸지 않고 수락은 매칭을 돌리지 않는다(OFFER-OFFER-001).
+ *
+ * <p>{@link PriceOfferService}(BE-2 접점)는 {@link PriceOfferContract}가 이 클래스의 {@link #requirePayable}·
+ * {@link #markPaid}로 위임한다. 접점 빈을 따로 둔 이유는 테스트다 — BE-2 테스트가 접점을 모의해도 이 서비스와
+ * 컨트롤러가 그 모의 빈으로 바뀌지 않아야 한다.
+ */
+@Service
+public class OfferService {
+    static final Duration RESERVATION = Duration.ofMinutes(10);
+    static final int MAX_OFFERS_PER_LISTING = 3;
+    private static final Set<String> ROLES = Set.of("BUYER", "SELLER");
+    private static final Set<String> LIST_KEYS = Set.of("role", "listingId", "status", "cursor", "limit");
+
+    private final OfferRepository offers;
+    private final ListingStateService states;
+    private final OfferEventPublisher events;
+    private final OfferCursorCodec cursors;
+
+    OfferService(OfferRepository offers, ListingStateService states, OfferEventPublisher events, OfferCursorCodec cursors) {
+        this.offers = offers;
+        this.states = states;
+        this.events = events;
+        this.cursors = cursors;
+    }
+
+    // ---- POST /api/price-offers ------------------------------------------------------------
+
+    @Transactional
+    public OfferResponses.Offer create(long buyerId, JsonNode body, Instant now) {
+        CreateRequest request = CreateRequest.parse(body);
+        // 같은 매물의 3회 한도·동시 PENDING 검사를 직렬화하기 위해 잠근다. 매물 자체는 바꾸지 않는다.
+        OfferRepository.Listing listing = offers.lockListing(request.listingId()).orElseThrow(OfferErrors::listingNotFound);
+        if (listing.sellerId() == buyerId || !"NORMAL".equals(listing.type()) || !listing.negotiable()) {
+            throw OfferErrors.conflict("OFFER_NOT_ALLOWED");
+        }
+        if (!"AVAILABLE".equals(listing.status()) || listing.deleted()) {
+            throw OfferErrors.conflict("LISTING_NOT_AVAILABLE");
+        }
+        if (offers.count(listing.id(), buyerId) >= MAX_OFFERS_PER_LISTING) {
+            throw OfferErrors.conflict("OFFER_LIMIT_EXCEEDED");
+        }
+        if (offers.hasPending(listing.id(), buyerId)) {
+            throw OfferErrors.conflict("OFFER_ALREADY_PENDING");
+        }
+        validatePrice(request.offeredPrice(), listing);
+        long id = offers.create(listing.id(), buyerId, request.offeredPrice(), now);
+        OfferRepository.Row row = offers.find(id).orElseThrow();
+        events.afterCommit(row.listingId(), row.id(), "CREATED", row.price(), OfferStatus.PENDING, null, now);
+        return row.response();
+    }
+
+    /** §4.2 — 세 조건을 모두 검사해 위반 코드를 전부 싣는다. 탈락한 요청은 행을 만들지 않으므로 한도를 소모하지 않는다. */
+    private static void validatePrice(int offeredPrice, OfferRepository.Listing listing) {
+        List<FieldErrorItem> errors = new ArrayList<>();
+        if (offeredPrice < ListingContextReader.minOfferedPrice(listing.faceValue())) {
+            errors.add(new FieldErrorItem("offeredPrice", "OFFER_BELOW_MINIMUM", "정가의 10% 이상이어야 합니다."));
+        }
+        if (offeredPrice >= listing.price()) {
+            errors.add(new FieldErrorItem("offeredPrice", "OFFER_NOT_BELOW_PUBLIC_PRICE", "현재 판매가보다 낮아야 합니다."));
+        }
+        if (offeredPrice % 1000 != 0) {
+            errors.add(new FieldErrorItem("offeredPrice", "OFFER_NOT_MULTIPLE_OF_1000", "1,000원 단위로 입력해 주세요."));
+        }
+        if (!errors.isEmpty()) {
+            throw ApiException.validation(errors);
+        }
+    }
+
+    // ---- GET /api/price-offers -------------------------------------------------------------
+
+    @Transactional(readOnly = true)
+    public OfferResponses.Page list(long userId, Map<String, String> params) {
+        if (params.keySet().stream().anyMatch(k -> !LIST_KEYS.contains(k))) {
+            throw OfferErrors.malformed();
+        }
+        String role = params.get("role");
+        if (role == null) {
+            throw OfferErrors.malformed();
+        }
+        if (!ROLES.contains(role)) {
+            throw OfferErrors.invalid("role", "BUYER 또는 SELLER여야 합니다.");
+        }
+        Long listingId = null;
+        if (params.get("listingId") != null) {
+            listingId = positiveLong(params.get("listingId"), "listingId");
+            OfferRepository.Listing listing = offers.listing(listingId).orElseThrow(OfferErrors::listingNotFound);
+            if ("SELLER".equals(role) && listing.sellerId() != userId) {
+                throw OfferErrors.listingForbidden();
+            }
+        }
+        List<String> statuses = params.get("status") == null ? List.of()
+                : Arrays.stream(params.get("status").split(",", -1)).distinct().toList();
+        for (String status : statuses) {
+            if (Arrays.stream(OfferStatus.values()).noneMatch(s -> s.name().equals(status))) {
+                throw OfferErrors.invalid("status", "정의되지 않은 상태입니다.");
+            }
+        }
+        int limit = limit(params.get("limit"));
+        String scope = "list:" + userId + ":" + role + ":" + listingId + ":" + String.join(",", statuses);
+        List<OfferRepository.Row> rows = offers.list(userId, role, listingId, statuses, cursors.decode(params.get("cursor"), scope), limit + 1);
+        boolean hasNext = rows.size() > limit;
+        List<OfferRepository.Row> visible = rows.subList(0, Math.min(rows.size(), limit));
+        String next = null;
+        if (hasNext) {
+            OfferRepository.Row last = visible.getLast();
+            next = cursors.encode(scope, new OfferCursorCodec.Position(last.price(), last.createdAt(), last.id()));
+        }
+        return new OfferResponses.Page(visible.stream().map(OfferRepository.Row::response).toList(), next, hasNext);
+    }
+
+    // ---- accept / reject / withdraw --------------------------------------------------------
+
+    @Transactional
+    public OfferResponses.Accepted accept(long sellerId, long priceOfferId, JsonNode body, Instant now) {
+        int version = AcceptRequest.parse(body);
+        OfferRepository.Listing listing = offers.lockListingForOffer(priceOfferId).orElseThrow(OfferErrors::notFound);
+        OfferRepository.Row row = offers.find(priceOfferId).orElseThrow(OfferErrors::notFound);
+        if (listing.sellerId() != sellerId) {
+            throw OfferErrors.forbidden();
+        }
+        if (row.status() != OfferStatus.PENDING) {
+            throw OfferErrors.notTransitionable();
+        }
+        if (!"AVAILABLE".equals(listing.status()) || listing.deleted()) {
+            throw OfferErrors.conflict("LISTING_NOT_AVAILABLE");
+        }
+        if (listing.version() != version) {
+            throw ApiException.of(ErrorCode.VERSION_CONFLICT);
+        }
+        Instant expires = now.plus(RESERVATION);
+        if (offers.transition(priceOfferId, OfferStatus.PENDING, OfferStatus.ACCEPTED, expires, now) == 0) {
+            throw OfferErrors.notTransitionable();
+        }
+        // 매물 전이는 거래 영역 소유다. 같은 트랜잭션·같은 행 잠금 안에서 실행된다(OFFER-RESV-001·005).
+        states.reserveForOffer(listing.id(), row.buyerId(), expires, version);
+        List<Long> rejected = new ArrayList<>();
+        for (OfferRepository.Row other : offers.byStatus(listing.id(), OfferStatus.PENDING)) {
+            if (offers.transition(other.id(), OfferStatus.PENDING, OfferStatus.REJECTED, null, now) == 1) {
+                rejected.add(other.id());
+                events.afterCommit(listing.id(), other.id(), "REJECTED", other.price(), OfferStatus.REJECTED, null, now);
+            }
+        }
+        events.afterCommit(listing.id(), priceOfferId, "ACCEPTED", row.price(), OfferStatus.ACCEPTED, expires, now);
+        OfferRepository.Listing reserved = offers.listing(listing.id()).orElseThrow();
+        return new OfferResponses.Accepted(priceOfferId, listing.id(), row.buyerId(), row.price(), OfferStatus.ACCEPTED,
+                OfferResponses.seoul(expires), reserved.status(), OfferResponses.seoul(reserved.reservedUntil()),
+                rejected, reserved.version(), OfferResponses.seoul(now));
+    }
+
+    @Transactional
+    public OfferResponses.Rejected reject(long sellerId, long priceOfferId, Instant now) {
+        OfferRepository.Listing listing = offers.lockListingForOffer(priceOfferId).orElseThrow(OfferErrors::notFound);
+        OfferRepository.Row row = offers.find(priceOfferId).orElseThrow(OfferErrors::notFound);
+        if (listing.sellerId() != sellerId) {
+            throw OfferErrors.forbidden();
+        }
+        if (offers.transition(priceOfferId, OfferStatus.PENDING, OfferStatus.REJECTED, null, now) == 0) {
+            throw OfferErrors.notTransitionable();
+        }
+        events.afterCommit(listing.id(), priceOfferId, "REJECTED", row.price(), OfferStatus.REJECTED, null, now);
+        return new OfferResponses.Rejected(priceOfferId, listing.id(), row.buyerId(), row.price(), OfferStatus.REJECTED,
+                null, OfferResponses.seoul(now));
+    }
+
+    /** 철회는 예약을 풀지 않는다 — {@code ACCEPTED}는 여기서 409이고 예약을 푸는 경로는 만료 하나다(OFFER-RESV-003). */
+    @Transactional
+    public OfferResponses.Withdrawn withdraw(long buyerId, long priceOfferId, Instant now) {
+        OfferRepository.Listing listing = offers.lockListingForOffer(priceOfferId).orElseThrow(OfferErrors::notFound);
+        OfferRepository.Row row = offers.find(priceOfferId).orElseThrow(OfferErrors::notFound);
+        if (row.buyerId() != buyerId) {
+            throw OfferErrors.forbidden();
+        }
+        if (offers.transition(priceOfferId, OfferStatus.PENDING, OfferStatus.WITHDRAWN, null, now) == 0) {
+            throw OfferErrors.notTransitionable();
+        }
+        events.afterCommit(listing.id(), priceOfferId, "WITHDRAWN", row.price(), OfferStatus.WITHDRAWN, null, now);
+        int remaining = ListingContextReader.remainingOffers(offers.count(listing.id(), buyerId));
+        return new OfferResponses.Withdrawn(priceOfferId, listing.id(), row.price(), OfferStatus.WITHDRAWN, null,
+                remaining, OfferResponses.seoul(now));
+    }
+
+    /** OFFER-OFFER-013 — 발행자의 트랜잭션에 합류해 같은 트랜잭션에서 거절한다. */
+    @Transactional
+    public void rejectPendingForListing(long listingId, Instant now) {
+        for (OfferRepository.Row row : offers.byStatus(listingId, OfferStatus.PENDING)) {
+            if (offers.transition(row.id(), OfferStatus.PENDING, OfferStatus.REJECTED, null, now) == 1) {
+                events.afterCommit(listingId, row.id(), "REJECTED", row.price(), OfferStatus.REJECTED, null, now);
+            }
+        }
+    }
+
+    // ---- PriceOfferService (BE-2 접점) --------------------------------------------------------
+
+    /**
+     * 호출자(제안가 결제)의 트랜잭션 안이다. <b>매물 행을 먼저 잠근 뒤</b> 제안을 읽는다(OFFER-RESV-005) —
+     * 잠금 없이 읽으면 만료 스케줄러가 같은 순간 제안을 {@code EXPIRED}로 바꾸는 사이에 낡은 {@code ACCEPTED}를 본다.
+     * 호출자가 이어서 잡는 매물 잠금은 같은 트랜잭션의 같은 행이라 다시 기다리지 않는다.
+     */
+    public PriceOfferService.PayableOffer requirePayable(Long priceOfferId, Long buyerId) {
+        offers.lockListingForOffer(priceOfferId).orElseThrow(OfferErrors::notFound);
+        OfferRepository.Row row = offers.find(priceOfferId).orElseThrow(OfferErrors::notFound);
+        if (row.buyerId() != buyerId) {
+            throw OfferErrors.payerForbidden();
+        }
+        if (row.status() != OfferStatus.ACCEPTED) {
+            throw OfferErrors.notPayable();
+        }
+        if (row.expiresAt() == null || !row.expiresAt().isAfter(Instant.now())) {
+            throw OfferErrors.reservationExpired();
+        }
+        return new PriceOfferService.PayableOffer(row.id(), row.listingId(), row.buyerId(), row.price());
+    }
+
+    /** 호출자의 주문 생성 트랜잭션 안이다. 대사로 늦게 확정된 결제도 여기 오므로 {@code expires_at}은 보지 않는다(OFFER-RESV-007). */
+    public void markPaid(Long priceOfferId) {
+        Instant now = Instant.now();
+        OfferRepository.Row row = offers.find(priceOfferId).orElseThrow(OfferErrors::notFound);
+        if (offers.transition(priceOfferId, OfferStatus.ACCEPTED, OfferStatus.PAID, row.expiresAt(), now) == 0) {
+            throw OfferErrors.notTransitionable();
+        }
+        events.afterCommit(row.listingId(), priceOfferId, "PAID", row.price(), OfferStatus.PAID, null, now);
+    }
+
+    // ---- 요청 해석 -----------------------------------------------------------------------------
+
+    /** 스키마 밖 필드(최저 제안가 등)는 400, 값 오류는 422다. Coercion 없이 타입을 본다. */
+    record CreateRequest(long listingId, int offeredPrice) {
+        static CreateRequest parse(JsonNode body) {
+            requireObjectWithOnly(body, Set.of("listingId", "offeredPrice"));
+            JsonNode listingId = body.path("listingId");
+            JsonNode price = body.path("offeredPrice");
+            if (listingId.isMissingNode() || listingId.isNull()) {
+                throw OfferErrors.invalid("listingId", "매물을 지정해 주세요.");
+            }
+            if (!listingId.isIntegralNumber() || !listingId.canConvertToLong() || listingId.asLong() < 1) {
+                throw OfferErrors.invalid("listingId", "매물 식별자가 올바르지 않습니다.");
+            }
+            if (price.isMissingNode() || price.isNull()) {
+                throw OfferErrors.invalid("offeredPrice", "제안 금액을 입력해 주세요.");
+            }
+            if (!price.isIntegralNumber() || !price.canConvertToInt() || price.asInt() < 1) {
+                throw OfferErrors.invalid("offeredPrice", "제안 금액이 올바르지 않습니다.");
+            }
+            return new CreateRequest(listingId.asLong(), price.asInt());
+        }
+    }
+
+    /** {@code listingVersion} 누락은 400(§4 accept 오류표), 0 이상 정수가 아니면 422다. */
+    static final class AcceptRequest {
+        private AcceptRequest() { }
+
+        static int parse(JsonNode body) {
+            requireObjectWithOnly(body, Set.of("listingVersion"));
+            JsonNode version = body.path("listingVersion");
+            if (version.isMissingNode()) {
+                throw OfferErrors.malformed();
+            }
+            if (!version.isIntegralNumber() || !version.canConvertToInt() || version.asInt() < 0) {
+                throw OfferErrors.invalid("listingVersion", "0 이상의 정수여야 합니다.");
+            }
+            return version.asInt();
+        }
+    }
+
+    private static void requireObjectWithOnly(JsonNode body, Set<String> keys) {
+        if (body == null || !body.isObject() || body.properties().stream().anyMatch(e -> !keys.contains(e.getKey()))) {
+            throw OfferErrors.malformed();
+        }
+    }
+
+    private static long positiveLong(String raw, String field) {
+        try {
+            long value = Long.parseLong(raw);
+            if (value < 1) {
+                throw OfferErrors.invalid(field, "1 이상이어야 합니다.");
+            }
+            return value;
+        } catch (NumberFormatException e) {
+            throw OfferErrors.invalid(field, "정수여야 합니다.");
+        }
+    }
+
+    private static int limit(String raw) {
+        if (raw == null) {
+            return 20;
+        }
+        try {
+            int value = Integer.parseInt(raw);
+            if (value < 1 || value > 100) {
+                throw OfferErrors.invalid("limit", "1 이상 100 이하여야 합니다.");
+            }
+            return value;
+        } catch (NumberFormatException e) {
+            throw OfferErrors.invalid("limit", "정수여야 합니다.");
+        }
+    }
+}
