@@ -96,6 +96,10 @@ class LinkedAccountApiTest {
                 WHERE user_id IN (SELECT id FROM `user` WHERE email LIKE :domain)
                 """).param("domain", "%" + DOMAIN).update();
         jdbcClient.sql("""
+                DELETE FROM notification
+                WHERE user_id IN (SELECT id FROM `user` WHERE email LIKE :domain)
+                """).param("domain", "%" + DOMAIN).update();
+        jdbcClient.sql("""
                 DELETE FROM idempotency_record
                 WHERE owner_user_id IN (SELECT id FROM `user` WHERE email LIKE :domain)
                 """).param("domain", "%" + DOMAIN).update();
@@ -188,6 +192,8 @@ class LinkedAccountApiTest {
 
         assertThat(verifiedAtOf(id)).isNotNull();
         assertThat(operationStatus(id, "ACCOUNT_AUTH_CHECK")).isEqualTo("SUCCEEDED");
+        // 알림은 확정 트랜잭션 안에서 저장한다(trade-api.md §2 부수효과 3).
+        assertThat(notificationCountOf(SELLER, "LINKED_ACCOUNT_VERIFIED")).isEqualTo(1);
     }
 
     @Test
@@ -400,6 +406,12 @@ class LinkedAccountApiTest {
         return jdbcClient.sql(
                         "SELECT COUNT(*) FROM linked_account WHERE user_id = :id AND verified_at IS NOT NULL")
                 .param("id", userId).query(Long.class).single();
+    }
+
+    private long notificationCountOf(long userId, String type) {
+        return jdbcClient.sql(
+                        "SELECT COUNT(*) FROM notification WHERE user_id = :id AND type = :type")
+                .param("id", userId).param("type", type).query(Long.class).single();
     }
 
     private boolean rowExists(long id) {
