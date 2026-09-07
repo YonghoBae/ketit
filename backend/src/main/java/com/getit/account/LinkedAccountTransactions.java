@@ -3,6 +3,7 @@ package com.getit.account;
 import com.getit.account.dto.LinkAccountRequest;
 import com.getit.account.dto.LinkedAccountResponse;
 import com.getit.contract.AccountAuthGateway.AccountHolder;
+import com.getit.contract.NotificationService;
 import com.getit.contract.ProviderOutcome;
 import com.getit.finance.FinancialOperation;
 import com.getit.finance.FinancialOperationRepository;
@@ -29,14 +30,17 @@ public class LinkedAccountTransactions {
     private final LinkedAccountRepository linkedAccountRepository;
     private final FinancialOperationRepository operationRepository;
     private final UserRepository userRepository;
+    private final NotificationService notificationService;
 
     public LinkedAccountTransactions(
             LinkedAccountRepository linkedAccountRepository,
             FinancialOperationRepository operationRepository,
-            UserRepository userRepository) {
+            UserRepository userRepository,
+            NotificationService notificationService) {
         this.linkedAccountRepository = linkedAccountRepository;
         this.operationRepository = operationRepository;
         this.userRepository = userRepository;
+        this.notificationService = notificationService;
     }
 
     @Transactional(readOnly = true)
@@ -112,6 +116,14 @@ public class LinkedAccountTransactions {
                 .filter(previous -> !previous.getId().equals(accountId))
                 .ifPresent(LinkedAccount::unverify);
         account.verify(Instant.now());
+
+        // 알림은 이 트랜잭션 안에서 저장하고 SMS는 커밋 이후다(trade-api.md §2 부수효과 3,
+        // AP-NOTIFY-001). 구현체가 afterCommit으로 미루므로 여기서 그냥 부른다.
+        notificationService.notify(account.getUserId(), "LINKED_ACCOUNT_VERIFIED", accountId,
+                "계좌 인증이 완료되었습니다",
+                "정산 대금은 이 계좌로 입금됩니다. 마이페이지에서 확인할 수 있습니다.",
+                // 프론트에 연결계좌 전용 화면이 아직 없다(App.tsx). 마이페이지로 보낸다.
+                "/my");
         return LinkedAccountResponse.from(account);
     }
 
