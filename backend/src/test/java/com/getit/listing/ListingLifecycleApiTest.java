@@ -60,6 +60,9 @@ class ListingLifecycleApiTest {
 
     @Test void checksOwnershipVersionStateAndUnknownFields() throws Exception {
         mvc.perform(post("/api/listings/53501/hide").header("Authorization",other).contentType(MediaType.APPLICATION_JSON).content("{\"version\":0}")).andExpect(status().isForbidden());
+        // 정의되지 않은 쿼리 파라미터는 본문 필드와 같은 규칙으로 400이다(§1.2 (a)).
+        mvc.perform(action(53501,"hide",0).param("force","true")).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+        mvc.perform(action(53501,"reactivate",0).param("cursor","x")).andExpect(status().isBadRequest());
         mvc.perform(action(53501,"hide",4)).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("VERSION_CONFLICT"));
         jdbc.sql("UPDATE listing SET status='SOLD' WHERE id=53501").update();
         mvc.perform(action(53501,"hide",0)).andExpect(status().isConflict());

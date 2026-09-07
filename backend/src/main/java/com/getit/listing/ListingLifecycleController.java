@@ -3,7 +3,9 @@ package com.getit.listing;
 import com.getit.common.error.ApiException;
 import com.getit.common.error.ErrorCode;
 import com.getit.common.page.CursorPageRequest;
+import com.getit.common.web.QueryParameters;
 import com.getit.payment.PaymentOrchestrator;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.Set;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -19,7 +21,10 @@ public class ListingLifecycleController {
     public ListingLifecycleController(ListingLifecycleService service,MyListingsReader reader,PaymentOrchestrator payments) { this.service=service; this.reader=reader; this.payments=payments; }
 
     @PostMapping("/{id}/hide")
-    public ListingLifecycleService.StateResponse hide(@PathVariable Long id,@RequestBody JsonNode body) { return service.hide(id,version(body),false); }
+    public ListingLifecycleService.StateResponse hide(@PathVariable Long id,@RequestBody JsonNode body,HttpServletRequest request) {
+        QueryParameters.requireOnly(request);
+        return service.hide(id,version(body),false);
+    }
 
     @DeleteMapping("/{id}") @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@PathVariable Long id,@RequestParam MultiValueMap<String,String> params) {
@@ -29,7 +34,8 @@ public class ListingLifecycleController {
     }
 
     @PostMapping("/{id}/reactivate")
-    public ListingLifecycleService.StateResponse reactivate(@PathVariable Long id,@RequestBody JsonNode body) {
+    public ListingLifecycleService.StateResponse reactivate(@PathVariable Long id,@RequestBody JsonNode body,HttpServletRequest request) {
+        QueryParameters.requireOnly(request);
         var claim=service.reactivate(id,version(body));
         claim.paymentId().ifPresent(payments::authorize);
         return service.state(id);

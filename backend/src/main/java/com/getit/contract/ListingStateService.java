@@ -30,7 +30,12 @@ public interface ListingStateService {
     /**
      * 예약을 풀고 매물을 다시 유통시킨다({@code RESERVED → AVAILABLE}).
      *
-     * <p>가격제안 만료·철회·거절이 호출한다({@code OFFER-RESV-003}).
+     * <p>호출자는 10분 예약 만료 스케줄러 하나다({@code OFFER-RESV-003}). 철회·거절은 예약을 풀지 않는다 —
+     * {@code ACCEPTED} 제안은 철회할 수 없고({@code OFFER-OFFER-010}) 거절은 {@code PENDING}에만 걸리기 때문이다.
+     *
+     * <p><b>멱등이다.</b> 매물이 {@code RESERVED}가 아니면 아무것도 바꾸지 않고 돌아온다. 만료 스케줄러와
+     * 제안가 결제가 같은 매물 잠금을 경합해 결제가 먼저 {@code PAYMENT_PENDING}으로 바꿨으면 여기서 그만둔다
+     * ({@code OFFER-RESV-005}).
      *
      * <p><b>판매자 상태 가드가 이 안에 들어 있다.</b> {@code user.seller_status}가 {@code ACTIVE}가
      * 아니면 {@code AVAILABLE}이 아니라 {@code SUSPENDED_BY_POLICY}로 되돌린다
