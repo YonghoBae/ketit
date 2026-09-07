@@ -37,7 +37,10 @@ public class ListingLifecycleController {
 
     @GetMapping("/mine")
     public MyListingsReader.Page mine(@RequestParam MultiValueMap<String,String> params,CursorPageRequest page) {
-        if(!Set.of("status","deleted","cursor","limit").containsAll(params.keySet()) || params.values().stream().anyMatch(v->v.size()!=1)) throw ApiException.of(ErrorCode.MALFORMED_REQUEST);
+        Set<String> allowed=Set.of("status","deleted","cursor","limit");
+        boolean unknownKey=params.keySet().stream().anyMatch(k->!allowed.contains(k));
+        boolean repeatedKey=params.values().stream().anyMatch(v->v.size()!=1);
+        if(unknownKey || repeatedKey) throw ApiException.of(ErrorCode.MALFORMED_REQUEST);
         return reader.read(params.getFirst("status"),params.getFirst("deleted"),page);
     }
 
