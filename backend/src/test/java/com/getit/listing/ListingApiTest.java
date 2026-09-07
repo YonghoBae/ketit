@@ -1,0 +1,576 @@
+package com.getit.listing;
+
+import static org.hamcrest.Matchers.hasSize;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.getit.TestcontainersConfiguration;
+import com.getit.common.security.JwtTokenService;
+import com.getit.common.security.Role;
+import jakarta.persistence.EntityManager;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * {@code POST}·{@code GET}·{@code PATCH /api/listings}의 계약.
+ *
+ * <p>인수조건 {@code AC-LIST-REG-001~007}, {@code AC-LIST-SEAT-001~004},
+ * {@code AC-LIST-PRICE-001~006}, {@code AC-LIST-STATE-002}, {@code AC-LIST-DELIV-001~002},
+ * {@code AC-PERF-SESSION-003·005·007}, {@code AC-PERF-PRICE-004·005}를 덮는다.
+ *
+ * <p>실제 MySQL을 쓰는 이유는 JSON 컬럼({@code seat_numbers}·{@code entry_no}·{@code delivery})과
+ * {@code ux_session_performance_starts}의 유일성이 이 티켓의 계약 자체이기 때문이다.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import(TestcontainersConfiguration.class)
+@Transactional
+class ListingApiTest {
+
+    private static final long SELLER = 52001;
+    private static final long SELLER_NO_ACCOUNT = 52002;
+    private static final long SELLER_NO_CARD = 52003;
+    private static final long BUYER = 52004;
+
+    /** 파싱 성공 공연. 등급 정가 VIP 132,000원이 저장돼 있다. */
+    private static final long PARSED = 52001;
+    /** 파싱 실패 공연. 판매자가 등급과 정가를 직접 입력한다. */
+    private static final long UNPARSED = 52002;
+
+    @Autowired private MockMvc mvc;
+    @Autowired private JdbcClient jdbc;
+    @Autowired private JwtTokenService tokens;
+    @Autowired private ObjectMapper mapper;
+    @Autowired private EntityManager entityManager;
+
+    private String sellerToken;
+    private String buyerToken;
+
+    @BeforeEach
+    void fixtures() {
+        sellerToken = tokens.issueAccessToken(SELLER, Role.USER);
+        buyerToken = tokens.issueAccessToken(BUYER, Role.USER);
+
+        jdbc.sql("""
+                INSERT INTO `user` (id,email,password_hash,nickname,review_score,created_at,updated_at) VALUES
+                  (52001,'seller@example.test','x','판매자',4.60,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)),
+                  (52002,'noaccount@example.test','x','계좌없음',NULL,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)),
+                  (52003,'nocard@example.test','x','카드없음',NULL,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)),
+                  (52004,'buyer@example.test','x','구매자',NULL,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))
+                """).update();
+
+        // 판매자와 "카드없음"에게만 인증 계좌를 준다. 결제수단은 판매자에게만 준다.
+        jdbc.sql("""
+                INSERT INTO linked_account (user_id,bank_code,account_no,holder_name,verified_at,created_at,updated_at)
+                VALUES (52001,'088','1111111111','판매자',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)),
+                  (52003,'088','3333333333','카드없음',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))
+                """).update();
+        jdbc.sql("""
+                INSERT INTO payment_method
+                  (user_id,billing_key,issuer_code,masked_number,alias,status,created_at,updated_at)
+                VALUES (52001,'billing-52001','SHINHAN','100576******8098','신한 자동결제','ACTIVE',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))
+                """).update();
+
+        jdbc.sql("""
+                INSERT INTO performance
+                  (id,kopis_id,title,venue_name,starts_on,ends_on,seat_grade_parsed,seat_grade_prices,created_at,updated_at)
+                VALUES
+                  (52001,'LIST52A','파싱성공 공연','공연장','2026-09-01','2027-09-30',TRUE,
+                   '{"VIP":132000,"R":99000}',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)),
+                  (52002,'LIST52B','파싱실패 공연','공연장','2026-09-01','2027-09-30',FALSE,
+                   '{}',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))
+                """).update();
+    }
+
+    // ---- 등록 -------------------------------------------------------------
+
+    /** AC-LIST-REG-001·002, AC-LIST-SEAT-003, AC-PERF-PRICE-004: 지정석 연석 등록. */
+    @Test
+    void registersReservedListingAndFillsFaceValueFromCatalog() throws Exception {
+        mvc.perform(post("/api/listings")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(reservedBody(2, "[5,7]", 105000, true, 200000)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.sellerId").value(SELLER))
+                .andExpect(jsonPath("$.status").value("AVAILABLE"))
+                .andExpect(jsonPath("$.version").value(0))
+                // 파싱 성공 공연이라 요청의 200,000원은 무시하고 등급 정가를 쓴다.
+                .andExpect(jsonPath("$.faceValue").value(132000))
+                .andExpect(jsonPath("$.currentUnitPrice").value(105000))
+                // 실제 비율 20.45%를 버려 20으로 낸다.
+                .andExpect(jsonPath("$.discountRate").value(20))
+                .andExpect(jsonPath("$.seatNumbers", hasSize(2)))
+                .andExpect(jsonPath("$.entryNo").doesNotExist())
+                .andExpect(jsonPath("$.sellerAttestedAdjacent").value(true))
+                .andExpect(jsonPath("$.dutch").doesNotExist());
+    }
+
+    /** AC-LIST-REG-003, AC-LIST-SEAT-004: 스탠딩은 층·열이 NULL이고 연석 보증이 false다. */
+    @Test
+    void registersStandingListingWithoutFloorOrRow() throws Exception {
+        mvc.perform(post("/api/listings")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"performanceId":52002,"sessionStartsAt":"2027-09-12T19:30:00+09:00",
+                                 "quantity":3,"seatType":"STANDING","seatGrade":"STANDING A",
+                                 "entryNo":[11,12,13],"delivery":["ONSITE"],
+                                 "type":"NORMAL","price":50000,"faceValue":60000}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.floor").doesNotExist())
+                .andExpect(jsonPath("$.rowNo").doesNotExist())
+                .andExpect(jsonPath("$.entryNo", hasSize(3)))
+                .andExpect(jsonPath("$.sellerAttestedAdjacent").value(false))
+                // 파싱 실패 공연이라 판매자 입력값이 그대로 저장된다.
+                .andExpect(jsonPath("$.faceValue").value(60000));
+    }
+
+    /** AC-LIST-REG-004: 생략한 구역·설명은 NULL이며 대체 문자열이 들어가지 않는다. */
+    @Test
+    void omittedZoneAndDescriptionStayNull() throws Exception {
+        mvc.perform(post("/api/listings")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(reservedBody(1, "[5]", 105000, false, null)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.zone").doesNotExist())
+                .andExpect(jsonPath("$.description").doesNotExist());
+    }
+
+    /** AC-LIST-REG-006, AC-LIST-PRICE-003: 더치 등록은 price가 없고 dutch가 채워진다. */
+    @Test
+    void registersDutchListingWithoutPrice() throws Exception {
+        mvc.perform(post("/api/listings")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(dutchBody(100000, 60000, 10000, 10)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.type").value("DUTCH"))
+                .andExpect(jsonPath("$.price").doesNotExist())
+                .andExpect(jsonPath("$.negotiable").value(false))
+                .andExpect(jsonPath("$.dutch.startPrice").value(100000))
+                .andExpect(jsonPath("$.currentUnitPrice").value(100000));
+    }
+
+    /** AC-LIST-REG-007: 계좌·결제수단이 없으면 스키마 검증보다 먼저 409다. */
+    @Test
+    void rejectsRegistrationWithoutAccountOrPaymentMethod() throws Exception {
+        // 본문이 비어 있어도 409다 — 0단계가 스키마 검증보다 앞선다.
+        mvc.perform(post("/api/listings")
+                        .header("Authorization", "Bearer " + tokens.issueAccessToken(SELLER_NO_ACCOUNT, Role.USER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("LINKED_ACCOUNT_NOT_VERIFIED"));
+
+        mvc.perform(post("/api/listings")
+                        .header("Authorization", "Bearer " + tokens.issueAccessToken(SELLER_NO_CARD, Role.USER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PAYMENT_METHOD_NOT_REGISTERED"));
+    }
+
+    /** AC-LIST-DELIV-002: 배송비 필드는 어떤 이름으로 실어도 400이고 매물은 생성되지 않는다. */
+    @Test
+    void rejectsShippingFeeField() throws Exception {
+        mvc.perform(post("/api/listings")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"performanceId":52001,"sessionStartsAt":"2027-09-12T19:30:00+09:00",
+                                 "quantity":1,"seatType":"RESERVED","seatGrade":"VIP","floor":1,"rowNo":"12",
+                                 "seatNumbers":[5],"delivery":["SHIPPING"],"type":"NORMAL","price":105000,
+                                 "shippingFee":10000}
+                                """))
+                .andExpect(status().isBadRequest());
+
+        org.assertj.core.api.Assertions.assertThat(countListings()).isZero();
+    }
+
+    /** AC-PERF-SESSION-003: 같은 공연·시각이면 회차를 재사용한다. */
+    @Test
+    void reusesExistingSessionForSamePerformanceAndStart() throws Exception {
+        register(reservedBody(1, "[5]", 105000, false, null));
+        register(reservedBody(1, "[9]", 99000, false, null));
+
+        Integer sessions = jdbc.sql("SELECT COUNT(*) FROM performance_session WHERE performance_id = 52001")
+                .query(Integer.class).single();
+        org.assertj.core.api.Assertions.assertThat(sessions).isEqualTo(1);
+    }
+
+    /** AC-PERF-SESSION-005·007: 기간 밖과 이미 지난 회차는 422이고 회차·매물 모두 미생성. */
+    @Test
+    void rejectsSessionOutOfPeriodAndAlreadyStarted() throws Exception {
+        mvc.perform(post("/api/listings")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(reservedBodyAt("2030-01-05T19:30:00+09:00")))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("SESSION_OUT_OF_PERIOD"));
+
+        mvc.perform(post("/api/listings")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(reservedBodyAt("2026-09-05T19:30:00+09:00")))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("SESSION_ALREADY_STARTED"));
+
+        Integer sessions = jdbc.sql("SELECT COUNT(*) FROM performance_session WHERE performance_id IN (52001,52002)").query(Integer.class).single();
+        org.assertj.core.api.Assertions.assertThat(sessions).isZero();
+        org.assertj.core.api.Assertions.assertThat(countListings()).isZero();
+    }
+
+    // ---- 상세 조회 ---------------------------------------------------------
+
+    /** 공개 읽기이며 토큰 없이도 200이다. 판매자 표시값이 함께 실린다. */
+    @Test
+    void detailIsPublicAndCarriesSellerFields() throws Exception {
+        long listingId = register(reservedBody(1, "[5]", 105000, false, null));
+
+        mvc.perform(get("/api/listings/{id}", listingId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sellerNickname").value("판매자"))
+                .andExpect(jsonPath("$.sellerReviewScore").value(4.6))
+                .andExpect(jsonPath("$.performanceId").value(PARSED))
+                .andExpect(jsonPath("$.pricedAt").exists())
+                // 비로그인이면 남은 제안 횟수를 알 수 없다.
+                .andExpect(jsonPath("$.remainingOfferCount").doesNotExist());
+    }
+
+    /** OFFER-OFFER-003·005·006: 협상 가능 매물을 구매자가 보면 세 파생값이 채워진다. */
+    @Test
+    void detailCarriesOfferDerivedValuesForBuyer() throws Exception {
+        long listingId = register(negotiableBody());
+
+        mvc.perform(get("/api/listings/{id}", listingId)
+                        .header("Authorization", "Bearer " + buyerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.offerAvailable").value(true))
+                // ceil(132000 × 0.1 / 1000) × 1000
+                .andExpect(jsonPath("$.minOfferedPrice").value(14000))
+                .andExpect(jsonPath("$.remainingOfferCount").value(3));
+
+        // 판매자 본인이 보면 제안 대상이 아니다.
+        mvc.perform(get("/api/listings/{id}", listingId)
+                        .header("Authorization", "Bearer " + sellerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.offerAvailable").value(false))
+                .andExpect(jsonPath("$.minOfferedPrice").doesNotExist());
+    }
+
+    /** 더치 상세는 매번 계산한 현재가를 싣고 저장 컬럼을 건드리지 않는다(LIST-DUTCH-001·002). */
+    @Test
+    void dutchDetailComputesCurrentPriceWithoutUpdatingRows() throws Exception {
+        long listingId = register(dutchBody(100000, 60000, 10000, 10));
+        // 25분 전에 시작한 것으로 되돌린다 — 하락 2회.
+        jdbc.sql("UPDATE listing_dutch SET started_at = DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 25 MINUTE) WHERE listing_id = :id")
+                .param("id", listingId).update();
+        detach();
+
+        mvc.perform(get("/api/listings/{id}", listingId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.currentUnitPrice").value(80000))
+                .andExpect(jsonPath("$.discountRate").value(39))
+                .andExpect(jsonPath("$.dutch.nextUnitPrice").value(70000))
+                .andExpect(jsonPath("$.version").value(0));
+    }
+
+    /** 숨겨진 매물은 상세에서 404다(LIST-STATE-003). */
+    @Test
+    void hiddenListingIsNotFound() throws Exception {
+        long listingId = register(reservedBody(1, "[5]", 105000, false, null));
+        jdbc.sql("UPDATE listing SET deleted_at = UTC_TIMESTAMP(6) WHERE id = :id")
+                .param("id", listingId).update();
+        detach();
+
+        mvc.perform(get("/api/listings/{id}", listingId))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("LISTING_NOT_FOUND"));
+    }
+
+    // ---- 수정 -------------------------------------------------------------
+
+    /** AC-LIST-PRICE-002, AC-LIST-STATE-002: 가격 인하는 version을 올리고 상한 위반은 422다. */
+    @Test
+    void updatesPriceAndBumpsVersion() throws Exception {
+        long listingId = register(reservedBody(1, "[5]", 105000, false, null));
+
+        mvc.perform(patch("/api/listings/{id}", listingId)
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"version\":0,\"price\":98000,\"delivery\":[\"PIN\"]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.price").value(98000))
+                .andExpect(jsonPath("$.version").value(1))
+                .andExpect(jsonPath("$.delivery", hasSize(1)));
+
+        mvc.perform(patch("/api/listings/{id}", listingId)
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"version\":1,\"price\":140000}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("PRICE_EXCEEDS_FACE_VALUE"));
+    }
+
+    /** version 불일치는 409이고 타인 매물은 403이다(§1.3). */
+    @Test
+    void rejectsStaleVersionAndForeignListing() throws Exception {
+        long listingId = register(reservedBody(1, "[5]", 105000, false, null));
+
+        mvc.perform(patch("/api/listings/{id}", listingId)
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"version\":7,\"price\":98000}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("VERSION_CONFLICT"));
+
+        mvc.perform(patch("/api/listings/{id}", listingId)
+                        .header("Authorization", "Bearer " + buyerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"version\":0,\"price\":98000}"))
+                .andExpect(status().isForbidden());
+    }
+
+    /**
+     * AC-LIST-STATE-002: {@code description}만 보내면 상태를 보지 않지만, 다른 필드와 함께
+     * 보내면 그 요청 전체가 통상 규칙으로 판정된다.
+     */
+    @Test
+    void descriptionOnlyEditSkipsStatusCheckButMixedEditDoesNot() throws Exception {
+        long listingId = register(reservedBody(1, "[5]", 105000, false, null));
+        jdbc.sql("UPDATE listing SET status = 'PAYMENT_PENDING' WHERE id = :id")
+                .param("id", listingId).update();
+        detach();
+
+        mvc.perform(patch("/api/listings/{id}", listingId)
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"version\":0,\"description\":\"설명만 고친다\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.description").value("설명만 고친다"))
+                .andExpect(jsonPath("$.version").value(1));
+
+        mvc.perform(patch("/api/listings/{id}", listingId)
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"version\":1,\"description\":\"같이 보낸다\",\"price\":98000}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("LISTING_NOT_AVAILABLE"));
+    }
+
+    /** AC-LIST-DUTCH-007: 시작된 더치의 파라미터 수정과 NORMAL 되돌리기. */
+    @Test
+    void rejectsDutchParameterEditAfterStartAndReverseTypeChange() throws Exception {
+        long listingId = register(dutchBody(100000, 60000, 10000, 10));
+        jdbc.sql("UPDATE listing_dutch SET started_at = DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 5 MINUTE) WHERE listing_id = :id")
+                .param("id", listingId).update();
+        detach();
+
+        mvc.perform(patch("/api/listings/{id}", listingId)
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"version":0,"dutch":{"startPrice":100000,"floorPrice":60000,
+                                 "stepAmount":5000,"stepIntervalMin":10,"startedAt":"2026-09-01T15:00:00+09:00"}}
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DUTCH_AUCTION_STARTED"));
+
+        mvc.perform(patch("/api/listings/{id}", listingId)
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"version\":0,\"type\":\"NORMAL\",\"price\":90000}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("FIELD_NOT_EDITABLE"));
+
+        Integer stepAmount = jdbc.sql("SELECT step_amount FROM listing_dutch WHERE listing_id = :id")
+                .param("id", listingId).query(Integer.class).single();
+        org.assertj.core.api.Assertions.assertThat(stepAmount).isEqualTo(10000);
+    }
+
+    /** NORMAL → DUTCH 전환은 price를 NULL로, negotiable을 false로 강제한다(§3 부수 효과 6). */
+    @Test
+    void convertsNormalToDutch() throws Exception {
+        long listingId = register(negotiableBody());
+
+        mvc.perform(patch("/api/listings/{id}", listingId)
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"version":0,"type":"DUTCH","dutch":{"startPrice":100000,"floorPrice":60000,
+                                 "stepAmount":10000,"stepIntervalMin":10,"startedAt":"2027-09-01T15:00:00+09:00"}}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.type").value("DUTCH"))
+                .andExpect(jsonPath("$.price").doesNotExist())
+                .andExpect(jsonPath("$.negotiable").value(false))
+                .andExpect(jsonPath("$.dutch.stepAmount").value(10000));
+    }
+
+    /** 좌석유형 전환은 옛 유형 전용 컬럼을 비운다(§3 부수 효과 7). */
+    @Test
+    void seatTypeChangeClearsOldTypeColumns() throws Exception {
+        long listingId = register(reservedBody(2, "[5,7]", 105000, true, null));
+
+        mvc.perform(patch("/api/listings/{id}", listingId)
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"version":0,"seatType":"STANDING","entryNo":[11,12],
+                                 "sellerAttestedAdjacent":false}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.seatType").value("STANDING"))
+                .andExpect(jsonPath("$.floor").doesNotExist())
+                .andExpect(jsonPath("$.rowNo").doesNotExist())
+                .andExpect(jsonPath("$.seatNumbers").doesNotExist())
+                .andExpect(jsonPath("$.entryNo", hasSize(2)));
+    }
+
+    @Test
+    void missingSeatTypeAndNullNumbersReturnValidationErrors() throws Exception {
+        String base = reservedBody(1, "[5]", 105000, false, null);
+        for (String body : java.util.List.of(base.replace("\"RESERVED\"", "null"),
+                base.replace("[5]", "[null]"), base.replace("\"PIN\"", "null"))) {
+            mvc.perform(post("/api/listings").header("Authorization", "Bearer " + sellerToken)
+                            .contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isUnprocessableEntity());
+        }
+    }
+
+    @Test
+    void forbiddenFieldsRemainForbiddenWhenExplicitlyNull() throws Exception {
+        String body = reservedBody(1, "[5]", 105000, false, null).replace("\"type\":", "\"entryNo\":null,\"type\":");
+        mvc.perform(post("/api/listings").header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("SEAT_FIELDS_NOT_ALLOWED"));
+    }
+
+    @Test
+    void unchangedPatchStillConsumesVersion() throws Exception {
+        long id = register(reservedBody(1, "[5]", 105000, false, null));
+        mvc.perform(patch("/api/listings/{id}", id).header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"version\":0,\"price\":105000}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1));
+        mvc.perform(patch("/api/listings/{id}", id).header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"version\":1,\"description\":null}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(2));
+    }
+
+    @Test
+    void eligibilityPrecedesUnknownFieldValidation() throws Exception {
+        mvc.perform(post("/api/listings")
+                        .header("Authorization", "Bearer " + tokens.issueAccessToken(SELLER_NO_ACCOUNT, Role.USER))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"shippingFee\":3000}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("LINKED_ACCOUNT_NOT_VERIFIED"));
+    }
+
+    @Test
+    void descriptionLengthAndImmutableSessionAreValidated() throws Exception {
+        long id = register(reservedBody(1, "[5]", 105000, false, null));
+        mvc.perform(patch("/api/listings/{id}", id).header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"version\":0,\"description\":\"" + "가".repeat(1001) + "\"}"))
+                .andExpect(status().isUnprocessableEntity());
+        mvc.perform(patch("/api/listings/{id}", id).header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"version\":0,\"performanceId\":1}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("FIELD_NOT_EDITABLE"));
+    }
+
+    @Test
+    void reservationIsVisibleOnlyToSellerAndReservedBuyer() throws Exception {
+        long id = register(reservedBody(1, "[5]", 105000, false, null));
+        jdbc.sql("UPDATE listing SET status='RESERVED',reserved_buyer_id=:buyer,reserved_until=DATE_ADD(UTC_TIMESTAMP(6), INTERVAL 10 MINUTE) WHERE id=:id")
+                .param("buyer", BUYER).param("id", id).update();
+        detach();
+        mvc.perform(get("/api/listings/{id}", id)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.reservedBuyerId").doesNotExist())
+                .andExpect(jsonPath("$.reservedUntil").doesNotExist());
+        for (String token : java.util.List.of(sellerToken, buyerToken)) {
+            mvc.perform(get("/api/listings/{id}", id).header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.reservedBuyerId").value(BUYER))
+                    .andExpect(jsonPath("$.reservedUntil").isString());
+        }
+        mvc.perform(get("/api/listings/{id}", id)
+                        .header("Authorization", "Bearer " + tokens.issueAccessToken(SELLER_NO_ACCOUNT, Role.USER)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.reservedBuyerId").doesNotExist());
+    }
+
+    // ---- 픽스처 헬퍼 -------------------------------------------------------
+
+    private long register(String body) throws Exception {
+        String response = mvc.perform(post("/api/listings")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return mapper.readTree(response).path("listingId").asLong();
+    }
+
+    /** 원시 SQL 변경을 서비스가 보게 한다. 같은 트랜잭션의 1차 캐시를 비운다. */
+    private void detach() {
+        entityManager.flush();
+        entityManager.clear();
+    }
+
+    private Integer countListings() {
+        return jdbc.sql("SELECT COUNT(*) FROM listing WHERE seller_id IN (52001,52002,52003)").query(Integer.class).single();
+    }
+
+    private static String reservedBody(
+            int quantity, String seatNumbers, int price, boolean adjacent, Integer faceValue) {
+
+        return """
+                {"performanceId":%d,"sessionStartsAt":"2027-09-12T19:30:00+09:00",
+                 "quantity":%d,"seatType":"RESERVED","seatGrade":"VIP","floor":1,"rowNo":"12",
+                 "seatNumbers":%s,"sellerAttestedAdjacent":%s,"delivery":["PIN","SHIPPING"],
+                 "type":"NORMAL","price":%d%s}
+                """.formatted(PARSED, quantity, seatNumbers, adjacent, price,
+                faceValue == null ? "" : ",\"faceValue\":" + faceValue);
+    }
+
+    private static String reservedBodyAt(String sessionStartsAt) {
+        return """
+                {"performanceId":%d,"sessionStartsAt":"%s","quantity":1,"seatType":"RESERVED",
+                 "seatGrade":"VIP","floor":1,"rowNo":"12","seatNumbers":[5],
+                 "delivery":["PIN"],"type":"NORMAL","price":105000}
+                """.formatted(PARSED, sessionStartsAt);
+    }
+
+    private static String negotiableBody() {
+        return """
+                {"performanceId":%d,"sessionStartsAt":"2027-09-12T19:30:00+09:00","quantity":1,
+                 "seatType":"RESERVED","seatGrade":"VIP","floor":1,"rowNo":"12","seatNumbers":[5],
+                 "delivery":["PIN"],"type":"NORMAL","price":105000,"negotiable":true}
+                """.formatted(PARSED);
+    }
+
+    private static String dutchBody(int startPrice, int floorPrice, int stepAmount, int stepIntervalMin) {
+        return """
+                {"performanceId":%d,"sessionStartsAt":"2027-09-12T19:30:00+09:00","quantity":1,
+                 "seatType":"RESERVED","seatGrade":"VIP","floor":1,"rowNo":"12","seatNumbers":[5],
+                 "delivery":["ONSITE"],"type":"DUTCH",
+                 "dutch":{"startPrice":%d,"floorPrice":%d,"stepAmount":%d,"stepIntervalMin":%d,
+                          "startedAt":"2027-09-01T15:00:00+09:00"}}
+                """.formatted(PARSED, startPrice, floorPrice, stepAmount, stepIntervalMin);
+    }
+}
