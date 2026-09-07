@@ -1,0 +1,566 @@
+package com.getit.finance;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.getit.TestcontainersConfiguration;
+import com.getit.common.security.JwtTokenService;
+import com.getit.common.security.Role;
+import com.getit.contract.BankTransferGateway;
+import com.getit.contract.CardPaymentGateway;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+
+/**
+ * 관리자 금융 대사. 계약의 정본은 docs/api/trade-api.md §5이고 규범 문장은
+ * {@code AP-REC-001}·{@code AP-ORDER-008}이다.
+ *
+ * <p>두 가지가 요점이다. <b>대사는 새 승인·새 이체를 절대 발행하지 않는다</b> — 관리자는
+ * 조회로 확보한 근거를 기록할 뿐이다. 그리고 <b>{@code version}은 잠금이 아니라 stale-read
+ * 가드다</b>(§1.6) — 관리자가 낡은 화면을 보고 판정하는 것을 막는다. 불일치면 아무것도 바뀌지
+ * 않아야 한다.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import(TestcontainersConfiguration.class)
+@TestPropertySource(properties = "getit.scheduling.enabled=false")
+class AdminReconciliationApiTest {
+
+    private static final long BUYER = 8101L;
+    private static final long SELLER = 8102L;
+    private static final long ADMIN = 8103L;
+    private static final int UNIT_PRICE = 105_000;
+    private static final int SHIPPING = 3_000;
+    private static final int TOTAL = UNIT_PRICE * 2 + SHIPPING;
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private JdbcClient jdbcClient;
+
+    @Autowired
+    private JwtTokenService tokenService;
+
+    /** 대사는 카드를 다시 긁지 않는다. 이 목이 한 번이라도 불리면 계약 위반이다. */
+    @MockitoBean
+    private CardPaymentGateway cardPaymentGateway;
+
+    /** 대사는 새 이체를 내지 않는다. */
+    @MockitoBean
+    private BankTransferGateway bankTransferGateway;
+
+    private String adminToken;
+    private String userToken;
+    private long performanceId;
+
+    @BeforeEach
+    @AfterEach
+    void clean() {
+        jdbcClient.sql("DELETE FROM notification").update();
+        jdbcClient.sql("DELETE FROM idempotency_record").update();
+        for (boolean children : new boolean[] {true, false}) {
+            jdbcClient.sql("DELETE FROM financial_operation WHERE (parent_operation_id IS NOT NULL) = :c")
+                    .param("c", children).update();
+        }
+        // order를 참조하는 것들이 먼저 나가야 한다. 이 테스트는 테이블을 통째로 비운다.
+        jdbcClient.sql("DELETE FROM chat_message_image").update();
+        jdbcClient.sql("DELETE FROM chat_message").update();
+        jdbcClient.sql("DELETE FROM chat_room").update();
+        jdbcClient.sql("DELETE FROM review").update();
+        jdbcClient.sql("DELETE FROM dispute_evidence").update();
+        jdbcClient.sql("DELETE FROM seller_violation").update();
+        jdbcClient.sql("DELETE FROM dispute").update();
+        jdbcClient.sql("DELETE FROM point_transaction").update();
+        jdbcClient.sql("DELETE FROM cancellation_penalty").update();
+        jdbcClient.sql("DELETE FROM price_offer").update();
+        jdbcClient.sql("DELETE FROM refund").update();
+        jdbcClient.sql("DELETE FROM settlement").update();
+        jdbcClient.sql("DELETE FROM `order`").update();
+        jdbcClient.sql("DELETE FROM payment").update();
+        jdbcClient.sql("DELETE FROM agent").update();
+        jdbcClient.sql("DELETE FROM listing").update();
+        jdbcClient.sql("DELETE FROM payment_method").update();
+        jdbcClient.sql("DELETE FROM linked_account").update();
+        jdbcClient.sql("DELETE FROM performance_session").update();
+        jdbcClient.sql("DELETE FROM performance").update();
+        jdbcClient.sql("DELETE FROM `user`").update();
+    }
+
+    @BeforeEach
+    void setUp() {
+        insertUser(BUYER, "buyer@recon.test", "구매자");
+        insertUser(SELLER, "seller@recon.test", "판매자");
+        insertUser(ADMIN, "admin@recon.test", "관리자");
+        adminToken = tokenService.issueAccessToken(ADMIN, Role.ADMIN);
+        userToken = tokenService.issueAccessToken(BUYER, Role.USER);
+        jdbcClient.sql("""
+                INSERT INTO performance (kopis_id, title, genre, starts_on, ends_on,
+                                         created_at, updated_at)
+                VALUES ('PF-RECON', '대사 테스트 공연', 'CONCERT',
+                        CURRENT_DATE, DATE_ADD(CURRENT_DATE, INTERVAL 30 DAY), NOW(6), NOW(6))
+                """).update();
+        performanceId = jdbcClient.sql("SELECT MAX(id) FROM performance").query(Long.class).single();
+    }
+
+    @Test
+    @DisplayName("성공 판정은 승인 없이 payment SUCCEEDED·order PAID·listing SOLD·agent DONE이다 (AC-AP-REC-001)")
+    void reconcilePaymentSucceeded() throws Exception {
+        Fixture f = reviewRequiredAutomaticPayment();
+
+        reconcilePayment(f.paymentId, listingVersion(f.listingId), "SUCCEEDED")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paymentId").value(f.paymentId))
+                .andExpect(jsonPath("$.state").value("PAID"))
+                .andExpect(jsonPath("$.orderId").isNumber())
+                .andExpect(jsonPath("$.listing.status").value("SOLD"))
+                .andExpect(jsonPath("$.agent.status").value("DONE"));
+
+        assertThat(paymentStatus(f.paymentId)).isEqualTo("SUCCEEDED");
+        assertThat(listingStatus(f.listingId)).isEqualTo("SOLD");
+        assertThat(agentStatus(f.agentId)).isEqualTo("DONE");
+        verifyNoInteractions(cardPaymentGateway);
+    }
+
+    @Test
+    @DisplayName("실패 판정은 payment FAILED·listing AVAILABLE·agent PAYMENT_FAILED다 (AC-AP-REC-001)")
+    void reconcilePaymentFailed() throws Exception {
+        Fixture f = reviewRequiredAutomaticPayment();
+
+        reconcilePayment(f.paymentId, listingVersion(f.listingId), "FAILED")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.state").value("FAILED"))
+                .andExpect(jsonPath("$.orderId").doesNotExist())
+                .andExpect(jsonPath("$.listing.status").value("AVAILABLE"))
+                .andExpect(jsonPath("$.agent.status").value("PAYMENT_FAILED"));
+
+        assertThat(paymentStatus(f.paymentId)).isEqualTo("FAILED");
+        assertThat(listingStatus(f.listingId)).isEqualTo("AVAILABLE");
+        verifyNoInteractions(cardPaymentGateway);
+    }
+
+    @Test
+    @DisplayName("version이 어긋나면 409이고 어떤 상태도 바뀌지 않는다 (§1.6 stale-read 가드)")
+    void versionConflictChangesNothing() throws Exception {
+        Fixture f = reviewRequiredAutomaticPayment();
+        int stale = listingVersion(f.listingId) + 7;
+
+        reconcilePayment(f.paymentId, stale, "SUCCEEDED")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("VERSION_CONFLICT"));
+
+        assertThat(paymentStatus(f.paymentId)).isEqualTo("REVIEW_REQUIRED");
+        assertThat(listingStatus(f.listingId)).isEqualTo("PAYMENT_PENDING");
+        assertThat(agentStatus(f.agentId)).isEqualTo("PAYMENT_PENDING");
+    }
+
+    @Test
+    @DisplayName("REVIEW_REQUIRED가 아니면 409, 없는 결제는 404, USER 토큰은 403이다")
+    void guards() throws Exception {
+        Fixture f = reviewRequiredAutomaticPayment();
+        int version = listingVersion(f.listingId);
+        reconcilePayment(f.paymentId, version, "SUCCEEDED").andExpect(status().isOk());
+
+        reconcilePayment(f.paymentId, listingVersion(f.listingId), "SUCCEEDED")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PAYMENT_NOT_REVIEWABLE"));
+
+        reconcilePayment(999999L, 0, "SUCCEEDED")
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("PAYMENT_NOT_FOUND"));
+
+        mockMvc.perform(post("/api/admin/payments/" + f.paymentId + "/reconcile")
+                        .header("Authorization", "Bearer " + userToken)
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(reconcileBody("listingVersion", 0, "SUCCEEDED")))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("outcome 이상값은 422, 멱등키 누락은 400, version 누락은 400이다")
+    void validation() throws Exception {
+        Fixture f = reviewRequiredAutomaticPayment();
+        int version = listingVersion(f.listingId);
+
+        reconcilePayment(f.paymentId, version, "PARTIALLY_OK")
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+
+        mockMvc.perform(post("/api/admin/payments/" + f.paymentId + "/reconcile")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(reconcileBody("listingVersion", version, "SUCCEEDED")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REQUIRED"));
+
+        mockMvc.perform(post("/api/admin/payments/" + f.paymentId + "/reconcile")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"outcome\":\"SUCCEEDED\",\"note\":\"근거를 확인했습니다.\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VERSION_REQUIRED"));
+
+        assertThat(paymentStatus(f.paymentId)).isEqualTo("REVIEW_REQUIRED");
+    }
+
+    @Test
+    @DisplayName("확인 대기 목록은 오래 기다린 건이 먼저이고 USER 토큰은 403이다")
+    void reviewRequiredList() throws Exception {
+        Fixture older = reviewRequiredAutomaticPayment();
+        jdbcClient.sql("UPDATE payment SET updated_at = DATE_SUB(NOW(6), INTERVAL 2 HOUR) WHERE id = :id")
+                .param("id", older.paymentId).update();
+        Fixture newer = reviewRequiredAutomaticPayment();
+
+        mockMvc.perform(get("/api/admin/payments/review-required")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].paymentId").value(older.paymentId))
+                .andExpect(jsonPath("$.items[1].paymentId").value(newer.paymentId))
+                .andExpect(jsonPath("$.items[0].listingVersion").isNumber())
+                .andExpect(jsonPath("$.items[0].state").value("UNDER_REVIEW"))
+                .andExpect(jsonPath("$.items[0].path").value("AUTOMATIC"));
+
+        mockMvc.perform(get("/api/admin/payments/review-required")
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("목록에 제공자 식별자가 없다 (§1.8)")
+    void listHidesProviderSecrets() throws Exception {
+        reviewRequiredAutomaticPayment();
+
+        String body = mockMvc.perform(get("/api/admin/payments/review-required")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(body)
+                .doesNotContain("providerOrderId")
+                .doesNotContain("providerPaymentKey")
+                .doesNotContain("providerIdempotencyKey");
+    }
+
+    @Test
+    @DisplayName("정산 대사는 order를 CONFIRMED에 두고 version을 올리지 않는다 (trade-api.md §5)")
+    void reconcileSettlementKeepsOrderVersion() throws Exception {
+        Fixture f = reviewRequiredSettlement();
+        int before = orderVersion(f.orderId);
+
+        mockMvc.perform(post("/api/admin/settlements/" + f.settlementId + "/reconcile")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(reconcileBody("orderVersion", before, "SUCCEEDED")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.settlementId").value(f.settlementId))
+                .andExpect(jsonPath("$.state").value("SUCCEEDED"))
+                .andExpect(jsonPath("$.order.status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.order.version").value(before));
+
+        assertThat(settlementStatus(f.settlementId)).isEqualTo("SUCCEEDED");
+        assertThat(orderVersion(f.orderId)).isEqualTo(before);
+        assertThat(operationStatus("SETTLEMENT", f.settlementId)).isEqualTo("SUCCEEDED");
+        // 대사는 새 이체를 내지 않는다(AP-ORDER-008).
+        org.mockito.Mockito.verify(bankTransferGateway, never())
+                .transfer(anyString(), anyString(), anyString(), anyInt(), anyString());
+    }
+
+    @Test
+    @DisplayName("이체 작업이 없는 정산도 대사된다 — 수취 계좌를 못 찾아 올라온 건이 그렇다")
+    void reconcileSettlementWithoutTransferOperation() throws Exception {
+        Fixture f = reviewRequiredSettlement();
+        // prepareLookup은 수취 계좌를 못 찾으면 작업을 만들지 않고 REVIEW_REQUIRED로 올린다.
+        jdbcClient.sql("DELETE FROM financial_operation WHERE owner_type = 'SETTLEMENT' AND owner_id = :id")
+                .param("id", f.settlementId).update();
+
+        mockMvc.perform(post("/api/admin/settlements/" + f.settlementId + "/reconcile")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(reconcileBody("orderVersion", orderVersion(f.orderId), "FAILED")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.state").value("FAILED"));
+
+        assertThat(settlementStatus(f.settlementId)).isEqualTo("FAILED");
+    }
+
+    @Test
+    @DisplayName("환불 대사 성공은 payment CANCELLED와 order CANCELLED를 함께 기록한다 (SELLER_CANCEL)")
+    void reconcileRefundSellerCancel() throws Exception {
+        Fixture f = reviewRequiredRefund();
+
+        mockMvc.perform(post("/api/admin/refunds/" + f.refundId + "/reconcile")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(reconcileBody("orderVersion", orderVersion(f.orderId), "SUCCEEDED")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.refundId").value(f.refundId))
+                .andExpect(jsonPath("$.state").value("SUCCEEDED"))
+                .andExpect(jsonPath("$.cause").value("SELLER_CANCEL"))
+                .andExpect(jsonPath("$.payment.state").value("OFFSET_BY_REFUND"))
+                .andExpect(jsonPath("$.order.status").value("CANCELLED"));
+
+        assertThat(refundStatus(f.refundId)).isEqualTo("SUCCEEDED");
+        assertThat(paymentStatus(f.paymentId)).isEqualTo("CANCELLED");
+        assertThat(orderStatus(f.orderId)).isEqualTo("CANCELLED");
+        org.mockito.Mockito.verify(cardPaymentGateway, never()).cancel(anyString(), anyString());
+    }
+
+    // ---- 도우미 ---------------------------------------------------------
+
+    private record Fixture(Long paymentId, Long listingId, Long agentId, Long orderId,
+                           Long settlementId, Long refundId) {
+    }
+
+    private ResultActions reconcilePayment(long paymentId, int listingVersion, String outcome)
+            throws Exception {
+        return mockMvc.perform(post("/api/admin/payments/" + paymentId + "/reconcile")
+                .header("Authorization", "Bearer " + adminToken)
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(reconcileBody("listingVersion", listingVersion, outcome)));
+    }
+
+    private String reconcileBody(String versionField, int version, String outcome) {
+        return """
+                {"%s":%d,"outcome":"%s","note":"제공자 조회에서 결과를 확인했습니다."}
+                """.formatted(versionField, version, outcome);
+    }
+
+    /** {@code REVIEW_REQUIRED} 자동구매 결제 하나와 그 매물·에이전트. */
+    private Fixture reviewRequiredAutomaticPayment() {
+        long sessionId = newSession();
+        long listingId = newListing(sessionId, "PAYMENT_PENDING");
+        long methodId = newPaymentMethod();
+        long agentId = newAgent(methodId, "PAYMENT_PENDING");
+        jdbcClient.sql("""
+                INSERT INTO payment (listing_id, agent_id, buyer_id, payment_method_id, unit_price,
+                                     quantity, shipping_fee, points_used, total_amount, status,
+                                     provider_order_id, unknown_since, created_at, updated_at)
+                VALUES (:listing, :agent, :buyer, :method, :unit, 2, :ship, 0, :total,
+                        'REVIEW_REQUIRED', :orderId, NOW(6), NOW(6), NOW(6))
+                """)
+                .param("listing", listingId).param("agent", agentId).param("buyer", BUYER)
+                .param("method", methodId).param("unit", UNIT_PRICE).param("ship", SHIPPING)
+                .param("total", TOTAL).param("orderId", "ord-" + UUID.randomUUID())
+                .update();
+        long paymentId = jdbcClient.sql("SELECT MAX(id) FROM payment").query(Long.class).single();
+        return new Fixture(paymentId, listingId, agentId, null, null, null);
+    }
+
+    /** {@code REVIEW_REQUIRED} 정산 하나와 그 확정 주문. */
+    private Fixture reviewRequiredSettlement() {
+        Fixture base = paidOrder("CONFIRMED", "SOLD");
+        long accountId = newLinkedAccount();
+        jdbcClient.sql("""
+                INSERT INTO settlement (order_id, seller_id, linked_account_id, amount, status,
+                                        provider_request_id, institution_tx_id,
+                                        provider_request_started_at, created_at, updated_at)
+                VALUES (:order, :seller, :account, :amount, 'REVIEW_REQUIRED', :req, :tx,
+                        NOW(6), NOW(6), NOW(6))
+                """)
+                .param("order", base.orderId).param("seller", SELLER).param("account", accountId)
+                .param("amount", TOTAL).param("req", UUID.randomUUID().toString())
+                .param("tx", digits(18))
+                .update();
+        long settlementId = jdbcClient.sql("SELECT MAX(id) FROM settlement").query(Long.class).single();
+        newOperation("SETTLEMENT", settlementId, "ACCOUNT_TRANSFER", "UNKNOWN");
+        return new Fixture(base.paymentId, base.listingId, null, base.orderId, settlementId, null);
+    }
+
+    /** {@code REVIEW_REQUIRED} 환불 하나와 그 환불 대기 주문. */
+    private Fixture reviewRequiredRefund() {
+        Fixture base = paidOrder("REFUND_PENDING", "SOLD");
+        jdbcClient.sql("""
+                INSERT INTO refund (payment_id, order_id, cause, amount, status,
+                                    provider_idempotency_key, created_at, updated_at)
+                VALUES (:payment, :order, 'SELLER_CANCEL', :amount, 'REVIEW_REQUIRED',
+                        :idem, NOW(6), NOW(6))
+                """)
+                .param("payment", base.paymentId).param("order", base.orderId)
+                .param("amount", TOTAL).param("idem", UUID.randomUUID().toString())
+                .update();
+        long refundId = jdbcClient.sql("SELECT MAX(id) FROM refund").query(Long.class).single();
+        return new Fixture(base.paymentId, base.listingId, null, base.orderId, null, refundId);
+    }
+
+    private Fixture paidOrder(String orderStatus, String listingStatus) {
+        long sessionId = newSession();
+        long listingId = newListing(sessionId, listingStatus);
+        jdbcClient.sql("""
+                INSERT INTO payment (listing_id, buyer_id, unit_price, quantity, shipping_fee,
+                                     points_used, total_amount, status, provider_order_id,
+                                     created_at, updated_at)
+                VALUES (:listing, :buyer, :unit, 2, :ship, 0, :total, 'SUCCEEDED', :orderId,
+                        NOW(6), NOW(6))
+                """)
+                .param("listing", listingId).param("buyer", BUYER).param("unit", UNIT_PRICE)
+                .param("ship", SHIPPING).param("total", TOTAL)
+                .param("orderId", "ord-" + UUID.randomUUID()).update();
+        long paymentId = jdbcClient.sql("SELECT MAX(id) FROM payment").query(Long.class).single();
+
+        jdbcClient.sql("""
+                INSERT INTO `order` (payment_id, listing_id, buyer_id, price, quantity,
+                                     shipping_fee, total_amount, delivery_method, status,
+                                     version, created_at, updated_at)
+                VALUES (:payment, :listing, :buyer, :unit, 2, :ship, :total, 'SHIPPING',
+                        :status, 2, NOW(6), NOW(6))
+                """)
+                .param("payment", paymentId).param("listing", listingId).param("buyer", BUYER)
+                .param("unit", UNIT_PRICE).param("ship", SHIPPING).param("total", TOTAL)
+                .param("status", orderStatus).update();
+        long orderId = jdbcClient.sql("SELECT MAX(id) FROM `order`").query(Long.class).single();
+        return new Fixture(paymentId, listingId, null, orderId, null, null);
+    }
+
+    private long newSession() {
+        jdbcClient.sql("""
+                INSERT INTO performance_session (performance_id, starts_at, created_at)
+                VALUES (:pid, DATE_ADD(NOW(6), INTERVAL 10 DAY), NOW(6))
+                """).param("pid", performanceId).update();
+        return jdbcClient.sql("SELECT MAX(id) FROM performance_session").query(Long.class).single();
+    }
+
+    private long newListing(long sessionId, String status) {
+        jdbcClient.sql("""
+                INSERT INTO listing (seller_id, session_id, type, quantity, seat_type, seat_grade,
+                                     floor, seat_numbers, seller_attested_adjacent, delivery,
+                                     price, face_value, status, version, created_at, updated_at)
+                VALUES (:seller, :session, 'FIXED', 2, 'RESERVED', 'VIP', 1, '[5,6]', TRUE,
+                        '["SHIPPING"]', :price, :price, :status, 3, NOW(6), NOW(6))
+                """)
+                .param("seller", SELLER).param("session", sessionId)
+                .param("price", UNIT_PRICE).param("status", status).update();
+        return jdbcClient.sql("SELECT MAX(id) FROM listing").query(Long.class).single();
+    }
+
+    private long newPaymentMethod() {
+        jdbcClient.sql("""
+                INSERT INTO payment_method (user_id, billing_key, issuer_code, masked_number,
+                                            alias, status, created_at, updated_at)
+                VALUES (:buyer, :key, '361', '100576******8098', '내 카드', 'ACTIVE', NOW(6), NOW(6))
+                """).param("buyer", BUYER).param("key", "bk-" + UUID.randomUUID()).update();
+        return jdbcClient.sql("SELECT MAX(id) FROM payment_method").query(Long.class).single();
+    }
+
+    private long newAgent(long methodId, String status) {
+        jdbcClient.sql("""
+                INSERT INTO agent (user_id, payment_method_id, performance_id, max_unit_price,
+                                   quantity, expires_at, status, version, created_at, updated_at)
+                VALUES (:buyer, :method, :perf, :price, 2,
+                        DATE_ADD(NOW(6), INTERVAL 5 DAY), :status, 1, NOW(6), NOW(6))
+                """)
+                .param("buyer", BUYER).param("method", methodId).param("perf", performanceId)
+                .param("price", UNIT_PRICE).param("status", status).update();
+        return jdbcClient.sql("SELECT MAX(id) FROM agent").query(Long.class).single();
+    }
+
+    private long newLinkedAccount() {
+        jdbcClient.sql("""
+                INSERT INTO linked_account (user_id, bank_code, account_no, holder_name,
+                                            verified_at, created_at, updated_at)
+                VALUES (:seller, '088', :no, '판매자', NOW(6), NOW(6), NOW(6))
+                """).param("seller", SELLER)
+                .param("no", digits(16)).update();
+        return jdbcClient.sql("SELECT MAX(id) FROM linked_account").query(Long.class).single();
+    }
+
+    private void newOperation(String ownerType, long ownerId, String type, String status) {
+        jdbcClient.sql("""
+                INSERT INTO financial_operation (owner_type, owner_id, operation_type,
+                                                 provider_request_id, institution_tx_id,
+                                                 request_started_at, status, created_at, updated_at)
+                VALUES (:owner, :id, :type, :req, :tx, NOW(6), :status, NOW(6), NOW(6))
+                """)
+                .param("owner", ownerType).param("id", ownerId).param("type", type)
+                .param("req", UUID.randomUUID().toString())
+                .param("tx", digits(18))
+                .param("status", status).update();
+    }
+
+    /** 유니크 제약을 피하는 자리수 맞춘 숫자열. */
+    private static String digits(int length) {
+        StringBuilder sb = new StringBuilder(length);
+        while (sb.length() < length) {
+            sb.append(java.util.concurrent.ThreadLocalRandom.current().nextInt(10));
+        }
+        return sb.toString();
+    }
+
+    private void insertUser(long id, String email, String nickname) {
+        jdbcClient.sql("""
+                INSERT INTO `user` (id, email, password_hash, nickname, created_at, updated_at)
+                VALUES (:id, :email, 'x', :nickname, NOW(6), NOW(6))
+                """).param("id", id).param("email", email).param("nickname", nickname).update();
+    }
+
+    private String paymentStatus(long id) {
+        return single("SELECT status FROM payment WHERE id = :id", id);
+    }
+
+    private String listingStatus(long id) {
+        return single("SELECT status FROM listing WHERE id = :id", id);
+    }
+
+    private String agentStatus(long id) {
+        return single("SELECT status FROM agent WHERE id = :id", id);
+    }
+
+    private String orderStatus(long id) {
+        return single("SELECT status FROM `order` WHERE id = :id", id);
+    }
+
+    private String settlementStatus(long id) {
+        return single("SELECT status FROM settlement WHERE id = :id", id);
+    }
+
+    private String refundStatus(long id) {
+        return single("SELECT status FROM refund WHERE id = :id", id);
+    }
+
+    private String operationStatus(String ownerType, long ownerId) {
+        return jdbcClient.sql("""
+                        SELECT status FROM financial_operation
+                        WHERE owner_type = :owner AND owner_id = :id
+                        ORDER BY id DESC LIMIT 1
+                        """)
+                .param("owner", ownerType).param("id", ownerId).query(String.class).single();
+    }
+
+    private int listingVersion(long id) {
+        return jdbcClient.sql("SELECT version FROM listing WHERE id = :id")
+                .param("id", id).query(Integer.class).single();
+    }
+
+    private int orderVersion(long id) {
+        return jdbcClient.sql("SELECT version FROM `order` WHERE id = :id")
+                .param("id", id).query(Integer.class).single();
+    }
+
+    private String single(String sql, long id) {
+        return jdbcClient.sql(sql).param("id", id).query(String.class).single();
+    }
+}

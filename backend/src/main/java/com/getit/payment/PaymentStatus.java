@@ -25,6 +25,22 @@ public enum PaymentStatus {
     /** 승인 후 확정에 실패해 카드 취소로 상쇄됐다({@code AP-PAY-008}). */
     CANCELLED;
 
+    /**
+     * §1.13의 사용자 노출 상태. {@code REQUESTED}와 {@code UNKNOWN}이 하나로 합쳐진다.
+     *
+     * <p>여기 한 곳에만 둔다 — 결제 상세와 관리자 대사가 같은 어휘를 써야 하고, 두 곳에 적으면
+     * 반드시 갈라진다.
+     */
+    public String userState() {
+        return switch (this) {
+            case REQUESTED, UNKNOWN -> "AWAITING_RESULT";
+            case SUCCEEDED -> "PAID";
+            case FAILED -> "FAILED";
+            case REVIEW_REQUIRED -> "UNDER_REVIEW";
+            case CANCELLED -> "OFFSET_BY_REFUND";
+        };
+    }
+
     /** 같은 결제수단의 승인을 직렬화할 때 "진행 중"으로 세는 상태({@code AP-PAY-002}). */
     public boolean isOpen() {
         return this == REQUESTED || this == UNKNOWN;
