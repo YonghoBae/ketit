@@ -94,7 +94,9 @@ public class SessionAcquisition {
                     .param("startsAt", java.sql.Timestamp.from(startsAt))
                     .param("now", java.sql.Timestamp.from(now))
                     .update();
-        return findSession(performanceId, startsAt).orElseThrow(ListingErrors::performanceNotFound);
+        // 업서트가 성공했으면 행은 반드시 있다. 없으면 공연이 없는 게 아니라 불변식이 깨진 것이다.
+        return findSession(performanceId, startsAt).orElseThrow(() -> new IllegalStateException(
+                "회차 업서트 직후 조회에 실패했다. performance=" + performanceId + ", startsAt=" + startsAt));
     }
 
     /** KOPIS 공연기간. 날짜 구간이며 시각이 아니다. */
