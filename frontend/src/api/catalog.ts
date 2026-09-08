@@ -47,14 +47,14 @@ export type PerformanceSyncRun = {
 export const catalogApi = {
   performances: (params: { q?: string; startsFrom?: string; startsTo?: string; cursor?: string; limit?: number } = {}) =>
     apiRequest<Page<PerformanceSummary>>(`/api/performances${toQuery(params)}`),
-  performance: (id: number) => apiRequest<PerformanceDetail>(`/api/performances/${id}`),
+  performance: (id: number, signal?: AbortSignal) => apiRequest<PerformanceDetail>(`/api/performances/${id}`, { signal }),
   seatGrades: (id: number) => apiRequest<{ performanceId: number; seatGradeParsed: boolean; faceValueInputRequired: boolean; grades: { name: string; faceValue: number }[] }>(`/api/performances/${id}/seat-grades`),
   sessions: (id: number, cursor?: string) => apiRequest<Page<PerformanceSession>>(`/api/performances/${id}/sessions${toQuery({ upcomingOnly: true, limit: 100, cursor })}`),
-  search: (filters: SearchFilters = {}) => apiRequest<Page<ListingSummary> & { clearedSelections: SearchClearedSelection[] }>(`/api/search/listings${toQuery(filters)}`),
+  search: (filters: SearchFilters = {}, signal?: AbortSignal) => apiRequest<Page<ListingSummary> & { clearedSelections: SearchClearedSelection[] }>(`/api/search/listings${toQuery(filters)}`, { signal }),
   filterOptions: (filters: Omit<SearchFilters, 'sort' | 'cursor' | 'limit'> = {}) =>
     apiRequest<Record<string, unknown>>(`/api/search/filter-options${toQuery(filters)}`),
-  searchChat: (token: string, query: string, limit = 20) =>
-    apiRequest<SearchChatResponse>('/api/search/chat', { method: 'POST', token, body: { query, limit } }),
+  searchChat: (token: string, query: string, limit = 20, signal?: AbortSignal) =>
+    apiRequest<SearchChatResponse>('/api/search/chat', { method: 'POST', token, body: { query, limit }, signal }),
   performanceSyncRuns: (token: string, cursor?: string) =>
     apiRequest<Page<PerformanceSyncRun>>(`/api/admin/performance-sync-runs${toQuery({ cursor, limit: 20 })}`, { token }),
 }

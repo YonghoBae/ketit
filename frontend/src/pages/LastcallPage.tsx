@@ -86,6 +86,7 @@ function summarizePerformances(items: LastcallItem[]): CalendarSummary[] {
 
 export default function LastcallPage() {
   const now = new Date()
+  const todayKey = dateKey(now)
   const [params, setParams] = useSearchParams()
   const requestedDate = params.get('date') ?? ''
   const parsedDate = new Date(`${requestedDate}T00:00:00+09:00`)
@@ -164,10 +165,11 @@ export default function LastcallPage() {
           const visibleSummaries = summaries.slice(0, 2)
           const hiddenCount = summaries.length - visibleSummaries.length
           const selected = key === selectedDate
+          const today = key === todayKey
           const summaryLabel = summaries.map((summary) => `${timeLabel.format(summary.startsAt)} ${summary.title}${summary.listingCount > 1 ? ` ${summary.listingCount}매물` : ''}`).join(', ')
-          return <button key={key} type="button" aria-pressed={selected} aria-label={`${month + 1}월 ${day}일${count ? `, 라스트콜 ${count}건, ${summaryLabel}` : ''}`} onClick={() => setSelectedDate(key)} className={`relative flex min-h-24 min-w-0 flex-col items-stretch rounded-sm border px-1 py-1.5 text-left text-xs sm:px-1.5 ${selected ? 'border-ink bg-ink text-surface' : 'border-transparent text-ink hover:bg-soft'}`}>
-            <span className="text-center text-sm font-semibold">{day}</span>
-            <span className="mt-1 grid min-w-0 gap-1">{visibleSummaries.map((summary) => <span key={summary.key} className={`min-w-0 rounded-sm px-1 py-1 ${selected ? 'bg-surface/15' : 'border border-orange bg-orange-soft'}`}>
+          return <button key={key} type="button" aria-pressed={selected} aria-current={today ? 'date' : undefined} aria-label={`${month + 1}월 ${day}일${today ? ', 오늘' : ''}${count ? `, 라스트콜 ${count}건, ${summaryLabel}` : ''}`} onClick={() => setSelectedDate(key)} className={`relative flex min-h-24 min-w-0 flex-col items-stretch rounded-sm border px-1 py-1.5 text-left text-xs sm:px-1.5 ${selected ? 'border-brand-green bg-brand-green-soft text-ink' : today ? 'border-brand-green-line text-brand-green-strong hover:bg-soft' : 'border-transparent text-ink hover:bg-soft'}`}>
+            <span className="flex items-center justify-center gap-1 text-sm font-semibold">{day}{today && <span aria-hidden="true" className="size-1.5 rounded-full bg-brand-green" />}</span>
+            <span className="mt-1 grid min-w-0 gap-1">{visibleSummaries.map((summary) => <span key={summary.key} className="min-w-0 rounded-sm border border-orange bg-orange-soft px-1 py-1 text-ink">
               <span className="block truncate text-[10px] font-extrabold leading-none">{timeLabel.format(summary.startsAt)}</span>
               <span className="mt-0.5 block truncate text-[10px] leading-none">{summary.title}</span>
               {summary.listingCount > 1 && <span className="mt-0.5 block text-[10px] font-bold leading-none">{summary.listingCount}매물</span>}
