@@ -164,7 +164,7 @@ DUTCH 매물의 유효단가는 페이지마다 다시 계산되므로, 페이�
 | `maxFrontNumber` | 정수 | N | 1 이상 |
 | `quantity` | 정수 | N | 1 이상 |
 | `adjacentOnly` | boolean | N | `true`일 때만 조건이 걸린다 |
-| `keyword` | 문자열 | N | 1–100자 |
+| `keyword` | 문자열 | N | 1–200자. 챗봇 대체 경로(§5.6)가 원문 전체를 이 파라미터로 돌려주므로 §5.1 `query`와 같은 상한이다 |
 | `deliveryMethods` | 콤마 목록 | N | `PIN` \| `ONSITE` \| `SHIPPING` \| `OTHER` |
 | `sort` | enum | N | `PRICE_ASC`만 허용. 기본값 `PRICE_ASC` |
 | `cursor` | 문자열 | N | 불투명 커서 |
@@ -496,7 +496,7 @@ Structured Outputs로 강제하는 스키마는 아래 열다섯 키로 **고정
 | 기준이 없는 표현(`좋은 자리`, `앞쪽`, `적당한 가격`) | 어떤 숫자 조건도 만들지 않고 `unsupportedExpressions`에 담는다. `앞쪽`을 앞번호 상한 10으로 바꾸는 추측은 사용자가 요청하지 않은 조건을 몰래 거는 것이며, 그 조건 때문에 빠진 매물을 사용자는 볼 수 없다 | SRCH-BOT-013 |
 | 가격 상한(`10만 원 이하`) | 필터를 추가하지 않고 `unsupportedExpressions`에 담은 뒤 낮은가격순 결과를 제공한다. `SRCH-FLT-002`의 결정을 챗봇 경로에서도 동일하게 지킨다 | SRCH-BOT-014 |
 | 검색이 아닌 요청(자동구매 등록·구매·상담·SQL 생성) | 조건 변환을 수행하지 않고 `unsupportedExpressions`에 담는다. 어떤 상태도 바꾸지 않는다 | SRCH-BOT-001 |
-| DB에 없는 공연명·등급·거래방식 문자열 | 그 조건만 빼고 `unresolvedValues`에 담는다. 미지원 표현과 원인이 다르므로 별도 목록으로 구분한다 | SRCH-BOT-007 |
+| DB에 없는 공연명·회차·등급·거래방식 | 그 조건만 빼고 `unresolvedValues`에 담는다. 공연명은 `performance.title` 부분 일치, 회차는 `dateFrom`·`dateTo`·`time`에 맞는 `performance_session` 존재 여부(시간대만 안 맞으면 `time`만, 날짜부터 없으면 날짜 범위와 시간대 전부), 등급·거래방식은 유통 중인 매물이 실제로 가진 값과 대조한다. 미지원 표현과 원인이 다르므로 별도 목록으로 구분한다 | SRCH-BOT-007 |
 
 **대체 경로 — 3초 타임아웃 폴백(`SRCH-BOT-017`, `SRCH-BOT-018`).** 아래 세 경우에 발동한다.
 
@@ -504,7 +504,7 @@ Structured Outputs로 강제하는 스키마는 아래 열다섯 키로 **고정
 - OpenAI API 오류
 - Structured Outputs 스키마 위반(허용 필드·타입·enum 위반 포함)
 
-발동하면 서버는 **입력 원문 전체를 `검색어`(`keyword`) 조건 하나로 삼아** §3의 검색을 그대로 수행하고, 응답에 `fallback`을 담아 `"조건 분석에 실패해 검색어로 조회했습니다"`를 표시한다. **오류 응답으로 끝내지 않는다** — 외부 API 장애가 핵심 검색 기능을 막지 않게 하는 규칙이므로 HTTP 상태는 `200 OK`이고 검색 결과도 정상적으로 반환한다.
+발동하면 서버는 **입력 원문 전체를 `검색어`(`keyword`) 조건 하나로 삼아** §3의 검색을 그대로 수행하고(원문은 1–200자이고 §2의 `keyword` 상한도 200자라 `interpretation.filters`를 그대로 `GET /api/search/listings`에 실을 수 있다), 응답에 `fallback`을 담아 `"조건 분석에 실패해 검색어로 조회했습니다"`를 표시한다. **오류 응답으로 끝내지 않는다** — 외부 API 장애가 핵심 검색 기능을 막지 않게 하는 규칙이므로 HTTP 상태는 `200 OK`이고 검색 결과도 정상적으로 반환한다.
 
 ### 5.7 응답
 
@@ -563,7 +563,7 @@ Structured Outputs로 강제하는 스키마는 아래 열다섯 키로 **고정
 | `chips[].source` | `slot`(같은 이름 슬롯에서 옴) 또는 `performanceQuery`(공연명으로 지목된 부분이 검색어로 매핑됨). 칩 표시에만 쓰이며 서버 조건으로는 둘 다 검색어다 |
 | `interpretation.filters` | 실제로 검색에 적용된 조건 전체. 칩과 같은 내용을 파라미터 형태로 담아 클라이언트가 그대로 다음 요청에 쓸 수 있게 한다 |
 | `unsupportedExpressions[].reason` | `NO_CRITERION`(기준 없는 표현) \| `PRICE_CEILING`(가격 상한) \| `OUT_OF_SCOPE`(검색이 아닌 요청). 모델은 표현만 돌려주고 사유는 서버가 표현 문자열로 가른다 — 금액이 있으면 가격 상한, 자동구매·등록·결제·상담·삭제 같은 요청이면 검색 밖, 나머지는 기준 없음. 스키마에 사유 키를 더하면 §5.3의 열다섯 키 고정이 깨진다 |
-| `unresolvedValues[].reason` | `NOT_FOUND` 하나. DB 대조에서 값을 찾지 못해 그 조건만 제외했다는 뜻이며 미지원 표현과 구분한다 |
+| `unresolvedValues[].reason` | `NOT_FOUND` 하나. DB 대조에서 값을 찾지 못해 그 조건만 제외했다는 뜻이며 미지원 표현과 구분한다. `filter`는 `keyword`(공연명으로 지목된 값)·`dateFrom`·`dateTo`·`time`·`seatGrades`·`deliveryMethods` 중 하나다 |
 | `fallback` | 정상 해석이면 `null` |
 
 `200 OK` — 대체 경로(타임아웃·API 오류·스키마 위반)

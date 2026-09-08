@@ -36,8 +36,9 @@ public final class SearchQuery {
         List<Integer> floors = csv(values.get("floors")).stream().map(v -> positive(v, "floors")).toList();
         List<String> zones = strings(values.get("zones"), "zones");
         String adjacent = oneOf(values.get("adjacentOnly"), "adjacentOnly", Set.of("true", "false"));
+        // 챗봇 대체 경로(SRCH-BOT-018)가 원문 1–200자를 그대로 검색어로 돌려주므로 같은 상한을 쓴다.
         String keyword = values.get("keyword");
-        if (keyword != null && (keyword.isBlank() || keyword.codePointCount(0, keyword.length()) > 100)) {
+        if (keyword != null && (keyword.isBlank() || keyword.codePointCount(0, keyword.length()) > 200)) {
             throw invalid("keyword");
         }
         oneOf(values.get("sort"), "sort", Set.of("PRICE_ASC"));

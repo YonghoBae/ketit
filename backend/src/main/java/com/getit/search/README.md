@@ -8,7 +8,9 @@ Jira: S15P21B105-56(검색·필터 옵션), S15P21B105-57(챗봇). 근거: SRCH-
 
 OpenAI Responses API의 Strict Structured Outputs를 `gpt-5.6-luna`에 한 번 호출한다. 3초 제한·재시도 없음·store=false다. 프롬프트에는 사용자 문장, `Asia/Seoul` 현재 시각, 열다섯 슬롯 스키마만 들어가고 도구·DB 접근은 주지 않는다. 원문과 모델 응답은 메모리에만 있다가 응답 후 버려지며 로그에도 남기지 않는다.
 
-서버 대조(SRCH-BOT-007)는 두 값에 대해 한다. `performanceQuery`는 저장된 공연 제목에 부분 일치해야 하고, `seatGrades`는 유통 중인 매물에 실제로 있는 등급이어야 한다. 없으면 그 조건만 빼고 `unresolvedValues`에 넣는다. 거래방식·좌석유형·시간대는 enum이라 스키마 검증이 곧 대조다.
+서버 대조(SRCH-BOT-007)는 공연·회차·등급·거래방식 네 가지다. `performanceQuery`는 저장된 공연 제목에 부분 일치해야 하고, `dateFrom`·`dateTo`·`time`은 그 조건에 맞는 `performance_session`이 있어야 하며(시간대만 안 맞으면 `time`만 빼고, 날짜부터 없으면 날짜 범위와 시간대를 함께 뺀다), `seatGrades`·`deliveryMethods`는 유통 중인 매물이 실제로 가진 값이어야 한다. 없으면 그 조건만 빼고 `unresolvedValues`에 넣는다. 좌석유형·정렬은 enum이라 스키마 검증이 곧 대조다.
+
+대체 경로가 원문 전체(1–200자)를 검색어로 돌려주므로 `GET /api/search/listings`의 `keyword` 상한도 200자다. 그래야 응답의 `filters`를 그대로 다음 요청에 실을 수 있다.
 
 `unsupportedExpressions[].reason`은 서버가 표현 문자열로 가른다. 금액이 있으면 `PRICE_CEILING`, 자동구매·등록·결제·상담·삭제 같은 검색 밖 요청이면 `OUT_OF_SCOPE`, 나머지는 `NO_CRITERION`이다. 스키마에 사유 키를 더하지 않은 이유는 열다섯 키 고정(SRCH-BOT-005) 때문이다.
 

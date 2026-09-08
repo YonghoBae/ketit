@@ -23,7 +23,7 @@ import java.lang.annotation.Target;
     @Parameter(name = "maxFrontNumber", in = ParameterIn.QUERY, description = "모든 좌석/입장번호에 적용하는 상한", schema = @Schema(type = "integer", minimum = "1")),
     @Parameter(name = "quantity", in = ParameterIn.QUERY, description = "정확히 일치하는 매수", schema = @Schema(type = "integer", minimum = "1")),
     @Parameter(name = "adjacentOnly", in = ParameterIn.QUERY, description = "연석 보증 지정석만 보기", schema = @Schema(type = "boolean")),
-    @Parameter(name = "keyword", in = ParameterIn.QUERY, description = "공연명 또는 매물 설명 부분 일치, 1–100자"),
+    @Parameter(name = "keyword", in = ParameterIn.QUERY, description = "공연명 또는 매물 설명 부분 일치, 1–200자"),
     @Parameter(name = "deliveryMethods", in = ParameterIn.QUERY, description = "PIN,ONSITE,SHIPPING,OTHER 콤마 목록(하나라도 일치)")
 })
 public @interface SearchFilterParameters {

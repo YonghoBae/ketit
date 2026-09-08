@@ -7,6 +7,7 @@ import com.getit.search.SearchChatResponse.Interpretation;
 import com.getit.search.SearchChatResponse.Unresolved;
 import com.getit.search.SearchChatResponse.Unsupported;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
@@ -105,9 +106,45 @@ public class SearchChatService {
             }
         }
 
-        SearchFilters filters = new SearchFilters(slots.dateFrom(), slots.dateTo(), slots.time(), slots.seatTypes(),
+        // §5.2 4단계 — 회차. 날짜·시간대에 맞는 회차가 하나도 없으면 시간대만 먼저 빼 보고, 그래도 없으면 날짜도 뺀다.
+        // 날짜 범위는 하나의 조건이므로 dateFrom·dateTo를 함께 빼고 각각 알린다.
+        LocalDate dateFrom = slots.dateFrom();
+        LocalDate dateTo = slots.dateTo();
+        String time = slots.time();
+        if ((dateFrom != null || dateTo != null || time != null) && !repository.sessionExists(dateFrom, dateTo, time)) {
+            if (time != null && (dateFrom != null || dateTo != null) && repository.sessionExists(dateFrom, dateTo, null)) {
+                unresolved.add(new Unresolved("time", time, "NOT_FOUND"));
+                time = null;
+            } else {
+                if (dateFrom != null) {
+                    unresolved.add(new Unresolved("dateFrom", dateFrom, "NOT_FOUND"));
+                }
+                if (dateTo != null) {
+                    unresolved.add(new Unresolved("dateTo", dateTo, "NOT_FOUND"));
+                }
+                if (time != null) {
+                    unresolved.add(new Unresolved("time", time, "NOT_FOUND"));
+                }
+                dateFrom = null;
+                dateTo = null;
+                time = null;
+            }
+        }
+
+        // §5.2 4단계 — 거래방식. enum은 스키마가 걸렀고, 여기서는 유통 중인 매물이 실제로 제시하는 값만 남긴다.
+        Set<String> offered = repository.existingDeliveryMethods(slots.deliveryMethods());
+        List<String> deliveryMethods = new ArrayList<>();
+        for (String method : slots.deliveryMethods()) {
+            if (offered.contains(method)) {
+                deliveryMethods.add(method);
+            } else {
+                unresolved.add(new Unresolved("deliveryMethods", method, "NOT_FOUND"));
+            }
+        }
+
+        SearchFilters filters = new SearchFilters(dateFrom, dateTo, time, slots.seatTypes(),
                 grades, slots.floors(), slots.zones(), slots.maxFrontNumber(), slots.quantity(), slots.adjacentOnly(),
-                keyword, slots.deliveryMethods());
+                keyword, deliveryMethods);
         chips.addAll(chips(filters));
 
         for (String expression : slots.unsupportedExpressions()) {

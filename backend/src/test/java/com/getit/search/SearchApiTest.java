@@ -304,7 +304,7 @@ class SearchApiTest {
     void rejectsInvalidRangesLengthsRepeatedKeysAndPaginationOnOptions() throws Exception {
         mvc.perform(get("/api/search/listings").param("dateFrom", "2026-09-13").param("dateTo", "2026-09-12"))
                 .andExpect(status().isUnprocessableContent());
-        for (String keyword : List.of("", " ", "가".repeat(101))) {
+        for (String keyword : List.of("", " ", "가".repeat(201))) {
             mvc.perform(get("/api/search/listings").param("keyword", keyword)).andExpect(status().isUnprocessableContent());
         }
         mvc.perform(get("/api/search/listings").param("seatGrades", "가".repeat(31))).andExpect(status().isUnprocessableContent());

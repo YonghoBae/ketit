@@ -29,6 +29,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
 
 /** SRCH-BOT-001·003·007~009·011~016·018·019: 모델은 모의하고 검색·대조·응답 조립은 실제 MySQL로 검증한다. */
 @SpringBootTest
@@ -42,6 +43,7 @@ class SearchChatApiTest {
     @Autowired MockMvc mvc;
     @Autowired JdbcClient jdbc;
     @Autowired JwtTokenService tokens;
+    @Autowired ObjectMapper mapper;
     @MockitoBean OpenAiSearchClient client;
     @MockitoBean SearchChatRateLimit rateLimit;
 
@@ -132,6 +134,60 @@ class SearchChatApiTest {
                 .andExpect(jsonPath("$.search.hasNext").value(false))
                 .andExpect(jsonPath("$.search.clearedSelections").isEmpty());
         verify(client, times(1)).interpret(anyString(), any());
+    }
+
+    /** SRCH-BOT-007: 회차와 거래방식도 저장된 값과 대조한다. 없는 값은 그 조건만 빼고 알린다. */
+    @Test
+    void resolvesSessionsAndDeliveryMethodsAgainstStoredValues() throws Exception {
+        // 10월에는 회차가 없다 → 날짜 범위와 시간대를 함께 뺀다. SHIPPING은 어떤 매물도 제시하지 않는다.
+        when(client.interpret(anyString(), any())).thenReturn(new OpenAiSearchClient.Result(
+                new SearchChatSlots(null, LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 2), "MORNING", List.of(), List.of(),
+                        List.of(), List.of(), null, null, false, List.of("PIN", "SHIPPING"), null, "PRICE_ASC", List.of()), null));
+        mvc.perform(chat("{\"query\":\"10월 초 오전 배송 가능한 표\"}")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.unresolvedValues", hasSize(4)))
+                .andExpect(jsonPath("$.unresolvedValues[0].filter").value("dateFrom"))
+                .andExpect(jsonPath("$.unresolvedValues[0].value").value("2026-10-01"))
+                .andExpect(jsonPath("$.unresolvedValues[1].filter").value("dateTo"))
+                .andExpect(jsonPath("$.unresolvedValues[2].filter").value("time"))
+                .andExpect(jsonPath("$.unresolvedValues[3].filter").value("deliveryMethods"))
+                .andExpect(jsonPath("$.unresolvedValues[3].value").value("SHIPPING"))
+                .andExpect(jsonPath("$.interpretation.filters.dateFrom").isEmpty())
+                .andExpect(jsonPath("$.interpretation.filters.time").isEmpty())
+                .andExpect(jsonPath("$.interpretation.filters.deliveryMethods", hasSize(1)))
+                .andExpect(jsonPath("$.interpretation.filters.deliveryMethods[0]").value("PIN"))
+                .andExpect(jsonPath("$.interpretation.chips[?(@.filter=='dateFrom')]").isEmpty())
+                .andExpect(jsonPath("$.search.items", hasSize(3)));
+
+        // 9월 12일 회차는 있지만 저녁이다 → 시간대만 빼고 날짜는 남긴다.
+        when(client.interpret(anyString(), any())).thenReturn(new OpenAiSearchClient.Result(
+                new SearchChatSlots(null, LocalDate.of(2026, 9, 12), LocalDate.of(2026, 9, 12), "MORNING", List.of(), List.of(),
+                        List.of(), List.of(), null, null, false, List.of(), null, "PRICE_ASC", List.of()), null));
+        mvc.perform(chat("{\"query\":\"9월 12일 오전\"}")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.unresolvedValues", hasSize(1)))
+                .andExpect(jsonPath("$.unresolvedValues[0].filter").value("time"))
+                .andExpect(jsonPath("$.unresolvedValues[0].value").value("MORNING"))
+                .andExpect(jsonPath("$.interpretation.filters.dateFrom").value("2026-09-12"))
+                .andExpect(jsonPath("$.interpretation.filters.time").isEmpty())
+                .andExpect(jsonPath("$.search.items", hasSize(2)));
+    }
+
+    /** SRCH-BOT-018 + §2: 200자 원문을 검색어로 돌려준 대체 경로의 filters는 GET 검색에 그대로 실을 수 있어야 한다. */
+    @Test
+    void fallbackKeywordOfTwoHundredCharactersIsAcceptedByTheSearchEndpoint() throws Exception {
+        when(client.interpret(anyString(), any())).thenReturn(OpenAiSearchClient.Result.failed("MODEL_API_ERROR"));
+        String query = "단독".repeat(100);
+        assertThat(query.codePointCount(0, query.length())).isEqualTo(200);
+
+        String body = mvc.perform(chat("{\"query\":\"" + query + "\"}")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.fallback.reason").value("MODEL_API_ERROR"))
+                .andReturn().getResponse().getContentAsString();
+        String keyword = mapper.readTree(body).at("/interpretation/filters/keyword").asString();
+        assertThat(keyword).isEqualTo(query);
+
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/search/listings").param("keyword", keyword))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/search/listings").param("keyword", keyword + "가"))
+                .andExpect(status().isUnprocessableContent());
     }
 
     /** AC-SRCH-BOT-007·015: 없는 공연명은 빼고 알리며 남은 조건으로 전체 매물을 검색한다. */
