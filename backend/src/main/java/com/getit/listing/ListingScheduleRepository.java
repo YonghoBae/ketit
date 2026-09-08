@@ -1,6 +1,6 @@
 package com.getit.listing;
 
-import java.sql.Timestamp;
+import com.getit.common.time.Utc;
 import java.time.Instant;
 import java.util.List;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -36,7 +36,7 @@ public class ListingScheduleRepository {
                         ORDER BY l.id
                         LIMIT :limit
                         """)
-                .param("now", Timestamp.from(now))
+                .param("now", Utc.toDb(now))
                 .param("limit", limit)
                 .query(Long.class)
                 .list();
@@ -66,8 +66,8 @@ public class ListingScheduleRepository {
                         ORDER BY l.id
                         LIMIT :limit
                         """)
-                .param("now", Timestamp.from(now))
-                .param("before", Timestamp.from(now.minusSeconds(WINDOW_SECONDS)))
+                .param("now", Utc.toDb(now))
+                .param("before", Utc.toDb(now.minusSeconds(WINDOW_SECONDS)))
                 .param("limit", limit)
                 .query(Long.class)
                 .list();

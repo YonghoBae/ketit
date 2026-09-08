@@ -3,7 +3,7 @@ package com.getit.offer;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Timestamp;
+import com.getit.common.time.Utc;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -46,7 +46,7 @@ class OfferRepository {
                         rs.getString("type"), rs.getBoolean("negotiable"), rs.getString("status"),
                         rs.getInt("price"), rs.getInt("face_value"), rs.getInt("version"),
                         rs.getObject("reserved_buyer_id", Long.class), instant(rs, "reserved_until"),
-                        rs.getTimestamp("deleted_at") != null)).optional();
+                        instant(rs, "deleted_at") != null)).optional();
     }
 
     Optional<Row> find(long offerId) {
@@ -69,7 +69,7 @@ class OfferRepository {
                 INSERT INTO price_offer (listing_id, buyer_id, offered_price, status, created_at, updated_at)
                 VALUES (:listing, :buyer, :price, 'PENDING', :now, :now)
                 """).param("listing", listingId).param("buyer", buyerId).param("price", price)
-                .param("now", Timestamp.from(now)).update(keys, "id");
+                .param("now", Utc.toDb(now)).update(keys, "id");
         return keys.getKey().longValue();
     }
 
@@ -78,8 +78,8 @@ class OfferRepository {
                 UPDATE price_offer SET status = :to, expires_at = :expires, updated_at = :now
                 WHERE id = :id AND status = :from
                 """).param("id", id).param("from", from.name()).param("to", to.name())
-                .param("expires", expires == null ? null : Timestamp.from(expires), java.sql.Types.TIMESTAMP)
-                .param("now", Timestamp.from(now)).update();
+                .param("expires", expires == null ? null : Utc.toDb(expires), java.sql.Types.TIMESTAMP)
+                .param("now", Utc.toDb(now)).update();
     }
 
     List<Row> byStatus(long listingId, OfferStatus status) {
@@ -104,7 +104,7 @@ class OfferRepository {
         if (listingId != null) { query.param("listing", listingId); }
         if (!statuses.isEmpty()) { query.param("statuses", statuses); }
         if (cursor != null) {
-            query.param("price", cursor.price()).param("created", Timestamp.from(cursor.createdAt())).param("id", cursor.id());
+            query.param("price", cursor.price()).param("created", Utc.toDb(cursor.createdAt())).param("id", cursor.id());
         }
         return query.query(this::map).list();
     }
@@ -113,7 +113,7 @@ class OfferRepository {
         return jdbc.sql("""
                 SELECT id FROM listing WHERE status = 'RESERVED' AND reserved_until <= :now
                 ORDER BY reserved_until, id LIMIT :limit
-                """).param("now", Timestamp.from(now)).param("limit", limit).query(Long.class).list();
+                """).param("now", Utc.toDb(now)).param("limit", limit).query(Long.class).list();
     }
 
     /**
@@ -127,7 +127,7 @@ class OfferRepository {
                 WHERE o.status = 'ACCEPTED' AND o.expires_at <= :now
                   AND l.status NOT IN ('RESERVED', 'PAYMENT_PENDING')
                 ORDER BY o.expires_at, o.id LIMIT :limit
-                """).param("now", Timestamp.from(now)).param("limit", limit).query(Long.class).list();
+                """).param("now", Utc.toDb(now)).param("limit", limit).query(Long.class).list();
     }
 
     String listingStatus(long listingId) {
@@ -150,7 +150,6 @@ class OfferRepository {
     }
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {
-        Timestamp value = rs.getTimestamp(column);
-        return value == null ? null : value.toInstant();
+        return Utc.fromDb(rs, column);
     }
 }

@@ -7,6 +7,7 @@ import com.getit.common.page.CursorCodec;
 import com.getit.common.page.CursorPageRequest;
 import com.getit.common.security.CurrentUserProvider;
 import com.getit.common.time.Kst;
+import com.getit.common.time.Utc;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -40,14 +41,14 @@ public class MyListingsReader {
         if(deleted!=null) sql+=Boolean.parseBoolean(deleted)?" AND l.deleted_at IS NOT NULL":" AND l.deleted_at IS NULL";
         if(page.hasCursor()) sql+=" AND (l.created_at<:created OR (l.created_at=:created AND l.id<:cursorId))";
         sql+=" ORDER BY l.created_at DESC,l.id DESC LIMIT :limit";
-        var query=jdbc.sql(sql).param("user",user.requireUserId()).param("now",java.sql.Timestamp.from(now)).param("limit",page.fetchSize());
+        var query=jdbc.sql(sql).param("user",user.requireUserId()).param("now",Utc.toDb(now)).param("limit",page.fetchSize());
         if(status!=null) query.param("status",status);
-        if(page.hasCursor()) query.param("created",java.sql.Timestamp.from(page.cursor().createdAt())).param("cursorId",page.cursor().id());
+        if(page.hasCursor()) query.param("created",Utc.toDb(page.cursor().createdAt())).param("cursorId",page.cursor().id());
         List<Item> all=query.query((rs,n)->new Item(rs.getLong("id"),rs.getLong("performance_id"),rs.getString("performance_title"),
-                Kst.at(rs.getTimestamp("starts_at").toInstant()),rs.getString("type"),rs.getInt("quantity"),rs.getString("seat_type"),rs.getString("seat_grade"),
+                Kst.at(Utc.fromDb(rs,"starts_at")),rs.getString("type"),rs.getInt("quantity"),rs.getString("seat_type"),rs.getString("seat_grade"),
                 rs.getInt("face_value"),rs.getInt("unit_price"),ListingPricing.discountRate(rs.getInt("face_value"),rs.getInt("unit_price")),
-                List.of(mapper.readValue(rs.getString("delivery"),String[].class)),rs.getString("status"),time(rs.getTimestamp("deleted_at")),
-                rs.getObject("reserved_buyer_id",Long.class),time(rs.getTimestamp("reserved_until")),rs.getInt("version"),time(rs.getTimestamp("created_at")))).list();
+                List.of(mapper.readValue(rs.getString("delivery"),String[].class)),rs.getString("status"),Kst.at(Utc.fromDb(rs,"deleted_at")),
+                rs.getObject("reserved_buyer_id",Long.class),Kst.at(Utc.fromDb(rs,"reserved_until")),rs.getInt("version"),Kst.at(Utc.fromDb(rs,"created_at")))).list();
         boolean hasNext=all.size()>page.limit();
         List<Item> items=hasNext?all.subList(0,page.limit()):all;
         Item last=items.isEmpty()?null:items.getLast();
@@ -55,7 +56,6 @@ public class MyListingsReader {
         return new Page(items,next,Kst.at(now));
     }
 
-    private static OffsetDateTime time(java.sql.Timestamp value) { return value==null?null:Kst.at(value.toInstant()); }
     private static ApiException invalid(String field) { return ApiException.validation(List.of(new FieldErrorItem(field,"INVALID_VALUE","허용된 값을 입력해 주세요."))); }
     public record Page(List<Item> items,String nextCursor,OffsetDateTime pricedAt) { }
     public record Item(Long listingId,Long performanceId,String performanceTitle,OffsetDateTime sessionStartsAt,String type,int quantity,String seatType,String seatGrade,

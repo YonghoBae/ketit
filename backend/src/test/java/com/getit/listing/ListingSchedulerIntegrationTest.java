@@ -10,6 +10,8 @@ import com.getit.TestcontainersConfiguration;
 import com.getit.matching.ListingMatchingService;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -47,9 +49,9 @@ class ListingSchedulerIntegrationTest {
         jdbc.sql("INSERT INTO performance(id,kopis_id,title,venue_name,starts_on,ends_on,seat_grade_parsed,seat_grade_prices,created_at,updated_at) VALUES(55501,'SCHED55501','공연','공연장','2026-01-01','2099-12-31',FALSE,'{}',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))")
                 .update();
         jdbc.sql("INSERT INTO performance_session(id,performance_id,starts_at,created_at) VALUES(:id,55501,:at,UTC_TIMESTAMP(6))")
-                .param("id", PAST_SESSION).param("at", java.sql.Timestamp.from(now.minus(Duration.ofMinutes(1)))).update();
+                .param("id", PAST_SESSION).param("at", LocalDateTime.ofInstant(now.minus(Duration.ofMinutes(1)), ZoneOffset.UTC)).update();
         jdbc.sql("INSERT INTO performance_session(id,performance_id,starts_at,created_at) VALUES(:id,55501,:at,UTC_TIMESTAMP(6))")
-                .param("id", FUTURE_SESSION).param("at", java.sql.Timestamp.from(now.plus(Duration.ofDays(30)))).update();
+                .param("id", FUTURE_SESSION).param("at", LocalDateTime.ofInstant(now.plus(Duration.ofDays(30)), ZoneOffset.UTC)).update();
     }
 
     private void listing(long id, long sessionId, String type, String status) {
@@ -61,7 +63,7 @@ class ListingSchedulerIntegrationTest {
     private void dutch(long id, String status, Duration startedAgo) {
         listing(id, FUTURE_SESSION, "DUTCH", status);
         jdbc.sql("INSERT INTO listing_dutch(listing_id,start_price,floor_price,step_amount,step_interval_min,started_at) VALUES(:id,100000,60000,10000,10,:at)")
-                .param("id", id).param("at", java.sql.Timestamp.from(now.minus(startedAgo))).update();
+                .param("id", id).param("at", LocalDateTime.ofInstant(now.minus(startedAgo), ZoneOffset.UTC)).update();
     }
 
     private Integer version(long id) {

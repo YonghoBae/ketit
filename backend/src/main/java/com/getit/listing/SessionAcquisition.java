@@ -79,7 +79,7 @@ public class SessionAcquisition {
                         WHERE performance_id = :performanceId AND starts_at = :startsAt FOR UPDATE
                         """)
                 .param("performanceId", performanceId)
-                .param("startsAt", java.sql.Timestamp.from(startsAt))
+                .param("startsAt", com.getit.common.time.Utc.toDb(startsAt))
                 .query(Long.class)
                 .optional();
     }
@@ -91,8 +91,8 @@ public class SessionAcquisition {
                             ON DUPLICATE KEY UPDATE id = id
                             """)
                     .param("performanceId", performanceId)
-                    .param("startsAt", java.sql.Timestamp.from(startsAt))
-                    .param("now", java.sql.Timestamp.from(now))
+                    .param("startsAt", com.getit.common.time.Utc.toDb(startsAt))
+                    .param("now", com.getit.common.time.Utc.toDb(now))
                     .update();
         // 업서트가 성공했으면 행은 반드시 있다. 없으면 공연이 없는 게 아니라 불변식이 깨진 것이다.
         return findSession(performanceId, startsAt).orElseThrow(() -> new IllegalStateException(

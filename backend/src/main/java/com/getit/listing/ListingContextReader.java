@@ -37,7 +37,7 @@ public class ListingContextReader {
                 .param("id", sessionId)
                 .query((rs, n) -> new SessionContext(
                         rs.getLong("performance_id"),
-                        rs.getTimestamp("starts_at").toInstant()))
+                        com.getit.common.time.Utc.fromDb(rs, "starts_at")))
                 .optional();
     }
 
