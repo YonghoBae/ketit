@@ -18,7 +18,11 @@ export function ErrorState({
   return <div role="alert" className="rounded-md border border-orange-soft bg-surface p-5 text-sm text-ink"><p className="font-bold">{title}</p><p className="mt-1 text-ink-secondary">{message}</p>{action && <div className="mt-3">{action}</div>}</div>
 }
 
-export function FieldErrors({ error }: { error: unknown }) {
+/**
+ * 서버가 준 필드 오류. `labels`를 주면 필드명을 화면 라벨로 옮긴다 — 없으면 `seatNumbers`
+ * 같은 API 필드명이 그대로 사용자에게 보인다.
+ */
+export function FieldErrors({ error, labels }: { error: unknown; labels?: Record<string, string> }) {
   if (!(error instanceof ApiError) || error.fieldErrors.length === 0) return null
-  return <ul className="rounded-md bg-orange-soft p-3 text-sm text-ink" aria-label="입력 오류">{error.fieldErrors.map((item) => <li key={`${item.field}-${item.code}`}><b>{item.field}</b>: {item.message}</li>)}</ul>
+  return <ul className="rounded-md bg-orange-soft p-3 text-sm text-ink" aria-label="입력 오류">{error.fieldErrors.map((item) => <li key={`${item.field}-${item.code}`}><b>{labels?.[item.field] ?? item.field}</b>: {item.message}</li>)}</ul>
 }

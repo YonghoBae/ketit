@@ -64,6 +64,29 @@ export function validateListing(draft: ListingDraft, performance: PerformanceSum
   return errors
 }
 
+/** 배송비. ESCROW-AMT-002가 고정한 플랫폼 상수다. */
+export const SHIPPING_FEE = 3000
+
+/**
+ * 판매자 정산 예정액. 근거는 ESCROW-AMT-001(정산액 = 상품금액 + 배송비, 수수료 0원)이다.
+ *
+ * 배송비가 조건부인 이유는 실제 거래방식이 주문 시점에 하나로 정해지기 때문이다. 여러
+ * 방식을 허용한 매물에서는 AP-MATCH-005의 우선순위(PIN → ONSITE → SHIPPING → OTHER)로
+ * 서버가 고르므로, SHIPPING만 허용한 경우에만 3,000원이 확정된다.
+ */
+export function payoutPreview(draft: ListingDraft): {
+  unitPrice: number; quantity: number; productAmount: number
+  shippingFee: number; shippingCertain: boolean; payout: number
+} {
+  const unitPrice = Number(draft.type === 'NORMAL' ? draft.price : draft.startPrice)
+  const quantity = Number(draft.quantity)
+  const valid = Number.isFinite(unitPrice) && unitPrice > 0 && Number.isSafeInteger(quantity) && quantity > 0
+  const productAmount = valid ? unitPrice * quantity : 0
+  const shippingCertain = draft.delivery.length === 1 && draft.delivery[0] === 'SHIPPING'
+  const shippingFee = shippingCertain ? SHIPPING_FEE : 0
+  return { unitPrice: valid ? unitPrice : 0, quantity: valid ? quantity : 0, productAmount, shippingFee, shippingCertain, payout: productAmount + shippingFee }
+}
+
 export function listingPayload(d: ListingDraft, performanceId: number, manualFaceValue: boolean, negotiable: boolean, original?: Listing, now = Date.now()): Record<string, unknown> {
   if (original && original.status !== 'AVAILABLE') return { version: original.version, description: d.description.trim() || null }
   const data: Record<string, unknown> = {

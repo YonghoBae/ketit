@@ -5,13 +5,22 @@ import Button from '../common/Button'
 import TextField from '../common/TextField'
 import { ErrorState, FieldErrors, LoadingState } from '../common/AsyncState'
 import { won } from '../../data/mockData'
-import { draftFromListing, listingPayload, newListingDraft, seoulInput, validateListing, type GradeResult, type ListingDraft } from './listingForm'
+import { draftFromListing, listingPayload, newListingDraft, payoutPreview, seoulInput, validateListing, type GradeResult, type ListingDraft } from './listingForm'
 import type { ListingWorkspace, SellerEligibility } from './listingWorkspace'
 import TicketOcr from './TicketOcr'
 import { applyOcrSuggestion } from './ocrSuggestions'
 
 const inputStyle = 'min-h-12 w-full min-w-0 rounded-md border border-line bg-surface px-3 text-base text-ink disabled:bg-soft'
 const deliveryOptions = [['PIN', '모바일 PIN'], ['ONSITE', '현장 전달'], ['SHIPPING', '배송 (3,000원)'], ['OTHER', '기타']] as const
+/** 서버 필드 오류를 화면 라벨로 옮긴다. 없으면 API 필드명이 그대로 사용자에게 보인다. */
+const fieldLabels: Record<string, string> = {
+  performanceId: '공연', sessionStartsAt: '공연 회차 일시', quantity: '매수', seatType: '좌석 형태',
+  seatGrade: '좌석 등급', floor: '층', zone: '구역', rowNo: '열', seatNumbers: '좌석 번호',
+  entryNo: '입장 번호', sellerAttestedAdjacent: '연석 보증', delivery: '전달 방법', type: '판매 방식',
+  price: '1매당 판매가', faceValue: '1매당 정가', negotiable: '가격제안 허용', description: '설명',
+  'dutch.startPrice': '1매당 시작가', 'dutch.floorPrice': '1매당 최저가',
+  'dutch.stepAmount': '하락폭', 'dutch.stepIntervalMin': '하락 간격',
+}
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return <section className="grid min-w-0 gap-4 rounded-lg border border-line bg-surface p-4 sm:p-6"><h2 className="text-base font-extrabold">{title}</h2>{children}</section>
 }
@@ -44,6 +53,30 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
   const onlyDescription = !!original && original.status !== 'AVAILABLE'
   const sellerBlocked = !original && (!eligibility.verifiedAccount || !eligibility.activeCard || eligibility.sellerStatus !== 'ACTIVE')
   const change = <K extends keyof ListingDraft>(key: K, value: ListingDraft[K]) => setDraft((current) => ({ ...current, [key]: value }))
+  const formRef = useRef<HTMLFormElement>(null)
+
+  /**
+   * 첫 오류로 화면을 옮긴다. 섹션이 여섯 개인 긴 폼에서 버튼은 맨 아래, 오류는 위쪽에
+   * 뜬다 — 데려가지 않으면 사용자에게는 "아무 반응이 없다"로 보인다. 오류 표시 자체는
+   * TextField가 role="alert"·aria-invalid로 이미 그린다.
+   */
+  const focusFirstError = () => {
+    // setErrors 직후에는 아직 그려지지 않았다. 페인트 뒤에 찾는다.
+    requestAnimationFrame(() => {
+      const form = formRef.current
+      if (!form) return
+      const target = form.querySelector<HTMLElement>('[aria-invalid="true"]') ?? form.querySelector<HTMLElement>('[role="alert"]')
+      target?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) target.focus({ preventScroll: true })
+    })
+  }
+  /** 버튼이 비활성인 이유. 화면에 적지 않으면 "등록이 안 되는 앱"으로 읽힌다. */
+  const blockedReason = sellerBlocked ? '판매 조건을 먼저 충족해주세요.'
+    : metadataLoading ? '공연 정보를 불러오는 중입니다.'
+    : metadataError ? '공연 정보를 불러오지 못했습니다. 위에서 다시 불러와주세요.'
+    : !grades ? '공연을 검색해 선택하면 등록할 수 있습니다.'
+    : submitError instanceof ApiError && submitError.status === 409 ? '매물 상태가 바뀌었습니다. 최신 상태를 다시 불러와주세요.'
+    : null
 
   useEffect(() => {
     selectedPerformance.current = performanceId
@@ -88,10 +121,10 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
     if (submitting.current || sellerBlocked || metadataLoading) return
-    if (!performance || !grades) { setErrors({ performance: '공연과 좌석 정보를 먼저 불러와주세요.' }); return }
+    if (!performance || !grades) { setErrors({ performance: '공연과 좌석 정보를 먼저 불러와주세요.' }); focusFirstError(); return }
     const validation = validateListing(draft, performance, grades, original)
     setErrors(validation); setSubmitError(null)
-    if (Object.keys(validation).length) return
+    if (Object.keys(validation).length) { focusFirstError(); return }
     const payload = listingPayload(draft, performanceId, grades.faceValueInputRequired, negotiable, original)
     if (original && Object.keys(payload).length === 1) { setErrors({ form: '변경한 내용이 없습니다.' }); return }
     submitting.current = true; setBusy(true)
@@ -105,7 +138,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
     <TextField label={label} value={String(draft[key])} error={errors[key]} {...props} onChange={(event) => change(key, event.target.value as never)} />
   const faceValue = grades?.faceValueInputRequired ? Number(draft.faceValue) : grades?.grades.find((grade) => grade.name === draft.seatGrade)?.faceValue
 
-  return <form onSubmit={submit} noValidate className="grid gap-5">
+  return <form ref={formRef} onSubmit={submit} noValidate className="grid gap-5">
     {!original && <TicketOcr api={api} token={token} disabled={busy || metadataLoading} onApply={(result) => {
       setDraft((current) => applyOcrSuggestion(current, result)); setErrors({}); setSubmitError(null)
       if (result.performanceId !== null) {
@@ -165,17 +198,39 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
           <p className="text-xs text-ink-secondary">판매가와 더치 시작가는 정가를 넘을 수 없습니다. 금액은 모두 1매 기준입니다.</p>
         </Section>
       </fieldset>
-      <Section title="05 판매자 설명">
+      {!onlyDescription && <Section title="05 정산 예정액">
+        {(() => {
+          const preview = payoutPreview(draft)
+          const row = (label: string, value: string, strong = false) =>
+            <div className={`flex items-center justify-between gap-3 ${strong ? 'text-base font-bold' : 'text-sm'}`}><span>{label}</span><b className="tabular-nums">{value}</b></div>
+          return <div className="grid gap-2">
+            {row(`티켓 금액 (${preview.quantity || 0}매)`, preview.productAmount ? won(preview.productAmount) : '판매가를 입력해주세요')}
+            {row('배송비', won(preview.shippingFee))}
+            {row('플랫폼 중개 수수료', '0원')}
+            <div className="border-t border-line pt-2">{row('판매자 정산 예정액', preview.payout ? won(preview.payout) : '-', true)}</div>
+            {!preview.shippingCertain && draft.delivery.includes('SHIPPING') &&
+              <p className="text-xs text-ink-secondary">배송 외의 방법도 허용했으므로 실제 거래방식은 주문 시점에 정해집니다. 배송으로 정해지면 3,000원이 더해집니다.</p>}
+            {draft.type === 'DUTCH' && <p className="text-xs text-ink-secondary">더치옥션은 시작가 기준 금액입니다. 가격이 내려간 뒤 팔리면 정산액도 그만큼 줄어듭니다.</p>}
+            <p className="text-xs text-ink-secondary">구매확정 후 정산 계좌로 전액 입금됩니다. 중개 수수료는 없습니다.</p>
+          </div>
+        })()}
+      </Section>}
+      <Section title="06 판매자 설명">
         {onlyDescription && <p className="rounded-md bg-soft p-3 text-sm">현재 상태에서는 설명만 수정할 수 있습니다.</p>}
         <label className="grid gap-2 text-sm font-bold">설명 (선택)<textarea className={`${inputStyle} min-h-28 py-3`} maxLength={1000} value={draft.description} onChange={(event) => change('description', event.target.value)} /></label>
         {errors.description && <p role="alert">{errors.description}</p>}
       </Section>
     </fieldset>
     {errors.form && <p role="alert">{errors.form}</p>}
-    {!!submitError && <><ErrorState error={submitError} action={submitError instanceof ApiError && submitError.status === 409 ? <Button onClick={onReload}>최신 상태 다시 불러오기 (입력 초기화)</Button> : undefined} /><FieldErrors error={submitError} />
+    {/* 요약은 role="status"다. 필드 오류가 이미 role="alert"이므로 alert을 하나 더 두면
+        스크린리더가 같은 사건을 두 번 읽는다. 요약은 보조 안내다. */}
+    {Object.keys(errors).filter((key) => key !== 'form').length > 0 &&
+      <p role="status" className="text-sm text-red-800">입력 {Object.keys(errors).filter((key) => key !== 'form').length}곳을 확인해주세요.</p>}
+    {!!submitError && <><ErrorState error={submitError} action={submitError instanceof ApiError && submitError.status === 409 ? <Button onClick={onReload}>최신 상태 다시 불러오기 (입력 초기화)</Button> : undefined} /><FieldErrors error={submitError} labels={fieldLabels} />
       {submitError instanceof ApiError && submitError.code === 'PAYMENT_METHOD_NOT_REGISTERED' && <Link to="/my/payments" className="underline">결제수단 관리</Link>}
       {submitError instanceof ApiError && submitError.code === 'LINKED_ACCOUNT_NOT_VERIFIED' && <p>정산 계좌 인증을 완료한 후 판매 조건을 다시 확인해주세요. <Link to="/my/payments" className="underline">정산 계좌 연결</Link></p>}
     </>}
     <Button type="submit" busy={busy} disabled={sellerBlocked || metadataLoading || !!metadataError || !grades || (submitError instanceof ApiError && submitError.status === 409)}>{busy ? '저장 중…' : original ? '변경 내용 저장' : '매물 등록하기'}</Button>
+    {blockedReason && <p className="text-sm text-ink-secondary">{blockedReason}</p>}
   </form>
 }

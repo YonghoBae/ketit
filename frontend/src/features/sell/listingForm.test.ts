@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Listing, PerformanceSummary } from '../../api'
-import { draftFromListing, listingPayload, newListingDraft, seoulInput, validateListing } from './listingForm'
+import { SHIPPING_FEE, draftFromListing, listingPayload, newListingDraft, payoutPreview, seoulInput, validateListing } from './listingForm'
 
 const show: PerformanceSummary = { id: 1, title: '공연', genre: 'CONCERT', venueName: '공연장', posterUrl: null, startsOn: '2026-09-01', endsOn: '2026-10-01' }
 const grades = { faceValueInputRequired: false, grades: [{ name: 'VIP', faceValue: 132000 }] }
@@ -54,5 +54,25 @@ describe('listing contract', () => {
     const item = { ...original, description: 'old', zone: 'A' }
     expect(listingPayload({ ...draftFromListing(item), description: '', zone: '' }, 1, false, false, item)).toEqual({ version: 7, description: null, zone: null })
     expect(seoulInput('2026-09-20T10:30:00Z')).toBe('2026-09-20T19:30')
+  })
+})
+
+describe('판매자 정산 예정액', () => {
+  it('상품금액 = 단가 x 매수이고 수수료는 없다 (ESCROW-AMT-001)', () => {
+    const preview = payoutPreview({ ...valid, price: '100000', quantity: '2' })
+    expect(preview).toMatchObject({ unitPrice: 100000, quantity: 2, productAmount: 200000, shippingFee: 0, payout: 200000 })
+  })
+  it('배송만 허용했을 때만 배송비를 확정한다 (ESCROW-AMT-002)', () => {
+    expect(payoutPreview({ ...valid, delivery: ['SHIPPING'] })).toMatchObject({ shippingCertain: true, shippingFee: SHIPPING_FEE })
+  })
+  it('다른 방법도 허용하면 실제 거래방식이 주문 시점에 정해지므로 배송비를 더하지 않는다 (AP-MATCH-005)', () => {
+    const preview = payoutPreview({ ...valid, delivery: ['PIN', 'SHIPPING'], price: '100000', quantity: '1' })
+    expect(preview).toMatchObject({ shippingCertain: false, shippingFee: 0, payout: 100000 })
+  })
+  it('더치는 시작가를 기준으로 계산한다', () => {
+    expect(payoutPreview({ ...valid, type: 'DUTCH', price: '', startPrice: '90000', quantity: '2' }).payout).toBe(180000)
+  })
+  it.each(['', '0', '-1000', 'abc'])('판매가가 아직 유효하지 않으면 0으로 둔다: %s', (price) => {
+    expect(payoutPreview({ ...valid, price }).payout).toBe(0)
   })
 })

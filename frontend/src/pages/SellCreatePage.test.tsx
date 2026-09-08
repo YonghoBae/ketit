@@ -38,6 +38,37 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 describe('listing registration and editing', () => {
+  it('정산 예정액이 입력에 따라 즉시 바뀌고 수수료 0원을 보여준다', async () => {
+    renderSell()
+    await fill()
+    // 100,000원 x 1매, 모바일 PIN이므로 배송비 없음
+    await waitFor(() => expect(screen.getByText('판매자 정산 예정액').closest('div')).toHaveTextContent('100,000원'))
+    expect(screen.getByText('플랫폼 중개 수수료').closest('div')).toHaveTextContent('0원')
+    fireEvent.change(screen.getByLabelText('매수'), { target: { value: '2' } })
+    fireEvent.change(screen.getByLabelText('좌석 번호'), { target: { value: '5, 7' } })
+    await waitFor(() => expect(screen.getByText('판매자 정산 예정액').closest('div')).toHaveTextContent('200,000원'))
+    // 배송만 허용하면 배송비 3,000원이 확정된다 (ESCROW-AMT-002)
+    fireEvent.click(screen.getByLabelText('모바일 PIN'))
+    fireEvent.click(screen.getByLabelText('배송 (3,000원)'))
+    await waitFor(() => expect(screen.getByText('판매자 정산 예정액').closest('div')).toHaveTextContent('203,000원'))
+  })
+  it('검증 실패 시 오류 개수를 요약하고 첫 오류로 포커스를 옮긴다', async () => {
+    renderSell()
+    await fill()
+    fireEvent.change(screen.getByLabelText('좌석 번호'), { target: { value: '' } })
+    fireEvent.change(screen.getByLabelText('열'), { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: '매물 등록하기' }))
+    expect(await screen.findByText(/입력 2곳을 확인해주세요/)).toBeInTheDocument()
+    expect(listingWorkspace.create).not.toHaveBeenCalled()
+    await waitFor(() => expect(screen.getByLabelText('열')).toHaveFocus())
+  })
+  it('공연을 고르지 않으면 등록 버튼이 비활성인 이유를 알려준다', async () => {
+    renderSell()
+    await screen.findByLabelText('공연 검색')
+    expect(screen.getByRole('button', { name: '매물 등록하기' })).toBeDisabled()
+    expect(screen.getByText('공연을 검색해 선택하면 등록할 수 있습니다.')).toBeInTheDocument()
+  })
+
   it('keeps partial OCR values when the seller searches for an unmatched performance', async () => {
     const result = await previewListingWorkspace.ocrAutofill('token', new File([], 'ticket.png'))
     vi.mocked(listingWorkspace.ocrAutofill).mockResolvedValue({ ...result, performanceId: null, performanceTitle: null, seatGrade: 'UNKNOWN' })
