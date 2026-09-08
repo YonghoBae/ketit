@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.getit.TestcontainersConfiguration;
+import com.getit.common.time.Utc;
 import com.getit.common.security.JwtTokenService;
 import com.getit.common.security.Role;
 import java.time.Instant;
@@ -454,7 +455,7 @@ class AgentApiTest {
     private Instant createdAtOf(long agentId) {
         return jdbcClient.sql("SELECT created_at FROM agent WHERE id = :id")
                 .param("id", agentId)
-                .query((rs, n) -> rs.getTimestamp(1).toInstant())
+                .query((rs, n) -> Utc.fromDb(rs, "created_at"))
                 .single();
     }
 

@@ -1,13 +1,12 @@
 package com.getit.search;
 
 import com.getit.common.time.Kst;
+import com.getit.common.time.Utc;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -67,7 +66,7 @@ public class SearchRepository {
                 """ + PRICE + " AS unit_price " + FROM
                 + " JOIN `user` u ON u.id = l.seller_id LEFT JOIN listing_dutch d ON d.listing_id = l.id "
                 + c.sql() + ") result WHERE 1 = 1 ";
-        c.params().put("now", LocalDateTime.ofInstant(now, ZoneOffset.UTC));
+        c.params().put("now", Utc.toDb(now));
         if (cursor != null) {
             sql += """
                      AND (unit_price > :cursorPrice OR (unit_price = :cursorPrice AND
@@ -127,11 +126,11 @@ public class SearchRepository {
         if (excluded != Facet.DATETIME) {
             if (f.dateFrom() != null) {
                 predicates.add("s.starts_at >= :dateFrom");
-                params.put("dateFrom", LocalDateTime.ofInstant(f.dateFrom().atStartOfDay(Kst.ZONE).toInstant(), ZoneOffset.UTC));
+                params.put("dateFrom", Utc.toDb(f.dateFrom().atStartOfDay(Kst.ZONE).toInstant()));
             }
             if (f.dateTo() != null) {
                 predicates.add("s.starts_at < :dateToExclusive");
-                params.put("dateToExclusive", LocalDateTime.ofInstant(f.dateTo().plusDays(1).atStartOfDay(Kst.ZONE).toInstant(), ZoneOffset.UTC));
+                params.put("dateToExclusive", Utc.toDb(f.dateTo().plusDays(1).atStartOfDay(Kst.ZONE).toInstant()));
             }
             if (f.time() != null) {
                 predicates.add("(" + TIME_SLOT + ") = :time");
@@ -183,13 +182,13 @@ public class SearchRepository {
     private SearchResponse.Listing listing(ResultSet rs) throws SQLException {
         boolean standing = "STANDING".equals(rs.getString("seat_type"));
         return new SearchResponse.Listing(rs.getLong("id"), rs.getString("type"), rs.getLong("performance_id"),
-                rs.getString("title"), rs.getLong("session_id"), Kst.at(rs.getObject("starts_at", LocalDateTime.class).toInstant(ZoneOffset.UTC)),
+                rs.getString("title"), rs.getLong("session_id"), Kst.at(Utc.fromDb(rs, "starts_at")),
                 rs.getString("venue_name"), rs.getString("seat_type"), rs.getString("seat_grade"),
                 standing ? null : rs.getObject("floor", Integer.class), standing ? null : rs.getString("zone"),
                 standing ? null : rs.getString("row_no"), rs.getInt("quantity"), rs.getBoolean("seller_attested_adjacent"),
                 mapper.readValue(rs.getString("delivery"), new TypeReference<List<String>>() { }),
                 rs.getInt("unit_price"), rs.getInt("face_value"), rs.getBoolean("negotiable"), rs.getString("status"),
-                rs.getInt("version"), Kst.at(rs.getObject("created_at", LocalDateTime.class).toInstant(ZoneOffset.UTC)));
+                rs.getInt("version"), Kst.at(Utc.fromDb(rs, "created_at")));
     }
 
     private record Conditions(String sql, Map<String, Object> params) {

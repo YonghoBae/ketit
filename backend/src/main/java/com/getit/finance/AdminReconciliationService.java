@@ -7,6 +7,7 @@ import com.getit.common.page.CursorCodec;
 import com.getit.common.page.CursorPage;
 import com.getit.common.page.CursorPageRequest;
 import com.getit.common.time.Kst;
+import com.getit.common.time.Utc;
 import com.getit.finance.dto.AggregateRef;
 import com.getit.finance.dto.PaymentRef;
 import com.getit.finance.dto.PaymentReconcileResponse;
@@ -125,7 +126,7 @@ public class AdminReconciliationService {
                          LIMIT :limit
                         """)
                 .param("cursorUpdatedAt", cursor == null ? null
-                        : java.sql.Timestamp.from(cursor.createdAt()))
+                        : Utc.toDb(cursor.createdAt()))
                 .param("cursorId", cursor == null ? null : cursor.id())
                 .param("limit", page.fetchSize())
                 .query((rs, rowNum) -> new ReviewRequiredPaymentItem(
@@ -142,8 +143,7 @@ public class AdminReconciliationService {
                         rs.getInt("quantity"),
                         rs.getInt("shipping_fee"),
                         rs.getInt("total_amount"),
-                        rs.getTimestamp("unknown_since") == null ? null
-                                : Kst.format(rs.getTimestamp("unknown_since").toInstant())))
+                        Kst.format(Utc.fromDb(rs, "unknown_since"))))
                 .list());
 
         boolean hasNext = rows.size() > page.limit();
@@ -339,7 +339,7 @@ public class AdminReconciliationService {
 
     private Instant updatedAtOfPayment(Long paymentId) {
         return jdbcClient.sql("SELECT updated_at FROM payment WHERE id = :id")
-                .param("id", paymentId).query(java.sql.Timestamp.class).single().toInstant();
+                .param("id", paymentId).query((rs, rowNum) -> Utc.fromDb(rs, "updated_at")).single();
     }
 
     /** 실패 확정이 커밋된 <b>뒤에</b> 다음 후보를 찾는다(SEQ-05). */

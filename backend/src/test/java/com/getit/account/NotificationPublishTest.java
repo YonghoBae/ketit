@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.getit.TestcontainersConfiguration;
+import com.getit.common.time.Utc;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -164,7 +165,7 @@ class NotificationPublishTest {
                 """)
                 .param("id", id).param("email", email).param("nickname", "수신자" + id)
                 .param("phone", phone)
-                .param("verifiedAt", phone == null ? null : java.sql.Timestamp.from(java.time.Instant.now()))
+                .param("verifiedAt", phone == null ? null : Utc.toDb(java.time.Instant.now()))
                 .update();
     }
 

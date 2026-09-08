@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.getit.TestcontainersConfiguration;
+import com.getit.common.time.Utc;
 import com.getit.common.security.JwtTokenService;
 import com.getit.common.security.Role;
 import com.getit.contract.SellerSanctionService;
@@ -606,7 +607,7 @@ class DisputeApiTest {
                         """)
                 .param("orderId", orderId).param("sellerId", SELLER).param("accountId", accountId)
                 .param("amount", TOTAL)
-                .param("startedAt", transferred ? java.sql.Timestamp.from(java.time.Instant.now()) : null)
+                .param("startedAt", transferred ? Utc.toDb(java.time.Instant.now()) : null)
                 .update();
     }
 

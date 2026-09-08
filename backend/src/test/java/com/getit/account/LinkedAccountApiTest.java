@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.getit.TestcontainersConfiguration;
+import com.getit.common.time.Utc;
 import com.getit.common.security.JwtTokenService;
 import com.getit.common.security.Role;
 import com.getit.contract.AccountAuthGateway;
@@ -22,6 +23,7 @@ import com.getit.contract.AccountAuthGateway.AuthFailure;
 import com.getit.contract.AccountAuthGateway.CheckResult;
 import com.getit.contract.ProviderOutcome;
 import com.jayway.jsonpath.JsonPath;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -392,9 +394,9 @@ class LinkedAccountApiTest {
                 """).param("id", id).param("email", email).param("nickname", "판매자" + id).update();
     }
 
-    private java.sql.Timestamp verifiedAtOf(long id) {
+    private Instant verifiedAtOf(long id) {
         return jdbcClient.sql("SELECT verified_at FROM linked_account WHERE id = :id")
-                .param("id", id).query(java.sql.Timestamp.class).optional().orElse(null);
+                .param("id", id).query((rs, n) -> Utc.fromDb(rs, "verified_at")).optional().orElse(null);
     }
 
     private String ssafyUserKeyOf(long userId) {

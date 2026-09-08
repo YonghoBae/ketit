@@ -2,6 +2,7 @@ package com.getit.agent;
 
 import com.getit.common.error.ApiException;
 import com.getit.common.error.FieldErrorItem;
+import com.getit.common.time.Utc;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
@@ -186,12 +187,9 @@ public class AgentValidator {
     }
 
     private Optional<Instant> lastSessionStart(Long performanceId) {
-        return jdbcClient.sql("SELECT MAX(starts_at) FROM performance_session WHERE performance_id = :id")
+        return jdbcClient.sql("SELECT MAX(starts_at) AS last_starts_at FROM performance_session WHERE performance_id = :id")
                 .param("id", performanceId)
-                .query((rs, n) -> {
-                    java.sql.Timestamp ts = rs.getTimestamp(1);
-                    return ts == null ? null : ts.toInstant();
-                })
+                .query((rs, n) -> Utc.fromDb(rs, "last_starts_at"))
                 .optional()
                 .filter(java.util.Objects::nonNull);
     }

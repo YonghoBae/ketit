@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.getit.TestcontainersConfiguration;
+import com.getit.common.time.Utc;
 import com.getit.common.security.JwtTokenService;
 import com.getit.common.security.Role;
 import com.jayway.jsonpath.JsonPath;
@@ -216,7 +217,7 @@ class NotificationApiTest {
                         DATE_SUB(NOW(6), INTERVAL :minutes MINUTE))
                 """)
                 .param("user", userId).param("type", type).param("title", title)
-                .param("readAt", read ? java.sql.Timestamp.from(java.time.Instant.now()) : null)
+                .param("readAt", read ? Utc.toDb(java.time.Instant.now()) : null)
                 .param("minutes", minutesAgo)
                 .update();
         return jdbcClient.sql("SELECT MAX(id) FROM notification").query(Long.class).single();
