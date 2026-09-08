@@ -1,5 +1,6 @@
 package com.getit.search;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -40,6 +41,57 @@ public class SearchChatRepository {
                 .param("grades", grades)
                 .query(String.class)
                 .list());
+    }
+
+    /**
+     * 요청한 공연 일시 조건에 맞는 회차가 하나라도 저장돼 있는지. 날짜는 {@code Asia/Seoul} 기준이며 시간대 경계는
+     * 검색과 같다(search-api.md §7 — MORNING [00,12), AFTERNOON [12,18), EVENING [18,24)).
+     */
+    boolean sessionExists(LocalDate dateFrom, LocalDate dateTo, String time) {
+        StringBuilder sql = new StringBuilder("""
+                SELECT COUNT(*) FROM performance_session s
+                WHERE 1 = 1
+                """);
+        if (dateFrom != null) {
+            sql.append(" AND DATE(CONVERT_TZ(s.starts_at, '+00:00', '+09:00')) >= :dateFrom");
+        }
+        if (dateTo != null) {
+            sql.append(" AND DATE(CONVERT_TZ(s.starts_at, '+00:00', '+09:00')) <= :dateTo");
+        }
+        if (time != null) {
+            sql.append(switch (time) {
+                case "MORNING" -> " AND HOUR(CONVERT_TZ(s.starts_at, '+00:00', '+09:00')) < 12";
+                case "AFTERNOON" -> " AND HOUR(CONVERT_TZ(s.starts_at, '+00:00', '+09:00')) BETWEEN 12 AND 17";
+                default -> " AND HOUR(CONVERT_TZ(s.starts_at, '+00:00', '+09:00')) >= 18";
+            });
+        }
+        var query = jdbc.sql(sql.toString());
+        if (dateFrom != null) {
+            query.param("dateFrom", dateFrom);
+        }
+        if (dateTo != null) {
+            query.param("dateTo", dateTo);
+        }
+        return query.query(Integer.class).single() > 0;
+    }
+
+    /** 유통 중인 매물이 실제로 제시하는 거래방식만 돌려준다. {@code listing.delivery}는 JSON 배열이다. */
+    Set<String> existingDeliveryMethods(List<String> methods) {
+        Set<String> existing = new java.util.HashSet<>();
+        for (String method : methods) {
+            Integer count = jdbc.sql("""
+                            SELECT COUNT(*) FROM listing
+                            WHERE status = 'AVAILABLE' AND deleted_at IS NULL
+                              AND JSON_CONTAINS(delivery, JSON_QUOTE(:method))
+                            """)
+                    .param("method", method)
+                    .query(Integer.class)
+                    .single();
+            if (count > 0) {
+                existing.add(method);
+            }
+        }
+        return existing;
     }
 
     private static String escape(String raw) {
