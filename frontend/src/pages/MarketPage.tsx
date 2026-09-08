@@ -10,6 +10,9 @@ import PopularChart from '../features/market/PopularChart'
 import { useListingSearch } from '../api/useListingSearch'
 import { USE_REAL_API } from '../config/runtime'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
+import HomeDutchSection from '../features/home-dutch/HomeDutchSection'
+import { homeDutchPreview, previewDetailPath } from '../features/home-dutch/preview'
+import { loadHomeDutch } from '../api/homeDutch'
 
 export default function MarketPage() {
   const { tickets } = useStore()
@@ -92,6 +95,7 @@ export default function MarketPage() {
           </div>
         )}
       </section>
+      {!q && !category && <HomeDutchSection load={USE_REAL_API ? loadHomeDutch : homeDutchPreview} preview={!USE_REAL_API} detailPath={USE_REAL_API ? undefined : previewDetailPath} />}
     </div>
   )
 }
