@@ -35,4 +35,10 @@ describe('routes', () => {
     renderAt('/')
     expect(screen.getAllByRole('link', { name: '예약구매' }).length).toBeGreaterThan(0)
   })
+
+  it('blocks a non-admin before mounting the performance sync screen', () => {
+    renderAt('/admin/performance-sync-runs')
+    expect(screen.getByRole('alert')).toHaveTextContent('이 작업을 수행할 권한이 없습니다.')
+    expect(screen.queryByRole('heading', { name: '공연 적재 이력' })).not.toBeInTheDocument()
+  })
 })

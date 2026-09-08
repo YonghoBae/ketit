@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, useNavigate } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import App from '../App'
 import { StoreProvider } from '../data/store'
@@ -10,6 +10,23 @@ function renderPage() {
 }
 
 describe('LastcallPage', () => {
+  it('restores the calendar date on direct entry and browser back from a ticket', async () => {
+    function Back() { const navigate = useNavigate(); return <button onClick={() => navigate(-1)}>검증 뒤로</button> }
+    const user = userEvent.setup()
+    render(<StoreProvider><MemoryRouter initialEntries={['/lastcall?view=calendar&date=2026-09-09']}><Back /><App /></MemoryRouter></StoreProvider>)
+    const selected = screen.getByRole('region', { name: '9월 9일 라스트콜' })
+    expect(within(selected).getAllByRole('link', { name: '티켓 보기' })).toHaveLength(2)
+    await user.click(within(selected).getAllByRole('link', { name: '티켓 보기' })[0])
+    await user.click(screen.getByRole('button', { name: '검증 뒤로' }))
+    expect(screen.getByRole('button', { name: '달력 보기' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('region', { name: '9월 9일 라스트콜' })).toBeInTheDocument()
+  })
+
+  it('falls back safely for an impossible date query', () => {
+    render(<StoreProvider><MemoryRouter initialEntries={['/lastcall?view=calendar&date=2026-02-31']}><App /></MemoryRouter></StoreProvider>)
+    expect(screen.getByText('2026년 9월')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '2월 31일 라스트콜' })).not.toBeInTheDocument()
+  })
   it('shows the approved list view and keeps the navigation active', () => {
     renderPage()
     expect(screen.getByRole('heading', { name: '공연일로 찾는 라스트콜' })).toBeInTheDocument()

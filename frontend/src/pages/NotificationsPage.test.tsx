@@ -10,6 +10,15 @@ const read = { id: 8804, type: 'SETTLEMENT_PAID', refId: 9088, title: '정산이
 afterEach(() => vi.unstubAllGlobals())
 
 describe('NotificationsPage', () => {
+  it('조회 실패를 빈 목록으로 표시하지 않고 재시도 성공 후에만 표시한다', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response('{}', { status: 500 })).mockResolvedValue(new Response(JSON.stringify({ items: [], nextCursor: null, hasNext: false, unreadCount: 0 }))))
+    const user = userEvent.setup()
+    render(<MemoryRouter><NotificationsPage /></MemoryRouter>)
+    await screen.findByRole('alert')
+    expect(screen.queryByText('받은 알림이 없습니다')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '다시 불러오기' }))
+    expect(await screen.findByText('받은 알림이 없습니다')).toBeInTheDocument()
+  })
   it('최신 알림과 전체 안 읽은 수를 표시하고 한 건을 명시적으로 읽음 처리한다', async () => {
     const requests: { url: string; init?: RequestInit }[] = []
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {

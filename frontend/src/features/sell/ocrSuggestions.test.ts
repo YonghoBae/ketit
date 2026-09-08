@@ -11,8 +11,8 @@ describe('OCR suggestions', () => {
   })
   it('does not infer quantity or price and resets an old adjacency attestation', () => {
     const result = applyOcrSuggestion({ ...newListingDraft, quantity: '3', price: '100000', adjacent: true, numbers: '1, 2, 3' },
-      { ...emptyOcr, seatType: 'RESERVED', floor: 0, rowNo: 'A', seatNumbers: [12], faceValue: 132000, sessionStartsAt: '2026-09-20T09:00:00Z' })
-    expect(result).toMatchObject({ quantity: '3', price: '100000', numbers: '12', adjacent: false, floor: '0', rowNo: 'A', faceValue: '132000', session: '2026-09-20T18:00' })
+      { ...emptyOcr, seatType: 'RESERVED', floor: 0, rowNo: 12, seatNumbers: [12], faceValue: 132000, sessionStartsAt: '2026-09-20T09:00:00Z' })
+    expect(result).toMatchObject({ quantity: '3', price: '100000', numbers: '12', adjacent: false, floor: '0', rowNo: '12', faceValue: '132000', session: '2026-09-20T18:00' })
   })
   it('clears incompatible seats when changing to standing', () => {
     expect(applyOcrSuggestion({ ...newListingDraft, floor: '1', rowNo: '5', numbers: '12', adjacent: true },

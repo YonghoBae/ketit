@@ -30,7 +30,7 @@ function available(item: DemoListing) {
 }
 export const previewListingWorkspace: ListingWorkspace = {
   ocrAutofill: async () => ({ performanceId: 101, performanceTitle: performance.title, sessionStartsAt: future,
-    seatType: 'RESERVED', seatGrade: 'VIP', floor: 1, zone: 'A', rowNo: '12', seatNumbers: [5], entryNo: null, faceValue: 132000 }),
+    seatType: 'RESERVED', seatGrade: 'VIP', floor: 1, zone: 'A', rowNo: 12, seatNumbers: [5], entryNo: null, faceValue: 132000 }),
   performances: async ({ q } = {}) => ({ items: !q || performance.title.includes(q) ? [performance] : [], nextCursor: null, hasNext: false }),
   performance: async () => clone(performance),
   sessions: async () => ({ items: [{ id: 4410, performanceId: 101, startsAt: future }], nextCursor: null, hasNext: false }),

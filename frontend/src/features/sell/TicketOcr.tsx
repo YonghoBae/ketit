@@ -42,7 +42,7 @@ export default function TicketOcr({ api, token, disabled, onApply }: {
         if (USE_MOCK_API && import.meta.env.DEV && previewCase !== 'normal') {
           if (previewCase === 'network') throw new ApiError(0, 'NETWORK_ERROR', '미리보기 통신 오류')
           const empty: OcrAutofillResult = { performanceId: null, performanceTitle: null, sessionStartsAt: null, seatType: null, seatGrade: null, floor: null, zone: null, rowNo: null, seatNumbers: null, entryNo: null, faceValue: null }
-          return previewCase === 'empty' ? empty : { ...empty, seatType: 'RESERVED' as const, rowNo: '12', seatNumbers: [5] }
+          return previewCase === 'empty' ? empty : { ...empty, seatType: 'RESERVED' as const, rowNo: 12, seatNumbers: [5] }
         }
         return api.ocrAutofill(token, files[0])
       })()
