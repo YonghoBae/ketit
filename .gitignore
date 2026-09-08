@@ -28,3 +28,7 @@ target/
 # Codex PPT 임시 빌드 파일
 .codex-ppt-build/
 *.pptx.inspect.ndjson
+
+# 배포 서버 실제 값과 nginx가 서빙할 프론트 빌드 산출물
+deploy/.env
+deploy/web/

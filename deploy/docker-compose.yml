@@ -1,0 +1,60 @@
+# 배포용. 로컬 개발은 backend/docker-compose.yml(MySQL 하나)을 쓴다.
+#
+#   docker compose --env-file .env up -d --build
+#
+# 프론트엔드는 이미지로 굽지 않는다. 빌드된 dist를 ./web에 두고 nginx가 그대로 서빙한다.
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: getit-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${DB_NAME}
+      MYSQL_USER: ${DB_USERNAME}
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+    command:
+      # 저장은 UTC. +09:00 변환은 애플리케이션이 한다(trade-api.md §1.2).
+      - --default-time-zone=+00:00
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+    volumes:
+      - mysql-data:/var/lib/mysql
+    # 호스트로 포트를 열지 않는다. 접속은 compose 네트워크 안에서만 한다.
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-p${MYSQL_ROOT_PASSWORD}"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  backend:
+    build:
+      context: ../backend
+    container_name: getit-backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DB_HOST: mysql
+      DB_PORT: "3306"
+    volumes:
+      # 분쟁 증빙과 채팅 이미지 원본. 단일 인스턴스 전제(application.yml 주석).
+      - app-data:/app/data
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: getit-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./web:/usr/share/nginx/html:ro
+    depends_on:
+      - backend
+
+volumes:
+  mysql-data:
+  app-data:
