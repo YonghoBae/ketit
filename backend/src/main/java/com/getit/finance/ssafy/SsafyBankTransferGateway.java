@@ -72,7 +72,10 @@ class SsafyBankTransferGateway implements BankTransferGateway {
                 Map.of(
                         "withdrawalAccountNo", platformAccountNo,
                         "depositAccountNo", accountNo,
-                        "transactionBalance", amount,
+                        // 금액은 문자열이다. 숫자로 보내면 제공자가 Q1001(본문 형식 오류)로
+                        // 거절한다 — 배포본 명세는 Long이라고 적고 있지만 실제 API는 다르다
+                        // (2026-09-08 직접 호출로 확인, ssafy-api-details.md §0.3).
+                        "transactionBalance", String.valueOf(amount),
                         "withdrawalTransactionSummary", summary,
                         "depositTransactionSummary", summary));
 
