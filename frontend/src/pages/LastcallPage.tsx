@@ -107,11 +107,15 @@ export default function LastcallPage() {
   const api = useListingSearch({ dateFrom: range.from, dateTo: range.to, limit: 100 }, USE_REAL_API)
 
   const items = useMemo<LastcallItem[]>(() => {
-    if (USE_REAL_API) return api.items.map((item) => ({
-      id: String(item.listingId), startsAt: new Date(item.sessionStartsAt), title: item.performanceTitle,
-      venue: item.venueName, seat: seatLabel(item), quantity: item.quantity, price: item.unitPrice,
-      poster: item.performance.posterUrl, to: `/tickets/${item.listingId}`,
-    }))
+    if (USE_REAL_API) {
+      const monthFilterCleared = api.clearedSelections.some(({ filter }) => filter === 'dateFrom' || filter === 'dateTo')
+      if (monthFilterCleared) return []
+      return api.items.map((item) => ({
+        id: String(item.listingId), startsAt: new Date(item.sessionStartsAt), title: item.performanceTitle,
+        venue: item.venueName, seat: seatLabel(item), quantity: item.quantity, price: item.unitPrice,
+        poster: item.performance.posterUrl, to: `/tickets/${item.listingId}`,
+      }))
+    }
     return [...tickets, ...lastcallExtraTickets].flatMap((ticket) => {
       const match = ticket.dateLabel.match(/^(\d{1,2})\/(\d{1,2}).*?(\d{1,2}):(\d{2})/)
       if (!match) return []
@@ -119,7 +123,7 @@ export default function LastcallPage() {
       if (startsAt.getFullYear() !== year || startsAt.getMonth() !== month) return []
       return [{ id: ticket.id, startsAt, title: ticket.title, venue: ticket.venue, seat: `${ticket.seatGrade} ${ticket.seatDetail}`, quantity: Number(ticket.quantityLabel.match(/\d+/)?.[0] ?? 1), price: ticket.price, poster: ticket.poster, to: `/tickets/${ticket.id}` }]
     })
-  }, [api.items, month, tickets, year])
+  }, [api.clearedSelections, api.items, month, tickets, year])
 
   const byDate = useMemo(() => {
     const grouped = new Map<string, LastcallItem[]>()
