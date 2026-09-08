@@ -59,7 +59,7 @@ public class SecurityConfig {
      *   <li>account-api.md §1.3 — {@code GET /api/users/{userId}}, {@code .../reviews}
      *       ({@code ACC-AUTH-004}, {@code ACC-PROF-004})</li>
      *   <li>performance-catalog-api.md §2~§4 — 공연·좌석등급·회차 조회 전부</li>
-     *   <li>listing-api.md §1 — {@code GET /api/listings/{listingId}}만</li>
+     *   <li>listing-api.md §1 — {@code GET /api/listings/{listingId}}와 홈 더치 목록 {@code GET /api/home/dutch-listings}</li>
      *   <li>search-api.md §1.1 — 매물 검색과 필터 옵션. 챗봇({@code /api/search/chat})은 인증 필요</li>
      * </ul>
      *
@@ -74,6 +74,7 @@ public class SecurityConfig {
             "/api/performances/*/seat-grades",
             "/api/performances/*/sessions",
             "/api/listings/*",
+            "/api/home/dutch-listings",
             "/api/search/listings",
             "/api/search/filter-options"
     };
