@@ -1,0 +1,192 @@
+package com.getit.listing;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasSize;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.getit.TestcontainersConfiguration;
+import com.getit.common.security.JwtTokenService;
+import com.getit.common.security.Role;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+/** AC-LIST-DUTCH-008: 적격 선별·정렬·공통 pricedAt·가격 파생값을 실제 MySQL로 검증한다. */
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import(TestcontainersConfiguration.class)
+@Transactional
+class HomeDutchApiTest {
+    static final long SELLER_48 = 10101, SELLER_NULL = 10102, SELLER_50 = 10103;
+    static final long FUTURE_SESSION = 10101, PAST_SESSION = 10102;
+
+    @Autowired MockMvc mvc;
+    @Autowired JdbcClient jdbc;
+    @Autowired JwtTokenService tokens;
+    @Autowired ObjectMapper mapper;
+
+    Instant now;
+
+    @BeforeEach
+    void fixtures() {
+        now = Instant.now();
+        jdbc.sql("INSERT INTO `user`(id,email,password_hash,nickname,review_score,created_at,updated_at) VALUES (10101,'home1@example.test','x','평점4.8',4.80,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)),(10102,'home2@example.test','x','평점없음',NULL,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)),(10103,'home3@example.test','x','평점5.0',5.00,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))")
+                .update();
+        jdbc.sql("INSERT INTO performance(id,kopis_id,title,venue_name,poster_url,starts_on,ends_on,created_at,updated_at) VALUES (10101,'HOME10101','홈 공연','공연장','http://posters.example.test/10101.jpg','2026-01-01','2099-12-31',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))")
+                .update();
+        jdbc.sql("INSERT INTO performance_session(id,performance_id,starts_at,created_at) VALUES (10101,10101,'2099-09-12 10:00:00',UTC_TIMESTAMP(6)),(10102,10101,'2020-01-01 10:00:00',UTC_TIMESTAMP(6))")
+                .update();
+    }
+
+    /** 시작가 100,000·최저가 60,000·10분마다 10,000 하락하는 더치. {@code startedAgo} 전에 시작했다. */
+    private void dutch(long id, long seller, long session, String status, Duration startedAgo, Instant deletedAt) {
+        jdbc.sql("""
+                INSERT INTO listing (id,seller_id,session_id,type,quantity,seat_type,seat_grade,floor,zone,row_no,seat_numbers,
+                  seller_attested_adjacent,delivery,price,face_value,negotiable,status,version,deleted_at,created_at,updated_at)
+                VALUES (:id,:seller,:session,'DUTCH',2,'RESERVED','R',1,'A','3','[5,6]',TRUE,'["PIN"]',NULL,132000,FALSE,
+                  :status,0,:deletedAt,'2026-09-01 00:00:00','2026-09-01 00:00:00')
+                """).param("id", id).param("seller", seller).param("session", session).param("status", status)
+                .param("deletedAt", deletedAt == null ? null : utc(deletedAt), java.sql.Types.TIMESTAMP).update();
+        // DATETIME(6)은 UTC 벽시계로 저장된다. JPA(hibernate jdbc.time_zone=UTC)가 쓰는 것과 같은 표현으로 넣는다.
+        jdbc.sql("INSERT INTO listing_dutch(listing_id,start_price,floor_price,step_amount,step_interval_min,started_at) VALUES (:id,100000,60000,10000,10,:at)")
+                .param("id", id).param("at", utc(now.minus(startedAgo))).update();
+    }
+
+    private static LocalDateTime utc(Instant instant) {
+        return LocalDateTime.ofInstant(instant, ZoneOffset.UTC);
+    }
+
+    private void seedCatalogue() {
+        dutch(10111, SELLER_48, FUTURE_SESSION, "AVAILABLE", Duration.ofMinutes(25), null);          // 80,000 · 4.8
+        dutch(10112, SELLER_NULL, FUTURE_SESSION, "AVAILABLE", Duration.ofMinutes(25), null);        // 80,000 · NULL
+        dutch(10113, SELLER_50, FUTURE_SESSION, "AVAILABLE", Duration.ofMinutes(25), null);          // 80,000 · 5.0 — 같은 공연의 다른 매물
+        dutch(10114, SELLER_48, FUTURE_SESSION, "AVAILABLE", Duration.ofMinutes(200), null);         // 60,000 최저가 도달 — 포함
+        dutch(10115, SELLER_48, FUTURE_SESSION, "AVAILABLE", Duration.ofMinutes(-30), null);         // 시작 전 옥션 — 제외
+        dutch(10116, SELLER_48, PAST_SESSION, "AVAILABLE", Duration.ofMinutes(25), null);            // 지난 회차 — 제외
+        dutch(10117, SELLER_48, FUTURE_SESSION, "SOLD", Duration.ofMinutes(25), null);               // 팔림 — 제외
+        dutch(10118, SELLER_48, FUTURE_SESSION, "AVAILABLE", Duration.ofMinutes(25), now);           // 숨김 — 제외
+        dutch(10119, SELLER_48, FUTURE_SESSION, "SUSPENDED_BY_POLICY", Duration.ofMinutes(25), null); // 정책 정지 — 제외
+        dutch(10120, SELLER_48, FUTURE_SESSION, "RESERVED", Duration.ofMinutes(25), null);           // 예약 중 — 제외
+        dutch(10121, SELLER_48, FUTURE_SESSION, "AVAILABLE", Duration.ofMinutes(25), now);           // 영구 삭제 — 제외
+        jdbc.sql("UPDATE listing SET permanently_deleted_at = UTC_TIMESTAMP(6) WHERE id = 10121").update();
+        jdbc.sql("""
+                INSERT INTO listing (id,seller_id,session_id,type,quantity,seat_type,seat_grade,floor,zone,row_no,seat_numbers,
+                  seller_attested_adjacent,delivery,price,face_value,negotiable,status,version,created_at,updated_at)
+                VALUES (10122,10101,10101,'NORMAL',1,'RESERVED','R',1,'A','3','[7]',FALSE,'["PIN"]',50000,132000,TRUE,
+                  'AVAILABLE',0,'2026-09-01 00:00:00','2026-09-01 00:00:00')
+                """).update();                                                                     // 일반 매물 — 제외
+    }
+
+    @Test
+    void returnsSellableDutchListingsSortedWithOneServerClock() throws Exception {
+        seedCatalogue();
+
+        String body = mvc.perform(get("/api/home/dutch-listings").param("limit", "12"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.items", hasSize(4)))
+                .andExpect(jsonPath("$.items[0].listingId").value(10114))
+                .andExpect(jsonPath("$.items[1].listingId").value(10113))
+                .andExpect(jsonPath("$.items[2].listingId").value(10111))
+                .andExpect(jsonPath("$.items[3].listingId").value(10112))
+                .andExpect(jsonPath("$.pricedAt").isString())
+                .andReturn().getResponse().getContentAsString();
+
+        JsonNode page = mapper.readTree(body);
+        OffsetDateTime pricedAt = OffsetDateTime.parse(page.get("pricedAt").asString());
+        assertThat(pricedAt.getOffset().getTotalSeconds()).isEqualTo(9 * 3600);
+        assertThat(Duration.between(now, pricedAt.toInstant())).isLessThan(Duration.ofSeconds(30));
+
+        JsonNode floorReached = page.get("items").get(0);
+        assertThat(floorReached.get("currentUnitPrice").asInt()).isEqualTo(60000);
+        assertThat(floorReached.get("discountRate").asInt()).isEqualTo(54);
+        assertThat(floorReached.get("dutch").get("floorPrice").asInt()).isEqualTo(60000);
+        assertThat(floorReached.get("dutch").get("nextUnitPrice").isNull()).isTrue();
+        assertThat(floorReached.get("dutch").get("nextDropAt").isNull()).isTrue();
+
+        JsonNode dropping = page.get("items").get(1);
+        assertThat(dropping.get("currentUnitPrice").asInt()).isEqualTo(80000);
+        assertThat(dropping.get("discountRate").asInt()).isEqualTo(39);
+        assertThat(dropping.get("dutch").get("nextUnitPrice").asInt()).isEqualTo(70000);
+        OffsetDateTime nextDropAt = OffsetDateTime.parse(dropping.get("dutch").get("nextDropAt").asString());
+        // 25분 전 시작 → 다음 하락은 시작 + 30분 = 지금부터 5분 뒤.
+        assertThat(Duration.between(pricedAt, nextDropAt)).isBetween(Duration.ofMinutes(4).plusSeconds(30), Duration.ofMinutes(5).plusSeconds(1));
+        assertThat(dropping.get("type").asString()).isEqualTo("DUTCH");
+        assertThat(dropping.get("status").asString()).isEqualTo("AVAILABLE");
+        assertThat(dropping.get("performanceTitle").asString()).isEqualTo("홈 공연");
+        assertThat(dropping.get("posterUrl").asString()).isEqualTo("http://posters.example.test/10101.jpg");
+        assertThat(dropping.get("sessionStartsAt").asString()).isEqualTo("2099-09-12T19:00:00+09:00");
+        assertThat(dropping.get("seatGrade").asString()).isEqualTo("R");
+        assertThat(dropping.get("floor").asInt()).isEqualTo(1);
+        assertThat(dropping.get("rowNo").asString()).isEqualTo("3");
+        assertThat(dropping.get("quantity").asInt()).isEqualTo(2);
+        assertThat(dropping.get("faceValue").asInt()).isEqualTo(132000);
+        assertThat(dropping.has("description")).isFalse();
+        assertThat(dropping.has("version")).isFalse();
+        assertThat(page.get("items").findValues("listingId").stream().map(JsonNode::asLong).distinct().count()).isEqualTo(4);
+    }
+
+    @Test
+    void defaultsToThreeAndAppliesLimitAfterSortingTheWholeEligibleSet() throws Exception {
+        seedCatalogue();
+
+        mvc.perform(get("/api/home/dutch-listings")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(3)))
+                .andExpect(jsonPath("$.items[0].listingId").value(10114))
+                .andExpect(jsonPath("$.items[1].listingId").value(10113))
+                .andExpect(jsonPath("$.items[2].listingId").value(10111));
+        mvc.perform(get("/api/home/dutch-listings").param("limit", "1")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(1))).andExpect(jsonPath("$.items[0].listingId").value(10114));
+    }
+
+    @Test
+    void emptyEligibleSetIsAnEmptyPageWithAClock() throws Exception {
+        mvc.perform(get("/api/home/dutch-listings")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items").isEmpty())
+                .andExpect(jsonPath("$.pricedAt").isString())
+                .andExpect(header().string("Cache-Control", "no-store"));
+    }
+
+    @Test
+    void validatesLimitAndRejectsUnknownOrRepeatedKeys() throws Exception {
+        for (String limit : new String[] {"0", "13", "abc", "1.5", ""}) {
+            mvc.perform(get("/api/home/dutch-listings").param("limit", limit)).andExpect(status().isUnprocessableContent())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                    .andExpect(jsonPath("$.fieldErrors[0].field").value("limit"));
+        }
+        mvc.perform(get("/api/home/dutch-listings").param("cursor", "abc")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+        mvc.perform(get("/api/home/dutch-listings").param("type", "DUTCH")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/home/dutch-listings").param("limit", "1", "2")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void isPublicButRejectsInvalidTokensAndIgnoresValidOnes() throws Exception {
+        seedCatalogue();
+        String anonymous = mvc.perform(get("/api/home/dutch-listings")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String authenticated = mvc.perform(get("/api/home/dutch-listings")
+                        .header("Authorization", "Bearer " + tokens.issueAccessToken(SELLER_48, Role.USER)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(mapper.readTree(authenticated).get("items")).isEqualTo(mapper.readTree(anonymous).get("items"));
+
+        mvc.perform(get("/api/home/dutch-listings").header("Authorization", "Bearer not-a-token"))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+    }
+}
