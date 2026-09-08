@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.getit.TestcontainersConfiguration;
+import com.getit.common.time.Utc;
 import com.getit.agent.Agent;
 import com.getit.agent.AgentExpiryService;
 import com.getit.agent.AgentRepository;
@@ -566,7 +567,7 @@ class AutomaticPurchaseMatchingTest {
                 Instant.now().plus(3, ChronoUnit.HOURS)));
         if (s.createdAt != null) {
             jdbcClient.sql("UPDATE agent SET created_at = :createdAt WHERE id = :id")
-                    .param("createdAt", java.sql.Timestamp.from(s.createdAt))
+                    .param("createdAt", Utc.toDb(s.createdAt))
                     .param("id", agent.getId()).update();
         }
         return agent.getId();

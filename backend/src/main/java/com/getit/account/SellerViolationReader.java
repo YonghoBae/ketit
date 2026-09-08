@@ -1,6 +1,7 @@
 package com.getit.account;
 
 import com.getit.common.page.Cursor;
+import com.getit.common.time.Utc;
 import java.time.Instant;
 import java.util.List;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -61,7 +62,7 @@ public class SellerViolationReader {
                  LIMIT :limit
                 """)
                 .param("sellerId", sellerId)
-                .param("cursorCreatedAt", cursor == null ? null : java.sql.Timestamp.from(cursor.createdAt()))
+                .param("cursorCreatedAt", cursor == null ? null : Utc.toDb(cursor.createdAt()))
                 .param("cursorId", cursor == null ? null : cursor.id())
                 .param("limit", limit)
                 .query((rs, rowNum) -> new ViolationRow(
@@ -70,9 +71,8 @@ public class SellerViolationReader {
                         rs.getInt("sequence_no"),
                         rs.getLong("dispute_id"),
                         rs.getObject("resolved_by") == null ? null : rs.getLong("resolved_by"),
-                        rs.getTimestamp("suspended_until") == null
-                                ? null : rs.getTimestamp("suspended_until").toInstant(),
-                        rs.getTimestamp("created_at").toInstant()))
+                        Utc.fromDb(rs, "suspended_until"),
+                        Utc.fromDb(rs, "created_at")))
                 .list();
     }
 }

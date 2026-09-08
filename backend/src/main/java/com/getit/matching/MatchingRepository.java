@@ -1,5 +1,6 @@
 package com.getit.matching;
 
+import com.getit.common.time.Utc;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -119,7 +120,7 @@ public class MatchingRepository {
                         ORDER BY created_at ASC, id ASC
                         LIMIT :limit
                         """)
-                .param("before", java.sql.Timestamp.from(createdBefore))
+                .param("before", Utc.toDb(createdBefore))
                 .param("limit", limit)
                 .query(Long.class)
                 .list();
@@ -139,7 +140,7 @@ public class MatchingRepository {
      */
     public int claimAgent(Long agentId) {
         return jdbcClient.sql("""
-                        UPDATE agent SET status = 'PAYMENT_PENDING', updated_at = NOW(6)
+                        UPDATE agent SET status = 'PAYMENT_PENDING', updated_at = UTC_TIMESTAMP(6)
                         WHERE id = :id AND status = 'ACTIVE'
                         """)
                 .param("id", agentId)
@@ -149,7 +150,7 @@ public class MatchingRepository {
     /** 선점을 되돌린다. 같은 트랜잭션 안에서 뒤 단계가 실패했을 때만 쓴다. */
     public int releaseAgent(Long agentId) {
         return jdbcClient.sql("""
-                        UPDATE agent SET status = 'ACTIVE', updated_at = NOW(6)
+                        UPDATE agent SET status = 'ACTIVE', updated_at = UTC_TIMESTAMP(6)
                         WHERE id = :id AND status = 'PAYMENT_PENDING'
                         """)
                 .param("id", agentId)
@@ -158,7 +159,7 @@ public class MatchingRepository {
 
     public int finishAgent(Long agentId, String terminalStatus) {
         return jdbcClient.sql("""
-                        UPDATE agent SET status = :status, updated_at = NOW(6)
+                        UPDATE agent SET status = :status, updated_at = UTC_TIMESTAMP(6)
                         WHERE id = :id AND status = 'PAYMENT_PENDING'
                         """)
                 .param("id", agentId)
@@ -172,7 +173,7 @@ public class MatchingRepository {
      */
     public int expireAgent(Long agentId) {
         return jdbcClient.sql("""
-                        UPDATE agent SET status = 'EXPIRED', updated_at = NOW(6)
+                        UPDATE agent SET status = 'EXPIRED', updated_at = UTC_TIMESTAMP(6)
                         WHERE id = :id AND status = 'ACTIVE'
                         """)
                 .param("id", agentId)
@@ -181,7 +182,7 @@ public class MatchingRepository {
 
     public int transitionListing(Long listingId, String from, String to) {
         return jdbcClient.sql("""
-                        UPDATE listing SET status = :to, version = version + 1, updated_at = NOW(6)
+                        UPDATE listing SET status = :to, version = version + 1, updated_at = UTC_TIMESTAMP(6)
                         WHERE id = :id AND status = :from AND deleted_at IS NULL
                         """)
                 .param("id", listingId)
@@ -212,7 +213,7 @@ public class MatchingRepository {
                 rs.getInt("floor_price"),
                 stepAmount,
                 rs.getInt("step_interval_min"),
-                rs.getTimestamp("started_at").toInstant());
+                Utc.fromDb(rs, "started_at"));
 
         return new ListingRow(
                 rs.getLong("id"),
@@ -228,7 +229,7 @@ public class MatchingRepository {
                 rs.getBoolean("seller_attested_adjacent"),
                 readStringArray(rs.getString("delivery")),
                 nullableInt(rs, "price"),
-                rs.getTimestamp("created_at").toInstant(),
+                Utc.fromDb(rs, "created_at"),
                 rs.getBigDecimal("review_score"),
                 dutch);
     }

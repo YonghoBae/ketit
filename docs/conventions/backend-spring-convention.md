@@ -72,6 +72,8 @@ SELECT o.id FROM `order` o WHERE o.buyer_id = ?
 - 저장은 `DATETIME(6)` UTC다.
 - API 표현은 ISO-8601 `+09:00`이다.
 - 변환은 애플리케이션이 `Asia/Seoul` 기준으로 수행한다. DB에 타임존 변환을 맡기지 않는다.
+- `JdbcClient`로 `DATETIME` 컬럼을 오갈 때는 `com.getit.common.time.Utc`만 쓴다. `java.sql.Timestamp.from()`과 `rs.getTimestamp()`는 커넥션 시간대로 벽시계를 만들어, 그 값이 UTC가 아니면 9시간 어긋난다. JPA 경로는 `hibernate.jdbc.time_zone=UTC`가 같은 일을 한다.
+- SQL 안에서 현재 시각을 쓸 때는 `NOW()`가 아니라 `UTC_TIMESTAMP(6)`이다. `NOW()`는 MySQL 세션 타임존을 따르므로, 서버가 UTC로 고정돼 있지 않으면 같은 컬럼에 서로 다른 기준이 섞인다. 테스트 시드 SQL은 컨테이너가 UTC라 아직 `NOW(6)`을 쓰는 곳이 남아 있다.
 
 ---
 
@@ -157,3 +159,5 @@ Optional<Listing> findByIdForUpdate(@Param("id") Long id);
 - 서비스 단위 테스트는 목(mock) 주입으로 작성한다.
 - **MySQL 잠금 동작(`SELECT ... FOR UPDATE`, 예약어 인용, JSON 컬럼, `DATETIME(6)`)은 H2로 대체하지 않고 Testcontainers MySQL로 검증한다.** H2는 잠금 경쟁과 예약어 처리를 MySQL과 다르게 처리한다.
 - 체결 경로는 동시 요청 두 건이 하나만 성공하는 것을 확인하는 테스트를 둔다.
+- **Testcontainers MySQL은 서버 하나를 공유하고 스프링 컨텍스트마다 별도 DATABASE를 쓴다**(`TestcontainersConfiguration`). 컨테이너를 `@Bean`으로 두면 컨텍스트마다 하나씩 누적돼(실측 23개) Docker VM의 `fs.aio-max-nr`가 차고 이후 컨테이너가 전부 InnoDB 초기화에 실패한다. 반대로 DATABASE까지 하나로 합치면 각 클래스의 `DELETE FROM`이 자기 테이블만 지우므로 다른 클래스가 남긴 행의 FK에 걸린다.
+- 새 테스트는 스스로 격리한다 — `@Transactional`로 롤백하거나, `DELETE FROM`으로 정리하거나, DB에 쓰지 않는다. 고정 ID는 클래스별 대역을 쓴다(예: `535xx`, `555xx`).

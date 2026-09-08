@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.getit.TestcontainersConfiguration;
+import com.getit.common.time.Utc;
 import com.getit.common.security.JwtTokenService;
 import com.getit.common.security.Role;
 import com.getit.contract.CardPaymentGateway;
@@ -493,7 +494,7 @@ class PurchaseApiTest {
                 .param("seller", SELLER).param("session", SESSION).param("price", UNIT_PRICE)
                 .param("status", status).param("reservedBuyer", reservedBuyerId)
                 .param("reservedUntil", reservedBuyerId == null ? null
-                        : java.sql.Timestamp.from(java.time.Instant.now().plusSeconds(600)))
+                        : Utc.toDb(java.time.Instant.now().plusSeconds(600)))
                 .update();
         return jdbcClient.sql("SELECT MAX(id) FROM listing").query(Long.class).single();
     }

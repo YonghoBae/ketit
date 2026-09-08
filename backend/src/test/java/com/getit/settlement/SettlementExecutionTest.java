@@ -10,6 +10,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import com.getit.TestcontainersConfiguration;
+import com.getit.common.time.Utc;
 import com.getit.contract.BankTransferGateway;
 import com.getit.contract.ProviderOutcome;
 import com.getit.finance.FinancialOperation;
@@ -333,7 +334,7 @@ class SettlementExecutionTest {
                         VALUES (:pid, :startsAt, NOW(6))
                         """)
                 .param("pid", PERFORMANCE)
-                .param("startsAt", java.sql.Timestamp.from(sessionStartsAt))
+                .param("startsAt", Utc.toDb(sessionStartsAt))
                 .update();
         long sessionId = jdbcClient.sql("SELECT MAX(id) FROM performance_session")
                 .query(Long.class).single();

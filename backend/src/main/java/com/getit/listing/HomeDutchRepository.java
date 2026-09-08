@@ -1,11 +1,10 @@
 package com.getit.listing;
 
+import com.getit.common.time.Utc;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
 import java.util.List;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -64,8 +63,7 @@ public class HomeDutchRepository {
                           ASC, (u.review_score IS NULL) ASC, u.review_score DESC, l.id ASC
                         LIMIT :limit
                         """)
-                // DATETIME(6)은 UTC 벽시계로 저장된다(hibernate jdbc.time_zone=UTC). 세션 타임존에 기대지 않고 UTC 벽시계로 바인딩한다.
-                .param("now", LocalDateTime.ofInstant(now, ZoneOffset.UTC))
+                .param("now", Utc.toDb(now))
                 .param("limit", limit)
                 .query(this::map)
                 .list();
@@ -74,15 +72,10 @@ public class HomeDutchRepository {
     private Row map(ResultSet rs, int rowNum) throws SQLException {
         long listingId = rs.getLong("id");
         ListingDutch dutch = ListingDutch.of(listingId, rs.getInt("start_price"), rs.getInt("floor_price"),
-                rs.getInt("step_amount"), rs.getInt("step_interval_min"), utc(rs, "started_at"));
+                rs.getInt("step_amount"), rs.getInt("step_interval_min"), Utc.fromDb(rs, "started_at"));
         return new Row(listingId, rs.getLong("performance_id"), rs.getString("title"), rs.getString("poster_url"),
-                rs.getLong("session_id"), utc(rs, "starts_at"), rs.getString("seat_type"),
+                rs.getLong("session_id"), Utc.fromDb(rs, "starts_at"), rs.getString("seat_type"),
                 rs.getString("seat_grade"), rs.getObject("floor", Integer.class), rs.getString("zone"), rs.getString("row_no"),
                 rs.getInt("quantity"), rs.getInt("face_value"), rs.getString("status"), dutch, rs.getBigDecimal("review_score"));
-    }
-
-    /** DATETIME(6) 벽시계를 UTC로 읽는다. {@code getTimestamp}는 JVM 기본 시간대로 해석하므로 쓰지 않는다. */
-    private static Instant utc(ResultSet rs, String column) throws SQLException {
-        return rs.getObject(column, LocalDateTime.class).toInstant(ZoneOffset.UTC);
     }
 }

@@ -1,5 +1,6 @@
 package com.getit.order;
 
+import com.getit.common.time.Utc;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -90,7 +91,7 @@ public class OrderContextReader {
                 rs.getLong("seller_id"),
                 rs.getLong("session_id"),
                 rs.getLong("performance_id"),
-                rs.getTimestamp("starts_at").toInstant(),
+                Utc.fromDb(rs, "starts_at"),
                 rs.getString("seat_type"),
                 rs.getString("seat_grade"),
                 floor,

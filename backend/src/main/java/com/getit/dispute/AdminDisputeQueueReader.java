@@ -1,9 +1,9 @@
 package com.getit.dispute;
 
 import com.getit.common.page.Cursor;
+import com.getit.common.time.Utc;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -81,7 +81,7 @@ public class AdminDisputeQueueReader {
         return jdbcClient.sql(SELECT + CURSOR + ORDER)
                 .param("statuses", statuses.stream().map(Enum::name).toList())
                 .param("reason", reason == null ? null : reason.name())
-                .param("cursorCreatedAt", cursor == null ? null : Timestamp.from(cursor.createdAt()))
+                .param("cursorCreatedAt", cursor == null ? null : Utc.toDb(cursor.createdAt()))
                 .param("cursorId", cursor == null ? null : cursor.id())
                 .param("limit", fetchSize)
                 .query(AdminDisputeQueueReader::map)
@@ -102,12 +102,12 @@ public class AdminDisputeQueueReader {
                 rs.getLong("seller_id"),
                 rs.getInt("total_amount"),
                 rs.getString("delivery_method"),
-                rs.getTimestamp("starts_at").toInstant(),
+                Utc.fromDb(rs, "starts_at"),
                 rs.getString("settlement_status"),
                 rs.getString("refund_status"),
                 rs.getInt("image_count"),
                 rs.getInt("video_count"),
-                rs.getTimestamp("created_at").toInstant());
+                Utc.fromDb(rs, "created_at"));
     }
 
     private static DisputeResolution enumOrNull(String raw) {

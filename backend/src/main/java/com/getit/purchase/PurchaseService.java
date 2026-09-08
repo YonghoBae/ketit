@@ -2,6 +2,7 @@ package com.getit.purchase;
 
 import com.getit.common.security.CurrentUserProvider;
 import com.getit.common.time.Kst;
+import com.getit.common.time.Utc;
 import com.getit.contract.CardPaymentGateway;
 import com.getit.contract.ProviderOutcome;
 import com.getit.order.Order;
@@ -197,7 +198,7 @@ public class PurchaseService {
                         WHERE l.id = :id
                         """)
                 .param("id", listingId)
-                .query((rs, n) -> rs.getTimestamp(1).toInstant())
+                .query((rs, n) -> Utc.fromDb(rs, "starts_at"))
                 .optional()
                 .map(startsAt -> Kst.at(startsAt.plus(AUTO_CONFIRM_AFTER_SESSION_START)))
                 .orElse(null);

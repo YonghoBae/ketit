@@ -1,9 +1,9 @@
 package com.getit.chat;
 
+import com.getit.common.time.Utc;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -82,14 +82,14 @@ class ChatQueryRepository {
         var query = jdbc.sql(sql + " ORDER BY sort_time DESC, sort_id DESC, id DESC LIMIT :count")
                 .param("userId", userId).param("count", count);
         if (cursor != null) {
-            query = query.param("time", Timestamp.from(cursor.time())).param("lastId", cursor.id())
+            query = query.param("time", Utc.toDb(cursor.time())).param("lastId", cursor.id())
                     .param("roomId", cursor.roomId());
         }
         return query.query((rs, row) -> new RoomRow(context(rs, row),
                 rs.getObject("message_id", Long.class), rs.getString("message_type"),
                 rs.getString("message_text"), instantOrNull(rs, "message_time"),
                 rs.getInt("image_count"), rs.getLong("unread_count"),
-                new ChatCursorCodec.Position(rs.getTimestamp("sort_time").toInstant(),
+                new ChatCursorCodec.Position(Utc.fromDb(rs, "sort_time"),
                         rs.getLong("sort_id"), rs.getLong("id")))).list();
     }
 
@@ -103,10 +103,10 @@ class ChatQueryRepository {
         var query = jdbc.sql(sql + " ORDER BY created_at" + direction + ", id" + direction + " LIMIT :count")
                 .param("room", roomId).param("count", count);
         if (after != null) { query = query.param("after", after); }
-        if (cursor != null) { query = query.param("time", Timestamp.from(cursor.time())).param("id", cursor.id()); }
+        if (cursor != null) { query = query.param("time", Utc.toDb(cursor.time())).param("id", cursor.id()); }
         return query.query((rs, row) -> new MessageRow(rs.getLong("id"), rs.getLong("room_id"),
                 rs.getLong("sender_id"), rs.getString("type"), rs.getString("text"),
-                rs.getTimestamp("created_at").toInstant())).list();
+                Utc.fromDb(rs, "created_at"))).list();
     }
 
     /** 유일 키 경쟁을 방지한다. 주문 생성 측의 매물 잠금과 같은 잠금 순서를 사용한다. */
@@ -131,10 +131,9 @@ class ChatQueryRepository {
                 rs.getString("buyer_nickname"), rs.getString("seller_nickname"),
                 rs.getBigDecimal("buyer_score"), rs.getBigDecimal("seller_score"),
                 rs.getObject("buyer_last_read_message_id", Long.class),
-                rs.getObject("seller_last_read_message_id", Long.class), rs.getTimestamp("created_at").toInstant());
+                rs.getObject("seller_last_read_message_id", Long.class), Utc.fromDb(rs, "created_at"));
     }
     private Instant instantOrNull(ResultSet rs, String column) throws SQLException {
-        Timestamp value = rs.getTimestamp(column);
-        return value == null ? null : value.toInstant();
+        return Utc.fromDb(rs, column);
     }
 }

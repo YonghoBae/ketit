@@ -1,18 +1,106 @@
 package com.getit;
 
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.springframework.boot.jdbc.autoconfigure.JdbcConnectionDetails;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
 import org.testcontainers.mysql.MySQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
+/**
+ * 테스트 전체가 공유하는 MySQL 서버 하나 + 스프링 컨텍스트마다 별도 DATABASE.
+ * 정본은 backend-spring-convention.md §8이다.
+ *
+ * <p><b>왜 서버를 공유하는가.</b> 테스트 클래스마다 {@code @MockitoBean} 조합이 달라 컨텍스트가 별개로
+ * 만들어지고, 컨텍스트 캐시는 이전 것을 살려 둔다. 컨테이너를 {@code @Bean}으로 두면 컨텍스트마다
+ * 하나씩 붙어 누적된다 — 실측 23개. InnoDB 인스턴스마다 AIO 컨텍스트를 예약하므로 Docker VM의
+ * {@code fs.aio-max-nr}(기본 65,536)가 차고, 그 뒤에 뜨는 컨테이너는 전부 {@code io_setup() EAGAIN}으로
+ * InnoDB 초기화에 실패한다. 스위트가 한 클래스도 완료하지 못한 채 실패한 컨테이너만 쌓인 전례가 있다.
+ *
+ * <p><b>왜 DATABASE는 나누는가.</b> 서버 하나에 스키마까지 하나로 합치면 깨진다. 각 테스트 클래스의
+ * {@code DELETE FROM} 정리는 <b>자기가 쓰는 테이블만</b> 지우므로 다른 클래스가 남긴 행은 못 치운다.
+ * 실측: {@code PerformanceCatalogApiTest}의 {@code DELETE FROM performance}가 {@code AgentApiTest}가
+ * 남긴 {@code agent} 행의 {@code fk_agent_performance}에 걸려 126개가 실패했다. 컨텍스트마다 DATABASE를
+ * 주면 기존 정리 스크립트를 하나도 고치지 않고 격리가 유지된다.
+ *
+ * <p><b>왜 컨테이너를 빈으로 두지 않는가.</b> 공유 인스턴스를 {@code @ServiceConnection} 빈으로 두면 컨텍스트 하나가
+ * 닫힐 때 스프링이 그것을 멈춰 남은 컨텍스트를 깨뜨린다. Boot는 reuse로 표시된 컨테이너만 파괴에서
+ * 제외하는데({@code TestcontainersLifecycleBeanPostProcessor#isReusedContainer}), 라이프사이클을
+ * {@code withReuse}의 부작용에 기대면 JVM 사이에 더러운 DB가 재사용될 수도 있다. 그래서 컨테이너를
+ * 스프링에서 빼고 접속 정보만 넘긴다. 회수는 Ryuk이 JVM 종료 시에 한다.
+ */
 @TestConfiguration(proxyBeanMethods = false)
 public class TestcontainersConfiguration {
 
+	/** DATABASE를 만들려면 root가 필요하다. username이 root면 컨테이너가 별도 유저를 만들지 않는다. */
+	private static final MySQLContainer MYSQL =
+			new MySQLContainer(DockerImageName.parse("mysql:8.4"))
+					.withUsername("root")
+					// 컨텍스트마다 Hikari 풀이 붙는다. 서버는 하나이므로 기본 151로는 모자라
+					// 컨텍스트 로딩이 "Too many connections"로 깨진다.
+					.withCommand("--max-connections=500");
+
+	private static final AtomicInteger CONTEXTS = new AtomicInteger();
+
+	static {
+		MYSQL.start();
+	}
+
+	/**
+	 * 프로퍼티가 아니라 빈으로 준다. {@code @ServiceConnection}이 만드는 것도 이 타입이고, 빈이라
+	 * 프로퍼티 소스 순서에 걸리지 않는다. {@code DynamicPropertyRegistrar}로 넘겼을 때는 자체
+	 * {@code @DynamicPropertySource}를 가진 클래스({@code ChatApiTest})에서 적용되지 않아 그 컨텍스트가
+	 * application.yml의 기본값을 따라 <b>개발 DB</b>에 붙었다.
+	 *
+	 * <p>Hikari 풀 크기는 건드리지 않는다. 컨텍스트 23개 × 기본 10 = 230으로 {@code max-connections=500}
+	 * 안에 들어오고, 풀을 조이면 동시성 테스트({@code OfferConcurrencyTest})가 커넥션을 못 얻어 깨진다.
+	 */
 	@Bean
-	@ServiceConnection
-	public MySQLContainer mysqlContainer() {
-		return new MySQLContainer(DockerImageName.parse("mysql:8.4"));
+	JdbcConnectionDetails jdbcConnectionDetails() {
+		// 이 메서드는 컨텍스트마다 한 번 실행된다. 그래서 DATABASE도 컨텍스트마다 하나다.
+		String database = "getit_test_" + CONTEXTS.incrementAndGet();
+		createDatabase(database);
+		String url = jdbcUrl(database);
+		return new JdbcConnectionDetails() {
+			@Override
+			public String getJdbcUrl() {
+				return url;
+			}
+
+			@Override
+			public String getUsername() {
+				return MYSQL.getUsername();
+			}
+
+			@Override
+			public String getPassword() {
+				return MYSQL.getPassword();
+			}
+		};
+	}
+
+	/**
+	 * 쿼리 파라미터는 application.yml의 운영 URL과 같게 맞춘다. {@code serverTimezone}이 빠지면 커넥터가
+	 * 커넥션 시간대를 JVM 기본값(KST)으로 잡아 테스트만 9시간 어긋난다({@link com.getit.common.time.Utc}).
+	 */
+	private static String jdbcUrl(String database) {
+		return "jdbc:mysql://" + MYSQL.getHost() + ":" + MYSQL.getMappedPort(MySQLContainer.MYSQL_PORT)
+				+ "/" + database + "?characterEncoding=UTF-8&serverTimezone=UTC&rewriteBatchedStatements=true";
+	}
+
+	private static void createDatabase(String database) {
+		try (Connection connection = DriverManager.getConnection(
+						MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword());
+				Statement statement = connection.createStatement()) {
+			statement.execute("CREATE DATABASE IF NOT EXISTS `" + database
+					+ "` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci");
+		} catch (SQLException e) {
+			throw new IllegalStateException("테스트 데이터베이스 " + database + " 생성 실패", e);
+		}
 	}
 
 }

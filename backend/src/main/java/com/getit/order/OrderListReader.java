@@ -1,9 +1,9 @@
 package com.getit.order;
 
 import com.getit.common.page.Cursor;
+import com.getit.common.time.Utc;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -98,7 +98,7 @@ public class OrderListReader {
                 // IN 절은 빈 목록을 허용하지 않으므로 필터가 없을 때 자리를 채운다.
                 // 앞의 :noStatusFilter가 TRUE라 이 값은 평가되지 않는다.
                 .param("statuses", noFilter ? List.of("") : statuses.stream().map(Enum::name).toList())
-                .param("cursorCreatedAt", cursor == null ? null : Timestamp.from(cursor.createdAt()))
+                .param("cursorCreatedAt", cursor == null ? null : Utc.toDb(cursor.createdAt()))
                 .param("cursorId", cursor == null ? null : cursor.id())
                 .param("limit", fetchSize)
                 .query(OrderListReader::map)
@@ -117,14 +117,14 @@ public class OrderListReader {
                 rs.getInt("shipping_fee"),
                 rs.getInt("total_amount"),
                 rs.getString("delivery_method"),
-                rs.getTimestamp("created_at").toInstant(),
+                Utc.fromDb(rs, "created_at"),
                 rs.getLong("listing_id"),
                 rs.getLong("seller_id"),
                 rs.getString("seat_type"),
                 rs.getString("seat_grade"),
                 rs.getString("listing_status"),
                 rs.getLong("session_id"),
-                rs.getTimestamp("starts_at").toInstant(),
+                Utc.fromDb(rs, "starts_at"),
                 rs.getLong("performance_id"),
                 rs.getString("title"),
                 rs.getString("poster_url"),
@@ -132,7 +132,7 @@ public class OrderListReader {
                 rs.getString("payment_status"),
                 rs.getString("refund_status"),
                 rs.getString("settlement_status"),
-                rs.getTimestamp("provider_request_started_at") != null,
+                Utc.fromDb(rs, "provider_request_started_at") != null,
                 rs.getString("dispute_status"));
     }
 

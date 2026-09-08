@@ -1,5 +1,6 @@
 package com.getit.purchase;
 
+import com.getit.common.time.Utc;
 import com.getit.matching.DutchPricer;
 import com.getit.matching.ListingRow;
 import com.getit.matching.MatchRules;
@@ -182,8 +183,7 @@ public class PurchaseClaimService {
                 .param("id", listingId)
                 .query((rs, n) -> new Reservation(
                         rs.getObject("reserved_buyer_id", Long.class),
-                        rs.getTimestamp("reserved_until") == null
-                                ? null : rs.getTimestamp("reserved_until").toInstant()))
+                        Utc.fromDb(rs, "reserved_until")))
                 .single();
 
         if (!buyerId.equals(reservation.buyerId())) {
