@@ -1,0 +1,50 @@
+import { ApiError, apiRequest, toQuery, tradeApi, type Dispute, type Order, type Page, type UserProfile } from '../../api'
+
+export type Resolution = 'BUYER_WON' | 'SELLER_WON'
+export type Status = 'OPEN' | 'RESOLVED'
+export type AdminDispute = Dispute & { orderVersion: number; resolvedBy: number | null }
+export type QueueItem = {
+  disputeId: number; orderId: number; reason: Dispute['reason']; status: Status
+  resolution: Resolution | null; version: number; orderStatus: Order['status']; orderVersion: number
+  buyerId: number; sellerId: number; totalAmount: number; deliveryMethod: string
+  sessionStartsAt: string; evidenceCount: { image: number; video: number }
+  settlementState: string | null; refundState: string | null; createdAt: string
+}
+export type Decision = { version: number; orderVersion: number; resolution: Resolution; note: string }
+export type DecisionResult = { disputeId: number; status: 'RESOLVED'; resolution: Resolution; version: number }
+export interface AdminDisputeApi {
+  list(token: string, status: Status, cursor?: string): Promise<Page<QueueItem>>
+  detail(token: string, id: number): Promise<AdminDispute>
+  order(token: string, id: number): Promise<Order>
+  user(token: string, id: number): Promise<UserProfile>
+  evidence(token: string, id: number, evidenceId: number): Promise<Blob>
+  resolve(token: string, id: number, body: Decision, key: string): Promise<DecisionResult>
+}
+const invalid = () => new ApiError(0, 'INVALID_RESPONSE', '서버 응답이 관리자 분쟁 계약과 다릅니다. 담당자에게 확인해주세요.')
+export const adminDisputeApi: AdminDisputeApi = {
+  async list(token, status, cursor) {
+    const page = await apiRequest<Page<QueueItem>>(`/api/admin/disputes${toQuery({ status, cursor, limit: 20 })}`, { token })
+    // Do not invent a cursor or map the current backend's incomplete array response.
+    if (!Array.isArray(page.items) || typeof page.hasNext !== 'boolean' ||
+      !(page.nextCursor === null || typeof page.nextCursor === 'string') ||
+      (page.hasNext && !page.nextCursor) || page.items.some(i => !Number.isSafeInteger(i.disputeId) || !Number.isSafeInteger(i.buyerId) || !Number.isSafeInteger(i.sellerId))) throw invalid()
+    return page
+  },
+  async detail(token, id) {
+    const data = await apiRequest<AdminDispute>(`/api/disputes/${id}`, { token })
+    if (data.id !== id || !Number.isSafeInteger(data.orderVersion) || !Number.isSafeInteger(data.version)) throw invalid()
+    return data
+  },
+  order: tradeApi.order,
+  user: (token, id) => apiRequest<UserProfile>(`/api/admin/users/${id}`, { token }),
+  evidence: tradeApi.disputeEvidence,
+  resolve: (token, id, body, key) => apiRequest<DecisionResult>(`/api/admin/disputes/${id}/resolve`, {
+    method: 'POST', token, body, idempotencyKey: key, skipAuthRefresh: true,
+  }),
+}
+
+export const reasonLabels: Record<Dispute['reason'], string> = {
+  TICKET_NOT_DELIVERED: '기한 내 티켓 미전달', TICKET_INFO_MISMATCH: '티켓 정보 불일치',
+  FALSE_ADJACENCY: '허위 연석', UNUSABLE_OR_DUPLICATE_TICKET: '입장 불가·중복 티켓',
+  FALSE_FACE_VALUE: '정가 허위', OTHER: '기타',
+}

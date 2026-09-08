@@ -24,6 +24,8 @@ const defaultChrome: Chrome = { bottomNav: true, padBottom: 'pb-24' }
  * 페이지 컴포넌트는 자기 크롬을 알지 못한다.
  */
 const chromeByRoute: { path: string; chrome: Chrome }[] = [
+  { path: '/admin/disputes/*', chrome: { backBar: { title: '관리자 분쟁 심사' }, bottomNav: false, padBottom: 'pb-8' } },
+  { path: '/design/admin-disputes/*', chrome: { backBar: { title: '분쟁 심사 미리보기' }, bottomNav: false, padBottom: 'pb-8' } },
   { path: '/admin/performance-sync-runs', chrome: { backBar: { title: '공연 적재 이력' }, bottomNav: false, padBottom: 'pb-8' } },
   { path: '/users/:userId/reviews', chrome: { backBar: { title: '판매자 거래 리뷰' }, bottomNav: false, padBottom: 'pb-8' } },
   { path: '/trade/:orderId/review', chrome: { backBar: { title: '거래 리뷰 작성' }, bottomNav: false, padBottom: 'pb-8' } },

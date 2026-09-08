@@ -15,7 +15,7 @@ type Props = {
   compact?: boolean
 }
 
-function Preview({ file }: { file: File }) {
+export function AttachmentPreview({ file }: { file: File }) {
   const media = useRef<HTMLImageElement & HTMLVideoElement>(null)
   useEffect(() => {
     const url = URL.createObjectURL(file)
@@ -63,7 +63,7 @@ export default function FileAttachment({ label, value, onChange, rules, hint, di
       <p role="status" className={`${compact ? 'col-span-3' : ''} text-xs text-ink-secondary`}>{busy ? '업로드 중입니다.' : `선택한 파일 ${value.length}개`}</p>
       {value.length > 0 && <ul className={`${compact ? 'col-span-3' : ''} space-y-2`} aria-label="선택한 파일">
         {value.map((file, index) => <li key={`${file.name}-${file.lastModified}-${index}`} className="flex min-w-0 items-center gap-3 rounded-md border border-line bg-surface p-3">
-          <Preview file={file} />
+          <AttachmentPreview file={file} />
           <span className="min-w-0 flex-1 break-all text-xs text-ink">{file.name}</span>
           <Button variant="secondary" disabled={locked} aria-label={`${file.name} 빼기`} onClick={() => {
             setRejection('')

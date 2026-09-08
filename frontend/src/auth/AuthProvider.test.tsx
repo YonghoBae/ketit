@@ -48,6 +48,12 @@ afterEach(() => {
 })
 
 describe('AuthProvider refresh policy', () => {
+  it('exposes the login session ADMIN role without adding role to profile responses', async () => {
+    localStorage.setItem('ketit.auth', JSON.stringify({ ...session, role: 'ADMIN' }))
+    function Role() { return <p>{useAuth().role}</p> }
+    render(<AuthProvider><Role /></AuthProvider>)
+    expect(await screen.findByText('ADMIN')).toBeInTheDocument()
+  })
   it('clears the local session and revokes the refresh token on logout', async () => {
     const logout = vi.spyOn(accountApi, 'logout').mockResolvedValue({ loggedOut: true })
     render(<AuthProvider><LogoutButton /></AuthProvider>)

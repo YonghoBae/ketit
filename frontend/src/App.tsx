@@ -1,5 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router'
 import RequireAuth from './auth/RequireAuth'
+import AdminDisputesRoute from './features/admin-disputes/Pages'
+import AdminDisputePreview from './features/admin-disputes/PreviewPage'
 import AppShell from './AppShell/AppShell'
 import AgentChatPage from './pages/AgentChatPage'
 import AgentCreatePage from './pages/AgentCreatePage'
@@ -55,6 +57,10 @@ export default function App() {
       <Route path="/login" element={<AuthPage mode="login" />} />
       <Route path="/signup" element={<AuthPage mode="signup" />} />
       <Route element={<AppShell />}>
+        <Route path="/admin/disputes" element={<AdminDisputesRoute />} />
+        <Route path="/admin/disputes/:disputeId" element={<AdminDisputesRoute />} />
+        {!USE_REAL_API && <Route path="/design/admin-disputes" element={<AdminDisputePreview />} />}
+        {!USE_REAL_API && <Route path="/design/admin-disputes/:disputeId" element={<AdminDisputePreview />} />}
         <Route path="/" element={<MarketPage />} />
         <Route path="/lastcall" element={<LastcallPage />} />
         <Route path="/users/:userId/reviews" element={<SellerReviewsPage />} />

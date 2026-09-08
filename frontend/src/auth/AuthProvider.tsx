@@ -11,6 +11,7 @@ const terminalRefreshCodes = new Set([
 
 type StoredAuth = LoginResponse
 type AuthState = {
+  role?: 'USER' | 'ADMIN' | null
   token: string | null
   user: UserProfile | null
   loading: boolean
@@ -154,6 +155,7 @@ function SessionAuthProvider({ children }: { children: ReactNode }) {
   }, [session])
 
   const value = useMemo<AuthState>(() => ({
+    role: session?.role ?? null,
     token: session?.accessToken ?? null,
     user,
     loading,
@@ -164,7 +166,7 @@ function SessionAuthProvider({ children }: { children: ReactNode }) {
     },
     logout,
     refreshUser,
-  }), [loading, logout, refreshUser, saveSession, session?.accessToken, user])
+  }), [loading, logout, refreshUser, saveSession, session?.accessToken, session?.role, user])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
