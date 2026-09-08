@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react'
-import { Link } from 'react-router'
+import { useMemo } from 'react'
+import { Link, useSearchParams } from 'react-router'
 import { useListingSearch } from '../api/useListingSearch'
 import { USE_REAL_API } from '../config/runtime'
 import { lastcallExtraTickets, won } from '../data/mockData'
 import { useStore } from '../data/store'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
+import Button from '../features/common/Button'
 import { EmptyNote } from '../features/my/ui'
 
 type ViewMode = 'list' | 'calendar'
@@ -85,10 +86,21 @@ function summarizePerformances(items: LastcallItem[]): CalendarSummary[] {
 
 export default function LastcallPage() {
   const now = new Date()
-  const [year, setYear] = useState(now.getFullYear())
-  const [month, setMonth] = useState(now.getMonth())
-  const [view, setView] = useState<ViewMode>('list')
-  const [selectedDate, setSelectedDate] = useState(() => dateKey(now))
+  const [params, setParams] = useSearchParams()
+  const requestedDate = params.get('date') ?? ''
+  const parsedDate = new Date(`${requestedDate}T00:00:00+09:00`)
+  const selectedDate = /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) &&
+    Number.isFinite(parsedDate.getTime()) && dateKey(parsedDate) === requestedDate ? requestedDate : dateKey(now)
+  const year = Number(selectedDate.slice(0, 4))
+  const month = Number(selectedDate.slice(5, 7)) - 1
+  const view: ViewMode = params.get('view') === 'calendar' ? 'calendar' : 'list'
+  const updateQuery = (patch: Record<string, string>) => setParams(current => {
+    const next = new URLSearchParams(current)
+    Object.entries(patch).forEach(([key, value]) => next.set(key, value))
+    return next
+  })
+  const setView = (value: ViewMode) => updateQuery({ view: value, date: selectedDate })
+  const setSelectedDate = (date: string) => updateQuery({ date })
   const { tickets } = useStore()
   const range = monthRange(year, month)
   const api = useListingSearch({ dateFrom: range.from, dateTo: range.to, limit: 100 }, USE_REAL_API)
@@ -121,8 +133,6 @@ export default function LastcallPage() {
 
   const changeMonth = (offset: number) => {
     const next = new Date(year, month + offset, 1)
-    setYear(next.getFullYear())
-    setMonth(next.getMonth())
     setSelectedDate(`${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-01`)
   }
 
@@ -140,7 +150,7 @@ export default function LastcallPage() {
       </div>
     </div>
 
-    {USE_REAL_API && api.loading ? <LoadingState message="라스트콜 티켓을 불러오는 중이에요." /> : USE_REAL_API && api.error ? <ErrorState error={api.error} title="라스트콜 티켓을 불러오지 못했어요." /> : view === 'list' ? (
+    {USE_REAL_API && api.loading ? <LoadingState message="라스트콜 티켓을 불러오는 중이에요." /> : USE_REAL_API && api.error ? <ErrorState error={api.error} title="라스트콜 티켓을 불러오지 못했어요." action={<Button onClick={api.retry}>다시 시도</Button>} /> : view === 'list' ? (
       items.length ? <div className="grid gap-3">{items.map((item) => <LastcallCard key={item.id} item={item} />)}</div> : <EmptyNote hint="다른 달을 확인하거나 티켓 검색을 이용해 보세요." action={{ label: '티켓 검색', to: '/search' }}>이달에는 라스트콜 티켓이 없어요</EmptyNote>
     ) : <div className="grid gap-4">
       <div className="rounded-md border border-line bg-surface p-3">

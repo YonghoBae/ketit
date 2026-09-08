@@ -78,7 +78,7 @@ export default function NotificationsPage() {
         </div>
       </div>
       {error !== null && <ErrorState error={error} action={<Button onClick={() => void load()}>다시 불러오기</Button>} />}
-      {loading ? <LoadingState message="알림을 불러오는 중이에요." /> : items.length === 0 ? (
+      {loading ? <LoadingState message="알림을 불러오는 중이에요." /> : error !== null && items.length === 0 ? null : items.length === 0 ? (
         <EmptyNote hint={unreadOnly ? '새 알림이 오면 여기에 표시됩니다.' : '거래와 자동구매 소식을 이곳에서 알려드려요.'}>{unreadOnly ? '안 읽은 알림이 없습니다' : '받은 알림이 없습니다'}</EmptyNote>
       ) : (
         <ul className="grid gap-3">{items.map((item) => {

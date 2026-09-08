@@ -1,0 +1,56 @@
+[
+  {
+    "name": "calendar empty/multiple/month/keyboard/back",
+    "result": {
+      "count": 2,
+      "calendarRetained": "true",
+      "selectedRetained": 1
+    }
+  },
+  {
+    "name": "OCR attachment rejection/cancel/reselect/failure",
+    "result": {
+      "selectedPreserved": 1,
+      "overflow": false
+    }
+  },
+  {
+    "name": "profile empty input error association",
+    "result": {
+      "invalid": "true",
+      "describedBy": "_r_1_-hint _r_1_-error"
+    }
+  },
+  {
+    "name": "chat keyboard/long text/room switch",
+    "result": {
+      "overflow": false,
+      "leaked": 0
+    }
+  },
+  {
+    "name": "393 previously interrupted routes",
+    "result": [
+      {
+        "path": "/reverse/1",
+        "head": "역경매 목표가 예약",
+        "overflow": false
+      },
+      {
+        "path": "/reverse/listings/1",
+        "head": "역경매 티켓",
+        "overflow": false
+      },
+      {
+        "path": "/notifications",
+        "head": "알림",
+        "overflow": false
+      },
+      {
+        "path": "/admin/performance-sync-runs",
+        "head": "공연 적재 이력",
+        "overflow": false
+      }
+    ]
+  }
+]

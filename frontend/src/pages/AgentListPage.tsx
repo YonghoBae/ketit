@@ -38,7 +38,7 @@ export default function AgentListPage() {
         진행 중인 예약구매 ({agents.length}건)
       </h2>
       {agents.length === 0 ? (
-        <EmptyNote hint="위에서 조건을 설정하면 GETIT이 대신 찾아요.">
+        <EmptyNote hint="위에서 조건을 설정하면 KETIT이 대신 찾아요.">
           등록된 예약구매 조건이 없어요
         </EmptyNote>
       ) : (

@@ -101,7 +101,7 @@ export type OcrAutofillResult = {
   seatGrade: string | null
   floor: number | null
   zone: string | null
-  rowNo: string | null
+  rowNo: number | null
   seatNumbers: number[] | null
   entryNo: number[] | null
   faceValue: number | null

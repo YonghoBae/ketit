@@ -6,6 +6,12 @@ import PerformanceSyncRunsPage from './PerformanceSyncRunsPage'
 afterEach(() => vi.unstubAllGlobals())
 const base = { startedAt: '2026-08-24T04:00:00+09:00', finishedAt: null, attemptedCount: 1, createdCount: 1, updatedCount: 0, skippedCount: 0, budgetExhausted: true, failures: [] }
 describe('PerformanceSyncRunsPage', () => {
+  it('조회 오류를 빈 이력으로 오인하지 않도록 표시한다', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 403 })))
+    render(<PerformanceSyncRunsPage />)
+    await screen.findByRole('alert')
+    expect(screen.queryByText('아직 공연 적재 실행 이력이 없습니다.')).not.toBeInTheDocument()
+  })
   it('실행 상태와 처리 건수, 분류된 실패 사유를 표시한다', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ items: [{ ...base, id: 12, finishedAt: '2026-08-24T04:18:37+09:00', attemptedCount: 3, updatedCount: 1, skippedCount: 1, budgetExhausted: false, failures: [{ kopisId: 'PF251099', reason: 'REQUIRED_FIELD_MISSING' }] }], nextCursor: null, hasNext: false }))))
     render(<PerformanceSyncRunsPage />)

@@ -1,0 +1,127 @@
+[
+  {
+    "scenario": "anonymous",
+    "url": "/login",
+    "screen": "KETIT\n\n안전한 티켓 거래의 시작\n\n다시 만나서 반가워요\n\n에스크로 안전결제와 예약구매를 한 계정에서 이용하세요.\n\n이메일\n비밀번호\n로그인\n\n처음 오셨나요? 회원가입",
+    "retry": false,
+    "requests": []
+  },
+  {
+    "scenario": "expired",
+    "url": "/login",
+    "screen": "KETIT\n\n안전한 티켓 거래의 시작\n\n다시 만나서 반가워요\n\n에스크로 안전결제와 예약구매를 한 계정에서 이용하세요.\n\n이메일\n비밀번호\n로그인\n\n처음 오셨나요? 회원가입",
+    "retry": false,
+    "requests": [
+      "/api/users/me",
+      "/api/users/me",
+      "/api/auth/refresh",
+      "/api/users/me",
+      "/api/users/me/points"
+    ]
+  },
+  {
+    "scenario": "USER",
+    "url": "/admin/performance-sync-runs",
+    "screen": "공연 적재 이력\n\nKOPIS 주간 적재 실행 결과를 최근 순으로 확인합니다.\n\n적재 이력을 불러오지 못했어요.\n\n이 작업을 수행할 권한이 없습니다.\n\n다시 불러오기\n\n아직 공연 적재 실행 이력이 없습니다.\n\n호출 한도 소진은 실패가 아니며, 남은 공연은 다음 주간 실행에서 처리됩니다.",
+    "retry": false,
+    "requests": [
+      "/api/users/me",
+      "/api/users/me",
+      "/api/admin/performance-sync-runs",
+      "/api/admin/performance-sync-runs"
+    ]
+  },
+  {
+    "scenario": "ADMIN",
+    "url": "/admin/performance-sync-runs",
+    "screen": "공연 적재 이력\n\nKOPIS 주간 적재 실행 결과를 최근 순으로 확인합니다.\n\n아직 공연 적재 실행 이력이 없습니다.\n\n호출 한도 소진은 실패가 아니며, 남은 공연은 다음 주간 실행에서 처리됩니다.",
+    "retry": false,
+    "requests": [
+      "/api/users/me",
+      "/api/users/me",
+      "/api/admin/performance-sync-runs",
+      "/api/admin/performance-sync-runs"
+    ]
+  },
+  {
+    "scenario": 400,
+    "url": "/my/points",
+    "screen": "포인트 내역\n새로고침\n\n포인트를 불러오지 못했어요.\n\n검증 오류 400\n\n첫 페이지부터 다시 조회\n이전 페이지\n1페이지\n다음 페이지",
+    "retry": true,
+    "requests": [
+      "/api/users/me",
+      "/api/users/me",
+      "/api/users/me",
+      "/api/users/me/points",
+      "/api/users/me",
+      "/api/users/me/points"
+    ]
+  },
+  {
+    "scenario": 401,
+    "url": "/login",
+    "screen": "KETIT\n\n안전한 티켓 거래의 시작\n\n다시 만나서 반가워요\n\n에스크로 안전결제와 예약구매를 한 계정에서 이용하세요.\n\n이메일\n비밀번호\n로그인\n\n처음 오셨나요? 회원가입",
+    "retry": false,
+    "requests": [
+      "/api/users/me",
+      "/api/users/me",
+      "/api/users/me",
+      "/api/users/me/points",
+      "/api/auth/refresh"
+    ]
+  },
+  {
+    "scenario": 403,
+    "url": "/my/points",
+    "screen": "포인트 내역\n새로고침\n\n조회 권한이 없습니다.\n\n이 작업을 수행할 권한이 없습니다.\n\n마이페이지로\n이전 페이지\n1페이지\n다음 페이지",
+    "retry": false,
+    "requests": [
+      "/api/users/me",
+      "/api/users/me",
+      "/api/users/me",
+      "/api/users/me/points"
+    ]
+  },
+  {
+    "scenario": 404,
+    "url": "/my/points",
+    "screen": "포인트 내역\n새로고침\n\n포인트를 불러오지 못했어요.\n\n검증 오류 404\n\n다시 불러오기\n이전 페이지\n1페이지\n다음 페이지",
+    "retry": true,
+    "requests": [
+      "/api/users/me",
+      "/api/users/me",
+      "/api/users/me",
+      "/api/users/me/points",
+      "/api/users/me",
+      "/api/users/me/points"
+    ]
+  },
+  {
+    "scenario": 409,
+    "url": "/my/points",
+    "screen": "포인트 내역\n새로고침\n\n포인트를 불러오지 못했어요.\n\n검증 오류 409\n\n다시 불러오기\n이전 페이지\n1페이지\n다음 페이지",
+    "retry": true,
+    "requests": [
+      "/api/users/me",
+      "/api/users/me",
+      "/api/users/me",
+      "/api/users/me/points",
+      "/api/users/me",
+      "/api/users/me/points"
+    ]
+  },
+  {
+    "scenario": 500,
+    "url": "/my/points",
+    "screen": "포인트 내역\n새로고침\n\n포인트를 불러오지 못했어요.\n\n검증 오류 500\n\n다시 불러오기\n이전 페이지\n1페이지\n다음 페이지",
+    "retry": true,
+    "requests": [
+      "/api/users/me",
+      "/api/users/me",
+      "/api/users/me",
+      "/api/users/me/points",
+      "/api/users/me",
+      "/api/users/me/points"
+    ]
+  }
+]

@@ -1,6 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router'
 import RequireAuth from './auth/RequireAuth'
-import AdminDisputesRoute from './features/admin-disputes/Pages'
+import AdminDisputesRoute, { AdminGate } from './features/admin-disputes/Pages'
 import AdminDisputePreview from './features/admin-disputes/PreviewPage'
 import AppShell from './AppShell/AppShell'
 import AgentChatPage from './pages/AgentChatPage'
@@ -106,7 +106,7 @@ export default function App() {
           <Route path="/my/notifications" element={<NotificationSettingsPage />} />
           <Route path="/my/support" element={<SupportCenterPage />} />
           <Route path="/notifications" element={<NotificationsPage />} />
-          <Route path="/admin/performance-sync-runs" element={<PerformanceSyncRunsPage />} />
+          <Route path="/admin/performance-sync-runs" element={<AdminGate><PerformanceSyncRunsPage /></AdminGate>} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>

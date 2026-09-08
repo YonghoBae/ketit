@@ -9,12 +9,14 @@ type ListingSearchState = {
   loading: boolean
   error: Error | null
   clearedSelections: SearchClearedSelection[]
+  retry: () => void
 }
 
-const initialState: ListingSearchState = { items: [], loading: false, error: null, clearedSelections: [] }
+const initialState: Omit<ListingSearchState, 'retry'> = { items: [], loading: false, error: null, clearedSelections: [] }
 
 export function useListingSearch(filters: SearchFilters, enabled = true): ListingSearchState {
   const [state, setState] = useState(initialState)
+  const [revision, setRevision] = useState(0)
   const serializedFilters = JSON.stringify(filters)
 
   useEffect(() => {
@@ -53,7 +55,7 @@ export function useListingSearch(filters: SearchFilters, enabled = true): Listin
       controller.abort()
       window.clearTimeout(timer)
     }
-  }, [enabled, serializedFilters])
+  }, [enabled, revision, serializedFilters])
 
-  return enabled ? state : initialState
+  return { ...(enabled ? state : initialState), retry: () => setRevision((value) => value + 1) }
 }
