@@ -58,7 +58,8 @@ class SsafyBankTransferGatewayTest {
         server.expect(requestTo(TRANSFER_URL))
                 .andExpect(jsonPath("$.withdrawalAccountNo").value(PLATFORM_ACCOUNT))
                 .andExpect(jsonPath("$.depositAccountNo").value(SELLER_ACCOUNT))
-                .andExpect(jsonPath("$.transactionBalance").value(48_000))
+                // 숫자가 아니라 문자열이어야 한다. 숫자로 보내면 제공자가 Q1001로 거절한다.
+                .andExpect(jsonPath("$.transactionBalance").value("48000"))
                 .andExpect(jsonPath("$.withdrawalTransactionSummary").value("SETL-77"))
                 .andExpect(jsonPath("$.Header.userKey").value(PLATFORM_USER_KEY))
                 .andExpect(jsonPath("$.Header.institutionTransactionUniqueNo").value("tx-1"))

@@ -247,6 +247,8 @@
 
 에러: H계열, A1003 계좌번호, A1011 거래금액, A1014 잔액 부족, A1016 1회 한도 초과, A1017 1일 한도 초과, A1018 요약내용 길이.
 
+> **실측 정정 (2026-09-08).** `transactionBalance`는 표에 `Long`으로 적혀 있으나 **실제 API는 문자열만 받는다.** 숫자로 보내면 `400 Q1001 요청 본문의 형식이 잘못되었습니다`로 거절된다. 같은 요청에서 `"1000"`으로 바꾸면 `H0000`이다. 계좌 입금(`updateDemandDepositAccountDeposit`)도 동일했다 — 금액 필드 전반의 규칙으로 보인다. 구현은 `SsafyBankTransferGateway`가 `String.valueOf(amount)`로 싣는다(`S15P21B105-106`).
+
 ## 2.4.12 계좌 거래 내역 조회 (inquireTransactionHistoryList)
 
 - URL: `https://finopenapi.ssafy.io/ssafy/api/v1/edu/demandDeposit/inquireTransactionHistoryList` / POST
