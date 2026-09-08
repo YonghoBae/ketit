@@ -2,6 +2,7 @@ package com.getit.matching;
 
 import com.getit.common.error.ApiException;
 import com.getit.common.error.ErrorCode;
+import com.getit.common.time.Utc;
 import com.getit.contract.ListingStateService;
 import java.time.Instant;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -22,7 +23,7 @@ public class ListingStateTransitions implements ListingStateService {
         if (state.version() != version) throw ApiException.of(ErrorCode.VERSION_CONFLICT);
         if (!"AVAILABLE".equals(state.status()) || state.hidden() || !state.startsAt().isAfter(Instant.now())) throw conflict("LISTING_NOT_AVAILABLE");
         jdbc.sql("UPDATE listing SET status='RESERVED',reserved_buyer_id=:buyer,reserved_until=:until,version=version+1,updated_at=UTC_TIMESTAMP(6) WHERE id=:id")
-                .param("buyer", buyerId).param("until", java.sql.Timestamp.from(until)).param("id", id).update();
+                .param("buyer", buyerId).param("until", Utc.toDb(until)).param("id", id).update();
     }
 
     @Override @Transactional
@@ -51,8 +52,8 @@ public class ListingStateTransitions implements ListingStateService {
 
     private State lock(Long id) {
         return jdbc.sql("SELECT l.status,l.version,l.deleted_at,l.permanently_deleted_at,u.seller_status,s.starts_at FROM listing l JOIN `user` u ON u.id=l.seller_id JOIN performance_session s ON s.id=l.session_id WHERE l.id=:id FOR UPDATE")
-                .param("id", id).query((rs,n) -> new State(rs.getString("status"),rs.getInt("version"),rs.getTimestamp("deleted_at")!=null,
-                        rs.getTimestamp("permanently_deleted_at")!=null,rs.getString("seller_status"),rs.getTimestamp("starts_at").toInstant()))
+                .param("id", id).query((rs,n) -> new State(rs.getString("status"),rs.getInt("version"),Utc.fromDb(rs,"deleted_at")!=null,
+                        Utc.fromDb(rs,"permanently_deleted_at")!=null,rs.getString("seller_status"),Utc.fromDb(rs,"starts_at")))
                 .optional().orElseThrow(() -> ApiException.of(HttpStatus.NOT_FOUND, "LISTING_NOT_FOUND", "매물을 찾을 수 없습니다."));
     }
     private static ApiException conflict(String code) { return ApiException.of(HttpStatus.CONFLICT, code, "현재 상태에서 매물을 변경할 수 없습니다."); }

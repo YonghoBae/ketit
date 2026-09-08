@@ -18,7 +18,8 @@ import com.getit.common.security.Role;
 import com.getit.contract.ListingUnavailableEvent;
 import com.getit.contract.PriceOfferService;
 import com.getit.matching.ListingMatchingService;
-import java.sql.Timestamp;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.time.Duration;
 import java.time.Instant;
 import org.junit.jupiter.api.BeforeEach;
@@ -151,6 +152,9 @@ class OfferApiTest {
     @Test
     void limitsThreeOffersPerListingAndOnePendingAtATime() throws Exception {
         long first = offer(B, NEGOTIABLE, 50000);
+        // created_at·updated_at은 UTC 벽시계로 저장된다. JVM 시간대(KST)로 저장되면 9시간 뒤가 된다.
+        assertThat(jdbc.sql("SELECT ABS(TIMESTAMPDIFF(SECOND, created_at, UTC_TIMESTAMP(6))) FROM price_offer WHERE id = :id").param("id", first)
+                .query(Long.class).single()).isLessThan(5);
         mvc.perform(create(B, NEGOTIABLE, 55000)).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("OFFER_ALREADY_PENDING"));
         mvc.perform(action(B, first, "withdraw")).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("WITHDRAWN"))
                 .andExpect(jsonPath("$.remainingOfferCount").value(2));
@@ -220,12 +224,12 @@ class OfferApiTest {
         assertThat(offerStatus(c)).isEqualTo("REJECTED");
         assertThat(offerStatus(d)).isEqualTo("REJECTED");
         var reserved = jdbc.sql("SELECT status, reserved_buyer_id, reserved_until, price, version FROM listing WHERE id = :id").param("id", NEGOTIABLE)
-                .query((rs, n) -> rs.getString(1) + "/" + rs.getLong(2) + "/" + (rs.getTimestamp(3) != null) + "/" + rs.getInt(4) + "/" + rs.getInt(5)).single();
+                .query((rs, n) -> rs.getString(1) + "/" + rs.getLong(2) + "/" + (rs.getObject(3) != null) + "/" + rs.getInt(4) + "/" + rs.getInt(5)).single();
         assertThat(reserved).isEqualTo("RESERVED/" + B + "/true/100000/1");
-        Timestamp expires = jdbc.sql("SELECT expires_at FROM price_offer WHERE id = :id").param("id", b).query(Timestamp.class).single();
-        Timestamp until = jdbc.sql("SELECT reserved_until FROM listing WHERE id = :id").param("id", NEGOTIABLE).query(Timestamp.class).single();
+        Instant expires = jdbc.sql("SELECT expires_at FROM price_offer WHERE id = :id").param("id", b).query(LocalDateTime.class).single().toInstant(ZoneOffset.UTC);
+        Instant until = jdbc.sql("SELECT reserved_until FROM listing WHERE id = :id").param("id", NEGOTIABLE).query(LocalDateTime.class).single().toInstant(ZoneOffset.UTC);
         assertThat(expires).isEqualTo(until);
-        assertThat(Duration.between(Instant.now(), expires.toInstant())).isBetween(Duration.ofMinutes(9), Duration.ofMinutes(10).plusSeconds(5));
+        assertThat(Duration.between(Instant.now(), expires)).isBetween(Duration.ofMinutes(9), Duration.ofMinutes(10).plusSeconds(5));
         verify(matching, never()).matchForListing(anyLong());
         verify(publisher).afterCommit(org.mockito.ArgumentMatchers.eq(NEGOTIABLE), org.mockito.ArgumentMatchers.eq(b),
                 org.mockito.ArgumentMatchers.eq("ACCEPTED"), org.mockito.ArgumentMatchers.eq(80000),

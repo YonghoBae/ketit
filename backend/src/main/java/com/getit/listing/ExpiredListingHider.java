@@ -1,8 +1,9 @@
 package com.getit.listing;
 
 import com.getit.contract.ListingUnavailableEvent;
-import java.sql.Timestamp;
+import com.getit.common.time.Utc;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -33,7 +34,7 @@ public class ExpiredListingHider {
     /** @return 실제로 비활성했으면 true. 이미 처리됐거나 조건이 바뀌었으면 false */
     @Transactional
     public boolean hide(Long listingId, Instant now) {
-        Timestamp at = Timestamp.from(now);
+        LocalDateTime at = Utc.toDb(now);
         boolean eligible = jdbc.sql("""
                         SELECT l.id
                         FROM listing l

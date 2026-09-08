@@ -5,7 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.getit.TestcontainersConfiguration;
 import com.getit.common.error.ApiException;
 import com.getit.contract.PriceOfferService;
-import java.sql.Timestamp;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -162,8 +163,8 @@ class OfferConcurrencyTest {
         Instant expired = Instant.now().minus(Duration.ofSeconds(1));
         // 예약 창을 이미 지난 상태로 되돌린다. 결제는 창 안이라고 믿고(요청 시각 기준) 들어온다.
         tx().executeWithoutResult(s -> {
-            jdbc.sql("UPDATE listing SET reserved_until = :t WHERE id = :id").param("t", Timestamp.from(expired)).param("id", LISTING).update();
-            jdbc.sql("UPDATE price_offer SET expires_at = :t WHERE id = :id").param("t", Timestamp.from(Instant.now().plusSeconds(30))).param("id", b).update();
+            jdbc.sql("UPDATE listing SET reserved_until = :t WHERE id = :id").param("t", LocalDateTime.ofInstant(expired, ZoneOffset.UTC)).param("id", LISTING).update();
+            jdbc.sql("UPDATE price_offer SET expires_at = :t WHERE id = :id").param("t", LocalDateTime.ofInstant(Instant.now().plusSeconds(30), ZoneOffset.UTC)).param("id", b).update();
         });
 
         int paymentWins = 0;
@@ -199,9 +200,9 @@ class OfferConcurrencyTest {
             // 다음 라운드를 위해 예약을 되살린다.
             tx().executeWithoutResult(s -> {
                 jdbc.sql("UPDATE listing SET status = 'RESERVED', reserved_buyer_id = :b, reserved_until = :t WHERE id = :id")
-                        .param("b", B).param("t", Timestamp.from(expired)).param("id", LISTING).update();
+                        .param("b", B).param("t", LocalDateTime.ofInstant(expired, ZoneOffset.UTC)).param("id", LISTING).update();
                 jdbc.sql("UPDATE price_offer SET status = 'ACCEPTED', expires_at = :t WHERE id = :id")
-                        .param("t", Timestamp.from(Instant.now().plusSeconds(30))).param("id", b).update();
+                        .param("t", LocalDateTime.ofInstant(Instant.now().plusSeconds(30), ZoneOffset.UTC)).param("id", b).update();
             });
         }
         assertThat(paymentWins + expiryWins).isPositive();

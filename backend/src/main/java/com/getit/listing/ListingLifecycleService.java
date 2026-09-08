@@ -41,7 +41,7 @@ public class ListingLifecycleService {
         String sql=permanent
                 ? "UPDATE listing SET deleted_at=:now,permanently_deleted_at=:now,version=version+1,updated_at=:now WHERE id=:id"
                 : "UPDATE listing SET deleted_at=:now,version=version+1,updated_at=:now WHERE id=:id";
-        jdbc.sql(sql).param("now",java.sql.Timestamp.from(now)).param("id",id).update();
+        jdbc.sql(sql).param("now",com.getit.common.time.Utc.toDb(now)).param("id",id).update();
         events.publishEvent(new ListingUnavailableEvent(id));
         em.refresh(listing);
         return response(listing);

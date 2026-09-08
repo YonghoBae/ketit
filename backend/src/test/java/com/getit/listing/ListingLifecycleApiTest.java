@@ -45,6 +45,8 @@ class ListingLifecycleApiTest {
     @Test void hidePreservesStatusAndCanBeReactivated() throws Exception {
         mvc.perform(action(53501,"hide",0)).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("AVAILABLE"))
                 .andExpect(jsonPath("$.deletedAt").isString()).andExpect(jsonPath("$.version").value(1));
+        // deleted_at은 UTC 벽시계로 저장된다. JVM 시간대(KST)로 저장되면 9시간 뒤가 된다.
+        assertThat(jdbc.sql("SELECT ABS(TIMESTAMPDIFF(SECOND, deleted_at, UTC_TIMESTAMP(6))) FROM listing WHERE id=53501").query(Long.class).single()).isLessThan(5);
         mvc.perform(get("/api/listings/53501")).andExpect(status().isNotFound());
         mvc.perform(action(53501,"hide",1)).andExpect(status().isConflict());
         mvc.perform(action(53501,"reactivate",1)).andExpect(status().isOk()).andExpect(jsonPath("$.deletedAt").isEmpty()).andExpect(jsonPath("$.version").value(2));
