@@ -3,6 +3,7 @@
 > 출처: https://project.ssafy.com/docs/ssafy-finance (로그인 필요). 사용자가 2026-08-26 원문을 복사해 제공.
 > GETIT 자동구매 설계 검증(Task 1)에 필요한 엔드포인트만 발췌. 공통 Header 필드는 각 예시에 포함된 형태를 기준으로 한다.
 > 2026-09-02 추가분(§1.1·§1.2·§2.4.6)은 제공자 배포본 `SSAFY_교육용_금융망_API_Inferface_예제.xlsx`의 `MEMBER_01`·`MEMBER_02`·`DEMAND_DEPOSIT_06` 시트에서 옮겼다.
+> 2026-09-07 추가분(§0.1·§0.2)은 같은 배포본의 `MANAGER_01`·`MANAGER_02` 시트에서 옮겼고, **실제로 호출해 응답을 확인했다**(실측과 배포본이 다른 곳은 §0.3).
 > 기관거래고유번호(institutionTransactionUniqueNo): "API 요청 시 항상 새로운 번호로 임의 채번해야 함" (용어 정리). 중복 시 `H1007 기관거래고유번호가 중복된 값입니다.`
 
 ## 2.8.9 카드 결제 (createCreditCardTransaction)
@@ -267,6 +268,69 @@
 ## 2.9.x 참고 — 1원 인증 검증 에러의 상태 판별력
 
 `checkAuthCode` 에러코드: A1086 인증코드 발급 기록이 없습니다 / A1087 인증 시간이 만료되었습니다 / A1088 인증코드가 일치하지 않습니다. → 1원 송금 요청의 응답 유실 시 `checkAuthCode` 호출 결과로 원 요청 도달 여부를 비변경 방식으로 판별 가능(A1086 = 미도달, A1087/A1088/SUCCESS = 도달).
+
+## 0.1 API KEY 발급 (issuedApiKey)
+
+- URL: `https://finopenapi.ssafy.io/ssafy/api/v1/edu/app/issuedApiKey` / POST
+- 개발 URL: `https://ssafy-dev.maum.ai/ssafy/api/v1/edu/app/issuedApiKey`
+- **공통 Header를 받지 않고 인증 헤더도 없다.** `/edu/` 아래이지만 `Header` 객체를 쓰지 않는다.
+- 설명: "OPEN API를 사용하기 전 API KEY를 발급 받는 API 입니다. 발급받은 API 키를 통해 관리자는 앱을 생성합니다."
+
+요청: `managerId`(String 30, Y, 이메일 형식)
+
+```json
+{ "managerId": "ssafy@ssafy.co.kr" }
+```
+
+응답: `managerId`(30), `apiKey`(32, 하이픈 없는 UUID), `creationDate`(8), `expirationDate`(8)
+
+```json
+{
+  "managerId": "ssafy@ssafy.co.kr",
+  "apiKey": "84711cec18cf4d52b2dbfbf03f20f17b",
+  "creationDate": "20240415",
+  "expirationDate": "20250415"
+}
+```
+
+**유효기간은 발급일로부터 1년이다.** 만료되면 `E3003`이 되고 재발급도 막힌다(§0.2).
+
+에러: `E3000` 이미 존재하는 관리자ID입니다 / `E3002` 관리자 ID가 유효하지 않습니다 / `A1085` 등록되지 않은 교육생 이메일입니다 / `Q1000`, `Q1001`.
+
+**등록된 교육생 이메일만 통한다.** 임의 이메일은 400 `A1085`다. SSAFY에 등록된 본인 계정 이메일을 쓴다.
+
+**이 호출은 비파괴적이다.** 이미 발급된 이메일이면 `E3000`을 주고 기존 키를 바꾸지 않는다. 그래서 항상 이것을 먼저 부르고, `E3000`이 나오면 **재발급(§0.2)을 하지 말고 기존 키를 찾아 쓴다.**
+
+## 0.2 API KEY 재발급 (reIssuedApiKey)
+
+- URL: `https://finopenapi.ssafy.io/ssafy/api/v1/edu/app/reIssuedApiKey` / POST
+- 개발 URL: `https://ssafy-dev.maum.ai/ssafy/api/v1/edu/app/reIssuedApiKey`
+- 요청·응답 형태는 §0.1과 같다.
+- 설명: "현재 사용 중인 API KEY를 확인하거나, 필요한 경우 새로운 API KEY를 생성할 수 있습니다. 기존 API KEY는 더 이상 사용되지 않습니다."
+
+**기존 키를 무효화한다.** 같은 이메일로 발급된 키를 쓰는 사람이 있으면 그 사람이 깨진다. 협의 없이 부르지 않는다.
+
+에러: `E3001` 존재하지 않는 관리자ID입니다 / `E3002` 관리자 ID가 유효하지 않습니다 / `E3003` 현재 사용중인 API KEY가 만료되어 재발급이 불가합니다 / `Q1000`, `Q1001`.
+
+## 0.3 참고 — 배포본과 실측이 다른 곳
+
+§0.1을 실제로 호출해 확인한 결과 배포본(2024.02.13 작성)과 두 곳이 달랐다. **실측값을 정본으로 적었다.**
+
+| 항목 | 배포본 | 실측 |
+|---|---|---|
+| 미등록 이메일 오류 | `A1080` "등록되지 않은 관리자 이메일입니다." | `A1085` "등록되지 않은 교육생 이메일입니다." (HTTP 400) |
+| `apiKey` 길이 | String 40, 비고 "UUID 40" | 32자. 하이픈 없는 UUID |
+
+`userKey`(§1.1)는 하이픈이 있는 36자 UUID인데 `apiKey`는 하이픈이 없다. 두 값의 형태가 다르다.
+
+## 0.4 참고 — `apiKey`와 `userKey`는 다른 층이다
+
+| 값 | 단위 | 얻는 곳 | 실리는 곳 |
+|---|---|---|---|
+| `apiKey` | 관리자(교육생) 이메일당 1개 | §0.1 | 모든 요청. `/edu/` API는 공통 `Header` 안에, §1.1·§1.2는 본문에 |
+| `userKey` | 사용자 1명당 1개 | §1.1·§1.2 | 사용자 귀속 API의 공통 `Header` |
+
+`apiKey`가 이메일당 1개이므로, 팀원이 각자 발급받으면 각자 다른 키를 쓴다. 그 경우 키별로 계정·계좌 데이터가 격리되는지는 확인되지 않았다 — 데모용 판매자 계좌 시드를 누가 어느 키로 만드는지가 여기 걸린다(`S15P21B105-22`의 미확인 사항).
 
 ## 1.1 계정 생성 (member)
 
