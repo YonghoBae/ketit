@@ -76,28 +76,13 @@ describe('MarketPage', () => {
     expect(screen.queryByText(/증빙 확인/)).not.toBeInTheDocument()
   })
 
-  it('filters by the q search param', () => {
-    renderAt('/?q=데스노트')
-    expect(screen.getByText('뮤지컬 데스노트')).toBeInTheDocument()
-    expect(screen.queryByText('DAY6 2026 WORLD TOUR')).not.toBeInTheDocument()
-  })
-
-  it('filters as the user types in the search box', async () => {
-    const user = userEvent.setup()
+  it('keeps ticket search in the global header and removes the market search field', async () => {
     renderAt('/')
-    await user.type(screen.getByRole('searchbox', { name: '공연 검색' }), 'IU')
-    expect(screen.getByText('IU THE GOLDEN HOUR')).toBeInTheDocument()
-    expect(screen.queryByText('뮤지컬 지킬앤하이드')).not.toBeInTheDocument()
-  })
-
-  it('shows an empty state when nothing matches', () => {
-    renderAt('/?q=없는공연')
-    expect(screen.getByText('조건에 맞는 매물이 없어요')).toBeInTheDocument()
-    // 막다른 길이 아니어야 한다 — 조건을 걸어두는 쪽으로 내보낸다.
-    expect(screen.getByRole('link', { name: '예약구매 걸기' })).toHaveAttribute(
-      'href',
-      '/agents/new',
-    )
+    expect(within(screen.getByRole('main')).queryByRole('searchbox')).not.toBeInTheDocument()
+    for (const link of screen.getAllByRole('link', { name: '검색' })) {
+      expect(link).toHaveAttribute('href', '/search')
+    }
+    await screen.findByRole('region', { name: '가격이 내려가는 티켓' })
   })
 
   it('filters the grid and the URL when a category chip is picked', async () => {
@@ -121,20 +106,6 @@ describe('MarketPage', () => {
     expect(cardCount()).toBe(2)
     expect(screen.getByText('IU THE GOLDEN HOUR')).toBeInTheDocument()
     expect(screen.queryByText('뮤지컬 데스노트')).not.toBeInTheDocument()
-  })
-
-  it('intersects a category with a query', () => {
-    renderAt('/?q=지킬&category=뮤지컬')
-    expect(cardCount()).toBe(1)
-    expect(screen.getByText('뮤지컬 지킬앤하이드')).toBeInTheDocument()
-  })
-
-  it('keeps the query when a category chip is picked', async () => {
-    const user = userEvent.setup()
-    renderAt('/?q=뮤지컬')
-    await user.click(screen.getByRole('button', { name: '뮤지컬' }))
-    expect(screen.getByTestId('url')).toHaveTextContent('q=%EB%AE%A4%EC%A7%80%EC%BB%AC')
-    expect(cardCount()).toBe(3)
   })
 
   it('restores every ticket when 전체 is picked', async () => {

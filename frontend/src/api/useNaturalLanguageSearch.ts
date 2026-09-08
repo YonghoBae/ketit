@@ -25,13 +25,14 @@ export function useNaturalLanguageSearch(query: string, token: string | null, en
     const normalized = query.trim()
     if (!enabled || !token || !normalized) return
     let active = true
+    const controller = new AbortController()
 
     const load = async () => {
       setState({ ...initialState, query: normalized, loading: true })
       try {
-        const response = await catalogApi.searchChat(token, normalized, 40)
+        const response = await catalogApi.searchChat(token, normalized, 40, controller.signal)
         const performanceIds = [...new Set(response.search.items.map((item) => item.performanceId))]
-        const performances = await Promise.all(performanceIds.map((id) => catalogApi.performance(id)))
+        const performances = await Promise.all(performanceIds.map((id) => catalogApi.performance(id, controller.signal)))
         if (!active) return
         const byId = new Map(performances.map((performance) => [performance.id, performance]))
         const items = response.search.items.flatMap((item) => {
@@ -54,6 +55,7 @@ export function useNaturalLanguageSearch(query: string, token: string | null, en
     const timer = window.setTimeout(load, 300)
     return () => {
       active = false
+      controller.abort()
       window.clearTimeout(timer)
     }
   }, [enabled, query, token])

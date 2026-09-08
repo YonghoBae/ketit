@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react'
 import { SearchIcon } from '../../AppShell/icons'
 
 /**
@@ -20,23 +21,55 @@ export default function SearchField({
   label?: string
   maxLength?: number
 }) {
+  const [draft, setDraft] = useState(value)
+  const composing = useRef(false)
+
+  useEffect(() => {
+    if (!composing.current) setDraft(value)
+  }, [value])
+
+  useEffect(() => {
+    if (composing.current || draft === value) return
+    const timer = window.setTimeout(() => onChange(draft), 250)
+    return () => window.clearTimeout(timer)
+  }, [draft, onChange, value])
+
+  const commit = (next: string) => {
+    setDraft(next)
+    onChange(next)
+  }
+
   return (
-    <label className="flex items-center gap-2 rounded-md border border-line bg-surface px-3 focus-within:outline focus-within:outline-2 focus-within:outline-green-deep focus-within:outline-offset-2">
+    <form role="search" onSubmit={(event) => {
+      event.preventDefault()
+      if (!composing.current) commit(draft)
+    }}>
+    <label className="flex items-center gap-2 rounded-md border border-line bg-surface px-3 focus-within:outline focus-within:outline-2 focus-within:outline-brand-green-strong focus-within:outline-offset-2">
       <SearchIcon className="size-5 shrink-0 text-ink-secondary" />
       <span className="sr-only">{label}</span>
       <input
         type="search"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onCompositionStart={() => { composing.current = true }}
+        onCompositionEnd={(event) => {
+          composing.current = false
+          commit(event.currentTarget.value)
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && (composing.current || event.nativeEvent.isComposing)) {
+            event.preventDefault()
+          }
+        }}
         placeholder={placeholder}
         aria-label={label}
         maxLength={maxLength}
         className="min-h-[44px] w-full min-w-0 bg-transparent text-base text-ink placeholder:text-ink-secondary focus-visible:outline-none [&::-webkit-search-cancel-button]:hidden"
       />
-      {value && (
+      {draft && (
         <button
           type="button"
-          onClick={() => onChange('')}
+          onClick={() => commit('')}
           aria-label="검색어 지우기"
           className="grid size-7 shrink-0 place-items-center rounded-full bg-soft text-ink-secondary"
         >
@@ -55,5 +88,6 @@ export default function SearchField({
         </button>
       )}
     </label>
+    </form>
   )
 }

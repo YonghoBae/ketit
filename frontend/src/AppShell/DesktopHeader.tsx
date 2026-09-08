@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import Brand from './Brand'
 import Button from '../features/common/Button'
@@ -24,6 +24,7 @@ export default function DesktopHeader() {
   const navigate = useNavigate()
   const { token, logout } = useAuth()
   const [query, setQuery] = useState('')
+  const composing = useRef(false)
 
   return (
     <header aria-label="데스크톱 헤더" className="hidden border-b border-line bg-surface md:block">
@@ -44,8 +45,8 @@ export default function DesktopHeader() {
             )
           })}
         </nav>
-        <form role="search" aria-label="헤더 티켓 검색" className="ml-auto hidden min-w-0 items-end gap-2 xl:flex" onSubmit={(event) => { event.preventDefault(); navigate(`/search${query.trim() ? `?q=${encodeURIComponent(query.trim())}` : ''}`) }}>
-          <div className="min-w-0 [&_label]:sr-only"><TextField label="공연명, 아티스트 검색" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="공연명, 아티스트 검색" /></div>
+        <form role="search" aria-label="헤더 티켓 검색" className="ml-auto hidden min-w-0 items-end gap-2 xl:flex" onSubmit={(event) => { event.preventDefault(); if (!composing.current) navigate(`/search${query.trim() ? `?q=${encodeURIComponent(query.trim())}` : ''}`) }}>
+          <div className="min-w-0 [&_label]:sr-only"><TextField label="공연명, 아티스트 검색" type="search" value={query} onChange={(event) => setQuery(event.target.value)} onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }} onKeyDown={(event) => { if (event.key === 'Enter' && (composing.current || event.nativeEvent.isComposing)) event.preventDefault() }} placeholder="공연명, 아티스트 검색" /></div>
           <Button type="submit" variant="secondary">검색</Button>
         </form>
         <div className="ml-auto flex items-center gap-2">

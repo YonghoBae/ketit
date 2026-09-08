@@ -26,10 +26,10 @@ export function useListingSearch(filters: SearchFilters, enabled = true): Listin
     const load = async () => {
       setState((current) => ({ ...current, loading: true, error: null }))
       try {
-        const result = await catalogApi.search(JSON.parse(serializedFilters) as SearchFilters)
+        const result = await catalogApi.search(JSON.parse(serializedFilters) as SearchFilters, controller.signal)
         const performanceIds = [...new Set(result.items.map((item) => item.performanceId))]
         const performances = await Promise.all(
-          performanceIds.map((id) => catalogApi.performance(id)),
+          performanceIds.map((id) => catalogApi.performance(id, controller.signal)),
         )
         if (!active || controller.signal.aborted) return
         const byId = new Map(performances.map((performance) => [performance.id, performance]))

@@ -11,10 +11,17 @@
   --color-surface: #ffffff;
   --color-page: #f7f8f7;
 
-  --color-green: #10a36a;
-  --color-green-deep: #087a4d;
-  --color-green-soft: #edf8f2;
-  --color-green-line: #d1f0df;
+  /* KETIT wordmark의 IT에서 추출한 브랜드 민트와 접근성 파생색. */
+  --color-brand-green: #74d199;
+  --color-brand-green-strong: #267a4d;
+  --color-brand-green-soft: #effaf3;
+  --color-brand-green-line: #cbeed9;
+
+  /* 기존 컴포넌트 이름을 유지해 브랜드 교체가 화면별로 갈라지지 않게 한다. */
+  --color-green: var(--color-brand-green);
+  --color-green-deep: var(--color-brand-green-strong);
+  --color-green-soft: var(--color-brand-green-soft);
+  --color-green-line: var(--color-brand-green-line);
   --color-orange: #f07b32;
   --color-orange-soft: #fff2e8;
 

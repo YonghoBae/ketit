@@ -3,7 +3,6 @@ import { searchTickets, urgentById } from '../data/mockData'
 import { useStore } from '../data/store'
 import { EmptyNote } from '../features/my/ui'
 import CategoryTabs from '../features/market/CategoryTabs'
-import SearchField from '../features/market/SearchField'
 import TicketCard from '../features/market/TicketCard'
 import ApiListingCard from '../features/market/ApiListingCard'
 import PopularChart from '../features/market/PopularChart'
@@ -17,28 +16,22 @@ import { loadHomeDutch } from '../api/homeDutch'
 export default function MarketPage() {
   const { tickets } = useStore()
   const [params, setParams] = useSearchParams()
-  const q = params.get('q') ?? ''
   const category = params.get('category') ?? ''
-  const api = useListingSearch({ keyword: q || undefined, limit: 40 }, USE_REAL_API)
-  const results = searchTickets(tickets, q)
+  const api = useListingSearch({ limit: 40 }, USE_REAL_API)
+  const results = searchTickets(tickets, '')
     .filter((t) => !category || t.category === category)
     // 마감·인하 시각이 걸린 매물을 위로. 별도 `마감임박` 섹션을 없앤 자리를
     // 정렬이 대신한다. sort는 stable이라 나머지는 fixture 순서 그대로다.
     .sort((a, b) => Number(Boolean(urgentById[b.id])) - Number(Boolean(urgentById[a.id])))
 
   const next = (patch: Record<string, string>) => {
-    const merged = { ...(q ? { q } : {}), ...(category ? { category } : {}), ...patch }
+    const merged = { ...(category ? { category } : {}), ...patch }
     return Object.fromEntries(Object.entries(merged).filter(([, v]) => v))
   }
 
   return (
     <div className="flex flex-col gap-4 md:gap-5">
       <h1 className="sr-only text-2xl font-bold text-ink md:not-sr-only">마켓</h1>
-      <SearchField
-        value={q}
-        onChange={(v) => setParams(next({ q: v }), { replace: true })}
-        placeholder="공연명을 검색하세요"
-      />
       <CategoryTabs
         value={category}
         onChange={(v) => setParams(next({ category: v }), { replace: true })}
@@ -65,7 +58,7 @@ export default function MarketPage() {
           모든 매물이 정가 이하 · 중개 수수료 0원
         </p>
       </div>
-      {!USE_REAL_API && !q && !category && <PopularChart tickets={tickets} />}
+      {!USE_REAL_API && !category && <PopularChart tickets={tickets} />}
       <section aria-labelledby="listings-heading" className="flex flex-col gap-3">
         <h2 id="listings-heading" className="text-base font-extrabold text-ink">
           지금 거래 가능한 매물
@@ -95,7 +88,7 @@ export default function MarketPage() {
           </div>
         )}
       </section>
-      {!q && !category && <HomeDutchSection load={USE_REAL_API ? loadHomeDutch : homeDutchPreview} preview={!USE_REAL_API} detailPath={USE_REAL_API ? undefined : previewDetailPath} />}
+      {!category && <HomeDutchSection load={USE_REAL_API ? loadHomeDutch : homeDutchPreview} preview={!USE_REAL_API} detailPath={USE_REAL_API ? undefined : previewDetailPath} />}
     </div>
   )
 }

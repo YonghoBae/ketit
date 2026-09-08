@@ -1,6 +1,6 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, useLocation } from 'react-router'
+import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import App from '../App'
 import { StoreProvider } from '../data/store'
@@ -96,11 +96,48 @@ describe('SearchPage', () => {
 
     await user.clear(screen.getByRole('searchbox', { name: '공연 검색' }))
     await user.type(screen.getByRole('searchbox', { name: '공연 검색' }), '신성록')
-    expect(screen.getByTestId('url')).toHaveTextContent(
+    await waitFor(() => expect(screen.getByTestId('url')).toHaveTextContent(
       `/search?q=${encodeURIComponent('신성록')}`,
-    )
+    ))
     // 신성록 매물은 8/24 회차라 켜져 있는 회차 칩이 걸러낸다.
     expect(screen.getByRole('heading', { name: '검색 결과 0건' })).toBeInTheDocument()
+  })
+
+  it('does not write an unfinished Korean composition to the URL', () => {
+    renderAt('/search')
+    const input = screen.getByRole('searchbox', { name: '공연 검색' })
+    fireEvent.compositionStart(input)
+    fireEvent.change(input, { target: { value: 'ㅂ' } })
+    fireEvent.change(input, { target: { value: '빅뱅 콘' } })
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true })
+    expect(screen.getByTestId('url')).toHaveTextContent('/search')
+    expect(screen.getByTestId('url')).not.toHaveTextContent('q=')
+
+    fireEvent.compositionEnd(input, { data: '빅뱅 콘서트', target: { value: '빅뱅 콘서트' } })
+    expect(screen.getByTestId('url')).toHaveTextContent(
+      `/search?${new URLSearchParams({ q: '빅뱅 콘서트' })}`,
+    )
+  })
+
+  it('restores the draft from browser back and forward query changes', async () => {
+    function HistoryControls() {
+      const navigate = useNavigate()
+      return <><button onClick={() => navigate(-1)}>이전 검색</button><button onClick={() => navigate(1)}>다음 검색</button></>
+    }
+    const user = userEvent.setup()
+    render(
+      <StoreProvider>
+        <MemoryRouter initialEntries={['/search?q=데이식스', '/search?q=웃는+남자']} initialIndex={1}>
+          <App />
+          <HistoryControls />
+        </MemoryRouter>
+      </StoreProvider>,
+    )
+    expect(screen.getByRole('searchbox', { name: '공연 검색' })).toHaveValue('웃는 남자')
+    await user.click(screen.getByRole('button', { name: '이전 검색' }))
+    expect(screen.getByRole('searchbox', { name: '공연 검색' })).toHaveValue('데이식스')
+    await user.click(screen.getByRole('button', { name: '다음 검색' }))
+    expect(screen.getByRole('searchbox', { name: '공연 검색' })).toHaveValue('웃는 남자')
   })
 
   it('filters by category the way the market home does', async () => {
