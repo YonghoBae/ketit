@@ -56,6 +56,27 @@ class KopisHttpClientTest {
     }
 
     @Test
+    void 포스터_주소를_https로_올린다() {
+        // KOPIS는 http://www.kopis.or.kr/... 로 준다. 우리 화면이 https라 그대로 쓰면
+        // 혼재 콘텐츠가 되어 브라우저가 이미지를 막는다.
+        String xml = """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <dbs><db>
+                  <mt20id>PF299912</mt20id><prfnm>포스터 공연</prfnm>
+                  <prfpdfrom>2026.09.01</prfpdfrom><prfpdto>2026.09.27</prfpdto>
+                  <poster>http://www.kopis.or.kr/upload/pfmPoster/PF_a.jpg</poster>
+                </db></dbs>
+                """;
+        server.expect(request -> assertThat(request.getURI().getPath())
+                        .isEqualTo("/pblprfr/PF299912"))
+                .andRespond(withSuccess(xml.getBytes(StandardCharsets.UTF_8), MediaType.APPLICATION_XML));
+
+        KopisClient.Detail detail = client.getPerformance("PF299912");
+
+        assertThat(detail.posterUrl()).isEqualTo("https://www.kopis.or.kr/upload/pfmPoster/PF_a.jpg");
+    }
+
+    @Test
     void readsSeatScaleFromFacilityDetail() {
         String xml = """
                 <?xml version="1.0" encoding="UTF-8"?>
