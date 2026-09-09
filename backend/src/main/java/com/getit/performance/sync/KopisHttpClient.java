@@ -68,10 +68,29 @@ public class KopisHttpClient implements KopisClient {
                 requiredDate(element, "prfpdfrom"),
                 requiredDate(element, "prfpdto"),
                 optionalText(element, "genrenm"),
-                optionalText(element, "poster"),
+                httpsPoster(optionalText(element, "poster")),
                 optionalText(element, "fcltynm"),
                 optionalText(element, "mt10id"),
                 optionalText(element, "pcseguidance"));
+    }
+
+    /**
+     * 포스터 주소를 https로 올린다.
+     *
+     * <p>KOPIS는 포스터 URL을 {@code http://www.kopis.or.kr/...}로 준다. 우리 화면이 https이므로
+     * 그대로 쓰면 혼재 콘텐츠가 되어 브라우저가 이미지를 막는다(실측: HTTPS 전환 후 포스터
+     * 10건이 http로 불렸다). 같은 경로를 https로 부르면 {@code www}가 없는 도메인으로 301된 뒤
+     * 정상 응답한다 — 그래서 스킴만 바꿔도 충분하고 경로를 다시 쓸 필요가 없다.
+     *
+     * <p>여기서 처리하는 이유는 저장 전에 한 번만 하면 되기 때문이다. 응답 조립이나 프론트에서
+     * 고치면 같은 변환이 여러 곳으로 번진다.
+     */
+    private static String httpsPoster(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        return trimmed.startsWith("http://") ? "https://" + trimmed.substring("http://".length()) : trimmed;
     }
 
     @Override
