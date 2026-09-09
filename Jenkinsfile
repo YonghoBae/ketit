@@ -3,11 +3,37 @@
 // Jenkins는 컨테이너 안에서 돌지만 호스트의 docker socket과 docker CLI를 마운트받아
 // 이미지 빌드와 기동을 호스트 데몬에서 한다. 그래서 경로 규칙이 하나 있다 —
 // compose의 상대 볼륨 경로(./nginx.conf, ./web)는 docker 데몬이 해석하므로 배포
-// 디렉터리를 컨테이너 안에서도 호스트와 같은 경로(/home/ubuntu/getit)로 본다.
+// 디렉터리가 컨테이너 안과 호스트에서 같은 경로여야 한다.
 //
-// 테스트는 여기서 돌리지 않는다. Testcontainers가 테스트마다 MySQL을 띄우는데 socket
+// Jenkins 컨테이너에 붙은 배포 경로 마운트는 /home/ubuntu/getit 하나뿐이다. 그래서 개발
+// 환경 디렉터리도 그 아래(/home/ubuntu/getit/dev)에 둔다 — 형제 디렉터리로 빼면 컨테이너
+// 안에서 그 경로가 없어서 mkdir이 컨테이너 로컬에만 만들어지고, 동기화한 파일이 호스트에
+// 닿지 않은 채 배포가 조용히 옛 파일로 돌아간다. 컨테이너를 다시 만들지 않고 고치려면
+// 경로를 마운트 안에 두는 쪽이 맞다. 두 환경은 compose 프로젝트 이름으로 갈리므로
+// (-p deploy / -p getit-dev) 디렉터리가 중첩돼도 볼륨과 컨테이너는 섞이지 않는다.
+//
+// 브랜치가 환경을 정한다.
+//   develop → 개발 환경(8081/8443)에 자동 배포
+//   master  → 승인 대기 후 운영 환경(80/443)에 배포
+//   그 외   → 테스트만 돌리고 배포하지 않는다
+//
+// 승인 단계를 운영에만 둔 이유는, 개발 환경에서 이미 같은 배포 절차가 한 번 돌아간 뒤이기
+// 때문이다. 운영 배포는 새 절차가 아니라 검증된 것의 승격이다.
+//
+// (옛 주석) 테스트는 여기서 돌리지 않는다. Testcontainers가 테스트마다 MySQL을 띄우는데 socket
 // 공유 방식에서는 주소가 어긋난다. 리포 규약대로 사람이 돌리고 MR 본문에 적는다
 // (docs/conventions/git-convention.md).
+/**
+ * 지금 빌드의 브랜치 이름.
+ *
+ * Multibranch Pipeline은 BRANCH_NAME을 주지만 단일 Pipeline job은 GIT_BRANCH(origin/develop)만
+ * 준다. 둘 다 받아서 접두어를 떼고 하나로 만든다 — 어느 job 형태로 돌려도 같은 분기가 된다.
+ */
+def branchName() {
+    String name = env.BRANCH_NAME ?: (env.GIT_BRANCH ?: '')
+    return name.replaceFirst(/^origin\//, '')
+}
+
 pipeline {
     agent any
 
@@ -20,8 +46,20 @@ pipeline {
     }
 
     environment {
-        // 호스트와 컨테이너에서 같은 경로여야 한다. 위 주석의 이유.
-        DEPLOY_DIR = '/home/ubuntu/getit'
+        // 브랜치 → 환경. 알 수 없는 브랜치는 배포 대상이 아니다.
+        TARGET_ENV = "${branchName() == 'master' ? 'prod' : branchName() == 'develop' ? 'dev' : 'none'}"
+        ENV_FILE = "${branchName() == 'master' ? '.env' : '.env.dev'}"
+        // 운영 프로젝트 이름이 'deploy'인 이유: 최초 손배포를 deploy 디렉터리에서 이름 없이
+        // 올려서 compose가 디렉터리명을 프로젝트로 잡았고, DB·업로드 볼륨이 deploy_* 이름에
+        // 묶여 있다. 이름을 바꾸면 compose가 빈 볼륨을 새로 만들어 운영 데이터가 사라진
+        // 것처럼 보인다(실제로 한 번 겪었다). 그래서 기존 이름을 유지한다.
+        COMPOSE_PROJECT = "${branchName() == 'master' ? 'deploy' : 'getit-dev'}"
+        PUBLIC_URL = "${branchName() == 'master' ? 'https://j15b105.p.ssafy.io' : 'https://j15b105.p.ssafy.io:8443'}"
+        // 배포 산출물도 환경별로 나눈다. 한 디렉터리를 공유하면 개발 배포가 운영 화면을 바꾼다.
+        // 개발이 운영 디렉터리 밑에 있는 이유는 위 헤더 주석(Jenkins 마운트)에 있다.
+        STACK_DIR = "${branchName() == 'master' ? '/home/ubuntu/getit' : '/home/ubuntu/getit/dev'}"
+        // 컨테이너 이름 접두어. compose 프로젝트 이름과 다르다(위 주석 참고).
+        STACK_NAME = "${branchName() == 'master' ? 'getit' : 'getit-dev'}"
         // 워크스페이스를 호스트 경로로 옮긴 값. 여기서 띄우는 node 컨테이너의 볼륨은
         // 데몬이 해석하므로 컨테이너 안의 경로(/var/jenkins_home/...)로는 마운트되지 않는다.
         WORKSPACE_ON_HOST = "${env.WORKSPACE.replace('/var/jenkins_home', '/home/ubuntu/jenkins-data')}"
@@ -82,47 +120,62 @@ pipeline {
         }
 
         stage('배포 파일 동기화') {
+            when { expression { env.TARGET_ENV != 'none' } }
             steps {
                 // rsync가 Jenkins 이미지에 없어서 tar로 옮긴다. build·.gradle은 이미지
                 // 빌드가 컨테이너 안에서 다시 만들므로 보내지 않는다.
                 sh '''
                     set -e
-                    rm -rf "${DEPLOY_DIR}/backend"
-                    mkdir -p "${DEPLOY_DIR}/backend"
+                    rm -rf "${STACK_DIR}/backend"
+                    mkdir -p "${STACK_DIR}/backend"
                     tar -c --exclude=./build --exclude=./.gradle --exclude=./data \
-                        --exclude=./.env -C backend . | tar -x -C "${DEPLOY_DIR}/backend"
+                        --exclude=./.env -C backend . | tar -x -C "${STACK_DIR}/backend"
 
-                    # deploy/.env는 서버에만 있는 실제 키다. 절대 덮어쓰지 않는다.
-                    mkdir -p "${DEPLOY_DIR}/deploy"
-                    cp deploy/docker-compose.yml deploy/nginx.conf deploy/.env.example \
-                       "${DEPLOY_DIR}/deploy/"
+                    # deploy/${ENV_FILE}은 서버에만 있는 실제 키다. 절대 덮어쓰지 않는다.
+                    mkdir -p "${STACK_DIR}/deploy"
+                    cp deploy/docker-compose.yml deploy/nginx.conf \
+                       deploy/.env.example deploy/.env.dev.example \
+                       "${STACK_DIR}/deploy/"
 
                     # web 디렉터리는 지우지 않고 내용만 비운다. nginx 컨테이너가 이 디렉터리를
                     # 바인드 마운트로 붙잡고 있어서, 디렉터리를 삭제·재생성하면 컨테이너는
                     # 사라진 옛 inode를 계속 보게 되고 빈 디렉터리를 서빙해 403이 된다
                     # (실제로 빌드 4에서 그렇게 됐다. nginx 재시작으로 복구했다).
-                    mkdir -p "${DEPLOY_DIR}/deploy/web"
-                    find "${DEPLOY_DIR}/deploy/web" -mindepth 1 -delete
-                    cp -r frontend/dist/. "${DEPLOY_DIR}/deploy/web/"
+                    mkdir -p "${STACK_DIR}/deploy/web"
+                    find "${STACK_DIR}/deploy/web" -mindepth 1 -delete
+                    cp -r frontend/dist/. "${STACK_DIR}/deploy/web/"
                 '''
             }
         }
 
-        stage('컨테이너 기동') {
+        stage('운영 배포 승인') {
+            when { expression { env.TARGET_ENV == 'prod' } }
             steps {
-                // .env가 없으면 여기서 멈추는 편이 낫다. 없는 채로 올리면 DB 비밀번호가
+                // 운영은 사람이 눌러야 나간다. 개발 환경에서 같은 절차가 이미 돌았으므로
+                // 이 단계는 새 배포가 아니라 검증된 것의 승격이다.
+                timeout(time: 20, unit: 'MINUTES') {
+                    input message: "운영(${env.PUBLIC_URL})에 배포한다. 개발 환경에서 확인했나?", ok: '배포'
+                }
+            }
+        }
+
+        stage('컨테이너 기동') {
+            when { expression { env.TARGET_ENV != 'none' } }
+            steps {
+                // env 파일이 없으면 여기서 멈추는 편이 낫다. 없는 채로 올리면 DB 비밀번호가
                 // 빈 값이 되어 MySQL이 새 자격증명으로 뜨고, 그때부터 백엔드가 붙지 못한다.
                 sh '''
                     set -e
-                    test -f "${DEPLOY_DIR}/deploy/.env" \
-                      || { echo "deploy/.env가 없다. 서버에서 먼저 만든다."; exit 1; }
-                    cd "${DEPLOY_DIR}/deploy"
-                    docker compose --env-file .env up -d --build
+                    test -f "${STACK_DIR}/deploy/${ENV_FILE}" \
+                      || { echo "deploy/${ENV_FILE}이 없다. 서버에서 먼저 만든다."; exit 1; }
+                    cd "${STACK_DIR}/deploy"
+                    docker compose --env-file "${ENV_FILE}" -p "${COMPOSE_PROJECT}" up -d --build
                 '''
             }
         }
 
         stage('점검') {
+            when { expression { env.TARGET_ENV != 'none' } }
             steps {
                 // 컨테이너가 떴다는 것과 애플리케이션이 뜬 것은 다르다. Flyway 검증이나
                 // 엔티티 매핑이 어긋나면 기동 중에 죽는데, compose는 성공으로 끝난다.
@@ -131,14 +184,14 @@ pipeline {
                     # Jenkins 컨테이너는 배포 compose 네트워크에 없다. 컨테이너 이름으로는
                     # 못 닿으므로 공개 주소로 확인한다 — 사용자가 실제로 쓰는 경로와 같다.
                     for i in $(seq 1 40); do
-                        body=$(curl -fsS -m 5 http://j15b105.p.ssafy.io/actuator/health 2>/dev/null || true)
+                        body=$(curl -fsS -m 5 "${PUBLIC_URL}/actuator/health" 2>/dev/null || true)
                         case "$body" in
                             *'"status":"UP"'*) echo "health OK: $body"; exit 0 ;;
                         esac
                         sleep 5
                     done
                     echo "health 응답이 200 UP이 되지 않았다."
-                    docker logs --tail 60 getit-backend
+                    docker logs --tail 60 "${STACK_NAME}-backend"
                     exit 1
                 '''
             }
@@ -146,8 +199,19 @@ pipeline {
     }
 
     post {
+        success {
+            script {
+                if (env.TARGET_ENV == 'none') {
+                    echo "배포하지 않았다. 브랜치 '${branchName()}'는 배포 대상이 아니다(develop·master만 배포한다)."
+                } else {
+                    echo "${env.TARGET_ENV} 환경 배포 완료: ${env.PUBLIC_URL}"
+                }
+            }
+        }
         failure {
-            sh 'docker compose -f "${DEPLOY_DIR}/deploy/docker-compose.yml" ps || true'
+            // -p가 없으면 두 환경 모두 부모 디렉터리 이름(deploy)이 프로젝트가 되어
+            // 개발 배포가 실패했는데 운영 컨테이너 목록이 찍힌다.
+            sh 'docker compose -f "${STACK_DIR}/deploy/docker-compose.yml" -p "${COMPOSE_PROJECT}" ps || true'
         }
     }
 }

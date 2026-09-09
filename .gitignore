@@ -8,6 +8,8 @@
 .env
 .env.*
 !.env.example
+# 개발 환경 예시 파일. 위의 .env.* 규칙이 이것까지 막는다(실제로 막혀서 커밋이 빠졌다).
+!.env.dev.example
 
 # OS·에디터
 .DS_Store
@@ -30,5 +32,7 @@ target/
 *.pptx.inspect.ndjson
 
 # 배포 서버 실제 값과 nginx가 서빙할 프론트 빌드 산출물
+# .env.dev(개발 환경 실제 값)까지 막고 예시 파일만 추적한다.
 deploy/.env
+deploy/.env.dev
 deploy/web/
