@@ -16,7 +16,7 @@ type AuthState = {
   user: UserProfile | null
   loading: boolean
   login(email: string, password: string): Promise<void>
-  signup(email: string, password: string, nickname: string): Promise<void>
+  signup(email: string, password: string, nickname: string, phoneVerificationId: number, code: string): Promise<void>
   logout(): Promise<void>
   refreshUser(): Promise<void>
 }
@@ -160,8 +160,8 @@ function SessionAuthProvider({ children }: { children: ReactNode }) {
     user,
     loading,
     async login(email, password) { saveSession(await accountApi.login({ email, password })) },
-    async signup(email, password, nickname) {
-      await accountApi.signup({ email, password, nickname })
+    async signup(email, password, nickname, phoneVerificationId, code) {
+      await accountApi.signup({ email, password, nickname, phoneVerificationId, code })
       saveSession(await accountApi.login({ email, password }))
     },
     logout,

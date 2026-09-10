@@ -1,182 +1,267 @@
 package com.getit.account;
 
+import com.getit.account.dto.IssueChannel;
+import com.getit.account.dto.PhoneCheckResponse;
 import com.getit.account.dto.PhoneVerificationRequest;
 import com.getit.account.dto.PhoneVerificationResponse;
-import com.getit.account.dto.PhoneVerifiedResponse;
-import com.getit.account.dto.VerifyPhoneRequest;
 import com.getit.common.error.ApiException;
 import com.getit.common.error.ErrorCode;
 import com.getit.common.security.CurrentUserProvider;
 import com.getit.common.time.Kst;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.regex.Pattern;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.security.crypto.password.PasswordEncoder;
+import java.util.Optional;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 휴대전화 인증. 계약의 정본은 docs/api/account-api.md §3이고 규범 문장은
- * {@code ACC-PHONE-001~003}이다.
+ * {@code ACC-PHONE-001~005}다.
  *
- * <h2>커밋 경계가 두 곳에서 특이하다</h2>
- * <ol>
- *   <li><b>발송은 커밋 이후, 트랜잭션 밖에서 1회다</b>({@code ACC-PHONE-001}). 행을 먼저
- *       커밋하고 SMS를 보낸다. 발송이 실패해도 인증 요청은 살아 있고 회원은 재요청한다.</li>
- *   <li><b>실패한 시도는 커밋되어야 한다</b>({@code ACC-PHONE-002}). 실패 응답은 예외로 나가고
- *       예외는 트랜잭션을 되돌리므로, 검증 경로는 트랜잭션 안에 있으면 안 된다. 그래서
- *       {@link #verify}에는 {@code @Transactional}이 없고, 시도 횟수 증가는 저장소의 단일
- *       문장이 자기 트랜잭션에서 커밋하며, 성공 커밋만 {@link TransactionTemplate}으로 묶는다.</li>
- * </ol>
+ * <h2>방향이 반대다</h2>
+ *
+ * <p>서버가 코드를 보내는 것이 아니라 <b>사용자가 대표번호로 문자를 보내고 서버가 조회한다.</b>
+ * 그래서 발송이 없고, 코드 대조도 소유 증명이 아니다 — 소유는 제공자 조회가 증명한다.
+ * 발급은 순수한 DB 쓰기이고, 확인은 사용자가 버튼을 누른 시점의 단발 조회다. 제출받는 코드는
+ * <b>티켓의 소유 증표</b>로만 쓴다({@link #check}).
+ *
+ * <h2>폴링을 만들지 않는다</h2>
+ *
+ * <p>무료 플랜이 월 10,000 호출이라 3초 간격 폴링은 인증 한 건이 최대 100호출을 먹는다. 확인은
+ * 사용자가 누를 때만 일어나고, 그마저 인증 건당 {@link #MAX_CHECKS}회로 제한한다.
+ *
+ * <h2>제공자 호출은 트랜잭션 밖에서 한다</h2>
+ *
+ * <p>읽기 타임아웃이 5초라 트랜잭션 안에서 부르면 그동안 DB 커넥션을 쥔다
+ * (backend-spring-convention.md의 트랜잭션 원칙). 게다가 {@link #check}에서는 증가와 호출이 한
+ * 트랜잭션에 있으면 <b>제공자가 던질 때 롤백이 {@code check_count}를 지운다</b> — HTTP 호출은
+ * 실제로 나갔는데 카운터는 0이라, 망가진 제공자를 상대로 무한히 예산을 태울 수 있다. 그래서
+ * 확인은 세 단계다: (a) 가드 + 증가를 커밋, (b) 트랜잭션 밖에서 조회, (c) 다시 읽어 결과를 적용.
+ * 삭제한 {@code recordFailedAttempt} 네이티브 쿼리가 막던 것과 같은 위험이다.
  */
 @Service
 public class PhoneVerificationService {
 
-    private static final Logger log = LoggerFactory.getLogger(PhoneVerificationService.class);
-
-    /** 5회 실패한 코드는 폐기된다 — 정답을 넣어도 통과하지 않는다({@code ACC-PHONE-002}). */
-    public static final int MAX_ATTEMPTS = 5;
-
-    private static final Duration CODE_TTL = Duration.ofMinutes(3);
+    /** 사용자가 문자를 보낼 번호. OCTOMO 고객 전체가 공유하는 대표번호다. */
+    public static final String SEND_TO = "1666-3538";
 
     /**
-     * 발송 요청의 창과 그 안에서 허용하는 횟수(account-api.md §3의 {@code RATE_LIMITED}).
+     * 본문 접두사.
      *
-     * <p>3분 창에 3건이면 코드 만료(3분)마다 재요청하는 정상 사용은 막지 않고, 루프로 SMS
-     * 비용을 태우는 것은 막는다. 재발송이 이전 코드를 폐기하므로 무제한이면 남의 계정을
-     * 인증 불가 상태로 묶어 둘 수도 있다.
+     * <p>대표번호를 모든 고객사가 공유하고 본문은 완전 일치로 대조되므로, 숫자만 보내면 같은
+     * 시간대 다른 서비스의 코드와 겹쳐 오인증이 될 수 있다. 사용자가 손으로 입력하지 않으므로
+     * (QR과 {@code sms:} URI가 채운다) 길이는 부담이 아니다.
      */
-    private static final Duration REQUEST_WINDOW = Duration.ofMinutes(3);
+    public static final String CODE_PREFIX = "GETIT ";
 
-    private static final int MAX_REQUESTS_PER_WINDOW = 3;
+    /** 인증 건당 제공자 조회 상한. 월 호출 예산을 서버가 지킨다. */
+    static final int MAX_CHECKS = 10;
+
     private static final int CODE_LENGTH = 6;
-    private static final Pattern CODE_FORMAT = Pattern.compile("\\d{6}");
-    private static final String SMS_TEXT = "[GETIT] 인증번호 %s를 입력해 주세요. 3분 안에 유효합니다.";
+    private static final Duration CODE_TTL = Duration.ofMinutes(5);
+    private static final Duration REQUEST_WINDOW = Duration.ofMinutes(3);
+    private static final int MAX_REQUESTS_PER_WINDOW = 3;
 
     private final PhoneVerificationRepository verificationRepository;
     private final UserRepository userRepository;
-    private final PasswordEncoder passwordEncoder;
     private final CurrentUserProvider currentUserProvider;
-    private final SmsSender smsSender;
+    private final ObjectProvider<OctomoClient> octomoClient;
     private final TransactionTemplate transactionTemplate;
     private final SecureRandom random = new SecureRandom();
 
     public PhoneVerificationService(
             PhoneVerificationRepository verificationRepository,
             UserRepository userRepository,
-            PasswordEncoder passwordEncoder,
             CurrentUserProvider currentUserProvider,
-            SmsSender smsSender,
+            ObjectProvider<OctomoClient> octomoClient,
             PlatformTransactionManager transactionManager) {
         this.verificationRepository = verificationRepository;
         this.userRepository = userRepository;
-        this.passwordEncoder = passwordEncoder;
         this.currentUserProvider = currentUserProvider;
-        this.smsSender = smsSender;
+        this.octomoClient = octomoClient;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
     /**
-     * 코드 발급. 같은 사용자의 이전 미검증 요청은 이 요청으로 즉시 폐기된다 —
-     * <b>유효한 코드는 항상 최대 1개다</b>(account-api.md §3).
+     * 발급. 같은 번호·같은 목적의 이전 미소진 건은 이 요청으로 밀려난다 — 살아 있는 건은
+     * 항상 최대 1개다.
      *
-     * <p>{@code user.phone_number}와 {@code phone_verified_at}은 이 시점에 바뀌지 않는다.
-     * 본인이 이미 인증한 번호를 다시 제출하는 것도 허용하며, 그때도 기존 인증은 그대로다.
+     * <p><b>{@code PASSWORD_RESET}은 번호 선점 여부를 보지 않는다.</b> 여기서 409를 내면 그
+     * 번호로 가입한 계정이 있는지가 드러난다. 계정 존재는 소유를 증명한 뒤에야 알려 준다.
      */
-    @Transactional
     public PhoneVerificationResponse request(PhoneVerificationRequest request) {
-        Long userId = currentUserProvider.requireUserId();
+        PhoneVerification issued = transactionTemplate.execute(status -> issue(request));
+
+        // QR은 커밋 이후에 만든다 — 제공자 호출이므로 트랜잭션 안에 두지 않는다.
+        String qrCode = request.channelOrDefault() == IssueChannel.PC
+                ? provider().qrCodeDataUrl(issued.getCode())
+                : null;
+        return PhoneVerificationResponse.of(issued, SEND_TO, smsUri(issued.getCode()), qrCode);
+    }
+
+    private PhoneVerification issue(PhoneVerificationRequest request) {
+        VerificationPurpose purpose = request.purpose();
         String phoneNumber = request.phoneNumber();
-        requireNotTakenByOthers(phoneNumber, userId);
+        Long userId = purpose == VerificationPurpose.CHANGE
+                ? currentUserProvider.requireUserId()
+                : null;
+
+        if (purpose == VerificationPurpose.SIGNUP
+                && userRepository.existsByPhoneNumberAndPhoneVerifiedAtIsNotNull(phoneNumber)) {
+            throw PhoneErrors.phoneNumberTaken();
+        }
+        if (purpose == VerificationPurpose.CHANGE) {
+            requireNotTakenByOthers(phoneNumber, userId);
+        }
 
         Instant now = Kst.now();
-        if (verificationRepository.countByUserIdAndCreatedAtAfter(userId, now.minus(REQUEST_WINDOW))
-                >= MAX_REQUESTS_PER_WINDOW) {
+        if (verificationRepository.countByPhoneNumberAndCreatedAtAfter(
+                phoneNumber, now.minus(REQUEST_WINDOW)) >= MAX_REQUESTS_PER_WINDOW) {
             throw PhoneErrors.tooManyRequests(REQUEST_WINDOW);
         }
-        List<PhoneVerification> previous =
-                verificationRepository.findByUserIdAndConsumedAtIsNull(userId);
+
+        List<PhoneVerification> previous = verificationRepository
+                .findByPhoneNumberAndPurposeAndConsumedAtIsNull(phoneNumber, purpose);
         previous.forEach(verification -> verification.consume(now));
 
-        String code = generateCode();
-        PhoneVerification issued = verificationRepository.save(PhoneVerification.issue(
-                userId, phoneNumber, passwordEncoder.encode(code), now.plus(CODE_TTL)));
-
-        sendAfterCommit(phoneNumber, code);
-        return PhoneVerificationResponse.of(issued);
+        String code = CODE_PREFIX + randomDigits();
+        return verificationRepository.save(PhoneVerification.issue(
+                userId, purpose, phoneNumber, code, now.plus(CODE_TTL)));
     }
 
     /**
-     * 코드 검증. 성공하면 같은 트랜잭션에서 요청을 소진하고 회원의 번호·인증 시각을 기록한다.
+     * 확인. 사용자가 문자를 보낸 뒤 버튼을 누를 때 호출되며, 그때 제공자를 한 번 조회한다.
      *
-     * <p>{@code @Transactional}이 없는 것은 의도다 — 위 클래스 주석의 두 번째 항목을 보라.
+     * <p>발급 응답의 코드를 함께 제출해야 한다. {@code phoneVerificationId}는 순차 BIGINT라
+     * 소유 증표가 되지 못한다 — 코드가 그 역할을 한다. 불일치는 403이고 {@code check_count}를
+     * 한 칸 태운다.
+     *
+     * <p>이미 성립한 건에 (같은 코드로) 다시 부르면 조회 없이 {@code verified = true}를
+     * 돌려준다 — 화면이 새로고침되는 경우가 있고, 그때마다 호출 예산을 쓸 이유가 없다.
+     *
+     * <p>{@code @Transactional}이 없는 것은 의도다 — 클래스 주석의 "제공자 호출은 트랜잭션
+     * 밖에서 한다"를 보라.
      */
-    public PhoneVerifiedResponse verify(Long verificationId, VerifyPhoneRequest request) {
-        Long userId = currentUserProvider.requireUserId();
-        PhoneVerification verification = verificationRepository.findById(verificationId)
-                .orElseThrow(PhoneErrors::verificationNotFound);
-        // 타인 소유는 존재를 은닉하는 404가 아니라 403이다(escrow §1.2 (c)).
-        //
-        // CurrentUserProvider.requireOwner를 쓰지 않는다 — 그 메서드는 ADMIN을 통과시키는데,
-        // 그러면 관리자가 남의 번호를 인증해 줄 수 있다. §3의 액터는 "USER(본인)"뿐이고
-        // 관리자용 경로는 존재하지 않는다. 읽기 리소스의 관리자 열람과는 다른 문제다.
-        if (!verification.getUserId().equals(userId)) {
+    public PhoneCheckResponse check(Long verificationId, String code) {
+        // 제공자 빈은 카운터를 커밋하기 전에 확인한다 — 빈이 없어 503으로 끝날 요청이
+        // 조회 예산을 한 칸 태우면 안 된다. 프로세스 밖으로 나가지도 않은 호출이다.
+        OctomoClient provider = provider();
+        PhoneVerification counted = transactionTemplate.execute(
+                status -> beginCheck(verificationId, code));
+
+        if (counted == null) {
+            // 코드 불일치. 증가는 위 트랜잭션에서 이미 커밋됐다 — 트랜잭션 안에서 던지면
+            // 롤백이 증가를 지워 추측 시도가 공짜가 된다. 남의 티켓을 내민 것이므로 403이다.
             throw ApiException.of(ErrorCode.FORBIDDEN);
         }
+        if (counted.isVerified()) {
+            return PhoneCheckResponse.of(counted);
+        }
+        boolean delivered = provider.messageExists(counted.getPhoneNumber(), counted.getCode());
+        return transactionTemplate.execute(status -> finishCheck(verificationId, delivered));
+    }
 
-        if (verification.isConsumed() || verification.remainingAttempts() <= 0) {
+    /**
+     * (a) 가드와 조회 1회 증가를 커밋한다. 이 트랜잭션이 끝난 뒤에야 제공자를 부르므로,
+     * 제공자가 던져도 카운터는 남는다.
+     *
+     * <p>코드가 틀리면 {@code null}을 돌려준다 — 증가를 커밋해야 하므로 여기서 던질 수 없다.
+     * 403은 호출자가 낸다.
+     */
+    private PhoneVerification beginCheck(Long verificationId, String code) {
+        PhoneVerification verification = verificationRepository.findById(verificationId)
+                .orElseThrow(PhoneErrors::verificationNotFound);
+
+        // 이 경로는 permitAll이다. CHANGE만 대상 회원이 정해져 있으므로 여기서 본인을 강제한다 —
+        // 아니면 익명 호출자가 남의 번호 교체를 진행시키고 예산까지 태울 수 있다.
+        //
+        // CurrentUserProvider.requireOwner를 쓰지 않는다. 그 메서드는 ADMIN을 통과시키는데,
+        // 그러면 관리자가 남의 번호를 인증해 줄 수 있다. §3의 액터는 "USER(본인)"뿐이다.
+        if (verification.getPurpose() == VerificationPurpose.CHANGE
+                && !currentUserProvider.requireUserId().equals(verification.getUserId())) {
+            throw ApiException.of(ErrorCode.FORBIDDEN);
+        }
+        // 상한을 코드 대조보다 먼저 본다. 그래야 추측이 티켓당 10회로 묶인다 —
+        // 대조 뒤에 두면 상한에 걸린 티켓이 "맞았다/틀렸다"를 여전히 흘린다.
+        if (verification.getCheckCount() >= MAX_CHECKS) {
+            throw PhoneErrors.tooManyChecks();
+        }
+        // 코드 대조는 isVerified() 조기 반환보다 앞이다. 뒤에 두면 이미 성립한 티켓을
+        // 두드리는 것이 공짜가 되어, 익명 호출자가 id를 훑어 익은 티켓을 골라낼 수 있다.
+        if (!verification.getCode().equals(code)) {
+            // check_count는 이제 두 가지를 센다 — 제공자 호출 예산과 <b>실패한 소유 증명
+            // 시도</b>. 일부러 한 칸에 합쳤다. 예산을 지키는 상한이 그대로 추측 상한이 되고,
+            // 세는 곳을 둘로 나누면 둘 다 우회 경로가 생긴다.
+            verification.recordCheck();
+            return null;
+        }
+        if (verification.isVerified()) {
+            return verification;
+        }
+        if (verification.isConsumed()) {
             throw PhoneErrors.codeDiscarded();
         }
         if (verification.isExpired(Kst.now())) {
             throw PhoneErrors.codeExpired();
         }
-        if (!CODE_FORMAT.matcher(request.code()).matches()) {
-            recordFailure(verification);
-            throw PhoneErrors.codeMalformed();
-        }
-        if (!passwordEncoder.matches(request.code(), verification.codeHash())) {
-            recordFailure(verification);
-            throw PhoneErrors.codeMismatch();
-        }
-        return complete(verification, userId);
-    }
-
-    /** 성공 커밋. 요청 소진과 회원 갱신이 한 트랜잭션이어야 한다({@code ACC-PHONE-001}). */
-    private PhoneVerifiedResponse complete(PhoneVerification verification, Long userId) {
-        return transactionTemplate.execute(status -> {
-            // 트랜잭션 안에서 다시 읽는다. 검증하는 사이 다른 요청이 이 행을 폐기했을 수 있다.
-            PhoneVerification fresh = verificationRepository
-                    .findByIdAndUserId(verification.getId(), userId)
-                    .orElseThrow(PhoneErrors::verificationNotFound);
-            if (fresh.isConsumed()) {
-                throw PhoneErrors.codeDiscarded();
-            }
-            // 검증 성공 직전에 다른 계정이 같은 번호를 선점했으면 인증 시각을 쓰지 않는다.
-            requireNotTakenByOthers(fresh.getPhoneNumber(), userId);
-
-            User user = userRepository.findById(userId)
-                    .orElseThrow(() -> ApiException.of(ErrorCode.UNAUTHENTICATED));
-            Instant now = Kst.now();
-            fresh.consume(now);
-            user.verifyPhone(fresh.getPhoneNumber(), now);
-            return PhoneVerifiedResponse.of(user);
-        });
+        verification.recordCheck();
+        return verification;
     }
 
     /**
-     * 실패 1회 기록. 저장소의 단일 문장이 자기 트랜잭션에서 커밋하므로, 이 뒤에 예외를 던져도
-     * 시도 횟수는 남는다. 상한에 닿으면 같은 문장이 폐기까지 처리한다.
+     * (c) 조회 결과를 적용한다. 행을 다시 읽는다 — 조회하는 사이 다른 요청이 이 건을
+     * 소진했을 수 있고, 그때는 소진된 건과 똑같이 굴어야 한다.
      */
-    private void recordFailure(PhoneVerification verification) {
-        verificationRepository.recordFailedAttempt(verification.getId(), MAX_ATTEMPTS, Kst.now());
+    private PhoneCheckResponse finishCheck(Long verificationId, boolean delivered) {
+        PhoneVerification verification = verificationRepository.findById(verificationId)
+                .orElseThrow(PhoneErrors::verificationNotFound);
+
+        if (verification.isVerified()) {
+            return PhoneCheckResponse.of(verification);
+        }
+        if (verification.isConsumed()) {
+            throw PhoneErrors.codeDiscarded();
+        }
+        if (!delivered) {
+            return PhoneCheckResponse.of(verification);
+        }
+        Instant now = Kst.now();
+        verification.markVerified(now);
+
+        // CHANGE는 여기서 흐름이 끝난다. 나머지 둘은 가입·재설정 요청이 소진한다.
+        if (verification.getPurpose() == VerificationPurpose.CHANGE) {
+            completeChange(verification, now);
+        }
+        return PhoneCheckResponse.of(verification);
+    }
+
+    /**
+     * 번호 교체 마무리. 소진과 회원 갱신이 한 트랜잭션 안에 있어야 한다({@code ACC-PHONE-003}).
+     *
+     * <p>성립 직전에 다른 계정이 같은 번호를 인증했다면 409이고 회원 정보를 쓰지 않는다.
+     */
+    private void completeChange(PhoneVerification verification, Instant now) {
+        Long userId = verification.getUserId();
+        requireNotTakenByOthers(verification.getPhoneNumber(), userId);
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> ApiException.of(ErrorCode.UNAUTHENTICATED));
+        verification.consume(now);
+        user.verifyPhone(verification.getPhoneNumber(), now);
+    }
+
+    /**
+     * 게이트웨이. 키가 없는 환경에서는 빈이 없고 503이다 — 조용히 통과시키는 대체 구현을
+     * 두지 않는다({@link OctomoConfig}).
+     */
+    private OctomoClient provider() {
+        return Optional.ofNullable(octomoClient.getIfAvailable())
+                .orElseThrow(PhoneErrors::providerUnavailable);
     }
 
     private void requireNotTakenByOthers(String phoneNumber, Long userId) {
@@ -187,40 +272,24 @@ public class PhoneVerificationService {
     }
 
     /** 6자리 숫자. 앞자리 0도 나온다 — 문자열이므로 잃지 않는다. */
-    private String generateCode() {
-        StringBuilder code = new StringBuilder(CODE_LENGTH);
+    private String randomDigits() {
+        StringBuilder digits = new StringBuilder(CODE_LENGTH);
         for (int i = 0; i < CODE_LENGTH; i++) {
-            code.append(random.nextInt(10));
+            digits.append(random.nextInt(10));
         }
-        return code.toString();
+        return digits.toString();
     }
 
     /**
-     * 커밋 이후에 SMS를 1회 보낸다. 트랜잭션이 없으면(단위 테스트 등) 곧바로 보낸다.
+     * 모바일에서 누르면 본문이 채워진 문자 앱이 열린다. 제공자 호출이 필요 없다.
      *
-     * <p>발송 실패는 이 엔드포인트의 오류가 아니다 — 행은 이미 커밋됐고 회원은 재요청할 수 있다.
-     * {@link SmsSender#send}는 이제 실패를 {@link RuntimeException}으로 던지므로 여기서 삼킨다.
+     * <p><b>공백은 {@code +}가 아니라 {@code %20}이다.</b> {@link URLEncoder}는 폼 인코딩이라
+     * 공백을 {@code +}로 바꾸는데, {@code sms:} URI의 body는 폼이 아니라 그대로 문자 본문이
+     * 된다. 그러면 사용자가 {@code "GETIT+482913"}을 보내고 OCTOMO는 본문을 완전 일치로
+     * 대조하므로 기본 경로(모바일)가 영원히 성립하지 않는다(설계 §2.2·§5.1).
      */
-    private void sendAfterCommit(String phoneNumber, String code) {
-        String text = SMS_TEXT.formatted(code);
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            send(phoneNumber, text);
-            return;
-        }
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                send(phoneNumber, text);
-            }
-        });
-    }
-
-    /** 실패를 여기서 삼킨다 — 본문(인증코드)은 로그에 남기지 않는다. */
-    private void send(String phoneNumber, String text) {
-        try {
-            smsSender.send(phoneNumber, text);
-        } catch (RuntimeException e) {
-            log.warn("인증 SMS 발송 실패. 인증 요청은 그대로 유효하다: {}", e.toString());
-        }
+    private static String smsUri(String code) {
+        return "sms:" + SEND_TO + "?body="
+                + URLEncoder.encode(code, StandardCharsets.UTF_8).replace("+", "%20");
     }
 }

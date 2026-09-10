@@ -2,7 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, accountApi, type LoginResponse, type UserProfile } from '../api'
+import { ApiError, accountApi, type LoginResponse, type PhoneVerificationIssued, type UserProfile } from '../api'
 import { AuthProvider } from '../auth/AuthProvider'
 import RequireAuth from '../auth/RequireAuth'
 import AuthPage from './AuthPage'
@@ -33,6 +33,25 @@ const profile: UserProfile = {
   sellerCancelledOrderCount: 0,
   reactivationPendingListingCount: 0,
   version: 0,
+}
+
+const issued: PhoneVerificationIssued = {
+  id: 88,
+  code: 'GETIT 482913',
+  sendTo: '1666-3538',
+  smsUri: 'sms:1666-3538?body=GETIT%20482913',
+  qrCode: null,
+  expiresAt: new Date(Date.now() + 300_000).toISOString(),
+}
+
+/** 가입 폼 위의 인증 패널을 통과시킨다. 티켓 id를 돌려준다. */
+async function passPhoneVerification(user: ReturnType<typeof userEvent.setup>) {
+  vi.spyOn(accountApi, 'requestPhoneVerification').mockResolvedValue(issued)
+  vi.spyOn(accountApi, 'checkPhoneVerification').mockResolvedValue({ verified: true, expiresAt: issued.expiresAt })
+  await user.type(screen.getByLabelText('휴대전화번호'), '01012345678')
+  await user.click(screen.getByRole('button', { name: '인증 코드 받기' }))
+  await user.click(screen.getByRole('button', { name: '인증 확인' }))
+  return issued.id
 }
 
 function renderAuth(path: string, state?: { from: string }) {
@@ -93,7 +112,7 @@ describe('AuthPage', () => {
     expect(JSON.parse(localStorage.getItem('ketit.auth') ?? '{}')).toMatchObject({ accessToken: 'access-token' })
   })
 
-  it('creates an account, then logs in through the canonical login endpoint', async () => {
+  it('blocks signup until the phone is verified, then sends the ticket', async () => {
     vi.spyOn(accountApi, 'signup').mockResolvedValue(profile)
     vi.spyOn(accountApi, 'login').mockResolvedValue(session)
     vi.spyOn(accountApi, 'me').mockResolvedValue(profile)
@@ -103,10 +122,45 @@ describe('AuthPage', () => {
     await user.type(screen.getByLabelText('닉네임'), '케티')
     await user.type(screen.getByLabelText('이메일'), 'ketit@example.com')
     await user.type(screen.getByLabelText('비밀번호'), 'password123')
+    expect(screen.getByRole('button', { name: '가입하고 로그인' })).toBeDisabled()
+    expect(screen.getByText('휴대전화 인증을 먼저 완료해주세요.')).toBeInTheDocument()
+
+    const phoneVerificationId = await passPhoneVerification(user)
     await user.click(screen.getByRole('button', { name: '가입하고 로그인' }))
 
     expect(await screen.findByRole('heading', { name: '마켓 도착' })).toBeInTheDocument()
+    expect(accountApi.signup).toHaveBeenCalledWith({
+      email: 'ketit@example.com', password: 'password123', nickname: '케티', phoneVerificationId,
+      code: issued.code,
+    })
     expect(accountApi.signup).toHaveBeenCalledBefore(vi.mocked(accountApi.login))
+  })
+
+  it('drops a ticket the server rejected and asks for verification again', async () => {
+    vi.spyOn(accountApi, 'signup').mockRejectedValue(new ApiError(409, 'PHONE_CODE_EXPIRED', 'expired'))
+    const user = userEvent.setup()
+    renderAuth('/signup')
+
+    await user.type(screen.getByLabelText('닉네임'), '케티')
+    await user.type(screen.getByLabelText('이메일'), 'ketit@example.com')
+    await user.type(screen.getByLabelText('비밀번호'), 'password123')
+    await passPhoneVerification(user)
+    expect(screen.getByRole('button', { name: '가입하고 로그인' })).toBeEnabled()
+
+    await user.click(screen.getByRole('button', { name: '가입하고 로그인' }))
+
+    expect(await screen.findByText('휴대전화 인증이 만료되었습니다. 새 코드를 요청해주세요.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '가입하고 로그인' })).toBeDisabled()
+    expect(screen.getByText('휴대전화 인증을 먼저 완료해주세요.')).toBeInTheDocument()
+    expect(screen.queryByText('휴대전화 인증이 완료되었습니다.')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '인증 코드 받기' })).toBeInTheDocument()
+  })
+
+  it('does not show the phone panel in login mode', () => {
+    renderAuth('/login')
+
+    expect(screen.queryByLabelText('휴대전화번호')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '로그인' })).toBeEnabled()
   })
 
   it('shows duplicate and field validation errors without losing entered values', async () => {
@@ -122,6 +176,7 @@ describe('AuthPage', () => {
     await user.type(screen.getByLabelText('닉네임'), '케티')
     await user.type(screen.getByLabelText('이메일'), 'used@example.com')
     await user.type(screen.getByLabelText('비밀번호'), 'password123')
+    await passPhoneVerification(user)
     await user.click(screen.getByRole('button', { name: '가입하고 로그인' }))
 
     expect(await screen.findByText('이미 사용 중인 이메일입니다.')).toBeInTheDocument()

@@ -23,7 +23,7 @@ npm run build      # tsc -b && vite build
 ## 구조와 규칙
 
 
-Vite + React + react-router + Tailwind v4. 상태는 `src/data/store.tsx`, 목업은 `src/data/mockData.ts`. 라우트 30개, 테스트 파일 16개.
+Vite + React + react-router + Tailwind v4. 상태는 `src/data/store.tsx`, 목업은 `src/data/mockData.ts`. 라우트 30개, 테스트 파일 64개.
 
 ```
 src/AppShell/   앱 크롬 — 헤더·백바·하단 네비, 그리고 라우트→크롬 매핑

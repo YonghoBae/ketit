@@ -28,8 +28,8 @@ import org.springframework.web.client.RestClient;
  * 솔라피 발송기. 계약의 정본은 docs/integrations/solapi-sms-contract.md다.
  *
  * <p>네트워크를 타지 않는다 — 나가는 요청의 <b>모양</b>과 <b>실패가 던진다는 것</b>을 확인한다.
- * 실패를 삼킬지는 호출자({@link PhoneVerificationService}·거래 알림 채널)가 정한다. 실제
- * 발송은 키가 있는 환경에서만 일어나고 그건 이 테스트의 범위가 아니다.
+ * 실패를 삼킬지는 호출자(거래 알림 채널)가 정한다. 실제 발송은 키가 있는 환경에서만
+ * 일어나고 그건 이 테스트의 범위가 아니다.
  */
 class SolapiSmsSenderTest {
 

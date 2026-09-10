@@ -51,7 +51,7 @@ function ProfileForm({ initial, token, reload }: { initial: UserProfile; token: 
     {notice && <p role="status">{notice}</p>}
     {!!error && <ProfileError error={error} retry={reload} />}
     {locked && <div className="grid gap-2 text-sm"><p>최신 정보를 다시 조회한 뒤 수정해주세요. 다시 조회하면 입력 중인 내용이 초기화됩니다.</p><Button variant="secondary" onClick={reload}>최신 정보로 다시 시작</Button></div>}
-  </form><div className={cardClass}><PhoneVerificationPanel token={token} verifiedPhoneNumber={profile.phoneVerified ? profile.phoneNumber : null} onVerified={async () => { await refreshUser(); reload() }} /></div></>
+  </form><div className={cardClass}><PhoneVerificationPanel purpose="CHANGE" token={token} verifiedPhoneNumber={profile.phoneVerified ? profile.phoneNumber : null} onVerified={async () => { await refreshUser(); reload() }} /></div></>
 }
 export default function ProfileEditPage() {
   const { data, token, loading, error, reload } = useMyProfile()
