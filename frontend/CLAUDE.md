@@ -6,7 +6,7 @@
 
 `features/common/Button`, `TextField`, `Modal`을 재사용한다. 비동기 상태는 기존 `AsyncState`, 빈 상태는 `my/ui`의 `EmptyNote`를 사용한다. 메뉴·브랜드·푸터는 AppShell 소유다.
 
-목업 데이터로 도는 React 프로토타입이다. 백엔드가 아직 없어 API를 호출하지 않는다. 붙일 때는 `docs/api/`의 계약을 따른다.
+React 프로토타입이다. `src/api/`에 실제 백엔드를 호출하는 클라이언트가 있고, 목업과 실제 호출은 `src/config/runtime.ts`의 `USE_MOCK_API` 스위치(`VITE_USE_MOCK_API` 환경 변수, 테스트는 항상 목업)가 가른다. 배포본은 `VITE_USE_MOCK_API=false`로 실제 API를 호출한다. 계약은 `docs/api/`가 정본이다.
 
 리포 전체 공통 규칙(요구사항 ID·상태 어휘·HTTP 오류 규약·문서 검증·브랜치·커밋)은 루트 `CLAUDE.md`에 있다. 여기 있는 것은 프론트엔드에만 해당한다.
 
@@ -35,7 +35,7 @@ src/pages/      라우트 단위 페이지
 
 테스트는 소스 옆에 `*.test.tsx`로 둔다. 페이지를 추가하면 테스트도 같이 만든다.
 
-아직 백엔드가 없어 API를 호출하지 않는다. 붙일 때는 `docs/api/`의 계약을 따른다.
+백엔드 호출 여부는 화면마다 정해져 있지 않고 `src/config/runtime.ts`의 전역 스위치 하나가 가른다. 새 화면을 실제 API에 붙일 때는 `src/api/`에 클라이언트를 추가하고 `docs/api/`의 계약을 따른다.
 
 ### 공유 컴포넌트 — 새로 만들기 전에 먼저 찾는다
 

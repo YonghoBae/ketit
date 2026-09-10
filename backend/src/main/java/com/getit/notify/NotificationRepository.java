@@ -1,4 +1,4 @@
-package com.getit.account;
+package com.getit.notify;
 
 import java.time.Instant;
 import java.util.List;

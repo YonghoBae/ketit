@@ -114,6 +114,8 @@ getit:
     # 정산 이체는 "공연 시작 +24시간 경과"가 조건이라 주기가 짧아도 그 전에는 집어 가지 않는다.
     settlement-interval: PT1M
     settlement-reconcile-interval: PT1M
+    # 알림은 체감 지연이 곧 품질이라 다른 주기보다 촘촘하다(설계 §5.2).
+    notification-delivery-interval: PT5S
 
   # 솔라피 SMS(getit.sms.solapi.*)는 여기에 기본값을 두지 않는다. 빈 문자열이라도 값이
   # 있으면 @ConditionalOnProperty가 "설정됨"으로 보고 발송기를 만들려다 기동이 깨진다.
@@ -127,6 +129,13 @@ getit:
     # 솔라피 키가 없는 환경에서 휴대전화 인증을 눌러보려면 켠다.
     # 배포 환경에서 켜지 않는다 — 로그를 읽는 사람이 누구의 번호든 인증할 수 있게 된다.
     log-code: ${GETIT_SMS_LOG_CODE:false}
+
+  # 웹 푸시 VAPID(getit.push.vapid.*)도 여기에 기본값을 두지 않는다 — 솔라피와 같은 이유다.
+  # 빈 문자열이라도 값이 있으면 BouncyCastle이 빈 공개키를 파싱하려다 기동이 깨진다
+  # (ArrayIndexOutOfBoundsException). 환경 변수 GETIT_PUSH_VAPID_PUBLIC_KEY·
+  # GETIT_PUSH_VAPID_PRIVATE_KEY·GETIT_PUSH_VAPID_SUBJECT를 주입하면 스프링이 완화된 이름
+  # 규칙으로 그대로 바인딩하고, 없으면 WebPushChannel이 등록되지 않는다.
+  # 계약은 docs/integrations/web-push-contract.md다.
 
   evidence:
     # 분쟁 증빙 저장 루트. 앱 서버 로컬 디스크이며 단일 인스턴스를 전제한다.

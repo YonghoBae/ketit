@@ -1,6 +1,6 @@
-package com.getit.account.dto;
+package com.getit.notify.dto;
 
-import com.getit.account.Notification;
+import com.getit.notify.Notification;
 import com.getit.common.time.Kst;
 import java.time.OffsetDateTime;
 

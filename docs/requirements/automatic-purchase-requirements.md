@@ -76,8 +76,8 @@
 | AP-REC-001 | Administrator reconciliation resolves REVIEW_REQUIRED through normal success or failure transitions. |
 | AP-REC-002 | Server restart resumes REQUESTED and UNKNOWN reconciliation without a new charge. |
 | AP-REC-003 | ACTIVE agents expire automatically; PAYMENT_PENDING agents resolve before termination. |
-| AP-NOTIFY-001 | Web notification is persisted before post-commit SMS dispatch. |
-| AP-NOTIFY-002 | SMS failure never rolls back or changes payment/order state. |
+| AP-NOTIFY-001 | Web notification and its delivery queue entry are persisted inside the result transaction; dispatch happens outside it, in a scheduler. |
+| AP-NOTIFY-002 | Secondary channel (web push and SMS) failure never rolls back or changes payment/order state. |
 | AP-NOTIFY-003 | Card decline and review-required states notify the buyer without exposing provider secrets. |
 | AP-ORDER-001 | Card-approved funds remain unsettled until buyer confirmation or automatic confirmation. |
 | AP-ORDER-002 | Buyer confirmation creates settlement REQUESTED with order CONFIRMED atomically. |
@@ -90,7 +90,7 @@
 | AP-TEST-001 | MySQL concurrency proves one order per listing and one successful order per agent. |
 | AP-TEST-002 | Contract doubles cover success, decline, timeout, lost response, delayed result, and malformed response. |
 | AP-TEST-003 | Restart recovery and refund-transfer compensation are verified. |
-| AP-TEST-004 | SMS failure after commit is verified not to alter the transaction result. |
+| AP-TEST-004 | Scheduler-side secondary channel (web push/SMS) delivery failure is verified not to alter the transaction result. |
 
 ## 2. 액터
 
@@ -242,12 +242,14 @@ seller_status        = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
 
 ## 7. 알림 요구사항
 
-- **AP-NOTIFY-001** 웹 알림을 DB에 먼저 저장하고, 커밋 이후에 SMS를 발송한다.
-  - 알림 발송은 `afterCommit`에서만 수행한다. 롤백된 트랜잭션은 어떤 알림도 남기지 않는다.
-  - 백그라운드 Web Push는 구현하지 않는다. SMS에는 로그인한 구매자만 조회할 수 있는 자동구매 주문 상세 URL을 넣는다.
-- **AP-NOTIFY-002** SMS 발송 실패는 롤백을 유발하지 않고 payment·order 상태를 바꾸지 않는다.
-  - SMS는 보조 알림이며 거래 상태의 원본이 아니다. 사용자는 웹 알림함에서 같은 내용을 확인한다.
-  - 발신번호는 문자 발송 서비스에 사전 등록·인증하고 API 키는 서버에서만 관리한다.
+- **AP-NOTIFY-001** 웹 알림과 발송 대기 항목을 결과 트랜잭션 안에서 저장하고, 발송은 그 트랜잭션 밖에서 스케줄러가 수행한다.
+  - 롤백된 트랜잭션은 알림도 발송 대기 항목도 남기지 않는다.
+  - 발송 수단은 웹 푸시와 SMS 둘이다. 웹 푸시가 기본이고 SMS는 회원이 켠 경우에만 쓴다.
+  - 발송 대기 항목은 발송에 성공하면 삭제하고, 재시도 한도를 넘기면 포기 시각을 남긴다. 발송 결과 자체는 저장하지 않는다.
+  - SMS에는 로그인한 구매자만 조회할 수 있는 자동구매 주문 상세 URL을 넣는다.
+- **AP-NOTIFY-002** 보조 채널(웹 푸시·SMS) 발송 실패는 롤백을 유발하지 않고 payment·order 상태를 바꾸지 않는다.
+  - 보조 채널은 거래 상태의 원본이 아니다. 회원은 웹 알림함에서 같은 내용을 확인한다.
+  - SMS 발신번호는 문자 발송 서비스에 사전 등록·인증하고, 웹 푸시 VAPID 키와 SMS API 키는 서버에서만 관리한다.
 - **AP-NOTIFY-003** 카드 결제 실패와 확인 대기 상태는 제공자 비밀값을 노출하지 않고 구매자에게 알린다.
   - 제공자 원문 payload, 카드번호 전체, CVC, 기관 인증정보, 내부 정기결제 식별자는 사용자 노출 응답과 알림 본문에 넣지 않는다.
   - 알림은 사용자가 취할 행동만 담는다. 실패는 재등록 안내, 확인 대기는 관리자 확인 중 안내다.
@@ -305,8 +307,8 @@ seller_status        = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
   - 실제 SSAFY 금융망은 소수의 수동 샌드박스 시나리오로 요청·응답 필드와 임의 금액 즉시 결제 지원 여부를 확인한다.
 - **AP-TEST-003** 재시작 복구와 환불 이체 보상을 검증한다.
   - 선점 직후와 카드 승인 직후 서버가 종료되는 상황을 만들고, 재시작 후 `REQUESTED`·`UNKNOWN` 복구가 새 승인을 발행하지 않음을 확인한다. 복구 불가 승인 건은 구매자 계좌 환불 이체 보상으로 끝나는지 확인한다.
-- **AP-TEST-004** 커밋 이후 SMS 발송 실패가 거래 결과를 바꾸지 않음을 검증한다.
-  - 웹 알림 저장은 커밋 안에, SMS 발송은 커밋 밖에 있음을 확인한다.
+- **AP-TEST-004** 스케줄러의 보조 채널(웹 푸시·SMS) 발송 실패가 거래 결과를 바꾸지 않음을 검증한다.
+  - 웹 알림과 발송 대기 항목의 저장은 결과 트랜잭션 안에, 보조 채널 발송은 그 밖 스케줄러에 있음을 확인한다.
 
 ## 10. 인수 조건
 
@@ -323,7 +325,7 @@ seller_status        = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
 | AC-AP-REG-005 | PAYMENT_PENDING 에이전트와 EXPIRED 에이전트 | 수정·연장·취소를 각각 요청 | 모두 409 상태 충돌, agent status와 version 불변, payment 불변 | 0 | 알림 없음 | 카드 승인 호출 없음 |
 | AC-AP-REG-006 | EXPIRED 에이전트를 가진 구매자 | 일시정지를 시도하고 만료 후 24시간 대기 | 일시정지 엔드포인트 부재로 404, EXPIRED 유지, 자동 연장·자동 재생성으로 만들어진 agent 0건 | 0 | 알림 없음 | 카드 승인 호출 없음 |
 | AC-AP-REG-007 | PAYMENT_FAILED 에이전트와 ACTIVE 카드 | 같은 조건으로 재생성 요청 | 새 agent가 새 id·현재 created_at·version 0·ACTIVE로 생성, 원본은 PAYMENT_FAILED 유지, 카드가 REVOKED면 409 상태 충돌이고 미생성 | 0 | 알림 없음 | 카드 승인 호출 없음 |
-| AC-AP-REG-008 | 같은 카드를 참조하는 ACTIVE 에이전트 1건과 PAYMENT_PENDING 에이전트 1건 | 구매자가 결제수단 해지 요청 | payment_method REVOKED 즉시 커밋(빌링키 삭제 호출보다 먼저), ACTIVE agent PAYMENT_METHOD_INVALID, PAYMENT_PENDING agent는 결제 확정 후 종결 | 빌링키 삭제 1회. 실패해도 GETIT 쪽은 이미 REVOKED라 사용자 관점 해지는 성립 | 해지 웹 알림 저장 후 SMS 발송 | 해지 성공(제공자 쪽 삭제 실패는 감사 대상으로만 남음) |
+| AC-AP-REG-008 | 같은 카드를 참조하는 ACTIVE 에이전트 1건과 PAYMENT_PENDING 에이전트 1건 | 구매자가 결제수단 해지 요청 | payment_method REVOKED 즉시 커밋(빌링키 삭제 호출보다 먼저), ACTIVE agent PAYMENT_METHOD_INVALID, PAYMENT_PENDING agent는 결제 확정 후 종결 | 빌링키 삭제 1회. 실패해도 GETIT 쪽은 이미 REVOKED라 사용자 관점 해지는 성립 | 해지 웹 알림 저장 성공 후 스케줄러가 웹 푸시(기본) 또는 SMS(켠 경우)로 발송 | 해지 성공(제공자 쪽 삭제 실패는 감사 대상으로만 남음) |
 
 ### 10.2 매칭
 
@@ -345,7 +347,7 @@ seller_status        = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
 |---|---|---|---|---|---|---|
 | AC-AP-PAY-001 | AVAILABLE 매물과 ACTIVE 에이전트가 상세 매칭까지 통과 | 선점 트랜잭션 커밋 | listing PAYMENT_PENDING, agent PAYMENT_PENDING, payment REQUESTED 1건, 단가·매수·거래방식·배송비·총액 스냅샷 저장 | 0 (선점 트랜잭션 안에서는 외부 호출 없음) | 알림 없음 | 승인 아직 호출되지 않음 |
 | AC-AP-PAY-002 | 선점이 커밋된 payment REQUESTED | 승인 직전 provider_idempotency_key·provider_order_id 커밋 후 프로세스가 죽고 재시작 | payment는 REQUESTED 또는 UNKNOWN이고 provider_idempotency_key·provider_order_id가 남아있음 | 재시작 후 재시도는 같은 Idempotency-Key로만, 승인 1회 이하 | 확정 전 알림 없음 | 승인 재전송 0회(토스페이먼츠가 같은 키의 원 응답을 재생) |
-| AC-AP-PAY-003 | 승인 성공 응답을 받은 payment | 결과 트랜잭션 커밋 | payment SUCCEEDED, order PAID, listing SOLD, agent DONE이 한 트랜잭션에 원자적으로 기록 | 카드 승인 1회 | 웹 알림 저장 후 커밋 뒤 SMS 발송 | 승인 성공 |
+| AC-AP-PAY-003 | 승인 성공 응답을 받은 payment | 결과 트랜잭션 커밋 | payment SUCCEEDED, order PAID, listing SOLD, agent DONE이 한 트랜잭션에 원자적으로 기록 | 카드 승인 1회 | 웹 알림 저장 성공 후 스케줄러가 웹 푸시(기본) 또는 SMS(켠 경우)로 발송 | 승인 성공 |
 | AC-AP-PAY-004 | 한도 초과로 명확히 거절된 승인 | 결과 트랜잭션 커밋 후 다음 후보 매칭 | payment FAILED, listing AVAILABLE, agent PAYMENT_FAILED, 다음 후보 에이전트로 매칭 재실행, order 0건 | 실패 승인 1회, 다른 카드 재시도 0회 | 실패 알림 1건 | 승인 명확한 실패 |
 | AC-AP-PAY-005 | 승인 호출이 타임아웃 또는 형식 오류 응답 | 결과 트랜잭션 커밋 | payment UNKNOWN, listing PAYMENT_PENDING 유지, agent PAYMENT_PENDING 유지, order 0건, 매물 재판매 차단 | 승인 1회 | 확정 전 알림 없음 | 승인 결과 미확정 |
 | AC-AP-PAY-006 | 자동구매 경로 payment UNKNOWN 1건과 수동 경로 payment UNKNOWN 1건 | 대사 스케줄러가 동작 | 두 경로 모두 같은 provider_idempotency_key로 즉시 재시도하고, 그래도 판별 안 되면 `GET /v1/payments/orders/{provider_order_id}` 조회로 판별. 성공 판별 시 AP-PAY-003 결과, 실패 판별 시 AP-PAY-004 결과 | 두 경로 모두 재시도 최대 1회 + 조회 최대 1회, 신규 승인 0회 | 확정 시점에 알림 1건 | 경로 구분 없이 같은 방식으로 확정 |
@@ -362,8 +364,8 @@ seller_status        = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
 
 | ID | Given | When | Then (DB 상태) | 외부 호출 수 | 알림 결과 | 승인 결과 |
 |---|---|---|---|---|---|---|
-| AC-AP-NOTIFY-001 | 승인 성공 후 결과 트랜잭션 | 커밋과 알림 발송 | notification 행이 결과 트랜잭션 안에 저장되고 SMS는 afterCommit에서 발송, 롤백된 트랜잭션은 notification 0건 | SMS 발송 1회, 카드 승인 1회 | 웹 알림 저장 성공 후 SMS 발송 | 승인 성공 |
-| AC-AP-NOTIFY-002 | 커밋 완료된 성공 주문 | SMS 제공자가 오류를 반환 | payment SUCCEEDED·order PAID·listing SOLD·agent DONE 유지, 롤백 없음, notification 행 유지 | SMS 발송 1회 실패, 재승인 0회 | 웹 알림함에서 동일 내용 확인 가능 | 승인 결과 불변 |
+| AC-AP-NOTIFY-001 | 승인 성공 | 결과 트랜잭션 커밋과 스케줄러 발송 | notification 행과 발송 대기 항목이 결과 트랜잭션 안에 저장되고, 발송은 트랜잭션 밖 스케줄러가 수행, 롤백된 트랜잭션은 notification·대기 항목 0건 | 카드 승인 1회, 스케줄러 발송은 트랜잭션과 분리 | 웹 알림 저장 성공 후 스케줄러가 웹 푸시(기본) 또는 SMS(켠 경우)로 발송 | 승인 성공 |
+| AC-AP-NOTIFY-002 | 커밋 완료된 성공 주문 | 보조 채널(웹 푸시·SMS) 제공자가 오류를 반환 | payment SUCCEEDED·order PAID·listing SOLD·agent DONE 유지, 롤백 없음, notification 행 유지 | 보조 채널 발송 1회 실패, 재승인 0회 | 웹 알림함에서 동일 내용 확인 가능 | 승인 결과 불변 |
 | AC-AP-NOTIFY-003 | payment FAILED 1건과 payment REVIEW_REQUIRED 1건 | 각 상태 알림 발송 | notification 본문에 제공자 원문·카드번호·CVC·기관 인증정보·정기결제 식별자가 없고 상태와 다음 행동만 포함 | 상태별 SMS 1회 | 실패는 재등록 안내, 확인 대기는 관리자 확인 중 안내 | 승인 결과는 알림으로 바뀌지 않음 |
 
 ### 10.5 정산·환불 연계
@@ -386,7 +388,7 @@ seller_status        = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
 | AC-AP-TEST-001 | Testcontainers MySQL, 같은 매물을 노리는 동시 매칭 스레드 여러 개와 서로 다른 두 매물이 같은 에이전트를 동시에 선택하는 시나리오 | 동시성 테스트 실행 | 매물당 order 1건, 에이전트당 성공 order 1건, 두 번째 선점은 조건부 갱신 0행으로 건너뜀, 기관거래고유번호 유일 | 체결된 건 수와 같은 승인 호출 수, 초과 0회 | 체결 건만 알림 | 이중 승인 0회 |
 | AC-AP-TEST-002 | 가짜 금융망 계약 더블 | 성공·명확한 실패·타임아웃·응답 유실·지연 확정·잘못된 응답 시나리오를 각각 실행 | 각 시나리오가 AP-PAY-003부터 AP-PAY-007까지의 기대 상태와 정확히 일치 | 시나리오별 승인 1회, 이력 조회는 규정 횟수 | 시나리오별 기대 알림 | 시나리오별 기대 승인 결과 |
 | AC-AP-TEST-003 | 선점 직후와 승인 직후 종료되는 서버 | 재시작 복구와 복구 불가 승인 건 처리 | REQUESTED와 UNKNOWN이 새 승인 없이 확정, 복구 불가 건은 refund REQUESTED(order_id NULL)에서 SUCCEEDED와 payment CANCELLED로 종결 | 재시작 후 승인 0회, 보상 이체 1회 | 확정과 보상 환불 알림 | 이중 승인 0회 |
-| AC-AP-TEST-004 | 커밋된 성공 주문과 실패하도록 설정한 SMS 더블 | 커밋 후 SMS 발송 | payment·order·listing·agent 상태가 모두 불변, notification 행 유지, 롤백 0회 | SMS 1회 실패 | 웹 알림으로 동일 내용 확인 | 승인 결과 불변 |
+| AC-AP-TEST-004 | 커밋된 성공 주문과 실패하도록 설정한 보조 채널(웹 푸시·SMS) 더블 | 스케줄러가 트랜잭션 밖에서 보조 채널 발송 시도 | payment·order·listing·agent 상태가 모두 불변, notification 행 유지, 롤백 0회 | 보조 채널 1회 실패 | 웹 알림으로 동일 내용 확인 | 승인 결과 불변 |
 
 ## 11. 추적성 매트릭스
 
@@ -431,9 +433,9 @@ Task 1–5 산출물의 교차 정합 결과다. 각 `AP-*` 요구사항은 아�
 | TRACE-AP-REC-001 | `payment`·`settlement`·`refund`의 `REVIEW_REQUIRED → SUCCEEDED\|FAILED` 전이(관리자 전용 상태 없음) + `financial_operation` `REVIEW_REQUIRED → SUCCEEDED\|FAILED`와 근거 `HISTORY_LOOKUP` 자식 | 18, 19, 25, 26 | SEQ-07(결제), SEQ-14(정산), SEQ-15(환불) | §10.3 AC-AP-REC-001 |
 | TRACE-AP-REC-002 | `payment.provider_idempotency_key`·`unknown_since`, `ix_payment_recovery`(재시작 후 재개는 `Idempotency-Key` 재사용으로 이뤄지며 `financial_operation`을 거치지 않는다) + 정산 경로는 여전히 `financial_operation.request_started_at`(non-null이면 mutation 재전송 금지)과 `HISTORY_LOOKUP` 자식 | 내부: 서버 재시작 복구 | SEQ-03, SEQ-08, SEQ-14(정산 마커 이후 조회 전용 복구) | §10.3 AC-AP-REC-002 |
 | TRACE-AP-REC-003 | `agent.status`·`expires_at`, `ix_agent_expiry (status, expires_at)`, §5.2 `ACTIVE → EXPIRED`(`PAYMENT_PENDING` 제외) | 내부: 에이전트 만료 | SEQ-11 | §10.3 AC-AP-REC-003 |
-| TRACE-AP-NOTIFY-001 | `notification`(결과 트랜잭션 안 INSERT), `ix_notification_user` | 1, 4, 6, 20, 21, 22, 23, 24 / 내부: 커밋 이후 알림 | SEQ-04, SEQ-13 | §10.4 AC-AP-NOTIFY-001 |
-| TRACE-AP-NOTIFY-002 | `notification` 행은 SMS 결과를 저장하지 않음(§3.14), `payment`·`` `order` ``의 상태 불변 | 내부: 커밋 이후 알림(`afterCommit`) | SEQ-13 | §10.4 AC-AP-NOTIFY-002 |
-| TRACE-AP-NOTIFY-003 | `notification.body`의 비밀값 금지(§3.14), API 노출 열의 `비노출` 표시(`billing_key`, `provider_idempotency_key`, `provider_order_id`, `provider_payment_key`, `provider_cancel_key`) | 1, 8, 9, 16, 17, 19 / 내부: 커밋 이후 알림 | SEQ-05, SEQ-07, SEQ-13 | §10.4 AC-AP-NOTIFY-003 |
+| TRACE-AP-NOTIFY-001 | `notification`(결과 트랜잭션 안 INSERT) + `notification_delivery`(결과 트랜잭션 안 INSERT), `ix_notification_user`, `ix_notification_delivery_due` | 1, 4, 6, 20, 21, 22, 23, 24 / 내부: 발송은 트랜잭션 밖 스케줄러가 수행 | SEQ-04, SEQ-13 | §10.4 AC-AP-NOTIFY-001 |
+| TRACE-AP-NOTIFY-002 | `notification_delivery` 행은 발송 결과 자체를 저장하지 않음(§3.14) — 성공하면 삭제, 재시도 한도 초과 시 `abandoned_at`만 기록, `payment`·`` `order` ``의 상태 불변 | 내부: 스케줄러 발송(트랜잭션 밖), 실패해도 재승인 없음 | SEQ-13 | §10.4 AC-AP-NOTIFY-002 |
+| TRACE-AP-NOTIFY-003 | `notification.body`·`notification_delivery.title`·`notification_delivery.body`의 비밀값 금지(§3.14), API 노출 열의 `비노출` 표시(`billing_key`, `provider_idempotency_key`, `provider_order_id`, `provider_payment_key`, `provider_cancel_key`) | 1, 8, 9, 16, 17, 19 / 내부: 발송은 트랜잭션 밖 스케줄러가 수행 | SEQ-05, SEQ-07, SEQ-13 | §10.4 AC-AP-NOTIFY-003 |
 | TRACE-AP-ORDER-001 | `` `order`.status `` `PAID`·`TICKET_SENT`에서 `settlement` 행이 존재하지 않음(§5.4·§5.5), `ux_settlement_order` | 14, 15, 16, 20, 21, 22(구매자 변심 취소 경로 부재) | SEQ-04, SEQ-14 | §10.5 AC-AP-ORDER-001 |
 | TRACE-AP-ORDER-002 | `` `order`.status = CONFIRMED ``와 `settlement (신규) → REQUESTED`의 원자성, `settlement.amount = order.total_amount`, `ux_settlement_order` | 21 confirm / 내부: 자동 구매확정 | SEQ-14 | §10.5 AC-AP-ORDER-002 |
 | TRACE-AP-ORDER-003 | `performance_session.starts_at + 24h`(파생), `ix_order_autoconfirm (status, created_at)`, `DISPUTED` 제외 규칙(§5.4) | 16, 20, 23 / 내부: 자동 구매확정 | SEQ-14 | §10.5 AC-AP-ORDER-003 |
@@ -445,7 +447,7 @@ Task 1–5 산출물의 교차 정합 결과다. 각 `AP-*` 요구사항은 아�
 | TRACE-AP-TEST-001 | 검증 대상 제약: `ux_order_listing`, `ux_payment_agent`, `ux_order_agent`, `ux_payment_provider_idem`, `ux_payment_provider_order`와 `listing` 행 잠금·조건부 `agent` 갱신의 동시성 효과 | 내부: 매칭 선점 경로 전체(Testcontainers MySQL) | SEQ-09, SEQ-10 | §10.6 AC-AP-TEST-001 |
 | TRACE-AP-TEST-002 | 검증 대상 컬럼: `payment.status`·`unknown_since` + `financial_operation.status`의 여섯 시나리오별 최종값(정산 경로) | 내부: 계약 테스트 더블(제공자 대체) | SEQ-04, SEQ-05, SEQ-06, SEQ-07 | §10.6 AC-AP-TEST-002 |
 | TRACE-AP-TEST-003 | 검증 대상 컬럼: `payment.provider_idempotency_key`, `refund`(`order_id` NULL, `cause = APPROVAL_COMPENSATION`) + 정산 경로는 여전히 `financial_operation.request_started_at`과 `parent_operation_id` 자식 체인 | 내부: 서버 재시작 복구, 승인 후 확정 실패 복구 | SEQ-08, SEQ-14 | §10.6 AC-AP-TEST-003 |
-| TRACE-AP-TEST-004 | 검증 대상: `notification` 행의 커밋 경계와 `payment`·`` `order` ``·`listing`·`agent` 상태 불변 | 내부: 커밋 이후 알림(SMS 더블 실패) | SEQ-13 | §10.6 AC-AP-TEST-004 |
+| TRACE-AP-TEST-004 | 검증 대상: `notification` 행의 커밋 경계와 `payment`·`` `order` ``·`listing`·`agent` 상태 불변 | 내부: 스케줄러가 트랜잭션 밖에서 보조 채널(웹 푸시·SMS) 발송 시도, 더블로 실패 유도 | SEQ-13 | §10.6 AC-AP-TEST-004 |
 
 ### 11.2 소유자 한정 상태 어휘 매트릭스
 

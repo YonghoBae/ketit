@@ -61,6 +61,8 @@ public class SecurityConfig {
      *   <li>performance-catalog-api.md §2~§4 — 공연·좌석등급·회차 조회 전부</li>
      *   <li>listing-api.md §1 — {@code GET /api/listings/{listingId}}와 홈 더치 목록 {@code GET /api/home/dutch-listings}</li>
      *   <li>search-api.md §1.1 — 매물 검색과 필터 옵션. 챗봇({@code /api/search/chat})은 인증 필요</li>
+     *   <li>account-api.md — VAPID 공개키({@code /api/push/vapid-public-key}). 구독 등록·해지는
+     *       인증이 필요하다({@code ACC-PUSH-001})</li>
      * </ul>
      *
      * <p>토큰이 실려 오면 {@link JwtAuthenticationFilter}가 그대로 검증해 컨텍스트를 채운다.
@@ -76,7 +78,8 @@ public class SecurityConfig {
             "/api/listings/*",
             "/api/home/dutch-listings",
             "/api/search/listings",
-            "/api/search/filter-options"
+            "/api/search/filter-options",
+            "/api/push/vapid-public-key"
     };
 
     /**

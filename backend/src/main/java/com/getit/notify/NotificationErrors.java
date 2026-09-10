@@ -1,4 +1,4 @@
-package com.getit.account;
+package com.getit.notify;
 
 import com.getit.common.error.ApiException;
 import org.springframework.http.HttpStatus;

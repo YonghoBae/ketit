@@ -65,6 +65,13 @@ class PhoneVerificationApiTest {
         static final List<String> SENT = new ArrayList<>();
         static final List<Boolean> COMMITTED_AT_SEND = new ArrayList<>();
 
+        /**
+         * true면 진짜 {@code SolapiSmsSender}처럼 발송을 실패로 던진다 — 실제 구현이 이제 로그
+         * 대신 {@link RuntimeException}을 던지므로, 이 더블도 같은 계약을 흉내 내야
+         * {@link PhoneVerificationService}가 그 실패를 삼키는지 검증할 수 있다.
+         */
+        static boolean fail = false;
+
         // @Primary가 필요하다. 앱 쪽 대체 빈은 자동설정이 아닌 평범한 @Configuration이라
         // @ConditionalOnMissingBean이 테스트 빈보다 먼저 평가될 수 있고, 그러면 SmsSender가
         // 두 개가 되어 컨텍스트가 뜨지 않는다.
@@ -72,6 +79,9 @@ class PhoneVerificationApiTest {
         @Primary
         SmsSender capturingSmsSender(JdbcClient jdbcClient) {
             return (phoneNumber, text) -> {
+                if (fail) {
+                    throw new IllegalStateException("솔라피가 접수하지 않았다: statusCode=4000");
+                }
                 SENT.add(text);
                 COMMITTED_AT_SEND.add(jdbcClient
                         .sql("SELECT COUNT(*) FROM phone_verification WHERE phone_number = :n")
@@ -104,6 +114,7 @@ class PhoneVerificationApiTest {
                 .param("domain", "%" + DOMAIN).update();
         CapturingSmsConfig.SENT.clear();
         CapturingSmsConfig.COMMITTED_AT_SEND.clear();
+        CapturingSmsConfig.fail = false;
     }
 
     @BeforeEach
@@ -139,6 +150,18 @@ class PhoneVerificationApiTest {
         // 이 시점에 회원의 인증 상태는 아직 바뀌지 않는다.
         assertThat(verifiedAt(OWNER)).isNull();
         assertThat(phoneNumberOf(OWNER)).isNull();
+    }
+
+    @Test
+    @DisplayName("SMS 발송이 실패해도 요청은 성공한다 — 행은 이미 커밋됐다 (AC-ACC-PHONE-001)")
+    void requestSucceedsEvenWhenSmsSendFails() throws Exception {
+        CapturingSmsConfig.fail = true;
+
+        mockMvc.perform(request(ownerToken, NUMBER))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.phoneNumber").value(NUMBER));
+
+        assertThat(CapturingSmsConfig.SENT).isEmpty();
     }
 
     @Test

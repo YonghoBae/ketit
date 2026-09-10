@@ -419,7 +419,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 3. DB 트랜잭션 밖에서 `POST /v1/billing/authorizations/card(customerKey, cardNumber, cardExpirationYear, cardExpirationMonth, cardPassword, customerIdentityNumber)`를 이 키를 `Idempotency-Key` 헤더에 실어 한 번 호출한다.
 4. 성공하면 같은 트랜잭션에서 `billing_key`(응답 `billingKey`)와 `masked_number`를 기록한다. **이 시점부터 에이전트가 이 결제수단을 선택할 수 있다**(`status = 'ACTIVE' AND billing_key IS NOT NULL AND revocation_requested_at IS NULL`).
 5. 명확한 실패(카드 정보 불일치·한도 초과 등 제공자의 명확한 거절)는 `payment_method`를 `REVOKED`로 남겨 감사 흔적을 유지한다. 요구사항 §3에 없는 중간 상태를 만들지 않기 위한 처리다.
-6. 등록 확정 시 웹 알림을 트랜잭션 안에 저장하고 커밋 이후 SMS를 발송한다(AP-NOTIFY-001).
+6. 등록 확정 시 알림과 발송 대기 항목을 트랜잭션 안에 저장하고, 발송은 트랜잭션 밖 스케줄러가 수행한다(AP-NOTIFY-001).
 
 유실 응답 복구(mutation 재전송 없음)
 
@@ -630,7 +630,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 2. 지연이 아닌 경우: **`payment_method.status`를 먼저 `REVOKED`로 커밋한다.** 토스페이먼츠 빌링키 삭제 API의 재호출(이미 삭제된 빌링키 재삭제) 안전성은 확인되지 않았으므로(`docs/integrations/toss-payments-contract.md` — 원문 미확인), GETIT 쪽 상태를 먼저 확정해 그 호출의 성패와 무관하게 사용자 관점의 해지가 항상 성립하게 한다. 그 뒤 새 `provider_idempotency_key`로 빌링키 삭제 API를 한 번 호출한다.
 3. 지연된 경우의 마무리는 **내부 트리거**다(§6.2). `PAYMENT_PENDING` 결제가 `SUCCEEDED`/`FAILED`로 확정되어 에이전트가 `DONE` 또는 `PAYMENT_FAILED`로 종결한 직후, `ix_payment_method_revocation`으로 찾은 행에 대해 2번 절차를 수행한다. `revocation_requested_at`이 영속되므로 서버 재시작 후에도 이어진다.
    - **승인 후 확정 불가로 보상 환불이 끝난 건도 이 조건을 만족시킨다.** 보상 환불이 `SUCCEEDED`가 되는 상쇄 트랜잭션이 에이전트를 `PAYMENT_PENDING → PAYMENT_FAILED`로 종결하므로(ERD §5.2 `보상 환불 복구 서비스` 행), 그 에이전트 때문에 지연되어 있던 해지도 같은 트리거로 마무리된다. 이 전이가 없으면 지연 해지는 영구히 완료되지 않는다.
-4. 해지 확정 시 웹 알림을 저장하고 커밋 이후 SMS를 발송한다. 종료된 에이전트는 알림 본문에 개수로만 표기하고 제공자 식별자를 넣지 않는다.
+4. 해지 확정 시 알림과 발송 대기 항목을 저장하고, 발송은 트랜잭션 밖 스케줄러가 수행한다(AP-NOTIFY-001). 종료된 에이전트는 알림 본문에 개수로만 표기하고 제공자 식별자를 넣지 않는다.
 
 유실 응답 복구(mutation 재전송 없음)
 
@@ -758,7 +758,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 1. `financial_operation(LINKED_ACCOUNT, ACCOUNT_AUTH_CHECK, parent = 원 ACCOUNT_AUTH_OPEN 작업)`을 `PREPARED → STARTED`로 커밋한 뒤 `checkAuthCode(accountNo, authText, authCode)`를 호출한다. Header `userKey`는 이 판매자의 `user.ssafy_user_key`다.
    - **`Header.responseCode`만으로 성공을 판정하지 않는다.** `checkAuthCode`는 정상 응답(`H0000`)에도 `REC.status`가 `SUCCESS`\|`FAIL`로 갈린다. 두 값을 함께 보고 `SUCCEEDED`\|`FAILED`를 정한다. `H0000` + `FAIL`은 성공이 아니며 `verified_at`을 쓰지 않는다.
 2. 성공하면 `verified_at = now`를 커밋한다. 이 계좌는 그 순간부터 정산 이체 대상이다. 매물 등록이 이미 인증 계좌를 전제하므로(`LIST-REG-007`) 이 시점에 계좌를 기다리는 보류 중인 정산은 없다(2026-09-01 개정 — `POST /api/listings`가 등록 시점에 미리 막는다).
-3. 알림은 웹 알림 저장 후 커밋 이후 SMS 발송이다.
+3. 알림은 결과 트랜잭션 안에 저장하고, 발송은 트랜잭션 밖 스케줄러가 수행한다(AP-NOTIFY-001).
 
 오류
 
@@ -1375,7 +1375,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 1. 선점 트랜잭션: `listing FOR UPDATE` → `AVAILABLE` 확인 → `pointsUsed` 검증(`0 <= pointsUsed <= min(totalAmount, user.point_balance)`) → `listing PAYMENT_PENDING`, `payment REQUESTED`(`agent_id = NULL`, `payment_method_id = NULL`) 생성. 단가·매수·거래방식·배송비·총액·`pointsUsed`를 스냅샷하고 `provider_order_id`에 **요청의 `Idempotency-Key`를 그대로** 적어 커밋한다(위 `orderId` 절). **`pointsUsed = totalAmount`(카드 청구액 0원)면 토스 확정 호출 자체를 건너뛰고 바로 3번으로 간다** — 이 경우 `paymentKey`도 받지 않는다.
 2. `provider_idempotency_key`를 커밋한 뒤 DB 트랜잭션 밖에서 `POST /v1/payments/confirm(paymentKey, orderId = provider_order_id, amount = totalAmount - pointsUsed)`을 **정확히 한 번** 호출한다(카드 청구액이 0원이면 이 단계 자체가 없다).
 3. 결과 트랜잭션: 성공(또는 카드 청구액 0원) → `payment SUCCEEDED` + `order PAID` + `listing SOLD` 원자적 기록. 카드로 낸 경우 응답의 `paymentKey`를 `payment.provider_payment_key`에 저장. `pointsUsed > 0`이면 같은 트랜잭션에서 `point_transaction`(`-pointsUsed`, `PURCHASE_REDEMPTION`)을 기록하고 `user.point_balance`를 갱신한다(`ESCROW-PT-005`). 명확한 실패 → `payment FAILED` + `listing AVAILABLE`, 포인트는 차감하지 않는다. 불명확 → `payment UNKNOWN`(`unknown_since` 기록) 후 §4.3의 공통 대사 경로로 넘어간다(이 경우도 포인트는 아직 차감하지 않고 대사 확정 시점에 처리한다).
-4. 알림은 결과 트랜잭션 안에 웹 알림을 저장하고 커밋 이후 SMS를 발송한다(AP-NOTIFY-001·002).
+4. 알림은 결과 트랜잭션 안에 저장하고, 발송은 트랜잭션 밖 스케줄러가 수행한다(AP-NOTIFY-001·002).
 5. 유실 응답 복구는 §4.3과 동일하다 — 같은 `provider_idempotency_key` 재시도가 1차, `GET /v1/payments/orders/{provider_order_id}` 조회가 보조 수단이다. **원 승인은 어떤 경우에도 재전송하지 않는다.**
 6. 이 주문이 나중에 전액 환불되면(판매자 취소 등) 3번에서 차감했던 `pointsUsed`만큼 `point_transaction`(`+pointsUsed`, `REDEMPTION_REVERSED`)으로 그대로 복원한다(`ESCROW-PT-005`). 카드로 낸 부분은 그 금액만 토스 취소하면 되므로 서로 겹치지 않는다.
 
@@ -1581,7 +1581,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 상태·version 선행조건: `status = 'PAID'`만 허용한다. 그 외는 409 `ORDER_NOT_MUTABLE`이며 상태를 바꾸지 않는다. `version` 불일치는 409 `VERSION_CONFLICT`다.
 
-부수 효과: `status = TICKET_SENT`, `version + 1`. `settlement`을 만들지 않고 정산도 하지 않는다. 카드 승인금은 계속 논리적 에스크로다(AP-ORDER-001). `autoConfirmAt`은 바뀌지 않는다(AP-ORDER-003). 구매자 웹 알림 저장 후 커밋 이후 SMS 발송.
+부수 효과: `status = TICKET_SENT`, `version + 1`. `settlement`을 만들지 않고 정산도 하지 않는다. 카드 승인금은 계속 논리적 에스크로다(AP-ORDER-001). `autoConfirmAt`은 바뀌지 않는다(AP-ORDER-003). 구매자 알림을 결과 트랜잭션 안에 저장하고, 발송은 트랜잭션 밖 스케줄러가 수행한다(AP-NOTIFY-001).
 
 오류: 403 `FORBIDDEN`(판매자가 아님), 404 `ORDER_NOT_FOUND`, 409 `ORDER_NOT_MUTABLE`, 409 `VERSION_CONFLICT`, 400 `VERSION_REQUIRED`.
 
@@ -1628,7 +1628,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 1. 한 트랜잭션에서 `order CONFIRMED`(`version + 1`)와 `settlement REQUESTED`를 원자적으로 기록한다. `amount = order.total_amount`(상품금액 + 배송비, 수수료 0원)다(AP-ORDER-002). 판매자는 매물 등록 시점에 이미 인증 계좌를 갖고 있으므로(`LIST-REG-007`) `settlement.linked_account_id`는 이 시점에 바로 채워진다 — 계좌를 기다리며 보류되는 경우가 없다(2026-09-01 개정).
 2. 커밋 이후 §1.7의 마커 절차로 `financial_operation(SETTLEMENT, ACCOUNT_TRANSFER)`를 만들고 **DB 트랜잭션 밖에서** 플랫폼 정산 계좌 → 판매자 인증 계좌 이체를 한 번 실행한다. 이체 요약 텍스트에 `settlement.provider_request_id`를 기록해 유실 응답을 거래 내역으로 대사한다(AP-ORDER-004·AP-ORDER-008).
 3. 이체 실패는 `order CONFIRMED`를 되돌리지 않는다.
-4. 구매자·판매자 각각에게 알림을 저장하고 커밋 이후 SMS를 발송한다.
+4. 구매자·판매자 각각에게 알림과 발송 대기 항목을 저장하고, 발송은 트랜잭션 밖 스케줄러가 수행한다(AP-NOTIFY-001).
 
 멱등 동작: 같은 키·같은 지문의 재요청은 원 응답을 재생하며 두 번째 `settlement`을 만들지 않는다(`ux_settlement_order`가 마지막 방어선). 같은 키·다른 지문은 409 `IDEMPOTENCY_KEY_REUSED`다.
 
@@ -1686,7 +1686,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 3. 취소 성공 시 같은 트랜잭션에서 `refund SUCCEEDED`(`provider_cancel_key` 기록) + `payment CANCELLED` + `order CANCELLED`를 기록한다(AP-ORDER-007).
 4. **환불과 별개로, 같은 요청 처리 안에서 `cancellation_penalty` 청구를 시작한다(2026-09-01 신설, `ESCROW-PT-001`).** `amount = floor(payment.total_amount × 0.1)`로 행을 커밋하고, 판매자의 활성 결제수단으로 `POST /v1/billing/{billingKey}`를 호출한다. **이 청구의 성패는 위 1~3단계의 환불 실행을 절대 막지 않는다** — 환불이 먼저 확정된 뒤 별도로 진행된다. 청구가 `SUCCEEDED`로 확정되는 순간 그 전액이 `point_transaction`(`PENALTY_COMPENSATION`)으로 구매자에게 적립되고 `user.point_balance`가 갱신된다(`ESCROW-PT-003`). 유실·실패 복구는 자동구매 카드 승인과 같은 사다리를 쓴다 — 같은 `provider_idempotency_key` 재시도(1차) → 판별 불가 시 `REVIEW_REQUIRED`(`ESCROW-PT-002`). 새 복구 메커니즘을 만들지 않는다.
 5. 판매자 취소는 신뢰도 불이익 대상으로 기록한다. `review_score` 계산은 리뷰·신뢰도 서비스의 책임이다.
-6. 구매자 알림을 저장하고 커밋 이후 SMS를 발송한다.
+6. 구매자 알림을 저장하고, 발송은 트랜잭션 밖 스케줄러가 수행한다(AP-NOTIFY-001).
 
 유실 응답 복구는 §1.7 (1)과 동일하다 — 같은 `provider_idempotency_key`로 재시도가 1차 수단이다(환불·페널티 각자 자기 `provider_idempotency_key`를 쓴다).
 
@@ -1770,7 +1770,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 1. 한 트랜잭션에서 `dispute`(`status = OPEN`, `version = 0`), `dispute_evidence` 행들, `order DISPUTED`(`version + 1`)를 기록한다.
 2. **자동확정 스케줄러와 정산을 중단한다.** `DISPUTED` 주문은 자동확정 후보에서 제외되고 `settlement`을 만들지 않는다(AP-ORDER-003). `CONFIRMED`에서 접수된 경우 이미 만들어진 `settlement` 행은 삭제하지 않고 이체만 보류한다(`ESCROW-STATE-006`).
-3. 구매자·판매자·관리자 알림을 저장하고 커밋 이후 SMS를 발송한다.
+3. 구매자·판매자·관리자 알림을 저장하고, 발송은 트랜잭션 밖 스케줄러가 수행한다(AP-NOTIFY-001).
 4. 외부 호출 0회.
 
 오류: 403 `FORBIDDEN`(구매자가 아님), 404 `ORDER_NOT_FOUND`, 409 `ORDER_NOT_MUTABLE`, 409 `AUTO_CONFIRM_PASSED`, 409 `DISPUTE_ALREADY_OPEN`, 409 `DISPUTE_ALREADY_RESOLVED`, 409 `SETTLEMENT_ALREADY_TRANSFERRED`, 409 `VERSION_CONFLICT`, 422 `ADJACENCY_NOT_APPLICABLE`, 422 `ADJACENCY_NOT_ATTESTED`, 422 `EVIDENCE_TOO_MANY`, 422 `EVIDENCE_TOO_LARGE`, 422 `EVIDENCE_TYPE_NOT_ALLOWED`, 422 `VIDEO_TOO_MANY`, 422 `VIDEO_TOO_LONG`, 422 `VALIDATION_FAILED`, 400 `VERSION_REQUIRED`.
@@ -1886,7 +1886,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 - `SUCCEEDED`: 한 트랜잭션에서 `payment SUCCEEDED` + `order PAID` + `listing SOLD` + (자동구매면) `agent DONE`을 기록한다. AP-PAY-003과 동일한 결과다. 수동·제안 결제(`agent_id = NULL`)는 에이전트 전이가 없다.
 - `FAILED`: 한 트랜잭션에서 `payment FAILED` + `listing AVAILABLE` + (자동구매면) `agent PAYMENT_FAILED`를 기록한다. AP-PAY-004와 동일한 결과이며, 커밋 이후 그 매물에 대해 다음 후보 매칭을 실행한다.
 - **새 승인 호출은 없다.** `payment`는 `financial_operation`을 쓰지 않으므로(§1.7) 이 명령이 확정하는 것은 `payment.status` 자체다. 근거는 관리자가 `GET /v1/payments/orders/{provider_order_id}` 조회나 제공자 콘솔의 out-of-band 증빙으로 확보한다 — 자동구매·수동구매·가격제안 세 경로 모두 같은 조회 API를 쓴다(§4.3).
-- 구매자 알림을 저장하고 커밋 이후 SMS를 발송한다(AP-NOTIFY-003 — 제공자 비밀값 없이 상태와 다음 행동만).
+- 구매자 알림을 저장하고, 발송은 트랜잭션 밖 스케줄러가 수행한다(AP-NOTIFY-001, AP-NOTIFY-003 — 제공자 비밀값 없이 상태와 다음 행동만).
 
 멱등 동작: 같은 키·같은 지문은 원 응답 재생, 다른 지문은 409 `IDEMPOTENCY_KEY_REUSED`다.
 
@@ -1983,7 +1983,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 1. 한 트랜잭션에서 `dispute RESOLVED`, `order CONFIRMED`(`version + 1`), `settlement REQUESTED`(전액)를 기록한다.
 2. 커밋 이후 정산 이체를 §1.7 절차로 한 번 실행한다. 제재는 기록하지 않는다.
 
-두 경우 모두 구매자와 판매자에게 각각 알림을 저장하고 커밋 이후 SMS를 발송한다.
+두 경우 모두 구매자와 판매자에게 각각 알림을 저장하고, 발송은 트랜잭션 밖 스케줄러가 수행한다(AP-NOTIFY-001).
 
 **연석 판정의 금지 사항**: 좌석번호가 연속이 아니라는 사실만으로 허위 연석을 인정하지 않는다. 판정 근거는 같은 회차·층·구역·열 표기, 증빙, 채팅 기록이며 번호의 산술적 연속성은 근거가 아니다.
 
@@ -2032,7 +2032,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 - `SUCCEEDED`: `settlement SUCCEEDED`와 소유 `financial_operation` `SUCCEEDED`를 기록한다. `order`는 `CONFIRMED`에 머무르며 상태가 바뀌지 않는다(`version`은 증가하지 않는다 — 대사 대상은 `settlement`이고 `orderVersion`은 낙관적 잠금 값이다).
 - `FAILED`: `settlement FAILED`를 기록한다. `order CONFIRMED`는 되돌리지 않는다(AP-ORDER-004). 재시도는 이 엔드포인트가 직접 하지 않는다 — 오직 **새 `PREPARED` `ACCOUNT_TRANSFER`**(원 작업을 부모로 참조, 새 기관거래고유번호)로만 재시도한다(§6.2). 누가 재시도를 촉발하는지는 실패 원인에 따라 둘로 갈린다. 원인이 상대 계좌 쪽이면, 판매자에게 계좌 수정 안내 알림을 보내고 판매자의 계좌 재연결이 재시도를 촉발한다. 원인이 플랫폼 쪽(`A1014`·`A1016`·`A1017`)이면, 판매자가 할 일이 없으므로 정산·환불 복구 서비스가 대신 처리한다 — `ix_settlement_recovery`를 스캔해 지수 백오프로 **최대 5회**까지 자동 재시도한다. 연속 5회 실패로 한도에 도달하면 `settlement`를 `REVIEW_REQUIRED`로 올려 이 엔드포인트의 대사 대상으로 넘긴다(ERD §5.5). 원래의 실패 작업 자체는 어떤 경우에도 재전송하지 않는다.
 - **이 명령은 어떤 경우에도 새 이체를 발행하지 않는다.** 근거 조회는 `HISTORY_LOOKUP` 자식 작업이다.
-- 판매자 알림을 저장하고 커밋 이후 SMS를 발송한다.
+- 판매자 알림을 저장하고, 발송은 트랜잭션 밖 스케줄러가 수행한다(AP-NOTIFY-001).
 
 오류: 403 `FORBIDDEN`, 404 `SETTLEMENT_NOT_FOUND`, 409 `SETTLEMENT_NOT_REVIEWABLE`, 409 `VERSION_CONFLICT`, 409 `IDEMPOTENCY_KEY_REUSED`, 422 `VALIDATION_FAILED`, 400 `VERSION_REQUIRED`, 400 `IDEMPOTENCY_KEY_REQUIRED`.
 
@@ -2114,7 +2114,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 부수 효과 — `outcome = FAILED`: `refund FAILED`를 기록하고 주문은 `REFUND_PENDING`에 머문다. 환불은 토스페이먼츠 카드 결제 취소이므로 정산과 달리 상대 계좌측/플랫폼측 원인 구분이나 자동 재시도 스캐줄이 없다(AP-ORDER-008) — 명확한 취소 거절 사유(매입 마감 등)가 해소된 뒤 **관리자**가 새 `provider_idempotency_key`로 재시도를 승인해야 하며, 원 실패 시도는 재전송하지 않는다.
 
-**이 명령 자체는 새 카드 취소를 발행하지 않는다.** `refund`는 `financial_operation`을 쓰지 않으므로(§1.7) 확정 근거는 결제 조회나 제공자 콘솔의 out-of-band 증빙에서 확보한다. 구매자 알림을 저장한 뒤 커밋 이후 SMS를 발송한다.
+**이 명령 자체는 새 카드 취소를 발행하지 않는다.** `refund`는 `financial_operation`을 쓰지 않으므로(§1.7) 확정 근거는 결제 조회나 제공자 콘솔의 out-of-band 증빙에서 확보한다. 구매자 알림을 저장한 뒤, 발송은 트랜잭션 밖 스케줄러가 수행한다(AP-NOTIFY-001).
 
 오류: 403 `FORBIDDEN`, 404 `REFUND_NOT_FOUND`, 409 `REFUND_NOT_REVIEWABLE`, 409 `VERSION_CONFLICT`, 409 `IDEMPOTENCY_KEY_REUSED`, 422 `VALIDATION_FAILED`, 400 `VERSION_REQUIRED`, 400 `IDEMPOTENCY_KEY_REQUIRED`.
 
@@ -2176,7 +2176,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | 지연 승인 재개 | 주기 스캔 | 직렬화 불변식(AP-PAY-002) 때문에 승인을 미룬 결제를 재개한다. 대상은 `payment.status = 'REQUESTED' AND provider_idempotency_key IS NULL`(`ix_payment_recovery`)이며, 같은 결제수단에 `REQUESTED`/`UNKNOWN` 선행 결제가 없어진 건부터 `provider_idempotency_key`를 커밋하고 승인을 1회 발행한다. 이 트리거가 없으면 지연된 승인은 서버 재시작 전까지 스스로 깨어나지 못한다 | AP-PAY-002, AP-REC-002 |
 | 지연 해지 마무리 | `PAYMENT_PENDING` 결제 확정 직후, `ix_payment_method_revocation` 스캔 | `revocation_requested_at`이 남은 결제수단을 새 `provider_idempotency_key`로 빌링키 삭제 API를 호출해 `REVOKED`로 확정(GETIT 쪽 `REVOKED`는 이미 커밋되어 있다) | AP-REG-008 |
 | 판매 정지 만료 | `ix_user_suspension` 스캔 | `sell_suspended_until` 경과 시 `seller_status`를 `ACTIVE`로, `sell_suspended_until`을 NULL로 되돌린다. **매물은 자동 재활성화하지 않는다** | AP-ORDER-006 |
-| 커밋 이후 알림 | 모든 결과 트랜잭션의 `afterCommit` | 웹 알림은 트랜잭션 안에 저장, SMS는 커밋 이후 발송. SMS 실패는 롤백·상태 변경을 유발하지 않는다 | AP-NOTIFY-001, AP-NOTIFY-002, AP-NOTIFY-003 |
+| 알림 저장과 발송 | 결과 트랜잭션 안 저장 + 스케줄러 발송(`getit.scheduling.notification-delivery-interval`, 기본 5초) | 알림과 발송 대기 항목은 트랜잭션 안에 저장, 발송은 트랜잭션 밖 스케줄러가 회원이 켠 채널로 수행. 발송 실패는 롤백·상태 변경을 유발하지 않는다 | AP-NOTIFY-001, AP-NOTIFY-002, AP-NOTIFY-003 |
 | 멱등 레코드 정리 | `ix_idempotency_created` 스캔 | 보관 기간 경과분 삭제. `payment.idempotency_key`는 FK 없는 논리 참조이므로 정리를 막지 않는다 | AP-PAY-009 |
 
 ### 6.3 요구사항 → 트리거 (46개 전수)
@@ -2184,7 +2184,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 두 열은 서로 다른 것을 뜻하며 한쪽에서 다른 쪽을 추론하지 않는다.
 
 - `사용자 엔드포인트`가 `—`인 행은 HTTP 경로가 **하나도 없는** 요구사항이다.
-- `구분`은 그 요구사항을 **성립시키는 주체**다. `내부`는 규칙의 성립이 스케줄러·복구 서비스에 달려 있다는 뜻이며, 엔드포인트 열이 비어 있다는 뜻이 아니다. 예를 들어 AP-NOTIFY-001(커밋 경계)과 AP-ORDER-003(자동확정 시각)은 여러 엔드포인트에서 관찰되지만 규칙을 성립시키는 주체는 `afterCommit` 훅과 자동확정 스케줄러뿐이므로 `내부`다. 괄호 주석이 붙은 `내부(…)` 행은 그 예외 경로를 덧붙인 것일 뿐 같은 규칙이다.
+- `구분`은 그 요구사항을 **성립시키는 주체**다. `내부`는 규칙의 성립이 스케줄러·복구 서비스에 달려 있다는 뜻이며, 엔드포인트 열이 비어 있다는 뜻이 아니다. 예를 들어 AP-NOTIFY-001(커밋 경계)과 AP-ORDER-003(자동확정 시각)은 여러 엔드포인트에서 관찰되지만 규칙을 성립시키는 주체는 발송 스케줄러(`NotificationDeliveryWorker`)와 자동확정 스케줄러뿐이므로 `내부`다. 괄호 주석이 붙은 `내부(…)` 행은 그 예외 경로를 덧붙인 것일 뿐 같은 규칙이다.
 
 | 요구사항 | 사용자 엔드포인트 | 내부 트리거 | 구분 |
 |---|---|---|---|
@@ -2219,9 +2219,9 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | AP-REC-001 | 18, 19, 25, 26 | — | 관리자 |
 | AP-REC-002 | — | 서버 재시작 복구, 지연 승인 재개 | 내부 |
 | AP-REC-003 | — | 에이전트 만료 | 내부 |
-| AP-NOTIFY-001 | 1, 4, 6, 20, 21, 22, 23, 24 | 커밋 이후 알림 | 내부 |
-| AP-NOTIFY-002 | — | 커밋 이후 알림 | 내부 |
-| AP-NOTIFY-003 | 1, 8, 9, 16, 17, 19 | 커밋 이후 알림 | 내부(노출 규칙은 응답에도 적용) |
+| AP-NOTIFY-001 | 1, 4, 6, 20, 21, 22, 23, 24 | 알림 저장과 발송 | 내부 |
+| AP-NOTIFY-002 | — | 알림 저장과 발송 | 내부 |
+| AP-NOTIFY-003 | 1, 8, 9, 16, 17, 19 | 알림 저장과 발송 | 내부(노출 규칙은 응답에도 적용) |
 | AP-ORDER-001 | 14, 15, 16, 20, 21, 22 | — | 사용자 |
 | AP-ORDER-002 | 21 | 자동 구매확정 | 사용자 + 내부 |
 | AP-ORDER-003 | 16, 20, 23 | 자동 구매확정 | 내부 |
@@ -2305,6 +2305,6 @@ Task 5는 아래 **15개** 다이어그램을 만든다. 제목은 고정값이�
 | SEQ-10 | 두 매물이 한 에이전트 경쟁 |
 | SEQ-11 | 만료와 PAYMENT_PENDING 경쟁 |
 | SEQ-12 | 자동결제 카드 해지 |
-| SEQ-13 | 커밋 후 SMS 실패 |
+| SEQ-13 | 대기줄 등록과 발송 실패 |
 | SEQ-14 | 구매확정·자동확정과 판매자 정산 |
 | SEQ-15 | 판매자 취소·분쟁 승소와 계좌 환불 |

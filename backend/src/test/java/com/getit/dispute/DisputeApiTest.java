@@ -114,6 +114,8 @@ class DisputeApiTest {
         jdbcClient.sql("DELETE FROM performance_session").update();
         jdbcClient.sql("DELETE FROM performance").update();
         jdbcClient.sql("DELETE FROM idempotency_record").update();
+        jdbcClient.sql("DELETE FROM notification_delivery").update();
+        jdbcClient.sql("DELETE FROM notification_channel_setting").update();
         jdbcClient.sql("DELETE FROM notification").update();
         jdbcClient.sql("DELETE FROM `user`").update();
 
@@ -523,24 +525,30 @@ class DisputeApiTest {
     }
 
     @Test
-    @DisplayName("분쟁 알림 SMS 링크는 dispute.id가 아니라 주문 id를 쓴다 (AP-NOTIFY-001)")
+    @DisplayName("분쟁 알림 SMS 대기줄 경로는 dispute.id가 아니라 주문 id를 쓴다 (AP-NOTIFY-001)")
     void disputeSmsLinksToOrderNotDispute() throws Exception {
-        // 인증된 번호가 있어야 SMS가 나간다(ACC-PHONE-004).
+        // SMS를 대기줄에 넣으려면 켜짐 설정과 인증된 번호가 있어야 한다(ACC-PHONE-004).
         jdbcClient.sql("""
                         UPDATE `user` SET phone_number = '01077778888', phone_verified_at = NOW(6)
                          WHERE id = :id
                         """).param("id", BUYER).update();
+        jdbcClient.sql("""
+                        INSERT INTO notification_channel_setting (user_id, channel, enabled, updated_at)
+                        VALUES (:userId, 'SMS', TRUE, NOW(6))
+                        """).param("userId", BUYER).update();
 
         long disputeId = openAndGetId();
 
         // 두 값이 달라야 이 테스트가 무언가를 판별한다.
         assertThat(disputeId).isNotEqualTo(orderId);
-        org.mockito.ArgumentCaptor<String> text =
-                org.mockito.ArgumentCaptor.forClass(String.class);
-        org.mockito.Mockito.verify(smsSender, org.mockito.Mockito.atLeastOnce())
-                .send(org.mockito.ArgumentMatchers.eq("01077778888"), text.capture());
-        assertThat(text.getValue())
-                .contains("/trade/" + orderId + "/dispute")
+        // 발송은 여기서 하지 않는다 — 대기줄 등록까지만 확인한다(AP-NOTIFY-001).
+        org.mockito.Mockito.verifyNoInteractions(smsSender);
+        String path = jdbcClient.sql("""
+                        SELECT path FROM notification_delivery
+                         WHERE user_id = :userId AND channel = 'SMS'
+                        """).param("userId", BUYER).query(String.class).single();
+        assertThat(path)
+                .isEqualTo("/trade/" + orderId + "/dispute")
                 .doesNotContain("/trade/" + disputeId + "/dispute");
     }
 

@@ -13,6 +13,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -37,6 +39,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 @Service
 public class PhoneVerificationService {
+
+    private static final Logger log = LoggerFactory.getLogger(PhoneVerificationService.class);
 
     /** 5회 실패한 코드는 폐기된다 — 정답을 넣어도 통과하지 않는다({@code ACC-PHONE-002}). */
     public static final int MAX_ATTEMPTS = 5;
@@ -195,18 +199,28 @@ public class PhoneVerificationService {
      * 커밋 이후에 SMS를 1회 보낸다. 트랜잭션이 없으면(단위 테스트 등) 곧바로 보낸다.
      *
      * <p>발송 실패는 이 엔드포인트의 오류가 아니다 — 행은 이미 커밋됐고 회원은 재요청할 수 있다.
+     * {@link SmsSender#send}는 이제 실패를 {@link RuntimeException}으로 던지므로 여기서 삼킨다.
      */
     private void sendAfterCommit(String phoneNumber, String code) {
         String text = SMS_TEXT.formatted(code);
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            smsSender.send(phoneNumber, text);
+            send(phoneNumber, text);
             return;
         }
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
-                smsSender.send(phoneNumber, text);
+                send(phoneNumber, text);
             }
         });
+    }
+
+    /** 실패를 여기서 삼킨다 — 본문(인증코드)은 로그에 남기지 않는다. */
+    private void send(String phoneNumber, String text) {
+        try {
+            smsSender.send(phoneNumber, text);
+        } catch (RuntimeException e) {
+            log.warn("인증 SMS 발송 실패. 인증 요청은 그대로 유효하다: {}", e.toString());
+        }
     }
 }

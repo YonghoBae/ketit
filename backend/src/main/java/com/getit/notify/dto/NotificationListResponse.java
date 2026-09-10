@@ -1,4 +1,4 @@
-package com.getit.account.dto;
+package com.getit.notify.dto;
 
 import java.util.List;
 

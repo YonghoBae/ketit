@@ -48,7 +48,10 @@
 | `settlement` | 판매자 인증 계좌로의 정산 이체 | 구매확정·자동확정 트랜잭션, 정산 복구 서비스 | 주문과 1:1. 플랫폼 정산 계좌에서 나가는 계좌 이체다 |
 | `refund` | 토스페이먼츠 카드 결제 취소 | 판매자 취소·관리자 판정·승인 보상 복구 | `payment`와 1:1. 구매자 계좌 연결과 무관하게 `paymentKey`만으로 실행된다 |
 | `financial_operation` | SSAFY 금융망(계좌 인증·정산 이체) 변경 호출의 durable 마커와 이력 | 금융망 연동 서비스 | 원 mutation은 `PREPARED`에서만, 이후에는 `parent_operation_id` 자식 작업만 발행한다. 결제수단·결제·환불(토스페이먼츠)은 이 테이블을 쓰지 않는다 |
-| `notification` | 웹 알림 원본 | 알림 서비스 | 트랜잭션 안에서 저장하고 SMS는 커밋 이후에 발송한다 |
+| `notification` | 웹 알림 원본 | 알림 서비스 | 호출자 트랜잭션 안에서 저장하고, 발송은 `notification_delivery`를 거쳐 스케줄러가 트랜잭션 밖에서 한다 |
+| `push_subscription` | 기기별 웹 푸시 구독 | 알림 서비스 | `endpoint` 유니크로 재등록이 멱등이다(`ACC-PUSH-001`) |
+| `notification_channel_setting` | 회원별 알림 수단 on/off | 알림 서비스 | 행이 없으면 꺼짐이다. `WEB_PUSH`는 넣지 않는다(`ACC-PUSH-003`) |
+| `notification_delivery` | 발송 대기줄 | 알림 서비스 | 트랜잭션 안에서 등록하고 스케줄러가 발송한다(`AP-NOTIFY-001`) |
 | `price_offer` | 가격제안과 10분 예약 | 구매자·판매자 | **공유 경계.** 자동구매는 `listing.status = RESERVED`와 예약 만료 트리거만 소비한다. 제안 횟수·상태 규칙 전체는 설계 §13이 원본이다 |
 | `dispute` | 분쟁 접수와 관리자 판정 | 구매자, 관리자 | **공유 경계.** 자동구매는 `DISPUTED` 진입과 `BUYER_WON`/`SELLER_WON` 결과만 소비한다. 절차 전체는 설계 §11.3이 원본이다 |
 | `dispute_evidence` | 분쟁 증빙 파일 메타데이터 | 구매자 | **공유 경계.** 파일은 앱 서버 로컬 디스크, DB에는 경로·원본명·MIME·크기만 남는다 |
@@ -779,9 +782,9 @@ erDiagram
 | `title` | `VARCHAR(120)` | NOT NULL | — | — | 본인 | 제목 |
 | `body` | `VARCHAR(500)` | NOT NULL | — | — | 본인 | 본문. 제공자 원문 payload, 카드번호 전체, CVC, 기관 인증정보, 내부 정기결제 식별자를 넣지 않는다 |
 | `read_at` | `DATETIME(6)` | NULL | — | — | 본인 | 읽은 시각 |
-| `created_at` | `DATETIME(6)` | NOT NULL | — | `ix_notification_user` | 본인 | 저장 시각. 결과 트랜잭션 안에서 커밋하고 SMS는 `afterCommit`에서 발송한다 |
+| `created_at` | `DATETIME(6)` | NOT NULL | — | `ix_notification_user` | 본인 | 저장 시각. 결과 트랜잭션 안에서 커밋하고 발송은 `notification_delivery`를 거쳐 스케줄러가 한다 |
 
-SMS 발송 결과는 저장하지 않는다. SMS는 보조 알림이고 거래 상태의 원본이 아니며, 실패해도 이 행이 같은 내용을 웹 알림함에 남긴다(AP-NOTIFY-002).
+발송 결과는 저장하지 않는다. 웹 푸시와 SMS는 보조 채널이고 거래 상태의 원본이 아니며, 실패해도 이 행이 같은 내용을 웹 알림함에 남긴다(`AP-NOTIFY-002`).
 
 ### 3.15 `price_offer` (공유 경계)
 
@@ -992,6 +995,53 @@ SMS 발송 결과는 저장하지 않는다. SMS는 보조 알림이고 거래 �
 
 `payment`를 재사용하지 않는 이유: `payment`는 "구매자가 매물에 결제"라는 의미로 `listing_id`·`buyer_id`가 고정 개념인데, 이 청구는 판매자가 플랫폼에 내는 돈이라 의미가 다르다. 청구 대상 `billing_key`는 `payment_method`(§3.5)에서 그 판매자의 `status = 'ACTIVE'`인 행을 그대로 쓴다 — 페널티 전용 결제수단을 따로 두지 않는다. 유실 복구는 `payment`와 동일하게 `provider_idempotency_key` 재시도가 1차 수단이며 `financial_operation`을 쓰지 않는다. 근거는 `ESCROW-PT-001`·`ESCROW-PT-002`다.
 
+### 3.29 `push_subscription` (2026-09-09 신설)
+
+| 컬럼 | MySQL 타입 | NULL/기본값 | PK/FK | 유니크/인덱스 | API 노출 | 설명 |
+|---|---|---|---|---|---|---|
+| `id` | `BIGINT` | NOT NULL, AI | PK | — | 비노출 | 구독 식별자 |
+| `user_id` | `BIGINT` | NOT NULL | FK → `user.id` | `ix_push_subscription_user (user_id)` | 비노출 | 구독 소유자 |
+| `endpoint` | `VARCHAR(512)` | NOT NULL | — | `ux_push_subscription_endpoint (endpoint)` | 비노출 | 브라우저 푸시 서비스 URL |
+| `p256dh` | `VARCHAR(255)` | NOT NULL | — | — | 비노출 | 본문 암호화 공개키. 브라우저가 만든 재료이며 제공자 비밀값은 아니지만 응답에 나갈 이유가 없다 |
+| `auth` | `VARCHAR(64)` | NOT NULL | — | — | 비노출 | 본문 암호화 인증 비밀값. `p256dh`와 같은 이유로 비노출이다 |
+| `created_at` | `DATETIME(6)` | NOT NULL | — | — | 비노출 | 구독 등록 시각 |
+
+`endpoint` 유니크가 등록을 멱등하게 만든다. 같은 브라우저가 재구독하면 같은 값이 오므로 그때는 새 행을 만들지 않고 `user_id`만 갱신한다 — 기기를 다른 계정이 쓰면 소유자가 그렇게 바뀐다(`ACC-PUSH-001`). 길이 512는 utf8mb4에서 2048바이트로 MySQL 인덱스 한도 3072 안이며, 애플 엔드포인트는 200자 안쪽이고 FCM이 가장 길다.
+
+### 3.30 `notification_channel_setting` (2026-09-09 신설)
+
+| 컬럼 | MySQL 타입 | NULL/기본값 | PK/FK | 유니크/인덱스 | API 노출 | 설명 |
+|---|---|---|---|---|---|---|
+| `user_id` | `BIGINT` | NOT NULL | PK(복합), FK → `user.id` | — | 본인 | 설정 대상 |
+| `channel` | `VARCHAR(20)` | NOT NULL | PK(복합) | — | 본인 | 허용값: `SMS` 하나뿐이다. `WEB_PUSH` 줄은 만들지 않는다 — 웹 푸시 수신 여부의 유일한 근거는 `push_subscription` 행의 존재다(`ACC-PUSH-003`) |
+| `enabled` | `BOOLEAN` | NOT NULL | — | — | 본인 | 켜짐 여부 |
+| `updated_at` | `DATETIME(6)` | NOT NULL | — | — | 본인 | 갱신 시각 |
+
+**줄이 없으면 꺼짐이다.** 스키마 기본값으로 "켜짐"을 표현하지 않으므로 "문자 기본 꺼짐"이 기본값을 스키마와 코드 두 곳에 적지 않고 성립한다.
+
+### 3.31 `notification_delivery` (2026-09-09 신설)
+
+| 컬럼 | MySQL 타입 | NULL/기본값 | PK/FK | 유니크/인덱스 | API 노출 | 설명 |
+|---|---|---|---|---|---|---|
+| `id` | `BIGINT` | NOT NULL, AI | PK | — | 비노출 | 대기줄 행 식별자 |
+| `user_id` | `BIGINT` | NOT NULL | FK → `user.id` | — | 비노출 | 수신자 |
+| `channel` | `VARCHAR(20)` | NOT NULL | — | — | 비노출 | 발송 채널. `WEB_PUSH`·`SMS` |
+| `notification_id` | `BIGINT` | NULL | 논리 참조(FK 없음) | — | 비노출 | 원본 `notification.id`. 채팅 새 메시지는 원본 행을 만들지 않으므로(§6.3) NULL이며, 줄이 보낼 내용을 직접 들고 있어 발송에 문제가 없다 — `notification.ref_id`(§3.14)와 같은 취급이다 |
+| `title` | `VARCHAR(120)` | NOT NULL | — | — | 비노출 | 제목 |
+| `body` | `VARCHAR(500)` | NOT NULL | — | — | 비노출 | 본문. `notification.body`와 같은 금지 항목이 적용된다(제공자 원문 payload·카드번호·CVC·기관 인증정보·내부 정기결제 식별자 없음) |
+| `path` | `VARCHAR(255)` | NULL | — | — | 비노출 | 클릭 시 열릴 화면 경로 |
+| `dedup_key` | `VARCHAR(100)` | NULL | — | `ux_notification_delivery_dedup (user_id, channel, dedup_key)` | 비노출 | 몰림 합치기 키(`CHAT_ROOM:{roomId}` 등). 거래 알림은 비워 둔다 |
+| `attempt_count` | `INT` | NOT NULL, DEFAULT 0 | — | — | 비노출 | 발송 재시도 횟수 |
+| `next_attempt_at` | `DATETIME(6)` | NOT NULL | — | `ix_notification_delivery_due (abandoned_at, next_attempt_at)` | 비노출 | 다음 시도 예정 시각. 스케줄러가 오래된 것부터 집는다 |
+| `abandoned_at` | `DATETIME(6)` | NULL | — | `ix_notification_delivery_due` | 비노출 | 포기 시각. 5회 실패 후 이 값을 찍고 더 시도하지 않는다 |
+| `created_at` | `DATETIME(6)` | NOT NULL | — | — | 비노출 | 등록 시각 |
+
+**상태 컬럼을 두지 않는다.** 발송 성공·실패 기록을 남기지 않으므로 성공한 줄은 지우고, 남아 있는 줄이 곧 "아직 못 보낸 것"이다. 포기한 것만 `abandoned_at`에 시각을 찍는다. 매물 소프트 삭제를 새 상태값으로 처리하려다 `deleted_at` 컬럼으로 바꾼 전례(루트 `CLAUDE.md`)와 같은 이유다. 성공한 줄을 지우므로 대기줄은 자라지 않는다 — 남는 것은 포기한 줄뿐이고, 그 줄을 지우는 정리 일꾼은 아직 없다.
+
+**`ux_notification_delivery_dedup`은 `dedup_key`가 NULL인 행끼리 충돌하지 않는다.** MySQL이 UNIQUE 인덱스에서 NULL을 서로 다른 값으로 보기 때문이며, 거래 알림이 이 컬럼을 비워 두는 것이 이 성질에 기댄다. 포기 처리 시 `dedup_key`를 비워, 실패한 옛 줄이 새 알림을 막지 않게 한다.
+
+`notification_id`에 FK를 두지 않는다 — 채팅 알림은 원본 행이 없어 NULL이며 논리 참조다(`AP-NOTIFY-001`).
+
 ---
 
 ## 4. 제약과 인덱스
@@ -1027,15 +1077,18 @@ CREATE UNIQUE INDEX ux_review_order ON review (order_id);
 CREATE INDEX ix_listing_recovery ON listing (status, deleted_at, created_at, id);
 CREATE INDEX ix_payment_recovery ON payment (status, unknown_since, updated_at);
 CREATE UNIQUE INDEX ux_user_session_token ON user_session (refresh_token_hash);
+CREATE UNIQUE INDEX ux_push_subscription_endpoint ON push_subscription (endpoint);
+CREATE UNIQUE INDEX ux_notification_delivery_dedup ON notification_delivery (user_id, channel, dedup_key);
 ```
 
-위 목록 중 `ux_user_email`·`ux_chat_room_listing_buyer`·`ux_review_order`·`ux_user_session_token`은 §3.20–§3.26의 새 테이블·컬럼과 함께 들어온 것이며 근거는 각 절이 인용한다. `ix_listing_recovery`에 `deleted_at`이 들어간 이유는 `AVAILABLE` 매물 복구 스캔과 회차 경과 비활성 스케줄러가 둘 다 `status = 'AVAILABLE' AND deleted_at IS NULL`을 함께 읽기 때문이다(§3.6).
+위 목록 중 `ux_user_email`·`ux_chat_room_listing_buyer`·`ux_review_order`·`ux_user_session_token`·`ux_push_subscription_endpoint`·`ux_notification_delivery_dedup`은 §3.20–§3.26, §3.31의 새 테이블·컬럼과 함께 들어온 것이며 근거는 각 절이 인용한다. `ix_listing_recovery`에 `deleted_at`이 들어간 이유는 `AVAILABLE` 매물 복구 스캔과 회차 경과 비활성 스케줄러가 둘 다 `status = 'AVAILABLE' AND deleted_at IS NULL`을 함께 읽기 때문이다(§3.6).
 
 `ix_agent_candidate`의 성능 한계(명시): 후보 선별은 `max_unit_price >= :price` 범위 조건과 `session_id IS NULL OR session_id = :id` 형태의 OR 조건을 `created_at`·`id`보다 **앞선** 컬럼에서 쓴다. 범위·OR 술어 뒤에 오는 컬럼은 인덱스가 정렬 순서를 제공하지 못한다. 그래서 우선순위 정렬은 filesort로 떨어진다. 6주 데모 규모(공연당 에이전트 수백 건)에서는 이 정도로 충분하다. 후보 스캔 건수가 커지면 `(status, performance_id, quantity, created_at, id)`로 정렬 축을 앞당기고 가격·회차는 필터로 미루는 형태를 재검토한다.
 
 ### 4.2 유니크 제약의 해석
 
 - MySQL은 유니크 인덱스에 NULL을 여러 개 허용한다. 따라서 `ux_order_agent`는 non-null 자동구매 에이전트마다 주문 하나를 강제하면서 `agent_id = NULL`인 수동 주문은 여러 개를 허용한다. 자동 결제 생성에는 **같은 에이전트에 두 번째 결제 행을 거부하는 애플리케이션 가드**도 함께 둔다.
+- `ux_notification_delivery_dedup (user_id, channel, dedup_key)`도 같은 성질에 기댄다 — `dedup_key`가 NULL인 행끼리는 충돌하지 않는다. 거래 알림은 이 컬럼을 항상 비워 두므로 회원·채널이 같아도 여러 줄을 허용하고, 몰림 합치기가 필요한 발송(채팅 등)만 `dedup_key`를 채워 이 제약으로 묶인다. 포기 처리 시 `dedup_key`를 비우는 이유도 이 성질 때문이다 — 비우지 않으면 포기한 옛 줄이 새 알림과 유니크 충돌한다(§3.31).
 - `ux_payment_agent`가 에이전트당 결제 하나, `ux_order_listing`이 매물당 주문 하나, `ux_order_payment`가 결제당 주문 하나를 보장한다. 이 세 제약이 이중 승인·이중 판매·중복 주문의 마지막 방어선이다.
 - `ux_payment_provider_idem`과 `ux_payment_provider_order`는 값이 생기면 재사용을 금지한다. `payment_method`·`refund`의 `provider_idempotency_key`도 같은 규칙이다.
 - `payment.idempotency_key`는 **내부 파생 식별자이며 원문 HTTP 헤더 값이 아니다.** 전체 스코프 튜플에서 파생하거나 `idempotency_record.id`를 참조한다(본 ERD는 **FK 제약 없는 논리 참조** 방식을 택한다 — §4.4). 클라이언트가 보낸 원문 키는 오직 `ux_idempotency_scope` 범위 안에서만 유일하다.
