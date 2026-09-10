@@ -85,4 +85,19 @@ describe('PaymentMethodsPage API contract', () => {
     expect(screen.getByRole('status')).toHaveTextContent('해지가 보류됐습니다')
     expect(screen.getByText('해지 보류')).toBeInTheDocument()
   })
+
+  it('tells a failed registration apart from a completed revocation', async () => {
+    const failed: PaymentMethod = { id: 9, issuerCode: 'SHINHAN', maskedNumber: '557042******3412', alias: '등록 시도', status: 'REVOKED', version: 0, revocation: 'NONE' }
+    const revoked: PaymentMethod = { id: 8, issuerCode: 'KB', maskedNumber: '552003******1177', alias: '해지한 카드', status: 'REVOKED', version: 2, revocation: 'COMPLETED' }
+    vi.spyOn(tradeApi, 'paymentMethods').mockResolvedValue({ items: [failed, revoked], nextCursor: null, hasNext: false })
+    render(<PaymentMethodsPage />)
+
+    const failedCard = (await screen.findByText('등록 시도')).closest('li') as HTMLElement
+    expect(within(failedCard).getByText('등록 실패')).toBeInTheDocument()
+    expect(within(failedCard).queryByText('해지 완료')).not.toBeInTheDocument()
+    expect(within(failedCard).getByText(/카드사가 등록을 거절해/)).toBeInTheDocument()
+
+    const revokedCard = screen.getByText('해지한 카드').closest('li') as HTMLElement
+    expect(within(revokedCard).getByText('해지 완료')).toBeInTheDocument()
+  })
 })
