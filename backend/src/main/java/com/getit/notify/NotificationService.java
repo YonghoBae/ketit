@@ -1,8 +1,8 @@
-package com.getit.account;
+package com.getit.notify;
 
-import com.getit.account.dto.NotificationItem;
-import com.getit.account.dto.NotificationListResponse;
-import com.getit.account.dto.NotificationReadResponse;
+import com.getit.notify.dto.NotificationItem;
+import com.getit.notify.dto.NotificationListResponse;
+import com.getit.notify.dto.NotificationReadResponse;
 import com.getit.common.error.ApiException;
 import com.getit.common.error.ErrorCode;
 import com.getit.common.page.Cursor;

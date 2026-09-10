@@ -23,6 +23,10 @@ import org.springframework.context.annotation.Configuration;
  * {@code getit.sms.log-code=true}일 때만 본문을 그대로 로그에 찍는다.
  * <b>로컬 전용 스위치이며 배포 환경에서 켜지 않는다</b> — 켜면 인증코드가 로그로 새고,
  * 그 로그를 읽을 수 있는 사람은 누구의 번호든 인증할 수 있다.
+ *
+ * <p>{@link SmsSender#send}의 계약은 실패를 던지는 것이지만, 이 스텁은 예외로 던질 실패 자체가
+ * 없다 — 제공자를 부르지 않고 그냥 로그만 남기고 끝난다. {@link SolapiSmsSender}가 붙기 전
+ * 환경을 위한 자리표시자이므로 일부러 바꾸지 않는다.
  */
 @Configuration
 public class SmsSenderFallbackConfig {

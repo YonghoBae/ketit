@@ -13,10 +13,9 @@
 ### 1.1 범위 밖 (원본 문서가 만들지 않기로 한 것 + 다른 문서가 정본인 것)
 
 - 소셜 로그인, 비밀번호 재설정 흐름, 이메일 인증, 세션 목록·다중 기기 로그아웃 관리, 2단계 인증. 원본 문서에 근거가 없고 6주 데모의 어떤 기능도 이것을 필요로 하지 않는다.
-- 백그라운드 Web Push. 원본 §9.4가 구현하지 않기로 한 것이다.
 - 결제수단(정기결제 카드) 등록·교체·해지, 그리고 계좌 연결·결제수단 외부 호출의 `financial_operation` 시작 마커와 복구 규칙. `AP-REG-008`이 정본이며 여기서는 재정의하지 않는다. 계좌 연결의 **사용자 측 계약**(누가·몇 개·어떻게 인증·교체·미연결의 효과)은 §5-2가 정의한다.
 - 정산 이체의 실행, 환불(카드 취소)의 실행. `AP-ORDER-004`·`AP-PAY-011`이 정본이며 §5-2는 매물 등록에 인증 계좌를 요구한다는 사실만 지목한다(등록 시점에 이미 걸러지므로 정산 시점의 계좌 부재는 발생하지 않는다).
-- SMS 발송 절차 자체(웹 알림 선저장, 커밋 후 발송, 발신번호 사전 등록, 발송 실패의 무해성). `AP-NOTIFY-001~003`이 정본이며 이 문서는 **발송 대상이 될 수 있는 휴대전화번호의 조건**만 정의한다.
+- 알림 저장·발송 절차 자체(결과 트랜잭션 안 저장, 트랜잭션 밖 스케줄러 발송, SMS 발신번호 사전 등록, 발송 실패의 무해성). `AP-NOTIFY-001~003`이 정본이며 이 문서는 **발송 대상이 될 수 있는 휴대전화번호의 조건**만 정의한다.
 - 판매자 제재의 발생 조건·누적 횟수·기간 산정·판정 절차. `AP-ORDER-006`과 에스크로 주문 요구사항 문서(분쟁)가 정본이며 이 문서는 **제재 상태의 효과 범위와 노출, 그리고 임시 정지 기간이 끝났을 때의 상태 복귀(`ACC-SANCT-006`)**만 정의한다.
 - 제재로 `SUSPENDED_BY_POLICY`가 된 매물의 재활성화와 `AVAILABLE` 복귀 경로의 판매자 상태 가드. `LIST-STATE-006`·`LIST-STATE-007`이 정본이다.
 - HTTP 오류코드 관례(스키마에 없는 필드 400, 스키마에 있는 필드의 잘못된 값 422, 타인 리소스 행위 403, 없는 기능 404). `escrow-order-requirements.md` §1.2가 정본이며 이 문서는 그 관례를 적용만 한다.
@@ -58,6 +57,10 @@
 | ACC-BANK-004 | Linking a new account replaces the previously verified one only at the moment the new one passes verification. |
 | ACC-BANK-005 | A seller must already have a verified linked account before registering a listing; purchase requires no linked account for either buyer or seller. |
 | ACC-NOTIF-001 | A user lists their own notifications newest first and marks them read, where read_at records when that user read it and never gates dispatch. |
+| ACC-PUSH-001 | A push subscription is stored per device, and re-registering the same endpoint updates the owner instead of creating another row. |
+| ACC-PUSH-002 | A subscription the push service reports as gone is deleted, and no further delivery is attempted to it. |
+| ACC-PUSH-003 | Notification channels are switched per channel, and SMS is off until the member turns it on. |
+| ACC-PUSH-004 | A member with no push subscription and SMS off reads notifications only in the in-app list. |
 | ACC-PROF-001 | The user record carries nickname, review_score, seller_status, and sell_suspended_until, defaulting to seller_status ACTIVE, sell_suspended_until NULL, and review_score NULL. |
 | ACC-PROF-002 | Nickname is unique across accounts and only its owner may change it, with an integer version on the update. |
 | ACC-PROF-003 | review_score is derived only from the average of that user's review scores and no endpoint or administrator action writes it directly. |
@@ -147,10 +150,23 @@
 ## 5-3. 알림함 요구사항
 
 - **ACC-NOTIF-001** 회원은 자기 알림을 최신순으로 조회하고 읽음 처리할 수 있으며, `read_at`은 그 회원이 알림을 읽은 시각을 뜻할 뿐 알림의 저장·발송 여부와 무관하다.
-  - 알림의 저장 시점(결과 트랜잭션 안 선저장)과 커밋 후 SMS 발송은 `AP-NOTIFY-001~003`이 정본이다. 이 문서는 저장된 알림을 사용자가 읽는 표면만 정의한다.
+  - 알림의 저장 시점과 발송 경로(웹 푸시·SMS)는 `AP-NOTIFY-001~003`이 정본이다. 이 문서는 저장된 알림을 사용자가 읽는 표면만 정의한다.
   - 목록은 공유 계약의 커서 기반 페이지네이션을 따르며 본인 알림만 조회된다. 타인의 알림 조회는 403이다.
   - 읽음 처리는 `read_at`이 `NULL`인 알림에만 값을 쓰고, 이미 읽은 알림에 다시 요청해도 처음 읽은 시각을 덮어쓰지 않는다. 안 읽은 수는 `read_at IS NULL` 개수다.
   - 알림 삭제와 전체 읽음 취소는 만들지 않는다.
+
+## 5-4. 웹 푸시 구독 요구사항
+
+- **ACC-PUSH-001** 회원의 기기마다 푸시 구독을 하나 저장하며, 같은 `endpoint`로 다시 등록하면 행을 새로 만들지 않고 소유 회원만 갱신한다.
+  - 브라우저는 재구독 시 같은 `endpoint`를 준다. 멱등이 아니면 같은 기기의 행이 쌓여 같은 알림이 여러 번 발송된다.
+- **ACC-PUSH-002** 푸시 서비스가 구독이 없다고 응답하면 그 구독을 삭제하고 더 이상 발송하지 않는다.
+  - 회원이 브라우저를 지우거나 권한을 철회하면 구독이 조용히 죽는다. 남겨 두면 매 발송마다 헛호출을 한다.
+- **ACC-PUSH-003** 알림 수단은 수단별로 켜고 끄며, SMS는 회원이 켜기 전까지 꺼져 있다.
+  - 웹 푸시의 켜짐 여부는 구독의 존재가 말한다. 별도 설정 항목을 두지 않는다 — 두면 설정과 구독이 어긋날 때 어느 쪽이 참인지 정할 수 없다.
+  - 알림 종류별로 수단을 다르게 정하지 않는다.
+- **ACC-PUSH-004** 푸시 구독이 없고 SMS도 꺼져 있는 회원은 웹 알림함으로만 알림을 확인한다.
+  - 웹 푸시는 브라우저 권한을, iOS는 홈 화면 설치를 추가로 요구한다. 회원이 아무 동작도 하지 않은 상태가 정상이며 그 회원에게는 어떤 수단도 발송되지 않는다.
+  - SMS는 `ACC-PUSH-003`에 따라 독립적으로 켤 수 있다 — 이 요구사항은 두 수단이 모두 꺼져 있는 회원에게만 적용되며, SMS만 켠 회원은 SMS로 발송받는다.
 
 ## 6. 프로필·신뢰도 요구사항
 
@@ -264,6 +280,10 @@
 | AC-ACC-BANK-004 | 계좌 A를 인증한 회원 | 계좌 B 연결을 시작해 인증에 실패한 뒤, 다시 시도해 성공 | 실패 시점에는 인증 계좌가 여전히 A이고 그 사이 발생한 정산 이체가 A로 실행됨, 성공 시점에만 인증 계좌가 B로 대체됨 |
 | AC-ACC-BANK-005 | 인증 계좌가 없는 판매자, 인증 계좌를 마친 다른 판매자, 계좌를 아예 연결하지 않은 구매자 | 첫 판매자가 매물 등록을 시도하고, 계좌 인증 후 재시도. 둘째 판매자는 바로 매물을 등록해 판매하고 구매확정까지 발생. 구매자는 계좌 연결 없이 수동구매·가격제안 결제·자동구매를 각각 시도, 이후 판매자 취소로 환불이 발생 | 첫 판매자의 첫 등록 시도는 거부되고, 계좌 인증 후 재시도만 성공. 둘째 판매자의 등록·구매확정은 계좌 미연결을 이유로 한 거부 없이 전부 성공하고 `settlement`는 즉시 실행됨(보류 없음). 구매자 쪽 세 결제 경로 모두 계좌 미연결을 이유로 한 거부 0건. `refund`는 구매자 계좌 연결 여부와 무관하게 카드 취소로 즉시 실행됨(보류 없음) |
 | AC-ACC-NOTIF-001 | 안 읽은 알림 3건을 가진 회원 A와 다른 회원 B | A가 알림 목록을 조회하고 1건을 읽음 처리한 뒤 같은 알림에 다시 읽음 처리를 요청하며, B가 A의 알림 조회를 시도 | 목록은 최신순 3건이고 안 읽은 수 3, 읽음 처리 후 그 행에만 `read_at` 기록되고 안 읽은 수 2, 재요청은 처음 읽은 시각을 덮어쓰지 않음, B의 조회는 403 |
+| AC-ACC-PUSH-001 | 특정 `endpoint`로 이미 등록된 `push_subscription` 1건 | 같은 `endpoint`로 구독을 다시 등록 | `push_subscription` 행이 여전히 1건이고 `user_id`가 마지막 요청자로 갱신됨. 등록 요청 2회에도 행 생성은 1회뿐 |
+| AC-ACC-PUSH-002 | 유효한 `push_subscription` 1건 | 발송 시도에 대해 푸시 서비스가 404 또는 410을 응답 | 그 `push_subscription` 행이 삭제되고, 이후 같은 구독으로의 발송 시도는 0건 |
+| AC-ACC-PUSH-003 | `notification_channel_setting` 행이 없는 회원 | 그 회원에게 알림을 발행 | `notification` 행은 생성되나 SMS 발송 대기 항목은 0건. 회원이 SMS 채널을 켠 뒤 같은 종류의 알림을 다시 발행하면 SMS 발송 대기 항목이 생성됨 |
+| AC-ACC-PUSH-004 | `push_subscription`이 없고 `notification_channel_setting`에 SMS 행도 없는 회원 | 그 회원에게 알림을 발행 | `notification` 행 1건만 남고 웹 푸시·SMS 발송 대기 항목은 0건 |
 | AC-ACC-PROF-001 | 방금 생성된 user | 프로필 조회, 이어서 `seller_status`를 직접 쓰는 엔드포인트를 탐색해 호출 | nickname 존재, review_score NULL, seller_status ACTIVE, sell_suspended_until NULL. `seller_status`를 사용자·관리자가 직접 쓰는 엔드포인트는 존재하지 않으므로 그 호출은 404이고(`escrow-order-requirements.md` §1.2 (d)) 값은 불변. 이 컬럼을 쓰는 경로는 `AP-ORDER-006`의 제재 적용과 `ACC-SANCT-006`의 만료 스케줄러뿐 |
 | AC-ACC-PROF-002 | 닉네임을 가진 회원 A와 다른 닉네임을 가진 회원 B | A가 자신의 닉네임을 변경하고, B의 닉네임과 같은 값으로도 변경 시도하고, C가 A의 닉네임 변경을 시도 | 첫 요청 200과 version 1 증가, 중복 값 요청 409, 타인 요청 403. 낡은 version을 보낸 요청은 409이고 nickname 불변 |
 | AC-ACC-PROF-003 | review_score가 4.0인 판매자 | review_score를 직접 쓰는 엔드포인트를 호출하고, 허위 연석 위반을 확정 | 직접 쓰기 엔드포인트 404, review_score 4.0 불변. 위반 확정 후에도 review_score 4.0 불변이고 seller_violation과 seller_status만 변경 |

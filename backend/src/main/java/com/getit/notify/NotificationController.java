@@ -1,7 +1,7 @@
-package com.getit.account;
+package com.getit.notify;
 
-import com.getit.account.dto.NotificationListResponse;
-import com.getit.account.dto.NotificationReadResponse;
+import com.getit.notify.dto.NotificationListResponse;
+import com.getit.notify.dto.NotificationReadResponse;
 import com.getit.common.error.ApiException;
 import com.getit.common.error.FieldErrorItem;
 import com.getit.common.page.CursorPageRequest;

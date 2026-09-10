@@ -1,7 +1,7 @@
 package com.getit.account;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
@@ -27,8 +27,9 @@ import org.springframework.web.client.RestClient;
 /**
  * 솔라피 발송기. 계약의 정본은 docs/integrations/solapi-sms-contract.md다.
  *
- * <p>네트워크를 타지 않는다 — 나가는 요청의 <b>모양</b>과 <b>실패가 던지지 않는다는 것</b>을
- * 확인한다. 실제 발송은 키가 있는 환경에서만 일어나고 그건 이 테스트의 범위가 아니다.
+ * <p>네트워크를 타지 않는다 — 나가는 요청의 <b>모양</b>과 <b>실패가 던진다는 것</b>을 확인한다.
+ * 실패를 삼킬지는 호출자({@link PhoneVerificationService}·거래 알림 채널)가 정한다. 실제
+ * 발송은 키가 있는 환경에서만 일어나고 그건 이 테스트의 범위가 아니다.
  */
 class SolapiSmsSenderTest {
 
@@ -95,25 +96,27 @@ class SolapiSmsSenderTest {
     }
 
     @Test
-    @DisplayName("제공자가 실패해도 던지지 않는다 — 인증 요청은 이미 커밋됐다 (ACC-PHONE-001)")
-    void providerFailureIsSwallowed() {
+    @DisplayName("제공자 호출이 실패하면 던진다 — 삼킬지는 호출자가 정한다")
+    void providerFailurePropagates() {
         server.expect(requestTo("https://api.solapi.test/messages/v4/send"))
                 .andRespond(withServerError());
 
-        assertThatCode(() -> sender.send("01012345678", "본문")).doesNotThrowAnyException();
+        assertThatThrownBy(() -> sender.send("01012345678", "본문"))
+                .isInstanceOf(RuntimeException.class);
 
         server.verify();
     }
 
     @Test
-    @DisplayName("접수 코드가 2000이 아니어도 던지지 않는다")
-    void rejectedMessageIsSwallowed() {
+    @DisplayName("접수 코드가 2000이 아니면 던진다")
+    void rejectedMessagePropagates() {
         server.expect(requestTo("https://api.solapi.test/messages/v4/send"))
                 .andRespond(withSuccess("""
                         {"statusCode":"3014","statusMessage":"등록되지 않은 발신번호입니다"}
                         """, MediaType.APPLICATION_JSON));
 
-        assertThatCode(() -> sender.send("01012345678", "본문")).doesNotThrowAnyException();
+        assertThatThrownBy(() -> sender.send("01012345678", "본문"))
+                .isInstanceOf(RuntimeException.class);
 
         server.verify();
     }

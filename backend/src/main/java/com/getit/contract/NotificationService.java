@@ -7,12 +7,12 @@ package com.getit.contract;
  * 그 규칙이 까다로워서 한 곳에 모은다.
  *
  * <h2>커밋 경계</h2>
- * <b>웹 알림은 결과 트랜잭션 안에서 저장하고, SMS는 커밋 이후에 보낸다</b>
- * ({@code AP-NOTIFY-002}). 구현체가 {@code afterCommit}으로 SMS를 미루므로 호출자는
- * 그냥 트랜잭션 안에서 부르면 된다.
+ * <b>웹 알림 원본과 발송 대기 항목을 결과 트랜잭션 안에서 저장하고, 발송은 그 트랜잭션 밖에서
+ * 스케줄러가 한다</b>({@code AP-NOTIFY-001}). 호출자는 그냥 자기 트랜잭션 안에서 부르면 되고
+ * 발송을 기다리지 않는다. 롤백된 트랜잭션은 알림도 대기 항목도 남기지 않는다.
  *
- * <p>SMS 발송 결과는 저장하지 않는다. SMS는 보조 알림이고 거래 상태의 원본이 아니며,
- * 실패해도 웹 알림함에 같은 내용이 남는다.
+ * <p>발송 결과는 저장하지 않는다. 웹 푸시와 SMS는 보조 채널이고 거래 상태의 원본이 아니며,
+ * 실패해도 웹 알림함에 같은 내용이 남는다({@code AP-NOTIFY-002}).
  */
 public interface NotificationService {
 
@@ -27,7 +27,8 @@ public interface NotificationService {
      * @param refId  관련 리소스 PK. 주로 {@code order.id} 또는 {@code agent.id}. 없으면 {@code null}
      * @param title  제목
      * @param body   본문
-     * @param path   SMS에 실을 상세 화면 경로(예 {@code /trade/9107}). 없으면 {@code null}
+     * @param path   상세 화면 경로(예 {@code /trade/9107}). SMS 링크와 푸시 클릭 대상에 함께 쓴다.
+     *               없으면 {@code null}
      */
     void notify(Long userId, String type, Long refId, String title, String body, String path);
 }

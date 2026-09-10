@@ -1,7 +1,7 @@
 # 계정·프로필·리뷰·알림 API 명세
 
 > 파생 원본: `docs/superpowers/specs/2026-08-25-getit-design.md` (§7.7, §9.4, §10, §11.3)
-> 요구사항: `docs/requirements/account-requirements.md` (동결된 35개 `ACC-*` ID)
+> 요구사항: `docs/requirements/account-requirements.md` (동결된 35개 `ACC-*` ID + 웹 푸시 stage 1의 `ACC-PUSH-001~004` 4개, 총 39개)
 > ERD: `docs/erd/getit-erd.md` (`user`, `linked_account`, `notification`, `seller_violation`, `point_transaction` 컬럼의 정본)
 > 형식 정본: `docs/api/trade-api.md` §1 (공통 규약). 이 문서는 그 규약을 그대로 따르고 다시 정의하지 않는다.
 > 작성일: 2026-08-27 · 상태: 동결(freeze)
@@ -33,15 +33,21 @@
 - [8. 연결 계좌·포인트 읽기 API와 기존 엔드포인트에 부가되는 ACC 규칙](#8-연결-계좌포인트-읽기-api와-기존-엔드포인트에-부가되는-acc-규칙)
   - [GET /api/linked-accounts](#get-apilinked-accounts)
   - [GET /api/users/me/points](#get-apiusersmepoints)
-- [9. 추가 결정](#9-추가-결정)
-- [10. 요구사항 추적성](#10-요구사항-추적성)
-- [11. 내부 트리거 (엔드포인트 없음)](#11-내부-트리거-엔드포인트-없음)
+- [9. 웹 푸시 구독 API](#9-웹-푸시-구독-api)
+  - [GET /api/push/vapid-public-key](#get-apipushvapid-public-key)
+  - [POST /api/push/subscriptions](#post-apipushsubscriptions)
+  - [DELETE /api/push/subscriptions](#delete-apipushsubscriptions)
+  - [GET /api/users/me/notification-settings](#get-apiusersmenotification-settings)
+  - [PATCH /api/users/me/notification-settings](#patch-apiusersmenotification-settings)
+- [10. 추가 결정](#10-추가-결정)
+- [11. 요구사항 추적성](#11-요구사항-추적성)
+- [12. 내부 트리거 (엔드포인트 없음)](#12-내부-트리거-엔드포인트-없음)
 
 ## 1. 범위와 경계
 
 ### 1.1 이 문서가 정의하는 것
 
-회원가입·로그인·토큰 갱신·로그아웃(`ACC-AUTH-*`), 휴대전화 인증(`ACC-PHONE-*`), 본인 프로필과 공개 프로필(`ACC-PROF-*`), 주문 리뷰(`ACC-REV-*`), 알림함(`ACC-NOTIF-*`), 판매자 제재 상태의 노출과 위반 기록 조회(`ACC-SANCT-*`), 연결 계좌의 **읽기 표면**(`ACC-BANK-*` 중 조회에 해당하는 부분), 그리고 포인트 내역의 **읽기 표면**(`ESCROW-PT-*` 중 조회에 해당하는 부분, 2026-09-01 신설)이다. 이 문서가 정의하는 엔드포인트는 정확히 17개다.
+회원가입·로그인·토큰 갱신·로그아웃(`ACC-AUTH-*`), 휴대전화 인증(`ACC-PHONE-*`), 본인 프로필과 공개 프로필(`ACC-PROF-*`), 주문 리뷰(`ACC-REV-*`), 알림함(`ACC-NOTIF-*`), 판매자 제재 상태의 노출과 위반 기록 조회(`ACC-SANCT-*`), 연결 계좌의 **읽기 표면**(`ACC-BANK-*` 중 조회에 해당하는 부분), 포인트 내역의 **읽기 표면**(`ESCROW-PT-*` 중 조회에 해당하는 부분, 2026-09-01 신설), 웹 푸시 구독의 등록·해지와 VAPID 공개키 조회(`ACC-PUSH-*` 중 이 구독 표면에 해당하는 부분, 2026-09-09 신설), 그리고 알림 수단(SMS) 켜기/끄기(`ACC-PUSH-003`, 2026-09-09 신설)이다. 이 문서가 정의하는 엔드포인트는 정확히 22개다.
 
 ### 1.2 다른 문서가 정본인 것 (여기서 다시 정의하지 않는다)
 
@@ -51,7 +57,7 @@
 | 계좌 연결 생성과 1원 인증 개시 | `docs/api/trade-api.md`의 `POST /api/linked-accounts`가 정본 |
 | 1원 인증코드 검증 | `docs/api/trade-api.md`의 `POST /api/linked-accounts/{linkedAccountId}/verify`가 정본 |
 | 결제수단(정기결제 카드) 등록·목록·교체·해지 | `docs/api/trade-api.md` §2의 네 엔드포인트가 정본 |
-| SMS 발송 절차(웹 알림 선저장, 커밋 후 발송) | `AP-NOTIFY-001~003` |
+| 알림 저장과 발송 경계(결과 트랜잭션 안 저장, 트랜잭션 밖 스케줄러 발송) | `AP-NOTIFY-001~003` |
 | 정산 이체의 실행, 환불(카드 취소)의 실행 | `AP-ORDER-004`·`AP-PAY-011` |
 | 판매자 제재의 발생 조건·기간 산정·판정 | `AP-ORDER-006`과 에스크로 주문 요구사항 문서 |
 | 매물·주문·분쟁 상태 전이 | 자동구매 API 문서 §4·§5와 에스크로 주문 요구사항 문서 |
@@ -59,7 +65,7 @@
 ### 1.3 이 문서에서 갈리는 두 규율
 
 - **소유 불일치는 403이다.** 오류 코드 규율의 정본은 `docs/requirements/escrow-order-requirements.md` §1.2이며, 타인 소유 리소스에 대한 행위는 존재를 은닉하지 않고 403으로 응답한다(`ACC-AUTH-004`, `AC-ACC-NOTIF-001`, `AC-ACC-REV-001`, `AC-ACC-SANCT-005`). 자동구매 API 문서 §1.1이 자기 금융 리소스에 대해 404를 쓰는 것은 그 문서 소관 리소스의 국소 규칙이며, 이 문서의 계정·알림·리뷰·위반 리소스에는 403을 적용한다.
-- **공개 읽기 엔드포인트는 본인 리소스 제한의 대상이 아니다.** `GET /api/users/{userId}`와 `GET /api/users/{userId}/reviews`는 토큰이 없어도 401이 아니고 타인을 조회해도 403이 아니라 200이다(`ACC-AUTH-004`, `ACC-PROF-004`). 나머지 13개 엔드포인트는 모두 `Authorization: Bearer <access-token>`을 요구한다.
+- **공개 읽기 엔드포인트는 본인 리소스 제한의 대상이 아니다.** `GET /api/users/{userId}`와 `GET /api/users/{userId}/reviews`는 토큰이 없어도 401이 아니고 타인을 조회해도 403이 아니라 200이다(`ACC-AUTH-004`, `ACC-PROF-004`). 나머지 15개 엔드포인트는 모두 `Authorization: Bearer <access-token>`을 요구한다.
 
 ### 1.4 전역으로 적용되어 엔드포인트마다 반복하지 않는 두 규칙
 
@@ -832,7 +838,7 @@ SMS 제공자 호출 실패는 이 엔드포인트의 오류가 아니다. 행�
 | `VALIDATION_FAILED` | 422 | `limit > 100` 또는 정수가 아님 |
 | `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
 
-- **요구사항**: ACC-REV-003, ACC-REV-006, ACC-PROF-004 (§9의 추가 결정 D1 참조)
+- **요구사항**: ACC-REV-003, ACC-REV-006, ACC-PROF-004 (§10의 추가 결정 D1 참조)
 
 ---
 
@@ -903,13 +909,13 @@ SMS 제공자 호출 실패는 이 엔드포인트의 오류가 아니다. 행�
 | `VALIDATION_FAILED` | 422 | `limit > 100` 또는 정수가 아님 |
 | `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
 
-- **요구사항**: ACC-SANCT-001, ACC-SANCT-005 (§9의 추가 결정 D2 참조)
+- **요구사항**: ACC-SANCT-001, ACC-SANCT-005 (§10의 추가 결정 D2 참조)
 
 ---
 
 ## 7. 알림함 API
 
-`notification`은 결과 트랜잭션 안에서 저장되고 SMS는 커밋 이후에 발송된다(`AP-NOTIFY-001~003`이 정본). 이 절은 **저장된 알림을 사용자가 읽는 표면만** 정의한다. 알림 삭제와 읽음 취소는 만들지 않으므로 그 경로 호출은 404다(`ACC-NOTIF-001`).
+`notification`과 발송 대기 항목은 결과 트랜잭션 안에서 저장되고, 발송은 트랜잭션 밖 스케줄러가 회원이 켠 채널로 수행한다(`AP-NOTIFY-001~003`이 정본). 이 절은 **저장된 알림을 사용자가 읽는 표면만** 정의한다. 알림 삭제와 읽음 취소는 만들지 않으므로 그 경로 호출은 404다(`ACC-NOTIF-001`).
 
 ### GET /api/notifications
 
@@ -1002,7 +1008,7 @@ SMS 제공자 호출 실패는 이 엔드포인트의 오류가 아니다. 행�
 부수 효과
 
 1. `read_at IS NULL`이면 `read_at = now`를 커밋한다. 그 외에는 DB 쓰기가 없다.
-2. `read_at`은 그 회원이 읽은 시각을 뜻할 뿐이며 **알림의 저장·발송 여부와 무관하다.** 읽음 처리는 SMS 재발송을 유발하지 않고 어떤 외부 호출도 하지 않는다.
+2. `read_at`은 그 회원이 읽은 시각을 뜻할 뿐이며 **알림의 저장·발송 여부와 무관하다.** 읽음 처리는 재발송을 유발하지 않고 어떤 외부 호출도 하지 않는다.
 
 오류
 
@@ -1146,20 +1152,230 @@ SMS 제공자 호출 실패는 이 엔드포인트의 오류가 아니다. 행�
 
 ---
 
-## 9. 추가 결정
+## 9. 웹 푸시 구독·알림 수단 설정 API
 
-요구사항 문서에 엔드포인트로 명시되지 않았으나 이 문서가 정의한 두 가지와 그 근거다.
+`push_subscription`은 기기 하나의 웹 푸시 구독이다(`ACC-PUSH-001`). 웹 푸시 수신 여부의 유일한 근거는 이 테이블에 행이 있는지이며 — `notification_channel_setting`에는 `WEB_PUSH` 줄을 두지 않는다(`ACC-PUSH-003`, `docs/erd/getit-erd.md` §3). 발송 자체(대기줄 적재·전송·`ACC-PUSH-002`의 구독 삭제)는 `AP-NOTIFY-001~003`이 정본이며 이 절이 다시 정의하지 않는다. 이 절은 **브라우저가 구독을 등록·해지하는 표면**과 **회원이 SMS 수신 여부를 켜고 끄는 표면**을 정의한다.
 
-- **D1. `GET /api/users/{userId}/reviews`.** `ACC-REV-003`이 코멘트를 저장하도록 정했지만 그것을 읽는 경로가 요구사항에 없다. 읽는 경로가 없으면 저장된 코멘트가 죽은 데이터가 되고, 구매자는 `reviewScore` 숫자 하나로만 판매자를 판단하게 된다. 공개 프로필과 같은 공개 읽기 경계(`ACC-PROF-004`)에 두고, 주문 식별자와 리뷰어 식별자는 노출하지 않아 공개 범위를 프로필과 동일하게 유지했다.
-- **D2. `GET /api/users/{userId}/violations`.** `ACC-SANCT-005`는 위반 기록이 **본인과 `ADMIN`에게만** 조회된다고 규정하지만, `ACC-PROF-004`는 위반 기록을 **어느 프로필 응답에도 넣지 않는다**고 규정한다. 두 규칙을 동시에 만족시키는 방법은 프로필과 분리된 전용 조회 경로뿐이다. 본인용과 관리자용을 두 경로로 나누지 않고 하나로 둔 것은, 반환 필드가 완전히 같고 접근 판정이 `본인 또는 ADMIN` 한 줄이기 때문이다.
+### GET /api/push/vapid-public-key
 
-이 두 경우를 제외하면 이 문서의 모든 엔드포인트는 §10의 표에서 하나 이상의 `ACC-*` ID에 직접 대응한다.
+VAPID 공개키를 조회한다(추가 결정 D3).
+
+- **목적**: 브라우저가 `PushManager.subscribe()`를 호출하려면 서버의 VAPID 공개키가 필요하다. 구독을 만들기 **전에** 불러야 하므로 인증 없이 연다.
+- **액터**: 없음(비로그인 포함 누구나).
+- **헤더**: 없음. `Authorization`이 실려 와도 검증하지 않는다.
+- **쿼리**: 없다.
+
+응답 `200 OK`
+
+```json
+{
+  "publicKey": "BCE1z9Oi3ZtD-iVeyClm5Inib0p0JyMS3j-8x6zf6-7tB8LGtwkdrgBShUw22_N0eFQwrVJTb40Jx7RqeuUHDGo"
+}
+```
+
+- 키가 설정되지 않은 환경(개발 등)에서는 `"publicKey": ""`이다. 이때 `WebPushChannel`도 등록되지 않으므로 웹 푸시 대기줄이 쌓이지 않는다(`WebPushProperties`).
+- **VAPID 개인키는 이 응답에도, 어떤 응답에도 나가지 않는다.**
+
+상태·`version` 선행조건: 없음(조회).
+
+멱등성: 해당 없음(조회).
+
+부수 효과: 없다.
+
+오류
+
+| `code` | HTTP | 발생 조건 |
+|---|---|---|
+| `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
+
+- **요구사항**: 추가 결정 D3 (근거 `ACC-PUSH-001`)
+
+### POST /api/push/subscriptions
+
+구독을 등록한다.
+
+- **목적**: 브라우저의 `PushSubscription.toJSON()` 값을 저장해 그 기기로 웹 푸시를 보낼 수 있게 한다.
+- **액터**: `USER`·`ADMIN`(본인 자신).
+- **소유 조건**: 없음 — 등록은 항상 호출자 본인 명의로 이루어진다. `userId`를 본문에 받지 않는다.
+- **헤더**: `Authorization` 필수.
+
+요청 본문
+
+```json
+{
+  "endpoint": "https://web.push.apple.com/abc123",
+  "p256dh": "aGVsbG8",
+  "auth": "YXV0aA"
+}
+```
+
+- 세 필드는 브라우저가 주는 이름을 그대로 쓴다 — 프론트에서 이름을 바꿔 담으면 그 매핑이 또 하나의 계약이 된다.
+- `p256dh`·`auth`는 브라우저의 본문 암호화 재료다. **어떤 응답에도 되돌려주지 않는다.**
+
+응답 `204 No Content`
+
+- **같은 `endpoint`로 다시 등록해도 행이 늘지 않는다.** 기존 행의 `user_id`·`p256dh`·`auth`만 갱신된다 — 재구독 시 브라우저가 같은 `endpoint`를 주므로, 멱등이 아니면 같은 기기에 알림이 여러 번 간다(`ACC-PUSH-001`).
+- **다른 사용자가 같은 `endpoint`로 등록하면 소유자가 그 사용자로 바뀐다.** 기기를 다른 계정이 쓰는 상황(공유 브라우저 재로그인 등)이며, 별도의 확인 절차는 없다.
+
+상태·`version` 선행조건: 없음. `push_subscription`은 `version`을 두지 않는다.
+
+멱등성: **등록은 멱등이다** — 같은 `endpoint`로 반복 호출해도 행은 1건이다(`AC-ACC-PUSH-001`).
+
+부수 효과: `push_subscription` 1건 조회 후 갱신 또는 삽입(`endpoint` 유니크). 진짜 원자적 upsert가 아니라 조회-후-쓰기이므로, 같은 기기의 최초 등록 요청 두 개가 동시에 도착하면 드물게 하나가 유니크 제약에 걸려 500이 될 수 있다 — 자기 치유적이며(브라우저가 재시도), 발생 시 재시도로 해소된다. 트랜잭션 밖 호출은 없다.
+
+오류
+
+| `code` | HTTP | 발생 조건 |
+|---|---|---|
+| `MALFORMED_REQUEST` | 400 | 스키마에 없는 필드 포함 |
+| `UNAUTHENTICATED` | 401 | 토큰 없음·만료 |
+| `VALIDATION_FAILED` | 422 | `endpoint`가 절대 https URL이 아니거나 512자 초과, `p256dh`·`auth`가 base64url 문자열이 아님 |
+| `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
+
+- **요구사항**: ACC-PUSH-001
+
+### DELETE /api/push/subscriptions
+
+구독을 해지한다.
+
+- **목적**: 더 이상 그 기기로 웹 푸시를 보내지 않게 한다(회원이 브라우저 알림 권한을 끈 경우 등).
+- **액터**: `USER`·`ADMIN`(본인 자신).
+- **소유 조건**: `push_subscription.user_id = :authUserId`. 타인 소유 구독을 해지하려는 호출은 403이다 — 존재를 숨기는 404로 바꾸지 않는다(`escrow-order-requirements.md` §1.2(c)).
+- **헤더**: `Authorization` 필수.
+- **쿼리**: `endpoint`(필수, 해지할 구독의 endpoint). 그 외 쿼리 파라미터는 400이다.
+
+응답 `204 No Content`
+
+- 이미 없는 `endpoint`를 지정해도 204다 — 이미 해지된 것과 구별할 이유가 없다.
+
+상태·`version` 선행조건: 없음.
+
+멱등성: 자연 멱등 — 같은 `endpoint`로 반복 호출해도 결과는 항상 204다.
+
+부수 효과: 대상 `push_subscription` 행 삭제(있는 경우).
+
+오류
+
+| `code` | HTTP | 발생 조건 |
+|---|---|---|
+| `MALFORMED_REQUEST` | 400 | `endpoint` 외 쿼리 파라미터 포함, 또는 `endpoint` 누락 |
+| `UNAUTHENTICATED` | 401 | 토큰 없음·만료 |
+| `FORBIDDEN` | 403 | 그 `endpoint`가 다른 회원 소유 |
+| `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
+
+- **요구사항**: ACC-PUSH-001
+
+### GET /api/users/me/notification-settings
+
+본인의 알림 수단 설정을 조회한다.
+
+- **목적**: 회원이 SMS 수신 여부를 확인한다.
+- **액터**: `USER`·`ADMIN`(본인 자신).
+- **소유 조건**: 없음 — 토큰의 사용자만 조회한다. 다른 회원의 설정을 받는 경로는 없다.
+- **헤더**: `Authorization` 필수.
+- **쿼리**: 없다.
+
+응답 `200 OK`
+
+```json
+{
+  "sms": false
+}
+```
+
+- **응답에 `webPush` 필드가 없다.** 이 기기가 웹 푸시를 받는지는 브라우저가
+  `pushManager.getSubscription()`으로 스스로 안다 — 서버가 같은 상태를 또 알려주면 둘이
+  어긋날 때 어느 쪽이 참인지 정할 수 없다(`ACC-PUSH-003`).
+- **설정한 적이 없으면 `sms`는 `false`다.** `notification_channel_setting`에 행이 없으면
+  꺼짐이다(`docs/erd/getit-erd.md` §3). **이 조회는 행을 만들지 않는다** — 조회가 쓰기를
+  겸하면 읽기 트랜잭션이라는 가정이 깨지고, 한 번도 설정을 건드리지 않은 회원의 행이
+  의미 없이 쌓인다.
+
+상태·`version` 선행조건: 없음(조회). `notification_channel_setting`은 `version`을 두지 않는다.
+
+멱등성: 해당 없음(조회).
+
+부수 효과: 없다.
+
+오류
+
+| `code` | HTTP | 발생 조건 |
+|---|---|---|
+| `UNAUTHENTICATED` | 401 | 토큰 없음·만료 |
+| `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
+
+- **요구사항**: ACC-PUSH-003 (추가 결정 D4)
+
+### PATCH /api/users/me/notification-settings
+
+본인의 SMS 수신 여부를 켜거나 끈다.
+
+- **목적**: SMS는 기본 꺼짐이며 회원이 명시적으로 켜야 발송 대상이 된다(`ACC-PUSH-003`).
+- **액터**: `USER`·`ADMIN`(본인 자신).
+- **소유 조건**: 없음 — 토큰의 사용자 행만 쓴다.
+- **헤더**: `Authorization` 필수.
+
+요청 본문
+
+```json
+{
+  "sms": true
+}
+```
+
+- `sms`만 바꿀 수 있다. `webPush`나 그 밖의 필드를 실으면 400이다 — 이 API는 웹 푸시 상태를
+  쓰지 않는다.
+
+응답 `200 OK`
+
+```json
+{
+  "sms": true
+}
+```
+
+- **행이 없는 회원이 처음 호출해도** `notification_channel_setting` 행 1건이 생기거나
+  갱신된다. 값이 `false`(끄기)여도 마찬가지로 행을 쓴다 — "행 없음"과 "행 있음·`false`"를
+  구분해 껐다는 사실 자체를 기록하는 편이, 조회 경로에 "행이 없으면 이 값을 쓰라"는 특례를
+  추가하는 것보다 단순하다.
+- **같은 회원에 반복 호출해도 행은 늘지 않는다.** `(user_id, channel)` 복합 기본키가
+  있고, 존재하면 갱신하고 없으면 삽입한다.
+
+상태·`version` 선행조건: 없음.
+
+멱등성: **자연 멱등** — 같은 `sms` 값으로 반복 호출해도 결과는 항상 그 값이고 행은 1건이다.
+
+부수 효과: `notification_channel_setting`의 `(user_id, 'SMS')` 행 1건 조회 후 갱신 또는 삽입.
+
+오류
+
+| `code` | HTTP | 발생 조건 |
+|---|---|---|
+| `MALFORMED_REQUEST` | 400 | 스키마에 없는 필드 포함(`webPush` 등) |
+| `UNAUTHENTICATED` | 401 | 토큰 없음·만료 |
+| `VALIDATION_FAILED` | 422 | `sms` 누락(`null`) |
+| `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
+
+- **요구사항**: ACC-PUSH-003 (추가 결정 D4)
 
 ---
 
-## 10. 요구사항 추적성
+## 10. 추가 결정
 
-### 10.1 엔드포인트 → 요구사항
+요구사항 문서에 엔드포인트로 명시되지 않았으나 이 문서가 정의한 네 가지와 그 근거다.
+
+- **D1. `GET /api/users/{userId}/reviews`.** `ACC-REV-003`이 코멘트를 저장하도록 정했지만 그것을 읽는 경로가 요구사항에 없다. 읽는 경로가 없으면 저장된 코멘트가 죽은 데이터가 되고, 구매자는 `reviewScore` 숫자 하나로만 판매자를 판단하게 된다. 공개 프로필과 같은 공개 읽기 경계(`ACC-PROF-004`)에 두고, 주문 식별자와 리뷰어 식별자는 노출하지 않아 공개 범위를 프로필과 동일하게 유지했다.
+- **D2. `GET /api/users/{userId}/violations`.** `ACC-SANCT-005`는 위반 기록이 **본인과 `ADMIN`에게만** 조회된다고 규정하지만, `ACC-PROF-004`는 위반 기록을 **어느 프로필 응답에도 넣지 않는다**고 규정한다. 두 규칙을 동시에 만족시키는 방법은 프로필과 분리된 전용 조회 경로뿐이다. 본인용과 관리자용을 두 경로로 나누지 않고 하나로 둔 것은, 반환 필드가 완전히 같고 접근 판정이 `본인 또는 ADMIN` 한 줄이기 때문이다.
+- **D3. `GET /api/push/vapid-public-key`.** `ACC-PUSH-001`은 구독 저장 규칙만 정하고 브라우저가 공개키를 어떻게 얻는지는 요구사항에 없다. 그러나 브라우저의 `PushManager.subscribe()`는 그 값 없이는 호출조차 안 된다 — 값을 못 구하면 등록 자체가 불가능하므로, 등록의 전제조건으로 조회 경로를 둔다. 인증을 요구하지 않는 이유는 구독을 만들기 **전에** 필요하기 때문이고(닭이 먼저), 값 자체가 공개 정보이기 때문이다(개인키가 아니다).
+- **D4. `GET`·`PATCH /api/users/me/notification-settings`.** `ACC-PUSH-003`은 "SMS는 회원이 켜기 전까지 꺼져 있다"는 동작을 정하지만 회원이 그 상태를 확인하거나 바꾸는 경로는 요구사항에 없다 — 경로가 없으면 SMS는 영영 꺼진 채로만 남는다. 웹 푸시를 넣지 않은 이유는 `ACC-PUSH-003` 본문과 같다: 웹 푸시의 켜짐 여부는 `push_subscription` 행의 존재가 유일한 근거이고, 이 API가 같은 상태를 또 두면 둘이 어긋날 때 어느 쪽이 참인지 정할 수 없다.
+
+이 네 경우를 제외하면 이 문서의 모든 엔드포인트는 §11의 표에서 하나 이상의 `ACC-*` ID에 직접 대응한다.
+
+---
+
+## 11. 요구사항 추적성
+
+### 11.1 엔드포인트 → 요구사항
 
 | 엔드포인트 | 요구사항 |
 |---|---|
@@ -1180,8 +1396,13 @@ SMS 제공자 호출 실패는 이 엔드포인트의 오류가 아니다. 행�
 | `POST /api/notifications/{notificationId}/read` | ACC-NOTIF-001 |
 | `GET /api/linked-accounts` | ACC-BANK-001, ACC-BANK-004, ACC-BANK-005 |
 | `GET /api/users/me/points` | ESCROW-PT-003, ESCROW-PT-005(`escrow-order-requirements.md` 정본) |
+| `GET /api/push/vapid-public-key` | 추가 결정 D3 (근거 ACC-PUSH-001) |
+| `POST /api/push/subscriptions` | ACC-PUSH-001 |
+| `DELETE /api/push/subscriptions` | ACC-PUSH-001 |
+| `GET /api/users/me/notification-settings` | ACC-PUSH-003 (추가 결정 D4) |
+| `PATCH /api/users/me/notification-settings` | ACC-PUSH-003 (추가 결정 D4) |
 
-### 10.2 요구사항 → 구현 지점 (35개 전수)
+### 11.2 요구사항 → 구현 지점 (39개 전수)
 
 | ID | 구현 지점 |
 |---|---|
@@ -1219,11 +1440,15 @@ SMS 제공자 호출 실패는 이 엔드포인트의 오류가 아니다. 행�
 | ACC-SANCT-003 | §1.5 — 거부 응답 본문에 `sellerStatus`와 `sellSuspendedUntil` 동봉, 상태 변경 0건 |
 | ACC-SANCT-004 | `GET /api/users/me`의 `sellerStatus`·`sellSuspendedUntil`·`reactivationPendingListingCount` |
 | ACC-SANCT-005 | `GET /api/users/{userId}/violations` — `disputeId`·`resolvedBy` 포함, 제3자 403, 공개 프로필 미노출 |
-| ACC-SANCT-006 | §11 내부 트리거 T1 |
+| ACC-SANCT-006 | §12 내부 트리거 T1 |
+| ACC-PUSH-001 | `POST /api/push/subscriptions`(`endpoint` 유니크, 조회 후 갱신 또는 삽입으로 소유자 갱신), `DELETE /api/push/subscriptions`(본인 소유만 삭제, 403 존재 은닉 안 함) |
+| ACC-PUSH-002 | 이 문서의 범위 밖 — 시행 지점은 `WebPushChannel`·`NotificationDeliveryWorker`(발송 실패 응답에 따른 구독 삭제). 엔드포인트 없음 |
+| ACC-PUSH-003 | `GET`·`PATCH /api/users/me/notification-settings`(SMS 조회·변경, 행 없으면 `false`, 조회는 행을 만들지 않음), `docs/erd/getit-erd.md` §3(`notification_channel_setting`에 `WEB_PUSH` 행을 두지 않음) |
+| ACC-PUSH-004 | 이 문서의 범위 밖 — 시행 지점은 `AP-NOTIFY-001~003`(채널별 발송 여부 판정). 엔드포인트 없음 |
 
 ---
 
-## 11. 내부 트리거 (엔드포인트 없음)
+## 12. 내부 트리거 (엔드포인트 없음)
 
 | 트리거 | 주기 | 동작 | 요구사항 |
 |---|---|---|---|
