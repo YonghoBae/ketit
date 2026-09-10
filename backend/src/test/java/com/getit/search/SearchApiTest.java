@@ -54,9 +54,9 @@ class SearchApiTest {
                   (56003,'search-three@example.test','test','검색셋',5.00,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))
                 """).update();
         jdbc.sql("""
-                INSERT INTO performance (id,kopis_id,title,venue_name,starts_on,ends_on,created_at,updated_at)
-                VALUES (56001,'SEARCH56A','단독 콘서트','테스트 공연장','2026-09-01','2026-09-30',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)),
-                  (56002,'SEARCH56B','다른 공연','다른 공연장','2026-09-01','2026-09-30',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))
+                INSERT INTO performance (id,kopis_id,title,genre,venue_name,starts_on,ends_on,created_at,updated_at)
+                VALUES (56001,'SEARCH56A','단독 콘서트','대중음악','테스트 공연장','2026-09-01','2026-09-30',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)),
+                  (56002,'SEARCH56B','다른 공연','뮤지컬','다른 공연장','2026-09-01','2026-09-30',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))
                 """).update();
         // UTC 저장: KST 12일 오후/저녁, 14일 저녁, 13일 오전(UTC 전날), 정오, 18시.
         jdbc.sql("""
@@ -280,7 +280,7 @@ class SearchApiTest {
                     .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
         }
         JsonNode item = read("/api/search/listings").path("items").get(0);
-        assertThat(item.propertyNames()).containsExactlyInAnyOrder("listingId", "type", "performanceId", "performanceTitle",
+        assertThat(item.propertyNames()).containsExactlyInAnyOrder("listingId", "type", "performanceId", "performanceTitle", "genre",
                 "sessionId", "sessionStartsAt", "venueName", "seatType", "seatGrade", "floor", "zone", "rowNo", "quantity",
                 "sellerAttestedAdjacent", "delivery", "unitPrice", "faceValue", "negotiable", "status", "version", "createdAt");
     }
@@ -324,8 +324,8 @@ class SearchApiTest {
         List<String> names = new ArrayList<>();
         search.path("parameters").forEach(p -> names.add(p.path("name").asText()));
         assertThat(names).containsExactlyInAnyOrder("dateFrom", "dateTo", "time", "seatTypes", "seatGrades", "floors", "zones",
-                "maxFrontNumber", "quantity", "adjacentOnly", "keyword", "deliveryMethods", "sort", "cursor", "limit");
-        assertThat(options.path("parameters").size()).isEqualTo(12);
+                "maxFrontNumber", "quantity", "adjacentOnly", "keyword", "deliveryMethods", "genres", "sort", "cursor", "limit");
+        assertThat(options.path("parameters").size()).isEqualTo(13);
         assertThat(search.path("security").isMissingNode() || search.path("security").isEmpty()).isTrue();
     }
 
@@ -343,22 +343,22 @@ class SearchApiTest {
     }
 
     @Test
-    void stableOptionsUseSixQueriesAndStandingUsesFive() throws Exception {
+    void stableOptionsUseSevenQueriesAndStandingUsesSix() throws Exception {
         listing(1, 56002, 30000);
         clearInvocations(jdbc);
         read("/api/search/filter-options");
-        verify(jdbc, times(6)).sql(anyString());
+        verify(jdbc, times(7)).sql(anyString());
         jdbc.sql("""
                 UPDATE listing SET seat_type = 'STANDING', seat_grade = '스탠딩 A', floor = NULL,
                   row_no = NULL, zone = NULL, entry_no = '[8,9]', seat_numbers = NULL, seller_attested_adjacent = FALSE WHERE id = 1
                 """).update();
         clearInvocations(jdbc);
         mvc.perform(get("/api/search/filter-options").param("seatTypes", "STANDING")).andExpect(status().isOk());
-        verify(jdbc, times(5)).sql(anyString());
+        verify(jdbc, times(6)).sql(anyString());
     }
 
     @Test
-    void combinesAllNineFiltersAndCountsMatchFinalResults() throws Exception {
+    void combinesAllTenFiltersAndCountsMatchFinalResults() throws Exception {
         listing(1, 56002, 30000); listing(2, 56002, 40000); listing(3, 56003, 10000);
         jdbc.sql("UPDATE listing SET floor = 2, zone = 'B' WHERE id = 2").update();
         for (String path : List.of("/api/search/listings", "/api/search/filter-options")) {
@@ -366,7 +366,7 @@ class SearchApiTest {
                     .param("time", "EVENING").param("seatTypes", "RESERVED").param("seatGrades", "VIP")
                     .param("floors", "1").param("zones", "A").param("maxFrontNumber", "10")
                     .param("quantity", "2").param("adjacentOnly", "true").param("keyword", "단독")
-                    .param("deliveryMethods", "PIN,ONSITE"))
+                    .param("deliveryMethods", "PIN,ONSITE").param("genres", "대중음악"))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.clearedSelections").isEmpty());
             if (path.endsWith("listings")) result.andExpect(values("/items", "listingId", 1));
             else result.andExpect(jsonPath("$.totalCount").value(1));
@@ -381,7 +381,7 @@ class SearchApiTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.totalCount").value(1))
                 .andExpect(jsonPath("$.clearedSelections", hasSize(2)))
                 .andExpect(jsonPath("$.appliedFilters.dateFrom").isEmpty()).andExpect(jsonPath("$.appliedFilters.dateTo").isEmpty());
-        verify(jdbc, times(12)).sql(anyString());
+        verify(jdbc, times(14)).sql(anyString());
     }
 
     @Test
@@ -392,6 +392,51 @@ class SearchApiTest {
         jdbc.sql("UPDATE listing SET seat_numbers = '[8,null]' WHERE id = 3").update();
         mvc.perform(get("/api/search/listings").param("maxFrontNumber", "10"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
+    }
+
+    /** AC-SRCH-FLT-010: 적재 문자열 완전 일치, 장르 미상 공연의 매물은 어떤 선택에도 걸리지 않는다. */
+    @Test
+    void genreMatchesExactlyAndListingsWithoutGenreNeverMatchASelection() throws Exception {
+        jdbc.sql("""
+                INSERT INTO performance (id,kopis_id,title,genre,venue_name,starts_on,ends_on,created_at,updated_at)
+                VALUES (56003,'SEARCH56C','장르 없는 공연',NULL,'테스트 공연장','2026-09-01','2026-09-30',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))
+                """).update();
+        jdbc.sql("""
+                INSERT INTO performance_session (id,performance_id,starts_at,created_at)
+                VALUES (56007,56003,'2026-09-12 10:00:00',UTC_TIMESTAMP(6))
+                """).update();
+        listing(1, 56002, 30000); listing(2, 56004, 30000); listing(3, 56007, 30000);
+
+        mvc.perform(get("/api/search/listings").param("genres", "대중음악"))
+                .andExpect(status().isOk()).andExpect(values("/items", "listingId", 1))
+                .andExpect(jsonPath("$.items[0].genre").value("대중음악"));
+        mvc.perform(get("/api/search/listings").param("genres", "대중음악,뮤지컬"))
+                .andExpect(status().isOk()).andExpect(values("/items", "listingId", 1, 2));
+        // 장르를 고르지 않은 조회에서만 장르 미상 매물이 나타난다.
+        mvc.perform(get("/api/search/listings"))
+                .andExpect(status().isOk()).andExpect(values("/items", "listingId", 1, 2, 3))
+                .andExpect(jsonPath("$.items[2].genre").isEmpty());
+        // 옵션 집계에는 장르가 있는 값만 담긴다.
+        mvc.perform(get("/api/search/filter-options"))
+                .andExpect(status().isOk()).andExpect(values("/options/genres", "value", "대중음악", "뮤지컬"))
+                .andExpect(jsonPath("$.options.genres[0].count").value(1));
+    }
+
+    /** SRCH-FLT-010: enum이 아니므로 없는 값은 422가 아니라 SRCH-OPT-005의 자동 해제 대상이다. */
+    @Test
+    void unknownGenreIsClearedRatherThanRejected() throws Exception {
+        listing(1, 56002, 30000);
+        for (String path : List.of("/api/search/listings", "/api/search/filter-options")) {
+            mvc.perform(get(path).param("genres", "없는장르")).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.clearedSelections", hasSize(1)))
+                    .andExpect(jsonPath("$.clearedSelections[0].filter").value("genres"))
+                    .andExpect(jsonPath("$.clearedSelections[0].value").value("없는장르"))
+                    .andExpect(jsonPath("$.clearedSelections[0].reason").value("OPTION_DISAPPEARED"));
+        }
+        mvc.perform(get("/api/search/listings").param("genres", "없는장르"))
+                .andExpect(values("/items", "listingId", 1));
+        mvc.perform(get("/api/search/listings").param("genres", "가".repeat(51)))
+                .andExpect(status().isUnprocessableContent());
     }
 
     private void listing(long id, long session, int price) {

@@ -14,7 +14,7 @@ import java.util.Set;
 public final class SearchQuery {
     private static final Set<String> FILTER_KEYS = Set.of("dateFrom", "dateTo", "time",
             "seatTypes", "seatGrades", "floors", "zones", "maxFrontNumber", "quantity",
-            "adjacentOnly", "keyword", "deliveryMethods");
+            "adjacentOnly", "keyword", "deliveryMethods", "genres");
     private static final Set<String> PAGE_KEYS = Set.of("sort", "cursor", "limit");
 
     private SearchQuery() {
@@ -32,9 +32,11 @@ public final class SearchQuery {
         }
         String time = oneOf(values.get("time"), "time", Set.of("MORNING", "AFTERNOON", "EVENING"));
         List<String> types = enums(values.get("seatTypes"), "seatTypes", Set.of("RESERVED", "STANDING"));
-        List<String> grades = strings(values.get("seatGrades"), "seatGrades");
+        List<String> grades = strings(values.get("seatGrades"), "seatGrades", 30);
         List<Integer> floors = csv(values.get("floors")).stream().map(v -> positive(v, "floors")).toList();
-        List<String> zones = strings(values.get("zones"), "zones");
+        List<String> zones = strings(values.get("zones"), "zones", 30);
+        // SRCH-FLT-010: enum이 아니라 performance.genre 적재 문자열이다. 상한은 그 컬럼 길이와 같다.
+        List<String> genres = strings(values.get("genres"), "genres", 50);
         String adjacent = oneOf(values.get("adjacentOnly"), "adjacentOnly", Set.of("true", "false"));
         // 챗봇 대체 경로(SRCH-BOT-018)가 원문 1–200자를 그대로 검색어로 돌려주므로 같은 상한을 쓴다.
         String keyword = values.get("keyword");
@@ -45,7 +47,8 @@ public final class SearchQuery {
         return new SearchFilters(from, to, time, types, grades, floors, zones,
                 positive(values.get("maxFrontNumber"), "maxFrontNumber"),
                 positive(values.get("quantity"), "quantity"), "true".equals(adjacent), keyword,
-                enums(values.get("deliveryMethods"), "deliveryMethods", Set.of("PIN", "ONSITE", "SHIPPING", "OTHER")));
+                enums(values.get("deliveryMethods"), "deliveryMethods", Set.of("PIN", "ONSITE", "SHIPPING", "OTHER")),
+                genres);
     }
 
     public static int limit(String raw) {
@@ -103,9 +106,9 @@ public final class SearchQuery {
         return raw == null || raw.isEmpty() ? List.of() : Arrays.stream(raw.split(",", -1)).distinct().toList();
     }
 
-    private static List<String> strings(String raw, String field) {
+    private static List<String> strings(String raw, String field, int max) {
         List<String> values = csv(raw);
-        if (values.stream().anyMatch(v -> v.isBlank() || v.codePointCount(0, v.length()) > 30)) {
+        if (values.stream().anyMatch(v -> v.isBlank() || v.codePointCount(0, v.length()) > max)) {
             throw invalid(field);
         }
         return values;

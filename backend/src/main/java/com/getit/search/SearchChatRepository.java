@@ -75,6 +75,26 @@ public class SearchChatRepository {
         return query.query(Integer.class).single() > 0;
     }
 
+    /**
+     * 유통 중인 매물이 실제로 걸린 공연의 장르만 돌려준다({@code SRCH-FLT-010}). 검색과 같은 대소문자 구분
+     * 완전 일치이며, {@code performance.genre}가 비어 있는 공연은 어느 장르에도 해당하지 않는다.
+     */
+    Set<String> existingGenres(List<String> genres) {
+        if (genres.isEmpty()) {
+            return Set.of();
+        }
+        return Set.copyOf(jdbc.sql("""
+                        SELECT DISTINCT p.genre FROM listing l
+                        JOIN performance_session s ON s.id = l.session_id
+                        JOIN performance p ON p.id = s.performance_id
+                        WHERE l.status = 'AVAILABLE' AND l.deleted_at IS NULL
+                          AND p.genre COLLATE utf8mb4_0900_bin IN (:genres)
+                        """)
+                .param("genres", genres)
+                .query(String.class)
+                .list());
+    }
+
     /** 유통 중인 매물이 실제로 제시하는 거래방식만 돌려준다. {@code listing.delivery}는 JSON 배열이다. */
     Set<String> existingDeliveryMethods(List<String> methods) {
         Set<String> existing = new java.util.HashSet<>();

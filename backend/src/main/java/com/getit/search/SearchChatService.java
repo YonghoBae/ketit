@@ -64,7 +64,7 @@ public class SearchChatService {
     private SearchChatResponse fallback(SearchChatRequest request, String reason) {
         String keyword = request.query().strip();
         SearchFilters filters = new SearchFilters(null, null, null, List.of(), List.of(), List.of(), List.of(),
-                null, null, false, keyword, List.of());
+                null, null, false, keyword, List.of(), List.of());
         List<Chip> chips = List.of(new Chip("keyword", keyword, "검색어 · " + keyword, "fallback"));
         return new SearchChatResponse(new Interpretation(chips, AppliedFilters.of(filters)), List.of(), List.of(),
                 new Fallback(reason, FALLBACK_NOTICE), search.search(filters, null, request.limit()));
@@ -142,9 +142,20 @@ public class SearchChatService {
             }
         }
 
+        // §5.2 4단계 — 장르. enum이 아니므로(SRCH-FLT-010) 스키마가 거를 수 없고 실재 여부는 여기서만 판정한다.
+        Set<String> loaded = repository.existingGenres(slots.genres());
+        List<String> genres = new ArrayList<>();
+        for (String genre : slots.genres()) {
+            if (loaded.contains(genre)) {
+                genres.add(genre);
+            } else {
+                unresolved.add(new Unresolved("genres", genre, "NOT_FOUND"));
+            }
+        }
+
         SearchFilters filters = new SearchFilters(dateFrom, dateTo, time, slots.seatTypes(),
                 grades, slots.floors(), slots.zones(), slots.maxFrontNumber(), slots.quantity(), slots.adjacentOnly(),
-                keyword, deliveryMethods);
+                keyword, deliveryMethods, genres);
         chips.addAll(chips(filters));
 
         for (String expression : slots.unsupportedExpressions()) {
@@ -199,6 +210,9 @@ public class SearchChatService {
                 default -> "기타";
             }), "slot"));
         }
+        if (!f.genres().isEmpty()) {
+            chips.add(new Chip("genres", f.genres(), join(f.genres(), g -> g), "slot"));
+        }
         return chips;
     }
 
@@ -208,7 +222,7 @@ public class SearchChatService {
 
     /**
      * §5.6 미지원 표현의 사유. 모델은 표현만 돌려주고 사유는 서버가 문자열로 가른다 — 스키마에 사유
-     * 키를 더하면 열다섯 키 고정({@code SRCH-BOT-005})이 깨진다.
+     * 키를 더하면 열여섯 키 고정({@code SRCH-BOT-005})이 깨진다.
      */
     static String classify(String expression) {
         if (OUT_OF_SCOPE.matcher(expression).find()) {

@@ -17,12 +17,13 @@ public record SearchChatResponse(Interpretation interpretation, List<Unsupported
     /** 실제로 검색에 적용된 조건 전체. 그대로 {@code GET /api/search/listings}에 실을 수 있다. */
     public record AppliedFilters(LocalDate dateFrom, LocalDate dateTo, String time, List<String> seatTypes,
             List<String> seatGrades, List<Integer> floors, List<String> zones, Integer maxFrontNumber,
-            Integer quantity, boolean adjacentOnly, String keyword, List<String> deliveryMethods, String sort) {
+            Integer quantity, boolean adjacentOnly, String keyword, List<String> deliveryMethods,
+            List<String> genres, String sort) {
 
         static AppliedFilters of(SearchFilters f) {
             return new AppliedFilters(f.dateFrom(), f.dateTo(), f.time(), f.seatTypes(), f.seatGrades(), f.floors(),
                     f.zones(), f.maxFrontNumber(), f.quantity(), f.adjacentOnly(), f.keyword(), f.deliveryMethods(),
-                    "PRICE_ASC");
+                    f.genres(), "PRICE_ASC");
         }
     }
 
