@@ -3,6 +3,8 @@ package com.getit.account;
 import com.getit.common.jpa.BaseCreatedAtEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -12,12 +14,15 @@ import java.time.Instant;
 /**
  * 휴대전화 인증 시도 1건. 스키마 정본은 docs/erd/getit-erd.md §3.20이다.
  *
- * <p><b>코드 원문은 저장하지 않는다</b> — 해시만 둔다({@code ACC-PHONE-002}). 6자리라 엔트로피가
- * 낮으므로 시도 횟수 제한(5회)이 실질적인 보호 장치이고, 그래서 {@code attempt_count}는
- * 실패해도 반드시 커밋되어야 한다({@link PhoneVerificationService} 참고).
+ * <h2>코드 원문을 저장한다</h2>
  *
- * <p>{@code consumed_at}이 채워지는 경로는 셋이다 — 검증 성공, 5회 실패로 폐기, 같은 사용자가
- * 새 코드를 요청해 교체. 어느 쪽이든 그 행으로는 더 이상 검증할 수 없다.
+ * <p>MO 방식에서 증명하는 것은 "코드를 안다"가 아니라 <b>"그 번호에서 발신했다"</b>이다.
+ * 코드는 화면에 그대로 표시되고 QR에 담기므로 비밀이 아니며, 제공자 조회 API에
+ * {@code text}로 넘겨야 하므로 해시로는 아무것도 할 수 없다. 같은 이유로 시도 횟수 제한이
+ * 없다 — 사용자가 코드를 제출하는 단계 자체가 없어 추측할 대상이 존재하지 않는다.
+ *
+ * <p>{@code consumed_at}이 채워지는 경로는 넷이다 — 번호 교체 완료, 가입 완료, 비밀번호
+ * 재설정 완료, 그리고 같은 번호·같은 목적으로 새 발급을 요청해 이전 건이 밀려나는 경우.
  */
 @Entity
 @Table(name = "phone_verification")
@@ -27,21 +32,32 @@ public class PhoneVerification extends BaseCreatedAtEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "user_id", nullable = false)
+    /** {@code CHANGE}에서만 채운다. 가입과 비밀번호 찾기는 로그인 전이라 회원을 모른다. */
+    @Column(name = "user_id")
     private Long userId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "purpose", nullable = false, length = 20)
+    private VerificationPurpose purpose;
 
     @Column(name = "phone_number", nullable = false, length = 20)
     private String phoneNumber;
 
-    @Column(name = "code_hash", nullable = false, length = 100)
-    private String codeHash;
+    /** 사용자가 문자로 보낼 본문 전체. 접두사를 포함한다(예: {@code "GETIT 482913"}). */
+    @Column(name = "code", nullable = false, length = 30)
+    private String code;
 
-    /** 발급 후 3분({@code ACC-PHONE-002}). */
+    /** 발급 후 5분. */
     @Column(name = "expires_at", nullable = false)
     private Instant expiresAt;
 
-    @Column(name = "attempt_count", nullable = false)
-    private int attemptCount;
+    /** 소유 확인이 성립한 시각. NULL이면 아직 문자가 도착하지 않았다. */
+    @Column(name = "verified_at")
+    private Instant verifiedAt;
+
+    /** 제공자 조회 횟수. 호출 예산을 서버가 지킨다. */
+    @Column(name = "check_count", nullable = false)
+    private int checkCount;
 
     @Column(name = "consumed_at")
     private Instant consumedAt;
@@ -49,23 +65,43 @@ public class PhoneVerification extends BaseCreatedAtEntity {
     protected PhoneVerification() {
     }
 
-    private PhoneVerification(Long userId, String phoneNumber, String codeHash, Instant expiresAt) {
+    private PhoneVerification(
+            Long userId, VerificationPurpose purpose, String phoneNumber, String code,
+            Instant expiresAt) {
         this.userId = userId;
+        this.purpose = purpose;
         this.phoneNumber = phoneNumber;
-        this.codeHash = codeHash;
+        this.code = code;
         this.expiresAt = expiresAt;
     }
 
     public static PhoneVerification issue(
-            Long userId, String phoneNumber, String codeHash, Instant expiresAt) {
-        return new PhoneVerification(userId, phoneNumber, codeHash, expiresAt);
+            Long userId, VerificationPurpose purpose, String phoneNumber, String code,
+            Instant expiresAt) {
+        return new PhoneVerification(userId, purpose, phoneNumber, code, expiresAt);
     }
 
-    /** 소진한다. 성공·폐기·교체가 모두 이 한 값을 쓴다. */
+    /** 소유 확인 성립. 이미 성립한 건에 다시 부르면 처음 시각을 유지한다. */
+    public void markVerified(Instant at) {
+        if (verifiedAt == null) {
+            verifiedAt = at;
+        }
+    }
+
+    /** 소진한다. 네 경로가 모두 이 한 값을 쓴다. */
     public void consume(Instant at) {
         if (consumedAt == null) {
             consumedAt = at;
         }
+    }
+
+    /** 조회 1회를 센다. 증가한 뒤의 값을 돌려준다. */
+    public int recordCheck() {
+        return ++checkCount;
+    }
+
+    public boolean isVerified() {
+        return verifiedAt != null;
     }
 
     public boolean isConsumed() {
@@ -76,11 +112,6 @@ public class PhoneVerification extends BaseCreatedAtEntity {
         return !expiresAt.isAfter(at);
     }
 
-    /** 남은 시도 횟수. 0이면 정답을 넣어도 통과하지 않는다. */
-    public int remainingAttempts() {
-        return Math.max(0, PhoneVerificationService.MAX_ATTEMPTS - attemptCount);
-    }
-
     public Long getId() {
         return id;
     }
@@ -89,20 +120,27 @@ public class PhoneVerification extends BaseCreatedAtEntity {
         return userId;
     }
 
+    public VerificationPurpose getPurpose() {
+        return purpose;
+    }
+
     public String getPhoneNumber() {
         return phoneNumber;
     }
 
-    /** 비노출. 대조는 이 패키지 안에서만 한다. */
-    String codeHash() {
-        return codeHash;
+    public String getCode() {
+        return code;
     }
 
     public Instant getExpiresAt() {
         return expiresAt;
     }
 
-    public int getAttemptCount() {
-        return attemptCount;
+    public Instant getVerifiedAt() {
+        return verifiedAt;
+    }
+
+    public int getCheckCount() {
+        return checkCount;
     }
 }

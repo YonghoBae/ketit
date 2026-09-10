@@ -57,7 +57,7 @@
 | `dispute_evidence` | 분쟁 증빙 파일 메타데이터 | 구매자 | **공유 경계.** 파일은 앱 서버 로컬 디스크, DB에는 경로·원본명·MIME·크기만 남는다 |
 | `seller_violation` | 확정된 허위 연석 위반 이력 | 관리자 판정 트랜잭션 | 누적 횟수(`sequence_no`)가 `user.seller_status` 제재 단계를 결정한다 |
 | `idempotency_record` | HTTP 멱등키 범위와 재생용 원 응답 | API 필터 | 금융 변경 API의 재요청을 원 응답 재생 또는 409로 확정한다 |
-| `phone_verification` | 휴대전화 인증 코드 해시·만료·시도 횟수 | 계정 서비스 | `account-api.md` §1.7이 선언. 자동구매는 `user.phone_number`의 인증 여부만 소비한다 |
+| `phone_verification` | 휴대전화 인증 코드 원문·목적·만료·조회 횟수 | 계정 서비스 | `account-api.md` §1.7이 선언. 자동구매는 `user.phone_number`의 인증 여부만 소비한다 |
 | `user_session` | 리프레시 토큰 해시·만료·폐기 시각 | 계정 서비스 | `account-api.md` §1.7이 선언. 자동구매 흐름은 이 테이블을 읽지 않는다 |
 | `performance_sync_run` | KOPIS 주간 적재 실행 1회의 통계와 실패 목록 | 적재 배치 | `performance-catalog-api.md` §1.3이 선언. 자동구매 경로에서 읽지 않는다 |
 | `chat_room` | 매물 × 구매자 하나의 대화방 | 구매자·판매자 | 공유 계약 §3이 선언. 주문 생성 트랜잭션이 방을 만들면서 `order_id`를 함께 채우며, `price_offer`와는 아무 연결이 없다(2026-09-01 개정) |
@@ -404,10 +404,12 @@ erDiagram
   PHONE_VERIFICATION {
     bigint id PK
     bigint user_id FK
+    varchar purpose
     varchar phone_number
-    varchar code_hash
+    varchar code
     datetime expires_at
-    int attempt_count
+    datetime verified_at
+    int check_count
     datetime consumed_at
     datetime created_at
   }
@@ -868,15 +870,23 @@ erDiagram
 | 컬럼 | MySQL 타입 | NULL/기본값 | PK/FK | 유니크/인덱스 | API 노출 | 설명 |
 |---|---|---|---|---|---|---|
 | `id` | `BIGINT` | NOT NULL, AI | PK | — | 본인 | 인증 시도 식별자 |
-| `user_id` | `BIGINT` | NOT NULL | FK → `user.id` | `ix_phone_verification_user (user_id, created_at)` | 본인 | 인증을 요청한 회원 |
-| `phone_number` | `VARCHAR(20)` | NOT NULL | — | — | 본인 | 인증 대상 번호 |
-| `code_hash` | `VARCHAR(100)` | NOT NULL | — | — | 비노출 | 6자리 코드의 해시. **코드 원문은 저장하지 않는다** |
-| `expires_at` | `DATETIME(6)` | NOT NULL | — | — | 본인 | 발급 후 3분 |
-| `attempt_count` | `INT` | NOT NULL, DEFAULT 0 | — | — | 본인 | 실패 시도 횟수. 5회에 도달하면 폐기한다 |
-| `consumed_at` | `DATETIME(6)` | NULL | — | — | 본인 | 검증 성공으로 소진된 시각. 미소진은 NULL |
-| `created_at` | `DATETIME(6)` | NOT NULL | — | `ix_phone_verification_user` | 비노출 | 발급 시각 |
+| `user_id` | `BIGINT` | NULL | FK → `user.id` | `ix_phone_verification_user (user_id, created_at)` | 본인 | 인증을 요청한 회원. **`purpose = CHANGE`에서만 채운다** — 가입과 비밀번호 찾기는 로그인 전 경로라 회원이 특정되지 않는다(`ACC-PHONE-005`) |
+| `purpose` | `VARCHAR(20)` | NOT NULL | — | — | 비노출 | 허용값: `SIGNUP`, `CHANGE`, `PASSWORD_RESET`. 회원 귀속 여부와 소진 주체를 결정한다(`ACC-PHONE-005`) |
+| `phone_number` | `VARCHAR(20)` | NOT NULL | — | `ix_phone_verification_phone (phone_number, created_at)` | 본인 | 인증 대상 번호. `010`으로 시작하는 11자리 숫자다 |
+| `code` | `VARCHAR(30)` | NOT NULL | — | — | 본인 | 회원이 문자로 보낼 본문 전체. 접두사 + 6자리 숫자(예: `GETIT 482913`) |
+| `expires_at` | `DATETIME(6)` | NOT NULL | — | — | 본인 | 발급 후 5분 |
+| `verified_at` | `DATETIME(6)` | NULL | — | — | 본인 | 소유 확인이 성립한 시각. NULL이면 아직 문자가 도착하지 않았다. 소진 기한(확인 후 10분)의 기준이다 |
+| `check_count` | `INT` | NOT NULL, DEFAULT 0 | — | — | 비노출 | 제공자 조회 횟수와 실패한 코드 대조 시도를 같은 칸으로 센다. 10회에 도달하면 더 조회하지 않는다(`ACC-PHONE-002`) |
+| `consumed_at` | `DATETIME(6)` | NULL | — | — | 본인 | 소진된 시각. 미소진은 NULL |
+| `created_at` | `DATETIME(6)` | NOT NULL | — | `ix_phone_verification_user`, `ix_phone_verification_phone` | 비노출 | 발급 시각 |
 
-근거는 `account-api.md` §1.7이며 규범 문장은 `ACC-PHONE-002`(6자리·3분 만료·5회 실패 후 폐기)다. 수정 대상이 아니므로 `version`과 `updated_at`을 두지 않는다.
+근거는 `account-api.md` §1.7·§3이며 규범 문장은 `ACC-PHONE-001`(발신 조회로 성립)·`ACC-PHONE-002`(접두사 + 6자리·5분 만료·두 상한)·`ACC-PHONE-005`(목적별 소진)다. 제공자 계약은 `docs/integrations/octomo-contract.md`다.
+
+**`code`는 원문으로 저장한다.** 예전 스키마의 `code_hash`를 지운 것은 규칙을 완화해서가 아니라 방향이 반대가 되었기 때문이다. 확인은 코드를 제공자 조회 요청의 본문으로 그대로 넘겨 대조하므로 해시로는 요청을 만들 수조차 없고, 코드는 어차피 발급 응답으로 내려가 화면에 표시되고 QR에 담긴다. 같은 이유로 `attempt_count`도 지웠다 — 회원이 코드를 제출하는 단계가 없어 실패 시도라는 개념이 존재하지 않는다(`ACC-PHONE-002`).
+
+`user_id`가 NULL 가능해지면서 `ix_phone_verification_user`만으로는 발급 상한을 셀 수 없어 `ix_phone_verification_phone`을 더했다. 로그인 전 경로의 조회 기준이 회원이 아니라 번호이기 때문이다.
+
+`consumed_at`이 채워지는 경로는 넷이다 — 번호 교체 완료, 가입 완료, 비밀번호 재설정 완료, 그리고 같은 번호·같은 목적으로 새로 발급해 이전 건이 밀려나는 경우. 수정 대상 컬럼이 있어도 낙관적 잠금 경합은 없고(가입은 배타 행 잠금으로 읽는다) `version`과 `updated_at`은 두지 않는다.
 
 ### 3.21 `performance_sync_run` (공연 카탈로그 영역)
 
@@ -964,7 +974,7 @@ erDiagram
 | `revoked_at` | `DATETIME(6)` | NULL | — | `ix_user_session_user` | 비노출 | 회전(재사용 방지) 또는 로그아웃으로 폐기된 시각. 미폐기는 NULL |
 | `created_at` | `DATETIME(6)` | NOT NULL | — | — | 비노출 | 발급 시각 |
 
-근거는 `account-api.md` §1.7이며 규범 문장은 `ACC-AUTH-006`(회전)·`ACC-AUTH-007`(로그아웃 폐기)이다. 토큰 원문·해시는 어떤 API 응답에도 실리지 않는다(`phone_verification.code_hash`와 같은 비노출 원칙). 수정 대상 컬럼이 `revoked_at` 하나뿐이고 낙관적 잠금 경합이 없으므로 `version`을 두지 않는다.
+근거는 `account-api.md` §1.7이며 규범 문장은 `ACC-AUTH-006`(회전)·`ACC-AUTH-007`(로그아웃 폐기)이다. 토큰 원문·해시는 어떤 API 응답에도 실리지 않는다(`user.password_hash`와 같은 비노출 원칙. `phone_verification.code`는 이 원칙의 예외이며 그 이유는 §3.20에 있다). 수정 대상 컬럼이 `revoked_at` 하나뿐이고 낙관적 잠금 경합이 없으므로 `version`을 두지 않는다.
 
 ### 3.27 `point_transaction` (2026-09-01 신설)
 
@@ -1122,7 +1132,8 @@ CREATE UNIQUE INDEX ux_notification_delivery_dedup ON notification_delivery (use
 | `ux_linked_account_user_no` | `linked_account (user_id, account_no)` | 같은 계좌 중복 연결 방지 |
 | `ix_idempotency_created` | `idempotency_record (created_at)` | 보관 기간 경과분 정리 |
 | `ix_user_session_user` | `user_session (user_id, revoked_at)` | ACC-AUTH-006·ACC-AUTH-007 로그인·로그아웃 시 그 사용자의 유효 세션 조회 |
-| `ix_phone_verification_user` | `phone_verification (user_id, created_at)` | ACC-PHONE-002 최근 발급 코드 조회 |
+| `ix_phone_verification_user` | `phone_verification (user_id, created_at)` | ACC-PHONE-005 `CHANGE` 목적 인증 건의 회원별 조회 |
+| `ix_phone_verification_phone` | `phone_verification (phone_number, created_at)` | ACC-PHONE-002 번호 기준 발급 상한 계산(로그인 전이라 회원을 모른다) |
 | `ix_sync_run_started` | `performance_sync_run (started_at)` | PERF-BATCH-006 적재 이력 최신순 조회 |
 | `ix_chat_room_buyer` | `chat_room (buyer_id, updated_at)` | OFFER-CHAT-001 구매자 방 목록 |
 | `ix_point_transaction_user` | `point_transaction (user_id, created_at)` | ESCROW-PT-003·005의 포인트 내역 조회, `user.point_balance` 재계산 검증 |

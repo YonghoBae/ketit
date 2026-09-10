@@ -117,18 +117,24 @@ getit:
     # 알림은 체감 지연이 곧 품질이라 다른 주기보다 촘촘하다(설계 §5.2).
     notification-delivery-interval: PT5S
 
+  # OCTOMO MO 문자 인증. 사용자가 대표번호로 문자를 보내고 서버가 조회해 번호 소유를 확인한다.
+  # api-key만 환경 변수로 주입한다 — 비어 있으면 OctomoClient 빈이 만들어지지 않고
+  # 인증 경로가 503을 낸다(대체 구현을 두지 않는다. 인증에서 조용히 통과시키면 안 된다).
+  # 계약은 docs/integrations/octomo-contract.md다.
+  octomo:
+    api-key: ${GETIT_OCTOMO_API_KEY:}
+    base-url: https://api.octoverse.kr/octomo/v1/public
+    # 조회 창(분, 1~60). 코드 TTL 5분보다 넉넉해야 경계에서 문자를 놓치지 않는다.
+    within-minutes: 10
+
   # 솔라피 SMS(getit.sms.solapi.*)는 여기에 기본값을 두지 않는다. 빈 문자열이라도 값이
   # 있으면 @ConditionalOnProperty가 "설정됨"으로 보고 발송기를 만들려다 기동이 깨진다.
   # 환경 변수 GETIT_SMS_SOLAPI_API_KEY·GETIT_SMS_SOLAPI_API_SECRET·GETIT_SMS_SOLAPI_SENDER를
-  # 주입하면 스프링이 그대로 바인딩하고, 없으면 로깅 대체 발송기가 남는다. 이름은 prefix에서
-  # 나오므로 SMS 토막을 빼면 조용히 대체 발송기가 남는다(SolapiEnvVarNameTest가 고정한다).
-  # 필요한 변수 목록의 정본은 backend/.env.example이다.
+  # 주입하면 스프링이 그대로 바인딩하고, 없으면 로깅 대체 발송기가 남는다(SolapiEnvVarNameTest가
+  # 고정한다). 필요한 변수 목록의 정본은 backend/.env.example이다.
+  #
+  # 솔라피는 이제 알림 발송에만 쓴다. 휴대전화 인증은 getit.octomo.*로 옮겼다.
   # 계약은 docs/integrations/solapi-sms-contract.md다.
-  sms:
-    # 인증코드를 로그로 볼 수 있게 하는 로컬 전용 스위치(SmsSenderFallbackConfig).
-    # 솔라피 키가 없는 환경에서 휴대전화 인증을 눌러보려면 켠다.
-    # 배포 환경에서 켜지 않는다 — 로그를 읽는 사람이 누구의 번호든 인증할 수 있게 된다.
-    log-code: ${GETIT_SMS_LOG_CODE:false}
 
   # 웹 푸시 VAPID(getit.push.vapid.*)도 여기에 기본값을 두지 않는다 — 솔라피와 같은 이유다.
   # 빈 문자열이라도 값이 있으면 BouncyCastle이 빈 공개키를 파싱하려다 기동이 깨진다

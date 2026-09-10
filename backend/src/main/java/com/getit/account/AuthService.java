@@ -6,6 +6,8 @@ import com.getit.account.dto.MyProfileResponse;
 import com.getit.account.dto.RefreshTokenRequest;
 import com.getit.account.dto.SignupRequest;
 import com.getit.account.dto.TokenResponse;
+import com.getit.common.error.ApiException;
+import com.getit.common.error.ErrorCode;
 import com.getit.common.security.JwtProperties;
 import com.getit.common.security.JwtTokenService;
 import com.getit.common.security.Role;
@@ -13,6 +15,7 @@ import com.getit.common.time.Kst;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.Optional;
@@ -27,7 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
  * {@code ACC-AUTH-001~007}이다.
  *
  * <p>이 클래스가 만드는 상태는 두 가지뿐이다 — {@code user} 1건(가입)과 {@code user_session}
- * 1건(로그인·갱신). 토큰의 발급·해석은 {@link JwtTokenService}가 이미 하며 여기서는
+ * 1건(로그인·갱신). 가입은 그 밖에 자기가 쓴 {@code phone_verification} 1건을 소진한다. 토큰의 발급·해석은 {@link JwtTokenService}가 이미 하며 여기서는
  * <b>저장과 폐기</b>만 한다.
  *
  * <p>외부 호출이 없어 {@code Idempotency-Key}도 {@code financial_operation} 마커도 없다.
@@ -35,8 +38,12 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class AuthService {
 
+    /** 인증 티켓의 수명. 소유 확인 뒤 이 시간 안에 가입을 끝내야 한다. */
+    static final Duration TICKET_TTL = Duration.ofMinutes(10);
+
     private final UserRepository userRepository;
     private final UserSessionRepository sessionRepository;
+    private final PhoneVerificationRepository verificationRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenService tokenService;
     private final JwtProperties jwtProperties;
@@ -57,11 +64,13 @@ public class AuthService {
     public AuthService(
             UserRepository userRepository,
             UserSessionRepository sessionRepository,
+            PhoneVerificationRepository verificationRepository,
             PasswordEncoder passwordEncoder,
             JwtTokenService tokenService,
             JwtProperties jwtProperties) {
         this.userRepository = userRepository;
         this.sessionRepository = sessionRepository;
+        this.verificationRepository = verificationRepository;
         this.passwordEncoder = passwordEncoder;
         this.tokenService = tokenService;
         this.jwtProperties = jwtProperties;
@@ -72,33 +81,81 @@ public class AuthService {
      * 가입. 이메일·닉네임이 이미 쓰이고 있으면 409이고 {@code user}를 만들지 않는다
      * ({@code ACC-AUTH-001}).
      *
+     * <p>소유 확인을 마친 {@code SIGNUP} 목적의 인증 건이 있어야 한다. 그 번호를 회원에
+     * 기록하고 건을 소진하므로 같은 티켓으로 두 번 가입할 수 없다.
+     *
      * <p>액세스 토큰을 여기서 발급하지 않는다 — 가입 직후 클라이언트가
      * {@code POST /api/auth/login}을 부른다. 토큰 발급 경로를 하나로 두어 만료 계산과 실패
      * 처리를 한 곳에 모은다(account-api.md §2 signup).
      */
     @Transactional
     public MyProfileResponse signUp(SignupRequest request) {
+        Instant now = Kst.now();
+        PhoneVerification ticket = requireVerifiedSignupTicket(
+                request.phoneVerificationId(), request.code(), now);
+
         if (userRepository.existsByEmail(request.email())) {
             throw AuthErrors.emailDuplicate();
         }
         if (userRepository.existsByNickname(request.nickname())) {
             throw AuthErrors.nicknameDuplicate();
         }
+        if (userRepository.existsByPhoneNumberAndPhoneVerifiedAtIsNotNull(ticket.getPhoneNumber())) {
+            throw PhoneErrors.phoneNumberTaken();
+        }
+
         User user = User.signUp(
                 request.email(), passwordEncoder.encode(request.password()), request.nickname());
+        user.verifyPhone(ticket.getPhoneNumber(), now);
         try {
-            // 위 두 검사와 INSERT 사이에 다른 요청이 같은 값을 넣을 수 있다. 유니크 제약이
+            // 위 검사들과 INSERT 사이에 다른 요청이 같은 값을 넣을 수 있다. 유니크 제약이
             // 최종 판정자이므로 위반을 409로 되돌린다 — 500으로 나가면 계약이 아니다.
-            userRepository.saveAndFlush(user);
-        } catch (DataIntegrityViolationException e) {
             // 어느 제약이 깨졌는지는 예외에서 읽는다. 플러시가 실패한 영속성 컨텍스트로
             // 다시 조회하면 동작이 규정되지 않았고(JPA 3.2 §3.2.4), 그 조회마저 터지면
             // 계약상 409여야 하는 응답이 500으로 나간다.
+            userRepository.saveAndFlush(user);
+        } catch (DataIntegrityViolationException e) {
             throw isNicknameConflict(e)
                     ? AuthErrors.nicknameDuplicate()
                     : AuthErrors.emailDuplicate();
         }
+        ticket.consume(now);
         return MyProfileResponse.ofNewUser(user);
+    }
+
+    /**
+     * 가입에 쓸 수 있는 인증 건인가.
+     *
+     * <p>목적이 다른 건은 <b>404</b>다. 403이 아닌 것은 소유자 개념이 없기 때문이고, 409가
+     * 아닌 것은 가입 화면에서 도달할 수 없는 id이기 때문이다 — 그 회원에게 그런 티켓은 없다.
+     *
+     * <p><b>코드를 가장 먼저 대조한다.</b> id는 순차 BIGINT라 남의 익은 티켓을 훑어 찾을 수
+     * 있고, 그걸로 가입하면 피해자의 번호가 공격자 계정에 인증된 채 박힌다 — 피해자는 그
+     * 번호로 영영 가입하지 못한다. 발급 응답을 받은 사람만 아는 값은 코드뿐이므로 코드가
+     * 티켓의 소유 증표다. 불일치는 403이며 티켓 상태를 아무것도 흘리지 않는다.
+     */
+    private PhoneVerification requireVerifiedSignupTicket(
+            Long verificationId, String code, Instant now) {
+        // 배타 잠금으로 읽는다 — 같은 id로 동시에 들어온 두 가입이 모두 소진 전 상태를
+        // 보면 같은 번호가 두 계정에 인증된 채로 남는다(PhoneVerificationRepository 참고).
+        PhoneVerification ticket = verificationRepository.findByIdForUpdate(verificationId)
+                .orElseThrow(PhoneErrors::verificationNotFound);
+        if (!ticket.getCode().equals(code)) {
+            throw ApiException.of(ErrorCode.FORBIDDEN);
+        }
+        if (ticket.getPurpose() != VerificationPurpose.SIGNUP) {
+            throw PhoneErrors.verificationNotFound();
+        }
+        if (ticket.isConsumed()) {
+            throw PhoneErrors.codeDiscarded();
+        }
+        if (!ticket.isVerified()) {
+            throw PhoneErrors.notVerified();
+        }
+        if (!ticket.getVerifiedAt().plus(TICKET_TTL).isAfter(now)) {
+            throw PhoneErrors.codeExpired();
+        }
+        return ticket;
     }
 
     /**

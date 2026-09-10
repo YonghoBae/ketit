@@ -1,7 +1,7 @@
 # 계정·프로필·리뷰·알림 API 명세
 
 > 파생 원본: `docs/superpowers/specs/2026-08-25-getit-design.md` (§7.7, §9.4, §10, §11.3)
-> 요구사항: `docs/requirements/account-requirements.md` (동결된 35개 `ACC-*` ID + 웹 푸시 stage 1의 `ACC-PUSH-001~004` 4개, 총 39개)
+> 요구사항: `docs/requirements/account-requirements.md` (동결된 35개 `ACC-*` ID + 웹 푸시 stage 1의 `ACC-PUSH-001~004` 4개 + MO 문자 인증의 `ACC-PHONE-005` 1개, 총 40개)
 > ERD: `docs/erd/getit-erd.md` (`user`, `linked_account`, `notification`, `seller_violation`, `point_transaction` 컬럼의 정본)
 > 형식 정본: `docs/api/trade-api.md` §1 (공통 규약). 이 문서는 그 규약을 그대로 따르고 다시 정의하지 않는다.
 > 작성일: 2026-08-27 · 상태: 동결(freeze)
@@ -16,7 +16,7 @@
   - [POST /api/auth/logout](#post-apiauthlogout)
 - [3. 휴대전화 인증 API](#3-휴대전화-인증-api)
   - [POST /api/phone-verifications](#post-apiphone-verifications)
-  - [POST /api/phone-verifications/{phoneVerificationId}/verify](#post-apiphone-verificationsphoneverificationidverify)
+  - [POST /api/phone-verifications/{phoneVerificationId}/check](#post-apiphone-verificationsphoneverificationidcheck)
 - [4. 프로필 API](#4-프로필-api)
   - [GET /api/users/me](#get-apiusersme)
   - [PATCH /api/users/me](#patch-apiusersme)
@@ -47,7 +47,7 @@
 
 ### 1.1 이 문서가 정의하는 것
 
-회원가입·로그인·토큰 갱신·로그아웃(`ACC-AUTH-*`), 휴대전화 인증(`ACC-PHONE-*`), 본인 프로필과 공개 프로필(`ACC-PROF-*`), 주문 리뷰(`ACC-REV-*`), 알림함(`ACC-NOTIF-*`), 판매자 제재 상태의 노출과 위반 기록 조회(`ACC-SANCT-*`), 연결 계좌의 **읽기 표면**(`ACC-BANK-*` 중 조회에 해당하는 부분), 포인트 내역의 **읽기 표면**(`ESCROW-PT-*` 중 조회에 해당하는 부분, 2026-09-01 신설), 웹 푸시 구독의 등록·해지와 VAPID 공개키 조회(`ACC-PUSH-*` 중 이 구독 표면에 해당하는 부분, 2026-09-09 신설), 그리고 알림 수단(SMS) 켜기/끄기(`ACC-PUSH-003`, 2026-09-09 신설)이다. 이 문서가 정의하는 엔드포인트는 정확히 22개다.
+회원가입·로그인·토큰 갱신·로그아웃(`ACC-AUTH-*`), 휴대전화 인증(`ACC-PHONE-*`), 본인 프로필과 공개 프로필(`ACC-PROF-*`), 주문 리뷰(`ACC-REV-*`), 알림함(`ACC-NOTIF-*`), 판매자 제재 상태의 노출과 위반 기록 조회(`ACC-SANCT-*`), 연결 계좌의 **읽기 표면**(`ACC-BANK-*` 중 조회에 해당하는 부분), 포인트 내역의 **읽기 표면**(`ESCROW-PT-*` 중 조회에 해당하는 부분, 2026-09-01 신설), 웹 푸시 구독의 등록·해지와 VAPID 공개키 조회(`ACC-PUSH-*` 중 이 구독 표면에 해당하는 부분, 2026-09-09 신설), 그리고 알림 수단(SMS) 켜기/끄기(`ACC-PUSH-003`, 2026-09-09 신설)이다. 이 문서가 정의하는 엔드포인트는 정확히 22개다. 휴대전화 인증의 제공자 계약은 `docs/integrations/octomo-contract.md`가 정본이며 여기서 다시 정의하지 않는다.
 
 ### 1.2 다른 문서가 정본인 것 (여기서 다시 정의하지 않는다)
 
@@ -119,7 +119,7 @@
 | `user.encore_vibe_score` | `INT NOT NULL DEFAULT 50` | `ACC-VIBE-001`(등급 표시용 0~100 점수, baseline 50에서 리뷰 점수별 고정 가감치로 증분). `review_score`와 별개 컬럼이라 원본 §7.7의 "리뷰 평균 직접 차감 금지"와 무관하다 |
 | `user.role` | `VARCHAR(20) NOT NULL DEFAULT 'USER'`, 비노출 | `ACC-AUTH-004`. 로그인·갱신 응답이 `role`을 싣는데 ERD §3.1에 그 값을 둘 자리가 없었다. 컬럼이 없으면 로그인이 항상 `USER`를 반환해 `/api/admin/**` 경로에 아무도 도달할 수 없다. `ADMIN`은 이 컬럼을 직접 쓰는 초기 데이터로만 부여하며 승격 엔드포인트는 만들지 않는다 |
 | `user.version` | `INT NOT NULL DEFAULT 0` | `ACC-PROF-002`(닉네임 변경은 정수 `version` 동반). ERD §3.1은 `seller_status`만 보고 `version`을 두지 않았으나, 닉네임이 사용자 변경 대상이 되면서 필요해졌다. `seller_status`·`sell_suspended_until`을 바꾸는 경로(제재 판정, 만료 스케줄러)는 이 토큰을 요구하지 않으며 증가시키지도 않는다 |
-| `phone_verification` (신규 테이블) | `id`, `user_id`, `phone_number`, `code_hash`, `expires_at`, `attempt_count INT NOT NULL DEFAULT 0`, `consumed_at?`, `created_at`, 인덱스 `ix_phone_verification_user (user_id, created_at)` | `ACC-PHONE-002`(6자리·3분 만료·5회 실패 후 폐기)를 성립시키려면 코드·만료·시도 횟수를 영속해야 한다. 코드 원문은 저장하지 않고 해시만 둔다. 수정 대상이 아니므로 `version`과 `updated_at`을 두지 않는다 |
+| `phone_verification` (테이블) | `id`, `user_id?`, `purpose`, `phone_number`, `code`, `expires_at`, `verified_at?`, `check_count INT NOT NULL DEFAULT 0`, `consumed_at?`, `created_at`, 인덱스 `ix_phone_verification_user (user_id, created_at)`·`ix_phone_verification_phone (phone_number, created_at)` | `ACC-PHONE-002`(접두사 + 6자리·5분 만료·두 상한)·`ACC-PHONE-005`(목적별 소진)를 성립시키려면 코드 원문·목적·확인 시각·조회 횟수를 영속해야 한다. **코드는 해시가 아니라 원문으로 둔다** — 확인이 제공자 조회 요청의 본문으로 코드를 그대로 넘긴다. 컬럼의 정본은 `docs/erd/getit-erd.md` §3.20 |
 | `user_session` (신규 테이블) | `id`, `user_id`, `refresh_token_hash`, `expires_at`, `revoked_at?`, `created_at`, 유니크 `ux_user_session_token (refresh_token_hash)`, 인덱스 `ix_user_session_user (user_id, revoked_at)` | `ACC-AUTH-006`(회전형 리프레시 토큰)·`ACC-AUTH-007`(로그아웃 폐기)를 성립시키려면 세션의 존재·만료·폐기 여부를 영속해야 한다. 토큰 원문은 저장하지 않고 해시만 둔다. 수정 대상 컬럼이 `revoked_at` 하나뿐이라 `version`을 두지 않는다 |
 | `review` (신규 테이블) | `id`, `order_id`, `reviewer_id`, `seller_id`, `score`, `comment?`, `created_at`. `ux_review_order (order_id)` | 공유 계약 §3이 이름과 컬럼을 고정한 테이블이다. 수정·삭제가 없으므로 `version`과 `updated_at`을 두지 않는다(`ACC-REV-004`) |
 
@@ -129,7 +129,7 @@
 
 ### POST /api/auth/signup
 
-이메일·비밀번호·닉네임으로 회원 1건을 만든다.
+이메일·비밀번호·닉네임과 **소유 확인을 마친 휴대전화 인증 건**으로 회원 1건을 만든다.
 
 - **목적**: 계정 생성.
 - **액터**: 비로그인 방문자. 인증 불필요.
@@ -143,7 +143,9 @@
 {
   "email": "buyer01@example.com",
   "password": "getit-demo-2026",
-  "nickname": "김구매"
+  "nickname": "김구매",
+  "phoneVerificationId": 88,
+  "code": "GETIT 482913"
 }
 ```
 
@@ -152,6 +154,8 @@
 | `email` | Y | 이메일 형식, 최대 120자. 위반 시 422 `VALIDATION_FAILED` |
 | `password` | Y | 8–72자. **저장·응답·알림·로그 어디에도 원문을 남기지 않는다**(`ACC-AUTH-002`) |
 | `nickname` | Y | 1–30자. 위반 시 422 `VALIDATION_FAILED` |
+| `phoneVerificationId` | Y | §3에서 발급받아 소유 확인을 마친 `purpose = SIGNUP` 인증 건의 `id`. 누락은 422 `VALIDATION_FAILED` |
+| `code` | Y | 그 인증 건의 발급 응답에 실려 있던 `code` 원문(접두사 포함). **인증 건의 소유 증표다** — id는 순차 정수라 그것만으로는 소유를 증명하지 못한다. 불일치는 403 `FORBIDDEN`(`ACC-PHONE-002`). 누락은 422 `VALIDATION_FAILED` |
 
 응답 `201 Created` — §1.6의 본인 표현
 
@@ -160,8 +164,8 @@
   "id": 501,
   "nickname": "김구매",
   "email": "buyer01@example.com",
-  "phoneNumber": null,
-  "phoneVerified": false,
+  "phoneNumber": "01012345678",
+  "phoneVerified": true,
   "reviewScore": null,
   "encoreVibeScore": 50,
   "sellerStatus": "ACTIVE",
@@ -175,28 +179,46 @@
 
 액세스 토큰은 이 응답에 담지 않는다. 가입 직후 클라이언트는 `POST /api/auth/login`을 호출한다. 토큰 발급 경로를 하나로 두어 만료 계산과 실패 처리를 한 곳에 모은다.
 
-상태·`version` 선행조건: 없음.
+상태·`version` 선행조건
 
-멱등성: 해당 없음. 같은 이메일·닉네임의 재요청은 409이며 `user`를 만들지 않는다.
+`phoneVerificationId`가 가리키는 인증 건은 아래 조건을 **적힌 순서대로** 만족해야 한다(`ACC-AUTH-001`, `ACC-PHONE-002`, `ACC-PHONE-005`). 순서가 계약의 일부다 — 코드 대조가 가장 앞이라 코드를 모르는 호출자는 그 뒤의 어떤 상태도 알아내지 못한다.
+
+- `code`가 그 인증 건의 코드와 **정확히 같아야 한다.** 다르면 403 `FORBIDDEN`이고 인증 건은 소진되지 않으며 그 밖의 어떤 상태도 응답에서 구별되지 않는다(`ACC-PHONE-002`).
+- `purpose = 'SIGNUP'`이어야 한다. 다른 목적의 건은 404 `PHONE_VERIFICATION_NOT_FOUND`다 — 소유자 개념이 없으니 403이 아니고, 가입 화면에서 도달할 수 없는 id이니 409도 아니다.
+- `verified_at IS NOT NULL`이어야 한다. 아직 문자가 확인되지 않았으면 409 `PHONE_NOT_VERIFIED`다.
+- `consumed_at IS NULL`이어야 한다. 이미 가입에 쓰였거나 새 발급으로 밀려난 건은 409 `PHONE_CODE_DISCARDED`다.
+- `verified_at + 10분 > now`여야 한다. 지났으면 409 `PHONE_CODE_EXPIRED`이고 새 인증부터 다시 한다. **만료 기준이 `expires_at`이 아니라 `verified_at`이다** — 발급 후 5분은 문자를 보내기까지의 시간이고, 이 10분은 확인을 마치고 가입 화면을 채우는 시간이다.
+
+인증 건은 **배타 행 잠금으로 읽는다.** 같은 `phoneVerificationId`로 동시에 들어온 두 가입이 평범한 조회로는 둘 다 미소진 상태를 보고 통과해, 같은 번호가 서로 다른 두 계정에 인증된 채로 남는다(`ACC-PHONE-003` 위반). `user`에 번호 유니크 제약이 없어 아무도 중재하지 않는다.
+
+멱등성: 해당 없음. 같은 이메일·닉네임의 재요청은 409이며 `user`를 만들지 않는다. **같은 인증 건의 재요청도 409 `PHONE_CODE_DISCARDED`다** — 첫 가입이 그 건을 소진했다.
 
 부수 효과
 
-1. `user` 1건을 `seller_status = 'ACTIVE'`, `sell_suspended_until = NULL`, `review_score = NULL`, `phone_number = NULL`, `phone_verified_at = NULL`, `version = 0`으로 커밋한다(`ACC-AUTH-001`, `ACC-PROF-001`).
+1. `user` 1건을 `seller_status = 'ACTIVE'`, `sell_suspended_until = NULL`, `review_score = NULL`, `version = 0`으로 커밋하고, `phone_number`에 인증 건의 번호를, `phone_verified_at`에 가입 시각을 함께 기록한다(`ACC-AUTH-001`, `ACC-PHONE-003`, `ACC-PROF-001`).
 2. `password_hash`에 솔트를 포함한 단방향 해시만 기록한다(`ACC-AUTH-002`).
-3. 알림·SMS·외부 호출이 없다. 휴대전화 인증, 계좌 연결, 결제수단 등록을 요구하지 않는다.
+3. 같은 트랜잭션에서 그 `phone_verification` 행을 소진한다(`consumed_at = now`, `ACC-PHONE-005`).
+4. 알림·SMS·외부 호출이 없다. 제공자 조회는 §3의 확인 요청에서 이미 끝났다. 계좌 연결과 결제수단 등록은 여전히 요구하지 않는다.
 
 오류
 
 | `code` | HTTP | 발생 조건 |
 |---|---|---|
 | `MALFORMED_REQUEST` | 400 | 본문 파싱 실패, 스키마에 없는 필드 |
+| `FORBIDDEN` | 403 | `code`가 그 인증 건의 코드와 다름. 남의 티켓을 내민 것이다 |
+| `PHONE_VERIFICATION_NOT_FOUND` | 404 | 그런 인증 건이 없거나 `purpose`가 `SIGNUP`이 아님 |
 | `EMAIL_DUPLICATE` | 409 | 이미 사용 중인 이메일(`ux_user_email`) |
 | `NICKNAME_DUPLICATE` | 409 | 이미 사용 중인 닉네임(`ux_user_nickname`) |
-| `VALIDATION_FAILED` | 422 | 이메일 형식·비밀번호 길이·닉네임 길이 위반. `user` 미생성 |
-| `RATE_LIMITED` | 429 | 가입 시도 제한 초과 |
+| `PHONE_NOT_VERIFIED` | 409 | 아직 소유 확인이 성립하지 않은 인증 건 |
+| `PHONE_CODE_DISCARDED` | 409 | 이미 소진된 인증 건(가입 완료 또는 새 발급으로 밀려남) |
+| `PHONE_CODE_EXPIRED` | 409 | 소유 확인 후 10분 경과 |
+| `PHONE_NUMBER_TAKEN` | 409 | 가입 직전에 다른 계정이 같은 번호를 인증함 |
+| `VALIDATION_FAILED` | 422 | 이메일 형식·비밀번호 길이·닉네임 길이 위반, `phoneVerificationId`·`code` 누락. `user` 미생성 |
 | `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
 
-- **요구사항**: ACC-AUTH-001, ACC-AUTH-002, ACC-PROF-001
+**비밀번호 재설정 엔드포인트는 없다.** 그 경로가 없다는 것이 `ACC-AUTH-002`의 결과이고, 호출하면 404다.
+
+- **요구사항**: ACC-AUTH-001, ACC-AUTH-002, ACC-PHONE-002, ACC-PHONE-003, ACC-PHONE-005, ACC-PROF-001
 
 ### POST /api/auth/login
 
@@ -357,133 +379,163 @@
 
 ## 3. 휴대전화 인증 API
 
-SMS 보조 알림은 `phone_verified_at`이 기록된 번호로만 발송한다(`ACC-PHONE-004`). 인증된 번호가 없는 회원에게도 `notification` 행은 항상 저장되며 SMS 발송 API만 호출하지 않는다. 발송 절차 자체는 `AP-NOTIFY-001~003`이 정본이다.
+**서버가 문자를 보내지 않는다.** 회원이 발급받은 코드를 대표번호 `1666-3538`로 **직접 발신**하고, 서버는 회원이 "인증 확인"을 누른 시점에 제공자를 한 번 조회해 그 발신 사실을 확인한다(MO 방식, `ACC-PHONE-001`). 증명하는 것은 "코드를 안다"가 아니라 **"그 번호에서 발신했다"**이며, 그래서 코드는 비밀이 아니고 발급 응답에 그대로 실린다. 제공자 계약과 오류 매핑의 정본은 `docs/integrations/octomo-contract.md`다.
+
+인증 건은 발급 시점에 `SIGNUP` · `CHANGE` · `PASSWORD_RESET` 중 하나의 목적을 갖는다(`ACC-PHONE-005`). **`CHANGE`만 로그인한 회원의 것이고 나머지 둘은 로그인 전 경로다.** `PASSWORD_RESET` 목적으로 발급과 확인은 할 수 있으나 **그 건을 소진하는 엔드포인트는 아직 없다** — 비밀번호 재설정 경로는 이 문서에 존재하지 않고 호출하면 404다.
+
+SMS 보조 알림은 `phone_verified_at`이 기록된 번호로만 발송한다(`ACC-PHONE-004`). 인증된 번호가 없는 회원에게도 `notification` 행은 항상 저장되며 SMS 발송 API만 호출하지 않는다. 발송 절차 자체는 `AP-NOTIFY-001~003`이 정본이고, 그 발송은 솔라피가 담당한다(인증과 다른 제공자다).
 
 ### POST /api/phone-verifications
 
-휴대전화번호를 제출해 6자리 인증코드 발송을 요청한다.
+회원이 문자로 보낼 인증 코드를 발급한다.
 
-- **목적**: 인증코드 발급과 SMS 발송.
-- **액터**: `USER`(본인).
-- **소유 조건**: 생성되는 `phone_verification.user_id`는 인증 사용자로 고정한다. 다른 사용자를 지정하는 파라미터는 없다.
-- **헤더**: `Authorization` 필수.
-- **`version`**: 없음(`phone_verification`은 사용자가 상태를 바꾸는 리소스가 아니다).
+- **목적**: 코드 발급. 외부 발송은 없다.
+- **액터**: 비로그인 방문자(`SIGNUP`·`PASSWORD_RESET`) 또는 `USER`(본인, `CHANGE`).
+- **소유 조건**: `purpose = CHANGE`일 때만 `phone_verification.user_id`를 인증 사용자로 고정한다. 다른 사용자를 지정하는 파라미터는 없다. 나머지 두 목적은 `user_id`가 NULL이다.
+- **헤더**: `purpose = CHANGE`일 때만 `Authorization` 필수. 그 외에는 토큰을 요구하지 않는다 — 가입과 비밀번호 찾기는 로그인 전에 부르는 경로다.
+- **`version`**: 없음(`phone_verification`은 사용자가 낙관적 잠금으로 다투는 리소스가 아니다).
 
 요청
 
 ```json
-{ "phoneNumber": "01012345678" }
+{ "phoneNumber": "01012345678", "purpose": "SIGNUP", "channel": "MOBILE" }
 ```
 
 | 필드 | 필수 | 검증 |
 |---|---|---|
-| `phoneNumber` | Y | 숫자 10–11자. 위반 시 422 `VALIDATION_FAILED` |
+| `phoneNumber` | Y | **`010`으로 시작하는 11자리 숫자.** 위반 시 422 `VALIDATION_FAILED`. 제공자가 그 형식만 받으므로 서버에서 먼저 거른다 |
+| `purpose` | Y | `SIGNUP` \| `CHANGE` \| `PASSWORD_RESET`. 누락은 422 `VALIDATION_FAILED`이고, **목록에 없는 문자열은 400 `MALFORMED_REQUEST`다** — 역직렬화가 먼저 실패해 검증까지 가지 않는다 |
+| `channel` | N | `MOBILE`(기본) \| `PC`. **`PC`일 때만 QR을 발급한다** — QR도 제공자 호출 예산을 쓴다. 목록에 없는 문자열은 `purpose`와 같은 이유로 400 `MALFORMED_REQUEST`다 |
 
 응답 `201 Created`
 
 ```json
 {
   "id": 88,
-  "phoneNumber": "01012345678",
-  "expiresAt": "2026-08-27T18:03:00+09:00",
-  "remainingAttempts": 5
+  "code": "GETIT 482913",
+  "sendTo": "1666-3538",
+  "smsUri": "sms:1666-3538?body=GETIT%20482913",
+  "qrCode": null,
+  "expiresAt": "2026-09-10T18:05:00+09:00"
 }
 ```
 
-**인증코드는 응답·알림·로그 어디에도 넣지 않는다.** 코드는 SMS 본문으로만 전달되며 DB에는 해시만 남는다.
+| 필드 | 내용 |
+|---|---|
+| `code` | 회원이 문자로 보내야 하는 **본문 전체.** 접두사 + 6자리 숫자이며 제공자가 완전 일치로 대조한다 |
+| `sendTo` | 문자를 보낼 대표번호 |
+| `smsUri` | 모바일에서 누르면 본문이 채워진 문자 앱이 열린다. 공백은 `+`가 아니라 `%20`이다 |
+| `qrCode` | `data:image/png;base64,...`. **`channel = PC`일 때만 채우고 그 외에는 `null`이다** |
+
+**코드가 응답 본문에 있다.** 회원이 그 값을 문자로 보내야 하므로 화면에 표시해야 하고, MO 방식에서 코드는 비밀이 아니다(`ACC-PHONE-002`).
 
 상태·`version` 선행조건
 
-- 이미 다른 계정이 인증을 마친 번호이면 409 `PHONE_NUMBER_TAKEN`이고 **어떤 상태도 바꾸지 않는다**(`ACC-PHONE-003`).
-- 본인이 이미 인증한 번호와 같은 번호를 다시 제출하는 것은 허용한다. 새 코드가 발급되고 검증에 성공할 때까지 기존 `phone_verified_at`은 그대로다.
-- 같은 사용자의 이전 미검증 `phone_verification` 행은 이 요청으로 즉시 폐기(`consumed_at = now`)되어 더 이상 검증에 쓸 수 없다. 유효한 코드는 항상 최대 1개다.
+- `SIGNUP`·`CHANGE`에서 **이미 다른 계정이 인증을 마친 번호**이면 409 `PHONE_NUMBER_TAKEN`이고 어떤 상태도 바꾸지 않는다(`ACC-PHONE-003`). 가입 화면에서 "이미 가입된 번호"를 알리는 것은 정상적인 안내다.
+- `PASSWORD_RESET`은 그 검사를 **하지 않는다.** 여기서 409를 내면 그 번호로 가입한 계정이 있는지가 로그인 전 화면에서 드러난다. 계정 존재 여부는 소유를 증명한 뒤에야 알려 준다(`ACC-PHONE-005`).
+- `CHANGE`에서 본인이 이미 인증한 번호와 같은 번호를 다시 제출하는 것은 허용한다. 확인이 성립할 때까지 기존 `phone_verified_at`은 그대로다.
+- 같은 번호·같은 목적의 이전 미소진 행은 이 요청으로 즉시 폐기(`consumed_at = now`)되어 더 이상 확인에 쓸 수 없다. 살아 있는 건은 목적당 항상 최대 1개다.
+- 같은 번호로 **3분에 3건**을 넘겨 발급하면 429 `RATE_LIMITED`다. 로그인 전 경로라 회원이 아니라 번호로 센다(`ACC-PHONE-002`).
 
-멱등성: 해당 없음. 같은 번호로 다시 요청하면 새 코드가 발급되고 이전 코드는 폐기된다.
+멱등성: 해당 없음. 같은 번호·같은 목적으로 다시 요청하면 새 코드가 발급되고 이전 코드는 폐기된다.
 
 부수 효과와 순서
 
-1. 트랜잭션 안에서 이전 미검증 행을 폐기하고 `phone_verification`을 `code_hash`, `expires_at = now + 3분`, `attempt_count = 0`으로 커밋한다(`ACC-PHONE-002`).
-2. **커밋 이후, DB 트랜잭션 밖에서** SMS 제공자를 1회 호출한다(`ACC-PHONE-001`). 발송 실패는 인증을 성립시키지 않으며 회원은 같은 번호로 다시 요청할 수 있다.
-3. `user.phone_number`와 `phone_verified_at`은 이 시점에 바뀌지 않는다.
+1. 트랜잭션 안에서 이전 미소진 행을 폐기하고 `phone_verification`을 `purpose`, `code`(원문), `expires_at = now + 5분`, `verified_at = NULL`, `check_count = 0`으로 커밋한다(`ACC-PHONE-002`).
+2. `channel = PC`일 때만, **커밋 이후 트랜잭션 밖에서** 제공자 QR API를 1회 호출한다. 모바일은 `smsUri`를 서버가 문자열로 조립하므로 외부 호출이 0회다.
+3. `user.phone_number`와 `phone_verified_at`은 이 시점에 바뀌지 않는다. **어떤 목적이든 SMS를 보내지 않는다.**
 
 오류
 
 | `code` | HTTP | 발생 조건 |
 |---|---|---|
-| `MALFORMED_REQUEST` | 400 | 본문 파싱 실패, 스키마에 없는 필드 |
-| `UNAUTHENTICATED` | 401 | 토큰 없음·만료 |
-| `PHONE_NUMBER_TAKEN` | 409 | 다른 계정이 이미 인증한 번호 |
-| `VALIDATION_FAILED` | 422 | `phoneNumber` 형식 위반 |
-| `RATE_LIMITED` | 429 | 발송 요청 제한 초과(SMS 비용 남용 차단) |
-| `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
+| `MALFORMED_REQUEST` | 400 | 본문 파싱 실패, 스키마에 없는 필드, `purpose`·`channel`에 목록에 없는 문자열 |
+| `UNAUTHENTICATED` | 401 | `purpose = CHANGE`인데 토큰 없음·만료 |
+| `PHONE_NUMBER_TAKEN` | 409 | 다른 계정이 이미 인증한 번호(`SIGNUP`·`CHANGE`만) |
+| `VALIDATION_FAILED` | 422 | `phoneNumber` 형식 위반, `purpose` 누락 |
+| `RATE_LIMITED` | 429 | 같은 번호로 3분에 3건 초과, 또는 제공자가 429로 거절(QR 발급) |
+| `INTERNAL_ERROR` | 500 | 그 외 서버 실패. 제공자가 400을 준 경우도 여기다(우리가 잘못된 요청을 만든 것이다) |
+| `PROVIDER_UNAVAILABLE` | 503 | 제공자 키가 없거나(`GETIT_OCTOMO_API_KEY` 미설정) 제공자에 닿지 못함. `channel = PC`에서만 발생한다 |
 
-SMS 제공자 호출 실패는 이 엔드포인트의 오류가 아니다. 행은 이미 커밋되었고 회원은 재요청할 수 있다.
+- **요구사항**: ACC-PHONE-001, ACC-PHONE-002, ACC-PHONE-003, ACC-PHONE-005
 
-- **요구사항**: ACC-PHONE-001, ACC-PHONE-002, ACC-PHONE-003
+### POST /api/phone-verifications/{phoneVerificationId}/check
 
-### POST /api/phone-verifications/{phoneVerificationId}/verify
+회원이 문자를 보낸 뒤 누른다. 제공자를 조회해 그 번호에서 그 본문이 도착했는지 확인하고, 성립하면 `verified_at`을 기록한다.
 
-받은 인증코드를 제출해 검증하고, 성공하면 번호와 `phone_verified_at`을 기록한다.
-
-- **목적**: 인증 성립.
-- **액터**: `USER`(본인).
-- **소유 조건**: `phone_verification.id = :phoneVerificationId AND user_id = :authUserId`. 불일치는 403 `FORBIDDEN`이다(§1.3).
-- **헤더**: `Authorization` 필수.
+- **목적**: 소유 확인 성립.
+- **액터**: 비로그인 방문자(`SIGNUP`·`PASSWORD_RESET`) 또는 `USER`(본인, `CHANGE`).
+- **소유 조건**: `purpose = CHANGE`인 건은 `phone_verification.user_id = :authUserId`여야 하고 불일치는 403 `FORBIDDEN`이다(§1.3). **`ADMIN`도 통과하지 못한다** — 관리자가 남의 번호를 대신 인증해 주는 경로를 만들지 않는다. 나머지 두 목적은 소유자가 없으므로 이 검사를 하지 않는다.
+- **헤더**: `purpose = CHANGE`일 때만 `Authorization` 필수.
 - **`version`**: 없음.
 
 요청
 
 ```json
-{ "code": "402917" }
+{ "code": "GETIT 482913" }
 ```
 
 | 필드 | 필수 | 검증 |
 |---|---|---|
-| `code` | Y | 숫자 6자. **저장하지 않고 검증 후 즉시 폐기한다** |
+| `code` | Y | 발급 응답의 `code` 원문(접두사 포함). **인증 건의 소유 증표다** — `phoneVerificationId`는 순차 정수라 남의 것을 훑을 수 있고, 발급 응답을 받은 사람만 아는 값은 코드뿐이다. 불일치는 403 `FORBIDDEN`(`ACC-PHONE-002`). 누락·빈 문자열은 422 `VALIDATION_FAILED` |
 
 응답 `200 OK`
 
 ```json
-{
-  "phoneNumber": "01012345678",
-  "phoneVerified": true,
-  "phoneVerifiedAt": "2026-08-27T18:01:42+09:00"
-}
+{ "verified": true, "expiresAt": "2026-09-10T18:05:00+09:00" }
 ```
+
+**아직 문자가 도착하지 않았으면 `{"verified": false}`와 함께 `200`이다. 오류가 아니다.** 회원이 조금 이르게 눌렀을 뿐이고 다시 누르면 된다. 409로 만들면 정상 흐름에서 오류 화면이 뜬다.
+
+이미 성립한 건에 다시 부르면 제공자를 조회하지 않고 `verified: true`를 돌려준다. 화면 새로고침마다 호출 예산을 쓸 이유가 없다.
 
 상태 선행조건
 
-- `consumed_at IS NULL`이어야 한다. 검증 성공·폐기·교체로 소모된 행은 409 `PHONE_CODE_DISCARDED`다.
+검사는 **적힌 순서대로** 한다. 순서가 계약의 일부다.
+
+1. `purpose = CHANGE`의 소유자 검사(위 **소유 조건**). 불일치는 403이고 `check_count`를 올리지 않는다.
+2. `check_count < 10`. 초과는 429 `RATE_LIMITED`이고 코드 대조도 제공자 조회도 하지 않는다(`ACC-PHONE-002`).
+3. `code` 대조. 불일치는 403 `FORBIDDEN`이고 **`check_count`를 1 올린 채 거절한다** — 그래서 추측은 인증 건당 10회로 묶인다. 이 검사가 아래의 성립 조기 반환보다 **앞이라서**, 이미 성립한 건을 코드 없이 두드리는 것도 공짜가 아니다(`ACC-PHONE-002`).
+4. 아래의 성립·소진·만료 검사.
+
+**`verified_at IS NOT NULL`인 건은 (코드가 맞다면) 아래 검사를 하나도 거치지 않는다.** 이미 성립한 건이면 소진 여부·만료 여부·조회 횟수를 보기 전에 `200 {"verified": true}`로 빠져나가고 제공자도 부르지 않는다. 따라서 **가입이나 번호 교체가 끝나 소진된 티켓에 다시 확인을 걸어도 409가 아니라 `200 {"verified": true}`다** — 그 건은 이미 성립했고, 성립했다는 사실은 소진으로 바뀌지 않는다. 아래 세 검사는 아직 성립하지 않은 건에만 적용된다.
+
+- `consumed_at IS NULL`이어야 한다. 409 `PHONE_CODE_DISCARDED`에 실제로 도달하는 경우는 **성립하기 전에 같은 번호·같은 목적의 새 발급으로 밀려난 행** 하나뿐이다. 소진 경로 넷 중 나머지 셋(가입 완료·재설정 완료·번호 교체 완료)은 모두 성립 이후에 일어나므로 위 단락에서 걸러진다.
 - `expires_at > now`여야 한다. 지났으면 409 `PHONE_CODE_EXPIRED`이고 회원은 새 코드를 요청한다(`ACC-PHONE-002`).
-- `attempt_count < 5`여야 한다. 5회 실패한 코드는 폐기되어 **정답을 넣어도 통과하지 않는다**(409 `PHONE_CODE_DISCARDED`).
-- 검증 성공 직전에 다른 계정이 같은 번호를 인증했다면 409 `PHONE_NUMBER_TAKEN`이고 `phone_verified_at`을 쓰지 않는다.
+- `CHANGE`에서 성립 직전에 다른 계정이 같은 번호를 인증했다면 409 `PHONE_NUMBER_TAKEN`이고 `phone_verified_at`을 쓰지 않는다.
 
-멱등성: 해당 없음. 성공한 행은 소모되므로 같은 요청의 재전송은 409 `PHONE_CODE_DISCARDED`다.
+멱등성: 자연 멱등이다. 성립한 건에 대한 재요청은 같은 `200 {"verified": true}`이고 상태를 바꾸지 않는다.
 
-부수 효과
+부수 효과와 순서
 
-1. 실패 시 같은 트랜잭션에서 `attempt_count`를 1 증가시키고, 5에 도달하면 `consumed_at = now`로 폐기한다. `user`는 바뀌지 않는다.
-2. 성공 시 같은 트랜잭션에서 `consumed_at = now`, `user.phone_number = phone_verification.phone_number`, `user.phone_verified_at = now`를 기록한다(`ACC-PHONE-001`).
-3. **번호 교체의 의미**: 회원이 다른 번호로 인증을 시작한 순간부터 성공 커밋 전까지 `user.phone_verified_at`은 아직 이전 값이다. 성공 커밋에서 번호와 시각이 함께 새 값으로 바뀐다. 교체가 성공하기 전에 `POST /api/phone-verifications`로 새 번호를 제출한 것만으로는 기존 인증이 지워지지 않으며, **다른 번호에 대한 검증이 성공하는 시점에 이전 번호의 인증은 사라진다**(`ACC-PHONE-003`). 인증된 번호가 없는 동안 그 회원은 SMS 대상이 아니다(`ACC-PHONE-004`).
-4. 외부 호출이 없다. 알림을 만들지 않는다.
+이 엔드포인트는 **세 단계**이며 제공자 호출이 트랜잭션 밖에 있다.
+
+0. 제공자 빈이 없으면 여기서 503이다 — 카운터를 올리기 전에 본다. 프로세스 밖으로 나가지도 않은 호출로 조회 예산을 태우지 않는다.
+1. 첫 트랜잭션에서 위 선행조건을 검사하고 `check_count`를 1 증가시켜 **커밋한다.** 코드 불일치도 같은 증가를 커밋한 뒤 403으로 거절한다 — 트랜잭션 안에서 거절하면 롤백이 증가를 지워 추측이 공짜가 된다. 증가와 호출이 한 트랜잭션에 있으면 제공자가 던질 때 롤백이 카운터를 지워, 호출은 실제로 나갔는데 예산은 세지 않는 상태가 된다.
+2. 트랜잭션 밖에서 제공자를 1회 조회한다(`ACC-PHONE-001`). 응답 매핑은 `docs/integrations/octomo-contract.md`가 정본이다.
+3. 두 번째 트랜잭션에서 행을 **다시 읽어** 결과를 적용한다. 조회하는 사이 다른 요청이 그 건을 성립시켰으면 `200 {"verified": true}`이고, 성립 없이 새 발급으로 밀려났으면 409 `PHONE_CODE_DISCARDED`다. 도착이 확인되면 `verified_at = now`를 기록하고, 도착하지 않았으면 `200 {"verified": false}`다.
+4. `purpose = CHANGE`이면 같은 트랜잭션에서 그 건을 소진하고 `user.phone_number`·`user.phone_verified_at`을 함께 바꾼다(`ACC-PHONE-003`, `ACC-PHONE-005`). **번호 교체는 이 시점에만 성립한다** — 새 번호를 제출한 것만으로는 기존 인증이 지워지지 않으며, 인증된 번호가 없는 동안 그 회원은 SMS 대상이 아니다(`ACC-PHONE-004`).
+5. `SIGNUP`·`PASSWORD_RESET`이면 `user`를 한 행도 쓰지 않는다. 소진은 뒤이은 가입 요청이 한다(`ACC-AUTH-001`). 알림을 만들지 않는다.
 
 오류
 
 | `code` | HTTP | 발생 조건 |
 |---|---|---|
-| `MALFORMED_REQUEST` | 400 | 본문 파싱 실패, 스키마에 없는 필드 |
-| `UNAUTHENTICATED` | 401 | 토큰 없음·만료 |
-| `FORBIDDEN` | 403 | 타인 소유 `phone_verification` |
-| `PHONE_VERIFICATION_NOT_FOUND` | 404 | 그런 인증 요청이 없음 |
-| `PHONE_CODE_EXPIRED` | 409 | 발급 후 3분 경과 |
-| `PHONE_CODE_DISCARDED` | 409 | 5회 실패로 폐기됨, 또는 이미 소모됨 |
-| `PHONE_NUMBER_TAKEN` | 409 | 검증 중 다른 계정이 같은 번호를 선점 |
-| `PHONE_CODE_MISMATCH` | 422 | 코드 불일치. `attempt_count` 1 증가 |
-| `VALIDATION_FAILED` | 422 | `code` 형식 위반(숫자 6자 아님). `attempt_count` 1 증가 |
-| `RATE_LIMITED` | 429 | 검증 시도 제한 초과 |
-| `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
+| `MALFORMED_REQUEST` | 400 | 경로 변수 파싱 실패, 본문 파싱 실패, 스키마에 없는 필드 |
+| `UNAUTHENTICATED` | 401 | `purpose = CHANGE`인데 토큰 없음·만료 |
+| `FORBIDDEN` | 403 | 타인 소유의 `CHANGE` 인증 건, 또는 `code` 불일치(`check_count`를 1 소모한다) |
+| `PHONE_VERIFICATION_NOT_FOUND` | 404 | 그런 인증 건이 없음 |
+| `PHONE_CODE_EXPIRED` | 409 | 발급 후 5분 경과 |
+| `PHONE_CODE_DISCARDED` | 409 | 성립 전에 같은 번호·같은 목적의 새 발급으로 밀려남. **가입·교체 완료로 소진된 건은 여기 해당하지 않는다** — 이미 성립했으므로 `200 {"verified": true}`다 |
+| `PHONE_NUMBER_TAKEN` | 409 | 성립 직전에 다른 계정이 같은 번호를 선점(`CHANGE`) |
+| `RATE_LIMITED` | 429 | 인증 건당 조회 10회 초과(틀린 코드 시도도 같은 칸으로 센다), 또는 제공자가 429로 거절 |
+| `VALIDATION_FAILED` | 422 | `code` 누락·빈 문자열 |
+| `INTERNAL_ERROR` | 500 | 그 외 서버 실패. 제공자가 400을 준 경우도 여기다 |
+| `PROVIDER_UNAVAILABLE` | 503 | 제공자 키가 없거나(`GETIT_OCTOMO_API_KEY` 미설정) 제공자에 닿지 못함 |
 
-- **요구사항**: ACC-PHONE-001, ACC-PHONE-002, ACC-PHONE-003, ACC-PHONE-004
+`PHONE_CODE_MISMATCH`는 **더 이상 존재하지 않는다.** 코드를 다시 제출하긴 하지만 그것이 증명하는 것은 번호 소유가 아니라 **인증 건의 소유**이므로, 불일치는 "코드가 틀렸다"가 아니라 "남의 인증 건이다"이고 403 `FORBIDDEN`이다(`ACC-PHONE-002`, escrow §1.2 (c)).
+
+- **요구사항**: ACC-PHONE-001, ACC-PHONE-002, ACC-PHONE-003, ACC-PHONE-004, ACC-PHONE-005
 
 ---
 
@@ -1379,12 +1431,12 @@ VAPID 공개키를 조회한다(추가 결정 D3).
 
 | 엔드포인트 | 요구사항 |
 |---|---|
-| `POST /api/auth/signup` | ACC-AUTH-001, ACC-AUTH-002, ACC-PROF-001 |
+| `POST /api/auth/signup` | ACC-AUTH-001, ACC-AUTH-002, ACC-PHONE-003, ACC-PHONE-005, ACC-PROF-001 |
 | `POST /api/auth/login` | ACC-AUTH-002, ACC-AUTH-003, ACC-AUTH-004, ACC-AUTH-005, ACC-AUTH-006 |
 | `POST /api/auth/refresh` | ACC-AUTH-005, ACC-AUTH-006 |
 | `POST /api/auth/logout` | ACC-AUTH-005, ACC-AUTH-007 |
-| `POST /api/phone-verifications` | ACC-PHONE-001, ACC-PHONE-002, ACC-PHONE-003 |
-| `POST /api/phone-verifications/{phoneVerificationId}/verify` | ACC-PHONE-001, ACC-PHONE-002, ACC-PHONE-003, ACC-PHONE-004 |
+| `POST /api/phone-verifications` | ACC-PHONE-001, ACC-PHONE-002, ACC-PHONE-003, ACC-PHONE-005 |
+| `POST /api/phone-verifications/{phoneVerificationId}/check` | ACC-PHONE-001, ACC-PHONE-002, ACC-PHONE-003, ACC-PHONE-004, ACC-PHONE-005 |
 | `GET /api/users/me` | ACC-PROF-001, ACC-PROF-004, ACC-PROF-005, ACC-REV-006, ACC-VIBE-001, ACC-SANCT-001, ACC-SANCT-004 |
 | `PATCH /api/users/me` | ACC-PROF-002, ACC-PROF-003 |
 | `GET /api/users/{userId}` | ACC-AUTH-004, ACC-PROF-004, ACC-PROF-005, ACC-REV-006, ACC-VIBE-001 |
@@ -1402,21 +1454,22 @@ VAPID 공개키를 조회한다(추가 결정 D3).
 | `GET /api/users/me/notification-settings` | ACC-PUSH-003 (추가 결정 D4) |
 | `PATCH /api/users/me/notification-settings` | ACC-PUSH-003 (추가 결정 D4) |
 
-### 11.2 요구사항 → 구현 지점 (39개 전수)
+### 11.2 요구사항 → 구현 지점 (40개 전수)
 
 | ID | 구현 지점 |
 |---|---|
-| ACC-AUTH-001 | `POST /api/auth/signup` — `user` 1건 생성, 기본값 세 개, 409 `EMAIL_DUPLICATE`·`NICKNAME_DUPLICATE` |
+| ACC-AUTH-001 | `POST /api/auth/signup` — `user` 1건 생성, 기본값 세 개, `phoneVerificationId` 필수와 네 선행조건, 409 `EMAIL_DUPLICATE`·`NICKNAME_DUPLICATE` |
 | ACC-AUTH-002 | `POST /api/auth/signup`(`password_hash`만 저장), `POST /api/auth/login`, §1.6(어떤 프로필 응답에도 비밀번호 없음) |
 | ACC-AUTH-003 | `POST /api/auth/login` — 단일 401 `AUTHENTICATION_FAILED`, 동일 비용 더미 연산 |
 | ACC-AUTH-004 | §1.3 전역 인증 규율, `GET /api/users/{userId}`(공개 읽기 제외), `GET /api/admin/users/{userId}`(403 역할 불일치), 권한 승격 엔드포인트 부재(404) |
 | ACC-AUTH-005 | §1.4, `POST /api/auth/login`·`POST /api/auth/refresh`의 `expiresAt` = 발급 + 24시간. 액세스 토큰 개별 폐기 경로 부재(404), `POST /api/auth/logout`이 액세스 토큰을 무효화하지 않음 |
 | ACC-AUTH-006 | `POST /api/auth/login`(세션 생성), `POST /api/auth/refresh`(회전, 404/409) |
 | ACC-AUTH-007 | `POST /api/auth/logout`(세션 폐기, 자연 멱등) |
-| ACC-PHONE-001 | `POST /api/phone-verifications`(커밋 후 트랜잭션 밖 SMS 1회), `POST .../verify`(성공 시에만 `phone_verified_at` 기록) |
-| ACC-PHONE-002 | `phone_verification`(§1.7) — 6자리, `expires_at = now + 3분`, `attempt_count` 5회 후 `consumed_at` 폐기. 409 `PHONE_CODE_EXPIRED`·`PHONE_CODE_DISCARDED` |
-| ACC-PHONE-003 | `POST /api/phone-verifications`의 409 `PHONE_NUMBER_TAKEN`, `POST .../verify` 부수효과 3(교체는 성공 커밋 시점에만 성립) |
-| ACC-PHONE-004 | §3 도입부, `POST .../verify` 부수효과 3. 발송 절차 자체는 `AP-NOTIFY-001~003`이 정본 |
+| ACC-PHONE-001 | `POST /api/phone-verifications`(발송 0회, 코드를 응답으로 내려줌), `POST .../check`(트랜잭션 밖 제공자 조회 1회, 도착이 확인될 때만 `verified_at` 기록) |
+| ACC-PHONE-002 | `phone_verification`(§1.7) — 접두사 + 6자리 원문, `expires_at = now + 5분`. 발급 상한(번호당 3분에 3건)과 조회 상한(`check_count` 10회) 모두 429 `RATE_LIMITED`. 409 `PHONE_CODE_EXPIRED`·`PHONE_CODE_DISCARDED` |
+| ACC-PHONE-003 | `POST /api/phone-verifications`의 409 `PHONE_NUMBER_TAKEN`(`SIGNUP`·`CHANGE`만), `POST .../check` 부수효과 4(교체는 확인 성립 시점에만), `POST /api/auth/signup` 부수효과 1 |
+| ACC-PHONE-004 | §3 도입부, `POST .../check` 부수효과 4. 발송 절차 자체는 `AP-NOTIFY-001~003`이 정본 |
+| ACC-PHONE-005 | `POST /api/phone-verifications`의 `purpose` 필드와 목적별 소유·열거 규칙, `POST .../check`의 403(`CHANGE` 타인)과 부수효과 4·5, `POST /api/auth/signup`의 선행조건 네 개와 부수효과 3. `PASSWORD_RESET`을 소진하는 엔드포인트는 없다(404) |
 | ACC-BANK-001 | `GET /api/linked-accounts`(`verified` 최대 1건), §8.1 |
 | ACC-BANK-002 | §8.1 — 정본은 `POST /api/linked-accounts/{linkedAccountId}/verify` |
 | ACC-BANK-003 | §8.1 — 10분 만료, 5회 실패 후 폐기, 기존 인증 계좌 불변 |

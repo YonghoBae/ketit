@@ -45,7 +45,7 @@ public class AuthController {
     @PostMapping("/signup")
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary = "회원가입",
-            description = "이메일·비밀번호·닉네임으로 회원 1건을 만듭니다. 액세스 토큰은 로그인에서 발급합니다.")
+            description = "이메일·비밀번호·닉네임과 소유 확인을 마친 휴대전화 인증 건으로 회원 1건을 만듭니다. 액세스 토큰은 로그인에서 발급합니다.")
     public MyProfileResponse signUp(@Valid @RequestBody SignupRequest request) {
         return authService.signUp(request);
     }
