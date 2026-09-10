@@ -19,7 +19,7 @@ import tools.jackson.databind.ObjectMapper;
 /** 공개 컬럼만 투영한다. 검색·집계는 동일한 WHERE 생성기를 사용한다. */
 @Repository
 public class SearchRepository {
-    enum Facet { DATETIME, SEAT, FLOOR, ZONE, QUANTITY, DELIVERY }
+    enum Facet { DATETIME, SEAT, FLOOR, ZONE, QUANTITY, DELIVERY, GENRE }
 
     record Bucket(Object value, String qualifier, long count) {
     }
@@ -59,7 +59,7 @@ public class SearchRepository {
         Conditions c = conditions(filters, null, now);
         String sql = """
                 SELECT result.* FROM (
-                SELECT l.id, l.type, p.id AS performance_id, p.title, l.session_id, s.starts_at,
+                SELECT l.id, l.type, p.id AS performance_id, p.title, p.genre, l.session_id, s.starts_at,
                   p.venue_name, l.seat_type, l.seat_grade, l.floor, l.zone, l.row_no, l.quantity,
                   l.seller_attested_adjacent, l.delivery, l.face_value, l.negotiable, l.status,
                   l.version, l.created_at, u.review_score,
@@ -101,6 +101,7 @@ public class SearchRepository {
             case ZONE -> "l.zone COLLATE utf8mb4_0900_bin";
             case QUANTITY -> "l.quantity";
             case DELIVERY -> "delivery_option.value";
+            case GENRE -> "p.genre COLLATE utf8mb4_0900_bin";
         };
         String qualifier = switch (facet) {
             case DATETIME -> TIME_SLOT;
@@ -155,6 +156,10 @@ public class SearchRepository {
             predicates.add("JSON_OVERLAPS(l.delivery, CAST(:deliveryMethods AS JSON))");
             params.put("deliveryMethods", mapper.writeValueAsString(f.deliveryMethods()));
         }
+        if (excluded != Facet.GENRE) {
+            // SRCH-FLT-010: 적재 문자열 완전 일치. IN이 NULL을 걸러 장르 미상 공연의 매물은 어떤 선택에도 안 걸린다.
+            in(predicates, params, "p.genre COLLATE utf8mb4_0900_bin", "genres", f.genres());
+        }
         if (f.adjacentOnly()) {
             predicates.add("l.seat_type = 'RESERVED' AND l.seller_attested_adjacent = TRUE");
         }
@@ -182,7 +187,7 @@ public class SearchRepository {
     private SearchResponse.Listing listing(ResultSet rs) throws SQLException {
         boolean standing = "STANDING".equals(rs.getString("seat_type"));
         return new SearchResponse.Listing(rs.getLong("id"), rs.getString("type"), rs.getLong("performance_id"),
-                rs.getString("title"), rs.getLong("session_id"), Kst.at(Utc.fromDb(rs, "starts_at")),
+                rs.getString("title"), rs.getString("genre"), rs.getLong("session_id"), Kst.at(Utc.fromDb(rs, "starts_at")),
                 rs.getString("venue_name"), rs.getString("seat_type"), rs.getString("seat_grade"),
                 standing ? null : rs.getObject("floor", Integer.class), standing ? null : rs.getString("zone"),
                 standing ? null : rs.getString("row_no"), rs.getInt("quantity"), rs.getBoolean("seller_attested_adjacent"),

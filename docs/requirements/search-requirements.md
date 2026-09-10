@@ -26,7 +26,7 @@
 - 매물 데이터 자체와 DUTCH 현재가 계산식은 `LIST` 문서가 정본이며, 여기서는 그 값을 정렬·표시에 쓰는 관점만 정의한다.
 - 공연·회차 데이터와 그 식별자 체계는 `PERF` 문서가 정본이며, 여기서는 검색 조건으로 대조하는 관점만 정의한다.
 - 자동구매 에이전트의 조건 항목은 `AP-REG-001`이 정본이며, 여기서는 검색 필터 항목과 다르다는 대비만 근거로 남긴다.
-- **공연 선택 드롭다운 필터**. 공연은 검색의 진입점(공연 상세 화면 또는 검색어)이지 필터 항목이 아니며, 필터 아홉 항목은 닫힌 집합이다(`SRCH-FLT-001`).
+- **공연 선택 드롭다운 필터**. 공연은 검색의 진입점(공연 상세 화면 또는 검색어)이지 필터 항목이 아니며, 필터 열 항목은 닫힌 집합이다(`SRCH-FLT-001`). 장르는 공연 하나를 지목하는 드롭다운이 아니라 공연들을 묶는 분류이므로 이 배제와 무관하게 필터에 포함한다(`SRCH-FLT-010`).
 - **HTTP 오류코드 관례**(스키마에 없는 필드 400, 스키마에 있는 필드의 잘못된 값 422, 타인 리소스 행위 403, 없는 기능 404). `escrow-order-requirements.md` §1.2가 정본이며 이 문서는 그 관례를 적용만 한다.
 
 ## 2. 액터
@@ -45,12 +45,12 @@
 | ID | Normative rule |
 |---|---|
 | SRCH-OPT-001 | Every dropdown option is derived from currently registered AVAILABLE listings so no zero-result combination is offered. |
-| SRCH-OPT-002 | Each option list is aggregated with all other filters applied except its own, one query per filter and five to six per aggregation round; repeat only when selections are cleared. |
+| SRCH-OPT-002 | Each option list is aggregated with all other filters applied except its own, one query per filter and six to seven per aggregation round; repeat only when selections are cleared. |
 | SRCH-OPT-003 | Option aggregation results are never cached. |
 | SRCH-OPT-004 | Seat grade narrows floors to those holding that grade, and the chosen floor narrows zones to those on that floor. |
 | SRCH-OPT-005 | A selected value that no longer exists is cleared automatically, announced by a toast, and the search reruns without it. |
 | SRCH-OPT-006 | Every option label carries its listing count. |
-| SRCH-FLT-001 | The filter set is fixed to session datetime, seat type with grade, floor, zone, maximum front number, quantity, adjacent-only, keyword, and delivery method, with session datetime evaluated as a date range on performance_session.starts_at ANDed with a separate time-of-day condition. |
+| SRCH-FLT-001 | The filter set is fixed to session datetime, seat type with grade, floor, zone, maximum front number, quantity, adjacent-only, keyword, delivery method, and genre, with session datetime evaluated as a date range on performance_session.starts_at ANDed with a separate time-of-day condition. |
 | SRCH-FLT-002 | Sorting offers lowest price only and no price filter exists. |
 | SRCH-FLT-003 | DUTCH listings are ordered by their calculated current price expressed in SQL. |
 | SRCH-FLT-004 | Adjacent-only selects RESERVED listings attested adjacent by the seller and never STANDING listings. |
@@ -59,13 +59,14 @@
 | SRCH-FLT-007 | Maximum front number compares seat numbers for RESERVED and entry numbers for STANDING, and a listing passes only when every one of its numbers is at or below the limit. |
 | SRCH-FLT-008 | Zone is a search filter chosen from seller-entered strings, unlike agent conditions which have no zone. |
 | SRCH-FLT-009 | Keyword matches performance title and listing description. |
+| SRCH-FLT-010 | Genre matches performance.genre by exact string comparison against the KOPIS-loaded value, and a listing whose performance carries no genre matches no genre selection. |
 | SRCH-BOT-001 | The chatbot only converts natural language into search conditions and calls the existing search service. |
 | SRCH-BOT-002 | The external model is OpenAI gpt-5.6-luna with Structured Outputs and no provider abstraction exists. |
 | SRCH-BOT-003 | Input length and format are validated before any model call. |
 | SRCH-BOT-004 | The model never reaches the database and never emits database identifiers. |
 | SRCH-BOT-005 | The model may return only the fixed slot schema derived from the search filters. |
 | SRCH-BOT-006 | The server accepts only allowed fields, types, and enum values from the model output. |
-| SRCH-BOT-007 | The server resolves returned strings against stored performances, sessions, grades, and delivery methods, dropping values that do not exist and reporting them. |
+| SRCH-BOT-007 | The server resolves returned strings against stored performances, sessions, grades, delivery methods, and genres, dropping values that do not exist and reporting them. |
 | SRCH-BOT-008 | Validated conditions invoke the same search service the manual filters use. |
 | SRCH-BOT-009 | The response returns editable filter chips, unsupported expressions, and search results together. |
 | SRCH-BOT-010 | Relative times resolve to absolute date ranges using the current time injected into the prompt and Asia/Seoul. |
@@ -85,7 +86,7 @@
 
 - **SRCH-OPT-001** 모든 드롭다운 옵션은 현재 등록된 `AVAILABLE` 매물에서 뽑는다. 따라서 화면에 보이는 값만 골라서는 결과 0건인 조합이 나오지 않는다.
   - 옵션에 없는 값을 사용자가 임의로 지정할 수단은 제공하지 않는다.
-- **SRCH-OPT-002** 각 옵션 목록은 자기 자신을 뺀 나머지 필터를 모두 적용한 상태에서 집계한다. 필터당 쿼리 1번이고 집계 1회당 5~6번이다. 자동 해제가 없으면 요청당 집계는 1회이며, 선택값이 해제된 경우에만 남은 조건으로 다시 집계한다.
+- **SRCH-OPT-002** 각 옵션 목록은 자기 자신을 뺀 나머지 필터를 모두 적용한 상태에서 집계한다. 필터당 쿼리 1번이고 집계 1회당 6~7번이다. 자동 해제가 없으면 요청당 집계는 1회이며, 선택값이 해제된 경우에만 남은 조건으로 다시 집계한다.
   - 예를 들어 `층` 목록은 회차·등급·상태 조건을 적용하고 층 조건만 제외한 뒤 `GROUP BY floor`로 집계한다. 자기 조건을 함께 적용하면 이미 고른 층 하나만 남아 다른 층으로 옮겨갈 수 없게 된다.
 - **SRCH-OPT-003** 옵션 집계 결과를 캐시에 담지 않는다.
   - 매물이 실시간으로 사라지는 서비스이기 때문이다. 캐시는 이미 팔린 매물에서 뽑힌 유령 옵션을 남기고, 사용자가 그 옵션을 고르면 결과 0건이 나온다. 따라서 매 요청 집계를 수행하며 쿼리 수는 SRCH-OPT-002를 따른다.
@@ -100,10 +101,10 @@
 
 ## 5. 필터 항목·정렬 요구사항
 
-- **SRCH-FLT-001** 필터 항목은 공연 일시, 좌석유형+등급, 층, 구역, 앞번호 상한, 수량, 연석만 보기, 검색어, 거래방식 아홉 개로 고정한다.
-  - **공연은 필터 항목이 아니라 검색의 진입점이다.** 구매자가 특정 공연의 매물을 보는 경로는 두 가지 — 공연 상세 화면에서 그 공연의 매물 목록으로 들어가거나, 검색어 조건(`SRCH-FLT-009`)에 공연명을 넣는 것 — 이며 어느 쪽도 드롭다운 필터가 아니다. 공연 선택 드롭다운을 열 번째 필터로 추가하지 않는다. 등록된 매물이 걸린 공연 전체를 드롭다운에 담으면 목록이 길어지기만 하고, 이미 공연명 대조가 검색어에 포함되어 있어 새로 얻는 것이 없기 때문이다. 이로써 위 아홉 항목은 **닫힌 집합**이다.
+- **SRCH-FLT-001** 필터 항목은 공연 일시, 좌석유형+등급, 층, 구역, 앞번호 상한, 수량, 연석만 보기, 검색어, 거래방식, 장르 열 개로 고정한다(장르는 2026-09-10 추가, `SRCH-FLT-010`).
+  - **공연은 필터 항목이 아니라 검색의 진입점이다.** 구매자가 특정 공연의 매물을 보는 경로는 두 가지 — 공연 상세 화면에서 그 공연의 매물 목록으로 들어가거나, 검색어 조건(`SRCH-FLT-009`)에 공연명을 넣는 것 — 이며 어느 쪽도 드롭다운 필터가 아니다. 공연 선택 드롭다운을 필터로 추가하지 않는다. 등록된 매물이 걸린 공연 전체를 드롭다운에 담으면 목록이 길어지기만 하고, 이미 공연명 대조가 검색어에 포함되어 있어 새로 얻는 것이 없기 때문이다. **장르는 이 배제에 걸리지 않는다** — 공연 하나를 지목하는 것이 아니라 공연들을 묶는 분류라 목록이 KOPIS 장르 수로 한정되고, 장르명은 `performance.title`에도 `listing.description`에도 들어 있지 않아 검색어로 대체되지도 않는다. 이로써 위 열 항목은 **닫힌 집합**이다.
   - 거래방식은 `PIN`, `ONSITE`, `SHIPPING`, `OTHER`이며 UI 라벨은 `PIN`, `현장`, `배송`, `기타`다. 복수 선택이며 매물의 거래방식과 교집합이 하나라도 있으면 결과에 포함한다.
-  - 좌석유형은 `RESERVED`, `STANDING`이고 등급은 좌석유형과 함께 고른다. `STANDING`을 고르면 층 항목은 노출하지 않는다. 열 필터는 애초에 존재하지 않는다 — 열은 매물 상세 표시값일 뿐 검색 조건이 아니다.
+  - 좌석유형은 `RESERVED`, `STANDING`이고 등급은 좌석유형과 함께 고른다. `STANDING`을 고르면 층 항목은 노출하지 않는다. 열(row) 필터는 애초에 존재하지 않는다 — 열은 매물 상세 표시값일 뿐 검색 조건이 아니다.
   - 공연 일시는 `performance_session.starts_at`을 기준으로 판정한다. 날짜는 범위 조건(`dateFrom` 이상 `dateTo` 이하)이고 시간대는 그와 별개의 조건으로 AND 결합한다. 두 값을 하나의 타임스탬프 범위로 합치지 않는 이유는 `9월 12~13일 저녁 공연`처럼 날짜 범위와 시간대를 교차해 거는 요청이 그렇게 하면 표현되지 않기 때문이다.
 - **SRCH-FLT-002** 정렬은 낮은가격순 하나만 제공하고 가격 필터는 두지 않는다. 유효단가가 완전히 같은 매물끼리는 판매자 `user.review_score` 높은 순으로, 그마저 같으면 `listing.id` 오름차순으로 순서를 정한다(2026-09-01 개정).
   - 가격 상한을 필터로 두면 상한을 조금 넘는 매물이 목록에서 통째로 사라져 사용자가 그 존재를 알 수 없다. 낮은가격순 정렬은 같은 목적(싼 것부터 보기)을 달성하면서 경계 밖 매물도 아래쪽에 남긴다. 또한 DUTCH 매물의 가격은 시간에 따라 계속 내려가므로 고정 상한은 몇 분 뒤에 의미가 달라진다.
@@ -125,6 +126,12 @@
   - 구역 이름 체계는 공연장마다 다르고(`가/나/다`, `A/B/C`, `201·202`) 소극장에는 아예 없다. 구매자가 직접 입력하면 표기가 어긋나 매칭이 실패하지만, SRCH-OPT-001에 따라 등록된 매물의 문자열을 그대로 목록으로 보여주고 고르게 하면 어긋날 수 없다. 이것이 자동구매 에이전트 조건에는 구역이 없는 것(`AP-REG-001`이 정본)과 갈리는 지점이다. 에이전트는 미래에 등록될 매물을 기다리므로 고를 목록 자체가 존재하지 않고, 자유 입력을 받으면 표기 불일치로 영원히 매칭되지 않는 조건이 만들어진다.
 - **SRCH-FLT-009** 검색어는 공연명과 매물 설명을 대상으로 대조한다.
   - 검색어는 나머지 필터와 AND로 결합한다.
+- **SRCH-FLT-010** 장르는 `performance.genre` 값과 문자열 완전 일치로 대조하며, 장르가 없는 공연의 매물은 어떤 장르 선택에도 걸리지 않는다.
+  - 복수 선택이고 고른 장르 중 하나와 일치하면 통과하며, 나머지 필터와는 AND로 결합한다. 옵션 목록에서 고르는 값이므로 사라진 선택값의 자동 해제(`SRCH-OPT-005`) 대상이다.
+  - **값은 우리가 정의한 enum이 아니라 적재된 문자열 그대로다.** `performance.genre`는 KOPIS 적재본을 그대로 담는 컬럼이므로(`PERF-BATCH-009`) `CONCERT` 같은 코드 어휘를 쓰지 않는다. 코드 어휘를 도입하려면 KOPIS 장르값을 우리 코드로 옮기는 매핑이 필요하고, 그 매핑이 KOPIS의 새 장르를 따라가지 못하면 그 공연의 매물이 어느 장르에도 걸리지 않는 상태가 생긴다.
+  - 대조 술어는 공연 목록의 장르 조건(`PERF` 문서가 정본)과 **같은 완전 일치**다. 같은 값을 두 화면이 다르게 매칭하면 공연 목록과 매물 목록의 분류가 갈라진다.
+  - `performance.genre`는 값이 없을 수 있다. 장르 미상 공연의 매물은 장르를 고르지 않은 조회에서만 나타난다. 이 매물을 어느 장르엔가 끼워 넣으려면 추측이 필요하고, 그것은 `SRCH-BOT-013`이 금지한 "사용자가 요청하지 않은 조건을 몰래 거는 것"과 같은 문제가 된다.
+  - 이 필터가 없으면 클라이언트가 한 페이지를 받아 직접 거를 수밖에 없다. 정렬이 유효단가 오름차순이라 특정 장르가 뒤 페이지에 몰릴 수 있고, 그러면 실제로 있는 매물이 카테고리 화면에서 0건으로 보인다. 페이지 크기를 키워도 경계만 옮겨갈 뿐 없어지지 않는다.
 
 결과 목록은 공유 계약대로 커서 기반 페이지네이션을 쓰며 기본 20건, 최대 100건이다.
 
@@ -154,6 +161,7 @@
   "quantity": 2,
   "adjacentOnly": true,
   "deliveryMethods": [],
+  "genres": [],
   "keyword": null,
   "sort": "PRICE_ASC",
   "unsupportedExpressions": []
@@ -162,10 +170,10 @@
 
   - 스키마에 없는 키는 어떤 이유로도 추가하지 않는다. 필터가 늘어나면 스키마도 함께 늘리는 것이 유일한 확장 방법이다.
   - 슬롯과 필터의 대응은 이름이 같은 것끼리 1:1이며, 예외는 `performanceQuery` 하나다. 공연은 필터 항목이 아니므로(`SRCH-FLT-001`) `performanceQuery`는 **검색어 조건(`SRCH-FLT-009`)으로 매핑한다.** 즉 공연명과 매물 설명을 대상으로 대조한다. `performanceQuery`와 `keyword`가 둘 다 채워지면 각각을 검색어 조건으로 만들어 AND로 결합한다. 슬롯을 둘로 나눠 둔 이유는 모델이 문장에서 공연명으로 지목한 부분과 그 밖의 자유 검색어를 구분해 반환하는 편이 필터 칩 표시에 유리하기 때문이며, 서버 쪽 조건으로는 같은 술어다.
-  - `unsupportedExpressions`와 `sort`는 필터 값이 아니라 응답 구성 요소·정렬 지정이며, 나머지 열세 키가 아홉 개 필터에 대응한다 — `performanceQuery`·`keyword`가 검색어에, `dateFrom`·`dateTo`·`time`이 공연 일시에, `seatTypes`·`seatGrades`가 좌석유형+등급에, 나머지 여섯이 각각 하나씩이다.
+  - `unsupportedExpressions`와 `sort`는 필터 값이 아니라 응답 구성 요소·정렬 지정이며, 나머지 열네 키가 열 개 필터에 대응한다 — `performanceQuery`·`keyword`가 검색어에, `dateFrom`·`dateTo`·`time`이 공연 일시에, `seatTypes`·`seatGrades`가 좌석유형+등급에, 나머지 일곱이 각각 하나씩이다.
 - **SRCH-BOT-006** 처리 3단계로 서버가 허용 필드·타입·enum만 통과시키고, 위반이 하나라도 있으면 스키마 위반으로 처리한다.
   - `seatTypes`는 `RESERVED`·`STANDING`, `deliveryMethods`는 `PIN`·`ONSITE`·`SHIPPING`·`OTHER`, `sort`는 `PRICE_ASC`만 허용한다.
-- **SRCH-BOT-007** 처리 4단계로 서버가 문자열 값을 DB의 공연·회차·등급·거래방식과 대조하고, 실제로 존재하지 않는 값은 조건에서 제외한 뒤 사용자에게 알린다.
+- **SRCH-BOT-007** 처리 4단계로 서버가 문자열 값을 DB의 공연·회차·등급·거래방식·장르와 대조하고, 실제로 존재하지 않는 값은 조건에서 제외한 뒤 사용자에게 알린다.
   - 공연·회차 데이터는 `PERF` 문서가 정본이며 여기서는 대조 대상으로만 참조한다.
   - 제외된 값은 미지원 표현이 아니라 "해당하는 값을 찾지 못했다"는 별도 안내로 표시한다. 조건 전체를 실패시키지 않고 남은 조건으로 검색한다.
 - **SRCH-BOT-008** 처리 5단계로 검증된 조건이 수동 필터와 동일한 검색 서비스를 호출한다.
@@ -198,12 +206,12 @@
 | ID | Given | When | Then |
 |---|---|---|---|
 | AC-SRCH-OPT-001 | 어떤 공연의 3층 매물이 모두 `SOLD`다 | 구매자가 층 드롭다운을 연다 | 3층 옵션이 목록에 없고, 남은 어떤 옵션을 골라도 결과 건수가 1 이상이다 |
-| AC-SRCH-OPT-002 | 구매자가 존재하는 등급 `VIP`와 층 `1`을 선택한 상태다 | 층 드롭다운 옵션을 다시 집계한다 | 집계 쿼리는 등급 조건만 적용하고 층 조건을 제외하며, 자동 해제가 없는 요청의 옵션 집계 쿼리는 5~6번이다. 해제 발생 시에만 남은 조건으로 재집계한다 |
+| AC-SRCH-OPT-002 | 구매자가 존재하는 등급 `VIP`와 층 `1`을 선택한 상태다 | 층 드롭다운 옵션을 다시 집계한다 | 집계 쿼리는 등급 조건만 적용하고 층 조건을 제외하며, 자동 해제가 없는 요청의 옵션 집계 쿼리는 6~7번이다. 해제 발생 시에만 남은 조건으로 재집계한다 |
 | AC-SRCH-OPT-003 | 같은 필터 조합으로 1초 간격의 두 요청이 들어온다 | 두 번째 요청을 처리한다 | 두 번째 요청도 DB를 다시 집계하고, 캐시 조회나 캐시 적재가 일어나지 않는다 |
 | AC-SRCH-OPT-004 | 등급 `P` 매물이 1층에만 있고 1층에 구역 `A`·`B`가 있다 | 구매자가 좌석유형 지정석·등급 `P`를 고른 뒤 1층을 고른다 | 층 옵션은 1층만, 구역 옵션은 `A`와 `B`만 나온다 |
 | AC-SRCH-OPT-005 | 구매자가 구역 `C`를 선택해 검색 중이고 그 구역의 마지막 매물이 팔렸다 | 구매자가 다른 필터를 바꿔 재검색한다 | 구역 조건이 자동 해제되고 토스트가 뜨며, 남은 조건으로 다시 집계한 옵션·건수와 검색 결과가 같은 응답에 표시된다. 날짜 범위는 경계일에 회차가 없어도 범위 안 날짜가 남아 있으면 유지된다 |
 | AC-SRCH-OPT-006 | 1층에 조건을 만족하는 매물이 12건 있다 | 층 드롭다운을 연다 | 옵션 라벨이 `1층 (1F) · 12` 형태로 건수를 포함한다 |
-| AC-SRCH-FLT-001 | 9월 12일 15:00 회차와 9월 12일 19:00 회차, 9월 14일 19:00 회차의 매물이 각각 있다 | 필터 영역을 확인하고, 공연 일시를 9월 12~13일 + 저녁 시간대로 지정해 조회한다 | 공연 일시·좌석유형+등급·층·구역·앞번호 상한·수량·연석만 보기·검색어·거래방식 아홉 항목만 존재하고 열 필터도 공연 선택 드롭다운도 없으며, 결과는 `starts_at` 날짜 범위와 시간대 조건을 모두 만족하는 9월 12일 19:00 매물 1건뿐이다 |
+| AC-SRCH-FLT-001 | 9월 12일 15:00 회차와 9월 12일 19:00 회차, 9월 14일 19:00 회차의 매물이 각각 있다 | 필터 영역을 확인하고, 공연 일시를 9월 12~13일 + 저녁 시간대로 지정해 조회한다 | 공연 일시·좌석유형+등급·층·구역·앞번호 상한·수량·연석만 보기·검색어·거래방식·장르 열 항목만 존재하고 열(row) 필터도 공연 선택 드롭다운도 없으며, 결과는 `starts_at` 날짜 범위와 시간대 조건을 모두 만족하는 9월 12일 19:00 매물 1건뿐이다 |
 | AC-SRCH-FLT-002 | 유효단가 50,000원으로 같은 매물 3건(판매자 review_score 4.8·4.8·NULL)과, 유효단가 40,000원인 매물 1건(판매자 review_score 5.0) | 구매자가 정렬 컨트롤을 확인하고 낮은가격순으로 조회한다 | 낮은가격순 하나만 있고 가격 상한·가격 구간 입력이 화면 어디에도 없다. 결과는 review_score 5.0인 40,000원 매물이 review_score만으로는 안 앞서고 유효단가가 낮아서 맨 앞에 오며, 나머지 세 50,000원 매물 중 review_score 4.8인 두 건이 NULL인 한 건보다 앞서고, 4.8끼리는 `listing.id` 오름차순으로 온다 |
 | AC-SRCH-FLT-003 | `NORMAL` 매물 30,000원과 계산 결과 25,000원인 `DUTCH` 매물이 있다 | 낮은가격순으로 조회한다 | `DUTCH` 매물이 앞에 오고, 정렬은 저장된 컬럼이 아니라 조회 시각 기준 계산식으로 수행된다 |
 | AC-SRCH-FLT-004 | 연석 보증 `RESERVED` 매물, 보증 없는 `RESERVED` 매물, `STANDING` 매물이 각각 있다 | 연석만 보기를 켜고 조회한다 | 연석 보증 `RESERVED` 매물만 반환된다 |
@@ -212,11 +220,12 @@
 | AC-SRCH-FLT-007 | 좌석번호 8·9인 `RESERVED` 매물, 좌석번호 8·30인 `RESERVED` 매물, 입장번호 40인 `STANDING` 매물이 있다 | 앞번호 상한 10으로 조회한다 | 8·9 매물만 반환된다. 8·30 매물은 최솟값이 상한 이하여도 30이 상한을 넘으므로 제외되며, 이 술어는 `AP-MATCH-005`와 동일하다 |
 | AC-SRCH-FLT-008 | 판매자가 구역 `가`를 입력한 매물이 있다 | 구매자가 구역 필터를 연다 | 옵션에 `가`가 그대로 나타나고 자유 입력란은 제공되지 않는다 |
 | AC-SRCH-FLT-009 | 설명에 `단독석`이 들어간 매물과 공연명에 `단독`이 들어간 공연의 매물이 있다 | 검색어 `단독`으로 조회한다 | 두 매물이 모두 반환되고 다른 필터와 AND로 결합된다 |
+| AC-SRCH-FLT-010 | 장르가 `대중음악`인 공연의 매물, `뮤지컬`인 공연의 매물, 장르가 비어 있는 공연의 매물이 각각 1건씩 있고 셋 다 `AVAILABLE`이다 | 장르 `대중음악`으로 조회한다 | `대중음악` 매물 1건만 반환되고 뮤지컬 매물과 장르가 비어 있는 매물은 제외되며, 장르가 비어 있는 매물은 장르를 고르지 않은 조회에서만 다시 나타난다 |
 | AC-SRCH-BOT-001 | 구매자가 "이 조건으로 자동구매 등록해줘"라고 입력한다 | 챗봇이 처리한다 | 에이전트를 생성하지 않고 지원하지 않는 요청임을 알리며, 어떤 상태도 변경되지 않는다 |
 | AC-SRCH-BOT-002 | 챗봇 요청이 들어온다 | 외부 호출 대상을 확인한다 | OpenAI `gpt-5.6-luna`를 Structured Outputs로 한 번 호출하며, 공급자 선택 분기나 공급자 인터페이스가 코드에 없다 |
 | AC-SRCH-BOT-003 | 허용 길이를 초과한 입력이 들어온다 | 챗봇이 처리한다 | 모델을 호출하지 않고 422로 거부한다 |
 | AC-SRCH-BOT-004 | 모델이 `performanceId` 같은 식별자 필드를 반환한다 | 서버가 응답을 검증한다 | 허용 필드가 아니므로 스키마 위반으로 처리되고, 모델에는 DB 접근 수단이 주어지지 않는다 |
-| AC-SRCH-BOT-005 | 구매자가 "9월 12일 아이유 VIP 1층 연석 2장"이라고 입력한다 | 모델이 조건을 반환하고 서버가 검색 조건으로 옮긴다 | 반환 JSON의 키 집합이 고정 스키마와 정확히 일치하고, `performanceQuery`의 `아이유`는 공연 전용 필터가 아니라 검색어 조건(`SRCH-FLT-009`)으로 매핑되어 공연명과 매물 설명을 대상으로 대조되며, 아홉 개 필터 밖의 조건은 하나도 생성되지 않는다 |
+| AC-SRCH-BOT-005 | 구매자가 "9월 12일 아이유 VIP 1층 연석 2장"이라고 입력한다 | 모델이 조건을 반환하고 서버가 검색 조건으로 옮긴다 | 반환 JSON의 키 집합이 고정 스키마와 정확히 일치하고, `performanceQuery`의 `아이유`는 공연 전용 필터가 아니라 검색어 조건(`SRCH-FLT-009`)으로 매핑되어 공연명과 매물 설명을 대상으로 대조되며, 열 개 필터 밖의 조건은 하나도 생성되지 않는다 |
 | AC-SRCH-BOT-006 | 모델이 `sort`를 `PRICE_DESC`로 반환한다 | 서버가 검증한다 | 허용 enum이 아니므로 스키마 위반으로 처리하고 SRCH-BOT-018의 대체 경로로 넘어간다 |
 | AC-SRCH-BOT-007 | 모델이 등록되지 않은 공연명과 존재하는 등급을 함께 반환한다 | 서버가 DB와 대조한다 | 공연 조건은 제외되고 그 사실을 사용자에게 알리며, 남은 등급 조건으로 검색이 수행된다 |
 | AC-SRCH-BOT-008 | 검증을 통과한 조건이 준비되었다 | 검색을 실행한다 | 수동 필터와 동일한 검색 서비스가 호출되고 챗봇 전용 쿼리 경로가 사용되지 않는다 |
@@ -241,4 +250,5 @@
 - **앞번호 상한의 비교 대상(SRCH-FLT-007).** 원본 §8은 항목만 나열한다. 좌석 모델의 `RESERVED` 좌석번호·`STANDING` 입장번호 구분에 맞춰 비교 대상을 확정한다. 판정 술어(모든 번호가 상한 이하일 때 통과)는 이 문서의 가정이 아니라 `AP-MATCH-005`의 앞번호 상한 하위 규칙이 정의한 공유 정의이며, 검색은 그것을 그대로 쓴다.
 - **공연 일시 필터의 판정 기준(SRCH-FLT-001).** 원본 §8은 항목명만 적는다. `performance_session.starts_at` 기준 날짜 범위로 판정하고 시간대를 별도 조건으로 AND 결합하는 것으로 확정한다. 근거: 회차 시각이 공연 일시의 유일한 저장값이고(`PERF-SESSION-003`), 챗봇 슬롯 스키마도 `dateFrom`·`dateTo`·`time`을 이미 분리해 두고 있다.
 - **검색어의 대조 대상(SRCH-FLT-009).** 원본은 대상 필드를 적지 않았다. 판매자가 자유 입력하는 필드가 공연명과 매물 설명이므로 이 둘로 확정한다.
+- **장르 필터의 신설과 값 어휘(SRCH-FLT-010).** 원본 §8.1의 항목 목록에 장르가 없다. 화면의 메인 카테고리가 장르 단위로 나뉘어 있는데 서버에 조건이 없어 클라이언트가 한 페이지 안에서만 거르고 있었고, 그 방식으로는 뒤 페이지의 매물이 카테고리 화면에서 사라진다(이슈 116). 서버 필터로 확정하되 값은 별도 enum을 만들지 않고 `performance.genre`에 적재된 문자열을 그대로 쓴다. 근거: 그 컬럼이 KOPIS 적재본을 그대로 담고(`PERF-BATCH-009`), 공연 목록의 장르 조건도 이미 같은 문자열 완전 일치이기 때문이다.
 - **DB 대조에서 제외된 값의 표시 구분(SRCH-BOT-007).** 원본은 "사용자에게 알린다"까지만 적는다. 기준 없는 표현(미지원 표현)과 원인이 다르므로 별도 안내로 구분해 표시하는 것으로 확정한다.

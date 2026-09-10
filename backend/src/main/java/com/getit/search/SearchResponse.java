@@ -9,7 +9,7 @@ public final class SearchResponse {
     }
 
     public record Listing(long listingId, String type, long performanceId, String performanceTitle,
-            long sessionId, OffsetDateTime sessionStartsAt, String venueName,
+            String genre, long sessionId, OffsetDateTime sessionStartsAt, String venueName,
             String seatType, String seatGrade, Integer floor, String zone, String rowNo,
             int quantity, boolean sellerAttestedAdjacent, List<String> delivery,
             int unitPrice, int faceValue, boolean negotiable, String status, int version,

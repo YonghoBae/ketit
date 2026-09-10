@@ -75,6 +75,9 @@ public class SearchService {
             case "SHIPPING" -> "배송";
             default -> "기타";
         }, b.count())).toList());
+        // SRCH-FLT-010: 라벨은 값과 같다 — 적재 문자열이 이미 사람이 읽는 한국어다.
+        options.put("genres", buckets.get(Facet.GENRE).stream()
+                .map(b -> new Option(b.value(), b.value().toString(), b.count())).toList());
         // 수량 자기 제외 집계에서 선택 수량만 합하면 전체 조건 COUNT와 같아 추가 쿼리가 없다.
         long total = buckets.get(Facet.QUANTITY).stream()
                 .filter(b -> resolved.filters().quantity() == null || resolved.filters().quantity().equals(b.value()))
@@ -110,7 +113,9 @@ public class SearchService {
         List<String> zones = keepEach("zones", f.zones(), v -> contains(b.get(Facet.ZONE), v), cleared);
         Integer quantity = keep("quantity", f.quantity(), contains(b.get(Facet.QUANTITY), f.quantity()), cleared);
         List<String> delivery = keepEach("deliveryMethods", f.deliveryMethods(), v -> contains(b.get(Facet.DELIVERY), v), cleared);
-        return new SearchFilters(from, to, time, types, grades, floors, zones, f.maxFrontNumber(), quantity, f.adjacentOnly(), f.keyword(), delivery);
+        List<String> genres = keepEach("genres", f.genres(), v -> contains(b.get(Facet.GENRE), v), cleared);
+        return new SearchFilters(from, to, time, types, grades, floors, zones, f.maxFrontNumber(), quantity, f.adjacentOnly(),
+                f.keyword(), delivery, genres);
     }
 
     private static boolean contains(List<Bucket> buckets, Object value) {
