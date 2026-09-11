@@ -23,7 +23,9 @@ import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 회원가입과 세션. 계약의 정본은 docs/api/account-api.md §2이고 규범 문장은
@@ -47,6 +49,7 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenService tokenService;
     private final JwtProperties jwtProperties;
+    private final TransactionTemplate transactionTemplate;
 
     /**
      * 존재하지 않는 이메일로 로그인했을 때 비교할 더미 해시.
@@ -67,13 +70,15 @@ public class AuthService {
             PhoneVerificationRepository verificationRepository,
             PasswordEncoder passwordEncoder,
             JwtTokenService tokenService,
-            JwtProperties jwtProperties) {
+            JwtProperties jwtProperties,
+            PlatformTransactionManager transactionManager) {
         this.userRepository = userRepository;
         this.sessionRepository = sessionRepository;
         this.verificationRepository = verificationRepository;
         this.passwordEncoder = passwordEncoder;
         this.tokenService = tokenService;
         this.jwtProperties = jwtProperties;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.dummyHash = passwordEncoder.encode(UUID.randomUUID().toString());
     }
 
@@ -88,8 +93,57 @@ public class AuthService {
      * {@code POST /api/auth/login}을 부른다. 토큰 발급 경로를 하나로 두어 만료 계산과 실패
      * 처리를 한 곳에 모은다(account-api.md §2 signup).
      */
-    @Transactional
     public MyProfileResponse signUp(SignupRequest request) {
+        // 이 두 트랜잭션 분리는 spring.jpa.open-in-view=false일 때만 안전하다
+        // (application.yml). OSIV를 켜면 요청 하나가 영속성 컨텍스트 하나를 공유하므로,
+        // 아래 (1)의 findById가 캐시에 올린 티켓을 (2)의 findByIdForUpdate가 그대로
+        // 돌려준다 — 행은 잠그지만 인스턴스는 낡아 isConsumed()가 동시 가입 둘 모두에게
+        // false를 준다. 같은 번호가 두 계정에 인증된 채 남고 ACC-PHONE-003이 깨진다.
+        // 테스트로는 잡히지 않으니 플래그를 켜기 전에 여기를 먼저 고쳐야 한다.
+        //
+        // (1) 코드 대조를 <b>가입 트랜잭션 밖에서</b> 먼저 한 번 한다. 불일치는 check_count를
+        // 한 칸 태우고 그 증가를 커밋해야 하는데(ACC-PHONE-002), 아래 가입 트랜잭션 안에서
+        // 던지면 롤백이 증가를 지워 추측이 공짜가 된다 — 그러면 이 경로가 여섯 자리를
+        // 무제한으로 두드리는 오라클이 된다. PhoneVerificationService.check와 같은 모양이다.
+        if (Boolean.FALSE.equals(transactionTemplate.execute(
+                status -> burnCheckUnlessCodeMatches(
+                        request.phoneVerificationId(), request.code())))) {
+            throw ApiException.of(ErrorCode.FORBIDDEN);
+        }
+        // (2) 원래의 가입 본문. 배타 잠금으로 티켓을 다시 읽고 소진한다.
+        return transactionTemplate.execute(status -> createUser(request));
+    }
+
+    /**
+     * 코드가 맞으면 {@code true}, 틀리면 {@code check_count}를 한 칸 올리고 {@code false}다 —
+     * 증가를 커밋해야 하므로 여기서 403을 던지지 않는다. 403은 호출자가 낸다.
+     *
+     * <p>상한({@link PhoneVerificationService#MAX_CHECKS})은 대조보다 먼저 본다. 그래야
+     * 소진된 티켓이 "맞았다/틀렸다"를 흘리지 않는다 — 확인 경로와 같은 순서·같은 상한이며,
+     * 두 경로가 같은 카운터를 쓰므로 티켓 하나당 시도는 합쳐서 10회다. 목적이 다른 건은
+     * 그보다도 먼저 404로 걸러 카운터를 태우지 않는다.
+     */
+    private boolean burnCheckUnlessCodeMatches(Long verificationId, String code) {
+        PhoneVerification ticket = verificationRepository.findById(verificationId)
+                .orElseThrow(PhoneErrors::verificationNotFound);
+        // 목적 판정이 카운터보다 먼저다. 가입은 permitAll이라, 여기서 태우고 나서 걸러내면
+        // 남의 CHANGE·PASSWORD_RESET 티켓에 틀린 코드를 던져 확인 상한을 소진시킬 수 있다.
+        // 확인 경로가 거부하는 티켓을 가입 경로가 대신 태워 주는 셈이다. 응답은 없는 id와
+        // 같은 404이므로 티켓의 존재를 흘리지 않는다.
+        if (ticket.getPurpose() != VerificationPurpose.SIGNUP) {
+            throw PhoneErrors.verificationNotFound();
+        }
+        if (ticket.getCheckCount() >= PhoneVerificationService.MAX_CHECKS) {
+            throw PhoneErrors.tooManyChecks();
+        }
+        if (!ticket.getCode().equals(code)) {
+            ticket.recordCheck();
+            return false;
+        }
+        return true;
+    }
+
+    private MyProfileResponse createUser(SignupRequest request) {
         Instant now = Kst.now();
         PhoneVerification ticket = requireVerifiedSignupTicket(
                 request.phoneVerificationId(), request.code(), now);

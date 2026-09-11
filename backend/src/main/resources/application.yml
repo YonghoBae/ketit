@@ -12,6 +12,9 @@ spring:
     driver-class-name: com.mysql.cj.jdbc.Driver
 
   jpa:
+    # AuthService.signUp의 두 트랜잭션 분리가 이 false에 의존한다. 켜면 두 트랜잭션이
+    # 영속성 컨텍스트를 공유해 배타 잠금이 낡은 인스턴스를 돌려주고 ACC-PHONE-003이
+    # 깨진다 — 켜기 전에 AuthService.signUp의 주석을 읽는다.
     open-in-view: false
     hibernate:
       # 스키마 정본은 docs/erd/getit-erd.md이고 반영은 Flyway가 한다.

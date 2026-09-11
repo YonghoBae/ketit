@@ -181,9 +181,10 @@
 
 상태·`version` 선행조건
 
-`phoneVerificationId`가 가리키는 인증 건은 아래 조건을 **적힌 순서대로** 만족해야 한다(`ACC-AUTH-001`, `ACC-PHONE-002`, `ACC-PHONE-005`). 순서가 계약의 일부다 — 코드 대조가 가장 앞이라 코드를 모르는 호출자는 그 뒤의 어떤 상태도 알아내지 못한다.
+`phoneVerificationId`가 가리키는 인증 건은 아래 조건을 **적힌 순서대로** 만족해야 한다(`ACC-AUTH-001`, `ACC-PHONE-002`, `ACC-PHONE-005`). 순서가 계약의 일부다 — 시도 상한이 코드 대조보다 앞이고 코드 대조가 나머지보다 앞이라, 코드를 모르는 호출자는 그 뒤의 어떤 상태도 알아내지 못하고 시도 횟수도 무한하지 않다.
 
-- `code`가 그 인증 건의 코드와 **정확히 같아야 한다.** 다르면 403 `FORBIDDEN`이고 인증 건은 소진되지 않으며 그 밖의 어떤 상태도 응답에서 구별되지 않는다(`ACC-PHONE-002`).
+- `check_count < 10`이어야 한다. 초과는 429 `RATE_LIMITED`이고 코드 대조도 하지 않는다 — §3의 확인과 같은 상한을 같은 칸으로 센다(`ACC-PHONE-002`).
+- `code`가 그 인증 건의 코드와 **정확히 같아야 한다.** 다르면 403 `FORBIDDEN`이고 인증 건은 소진되지 않으며 그 밖의 어떤 상태도 응답에서 구별되지 않는다. 이 경로도 **`check_count`를 1 올린 채 거절하며 그 증가는 가입 트랜잭션과 별개로 커밋된다** — 그래야 추측이 인증 건당 10회로 묶인다(`ACC-PHONE-002`).
 - `purpose = 'SIGNUP'`이어야 한다. 다른 목적의 건은 404 `PHONE_VERIFICATION_NOT_FOUND`다 — 소유자 개념이 없으니 403이 아니고, 가입 화면에서 도달할 수 없는 id이니 409도 아니다.
 - `verified_at IS NOT NULL`이어야 한다. 아직 문자가 확인되지 않았으면 409 `PHONE_NOT_VERIFIED`다.
 - `consumed_at IS NULL`이어야 한다. 이미 가입에 쓰였거나 새 발급으로 밀려난 건은 409 `PHONE_CODE_DISCARDED`다.
@@ -214,6 +215,7 @@
 | `PHONE_CODE_EXPIRED` | 409 | 소유 확인 후 10분 경과 |
 | `PHONE_NUMBER_TAKEN` | 409 | 가입 직전에 다른 계정이 같은 번호를 인증함 |
 | `VALIDATION_FAILED` | 422 | 이메일 형식·비밀번호 길이·닉네임 길이 위반, `phoneVerificationId`·`code` 누락. `user` 미생성 |
+| `RATE_LIMITED` | 429 | 그 인증 건의 `check_count`가 10에 도달함. 코드 대조 없이 거절한다 |
 | `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
 
 **비밀번호 재설정 엔드포인트는 없다.** 그 경로가 없다는 것이 `ACC-AUTH-002`의 결과이고, 호출하면 404다.
@@ -1431,7 +1433,7 @@ VAPID 공개키를 조회한다(추가 결정 D3).
 
 | 엔드포인트 | 요구사항 |
 |---|---|
-| `POST /api/auth/signup` | ACC-AUTH-001, ACC-AUTH-002, ACC-PHONE-003, ACC-PHONE-005, ACC-PROF-001 |
+| `POST /api/auth/signup` | ACC-AUTH-001, ACC-AUTH-002, ACC-PHONE-002, ACC-PHONE-003, ACC-PHONE-005, ACC-PROF-001 |
 | `POST /api/auth/login` | ACC-AUTH-002, ACC-AUTH-003, ACC-AUTH-004, ACC-AUTH-005, ACC-AUTH-006 |
 | `POST /api/auth/refresh` | ACC-AUTH-005, ACC-AUTH-006 |
 | `POST /api/auth/logout` | ACC-AUTH-005, ACC-AUTH-007 |
@@ -1466,7 +1468,7 @@ VAPID 공개키를 조회한다(추가 결정 D3).
 | ACC-AUTH-006 | `POST /api/auth/login`(세션 생성), `POST /api/auth/refresh`(회전, 404/409) |
 | ACC-AUTH-007 | `POST /api/auth/logout`(세션 폐기, 자연 멱등) |
 | ACC-PHONE-001 | `POST /api/phone-verifications`(발송 0회, 코드를 응답으로 내려줌), `POST .../check`(트랜잭션 밖 제공자 조회 1회, 도착이 확인될 때만 `verified_at` 기록) |
-| ACC-PHONE-002 | `phone_verification`(§1.7) — 접두사 + 6자리 원문, `expires_at = now + 5분`. 발급 상한(번호당 3분에 3건)과 조회 상한(`check_count` 10회) 모두 429 `RATE_LIMITED`. 409 `PHONE_CODE_EXPIRED`·`PHONE_CODE_DISCARDED` |
+| ACC-PHONE-002 | `phone_verification`(§1.7) — 접두사 + 6자리 원문, `expires_at = now + 5분`. 발급 상한(번호당 3분에 3건)과 조회 상한(`check_count` 10회) 모두 429 `RATE_LIMITED`. 조회 상한은 확인(§3)과 가입(§2) 두 경로가 함께 쓰고, 두 경로 모두 코드 불일치가 그 칸을 1 태운다. 409 `PHONE_CODE_EXPIRED`·`PHONE_CODE_DISCARDED` |
 | ACC-PHONE-003 | `POST /api/phone-verifications`의 409 `PHONE_NUMBER_TAKEN`(`SIGNUP`·`CHANGE`만), `POST .../check` 부수효과 4(교체는 확인 성립 시점에만), `POST /api/auth/signup` 부수효과 1 |
 | ACC-PHONE-004 | §3 도입부, `POST .../check` 부수효과 4. 발송 절차 자체는 `AP-NOTIFY-001~003`이 정본 |
 | ACC-PHONE-005 | `POST /api/phone-verifications`의 `purpose` 필드와 목적별 소유·열거 규칙, `POST .../check`의 403(`CHANGE` 타인)과 부수효과 4·5, `POST /api/auth/signup`의 선행조건 네 개와 부수효과 3. `PASSWORD_RESET`을 소진하는 엔드포인트는 없다(404) |
