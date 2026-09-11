@@ -160,11 +160,15 @@ public class TossCardPaymentGateway implements CardPaymentGateway {
             // 2xx인데 본문을 못 읽으면 결과를 모른다. 성공으로 치면 안 된다.
             return body == null ? Map.of() : body;
         }
+        // 오류 본문은 여기서만 읽는다. 2xx는 위에서 이미 돌아갔으므로 성공 경로를 건드리지 않는다.
+        TossErrorReason reason = TossErrorReason.of(response);
         if (status.is4xxClientError()) {
-            log.info("토스 카드 호출 거절. status={}", status.value());
+            log.info("토스 카드 호출 거절. status={}, code={}, message={}",
+                    status.value(), reason.code(), reason.message());
             return null;
         }
-        log.warn("토스 카드 호출 판별 불가. status={}", status.value());
+        log.warn("토스 카드 호출 판별 불가. status={}, code={}, message={}",
+                status.value(), reason.code(), reason.message());
         throw new ProviderUnknownException();
     }
 

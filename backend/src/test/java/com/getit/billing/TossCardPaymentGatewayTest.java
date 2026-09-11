@@ -10,13 +10,18 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.getit.contract.CardPaymentGateway;
 import com.getit.contract.ProviderOutcome;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -40,6 +45,8 @@ class TossCardPaymentGatewayTest {
 
     private MockRestServiceServer server;
     private CardPaymentGateway gateway;
+    private ch.qos.logback.classic.Logger gatewayLogger;
+    private ListAppender<ILoggingEvent> logs;
 
     @BeforeEach
     void setUp() {
@@ -47,6 +54,25 @@ class TossCardPaymentGatewayTest {
         server = MockRestServiceServer.bindTo(builder).build();
         gateway = new TossCardPaymentGateway(
                 new TossPaymentsProperties(SECRET, BASE_URL), builder);
+
+        logs = new ListAppender<>();
+        logs.start();
+        gatewayLogger = (ch.qos.logback.classic.Logger)
+                LoggerFactory.getLogger(TossCardPaymentGateway.class);
+        gatewayLogger.setLevel(Level.INFO);
+        gatewayLogger.addAppender(logs);
+    }
+
+    @AfterEach
+    void tearDown() {
+        gatewayLogger.detachAppender(logs);
+        gatewayLogger.setLevel(null);
+    }
+
+    private String loggedLines() {
+        return logs.list.stream()
+                .map(ILoggingEvent::getFormattedMessage)
+                .reduce("", (a, b) -> a + b + "\n");
     }
 
     // ---- 분류표 -----------------------------------------------------------
@@ -181,5 +207,76 @@ class TossCardPaymentGatewayTest {
         assertThat(gateway.lookupByOrderId("order-1").outcome())
                 .isEqualTo(ProviderOutcome.SUCCEEDED);
         server.verify();
+    }
+
+    // ---- 거절 사유 로깅 ----------------------------------------------------
+    // 개발 서버에서 카드 결제가 한 번도 성공하지 못했는데 로그에 status=400만 남아 원인을
+    // 좁힐 수 없었다. 토스가 준 code·message까지 남긴다. 본문 통째로는 안 된다 — 이 경로의
+    // 요청 본문에 카드번호·카드비밀번호·생년월일이 실린다(AP-NOTIFY-003).
+
+    @Test
+    @DisplayName("4xx 거절은 토스가 준 code와 message를 함께 남긴다")
+    void declineLogsProviderReason() {
+        server.expect(requestTo(BASE_URL + "/v1/billing/bk-1"))
+                .andRespond(withStatus(HttpStatus.BAD_REQUEST)
+                        .body("""
+                                {"code":"REJECT_CARD_COMPANY","message":"카드사에서 거절되었습니다"}
+                                """)
+                        .contentType(MediaType.APPLICATION_JSON));
+
+        assertThat(gateway.approve("idem-1", "order-1", "bk-1", "getit-user-1", 10_000).outcome())
+                .isEqualTo(ProviderOutcome.FAILED);
+        assertThat(loggedLines())
+                .contains("status=400")
+                .contains("REJECT_CARD_COMPANY")
+                .contains("카드사에서 거절되었습니다");
+    }
+
+    @Test
+    @DisplayName("5xx 판별 불가도 사유를 남긴다 — 여기가 사유가 가장 아쉬운 자리다")
+    void unknownLogsProviderReason() {
+        server.expect(requestTo(BASE_URL + "/v1/billing/bk-1"))
+                .andRespond(withStatus(HttpStatus.BAD_GATEWAY)
+                        .body("{\"code\":\"FAILED_INTERNAL_SYSTEM_PROCESSING\",\"message\":\"내부 오류\"}")
+                        .contentType(MediaType.APPLICATION_JSON));
+
+        assertThat(gateway.approve("idem-1", "order-1", "bk-1", "getit-user-1", 10_000).outcome())
+                .isEqualTo(ProviderOutcome.UNKNOWN);
+        assertThat(loggedLines())
+                .contains("status=502")
+                .contains("FAILED_INTERNAL_SYSTEM_PROCESSING")
+                .contains("내부 오류");
+    }
+
+    @Test
+    @DisplayName("본문이 비었거나 JSON이 아니어도 터지지 않고 상태코드는 남는다")
+    void unparsableErrorBodyStillLogsStatus() {
+        server.expect(requestTo(BASE_URL + "/v1/billing/bk-1"))
+                .andRespond(withStatus(HttpStatus.BAD_REQUEST).body(""));
+
+        assertThat(gateway.approve("idem-1", "order-1", "bk-1", "getit-user-1", 10_000).outcome())
+                .isEqualTo(ProviderOutcome.FAILED);
+        assertThat(loggedLines()).contains("status=400").contains("code=null");
+
+        logs.list.clear();
+        server.reset();
+        server.expect(requestTo(BASE_URL + "/v1/billing/bk-1"))
+                .andRespond(withStatus(HttpStatus.BAD_REQUEST)
+                        .body("<html>gateway timeout</html>")
+                        .contentType(MediaType.TEXT_HTML));
+
+        assertThat(gateway.approve("idem-1", "order-1", "bk-1", "getit-user-1", 10_000).outcome())
+                .isEqualTo(ProviderOutcome.FAILED);
+        assertThat(loggedLines()).contains("status=400").contains("code=null");
+    }
+
+    @Test
+    @DisplayName("추출기는 본문이 없거나 배열이어도 null로 물러난다")
+    void reasonParsingDegrades() {
+        assertThat(TossErrorReason.parse(new byte[0])).isEqualTo(new TossErrorReason(null, null));
+        assertThat(TossErrorReason.parse("[1,2]".getBytes(StandardCharsets.UTF_8)))
+                .isEqualTo(new TossErrorReason(null, null));
+        assertThat(TossErrorReason.parse("{\"message\":\"사유만 있다\"}".getBytes(StandardCharsets.UTF_8)))
+                .isEqualTo(new TossErrorReason(null, "사유만 있다"));
     }
 }
