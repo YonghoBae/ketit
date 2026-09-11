@@ -32,4 +32,22 @@ public interface UserSessionRepository extends JpaRepository<UserSession, Long> 
                and s.revokedAt is null
             """)
     int revokeIfLive(@Param("id") Long id, @Param("now") Instant now);
+
+    /**
+     * 그 회원의 살아 있는 세션을 전부 폐기한다.
+     *
+     * <p>비밀번호 재설정이 쓴다({@code ACC-AUTH-008}). 폐기하지 않으면 비밀번호를 바꾼
+     * 의미가 없다 — 훔친 쪽이 이미 쥔 리프레시 토큰으로 계속 들어온다. 엔터티를 하나씩
+     * 돌지 않고 한 문장으로 하는 것은 {@link #revokeIfLive}와 같은 이유다.
+     *
+     * @return 실제로 폐기된 세션 수
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            update UserSession s
+               set s.revokedAt = :now
+             where s.userId = :userId
+               and s.revokedAt is null
+            """)
+    int revokeAllLive(@Param("userId") Long userId, @Param("now") Instant now);
 }

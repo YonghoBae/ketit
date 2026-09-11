@@ -3,6 +3,7 @@ package com.getit.account;
 import com.getit.account.dto.LoginRequest;
 import com.getit.account.dto.LogoutResponse;
 import com.getit.account.dto.MyProfileResponse;
+import com.getit.account.dto.PasswordResetRequest;
 import com.getit.account.dto.RefreshTokenRequest;
 import com.getit.account.dto.SignupRequest;
 import com.getit.account.dto.TokenResponse;
@@ -107,46 +108,18 @@ public class AuthService {
         // 무제한으로 두드리는 오라클이 된다. PhoneVerificationService.check와 같은 모양이다.
         if (Boolean.FALSE.equals(transactionTemplate.execute(
                 status -> burnCheckUnlessCodeMatches(
-                        request.phoneVerificationId(), request.code())))) {
+                        request.phoneVerificationId(), request.code(),
+                        VerificationPurpose.SIGNUP)))) {
             throw ApiException.of(ErrorCode.FORBIDDEN);
         }
         // (2) 원래의 가입 본문. 배타 잠금으로 티켓을 다시 읽고 소진한다.
         return transactionTemplate.execute(status -> createUser(request));
     }
 
-    /**
-     * 코드가 맞으면 {@code true}, 틀리면 {@code check_count}를 한 칸 올리고 {@code false}다 —
-     * 증가를 커밋해야 하므로 여기서 403을 던지지 않는다. 403은 호출자가 낸다.
-     *
-     * <p>상한({@link PhoneVerificationService#MAX_CHECKS})은 대조보다 먼저 본다. 그래야
-     * 소진된 티켓이 "맞았다/틀렸다"를 흘리지 않는다 — 확인 경로와 같은 순서·같은 상한이며,
-     * 두 경로가 같은 카운터를 쓰므로 티켓 하나당 시도는 합쳐서 10회다. 목적이 다른 건은
-     * 그보다도 먼저 404로 걸러 카운터를 태우지 않는다.
-     */
-    private boolean burnCheckUnlessCodeMatches(Long verificationId, String code) {
-        PhoneVerification ticket = verificationRepository.findById(verificationId)
-                .orElseThrow(PhoneErrors::verificationNotFound);
-        // 목적 판정이 카운터보다 먼저다. 가입은 permitAll이라, 여기서 태우고 나서 걸러내면
-        // 남의 CHANGE·PASSWORD_RESET 티켓에 틀린 코드를 던져 확인 상한을 소진시킬 수 있다.
-        // 확인 경로가 거부하는 티켓을 가입 경로가 대신 태워 주는 셈이다. 응답은 없는 id와
-        // 같은 404이므로 티켓의 존재를 흘리지 않는다.
-        if (ticket.getPurpose() != VerificationPurpose.SIGNUP) {
-            throw PhoneErrors.verificationNotFound();
-        }
-        if (ticket.getCheckCount() >= PhoneVerificationService.MAX_CHECKS) {
-            throw PhoneErrors.tooManyChecks();
-        }
-        if (!ticket.getCode().equals(code)) {
-            ticket.recordCheck();
-            return false;
-        }
-        return true;
-    }
-
     private MyProfileResponse createUser(SignupRequest request) {
         Instant now = Kst.now();
-        PhoneVerification ticket = requireVerifiedSignupTicket(
-                request.phoneVerificationId(), request.code(), now);
+        PhoneVerification ticket = requireVerifiedTicket(
+                request.phoneVerificationId(), request.code(), VerificationPurpose.SIGNUP, now);
 
         if (userRepository.existsByEmail(request.email())) {
             throw AuthErrors.emailDuplicate();
@@ -178,18 +151,20 @@ public class AuthService {
     }
 
     /**
-     * 가입에 쓸 수 있는 인증 건인가.
+     * 그 목적으로 쓸 수 있는 인증 건인가.
      *
      * <p>목적이 다른 건은 <b>404</b>다. 403이 아닌 것은 소유자 개념이 없기 때문이고, 409가
-     * 아닌 것은 가입 화면에서 도달할 수 없는 id이기 때문이다 — 그 회원에게 그런 티켓은 없다.
+     * 아닌 것은 그 화면에서 도달할 수 없는 id이기 때문이다 — 그 회원에게 그런 티켓은 없다.
+     *
+     * <p>가입과 재설정이 같은 판정을 쓴다. 목적만 인자로 받는다 — 규칙을 두 벌 두면 갈라진다.
      *
      * <p><b>코드를 가장 먼저 대조한다.</b> id는 순차 BIGINT라 남의 익은 티켓을 훑어 찾을 수
      * 있고, 그걸로 가입하면 피해자의 번호가 공격자 계정에 인증된 채 박힌다 — 피해자는 그
      * 번호로 영영 가입하지 못한다. 발급 응답을 받은 사람만 아는 값은 코드뿐이므로 코드가
      * 티켓의 소유 증표다. 불일치는 403이며 티켓 상태를 아무것도 흘리지 않는다.
      */
-    private PhoneVerification requireVerifiedSignupTicket(
-            Long verificationId, String code, Instant now) {
+    private PhoneVerification requireVerifiedTicket(
+            Long verificationId, String code, VerificationPurpose purpose, Instant now) {
         // 배타 잠금으로 읽는다 — 같은 id로 동시에 들어온 두 가입이 모두 소진 전 상태를
         // 보면 같은 번호가 두 계정에 인증된 채로 남는다(PhoneVerificationRepository 참고).
         PhoneVerification ticket = verificationRepository.findByIdForUpdate(verificationId)
@@ -197,7 +172,7 @@ public class AuthService {
         if (!ticket.getCode().equals(code)) {
             throw ApiException.of(ErrorCode.FORBIDDEN);
         }
-        if (ticket.getPurpose() != VerificationPurpose.SIGNUP) {
+        if (ticket.getPurpose() != purpose) {
             throw PhoneErrors.verificationNotFound();
         }
         if (ticket.isConsumed()) {
@@ -210,6 +185,85 @@ public class AuthService {
             throw PhoneErrors.codeExpired();
         }
         return ticket;
+    }
+
+    /**
+     * 비밀번호 재설정. 번호 소유 증명만으로 바꾸고 그 회원의 세션을 전부 폐기한다
+     * ({@code ACC-AUTH-008}).
+     *
+     * <p>토큰을 발급하지 않는다 — 클라이언트는 새 비밀번호로 로그인한다. {@link #signUp}과
+     * 같은 이유로 토큰 발급 경로를 하나로 유지한다.
+     *
+     * <p><b>트랜잭션이 둘인 것은 의도다.</b> 코드 불일치의 확인 상한 증가가 403과 함께
+     * 롤백되면 추측이 공짜가 되어 상한이 성립하지 않는다 — 증가를 먼저 커밋하고 그다음에
+     * 던진다. {@link PhoneVerificationService#check}가 제공자 호출을 사이에 두고 쓰는 것과
+     * 같은 이유이고 같은 모양이다. 그래서 이 메서드에는 {@code @Transactional}이 없다.
+     */
+    public void resetPassword(PasswordResetRequest request) {
+        if (Boolean.FALSE.equals(transactionTemplate.execute(
+                status -> burnCheckUnlessCodeMatches(
+                        request.phoneVerificationId(), request.code(),
+                        VerificationPurpose.PASSWORD_RESET)))) {
+            // 남의 티켓 id를 내민 것이다. 위 트랜잭션이 커밋한 증가는 그대로 남는다.
+            throw ApiException.of(ErrorCode.FORBIDDEN);
+        }
+        transactionTemplate.executeWithoutResult(status -> applyPasswordReset(request));
+    }
+
+    /**
+     * 소유 증표 대조 한 번. 맞으면 {@code true}, 틀리면 확인 상한을 한 칸 태우고
+     * {@code false}다 — 여기서 던지면 롤백이 그 증가를 지운다. 403은 호출자가 낸다.
+     *
+     * <p>순서가 계약이다. <b>목적</b>이 먼저다 — 다른 목적의 티켓은 이 경로에서 없는 id와
+     * 구분되지 않아야 한다. <b>상한</b>이 코드 대조보다 앞이다 — 뒤에 두면 상한에 걸린
+     * 티켓이 "맞았다/틀렸다"를 여전히 흘린다({@link PhoneVerificationService#check}와 같다).
+     *
+     * <p>확인 경로와 같은 카운터를 쓰므로 티켓 하나당 시도는 두 경로를 합쳐
+     * {@link PhoneVerificationService#MAX_CHECKS}회다. 가입도 재설정도 permitAll이라,
+     * 목적을 먼저 걸러내지 않으면 남의 목적 티켓의 상한을 대신 태워 줄 수 있다.
+     *
+     * <p><b>{@link #requireVerifiedTicket}과 순서가 반대인 것은 의도다.</b> 저쪽은 코드가
+     * 먼저고 목적이 나중이라 목적이 다른 티켓도 "코드가 틀렸다"는 403으로 덮인다. 여기서
+     * 그렇게 하면 아무 id에 아무 코드나 넣었을 때 <b>확인 상한을 태우지 않고</b> 그 id가
+     * 존재하는지를 알아내는 오라클이 생긴다 — 순차 BIGINT라 전수 조사가 공짜가 된다.
+     * 그래서 목적을 먼저 본다. 대가로 이 경로는 "살아 있는 {@code PASSWORD_RESET} 티켓이면
+     * 403, 아니면 404"를 흘린다 — 어떤 순차 id가 재설정 티켓인지가 드러난다. 그 정보는
+     * 한 칸씩 태워 가며 사야 하고 티켓당 {@link PhoneVerificationService#MAX_CHECKS}회에
+     * 묶이는 반면, 반대로 두면 무료 오라클이 된다. 둘 중 싼 쪽을 골랐다.
+     */
+    private boolean burnCheckUnlessCodeMatches(
+            Long verificationId, String code, VerificationPurpose purpose) {
+        PhoneVerification ticket = verificationRepository.findById(verificationId)
+                .orElseThrow(PhoneErrors::verificationNotFound);
+        if (ticket.getPurpose() != purpose) {
+            throw PhoneErrors.verificationNotFound();
+        }
+        if (ticket.getCheckCount() >= PhoneVerificationService.MAX_CHECKS) {
+            throw PhoneErrors.tooManyChecks();
+        }
+        if (!ticket.getCode().equals(code)) {
+            ticket.recordCheck();
+            return false;
+        }
+        return true;
+    }
+
+    /** 두 번째 트랜잭션. 코드는 이미 맞았고, 여기서 티켓의 나머지 상태와 계정을 본다. */
+    private void applyPasswordReset(PasswordResetRequest request) {
+        Instant now = Kst.now();
+        PhoneVerification ticket = requireVerifiedTicket(
+                request.phoneVerificationId(), request.code(),
+                VerificationPurpose.PASSWORD_RESET, now);
+        User user = userRepository
+                .findByPhoneNumberAndPhoneVerifiedAtIsNotNull(ticket.getPhoneNumber())
+                .orElseThrow(AuthErrors::accountNotFound);
+
+        user.changePassword(passwordEncoder.encode(request.newPassword()));
+        ticket.consume(now);
+        // 폐기가 마지막이다. revokeAllLive가 영속성 컨텍스트를 비우므로(clearAutomatically)
+        // 뒤에 오는 엔터티 변경은 detach된 인스턴스에 찍혀 조용히 사라진다. 앞의 두 변경은
+        // 이 호출의 flushAutomatically가 먼저 내보낸다.
+        sessionRepository.revokeAllLive(user.getId(), now);
     }
 
     /**

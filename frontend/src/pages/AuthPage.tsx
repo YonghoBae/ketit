@@ -28,6 +28,7 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   const location = useLocation()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [passwordConfirm, setPasswordConfirm] = useState('')
   const [nickname, setNickname] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
@@ -38,7 +39,8 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   const [panelKey, setPanelKey] = useState(0)
 
   const isLogin = mode === 'login'
-  const requestedPath = (location.state as { from?: string } | null)?.from
+  const state = location.state as { from?: string; notice?: string } | null
+  const requestedPath = state?.from
   const destination = requestedPath?.startsWith('/') && !requestedPath.startsWith('//')
     ? requestedPath
     : '/'
@@ -51,6 +53,11 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
     setFieldErrors({})
     const verified = ticket
     if (!isLogin && verified === null) return
+    // 확인 입력은 화면의 오타 방지 장치다. 서버로 보내지 않는다 — 보내면 같은 규칙이 두 곳에 생긴다.
+    if (!isLogin && password !== passwordConfirm) {
+      setFieldErrors({ passwordConfirm: '비밀번호가 일치하지 않습니다.' })
+      return
+    }
     setSubmitting(true)
     try {
       if (isLogin) await auth.login(email.trim(), password)
@@ -90,15 +97,18 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
             <PhoneVerificationPanel key={panelKey} purpose="SIGNUP" onVerified={(verificationId, code) => setTicket({ id: verificationId, code })} onInvalidated={() => setTicket(null)} />
           </div>
         )}
+        {state?.notice && <p className="mt-5 rounded-md border border-green-line bg-green-soft px-4 py-3 text-sm leading-5 text-green-deep" role="status">{state.notice}</p>}
         <form className="mt-7 grid gap-5" onSubmit={submit} noValidate>
           {!isLogin && <TextField label="닉네임" value={nickname} onChange={(event) => setNickname(event.target.value)} minLength={1} maxLength={30} required autoComplete="nickname" error={fieldErrors.nickname} />}
           <TextField label="이메일" type="email" value={email} onChange={(event) => setEmail(event.target.value)} maxLength={120} required autoComplete="email" error={fieldErrors.email} />
           <TextField label="비밀번호" type="password" value={password} onChange={(event) => setPassword(event.target.value)} minLength={8} maxLength={72} required autoComplete={isLogin ? 'current-password' : 'new-password'} error={fieldErrors.password} hint={!isLogin ? '8자 이상 72자 이하로 입력해주세요.' : undefined} />
+          {!isLogin && <TextField label="비밀번호 확인" type="password" value={passwordConfirm} onChange={(event) => setPasswordConfirm(event.target.value)} minLength={8} maxLength={72} required autoComplete="new-password" error={fieldErrors.passwordConfirm} />}
           {error && <p className="rounded-md bg-red-50 px-4 py-3 text-sm leading-5 text-red-800" role="alert">{error}</p>}
           <Button type="submit" busy={submitting} disabled={!isLogin && ticket === null} className="w-full">{submitting ? '처리 중…' : (isLogin ? '로그인' : '가입하고 로그인')}</Button>
           {!isLogin && ticket === null && <p className="text-xs text-ink-secondary">휴대전화 인증을 먼저 완료해주세요.</p>}
         </form>
         <p className="mt-6 text-center text-sm text-ink-secondary">{isLogin ? '처음 오셨나요?' : '이미 계정이 있나요?'} <Link className="inline-flex min-h-11 items-center font-extrabold text-green-deep" to={isLogin ? '/signup' : '/login'} state={{ from: destination }}>{isLogin ? '회원가입' : '로그인'}</Link></p>
+        {isLogin && <p className="mt-1 text-center text-sm text-ink-secondary"><Link className="inline-flex min-h-11 items-center font-extrabold text-green-deep" to="/password-reset">비밀번호를 잊으셨나요?</Link></p>}
       </section>
     </main>
   )

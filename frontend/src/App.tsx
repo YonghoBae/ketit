@@ -28,6 +28,7 @@ import PerformanceDetailPage from './pages/PerformanceDetailPage'
 import PerformanceSyncRunsPage from './pages/PerformanceSyncRunsPage'
 import TradePage from './pages/TradePage'
 import AuthPage from './pages/AuthPage'
+import PasswordResetPage from './pages/PasswordResetPage'
 import AddressManagePage from './pages/my/AddressManagePage'
 import MyHomePage from './pages/my/MyHomePage'
 import PointsPage from './pages/my/PointsPage'
@@ -56,6 +57,7 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<AuthPage mode="login" />} />
       <Route path="/signup" element={<AuthPage mode="signup" />} />
+      <Route path="/password-reset" element={<PasswordResetPage />} />
       <Route element={<AppShell />}>
         <Route path="/admin/disputes" element={<AdminDisputesRoute />} />
         <Route path="/admin/disputes/:disputeId" element={<AdminDisputesRoute />} />

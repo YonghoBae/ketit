@@ -50,6 +50,9 @@ public interface UserRepository extends JpaRepository<User, Long> {
      */
     boolean existsByPhoneNumberAndPhoneVerifiedAtIsNotNull(String phoneNumber);
 
+    /** 그 번호를 인증한 회원. 비밀번호 찾기가 번호만으로 계정을 특정한다({@code ACC-PHONE-003}). */
+    Optional<User> findByPhoneNumberAndPhoneVerifiedAtIsNotNull(String phoneNumber);
+
     /**
      * 리뷰가 만드는 두 캐시값을 함께 쓴다.
      *
