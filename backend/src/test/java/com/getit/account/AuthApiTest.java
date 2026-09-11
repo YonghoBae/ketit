@@ -285,6 +285,51 @@ class AuthApiTest {
                 .andExpect(status().isCreated());
     }
 
+    @Test
+    @DisplayName("가입의 코드 불일치도 check_count를 태운다 — 롤백되면 무제한 추측이 된다 (AC-ACC-PHONE-002)")
+    void signupWrongCodeBurnsACheck() throws Exception {
+        long ticket = verifiedSignupTicket(PHONE);
+        long before = checkCountOf(ticket);
+
+        mockMvc.perform(signup(EMAIL, PASSWORD, NICKNAME, ticket, "GETIT 000000"))
+                .andExpect(status().isForbidden());
+
+        assertThat(checkCountOf(ticket)).isEqualTo(before + 1);
+    }
+
+    @Test
+    @DisplayName("확인 상한을 다 쓴 티켓은 코드를 대조하기 전에 가입에서 막힌다 (AC-ACC-PHONE-002)")
+    void signupRejectsExhaustedTicket() throws Exception {
+        long ticket = verifiedSignupTicket(PHONE);
+        jdbcClient.sql("UPDATE phone_verification SET check_count = 10 WHERE id = :id")
+                .param("id", ticket).update();
+
+        // 코드는 맞다. 그래도 상한이 먼저이므로 429이고 회원은 만들어지지 않는다.
+        mockMvc.perform(signup(EMAIL, PASSWORD, NICKNAME, ticket))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("RATE_LIMITED"));
+
+        assertThat(countUsers()).isZero();
+        assertThat(checkCountOf(ticket)).isEqualTo(10);
+    }
+
+    @Test
+    @DisplayName("가입 경로로는 다른 목적의 티켓 확인 상한을 태울 수 없다 (AC-ACC-PHONE-002)")
+    void signupDoesNotBurnOtherPurposeTicket() throws Exception {
+        long ticket = verifiedSignupTicket(PHONE);
+        jdbcClient.sql("UPDATE phone_verification SET purpose = 'CHANGE' WHERE id = :id")
+                .param("id", ticket).update();
+        long before = checkCountOf(ticket);
+
+        // 가입은 permitAll이다. 목적이 먼저 걸러지므로 없는 id와 같은 404이고,
+        // 남의 티켓 카운터는 한 칸도 줄지 않는다.
+        mockMvc.perform(signup(EMAIL, PASSWORD, NICKNAME, ticket, "GETIT 000000"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("PHONE_VERIFICATION_NOT_FOUND"));
+
+        assertThat(checkCountOf(ticket)).isEqualTo(before);
+    }
+
     // ---- 로그인 ---------------------------------------------------------
 
     @Test
@@ -492,6 +537,11 @@ class AuthApiTest {
                         {"email":"%s","password":"%s","nickname":"%s","phoneVerificationId":%d,\
                         "code":"%s"}"""
                         .formatted(email, password, nickname, phoneVerificationId, code));
+    }
+
+    private long checkCountOf(long verificationId) {
+        return jdbcClient.sql("SELECT check_count FROM phone_verification WHERE id = :id")
+                .param("id", verificationId).query(Long.class).single();
     }
 
     private String codeOf(long verificationId) {
