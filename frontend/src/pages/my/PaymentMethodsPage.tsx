@@ -4,6 +4,7 @@ import { useAuth } from '../../auth/AuthProvider'
 import { USE_MOCK_API } from '../../config/runtime'
 import Button from '../../features/common/Button'
 import TextField from '../../features/common/TextField'
+import { shortNumber } from '../../features/my/paymentMethod'
 import { cardClass, EmptyNote } from '../../features/my/ui'
 import SettlementAccountPanel from '../../features/account/SettlementAccountPanel'
 
@@ -41,8 +42,6 @@ function validate(draft: PaymentMethodRegistration) {
   if (!draft.alias.trim() || draft.alias.trim().length > 30) errors.alias = '별칭을 1~30자로 입력해주세요.'
   return errors
 }
-function shortNumber(masked: string) { return masked.match(/\d{4}$/)?.[0] ? `•••• ${masked.slice(-4)}` : masked }
-
 export default function PaymentMethodsPage() {
   const { token } = useAuth()
   const [methods, setMethods] = useState<PaymentMethod[]>(USE_MOCK_API ? previewMethods : [])

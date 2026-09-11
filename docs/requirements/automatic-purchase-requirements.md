@@ -71,7 +71,7 @@
 | AP-PAY-007 | If idempotency-key retry and order lookup both fail to determine the result, payment becomes REVIEW_REQUIRED immediately and no second authorization occurs. |
 | AP-PAY-008 | Approval followed by local failure retries finalization before refund compensation. |
 | AP-PAY-009 | Provider idempotency key, provider order id, order listing, order payment, and non-null order agent are unique. |
-| AP-PAY-010 | Manual, offer, and automatic purchases all use the same card payment provider; automatic purchase alone charges an arbitrary amount against a stored billing key. |
+| AP-PAY-010 | Manual, offer, and automatic purchases all use the same card payment provider; manual and offer purchases charge either a saved billing key or a widget-issued payment key, while automatic purchase always charges an arbitrary amount against a stored billing key. |
 | AP-PAY-011 | Refund to the buyer is a card payment cancellation against the original payment's provider payment key, not an account transfer; settlement to the seller remains an account transfer. |
 | AP-REC-001 | Administrator reconciliation resolves REVIEW_REQUIRED through normal success or failure transitions. |
 | AP-REC-002 | Server restart resumes REQUESTED and UNKNOWN reconciliation without a new charge. |
@@ -207,6 +207,7 @@ seller_status        = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
   - `provider_idempotency_key`는 GETIT이 채번해 토스페이먼츠 호출마다 `Idempotency-Key` 헤더로 보내는 값이다. 토스페이먼츠는 같은 키의 재요청에 저장된 원 응답을 그대로 재생하므로(15일 유효), 재시도는 새 승인을 일으키지 않는다(`docs/integrations/toss-payments-contract.md`).
   - 외부 호출은 DB 트랜잭션 밖에서 수행한다. `provider_order_id`도 같은 마커 트랜잭션에서 커밋하며 재사용하지 않는다.
   - SSAFY 시절의 (구독, 결제일, 금액) 이력 대사, 1원 센티널 배제 규칙, 동일 결제수단 직렬화 불변식은 더 이상 필요 없다 — 토스페이먼츠의 멱등 보장이 그 문제 자체를 없앤다.
+  - 승인이 열려 있는 동안 그 결제수단을 교체하지 못하게 하는 보호(`ix_payment_method_open`, `PATCH /api/payment-methods/{paymentMethodId}`의 409 `PAYMENT_IN_PROGRESS`)는 **수동·가격제안의 등록 카드 승인에도 그대로 적용된다.** 그 경로가 `payment.payment_method_id`를 채우게 됐기 때문이다(AP-PAY-010). 직렬화 지연은 **한 방향으로만** 작동한다 — 사람의 승인은 같은 카드에 열린 결제가 있어도 미루지 않지만(누군가 응답을 기다리고 있다), 사람의 승인이 열려 있으면 같은 카드의 **이후 에이전트 승인은 미뤄진다.** 열린 결제를 세는 쪽에 경로 구분이 없기 때문이며, 이것이 이 기능이 만든 새 결과다.
 - **AP-PAY-003** 성공은 payment SUCCEEDED, order PAID, listing SOLD, agent DONE을 원자적으로 기록한다.
 - **AP-PAY-004** 명확한 실패는 payment FAILED, listing AVAILABLE, agent PAYMENT_FAILED로 기록하고 다음 후보를 매칭한다.
   - 여러 카드를 차례로 승인 시도하지 않는다. 구매자는 실패 원인을 확인한 뒤 AP-REG-007로 같은 조건의 새 에이전트를 등록할 수 있다.
@@ -226,8 +227,13 @@ seller_status        = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
 - **AP-PAY-009** `provider_idempotency_key`·`provider_order_id`·scoped idempotency tuple과 order의 listing/payment 및 non-null agent가 유일하다.
   - 멱등 범위는 (인증 사용자, 메서드, 경로, 리소스) 조합이다. 요청 지문과 원 응답을 저장해둔다. 같은 payload로 재요청하면 저장해둔 원 응답을 그대로 재생한다. payload가 다르면 멱등키 재사용 충돌로 거부한다. 이 재생 처리는 version·상태 검사보다 먼저 일어난다. 이건 GETIT 자체 API 계층의 멱등성이며, 토스페이먼츠에 보내는 `provider_idempotency_key`(AP-PAY-002)와는 다른 층이다.
   - 하나의 에이전트에는 성공 주문이 최대 하나다. HTTP 재요청은 기존 결제 상태를 반환하고 새 결제를 만들지 않는다.
-- **AP-PAY-010** 수동·가격제안·자동구매 세 경로 모두 같은 카드결제 제공자(토스페이먼츠)를 쓴다. 자동구매만 미리 발급해둔 빌링키에 임의 금액을 청구하고(빌링 승인 API), 수동·가격제안은 그때그때 프론트엔드 결제위젯이 발급한 결제 키를 확정한다(결제 승인 API).
+- **AP-PAY-010** 수동·가격제안·자동구매 세 경로 모두 같은 카드결제 제공자(토스페이먼츠)를 쓴다. 자동구매는 미리 발급해둔 빌링키에 임의 금액을 청구한다(빌링 승인 API). 수동·가격제안은 **결제 경로가 둘이다** — 구매자가 등록해 둔 결제수단을 지목하면 자동구매와 같은 빌링 승인으로 청구하고, 지목하지 않으면 그때그때 프론트엔드 결제위젯이 발급한 결제 키를 확정한다(결제 승인 API). 요청이 `paymentMethodId`를 실었는지 `paymentKey`를 실었는지가 그 분기이며, 필드명·오류코드는 `docs/api/trade-api.md` §4가 정본이다.
+  - **왜 경로가 둘인가.** 구매자가 이미 등록해 둔 카드를 살 때마다 다시 입력하게 할 이유가 없다. 그리고 분기 비용이 제공자 호출 한 줄뿐이다 — 승인 이후는 세 경로가 한 줄도 갈리지 않고 같은 `payment`·`order` 흐름으로 합류한다(`ESCROW-FLOW-001`).
+  - **빌링키는 정기결제용으로 발급받는 값이다.** 일회성 구매를 그 키로 승인하는 것은 테스트 환경에서 그대로 동작하지만, 실서비스라면 라이브 심사에서 용도를 그렇게 신고해야 한다(`docs/integrations/toss-payments-contract.md` — 자동결제(빌링)는 라이브 전환 시 별도 리스크 검토·추가 계약 대상이다). 이 프로젝트는 테스트 환경만 쓰므로 그대로 간다. 이 판단을 여기 적어 두는 이유는, 적어 두지 않으면 나중에 같은 논의를 처음부터 다시 하기 때문이다.
+  - 카드 청구액이 0보다 크면 `paymentMethodId`와 `paymentKey` 중 **정확히 하나**만 온다. 둘 다 오거나 둘 다 없는 것은 모양이 아니라 값 조합이 성립하지 않는 것이므로 422다(`escrow-order-requirements.md` §1.2). 포인트로 총액을 다 내면 카드 청구액이 0이라 **둘 다 없는 것이 정상**이고 제공자 호출 자체가 없다.
+  - 지목한 결제수단은 **본인 소유이고 쓸 수 있어야 한다** — 없으면 404, 남의 것이면 403(존재를 은닉하지 않는다), 해지됐거나 빌링키가 없으면 409다. 자동구매 등록이 쓰는 것과 같은 판정이며 같은 오류코드를 쓴다(AP-REG-002의 상태 조건). 이 판정은 **매물 검증보다도, 위 422보다도 먼저** 한다 — 소유·상태는 로컬 읽기뿐이라 미룰 이유가 없고, 검증 실패가 선점·멱등키 커밋 뒤로 가면 아무도 처리할 수 없는 결제 행이 대사 큐에 쌓인다.
   - 세 경로는 승인 후 공통 `payment`·`order` 흐름으로 합류하며, 모두 `payment.provider_payment_key`를 얻는다는 점에서 이제 대칭적이다(SSAFY 시절엔 자동구매 경로만 취소 식별자가 없었다).
+  - `payment.payment_method_id`는 등록 카드로 청구한 경우 **사람이 사는 경로에서도 채워진다.** 자동구매인지 아닌지는 `payment.agent_id`로만 판별한다(ERD §3.9).
 - **AP-PAY-011** 구매자에게 나가는 환불은 원 결제의 `provider_payment_key`를 대상으로 한 카드 결제 취소이며 계좌 이체가 아니다.
   - 판매자 취소(`SELLER_CANCEL`), 분쟁 구매자 승소(`DISPUTE_BUYER_WON`), 승인 후 로컬 확정 실패 보상(`APPROVAL_COMPENSATION`) 셋 다 같은 카드 취소 API 하나로 처리한다.
   - **판매자에게 나가는 정산은 이 규칙과 무관하며 여전히 계좌 이체다**(AP-ORDER-004). PG는 가맹점 정산계좌로 돈을 넣어줄 뿐 플랫폼이 판매자에게 나눠주는 건 플랫폼의 책임이기 때문이다.
@@ -354,7 +360,7 @@ seller_status        = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
 | AC-AP-PAY-007 | 재시도·조회로도 판별 불가한 UNKNOWN | 판별 실패 확인 즉시 상태 전이 | payment REVIEW_REQUIRED, listing PAYMENT_PENDING 유지, agent PAYMENT_PENDING 유지, order 0건 | 재시도 1회, 조회 1회, 승인 0회 | 확인 대기 알림 1건 | 재승인 없음 |
 | AC-AP-PAY-008 | 승인 성공 후 결과 트랜잭션이 계속 실패 | 복구 작업이 확정을 재시도하고 끝내 실패 | 확정 재시도 성공 시 AP-PAY-003 결과, 최종 실패 시 refund REQUESTED(order_id NULL, payment 참조) 생성 후 카드 취소 성공 시 같은 트랜잭션에서 payment CANCELLED·listing AVAILABLE·agent PAYMENT_PENDING → PAYMENT_FAILED | 확정 재시도에 외부 호출 0회, 카드 취소 1회 | 보상 환불 알림 1건 | 승인은 성공 상태로 유지되고 카드 취소로 상쇄 |
 | AC-AP-PAY-009 | 성공한 자동구매 주문 1건 | 같은 payload로 같은 Idempotency-Key 재요청, 다른 payload로 같은 키 재요청, 같은 매물·에이전트에 두 번째 주문 시도 | 같은 payload는 원 응답 재생, 다른 payload는 409 IDEMPOTENCY_KEY_REUSED, 매물·payment·non-null agent 유일 제약으로 두 번째 order 실패, order 총 1건 | 재요청에 외부 호출 0회 | 재요청으로 추가 알림 없음 | 추가 승인 0회 |
-| AC-AP-PAY-010 | 같은 매물에 대한 자동구매 경로와 수동 구매 경로 | 각각 결제 실행 | 자동구매는 빌링 승인, 수동·가격제안은 결제 승인(confirm)으로 각각 provider_payment_key를 얻어 payment 기록, 두 경로 모두 order PAID로 합류 | 경로별 승인 1회 | 경로별 알림 1건 | 두 경로 모두 승인 성공 |
+| AC-AP-PAY-010 | 같은 매물에 대한 자동구매, 등록 카드를 지목한 수동구매, 위젯 키로 내는 수동·가격제안 결제 | 각각 결제 실행. 등록 카드 경로에 결제수단을 하나도 안 보내거나 두 필드를 다 보내는 요청, 없는·남의·해지된 결제수단을 지목한 요청도 함께 시도 | 자동구매와 등록 카드 경로는 빌링 승인, 위젯 경로는 결제 승인(confirm)으로 각각 provider_payment_key를 얻어 payment 기록. payment.payment_method_id는 등록 카드 경로에서만 non-null이고 위젯·포인트 전액은 NULL이며 자동구매 판별은 agent_id로만 한다. 세 경로 모두 order PAID로 합류. 둘 다\|둘 다 아님은 422 PAYMENT_SOURCE_INVALID, 결제수단은 없으면 404·남의 것이면 403·쓸 수 없으면 409이고 이 셋이 매물 오류와 422보다 먼저 판정되며 payment 행도 매물 선점도 생기지 않는다 | 경로별 승인 1회, 오류 요청은 0회 | 경로별 알림 1건 | 세 경로 모두 승인 성공 |
 | AC-AP-PAY-011 | SUCCEEDED 상태이고 provider_payment_key가 있는 payment | 판매자 취소·분쟁 구매자 승소·승인 보상 세 원인 각각으로 환불 실행 | 세 경우 모두 같은 카드 취소 API 하나로 refund SUCCEEDED, payment CANCELLED 기록. 구매자 계좌 연결 여부와 무관하게 즉시 실행 | 카드 취소 1회, 계좌 이체 0회 | 환불 완료 알림 1건 | 원 결제를 대상으로 한 취소 성공 |
 | AC-AP-REC-001 | payment REVIEW_REQUIRED 1건 | 관리자가 이력 근거로 성공 또는 실패로 판정 | 성공 판정은 payment SUCCEEDED·order PAID·listing SOLD·agent DONE, 실패 판정은 payment FAILED·listing AVAILABLE·agent PAYMENT_FAILED, 관리자 전용 상태 신설 없음 | 조회 호출만, 승인 0회 | 판정 결과 알림 1건 | 재승인 없이 확정 |
 | AC-AP-REC-002 | 마커 없는 REQUESTED 1건과 마커 있는 UNKNOWN 1건 | 서버 재시작 후 복구 실행 | 마커 없는 건은 마커 생성 후 승인 1회 진행, 마커 있는 건은 이력 조회로만 확정, 중복 payment 0건 | 마커 없는 건 승인 1회, 마커 있는 건 승인 0회 | 확정된 건만 알림 | 이중 승인 0회 |
@@ -428,7 +434,7 @@ Task 1–5 산출물의 교차 정합 결과다. 각 `AP-*` 요구사항은 아�
 | TRACE-AP-PAY-007 | `payment.status = REVIEW_REQUIRED`(listing·agent는 `PAYMENT_PENDING` 유지), §5.3 | 9, 17, 18 목록, 19 대사 / 내부: 재시도·조회 판별 실패 | SEQ-07(재승인 0회와 관리자 해소) | §10.3 AC-AP-PAY-007 |
 | TRACE-AP-PAY-008 | `refund`(`order_id` NULL, `payment_id` non-null, `cause = APPROVAL_COMPENSATION`, `provider_idempotency_key`), `ux_refund_payment`, §4.5 보상 환불 불변식 | 5, 6, 26 대사 / 내부: 승인 후 확정 실패 복구 | SEQ-08(확정 재시도 → 카드 취소 → 판별 실패 시 조회 전용 복구) | §10.3 AC-AP-PAY-008 |
 | TRACE-AP-PAY-009 | `ux_payment_provider_idem`, `ux_payment_provider_order`, `ux_payment_agent`, `ux_order_payment`, `ux_order_listing`, `ux_order_agent`, `ux_idempotency_scope`, `idempotency_record` 전체 | 7, 13, 14, 15 / 내부: 멱등 레코드 정리 | SEQ-09, SEQ-10 | §10.3 AC-AP-PAY-009 |
-| TRACE-AP-PAY-010 | `payment.payment_method_id`(자동구매 여부), `provider_payment_key`(경로 무관 공통), 공통 `` `order` `` 합류 | 14, 15 / 내부: 자동구매 승인 | SEQ-04(빌링 승인), SEQ-09(결제 승인 confirm) | §10.3 AC-AP-PAY-010 |
+| TRACE-AP-PAY-010 | `payment.agent_id`(자동구매 여부의 유일한 구조적 판별자), `payment.payment_method_id`(등록 카드로 청구한 경우에만 non-null — 사람이 사는 경로도 채우므로 자동구매 판별에는 쓰지 않는다), `provider_payment_key`(경로 무관 공통), 공통 `` `order` `` 합류 | 14, 15 / 내부: 자동구매 승인 | SEQ-04(빌링 승인), SEQ-09(결제 승인 confirm) | §10.3 AC-AP-PAY-010 |
 | TRACE-AP-PAY-011 | `refund.provider_idempotency_key`·`provider_cancel_key`, `payment.provider_payment_key` 경유 | 22, 24, 26 / 내부: 승인 보상 복구 | SEQ-15(카드 취소, financial_operation 미사용) | §10.3 AC-AP-PAY-011 |
 | TRACE-AP-REC-001 | `payment`·`settlement`·`refund`의 `REVIEW_REQUIRED → SUCCEEDED\|FAILED` 전이(관리자 전용 상태 없음) + `financial_operation` `REVIEW_REQUIRED → SUCCEEDED\|FAILED`와 근거 `HISTORY_LOOKUP` 자식 | 18, 19, 25, 26 | SEQ-07(결제), SEQ-14(정산), SEQ-15(환불) | §10.3 AC-AP-REC-001 |
 | TRACE-AP-REC-002 | `payment.provider_idempotency_key`·`unknown_since`, `ix_payment_recovery`(재시작 후 재개는 `Idempotency-Key` 재사용으로 이뤄지며 `financial_operation`을 거치지 않는다) + 정산 경로는 여전히 `financial_operation.request_started_at`(non-null이면 mutation 재전송 금지)과 `HISTORY_LOOKUP` 자식 | 내부: 서버 재시작 복구 | SEQ-03, SEQ-08, SEQ-14(정산 마커 이후 조회 전용 복구) | §10.3 AC-AP-REC-002 |

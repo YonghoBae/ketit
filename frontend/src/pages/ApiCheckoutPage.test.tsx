@@ -1,0 +1,201 @@
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Route, Routes } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import ApiCheckoutPage from './ApiCheckoutPage'
+
+const requestPayment = vi.fn(async () => undefined)
+vi.mock('../payments/tossWidget', () => ({
+  mountTossWidget: vi.fn(async () => ({ requestPayment, setAmount: async () => undefined, renderPaymentMethods: async () => undefined })),
+}))
+vi.mock('../auth/AuthProvider', () => ({
+  useAuth: () => ({ token: 'test-token', user: { id: 9, email: 'buyer@example.com', nickname: '구매자', phoneNumber: '01012345678', pointBalance }, loading: false, refreshUser: async () => undefined }),
+}))
+const { mountTossWidget } = await import('../payments/tossWidget')
+
+let pointBalance = 0
+
+const performance = { id: 214, title: '레미제라블 내한공연', genre: '뮤지컬', venueName: '블루스퀘어', posterUrl: null, startsOn: '2026-09-01', endsOn: '2026-09-30', seatScale: 1766, seatGradeParsed: true, seatGradePrices: { R: 132000 }, sessionCount: 1 }
+const listing = {
+  listingId: 5121, sellerId: 880, sellerNickname: '티켓요정', sellerReviewScore: 4.6,
+  performanceId: 214, sessionId: 4487, sessionStartsAt: '2026-09-20T18:00:00+09:00',
+  type: 'NORMAL', quantity: 1, seatType: 'RESERVED', seatGrade: 'R석', floor: 1, zone: 'F14',
+  rowNo: '8', seatNumbers: [11], entryNo: null, sellerAttestedAdjacent: true,
+  delivery: ['PIN'], price: 100000, faceValue: 132000, currentUnitPrice: 100000,
+  discountRate: 24, negotiable: false, offerAvailable: false, minOfferedPrice: null,
+  remainingOfferCount: null, dutch: null, description: '', status: 'AVAILABLE',
+  version: 0, createdAt: '2026-09-01T10:00:00+09:00', pricedAt: '2026-09-03T10:00:00+09:00',
+}
+const card = { id: 7, issuerCode: 'SHINHAN', maskedNumber: '100576******8098', alias: '신한 자동결제', status: 'ACTIVE', version: 0, revocation: 'NONE' }
+
+type Call = { url: string; init?: RequestInit }
+function mockApi(options: { methods?: unknown[]; methodsFail?: boolean; purchase?: () => Response } = {}) {
+  const calls: Call[] = []
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input); calls.push({ url, init })
+    if (url.endsWith('/api/payment-methods')) {
+      if (options.methodsFail) return new Response(JSON.stringify({ code: 'INTERNAL_ERROR', message: 'nope' }), { status: 500 })
+      return new Response(JSON.stringify({ items: options.methods ?? [], nextCursor: null, hasNext: false }))
+    }
+    if (url.includes('/purchase')) return options.purchase?.() ?? new Response(JSON.stringify({ paymentId: 1, orderId: 33, orderStatus: 'PAID' }))
+    if (url.includes('/api/listings/')) return new Response(JSON.stringify(listing))
+    if (url.includes('/api/performances/')) return new Response(JSON.stringify(performance))
+    return new Response(null, { status: 404 })
+  }))
+  return calls
+}
+
+function renderCheckout(query = '') {
+  return render(<MemoryRouter initialEntries={[`/checkout/5121${query}`]}><Routes><Route path="/checkout/:ticketId" element={<ApiCheckoutPage />} /></Routes></MemoryRouter>)
+}
+const payButton = () => screen.getByRole('button', { name: /결제하기/ })
+
+beforeEach(() => vi.stubEnv('VITE_TOSS_CLIENT_KEY', 'test-client-key'))
+afterEach(() => { sessionStorage.clear(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.mocked(mountTossWidget).mockClear(); requestPayment.mockClear(); pointBalance = 0 })
+
+describe('ApiCheckoutPage 결제수단 선택', () => {
+  it('등록 카드가 있으면 목록이 보이고 첫 항목이 선택돼 있다', async () => {
+    mockApi({ methods: [card, { ...card, id: 8, alias: '국민 예비', issuerCode: 'KB' }] })
+    renderCheckout()
+    const first = await screen.findByRole('radio', { name: /신한 자동결제/ })
+    expect(first).toBeChecked()
+    expect(screen.getByRole('radio', { name: /국민 예비/ })).not.toBeChecked()
+    expect(screen.getByRole('radio', { name: '다른 카드로 결제' })).not.toBeChecked()
+  })
+
+  it('등록 카드로 결제하면 paymentMethodId만 싣는다', async () => {
+    const calls = mockApi({ methods: [card] })
+    renderCheckout()
+    await screen.findByRole('radio', { name: /신한 자동결제/ })
+    await userEvent.click(payButton())
+    await waitFor(() => expect(calls.some(({ url }) => url.includes('/purchase'))).toBe(true))
+    const body = JSON.parse(String(calls.find(({ url }) => url.includes('/purchase'))!.init?.body))
+    expect(body).toMatchObject({ paymentMethodId: 7, amount: 100000 })
+    expect(body.paymentKey).toBeUndefined()
+    expect(mountTossWidget).not.toHaveBeenCalled()
+  })
+
+  it('다른 카드로 결제를 고르면 위젯을 마운트하고 결제창을 연다', async () => {
+    mockApi({ methods: [card] })
+    renderCheckout()
+    await userEvent.click(await screen.findByRole('radio', { name: '다른 카드로 결제' }))
+    await waitFor(() => expect(mountTossWidget).toHaveBeenCalled())
+    await userEvent.click(payButton())
+    await waitFor(() => expect(requestPayment).toHaveBeenCalled())
+  })
+
+  it('등록 카드가 없으면 선택 UI 없이 위젯만 보인다', async () => {
+    mockApi({ methods: [] })
+    renderCheckout()
+    await waitFor(() => expect(mountTossWidget).toHaveBeenCalled())
+    expect(screen.queryByRole('radio', { name: '다른 카드로 결제' })).not.toBeInTheDocument()
+  })
+
+  it('목록 조회가 실패해도 위젯으로 결제할 수 있다', async () => {
+    mockApi({ methodsFail: true })
+    renderCheckout()
+    await waitFor(() => expect(mountTossWidget).toHaveBeenCalled())
+    expect(screen.getByRole('note')).toHaveTextContent('등록된 카드를 불러오지 못해')
+    await userEvent.click(payButton())
+    await waitFor(() => expect(requestPayment).toHaveBeenCalled())
+  })
+
+  it('거절된 카드는 목록에서 빠지고 남은 카드로 새 멱등키를 써서 결제된다', async () => {
+    let attempt = 0
+    const calls = mockApi({
+      methods: [card, { ...card, id: 8, alias: '국민 예비', issuerCode: 'KB' }],
+      purchase: () => (attempt++ === 0
+        ? new Response(JSON.stringify({ code: 'PAYMENT_METHOD_INVALID', message: '사용할 수 없는 카드입니다.' }), { status: 409 })
+        : new Response(JSON.stringify({ paymentId: 1, orderId: 33, orderStatus: 'PAID' }))),
+    })
+    renderCheckout()
+    await screen.findByRole('radio', { name: /신한 자동결제/ })
+    await userEvent.click(payButton())
+    // 거절된 카드는 사라지고 남은 카드가 선택된다.
+    await waitFor(() => expect(screen.queryByRole('radio', { name: /신한 자동결제/ })).not.toBeInTheDocument())
+    expect(await screen.findByRole('radio', { name: /국민 예비/ })).toBeChecked()
+
+    await userEvent.click(payButton())
+    await screen.findByText(/안전결제가 완료됐어요/)
+    const purchases = calls.filter(({ url }) => url.includes('/purchase'))
+    expect(purchases).toHaveLength(2)
+    expect(JSON.parse(String(purchases[1].init?.body))).toMatchObject({ paymentMethodId: 8 })
+    // 결제 경로가 바뀌면 본문이 바뀐다 — 같은 키로 보내면 서버가 409 IDEMPOTENCY_KEY_REUSED로 막는다.
+    const keys = purchases.map(({ init }) => new Headers(init?.headers).get('Idempotency-Key'))
+    expect(keys[0]).toBeTruthy()
+    expect(keys[1]).not.toBe(keys[0])
+  })
+
+  it('마지막 카드가 거절되면 위젯 경로로 떨어진다', async () => {
+    mockApi({
+      methods: [card],
+      purchase: () => new Response(JSON.stringify({ code: 'PAYMENT_METHOD_INVALID', message: '사용할 수 없는 카드입니다.' }), { status: 409 }),
+    })
+    renderCheckout()
+    await screen.findByRole('radio', { name: /신한 자동결제/ })
+    await userEvent.click(payButton())
+    await waitFor(() => expect(mountTossWidget).toHaveBeenCalled())
+    expect(screen.queryByRole('radio', { name: /신한 자동결제/ })).not.toBeInTheDocument()
+    expect(payButton()).toBeEnabled()
+  })
+
+  it('결과 미확정(503) 뒤 카드를 바꾸면 새 멱등키를 쓴다', async () => {
+    const calls = mockApi({
+      methods: [card, { ...card, id: 8, alias: '국민 예비', issuerCode: 'KB' }],
+      purchase: () => new Response(JSON.stringify({ code: 'PROVIDER_RESULT_UNKNOWN', message: '결과 확인 중입니다.' }), { status: 503 }),
+    })
+    renderCheckout()
+    await screen.findByRole('radio', { name: /신한 자동결제/ })
+    await userEvent.click(payButton())
+    await waitFor(() => expect(calls.filter(({ url }) => url.includes('/purchase'))).toHaveLength(1))
+    // 503은 시도를 버리지 않는다 — 본문이 바뀌는데 키가 그대로면 409 IDEMPOTENCY_KEY_REUSED다.
+    await userEvent.click(screen.getByRole('radio', { name: /국민 예비/ }))
+    await userEvent.click(payButton())
+    await waitFor(() => expect(calls.filter(({ url }) => url.includes('/purchase'))).toHaveLength(2))
+    const purchases = calls.filter(({ url }) => url.includes('/purchase'))
+    expect(JSON.parse(String(purchases[1].init?.body))).toMatchObject({ paymentMethodId: 8 })
+    const keys = purchases.map(({ init }) => new Headers(init?.headers).get('Idempotency-Key'))
+    expect(keys[1]).not.toBe(keys[0])
+  })
+
+  it('확정된 거절(422)은 다음 시도에서 새 멱등키를 쓴다', async () => {
+    const calls = mockApi({
+      methods: [card],
+      purchase: () => new Response(JSON.stringify({ code: 'PAYMENT_DECLINED', message: '카드사가 거절했습니다.' }), { status: 422 }),
+    })
+    renderCheckout()
+    await screen.findByRole('radio', { name: /신한 자동결제/ })
+    await userEvent.click(payButton())
+    await waitFor(() => expect(calls.filter(({ url }) => url.includes('/purchase'))).toHaveLength(1))
+    await userEvent.click(payButton())
+    await waitFor(() => expect(calls.filter(({ url }) => url.includes('/purchase'))).toHaveLength(2))
+    const keys = calls.filter(({ url }) => url.includes('/purchase')).map(({ init }) => new Headers(init?.headers).get('Idempotency-Key'))
+    expect(keys[1]).not.toBe(keys[0])
+  })
+
+  it('결과를 모르는 시도를 다시 보내도 같은 멱등키를 쓴다', async () => {
+    const calls = mockApi({
+      methods: [card],
+      // 승인 결과 미확정은 503이다(ErrorCode.PROVIDER_RESULT_UNKNOWN). 서버는 5xx를 멱등 레코드에 저장하지 않는다.
+      purchase: () => new Response(JSON.stringify({ code: 'PROVIDER_RESULT_UNKNOWN', message: '결과 확인 중입니다.' }), { status: 503 }),
+    })
+    renderCheckout()
+    await screen.findByRole('radio', { name: /신한 자동결제/ })
+    await userEvent.click(payButton())
+    await waitFor(() => expect(calls.filter(({ url }) => url.includes('/purchase'))).toHaveLength(1))
+    await userEvent.click(payButton())
+    await waitFor(() => expect(calls.filter(({ url }) => url.includes('/purchase'))).toHaveLength(2))
+    const keys = calls.filter(({ url }) => url.includes('/purchase')).map(({ init }) => new Headers(init?.headers).get('Idempotency-Key'))
+    expect(keys[0]).toBeTruthy()
+    expect(keys[1]).toBe(keys[0])
+  })
+
+  it('카드 금액이 0이면 선택 UI도 위젯도 없다', async () => {
+    pointBalance = 200000
+    mockApi({ methods: [card] })
+    renderCheckout('?pointsUsed=200000')
+    expect(await screen.findByRole('button', { name: '포인트로 전액 결제하기' })).toBeEnabled()
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument()
+    expect(mountTossWidget).not.toHaveBeenCalled()
+  })
+})

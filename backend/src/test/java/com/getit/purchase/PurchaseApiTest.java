@@ -7,12 +7,14 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.getit.TestcontainersConfiguration;
+import com.getit.billing.PaymentInProgressReader;
 import com.getit.common.time.Utc;
 import com.getit.common.security.JwtTokenService;
 import com.getit.common.security.Role;
@@ -71,6 +73,10 @@ class PurchaseApiTest {
 
     @Autowired
     private OrderRepository orderRepository;
+
+    /** {@code AP-PAY-002}가 카드 교체를 막을 때 보는 바로 그 판정이다. */
+    @Autowired
+    private PaymentInProgressReader paymentInProgressReader;
 
     @MockitoBean
     private CardPaymentGateway cardPaymentGateway;
@@ -453,7 +459,249 @@ class PurchaseApiTest {
         verify(cardPaymentGateway, never()).confirm(anyString(), anyString(), anyString(), anyInt());
     }
 
+    // ---- 등록 카드 결제 ----------------------------------------------------
+
+    @Test
+    @DisplayName("등록한 카드를 지목하면 빌링 승인이 그 카드로 정확히 1회 불린다")
+    void savedCardUsesApprove() throws Exception {
+        long pm = insertPaymentMethod(BUYER, "ACTIVE", "bk-buyer");
+        approveSucceeds();
+
+        mockMvc.perform(purchase(savedCardBody(pm, UNIT_PRICE * 2)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.paymentState").value("PAID"));
+
+        // 자동구매와 같은 인자 모양이다. customerKey가 빌링키 발급 때와 같아야 토스가 승인한다.
+        verify(cardPaymentGateway, times(1)).approve(
+                anyString(), anyString(), eq("bk-buyer"), eq("getit-user-" + BUYER),
+                eq(UNIT_PRICE * 2));
+        verify(cardPaymentGateway, never()).confirm(anyString(), anyString(), anyString(), anyInt());
+        assertThat(listingStatus(listingId)).isEqualTo("SOLD");
+        // 어느 카드로 청구했는지가 남아야 대사하는 사람이 알 수 있다(TRACE-AP-PAY-010).
+        assertThat(paymentRepository.findAll().getFirst().getPaymentMethodId()).isEqualTo(pm);
+    }
+
+    @Test
+    @DisplayName("결제 키로 내면 위젯 확정만 불리고 빌링 승인은 불리지 않는다")
+    void paymentKeyUsesConfirm() throws Exception {
+        confirmSucceeds();
+
+        mockMvc.perform(purchase(body("PIN", UNIT_PRICE, UNIT_PRICE * 2, null)))
+                .andExpect(status().isCreated());
+
+        verify(cardPaymentGateway, times(1))
+                .confirm(anyString(), eq("pk-widget"), anyString(), eq(UNIT_PRICE * 2));
+        verify(cardPaymentGateway, never())
+                .approve(anyString(), anyString(), anyString(), anyString(), anyInt());
+        // 위젯 경로는 서버가 카드를 모른다. 그 null이 자동구매와의 차이가 아니라는 점이 중요하다.
+        assertThat(paymentRepository.findAll().getFirst().getPaymentMethodId()).isNull();
+    }
+
+    @Test
+    @DisplayName("포인트를 일부 쓰면 빌링 승인은 총액이 아니라 차감 후 청구액으로 불린다")
+    void savedCardChargesTotalMinusPoints() throws Exception {
+        jdbcClient.sql("UPDATE `user` SET point_balance = 50000 WHERE id = :id")
+                .param("id", BUYER).update();
+        long pm = insertPaymentMethod(BUYER, "ACTIVE", "bk-buyer");
+        approveSucceeds();
+        int charge = UNIT_PRICE * 2 - 30_000;
+
+        mockMvc.perform(purchase("""
+                        {"paymentMethodId":%d,"amount":%d,"deliveryMethod":"PIN",
+                         "expectedUnitPrice":%d,"pointsUsed":30000}
+                        """.formatted(pm, charge, UNIT_PRICE)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.pointsUsed").value(30_000))
+                .andExpect(jsonPath("$.totalAmount").value(UNIT_PRICE * 2));
+
+        verify(cardPaymentGateway, times(1)).approve(
+                anyString(), anyString(), eq("bk-buyer"), anyString(), eq(charge));
+        verify(cardPaymentGateway, never()).confirm(anyString(), anyString(), anyString(), anyInt());
+    }
+
+    @Test
+    @DisplayName("승인이 열려 있는 동안에는 그 카드의 교체가 막힌다 (AP-PAY-002)")
+    void openSavedCardApprovalBlocksCardReplacement() throws Exception {
+        long pm = insertPaymentMethod(BUYER, "ACTIVE", "bk-buyer");
+        // 접점 미구현은 결제를 REQUESTED에 남긴다 — 승인이 열려 있는 그 상태다.
+        given(cardPaymentGateway.approve(anyString(), anyString(), anyString(), anyString(), anyInt()))
+                .willThrow(new UnsupportedOperationException("미구현"));
+
+        mockMvc.perform(purchase(savedCardBody(pm, UNIT_PRICE * 2)))
+                .andExpect(status().isInternalServerError());
+
+        assertThat(paymentRepository.findAll().getFirst().getStatus())
+                .isEqualTo(PaymentStatus.REQUESTED);
+        // payment_method_id가 null이면 이 판정이 수동구매를 보지 못하고, 구매자는 자기 승인이
+        // 떠 있는 동안 카드를 갈아 끼울 수 있게 된다.
+        assertThat(paymentInProgressReader.hasInProgressPayment(pm)).isTrue();
+    }
+
+    @Test
+    @DisplayName("청구액이 남는데 결제수단도 결제 키도 없으면 422다")
+    void neitherPaymentSourceIsRejected() throws Exception {
+        mockMvc.perform(purchase("""
+                        {"amount":%d,"deliveryMethod":"PIN","expectedUnitPrice":%d,"pointsUsed":0}
+                        """.formatted(UNIT_PRICE * 2, UNIT_PRICE)))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.fieldErrors[?(@.code=='PAYMENT_SOURCE_INVALID')]").exists());
+
+        verifyNoProviderCall();
+        assertThat(paymentRepository.findAll()).isEmpty();
+        assertThat(listingStatus(listingId)).isEqualTo("AVAILABLE");
+    }
+
+    @Test
+    @DisplayName("결제수단과 결제 키가 동시에 오면 422다 — 어느 쪽으로 청구할지 정해지지 않는다")
+    void bothPaymentSourcesIsRejected() throws Exception {
+        long pm = insertPaymentMethod(BUYER, "ACTIVE", "bk-buyer");
+
+        mockMvc.perform(purchase("""
+                        {"paymentKey":"pk-widget","paymentMethodId":%d,"amount":%d,
+                         "deliveryMethod":"PIN","expectedUnitPrice":%d,"pointsUsed":0}
+                        """.formatted(pm, UNIT_PRICE * 2, UNIT_PRICE)))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.fieldErrors[?(@.code=='PAYMENT_SOURCE_INVALID')]").exists());
+
+        verifyNoProviderCall();
+        assertThat(paymentRepository.findAll()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("남의 결제수단은 403이다 — 존재를 숨기는 404로 바꾸지 않는다")
+    void othersPaymentMethodIsForbidden() throws Exception {
+        long pm = insertPaymentMethod(SELLER, "ACTIVE", "bk-seller");
+
+        mockMvc.perform(purchase(savedCardBody(pm, UNIT_PRICE * 2)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+        verifyNoProviderCall();
+        // 검증이 선점보다 앞서므로 결제 행도 매물 선점도 생기지 않는다.
+        assertThat(paymentRepository.findAll()).isEmpty();
+        assertThat(listingStatus(listingId)).isEqualTo("AVAILABLE");
+    }
+
+    @Test
+    @DisplayName("해지된 결제수단은 409다 — 값이 아니라 상태가 안 되는 것이다")
+    void revokedPaymentMethodIsConflict() throws Exception {
+        long pm = insertPaymentMethod(BUYER, "REVOKED", "bk-buyer");
+
+        mockMvc.perform(purchase(savedCardBody(pm, UNIT_PRICE * 2)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PAYMENT_METHOD_INVALID"));
+
+        verifyNoProviderCall();
+        assertThat(paymentRepository.findAll()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("없는 결제수단은 404다")
+    void missingPaymentMethodIsNotFound() throws Exception {
+        mockMvc.perform(purchase(savedCardBody(999_999L, UNIT_PRICE * 2)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("PAYMENT_METHOD_NOT_FOUND"));
+
+        verifyNoProviderCall();
+    }
+
+    @Test
+    @DisplayName("포인트 전액은 둘 다 없어도 성공하고 제공자를 한 번도 부르지 않는다")
+    void fullPointPaymentNeedsNeitherSource() throws Exception {
+        jdbcClient.sql("UPDATE `user` SET point_balance = 500000 WHERE id = :id")
+                .param("id", BUYER).update();
+
+        mockMvc.perform(purchase("""
+                        {"deliveryMethod":"PIN","expectedUnitPrice":%d,"pointsUsed":%d}
+                        """.formatted(UNIT_PRICE, UNIT_PRICE * 2)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.paymentState").value("PAID"));
+
+        verifyNoProviderCall();
+    }
+
+    @Test
+    @DisplayName("포인트 전액이면 결제수단을 보냈어도 그 카드를 기록하지 않는다")
+    void fullPointPaymentDoesNotRecordCard() throws Exception {
+        jdbcClient.sql("UPDATE `user` SET point_balance = 500000 WHERE id = :id")
+                .param("id", BUYER).update();
+        long pm = insertPaymentMethod(BUYER, "ACTIVE", "bk-buyer");
+
+        mockMvc.perform(purchase("""
+                        {"paymentMethodId":%d,"deliveryMethod":"PIN",
+                         "expectedUnitPrice":%d,"pointsUsed":%d}
+                        """.formatted(pm, UNIT_PRICE, UNIT_PRICE * 2)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.paymentState").value("PAID"));
+
+        verifyNoProviderCall();
+        // 긁지 않은 카드를 적으면 TRACE-AP-PAY-010이 거짓말을 하고, 그 카드의 다른 승인이
+        // AP-PAY-002 직렬화에 걸려 이유 없이 막힌다.
+        assertThat(paymentRepository.findAll().getFirst().getPaymentMethodId()).isNull();
+        assertThat(paymentInProgressReader.hasInProgressPayment(pm)).isFalse();
+    }
+
+    @Test
+    @DisplayName("제안가 결제도 등록 카드로 바로 승인한다")
+    void priceOfferWithSavedCard() throws Exception {
+        long reserved = insertListing("RESERVED", BUYER);
+        long pm = insertPaymentMethod(BUYER, "ACTIVE", "bk-buyer");
+        given(priceOfferService.requirePayable(2046L, BUYER))
+                .willReturn(new PriceOfferService.PayableOffer(2046L, reserved, BUYER, 88_000));
+        approveSucceeds();
+
+        mockMvc.perform(post("/api/price-offers/2046/purchase")
+                        .header("Authorization", "Bearer " + buyerToken)
+                        .header("Idempotency-Key", "offer-saved-card")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"paymentMethodId":%d,"amount":176000,"deliveryMethod":"PIN"}
+                                """.formatted(pm)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.totalAmount").value(176_000));
+
+        verify(cardPaymentGateway, times(1)).approve(
+                anyString(), anyString(), eq("bk-buyer"), eq("getit-user-" + BUYER), eq(176_000));
+        verify(cardPaymentGateway, never()).confirm(anyString(), anyString(), anyString(), anyInt());
+        assertThat(listingStatus(reserved)).isEqualTo("SOLD");
+    }
+
     // ---- 도우미 -----------------------------------------------------------
+
+    /** 등록 카드 경로의 성공 응답. {@code confirm}은 스텁하지 않는다 — 불리면 NPE로 드러난다. */
+    private void approveSucceeds() {
+        given(cardPaymentGateway.approve(anyString(), anyString(), anyString(), anyString(), anyInt()))
+                .willReturn(new CardPaymentGateway.CardApproval(ProviderOutcome.SUCCEEDED, "pk-ok"));
+    }
+
+    /** 제공자를 한 번도 부르지 않았다. 상태 코드만 보면 분기가 뒤집혀도 통과한다. */
+    private void verifyNoProviderCall() {
+        verify(cardPaymentGateway, never()).confirm(anyString(), anyString(), anyString(), anyInt());
+        verify(cardPaymentGateway, never())
+                .approve(anyString(), anyString(), anyString(), anyString(), anyInt());
+    }
+
+    /** {@code payment_method} 한 행. {@code billing_key}가 있어야 선택 가능하다(ERD §3.5). */
+    private long insertPaymentMethod(long userId, String status, String billingKey) {
+        jdbcClient.sql("""
+                        INSERT INTO payment_method
+                            (user_id, billing_key, issuer_code, masked_number, alias,
+                             provider_idempotency_key, status, version, created_at, updated_at)
+                        VALUES (:userId, :billingKey, 'KB', '****-5678', '내 카드',
+                                :pik, :status, 0, NOW(6), NOW(6))
+                        """)
+                .param("userId", userId).param("billingKey", billingKey)
+                .param("pik", "pm-" + System.nanoTime()).param("status", status)
+                .update();
+        return jdbcClient.sql("SELECT MAX(id) FROM payment_method").query(Long.class).single();
+    }
+
+    private static String savedCardBody(long paymentMethodId, int amount) {
+        return """
+                {"paymentMethodId":%d,"amount":%d,"deliveryMethod":"PIN",
+                 "expectedUnitPrice":%d,"pointsUsed":0}
+                """.formatted(paymentMethodId, amount, UNIT_PRICE);
+    }
 
     private void confirmSucceeds() {
         given(cardPaymentGateway.confirm(anyString(), anyString(), anyString(), anyInt()))

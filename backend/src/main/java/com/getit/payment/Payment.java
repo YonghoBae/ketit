@@ -133,16 +133,27 @@ public class Payment extends BaseTimeEntity {
     /**
      * 사람이 직접 사는 두 경로(수동구매·제안가 결제)의 결제.
      *
-     * <p>{@code agentId}와 {@code paymentMethodId}가 모두 {@code null}인 것이 자동구매와의 차이다.
-     * 저장된 빌링키로 임의 금액을 청구하는 것이 아니라, 프론트 위젯이 발급한 {@code paymentKey}로
-     * 그 자리에서 확정한다. 승인 이후는 같은 흐름으로 합류한다({@code AP-PAY-010}).
+     * <p><b>{@code agentId}가 {@code null}인 것이 자동구매와의 유일한 구조적 차이다.</b>
+     * {@code paymentMethodId}는 등록해 둔 카드로 결제하면 사람이 사는 경로에서도 채워진다 —
+     * 어느 카드로 청구했는지를 남기는 필드이고({@code TRACE-AP-PAY-010}), 그 값이 있어야
+     * 승인 중인 카드의 교체를 막을 수 있다({@code AP-PAY-002},
+     * {@code PaymentInProgressReader}). 위젯으로 결제하면 서버가 카드를 모르므로
+     * {@code null}이다.
      *
+     * <p>그래서 <b>"자동구매인가"를 {@code paymentMethodId}로 판별하면 안 된다.</b> 재개
+     * 스케줄러({@code PaymentRepository#findUnissuedBefore})와
+     * {@code PaymentOrchestrator#isReadyToAuthorize}는 {@code agentId}로 거른다. 사람이 기다리는
+     * 결제를 배경 작업이 나중에 대신 승인해 버리면 구매자가 보지 못한 청구가 생긴다.
+     *
+     * @param paymentMethodId     등록 카드로 결제할 때의 그 카드. 위젯 경로·포인트 전액이면
+     *                            {@code null}
      * @param idempotencyKey      GETIT API 계층의 멱등키. HTTP 요청이 있는 경로라 non-null이다
      * @param requestFingerprint  멱등 레코드가 정리된 뒤에도 같은 요청을 판별하려고 보존한다
      */
     public static Payment forHuman(
             Long listingId,
             Long buyerId,
+            Long paymentMethodId,
             int unitPrice,
             int quantity,
             int shippingFee,
@@ -154,6 +165,7 @@ public class Payment extends BaseTimeEntity {
         Payment payment = new Payment();
         payment.listingId = listingId;
         payment.buyerId = buyerId;
+        payment.paymentMethodId = paymentMethodId;
         payment.unitPrice = unitPrice;
         payment.quantity = quantity;
         payment.shippingFee = shippingFee;

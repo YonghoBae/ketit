@@ -85,6 +85,7 @@ export type Dispute = {
 
 export type CheckoutPayment = {
   paymentKey?: string
+  paymentMethodId?: number
   amount?: number
   deliveryMethod: string
   expectedUnitPrice: number

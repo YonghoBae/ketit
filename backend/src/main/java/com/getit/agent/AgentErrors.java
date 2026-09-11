@@ -48,10 +48,13 @@ public final class AgentErrors {
      * revocation_requested_at IS NULL}뿐이다(ERD §3.5). 마지막 조건은 지연 해지 중인 카드를
      * 새 에이전트가 고르지 못하게 막는다.
      *
+     * <p>에이전트 전용이 아니다 — 수동구매·제안가 결제가 등록 카드를 지목할 때도 같은 판정을
+     * 쓰므로 문구가 자동결제만 가리키면 안 된다.
+     *
      * <p>값 검증이 아니라 상태 검증이므로 422가 아니라 409다.
      */
     public static ApiException paymentMethodInvalid() {
         return ApiException.of(HttpStatus.CONFLICT, "PAYMENT_METHOD_INVALID",
-                "자동결제 카드를 다시 확인해 주세요.");
+                "사용할 수 없는 결제수단입니다. 카드를 다시 확인해 주세요.");
     }
 }
