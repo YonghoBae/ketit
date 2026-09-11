@@ -486,6 +486,100 @@ class AutomaticPurchaseMatchingTest {
         assertThat(listingStatus(listingId)).isEqualTo("SOLD");
     }
 
+    @Test
+    @DisplayName("사람이 등록 카드로 산 결제는 재개 대상이 아니다 — 판별자는 agent_id다")
+    void resumeSkipsHumanSavedCardPayments() {
+        long agentListing = insertListing(l -> l.price(100_000));
+        long humanListing = insertListing(l -> l.price(100_000));
+        long agentId = insertAgent(a -> a.maxUnitPrice(100_000));
+
+        Payment automatic = paymentRepository.save(Payment.forAgent(
+                agentListing, agentId, BUYER, CARD, 100_000, 1, 0, "order-scope-auto"));
+        // 수동구매도 이제 payment_method_id를 채운다. 그 컬럼으로 갈랐다면 여기서 배경 작업이
+        // 구매자가 보지 못한 청구를 일으킨다. 카드는 일부러 다른 것을 쓴다 — 같은 카드면
+        // AP-PAY-002 직렬화가 자동구매 쪽 승인까지 미뤄 버려서 무엇이 걸렀는지 흐려진다.
+        Payment human = paymentRepository.save(Payment.forHuman(
+                humanListing, BUYER_2, CARD_2, 100_000, 1, 0, 0,
+                "order-scope-human", "idem-scope-human", "fp"));
+        for (long id : new long[] {agentListing, humanListing}) {
+            jdbcClient.sql("UPDATE listing SET status = 'PAYMENT_PENDING' WHERE id = :id")
+                    .param("id", id).update();
+        }
+        jdbcClient.sql("UPDATE agent SET status = 'PAYMENT_PENDING' WHERE id = :id")
+                .param("id", agentId).update();
+        backdateCreatedAt(automatic.getId());
+        backdateCreatedAt(human.getId());
+        approvalSucceeds();
+
+        assertThat(paymentRepository.findUnissuedBefore(Instant.now(), org.springframework.data.domain.Limit.of(50)))
+                .extracting(Payment::getId)
+                .containsExactly(automatic.getId());
+
+        scheduler().resumeUnissued();
+
+        // 자동구매는 그대로 재개된다.
+        assertThat(paymentRepository.findById(automatic.getId()).orElseThrow().getStatus())
+                .isEqualTo(PaymentStatus.SUCCEEDED);
+        // 수동구매는 손대지 않는다 — 멱등키가 없다는 것이 승인을 발행한 적 없다는 증거다.
+        Payment afterHuman = paymentRepository.findById(human.getId()).orElseThrow();
+        assertThat(afterHuman.getStatus()).isEqualTo(PaymentStatus.REQUESTED);
+        assertThat(afterHuman.getProviderIdempotencyKey()).isNull();
+        assertThat(listingStatus(humanListing)).isEqualTo("PAYMENT_PENDING");
+        verify(cardPaymentGateway, times(1))
+                .approve(anyString(), anyString(), anyString(), anyString(), anyInt());
+    }
+
+    @Test
+    @DisplayName("orchestrator도 agent_id 없는 결제는 승인하지 않는다")
+    void orchestratorSkipsHumanSavedCardPayments() {
+        long humanListing = insertListing(l -> l.price(100_000));
+        Payment human = paymentRepository.save(Payment.forHuman(
+                humanListing, BUYER_2, CARD_2, 100_000, 1, 0, 0,
+                "order-orch-human", "idem-orch-human", "fp"));
+        approvalSucceeds();
+
+        orchestrator.authorize(human.getId());
+
+        assertThat(paymentRepository.findById(human.getId()).orElseThrow().getProviderIdempotencyKey())
+                .isNull();
+        verify(cardPaymentGateway, never())
+                .approve(anyString(), anyString(), anyString(), anyString(), anyInt());
+    }
+
+    @Test
+    @DisplayName("같은 카드에 수동구매 승인이 열려 있으면 자동구매 승인이 미뤄진다 (AP-PAY-002)")
+    void openHumanSavedCardPaymentDefersAgentApproval() {
+        long agentListing = insertListing(l -> l.price(100_000));
+        long humanListing = insertListing(l -> l.price(100_000));
+        long agentId = insertAgent(a -> a.maxUnitPrice(100_000));
+
+        // 같은 구매자·같은 카드다. 이 조합은 이 티켓이 새로 만들어 낸 것이다 — 예전에는
+        // 수동구매가 payment_method_id를 비워 두어 애초에 세어지지 않았다.
+        Payment human = paymentRepository.save(Payment.forHuman(
+                humanListing, BUYER, CARD, 100_000, 1, 0, 0,
+                "order-samecard-human", "idem-samecard-human", "fp"));
+        Payment automatic = paymentRepository.save(Payment.forAgent(
+                agentListing, agentId, BUYER, CARD, 100_000, 1, 0, "order-samecard-auto"));
+        approvalSucceeds();
+
+        orchestrator.authorize(automatic.getId());
+
+        // 한 카드에 두 승인이 동시에 떠 있으면 한도 판정이 도착 순서에 좌우된다.
+        assertThat(paymentRepository.findById(automatic.getId()).orElseThrow()
+                .getProviderIdempotencyKey()).isNull();
+        verify(cardPaymentGateway, never())
+                .approve(anyString(), anyString(), anyString(), anyString(), anyInt());
+
+        // 수동 결제가 끝나면 막을 이유가 사라진다.
+        finalizer.finalizeFailure(human.getId());
+        orchestrator.authorize(automatic.getId());
+
+        assertThat(paymentRepository.findById(automatic.getId()).orElseThrow().getStatus())
+                .isEqualTo(PaymentStatus.SUCCEEDED);
+        verify(cardPaymentGateway, times(1))
+                .approve(anyString(), anyString(), anyString(), anyString(), anyInt());
+    }
+
     // ---- 도우미 -----------------------------------------------------------
 
     private ReconciliationScheduler scheduler() {

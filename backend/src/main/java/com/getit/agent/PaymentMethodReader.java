@@ -36,15 +36,21 @@ public class PaymentMethodReader {
      * <p><b>카드 한도나 결제 가능 금액을 조회하지 않는다</b>({@code AP-REG-002}). 한도는 체결
      * 시각의 승인 호출에서만 판단하며 초과는 {@code AP-PAY-004}의 명확한 실패로 다룬다.
      *
+     * <p>통과하면 <b>그 자리에서 읽은 빌링키를 돌려준다.</b> 승인 직전에 다시 읽으면 그 사이
+     * 행이 사라졌을 때 검증을 통과한 뒤에 예외가 나고, 값이 바뀌었을 때는 검증한 것과 다른
+     * 카드로 청구한다. 필요 없는 쪽은 반환값을 버리면 된다.
+     *
      * @param paymentMethodId 확인할 결제수단
+     * @return {@code payment_method.billing_key}. <b>응답·로그에 절대 싣지 않는다</b>
+     *         (trade-api.md §1.8)
      * @throws ApiException 404 {@code PAYMENT_METHOD_NOT_FOUND} / 403 {@code FORBIDDEN}
      *                      / 409 {@code PAYMENT_METHOD_INVALID}
      */
-    public void requireUsable(Long paymentMethodId) {
+    public String requireUsable(Long paymentMethodId) {
         Row row = jdbcClient.sql("""
                         SELECT user_id,
                                status,
-                               billing_key IS NOT NULL AS has_billing_key,
+                               billing_key,
                                revocation_requested_at IS NOT NULL AS revocation_pending
                         FROM payment_method
                         WHERE id = :id
@@ -53,7 +59,7 @@ public class PaymentMethodReader {
                 .query((rs, n) -> new Row(
                         rs.getLong("user_id"),
                         rs.getString("status"),
-                        rs.getBoolean("has_billing_key"),
+                        rs.getString("billing_key"),
                         rs.getBoolean("revocation_pending")))
                 .optional()
                 .orElseThrow(AgentErrors::paymentMethodNotFound);
@@ -61,10 +67,13 @@ public class PaymentMethodReader {
         // 남의 결제수단은 존재를 숨기지 않고 403이다(escrow-order-requirements.md §1.2 (c)).
         currentUserProvider.requireOwner(row.userId());
 
-        boolean usable = "ACTIVE".equals(row.status()) && row.hasBillingKey() && !row.revocationPending();
+        boolean usable = "ACTIVE".equals(row.status())
+                && row.billingKey() != null
+                && !row.revocationPending();
         if (!usable) {
             throw AgentErrors.paymentMethodInvalid();
         }
+        return row.billingKey();
     }
 
     /** 응답 표현에 싣는 결제수단 요약. 빌링키는 절대 포함하지 않는다(trade-api.md §1.8). */
@@ -93,7 +102,7 @@ public class PaymentMethodReader {
                 .optional();
     }
 
-    private record Row(long userId, String status, boolean hasBillingKey, boolean revocationPending) {
+    private record Row(long userId, String status, String billingKey, boolean revocationPending) {
     }
 
     /** 사용자에게 보여도 되는 결제수단 필드만 담는다. */

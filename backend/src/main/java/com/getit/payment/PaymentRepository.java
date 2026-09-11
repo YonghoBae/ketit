@@ -47,12 +47,22 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
      *
      * <p>멱등키가 {@code null}이라는 것이 "아직 한 번도 승인을 발행하지 않았다"의 표지다.
      * 그 값이 커밋된 뒤에만 외부 호출이 나가기 때문이다.
+     *
+     * <p><b>{@code agentId}로 거른다 — {@code paymentMethodId}가 아니다.</b> 사람이 등록 카드로
+     * 사는 경로도 {@code paymentMethodId}를 채우게 됐으므로 그 컬럼은 더 이상 "자동구매인가"의
+     * 대리 표지가 아니다. 사람이 응답을 기다리는 결제를 배경 작업이 나중에 대신 승인하면
+     * 구매자가 보지 못한 청구가 생긴다.
+     *
+     * <p><b>수동 경로의 미발행 건을 회수하는 장치는 지금 없다.</b> {@code OfferReservationExpiryScheduler}는
+     * {@code RESERVED}만, {@code AvailableRecoveryScanner}는 {@code AVAILABLE}만 훑으므로
+     * {@code REQUESTED}로 멈춘 수동 결제는 매물을 {@code PAYMENT_PENDING}에 무기한 남긴다.
+     * S15P21B105-123에서 따로 다룬다.
      */
     @Query("""
             select p from Payment p
             where p.status = com.getit.payment.PaymentStatus.REQUESTED
               and p.providerIdempotencyKey is null
-              and p.paymentMethodId is not null
+              and p.agentId is not null
               and p.createdAt <= :threshold
             order by p.createdAt asc, p.id asc
             """)

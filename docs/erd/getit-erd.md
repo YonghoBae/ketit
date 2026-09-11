@@ -668,7 +668,7 @@ erDiagram
 | `listing_id` | `BIGINT` | NOT NULL | FK → `listing.id` | `ix_payment_listing (listing_id, status)` | 본인 | 대상 매물 |
 | `agent_id` | `BIGINT` | NULL | FK → `agent.id` | `ux_payment_agent` | 본인 | 자동구매 에이전트. 수동·가격제안 결제는 NULL이고, non-null 값은 유일하다 |
 | `buyer_id` | `BIGINT` | NOT NULL | FK → `user.id` | `ix_payment_buyer (buyer_id, created_at)` | 본인 | 구매자 |
-| `payment_method_id` | `BIGINT` | NULL | FK → `payment_method.id` | `ix_payment_method_open (payment_method_id, status)` | 본인 | 자동구매의 정기결제 카드. 일반 카드 결제 경로는 NULL |
+| `payment_method_id` | `BIGINT` | NULL | FK → `payment_method.id` | `ix_payment_method_open (payment_method_id, status)` | 본인 | **청구한 등록 카드.** 자동구매뿐 아니라 수동구매·제안가 결제가 등록해 둔 결제수단을 지목한 경우에도 채운다(AP-PAY-010). 위젯이 발급한 키로 낸 결제와 포인트로 총액을 다 낸 결제는 NULL이다. **자동구매 여부의 판별자가 아니다 — 그건 `agent_id`다**(AP-PAY-010, `TRACE-AP-PAY-010`) |
 | `unit_price` | `INT` | NOT NULL | — | — | 본인 | 체결 시각의 장당 단가 스냅샷. 더치 하락은 이 값을 바꾸지 않는다 |
 | `quantity` | `INT` | NOT NULL | — | — | 본인 | 매수 스냅샷 |
 | `shipping_fee` | `INT` | NOT NULL | — | — | 본인 | `SHIPPING`이면 3,000, 그 외 0 |
@@ -684,7 +684,9 @@ erDiagram
 | `created_at` | `DATETIME(6)` | NOT NULL | — | — | 본인 | 선점 트랜잭션 시각 |
 | `updated_at` | `DATETIME(6)` | NOT NULL | — | `ix_payment_recovery` | 비노출 | 갱신 시각 |
 
-**직렬화 불변식**: 같은 `payment_method_id`에 `REQUESTED` 또는 `UNKNOWN` 결제가 있으면 새 승인 호출을 지연한다. `ix_payment_method_open`이 이 검사를 인덱스 한 번으로 끝낸다.
+**직렬화 불변식**: 같은 `payment_method_id`에 `REQUESTED` 또는 `UNKNOWN` 결제가 있으면 새 승인 호출을 지연한다. `ix_payment_method_open`이 이 검사를 인덱스 한 번으로 끝낸다. 등록 카드로 낸 수동·제안가 결제도 이 컬럼을 채우므로 **승인이 열려 있는 동안의 카드 교체 차단**(AP-PAY-002)이 그 건에도 걸린다. 승인 지연은 **한 방향이다** — 사람이 응답을 기다리는 요청은 다른 결제 때문에 미루지 않지만, 열려 있는 수동 결제는 같은 카드의 이후 에이전트 승인을 미루게 한다(열린 결제를 세는 쪽에 경로 구분이 없다).
+
+> **`V1__baseline_schema.sql`의 컬럼 주석은 낡았다.** 거기엔 `payment_method_id`가 "자동구매의 정기결제 카드. 일반 카드 결제 경로는 NULL"이라고 적혀 있지만, 등록 카드로 내는 수동·제안가 결제가 생긴 뒤로 그 문장은 거짓이다. 적용이 끝난 마이그레이션이라 `validate-on-migrate`가 체크섬을 검증하므로 **그 파일은 고치지 않는다.** 이 표가 정본이다.
 
 ### 3.10 `` `order` ``
 
@@ -1112,7 +1114,7 @@ CREATE UNIQUE INDEX ux_notification_delivery_dedup ON notification_delivery (use
 
 | 인덱스 | 정의 | 지원하는 요구사항 |
 |---|---|---|
-| `ix_payment_method_open` | `payment (payment_method_id, status)` | AP-PAY-002의 직렬화 불변식(같은 결제수단에 `REQUESTED`/`UNKNOWN`이 있으면 승인 지연) |
+| `ix_payment_method_open` | `payment (payment_method_id, status)` | AP-PAY-002의 직렬화 불변식(같은 결제수단에 `REQUESTED`/`UNKNOWN`이 있으면 승인 지연). 등록 카드로 낸 수동·제안가 결제도 포함한다(AP-PAY-010) |
 | `ix_agent_expiry` | `agent (status, expires_at)` | AP-REC-003 만료 스케줄러가 `ACTIVE`만 골라내고 `PAYMENT_PENDING`은 건드리지 않음 |
 | `ix_agent_payment_method` | `agent (payment_method_id, status)` | AP-REG-008 해지 시 종료 대상 `ACTIVE` 에이전트 탐색 |
 | `ix_payment_method_revocation` | `payment_method (revocation_requested_at)` | AP-REG-008 지연 해지의 재시작 후 이어받기 |
@@ -1167,7 +1169,7 @@ DB 제약으로 표현하지 않고 애플리케이션에서 검증하는 규칙
 | `total_amount = unit_price × quantity + shipping_fee` (`order`는 `price` 기준) | 금액 스냅샷 |
 | `payment.total_amount >= 2` (자동구매 승인 금액) | 단가가 1,000원 단위이고 `quantity >= 1`이니 이 값은 자명하게 성립한다. 그래도 명시해두는 이유는 AP-PAY-002의 대사 축 때문이다 — 거기서 **"정확히 1원인 항목은 GETIT 승인이 아니다"라는 제외 규칙이 바로 이 하한에 기대고 있다.** 이 불변식이 깨지면 제공자 자체 월 청구(정확히 1원)와 GETIT 승인을 금액만으로 구분할 수 없게 된다 |
 | 에이전트 참조 결제수단은 `status = 'ACTIVE' AND billing_key IS NOT NULL AND revocation_requested_at IS NULL` | §3.5 선택 가능 불변식 |
-| 같은 `payment_method_id`에 `REQUESTED`/`UNKNOWN` 결제가 있으면 새 승인 호출을 지연 | AP-PAY-002 대사 축 직렬화 |
+| 같은 `payment_method_id`에 `REQUESTED`/`UNKNOWN` 결제가 있으면 **에이전트의** 새 승인 호출을 지연(사람이 기다리는 수동·제안가 승인은 미루지 않는다. 다만 그 열린 수동 결제는 이후 에이전트 승인을 미루게 한다 — §3.9 참조) | AP-PAY-002 대사 축 직렬화, AP-PAY-010 |
 | 같은 에이전트에 두 번째 결제 행 생성 거부 | `ux_payment_agent`의 애플리케이션 가드 |
 | `settlement.linked_account_id`는 생성 시점부터 항상 non-null(등록 시점 계좌 검사 `LIST-REG-007`이 보장. `refund`는 카드 취소라 해당 없음) | AP-ORDER-004·AP-ORDER-007 |
 | `refund.cause = 'APPROVAL_COMPENSATION'`일 때만 `order_id IS NULL` | AP-PAY-008 |
@@ -1339,7 +1341,7 @@ DB 제약으로 표현하지 않고 애플리케이션에서 검증하는 규칙
 | AP-PAY-003 ~ AP-PAY-007 | `payment.status`·`unknown_since`, `ix_payment_recovery`, §5.1·§5.2·§5.3 전이표. 폴링 일정(5·15·30·60·120초)은 더 이상 없다 — 판별 안 되면 즉시 `REVIEW_REQUIRED` |
 | AP-PAY-008 | `refund.order_id` NULL + `payment_id` non-null + `cause = APPROVAL_COMPENSATION`, `ux_refund_payment` |
 | AP-PAY-009 | `ux_payment_provider_idem`, `ux_payment_provider_order`, `ux_payment_agent`, `ux_order_payment`, `ux_order_listing`, `ux_order_agent`, `ux_idempotency_scope`, `idempotency_record` 전체 |
-| AP-PAY-010 | `payment.payment_method_id`(자동구매 여부 구분), `provider_payment_key`(둘 다 채워짐 — 토스페이먼츠는 결제 경로 무관하게 같은 취소 API를 쓴다), `` `order` ``로의 공통 합류 |
+| AP-PAY-010 | `payment.agent_id`(자동구매 여부 구분), `payment.payment_method_id`(등록 카드로 청구한 경로에서만 non-null — 사람이 사는 경로도 포함한다), `provider_payment_key`(셋 다 채워짐 — 토스페이먼츠는 결제 경로 무관하게 같은 취소 API를 쓴다), `` `order` ``로의 공통 합류 |
 | AP-PAY-011 | `refund.provider_idempotency_key`·`provider_cancel_key`(계좌 참조 없음), `payment.provider_payment_key`만으로 취소 대상을 식별 — §3.12·§4.2·§5.6이 "환불은 카드 결제 취소" 규칙을 이 컬럼 구성으로 구현 |
 | AP-REC-001 ~ AP-REC-003 | `payment.status`의 `REVIEW_REQUIRED` 해소 전이, `ix_payment_recovery`, `ix_agent_expiry`. 재시작 후 재개는 `payment.provider_idempotency_key` 재사용으로 이뤄지며 `financial_operation`을 거치지 않는다 |
 | AP-NOTIFY-001 ~ AP-NOTIFY-003 | `notification`(`body`의 비밀값 금지, 커밋 안 저장), API 노출 열의 `비노출` 표시 |

@@ -1251,6 +1251,10 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 세 결제 경로(자동구매, 수동구매, 제안가 결제)는 승인 후 공통 `payment`·`order` 흐름으로 합류한다(AP-PAY-010). 자동구매는 매칭 서비스가 시작하므로 HTTP 엔드포인트가 없고, 수동구매와 제안가 결제만 이 절의 두 엔드포인트를 쓴다.
 
+**두 엔드포인트의 제공자 호출은 요청 본문이 고른다.** `paymentMethodId`를 보내면 등록해 둔 카드의 빌링키로 `POST /v1/billing/{billingKey}`(빌링 승인)를, `paymentKey`를 보내면 `POST /v1/payments/confirm`(결제 승인)을 **정확히 한 번** 호출한다. 카드 청구액이 0보다 크면 둘 중 정확히 하나여야 하고, 둘 다이거나 둘 다 없으면 422 `VALIDATION_FAILED`(`field = "paymentMethodId"`, `code = "PAYMENT_SOURCE_INVALID"`)다. 포인트로 총액을 다 내 카드 청구액이 0원이면 둘 다 보내지 않으며 제공자 호출 자체가 없다. 규칙의 정본은 AP-PAY-010이다.
+
+**결제수단 검증은 매물 검증보다 먼저 한다.** 지목한 `paymentMethodId`가 없으면 404 `PAYMENT_METHOD_NOT_FOUND`, 남의 것이면 403 `FORBIDDEN`(존재를 은닉하지 않는다), 해지됐거나 빌링키가 없으면 409 `PAYMENT_METHOD_INVALID`이며, 이 셋은 매물 오류(`LISTING_NOT_FOUND`·`LISTING_NOT_AVAILABLE`·`PRICE_CHANGED`)와 위 422보다 **앞선다.** 따라서 `paymentKey`와 잘못된 `paymentMethodId`를 함께 보내면 422가 아니라 404다. 이 경우 `payment` 행도 매물 선점도 생기지 않는다.
+
 ### 4.1 매물 행 잠금 경쟁 규칙
 
 - 수동구매, 제안가 결제, 예약 만료, 자동 매칭은 **모두 같은 `listing` 행에 `SELECT ... FOR UPDATE`를 걸고 지나간다.** 먼저 잠금을 잡은 경로만 체결하고 진 쪽은 바뀐 상태를 보고 종료한다.
@@ -1301,7 +1305,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 - **헤더**: `Authorization` 필수, `Idempotency-Key` 필수(스코프 `LISTING:5120`)
 - **`version`**: 요구하지 않는다. 가격 보호는 `expectedUnitPrice`로 한다(더치 매물의 단가는 시간의 함수이므로 `version`이 바뀌지 않아도 값이 달라진다).
 
-프론트엔드가 토스페이먼츠 결제위젯으로 카드 인증을 마치면 브라우저가 `paymentKey`·`amount`를 받아 서버로 전달한다.
+등록해 둔 결제수단으로 살 때는 `paymentMethodId`만 보내면 되고 위젯을 띄우지 않는다. 위젯 경로에서는 프론트엔드가 토스페이먼츠 결제위젯으로 카드 인증을 마치면 브라우저가 `paymentKey`·`amount`를 받아 서버로 전달한다.
 
 **`orderId`는 이 요청의 `Idempotency-Key`와 같은 값이다.** 프론트엔드가 UUID 하나를 만들어 위젯의 `orderId`와 이 요청의 `Idempotency-Key`에 **똑같이** 쓰고, 서버는 선점 트랜잭션에서 그 값을 `payment.provider_order_id`에 그대로 적는다. 요청 본문에는 넣지 않는다.
 
@@ -1309,7 +1313,8 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 - 값은 토스 `orderId` 제약을 만족해야 한다 — **6–64자, 영문·숫자·`-`·`_`**. 위반은 422 `VALIDATION_FAILED`(`field = "Idempotency-Key"`, `code = "ORDER_ID_FORMAT_INVALID"`)다. UUID v4가 이 제약을 만족한다.
 - 매물을 미리 잡지 않으므로 카드 인증 중에 다른 구매자가 먼저 체결할 수 있다. 그 경우 이 요청은 409 `LISTING_NOT_AVAILABLE`(더치 하락이면 409 `PRICE_CHANGED`)로 끝나며 **`POST /v1/payments/confirm`은 호출되지 않는다.** 세 검증(상태·가격·금액)이 모두 승인 호출보다 앞에 있으므로 청구가 일어나지 않는다.
-- 자동구매는 이 규칙과 무관하다. 위젯이 없고 매칭 서비스가 `POST /v1/billing/{billingKey}`를 직접 부르므로 `provider_order_id`를 서버가 채번한다.
+- 등록 카드 경로에도 위젯이 없지만 `orderId` 규칙은 같다 — `Idempotency-Key`를 그대로 `provider_order_id`로 쓰고 그 값을 빌링 승인의 `orderId`로 보낸다. 두 경로가 같은 규칙을 쓰므로 여기에 분기가 없다.
+- 자동구매는 이 규칙과 무관하다 — HTTP 요청이 없고 매칭 서비스가 `POST /v1/billing/{billingKey}`를 직접 부르므로 `provider_order_id`를 서버가 채번한다.
 
 요청
 
@@ -1323,10 +1328,23 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 }
 ```
 
+등록해 둔 카드로 결제하면 `paymentKey` 자리에 `paymentMethodId`가 온다.
+
+```json
+{
+  "paymentMethodId": 4417,
+  "amount": 213000,
+  "deliveryMethod": "SHIPPING",
+  "expectedUnitPrice": 105000,
+  "pointsUsed": 0
+}
+```
+
 | 필드 | 필수 | 검증 |
 |---|---|---|
-| `paymentKey` | 조건부 | 결제위젯이 발급한 토스페이먼츠 결제 키. **서버는 카드 원문·CVC를 절대 받지 않는다**(PCI 준수 — 카드 정보 입력은 프론트 위젯이 전담한다). `pointsUsed`가 `totalAmount`와 같아 카드 청구액이 0원이면 이 필드는 받지 않는다(부수 효과 1 참고) |
-| `amount` | 조건부 | 위젯이 확정한 승인 금액. 서버가 계산한 `totalAmount - pointsUsed`와 다르면 422 `AMOUNT_MISMATCH`. 카드 청구액이 0원이면 받지 않는다 |
+| `paymentKey` | 조건부 | 결제위젯이 발급한 토스페이먼츠 결제 키. **서버는 카드 원문·CVC를 절대 받지 않는다**(PCI 준수 — 카드 정보 입력은 프론트 위젯이 전담한다). 카드 청구액이 0보다 크면 `paymentMethodId`와 **정확히 하나**여야 한다. `pointsUsed`가 `totalAmount`와 같아 카드 청구액이 0원이면 이 필드는 받지 않는다(부수 효과 1 참고) |
+| `paymentMethodId` | 조건부 | 등록해 둔 결제수단(§2). 본인 소유의 `ACTIVE`·빌링키 보유·해지 요청 없음이어야 한다 — 아니면 404 `PAYMENT_METHOD_NOT_FOUND` · 403 `FORBIDDEN` · 409 `PAYMENT_METHOD_INVALID`이며, 이 판정이 매물 검증과 `PAYMENT_SOURCE_INVALID`보다 앞선다. 카드 청구액이 0보다 크면 `paymentKey`와 **정확히 하나**여야 하고, 둘 다이거나 둘 다 없으면 422 `VALIDATION_FAILED`(`code = "PAYMENT_SOURCE_INVALID"`)다. 청구액이 0원이면 이 필드를 보내지 않는다 — **유효한** 값이면 거부하지 않고 무시하며, 카드를 긁지 않았으므로 `payment.payment_method_id`도 비운다. 다만 위 404·403·409 판정은 청구액을 알기 전에 먼저 하므로(선점 트랜잭션이 열리기 전이다 — 거절이 `payment` 행과 `PAYMENT_PENDING` 매물을 남기지 않게 하려는 것) 없는·남의·해지된 id는 청구액이 0원이어도 그대로 거부된다 |
+| `amount` | 조건부 | 클라이언트가 계산한 카드 청구액(위젯 경로에서는 위젯이 확정한 금액). 서버가 계산한 `totalAmount - pointsUsed`와 다르면 422 `AMOUNT_MISMATCH`. 카드 청구액이 0원이면 받지 않는다 |
 | `deliveryMethod` | Y | 매물의 `delivery` 배열에 포함된 값이어야 한다. 아니면 422 `DELIVERY_METHOD_NOT_ALLOWED` |
 | `expectedUnitPrice` | Y | 체결 시각에 계산한 단가와 다르면 409 `PRICE_CHANGED`(더치 하락 등) |
 | `pointsUsed` | N(기본 0) | 2026-09-01 신설(`ESCROW-PT-005`). `0 <= pointsUsed <= min(totalAmount, user.point_balance)` 위반은 422 `POINTS_INSUFFICIENT`. 실제 카드 청구액은 `totalAmount - pointsUsed`다 |
@@ -1372,8 +1390,8 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 부수 효과와 순서
 
-1. 선점 트랜잭션: `listing FOR UPDATE` → `AVAILABLE` 확인 → `pointsUsed` 검증(`0 <= pointsUsed <= min(totalAmount, user.point_balance)`) → `listing PAYMENT_PENDING`, `payment REQUESTED`(`agent_id = NULL`, `payment_method_id = NULL`) 생성. 단가·매수·거래방식·배송비·총액·`pointsUsed`를 스냅샷하고 `provider_order_id`에 **요청의 `Idempotency-Key`를 그대로** 적어 커밋한다(위 `orderId` 절). **`pointsUsed = totalAmount`(카드 청구액 0원)면 토스 확정 호출 자체를 건너뛰고 바로 3번으로 간다** — 이 경우 `paymentKey`도 받지 않는다.
-2. `provider_idempotency_key`를 커밋한 뒤 DB 트랜잭션 밖에서 `POST /v1/payments/confirm(paymentKey, orderId = provider_order_id, amount = totalAmount - pointsUsed)`을 **정확히 한 번** 호출한다(카드 청구액이 0원이면 이 단계 자체가 없다).
+1. 선점 트랜잭션: `listing FOR UPDATE` → `AVAILABLE` 확인 → `pointsUsed` 검증(`0 <= pointsUsed <= min(totalAmount, user.point_balance)`) → `listing PAYMENT_PENDING`, `payment REQUESTED`(`agent_id = NULL`. `payment_method_id`는 등록 카드로 청구할 때만 그 값이고 위젯 경로·청구액 0원은 NULL이다 — 자동구매 판별자는 `agent_id`뿐이다, AP-PAY-010) 생성. 단가·매수·거래방식·배송비·총액·`pointsUsed`를 스냅샷하고 `provider_order_id`에 **요청의 `Idempotency-Key`를 그대로** 적어 커밋한다(위 `orderId` 절). **`pointsUsed = totalAmount`(카드 청구액 0원)면 토스 확정 호출 자체를 건너뛰고 바로 3번으로 간다** — 이 경우 `paymentKey`도 받지 않는다.
+2. `provider_idempotency_key`를 커밋한 뒤 DB 트랜잭션 밖에서 승인을 **정확히 한 번** 호출한다 — 위젯 경로는 `POST /v1/payments/confirm(paymentKey, orderId = provider_order_id, amount = totalAmount - pointsUsed)`, 등록 카드 경로는 `POST /v1/billing/{billingKey}(customerKey, orderId = provider_order_id, amount = totalAmount - pointsUsed)`다. 빌링키는 결제수단 검증이 읽은 값을 그대로 쓰고 어떤 응답·로그에도 싣지 않는다(§1.8). 카드 청구액이 0원이면 이 단계 자체가 없다.
 3. 결과 트랜잭션: 성공(또는 카드 청구액 0원) → `payment SUCCEEDED` + `order PAID` + `listing SOLD` 원자적 기록. 카드로 낸 경우 응답의 `paymentKey`를 `payment.provider_payment_key`에 저장. `pointsUsed > 0`이면 같은 트랜잭션에서 `point_transaction`(`-pointsUsed`, `PURCHASE_REDEMPTION`)을 기록하고 `user.point_balance`를 갱신한다(`ESCROW-PT-005`). 명확한 실패 → `payment FAILED` + `listing AVAILABLE`, 포인트는 차감하지 않는다. 불명확 → `payment UNKNOWN`(`unknown_since` 기록) 후 §4.3의 공통 대사 경로로 넘어간다(이 경우도 포인트는 아직 차감하지 않고 대사 확정 시점에 처리한다).
 4. 알림은 결과 트랜잭션 안에 저장하고, 발송은 트랜잭션 밖 스케줄러가 수행한다(AP-NOTIFY-001·002).
 5. 유실 응답 복구는 §4.3과 동일하다 — 같은 `provider_idempotency_key` 재시도가 1차, `GET /v1/payments/orders/{provider_order_id}` 조회가 보조 수단이다. **원 승인은 어떤 경우에도 재전송하지 않는다.**
@@ -1386,13 +1404,17 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | HTTP | `code` | 조건 |
 |---|---|---|
 | 400 | `IDEMPOTENCY_KEY_REQUIRED` | 멱등키 누락 |
+| 403 | `FORBIDDEN` | 지목한 `paymentMethodId`가 남의 결제수단(존재를 은닉하지 않는다) |
+| 404 | `PAYMENT_METHOD_NOT_FOUND` | 지목한 `paymentMethodId`가 없음. 매물 검증보다 먼저 판정한다 |
 | 404 | `LISTING_NOT_FOUND` | 매물 부재 |
+| 409 | `PAYMENT_METHOD_INVALID` | 지목한 결제수단이 `ACTIVE`가 아니거나 빌링키가 없거나 해지 대기 중 |
 | 409 | `LISTING_NOT_AVAILABLE` | `AVAILABLE`이 아님 또는 행 잠금 경쟁 패배(자동 매칭·다른 구매자·예약) |
 | 409 | `SELF_PURCHASE_FORBIDDEN` | 판매자 자신의 구매 |
 | 409 | `PRICE_CHANGED` | `expectedUnitPrice` 불일치 |
 | 409 | `IDEMPOTENCY_KEY_REUSED` | 같은 키·다른 지문 |
 | 422 | `DELIVERY_METHOD_NOT_ALLOWED` | 매물이 허용하지 않는 거래방식 |
-| 422 | `AMOUNT_MISMATCH` | 위젯이 확정한 `amount`가 서버 계산 `totalAmount - pointsUsed`와 다름 |
+| 422 | `AMOUNT_MISMATCH` | 요청의 `amount`가 서버 계산 `totalAmount - pointsUsed`와 다름 |
+| 422 | `VALIDATION_FAILED`(`PAYMENT_SOURCE_INVALID`) | 카드 청구액이 0보다 큰데 `paymentKey`·`paymentMethodId`가 둘 다 왔거나 둘 다 없음. `field = "paymentMethodId"`. **`AMOUNT_MISMATCH`가 먼저 판정된다** — 결제수단 없이 `amount`도 빠진 요청은 이 코드가 아니라 `AMOUNT_MISMATCH`다 |
 | 422 | `PAYMENT_DECLINED` | 제공자의 명확한 거절(§4.3 분류표). 그 밖의 응답은 거절이 아니라 `UNKNOWN`이다. `payment FAILED`, `listing AVAILABLE`로 복귀 |
 | 422 | `POINTS_INSUFFICIENT` | `pointsUsed`가 `totalAmount` 또는 보유 잔액을 초과 |
 | 422 | `VALIDATION_FAILED` | 값 검증 실패 |
@@ -1419,6 +1441,8 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
   "pointsUsed": 0
 }
 ```
+
+`paymentKey`·`paymentMethodId`의 배타 규칙과 결제수단 검증은 수동구매와 같다. 등록해 둔 카드로 결제하면 `paymentKey` 대신 `paymentMethodId`를 보낸다.
 
 응답 `201 Created`
 
@@ -1449,11 +1473,11 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 - `price_offer.expires_at`(10분 예약)이 지나지 않아야 한다. 지났으면 409 `RESERVATION_EXPIRED`이며, 예약 만료 스케줄러가 매물을 `AVAILABLE`로 복귀시키고 매칭을 재실행한다(AP-MATCH-001).
 - 매물이 `RESERVED`가 아니거나 예약 구매자가 다르면 409 `LISTING_NOT_AVAILABLE`이다.
 
-`orderId` 규칙도 수동구매와 같다 — 프론트가 만든 UUID 하나를 위젯의 `orderId`와 이 요청의 `Idempotency-Key`에 똑같이 쓴다.
+`orderId` 규칙도 수동구매와 같다 — 프론트가 만든 UUID 하나를 위젯의 `orderId`와 이 요청의 `Idempotency-Key`에 똑같이 쓴다. 등록 카드 경로는 위젯이 없지만 같은 값을 빌링 승인의 `orderId`로 보낸다.
 
-부수 효과: 수동구매와 동일한 단계(선점(`provider_order_id` = `Idempotency-Key`) → `pointsUsed` 검증 → 카드 청구액 `totalAmount - pointsUsed`로 `provider_idempotency_key` 커밋 후 `POST /v1/payments/confirm` 1회 호출(청구액 0원이면 생략) → 결과 확정 → `pointsUsed > 0`이면 `point_transaction` 기록·환불 시 복원)를 수행하고, 추가로 성공 시 `price_offer.status = 'PAID'`를 같은 결과 트랜잭션에 기록한다. 단가는 `offered_price`이며 총액은 `offered_price × quantity + shippingFee`다(`ESCROW-PT-005`).
+부수 효과: 수동구매와 동일한 단계(결제수단 검증 → 선점(`provider_order_id` = `Idempotency-Key`) → `pointsUsed` 검증 → 카드 청구액 `totalAmount - pointsUsed`로 `provider_idempotency_key` 커밋 후 승인 1회 호출(위젯 경로는 `POST /v1/payments/confirm`, 등록 카드 경로는 `POST /v1/billing/{billingKey}`. 청구액 0원이면 생략) → 결과 확정 → `pointsUsed > 0`이면 `point_transaction` 기록·환불 시 복원)를 수행하고, 추가로 성공 시 `price_offer.status = 'PAID'`를 같은 결과 트랜잭션에 기록한다. 단가는 `offered_price`이며 총액은 `offered_price × quantity + shippingFee`다(`ESCROW-PT-005`).
 
-오류: 수동구매의 오류 집합(`POINTS_INSUFFICIENT` 포함)에서 `PRICE_CHANGED`·`SELF_PURCHASE_FORBIDDEN`을 제외하고 `403 FORBIDDEN`(타인의 가격제안), `404 PRICE_OFFER_NOT_FOUND`(어느 사용자에게도 없음), `409 PRICE_OFFER_NOT_PAYABLE`, `409 RESERVATION_EXPIRED`를 더한다.
+오류: 수동구매의 오류 집합(`POINTS_INSUFFICIENT`·`PAYMENT_SOURCE_INVALID`와 결제수단 404·403·409 포함)에서 `PRICE_CHANGED`·`SELF_PURCHASE_FORBIDDEN`을 제외하고 `403 FORBIDDEN`(타인의 가격제안), `404 PRICE_OFFER_NOT_FOUND`(어느 사용자에게도 없음), `409 PRICE_OFFER_NOT_PAYABLE`, `409 RESERVATION_EXPIRED`를 더한다.
 
 - **요구사항**: AP-MATCH-001(예약 만료 트리거), AP-MATCH-008, AP-PAY-001, AP-PAY-005, AP-PAY-009, AP-PAY-010, AP-ORDER-001, ESCROW-PT-005
 
@@ -1823,7 +1847,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 }
 ```
 
-- `path`는 `AUTOMATIC`(자동구매 빌링 승인) 또는 `MANUAL`(수동구매·가격제안 결제 승인)이며 `payment.agent_id`·`payment_method_id`의 파생값이다. 토스페이먼츠 전환 이후 세 경로 모두 같은 대사 경로(§4.3)를 쓰므로 `path`는 원인 분류가 아니라 표시용 구분일 뿐이다.
+- `path`는 `AUTOMATIC`(자동구매) 또는 `MANUAL`(수동구매·가격제안 결제)이며 **`payment.agent_id`만의 파생값이다** — `payment_method_id`는 사람이 등록 카드로 사는 경우에도 채워지므로 판별에 쓰지 않는다(AP-PAY-010). 토스페이먼츠 전환 이후 세 경로 모두 같은 대사 경로(§4.3)를 쓰므로 `path`는 원인 분류가 아니라 표시용 구분일 뿐이다.
 - `listingVersion`은 대사 명령에 그대로 넣는 값이다(§1.6).
 - `unknownSince`는 `payment.unknown_since`다. **`payment`는 `financial_operation`을 쓰지 않으므로 `operationRef`가 없다** — `provider_idempotency_key`·`provider_order_id`·`provider_payment_key`는 어떤 응답에도 노출하지 않는다(§1.8). 이 목록에 오르는 건은 `Idempotency-Key` 재시도와 `GET /v1/payments/orders/{provider_order_id}` 조회로도 판별되지 않은 극히 드문 경우다.
 
@@ -2255,8 +2279,8 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | 4 `DELETE /api/payment-methods/{paymentMethodId}` | `payment_method` | 빌링키 삭제 API | GETIT 쪽 `REVOKED` 선커밋 + 같은 `provider_idempotency_key` 재시도(재호출 안전성 원문 미확인 — `docs/integrations/toss-payments-contract.md`) | AP-REG-008 | SEQ-12 |
 | 지연 해지 마무리(내부) | `payment_method` | 빌링키 삭제 API | 동일(지연분) | AP-REG-008, AP-REG-005 | SEQ-12 |
 | 자동구매 승인(내부, 매칭 서비스) | `payment` | `POST /v1/billing/{billingKey}`(빌링 승인) | 같은 `provider_idempotency_key` 재시도(1차), `GET /v1/payments/orders/{orderId}` 조회(보조) | AP-PAY-002, AP-PAY-010 | SEQ-04(성공), SEQ-05(명확한 거절) |
-| 14 `POST /api/listings/{listingId}/purchase` | `payment` | `POST /v1/payments/confirm`(결제 승인) | 동일 | AP-PAY-010, AP-PAY-009 | SEQ-09 |
-| 15 `POST /api/price-offers/{priceOfferId}/purchase` | `payment` | `POST /v1/payments/confirm`(결제 승인) | 동일 | AP-PAY-010, AP-PAY-009 | SEQ-09 |
+| 14 `POST /api/listings/{listingId}/purchase` | `payment` | `paymentKey`면 `POST /v1/payments/confirm`(결제 승인), `paymentMethodId`면 `POST /v1/billing/{billingKey}`(빌링 승인). 카드 청구액 0원이면 호출 없음 | 동일 | AP-PAY-010, AP-PAY-009 | SEQ-09 |
+| 15 `POST /api/price-offers/{priceOfferId}/purchase` | `payment` | 14와 동일한 두 갈래 | 동일 | AP-PAY-010, AP-PAY-009 | SEQ-09 |
 | 결제 대사(내부, 세 경로 공통) | `payment` | `GET /v1/payments/orders/{orderId}`(조회 전용) | 재시도로도 판별 안 되면 즉시 `REVIEW_REQUIRED`. 고정 폴링 일정 없음 | AP-PAY-006, AP-PAY-007 | SEQ-06 |
 | 19 `POST /api/admin/payments/{paymentId}/reconcile` | `payment` | `GET /v1/payments/orders/{orderId}`(근거 조회만, 새 승인 없음) | — | AP-REC-001 | SEQ-07 |
 | 22 `POST /api/orders/{orderId}/cancel` 이후 취소(내부) | `refund` | `POST /v1/payments/{paymentKey}/cancel`(카드 취소) | 같은 `provider_idempotency_key` 재시도(1차), 결제 조회(보조) | AP-ORDER-005, AP-ORDER-007, AP-PAY-011 | SEQ-15 |

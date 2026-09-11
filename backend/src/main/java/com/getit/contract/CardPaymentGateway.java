@@ -21,7 +21,11 @@ package com.getit.contract;
 public interface CardPaymentGateway {
 
     /**
-     * 빌링키로 카드를 승인한다.
+     * 빌링키로 카드를 승인한다({@code POST /v1/billing/{billingKey}}).
+     *
+     * <p><b>자동구매 전용이 아니다.</b> 수동구매·가격제안 결제도 구매자가 등록해 둔 결제수단을
+     * 지목하면 이 경로로 온다. 승인 이후는 세 경로가 같은 {@code payment}·{@code order}
+     * 흐름으로 합류한다({@code ESCROW-FLOW-001}, {@code AP-PAY-010}).
      *
      * @param providerIdempotencyKey GETIT이 채번해 커밋해 둔 멱등키. 재시도마다 같은 값
      * @param providerOrderId        GETIT이 채번한 주문 식별자. 조회 시 이 값으로 찾는다
@@ -49,10 +53,12 @@ public interface CardPaymentGateway {
      */
     /**
      * 결제위젯이 발급한 {@code paymentKey}로 승인을 확정한다
-     * ({@code POST /v1/payments/confirm}). 수동구매·가격제안 결제가 쓴다.
+     * ({@code POST /v1/payments/confirm}). <b>위젯 경로만 쓴다</b> — 수동구매·가격제안 결제
+     * 중 등록해 둔 결제수단이 없어 그 자리에서 카드를 입력한 경우다. 등록 카드를 지목한
+     * 결제는 {@link #approve}로 간다.
      *
-     * <p>자동구매의 {@link #approve}와 다른 점은 <b>카드 정보를 서버가 갖지 않는다</b>는 것이다.
-     * 카드 입력은 프론트 위젯이 전담하고 서버는 그 결과 키만 받는다. 승인 이후는 두 경로가
+     * <p>{@link #approve}와 다른 점은 <b>카드 정보를 서버가 갖지 않는다</b>는 것이다.
+     * 카드 입력은 프론트 위젯이 전담하고 서버는 그 결과 키만 받는다. 승인 이후는 세 경로가
      * 같은 {@code payment}·{@code order} 흐름으로 합류한다({@code AP-PAY-010}).
      *
      * @param providerOrderId GETIT이 선점 트랜잭션에서 채번한 {@code payment.provider_order_id}

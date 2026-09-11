@@ -1,9 +1,11 @@
 package com.getit.purchase;
 
+import com.getit.agent.PaymentMethodReader;
 import com.getit.common.security.CurrentUserProvider;
 import com.getit.common.time.Kst;
 import com.getit.common.time.Utc;
 import com.getit.contract.CardPaymentGateway;
+import com.getit.contract.CustomerKeys;
 import com.getit.contract.ProviderOutcome;
 import com.getit.order.Order;
 import com.getit.order.OrderRepository;
@@ -24,12 +26,15 @@ import org.springframework.stereotype.Service;
 /**
  * 수동구매·제안가 결제의 <b>트랜잭션 밖</b> 절차. 정본은 docs/api/trade-api.md §4다.
  *
- * <p>순서는 자동구매와 같다 — 선점 커밋 → 멱등키 커밋 → 확정 호출 1회 → 결과 트랜잭션. 다른
- * 점은 둘뿐이다. 카드 정보를 서버가 갖지 않고 위젯이 발급한 {@code paymentKey}로 확정한다는 것,
- * 그리고 <b>사람이 응답을 기다린다</b>는 것이다.
+ * <p>순서는 자동구매와 같다 — 선점 커밋 → 멱등키 커밋 → 확정 호출 1회 → 결과 트랜잭션.
+ * 다른 점은 <b>사람이 응답을 기다린다</b>는 것뿐이다.
  *
- * <p>두 번째 차이가 미확정 처리를 갈라 놓는다. 자동구매는 {@code UNKNOWN}으로 두고 대사
- * 스케줄러가 나중에 집지만, 여기서는 같은 결과 트랜잭션에서 곧바로 {@code REVIEW_REQUIRED}까지
+ * <p>제공자 호출만 두 갈래다. 구매자가 등록해 둔 결제수단을 지목하면 자동구매와 같은
+ * {@code approve}(빌링 승인)로, 위젯이 발급한 {@code paymentKey}를 보내면 {@code confirm}으로
+ * 간다. <b>승인 이후는 한 줄도 갈리지 않는다</b>({@code ESCROW-FLOW-001}).
+ *
+ * <p>사람이 기다린다는 그 차이가 미확정 처리를 갈라 놓는다. 자동구매는 {@code UNKNOWN}으로 두고
+ * 대사 스케줄러가 나중에 집지만, 여기서는 같은 결과 트랜잭션에서 곧바로 {@code REVIEW_REQUIRED}까지
  * 옮긴다. 그래야 202 응답이 실제 DB 상태와 같은 것을 말한다(§4.3).
  *
  * <p><b>이 클래스에 트랜잭션이 없다.</b> 경계는 {@link PurchaseClaimService}와
@@ -48,6 +53,7 @@ public class PurchaseService {
     private final PaymentRepository paymentRepository;
     private final OrderRepository orderRepository;
     private final CardPaymentGateway cardPaymentGateway;
+    private final PaymentMethodReader paymentMethodReader;
     private final CurrentUserProvider currentUserProvider;
     private final JdbcClient jdbcClient;
 
@@ -57,6 +63,7 @@ public class PurchaseService {
             PaymentRepository paymentRepository,
             OrderRepository orderRepository,
             CardPaymentGateway cardPaymentGateway,
+            PaymentMethodReader paymentMethodReader,
             CurrentUserProvider currentUserProvider,
             JdbcClient jdbcClient) {
 
@@ -65,6 +72,7 @@ public class PurchaseService {
         this.paymentRepository = paymentRepository;
         this.orderRepository = orderRepository;
         this.cardPaymentGateway = cardPaymentGateway;
+        this.paymentMethodReader = paymentMethodReader;
         this.currentUserProvider = currentUserProvider;
         this.jdbcClient = jdbcClient;
     }
@@ -74,13 +82,17 @@ public class PurchaseService {
         Long buyerId = currentUserProvider.requireUserId();
         Instant now = Instant.now();
 
+        String billingKey = resolveBillingKey(request.paymentMethodId());
+
         PurchaseClaimService.Claim claim = claimService.claimListing(listingId, buyerId,
                 new PurchaseClaimService.PurchaseInput(
-                        request.paymentKey(), request.amount(), request.deliveryMethod(),
-                        request.expectedUnitPrice(), request.pointsUsed(), idempotencyKey),
+                        request.paymentKey(), request.paymentMethodId(), request.amount(),
+                        request.deliveryMethod(), request.expectedUnitPrice(), request.pointsUsed(),
+                        idempotencyKey),
                 now);
 
-        return confirmAndBuild(claim, request.paymentKey(), request.deliveryMethod(), now);
+        return confirmAndBuild(claim, buyerId, request.paymentKey(), billingKey,
+                request.deliveryMethod(), now);
     }
 
     public PurchaseResponse purchasePriceOffer(
@@ -88,13 +100,16 @@ public class PurchaseService {
         Long buyerId = currentUserProvider.requireUserId();
         Instant now = Instant.now();
 
+        String billingKey = resolveBillingKey(request.paymentMethodId());
+
         PurchaseClaimService.Claim claim = claimService.claimPriceOffer(priceOfferId, buyerId,
                 new PurchaseClaimService.PurchaseInput(
-                        request.paymentKey(), request.amount(), request.deliveryMethod(),
-                        null, request.pointsUsed(), idempotencyKey),
+                        request.paymentKey(), request.paymentMethodId(), request.amount(),
+                        request.deliveryMethod(), null, request.pointsUsed(), idempotencyKey),
                 now);
 
-        return confirmAndBuild(claim, request.paymentKey(), request.deliveryMethod(), now);
+        return confirmAndBuild(claim, buyerId, request.paymentKey(), billingKey,
+                request.deliveryMethod(), now);
     }
 
     // ---- 확정 -----------------------------------------------------------
@@ -106,7 +121,8 @@ public class PurchaseService {
      * 승인해 달라고 카드사에 물을 이유가 없고, 물으면 거절이 정상 응답으로 돌아온다.
      */
     private PurchaseResponse confirmAndBuild(
-            PurchaseClaimService.Claim claim, String paymentKey, String deliveryMethod, Instant now) {
+            PurchaseClaimService.Claim claim, Long buyerId, String paymentKey, String billingKey,
+            String deliveryMethod, Instant now) {
 
         if (claim.isFullyPaidByPoints()) {
             Long orderId = finalizer.finalizeSuccess(claim.paymentId(), null, now, claim.priceOfferId());
@@ -119,8 +135,14 @@ public class PurchaseService {
         CardPaymentGateway.CardApproval approval;
         try {
             // ---- 외부 호출 구간. 트랜잭션 밖이며 정확히 1회다 ----
-            approval = cardPaymentGateway.confirm(
-                    providerIdempotencyKey, paymentKey, claim.providerOrderId(), claim.chargeAmount());
+            approval = billingKey != null
+                    ? cardPaymentGateway.approve(
+                            providerIdempotencyKey, claim.providerOrderId(), billingKey,
+                            // 빌링키를 발급할 때 쓴 값과 같아야 토스가 승인한다.
+                            CustomerKeys.of(buyerId), claim.chargeAmount())
+                    : cardPaymentGateway.confirm(
+                            providerIdempotencyKey, paymentKey, claim.providerOrderId(),
+                            claim.chargeAmount());
         } catch (UnsupportedOperationException e) {
             // 접점 미구현은 제공자 결과가 아니라 우리 쪽 결함이다. UNDER_REVIEW로 적으면
             // 관리자가 확인할 수 없는 건이 큐에 쌓이고, 미구현이라는 사실은 로그에만 남는다.
@@ -146,6 +168,21 @@ public class PurchaseService {
         }
         finalizer.markUnderReview(claim.paymentId(), now);
         return snapshot(claim, null, deliveryMethod);
+    }
+
+    /**
+     * 등록 카드 경로의 빌링키. 결제수단을 지목하지 않았으면 {@code null}이고 위젯 경로가 된다.
+     *
+     * <p><b>선점보다도 앞에서 부른다.</b> 소유·상태는 로컬 읽기뿐이라 뒤로 미룰 이유가 없고,
+     * 검증 실패가 멱등키 마커 뒤로 가면 아무도 처리할 수 없는 건이 대사 큐에 쌓인다. 여기서
+     * 막으면 결제 행도, 매물 선점도 생기지 않는다.
+     *
+     * <p>판정은 자동구매와 같은 {@link PaymentMethodReader#requireUsable}이 한다 —
+     * 없으면 404, 남의 것이면 403(존재를 은닉하지 않는다), 쓸 수 없으면 409다. 빌링키도 그
+     * 호출이 읽은 값을 그대로 쓴다. 다시 읽으면 그 사이 행이 사라졌을 때 500이 난다.
+     */
+    private String resolveBillingKey(Long paymentMethodId) {
+        return paymentMethodId == null ? null : paymentMethodReader.requireUsable(paymentMethodId);
     }
 
     /** 결과 트랜잭션이 커밋된 <b>뒤에</b> 읽어서 만든다. 응답과 DB가 어긋나지 않게 하려는 것이다. */

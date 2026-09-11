@@ -123,8 +123,12 @@ public class PurchaseClaimService {
         if (chargeAmount > 0 && (input.amount() == null || input.amount() != chargeAmount)) {
             throw PurchaseErrors.amountMismatch(chargeAmount);
         }
-        if (chargeAmount > 0 && (input.paymentKey() == null || input.paymentKey().isBlank())) {
-            throw PurchaseErrors.validation("paymentKey", "REQUIRED", "결제 정보가 없습니다.");
+        // 청구액이 남으면 위젯 키와 등록 결제수단 중 정확히 하나여야 한다. 청구액이 0이면
+        // 제공자 호출 자체가 없으므로 둘 다 없는 것이 정상이다.
+        boolean hasPaymentKey = input.paymentKey() != null && !input.paymentKey().isBlank();
+        boolean hasPaymentMethod = input.paymentMethodId() != null;
+        if (chargeAmount > 0 && hasPaymentKey == hasPaymentMethod) {
+            throw PurchaseErrors.paymentSourceInvalid();
         }
 
         if (matchingRepository.transitionListing(listing.id(), fromStatus, "PAYMENT_PENDING") == 0) {
@@ -139,6 +143,13 @@ public class PurchaseClaimService {
         Payment payment = paymentRepository.saveAndFlush(Payment.forHuman(
                 listing.id(),
                 buyerId,
+                // 등록 카드로 냈으면 어느 카드였는지 남긴다(TRACE-AP-PAY-010). 이 값이 있어야
+                // 승인 중인 카드의 교체도 막힌다(AP-PAY-002).
+                //
+                // 포인트로 전액을 내면 카드를 긁지 않으므로 비운다. 청구하지도 않은 카드를
+                // 적으면 TRACE-AP-PAY-010이 거짓을 말하고, 그 카드가 쓸데없이
+                // countOpenOnPaymentMethod에 잡혀 다른 승인을 막는다.
+                chargeAmount > 0 ? input.paymentMethodId() : null,
                 unitPrice,
                 listing.quantity(),
                 shippingFee,
@@ -244,6 +255,7 @@ public class PurchaseClaimService {
      */
     public record PurchaseInput(
             String paymentKey,
+            Long paymentMethodId,
             Integer amount,
             String deliveryMethod,
             Integer expectedUnitPrice,

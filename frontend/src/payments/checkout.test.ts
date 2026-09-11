@@ -19,7 +19,7 @@ describe('checkout contract', () => {
   })
 
   it('accepts a callback only when server-bound attempt values match', () => {
-    const attempt: CheckoutAttempt = { orderId: 'attempt-1', listingId: 5120, offerId: null, deliveryMethod: 'PIN', pointsUsed: 0, amount: 10_000, unitPrice: 10_000 }
+    const attempt: CheckoutAttempt = { orderId: 'attempt-1', listingId: 5120, offerId: null, deliveryMethod: 'PIN', pointsUsed: 0, amount: 10_000, unitPrice: 10_000, source: 'widget' }
     expect(isMatchingCallback(attempt, { orderId: 'attempt-1', amount: 10_000, listingId: 5120 })).toBe(true)
     expect(isMatchingCallback(attempt, { orderId: 'forged', amount: 10_000, listingId: 5120 })).toBe(false)
   })

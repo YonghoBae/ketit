@@ -110,7 +110,7 @@ public class AdminReconciliationService {
     public CursorPage<ReviewRequiredPaymentItem> reviewRequiredPayments(CursorPageRequest page) {
         Cursor cursor = page.cursor();
         List<ReviewRequiredPaymentItem> rows = new ArrayList<>(jdbcClient.sql("""
-                        SELECT p.id, p.status, p.agent_id, p.payment_method_id, p.buyer_id,
+                        SELECT p.id, p.status, p.agent_id, p.buyer_id,
                                p.listing_id, p.unit_price, p.quantity, p.shipping_fee,
                                p.total_amount, p.unknown_since, p.updated_at,
                                l.status AS listing_status, l.version AS listing_version,
