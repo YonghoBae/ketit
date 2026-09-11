@@ -137,6 +137,16 @@ public class User extends BaseTimeEntity {
     }
 
     /**
+     * 비밀번호 교체. 호출자가 이미 해시한 값을 받는다 — 인코더를 엔터티가 들지 않는다.
+     *
+     * <p>{@code ACC-AUTH-002}는 그대로다. 저장되는 것은 솔트를 포함한 단방향 해시뿐이고
+     * 원문도 해시도 어떤 응답·로그에도 나가지 않는다.
+     */
+    public void changePassword(String newPasswordHash) {
+        this.passwordHash = newPasswordHash;
+    }
+
+    /**
      * 저장된 해시. <b>패키지 밖으로 나가지 않는다</b> — 게터를 package-private으로 두어
      * 응답 DTO나 다른 영역이 실수로 실을 수 없게 한다({@code ACC-AUTH-002}).
      */

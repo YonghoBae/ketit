@@ -1,7 +1,7 @@
 # 검색 API 명세
 
 > 파생 원본: `docs/superpowers/specs/2026-08-25-getit-design.md` §8(검색 필터), §12(검색 전용 챗봇)
-> 요구사항: `docs/requirements/search-requirements.md` (동결된 34개 `SRCH-*` ID)
+> 요구사항: `docs/requirements/search-requirements.md` (동결된 35개 `SRCH-*` ID)
 > 공통 규약 정본: `docs/api/trade-api.md` §1 (인증·페이지네이션·오류·시각·금액 표기)
 > ERD: `docs/erd/getit-erd.md` (`listing`, `listing_dutch`, `performance`, `performance_session` 컬럼의 정본)
 > 작성일: 2026-08-27

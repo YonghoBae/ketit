@@ -18,11 +18,10 @@ const errorMessages: Record<string, string> = {
   PROVIDER_UNAVAILABLE: '인증 서비스와 연결하지 못했습니다. 잠시 후 다시 시도해주세요.',
 }
 
-/** PASSWORD_RESET은 아직 쓰는 화면이 없다. 생기면 여기에 제 문구를 넣는다. */
 const headings: Record<VerificationPurpose, string> = {
   SIGNUP: '가입에 필요한 휴대전화 인증',
   CHANGE: 'SMS 알림 받을 번호 인증',
-  PASSWORD_RESET: 'SMS 알림 받을 번호 인증',
+  PASSWORD_RESET: '가입할 때 인증한 번호 확인',
 }
 
 function secondsUntil(value: string): number {

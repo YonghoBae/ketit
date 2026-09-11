@@ -122,6 +122,7 @@ describe('AuthPage', () => {
     await user.type(screen.getByLabelText('닉네임'), '케티')
     await user.type(screen.getByLabelText('이메일'), 'ketit@example.com')
     await user.type(screen.getByLabelText('비밀번호'), 'password123')
+    await user.type(screen.getByLabelText('비밀번호 확인'), 'password123')
     expect(screen.getByRole('button', { name: '가입하고 로그인' })).toBeDisabled()
     expect(screen.getByText('휴대전화 인증을 먼저 완료해주세요.')).toBeInTheDocument()
 
@@ -144,6 +145,7 @@ describe('AuthPage', () => {
     await user.type(screen.getByLabelText('닉네임'), '케티')
     await user.type(screen.getByLabelText('이메일'), 'ketit@example.com')
     await user.type(screen.getByLabelText('비밀번호'), 'password123')
+    await user.type(screen.getByLabelText('비밀번호 확인'), 'password123')
     await passPhoneVerification(user)
     expect(screen.getByRole('button', { name: '가입하고 로그인' })).toBeEnabled()
 
@@ -156,11 +158,34 @@ describe('AuthPage', () => {
     expect(screen.getByRole('button', { name: '인증 코드 받기' })).toBeInTheDocument()
   })
 
-  it('does not show the phone panel in login mode', () => {
+  it('does not show the phone panel or the confirmation field in login mode', () => {
     renderAuth('/login')
 
     expect(screen.queryByLabelText('휴대전화번호')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('비밀번호 확인')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '로그인' })).toBeEnabled()
+  })
+
+  it('links to the password reset screen from login', () => {
+    renderAuth('/login')
+
+    expect(screen.getByRole('link', { name: '비밀번호를 잊으셨나요?' })).toHaveAttribute('href', '/password-reset')
+  })
+
+  it('does not sign up when the password confirmation differs', async () => {
+    vi.spyOn(accountApi, 'signup').mockResolvedValue(profile)
+    const user = userEvent.setup()
+    renderAuth('/signup')
+
+    await user.type(screen.getByLabelText('닉네임'), '케티')
+    await user.type(screen.getByLabelText('이메일'), 'ketit@example.com')
+    await user.type(screen.getByLabelText('비밀번호'), 'password123')
+    await user.type(screen.getByLabelText('비밀번호 확인'), 'password124')
+    await passPhoneVerification(user)
+    await user.click(screen.getByRole('button', { name: '가입하고 로그인' }))
+
+    expect(await screen.findByText('비밀번호가 일치하지 않습니다.')).toBeInTheDocument()
+    expect(accountApi.signup).not.toHaveBeenCalled()
   })
 
   it('shows duplicate and field validation errors without losing entered values', async () => {
@@ -176,6 +201,7 @@ describe('AuthPage', () => {
     await user.type(screen.getByLabelText('닉네임'), '케티')
     await user.type(screen.getByLabelText('이메일'), 'used@example.com')
     await user.type(screen.getByLabelText('비밀번호'), 'password123')
+    await user.type(screen.getByLabelText('비밀번호 확인'), 'password123')
     await passPhoneVerification(user)
     await user.click(screen.getByRole('button', { name: '가입하고 로그인' }))
 

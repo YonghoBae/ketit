@@ -49,6 +49,9 @@ export const accountApi = {
   /** code는 인증 발급 응답의 코드 원문이다. 티켓 id만으로는 소유를 증명하지 못한다. */
   signup: (body: { email: string; password: string; nickname: string; phoneVerificationId: number; code: string }) =>
     apiRequest<UserProfile>('/api/auth/signup', { method: 'POST', body }),
+  /** 비밀번호 재설정. 토큰이 필요 없고 응답 본문도 없다 — 새 비밀번호로 로그인한다. */
+  resetPassword: (body: { phoneVerificationId: number; code: string; newPassword: string }) =>
+    apiRequest<void>('/api/auth/password-reset', { method: 'POST', body }),
   login: (body: { email: string; password: string }) =>
     apiRequest<LoginResponse>('/api/auth/login', { method: 'POST', body }),
   refresh: (refreshToken: string) =>

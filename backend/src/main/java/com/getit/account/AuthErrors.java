@@ -53,4 +53,15 @@ public final class AuthErrors {
     public static ApiException refreshTokenRevoked() {
         return ApiException.of(HttpStatus.CONFLICT, "REFRESH_TOKEN_REVOKED", "다시 로그인해 주세요.");
     }
+
+    /**
+     * 그 번호로 가입한 계정이 없다.
+     *
+     * <p><b>계정 열거가 아니다.</b> 이 응답은 그 번호의 소유를 이미 증명한 사람에게만
+     * 도달하며, 자기 번호로 가입했는지 여부는 본인이 알 자격이 있는 사실이다.
+     */
+    public static ApiException accountNotFound() {
+        return ApiException.of(HttpStatus.NOT_FOUND, "ACCOUNT_NOT_FOUND",
+                "이 번호로 가입한 계정이 없습니다.");
+    }
 }

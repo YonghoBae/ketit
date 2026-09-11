@@ -51,6 +51,8 @@ public class SecurityConfig {
             "/api/auth/login",
             "/api/auth/refresh",
             "/api/auth/logout",
+            // 로그인하지 못하는 사람이 부르는 경로다.
+            "/api/auth/password-reset",
             "/api/phone-verifications",
             "/api/phone-verifications/*/check"
     };
