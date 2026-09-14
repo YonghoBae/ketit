@@ -69,7 +69,7 @@ export function CardFace({ issuerCode, dimmed = false }: { issuerCode: string; d
   const dim = dimmed ? 'opacity-50 grayscale' : ''
   if (!logo) {
     return (
-      <span className={`flex h-12 w-[76px] shrink-0 items-center justify-center rounded-sm border border-line bg-soft text-xs font-bold text-ink-secondary ${dim}`}>
+      <span aria-hidden="true" className={`flex h-12 w-[76px] shrink-0 items-center justify-center rounded-sm border border-line bg-soft text-xs font-bold text-ink-secondary ${dim}`}>
         {name.slice(0, 4)}
       </span>
     )

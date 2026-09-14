@@ -53,12 +53,22 @@ const payButton = () => screen.getByRole('button', { name: /결제하기/ })
 beforeEach(() => vi.stubEnv('VITE_TOSS_CLIENT_KEY', 'test-client-key'))
 afterEach(() => { sessionStorage.clear(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.mocked(mountTossWidget).mockClear(); requestPayment.mockClear(); pointBalance = 0 })
 
+/** 선택 목록은 "변경"을 눌러야 열린다 — 결제 화면에는 고른 것 한 줄만 있다. */
+const openPicker = async () => {
+  await userEvent.click(await screen.findByRole('button', { name: /변경/ }))
+  return screen.findByRole('dialog')
+}
+
 describe('ApiCheckoutPage 결제수단 선택', () => {
   it('등록 카드가 있으면 목록이 보이고 첫 항목이 선택돼 있다', async () => {
     mockApi({ methods: [card, { ...card, id: 8, alias: '국민 예비', issuerCode: '11' }] })
     renderCheckout()
-    const first = await screen.findByRole('radio', { name: /신한 자동결제/ })
-    expect(first).toBeChecked()
+    // 결제 화면에는 고른 카드 한 줄만 있다.
+    expect(await screen.findByText('신한 자동결제')).toBeInTheDocument()
+    expect(screen.queryByText('국민 예비')).not.toBeInTheDocument()
+
+    await openPicker()
+    expect(screen.getByRole('radio', { name: /신한 자동결제/ })).toBeChecked()
     expect(screen.getByRole('radio', { name: /국민 예비/ })).not.toBeChecked()
     expect(screen.getByRole('radio', { name: '다른 카드로 결제' })).not.toBeChecked()
   })
@@ -66,7 +76,7 @@ describe('ApiCheckoutPage 결제수단 선택', () => {
   it('등록 카드로 결제하면 paymentMethodId만 싣는다', async () => {
     const calls = mockApi({ methods: [card] })
     renderCheckout()
-    await screen.findByRole('radio', { name: /신한 자동결제/ })
+    await screen.findByText('신한 자동결제')
     await userEvent.click(payButton())
     await waitFor(() => expect(calls.some(({ url }) => url.includes('/purchase'))).toBe(true))
     const body = JSON.parse(String(calls.find(({ url }) => url.includes('/purchase'))!.init?.body))
@@ -78,7 +88,9 @@ describe('ApiCheckoutPage 결제수단 선택', () => {
   it('다른 카드로 결제를 고르면 위젯을 마운트하고 결제창을 연다', async () => {
     mockApi({ methods: [card] })
     renderCheckout()
-    await userEvent.click(await screen.findByRole('radio', { name: '다른 카드로 결제' }))
+    await screen.findByText('신한 자동결제')
+    await openPicker()
+    await userEvent.click(screen.getByRole('radio', { name: '다른 카드로 결제' }))
     await waitFor(() => expect(mountTossWidget).toHaveBeenCalled())
     await userEvent.click(payButton())
     await waitFor(() => expect(requestPayment).toHaveBeenCalled())
@@ -88,7 +100,7 @@ describe('ApiCheckoutPage 결제수단 선택', () => {
     mockApi({ methods: [] })
     renderCheckout()
     await waitFor(() => expect(mountTossWidget).toHaveBeenCalled())
-    expect(screen.queryByRole('radio', { name: '다른 카드로 결제' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /변경/ })).not.toBeInTheDocument()
   })
 
   it('목록 조회가 실패해도 위젯으로 결제할 수 있다', async () => {
@@ -109,11 +121,11 @@ describe('ApiCheckoutPage 결제수단 선택', () => {
         : new Response(JSON.stringify({ paymentId: 1, orderId: 33, orderStatus: 'PAID' }))),
     })
     renderCheckout()
-    await screen.findByRole('radio', { name: /신한 자동결제/ })
+    await screen.findByText('신한 자동결제')
     await userEvent.click(payButton())
     // 거절된 카드는 사라지고 남은 카드가 선택된다.
-    await waitFor(() => expect(screen.queryByRole('radio', { name: /신한 자동결제/ })).not.toBeInTheDocument())
-    expect(await screen.findByRole('radio', { name: /국민 예비/ })).toBeChecked()
+    await waitFor(() => expect(screen.queryByText('신한 자동결제')).not.toBeInTheDocument())
+    expect(await screen.findByText('국민 예비')).toBeInTheDocument()
 
     await userEvent.click(payButton())
     await screen.findByText(/안전결제가 완료됐어요/)
@@ -132,10 +144,10 @@ describe('ApiCheckoutPage 결제수단 선택', () => {
       purchase: () => new Response(JSON.stringify({ code: 'PAYMENT_METHOD_INVALID', message: '사용할 수 없는 카드입니다.' }), { status: 409 }),
     })
     renderCheckout()
-    await screen.findByRole('radio', { name: /신한 자동결제/ })
+    await screen.findByText('신한 자동결제')
     await userEvent.click(payButton())
     await waitFor(() => expect(mountTossWidget).toHaveBeenCalled())
-    expect(screen.queryByRole('radio', { name: /신한 자동결제/ })).not.toBeInTheDocument()
+    expect(screen.queryByText('신한 자동결제')).not.toBeInTheDocument()
     expect(payButton()).toBeEnabled()
   })
 
@@ -145,10 +157,11 @@ describe('ApiCheckoutPage 결제수단 선택', () => {
       purchase: () => new Response(JSON.stringify({ code: 'PROVIDER_RESULT_UNKNOWN', message: '결과 확인 중입니다.' }), { status: 503 }),
     })
     renderCheckout()
-    await screen.findByRole('radio', { name: /신한 자동결제/ })
+    await screen.findByText('신한 자동결제')
     await userEvent.click(payButton())
     await waitFor(() => expect(calls.filter(({ url }) => url.includes('/purchase'))).toHaveLength(1))
     // 503은 시도를 버리지 않는다 — 본문이 바뀌는데 키가 그대로면 409 IDEMPOTENCY_KEY_REUSED다.
+    await openPicker()
     await userEvent.click(screen.getByRole('radio', { name: /국민 예비/ }))
     await userEvent.click(payButton())
     await waitFor(() => expect(calls.filter(({ url }) => url.includes('/purchase'))).toHaveLength(2))
@@ -164,7 +177,7 @@ describe('ApiCheckoutPage 결제수단 선택', () => {
       purchase: () => new Response(JSON.stringify({ code: 'PAYMENT_DECLINED', message: '카드사가 거절했습니다.' }), { status: 422 }),
     })
     renderCheckout()
-    await screen.findByRole('radio', { name: /신한 자동결제/ })
+    await screen.findByText('신한 자동결제')
     await userEvent.click(payButton())
     await waitFor(() => expect(calls.filter(({ url }) => url.includes('/purchase'))).toHaveLength(1))
     await userEvent.click(payButton())
@@ -180,7 +193,7 @@ describe('ApiCheckoutPage 결제수단 선택', () => {
       purchase: () => new Response(JSON.stringify({ code: 'PROVIDER_RESULT_UNKNOWN', message: '결과 확인 중입니다.' }), { status: 503 }),
     })
     renderCheckout()
-    await screen.findByRole('radio', { name: /신한 자동결제/ })
+    await screen.findByText('신한 자동결제')
     await userEvent.click(payButton())
     await waitFor(() => expect(calls.filter(({ url }) => url.includes('/purchase'))).toHaveLength(1))
     await userEvent.click(payButton())
@@ -195,7 +208,7 @@ describe('ApiCheckoutPage 결제수단 선택', () => {
     mockApi({ methods: [card] })
     renderCheckout('?pointsUsed=200000')
     expect(await screen.findByRole('button', { name: '포인트로 전액 결제하기' })).toBeEnabled()
-    expect(screen.queryByRole('radio')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /변경/ })).not.toBeInTheDocument()
     expect(mountTossWidget).not.toHaveBeenCalled()
   })
 })
