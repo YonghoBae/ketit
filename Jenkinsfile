@@ -56,8 +56,11 @@ def notifyMattermost(String text) {
                                           usernameVariable: 'MM_USER',
                                           passwordVariable: 'MM_PASS')]) {
             withEnv(["MM_TEXT=${text}"]) {
-                sh '''
-                    set -e
+                // 셔뱅이 첫 글자부터 있어야 한다. 있으면 Jenkins가 셸을 -xe로 돌리지 않으므로
+                // 명령 echo가 사라진다 — 세션 토큰이 Authorization 헤더째 로그에 찍히던 것을
+                // 막는다(S15P21B105-131). -e는 셔뱅에 직접 적어 기존 동작을 유지한다.
+                // echo가 없으니 실패 지점은 아래 메시지들로만 구분된다.
+                sh '''#!/bin/sh -e
                     # 로그인 토큰은 본문이 아니라 Token 응답 헤더로 온다.
                     token=$(curl -fsS -i -m 10 -X POST "${MM_SERVER}/api/v4/users/login" \\
                               -H "Content-Type: application/json" \\
@@ -76,7 +79,8 @@ def notifyMattermost(String text) {
                     curl -fsS -m 10 -X POST "${MM_SERVER}/api/v4/posts" \\
                       -H "Authorization: Bearer $token" \\
                       -H "Content-Type: application/json" \\
-                      -d "{\\"channel_id\\":\\"$channel\\",\\"message\\":\\"${MM_TEXT}\\"}" > /dev/null
+                      -d "{\\"channel_id\\":\\"$channel\\",\\"message\\":\\"${MM_TEXT}\\"}" > /dev/null \\
+                      || { echo "Mattermost 게시 실패"; exit 1; }
                 '''
             }
         }
