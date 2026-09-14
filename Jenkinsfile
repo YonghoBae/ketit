@@ -34,6 +34,57 @@ def branchName() {
     return name.replaceFirst(/^origin\//, '')
 }
 
+/**
+ * Mattermost 알림.
+ *
+ * 아이디·비밀번호로 로그인해서 올린다. incoming webhook을 쓰지 않는 이유는 SSAFY
+ * Mattermost에서 채널 통합 메뉴를 열 수 있다는 보장이 없기 때문이다. 대신 대가가 있다 —
+ * Jenkins에 계정 비밀번호가 들어가고, 알림이 봇이 아니라 그 계정 이름으로 올라간다.
+ * 비밀번호를 바꾸면 알림도 멈춘다. webhook을 쓸 수 있게 되면 이 함수만 갈아치운다.
+ *
+ * 채널 ID는 런타임에 이름으로 조회한다. 사람이 ID를 찾아 붙여 넣을 이유가 없다.
+ *
+ * 자격증명 'mattermost-account'(Username with password)가 없으면 조용히 건너뛴다. 알림이
+ * 안 갔다고 배포를 실패로 뒤집을 이유는 없다 — 배포는 이미 끝났거나 이미 실패했다.
+ *
+ * text에 큰따옴표·역슬래시·줄바꿈을 넣지 않는다. JSON을 손으로 만들기 때문이다
+ * (jq가 Jenkins 이미지에 있다는 보장이 없다).
+ */
+def notifyMattermost(String text) {
+    try {
+        withCredentials([usernamePassword(credentialsId: 'mattermost-account',
+                                          usernameVariable: 'MM_USER',
+                                          passwordVariable: 'MM_PASS')]) {
+            withEnv(["MM_TEXT=${text}"]) {
+                sh '''
+                    set -e
+                    # 로그인 토큰은 본문이 아니라 Token 응답 헤더로 온다.
+                    token=$(curl -fsS -i -m 10 -X POST "${MM_SERVER}/api/v4/users/login" \\
+                              -H "Content-Type: application/json" \\
+                              -d "{\\"login_id\\":\\"${MM_USER}\\",\\"password\\":\\"${MM_PASS}\\"}" \\
+                            | tr -d "\\r" | awk 'tolower($1) == "token:" { print $2 }')
+                    test -n "$token" || { echo "Mattermost 로그인 실패"; exit 1; }
+
+                    # 세션을 남기지 않는다. 빌드마다 쌓이면 계정 세션 목록이 지저분해진다.
+                    trap 'curl -fsS -m 10 -X POST "${MM_SERVER}/api/v4/users/logout" -H "Authorization: Bearer $token" > /dev/null 2>&1 || true' EXIT
+
+                    channel=$(curl -fsS -m 10 -H "Authorization: Bearer $token" \\
+                                "${MM_SERVER}/api/v4/teams/name/${MM_TEAM}/channels/name/${MM_CHANNEL}" \\
+                              | grep -o '"id":"[^"]*"' | head -1 | cut -d'"' -f4)
+                    test -n "$channel" || { echo "채널을 찾지 못했다: ${MM_TEAM}/${MM_CHANNEL}"; exit 1; }
+
+                    curl -fsS -m 10 -X POST "${MM_SERVER}/api/v4/posts" \\
+                      -H "Authorization: Bearer $token" \\
+                      -H "Content-Type: application/json" \\
+                      -d "{\\"channel_id\\":\\"$channel\\",\\"message\\":\\"${MM_TEXT}\\"}" > /dev/null
+                '''
+            }
+        }
+    } catch (err) {
+        echo "Mattermost 알림을 건너뛴다: ${err.message}"
+    }
+}
+
 pipeline {
     agent any
 
@@ -68,59 +119,73 @@ pipeline {
         // 공개 키이므로 비밀이 아니고 Credentials로 감출 이유도 없다. 자기 상점 키가 생기면
         // 여기만 바꾼다. 서버 쪽 짝은 deploy/.env의 GETIT_TOSS_WIDGET_SECRET_KEY다.
         TOSS_CLIENT_KEY = 'test_gck_docs_Ovk5rk1EwkEbP0W43n07xlzm'
+
+        // Mattermost 알림 대상. 비밀이 아니므로 Credentials가 아니라 여기 둔다.
+        // MM_TEAM·MM_CHANNEL은 화면에 보이는 한글 이름이 아니라 URL에 찍히는 이름이다
+        // (https://<서버>/<팀>/channels/<채널> 의 그 두 조각).
+        MM_SERVER = 'https://meeting.ssafy.com'
+        MM_TEAM = 's15p20b1'
+        MM_CHANNEL = 's15b105'
     }
 
     stages {
-        stage('프론트엔드 빌드') {
-            steps {
-                // 서버에 node를 설치하지 않는다. 목업 스위치를 끄고 API_BASE_URL을 비워
-                // 같은 오리진으로 호출하게 만든다(nginx가 /api를 프록시한다).
-                sh '''
-                    docker run --rm \
-                      --user 1000:1000 \
-                      -e npm_config_cache=/tmp/.npm \
-                      -e VITE_API_BASE_URL= \
-                      -e VITE_USE_MOCK_API=false \
-                      -e VITE_TOSS_CLIENT_KEY="${TOSS_CLIENT_KEY}" \
-                      -v "${WORKSPACE_ON_HOST}/frontend":/app \
-                      -w /app \
-                      node:22-alpine \
-                      sh -c "npm ci && npm run build"
-                '''
-            }
-        }
+        // 프론트 빌드와 백엔드 테스트는 서로의 산출물을 쓰지 않는다. 각자 다른 컨테이너에서
+        // 다른 디렉터리를 읽으므로 같이 돌려도 섞일 것이 없다. 둘 중 하나라도 실패하면
+        // 뒤 단계로 가지 않는 것은 순차일 때와 같다.
+        stage('빌드·테스트') {
+            parallel {
+                stage('프론트엔드 빌드') {
+                    steps {
+                        // 서버에 node를 설치하지 않는다. 목업 스위치를 끄고 API_BASE_URL을 비워
+                        // 같은 오리진으로 호출하게 만든다(nginx가 /api를 프록시한다).
+                        sh '''
+                            docker run --rm \
+                              --user 1000:1000 \
+                              -e npm_config_cache=/tmp/.npm \
+                              -e VITE_API_BASE_URL= \
+                              -e VITE_USE_MOCK_API=false \
+                              -e VITE_TOSS_CLIENT_KEY="${TOSS_CLIENT_KEY}" \
+                              -v "${WORKSPACE_ON_HOST}/frontend":/app \
+                              -w /app \
+                              node:22-alpine \
+                              sh -c "npm ci && npm run build"
+                        '''
+                    }
+                }
 
-        stage('백엔드 테스트') {
-            steps {
-                // Testcontainers가 테스트마다 MySQL을 띄운다. Jenkins가 컨테이너 안에 있어서
-                // 두 가지가 필요했다.
-                //
-                //   1) --network host — 없으면 Ryuk이 172.17.0.1:32768에 못 붙는다. 컨테이너가
-                //      호스트의 게시 포트로 되돌아오는 경로를 ufw가 막기 때문이다. 방화벽을
-                //      열어 주는 대신 네트워크를 호스트와 공유해 localhost로 닿게 한다.
-                //   2) docker socket — 테스트가 스스로 MySQL 컨테이너를 띄운다.
-                //
-                // Gradle 배포본과 의존성은 이름 있는 볼륨에 캐시한다. 첫 실행만 느리다.
-                //
-                // 재시도를 두지 않는다. 실패는 실패로 남겨 배포를 막는다 — 플래키 테스트를
-                // 재시도로 덮으면 진짜 회귀도 같이 덮인다. 유일하게 흔들렸던
-                // OfferConcurrencyTest는 S15P21B105-105에서 기대값을 고쳤다.
-                sh '''
-                    docker run --rm \
-                      --network host \
-                      -v /var/run/docker.sock:/var/run/docker.sock \
-                      -v "${WORKSPACE_ON_HOST}/backend":/src \
-                      -v getit-gradle-cache:/gradle-home \
-                      -w /src \
-                      -e GRADLE_USER_HOME=/gradle-home \
-                      eclipse-temurin:21-jdk \
-                      ./gradlew --no-daemon cleanTest test
-                '''
-            }
-            post {
-                always {
-                    junit allowEmptyResults: true,
-                          testResults: 'backend/build/test-results/test/*.xml'
+                stage('백엔드 테스트') {
+                    steps {
+                        // Testcontainers가 테스트마다 MySQL을 띄운다. Jenkins가 컨테이너 안에 있어서
+                        // 두 가지가 필요했다.
+                        //
+                        //   1) --network host — 없으면 Ryuk이 172.17.0.1:32768에 못 붙는다. 컨테이너가
+                        //      호스트의 게시 포트로 되돌아오는 경로를 ufw가 막기 때문이다. 방화벽을
+                        //      열어 주는 대신 네트워크를 호스트와 공유해 localhost로 닿게 한다.
+                        //   2) docker socket — 테스트가 스스로 MySQL 컨테이너를 띄운다.
+                        //
+                        // Gradle 배포본과 의존성은 이름 있는 볼륨에 캐시한다. 첫 실행만 느리다.
+                        //
+                        // 재시도를 두지 않는다. 실패는 실패로 남겨 배포를 막는다 — 플래키 테스트를
+                        // 재시도로 덮으면 진짜 회귀도 같이 덮인다. 유일하게 흔들렸던
+                        // OfferConcurrencyTest는 S15P21B105-105에서 기대값을 고쳤다.
+                        sh '''
+                            docker run --rm \
+                              --network host \
+                              -v /var/run/docker.sock:/var/run/docker.sock \
+                              -v "${WORKSPACE_ON_HOST}/backend":/src \
+                              -v getit-gradle-cache:/gradle-home \
+                              -w /src \
+                              -e GRADLE_USER_HOME=/gradle-home \
+                              eclipse-temurin:21-jdk \
+                              ./gradlew --no-daemon cleanTest test
+                        '''
+                    }
+                    post {
+                        always {
+                            junit allowEmptyResults: true,
+                                  testResults: 'backend/build/test-results/test/*.xml'
+                        }
+                    }
                 }
             }
         }
@@ -189,12 +254,14 @@ pipeline {
                     set -e
                     # Jenkins 컨테이너는 배포 compose 네트워크에 없다. 컨테이너 이름으로는
                     # 못 닿으므로 공개 주소로 확인한다 — 사용자가 실제로 쓰는 경로와 같다.
-                    for i in $(seq 1 40); do
+                    # 2초 간격 100회. 총 대기 한도는 5초 간격 40회였을 때와 같은 200초다.
+                    # 간격만 좁혔다 — 애플리케이션이 뜬 시점과 그것을 알아채는 시점의 차이다.
+                    for i in $(seq 1 100); do
                         body=$(curl -fsS -m 5 "${PUBLIC_URL}/actuator/health" 2>/dev/null || true)
                         case "$body" in
                             *'"status":"UP"'*) echo "health OK: $body"; exit 0 ;;
                         esac
-                        sleep 5
+                        sleep 2
                     done
                     echo "health 응답이 200 UP이 되지 않았다."
                     docker logs --tail 60 "${STACK_NAME}-backend"
@@ -209,8 +276,11 @@ pipeline {
             script {
                 if (env.TARGET_ENV == 'none') {
                     echo "배포하지 않았다. 브랜치 '${branchName()}'는 배포 대상이 아니다(develop·master만 배포한다)."
+                    // 배포가 없었으면 알리지 않는다. feature 브랜치 테스트까지 알리면
+                    // 채널이 하루에 수십 줄이 되고 아무도 읽지 않게 된다.
                 } else {
                     echo "${env.TARGET_ENV} 환경 배포 완료: ${env.PUBLIC_URL}"
+                    notifyMattermost(":white_check_mark: **${env.TARGET_ENV} 배포 완료** — ${branchName()} #${env.BUILD_NUMBER} | ${env.PUBLIC_URL} | [빌드 로그](${env.BUILD_URL})")
                 }
             }
         }
@@ -218,6 +288,14 @@ pipeline {
             // -p가 없으면 두 환경 모두 부모 디렉터리 이름(deploy)이 프로젝트가 되어
             // 개발 배포가 실패했는데 운영 컨테이너 목록이 찍힌다.
             sh 'docker compose -f "${STACK_DIR}/deploy/docker-compose.yml" -p "${COMPOSE_PROJECT}" ps || true'
+            // 실패는 브랜치와 무관하게 알린다. 테스트만 돌린 feature 브랜치라도 develop에
+            // 올라가기 전에 알아야 할 정보다.
+            notifyMattermost(":x: **빌드 실패 (${env.TARGET_ENV})** — ${branchName()} #${env.BUILD_NUMBER} | 실패 단계는 로그에서 확인한다 | [빌드 로그](${env.BUILD_URL})")
+        }
+        aborted {
+            // 운영 승인 단계에서 20분 타임아웃으로 끊긴 경우가 대부분이다. 승인 대기를
+            // 놓쳤다는 뜻이므로 알려야 한다.
+            notifyMattermost(":warning: **빌드 중단 (${env.TARGET_ENV})** — ${branchName()} #${env.BUILD_NUMBER} | 승인 대기 시간이 지났을 수 있다 | [빌드 로그](${env.BUILD_URL})")
         }
     }
 }
