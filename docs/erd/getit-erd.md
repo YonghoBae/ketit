@@ -178,6 +178,7 @@ erDiagram
     bigint user_id FK
     varchar billing_key UK
     varchar issuer_code
+    varchar card_type
     varchar masked_number
     varchar alias
     varchar provider_idempotency_key UK
@@ -570,7 +571,8 @@ erDiagram
 | `id` | `BIGINT` | NOT NULL, AI | PK | — | 본인 | 결제수단 식별자 |
 | `user_id` | `BIGINT` | NOT NULL | FK → `user.id` | `ix_payment_method_user (user_id, status)` | 본인 | 소유 구매자 |
 | `billing_key` | `VARCHAR(200)` | NULL | — | `ux_payment_method_billing_key` | **비노출** | 토스페이먼츠 빌링키(`billingKey`, 결제수단당 1회 발급). 등록 마커 커밋 시점에는 NULL이고 등록 성공 시 기록한다. 어떤 사용자 응답에도 나가지 않는다(`docs/integrations/toss-payments-contract.md`) |
-| `issuer_code` | `VARCHAR(20)` | NOT NULL | — | — | 본인 | 카드사 코드 |
+| `issuer_code` | `VARCHAR(20)` | NOT NULL | — | — | 본인 | 카드사 코드. **제공자가 준 값이다** — 토스 빌링 응답 `card.issuerCode`를 그대로 보관한다(`41`·`11`). 허용값의 정본은 토스 기관 코드 문서이며 우리가 정하지 않는다. **숫자로 단정하지 않는다** — 우리카드(우리 매입)는 `W1`이다. 등록 확정 전과 발급 거절 행은 `UNKNOWN` |
+| `card_type` | `VARCHAR(10)` | NULL | — | — | 본인 | 카드 종류. 토스 응답 `card.cardType`을 그대로 보관한다(`신용`·`체크`·`기프트`). **한글 그대로 저장한다** — 영문 enum으로 옮기면 그 매핑이 또 하나의 규칙이 되고 제공자가 값을 늘리면 먼저 깨진다. 화면 표기도 같은 낱말이라 옮길 이유가 없다. 확정 전에는 NULL |
 | `masked_number` | `VARCHAR(16)` | NOT NULL | — | — | 본인 | 마스킹 카드번호(예: `100576******8098`). 전체 카드번호와 CVC는 저장하지 않는다 |
 | `alias` | `VARCHAR(30)` | NOT NULL | — | — | 본인 | 사용자 지정 별칭 |
 | `provider_idempotency_key` | `VARCHAR(80)` | NULL | — | `ux_payment_method_provider_idem` | 비노출 | 빌링키 발급 호출마다 보내는 `Idempotency-Key`. 등록 트랜잭션에서 커밋하고 재시도는 항상 같은 값을 재사용한다 |
@@ -585,6 +587,8 @@ erDiagram
 `payment_method` 행이 생기는 순서는 이렇다. 먼저 `provider_idempotency_key`를 커밋할 자리가 필요해서 `billing_key`가 NULL인 채로 행이 먼저 생성된다. 빌링키 발급이 확정되면 그때 `billing_key` 값이 채워진다. 등록이 명확히 실패하면 그 행을 지우지 않고 `REVOKED`로 남겨 감사 흔적을 유지한다. 요구사항 §3의 상태 집합에 없는 새 중간 상태를 만들지 않으려고 이렇게 설계했다.
 
 이 순서 때문에 `status = 'ACTIVE' AND billing_key IS NULL`인 **등록 확정 전 창구간**이 실제로 존재한다. 이 구간의 결제수단은 아직 선택할 수 없다(§5.7).
+
+**카드에 관한 사실은 전부 제공자에게서 온다.** `issuer_code`·`card_type`·`masked_number` 셋 다 빌링키 발급 응답의 `card` 객체에서 받아 확정 시점에 덮어쓴다. 예전에는 `issuer_code`를 등록 요청 본문으로 받아 길이만 검사하고 저장했는데, 카드번호를 검증한 제공자가 정확한 값을 주는데도 사용자의 자기 신고를 믿는 구조였다 — 신한카드를 등록하며 `KB`라고 적으면 영구히 국민카드로 표시되고 바로잡을 경로가 없었다.
 
 토스페이먼츠 빌링키 발급은 호출 한 번으로 끝난다(`docs/integrations/toss-payments-contract.md`). 그래서 SSAFY 시절의 "서비스 생성 → 구독 등록" 2단계 작업, 그 유실 시 복구 경로, `financial_operation` 마커까지 전부 필요 없어졌다. 유실된 응답은 `Idempotency-Key` 재시도만으로 결정적으로 복구된다.
 

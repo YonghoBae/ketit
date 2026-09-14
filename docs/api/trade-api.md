@@ -277,7 +277,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 | 리소스 | 내부 상태 | 노출 상태 | 노출 필드 | 허용 다음 행동 | 행동 주체 |
 |---|---|---|---|---|---|
-| `payment_method` | `ACTIVE` (`revocation_requested_at` NULL) | `ACTIVE` / `revocation: NONE` | §2.1 정본 표현(`id`, `issuerCode`, `maskedNumber`, `alias`, `status`, `version`, `revocation`) | 카드 교체(PATCH), 해지(DELETE), 에이전트에서 선택 | 소유 구매자 |
+| `payment_method` | `ACTIVE` (`revocation_requested_at` NULL) | `ACTIVE` / `revocation: NONE` | §2.1 정본 표현(`id`, `issuerCode`, `cardType`, `maskedNumber`, `alias`, `status`, `version`, `revocation`) | 카드 교체(PATCH), 해지(DELETE), 에이전트에서 선택 | 소유 구매자 |
 | `payment_method` | `ACTIVE` (`revocation_requested_at` non-null) | `ACTIVE` / `revocation: DEFERRED` | 위와 동일 | 없음(해지 마무리 대기). 새 에이전트 선택 불가 | 내부 |
 | `payment_method` | `REVOKED` | `REVOKED` / `revocation: COMPLETED` | 위와 동일 | 없음(재등록은 새 행) | — |
 | `linked_account` | `verified_at` NULL | `verified: false` | `id`, `bankCode`, `maskedAccountNo`, `holderName`, `verified` | 1원 인증코드 제출 | 소유자 |
@@ -338,12 +338,13 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 ### 2.1 정본 결제수단 표현
 
-등록·목록·수정·해지 응답과 §1.13의 노출 필드는 **아래 일곱 필드로 고정한다.** 다른 필드를 더하지 않는다.
+등록·목록·수정·해지 응답과 §1.13의 노출 필드는 **아래 여덟 필드로 고정한다.** 다른 필드를 더하지 않는다.
 
 ```json
 {
   "id": 7,
-  "issuerCode": "SHINHAN",
+  "issuerCode": "41",
+  "cardType": "신용",
   "maskedNumber": "100576******8098",
   "alias": "신한 자동결제",
   "status": "ACTIVE",
@@ -355,6 +356,8 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | 필드 | 설명 |
 |---|---|
 | `id`·`issuerCode`·`maskedNumber`·`alias`·`status` | 브리프가 고정한 다섯 개의 노출 필드. `maskedNumber`는 빌링키 발급 응답의 마스킹 카드번호 값 |
+| `issuerCode` | **제공자가 준 값이다.** 토스 빌링 응답 `card.issuerCode`를 그대로 보관한다(`41`·`11`). 값 목록의 정본은 토스 기관 코드 문서이며 우리가 정하지 않는다. **숫자로 단정하지 않는다** — 우리카드(우리 매입)는 `W1`이다. 등록 확정 전과 발급이 거절된 행은 `UNKNOWN`이다 |
+| `cardType` | 제공자가 준 `card.cardType`. `신용`·`체크`·`기프트` 중 하나이며 **한글 그대로다**. 확정 전에는 `null` |
 | `version` | 동시성 토큰. `PATCH`·`DELETE`가 요구하므로 클라이언트가 읽을 수 있어야 한다 |
 | `revocation` | `revocation_requested_at`에서 파생한 `NONE`·`DEFERRED`·`COMPLETED`. 원 시각은 노출하지 않는다 |
 
@@ -380,7 +383,6 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
   "cardExpirationMonth": "07",
   "cardPassword": "12",
   "customerIdentityNumber": "960101",
-  "issuerCode": "SHINHAN",
   "alias": "신한 자동결제"
 }
 ```
@@ -391,15 +393,17 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | `cardExpirationYear`/`cardExpirationMonth` | Y | 각 2자리. 저장하지 않는다 |
 | `cardPassword` | Y | 카드 비밀번호 앞 2자리. 저장하지 않는다 |
 | `customerIdentityNumber` | Y | 생년월일 6자리 또는 사업자등록번호 10자리. 저장하지 않는다 |
-| `issuerCode` | Y | 1–20자. 사용자가 선택한 카드사 코드 |
 | `alias` | Y | 1–30자. 사용자 지정 별칭 |
+
+**카드사는 요청으로 받지 않는다.** 카드번호를 검증한 제공자가 응답으로 알려주므로 사용자의 자기 신고를 믿을 이유가 없다. 스키마에 없는 필드는 400이므로 `issuerCode`를 실으면 `MALFORMED_REQUEST`다(escrow-order-requirements.md §1.2 (a)).
 
 응답 `201 Created`
 
 ```json
 {
   "id": 7,
-  "issuerCode": "SHINHAN",
+  "issuerCode": "41",
+  "cardType": "신용",
   "maskedNumber": "100576******8098",
   "alias": "신한 자동결제",
   "status": "ACTIVE",
@@ -436,7 +440,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | 409 | `IDEMPOTENCY_KEY_REUSED` | 같은 키·다른 지문 |
 | 422 | `CARD_NUMBER_INVALID` | `cardNumber` 형식 위반 |
 | 422 | `CARD_NOT_REGISTRABLE` | 제공자의 명확한 거절(카드 없음·소유자 불일치·비정상·만료). 사용자 메시지는 "카드 정보를 확인해 주세요"이며 제공자 코드는 노출하지 않는다 |
-| 422 | `VALIDATION_FAILED` | `issuerCode`·`alias` 등 값 검증 실패 |
+| 422 | `VALIDATION_FAILED` | `alias` 등 값 검증 실패 |
 | 503 | `PROVIDER_UNAVAILABLE` | 원 요청 미도달이 확인된 연결 실패 |
 | 503 | `PROVIDER_RESULT_UNKNOWN` | 결과 판별 불가. 마커 유지, 재승인·재등록 없음 |
 
@@ -459,7 +463,8 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
   "items": [
     {
       "id": 7,
-      "issuerCode": "SHINHAN",
+      "issuerCode": "41",
+      "cardType": "신용",
       "maskedNumber": "100576******8098",
       "alias": "신한 자동결제",
       "status": "ACTIVE",
@@ -468,7 +473,8 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
     },
     {
       "id": 4,
-      "issuerCode": "KB",
+      "issuerCode": "11",
+      "cardType": "체크",
       "maskedNumber": "552003******1177",
       "alias": "국민 예비",
       "status": "ACTIVE",
@@ -529,7 +535,8 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 ```json
 {
   "id": 7,
-  "issuerCode": "SHINHAN",
+  "issuerCode": "41",
+  "cardType": "신용",
   "maskedNumber": "100576******9911",
   "alias": "신한 자동구매용",
   "status": "ACTIVE",
@@ -589,7 +596,8 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 ```json
 {
   "id": 7,
-  "issuerCode": "SHINHAN",
+  "issuerCode": "41",
+  "cardType": "신용",
   "maskedNumber": "100576******8098",
   "alias": "신한 자동결제",
   "status": "REVOKED",
@@ -605,7 +613,8 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 ```json
 {
   "id": 7,
-  "issuerCode": "SHINHAN",
+  "issuerCode": "41",
+  "cardType": "신용",
   "maskedNumber": "100576******8098",
   "alias": "신한 자동결제",
   "status": "ACTIVE",

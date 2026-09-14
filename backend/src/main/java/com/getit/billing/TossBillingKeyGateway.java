@@ -79,10 +79,13 @@ public class TossBillingKeyGateway implements BillingKeyGateway {
             if (response == null) {
                 return IssuedBillingKey.of(ProviderOutcome.FAILED);
             }
+            Map<String, Object> issuedCard = cardOf(response);
             return new IssuedBillingKey(
                     ProviderOutcome.SUCCEEDED,
                     String.valueOf(response.get("billingKey")),
-                    maskedNumberOf(response));
+                    stringOf(issuedCard, "number"),
+                    stringOf(issuedCard, "issuerCode"),
+                    stringOf(issuedCard, "cardType"));
         } catch (ProviderUnknownException e) {
             return IssuedBillingKey.of(ProviderOutcome.UNKNOWN);
         } catch (RuntimeException e) {
@@ -122,13 +125,21 @@ public class TossBillingKeyGateway implements BillingKeyGateway {
     }
 
     /** 응답의 카드 객체에서 마스킹 번호를 꺼낸다. 없으면 등록 시 표기를 유지한다. */
-    private static String maskedNumberOf(Map<String, Object> response) {
+    /**
+     * 응답의 {@code card} 객체. 마스킹 번호·발급사·카드 종류가 전부 여기 있다.
+     *
+     * <p>{@code cardCompany}·{@code cardNumber}는 보지 않는다 — 토스 버전 2024-06-01부터
+     * 응답에서 빠졌고 {@code card.issuerCode}·{@code card.number}가 그 자리를 대신한다.
+     */
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> cardOf(Map<String, Object> response) {
         Object card = response.get("card");
-        if (card instanceof Map<?, ?> cardMap) {
-            Object number = cardMap.get("number");
-            return number == null ? null : String.valueOf(number);
-        }
-        return null;
+        return card instanceof Map<?, ?> map ? (Map<String, Object>) map : Map.of();
+    }
+
+    private static String stringOf(Map<String, Object> card, String key) {
+        Object value = card.get(key);
+        return value == null ? null : String.valueOf(value);
     }
 
     /** 5xx를 UNKNOWN으로 옮기기 위한 내부 신호. 밖으로 나가지 않는다. */

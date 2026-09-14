@@ -35,13 +35,17 @@ public interface PaymentMethodRepository extends JpaRepository<PaymentMethod, Lo
     @Query("""
             update PaymentMethod p
                set p.billingKey = :billingKey,
-                   p.maskedNumber = :maskedNumber
+                   p.maskedNumber = :maskedNumber,
+                   p.issuerCode = :issuerCode,
+                   p.cardType = :cardType
              where p.id = :id
             """)
     void confirmIssue(
             @Param("id") Long id,
             @Param("billingKey") String billingKey,
-            @Param("maskedNumber") String maskedNumber);
+            @Param("maskedNumber") String maskedNumber,
+            @Param("issuerCode") String issuerCode,
+            @Param("cardType") String cardType);
 
     /**
      * 본인 목록 한 페이지. 정렬은 {@code created_at DESC, id DESC}이고 커서는 그 축을 따른다.

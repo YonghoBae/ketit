@@ -56,7 +56,22 @@ SSAFY 교육용 금융망은 응답 유실 시 **결과를 알 수 없는 상태
 
 ## 빌링키 발급 (자동결제 카드 등록)
 
-`POST /v1/billing/authorizations/card` — 요청: `customerKey`(Y), `cardNumber`(Y), `cardExpirationYear`/`cardExpirationMonth`(Y), `cardPassword`(카드 비밀번호 앞 2자리, Y), `customerIdentityNumber`(생년월일 6자리 또는 사업자등록번호 10자리 중 하나, Y). 응답: `billingKey`, 마스킹 카드번호, 카드사, `customerKey`.
+`POST /v1/billing/authorizations/card` — 요청: `customerKey`(Y), `cardNumber`(Y), `cardExpirationYear`/`cardExpirationMonth`(Y), `cardPassword`(카드 비밀번호 앞 2자리, Y), `customerIdentityNumber`(생년월일 6자리 또는 사업자등록번호 10자리 중 하나, Y).
+
+응답은 `Billing` 객체다. 우리가 읽는 값은 `billingKey`와 `card` 객체 안의 셋이다(확인일 2026-09-14).
+
+| 필드 | 값 | 우리 쪽 보관 위치 |
+|---|---|---|
+| `billingKey` | 자동결제 승인에 쓰는 값 | `payment_method.billing_key`(비노출) |
+| `card.number` | 마스킹 카드번호 | `payment_method.masked_number` |
+| `card.issuerCode` | 카드 발급사 코드. 두 자리이나 **숫자라는 보장은 없다** — 우리카드(우리 매입)는 `W1`이다 | `payment_method.issuer_code` |
+| `card.cardType` | `신용`·`체크`·`기프트` 중 하나. **한글이다** | `payment_method.card_type` |
+
+`card.acquirerCode`(매입사)와 `card.ownerType`(개인·법인)은 읽지 않는다 — 화면에도 규칙에도 쓰이지 않는다.
+
+**`cardCompany`·`cardNumber`는 보지 않는다.** 토스 버전 2024-06-01부터 응답에서 빠졌고 `card.issuerCode`·`card.number`가 그 자리를 대신한다.
+
+발급사 코드의 값 목록 정본은 토스 기관 코드 문서(`https://docs.tosspayments.com/codes/org-codes`)다. 우리 문서에 목록을 베껴 두지 않는다 — 제공자가 늘리면 갈라진다. 화면 표시용 이름·로고 매핑은 프론트엔드에 있으며(`frontend/src/features/my/paymentMethod.ts`) **표시 전용이라 허용값을 정하지 않는다**. 목록에 없는 코드도 정상으로 받아 코드 원문으로 그린다.
 
 - **단일 호출로 끝난다.** SSAFY처럼 "서비스 생성 → 구독 등록" 두 단계를 거칠 필요가 없다 — `payment_method.subscription_service_id`/`subscription_service_name`에 해당하는 컬럼과 그 복구 경로(`inquireSubscriptionService`) 자체가 필요 없어진다.
 - 실패하면 명확한 에러코드로 응답한다(카드 정보 불일치, 한도 초과 등). 모호한 응답이 원천적으로 적다 — 그래도 네트워크 타임아웃은 발생할 수 있으므로 `Idempotency-Key`로 재시도해 원 결과를 재생한다.
