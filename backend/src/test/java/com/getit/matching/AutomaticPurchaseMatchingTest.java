@@ -2,6 +2,7 @@ package com.getit.matching;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
@@ -311,7 +312,7 @@ class AutomaticPurchaseMatchingTest {
 
         Payment unknown = paymentRepository.findByAgentId(agentId).orElseThrow();
         backdateUnknown(unknown.getId());
-        given(cardPaymentGateway.lookupByOrderId(anyString()))
+        given(cardPaymentGateway.lookupByOrderId(anyString(), any()))
                 .willReturn(new CardPaymentGateway.CardApproval(ProviderOutcome.UNKNOWN, null));
 
         scheduler().reconcileUnknown();
@@ -321,7 +322,7 @@ class AutomaticPurchaseMatchingTest {
         // 상태가 바뀌는 것은 payment 하나뿐이다.
         assertThat(listingStatus(listingId)).isEqualTo("PAYMENT_PENDING");
         assertThat(agentStatus(agentId)).isEqualTo("PAYMENT_PENDING");
-        verify(cardPaymentGateway, times(1)).lookupByOrderId(anyString());
+        verify(cardPaymentGateway, times(1)).lookupByOrderId(anyString(), any());
     }
 
     // ---- SEQ-09·10 동시성과 유니크 제약 --------------------------------------

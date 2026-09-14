@@ -54,13 +54,23 @@ public class TossCardPaymentGateway implements CardPaymentGateway {
             };
 
     private final RestClient restClient;
-    private final String authorization;
+    private final Map<Merchant, String> authorizations;
 
     public TossCardPaymentGateway(TossPaymentsProperties properties, RestClient.Builder builder) {
         this.restClient = builder.baseUrl(properties.baseUrl()).build();
-        // 시크릿키 뒤에 콜론을 붙이고 Base64 — 비밀번호 없는 Basic 인증이다.
-        this.authorization = "Basic " + Base64.getEncoder().encodeToString(
-                (properties.secretKey() + ":").getBytes(StandardCharsets.UTF_8));
+        this.authorizations = Map.of(
+                Merchant.BILLING, basic(properties.secretKey()),
+                Merchant.WIDGET, basic(properties.widgetSecretKey()));
+    }
+
+    /** 시크릿키 뒤에 콜론을 붙이고 Base64 — 비밀번호 없는 Basic 인증이다. */
+    private static String basic(String secretKey) {
+        return "Basic " + Base64.getEncoder().encodeToString(
+                ((secretKey == null ? "" : secretKey) + ":").getBytes(StandardCharsets.UTF_8));
+    }
+
+    private String authorization(Merchant merchant) {
+        return authorizations.get(merchant);
     }
 
     /** 자동구매. 저장된 빌링키로 임의 금액을 청구한다. */
@@ -71,7 +81,7 @@ public class TossCardPaymentGateway implements CardPaymentGateway {
 
         return toApproval("빌링 승인", () -> restClient.post()
                 .uri(BILLING_APPROVE_PATH, billingKey)
-                .header("Authorization", authorization)
+                .header("Authorization", authorization(Merchant.BILLING))
                 .header("Idempotency-Key", providerIdempotencyKey)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(Map.of(
@@ -94,7 +104,7 @@ public class TossCardPaymentGateway implements CardPaymentGateway {
 
         return toApproval("결제 확정", () -> restClient.post()
                 .uri(CONFIRM_PATH)
-                .header("Authorization", authorization)
+                .header("Authorization", authorization(Merchant.WIDGET))
                 .header("Idempotency-Key", providerIdempotencyKey)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(Map.of(
@@ -110,10 +120,12 @@ public class TossCardPaymentGateway implements CardPaymentGateway {
      * <p>카드 원문·CVC가 필요 없다 — {@code paymentKey} 하나로 끝난다({@code AP-PAY-011}).
      */
     @Override
-    public CardCancellation cancel(String providerIdempotencyKey, String providerPaymentKey) {
+    public CardCancellation cancel(
+            String providerIdempotencyKey, String providerPaymentKey, Merchant merchant) {
+
         Map<String, Object> response = call("결제 취소", () -> restClient.post()
                 .uri(CANCEL_PATH, providerPaymentKey)
-                .header("Authorization", authorization)
+                .header("Authorization", authorization(merchant))
                 .header("Idempotency-Key", providerIdempotencyKey)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(Map.of("cancelReason", "GETIT 환불"))
@@ -135,10 +147,10 @@ public class TossCardPaymentGateway implements CardPaymentGateway {
      * {@code FAILED}로 본다. 승인이 실제로 있었다면 토스가 그 주문을 갖고 있다.
      */
     @Override
-    public CardApproval lookupByOrderId(String providerOrderId) {
+    public CardApproval lookupByOrderId(String providerOrderId, Merchant merchant) {
         return toApproval("주문 조회", () -> restClient.get()
                 .uri(LOOKUP_BY_ORDER_PATH, providerOrderId)
-                .header("Authorization", authorization)
+                .header("Authorization", authorization(merchant))
                 .exchange(this::classify));
     }
 
@@ -162,7 +174,7 @@ public class TossCardPaymentGateway implements CardPaymentGateway {
         }
         // 오류 본문은 여기서만 읽는다. 2xx는 위에서 이미 돌아갔으므로 성공 경로를 건드리지 않는다.
         TossErrorReason reason = TossErrorReason.of(response);
-        if (status.is4xxClientError()) {
+        if (status.is4xxClientError() && !isMisconfiguration(reason)) {
             log.info("토스 카드 호출 거절. status={}, code={}, message={}",
                     status.value(), reason.code(), reason.message());
             return null;
@@ -170,6 +182,23 @@ public class TossCardPaymentGateway implements CardPaymentGateway {
         log.warn("토스 카드 호출 판별 불가. status={}, code={}, message={}",
                 status.value(), reason.code(), reason.message());
         throw new ProviderUnknownException();
+    }
+
+    /**
+     * 우리 쪽 설정 결함을 업무 거절과 갈라낸다.
+     *
+     * <p>4xx는 원칙적으로 {@code FAILED}지만 이 둘은 <b>제공자가 우리 요청을 판정한 결과가
+     * 아니다.</b> 상점·키를 잘못 골랐다는 뜻이므로 결제의 성패에 대해 아무것도 말해 주지
+     * 않는다. {@code FAILED}로 적으면 실제로 승인된 건이 실패로 확정돼 매물이 풀린다 —
+     * 되돌릴 수 없는 쪽이다.
+     *
+     * <p>실측으로 걸린 경로다. 위젯 상점(문서 상점 테스트 키)은
+     * {@code GET /v1/payments/orders/}를 아예 지원하지 않아 언제나
+     * {@code 404 NOT_FOUND_MERCHANT}를 준다. 그대로 두면 대사 2차 수단이 위젯 결제를 전부
+     * "승인된 적 없음"으로 확정한다.
+     */
+    private static boolean isMisconfiguration(TossErrorReason reason) {
+        return "NOT_FOUND_MERCHANT".equals(reason.code()) || "UNAUTHORIZED_KEY".equals(reason.code());
     }
 
     private CardApproval toApproval(String what, java.util.function.Supplier<Map<String, Object>> call) {
