@@ -34,6 +34,57 @@ def branchName() {
     return name.replaceFirst(/^origin\//, '')
 }
 
+/**
+ * Mattermost 알림.
+ *
+ * 아이디·비밀번호로 로그인해서 올린다. incoming webhook을 쓰지 않는 이유는 SSAFY
+ * Mattermost에서 채널 통합 메뉴를 열 수 있다는 보장이 없기 때문이다. 대신 대가가 있다 —
+ * Jenkins에 계정 비밀번호가 들어가고, 알림이 봇이 아니라 그 계정 이름으로 올라간다.
+ * 비밀번호를 바꾸면 알림도 멈춘다. webhook을 쓸 수 있게 되면 이 함수만 갈아치운다.
+ *
+ * 채널 ID는 런타임에 이름으로 조회한다. 사람이 ID를 찾아 붙여 넣을 이유가 없다.
+ *
+ * 자격증명 'mattermost-account'(Username with password)가 없으면 조용히 건너뛴다. 알림이
+ * 안 갔다고 배포를 실패로 뒤집을 이유는 없다 — 배포는 이미 끝났거나 이미 실패했다.
+ *
+ * text에 큰따옴표·역슬래시·줄바꿈을 넣지 않는다. JSON을 손으로 만들기 때문이다
+ * (jq가 Jenkins 이미지에 있다는 보장이 없다).
+ */
+def notifyMattermost(String text) {
+    try {
+        withCredentials([usernamePassword(credentialsId: 'mattermost-account',
+                                          usernameVariable: 'MM_USER',
+                                          passwordVariable: 'MM_PASS')]) {
+            withEnv(["MM_TEXT=${text}"]) {
+                sh '''
+                    set -e
+                    # 로그인 토큰은 본문이 아니라 Token 응답 헤더로 온다.
+                    token=$(curl -fsS -i -m 10 -X POST "${MM_SERVER}/api/v4/users/login" \\
+                              -H "Content-Type: application/json" \\
+                              -d "{\\"login_id\\":\\"${MM_USER}\\",\\"password\\":\\"${MM_PASS}\\"}" \\
+                            | tr -d "\\r" | awk 'tolower($1) == "token:" { print $2 }')
+                    test -n "$token" || { echo "Mattermost 로그인 실패"; exit 1; }
+
+                    # 세션을 남기지 않는다. 빌드마다 쌓이면 계정 세션 목록이 지저분해진다.
+                    trap 'curl -fsS -m 10 -X POST "${MM_SERVER}/api/v4/users/logout" -H "Authorization: Bearer $token" > /dev/null 2>&1 || true' EXIT
+
+                    channel=$(curl -fsS -m 10 -H "Authorization: Bearer $token" \\
+                                "${MM_SERVER}/api/v4/teams/name/${MM_TEAM}/channels/name/${MM_CHANNEL}" \\
+                              | grep -o '"id":"[^"]*"' | head -1 | cut -d'"' -f4)
+                    test -n "$channel" || { echo "채널을 찾지 못했다: ${MM_TEAM}/${MM_CHANNEL}"; exit 1; }
+
+                    curl -fsS -m 10 -X POST "${MM_SERVER}/api/v4/posts" \\
+                      -H "Authorization: Bearer $token" \\
+                      -H "Content-Type: application/json" \\
+                      -d "{\\"channel_id\\":\\"$channel\\",\\"message\\":\\"${MM_TEXT}\\"}" > /dev/null
+                '''
+            }
+        }
+    } catch (err) {
+        echo "Mattermost 알림을 건너뛴다: ${err.message}"
+    }
+}
+
 pipeline {
     agent any
 
@@ -68,6 +119,13 @@ pipeline {
         // 공개 키이므로 비밀이 아니고 Credentials로 감출 이유도 없다. 자기 상점 키가 생기면
         // 여기만 바꾼다. 서버 쪽 짝은 deploy/.env의 GETIT_TOSS_WIDGET_SECRET_KEY다.
         TOSS_CLIENT_KEY = 'test_gck_docs_Ovk5rk1EwkEbP0W43n07xlzm'
+
+        // Mattermost 알림 대상. 비밀이 아니므로 Credentials가 아니라 여기 둔다.
+        // MM_TEAM·MM_CHANNEL은 화면에 보이는 한글 이름이 아니라 URL에 찍히는 이름이다
+        // (https://<서버>/<팀>/channels/<채널> 의 그 두 조각).
+        MM_SERVER = 'https://meeting.ssafy.com'
+        MM_TEAM = 's15p20b1'
+        MM_CHANNEL = 's15b105'
     }
 
     stages {
@@ -209,8 +267,11 @@ pipeline {
             script {
                 if (env.TARGET_ENV == 'none') {
                     echo "배포하지 않았다. 브랜치 '${branchName()}'는 배포 대상이 아니다(develop·master만 배포한다)."
+                    // 배포가 없었으면 알리지 않는다. feature 브랜치 테스트까지 알리면
+                    // 채널이 하루에 수십 줄이 되고 아무도 읽지 않게 된다.
                 } else {
                     echo "${env.TARGET_ENV} 환경 배포 완료: ${env.PUBLIC_URL}"
+                    notifyMattermost(":white_check_mark: **${env.TARGET_ENV} 배포 완료** — ${branchName()} #${env.BUILD_NUMBER} | ${env.PUBLIC_URL} | [빌드 로그](${env.BUILD_URL})")
                 }
             }
         }
@@ -218,6 +279,14 @@ pipeline {
             // -p가 없으면 두 환경 모두 부모 디렉터리 이름(deploy)이 프로젝트가 되어
             // 개발 배포가 실패했는데 운영 컨테이너 목록이 찍힌다.
             sh 'docker compose -f "${STACK_DIR}/deploy/docker-compose.yml" -p "${COMPOSE_PROJECT}" ps || true'
+            // 실패는 브랜치와 무관하게 알린다. 테스트만 돌린 feature 브랜치라도 develop에
+            // 올라가기 전에 알아야 할 정보다.
+            notifyMattermost(":x: **빌드 실패 (${env.TARGET_ENV})** — ${branchName()} #${env.BUILD_NUMBER} | 실패 단계는 로그에서 확인한다 | [빌드 로그](${env.BUILD_URL})")
+        }
+        aborted {
+            // 운영 승인 단계에서 20분 타임아웃으로 끊긴 경우가 대부분이다. 승인 대기를
+            // 놓쳤다는 뜻이므로 알려야 한다.
+            notifyMattermost(":warning: **빌드 중단 (${env.TARGET_ENV})** — ${branchName()} #${env.BUILD_NUMBER} | 승인 대기 시간이 지났을 수 있다 | [빌드 로그](${env.BUILD_URL})")
         }
     }
 }
