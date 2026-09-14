@@ -26,7 +26,7 @@ const listing = {
   remainingOfferCount: null, dutch: null, description: '', status: 'AVAILABLE',
   version: 0, createdAt: '2026-09-01T10:00:00+09:00', pricedAt: '2026-09-03T10:00:00+09:00',
 }
-const card = { id: 7, issuerCode: 'SHINHAN', maskedNumber: '100576******8098', alias: '신한 자동결제', status: 'ACTIVE', version: 0, revocation: 'NONE' }
+const card = { id: 7, issuerCode: '41', cardType: '신용', maskedNumber: '100576******8098', alias: '신한 자동결제', status: 'ACTIVE', version: 0, revocation: 'NONE' }
 
 type Call = { url: string; init?: RequestInit }
 function mockApi(options: { methods?: unknown[]; methodsFail?: boolean; purchase?: () => Response } = {}) {
@@ -55,7 +55,7 @@ afterEach(() => { sessionStorage.clear(); vi.unstubAllGlobals(); vi.unstubAllEnv
 
 describe('ApiCheckoutPage 결제수단 선택', () => {
   it('등록 카드가 있으면 목록이 보이고 첫 항목이 선택돼 있다', async () => {
-    mockApi({ methods: [card, { ...card, id: 8, alias: '국민 예비', issuerCode: 'KB' }] })
+    mockApi({ methods: [card, { ...card, id: 8, alias: '국민 예비', issuerCode: '11' }] })
     renderCheckout()
     const first = await screen.findByRole('radio', { name: /신한 자동결제/ })
     expect(first).toBeChecked()
@@ -103,7 +103,7 @@ describe('ApiCheckoutPage 결제수단 선택', () => {
   it('거절된 카드는 목록에서 빠지고 남은 카드로 새 멱등키를 써서 결제된다', async () => {
     let attempt = 0
     const calls = mockApi({
-      methods: [card, { ...card, id: 8, alias: '국민 예비', issuerCode: 'KB' }],
+      methods: [card, { ...card, id: 8, alias: '국민 예비', issuerCode: '11' }],
       purchase: () => (attempt++ === 0
         ? new Response(JSON.stringify({ code: 'PAYMENT_METHOD_INVALID', message: '사용할 수 없는 카드입니다.' }), { status: 409 })
         : new Response(JSON.stringify({ paymentId: 1, orderId: 33, orderStatus: 'PAID' }))),
@@ -141,7 +141,7 @@ describe('ApiCheckoutPage 결제수단 선택', () => {
 
   it('결과 미확정(503) 뒤 카드를 바꾸면 새 멱등키를 쓴다', async () => {
     const calls = mockApi({
-      methods: [card, { ...card, id: 8, alias: '국민 예비', issuerCode: 'KB' }],
+      methods: [card, { ...card, id: 8, alias: '국민 예비', issuerCode: '11' }],
       purchase: () => new Response(JSON.stringify({ code: 'PROVIDER_RESULT_UNKNOWN', message: '결과 확인 중입니다.' }), { status: 503 }),
     })
     renderCheckout()

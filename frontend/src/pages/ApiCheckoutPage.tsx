@@ -5,7 +5,7 @@ import { useListingDetail } from '../api/useListingDetail'
 import { useAuth } from '../auth/AuthProvider'
 import { won } from '../data/mockData'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
-import { shortNumber } from '../features/my/paymentMethod'
+import { issuer, shortNumber } from '../features/my/paymentMethod'
 import { mountTossWidget } from '../payments/tossWidget'
 import { calculateCheckout, isMatchingCallback, type CheckoutAttempt } from '../payments/checkout'
 import { cardClass } from '../features/my/ui'
@@ -153,7 +153,7 @@ export default function ApiCheckoutPage() {
   }
 
   const sourceOptions: { value: number | typeof WIDGET; label: string }[] = [
-    ...methods.map((method) => ({ value: method.id, label: `${method.alias} · ${method.issuerCode} ${shortNumber(method.maskedNumber)}` })),
+    ...methods.map((method) => ({ value: method.id, label: `${method.alias} · ${issuer(method.issuerCode).name}카드 ${shortNumber(method.maskedNumber)}` })),
     { value: WIDGET, label: '다른 카드로 결제' },
   ]
 

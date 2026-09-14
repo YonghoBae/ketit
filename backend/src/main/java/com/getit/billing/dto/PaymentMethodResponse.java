@@ -16,6 +16,7 @@ import com.getit.billing.Revocation;
 public record PaymentMethodResponse(
         Long id,
         String issuerCode,
+        String cardType,
         String maskedNumber,
         String alias,
         PaymentMethodStatus status,
@@ -26,6 +27,7 @@ public record PaymentMethodResponse(
         return new PaymentMethodResponse(
                 method.getId(),
                 method.getIssuerCode(),
+                method.getCardType(),
                 method.getMaskedNumber(),
                 method.getAlias(),
                 method.getStatus(),

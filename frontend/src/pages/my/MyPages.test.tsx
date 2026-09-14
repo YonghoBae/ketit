@@ -190,7 +190,6 @@ describe('내 정보 & 설정', () => {
     renderAt('/my/payments')
     const before = screen.getAllByRole('listitem').length
     await user.click(screen.getByRole('button', { name: '카드 등록' }))
-    await user.type(screen.getByLabelText('카드사 코드'), 'HYUNDAI')
     await user.type(screen.getByLabelText('카드 별칭'), '자동구매 카드')
     await user.type(screen.getByLabelText('카드번호'), '1234567890124921')
     await user.type(screen.getByLabelText('유효기간 연도'), '29')
@@ -200,6 +199,8 @@ describe('내 정보 & 설정', () => {
     await user.click(screen.getByRole('button', { name: '새 카드 등록' }))
     expect(screen.getAllByRole('listitem')).toHaveLength(before + 1)
     expect(screen.getByText(/•••• 4921/)).toBeInTheDocument()
+    // 카드사는 입력칸이 없다. 제공자가 준 값으로만 표시된다.
+    expect(screen.queryByLabelText('카드사 코드')).not.toBeInTheDocument()
     expect(document.body).not.toHaveTextContent('1234567890124921')
     expect(localStorage.getItem('paymentMethods')).toBeNull()
   })

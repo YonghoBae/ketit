@@ -79,8 +79,9 @@ class PaymentMethodApiTest {
                     if (outcome != ProviderOutcome.SUCCEEDED) {
                         return IssuedBillingKey.of(outcome);
                     }
+                    // 발급사와 카드 종류도 제공자가 준다. 요청 본문에는 없는 값이다.
                     return new IssuedBillingKey(outcome,
-                            "billing-" + ISSUE_CALLS.get(), "100576******8098");
+                            "billing-" + ISSUE_CALLS.get(), "100576******8098", "41", "신용");
                 }
 
                 @Override
@@ -145,7 +146,8 @@ class PaymentMethodApiTest {
     void register() throws Exception {
         String body = mockMvc.perform(register("key-1"))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.issuerCode").value("SHINHAN"))
+                .andExpect(jsonPath("$.issuerCode").value("41"))
+                .andExpect(jsonPath("$.cardType").value("신용"))
                 .andExpect(jsonPath("$.maskedNumber").value("100576******8098"))
                 .andExpect(jsonPath("$.alias").value("신한 자동결제"))
                 .andExpect(jsonPath("$.status").value("ACTIVE"))
@@ -177,6 +179,21 @@ class PaymentMethodApiTest {
         assertThat(JsonPath.<String>read(second, "$.status")).isEqualTo("ACTIVE");
         assertThat(FakeGatewayConfig.ISSUE_CALLS).hasValue(1);
         assertThat(countMethods(OWNER)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("카드사는 요청으로 받지 않는다 — 보내면 400이고 결제수단을 만들지 않는다")
+    void issuerCodeIsNotAccepted() throws Exception {
+        mockMvc.perform(post("/api/payment-methods/automatic")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .header("Idempotency-Key", "key-issuer")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{" + CARD + ",\"issuerCode\":\"KB\",\"alias\":\"신한 자동결제\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+
+        assertThat(countMethods(OWNER)).isZero();
+        assertThat(FakeGatewayConfig.ISSUE_CALLS).hasValue(0);
     }
 
     @Test
@@ -231,8 +248,7 @@ class PaymentMethodApiTest {
                         .content("""
                                 {"cardNumber":"1234","cardExpirationYear":"28",
                                  "cardExpirationMonth":"07","cardPassword":"12",
-                                 "customerIdentityNumber":"960101",
-                                 "issuerCode":"SHINHAN","alias":"신한"}
+                                 "customerIdentityNumber":"960101","alias":"신한"}
                                 """))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("CARD_NUMBER_INVALID"));
@@ -422,7 +438,7 @@ class PaymentMethodApiTest {
     // ---- 도우미 ---------------------------------------------------------
 
     private static String registerBody() {
-        return "{" + CARD + ",\"issuerCode\":\"SHINHAN\",\"alias\":\"신한 자동결제\"}";
+        return "{" + CARD + ",\"alias\":\"신한 자동결제\"}";
     }
 
     private MockHttpServletRequestBuilder register(String idempotencyKey) {
