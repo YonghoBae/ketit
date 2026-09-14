@@ -13,6 +13,7 @@ import {
 } from '../../data/mockData'
 import { useStore } from '../../data/store'
 import SummaryLine from '../../features/reverse/SummaryLine'
+import { cardClass } from '../../features/my/ui'
 
 const field =
   'min-h-[44px] w-full rounded-md border border-line bg-surface px-3 text-base text-ink focus:border-green'
@@ -126,7 +127,7 @@ export default function ReverseSetupPage() {
         </span>
       </div>
 
-      <div className="rounded-md bg-surface p-4 shadow-sm">
+      <div className={cardClass}>
         <label className="flex flex-col gap-1.5">
           <span className="text-sm font-semibold text-ink">목표 구매가</span>
           <input
@@ -172,7 +173,7 @@ export default function ReverseSetupPage() {
         </div>
       </fieldset>
 
-      <div className="rounded-md bg-surface p-4 shadow-sm">
+      <div className={cardClass}>
         <h2 className="mb-2 text-base font-bold text-ink">예약구매 권한 범위</h2>
         <ul className="flex flex-col gap-2">
           {targetScopeNotes.map((note) => (
@@ -184,7 +185,7 @@ export default function ReverseSetupPage() {
         </ul>
       </div>
 
-      <div className="rounded-md bg-surface p-4 shadow-sm">
+      <div className={cardClass}>
         <SummaryLine label="티켓 목표 상한가" value={won(targetPrice)} />
         <SummaryLine
           label="배송비"

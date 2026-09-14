@@ -6,3 +6,14 @@ import '@testing-library/jest-dom/vitest'
 if (!Element.prototype.scrollIntoView) {
   Element.prototype.scrollIntoView = () => {}
 }
+
+// jsdom에는 <dialog>의 showModal/close가 없다. Modal은 그 위에서 동작하므로 열림 여부를
+// open 속성으로만 흉내 낸다. 포커스 가둠과 배경 비활성화는 브라우저에서 확인한다.
+for (const method of ['showModal', 'close'] as const) {
+  if (!HTMLDialogElement.prototype[method]) {
+    Object.defineProperty(HTMLDialogElement.prototype, method, {
+      configurable: true,
+      value(this: HTMLDialogElement) { if (method === 'showModal') this.setAttribute('open', ''); else this.removeAttribute('open') },
+    })
+  }
+}

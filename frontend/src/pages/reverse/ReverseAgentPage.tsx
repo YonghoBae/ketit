@@ -3,6 +3,7 @@ import { CheckCircleIcon } from '../../AppShell/icons'
 import { won } from '../../data/mockData'
 import { useStore } from '../../data/store'
 import SummaryLine from '../../features/reverse/SummaryLine'
+import { cardClass } from '../../features/my/ui'
 
 /** 예약 상태별 표시. 어휘는 `TargetReservation['status']` 그대로이며 확장하지 않는다. */
 const statusLabel = {
@@ -68,7 +69,7 @@ export default function ReverseAgentPage() {
 
           {/* 원본 `.status-checks`. 마지막 항목만 아직 일어나지 않은 대기 조건이다 —
               일어나지 않은 일을 완료로 표시하지 않는다. */}
-          <ul className="flex flex-col gap-2 rounded-md bg-surface p-4 shadow-sm">
+          <ul className={`${cardClass} flex flex-col gap-2`}>
             {reservation.checklist.map((item, i) => {
               const waiting = i === reservation.checklist.length - 1
               return (
@@ -87,7 +88,7 @@ export default function ReverseAgentPage() {
             })}
           </ul>
 
-          <div className="rounded-md bg-surface p-4 shadow-sm">
+          <div className={cardClass}>
             <SummaryLine label="구매 매수" value={reservation.quantityLabel} />
             <SummaryLine label="현재가" value={won(listing.currentPrice)} />
             <SummaryLine

@@ -11,6 +11,7 @@ import {
 } from '../../data/mockData'
 import { CheckIcon, ShieldIcon } from '../../AppShell/icons'
 import { useBackBarTitle } from '../../AppShell/backBarTitle'
+import { cardClass } from '../my/ui'
 
 /** 원본 `.authority-option` 두 갈래. 설정 단계와 검토 단계가 같은 목록을 쓴다. */
 const payModes = [
@@ -192,7 +193,7 @@ export default function AgentForm({
           </p>
         </div>
 
-        <div className="rounded-md bg-surface p-4 shadow-sm">
+        <div className={cardClass}>
           {/* 원본 `.condition-product` — 48x72 썸네일 | 공연명 + 공연장 · 회차 | 조건 변경. */}
           <div className="mb-1 flex items-center gap-3">
             <img
@@ -236,7 +237,7 @@ export default function AgentForm({
         </div>
 
         {/* 원본 `.authority` — 위아래 카드와 같은 시각 계열의 블록. */}
-        <fieldset className="rounded-md bg-surface p-4 shadow-sm">
+        <fieldset className={cardClass}>
           <legend className="mb-1.5 text-sm font-bold text-ink">구매 권한 설정</legend>
           <div className="flex flex-col gap-2">
             <PayModeChoice
@@ -247,7 +248,7 @@ export default function AgentForm({
         </fieldset>
 
         {/* 원본 `.limit-card` — 승인 한도와 그 한도가 걸리는 결제수단. */}
-        <div className="rounded-md bg-surface p-4 shadow-sm">
+        <div className={cardClass}>
           <Row label={`티켓 상한가 (${review.quantityLabel})`} value={limit} />
           <Row label="배송비" value="0원 (모바일 전달)" />
           <Row label="플랫폼 수수료" value="0원 (무료)" />

@@ -1,10 +1,11 @@
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { won } from '../../data/mockData'
+import { issuer } from './paymentMethod'
 import TicketTear from '../market/TicketTear'
 
 /** 원본 `.settings-card` 공통 표면. */
-export const cardClass = 'rounded-md bg-surface p-4 shadow-sm'
+export const cardClass = 'rounded-md border border-line bg-surface p-4 shadow-sm'
 
 /** 원본에는 clock 심볼이 있으나 공용 `icons.tsx`에는 없어 여기 둔다. */
 export function ClockIcon() {
@@ -37,6 +38,43 @@ export function Badge({ label }: { label: string }) {
         ? 'bg-soft text-ink-secondary'
         : 'bg-green-soft text-green-deep'
   return <span className={`rounded-pill px-2 py-0.5 text-xs font-semibold ${tone}`}>{label}</span>
+}
+
+/**
+ * 켜짐·꺼짐 두 상태만 있는 상태 배지. 타임라인 단계·에이전트 활성·카드 사용 가능·
+ * 계좌 인증이 전부 같은 모양이라 다섯 군데가 각자 다시 쓰고 있었다.
+ * 문구에서 색을 끌어내는 `Badge`와 달리 이쪽은 호출자가 참·거짓을 넘긴다.
+ */
+export function StatusPill({ on, children }: { on: boolean; children: ReactNode }) {
+  return (
+    <span
+      className={`shrink-0 rounded-pill px-2 py-0.5 text-xs font-semibold ${
+        on ? 'bg-green-soft text-green-deep' : 'bg-soft text-ink-secondary'
+      }`}
+    >
+      {children}
+    </span>
+  )
+}
+
+/**
+ * 목록에서 카드를 알아보게 하는 카드사 로고. 로고 SVG가 이미 카드 모양 타일(38 × 24)로
+ * 그려져 있어 따로 카드 틀을 만들지 않는다. 손으로 만든 색 타일보다 알아보기 쉽다.
+ * 모르는 카드사는 로고가 없으므로 이름 두 글자로 떨어진다 — 목록에 없는 코드가 와도
+ * 줄 모양이 무너지지 않는다.
+ * 로고는 장식이다(alt=""). 카드사 이름은 바로 옆 줄에 글자로 있다.
+ */
+export function CardFace({ issuerCode, dimmed = false }: { issuerCode: string; dimmed?: boolean }) {
+  const { name, logo } = issuer(issuerCode)
+  const dim = dimmed ? 'opacity-50 grayscale' : ''
+  if (!logo) {
+    return (
+      <span className={`flex h-12 w-[76px] shrink-0 items-center justify-center rounded-sm border border-line bg-soft text-xs font-bold text-ink-secondary ${dim}`}>
+        {name.slice(0, 4)}
+      </span>
+    )
+  }
+  return <img src={`/payment/issuers/${logo}.svg`} alt="" width={76} height={48} className={`h-12 w-[76px] shrink-0 rounded-sm ${dim}`} />
 }
 
 export type DealCardProps = {

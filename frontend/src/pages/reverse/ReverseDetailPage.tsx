@@ -10,6 +10,7 @@ import {
 } from '../../data/mockData'
 import { useStore } from '../../data/store'
 import SellerCard from '../../features/ticket/SellerCard'
+import { cardClass } from '../../features/my/ui'
 
 /**
  * 원본 `reverse-detail` (4864). 가격은 fixture 고정값이며 하락 틱을 시뮬레이션하지 않는다
@@ -63,7 +64,7 @@ function ReverseDetailBody({
       </div>
 
       {/* 원본 `.reverse-panel` — 현재가 · 다음 가격 · 다음 인하까지. */}
-      <section className="rounded-md bg-surface p-4 shadow-sm">
+      <section className={cardClass}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="rounded-pill bg-orange-soft px-2 py-1 text-xs font-bold text-ink">
             역경매 진행 중
