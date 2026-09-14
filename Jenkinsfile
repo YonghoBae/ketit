@@ -129,56 +129,63 @@ pipeline {
     }
 
     stages {
-        stage('프론트엔드 빌드') {
-            steps {
-                // 서버에 node를 설치하지 않는다. 목업 스위치를 끄고 API_BASE_URL을 비워
-                // 같은 오리진으로 호출하게 만든다(nginx가 /api를 프록시한다).
-                sh '''
-                    docker run --rm \
-                      --user 1000:1000 \
-                      -e npm_config_cache=/tmp/.npm \
-                      -e VITE_API_BASE_URL= \
-                      -e VITE_USE_MOCK_API=false \
-                      -e VITE_TOSS_CLIENT_KEY="${TOSS_CLIENT_KEY}" \
-                      -v "${WORKSPACE_ON_HOST}/frontend":/app \
-                      -w /app \
-                      node:22-alpine \
-                      sh -c "npm ci && npm run build"
-                '''
-            }
-        }
+        // 프론트 빌드와 백엔드 테스트는 서로의 산출물을 쓰지 않는다. 각자 다른 컨테이너에서
+        // 다른 디렉터리를 읽으므로 같이 돌려도 섞일 것이 없다. 둘 중 하나라도 실패하면
+        // 뒤 단계로 가지 않는 것은 순차일 때와 같다.
+        stage('빌드·테스트') {
+            parallel {
+                stage('프론트엔드 빌드') {
+                    steps {
+                        // 서버에 node를 설치하지 않는다. 목업 스위치를 끄고 API_BASE_URL을 비워
+                        // 같은 오리진으로 호출하게 만든다(nginx가 /api를 프록시한다).
+                        sh '''
+                            docker run --rm \
+                              --user 1000:1000 \
+                              -e npm_config_cache=/tmp/.npm \
+                              -e VITE_API_BASE_URL= \
+                              -e VITE_USE_MOCK_API=false \
+                              -e VITE_TOSS_CLIENT_KEY="${TOSS_CLIENT_KEY}" \
+                              -v "${WORKSPACE_ON_HOST}/frontend":/app \
+                              -w /app \
+                              node:22-alpine \
+                              sh -c "npm ci && npm run build"
+                        '''
+                    }
+                }
 
-        stage('백엔드 테스트') {
-            steps {
-                // Testcontainers가 테스트마다 MySQL을 띄운다. Jenkins가 컨테이너 안에 있어서
-                // 두 가지가 필요했다.
-                //
-                //   1) --network host — 없으면 Ryuk이 172.17.0.1:32768에 못 붙는다. 컨테이너가
-                //      호스트의 게시 포트로 되돌아오는 경로를 ufw가 막기 때문이다. 방화벽을
-                //      열어 주는 대신 네트워크를 호스트와 공유해 localhost로 닿게 한다.
-                //   2) docker socket — 테스트가 스스로 MySQL 컨테이너를 띄운다.
-                //
-                // Gradle 배포본과 의존성은 이름 있는 볼륨에 캐시한다. 첫 실행만 느리다.
-                //
-                // 재시도를 두지 않는다. 실패는 실패로 남겨 배포를 막는다 — 플래키 테스트를
-                // 재시도로 덮으면 진짜 회귀도 같이 덮인다. 유일하게 흔들렸던
-                // OfferConcurrencyTest는 S15P21B105-105에서 기대값을 고쳤다.
-                sh '''
-                    docker run --rm \
-                      --network host \
-                      -v /var/run/docker.sock:/var/run/docker.sock \
-                      -v "${WORKSPACE_ON_HOST}/backend":/src \
-                      -v getit-gradle-cache:/gradle-home \
-                      -w /src \
-                      -e GRADLE_USER_HOME=/gradle-home \
-                      eclipse-temurin:21-jdk \
-                      ./gradlew --no-daemon cleanTest test
-                '''
-            }
-            post {
-                always {
-                    junit allowEmptyResults: true,
-                          testResults: 'backend/build/test-results/test/*.xml'
+                stage('백엔드 테스트') {
+                    steps {
+                        // Testcontainers가 테스트마다 MySQL을 띄운다. Jenkins가 컨테이너 안에 있어서
+                        // 두 가지가 필요했다.
+                        //
+                        //   1) --network host — 없으면 Ryuk이 172.17.0.1:32768에 못 붙는다. 컨테이너가
+                        //      호스트의 게시 포트로 되돌아오는 경로를 ufw가 막기 때문이다. 방화벽을
+                        //      열어 주는 대신 네트워크를 호스트와 공유해 localhost로 닿게 한다.
+                        //   2) docker socket — 테스트가 스스로 MySQL 컨테이너를 띄운다.
+                        //
+                        // Gradle 배포본과 의존성은 이름 있는 볼륨에 캐시한다. 첫 실행만 느리다.
+                        //
+                        // 재시도를 두지 않는다. 실패는 실패로 남겨 배포를 막는다 — 플래키 테스트를
+                        // 재시도로 덮으면 진짜 회귀도 같이 덮인다. 유일하게 흔들렸던
+                        // OfferConcurrencyTest는 S15P21B105-105에서 기대값을 고쳤다.
+                        sh '''
+                            docker run --rm \
+                              --network host \
+                              -v /var/run/docker.sock:/var/run/docker.sock \
+                              -v "${WORKSPACE_ON_HOST}/backend":/src \
+                              -v getit-gradle-cache:/gradle-home \
+                              -w /src \
+                              -e GRADLE_USER_HOME=/gradle-home \
+                              eclipse-temurin:21-jdk \
+                              ./gradlew --no-daemon cleanTest test
+                        '''
+                    }
+                    post {
+                        always {
+                            junit allowEmptyResults: true,
+                                  testResults: 'backend/build/test-results/test/*.xml'
+                        }
+                    }
                 }
             }
         }
@@ -247,12 +254,14 @@ pipeline {
                     set -e
                     # Jenkins 컨테이너는 배포 compose 네트워크에 없다. 컨테이너 이름으로는
                     # 못 닿으므로 공개 주소로 확인한다 — 사용자가 실제로 쓰는 경로와 같다.
-                    for i in $(seq 1 40); do
+                    # 2초 간격 100회. 총 대기 한도는 5초 간격 40회였을 때와 같은 200초다.
+                    # 간격만 좁혔다 — 애플리케이션이 뜬 시점과 그것을 알아채는 시점의 차이다.
+                    for i in $(seq 1 100); do
                         body=$(curl -fsS -m 5 "${PUBLIC_URL}/actuator/health" 2>/dev/null || true)
                         case "$body" in
                             *'"status":"UP"'*) echo "health OK: $body"; exit 0 ;;
                         esac
-                        sleep 5
+                        sleep 2
                     done
                     echo "health 응답이 200 UP이 되지 않았다."
                     docker logs --tail 60 "${STACK_NAME}-backend"
