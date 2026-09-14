@@ -261,13 +261,10 @@ describe('내 정보 & 설정', () => {
     expect(text).not.toMatch(/CVC|CVV/i)
   })
 
-  it('toggles a notification setting locally', async () => {
-    const user = userEvent.setup()
+  it('shows the push and SMS notification sections', () => {
     renderAt('/my/notifications')
-    const toggle = screen.getByRole('checkbox', { name: /예약구매 매칭 \/ 결제 알림/ })
-    expect(toggle).toBeChecked()
-    await user.click(toggle)
-    expect(toggle).not.toBeChecked()
+    expect(screen.getByRole('heading', { name: '푸시 알림' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'SMS 알림' })).toBeInTheDocument()
   })
 
   it('shows the support CTA and opens an FAQ answer', async () => {

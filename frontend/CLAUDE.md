@@ -23,13 +23,16 @@ npm run build      # tsc -b && vite build
 ## 구조와 규칙
 
 
-Vite + React + react-router + Tailwind v4. 상태는 `src/data/store.tsx`, 목업은 `src/data/mockData.ts`. 라우트 30개, 테스트 파일 65개.
+Vite + React + react-router + Tailwind v4. 상태는 `src/data/store.tsx`, 목업은 `src/data/mockData.ts`. 라우트 52개, 테스트 파일 69개.
 
 ```
 src/AppShell/   앱 크롬 — 헤더·백바·하단 네비, 그리고 라우트→크롬 매핑
 src/features/   도메인별 컴포넌트 (agents chat market my reverse sell ticket trade)
 src/pages/      라우트 단위 페이지
+public/sw.js    웹 푸시 서비스워커
 ```
+
+**`public/sw.js`는 빌드를 거치지 않는다.** Vite가 `public/`을 그대로 복사하므로 TypeScript도 import도 쓸 수 없다 — 브라우저가 바로 실행하는 평범한 JS여야 한다. 서비스워커는 자기 URL 아래만 제어하므로 위치도 루트(`/sw.js`)여야 한다.
 
 **화면별 크롬은 `AppShell.tsx`의 `chromeByRoute` 한 곳에만 둔다.** 페이지 컴포넌트는 자기 헤더·하단탭을 모른다. 새 라우트를 추가하면 그 표에 한 줄 넣는다. 단 `AppShell` 라우트 바깥에 둔 화면(`/login` `/signup` `/password-reset`)은 예외다 — `AppShell`이 아예 렌더되지 않아 `chromeFor`의 `matchPath`가 그 경로에 닿지 않으므로, 줄을 넣어도 죽은 설정이다. 그 화면들은 자기 레이아웃을 직접 그린다.
 

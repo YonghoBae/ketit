@@ -88,4 +88,19 @@ export const accountApi = {
     ),
   readNotification: (token: string, id: number) =>
     apiRequest<{ id: number; readAt: string; unreadCount: number }>(`/api/notifications/${id}/read`, { method: 'POST', token }),
+  /** VAPID 공개키. 키가 설정되지 않은 환경에서는 빈 문자열이 온다. 토큰이 필요 없다. */
+  vapidPublicKey: () => apiRequest<{ publicKey: string }>('/api/push/vapid-public-key'),
+  /**
+   * 구독 등록. 필드 이름은 브라우저가 주는 그대로다 — 여기서 바꿔 담으면
+   * 그 매핑이 또 하나의 계약이 된다.
+   */
+  registerPushSubscription: (token: string, body: { endpoint: string; p256dh: string; auth: string }) =>
+    apiRequest<void>('/api/push/subscriptions', { method: 'POST', token, body }),
+  /** 구독 해지. 이미 없는 구독이어도 204다. */
+  unregisterPushSubscription: (token: string, endpoint: string) =>
+    apiRequest<void>(`/api/push/subscriptions?endpoint=${encodeURIComponent(endpoint)}`, { method: 'DELETE', token }),
+  notificationSettings: (token: string) =>
+    apiRequest<{ sms: boolean }>('/api/users/me/notification-settings', { token }),
+  updateNotificationSettings: (token: string, body: { sms: boolean }) =>
+    apiRequest<{ sms: boolean }>('/api/users/me/notification-settings', { method: 'PATCH', token, body }),
 }
