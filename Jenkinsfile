@@ -63,6 +63,11 @@ pipeline {
         // 워크스페이스를 호스트 경로로 옮긴 값. 여기서 띄우는 node 컨테이너의 볼륨은
         // 데몬이 해석하므로 컨테이너 안의 경로(/var/jenkins_home/...)로는 마운트되지 않는다.
         WORKSPACE_ON_HOST = "${env.WORKSPACE.replace('/var/jenkins_home', '/home/ubuntu/jenkins-data')}"
+        // 결제위젯 클라이언트 키. 토스 문서에 공개된 문서 상점 테스트 키다 — 우리 상점의
+        // 위젯 키는 전자결제 신청(사업자등록번호) 후에만 나오고 학생 프로젝트는 대상이 아니다.
+        // 공개 키이므로 비밀이 아니고 Credentials로 감출 이유도 없다. 자기 상점 키가 생기면
+        // 여기만 바꾼다. 서버 쪽 짝은 deploy/.env의 GETIT_TOSS_WIDGET_SECRET_KEY다.
+        TOSS_CLIENT_KEY = 'test_gck_docs_Ovk5rk1EwkEbP0W43n07xlzm'
     }
 
     stages {
@@ -76,6 +81,7 @@ pipeline {
                       -e npm_config_cache=/tmp/.npm \
                       -e VITE_API_BASE_URL= \
                       -e VITE_USE_MOCK_API=false \
+                      -e VITE_TOSS_CLIENT_KEY="${TOSS_CLIENT_KEY}" \
                       -v "${WORKSPACE_ON_HOST}/frontend":/app \
                       -w /app \
                       node:22-alpine \

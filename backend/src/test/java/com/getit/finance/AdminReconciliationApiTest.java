@@ -2,6 +2,7 @@ package com.getit.finance;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -326,7 +327,7 @@ class AdminReconciliationApiTest {
         assertThat(refundStatus(f.refundId)).isEqualTo("SUCCEEDED");
         assertThat(paymentStatus(f.paymentId)).isEqualTo("CANCELLED");
         assertThat(orderStatus(f.orderId)).isEqualTo("CANCELLED");
-        org.mockito.Mockito.verify(cardPaymentGateway, never()).cancel(anyString(), anyString());
+        org.mockito.Mockito.verify(cardPaymentGateway, never()).cancel(anyString(), anyString(), any());
     }
 
     // ---- 도우미 ---------------------------------------------------------

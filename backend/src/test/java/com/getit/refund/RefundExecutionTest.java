@@ -3,6 +3,7 @@ package com.getit.refund;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
@@ -169,7 +170,7 @@ class RefundExecutionTest {
     void declineDoesNotCloseOrder() {
         long refundId = newRefund(RefundCause.SELLER_CANCEL);
         markOrderRefundPending();
-        given(cardPaymentGateway.cancel(anyString(), anyString()))
+        given(cardPaymentGateway.cancel(anyString(), anyString(), any()))
                 .willReturn(new CardPaymentGateway.CardCancellation(ProviderOutcome.FAILED, null));
 
         refundExecutor.execute(refundId);
@@ -189,7 +190,7 @@ class RefundExecutionTest {
         long refundId = newRefund(RefundCause.SELLER_CANCEL);
         markOrderRefundPending();
         String key = refundRepository.findById(refundId).orElseThrow().getProviderIdempotencyKey();
-        given(cardPaymentGateway.cancel(anyString(), anyString()))
+        given(cardPaymentGateway.cancel(anyString(), anyString(), any()))
                 .willThrow(new IllegalStateException("timeout"));
 
         refundExecutor.execute(refundId);
@@ -199,13 +200,13 @@ class RefundExecutionTest {
         // 제공자가 원 응답을 재생한다.
         org.mockito.BDDMockito
                 .willReturn(new CardPaymentGateway.CardCancellation(ProviderOutcome.SUCCEEDED, "ck-1"))
-                .given(cardPaymentGateway).cancel(anyString(), anyString());
+                .given(cardPaymentGateway).cancel(anyString(), anyString(), any());
         refundExecutor.execute(refundId);
 
         assertThat(refundRepository.findById(refundId).orElseThrow().getStatus())
                 .isEqualTo(RefundStatus.SUCCEEDED);
         // 두 번 다 같은 키였다. 새로 채번하면 두 번째 취소가 실제로 나간다.
-        verify(cardPaymentGateway, times(2)).cancel(eq(key), anyString());
+        verify(cardPaymentGateway, times(2)).cancel(eq(key), anyString(), any());
     }
 
     @Test
@@ -352,7 +353,7 @@ class RefundExecutionTest {
     // ---- 도우미 -----------------------------------------------------------
 
     private void cancelSucceeds() {
-        given(cardPaymentGateway.cancel(anyString(), anyString()))
+        given(cardPaymentGateway.cancel(anyString(), anyString(), any()))
                 .willReturn(new CardPaymentGateway.CardCancellation(ProviderOutcome.SUCCEEDED, "ck-1"));
     }
 

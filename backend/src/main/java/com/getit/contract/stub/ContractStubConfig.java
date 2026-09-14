@@ -91,12 +91,13 @@ public class ContractStubConfig {
             }
 
             @Override
-            public CardCancellation cancel(String providerIdempotencyKey, String providerPaymentKey) {
+            public CardCancellation cancel(
+                    String providerIdempotencyKey, String providerPaymentKey, Merchant merchant) {
                 throw notImplemented("CardPaymentGateway.cancel", "BE-1");
             }
 
             @Override
-            public CardApproval lookupByOrderId(String providerOrderId) {
+            public CardApproval lookupByOrderId(String providerOrderId, Merchant merchant) {
                 throw notImplemented("CardPaymentGateway.lookupByOrderId", "BE-1");
             }
         };

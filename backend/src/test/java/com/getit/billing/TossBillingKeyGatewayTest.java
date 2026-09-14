@@ -43,7 +43,7 @@ class TossBillingKeyGatewayTest {
         RestClient.Builder builder = RestClient.builder();
         server = MockRestServiceServer.bindTo(builder).build();
         gateway = new TossBillingKeyGateway(
-                new TossPaymentsProperties("test_sk_dummy", BASE_URL), builder);
+                new TossPaymentsProperties("test_sk_dummy", "test_gsk_dummy", BASE_URL), builder);
 
         logs = new ListAppender<>();
         logs.start();

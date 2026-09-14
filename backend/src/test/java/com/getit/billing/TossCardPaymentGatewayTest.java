@@ -41,6 +41,7 @@ import org.springframework.web.client.RestClient;
 class TossCardPaymentGatewayTest {
 
     private static final String SECRET = "test_sk_dummy";
+    private static final String WIDGET_SECRET = "test_gsk_dummy";
     private static final String BASE_URL = "https://api.tosspayments.test";
 
     private MockRestServiceServer server;
@@ -53,7 +54,7 @@ class TossCardPaymentGatewayTest {
         RestClient.Builder builder = RestClient.builder();
         server = MockRestServiceServer.bindTo(builder).build();
         gateway = new TossCardPaymentGateway(
-                new TossPaymentsProperties(SECRET, BASE_URL), builder);
+                new TossPaymentsProperties(SECRET, WIDGET_SECRET, BASE_URL), builder);
 
         logs = new ListAppender<>();
         logs.start();
@@ -145,12 +146,9 @@ class TossCardPaymentGatewayTest {
     @Test
     @DisplayName("승인은 Basic 인증과 호출자가 준 멱등키를 그대로 싣는다")
     void approveRequestShape() {
-        String expectedAuth = "Basic " + Base64.getEncoder()
-                .encodeToString((SECRET + ":").getBytes(StandardCharsets.UTF_8));
-
         server.expect(requestTo(BASE_URL + "/v1/billing/bk-1"))
                 .andExpect(method(HttpMethod.POST))
-                .andExpect(header("Authorization", expectedAuth))
+                .andExpect(header("Authorization", basicOf(SECRET)))
                 // 이 키를 여기서 새로 만들면 재시도가 두 번째 청구가 된다.
                 .andExpect(header("Idempotency-Key", "idem-1"))
                 .andExpect(jsonPath("$.customerKey").value("getit-user-7"))
@@ -168,6 +166,8 @@ class TossCardPaymentGatewayTest {
     void confirmRequestShape() {
         server.expect(requestTo(BASE_URL + "/v1/payments/confirm"))
                 .andExpect(method(HttpMethod.POST))
+                // 위젯 상점 키다. 빌링 키로 부르면 토스가 "주문서형 연동 키를 쓰라"며 거절한다.
+                .andExpect(header("Authorization", basicOf(WIDGET_SECRET)))
                 .andExpect(jsonPath("$.paymentKey").value("pk-widget"))
                 .andExpect(jsonPath("$.orderId").value("order-1"))
                 .andExpect(jsonPath("$.amount").value(5_000))
@@ -189,7 +189,7 @@ class TossCardPaymentGatewayTest {
                         {"cancels":[{"transactionKey":"ck-1","cancelAmount":10000}]}
                         """, MediaType.APPLICATION_JSON));
 
-        CardPaymentGateway.CardCancellation result = gateway.cancel("idem-1", "pk-1");
+        CardPaymentGateway.CardCancellation result = gateway.cancel("idem-1", "pk-1", CardPaymentGateway.Merchant.BILLING);
 
         assertThat(result.outcome()).isEqualTo(ProviderOutcome.SUCCEEDED);
         assertThat(result.providerCancelKey()).isEqualTo("ck-1");
@@ -204,7 +204,7 @@ class TossCardPaymentGatewayTest {
                 .andExpect(content().string(""))
                 .andRespond(withSuccess("{\"paymentKey\":\"pk-1\"}", MediaType.APPLICATION_JSON));
 
-        assertThat(gateway.lookupByOrderId("order-1").outcome())
+        assertThat(gateway.lookupByOrderId("order-1", CardPaymentGateway.Merchant.BILLING).outcome())
                 .isEqualTo(ProviderOutcome.SUCCEEDED);
         server.verify();
     }
@@ -278,5 +278,62 @@ class TossCardPaymentGatewayTest {
                 .isEqualTo(new TossErrorReason(null, null));
         assertThat(TossErrorReason.parse("{\"message\":\"사유만 있다\"}".getBytes(StandardCharsets.UTF_8)))
                 .isEqualTo(new TossErrorReason(null, "사유만 있다"));
+    }
+
+    // ---- 상점 선택 (S15P21B105-111) ---------------------------------------
+    // 토스는 연동 방식별로 상점이 갈리고 한 키로 두 경로를 다 쓸 수 없다. 취소·조회는
+    // 원 결제를 만든 상점으로 가야 하며, 틀리면 "그런 결제 없음"이 돌아온다.
+
+    @Test
+    @DisplayName("취소는 원 결제를 만든 상점의 키로 간다")
+    void cancelUsesOriginatingMerchantKey() {
+        server.expect(requestTo(BASE_URL + "/v1/payments/pk-1/cancel"))
+                .andExpect(header("Authorization", basicOf(WIDGET_SECRET)))
+                .andRespond(withSuccess("{\"cancels\":[{\"transactionKey\":\"ck-1\"}]}",
+                        MediaType.APPLICATION_JSON));
+
+        assertThat(gateway.cancel("idem-1", "pk-1", CardPaymentGateway.Merchant.WIDGET).outcome())
+                .isEqualTo(ProviderOutcome.SUCCEEDED);
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("조회도 원 결제를 만든 상점의 키로 간다")
+    void lookupUsesOriginatingMerchantKey() {
+        server.expect(requestTo(BASE_URL + "/v1/payments/orders/order-1"))
+                .andExpect(header("Authorization", basicOf(WIDGET_SECRET)))
+                .andRespond(withSuccess("{\"paymentKey\":\"pk-1\"}", MediaType.APPLICATION_JSON));
+
+        assertThat(gateway.lookupByOrderId("order-1", CardPaymentGateway.Merchant.WIDGET).outcome())
+                .isEqualTo(ProviderOutcome.SUCCEEDED);
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("상점·키 설정 오류는 거절이 아니라 UNKNOWN이다 — FAILED로 적으면 매물이 풀린다")
+    void merchantMisconfigurationIsUnknownNotFailed() {
+        // 위젯 상점(문서 상점 테스트 키)은 주문 조회를 지원하지 않아 언제나 이 응답을 준다.
+        // FAILED로 읽으면 실제로 승인된 결제가 "승인된 적 없음"으로 확정된다.
+        server.expect(requestTo(BASE_URL + "/v1/payments/orders/order-1"))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"code\":\"NOT_FOUND_MERCHANT\",\"message\":\"존재하지 않는 상점 정보 입니다.\"}"));
+
+        assertThat(gateway.lookupByOrderId("order-1", CardPaymentGateway.Merchant.WIDGET).outcome())
+                .isEqualTo(ProviderOutcome.UNKNOWN);
+    }
+
+    @Test
+    @DisplayName("결제수단이 상점을 정한다 — agent_id가 아니다")
+    void merchantComesFromPaymentMethodNotAgent() {
+        // 등록 카드를 지목한 수동구매는 agent_id가 없는데도 빌링키로 승인한다(S15P21B105-122).
+        // agent_id로 가르면 그 결제의 환불이 위젯 상점을 찾아가 실패한다.
+        assertThat(CardPaymentGateway.Merchant.of(5L)).isEqualTo(CardPaymentGateway.Merchant.BILLING);
+        assertThat(CardPaymentGateway.Merchant.of(null)).isEqualTo(CardPaymentGateway.Merchant.WIDGET);
+    }
+
+    private static String basicOf(String secret) {
+        return "Basic " + Base64.getEncoder()
+                .encodeToString((secret + ":").getBytes(StandardCharsets.UTF_8));
     }
 }

@@ -4,6 +4,7 @@ import com.getit.contract.NotificationService;
 import com.getit.contract.PointService;
 import com.getit.order.Order;
 import com.getit.order.OrderRepository;
+import com.getit.contract.CardPaymentGateway;
 import com.getit.payment.Payment;
 import com.getit.payment.PaymentRepository;
 import com.getit.payment.ProviderOrderIds;
@@ -75,7 +76,8 @@ public class RefundTransactions {
             refundRepository.flush();
         }
         return new Cancellation(
-                refund.getProviderIdempotencyKey(), payment.getProviderPaymentKey(), refund.getCause());
+                refund.getProviderIdempotencyKey(), payment.getProviderPaymentKey(),
+                CardPaymentGateway.Merchant.of(payment.getPaymentMethodId()), refund.getCause());
     }
 
     /**
@@ -146,8 +148,14 @@ public class RefundTransactions {
         refundRepository.findById(refundId).ifPresent(Refund::requireReview);
     }
 
-    /** 취소 호출에 필요한 값. 트랜잭션 밖으로 들고 나가는 것이라 엔티티를 넘기지 않는다. */
+    /**
+     * 취소 호출에 필요한 값. 트랜잭션 밖으로 들고 나가는 것이라 엔티티를 넘기지 않는다.
+     *
+     * <p>{@code merchant}가 여기 실리는 이유는 판별 근거인 {@code payment.agent_id}가
+     * 트랜잭션 안에서만 읽히기 때문이다. 밖에서 다시 조회하면 호출이 하나 늘 뿐이다.
+     */
     public record Cancellation(
-            String providerIdempotencyKey, String providerPaymentKey, RefundCause cause) {
+            String providerIdempotencyKey, String providerPaymentKey,
+            CardPaymentGateway.Merchant merchant, RefundCause cause) {
     }
 }
