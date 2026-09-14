@@ -8,7 +8,8 @@ import { ErrorState, LoadingState } from '../features/common/AsyncState'
 import { issuer, shortNumber } from '../features/my/paymentMethod'
 import { mountTossWidget } from '../payments/tossWidget'
 import { calculateCheckout, isMatchingCallback, type CheckoutAttempt } from '../payments/checkout'
-import { cardClass } from '../features/my/ui'
+import Modal from '../features/common/Modal'
+import { CardFace, cardClass } from '../features/my/ui'
 
 const deliveryLabel: Record<string, string> = { PIN: '모바일 PIN', ONSITE: '현장 전달', SHIPPING: '실물 배송', OTHER: '기타' }
 const ATTEMPT_KEY = 'ketit.checkout.attempt'
@@ -70,6 +71,7 @@ export default function ApiCheckoutPage() {
   const [methods, setMethods] = useState<PaymentMethod[]>([])
   const [methodsFailed, setMethodsFailed] = useState(false)
   const [source, setSource] = useState<number | typeof WIDGET | null>(null)
+  const [picking, setPicking] = useState(false)
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus | null>(null)
   const [completedOrderId, setCompletedOrderId] = useState<number | null>(null)
   const mountedAmount = useRef<number | null>(null)
@@ -152,10 +154,16 @@ export default function ApiCheckoutPage() {
     finally { setSubmitting(false) }
   }
 
-  const sourceOptions: { value: number | typeof WIDGET; label: string }[] = [
-    ...methods.map((method) => ({ value: method.id, label: `${method.alias} · ${issuer(method.issuerCode).name}카드 ${shortNumber(method.maskedNumber)}` })),
-    { value: WIDGET, label: '다른 카드로 결제' },
+  const methodLabel = (method: PaymentMethod) =>
+    `${method.alias} · ${issuer(method.issuerCode).name}카드${method.cardType ? ` ${method.cardType}` : ''} ${shortNumber(method.maskedNumber)}`
+  const sourceOptions: { value: number | typeof WIDGET; label: string; method: PaymentMethod | null }[] = [
+    ...methods.map((method) => ({ value: method.id, label: methodLabel(method), method })),
+    { value: WIDGET, label: '다른 카드로 결제', method: null },
   ]
+  const selectedMethod = methods.find((method) => method.id === source) ?? null
+  const selectSource = (value: number | typeof WIDGET) => {
+    setSource(value); mountedAmount.current = null; setWidget(null); setPicking(false)
+  }
 
   const startPayment = async () => {
     if (submitting || !selectedDelivery) return
@@ -183,7 +191,18 @@ export default function ApiCheckoutPage() {
     <dl className="rounded-md bg-surface p-4 text-sm"><div className="flex justify-between"><dt>티켓 금액</dt><dd>{won(unitPrice * listing.quantity)}</dd></div><div className="mt-2 flex justify-between"><dt>배송비</dt><dd>{won(shippingFee)}</dd></div><div className="mt-2 flex justify-between"><dt>플랫폼 수수료</dt><dd>0원</dd></div><div className="mt-2 flex justify-between"><dt>포인트 사용</dt><dd>-{won(safePoints)}</dd></div><div className="mt-3 flex justify-between border-t border-line pt-3 font-bold"><dt>카드 결제금액</dt><dd>{won(cardAmount)}</dd></div></dl>
     {cardAmount > 0 && !callbackPaymentKey && <section className="rounded-md bg-surface p-4"><h2 className="font-bold">결제수단</h2>
       {methodsFailed && <p role="note" className="mt-2 text-xs text-ink-secondary">등록된 카드를 불러오지 못해 새 카드로 결제합니다.</p>}
-      {methods.length > 0 && <fieldset className="mt-2 flex flex-col gap-2"><legend className="sr-only">결제할 카드</legend>{sourceOptions.map((option) => <label key={option.value} className={`flex min-h-[52px] cursor-pointer items-center gap-3 rounded-md border-2 px-4 py-2 text-sm ${source === option.value ? 'border-green-deep bg-green-soft font-bold text-ink' : 'border-line bg-surface font-semibold text-ink'}`}><input type="radio" name="checkout-payment-source" checked={source === option.value} onChange={() => { setSource(option.value); mountedAmount.current = null; setWidget(null) }} className="size-5 shrink-0 accent-green-deep" />{option.label}</label>)}</fieldset>}
+      {/* 고른 것 한 줄만 보여준다. 카드가 몇 장이든 결제 화면 높이가 변하지 않는다. */}
+      {methods.length > 0 && <button type="button" onClick={() => setPicking(true)} className="mt-2 flex w-full items-center gap-3 rounded-md border border-line bg-surface p-3 text-left transition-colors duration-200 ease-out hover:bg-soft active:scale-[0.99]">
+        {selectedMethod ? <CardFace issuerCode={selectedMethod.issuerCode} /> : <span aria-hidden="true" className="flex h-12 w-[76px] shrink-0 items-center justify-center rounded-sm border border-line bg-soft text-xs font-bold text-ink-secondary">새 카드</span>}
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-bold text-ink">{selectedMethod ? selectedMethod.alias : '다른 카드로 결제'}</span>
+          <span className="mt-0.5 block truncate text-xs text-ink-secondary">{selectedMethod ? `${issuer(selectedMethod.issuerCode).name}카드${selectedMethod.cardType ? ` ${selectedMethod.cardType}` : ''} · ${shortNumber(selectedMethod.maskedNumber)}` : '결제창에서 카드를 입력합니다'}</span>
+        </span>
+        <span className="shrink-0 text-sm font-bold text-green-deep">변경 ›</span>
+      </button>}
+      {picking && <Modal open onClose={() => setPicking(false)} title="결제수단 선택">
+        <fieldset className="flex flex-col gap-2"><legend className="sr-only">결제할 카드</legend>{sourceOptions.map((option) => <label key={option.value} className={`flex min-h-[52px] cursor-pointer items-center gap-3 rounded-md border-2 px-4 py-2 text-sm ${source === option.value ? 'border-green-deep bg-green-soft font-bold text-ink' : 'border-line bg-surface font-semibold text-ink'}`}><input type="radio" name="checkout-payment-source" checked={source === option.value} onChange={() => selectSource(option.value)} className="size-5 shrink-0 accent-green-deep" />{option.method ? <CardFace issuerCode={option.method.issuerCode} /> : <span aria-hidden="true" className="flex h-12 w-[76px] shrink-0 items-center justify-center rounded-sm border border-line bg-soft text-xs font-bold text-ink-secondary">새 카드</span>}<span className="min-w-0 flex-1">{option.label}</span></label>)}</fieldset>
+      </Modal>}
       {source === WIDGET && (clientKey ? <div key={cardAmount} id="toss-payment-methods" className="mt-2 min-h-24" /> : <p role="note" className="mt-2 rounded-md bg-orange-soft p-3 text-sm">토스 클라이언트 키가 설정되지 않아 실제 결제창 연동을 확인할 수 없습니다.</p>)}
       {widgetError && <ErrorState error={widgetError} title="결제창을 불러오지 못했어요." />}</section>}
     {callbackCode && <p role="alert" className="rounded-md bg-orange-soft p-4 text-sm font-semibold">결제가 취소되었거나 실패했습니다. 청구가 확정되지 않았으며 다시 시도할 수 있습니다.</p>}
