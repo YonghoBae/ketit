@@ -41,7 +41,7 @@ describe('PaymentMethodsPage API contract', () => {
     await user.click(within(card).getByRole('button', { name: '별칭 저장' }))
 
     expect(update).toHaveBeenCalledWith('access-token', 7, { version: 3, alias: '공연 전용' })
-    expect(screen.getByText('version 4')).toBeInTheDocument()
+    expect(screen.getByText('공연 전용')).toBeInTheDocument()
   })
 
   it('reuses the same idempotency key when an unchanged replacement is retried', async () => {
@@ -74,11 +74,11 @@ describe('PaymentMethodsPage API contract', () => {
   })
 
   it('uses version and a stable key for revocation, then refetches automatic purchases', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const user = userEvent.setup()
     const remove = vi.spyOn(tradeApi, 'removePaymentMethod').mockResolvedValue({ ...method, status: 'ACTIVE', revocation: 'DEFERRED', version: 4, terminatedAgentIds: [11], deferredAgentIds: [12] })
     const title = await renderLoaded()
     await user.click(within(title.closest('li') as HTMLElement).getByRole('button', { name: '카드 해지' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '카드 해지' }))
 
     expect(remove).toHaveBeenCalledWith('access-token', 7, 3, expect.any(String))
     expect(tradeApi.automaticPurchases).toHaveBeenCalledWith('access-token')

@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import App from '../../App'
 import { StoreProvider } from '../../data/store'
 import {
@@ -224,7 +224,6 @@ describe('내 정보 & 설정', () => {
     await user.type(input, '공연 전용')
     await user.click(within(first).getByRole('button', { name: '별칭 저장' }))
     expect(screen.getByText('공연 전용')).toBeInTheDocument()
-    expect(within(first).getByText('version 1')).toBeInTheDocument()
 
     const deferred = screen.getByText('국민 예비').closest('li') as HTMLElement
     expect(within(deferred).getByText('해지 보류')).toBeInTheDocument()
@@ -233,11 +232,11 @@ describe('내 정보 & 설정', () => {
   })
 
   it('revokes a card after confirmation and reports the refreshed agent result', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const user = userEvent.setup()
     renderAt('/my/payments')
     const first = screen.getByText('신한 자동결제').closest('li') as HTMLElement
     await user.click(within(first).getByRole('button', { name: '카드 해지' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '카드 해지' }))
     expect(within(first).getByText('해지 완료')).toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent('연결 자동구매 종료 0건을 다시 조회했습니다')
   })
