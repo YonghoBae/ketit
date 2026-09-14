@@ -1071,34 +1071,6 @@ export const settlementAccount = {
   shortLabel: '국민은행 •••• 4821',
 }
 
-export type NotificationSetting = {
-  id: string
-  title: string
-  description: string
-  defaultOn: boolean
-}
-
-export const notificationSettings: NotificationSetting[] = [
-  {
-    id: 'noti-match',
-    title: '예약구매 매칭 / 결제 알림',
-    description: '희망 조건 충족 티켓 매칭 및 자동 결제 즉시 알림',
-    defaultOn: true,
-  },
-  {
-    id: 'noti-drop',
-    title: '역경매 실시간 가격 인하 알림',
-    description: '관심 티켓의 시간별 가격 하강 알림',
-    defaultOn: true,
-  },
-  {
-    id: 'noti-chat',
-    title: '1:1 거래 채팅 알림',
-    description: '구매자/판매자 채팅 메시지 및 가격제안 수락 알림',
-    defaultOn: true,
-  },
-]
-
 export type FaqEntry = {
   id: string
   question: string
