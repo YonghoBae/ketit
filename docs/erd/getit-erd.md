@@ -1149,6 +1149,10 @@ CREATE UNIQUE INDEX ux_notification_delivery_dedup ON notification_delivery (use
 | `ix_chat_message_image_message` | `chat_message_image (message_id)` | OFFER-CHAT-006 메시지의 이미지 조회 |
 | `ix_review_seller` | `review (seller_id, created_at, id)` | ACC-REV-005 공개 프로필의 판매자 리뷰 목록 |
 
+**공연 탐색(`PERF-BROWSE-001`·`PERF-BROWSE-002`)에는 새 인덱스를 두지 않는다.** 두 조회 모두 `performance → performance_session → listing` 순으로 타는데, 그 두 구간을 이미 있는 인덱스가 각각 덮는다. 공연 하나의 회차 id 집합은 `ux_session_performance_starts (performance_id, starts_at)`의 선두 컬럼으로 얻고, 그 회차들의 구매 가능 매물은 `ix_listing_match (session_id, status, deleted_at, quantity)`의 앞 세 컬럼이 그대로 `session_id = ? AND status = 'AVAILABLE' AND deleted_at IS NULL`에 대응한다. `listing`에 `performance_id`를 비정규화해 넣거나 공연 축 전용 인덱스를 만들 이유가 없다 — 매물이 공연을 직접 참조하지 않는다는 결정(§3.6 `session_id`)이 여기서도 유지된다.
+
+명시해 두는 성능 한계: 공연 목록의 `hasAvailableListings=true`와 집계 세 필드는 **공연 한 건마다 위 두 인덱스를 한 번씩 타는 형태**이며, 공연을 가로질러 한 번에 좁혀 주는 인덱스는 없다. 한 페이지가 최대 100건이라 6주 데모 규모에서는 충분하다. 카탈로그가 커져 이 집계가 병목이 되면 `performance`에 구매 가능 매물 수를 물리는 캐시 컬럼을 검토하되, 그때는 매물 상태가 바뀌는 모든 경로가 그 컬럼을 갱신해야 하므로 **`SRCH-FLT-006`의 술어와 갈라질 위험**을 함께 따진다. 지금 계산식으로 두는 이유가 그것이다.
+
 ### 4.4 외래키와 삭제 정책
 
 거래·금융 데이터는 삭제하지 않는다. 모든 외래키는 기본 동작인 `RESTRICT`를 쓰고 `CASCADE` 삭제를 두지 않는다. 예외는 `listing_dutch`(`listing_id`)와 `dispute_evidence`(`dispute_id`)로, 부모가 삭제될 수 있는 경로가 없으므로 실질적으로 동일하다. `financial_operation`의 소유 참조는 다형이므로 FK가 없고(§1), `notification.ref_id`는 논리 참조다. `chat_room`의 두 `last_read_message_id`도 논리 참조다 — `chat_room` → `chat_message` → `chat_room`의 순환 FK를 만들지 않기 위해서다(§3.22).

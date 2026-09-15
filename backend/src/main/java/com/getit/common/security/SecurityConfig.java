@@ -83,6 +83,7 @@ public class SecurityConfig {
             "/api/performances/*",
             "/api/performances/*/seat-grades",
             "/api/performances/*/sessions",
+            "/api/performances/*/listings",
             "/api/listings/*",
             "/api/home/dutch-listings",
             "/api/search/listings",

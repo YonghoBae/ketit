@@ -7,6 +7,7 @@ import com.getit.performance.dto.PerformanceDetailResponse;
 import com.getit.performance.dto.PerformanceSummaryResponse;
 import com.getit.performance.dto.SeatGradeResponse;
 import com.getit.performance.dto.SessionResponse;
+import com.getit.search.SearchResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
@@ -39,9 +40,12 @@ import org.springframework.web.bind.annotation.RestController;
 public class PerformanceController {
 
     private static final Set<String> LIST_QUERY_PARAMETERS =
-            Set.of("q", "genre", "startsFrom", "startsTo", "cursor", "limit");
+            Set.of("q", "genre", "startsFrom", "startsTo", "hasAvailableListings", "cursor", "limit");
     private static final Set<String> SESSION_QUERY_PARAMETERS =
             Set.of("upcomingOnly", "cursor", "limit");
+    // PERF-BROWSE-002: 좌석등급·수량·연석 같은 검색 전용 필터는 여기 없다. 보내면 400이다.
+    private static final Set<String> LISTING_QUERY_PARAMETERS =
+            Set.of("sessionId", "cursor", "limit");
 
     private final PerformanceService performanceService;
 
@@ -60,13 +64,16 @@ public class PerformanceController {
             @RequestParam(required = false) String startsFrom,
             @Parameter(description = "공연 기간 겹침 종료일, YYYY-MM-DD")
             @RequestParam(required = false) String startsTo,
+            @Parameter(description = "true이면 구매 가능한 매물이 있는 공연만 조회", example = "false")
+            @RequestParam(required = false) String hasAvailableListings,
             @Parameter(description = "이전 응답의 불투명 커서")
             @RequestParam(required = false) String cursor,
             @Parameter(description = "조회 개수, 기본 20·최대 100", example = "20")
             @RequestParam(required = false) String limit,
             HttpServletRequest request) {
         requireOnly(request, LIST_QUERY_PARAMETERS);
-        return performanceService.getPerformances(q, genre, startsFrom, startsTo, cursor, limit);
+        return performanceService.getPerformances(
+                q, genre, startsFrom, startsTo, hasAvailableListings, cursor, limit);
     }
 
     @GetMapping("/{performanceId}")
@@ -103,6 +110,23 @@ public class PerformanceController {
             HttpServletRequest request) {
         requireOnly(request, SESSION_QUERY_PARAMETERS);
         return performanceService.getSessions(performanceId, upcomingOnly, cursor, limit);
+    }
+
+    @GetMapping("/{performanceId}/listings")
+    @Operation(summary = "공연별 매물 조회",
+            description = "그 공연의 회차에 걸린 구매 가능 매물을 낮은가격순으로 조회합니다. 항목 형태는 매물 검색과 같습니다.")
+    public SearchResponse.ListingPage getListings(
+            @Parameter(description = "공연 식별자", required = true)
+            @PathVariable Long performanceId,
+            @Parameter(description = "그 공연의 회차 하나로 좁히기")
+            @RequestParam(required = false) String sessionId,
+            @Parameter(description = "이전 응답의 불투명 커서")
+            @RequestParam(required = false) String cursor,
+            @Parameter(description = "조회 개수, 기본 20·최대 100", example = "20")
+            @RequestParam(required = false) String limit,
+            HttpServletRequest request) {
+        requireOnly(request, LISTING_QUERY_PARAMETERS);
+        return performanceService.getListings(performanceId, sessionId, cursor, limit);
     }
 
     private void requireOnly(HttpServletRequest request, Set<String> allowed) {

@@ -1,28 +1,41 @@
 import { useSearchParams } from 'react-router'
-import { searchTickets, urgentById } from '../data/mockData'
+import { searchTickets } from '../data/mockData'
+import { groupByPerformance } from '../data/performances'
 import { useStore } from '../data/store'
 import { EmptyNote } from '../features/my/ui'
 import CategoryTabs from '../features/market/CategoryTabs'
-import TicketCard from '../features/market/TicketCard'
-import ApiListingCard from '../features/market/ApiListingCard'
+import PerformanceCard from '../features/market/PerformanceCard'
 import PopularChart from '../features/market/PopularChart'
-import { useListingSearch } from '../api/useListingSearch'
+import { usePerformanceBrowse } from '../api/usePerformanceBrowse'
 import { USE_REAL_API } from '../config/runtime'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
 import HomeDutchSection from '../features/home-dutch/HomeDutchSection'
 import { homeDutchPreview, previewDetailPath } from '../features/home-dutch/preview'
 import { loadHomeDutch } from '../api/homeDutch'
 
+const period = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric' })
+
+function periodLabel(startsOn: string, endsOn: string) {
+  const from = period.format(new Date(`${startsOn}T00:00:00+09:00`))
+  const to = period.format(new Date(`${endsOn}T00:00:00+09:00`))
+  return from === to ? from : `${from} ~ ${to}`
+}
+
+/**
+ * 마켓 목록의 단위는 매물이 아니라 공연이다(PERF-BROWSE-001).
+ *
+ * 같은 공연의 매물이 카드 열 장으로 늘어서면 목록이 읽히지 않는다. 공연 한 장으로 접고 실제
+ * 매물은 공연 상세에서 연다 — 공연은 검색 필터가 아니라 진입점이라는 `SRCH-FLT-001`의 판단과
+ * 같은 구조다. 조건을 걸어 매물을 직접 고르는 경로는 검색(`/search`)이 그대로 맡는다.
+ */
 export default function MarketPage() {
   const { tickets } = useStore()
   const [params, setParams] = useSearchParams()
   const category = params.get('category') ?? ''
-  const api = useListingSearch({ limit: 40 }, USE_REAL_API)
-  const results = searchTickets(tickets, '')
-    .filter((t) => !category || t.category === category)
-    // 마감·인하 시각이 걸린 매물을 위로. 별도 `마감임박` 섹션을 없앤 자리를
-    // 정렬이 대신한다. sort는 stable이라 나머지는 fixture 순서 그대로다.
-    .sort((a, b) => Number(Boolean(urgentById[b.id])) - Number(Boolean(urgentById[a.id])))
+  const api = usePerformanceBrowse(category, USE_REAL_API)
+  const mockPerformances = groupByPerformance(
+    searchTickets(tickets, '').filter((t) => !category || t.category === category),
+  )
 
   const next = (patch: Record<string, string>) => {
     const merged = { ...(category ? { category } : {}), ...patch }
@@ -61,29 +74,47 @@ export default function MarketPage() {
       {!USE_REAL_API && !category && <PopularChart tickets={tickets} />}
       <section aria-labelledby="listings-heading" className="flex flex-col gap-3">
         <h2 id="listings-heading" className="text-base font-extrabold text-ink">
-          지금 거래 가능한 매물
+          지금 거래 가능한 공연
         </h2>
         {USE_REAL_API && api.loading ? (
-          <LoadingState message="매물을 불러오는 중이에요." />
+          <LoadingState message="공연을 불러오는 중이에요." />
         ) : USE_REAL_API && api.error ? (
-          <ErrorState error={api.error} title="매물을 불러오지 못했어요." />
+          <ErrorState error={api.error} title="공연을 불러오지 못했어요." />
         ) : USE_REAL_API && api.items.length > 0 ? (
           <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
-            {api.items
-              .filter((item) => !category || item.performance.genre === category)
-              .map((item) => <ApiListingCard key={item.listingId} item={item} />)}
+            {api.items.map((item) => (
+              <PerformanceCard
+                key={item.id}
+                to={`/performances/${item.id}`}
+                item={{
+                  id: item.id,
+                  title: item.title,
+                  genre: item.genre,
+                  venueName: item.venueName,
+                  posterUrl: item.posterUrl,
+                  periodLabel: periodLabel(item.startsOn, item.endsOn),
+                  availableListingCount: item.availableListingCount,
+                  lowestNormalPrice: item.lowestNormalPrice,
+                  dutchListingCount: item.dutchListingCount,
+                }}
+              />
+            ))}
           </div>
-        ) : results.length === 0 || USE_REAL_API ? (
+        ) : mockPerformances.length === 0 || USE_REAL_API ? (
           <EmptyNote
             hint="조건을 걸어두면 매물이 등록되는 즉시 알려드려요."
             action={{ label: '예약구매 걸기', to: '/agents/new' }}
           >
-            조건에 맞는 매물이 없어요
+            조건에 맞는 공연이 없어요
           </EmptyNote>
         ) : (
           <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
-            {results.map((ticket) => (
-              <TicketCard key={ticket.id} ticket={ticket} />
+            {mockPerformances.map((performance) => (
+              <PerformanceCard
+                key={performance.id}
+                to={`/performances/${performance.id}`}
+                item={performance}
+              />
             ))}
           </div>
         )}

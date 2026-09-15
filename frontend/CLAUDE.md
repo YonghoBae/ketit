@@ -23,7 +23,7 @@ npm run build      # tsc -b && vite build
 ## 구조와 규칙
 
 
-Vite + React + react-router + Tailwind v4. 상태는 `src/data/store.tsx`, 목업은 `src/data/mockData.ts`. 라우트 52개, 테스트 파일 69개.
+Vite + React + react-router + Tailwind v4. 상태는 `src/data/store.tsx`, 목업은 `src/data/mockData.ts`. 라우트 52개, 테스트 파일 70개.
 
 ```
 src/AppShell/   앱 크롬 — 헤더·백바·하단 네비, 그리고 라우트→크롬 매핑
@@ -68,6 +68,8 @@ public/sw.js    웹 푸시 서비스워커
 | `market/SearchField` | 검색·판매 등록 | 돋보기·지우기 버튼 포함 |
 | `market/CategoryTabs` | 마켓 홈·목업 검색 | 전체/콘서트/뮤지컬. **실제 장르와 어긋난다** — KOPIS 값은 `연극`·`서양음악(클래식)`·`대중음악`·`한국음악(국악)` 등이고 `콘서트`라는 장르는 없다. 실제 API 검색 화면은 이 탭을 쓰지 않고 `GET /api/search/filter-options`가 준 장르를 건수와 함께 그린다(`SRCH-FLT-010`). 마켓 홈은 아직 이 탭으로 거르므로 `뮤지컬` 탭이 거의 빈 목록을 낸다 |
 | `market/TicketTear` | 마켓·검색·MY 목록 | 매물 카드의 절취선 |
+| `market/PerformanceCard` | 마켓 | 공연 한 건. 매물 건수·최저가·더치 배지. 목록의 단위가 매물이 아니라 공연이다 |
+| `market/PerformanceListings` | 공연 상세 | 그 공연의 매물 목록. 선별·정렬은 서버가 검색과 같은 술어로 한다 |
 | `trade/TicketStub` | 거래 진행 | 주문 카드(가로 절취선) |
 | `trade/EvidencePicker` | 분쟁 | 이미지·MP4 첨부 |
 | `my/ui` (9개 export) | MY 4곳 + 마켓·검색·예약구매 | `EmptyNote` `DealCard` `Badge` `TabBar` `MenuGroup` `MenuItem` `HeartButton` `cardClass` `ClockIcon`. `my/` 아래 있지만 앱 전역이다 |
@@ -94,5 +96,11 @@ public/sw.js    웹 푸시 서비스워커
 **모바일 규격.** 기준 폭 393(iPhone 14 Pro), 하한 360(안드로이드). 높이는 브라우저 크롬에 따라 변하니 기준값을 두지 않는다 — 첫 화면 검증은 실제로 재서 한다. 하단 고정 요소는 `pb-[max(기존값,env(safe-area-inset-bottom))]`을 쓴다. `index.html`의 `viewport-fit=cover`가 없으면 그 값이 항상 0이다.
 
 **티켓 형태는 절취선 지름과 목록 간격의 관계로 성립한다.** 노치 16px < 카드 간격 24px. 간격을 줄이면 이웃 카드의 노치와 붙어 모래시계가 된다.
+
+**마켓 목록의 단위는 매물이 아니라 공연이다**(`PERF-BROWSE-001`). 같은 공연의 매물이 카드 열 장으로 늘어서면 목록이 읽히지 않는다. 공연 카드 한 장으로 접고 실제 매물은 `/performances/:id`에서 연다(`PERF-BROWSE-002`). 조건을 걸어 매물을 직접 고르는 경로는 `/search`가 그대로 맡는다 — 공연은 검색 필터 항목이 아니라 진입점이라 `GET /api/search/listings`에 `performanceId`를 붙이지 않는다(`SRCH-FLT-001`).
+
+**공연 카드에 더치 금액을 적지 않는다.** 더치 현재가는 조회 시각의 함수라(`SRCH-FLT-003`) 목록을 다시 그릴 때마다 값이 달라진다. 최저가는 일반매물만 보고 더치는 건수 배지로만 싣는다. 그래서 매물 건수가 1 이상인데 최저가가 없는 카드는 정상이다 — 그 공연에 더치만 있다는 뜻이다.
+
+**`/performances/:id`는 id 모양으로 두 구현을 가른다**(`PerformanceDetailRoute`). 숫자면 실제 API 화면, 아니면 목업 화면이다. 목업에는 공연 축이 없어 티켓 id를 슬러그로 쓴다(`data/performances.ts`). 전역 스위치가 아니라 id 모양으로 가르는 이유는, 목업 모드에서도 숫자 id로 API 화면을 띄워 계약을 확인하는 테스트가 있기 때문이다.
 
 **화면에 없는 기능을 문구로 약속하지 않는다.** 마켓 배너가 `구입가격 증빙 확인`을 광고하고 있었으나 `LIST-PRICE-004`는 "사전 검증 장치를 만들지 않는다"고 못박는다. UI 문구도 요구사항의 적용 대상이다.

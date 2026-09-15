@@ -4,6 +4,7 @@ import { won } from '../data/mockData'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
 import { EmptyNote } from '../features/my/ui'
 import { usePerformanceDetail } from '../api/usePerformanceDetail'
+import PerformanceListings from '../features/market/PerformanceListings'
 
 const dateRange = new Intl.DateTimeFormat('ko-KR', {
   timeZone: 'Asia/Seoul',
@@ -36,11 +37,9 @@ export default function PerformanceDetailPage() {
   const { data, loading, error, notFound } = usePerformanceDetail(performanceId)
   const [selectedSessionId, setSelectedSessionId] = useState<number | null>(null)
 
-  const effectiveSessionId = selectedSessionId ?? data?.sessions[0]?.id ?? null
-
   const selectedSession = useMemo(
-    () => data?.sessions.find((session) => session.id === effectiveSessionId) ?? null,
-    [data, effectiveSessionId],
+    () => data?.sessions.find((session) => session.id === selectedSessionId) ?? null,
+    [data, selectedSessionId],
   )
 
   if (performanceId === null || notFound) return <Navigate to="/" replace />
@@ -89,8 +88,9 @@ export default function PerformanceDetailPage() {
             </div>
             {sessions.length ? (
               <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:px-0" role="group" aria-label="공연 회차">
+                <button type="button" aria-pressed={selectedSessionId === null} onClick={() => setSelectedSessionId(null)} className={`flex min-h-[72px] w-[112px] shrink-0 flex-col items-center justify-center rounded-md border-2 px-2 py-2 ${selectedSessionId === null ? 'border-green-deep bg-green-soft text-ink' : 'border-line bg-surface text-ink'}`}><span className="text-xs">회차</span><strong className="mt-0.5 text-base">전체</strong></button>
                 {sessions.map((session) => {
-                  const selected = session.id === effectiveSessionId
+                  const selected = session.id === selectedSessionId
                   const startsAt = new Date(session.startsAt)
                   return <button key={session.id} type="button" aria-pressed={selected} onClick={() => setSelectedSessionId(session.id)} className={`flex min-h-[72px] w-[112px] shrink-0 flex-col items-center justify-center rounded-md border-2 px-2 py-2 ${selected ? 'border-green-deep bg-green-soft text-ink' : 'border-line bg-surface text-ink'}`}><span className="text-xs">{sessionDate.format(startsAt)}</span><strong className="mt-0.5 text-base">{sessionTime.format(startsAt)}</strong></button>
                 })}
@@ -109,8 +109,12 @@ export default function PerformanceDetailPage() {
             ) : <p className="rounded-md bg-soft p-4 text-sm text-ink-secondary">좌석 등급별 정가 정보는 판매 등록 시 직접 확인해요.</p>}
           </section>
 
+          <PerformanceListings performance={performance} sessionId={selectedSessionId} />
+
           <div className="grid gap-2 sm:grid-cols-2">
-            <Link to={`/search?q=${encodeURIComponent(searchQuery)}`} className="flex min-h-[52px] items-center justify-center rounded-md bg-ink px-4 text-sm font-bold text-surface">{selectedSession ? '선택 회차 티켓 찾기' : '이 공연 티켓 찾기'}</Link>
+            {/* 좌석등급·수량 같은 조건을 더 걸려면 검색으로 간다. 공연별 목록은 회차로만 좁힌다
+                — 같은 필터를 두 경로에 두면 갈라진다(PERF-BROWSE-002). */}
+            <Link to={`/search?q=${encodeURIComponent(searchQuery)}`} className="flex min-h-[52px] items-center justify-center rounded-md border border-line bg-surface px-4 text-sm font-bold text-ink">조건 걸어 검색하기</Link>
             <Link to="/agents/new" className="flex min-h-[52px] items-center justify-center rounded-md border border-line bg-surface px-4 text-sm font-bold text-ink">이 공연 자동구매 설정</Link>
           </div>
         </div>

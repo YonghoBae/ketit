@@ -26,7 +26,7 @@ import MyListingsPage from './pages/MyListingsPage'
 import { USE_REAL_API } from './config/runtime'
 import TicketDetailPage from './pages/TicketDetailPage'
 import ApiTicketDetailPage from './pages/ApiTicketDetailPage'
-import PerformanceDetailPage from './pages/PerformanceDetailPage'
+import PerformanceDetailRoute from './pages/PerformanceDetailRoute'
 import PerformanceSyncRunsPage from './pages/PerformanceSyncRunsPage'
 import TradePage from './pages/TradePage'
 import AuthPage from './pages/AuthPage'
@@ -72,7 +72,7 @@ export default function App() {
         <Route path="/users/:userId" element={<PublicProfilePage />} />
 
         <Route path="/tickets/:ticketId" element={USE_REAL_API ? <ApiTicketDetailPage /> : <TicketDetailPage />} />
-        <Route path="/performances/:performanceId" element={<PerformanceDetailPage />} />
+        <Route path="/performances/:performanceId" element={<PerformanceDetailRoute />} />
         <Route path="/search" element={USE_REAL_API ? <ApiSearchPage /> : <SearchPage />} />
         {/* 챗봇은 실제 API에서만 있다. 목업에는 대화 응답을 만들 근거가 없다. */}
         {USE_REAL_API && <Route path="/search/chat" element={<ChatSearchPage />} />}
