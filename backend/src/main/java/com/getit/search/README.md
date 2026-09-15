@@ -6,7 +6,7 @@ Jira: S15P21B105-56(검색·필터 옵션), S15P21B105-57(챗봇). 근거: SRCH-
 
 `GETIT_SEARCH_OPENAI_API_KEY`를 backend/.env에 설정한다. 키가 없으면 모델을 호출하지 않고 §5.6 대체 경로(원문 전체를 검색어로 조회, `fallback.reason = MODEL_API_ERROR`)로 200을 반환한다. 테스트는 로컬 HTTP 서버와 모의 응답만 사용한다.
 
-OpenAI Responses API의 Strict Structured Outputs를 `gpt-5.6-luna`에 한 번 호출한다. 3초 제한·재시도 없음·store=false다. 프롬프트에는 사용자 문장, `Asia/Seoul` 현재 시각, 열다섯 슬롯 스키마만 들어가고 도구·DB 접근은 주지 않는다. 원문과 모델 응답은 메모리에만 있다가 응답 후 버려지며 로그에도 남기지 않는다.
+OpenAI Responses API의 Strict Structured Outputs를 설정된 모델에 한 번 호출한다. 엔드포인트와 모델은 `backend/.env.example`의 환경 변수이고 기본값은 SSAFY GMS 프록시와 `gpt-5.4`다. 6초 제한·재시도 없음·store=false다. 프롬프트에는 사용자 문장, `Asia/Seoul` 현재 시각, 열다섯 슬롯 스키마만 들어가고 도구·DB 접근은 주지 않는다. 원문과 모델 응답은 메모리에만 있다가 응답 후 버려지며 로그에도 남기지 않는다.
 
 서버 대조(SRCH-BOT-007)는 공연·회차·등급·거래방식 네 가지다. `performanceQuery`는 저장된 공연 제목에 부분 일치해야 하고, `dateFrom`·`dateTo`·`time`은 그 조건에 맞는 `performance_session`이 있어야 하며(시간대만 안 맞으면 `time`만 빼고, 날짜부터 없으면 날짜 범위와 시간대를 함께 뺀다), `seatGrades`·`deliveryMethods`는 유통 중인 매물이 실제로 가진 값이어야 한다. 없으면 그 조건만 빼고 `unresolvedValues`에 넣는다. 좌석유형·정렬은 enum이라 스키마 검증이 곧 대조다.
 

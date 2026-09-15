@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -13,88 +13,102 @@ const listing = {
 }
 
 const performance = {
-  id: 7, title: '아이유 콘서트', genre: '콘서트', venueName: 'KETIT 홀', posterUrl: null,
+  id: 7, title: '아이유 콘서트', genre: '대중음악', venueName: 'KETIT 홀', posterUrl: null,
   startsOn: '2026-09-20', endsOn: '2026-09-21', seatScale: 1000, seatGradeParsed: true,
   seatGradePrices: { VIP: 150000 }, sessionCount: 1,
 }
 
-const chatResponse = {
-  interpretation: {
-    chips: [
-      { filter: 'keyword', value: '아이유', label: '검색어 · 아이유', source: 'performanceQuery' },
-      { filter: 'adjacentOnly', value: true, label: '2매 연석', source: 'query' },
+const filterOptions = {
+  totalCount: 312,
+  options: {
+    dates: [{ value: '2026-09-20', label: '9월 20일 (일)', count: 87 }],
+    timeSlots: [{ value: 'EVENING', label: '저녁 공연', count: 120 }],
+    seatGrades: [{ seatType: 'RESERVED', value: 'VIP', label: 'VIP', count: 40 }],
+    floors: [{ value: 1, label: '1층 (1F)', count: 50 }],
+    zones: [], quantities: [{ value: 2, label: '2매', count: 210 }],
+    deliveryMethods: [{ value: 'PIN', label: 'PIN', count: 200 }],
+    genres: [
+      { value: '연극', label: '연극', count: 149 },
+      { value: '대중음악', label: '대중음악', count: 112 },
     ],
-    filters: {
-      dateFrom: null, dateTo: null, time: null, seatTypes: [], seatGrades: [], floors: [], zones: [],
-      maxFrontNumber: null, quantity: 2, adjacentOnly: true, keyword: '아이유', deliveryMethods: [], sort: 'PRICE_ASC',
-    },
   },
-  unsupportedExpressions: [{ expression: '좋은 자리', reason: 'NO_CRITERION' }],
-  unresolvedValues: [], fallback: null,
-  search: { items: [listing], nextCursor: null, hasNext: false, clearedSelections: [] },
+  clearedSelections: [], appliedFilters: {},
+}
+
+/** 요청 URL만 모은다. 조건이 실제로 쿼리로 나가는지가 이 화면의 계약이다. */
+function stubApi() {
+  const urls: string[] = []
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input)
+    urls.push(url)
+    if (url.includes('/api/search/filter-options')) return new Response(JSON.stringify(filterOptions), { status: 200 })
+    if (url.includes('/api/search/listings')) {
+      return new Response(JSON.stringify({ items: [listing], nextCursor: null, hasNext: false, clearedSelections: [] }), { status: 200 })
+    }
+    if (url.includes('/api/performances/7')) return new Response(JSON.stringify(performance), { status: 200 })
+    return new Response(null, { status: 404 })
+  }))
+  return urls
 }
 
 afterEach(() => vi.unstubAllGlobals())
 
 describe('ApiSearchPage', () => {
-  it('자연어를 POST로 해석하고, 칩을 끄면 남은 필터로 GET 재검색한다', async () => {
-    const requests: { url: string; init?: RequestInit }[] = []
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input)
-      requests.push({ url, init })
-      if (url.includes('/api/search/chat')) return new Response(JSON.stringify(chatResponse), { status: 200 })
-      if (url.includes('/api/search/listings')) {
-        return new Response(JSON.stringify({ items: [listing], nextCursor: null, hasNext: false, clearedSelections: [] }), { status: 200 })
-      }
-      if (url.includes('/api/performances/7')) return new Response(JSON.stringify(performance), { status: 200 })
-      return new Response(null, { status: 404 })
-    }))
+  // 검색을 챗봇으로 바꾸지 않았다는 것을 이 단언이 지킨다. 검색 화면에는 검색창과 필터가
+  // 있고, 챗봇은 링크로 따로 들어간다.
+  it('검색창과 필터를 두고, 챗봇은 검색어를 들고 넘어가는 링크로 둔다', async () => {
+    stubApi()
+    render(<MemoryRouter initialEntries={['/search?q=아이유 콘서트']}><ApiSearchPage /></MemoryRouter>)
 
-    const user = userEvent.setup()
-    render(<MemoryRouter initialEntries={['/search?q=아이유+좋은+자리']}><ApiSearchPage /></MemoryRouter>)
-
-    expect(await screen.findByRole('button', { name: '검색어 · 아이유' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByText(/적용하지 못한 표현: 좋은 자리/)).toBeInTheDocument()
-    expect(await screen.findByText('아이유 콘서트')).toBeInTheDocument()
-    const post = requests.find(({ url }) => url.includes('/api/search/chat'))
-    expect(post?.init?.method).toBe('POST')
-    expect(new Headers(post?.init?.headers).get('Authorization')).toBe('Bearer mock-token')
-
-    await user.click(screen.getByRole('button', { name: '2매 연석' }))
-    await waitFor(() => expect(requests.some(({ url }) => url.includes('/api/search/listings'))).toBe(true))
-    const get = requests.find(({ url }) => url.includes('/api/search/listings'))!.url
-    expect(get).toContain('keyword=%EC%95%84%EC%9D%B4%EC%9C%A0')
-    expect(get).not.toContain('adjacentOnly')
+    expect(screen.getByLabelText('공연 검색')).toHaveValue('아이유 콘서트')
+    expect(screen.getByRole('link', { name: /문장으로 물어보기/ }))
+      .toHaveAttribute('href', `/search/chat?q=${encodeURIComponent('아이유 콘서트')}`)
+    expect(await screen.findByRole('button', { name: /필터/ })).toBeInTheDocument()
   })
 
-  it('200자를 넘는 검색어는 요청하지 않고 입력 오류를 안내한다', async () => {
-    const fetchMock = vi.fn()
-    vi.stubGlobal('fetch', fetchMock)
+  it('문장 해석을 요청하지 않는다 — 그 일은 챗봇 화면이 한다', async () => {
+    const urls = stubApi()
+    render(<MemoryRouter initialEntries={['/search?q=이번 주말 볼만한 뮤지컬']}><ApiSearchPage /></MemoryRouter>)
 
+    await screen.findByText('아이유 콘서트')
+    expect(urls.some((url) => url.includes('/api/search/chat'))).toBe(false)
+    expect(urls.some((url) => url.includes('keyword=') && url.includes('/api/search/listings'))).toBe(true)
+  })
+
+  it('장르를 적재된 값과 건수로 그리고, 고르면 조건으로 실어 보낸다', async () => {
+    const urls = stubApi()
+    const user = userEvent.setup()
+    render(<MemoryRouter initialEntries={['/search']}><ApiSearchPage /></MemoryRouter>)
+
+    const genres = await screen.findByRole('group', { name: '장르' })
+    // 하드코딩한 `전체·콘서트·뮤지컬`이 아니라 서버가 준 값이다.
+    expect(within(genres).getByRole('button', { name: /연극/ })).toBeInTheDocument()
+    expect(within(genres).getByText('149')).toBeInTheDocument()
+
+    await user.click(within(genres).getByRole('button', { name: /연극/ }))
+    await waitFor(() => expect(urls.some((url) =>
+      url.includes('/api/search/listings') && url.includes(`genres=${encodeURIComponent('연극')}`))).toBe(true))
+  })
+
+  it('필터에서 고른 조건이 칩으로 남고 눌러서 뺄 수 있다', async () => {
+    stubApi()
+    const user = userEvent.setup()
+    render(<MemoryRouter initialEntries={['/search']}><ApiSearchPage /></MemoryRouter>)
+
+    await user.click(await screen.findByRole('button', { name: /필터/ }))
+    await user.click(await screen.findByRole('button', { name: /^2매/ }))
+    await user.click(screen.getByRole('button', { name: '적용' }))
+
+    const chip = await screen.findByRole('button', { name: '2매 조건 빼기' })
+    await user.click(chip)
+    expect(screen.queryByRole('button', { name: '2매 조건 빼기' })).not.toBeInTheDocument()
+  })
+
+  it('200자를 넘는 검색어는 요청하지 않고 입력 오류를 안내한다', () => {
+    const urls = stubApi()
     render(<MemoryRouter initialEntries={[`/search?q=${'가'.repeat(201)}`]}><ApiSearchPage /></MemoryRouter>)
 
     expect(screen.getByRole('alert')).toHaveTextContent('검색어는 200자 이하로 입력해주세요.')
-    expect(screen.getByRole('searchbox')).toHaveAttribute('maxlength', '200')
-    expect(fetchMock).not.toHaveBeenCalled()
-  })
-
-  it('검색 과정에서 사라진 선택 조건을 자동 해제했다고 알린다', async () => {
-    const response = {
-      ...chatResponse,
-      search: {
-        ...chatResponse.search,
-        clearedSelections: [{ filter: 'seatGrades', value: 'VIP', reason: 'OPTION_DISAPPEARED' }],
-      },
-    }
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input)
-      if (url.includes('/api/search/chat')) return new Response(JSON.stringify(response), { status: 200 })
-      if (url.includes('/api/performances/7')) return new Response(JSON.stringify(performance), { status: 200 })
-      return new Response(null, { status: 404 })
-    }))
-
-    render(<MemoryRouter initialEntries={['/search?q=아이유']}><ApiSearchPage /></MemoryRouter>)
-
-    expect(await screen.findByText('선택할 수 없어진 조건 1개를 자동으로 해제하고 다시 검색했어요.')).toBeInTheDocument()
+    expect(urls.some((url) => url.includes('/api/search/listings'))).toBe(false)
   })
 })

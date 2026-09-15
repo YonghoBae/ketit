@@ -5,12 +5,16 @@ import { useState, type ReactNode } from 'react'
  * 데스크톱에서는 본문 끝에 그대로 놓인다.
  *
  * 입력은 로컬/세션 상태에 append 만 한다 — 상대 응답을 만들지 않는다.
+ *
+ * `md:w-full`은 데스크톱에서 폭이 내용만큼 줄어드는 것을 막는다. `mx-auto`의 좌우 auto
+ * 마진이 flex column 부모의 stretch를 이겨 shrink-to-fit이 되면 입력창이 296px로 쪼그라든다.
  */
 export default function ChatComposer({
   label,
   placeholder,
   onSend,
   children,
+  className,
 }: {
   /** 입력창의 접근성 이름 */
   label: string
@@ -18,6 +22,8 @@ export default function ChatComposer({
   onSend: (text: string) => void
   /** 입력줄 위에 붙는 CTA (원본 `.chat-continue`) */
   children?: ReactNode
+  /** 하단 탭이 남아 있는 화면에서 위치를 올릴 때 쓴다. 겹치면 입력창이 가려진다. */
+  className?: string
 }) {
   const [text, setText] = useState('')
 
@@ -29,7 +35,7 @@ export default function ChatComposer({
         onSend(text)
         setText('')
       }}
-      className="fixed inset-x-0 bottom-0 z-30 mx-auto flex max-w-[1200px] flex-col gap-2 border-t border-line bg-surface px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 md:static md:mt-2 md:rounded-md md:border md:bg-surface md:py-3"
+      className={`fixed inset-x-0 bottom-0 z-30 mx-auto flex max-w-[1200px] flex-col gap-2 md:w-full border-t border-line bg-surface px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 md:static md:mt-2 md:rounded-md md:border md:bg-surface md:py-3 ${className ?? ''}`}
     >
       {children}
       <div className="flex gap-2">

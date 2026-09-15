@@ -1,12 +1,19 @@
 import type { ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
-import { HomeIcon, PlusIcon, UserIcon } from './icons'
+import { HomeIcon, MessageIcon, UserIcon } from './icons'
 import { isNavActive } from './navActive'
 
+/**
+ * 하단 탭 다섯 개. 가운데는 **챗봇**이다.
+ *
+ * <p>챗봇이 이 제품의 주 기능이므로 가장 누르기 쉬운 자리를 가져간다. 검색은 조건을 아는
+ * 사람이 쓰는 화면이라 헤더 돋보기로 들어가고, 판매는 모바일 헤더의 알약 버튼이다 —
+ * 둘 다 진입점이 이미 있다.
+ */
 const tabs: { to: string; label: string; mark: () => ReactNode }[] = [
   { to: '/', label: '티켓', mark: () => <HomeIcon /> },
   { to: '/lastcall', label: '라스트콜', mark: () => <span aria-hidden="true" className="text-lg">▦</span> },
-  { to: '/sell', label: '판매', mark: () => <PlusIcon /> },
+  { to: '/search/chat', label: '챗봇', mark: () => <MessageIcon /> },
   { to: '/agents', label: '자동구매', mark: () => <span aria-hidden="true" className="text-xl font-black">K</span> },
   { to: '/my', label: '마이', mark: () => <UserIcon /> },
 ]
@@ -30,7 +37,8 @@ export default function MobileBottomNav() {
               active ? 'font-extrabold text-green-deep' : 'font-bold text-ink-secondary'
             }`}
           >
-            <span className={`grid h-7 w-8 place-items-center rounded-sm ${tab.to === '/sell' ? 'bg-ink text-white' : active ? 'bg-green-soft text-green-deep' : ''}`}>{tab.mark()}</span>
+            <span className={`grid h-7 w-8 place-items-center rounded-sm ${
+              tab.to === '/search/chat' ? 'bg-ink text-white' : active ? 'bg-green-soft text-green-deep' : ''}`}>{tab.mark()}</span>
             {tab.label}
           </Link>
         )

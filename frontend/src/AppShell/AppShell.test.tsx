@@ -19,7 +19,7 @@ describe('mobile bottom nav', () => {
     renderAt('/')
     const nav = screen.getByRole('navigation', { name: '주요 화면' })
     const expected = [
-      ['티켓', '/'], ['라스트콜', '/lastcall'], ['판매', '/sell'],
+      ['티켓', '/'], ['라스트콜', '/lastcall'], ['챗봇', '/search/chat'],
       ['자동구매', '/agents'], ['마이', '/my'],
     ]
     for (const [label, href] of expected) {
@@ -142,7 +142,7 @@ describe('/search', () => {
   it('renders the dedicated search screen, not the market home', () => {
     renderAt('/search')
     expect(
-      screen.getByRole('heading', { level: 1, name: '검색 · AI 필터' }),
+      screen.getByRole('heading', { level: 1, name: '티켓 검색' }),
     ).toBeInTheDocument()
     // 칩은 검색 후에만 그린다. 검색 전 화면임을 안내 문구로 확인한다.
     expect(screen.getByText('무엇을 찾으세요?')).toBeInTheDocument()
@@ -161,11 +161,11 @@ describe('route chrome', () => {
   })
 
   // 원본 search (4016)은 글로벌 헤더가 아니라 백바 + 하단 탭이다.
-  it('gives /search a 검색 · AI 필터 back bar and keeps the bottom nav', () => {
+  it('gives /search a 티켓 검색 back bar and keeps the bottom nav', () => {
     renderAt('/search')
     expect(screen.queryByRole('banner', { name: '모바일 헤더' })).not.toBeInTheDocument()
     const backBar = screen.getByRole('banner', { name: '화면 헤더' })
-    expect(within(backBar).getByText('검색 · AI 필터')).toBeInTheDocument()
+    expect(within(backBar).getByText('티켓 검색')).toBeInTheDocument()
     expect(within(backBar).getByRole('button', { name: '뒤로' })).toBeInTheDocument()
     expect(screen.getByRole('navigation', { name: '주요 화면' })).toBeInTheDocument()
   })

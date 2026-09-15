@@ -2,6 +2,8 @@ import { Navigate, Route, Routes } from 'react-router'
 import RequireAuth from './auth/RequireAuth'
 import AdminDisputesRoute, { AdminGate } from './features/admin-disputes/Pages'
 import AdminDisputePreview from './features/admin-disputes/PreviewPage'
+import CardVariantsPreview from './pages/CardVariantsPreview'
+import ChatSearchPage from './pages/ChatSearchPage'
 import AppShell from './AppShell/AppShell'
 import AgentChatPage from './pages/AgentChatPage'
 import AgentCreatePage from './pages/AgentCreatePage'
@@ -61,6 +63,7 @@ export default function App() {
       <Route element={<AppShell />}>
         <Route path="/admin/disputes" element={<AdminDisputesRoute />} />
         <Route path="/admin/disputes/:disputeId" element={<AdminDisputesRoute />} />
+        {!USE_REAL_API && <Route path="/design/cards" element={<CardVariantsPreview />} />}
         {!USE_REAL_API && <Route path="/design/admin-disputes" element={<AdminDisputePreview />} />}
         {!USE_REAL_API && <Route path="/design/admin-disputes/:disputeId" element={<AdminDisputePreview />} />}
         <Route path="/" element={<MarketPage />} />
@@ -71,6 +74,8 @@ export default function App() {
         <Route path="/tickets/:ticketId" element={USE_REAL_API ? <ApiTicketDetailPage /> : <TicketDetailPage />} />
         <Route path="/performances/:performanceId" element={<PerformanceDetailPage />} />
         <Route path="/search" element={USE_REAL_API ? <ApiSearchPage /> : <SearchPage />} />
+        {/* 챗봇은 실제 API에서만 있다. 목업에는 대화 응답을 만들 근거가 없다. */}
+        {USE_REAL_API && <Route path="/search/chat" element={<ChatSearchPage />} />}
         <Route element={<RequireAuth />}>
           <Route path="/checkout/:ticketId" element={<CheckoutRoute />} />
           <Route path="/tickets/:ticketId/offers" element={<OffersPage />} />

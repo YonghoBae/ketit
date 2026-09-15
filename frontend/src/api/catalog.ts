@@ -5,7 +5,7 @@ export type SearchFilters = {
   dateFrom?: string; dateTo?: string; time?: 'MORNING' | 'AFTERNOON' | 'EVENING'
   seatTypes?: string[]; seatGrades?: string[]; floors?: number[]; zones?: string[]
   maxFrontNumber?: number; quantity?: number; adjacentOnly?: boolean; keyword?: string
-  deliveryMethods?: string[]; sort?: 'PRICE_ASC'; cursor?: string; limit?: number
+  deliveryMethods?: string[]; genres?: string[]; sort?: 'PRICE_ASC'; cursor?: string; limit?: number
 }
 
 export type SearchChip = {
@@ -21,12 +21,21 @@ export type SearchInterpretation = {
     dateFrom: string | null; dateTo: string | null; time: SearchFilters['time'] | null
     seatTypes: string[]; seatGrades: string[]; floors: number[]; zones: string[]
     maxFrontNumber: number | null; quantity: number | null; adjacentOnly: boolean | null
-    keyword: string | null; deliveryMethods: string[]; sort: SearchFilters['sort'] | null
+    keyword: string | null; deliveryMethods: string[]; genres: string[]
+    sort: SearchFilters['sort'] | null
   }
 }
 
 export type SearchIssue = { expression?: string; filter?: string; value?: string; reason: string }
 export type SearchClearedSelection = { filter: string; value: unknown; reason: 'OPTION_DISAPPEARED' }
+
+/** 좁히기 제안 하나. 값이 두 종류 이상인 항목만 온다(SRCH-BOT-021). */
+export type SearchRefinement = {
+  filter: SearchChip['filter']
+  value: string | number | boolean | string[] | number[]
+  label: string
+  count: number
+}
 
 export type SearchChatResponse = {
   interpretation: SearchInterpretation
@@ -34,6 +43,9 @@ export type SearchChatResponse = {
   unresolvedValues: SearchIssue[]
   fallback: { reason: string; notice: string } | null
   search: Page<ListingSummary> & { clearedSelections: SearchClearedSelection[] }
+  /** 조건에 맞는 전체 건수. `search.items`는 요청한 개수만큼만 담긴다(SRCH-BOT-020). */
+  totalCount: number
+  refinements: SearchRefinement[]
 }
 
 export type PerformanceSyncFailureReason = 'REQUIRED_FIELD_MISSING' | 'MALFORMED_RESPONSE' | 'KOPIS_CALL_FAILED' | 'PERSIST_FAILED'
