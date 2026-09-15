@@ -1,5 +1,5 @@
 import { apiRequest, toQuery, type Page } from './client'
-import type { ListingSummary, PerformanceDetail, PerformanceSession, PerformanceSummary } from './types'
+import type { ListingSummary, PerformanceDetail, PerformanceListItem, PerformanceSession } from './types'
 
 export type SearchFilters = {
   dateFrom?: string; dateTo?: string; time?: 'MORNING' | 'AFTERNOON' | 'EVENING'
@@ -45,8 +45,12 @@ export type PerformanceSyncRun = {
 }
 
 export const catalogApi = {
-  performances: (params: { q?: string; startsFrom?: string; startsTo?: string; cursor?: string; limit?: number } = {}) =>
-    apiRequest<Page<PerformanceSummary>>(`/api/performances${toQuery(params)}`),
+  performances: (params: { q?: string; genre?: string; startsFrom?: string; startsTo?: string; hasAvailableListings?: boolean; cursor?: string; limit?: number } = {}) =>
+    apiRequest<Page<PerformanceListItem>>(`/api/performances${toQuery(params)}`),
+  // PERF-BROWSE-002. 공연은 검색 필터가 아니라 진입점이라 경로에 들어간다 — /api/search/listings에
+  // performanceId를 붙이는 경로는 없다(SRCH-FLT-001의 필터 집합은 닫혀 있다).
+  performanceListings: (id: number, params: { sessionId?: number; cursor?: string; limit?: number } = {}, signal?: AbortSignal) =>
+    apiRequest<Page<ListingSummary>>(`/api/performances/${id}/listings${toQuery(params)}`, { signal }),
   performance: (id: number, signal?: AbortSignal) => apiRequest<PerformanceDetail>(`/api/performances/${id}`, { signal }),
   seatGrades: (id: number) => apiRequest<{ performanceId: number; seatGradeParsed: boolean; faceValueInputRequired: boolean; grades: { name: string; faceValue: number }[] }>(`/api/performances/${id}/seat-grades`),
   sessions: (id: number, cursor?: string) => apiRequest<Page<PerformanceSession>>(`/api/performances/${id}/sessions${toQuery({ upcomingOnly: true, limit: 100, cursor })}`),

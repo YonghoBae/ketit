@@ -26,6 +26,22 @@ public final class SearchResponse {
             List<ClearedSelection> clearedSelections) {
     }
 
+    /**
+     * PERF-BROWSE-002: 공연별 매물 목록의 봉투. {@link Page}와 달리 {@code clearedSelections}가
+     * 없다 — 자동 해제할 필터 선택이 애초에 없다(SRCH-OPT-005는 필터 옵션 경로의 규칙이다).
+     */
+    public record ListingPage(List<Listing> items, String nextCursor, boolean hasNext) {
+    }
+
+    /**
+     * PERF-BROWSE-001: 공연 카드가 싣는 매물 집계. 더치 현재가는 조회 시각의 함수라
+     * (SRCH-FLT-003) 금액이 아닌 건수만 담는다. {@code lowestNormalPrice}는 NORMAL 매물이
+     * 없으면 null이며 0이나 정가로 대체하지 않는다.
+     */
+    public record ListingRollup(long availableCount, Integer lowestNormalPrice, long dutchCount) {
+        public static final ListingRollup EMPTY = new ListingRollup(0, null, 0);
+    }
+
     public record Option(Object value, String label, long count) {
     }
 

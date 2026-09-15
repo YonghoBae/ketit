@@ -8,6 +8,7 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -26,6 +27,13 @@ public class SearchRepository {
 
     record Hit(SearchResponse.Listing listing, BigDecimal reviewScore) {
     }
+
+    /**
+     * SRCH-FLT-006: 구매 가능 매물의 술어. 검색·옵션 집계·공연별 매물 목록·공연 카드 집계가
+     * 모두 이 상수를 쓴다. 문자열을 옮겨 적으면 한쪽만 고쳐져 공연 카드의 건수와 실제 목록이
+     * 어긋난다(PERF-BROWSE-001).
+     */
+    static final String AVAILABLE = "l.status = 'AVAILABLE' AND l.deleted_at IS NULL";
 
     private static final String FROM = """
              FROM listing l
@@ -56,7 +64,25 @@ public class SearchRepository {
     }
 
     List<Hit> search(SearchFilters filters, SearchCursorCodec.Cursor cursor, int limit, Instant now) {
-        Conditions c = conditions(filters, null, now);
+        return page(conditions(filters, null, now), cursor, limit, now);
+    }
+
+    /**
+     * PERF-BROWSE-002: 공연 한 건의 매물 목록. 열 필터는 걸지 않고 공연(과 선택적으로 회차)만
+     * 범위로 삼되, 선별과 정렬은 {@link #search}와 같은 SQL을 탄다.
+     */
+    List<Hit> browse(long performanceId, Long sessionId, SearchCursorCodec.Cursor cursor, int limit, Instant now) {
+        List<String> predicates = new ArrayList<>(List.of(AVAILABLE, "s.performance_id = :performanceId"));
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("performanceId", performanceId);
+        if (sessionId != null) {
+            predicates.add("l.session_id = :sessionId");
+            params.put("sessionId", sessionId);
+        }
+        return page(new Conditions(" WHERE " + String.join(" AND ", predicates), params), cursor, limit, now);
+    }
+
+    private List<Hit> page(Conditions c, SearchCursorCodec.Cursor cursor, int limit, Instant now) {
         String sql = """
                 SELECT result.* FROM (
                 SELECT l.id, l.type, p.id AS performance_id, p.title, p.genre, l.session_id, s.starts_at,
@@ -80,6 +106,35 @@ public class SearchRepository {
         sql += " ORDER BY unit_price ASC, review_score DESC, id ASC LIMIT :pageSize";
         c.params().put("pageSize", limit + 1);
         return jdbc.sql(sql).params(c.params()).query((rs, rowNum) -> new Hit(listing(rs), rs.getBigDecimal("review_score"))).list();
+    }
+
+    /**
+     * PERF-BROWSE-001: 공연 id 묶음의 매물 집계. 매물이 한 건도 없는 공연은 결과에 키가 없다 —
+     * 호출자가 0건으로 읽는다.
+     */
+    Map<Long, SearchResponse.ListingRollup> rollupByPerformance(Collection<Long> performanceIds) {
+        if (performanceIds.isEmpty()) {
+            return Map.of();
+        }
+        String sql = """
+                SELECT s.performance_id AS performance_id,
+                  COUNT(*) AS available_count,
+                  MIN(CASE WHEN l.type = 'NORMAL' THEN l.price END) AS lowest_normal_price,
+                  SUM(CASE WHEN l.type = 'DUTCH' THEN 1 ELSE 0 END) AS dutch_count
+                FROM listing l
+                JOIN performance_session s ON s.id = l.session_id
+                WHERE s.performance_id IN (:performanceIds) AND
+                """ + AVAILABLE + " GROUP BY s.performance_id";
+        Map<Long, SearchResponse.ListingRollup> result = new LinkedHashMap<>();
+        for (Map.Entry<Long, SearchResponse.ListingRollup> row : jdbc.sql(sql).param("performanceIds", performanceIds)
+                .query((rs, rowNum) -> Map.entry(rs.getLong("performance_id"),
+                        new SearchResponse.ListingRollup(rs.getLong("available_count"),
+                                rs.getObject("lowest_normal_price", Integer.class),
+                                rs.getLong("dutch_count"))))
+                .list()) {
+            result.put(row.getKey(), row.getValue());
+        }
+        return result;
     }
 
     Map<Facet, List<Bucket>> aggregate(SearchFilters filters, Instant now) {
@@ -121,7 +176,7 @@ public class SearchRepository {
     }
 
     private Conditions conditions(SearchFilters f, Facet excluded, Instant now) {
-        List<String> predicates = new ArrayList<>(List.of("l.status = 'AVAILABLE'", "l.deleted_at IS NULL"));
+        List<String> predicates = new ArrayList<>(List.of(AVAILABLE));
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("kstOffset", Kst.ZONE.getRules().getOffset(now).getTotalSeconds());
         if (excluded != Facet.DATETIME) {

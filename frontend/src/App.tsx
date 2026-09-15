@@ -24,7 +24,7 @@ import MyListingsPage from './pages/MyListingsPage'
 import { USE_REAL_API } from './config/runtime'
 import TicketDetailPage from './pages/TicketDetailPage'
 import ApiTicketDetailPage from './pages/ApiTicketDetailPage'
-import PerformanceDetailPage from './pages/PerformanceDetailPage'
+import PerformanceDetailRoute from './pages/PerformanceDetailRoute'
 import PerformanceSyncRunsPage from './pages/PerformanceSyncRunsPage'
 import TradePage from './pages/TradePage'
 import AuthPage from './pages/AuthPage'
@@ -69,7 +69,7 @@ export default function App() {
         <Route path="/users/:userId" element={<PublicProfilePage />} />
 
         <Route path="/tickets/:ticketId" element={USE_REAL_API ? <ApiTicketDetailPage /> : <TicketDetailPage />} />
-        <Route path="/performances/:performanceId" element={<PerformanceDetailPage />} />
+        <Route path="/performances/:performanceId" element={<PerformanceDetailRoute />} />
         <Route path="/search" element={USE_REAL_API ? <ApiSearchPage /> : <SearchPage />} />
         <Route element={<RequireAuth />}>
           <Route path="/checkout/:ticketId" element={<CheckoutRoute />} />

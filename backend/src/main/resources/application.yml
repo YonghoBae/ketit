@@ -159,7 +159,13 @@ getit:
     # 2026-09-02~09-08 실측 765건의 최악 호출 수(1,538회)를 넘도록 잡는다.
     daily-call-budget: ${KOPIS_DAILY_CALL_BUDGET:2000}
     page-size: 100
-    lookahead-days: 6
+    # 실측(2026-09-14) KOPIS 미래 공연 전체가 2,650건이고 eddate를 2년으로 잡든
+    # 5년으로 잡든 같은 수다. 창 크기를 고르는 문제가 아니라 "미래 전부"를 뜻한다.
+    lookahead-days: 3650
+    # 갱신 패스: 오늘부터 30일 안에 시작하는 공연을 한 실행에 최대 200건 다시 읽는다.
+    # 200건은 최악 400호출로 발견 패스가 쓰고 남는 예산 안에 들어간다.
+    refresh-limit: 200
+    refresh-horizon-days: 30
     min-request-interval: ${KOPIS_MIN_REQUEST_INTERVAL:PT0.125S}
     cron: ${KOPIS_SYNC_CRON:0 0 4 * * MON}
 

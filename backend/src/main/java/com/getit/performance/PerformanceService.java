@@ -12,8 +12,12 @@ import com.getit.performance.dto.SeatGradeResponse;
 import com.getit.performance.dto.SessionResponse;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
+import com.getit.search.SearchResponse;
+import com.getit.search.SearchResponse.ListingRollup;
+import com.getit.search.SearchService;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,14 +37,17 @@ public class PerformanceService {
     private final PerformanceRepository performanceRepository;
     private final PerformanceSessionRepository performanceSessionRepository;
     private final PerformanceCursorCodec cursorCodec;
+    private final SearchService searchService;
 
     public PerformanceService(
             PerformanceRepository performanceRepository,
             PerformanceSessionRepository performanceSessionRepository,
-            PerformanceCursorCodec cursorCodec) {
+            PerformanceCursorCodec cursorCodec,
+            SearchService searchService) {
         this.performanceRepository = performanceRepository;
         this.performanceSessionRepository = performanceSessionRepository;
         this.cursorCodec = cursorCodec;
+        this.searchService = searchService;
     }
 
     /** 카탈로그에 적재된 공연 목록. 공연 기간과 요청 기간이 겹치는 항목을 반환한다. */
@@ -50,10 +57,12 @@ public class PerformanceService {
             String genre,
             String startsFromRaw,
             String startsToRaw,
+            String rawHasAvailableListings,
             String rawCursor,
             String rawLimit) {
         int limit = parseLimit(rawLimit);
         SearchCondition condition = parseSearchCondition(q, genre, startsFromRaw, startsToRaw);
+        boolean hasAvailableListings = parseBoolean("hasAvailableListings", rawHasAvailableListings);
         PerformanceCursor cursor = cursorCodec.decodePerformance(rawCursor);
 
         List<Performance> fetched = performanceRepository.search(
@@ -61,6 +70,7 @@ public class PerformanceService {
                 condition.genre(),
                 condition.startsFrom(),
                 condition.startsTo(),
+                hasAvailableListings,
                 cursor == null ? null : cursor.startsOn(),
                 cursor == null ? null : cursor.id(),
                 PageRequest.of(0, limit + 1));
@@ -71,10 +81,61 @@ public class PerformanceService {
                 ? cursorCodec.encode(new PerformanceCursor(
                         items.getLast().getStartsOn(), items.getLast().getId()))
                 : null;
+        // 집계는 이 페이지에 실제로 실릴 공연에 대해서만 한 번 조회한다(PERF-BROWSE-001).
+        Map<Long, ListingRollup> rollups = searchService.rollupByPerformance(
+                items.stream().map(Performance::getId).toList());
         return new CursorPage<>(
-                items.stream().map(PerformanceSummaryResponse::from).toList(),
+                items.stream()
+                        .map(performance -> PerformanceSummaryResponse.of(
+                                performance, rollups.getOrDefault(performance.getId(), ListingRollup.EMPTY)))
+                        .toList(),
                 nextCursor,
                 hasNext);
+    }
+
+    /**
+     * PERF-BROWSE-002: 그 공연의 회차에 걸린 구매 가능 매물 목록.
+     *
+     * <p>선별·정렬은 매물 검색과 같은 술어이므로 {@link SearchService}에 위임한다. 이 메서드가
+     * 하는 일은 공연 존재 확인과 {@code sessionId} 소속 검증뿐이다.
+     *
+     * @throws com.getit.common.error.ApiException 없는 공연이면 404, 다른 공연의 회차를 지목하면 422
+     */
+    @Transactional(readOnly = true)
+    public SearchResponse.ListingPage getListings(
+            Long performanceId, String rawSessionId, String rawCursor, String rawLimit) {
+        int limit = parseLimit(rawLimit);
+        requirePerformance(performanceId);
+        Long sessionId = parseSessionId(performanceId, rawSessionId);
+        return searchService.browseByPerformance(performanceId, sessionId, rawCursor, limit);
+    }
+
+    /**
+     * 다른 공연의 회차를 지목하면 404가 아니라 422다 — 경로가 가리킨 리소스(공연)는 존재하고
+     * 잘못된 것은 스키마에 있는 필드의 값이다(escrow-order-requirements.md §1.2).
+     */
+    private Long parseSessionId(Long performanceId, String raw) {
+        if (raw == null) {
+            return null;
+        }
+        long sessionId;
+        try {
+            sessionId = Long.parseLong(raw);
+        } catch (NumberFormatException e) {
+            throw invalidSessionId();
+        }
+        boolean belongs = performanceSessionRepository.findById(sessionId)
+                .filter(session -> session.getPerformanceId().equals(performanceId))
+                .isPresent();
+        if (!belongs) {
+            throw invalidSessionId();
+        }
+        return sessionId;
+    }
+
+    private ApiException invalidSessionId() {
+        return ApiException.validation(List.of(new FieldErrorItem(
+                "sessionId", "NOT_IN_PERFORMANCE", "이 공연의 회차가 아닙니다.")));
     }
 
     /**
@@ -104,7 +165,7 @@ public class PerformanceService {
             String rawCursor,
             String rawLimit) {
         int limit = parseLimit(rawLimit);
-        boolean upcomingOnly = parseUpcomingOnly(rawUpcomingOnly);
+        boolean upcomingOnly = parseBoolean("upcomingOnly", rawUpcomingOnly);
         SessionCursor cursor = cursorCodec.decodeSession(rawCursor);
         requirePerformance(performanceId);
 
@@ -186,7 +247,7 @@ public class PerformanceService {
                 "limit", "RANGE", "조회 개수는 1 이상 100 이하로 입력해 주세요.")));
     }
 
-    private boolean parseUpcomingOnly(String raw) {
+    private boolean parseBoolean(String field, String raw) {
         if (raw == null) {
             return false;
         }
@@ -197,7 +258,7 @@ public class PerformanceService {
             return false;
         }
         throw ApiException.validation(List.of(new FieldErrorItem(
-                "upcomingOnly", "INVALID_BOOLEAN", "true 또는 false를 입력해 주세요.")));
+                field, "INVALID_BOOLEAN", "true 또는 false를 입력해 주세요.")));
     }
 
     private record SearchCondition(
