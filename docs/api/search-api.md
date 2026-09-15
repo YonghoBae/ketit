@@ -426,7 +426,7 @@ GET /api/search/filter-options?dateFrom=2026-09-12&dateTo=2026-09-13&time=EVENIN
 | 단계 | 하는 일 | 요구사항 |
 |---|---|---|
 | 1 | 입력 길이·형식 검증. 통과하지 못하면 모델을 호출하지 않고 422로 거부한다 | SRCH-BOT-003 |
-| 2 | 시스템 프롬프트에 현재 시각(`Asia/Seoul`, ISO-8601 `+09:00`)과 §5.3의 슬롯 스키마를 넣어 OpenAI `gpt-5.6-luna`를 Structured Outputs 모드로 **한 번** 호출한다. 제한시간 3초, 재시도 없음 | SRCH-BOT-002, SRCH-BOT-010, SRCH-BOT-017 |
+| 2 | 시스템 프롬프트에 현재 시각(`Asia/Seoul`, ISO-8601 `+09:00`)과 §5.3의 슬롯 스키마를 넣어 모델을 Structured Outputs 모드로 **한 번** 호출한다. 엔드포인트와 모델은 설정값이며 기본값은 SSAFY GMS 프록시와 `gpt-5.4-mini`다(`backend/.env.example`). 제한시간 6초, 재시도 없음 | SRCH-BOT-002, SRCH-BOT-010, SRCH-BOT-017 |
 | 3 | 서버가 허용 필드·타입·enum만 통과시킨다. 위반이 하나라도 있으면 스키마 위반으로 §5.6의 대체 경로로 넘어간다 | SRCH-BOT-006 |
 | 4 | 서버가 문자열 값을 DB의 공연·회차·등급·거래방식·장르와 대조한다. 존재하지 않는 값은 조건에서 빼고 `unresolvedValues`로 알린다. 조건 전체를 실패시키지 않는다 | SRCH-BOT-007 |
 | 5 | 검증된 조건으로 §3과 같은 검색 서비스를 호출한다. 챗봇 전용 쿼리 경로를 만들지 않으므로 §2·§4의 규칙이 그대로 적용된다 | SRCH-BOT-008 |
@@ -513,9 +513,9 @@ Structured Outputs로 강제하는 스키마는 아래 열여섯 키로 **고정
 | 검색이 아닌 요청(자동구매 등록·구매·상담·SQL 생성) | 조건 변환을 수행하지 않고 `unsupportedExpressions`에 담는다. 어떤 상태도 바꾸지 않는다 | SRCH-BOT-001 |
 | DB에 없는 공연명·회차·등급·거래방식·장르 | 그 조건만 빼고 `unresolvedValues`에 담는다. 공연명은 `performance.title` 부분 일치, 회차는 `dateFrom`·`dateTo`·`time`에 맞는 `performance_session` 존재 여부(시간대만 안 맞으면 `time`만, 날짜부터 없으면 날짜 범위와 시간대 전부), 등급·거래방식·장르는 유통 중인 매물이 실제로 가진 값과 대조한다. 미지원 표현과 원인이 다르므로 별도 목록으로 구분한다 | SRCH-BOT-007 |
 
-**대체 경로 — 3초 타임아웃 폴백(`SRCH-BOT-017`, `SRCH-BOT-018`).** 아래 세 경우에 발동한다.
+**대체 경로 — 타임아웃 폴백(`SRCH-BOT-017`, `SRCH-BOT-018`).** 아래 세 경우에 발동한다.
 
-- 모델 호출이 3초 안에 응답하지 않음(3초에 호출을 끊고 **재호출하지 않는다**)
+- 모델 호출이 6초 안에 응답하지 않음(6초에 호출을 끊고 **재호출하지 않는다**)
 - OpenAI API 오류
 - Structured Outputs 스키마 위반(허용 필드·타입·enum 위반 포함)
 
@@ -567,7 +567,12 @@ Structured Outputs로 강제하는 스키마는 아래 열여섯 키로 **고정
     "nextCursor": null,
     "hasNext": false,
     "clearedSelections": []
-  }
+  },
+  "totalCount": 312,
+  "refinements": [
+    { "filter": "dateFrom", "value": "2026-09-20", "label": "9월 20일", "count": 87 },
+    { "filter": "seatGrades", "value": "R", "label": "R석", "count": 198 }
+  ]
 }
 ```
 
@@ -581,6 +586,15 @@ Structured Outputs로 강제하는 스키마는 아래 열여섯 키로 **고정
 | `unsupportedExpressions[].reason` | `NO_CRITERION`(기준 없는 표현) \| `PRICE_CEILING`(가격 상한) \| `OUT_OF_SCOPE`(검색이 아닌 요청). 모델은 표현만 돌려주고 사유는 서버가 표현 문자열로 가른다 — 금액이 있으면 가격 상한, 자동구매·등록·결제·상담·삭제 같은 요청이면 검색 밖, 나머지는 기준 없음. 스키마에 사유 키를 더하면 §5.3의 열여섯 키 고정이 깨진다 |
 | `unresolvedValues[].reason` | `NOT_FOUND` 하나. DB 대조에서 값을 찾지 못해 그 조건만 제외했다는 뜻이며 미지원 표현과 구분한다. `filter`는 `keyword`(공연명으로 지목된 값)·`dateFrom`·`dateTo`·`time`·`seatGrades`·`deliveryMethods`·`genres` 중 하나다 |
 | `fallback` | 정상 해석이면 `null` |
+| `totalCount` | 조건에 맞는 **전체** 건수(`SRCH-BOT-020`). `search.items`는 요청한 개수만큼만 담기므로, 이 값이 없으면 클라이언트가 "이게 전부인가"를 알 수 없다 |
+| `refinements[]` | 좁히기 제안(`SRCH-BOT-021`). **값이 두 종류 이상인 항목만** 담는다 — 한 종류면 눌러도 줄지 않아 제안이 아니라 방해다. 항목마다 건수가 가장 큰 값 하나를 낸다. `filter`는 칩과 같은 어휘이므로 클라이언트는 고른 값을 칩에 더해 재검색하면 된다 |
+| `refinements[].count` | 그 값을 더했을 때의 건수. 사용자가 누르기 전에 결과를 예상할 수 있어야 한다 |
+
+**제안은 관문이 아니다.** 사용자가 아무것도 고르지 않아도 `search`에 결과가 이미 들어 있다. 되묻고 나서 결과를 주는 흐름을 만들지 않는다(`SRCH-BOT-021`).
+
+**무엇을 볼지가 실재하지 않으면 결과를 내지 않는다(`SRCH-BOT-007`).** `unresolvedValues`에 `genres`나 `keyword`가 있으면 `search.items`는 비고 `totalCount`는 `0`이며, `refinements[]`에는 그 조건을 뺀 집계에서 나온 **장르 대안**이 건수와 함께 담긴다(다른 축은 담지 않는다). 등급·층·수량처럼 어떻게 볼지에 해당하는 값이 없을 때는 그 조건만 빼고 결과를 반환한다 — 두 경우를 구분하는 이유는 요구사항 본문에 있다.
+
+**조건이 결과를 없애는 경우는 여기서 다루지 않는다.** §3의 검색이 값 없는 선택을 스스로 제거하고 `search.clearedSelections`로 알리므로, 챗봇 경로에도 그 동작이 그대로 적용된다. 별도의 완화 필드를 두지 않는다.
 
 `200 OK` — 대체 경로(타임아웃·API 오류·스키마 위반)
 
@@ -626,7 +640,7 @@ Structured Outputs로 강제하는 스키마는 아래 열여섯 키로 **고정
 
 상태·`version` 선행조건: 없음.
 
-부수효과: DB 쓰기 없음. 알림 없음. 외부 호출은 OpenAI `gpt-5.6-luna` **1회**뿐이며 재시도가 없다. 요청 원문과 모델 응답은 처리 동안 메모리에만 두고 응답 후 버린다(`SRCH-BOT-016`).
+부수효과: DB 쓰기 없음. 알림 없음. 외부 호출은 설정된 모델 **1회**뿐이며 재시도가 없다. 요청 원문과 모델 응답은 처리 동안 메모리에만 두고 응답 후 버린다(`SRCH-BOT-016`).
 
 오류
 
@@ -664,7 +678,7 @@ Structured Outputs로 강제하는 스키마는 아래 열여섯 키로 **고정
 | SRCH-FLT-009 | `GET /api/search/listings` | §2.1 #8 — `performance.title`과 `listing.description` 대조, 나머지와 AND |
 | SRCH-FLT-010 | `GET /api/search/listings`, `GET /api/search/filter-options` | §2.1 #10, §4.2 `options.genres` — `performance.genre` 완전 일치, NULL은 어떤 선택에도 미포함 |
 | SRCH-BOT-001 | `POST /api/search/chat` | §5.2, §5.6 — 조건 변환만 수행. 등록·구매·상담·SQL 요청은 `OUT_OF_SCOPE` |
-| SRCH-BOT-002 | `POST /api/search/chat` | §5.2 2단계 — OpenAI `gpt-5.6-luna` Structured Outputs, 공급자 분기 없음 |
+| SRCH-BOT-002 | `POST /api/search/chat` | §5.2 2단계 — 설정된 OpenAI 규격 엔드포인트의 Structured Outputs, 공급자 분기 없음 |
 | SRCH-BOT-003 | `POST /api/search/chat` | §5.1, §5.2 1단계 — 1–200자 검증, 위반 시 모델 미호출 `422 CHAT_QUERY_INVALID` |
 | SRCH-BOT-004 | `POST /api/search/chat` | §5.2 — 모델에 DB 접근 수단을 주지 않고 식별자 필드는 스키마 위반 |
 | SRCH-BOT-005 | `POST /api/search/chat` | §5.3 — 고정 열여섯 키 |
@@ -679,7 +693,7 @@ Structured Outputs로 강제하는 스키마는 아래 열여섯 키로 **고정
 | SRCH-BOT-014 | `POST /api/search/chat` | §5.6 — 가격 상한은 `PRICE_CEILING`, 필터 미추가, 낮은가격순 결과 |
 | SRCH-BOT-015 | `POST /api/search/chat` | §5.4 — 공연명 없으면 전체 매물 검색, 되묻지 않음 |
 | SRCH-BOT-016 | `POST /api/search/chat` | §1, §5.7 부수효과 — 원문·이력 미저장 |
-| SRCH-BOT-017 | `POST /api/search/chat` | §5.2 2단계, §5.6 — 3초 제한, 재시도 없음 |
+| SRCH-BOT-017 | `POST /api/search/chat` | §5.2 2단계, §5.6 — 6초 제한, 재시도 없음 |
 | SRCH-BOT-018 | `POST /api/search/chat` | §5.6, §5.7 — 원문 전체를 검색어로 조회하고 `fallback.notice` 표시, HTTP 200 |
 | SRCH-BOT-019 | `POST /api/search/chat` | §5.2 — 파라미터 바인딩만, SQL·명령 해석 없음 |
 

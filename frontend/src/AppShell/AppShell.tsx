@@ -15,6 +15,11 @@ export type Chrome = {
   bottomNav: boolean
   /** 모바일에서 `main`이 비워둘 하단 여백 (고정 하단 요소 높이만큼). */
   padBottom: string
+  /**
+   * 마케팅 푸터를 숨긴다. 대화 화면처럼 본문이 계속 이어지는 곳에서는 대화 중간에
+   * 브랜드 문구가 끼어들어 흐름이 끊긴다.
+   */
+  hideFooter?: boolean
 }
 
 const defaultChrome: Chrome = { bottomNav: true, padBottom: 'pb-24' }
@@ -73,7 +78,12 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
   {
     // 원본 search (4016): 백바 + 하단 탭.
     path: '/search',
-    chrome: { backBar: { title: '검색 · AI 필터' }, bottomNav: true, padBottom: 'pb-24' },
+    chrome: { backBar: { title: '티켓 검색' }, bottomNav: true, padBottom: 'pb-24' },
+  },
+  {
+    // 검색과 별개 화면이다. 검색은 조건을 직접 고르고, 챗봇은 문장으로 묻는다.
+    path: '/search/chat',
+    chrome: { backBar: { title: '티켓 챗봇' }, bottomNav: true, padBottom: 'pb-36', hideFooter: true },
   },
   {
     // 원본 agent-chat-new (4308)
@@ -268,7 +278,7 @@ export default function AppShell() {
           <Outlet />
         </BackBarTitleContext.Provider>
       </main>
-      <div className={chrome.bottomNav ? 'pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0' : 'pb-28 md:pb-0'}><Footer /></div>
+      {!chrome.hideFooter && <div className={chrome.bottomNav ? 'pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0' : 'pb-28 md:pb-0'}><Footer /></div>}
       {chrome.bottomNav && <MobileBottomNav />}
     </div>
   )

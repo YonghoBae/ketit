@@ -35,7 +35,7 @@ describe('SearchPage', () => {
   it('renders the dedicated search screen with the 8/25 회차 result', () => {
     renderAt(HOT)
     expect(
-      screen.getByRole('heading', { level: 1, name: '검색 · AI 필터' }),
+      screen.getByRole('heading', { level: 1, name: '티켓 검색' }),
     ).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '검색 결과 1건' })).toBeInTheDocument()
     expect(screen.getByText('홍광호 · 선민 · 윤공주')).toBeInTheDocument()

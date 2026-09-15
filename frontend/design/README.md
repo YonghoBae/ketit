@@ -15,12 +15,12 @@
 - `features/common/TextField`: label, hint, error를 입력과 연결한다. 표준 input 속성을 그대로 전달한다.
 - `features/common/Modal`: open/onClose/title/children. 네이티브 dialog로 배경 상호작용 차단·Escape·포커스 복귀를 제공한다. 제출 성공 여부는 호출자가 판단하고 open을 변경한다.
 - 기존 `features/common/AsyncState`의 LoadingState/ErrorState/FieldErrors와 `features/my/ui`의 EmptyNote/Badge를 계속 사용한다. 오류 상태를 중복 정의하지 않는다.
-- 기존 `market/SearchField`, `CategoryTabs`, `TicketTear`를 계속 사용한다.
+- 기존 `market/SearchField`, `TicketTear`를 계속 사용한다. `CategoryTabs`는 마켓 홈과 목업 검색에만 남아 있다 — 실제 API 검색은 서버가 준 장르를 쓴다.
 
 ## 화면 규칙
 
 - 화면별 헤더/하단 메뉴는 AppShell의 chromeByRoute에서만 결정한다.
-- 모바일 메뉴는 티켓·라스트콜·판매·자동구매·마이. 검색·채팅·알림은 헤더와 공통 푸터에서 접근한다.
+- 모바일 메뉴는 티켓·라스트콜·챗봇·자동구매·마이. 진입점 전체는 `frontend/CLAUDE.md`의 화면 위계 표가 정본이다.
 - 색상과 반경은 index.css의 Tailwind 토큰을 사용한다. 보조 텍스트는 가독성을 위해 원본보다 어둡게 조정했다.
 - 기본 화면은 첨부본의 밝은 테마다. 다크 테마나 별도 모션은 이 작업에 추가하지 않는다.
 - 360/393px, 데스크톱에서 스크롤·고정 메뉴·모달 포커스 트랩은 실제 브라우저 검토 대상이다. jsdom 검증은 레이아웃이나 네이티브 포커스 트랩 검증을 대체하지 않는다.
