@@ -8,6 +8,21 @@ export type SearchFilters = {
   deliveryMethods?: string[]; genres?: string[]; sort?: 'PRICE_ASC'; cursor?: string; limit?: number
 }
 
+/** 인기 목록. `windowHours`를 서버가 주므로 화면이 창 길이를 숫자로 박지 않는다. */
+export type PopularPerformances = {
+  items: {
+    performanceId: number
+    title: string
+    genre: string | null
+    venueName: string
+    posterUrl: string | null
+    viewCount: number
+    listingCount: number
+    lowestUnitPrice: number
+  }[]
+  windowHours: number
+}
+
 export type SearchChip = {
   filter: keyof Omit<SearchFilters, 'cursor' | 'limit'>
   value: string | number | boolean | string[] | number[]
@@ -66,6 +81,12 @@ export const catalogApi = {
   performance: (id: number, signal?: AbortSignal) => apiRequest<PerformanceDetail>(`/api/performances/${id}`, { signal }),
   seatGrades: (id: number) => apiRequest<{ performanceId: number; seatGradeParsed: boolean; faceValueInputRequired: boolean; grades: { name: string; faceValue: number }[] }>(`/api/performances/${id}/seat-grades`),
   sessions: (id: number, cursor?: string) => apiRequest<Page<PerformanceSession>>(`/api/performances/${id}/sessions${toQuery({ upcomingOnly: true, limit: 100, cursor })}`),
+  /** 최근 24시간 조회가 많은 공연(`PERF-VIEW-002`). 공개 읽기다. */
+  popularPerformances: (limit = 5, signal?: AbortSignal) =>
+    apiRequest<PopularPerformances>(`/api/performances/popular${toQuery({ limit })}`, { signal }),
+  /** 공연 상세를 열었다는 기록(`PERF-VIEW-001`). 같은 회원·공연은 서버가 한 시간에 한 번만 센다. */
+  recordPerformanceView: (token: string, id: number) =>
+    apiRequest<void>(`/api/performances/${id}/views`, { method: 'POST', token }),
   search: (filters: SearchFilters = {}, signal?: AbortSignal) => apiRequest<Page<ListingSummary> & { clearedSelections: SearchClearedSelection[] }>(`/api/search/listings${toQuery(filters)}`, { signal }),
   filterOptions: (filters: Omit<SearchFilters, 'sort' | 'cursor' | 'limit'> = {}) =>
     apiRequest<Record<string, unknown>>(`/api/search/filter-options${toQuery(filters)}`),

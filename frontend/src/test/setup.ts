@@ -23,3 +23,37 @@ for (const method of ['showModal', 'close'] as const) {
 // 단정문이 개발 서버·빌드와 함께 돌 때 그 1초를 넘겨 무작위로 실패했다. 조건 자체는
 // 옳으므로 여유만 늘린다 — 조건이 틀린 경우는 이 값이 아니라 그 테스트를 고친다.
 configure({ asyncUtilTimeout: 5000 })
+
+// jsdom에는 관측자 API가 없다. Embla Carousel이 폭 변화(ResizeObserver)와 보이는 슬라이드
+// 판정(IntersectionObserver)에 쓰는데, 없으면 예외가 나고 **캐러셀이 있는 화면 전체가 빈 채로
+// 렌더된다** — 에러 경계가 없어 조용히 사라지므로 단언이 "요소를 찾지 못했다"로만 실패한다.
+// 여기서는 관측만 흉내 내고 실제 넘기기·화살표 동작은 브라우저에서 확인한다.
+class ObserverStub {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+  takeRecords() { return [] }
+}
+for (const name of ['ResizeObserver', 'IntersectionObserver'] as const) {
+  if (!(name in globalThis)) {
+    Object.defineProperty(globalThis, name, { configurable: true, value: ObserverStub })
+  }
+}
+
+// jsdom에는 matchMedia가 없다. Embla Carousel이 브레이크포인트별 옵션을 이것으로 가른다.
+// 항상 "맞지 않음"으로 답해 기본 옵션만 쓰이게 한다 — 반응형 동작은 브라우저에서 확인한다.
+if (!globalThis.matchMedia) {
+  Object.defineProperty(globalThis, 'matchMedia', {
+    configurable: true,
+    value: (query: string) => ({
+      media: query,
+      matches: false,
+      onchange: null,
+      addEventListener() {},
+      removeEventListener() {},
+      addListener() {},
+      removeListener() {},
+      dispatchEvent: () => false,
+    }),
+  })
+}

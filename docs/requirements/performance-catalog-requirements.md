@@ -69,6 +69,9 @@
 | PERF-SESSION-007 | A submitted session start must be strictly in the future at the moment the registration request is processed, otherwise the listing registration is rejected with 422. |
 | PERF-BROWSE-001 | The performance list can be restricted to performances holding at least one purchasable listing, and each returned performance carries its purchasable listing count, its lowest NORMAL listing price, and its DUTCH listing count. |
 | PERF-BROWSE-002 | A performance exposes the listings that point at its own sessions, selected and ordered by the same predicate as listing search. |
+| PERF-VIEW-001 | A performance detail view by a signed-in buyer is recorded once per member, per performance, per hour. |
+| PERF-VIEW-002 | The popular list ranks performances by view count over the last 24 hours and returns only performances that currently have at least one AVAILABLE listing. |
+| PERF-VIEW-003 | View records carry no visitor identity beyond the member id and are never used outside the popular ranking. |
 | PERF-VERIFY-001 | Before implementation the KOPIS response field names are confirmed with an issued API key, and a mismatch changes only the field mapping, never the ingestion boundary. |
 | PERF-VERIFY-002 | `seatscale` is stored as venue capacity reference only and is never used as a basis for any seat-selection, availability, or adjacency feature. |
 
@@ -177,6 +180,18 @@ KOPIS의 `dtguidance`는 `"화~금(19:30), 토(15:00,19:00)"` 형태의 안내 �
 
 ## 8. 구현 전 검증 요구사항
 
+### 3.5 조회 기록과 인기 목록
+
+- **PERF-VIEW-001** 로그인한 구매자가 공연 상세를 열면 조회를 기록하고, 같은 회원·같은 공연은 한 시간에 한 번만 센다.
+  - 새로고침으로 순위를 올릴 수 있으면 순위가 뜻을 잃는다. 한 시간 창은 같은 사람이 같은 공연을 다시 보는 것이 자연스러운 간격이면서 조작 비용은 충분히 높은 값으로 잡았다.
+  - **비로그인 조회는 기록하지 않는다.** 익명 방문자를 세려면 IP나 세션 식별자를 저장해야 하고, 그 순간 개인정보 판단과 봇 판별이 따라온다. 지금 규모에서 얻는 정확도보다 비용이 크다. 그래서 이 지표는 "로그인 회원이 많이 본 공연"이며, 화면 문구도 그 이상을 약속하지 않는다.
+- **PERF-VIEW-002** 인기 목록은 최근 24시간 조회 수 순으로 공연을 정렬하고, **지금 거래 가능한 매물이 하나 이상 있는 공연만** 담는다.
+  - 살 수 없는 공연을 1위에 두면 목록이 쓸모없다. 매물이 없어진 공연은 조회가 많아도 빠진다.
+  - **공급량을 인기 지표로 쓰지 않는다.** 매물이 많은 것은 안 팔려서 쌓인 것일 수도 있어 관심의 근거가 되지 않는다.
+  - 시간 감쇠·전환율·급상승(z-점수) 같은 가중치는 두지 않는다. 데이터가 몇 건인 상태에서 가중치를 정하면 근거 없는 숫자가 규범이 된다. 창 하나(24시간)와 순서 하나(조회 수)로 시작하고, 쌓인 뒤에 근거를 갖고 늘린다.
+- **PERF-VIEW-003** 조회 기록은 회원 식별자 외의 방문자 정보를 갖지 않으며 인기 순위 밖에서 쓰지 않는다.
+  - 기기·IP·유입 경로를 남기지 않는다. 남기면 목적이 늘어나고, 이 기능이 필요로 하지 않는 정보다.
+
 - **PERF-VERIFY-001** 구현 착수 전에 발급받은 API 키로 KOPIS 응답 필드명(`pcseguidance`, `dtguidance`, `seatscale`)을 실제 호출로 확인하며, 이름이 다르면 필드 매핑만 고치고 적재 경계는 바꾸지 않는다.
   - 확인 요청은 `curl "http://kopis.or.kr/openApi/restful/pblprfr/PF251017?service=YOUR_KEY"`이다.
   - 필드명이 달라도 "매일 배치 적재", "회차는 판매자 입력", "정가는 문자열 파싱"이라는 세 결정은 유지한다. 이 결정들은 필드 이름이 아니라 호출 제한과 문자열 구조에서 나온 것이기 때문이다.
@@ -218,6 +233,10 @@ KOPIS의 `dtguidance`는 `"화~금(19:30), 토(15:00,19:00)"` 형태의 안내 �
 | AC-PERF-BROWSE-001 | 구매 가능 매물이 `NORMAL` 2건(공개가 40,000원·55,000원)과 `DUTCH` 1건인 공연 A, 매물이 0건인 공연 B, `DUTCH` 1건만 있는 공연 C | 공연 목록을 기본값으로 한 번, 매물 있는 공연만으로 좁혀 한 번 조회 | 기본 조회에는 A·B·C가 모두 나오고 좁힌 조회에는 A·C만 나온다. A는 매물 수 3건·최저가 40,000원·더치 1건이고, C는 매물 수 1건·더치 1건이며 최저가는 값 없음으로 반환되어 0이나 정가로 대체되지 않는다 |
 | AC-PERF-BROWSE-002 | 공연 A의 회차 2건에 걸린 `AVAILABLE` 매물 3건(계산 현재가 25,000원인 `DUTCH` 1건과 공개가 30,000원·50,000원인 `NORMAL` 2건)과 `SOLD` 매물 1건, 그리고 공연 B의 매물 2건 | 공연 A의 매물 목록을 조회하고, 이어서 공연 A의 회차 하나를 지목해 다시 조회 | 첫 조회는 공연 A의 회차를 지목한 `AVAILABLE` 매물 3건만 반환하고 `SOLD` 매물과 공연 B의 매물은 0건이며, 순서는 더치 25,000원·30,000원·50,000원으로 더치가 저장값이 아니라 조회 시각 계산값으로 맨 앞에 온다. 회차를 지목한 조회는 그 회차의 매물만 남기고 같은 선별·정렬 술어를 그대로 쓴다 |
 | AC-PERF-VERIFY-001 | 발급된 KOPIS API 키 | 구현 착수 전 실제 응답으로 필드명을 확인 | 세 필드명 확인 결과가 기록되고, 이름이 다르면 매핑만 수정하며 매일 배치·판매자 회차 입력·문자열 정가 파싱 세 결정은 불변, 등급·정가 필드 부재 시 전 공연이 파싱 실패로 적재됨 |
+| AC-PERF-VIEW-001 | 회원 A가 공연 7을 09:00에 열고 09:30에 다시 열고 10:10에 또 연다 | 서버가 조회를 기록한다 | `performance_view` 행은 2건이다(09:00·10:10). 09:30 요청은 한 시간 창 안이라 새 행을 만들지 않는다 |
+| AC-PERF-VIEW-002 | 최근 24시간 조회가 공연 7은 40건·공연 8은 90건이고 공연 8에는 거래 가능한 매물이 없다 | 구매자가 인기 목록을 조회한다 | 공연 7이 목록에 있고 공연 8은 없다. 조회 수가 더 많아도 살 수 없는 공연은 담기지 않는다 |
+| AC-PERF-VIEW-003 | 조회 기록 테이블을 확인한다 | 저장된 컬럼을 확인한다 | 회원 식별자·공연 식별자·시각뿐이며 IP·기기·유입 경로 컬럼이 없다 |
+| AC-PERF-VERIFY-001 | 발급된 KOPIS API 키 | 구현 착수 전 실제 응답으로 필드명을 확인 | 세 필드명 확인 결과가 기록되고, 이름이 다르면 매핑만 수정하며 주 1회 배치·판매자 회차 입력·문자열 정가 파싱 세 결정은 불변, 등급·정가 필드 부재 시 전 공연이 파싱 실패로 적재됨 |
 | AC-PERF-VERIFY-002 | `seatscale` 값이 적재된 공연장 | 좌석 선택·잔여좌석·연석 판정 화면을 조회 | `seatscale`을 근거로 하는 좌석 관련 기능 0건, 좌석 정보는 전부 판매자 입력값으로만 표시됨 |
 
 ## 10. 미결 사항

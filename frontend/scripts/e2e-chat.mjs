@@ -146,14 +146,15 @@ const genres = JSON.parse(await ev(`JSON.stringify([...document.querySelectorAll
 check('장르가 적재된 값과 건수로 나온다', genres.length > 0 && !genres.some((g) => g.includes('콘서트')), genres.slice(0, 3).join(' / '))
 await ev(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim().startsWith('필터')).click()`)
 await wait(1200)
-const axes = JSON.parse(await ev(`JSON.stringify([...document.querySelectorAll('dialog p')].map(p=>p.textContent.trim()).filter(Boolean))`))
+// 모달은 Radix Dialog다 — 네이티브 `<dialog>`가 아니므로 역할로 찾는다.
+const axes = JSON.parse(await ev(`JSON.stringify([...document.querySelectorAll('[role="dialog"] p')].map(p=>p.textContent.trim()).filter(Boolean))`))
 check('필터 시트에 축이 나온다', axes.length >= 5, axes.join(' / '))
 // 고르기와 적용은 다른 클릭이다. 같은 틱에 넣으면 React가 첫 상태를 반영하기 전에
 // 적용 핸들러가 옛 초안을 읽는다 — 사람은 그렇게 누를 수 없다.
-const picked = await ev(`Boolean([...document.querySelectorAll('dialog button')].find(x=>/^2매/.test(x.textContent.trim())))`)
-await ev(`[...document.querySelectorAll('dialog button')].find(x=>/^2매/.test(x.textContent.trim()))?.click()`)
+const picked = await ev(`Boolean([...document.querySelectorAll('[role="dialog"] button')].find(x=>/^2매/.test(x.textContent.trim())))`)
+await ev(`[...document.querySelectorAll('[role="dialog"] button')].find(x=>/^2매/.test(x.textContent.trim()))?.click()`)
 await wait(700)
-await ev(`[...document.querySelectorAll('dialog button')].find(x=>x.textContent.trim()==='적용')?.click()`)
+await ev(`[...document.querySelectorAll('[role="dialog"] button')].find(x=>x.textContent.trim()==='적용')?.click()`)
 await wait(3000)
 check('필터 시트에서 값을 고르고 적용할 수 있다', picked)
 check('필터를 적용하면 칩이 남고 건수가 바뀐다',

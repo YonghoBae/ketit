@@ -104,6 +104,18 @@ describe('ApiSearchPage', () => {
     expect(screen.queryByRole('button', { name: '2매 조건 빼기' })).not.toBeInTheDocument()
   })
 
+  // 첫 프레임에 "매물이 없어요"가 번쩍이던 버그를 막는다. 아직 물어보지도 않았는데 없다고
+  // 말하는 셈이었다. 불러오는 동안에는 나올 모양대로 자리를 잡아 둔다.
+  it('불러오는 동안 빈 상태가 아니라 뼈대를 보여준다', async () => {
+    // 끝나지 않는 응답으로 로딩 상태를 붙잡는다.
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})))
+    render(<MemoryRouter initialEntries={['/search']}><ApiSearchPage /></MemoryRouter>)
+
+    expect(await screen.findByText('매물을 불러오는 중이에요.')).toBeInTheDocument()
+    expect(screen.queryByText(/조건에 맞는 매물이 없어요/)).not.toBeInTheDocument()
+    expect(document.querySelectorAll('.skeleton').length).toBeGreaterThan(0)
+  })
+
   it('200자를 넘는 검색어는 요청하지 않고 입력 오류를 안내한다', () => {
     const urls = stubApi()
     render(<MemoryRouter initialEntries={[`/search?q=${'가'.repeat(201)}`]}><ApiSearchPage /></MemoryRouter>)
