@@ -32,6 +32,9 @@ import org.springframework.test.web.servlet.MockMvc;
         "getit.kopis.enabled=false",
         "getit.kopis.api-key=test-key",
         "getit.kopis.daily-call-budget=20",
+        // 발견 창을 여기서 고정한다. 운영 기본값(3650일)에 기대면 아래 목이 정확한
+        // 인자로 서 있어서 창 크기를 바꿀 때마다 이 테스트가 같이 깨진다.
+        "getit.kopis.lookahead-days=6",
         "getit.kopis.min-request-interval=PT0S"
 })
 @AutoConfigureMockMvc
