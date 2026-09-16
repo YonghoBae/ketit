@@ -77,7 +77,7 @@ export default function PerformanceListings({
       ) : (
         <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
           {items.map((item) => (
-            <ApiListingCard key={item.listingId} item={{ ...item, performance }} />
+            <ApiListingCard key={item.listingId} item={{ ...item, performance }} withinPerformance />
           ))}
         </div>
       )}
