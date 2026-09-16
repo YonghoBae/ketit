@@ -176,6 +176,38 @@ public class PaymentFinalizer {
     }
 
     /**
+     * 승인을 발행하기 전에 멈춘 수동·제안 결제를 풀어 준다({@code ESCROW-BUY-006}).
+     *
+     * <p>{@link #finalizeFailure}와 결과는 같지만 두 가지가 다르다. 종결할 에이전트가 없고,
+     * 알림이 자동구매 문구가 아니다 — 자기가 등록하지도 않은 자동구매가 끝났다는 안내를
+     * 받으면 그게 더 혼란스럽다.
+     *
+     * <p>세 조건을 여기서 다시 확인한다. 스케줄러가 집은 시점과 이 트랜잭션 사이에 정상
+     * 요청이 승인을 발행했을 수 있고, 그 경우 건드리면 <b>청구된 결제를 실패로 적게 된다.</b>
+     *
+     * @return 풀린 매물 id. 조건을 벗어난 결제였으면 {@code null}
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Long releaseStalledHumanPayment(Long paymentId) {
+        Payment payment = paymentRepository.findById(paymentId).orElseThrow();
+        if (payment.getStatus() != PaymentStatus.REQUESTED
+                || payment.getProviderIdempotencyKey() != null
+                || payment.getAgentId() != null) {
+            return null;
+        }
+        payment.fail();
+        matchingRepository.transitionListing(payment.getListingId(), "PAYMENT_PENDING", "AVAILABLE");
+
+        notificationService.notify(
+                payment.getBuyerId(), "PURCHASE_ABANDONED", payment.getListingId(),
+                "결제가 완료되지 않았습니다",
+                "결제가 중단되어 취소했습니다. 청구된 금액은 없으며 같은 매물을 다시 구매할 수 있습니다.",
+                "/tickets/" + payment.getListingId());
+        log.info("멈춘 수동 결제를 정리했다. payment={}, listing={}", paymentId, payment.getListingId());
+        return payment.getListingId();
+    }
+
+    /**
      * 미확정 기록({@code AP-PAY-005}).
      *
      * <p><b>매물과 에이전트를 건드리지 않는 것</b>이 핵심이다. 승인이 실제로 성공했을 수 있으므로

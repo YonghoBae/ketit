@@ -59,6 +59,7 @@ GETIT의 거래 모델은 에스크로다. `카드 승인 → 판매자 발송·
 | ESCROW-BUY-003 | Both human purchase paths take the listing row lock first and terminate with a state conflict when they lose it. |
 | ESCROW-BUY-004 | An approved manual or offer purchase joins the common payment and order flow with a null agent reference. |
 | ESCROW-BUY-005 | An ambiguous manual or offer approval creates no order and keeps the listing held until administrator reconciliation. |
+| ESCROW-BUY-006 | A manual or offer payment stalled before the approval call is released so the listing and the card do not stay locked. |
 | ESCROW-STATE-001 | Only the seller marks PAID as TICKET_SENT, and the mark is fulfilment evidence rather than purchase confirmation. |
 | ESCROW-STATE-002 | Only that order's buyer may confirm, and only from PAID or TICKET_SENT, with the resulting transaction shape canonical in AP-ORDER-002 and an early confirmation shortening no protection. |
 | ESCROW-STATE-003 | The automatic confirmation scheduler applies AP-ORDER-003 to due orders, and its order-side effect is identical to a buyer confirmation. |
@@ -110,6 +111,13 @@ GETIT의 거래 모델은 에스크로다. `카드 승인 → 판매자 발송·
 - **ESCROW-BUY-005** 수동·제안 결제의 불명확한 승인 응답은 주문을 만들지 않고 매물을 `PAYMENT_PENDING`으로 붙잡아 둔 채 관리자 대사를 기다린다.
   - 응답 분류표와 경로별 대사 계약은 `docs/api/trade-api.md` §4.3이 정본이다. 이 경로에 스케줄러 폴링이 0회이고 `UNKNOWN` 기록과 `REVIEW_REQUIRED` 전이가 같은 트랜잭션에서 끝나는 것은 조회 API가 카드번호 원문과 CVC를 요구하는데 GETIT이 둘 다 저장하지 않아 **서버 측 조회 수단이 원천적으로 없기 때문**이다.
   - 주문 측 결과는 하나다. 주문이 없으므로 판매자에게 아무 이행 의무가 생기지 않고, 매물이 재판매되지 않으며, 구매자는 확인 대기 안내를 받는다. 재승인은 하지 않는다.
+- **ESCROW-BUY-006** 승인 호출을 발행하기 전에 멈춘 수동·제안 결제는 정리해서 매물과 결제수단을 풀어 준다.
+  - 대상은 `payment.status = REQUESTED`이면서 `provider_idempotency_key`가 NULL이고 `agent_id`가 NULL인 결제다. 그 NULL이 **제공자 호출이 한 번도 나가지 않았다는 확정**이다 — 마커를 커밋한 뒤에만 승인을 발행하기 때문이다(`AP-PAY-002`). 청구가 일어났을 가능성이 없으므로 조회 없이 실패로 끝낼 수 있다.
+  - `payment FAILED`과 `listing PAYMENT_PENDING → AVAILABLE`로 끝낸다. `REVIEW_REQUIRED`로 넘기지 않는다 — 관리자가 확인할 것이 없는 건을 큐에 쌓으면 정말 봐야 하는 건이 묻힌다.
+  - 정리하지 않으면 두 자물쇠가 남는다. 그 매물이 `PAYMENT_PENDING`에 무기한 머물러 아무도 살 수 없고(`ESCROW-BUY-001`의 진입 조건을 영구히 벗어난다), 그 카드에 열린 결제가 남아 카드 교체(`AP-PAY-002`)와 같은 카드를 쓰는 에이전트의 승인이 함께 멈춘다.
+  - 자동구매 경로는 대상이 아니다. 그쪽의 미발행 건은 같은 멱등키로 승인을 이어서 발행하는 재개가 맡는다(`AP-REC-002`) — 사람이 기다리는 요청은 그 재개 대상이 아니므로 이 규칙이 필요하다.
+  - 유예 시간을 둔다. 선점 커밋과 마커 커밋 사이는 한 요청 안의 짧은 구간이므로, 진행 중인 정상 요청을 건드리지 않을 만큼만 기다리면 된다.
+  - 수락된 가격제안은 이 규칙이 건드리지 않는다. 예약 창이 지난 `ACCEPTED` 제안은 이미 만료 경로가 따로 정리한다(`OFFER-RESV-004`).
 
 ## 5. 주문 상태머신
 
@@ -264,6 +272,7 @@ DISPUTED ──관리자 환불 거절(SELLER_WON)──> CONFIRMED
 | AC-ESCROW-BUY-003 | 같은 매물을 노리는 수동 구매와 매물 등록·수정 트리거 자동 매칭이 동시 도착 | 두 경로가 같은 매물 행 잠금을 경합 | 잠금을 잡지 못한 수동 구매는 바뀐 상태를 확인하고 409로 종료, 카드 승인 0회, `payment`·`order` 미생성, 진 쪽에 알림 0건 (승패 규칙은 AP-MATCH-008) |
 | AC-ESCROW-BUY-004 | 승인 성공 응답을 받은 수동구매 결제 1건 | 결과 트랜잭션 커밋 | 한 트랜잭션에서 `payment SUCCEEDED`·`order PAID`·`listing SOLD` 기록, `order.agent_id`는 NULL, 카드번호 전체와 CVC는 어디에도 저장되지 않음 |
 | AC-ESCROW-BUY-005 | 수동구매 승인 호출이 타임아웃 | 결과 트랜잭션 커밋 | `payment`는 `UNKNOWN` 기록 후 같은 트랜잭션에서 `REVIEW_REQUIRED`, `listing PAYMENT_PENDING` 유지, `order` 0건, 이력 조회 0회, 재승인 0회, 구매자에게 확인 대기 안내 알림 1건 |
+| AC-ESCROW-BUY-006 | `REQUESTED`이고 `provider_idempotency_key`가 NULL이며 `agent_id`가 NULL인 결제 1건과 그 매물(`PAYMENT_PENDING`), 같은 카드를 쓰는 다른 에이전트 결제 | 유예 시간이 지난 뒤 정리를 실행 | `payment FAILED`, `listing AVAILABLE`, 카드 승인·주문 조회 0회, `order` 0건, 그 카드의 열린 결제 수가 0이 되어 교체와 에이전트 승인이 다시 진행, 유예 시간 안의 결제와 `agent_id`가 있는 결제는 그대로 |
 | AC-ESCROW-STATE-001 | `order PAID` 1건 | 판매자가 티켓 전송을 표시하고, 구매자가 같은 표시를 시도 | 판매자 호출로 `order TICKET_SENT`, 구매자 호출은 403 권한 없음, `settlement` 0건, 판매자 계좌 입금 없음 |
 | AC-ESCROW-STATE-002 | 공연 시작 3일 전인 `order PAID` 1건, `order TICKET_SENT` 1건, `order CONFIRMED` 1건 | 각 주문의 구매자가 구매확정을 요청하고, 별도로 판매자와 제3자가 `PAID` 주문의 확정을 시도 | 앞 두 건만 성립해 AP-ORDER-002가 규정한 트랜잭션이 확정 시점에 실행되고(`CONFIRMED` + `settlement REQUESTED`) 정산액은 상품금액 + 배송비 전액이나 외부 이체는 0건, `CONFIRMED` 건의 재확정은 409, 판매자·제3자 호출은 403 |
 | AC-ESCROW-STATE-003 | 확정 시한이 지난 `PAID` 주문, `TICKET_SENT`를 방금 표시했으나 시한이 지난 주문, `DISPUTED` 주문 | 자동확정 스케줄러 동작 | 앞 두 건은 구매자 확정과 동일한 주문 측 결과(`CONFIRMED` + `settlement REQUESTED`)를 얻고 시한 판정은 AP-ORDER-003을 따르며, `DISPUTED` 건은 스캔 대상에서 빠져 상태 유지에 `settlement` 0건 |
