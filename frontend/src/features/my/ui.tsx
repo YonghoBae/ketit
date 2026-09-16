@@ -7,25 +7,6 @@ import TicketTear from '../market/TicketTear'
 /** 원본 `.settings-card` 공통 표면. */
 export const cardClass = 'rounded-md border border-line bg-surface p-4 shadow-sm'
 
-/** 원본에는 clock 심볼이 있으나 공용 `icons.tsx`에는 없어 여기 둔다. */
-export function ClockIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width={20}
-      height={20}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.7}
-      strokeLinecap="round"
-      aria-hidden="true"
-    >
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 7v5l3 2" />
-    </svg>
-  )
-}
-
 /**
  * 원본 `.badge-auction`(더치) / `.badge-safe`(안전결제) / 무배지(직접 수령).
  * 색은 배지 문구에서 파생한다 — 목록마다 다시 정하면 갈라진다.

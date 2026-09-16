@@ -1,9 +1,11 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, useParams } from 'react-router'
 import { won } from '../data/mockData'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
 import { EmptyNote } from '../features/my/ui'
 import { usePerformanceDetail } from '../api/usePerformanceDetail'
+import { catalogApi } from '../api/catalog'
+import { useAuth } from '../auth/AuthProvider'
 import PerformanceListings from '../features/market/PerformanceListings'
 
 const dateRange = new Intl.DateTimeFormat('ko-KR', {
@@ -35,6 +37,7 @@ export default function PerformanceDetailPage() {
   const { performanceId: rawId } = useParams()
   const performanceId = rawId && /^\d+$/.test(rawId) ? Number(rawId) : null
   const { data, loading, error, notFound } = usePerformanceDetail(performanceId)
+  usePerformanceViewLog(performanceId)
   const [selectedSessionId, setSelectedSessionId] = useState<number | null>(null)
   const [pickedGrade, setPickedGrade] = useState<string | null>(null)
 
@@ -140,4 +143,21 @@ export default function PerformanceDetailPage() {
       </div>
     </div>
   )
+}
+
+/**
+ * 공연 상세를 열었다는 기록(`PERF-VIEW-001`). 인기 목록의 유일한 근거다.
+ *
+ * <p>비로그인은 보내지 않는다 — 서버가 회원만 기록하므로 보내도 401이다.
+ *
+ * <p>실패해도 아무것도 하지 않는다. 조회 기록은 보조 정보이고, 이것 때문에 공연 상세에
+ * 오류를 띄우면 정작 보려던 화면을 못 본다. 같은 회원·공연의 한 시간 창 중복은 서버가
+ * 판단하므로 화면은 들어올 때마다 그냥 보낸다.
+ */
+function usePerformanceViewLog(performanceId: number | null) {
+  const { token } = useAuth()
+  useEffect(() => {
+    if (!token || performanceId === null) return
+    void catalogApi.recordPerformanceView(token, performanceId).catch(() => {})
+  }, [token, performanceId])
 }

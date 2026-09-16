@@ -48,7 +48,7 @@ public/sw.js    웹 푸시 서비스워커
 |---|---|---|
 | 티켓(마켓 홈) | 하단 탭 1 | 탭 |
 | 라스트콜 | 하단 탭 2 | 탭 |
-| **챗봇** `/search/chat` | **하단 탭 3 (가운데)** | 탭. 가장 누르기 쉬운 자리다 — 이 제품의 주 기능이다. 검정 알약으로 강조한다 |
+| **챗봇** `/search/chat` | **하단 탭 3 (가운데)** | 탭. 가장 누르기 쉬운 자리다 — 이 제품의 주 기능이다. 표시는 브랜드 `K` 글자이고 나머지 넷은 `icons.tsx`의 SVG다 |
 | 자동구매 | 하단 탭 4 | 탭 |
 | 마이 | 하단 탭 5 | 탭 |
 | 검색 `/search` | 탭에 없다 | 모바일 헤더 돋보기 · 데스크톱 헤더 `검색` · 푸터 · 공연 상세의 `이 공연 티켓 찾기` · 챗봇 화면 |
@@ -72,7 +72,7 @@ public/sw.js    웹 푸시 서비스워커
 | `market/PerformanceListings` | 공연 상세 | 그 공연의 매물 목록. 선별·정렬은 서버가 검색과 같은 술어로 한다 |
 | `trade/TicketStub` | 거래 진행 | 주문 카드(가로 절취선) |
 | `trade/EvidencePicker` | 분쟁 | 이미지·MP4 첨부 |
-| `my/ui` (9개 export) | MY 4곳 + 마켓·검색·예약구매 | `EmptyNote` `DealCard` `Badge` `TabBar` `MenuGroup` `MenuItem` `HeartButton` `cardClass` `ClockIcon`. `my/` 아래 있지만 앱 전역이다 |
+| `my/ui` (8개 export) | MY 4곳 + 마켓·검색·예약구매 | `EmptyNote` `DealCard` `Badge` `TabBar` `MenuGroup` `MenuItem` `HeartButton` `cardClass`. `my/` 아래 있지만 앱 전역이다. 아이콘은 `AppShell/icons.tsx`에 둔다 — 여기 있던 `ClockIcon`은 아무도 쓰지 않았고 굵기도 공용 규칙(stroke 2)과 달랐다 |
 
 ### 디자인 규칙
 

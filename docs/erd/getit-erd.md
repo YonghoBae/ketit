@@ -38,6 +38,7 @@
 | `user` | 회원, 판매자 신뢰점수, 판매 제재 상태 | 회원 본인(프로필), 제재 서비스(`seller_status`) | `seller_status`·`sell_suspended_until`이 매칭 후보와 매물 활성화를 제한한다 |
 | `performance` | KOPIS에서 주 1회 적재한 공연 마스터 | KOPIS 적재 배치 | 에이전트 조건의 최상위 축(`agent.performance_id`) |
 | `performance_session` | 공연 회차(날짜·시간) | 판매자가 없으면 생성, 있으면 재사용 | 회차 조건과 자동확정 기준 시각(`starts_at + 24h`)의 원본 |
+| `performance_view` | 로그인 회원의 공연 상세 조회 기록 | 조회한 회원 | 인기 목록의 유일한 근거(`PERF-VIEW-002`). 회원·공연·시각만 갖는다 |
 | `linked_account` | 1원 인증을 마친 입금 계좌 | 계좌 소유자(판매자) | 정산 수취 계좌. 환불은 토스페이먼츠 카드 취소로 처리하므로 구매자는 이 테이블을 쓰지 않는다. `verified_at`이 NULL이면 이체 대상이 아니다 |
 | `payment_method` | 토스페이먼츠 빌링키와 마스킹 카드 정보 | 구매자·판매자 | 구매자에게는 자동구매 승인의 유일한 결제 수단이고, 판매자에게는 취소 페널티 청구 대상이다(`ESCROW-PT-001`, 2026-09-01 개정 — 매물 등록 전제조건이 됐다). 카드번호 전체와 CVC는 저장하지 않는다 |
 | `listing` | 판매 매물과 좌석·거래방식·가격 스냅샷의 원본 | 판매자 | 매칭의 대상이며 행 잠금으로 이중 판매를 막는 동시성 경계 |
@@ -1060,6 +1061,17 @@ erDiagram
 
 ---
 
+### 3.32 `performance_view`
+
+| 컬럼 | MySQL 타입 | NULL/기본값 | PK/FK | 유니크/인덱스 | API 노출 | 설명 |
+|---|---|---|---|---|---|---|
+| `id` | `BIGINT` | NOT NULL, AI | PK | — | 비노출 | 조회 기록 식별자 |
+| `user_id` | `BIGINT` | NOT NULL | FK → `user.id` | `ix_view_dedup` | 비노출 | 조회한 회원. 비로그인 조회는 기록하지 않는다(`PERF-VIEW-001`) |
+| `performance_id` | `BIGINT` | NOT NULL | FK → `performance.id` | `ix_view_dedup`·`ix_view_ranking` | 비노출 | 조회한 공연 |
+| `viewed_at` | `DATETIME(6)` | NOT NULL | — | `ix_view_dedup (user_id, performance_id, viewed_at)`·`ix_view_ranking (viewed_at, performance_id)` | 비노출 | 조회 시각. 한 시간 창 중복 판정과 24시간 순위 창의 근거 |
+
+**방문자 정보를 더 두지 않는다**(`PERF-VIEW-003`). IP·기기·유입 경로 컬럼이 없다 — 인기 순위가 필요로 하지 않고, 남기면 목적이 늘어난다.
+
 ## 4. 제약과 인덱스
 
 ### 4.1 동결된 유니크·인덱스 정의
@@ -1135,6 +1147,8 @@ CREATE UNIQUE INDEX ux_notification_delivery_dedup ON notification_delivery (use
 | `ux_seller_violation_dispute` | `seller_violation (dispute_id)` | 한 분쟁이 제재를 두 번 만들지 못하게 함 |
 | `ux_seller_violation_sequence` | `seller_violation (seller_id, sequence_no)` | 누적 횟수의 중복 부여 방지 |
 | `ux_session_performance_starts` | `performance_session (performance_id, starts_at)` | 회차 "없으면 생성, 있으면 재사용" |
+| `ix_view_dedup` | `performance_view (user_id, performance_id, viewed_at)` | PERF-VIEW-001 같은 회원·공연의 한 시간 창 중복 판정 |
+| `ix_view_ranking` | `performance_view (viewed_at, performance_id)` | PERF-VIEW-002 최근 24시간 조회 수 집계 |
 | `ux_linked_account_user_no` | `linked_account (user_id, account_no)` | 같은 계좌 중복 연결 방지 |
 | `ix_idempotency_created` | `idempotency_record (created_at)` | 보관 기간 경과분 정리 |
 | `ix_user_session_user` | `user_session (user_id, revoked_at)` | ACC-AUTH-006·ACC-AUTH-007 로그인·로그아웃 시 그 사용자의 유효 세션 조회 |

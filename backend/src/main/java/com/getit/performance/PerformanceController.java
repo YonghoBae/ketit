@@ -5,6 +5,7 @@ import com.getit.common.error.ErrorCode;
 import com.getit.common.page.CursorPage;
 import com.getit.performance.dto.PerformanceDetailResponse;
 import com.getit.performance.dto.PerformanceSummaryResponse;
+import com.getit.performance.dto.PopularPerformanceResponse;
 import com.getit.performance.dto.SeatGradeResponse;
 import com.getit.performance.dto.SessionResponse;
 import com.getit.search.SearchResponse;
@@ -13,8 +14,13 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.List;
 import java.util.Set;
+import com.getit.common.security.CurrentUserProvider;
+import java.time.Instant;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -47,10 +53,17 @@ public class PerformanceController {
     private static final Set<String> LISTING_QUERY_PARAMETERS =
             Set.of("sessionId", "cursor", "limit");
 
-    private final PerformanceService performanceService;
+    private static final Set<String> POPULAR_QUERY_PARAMETERS = Set.of("limit");
 
-    public PerformanceController(PerformanceService performanceService) {
+    private final PerformanceService performanceService;
+    private final PerformanceViewService viewService;
+    private final CurrentUserProvider currentUser;
+
+    public PerformanceController(PerformanceService performanceService, PerformanceViewService viewService,
+            CurrentUserProvider currentUser) {
         this.performanceService = performanceService;
+        this.viewService = viewService;
+        this.currentUser = currentUser;
     }
 
     @GetMapping
@@ -110,6 +123,36 @@ public class PerformanceController {
             HttpServletRequest request) {
         requireOnly(request, SESSION_QUERY_PARAMETERS);
         return performanceService.getSessions(performanceId, upcomingOnly, cursor, limit);
+    }
+
+    /**
+     * 조회 기록({@code PERF-VIEW-001}). 경로가 {@code /api/performances/*}의 공개 목록에
+     * 걸리지만 그 목록은 GET만이므로 이 POST는 인증이 필요하다.
+     */
+    @PostMapping("/{performanceId}/views")
+    @Operation(summary = "공연 조회 기록", description = "인기 목록의 근거가 되는 조회를 기록합니다. 같은 회원·공연은 한 시간에 한 번만 셉니다.")
+    public ResponseEntity<Void> recordView(
+            @Parameter(description = "공연 식별자", required = true)
+            @PathVariable Long performanceId) {
+        viewService.record(currentUser.requireUserId(), performanceId, Instant.now());
+        // 중복이었는지 알리지 않는다 — 호출자가 그 사실로 할 일이 없다.
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/popular")
+    @SecurityRequirements
+    @Operation(summary = "인기 공연 조회", description = "최근 24시간 조회가 많은 공연을 돌려줍니다. 거래 가능한 매물이 있는 공연만 담습니다.")
+    public PopularPerformanceResponse getPopular(
+            @Parameter(description = "조회 개수, 기본 5·최대 20", example = "5")
+            @RequestParam(required = false, defaultValue = "5") int limit,
+            HttpServletRequest request) {
+        requireOnly(request, POPULAR_QUERY_PARAMETERS);
+        List<PopularPerformanceResponse.Item> items = viewService.popular(limit, Instant.now()).stream()
+                .map(row -> new PopularPerformanceResponse.Item(row.performanceId(), row.title(), row.genre(),
+                        row.venueName(), row.posterUrl(), row.viewCount(), row.listingCount(),
+                        row.lowestUnitPrice()))
+                .toList();
+        return new PopularPerformanceResponse(items, PerformanceViewService.RANKING_WINDOW.toHours());
     }
 
     @GetMapping("/{performanceId}/listings")

@@ -421,6 +421,70 @@ GET /api/performances/88/listings?sessionId=341&limit=20
 
 ## 6. 관리자 API
 
+### POST /api/performances/{performanceId}/views
+
+공연 상세를 열었다는 사실을 기록한다. 인기 목록의 유일한 근거다(`PERF-VIEW-001`).
+
+- **액터**: 로그인 회원
+- **소유 조건**: 없다. 자기 조회만 기록되며 본문에 회원을 싣지 않는다 — 회원은 토큰에서 온다
+- **경로 파라미터**: `performanceId`
+- **본문**: 없다
+
+`204 No Content` — 기록했거나, 한 시간 창 안의 중복이라 새로 기록하지 않았다.
+
+**중복 여부를 응답으로 알리지 않는다.** 호출자가 그 사실로 할 일이 없고, 알려 주면 창 길이를 재는 데 쓸 수 있다.
+
+| 상태 | 코드 | 언제 |
+|---|---|---|
+| 401 | `UNAUTHENTICATED` | 토큰이 없거나 만료 |
+| 404 | `PERFORMANCE_NOT_FOUND` | 그 공연이 없다 |
+
+**비로그인 조회는 기록하지 않는다**(`PERF-VIEW-001`). 화면은 로그인 상태에서만 이 요청을 보낸다.
+
+### GET /api/performances/popular
+
+최근 24시간 조회가 많은 공연을 순서대로 돌려준다(`PERF-VIEW-002`).
+
+- **액터**: 누구나(공개 읽기, 인증 불필요)
+- **쿼리**:
+
+| 파라미터 | 타입 | 기본값 | 설명 |
+|---|---|---|---|
+| `limit` | int | 5 | 최대 20 |
+
+`200 OK`
+
+```json
+{
+  "items": [
+    {
+      "performanceId": 7,
+      "title": "황세현 첫번째 단독 콘서트",
+      "genre": "대중음악",
+      "venueName": "연남스페이스",
+      "posterUrl": "https://www.kopis.or.kr/upload/pfmPoster/PF_PF300895_260914_163258.jpg",
+      "viewCount": 90,
+      "listingCount": 12,
+      "lowestUnitPrice": 36689
+    }
+  ],
+  "windowHours": 24
+}
+```
+
+| 필드 | 설명 |
+|---|---|
+| `viewCount` | 최근 24시간 조회 수. **로그인 회원의 조회만 센 값이다**(`PERF-VIEW-001`) |
+| `listingCount` | 지금 거래 가능한 매물 수 |
+| `lowestUnitPrice` | 그 공연의 최저 유효단가. 더치 매물은 조회 시점 계산값이다(`listing-api.md` §2.3) |
+| `windowHours` | 집계 창. 화면이 "최근 24시간"을 문구로 쓸 수 있게 응답이 직접 알려준다 |
+
+**거래 가능한 매물이 없는 공연은 담지 않는다**(`PERF-VIEW-002`). 조회가 많아도 살 수 없으면 목록이 쓸모없다.
+
+**순위 변동을 돌려주지 않는다.** 이전 순위를 저장해야 계산할 수 있고, 지금 그 저장을 두지 않는다. 화면도 `2계단 상승` 같은 표시를 하지 않는다.
+
+**시간 감쇠·전환율·급상승 가중치가 없다.** 창 하나와 순서 하나뿐이다 — 근거 없는 가중치를 규범에 박지 않는다(`PERF-VIEW-002`).
+
 ### GET /api/admin/performance-sync-runs
 
 KOPIS 야간 적재 배치의 실행 기록을 최근 순으로 조회한다. `PERF-BATCH-006`이 요구하는 "관리자가 적재 상태를 확인하는" 유일한 경로다.

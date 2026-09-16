@@ -6,6 +6,8 @@ import { searchCopy } from '../data/mockData'
 import Bubble from '../features/chat/Bubble'
 import ChatComposer from '../features/chat/ChatComposer'
 import { ErrorState } from '../features/common/AsyncState'
+import Carousel from '../features/common/Carousel'
+import { ListingCardSkeleton, Skeleton } from '../features/common/Skeleton'
 import ApiListingCard from '../features/market/ApiListingCard'
 import { EmptyNote } from '../features/my/ui'
 import { apply, ask, refine, remove, type Turn } from '../features/search/chat'
@@ -113,13 +115,15 @@ export default function ChatSearchPage() {
                   <p className="p-4 text-sm leading-relaxed text-ink">{turn.message}</p>
 
                   {turn.items.length > 0 && (
-                    <ul className="flex snap-x snap-mandatory gap-2 overflow-x-auto border-t border-line-subtle px-3 py-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                      {turn.items.map((item) => (
-                        <li key={item.listingId} className="w-[90%] shrink-0 snap-start sm:w-[58%]">
-                          <ApiListingCard item={item} compact />
-                        </li>
-                      ))}
-                    </ul>
+                    <div className="border-t border-line-subtle">
+                      <Carousel label={`${turn.total}건 중 ${turn.items.length}건`}>
+                        {turn.items.map((item) => (
+                          <li key={item.listingId} className="w-[90%] shrink-0 sm:w-[58%]">
+                            <ApiListingCard item={item} compact />
+                          </li>
+                        ))}
+                      </Carousel>
+                    </div>
                   )}
                 </section>
 
@@ -158,7 +162,22 @@ export default function ChatSearchPage() {
             )}
           </li>
         ))}
-        {busy && <li><Bubble from="peer"><span role="status">찾고 있어요…</span></Bubble></li>}
+        {/* 모델을 최대 6초 기다린다(SRCH-BOT-017). 그동안 답이 어떤 모양으로 올지 미리
+            자리를 잡아 둔다 — 글자 한 줄만 두면 화면이 멈춘 것처럼 보인다. */}
+        {busy && (
+          <li className="flex flex-col gap-2">
+            <Bubble from="peer"><span role="status">찾고 있어요…</span></Bubble>
+            <section className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
+              <div className="flex flex-col gap-2 p-4">
+                <Skeleton className="h-4 w-3/5" />
+                <Skeleton className="h-4 w-2/5" />
+              </div>
+              <div className="border-t border-line-subtle px-3 py-3">
+                <ListingCardSkeleton />
+              </div>
+            </section>
+          </li>
+        )}
       </ol>
 
       {error && <ErrorState error={error} title="검색하지 못했어요." />}

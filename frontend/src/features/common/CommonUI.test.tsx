@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import Button from './Button'
 import TextField from './TextField'
@@ -24,18 +25,14 @@ describe('shared controls', () => {
     expect(input).toHaveAttribute('aria-invalid', 'true')
     expect(input).toHaveAccessibleDescription('공연명을 입력하세요 필수 항목입니다')
   })
-  it('opens a native modal, handles Escape and restores the opener', () => {
-    // jsdom does not implement native dialog; focus trapping requires browser QA.
-    vi.spyOn(HTMLDialogElement.prototype, 'showModal').mockImplementation(function(this: HTMLDialogElement) { this.setAttribute('open', '') })
-    vi.spyOn(HTMLDialogElement.prototype, 'close').mockImplementation(function(this: HTMLDialogElement) { this.removeAttribute('open') })
+  it('모달이 제목으로 이름을 얻고 Escape가 닫기 요청으로 온다', async () => {
+    // 포커스 가둠·복귀는 Radix Dialog가 맡는다(Modal.test.tsx). 여기서는 공용 컨트롤로서
+    // 제목·닫기 신호만 확인한다.
     const close = vi.fn()
-    const view = render(<><button>열기</button><Modal open={false} onClose={close} title="안내">내용</Modal></>)
-    const opener = screen.getByRole('button', { name: '열기' }); opener.focus()
-    view.rerender(<><button>열기</button><Modal open onClose={close} title="안내">내용</Modal></>)
-    const dialog = screen.getByRole('dialog', { name: '안내' })
-    fireEvent(dialog, new Event('cancel', { cancelable: true }))
+    const user = userEvent.setup()
+    render(<><button>열기</button><Modal open onClose={close} title="안내">내용</Modal></>)
+    expect(screen.getByRole('dialog', { name: '안내' })).toBeInTheDocument()
+    await user.keyboard('{Escape}')
     expect(close).toHaveBeenCalledOnce()
-    view.rerender(<><button>열기</button><Modal open={false} onClose={close} title="안내">내용</Modal></>)
-    expect(opener).toHaveFocus()
-  })
+})
 })

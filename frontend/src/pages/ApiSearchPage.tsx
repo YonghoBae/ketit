@@ -6,6 +6,7 @@ import { useListingSearch } from '../api/useListingSearch'
 import { useAuth } from '../auth/AuthProvider'
 import { searchCopy } from '../data/mockData'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
+import { ListingListSkeleton } from '../features/common/Skeleton'
 import ApiListingCard from '../features/market/ApiListingCard'
 import SearchField from '../features/market/SearchField'
 import { EmptyNote } from '../features/my/ui'
@@ -31,6 +32,7 @@ export default function ApiSearchPage() {
   const [params, setParams] = useSearchParams()
   const [selected, setSelected] = useState<SearchFilters>({})
   const [sheetOpen, setSheetOpen] = useState(false)
+  const [sheetKey, setSheetKey] = useState(0)
   const q = params.get('q') ?? ''
   const queryTooLong = q.trim().length > 200
 
@@ -94,7 +96,7 @@ export default function ApiSearchPage() {
       )}
 
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" onClick={() => setSheetOpen(true)}
+        <button type="button" onClick={() => { setSheetKey((n) => n + 1); setSheetOpen(true) }}
           className="flex min-h-11 items-center gap-1.5 rounded-pill border border-ink bg-surface px-4 text-sm font-bold text-ink transition-colors duration-200 ease-out hover:bg-soft">
           필터
           {chips.length > 0 && <span className="tabular-nums text-green-deep">{chips.length}</span>}
@@ -143,7 +145,7 @@ export default function ApiSearchPage() {
       </h2>
 
       {result.loading ? (
-        <LoadingState message="매물을 불러오는 중이에요." />
+        <ListingListSkeleton count={4} />
       ) : result.error ? (
         <ErrorState error={result.error} title="검색 결과를 불러오지 못했어요." />
       ) : result.items.length === 0 ? (
@@ -164,10 +166,10 @@ export default function ApiSearchPage() {
         </Link>
       </section>
 
-      {sheetOpen && (
-        <FilterSheet key={JSON.stringify(selected)} open onClose={() => setSheetOpen(false)}
-          options={options} value={selected} onApply={setSelected} />
-      )}
+      {/* 닫을 때 떼지 않는다. 떼면 Radix가 나가는 움직임을 줄 틈이 없어 즉시 사라진다.
+          초안은 `key`로 초기화한다 — 열 때마다 숫자가 올라가 새 컴포넌트가 된다. */}
+      <FilterSheet key={sheetKey} open={sheetOpen} onClose={() => setSheetOpen(false)}
+        options={options} value={selected} onApply={setSelected} />
     </div>
   )
 }

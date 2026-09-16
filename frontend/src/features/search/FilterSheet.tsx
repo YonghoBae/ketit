@@ -34,7 +34,7 @@ export default function FilterSheet({ open, onClose, options, value, onApply }: 
   }
 
   return (
-    <Modal open={open} onClose={onClose} title="필터">
+    <Modal open={open} onClose={onClose} title="필터" placement="bottom">
       <div className="flex flex-col gap-6">
         <Axis label="날짜" options={options.dates}>
           {(option) => (
