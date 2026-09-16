@@ -2,6 +2,7 @@ package com.getit.performance;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Pageable;
@@ -19,7 +20,33 @@ public interface PerformanceRepository extends JpaRepository<Performance, Long> 
 
     Optional<Performance> findByKopisId(String kopisId);
 
-    boolean existsByKopisIdAndLastSyncedAtGreaterThanEqual(String kopisId, Instant boundary);
+    /**
+     * 주어진 식별자 중 이미 카탈로그에 있는 것만 돌려준다({@code PERF-BATCH-010}).
+     *
+     * <p>목록 한 페이지(100건)를 질의 한 번으로 거르려고 IN을 쓴다. 식별자마다 존재 확인을
+     * 하면 페이지당 100번을 묻게 된다.
+     */
+    @Query("SELECT p.kopisId FROM Performance p WHERE p.kopisId IN :kopisIds")
+    List<String> findKnownKopisIds(@Param("kopisIds") Collection<String> kopisIds);
+
+    /**
+     * 갱신 패스가 다시 읽을 공연을 오래된 것부터 돌려준다({@code PERF-BATCH-011}).
+     *
+     * <p>종료된 공연은 값이 바뀌어도 쓸모가 없고, 지평 밖에서 시작하는 공연은 아직 급하지
+     * 않다. 둘 다 호출 예산을 쓰지 않는다. 동률일 때 순서가 흔들리면 같은 공연만 반복해서
+     * 읽힐 수 있으므로 식별자로 한 번 더 정렬한다.
+     */
+    @Query("""
+            SELECT p.kopisId
+            FROM Performance p
+            WHERE p.endsOn >= :runDate
+              AND p.startsOn <= :horizon
+            ORDER BY p.lastSyncedAt ASC, p.id ASC
+            """)
+    List<String> findRefreshTargets(
+            @Param("runDate") LocalDate runDate,
+            @Param("horizon") LocalDate horizon,
+            Pageable pageable);
 
     /**
      * PERF-BROWSE-001의 {@code hasAvailableListings}는 페이지를 채우기 전에 걸러야 하므로

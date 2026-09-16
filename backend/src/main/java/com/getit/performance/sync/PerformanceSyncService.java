@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -34,7 +35,6 @@ public class PerformanceSyncService {
 
     public SyncRunSummary synchronize(LocalDate runDate) {
         properties.validate();
-        Instant resumeBoundary = runStore.resumeBoundary();
         Instant startedAt = Instant.now();
         long runId = runStore.start(startedAt);
         MutableSummary summary = new MutableSummary();
@@ -42,7 +42,8 @@ public class PerformanceSyncService {
         Map<String, Optional<Integer>> seatScaleCache = new HashMap<>();
 
         try {
-            loadPages(runDate, startedAt, resumeBoundary, budget, seatScaleCache, summary);
+            loadPages(runDate, startedAt, budget, seatScaleCache, summary);
+            refreshKnown(runDate, startedAt, budget, seatScaleCache, summary);
         } catch (RuntimeException e) {
             log.error("KOPIS 주간 적재 실행이 중단됐다. runId={}", runId, e);
         } finally {
@@ -55,7 +56,6 @@ public class PerformanceSyncService {
     private void loadPages(
             LocalDate runDate,
             Instant syncedAt,
-            Instant resumeBoundary,
             CallBudget budget,
             Map<String, Optional<Integer>> seatScaleCache,
             MutableSummary summary) {
@@ -77,9 +77,16 @@ public class PerformanceSyncService {
                 return;
             }
 
+            // 이미 카탈로그에 있는 공연은 상세를 읽지 않는다(PERF-BATCH-010). 발견 패스는
+            // 신규만 맡고, 기존 공연의 값 갱신은 별도 패스가 맡는다(PERF-BATCH-011).
+            //
+            // 예산이 소진돼 중간에 멈춰도 여기서 이어받기가 된다. 직전 실행이 적재한 공연은
+            // 행이 생겼으므로 다음 실행이 그냥 건너뛴다 — 실행 기록의 시각을 경계로 삼던
+            // 장치는 이 검사와 같은 일을 두 번 하는 것이어서 걷어냈다.
+            Set<String> known = upsertService.knownKopisIds(result.kopisIds());
+
             for (String kopisId : result.kopisIds()) {
-                if (resumeBoundary != null
-                        && upsertService.wasSyncedSince(kopisId, resumeBoundary)) {
+                if (known.contains(kopisId)) {
                     continue;
                 }
                 // 공연 상세와 공연시설 상세를 모두 읽을 수 있을 때만 한 항목을 시작한다.
@@ -94,6 +101,37 @@ public class PerformanceSyncService {
                 return;
             }
             page++;
+        }
+    }
+
+    /**
+     * 갱신 패스({@code PERF-BATCH-011}). 발견 패스가 신규만 읽으므로 기존 공연의 공연기간·
+     * 가격이 바뀌어도 이 패스가 없으면 영원히 반영되지 않는다.
+     *
+     * <p>발견 패스가 쓰고 남은 예산 안에서만 돈다. 발견이 예산을 다 썼으면 이번 실행에서는
+     * 갱신을 건너뛰고 다음 실행이 맡는다 — 신규 적재가 갱신보다 급하다.
+     */
+    private void refreshKnown(
+            LocalDate runDate,
+            Instant syncedAt,
+            CallBudget budget,
+            Map<String, Optional<Integer>> seatScaleCache,
+            MutableSummary summary) {
+        int limit = properties.getRefreshLimit();
+        if (limit <= 0 || budget.remaining() < 2) {
+            return;
+        }
+
+        LocalDate horizon = runDate.plusDays(properties.getRefreshHorizonDays());
+        List<String> targets = upsertService.refreshTargets(runDate, horizon, limit);
+
+        for (String kopisId : targets) {
+            // 상세와 공연시설을 모두 읽을 수 있을 때만 한 항목을 시작한다. 발견 패스와 같은 규칙이다.
+            if (budget.remaining() < 2) {
+                summary.budgetExhausted = true;
+                return;
+            }
+            loadOne(kopisId, syncedAt, budget, seatScaleCache, summary);
         }
     }
 

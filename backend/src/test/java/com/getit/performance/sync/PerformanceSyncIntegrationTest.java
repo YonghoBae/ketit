@@ -15,6 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.getit.TestcontainersConfiguration;
 import com.getit.common.security.JwtTokenService;
 import com.getit.common.security.Role;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -50,6 +51,9 @@ class PerformanceSyncIntegrationTest {
     private KopisProperties properties;
 
     @Autowired
+    private PerformanceUpsertService upsertService;
+
+    @Autowired
     private JdbcClient jdbcClient;
 
     @Autowired
@@ -65,32 +69,62 @@ class PerformanceSyncIntegrationTest {
     void cleanUp() {
         reset(kopisClient);
         properties.setDailyCallBudget(20);
+        // 갱신 패스는 기본적으로 끈다. 켜는 테스트가 스스로 상한을 정한다.
+        properties.setRefreshLimit(0);
+        properties.setRefreshHorizonDays(30);
         jdbcClient.sql("DELETE FROM performance_sync_run").update();
         jdbcClient.sql("DELETE FROM performance").update();
     }
 
     @Test
     void upsertIsIdempotentAndRefreshesAllOwnedFields() {
-        when(kopisClient.getPerformances(RUN_DATE, RUN_DATE.plusDays(6), 1, 100))
-                .thenReturn(new KopisClient.Page(List.of("PF1"), false));
-        when(kopisClient.getPerformance("PF1")).thenReturn(detail("PF1", "첫 제목", "VIP석 150,000원"));
-        when(kopisClient.getSeatScale("FC1")).thenReturn(1200);
+        // 멱등성은 업서트 자체의 성질이므로 발견 패스를 거치지 않고 직접 확인한다.
+        // 발견 패스는 이미 있는 공연의 상세를 읽지 않으므로(PERF-BATCH-010) 두 번 돌려서는
+        // 갱신이 일어나지 않는다. 기존 공연의 갱신은 별도 패스가 맡는다(PERF-BATCH-011).
+        Instant syncedAt = Instant.parse("2026-09-02T19:00:00Z");
+        assertThat(upsertService.upsert(detail("PF1", "첫 제목", "VIP석 150,000원"), 1200, syncedAt))
+                .isEqualTo(PerformanceUpsertService.Outcome.CREATED);
 
-        SyncRunSummary first = syncService.synchronize(RUN_DATE);
-        assertThat(first.createdCount()).isEqualTo(1);
+        assertThat(upsertService.upsert(detail("PF1", "바뀐 제목", "R석 90,000원"), 900,
+                syncedAt.plusSeconds(60)))
+                .isEqualTo(PerformanceUpsertService.Outcome.UPDATED);
 
-        when(kopisClient.getPerformance("PF1")).thenReturn(detail("PF1", "바뀐 제목", "R석 90,000원"));
-        SyncRunSummary second = syncService.synchronize(RUN_DATE);
-
-        assertThat(second.updatedCount()).isEqualTo(1);
         assertThat(jdbcClient.sql("SELECT COUNT(*) FROM performance WHERE kopis_id = 'PF1'")
                 .query(Integer.class).single()).isEqualTo(1);
         assertThat(jdbcClient.sql("SELECT title FROM performance WHERE kopis_id = 'PF1'")
                 .query(String.class).single()).isEqualTo("바뀐 제목");
         assertThat(jdbcClient.sql("SELECT seat_scale FROM performance WHERE kopis_id = 'PF1'")
-                .query(Integer.class).single()).isEqualTo(1200);
+                .query(Integer.class).single()).isEqualTo(900);
         assertThat(jdbcClient.sql("SELECT seat_grade_parsed FROM performance WHERE kopis_id = 'PF1'")
                 .query(Boolean.class).single()).isTrue();
+    }
+
+    @Test
+    void discoveryReadsDetailsOnlyForUnknownPerformances() {
+        when(kopisClient.getPerformances(RUN_DATE, RUN_DATE.plusDays(6), 1, 100))
+                .thenReturn(new KopisClient.Page(List.of("PF1"), false));
+        when(kopisClient.getPerformance("PF1")).thenReturn(detail("PF1", "첫 제목", "VIP석 150,000원"));
+        when(kopisClient.getSeatScale("FC1")).thenReturn(1200);
+        assertThat(syncService.synchronize(RUN_DATE).createdCount()).isEqualTo(1);
+
+        reset(kopisClient);
+        when(kopisClient.getPerformances(RUN_DATE, RUN_DATE.plusDays(6), 1, 100))
+                .thenReturn(new KopisClient.Page(List.of("PF1", "PF2"), false));
+        when(kopisClient.getPerformance("PF2")).thenReturn(detail("PF2", "새 공연", "R석 90,000원"));
+        when(kopisClient.getSeatScale("FC1")).thenReturn(800);
+
+        SyncRunSummary second = syncService.synchronize(RUN_DATE);
+
+        assertThat(second.attemptedCount()).isEqualTo(1);
+        assertThat(second.createdCount()).isEqualTo(1);
+        assertThat(second.updatedCount()).isZero();
+        verify(kopisClient, never()).getPerformance("PF1");
+        verify(kopisClient).getPerformance("PF2");
+        assertThat(jdbcClient.sql("SELECT COUNT(*) FROM performance").query(Integer.class).single())
+                .isEqualTo(2);
+        // 기존 공연은 손대지 않았다.
+        assertThat(jdbcClient.sql("SELECT title FROM performance WHERE kopis_id = 'PF1'")
+                .query(String.class).single()).isEqualTo("첫 제목");
     }
 
     @Test
@@ -103,9 +137,11 @@ class PerformanceSyncIntegrationTest {
 
         reset(kopisClient);
         when(kopisClient.getPerformances(any(), any(), anyInt(), eq(100)))
-                .thenReturn(new KopisClient.Page(List.of("PF1", "PF2", "PF3"), false));
+                .thenReturn(new KopisClient.Page(List.of("PF1", "PF2", "PF4", "PF3"), false));
         when(kopisClient.getPerformance("PF1")).thenReturn(detail("PF1", "첫 공연", "R석 80,000원"));
-        when(kopisClient.getPerformance("PF2")).thenReturn(detail("PF2", "가".repeat(256), "R석 90,000원"));
+        // 저장에 실패하는 쪽을 신규 식별자로 둔다. 이미 적재된 PF2는 발견 패스가 상세를
+        // 읽지 않으므로(PERF-BATCH-010) 여기서 실패를 만들 수 없다.
+        when(kopisClient.getPerformance("PF4")).thenReturn(detail("PF4", "가".repeat(256), "R석 90,000원"));
         when(kopisClient.getPerformance("PF3")).thenReturn(detail("PF3", "세 번째 공연", "전석무료"));
         when(kopisClient.getSeatScale(any())).thenReturn(500);
 
@@ -114,7 +150,10 @@ class PerformanceSyncIntegrationTest {
         assertThat(result.attemptedCount()).isEqualTo(3);
         assertThat(result.createdCount()).isEqualTo(2);
         assertThat(result.skippedCount()).isEqualTo(1);
-        assertThat(result.failures()).containsExactly(new SyncFailure("PF2", SyncFailureReason.PERSIST_FAILED));
+        assertThat(result.failures()).containsExactly(new SyncFailure("PF4", SyncFailureReason.PERSIST_FAILED));
+        assertThat(jdbcClient.sql("SELECT COUNT(*) FROM performance WHERE kopis_id = 'PF4'")
+                .query(Integer.class).single()).isZero();
+        verify(kopisClient, never()).getPerformance("PF2");
         assertThat(jdbcClient.sql("SELECT title FROM performance WHERE kopis_id = 'PF2'")
                 .query(String.class).single()).isEqualTo("기존 제목");
         assertThat(jdbcClient.sql("SELECT seat_grade_parsed FROM performance WHERE kopis_id = 'PF3'")
@@ -154,6 +193,57 @@ class PerformanceSyncIntegrationTest {
     }
 
     @Test
+    void refreshPassReReadsOldestFirstUpToTheLimit() {
+        Instant old = Instant.parse("2026-08-20T00:00:00Z");
+        upsertService.upsert(detail("PF_OLD", "오래된 제목", "R석 80,000원"), 500, old);
+        upsertService.upsert(detail("PF_NEW", "최근 제목", "R석 80,000원"), 500, old.plusSeconds(3600));
+
+        when(kopisClient.getPerformances(any(), any(), anyInt(), eq(100)))
+                .thenReturn(new KopisClient.Page(List.of(), false));
+        when(kopisClient.getPerformance("PF_OLD"))
+                .thenReturn(detail("PF_OLD", "갱신된 제목", "VIP석 150,000원"));
+        when(kopisClient.getSeatScale("FC1")).thenReturn(1100);
+        properties.setRefreshLimit(1);
+
+        SyncRunSummary result = syncService.synchronize(RUN_DATE);
+
+        assertThat(result.updatedCount()).isEqualTo(1);
+        assertThat(result.createdCount()).isZero();
+        verify(kopisClient).getPerformance("PF_OLD");
+        verify(kopisClient, never()).getPerformance("PF_NEW");
+        assertThat(jdbcClient.sql("SELECT title FROM performance WHERE kopis_id = 'PF_OLD'")
+                .query(String.class).single()).isEqualTo("갱신된 제목");
+        assertThat(jdbcClient.sql("SELECT seat_scale FROM performance WHERE kopis_id = 'PF_OLD'")
+                .query(Integer.class).single()).isEqualTo(1100);
+        assertThat(jdbcClient.sql("SELECT title FROM performance WHERE kopis_id = 'PF_NEW'")
+                .query(String.class).single()).isEqualTo("최근 제목");
+    }
+
+    @Test
+    void refreshPassSkipsEndedPerformancesAndThoseBeyondTheHorizon() {
+        Instant syncedAt = Instant.parse("2026-08-20T00:00:00Z");
+        upsertService.upsert(
+                detail("PF_ENDED", "끝난 공연", "R석 80,000원",
+                        RUN_DATE.minusDays(10), RUN_DATE.minusDays(1)),
+                500, syncedAt);
+        upsertService.upsert(
+                detail("PF_FAR", "먼 공연", "R석 80,000원",
+                        RUN_DATE.plusDays(31), RUN_DATE.plusDays(40)),
+                500, syncedAt);
+
+        when(kopisClient.getPerformances(any(), any(), anyInt(), eq(100)))
+                .thenReturn(new KopisClient.Page(List.of(), false));
+        properties.setRefreshLimit(200);
+
+        SyncRunSummary result = syncService.synchronize(RUN_DATE);
+
+        assertThat(result.attemptedCount()).isZero();
+        assertThat(result.updatedCount()).isZero();
+        verify(kopisClient, never()).getPerformance(any());
+        verify(kopisClient, never()).getSeatScale(any());
+    }
+
+    @Test
     void adminCanReadRunsButUserCannot() throws Exception {
         when(kopisClient.getPerformances(any(), any(), anyInt(), eq(100)))
                 .thenReturn(new KopisClient.Page(List.of("PF1"), false));
@@ -177,11 +267,16 @@ class PerformanceSyncIntegrationTest {
     }
 
     private KopisClient.Detail detail(String id, String title, String priceGuidance) {
+        return detail(id, title, priceGuidance, LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 8));
+    }
+
+    private KopisClient.Detail detail(
+            String id, String title, String priceGuidance, LocalDate startsOn, LocalDate endsOn) {
         return new KopisClient.Detail(
                 id,
                 title,
-                LocalDate.of(2026, 9, 1),
-                LocalDate.of(2026, 9, 8),
+                startsOn,
+                endsOn,
                 "뮤지컬",
                 "https://example.com/poster.gif",
                 "공연장",
