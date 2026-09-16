@@ -36,6 +36,16 @@ export default function PerformanceDetailPage() {
   const performanceId = rawId && /^\d+$/.test(rawId) ? Number(rawId) : null
   const { data, loading, error, notFound } = usePerformanceDetail(performanceId)
   const [selectedSessionId, setSelectedSessionId] = useState<number | null>(null)
+  const [pickedGrade, setPickedGrade] = useState<string | null>(null)
+
+  // 등급은 정가를 읽는 축일 뿐 매물을 좁히지 않는다 — 좌석 조건으로 좁히려면 검색으로 간다(PERF-BROWSE-002).
+  const gradeEntries = useMemo(
+    () => (data?.performance.seatGradeParsed ? Object.entries(data.performance.seatGradePrices) : []),
+    [data],
+  )
+  const activeGrade = gradeEntries.some(([grade]) => grade === pickedGrade)
+    ? pickedGrade
+    : (gradeEntries[0]?.[0] ?? null)
 
   const selectedSession = useMemo(
     () => data?.sessions.find((session) => session.id === selectedSessionId) ?? null,
@@ -74,12 +84,19 @@ export default function PerformanceDetailPage() {
             <h2 className="mt-1 text-xl font-extrabold tracking-[-0.035em] text-ink">{performance.title}</h2>
             <p className="mt-2 text-sm text-ink-secondary">{performance.venueName ?? '공연장 정보 없음'}</p>
             <p className="mt-1 text-xs text-ink-secondary">{formatDate(performance.startsOn)} ~ {formatDate(performance.endsOn)}</p>
+            <ul className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-secondary">
+              <li>등록 회차 {performance.sessionCount.toLocaleString('ko-KR')}개</li>
+              <li aria-hidden="true">·</li>
+              <li>{performance.seatScale === null ? '객석 규모 정보 없음' : `${performance.seatScale.toLocaleString('ko-KR')}석`}</li>
+            </ul>
           </header>
 
-          <dl className="grid grid-cols-2 gap-2">
-            <div className="rounded-md bg-soft p-3"><dt className="text-xs text-ink-secondary">등록된 회차</dt><dd className="mt-0.5 text-sm font-bold text-ink">{performance.sessionCount.toLocaleString('ko-KR')}개</dd></div>
-            <div className="rounded-md bg-soft p-3"><dt className="text-xs text-ink-secondary">공연장 객석 규모</dt><dd className="mt-0.5 text-sm font-bold text-ink">{performance.seatScale === null ? '정보 없음' : `${performance.seatScale.toLocaleString('ko-KR')}석`}</dd></div>
-          </dl>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {/* 좌석등급·수량 같은 조건을 더 걸려면 검색으로 간다. 공연별 목록은 회차로만 좁힌다
+                — 같은 필터를 두 경로에 두면 갈라진다(PERF-BROWSE-002). */}
+            <Link to={`/search?q=${encodeURIComponent(searchQuery)}`} className="flex min-h-[52px] items-center justify-center rounded-md border border-line bg-surface px-4 text-sm font-bold text-ink">조건 걸어 검색하기</Link>
+            <Link to="/agents/new" className="flex min-h-[52px] items-center justify-center rounded-md border border-line bg-surface px-4 text-sm font-bold text-ink">이 공연 자동구매 설정</Link>
+          </div>
 
           <section aria-labelledby="session-title" className="flex flex-col gap-2">
             <div className="flex items-end justify-between gap-3">
@@ -101,22 +118,24 @@ export default function PerformanceDetailPage() {
           </section>
 
           <section aria-labelledby="grade-title" className="flex flex-col gap-2">
-            <h3 id="grade-title" className="text-base font-extrabold text-ink">좌석 등급별 정가</h3>
-            {performance.seatGradeParsed && Object.keys(performance.seatGradePrices).length ? (
-              <dl className="rounded-md border border-line bg-surface px-4">
-                {Object.entries(performance.seatGradePrices).map(([grade, price]) => <div key={grade} className="flex min-h-11 items-center justify-between gap-4 border-b border-line-subtle last:border-b-0"><dt className="text-sm font-semibold text-ink">{grade}</dt><dd className="text-sm font-bold text-ink">{won(price)}</dd></div>)}
-              </dl>
+            <h3 id="grade-title" className="text-base font-extrabold text-ink">좌석 등급</h3>
+            {gradeEntries.length ? (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <div className="flex flex-wrap gap-2" role="group" aria-label="좌석 등급">
+                  {gradeEntries.map(([grade]) => {
+                    const selected = grade === activeGrade
+                    return <button key={grade} type="button" aria-pressed={selected} onClick={() => setPickedGrade(grade)} className={`min-h-11 rounded-pill border-2 px-4 text-sm font-bold ${selected ? 'border-green-deep bg-green-soft text-ink' : 'border-line bg-surface text-ink'}`}>{grade}</button>
+                  })}
+                </div>
+                {activeGrade !== null && (
+                  <p className="ml-auto text-xs text-ink-secondary">정가 <strong className="text-base font-extrabold text-ink">{won(performance.seatGradePrices[activeGrade])}</strong></p>
+                )}
+              </div>
             ) : <p className="rounded-md bg-soft p-4 text-sm text-ink-secondary">좌석 등급별 정가 정보는 판매 등록 시 직접 확인해요.</p>}
           </section>
 
           <PerformanceListings performance={performance} sessionId={selectedSessionId} />
 
-          <div className="grid gap-2 sm:grid-cols-2">
-            {/* 좌석등급·수량 같은 조건을 더 걸려면 검색으로 간다. 공연별 목록은 회차로만 좁힌다
-                — 같은 필터를 두 경로에 두면 갈라진다(PERF-BROWSE-002). */}
-            <Link to={`/search?q=${encodeURIComponent(searchQuery)}`} className="flex min-h-[52px] items-center justify-center rounded-md border border-line bg-surface px-4 text-sm font-bold text-ink">조건 걸어 검색하기</Link>
-            <Link to="/agents/new" className="flex min-h-[52px] items-center justify-center rounded-md border border-line bg-surface px-4 text-sm font-bold text-ink">이 공연 자동구매 설정</Link>
-          </div>
         </div>
       </div>
     </div>
