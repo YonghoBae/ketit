@@ -219,6 +219,36 @@ class PerformanceSyncIntegrationTest {
                 .query(String.class).single()).isEqualTo("최근 제목");
     }
 
+    /**
+     * S15P21B105-136의 완료 조건 — "발견 패스가 예산을 다 쓴 실행에서는 갱신 호출이 0회다".
+     *
+     * <p>예산은 발견에 먼저 준다. 행이 없으면 판매자가 매물을 등록할 수 없고
+     * ({@code PERF-SESSION-005}), 값이 조금 낡은 것은 다음 실행이 따라잡는다. 이 순서가
+     * 뒤집히면 신규 적재가 갱신에 밀려 카탈로그가 영영 따라오지 못한다.
+     */
+    @Test
+    void refreshPassIsSkippedWhenDiscoveryExhaustsTheBudget() {
+        // 갱신 대상을 미리 둔다. 예산이 있었다면 읽혔을 공연이다.
+        upsertService.upsert(detail("PF_OLD", "오래된 제목", "R석 80,000원"), 500,
+                Instant.parse("2026-08-20T00:00:00Z"));
+        properties.setRefreshLimit(200);
+        // 목록 1 + 신규 상세 1 + 공연시설 1 = 3. 갱신에 남는 예산이 없다.
+        properties.setDailyCallBudget(3);
+        when(kopisClient.getPerformances(any(), any(), anyInt(), eq(100)))
+                .thenReturn(new KopisClient.Page(List.of("PF_NEW"), false));
+        when(kopisClient.getPerformance("PF_NEW")).thenReturn(detail("PF_NEW", "신규 공연", "R석 90,000원"));
+        when(kopisClient.getSeatScale("FC1")).thenReturn(500);
+
+        SyncRunSummary result = syncService.synchronize(RUN_DATE);
+
+        assertThat(result.createdCount()).isEqualTo(1);
+        assertThat(result.updatedCount()).isZero();
+        verify(kopisClient).getPerformance("PF_NEW");
+        verify(kopisClient, never()).getPerformance("PF_OLD");
+        assertThat(jdbcClient.sql("SELECT title FROM performance WHERE kopis_id = 'PF_OLD'")
+                .query(String.class).single()).isEqualTo("오래된 제목");
+    }
+
     @Test
     void refreshPassSkipsEndedPerformancesAndThoseBeyondTheHorizon() {
         Instant syncedAt = Instant.parse("2026-08-20T00:00:00Z");
