@@ -1,8 +1,8 @@
 package com.getit.matching;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
@@ -581,6 +581,88 @@ class AutomaticPurchaseMatchingTest {
                 .approve(anyString(), anyString(), anyString(), anyString(), anyInt());
     }
 
+    // ---- ESCROW-BUY-006 멈춘 수동 결제 정리 -------------------------------
+
+    @Test
+    @DisplayName("승인 전에 멈춘 수동 결제는 정리되고 매물과 카드가 함께 풀린다 (ESCROW-BUY-006)")
+    void releasesStalledHumanPaymentAndUnlocksTheCard() {
+        long humanListing = insertListing(l -> l.price(100_000));
+        long agentListing = insertListing(l -> l.price(100_000));
+        long agentId = insertAgent(a -> a.maxUnitPrice(100_000));
+
+        // 같은 구매자·같은 카드다. 이 조합이 두 자물쇠를 만든다 — 매물이 PAYMENT_PENDING에
+        // 갇히고, 같은 카드를 쓰는 에이전트 승인이 AP-PAY-002로 미뤄진다.
+        Payment stalled = paymentRepository.save(Payment.forHuman(
+                humanListing, BUYER, CARD, 100_000, 1, 0, 0,
+                "order-stalled-human", "idem-stalled-human", "fp"));
+        Payment automatic = paymentRepository.save(Payment.forAgent(
+                agentListing, agentId, BUYER, CARD, 100_000, 1, 0, "order-stalled-auto"));
+        jdbcClient.sql("UPDATE listing SET status = 'PAYMENT_PENDING' WHERE id = :id")
+                .param("id", humanListing).update();
+        backdateCreatedAt(stalled.getId());
+        approvalSucceeds();
+
+        // 정리 전에는 그 카드 때문에 자동구매 승인이 나가지 않는다.
+        orchestrator.authorize(automatic.getId());
+        assertThat(paymentRepository.findById(automatic.getId()).orElseThrow()
+                .getProviderIdempotencyKey()).isNull();
+
+        scheduler().releaseStalledHuman();
+
+        Payment after = paymentRepository.findById(stalled.getId()).orElseThrow();
+        assertThat(after.getStatus()).isEqualTo(PaymentStatus.FAILED);
+        assertThat(listingStatus(humanListing)).isEqualTo("AVAILABLE");
+        // 제공자 호출이 한 번도 나가지 않았음을 확정으로 보고 취소한 것이다. 조회도 하지 않는다.
+        verify(cardPaymentGateway, never()).lookupByOrderId(anyString(), any());
+        assertThat(notificationCount(BUYER, "PURCHASE_ABANDONED")).isEqualTo(1);
+        // 자동구매가 아니므로 자동구매 문구를 보내지 않는다.
+        assertThat(notificationCount(BUYER, "AUTO_PURCHASE_PAYMENT_FAILED")).isZero();
+
+        // 카드가 풀렸으니 미뤄 뒀던 승인이 이제 나간다.
+        orchestrator.authorize(automatic.getId());
+        assertThat(paymentRepository.findById(automatic.getId()).orElseThrow().getStatus())
+                .isEqualTo(PaymentStatus.SUCCEEDED);
+    }
+
+    @Test
+    @DisplayName("유예 안의 결제·자동구매 결제·이미 승인을 발행한 결제는 정리 대상이 아니다")
+    void releaseLeavesEveryOtherPaymentAlone() {
+        long freshListing = insertListing(l -> l.price(100_000));
+        long issuedListing = insertListing(l -> l.price(100_000));
+        long agentListing = insertListing(l -> l.price(100_000));
+        long agentId = insertAgent(a -> a.maxUnitPrice(100_000));
+
+        // 방금 선점한 정상 요청. 지금 승인을 발행하러 가는 중일 수 있다.
+        Payment fresh = paymentRepository.save(Payment.forHuman(
+                freshListing, BUYER, CARD, 100_000, 1, 0, 0,
+                "order-fresh-human", "idem-fresh-human", "fp"));
+        // 오래됐지만 이미 마커를 커밋했다 — 청구가 일어났을 수 있으므로 손대면 안 된다.
+        Payment issued = paymentRepository.save(Payment.forHuman(
+                issuedListing, BUYER_2, CARD_2, 100_000, 1, 0, 0,
+                "order-issued-human", "idem-issued-human", "fp"));
+        Payment automatic = paymentRepository.save(Payment.forAgent(
+                agentListing, agentId, BUYER_2, CARD_2, 100_000, 1, 0, "order-untouched-auto"));
+        for (long id : new long[] {freshListing, issuedListing, agentListing}) {
+            jdbcClient.sql("UPDATE listing SET status = 'PAYMENT_PENDING' WHERE id = :id")
+                    .param("id", id).update();
+        }
+        finalizer.commitIdempotencyMarker(issued.getId());
+        backdateCreatedAt(issued.getId());
+        backdateCreatedAt(automatic.getId());
+
+        scheduler().releaseStalledHuman();
+
+        for (Payment untouched : new Payment[] {fresh, issued, automatic}) {
+            assertThat(paymentRepository.findById(untouched.getId()).orElseThrow().getStatus())
+                    .isEqualTo(PaymentStatus.REQUESTED);
+        }
+        assertThat(listingStatus(freshListing)).isEqualTo("PAYMENT_PENDING");
+        assertThat(listingStatus(issuedListing)).isEqualTo("PAYMENT_PENDING");
+        assertThat(listingStatus(agentListing)).isEqualTo("PAYMENT_PENDING");
+        assertThat(notificationCount(BUYER, "PURCHASE_ABANDONED")).isZero();
+        assertThat(notificationCount(BUYER_2, "PURCHASE_ABANDONED")).isZero();
+    }
+
     // ---- 도우미 -----------------------------------------------------------
 
     private ReconciliationScheduler scheduler() {
@@ -596,6 +678,11 @@ class AutomaticPurchaseMatchingTest {
     private String listingStatus(long listingId) {
         return jdbcClient.sql("SELECT status FROM listing WHERE id = :id")
                 .param("id", listingId).query(String.class).single();
+    }
+
+    private long notificationCount(long userId, String type) {
+        return jdbcClient.sql("SELECT COUNT(*) FROM notification WHERE user_id = :uid AND type = :type")
+                .param("uid", userId).param("type", type).query(Long.class).single();
     }
 
     private String agentStatus(long agentId) {
