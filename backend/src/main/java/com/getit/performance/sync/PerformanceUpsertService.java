@@ -3,6 +3,11 @@ package com.getit.performance.sync;
 import com.getit.performance.Performance;
 import com.getit.performance.PerformanceRepository;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.util.Collection;
+import java.util.List;
+import java.util.Set;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -56,10 +61,20 @@ public class PerformanceUpsertService {
                 });
     }
 
+    /** 갱신 패스가 다시 읽을 공연을 오래된 것부터 상한만큼 돌려준다({@code PERF-BATCH-011}). */
     @Transactional(readOnly = true)
-    public boolean wasSyncedSince(String kopisId, Instant boundary) {
-        return performanceRepository.existsByKopisIdAndLastSyncedAtGreaterThanEqual(
-                kopisId, boundary);
+    public List<String> refreshTargets(LocalDate runDate, LocalDate horizon, int limit) {
+        return performanceRepository.findRefreshTargets(
+                runDate, horizon, PageRequest.of(0, limit));
+    }
+
+    /** 이미 카탈로그에 있는 식별자만 골라낸다({@code PERF-BATCH-010}). */
+    @Transactional(readOnly = true)
+    public Set<String> knownKopisIds(Collection<String> kopisIds) {
+        if (kopisIds.isEmpty()) {
+            return Set.of();
+        }
+        return Set.copyOf(performanceRepository.findKnownKopisIds(kopisIds));
     }
 
     private void validate(KopisClient.Detail detail) {

@@ -1,7 +1,6 @@
 package com.getit.performance.sync;
 
 import java.time.Instant;
-import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,24 +18,6 @@ public class PerformanceSyncRunStore {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public long start(Instant startedAt) {
         return repository.save(PerformanceSyncRun.start(startedAt)).getId();
-    }
-
-    /** 연속된 예산 소진 실행 중 가장 처음 시작한 시각을 반환한다. */
-    @Transactional(readOnly = true)
-    public Instant resumeBoundary() {
-        List<PerformanceSyncRun> runs = repository.findAllByOrderByStartedAtDescIdDesc();
-        if (runs.isEmpty() || !runs.getFirst().isBudgetExhausted()) {
-            return null;
-        }
-
-        Instant boundary = null;
-        for (PerformanceSyncRun run : runs) {
-            if (!run.isBudgetExhausted()) {
-                break;
-            }
-            boundary = run.getStartedAt();
-        }
-        return boundary;
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
