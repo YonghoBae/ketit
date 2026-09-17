@@ -20,6 +20,13 @@ public class PerformanceSyncService {
     private final KopisClient kopisClient;
     private final KopisProperties properties;
     private final PerformanceUpsertService upsertService;
+    /** `performance_sync_run.aborted_reason`의 컬럼 길이다(ERD §3.21). */
+    private static final int MAX_ABORTED_REASON = 500;
+
+    /** 쿼리 문자열에 실리는 자격 증명 이름들. 값만 가리고 이름은 남긴다 — 어디서 났는지는 봐야 한다. */
+    private static final java.util.regex.Pattern CREDENTIAL =
+            java.util.regex.Pattern.compile("(?i)\\b(service|serviceKey|apiKey|key|token|secret)=[^&\\s]+");
+
     private final PerformanceSyncRunStore runStore;
 
     public PerformanceSyncService(
@@ -41,16 +48,44 @@ public class PerformanceSyncService {
         CallBudget budget = new CallBudget(properties.getDailyCallBudget());
         Map<String, Optional<Integer>> seatScaleCache = new HashMap<>();
 
+        String abortedReason = null;
         try {
             loadPages(runDate, startedAt, budget, seatScaleCache, summary);
             refreshKnown(runDate, startedAt, budget, seatScaleCache, summary);
         } catch (RuntimeException e) {
-            log.error("KOPIS 주간 적재 실행이 중단됐다. runId={}", runId, e);
+            log.error("KOPIS 적재 실행이 중단됐다. runId={}", runId, e);
+            abortedReason = abortedReason(e);
         } finally {
             SyncRunSummary completed = summary.snapshot();
-            runStore.finish(runId, Instant.now(), completed);
+            runStore.finish(runId, Instant.now(), completed, abortedReason);
         }
         return summary.snapshot();
+    }
+
+    /**
+     * 실행 기록에 남길 중단 사유({@code PERF-BATCH-006}).
+     *
+     * <p>예전에는 예외를 로그에만 쓰고 요약(전부 0)을 그대로 저장했다. 그래서 관리자 화면에서
+     * 중단된 실행이 <b>아무 일도 없었던 정상 실행과 구분되지 않았다</b> — S15P21B105-134에서
+     * 이 때문에 원인 파악이 한 단계 늦었다.
+     *
+     * <p>담는 것은 예외 종류와 요약 메시지뿐이다. 스택 트레이스와 KOPIS 응답 원문은 로그에
+     * 남긴다. 이 값은 관리자 화면에 실리고, 그 화면은 진단 도구가 아니라 상태 확인용이다.
+     */
+    private static String abortedReason(RuntimeException e) {
+        String message = e.getMessage() == null ? "" : mask(e.getMessage());
+        String reason = e.getClass().getSimpleName() + (message.isBlank() ? "" : ": " + message);
+        return reason.length() <= MAX_ABORTED_REASON ? reason : reason.substring(0, MAX_ABORTED_REASON);
+    }
+
+    /**
+     * 사유 문자열에서 자격 증명을 가린다.
+     *
+     * <p>KOPIS 호출 예외 메시지에는 요청 URL이 들어갈 수 있고 그 URL에는 서비스 키가 붙는다.
+     * 키가 관리자 화면과 DB에 그대로 적히면 그 자체가 유출이다.
+     */
+    private static String mask(String message) {
+        return CREDENTIAL.matcher(message).replaceAll("$1=***");
     }
 
     private void loadPages(

@@ -19,6 +19,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -271,6 +272,48 @@ class PerformanceSyncIntegrationTest {
         assertThat(result.updatedCount()).isZero();
         verify(kopisClient, never()).getPerformance(any());
         verify(kopisClient, never()).getSeatScale(any());
+    }
+
+    @Test
+    @DisplayName("PERF-BATCH-006: 실행이 통째로 끊기면 중단 사유가 기록되고 서비스 키는 가려진다")
+    void abortedRunRecordsItsReasonWithCredentialsMasked() throws Exception {
+        // 목록 조회가 예외로 끊긴다. 예전에는 이 실행이 "시도 0 · 생성 0 · 실패 0"으로 남아
+        // 관리자 화면에서 정상 실행과 구분되지 않았다(S15P21B105-134에서 진단이 늦었다).
+        when(kopisClient.getPerformances(any(), any(), anyInt(), eq(100)))
+                .thenThrow(new IllegalStateException(
+                        "요청 실패 http://kopis.or.kr/openApi/restful/pblprfr?service=SECRETKEY123&page=1"));
+
+        SyncRunSummary summary = syncService.synchronize(RUN_DATE);
+
+        // 요약은 그대로 0이다 — 그래서 기록 쪽에 사유가 남아야 한다.
+        assertThat(summary.attemptedCount()).isZero();
+
+        mockMvc.perform(get("/api/admin/performance-sync-runs")
+                        .header("Authorization", "Bearer " + tokenService.issueAccessToken(1L, Role.ADMIN)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].abortedReason").value(
+                        "IllegalStateException: 요청 실패 http://kopis.or.kr/openApi/restful/pblprfr?service=***&page=1"))
+                // 항목별 실패와는 다른 축이다. 실행이 끊겼으므로 항목 실패는 0건이다.
+                .andExpect(jsonPath("$.items[0].failures").isEmpty())
+                .andExpect(jsonPath("$.items[0].finishedAt").isNotEmpty());
+    }
+
+    @Test
+    @DisplayName("정상 종료한 실행의 중단 사유는 비어 있다 — 항목 실패와 다른 축이다")
+    void normalRunHasNoAbortedReason() throws Exception {
+        when(kopisClient.getPerformances(any(), any(), anyInt(), eq(100)))
+                .thenReturn(new KopisClient.Page(List.of("PF1"), false));
+        when(kopisClient.getPerformance("PF1")).thenThrow(new KopisException(
+                SyncFailureReason.KOPIS_CALL_FAILED, "원문은 저장하지 않는다"));
+
+        syncService.synchronize(RUN_DATE);
+
+        mockMvc.perform(get("/api/admin/performance-sync-runs")
+                        .header("Authorization", "Bearer " + tokenService.issueAccessToken(1L, Role.ADMIN)))
+                .andExpect(status().isOk())
+                // 항목 한 건이 실패했어도 실행은 계속됐다(PERF-BATCH-005).
+                .andExpect(jsonPath("$.items[0].failures[0].reason").value("KOPIS_CALL_FAILED"))
+                .andExpect(jsonPath("$.items[0].abortedReason").doesNotExist());
     }
 
     @Test

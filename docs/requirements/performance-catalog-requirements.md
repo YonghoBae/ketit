@@ -47,7 +47,7 @@
 | PERF-BATCH-003 | The batch stops when its configured daily call budget is exhausted and resumes from the unprocessed remainder at the next run. |
 | PERF-BATCH-004 | Reloading is idempotent on the KOPIS performance identifier: an existing row is updated in place and no duplicate performance row is created. |
 | PERF-BATCH-005 | Each performance is loaded in its own transaction, so one failing item is skipped with its previously stored values intact while the run continues. |
-| PERF-BATCH-006 | Every run records started time, finished time, attempted/updated/created/skipped counts, and per-item failure reasons. |
+| PERF-BATCH-006 | Every run records started time, finished time, attempted/updated/created/skipped counts, per-item failure reasons, and the reason when the run itself aborted. |
 | PERF-BATCH-007 | Skipped items are retried only by the next nightly run; no intra-run automatic retry loop exists. |
 | PERF-BATCH-008 | A performance that KOPIS stops returning is never deleted or hidden, because listings and sessions reference it. |
 | PERF-BATCH-009 | The loaded field set is exactly performance title, period, genre, poster URL, venue name, and `seatscale` from KOPIS plus seat grades and face values from `pcseguidance`. |
@@ -98,8 +98,11 @@ KOPIS는 일일 호출 제한이 있고, KOPIS가 죽어도 GETIT은 멀쩡해�
 - **PERF-BATCH-005** 공연 한 건을 트랜잭션 하나로 적재하므로, 한 건이 실패해도 그 공연의 기존 저장값은 그대로 유지되고 실행은 다음 공연으로 계속된다.
   - 실패한 항목은 부분 갱신된 상태로 남지 않는다. 갱신 전체가 커밋되거나 전체가 롤백된다.
   - 응답 필드 누락, 형식 오류, 개별 호출 실패는 모두 그 공연 한 건의 실패로만 처리한다.
-- **PERF-BATCH-006** 모든 실행은 시작 시각, 종료 시각, 시도·생성·갱신·건너뜀 건수, 항목별 실패 사유를 기록한다.
+- **PERF-BATCH-006** 모든 실행은 시작 시각, 종료 시각, 시도·생성·갱신·건너뜀 건수, 항목별 실패 사유, 그리고 **실행 자체가 중단된 경우 그 사유**를 기록한다.
   - 관리자는 이 기록으로 적재 상태를 확인한다. 실패 사유에는 KOPIS 응답 원문 대신 분류된 사유와 공연 식별자를 남긴다.
+  - **중단 사유를 남기는 이유**(2026-09-17 추가): 실행이 통째로 끊긴 경우가 기록에서 정상 실행과 구분되지 않았다. 예외를 잡아 로그에만 쓰고 요약은 그대로 저장했으므로, 관리자 화면에는 "시도 0 · 생성 0 · 실패 0"으로 남아 **아무 일도 없었던 실행처럼 보였다.** 실제로 S15P21B105-134에서 이 때문에 원인 파악이 한 단계 늦었다.
+  - 남기는 것은 **분류 가능한 짧은 사유**다(예외 종류와 요약 메시지). 스택 트레이스와 원문은 로그에만 둔다 — 기록은 관리자가 읽는 화면에 실리고, 그 화면은 진단 도구가 아니라 상태 확인용이다.
+  - **자격 증명이 사유에 섞이지 않게 가린다.** KOPIS 호출 예외 메시지에는 요청 URL이 들어갈 수 있고 그 URL에는 서비스 키가 붙는다. 키가 관리자 화면과 DB에 그대로 적히면 그 자체가 유출이다.
 - **PERF-BATCH-007** 건너뛴 항목은 다음 야간 실행에서만 재시도하며, 실행 중 자동 재시도 루프를 만들지 않는다.
   - 카탈로그는 주 단위로 갱신되면 충분한 데이터다. 실패 항목마다 백오프 재시도 스케줄러를 만들 이유가 없다.
 - **PERF-BATCH-008** KOPIS가 더 이상 반환하지 않는 공연도 삭제하거나 숨기지 않는다.
@@ -238,7 +241,7 @@ KOPIS의 `dtguidance`는 `"화~금(19:30), 토(15:00,19:00)"` 형태의 안내 �
 | AC-PERF-BATCH-003 | 일일 호출 한도가 남은 처리 대상보다 작은 상태 | 야간 배치 실행 | 한도 소진 시점에 정상 종료로 기록, 그때까지 적재된 공연은 커밋 유지, 미처리 대상은 다음 실행에서 처리 |
 | AC-PERF-BATCH-004 | 이미 적재된 공연 1건과 같은 식별자를 담은 새 응답 | 같은 식별자로 적재를 두 번 수행(두 번째는 발견 패스가 아니라 갱신 경로로 들어온다 — `PERF-BATCH-010`) | `performance` 행 수 불변, 두 번째 적재 후 필드값이 최신 응답과 일치, 중복 행 0건, 등급 행도 최종 상태가 문자열과 일치 |
 | AC-PERF-BATCH-005 | 공연 3건 중 두 번째 응답의 필수 필드가 누락 | 야간 배치 실행 | 1·3번 공연은 갱신 커밋, 2번 공연은 기존 저장값 그대로 유지되고 부분 갱신 0건, 실행은 3번까지 계속 진행 |
-| AC-PERF-BATCH-006 | 성공 2건과 실패 1건이 섞인 실행 | 배치 종료 | 실행 기록에 시작·종료 시각과 시도 3·건너뜀 1 건수, 실패 공연 식별자와 분류된 사유가 남음 |
+| AC-PERF-BATCH-006 | 성공 2건과 실패 1건이 섞인 실행, 그리고 목록 조회가 예외로 끊긴 실행 | 배치 종료 | 앞 실행은 시작·종료 시각과 시도 3·건너뜀 1 건수, 실패 공연 식별자와 분류된 사유가 남음. 뒤 실행은 중단 사유가 남고 그 사유 문자열에 서비스 키가 포함되지 않음 |
 | AC-PERF-BATCH-007 | 직전 실행에서 건너뛴 공연 1건 | 다음 야간 실행 전까지 대기 | 실행 중 재시도로 발생한 KOPIS 호출 0회, 다음 야간 실행에서 해당 공연을 다시 시도 |
 | AC-PERF-BATCH-008 | 매물과 회차가 달린 공연이 KOPIS 응답에서 사라짐 | 야간 배치 실행 | `performance` 행 유지, 삭제·숨김 플래그 변경 0건, 해당 공연의 기존 매물과 주문 조회가 정상 동작 |
 | AC-PERF-BATCH-009 | KOPIS가 공연명·기간·장르·포스터 URL·공연장명·`seatscale`과 `pcseguidance`·`dtguidance`를 함께 반환 | 야간 배치 실행 | 앞의 여섯 값과 `seatscale`이 저장되고 등급·정가는 `pcseguidance` 파싱 결과로 저장, 포스터는 URL 문자열만 저장되고 이미지 다운로드 0회, `dtguidance`를 담은 컬럼이 스키마에 없어 저장 0건이고 파싱 호출 0회, 회차 행 생성 0건 |

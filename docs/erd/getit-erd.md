@@ -908,6 +908,7 @@ erDiagram
 | `skipped_count` | `INT` | NOT NULL | — | — | ADMIN | 건너뛴 공연 수 |
 | `budget_exhausted` | `BOOLEAN` | NOT NULL | — | — | ADMIN | 일일 호출 한도 소진으로 정상 종료했는지 |
 | `failures` | `JSON` | NOT NULL, DEFAULT `('[]')` | — | — | ADMIN | 항목별 실패 목록. 원소는 `{ "kopisId": ..., "reason": ... }`이며 **KOPIS 응답 원문을 담지 않는다** |
+| `aborted_reason` | `VARCHAR(500)` | NULL | — | — | ADMIN | **실행 자체가 중단된 사유**(2026-09-17 신설, `PERF-BATCH-006`). 정상 종료면 NULL이다. 예외 종류와 요약 메시지만 담으며 스택 트레이스와 KOPIS 응답 원문은 로그에만 둔다. **서비스 키는 가려서 저장한다** — 호출 예외 메시지에 요청 URL이 섞이면 키가 그대로 적히게 된다 |
 | `created_at` | `DATETIME(6)` | NOT NULL | — | — | ADMIN | 행 생성 시각 |
 
 근거는 `performance-catalog-api.md` §1.3이며 규범 문장은 `PERF-BATCH-006`이다. 수정·삭제가 없으므로 `version`과 `updated_at`을 두지 않는다.

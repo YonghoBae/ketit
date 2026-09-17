@@ -740,7 +740,8 @@ Authorization: Bearer <access-token>
       "budgetExhausted": false,
       "failures": [
         { "kopisId": "PF251099", "reason": "REQUIRED_FIELD_MISSING" }
-      ]
+      ],
+      "abortedReason": null
     },
     {
       "id": 11,
@@ -751,7 +752,8 @@ Authorization: Bearer <access-token>
       "updatedCount": 408,
       "skippedCount": 0,
       "budgetExhausted": true,
-      "failures": []
+      "failures": [],
+      "abortedReason": "NullPointerException: Cannot invoke \"KopisClient$Page.kopisIds()\" because the return value is null"
     }
   ],
   "nextCursor": null,
@@ -762,6 +764,10 @@ Authorization: Bearer <access-token>
 - `budgetExhausted`가 `true`인 실행은 실패가 아니라 정상 종료이며, 그때까지 적재된 공연은 커밋된 상태다. 미처리분은 다음 야간 실행이 이어받는다(`PERF-BATCH-003`).
 - 배치가 전부 실패한 실행도 `attemptedCount > 0`, `createdCount = 0`, `updatedCount = 0`으로 남는다. 이 경우에도 사용자 조회·등록은 정상 동작한다(`PERF-BATCH-002`).
 - `failures[].reason`은 **분류된 사유 코드**이며 KOPIS 응답 원문을 넣지 않는다(`PERF-BATCH-006`). 값은 `REQUIRED_FIELD_MISSING`, `MALFORMED_RESPONSE`, `KOPIS_CALL_FAILED`, `PERSIST_FAILED` 넷이다.
+- **`abortedReason`은 실행 자체가 끊긴 사유다**(`PERF-BATCH-006`). 정상 종료면 `null`이다. 예전에는 이 값이 없어서 중단된 실행이 "시도 0 · 생성 0 · 실패 0"으로 남아 **아무 일도 없었던 정상 실행과 구분되지 않았다** — S15P21B105-134에서 이 때문에 원인 파악이 한 단계 늦었다.
+  - 담는 것은 예외 종류와 요약 메시지뿐이다. 스택 트레이스와 KOPIS 응답 원문은 로그에만 남는다. 이 값은 관리자 화면에 실리고, 그 화면은 진단 도구가 아니라 상태 확인용이다.
+  - **서비스 키는 가려서 저장한다.** 호출 예외 메시지에 요청 URL이 섞이면 키가 그대로 적히게 된다. `service=`·`apiKey=`·`token=` 같은 이름 뒤의 값은 `***`로 바꾼 뒤 기록한다.
+  - `failures`(항목별 실패)와 다른 축이다. 항목 몇 건이 실패해도 실행은 계속되므로(`PERF-BATCH-005`) 그때 `abortedReason`은 `null`이다.
 - 아직 진행 중인 실행은 `finishedAt`이 `null`이다.
 - 이 경로는 조회 전용이다. 배치를 수동으로 트리거하는 엔드포인트는 두지 않는다. `PERF-BATCH-007`이 실행 중 재시도를 금지하고 재시도 주체를 다음 야간 실행 하나로 못박았으므로, 수동 트리거는 그 규정을 우회하는 경로가 된다.
 

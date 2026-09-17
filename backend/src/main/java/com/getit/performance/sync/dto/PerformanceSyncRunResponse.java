@@ -15,7 +15,9 @@ public record PerformanceSyncRunResponse(
         int updatedCount,
         int skippedCount,
         boolean budgetExhausted,
-        List<SyncFailure> failures) {
+        List<SyncFailure> failures,
+        /** 실행 자체가 중단된 사유. 정상 종료면 null이다(`PERF-BATCH-006`). */
+        String abortedReason) {
 
     public static PerformanceSyncRunResponse from(PerformanceSyncRun run) {
         return new PerformanceSyncRunResponse(
@@ -27,6 +29,7 @@ public record PerformanceSyncRunResponse(
                 run.getUpdatedCount(),
                 run.getSkippedCount(),
                 run.isBudgetExhausted(),
-                run.getFailures());
+                run.getFailures(),
+                run.getAbortedReason());
     }
 }
