@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { useAuth } from '../../auth/AuthProvider'
 import { ApiError } from '../../api/client'
-import { USE_MOCK_API } from '../../config/runtime'
 import { pointsWorkspace } from '../../features/points/workspace'
 import { useProfileResource } from '../../features/profile/useProfileResource'
 import { LoadingState, ErrorState } from '../../features/common/AsyncState'
@@ -36,7 +35,6 @@ function PointHistory({ token }: { token: string | null }) {
   const status = error instanceof ApiError ? error.status : undefined
   return <div className="grid w-full gap-5">
     <div className="flex flex-wrap items-center justify-end gap-3"><h1 className="sr-only">포인트 내역</h1><Button variant="secondary" disabled={loading} onClick={refresh}>새로고침</Button></div>
-    {USE_MOCK_API && <p className="rounded-md bg-soft p-3 text-sm">미리보기입니다. 예시 잔액과 내역이며 실제 결제·환불에 반영되지 않습니다.</p>}
     {loading && <LoadingState message="포인트를 불러오는 중이에요." />}
     {!!error && <ErrorState error={error} title={status === 403 ? '조회 권한이 없습니다.' : '포인트를 불러오지 못했어요.'} action={status === 401 ? <Link className="inline-flex min-h-11 items-center font-bold" to="/login" state={{ from: '/my/points' }}>다시 로그인</Link> : status === 403 ? <Link className="inline-flex min-h-11 items-center font-bold" to="/my">마이페이지로</Link> : <Button onClick={status === 400 || status === 422 ? refresh : () => void reload()}>{status === 400 || status === 422 ? '첫 페이지부터 다시 조회' : '다시 불러오기'}</Button>} />}
     {data && <>

@@ -299,7 +299,7 @@ export const initialAgents: Agent[] = [
     poster: '/assets/poster-jekyll.svg',
     sessionLabel: '8/25, 8/27',
     conditionSummary: 'VIP/R석 · 2매 연석 · 150,000원 이하',
-    seatTypeLabel: '지정석 (RESERVED) · 연석 보증',
+    seatTypeLabel: '지정석 · 연석 보증',
     reviewScore: '4.0점 이상',
     expiry: '회차 시작 3시간 전 자동 종료',
     maxPrice: 150000,
@@ -316,7 +316,7 @@ export const initialAgents: Agent[] = [
     poster: '/assets/poster-day6.svg',
     sessionLabel: '9/5(금) 회차',
     conditionSummary: '스탠딩 · 1매 · 130,000원 이하',
-    seatTypeLabel: '스탠딩 (STANDING)',
+    seatTypeLabel: '스탠딩',
     reviewScore: '무관',
     expiry: '회차 당일 자동 종료',
     maxPrice: 130000,
@@ -620,14 +620,14 @@ export function escrowSteps(order: Order): EscrowStep[] {
   const { confirmed, ticketSent, ticketSentSkipped } = orderProgress(order)
   return [
     {
-      title: '1. 결제 완료 (PAID)',
+      title: '1. 결제 완료',
       body: '등록된 카드로 안전결제가 승인되었어요.',
       state: '완료',
       done: true,
       skipped: false,
     },
     {
-      title: '2. 티켓 전달 (TICKET_SENT)',
+      title: '2. 티켓 전달',
       body: ticketSentSkipped
         ? '판매자 전달 기록 없이 구매확정돼서 이 단계는 기록되지 않았어요.'
         : '판매자가 모바일 티켓 링크를 구매자에게 전송해요.',
@@ -643,7 +643,7 @@ export function escrowSteps(order: Order): EscrowStep[] {
       skipped: false,
     },
     {
-      title: '4. 구매확정 → 판매자 정산 (CONFIRMED)',
+      title: '4. 구매확정 → 판매자 정산',
       body: '구매확정 시 판매자 정산계좌로 대금이 100% 입금돼요.',
       state: confirmed ? '정산 완료' : '대기',
       done: confirmed,
@@ -656,7 +656,7 @@ export function escrowSteps(order: Order): EscrowStep[] {
 export const agentFormOptions = {
   sessions: ['8/25(월) 19:30', '8/27(수) 19:30', '8/29(금) 19:30', '8/30(토) 14:00'],
   quantities: ['1매', '2매', '3매', '4매'],
-  seatTypes: ['지정석 (RESERVED)', '스탠딩 (STANDING)'],
+  seatTypes: ['지정석', '스탠딩'],
   seatGrades: ['VIP석 / R석', 'S석 이상', '전체 등급'],
   reviewScores: ['무관', '3.5점 이상', '4.0점 이상', '4.5점 이상'],
   expiries: ['회차 시작 3시간 전 자동 종료', '회차 당일 자동 종료', '직접 종료할 때까지 유지'],

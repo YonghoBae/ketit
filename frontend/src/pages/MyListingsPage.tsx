@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router'
 import { ApiError, type ListingStatus, type OwnedListing, type OwnedListingPage } from '../api'
 import { useAuth } from '../auth/AuthProvider'
-import { USE_MOCK_API } from '../config/runtime'
 import { won } from '../data/mockData'
 import Button from '../features/common/Button'
 import Modal from '../features/common/Modal'
@@ -69,7 +68,6 @@ export default function MyListingsPage() {
   }
   return <div className="grid gap-5">
     <div className="flex items-center justify-end gap-3"><h1 className="sr-only">내 매물 관리</h1><Link className={buttonClass()} to="/sell">판매 등록</Link></div>
-    {USE_MOCK_API && <p className="rounded-md bg-soft p-3 text-sm">미리보기 모드입니다. 예시 매물로 동작하며 새로고침하면 초기화됩니다.</p>}
     {notice && <p role="status" className="rounded-md bg-green-soft p-3 text-sm">{notice}</p>}
     <div className="grid grid-cols-2 gap-3">
       <label className="grid gap-2 text-sm font-bold">매물 상태<select className="min-h-12 rounded-md border border-line bg-surface px-3" value={status ?? ''} onChange={(event) => changeFilter('status', event.target.value)}><option value="">전체 상태</option>{Object.entries(states).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>

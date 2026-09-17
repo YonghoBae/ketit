@@ -29,7 +29,7 @@ describe('CheckoutPage', () => {
 
   it('agrees with PriceBreakdown on every money row', () => {
     renderAt('/checkout/laughs')
-    expect(screen.getByText('정가 (KOPIS 연동)').nextElementSibling).toHaveTextContent(
+    expect(screen.getByText('정가').nextElementSibling).toHaveTextContent(
       '190,000원',
     )
     expect(screen.getByText('배송비').nextElementSibling).toHaveTextContent(

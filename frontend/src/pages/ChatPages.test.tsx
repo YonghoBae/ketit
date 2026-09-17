@@ -46,7 +46,7 @@ describe('AgentChatPage — /agents/new/chat', () => {
     expect(screen.getByText('이 조건으로 예약구매를 등록할까요?')).toBeInTheDocument()
     expect(screen.getByText('데스노트')).toBeInTheDocument()
     expect(screen.getByText('170,000원 이하')).toBeInTheDocument()
-    expect(screen.getByText('알림 전용 (NOTIFY_ONLY)')).toBeInTheDocument()
+    expect(screen.getByText('알림 전용')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '이 조건으로 예약구매 등록하기' }))
     expect(screen.getByText('진행 중인 예약구매 (3건)')).toBeInTheDocument()
