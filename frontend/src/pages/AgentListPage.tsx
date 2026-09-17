@@ -13,8 +13,8 @@ export default function AgentListPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      {/* 원본 agent-home은 타이틀 바(`예약 구매`)와 별개로 본문 헤드라인을 갖는다. */}
-      <h1 className="sr-only">티켓 맞춤 예약구매</h1>
+      {/* 원본 agent-home은 타이틀 바(`자동구매`)와 별개로 본문 헤드라인을 갖는다. */}
+      <h1 className="sr-only">티켓 맞춤 자동구매</h1>
       <p className="text-sm text-ink-secondary">
         조건에 맞는 매물이 등록되면 KETIT이 대신 찾아 알려주거나 자동으로 결제해요.
       </p>
@@ -35,11 +35,11 @@ export default function AgentListPage() {
         </Link>
       </div>
       <h2 className="text-base font-semibold text-ink">
-        진행 중인 예약구매 ({agents.length}건)
+        진행 중인 자동구매 ({agents.length}건)
       </h2>
       {agents.length === 0 ? (
         <EmptyNote hint="위에서 조건을 설정하면 KETIT이 대신 찾아요.">
-          등록된 예약구매 조건이 없어요
+          등록된 자동구매 조건이 없어요
         </EmptyNote>
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

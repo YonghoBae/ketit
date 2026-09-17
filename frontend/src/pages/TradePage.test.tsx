@@ -58,8 +58,8 @@ describe('TradePage', () => {
     expect(screen.getAllByText('178,000원')).toHaveLength(1)
   })
 
-  // 체크아웃으로 만든 주문은 예약구매로 체결됐다고 말하지 않는다.
-  it('does not claim a checkout order completed as a 예약구매', async () => {
+  // 체크아웃으로 만든 주문은 자동구매로 체결됐다고 말하지 않는다.
+  it('does not claim a checkout order completed as a 자동구매', async () => {
     const user = userEvent.setup()
     renderAt('/tickets/laughs')
     await user.click(screen.getByRole('button', { name: '안전결제로 구매하기' }))
@@ -67,7 +67,7 @@ describe('TradePage', () => {
     expect(screen.getByText('구매 방식').nextElementSibling).toHaveTextContent(
       '직접 결제 (일반 구매)',
     )
-    expect(screen.queryByText('조건부 예약구매 완료')).not.toBeInTheDocument()
+    expect(screen.queryByText('조건부 자동구매 완료')).not.toBeInTheDocument()
   })
 
   it('shows the escrow hero and the 양도 진행 timeline alongside the order-status one', () => {

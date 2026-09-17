@@ -49,7 +49,7 @@ describe('관심 티켓 · 최근 본 티켓', () => {
     renderAt('/my/wishlist')
     expect(screen.getByRole('heading', { level: 1, name: '관심 티켓' })).toBeInTheDocument()
     expect(screen.getAllByRole('article')).toHaveLength(wishlist.length)
-    // 역경매 줄은 역경매 현재가, 일반 줄은 티켓가
+    // 자동인하 줄은 자동인하 현재가, 일반 줄은 티켓가
     expect(screen.getByText('178,000원')).toBeInTheDocument()
     expect(screen.getByText('↓ 다음 174,000원')).toBeInTheDocument()
     expect(screen.getByText('121,000원')).toBeInTheDocument()
@@ -271,7 +271,7 @@ describe('내 정보 & 설정', () => {
     const user = userEvent.setup()
     renderAt('/my/support')
     expect(screen.getByRole('link', { name: '1:1 고객센터 상담 시작' })).toBeInTheDocument()
-    await user.click(screen.getByText(/역경매 최저가 도달 후 유지/))
+    await user.click(screen.getByText(/자동인하 최저가 도달 후 유지/))
     expect(screen.getByText(/최저가에 도달하면/)).toBeVisible()
   })
 

@@ -1,4 +1,4 @@
-/** 대화 한 줄에서 예약구매 조건을 읽는다. `지킬앤하이드 15만 원 이하` → `{ title, maxPrice }`. */
+/** 대화 한 줄에서 자동구매 조건을 읽는다. `지킬앤하이드 15만 원 이하` → `{ title, maxPrice }`. */
 export type Condition = { title: string; maxPrice: number }
 
 export function parseCondition(text: string): Condition {

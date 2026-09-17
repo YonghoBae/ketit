@@ -77,7 +77,16 @@ public/sw.js    웹 푸시 서비스워커
 | `market/PerformanceListings` | 공연 상세 | 그 공연의 매물 목록. 선별·정렬은 서버가 검색과 같은 술어로 한다 |
 | `trade/TicketStub` | 거래 진행 | 주문 카드(가로 절취선) |
 | `trade/EvidencePicker` | 분쟁 | 이미지·MP4 첨부 |
-| `my/ui` (8개 export) | MY 4곳 + 마켓·검색·예약구매 | `EmptyNote` `DealCard` `Badge` `TabBar` `MenuGroup` `MenuItem` `HeartButton` `cardClass`. `my/` 아래 있지만 앱 전역이다. 아이콘은 `AppShell/icons.tsx`에 둔다 — 여기 있던 `ClockIcon`은 아무도 쓰지 않았고 굵기도 공용 규칙(stroke 2)과 달랐다 |
+| `my/ui` (8개 export) | MY 4곳 + 마켓·검색·자동구매 | `EmptyNote` `DealCard` `Badge` `TabBar` `MenuGroup` `MenuItem` `HeartButton` `cardClass`. `my/` 아래 있지만 앱 전역이다. 아이콘은 `AppShell/icons.tsx`에 둔다 — 여기 있던 `ClockIcon`은 아무도 쓰지 않았고 굵기도 공용 규칙(stroke 2)과 달랐다 |
+
+### 기능 이름 — 화면에는 둘만 쓴다
+
+| 화면 문구 | 가리키는 것 | 쓰지 않는 말 |
+|---|---|---|
+| **자동구매** | 조건 기반 자동결제(요구사항 `AP-*`, 하단 탭). 매물 하나만 감시하는 목표가 예약도 자동구매다 | 예약구매 · 예약 구매 · 목표가 예약 |
+| **자동인하** | 시간에 따라 가격이 단계적으로 내려가는 매물 방식(enum `DUTCH`) | 역경매 · 더치옥션 · `DUTCH` 배지 |
+
+2026-09-17 결정. 감사에서 같은 기능이 네 이름으로 불렸고, `역경매`는 구매자가 조건을 올려 판매자가 경쟁하는 다른 방식이라 뜻도 틀렸다. enum 값·라우트(`/reverse`)·요구사항 ID는 그대로다 — 바꾸는 건 사용자에게 보이는 글자만이다.
 
 ### 디자인 규칙
 

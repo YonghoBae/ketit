@@ -13,7 +13,7 @@ const entries = [
   ['주문 채팅', '/chat'],
   ['내 가격제안', '/my/offers'],
   ['정산 계좌', '/my/accounts'], ['등록 카드', '/my/payments'], ['알림함', '/notifications'],
-  ['자동구매 · 예약구매', '/agents'], ['구매 내역', '/my/purchases'], ['판매 내역', '/my/sales'],
+  ['자동구매', '/agents'], ['구매 내역', '/my/purchases'], ['판매 내역', '/my/sales'],
   ['포인트', '/my/points'], ['받은 거래 리뷰', '/my/reviews'], ['내 매물 관리', '/my/listings'], ['내 판매 제재 이력', '/my/violations'],
   ['찜한 티켓', '/my/wishlist'], ['최근 본 티켓', '/my/recent'], ['배송지 관리', '/my/addresses'],
   ['알림 설정', '/my/notifications'], ['고객센터', '/my/support'],

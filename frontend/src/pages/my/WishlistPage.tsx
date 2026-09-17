@@ -22,7 +22,7 @@ export default function WishlistPage() {
         onSelect={setTab}
         tabs={[
           { id: 'all', label: '전체', count: wishlist.length },
-          { id: 'auction', label: '역경매', count: auction.length },
+          { id: 'auction', label: '자동인하', count: auction.length },
           { id: 'general', label: '일반 판매', count: general.length },
         ]}
       />

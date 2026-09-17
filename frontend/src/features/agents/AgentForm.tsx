@@ -134,8 +134,8 @@ export default function AgentForm({
   const [error, setError] = useState('')
   const [review, setReview] = useState<AgentDraft | null>(null)
 
-  // 검토 단계에서는 백바 제목이 원본 agent-review (4446)의 `예약구매 조건 확정`이다.
-  useBackBarTitle(review ? '예약구매 조건 확정' : null)
+  // 검토 단계에서는 백바 제목이 원본 agent-review (4446)의 `자동구매 조건 확정`이다.
+  useBackBarTitle(review ? '자동구매 조건 확정' : null)
 
   const reserved = seatType === agentFormOptions.seatTypes[0]
   const quantity = Number(quantityLabel.replace(/\D/g, '')) || 1
@@ -181,11 +181,11 @@ export default function AgentForm({
     return (
       <section className="flex flex-col gap-4" aria-labelledby="agent-review-heading">
         <h1 className="sr-only">
-          예약구매 조건 확정
+          자동구매 조건 확정
         </h1>
         <div>
           <h2 id="agent-review-heading" className="text-base font-bold text-ink">
-            이 조건으로 티켓 예약구매를 등록할까요?
+            이 조건으로 티켓 자동구매를 등록할까요?
           </h2>
           <p className="mt-1 text-sm text-ink-secondary">
             설정하신 모든 조건을 만족하고 정가 이하인 안전 매물만 탐색하여 선착순 자동
@@ -233,7 +233,7 @@ export default function AgentForm({
             }
           />
           <Row label="최소 판매자 평점" value={review.reviewScore} />
-          <Row label="예약구매 만료" value={review.expiry} />
+          <Row label="자동구매 만료" value={review.expiry} />
         </div>
 
         {/* 원본 `.authority` — 위아래 카드와 같은 시각 계열의 블록. */}
@@ -275,10 +275,10 @@ export default function AgentForm({
           onClick={() => onSubmit(review)}
           className="min-h-[52px] rounded-md bg-ink text-base font-bold text-surface transition-opacity hover:opacity-90"
         >
-          이 조건으로 예약구매 등록하기
+          이 조건으로 자동구매 등록하기
         </button>
         <p className="text-center text-xs text-ink-secondary">
-          언제든 조건을 수정하거나 예약구매를 일시 중지할 수 있어요.
+          언제든 조건을 수정하거나 자동구매를 일시 중지할 수 있어요.
         </p>
       </section>
     )
@@ -287,7 +287,7 @@ export default function AgentForm({
   return (
     <>
       {/* 모바일에서는 백바가 같은 제목을 이미 보여준다 (AppShell chromeByRoute). */}
-      <h1 className="sr-only">예약구매 조건 설정</h1>
+      <h1 className="sr-only">자동구매 조건 설정</h1>
       <div>
         <strong className="text-base font-bold text-ink">
           원하는 티켓의 상세 조건을 설정해주세요
@@ -392,7 +392,7 @@ export default function AgentForm({
           ))}
         </ChipGroup>
 
-        <ChipGroup label="예약구매 만료 조건" cols="grid-cols-1">
+        <ChipGroup label="자동구매 만료 조건" cols="grid-cols-1">
           {agentFormOptions.expiries.map((e) => (
             <Chip key={e} label={e} active={expiry === e} onClick={() => setExpiry(e)} />
           ))}

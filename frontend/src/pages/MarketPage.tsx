@@ -126,7 +126,7 @@ export default function MarketPage() {
         ) : mockPerformances.length === 0 || USE_REAL_API ? (
           <EmptyNote
             hint="조건을 걸어두면 매물이 등록되는 즉시 알려드려요."
-            action={{ label: '예약구매 걸기', to: '/agents/new' }}
+            action={{ label: '자동구매 걸기', to: '/agents/new' }}
           >
             조건에 맞는 공연이 없어요
           </EmptyNote>

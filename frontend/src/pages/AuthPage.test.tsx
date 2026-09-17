@@ -61,7 +61,7 @@ function renderAuth(path: string, state?: { from: string }) {
         <Routes>
           <Route path="/login" element={<AuthPage mode="login" />} />
           <Route path="/signup" element={<AuthPage mode="signup" />} />
-          <Route path="/agents" element={<h1>예약구매 도착</h1>} />
+          <Route path="/agents" element={<h1>자동구매 도착</h1>} />
           <Route path="/" element={<h1>마켓 도착</h1>} />
         </Routes>
       </MemoryRouter>
@@ -76,7 +76,7 @@ function renderProtected(path: string) {
         <Routes>
           <Route path="/login" element={<AuthPage mode="login" />} />
           <Route element={<RequireAuth />}>
-            <Route path="/agents" element={<h1>예약구매 도착</h1>} />
+            <Route path="/agents" element={<h1>자동구매 도착</h1>} />
           </Route>
         </Routes>
       </MemoryRouter>
@@ -94,7 +94,7 @@ describe('AuthPage', () => {
     renderProtected('/agents?status=active')
 
     expect(await screen.findByRole('heading', { name: '다시 만나서 반가워요' })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: '예약구매 도착' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '자동구매 도착' })).not.toBeInTheDocument()
   })
 
   it('logs in and returns to the protected destination', async () => {
@@ -107,7 +107,7 @@ describe('AuthPage', () => {
     await user.type(screen.getByLabelText('비밀번호'), 'password123')
     await user.click(screen.getByRole('button', { name: '로그인' }))
 
-    expect(await screen.findByRole('heading', { name: '예약구매 도착' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '자동구매 도착' })).toBeInTheDocument()
     expect(accountApi.login).toHaveBeenCalledWith({ email: 'ketit@example.com', password: 'password123' })
     expect(JSON.parse(localStorage.getItem('ketit.auth') ?? '{}')).toMatchObject({ accessToken: 'access-token' })
   })

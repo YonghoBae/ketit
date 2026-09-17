@@ -10,13 +10,13 @@ const statusLabel = {
   ACTIVE: '목표가 매칭 대기 중',
   PAYMENT_PENDING: '결제 진행 중',
   DONE: '구매 완료 · 예약 종료',
-  CANCELLED: '예약구매 해제됨',
+  CANCELLED: '자동구매 해제됨',
   EXPIRED: '공연 시작 · 예약 만료',
 } as const
 
 /**
- * 원본 `reverse-agent` (5025). 걸어둔 목표가 예약 1건을 보여주고 해제한다.
- * 가격은 감시 중인 역경매의 fixture 값이며 시간이 지나도 움직이지 않는다.
+ * 원본 `reverse-agent` (5025). 걸어둔 자동구매 1건을 보여주고 해제한다.
+ * 가격은 감시 중인 자동인하의 fixture 값이며 시간이 지나도 움직이지 않는다.
  */
 export default function ReverseAgentPage() {
   const { id } = useParams()
@@ -27,13 +27,13 @@ export default function ReverseAgentPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="sr-only">역경매 목표가 예약</h1>
+      <h1 className="sr-only">자동구매</h1>
 
       {!reservation || !listing || !ticket ? (
         <p className="rounded-md bg-surface p-4 text-sm text-ink-secondary">
-          목표가 예약을 찾을 수 없어요.{' '}
+          자동구매를 찾을 수 없어요.{' '}
           <Link to="/agents" className="font-bold text-green-deep underline">
-            예약구매 목록으로 가기
+            자동구매 목록으로 가기
           </Link>
         </p>
       ) : (
@@ -96,7 +96,7 @@ export default function ReverseAgentPage() {
               value={`${won(reservation.targetPrice)} 이하`}
             />
             <SummaryLine label="결제수단" value={reservation.methodLabel} />
-            <SummaryLine label="구매 후" value="예약구매 자동 종료" />
+            <SummaryLine label="구매 후" value="자동구매 자동 종료" />
           </div>
 
           <p className="rounded-md bg-soft p-3 text-xs text-ink">
@@ -106,7 +106,7 @@ export default function ReverseAgentPage() {
           </p>
           <p className="rounded-md bg-soft p-3 text-xs text-ink">
             <b className="font-bold">선점에 실패해도 안심하세요.</b> 결제가 승인되지 않은 경우
-            카드 청구는 발생하지 않으며, 이 예약구매는 공연 시작 시 자동 종료됩니다.
+            카드 청구는 발생하지 않으며, 이 자동구매는 공연 시작 시 자동 종료됩니다.
           </p>
 
           {reservation.status === 'ACTIVE' ? (
@@ -115,14 +115,14 @@ export default function ReverseAgentPage() {
               onClick={() => cancelTargetReservation(reservation.id)}
               className="min-h-[52px] rounded-md border border-orange bg-orange-soft text-base font-bold text-ink"
             >
-              목표가 예약구매 해제
+              자동구매 해제
             </button>
           ) : (
             <Link
               to={`/reverse/listings/${listing.id}`}
               className="grid min-h-[52px] place-items-center rounded-md border border-line bg-surface text-base font-bold text-ink"
             >
-              역경매 티켓 다시 보기
+              자동인하 티켓 다시 보기
             </Link>
           )}
         </>
