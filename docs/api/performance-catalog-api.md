@@ -151,6 +151,46 @@ GET /api/performances?q=레미제라블&genre=뮤지컬&startsFrom=2026-09-01&li
 
 - **요구사항**: PERF-BATCH-001, PERF-BATCH-002, PERF-BATCH-008, PERF-BATCH-009, PERF-BROWSE-001
 
+### GET /api/performances/genres
+
+적재된 장르와 장르별 공연 수를 돌려준다(`PERF-BROWSE-003`).
+
+- **액터**: 누구나(공개 읽기, 인증 불필요)
+- **쿼리**:
+
+| 파라미터 | 타입 | 기본값 | 설명 |
+|---|---|---|---|
+| `hasAvailableListings` | boolean | false | true이면 거래 가능한 매물이 있는 공연만 센다 |
+
+`200 OK`
+
+```json
+{
+  "items": [
+    { "genre": "연극", "performanceCount": 41 },
+    { "genre": "서양음악(클래식)", "performanceCount": 33 }
+  ]
+}
+```
+
+| 필드 | 설명 |
+|---|---|
+| `genre` | KOPIS가 준 문자열 그대로다. **서버가 허용 목록을 갖지 않는다** — 두면 적재된 값과 갈라진다 |
+| `performanceCount` | 그 장르의 **공연 수.** 검색의 장르 옵션(`search-api.md`, `SRCH-FLT-010`)은 매물 수를 세므로 같은 장르에 두 숫자가 다른 것이 정상이다. 각 화면의 목록 단위가 달라서이며, 그래야 화면에서 본 숫자가 그 목록의 실제 길이와 맞는다 |
+
+정렬은 공연 수 내림차순, 같으면 장르 이름 오름차순이다. 장르가 비어 있는 공연은 담지 않는다 — 고를 수 없는 항목이다.
+
+`hasAvailableListings`의 판정 술어는 `GET /api/performances`와 **같다**(`SRCH-FLT-006`). 다른 술어를 쓰면 칩에 적힌 건수와 목록 길이가 어긋난다.
+
+**화면이 장르를 하드코딩하지 않게 하려고 만든 경로다.** 마켓 홈 탭이 `콘서트`·`뮤지컬`로 고정돼 있었고 적재분에 그 두 장르가 없어 두 탭이 언제나 빈 목록이었다(S15P21B105-138).
+
+| 상태 | 코드 | 언제 |
+|---|---|---|
+| 400 | `MALFORMED_REQUEST` | 스키마에 없는 쿼리 파라미터 |
+| 422 | `VALIDATION_FAILED` | `hasAvailableListings`가 boolean이 아님 |
+
+- **요구사항**: PERF-BROWSE-003
+
 ### GET /api/performances/{performanceId}
 
 공연 한 건의 상세를 조회한다.
@@ -766,19 +806,20 @@ HTTP 경로가 없는 내부 동작이다. `POST /api/listings`(정본: `listing
 | # | 엔드포인트 | 요구사항 |
 |---|---|---|
 | 1 | `GET /api/performances` | PERF-BATCH-001, PERF-BATCH-002, PERF-BATCH-008, PERF-BATCH-009, PERF-BROWSE-001 |
-| 2 | `GET /api/performances/{performanceId}` | PERF-BATCH-001, PERF-BATCH-002, PERF-BATCH-009, PERF-PRICE-003, PERF-SESSION-001, PERF-VERIFY-002 |
-| 3 | `GET /api/performances/{performanceId}/seat-grades` | PERF-PRICE-001, PERF-PRICE-002, PERF-PRICE-003, PERF-PRICE-004, PERF-PRICE-005, PERF-PRICE-006, PERF-PRICE-007 |
-| 4 | `GET /api/performances/{performanceId}/sessions` | PERF-SESSION-001, PERF-SESSION-003, PERF-SESSION-005, PERF-SESSION-006, PERF-SESSION-007 |
-| 5 | `GET /api/performances/{performanceId}/listings` | PERF-BROWSE-002, SRCH-FLT-002, SRCH-FLT-003, SRCH-FLT-006 |
-| 6 | `POST /api/performances/{performanceId}/views` | PERF-VIEW-001, PERF-VIEW-003 |
-| 7 | `GET /api/performances/popular` | PERF-VIEW-002, PERF-BROWSE-001 |
-| 8 | `GET /api/performances/viewed` | PERF-VIEW-003, PERF-VIEW-004, PERF-BROWSE-001 |
-| 9 | `PUT /api/performances/{performanceId}/wish` | PERF-WISH-001 |
-| 10 | `DELETE /api/performances/{performanceId}/wish` | PERF-WISH-001 |
-| 11 | `GET /api/performances/wished-ids` | PERF-WISH-001 |
-| 12 | `GET /api/performances/{performanceId}/wish` | PERF-WISH-001 |
-| 13 | `GET /api/performances/wishes` | PERF-WISH-001, PERF-WISH-002, PERF-WISH-003, PERF-BROWSE-001 |
-| 14 | `GET /api/admin/performance-sync-runs` | PERF-BATCH-002, PERF-BATCH-003, PERF-BATCH-005, PERF-BATCH-006, PERF-BATCH-007 |
+| 2 | `GET /api/performances/genres` | PERF-BROWSE-003 |
+| 3 | `GET /api/performances/{performanceId}` | PERF-BATCH-001, PERF-BATCH-002, PERF-BATCH-009, PERF-PRICE-003, PERF-SESSION-001, PERF-VERIFY-002 |
+| 4 | `GET /api/performances/{performanceId}/seat-grades` | PERF-PRICE-001, PERF-PRICE-002, PERF-PRICE-003, PERF-PRICE-004, PERF-PRICE-005, PERF-PRICE-006, PERF-PRICE-007 |
+| 5 | `GET /api/performances/{performanceId}/sessions` | PERF-SESSION-001, PERF-SESSION-003, PERF-SESSION-005, PERF-SESSION-006, PERF-SESSION-007 |
+| 6 | `GET /api/performances/{performanceId}/listings` | PERF-BROWSE-002, SRCH-FLT-002, SRCH-FLT-003, SRCH-FLT-006 |
+| 7 | `POST /api/performances/{performanceId}/views` | PERF-VIEW-001, PERF-VIEW-003 |
+| 8 | `GET /api/performances/popular` | PERF-VIEW-002, PERF-BROWSE-001 |
+| 9 | `GET /api/performances/viewed` | PERF-VIEW-003, PERF-VIEW-004, PERF-BROWSE-001 |
+| 10 | `PUT /api/performances/{performanceId}/wish` | PERF-WISH-001 |
+| 11 | `DELETE /api/performances/{performanceId}/wish` | PERF-WISH-001 |
+| 12 | `GET /api/performances/wished-ids` | PERF-WISH-001 |
+| 13 | `GET /api/performances/{performanceId}/wish` | PERF-WISH-001 |
+| 14 | `GET /api/performances/wishes` | PERF-WISH-001, PERF-WISH-002, PERF-WISH-003, PERF-BROWSE-001 |
+| 15 | `GET /api/admin/performance-sync-runs` | PERF-BATCH-002, PERF-BATCH-003, PERF-BATCH-005, PERF-BATCH-006, PERF-BATCH-007 |
 
 ### 8.2 내부 트리거(엔드포인트 없음)
 

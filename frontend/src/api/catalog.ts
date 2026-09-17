@@ -97,6 +97,10 @@ export type PerformanceSyncRun = {
 export const catalogApi = {
   performances: (params: { q?: string; genre?: string; startsFrom?: string; startsTo?: string; hasAvailableListings?: boolean; cursor?: string; limit?: number } = {}) =>
     apiRequest<Page<PerformanceListItem>>(`/api/performances${toQuery(params)}`),
+  /** 적재된 장르와 장르별 공연 수(`PERF-BROWSE-003`). 화면이 장르를 하드코딩하지 않는 근거다. */
+  performanceGenres: (hasAvailableListings = true, signal?: AbortSignal) =>
+    apiRequest<{ items: { genre: string; performanceCount: number }[] }>(
+      `/api/performances/genres${toQuery({ hasAvailableListings })}`, { signal }),
   // PERF-BROWSE-002. 공연은 검색 필터가 아니라 진입점이라 경로에 들어간다 — /api/search/listings에
   // performanceId를 붙이는 경로는 없다(SRCH-FLT-001의 필터 집합은 닫혀 있다).
   performanceListings: (id: number, params: { sessionId?: number; cursor?: string; limit?: number } = {}, signal?: AbortSignal) =>

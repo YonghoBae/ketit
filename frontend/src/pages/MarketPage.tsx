@@ -4,6 +4,8 @@ import { groupByPerformance } from '../data/performances'
 import { useStore } from '../data/store'
 import { EmptyNote } from '../features/my/ui'
 import CategoryTabs from '../features/market/CategoryTabs'
+import GenreChips from '../features/market/GenreChips'
+import { usePerformanceGenres } from '../api/usePerformanceGenres'
 import PerformanceCard from '../features/market/PerformanceCard'
 import PopularChart from '../features/market/PopularChart'
 import ApiPopularChart from '../features/market/ApiPopularChart'
@@ -31,6 +33,9 @@ export default function MarketPage() {
   const api = usePerformanceBrowse(category, USE_REAL_API)
   // 카드마다 찜 여부를 묻지 않는다 — 내 찜 공연 식별자를 한 번 받아 겹쳐 그린다.
   const wish = useWishedIds()
+  // 장르는 적재된 값에서 온다. 하드코딩한 `콘서트`·`뮤지컬`은 KOPIS에 없어서 두 탭이 언제나
+  // 빈 목록이었다(PERF-BROWSE-003). 목업 미리보기는 목업 카테고리 체계를 그대로 쓴다.
+  const genres = usePerformanceGenres(USE_REAL_API)
   const mockPerformances = groupByPerformance(
     searchTickets(tickets, '').filter((t) => !category || t.category === category),
   )
@@ -43,10 +48,19 @@ export default function MarketPage() {
   return (
     <div className="flex flex-col gap-4 md:gap-5">
       <h1 className="sr-only text-2xl font-bold text-ink md:not-sr-only">마켓</h1>
-      <CategoryTabs
-        value={category}
-        onChange={(v) => setParams(next({ category: v }), { replace: true })}
-      />
+      {USE_REAL_API ? (
+        <GenreChips
+          options={genres}
+          selected={category ? [category] : []}
+          // 마켓 홈은 한 장르만 본다 — 같은 칩을 다시 누르면 전체로 돌아간다.
+          onToggle={(value) => setParams(next({ category: value === category ? '' : value }), { replace: true })}
+        />
+      ) : (
+        <CategoryTabs
+          value={category}
+          onChange={(v) => setParams(next({ category: v }), { replace: true })}
+        />
+      )}
       {/* 원본은 제목 + 설명 3줄이었다. 매번 읽을 문장이 아니라 한 줄로 줄이고,
           비워낸 높이를 매물에 준다. */}
       <div className="flex items-center gap-2 rounded-md border border-green-line bg-green-soft px-3 py-2.5">

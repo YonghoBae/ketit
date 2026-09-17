@@ -3,6 +3,7 @@ package com.getit.performance;
 import com.getit.common.error.ApiException;
 import com.getit.common.error.ErrorCode;
 import com.getit.common.page.CursorPage;
+import com.getit.performance.dto.GenreListResponse;
 import com.getit.performance.dto.PerformanceDetailResponse;
 import com.getit.performance.dto.PerformanceSummaryResponse;
 import com.getit.performance.dto.PopularPerformanceResponse;
@@ -60,6 +61,7 @@ public class PerformanceController {
             Set.of("sessionId", "cursor", "limit");
 
     private static final Set<String> POPULAR_QUERY_PARAMETERS = Set.of("limit");
+    private static final Set<String> GENRE_QUERY_PARAMETERS = Set.of("hasAvailableListings");
     private static final Set<String> SHELF_QUERY_PARAMETERS = Set.of("limit");
 
     /** 공연 기간의 "끝났다" 판정 기준 시간대(`PERF-WISH-003`). 회차 검증과 같은 기준이다. */
@@ -109,6 +111,17 @@ public class PerformanceController {
             HttpServletRequest request) {
         requireOnly(request, Set.of());
         return performanceService.getDetail(performanceId);
+    }
+
+    @GetMapping("/genres")
+    @SecurityRequirements
+    @Operation(summary = "적재된 장르 목록", description = "목록 화면이 장르를 하드코딩하지 않게 적재된 장르와 공연 수를 돌려줍니다.")
+    public GenreListResponse getGenres(
+            @Parameter(description = "true이면 거래 가능한 매물이 있는 공연만 센다", example = "true")
+            @RequestParam(required = false) String hasAvailableListings,
+            HttpServletRequest request) {
+        requireOnly(request, GENRE_QUERY_PARAMETERS);
+        return performanceService.getGenres(hasAvailableListings);
     }
 
     @GetMapping("/{performanceId}/seat-grades")

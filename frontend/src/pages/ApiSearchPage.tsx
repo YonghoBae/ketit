@@ -11,6 +11,7 @@ import ApiListingCard from '../features/market/ApiListingCard'
 import SearchField from '../features/market/SearchField'
 import { EmptyNote } from '../features/my/ui'
 import FilterSheet from '../features/search/FilterSheet'
+import GenreChips from '../features/market/GenreChips'
 import { chipsOf, remove } from '../features/search/chat'
 
 const PAGE = 40
@@ -51,15 +52,7 @@ export default function ApiSearchPage() {
     [selected],
   )
 
-  // 고른 것을 앞에, 나머지는 건수 많은 순으로. 이름순이면 가장 많은 장르가 오른쪽으로
-  // 밀려 안 보이고, 고른 장르가 화면 밖으로 나가면 끌 방법이 사라진다.
-  const genres = useMemo(() => {
-    const picked = selected.genres ?? []
-    return [...options.genres].sort((a, b) => {
-      const on = Number(picked.includes(String(b.value))) - Number(picked.includes(String(a.value)))
-      return on !== 0 ? on : b.count - a.count
-    })
-  }, [options.genres, selected.genres])
+  const genres = options.genres
 
   if (authLoading) return <LoadingState message="로그인 정보를 확인하는 중이에요." />
   if (!token) {
@@ -111,28 +104,17 @@ export default function ApiSearchPage() {
       </div>
 
       {/* 장르는 시트 안이 아니라 본문에 둔다. 무엇을 볼지가 가장 먼저 정해지는 조건이고,
-          KOPIS 장르 값은 하드코딩할 수 없다 — 적재된 값이 곧 목록이다(SRCH-FLT-010). */}
-      {genres.length > 0 && (
-        <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          role="group" aria-label="장르">
-          {genres.map((genre) => {
-            const on = (selected.genres ?? []).includes(String(genre.value))
-            return (
-              <button key={genre.value} type="button" aria-pressed={on}
-                onClick={() => setSelected((current) => {
-                  const list = current.genres ?? []
-                  const next = on ? list.filter((v) => v !== genre.value) : [...list, String(genre.value)]
-                  return { ...current, genres: next.length > 0 ? next : undefined }
-                })}
-                className={`flex min-h-11 shrink-0 items-center gap-1.5 rounded-pill border px-4 text-sm transition-colors duration-200 ease-out ${
-                  on ? 'border-green-deep bg-green-soft font-bold text-green-deep' : 'border-line bg-surface text-ink hover:bg-soft'}`}>
-                {genre.label}
-                <span className={`text-xs tabular-nums ${on ? 'text-green-deep' : 'text-ink-secondary'}`}>{genre.count}</span>
-              </button>
-            )
-          })}
-        </div>
-      )}
+          KOPIS 장르 값은 하드코딩할 수 없다 — 적재된 값이 곧 목록이다(SRCH-FLT-010).
+          칩은 마켓 홈과 같은 부품이다. */}
+      <GenreChips
+        options={genres.map((genre) => ({ value: String(genre.value), label: genre.label, count: genre.count }))}
+        selected={(selected.genres ?? []).map(String)}
+        onToggle={(value) => setSelected((current) => {
+          const list = current.genres ?? []
+          const next = list.includes(value) ? list.filter((v) => v !== value) : [...list, value]
+          return { ...current, genres: next.length > 0 ? next : undefined }
+        })}
+      />
 
       {result.clearedSelections.length > 0 && (
         <p role="status" className="rounded-md border border-orange bg-orange-soft px-4 py-3 text-sm font-semibold text-ink">

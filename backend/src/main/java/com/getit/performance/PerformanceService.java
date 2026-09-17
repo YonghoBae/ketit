@@ -7,6 +7,7 @@ import com.getit.common.time.Kst;
 import com.getit.performance.PerformanceCursorCodec.PerformanceCursor;
 import com.getit.performance.PerformanceCursorCodec.SessionCursor;
 import com.getit.performance.dto.PerformanceDetailResponse;
+import com.getit.performance.dto.GenreListResponse;
 import com.getit.performance.dto.PerformanceSummaryResponse;
 import com.getit.performance.dto.SeatGradeResponse;
 import com.getit.performance.dto.SessionResponse;
@@ -91,6 +92,20 @@ public class PerformanceService {
                         .toList(),
                 nextCursor,
                 hasNext);
+    }
+
+    /**
+     * PERF-BROWSE-003: 적재된 장르 목록. 화면이 장르를 하드코딩하지 않게 하는 근거다.
+     *
+     * <p>목록 화면이 이 값을 그대로 칩으로 그린다. 마켓 홈 탭이 `콘서트`·`뮤지컬`로 고정돼
+     * 있었고 KOPIS에는 그 장르가 없어서 두 탭이 언제나 빈 목록이었다(S15P21B105-138).
+     */
+    @Transactional(readOnly = true)
+    public GenreListResponse getGenres(String rawHasAvailableListings) {
+        boolean hasAvailableListings = parseBoolean("hasAvailableListings", rawHasAvailableListings);
+        return new GenreListResponse(performanceRepository.countByGenre(hasAvailableListings).stream()
+                .map(row -> new GenreListResponse.Item(row.getGenre(), row.getPerformanceCount()))
+                .toList());
     }
 
     /**
