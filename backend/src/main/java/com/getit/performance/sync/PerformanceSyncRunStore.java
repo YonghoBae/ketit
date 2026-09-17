@@ -21,9 +21,9 @@ public class PerformanceSyncRunStore {
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void finish(long runId, Instant finishedAt, SyncRunSummary summary) {
+    public void finish(long runId, Instant finishedAt, SyncRunSummary summary, String abortedReason) {
         PerformanceSyncRun run = repository.findById(runId)
                 .orElseThrow(() -> new IllegalStateException("동기화 실행 기록을 찾을 수 없습니다."));
-        run.finish(finishedAt, summary);
+        run.finish(finishedAt, summary, abortedReason);
     }
 }

@@ -45,6 +45,15 @@ public class PerformanceSyncRun extends BaseCreatedAtEntity {
     @Column(name = "failures", nullable = false, columnDefinition = "json")
     private List<SyncFailure> failures = List.of();
 
+    /**
+     * 실행 자체가 중단된 사유({@code PERF-BATCH-006}). 정상 종료면 {@code null}이다.
+     *
+     * <p>스택 트레이스와 KOPIS 응답 원문은 담지 않는다 — 이 값은 관리자 화면에 실리고,
+     * 그 화면은 진단 도구가 아니라 상태 확인용이다.
+     */
+    @Column(name = "aborted_reason", length = 500)
+    private String abortedReason;
+
     protected PerformanceSyncRun() {
     }
 
@@ -54,8 +63,9 @@ public class PerformanceSyncRun extends BaseCreatedAtEntity {
         return run;
     }
 
-    public void finish(Instant finishedAt, SyncRunSummary summary) {
+    public void finish(Instant finishedAt, SyncRunSummary summary, String abortedReason) {
         this.finishedAt = finishedAt;
+        this.abortedReason = abortedReason;
         this.attemptedCount = summary.attemptedCount();
         this.createdCount = summary.createdCount();
         this.updatedCount = summary.updatedCount();
@@ -98,5 +108,9 @@ public class PerformanceSyncRun extends BaseCreatedAtEntity {
 
     public List<SyncFailure> getFailures() {
         return List.copyOf(failures);
+    }
+
+    public String getAbortedReason() {
+        return abortedReason;
     }
 }
