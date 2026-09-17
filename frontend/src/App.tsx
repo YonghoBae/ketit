@@ -42,6 +42,7 @@ import StubPage from './pages/StubPage'
 import PaymentMethodsPage from './pages/my/PaymentMethodsPage'
 import ProfileEditPage from './pages/my/ProfileEditPage'
 import PurchaseHistoryPage from './pages/my/PurchaseHistoryPage'
+import ApiRecentViewedPage from './pages/my/ApiRecentViewedPage'
 import RecentViewedPage from './pages/my/RecentViewedPage'
 import ReviewsPage from './pages/my/ReviewsPage'
 import ReviewWritePage from './pages/ReviewWritePage'
@@ -49,6 +50,7 @@ import ReviewOrdersPage from './pages/ReviewOrdersPage'
 import SellerReviewsPage from './pages/SellerReviewsPage'
 import SalesHistoryPage from './pages/my/SalesHistoryPage'
 import SupportCenterPage from './pages/my/SupportCenterPage'
+import ApiWishlistPage from './pages/my/ApiWishlistPage'
 import WishlistPage from './pages/my/WishlistPage'
 import ReverseAgentPage from './pages/reverse/ReverseAgentPage'
 import ReverseDetailPage from './pages/reverse/ReverseDetailPage'
@@ -103,8 +105,8 @@ export default function App() {
           <Route path="/my/violations" element={<MyViolationsPage />} />
           <Route path="/my/accounts" element={<StubPage title="정산 계좌" note="계좌 관리 화면은 준비 중입니다." />} />
           <Route path="/my/points" element={<PointsPage />} />
-          <Route path="/my/wishlist" element={<WishlistPage />} />
-          <Route path="/my/recent" element={<RecentViewedPage />} />
+          <Route path="/my/wishlist" element={USE_REAL_API ? <ApiWishlistPage /> : <WishlistPage />} />
+          <Route path="/my/recent" element={USE_REAL_API ? <ApiRecentViewedPage /> : <RecentViewedPage />} />
           <Route path="/my/reviews" element={<ReviewsPage />} />
           <Route path="/my/purchases" element={<PurchaseHistoryPage />} />
           <Route path="/my/sales" element={<SalesHistoryPage />} />

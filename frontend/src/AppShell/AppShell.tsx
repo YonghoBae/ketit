@@ -257,7 +257,9 @@ export default function AppShell() {
   }, [pathname])
 
   return (
-    <div className="min-h-dvh bg-page">
+    // 세로 flex로 두고 main을 늘린다. 이게 없으면 내용이 짧은 화면에서 푸터가 본문 바로
+    // 아래에 붙어 화면 중간에 뜬다(찜 목록에서 눈에 띄었지만 모든 짧은 화면의 문제였다).
+    <div className="flex min-h-dvh flex-col bg-page">
       <a href="#main-content" className="fixed left-4 top-4 z-50 -translate-y-24 rounded-md bg-ink px-4 py-3 text-white focus:translate-y-0" onClick={() => document.getElementById('main-content')?.focus()}>본문으로 이동</a>
       <DesktopHeader />
       {chrome.backBar ? (
@@ -272,7 +274,7 @@ export default function AppShell() {
       <main
         id="main-content"
         tabIndex={-1}
-        className={`mx-auto max-w-[1200px] px-4 pt-4 mb-[env(safe-area-inset-bottom)] md:mb-0 md:px-6 md:pb-12 md:pt-8 ${chrome.padBottom}`}
+        className={`mx-auto w-full max-w-[1200px] flex-1 px-4 pt-4 mb-[env(safe-area-inset-bottom)] md:mb-0 md:px-6 md:pb-12 md:pt-8 ${chrome.padBottom}`}
       >
         <BackBarTitleContext.Provider value={setOverride}>
           <Outlet />

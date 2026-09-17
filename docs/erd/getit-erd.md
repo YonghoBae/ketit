@@ -1072,6 +1072,19 @@ erDiagram
 
 **방문자 정보를 더 두지 않는다**(`PERF-VIEW-003`). IP·기기·유입 경로 컬럼이 없다 — 인기 순위가 필요로 하지 않고, 남기면 목적이 늘어난다.
 
+`ix_view_dedup`은 본인의 최근 본 공연 조회도 함께 받는다(`PERF-VIEW-004`) — `user_id` 선두에 `performance_id`별 최근 `viewed_at`을 읽는 형태라 같은 인덱스로 끝난다. 그래서 최근 본 공연을 위한 별도 테이블을 두지 않는다.
+
+### 3.33 `performance_wish` (2026-09-17 신설)
+
+| 컬럼 | MySQL 타입 | NULL/기본값 | PK/FK | 유니크/인덱스 | API 노출 | 설명 |
+|---|---|---|---|---|---|---|
+| `id` | `BIGINT` | NOT NULL, AI | PK | — | 비노출 | 찜 식별자 |
+| `user_id` | `BIGINT` | NOT NULL | FK → `user.id` | `ux_wish_member` | 본인 | 찜한 회원 |
+| `performance_id` | `BIGINT` | NOT NULL | FK → `performance.id` | `ux_wish_member (user_id, performance_id)` | 본인 | 찜한 공연. **매물이 아니라 공연이다**(`PERF-WISH-001`) |
+| `created_at` | `DATETIME(6)` | NOT NULL | — | — | 본인 | 찜한 시각. 목록 정렬 기준 |
+
+**행을 지우는 것은 사용자의 해제뿐이다**(`PERF-WISH-003`). 매물이 없어져도, 공연 기간이 끝나도 서버가 지우지 않는다 — 기간은 배치가 다시 읽어 고칠 수 있고(`PERF-BATCH-011`), 목록에서 빼는 것으로 충분하다.
+
 ## 4. 제약과 인덱스
 
 ### 4.1 동결된 유니크·인덱스 정의
@@ -1147,8 +1160,9 @@ CREATE UNIQUE INDEX ux_notification_delivery_dedup ON notification_delivery (use
 | `ux_seller_violation_dispute` | `seller_violation (dispute_id)` | 한 분쟁이 제재를 두 번 만들지 못하게 함 |
 | `ux_seller_violation_sequence` | `seller_violation (seller_id, sequence_no)` | 누적 횟수의 중복 부여 방지 |
 | `ux_session_performance_starts` | `performance_session (performance_id, starts_at)` | 회차 "없으면 생성, 있으면 재사용" |
-| `ix_view_dedup` | `performance_view (user_id, performance_id, viewed_at)` | PERF-VIEW-001 같은 회원·공연의 한 시간 창 중복 판정 |
+| `ix_view_dedup` | `performance_view (user_id, performance_id, viewed_at)` | PERF-VIEW-001 같은 회원·공연의 한 시간 창 중복 판정, PERF-VIEW-004 본인의 최근 본 공연 조회 |
 | `ix_view_ranking` | `performance_view (viewed_at, performance_id)` | PERF-VIEW-002 최근 24시간 조회 수 집계 |
+| `ux_wish_member` | `performance_wish (user_id, performance_id)` | PERF-WISH-001 회원별·공연별 찜 유일성. 찜 목록 조회도 이 인덱스를 탄다 |
 | `ux_linked_account_user_no` | `linked_account (user_id, account_no)` | 같은 계좌 중복 연결 방지 |
 | `ix_idempotency_created` | `idempotency_record (created_at)` | 보관 기간 경과분 정리 |
 | `ix_user_session_user` | `user_session (user_id, revoked_at)` | ACC-AUTH-006·ACC-AUTH-007 로그인·로그아웃 시 그 사용자의 유효 세션 조회 |

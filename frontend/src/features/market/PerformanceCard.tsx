@@ -58,7 +58,9 @@ export default function PerformanceCard({ item, to }: { item: PerformanceCardDat
             </span>
           )}
         </div>
-        <h3 className="text-base font-bold text-ink">{item.title}</h3>
+        {/* 두 줄에서 자른다. 하트를 피해 오른쪽 여백을 주자 긴 공연명이 네 줄까지 늘어져
+            카드 높이가 제목 길이에 끌려다녔다. */}
+        <h3 className="line-clamp-2 text-base font-bold text-ink">{item.title}</h3>
         <p className="text-xs text-ink-secondary">
           {[item.venueName, item.periodLabel].filter(Boolean).join(' · ') || '공연장 정보 없음'}
         </p>

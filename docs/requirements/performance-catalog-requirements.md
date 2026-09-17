@@ -71,7 +71,11 @@
 | PERF-BROWSE-002 | A performance exposes the listings that point at its own sessions, selected and ordered by the same predicate as listing search. |
 | PERF-VIEW-001 | A performance detail view by a signed-in buyer is recorded once per member, per performance, per hour. |
 | PERF-VIEW-002 | The popular list ranks performances by view count over the last 24 hours and returns only performances that currently have at least one AVAILABLE listing. |
-| PERF-VIEW-003 | View records carry no visitor identity beyond the member id and are never used outside the popular ranking. |
+| PERF-VIEW-003 | View records carry no visitor identity beyond the member id, and serve only the popular ranking and the member's own recently-viewed list. |
+| PERF-VIEW-004 | The recently-viewed list returns the member's own performances in reverse view order, one row per performance. |
+| PERF-WISH-001 | A wish is kept per member and per performance, and wishing the same performance twice leaves one row. |
+| PERF-WISH-002 | The wish list carries the same purchasable listing count and lowest price as the performance list. |
+| PERF-WISH-003 | Wishes survive the listings going away, and a performance whose period has ended is excluded from the list without deleting the row. |
 | PERF-VERIFY-001 | Before implementation the KOPIS response field names are confirmed with an issued API key, and a mismatch changes only the field mapping, never the ingestion boundary. |
 | PERF-VERIFY-002 | `seatscale` is stored as venue capacity reference only and is never used as a basis for any seat-selection, availability, or adjacency feature. |
 
@@ -189,8 +193,26 @@ KOPIS의 `dtguidance`는 `"화~금(19:30), 토(15:00,19:00)"` 형태의 안내 �
   - 살 수 없는 공연을 1위에 두면 목록이 쓸모없다. 매물이 없어진 공연은 조회가 많아도 빠진다.
   - **공급량을 인기 지표로 쓰지 않는다.** 매물이 많은 것은 안 팔려서 쌓인 것일 수도 있어 관심의 근거가 되지 않는다.
   - 시간 감쇠·전환율·급상승(z-점수) 같은 가중치는 두지 않는다. 데이터가 몇 건인 상태에서 가중치를 정하면 근거 없는 숫자가 규범이 된다. 창 하나(24시간)와 순서 하나(조회 수)로 시작하고, 쌓인 뒤에 근거를 갖고 늘린다.
-- **PERF-VIEW-003** 조회 기록은 회원 식별자 외의 방문자 정보를 갖지 않으며 인기 순위 밖에서 쓰지 않는다.
+- **PERF-VIEW-003** 조회 기록은 회원 식별자 외의 방문자 정보를 갖지 않으며, 인기 순위와 **본인의 최근 본 공연** 두 곳에만 쓴다.
   - 기기·IP·유입 경로를 남기지 않는다. 남기면 목적이 늘어나고, 이 기능이 필요로 하지 않는 정보다.
+  - **용도가 하나에서 둘로 늘었다**(2026-09-17 개정, `PERF-VIEW-004` 신설). 원래 문안은 "인기 순위 밖에서 쓰지 않는다"였다. 최근 본 공연을 위해 같은 기록을 또 만들면 같은 사실이 두 테이블에 갈라져 적히므로, 테이블을 늘리는 대신 용도를 명시적으로 넓혔다.
+  - **넓힌 범위는 본인 열람까지다.** 남의 조회 이력을 보여주거나, 회원을 가로질러 성향을 만드는 용도는 여전히 금지다.
+- **PERF-VIEW-004** 최근 본 공연 목록은 본인의 조회 기록을 최근 순으로 돌려주며, 한 공연은 한 줄이다.
+  - **한 시간 창 때문에 같은 공연의 행이 여럿 생긴다**(`PERF-VIEW-001`). 목록은 공연마다 가장 최근 조회 시각만 보고 한 줄로 접는다 — 같은 공연이 세 번 나오는 목록은 "최근 본" 목록이 아니다.
+  - 본인 것만 본다. 다른 회원의 목록을 조회하는 경로는 만들지 않는다.
+  - **지우는 기능을 만들지 않는다.** 원본 시안의 `전체 삭제`는 동작이 없었고, 기록을 지우면 인기 순위의 근거가 함께 사라진다. 두 용도가 한 테이블을 공유한 대가이며, 화면에서 그 버튼을 없애는 쪽으로 맞춘다.
+
+### 3.6 찜(관심 공연)
+
+- **PERF-WISH-001** 찜은 회원별·공연별로 하나이며, 같은 공연을 두 번 찜해도 행은 하나다.
+  - **단위는 공연이다. 매물이 아니다.** 매물은 팔리면 사라지므로 매물을 찜하면 목록이 저절로 비고, 메인 목록이 공연 단위인데(`PERF-BROWSE-001`) 찜만 매물 단위면 "메인에 없는 것이 찜에 있다"는 어긋남이 그대로 남는다.
+  - 해제는 같은 자리에서 한다. 상태를 토글하는 것이지 새 자원을 만드는 것이 아니므로 멱등하다 — 이미 찜한 공연을 또 찜해도 성공이고 행은 늘지 않는다.
+- **PERF-WISH-002** 찜 목록은 공연 목록과 **같은** 구매 가능 매물 수와 최저가를 싣는다.
+  - 두 화면이 같은 공연을 두고 다른 숫자를 보이면 어느 쪽이 맞는지 알 수 없다. 판정은 `PERF-BROWSE-001`을 그대로 쓰고 이 문서가 다시 정의하지 않는다.
+  - 최저가가 없는 공연이 목록에 있는 것은 정상이다(`DUTCH`만 남은 경우).
+- **PERF-WISH-003** 매물이 없어져도 찜은 남고, 공연 기간이 끝난 공연은 행을 지우지 않고 목록에서만 뺀다.
+  - 매물이 0건인 공연을 목록에서 빼면 "찜했는데 사라졌다"가 된다. 찜의 뜻은 "이 공연이 올라오면 살 생각이 있다"이므로 매물 유무와 무관하게 남는다 — 인기 목록이 매물 없는 공연을 빼는 것과 의도가 반대다(`PERF-VIEW-002`).
+  - 끝난 공연은 다시 살 수 없어 목록에 둘 이유가 없다. 다만 행을 지우지는 않는다 — 배치가 공연 기간을 다시 읽어 고칠 수 있고(`PERF-BATCH-011`), 사용자가 지우지 않은 것을 서버가 지우면 되돌릴 수 없다.
 
 - **PERF-VERIFY-001** 구현 착수 전에 발급받은 API 키로 KOPIS 응답 필드명(`pcseguidance`, `dtguidance`, `seatscale`)을 실제 호출로 확인하며, 이름이 다르면 필드 매핑만 고치고 적재 경계는 바꾸지 않는다.
   - 확인 요청은 `curl "http://kopis.or.kr/openApi/restful/pblprfr/PF251017?service=YOUR_KEY"`이다.
@@ -236,6 +258,10 @@ KOPIS의 `dtguidance`는 `"화~금(19:30), 토(15:00,19:00)"` 형태의 안내 �
 | AC-PERF-VIEW-001 | 회원 A가 공연 7을 09:00에 열고 09:30에 다시 열고 10:10에 또 연다 | 서버가 조회를 기록한다 | `performance_view` 행은 2건이다(09:00·10:10). 09:30 요청은 한 시간 창 안이라 새 행을 만들지 않는다 |
 | AC-PERF-VIEW-002 | 최근 24시간 조회가 공연 7은 40건·공연 8은 90건이고 공연 8에는 거래 가능한 매물이 없다 | 구매자가 인기 목록을 조회한다 | 공연 7이 목록에 있고 공연 8은 없다. 조회 수가 더 많아도 살 수 없는 공연은 담기지 않는다 |
 | AC-PERF-VIEW-003 | 조회 기록 테이블을 확인한다 | 저장된 컬럼을 확인한다 | 회원 식별자·공연 식별자·시각뿐이며 IP·기기·유입 경로 컬럼이 없다 |
+| AC-PERF-VIEW-004 | 회원 A가 공연 7을 09:00과 10:10에, 공연 8을 09:40에 열었다 | A가 최근 본 공연을 조회한다 | 두 줄이며 순서는 공연 7·공연 8이다. 공연 7의 행이 둘이어도 목록에는 한 줄이고, 회원 B의 조회는 담기지 않는다 |
+| AC-PERF-WISH-001 | 회원 A와 공연 7 | A가 공연 7을 두 번 찜하고 한 번 해제한다 | 두 번째 찜에서도 성공 응답이고 행은 1건이며, 해제 뒤 0건이다 |
+| AC-PERF-WISH-002 | 찜한 공연 7에 거래 가능한 `NORMAL` 매물 3건(최저 36,000원)과 `DUTCH` 1건 | A가 찜 목록을 조회한다 | 매물 수는 4, 최저가는 36,000원이다 — 공연 목록이 같은 공연에 대해 내는 값과 같다 |
+| AC-PERF-WISH-003 | 찜한 공연 7의 매물이 모두 팔리고, 찜한 공연 8의 공연 기간이 어제 끝났다 | A가 찜 목록을 조회한다 | 공연 7은 매물 수 0으로 목록에 있고, 공연 8은 목록에 없으며 두 찜 행 모두 삭제되지 않았다 |
 | AC-PERF-VERIFY-001 | 발급된 KOPIS API 키 | 구현 착수 전 실제 응답으로 필드명을 확인 | 세 필드명 확인 결과가 기록되고, 이름이 다르면 매핑만 수정하며 주 1회 배치·판매자 회차 입력·문자열 정가 파싱 세 결정은 불변, 등급·정가 필드 부재 시 전 공연이 파싱 실패로 적재됨 |
 | AC-PERF-VERIFY-002 | `seatscale` 값이 적재된 공연장 | 좌석 선택·잔여좌석·연석 판정 화면을 조회 | `seatscale`을 근거로 하는 좌석 관련 기능 0건, 좌석 정보는 전부 판매자 입력값으로만 표시됨 |
 

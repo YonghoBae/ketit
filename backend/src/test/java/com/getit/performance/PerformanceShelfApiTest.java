@@ -1,0 +1,244 @@
+package com.getit.performance;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.nullValue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.getit.TestcontainersConfiguration;
+import com.getit.common.security.JwtTokenService;
+import com.getit.common.security.Role;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.web.servlet.MockMvc;
+
+/**
+ * 최근 본 공연과 찜의 계약. 정본은 `PERF-VIEW-004`·`PERF-WISH-001~003`과
+ * docs/api/performance-catalog-api.md다.
+ *
+ * <p>픽스처는 {@link PerformanceViewApiTest}와 같은 규칙이다 — 공유 테이블에서 <b>우리가
+ * 넣은 것만</b> 지운다. 통째로 비우면 같은 컨테이너를 쓰는 다른 클래스의 픽스처를 깬다.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import(TestcontainersConfiguration.class)
+class PerformanceShelfApiTest {
+
+    private static final long USER = 59001L;
+    private static final long OTHER_USER = 59002L;
+    /** 거래 가능한 매물 2건(40,000 / 52,000)과 더치 1건이 붙는 공연. */
+    private static final long WITH_LISTING = 59101L;
+    /** 매물이 하나도 없는 공연. 찜 목록에는 남고 인기 목록에는 빠진다. */
+    private static final long SOLD_OUT = 59102L;
+    /** 공연 기간이 이미 끝난 공연. 찜 목록에서만 빠지고 행은 남는다(PERF-WISH-003). */
+    private static final long ENDED = 59103L;
+
+    @Autowired MockMvc mvc;
+    @Autowired JdbcClient jdbc;
+    @Autowired JwtTokenService tokens;
+
+    String authorization;
+
+    @BeforeEach
+    void fixtures() {
+        jdbc.sql("DELETE FROM performance_wish WHERE user_id IN (:a, :b)")
+                .param("a", USER).param("b", OTHER_USER).update();
+        jdbc.sql("DELETE FROM performance_view WHERE user_id IN (:a, :b)")
+                .param("a", USER).param("b", OTHER_USER).update();
+        jdbc.sql("DELETE FROM listing_dutch WHERE listing_id IN (SELECT id FROM listing WHERE seller_id = :seller)")
+                .param("seller", USER).update();
+        jdbc.sql("DELETE FROM listing WHERE seller_id = :seller").param("seller", USER).update();
+        jdbc.sql("DELETE FROM performance_session WHERE performance_id IN (:a, :b, :c)")
+                .param("a", WITH_LISTING).param("b", SOLD_OUT).param("c", ENDED).update();
+        jdbc.sql("DELETE FROM performance WHERE id IN (:a, :b, :c)")
+                .param("a", WITH_LISTING).param("b", SOLD_OUT).param("c", ENDED).update();
+        jdbc.sql("DELETE FROM `user` WHERE id IN (:a, :b)").param("a", USER).param("b", OTHER_USER).update();
+
+        authorization = "Bearer " + tokens.issueAccessToken(USER, Role.USER);
+        for (long id : new long[] { USER, OTHER_USER }) {
+            jdbc.sql("""
+                            INSERT INTO `user`(id,email,password_hash,nickname,created_at,updated_at)
+                            VALUES(:id,CONCAT('shelf',:id,'@example.test'),'x',CONCAT('선반',:id),UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))
+                            """).param("id", id).update();
+        }
+        insertPerformance(WITH_LISTING, 'A', "매물 있는 공연", "2026-12-01", "2026-12-31");
+        insertPerformance(SOLD_OUT, 'B', "매물 없는 공연", "2026-12-01", "2026-12-31");
+        insertPerformance(ENDED, 'C', "끝난 공연", "2026-01-01", "2026-01-31");
+
+        jdbc.sql("INSERT INTO performance_session(id,performance_id,starts_at,created_at) VALUES (59201,:p,'2026-12-01 10:00:00',UTC_TIMESTAMP(6))")
+                .param("p", WITH_LISTING).update();
+        insertListing(59301, 59201, 40000, "NORMAL");
+        insertListing(59302, 59201, 52000, "NORMAL");
+        // 더치는 금액이 아니라 건수로만 실린다(PERF-BROWSE-001). 최저가 판정에서 빠지는지 본다.
+        insertListing(59303, 59201, 0, "DUTCH");
+        jdbc.sql("""
+                        INSERT INTO listing_dutch(listing_id,start_price,floor_price,step_amount,step_interval_min,started_at)
+                        VALUES(59303,90000,30000,1000,60,UTC_TIMESTAMP(6))
+                        """).update();
+    }
+
+    @Test
+    @DisplayName("PERF-VIEW-004: 최근 본 공연은 공연당 한 줄이고 최근 순이며 남의 조회는 담기지 않는다")
+    void recentlyViewedFoldsPerPerformance() throws Exception {
+        // 같은 공연을 두 번 봤다(한 시간 창 때문에 행이 둘일 수 있다). 목록은 한 줄이어야 한다.
+        recordView(USER, SOLD_OUT, 90);
+        recordView(USER, WITH_LISTING, 60);
+        recordView(USER, SOLD_OUT, 10);
+        recordView(OTHER_USER, ENDED, 5);
+
+        mvc.perform(get("/api/performances/viewed").header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(2)))
+                // 가장 최근에 본 것이 먼저다 — SOLD_OUT의 최근 조회가 10분 전이다.
+                .andExpect(jsonPath("$.items[0].id").value(SOLD_OUT))
+                .andExpect(jsonPath("$.items[1].id").value(WITH_LISTING))
+                // 집계 필드 이름과 값이 공연 목록과 같다(PERF-BROWSE-001).
+                .andExpect(jsonPath("$.items[1].availableListingCount").value(3))
+                .andExpect(jsonPath("$.items[1].lowestNormalPrice").value(40000))
+                .andExpect(jsonPath("$.items[1].dutchListingCount").value(1))
+                .andExpect(jsonPath("$.items[0].availableListingCount").value(0))
+                .andExpect(jsonPath("$.items[0].lowestNormalPrice").value(nullValue()))
+                .andExpect(jsonPath("$.items[0].wished").value(false));
+    }
+
+    @Test
+    @DisplayName("PERF-VIEW-004: 최근 본 목록의 하트 상태는 찜 여부를 따른다")
+    void recentlyViewedCarriesWishState() throws Exception {
+        recordView(USER, WITH_LISTING, 10);
+        mvc.perform(put("/api/performances/{id}/wish", WITH_LISTING).header("Authorization", authorization))
+                .andExpect(status().isNoContent());
+
+        mvc.perform(get("/api/performances/viewed").header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].wished").value(true));
+    }
+
+    @Test
+    @DisplayName("PERF-WISH-001: 찜과 해제는 멱등하다 — 두 번 눌러도 행은 하나이고 없는 것을 지워도 성공이다")
+    void wishIsIdempotent() throws Exception {
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(put("/api/performances/{id}/wish", WITH_LISTING).header("Authorization", authorization))
+                    .andExpect(status().isNoContent());
+        }
+        assertThat(wishCount()).isEqualTo(1);
+
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(delete("/api/performances/{id}/wish", WITH_LISTING).header("Authorization", authorization))
+                    .andExpect(status().isNoContent());
+        }
+        assertThat(wishCount()).isZero();
+    }
+
+    @Test
+    @DisplayName("PERF-WISH-002·003: 찜 목록은 매물 0건도 담고 끝난 공연만 빼며 행은 지우지 않는다")
+    void wishListKeepsSoldOutAndDropsEnded() throws Exception {
+        for (long id : new long[] { WITH_LISTING, SOLD_OUT, ENDED }) {
+            mvc.perform(put("/api/performances/{id}/wish", id).header("Authorization", authorization))
+                    .andExpect(status().isNoContent());
+        }
+
+        mvc.perform(get("/api/performances/wishes").header("Authorization", authorization))
+                .andExpect(status().isOk())
+                // 찜한 순서(최근 먼저)라 ENDED가 첫 줄이어야 하지만 기간이 끝나 빠진다.
+                .andExpect(jsonPath("$.items", hasSize(2)))
+                .andExpect(jsonPath("$.items[0].id").value(SOLD_OUT))
+                // 매물이 없어져도 찜은 남는다(PERF-WISH-003). 인기 목록과 규칙이 반대다.
+                .andExpect(jsonPath("$.items[0].availableListingCount").value(0))
+                .andExpect(jsonPath("$.items[1].id").value(WITH_LISTING))
+                .andExpect(jsonPath("$.items[1].availableListingCount").value(3))
+                .andExpect(jsonPath("$.items[1].lowestNormalPrice").value(40000));
+
+        // 목록에서 뺀 것이 삭제는 아니다. 기간은 배치가 다시 읽어 고칠 수 있다.
+        assertThat(wishCount()).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("PERF-WISH-001: 찜한 공연 식별자를 한 번에 돌려준다 — 목록이 카드마다 묻지 않게")
+    void returnsWishedIdsInOneCall() throws Exception {
+        for (long id : new long[] { WITH_LISTING, ENDED }) {
+            mvc.perform(put("/api/performances/{id}/wish", id).header("Authorization", authorization))
+                    .andExpect(status().isNoContent());
+        }
+
+        mvc.perform(get("/api/performances/wished-ids").header("Authorization", authorization))
+                .andExpect(status().isOk())
+                // 목록 화면은 기간이 끝난 공연의 카드도 그릴 수 있다(검색·최근 본 공연). 그래서
+                // 이 집합은 찜 목록과 달리 기간으로 걸러내지 않는다.
+                .andExpect(jsonPath("$.performanceIds", hasSize(2)));
+
+        mvc.perform(get("/api/performances/wished-ids")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("본인 것만 본다 — 토큰이 없으면 401이고 남의 찜은 내 목록에 없다")
+    void listsAreOwnOnly() throws Exception {
+        mvc.perform(get("/api/performances/viewed")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/performances/wishes")).andExpect(status().isUnauthorized());
+        mvc.perform(put("/api/performances/{id}/wish", WITH_LISTING)).andExpect(status().isUnauthorized());
+
+        jdbc.sql("INSERT INTO performance_wish(user_id,performance_id,created_at) VALUES(:u,:p,UTC_TIMESTAMP(6))")
+                .param("u", OTHER_USER).param("p", WITH_LISTING).update();
+
+        mvc.perform(get("/api/performances/wishes").header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(0)));
+    }
+
+    @Test
+    @DisplayName("없는 공연을 찜하면 404이고 limit은 1 이상 50 이하다")
+    void rejectsUnknownPerformanceAndBadLimit() throws Exception {
+        mvc.perform(put("/api/performances/{id}/wish", 999_999).header("Authorization", authorization))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("PERFORMANCE_NOT_FOUND"));
+        mvc.perform(delete("/api/performances/{id}/wish", 999_999).header("Authorization", authorization))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/performances/viewed").param("limit", "51").header("Authorization", authorization))
+                .andExpect(status().isUnprocessableEntity());
+        mvc.perform(get("/api/performances/wishes").param("limit", "0").header("Authorization", authorization))
+                .andExpect(status().isUnprocessableEntity());
+        mvc.perform(get("/api/performances/wishes").param("cursor", "x").header("Authorization", authorization))
+                .andExpect(status().isBadRequest());
+    }
+
+    private int wishCount() {
+        return jdbc.sql("SELECT COUNT(*) FROM performance_wish WHERE user_id = :u")
+                .param("u", USER).query(Integer.class).single();
+    }
+
+    private void recordView(long userId, long performanceId, int minutesAgo) {
+        jdbc.sql("""
+                        INSERT INTO performance_view(user_id,performance_id,viewed_at)
+                        VALUES(:u,:p,UTC_TIMESTAMP(6) - INTERVAL :ago MINUTE)
+                        """).param("u", userId).param("p", performanceId).param("ago", minutesAgo).update();
+    }
+
+    private void insertPerformance(long id, char suffix, String title, String startsOn, String endsOn) {
+        jdbc.sql("""
+                        INSERT INTO performance(id,kopis_id,title,genre,venue_name,starts_on,ends_on,created_at,updated_at)
+                        VALUES(:id,CONCAT('SHELF59',:suffix),:title,'대중음악','공연장',:startsOn,:endsOn,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))
+                        """)
+                .param("id", id).param("suffix", String.valueOf(suffix)).param("title", title)
+                .param("startsOn", startsOn).param("endsOn", endsOn).update();
+    }
+
+    private void insertListing(long id, long sessionId, int price, String type) {
+        jdbc.sql("""
+                        INSERT INTO listing(id,seller_id,session_id,type,quantity,seat_type,seat_grade,floor,zone,row_no,
+                          seat_numbers,seller_attested_adjacent,delivery,price,face_value,negotiable,status,version,created_at,updated_at)
+                        VALUES(:id,:seller,:session,:type,2,'RESERVED','R',1,'A','12','[8,9]',TRUE,
+                          '["PIN"]',:price,100000,FALSE,'AVAILABLE',0,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))
+                        """)
+                .param("id", id).param("seller", USER).param("session", sessionId)
+                .param("price", price).param("type", type).update();
+    }
+}

@@ -84,6 +84,35 @@ public class PerformanceViewRepository {
                 .list();
     }
 
+    /**
+     * 본인이 최근에 본 공연({@code PERF-VIEW-004}).
+     *
+     * <p>한 시간 창 때문에 같은 공연의 행이 여럿 생기므로({@code PERF-VIEW-001}) 공연마다
+     * 가장 최근 시각만 남겨 접는다 — 같은 공연이 세 번 나오는 목록은 "최근 본" 목록이 아니다.
+     *
+     * <p>{@code ix_view_dedup (user_id, performance_id, viewed_at)}을 그대로 탄다. 이 조회를
+     * 위해 테이블이나 인덱스를 새로 두지 않는 근거다.
+     */
+    List<ViewedRow> recentlyViewed(long userId, int limit) {
+        return jdbc.sql("""
+                        SELECT performance_id, MAX(viewed_at) AS viewed_at
+                        FROM performance_view
+                        WHERE user_id = :userId
+                        GROUP BY performance_id
+                        ORDER BY viewed_at DESC, performance_id DESC
+                        LIMIT :limit
+                        """)
+                .param("userId", userId)
+                .param("limit", limit)
+                .query((rs, rowNum) -> new ViewedRow(
+                        rs.getLong("performance_id"), rs.getTimestamp("viewed_at").toInstant()))
+                .list();
+    }
+
+    /** 최근 본 공연 한 줄. 공연 정보는 호출자가 카탈로그에서 채운다. */
+    public record ViewedRow(long performanceId, Instant viewedAt) {
+    }
+
     /** 순위 한 줄. 화면이 쓰는 값만 담는다. */
     public record PopularRow(long performanceId, String title, String genre, String venueName, String posterUrl,
             long viewCount, long listingCount, int lowestUnitPrice) {

@@ -13,13 +13,13 @@ type IconProps = { className?: string }
  *
  * <p>획은 2, 크기는 21px로 고정한다. Lucide의 기본 굵기가 2라 그대로 맞는다.
  */
-function Icon({ className, children }: IconProps & { children: React.ReactNode }) {
+function Icon({ className, children, fill = 'none' }: IconProps & { children: React.ReactNode; fill?: string }) {
   return (
     <svg
       viewBox="0 0 24 24"
       width={21}
       height={21}
-      fill="none"
+      fill={fill}
       stroke="currentColor"
       strokeWidth={2}
       strokeLinecap="round"
@@ -113,10 +113,15 @@ export function ShareIcon(props: IconProps) {
   )
 }
 
-/** 관심 티켓. Lucide `heart`. */
-export function HeartIcon(props: IconProps) {
+/**
+ * 관심 티켓. Lucide `heart`.
+ *
+ * <p>`filled`는 Lucide가 채움을 표현하는 방식 그대로다 — 같은 경로에 `fill`만 켠다.
+ * 채움용 경로를 따로 그리지 않는다(그리면 두 모양이 미세하게 어긋난다).
+ */
+export function HeartIcon({ filled = false, ...props }: IconProps & { filled?: boolean }) {
   return (
-    <Icon {...props}>
+    <Icon {...props} fill={filled ? 'currentColor' : 'none'}>
       <path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5" />
     </Icon>
   )

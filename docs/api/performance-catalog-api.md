@@ -419,7 +419,7 @@ GET /api/performances/88/listings?sessionId=341&limit=20
 
 ---
 
-## 6. 관리자 API
+## 6. 조회 기록·인기·찜 API
 
 ### POST /api/performances/{performanceId}/views
 
@@ -484,6 +484,187 @@ GET /api/performances/88/listings?sessionId=341&limit=20
 **순위 변동을 돌려주지 않는다.** 이전 순위를 저장해야 계산할 수 있고, 지금 그 저장을 두지 않는다. 화면도 `2계단 상승` 같은 표시를 하지 않는다.
 
 **시간 감쇠·전환율·급상승 가중치가 없다.** 창 하나와 순서 하나뿐이다 — 근거 없는 가중치를 규범에 박지 않는다(`PERF-VIEW-002`).
+
+### GET /api/performances/viewed
+
+본인이 최근에 본 공연을 최근 순으로 돌려준다(`PERF-VIEW-004`).
+
+- **액터**: 로그인 회원
+- **소유 조건**: 본인 것만 본다. 회원은 토큰에서 오며 쿼리로 다른 회원을 지목할 수 없다
+- **쿼리**:
+
+| 파라미터 | 타입 | 기본값 | 설명 |
+|---|---|---|---|
+| `limit` | int | 20 | 최대 50 |
+
+`200 OK`
+
+```json
+{
+  "items": [
+    {
+      "performanceId": 7,
+      "title": "황세현 첫번째 단독 콘서트",
+      "genre": "대중음악",
+      "venueName": "연남스페이스",
+      "posterUrl": "https://www.kopis.or.kr/upload/pfmPoster/PF_PF300895_260914_163258.jpg",
+      "startsOn": "2026-10-02",
+      "endsOn": "2026-10-02",
+      "availableListingCount": 12,
+      "lowestNormalPrice": 36689,
+      "dutchListingCount": 1,
+      "viewedAt": "2026-09-17T10:10:00Z",
+      "wished": true
+    }
+  ]
+}
+```
+
+| 필드 | 설명 |
+|---|---|
+| `viewedAt` | 그 공연을 **가장 최근에** 본 시각. 한 시간 창 때문에 행이 여럿이어도 목록은 공연당 한 줄이다(`PERF-VIEW-004`) |
+| `availableListingCount`·`lowestNormalPrice`·`dutchListingCount` | 공연 목록(`GET /api/performances`)의 같은 이름 필드와 **같은 값, 같은 판정**이다(`PERF-BROWSE-001`). 필드 이름까지 맞춘 것은 화면이 카드 컴포넌트를 공유하기 때문이다 |
+| `wished` | 그 공연을 찜했는지. 목록에서 바로 하트를 그릴 수 있게 싣는다 |
+
+| 상태 | 코드 | 언제 |
+|---|---|---|
+| 401 | `UNAUTHENTICATED` | 토큰이 없거나 만료 |
+| 422 | `VALIDATION_FAILED` | `limit`이 정수가 아니거나 1 미만·50 초과 |
+
+**지우는 경로가 없다**(`PERF-VIEW-004`). 같은 기록이 인기 순위의 근거이기도 해서, 열람 쪽에서 지우면 집계가 함께 사라진다.
+
+- **요구사항**: PERF-VIEW-004, PERF-BROWSE-001
+
+### PUT /api/performances/{performanceId}/wish
+
+그 공연을 찜한다(`PERF-WISH-001`).
+
+- **액터**: 로그인 회원
+- **경로 파라미터**: `performanceId`
+- **본문**: 없다
+
+`204 No Content` — 새로 찜했거나 이미 찜한 상태였다.
+
+**멱등하다.** 상태를 토글하는 것이지 자원을 새로 만드는 것이 아니므로 `POST`가 아니라 `PUT`이고, 두 번째 호출도 성공이며 행은 늘지 않는다(`ux_wish_member`).
+
+| 상태 | 코드 | 언제 |
+|---|---|---|
+| 401 | `UNAUTHENTICATED` | 토큰이 없거나 만료 |
+| 404 | `PERFORMANCE_NOT_FOUND` | 그 공연이 없다 |
+
+- **요구사항**: PERF-WISH-001
+
+### DELETE /api/performances/{performanceId}/wish
+
+찜을 해제한다.
+
+- **액터**: 로그인 회원
+- **본문**: 없다
+
+`204 No Content` — 해제했거나 애초에 찜하지 않은 상태였다. 멱등하다.
+
+| 상태 | 코드 | 언제 |
+|---|---|---|
+| 401 | `UNAUTHENTICATED` | 토큰이 없거나 만료 |
+| 404 | `PERFORMANCE_NOT_FOUND` | 그 공연이 없다 |
+
+**남의 찜을 지울 수 없다.** 대상은 토큰의 회원과 경로의 공연으로 정해지며 찜 식별자를 노출하지 않는다.
+
+- **요구사항**: PERF-WISH-001
+
+### GET /api/performances/wished-ids
+
+내가 찜한 공연 식별자를 한 번에 돌려준다.
+
+- **액터**: 로그인 회원
+- **쿼리**: 없다
+
+`200 OK`
+
+```json
+{ "performanceIds": [7, 8, 23] }
+```
+
+**목록 화면이 카드마다 찜 여부를 묻지 않게 하려는 것이다.** 공연 목록(`GET /api/performances`)은 공개 읽기라 응답에 회원별 값을 실을 수 없으므로(§1), 화면이 이 집합을 한 번 받아 카드에 하트를 겹쳐 그린다. 카드마다 물으면 한 화면에 스무 번 호출이 된다.
+
+**기간이 끝난 공연도 담는다.** 찜 목록(`GET /api/performances/wishes`)과 다른 점이다 — 목록 화면은 끝난 공연의 카드도 그릴 수 있어서(검색 결과·최근 본 공연) 그 자리의 하트 상태도 맞아야 한다.
+
+상한을 두지 않는다. 정수 배열이라 수백 개여도 가볍고, 잘라내면 잘린 뒤쪽 카드의 하트가 틀린다.
+
+| 상태 | 코드 | 언제 |
+|---|---|---|
+| 401 | `UNAUTHENTICATED` | 토큰이 없거나 만료 |
+
+- **요구사항**: PERF-WISH-001
+
+### GET /api/performances/{performanceId}/wish
+
+그 공연을 찜했는지 돌려준다.
+
+- **액터**: 로그인 회원
+- **본문**: 없다
+
+`200 OK`
+
+```json
+{ "wished": true }
+```
+
+**공연 상세 응답에 넣지 않았다.** 공연 상세는 공개 읽기이고 그 응답은 토큰 유무에 따라 달라지지 않는다(§1). 회원마다 갈리는 값은 회원 전용 경로에서 준다 — 상세에 얹으면 같은 URL이 사람마다 다른 본문을 내게 되고 캐시 판단이 흐려진다.
+
+| 상태 | 코드 | 언제 |
+|---|---|---|
+| 401 | `UNAUTHENTICATED` | 토큰이 없거나 만료 |
+| 404 | `PERFORMANCE_NOT_FOUND` | 그 공연이 없다 |
+
+- **요구사항**: PERF-WISH-001
+
+### GET /api/performances/wishes
+
+찜한 공연을 찜한 순서(최근 먼저)로 돌려준다(`PERF-WISH-002`).
+
+- **액터**: 로그인 회원
+- **쿼리**:
+
+| 파라미터 | 타입 | 기본값 | 설명 |
+|---|---|---|---|
+| `limit` | int | 20 | 최대 50 |
+
+`200 OK`
+
+```json
+{
+  "items": [
+    {
+      "performanceId": 7,
+      "title": "황세현 첫번째 단독 콘서트",
+      "genre": "대중음악",
+      "venueName": "연남스페이스",
+      "posterUrl": "https://www.kopis.or.kr/upload/pfmPoster/PF_PF300895_260914_163258.jpg",
+      "startsOn": "2026-10-02",
+      "endsOn": "2026-10-02",
+      "availableListingCount": 4,
+      "lowestNormalPrice": 36000,
+      "dutchListingCount": 1,
+      "wishedAt": "2026-09-16T12:00:00Z"
+    }
+  ]
+}
+```
+
+| 필드 | 설명 |
+|---|---|
+| `availableListingCount` | 지금 거래 가능한 매물 수. **0일 수 있다** — 매물이 없어져도 찜은 남는다(`PERF-WISH-003`) |
+| `lowestNormalPrice` | `NORMAL` 매물의 최저 공개가. 없으면 `null`이다(`DUTCH`만 남은 경우) |
+| `dutchListingCount` | 더치 매물 수. 금액이 아니라 건수만 싣는다(`PERF-BROWSE-001`) |
+
+**공연 기간이 끝난 공연은 담지 않는다**(`PERF-WISH-003`). 행을 지우는 것은 아니며, 사용자가 해제하지 않은 것을 서버가 지우지 않는다.
+
+**인기 목록과 규칙이 반대인 곳이 하나 있다.** 인기 목록은 매물 없는 공연을 빼지만(`PERF-VIEW-002`) 찜 목록은 남긴다 — 찜은 "올라오면 살 생각이 있다"는 뜻이라 매물 유무와 무관하다.
+
+- **요구사항**: PERF-WISH-001, PERF-WISH-002, PERF-WISH-003, PERF-BROWSE-001
+
+## 7. 관리자 API
 
 ### GET /api/admin/performance-sync-runs
 
@@ -561,7 +742,7 @@ Authorization: Bearer <access-token>
 
 ---
 
-## 7. 회차 확보 규칙 (매물 등록 트랜잭션 내부 동작)
+## 8. 회차 확보 규칙 (매물 등록 트랜잭션 내부 동작)
 
 HTTP 경로가 없는 내부 동작이다. `POST /api/listings`(정본: `listing-api.md`)가 판매자 입력 `performanceId`와 `sessionStartsAt`을 받아 자기 트랜잭션 안에서 아래 순서를 그대로 수행한다. 다른 호출 주체는 없다.
 
@@ -578,7 +759,7 @@ HTTP 경로가 없는 내부 동작이다. `POST /api/listings`(정본: `listing
 
 ---
 
-## 8. 요구사항 추적성
+## 9. 요구사항 추적성
 
 ### 8.1 엔드포인트 → 요구사항
 
@@ -589,7 +770,15 @@ HTTP 경로가 없는 내부 동작이다. `POST /api/listings`(정본: `listing
 | 3 | `GET /api/performances/{performanceId}/seat-grades` | PERF-PRICE-001, PERF-PRICE-002, PERF-PRICE-003, PERF-PRICE-004, PERF-PRICE-005, PERF-PRICE-006, PERF-PRICE-007 |
 | 4 | `GET /api/performances/{performanceId}/sessions` | PERF-SESSION-001, PERF-SESSION-003, PERF-SESSION-005, PERF-SESSION-006, PERF-SESSION-007 |
 | 5 | `GET /api/performances/{performanceId}/listings` | PERF-BROWSE-002, SRCH-FLT-002, SRCH-FLT-003, SRCH-FLT-006 |
-| 6 | `GET /api/admin/performance-sync-runs` | PERF-BATCH-002, PERF-BATCH-003, PERF-BATCH-005, PERF-BATCH-006, PERF-BATCH-007 |
+| 6 | `POST /api/performances/{performanceId}/views` | PERF-VIEW-001, PERF-VIEW-003 |
+| 7 | `GET /api/performances/popular` | PERF-VIEW-002, PERF-BROWSE-001 |
+| 8 | `GET /api/performances/viewed` | PERF-VIEW-003, PERF-VIEW-004, PERF-BROWSE-001 |
+| 9 | `PUT /api/performances/{performanceId}/wish` | PERF-WISH-001 |
+| 10 | `DELETE /api/performances/{performanceId}/wish` | PERF-WISH-001 |
+| 11 | `GET /api/performances/wished-ids` | PERF-WISH-001 |
+| 12 | `GET /api/performances/{performanceId}/wish` | PERF-WISH-001 |
+| 13 | `GET /api/performances/wishes` | PERF-WISH-001, PERF-WISH-002, PERF-WISH-003, PERF-BROWSE-001 |
+| 14 | `GET /api/admin/performance-sync-runs` | PERF-BATCH-002, PERF-BATCH-003, PERF-BATCH-005, PERF-BATCH-006, PERF-BATCH-007 |
 
 ### 8.2 내부 트리거(엔드포인트 없음)
 
@@ -636,7 +825,7 @@ HTTP 경로가 없는 내부 동작이다. `POST /api/listings`(정본: `listing
 | PERF-VERIFY-001 | KOPIS 응답 필드명 확인(구현 착수 전) |
 | PERF-VERIFY-002 | 엔드포인트 2(`seatScale` 참고값 노출 한정) |
 
-## 9. 추가 결정
+## 10. 추가 결정
 
 요구사항 문서에 직접 대응 문장이 없어 이 문서에서 확정한 항목이다.
 
