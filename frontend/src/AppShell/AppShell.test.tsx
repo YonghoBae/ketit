@@ -36,7 +36,7 @@ describe('desktop header', () => {
       ['KETIT', '/'],
       ['마켓', '/'],
       ['검색', '/search'],
-      ['예약구매', '/agents'],
+      ['자동구매', '/agents'],
       ['채팅', '/chat'],
       ['판매', '/sell'],
       ['알림', '/notifications'],
@@ -74,14 +74,14 @@ describe('2차 이관 라우트', () => {
     ['/checkout/jekyll', '안전결제'],
     ['/chat', '주문 채팅'],
     ['/chat/thread-1', '주문 채팅'],
-    ['/agents/new/chat', '예약구매 조건 대화'],
-    ['/agents/agent-1/chat', '예약구매 조건 대화'],
-    ['/agents/agent-1/match', '예약구매 매칭 완료'],
+    ['/agents/new/chat', '자동구매 조건 대화'],
+    ['/agents/agent-1/chat', '자동구매 조건 대화'],
+    ['/agents/agent-1/match', '자동구매 매칭 완료'],
     ['/trade/order-1/dispute', '거래 문제 신고 (분쟁)'],
     ['/sell', '판매 등록'],
     ['/reverse/new', '자동구매 설정'],
-    ['/reverse/rev-1', '역경매 목표가 예약'],
-    ['/reverse/listings/rev-1', '역경매 티켓'],
+    ['/reverse/rev-1', '자동구매'],
+    ['/reverse/listings/rev-1', '자동인하 티켓'],
     ['/my', 'MY'],
     ['/my/profile', '프로필 관리'],
     ['/my/wishlist', '관심 티켓'],
@@ -170,11 +170,11 @@ describe('route chrome', () => {
     expect(screen.getByRole('navigation', { name: '주요 화면' })).toBeInTheDocument()
   })
 
-  it('gives /agents a 예약 구매 title bar with a bell, no back button, and the bottom nav', () => {
+  it('gives /agents a 자동구매 title bar with a bell, no back button, and the bottom nav', () => {
     renderAt('/agents')
     expect(screen.queryByRole('banner', { name: '모바일 헤더' })).not.toBeInTheDocument()
     const titleBar = screen.getByRole('banner', { name: '화면 헤더' })
-    expect(within(titleBar).getByText('예약 구매')).toBeInTheDocument()
+    expect(within(titleBar).getByText('자동구매')).toBeInTheDocument()
     expect(within(titleBar).queryByRole('button', { name: '뒤로' })).not.toBeInTheDocument()
     expect(within(titleBar).getByRole('link', { name: '알림' })).toHaveAttribute(
       'href',
@@ -185,7 +185,7 @@ describe('route chrome', () => {
 
   it.each([
     ['/tickets/jekyll', '티켓 상세'],
-    ['/agents/new', '예약구매 조건 설정'],
+    ['/agents/new', '자동구매 조건 설정'],
   ])('shows a back bar and no bottom nav on %s', (path, title) => {
     renderAt(path)
     expect(screen.queryByRole('banner', { name: '모바일 헤더' })).not.toBeInTheDocument()

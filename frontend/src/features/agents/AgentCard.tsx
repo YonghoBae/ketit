@@ -56,7 +56,7 @@ export default function AgentCard({ agent }: { agent: Agent }) {
       </div>
       </div>
       <div className="flex gap-2">
-        {/* 이 예약구매의 탐지·매칭 화면으로 간다. `/my`는 진행 상태를 말하지 않는다. */}
+        {/* 이 자동구매의 탐지·매칭 화면으로 간다. `/my`는 진행 상태를 말하지 않는다. */}
         <Link
           to={`/agents/${agent.id}/match`}
           className={`${cardAction} bg-ink text-surface hover:opacity-90`}

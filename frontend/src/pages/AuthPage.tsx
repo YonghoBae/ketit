@@ -86,7 +86,7 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
         <Brand size="small" />
         <p className="mt-7 text-xs font-extrabold text-green-deep">안전한 티켓 거래의 시작</p>
         <h1 id="auth-title" className="mt-2 text-[28px] font-black tracking-[-0.04em] text-ink">{isLogin ? '다시 만나서 반가워요' : 'KETIT 계정 만들기'}</h1>
-        <p className="mt-3 text-sm leading-6 text-ink-secondary">에스크로 안전결제와 예약구매를 한 계정에서 이용하세요.</p>
+        <p className="mt-3 text-sm leading-6 text-ink-secondary">에스크로 안전결제와 자동구매를 한 계정에서 이용하세요.</p>
         {USE_MOCK_API && (
           <p className="mt-5 rounded-md border border-green-line bg-green-soft px-4 py-3 text-xs leading-5 text-green-deep">
             현재 화면은 API 연동 미리보기입니다. 실제 가입과 로그인 확인에는 인증 서버 연결이 필요합니다.

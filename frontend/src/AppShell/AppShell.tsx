@@ -61,11 +61,11 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
     chrome: { backBar: { title: '공연 상세' }, wide: true, bottomNav: false, padBottom: 'pb-8' },
   },
   {
-    // 원본 agent-home (4100)은 글로벌 헤더가 아니라 `예약 구매` 타이틀 바다.
+    // 원본 agent-home (4100)은 글로벌 헤더가 아니라 `자동구매` 타이틀 바다.
     path: '/agents',
     chrome: {
       backBar: {
-        title: '예약 구매',
+        title: '자동구매',
         back: false,
         action: { icon: <BellIcon />, label: '알림', to: '/notifications' },
       },
@@ -76,7 +76,7 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
   },
   {
     path: '/agents/new',
-    chrome: { backBar: { title: '예약구매 조건 설정' }, bottomNav: false, padBottom: 'pb-8' },
+    chrome: { backBar: { title: '자동구매 조건 설정' }, bottomNav: false, padBottom: 'pb-8' },
   },
   {
     // 원본 payment (3944): 백바 `안전결제`, 고정 결제 버튼이 하단을 쓴다.
@@ -96,7 +96,7 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
   {
     // 원본 agent-chat-new (4308)
     path: '/agents/new/chat',
-    chrome: { backBar: { title: '예약구매 조건 대화 설정' }, bottomNav: false, padBottom: 'pb-28' },
+    chrome: { backBar: { title: '자동구매 조건 대화 설정' }, bottomNav: false, padBottom: 'pb-28' },
   },
   {
     // 원본 agent-chat (4280)
@@ -106,7 +106,7 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
   {
     // 원본 agent-match (4554)
     path: '/agents/:agentId/match',
-    chrome: { backBar: { title: '예약구매 매칭 완료' }, wide: true, bottomNav: false, padBottom: 'pb-8' },
+    chrome: { backBar: { title: '자동구매 매칭 완료' }, wide: true, bottomNav: false, padBottom: 'pb-8' },
   },
   {
     // 원본 chat-list (4165): 백바가 아니라 `채팅` 타이틀 바 + 하단 탭.
@@ -167,12 +167,12 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
   {
     // 원본 reverse-detail (4864). 우측 공유 버튼은 원본에서 동작이 없어 옮기지 않았다.
     path: '/reverse/listings/:id',
-    chrome: { backBar: { title: '역경매 티켓' }, bottomNav: false, padBottom: 'pb-8' },
+    chrome: { backBar: { title: '자동인하 티켓' }, bottomNav: false, padBottom: 'pb-8' },
   },
   {
     // 원본 reverse-agent (5025)
     path: '/reverse/:id',
-    chrome: { backBar: { title: '역경매 목표가 예약' }, bottomNav: false, padBottom: 'pb-8' },
+    chrome: { backBar: { title: '자동구매' }, bottomNav: false, padBottom: 'pb-8' },
   },
   {
     // 원본 seller-auction (5195): `MY` 타이틀 바 + 하단 탭.

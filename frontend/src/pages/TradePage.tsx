@@ -102,7 +102,7 @@ function PrototypeTradePage() {
             </div>
             <div className="flex justify-between gap-4">
               <dt className="text-sm text-ink-secondary">구매 방식</dt>
-              {/* 하드코딩하지 않는다 — 예약구매로 체결된 주문만 그렇게 말한다. */}
+              {/* 하드코딩하지 않는다 — 자동구매로 체결된 주문만 그렇게 말한다. */}
               <dd className="text-sm font-semibold text-ink">{orderOriginLabel(order)}</dd>
             </div>
           </dl>

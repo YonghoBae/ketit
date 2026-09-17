@@ -19,7 +19,7 @@ const field =
   'min-h-[44px] w-full rounded-md border border-line bg-surface px-3 text-base text-ink focus:border-green'
 
 /**
- * 원본 `reverse-setup` (4948). 역경매 1건만 단독 감시하는 목표가 예약을 만든다.
+ * 원본 `reverse-setup` (4948). 자동인하 1건만 단독 감시하는 자동구매를 만든다.
  * 배송비는 티켓의 플랫폼 배송비를 그대로 쓴다 — 원본의 `0원 (모바일)`은 지류 티켓과
  * 모순이라 fixture 값(3,000원)이 이긴다.
  */
@@ -32,7 +32,7 @@ export default function ReverseSetupPage() {
     reverseListings.find((l) => l.id === params.get('listing')) ?? reverseListings[0]
   const ticket = listing && getTicket(listing.ticketId)
 
-  // 기본 목표가: 이 역경매에 이미 걸려 있던 예약이 있으면 그 값, 없으면 하한가.
+  // 기본 목표가: 이 자동인하에 이미 걸려 있던 예약이 있으면 그 값, 없으면 하한가.
   const [target, setTarget] = useState(
     String(
       targetReservations.find((t) => t.reverseListingId === listing?.id)?.targetPrice ??
@@ -48,7 +48,7 @@ export default function ReverseSetupPage() {
       <div className="flex flex-col gap-4">
         <h1 className="sr-only">자동구매 설정</h1>
         <p className="rounded-md bg-surface p-4 text-sm text-ink-secondary">
-          감시할 역경매 매물이 없어요.{' '}
+          감시할 자동인하 매물이 없어요.{' '}
           <Link to="/" className="font-bold text-green-deep underline">
             홈으로 돌아가기
           </Link>
@@ -102,7 +102,7 @@ export default function ReverseSetupPage() {
       <div>
         <strong className="text-base font-bold text-ink">얼마가 되면 구매할까요?</strong>
         <p className="mt-1 text-sm text-ink-secondary">
-          지금 보고 있는 이 역경매 티켓 1건만 감시하고, 목표가 이하가 되는 첫 시점에 구매를
+          지금 보고 있는 이 자동인하 티켓 1건만 감시하고, 목표가 이하가 되는 첫 시점에 구매를
           시도합니다.
         </p>
       </div>
@@ -123,7 +123,7 @@ export default function ReverseSetupPage() {
           </span>
         </div>
         <span className="shrink-0 rounded-pill bg-orange-soft px-2 py-1 text-xs font-bold text-ink">
-          역경매
+          자동인하
         </span>
       </div>
 
@@ -174,7 +174,7 @@ export default function ReverseSetupPage() {
       </fieldset>
 
       <div className={cardClass}>
-        <h2 className="mb-2 text-base font-bold text-ink">예약구매 권한 범위</h2>
+        <h2 className="mb-2 text-base font-bold text-ink">자동구매 권한 범위</h2>
         <ul className="flex flex-col gap-2">
           {targetScopeNotes.map((note) => (
             <li key={note} className="flex items-start gap-2 text-xs text-ink">
@@ -201,7 +201,7 @@ export default function ReverseSetupPage() {
 
       <p className="rounded-md bg-soft p-3 text-xs text-ink-secondary">
         같은 목표가를 기다리는 구매자가 있을 수 있어요. 목표가에 도달하면 선착순으로 안전결제가
-        진행되며, 공연이 시작되면 예약구매는 자동 해제돼요.
+        진행되며, 공연이 시작되면 자동구매는 자동 해제돼요.
       </p>
 
       {error && (
@@ -217,7 +217,7 @@ export default function ReverseSetupPage() {
         type="submit"
         className="min-h-[52px] rounded-md bg-ink px-3 text-base font-bold text-surface transition-opacity hover:opacity-90"
       >
-        {won(targetPrice)}에 목표가 예약구매 걸기
+        {won(targetPrice)}에 자동구매 걸기
       </button>
     </form>
   )

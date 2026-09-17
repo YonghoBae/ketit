@@ -52,7 +52,7 @@ describe('useStore', () => {
       result.current.pauseAgent('agent-2')
     })
     expect(status('agent-2')).toBe('PAUSED')
-    // 이미 멈춘 예약구매도, 없는 id도 무변경 — `confirmOrder`와 같은 가드다.
+    // 이미 멈춘 자동구매도, 없는 id도 무변경 — `confirmOrder`와 같은 가드다.
     act(() => {
       result.current.pauseAgent('agent-1')
       result.current.pauseAgent('nope')
@@ -280,7 +280,7 @@ describe('useStore — MY', () => {
   })
 })
 
-describe('useStore — 판매·역경매', () => {
+describe('useStore — 판매·자동인하', () => {
   it('adds an AVAILABLE normal listing', () => {
     const { result } = renderHook(() => useStore(), { wrapper })
     let id = ''

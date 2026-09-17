@@ -26,7 +26,7 @@ export default function SalesHistoryPage() {
         onSelect={setTab}
         tabs={[
           { id: 'all', label: '전체', count: sellerListings.length },
-          { id: 'dutch', label: '역경매', count: dutch.length },
+          { id: 'dutch', label: '자동인하', count: dutch.length },
           { id: 'normal', label: '일반판매', count: normal.length },
           { id: 'sold', label: '완료', count: sold.length },
         ]}

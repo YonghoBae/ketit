@@ -18,8 +18,8 @@ describe('routes', () => {
   it.each([
     ['/', '마켓'],
     ['/tickets/jekyll', '티켓 상세'],
-    ['/agents', '티켓 맞춤 예약구매'],
-    ['/agents/new', '예약구매 조건 설정'],
+    ['/agents', '티켓 맞춤 자동구매'],
+    ['/agents/new', '자동구매 조건 설정'],
     ['/trade/order-1', '거래 진행'],
   ])('renders %s with heading %s', (path, heading) => {
     renderAt(path)
@@ -35,7 +35,7 @@ describe('routes', () => {
 
   it('renders the global navigation', () => {
     renderAt('/')
-    expect(screen.getAllByRole('link', { name: '예약구매' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('link', { name: '자동구매' }).length).toBeGreaterThan(0)
   })
 
   it('blocks a non-admin before mounting the performance sync screen', () => {

@@ -12,7 +12,7 @@ const agent = { id: 4821, performanceId: 101, sessionId: null, maxUnitPrice: 120
 afterEach(() => vi.unstubAllGlobals())
 
 describe('ApiAgentCreatePage', () => {
-  it('공연과 활성 카드를 선택해 멱등키가 포함된 예약구매를 등록한다', async () => {
+  it('공연과 활성 카드를 선택해 멱등키가 포함된 자동구매를 등록한다', async () => {
     const requests: { url: string; init?: RequestInit }[] = []
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input); requests.push({ url, init })
@@ -28,7 +28,7 @@ describe('ApiAgentCreatePage', () => {
     await user.selectOptions(screen.getByLabelText('자동결제 카드'), '7')
     await user.type(screen.getByLabelText('장당 최대가격'), '120000')
     await user.clear(screen.getByLabelText('매수')); await user.type(screen.getByLabelText('매수'), '2')
-    await user.click(screen.getByRole('button', { name: '예약구매 등록하기' }))
+    await user.click(screen.getByRole('button', { name: '자동구매 등록하기' }))
 
     await waitFor(() => expect(requests.some(({ url, init }) => url.endsWith('/api/automatic-purchases') && init?.method === 'POST')).toBe(true))
     const request = requests.find(({ url, init }) => url.endsWith('/api/automatic-purchases') && init?.method === 'POST')!
@@ -38,7 +38,7 @@ describe('ApiAgentCreatePage', () => {
 })
 
 describe('ApiAgentListPage', () => {
-  it('ACTIVE 예약구매를 version과 함께 취소하고 목록을 갱신한다', async () => {
+  it('ACTIVE 자동구매를 version과 함께 취소하고 목록을 갱신한다', async () => {
     let cancelled = false
     const requests: { url: string; init?: RequestInit }[] = []
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -52,9 +52,9 @@ describe('ApiAgentListPage', () => {
     render(<MemoryRouter><ApiAgentListPage /></MemoryRouter>)
 
     expect(await screen.findByRole('heading', { name: '뮤지컬 데스노트' })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '예약구매 취소' }))
+    await user.click(screen.getByRole('button', { name: '자동구매 취소' }))
     await waitFor(() => expect(requests.some(({ url, init }) => url.includes('/api/automatic-purchases/4821?version=0') && init?.method === 'DELETE')).toBe(true))
-    expect(await screen.findByText('예약구매를 취소했습니다.')).toBeInTheDocument()
-    expect(screen.getByText('등록된 예약구매가 없습니다')).toBeInTheDocument()
+    expect(await screen.findByText('자동구매를 취소했습니다.')).toBeInTheDocument()
+    expect(screen.getByText('등록된 자동구매가 없습니다')).toBeInTheDocument()
   })
 })

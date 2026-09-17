@@ -169,7 +169,7 @@ export default function SearchPage() {
       ) : searched && USE_REAL_API && api.error ? (
         <ErrorState error={api.error} title="검색 결과를 불러오지 못했어요." />
       ) : searched && (USE_REAL_API ? apiRows.length === 0 : rows.length === 0) ? (
-        <EmptyNote hint="필터를 줄이거나, 아래에서 이 조건을 예약구매로 걸어두세요.">
+        <EmptyNote hint="필터를 줄이거나, 아래에서 이 조건을 자동구매로 걸어두세요.">
           {`'${q}' 검색 결과가 없어요`}
         </EmptyNote>
       ) : USE_REAL_API ? (
@@ -180,7 +180,7 @@ export default function SearchPage() {
         <ul className="flex flex-col gap-6">
           {rows.map(({ result, ticket }) => (
             <li key={result.id}>
-              {/* 더치 매물은 자기 역경매 상세로, 그 밖은 공연 상세로 간다. */}
+              {/* 더치 매물은 자기 자동인하 상세로, 그 밖은 공연 상세로 간다. */}
               <Link
                 to={
                   result.reverseListingId

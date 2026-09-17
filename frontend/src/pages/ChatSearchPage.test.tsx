@@ -113,12 +113,12 @@ describe('ChatSearchPage', () => {
     expect(get).toContain('keyword=%EC%95%84%EC%9D%B4%EC%9C%A0')
   })
 
-  it('0건이면 예약구매로 갈 길을 준다', async () => {
+  it('0건이면 자동구매로 갈 길을 준다', async () => {
     stubApi({ ...chatResponse, totalCount: 0, refinements: [], search: { items: [], nextCursor: null, hasNext: false, clearedSelections: [] } })
     render(<MemoryRouter initialEntries={['/search?q=아이유']}><ChatSearchPage /></MemoryRouter>)
 
     expect(await screen.findByText(/조건에 맞는 매물이 없어요/)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '이 조건으로 예약구매 걸기' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '이 조건으로 자동구매 걸기' })).toBeInTheDocument()
   })
 
   // 무엇을 볼지가 없으면 그 자체가 답이다. 조건을 빼고 전체를 보여주면 `뮤지컬`을 물은
@@ -142,7 +142,7 @@ describe('ChatSearchPage', () => {
     // `조건에 맞는 매물이 없어요`를 덧붙이지 않는다 — 없다는 말을 두 번 하는 셈이다.
     expect(screen.queryByText(/조건에 맞는 매물이 없어요/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '연극 조건 넣기' })).toHaveTextContent('149')
-    expect(screen.getByRole('link', { name: '이 조건으로 예약구매 걸기' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '이 조건으로 자동구매 걸기' })).toBeInTheDocument()
   })
 
   // 날짜도 같은 모양이다. 언제 볼지를 정해서 물었으므로 날짜를 빼고 아무 날짜나 보여주면

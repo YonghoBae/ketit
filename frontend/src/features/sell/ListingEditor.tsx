@@ -190,10 +190,10 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
         </Section>
         <Section title="04 판매 가격">
           {grades?.faceValueInputRequired ? text('faceValue', '1매당 정가', { type: 'number', min: 1, step: 1 }) : <p className="rounded-md bg-soft p-3 text-sm">1매당 정가 <strong>{faceValue ? won(faceValue) : '좌석 등급을 선택해주세요'}</strong></p>}
-          <label className="grid gap-2 text-sm font-bold">판매 방식<select className={inputStyle} value={draft.type} disabled={original?.type === 'DUTCH'} onChange={(event) => change('type', event.target.value as ListingDraft['type'])}><option value="NORMAL">일반 판매</option><option value="DUTCH">더치옥션</option></select></label>
+          <label className="grid gap-2 text-sm font-bold">판매 방식<select className={inputStyle} value={draft.type} disabled={original?.type === 'DUTCH'} onChange={(event) => change('type', event.target.value as ListingDraft['type'])}><option value="NORMAL">일반 판매</option><option value="DUTCH">자동인하</option></select></label>
           {draft.type === 'NORMAL' ? <>{text('price', '1매당 판매가', { type: 'number', min: 1000, step: 1000 })}<label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={negotiable} onChange={(event) => setNegotiable(event.target.checked)} />가격제안 허용</label></> : <>
             <fieldset disabled={original?.type === 'DUTCH'} className="grid gap-3 sm:grid-cols-2">{text('startPrice', '1매당 시작가', { type: 'number', step: 1000, min: 1000 })}{text('floorPrice', '1매당 최저가', { type: 'number', step: 1000, min: 1000 })}{text('stepAmount', '하락폭 (원)', { type: 'number', step: 1, min: 1 })}{text('stepIntervalMin', '하락 간격 (분)', { type: 'number', step: 1, min: 1 })}</fieldset>
-            <p className="rounded-md bg-green-soft p-3 text-sm">{original?.type === 'DUTCH' ? '기존 더치 가격 조건과 판매 방식은 변경할 수 없습니다. 다른 조건으로 판매하려면 숨긴 뒤 새 매물을 등록해주세요.' : '저장 시 더치옥션이 시작됩니다. 이후 가격 조건 수정과 일반 판매로 전환은 불가능합니다.'}</p>
+            <p className="rounded-md bg-green-soft p-3 text-sm">{original?.type === 'DUTCH' ? '기존 더치 가격 조건과 판매 방식은 변경할 수 없습니다. 다른 조건으로 판매하려면 숨긴 뒤 새 매물을 등록해주세요.' : '저장 시 자동인하가 시작됩니다. 이후 가격 조건 수정과 일반 판매로 전환은 불가능합니다.'}</p>
           </>}
           <p className="text-xs text-ink-secondary">판매가와 더치 시작가는 정가를 넘을 수 없습니다. 금액은 모두 1매 기준입니다.</p>
         </Section>
@@ -210,7 +210,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
             <div className="border-t border-line pt-2">{row('판매자 정산 예정액', preview.payout ? won(preview.payout) : '-', true)}</div>
             {!preview.shippingCertain && draft.delivery.includes('SHIPPING') &&
               <p className="text-xs text-ink-secondary">배송 외의 방법도 허용했으므로 실제 거래방식은 주문 시점에 정해집니다. 배송으로 정해지면 3,000원이 더해집니다.</p>}
-            {draft.type === 'DUTCH' && <p className="text-xs text-ink-secondary">더치옥션은 시작가 기준 금액입니다. 가격이 내려간 뒤 팔리면 정산액도 그만큼 줄어듭니다.</p>}
+            {draft.type === 'DUTCH' && <p className="text-xs text-ink-secondary">자동인하는 시작가 기준 금액입니다. 가격이 내려간 뒤 팔리면 정산액도 그만큼 줄어듭니다.</p>}
             <p className="text-xs text-ink-secondary">구매확정 후 정산 계좌로 전액 입금됩니다. 중개 수수료는 없습니다.</p>
           </div>
         })()}

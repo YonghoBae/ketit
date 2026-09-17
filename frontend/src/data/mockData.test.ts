@@ -96,7 +96,7 @@ describe('agentFromDraft', () => {
     // 새로 만든 카드도 시드 카드(`initialAgents[0]`)와 같은 형식이다.
     expect(agent.conditionSummary).toBe('VIP/R석 · 2매 연석 · 150,000원 이하')
     expect(agent.conditionSummary).toBe(initialAgents[0].conditionSummary)
-    // 복원된 조건이 저장된 예약구매까지 실제로 실린다.
+    // 복원된 조건이 저장된 자동구매까지 실제로 실린다.
     expect(agent.sessionLabel).toBe('8/25, 8/27')
     expect(agent.sessionLabel).toBe(initialAgents[0].sessionLabel)
     expect(agent.seatTypeLabel).toBe('지정석 · 연석 보증')

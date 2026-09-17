@@ -50,7 +50,7 @@ export type Agent = {
   seatTypeLabel: string
   /** 최소 판매자 신뢰점수. */
   reviewScore: string
-  /** 예약구매 만료 조건. */
+  /** 자동구매 만료 조건. */
   expiry: string
   maxPrice: number
   payMode: PayMode
@@ -59,9 +59,9 @@ export type Agent = {
 }
 
 /**
- * 이 주문이 어떻게 만들어졌는지. 화면이 "예약구매로 체결됐다"고 말해도 되는지는
+ * 이 주문이 어떻게 만들어졌는지. 화면이 "자동구매로 체결됐다"고 말해도 되는지는
  * 오직 이 값이 정한다 — 어느 화면도 구매 방식을 추측하지 않는다.
- * `AGENT`는 예약구매 에이전트가 자동결제한 주문, `CHECKOUT`은 직접 결제다.
+ * `AGENT`는 자동구매 에이전트가 자동결제한 주문, `CHECKOUT`은 직접 결제다.
  */
 export type OrderOrigin = 'CHECKOUT' | 'AGENT'
 
@@ -90,7 +90,7 @@ export const orderStatusLabel: Record<OrderStatus, string> = {
   REFUNDED: '환불 완료',
 }
 
-/** 예약구매(agent) 상태 → 화면 문구. */
+/** 자동구매(agent) 상태 → 화면 문구. */
 export const agentStatusLabel: Record<Agent['status'], string> = {
   ACTIVE: '매칭 대기',
   PAUSED: '일시정지',
@@ -98,7 +98,7 @@ export const agentStatusLabel: Record<Agent['status'], string> = {
 
 /** 원본 trade 화면의 `구매 방식` 줄. 하드코딩 대신 주문에서 파생한다. */
 export const orderOriginLabel = (order: Order) =>
-  order.origin === 'AGENT' ? '조건부 예약구매 완료' : '직접 결제 (일반 구매)'
+  order.origin === 'AGENT' ? '조건부 자동구매 완료' : '직접 결제 (일반 구매)'
 
 export type UrgentItem = {
   id: string
@@ -124,7 +124,7 @@ export type AgentDraft = {
   payMode: PayMode
 }
 
-/** 프로토타입 전역 결제수단. 주문 fixture와 예약구매 검토 화면이 함께 쓴다. */
+/** 프로토타입 전역 결제수단. 주문 fixture와 자동구매 검토 화면이 함께 쓴다. */
 export const paymentMethodLabel = '현대카드 •••• 4921'
 
 export const won = (value: number) => `${value.toLocaleString('ko-KR')}원`
@@ -304,7 +304,7 @@ export const initialAgents: Agent[] = [
     expiry: '회차 시작 3시간 전 자동 종료',
     maxPrice: 150000,
     payMode: 'AUTO_PAY',
-    // 이 공연은 이미 `order-1`로 결제가 끝났다. 같은 회차를 계속 감시하는 예약구매는
+    // 이 공연은 이미 `order-1`로 결제가 끝났다. 같은 회차를 계속 감시하는 자동구매는
     // 사실과 어긋나므로 멈춘 상태로 둔다 — `/my/purchases`가 같은 공연을 두 줄로
     // 보여주던 원인이기도 하다.
     status: 'PAUSED',
@@ -336,7 +336,7 @@ export const initialOrders: Order[] = [
     amount: 148000,
     deliveryFee: 0,
     paidAtLabel: '방금',
-    // 이 fixture 주문에는 예약구매 연결이 없다. 직접 결제로 둔다.
+    // 이 fixture 주문에는 자동구매 연결이 없다. 직접 결제로 둔다.
     origin: 'CHECKOUT',
   },
 ]
@@ -663,7 +663,7 @@ export const agentFormOptions = {
 }
 
 /* ── Phase 0b fixtures (ported from getit-before.html @ bbe9b00) ─────────
- * 웨이브 A(채팅) · B(MY) · C(판매·역경매) · D(결제·분쟁·매칭·검색)가 쓰는
+ * 웨이브 A(채팅) · B(MY) · C(판매·자동인하) · D(결제·분쟁·매칭·검색)가 쓰는
  * fixture만 모았다. 화면·컴포넌트는 각 웨이브가 만든다.
  * 값은 원본 화면 전사이며, 원본이 자기모순이거나 값을 주지 않는 곳만 창작이다
  * (보고서 "invented" 항목 참고).
@@ -850,7 +850,7 @@ export const chatMessages: ChatMessage[] = [
   },
 ]
 
-/** 원본 `agent-chat` — 대화로 예약구매 조건을 만드는 흐름의 스크립트. */
+/** 원본 `agent-chat` — 대화로 자동구매 조건을 만드는 흐름의 스크립트. */
 export type AgentChatTurn = {
   id: string
   from: 'me' | 'bot'
@@ -890,7 +890,7 @@ export const agentChatScript: AgentChatTurn[] = [
 
 /** 원본 `agent-chat-new` 첫 화면. */
 export const agentChatIntro = {
-  greeting: '안녕하세요! KETIT 티켓 맞춤 예약구매 서비스입니다. 🎫',
+  greeting: '안녕하세요! KETIT 티켓 맞춤 자동구매 서비스입니다. 🎫',
   body: '어떤 티켓을 찾으시나요? 공연명, 원하는 회차, 좌석 등급, 희망 상한가를 편하게 말씀해 주세요! 조건에 부합하는 티켓이 등록되면 즉시 자동 매칭해 드려요.',
   suggestions: ['지킬앤하이드 15만 원 이하', '데스노트 17만 원 이하', 'DAY6 콘서트 13만 원 이하'],
   placeholder: '원하는 공연과 회차, 상한가를 입력해보세요',
@@ -947,7 +947,7 @@ export const userProfile: UserProfile = {
 
 /**
  * 관심 티켓·최근 본 티켓의 공통 줄. 가격은 저장하지 않는다 —
- * `reverseListingId`가 있으면 그 역경매의 `currentPrice`, 없으면 `ticket.price`.
+ * `reverseListingId`가 있으면 그 자동인하의 `currentPrice`, 없으면 `ticket.price`.
  */
 export type TicketRef = {
   id: string
@@ -987,14 +987,14 @@ export const reviews: Review[] = [
     id: 'review-1',
     author: '민수 님',
     timeLabel: '3일 전',
-    body: '"역경매로 정가보다 싸게 잘 구했습니다! 공연장 앞에서 직접 수령했는데 좌석도 설명 그대로였어요."',
+    body: '"자동인하로 정가보다 싸게 잘 구했습니다! 공연장 앞에서 직접 수령했는데 좌석도 설명 그대로였어요."',
     performance: '뮤지컬 웃는 남자',
   },
   {
     id: 'review-2',
     author: '카메라조아 님',
     timeLabel: '1주일 전',
-    body: '"예약구매로 순식간에 거래 체결해주셔서 감사합니다. 양도 링크 바로 보내드렸어요!"',
+    body: '"자동구매로 순식간에 거래 체결해주셔서 감사합니다. 양도 링크 바로 보내드렸어요!"',
     performance: 'DAY6 2026 WORLD TOUR',
   },
 ]
@@ -1027,7 +1027,7 @@ export const addresses: Address[] = [
 /** 카드 원문·CVC는 어디에도 두지 않는다. 마스킹 표기만. */
 export type PaymentMethod = {
   id: string
-  /** 주문·예약구매 화면이 쓰는 짧은 표기 */
+  /** 주문·자동구매 화면이 쓰는 짧은 표기 */
   label: string
   brand: string
   editionLabel: string
@@ -1080,7 +1080,7 @@ export type FaqEntry = {
 export const faqEntries: FaqEntry[] = [
   {
     id: 'faq-reverse',
-    question: 'Q. 역경매 최저가 도달 후 유지는 어떻게 되나요?',
+    question: 'Q. 자동인하 최저가 도달 후 유지는 어떻게 되나요?',
     answer:
       '최저가에 도달하면 더 내려가지 않고 그 가격으로 공연 시작까지 유지돼요. 공연이 시작되면 매물이 자동으로 내려갑니다.',
   },
@@ -1092,7 +1092,7 @@ export const faqEntries: FaqEntry[] = [
   },
   {
     id: 'faq-agent',
-    question: 'Q. 티켓 예약구매 조건 매칭 및 자동 결제 기준은 무엇인가요?',
+    question: 'Q. 티켓 자동구매 조건 매칭 및 자동 결제 기준은 무엇인가요?',
     answer:
       '공연·회차·좌석 등급·매수·상한가·판매자 리뷰 평점을 모두 충족하는 매물이 등록되는 첫 시점에 선착순으로 결제를 시도해요. 자동 안전결제를 끄면 결제 전에 알림으로 먼저 확인합니다.',
   },
@@ -1104,7 +1104,7 @@ export const supportCenter = {
   ctaLabel: '1:1 고객센터 상담 시작',
 }
 
-/* ── 웨이브 C — 판매·역경매 (원본 sell-create 4653 · reverse-* 4864) ──── */
+/* ── 웨이브 C — 판매·자동인하 (원본 sell-create 4653 · reverse-* 4864) ──── */
 
 export type ListingStatus =
   | 'AVAILABLE'
@@ -1114,7 +1114,7 @@ export type ListingStatus =
   | 'SOLD'
 
 /**
- * 더치옥션 매물. **가격은 고정 fixture 값이다** — 하락 틱을 시뮬레이션하지 않고
+ * 자동인하 매물. **가격은 고정 fixture 값이다** — 하락 틱을 시뮬레이션하지 않고
  * `currentPrice`/`nextPrice`/`nextDropLabel`을 그대로 표시한다.
  */
 export type ReverseListing = {
@@ -1231,8 +1231,8 @@ export const sellerListings: SellerListing[] = [
 ]
 
 /**
- * 목표가 예약 (원본 `reverse-setup` · `reverse-agent`). 역경매 1건만 단독 감시한다.
- * 상태 어휘는 예약구매(agent)와 같다.
+ * 자동구매 (원본 `reverse-setup` · `reverse-agent`). 자동인하 1건만 단독 감시한다.
+ * 상태 어휘는 자동구매(agent)와 같다.
  */
 export type TargetReservation = {
   id: string
@@ -1288,7 +1288,7 @@ export const targetPayModeOptions: { id: PayMode; title: string; description: st
 /** 원본 `reverse-detail`의 예약 권한 범위 문구. */
 export const targetScopeNotes = [
   '이 티켓 1건만 단독 매칭',
-  '구매 성공 시 예약구매 자동 종료',
+  '구매 성공 시 자동구매 자동 종료',
   '다른 티켓에는 결제 권한을 사용하지 않음',
 ]
 
@@ -1302,7 +1302,7 @@ export const sellFormOptions = {
     },
     {
       id: 'DUTCH' as const,
-      title: '역경매 (더치옥션)',
+      title: '자동인하 (자동인하)',
       description: '시작가부터 최저가까지 설정한 주기마다 자동 인하돼요.',
     },
   ],
@@ -1320,7 +1320,7 @@ export const sellFormOptions = {
   dropIntervals: ['30분마다', '1시간마다', '3시간마다', '6시간마다'],
 }
 
-/** 원본 `sell-create` 더치옥션 폼의 초기값 (웃는 남자 VIP석 기준). */
+/** 원본 `sell-create` 자동인하 폼의 초기값 (웃는 남자 VIP석 기준). */
 export const sellDutchDefaults = {
   listPrice: 190000,
   startPrice: 190000,
@@ -1382,8 +1382,8 @@ export const searchCopy = {
   sortLabel: '✓ 낮은가격순 (정가 대비 할인순)',
   emptyTitle: '원하는 조건의 매물이 없으신가요?',
   emptyBody:
-    '현재 검색 조건을 그대로 티켓 예약구매로 등록하면, 티켓이 등록되는 즉시 선착순 자동결제까지 수행해요.',
-  emptyCta: '현재 조건으로 예약구매 걸기',
+    '현재 검색 조건을 그대로 티켓 자동구매로 등록하면, 티켓이 등록되는 즉시 선착순 자동결제까지 수행해요.',
+  emptyCta: '현재 조건으로 자동구매 걸기',
 }
 
 /** 원본 `search` 결과 카드. 같은 공연의 서로 다른 매물이라 티켓과 1:1이 아니다. */
@@ -1392,7 +1392,7 @@ export type SearchResult = {
   ticketId: string
   /** `sessionBoards`의 회차 id — 회차 칩이 이걸로 거른다. */
   sessionId: string
-  /** 더치 매물이면 그 역경매 매물. 카드가 여기로 간다. */
+  /** 더치 매물이면 그 자동인하 매물. 카드가 여기로 간다. */
   reverseListingId?: string
   castingLabel: string
   seatLabel: string
