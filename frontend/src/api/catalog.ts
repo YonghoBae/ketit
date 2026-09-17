@@ -63,6 +63,29 @@ export type SearchChatResponse = {
   refinements: SearchRefinement[]
 }
 
+/**
+ * 내 공연 선반의 한 칸(`PERF-VIEW-004`·`PERF-WISH-002`).
+ *
+ * 집계 세 필드는 공연 목록(`GET /api/performances`)과 **이름까지 같다.** 화면이 같은
+ * `PerformanceCard`를 쓰기 때문이고, 값도 같은 판정에서 나온다(`PERF-BROWSE-001`).
+ */
+export type ShelfPerformance = {
+  id: number
+  title: string
+  genre: string | null
+  venueName: string | null
+  posterUrl: string | null
+  startsOn: string
+  endsOn: string
+  availableListingCount: number
+  /** NORMAL 매물이 없으면 null이다. 0이나 정가로 대체하지 않는다. */
+  lowestNormalPrice: number | null
+  dutchListingCount: number
+}
+
+export type ViewedPerformance = ShelfPerformance & { viewedAt: string; wished: boolean }
+export type WishedPerformance = ShelfPerformance & { wishedAt: string }
+
 export type PerformanceSyncFailureReason = 'REQUIRED_FIELD_MISSING' | 'MALFORMED_RESPONSE' | 'KOPIS_CALL_FAILED' | 'PERSIST_FAILED'
 export type PerformanceSyncRun = {
   id: number; startedAt: string; finishedAt: string | null
@@ -87,6 +110,21 @@ export const catalogApi = {
   /** 공연 상세를 열었다는 기록(`PERF-VIEW-001`). 같은 회원·공연은 서버가 한 시간에 한 번만 센다. */
   recordPerformanceView: (token: string, id: number) =>
     apiRequest<void>(`/api/performances/${id}/views`, { method: 'POST', token }),
+  /** 본인이 최근에 본 공연(`PERF-VIEW-004`). 공연당 한 줄이고 최근 순이다. */
+  viewedPerformances: (token: string, limit = 20, signal?: AbortSignal) =>
+    apiRequest<{ items: ViewedPerformance[] }>(`/api/performances/viewed${toQuery({ limit })}`, { token, signal }),
+  /** 찜한 공연(`PERF-WISH-002`). 공연 기간이 끝난 공연은 서버가 빼고 돌려준다. */
+  wishedPerformances: (token: string, limit = 20, signal?: AbortSignal) =>
+    apiRequest<{ items: WishedPerformance[] }>(`/api/performances/wishes${toQuery({ limit })}`, { token, signal }),
+  /** 내가 찜한 공연 식별자 전체. 목록이 카드마다 묻지 않고 하트를 겹쳐 그리는 근거다. */
+  wishedIds: (token: string, signal?: AbortSignal) =>
+    apiRequest<{ performanceIds: number[] }>('/api/performances/wished-ids', { token, signal }),
+  /** 그 공연을 찜했는지(`PERF-WISH-001`). 공연 상세는 공개 읽기라 회원별 값을 담지 않는다. */
+  wishState: (token: string, id: number, signal?: AbortSignal) =>
+    apiRequest<{ wished: boolean }>(`/api/performances/${id}/wish`, { token, signal }),
+  /** 찜하기·해제. 둘 다 멱등하다 — 같은 상태로 두 번 눌러도 성공이다(`PERF-WISH-001`). */
+  wishPerformance: (token: string, id: number, wished: boolean) =>
+    apiRequest<void>(`/api/performances/${id}/wish`, { method: wished ? 'PUT' : 'DELETE', token }),
   search: (filters: SearchFilters = {}, signal?: AbortSignal) => apiRequest<Page<ListingSummary> & { clearedSelections: SearchClearedSelection[] }>(`/api/search/listings${toQuery(filters)}`, { signal }),
   filterOptions: (filters: Omit<SearchFilters, 'sort' | 'cursor' | 'limit'> = {}) =>
     apiRequest<Record<string, unknown>>(`/api/search/filter-options${toQuery(filters)}`),

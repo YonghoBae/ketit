@@ -101,7 +101,11 @@ public class SecurityConfig {
     private static final String[] AUTHENTICATED_GET_BEFORE_PUBLIC = {
             "/api/users/me",
             "/api/users/*/violations",
-            "/api/listings/mine"
+            "/api/listings/mine",
+            // /api/performances/*가 삼키는 본인 전용 목록(PERF-VIEW-004·PERF-WISH-002)
+            "/api/performances/viewed",
+            "/api/performances/wishes",
+            "/api/performances/wished-ids"
     };
 
     @Bean

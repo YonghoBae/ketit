@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, Navigate, useParams } from 'react-router'
+import { Link, Navigate, useNavigate, useParams } from 'react-router'
 import { won } from '../data/mockData'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
 import { EmptyNote } from '../features/my/ui'
@@ -7,6 +7,7 @@ import { usePerformanceDetail } from '../api/usePerformanceDetail'
 import { catalogApi } from '../api/catalog'
 import { useAuth } from '../auth/AuthProvider'
 import PerformanceListings from '../features/market/PerformanceListings'
+import { HeartIcon } from '../AppShell/icons'
 
 const dateRange = new Intl.DateTimeFormat('ko-KR', {
   timeZone: 'Asia/Seoul',
@@ -38,6 +39,7 @@ export default function PerformanceDetailPage() {
   const performanceId = rawId && /^\d+$/.test(rawId) ? Number(rawId) : null
   const { data, loading, error, notFound } = usePerformanceDetail(performanceId)
   usePerformanceViewLog(performanceId)
+  const wish = usePerformanceWish(performanceId)
   const [selectedSessionId, setSelectedSessionId] = useState<number | null>(null)
   const [pickedGrade, setPickedGrade] = useState<string | null>(null)
 
@@ -94,11 +96,28 @@ export default function PerformanceDetailPage() {
             </ul>
           </header>
 
+          {/* 찜은 공연 단위다(PERF-WISH-001) — 매물 상세가 아니라 이 화면에 둔다.
+              아이콘만 두었더니 있는 줄도 모르겠다는 말을 들었다. 라벨을 붙이고 다른 행동
+              버튼과 같은 크기로 키웠다. 비로그인에도 보이고, 누르면 로그인으로 보낸다. */}
+          <button
+            type="button"
+            aria-pressed={wish.wished}
+            onClick={wish.toggle}
+            className={`btn btn-block min-h-[52px] text-sm font-bold ${
+              wish.wished ? 'border-wish/35 bg-wish/8 text-ink' : 'btn-outline'
+            }`}
+          >
+            {/* 채움색은 찜 전용 빨강이다. 초록은 진행·확인 신호로 남긴다(index.css --color-wish). */}
+            <HeartIcon filled={wish.wished} className={wish.wished ? 'text-wish' : 'text-ink-secondary'} />
+            {wish.wished ? '찜했어요' : '이 공연 찜하기'}
+          </button>
+
           <div className="grid gap-2 sm:grid-cols-2">
             {/* 좌석등급·수량 같은 조건을 더 걸려면 검색으로 간다. 공연별 목록은 회차로만 좁힌다
                 — 같은 필터를 두 경로에 두면 갈라진다(PERF-BROWSE-002). */}
-            <Link to={`/search?q=${encodeURIComponent(searchQuery)}`} className="flex min-h-[52px] items-center justify-center rounded-md border border-line bg-surface px-4 text-sm font-bold text-ink">조건 걸어 검색하기</Link>
-            <Link to="/agents/new" className="flex min-h-[52px] items-center justify-center rounded-md border border-line bg-surface px-4 text-sm font-bold text-ink">이 공연 자동구매 설정</Link>
+            {/* 세 버튼이 같은 부품이어야 굵기·높이·상태가 어긋나지 않는다(daisyUI btn). */}
+            <Link to={`/search?q=${encodeURIComponent(searchQuery)}`} className="btn btn-outline min-h-[52px] text-sm font-bold">조건 걸어 검색하기</Link>
+            <Link to="/agents/new" className="btn btn-outline min-h-[52px] text-sm font-bold">이 공연 자동구매 설정</Link>
           </div>
 
           <section aria-labelledby="session-title" className="flex flex-col gap-2">
@@ -143,6 +162,44 @@ export default function PerformanceDetailPage() {
       </div>
     </div>
   )
+}
+
+/**
+ * 이 공연의 찜 상태(`PERF-WISH-001`).
+ *
+ * 하트는 누른 즉시 반응하고 실패하면 되돌린다. 서버 응답을 기다리면 두 번 눌렀을 때
+ * 마지막 것만 반영된 것처럼 보이고, 실패를 무시하면 다음 진입에서 하트가 혼자 바뀌어 있다.
+ *
+ * 비로그인은 버튼 자체를 그리지 않는다 — 누르면 401인 버튼을 보여 줄 이유가 없다.
+ */
+function usePerformanceWish(performanceId: number | null) {
+  const { token } = useAuth()
+  const navigate = useNavigate()
+  const [wished, setWished] = useState(false)
+
+  useEffect(() => {
+    if (!token || performanceId === null) return
+    const controller = new AbortController()
+    catalogApi.wishState(token, performanceId, controller.signal)
+      .then((state) => setWished(state.wished))
+      .catch(() => {})
+    return () => controller.abort()
+  }, [token, performanceId])
+
+  const toggle = () => {
+    if (performanceId === null) return
+    // 비로그인 클릭은 막지 않고 로그인으로 보낸다. 버튼을 숨기면 기능이 있다는 사실 자체가
+    // 보이지 않는다 — 실제로 "찜 기능이 어디 있냐"는 말을 들었다.
+    if (!token) {
+      navigate('/login')
+      return
+    }
+    const next = !wished
+    setWished(next)
+    void catalogApi.wishPerformance(token, performanceId, next).catch(() => setWished(!next))
+  }
+
+  return { wished, toggle }
 }
 
 /**

@@ -13,14 +13,9 @@ import { ErrorState, LoadingState } from '../features/common/AsyncState'
 import HomeDutchSection from '../features/home-dutch/HomeDutchSection'
 import { homeDutchPreview, previewDetailPath } from '../features/home-dutch/preview'
 import { loadHomeDutch } from '../api/homeDutch'
-
-const period = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric' })
-
-function periodLabel(startsOn: string, endsOn: string) {
-  const from = period.format(new Date(`${startsOn}T00:00:00+09:00`))
-  const to = period.format(new Date(`${endsOn}T00:00:00+09:00`))
-  return from === to ? from : `${from} ~ ${to}`
-}
+import { periodLabel } from '../features/market/period'
+import WishHeart from '../features/market/WishHeart'
+import { useWishedIds } from '../features/market/wish'
 
 /**
  * 마켓 목록의 단위는 매물이 아니라 공연이다(PERF-BROWSE-001).
@@ -34,6 +29,8 @@ export default function MarketPage() {
   const [params, setParams] = useSearchParams()
   const category = params.get('category') ?? ''
   const api = usePerformanceBrowse(category, USE_REAL_API)
+  // 카드마다 찜 여부를 묻지 않는다 — 내 찜 공연 식별자를 한 번 받아 겹쳐 그린다.
+  const wish = useWishedIds()
   const mockPerformances = groupByPerformance(
     searchTickets(tickets, '').filter((t) => !category || t.category === category),
   )
@@ -86,8 +83,9 @@ export default function MarketPage() {
         ) : USE_REAL_API && api.items.length > 0 ? (
           <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
             {api.items.map((item) => (
+              // 하트가 제목을 가리지 않게 제목·공연장 줄에만 오른쪽 여백을 준다(모바일 가로 카드).
+              <div key={item.id} className="relative [&_h3]:pr-10 [&_h3+p]:pr-10 sm:[&_h3]:pr-0 sm:[&_h3+p]:pr-0">
               <PerformanceCard
-                key={item.id}
                 to={`/performances/${item.id}`}
                 item={{
                   id: item.id,
@@ -101,6 +99,14 @@ export default function MarketPage() {
                   dutchListingCount: item.dutchListingCount,
                 }}
               />
+              <WishHeart
+                performanceId={item.id}
+                title={item.title}
+                signedIn={wish.signedIn}
+                wished={wish.isWished(item.id)}
+                onToggle={wish.toggle}
+              />
+              </div>
             ))}
           </div>
         ) : mockPerformances.length === 0 || USE_REAL_API ? (

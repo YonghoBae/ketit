@@ -8,6 +8,8 @@ import com.getit.performance.dto.PerformanceSummaryResponse;
 import com.getit.performance.dto.PopularPerformanceResponse;
 import com.getit.performance.dto.SeatGradeResponse;
 import com.getit.performance.dto.SessionResponse;
+import com.getit.performance.dto.ViewedPerformanceResponse;
+import com.getit.performance.dto.WishedPerformanceResponse;
 import com.getit.search.SearchResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -18,9 +20,13 @@ import java.util.List;
 import java.util.Set;
 import com.getit.common.security.CurrentUserProvider;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -54,15 +60,21 @@ public class PerformanceController {
             Set.of("sessionId", "cursor", "limit");
 
     private static final Set<String> POPULAR_QUERY_PARAMETERS = Set.of("limit");
+    private static final Set<String> SHELF_QUERY_PARAMETERS = Set.of("limit");
+
+    /** 공연 기간의 "끝났다" 판정 기준 시간대(`PERF-WISH-003`). 회차 검증과 같은 기준이다. */
+    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
 
     private final PerformanceService performanceService;
     private final PerformanceViewService viewService;
+    private final PerformanceShelfService shelfService;
     private final CurrentUserProvider currentUser;
 
     public PerformanceController(PerformanceService performanceService, PerformanceViewService viewService,
-            CurrentUserProvider currentUser) {
+            PerformanceShelfService shelfService, CurrentUserProvider currentUser) {
         this.performanceService = performanceService;
         this.viewService = viewService;
+        this.shelfService = shelfService;
         this.currentUser = currentUser;
     }
 
@@ -153,6 +165,71 @@ public class PerformanceController {
                         row.lowestUnitPrice()))
                 .toList();
         return new PopularPerformanceResponse(items, PerformanceViewService.RANKING_WINDOW.toHours());
+    }
+
+    /**
+     * 최근 본 공연({@code PERF-VIEW-004}). 본인 것만 본다 — 회원은 토큰에서 오고 쿼리로
+     * 다른 회원을 지목할 수 없다.
+     */
+    @GetMapping("/viewed")
+    @Operation(summary = "최근 본 공연 조회", description = "본인이 최근에 본 공연을 최근 순으로 돌려줍니다. 한 공연은 한 줄입니다.")
+    public ViewedPerformanceResponse getViewed(
+            @Parameter(description = "조회 개수, 기본 20·최대 50", example = "20")
+            @RequestParam(required = false) Integer limit,
+            HttpServletRequest request) {
+        requireOnly(request, SHELF_QUERY_PARAMETERS);
+        return shelfService.recentlyViewed(currentUser.requireUserId(), limit);
+    }
+
+    @PutMapping("/{performanceId}/wish")
+    @Operation(summary = "공연 찜", description = "그 공연을 찜합니다. 이미 찜한 상태여도 성공이며 행은 늘지 않습니다.")
+    public ResponseEntity<Void> wish(
+            @Parameter(description = "공연 식별자", required = true)
+            @PathVariable Long performanceId) {
+        shelfService.wish(currentUser.requireUserId(), performanceId, Instant.now());
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/{performanceId}/wish")
+    @Operation(summary = "공연 찜 해제", description = "찜을 해제합니다. 애초에 찜하지 않았어도 성공입니다.")
+    public ResponseEntity<Void> unwish(
+            @Parameter(description = "공연 식별자", required = true)
+            @PathVariable Long performanceId) {
+        shelfService.unwish(currentUser.requireUserId(), performanceId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/wished-ids")
+    @Operation(summary = "내가 찜한 공연 식별자", description = "목록 화면이 카드마다 묻지 않고 하트를 겹쳐 그릴 수 있게 식별자만 돌려줍니다.")
+    public WishedIdsResponse getWishedIds(HttpServletRequest request) {
+        requireOnly(request, Set.of());
+        return new WishedIdsResponse(shelfService.wishedIds(currentUser.requireUserId()));
+    }
+
+    /** 찜한 공연 식별자 목록. 배열을 그대로 돌려주면 필드를 더할 자리가 없다. */
+    public record WishedIdsResponse(List<Long> performanceIds) {
+    }
+
+    @GetMapping("/{performanceId}/wish")
+    @Operation(summary = "공연 찜 여부", description = "그 공연을 찜했는지 돌려줍니다. 공연 상세는 공개 읽기라 회원별로 갈리는 값을 담지 않습니다.")
+    public WishStateResponse getWishState(
+            @Parameter(description = "공연 식별자", required = true)
+            @PathVariable Long performanceId) {
+        return new WishStateResponse(shelfService.isWished(currentUser.requireUserId(), performanceId));
+    }
+
+    /** 찜 여부 한 줄. 불리언 하나를 그대로 돌려주면 필드를 더할 자리가 없다. */
+    public record WishStateResponse(boolean wished) {
+    }
+
+    @GetMapping("/wishes")
+    @Operation(summary = "찜한 공연 조회", description = "찜한 공연을 최근 찜한 순으로 돌려줍니다. 공연 기간이 끝난 공연은 담지 않습니다.")
+    public WishedPerformanceResponse getWishes(
+            @Parameter(description = "조회 개수, 기본 20·최대 50", example = "20")
+            @RequestParam(required = false) Integer limit,
+            HttpServletRequest request) {
+        requireOnly(request, SHELF_QUERY_PARAMETERS);
+        return shelfService.wished(currentUser.requireUserId(), limit, LocalDate.now(SEOUL));
     }
 
     @GetMapping("/{performanceId}/listings")

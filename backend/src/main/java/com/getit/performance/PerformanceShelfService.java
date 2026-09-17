@@ -1,0 +1,171 @@
+package com.getit.performance;
+
+import com.getit.common.error.ApiException;
+import com.getit.common.error.FieldErrorItem;
+import com.getit.performance.dto.ViewedPerformanceResponse;
+import com.getit.performance.dto.WishedPerformanceResponse;
+import com.getit.search.SearchResponse.ListingRollup;
+import com.getit.search.SearchService;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * 내 공연 선반 — 최근 본 공연({@code PERF-VIEW-004})과 찜({@code PERF-WISH-001~003}).
+ *
+ * <p>두 목록을 한 서비스에 둔 이유는 같은 세 가지를 같은 방식으로 붙이기 때문이다 —
+ * 공연 정보, 매물 집계, 찜 여부. 집계는 {@link SearchService#rollupByPerformance}를 그대로
+ * 쓴다. 건수·최저가를 여기서 다시 계산하면 공연 목록과 다른 숫자가 나온다({@code PERF-BROWSE-001}).
+ *
+ * <p>두 목록의 규칙이 갈리는 곳은 하나뿐이다. <b>찜은 매물이 0건이어도 남기고, 공연 기간이
+ * 끝난 것만 뺀다</b>({@code PERF-WISH-003}). 최근 본 공연은 아무것도 빼지 않는다 — 본 것을
+ * 못 봤다고 할 수는 없다.
+ */
+@Service
+public class PerformanceShelfService {
+
+    /** 두 목록의 상한. 메인 화면의 가로 스크롤 한 줄에 스무 장이면 충분하다. */
+    static final int DEFAULT_LIMIT = 20;
+    static final int MAX_LIMIT = 50;
+
+    private final PerformanceRepository performances;
+    private final PerformanceViewRepository views;
+    private final PerformanceWishJpaRepository wishes;
+    private final SearchService searchService;
+
+    public PerformanceShelfService(PerformanceRepository performances, PerformanceViewRepository views,
+            PerformanceWishJpaRepository wishes, SearchService searchService) {
+        this.performances = performances;
+        this.views = views;
+        this.wishes = wishes;
+        this.searchService = searchService;
+    }
+
+    /** 본인이 최근에 본 공연. 공연마다 한 줄이고 최근 순이다({@code PERF-VIEW-004}). */
+    @Transactional(readOnly = true)
+    public ViewedPerformanceResponse recentlyViewed(long userId, Integer rawLimit) {
+        int limit = requireLimit(rawLimit);
+        List<PerformanceViewRepository.ViewedRow> rows = views.recentlyViewed(userId, limit);
+        Map<Long, Performance> found = byId(rows.stream().map(PerformanceViewRepository.ViewedRow::performanceId).toList());
+        Map<Long, ListingRollup> rollups = searchService.rollupByPerformance(found.keySet());
+        Set<Long> wished = new HashSet<>(found.isEmpty()
+                ? List.of()
+                : wishes.findWishedPerformanceIds(userId, found.keySet()));
+
+        return new ViewedPerformanceResponse(rows.stream()
+                .filter(row -> found.containsKey(row.performanceId()))
+                .map(row -> ViewedPerformanceResponse.Item.of(
+                        found.get(row.performanceId()),
+                        rollups.getOrDefault(row.performanceId(), ListingRollup.EMPTY),
+                        row.viewedAt(),
+                        wished.contains(row.performanceId())))
+                .toList());
+    }
+
+    /**
+     * 찜한다({@code PERF-WISH-001}). 이미 찜한 상태여도 성공이고 행은 늘지 않는다.
+     *
+     * <p>존재 검사와 INSERT 사이에 같은 회원의 두 번째 요청이 들어올 수 있다. 그때 터지는
+     * 유일 제약 위반은 <b>이미 원하는 상태가 됐다는 뜻</b>이라 삼킨다 — 재시도하면 같은
+     * 경쟁을 다시 하게 된다.
+     */
+    @Transactional
+    public void wish(long userId, long performanceId, Instant now) {
+        requirePerformance(performanceId);
+        if (wishes.existsByUserIdAndPerformanceId(userId, performanceId)) {
+            return;
+        }
+        try {
+            wishes.save(new PerformanceWish(userId, performanceId, now));
+        } catch (DataIntegrityViolationException e) {
+            // ux_wish_member가 잡았다. 결과는 요청과 같으므로 성공으로 끝낸다.
+        }
+    }
+
+    /** 내가 찜한 공연 식별자 전체. 목록 화면이 하트를 겹쳐 그리는 근거다. */
+    @Transactional(readOnly = true)
+    public List<Long> wishedIds(long userId) {
+        return wishes.findAllPerformanceIds(userId);
+    }
+
+    /**
+     * 그 공연을 찜했는가.
+     *
+     * <p>공연 상세 응답에 이 값을 얹지 않고 별도 경로로 둔 이유는, 공연 상세가 공개 읽기이고
+     * <b>응답이 토큰 유무에 따라 달라지지 않는다</b>는 규칙을 지키기 때문이다
+     * ({@link com.getit.common.security.SecurityConfig}). 회원별로 갈리는 값은 회원 전용
+     * 경로에서 준다.
+     */
+    @Transactional(readOnly = true)
+    public boolean isWished(long userId, long performanceId) {
+        requirePerformance(performanceId);
+        return wishes.existsByUserIdAndPerformanceId(userId, performanceId);
+    }
+
+    /** 찜을 해제한다. 애초에 찜하지 않았어도 성공이다 — 결과가 요청과 같다. */
+    @Transactional
+    public void unwish(long userId, long performanceId) {
+        requirePerformance(performanceId);
+        wishes.deleteByUserIdAndPerformanceId(userId, performanceId);
+    }
+
+    /**
+     * 찜 목록. 찜한 순서(최근 먼저)이며 <b>공연 기간이 끝난 공연만</b> 뺀다({@code PERF-WISH-003}).
+     *
+     * <p>끝난 공연의 찜 행을 지우지 않는다. 기간은 배치가 다시 읽어 고칠 수 있고
+     * ({@code PERF-BATCH-011}), 사용자가 지우지 않은 것을 서버가 지우면 되돌릴 수 없다.
+     */
+    @Transactional(readOnly = true)
+    public WishedPerformanceResponse wished(long userId, Integer rawLimit, LocalDate today) {
+        int limit = requireLimit(rawLimit);
+        List<PerformanceWish> rows = wishes.findByUserIdOrderByCreatedAtDescIdDesc(userId, PageRequest.of(0, limit));
+        Map<Long, Performance> found = byId(rows.stream().map(PerformanceWish::getPerformanceId).toList());
+        Map<Long, ListingRollup> rollups = searchService.rollupByPerformance(found.keySet());
+
+        List<WishedPerformanceResponse.Item> items = new ArrayList<>();
+        for (PerformanceWish wish : rows) {
+            Performance performance = found.get(wish.getPerformanceId());
+            if (performance == null || performance.getEndsOn().isBefore(today)) {
+                continue;
+            }
+            items.add(WishedPerformanceResponse.Item.of(
+                    performance,
+                    rollups.getOrDefault(performance.getId(), ListingRollup.EMPTY),
+                    wish.getCreatedAt()));
+        }
+        return new WishedPerformanceResponse(items);
+    }
+
+    private Map<Long, Performance> byId(List<Long> performanceIds) {
+        if (performanceIds.isEmpty()) {
+            return Map.of();
+        }
+        return performances.findAllById(performanceIds).stream()
+                .collect(Collectors.toMap(Performance::getId, Function.identity()));
+    }
+
+    private void requirePerformance(long performanceId) {
+        if (!performances.existsById(performanceId)) {
+            throw PerformanceErrors.performanceNotFound();
+        }
+    }
+
+    private int requireLimit(Integer rawLimit) {
+        int limit = rawLimit == null ? DEFAULT_LIMIT : rawLimit;
+        if (limit < 1 || limit > MAX_LIMIT) {
+            throw ApiException.validation(List.of(new FieldErrorItem(
+                    "limit", "RANGE", "조회 개수는 1 이상 " + MAX_LIMIT + " 이하로 입력해 주세요.")));
+        }
+        return limit;
+    }
+}

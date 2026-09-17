@@ -14,7 +14,7 @@
    * 늘어난다(실측) — daisyUI는 사용 여부를 보지 않고 켜진 컴포넌트를 모두 내보낸다.
    * 부품을 하나씩 옮길 때마다 이 목록에 더한다.
    */
-  include: dock, modal, skeleton;
+  include: button, dock, modal, skeleton;
 }
 
 @plugin "daisyui/theme" {
@@ -65,6 +65,14 @@
   --color-green-line: var(--color-brand-green-line);
   --color-orange: #f07b32;
   --color-orange-soft: #fff2e8;
+
+  /*
+   * 찜(관심)의 빨강. **세 번째 강조색이 아니라 아이콘 관례색이다** — 하트는 어느 앱에서나
+   * 빨강이라 설명이 필요 없다. 초록을 쓰면 "초록 = 진행·확인"이라는 우리 신호가 흐려지고,
+   * 회색 윤곽과 초록 채움은 명도 차가 작아 찜한 것과 안 한 것이 잘 구분되지 않았다.
+   * 버튼·배경에는 쓰지 않는다. 채도는 72%로 잡아 형광으로 튀지 않게 했다.
+   */
+  --color-wish: #e23a4e;
 
   --shadow-sm: 0 2px 8px rgba(17, 20, 18, 0.04);
   --shadow-md: 0 8px 24px -4px rgba(17, 20, 18, 0.08), 0 2px 6px -1px rgba(17, 20, 18, 0.04);

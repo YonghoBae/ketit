@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { won } from '../../data/mockData'
 import { issuer } from './paymentMethod'
 import TicketTear from '../market/TicketTear'
+import { HeartIcon } from '../../AppShell/icons'
 
 /** 원본 `.settings-card` 공통 표면. */
 export const cardClass = 'rounded-md border border-line bg-surface p-4 shadow-sm'
@@ -140,22 +141,17 @@ export function HeartButton({
       onClick={onToggle}
       aria-pressed={active}
       aria-label={`${title} ${active ? '찜 해제' : '찜하기'}`}
-      className={`-mr-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-pill ${
-        active ? 'text-green-deep' : 'text-ink-secondary'
+      // daisyUI 5의 버튼 부품이다. hover·active·focus-visible·비활성 상태가 전부 여기서 온다 —
+      // 직접 그렸을 때는 그 상태가 하나도 없었고, 아이콘도 앱 세트(Lucide, 획 2)와 다른
+      // 손그림이라 굵기가 어긋났다. 크기만 모바일 최소 터치 영역(44px)으로 올린다.
+      // daisyUI의 ghost 버튼은 `aria-pressed=true`에 회색 배경을 깐다(토글 눌림 표시).
+      // 여기서는 채워진 빨간 하트가 이미 상태를 말하므로 그 배경만 끈다 — 켜 두면 찜한
+      // 카드에만 회색 동그라미가 생긴다(실측).
+      className={`btn btn-circle btn-ghost h-11 min-h-11 w-11 aria-pressed:bg-transparent aria-pressed:shadow-none ${
+        active ? 'text-wish' : 'text-ink-secondary'
       }`}
     >
-      <svg
-        viewBox="0 0 24 24"
-        width={20}
-        height={20}
-        fill={active ? 'currentColor' : 'none'}
-        stroke="currentColor"
-        strokeWidth={1.7}
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.9-8.6a5.5 5.5 0 0 0-.1-7.8z" />
-      </svg>
+      <HeartIcon filled={active} />
     </button>
   )
 }
