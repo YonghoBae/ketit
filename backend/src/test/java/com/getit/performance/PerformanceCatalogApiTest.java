@@ -1,5 +1,6 @@
 package com.getit.performance;
 
+import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -26,6 +27,8 @@ import org.springframework.test.web.servlet.MockMvc;
 @Import(TestcontainersConfiguration.class)
 class PerformanceCatalogApiTest {
 
+    private static final long SELLER = 60101L;
+
     @Autowired
     private MockMvc mockMvc;
 
@@ -37,8 +40,10 @@ class PerformanceCatalogApiTest {
 
     @BeforeEach
     void setUp() {
+        jdbcClient.sql("DELETE FROM listing WHERE seller_id = :seller").param("seller", SELLER).update();
         jdbcClient.sql("DELETE FROM performance_session").update();
         jdbcClient.sql("DELETE FROM performance").update();
+        jdbcClient.sql("DELETE FROM `user` WHERE id = :seller").param("seller", SELLER).update();
     }
 
     @Test
@@ -167,6 +172,71 @@ class PerformanceCatalogApiTest {
         mockMvc.perform(get("/api/performances/999/sessions").param("upcomingOnly", "yes"))
                 .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.fieldErrors[0].field").value("upcomingOnly"));
+    }
+
+    @Test
+    @DisplayName("PERF-BROWSE-003: 장르 목록은 적재된 값에서 오고 공연 수를 함께 싣는다")
+    void returnsLoadedGenresWithCounts() throws Exception {
+        // 마켓 홈 탭이 `콘서트`·`뮤지컬`로 고정돼 있었고 적재분에 그 장르가 없어 두 탭이
+        // 언제나 빈 목록이었다(S15P21B105-138). 그래서 목록은 적재된 값에서 와야 한다.
+        insertPerformance(301, "연극 하나", "연극", "대학로", "2026-10-01", "2026-10-31", false, "{}");
+        insertPerformance(302, "연극 둘", "연극", "대학로", "2026-10-01", "2026-10-31", false, "{}");
+        insertPerformance(303, "연극 셋", "연극", "대학로", "2026-10-01", "2026-10-31", false, "{}");
+        insertPerformance(304, "콘서트", "대중음악", "연남", "2026-10-01", "2026-10-31", false, "{}");
+        insertPerformance(305, "장르 없는 공연", null, "미정", "2026-10-01", "2026-10-31", false, "{}");
+        insertSeller();
+        // 매물은 연극 하나와 대중음악에만 건다.
+        insertAvailableListing(insertSession(301, "2026-10-05 19:30:00"));
+        insertAvailableListing(insertSession(304, "2026-10-06 19:30:00"));
+        insertSession(302, "2026-10-07 19:30:00");
+
+        mockMvc.perform(get("/api/performances/genres"))
+                .andExpect(status().isOk())
+                // 공연 수 내림차순이다. 장르가 빈 공연은 고를 수 없으므로 담지 않는다.
+                .andExpect(jsonPath("$.items", hasSize(2)))
+                .andExpect(jsonPath("$.items[0].genre").value("연극"))
+                .andExpect(jsonPath("$.items[0].performanceCount").value(3))
+                .andExpect(jsonPath("$.items[1].genre").value("대중음악"))
+                .andExpect(jsonPath("$.items[1].performanceCount").value(1));
+
+        // 거래 가능한 매물이 있는 공연만 세면 탭 건수와 목록 길이가 맞는다.
+        mockMvc.perform(get("/api/performances/genres").param("hasAvailableListings", "true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(2)))
+                .andExpect(jsonPath("$.items[0].performanceCount").value(1))
+                .andExpect(jsonPath("$.items[1].performanceCount").value(1));
+
+        // 그 건수가 실제 목록 길이와 같은지 같은 술어로 확인한다.
+        mockMvc.perform(get("/api/performances")
+                        .param("genre", "연극")
+                        .param("hasAvailableListings", "true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(1)));
+    }
+
+    @Test
+    @DisplayName("장르 목록도 스키마에 없는 파라미터는 400, 값이 boolean이 아니면 422다")
+    void validatesGenreQuery() throws Exception {
+        mockMvc.perform(get("/api/performances/genres").param("limit", "5"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/performances/genres").param("hasAvailableListings", "네"))
+                .andExpect(status().isUnprocessableEntity());
+    }
+
+    private void insertSeller() {
+        jdbcClient.sql("""
+                        INSERT INTO `user`(id,email,password_hash,nickname,created_at,updated_at)
+                        VALUES(:id,'genre-seller@example.test','x','장르판매자',NOW(6),NOW(6))
+                        """).param("id", SELLER).update();
+    }
+
+    private void insertAvailableListing(long sessionId) {
+        jdbcClient.sql("""
+                        INSERT INTO listing(seller_id,session_id,type,quantity,seat_type,seat_grade,floor,zone,row_no,
+                          seat_numbers,seller_attested_adjacent,delivery,price,face_value,negotiable,status,version,created_at,updated_at)
+                        VALUES(:seller,:session,'NORMAL',2,'RESERVED','R',1,'A','12','[8,9]',TRUE,
+                          '["PIN"]',40000,100000,FALSE,'AVAILABLE',0,NOW(6),NOW(6))
+                        """).param("seller", SELLER).param("session", sessionId).update();
     }
 
     private void insertPerformance(
