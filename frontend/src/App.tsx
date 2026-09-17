@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes } from 'react-router'
+import { Route, Routes } from 'react-router'
 import RequireAuth from './auth/RequireAuth'
 import AdminDisputesRoute, { AdminGate } from './features/admin-disputes/Pages'
 import AdminDisputePreview from './features/admin-disputes/PreviewPage'
@@ -39,6 +39,7 @@ import PublicProfilePage from './pages/PublicProfilePage'
 import NotificationSettingsPage from './pages/my/NotificationSettingsPage'
 import NotificationsPage from './pages/NotificationsPage'
 import StubPage from './pages/StubPage'
+import NotFoundPage from './pages/NotFoundPage'
 import PaymentMethodsPage from './pages/my/PaymentMethodsPage'
 import ProfileEditPage from './pages/my/ProfileEditPage'
 import PurchaseHistoryPage from './pages/my/PurchaseHistoryPage'
@@ -117,7 +118,7 @@ export default function App() {
           <Route path="/notifications" element={<NotificationsPage />} />
           <Route path="/admin/performance-sync-runs" element={<AdminGate><PerformanceSyncRunsPage /></AdminGate>} />
         </Route>
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>
   )
