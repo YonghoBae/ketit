@@ -33,8 +33,8 @@ export default function ApiSellCreatePage() {
     load().catch((cause) => { if (active) setError(cause) }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [listingId, token, retry])
-  return <div className="mx-auto grid max-w-[680px] gap-5">
-    <div className="flex items-center justify-between gap-3"><h1 className="text-2xl font-extrabold">{listingId ? '매물 수정' : '판매 등록'}</h1><Link className={buttonClass('secondary')} to="/my/listings">내 매물 관리</Link></div>
+  return <div className="grid gap-5">
+    <div className="flex items-center justify-end gap-3"><h1 className="sr-only">{listingId ? '매물 수정' : '판매 등록'}</h1><Link className={buttonClass('secondary')} to="/my/listings">내 매물 관리</Link></div>
     {USE_MOCK_API && <p className="rounded-md bg-soft p-3 text-sm">미리보기 모드입니다. 예시 데이터로 동작하며 서버에 저장되지 않습니다. 새로고침하면 초기화됩니다.</p>}
     {loading ? <LoadingState message="판매자 정보를 확인하고 있어요." /> : error ? <ErrorState error={error} action={<Button onClick={() => setRetry((value) => value + 1)}>다시 불러오기</Button>} /> : data && token &&
       <ListingEditor key={`${listingId ?? 'new'}-${retry}`} api={listingWorkspace} token={token} eligibility={data.eligibility} original={data.original}

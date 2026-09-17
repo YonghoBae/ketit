@@ -31,8 +31,8 @@ function Room({ roomId, token }: { roomId: number; token: string | null }) {
     return () => { observer.disconnect(); document.removeEventListener('visibilitychange', mark) }
   }, [latestId, read, chat.loading, chat.error])
   const labels = { connecting: '실시간 연결 중', connected: '실시간 연결됨', disconnected: '연결이 끊겼습니다. 재연결 중입니다.', failed: '실시간 연결 실패', preview: '예시 대화' }
-  return <div className="mx-auto grid w-full min-w-0 max-w-3xl gap-4">
-    <h1 className="text-xl font-extrabold">주문 채팅</h1><ChatPreviewNotice />
+  return <div className="mx-auto grid w-full min-w-0 gap-4">
+    <h1 className="sr-only">주문 채팅</h1><ChatPreviewNotice />
     {chat.loading && <LoadingState />}
     {!!chat.error && <ChatError error={chat.error} retry={chat.reload} />}
     {!chat.loading && !chat.error && chat.room && token && <>

@@ -180,7 +180,7 @@ export default function AgentForm({
     const limit = won(review.maxPrice * reviewQuantity)
     return (
       <section className="flex flex-col gap-4" aria-labelledby="agent-review-heading">
-        <h1 className="sr-only text-2xl font-bold text-ink md:not-sr-only">
+        <h1 className="sr-only">
           예약구매 조건 확정
         </h1>
         <div>
@@ -287,7 +287,7 @@ export default function AgentForm({
   return (
     <>
       {/* 모바일에서는 백바가 같은 제목을 이미 보여준다 (AppShell chromeByRoute). */}
-      <h1 className="sr-only text-2xl font-bold text-ink md:not-sr-only">예약구매 조건 설정</h1>
+      <h1 className="sr-only">예약구매 조건 설정</h1>
       <div>
         <strong className="text-base font-bold text-ink">
           원하는 티켓의 상세 조건을 설정해주세요

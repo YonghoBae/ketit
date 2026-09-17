@@ -75,8 +75,8 @@ export default function DisputePage() {
     finally { setBusy(false) }
   }
 
-  return <form className="mx-auto flex w-full max-w-2xl flex-col gap-5" onSubmit={event => void submit(event)}>
-    <h1 className="sr-only text-2xl font-bold text-ink md:not-sr-only">거래 문제 신고 (분쟁)</h1>
+  return <form className="flex w-full flex-col gap-5" onSubmit={event => void submit(event)}>
+    <h1 className="sr-only">거래 문제 신고 (분쟁)</h1>
     <div className="rounded-md border border-orange bg-orange-soft p-4"><strong className="text-sm font-bold text-ink">접수 즉시 정산이 보류돼요</strong><p className="mt-1 text-xs leading-relaxed text-ink">관리자가 증빙과 거래 채팅을 검토할 때까지 구매확정·판매자 정산·환불이 모두 멈춥니다.</p></div>
     <fieldset disabled={busy} className="flex flex-col gap-2"><legend className="mb-2 text-sm font-bold text-ink">신고 사유를 선택해주세요 (필수)</legend>{reasons.map(item => <label key={item.id} className={`flex min-h-[52px] cursor-pointer items-center gap-3 rounded-md border-2 px-4 py-2 text-sm ${reason === item.id ? 'border-green-deep bg-green-soft font-bold text-ink' : 'border-line bg-surface font-semibold text-ink'}`}><input type="radio" name="dispute-reason" value={item.id} checked={reason === item.id} onChange={() => { setReason(item.id); setValidation('') }} className="size-5 shrink-0 accent-green-deep" />{item.label}</label>)}</fieldset>
     <label className="flex flex-col gap-1.5"><span className="text-sm font-bold text-ink">상세 내용 설명 (필수)</span><textarea value={description} disabled={busy} onChange={event => { setDescription(event.target.value); setValidation('') }} rows={5} maxLength={1000} aria-describedby="description-count" className="resize-none rounded-md border border-line bg-surface p-3 text-sm text-ink" /><span id="description-count" className="text-right text-xs text-ink-secondary">{[...description].length} / 1000자</span></label>

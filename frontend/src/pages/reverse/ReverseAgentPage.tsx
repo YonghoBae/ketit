@@ -26,8 +26,8 @@ export default function ReverseAgentPage() {
   const ticket = listing && getTicket(listing.ticketId)
 
   return (
-    <div className="mx-auto flex max-w-[640px] flex-col gap-4">
-      <h1 className="sr-only text-2xl font-bold text-ink md:not-sr-only">역경매 목표가 예약</h1>
+    <div className="flex flex-col gap-4">
+      <h1 className="sr-only">역경매 목표가 예약</h1>
 
       {!reservation || !listing || !ticket ? (
         <p className="rounded-md bg-surface p-4 text-sm text-ink-secondary">

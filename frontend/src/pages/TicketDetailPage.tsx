@@ -52,7 +52,7 @@ export default function TicketDetailPage() {
   return (
     <div className="flex flex-col gap-5">
       {/* 백바가 모바일 상단에서 같은 제목을 이미 보여준다. 데스크톱은 종전 그대로. */}
-      <h1 className="sr-only text-2xl font-bold text-ink md:not-sr-only">티켓 상세</h1>
+      <h1 className="sr-only">티켓 상세</h1>
       <Link to="/tickets/7101/offers" className="rounded-md border border-line bg-surface p-3 text-center text-sm font-bold">가격제안 미리보기 (별도 예시 매물)</Link>
       <div className="grid grid-cols-1 gap-6 md:grid-cols-[320px_1fr]">
         {/* 1. 포스터 히어로 — 모바일은 같은 이미지를 블러 배경으로 깐다.

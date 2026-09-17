@@ -45,8 +45,8 @@ export default function ReverseSetupPage() {
 
   if (!listing || !ticket) {
     return (
-      <div className="mx-auto flex max-w-[640px] flex-col gap-4">
-        <h1 className="sr-only text-2xl font-bold text-ink md:not-sr-only">자동구매 설정</h1>
+      <div className="flex flex-col gap-4">
+        <h1 className="sr-only">자동구매 설정</h1>
         <p className="rounded-md bg-surface p-4 text-sm text-ink-secondary">
           감시할 역경매 매물이 없어요.{' '}
           <Link to="/" className="font-bold text-green-deep underline">
@@ -96,8 +96,8 @@ export default function ReverseSetupPage() {
   }
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="mx-auto flex max-w-[640px] flex-col gap-4">
-      <h1 className="sr-only text-2xl font-bold text-ink md:not-sr-only">자동구매 설정</h1>
+    <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
+      <h1 className="sr-only">자동구매 설정</h1>
 
       <div>
         <strong className="text-base font-bold text-ink">얼마가 되면 구매할까요?</strong>

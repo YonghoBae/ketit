@@ -43,7 +43,7 @@ export default function ApiTicketDetailPage() {
   const total = listing.currentUnitPrice * listing.quantity + (selectedDeliveryInfo?.fee ?? 0)
 
   return <div className="flex flex-col gap-5">
-    <h1 className="sr-only text-2xl font-bold text-ink md:not-sr-only">티켓 상세</h1>
+    <h1 className="sr-only">티켓 상세</h1>
     <div className="grid gap-6 md:grid-cols-[320px_1fr]">
       <div className="relative -mx-4 grid h-[268px] place-items-center overflow-hidden bg-ink md:mx-0 md:h-auto md:self-start md:rounded-md">
         {performance.posterUrl ? <><div aria-hidden="true" className="absolute inset-0 scale-125 bg-cover bg-center opacity-45 blur-xl" style={{ backgroundImage: `url(${performance.posterUrl})` }} /><img src={performance.posterUrl} alt={`${performance.title} 포스터`} width={320} height={480} className="relative aspect-[2/3] h-[236px] w-auto rounded-md object-cover shadow-md md:h-auto md:w-full" /></> : <div className="grid aspect-[2/3] h-[236px] place-items-center rounded-md bg-soft px-6 text-center text-sm font-bold text-ink-secondary md:h-auto md:w-full">포스터 준비 중</div>}

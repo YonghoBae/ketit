@@ -11,7 +11,7 @@ export default function AgentCreatePage() {
   const navigate = useNavigate()
 
   return (
-    <div className="mx-auto flex max-w-[640px] flex-col gap-5">
+    <div className="flex flex-col gap-5">
       <AgentForm
         onSubmit={(draft) => {
           addAgent(draft)

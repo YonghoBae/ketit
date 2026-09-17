@@ -28,7 +28,7 @@ function PrototypeTradePage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <h1 className="sr-only text-2xl font-bold text-ink md:not-sr-only">거래 진행</h1>
+      <h1 className="sr-only">거래 진행</h1>
       <div className="grid grid-cols-1 gap-6 md:grid-cols-[1fr_360px]">
         <div className="flex flex-col gap-4">
           <section className="rounded-lg border border-green-line bg-green-soft p-5">

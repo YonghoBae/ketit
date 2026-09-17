@@ -70,9 +70,9 @@ export default function NotificationsPage() {
   }
 
   return (
-    <div className="mx-auto grid max-w-[760px] gap-5">
+    <div className="grid gap-5">
       <div className="flex items-end justify-between gap-4">
-        <div><h1 className="text-2xl font-extrabold text-ink">알림</h1><p className="mt-1 text-sm text-ink-secondary">안 읽은 알림 {unreadCount}개</p></div>
+        <div><h1 className="sr-only">알림</h1><p className="mt-1 text-sm text-ink-secondary">안 읽은 알림 {unreadCount}개</p></div>
         <div role="group" aria-label="알림 필터" className="flex rounded-md bg-soft p-1">
           {[{ value: false, label: '전체' }, { value: true, label: '안 읽음' }].map((option) => <button key={option.label} type="button" aria-pressed={unreadOnly === option.value} onClick={() => setUnreadOnly(option.value)} className={`min-h-[40px] rounded-sm px-3 text-sm font-bold ${unreadOnly === option.value ? 'bg-surface text-ink shadow-sm' : 'text-ink-secondary'}`}>{option.label}</button>)}
         </div>

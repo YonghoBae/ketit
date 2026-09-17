@@ -55,7 +55,7 @@ function ProfileForm({ initial, token, reload }: { initial: UserProfile; token: 
 }
 export default function ProfileEditPage() {
   const { data, token, loading, error, reload } = useMyProfile()
-  return <div className="mx-auto grid w-full max-w-2xl gap-4 px-4 py-6"><h1 className="text-2xl font-extrabold">프로필 관리</h1><ProfilePreviewNotice />
+  return <div className="grid w-full gap-4"><h1 className="sr-only">프로필 관리</h1><ProfilePreviewNotice />
     {loading && <LoadingState />}{!!error && <ProfileError error={error} retry={() => void reload()} />}
     {data && token && <ProfileForm key={`${token}:${data.id}:${data.version}`} initial={data} token={token} reload={() => void reload()} />}
   </div>

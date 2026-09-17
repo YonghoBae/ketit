@@ -53,7 +53,7 @@ export default function AgentMatchPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <h1 className="sr-only text-2xl font-bold text-ink md:not-sr-only">
+      <h1 className="sr-only">
         예약구매 매칭 완료
       </h1>
 
