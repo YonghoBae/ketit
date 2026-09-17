@@ -26,9 +26,11 @@ describe('routes', () => {
     expect(screen.getByRole('heading', { level: 1, name: heading })).toBeInTheDocument()
   })
 
-  it('redirects an unknown path to the market home', () => {
+  it('shows a not-found screen for an unknown path instead of silently redirecting', () => {
     renderAt('/nope/nope')
-    expect(screen.getByRole('heading', { level: 1, name: '마켓' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: '페이지를 찾을 수 없어요' })).toBeInTheDocument()
+    expect(screen.getByText(/\/nope\/nope/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '마켓 홈으로' })).toHaveAttribute('href', '/')
   })
 
   it('renders the global navigation', () => {

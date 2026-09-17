@@ -29,10 +29,10 @@ describe('MY 홈', () => {
     renderAt('/my')
     expect(await screen.findByText('제이엠')).toBeInTheDocument()
     expect(screen.getByText('아직 받은 리뷰가 없습니다')).toBeInTheDocument()
-    expect(await screen.findByText('관람객1')).toBeInTheDocument()
+    expect(screen.queryByText('관람객1')).not.toBeInTheDocument() // 받은 리뷰 목록은 /my/reviews 몫이다
     expect(screen.getByRole('meter', { name: 'Encore Vibe' })).toHaveAttribute('value', '50')
     expect(screen.getByText('판매 가능')).toBeInTheDocument()
-    for (const to of ['/my/profile', '/my/wishlist', '/my/recent', '/users/733/reviews', '/my/purchases', '/my/sales', '/my/addresses', '/my/payments', '/my/notifications', '/my/support', '/my/accounts', '/my/points', '/notifications', '/agents']) {
+    for (const to of ['/my/profile', '/my/wishlist', '/my/recent', '/my/reviews', '/my/purchases', '/my/sales', '/my/addresses', '/my/payments', '/my/notifications', '/my/support', '/my/accounts', '/my/points', '/notifications', '/agents']) {
       expect(document.querySelector(`a[href="${to}"]`)).not.toBeNull()
     }
   })
@@ -41,7 +41,7 @@ describe('MY 홈', () => {
     renderAt('/my')
     await screen.findByText('제이엠')
     expect(screen.queryByText(/12개 보기|14개|전체 \d+건/)).not.toBeInTheDocument()
-    expect(screen.getByText('보유 포인트: 0P')).toBeInTheDocument()
+    expect(screen.getByText('보유 포인트: 70,000P')).toBeInTheDocument() // /my/points 잔액과 같은 값
   })
 })
 describe('관심 티켓 · 최근 본 티켓', () => {
