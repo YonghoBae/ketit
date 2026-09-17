@@ -70,7 +70,7 @@ export default function PerformanceDetailPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <h1 className="sr-only text-2xl font-bold text-ink md:not-sr-only">공연 상세</h1>
+      <h1 className="sr-only">공연 상세</h1>
       <div className="grid grid-cols-1 gap-6 md:grid-cols-[320px_1fr]">
         <div className="relative -mx-4 grid h-[268px] place-items-center overflow-hidden bg-ink md:mx-0 md:h-auto md:self-start md:rounded-md">
           {performance.posterUrl ? (

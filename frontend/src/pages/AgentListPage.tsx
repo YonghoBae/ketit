@@ -14,7 +14,7 @@ export default function AgentListPage() {
   return (
     <div className="flex flex-col gap-5">
       {/* 원본 agent-home은 타이틀 바(`예약 구매`)와 별개로 본문 헤드라인을 갖는다. */}
-      <h1 className="text-xl font-bold text-ink md:text-2xl">티켓 맞춤 예약구매</h1>
+      <h1 className="sr-only">티켓 맞춤 예약구매</h1>
       <p className="text-sm text-ink-secondary">
         조건에 맞는 매물이 등록되면 KETIT이 대신 찾아 알려주거나 자동으로 결제해요.
       </p>

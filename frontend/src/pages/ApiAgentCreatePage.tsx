@@ -68,8 +68,8 @@ export default function ApiAgentCreatePage() {
   }
 
   if (loading) return <LoadingState message="등록 정보를 불러오는 중이에요." />
-  return <div className="mx-auto grid max-w-[640px] gap-5">
-    <div><h1 className="text-2xl font-extrabold text-ink">예약구매 등록</h1><p className="mt-1 text-sm text-ink-secondary">조건에 맞는 매물이 생기면 등록한 카드로 자동 결제합니다.</p></div>
+  return <div className="grid gap-5">
+    <div><h1 className="sr-only">예약구매 등록</h1><p className="mt-1 text-sm text-ink-secondary">조건에 맞는 매물이 생기면 등록한 카드로 자동 결제합니다.</p></div>
     {error !== null && <><ErrorState error={error} /><FieldErrors error={error} /></>}
     {methods.length === 0 ? <div className="rounded-md bg-surface p-5"><p className="font-bold">사용 가능한 자동결제 카드가 없습니다.</p><Button className="mt-3" onClick={() => navigate('/my/payments')}>결제수단 등록하기</Button></div> :
     <form onSubmit={submit} className="grid gap-4 rounded-md bg-surface p-5 shadow-sm">

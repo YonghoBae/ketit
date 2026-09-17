@@ -39,7 +39,7 @@ export default function PurchaseHistoryPage() {
           { id: 'closed', label: '종료', count: closed.length },
         ]}
       />
-      <div className="flex flex-col gap-6">
+      <div className="grid gap-4 md:grid-cols-2">
         {showOrders.length === 0 && showAgents.length === 0 && (
           <EmptyNote action={{ label: '매물 둘러보기', to: '/' }}>이 조건의 구매 내역이 없어요</EmptyNote>
         )}

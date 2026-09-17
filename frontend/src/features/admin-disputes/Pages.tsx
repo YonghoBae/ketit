@@ -51,8 +51,8 @@ function Queue({ api, token, base, status, cursor }: Props & { status: Status; c
     return () => { active = false }
   }, [api, token, status, cursor, revision])
   const refresh = () => { setPage(null); setError(null); revise(n => n + 1) }
-  return <div className="mx-auto grid w-full max-w-4xl gap-4 pb-[max(2rem,env(safe-area-inset-bottom))]">
-    <h1 className="text-2xl font-extrabold">관리자 분쟁 심사</h1>
+  return <div className="grid w-full gap-4 pb-[max(2rem,env(safe-area-inset-bottom))]">
+    <h1 className="sr-only">관리자 분쟁 심사</h1>
     <p className="text-sm text-ink-secondary">오래 기다린 분쟁부터 표시합니다. 자동 판정이나 처리 기한은 없습니다.</p>
     <div className="flex flex-wrap items-center gap-3"><label>분쟁 상태 <select className="rounded-md border border-line bg-surface p-3" value={status} onChange={e => setParams({ status: e.target.value })}><option value="OPEN">심사 대기</option><option value="RESOLVED">판정 완료</option></select></label><Button variant="secondary" onClick={refresh}>목록 새로고침</Button></div>
     {error ? <AdminError error={error} retry={refresh} /> : !page ? <LoadingState /> : page.items.length === 0 ? <EmptyNote>해당 상태의 분쟁이 없습니다.</EmptyNote> : <ul className="grid gap-3">{page.items.filter((item, index, all) => all.findIndex(i => i.disputeId === item.disputeId) === index).map(item => <li key={item.disputeId} className={panel}>
@@ -108,9 +108,9 @@ function Detail({ api, token, base, id }: Props & { id: number }) {
   }
   const [mutationError, setMutationError] = useState<unknown>(null)
   const canDecide = data?.status === 'OPEN' && data.order.status === 'DISPUTED' && order?.status === 'DISPUTED' && !pending
-  return <div className="mx-auto grid w-full max-w-4xl gap-4 break-words pb-[max(2rem,env(safe-area-inset-bottom))]">
+  return <div className="grid w-full gap-4 break-words pb-[max(2rem,env(safe-area-inset-bottom))]">
     <Link to={base} className="underline">분쟁 목록으로</Link>
-    <h1 className="break-all text-2xl font-extrabold">분쟁 {id} 심사</h1>
+    <h1 className="sr-only">분쟁 {id} 심사</h1>
     {notice && <p role="status" className="rounded-md bg-orange-soft p-4 text-sm">{notice}</p>}
     {!!mutationError && <AdminError error={mutationError} />}
     {error ? <AdminError error={error} retry={refresh} /> : !data || !order ? <LoadingState /> : <>

@@ -45,8 +45,8 @@ export default function DisputeDetailPage() {
       window.setTimeout(() => URL.revokeObjectURL(url), 0)
     } catch (cause) { setError(cause) }
   }
-  return <div className="mx-auto grid w-full max-w-2xl gap-4">
-    <h1 className="text-2xl font-extrabold text-ink">문제 신고 상세</h1>
+  return <div className="grid w-full gap-4">
+    <h1 className="sr-only">문제 신고 상세</h1>
     {loading && <LoadingState message="문제 신고 내용을 불러오는 중이에요." />}
     {!!error && <ErrorState error={error} action={<Button variant="secondary" onClick={() => { setError(null); void fetchDetail() }}>다시 조회</Button>} />}
     {data && <>

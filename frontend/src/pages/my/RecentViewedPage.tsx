@@ -22,7 +22,7 @@ export default function RecentViewedPage() {
           전체 삭제
         </button>
       </div>
-      <div className="flex flex-col gap-6">
+      <div className="grid gap-4 md:grid-cols-2">
         {recentlyViewed.length === 0 && <EmptyNote action={{ label: '매물 둘러보기', to: '/' }}>최근 본 티켓이 없어요</EmptyNote>}
         {recentlyViewed.map((ref) => {
           const card = refCard(ref, tickets, reverseListings)

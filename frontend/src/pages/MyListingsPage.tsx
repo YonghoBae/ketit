@@ -67,8 +67,8 @@ export default function MyListingsPage() {
     } catch (cause) { setActionError(cause) }
     finally { mutating.current = false; setBusy(false) }
   }
-  return <div className="mx-auto grid max-w-[760px] gap-5">
-    <div className="flex items-center justify-between gap-3"><h1 className="text-2xl font-extrabold">내 매물 관리</h1><Link className={buttonClass()} to="/sell">판매 등록</Link></div>
+  return <div className="grid gap-5">
+    <div className="flex items-center justify-end gap-3"><h1 className="sr-only">내 매물 관리</h1><Link className={buttonClass()} to="/sell">판매 등록</Link></div>
     {USE_MOCK_API && <p className="rounded-md bg-soft p-3 text-sm">미리보기 모드입니다. 예시 매물로 동작하며 새로고침하면 초기화됩니다.</p>}
     {notice && <p role="status" className="rounded-md bg-green-soft p-3 text-sm">{notice}</p>}
     <div className="grid grid-cols-2 gap-3">

@@ -15,7 +15,7 @@ export default function PublicProfilePage() {
     return profileWorkspace.publicProfile(Number(userId))
   }, [userId])
   const { data, loading, error, reload } = useProfileResource(userId ?? '', request)
-  return <div className="mx-auto grid w-full max-w-3xl gap-4 px-4 py-6"><h1 className="text-2xl font-extrabold">판매자 프로필</h1><ProfilePreviewNotice />
+  return <div className="grid w-full gap-4"><h1 className="sr-only">판매자 프로필</h1><ProfilePreviewNotice />
     {loading && <LoadingState />}{!!error && <ProfileError error={error} retry={() => void reload()} />}
     {data && <><ProfileSummary profile={data} /><SellerReviewSection sellerId={data.id} /></>}
   </div>

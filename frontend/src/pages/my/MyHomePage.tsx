@@ -32,8 +32,8 @@ export default function MyHomePage() {
     try { await logout(); navigate('/login', { replace: true }) }
     finally { setBusy(false) }
   }
-  return <div className="mx-auto grid w-full max-w-3xl gap-4 px-4 py-6">
-    <h1 className="text-2xl font-extrabold">MY</h1><ProfilePreviewNotice />
+  return <div className="grid w-full gap-4">
+    <h1 className="sr-only">MY</h1><ProfilePreviewNotice />
     {loading && <LoadingState />}
     {!!error && <ProfileError error={error} retry={() => void reload()} />}
     {profile && <>

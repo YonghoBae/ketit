@@ -63,7 +63,7 @@ export default function ApiSearchPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="sr-only text-2xl font-bold text-ink md:not-sr-only">티켓 검색</h1>
+      <h1 className="sr-only">티켓 검색</h1>
 
       <SearchField
         value={q}

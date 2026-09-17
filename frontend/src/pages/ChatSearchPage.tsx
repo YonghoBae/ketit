@@ -82,7 +82,7 @@ export default function ChatSearchPage() {
   return (
     // 대화는 좁은 한 줄로 읽는다. 1200px 본문 폭 그대로 두면 봇의 말이 화면을 가로지르는
     // 한 줄이 되어 대화로 읽히지 않는다.
-    <div className="mx-auto flex w-full max-w-[680px] flex-col gap-3">
+    <div className="flex w-full flex-col gap-3">
       <h1 className="sr-only">티켓 챗봇</h1>
 
       {turns.length === 0 && !busy && (

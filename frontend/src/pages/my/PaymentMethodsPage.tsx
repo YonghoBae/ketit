@@ -117,7 +117,7 @@ export default function PaymentMethodsPage() {
   }
 
   return <div className="flex flex-col gap-5">
-    <div><h1 className="text-xl font-black text-ink">결제 수단 &amp; 정산 계좌</h1><p className="mt-1 text-xs leading-5 text-ink-secondary">구매 결제와 판매 취소 페널티에 사용하는 카드를 관리합니다.</p></div>
+    <div><h1 className="sr-only">결제 수단 &amp; 정산 계좌</h1><p className="mt-1 text-xs leading-5 text-ink-secondary">구매 결제와 판매 취소 페널티에 사용하는 카드를 관리합니다.</p></div>
     {USE_MOCK_API && <p className="rounded-md border border-green-line bg-green-soft p-3 text-xs leading-5 text-green-deep">현재 화면은 계약 기반 API 미리보기입니다. 실제 카드 등록과 해지 확인에는 결제 서버 연결이 필요합니다.</p>}
     {pageError && <div role="alert" className="rounded-md bg-orange-soft p-3 text-sm font-semibold text-ink">{pageError}<button type="button" className="ml-2 underline" onClick={() => void loadMethods()}>다시 불러오기</button></div>}
     {result && <div role="status" className="rounded-md border border-green-line bg-green-soft p-3 text-sm text-green-deep">{result.revocation === 'DEFERRED' ? `결제 진행 중인 자동구매 ${result.deferredAgentIds.length}건 때문에 해지가 보류됐습니다.` : '카드 해지가 완료되었습니다.'} 연결 자동구매 종료 {result.terminatedAgentIds.length}건을 다시 조회했습니다.</div>}

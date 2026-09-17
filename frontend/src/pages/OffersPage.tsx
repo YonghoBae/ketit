@@ -112,8 +112,8 @@ function OffersContent({ checkout }: { checkout: boolean }) {
     setFieldError(message)
     if (!message) void mutate(() => offerWorkspace.create(token, listing.listingId, Number(amount)), '가격을 제안했습니다. 판매자의 응답을 기다려주세요.')
   }
-  return <div className="mx-auto grid max-w-[760px] gap-5">
-    <div className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-2xl font-extrabold">{checkout ? '제안가 결제' : '가격제안'}</h1><Link to="/my/offers" className="text-sm font-bold text-green-deep">내 제안 전체 보기</Link></div>
+  return <div className="grid gap-5">
+    <div className="flex flex-wrap items-center justify-end gap-3"><h1 className="sr-only">{checkout ? '제안가 결제' : '가격제안'}</h1><Link to="/my/offers" className="text-sm font-bold text-green-deep">내 제안 전체 보기</Link></div>
     {USE_MOCK_API && <div className="rounded-md bg-soft p-4 text-sm"><p>미리보기 모드입니다. 예시 데이터는 서버에 저장되지 않으며 새로고침하면 초기화됩니다.</p>{!listingId && <Link className="mt-2 inline-block font-bold underline" to="/tickets/7101/offers">예시 매물에 가격 제안하기</Link>}</div>}
     {!checkout && <div className="flex flex-wrap gap-2" aria-label="제안 조회 관점">{(['BUYER', 'SELLER'] as const).map((value) => <Button key={value} variant={role === value ? 'primary' : 'secondary'} disabled={busy} aria-pressed={role === value} onClick={() => setParams({ role: value })}>{value === 'BUYER' ? '내가 보낸 제안' : '내가 받은 제안'}</Button>)}</div>}
     {USE_MOCK_API && !checkout && <p className="text-xs text-ink-secondary">미리보기에서는 위 버튼으로 예시 구매자와 판매자를 전환할 수 있습니다.</p>}

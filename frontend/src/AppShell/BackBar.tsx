@@ -16,8 +16,10 @@ const iconButton = 'grid size-11 place-items-center rounded-full text-ink active
 const textButton = 'flex h-11 items-center px-2 text-xs font-extrabold text-green-deep active:bg-soft'
 
 /**
- * 모바일 전용 백바. 원본 `.backbar` (getit-before.html 921–940): 52px 높이,
- * 좌/우 아이콘 + 가운데 제목. 아이콘 자리는 접근성 기준에 맞춰 42px → 44px.
+ * 백바. 모바일은 원본 `.backbar` (getit-before.html 921–940): 52px 고정, 좌/우 아이콘 +
+ * 가운데 제목. 아이콘 자리는 접근성 기준에 맞춰 42px → 44px. 데스크톱은 같은 노드가
+ * 본문 폭의 페이지 제목 행이 된다 — 예전엔 `md:hidden`이라 제목·우측 액션(`+ 등록`)이
+ * 데스크톱에서 통째로 사라졌다. 페이지의 h1은 `sr-only`로 두고 눈에 보이는 제목은 여기 하나다.
  *
  * `back={false}`면 뒤로 버튼 자리를 비워 원본 `.header` (탭 화면의 타이틀 바)가
  * 된다. 그리드·높이·제목·우측 액션이 모두 같아서 별도 컴포넌트를 만들 이유가 없다.
@@ -26,10 +28,13 @@ export default function BackBar({
   title,
   action,
   back = true,
+  width = 'max-w-[1200px]',
 }: {
   title: string
   action?: BackBarAction
   back?: boolean
+  /** 데스크톱에서 본문과 같은 폭 클래스. AppShell이 넘긴다. */
+  width?: string
 }) {
   const navigate = useNavigate()
   const location = useLocation()
@@ -37,7 +42,7 @@ export default function BackBar({
   return (
     <header
       aria-label="화면 헤더"
-      className="sticky top-0 z-20 grid h-13 grid-cols-[44px_1fr_auto] items-center border-b border-line-subtle bg-surface px-2 md:hidden"
+      className={`sticky top-0 z-20 grid h-13 grid-cols-[44px_1fr_auto] items-center border-b border-line-subtle bg-surface px-2 md:static md:mx-auto md:h-auto md:w-full ${width} md:grid-cols-[auto_1fr_auto] md:gap-2 md:border-0 md:bg-transparent md:px-6 md:pt-8`}
     >
       {back ? (
         <button type="button" aria-label="뒤로" className={iconButton} onClick={() => location.key === 'default' ? navigate('/', { replace: true }) : navigate(-1)}>
@@ -46,7 +51,7 @@ export default function BackBar({
       ) : (
         <span />
       )}
-      <strong className="text-center text-[15px] font-extrabold tracking-[-0.02em] text-ink">
+      <strong className="text-center text-[15px] font-extrabold tracking-[-0.02em] text-ink md:text-left md:text-2xl md:tracking-[-0.03em]">
         {title}
       </strong>
       {action ? (
