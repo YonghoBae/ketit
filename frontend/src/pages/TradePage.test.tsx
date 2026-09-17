@@ -22,8 +22,8 @@ describe('TradePage', () => {
     expect(screen.getByText('뮤지컬 지킬앤하이드')).toBeInTheDocument()
     // 결제수단·금액은 요약 박스와 양도 진행 1단계(fixture) 두 곳에 나온다.
     expect(screen.getAllByText(/현대카드 •••• 4921/)).toHaveLength(2)
-    expect(screen.getByText('1. 결제 완료 (PAID)')).toBeInTheDocument()
-    expect(screen.getByText('4. 구매확정 → 판매자 정산 (CONFIRMED)')).toBeInTheDocument()
+    expect(screen.getByText('1. 결제 완료')).toBeInTheDocument()
+    expect(screen.getByText('4. 구매확정 → 판매자 정산')).toBeInTheDocument()
   })
 
   it('pays out 상품금액 + 배송비 to the seller on a 실물배송 order', async () => {
@@ -121,7 +121,7 @@ describe('TradePage', () => {
     renderAt('/trade/order-1')
     await user.click(screen.getByRole('button', { name: '구매확정하기' }))
     // ESCROW-STATE-001: 판매자 전달은 일어나지 않았다 — 완료로 주장하지 않는다.
-    for (const title of ['양도 대기', '2. 티켓 전달 (TICKET_SENT)']) {
+    for (const title of ['양도 대기', '2. 티켓 전달']) {
       const row = screen.getByText(title).closest('li')!
       expect(row).toHaveTextContent('해당 없음')
       expect(row).not.toHaveTextContent('완료')

@@ -17,12 +17,12 @@ import { cardClass } from '../my/ui'
 const payModes = [
   {
     value: 'AUTO_PAY' as const,
-    label: '자동 결제 (AUTO_PAY)',
+    label: '자동 결제',
     hint: '조건 충족 매물 발견 즉시 등록 카드로 자동 승인',
   },
   {
     value: 'NOTIFY_ONLY' as const,
-    label: '알림 전용 (NOTIFY_ONLY)',
+    label: '알림 전용',
     hint: '매칭 시 알림만 보내고 직접 결제',
   },
 ]
@@ -303,7 +303,7 @@ export default function AgentForm({
         className="flex flex-col gap-4 rounded-md bg-surface p-5"
       >
         <label className="flex flex-col gap-1.5">
-          <span className="text-sm font-semibold text-ink">공연명 (KOPIS 연동)</span>
+          <span className="text-sm font-semibold text-ink">공연명</span>
           <input
             className={field}
             value={title}
@@ -386,7 +386,7 @@ export default function AgentForm({
           </span>
         </div>
 
-        <ChipGroup label="최소 판매자 리뷰 평점 (review_score)" cols="grid-cols-4">
+        <ChipGroup label="최소 판매자 리뷰 평점" cols="grid-cols-4">
           {agentFormOptions.reviewScores.map((t) => (
             <Chip key={t} label={t} active={reviewScore === t} onClick={() => setTrustScore(t)} />
           ))}

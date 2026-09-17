@@ -7,7 +7,7 @@ import { LoadingState } from '../../features/common/AsyncState'
 import { cardClass, MenuGroup, MenuItem } from '../../features/my/ui'
 import { useMyProfile } from '../../features/profile/useProfileResource'
 import ProfileSummary from '../../features/profile/ProfileSummary'
-import { ProfileError, ProfilePreviewNotice } from '../../features/profile/ProfileFeedback'
+import { ProfileError } from '../../features/profile/ProfileFeedback'
 
 const entries = [
   ['주문 채팅', '/chat'],
@@ -32,7 +32,7 @@ export default function MyHomePage() {
     finally { setBusy(false) }
   }
   return <div className="grid w-full gap-4">
-    <h1 className="sr-only">MY</h1><ProfilePreviewNotice />
+    <h1 className="sr-only">MY</h1>
     {loading && <LoadingState />}
     {!!error && <ProfileError error={error} retry={() => void reload()} />}
     {profile && <>

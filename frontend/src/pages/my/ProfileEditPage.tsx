@@ -9,7 +9,7 @@ import { LoadingState } from '../../features/common/AsyncState'
 import { cardClass } from '../../features/my/ui'
 import { useMyProfile } from '../../features/profile/useProfileResource'
 import { profileWorkspace } from '../../features/profile/workspace'
-import { ProfileError, ProfilePreviewNotice } from '../../features/profile/ProfileFeedback'
+import { ProfileError } from '../../features/profile/ProfileFeedback'
 import PhoneVerificationPanel from '../../features/account/PhoneVerificationPanel'
 
 function ProfileForm({ initial, token, reload }: { initial: UserProfile; token: string; reload: () => void }) {
@@ -55,7 +55,7 @@ function ProfileForm({ initial, token, reload }: { initial: UserProfile; token: 
 }
 export default function ProfileEditPage() {
   const { data, token, loading, error, reload } = useMyProfile()
-  return <div className="grid w-full gap-4"><h1 className="sr-only">프로필 관리</h1><ProfilePreviewNotice />
+  return <div className="grid w-full gap-4"><h1 className="sr-only">프로필 관리</h1>
     {loading && <LoadingState />}{!!error && <ProfileError error={error} retry={() => void reload()} />}
     {data && token && <ProfileForm key={`${token}:${data.id}:${data.version}`} initial={data} token={token} reload={() => void reload()} />}
   </div>

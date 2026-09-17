@@ -116,7 +116,7 @@ function PrototypeTradePage() {
               <dd className="text-sm font-semibold text-ink">{won(order.deliveryFee)}</dd>
             </div>
             <div className="flex justify-between gap-4">
-              <dt className="text-sm text-ink-secondary">정가 (KOPIS 연동)</dt>
+              <dt className="text-sm text-ink-secondary">정가</dt>
               <dd className="text-sm font-semibold text-ink-secondary line-through">
                 {won(ticket.listPrice)}
               </dd>

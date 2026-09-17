@@ -128,7 +128,7 @@ export default function AgentChatPage() {
             </div>
             <div className="flex justify-between gap-4 border-t border-line-subtle pt-2">
               <dt className="text-ink-secondary">구매 방식</dt>
-              <dd className="font-bold text-ink">알림 전용 (NOTIFY_ONLY)</dd>
+              <dd className="font-bold text-ink">알림 전용</dd>
             </div>
           </dl>
           <p className="text-xs text-ink-secondary">

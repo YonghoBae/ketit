@@ -7,8 +7,8 @@ const cardAction =
   'flex min-h-[44px] flex-1 items-center justify-center rounded-sm px-3 text-sm font-bold transition-colors'
 
 const payModeLabel = {
-  AUTO_PAY: '자동 결제 (AUTO_PAY)',
-  NOTIFY_ONLY: '알림 전용 (NOTIFY_ONLY)',
+  AUTO_PAY: '자동 결제',
+  NOTIFY_ONLY: '알림 전용',
 } as const
 
 /**

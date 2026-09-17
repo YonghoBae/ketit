@@ -15,7 +15,7 @@ export default function PriceBreakdown({
 }: Props) {
   // 할인율은 저장 값이 아니라 정가·판매가에서 계산한다 (마켓 카드와 같은 함수).
   const rows = [
-    { label: '정가 (KOPIS 연동)', value: won(listPrice), strike: true },
+    { label: '정가', value: won(listPrice), strike: true },
     { label: '티켓 금액', value: `${won(price)} (${discountPct(listPrice, price)}% 할인)` },
     { label: '배송비', value: `${won(deliveryFee)} (${deliveryLabel})` },
     { label: '플랫폼 중개 수수료', value: '0원 (수수료 무료)' },
