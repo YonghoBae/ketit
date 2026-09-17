@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { useNavigate, useParams } from 'react-router'
 import { ApiError, type Listing } from '../api'
 import { useAuth } from '../auth/AuthProvider'
 import Button from '../features/common/Button'
-import { buttonClass } from '../features/common/buttonStyles'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
 import ListingEditor from '../features/sell/ListingEditor'
 import { listingWorkspace } from '../features/sell/workspace'
@@ -33,7 +32,8 @@ export default function ApiSellCreatePage() {
     return () => { active = false }
   }, [listingId, token, retry])
   return <div className="grid gap-5">
-    <div className="flex items-center justify-end gap-3"><h1 className="sr-only">{listingId ? '매물 수정' : '판매 등록'}</h1><Link className={buttonClass('secondary')} to="/my/listings">내 매물 관리</Link></div>
+    {/* 눈에 보이는 제목과 `내 매물 관리`는 BackBar가 그린다. 여기 또 두면 두 번 찍힌다. */}
+    <h1 className="sr-only">{listingId ? '매물 수정' : '판매 등록'}</h1>
     {loading ? <LoadingState message="판매자 정보를 확인하고 있어요." /> : error ? <ErrorState error={error} action={<Button onClick={() => setRetry((value) => value + 1)}>다시 불러오기</Button>} /> : data && token &&
       <ListingEditor key={`${listingId ?? 'new'}-${retry}`} api={listingWorkspace} token={token} eligibility={data.eligibility} original={data.original}
         onReload={() => setRetry((value) => value + 1)} onSaved={() => navigate('/my/listings', { replace: true, state: { notice: listingId ? '변경 내용을 저장했습니다. 최신 매물 상태를 확인해주세요.' : '매물을 등록했습니다. 최신 매물 상태를 확인해주세요.' } })} />}

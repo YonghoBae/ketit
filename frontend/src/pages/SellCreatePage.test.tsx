@@ -133,7 +133,7 @@ describe('listing registration and editing', () => {
     vi.mocked(listingWorkspace.eligibility).mockResolvedValue({ userId: 1, verifiedAccount: false, activeCard: false, sellerStatus: 'TEMPORARILY_SUSPENDED' })
     renderSell()
     expect(await screen.findByRole('alert')).toHaveTextContent('정산 계좌 인증')
-    expect(screen.getByRole('link', { name: '정산 계좌 연결' })).toHaveAttribute('href', '/my/payments')
+    expect(screen.getByRole('link', { name: '결제·정산 설정하러 가기' })).toHaveAttribute('href', '/my/payments')
     expect(screen.getByRole('alert')).toHaveTextContent('판매가 제한')
     expect(screen.getByRole('button', { name: '매물 등록하기' })).toBeDisabled()
     expect(listingWorkspace.create).not.toHaveBeenCalled()
