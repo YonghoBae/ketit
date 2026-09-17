@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { ApiError, type Listing, type PerformanceSummary } from '../../api'
 import Button from '../common/Button'
+import { buttonClass } from '../common/buttonStyles'
 import TextField from '../common/TextField'
 import { ErrorState, FieldErrors, LoadingState } from '../common/AsyncState'
 import { won } from '../../data/mockData'
@@ -139,19 +140,25 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
   const faceValue = grades?.faceValueInputRequired ? Number(draft.faceValue) : grades?.grades.find((grade) => grade.name === draft.seatGrade)?.faceValue
 
   return <form ref={formRef} onSubmit={submit} noValidate className="grid gap-5">
-    {!original && <TicketOcr api={api} token={token} disabled={busy || metadataLoading} onApply={(result) => {
+    {sellerBlocked && <div role="alert" className="grid gap-3 rounded-md border border-orange bg-orange-soft p-4 text-sm text-ink">
+      <strong className="text-base font-extrabold">판매 등록 전에 준비할 것이 있어요</strong>
+      <ul className="grid list-disc gap-1.5 pl-5">
+        {!eligibility.verifiedAccount && <li><strong className="font-bold">정산 계좌 인증</strong> — 판매 대금을 받을 계좌를 연결해주세요.</li>}
+        {!eligibility.activeCard && <li><strong className="font-bold">결제수단 등록</strong> — 사용 가능한 결제 카드가 필요합니다.</li>}
+        {eligibility.sellerStatus !== 'ACTIVE' && <li><strong className="font-bold">판매가 제한된 계정</strong> — 제재 상태를 확인해주세요.</li>}
+      </ul>
+      <div className="flex flex-wrap gap-2">
+        {(!eligibility.verifiedAccount || !eligibility.activeCard) && <Link to="/my/payments" className={buttonClass()}>결제·정산 설정하러 가기</Link>}
+        <Button variant="secondary" onClick={onReload}>판매 조건 다시 확인</Button>
+      </div>
+    </div>}
+    {!original && <TicketOcr api={api} token={token} disabled={busy || sellerBlocked || metadataLoading} onApply={(result) => {
       setDraft((current) => applyOcrSuggestion(current, result)); setErrors({}); setSubmitError(null)
       if (result.performanceId !== null) {
         setPerformanceId(result.performanceId)
         if (result.performanceId !== performanceId) setPerformance(null)
       }
     }} />}
-    {sellerBlocked && <div role="alert" className="rounded-md bg-orange-soft p-4 text-sm">
-      {!eligibility.verifiedAccount && <p>판매 등록 전에 정산 계좌 인증이 필요합니다. <Link to="/my/payments" className="underline">정산 계좌 연결</Link></p>}
-      {!eligibility.activeCard && <p>사용 가능한 결제 카드를 등록해주세요. <Link to="/my/payments" className="underline">결제수단 관리</Link></p>}
-      {eligibility.sellerStatus !== 'ACTIVE' && <p>판매가 제한된 계정입니다. 제재 상태를 확인해주세요.</p>}
-      <Button variant="secondary" onClick={onReload}>판매 조건 다시 확인</Button>
-    </div>}
     <fieldset disabled={busy || sellerBlocked} className="grid min-w-0 gap-5">
       <fieldset disabled={onlyDescription} className="grid min-w-0 gap-5">
         <Section title="01 공연과 회차">
