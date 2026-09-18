@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import useKeyboardInset from '../common/useKeyboardInset'
 
 /**
  * 원본 `.chat-compose`. 모바일에서는 하단 고정(라우트 크롬이 `pb-28`을 비워둔다),
@@ -26,6 +27,7 @@ export default function ChatComposer({
   className?: string
 }) {
   const [text, setText] = useState('')
+  const keyboardInset = useKeyboardInset()
 
   return (
     <form
@@ -36,6 +38,7 @@ export default function ChatComposer({
         setText('')
       }}
       className={`fixed inset-x-0 bottom-0 z-30 mx-auto flex max-w-[1200px] flex-col gap-2 md:w-full border-t border-line bg-surface px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 md:static md:mt-2 md:rounded-md md:border md:bg-surface md:py-3 ${className ?? ''}`}
+      style={{ transform: keyboardInset ? `translateY(-${keyboardInset}px)` : undefined }}
     >
       {children}
       <div className="flex gap-2">

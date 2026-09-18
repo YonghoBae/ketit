@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import type { ListingSearchItem } from '../../api/useListingSearch'
 import { won } from '../../data/mockData'
 import TicketTear from './TicketTear'
+import PosterImage from '../common/PosterImage'
 
 const deliveryLabel: Record<string, string> = {
   PIN: '모바일 PIN',
@@ -69,11 +70,7 @@ export default function ApiListingCard({
       to={`/tickets/${item.listingId}`}
       className={`flex gap-3 rounded-md bg-surface p-3 transition-transform hover:-translate-y-0.5 ${compact ? '' : 'md:flex-col md:p-4'}`}
     >
-      {item.performance.posterUrl ? (
-        <img src={item.performance.posterUrl} alt="" width={320} height={440} className={`-my-3 -ml-3 w-24 shrink-0 self-stretch rounded-l-md object-cover ${compact ? '' : 'md:m-0 md:aspect-[2/3] md:w-full md:self-auto md:rounded-sm'}`} />
-      ) : (
-        <div aria-hidden="true" className={`-my-3 -ml-3 w-24 shrink-0 rounded-l-md bg-soft ${compact ? '' : 'md:m-0 md:aspect-[2/3] md:w-full md:rounded-sm'}`} />
-      )}
+      <PosterImage src={item.performance.posterUrl} alt="" width={320} height={440} className={`-my-3 -ml-3 w-24 shrink-0 self-stretch rounded-l-md object-cover ${compact ? '' : 'md:m-0 md:aspect-[2/3] md:w-full md:self-auto md:rounded-sm'}`} />
       <TicketTear className={compact ? '' : 'md:-mx-4 md:my-0 md:h-px md:w-auto md:self-auto'} />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className="flex flex-wrap gap-1">{badges}</div>

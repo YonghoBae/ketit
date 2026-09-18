@@ -6,6 +6,7 @@ import { attachmentPolicies } from '../common/attachmentPolicy'
 import Button from '../common/Button'
 import { chatWorkspace } from './workspace'
 import { ChatError } from './ChatFeedback'
+import useKeyboardInset from '../common/useKeyboardInset'
 
 export default function OrderChatComposer({ token, roomId, onSent, onAccessError }: { token: string; roomId: number; onSent: (message: ChatMessage) => void; onAccessError: (error: unknown) => void }) {
   const [text, setText] = useState('')
@@ -14,6 +15,7 @@ export default function OrderChatComposer({ token, roomId, onSent, onAccessError
   const lock = useRef(false)
   const [textError, setTextError] = useState<unknown>(null)
   const [imageError, setImageError] = useState<unknown>(null)
+  const keyboardInset = useKeyboardInset()
   const send = async () => {
     const kind = files.length ? 'image' : 'text'
     if (lock.current || (kind === 'text' ? !text.trim() || text.length > 2000 : !files.length)) return
@@ -29,7 +31,7 @@ export default function OrderChatComposer({ token, roomId, onSent, onAccessError
       if (kind === 'text') setTextError(error); else setImageError(error)
     } finally { lock.current = false; setPending(null) }
   }
-  return <section aria-label="메시지 작성" className="grid min-w-0 gap-3 rounded-md border border-line bg-surface p-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
+  return <section aria-label="메시지 작성" style={{ bottom: keyboardInset }} className="sticky z-20 grid min-w-0 gap-3 rounded-md border border-line bg-surface p-3 pb-[max(1rem,env(safe-area-inset-bottom))] md:static">
     <form className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-2" onSubmit={e => { e.preventDefault(); void send() }}>
       <label htmlFor="order-chat-text" className="sr-only">메시지</label>
       <textarea id="order-chat-text" value={text} maxLength={2000} rows={2} disabled={!!pending || !!files.length} aria-describedby="chat-input-hint" onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send() } }} className="col-start-2 row-start-1 min-w-0 w-full resize-y rounded-md border border-line p-2 text-base [overflow-wrap:anywhere]" />

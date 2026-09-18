@@ -7,6 +7,7 @@ import { lastcallExtraTickets, won } from '../data/mockData'
 import { useStore } from '../data/store'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
 import Button from '../features/common/Button'
+import PosterImage from '../features/common/PosterImage'
 import { EmptyNote } from '../features/my/ui'
 
 type ViewMode = 'list' | 'calendar'
@@ -59,7 +60,7 @@ function seatLabel(item: { seatType: string; seatGrade: string; floor?: number |
 
 function LastcallCard({ item }: { item: LastcallItem }) {
   return <article className="grid grid-cols-[64px_1fr] gap-3 rounded-md border border-line bg-surface p-3 shadow-sm sm:grid-cols-[72px_1fr_auto] sm:items-center">
-    {item.poster ? <img src={item.poster} alt="" width={72} height={108} className="aspect-[2/3] h-full min-h-[96px] w-full rounded-sm object-cover" /> : <div aria-hidden="true" className="aspect-[2/3] min-h-[96px] rounded-sm bg-soft" />}
+    <PosterImage src={item.poster} alt="" width={72} height={108} className="aspect-[2/3] h-full min-h-[96px] w-full rounded-sm object-cover" />
     <div className="min-w-0">
       <span className="inline-flex rounded-sm border border-orange bg-orange-soft px-2 py-0.5 text-xs font-bold text-ink">라스트콜</span>
       <h3 className="mt-1 text-base font-bold text-ink [overflow-wrap:anywhere] md:[overflow-wrap:normal]">{performanceTitle(item.title, item.venue)}</h3>
