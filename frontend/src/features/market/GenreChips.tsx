@@ -50,11 +50,11 @@ export default function GenreChips({
               onToggle(genre.value)
             }}
             className={`flex min-h-11 shrink-0 items-center gap-1.5 rounded-pill border px-4 text-sm transition-colors duration-200 ease-out ${
-              on ? 'border-green-deep bg-green-soft font-bold text-brand-green' : 'border-line bg-surface text-ink hover:bg-soft'
+              on ? 'border-green-deep bg-green-soft font-bold text-green-deep' : 'border-line bg-surface text-ink hover:bg-soft'
             }`}
           >
             {genre.label}
-            <span className={`text-xs tabular-nums ${on ? 'text-brand-green' : 'text-ink-secondary'}`}>{genre.count}</span>
+            <span className={`text-xs tabular-nums ${on ? 'text-green-deep' : 'text-ink-secondary'}`}>{genre.count}</span>
           </button>
         )
       })}

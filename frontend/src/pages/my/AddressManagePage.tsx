@@ -126,7 +126,7 @@ export default function AddressManagePage() {
         <button
           type="button"
           onClick={() => open('new')}
-          className="min-h-[44px] px-2 text-sm font-bold text-brand-green"
+          className="min-h-[44px] px-2 text-sm font-bold text-green-deep"
         >
           + 배송지 추가
         </button>
@@ -147,7 +147,7 @@ export default function AddressManagePage() {
             <div className="flex flex-wrap items-center gap-2">
               <strong className="text-sm font-bold text-ink">{address.label}</strong>
               {address.isDefault && (
-                <span className="rounded-pill bg-green-soft px-2 py-0.5 text-xs font-bold text-brand-green">
+                <span className="rounded-pill bg-green-soft px-2 py-0.5 text-xs font-bold text-green-deep">
                   기본
                 </span>
               )}

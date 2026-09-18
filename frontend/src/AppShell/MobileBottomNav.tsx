@@ -42,7 +42,7 @@ export default function MobileBottomNav() {
             key={tab.to}
             to={tab.to}
             aria-current={active ? 'page' : undefined}
-            className={active ? 'dock-active text-brand-green' : 'text-ink-secondary'}
+            className={active ? 'dock-active text-green-deep' : 'text-ink-secondary'}
           >
             {tab.mark()}
             <span className={`dock-label ${active ? 'font-extrabold' : 'font-bold'}`}>{tab.label}</span>

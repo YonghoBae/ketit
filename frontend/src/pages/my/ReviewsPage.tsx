@@ -15,7 +15,7 @@ export default function ReviewsPage() {
   }, [token])
   const { data, loading, error, reload } = useReviewResource(token ?? 'anonymous', request)
   return <div className="grid w-full gap-4"><h1 className="sr-only">받은 거래 리뷰</h1>
-    <Link className="inline-flex min-h-11 items-center font-bold text-brand-green" to="/my/reviews/write">확정 주문 · 거래 리뷰</Link>
+    <Link className="inline-flex min-h-11 items-center font-bold text-green-deep" to="/my/reviews/write">확정 주문 · 거래 리뷰</Link>
     {loading && <LoadingState />}{!!error && <ReviewError error={error} retry={() => void reload()} />}{data && <SellerReviewSection key={`${token}:${data.id}`} sellerId={data.id} />}
   </div>
 }

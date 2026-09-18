@@ -32,7 +32,7 @@ function PrototypeTradePage() {
       <div className="grid grid-cols-1 gap-6 md:grid-cols-[1fr_360px]">
         <div className="flex flex-col gap-4">
           <section className="rounded-lg border border-green-line bg-green-soft p-5">
-            <p className="text-xs font-extrabold tracking-[0.04em] text-brand-green">
+            <p className="text-xs font-extrabold tracking-[0.04em] text-green-deep">
               KETIT 에스크로 주문
             </p>
             <h2 className="mt-1.5 text-[17px] font-extrabold tracking-[-0.03em] text-ink">
@@ -50,7 +50,7 @@ function PrototypeTradePage() {
             {/* 원본 `.success-icon` — 50px 원형 체크 배지. */}
             <span
               aria-hidden="true"
-              className="mx-auto mb-3 grid size-[50px] place-items-center rounded-pill border border-green-line bg-green-soft text-brand-green shadow-sm md:mx-0"
+              className="mx-auto mb-3 grid size-[50px] place-items-center rounded-pill border border-green-line bg-green-soft text-green-deep shadow-sm md:mx-0"
             >
               <CheckIcon className="size-6" />
             </span>
@@ -144,10 +144,10 @@ function PrototypeTradePage() {
             </div>
           ) : confirmed ? (
             <div className="flex flex-col gap-2">
-              <p className="rounded-md bg-green-soft px-4 py-3 text-center text-sm font-bold text-brand-green">
+              <p className="rounded-md bg-green-soft px-4 py-3 text-center text-sm font-bold text-green-deep">
                 구매확정 완료
               </p>
-              <Link to="/my/reviews/write" className="inline-flex min-h-11 items-center justify-center font-bold text-brand-green">확정 주문 리뷰 보기</Link>
+              <Link to="/my/reviews/write" className="inline-flex min-h-11 items-center justify-center font-bold text-green-deep">확정 주문 리뷰 보기</Link>
               <p className="text-xs text-ink-secondary">
                 구매확정은 되돌릴 수 없어요. 보관하던 대금은 판매자 정산계좌로 지급됐고, 이
                 주문은 더 이상 상태가 바뀌지 않아요.

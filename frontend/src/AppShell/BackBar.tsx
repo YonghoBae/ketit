@@ -13,7 +13,7 @@ export type BackBarAction = {
 }
 
 const iconButton = 'grid size-11 place-items-center rounded-full text-ink active:bg-soft'
-const textButton = 'flex h-11 items-center px-2 text-xs font-extrabold text-brand-green active:bg-soft'
+const textButton = 'flex h-11 items-center px-2 text-xs font-extrabold text-green-deep active:bg-soft'
 
 /**
  * 백바. 모바일은 원본 `.backbar` (getit-before.html 921–940): 52px 고정, 좌/우 아이콘 +

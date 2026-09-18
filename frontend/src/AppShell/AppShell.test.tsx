@@ -88,7 +88,7 @@ describe('2차 이관 라우트', () => {
     ['/my/recent', '최근 본 티켓'],
     ['/my/reviews', '받은 거래 리뷰'],
     ['/my/purchases', '구매 내역'],
-    ['/my/sales', '판매 관리'],
+    ['/my/sales', '판매 내역'],
     ['/my/addresses', '주소록 관리'],
     ['/my/payments', '결제 수단 & 정산 계좌'],
     ['/my/notifications', '알림 설정'],

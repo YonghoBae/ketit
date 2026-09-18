@@ -84,11 +84,11 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
     <main className="grid min-h-dvh place-items-center bg-page px-5 py-8">
       <section className="w-full max-w-[440px] rounded-lg border border-line bg-surface p-6 shadow-md sm:p-9" aria-labelledby="auth-title">
         <Brand size="small" />
-        <p className="mt-7 text-xs font-extrabold text-brand-green">안전한 티켓 거래의 시작</p>
+        <p className="mt-7 text-xs font-extrabold text-green-deep">안전한 티켓 거래의 시작</p>
         <h1 id="auth-title" className="mt-2 text-[28px] font-black tracking-[-0.04em] text-ink">{isLogin ? '다시 만나서 반가워요' : 'KETIT 계정 만들기'}</h1>
         <p className="mt-3 text-sm leading-6 text-ink-secondary">에스크로 안전결제와 자동구매를 한 계정에서 이용하세요.</p>
         {USE_MOCK_API && (
-          <p className="mt-5 rounded-md border border-green-line bg-green-soft px-4 py-3 text-xs leading-5 text-brand-green">
+          <p className="mt-5 rounded-md border border-green-line bg-green-soft px-4 py-3 text-xs leading-5 text-green-deep">
             현재 화면은 API 연동 미리보기입니다. 실제 가입과 로그인 확인에는 인증 서버 연결이 필요합니다.
           </p>
         )}
@@ -97,7 +97,7 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
             <PhoneVerificationPanel key={panelKey} purpose="SIGNUP" onVerified={(verificationId, code) => setTicket({ id: verificationId, code })} onInvalidated={() => setTicket(null)} />
           </div>
         )}
-        {state?.notice && <p className="mt-5 rounded-md border border-green-line bg-green-soft px-4 py-3 text-sm leading-5 text-brand-green" role="status">{state.notice}</p>}
+        {state?.notice && <p className="mt-5 rounded-md border border-green-line bg-green-soft px-4 py-3 text-sm leading-5 text-green-deep" role="status">{state.notice}</p>}
         <form className="mt-7 grid gap-5" onSubmit={submit} noValidate>
           {!isLogin && <TextField label="닉네임" value={nickname} onChange={(event) => setNickname(event.target.value)} minLength={1} maxLength={30} required autoComplete="nickname" error={fieldErrors.nickname} />}
           <TextField label="이메일" type="email" value={email} onChange={(event) => setEmail(event.target.value)} maxLength={120} required autoComplete="email" error={fieldErrors.email} />
@@ -107,8 +107,8 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
           <Button type="submit" busy={submitting} disabled={!isLogin && ticket === null} className="w-full">{submitting ? '처리 중…' : (isLogin ? '로그인' : '가입하고 로그인')}</Button>
           {!isLogin && ticket === null && <p className="text-xs text-ink-secondary">휴대전화 인증을 먼저 완료해주세요.</p>}
         </form>
-        <p className="mt-6 text-center text-sm text-ink-secondary">{isLogin ? '처음 오셨나요?' : '이미 계정이 있나요?'} <Link className="inline-flex min-h-11 items-center font-extrabold text-brand-green" to={isLogin ? '/signup' : '/login'} state={{ from: destination }}>{isLogin ? '회원가입' : '로그인'}</Link></p>
-        {isLogin && <p className="mt-1 text-center text-sm text-ink-secondary"><Link className="inline-flex min-h-11 items-center font-extrabold text-brand-green" to="/password-reset">비밀번호를 잊으셨나요?</Link></p>}
+        <p className="mt-6 text-center text-sm text-ink-secondary">{isLogin ? '처음 오셨나요?' : '이미 계정이 있나요?'} <Link className="inline-flex min-h-11 items-center font-extrabold text-green-deep" to={isLogin ? '/signup' : '/login'} state={{ from: destination }}>{isLogin ? '회원가입' : '로그인'}</Link></p>
+        {isLogin && <p className="mt-1 text-center text-sm text-ink-secondary"><Link className="inline-flex min-h-11 items-center font-extrabold text-green-deep" to="/password-reset">비밀번호를 잊으셨나요?</Link></p>}
       </section>
     </main>
   )

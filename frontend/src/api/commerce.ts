@@ -75,58 +75,6 @@ export type Order = {
   disputeStatus?: 'OPEN' | 'RESOLVED' | null
 }
 
-export type OrderListingSummary = {
-  id: number
-  performanceId: number
-  performanceTitle: string
-  posterUrl?: string | null
-  venueName?: string
-  sessionId: number
-  sessionStartsAt: string
-  seatType: 'RESERVED' | 'STANDING'
-  seatGrade: string
-  status?: string
-}
-
-export type BuyerOrderItem = {
-  id: number
-  status: OrderStatus
-  version: number
-  sellerId: number
-  listing: OrderListingSummary
-  unitPrice: number
-  quantity: number
-  shippingFee: number
-  totalAmount: number
-  deliveryMethod: string
-  agentId: number | null
-  paymentState: string
-  refundState: string | null
-  disputeStatus: 'OPEN' | 'RESOLVED' | null
-  autoConfirmAt: string
-  disputableUntil: string
-  allowedActions: ('CONFIRM' | 'OPEN_DISPUTE')[]
-  createdAt: string
-}
-
-export type SellerOrderItem = {
-  id: number
-  status: OrderStatus
-  version: number
-  buyerId: number
-  listing: OrderListingSummary
-  unitPrice: number
-  quantity: number
-  shippingFee: number
-  totalAmount: number
-  deliveryMethod: string
-  settlementState: string | null
-  disputeStatus: 'OPEN' | 'RESOLVED' | null
-  autoConfirmAt: string
-  allowedActions: ('MARK_TICKET_SENT' | 'CANCEL')[]
-  createdAt: string
-}
-
 export type DisputeReason = 'TICKET_NOT_DELIVERED' | 'TICKET_INFO_MISMATCH' | 'FALSE_ADJACENCY' | 'UNUSABLE_OR_DUPLICATE_TICKET' | 'FALSE_FACE_VALUE' | 'OTHER'
 export type DisputeEvidence = { id: number; originalName: string; mimeType: 'image/jpeg' | 'image/png' | 'video/mp4'; size: number; downloadUrl?: string }
 export type Dispute = {
@@ -265,8 +213,8 @@ export const tradeApi = {
   purchaseOffer: (token: string, offerId: number, body: OfferCheckoutPayment, idempotencyKey = createIdempotencyKey()) => apiRequest<PurchaseResult & { priceOfferId?: number }>(`/api/price-offers/${offerId}/purchase`, { method: 'POST', token, body, idempotencyKey }),
   payment: (token: string, paymentId: number) => apiRequest<PaymentStatus>(`/api/payments/${paymentId}`, { token }),
   order: (token: string, id: number) => apiRequest<Order>(`/api/orders/${id}`, { token }),
-  orders: (token: string, filters: { status?: string; cursor?: string; limit?: number } = {}) => apiRequest<Page<BuyerOrderItem>>(`/api/orders${toQuery(filters)}`, { token }),
-  sellerOrders: (token: string, filters: { status?: string; cursor?: string; limit?: number } = {}) => apiRequest<Page<SellerOrderItem>>(`/api/seller/orders${toQuery(filters)}`, { token }),
+  orders: (token: string, cursor?: string) => apiRequest<Page<Order>>(`/api/orders${toQuery({ cursor })}`, { token }),
+  sellerOrders: (token: string, cursor?: string) => apiRequest<Page<Order>>(`/api/seller/orders${toQuery({ cursor })}`, { token }),
   markTicketSent: (token: string, id: number, version: number) => apiRequest<Order>(`/api/orders/${id}/ticket-sent`, { method: 'POST', token, body: { version } }),
   confirmOrder: (token: string, id: number, version: number) => apiRequest<Order>(`/api/orders/${id}/confirm`, { method: 'POST', token, body: { version } }),
   cancelOrder: (token: string, id: number, version: number) => apiRequest<Order>(`/api/orders/${id}/cancel`, { method: 'POST', token, body: { version } }),

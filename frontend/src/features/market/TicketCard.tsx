@@ -52,7 +52,7 @@ export default function TicketCard({ ticket }: { ticket: Ticket }) {
         <div className="mt-auto">
           <p className="text-lg font-bold text-ink">{won(ticket.price)}</p>
           <p className="text-xs text-ink-secondary">
-            정가 {won(ticket.listPrice)} <span className="text-brand-green">-{discountPct(ticket.listPrice, ticket.price)}%</span>
+            정가 {won(ticket.listPrice)} <span className="text-green-deep">-{discountPct(ticket.listPrice, ticket.price)}%</span>
           </p>
           <p className="mt-1 hidden text-xs text-ink-secondary md:block">{ticket.delivery}</p>
         </div>

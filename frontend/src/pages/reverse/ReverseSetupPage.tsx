@@ -49,7 +49,7 @@ export default function ReverseSetupPage() {
         <h1 className="sr-only">자동구매 설정</h1>
         <p className="rounded-md bg-surface p-4 text-sm text-ink-secondary">
           감시할 자동인하 매물이 없어요.{' '}
-          <Link to="/" className="font-bold text-brand-green underline">
+          <Link to="/" className="font-bold text-green-deep underline">
             홈으로 돌아가기
           </Link>
         </p>
@@ -178,7 +178,7 @@ export default function ReverseSetupPage() {
         <ul className="flex flex-col gap-2">
           {targetScopeNotes.map((note) => (
             <li key={note} className="flex items-start gap-2 text-xs text-ink">
-              <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-brand-green" />
+              <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-green-deep" />
               {note}
             </li>
           ))}
@@ -193,7 +193,7 @@ export default function ReverseSetupPage() {
         />
         <SummaryLine
           label="플랫폼 수수료"
-          value={<span className="text-brand-green">0원 (무료)</span>}
+          value={<span className="text-green-deep">0원 (무료)</span>}
         />
         <SummaryLine label="결제수단" value={paymentMethodLabel} />
         <SummaryLine label="최대 총 결제금액" value={won(previewTotal)} total />

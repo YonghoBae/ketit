@@ -113,7 +113,7 @@ function OffersContent({ checkout }: { checkout: boolean }) {
     if (!message) void mutate(() => offerWorkspace.create(token, listing.listingId, Number(amount)), '가격을 제안했습니다. 판매자의 응답을 기다려주세요.')
   }
   return <div className="grid gap-5">
-    <div className="flex flex-wrap items-center justify-end gap-3"><h1 className="sr-only">{checkout ? '제안가 결제' : '가격제안'}</h1><Link to="/my/offers" className="text-sm font-bold text-brand-green">내 제안 전체 보기</Link></div>
+    <div className="flex flex-wrap items-center justify-end gap-3"><h1 className="sr-only">{checkout ? '제안가 결제' : '가격제안'}</h1><Link to="/my/offers" className="text-sm font-bold text-green-deep">내 제안 전체 보기</Link></div>
     {USE_MOCK_API && <div className="text-sm">{!listingId && <Link className="mt-2 inline-block font-bold underline" to="/tickets/7101/offers">예시 매물에 가격 제안하기</Link>}</div>}
     {!checkout && <div className="flex flex-wrap gap-2" aria-label="제안 조회 관점">{(['BUYER', 'SELLER'] as const).map((value) => <Button key={value} variant={role === value ? 'primary' : 'secondary'} disabled={busy} aria-pressed={role === value} onClick={() => setParams({ role: value })}>{value === 'BUYER' ? '내가 보낸 제안' : '내가 받은 제안'}</Button>)}</div>}
     {USE_MOCK_API && !checkout && <p className="text-xs text-ink-secondary">미리보기에서는 위 버튼으로 예시 구매자와 판매자를 전환할 수 있습니다.</p>}
@@ -141,7 +141,7 @@ function OffersContent({ checkout }: { checkout: boolean }) {
       const item = visible!.listings[offer.listingId]
       const seconds = Math.max(0, Math.ceil((Date.parse(offer.expiresAt ?? '') - now) / 1000))
       return <li key={offer.priceOfferId} className="grid gap-3 rounded-lg border border-line bg-surface p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-base font-bold">매물 #{offer.listingId} · 제안 #{offer.priceOfferId}</h2><span className="rounded-sm bg-green-soft px-2 py-1 text-xs font-bold text-brand-green">{offerLabels[offer.status]}</span></div>
+        <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-base font-bold">매물 #{offer.listingId} · 제안 #{offer.priceOfferId}</h2><span className="rounded-sm bg-green-soft px-2 py-1 text-xs font-bold text-green-deep">{offerLabels[offer.status]}</span></div>
         {role === 'SELLER' && <p className="text-sm">{offer.buyerNickname} · {offer.buyerReviewScore === null ? '거래 후기 없음' : `거래 평점 ${offer.buyerReviewScore}`}</p>}
         <p className="text-lg font-bold">{won(offer.offeredPrice)} <span className="text-xs font-normal text-ink-secondary">/ 1매{item && ` · ${item.quantity}매 합계 ${won(offer.offeredPrice * item.quantity)}`}</span></p>
         {!item && <p className="text-sm text-ink-secondary">매물 상세를 확인할 수 없어 추가 작업을 진행할 수 없습니다.</p>}

@@ -15,7 +15,7 @@ export default function SummaryLine({
       }`}
     >
       <span className="text-ink-secondary">{label}</span>
-      <b className={`text-right font-bold ${total ? 'text-brand-green' : 'text-ink'}`}>
+      <b className={`text-right font-bold ${total ? 'text-green-deep' : 'text-ink'}`}>
         {value}
       </b>
     </div>

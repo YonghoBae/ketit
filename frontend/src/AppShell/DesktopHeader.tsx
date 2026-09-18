@@ -38,7 +38,7 @@ export default function DesktopHeader() {
                 key={link.to}
                 to={link.to}
                 aria-current={active ? 'page' : undefined}
-                className={`text-sm font-semibold ${active ? 'text-brand-green' : 'text-ink-secondary'}`}
+                className={`text-sm font-semibold ${active ? 'text-green-deep' : 'text-ink-secondary'}`}
               >
                 {link.label}
               </Link>
@@ -65,7 +65,7 @@ export default function DesktopHeader() {
               to="/my"
               aria-current={isNavActive('/my', pathname) ? 'page' : undefined}
               className={`flex min-h-11 items-center gap-1.5 rounded-pill px-3 py-2 text-xs font-semibold ${
-                isNavActive('/my', pathname) ? 'text-brand-green' : 'text-ink-secondary'
+                isNavActive('/my', pathname) ? 'text-green-deep' : 'text-ink-secondary'
               }`}
             >
               <UserIcon className="size-4" />

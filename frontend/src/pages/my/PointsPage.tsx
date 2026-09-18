@@ -43,7 +43,7 @@ function PointHistory({ token }: { token: string | null }) {
         {!data.page.items.length && <EmptyNote>포인트 내역이 없습니다.</EmptyNote>}
         <ol className="grid gap-3">{data.page.items.map(item => <li key={item.id} className={`${cardClass} flex flex-wrap items-center justify-between gap-3`}>
           <div className="min-w-0"><h3 className="text-sm font-bold">{reasons[item.reason] ?? '포인트 변동'}</h3><time className="text-xs text-ink-secondary" dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })}</time></div>
-          <p className={`whitespace-nowrap text-lg font-bold tabular-nums ${item.amount > 0 ? 'text-brand-green' : 'text-ink'}`}>{item.amount > 0 ? '+' : ''}{item.amount.toLocaleString('ko-KR')} P</p>
+          <p className={`whitespace-nowrap text-lg font-bold tabular-nums ${item.amount > 0 ? 'text-green-deep' : 'text-ink'}`}>{item.amount > 0 ? '+' : ''}{item.amount.toLocaleString('ko-KR')} P</p>
         </li>)}</ol>
       </section>
     </>}

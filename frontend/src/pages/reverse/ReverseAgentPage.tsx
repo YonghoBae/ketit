@@ -32,7 +32,7 @@ export default function ReverseAgentPage() {
       {!reservation || !listing || !ticket ? (
         <p className="rounded-md bg-surface p-4 text-sm text-ink-secondary">
           자동구매를 찾을 수 없어요.{' '}
-          <Link to="/agents" className="font-bold text-brand-green underline">
+          <Link to="/agents" className="font-bold text-green-deep underline">
             자동구매 목록으로 가기
           </Link>
         </p>
@@ -80,7 +80,7 @@ export default function ReverseAgentPage() {
                       className="mt-0.5 size-4 shrink-0 rounded-full border-2 border-orange"
                     />
                   ) : (
-                    <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-brand-green" />
+                    <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-green-deep" />
                   )}
                   {item}
                 </li>

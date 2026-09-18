@@ -103,7 +103,7 @@ export default function AgentMatchPage() {
             {checks.map(([label, value]) => (
               <div key={label} className="flex items-baseline justify-between gap-4">
                 <dt className="flex items-center gap-1.5 text-sm text-ink-secondary">
-                  <CheckCircleIcon className="size-4 shrink-0 text-brand-green" />
+                  <CheckCircleIcon className="size-4 shrink-0 text-green-deep" />
                   {label}
                 </dt>
                 <dd className="text-right text-sm font-semibold text-ink">{value}</dd>
