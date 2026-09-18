@@ -1,5 +1,5 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { performanceTitle } from '../features/market/performanceTitle'
-import { useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useListingSearch } from '../api/useListingSearch'
 import { USE_REAL_API } from '../config/runtime'
@@ -85,7 +85,7 @@ function summarizePerformances(items: LastcallItem[]): CalendarSummary[] {
   return [...summaries.values()].sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime())
 }
 
-export default function LastcallPage() {
+export default function LastcallPage({ embedded = false }: { embedded?: boolean }) {
   const now = new Date()
   const todayKey = dateKey(now)
   const [params, setParams] = useSearchParams()
@@ -125,9 +125,6 @@ export default function LastcallPage() {
       return [{ id: ticket.id, startsAt, title: ticket.title, venue: ticket.venue, seat: `${ticket.seatGrade} ${ticket.seatDetail}`, quantity: Number(ticket.quantityLabel.match(/\d+/)?.[0] ?? 1), price: ticket.price, poster: ticket.poster, to: `/tickets/${ticket.id}` }]
     })
   }, [api.clearedSelections, api.items, month, tickets, year])
-  // '공연일로 찾는' 화면이라 목록도 공연일 순이어야 한다. 목업·API 모두 들어온 순서가 날짜순이 아니었다.
-  const sortedItems = useMemo(() => [...items].sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime()), [items])
-
   const byDate = useMemo(() => {
     const grouped = new Map<string, LastcallItem[]>()
     items.forEach((item) => grouped.set(dateKey(item.startsAt), [...(grouped.get(dateKey(item.startsAt)) ?? []), item]))
@@ -139,14 +136,36 @@ export default function LastcallPage() {
   const calendarCells = Array.from({ length: Math.ceil((firstDay + dayCount) / 7) * 7 }, (_, index) => index - firstDay + 1)
   const selectedItems = byDate.get(selectedDate) ?? []
   const selectedSummaries = summarizePerformances(selectedItems)
+  const [expanded, setExpanded] = useState(false)
+  const sectionRef = useRef<HTMLElement>(null)
+  const orderedItems = useMemo(() => [...items].sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime()), [items])
+  const visibleItems = embedded && !expanded ? orderedItems.slice(0, 2) : orderedItems
+  const groupedList = useMemo(() => {
+    const groups = new Map<string, LastcallItem[]>()
+    visibleItems.forEach((item) => {
+      const key = dateKey(item.startsAt)
+      groups.set(key, [...(groups.get(key) ?? []), item])
+    })
+    return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b))
+  }, [visibleItems])
+
+  useEffect(() => {
+    if (!embedded || params.get('lastcall') !== '1') return
+    const timer = window.setTimeout(() => {
+      sectionRef.current?.scrollIntoView({ block: 'start' })
+      sectionRef.current?.focus({ preventScroll: true })
+    })
+    return () => window.clearTimeout(timer)
+  }, [embedded, params])
 
   const changeMonth = (offset: number) => {
     const next = new Date(year, month + offset, 1)
+    setExpanded(false)
     setSelectedDate(`${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-01`)
   }
 
-  return <section className="grid gap-5" aria-labelledby="lastcall-title">
-    <div><h1 id="lastcall-title" className="text-2xl font-extrabold text-ink">공연일로 찾는 라스트콜</h1><p className="mt-2 text-sm text-ink-secondary">공연 날짜를 선택하고 남아 있는 티켓을 확인하세요.</p></div>
+  return <section ref={sectionRef} id="lastcall" tabIndex={-1} className="grid scroll-mt-24 gap-5 outline-none" aria-labelledby="lastcall-title">
+    <div className="flex items-end justify-between gap-3"><div>{embedded ? <h2 id="lastcall-title" className="text-xl font-extrabold text-ink">라스트콜</h2> : <h1 id="lastcall-title" className="text-2xl font-extrabold text-ink">공연일로 찾는 라스트콜</h1>}<p className="mt-2 text-sm text-ink-secondary">가까워진 공연을 마감 임박 순으로 확인하세요.</p></div>{embedded && <Link to="/?lastcall=1&view=list#lastcall" className="shrink-0 text-sm font-bold text-green-deep">전체 보기</Link>}</div>
 
     <div className="flex flex-col gap-3 rounded-md bg-surface p-3 sm:flex-row sm:items-center sm:justify-between">
       <div className="grid grid-cols-2 rounded-pill border border-line bg-surface p-1" role="group" aria-label="보기 방식">
@@ -160,7 +179,7 @@ export default function LastcallPage() {
     </div>
 
     {USE_REAL_API && api.loading ? <LoadingState message="라스트콜 티켓을 불러오는 중이에요." /> : USE_REAL_API && api.error ? <ErrorState error={api.error} title="라스트콜 티켓을 불러오지 못했어요." action={<Button onClick={api.retry}>다시 시도</Button>} /> : view === 'list' ? (
-      sortedItems.length ? <div className="grid gap-3">{sortedItems.map((item) => <LastcallCard key={item.id} item={item} />)}</div> : <EmptyNote hint="다른 달을 확인하거나 티켓 검색을 이용해 보세요." action={{ label: '티켓 검색', to: '/search' }}>이달에는 라스트콜 티켓이 없어요</EmptyNote>
+      items.length ? <div className="grid gap-4">{groupedList.map(([key, dateItems]) => <section key={key} aria-labelledby={`lastcall-${key}`} className="grid gap-3"><div className="flex items-center gap-3"><h3 id={`lastcall-${key}`} className="shrink-0 text-sm font-extrabold text-ink">{dayLabel.format(dateItems[0].startsAt)}</h3><span className="h-px flex-1 bg-line" /><span className="text-xs font-bold text-orange-deep">{dateItems.length}개 티켓</span></div>{dateItems.map((item) => <LastcallCard key={item.id} item={item} />)}</section>)}{embedded && items.length > 2 && <Button variant="secondary" onClick={() => setExpanded((value) => !value)}>{expanded ? '접기' : `${items.length - 2}개 더 보기`}</Button>}</div> : <EmptyNote hint="다른 달을 확인하거나 티켓 검색을 이용해 보세요." action={{ label: '티켓 검색', to: '/search' }}>이달에는 라스트콜 티켓이 없어요</EmptyNote>
     ) : <div className="grid gap-4">
       <div className="rounded-md border border-line bg-surface p-1 md:p-3">
         <div className="grid grid-cols-7 text-center text-xs font-bold text-ink-secondary">{'일월화수목금토'.split('').map((day) => <span key={day} className="py-2">{day}</span>)}</div>

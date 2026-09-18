@@ -75,6 +75,17 @@ describe('MarketPage', () => {
     expect(screen.queryByText(/증빙 확인/)).not.toBeInTheDocument()
   })
 
+  it('integrates an ordered lastcall preview below the popular chart', async () => {
+    const user = userEvent.setup()
+    renderAt('/')
+    const lastcall = screen.getByRole('region', { name: '라스트콜' })
+    expect(within(lastcall).getAllByRole('link', { name: '티켓 보기' })).toHaveLength(2)
+    expect(within(lastcall).getByRole('heading', { name: '09. 02. (수)' })).toBeInTheDocument()
+    expect(within(lastcall).getByRole('button', { name: '3개 더 보기' })).toBeInTheDocument()
+    await user.click(within(lastcall).getByRole('button', { name: '3개 더 보기' }))
+    expect(within(lastcall).getAllByRole('link', { name: '티켓 보기' })).toHaveLength(5)
+  })
+
   it('keeps ticket search in the global header and removes the market search field', async () => {
     renderAt('/')
     expect(within(screen.getByRole('main')).queryByRole('searchbox')).not.toBeInTheDocument()

@@ -18,6 +18,7 @@ import { loadHomeDutch } from '../api/homeDutch'
 import { periodLabel } from '../features/market/period'
 import WishHeart from '../features/market/WishHeart'
 import { useWishedIds } from '../features/market/wish'
+import LastcallPage from './LastcallPage'
 
 /**
  * 마켓 목록의 단위는 매물이 아니라 공연이다(PERF-BROWSE-001).
@@ -86,6 +87,7 @@ export default function MarketPage() {
       {/* 목업은 하드코딩 순위를 쓰고, 실제 API는 조회 기록으로 순위를 만든다(`PERF-VIEW-002`). */}
       {!USE_REAL_API && !category && <PopularChart tickets={tickets} />}
       {USE_REAL_API && !category && <ApiPopularChart />}
+      {!category && <LastcallPage embedded />}
       <section aria-labelledby="listings-heading" className="flex flex-col gap-3">
         <h2 id="listings-heading" className="text-base font-extrabold text-ink">
           지금 거래 가능한 공연
