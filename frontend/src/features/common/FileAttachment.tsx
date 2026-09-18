@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import Button from './Button'
-import { validateAttachments, type AttachmentRule } from './attachmentPolicy'
+import { validateAttachmentBytes, validateAttachments, type AttachmentRule } from './attachmentPolicy'
+import { CameraIcon } from '../../AppShell/icons'
 
 type Props = {
   label: string
@@ -33,15 +34,25 @@ export default function FileAttachment({ label, value, onChange, rules, hint, di
   const id = useId()
   const input = useRef<HTMLInputElement>(null)
   const [rejection, setRejection] = useState('')
+  const [over, setOver] = useState(false)
   const locked = disabled || busy
   const feedback = [rejection, error].filter(Boolean).join(' ')
-  const add = (selected: FileList | null) => {
+  const add = (selected: FileList | File[] | null) => {
     if (locked || !selected?.length) return
-    const next = [...value, ...Array.from(selected)]
+    const added = Array.from(selected)
+    const next = [...value, ...added]
+    // 이름·크기 검사 → 통과하면 앞머리 바이트로 실제 형식 검사. 한 파일이라도 걸리면 이번 선택 전체를 거부한다.
     const problems = validateAttachments(next, rules)
-    setRejection(problems.join(' '))
-    // Reject the entire new selection so a batch is never silently partially submitted.
-    if (!problems.length) onChange(next)
+    if (problems.length) { setRejection(problems.join(' ')); return }
+    const accept = () => { setRejection(''); onChange(next) }
+    // 앞머리를 읽을 만큼 큰 파일이 있을 때만 비동기로 간다 — 작은 파일은 서버 판정에 맡기고 바로 반영한다.
+    if (!added.some((file) => file.size >= 12)) { accept(); return }
+    void validateAttachmentBytes(added, rules).then((byteProblems) => { if (byteProblems.length) setRejection(byteProblems.join(' ')); else accept() })
+  }
+  const dropHandlers = compact || locked ? {} : {
+    onDragOver: (event: React.DragEvent) => { event.preventDefault(); setOver(true) },
+    onDragLeave: () => setOver(false),
+    onDrop: (event: React.DragEvent) => { event.preventDefault(); setOver(false); void add(event.dataTransfer.files) },
   }
   return (
     <fieldset className={compact ? 'contents' : 'min-w-0 space-y-3'} aria-busy={busy || undefined}>
@@ -54,12 +65,14 @@ export default function FileAttachment({ label, value, onChange, rules, hint, di
         aria-label={`${label} 선택`} aria-describedby={`${id}-hint${feedback ? ` ${id}-error` : ''}`}
         aria-invalid={!!feedback} accept={rules.flatMap((rule) => [...rule.mimeTypes]).join(',')}
         multiple={rules.reduce((sum, rule) => sum + rule.maxCount, 0) > 1}
-        onChange={(event) => { add(event.target.files); event.target.value = '' }} />
-      <Button id={`${id}-select`} variant="secondary" disabled={locked} onClick={() => input.current?.click()}
-        className={compact ? 'col-start-1 row-start-1 self-end px-3' : ''} aria-label={compact ? '사진 첨부' : undefined}
-        aria-describedby={`${id}-hint${feedback ? ` ${id}-error` : ''}`}>
-        {compact ? '+' : '파일 선택'}
-      </Button>
+        onChange={(event) => { void add(event.target.files); event.target.value = '' }} />
+      {compact
+        ? <Button id={`${id}-select`} variant="secondary" disabled={locked} onClick={() => input.current?.click()} className="col-start-1 row-start-1 self-end px-3" aria-label="사진 첨부" aria-describedby={`${id}-hint${feedback ? ` ${id}-error` : ''}`}>+</Button>
+        : <div {...dropHandlers} data-testid="dropzone" className={`grid place-items-center gap-2 rounded-md border-2 border-dashed p-5 text-center transition-colors ${over ? 'border-green-deep bg-green-soft' : 'border-line bg-soft'} ${locked ? 'opacity-60' : ''}`}>
+            <CameraIcon className="size-7 text-ink-secondary" />
+            <p className="text-sm text-ink">{over ? '여기에 놓으세요' : '파일을 여기에 끌어다 놓거나'}</p>
+            <Button id={`${id}-select`} variant="secondary" disabled={locked} onClick={() => input.current?.click()} aria-describedby={`${id}-hint${feedback ? ` ${id}-error` : ''}`}>파일 선택</Button>
+          </div>}
       <p role="status" className={`${compact ? 'col-span-3' : ''} text-xs text-ink-secondary`}>{busy ? '업로드 중입니다.' : `선택한 파일 ${value.length}개`}</p>
       {value.length > 0 && <ul className={`${compact ? 'col-span-3' : ''} space-y-2`} aria-label="선택한 파일">
         {value.map((file, index) => <li key={`${file.name}-${file.lastModified}-${index}`} className="flex min-w-0 items-center gap-3 rounded-md border border-line bg-surface p-3">

@@ -40,10 +40,9 @@ export default function SearchField({
   }
 
   return (
-    <form role="search" onSubmit={(event) => {
-      event.preventDefault()
-      if (!composing.current) commit(draft)
-    }}>
+    // <form>이 아니다. 판매 등록처럼 폼 안에 들어가면 form 안의 form이 되어 Enter가 바깥 폼을
+    // 기본 제출시켰다(/sell? 로 통째 리로드, 2026-09-18). Enter는 아래 onKeyDown이 직접 처리한다.
+    <div role="search">
     <label className="flex items-center gap-2 rounded-md border border-line bg-surface px-3 focus-within:outline focus-within:outline-2 focus-within:outline-brand-green-strong focus-within:outline-offset-2">
       <SearchIcon className="size-5 shrink-0 text-ink-secondary" />
       <span className="sr-only">{label}</span>
@@ -57,9 +56,9 @@ export default function SearchField({
           commit(event.currentTarget.value)
         }}
         onKeyDown={(event) => {
-          if (event.key === 'Enter' && (composing.current || event.nativeEvent.isComposing)) {
-            event.preventDefault()
-          }
+          if (event.key !== 'Enter') return
+          event.preventDefault()
+          if (!composing.current && !event.nativeEvent.isComposing) commit(draft)
         }}
         placeholder={placeholder}
         aria-label={label}
@@ -88,6 +87,6 @@ export default function SearchField({
         </button>
       )}
     </label>
-    </form>
+    </div>
   )
 }

@@ -2,7 +2,8 @@ import { StrictMode, useState } from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import FileAttachment from './FileAttachment'
-import { attachmentPolicies, validateAttachments } from './attachmentPolicy'
+import { attachmentPolicies, sniffMime, validateAttachments } from './attachmentPolicy'
+import { waitFor } from '@testing-library/react'
 
 const file = (name = 'ticket.png', type = 'image/png', size = 1) => new File([new Uint8Array(size)], name, { type })
 const select = (files: File[]) => fireEvent.change(screen.getByLabelText('첨부 선택'), { target: { files } })
@@ -77,5 +78,27 @@ describe('FileAttachment', () => {
     const created = vi.mocked(URL.createObjectURL).mock.results.map((result) => result.value)
     const revoked = vi.mocked(URL.revokeObjectURL).mock.calls.map(([url]) => url)
     expect(revoked.sort()).toEqual(created.sort())
+  })
+
+  it('accepts files dropped on the dropzone', async () => {
+    render(<Harness />)
+    const zone = screen.getByTestId('dropzone')
+    fireEvent.dragOver(zone)
+    expect(zone).toHaveTextContent('여기에 놓으세요')
+    fireEvent.drop(zone, { dataTransfer: { files: [file('drop.png')] } })
+    expect(await screen.findByText('선택한 파일 1개')).toBeInTheDocument()
+  })
+  it('rejects a file whose bytes disagree with its extension and reads real headers', async () => {
+    const png = new Uint8Array(16); png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    const jpg = new Uint8Array(16); jpg.set([0xff, 0xd8, 0xff, 0xe0])
+    expect(await sniffMime(new File([png], 'a.png', { type: 'image/png' }))).toBe('image/png')
+    expect(await sniffMime(new File([jpg], 'a.jpg', { type: 'image/jpeg' }))).toBe('image/jpeg')
+    expect(await sniffMime(new File([new Uint8Array(3)], 'tiny.png', { type: 'image/png' }))).toBeNull()
+    render(<Harness />)
+    select([new File([jpg], 'fake.png', { type: 'image/png' })])
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('확장자와 실제 파일 형식이 달라요'))
+    expect(screen.getByText('선택한 파일 0개')).toBeInTheDocument()
+    select([new File([new Uint8Array(16).fill(0x41)], 'text.png', { type: 'image/png' })])
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('허용된 형식'))
   })
 })

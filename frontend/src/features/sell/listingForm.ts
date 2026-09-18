@@ -40,17 +40,19 @@ export function validateListing(draft: ListingDraft, performance: PerformanceSum
     else if (draft.session.slice(0, 10) < performance.startsOn || draft.session.slice(0, 10) > performance.endsOn) errors.session = '공연 기간 안의 회차를 입력해주세요.'
   }
   if (!positive(draft.quantity)) errors.quantity = '매수는 1 이상의 정수로 입력해주세요.'
+  else if (Number(draft.quantity) > 20) errors.quantity = '한 매물에는 20매까지 등록할 수 있어요.'
   const numbers = draft.numbers.split(',').map((part) => part.trim())
-  if (numbers.length !== Number(draft.quantity) || numbers.some((part) => !positive(part))) errors.numbers = '매수만큼의 양의 정수를 쉼표로 구분해주세요.'
+  if (numbers.length !== Number(draft.quantity) || numbers.some((part) => !positive(part))) errors.numbers = '번호 칸을 모두 채워주세요. 각 칸은 양의 정수예요.'
   else if (draft.seatType === 'RESERVED' && new Set(numbers.map(Number)).size !== numbers.length) errors.numbers = '좌석 번호가 중복되었습니다.'
   if (draft.seatType === 'RESERVED') {
     if (!integer(draft.floor)) errors.floor = '층은 정수로 입력해주세요.'
+    else if (Number(draft.floor) < -10 || Number(draft.floor) > 99) errors.floor = '층은 -10~99 사이로 입력해주세요.'
     if (!draft.rowNo.trim()) errors.rowNo = '열을 입력해주세요.'
   }
   if (!draft.seatGrade.trim() || (!grades.faceValueInputRequired && !grades.grades.some((grade) => grade.name === draft.seatGrade))) errors.seatGrade = '좌석 등급을 선택하거나 입력해주세요.'
   if (!draft.delivery.length) errors.delivery = '전달 방법을 1개 이상 선택해주세요.'
   const faceValue = grades.faceValueInputRequired ? Number(draft.faceValue) : grades.grades.find((grade) => grade.name === draft.seatGrade)?.faceValue ?? 0
-  if (grades.faceValueInputRequired && !positive(draft.faceValue)) errors.faceValue = '정가는 1원 이상의 정수로 입력해주세요.'
+  if (grades.faceValueInputRequired && (!positive(draft.faceValue) || Number(draft.faceValue) > 100_000_000)) errors.faceValue = '정가는 1원 이상 1억 원 이하의 정수로 입력해주세요.'
   if (draft.type === 'NORMAL') {
     if (!priceUnit(draft.price)) errors.price = '판매가는 1,000원 이상의 1,000원 단위로 입력해주세요.'
     else if (Number(draft.price) > faceValue) errors.price = '판매가는 정가를 넘을 수 없습니다.'
