@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { won } from '../../data/mockData'
 import Button from '../common/Button'
 import { ErrorState, LoadingState } from '../common/AsyncState'
-import { countdown, presentation, type DutchItem, type DutchLoader } from './model'
+import { presentation, type DutchItem, type DutchLoader } from './model'
 import PosterImage from '../common/PosterImage'
 
 export default function HomeDutchSection({ load, preview = false, detailPath = (id) => `/tickets/${id}` }: {
@@ -91,10 +91,6 @@ export default function HomeDutchSection({ load, preview = false, detailPath = (
             <p className="mt-1 break-words text-sm text-ink-secondary [overflow-wrap:anywhere]">{[item.seatGrade, item.floor ? `${item.floor}층` : '', item.zone, item.rowNo ? `${item.rowNo}열` : ''].filter(Boolean).join(' · ')} · {item.quantity}매</p>
             <p className="mt-5 break-words text-2xl font-extrabold tabular-nums">{won(item.currentUnitPrice)}<span className="ml-1 text-xs font-normal text-ink-secondary">1매</span></p>
             <p className="mt-1 text-xs text-ink-secondary"><span className="line-through">정가 {won(item.faceValue)}</span> · <strong className="text-brand-green">{item.discountRate}% 할인</strong></p>
-            <div className="mt-4 border-t border-line pt-3 text-sm">
-              {state.remaining !== null && item.dutch.nextUnitPrice != null && <p>다음 <strong>{won(item.dutch.nextUnitPrice)}</strong>{state.remaining > 0 ? <span className="text-brand-green"> · <span className="font-bold tabular-nums">{countdown(state.remaining)}</span> 뒤</span> : <span className="text-ink-secondary"> · 확인 중</span>}</p>}
-              <p className="mt-1 text-xs text-muted">최저가 {won(item.dutch.floorPrice)}</p>
-            </div>
             </div>
           </Link>
         })}
