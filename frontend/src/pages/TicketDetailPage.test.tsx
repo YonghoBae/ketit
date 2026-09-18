@@ -185,12 +185,12 @@ describe('TicketDetailPage', () => {
     ).toBeInTheDocument()
   })
 
-  it('routes the action bar 관심 and 채팅 controls to their stub screens', () => {
+  it('routes the action bar 관심 and 가격제안 controls to their screens', () => {
     renderAt('/tickets/jekyll')
     expect(screen.getByRole('link', { name: '관심 티켓에 담기' })).toHaveAttribute('href', '/my')
-    expect(screen.getByRole('link', { name: '1:1 채팅 · 가격제안' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '가격제안' })).toHaveAttribute(
       'href',
-      '/chat',
+      '/tickets/jekyll/offers',
     )
   })
 

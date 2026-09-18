@@ -41,6 +41,12 @@ async function ready() {
   await screen.findByLabelText('메시지')
   await waitFor(() => expect(socket.callbacks.length).toBeGreaterThan(0))
 }
+function scrollUpToHistory() {
+  Object.defineProperty(window, 'scrollY', { configurable: true, value: 120 })
+  fireEvent.scroll(window)
+  Object.defineProperty(window, 'scrollY', { configurable: true, value: 0 })
+  fireEvent.scroll(window)
+}
 describe('order chat', () => {
   it('uses one send button and preserves text after cancelling an image', async () => {
     const { container } = mount(); await ready()
@@ -67,14 +73,16 @@ describe('order chat', () => {
   })
   it('adds older cursor pages without duplication or wrong order', async () => {
     vi.mocked(chatWorkspace.messages).mockResolvedValueOnce({ items: [m(3), m(2)], hasNext: true, nextCursor: 'older' }).mockResolvedValueOnce({ items: [m(2), m(1)], hasNext: false, nextCursor: null })
-    mount(); await ready(); await userEvent.click(screen.getByRole('button', { name: '이전 메시지 불러오기' }))
+    mount(); await ready(); scrollUpToHistory()
+    await waitFor(() => expect(chatWorkspace.messages).toHaveBeenLastCalledWith('mock-token', 7781, { cursor: 'older' }))
     expect(screen.getAllByText('대화 2')).toHaveLength(1)
     expect(screen.getByRole('list', { name: '주문 메시지' }).textContent).toMatch(/대화 1.*대화 2.*대화 3/)
     expect(chatWorkspace.messages).toHaveBeenLastCalledWith('mock-token', 7781, { cursor: 'older' })
   })
   it('preserves messages on cursor failure and retries the same cursor', async () => {
     vi.mocked(chatWorkspace.messages).mockResolvedValueOnce({ items: [m(2)], hasNext: true, nextCursor: 'older' }).mockRejectedValueOnce(new Error('추가 조회 실패')).mockResolvedValueOnce({ items: [m(1)], nextCursor: null, hasNext: false })
-    mount(); await ready(); await userEvent.click(screen.getByRole('button', { name: '이전 메시지 불러오기' }))
+    mount(); await ready(); scrollUpToHistory()
+    await screen.findByRole('alert')
     expect(screen.getByText('대화 2')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: '다시 불러오기' }))
     expect(await screen.findByText('대화 1')).toBeInTheDocument()
@@ -141,7 +149,7 @@ describe('order chat', () => {
     vi.mocked(chatWorkspace.markRead).mockRejectedValueOnce(new Error('읽음 오류'))
     mount(); await ready(); await act(async () => observer([{ isIntersecting: true }] as never, {} as never))
     expect(screen.getByLabelText('메시지')).toBeEnabled()
-    await userEvent.click(screen.getByRole('button', { name: '읽음 다시 처리' }))
+    await userEvent.click(screen.getByRole('button', { name: '재시도' }))
     expect(chatWorkspace.markRead).toHaveBeenCalledTimes(2)
   })
   it('advances read position when a newer visible message arrives during a pending read', async () => {
@@ -157,7 +165,7 @@ describe('order chat', () => {
   it('allows explicit transport retry after retry exhaustion', async () => {
     mount(); await ready()
     act(() => socket.callbacks[0].state('failed'))
-    await userEvent.click(screen.getByRole('button', { name: '실시간 다시 연결' }))
+    await userEvent.click(screen.getByRole('button', { name: '다시 시도' }))
     expect(socket.stops[0]).toHaveBeenCalledTimes(1)
     expect(socket.callbacks).toHaveLength(2)
   })
@@ -188,7 +196,7 @@ describe('order chat', () => {
   })
   it('disposes old subscription and ignores late old-room events on navigation', async () => {
     mount(); await ready(); const old = socket.callbacks[0]
-    await userEvent.click(screen.getByRole('button', { name: '방 변경' })); await screen.findByText('거래 상대 · 판매자로 참여')
+    await userEvent.click(screen.getByRole('button', { name: '방 변경' })); await waitFor(() => expect(screen.getByRole('link', { name: '주문 상세' })).toHaveAttribute('href', '/trade/9108'))
     expect(socket.stops[0]).toHaveBeenCalledTimes(1)
     act(() => old.message({ ...m(9), text: '이전 방 메시지' }))
     expect(screen.queryByText('이전 방 메시지')).not.toBeInTheDocument()
