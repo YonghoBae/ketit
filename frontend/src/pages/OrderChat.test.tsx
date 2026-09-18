@@ -69,7 +69,7 @@ describe('order chat', () => {
   })
   it('shows an empty room', async () => {
     vi.mocked(chatWorkspace.messages).mockResolvedValue({ items: [], hasNext: false, nextCursor: null })
-    mount(); await ready(); expect(screen.getByText(/아직 메시지가 없습니다/)).toBeInTheDocument()
+    mount(); await ready(); expect(screen.getByText(/첫 메시지를 보내 티켓 전달 방법을 확인해보세요/)).toBeInTheDocument()
   })
   it('adds older cursor pages without duplication or wrong order', async () => {
     vi.mocked(chatWorkspace.messages).mockResolvedValueOnce({ items: [m(3), m(2)], hasNext: true, nextCursor: 'older' }).mockResolvedValueOnce({ items: [m(2), m(1)], hasNext: false, nextCursor: null })
