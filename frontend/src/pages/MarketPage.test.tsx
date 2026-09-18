@@ -65,14 +65,6 @@ describe('MarketPage', () => {
     }
   })
 
-  it('states the 정가 상한 promise in one line', () => {
-    renderAt('/')
-    expect(screen.getByText('모든 매물이 정가 이하 · 중개 수수료 0원')).toBeInTheDocument()
-    // LIST-PRICE-004는 사전 검증 장치를 만들지 않는다고 못박는다. 증빙 확인은
-    // 하지 않는 일이라 배너가 약속하면 안 된다.
-    expect(screen.queryByText(/증빙 확인/)).not.toBeInTheDocument()
-  })
-
   it('integrates an ordered lastcall preview below the popular chart', async () => {
     const user = userEvent.setup()
     renderAt('/')

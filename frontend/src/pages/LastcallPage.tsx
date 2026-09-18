@@ -149,15 +149,16 @@ export default function LastcallPage({ embedded = false }: { embedded?: boolean 
     })
     return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b))
   }, [visibleItems])
+  const focusRequested = embedded && params.get('lastcall') === '1'
 
   useEffect(() => {
-    if (!embedded || params.get('lastcall') !== '1') return
+    if (!focusRequested) return
     const timer = window.setTimeout(() => {
       sectionRef.current?.scrollIntoView({ block: 'start' })
       sectionRef.current?.focus({ preventScroll: true })
     })
     return () => window.clearTimeout(timer)
-  }, [embedded, params])
+  }, [focusRequested])
 
   const changeMonth = (offset: number) => {
     const next = new Date(year, month + offset, 1)
