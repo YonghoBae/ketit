@@ -181,7 +181,7 @@ pipeline {
                               -w /src \
                               -e GRADLE_USER_HOME=/gradle-home \
                               eclipse-temurin:21-jdk \
-                              ./gradlew --no-daemon cleanTest test
+                              ./gradlew --no-daemon cleanTest test bootJar
                         '''
                     }
                     post {
@@ -203,8 +203,13 @@ pipeline {
                     set -e
                     rm -rf "${STACK_DIR}/backend"
                     mkdir -p "${STACK_DIR}/backend"
+                    # build 전체는 보내지 않지만 bootJar 산출물만은 보낸다. 이미지가 그 jar를
+                    # 그대로 담기 때문이다(backend/Dockerfile). 위에서 backend를 통째로 지우고
+                    # 시작하므로 옛 jar가 남아 섞일 일은 없다.
                     tar -c --exclude=./build --exclude=./.gradle --exclude=./data \
                         --exclude=./.env -C backend . | tar -x -C "${STACK_DIR}/backend"
+                    mkdir -p "${STACK_DIR}/backend/build/libs"
+                    cp backend/build/libs/*.jar "${STACK_DIR}/backend/build/libs/"
 
                     # deploy/${ENV_FILE}은 서버에만 있는 실제 키다. 절대 덮어쓰지 않는다.
                     mkdir -p "${STACK_DIR}/deploy"
