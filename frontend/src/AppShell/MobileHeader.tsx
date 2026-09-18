@@ -1,24 +1,24 @@
 import { NavLink } from 'react-router'
-import { BellIcon, PlusIcon, SearchIcon } from './icons'
+import { BellIcon, CalendarIcon, SearchIcon } from './icons'
 import Brand from './Brand'
 
 const iconButton =
-  'grid size-11 place-items-center rounded-full text-ink active:bg-soft'
+  'grid size-11 shrink-0 place-items-center rounded-full text-ink transition-colors active:bg-soft'
 
 export default function MobileHeader() {
   return (
     <header
       aria-label="모바일 헤더"
-      className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-line-subtle bg-surface/95 px-5 backdrop-blur-md md:hidden"
+      className="sticky top-0 z-20 flex h-14 items-center justify-between gap-1 border-b border-line-subtle bg-surface/95 px-4 backdrop-blur-md md:hidden"
     >
       <Brand />
-      <div className="flex items-center gap-1">
+      <nav aria-label="모바일 빠른 메뉴" className="flex shrink-0 items-center">
         <NavLink
-          to="/sell"
-          className="flex items-center gap-1.5 rounded-pill bg-ink px-3 py-2 text-[11px] font-extrabold text-surface shadow-sm"
+          to="/?lastcall=1&view=calendar#lastcall"
+          aria-label="라스트콜 달력"
+          className={iconButton}
         >
-          <PlusIcon className="size-3 stroke-[2.5]" />
-          판매
+          <CalendarIcon />
         </NavLink>
         <NavLink to="/search" aria-label="검색" className={iconButton}>
           <SearchIcon />
@@ -26,7 +26,10 @@ export default function MobileHeader() {
         <NavLink to="/notifications" aria-label="알림" className={iconButton}>
           <BellIcon />
         </NavLink>
-      </div>
+        <NavLink to="/search/chat" aria-label="AI 챗봇" className={iconButton}>
+          <span aria-hidden="true" className="text-[21px] font-black leading-none">K</span>
+        </NavLink>
+      </nav>
     </header>
   )
 }
