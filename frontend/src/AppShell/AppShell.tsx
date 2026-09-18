@@ -9,6 +9,7 @@ import MobileHeader from './MobileHeader'
 import Footer from './Footer'
 import { BellIcon, MessageIcon } from './icons'
 import { USE_MOCK_API } from '../config/runtime'
+import ScrollRestoration from './ScrollRestoration'
 
 export type Chrome = {
   /** 있으면 모바일 상단이 글로벌 헤더 대신 백바가 된다. */
@@ -271,7 +272,7 @@ export default function AppShell() {
     const title = document.querySelector('main h1')?.textContent ?? '티켓'
     document.title = `${title} · KETIT`
     if (previousPath.current !== pathname) {
-      document.getElementById('main-content')?.focus()
+      document.getElementById('main-content')?.focus({ preventScroll: true })
       previousPath.current = pathname
     }
   }, [pathname])
@@ -280,6 +281,7 @@ export default function AppShell() {
     // 세로 flex로 두고 main을 늘린다. 이게 없으면 내용이 짧은 화면에서 푸터가 본문 바로
     // 아래에 붙어 화면 중간에 뜬다(찜 목록에서 눈에 띄었지만 모든 짧은 화면의 문제였다).
     <div className="flex min-h-dvh flex-col bg-page">
+      <ScrollRestoration />
       <a href="#main-content" className="fixed left-4 top-4 z-50 -translate-y-24 rounded-md bg-ink px-4 py-3 text-white focus:translate-y-0" onClick={() => document.getElementById('main-content')?.focus()}>본문으로 이동</a>
       <DesktopHeader />
       {chrome.backBar ? (

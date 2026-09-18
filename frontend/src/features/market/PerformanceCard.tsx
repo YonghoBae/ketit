@@ -2,6 +2,7 @@ import { performanceTitle } from './performanceTitle'
 import { Link } from 'react-router'
 import { won } from '../../data/mockData'
 import TicketTear from './TicketTear'
+import PosterImage from '../common/PosterImage'
 
 /**
  * 마켓·검색 목록의 한 칸. 단위는 매물이 아니라 공연이다.
@@ -31,20 +32,13 @@ export default function PerformanceCard({ item, to }: { item: PerformanceCardDat
       to={to}
       className="flex gap-3 rounded-md bg-surface p-3 transition-transform hover:-translate-y-0.5 md:flex-col md:p-4"
     >
-      {item.posterUrl ? (
-        <img
+      <PosterImage
           src={item.posterUrl}
           alt=""
           width={320}
           height={440}
           className="-my-3 -ml-3 w-24 shrink-0 self-stretch rounded-l-md object-cover md:m-0 md:aspect-[2/3] md:w-full md:self-auto md:rounded-sm"
-        />
-      ) : (
-        <div
-          aria-hidden="true"
-          className="-my-3 -ml-3 w-24 shrink-0 rounded-l-md bg-soft md:m-0 md:aspect-[2/3] md:w-full md:rounded-sm"
-        />
-      )}
+      />
       <TicketTear className="md:-mx-4 md:my-0 md:h-px md:w-auto md:self-auto" />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className="flex flex-wrap gap-1">

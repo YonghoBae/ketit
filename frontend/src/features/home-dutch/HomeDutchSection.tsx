@@ -4,6 +4,7 @@ import { won } from '../../data/mockData'
 import Button from '../common/Button'
 import { ErrorState, LoadingState } from '../common/AsyncState'
 import { countdown, presentation, type DutchItem, type DutchLoader } from './model'
+import PosterImage from '../common/PosterImage'
 
 export default function HomeDutchSection({ load, preview = false, detailPath = (id) => `/tickets/${id}` }: {
   load: DutchLoader
@@ -83,7 +84,7 @@ export default function HomeDutchSection({ load, preview = false, detailPath = (
         {items.map((item) => {
           const state = presentation(item, serverNow)
           return <Link key={item.listingId} to={detailPath(item.listingId)} reloadDocument={preview} className="min-w-0 overflow-hidden rounded-md border border-line bg-surface text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-deep">
-            {item.posterUrl ? <img src={item.posterUrl} alt={`${item.performanceTitle} 포스터`} width={320} height={440} className="aspect-[16/9] w-full object-cover sm:aspect-[3/2]" /> : <div aria-hidden="true" className="aspect-[16/9] w-full bg-soft sm:aspect-[3/2]" />}
+            <PosterImage src={item.posterUrl} alt={`${item.performanceTitle} 포스터`} width={320} height={440} className="aspect-[16/9] w-full object-cover sm:aspect-[3/2]" />
             <div className="p-5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold"><span className="rounded-pill bg-orange-soft px-2 py-1">자동인하</span>{state.label && <span>{state.label}</span>}</div>
             <h3 className="mt-4 break-words text-lg font-extrabold [overflow-wrap:anywhere]">{item.performanceTitle}</h3>
