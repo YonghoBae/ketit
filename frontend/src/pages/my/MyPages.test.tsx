@@ -28,10 +28,11 @@ describe('MY 홈', () => {
   it('shows the profile contract and account entry points', async () => {
     renderAt('/my')
     expect(await screen.findByText('제이엠')).toBeInTheDocument()
-    expect(screen.getByText('아직 받은 리뷰가 없습니다')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: '내 프로필 요약' })).toBeInTheDocument()
     expect(screen.queryByText('관람객1')).not.toBeInTheDocument() // 받은 리뷰 목록은 /my/reviews 몫이다
-    expect(screen.getByRole('meter', { name: 'Encore Vibe' })).toHaveAttribute('value', '50')
-    expect(screen.getByText('판매 가능')).toBeInTheDocument()
+    expect(screen.queryByRole('meter', { name: 'Encore Vibe' })).not.toBeInTheDocument()
+    expect(screen.getByText('보유 포인트')).toHaveTextContent('70,000P')
+    expect(screen.getByRole('link', { name: '프로필 관리' })).toHaveAttribute('href', '/my/profile')
     for (const to of ['/my/profile', '/my/wishlist', '/my/recent', '/my/reviews', '/my/purchases', '/my/sales', '/my/addresses', '/my/payments', '/my/notifications', '/my/support', '/my/accounts', '/my/points', '/notifications', '/agents']) {
       expect(document.querySelector(`a[href="${to}"]`)).not.toBeNull()
     }
@@ -41,7 +42,10 @@ describe('MY 홈', () => {
     renderAt('/my')
     await screen.findByText('제이엠')
     expect(screen.queryByText(/12개 보기|14개|전체 \d+건/)).not.toBeInTheDocument()
-    expect(screen.getByText('보유 포인트: 70,000P')).toBeInTheDocument() // /my/points 잔액과 같은 값
+    expect(screen.queryByText('preview@example.com')).not.toBeInTheDocument()
+    expect(screen.queryByText(/휴대전화:/)).not.toBeInTheDocument()
+    expect(document.body.innerHTML).not.toContain('preview@example.com')
+    expect(document.querySelector('a[href="/my/points"]')).not.toBeNull()
   })
 
   it('shows three transaction shortcuts once and groups the remaining menu', async () => {
@@ -58,10 +62,13 @@ describe('MY 홈', () => {
       expect(links).toHaveLength(1)
       expect(links[0]).toHaveAttribute('href', href)
     }
-    for (const heading of ['내 거래', '자동구매', '결제 · 계정', '관심 · 설정']) {
+    for (const heading of ['구매 관리', '판매 관리', '결제 · 정산', '프로필 · 계정', '리뷰 · 고객지원']) {
       expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument()
     }
+    expect(screen.queryByRole('link', { name: '주문 채팅' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '알림함' })).not.toBeInTheDocument()
   })
+
 })
 describe('관심 티켓 · 최근 본 티켓', () => {
   it('lists every wishlist row with the price its source provides', () => {

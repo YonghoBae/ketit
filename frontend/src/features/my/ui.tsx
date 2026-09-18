@@ -207,14 +207,14 @@ export function MenuItem({
   value,
   to,
 }: {
-  icon: ReactNode
+  icon?: ReactNode
   label: string
   value: string
   to: string
 }) {
   return (
-    <Link to={to} className="flex min-h-[52px] items-center gap-3 px-4 py-3">
-      <span className="shrink-0 text-ink-secondary">{icon}</span>
+    <Link to={to} className="flex min-h-[52px] items-center gap-3 px-4 py-3 transition-colors hover:bg-soft">
+      {icon && <span className="shrink-0 text-ink-secondary">{icon}</span>}
       <span className="shrink-0 text-sm font-semibold text-ink">{label}</span>
       <span className="ml-auto truncate text-xs text-ink-secondary">{value} ›</span>
     </Link>
