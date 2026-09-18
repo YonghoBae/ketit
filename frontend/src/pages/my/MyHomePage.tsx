@@ -57,8 +57,8 @@ function QuickLinkIcon({ type }: { type: (typeof quickLinks)[number][2] }) {
 }
 
 function QuickLink({ label, to, icon }: { label: string; to: string; icon: ReactNode }) {
-  return <Link to={to} className="flex min-h-[104px] min-w-0 flex-col items-center justify-center gap-2 rounded-md bg-surface px-2 py-4 text-center shadow-sm transition-transform hover:-translate-y-0.5">
-    <span className="grid h-11 w-11 place-items-center rounded-pill bg-green-soft text-green-deep">{icon}</span>
+  return <Link to={to} className="flex min-h-[104px] min-w-0 flex-col items-center justify-center gap-2 px-2 py-4 text-center transition-colors hover:bg-soft">
+    <span className="grid h-9 w-9 place-items-center text-green-deep">{icon}</span>
     <span className="text-sm font-bold text-ink">{label}</span>
   </Link>
 }
@@ -91,7 +91,7 @@ export default function MyHomePage() {
       </section>
       <section aria-labelledby="my-quick-links-title">
         <h2 id="my-quick-links-title" className="mb-2 px-1 text-base font-extrabold">거래 현황</h2>
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-3 divide-x divide-line overflow-hidden rounded-md bg-surface shadow-sm">
           {quickLinks.map(([label, to, type]) => <QuickLink key={to} label={label} to={to} icon={<QuickLinkIcon type={type} />} />)}
         </div>
       </section>
