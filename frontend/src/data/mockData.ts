@@ -68,6 +68,8 @@ export type OrderOrigin = 'CHECKOUT' | 'AGENT'
 export type Order = {
   id: string
   ticketId: string
+  /** 구매 내역의 관람 예정/지난 관람 구분 기준. 실제 API의 listing.sessionStartsAt과 같다. */
+  sessionStartsAt: string
   status: OrderStatus
   method: string
   amount: number
@@ -331,6 +333,7 @@ export const initialOrders: Order[] = [
   {
     id: 'order-1',
     ticketId: 'jekyll',
+    sessionStartsAt: '2027-08-25T19:30:00+09:00',
     status: 'PAID',
     method: paymentMethodLabel,
     amount: 148000,
@@ -1187,6 +1190,8 @@ export type SellerListing = {
   ticketId: string
   kind: 'NORMAL' | 'DUTCH'
   status: ListingStatus
+  /** 실제 GET /api/listings/mine 응답의 deletedAt. 값이 있으면 숨긴 매물이다. */
+  deletedAt?: string | null
   badge: string
   subLabel: string
   /**

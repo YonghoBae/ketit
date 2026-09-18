@@ -143,7 +143,7 @@ export default function SearchPage() {
               }
               className={`min-h-[44px] rounded-pill border px-3.5 text-sm ${
                 on
-                  ? 'border-green-deep bg-green-soft font-bold text-green-deep'
+                  ? 'border-green-deep bg-green-soft font-bold text-brand-green'
                   : 'border-line bg-surface font-semibold text-ink-secondary'
               }`}
             >
@@ -159,7 +159,7 @@ export default function SearchPage() {
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-base font-extrabold text-ink">검색 결과 {USE_REAL_API ? apiRows.length : rows.length}건</h2>
           {chips.has('sort-price') && (
-            <p className="text-xs font-bold text-green-deep">{searchCopy.sortLabel}</p>
+            <p className="text-xs font-bold text-brand-green">{searchCopy.sortLabel}</p>
           )}
         </div>
       )}
@@ -212,7 +212,7 @@ export default function SearchPage() {
                   </p>
                   <p className="text-xs text-ink-secondary">
                     정가 {won(ticket.listPrice)}{' '}
-                    <span className="text-green-deep">
+                    <span className="text-brand-green">
                       -{discountPct(ticket.listPrice, result.price)}%
                     </span>
                   </p>
@@ -221,7 +221,7 @@ export default function SearchPage() {
                       className={`rounded-pill px-2 py-0.5 text-xs font-semibold ${
                         result.dutch
                           ? 'bg-orange-soft text-ink'
-                          : 'bg-green-soft text-green-deep'
+                          : 'bg-green-soft text-brand-green'
                       }`}
                     >
                       {result.dutch ? '실시간 인하' : '안전결제'}

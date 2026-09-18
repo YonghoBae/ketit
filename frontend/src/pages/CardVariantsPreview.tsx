@@ -33,7 +33,7 @@ function CardA({ ticket }: { ticket: Ticket }) {
         <p className="text-xs text-ink-secondary">{ticket.seatGrade} {ticket.seatDetail} · {ticket.quantityLabel}</p>
         <div className="mt-auto">
           <p className="text-lg font-bold text-ink">{won(ticket.price)}</p>
-          <p className="text-xs text-ink-secondary">정가 {won(ticket.listPrice)} <span className="text-green-deep">-{discountPct(ticket.listPrice, ticket.price)}%</span></p>
+          <p className="text-xs text-ink-secondary">정가 {won(ticket.listPrice)} <span className="text-brand-green">-{discountPct(ticket.listPrice, ticket.price)}%</span></p>
         </div>
       </div>
     </Link>
@@ -59,7 +59,7 @@ function CardB({ ticket }: { ticket: Ticket }) {
         <p className="truncate text-xs text-ink-secondary">{ticket.dateLabel}</p>
         <p className="truncate text-xs text-ink-secondary">{ticket.seatGrade} {ticket.seatDetail}</p>
         <p className="mt-1 text-lg font-bold text-ink">{won(ticket.price)}</p>
-        <p className="text-xs text-ink-secondary">정가 {won(ticket.listPrice)} <span className="text-green-deep">-{discountPct(ticket.listPrice, ticket.price)}%</span></p>
+        <p className="text-xs text-ink-secondary">정가 {won(ticket.listPrice)} <span className="text-brand-green">-{discountPct(ticket.listPrice, ticket.price)}%</span></p>
       </div>
     </Link>
   )

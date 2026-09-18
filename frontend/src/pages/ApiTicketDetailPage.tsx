@@ -30,7 +30,7 @@ export default function ApiTicketDetailPage() {
 
   if (listingId === null || notFound) return <Navigate to="/" replace />
   if (loading) return <LoadingState message="매물 상세를 불러오는 중이에요." />
-  if (error || !data) return <ErrorState error={error} title="매물을 불러오지 못했어요." action={<Link className="inline-flex min-h-11 items-center font-bold text-green-deep" to="/">마켓으로 돌아가기</Link>} />
+  if (error || !data) return <ErrorState error={error} title="매물을 불러오지 못했어요." action={<Link className="inline-flex min-h-11 items-center font-bold text-brand-green" to="/">마켓으로 돌아가기</Link>} />
 
   const { listing, performance } = data
   const selectedDelivery = listing.delivery[deliveryIndex] ?? listing.delivery[0]
@@ -51,15 +51,15 @@ export default function ApiTicketDetailPage() {
 
       <div className="flex min-w-0 flex-col gap-5">
         <header>
-          <span className={`inline-flex rounded-pill px-2.5 py-1 text-xs font-bold ${available ? 'bg-green-soft text-green-deep' : 'bg-soft text-ink-secondary'}`}>{statusLabel[listing.status]}</span>
-          <p className="mt-3 text-xs font-bold text-green-deep">{performance.genre}</p>
+          <span className={`inline-flex rounded-pill px-2.5 py-1 text-xs font-bold ${available ? 'bg-green-soft text-brand-green' : 'bg-soft text-ink-secondary'}`}>{statusLabel[listing.status]}</span>
+          <p className="mt-3 text-xs font-bold text-brand-green">{performance.genre}</p>
           <h2 className="mt-1 text-xl font-extrabold tracking-[-0.035em] text-ink">{performance.title}</h2>
           <p className="mt-2 text-sm text-ink-secondary">{dateTime.format(new Date(listing.sessionStartsAt))} · {performance.venueName}</p>
         </header>
 
         <div>
           <p className="text-sm text-ink-secondary line-through">1매 정가 {won(listing.faceValue)}</p>
-          <p className="flex items-baseline gap-2"><strong className="text-2xl font-extrabold text-ink">{won(listing.currentUnitPrice)}</strong><span className="text-sm font-bold text-green-deep">-{discountRate}%</span><span className="text-xs text-ink-secondary">1매 기준</span></p>
+          <p className="flex items-baseline gap-2"><strong className="text-2xl font-extrabold text-ink">{won(listing.currentUnitPrice)}</strong><span className="text-sm font-bold text-brand-green">-{discountRate}%</span><span className="text-xs text-ink-secondary">1매 기준</span></p>
           {listing.type === 'DUTCH' && <div className="mt-2 rounded-md border border-orange bg-orange-soft p-3 text-xs text-ink"><strong>실시간 인하 중</strong>{listing.dutch?.nextUnitPrice && listing.dutch.nextDropAt ? <p className="mt-1">{dateTime.format(new Date(listing.dutch.nextDropAt))}에 {won(listing.dutch.nextUnitPrice)}으로 내려가요.</p> : <p className="mt-1">현재 최저가에 도달했어요.</p>}</div>}
         </div>
 
@@ -77,8 +77,8 @@ export default function ApiTicketDetailPage() {
 
         <section aria-labelledby="seller-title" className="rounded-md border border-line bg-surface p-4">
           <h3 id="seller-title" className="text-xs text-ink-secondary">판매자</h3>
-          {listing.sellerId && <Link to={`/users/${listing.sellerId}`} className="inline-flex min-h-11 items-center font-bold text-green-deep">판매자 프로필 보기</Link>}
-          <div className="mt-1 flex items-center justify-between gap-3"><strong className="text-sm text-ink">{listing.sellerNickname}</strong><span className="text-sm font-bold text-green-deep">{listing.sellerReviewScore === null ? '첫 거래 판매자' : `★ ${listing.sellerReviewScore.toFixed(1)}`}</span></div>
+          {listing.sellerId && <Link to={`/users/${listing.sellerId}`} className="inline-flex min-h-11 items-center font-bold text-brand-green">판매자 프로필 보기</Link>}
+          <div className="mt-1 flex items-center justify-between gap-3"><strong className="text-sm text-ink">{listing.sellerNickname}</strong><span className="text-sm font-bold text-brand-green">{listing.sellerReviewScore === null ? '첫 거래 판매자' : `★ ${listing.sellerReviewScore.toFixed(1)}`}</span></div>
         </section>
 
         <dl className="rounded-md bg-soft p-4">
@@ -87,7 +87,7 @@ export default function ApiTicketDetailPage() {
           <div className="mt-3 flex items-baseline justify-between gap-4 border-t border-line pt-3"><dt className="text-sm font-bold text-ink">결제 금액</dt><dd className="text-xl font-extrabold text-ink">{won(total)}</dd></div>
         </dl>
 
-        <div className="rounded-md bg-green-soft p-4 text-sm"><b className="text-green-deep">KETIT 에스크로 안전결제</b><p className="mt-1 text-xs text-ink">구매확정 전까지 결제 대금을 보관하며, 결제 총액은 정가를 초과할 수 없어요.</p></div>
+        <div className="rounded-md bg-green-soft p-4 text-sm"><b className="text-brand-green">KETIT 에스크로 안전결제</b><p className="mt-1 text-xs text-ink">구매확정 전까지 결제 대금을 보관하며, 결제 총액은 정가를 초과할 수 없어요.</p></div>
 
         {available ? <div className={`grid gap-2 ${listing.offerAvailable ? 'sm:grid-cols-2' : ''}`}>
           {listing.offerAvailable && <Link to={`/tickets/${listing.listingId}/offers`} className="flex min-h-[52px] items-center justify-center rounded-md border border-line bg-surface px-4 text-sm font-bold text-ink">가격제안{listing.remainingOfferCount === null ? '' : ` · ${listing.remainingOfferCount}회 남음`}</Link>}

@@ -18,7 +18,7 @@ export function Badge({ label }: { label: string }) {
       ? 'bg-orange-soft text-ink'
       : label === '직접 수령'
         ? 'bg-soft text-ink-secondary'
-        : 'bg-green-soft text-green-deep'
+        : 'bg-green-soft text-brand-green'
   return <span className={`rounded-pill px-2 py-0.5 text-xs font-semibold ${tone}`}>{label}</span>
 }
 
@@ -31,7 +31,7 @@ export function StatusPill({ on, children }: { on: boolean; children: ReactNode 
   return (
     <span
       className={`shrink-0 rounded-pill px-2 py-0.5 text-xs font-semibold ${
-        on ? 'bg-green-soft text-green-deep' : 'bg-soft text-ink-secondary'
+        on ? 'bg-green-soft text-brand-green' : 'bg-soft text-ink-secondary'
       }`}
     >
       {children}
@@ -112,7 +112,7 @@ export function DealCard({ poster, title, badge, aside, price, nextPrice, sub, t
             <strong className="text-lg font-bold text-ink">{won(price)}</strong>
           </div>
           {nextPrice !== undefined ? (
-            <span className="text-xs font-semibold text-green-deep">↓ 다음 {won(nextPrice)}</span>
+            <span className="text-xs font-semibold text-brand-green">↓ 다음 {won(nextPrice)}</span>
           ) : (
             sub && <span className="text-xs text-ink-secondary">{sub}</span>
           )}
@@ -178,7 +178,7 @@ export function TabBar({
           onClick={() => onSelect(t.id)}
           className={`min-h-[44px] shrink-0 border-b-2 px-3 text-sm font-semibold ${
             t.id === active
-              ? 'border-green-deep text-green-deep'
+              ? 'border-green-deep text-brand-green'
               : 'border-transparent text-ink-secondary'
           }`}
         >

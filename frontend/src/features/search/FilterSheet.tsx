@@ -141,9 +141,9 @@ function Choice({ option, on, onClick }: { option: FilterOption; on: boolean; on
   return (
     <button type="button" onClick={onClick} aria-pressed={on}
       className={`flex min-h-11 items-center gap-1.5 rounded-pill border px-3.5 text-sm transition-colors duration-200 ease-out ${
-        on ? 'border-green-deep bg-green-soft font-bold text-green-deep' : 'border-line bg-surface text-ink hover:bg-soft'}`}>
+        on ? 'border-green-deep bg-green-soft font-bold text-brand-green' : 'border-line bg-surface text-ink hover:bg-soft'}`}>
       {option.label}
-      <span className={`text-xs tabular-nums ${on ? 'text-green-deep' : 'text-ink-secondary'}`}>{option.count}</span>
+      <span className={`text-xs tabular-nums ${on ? 'text-brand-green' : 'text-ink-secondary'}`}>{option.count}</span>
     </button>
   )
 }
