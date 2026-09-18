@@ -57,15 +57,20 @@ describe('desktop header', () => {
 })
 
 describe('mobile header', () => {
-  it('exposes the sell pill and the two icon buttons by accessible name', () => {
+  it('exposes calendar, search, notifications and AI chatbot in order', () => {
     renderAt('/')
     const header = screen.getByRole('banner', { name: '모바일 헤더' })
-    expect(within(header).getByRole('link', { name: '판매' })).toHaveAttribute('href', '/sell')
-    expect(within(header).getByRole('link', { name: '검색' })).toHaveAttribute('href', '/search')
-    expect(within(header).getByRole('link', { name: '알림' })).toHaveAttribute(
-      'href',
-      '/notifications',
-    )
+    expect(within(header).queryByRole('link', { name: '판매' })).not.toBeInTheDocument()
+
+    const quickMenu = within(header).getByRole('navigation', { name: '모바일 빠른 메뉴' })
+    const links = within(quickMenu).getAllByRole('link')
+    expect(links.map((link) => link.getAttribute('aria-label'))).toEqual([
+      '라스트콜 달력', '검색', '알림', 'AI 챗봇',
+    ])
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      '/?lastcall=1&view=calendar#lastcall', '/search', '/notifications', '/search/chat',
+    ])
+    for (const link of links) expect(link).toHaveClass('size-11')
   })
 })
 
