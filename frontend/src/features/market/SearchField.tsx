@@ -11,15 +11,21 @@ import { SearchIcon } from '../../AppShell/icons'
 export default function SearchField({
   value,
   onChange,
+  onSubmit,
   placeholder,
   label = '공연 검색',
   maxLength,
+  live = true,
+  autoFocus = false,
 }: {
   value: string
   onChange: (next: string) => void
+  onSubmit?: (query: string) => void
   placeholder: string
   label?: string
   maxLength?: number
+  live?: boolean
+  autoFocus?: boolean
 }) {
   const [draft, setDraft] = useState(value)
   const composing = useRef(false)
@@ -29,14 +35,28 @@ export default function SearchField({
   }, [value])
 
   useEffect(() => {
-    if (composing.current || draft === value) return
+    if (!live || composing.current || draft === value) return
     const timer = window.setTimeout(() => onChange(draft), 250)
     return () => window.clearTimeout(timer)
-  }, [draft, onChange, value])
+  }, [draft, live, onChange, value])
 
-  const commit = (next: string) => {
+  const submit = () => {
+    if (composing.current) return
+    onSubmit?.(draft.trim())
+    if (!onSubmit) onChange(draft)
+  }
+
+  const clear = () => {
+    composing.current = false
+    onChange('')
+    onSubmit?.('')
+    setDraft('')
+  }
+
+  const finishComposition = (next: string) => {
+    composing.current = false
     setDraft(next)
-    onChange(next)
+    if (live) onChange(next)
   }
 
   return (
@@ -52,23 +72,23 @@ export default function SearchField({
         onChange={(event) => setDraft(event.target.value)}
         onCompositionStart={() => { composing.current = true }}
         onCompositionEnd={(event) => {
-          composing.current = false
-          commit(event.currentTarget.value)
+          finishComposition(event.currentTarget.value)
         }}
         onKeyDown={(event) => {
           if (event.key !== 'Enter') return
           event.preventDefault()
-          if (!composing.current && !event.nativeEvent.isComposing) commit(draft)
+          if (!composing.current && !event.nativeEvent.isComposing) submit()
         }}
         placeholder={placeholder}
         aria-label={label}
         maxLength={maxLength}
+        autoFocus={autoFocus}
         className="min-h-[44px] w-full min-w-0 bg-transparent text-base text-ink placeholder:text-ink-secondary focus-visible:outline-none [&::-webkit-search-cancel-button]:hidden"
       />
       {draft && (
         <button
           type="button"
-          onClick={() => commit('')}
+          onClick={clear}
           aria-label="검색어 지우기"
           className="grid size-7 shrink-0 place-items-center rounded-full bg-soft text-ink-secondary"
         >
@@ -86,6 +106,14 @@ export default function SearchField({
           </svg>
         </button>
       )}
+      <button
+        type="button"
+        onClick={submit}
+        aria-label="검색 실행"
+        className="grid size-9 shrink-0 place-items-center rounded-full text-brand-green transition-colors hover:bg-green-soft"
+      >
+        <SearchIcon className="size-5" />
+      </button>
     </label>
     </div>
   )

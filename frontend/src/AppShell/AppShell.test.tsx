@@ -152,8 +152,8 @@ describe('/search', () => {
     expect(
       screen.getByRole('heading', { level: 1, name: '티켓 검색' }),
     ).toBeInTheDocument()
-    // 칩은 검색 후에만 그린다. 검색 전 화면임을 안내 문구로 확인한다.
-    expect(screen.getByText('무엇을 찾으세요?')).toBeInTheDocument()
+    // 장르와 결과는 검색 후에만 그린다. 검색 전에는 탐색 콘텐츠를 보여준다.
+    expect(screen.getByRole('heading', { name: '많이 본 공연' })).toBeInTheDocument()
     // 섹션 이름이 `공연 임박 매물`에서 바뀌어 기존 단언은 늘 통과했다.
     expect(
       screen.queryByRole('heading', { name: '지금 거래 가능한 매물' }),
