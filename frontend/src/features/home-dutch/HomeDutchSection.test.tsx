@@ -32,7 +32,7 @@ const show = (load: DutchLoader) => render(<MemoryRouter><HomeDutchSection load=
 afterEach(() => vi.restoreAllMocks())
 
 describe('홈 Dutch', () => {
-  it('실제 응답의 포스터·공연·좌석·수량·정가·현재가·할인율·다음 가격·최저가를 표시한다', async () => {
+  it('실제 응답의 포스터·공연·좌석·수량·정가·현재가·할인율만 표시한다', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(Date.parse(pricedAt))
     show(async () => page())
 
@@ -42,10 +42,10 @@ describe('홈 Dutch', () => {
     expect(screen.getByText('80,000원')).toBeInTheDocument()
     expect(screen.getByText('정가 132,000원')).toBeInTheDocument()
     expect(screen.getByText('39% 할인')).toBeInTheDocument()
-    expect(screen.getByText('70,000원')).toBeInTheDocument()
-    expect(screen.getByText('최저가 60,000원')).toBeInTheDocument()
+    expect(screen.queryByText('70,000원')).not.toBeInTheDocument()
+    expect(screen.queryByText('최저가 60,000원')).not.toBeInTheDocument()
     expect(screen.getByRole('link')).toHaveAttribute('href', '/tickets/93')
-    expect(screen.getByText('00:00:02')).toBeInTheDocument()
+    expect(screen.queryByText('00:00:02')).not.toBeInTheDocument()
   })
 
   it('로딩과 빈 목록을 구분한다', async () => {
@@ -67,10 +67,11 @@ describe('홈 Dutch', () => {
     expect(load).toHaveBeenCalledTimes(2)
   })
 
-  it('브라우저 시각과 pricedAt의 offset으로 countdown을 계산한다', async () => {
+  it('브라우저 시각과 pricedAt의 offset으로 다음 갱신 시점을 계산하되 카드에는 노출하지 않는다', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2040-01-01T00:00:00Z'))
     show(async () => page())
-    expect(await screen.findByText('00:00:02')).toBeInTheDocument()
+    await screen.findByText(item.performanceTitle)
+    expect(screen.queryByText('00:00:02')).not.toBeInTheDocument()
     expect(presentation(item, Date.parse(pricedAt) + 1000).remaining).toBe(1)
     expect(item.currentUnitPrice).toBe(80000)
   })
