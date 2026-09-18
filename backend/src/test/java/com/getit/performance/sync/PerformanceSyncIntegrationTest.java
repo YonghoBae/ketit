@@ -317,6 +317,28 @@ class PerformanceSyncIntegrationTest {
     }
 
     @Test
+    void continuesToTheNextPageWhenOneListPageFails() {
+        // KOPIS는 간헐적으로 400을 돌려준다. 한 페이지 실패로 실행을 끝내면 그 뒤 페이지가
+        // 통째로 빠진다. 빠진 공연은 다음 실행이 가져온다.
+        when(kopisClient.getPerformances(any(), any(), eq(1), eq(100)))
+                .thenReturn(new KopisClient.Page(List.of("PF1"), true));
+        when(kopisClient.getPerformances(any(), any(), eq(2), eq(100)))
+                .thenThrow(new KopisException(SyncFailureReason.KOPIS_CALL_FAILED, "일시적 400"));
+        when(kopisClient.getPerformances(any(), any(), eq(3), eq(100)))
+                .thenReturn(new KopisClient.Page(List.of("PF3"), false));
+        when(kopisClient.getPerformance("PF1")).thenReturn(detail("PF1", "첫 공연", "R석 80,000원"));
+        when(kopisClient.getPerformance("PF3")).thenReturn(detail("PF3", "셋째 공연", "R석 90,000원"));
+        when(kopisClient.getSeatScale(any())).thenReturn(500);
+
+        SyncRunSummary result = syncService.synchronize(RUN_DATE);
+
+        assertThat(result.createdCount()).isEqualTo(2);
+        assertThat(result.skippedCount()).isZero();
+        assertThat(jdbcClient.sql("SELECT COUNT(*) FROM performance").query(Integer.class).single())
+                .isEqualTo(2);
+    }
+
+    @Test
     void stopsAfterConsecutiveKopisCallFailures() {
         // KOPIS는 호출이 몰리면 이후 요청을 전부 400으로 끊는다. 한 번 막히면 남은 항목도
         // 전부 실패하므로 계속 두드리지 않고 중단한다.

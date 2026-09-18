@@ -27,6 +27,9 @@ public class PerformanceSyncService {
      */
     private static final int CONSECUTIVE_CALL_FAILURE_LIMIT = 10;
 
+    /** 목록 페이지가 이만큼 연속으로 실패하면 KOPIS가 막힌 것으로 보고 중단한다. */
+    private static final int CONSECUTIVE_PAGE_FAILURE_LIMIT = 3;
+
     private final KopisClient kopisClient;
     private final KopisProperties properties;
     private final PerformanceUpsertService upsertService;
@@ -119,6 +122,7 @@ public class PerformanceSyncService {
             MutableSummary summary) {
         LocalDate endsOn = runDate.plusDays(properties.getLookaheadDays());
         int page = 1;
+        int pageFailures = 0;
 
         while (true) {
             if (!budget.consume()) {
@@ -130,10 +134,26 @@ public class PerformanceSyncService {
             try {
                 result = kopisClient.getPerformances(
                         runDate, endsOn, page, properties.getPageSize());
+                pageFailures = 0;
             } catch (KopisException e) {
-                log.warn("KOPIS 공연 목록 조회에 실패했다. page={}, reason={}, cause={}",
-                        page, e.getReason(), rootCause(e));
-                return;
+                // 한 페이지가 실패해도 실행 전체를 끝내지 않는다. KOPIS는 간헐적으로 400을
+                // 돌려준다(2026-09-18 실측: 1초 간격 40회 중 4회). 한 번에 멈추면 27페이지
+                // 중 한 번만 흔들려도 그 뒤가 통째로 빠진다. 실제로 그렇게 끝난 실행이 있다 —
+                // page=3에서 종료돼 391건만 처리했다.
+                //
+                // 빠진 페이지의 공연은 다음 실행이 가져온다. 이미 적재한 공연은 건너뛰므로
+                // (PERF-BATCH-010) 다시 읽는 비용도 없다. 연속으로 실패하면 그때는 KOPIS가
+                // 막힌 것이므로 중단한다.
+                pageFailures++;
+                log.warn("KOPIS 공연 목록 조회에 실패했다. page={}, 연속실패={}, reason={}, cause={}",
+                        page, pageFailures, e.getReason(), rootCause(e));
+                if (pageFailures >= CONSECUTIVE_PAGE_FAILURE_LIMIT) {
+                    throw new IllegalStateException(
+                            "KOPIS 목록 조회가 연속 " + CONSECUTIVE_PAGE_FAILURE_LIMIT
+                            + "회 실패해 실행을 중단했습니다.");
+                }
+                page++;
+                continue;
             }
 
             // 이미 카탈로그에 있는 공연은 상세를 읽지 않는다(PERF-BATCH-010). 발견 패스는
