@@ -25,6 +25,11 @@ export default function DesktopHeader() {
   const { token, logout } = useAuth()
   const [query, setQuery] = useState('')
   const composing = useRef(false)
+  const signOut = async () => {
+    const request = logout()
+    navigate('/', { replace: true })
+    await request
+  }
 
   return (
     <header aria-label="데스크톱 헤더" className="hidden border-b border-line bg-surface md:block">
@@ -71,7 +76,7 @@ export default function DesktopHeader() {
               <UserIcon className="size-4" />
               MY
             </Link>
-            <button type="button" className="min-h-11 px-2 text-xs font-semibold text-ink-secondary" onClick={() => void logout()}>로그아웃</button>
+            <button type="button" className="min-h-11 px-2 text-xs font-semibold text-ink-secondary" onClick={() => void signOut()}>로그아웃</button>
           </> : (
             <Link to="/login" state={{ from: `${pathname}${location.search}` }} className="flex min-h-11 items-center gap-1.5 px-2 text-xs font-semibold text-ink-secondary">
               <UserIcon className="size-4" /> 로그인
