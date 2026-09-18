@@ -6,7 +6,6 @@ import Button from '../../features/common/Button'
 import { LoadingState } from '../../features/common/AsyncState'
 import { cardClass, MenuGroup, MenuItem } from '../../features/my/ui'
 import { useMyProfile } from '../../features/profile/useProfileResource'
-import ProfileSummary from '../../features/profile/ProfileSummary'
 import { ProfileError } from '../../features/profile/ProfileFeedback'
 
 const quickLinks = [
@@ -17,33 +16,40 @@ const quickLinks = [
 
 const menuGroups = [
   {
-    title: '내 거래',
+    title: '구매 관리',
     entries: [
-      ['주문 채팅', '/chat'],
+      ['자동구매', '/agents'],
       ['내 가격제안', '/my/offers'],
-      ['내 매물 관리', '/my/listings'],
-      ['받은 거래 리뷰', '/my/reviews'],
+      ['최근 본 티켓', '/my/recent'],
     ],
   },
   {
-    title: '자동구매',
-    entries: [['자동구매 · 예약구매', '/agents']],
-  },
-  {
-    title: '결제 · 계정',
+    title: '판매 관리',
     entries: [
-      ['정산 계좌', '/my/accounts'],
-      ['등록 카드', '/my/payments'],
-      ['포인트', '/my/points'],
+      ['내 매물 관리', '/my/listings'],
       ['내 판매 제재 이력', '/my/violations'],
     ],
   },
   {
-    title: '관심 · 설정',
+    title: '결제 · 정산',
     entries: [
-      ['최근 본 티켓', '/my/recent'],
+      ['등록 카드', '/my/payments'],
+      ['정산 계좌', '/my/accounts'],
+      ['포인트', '/my/points'],
+    ],
+  },
+  {
+    title: '프로필 · 계정',
+    entries: [
+      ['프로필 관리', '/my/profile'],
       ['배송지 관리', '/my/addresses'],
       ['알림 설정', '/my/notifications'],
+    ],
+  },
+  {
+    title: '리뷰 · 고객지원',
+    entries: [
+      ['받은 거래 리뷰', '/my/reviews'],
       ['고객센터', '/my/support'],
     ],
   },
@@ -63,6 +69,19 @@ function QuickLink({ label, to, icon }: { label: string; to: string; icon: React
   </Link>
 }
 
+function MyProfileOverview({ nickname, pointBalance }: { nickname: string; pointBalance: number }) {
+  return <section className={`${cardClass} grid gap-4`} aria-label="내 프로필 요약">
+    <div className="flex items-center gap-3">
+      <span aria-hidden="true" className="grid size-14 shrink-0 place-items-center rounded-full bg-green-soft text-xl font-bold text-brand-green">{[...nickname][0]}</span>
+      <div className="min-w-0 flex-1">
+        <h2 className="break-all text-xl font-extrabold">{nickname}</h2>
+        <p className="mt-1 text-sm text-ink-secondary">보유 포인트 <strong className="text-ink">{pointBalance.toLocaleString('ko-KR')}P</strong></p>
+      </div>
+      <Link to="/my/profile" className="inline-flex min-h-11 shrink-0 items-center rounded-pill border border-line px-3 text-sm font-bold text-brand-green transition-colors hover:bg-soft">프로필 관리</Link>
+    </div>
+  </section>
+}
+
 export default function MyHomePage() {
   const { data: profile, loading, error, reload } = useMyProfile()
   const { logout } = useAuth()
@@ -80,15 +99,13 @@ export default function MyHomePage() {
     {loading && <LoadingState />}
     {!!error && <ProfileError error={error} retry={() => void reload()} />}
     {profile && <>
-      <ProfileSummary profile={profile} />
-      <section className={`${cardClass} grid gap-3`} aria-label="내 계정 정보">
-        <p className="break-all text-sm">{profile.email}</p>
-        <p className="text-sm">휴대전화: {profile.phoneNumber ?? '등록되지 않음'} · {profile.phoneVerified ? '인증 완료' : '미인증'}</p>
-        <div className="flex flex-wrap gap-4"><Link className="inline-flex min-h-11 items-center font-bold text-brand-green" to="/my/profile">프로필 관리</Link><Link className="inline-flex min-h-11 items-center font-bold" to={`/users/${profile.id}`}>내 공개 프로필 보기</Link></div>
-        {profile.sellSuspendedUntil && <p className="text-sm">판매 정지 종료 예정: {new Date(profile.sellSuspendedUntil).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })}</p>}
-        {profile.reactivationPendingListingCount > 0 && <p className="text-sm">다시 활성화할 매물이 {profile.reactivationPendingListingCount}개 있습니다. <Link className="underline" to="/my/listings">내 매물 관리</Link>에서 확인해주세요.</p>}
-        <p className="font-bold">보유 포인트: {typeof profile.pointBalance === 'number' ? `${profile.pointBalance.toLocaleString('ko-KR')}P` : '확인 필요'}</p>
-      </section>
+      <MyProfileOverview nickname={profile.nickname} pointBalance={profile.pointBalance} />
+      {(profile.sellSuspendedUntil || profile.reactivationPendingListingCount > 0) && (
+        <section className={`${cardClass} grid gap-2 text-sm`} aria-label="판매 계정 상태">
+          {profile.sellSuspendedUntil && <p><strong>일시 판매 정지</strong> · 종료 예정 {new Date(profile.sellSuspendedUntil).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })}</p>}
+          {profile.reactivationPendingListingCount > 0 && <p>다시 활성화할 매물이 {profile.reactivationPendingListingCount}개 있습니다. <Link className="font-bold text-brand-green underline" to="/my/listings">내 매물 관리</Link>에서 확인해주세요.</p>}
+        </section>
+      )}
       <section aria-labelledby="my-quick-links-title">
         <h2 id="my-quick-links-title" className="mb-2 px-1 text-base font-extrabold">거래 현황</h2>
         <div className="grid grid-cols-3 divide-x divide-line overflow-hidden rounded-md bg-surface shadow-sm">
