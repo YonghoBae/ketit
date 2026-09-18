@@ -12,7 +12,7 @@ public class KopisProperties {
     private int dailyCallBudget = 2000;
     private int pageSize = 100;
     private int lookaheadDays = 6;
-    private Duration minRequestInterval = Duration.ofMillis(125);
+    private Duration minRequestInterval = Duration.ofMillis(500);
     private String cron = "0 0 4 * * MON";
     /** 한 실행에서 갱신 패스가 다시 읽을 최대 건수. 0이면 갱신을 하지 않는다. */
     private int refreshLimit = 200;

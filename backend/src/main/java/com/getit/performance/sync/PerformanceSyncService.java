@@ -17,6 +17,16 @@ public class PerformanceSyncService {
 
     private static final Logger log = LoggerFactory.getLogger(PerformanceSyncService.class);
 
+    /**
+     * 호출이 이만큼 연속으로 실패하면 실행을 멈춘다.
+     *
+     * <p>KOPIS는 짧은 시간에 호출이 몰리면 이후 요청을 전부 400으로 끊는다(2026-09-18 실측:
+     * 0.125초 간격 250회 중 71번째부터 179회 연속 400). 한 번 막히면 남은 항목도 전부
+     * 실패하므로 계속 두드릴 이유가 없다. 실패로 기록을 채우는 대신 중단하고 다음 실행이
+     * 이어받는다 — 이미 적재한 공연은 건너뛰므로(PERF-BATCH-010) 다시 읽지 않는다.
+     */
+    private static final int CONSECUTIVE_CALL_FAILURE_LIMIT = 10;
+
     private final KopisClient kopisClient;
     private final KopisProperties properties;
     private final PerformanceUpsertService upsertService;
@@ -72,6 +82,19 @@ public class PerformanceSyncService {
      * <p>담는 것은 예외 종류와 요약 메시지뿐이다. 스택 트레이스와 KOPIS 응답 원문은 로그에
      * 남긴다. 이 값은 관리자 화면에 실리고, 그 화면은 진단 도구가 아니라 상태 확인용이다.
      */
+    /**
+     * 예외 사슬 맨 끝의 메시지. RestClientException은 "KOPIS 호출에 실패했습니다"까지만
+     * 말하고 진짜 이유(상태 코드, Connection refused 같은 것)는 원인 쪽에 들어 있다.
+     */
+    private static String rootCause(Throwable e) {
+        Throwable current = e;
+        while (current.getCause() != null && current.getCause() != current) {
+            current = current.getCause();
+        }
+        return mask(current.getClass().getSimpleName()
+                + (current.getMessage() == null ? "" : ": " + current.getMessage()));
+    }
+
     private static String abortedReason(RuntimeException e) {
         String message = e.getMessage() == null ? "" : mask(e.getMessage());
         String reason = e.getClass().getSimpleName() + (message.isBlank() ? "" : ": " + message);
@@ -108,7 +131,8 @@ public class PerformanceSyncService {
                 result = kopisClient.getPerformances(
                         runDate, endsOn, page, properties.getPageSize());
             } catch (KopisException e) {
-                log.warn("KOPIS 공연 목록 조회에 실패했다. page={}, reason={}", page, e.getReason());
+                log.warn("KOPIS 공연 목록 조회에 실패했다. page={}, reason={}, cause={}",
+                        page, e.getReason(), rootCause(e));
                 return;
             }
 
@@ -193,6 +217,7 @@ public class PerformanceSyncService {
             }
 
             PerformanceUpsertService.Outcome outcome = upsertService.upsert(detail, seatScale, syncedAt);
+            summary.consecutiveCallFailures = 0;
             if (outcome == PerformanceUpsertService.Outcome.CREATED) {
                 summary.createdCount++;
             } else {
@@ -200,6 +225,20 @@ public class PerformanceSyncService {
             }
         } catch (KopisException e) {
             summary.skip(kopisId, e.getReason());
+            // 실행 기록에는 사유 코드만 남는다. KOPIS_CALL_FAILED는 4xx·5xx·연결 실패를 한
+            // 값으로 뭉치므로 그것만으로는 원인을 가릴 수 없다. 실제로 하룻밤 300건이 전부
+            // 이 사유로 실패했는데 로그가 없어 원인을 읽지 못했다.
+            log.warn("공연 한 건을 건너뛴다. kopisId={}, reason={}, cause={}",
+                    kopisId, e.getReason(), rootCause(e));
+            if (e.getReason() == SyncFailureReason.KOPIS_CALL_FAILED) {
+                summary.consecutiveCallFailures++;
+                if (summary.consecutiveCallFailures >= CONSECUTIVE_CALL_FAILURE_LIMIT) {
+                    throw new IllegalStateException(
+                            "KOPIS 호출이 연속 " + CONSECUTIVE_CALL_FAILURE_LIMIT
+                            + "회 실패해 실행을 중단했습니다. 호출 속도 제한일 수 있습니다.");
+                }
+            }
+            return;
         } catch (RuntimeException e) {
             summary.skip(kopisId, SyncFailureReason.PERSIST_FAILED);
             log.warn("공연 한 건 적재에 실패했다. kopisId={}", kopisId, e);
@@ -239,6 +278,7 @@ public class PerformanceSyncService {
         private int updatedCount;
         private int skippedCount;
         private boolean budgetExhausted;
+        private int consecutiveCallFailures;
         private final List<SyncFailure> failures = new ArrayList<>();
 
         private void skip(String kopisId, SyncFailureReason reason) {
