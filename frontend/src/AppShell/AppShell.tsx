@@ -8,7 +8,6 @@ import MobileBottomNav from './MobileBottomNav'
 import MobileHeader from './MobileHeader'
 import Footer from './Footer'
 import { BellIcon, MessageIcon } from './icons'
-import { USE_MOCK_API } from '../config/runtime'
 import ScrollRestoration from './ScrollRestoration'
 import AiChatbotFab from './AiChatbotFab'
 
@@ -309,8 +308,6 @@ export default function AppShell() {
         tabIndex={-1}
         className={`mx-auto w-full ${width} flex-1 px-4 pt-4 mb-[env(safe-area-inset-bottom)] md:mb-0 md:px-6 md:pb-12 ${chrome.backBar ? 'md:pt-5' : 'md:pt-8'} ${chrome.padBottom}`}
       >
-        {/* 목업 안내는 여기 한 줄만. 화면마다 3줄 배너를 본문 위에 두면 안내가 본문보다 먼저·크게 읽힌다. */}
-        {USE_MOCK_API && <p className="mb-3 text-xs text-ink-secondary">미리보기 · 예시 데이터로 동작하며 저장되지 않습니다</p>}
         <BackBarTitleContext.Provider value={setOverride}>
           <Outlet />
         </BackBarTitleContext.Provider>

@@ -62,28 +62,6 @@ export default function MarketPage() {
           onChange={(v) => setParams(next({ category: v }), { replace: true })}
         />
       )}
-      {/* 원본은 제목 + 설명 3줄이었다. 매번 읽을 문장이 아니라 한 줄로 줄이고,
-          비워낸 높이를 매물에 준다. */}
-      <div className="flex items-center gap-2 rounded-md border border-green-line bg-green-soft px-3 py-2.5">
-        <svg
-          viewBox="0 0 24 24"
-          width={18}
-          height={18}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={2}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-          className="shrink-0 text-brand-green"
-        >
-          <path d="M12 3l7 3v6c0 4.4-3 7.7-7 9-4-1.3-7-4.6-7-9V6l7-3z" />
-          <path d="M9 12l2 2 4-4" />
-        </svg>
-        <p className="text-xs font-bold text-brand-green">
-          모든 매물이 정가 이하 · 중개 수수료 0원
-        </p>
-      </div>
       {/* 목업은 하드코딩 순위를 쓰고, 실제 API는 조회 기록으로 순위를 만든다(`PERF-VIEW-002`). */}
       {!USE_REAL_API && !category && <PopularChart tickets={tickets} />}
       {USE_REAL_API && !category && <ApiPopularChart />}
