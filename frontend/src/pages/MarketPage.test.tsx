@@ -29,10 +29,10 @@ describe('MarketPage', () => {
   it('shows up to five imminent performances in a swipeable hero', async () => {
     const user = userEvent.setup()
     renderAt('/')
-    const hero = screen.getByRole('region', { name: '라스트콜 공연' })
+    const hero = screen.getByRole('region', { name: '마감 임박 공연' })
     expect(within(hero).getAllByRole('link')).toHaveLength(5)
     expect(hero).toHaveTextContent('뮤지컬 지킬앤하이드')
-    expect(hero).toHaveTextContent('공연 임박 순')
+    expect(hero).toHaveTextContent('공연 일시가 가까운 순서예요.')
     expect(within(hero).getByRole('link', { name: '1번째 뮤지컬 지킬앤하이드 상세 보기' })).toHaveAttribute('href', '/performances/jekyll')
     expect(within(hero).getByLabelText('5개 중 1번째 공연')).toBeInTheDocument()
     await user.click(within(hero).getByRole('button', { name: '2번째 라스트콜 공연 보기' }))
