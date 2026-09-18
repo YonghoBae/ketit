@@ -18,13 +18,17 @@ it('적재된 값을 건수 많은 순으로 그린다 — 하드코딩한 콘�
   expect(within(group).queryByRole('button', { name: /콘서트|뮤지컬/ })).not.toBeInTheDocument()
 })
 
-it('고른 칩을 맨 앞으로 옮긴다 — 화면 밖으로 나가면 끌 방법이 사라진다', () => {
-  render(<GenreChips options={options} selected={['복합']} onToggle={vi.fn()} />)
+it('고른 칩도 자리를 지킨다 — 선택할 때마다 줄 순서가 튀지 않는다', () => {
+  const { rerender } = render(<GenreChips options={options} selected={[]} onToggle={vi.fn()} />)
 
   const group = screen.getByRole('group', { name: '장르' })
-  const first = within(group).getAllByRole('button')[0]
-  expect(first).toHaveTextContent('복합')
-  expect(first).toHaveAttribute('aria-pressed', 'true')
+  const before = within(group).getAllByRole('button').map((b) => b.textContent)
+
+  rerender(<GenreChips options={options} selected={['복합']} onToggle={vi.fn()} />)
+
+  const after = within(group).getAllByRole('button').map((b) => b.textContent)
+  expect(after).toEqual(before)
+  expect(within(group).getByRole('button', { name: /복합/ })).toHaveAttribute('aria-pressed', 'true')
 })
 
 it('누르면 그 값을 그대로 돌려준다 — 단일·다중 선택은 화면이 정한다', async () => {

@@ -8,6 +8,10 @@
  * 세는 축은 화면마다 다르다. 마켓 홈은 공연 수, 검색은 매물 수다 — 각 화면 목록의 단위가
  * 다르기 때문이며 같은 장르에 두 숫자가 다른 것이 정상이다. 그래서 이 부품은 숫자의 뜻을
  * 정하지 않고 받은 값을 그대로 그린다.
+ *
+ * 칩 순서는 선택과 무관하다. 고른 칩을 맨 앞으로 옮기던 때에는 누를 때마다 줄 전체가
+ * 튀었다 — 칩이 다 보이는 화면에서는 이득이 없고 튀는 것만 남았다. 원래 걱정이던
+ * "화면 밖으로 나간 칩은 끌 방법이 없다"는 누른 칩을 보이게 스크롤해 푼다.
  */
 export type GenreOption = { value: string; label: string; count: number }
 
@@ -24,12 +28,8 @@ export default function GenreChips({
 }) {
   if (options.length === 0) return null
 
-  // 고른 것을 앞에, 나머지는 건수 많은 순으로. 이름순이면 가장 많은 장르가 오른쪽으로 밀려
-  // 안 보이고, 고른 장르가 화면 밖으로 나가면 끌 방법이 사라진다.
-  const sorted = [...options].sort((a, b) => {
-    const on = Number(selected.includes(b.value)) - Number(selected.includes(a.value))
-    return on !== 0 ? on : b.count - a.count
-  })
+  // 건수 많은 순. 이름순이면 가장 많은 장르가 오른쪽으로 밀려 안 보인다.
+  const sorted = [...options].sort((a, b) => b.count - a.count)
 
   return (
     <div
@@ -44,7 +44,11 @@ export default function GenreChips({
             key={genre.value}
             type="button"
             aria-pressed={on}
-            onClick={() => onToggle(genre.value)}
+            onClick={(e) => {
+              // 줄 밖에 걸친 칩을 눌렀으면 보이게 끌어온다. 순서를 바꾸는 대신 시야를 옮긴다.
+              e.currentTarget.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+              onToggle(genre.value)
+            }}
             className={`flex min-h-11 shrink-0 items-center gap-1.5 rounded-pill border px-4 text-sm transition-colors duration-200 ease-out ${
               on ? 'border-green-deep bg-green-soft font-bold text-green-deep' : 'border-line bg-surface text-ink hover:bg-soft'
             }`}
