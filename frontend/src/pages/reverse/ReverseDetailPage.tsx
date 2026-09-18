@@ -1,3 +1,4 @@
+import { performanceTitle } from '../../features/market/performanceTitle'
 import { Link, useParams } from 'react-router'
 import { ShieldIcon } from '../../AppShell/icons'
 import {
@@ -107,7 +108,7 @@ function ReverseDetailBody({
       </dl>
 
       <div>
-        <h2 className="text-xl font-bold text-ink">{ticket.title}</h2>
+        <h2 className="text-xl font-bold text-ink">{performanceTitle(ticket.title, ticket.venue)}</h2>
         <p className="mt-1 flex items-center gap-1.5 text-sm text-ink-secondary">
           {session ? sessionShowtime(session) : ticket.dateLabel}
           <span className="rounded-pill bg-orange-soft px-2 py-0.5 text-xs font-bold text-ink">

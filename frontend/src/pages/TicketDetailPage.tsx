@@ -1,3 +1,4 @@
+import { performanceTitle } from '../features/market/performanceTitle'
 import { useState } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router'
 import { CheckCircleIcon, ShieldIcon } from '../AppShell/icons'
@@ -76,7 +77,7 @@ export default function TicketDetailPage() {
           {/* 2. 무엇을 사는가 — 제목·일시·가격이 회차 선택보다 먼저 온다.
               가격이 화면 한참 아래(§7 상세)에만 있으면 첫 화면에서 값을 알 수 없다. */}
           <div>
-            <h2 className="text-xl font-bold text-ink">{ticket.title}</h2>
+            <h2 className="text-xl font-bold text-ink">{performanceTitle(ticket.title, ticket.venue)}</h2>
             <p className="mt-1 flex items-center gap-1.5 text-sm text-ink-secondary">
               {showtime}
               <span className="rounded-pill bg-orange-soft px-2 py-0.5 text-xs font-bold text-ink">

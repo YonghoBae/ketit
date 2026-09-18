@@ -1,3 +1,4 @@
+import { performanceTitle } from './performanceTitle'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { catalogApi, type PopularPerformances } from '../../api/catalog'
@@ -67,7 +68,7 @@ export default function ApiPopularChart() {
                 ? <img src={item.posterUrl} alt="" width={52} height={68} className="aspect-[3/4] w-full rounded-sm object-cover" />
                 : <span aria-hidden="true" className="aspect-[3/4] w-full rounded-sm bg-white/15" />}
               <span className="min-w-0">
-                <span className="block truncate text-sm font-bold sm:text-base">{item.title}</span>
+                <span className="block truncate text-sm font-bold sm:text-base">{performanceTitle(item.title, item.venueName)}</span>
                 <span className="mt-0.5 block truncate text-xs text-white/65">{item.venueName}</span>
               </span>
               <span className="text-right">
