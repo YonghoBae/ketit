@@ -49,7 +49,7 @@ export default function RoundPicker({
               </span>
               <span
                 className={
-                  session.soldOut ? 'text-xs text-ink-secondary' : 'text-xs text-green-deep'
+                  session.soldOut ? 'text-xs text-ink-secondary' : 'text-xs text-brand-green'
                 }
               >
                 {session.lowestLabel}

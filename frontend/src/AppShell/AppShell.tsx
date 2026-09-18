@@ -229,7 +229,7 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
     // 원본 sales-history (5736)
     path: '/my/sales',
     chrome: {
-      backBar: { title: '판매 내역', action: { text: '+ 등록', label: '판매 등록', to: '/sell' } },
+      backBar: { title: '판매 관리', action: { text: '+ 등록', label: '판매 등록', to: '/sell' } },
       bottomNav: false,
       padBottom: 'pb-8',
     },

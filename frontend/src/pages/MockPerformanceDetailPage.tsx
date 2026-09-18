@@ -39,7 +39,7 @@ export default function MockPerformanceDetailPage() {
 
         <div className="flex min-w-0 flex-col gap-5">
           <header>
-            {performance.genre && <p className="text-xs font-bold text-green-deep">{performance.genre}</p>}
+            {performance.genre && <p className="text-xs font-bold text-brand-green">{performance.genre}</p>}
             <h2 className="mt-1 text-xl font-extrabold tracking-[-0.035em] text-ink">{performanceTitle(performance.title, performance.venueName)}</h2>
             <p className="mt-2 text-sm text-ink-secondary">{performance.venueName}</p>
             {performance.periodLabel && (

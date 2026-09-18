@@ -182,7 +182,7 @@ export default function PhoneVerificationPanel({
           {currentVerifiedNumber ? '인증된 번호 관리' : headings[purpose]}
         </h2>
         {currentVerifiedNumber && (
-          <p className="mt-2 rounded-md border border-green-line bg-green-soft px-3 py-2.5 text-sm font-bold text-green-deep">
+          <p className="mt-2 rounded-md border border-green-line bg-green-soft px-3 py-2.5 text-sm font-bold text-brand-green">
             인증 완료 {maskPhoneNumber(currentVerifiedNumber)}
           </p>
         )}
@@ -192,7 +192,7 @@ export default function PhoneVerificationPanel({
       </div>
 
       {USE_MOCK_API && (
-        <p className="rounded-md border border-green-line bg-green-soft px-3 py-2.5 text-xs leading-5 text-green-deep">
+        <p className="rounded-md border border-green-line bg-green-soft px-3 py-2.5 text-xs leading-5 text-brand-green">
           현재 화면은 API 연동 미리보기입니다. 실제 문자 발신과 인증 확인에는 인증 서버 연결이 필요합니다.
         </p>
       )}
@@ -241,7 +241,7 @@ export default function PhoneVerificationPanel({
         </form>
       )}
 
-      {message && <p role="status" className="text-sm font-bold text-green-deep">{message}</p>}
+      {message && <p role="status" className="text-sm font-bold text-brand-green">{message}</p>}
       {syncWarning && <p role="alert" className="text-sm text-red-800">{syncWarning}</p>}
     </section>
   )

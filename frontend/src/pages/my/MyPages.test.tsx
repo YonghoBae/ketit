@@ -43,6 +43,25 @@ describe('MY 홈', () => {
     expect(screen.queryByText(/12개 보기|14개|전체 \d+건/)).not.toBeInTheDocument()
     expect(screen.getByText('보유 포인트: 70,000P')).toBeInTheDocument() // /my/points 잔액과 같은 값
   })
+
+  it('shows three transaction shortcuts once and groups the remaining menu', async () => {
+    renderAt('/my')
+    await screen.findByText('제이엠')
+
+    expect(screen.getByRole('heading', { name: '거래 현황' })).toBeInTheDocument()
+    for (const [name, href] of [
+      ['구매 내역', '/my/purchases'],
+      ['판매 관리', '/my/sales'],
+      ['찜한 티켓', '/my/wishlist'],
+    ]) {
+      const links = screen.getAllByRole('link', { name })
+      expect(links).toHaveLength(1)
+      expect(links[0]).toHaveAttribute('href', href)
+    }
+    for (const heading of ['내 거래', '자동구매', '결제 · 계정', '관심 · 설정']) {
+      expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument()
+    }
+  })
 })
 describe('관심 티켓 · 최근 본 티켓', () => {
   it('lists every wishlist row with the price its source provides', () => {
@@ -118,15 +137,17 @@ describe('구매·판매 내역', () => {
   it('filters the purchase list by tab', async () => {
     const user = userEvent.setup()
     renderAt('/my/purchases')
-    await user.click(screen.getByRole('button', { name: /종료/ }))
+    await user.click(screen.getByRole('button', { name: /지난 관람/ }))
     expect(screen.getByText('이 조건의 구매 내역이 없어요')).toBeInTheDocument()
   })
 
-  it('derives 판매 내역 from sellerListings and shows 완료 0', () => {
+  it('derives 판매 관리 tabs from listing status and visibility', () => {
     renderAt('/my/sales')
     expect(screen.getAllByRole('article')).toHaveLength(sellerListings.length)
-    const sold = screen.getByRole('button', { name: /완료/ })
+    const sold = screen.getByRole('button', { name: /판매 내역/ })
     expect(within(sold).getByText('0')).toBeInTheDocument()
+    const hidden = screen.getByRole('button', { name: /숨긴 매물/ })
+    expect(within(hidden).getByText('0')).toBeInTheDocument()
   })
 
   it('shows what a normal listing was listed for, and its seat detail', () => {

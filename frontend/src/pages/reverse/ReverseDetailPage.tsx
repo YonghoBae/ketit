@@ -30,7 +30,7 @@ export default function ReverseDetailPage() {
       {!listing || !ticket ? (
         <p className="rounded-md bg-surface p-4 text-sm text-ink-secondary">
           진행 중인 자동인하를 찾을 수 없어요.{' '}
-          <Link to="/" className="font-bold text-green-deep underline">
+          <Link to="/" className="font-bold text-brand-green underline">
             홈으로 돌아가기
           </Link>
         </p>
@@ -89,7 +89,7 @@ function ReverseDetailBody({
           </div>
           <div className="rounded-sm bg-soft p-3">
             <dt className="text-xs text-ink-secondary">자동인하까지</dt>
-            <dd className="text-sm font-bold text-green-deep">{listing.nextDropLabel}</dd>
+            <dd className="text-sm font-bold text-brand-green">{listing.nextDropLabel}</dd>
           </div>
         </dl>
       </section>
@@ -158,7 +158,7 @@ function ReverseDetailBody({
       </div>
 
       <p className="flex items-start gap-2 rounded-md bg-green-soft p-3 text-xs text-ink">
-        <ShieldIcon className="mt-0.5 size-5 shrink-0 text-green-deep" />
+        <ShieldIcon className="mt-0.5 size-5 shrink-0 text-brand-green" />
         <span>
           시작가가 <b className="font-bold">정가 {won(listing.startPrice)}</b>이고 아래로만
           움직여요. 구조적으로 정가를 넘을 수 없는 거래예요.
@@ -166,7 +166,7 @@ function ReverseDetailBody({
       </p>
 
       <div className="rounded-md bg-green-soft p-4">
-        <strong className="text-sm font-bold text-green-deep">양도 확인 후 정산</strong>
+        <strong className="text-sm font-bold text-brand-green">양도 확인 후 정산</strong>
         <p className="mt-1 text-xs text-ink">
           결제된 돈은 판매자에게 바로 지급되지 않아요. 티켓을 수령하고 앱에서 수령확인을 눌러야
           KETIT이 판매자에게 정산해요. 기한 내 수령확인이 없으면 전액 환불해요.

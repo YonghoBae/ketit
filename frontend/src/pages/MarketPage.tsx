@@ -74,12 +74,12 @@ export default function MarketPage() {
           strokeLinecap="round"
           strokeLinejoin="round"
           aria-hidden="true"
-          className="shrink-0 text-green-deep"
+          className="shrink-0 text-brand-green"
         >
           <path d="M12 3l7 3v6c0 4.4-3 7.7-7 9-4-1.3-7-4.6-7-9V6l7-3z" />
           <path d="M9 12l2 2 4-4" />
         </svg>
-        <p className="text-xs font-bold text-green-deep">
+        <p className="text-xs font-bold text-brand-green">
           모든 매물이 정가 이하 · 중개 수수료 0원
         </p>
       </div>
