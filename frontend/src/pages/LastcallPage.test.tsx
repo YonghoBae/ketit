@@ -35,7 +35,7 @@ describe('LastcallPage', () => {
     expect(within(lastcall).getByText('뮤지컬 웃는 남자')).toBeInTheDocument()
     expect(within(lastcall).getByText('DAY6 2026 WORLD TOUR')).toBeInTheDocument()
     const nav = screen.getByRole('navigation', { name: '주요 화면' })
-    expect(within(nav).getByRole('link', { name: '티켓' })).toHaveAttribute('aria-current', 'page')
+    expect(within(nav).getByRole('link', { name: '홈' })).toHaveAttribute('aria-current', 'page')
     await waitFor(() => expect(lastcall).toHaveFocus())
     expect(document.title).toBe('마켓 · KETIT')
   })

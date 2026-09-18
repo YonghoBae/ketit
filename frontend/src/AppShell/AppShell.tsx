@@ -153,8 +153,8 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
         title: '판매 등록',
         action: { text: '내 매물 관리', label: '내 매물 관리', to: '/my/listings' },
       },
-      bottomNav: false,
-      padBottom: 'pb-8',
+      bottomNav: true,
+      padBottom: 'pb-24',
     },
   },
   {
