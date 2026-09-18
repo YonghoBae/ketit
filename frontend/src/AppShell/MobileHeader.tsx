@@ -14,7 +14,7 @@ export default function MobileHeader() {
       <Brand />
       <nav aria-label="모바일 빠른 메뉴" className="flex shrink-0 items-center">
         <NavLink
-          to="/?lastcall=1&view=calendar#lastcall"
+          to="/lastcall?view=calendar"
           aria-label="라스트콜 달력"
           className={iconButton}
         >

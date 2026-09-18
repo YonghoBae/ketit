@@ -37,7 +37,7 @@ describe('desktop header', () => {
     const expected = [
       ['KETIT', '/'],
       ['마켓', '/'],
-      ['라스트콜 달력', '/?lastcall=1&view=calendar#lastcall'],
+      ['라스트콜 달력', '/lastcall?view=calendar'],
       ['검색', '/search'],
       ['자동구매', '/agents'],
       ['채팅', '/chat'],
@@ -70,7 +70,7 @@ describe('mobile header', () => {
       '라스트콜 달력', '검색', '알림', 'AI 챗봇',
     ])
     expect(links.map((link) => link.getAttribute('href'))).toEqual([
-      '/?lastcall=1&view=calendar#lastcall', '/search', '/notifications', '/search/chat',
+      '/lastcall?view=calendar', '/search', '/notifications', '/search/chat',
     ])
     for (const link of links) expect(link).toHaveClass('size-11')
   })

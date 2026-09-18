@@ -18,7 +18,7 @@ import OffersPage from './pages/OffersPage'
 import DisputePage from './pages/DisputePage'
 import DisputeDetailPage from './pages/DisputeDetailPage'
 import MarketPage from './pages/MarketPage'
-import LastcallRedirect from './pages/LastcallRedirect'
+import LastcallPage from './pages/LastcallPage'
 import SearchPage from './pages/SearchPage'
 import ApiSearchPage from './pages/ApiSearchPage'
 import ApiSellCreatePage from './pages/ApiSellCreatePage'
@@ -70,7 +70,7 @@ export default function App() {
         {!USE_REAL_API && <Route path="/design/admin-disputes" element={<AdminDisputePreview />} />}
         {!USE_REAL_API && <Route path="/design/admin-disputes/:disputeId" element={<AdminDisputePreview />} />}
         <Route path="/" element={<MarketPage />} />
-        <Route path="/lastcall" element={<LastcallRedirect />} />
+        <Route path="/lastcall" element={<LastcallPage />} />
         <Route path="/users/:userId/reviews" element={<SellerReviewsPage />} />
         <Route path="/users/:userId" element={<PublicProfilePage />} />
 

@@ -10,7 +10,7 @@ import { useAuth } from '../auth/AuthProvider'
 
 const links = [
   { to: '/', label: '마켓' },
-  { to: '/?lastcall=1&view=calendar#lastcall', label: '라스트콜 달력' },
+  { to: '/lastcall?view=calendar', label: '라스트콜 달력' },
   { to: '/search', label: '검색' },
   { to: '/agents', label: '자동구매' },
   { to: '/chat', label: '채팅' },
