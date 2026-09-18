@@ -317,6 +317,31 @@ class PerformanceSyncIntegrationTest {
     }
 
     @Test
+    void stopsAfterConsecutiveKopisCallFailures() {
+        // KOPIS는 호출이 몰리면 이후 요청을 전부 400으로 끊는다. 한 번 막히면 남은 항목도
+        // 전부 실패하므로 계속 두드리지 않고 중단한다.
+        when(kopisClient.getPerformances(any(), any(), anyInt(), eq(100)))
+                .thenReturn(new KopisClient.Page(
+                        List.of("PF1", "PF2", "PF3", "PF4", "PF5", "PF6",
+                                "PF7", "PF8", "PF9", "PF10", "PF11", "PF12"),
+                        false));
+        when(kopisClient.getPerformance(any())).thenThrow(
+                new KopisException(SyncFailureReason.KOPIS_CALL_FAILED, "호출이 막혔다"));
+
+        SyncRunSummary result = syncService.synchronize(RUN_DATE);
+
+        assertThat(result.attemptedCount()).isEqualTo(10);
+        assertThat(result.skippedCount()).isEqualTo(10);
+        assertThat(result.createdCount()).isZero();
+        assertThat(jdbcClient
+                .sql("SELECT aborted_reason FROM performance_sync_run ORDER BY id DESC LIMIT 1")
+                .query(String.class).single())
+                .contains("연속 10회");
+        assertThat(jdbcClient.sql("SELECT COUNT(*) FROM performance").query(Integer.class).single())
+                .isZero();
+    }
+
+    @Test
     void adminCanReadRunsButUserCannot() throws Exception {
         when(kopisClient.getPerformances(any(), any(), anyInt(), eq(100)))
                 .thenReturn(new KopisClient.Page(List.of("PF1"), false));

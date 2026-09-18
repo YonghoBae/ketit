@@ -166,7 +166,10 @@ getit:
     # 200건은 최악 400호출로 발견 패스가 쓰고 남는 예산 안에 들어간다.
     refresh-limit: 200
     refresh-horizon-days: 30
-    min-request-interval: ${KOPIS_MIN_REQUEST_INTERVAL:PT0.125S}
+    # 0.125초(초당 8회)로 두면 70여 회 만에 KOPIS가 이후 요청을 전부 400으로 끊는다
+    # (2026-09-18 실측: 250회 중 71번째부터 179회 연속 400, 잠시 쉬면 복구).
+    # 0.5초(초당 2회)로는 120회 연속 전부 200이었다. 야간 배치라 느려도 된다.
+    min-request-interval: ${KOPIS_MIN_REQUEST_INTERVAL:PT0.5S}
     cron: ${KOPIS_SYNC_CRON:0 0 4 * * MON}
 
 app:
