@@ -38,7 +38,7 @@ export default function ApiListingCard({
   const badges = (
     <>
       {item.type === 'DUTCH' && <span className="rounded-pill bg-orange-soft px-2 py-0.5 text-xs font-semibold">실시간 인하</span>}
-      {item.sellerAttestedAdjacent && <span className="rounded-pill bg-green-soft px-2 py-0.5 text-xs font-semibold text-green-deep">연석 보증</span>}
+      {item.sellerAttestedAdjacent && <span className="rounded-pill bg-green-soft px-2 py-0.5 text-xs font-semibold text-brand-green">연석 보증</span>}
     </>
   )
 
@@ -57,7 +57,7 @@ export default function ApiListingCard({
         <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-1">
           <p className="text-xl font-extrabold text-ink">{won(item.unitPrice)}</p>
           <p className="text-xs text-ink-secondary">정가 {won(item.faceValue)}</p>
-          {discount > 0 && <span className="rounded-pill bg-green-soft px-2 py-0.5 text-xs font-bold text-green-deep">{discount}% 낮음</span>}
+          {discount > 0 && <span className="rounded-pill bg-green-soft px-2 py-0.5 text-xs font-bold text-brand-green">{discount}% 낮음</span>}
         </div>
       </Link>
     )

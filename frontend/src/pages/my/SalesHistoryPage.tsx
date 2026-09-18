@@ -78,7 +78,7 @@ function ApiListingCard({ listing, hidden }: { listing: OwnedListing; hidden?: b
 function ApiSoldCard({ order }: { order: SellerOrderItem }) {
   const startsAt = new Date(order.listing.sessionStartsAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
   return <article className="grid gap-2 rounded-md bg-surface p-4 shadow-sm">
-    <div className="flex items-start justify-between gap-3"><div className="min-w-0"><h2 className="truncate font-bold">{order.listing.performanceTitle}</h2><p className="mt-1 text-xs text-ink-secondary">{startsAt} · {order.listing.seatGrade} · {order.quantity}매</p></div><span className="shrink-0 rounded-pill bg-green-soft px-2 py-1 text-xs font-bold text-green-deep">{order.status === 'CONFIRMED' ? '거래 완료' : listingStatusText.SOLD}</span></div>
+    <div className="flex items-start justify-between gap-3"><div className="min-w-0"><h2 className="truncate font-bold">{order.listing.performanceTitle}</h2><p className="mt-1 text-xs text-ink-secondary">{startsAt} · {order.listing.seatGrade} · {order.quantity}매</p></div><span className="shrink-0 rounded-pill bg-green-soft px-2 py-1 text-xs font-bold text-brand-green">{order.status === 'CONFIRMED' ? '거래 완료' : listingStatusText.SOLD}</span></div>
     <div className="flex items-end justify-between"><span className="text-xs text-ink-secondary">정산 {order.settlementState ?? '대기'}</span><strong className="text-lg">{order.totalAmount.toLocaleString('ko-KR')}원</strong></div>
     <Link className="mt-1 inline-flex min-h-11 items-center justify-center rounded-md border border-line text-sm font-bold" to={`/trade/${order.id}`}>거래 상세</Link>
   </article>
@@ -120,7 +120,7 @@ function ApiSalesHistoryPage() {
   return <div>
     <h1 className="sr-only">판매 관리</h1>
     <div className="mb-3 flex border-b border-line">
-      {[['selling', '판매 중'], ['sold', '판매 내역'], ['hidden', '숨긴 매물']].map(([id, label]) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)} className={`min-h-11 flex-1 border-b-2 text-sm font-semibold ${tab === id ? 'border-green-deep text-green-deep' : 'border-transparent text-ink-secondary'}`}>{label}</button>)}
+      {[['selling', '판매 중'], ['sold', '판매 내역'], ['hidden', '숨긴 매물']].map(([id, label]) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)} className={`min-h-11 flex-1 border-b-2 text-sm font-semibold ${tab === id ? 'border-green-deep text-brand-green' : 'border-transparent text-ink-secondary'}`}>{label}</button>)}
     </div>
     {loading && <LoadingState />}
     {!!error && <ErrorState error={error} action={<button className="min-h-11 rounded-md border border-line px-4 font-bold" onClick={reload}>다시 시도</button>} />}

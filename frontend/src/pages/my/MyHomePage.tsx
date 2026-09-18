@@ -58,7 +58,7 @@ function QuickLinkIcon({ type }: { type: (typeof quickLinks)[number][2] }) {
 
 function QuickLink({ label, to, icon }: { label: string; to: string; icon: ReactNode }) {
   return <Link to={to} className="flex min-h-[104px] min-w-0 flex-col items-center justify-center gap-2 px-2 py-4 text-center transition-colors hover:bg-soft">
-    <span className="grid h-9 w-9 place-items-center text-green-deep">{icon}</span>
+    <span className="grid h-9 w-9 place-items-center text-brand-green">{icon}</span>
     <span className="text-sm font-bold text-ink">{label}</span>
   </Link>
 }
@@ -84,7 +84,7 @@ export default function MyHomePage() {
       <section className={`${cardClass} grid gap-3`} aria-label="내 계정 정보">
         <p className="break-all text-sm">{profile.email}</p>
         <p className="text-sm">휴대전화: {profile.phoneNumber ?? '등록되지 않음'} · {profile.phoneVerified ? '인증 완료' : '미인증'}</p>
-        <div className="flex flex-wrap gap-4"><Link className="inline-flex min-h-11 items-center font-bold text-green-deep" to="/my/profile">프로필 관리</Link><Link className="inline-flex min-h-11 items-center font-bold" to={`/users/${profile.id}`}>내 공개 프로필 보기</Link></div>
+        <div className="flex flex-wrap gap-4"><Link className="inline-flex min-h-11 items-center font-bold text-brand-green" to="/my/profile">프로필 관리</Link><Link className="inline-flex min-h-11 items-center font-bold" to={`/users/${profile.id}`}>내 공개 프로필 보기</Link></div>
         {profile.sellSuspendedUntil && <p className="text-sm">판매 정지 종료 예정: {new Date(profile.sellSuspendedUntil).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })}</p>}
         {profile.reactivationPendingListingCount > 0 && <p className="text-sm">다시 활성화할 매물이 {profile.reactivationPendingListingCount}개 있습니다. <Link className="underline" to="/my/listings">내 매물 관리</Link>에서 확인해주세요.</p>}
         <p className="font-bold">보유 포인트: {typeof profile.pointBalance === 'number' ? `${profile.pointBalance.toLocaleString('ko-KR')}P` : '확인 필요'}</p>

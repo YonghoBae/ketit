@@ -209,7 +209,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
         <Question>어떤 티켓을 파세요?</Question>
         {ocrApplied && <p role="status" className="rounded-md bg-green-soft p-3 text-sm text-ink">사진에서 읽은 정보를 채웠어요. 공연을 확인하고, 매수와 판매가는 직접 정해주세요.</p>}
         {performanceId ? (
-          performance ? <ShowCard show={performance} selected action={<button type="button" className="text-sm font-bold text-green-deep" onClick={() => pickPerformance(0)}>변경</button>} />
+          performance ? <ShowCard show={performance} selected action={<button type="button" className="text-sm font-bold text-brand-green" onClick={() => pickPerformance(0)}>변경</button>} />
             : metadataLoading ? <LoadingState message="공연 정보를 불러오는 중이에요." /> : null
         ) : <>
           <SearchField value={query} onChange={setQuery} placeholder="공연명, 아티스트" label="공연 검색" />
@@ -236,7 +236,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
           <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="회차">
             {sessions.map((item) => { const value = seoulInput(item.startsAt); return <button key={item.id} type="button" role="radio" aria-checked={draft.session === value} className={chipClass(draft.session === value)} onClick={() => { change('session', value); setFreeSession(false) }}>{value.replace('T', ' ')}</button> })}
             {sessionCursor && <button type="button" className={chipClass(false)} disabled={sessionLoading} onClick={() => void moreSessions()}>{sessionLoading ? '불러오는 중…' : '회차 더 보기'}</button>}
-            {!freeSession && <button type="button" className="inline-flex min-h-11 items-center px-2 text-sm font-bold text-green-deep" onClick={() => setFreeSession(true)}>{sessions.length ? '목록에 없어요' : '회차 직접 입력'}</button>}
+            {!freeSession && <button type="button" className="inline-flex min-h-11 items-center px-2 text-sm font-bold text-brand-green" onClick={() => setFreeSession(true)}>{sessions.length ? '목록에 없어요' : '회차 직접 입력'}</button>}
           </div>
           {/* 자유 입력은 세 경우만: 사용자가 '목록에 없어요'를 눌렀거나, 회차 목록이 비었거나, 사진에서 읽은 회차가 목록에 없을 때.
               사진 회차가 칩과 같으면 칩만 켜져 있어야 한다 — 둘 다 보이면 어느 쪽이 진짜인지 헷갈린다. */}
@@ -273,7 +273,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
         {draft.type === 'NORMAL' ? <>
           <div className="grid gap-1">
             {text('price', '1매당 판매가', { type: 'number', min: 1000, step: 1000, inputMode: 'numeric' })}
-            {faceValue && Number(draft.price) > 0 && <p className="text-xs text-ink-secondary tabular-nums">{Number(draft.price) > faceValue ? <span className="text-red-800">정가를 넘을 수 없어요</span> : <>정가보다 <span className="font-bold text-green-deep">{Math.round((1 - Number(draft.price) / faceValue) * 100)}% 낮음</span></>}</p>}
+            {faceValue && Number(draft.price) > 0 && <p className="text-xs text-ink-secondary tabular-nums">{Number(draft.price) > faceValue ? <span className="text-red-800">정가를 넘을 수 없어요</span> : <>정가보다 <span className="font-bold text-brand-green">{Math.round((1 - Number(draft.price) / faceValue) * 100)}% 낮음</span></>}</p>}
           </div>
           <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="checkbox checkbox-sm" checked={negotiable} onChange={(event) => setNegotiable(event.target.checked)} />가격제안 허용</label>
         </> : <>
@@ -305,7 +305,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
               <p className="truncate text-base font-bold text-ink">{performance?.title}</p>
               <p className="tabular-nums">{sessionLabel}</p>
               <p>{draft.seatGrade}{draft.seatType === 'RESERVED' ? ` ${draft.floor}층 ${draft.rowNo}열 ${draft.numbers}번` : ` 입장 ${draft.numbers}번`} · {draft.quantity}매</p>
-              <p className="mt-1 text-xs font-semibold text-green-deep">{draft.type === 'NORMAL' ? '일반 판매' : '자동인하'}</p>
+              <p className="mt-1 text-xs font-semibold text-brand-green">{draft.type === 'NORMAL' ? '일반 판매' : '자동인하'}</p>
               <p className="text-lg font-bold text-ink tabular-nums">{draft.type === 'NORMAL' ? won(Number(draft.price) || 0) : `${won(Number(draft.startPrice) || 0)} → ${won(Number(draft.floorPrice) || 0)}`}</p>
             </div>
           </div>

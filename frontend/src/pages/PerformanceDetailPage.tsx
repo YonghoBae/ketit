@@ -60,7 +60,7 @@ export default function PerformanceDetailPage() {
   if (performanceId === null || notFound) return <Navigate to="/" replace />
   if (loading) return <LoadingState message="공연과 회차를 불러오는 중이에요." />
   if (error || !data) {
-    return <ErrorState error={error} title="공연 정보를 불러오지 못했어요." action={<Link className="inline-flex min-h-11 items-center font-bold text-green-deep" to="/">마켓으로 돌아가기</Link>} />
+    return <ErrorState error={error} title="공연 정보를 불러오지 못했어요." action={<Link className="inline-flex min-h-11 items-center font-bold text-brand-green" to="/">마켓으로 돌아가기</Link>} />
   }
 
   const { performance, sessions } = data
@@ -85,7 +85,7 @@ export default function PerformanceDetailPage() {
 
         <div className="flex min-w-0 flex-col gap-5">
           <header>
-            {performance.genre && <p className="text-xs font-bold text-green-deep">{performance.genre}</p>}
+            {performance.genre && <p className="text-xs font-bold text-brand-green">{performance.genre}</p>}
             <h2 className="mt-1 text-xl font-extrabold tracking-[-0.035em] text-ink">{performance.title}</h2>
             <p className="mt-2 text-sm text-ink-secondary">{performance.venueName ?? '공연장 정보 없음'}</p>
             <p className="mt-1 text-xs text-ink-secondary">{formatDate(performance.startsOn)} ~ {formatDate(performance.endsOn)}</p>

@@ -92,12 +92,12 @@ export default function ApiSearchPage() {
         <button type="button" onClick={() => { setSheetKey((n) => n + 1); setSheetOpen(true) }}
           className="flex min-h-11 items-center gap-1.5 rounded-pill border border-ink bg-surface px-4 text-sm font-bold text-ink transition-colors duration-200 ease-out hover:bg-soft">
           필터
-          {chips.length > 0 && <span className="tabular-nums text-green-deep">{chips.length}</span>}
+          {chips.length > 0 && <span className="tabular-nums text-brand-green">{chips.length}</span>}
         </button>
         {chips.map((chip, index) => (
           <button key={`${chip.filter}-${index}`} type="button" onClick={() => drop(chip)}
             aria-label={`${chip.label} 조건 빼기`}
-            className="flex min-h-11 items-center gap-1.5 rounded-pill border border-green-line bg-green-soft px-3.5 text-sm font-bold text-green-deep transition-colors duration-200 ease-out hover:bg-surface">
+            className="flex min-h-11 items-center gap-1.5 rounded-pill border border-green-line bg-green-soft px-3.5 text-sm font-bold text-brand-green transition-colors duration-200 ease-out hover:bg-surface">
             {chip.label}<span aria-hidden="true">×</span>
           </button>
         ))}

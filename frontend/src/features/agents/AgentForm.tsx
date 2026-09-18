@@ -64,7 +64,7 @@ const field =
 
 const chipBase =
   'flex min-h-[44px] items-center justify-center gap-1 rounded-sm border px-2 text-center text-xs font-bold transition-colors'
-const chipOn = 'border-green bg-green-soft text-green-deep'
+const chipOn = 'border-green bg-green-soft text-brand-green'
 const chipOff = 'border-line bg-surface text-ink hover:border-green'
 
 function Chip({
@@ -213,7 +213,7 @@ export default function AgentForm({
             <button
               type="button"
               onClick={() => setReview(null)}
-              className="min-h-[44px] shrink-0 rounded-sm px-3 text-sm font-bold text-green-deep underline"
+              className="min-h-[44px] shrink-0 rounded-sm px-3 text-sm font-bold text-brand-green underline"
             >
               조건 변경
             </button>
@@ -264,7 +264,7 @@ export default function AgentForm({
           <Row label="최대 결제 승인 한도" value={limit} />
         </div>
 
-        <p className="flex items-start gap-2 rounded-md bg-green-soft px-3 py-2.5 text-xs text-green-deep">
+        <p className="flex items-start gap-2 rounded-md bg-green-soft px-3 py-2.5 text-xs text-brand-green">
           <ShieldIcon className="mt-0.5 h-4 w-4 shrink-0" />
           개정 공연법을 준수하며 정가 이하 매물만 자동 매칭됩니다. 결제 대금은 에스크로로 안전
           보관됩니다.
@@ -362,7 +362,7 @@ export default function AgentForm({
           />
           <span
             className={`text-xs font-bold ${
-              adjacentAvailable ? 'text-green-deep' : 'text-ink-secondary'
+              adjacentAvailable ? 'text-brand-green' : 'text-ink-secondary'
             }`}
           >
             판매자 연석 보증 필수{adjacentAvailable ? ` (${quantityLabel} 연석)` : ' (지정석 2매 이상)'}
