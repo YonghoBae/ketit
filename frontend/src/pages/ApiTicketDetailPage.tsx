@@ -1,3 +1,4 @@
+import { performanceTitle } from '../features/market/performanceTitle'
 import { useState } from 'react'
 import { Link, Navigate, useParams } from 'react-router'
 import { useListingDetail } from '../api/useListingDetail'
@@ -53,7 +54,7 @@ export default function ApiTicketDetailPage() {
         <header>
           <span className={`inline-flex rounded-pill px-2.5 py-1 text-xs font-bold ${available ? 'bg-green-soft text-green-deep' : 'bg-soft text-ink-secondary'}`}>{statusLabel[listing.status]}</span>
           <p className="mt-3 text-xs font-bold text-green-deep">{performance.genre}</p>
-          <h2 className="mt-1 text-xl font-extrabold tracking-[-0.035em] text-ink">{performance.title}</h2>
+          <h2 className="mt-1 text-xl font-extrabold tracking-[-0.035em] text-ink">{performanceTitle(performance.title, performance.venueName)}</h2>
           <p className="mt-2 text-sm text-ink-secondary">{dateTime.format(new Date(listing.sessionStartsAt))} · {performance.venueName}</p>
         </header>
 

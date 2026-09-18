@@ -1,3 +1,4 @@
+import { performanceTitle } from '../features/market/performanceTitle'
 import { useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useListingSearch } from '../api/useListingSearch'
@@ -61,7 +62,7 @@ function LastcallCard({ item }: { item: LastcallItem }) {
     {item.poster ? <img src={item.poster} alt="" width={72} height={108} className="aspect-[2/3] h-full min-h-[96px] w-full rounded-sm object-cover" /> : <div aria-hidden="true" className="aspect-[2/3] min-h-[96px] rounded-sm bg-soft" />}
     <div className="min-w-0">
       <span className="inline-flex rounded-sm border border-orange bg-orange-soft px-2 py-0.5 text-xs font-bold text-ink">라스트콜</span>
-      <h3 className="mt-1 text-base font-bold text-ink [overflow-wrap:anywhere] md:[overflow-wrap:normal]">{item.title}</h3>
+      <h3 className="mt-1 text-base font-bold text-ink [overflow-wrap:anywhere] md:[overflow-wrap:normal]">{performanceTitle(item.title, item.venue)}</h3>
       <p className="mt-1 text-xs text-ink-secondary">{dayLabel.format(item.startsAt)} {timeLabel.format(item.startsAt)} · {item.venue}</p>
       <p className="mt-1 text-xs text-ink-secondary">{item.seat} · {item.quantity}매</p>
     </div>

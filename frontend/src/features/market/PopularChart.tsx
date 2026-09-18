@@ -1,3 +1,4 @@
+import { performanceTitle } from './performanceTitle'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { won, type Ticket } from '../../data/mockData'
@@ -22,7 +23,7 @@ export default function PopularChart({ tickets }: { tickets: Ticket[] }) {
     <ol className="grid gap-1">{ranked.map(({ ticket, movement }, index) => <li key={ticket.id}><Link to={`/tickets/${ticket.id}`} className="group grid grid-cols-[2rem_2.75rem_minmax(0,1fr)_auto] items-center gap-3 rounded-md px-2 py-2 transition-colors hover:bg-white/10 focus-visible:bg-white/10 sm:grid-cols-[2.5rem_3.25rem_minmax(0,1fr)_auto]">
       <strong className="text-center text-xl tabular-nums">{index + 1}</strong>
       <img src={ticket.poster} alt="" width={52} height={68} className="aspect-[3/4] w-full rounded-sm object-cover" />
-      <span className="min-w-0"><span className="block truncate text-sm font-bold sm:text-base">{ticket.title}</span><span className="mt-0.5 block truncate text-xs text-white/65">{ticket.venue}</span></span>
+      <span className="min-w-0"><span className="block truncate text-sm font-bold sm:text-base">{performanceTitle(ticket.title, ticket.venue)}</span><span className="mt-0.5 block truncate text-xs text-white/65">{ticket.venue}</span></span>
       <span className="text-right"><span className="block text-sm font-bold tabular-nums">{won(ticket.price)}부터</span><span className={`mt-0.5 block text-xs ${movement > 0 ? 'text-green' : 'text-white/60'}`}>{movementLabel(movement)}</span></span>
     </Link></li>)}</ol>
   </section>

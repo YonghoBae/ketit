@@ -1,3 +1,4 @@
+import { performanceTitle } from '../market/performanceTitle'
 import type { ReactNode } from 'react'
 import type { PerformanceSummary } from '../../api'
 import { won } from '../../data/mockData'
@@ -49,7 +50,7 @@ export function ShowCard({ show, selected, onClick, action }: { show: Performanc
     <>
       {show.posterUrl ? <img src={show.posterUrl} alt="" className="h-16 w-12 shrink-0 rounded-sm bg-soft object-cover" /> : <span className="h-16 w-12 shrink-0 rounded-sm bg-soft" aria-hidden="true" />}
       <span className="min-w-0 flex-1 text-left">
-        <span className="block truncate text-base font-bold text-ink">{show.title}</span>
+        <span className="block truncate text-base font-bold text-ink">{performanceTitle(show.title, show.venueName)}</span>
         <span className="block text-xs text-ink-secondary">{show.genre} · {show.venueName}</span>
         <span className="block text-xs text-ink-secondary tabular-nums">{show.startsOn} ~ {show.endsOn}</span>
       </span>
