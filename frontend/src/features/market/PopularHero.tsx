@@ -15,12 +15,12 @@ export type PopularHeroItem = {
 
 function Poster({ item }: { item: PopularHeroItem }) {
   const [failed, setFailed] = useState(false)
-  if (!item.posterUrl || failed) return <div className="absolute inset-0 bg-[radial-gradient(circle_at_75%_20%,rgba(54,211,153,0.28),transparent_35%),linear-gradient(135deg,#252b27,#090b0a)]" aria-hidden="true"><span className="absolute right-5 top-4 text-[5rem] font-black leading-none text-white/5 sm:text-[8rem]">K</span></div>
-  return <img src={item.posterUrl} alt="" onError={() => setFailed(true)} className="absolute inset-0 size-full object-cover" />
+  if (!item.posterUrl || failed) return <div className="grid h-[360px] place-items-center bg-[radial-gradient(circle_at_70%_20%,rgba(54,211,153,0.22),transparent_35%),linear-gradient(135deg,#252b27,#090b0a)] sm:h-[440px] lg:h-[520px]" role="img" aria-label={`${item.title} 포스터 준비 중`}><span aria-hidden="true" className="text-[6rem] font-black leading-none text-white/5 sm:text-[8rem]">K</span></div>
+  return <div className="grid h-[360px] place-items-center bg-black/35 sm:h-[440px] lg:h-[520px]"><img src={item.posterUrl} alt={`${item.title} 포스터`} onError={() => setFailed(true)} className="size-full object-contain" /></div>
 }
 
 export default function PopularHero({ items, description }: { items: PopularHeroItem[]; description: string }) {
-  const [viewportRef, embla] = useEmblaCarousel({ loop: items.length > 1 })
+  const [viewportRef, embla] = useEmblaCarousel({ align: 'center', loop: items.length > 1 })
   const [selected, setSelected] = useState(0)
   const sync = useCallback(() => { if (embla) setSelected(embla.selectedScrollSnap()) }, [embla])
 
@@ -42,19 +42,22 @@ export default function PopularHero({ items, description }: { items: PopularHero
   )
 
   return (
-    <section aria-labelledby="popular-heading" className="relative overflow-hidden rounded-lg bg-ink text-white">
+    <section aria-labelledby="popular-heading" className="overflow-hidden rounded-lg bg-ink py-5 text-white sm:py-7">
       <h2 id="popular-heading" className="sr-only">많이 본 공연</h2>
-      <div ref={viewportRef} className="overflow-hidden">
-        <ol className="flex touch-pan-y">
-          {items.map((item, index) => <li key={item.id} className="min-w-0 flex-[0_0_100%]">
-            <Link to={`/performances/${item.id}`} aria-label={`${index + 1}위 ${item.title} 상세 보기`} className="group relative isolate grid min-h-[390px] content-end overflow-hidden p-5 focus-visible:outline-offset-[-3px] sm:min-h-[440px] sm:p-8 md:min-h-[470px]">
+      <div className="flex items-start justify-between gap-4 px-5 sm:px-8">
+        <div><p className="text-xs font-black tracking-[0.18em] text-white">KETIT CHART</p><p className="mt-1 text-xs text-white/65">{description}</p></div>
+        {items.length > 1 && <div className="flex items-center gap-2"><button type="button" onClick={() => embla?.scrollPrev()} aria-label="이전 인기 공연" className="grid size-11 place-items-center rounded-full border border-white/30 bg-white/5 text-xl transition-colors hover:bg-white/10">‹</button><button type="button" onClick={() => embla?.scrollNext()} aria-label="다음 인기 공연" className="grid size-11 place-items-center rounded-full border border-white/30 bg-white/5 text-xl transition-colors hover:bg-white/10">›</button></div>}
+      </div>
+      <div ref={viewportRef} className="mt-5 overflow-hidden">
+        <ol className="flex touch-pan-y items-center">
+          {items.map((item, index) => <li key={item.id} className="min-w-0 flex-[0_0_74%] px-1.5 sm:flex-[0_0_50%] sm:px-2.5 lg:flex-[0_0_38%]">
+            <Link to={`/performances/${item.id}`} aria-label={`${index + 1}위 ${item.title} 상세 보기`} className={`group block overflow-hidden rounded-md border bg-black/20 transition-[opacity,transform,border-color] duration-300 motion-reduce:transition-none ${selected === index ? 'scale-100 border-white/35 opacity-100' : 'scale-[0.92] border-white/10 opacity-55 hover:opacity-80'}`}>
               <Poster item={item} />
-              <div className="absolute inset-0 bg-gradient-to-t from-black via-black/55 to-black/5" aria-hidden="true" />
-              <div className="relative z-10 max-w-2xl">
+              <div className="border-t border-white/10 p-4 sm:p-5">
                 <div className="flex items-center gap-2 text-xs font-extrabold tracking-[0.14em] text-green"><span className="grid size-8 place-items-center rounded-full bg-green text-base text-ink">{index + 1}</span>MOST VIEWED</div>
-                <h3 className="mt-3 break-keep text-[clamp(1.65rem,7vw,3.25rem)] font-black leading-[1.08] tracking-[-0.035em]">{item.title}</h3>
-                <p className="mt-3 line-clamp-2 text-sm font-semibold text-white/80 sm:text-base">{[item.periodLabel, item.venueName].filter(Boolean).join(' · ')}</p>
-                <div className="mt-5 flex min-h-6 flex-wrap items-center gap-x-4 gap-y-1 text-sm font-bold">
+                <h3 className="mt-3 line-clamp-2 break-keep text-lg font-black leading-tight tracking-[-0.025em] sm:text-xl">{item.title}</h3>
+                <p className="mt-2 line-clamp-2 text-xs font-semibold text-white/70 sm:text-sm">{[item.periodLabel, item.venueName].filter(Boolean).join(' · ')}</p>
+                <div className="mt-4 flex min-h-6 flex-wrap items-center gap-x-3 gap-y-1 text-xs font-bold sm:text-sm">
                   {item.lowestUnitPrice !== undefined && <span>{won(item.lowestUnitPrice)}부터</span>}
                   {item.listingCount !== undefined && <span className="text-white/65">매물 {item.listingCount}건</span>}
                   <span className="ml-auto text-green group-hover:underline">상세 보기</span>
@@ -64,10 +67,8 @@ export default function PopularHero({ items, description }: { items: PopularHero
           </li>)}
         </ol>
       </div>
-      <div className="absolute left-5 top-5 z-10 sm:left-8 sm:top-7"><p className="text-xs font-black tracking-[0.18em] text-white">KETIT CHART</p><p className="mt-1 text-xs text-white/65">{description}</p></div>
-      {items.length > 1 && <div className="absolute right-5 top-5 z-10 flex items-center gap-2 sm:right-8 sm:top-7"><button type="button" onClick={() => embla?.scrollPrev()} aria-label="이전 인기 공연" className="grid size-9 place-items-center rounded-full border border-white/30 bg-black/20 text-lg backdrop-blur-sm">‹</button><button type="button" onClick={() => embla?.scrollNext()} aria-label="다음 인기 공연" className="grid size-9 place-items-center rounded-full border border-white/30 bg-black/20 text-lg backdrop-blur-sm">›</button></div>}
-      <div className="absolute bottom-[7.25rem] left-5 z-10 flex items-center gap-1.5 sm:bottom-[8rem] sm:left-8" aria-label={`${items.length}개 중 ${selected + 1}번째 공연`}>
-        {items.map((item, index) => <button key={item.id} type="button" aria-label={`${index + 1}번째 인기 공연 보기`} aria-current={selected === index ? 'true' : undefined} onClick={() => embla?.scrollTo(index)} className={`h-1.5 rounded-full transition-[width,background-color] motion-reduce:transition-none ${selected === index ? 'w-7 bg-green' : 'w-2 bg-white/45'}`} />)}
+      <div className="mt-5 flex items-center justify-center gap-1.5" aria-label={`${items.length}개 중 ${selected + 1}번째 공연`}>
+        {items.map((item, index) => <button key={item.id} type="button" aria-label={`${index + 1}번째 인기 공연 보기`} aria-current={selected === index ? 'true' : undefined} onClick={() => embla?.scrollTo(index)} className={`min-h-11 rounded-full px-1 transition-opacity motion-reduce:transition-none ${selected === index ? 'opacity-100' : 'opacity-55'}`}><span className={`block h-1.5 rounded-full transition-[width,background-color] motion-reduce:transition-none ${selected === index ? 'w-7 bg-green' : 'w-2 bg-white'}`} /></button>)}
       </div>
     </section>
   )
