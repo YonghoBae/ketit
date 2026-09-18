@@ -35,6 +35,7 @@ describe('desktop header', () => {
     const expected = [
       ['KETIT', '/'],
       ['마켓', '/'],
+      ['라스트콜 달력', '/?lastcall=1&view=calendar#lastcall'],
       ['검색', '/search'],
       ['자동구매', '/agents'],
       ['채팅', '/chat'],
@@ -227,7 +228,7 @@ describe('bottom nav active tab', () => {
 
   it.each([
     ['/', '티켓'],
-    ['/lastcall', '라스트콜'],
+    ['/lastcall', '티켓'],
     ['/agents', '자동구매'],
     ['/my', '마이'],
     ['/my/wishlist', '마이'],

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useNavigate } from 'react-router'
 import { describe, expect, it } from 'vitest'
@@ -27,15 +27,17 @@ describe('LastcallPage', () => {
     expect(screen.getByText('2026년 9월')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '2월 31일 라스트콜' })).not.toBeInTheDocument()
   })
-  it('shows the approved list view and keeps the navigation active', () => {
+  it('redirects the old URL to the integrated home section', async () => {
     renderPage()
-    expect(screen.getByRole('heading', { name: '공연일로 찾는 라스트콜' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '라스트콜' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '리스트 보기' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByText('뮤지컬 웃는 남자')).toBeInTheDocument()
-    expect(screen.getByText('DAY6 2026 WORLD TOUR')).toBeInTheDocument()
+    const lastcall = screen.getByRole('region', { name: '라스트콜' })
+    expect(within(lastcall).getByText('뮤지컬 웃는 남자')).toBeInTheDocument()
+    expect(within(lastcall).getByText('DAY6 2026 WORLD TOUR')).toBeInTheDocument()
     const nav = screen.getByRole('navigation', { name: '주요 화면' })
-    expect(within(nav).getByRole('link', { name: '라스트콜' })).toHaveAttribute('aria-current', 'page')
-    expect(document.title).toBe('공연일로 찾는 라스트콜 · KETIT')
+    expect(within(nav).getByRole('link', { name: '티켓' })).toHaveAttribute('aria-current', 'page')
+    await waitFor(() => expect(lastcall).toHaveFocus())
+    expect(document.title).toBe('마켓 · KETIT')
   })
 
   it('switches to the calendar and filters cards by the selected date', async () => {
