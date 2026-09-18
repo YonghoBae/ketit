@@ -125,7 +125,7 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
   {
     // 원본 chat-room (4212): 제목이 상대방 이름이라 페이지가 useBackBarTitle로 덮어쓴다.
     path: '/chat/:threadId',
-    chrome: { backBar: { title: '채팅' }, bottomNav: false, padBottom: 'pb-28' },
+    chrome: { backBar: { title: '채팅' }, bottomNav: false, padBottom: 'pb-0', hideFooter: true },
   },
   {
     path: '/trade/:orderId',

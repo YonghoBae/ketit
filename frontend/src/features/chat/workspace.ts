@@ -5,9 +5,10 @@ import { connectChat, previewTransport } from './transport'
 import { attachmentPolicies, validateAttachments } from '../common/attachmentPolicy'
 
 export function createChatPreview(): typeof chatApi {
-  const rooms: ChatRoom[] = [7781, 7782, 7783].map((roomId, i) => ({ roomId, orderId: 9107 + i, listingId: 7101 + i, listingType: 'NORMAL', listingStatus: 'SOLD', unitPrice: 50000, faceValue: 100000, quantity: 1, buyerId: 4021, sellerId: 733, counterpartNickname: i === 1 ? '예시 구매자' : '예시 판매자', myRole: i === 1 ? 'SELLER' : 'BUYER', unreadCount: 0, myLastReadMessageId: null, createdAt: '2026-09-01T10:00:00+09:00' }))
+  const rooms: ChatRoom[] = [7781, 7782, 7783].map((roomId, i) => ({ roomId, orderId: 9107 + i, listingId: 7101 + i, listingType: 'NORMAL', listingStatus: 'SOLD', unitPrice: 50000, faceValue: 100000, quantity: 1, buyerId: 4021, sellerId: 733, counterpartNickname: i === 1 ? '구매자' : '판매자', myRole: i === 1 ? 'SELLER' : 'BUYER', unreadCount: 0, myLastReadMessageId: null, createdAt: '2026-09-01T10:00:00+09:00' }))
   let sequence = 100
-  const rows: ChatMessage[] = Array.from({ length: 24 }, (_, i) => ({ messageId: i + 1, roomId: 7781, senderId: i % 2 ? 4021 : 733, type: 'TEXT', text: i === 23 ? '티켓 전달 방법을 확인해주세요.' : `예시 주문 대화 ${i + 1}`, images: [], createdAt: new Date(Date.UTC(2026, 8, 1, 1, i)).toISOString() }))
+  const conversation = ['안녕하세요. 티켓 전달 방법을 확인하고 싶어요.', '네, 예매처 공식 양도로 전달드릴게요.', '공연 전날까지 받을 수 있을까요?', '네. 전달이 끝나면 이 채팅으로 알려드리겠습니다.', '양도받을 연락처는 주문 정보와 동일합니다.', '확인했습니다. 오늘 오후에 전달할게요.', '감사합니다. 전달 후 알려주세요.', '티켓 전달을 완료했습니다. 확인 부탁드려요.']
+  const rows: ChatMessage[] = conversation.map((text, i) => ({ messageId: i + 1, roomId: 7781, senderId: i % 2 ? 4021 : 733, type: 'TEXT', text, images: [], createdAt: new Date(Date.UTC(2026, 8, 1, 1, i)).toISOString() }))
   const images = new Map<number, Blob>()
   const room = (id: number) => { const result = rooms.find(r => r.roomId === id); if (!result) throw new ApiError(404, 'CHAT_ROOM_NOT_FOUND', '채팅방을 찾을 수 없습니다.'); return result }
   const append = (id: number, type: 'TEXT' | 'IMAGE', text: string | null, files: readonly File[] = []) => {
@@ -19,7 +20,7 @@ export function createChatPreview(): typeof chatApi {
     rooms: async (_token, cursor) => {
       const start = Number(cursor ?? 0)
       if (!Number.isInteger(start) || start < 0) throw new ApiError(400, 'MALFORMED_REQUEST', '페이지를 다시 조회해주세요.')
-      const items: ChatRoomItem[] = rooms.slice(start, start + 20).map(r => { const last = rows.filter(m => m.roomId === r.roomId).at(-1); return { roomId: r.roomId, orderId: r.orderId, listingId: r.listingId, myRole: r.myRole, counterpartNickname: r.counterpartNickname, counterpartReviewScore: 4.6, listingTitleSummary: `KETIT 예시 공연 · 주문 ${r.orderId}`, unreadCount: r.unreadCount, lastMessage: last ? { messageId: last.messageId, type: last.type, preview: last.text ?? `사진 ${last.images.length}장`, createdAt: last.createdAt } : null } })
+      const items: ChatRoomItem[] = rooms.slice(start, start + 20).map(r => { const last = rows.filter(m => m.roomId === r.roomId).at(-1); return { roomId: r.roomId, orderId: r.orderId, listingId: r.listingId, myRole: r.myRole, counterpartNickname: r.counterpartNickname, counterpartReviewScore: 4.6, listingTitleSummary: `공연 티켓 거래 · 주문 ${r.orderId}`, unreadCount: r.unreadCount, lastMessage: last ? { messageId: last.messageId, type: last.type, preview: last.text ?? `사진 ${last.images.length}장`, createdAt: last.createdAt } : null } })
       return { items, nextCursor: null, hasNext: false }
     },
     room: async (_token, id) => structuredClone(room(id)),
