@@ -86,6 +86,7 @@
 | `price <= faceValue` (`LIST-PRICE-002`) | `NORMAL` | 422 `PRICE_EXCEEDS_FACE_VALUE` |
 | `dutch.startPrice <= faceValue` (`LIST-PRICE-003`) | `DUTCH` | 422 `PRICE_EXCEEDS_FACE_VALUE` |
 | `0 < floorPrice <= startPrice`, `stepAmount >= 1`, `stepIntervalMin >= 1` (`LIST-REG-006`) | `DUTCH` | 422 `DUTCH_PARAMS_INVALID` |
+| `1 <= quantity <= 20`, `-10 <= floor <= 99`, 좌석·입장번호 각각 `>= 1`, `faceValue <= 100,000,000` (`LIST-REG-008`) | 공통 | 422 `VALIDATION_FAILED` (`fieldErrors[].field`에 해당 필드) |
 
 하락폭(`stepAmount`)에는 1,000원 눈금을 걸지 않는다. 최저가가 1,000원 눈금·1,000원 하한을 지키면 계산 현재가가 그 아래로 내려가지 않으므로 모든 시점의 단가가 1,000원 이상임이 이미 보장된다. 최저가와 계산 현재가는 `face_value`와 비교하지 않는다 — 시작가만 막으면 이후 모든 시점의 가격이 정가 이하임이 수식으로 나온다.
 
@@ -159,7 +160,7 @@ discountRate     = ⌊(face_value - currentUnitPrice) × 100 / face_value⌋
 |---|---|---|
 | `performanceId` | Y | 없으면 422 `VALIDATION_FAILED`, 존재하지 않으면 404 `PERFORMANCE_NOT_FOUND` |
 | `sessionStartsAt` | Y | 회차 날짜·시간. 회차 확보(생성·재사용·유일성)는 `PERF-SESSION-003`이 수행한다 |
-| `quantity` | Y | 1 이상 정수. 부분 판매가 없으므로 매수는 거래 단위 그 자체다 |
+| `quantity` | Y | 1 이상 20 이하 정수(`LIST-REG-008`). 부분 판매가 없으므로 매수는 거래 단위 그 자체다 |
 | `seatType` | Y | `RESERVED` \| `STANDING` |
 | `seatGrade` | Y | 좌석등급 |
 | `delivery` | Y | `PIN`·`ONSITE`·`SHIPPING`·`OTHER`의 부분집합, 최소 1개 |
@@ -173,10 +174,10 @@ discountRate     = ⌊(face_value - currentUnitPrice) × 100 / face_value⌋
 
 | 필드 | `RESERVED` | `STANDING` |
 |---|---|---|
-| `floor` | 필수 (정수) | **금지**. 실리면 422 `SEAT_FIELDS_NOT_ALLOWED` |
+| `floor` | 필수 (정수, -10 이상 99 이하 — `LIST-REG-008`) | **금지**. 실리면 422 `SEAT_FIELDS_NOT_ALLOWED` |
 | `rowNo` | 필수 (문자열) | **금지**. 실리면 422 `SEAT_FIELDS_NOT_ALLOWED` |
-| `seatNumbers` | 필수. 길이 = `quantity`, 중복 금지 | 금지 |
-| `entryNo` | 금지 | 필수. 길이 = `quantity` |
+| `seatNumbers` | 필수. 길이 = `quantity`, 각각 1 이상 정수, 중복 금지 | 금지 |
+| `entryNo` | 금지 | 필수. 길이 = `quantity`, 각각 1 이상 정수 |
 | `sellerAttestedAdjacent` | `quantity >= 2`일 때만 `true` 가능 | 항상 `false`. `true`면 422 |
 
 매물유형별 가격 필드
@@ -303,7 +304,7 @@ discountRate     = ⌊(face_value - currentUnitPrice) × 100 / face_value⌋
 | 409 | `PAYMENT_METHOD_NOT_REGISTERED` | 판매자에게 활성 결제수단이 없음 |
 | 400 | `UNKNOWN_FIELD` | 배송비 등 스키마에 없는 필드 |
 | 404 | `PERFORMANCE_NOT_FOUND` | 공연 부재 |
-| 422 | `VALIDATION_FAILED` | 공통 필수 필드 누락, `quantity < 1` |
+| 422 | `VALIDATION_FAILED` | 공통 필수 필드 누락, `LIST-REG-008` 범위 위반(`quantity`·`floor`·`seatNumbers`·`entryNo`·`faceValue`) |
 | 422 | `SESSION_OUT_OF_PERIOD` | 회차 시각이 공연기간 밖 |
 | 422 | `SESSION_ALREADY_STARTED` | 회차 시각이 처리 시점보다 미래가 아님 |
 | 422 | `SEAT_FIELDS_NOT_ALLOWED` | `STANDING`에 `floor`·`rowNo`·`seatNumbers`, `RESERVED`에 `entryNo` |

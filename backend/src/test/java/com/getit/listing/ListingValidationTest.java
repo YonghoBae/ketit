@@ -93,6 +93,45 @@ class ListingValidationTest {
                 """, 422, "SEAT_FIELDS_NOT_ALLOWED");
     }
 
+    /** AC-LIST-REG-008: 매수·층·번호·정가 범위. 화면이 막아도 API 직접 호출은 서버가 막아야 한다. */
+    @Test
+    void registrationBoundsAreEnforced() throws Exception {
+        String seats21 = java.util.stream.IntStream.rangeClosed(1, 21).mapToObj(String::valueOf).collect(java.util.stream.Collectors.joining(","));
+        expectRejectedField("""
+                {"performanceId":53001,"sessionStartsAt":"2027-09-12T19:30:00+09:00","quantity":21,
+                 "seatType":"RESERVED","seatGrade":"VIP","floor":1,"rowNo":"12","seatNumbers":[%s],
+                 "delivery":["PIN"],"type":"NORMAL","price":105000}
+                """.formatted(seats21), "quantity");
+        expectRejectedField("""
+                {"performanceId":53001,"sessionStartsAt":"2027-09-12T19:30:00+09:00","quantity":1,
+                 "seatType":"RESERVED","seatGrade":"VIP","floor":100,"rowNo":"12","seatNumbers":[5],
+                 "delivery":["PIN"],"type":"NORMAL","price":105000}
+                """, "floor");
+        expectRejectedField("""
+                {"performanceId":53001,"sessionStartsAt":"2027-09-12T19:30:00+09:00","quantity":1,
+                 "seatType":"RESERVED","seatGrade":"VIP","floor":1,"rowNo":"12","seatNumbers":[0],
+                 "delivery":["PIN"],"type":"NORMAL","price":105000}
+                """, "seatNumbers");
+        expectRejectedField("""
+                {"performanceId":53002,"sessionStartsAt":"2027-09-12T19:30:00+09:00","quantity":1,
+                 "seatType":"STANDING","seatGrade":"STANDING A","entryNo":[-3],
+                 "delivery":["ONSITE"],"type":"NORMAL","price":50000,"faceValue":60000}
+                """, "entryNo");
+        expectRejectedField("""
+                {"performanceId":53002,"sessionStartsAt":"2027-09-12T19:30:00+09:00","quantity":1,
+                 "seatType":"STANDING","seatGrade":"STANDING A","entryNo":[1],
+                 "delivery":["ONSITE"],"type":"NORMAL","price":50000,"faceValue":100000001}
+                """, "faceValue");
+    }
+
+    private void expectRejectedField(String body, String field) throws Exception {
+        mvc.perform(request(body))
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value(field));
+        assertThat(countListings()).isZero();
+    }
+
     /** AC-LIST-REG-002·003: 번호 배열 길이는 매수와 같아야 한다. */
     @Test
     void seatAndEntryNumberCountsMustMatchQuantity() throws Exception {
