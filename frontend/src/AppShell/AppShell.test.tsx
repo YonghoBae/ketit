@@ -19,12 +19,14 @@ describe('mobile bottom nav', () => {
     renderAt('/')
     const nav = screen.getByRole('navigation', { name: '주요 화면' })
     const expected = [
-      ['티켓', '/'], ['라스트콜', '/lastcall'], ['챗봇', '/search/chat'],
-      ['자동구매', '/agents'], ['마이', '/my'],
+      ['홈', '/'], ['자동구매', '/agents'], ['판매', '/sell'],
+      ['채팅', '/chat'], ['마이페이지', '/my'],
     ]
     for (const [label, href] of expected) {
       expect(within(nav).getByRole('link', { name: label })).toHaveAttribute('href', href)
     }
+    expect(within(nav).queryByRole('link', { name: '라스트콜' })).not.toBeInTheDocument()
+    expect(within(nav).queryByRole('link', { name: '챗봇' })).not.toBeInTheDocument()
   })
 })
 
@@ -112,7 +114,7 @@ describe('2차 이관 라우트', () => {
     ['/my/wishlist', true, true],
     ['/chat/thread-1', true, false],
     ['/checkout/jekyll', true, false],
-    ['/sell', true, false],
+    ['/sell', true, true],
     ['/reverse/new', true, false],
     ['/agents/agent-1/match', true, false],
     ['/my/support', true, false],
@@ -223,17 +225,21 @@ describe('bottom nav active tab', () => {
   // 원본 updateNavActive는 trade를 계정 화면 묶음(MY)으로 본다.
   it('lights MY on /trade/:orderId', () => {
     renderAt('/trade/order-1')
-    expectActiveTab('마이')
+    expectActiveTab('마이페이지')
   })
 
   it.each([
-    ['/', '티켓'],
-    ['/lastcall', '티켓'],
+    ['/', '홈'],
+    ['/lastcall', '홈'],
     ['/agents', '자동구매'],
-    ['/my', '마이'],
-    ['/my/wishlist', '마이'],
+    ['/sell', '판매'],
+    ['/chat', '채팅'],
+    ['/my', '마이페이지'],
+    ['/my/wishlist', '마이페이지'],
   ])('lights %s for %s', async (path, label) => {
     renderAt(path)
+    if (path === '/chat') await screen.findByRole('link', { name: /주문 9107/ })
+    if (path === '/sell') await screen.findByLabelText('공연 검색')
     if (path === '/my') await screen.findByText('제이엠')
     expectActiveTab(label)
   })
