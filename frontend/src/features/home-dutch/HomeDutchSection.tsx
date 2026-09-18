@@ -74,7 +74,7 @@ export default function HomeDutchSection({ load, preview = false, detailPath = (
   }, [load])
 
   return <section aria-labelledby={heading} className="min-w-0 space-y-3">
-    <div><h2 id={heading} className="text-xl font-extrabold text-ink">가격이 내려가는 티켓</h2><p className="mt-1 text-sm text-ink-secondary">현재가와 다음 가격을 비교해 보세요.</p></div>
+    <div><h2 id={heading} className="text-xl font-extrabold text-ink">가격이 내려가는 티켓</h2></div>
     {preview && <p className="text-xs text-muted">미리보기 · 예시 데이터입니다.</p>}
     {loading && <LoadingState message="티켓 가격을 확인하고 있어요." />}
     {error != null ? <ErrorState error={error} title="티켓 가격을 불러오지 못했어요." action={<Button onClick={() => reload.current()}>다시 시도</Button>} />
@@ -85,14 +85,13 @@ export default function HomeDutchSection({ load, preview = false, detailPath = (
           return <Link key={item.listingId} to={detailPath(item.listingId)} reloadDocument={preview} className="min-w-0 overflow-hidden rounded-md border border-line bg-surface text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-deep">
             {item.posterUrl ? <img src={item.posterUrl} alt={`${item.performanceTitle} 포스터`} width={320} height={440} className="aspect-[16/9] w-full object-cover sm:aspect-[3/2]" /> : <div aria-hidden="true" className="aspect-[16/9] w-full bg-soft sm:aspect-[3/2]" />}
             <div className="p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold"><span className="rounded-pill bg-orange-soft px-2 py-1">자동인하</span><span>{state.label}</span></div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold"><span className="rounded-pill bg-orange-soft px-2 py-1">자동인하</span>{state.label && <span>{state.label}</span>}</div>
             <h3 className="mt-4 break-words text-lg font-extrabold [overflow-wrap:anywhere]">{item.performanceTitle}</h3>
             <p className="mt-1 break-words text-sm text-ink-secondary [overflow-wrap:anywhere]">{[item.seatGrade, item.floor ? `${item.floor}층` : '', item.zone, item.rowNo ? `${item.rowNo}열` : ''].filter(Boolean).join(' · ')} · {item.quantity}매</p>
-            <p className="mt-5 text-xs text-muted">현재 1매 가격</p><p className="break-words text-2xl font-extrabold tabular-nums">{won(item.currentUnitPrice)}</p>
+            <p className="mt-5 break-words text-2xl font-extrabold tabular-nums">{won(item.currentUnitPrice)}<span className="ml-1 text-xs font-normal text-ink-secondary">1매</span></p>
             <p className="mt-1 text-xs text-ink-secondary"><span className="line-through">정가 {won(item.faceValue)}</span> · <strong className="text-green-deep">{item.discountRate}% 할인</strong></p>
             <div className="mt-4 border-t border-line pt-3 text-sm">
-              {state.remaining !== null && item.dutch.nextUnitPrice != null && <p>다음 가격 <strong>{won(item.dutch.nextUnitPrice)}</strong></p>}
-              {state.remaining !== null && <p className="mt-1 text-green-deep">{state.remaining > 0 ? <>다음 인하까지 <span className="font-bold tabular-nums">{countdown(state.remaining)}</span></> : '최신 가격을 확인하고 있어요.'}</p>}
+              {state.remaining !== null && item.dutch.nextUnitPrice != null && <p>다음 <strong>{won(item.dutch.nextUnitPrice)}</strong>{state.remaining > 0 ? <span className="text-green-deep"> · <span className="font-bold tabular-nums">{countdown(state.remaining)}</span> 뒤</span> : <span className="text-ink-secondary"> · 확인 중</span>}</p>}
               <p className="mt-1 text-xs text-muted">최저가 {won(item.dutch.floorPrice)}</p>
             </div>
             </div>

@@ -1,7 +1,7 @@
 import { performanceTitle } from '../features/market/performanceTitle'
 import { useState } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router'
-import { CheckCircleIcon, ShieldIcon } from '../AppShell/icons'
+import { CheckCircleIcon } from '../AppShell/icons'
 import {
   discountPct,
   sellersByTicket,
@@ -11,7 +11,6 @@ import {
 } from '../data/mockData'
 import { useStore } from '../data/store'
 import DetailActionBar from '../features/ticket/DetailActionBar'
-import PriceBreakdown from '../features/ticket/PriceBreakdown'
 import RoundPicker from '../features/ticket/RoundPicker'
 import SellerCard from '../features/ticket/SellerCard'
 
@@ -170,13 +169,6 @@ export default function TicketDetailPage() {
             <h3 id="safety-title" className="sr-only">
               안전 거래 안내
             </h3>
-            <div className="flex gap-2 rounded-md bg-green-soft p-3">
-              <ShieldIcon className="mt-0.5 size-5 shrink-0 text-green-deep" />
-              <p className="text-xs text-ink">
-                정가 {won(ticket.listPrice)}보다 {won(ticket.listPrice - ticket.price)} 낮아요. 개정
-                공연법에 따라 결제 총액은 정가를 초과할 수 없습니다.
-              </p>
-            </div>
             <ul className="flex flex-col gap-2 rounded-md bg-soft p-3">
               {safetyNotes.map(([lead, rest]) => (
                 <li key={lead} className="flex gap-2">
@@ -188,14 +180,6 @@ export default function TicketDetailPage() {
               ))}
             </ul>
           </section>
-
-          {/* 8. 가격 상세 */}
-          <PriceBreakdown
-            listPrice={ticket.listPrice}
-            price={ticket.price}
-            deliveryFee={ticket.deliveryFee}
-            deliveryLabel={ticket.delivery}
-          />
 
           {/* 9. 판매자 */}
           {seller && <SellerCard seller={seller} />}

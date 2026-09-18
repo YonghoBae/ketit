@@ -70,7 +70,7 @@ export default function ApiAgentCreatePage() {
 
   if (loading) return <LoadingState message="등록 정보를 불러오는 중이에요." />
   return <div className="grid gap-5">
-    <div><h1 className="sr-only">자동구매 등록</h1><p className="mt-1 text-sm text-ink-secondary">조건에 맞는 매물이 생기면 등록한 카드로 자동 결제합니다.</p></div>
+    <div><h1 className="sr-only">자동구매 등록</h1><p className="mt-1 text-sm text-ink-secondary">조건에 맞는 매물이 나오면 등록한 카드로 결제해요.</p></div>
     {error !== null && <><ErrorState error={error} /><FieldErrors error={error} /></>}
     {methods.length === 0 ? <div className="rounded-md bg-surface p-5"><p className="font-bold">사용 가능한 자동결제 카드가 없습니다.</p><Button className="mt-3" onClick={() => navigate('/my/payments')}>결제수단 등록하기</Button></div> :
     <form onSubmit={submit} className="grid gap-4 rounded-md bg-surface p-5 shadow-sm">
@@ -81,7 +81,6 @@ export default function ApiAgentCreatePage() {
       <label className="grid gap-1.5 text-sm font-semibold">좌석 형태<select className={inputClass} value={seatType} onChange={(event) => { setSeatType(event.target.value); if (event.target.value !== 'RESERVED') setAdjacentOnly(false) }}><option value="">제한 없음</option><option value="RESERVED">지정석</option><option value="STANDING">스탠딩</option></select></label>
       {seatType === 'RESERVED' && Number(quantity) >= 2 && <label className="flex min-h-[44px] items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={adjacentOnly} onChange={(event) => setAdjacentOnly(event.target.checked)} /> 연석만 매칭</label>}
       <fieldset><legend className="mb-2 text-sm font-semibold">만료 시각</legend><div className="mb-2 flex flex-wrap gap-2">{[10, 30, 60, 180].map((minutes) => <button key={minutes} type="button" className="min-h-[44px] rounded-sm border border-line px-3 text-sm font-bold" onClick={() => setExpiresAt(futureLocal(minutes))}>{minutes < 60 ? `${minutes}분` : `${minutes / 60}시간`}</button>)}</div><input aria-label="만료 시각 직접 입력" required type="datetime-local" className={`${inputClass} w-full`} value={expiresAt} min={futureLocal(1)} max={futureLocal(1440)} onChange={(event) => setExpiresAt(event.target.value)} /></fieldset>
-      <p className="rounded-md bg-green-soft p-3 text-xs text-green-deep">등록 시 카드 한도를 조회하지 않으며, 실제 매칭 시점에만 결제가 승인됩니다.</p>
       <Button type="submit" disabled={saving}>{saving ? '등록 중…' : '자동구매 등록하기'}</Button>
     </form>}
   </div>

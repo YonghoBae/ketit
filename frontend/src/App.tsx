@@ -85,9 +85,10 @@ export default function App() {
           <Route path="/my/offers" element={<OffersPage />} />
           <Route path="/agents" element={USE_REAL_API ? <ApiAgentListPage /> : <AgentListPage />} />
           <Route path="/agents/new" element={USE_REAL_API ? <ApiAgentCreatePage /> : <AgentCreatePage />} />
-          <Route path="/agents/new/chat" element={<AgentChatPage />} />
-          <Route path="/agents/:agentId/chat" element={<AgentChatPage />} />
-          <Route path="/agents/:agentId/match" element={<AgentMatchPage />} />
+          {/* 목업 데이터만 있는 화면. 실제 API 모드에서는 라우트를 열지 않는다 — 배포본에 예시 데이터가 보이면 안 된다(2026-09-18). */}
+          {!USE_REAL_API && <Route path="/agents/new/chat" element={<AgentChatPage />} />}
+          {!USE_REAL_API && <Route path="/agents/:agentId/chat" element={<AgentChatPage />} />}
+          {!USE_REAL_API && <Route path="/agents/:agentId/match" element={<AgentMatchPage />} />}
           <Route path="/chat" element={<ChatListPage />} />
           <Route path="/chat/:threadId" element={<ChatRoomPage />} />
           <Route path="/trade/:orderId" element={<TradePage />} />
@@ -98,9 +99,9 @@ export default function App() {
           <Route path="/sell" element={<ApiSellCreatePage />} />
           <Route path="/sell/:listingId/edit" element={<ApiSellCreatePage />} />
           <Route path="/my/listings" element={<MyListingsPage />} />
-          <Route path="/reverse/new" element={<ReverseSetupPage />} />
-          <Route path="/reverse/:id" element={<ReverseAgentPage />} />
-          <Route path="/reverse/listings/:id" element={<ReverseDetailPage />} />
+          {!USE_REAL_API && <Route path="/reverse/new" element={<ReverseSetupPage />} />}
+          {!USE_REAL_API && <Route path="/reverse/:id" element={<ReverseAgentPage />} />}
+          {!USE_REAL_API && <Route path="/reverse/listings/:id" element={<ReverseDetailPage />} />}
           <Route path="/my" element={<MyHomePage />} />
           <Route path="/my/profile" element={<ProfileEditPage />} />
           <Route path="/my/violations" element={<MyViolationsPage />} />

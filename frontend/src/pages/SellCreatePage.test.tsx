@@ -8,6 +8,7 @@ import { AuthProvider } from '../auth/AuthProvider'
 import { StoreProvider } from '../data/store'
 import { previewListingWorkspace } from '../features/sell/previewListingWorkspace'
 import { listingWorkspace } from '../features/sell/workspace'
+import { sessionLabel } from '../features/sell/sellControls'
 
 vi.mock('../features/sell/workspace', async () => {
   const { previewListingWorkspace: demo } = await import('../features/sell/previewListingWorkspace')
@@ -25,7 +26,7 @@ async function pickShow() {
   fireEvent.change(await screen.findByLabelText('공연 검색', {}, slow), { target: { value: '미리보기' } })
   fireEvent.click(await screen.findByRole('button', { name: /KETIT 미리보기 공연/ }, slow))
   const sessions = await previewListingWorkspace.sessions(101)
-  const label = seoul(sessions.items[0].startsAt).replace('T', ' ')
+  const label = sessionLabel(seoul(sessions.items[0].startsAt))
   fireEvent.click(await screen.findByRole('radio', { name: label }, slow))
 }
 /** 4단계까지 정상값으로 채운다: VIP(기본) · 1층 12열 5번 · 1매 · 100,000원 · 모바일 PIN(기본). */
@@ -36,7 +37,7 @@ async function fill() {
   fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
   fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5' } })
   next()
-  fireEvent.change(await screen.findByLabelText('1매당 판매가', {}, slow), { target: { value: '100000' } })
+  fireEvent.change(await screen.findByLabelText('판매가', {}, slow), { target: { value: '100000' } })
   next()
   await screen.findByRole('button', { name: '판매 등록하기' }, slow)
 }
@@ -57,11 +58,12 @@ describe('listing registration and editing', () => {
     fireEvent.change(await screen.findByLabelText('매수'), { target: { value: '2' } })
     fireEvent.change(screen.getByLabelText('좌석 번호 2'), { target: { value: '7' } })
     next()
-    // 배송만 허용하면 배송비 3,000원이 확정된다 (ESCROW-AMT-002)
-    fireEvent.click(await screen.findByRole('button', { name: '모바일 PIN' }))
-    fireEvent.click(screen.getByRole('button', { name: '배송 (3,000원)' }))
+    // 배송은 제공하지 않는다 — 선택지에도, 정산 표에도 없다
+    expect(screen.queryByRole('button', { name: /배송/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '직접 협의' })).toBeInTheDocument()
     next()
-    await waitFor(() => expect(screen.getByText('판매자 정산 예정액').closest('div')).toHaveTextContent('203,000원'))
+    await waitFor(() => expect(screen.getByText('판매자 정산 예정액').closest('div')).toHaveTextContent('200,000원'))
+    expect(screen.queryByText('배송비')).not.toBeInTheDocument()
     expect(screen.getByText(/티켓 금액 \(2매\)/).closest('div')).toHaveTextContent('200,000원')
   })
   it('단계의 오류 개수를 요약하고 첫 오류로 포커스를 옮기며 다음으로 넘기지 않는다', async () => {
@@ -72,15 +74,14 @@ describe('listing registration and editing', () => {
     fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
     next()
     expect(await screen.findByText(/입력 2곳을 확인해주세요/)).toBeInTheDocument()
-    expect(screen.queryByLabelText('1매당 판매가')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('판매가')).not.toBeInTheDocument()
     expect(listingWorkspace.create).not.toHaveBeenCalled()
     await waitFor(() => expect(screen.getByLabelText('층')).toHaveFocus())
   })
-  it('공연을 고르지 않으면 다음 버튼이 비활성인 이유를 알려준다', async () => {
+  it('공연을 고르지 않으면 다음 버튼이 비활성이다', async () => {
     renderSell()
     await screen.findByLabelText('공연 검색')
     expect(screen.getByRole('button', { name: '다음' })).toBeDisabled()
-    expect(screen.getByText('공연을 검색해 선택하면 다음으로 갈 수 있어요.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '판매 등록하기' })).not.toBeInTheDocument()
   })
   it('검색 결과에 포스터 자리·장르·공연장·기간이 함께 보이고 고르면 카드 한 장으로 접힌다', async () => {
@@ -116,7 +117,7 @@ describe('listing registration and editing', () => {
     fireEvent.click(await screen.findByRole('button', { name: /KETIT 미리보기 공연/ }))
     await screen.findByRole('radiogroup', { name: '회차' })
     // 사진 회차가 목록 칩과 같으면 칩이 켜지고 자유 입력은 뜨지 않는다
-    expect(screen.getByRole('radio', { name: seoul(result.sessionStartsAt!).replace('T', ' ') })).toBeChecked()
+    expect(screen.getByRole('radio', { name: sessionLabel(seoul(result.sessionStartsAt!)) })).toBeChecked()
     expect(screen.queryByLabelText('공연 회차 일시')).not.toBeInTheDocument()
     next()
     await screen.findByRole('radio', { name: /VIP/ })
@@ -140,8 +141,8 @@ describe('listing registration and editing', () => {
     fireEvent.click(screen.getByRole('radio', { name: /^R\s?99,000원/ }))
     fireEvent.change(screen.getByLabelText('좌석 번호 2'), { target: { value: '6' } })
     next()
-    expect(await screen.findByLabelText('1매당 판매가')).toHaveValue(null)
-    fireEvent.change(screen.getByLabelText('1매당 판매가'), { target: { value: '90000' } })
+    expect(await screen.findByLabelText('판매가')).toHaveValue(null)
+    fireEvent.change(screen.getByLabelText('판매가'), { target: { value: '90000' } })
     next()
     fireEvent.click(await screen.findByRole('button', { name: '판매 등록하기' }))
     await screen.findByRole('heading', { name: '내 매물 관리' })
@@ -182,12 +183,11 @@ describe('listing registration and editing', () => {
     fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5' } })
     next()
     fireEvent.click(await screen.findByRole('radio', { name: /자동인하/ }))
-    fireEvent.change(screen.getByLabelText('1매당 시작가'), { target: { value: '120000' } })
-    fireEvent.change(screen.getByLabelText('1매당 최저가'), { target: { value: '100000' } })
+    fireEvent.change(screen.getByLabelText('시작가'), { target: { value: '120000' } })
+    fireEvent.change(screen.getByLabelText('최저가'), { target: { value: '100000' } })
     fireEvent.change(screen.getByLabelText('얼마씩'), { target: { value: '5000' } })
     fireEvent.change(screen.getByLabelText('얼마마다'), { target: { value: '60' } })
-    expect(screen.getByRole('status')).toHaveTextContent('120,000원에서 시작해 1시간마다 5,000원씩 내려가요')
-    expect(screen.getByRole('status')).toHaveTextContent('4번 내려가 약 4시간 뒤 최저가 100,000원')
+    expect(screen.getByRole('status')).toHaveTextContent('1시간마다 5,000원씩 · 약 4시간 뒤 100,000원에서 멈춤')
     next()
     fireEvent.click(await screen.findByRole('button', { name: '판매 등록하기' }))
     await screen.findByRole('heading', { name: '내 매물 관리' })
@@ -207,7 +207,7 @@ describe('listing registration and editing', () => {
     renderSell('/sell/7101/edit')
     await screen.findByRole('radio', { name: /VIP/ })
     next()
-    await screen.findByLabelText('1매당 판매가')
+    await screen.findByLabelText('판매가')
     next()
     fireEvent.change(await screen.findByLabelText('설명 (선택)'), { target: { value: '변경 설명' } })
     fireEvent.click(screen.getByRole('button', { name: '변경 내용 저장' }))
@@ -221,13 +221,13 @@ describe('listing registration and editing', () => {
     const view = renderSell('/sell/7103/edit')
     expect(await screen.findByLabelText('설명 (선택)')).not.toBeDisabled()
     expect(screen.getByRole('heading', { name: '설명만 바꿀 수 있어요' })).toBeInTheDocument()
-    expect(screen.queryByLabelText('1매당 판매가')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('판매가')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '이전' })).not.toBeInTheDocument()
     view.unmount()
     renderSell('/sell/7102/edit')
     await screen.findByRole('radio', { name: /VIP/ })
     next()
-    expect(await screen.findByLabelText('1매당 시작가')).toBeDisabled()
+    expect(await screen.findByLabelText('시작가')).toBeDisabled()
     expect(screen.getByRole('radio', { name: /일반 판매/ })).toBeDisabled()
   })
   it('refuses another sellers direct edit route', async () => {

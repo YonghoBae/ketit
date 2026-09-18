@@ -12,7 +12,7 @@ import ApiListingCard from '../features/market/ApiListingCard'
 import { EmptyNote } from '../features/my/ui'
 import { apply, ask, refine, remove, type Turn } from '../features/search/chat'
 
-const SAMPLES = ['이번 주말 볼만한 뮤지컬', '아이유 콘서트 2장', '다음 주 저녁 공연']
+const SAMPLES = ['이번 주말 콘서트 2장', '10만원 이하 뮤지컬', '다음 주 저녁 공연']
 
 export default function ChatSearchPage() {
   const { token, loading: authLoading } = useAuth()

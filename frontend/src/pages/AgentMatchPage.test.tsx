@@ -42,7 +42,7 @@ describe('AgentMatchPage', () => {
   it('reports an AUTO_PAY match as already paid and links to the order', () => {
     renderAt('/agents/agent-1/match')
     expect(screen.getByText('자동 결제 승인 금액 (1매 기준)')).toBeInTheDocument()
-    expect(screen.getByText('SSAFY 정기결제 카드로 안전결제 처리 중...')).toBeInTheDocument()
+    expect(screen.getByText('현대카드 •••• 4921로 결제 처리 중')).toBeInTheDocument()
     expect(screen.getByText(/현대카드 •••• 4921 정기결제 카드로 즉시 승인돼요/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '자동결제 완료 내역 보기' })).toHaveAttribute(
       'href',

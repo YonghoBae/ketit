@@ -54,7 +54,6 @@ export default function TicketOcr({ api, token, disabled, onApply, variant = 'ca
   }
   return <section className={variant === 'sheet' ? 'grid min-w-0 gap-4' : 'grid min-w-0 gap-4 rounded-lg border border-line bg-surface p-4 sm:p-6'} aria-label="티켓 이미지 자동 입력">
     {variant === 'card' && <h2 className="text-base font-extrabold">티켓 사진으로 채우기</h2>}
-    <p className="text-sm text-ink-secondary">회차·좌석·정가를 읽어와요. 읽은 값은 적용 전에 확인할 수 있어요.</p>
     {USE_MOCK_API && <p className="rounded-md bg-soft p-3 text-xs">미리보기에서는 실제 사진을 판독하지 않고 고정된 예시 결과를 보여줍니다.</p>}
     {USE_MOCK_API && import.meta.env.DEV && <label className="grid gap-2 text-xs text-ink-secondary">검증용 예시 응답
       <select className="min-h-11 rounded-md border border-line bg-surface px-3 text-sm text-ink" value={previewCase} disabled={busy || disabled} onChange={(event) => { clear(); setPreviewCase(event.target.value) }}>
@@ -69,7 +68,7 @@ export default function TicketOcr({ api, token, disabled, onApply, variant = 'ca
     {result && <div className="grid gap-3 rounded-md bg-soft p-4">
       <h3 className="text-sm font-bold">읽은 정보 확인</h3>
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">{ocrSuggestionRows(result).map(([label, value]) => <div key={label} className="contents"><dt className="text-ink-secondary">{label}</dt><dd className="break-words">{value}</dd></div>)}</dl>
-      <p className="text-xs text-ink-secondary">적용하면 위 정보에 해당하는 입력값이 바뀝니다. 매수와 판매가는 직접 정하고, 적용 후 티켓과 비교해 수정해주세요. 정가가 등록된 공연은 공연의 등급별 정가를 사용합니다.</p>
+      <p className="text-xs text-ink-secondary">적용 뒤 티켓과 비교해 확인해주세요. 매수와 판매가는 직접 정해요.</p>
       {result.performanceId === null && <p className="text-xs">공연은 아래에서 검색해 선택해주세요.</p>}
       <Button disabled={disabled} onClick={() => { onApply(result); setResult(null); setApplied(true) }}>확인한 정보 적용</Button>
     </div>}

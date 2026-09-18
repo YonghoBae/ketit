@@ -16,6 +16,14 @@ export const tileClass = (on: boolean) =>
   `grid content-start gap-1 rounded-md border p-4 text-left disabled:opacity-50 ${on ? 'border-ink bg-ink text-white' : 'border-line bg-surface text-ink active:bg-soft'}`
 export const fieldClass = 'min-h-12 w-full min-w-0 rounded-md border border-line bg-surface px-3 text-base text-ink tabular-nums disabled:bg-soft'
 
+/** 'YYYY-MM-DDTHH:mm'(한국시) → '10/18(일) 13:15'. 앱의 다른 화면 표기(`8/25(월) 19:30`)와 같다. */
+export function sessionLabel(value: string): string {
+  const m = value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/)
+  if (!m) return value.replace('T', ' ')
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
+  return `${Number(m[2])}/${Number(m[3])}(${'일월화수목금토'[d.getDay()]}) ${m[4]}:${m[5]}`
+}
+
 export function StepBar({ steps, current }: { steps: string[]; current: number }) {
   return (
     <div className="grid gap-2">
@@ -26,7 +34,6 @@ export function StepBar({ steps, current }: { steps: string[]; current: number }
           </li>
         ))}
       </ol>
-      <p className="text-xs font-bold text-ink-secondary tabular-nums">{current + 1} / {steps.length} · {steps[current]}</p>
     </div>
   )
 }
@@ -52,7 +59,7 @@ export function ShowCard({ show, selected, onClick, action }: { show: Performanc
       <span className="min-w-0 flex-1 text-left">
         <span className="block truncate text-base font-bold text-ink">{performanceTitle(show.title, show.venueName)}</span>
         <span className="block text-xs text-ink-secondary">{show.genre} · {show.venueName}</span>
-        <span className="block text-xs text-ink-secondary tabular-nums">{show.startsOn} ~ {show.endsOn}</span>
+        <span className="block text-xs text-ink-secondary tabular-nums">{show.startsOn.replaceAll('-', '.')} ~ {show.endsOn.replaceAll('-', '.')}</span>
       </span>
       {action}
     </>
@@ -91,7 +98,7 @@ export function NumberCells({ label, value, count, onChange }: { label: string; 
   )
 }
 
-export function ChoiceChips<T extends string>({ options, value, onToggle, multiple = false }: { options: readonly (readonly [T, string])[]; value: T | T[]; onToggle: (next: T) => void; multiple?: boolean }) {
+export function ChoiceChips<T extends string>({ options, value, onToggle, multiple = false }: { options: ReadonlyArray<readonly [T, string]>; value: T | T[]; onToggle: (next: T) => void; multiple?: boolean }) {
   const on = (option: T) => (Array.isArray(value) ? value.includes(option) : value === option)
   return (
     <div className="flex flex-wrap gap-2" role={multiple ? 'group' : 'radiogroup'}>
@@ -122,13 +129,12 @@ export function GradeTiles({ grades, value, onPick }: { grades: { name: string; 
 }
 
 export function SaleTypeTiles({ value, onPick, disabled }: { value: 'NORMAL' | 'DUTCH'; onPick: (next: 'NORMAL' | 'DUTCH') => void; disabled?: boolean }) {
-  const options = [['NORMAL', '일반 판매', '정한 가격에 판다'], ['DUTCH', '자동인하', '시간 지나면 자동으로 내려가요']] as const
+  const options = [['NORMAL', '일반 판매'], ['DUTCH', '자동인하']] as const
   return (
     <div className="grid grid-cols-2 gap-3" role="radiogroup" aria-label="판매 방식">
-      {options.map(([option, title, desc]) => (
-        <button key={option} type="button" role="radio" aria-checked={value === option} disabled={disabled} className={`${tileClass(value === option)} min-h-20`} onClick={() => onPick(option)}>
+      {options.map(([option, title]) => (
+        <button key={option} type="button" role="radio" aria-checked={value === option} disabled={disabled} className={`${tileClass(value === option)} min-h-14 place-items-center`} onClick={() => onPick(option)}>
           <span className="text-base font-extrabold">{title}</span>
-          <span className={`text-xs ${value === option ? 'opacity-80' : 'text-ink-secondary'}`}>{desc}</span>
         </button>
       ))}
     </div>
@@ -145,8 +151,7 @@ export function DutchPreview({ startPrice, floorPrice, stepAmount, stepIntervalM
   const interval = every % 1440 === 0 ? `${every / 1440}일` : every % 60 === 0 ? `${every / 60}시간` : `${every}분`
   return (
     <div className="grid gap-1 rounded-md bg-green-soft p-3 text-sm text-ink" role="status">
-      <p><strong>{won(start)}</strong>에서 시작해 {interval}마다 {won(step)}씩 내려가요.</p>
-      <p className="text-xs text-ink-secondary">{drops}번 내려가 약 {duration} 뒤 최저가 {won(floor)}에서 멈춰요. 팔리면 그 시점 가격으로 정산돼요.</p>
+      <p>{interval}마다 {won(step)}씩 · 약 {duration} 뒤 <strong>{won(floor)}</strong>에서 멈춤</p>
       <div className="mt-1 h-2 rounded-pill bg-[linear-gradient(to_right,var(--color-ink),var(--color-brand-green))]" aria-hidden="true" />
       <div className="flex justify-between text-xs text-ink-secondary tabular-nums" aria-hidden="true"><span>{won(start)}</span><span>{won(floor)}</span></div>
     </div>

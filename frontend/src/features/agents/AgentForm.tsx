@@ -250,7 +250,6 @@ export default function AgentForm({
         {/* 원본 `.limit-card` — 승인 한도와 그 한도가 걸리는 결제수단. */}
         <div className={cardClass}>
           <Row label={`티켓 상한가 (${review.quantityLabel})`} value={limit} />
-          <Row label="배송비" value="0원 (모바일 전달)" />
           <Row label="플랫폼 수수료" value="0원 (무료)" />
           <div className="flex items-center justify-between gap-4 border-t border-line-subtle py-2.5 text-sm">
             <span className="text-ink-secondary">결제수단</span>

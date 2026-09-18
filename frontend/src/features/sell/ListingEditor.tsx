@@ -13,9 +13,10 @@ import { draftFromListing, listingPayload, newListingDraft, payoutPreview, seoul
 import type { ListingWorkspace, SellerEligibility } from './listingWorkspace'
 import TicketOcr from './TicketOcr'
 import { applyOcrSuggestion } from './ocrSuggestions'
-import { ChoiceChips, DutchPreview, GradeTiles, Label, NumberCells, Question, SaleTypeTiles, ShowCard, StepBar, Stepper, chipClass, fieldClass } from './sellControls'
+import { ChoiceChips, DutchPreview, GradeTiles, Label, NumberCells, Question, SaleTypeTiles, ShowCard, StepBar, Stepper, chipClass, fieldClass, sessionLabel } from './sellControls'
 
-const deliveryOptions = [['PIN', '모바일 PIN'], ['ONSITE', '현장 전달'], ['SHIPPING', '배송 (3,000원)'], ['OTHER', '기타']] as const
+/** 배송은 제공하지 않는다(2026-09-18 결정). 전달은 당사자가 PIN·현장·직접 협의로 알아서 한다. 옛 매물이 SHIPPING을 갖고 있으면 그 칩만 읽기용으로 보인다. */
+const deliveryOptions = [['PIN', '모바일 PIN'], ['ONSITE', '현장 전달'], ['OTHER', '직접 협의']] as const
 const seatTypeOptions = [['RESERVED', '지정석'], ['STANDING', '스탠딩']] as const
 const stepAmountOptions = ['1000', '2000', '5000', '10000']
 /** 한 매물의 매수 상한. 서버 계약은 1 이상만 정하지만, 좌석 번호 칸이 매수만큼 생기는 화면에서 무제한은 화면을 깨뜨린다. */
@@ -26,8 +27,8 @@ const fieldLabels: Record<string, string> = {
   performanceId: '공연', sessionStartsAt: '공연 회차 일시', quantity: '매수', seatType: '좌석 형태',
   seatGrade: '좌석 등급', floor: '층', zone: '구역', rowNo: '열', seatNumbers: '좌석 번호',
   entryNo: '입장 번호', sellerAttestedAdjacent: '연석 보증', delivery: '전달 방법', type: '판매 방식',
-  price: '1매당 판매가', faceValue: '1매당 정가', negotiable: '가격제안 허용', description: '설명',
-  'dutch.startPrice': '1매당 시작가', 'dutch.floorPrice': '1매당 최저가',
+  price: '판매가', faceValue: '정가', negotiable: '가격제안 허용', description: '설명',
+  'dutch.startPrice': '시작가', 'dutch.floorPrice': '최저가',
   'dutch.stepAmount': '하락폭', 'dutch.stepIntervalMin': '하락 간격',
 }
 
@@ -182,7 +183,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
   const text = (key: keyof ListingDraft, label: string, props: { type?: string; hint?: string; step?: number; min?: number; max?: number; maxLength?: number; inputMode?: 'numeric'; disabled?: boolean } = {}) =>
     <TextField label={label} value={String(draft[key])} error={errors[key]} {...props} onChange={(event) => change(key, event.target.value as never)} />
   const faceValue = grades?.faceValueInputRequired ? Number(draft.faceValue) : grades?.grades.find((grade) => grade.name === draft.seatGrade)?.faceValue
-  const sessionLabel = draft.session ? draft.session.replace('T', ' ') : ''
+  const sessionText = draft.session ? sessionLabel(draft.session) : ''
   const errorCount = Object.keys(errors).filter((key) => key !== 'form').length
   const lockedDutch = original?.type === 'DUTCH'
   const preview = payoutPreview(draft)
@@ -206,14 +207,14 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
 
     <fieldset disabled={busy || sellerBlocked} className="grid min-w-0 gap-5">
       {step === 0 && <>
-        <Question>어떤 티켓을 파세요?</Question>
+        <Question>공연과 회차</Question>
         {ocrApplied && <p role="status" className="rounded-md bg-green-soft p-3 text-sm text-ink">사진에서 읽은 정보를 채웠어요. 공연을 확인하고, 매수와 판매가는 직접 정해주세요.</p>}
         {performanceId ? (
           performance ? <ShowCard show={performance} selected action={<button type="button" className="text-sm font-bold text-green-deep" onClick={() => pickPerformance(0)}>변경</button>} />
             : metadataLoading ? <LoadingState message="공연 정보를 불러오는 중이에요." /> : null
         ) : <>
           <SearchField value={query} onChange={setQuery} placeholder="공연명, 아티스트" label="공연 검색" />
-          {!query.trim() && !performances.length && <p className="text-sm text-ink-secondary">공연명이나 아티스트를 입력하면 바로 찾아요. 티켓에 적힌 이름 그대로 넣어보세요.</p>}
+          {!query.trim() && !performances.length && <p className="text-sm text-ink-secondary">티켓에 적힌 공연명 그대로 찾아보세요.</p>}
           {!!searchError && <ErrorState error={searchError} action={<Button onClick={() => void search(false, query.trim())}>다시 검색</Button>} />}
           {searching && !performances.length && <LoadingState message="공연을 찾고 있어요." />}
           {!searching && searchedQuery && !performances.length && <p role="status" className="text-sm text-ink-secondary">'{searchedQuery}' 검색 결과가 없어요. 공연명이나 아티스트로 다시 찾아보세요.</p>}
@@ -234,51 +235,50 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
         {performance && <div className="grid gap-2">
           <Label>회차</Label>
           <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="회차">
-            {sessions.map((item) => { const value = seoulInput(item.startsAt); return <button key={item.id} type="button" role="radio" aria-checked={draft.session === value} className={chipClass(draft.session === value)} onClick={() => { change('session', value); setFreeSession(false) }}>{value.replace('T', ' ')}</button> })}
+            {sessions.map((item) => { const value = seoulInput(item.startsAt); return <button key={item.id} type="button" role="radio" aria-checked={draft.session === value} className={chipClass(draft.session === value)} onClick={() => { change('session', value); setFreeSession(false) }}>{sessionLabel(value)}</button> })}
             {sessionCursor && <button type="button" className={chipClass(false)} disabled={sessionLoading} onClick={() => void moreSessions()}>{sessionLoading ? '불러오는 중…' : '회차 더 보기'}</button>}
             {!freeSession && <button type="button" className="inline-flex min-h-11 items-center px-2 text-sm font-bold text-green-deep" onClick={() => setFreeSession(true)}>{sessions.length ? '목록에 없어요' : '회차 직접 입력'}</button>}
           </div>
           {/* 자유 입력은 세 경우만: 사용자가 '목록에 없어요'를 눌렀거나, 회차 목록이 비었거나, 사진에서 읽은 회차가 목록에 없을 때.
               사진 회차가 칩과 같으면 칩만 켜져 있어야 한다 — 둘 다 보이면 어느 쪽이 진짜인지 헷갈린다. */}
-          {(freeSession || (!sessions.length && !sessionLoading) || (draft.session && !sessionLoading && !sessions.some((item) => seoulInput(item.startsAt) === draft.session))) && text('session', '공연 회차 일시', { type: 'datetime-local', hint: '한국 시간 기준. 티켓에 적힌 날짜와 시간을 입력해주세요.' })}
+          {(freeSession || (!sessions.length && !sessionLoading) || (draft.session && !sessionLoading && !sessions.some((item) => seoulInput(item.startsAt) === draft.session))) && text('session', '공연 회차 일시', { type: 'datetime-local', hint: '티켓에 적힌 날짜와 시간' })}
           {!freeSession && errors.session && <p role="alert" className="text-sm text-red-800">{errors.session}</p>}
         </div>}
       </>}
 
       {step === 1 && <>
-        <Question sub={original ? `${performance?.title ?? '공연 정보 확인 중'} · ${seoulInput(original.sessionStartsAt).replace('T', ' ')} · 공연과 회차는 변경할 수 없어요` : `${performance?.title} · ${sessionLabel}`}>좌석은 어디예요?</Question>
+        <Question sub={original ? `${performance?.title ?? ''} · ${sessionLabel(seoulInput(original.sessionStartsAt))} · 회차 변경 불가` : undefined}>좌석</Question>
         {metadataLoading && <LoadingState message="좌석 등급을 확인하고 있어요." />}
         {!!metadataError && <ErrorState error={metadataError} action={<Button onClick={() => setMetadataRetry((value) => value + 1)}>공연 정보 다시 불러오기</Button>} />}
         {grades && (grades.faceValueInputRequired
-          ? <div className="grid grid-cols-2 gap-3">{text('seatGrade', '좌석 등급', { maxLength: 30 })}{text('faceValue', '1매당 정가', { type: 'number', min: 1, step: 1, max: 100000000 })}</div>
-          : <div className="grid gap-2"><Label hint="정가">좌석 등급</Label><GradeTiles grades={grades.grades} value={draft.seatGrade} onPick={(name) => change('seatGrade', name)} />{errors.seatGrade && <p role="alert" className="text-sm text-red-800">{errors.seatGrade}</p>}</div>)}
+          ? <div className="grid grid-cols-2 gap-3">{text('seatGrade', '좌석 등급', { maxLength: 30 })}{text('faceValue', '정가', { type: 'number', min: 1, step: 1, max: 100000000 })}</div>
+          : <div className="grid gap-2"><Label>좌석 등급</Label><GradeTiles grades={grades.grades} value={draft.seatGrade} onPick={(name) => change('seatGrade', name)} />{errors.seatGrade && <p role="alert" className="text-sm text-red-800">{errors.seatGrade}</p>}</div>)}
         <div className="grid gap-2"><Label>좌석 형태</Label><ChoiceChips options={seatTypeOptions} value={draft.seatType} onToggle={(value) => { change('seatType', value); change('adjacent', false); change('numbers', '') }} /></div>
         <div className="flex items-center justify-between gap-3"><Label>매수</Label><Stepper label="매수" value={draft.quantity} max={MAX_QUANTITY} onChange={(value) => change('quantity', value)} /></div>
         {errors.quantity && <p role="alert" className="text-sm text-red-800">{errors.quantity}</p>}
         {Number(draft.quantity) > MAX_QUANTITY && <p role="alert" className="text-sm text-red-800">한 매물에는 {MAX_QUANTITY}매까지 등록할 수 있어요. 더 많으면 나눠서 등록해주세요.</p>}
         {draft.seatType === 'RESERVED' && <div className="grid grid-cols-2 gap-3">{text('floor', '층', { type: 'number', step: 1, min: -10, max: 99 })}{text('rowNo', '열', { maxLength: 20 })}</div>}
         <div className="grid gap-2">
-          <Label hint={`${Number(draft.quantity) || 1}매`}>{draft.seatType === 'RESERVED' ? '좌석 번호' : '입장 번호'}</Label>
+          <Label>{draft.seatType === 'RESERVED' ? '좌석 번호' : '입장 번호'}</Label>
           <NumberCells label={draft.seatType === 'RESERVED' ? '좌석 번호' : '입장 번호'} value={draft.numbers} count={Number(draft.quantity) || 1} onChange={(value) => change('numbers', value)} />
           {errors.numbers && <p role="alert" className="text-sm text-red-800">{errors.numbers}</p>}
         </div>
-        {text('zone', '구역 (선택)', { maxLength: 30 })}
-        {draft.seatType === 'RESERVED' && Number(draft.quantity) >= 2 && <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="checkbox checkbox-sm" checked={draft.adjacent} onChange={(event) => change('adjacent', event.target.checked)} />나란히 붙은 좌석이에요 (연석 보증)</label>}
-        <p className="text-xs text-ink-secondary">등록한 티켓은 전부 함께 판매돼요.</p>
+        {text('zone', '구역', { maxLength: 30, hint: '선택' })}
+        {draft.seatType === 'RESERVED' && Number(draft.quantity) >= 2 && <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="checkbox checkbox-sm" checked={draft.adjacent} onChange={(event) => change('adjacent', event.target.checked)} />연석 (붙은 자리)</label>}
       </>}
 
       {step === 2 && <>
-        <Question sub={faceValue ? `정가 ${won(faceValue)} · 1매 기준` : undefined}>얼마에, 어떻게 파세요?</Question>
+        <Question sub={faceValue ? `정가 ${won(faceValue)} · 1매 기준` : undefined}>가격과 전달</Question>
         <SaleTypeTiles value={draft.type} disabled={lockedDutch} onPick={(value) => change('type', value)} />
         {draft.type === 'NORMAL' ? <>
           <div className="grid gap-1">
-            {text('price', '1매당 판매가', { type: 'number', min: 1000, step: 1000, inputMode: 'numeric' })}
+            {text('price', '판매가', { type: 'number', min: 1000, step: 1000, inputMode: 'numeric' })}
             {faceValue && Number(draft.price) > 0 && <p className="text-xs text-ink-secondary tabular-nums">{Number(draft.price) > faceValue ? <span className="text-red-800">정가를 넘을 수 없어요</span> : <>정가보다 <span className="font-bold text-green-deep">{Math.round((1 - Number(draft.price) / faceValue) * 100)}% 낮음</span></>}</p>}
           </div>
           <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="checkbox checkbox-sm" checked={negotiable} onChange={(event) => setNegotiable(event.target.checked)} />가격제안 허용</label>
         </> : <>
           <fieldset disabled={lockedDutch} className="grid gap-3">
-            <div className="grid grid-cols-2 gap-3">{text('startPrice', '1매당 시작가', { type: 'number', step: 1000, min: 1000, inputMode: 'numeric' })}{text('floorPrice', '1매당 최저가', { type: 'number', step: 1000, min: 1000, inputMode: 'numeric' })}</div>
+            <div className="grid grid-cols-2 gap-3">{text('startPrice', '시작가', { type: 'number', step: 1000, min: 1000, inputMode: 'numeric' })}{text('floorPrice', '최저가', { type: 'number', step: 1000, min: 1000, inputMode: 'numeric' })}</div>
             <div className="grid grid-cols-2 gap-3">
               <label className="grid gap-2 text-sm font-bold text-ink">얼마씩<select className={fieldClass} value={draft.stepAmount} onChange={(event) => change('stepAmount', event.target.value)}>{[...new Set([...stepAmountOptions, draft.stepAmount])].filter(Boolean).map((value) => <option key={value} value={value}>{Number.isFinite(Number(value)) ? won(Number(value)) : value}</option>)}</select></label>
               <label className="grid gap-2 text-sm font-bold text-ink">얼마마다<select className={fieldClass} value={draft.stepIntervalMin} onChange={(event) => change('stepIntervalMin', event.target.value)}>{stepIntervalOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}{!stepIntervalOptions.some(([value]) => value === draft.stepIntervalMin) && <option value={draft.stepIntervalMin}>{draft.stepIntervalMin}분</option>}</select></label>
@@ -286,24 +286,23 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
             {(errors.stepAmount || errors.stepIntervalMin) && <p role="alert" className="text-sm text-red-800">{errors.stepAmount ?? errors.stepIntervalMin}</p>}
           </fieldset>
           <DutchPreview startPrice={draft.startPrice} floorPrice={draft.floorPrice} stepAmount={draft.stepAmount} stepIntervalMin={draft.stepIntervalMin} />
-          <p className="text-xs text-ink-secondary">{lockedDutch ? '진행 중인 자동인하의 가격 조건과 판매 방식은 바꿀 수 없어요. 다른 조건으로 팔려면 숨긴 뒤 새로 등록해주세요.' : '등록하면 바로 내려가기 시작해요. 이후 가격 조건 수정과 일반 판매 전환은 안 돼요.'}</p>
+          <p className="text-xs text-ink-secondary">{lockedDutch ? '진행 중인 자동인하는 가격 조건을 바꿀 수 없어요.' : '등록 후에는 가격 조건을 바꿀 수 없어요.'}</p>
         </>}
         <div className="grid gap-2">
-          <Label hint="여러 개 가능">전달 방법</Label>
-          <ChoiceChips multiple options={deliveryOptions} value={draft.delivery} onToggle={(method) => change('delivery', draft.delivery.includes(method) ? draft.delivery.filter((item) => item !== method) : [...draft.delivery, method])} />
+          <Label>전달 방법</Label>
+          <ChoiceChips multiple options={draft.delivery.includes('SHIPPING') ? [...deliveryOptions, ['SHIPPING', '배송'] as const] : deliveryOptions} value={draft.delivery} onToggle={(method) => change('delivery', draft.delivery.includes(method) ? draft.delivery.filter((item) => item !== method) : [...draft.delivery, method])} />
           {errors.delivery && <p role="alert" className="text-sm text-red-800">{errors.delivery}</p>}
-          {draft.delivery.includes('SHIPPING') && <p className="text-xs text-ink-secondary">배송으로 거래되면 구매자가 배송비 3,000원을 더 내요.</p>}
         </div>
       </>}
 
       {step === 3 && <>
-        <Question>{onlyDescription ? '설명만 바꿀 수 있어요' : original ? '이대로 저장할까요?' : '이대로 등록할까요?'}</Question>
+        <Question>{onlyDescription ? '설명만 바꿀 수 있어요' : '확인'}</Question>
         {!onlyDescription && <>
           <div className="flex items-center gap-3 rounded-md bg-surface p-3">
             {performance?.posterUrl ? <img src={performance.posterUrl} alt="" className="h-20 w-14 shrink-0 rounded-sm bg-soft object-cover" /> : <span className="h-20 w-14 shrink-0 rounded-sm bg-soft" aria-hidden="true" />}
             <div className="min-w-0 text-sm text-ink-secondary">
               <p className="truncate text-base font-bold text-ink">{performance?.title}</p>
-              <p className="tabular-nums">{sessionLabel}</p>
+              <p className="tabular-nums">{sessionText}</p>
               <p>{draft.seatGrade}{draft.seatType === 'RESERVED' ? ` ${draft.floor}층 ${draft.rowNo}열 ${draft.numbers}번` : ` 입장 ${draft.numbers}번`} · {draft.quantity}매</p>
               <p className="mt-1 text-xs font-semibold text-green-deep">{draft.type === 'NORMAL' ? '일반 판매' : '자동인하'}</p>
               <p className="text-lg font-bold text-ink tabular-nums">{draft.type === 'NORMAL' ? won(Number(draft.price) || 0) : `${won(Number(draft.startPrice) || 0)} → ${won(Number(draft.floorPrice) || 0)}`}</p>
@@ -311,12 +310,9 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
           </div>
           <div className="grid gap-2 rounded-md bg-soft p-3">
             {row(`티켓 금액 (${preview.quantity || 0}매)`, preview.productAmount ? won(preview.productAmount) : '판매가를 입력해주세요')}
-            {row('배송비', won(preview.shippingFee))}
             {row('플랫폼 중개 수수료', '0원')}
             <div className="border-t border-line pt-2">{row('판매자 정산 예정액', preview.payout ? won(preview.payout) : '-', true)}</div>
-            {!preview.shippingCertain && draft.delivery.includes('SHIPPING') && <p className="text-xs text-ink-secondary">배송 외의 방법도 허용했으므로 실제 거래방식은 주문 시점에 정해집니다. 배송으로 정해지면 3,000원이 더해집니다.</p>}
             {draft.type === 'DUTCH' && <p className="text-xs text-ink-secondary">시작가 기준이에요. 내려간 뒤 팔리면 그만큼 줄어요.</p>}
-            <p className="text-xs text-ink-secondary">구매확정 후 정산 계좌로 전액 입금됩니다. 중개 수수료는 없습니다.</p>
           </div>
         </>}
         <div className="grid gap-1">
