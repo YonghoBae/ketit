@@ -626,7 +626,7 @@ class DisputeApiTest {
     private long insertExtraOpenDispute() {
         long otherListing = insertListing(true);
         Payment payment = paymentRepository.saveAndFlush(Payment.forHuman(
-                otherListing, BUYER, 105_000, 2, 3_000, 0, "dispute-test-2", null, null));
+                otherListing, BUYER, null, 105_000, 2, 3_000, 0, "dispute-test-2", null, null));
         long otherOrder = orderRepository.saveAndFlush(Order.paid(
                 payment.getId(), otherListing, BUYER, null,
                 105_000, 2, 3_000, TOTAL, "SHIPPING")).getId();
@@ -642,7 +642,7 @@ class DisputeApiTest {
 
     private long insertOrder() {
         Payment payment = paymentRepository.saveAndFlush(Payment.forHuman(
-                listingId, BUYER, 105_000, 2, 3_000, 0, "dispute-test", null, null));
+                listingId, BUYER, null, 105_000, 2, 3_000, 0, "dispute-test", null, null));
         return orderRepository.saveAndFlush(Order.paid(
                 payment.getId(), listingId, BUYER, null,
                 105_000, 2, 3_000, TOTAL, "SHIPPING")).getId();

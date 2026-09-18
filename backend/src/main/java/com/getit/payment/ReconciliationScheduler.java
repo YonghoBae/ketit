@@ -39,6 +39,15 @@ public class ReconciliationScheduler {
     /** 승인을 발행하지 못한 채 이만큼 지난 건을 재개한다({@code AP-REC-002}). */
     private static final Duration UNISSUED_GRACE = Duration.ofSeconds(30);
 
+    /**
+     * 승인을 발행하지 못한 <b>수동·제안</b> 결제를 이만큼 지난 뒤 정리한다({@code ESCROW-BUY-006}).
+     *
+     * <p>선점 커밋과 마커 커밋 사이는 한 요청 안의 짧은 구간이므로 이 유예는 그 구간보다
+     * 압도적으로 길다. 넉넉히 두는 이유는 진행 중인 정상 요청을 절대 건드리지 않기 위해서다 —
+     * 짧게 잡아 얻는 것(매물이 몇 분 빨리 풀린다)보다 잘못 집었을 때 잃는 것이 크다.
+     */
+    private static final Duration STALLED_HUMAN_GRACE = Duration.ofMinutes(2);
+
     private static final Limit BATCH = Limit.of(50);
 
     private final PaymentRepository paymentRepository;
@@ -95,6 +104,30 @@ public class ReconciliationScheduler {
         }
     }
 
+    /**
+     * 멈춘 수동·제안 결제 정리({@code ESCROW-BUY-006}).
+     *
+     * <p>{@link #resumeUnissued}의 짝이다. 저쪽은 자동구매의 미발행 건을 이어서 승인하고,
+     * 이쪽은 사람이 기다리다 끊긴 건을 취소해 매물과 카드를 풀어 준다. 같은 모양의 행을
+     * 두 경로가 {@code agent_id}로 나눠 가진다.
+     *
+     * <p>재매칭을 여기서 부르지 않는다. 매물이 {@code AVAILABLE}로 돌아오면
+     * {@code AvailableRecoveryScanner}가 다음 주기에 집는다({@code AP-MATCH-003}).
+     */
+    @Scheduled(fixedDelayString = "${getit.scheduling.stalled-human-interval:PT1M}")
+    public void releaseStalledHuman() {
+        Instant now = Instant.now();
+        List<Payment> targets =
+                paymentRepository.findStalledHumanBefore(now.minus(STALLED_HUMAN_GRACE), BATCH);
+        for (Payment payment : targets) {
+            try {
+                finalizer.releaseStalledHumanPayment(payment.getId());
+            } catch (RuntimeException e) {
+                log.warn("멈춘 수동 결제 정리에 실패했다. payment={}", payment.getId(), e);
+            }
+        }
+    }
+
     private void reconcileOne(Payment payment) {
         String idempotencyKey = payment.getProviderIdempotencyKey();
         if (idempotencyKey == null) {
@@ -116,7 +149,9 @@ public class ReconciliationScheduler {
         // 2차 수단 — 주문 조회. 조회 전용이라 반복해도 결제를 만들지 않는다.
         CardPaymentGateway.CardApproval looked;
         try {
-            looked = cardPaymentGateway.lookupByOrderId(after.getProviderOrderId());
+            looked = cardPaymentGateway.lookupByOrderId(
+                    after.getProviderOrderId(),
+                    CardPaymentGateway.Merchant.of(after.getPaymentMethodId()));
         } catch (UnsupportedOperationException e) {
             // 조회 접점이 아직 없다. 이걸 REVIEW_REQUIRED로 적으면 관리자가 확인할 근거가
             // 없는 건이 큐에 쌓인다 — 미구현은 관리자가 아니라 우리가 풀 문제다.

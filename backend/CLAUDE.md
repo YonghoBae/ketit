@@ -4,13 +4,19 @@ Spring Boot 4.1.1 + JPA/Hibernate + Flyway + MySQL 8.4, Java 21. 리포 전체 �
 
 ## 명령어
 
-로컬에 JDK도 Docker도 없다. `java`·`docker`가 없으니 설치하려 하지 말고, `./gradlew`를 직접 돌리지 않는다. 모든 gradle 명령은 배포 서버에서 돈다.
+**테스트는 배포 서버 `j15b105`에서 돈다.** 로컬 WSL 셸이 docker 그룹 자격을 얻지 못하는 환경이 있어(`newgrp`/`sg` 없음) Testcontainers가 뜨지 않기 때문이다. JDK나 Docker가 갖춰진 환경이라면 `./gradlew test`를 로컬에서 돌려도 되지만, **기준선 숫자는 배포 서버에서 잰 값이다.**
+
+리포에 체크인된 실행 스크립트는 없다(`.superpowers/`는 `.gitignore` 대상이라 그 안의 헬퍼는 각자의 작업 디렉터리에만 있다). 명령은 이 형태다.
 
 ```bash
-.superpowers/sdd/2026-09-09-web-push-outbox-backend/rtest.sh [gradle args...]   # 기본: test
+rsync -az --delete -e "ssh -i ~/J15B105T.pem" --exclude build --exclude .gradle \
+  backend/ ubuntu@j15b105.p.ssafy.io:~/rtest/backend/
+ssh -i ~/J15B105T.pem ubuntu@j15b105.p.ssafy.io "sudo docker run --rm --network host \
+  -v /var/run/docker.sock:/var/run/docker.sock -v getit-gradle-cache:/root/.gradle \
+  -v \$HOME/rtest/backend:/w -w /w eclipse-temurin:21-jdk ./gradlew --no-daemon cleanTest test"
 ```
 
-이 스크립트가 `backend/`를 배포 서버로 rsync하고, 그 서버에서 `eclipse-temurin:21-jdk` 컨테이너로 `--network host`(서버 방화벽이 막는 Testcontainers Ryuk 연결에 필요하다), 도커 소켓 마운트, 영속 gradle 캐시 볼륨을 갖춰 실행한다. 인자를 생략하면 `test`, 특정 태스크만 돌리려면 `rtest.sh cleanTest test --tests "com.getit.notify.*"`처럼 넘긴다.
+`--network host`는 서버 방화벽이 막는 Testcontainers Ryuk 연결에 필요하다. 특정 태스크만 돌리려면 마지막 gradle 인자만 바꾼다(예: `test --tests "com.getit.account.*"`).
 
 로컬 실행(`bootRun`)은 `backend/.env`(`.env.example`을 복사)로 DB·시크릿을 채운다. 로컬 MySQL은 `docker-compose.yml`이 띄우지만, 통합 테스트는 이 컨테이너를 쓰지 않는다 — Testcontainers가 테스트마다 별도 MySQL을 띄운다(잠금·예약어·JSON·`DATETIME(6)` 동작을 H2로 대체하지 않는다).
 
@@ -62,6 +68,8 @@ settlement   판매자 정산
 
 SMS(솔라피)와 웹 푸시(VAPID) 둘 다 같은 패턴이다 — 필요한 값이 모두 채워진 환경에서만 발송기 빈이 만들어지고, 없으면 그 채널의 대기줄 자체가 생기지 않는다(발송 시도도 실패 로그도 없다). 계약은 각각 `docs/integrations/solapi-sms-contract.md`, `docs/integrations/web-push-contract.md`다. 필요한 환경 변수 전체 목록은 `backend/.env.example`이 정본이다.
 
+**휴대전화 인증은 예외다.** 제공자는 OCTOMO(MO 방식 — 회원이 대표번호로 문자를 보내고 서버가 조회한다)이고, `GETIT_OCTOMO_API_KEY`가 비어 있으면 `OctomoClient` 빈이 아예 만들어지지 않아 **제공자를 부르는 경로가 전부 `503 PROVIDER_UNAVAILABLE`을 낸다** — 확인(`POST .../check`) 전부와 `channel = PC` 발급(QR 호출)이다. 모바일 발급은 외부 호출이 없어 키가 없어도 201로 성공하지만, 확인이 503이라 인증은 성립하지 못한다. 가입이 인증된 번호를 요구하므로(`ACC-AUTH-001`) 결국 키가 없으면 가입도 막힌다. 조용히 물러나는 대체 구현을 두지 않는 것은 의도다 — 알림에서 물러나는 것은 옳지만 인증에서 물러나는 스텁은 아무나 통과시키는 것과 같다. 계약은 `docs/integrations/octomo-contract.md`다. 솔라피는 이제 알림 발송에만 쓴다.
+
 ## 테스트
 
-596개 테스트, 71개 클래스, 실패 0건이 이 브랜치의 기준선이다(`rtest.sh cleanTest test`). 통합 테스트는 Testcontainers로 실제 MySQL을 띄운다. `com.getit.chat.*` 메인 소스와 리포 전반의 `StatusResultMatchers.isUnprocessableEntity()`/`JsonNode.asText()` 사용에서 나오는 `compileTestJava` deprecation 경고는 이 브랜치 이전부터 있던 것이며 이 브랜치에서 고치지 않았다.
+663개 테스트, 75개 클래스, 실패 0건이 이 브랜치의 기준선이다(`cleanTest test`, 배포 서버). 통합 테스트는 Testcontainers로 실제 MySQL을 띄운다. `com.getit.chat.*` 메인 소스와 리포 전반의 `StatusResultMatchers.isUnprocessableEntity()`/`JsonNode.asText()` 사용에서 나오는 `compileTestJava` deprecation 경고는 이 브랜치 이전부터 있던 것이며 이 브랜치에서 고치지 않았다.

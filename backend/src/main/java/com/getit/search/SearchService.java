@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -44,6 +45,29 @@ public class SearchService {
         return new SearchResponse.Page(visible.stream().map(SearchRepository.Hit::listing).toList(), next, hasNext, resolved.cleared());
     }
 
+    /**
+     * PERF-BROWSE-002: 공연 한 건의 매물 목록. 열 필터를 받지 않는 대신 공연(과 선택적으로
+     * 회차)을 범위로 삼고, 선별·정렬은 {@link #search}와 같은 SQL을 탄다.
+     */
+    public SearchResponse.ListingPage browseByPerformance(long performanceId, Long sessionId, String cursor, int limit) {
+        SearchCursorCodec.Cursor decoded = cursors.decode(cursor);
+        var hits = repository.browse(performanceId, sessionId, decoded, limit, Instant.now());
+        boolean hasNext = hits.size() > limit;
+        var visible = hits.subList(0, Math.min(hits.size(), limit));
+        String next = null;
+        if (hasNext) {
+            var last = visible.getLast();
+            next = cursors.encode(new SearchCursorCodec.Cursor(
+                    last.listing().unitPrice(), last.reviewScore(), last.listing().listingId()));
+        }
+        return new SearchResponse.ListingPage(visible.stream().map(SearchRepository.Hit::listing).toList(), next, hasNext);
+    }
+
+    /** PERF-BROWSE-001: 공연 카드가 싣는 매물 집계. 키가 없는 공연은 구매 가능 매물이 0건이다. */
+    public Map<Long, SearchResponse.ListingRollup> rollupByPerformance(Collection<Long> performanceIds) {
+        return repository.rollupByPerformance(performanceIds);
+    }
+
     public SearchResponse.FilterOptions options(SearchFilters filters) {
         Resolved resolved = resolve(filters, Instant.now());
         var buckets = resolved.buckets();
@@ -75,6 +99,9 @@ public class SearchService {
             case "SHIPPING" -> "배송";
             default -> "기타";
         }, b.count())).toList());
+        // SRCH-FLT-010: 라벨은 값과 같다 — 적재 문자열이 이미 사람이 읽는 한국어다.
+        options.put("genres", buckets.get(Facet.GENRE).stream()
+                .map(b -> new Option(b.value(), b.value().toString(), b.count())).toList());
         // 수량 자기 제외 집계에서 선택 수량만 합하면 전체 조건 COUNT와 같아 추가 쿼리가 없다.
         long total = buckets.get(Facet.QUANTITY).stream()
                 .filter(b -> resolved.filters().quantity() == null || resolved.filters().quantity().equals(b.value()))
@@ -110,7 +137,9 @@ public class SearchService {
         List<String> zones = keepEach("zones", f.zones(), v -> contains(b.get(Facet.ZONE), v), cleared);
         Integer quantity = keep("quantity", f.quantity(), contains(b.get(Facet.QUANTITY), f.quantity()), cleared);
         List<String> delivery = keepEach("deliveryMethods", f.deliveryMethods(), v -> contains(b.get(Facet.DELIVERY), v), cleared);
-        return new SearchFilters(from, to, time, types, grades, floors, zones, f.maxFrontNumber(), quantity, f.adjacentOnly(), f.keyword(), delivery);
+        List<String> genres = keepEach("genres", f.genres(), v -> contains(b.get(Facet.GENRE), v), cleared);
+        return new SearchFilters(from, to, time, types, grades, floors, zones, f.maxFrontNumber(), quantity, f.adjacentOnly(),
+                f.keyword(), delivery, genres);
     }
 
     private static boolean contains(List<Bucket> buckets, Object value) {

@@ -92,7 +92,9 @@ public class PaymentOrchestrator {
         if (payment == null || payment.getStatus() != PaymentStatus.REQUESTED) {
             return false;
         }
-        if (payment.getPaymentMethodId() == null) {
+        // 자동구매만 이 경로를 탄다. 사람이 등록 카드로 사는 결제도 payment_method_id를
+        // 채우므로 그 컬럼으로는 갈라지지 않는다 — agent_id가 진짜 판별자다.
+        if (payment.getAgentId() == null || payment.getPaymentMethodId() == null) {
             return false;
         }
         long open = paymentRepository.countOpenOnPaymentMethod(payment.getPaymentMethodId(), paymentId);

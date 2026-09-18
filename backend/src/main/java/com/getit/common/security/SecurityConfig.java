@@ -37,16 +37,24 @@ public class SecurityConfig {
     private static final AntPathMatcher PUBLIC_PATH_MATCHER = new AntPathMatcher();
 
     /**
-     * 토큰을 요구하지 않는 POST 경로. account-api.md §2가 정본이다.
+     * 토큰을 요구하지 않는 POST 경로. account-api.md §2·§3이 정본이다.
      *
      * <p>갱신과 로그아웃이 여기 있는 이유는 같다 — 둘 다 액세스 토큰이 이미 만료된 상태에서
      * 부르는 경로이고, 대상 세션은 본문의 리프레시 토큰이 특정한다(§2 refresh·logout).
+     *
+     * <p>휴대전화 인증 두 경로도 여기 있다. 가입과 비밀번호 찾기가 로그인 전에 인증을 받기
+     * 때문이다. {@code purpose = CHANGE}일 때만 {@code PhoneVerificationService}가 토큰을
+     * 요구한다 — 인가 판정이 경로가 아니라 목적에 달려 있어 필터로는 나눌 수 없다.
      */
     private static final String[] PUBLIC_POST = {
             "/api/auth/signup",
             "/api/auth/login",
             "/api/auth/refresh",
-            "/api/auth/logout"
+            "/api/auth/logout",
+            // 로그인하지 못하는 사람이 부르는 경로다.
+            "/api/auth/password-reset",
+            "/api/phone-verifications",
+            "/api/phone-verifications/*/check"
     };
 
     /**
@@ -75,6 +83,7 @@ public class SecurityConfig {
             "/api/performances/*",
             "/api/performances/*/seat-grades",
             "/api/performances/*/sessions",
+            "/api/performances/*/listings",
             "/api/listings/*",
             "/api/home/dutch-listings",
             "/api/search/listings",
@@ -92,7 +101,11 @@ public class SecurityConfig {
     private static final String[] AUTHENTICATED_GET_BEFORE_PUBLIC = {
             "/api/users/me",
             "/api/users/*/violations",
-            "/api/listings/mine"
+            "/api/listings/mine",
+            // /api/performances/*가 삼키는 본인 전용 목록(PERF-VIEW-004·PERF-WISH-002)
+            "/api/performances/viewed",
+            "/api/performances/wishes",
+            "/api/performances/wished-ids"
     };
 
     @Bean

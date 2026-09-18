@@ -59,13 +59,20 @@ public interface BillingKeyGateway {
     /**
      * 발급 결과.
      *
+     * <p>카드에 관한 사실은 전부 여기서 온다 — 발급사도 카드 종류도 사용자가 신고한 값이
+     * 아니라 카드번호를 검증한 제공자가 알려준 값이다.
+     *
      * @param billingKey   성공 시 토스가 준 {@code billingKey}. 아니면 {@code null}
      * @param maskedNumber 성공 시 마스킹 카드번호. 아니면 {@code null}
+     * @param issuerCode   성공 시 {@code card.issuerCode}(두 자리 코드). 아니면 {@code null}
+     * @param cardType     성공 시 {@code card.cardType}(`신용`·`체크`·`기프트`). 아니면 {@code null}
      */
-    record IssuedBillingKey(ProviderOutcome outcome, String billingKey, String maskedNumber) {
+    record IssuedBillingKey(
+            ProviderOutcome outcome, String billingKey, String maskedNumber,
+            String issuerCode, String cardType) {
 
         public static IssuedBillingKey of(ProviderOutcome outcome) {
-            return new IssuedBillingKey(outcome, null, null);
+            return new IssuedBillingKey(outcome, null, null, null, null);
         }
     }
 }

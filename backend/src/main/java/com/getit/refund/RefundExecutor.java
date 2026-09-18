@@ -52,7 +52,9 @@ public class RefundExecutor {
             // ---- 외부 호출 구간. 트랜잭션 밖이다.
             // 재시도도 같은 키로 오므로 제공자가 원 응답을 재생한다.
             result = cardPaymentGateway.cancel(
-                    cancellation.providerIdempotencyKey(), cancellation.providerPaymentKey());
+                    cancellation.providerIdempotencyKey(), cancellation.providerPaymentKey(),
+                    // 승인한 상점에서만 취소된다. 빌링키로 승인했으면 빌링 상점, 위젯이면 위젯 상점이다.
+                    cancellation.merchant());
         } catch (UnsupportedOperationException e) {
             // 접점 미구현은 제공자 결과가 아니다. UNKNOWN으로 적으면 사람이 확인할 근거가
             // 없는 건이 대사 큐에 쌓인다.

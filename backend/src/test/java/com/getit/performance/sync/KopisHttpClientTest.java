@@ -77,6 +77,45 @@ class KopisHttpClientTest {
     }
 
     @Test
+    void 홀명이_시설명과_같으면_괄호를_떼고_한_번만_남긴다() {
+        // 홀이 하나뿐인 공연장은 KOPIS가 홀명에 시설명을 그대로 넣어, 화면에 같은 문구가 두 번 찍힌다.
+        String xml = """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <dbs><db>
+                  <mt20id>PF299913</mt20id><prfnm>행오버</prfnm>
+                  <prfpdfrom>2026.09.11</prfpdfrom><prfpdto>2026.11.30</prfpdto>
+                  <fcltynm>정극장 (구. M시어터, 구.하모니아트홀) (정극장 (구. M시어터, 구.하모니아트홀) )</fcltynm>
+                </db></dbs>
+                """;
+        server.expect(request -> assertThat(request.getURI().getPath())
+                        .isEqualTo("/pblprfr/PF299913"))
+                .andRespond(withSuccess(xml.getBytes(StandardCharsets.UTF_8), MediaType.APPLICATION_XML));
+
+        KopisClient.Detail detail = client.getPerformance("PF299913");
+
+        assertThat(detail.venueName()).isEqualTo("정극장 (구. M시어터, 구.하모니아트홀)");
+    }
+
+    @Test
+    void 홀명이_다르면_시설명과_함께_남기고_군더더기_공백만_지운다() {
+        String xml = """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <dbs><db>
+                  <mt20id>PF299914</mt20id><prfnm>다홀 공연</prfnm>
+                  <prfpdfrom>2026.09.11</prfpdfrom><prfpdto>2026.11.30</prfpdto>
+                  <fcltynm>세종문화회관 (대극장 )</fcltynm>
+                </db></dbs>
+                """;
+        server.expect(request -> assertThat(request.getURI().getPath())
+                        .isEqualTo("/pblprfr/PF299914"))
+                .andRespond(withSuccess(xml.getBytes(StandardCharsets.UTF_8), MediaType.APPLICATION_XML));
+
+        KopisClient.Detail detail = client.getPerformance("PF299914");
+
+        assertThat(detail.venueName()).isEqualTo("세종문화회관 (대극장)");
+    }
+
+    @Test
     void readsSeatScaleFromFacilityDetail() {
         String xml = """
                 <?xml version="1.0" encoding="UTF-8"?>

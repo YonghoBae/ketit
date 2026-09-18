@@ -85,7 +85,7 @@ public class PaymentMethodService {
         PaymentMethod pending = transactionTemplate.execute(status ->
                 paymentMethodRepository.save(PaymentMethod.pending(
                         userId,
-                        request.issuerCode(),
+                        UNKNOWN_ISSUER,
                         maskedHint(cardNumber),
                         request.alias(),
                         newProviderIdempotencyKey())));
@@ -245,7 +245,13 @@ public class PaymentMethodService {
             String maskedNumber = issued.maskedNumber() == null
                     ? method.getMaskedNumber()
                     : issued.maskedNumber();
-            paymentMethodRepository.confirmIssue(id, issued.billingKey(), maskedNumber);
+            // 발급사는 제공자만 안다. 주지 않았으면 UNKNOWN으로 남는다 — 화면은 그 값을
+            // 코드 원문으로 그리며, 사용자가 신고한 값으로 메우지 않는다.
+            String issuerCode = issued.issuerCode() == null || issued.issuerCode().isBlank()
+                    ? method.getIssuerCode()
+                    : issued.issuerCode();
+            paymentMethodRepository.confirmIssue(
+                    id, issued.billingKey(), maskedNumber, issuerCode, issued.cardType());
             return PaymentMethodResponse.of(load(id));
         });
     }
@@ -300,6 +306,9 @@ public class PaymentMethodService {
      *
      * <p>앞 6자리와 뒤 4자리만 남긴다 — 카드번호 전체는 어디에도 저장하지 않는다(§1.8).
      */
+    /** 제공자가 발급사를 알려주기 전의 값. 등록이 거절되면 이 값으로 남는다. */
+    private static final String UNKNOWN_ISSUER = "UNKNOWN";
+
     private static String maskedHint(String cardNumber) {
         return cardNumber.substring(0, 6) + "******" + cardNumber.substring(12);
     }

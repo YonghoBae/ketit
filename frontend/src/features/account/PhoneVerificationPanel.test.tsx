@@ -1,120 +1,189 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
+import { act } from 'react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, accountApi } from '../../api'
+import { ApiError, accountApi, type PhoneVerificationIssued } from '../../api'
 import PhoneVerificationPanel from './PhoneVerificationPanel'
 
-const futureExpiry = () => new Date(Date.now() + 180_000).toISOString()
+/** 대부분의 테스트는 실제 호출 경로를 본다. 목업 경로 테스트만 이 값을 켠다. */
+const runtime = { USE_MOCK_API: false }
+vi.mock('../../config/runtime', () => ({
+  get USE_MOCK_API() { return runtime.USE_MOCK_API },
+  get USE_REAL_API() { return !runtime.USE_MOCK_API },
+}))
 
-afterEach(() => vi.restoreAllMocks())
+const futureExpiry = () => new Date(Date.now() + 300_000).toISOString()
+
+/** 발급 코드. 확인·가입에 함께 제출해야 하는 티켓의 소유 증표다. */
+const CODE = 'GETIT 482913'
+
+const issued = (overrides: Partial<PhoneVerificationIssued> = {}): PhoneVerificationIssued => ({
+  id: 88,
+  code: CODE,
+  sendTo: '1666-3538',
+  smsUri: 'sms:1666-3538?body=GETIT%20482913',
+  qrCode: null,
+  expiresAt: futureExpiry(),
+  ...overrides,
+})
+
+/** jsdom의 matchMedia는 항상 matches:false다. 모바일을 흉내낼 때만 갈아끼운다. */
+function setCoarsePointer(coarse: boolean) {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: coarse, media: query, onchange: null,
+    addListener: vi.fn(), removeListener: vi.fn(),
+    addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: vi.fn(),
+  }))
+}
+
+afterEach(() => {
+  runtime.USE_MOCK_API = false
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+async function requestFor(number = '01012345678') {
+  const user = userEvent.setup()
+  await user.type(screen.getByLabelText('휴대전화번호'), number)
+  await user.click(screen.getByRole('button', { name: '인증 코드 받기' }))
+  return user
+}
 
 describe('PhoneVerificationPanel', () => {
-  it('requests a code, verifies it and refreshes the profile', async () => {
-    const request = vi.spyOn(accountApi, 'requestPhoneVerification').mockResolvedValue({
-      id: 88,
-      phoneNumber: '01012345678',
-      expiresAt: futureExpiry(),
-      remainingAttempts: 5,
-    })
-    vi.spyOn(accountApi, 'verifyPhone').mockResolvedValue({
-      phoneNumber: '01012345678',
-      phoneVerified: true,
-      phoneVerifiedAt: new Date().toISOString(),
-    })
-    const onVerified = vi.fn().mockResolvedValue(undefined)
-    const user = userEvent.setup()
-    render(<PhoneVerificationPanel token="access-token" verifiedPhoneNumber={null} onVerified={onVerified} />)
+  it('rejects a non-010 number before calling the server', async () => {
+    const request = vi.spyOn(accountApi, 'requestPhoneVerification')
+    render(<PhoneVerificationPanel purpose="SIGNUP" onVerified={vi.fn()} />)
 
-    await user.type(screen.getByLabelText('휴대전화번호'), '010-1234-5678')
-    await user.click(screen.getByRole('button', { name: '인증 코드 받기' }))
+    await requestFor('0212345678')
 
-    expect(request).toHaveBeenCalledWith('access-token', '01012345678')
-    expect(screen.getByText('남은 시도', { exact: false })).toHaveTextContent('5회')
-    await user.type(screen.getByLabelText('인증 코드'), '402917')
-    await user.click(screen.getByRole('button', { name: '인증 완료하기' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('010으로 시작하는 숫자 11자리')
+    expect(request).not.toHaveBeenCalled()
+  })
 
-    expect(accountApi.verifyPhone).toHaveBeenCalledWith('access-token', 88, '402917')
-    expect(onVerified).toHaveBeenCalledOnce()
+  it('shows the code, the shortcode and the sms link after issuing', async () => {
+    setCoarsePointer(true)
+    const request = vi.spyOn(accountApi, 'requestPhoneVerification').mockResolvedValue(issued())
+    render(<PhoneVerificationPanel purpose="SIGNUP" onVerified={vi.fn()} />)
+
+    await requestFor()
+
+    expect(request).toHaveBeenCalledWith('01012345678', 'SIGNUP', { token: undefined, channel: 'MOBILE' })
+    expect(screen.getByText('GETIT 482913')).toBeInTheDocument()
+    expect(screen.getByText('1666-3538로 아래 내용을 그대로 보내주세요.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '문자 앱으로 보내기' })).toHaveAttribute('href', 'sms:1666-3538?body=GETIT%20482913')
+    expect(screen.getByText('문자 요금은 발신자 부담입니다.')).toBeInTheDocument()
+    expect(screen.queryByRole('img', { name: '문자 보내기 QR 코드' })).not.toBeInTheDocument()
+  })
+
+  it('asks for a QR only on PC and renders it', async () => {
+    setCoarsePointer(false)
+    const request = vi.spyOn(accountApi, 'requestPhoneVerification')
+      .mockResolvedValue(issued({ qrCode: 'data:image/png;base64,AAA' }))
+    render(<PhoneVerificationPanel purpose="SIGNUP" onVerified={vi.fn()} />)
+
+    await requestFor()
+
+    expect(request).toHaveBeenCalledWith('01012345678', 'SIGNUP', { token: undefined, channel: 'PC' })
+    expect(screen.getByRole('img', { name: '문자 보내기 QR 코드' })).toHaveAttribute('src', 'data:image/png;base64,AAA')
+  })
+
+  it('treats verified:false as a status notice, not an error', async () => {
+    vi.spyOn(accountApi, 'requestPhoneVerification').mockResolvedValue(issued())
+    vi.spyOn(accountApi, 'checkPhoneVerification').mockResolvedValue({ verified: false, expiresAt: futureExpiry() })
+    const onVerified = vi.fn()
+    render(<PhoneVerificationPanel purpose="SIGNUP" onVerified={onVerified} />)
+
+    const user = await requestFor()
+    await user.click(screen.getByRole('button', { name: '인증 확인' }))
+
+    expect(screen.getByRole('status')).toHaveTextContent('아직 문자가 도착하지 않았습니다')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '인증 확인' })).toBeInTheDocument()
+    expect(onVerified).not.toHaveBeenCalled()
+  })
+
+  it('hands the verification id to the caller when the check succeeds', async () => {
+    vi.spyOn(accountApi, 'requestPhoneVerification').mockResolvedValue(issued({ id: 91 }))
+    const check = vi.spyOn(accountApi, 'checkPhoneVerification').mockResolvedValue({ verified: true, expiresAt: futureExpiry() })
+    const onVerified = vi.fn()
+    render(<PhoneVerificationPanel purpose="CHANGE" token="access-token" onVerified={onVerified} />)
+
+    const user = await requestFor()
+    await user.click(screen.getByRole('button', { name: '인증 확인' }))
+
+    expect(check).toHaveBeenCalledWith(91, CODE, { token: 'access-token' })
+    expect(onVerified).toHaveBeenCalledWith(91, CODE)
     expect(screen.getByText('휴대전화 인증이 완료되었습니다.')).toBeInTheDocument()
-    expect(screen.getByText(/010-••••-5678/)).toBeInTheDocument()
   })
 
-  it('keeps the existing verified number while a replacement code is pending', async () => {
-    vi.spyOn(accountApi, 'requestPhoneVerification').mockResolvedValue({
-      id: 89,
-      phoneNumber: '01099998888',
-      expiresAt: futureExpiry(),
-      remainingAttempts: 5,
-    })
-    const user = userEvent.setup()
-    render(<PhoneVerificationPanel token="token" verifiedPhoneNumber="01012345678" onVerified={vi.fn()} />)
+  it('explains a provider outage', async () => {
+    vi.spyOn(accountApi, 'requestPhoneVerification').mockResolvedValue(issued())
+    vi.spyOn(accountApi, 'checkPhoneVerification').mockRejectedValue(new ApiError(503, 'PROVIDER_UNAVAILABLE', 'down'))
+    render(<PhoneVerificationPanel purpose="SIGNUP" onVerified={vi.fn()} />)
 
-    await user.type(screen.getByLabelText('새 휴대전화번호'), '01099998888')
-    await user.click(screen.getByRole('button', { name: '인증 코드 받기' }))
+    const user = await requestFor()
+    await user.click(screen.getByRole('button', { name: '인증 확인' }))
 
-    expect(screen.getByText(/인증 완료 010-••••-5678/)).toBeInTheDocument()
-    expect(screen.queryByText(/인증 완료 010-••••-8888/)).not.toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('인증 서비스와 연결하지 못했습니다')
   })
 
-  it('shows duplicate-number and mismatch errors without claiming success', async () => {
-    vi.spyOn(accountApi, 'requestPhoneVerification')
-      .mockRejectedValueOnce(new ApiError(409, 'PHONE_NUMBER_TAKEN', 'taken'))
-      .mockResolvedValueOnce({ id: 90, phoneNumber: '01011112222', expiresAt: futureExpiry(), remainingAttempts: 5 })
-    vi.spyOn(accountApi, 'verifyPhone').mockRejectedValue(new ApiError(422, 'PHONE_CODE_MISMATCH', 'mismatch'))
-    const user = userEvent.setup()
-    render(<PhoneVerificationPanel token="token" verifiedPhoneNumber={null} onVerified={vi.fn()} />)
+  it('runs entirely on preview data when USE_MOCK_API is on', async () => {
+    // spy 없이 돌린다. 목업 모드가 서버를 부르면 여기서 잡힌다.
+    runtime.USE_MOCK_API = true
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+    const onVerified = vi.fn()
+    render(<PhoneVerificationPanel purpose="CHANGE" token="token" onVerified={onVerified} />)
 
-    const phone = screen.getByLabelText('휴대전화번호')
-    await user.type(phone, '01011112222')
-    await user.click(screen.getByRole('button', { name: '인증 코드 받기' }))
-    expect(screen.getByRole('alert')).toHaveTextContent('이미 인증한 번호')
+    const user = await requestFor()
+    expect(screen.getByText('GETIT 482913')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '인증 확인' }))
+
+    expect(screen.getByText('휴대전화 인증이 완료되었습니다.')).toBeInTheDocument()
+    expect(onVerified).toHaveBeenLastCalledWith(88, CODE)
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it('tells the caller only the first issuance is not an invalidation', async () => {
+    vi.spyOn(accountApi, 'requestPhoneVerification').mockResolvedValue(issued())
+    const onInvalidated = vi.fn()
+    render(<PhoneVerificationPanel purpose="SIGNUP" onVerified={vi.fn()} onInvalidated={onInvalidated} />)
+
+    await requestFor()
+
+    expect(onInvalidated).not.toHaveBeenCalled()
+  })
+
+  it('invalidates a verified ticket when a new code supersedes it', async () => {
+    vi.spyOn(accountApi, 'requestPhoneVerification').mockResolvedValue(issued())
+    vi.spyOn(accountApi, 'checkPhoneVerification').mockResolvedValue({ verified: true, expiresAt: futureExpiry() })
+    const onVerified = vi.fn()
+    const onInvalidated = vi.fn()
+    render(<PhoneVerificationPanel purpose="SIGNUP" onVerified={onVerified} onInvalidated={onInvalidated} />)
+
+    const user = await requestFor()
+    await user.click(screen.getByRole('button', { name: '인증 확인' }))
+    expect(onVerified).toHaveBeenCalledExactlyOnceWith(88, CODE)
 
     await user.click(screen.getByRole('button', { name: '인증 코드 받기' }))
-    await user.type(screen.getByLabelText('인증 코드'), '000000')
-    await user.click(screen.getByRole('button', { name: '인증 완료하기' }))
-    expect(screen.getByRole('alert')).toHaveTextContent('일치하지 않습니다')
-    expect(screen.getByText('남은 시도', { exact: false })).toHaveTextContent('4회')
+
+    expect(onInvalidated).toHaveBeenCalledOnce()
     expect(screen.queryByText('휴대전화 인증이 완료되었습니다.')).not.toBeInTheDocument()
   })
 
-  it('rejects invalid phone and code formats before sending them', async () => {
-    const request = vi.spyOn(accountApi, 'requestPhoneVerification').mockResolvedValue({
-      id: 91, phoneNumber: '01012345678', expiresAt: futureExpiry(), remainingAttempts: 5,
-    })
-    const verify = vi.spyOn(accountApi, 'verifyPhone')
-    const user = userEvent.setup()
-    render(<PhoneVerificationPanel token="token" verifiedPhoneNumber={null} onVerified={vi.fn()} />)
+  it('never checks on its own — no polling burns the provider budget', async () => {
+    vi.spyOn(accountApi, 'requestPhoneVerification').mockResolvedValue(issued())
+    const check = vi.spyOn(accountApi, 'checkPhoneVerification')
+    vi.useFakeTimers()
+    render(<PhoneVerificationPanel purpose="SIGNUP" onVerified={vi.fn()} />)
 
-    await user.type(screen.getByLabelText('휴대전화번호'), '01012')
-    await user.click(screen.getByRole('button', { name: '인증 코드 받기' }))
-    expect(screen.getByRole('alert')).toHaveTextContent('10~11자')
-    expect(request).not.toHaveBeenCalled()
+    // 가짜 타이머 아래서는 userEvent가 자체 대기로 멈춘다. 여기서 필요한 것은
+    // 발급 이후 "저절로" 호출이 생기는지뿐이라 fireEvent로 충분하다.
+    fireEvent.change(screen.getByLabelText('휴대전화번호'), { target: { value: '01012345678' } })
+    fireEvent.click(screen.getByRole('button', { name: '인증 코드 받기' }))
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000) })
 
-    await user.clear(screen.getByLabelText('휴대전화번호'))
-    await user.type(screen.getByLabelText('휴대전화번호'), '01012345678')
-    await user.click(screen.getByRole('button', { name: '인증 코드 받기' }))
-    await user.type(screen.getByLabelText('인증 코드'), '123')
-    await user.click(screen.getByRole('button', { name: '인증 완료하기' }))
-    expect(screen.getByRole('alert')).toHaveTextContent('숫자 6자리')
-    expect(verify).not.toHaveBeenCalled()
-  })
-
-  it.each([
-    ['PHONE_CODE_EXPIRED', '인증 시간이 만료되었습니다'],
-    ['PHONE_CODE_DISCARDED', '더 이상 사용할 수 없습니다'],
-  ])('guides the user to request a new code for %s', async (errorCode, expectedMessage) => {
-    vi.spyOn(accountApi, 'requestPhoneVerification').mockResolvedValue({
-      id: 92, phoneNumber: '01012345678', expiresAt: futureExpiry(), remainingAttempts: 5,
-    })
-    vi.spyOn(accountApi, 'verifyPhone').mockRejectedValue(new ApiError(409, errorCode, 'failed'))
-    const user = userEvent.setup()
-    render(<PhoneVerificationPanel token="token" verifiedPhoneNumber={null} onVerified={vi.fn()} />)
-
-    await user.type(screen.getByLabelText('휴대전화번호'), '01012345678')
-    await user.click(screen.getByRole('button', { name: '인증 코드 받기' }))
-    await user.type(screen.getByLabelText('인증 코드'), '123456')
-    await user.click(screen.getByRole('button', { name: '인증 완료하기' }))
-
-    expect(screen.getByRole('alert')).toHaveTextContent(expectedMessage)
+    expect(screen.getByText('GETIT 482913')).toBeInTheDocument()
+    expect(check).not.toHaveBeenCalled()
   })
 })

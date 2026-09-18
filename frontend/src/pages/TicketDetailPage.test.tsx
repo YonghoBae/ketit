@@ -49,7 +49,7 @@ describe('TicketDetailPage', () => {
 
   it('breaks down the price with a zero platform fee', () => {
     renderAt('/tickets/jekyll')
-    expect(screen.getByText('정가 (KOPIS 연동)')).toBeInTheDocument()
+    expect(screen.getByText('정가')).toBeInTheDocument()
     expect(screen.getByText('티켓 금액')).toBeInTheDocument()
     expect(screen.queryByText('판매단가')).not.toBeInTheDocument()
     expect(screen.getByText('160,000원')).toBeInTheDocument()
@@ -167,7 +167,7 @@ describe('TicketDetailPage', () => {
 
   it('keeps the 정가 struck through and computes the discount from the two prices', () => {
     renderAt('/tickets/jekyll')
-    const listPrice = screen.getByText('정가 (KOPIS 연동)').nextElementSibling!
+    const listPrice = screen.getByText('정가').nextElementSibling!
     expect(listPrice.className).toContain('line-through')
     expect(screen.getByText('148,000원 (7.5% 할인)')).toBeInTheDocument()
   })

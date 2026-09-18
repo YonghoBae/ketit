@@ -11,17 +11,18 @@ import {
 } from '../../data/mockData'
 import { CheckIcon, ShieldIcon } from '../../AppShell/icons'
 import { useBackBarTitle } from '../../AppShell/backBarTitle'
+import { cardClass } from '../my/ui'
 
 /** 원본 `.authority-option` 두 갈래. 설정 단계와 검토 단계가 같은 목록을 쓴다. */
 const payModes = [
   {
     value: 'AUTO_PAY' as const,
-    label: '자동 결제 (AUTO_PAY)',
+    label: '자동 결제',
     hint: '조건 충족 매물 발견 즉시 등록 카드로 자동 승인',
   },
   {
     value: 'NOTIFY_ONLY' as const,
-    label: '알림 전용 (NOTIFY_ONLY)',
+    label: '알림 전용',
     hint: '매칭 시 알림만 보내고 직접 결제',
   },
 ]
@@ -133,8 +134,8 @@ export default function AgentForm({
   const [error, setError] = useState('')
   const [review, setReview] = useState<AgentDraft | null>(null)
 
-  // 검토 단계에서는 백바 제목이 원본 agent-review (4446)의 `예약구매 조건 확정`이다.
-  useBackBarTitle(review ? '예약구매 조건 확정' : null)
+  // 검토 단계에서는 백바 제목이 원본 agent-review (4446)의 `자동구매 조건 확정`이다.
+  useBackBarTitle(review ? '자동구매 조건 확정' : null)
 
   const reserved = seatType === agentFormOptions.seatTypes[0]
   const quantity = Number(quantityLabel.replace(/\D/g, '')) || 1
@@ -179,12 +180,12 @@ export default function AgentForm({
     const limit = won(review.maxPrice * reviewQuantity)
     return (
       <section className="flex flex-col gap-4" aria-labelledby="agent-review-heading">
-        <h1 className="sr-only text-2xl font-bold text-ink md:not-sr-only">
-          예약구매 조건 확정
+        <h1 className="sr-only">
+          자동구매 조건 확정
         </h1>
         <div>
           <h2 id="agent-review-heading" className="text-base font-bold text-ink">
-            이 조건으로 티켓 예약구매를 등록할까요?
+            이 조건으로 티켓 자동구매를 등록할까요?
           </h2>
           <p className="mt-1 text-sm text-ink-secondary">
             설정하신 모든 조건을 만족하고 정가 이하인 안전 매물만 탐색하여 선착순 자동
@@ -192,7 +193,7 @@ export default function AgentForm({
           </p>
         </div>
 
-        <div className="rounded-md bg-surface p-4 shadow-sm">
+        <div className={cardClass}>
           {/* 원본 `.condition-product` — 48x72 썸네일 | 공연명 + 공연장 · 회차 | 조건 변경. */}
           <div className="mb-1 flex items-center gap-3">
             <img
@@ -232,11 +233,11 @@ export default function AgentForm({
             }
           />
           <Row label="최소 판매자 평점" value={review.reviewScore} />
-          <Row label="예약구매 만료" value={review.expiry} />
+          <Row label="자동구매 만료" value={review.expiry} />
         </div>
 
         {/* 원본 `.authority` — 위아래 카드와 같은 시각 계열의 블록. */}
-        <fieldset className="rounded-md bg-surface p-4 shadow-sm">
+        <fieldset className={cardClass}>
           <legend className="mb-1.5 text-sm font-bold text-ink">구매 권한 설정</legend>
           <div className="flex flex-col gap-2">
             <PayModeChoice
@@ -247,7 +248,7 @@ export default function AgentForm({
         </fieldset>
 
         {/* 원본 `.limit-card` — 승인 한도와 그 한도가 걸리는 결제수단. */}
-        <div className="rounded-md bg-surface p-4 shadow-sm">
+        <div className={cardClass}>
           <Row label={`티켓 상한가 (${review.quantityLabel})`} value={limit} />
           <Row label="배송비" value="0원 (모바일 전달)" />
           <Row label="플랫폼 수수료" value="0원 (무료)" />
@@ -274,10 +275,10 @@ export default function AgentForm({
           onClick={() => onSubmit(review)}
           className="min-h-[52px] rounded-md bg-ink text-base font-bold text-surface transition-opacity hover:opacity-90"
         >
-          이 조건으로 예약구매 등록하기
+          이 조건으로 자동구매 등록하기
         </button>
         <p className="text-center text-xs text-ink-secondary">
-          언제든 조건을 수정하거나 예약구매를 일시 중지할 수 있어요.
+          언제든 조건을 수정하거나 자동구매를 일시 중지할 수 있어요.
         </p>
       </section>
     )
@@ -286,7 +287,7 @@ export default function AgentForm({
   return (
     <>
       {/* 모바일에서는 백바가 같은 제목을 이미 보여준다 (AppShell chromeByRoute). */}
-      <h1 className="sr-only text-2xl font-bold text-ink md:not-sr-only">예약구매 조건 설정</h1>
+      <h1 className="sr-only">자동구매 조건 설정</h1>
       <div>
         <strong className="text-base font-bold text-ink">
           원하는 티켓의 상세 조건을 설정해주세요
@@ -302,7 +303,7 @@ export default function AgentForm({
         className="flex flex-col gap-4 rounded-md bg-surface p-5"
       >
         <label className="flex flex-col gap-1.5">
-          <span className="text-sm font-semibold text-ink">공연명 (KOPIS 연동)</span>
+          <span className="text-sm font-semibold text-ink">공연명</span>
           <input
             className={field}
             value={title}
@@ -385,13 +386,13 @@ export default function AgentForm({
           </span>
         </div>
 
-        <ChipGroup label="최소 판매자 리뷰 평점 (review_score)" cols="grid-cols-4">
+        <ChipGroup label="최소 판매자 리뷰 평점" cols="grid-cols-4">
           {agentFormOptions.reviewScores.map((t) => (
             <Chip key={t} label={t} active={reviewScore === t} onClick={() => setTrustScore(t)} />
           ))}
         </ChipGroup>
 
-        <ChipGroup label="예약구매 만료 조건" cols="grid-cols-1">
+        <ChipGroup label="자동구매 만료 조건" cols="grid-cols-1">
           {agentFormOptions.expiries.map((e) => (
             <Chip key={e} label={e} active={expiry === e} onClick={() => setExpiry(e)} />
           ))}

@@ -44,6 +44,16 @@ public interface UserRepository extends JpaRepository<User, Long> {
     boolean existsByPhoneNumberAndPhoneVerifiedAtIsNotNullAndIdNot(String phoneNumber, Long id);
 
     /**
+     * 그 번호를 인증한 회원이 있는가. 가입은 아직 회원이 없어 {@code IdNot} 변형을 쓸 수 없다.
+     *
+     * <p>유일성은 DB 유니크 제약이 아니라 애플리케이션이 강제한다({@code ACC-PHONE-003}).
+     */
+    boolean existsByPhoneNumberAndPhoneVerifiedAtIsNotNull(String phoneNumber);
+
+    /** 그 번호를 인증한 회원. 비밀번호 찾기가 번호만으로 계정을 특정한다({@code ACC-PHONE-003}). */
+    Optional<User> findByPhoneNumberAndPhoneVerifiedAtIsNotNull(String phoneNumber);
+
+    /**
      * 리뷰가 만드는 두 캐시값을 함께 쓴다.
      *
      * <p><b>벌크 UPDATE인 것이 의도다.</b> 엔터티의 세터로 바꾸면 {@code @Version}이 딸려 올라가는데,

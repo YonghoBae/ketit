@@ -16,6 +16,7 @@ import java.util.List;
 public record PaymentMethodRevocationResponse(
         Long id,
         String issuerCode,
+        String cardType,
         String maskedNumber,
         String alias,
         PaymentMethodStatus status,
@@ -29,6 +30,7 @@ public record PaymentMethodRevocationResponse(
         return new PaymentMethodRevocationResponse(
                 method.getId(),
                 method.getIssuerCode(),
+                method.getCardType(),
                 method.getMaskedNumber(),
                 method.getAlias(),
                 method.getStatus(),

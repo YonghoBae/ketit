@@ -102,6 +102,27 @@ public final class PurchaseErrors {
                 "요청 식별자는 6~64자의 영문·숫자·하이픈·밑줄이어야 합니다.");
     }
 
+    /**
+     * 카드 청구액이 0보다 큰데 {@code paymentKey}와 {@code paymentMethodId}가 둘 다 왔거나
+     * 둘 다 없다.
+     *
+     * <p><b>400이 아니라 422다.</b> 두 필드 모두 스키마에 있으므로 모양이 틀린 것이 아니라 값의
+     * 조합이 성립하지 않는 것이다(escrow-order-requirements.md §1.2 — 스키마에 없는 필드가
+     * 400, 값 부적합이 422).
+     *
+     * <p>포인트로 총액을 다 내면 카드 청구액이 0이라 둘 다 없는 것이 정상이다. 그래서 이 판정은
+     * Bean Validation이 아니라 청구액을 아는 선점 트랜잭션이 한다.
+     *
+     * <p>결제수단이 없다(404) · 남의 것이다(403) · 쓸 수 없다(409)는 여기 없다.
+     * {@code PaymentMethodReader.requireUsable}이 자동구매와 같은 코드·상태로 이미 판정한다 —
+     * 같은 규칙을 두 곳에 적으면 반드시 갈라진다. 특히 <b>남의 결제수단은 404가 아니라
+     * 403</b>이다. 존재를 은닉하지 않는다(같은 문서 §1.2 (c)).
+     */
+    public static ApiException paymentSourceInvalid() {
+        return validation("paymentMethodId", "PAYMENT_SOURCE_INVALID",
+                "결제수단과 결제 키 중 정확히 하나만 보내야 합니다.");
+    }
+
     public static ApiException validation(String field, String code, String message) {
         return ApiException.validation(List.of(new FieldErrorItem(field, code, message)));
     }

@@ -61,7 +61,7 @@ function LastcallCard({ item }: { item: LastcallItem }) {
     {item.poster ? <img src={item.poster} alt="" width={72} height={108} className="aspect-[2/3] h-full min-h-[96px] w-full rounded-sm object-cover" /> : <div aria-hidden="true" className="aspect-[2/3] min-h-[96px] rounded-sm bg-soft" />}
     <div className="min-w-0">
       <span className="inline-flex rounded-sm border border-orange bg-orange-soft px-2 py-0.5 text-xs font-bold text-ink">라스트콜</span>
-      <h3 className="mt-1 text-base font-bold text-ink">{item.title}</h3>
+      <h3 className="mt-1 text-base font-bold text-ink [overflow-wrap:anywhere] md:[overflow-wrap:normal]">{item.title}</h3>
       <p className="mt-1 text-xs text-ink-secondary">{dayLabel.format(item.startsAt)} {timeLabel.format(item.startsAt)} · {item.venue}</p>
       <p className="mt-1 text-xs text-ink-secondary">{item.seat} · {item.quantity}매</p>
     </div>
@@ -135,6 +135,7 @@ export default function LastcallPage() {
   const dayCount = new Date(year, month + 1, 0).getDate()
   const calendarCells = Array.from({ length: Math.ceil((firstDay + dayCount) / 7) * 7 }, (_, index) => index - firstDay + 1)
   const selectedItems = byDate.get(selectedDate) ?? []
+  const selectedSummaries = summarizePerformances(selectedItems)
 
   const changeMonth = (offset: number) => {
     const next = new Date(year, month + offset, 1)
@@ -158,9 +159,9 @@ export default function LastcallPage() {
     {USE_REAL_API && api.loading ? <LoadingState message="라스트콜 티켓을 불러오는 중이에요." /> : USE_REAL_API && api.error ? <ErrorState error={api.error} title="라스트콜 티켓을 불러오지 못했어요." action={<Button onClick={api.retry}>다시 시도</Button>} /> : view === 'list' ? (
       items.length ? <div className="grid gap-3">{items.map((item) => <LastcallCard key={item.id} item={item} />)}</div> : <EmptyNote hint="다른 달을 확인하거나 티켓 검색을 이용해 보세요." action={{ label: '티켓 검색', to: '/search' }}>이달에는 라스트콜 티켓이 없어요</EmptyNote>
     ) : <div className="grid gap-4">
-      <div className="rounded-md border border-line bg-surface p-3">
+      <div className="rounded-md border border-line bg-surface p-1 md:p-3">
         <div className="grid grid-cols-7 text-center text-xs font-bold text-ink-secondary">{'일월화수목금토'.split('').map((day) => <span key={day} className="py-2">{day}</span>)}</div>
-        <div className="grid grid-cols-7 gap-1">{calendarCells.map((day, index) => {
+        <div className="grid grid-cols-7 gap-0.5 md:gap-1">{calendarCells.map((day, index) => {
           if (day < 1 || day > dayCount) return <span key={`empty-${index}`} aria-hidden="true" className="min-h-12 sm:min-h-16" />
           const key = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
           const dateItems = byDate.get(key) ?? []
@@ -171,11 +172,11 @@ export default function LastcallPage() {
           const selected = key === selectedDate
           const today = key === todayKey
           const summaryLabel = summaries.map((summary) => `${timeLabel.format(summary.startsAt)} ${summary.title}${summary.listingCount > 1 ? ` ${summary.listingCount}매물` : ''}`).join(', ')
-          return <button key={key} type="button" aria-pressed={selected} aria-current={today ? 'date' : undefined} aria-label={`${month + 1}월 ${day}일${today ? ', 오늘' : ''}${count ? `, 라스트콜 ${count}건, ${summaryLabel}` : ''}`} onClick={() => setSelectedDate(key)} className={`relative flex min-h-24 min-w-0 flex-col items-stretch rounded-sm border px-1 py-1.5 text-left text-xs sm:px-1.5 ${selected ? 'border-brand-green bg-brand-green-soft text-ink' : today ? 'border-brand-green-line text-brand-green-strong hover:bg-soft' : 'border-transparent text-ink hover:bg-soft'}`}>
+          return <button key={key} type="button" aria-pressed={selected} aria-current={today ? 'date' : undefined} aria-label={`${month + 1}월 ${day}일${today ? ', 오늘' : ''}${count ? `, 라스트콜 ${count}건, ${summaryLabel}` : ''}`} onClick={() => setSelectedDate(key)} className={`relative flex min-h-24 min-w-0 flex-col items-stretch rounded-sm border px-0 py-1.5 text-left text-xs md:px-1.5 ${selected ? 'border-brand-green bg-brand-green-soft text-ink' : today ? 'border-brand-green-line text-brand-green-strong hover:bg-soft' : 'border-transparent text-ink hover:bg-soft'}`}>
             <span className="flex items-center justify-center gap-1 text-sm font-semibold">{day}{today && <span aria-hidden="true" className="size-1.5 rounded-full bg-brand-green" />}</span>
-            <span className="mt-1 grid min-w-0 gap-1">{visibleSummaries.map((summary) => <span key={summary.key} className="min-w-0 rounded-sm border border-orange bg-orange-soft px-1 py-1 text-ink">
-              <span className="block truncate text-[10px] font-extrabold leading-none">{timeLabel.format(summary.startsAt)}</span>
-              <span className="mt-0.5 block truncate text-[10px] leading-none">{summary.title}</span>
+            <span className="mt-1 grid min-w-0 gap-1">{visibleSummaries.map((summary) => <span key={summary.key} className="min-w-0 rounded-[2px] bg-orange-soft px-0.5 py-1 text-ink md:rounded-sm md:border md:border-orange md:px-1">
+              <span className="block text-[9px] font-normal leading-3 tabular-nums text-ink-secondary md:truncate md:text-[10px] md:font-extrabold md:leading-none md:text-ink">{timeLabel.format(summary.startsAt)}</span>
+              <span className="mt-0.5 line-clamp-2 h-7 break-all text-[11px] font-semibold leading-[14px] md:block md:h-auto md:truncate md:text-[10px] md:font-normal md:leading-none">{summary.title}</span>
               {summary.listingCount > 1 && <span className="mt-0.5 block text-[10px] font-bold leading-none">{summary.listingCount}매물</span>}
             </span>)}</span>
             {hiddenCount > 0 && <span className="mt-1 text-center text-[10px] font-bold leading-none">+{hiddenCount}건</span>}
@@ -183,7 +184,16 @@ export default function LastcallPage() {
         })}</div>
         <p className="mt-3 text-center text-xs text-ink-secondary">공연 요약이 표시된 날짜를 눌러 티켓을 확인하세요.</p>
       </div>
-      <section aria-live="polite" aria-labelledby="selected-date-title" className="grid gap-3"><h2 id="selected-date-title" className="text-base font-extrabold text-ink">{Number(selectedDate.slice(5, 7))}월 {Number(selectedDate.slice(8, 10))}일 라스트콜</h2>{selectedItems.length ? selectedItems.map((item) => <LastcallCard key={item.id} item={item} />) : <EmptyNote hint="점이 표시된 다른 날짜를 선택해 보세요.">이 날짜에 라스트콜 티켓이 없어요</EmptyNote>}</section>
+      <section aria-labelledby="date-summary-title" className="rounded-md border border-brand-green-line bg-brand-green-soft p-3 md:hidden">
+        <h2 id="date-summary-title" className="text-sm font-bold text-ink">{Number(selectedDate.slice(5, 7))}월 {Number(selectedDate.slice(8, 10))}일 공연 {selectedSummaries.length}건</h2>
+        {selectedSummaries.length ? <ul className="mt-2 grid gap-2">
+          {selectedSummaries.map((summary) => <li key={summary.key} className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 text-sm">
+            <time dateTime={summary.startsAt.toISOString()} className="tabular-nums text-ink-secondary">{timeLabel.format(summary.startsAt)}</time>
+            <span className="min-w-0 break-words font-medium text-ink [overflow-wrap:anywhere]">{summary.title}</span>
+          </li>)}
+        </ul> : <p className="mt-2 text-sm text-ink-secondary">이 날짜에 표시할 공연이 없어요.</p>}
+      </section>
+      <section aria-live="polite" aria-labelledby="selected-date-title" className="grid gap-3"><h2 id="selected-date-title" className="text-base font-extrabold text-ink">{Number(selectedDate.slice(5, 7))}월 {Number(selectedDate.slice(8, 10))}일 라스트콜</h2>{selectedItems.length ? selectedItems.map((item) => <LastcallCard key={item.id} item={item} />) : <EmptyNote hint="공연 요약이 표시된 다른 날짜를 선택해 보세요.">이 날짜에 라스트콜 티켓이 없어요</EmptyNote>}</section>
     </div>}
   </section>
 }

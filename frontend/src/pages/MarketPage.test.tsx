@@ -21,7 +21,8 @@ function renderAt(path: string) {
   )
 }
 
-const listings = () => screen.getByRole('region', { name: '지금 거래 가능한 매물' })
+// 목록의 단위는 매물이 아니라 공연이다(PERF-BROWSE-001).
+const listings = () => screen.getByRole('region', { name: '지금 거래 가능한 공연' })
 const cardCount = () => within(listings()).getAllByRole('link', { name: /뮤지컬|DAY6|IU/ }).length
 
 describe('MarketPage', () => {
@@ -39,33 +40,31 @@ describe('MarketPage', () => {
     expect(chart).not.toHaveTextContent('뮤지컬 지킬앤하이드')
   })
 
-  it('lists every ticket with price, list price and discount', () => {
+  it('lists one card per performance with its listing count and lowest normal price', () => {
     renderAt('/')
     expect(within(listings()).getAllByRole('link', { name: /뮤지컬|DAY6|IU/ })).toHaveLength(5)
-    expect(screen.getByText('148,000원')).toBeInTheDocument()
-    expect(screen.getByText(/정가 160,000원/)).toBeInTheDocument()
-    // 할인율은 정가·판매가에서 계산한다 (148,000 / 160,000 = 7.5%).
-    expect(screen.getByText(/-7\.5%/)).toBeInTheDocument()
+    // 카드가 말하는 값은 매물 하나의 가격이 아니라 그 공연의 최저가다.
+    expect(within(listings()).getByText('148,000원')).toBeInTheDocument()
+    expect(within(listings()).getAllByText('부터').length).toBeGreaterThan(0)
+    expect(within(listings()).getAllByText(/매물 \d+건/).length).toBe(5)
+    // 정가·할인율은 매물 단위 값이라 공연 카드에는 없다. 공연 상세의 매물 카드가 갖는다.
+    expect(within(listings()).queryByText(/정가 160,000원/)).not.toBeInTheDocument()
   })
 
-  it('carries the 마감·인하 시각 on the card badge, not a separate strip', () => {
+  it('shows the dutch count as a badge instead of a shifting price', () => {
     renderAt('/')
-    // 별도 `마감임박` 섹션은 아래 목록과 이름이 겹쳐 없앴다.
+    // 더치 현재가는 조회 시각의 함수라(SRCH-FLT-003) 목록에 금액으로 싣지 않는다. 건수만 싣는다.
+    expect(within(listings()).getByText(/실시간 인하 1건/)).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '마감임박' })).not.toBeInTheDocument()
-    expect(screen.getByText('마감 8/25 12:00')).toBeInTheDocument()
-    expect(screen.getByText('인하까지 00:42:16')).toBeInTheDocument()
-    // 값이 배지를 대신하므로 뭉뚱그린 문구는 더 이상 그리지 않는다.
-    expect(screen.queryByText('마감임박')).not.toBeInTheDocument()
-    expect(screen.queryByText('실시간 인하 중')).not.toBeInTheDocument()
+    expect(within(listings()).queryByText('실시간 인하 중')).not.toBeInTheDocument()
   })
 
-  it('sorts the 마감·인하 listings to the top of the single section', () => {
+  it('names the section by its unit and keeps every performance in it', () => {
     renderAt('/')
-    expect(screen.getByRole('heading', { name: '지금 거래 가능한 매물' })).toBeInTheDocument()
-    const titles = screen
-      .getAllByRole('heading', { level: 3 })
-      .map((h) => h.textContent)
-    expect(titles.slice(0, 2)).toEqual(['뮤지컬 지킬앤하이드', '뮤지컬 웃는 남자'])
+    expect(screen.getByRole('heading', { name: '지금 거래 가능한 공연' })).toBeInTheDocument()
+    for (const title of ['뮤지컬 지킬앤하이드', '뮤지컬 웃는 남자', '뮤지컬 데스노트']) {
+      expect(within(listings()).getByText(title)).toBeInTheDocument()
+    }
   })
 
   it('states the 정가 상한 promise in one line', () => {
@@ -117,11 +116,11 @@ describe('MarketPage', () => {
     expect(screen.getByTestId('url')).not.toHaveTextContent('category')
   })
 
-  it('links a card to its detail route', () => {
+  it('links a card to the performance, not to one listing', () => {
     renderAt('/')
     expect(within(listings()).getByRole('link', { name: /뮤지컬 지킬앤하이드/ })).toHaveAttribute(
       'href',
-      '/tickets/jekyll',
+      '/performances/jekyll',
     )
   })
 })

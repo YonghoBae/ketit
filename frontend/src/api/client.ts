@@ -1,4 +1,10 @@
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')
+// 테스트는 환경변수와 무관하게 상대 경로를 쓴다(`config/runtime.ts`와 같은 규칙).
+// 실제 API를 확인하려고 .env.local에 VITE_API_BASE_URL을 두면, 그것만으로
+// 경로를 단정하는 테스트 스물세 개가 깨졌다 — 검증 수단이 개인 설정에 흔들리면 안 된다.
+const API_BASE_URL =
+  import.meta.env.MODE === 'test'
+    ? ''
+    : (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')
 
 export type ApiErrorBody = {
   code?: string
@@ -132,8 +138,22 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     throw new ApiError(0, 'NETWORK_ERROR', '서버에 연결할 수 없습니다. 잠시 후 다시 시도해주세요.')
   }
 
-  if (response.status === 204) return undefined as T
-  const payload = (await response.json().catch(() => null)) as (ApiErrorBody & T) | null
+  // null은 본문을 읽지 못한 것이고 ''는 애초에 없는 것이다. 둘을 합치면
+  // 전송 중 끊긴 응답이 "성공, 값 없음"으로 둔갑한다.
+  const body = await response.text().catch(() => null)
+  if (response.ok) {
+    if (body === null) {
+      throw new ApiError(0, 'INVALID_RESPONSE', '서버 응답을 확인할 수 없습니다. 잠시 후 다시 시도해주세요.')
+    }
+    // 본문 없는 성공 응답은 성공이다. 대개 204지만 password-reset은 200-empty로 온다.
+    if (body.trim() === '') return undefined as T
+  }
+  let payload: (ApiErrorBody & T) | null = null
+  try {
+    payload = JSON.parse(body ?? '') as ApiErrorBody & T
+  } catch {
+    payload = null
+  }
   if (!response.ok) {
     if (response.status === 401 && options.token && !options.skipAuthRefresh && refreshAccessToken) {
       const nextToken = await refreshAuthSession()

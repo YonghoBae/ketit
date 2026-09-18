@@ -13,7 +13,10 @@ export type AutomaticPurchase = {
 
 export type PaymentMethod = {
   id: number
+  /** 토스가 준 카드 발급사 두 자리 코드(`41`·`11`). 제공자가 알려주기 전에는 `UNKNOWN`이다. */
   issuerCode: string
+  /** 토스가 준 카드 종류. `신용`·`체크`·`기프트` 중 하나이며 확정 전에는 null이다. */
+  cardType: string | null
   maskedNumber: string
   alias: string
   status: 'ACTIVE' | 'REVOKED'
@@ -27,11 +30,10 @@ export type PaymentMethodRegistration = {
   cardExpirationMonth: string
   cardPassword: string
   customerIdentityNumber: string
-  issuerCode: string
   alias: string
 }
 
-export type PaymentMethodReplacement = Omit<PaymentMethodRegistration, 'issuerCode' | 'alias'> & {
+export type PaymentMethodReplacement = Omit<PaymentMethodRegistration, 'alias'> & {
   version: number
 }
 
@@ -137,6 +139,7 @@ export type Dispute = {
 
 export type CheckoutPayment = {
   paymentKey?: string
+  paymentMethodId?: number
   amount?: number
   deliveryMethod: string
   expectedUnitPrice: number

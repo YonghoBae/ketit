@@ -35,7 +35,7 @@ describe('SearchPage', () => {
   it('renders the dedicated search screen with the 8/25 회차 result', () => {
     renderAt(HOT)
     expect(
-      screen.getByRole('heading', { level: 1, name: '검색 · AI 필터' }),
+      screen.getByRole('heading', { level: 1, name: '티켓 검색' }),
     ).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '검색 결과 1건' })).toBeInTheDocument()
     expect(screen.getByText('홍광호 · 선민 · 윤공주')).toBeInTheDocument()
@@ -172,11 +172,11 @@ describe('SearchPage', () => {
     expect(screen.getByRole('heading', { name: '검색 결과 1건' })).toBeInTheDocument()
   })
 
-  it('offers the 예약구매 shortcut from the original screen', () => {
+  it('offers the 자동구매 shortcut from the original screen', () => {
     renderAt(HOT)
     expect(screen.getByText('원하는 조건의 매물이 없으신가요?')).toBeInTheDocument()
     expect(
-      screen.getByRole('link', { name: '현재 조건으로 예약구매 걸기' }),
+      screen.getByRole('link', { name: '현재 조건으로 자동구매 걸기' }),
     ).toHaveAttribute('href', '/agents/new')
   })
 

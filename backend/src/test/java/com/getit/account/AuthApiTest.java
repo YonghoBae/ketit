@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.getit.TestcontainersConfiguration;
 import com.jayway.jsonpath.JsonPath;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,7 +33,7 @@ import org.springframework.test.web.servlet.MockMvc;
  */
 @SpringBootTest
 @AutoConfigureMockMvc
-@Import(TestcontainersConfiguration.class)
+@Import({TestcontainersConfiguration.class, StubOctomoConfig.class})
 @TestPropertySource(properties = "getit.scheduling.enabled=false")
 class AuthApiTest {
 
@@ -46,6 +47,15 @@ class AuthApiTest {
      */
     private static final String DOMAIN = "@auth.test";
 
+    /**
+     * 이 테스트만 쓰는 번호 대역. {@code PhoneVerificationApiTest}의 {@code 0101000}과 겹치면
+     * 발급 속도 제한(번호 기준)과 {@code ACC-PHONE-003}이 간헐 실패를 만든다.
+     */
+    private static final String PHONE_PREFIX = "0102000";
+    private static final String PHONE = PHONE_PREFIX + "0001";
+    private static final String OTHER_PHONE = PHONE_PREFIX + "0002";
+    private static final String THIRD_PHONE = PHONE_PREFIX + "0003";
+
     private static final String EMAIL = "buyer01" + DOMAIN;
     private static final String PASSWORD = "getit-demo-2026";
     private static final String NICKNAME = "김구매";
@@ -56,9 +66,20 @@ class AuthApiTest {
     @Autowired
     private JdbcClient jdbcClient;
 
+    @Autowired
+    private OctomoClient octomoClient;
+
+    private StubOctomoClient stub() {
+        return (StubOctomoClient) octomoClient;
+    }
+
     @BeforeEach
     @AfterEach
     void clean() {
+        stub().reset();
+        // 발급 속도 제한이 3분 창의 행 수를 세므로 자기 대역을 매번 지운다.
+        jdbcClient.sql("DELETE FROM phone_verification WHERE phone_number LIKE :prefix")
+                .param("prefix", PHONE_PREFIX + "%").update();
         // 뒤에도 지운다 — 남긴 user_session이 다른 클래스의 user 삭제를 FK로 막는다.
         jdbcClient.sql("""
                 DELETE FROM user_session
@@ -71,15 +92,15 @@ class AuthApiTest {
     // ---- 가입 -----------------------------------------------------------
 
     @Test
-    @DisplayName("가입은 user 1건을 ACTIVE·review_score NULL·phone_number NULL로 만든다 (AC-ACC-AUTH-001)")
+    @DisplayName("가입은 user 1건을 ACTIVE·review_score NULL·인증된 번호로 만든다 (AC-ACC-AUTH-001)")
     void signUpCreatesOneUserWithDefaults() throws Exception {
-        mockMvc.perform(signup(EMAIL, PASSWORD, NICKNAME))
+        mockMvc.perform(signup(EMAIL, PASSWORD, NICKNAME, verifiedSignupTicket(PHONE)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").exists())
                 .andExpect(jsonPath("$.nickname").value(NICKNAME))
                 .andExpect(jsonPath("$.email").value(EMAIL))
-                .andExpect(jsonPath("$.phoneNumber").value((Object) null))
-                .andExpect(jsonPath("$.phoneVerified").value(false))
+                .andExpect(jsonPath("$.phoneNumber").value(PHONE))
+                .andExpect(jsonPath("$.phoneVerified").value(true))
                 .andExpect(jsonPath("$.reviewScore").value((Object) null))
                 .andExpect(jsonPath("$.encoreVibeScore").value(50))
                 .andExpect(jsonPath("$.sellerStatus").value("ACTIVE"))
@@ -96,7 +117,7 @@ class AuthApiTest {
     @Test
     @DisplayName("가입 응답과 DB 어디에도 비밀번호 원문이 없고 해시는 응답에 나가지 않는다 (AC-ACC-AUTH-002)")
     void passwordNeverLeaves() throws Exception {
-        String body = mockMvc.perform(signup(EMAIL, PASSWORD, NICKNAME))
+        String body = mockMvc.perform(signup(EMAIL, PASSWORD, NICKNAME, verifiedSignupTicket(PHONE)))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
 
@@ -111,12 +132,14 @@ class AuthApiTest {
     @Test
     @DisplayName("같은 이메일·닉네임은 409이고 user를 만들지 않는다 (AC-ACC-AUTH-001)")
     void duplicatesConflictAndCreateNothing() throws Exception {
-        mockMvc.perform(signup(EMAIL, PASSWORD, NICKNAME)).andExpect(status().isCreated());
+        mockMvc.perform(signup(EMAIL, PASSWORD, NICKNAME, verifiedSignupTicket(PHONE)))
+                .andExpect(status().isCreated());
 
-        mockMvc.perform(signup(EMAIL, PASSWORD, "다른닉네임"))
+        // 번호는 티켓마다 달라야 한다 — 이미 인증된 번호로는 SIGNUP 발급 자체가 409다.
+        mockMvc.perform(signup(EMAIL, PASSWORD, "다른닉네임", verifiedSignupTicket(OTHER_PHONE)))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("EMAIL_DUPLICATE"));
-        mockMvc.perform(signup("other" + DOMAIN, PASSWORD, NICKNAME))
+        mockMvc.perform(signup("other" + DOMAIN, PASSWORD, NICKNAME, verifiedSignupTicket(THIRD_PHONE)))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("NICKNAME_DUPLICATE"));
 
@@ -126,14 +149,16 @@ class AuthApiTest {
     @Test
     @DisplayName("형식 위반은 422이고 user를 만들지 않는다 (AC-ACC-AUTH-001)")
     void validationFailsWithoutCreating() throws Exception {
-        mockMvc.perform(signup("not-an-email", PASSWORD, NICKNAME))
+        // 검증은 서비스보다 먼저 돌므로 인증 건은 만들지 않는다 — 없는 id와 아무 코드로 충분하다.
+        String anyCode = "GETIT 000000";
+        mockMvc.perform(signup("not-an-email", PASSWORD, NICKNAME, 1L, anyCode))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.fieldErrors[0].field").value("email"));
-        mockMvc.perform(signup(EMAIL, "short", NICKNAME))
+        mockMvc.perform(signup(EMAIL, "short", NICKNAME, 1L, anyCode))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.fieldErrors[0].field").value("password"));
-        mockMvc.perform(signup(EMAIL, PASSWORD, "가".repeat(31)))
+        mockMvc.perform(signup(EMAIL, PASSWORD, "가".repeat(31), 1L, anyCode))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.fieldErrors[0].field").value("nickname"));
 
@@ -155,12 +180,163 @@ class AuthApiTest {
         assertThat(countUsers()).isZero();
     }
 
+    @Test
+    @DisplayName("인증 건이 없으면 가입은 422다")
+    void signupRequiresVerification() throws Exception {
+        mockMvc.perform(post("/api/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"%s","password":"%s","nickname":"%s"}"""
+                                .formatted(EMAIL, PASSWORD, NICKNAME)))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.fieldErrors[*].field")
+                        .value(org.hamcrest.Matchers.hasItem("phoneVerificationId")));
+
+        assertThat(countUsers()).isZero();
+    }
+
+    @Test
+    @DisplayName("소유 확인 전 인증 건으로는 가입할 수 없다")
+    void signupRejectsUnverifiedTicket() throws Exception {
+        long id = issueSignupTicket(PHONE);
+
+        mockMvc.perform(signup(EMAIL, PASSWORD, NICKNAME, id))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PHONE_NOT_VERIFIED"));
+
+        assertThat(countUsers()).isZero();
+    }
+
+    @Test
+    @DisplayName("가입하면 인증된 번호가 회원에 기록된다")
+    void signupRecordsVerifiedPhone() throws Exception {
+        mockMvc.perform(signup(EMAIL, PASSWORD, NICKNAME, verifiedSignupTicket(PHONE)))
+                .andExpect(status().isCreated());
+
+        assertThat(jdbcClient.sql(
+                        "SELECT phone_number FROM `user` WHERE email = :e")
+                .param("e", EMAIL).query(String.class).single()).isEqualTo(PHONE);
+        assertThat(jdbcClient.sql(
+                        "SELECT COUNT(*) FROM `user` WHERE email = :e AND phone_verified_at IS NOT NULL")
+                .param("e", EMAIL).query(Long.class).single()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("같은 인증 건으로 두 번 가입할 수 없다")
+    void ticketIsSingleUse() throws Exception {
+        long ticket = verifiedSignupTicket(PHONE);
+        mockMvc.perform(signup(EMAIL, PASSWORD, NICKNAME, ticket))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(signup("other" + DOMAIN, PASSWORD, "다른닉네임", ticket))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PHONE_CODE_DISCARDED"));
+
+        assertThat(countUsers()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("소유 확인 후 10분이 지난 인증 건으로는 가입할 수 없다")
+    void staleTicketIsRejected() throws Exception {
+        long ticket = verifiedSignupTicket(PHONE);
+        // 확인 시각만 과거로 민다 — 시계를 추상화하거나 기다릴 이유가 없다.
+        jdbcClient.sql("UPDATE phone_verification SET verified_at = :t WHERE id = :id")
+                .param("t", Instant.now().minus(AuthService.TICKET_TTL).minusSeconds(1))
+                .param("id", ticket).update();
+
+        mockMvc.perform(signup(EMAIL, PASSWORD, NICKNAME, ticket))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PHONE_CODE_EXPIRED"));
+
+        assertThat(countUsers()).isZero();
+    }
+
+    @Test
+    @DisplayName("PASSWORD_RESET 인증 건으로는 가입할 수 없다")
+    void rejectsWrongPurpose() throws Exception {
+        String body = mockMvc.perform(post("/api/phone-verifications")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"phoneNumber":"%s","purpose":"PASSWORD_RESET"}""".formatted(PHONE)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long id = ((Number) JsonPath.read(body, "$.id")).longValue();
+        stub().deliver(PHONE, JsonPath.read(body, "$.code"));
+        mockMvc.perform(check(id, JsonPath.read(body, "$.code")))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(signup(EMAIL, PASSWORD, NICKNAME, id))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("PHONE_VERIFICATION_NOT_FOUND"));
+    }
+
+    @Test
+    @DisplayName("남의 티켓 id로는 가입할 수 없다 — 코드가 틀리면 403이고 회원을 만들지 않는다")
+    void signupRejectsWrongCode() throws Exception {
+        long ticket = verifiedSignupTicket(PHONE);
+
+        mockMvc.perform(signup(EMAIL, PASSWORD, NICKNAME, ticket, "GETIT 000000"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+        assertThat(countUsers()).isZero();
+        // 티켓은 소진되지 않았다 — 진짜 주인은 그대로 가입할 수 있어야 한다.
+        mockMvc.perform(signup(EMAIL, PASSWORD, NICKNAME, ticket))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("가입의 코드 불일치도 check_count를 태운다 — 롤백되면 무제한 추측이 된다 (AC-ACC-PHONE-002)")
+    void signupWrongCodeBurnsACheck() throws Exception {
+        long ticket = verifiedSignupTicket(PHONE);
+        long before = checkCountOf(ticket);
+
+        mockMvc.perform(signup(EMAIL, PASSWORD, NICKNAME, ticket, "GETIT 000000"))
+                .andExpect(status().isForbidden());
+
+        assertThat(checkCountOf(ticket)).isEqualTo(before + 1);
+    }
+
+    @Test
+    @DisplayName("확인 상한을 다 쓴 티켓은 코드를 대조하기 전에 가입에서 막힌다 (AC-ACC-PHONE-002)")
+    void signupRejectsExhaustedTicket() throws Exception {
+        long ticket = verifiedSignupTicket(PHONE);
+        jdbcClient.sql("UPDATE phone_verification SET check_count = 10 WHERE id = :id")
+                .param("id", ticket).update();
+
+        // 코드는 맞다. 그래도 상한이 먼저이므로 429이고 회원은 만들어지지 않는다.
+        mockMvc.perform(signup(EMAIL, PASSWORD, NICKNAME, ticket))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("RATE_LIMITED"));
+
+        assertThat(countUsers()).isZero();
+        assertThat(checkCountOf(ticket)).isEqualTo(10);
+    }
+
+    @Test
+    @DisplayName("가입 경로로는 다른 목적의 티켓 확인 상한을 태울 수 없다 (AC-ACC-PHONE-002)")
+    void signupDoesNotBurnOtherPurposeTicket() throws Exception {
+        long ticket = verifiedSignupTicket(PHONE);
+        jdbcClient.sql("UPDATE phone_verification SET purpose = 'CHANGE' WHERE id = :id")
+                .param("id", ticket).update();
+        long before = checkCountOf(ticket);
+
+        // 가입은 permitAll이다. 목적이 먼저 걸러지므로 없는 id와 같은 404이고,
+        // 남의 티켓 카운터는 한 칸도 줄지 않는다.
+        mockMvc.perform(signup(EMAIL, PASSWORD, NICKNAME, ticket, "GETIT 000000"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("PHONE_VERIFICATION_NOT_FOUND"));
+
+        assertThat(checkCountOf(ticket)).isEqualTo(before);
+    }
+
     // ---- 로그인 ---------------------------------------------------------
 
     @Test
     @DisplayName("없는 이메일과 틀린 비밀번호가 같은 401 본문이다 (AC-ACC-AUTH-003)")
     void wrongCredentialsAreIndistinguishable() throws Exception {
-        mockMvc.perform(signup(EMAIL, PASSWORD, NICKNAME)).andExpect(status().isCreated());
+        mockMvc.perform(signup(EMAIL, PASSWORD, NICKNAME, verifiedSignupTicket(PHONE)))
+                .andExpect(status().isCreated());
 
         String wrongPassword = mockMvc.perform(login(EMAIL, "wrong-password-2026"))
                 .andExpect(status().isUnauthorized())
@@ -345,14 +521,204 @@ class AuthApiTest {
                 .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
     }
 
+    // ---- 비밀번호 재설정 ------------------------------------------------
+
+    @Test
+    @DisplayName("번호 소유를 증명하면 비밀번호를 바꾸고 새 비밀번호로 로그인된다")
+    void resetsPasswordAndLetsUserLogIn() throws Exception {
+        String phone = "01020000010";
+        signUpWith(EMAIL, PASSWORD, NICKNAME, phone);
+        Ticket ticket = verifiedResetTicket(phone);
+
+        mockMvc.perform(resetRequest(ticket, "newpassword1"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(login(EMAIL, PASSWORD)).andExpect(status().isUnauthorized());
+        mockMvc.perform(login(EMAIL, "newpassword1")).andExpect(status().isOk());
+    }
+
+    /**
+     * 세션 둘과 무관한 회원 하나가 필요하다. 세션이 하나뿐이면 "가장 최근 것만 폐기"도
+     * 통과하고, 구경꾼이 없으면 {@code userId} 조건을 지운 구현 — 전 회원의 세션을
+     * 날리는 구현 — 도 통과한다. 뒤엣것은 편의가 아니라 보안 속성이다.
+     */
+    @Test
+    @DisplayName("재설정은 그 회원의 세션만 전부 죽인다 — 다른 회원 것은 건드리지 않는다")
+    void resetRevokesEverySessionOfThatMemberOnly() throws Exception {
+        String phone = "01020000011";
+        long userId = signUpWith(EMAIL, PASSWORD, NICKNAME, phone);
+        String refreshToken = refreshTokenOf(mockMvc.perform(login(EMAIL, PASSWORD))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        mockMvc.perform(login(EMAIL, PASSWORD)).andExpect(status().isOk());
+
+        String bystander = "bystander" + DOMAIN;
+        long bystanderId = signUpWith(bystander, PASSWORD, "구경꾼", "01020000018");
+        mockMvc.perform(login(bystander, PASSWORD)).andExpect(status().isOk());
+        assertThat(countLiveSessions(userId)).isEqualTo(2);
+        assertThat(countLiveSessions(bystanderId)).isEqualTo(1);
+
+        mockMvc.perform(resetRequest(verifiedResetTicket(phone), "newpassword1"))
+                .andExpect(status().isOk());
+
+        assertThat(countLiveSessions(userId)).isZero();
+        assertThat(countRevokedSessions(userId)).isEqualTo(2);
+        assertThat(countLiveSessions(bystanderId)).isEqualTo(1);
+        mockMvc.perform(refresh(refreshToken))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("REFRESH_TOKEN_REVOKED"));
+    }
+
+    @Test
+    @DisplayName("가입한 적 없는 번호는 404다 — 소유를 증명한 사람에게만 도달하므로 열거가 아니다")
+    void unknownNumberIsNotFound() throws Exception {
+        mockMvc.perform(resetRequest(verifiedResetTicket("01020000012"), "newpassword1"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("ACCOUNT_NOT_FOUND"));
+    }
+
+    @Test
+    @DisplayName("같은 티켓으로 두 번 재설정할 수 없다")
+    void resetTicketIsSingleUse() throws Exception {
+        String phone = "01020000013";
+        signUpWith(EMAIL, PASSWORD, NICKNAME, phone);
+        Ticket ticket = verifiedResetTicket(phone);
+        mockMvc.perform(resetRequest(ticket, "newpassword1")).andExpect(status().isOk());
+
+        mockMvc.perform(resetRequest(ticket, "anotherpass1"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PHONE_CODE_DISCARDED"));
+    }
+
+    /** 코드가 맞는 경우는 {@link #resetRejectsSignupTicketWithItsOwnCode}가 본다. */
+    @Test
+    @DisplayName("다른 목적의 티켓은 코드까지 틀려도 403이 아니라 404다 — 목적을 코드보다 먼저 본다")
+    void resetChecksPurposeBeforeCode() throws Exception {
+        long id = verifiedSignupTicket("01020000015");
+
+        mockMvc.perform(post("/api/auth/password-reset")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"phoneVerificationId":%d,"code":"GETIT 000000","newPassword":"newpassword1"}"""
+                                .formatted(id)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("PHONE_VERIFICATION_NOT_FOUND"));
+    }
+
+    @Test
+    @DisplayName("SIGNUP 티켓은 자기 코드를 맞게 내밀어도 재설정에 쓸 수 없다 — 없는 id와 같은 404다")
+    void resetRejectsSignupTicketWithItsOwnCode() throws Exception {
+        long id = verifiedSignupTicket("01020000019");
+
+        mockMvc.perform(resetRequest(new Ticket(id, codeOf(id)), "newpassword1"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("PHONE_VERIFICATION_NOT_FOUND"));
+    }
+
+    @Test
+    @DisplayName("코드가 틀리면 403이고 확인 상한을 1 태운다")
+    void wrongCodeBurnsACheck() throws Exception {
+        String phone = "01020000016";
+        signUpWith(EMAIL, PASSWORD, NICKNAME, phone);
+        Ticket ticket = verifiedResetTicket(phone);
+        long before = checkCountOf(ticket.id());
+
+        mockMvc.perform(post("/api/auth/password-reset")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"phoneVerificationId":%d,"code":"GETIT 000000","newPassword":"newpassword1"}"""
+                                .formatted(ticket.id())))
+                .andExpect(status().isForbidden());
+
+        assertThat(checkCountOf(ticket.id())).isEqualTo(before + 1);
+    }
+
+    /**
+     * 재설정 경로에도 추측 상한이 있다. 코드가 티켓의 소유 증표이고 이 엔드포인트는
+     * 인증 없이 열려 있으므로, 상한이 없으면 추측이 무제한이다 — 상한을 지우면
+     * 여기만 깨져야 한다.
+     */
+    @Test
+    @DisplayName("확인 상한을 다 쓴 티켓은 코드가 맞아도 429이고 비밀번호는 그대로다")
+    void exhaustedTicketIsRateLimited() throws Exception {
+        String phone = "01020000020";
+        signUpWith(EMAIL, PASSWORD, NICKNAME, phone);
+        Ticket ticket = verifiedResetTicket(phone);
+        jdbcClient.sql("UPDATE phone_verification SET check_count = :n WHERE id = :id")
+                .param("n", PhoneVerificationService.MAX_CHECKS).param("id", ticket.id()).update();
+
+        mockMvc.perform(resetRequest(ticket, "newpassword1"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("RATE_LIMITED"));
+
+        mockMvc.perform(login(EMAIL, PASSWORD)).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("8자 미만 비밀번호는 422이고 아무것도 바꾸지 않는다")
+    void rejectsShortPassword() throws Exception {
+        String phone = "01020000017";
+        signUpWith(EMAIL, PASSWORD, NICKNAME, phone);
+
+        mockMvc.perform(resetRequest(verifiedResetTicket(phone), "short"))
+                .andExpect(status().isUnprocessableEntity());
+
+        mockMvc.perform(login(EMAIL, PASSWORD)).andExpect(status().isOk());
+    }
+
     // ---- 도우미 ---------------------------------------------------------
 
+    /** 코드는 티켓의 소유 증표다 — 정상 요청은 그 티켓의 코드를 함께 싣는다. */
+    private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder signup(
+            String email, String password, String nickname, long phoneVerificationId) {
+        return signup(email, password, nickname, phoneVerificationId, codeOf(phoneVerificationId));
+    }
+
     private static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder signup(
-            String email, String password, String nickname) {
+            String email, String password, String nickname, long phoneVerificationId, String code) {
         return post("/api/auth/signup")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"email\":\"%s\",\"password\":\"%s\",\"nickname\":\"%s\"}"
-                        .formatted(email, password, nickname));
+                .content("""
+                        {"email":"%s","password":"%s","nickname":"%s","phoneVerificationId":%d,\
+                        "code":"%s"}"""
+                        .formatted(email, password, nickname, phoneVerificationId, code));
+    }
+
+    private long checkCountOf(long verificationId) {
+        return jdbcClient.sql("SELECT check_count FROM phone_verification WHERE id = :id")
+                .param("id", verificationId).query(Long.class).single();
+    }
+
+    private String codeOf(long verificationId) {
+        return jdbcClient.sql("SELECT code FROM phone_verification WHERE id = :id")
+                .param("id", verificationId).query(String.class).single();
+    }
+
+    /** SIGNUP 인증 건을 발급하고 코드를 스텁에 넣어 둔다. 소유 확인은 아직 하지 않는다. */
+    private long issueSignupTicket(String phone) throws Exception {
+        String body = mockMvc.perform(post("/api/phone-verifications")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"phoneNumber":"%s","purpose":"SIGNUP"}""".formatted(phone)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        stub().deliver(phone, JsonPath.read(body, "$.code"));
+        return ((Number) JsonPath.read(body, "$.id")).longValue();
+    }
+
+    private static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder check(
+            long id, String code) {
+        return post("/api/phone-verifications/" + id + "/check")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"code\":\"%s\"}".formatted(code));
+    }
+
+    /** 가입에 쓸 인증 건을 만들고 소유 확인까지 마친 뒤 그 id를 돌려준다. */
+    private long verifiedSignupTicket(String phone) throws Exception {
+        long id = issueSignupTicket(phone);
+        mockMvc.perform(check(id, codeOf(id)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.verified").value(true));
+        return id;
     }
 
     private static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder login(
@@ -377,7 +743,7 @@ class AuthApiTest {
     }
 
     private long signUpAndGetId() throws Exception {
-        String body = mockMvc.perform(signup(EMAIL, PASSWORD, NICKNAME))
+        String body = mockMvc.perform(signup(EMAIL, PASSWORD, NICKNAME, verifiedSignupTicket(PHONE)))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         return ((Number) JsonPath.read(body, "$.id")).longValue();
     }
@@ -414,6 +780,43 @@ class AuthApiTest {
         return jdbcClient.sql(
                         "SELECT COUNT(*) FROM user_session WHERE user_id = :id AND revoked_at IS NOT NULL")
                 .param("id", userId).query(Long.class).single();
+    }
+
+    /** 가입 한 건. 그 번호로 SIGNUP 인증을 마치고 회원을 만든다. 돌려주는 것은 회원 id다. */
+    private long signUpWith(String email, String password, String nickname, String phone)
+            throws Exception {
+        String body = mockMvc.perform(signup(email, password, nickname, verifiedSignupTicket(phone)))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        return ((Number) JsonPath.read(body, "$.id")).longValue();
+    }
+
+    /** 재설정 요청은 id와 코드를 함께 싣는다 — 코드가 티켓의 소유 증표다. */
+    private record Ticket(long id, String code) { }
+
+    /** PASSWORD_RESET 목적의 인증 건을 만들고 소유 확인까지 마친다. */
+    private Ticket verifiedResetTicket(String phone) throws Exception {
+        String body = mockMvc.perform(post("/api/phone-verifications")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"phoneNumber":"%s","purpose":"PASSWORD_RESET"}""".formatted(phone)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long id = ((Number) JsonPath.read(body, "$.id")).longValue();
+        String code = JsonPath.read(body, "$.code");
+        stub().deliver(phone, code);
+        mockMvc.perform(check(id, code))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.verified").value(true));
+        return new Ticket(id, code);
+    }
+
+    private static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder resetRequest(
+            Ticket ticket, String newPassword) {
+        return post("/api/auth/password-reset")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"phoneVerificationId":%d,"code":"%s","newPassword":"%s"}"""
+                        .formatted(ticket.id(), ticket.code(), newPassword));
     }
 
     private String revokedAtOf(long userId) {

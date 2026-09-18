@@ -31,7 +31,14 @@ function available(item: DemoListing) {
 export const previewListingWorkspace: ListingWorkspace = {
   ocrAutofill: async () => ({ performanceId: 101, performanceTitle: performance.title, sessionStartsAt: future,
     seatType: 'RESERVED', seatGrade: 'VIP', floor: 1, zone: 'A', rowNo: 12, seatNumbers: [5], entryNo: null, faceValue: 132000 }),
-  performances: async ({ q } = {}) => ({ items: !q || performance.title.includes(q) ? [performance] : [], nextCursor: null, hasNext: false }),
+  // 목록 응답에만 있는 집계 세 필드(PERF-BROWSE-001). 등록 폼은 쓰지 않지만 타입은 같다.
+  performances: async ({ q } = {}) => ({
+    items: !q || performance.title.includes(q)
+      ? [{ ...performance, availableListingCount: 0, lowestNormalPrice: null, dutchListingCount: 0 }]
+      : [],
+    nextCursor: null,
+    hasNext: false,
+  }),
   performance: async () => clone(performance),
   sessions: async () => ({ items: [{ id: 4410, performanceId: 101, startsAt: future }], nextCursor: null, hasNext: false }),
   seatGrades: async () => ({ performanceId: 101, seatGradeParsed: true, faceValueInputRequired: false, grades: [{ name: 'VIP', faceValue: 132000 }, { name: 'R', faceValue: 99000 }] }),

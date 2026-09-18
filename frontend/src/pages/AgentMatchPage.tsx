@@ -15,7 +15,7 @@ import { useStore } from '../data/store'
 /**
  * 원본 agent-match (4554). `AUTO_PAY`는 결제가 이미 승인된 화면이고
  * `NOTIFY_ONLY`는 결제 링크를 제시하는 화면이다 — 분기 근거는 `agent.payMode`다.
- * 알림전용 예약구매에서 결제를 완료로 표시하지 않는다.
+ * 알림전용 자동구매에서 결제를 완료로 표시하지 않는다.
  */
 export default function AgentMatchPage() {
   const { agentId } = useParams()
@@ -53,8 +53,8 @@ export default function AgentMatchPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <h1 className="sr-only text-2xl font-bold text-ink md:not-sr-only">
-        예약구매 매칭 완료
+      <h1 className="sr-only">
+        자동구매 매칭 완료
       </h1>
 
       {/* 원본 `.match-alert` */}
@@ -70,7 +70,7 @@ export default function AgentMatchPage() {
           <p className="mt-1 text-xs leading-relaxed text-ink">
             {autoPay
               ? agentMatchCopy.body
-              : '공연·회차·지정석 연석·가격·판매자 신뢰 조건을 모두 만족해요. 알림전용 예약구매라 결제는 아직 승인되지 않았어요.'}
+              : '공연·회차·지정석 연석·가격·판매자 신뢰 조건을 모두 만족해요. 알림전용 자동구매라 결제는 아직 승인되지 않았어요.'}
           </p>
         </div>
       </section>

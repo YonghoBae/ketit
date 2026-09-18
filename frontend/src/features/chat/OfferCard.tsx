@@ -63,7 +63,7 @@ export function OfferAccepted({ offer, ticket }: { offer: PriceOffer; ticket: Ti
       <span className="block text-xs font-bold text-green-deep">🎉 가격제안이 수락되었습니다!</span>
       <strong className="mt-1 block font-bold text-ink">
         {won(offer.pricePerTicket)}에 구매하실 수 있도록 {offer.reserveWindowLabel}간 매물이
-        예약(RESERVED)되었습니다.
+        예약되었습니다.
       </strong>
       <p className="mt-1.5 text-xs text-ink-secondary">
         예약 시간 내에 결제하지 않으면 예약이 자동 취소되고 다른 구매자에게 공개됩니다.

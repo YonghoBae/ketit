@@ -22,11 +22,11 @@ export default function WishlistPage() {
         onSelect={setTab}
         tabs={[
           { id: 'all', label: '전체', count: wishlist.length },
-          { id: 'auction', label: '역경매', count: auction.length },
+          { id: 'auction', label: '자동인하', count: auction.length },
           { id: 'general', label: '일반 판매', count: general.length },
         ]}
       />
-      <div className="flex flex-col gap-6">
+      <div className="grid gap-4 md:grid-cols-2">
         {shown.length === 0 && <EmptyNote action={{ label: '매물 둘러보기', to: '/' }}>찜한 티켓이 없어요</EmptyNote>}
         {shown.map((ref) => {
           const card = refCard(ref, tickets, reverseListings)

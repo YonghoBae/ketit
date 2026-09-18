@@ -35,7 +35,7 @@ function MockSalesHistoryPage() {
           { id: 'hidden', label: '숨긴 매물', count: hidden.length },
         ]}
       />
-      <div className="flex flex-col gap-6">
+      <div className="grid gap-4 md:grid-cols-2">
         {shown.length === 0 && <EmptyNote action={{ label: '판매 등록하기', to: '/sell' }}>이 조건의 판매 매물이 없어요</EmptyNote>}
         {shown.map((listing) => {
           const ticket = tickets.find((t) => t.id === listing.ticketId)

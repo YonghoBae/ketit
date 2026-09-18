@@ -14,8 +14,7 @@ import org.springframework.web.client.RestClient;
  *
  * <p><b>실패는 {@link RuntimeException}으로 던진다</b> — 전송 자체가 실패한 경우는 물론
  * 제공자가 접수를 거절한 경우(비승인 {@code statusCode})도 실패로 본다. 그 실패를 삼킬지는
- * 호출자가 정한다. 인증코드 발송은 {@link PhoneVerificationService}가 삼키고, 거래 알림은
- * 스케줄러가 재시도를 판단한다({@code AP-NOTIFY-002}).
+ * 호출자가 정한다. 거래 알림은 스케줄러가 재시도를 판단한다({@code AP-NOTIFY-002}).
  *
  * <p>{@code @Primary}인 이유는 대체 발송기와의 경쟁 때문이다.
  * {@code @ConditionalOnMissingBean}은 자동설정 클래스에서만 평가 순서가 보장되므로, 실제

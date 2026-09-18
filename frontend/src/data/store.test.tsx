@@ -22,7 +22,7 @@ describe('useStore', () => {
         title: '뮤지컬 데스노트',
         sessions: ['8/25(월) 19:30'],
         quantityLabel: '2매',
-        seatType: '지정석 (RESERVED)',
+        seatType: '지정석',
         seatGrade: 'VIP석 / R석',
         requireAdjacent: true,
         maxPrice: 165000,
@@ -36,7 +36,7 @@ describe('useStore', () => {
     expect(agent.title).toBe('뮤지컬 데스노트')
     expect(agent.status).toBe('ACTIVE')
     // 카드에는 더 이상 그리지 않지만 복원한 조건은 그대로 저장된다.
-    expect(agent.seatTypeLabel).toBe('지정석 (RESERVED) · 연석 보증')
+    expect(agent.seatTypeLabel).toBe('지정석 · 연석 보증')
     expect(agent.reviewScore).toBe('4.0점 이상')
     expect(agent.expiry).toBe('회차 시작 3시간 전 자동 종료')
     // 카드 표기는 시드 카드와 같은 짧은 형식이다.
@@ -52,7 +52,7 @@ describe('useStore', () => {
       result.current.pauseAgent('agent-2')
     })
     expect(status('agent-2')).toBe('PAUSED')
-    // 이미 멈춘 예약구매도, 없는 id도 무변경 — `confirmOrder`와 같은 가드다.
+    // 이미 멈춘 자동구매도, 없는 id도 무변경 — `confirmOrder`와 같은 가드다.
     act(() => {
       result.current.pauseAgent('agent-1')
       result.current.pauseAgent('nope')
@@ -280,7 +280,7 @@ describe('useStore — MY', () => {
   })
 })
 
-describe('useStore — 판매·역경매', () => {
+describe('useStore — 판매·자동인하', () => {
   it('adds an AVAILABLE normal listing', () => {
     const { result } = renderHook(() => useStore(), { wrapper })
     let id = ''

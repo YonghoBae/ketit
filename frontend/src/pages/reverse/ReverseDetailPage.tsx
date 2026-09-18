@@ -10,6 +10,7 @@ import {
 } from '../../data/mockData'
 import { useStore } from '../../data/store'
 import SellerCard from '../../features/ticket/SellerCard'
+import { cardClass } from '../../features/my/ui'
 
 /**
  * 원본 `reverse-detail` (4864). 가격은 fixture 고정값이며 하락 틱을 시뮬레이션하지 않는다
@@ -22,12 +23,12 @@ export default function ReverseDetailPage() {
   const ticket = listing && getTicket(listing.ticketId)
 
   return (
-    <div className="mx-auto flex max-w-[640px] flex-col gap-4">
-      <h1 className="sr-only text-2xl font-bold text-ink md:not-sr-only">역경매 티켓</h1>
+    <div className="flex flex-col gap-4">
+      <h1 className="sr-only">자동인하 티켓</h1>
 
       {!listing || !ticket ? (
         <p className="rounded-md bg-surface p-4 text-sm text-ink-secondary">
-          진행 중인 역경매를 찾을 수 없어요.{' '}
+          진행 중인 자동인하를 찾을 수 없어요.{' '}
           <Link to="/" className="font-bold text-green-deep underline">
             홈으로 돌아가기
           </Link>
@@ -63,10 +64,10 @@ function ReverseDetailBody({
       </div>
 
       {/* 원본 `.reverse-panel` — 현재가 · 다음 가격 · 다음 인하까지. */}
-      <section className="rounded-md bg-surface p-4 shadow-sm">
+      <section className={cardClass}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="rounded-pill bg-orange-soft px-2 py-1 text-xs font-bold text-ink">
-            역경매 진행 중
+            자동인하 진행 중
           </span>
           <span className="text-xs text-ink-secondary">
             시작가 {won(listing.startPrice)} (정가)
@@ -151,7 +152,7 @@ function ReverseDetailBody({
         </strong>
         <p className="mt-1 text-xs text-ink-secondary">
           지금 가격으로 바로 구매하거나 목표가를 정해 자동구매를 걸 수 있어요. 목표가에 도달하기
-          전에 다른 구매자가 먼저 구매하면 역경매가 종료됩니다.
+          전에 다른 구매자가 먼저 구매하면 자동인하가 종료됩니다.
         </p>
       </div>
 

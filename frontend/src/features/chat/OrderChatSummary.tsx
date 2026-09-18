@@ -7,7 +7,7 @@ import { USE_MOCK_API } from '../../config/runtime'
 import { reviewWorkspace } from '../reviews/workspace'
 import { useProfileResource } from '../profile/useProfileResource'
 import { LoadingState } from '../common/AsyncState'
-import { ChatError, ChatPreviewNotice } from './ChatFeedback'
+import { ChatError } from './ChatFeedback'
 import OrderChatLink from './OrderChatLink'
 
 // Existing prototype order ids are not server ids. Numeric orders use the existing REST client.
@@ -19,7 +19,7 @@ export default function OrderChatSummary({ orderId }: { orderId: number }) {
     return USE_MOCK_API ? reviewWorkspace.order(token, orderId) : tradeApi.order(token, orderId)
   }, [token, orderId])
   const { data, loading, error, reload } = useProfileResource(`${token}:${orderId}`, request)
-  return <div className="mx-auto grid w-full max-w-2xl gap-4"><h1 className="text-xl font-bold">주문 상세</h1><ChatPreviewNotice />
+  return <div className="grid w-full gap-4"><h1 className="sr-only">주문 상세</h1>
     {loading && <LoadingState />}{!!error && <ChatError error={error} retry={() => void reload()} />}
     {data && <><p>주문 #{data.id}</p><p>주문 상태: {data.status}</p><OrderChatLink orderId={data.id} /><Link className="inline-flex min-h-11 items-center underline" to="/chat">전체 주문 채팅</Link></>}
   </div>

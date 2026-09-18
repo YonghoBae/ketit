@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router'
 import { ApiError, type ListingStatus, type OwnedListing, type OwnedListingPage } from '../api'
 import { useAuth } from '../auth/AuthProvider'
-import { USE_MOCK_API } from '../config/runtime'
 import { won } from '../data/mockData'
 import Button from '../features/common/Button'
 import Modal from '../features/common/Modal'
@@ -67,9 +66,8 @@ export default function MyListingsPage() {
     } catch (cause) { setActionError(cause) }
     finally { mutating.current = false; setBusy(false) }
   }
-  return <div className="mx-auto grid max-w-[760px] gap-5">
-    <div className="flex items-center justify-between gap-3"><h1 className="text-2xl font-extrabold">내 매물 관리</h1><Link className={buttonClass()} to="/sell">판매 등록</Link></div>
-    {USE_MOCK_API && <p className="rounded-md bg-soft p-3 text-sm">미리보기 모드입니다. 예시 매물로 동작하며 새로고침하면 초기화됩니다.</p>}
+  return <div className="grid gap-5">
+    <div className="flex items-center justify-end gap-3"><h1 className="sr-only">내 매물 관리</h1><Link className={buttonClass()} to="/sell">판매 등록</Link></div>
     {notice && <p role="status" className="rounded-md bg-green-soft p-3 text-sm">{notice}</p>}
     <div className="grid grid-cols-2 gap-3">
       <label className="grid gap-2 text-sm font-bold">매물 상태<select className="min-h-12 rounded-md border border-line bg-surface px-3" value={status ?? ''} onChange={(event) => changeFilter('status', event.target.value)}><option value="">전체 상태</option>{Object.entries(states).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
@@ -79,7 +77,7 @@ export default function MyListingsPage() {
     {!!error && <ErrorState error={error} action={<Button onClick={() => page ? void loadMore() : setRetry((value) => value + 1)}>다시 불러오기</Button>} />}
     {!loading && page?.items.length === 0 && <EmptyNote action={{ label: '판매 등록하기', to: '/sell' }}>이 조건에 맞는 매물이 없습니다.</EmptyNote>}
     {page && <ul className="grid gap-4">{page.items.map((item) => <li key={item.listingId} className="grid gap-4 rounded-lg border border-line bg-surface p-4 sm:p-6">
-      <div className="flex flex-wrap gap-2 text-xs font-bold"><span className="rounded-sm bg-soft px-2 py-1">{item.type === 'DUTCH' ? '더치옥션' : '일반 판매'}</span><span className="rounded-sm bg-green-soft px-2 py-1">{states[item.status]}</span>{item.deletedAt && <span className="rounded-sm bg-orange-soft px-2 py-1">숨김</span>}</div>
+      <div className="flex flex-wrap gap-2 text-xs font-bold"><span className="rounded-sm bg-soft px-2 py-1">{item.type === 'DUTCH' ? '자동인하' : '일반 판매'}</span><span className="rounded-sm bg-green-soft px-2 py-1">{states[item.status]}</span>{item.deletedAt && <span className="rounded-sm bg-orange-soft px-2 py-1">숨김</span>}</div>
       <div><h2 className="text-base font-bold">{item.performanceTitle}</h2><p className="mt-1 text-sm text-ink-secondary">{seoulInput(item.sessionStartsAt).replace('T', ' ')} · {item.seatGrade} · {item.quantity}매</p><p className="mt-2 text-lg font-bold">{won(item.currentUnitPrice)} <span className="text-xs font-normal text-ink-secondary">/ 1매</span></p></div>
       <div className="flex flex-wrap gap-2">
         {!item.deletedAt && <Link className={buttonClass('secondary')} to={`/tickets/${item.listingId}/offers?role=SELLER`}>받은 가격제안</Link>}

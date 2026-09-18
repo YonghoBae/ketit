@@ -33,3 +33,29 @@ export function validateAttachments(files: readonly File[], rules: readonly Atta
   }
   return errors
 }
+
+/**
+ * 파일 앞머리 바이트로 실제 형식을 판별한다. 확장자·`file.type`은 이름만 바꾸면 속일 수 있어
+ * 서버(`TicketOcrController`·`EvidenceValidator`·`ChatImageStorage`)가 같은 검사를 한다 — 여기서는
+ * 업로드 전에 같은 답을 미리 알려주는 용도다. 12바이트 미만이면 판별하지 않고 null(서버에 맡김).
+ */
+export async function sniffMime(file: File): Promise<string | null> {
+  if (file.size < 12 || typeof file.slice !== 'function') return null
+  const head = new Uint8Array(await file.slice(0, 12).arrayBuffer())
+  if (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return 'image/jpeg'
+  if (head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47 && head[4] === 0x0d && head[5] === 0x0a && head[6] === 0x1a && head[7] === 0x0a) return 'image/png'
+  if (head[4] === 0x66 && head[5] === 0x74 && head[6] === 0x79 && head[7] === 0x70) return 'video/mp4'
+  return 'unknown'
+}
+
+/** 내용이 확장자와 다르거나 허용 형식이 아닌 파일을 골라낸다. `validateAttachments`를 통과한 뒤에 부른다. */
+export async function validateAttachmentBytes(files: readonly File[], rules: readonly AttachmentRule[]): Promise<string[]> {
+  const allowed = new Set(rules.flatMap((rule) => rule.mimeTypes))
+  const results = await Promise.all(files.map(async (file) => [file, await sniffMime(file)] as const))
+  return results.flatMap(([file, actual]) => {
+    if (actual === null) return []
+    if (!allowed.has(actual)) return [`${file.name}: 파일 내용이 허용된 형식(JPEG·PNG${allowed.has('video/mp4') ? '·MP4' : ''})이 아니에요.`]
+    if (actual !== file.type) return [`${file.name}: 확장자와 실제 파일 형식이 달라요.`]
+    return []
+  })
+}

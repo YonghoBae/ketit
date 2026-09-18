@@ -1,7 +1,7 @@
 # 검색 API 명세
 
 > 파생 원본: `docs/superpowers/specs/2026-08-25-getit-design.md` §8(검색 필터), §12(검색 전용 챗봇)
-> 요구사항: `docs/requirements/search-requirements.md` (동결된 34개 `SRCH-*` ID)
+> 요구사항: `docs/requirements/search-requirements.md` (동결된 35개 `SRCH-*` ID)
 > 공통 규약 정본: `docs/api/trade-api.md` §1 (인증·페이지네이션·오류·시각·금액 표기)
 > ERD: `docs/erd/getit-erd.md` (`listing`, `listing_dutch`, `performance`, `performance_session` 컬럼의 정본)
 > 작성일: 2026-08-27
@@ -52,9 +52,9 @@ POST /api/search/chat             검색 전용 챗봇 질의
 
 ## 2. 공통 검색 조건
 
-### 2.1 필터 아홉 항목 (`SRCH-FLT-001`)
+### 2.1 필터 열 항목 (`SRCH-FLT-001`, `SRCH-FLT-010`)
 
-필터는 닫힌 집합이며 아래 아홉 개뿐이다. 공연 선택 드롭다운도 열(row) 필터도 없다. 모든 조건은 서로 AND로 결합한다.
+필터는 닫힌 집합이며 아래 열 개뿐이다. 공연 선택 드롭다운도 열(row) 필터도 없다. 모든 조건은 서로 AND로 결합한다.
 
 | # | 필터 | 쿼리 파라미터 | 대조 대상 컬럼 | 규칙 |
 |---|---|---|---|---|
@@ -67,12 +67,14 @@ POST /api/search/chat             검색 전용 챗봇 질의
 | 7 | 연석만 보기 | `adjacentOnly` | `listing.seller_attested_adjacent`, `listing.seat_type` | `true`이면 `seat_type = 'RESERVED' AND seller_attested_adjacent = TRUE`. `STANDING`은 어떤 경우에도 포함하지 않는다(`SRCH-FLT-004`) |
 | 8 | 검색어 | `keyword` | `performance.title`, `listing.description` | 두 필드 중 하나라도 부분 일치하면 통과. 나머지 필터와 AND(`SRCH-FLT-009`) |
 | 9 | 거래방식 | `deliveryMethods` | `listing.delivery` | 복수 선택. 매물의 거래방식 배열과 **교집합이 하나라도 있으면** 통과 |
+| 10 | 장르 | `genres` | `performance.genre` | 복수 선택. 각 값과 **문자열 완전 일치**. 값이 없는(NULL) 공연의 매물은 어떤 선택에도 걸리지 않는다(`SRCH-FLT-010`) |
 
 모든 파라미터는 생략 가능하고, 생략하면 그 조건을 걸지 않는다. 복수 선택 파라미터는 콤마 구분 문자열이다(`floors=1,2`). 빈 문자열로 보낸 복수 선택 파라미터는 생략과 같게 취급한다. 같은 쿼리 키를 반복하면 해석이 모호하므로 `400 MALFORMED_REQUEST`로 거부한다.
 
 - `seatTypes` 허용값: `RESERVED`, `STANDING`.
 - `deliveryMethods` 허용값: `PIN`, `ONSITE`, `SHIPPING`, `OTHER`. UI 라벨은 `PIN` \| `현장` \| `배송` \| `기타`이며 라벨은 클라이언트가 붙인다.
 - `time` 허용값: `MORNING`, `AFTERNOON`, `EVENING`. 경계는 §7의 추가 결정에 고정한다.
+- `genres`에는 고정 허용값 집합이 **없다.** `performance.genre`에 적재된 문자열(`대중음악`, `뮤지컬` 등)을 그대로 쓰며 enum이 아니다(`SRCH-FLT-010`). 따라서 지금 매물이 없는 장르를 보내도 422가 아니라 **§4.3의 자동 해제 대상**이 되어 `clearedSelections`에 담기고 그 조건 없이 검색된다 — 다른 옵션형 필터와 같은 처리다(`SRCH-OPT-005`). 지금 매물이 있는 값은 §4의 `options.genres`가 알려준다. 구분자는 다른 복수 선택 파라미터와 같은 콤마이며, KOPIS 장르명에 콤마가 들어가지 않으므로 구분자가 값과 충돌하지 않는다.
 
 ### 2.2 결과 집합과 정렬 (`SRCH-FLT-002`, `SRCH-FLT-003`, `SRCH-FLT-006`)
 
@@ -110,6 +112,7 @@ DUTCH 매물의 유효단가는 페이지마다 다시 계산되므로, 페이�
   "type": "DUTCH",
   "performanceId": 88,
   "performanceTitle": "아이유 콘서트 : The Golden Hour",
+  "genre": "대중음악",
   "sessionId": 341,
   "sessionStartsAt": "2026-09-12T19:00:00+09:00",
   "venueName": "올림픽공원 KSPO DOME",
@@ -133,6 +136,7 @@ DUTCH 매물의 유효단가는 페이지마다 다시 계산되므로, 페이�
 | 필드 | 근거 |
 |---|---|
 | `unitPrice` | `NORMAL`은 `listing.price`, `DUTCH`는 조회 시각의 계산 현재가다. 정렬 키와 같은 값이므로 목록 표시 가격과 정렬 순서가 어긋나지 않는다(`SRCH-FLT-003`) |
+| `genre` | 조인한 `performance.genre`. 장르 필터의 대조 대상이자 목록에서 카테고리를 표시하는 값이다. 장르 미상 공연은 `null`이다. 이 필드가 없으면 클라이언트가 목록에 나온 공연마다 `GET /api/performances/{id}`를 따로 불러야 장르를 알 수 있다(`SRCH-FLT-010`) |
 | `floor`·`zone`·`rowNo` | `STANDING` 매물에서는 `null`이다. 열은 표시값일 뿐 검색 조건이 아니다 |
 | `version` | 목록에서 바로 구매·가격제안으로 넘어갈 때 필요한 동시성 토큰이다 |
 
@@ -144,7 +148,7 @@ DUTCH 매물의 유효단가는 페이지마다 다시 계산되므로, 페이�
 
 ### GET /api/search/listings
 
-필터 아홉 항목으로 `AVAILABLE` 매물을 낮은가격순으로 조회한다.
+필터 열 항목으로 `AVAILABLE` 매물을 낮은가격순으로 조회한다.
 
 - **액터**: 누구나(공개 읽기). 소유 조건 없음.
 - **헤더**: 없음. `Authorization`은 선택이며 결과를 바꾸지 않는다.
@@ -166,6 +170,7 @@ DUTCH 매물의 유효단가는 페이지마다 다시 계산되므로, 페이�
 | `adjacentOnly` | boolean | N | `true`일 때만 조건이 걸린다 |
 | `keyword` | 문자열 | N | 1–200자. 챗봇 대체 경로(§5.6)가 원문 전체를 이 파라미터로 돌려주므로 §5.1 `query`와 같은 상한이다 |
 | `deliveryMethods` | 콤마 목록 | N | `PIN` \| `ONSITE` \| `SHIPPING` \| `OTHER` |
+| `genres` | 콤마 목록 | N | 각 50자 이하 문자열(`performance.genre`의 컬럼 길이). enum이 아니므로 미등록 값은 422가 아니라 §4.3의 자동 해제 대상이다 |
 | `sort` | enum | N | `PRICE_ASC`만 허용. 기본값 `PRICE_ASC` |
 | `cursor` | 문자열 | N | 불투명 커서 |
 | `limit` | 정수 | N | 기본 20, 최대 100 |
@@ -175,7 +180,7 @@ DUTCH 매물의 유효단가는 페이지마다 다시 계산되므로, 페이�
 ```
 GET /api/search/listings?dateFrom=2026-09-12&dateTo=2026-09-13&time=EVENING
     &seatTypes=RESERVED&seatGrades=VIP&floors=1&zones=A&quantity=2
-    &adjacentOnly=true&deliveryMethods=PIN,ONSITE&sort=PRICE_ASC&limit=20
+    &adjacentOnly=true&deliveryMethods=PIN,ONSITE&genres=대중음악&sort=PRICE_ASC&limit=20
 ```
 
 응답 `200 OK`
@@ -188,6 +193,7 @@ GET /api/search/listings?dateFrom=2026-09-12&dateTo=2026-09-13&time=EVENING
       "type": "DUTCH",
       "performanceId": 88,
       "performanceTitle": "아이유 콘서트 : The Golden Hour",
+      "genre": "대중음악",
       "sessionId": 341,
       "sessionStartsAt": "2026-09-12T19:00:00+09:00",
       "venueName": "올림픽공원 KSPO DOME",
@@ -211,6 +217,7 @@ GET /api/search/listings?dateFrom=2026-09-12&dateTo=2026-09-13&time=EVENING
       "type": "NORMAL",
       "performanceId": 88,
       "performanceTitle": "아이유 콘서트 : The Golden Hour",
+      "genre": "대중음악",
       "sessionId": 341,
       "sessionStartsAt": "2026-09-12T19:00:00+09:00",
       "venueName": "올림픽공원 KSPO DOME",
@@ -251,7 +258,7 @@ GET /api/search/listings?dateFrom=2026-09-12&dateTo=2026-09-13&time=EVENING
 | `RATE_LIMITED` | 429 | 호출 제한 초과 |
 | `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
 
-- **요구사항**: SRCH-FLT-001 ~ SRCH-FLT-009, SRCH-OPT-005(자동 해제 후 재검색)
+- **요구사항**: SRCH-FLT-001 ~ SRCH-FLT-010, SRCH-OPT-005(자동 해제 후 재검색)
 
 ---
 
@@ -265,17 +272,17 @@ GET /api/search/listings?dateFrom=2026-09-12&dateTo=2026-09-13&time=EVENING
 - **헤더**: 없음.
 - **`version`·`Idempotency-Key`**: 없음(조회 전용).
 
-요청 — 쿼리 파라미터는 §3의 필터 아홉 항목과 **완전히 같다.** 클라이언트는 현재 화면의 필터 상태를 그대로 이 엔드포인트에도 보낸다. `sort`·`cursor`·`limit`은 옵션 집계와 무관하므로 받지 않으며, 보내면 `400 MALFORMED_REQUEST`다.
+요청 — 쿼리 파라미터는 §3의 필터 열 항목과 **완전히 같다.** 클라이언트는 현재 화면의 필터 상태를 그대로 이 엔드포인트에도 보낸다. `sort`·`cursor`·`limit`은 옵션 집계와 무관하므로 받지 않으며, 보내면 `400 MALFORMED_REQUEST`다.
 
 ```
 GET /api/search/filter-options?dateFrom=2026-09-12&dateTo=2026-09-13&time=EVENING
-    &seatTypes=RESERVED&seatGrades=VIP&floors=1&quantity=2&adjacentOnly=true
+    &seatTypes=RESERVED&seatGrades=VIP&floors=1&quantity=2&adjacentOnly=true&genres=대중음악
 ```
 
 ### 4.1 집계 규칙 (`SRCH-OPT-002`, `SRCH-OPT-003`, `SRCH-OPT-004`, `SRCH-OPT-006`)
 
 - 각 옵션 목록은 **자기 자신을 뺀 나머지 필터를 모두 적용한 상태**에서 집계한다. 예를 들어 `floors` 목록은 일시·등급·구역·수량·거래방식·앞번호·연석·검색어 조건을 적용하고 층 조건만 제외한 뒤 `GROUP BY listing.floor`로 센다. 자기 조건까지 적용하면 이미 고른 층 하나만 남아 다른 층으로 옮겨갈 수 없다.
-- 필터당 쿼리 1번이고 **집계 1회당 5~6번**이다. 자동 해제가 없으면 요청당 집계 1회이며, §4.3에서 선택값이 해제된 경우에만 다시 집계한다. 옵션을 갖는 필터는 공연 일시·좌석유형+등급·층·구역·수량·거래방식 여섯 개이며, `seatTypes = [STANDING]`이면 층 목록을 만들지 않으므로 다섯 번이다. 앞번호 상한·연석만 보기·검색어는 열거 가능한 값 집합이 아니므로 옵션 목록을 만들지 않는다. `totalCount`는 수량 자기 제외 집계에서 적용 수량의 건수를 합산하므로 별도 COUNT 쿼리를 요구하지 않는다.
+- 필터당 쿼리 1번이고 **집계 1회당 6~7번**이다. 자동 해제가 없으면 요청당 집계 1회이며, §4.3에서 선택값이 해제된 경우에만 다시 집계한다. 옵션을 갖는 필터는 공연 일시·좌석유형+등급·층·구역·수량·거래방식·장르 일곱 개이며, `seatTypes = [STANDING]`이면 층 목록을 만들지 않으므로 여섯 번이다. 앞번호 상한·연석만 보기·검색어는 열거 가능한 값 집합이 아니므로 옵션 목록을 만들지 않는다. `totalCount`는 수량 자기 제외 집계에서 적용 수량의 건수를 합산하므로 별도 COUNT 쿼리를 요구하지 않는다.
 - 공연 일시 옵션은 한 번의 `GROUP BY DATE(starts_at), 시간대` 집계로 `dates`와 `timeSlots` 두 목록을 함께 만든다. 두 목록은 같은 결과 집합의 서로 다른 투영이므로 쿼리는 하나다.
 - **집계 결과를 캐시하지 않는다**(`SRCH-OPT-003`). 매물이 실시간으로 사라지는 서비스라서, 캐시는 이미 팔린 매물에서 뽑힌 유령 옵션을 남기고 사용자가 그것을 고르면 결과 0건이 나온다. 따라서 매 요청 집계를 수행한다. 응답에 `Cache-Control: no-store`를 붙인다.
 - 모든 옵션에 `count`(그 값을 골랐을 때의 매물 건수)를 함께 담는다. 라벨 `1층 (1F) · 12`는 `{ "value": 1, "label": "1층 (1F)", "count": 12 }`로 조립한다.
@@ -320,6 +327,10 @@ GET /api/search/filter-options?dateFrom=2026-09-12&dateTo=2026-09-13&time=EVENIN
       { "value": "PIN", "label": "PIN", "count": 19 },
       { "value": "ONSITE", "label": "현장", "count": 11 },
       { "value": "SHIPPING", "label": "배송", "count": 3 }
+    ],
+    "genres": [
+      { "value": "대중음악", "label": "대중음악", "count": 21 },
+      { "value": "뮤지컬", "label": "뮤지컬", "count": 6 }
     ]
   },
   "clearedSelections": [
@@ -337,7 +348,8 @@ GET /api/search/filter-options?dateFrom=2026-09-12&dateTo=2026-09-13&time=EVENIN
     "quantity": 2,
     "adjacentOnly": true,
     "keyword": null,
-    "deliveryMethods": []
+    "deliveryMethods": [],
+    "genres": []
   }
 }
 ```
@@ -348,6 +360,7 @@ GET /api/search/filter-options?dateFrom=2026-09-12&dateTo=2026-09-13&time=EVENIN
 | `options.<필터>[]` | 그 필터를 제외한 나머지 조건으로 집계한 값·라벨·건수. **자기 자신을 뺀 집계이므로 `count`의 합은 `totalCount`와 다를 수 있다** |
 | `options.floors` | `seatTypes`가 `["STANDING"]`일 때는 키 자체를 내보내지 않는다. 클라이언트는 키 부재로 층 드롭다운 비노출을 판정한다 |
 | `options.seatGrades[].seatType` | 등급은 좌석유형과 함께 고르므로 항목마다 소속 좌석유형을 함께 담는다 |
+| `options.genres` | 지금 매물이 있는 장르만 담는다. 라벨은 값과 같다 — 적재 문자열이 이미 사람이 읽는 한국어다. 클라이언트의 카테고리 탭은 이 목록으로 그린다. 탭 목록을 클라이언트에 하드코딩하면 KOPIS 장르가 늘거나 표기가 바뀔 때 항상 0건인 탭이 생긴다 |
 | `clearedSelections` | §4.3 |
 | `appliedFilters` | 자동 해제를 반영한 **실제로 적용된** 조건. 클라이언트는 이 값으로 화면 필터 상태를 덮어써 서버와 동기화한다 |
 
@@ -357,7 +370,7 @@ GET /api/search/filter-options?dateFrom=2026-09-12&dateTo=2026-09-13&time=EVENIN
 
 `GET /api/search/filter-options`와 `GET /api/search/listings` 두 엔드포인트가 **같은 규칙**을 쓴다.
 
-1. 요청에 담긴 옵션형 조건값 각각이 자기 자신을 뺀 집계 결과에 아직 존재하는지 확인한다. 대상은 `dateFrom`·`dateTo`·`time`·`seatTypes`·`seatGrades`·`floors`·`zones`·`quantity`·`deliveryMethods`다.
+1. 요청에 담긴 옵션형 조건값 각각이 자기 자신을 뺀 집계 결과에 아직 존재하는지 확인한다. 대상은 `dateFrom`·`dateTo`·`time`·`seatTypes`·`seatGrades`·`floors`·`zones`·`quantity`·`deliveryMethods`·`genres`다.
    - `dateFrom`·`dateTo`는 개별 날짜의 정확 일치가 아니라 **범위 안 날짜 존재 여부**로 판단한다. 12~13일 범위에서 13일 회차가 없어도 12일 회차가 있으면 두 경계를 유지한다(`SRCH-OPT-005`, `AC-SRCH-FLT-001`). 범위 안 날짜가 전혀 없으면 두 경계를 해제한다.
    - `seatTypes = [STANDING]`일 때 전달된 `floors`는 조건에 쓰지 않고 해제 결과에 담는다.
 2. 존재하지 않는 값은 조건에서 **자동으로 제거한다.** 복수 선택 필터는 사라진 원소만 빼고 남은 원소를 유지하며, 원소가 모두 사라지면 그 필터 전체가 해제된다.
@@ -373,11 +386,11 @@ GET /api/search/filter-options?dateFrom=2026-09-12&dateTo=2026-09-13&time=EVENIN
 | `code` | HTTP | 발생 조건 |
 |---|---|---|
 | `MALFORMED_REQUEST` | 400 | 스키마에 없는 쿼리 파라미터(`sort`·`cursor`·`limit` 포함), 정수 파라미터에 비정수 문자열 |
-| `VALIDATION_FAILED` | 422 | `dateFrom > dateTo`, `time`·`seatTypes`·`deliveryMethods`의 허용 enum 위반, `maxFrontNumber`·`quantity` 1 미만, `keyword` 길이 위반 |
+| `VALIDATION_FAILED` | 422 | `dateFrom > dateTo`, `time`·`seatTypes`·`deliveryMethods`의 허용 enum 위반, `maxFrontNumber`·`quantity` 1 미만, `keyword`·`genres` 원소 길이 위반 |
 | `RATE_LIMITED` | 429 | 호출 제한 초과 |
 | `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
 
-- **요구사항**: SRCH-OPT-001, SRCH-OPT-002, SRCH-OPT-003, SRCH-OPT-004, SRCH-OPT-005, SRCH-OPT-006, SRCH-FLT-006
+- **요구사항**: SRCH-OPT-001, SRCH-OPT-002, SRCH-OPT-003, SRCH-OPT-004, SRCH-OPT-005, SRCH-OPT-006, SRCH-FLT-006, SRCH-FLT-010
 
 ---
 
@@ -413,9 +426,9 @@ GET /api/search/filter-options?dateFrom=2026-09-12&dateTo=2026-09-13&time=EVENIN
 | 단계 | 하는 일 | 요구사항 |
 |---|---|---|
 | 1 | 입력 길이·형식 검증. 통과하지 못하면 모델을 호출하지 않고 422로 거부한다 | SRCH-BOT-003 |
-| 2 | 시스템 프롬프트에 현재 시각(`Asia/Seoul`, ISO-8601 `+09:00`)과 §5.3의 슬롯 스키마를 넣어 OpenAI `gpt-5.6-luna`를 Structured Outputs 모드로 **한 번** 호출한다. 제한시간 3초, 재시도 없음 | SRCH-BOT-002, SRCH-BOT-010, SRCH-BOT-017 |
+| 2 | 시스템 프롬프트에 현재 시각(`Asia/Seoul`, ISO-8601 `+09:00`)과 §5.3의 슬롯 스키마를 넣어 모델을 Structured Outputs 모드로 **한 번** 호출한다. 엔드포인트와 모델은 설정값이며 기본값은 SSAFY GMS 프록시와 `gpt-5.4-mini`다(`backend/.env.example`). 제한시간 6초, 재시도 없음 | SRCH-BOT-002, SRCH-BOT-010, SRCH-BOT-017 |
 | 3 | 서버가 허용 필드·타입·enum만 통과시킨다. 위반이 하나라도 있으면 스키마 위반으로 §5.6의 대체 경로로 넘어간다 | SRCH-BOT-006 |
-| 4 | 서버가 문자열 값을 DB의 공연·회차·등급·거래방식과 대조한다. 존재하지 않는 값은 조건에서 빼고 `unresolvedValues`로 알린다. 조건 전체를 실패시키지 않는다 | SRCH-BOT-007 |
+| 4 | 서버가 문자열 값을 DB의 공연·회차·등급·거래방식·장르와 대조한다. 존재하지 않는 값은 조건에서 빼고 `unresolvedValues`로 알린다. 조건 전체를 실패시키지 않는다 | SRCH-BOT-007 |
 | 5 | 검증된 조건으로 §3과 같은 검색 서비스를 호출한다. 챗봇 전용 쿼리 경로를 만들지 않으므로 §2·§4의 규칙이 그대로 적용된다 | SRCH-BOT-008 |
 | 6 | 해석 결과를 필터 칩으로 조립한다 | SRCH-BOT-009 |
 | 7 | 칩·미지원 표현·미해석 값·검색 결과를 한 응답에 담아 반환한다 | SRCH-BOT-009 |
@@ -426,7 +439,7 @@ GET /api/search/filter-options?dateFrom=2026-09-12&dateTo=2026-09-13&time=EVENIN
 
 ### 5.3 모델 출력 슬롯 스키마 (`SRCH-BOT-005`)
 
-Structured Outputs로 강제하는 스키마는 아래 열다섯 키로 **고정**한다. 스키마에 없는 키는 어떤 이유로도 추가하지 않으며, 필터가 늘어나면 스키마를 함께 늘리는 것이 유일한 확장 방법이다.
+Structured Outputs로 강제하는 스키마는 아래 열여섯 키로 **고정**한다. 스키마에 없는 키는 어떤 이유로도 추가하지 않으며, 필터가 늘어나면 스키마를 함께 늘리는 것이 유일한 확장 방법이다.
 
 ```json
 {
@@ -442,6 +455,7 @@ Structured Outputs로 강제하는 스키마는 아래 열다섯 키로 **고정
   "quantity": 2,
   "adjacentOnly": true,
   "deliveryMethods": [],
+  "genres": [],
   "keyword": null,
   "sort": "PRICE_ASC",
   "unsupportedExpressions": []
@@ -464,11 +478,12 @@ Structured Outputs로 강제하는 스키마는 아래 열다섯 키로 **고정
 | `quantity` | `integer` \| `null` | 1 이상 | 수량 |
 | `adjacentOnly` | `boolean` | `true` \| `false` | 연석만 보기 |
 | `deliveryMethods` | `string[]` | `PIN` \| `ONSITE` \| `SHIPPING` \| `OTHER` | 거래방식 |
+| `genres` | `string[]` | 각 1–50자. enum 아님 | 장르 |
 | `keyword` | `string` \| `null` | 1–100자 | 검색어 |
 | `sort` | `string` | `PRICE_ASC`만 허용 | 정렬 지정(필터 아님) |
 | `unsupportedExpressions` | `string[]` | 각 1–50자 | 응답 구성 요소(필터 아님) |
 
-`unsupportedExpressions`와 `sort`를 뺀 열세 키가 아홉 필터에 대응한다 — `performanceQuery`·`keyword`가 검색어에, `dateFrom`·`dateTo`·`time`이 공연 일시에, `seatTypes`·`seatGrades`가 좌석유형+등급에, 나머지 여섯이 각각 하나씩이다.
+`unsupportedExpressions`와 `sort`를 뺀 열네 키가 열 필터에 대응한다 — `performanceQuery`·`keyword`가 검색어에, `dateFrom`·`dateTo`·`time`이 공연 일시에, `seatTypes`·`seatGrades`가 좌석유형+등급에, 나머지 일곱이 각각 하나씩이다.
 
 배열 슬롯의 빈 배열과 스칼라 슬롯의 `null`은 "조건 없음"이라는 같은 뜻이다. `sort`는 허용값이 하나뿐이므로 실질적으로 상수이며, `PRICE_DESC` 같은 값이 오면 enum 위반으로 §5.6이 작동한다.
 
@@ -496,11 +511,11 @@ Structured Outputs로 강제하는 스키마는 아래 열다섯 키로 **고정
 | 기준이 없는 표현(`좋은 자리`, `앞쪽`, `적당한 가격`) | 어떤 숫자 조건도 만들지 않고 `unsupportedExpressions`에 담는다. `앞쪽`을 앞번호 상한 10으로 바꾸는 추측은 사용자가 요청하지 않은 조건을 몰래 거는 것이며, 그 조건 때문에 빠진 매물을 사용자는 볼 수 없다 | SRCH-BOT-013 |
 | 가격 상한(`10만 원 이하`) | 필터를 추가하지 않고 `unsupportedExpressions`에 담은 뒤 낮은가격순 결과를 제공한다. `SRCH-FLT-002`의 결정을 챗봇 경로에서도 동일하게 지킨다 | SRCH-BOT-014 |
 | 검색이 아닌 요청(자동구매 등록·구매·상담·SQL 생성) | 조건 변환을 수행하지 않고 `unsupportedExpressions`에 담는다. 어떤 상태도 바꾸지 않는다 | SRCH-BOT-001 |
-| DB에 없는 공연명·회차·등급·거래방식 | 그 조건만 빼고 `unresolvedValues`에 담는다. 공연명은 `performance.title` 부분 일치, 회차는 `dateFrom`·`dateTo`·`time`에 맞는 `performance_session` 존재 여부(시간대만 안 맞으면 `time`만, 날짜부터 없으면 날짜 범위와 시간대 전부), 등급·거래방식은 유통 중인 매물이 실제로 가진 값과 대조한다. 미지원 표현과 원인이 다르므로 별도 목록으로 구분한다 | SRCH-BOT-007 |
+| DB에 없는 공연명·회차·등급·거래방식·장르 | 그 조건만 빼고 `unresolvedValues`에 담는다. 공연명은 `performance.title` 부분 일치, 회차는 `dateFrom`·`dateTo`·`time`에 맞는 `performance_session` 존재 여부(시간대만 안 맞으면 `time`만, 날짜부터 없으면 날짜 범위와 시간대 전부), 등급·거래방식·장르는 유통 중인 매물이 실제로 가진 값과 대조한다. 미지원 표현과 원인이 다르므로 별도 목록으로 구분한다 | SRCH-BOT-007 |
 
-**대체 경로 — 3초 타임아웃 폴백(`SRCH-BOT-017`, `SRCH-BOT-018`).** 아래 세 경우에 발동한다.
+**대체 경로 — 타임아웃 폴백(`SRCH-BOT-017`, `SRCH-BOT-018`).** 아래 세 경우에 발동한다.
 
-- 모델 호출이 3초 안에 응답하지 않음(3초에 호출을 끊고 **재호출하지 않는다**)
+- 모델 호출이 6초 안에 응답하지 않음(6초에 호출을 끊고 **재호출하지 않는다**)
 - OpenAI API 오류
 - Structured Outputs 스키마 위반(허용 필드·타입·enum 위반 포함)
 
@@ -536,6 +551,7 @@ Structured Outputs로 강제하는 스키마는 아래 열다섯 키로 **고정
       "adjacentOnly": true,
       "keyword": "아이유",
       "deliveryMethods": [],
+      "genres": [],
       "sort": "PRICE_ASC"
     }
   },
@@ -551,7 +567,12 @@ Structured Outputs로 강제하는 스키마는 아래 열다섯 키로 **고정
     "nextCursor": null,
     "hasNext": false,
     "clearedSelections": []
-  }
+  },
+  "totalCount": 312,
+  "refinements": [
+    { "filter": "dateFrom", "value": "2026-09-20", "label": "9월 20일", "count": 87 },
+    { "filter": "seatGrades", "value": "R", "label": "R석", "count": 198 }
+  ]
 }
 ```
 
@@ -562,9 +583,18 @@ Structured Outputs로 강제하는 스키마는 아래 열다섯 키로 **고정
 | `interpretation.chips[]` | 화면에 보이는 필터 칩. `filter`는 `GET /api/search/listings`의 쿼리 파라미터 이름과 1:1이므로, 칩을 지우거나 고친 클라이언트는 남은 칩을 그대로 그 엔드포인트에 실어 재검색한다. 그때부터는 수동 필터 검색과 완전히 같은 요청이다(`SRCH-BOT-009`) |
 | `chips[].source` | `slot`(같은 이름 슬롯에서 옴) 또는 `performanceQuery`(공연명으로 지목된 부분이 검색어로 매핑됨). 칩 표시에만 쓰이며 서버 조건으로는 둘 다 검색어다 |
 | `interpretation.filters` | 실제로 검색에 적용된 조건 전체. 칩과 같은 내용을 파라미터 형태로 담아 클라이언트가 그대로 다음 요청에 쓸 수 있게 한다 |
-| `unsupportedExpressions[].reason` | `NO_CRITERION`(기준 없는 표현) \| `PRICE_CEILING`(가격 상한) \| `OUT_OF_SCOPE`(검색이 아닌 요청). 모델은 표현만 돌려주고 사유는 서버가 표현 문자열로 가른다 — 금액이 있으면 가격 상한, 자동구매·등록·결제·상담·삭제 같은 요청이면 검색 밖, 나머지는 기준 없음. 스키마에 사유 키를 더하면 §5.3의 열다섯 키 고정이 깨진다 |
-| `unresolvedValues[].reason` | `NOT_FOUND` 하나. DB 대조에서 값을 찾지 못해 그 조건만 제외했다는 뜻이며 미지원 표현과 구분한다. `filter`는 `keyword`(공연명으로 지목된 값)·`dateFrom`·`dateTo`·`time`·`seatGrades`·`deliveryMethods` 중 하나다 |
+| `unsupportedExpressions[].reason` | `NO_CRITERION`(기준 없는 표현) \| `PRICE_CEILING`(가격 상한) \| `OUT_OF_SCOPE`(검색이 아닌 요청). 모델은 표현만 돌려주고 사유는 서버가 표현 문자열로 가른다 — 금액이 있으면 가격 상한, 자동구매·등록·결제·상담·삭제 같은 요청이면 검색 밖, 나머지는 기준 없음. 스키마에 사유 키를 더하면 §5.3의 열여섯 키 고정이 깨진다 |
+| `unresolvedValues[].reason` | `NOT_FOUND` 하나. DB 대조에서 값을 찾지 못해 그 조건만 제외했다는 뜻이며 미지원 표현과 구분한다. `filter`는 `keyword`(공연명으로 지목된 값)·`dateFrom`·`dateTo`·`time`·`seatGrades`·`deliveryMethods`·`genres` 중 하나다 |
 | `fallback` | 정상 해석이면 `null` |
+| `totalCount` | 조건에 맞는 **전체** 건수(`SRCH-BOT-020`). `search.items`는 요청한 개수만큼만 담기므로, 이 값이 없으면 클라이언트가 "이게 전부인가"를 알 수 없다 |
+| `refinements[]` | 좁히기 제안(`SRCH-BOT-021`). **값이 두 종류 이상인 항목만** 담는다 — 한 종류면 눌러도 줄지 않아 제안이 아니라 방해다. 항목마다 건수가 가장 큰 값 하나를 낸다. `filter`는 칩과 같은 어휘이므로 클라이언트는 고른 값을 칩에 더해 재검색하면 된다 |
+| `refinements[].count` | 그 값을 더했을 때의 건수. 사용자가 누르기 전에 결과를 예상할 수 있어야 한다 |
+
+**제안은 관문이 아니다.** 사용자가 아무것도 고르지 않아도 `search`에 결과가 이미 들어 있다. 되묻고 나서 결과를 주는 흐름을 만들지 않는다(`SRCH-BOT-021`).
+
+**무엇을 볼지가 실재하지 않으면 결과를 내지 않는다(`SRCH-BOT-007`).** `unresolvedValues`에 `genres`나 `keyword`가 있으면 `search.items`는 비고 `totalCount`는 `0`이며, `refinements[]`에는 그 조건을 뺀 집계에서 나온 **장르 대안**이 건수와 함께 담긴다(다른 축은 담지 않는다). 등급·층·수량처럼 어떻게 볼지에 해당하는 값이 없을 때는 그 조건만 빼고 결과를 반환한다 — 두 경우를 구분하는 이유는 요구사항 본문에 있다.
+
+**조건이 결과를 없애는 경우는 여기서 다루지 않는다.** §3의 검색이 값 없는 선택을 스스로 제거하고 `search.clearedSelections`로 알리므로, 챗봇 경로에도 그 동작이 그대로 적용된다. 별도의 완화 필드를 두지 않는다.
 
 `200 OK` — 대체 경로(타임아웃·API 오류·스키마 위반)
 
@@ -587,6 +617,7 @@ Structured Outputs로 강제하는 스키마는 아래 열다섯 키로 **고정
       "adjacentOnly": false,
       "keyword": "이번 주말 아이유 싼 자리",
       "deliveryMethods": [],
+      "genres": [],
       "sort": "PRICE_ASC"
     }
   },
@@ -609,7 +640,7 @@ Structured Outputs로 강제하는 스키마는 아래 열다섯 키로 **고정
 
 상태·`version` 선행조건: 없음.
 
-부수효과: DB 쓰기 없음. 알림 없음. 외부 호출은 OpenAI `gpt-5.6-luna` **1회**뿐이며 재시도가 없다. 요청 원문과 모델 응답은 처리 동안 메모리에만 두고 응답 후 버린다(`SRCH-BOT-016`).
+부수효과: DB 쓰기 없음. 알림 없음. 외부 호출은 설정된 모델 **1회**뿐이며 재시도가 없다. 요청 원문과 모델 응답은 처리 동안 메모리에만 두고 응답 후 버린다(`SRCH-BOT-016`).
 
 오류
 
@@ -622,7 +653,7 @@ Structured Outputs로 강제하는 스키마는 아래 열다섯 키로 **고정
 | `RATE_LIMITED` | 429 | 호출 제한 초과 |
 | `INTERNAL_ERROR` | 500 | 그 외 서버 실패. **모델 타임아웃·API 오류·스키마 위반은 여기 해당하지 않는다** — 그 셋은 §5.6의 대체 경로로 `200 OK`를 반환한다 |
 
-- **요구사항**: SRCH-BOT-001 ~ SRCH-BOT-019, SRCH-FLT-001 ~ SRCH-FLT-009(같은 검색 서비스 재사용)
+- **요구사항**: SRCH-BOT-001 ~ SRCH-BOT-019, SRCH-FLT-001 ~ SRCH-FLT-010(같은 검색 서비스 재사용)
 
 ---
 
@@ -631,12 +662,12 @@ Structured Outputs로 강제하는 스키마는 아래 열다섯 키로 **고정
 | ID | 엔드포인트 | 구현 지점 |
 |---|---|---|
 | SRCH-OPT-001 | `GET /api/search/filter-options` | §4.1 — 옵션은 `status = 'AVAILABLE' AND deleted_at IS NULL` 매물에서만 뽑는다. 옵션 밖 값을 지정할 자유 입력란을 제공하지 않는다 |
-| SRCH-OPT-002 | `GET /api/search/filter-options` | §4.1 — 자기 자신을 뺀 집계, 필터당 쿼리 1번, 회차당 5~6번. 자동 해제 시에만 재집계 |
+| SRCH-OPT-002 | `GET /api/search/filter-options` | §4.1 — 자기 자신을 뺀 집계, 필터당 쿼리 1번, 회차당 6~7번. 자동 해제 시에만 재집계 |
 | SRCH-OPT-003 | `GET /api/search/filter-options` | §4.1 — 캐시 조회·적재 없음, `Cache-Control: no-store` |
 | SRCH-OPT-004 | `GET /api/search/filter-options` | §4.1 — 등급 → 층 → 구역 연쇄는 집계 규칙의 결과이며 별도 규칙 테이블이 없다 |
 | SRCH-OPT-005 | `GET /api/search/filter-options`, `GET /api/search/listings` | §4.3 — `clearedSelections`·`appliedFilters`, 같은 응답에서 재검색 |
 | SRCH-OPT-006 | `GET /api/search/filter-options` | §4.2 — 모든 옵션 항목의 `count` |
-| SRCH-FLT-001 | `GET /api/search/listings` | §2.1 — 아홉 항목 닫힌 집합, `starts_at` 날짜 범위 AND 시간대 |
+| SRCH-FLT-001 | `GET /api/search/listings` | §2.1 — 열 항목 닫힌 집합, `starts_at` 날짜 범위 AND 시간대 |
 | SRCH-FLT-002 | `GET /api/search/listings` | §2.2 — `sort = PRICE_ASC`만 허용, 가격 파라미터는 400 |
 | SRCH-FLT-003 | `GET /api/search/listings` | §2.2 — `LIST-DUTCH-001` 계산식의 SQL 표현식을 정렬 키이자 `unitPrice`로 쓴다 |
 | SRCH-FLT-004 | `GET /api/search/listings` | §2.1 #7 — `RESERVED` + `seller_attested_adjacent = TRUE`, `STANDING` 제외 |
@@ -645,11 +676,12 @@ Structured Outputs로 강제하는 스키마는 아래 열다섯 키로 **고정
 | SRCH-FLT-007 | `GET /api/search/listings` | §2.4 — 모든 번호가 상한 이하일 때만 통과. `AP-MATCH-005`와 같은 술어 |
 | SRCH-FLT-008 | `GET /api/search/filter-options` | §2.1 #4, §4.2 `options.zones` — 판매자 입력 문자열 목록에서 고른다 |
 | SRCH-FLT-009 | `GET /api/search/listings` | §2.1 #8 — `performance.title`과 `listing.description` 대조, 나머지와 AND |
+| SRCH-FLT-010 | `GET /api/search/listings`, `GET /api/search/filter-options` | §2.1 #10, §4.2 `options.genres` — `performance.genre` 완전 일치, NULL은 어떤 선택에도 미포함 |
 | SRCH-BOT-001 | `POST /api/search/chat` | §5.2, §5.6 — 조건 변환만 수행. 등록·구매·상담·SQL 요청은 `OUT_OF_SCOPE` |
-| SRCH-BOT-002 | `POST /api/search/chat` | §5.2 2단계 — OpenAI `gpt-5.6-luna` Structured Outputs, 공급자 분기 없음 |
+| SRCH-BOT-002 | `POST /api/search/chat` | §5.2 2단계 — 설정된 OpenAI 규격 엔드포인트의 Structured Outputs, 공급자 분기 없음 |
 | SRCH-BOT-003 | `POST /api/search/chat` | §5.1, §5.2 1단계 — 1–200자 검증, 위반 시 모델 미호출 `422 CHAT_QUERY_INVALID` |
 | SRCH-BOT-004 | `POST /api/search/chat` | §5.2 — 모델에 DB 접근 수단을 주지 않고 식별자 필드는 스키마 위반 |
-| SRCH-BOT-005 | `POST /api/search/chat` | §5.3 — 고정 열다섯 키 |
+| SRCH-BOT-005 | `POST /api/search/chat` | §5.3 — 고정 열여섯 키 |
 | SRCH-BOT-006 | `POST /api/search/chat` | §5.2 3단계, §5.3 검증표 |
 | SRCH-BOT-007 | `POST /api/search/chat` | §5.2 4단계, §5.7 `unresolvedValues` |
 | SRCH-BOT-008 | `POST /api/search/chat` | §5.2 5단계 — §3과 같은 검색 서비스, 전용 쿼리 경로 없음 |
@@ -661,7 +693,7 @@ Structured Outputs로 강제하는 스키마는 아래 열다섯 키로 **고정
 | SRCH-BOT-014 | `POST /api/search/chat` | §5.6 — 가격 상한은 `PRICE_CEILING`, 필터 미추가, 낮은가격순 결과 |
 | SRCH-BOT-015 | `POST /api/search/chat` | §5.4 — 공연명 없으면 전체 매물 검색, 되묻지 않음 |
 | SRCH-BOT-016 | `POST /api/search/chat` | §1, §5.7 부수효과 — 원문·이력 미저장 |
-| SRCH-BOT-017 | `POST /api/search/chat` | §5.2 2단계, §5.6 — 3초 제한, 재시도 없음 |
+| SRCH-BOT-017 | `POST /api/search/chat` | §5.2 2단계, §5.6 — 6초 제한, 재시도 없음 |
 | SRCH-BOT-018 | `POST /api/search/chat` | §5.6, §5.7 — 원문 전체를 검색어로 조회하고 `fallback.notice` 표시, HTTP 200 |
 | SRCH-BOT-019 | `POST /api/search/chat` | §5.2 — 파라미터 바인딩만, SQL·명령 해석 없음 |
 
@@ -673,7 +705,19 @@ Structured Outputs로 강제하는 스키마는 아래 열다섯 키로 **고정
 
 현행 `GET /api/search/listings`에는 거래방식 DUTCH 필터와 홈 전용 정렬이 없다. 목록의 `unitPrice`만으로 다음 가격·하락 시각·서버 기준 시각을 알 수 없으므로 #93이 첫 검색 페이지를 걸러 홈 전체 목록인 것처럼 사용하면 안 된다.
 
-홈 DUTCH 목록은 [listing-api.md의 `GET /api/home/dutch-listings`](listing-api.md#get-apihomedutch-listings)가 정본이다. 기존 검색의 아홉 필터, `PRICE_ASC` 정렬, 커서 및 응답은 변경하지 않는다. 두 조회가 같은 SQL 가격식과 동점 정렬을 재사용하더라도 `GET /api/search/listings`에 `type=DUTCH`나 홈 전용 파라미터를 추가하지 않는다. #93은 첫 검색 페이지를 DUTCH로 거르지 않고 홈 전용 endpoint를 사용한다.
+홈 DUTCH 목록은 [listing-api.md의 `GET /api/home/dutch-listings`](listing-api.md#get-apihomedutch-listings)가 정본이다. 기존 검색의 `PRICE_ASC` 정렬, 커서 및 응답 구조는 변경하지 않는다(2026-09-10에 장르 필터가 늘었지만 정렬 축·커서·응답 구조는 그대로다). 두 조회가 같은 SQL 가격식과 동점 정렬을 재사용하더라도 `GET /api/search/listings`에 `type=DUTCH`나 홈 전용 파라미터를 추가하지 않는다. #93은 첫 검색 페이지를 DUTCH로 거르지 않고 홈 전용 endpoint를 사용한다.
+
+### 장르 필터를 검색에 넣는 이유 (2026-09-10, 이슈 116)
+
+메인 화면의 카테고리가 장르 단위로 나뉘어 있는데 서버에 장르 조건이 없어서, 클라이언트가 첫 페이지를 받아 `performance.genre`로 직접 거르고 있었다. 정렬이 유효단가 오름차순이므로 한 장르의 매물이 뒤 페이지에 몰릴 수 있고, 그러면 실제로 있는 매물이 카테고리 화면에서 0건으로 보인다. `limit`을 키워도 경계만 옮겨갈 뿐 없어지지 않으므로 클라이언트에서 고칠 수 없다.
+
+**#93의 `type=DUTCH` 거절과 같은 사안이 아니다.** 그때 거절한 이유는 홈 DUTCH 목록이 다음 가격·하락 시각·서버 기준 시각처럼 검색 응답에 없는 값과, 검색과 다른 정렬을 요구했기 때문이다. 요구가 검색의 형태 자체를 바꾸므로 전용 endpoint로 가르는 편이 옳았다. 장르는 정렬 축도 커서도 응답 구조도 건드리지 않는 AND 술어 하나이며 다른 아홉 필터와 정확히 같은 방식으로 동작한다. 여기서 전용 endpoint를 만들면 아홉 필터를 통째로 복제한 두 번째 검색이 생긴다.
+
+**enum을 만들지 않는다.** `performance.genre`는 KOPIS 적재 문자열을 그대로 담는 컬럼이다(`PERF-BATCH-009`, 컬럼 정의는 ERD가 정본). `CONCERT` 같은 코드 어휘를 도입하려면 KOPIS 장르값 → 우리 코드 매핑이 필요하고, 매핑이 KOPIS의 새 장르를 따라가지 못하면 그 공연의 매물이 어느 탭에도 걸리지 않는다. 미등록 값을 422로 막지 않고 다른 옵션형 필터처럼 자동 해제(`SRCH-OPT-005`)에 맡기는 것도 같은 이유다 — 허용값 집합을 서버가 고정하는 순간 그 집합이 KOPIS와 갈라진다.
+
+**검색 응답에 `genre`를 담는다.** 담지 않으면 클라이언트가 목록에 나온 공연마다 `GET /api/performances/{id}`를 따로 불러야 장르를 알 수 있다. 이미 조인하는 `performance`의 공개 컬럼이라 쿼리도 노출 범위도 늘지 않는다.
+
+**`performance.genre`에 인덱스를 만들지 않으므로 ERD는 바뀌지 않는다.** 장르는 `performance`를 조인한 뒤의 술어이고 그 테이블의 행 수는 KOPIS 주간 적재분이라 작다. 값의 종류도 몇 개뿐이라 선택도가 낮아 옵티마이저가 인덱스를 쓰지 않을 가능성이 크다. 매물 규모가 커져 실측으로 느려지면 그때 ERD에 추가한다.
 
 ### 기존 추가 결정
 

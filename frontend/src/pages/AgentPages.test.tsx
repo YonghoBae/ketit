@@ -17,7 +17,7 @@ function renderAt(path: string) {
 
 /** 폼을 유효한 상태로 채운다 (검토 단계로 넘어갈 수 있는 최소 입력). */
 async function fillValidForm(user: ReturnType<typeof userEvent.setup>) {
-  await user.type(screen.getByLabelText('공연명 (KOPIS 연동)'), '뮤지컬 데스노트')
+  await user.type(screen.getByLabelText('공연명'), '뮤지컬 데스노트')
   await user.clear(screen.getByLabelText('최대 희망 단가 (1매당 상한선)'))
   await user.type(screen.getByLabelText('최대 희망 단가 (1매당 상한선)'), '165000')
 }
@@ -25,10 +25,10 @@ async function fillValidForm(user: ReturnType<typeof userEvent.setup>) {
 describe('AgentListPage', () => {
   it('lists the seeded conditions with their state and pay mode', () => {
     renderAt('/agents')
-    expect(screen.getByText('진행 중인 예약구매 (2건)')).toBeInTheDocument()
+    expect(screen.getByText('진행 중인 자동구매 (2건)')).toBeInTheDocument()
     expect(screen.getByText('VIP/R석 · 2매 연석 · 150,000원 이하')).toBeInTheDocument()
-    expect(screen.getByText('자동 결제 (AUTO_PAY)')).toBeInTheDocument()
-    expect(screen.getByText('알림 전용 (NOTIFY_ONLY)')).toBeInTheDocument()
+    expect(screen.getByText('자동 결제')).toBeInTheDocument()
+    expect(screen.getByText('알림 전용')).toBeInTheDocument()
     expect(screen.getByText('매칭 대기')).toBeInTheDocument()
     // `일시정지`는 멈춘 카드의 배지와 감시 중 카드의 버튼 두 곳에 나온다.
     expect(screen.getAllByText(/일시정지/)).toHaveLength(2)
@@ -37,19 +37,19 @@ describe('AgentListPage', () => {
   it('heads the screen with the original body headline', () => {
     renderAt('/agents')
     expect(
-      screen.getByRole('heading', { level: 1, name: '티켓 맞춤 예약구매' }),
+      screen.getByRole('heading', { level: 1, name: '티켓 맞춤 자동구매' }),
     ).toBeInTheDocument()
   })
 
   it('shows the review product header with a poster and the venue', async () => {
     const user = userEvent.setup()
     renderAt('/agents/new')
-    await user.type(screen.getByLabelText('공연명 (KOPIS 연동)'), '뮤지컬 데스노트')
+    await user.type(screen.getByLabelText('공연명'), '뮤지컬 데스노트')
     await user.click(screen.getByRole('button', { name: '구매 조건 검토하기' }))
     expect(screen.getByText('충무아트센터 대극장 · 8/25, 8/27 회차')).toBeInTheDocument()
   })
 
-  it('offers both entry CTAs, the conversational one pointing at the 예약구매 대화', () => {
+  it('offers both entry CTAs, the conversational one pointing at the 자동구매 대화', () => {
     renderAt('/agents')
     expect(screen.getByRole('link', { name: '조건 직접 입력' })).toHaveAttribute(
       'href',
@@ -69,7 +69,7 @@ describe('AgentListPage', () => {
     expect(progress[1]).toHaveAttribute('href', '/agents/agent-2/match')
   })
 
-  it('lets a 감시 중 예약구매 actually be paused from the card', async () => {
+  it('lets a 감시 중 자동구매 actually be paused from the card', async () => {
     const user = userEvent.setup()
     renderAt('/agents')
     await user.click(
@@ -88,7 +88,7 @@ describe('AgentCreatePage', () => {
     await user.click(screen.getByRole('button', { name: '구매 조건 검토하기' }))
     expect(screen.getByText('공연명을 입력해주세요.')).toBeInTheDocument()
     expect(
-      screen.getByRole('heading', { level: 1, name: '예약구매 조건 설정' }),
+      screen.getByRole('heading', { level: 1, name: '자동구매 조건 설정' }),
     ).toBeInTheDocument()
   })
 
@@ -104,7 +104,7 @@ describe('AgentCreatePage', () => {
   it('rejects a non-positive price cap', async () => {
     const user = userEvent.setup()
     renderAt('/agents/new')
-    await user.type(screen.getByLabelText('공연명 (KOPIS 연동)'), '뮤지컬 데스노트')
+    await user.type(screen.getByLabelText('공연명'), '뮤지컬 데스노트')
     await user.clear(screen.getByLabelText('최대 희망 단가 (1매당 상한선)'))
     await user.type(screen.getByLabelText('최대 희망 단가 (1매당 상한선)'), '0')
     await user.click(screen.getByRole('button', { name: '구매 조건 검토하기' }))
@@ -118,8 +118,8 @@ describe('AgentCreatePage', () => {
       '구매 수량',
       '좌석 형태',
       '좌석 등급',
-      '최소 판매자 리뷰 평점 (review_score)',
-      '예약구매 만료 조건',
+      '최소 판매자 리뷰 평점',
+      '자동구매 만료 조건',
     ]) {
       expect(screen.getByRole('group', { name: group })).toBeInTheDocument()
     }
@@ -155,7 +155,7 @@ describe('AgentCreatePage', () => {
     expect(adjacent()).toBeDisabled()
     await user.click(screen.getByRole('button', { name: '2매' }))
     expect(adjacent()).toBeEnabled()
-    await user.click(screen.getByRole('button', { name: '스탠딩 (STANDING)' }))
+    await user.click(screen.getByRole('button', { name: '스탠딩' }))
     expect(adjacent()).toBeDisabled()
     expect(adjacent()).not.toBeChecked()
   })
@@ -168,16 +168,16 @@ describe('AgentCreatePage', () => {
 
     // 검토 단계에 머무르고 목록은 아직 그대로다.
     expect(
-      screen.getByRole('heading', { name: '이 조건으로 티켓 예약구매를 등록할까요?' }),
+      screen.getByRole('heading', { name: '이 조건으로 티켓 자동구매를 등록할까요?' }),
     ).toBeInTheDocument()
-    expect(screen.queryByText('진행 중인 예약구매 (3건)')).not.toBeInTheDocument()
+    expect(screen.queryByText('진행 중인 자동구매 (3건)')).not.toBeInTheDocument()
 
     // 폼으로 돌아갔다가 확정하면 그때 딱 1건만 늘어난다 (첫 제출은 등록하지 않았다).
     await user.click(screen.getByRole('button', { name: '조건 변경' }))
-    expect(screen.getByLabelText('공연명 (KOPIS 연동)')).toHaveValue('뮤지컬 데스노트')
+    expect(screen.getByLabelText('공연명')).toHaveValue('뮤지컬 데스노트')
     await user.click(screen.getByRole('button', { name: '구매 조건 검토하기' }))
-    await user.click(screen.getByRole('button', { name: '이 조건으로 예약구매 등록하기' }))
-    expect(screen.getByText('진행 중인 예약구매 (3건)')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '이 조건으로 자동구매 등록하기' }))
+    expect(screen.getByText('진행 중인 자동구매 (3건)')).toBeInTheDocument()
   })
 
   it('summarises the conditions and adds the agent on the final confirm', async () => {
@@ -192,12 +192,12 @@ describe('AgentCreatePage', () => {
     // 티켓 상한가와 최대 결제 승인 한도 두 줄에 같은 금액이 선다 (원본 limit-card).
     expect(screen.getAllByText('330,000원')).toHaveLength(2)
 
-    await user.click(screen.getByRole('button', { name: '이 조건으로 예약구매 등록하기' }))
+    await user.click(screen.getByRole('button', { name: '이 조건으로 자동구매 등록하기' }))
 
     expect(
-      screen.getByRole('heading', { level: 1, name: '티켓 맞춤 예약구매' }),
+      screen.getByRole('heading', { level: 1, name: '티켓 맞춤 자동구매' }),
     ).toBeInTheDocument()
-    expect(screen.getByText('진행 중인 예약구매 (3건)')).toBeInTheDocument()
+    expect(screen.getByText('진행 중인 자동구매 (3건)')).toBeInTheDocument()
     // 새 카드도 시드 카드와 같은 형식으로 선다.
     expect(screen.getByText('VIP/R석 · 2매 연석 · 165,000원 이하')).toBeInTheDocument()
   })
@@ -216,16 +216,16 @@ describe('AgentCreatePage', () => {
       '8/25(월) 19:30, 8/27(수) 19:30',
     )
     expect(screen.getByText('좌석 유형 · 등급').nextElementSibling).toHaveTextContent(
-      '지정석 (RESERVED) · VIP석 / R석',
+      '지정석 · VIP석 / R석',
     )
     expect(screen.getByText('최소 판매자 평점').nextElementSibling).toHaveTextContent(
       '4.5점 이상',
     )
-    expect(screen.getByText('예약구매 만료').nextElementSibling).toHaveTextContent(
+    expect(screen.getByText('자동구매 만료').nextElementSibling).toHaveTextContent(
       '직접 종료할 때까지 유지',
     )
 
-    await user.click(screen.getByRole('button', { name: '이 조건으로 예약구매 등록하기' }))
+    await user.click(screen.getByRole('button', { name: '이 조건으로 자동구매 등록하기' }))
     const card = screen.getAllByRole('article')[0]
     expect(within(card).getByRole('heading', { name: '뮤지컬 데스노트' })).toBeInTheDocument()
     // 카드는 원본대로 3개 통계만 싣는다 — 복원한 조건은 저장만 된다 (store 테스트).

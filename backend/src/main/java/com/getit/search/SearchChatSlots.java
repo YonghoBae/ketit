@@ -7,11 +7,11 @@ import java.util.Map;
 import java.util.Set;
 import tools.jackson.databind.JsonNode;
 
-/** SRCH-BOT-005/006: 모델이 지켜도 서버가 열다섯 슬롯을 다시 엄격하게 검증한다. */
+/** SRCH-BOT-005/006: 모델이 지켜도 서버가 열여섯 슬롯을 다시 엄격하게 검증한다. */
 record SearchChatSlots(String performanceQuery, LocalDate dateFrom, LocalDate dateTo, String time,
         List<String> seatTypes, List<String> seatGrades, List<Integer> floors, List<String> zones,
         Integer maxFrontNumber, Integer quantity, boolean adjacentOnly, List<String> deliveryMethods,
-        String keyword, String sort, List<String> unsupportedExpressions) {
+        List<String> genres, String keyword, String sort, List<String> unsupportedExpressions) {
     private static final Set<String> TIMES = Set.of("MORNING", "AFTERNOON", "EVENING");
     private static final Set<String> SEATS = Set.of("RESERVED", "STANDING");
     private static final Set<String> DELIVERY = Set.of("PIN", "ONSITE", "SHIPPING", "OTHER");
@@ -33,7 +33,9 @@ record SearchChatSlots(String performanceQuery, LocalDate dateFrom, LocalDate da
                 strings(json.get("seatGrades"), 30, null), integers(json.get("floors")),
                 strings(json.get("zones"), 30, null), integer(json.get("maxFrontNumber")),
                 integer(json.get("quantity")), json.get("adjacentOnly").asBoolean(),
-                strings(json.get("deliveryMethods"), 30, DELIVERY), string(json.get("keyword"), 100, null),
+                strings(json.get("deliveryMethods"), 30, DELIVERY),
+                // SRCH-FLT-010: enum이 아니므로 허용값 집합을 걸지 않는다. 실재 여부는 4단계 DB 대조가 판정한다.
+                strings(json.get("genres"), 50, null), string(json.get("keyword"), 100, null),
                 requiredString(json.get("sort"), 30, Set.of("PRICE_ASC")),
                 strings(json.get("unsupportedExpressions"), 50, null));
     }
@@ -96,6 +98,7 @@ record SearchChatSlots(String performanceQuery, LocalDate dateFrom, LocalDate da
         p.put("quantity", Map.of("type", List.of("integer", "null"), "minimum", 1));
         p.put("adjacentOnly", Map.of("type", "boolean"));
         p.put("deliveryMethods", array(Map.of("type", "string", "enum", DELIVERY.stream().sorted().toList())));
+        p.put("genres", array(Map.of("type", "string", "minLength", 1, "maxLength", 50)));
         p.put("keyword", nullableString(100));
         p.put("sort", Map.of("type", "string", "enum", List.of("PRICE_ASC")));
         p.put("unsupportedExpressions", array(Map.of("type", "string", "minLength", 1, "maxLength", 50)));

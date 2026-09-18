@@ -20,8 +20,10 @@ function requestMessage(error: unknown): string {
   return '이미지를 전송하지 못했어요. 연결을 확인하고 다시 시도하거나 직접 입력해주세요.'
 }
 
-export default function TicketOcr({ api, token, disabled, onApply }: {
+export default function TicketOcr({ api, token, disabled, onApply, variant = 'card' }: {
   api: ListingWorkspace; token: string; disabled: boolean; onApply: (result: OcrAutofillResult) => void
+  /** `sheet`는 Modal 안에서 쓴다 — 제목·테두리는 Modal이 그리므로 본문만 남긴다. */
+  variant?: 'card' | 'sheet'
 }) {
   const [files, setFiles] = useState<File[]>([])
   const [busy, setBusy] = useState(false)
@@ -50,9 +52,9 @@ export default function TicketOcr({ api, token, disabled, onApply }: {
     } catch (failure) { if (id === request.current) setError(requestMessage(failure)) }
     finally { if (id === request.current) { pending.current = false; setBusy(false) } }
   }
-  return <section className="grid min-w-0 gap-4 rounded-lg border border-line bg-surface p-4 sm:p-6" aria-label="티켓 이미지 자동 입력">
-    <div><h2 className="text-base font-extrabold">티켓 사진으로 입력하기 <span className="text-xs font-normal text-ink-secondary">선택</span></h2>
-      <p className="mt-2 text-sm text-ink-secondary">사진에서 읽은 정보를 확인하고 입력할 수 있어요. 아래에서 직접 입력해도 됩니다.</p></div>
+  return <section className={variant === 'sheet' ? 'grid min-w-0 gap-4' : 'grid min-w-0 gap-4 rounded-lg border border-line bg-surface p-4 sm:p-6'} aria-label="티켓 이미지 자동 입력">
+    {variant === 'card' && <h2 className="text-base font-extrabold">티켓 사진으로 채우기</h2>}
+    <p className="text-sm text-ink-secondary">회차·좌석·정가를 읽어와요. 읽은 값은 적용 전에 확인할 수 있어요.</p>
     {USE_MOCK_API && <p className="rounded-md bg-soft p-3 text-xs">미리보기에서는 실제 사진을 판독하지 않고 고정된 예시 결과를 보여줍니다.</p>}
     {USE_MOCK_API && import.meta.env.DEV && <label className="grid gap-2 text-xs text-ink-secondary">검증용 예시 응답
       <select className="min-h-11 rounded-md border border-line bg-surface px-3 text-sm text-ink" value={previewCase} disabled={busy || disabled} onChange={(event) => { clear(); setPreviewCase(event.target.value) }}>

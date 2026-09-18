@@ -12,7 +12,7 @@ const links = [
   { to: '/', label: '마켓' },
   { to: '/lastcall', label: '라스트콜' },
   { to: '/search', label: '검색' },
-  { to: '/agents', label: '예약구매' },
+  { to: '/agents', label: '자동구매' },
   { to: '/chat', label: '채팅' },
 ]
 

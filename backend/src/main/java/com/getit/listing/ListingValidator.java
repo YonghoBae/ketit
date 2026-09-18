@@ -36,6 +36,11 @@ public class ListingValidator {
 
     /** 가격 눈금과 하한. 둘 다 1,000원이다({@code LIST-PRICE-006}). */
     private static final int PRICE_STEP = 1_000;
+    /** LIST-REG-008. 화면(ListingEditor)이 같은 값을 쓴다 — 둘 중 하나만 바꾸면 갈라진다. */
+    static final int MAX_QUANTITY = 20;
+    static final int MIN_FLOOR = -10;
+    static final int MAX_FLOOR = 99;
+    static final int MAX_FACE_VALUE = 100_000_000;
 
     private static final Set<String> LISTING_TYPES = Set.of(Listing.TYPE_NORMAL, Listing.TYPE_DUTCH);
     private static final Set<String> SEAT_TYPES =
@@ -71,6 +76,8 @@ public class ListingValidator {
 
         if (c.quantity() == null || c.quantity() < 1) {
             errors.add(new FieldErrorItem("quantity", "REQUIRED", "매수는 1 이상이어야 합니다."));
+        } else if (c.quantity() > MAX_QUANTITY) {
+            errors.add(new FieldErrorItem("quantity", "RANGE", "매수는 " + MAX_QUANTITY + " 이하여야 합니다."));
         }
         if (isBlank(c.seatGrade())) {
             errors.add(new FieldErrorItem("seatGrade", "REQUIRED", "좌석등급을 입력해 주세요."));
@@ -113,6 +120,10 @@ public class ListingValidator {
         if (c.floor() == null || isBlank(c.rowNo()) || c.seatNumbers() == null) {
             throw ApiException.validation(List.of(new FieldErrorItem(
                     "seatNumbers", "REQUIRED", "지정석은 층·열·좌석번호가 모두 필요합니다.")));
+        }
+        if (c.floor() < MIN_FLOOR || c.floor() > MAX_FLOOR) {
+            throw ApiException.validation(List.of(new FieldErrorItem(
+                    "floor", "RANGE", "층은 " + MIN_FLOOR + "~" + MAX_FLOOR + " 사이여야 합니다.")));
         }
         if (c.seatNumbers().size() != c.quantity()) {
             throw ApiException.of(HttpStatus.UNPROCESSABLE_CONTENT, "SEAT_NUMBERS_COUNT_MISMATCH",
@@ -173,9 +184,9 @@ public class ListingValidator {
             throw ApiException.of(HttpStatus.UNPROCESSABLE_CONTENT, "FACE_VALUE_REQUIRED",
                     "정가를 입력해 주세요.");
         }
-        if (c.faceValue() < 1) {
+        if (c.faceValue() < 1 || c.faceValue() > MAX_FACE_VALUE) {
             throw ApiException.validation(List.of(new FieldErrorItem(
-                    "faceValue", "FACE_VALUE_INVALID", "정가는 1원 이상이어야 합니다.")));
+                    "faceValue", "FACE_VALUE_INVALID", "정가는 1원 이상 1억 원 이하여야 합니다.")));
         }
     }
 
@@ -273,6 +284,9 @@ public class ListingValidator {
     private static void requireNumbers(List<Integer> values, String field) {
         if (values.stream().anyMatch(value -> value == null)) {
             throw ApiException.validation(List.of(new FieldErrorItem(field, "REQUIRED", "번호를 입력해 주세요.")));
+        }
+        if (values.stream().anyMatch(value -> value < 1)) {
+            throw ApiException.validation(List.of(new FieldErrorItem(field, "RANGE", "번호는 1 이상이어야 합니다.")));
         }
     }
 

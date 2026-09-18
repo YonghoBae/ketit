@@ -7,7 +7,7 @@ import PaymentMethodsPage from './PaymentMethodsPage'
 vi.mock('../../config/runtime', () => ({ USE_MOCK_API: false }))
 vi.mock('../../auth/AuthProvider', () => ({ useAuth: () => ({ token: 'access-token' }) }))
 
-const method: PaymentMethod = { id: 7, issuerCode: 'SHINHAN', maskedNumber: '100576******8098', alias: '신한 자동결제', status: 'ACTIVE', version: 3, revocation: 'NONE' }
+const method: PaymentMethod = { id: 7, issuerCode: '41', cardType: '신용', maskedNumber: '100576******8098', alias: '신한 자동결제', status: 'ACTIVE', version: 3, revocation: 'NONE' }
 
 async function renderLoaded() {
   vi.spyOn(tradeApi, 'paymentMethods').mockResolvedValue({ items: [method], nextCursor: null, hasNext: false })
@@ -41,7 +41,7 @@ describe('PaymentMethodsPage API contract', () => {
     await user.click(within(card).getByRole('button', { name: '별칭 저장' }))
 
     expect(update).toHaveBeenCalledWith('access-token', 7, { version: 3, alias: '공연 전용' })
-    expect(screen.getByText('version 4')).toBeInTheDocument()
+    expect(screen.getByText('공연 전용')).toBeInTheDocument()
   })
 
   it('reuses the same idempotency key when an unchanged replacement is retried', async () => {
@@ -74,11 +74,11 @@ describe('PaymentMethodsPage API contract', () => {
   })
 
   it('uses version and a stable key for revocation, then refetches automatic purchases', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const user = userEvent.setup()
     const remove = vi.spyOn(tradeApi, 'removePaymentMethod').mockResolvedValue({ ...method, status: 'ACTIVE', revocation: 'DEFERRED', version: 4, terminatedAgentIds: [11], deferredAgentIds: [12] })
     const title = await renderLoaded()
     await user.click(within(title.closest('li') as HTMLElement).getByRole('button', { name: '카드 해지' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '카드 해지' }))
 
     expect(remove).toHaveBeenCalledWith('access-token', 7, 3, expect.any(String))
     expect(tradeApi.automaticPurchases).toHaveBeenCalledWith('access-token')
@@ -87,8 +87,8 @@ describe('PaymentMethodsPage API contract', () => {
   })
 
   it('tells a failed registration apart from a completed revocation', async () => {
-    const failed: PaymentMethod = { id: 9, issuerCode: 'SHINHAN', maskedNumber: '557042******3412', alias: '등록 시도', status: 'REVOKED', version: 0, revocation: 'NONE' }
-    const revoked: PaymentMethod = { id: 8, issuerCode: 'KB', maskedNumber: '552003******1177', alias: '해지한 카드', status: 'REVOKED', version: 2, revocation: 'COMPLETED' }
+    const failed: PaymentMethod = { id: 9, issuerCode: '41', cardType: null, maskedNumber: '557042******3412', alias: '등록 시도', status: 'REVOKED', version: 0, revocation: 'NONE' }
+    const revoked: PaymentMethod = { id: 8, issuerCode: '11', cardType: '체크', maskedNumber: '552003******1177', alias: '해지한 카드', status: 'REVOKED', version: 2, revocation: 'COMPLETED' }
     vi.spyOn(tradeApi, 'paymentMethods').mockResolvedValue({ items: [failed, revoked], nextCursor: null, hasNext: false })
     render(<PaymentMethodsPage />)
 

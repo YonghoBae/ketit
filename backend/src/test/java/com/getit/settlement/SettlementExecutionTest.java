@@ -351,7 +351,7 @@ class SettlementExecutionTest {
         long listingId = jdbcClient.sql("SELECT MAX(id) FROM listing").query(Long.class).single();
 
         Payment payment = paymentRepository.saveAndFlush(Payment.forHuman(
-                listingId, BUYER, 105_000, 2, 3_000, 0,
+                listingId, BUYER, null, 105_000, 2, 3_000, 0,
                 "settle-" + listingId, null, null));
         long orderId = orderRepository.saveAndFlush(Order.paid(
                 payment.getId(), listingId, BUYER, null,

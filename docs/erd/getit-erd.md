@@ -38,6 +38,7 @@
 | `user` | 회원, 판매자 신뢰점수, 판매 제재 상태 | 회원 본인(프로필), 제재 서비스(`seller_status`) | `seller_status`·`sell_suspended_until`이 매칭 후보와 매물 활성화를 제한한다 |
 | `performance` | KOPIS에서 주 1회 적재한 공연 마스터 | KOPIS 적재 배치 | 에이전트 조건의 최상위 축(`agent.performance_id`) |
 | `performance_session` | 공연 회차(날짜·시간) | 판매자가 없으면 생성, 있으면 재사용 | 회차 조건과 자동확정 기준 시각(`starts_at + 24h`)의 원본 |
+| `performance_view` | 로그인 회원의 공연 상세 조회 기록 | 조회한 회원 | 인기 목록의 유일한 근거(`PERF-VIEW-002`). 회원·공연·시각만 갖는다 |
 | `linked_account` | 1원 인증을 마친 입금 계좌 | 계좌 소유자(판매자) | 정산 수취 계좌. 환불은 토스페이먼츠 카드 취소로 처리하므로 구매자는 이 테이블을 쓰지 않는다. `verified_at`이 NULL이면 이체 대상이 아니다 |
 | `payment_method` | 토스페이먼츠 빌링키와 마스킹 카드 정보 | 구매자·판매자 | 구매자에게는 자동구매 승인의 유일한 결제 수단이고, 판매자에게는 취소 페널티 청구 대상이다(`ESCROW-PT-001`, 2026-09-01 개정 — 매물 등록 전제조건이 됐다). 카드번호 전체와 CVC는 저장하지 않는다 |
 | `listing` | 판매 매물과 좌석·거래방식·가격 스냅샷의 원본 | 판매자 | 매칭의 대상이며 행 잠금으로 이중 판매를 막는 동시성 경계 |
@@ -57,7 +58,7 @@
 | `dispute_evidence` | 분쟁 증빙 파일 메타데이터 | 구매자 | **공유 경계.** 파일은 앱 서버 로컬 디스크, DB에는 경로·원본명·MIME·크기만 남는다 |
 | `seller_violation` | 확정된 허위 연석 위반 이력 | 관리자 판정 트랜잭션 | 누적 횟수(`sequence_no`)가 `user.seller_status` 제재 단계를 결정한다 |
 | `idempotency_record` | HTTP 멱등키 범위와 재생용 원 응답 | API 필터 | 금융 변경 API의 재요청을 원 응답 재생 또는 409로 확정한다 |
-| `phone_verification` | 휴대전화 인증 코드 해시·만료·시도 횟수 | 계정 서비스 | `account-api.md` §1.7이 선언. 자동구매는 `user.phone_number`의 인증 여부만 소비한다 |
+| `phone_verification` | 휴대전화 인증 코드 원문·목적·만료·조회 횟수 | 계정 서비스 | `account-api.md` §1.7이 선언. 자동구매는 `user.phone_number`의 인증 여부만 소비한다 |
 | `user_session` | 리프레시 토큰 해시·만료·폐기 시각 | 계정 서비스 | `account-api.md` §1.7이 선언. 자동구매 흐름은 이 테이블을 읽지 않는다 |
 | `performance_sync_run` | KOPIS 주간 적재 실행 1회의 통계와 실패 목록 | 적재 배치 | `performance-catalog-api.md` §1.3이 선언. 자동구매 경로에서 읽지 않는다 |
 | `chat_room` | 매물 × 구매자 하나의 대화방 | 구매자·판매자 | 공유 계약 §3이 선언. 주문 생성 트랜잭션이 방을 만들면서 `order_id`를 함께 채우며, `price_offer`와는 아무 연결이 없다(2026-09-01 개정) |
@@ -178,6 +179,7 @@ erDiagram
     bigint user_id FK
     varchar billing_key UK
     varchar issuer_code
+    varchar card_type
     varchar masked_number
     varchar alias
     varchar provider_idempotency_key UK
@@ -404,10 +406,12 @@ erDiagram
   PHONE_VERIFICATION {
     bigint id PK
     bigint user_id FK
+    varchar purpose
     varchar phone_number
-    varchar code_hash
+    varchar code
     datetime expires_at
-    int attempt_count
+    datetime verified_at
+    int check_count
     datetime consumed_at
     datetime created_at
   }
@@ -568,7 +572,8 @@ erDiagram
 | `id` | `BIGINT` | NOT NULL, AI | PK | — | 본인 | 결제수단 식별자 |
 | `user_id` | `BIGINT` | NOT NULL | FK → `user.id` | `ix_payment_method_user (user_id, status)` | 본인 | 소유 구매자 |
 | `billing_key` | `VARCHAR(200)` | NULL | — | `ux_payment_method_billing_key` | **비노출** | 토스페이먼츠 빌링키(`billingKey`, 결제수단당 1회 발급). 등록 마커 커밋 시점에는 NULL이고 등록 성공 시 기록한다. 어떤 사용자 응답에도 나가지 않는다(`docs/integrations/toss-payments-contract.md`) |
-| `issuer_code` | `VARCHAR(20)` | NOT NULL | — | — | 본인 | 카드사 코드 |
+| `issuer_code` | `VARCHAR(20)` | NOT NULL | — | — | 본인 | 카드사 코드. **제공자가 준 값이다** — 토스 빌링 응답 `card.issuerCode`를 그대로 보관한다(`41`·`11`). 허용값의 정본은 토스 기관 코드 문서이며 우리가 정하지 않는다. **숫자로 단정하지 않는다** — 우리카드(우리 매입)는 `W1`이다. 등록 확정 전과 발급 거절 행은 `UNKNOWN` |
+| `card_type` | `VARCHAR(10)` | NULL | — | — | 본인 | 카드 종류. 토스 응답 `card.cardType`을 그대로 보관한다(`신용`·`체크`·`기프트`). **한글 그대로 저장한다** — 영문 enum으로 옮기면 그 매핑이 또 하나의 규칙이 되고 제공자가 값을 늘리면 먼저 깨진다. 화면 표기도 같은 낱말이라 옮길 이유가 없다. 확정 전에는 NULL |
 | `masked_number` | `VARCHAR(16)` | NOT NULL | — | — | 본인 | 마스킹 카드번호(예: `100576******8098`). 전체 카드번호와 CVC는 저장하지 않는다 |
 | `alias` | `VARCHAR(30)` | NOT NULL | — | — | 본인 | 사용자 지정 별칭 |
 | `provider_idempotency_key` | `VARCHAR(80)` | NULL | — | `ux_payment_method_provider_idem` | 비노출 | 빌링키 발급 호출마다 보내는 `Idempotency-Key`. 등록 트랜잭션에서 커밋하고 재시도는 항상 같은 값을 재사용한다 |
@@ -583,6 +588,8 @@ erDiagram
 `payment_method` 행이 생기는 순서는 이렇다. 먼저 `provider_idempotency_key`를 커밋할 자리가 필요해서 `billing_key`가 NULL인 채로 행이 먼저 생성된다. 빌링키 발급이 확정되면 그때 `billing_key` 값이 채워진다. 등록이 명확히 실패하면 그 행을 지우지 않고 `REVOKED`로 남겨 감사 흔적을 유지한다. 요구사항 §3의 상태 집합에 없는 새 중간 상태를 만들지 않으려고 이렇게 설계했다.
 
 이 순서 때문에 `status = 'ACTIVE' AND billing_key IS NULL`인 **등록 확정 전 창구간**이 실제로 존재한다. 이 구간의 결제수단은 아직 선택할 수 없다(§5.7).
+
+**카드에 관한 사실은 전부 제공자에게서 온다.** `issuer_code`·`card_type`·`masked_number` 셋 다 빌링키 발급 응답의 `card` 객체에서 받아 확정 시점에 덮어쓴다. 예전에는 `issuer_code`를 등록 요청 본문으로 받아 길이만 검사하고 저장했는데, 카드번호를 검증한 제공자가 정확한 값을 주는데도 사용자의 자기 신고를 믿는 구조였다 — 신한카드를 등록하며 `KB`라고 적으면 영구히 국민카드로 표시되고 바로잡을 경로가 없었다.
 
 토스페이먼츠 빌링키 발급은 호출 한 번으로 끝난다(`docs/integrations/toss-payments-contract.md`). 그래서 SSAFY 시절의 "서비스 생성 → 구독 등록" 2단계 작업, 그 유실 시 복구 경로, `financial_operation` 마커까지 전부 필요 없어졌다. 유실된 응답은 `Idempotency-Key` 재시도만으로 결정적으로 복구된다.
 
@@ -666,7 +673,7 @@ erDiagram
 | `listing_id` | `BIGINT` | NOT NULL | FK → `listing.id` | `ix_payment_listing (listing_id, status)` | 본인 | 대상 매물 |
 | `agent_id` | `BIGINT` | NULL | FK → `agent.id` | `ux_payment_agent` | 본인 | 자동구매 에이전트. 수동·가격제안 결제는 NULL이고, non-null 값은 유일하다 |
 | `buyer_id` | `BIGINT` | NOT NULL | FK → `user.id` | `ix_payment_buyer (buyer_id, created_at)` | 본인 | 구매자 |
-| `payment_method_id` | `BIGINT` | NULL | FK → `payment_method.id` | `ix_payment_method_open (payment_method_id, status)` | 본인 | 자동구매의 정기결제 카드. 일반 카드 결제 경로는 NULL |
+| `payment_method_id` | `BIGINT` | NULL | FK → `payment_method.id` | `ix_payment_method_open (payment_method_id, status)` | 본인 | **청구한 등록 카드.** 자동구매뿐 아니라 수동구매·제안가 결제가 등록해 둔 결제수단을 지목한 경우에도 채운다(AP-PAY-010). 위젯이 발급한 키로 낸 결제와 포인트로 총액을 다 낸 결제는 NULL이다. **자동구매 여부의 판별자가 아니다 — 그건 `agent_id`다**(AP-PAY-010, `TRACE-AP-PAY-010`) |
 | `unit_price` | `INT` | NOT NULL | — | — | 본인 | 체결 시각의 장당 단가 스냅샷. 더치 하락은 이 값을 바꾸지 않는다 |
 | `quantity` | `INT` | NOT NULL | — | — | 본인 | 매수 스냅샷 |
 | `shipping_fee` | `INT` | NOT NULL | — | — | 본인 | `SHIPPING`이면 3,000, 그 외 0 |
@@ -682,7 +689,9 @@ erDiagram
 | `created_at` | `DATETIME(6)` | NOT NULL | — | — | 본인 | 선점 트랜잭션 시각 |
 | `updated_at` | `DATETIME(6)` | NOT NULL | — | `ix_payment_recovery` | 비노출 | 갱신 시각 |
 
-**직렬화 불변식**: 같은 `payment_method_id`에 `REQUESTED` 또는 `UNKNOWN` 결제가 있으면 새 승인 호출을 지연한다. `ix_payment_method_open`이 이 검사를 인덱스 한 번으로 끝낸다.
+**직렬화 불변식**: 같은 `payment_method_id`에 `REQUESTED` 또는 `UNKNOWN` 결제가 있으면 새 승인 호출을 지연한다. `ix_payment_method_open`이 이 검사를 인덱스 한 번으로 끝낸다. 등록 카드로 낸 수동·제안가 결제도 이 컬럼을 채우므로 **승인이 열려 있는 동안의 카드 교체 차단**(AP-PAY-002)이 그 건에도 걸린다. 승인 지연은 **한 방향이다** — 사람이 응답을 기다리는 요청은 다른 결제 때문에 미루지 않지만, 열려 있는 수동 결제는 같은 카드의 이후 에이전트 승인을 미루게 한다(열린 결제를 세는 쪽에 경로 구분이 없다).
+
+> **`V1__baseline_schema.sql`의 컬럼 주석은 낡았다.** 거기엔 `payment_method_id`가 "자동구매의 정기결제 카드. 일반 카드 결제 경로는 NULL"이라고 적혀 있지만, 등록 카드로 내는 수동·제안가 결제가 생긴 뒤로 그 문장은 거짓이다. 적용이 끝난 마이그레이션이라 `validate-on-migrate`가 체크섬을 검증하므로 **그 파일은 고치지 않는다.** 이 표가 정본이다.
 
 ### 3.10 `` `order` ``
 
@@ -868,15 +877,23 @@ erDiagram
 | 컬럼 | MySQL 타입 | NULL/기본값 | PK/FK | 유니크/인덱스 | API 노출 | 설명 |
 |---|---|---|---|---|---|---|
 | `id` | `BIGINT` | NOT NULL, AI | PK | — | 본인 | 인증 시도 식별자 |
-| `user_id` | `BIGINT` | NOT NULL | FK → `user.id` | `ix_phone_verification_user (user_id, created_at)` | 본인 | 인증을 요청한 회원 |
-| `phone_number` | `VARCHAR(20)` | NOT NULL | — | — | 본인 | 인증 대상 번호 |
-| `code_hash` | `VARCHAR(100)` | NOT NULL | — | — | 비노출 | 6자리 코드의 해시. **코드 원문은 저장하지 않는다** |
-| `expires_at` | `DATETIME(6)` | NOT NULL | — | — | 본인 | 발급 후 3분 |
-| `attempt_count` | `INT` | NOT NULL, DEFAULT 0 | — | — | 본인 | 실패 시도 횟수. 5회에 도달하면 폐기한다 |
-| `consumed_at` | `DATETIME(6)` | NULL | — | — | 본인 | 검증 성공으로 소진된 시각. 미소진은 NULL |
-| `created_at` | `DATETIME(6)` | NOT NULL | — | `ix_phone_verification_user` | 비노출 | 발급 시각 |
+| `user_id` | `BIGINT` | NULL | FK → `user.id` | `ix_phone_verification_user (user_id, created_at)` | 본인 | 인증을 요청한 회원. **`purpose = CHANGE`에서만 채운다** — 가입과 비밀번호 찾기는 로그인 전 경로라 회원이 특정되지 않는다(`ACC-PHONE-005`) |
+| `purpose` | `VARCHAR(20)` | NOT NULL | — | — | 비노출 | 허용값: `SIGNUP`, `CHANGE`, `PASSWORD_RESET`. 회원 귀속 여부와 소진 주체를 결정한다(`ACC-PHONE-005`) |
+| `phone_number` | `VARCHAR(20)` | NOT NULL | — | `ix_phone_verification_phone (phone_number, created_at)` | 본인 | 인증 대상 번호. `010`으로 시작하는 11자리 숫자다 |
+| `code` | `VARCHAR(30)` | NOT NULL | — | — | 본인 | 회원이 문자로 보낼 본문 전체. 접두사 + 6자리 숫자(예: `GETIT 482913`) |
+| `expires_at` | `DATETIME(6)` | NOT NULL | — | — | 본인 | 발급 후 5분 |
+| `verified_at` | `DATETIME(6)` | NULL | — | — | 본인 | 소유 확인이 성립한 시각. NULL이면 아직 문자가 도착하지 않았다. 소진 기한(확인 후 10분)의 기준이다 |
+| `check_count` | `INT` | NOT NULL, DEFAULT 0 | — | — | 비노출 | 제공자 조회 횟수와 실패한 코드 대조 시도를 같은 칸으로 센다. 10회에 도달하면 더 조회하지 않는다(`ACC-PHONE-002`) |
+| `consumed_at` | `DATETIME(6)` | NULL | — | — | 본인 | 소진된 시각. 미소진은 NULL |
+| `created_at` | `DATETIME(6)` | NOT NULL | — | `ix_phone_verification_user`, `ix_phone_verification_phone` | 비노출 | 발급 시각 |
 
-근거는 `account-api.md` §1.7이며 규범 문장은 `ACC-PHONE-002`(6자리·3분 만료·5회 실패 후 폐기)다. 수정 대상이 아니므로 `version`과 `updated_at`을 두지 않는다.
+근거는 `account-api.md` §1.7·§3이며 규범 문장은 `ACC-PHONE-001`(발신 조회로 성립)·`ACC-PHONE-002`(접두사 + 6자리·5분 만료·두 상한)·`ACC-PHONE-005`(목적별 소진)다. 제공자 계약은 `docs/integrations/octomo-contract.md`다.
+
+**`code`는 원문으로 저장한다.** 예전 스키마의 `code_hash`를 지운 것은 규칙을 완화해서가 아니라 방향이 반대가 되었기 때문이다. 확인은 코드를 제공자 조회 요청의 본문으로 그대로 넘겨 대조하므로 해시로는 요청을 만들 수조차 없고, 코드는 어차피 발급 응답으로 내려가 화면에 표시되고 QR에 담긴다. 같은 이유로 `attempt_count`도 지웠다 — 회원이 코드를 제출하는 단계가 없어 실패 시도라는 개념이 존재하지 않는다(`ACC-PHONE-002`).
+
+`user_id`가 NULL 가능해지면서 `ix_phone_verification_user`만으로는 발급 상한을 셀 수 없어 `ix_phone_verification_phone`을 더했다. 로그인 전 경로의 조회 기준이 회원이 아니라 번호이기 때문이다.
+
+`consumed_at`이 채워지는 경로는 넷이다 — 번호 교체 완료, 가입 완료, 비밀번호 재설정 완료, 그리고 같은 번호·같은 목적으로 새로 발급해 이전 건이 밀려나는 경우. 수정 대상 컬럼이 있어도 낙관적 잠금 경합은 없고(가입은 배타 행 잠금으로 읽는다) `version`과 `updated_at`은 두지 않는다.
 
 ### 3.21 `performance_sync_run` (공연 카탈로그 영역)
 
@@ -891,6 +908,7 @@ erDiagram
 | `skipped_count` | `INT` | NOT NULL | — | — | ADMIN | 건너뛴 공연 수 |
 | `budget_exhausted` | `BOOLEAN` | NOT NULL | — | — | ADMIN | 일일 호출 한도 소진으로 정상 종료했는지 |
 | `failures` | `JSON` | NOT NULL, DEFAULT `('[]')` | — | — | ADMIN | 항목별 실패 목록. 원소는 `{ "kopisId": ..., "reason": ... }`이며 **KOPIS 응답 원문을 담지 않는다** |
+| `aborted_reason` | `VARCHAR(500)` | NULL | — | — | ADMIN | **실행 자체가 중단된 사유**(2026-09-17 신설, `PERF-BATCH-006`). 정상 종료면 NULL이다. 예외 종류와 요약 메시지만 담으며 스택 트레이스와 KOPIS 응답 원문은 로그에만 둔다. **서비스 키는 가려서 저장한다** — 호출 예외 메시지에 요청 URL이 섞이면 키가 그대로 적히게 된다 |
 | `created_at` | `DATETIME(6)` | NOT NULL | — | — | ADMIN | 행 생성 시각 |
 
 근거는 `performance-catalog-api.md` §1.3이며 규범 문장은 `PERF-BATCH-006`이다. 수정·삭제가 없으므로 `version`과 `updated_at`을 두지 않는다.
@@ -964,7 +982,7 @@ erDiagram
 | `revoked_at` | `DATETIME(6)` | NULL | — | `ix_user_session_user` | 비노출 | 회전(재사용 방지) 또는 로그아웃으로 폐기된 시각. 미폐기는 NULL |
 | `created_at` | `DATETIME(6)` | NOT NULL | — | — | 비노출 | 발급 시각 |
 
-근거는 `account-api.md` §1.7이며 규범 문장은 `ACC-AUTH-006`(회전)·`ACC-AUTH-007`(로그아웃 폐기)이다. 토큰 원문·해시는 어떤 API 응답에도 실리지 않는다(`phone_verification.code_hash`와 같은 비노출 원칙). 수정 대상 컬럼이 `revoked_at` 하나뿐이고 낙관적 잠금 경합이 없으므로 `version`을 두지 않는다.
+근거는 `account-api.md` §1.7이며 규범 문장은 `ACC-AUTH-006`(회전)·`ACC-AUTH-007`(로그아웃 폐기)이다. 토큰 원문·해시는 어떤 API 응답에도 실리지 않는다(`user.password_hash`와 같은 비노출 원칙. `phone_verification.code`는 이 원칙의 예외이며 그 이유는 §3.20에 있다). 수정 대상 컬럼이 `revoked_at` 하나뿐이고 낙관적 잠금 경합이 없으므로 `version`을 두지 않는다.
 
 ### 3.27 `point_transaction` (2026-09-01 신설)
 
@@ -1044,6 +1062,30 @@ erDiagram
 
 ---
 
+### 3.32 `performance_view`
+
+| 컬럼 | MySQL 타입 | NULL/기본값 | PK/FK | 유니크/인덱스 | API 노출 | 설명 |
+|---|---|---|---|---|---|---|
+| `id` | `BIGINT` | NOT NULL, AI | PK | — | 비노출 | 조회 기록 식별자 |
+| `user_id` | `BIGINT` | NOT NULL | FK → `user.id` | `ix_view_dedup` | 비노출 | 조회한 회원. 비로그인 조회는 기록하지 않는다(`PERF-VIEW-001`) |
+| `performance_id` | `BIGINT` | NOT NULL | FK → `performance.id` | `ix_view_dedup`·`ix_view_ranking` | 비노출 | 조회한 공연 |
+| `viewed_at` | `DATETIME(6)` | NOT NULL | — | `ix_view_dedup (user_id, performance_id, viewed_at)`·`ix_view_ranking (viewed_at, performance_id)` | 비노출 | 조회 시각. 한 시간 창 중복 판정과 24시간 순위 창의 근거 |
+
+**방문자 정보를 더 두지 않는다**(`PERF-VIEW-003`). IP·기기·유입 경로 컬럼이 없다 — 인기 순위가 필요로 하지 않고, 남기면 목적이 늘어난다.
+
+`ix_view_dedup`은 본인의 최근 본 공연 조회도 함께 받는다(`PERF-VIEW-004`) — `user_id` 선두에 `performance_id`별 최근 `viewed_at`을 읽는 형태라 같은 인덱스로 끝난다. 그래서 최근 본 공연을 위한 별도 테이블을 두지 않는다.
+
+### 3.33 `performance_wish` (2026-09-17 신설)
+
+| 컬럼 | MySQL 타입 | NULL/기본값 | PK/FK | 유니크/인덱스 | API 노출 | 설명 |
+|---|---|---|---|---|---|---|
+| `id` | `BIGINT` | NOT NULL, AI | PK | — | 비노출 | 찜 식별자 |
+| `user_id` | `BIGINT` | NOT NULL | FK → `user.id` | `ux_wish_member` | 본인 | 찜한 회원 |
+| `performance_id` | `BIGINT` | NOT NULL | FK → `performance.id` | `ux_wish_member (user_id, performance_id)` | 본인 | 찜한 공연. **매물이 아니라 공연이다**(`PERF-WISH-001`) |
+| `created_at` | `DATETIME(6)` | NOT NULL | — | — | 본인 | 찜한 시각. 목록 정렬 기준 |
+
+**행을 지우는 것은 사용자의 해제뿐이다**(`PERF-WISH-003`). 매물이 없어져도, 공연 기간이 끝나도 서버가 지우지 않는다 — 기간은 배치가 다시 읽어 고칠 수 있고(`PERF-BATCH-011`), 목록에서 빼는 것으로 충분하다.
+
 ## 4. 제약과 인덱스
 
 ### 4.1 동결된 유니크·인덱스 정의
@@ -1102,7 +1144,7 @@ CREATE UNIQUE INDEX ux_notification_delivery_dedup ON notification_delivery (use
 
 | 인덱스 | 정의 | 지원하는 요구사항 |
 |---|---|---|
-| `ix_payment_method_open` | `payment (payment_method_id, status)` | AP-PAY-002의 직렬화 불변식(같은 결제수단에 `REQUESTED`/`UNKNOWN`이 있으면 승인 지연) |
+| `ix_payment_method_open` | `payment (payment_method_id, status)` | AP-PAY-002의 직렬화 불변식(같은 결제수단에 `REQUESTED`/`UNKNOWN`이 있으면 승인 지연). 등록 카드로 낸 수동·제안가 결제도 포함한다(AP-PAY-010) |
 | `ix_agent_expiry` | `agent (status, expires_at)` | AP-REC-003 만료 스케줄러가 `ACTIVE`만 골라내고 `PAYMENT_PENDING`은 건드리지 않음 |
 | `ix_agent_payment_method` | `agent (payment_method_id, status)` | AP-REG-008 해지 시 종료 대상 `ACTIVE` 에이전트 탐색 |
 | `ix_payment_method_revocation` | `payment_method (revocation_requested_at)` | AP-REG-008 지연 해지의 재시작 후 이어받기 |
@@ -1119,10 +1161,14 @@ CREATE UNIQUE INDEX ux_notification_delivery_dedup ON notification_delivery (use
 | `ux_seller_violation_dispute` | `seller_violation (dispute_id)` | 한 분쟁이 제재를 두 번 만들지 못하게 함 |
 | `ux_seller_violation_sequence` | `seller_violation (seller_id, sequence_no)` | 누적 횟수의 중복 부여 방지 |
 | `ux_session_performance_starts` | `performance_session (performance_id, starts_at)` | 회차 "없으면 생성, 있으면 재사용" |
+| `ix_view_dedup` | `performance_view (user_id, performance_id, viewed_at)` | PERF-VIEW-001 같은 회원·공연의 한 시간 창 중복 판정, PERF-VIEW-004 본인의 최근 본 공연 조회 |
+| `ix_view_ranking` | `performance_view (viewed_at, performance_id)` | PERF-VIEW-002 최근 24시간 조회 수 집계 |
+| `ux_wish_member` | `performance_wish (user_id, performance_id)` | PERF-WISH-001 회원별·공연별 찜 유일성. 찜 목록 조회도 이 인덱스를 탄다 |
 | `ux_linked_account_user_no` | `linked_account (user_id, account_no)` | 같은 계좌 중복 연결 방지 |
 | `ix_idempotency_created` | `idempotency_record (created_at)` | 보관 기간 경과분 정리 |
 | `ix_user_session_user` | `user_session (user_id, revoked_at)` | ACC-AUTH-006·ACC-AUTH-007 로그인·로그아웃 시 그 사용자의 유효 세션 조회 |
-| `ix_phone_verification_user` | `phone_verification (user_id, created_at)` | ACC-PHONE-002 최근 발급 코드 조회 |
+| `ix_phone_verification_user` | `phone_verification (user_id, created_at)` | ACC-PHONE-005 `CHANGE` 목적 인증 건의 회원별 조회 |
+| `ix_phone_verification_phone` | `phone_verification (phone_number, created_at)` | ACC-PHONE-002 번호 기준 발급 상한 계산(로그인 전이라 회원을 모른다) |
 | `ix_sync_run_started` | `performance_sync_run (started_at)` | PERF-BATCH-006 적재 이력 최신순 조회 |
 | `ix_chat_room_buyer` | `chat_room (buyer_id, updated_at)` | OFFER-CHAT-001 구매자 방 목록 |
 | `ix_point_transaction_user` | `point_transaction (user_id, created_at)` | ESCROW-PT-003·005의 포인트 내역 조회, `user.point_balance` 재계산 검증 |
@@ -1131,6 +1177,10 @@ CREATE UNIQUE INDEX ux_notification_delivery_dedup ON notification_delivery (use
 | `ix_chat_message_room` | `chat_message (room_id, created_at, id)` | OFFER-CHAT-005 방 메시지 페이지네이션과 안 읽은 수 계산 |
 | `ix_chat_message_image_message` | `chat_message_image (message_id)` | OFFER-CHAT-006 메시지의 이미지 조회 |
 | `ix_review_seller` | `review (seller_id, created_at, id)` | ACC-REV-005 공개 프로필의 판매자 리뷰 목록 |
+
+**공연 탐색(`PERF-BROWSE-001`·`PERF-BROWSE-002`)에는 새 인덱스를 두지 않는다.** 두 조회 모두 `performance → performance_session → listing` 순으로 타는데, 그 두 구간을 이미 있는 인덱스가 각각 덮는다. 공연 하나의 회차 id 집합은 `ux_session_performance_starts (performance_id, starts_at)`의 선두 컬럼으로 얻고, 그 회차들의 구매 가능 매물은 `ix_listing_match (session_id, status, deleted_at, quantity)`의 앞 세 컬럼이 그대로 `session_id = ? AND status = 'AVAILABLE' AND deleted_at IS NULL`에 대응한다. `listing`에 `performance_id`를 비정규화해 넣거나 공연 축 전용 인덱스를 만들 이유가 없다 — 매물이 공연을 직접 참조하지 않는다는 결정(§3.6 `session_id`)이 여기서도 유지된다.
+
+명시해 두는 성능 한계: 공연 목록의 `hasAvailableListings=true`와 집계 세 필드는 **공연 한 건마다 위 두 인덱스를 한 번씩 타는 형태**이며, 공연을 가로질러 한 번에 좁혀 주는 인덱스는 없다. 한 페이지가 최대 100건이라 6주 데모 규모에서는 충분하다. 카탈로그가 커져 이 집계가 병목이 되면 `performance`에 구매 가능 매물 수를 물리는 캐시 컬럼을 검토하되, 그때는 매물 상태가 바뀌는 모든 경로가 그 컬럼을 갱신해야 하므로 **`SRCH-FLT-006`의 술어와 갈라질 위험**을 함께 따진다. 지금 계산식으로 두는 이유가 그것이다.
 
 ### 4.4 외래키와 삭제 정책
 
@@ -1156,7 +1206,7 @@ DB 제약으로 표현하지 않고 애플리케이션에서 검증하는 규칙
 | `total_amount = unit_price × quantity + shipping_fee` (`order`는 `price` 기준) | 금액 스냅샷 |
 | `payment.total_amount >= 2` (자동구매 승인 금액) | 단가가 1,000원 단위이고 `quantity >= 1`이니 이 값은 자명하게 성립한다. 그래도 명시해두는 이유는 AP-PAY-002의 대사 축 때문이다 — 거기서 **"정확히 1원인 항목은 GETIT 승인이 아니다"라는 제외 규칙이 바로 이 하한에 기대고 있다.** 이 불변식이 깨지면 제공자 자체 월 청구(정확히 1원)와 GETIT 승인을 금액만으로 구분할 수 없게 된다 |
 | 에이전트 참조 결제수단은 `status = 'ACTIVE' AND billing_key IS NOT NULL AND revocation_requested_at IS NULL` | §3.5 선택 가능 불변식 |
-| 같은 `payment_method_id`에 `REQUESTED`/`UNKNOWN` 결제가 있으면 새 승인 호출을 지연 | AP-PAY-002 대사 축 직렬화 |
+| 같은 `payment_method_id`에 `REQUESTED`/`UNKNOWN` 결제가 있으면 **에이전트의** 새 승인 호출을 지연(사람이 기다리는 수동·제안가 승인은 미루지 않는다. 다만 그 열린 수동 결제는 이후 에이전트 승인을 미루게 한다 — §3.9 참조) | AP-PAY-002 대사 축 직렬화, AP-PAY-010 |
 | 같은 에이전트에 두 번째 결제 행 생성 거부 | `ux_payment_agent`의 애플리케이션 가드 |
 | `settlement.linked_account_id`는 생성 시점부터 항상 non-null(등록 시점 계좌 검사 `LIST-REG-007`이 보장. `refund`는 카드 취소라 해당 없음) | AP-ORDER-004·AP-ORDER-007 |
 | `refund.cause = 'APPROVAL_COMPENSATION'`일 때만 `order_id IS NULL` | AP-PAY-008 |
@@ -1328,7 +1378,7 @@ DB 제약으로 표현하지 않고 애플리케이션에서 검증하는 규칙
 | AP-PAY-003 ~ AP-PAY-007 | `payment.status`·`unknown_since`, `ix_payment_recovery`, §5.1·§5.2·§5.3 전이표. 폴링 일정(5·15·30·60·120초)은 더 이상 없다 — 판별 안 되면 즉시 `REVIEW_REQUIRED` |
 | AP-PAY-008 | `refund.order_id` NULL + `payment_id` non-null + `cause = APPROVAL_COMPENSATION`, `ux_refund_payment` |
 | AP-PAY-009 | `ux_payment_provider_idem`, `ux_payment_provider_order`, `ux_payment_agent`, `ux_order_payment`, `ux_order_listing`, `ux_order_agent`, `ux_idempotency_scope`, `idempotency_record` 전체 |
-| AP-PAY-010 | `payment.payment_method_id`(자동구매 여부 구분), `provider_payment_key`(둘 다 채워짐 — 토스페이먼츠는 결제 경로 무관하게 같은 취소 API를 쓴다), `` `order` ``로의 공통 합류 |
+| AP-PAY-010 | `payment.agent_id`(자동구매 여부 구분), `payment.payment_method_id`(등록 카드로 청구한 경로에서만 non-null — 사람이 사는 경로도 포함한다), `provider_payment_key`(셋 다 채워짐 — 토스페이먼츠는 결제 경로 무관하게 같은 취소 API를 쓴다), `` `order` ``로의 공통 합류 |
 | AP-PAY-011 | `refund.provider_idempotency_key`·`provider_cancel_key`(계좌 참조 없음), `payment.provider_payment_key`만으로 취소 대상을 식별 — §3.12·§4.2·§5.6이 "환불은 카드 결제 취소" 규칙을 이 컬럼 구성으로 구현 |
 | AP-REC-001 ~ AP-REC-003 | `payment.status`의 `REVIEW_REQUIRED` 해소 전이, `ix_payment_recovery`, `ix_agent_expiry`. 재시작 후 재개는 `payment.provider_idempotency_key` 재사용으로 이뤄지며 `financial_operation`을 거치지 않는다 |
 | AP-NOTIFY-001 ~ AP-NOTIFY-003 | `notification`(`body`의 비밀값 금지, 커밋 안 저장), API 노출 열의 `비노출` 표시 |

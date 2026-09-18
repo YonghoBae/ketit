@@ -1,17 +1,26 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { ApiError, type Listing, type PerformanceSummary } from '../../api'
+import { CameraIcon } from '../../AppShell/icons'
 import Button from '../common/Button'
+import { buttonClass } from '../common/buttonStyles'
 import TextField from '../common/TextField'
+import Modal from '../common/Modal'
 import { ErrorState, FieldErrors, LoadingState } from '../common/AsyncState'
+import SearchField from '../market/SearchField'
 import { won } from '../../data/mockData'
 import { draftFromListing, listingPayload, newListingDraft, payoutPreview, seoulInput, validateListing, type GradeResult, type ListingDraft } from './listingForm'
 import type { ListingWorkspace, SellerEligibility } from './listingWorkspace'
 import TicketOcr from './TicketOcr'
 import { applyOcrSuggestion } from './ocrSuggestions'
+import { ChoiceChips, DutchPreview, GradeTiles, Label, NumberCells, Question, SaleTypeTiles, ShowCard, StepBar, Stepper, chipClass, fieldClass } from './sellControls'
 
-const inputStyle = 'min-h-12 w-full min-w-0 rounded-md border border-line bg-surface px-3 text-base text-ink disabled:bg-soft'
 const deliveryOptions = [['PIN', '모바일 PIN'], ['ONSITE', '현장 전달'], ['SHIPPING', '배송 (3,000원)'], ['OTHER', '기타']] as const
+const seatTypeOptions = [['RESERVED', '지정석'], ['STANDING', '스탠딩']] as const
+const stepAmountOptions = ['1000', '2000', '5000', '10000']
+/** 한 매물의 매수 상한. 서버 계약은 1 이상만 정하지만, 좌석 번호 칸이 매수만큼 생기는 화면에서 무제한은 화면을 깨뜨린다. */
+const MAX_QUANTITY = 20
+const stepIntervalOptions = [['10', '10분'], ['30', '30분'], ['60', '1시간'], ['180', '3시간'], ['1440', '하루']] as const
 /** 서버 필드 오류를 화면 라벨로 옮긴다. 없으면 API 필드명이 그대로 사용자에게 보인다. */
 const fieldLabels: Record<string, string> = {
   performanceId: '공연', sessionStartsAt: '공연 회차 일시', quantity: '매수', seatType: '좌석 형태',
@@ -21,13 +30,28 @@ const fieldLabels: Record<string, string> = {
   'dutch.startPrice': '1매당 시작가', 'dutch.floorPrice': '1매당 최저가',
   'dutch.stepAmount': '하락폭', 'dutch.stepIntervalMin': '하락 간격',
 }
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return <section className="grid min-w-0 gap-4 rounded-lg border border-line bg-surface p-4 sm:p-6"><h2 className="text-base font-extrabold">{title}</h2>{children}</section>
+
+/**
+ * 단계형 위저드. 한 화면에 질문 하나 — 공연·회차 → 좌석 → 가격·전달 → 확인.
+ * 예전 여섯 섹션 한 페이지는 비활성 폼 다섯 개를 미리 펼쳐 놓아 글이 본문을 덮었다
+ * (2026-09-17 감사·사용자 결정: 후보 A). 검증·페이로드·OCR 적용 규칙은 `listingForm.ts`·
+ * `ocrSuggestions.ts` 그대로고, 이 파일은 순서와 컨트롤만 바꿨다.
+ */
+const STEPS = ['공연·회차', '좌석', '가격·전달', '확인'] as const
+/** 단계별로 보여줄 검증 키. `다음`은 자기 단계의 오류만 막는다. */
+const stepFields: Record<number, string[]> = {
+  0: ['performance', 'session'],
+  1: ['quantity', 'numbers', 'floor', 'rowNo', 'seatGrade', 'faceValue'],
+  2: ['delivery', 'price', 'startPrice', 'floorPrice', 'stepAmount', 'stepIntervalMin'],
+  3: ['description', 'form'],
 }
+
 export default function ListingEditor({ api, token, eligibility, original, onSaved, onReload }: {
   api: ListingWorkspace; token: string; eligibility: SellerEligibility; original?: Listing; onSaved: (id: number) => void; onReload: () => void
 }) {
-  const [draft, setDraft] = useState<ListingDraft>(() => original ? draftFromListing(original) : { ...newListingDraft })
+  const onlyDescription = !!original && original.status !== 'AVAILABLE'
+  const [step, setStep] = useState(onlyDescription ? 3 : original ? 1 : 0)
+  const [draft, setDraft] = useState<ListingDraft>(() => original ? draftFromListing(original) : { ...newListingDraft, delivery: ['PIN'] })
   const [negotiable, setNegotiable] = useState(original?.negotiable ?? false)
   const [performance, setPerformance] = useState<PerformanceSummary | null>(null)
   const [performanceId, setPerformanceId] = useState(original?.performanceId ?? 0)
@@ -40,28 +64,25 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
   const [sessions, setSessions] = useState<{ id: number; startsAt: string }[]>([])
   const [sessionCursor, setSessionCursor] = useState<string | null>(null)
   const [sessionLoading, setSessionLoading] = useState(false)
+  const [freeSession, setFreeSession] = useState(false)
   const [grades, setGrades] = useState<GradeResult | null>(null)
   const [metadataError, setMetadataError] = useState<unknown>(null)
   const [metadataLoading, setMetadataLoading] = useState(false)
   const [metadataRetry, setMetadataRetry] = useState(0)
+  const [ocrOpen, setOcrOpen] = useState(false)
+  const [ocrApplied, setOcrApplied] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [submitError, setSubmitError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
   const submitting = useRef(false)
   const searchRequest = useRef(0)
   const selectedPerformance = useRef(performanceId)
-  const onlyDescription = !!original && original.status !== 'AVAILABLE'
+  const formRef = useRef<HTMLFormElement>(null)
   const sellerBlocked = !original && (!eligibility.verifiedAccount || !eligibility.activeCard || eligibility.sellerStatus !== 'ACTIVE')
   const change = <K extends keyof ListingDraft>(key: K, value: ListingDraft[K]) => setDraft((current) => ({ ...current, [key]: value }))
-  const formRef = useRef<HTMLFormElement>(null)
 
-  /**
-   * 첫 오류로 화면을 옮긴다. 섹션이 여섯 개인 긴 폼에서 버튼은 맨 아래, 오류는 위쪽에
-   * 뜬다 — 데려가지 않으면 사용자에게는 "아무 반응이 없다"로 보인다. 오류 표시 자체는
-   * TextField가 role="alert"·aria-invalid로 이미 그린다.
-   */
+  /** 첫 오류로 화면을 옮긴다. 오류 표시 자체는 TextField가 role="alert"·aria-invalid로 그린다. */
   const focusFirstError = () => {
-    // setErrors 직후에는 아직 그려지지 않았다. 페인트 뒤에 찾는다.
     requestAnimationFrame(() => {
       const form = formRef.current
       if (!form) return
@@ -70,13 +91,6 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
       if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) target.focus({ preventScroll: true })
     })
   }
-  /** 버튼이 비활성인 이유. 화면에 적지 않으면 "등록이 안 되는 앱"으로 읽힌다. */
-  const blockedReason = sellerBlocked ? '판매 조건을 먼저 충족해주세요.'
-    : metadataLoading ? '공연 정보를 불러오는 중입니다.'
-    : metadataError ? '공연 정보를 불러오지 못했습니다. 위에서 다시 불러와주세요.'
-    : !grades ? '공연을 검색해 선택하면 등록할 수 있습니다.'
-    : submitError instanceof ApiError && submitError.status === 409 ? '매물 상태가 바뀌었습니다. 최신 상태를 다시 불러와주세요.'
-    : null
 
   useEffect(() => {
     selectedPerformance.current = performanceId
@@ -94,18 +108,30 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
     return () => { active = false; selectedPerformance.current = 0 }
   }, [api, performanceId, metadataRetry, original])
 
+  // 입력하면 바로 찾는다. 검색 버튼·결과 드롭다운·더 보기 버튼 세 개를 누르던 흐름을 없앤다.
+  useEffect(() => {
+    const term = query.trim()
+    if (!term || performanceId) return
+    const timer = setTimeout(() => void search(false, term), 300)
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, performanceId])
   useEffect(() => () => { searchRequest.current++ }, [])
-  const search = async (more = false) => {
+  const search = async (more: boolean, term = searchedQuery) => {
     const request = ++searchRequest.current
     setSearching(true); setSearchError(null)
     try {
-      const term = more ? searchedQuery : query.trim()
       const page = await api.performances({ q: term, limit: 20, ...(more && cursor ? { cursor } : {}) })
       if (request !== searchRequest.current) return
       setPerformances((current) => more ? [...current, ...page.items.filter((item) => !current.some((old) => old.id === item.id))] : page.items)
       setCursor(page.nextCursor); setSearchedQuery(term)
     } catch (error) { if (request === searchRequest.current) setSearchError(error) }
     finally { if (request === searchRequest.current) setSearching(false) }
+  }
+  const pickPerformance = (id: number) => {
+    setPerformance(null); setPerformanceId(id); setGrades(null); setMetadataError(null); setMetadataLoading(false); setSessions([]); setSessionCursor(null)
+    setFreeSession(false)
+    if (!id) { setPerformances([]); setSearchedQuery(''); setCursor(null); change('session', '') }
   }
   const moreSessions = async () => {
     if (!sessionCursor || sessionLoading) return
@@ -118,13 +144,31 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
     } catch (error) { if (selectedPerformance.current === id) setMetadataError(error) }
     finally { setSessionLoading(false) }
   }
+
+  const validate = () => {
+    if (!performance || !grades) return { performance: '공연을 먼저 선택해주세요.' }
+    return validateListing(draft, performance, grades, original)
+  }
+  const next = () => {
+    const all = validate()
+    const mine = Object.fromEntries(Object.entries(all).filter(([key]) => stepFields[step].includes(key)))
+    setErrors(mine); setSubmitError(null)
+    if (Object.keys(mine).length) { focusFirstError(); return }
+    setStep((current) => Math.min(current + 1, STEPS.length - 1))
+  }
+  const back = () => { setErrors({}); setStep((current) => Math.max(current - 1, original ? (onlyDescription ? 3 : 1) : 0)) }
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
+    if (step < STEPS.length - 1) { next(); return }
     if (submitting.current || sellerBlocked || metadataLoading) return
-    if (!performance || !grades) { setErrors({ performance: '공연과 좌석 정보를 먼저 불러와주세요.' }); focusFirstError(); return }
-    const validation = validateListing(draft, performance, grades, original)
+    const validation = validate()
     setErrors(validation); setSubmitError(null)
-    if (Object.keys(validation).length) { focusFirstError(); return }
+    if (Object.keys(validation).length) {
+      // 앞 단계 오류면 그 단계로 데려간다. 확인 화면에서 "안 된다"만 보이면 고칠 곳이 없다.
+      const firstStep = Number(Object.keys(stepFields).find((s) => stepFields[Number(s)].some((key) => key in validation)) ?? 3)
+      setStep(firstStep); focusFirstError(); return
+    }
+    if (!grades) return
     const payload = listingPayload(draft, performanceId, grades.faceValueInputRequired, negotiable, original)
     if (original && Object.keys(payload).length === 1) { setErrors({ form: '변경한 내용이 없습니다.' }); return }
     submitting.current = true; setBusy(true)
@@ -134,103 +178,170 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
     } catch (error) { setSubmitError(error) }
     finally { submitting.current = false; setBusy(false) }
   }
-  const text = (key: keyof ListingDraft, label: string, props: { type?: string; hint?: string; step?: number; min?: number; maxLength?: number } = {}) =>
+
+  const text = (key: keyof ListingDraft, label: string, props: { type?: string; hint?: string; step?: number; min?: number; max?: number; maxLength?: number; inputMode?: 'numeric'; disabled?: boolean } = {}) =>
     <TextField label={label} value={String(draft[key])} error={errors[key]} {...props} onChange={(event) => change(key, event.target.value as never)} />
   const faceValue = grades?.faceValueInputRequired ? Number(draft.faceValue) : grades?.grades.find((grade) => grade.name === draft.seatGrade)?.faceValue
+  const sessionLabel = draft.session ? draft.session.replace('T', ' ') : ''
+  const errorCount = Object.keys(errors).filter((key) => key !== 'form').length
+  const lockedDutch = original?.type === 'DUTCH'
+  const preview = payoutPreview(draft)
+  const row = (label: string, value: string, strong = false) =>
+    <div className={`flex items-center justify-between gap-3 ${strong ? 'text-base font-bold' : 'text-sm'}`}><span>{label}</span><b className="tabular-nums">{value}</b></div>
 
   return <form ref={formRef} onSubmit={submit} noValidate className="grid gap-5">
-    {!original && <TicketOcr api={api} token={token} disabled={busy || metadataLoading} onApply={(result) => {
-      setDraft((current) => applyOcrSuggestion(current, result)); setErrors({}); setSubmitError(null)
-      if (result.performanceId !== null) {
-        setPerformanceId(result.performanceId)
-        if (result.performanceId !== performanceId) setPerformance(null)
-      }
-    }} />}
-    {sellerBlocked && <div role="alert" className="rounded-md bg-orange-soft p-4 text-sm">
-      {!eligibility.verifiedAccount && <p>판매 등록 전에 정산 계좌 인증이 필요합니다. <Link to="/my/payments" className="underline">정산 계좌 연결</Link></p>}
-      {!eligibility.activeCard && <p>사용 가능한 결제 카드를 등록해주세요. <Link to="/my/payments" className="underline">결제수단 관리</Link></p>}
-      {eligibility.sellerStatus !== 'ACTIVE' && <p>판매가 제한된 계정입니다. 제재 상태를 확인해주세요.</p>}
-      <Button variant="secondary" onClick={onReload}>판매 조건 다시 확인</Button>
+    {sellerBlocked && <div role="alert" className="grid gap-3 rounded-md border border-orange bg-orange-soft p-4 text-sm text-ink">
+      <strong className="text-base font-extrabold">판매 등록 전에 준비할 것이 있어요</strong>
+      <ul className="grid list-disc gap-1.5 pl-5">
+        {!eligibility.verifiedAccount && <li><strong className="font-bold">정산 계좌 인증</strong> — 판매 대금을 받을 계좌를 연결해주세요.</li>}
+        {!eligibility.activeCard && <li><strong className="font-bold">결제수단 등록</strong> — 사용 가능한 결제 카드가 필요합니다.</li>}
+        {eligibility.sellerStatus !== 'ACTIVE' && <li><strong className="font-bold">판매가 제한된 계정</strong> — 제재 상태를 확인해주세요.</li>}
+      </ul>
+      <div className="flex flex-wrap gap-2">
+        {(!eligibility.verifiedAccount || !eligibility.activeCard) && <Link to="/my/payments" className={buttonClass()}>결제·정산 설정하러 가기</Link>}
+        <Button variant="secondary" onClick={onReload}>판매 조건 다시 확인</Button>
+      </div>
     </div>}
+    {!onlyDescription && <StepBar steps={[...STEPS]} current={step} />}
+
     <fieldset disabled={busy || sellerBlocked} className="grid min-w-0 gap-5">
-      <fieldset disabled={onlyDescription} className="grid min-w-0 gap-5">
-        <Section title="01 공연과 회차">
-          {original ? <p className="text-sm">{performance?.title ?? '공연 정보 확인 중'} · {seoulInput(original.sessionStartsAt).replace('T', ' ')} (한국 시간)<br />공연과 회차는 변경할 수 없습니다.</p> : <>
-            <div className="flex min-w-0 items-end gap-2"><div className="min-w-0 flex-1"><TextField label="공연 검색" value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void search() } }} /></div><Button aria-label="공연 찾기" busy={searching} onClick={() => void search()}>검색</Button></div>
-            {!!searchError && <ErrorState error={searchError} action={<Button onClick={() => void search()}>다시 검색</Button>} />}
-            <label className="grid gap-2 text-sm font-bold">공연<select className={inputStyle} value={performanceId} onChange={(event) => { setPerformance(null); setPerformanceId(Number(event.target.value)); setGrades(null); setMetadataError(null); setMetadataLoading(false); setSessions([]); setSessionCursor(null) }}>
-              <option value={0}>공연을 검색하고 선택해주세요</option>
-              {performance && !performances.some((show) => show.id === performance.id) && <option value={performance.id}>{performance.title}</option>}
-              {performances.map((show) => <option key={show.id} value={show.id}>{show.title} · {show.venueName}</option>)}
-            </select></label>
-            {!searching && searchedQuery && !performances.length && <p role="status" className="text-sm">검색 결과가 없습니다.</p>}
-            {cursor && <Button variant="secondary" busy={searching} onClick={() => void search(true)}>공연 더 보기</Button>}
-            {performance && <p className="text-xs text-ink-secondary">공연 기간 {performance.startsOn} ~ {performance.endsOn}</p>}
-            {sessions.length > 0 && <label className="grid gap-2 text-sm font-bold">등록된 회차<select className={inputStyle} value={sessions.some((item) => seoulInput(item.startsAt) === draft.session) ? draft.session : ''} onChange={(event) => change('session', event.target.value)}><option value="">직접 입력</option>{sessions.map((item) => <option key={item.id} value={seoulInput(item.startsAt)}>{seoulInput(item.startsAt).replace('T', ' ')}</option>)}</select></label>}
-            {sessionCursor && <Button variant="secondary" busy={sessionLoading} onClick={() => void moreSessions()}>회차 더 보기</Button>}
-            {text('session', '공연 회차 일시', { type: 'datetime-local', hint: '한국 시간 기준입니다. 티켓에 적힌 날짜와 시간을 입력해주세요.' })}
-          </>}
-          {metadataLoading && <LoadingState message="좌석과 회차를 확인하고 있어요." />}
-          {!!metadataError && <ErrorState error={metadataError} action={<Button onClick={() => setMetadataRetry((value) => value + 1)}>공연 정보 다시 불러오기</Button>} />}
-          {errors.performance && <p role="alert">{errors.performance}</p>}
-        </Section>
-        <Section title="02 좌석 정보">
-          <div className="grid grid-cols-2 gap-3">{text('quantity', '매수', { type: 'number', min: 1, step: 1 })}<label className="grid gap-2 text-sm font-bold">좌석 형태<select className={inputStyle} value={draft.seatType} onChange={(event) => { change('seatType', event.target.value as ListingDraft['seatType']); change('adjacent', false); change('numbers', '') }}><option value="RESERVED">지정석</option><option value="STANDING">스탠딩</option></select></label></div>
-          {grades && !grades.faceValueInputRequired ? <label className="grid gap-2 text-sm font-bold">좌석 등급<select className={inputStyle} value={draft.seatGrade} onChange={(event) => change('seatGrade', event.target.value)}><option value="">선택해주세요</option>{draft.seatGrade && !grades.grades.some((grade) => grade.name === draft.seatGrade) && <option value={draft.seatGrade}>{draft.seatGrade} (공연 등급을 다시 선택해주세요)</option>}{grades.grades.map((grade) => <option key={grade.name} value={grade.name}>{grade.name} · 정가 {won(grade.faceValue)}</option>)}</select>{errors.seatGrade && <span role="alert">{errors.seatGrade}</span>}</label> : text('seatGrade', '좌석 등급')}
-          {draft.seatType === 'RESERVED' && <div className="grid grid-cols-2 gap-3">{text('floor', '층', { type: 'number', step: 1 })}{text('rowNo', '열')}</div>}
-          {text('zone', '구역 (선택)')}
-          {text('numbers', draft.seatType === 'RESERVED' ? '좌석 번호' : '입장 번호', { hint: '매수만큼 쉼표로 구분해서 입력해주세요. 예: 5, 7' })}
-          {draft.seatType === 'RESERVED' && Number(draft.quantity) >= 2 && <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={draft.adjacent} onChange={(event) => change('adjacent', event.target.checked)} />실제로 붙어 있는 좌석임을 보증합니다</label>}
-          <p className="text-xs text-ink-secondary">매물에 등록한 티켓은 전부 함께 판매됩니다.</p>
-        </Section>
-        <Section title="03 전달 방법">
-          <div className="grid grid-cols-2 gap-2">{deliveryOptions.map(([method, label]) => <label key={method} className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={draft.delivery.includes(method)} onChange={() => change('delivery', draft.delivery.includes(method) ? draft.delivery.filter((item) => item !== method) : [...draft.delivery, method])} />{label}</label>)}</div>
-          {errors.delivery && <p role="alert" className="text-sm">{errors.delivery}</p>}
-          <p className="text-xs text-ink-secondary">배송을 선택한 주문에는 배송비 3,000원이 적용됩니다.</p>
-        </Section>
-        <Section title="04 판매 가격">
-          {grades?.faceValueInputRequired ? text('faceValue', '1매당 정가', { type: 'number', min: 1, step: 1 }) : <p className="rounded-md bg-soft p-3 text-sm">1매당 정가 <strong>{faceValue ? won(faceValue) : '좌석 등급을 선택해주세요'}</strong></p>}
-          <label className="grid gap-2 text-sm font-bold">판매 방식<select className={inputStyle} value={draft.type} disabled={original?.type === 'DUTCH'} onChange={(event) => change('type', event.target.value as ListingDraft['type'])}><option value="NORMAL">일반 판매</option><option value="DUTCH">더치옥션</option></select></label>
-          {draft.type === 'NORMAL' ? <>{text('price', '1매당 판매가', { type: 'number', min: 1000, step: 1000 })}<label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={negotiable} onChange={(event) => setNegotiable(event.target.checked)} />가격제안 허용</label></> : <>
-            <fieldset disabled={original?.type === 'DUTCH'} className="grid gap-3 sm:grid-cols-2">{text('startPrice', '1매당 시작가', { type: 'number', step: 1000, min: 1000 })}{text('floorPrice', '1매당 최저가', { type: 'number', step: 1000, min: 1000 })}{text('stepAmount', '하락폭 (원)', { type: 'number', step: 1, min: 1 })}{text('stepIntervalMin', '하락 간격 (분)', { type: 'number', step: 1, min: 1 })}</fieldset>
-            <p className="rounded-md bg-green-soft p-3 text-sm">{original?.type === 'DUTCH' ? '기존 더치 가격 조건과 판매 방식은 변경할 수 없습니다. 다른 조건으로 판매하려면 숨긴 뒤 새 매물을 등록해주세요.' : '저장 시 더치옥션이 시작됩니다. 이후 가격 조건 수정과 일반 판매로 전환은 불가능합니다.'}</p>
-          </>}
-          <p className="text-xs text-ink-secondary">판매가와 더치 시작가는 정가를 넘을 수 없습니다. 금액은 모두 1매 기준입니다.</p>
-        </Section>
-      </fieldset>
-      {!onlyDescription && <Section title="05 정산 예정액">
-        {(() => {
-          const preview = payoutPreview(draft)
-          const row = (label: string, value: string, strong = false) =>
-            <div className={`flex items-center justify-between gap-3 ${strong ? 'text-base font-bold' : 'text-sm'}`}><span>{label}</span><b className="tabular-nums">{value}</b></div>
-          return <div className="grid gap-2">
+      {step === 0 && <>
+        <Question>어떤 티켓을 파세요?</Question>
+        {ocrApplied && <p role="status" className="rounded-md bg-green-soft p-3 text-sm text-ink">사진에서 읽은 정보를 채웠어요. 공연을 확인하고, 매수와 판매가는 직접 정해주세요.</p>}
+        {performanceId ? (
+          performance ? <ShowCard show={performance} selected action={<button type="button" className="text-sm font-bold text-green-deep" onClick={() => pickPerformance(0)}>변경</button>} />
+            : metadataLoading ? <LoadingState message="공연 정보를 불러오는 중이에요." /> : null
+        ) : <>
+          <SearchField value={query} onChange={setQuery} placeholder="공연명, 아티스트" label="공연 검색" />
+          {!query.trim() && !performances.length && <p className="text-sm text-ink-secondary">공연명이나 아티스트를 입력하면 바로 찾아요. 티켓에 적힌 이름 그대로 넣어보세요.</p>}
+          {!!searchError && <ErrorState error={searchError} action={<Button onClick={() => void search(false, query.trim())}>다시 검색</Button>} />}
+          {searching && !performances.length && <LoadingState message="공연을 찾고 있어요." />}
+          {!searching && searchedQuery && !performances.length && <p role="status" className="text-sm text-ink-secondary">'{searchedQuery}' 검색 결과가 없어요. 공연명이나 아티스트로 다시 찾아보세요.</p>}
+          {performances.length > 0 && <ul className="grid gap-2" aria-label="공연 검색 결과">{performances.map((show) => <li key={show.id}><ShowCard show={show} onClick={() => pickPerformance(show.id)} /></li>)}</ul>}
+          {cursor && <Button variant="secondary" busy={searching} onClick={() => void search(true)}>공연 더 보기</Button>}
+        </>}
+        {/* 사진은 모드가 아니라 보조 행동이다 — 검색 아래 보조 버튼 하나, 누르면 바텀시트(후보 A, 2026-09-18 결정).
+            예전 검정 타일 두 개는 모드 선택처럼 보였고 누르면 사라져 무슨 일이 난 건지 알 수 없었다. */}
+        {!performanceId && !original && <button type="button" disabled={sellerBlocked} className={`${buttonClass('secondary')} w-full gap-2`} onClick={() => setOcrOpen(true)}><CameraIcon className="size-5" />티켓 사진으로 채우기</button>}
+        {!original && <Modal open={ocrOpen} onClose={() => setOcrOpen(false)} title="티켓 사진으로 채우기" placement="bottom">
+          <TicketOcr variant="sheet" api={api} token={token} disabled={busy || metadataLoading} onApply={(result) => {
+            setDraft((current) => applyOcrSuggestion(current, result)); setErrors({}); setSubmitError(null); setOcrOpen(false); setOcrApplied(true)
+            if (result.performanceId !== null) { if (result.performanceId !== performanceId) setPerformance(null); setPerformanceId(result.performanceId) }
+          }} />
+        </Modal>}
+        {errors.performance && <p role="alert" className="text-sm text-red-800">{errors.performance}</p>}
+        {!!metadataError && <ErrorState error={metadataError} action={<Button onClick={() => setMetadataRetry((value) => value + 1)}>공연 정보 다시 불러오기</Button>} />}
+        {performance && <div className="grid gap-2">
+          <Label>회차</Label>
+          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="회차">
+            {sessions.map((item) => { const value = seoulInput(item.startsAt); return <button key={item.id} type="button" role="radio" aria-checked={draft.session === value} className={chipClass(draft.session === value)} onClick={() => { change('session', value); setFreeSession(false) }}>{value.replace('T', ' ')}</button> })}
+            {sessionCursor && <button type="button" className={chipClass(false)} disabled={sessionLoading} onClick={() => void moreSessions()}>{sessionLoading ? '불러오는 중…' : '회차 더 보기'}</button>}
+            {!freeSession && <button type="button" className="inline-flex min-h-11 items-center px-2 text-sm font-bold text-green-deep" onClick={() => setFreeSession(true)}>{sessions.length ? '목록에 없어요' : '회차 직접 입력'}</button>}
+          </div>
+          {/* 자유 입력은 세 경우만: 사용자가 '목록에 없어요'를 눌렀거나, 회차 목록이 비었거나, 사진에서 읽은 회차가 목록에 없을 때.
+              사진 회차가 칩과 같으면 칩만 켜져 있어야 한다 — 둘 다 보이면 어느 쪽이 진짜인지 헷갈린다. */}
+          {(freeSession || (!sessions.length && !sessionLoading) || (draft.session && !sessionLoading && !sessions.some((item) => seoulInput(item.startsAt) === draft.session))) && text('session', '공연 회차 일시', { type: 'datetime-local', hint: '한국 시간 기준. 티켓에 적힌 날짜와 시간을 입력해주세요.' })}
+          {!freeSession && errors.session && <p role="alert" className="text-sm text-red-800">{errors.session}</p>}
+        </div>}
+      </>}
+
+      {step === 1 && <>
+        <Question sub={original ? `${performance?.title ?? '공연 정보 확인 중'} · ${seoulInput(original.sessionStartsAt).replace('T', ' ')} · 공연과 회차는 변경할 수 없어요` : `${performance?.title} · ${sessionLabel}`}>좌석은 어디예요?</Question>
+        {metadataLoading && <LoadingState message="좌석 등급을 확인하고 있어요." />}
+        {!!metadataError && <ErrorState error={metadataError} action={<Button onClick={() => setMetadataRetry((value) => value + 1)}>공연 정보 다시 불러오기</Button>} />}
+        {grades && (grades.faceValueInputRequired
+          ? <div className="grid grid-cols-2 gap-3">{text('seatGrade', '좌석 등급', { maxLength: 30 })}{text('faceValue', '1매당 정가', { type: 'number', min: 1, step: 1, max: 100000000 })}</div>
+          : <div className="grid gap-2"><Label hint="정가">좌석 등급</Label><GradeTiles grades={grades.grades} value={draft.seatGrade} onPick={(name) => change('seatGrade', name)} />{errors.seatGrade && <p role="alert" className="text-sm text-red-800">{errors.seatGrade}</p>}</div>)}
+        <div className="grid gap-2"><Label>좌석 형태</Label><ChoiceChips options={seatTypeOptions} value={draft.seatType} onToggle={(value) => { change('seatType', value); change('adjacent', false); change('numbers', '') }} /></div>
+        <div className="flex items-center justify-between gap-3"><Label>매수</Label><Stepper label="매수" value={draft.quantity} max={MAX_QUANTITY} onChange={(value) => change('quantity', value)} /></div>
+        {errors.quantity && <p role="alert" className="text-sm text-red-800">{errors.quantity}</p>}
+        {Number(draft.quantity) > MAX_QUANTITY && <p role="alert" className="text-sm text-red-800">한 매물에는 {MAX_QUANTITY}매까지 등록할 수 있어요. 더 많으면 나눠서 등록해주세요.</p>}
+        {draft.seatType === 'RESERVED' && <div className="grid grid-cols-2 gap-3">{text('floor', '층', { type: 'number', step: 1, min: -10, max: 99 })}{text('rowNo', '열', { maxLength: 20 })}</div>}
+        <div className="grid gap-2">
+          <Label hint={`${Number(draft.quantity) || 1}매`}>{draft.seatType === 'RESERVED' ? '좌석 번호' : '입장 번호'}</Label>
+          <NumberCells label={draft.seatType === 'RESERVED' ? '좌석 번호' : '입장 번호'} value={draft.numbers} count={Number(draft.quantity) || 1} onChange={(value) => change('numbers', value)} />
+          {errors.numbers && <p role="alert" className="text-sm text-red-800">{errors.numbers}</p>}
+        </div>
+        {text('zone', '구역 (선택)', { maxLength: 30 })}
+        {draft.seatType === 'RESERVED' && Number(draft.quantity) >= 2 && <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="checkbox checkbox-sm" checked={draft.adjacent} onChange={(event) => change('adjacent', event.target.checked)} />나란히 붙은 좌석이에요 (연석 보증)</label>}
+        <p className="text-xs text-ink-secondary">등록한 티켓은 전부 함께 판매돼요.</p>
+      </>}
+
+      {step === 2 && <>
+        <Question sub={faceValue ? `정가 ${won(faceValue)} · 1매 기준` : undefined}>얼마에, 어떻게 파세요?</Question>
+        <SaleTypeTiles value={draft.type} disabled={lockedDutch} onPick={(value) => change('type', value)} />
+        {draft.type === 'NORMAL' ? <>
+          <div className="grid gap-1">
+            {text('price', '1매당 판매가', { type: 'number', min: 1000, step: 1000, inputMode: 'numeric' })}
+            {faceValue && Number(draft.price) > 0 && <p className="text-xs text-ink-secondary tabular-nums">{Number(draft.price) > faceValue ? <span className="text-red-800">정가를 넘을 수 없어요</span> : <>정가보다 <span className="font-bold text-green-deep">{Math.round((1 - Number(draft.price) / faceValue) * 100)}% 낮음</span></>}</p>}
+          </div>
+          <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="checkbox checkbox-sm" checked={negotiable} onChange={(event) => setNegotiable(event.target.checked)} />가격제안 허용</label>
+        </> : <>
+          <fieldset disabled={lockedDutch} className="grid gap-3">
+            <div className="grid grid-cols-2 gap-3">{text('startPrice', '1매당 시작가', { type: 'number', step: 1000, min: 1000, inputMode: 'numeric' })}{text('floorPrice', '1매당 최저가', { type: 'number', step: 1000, min: 1000, inputMode: 'numeric' })}</div>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="grid gap-2 text-sm font-bold text-ink">얼마씩<select className={fieldClass} value={draft.stepAmount} onChange={(event) => change('stepAmount', event.target.value)}>{[...new Set([...stepAmountOptions, draft.stepAmount])].filter(Boolean).map((value) => <option key={value} value={value}>{Number.isFinite(Number(value)) ? won(Number(value)) : value}</option>)}</select></label>
+              <label className="grid gap-2 text-sm font-bold text-ink">얼마마다<select className={fieldClass} value={draft.stepIntervalMin} onChange={(event) => change('stepIntervalMin', event.target.value)}>{stepIntervalOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}{!stepIntervalOptions.some(([value]) => value === draft.stepIntervalMin) && <option value={draft.stepIntervalMin}>{draft.stepIntervalMin}분</option>}</select></label>
+            </div>
+            {(errors.stepAmount || errors.stepIntervalMin) && <p role="alert" className="text-sm text-red-800">{errors.stepAmount ?? errors.stepIntervalMin}</p>}
+          </fieldset>
+          <DutchPreview startPrice={draft.startPrice} floorPrice={draft.floorPrice} stepAmount={draft.stepAmount} stepIntervalMin={draft.stepIntervalMin} />
+          <p className="text-xs text-ink-secondary">{lockedDutch ? '진행 중인 자동인하의 가격 조건과 판매 방식은 바꿀 수 없어요. 다른 조건으로 팔려면 숨긴 뒤 새로 등록해주세요.' : '등록하면 바로 내려가기 시작해요. 이후 가격 조건 수정과 일반 판매 전환은 안 돼요.'}</p>
+        </>}
+        <div className="grid gap-2">
+          <Label hint="여러 개 가능">전달 방법</Label>
+          <ChoiceChips multiple options={deliveryOptions} value={draft.delivery} onToggle={(method) => change('delivery', draft.delivery.includes(method) ? draft.delivery.filter((item) => item !== method) : [...draft.delivery, method])} />
+          {errors.delivery && <p role="alert" className="text-sm text-red-800">{errors.delivery}</p>}
+          {draft.delivery.includes('SHIPPING') && <p className="text-xs text-ink-secondary">배송으로 거래되면 구매자가 배송비 3,000원을 더 내요.</p>}
+        </div>
+      </>}
+
+      {step === 3 && <>
+        <Question>{onlyDescription ? '설명만 바꿀 수 있어요' : original ? '이대로 저장할까요?' : '이대로 등록할까요?'}</Question>
+        {!onlyDescription && <>
+          <div className="flex items-center gap-3 rounded-md bg-surface p-3">
+            {performance?.posterUrl ? <img src={performance.posterUrl} alt="" className="h-20 w-14 shrink-0 rounded-sm bg-soft object-cover" /> : <span className="h-20 w-14 shrink-0 rounded-sm bg-soft" aria-hidden="true" />}
+            <div className="min-w-0 text-sm text-ink-secondary">
+              <p className="truncate text-base font-bold text-ink">{performance?.title}</p>
+              <p className="tabular-nums">{sessionLabel}</p>
+              <p>{draft.seatGrade}{draft.seatType === 'RESERVED' ? ` ${draft.floor}층 ${draft.rowNo}열 ${draft.numbers}번` : ` 입장 ${draft.numbers}번`} · {draft.quantity}매</p>
+              <p className="mt-1 text-xs font-semibold text-green-deep">{draft.type === 'NORMAL' ? '일반 판매' : '자동인하'}</p>
+              <p className="text-lg font-bold text-ink tabular-nums">{draft.type === 'NORMAL' ? won(Number(draft.price) || 0) : `${won(Number(draft.startPrice) || 0)} → ${won(Number(draft.floorPrice) || 0)}`}</p>
+            </div>
+          </div>
+          <div className="grid gap-2 rounded-md bg-soft p-3">
             {row(`티켓 금액 (${preview.quantity || 0}매)`, preview.productAmount ? won(preview.productAmount) : '판매가를 입력해주세요')}
             {row('배송비', won(preview.shippingFee))}
             {row('플랫폼 중개 수수료', '0원')}
             <div className="border-t border-line pt-2">{row('판매자 정산 예정액', preview.payout ? won(preview.payout) : '-', true)}</div>
-            {!preview.shippingCertain && draft.delivery.includes('SHIPPING') &&
-              <p className="text-xs text-ink-secondary">배송 외의 방법도 허용했으므로 실제 거래방식은 주문 시점에 정해집니다. 배송으로 정해지면 3,000원이 더해집니다.</p>}
-            {draft.type === 'DUTCH' && <p className="text-xs text-ink-secondary">더치옥션은 시작가 기준 금액입니다. 가격이 내려간 뒤 팔리면 정산액도 그만큼 줄어듭니다.</p>}
+            {!preview.shippingCertain && draft.delivery.includes('SHIPPING') && <p className="text-xs text-ink-secondary">배송 외의 방법도 허용했으므로 실제 거래방식은 주문 시점에 정해집니다. 배송으로 정해지면 3,000원이 더해집니다.</p>}
+            {draft.type === 'DUTCH' && <p className="text-xs text-ink-secondary">시작가 기준이에요. 내려간 뒤 팔리면 그만큼 줄어요.</p>}
             <p className="text-xs text-ink-secondary">구매확정 후 정산 계좌로 전액 입금됩니다. 중개 수수료는 없습니다.</p>
           </div>
-        })()}
-      </Section>}
-      <Section title="06 판매자 설명">
-        {onlyDescription && <p className="rounded-md bg-soft p-3 text-sm">현재 상태에서는 설명만 수정할 수 있습니다.</p>}
-        <label className="grid gap-2 text-sm font-bold">설명 (선택)<textarea className={`${inputStyle} min-h-28 py-3`} maxLength={1000} value={draft.description} onChange={(event) => change('description', event.target.value)} /></label>
-        {errors.description && <p role="alert">{errors.description}</p>}
-      </Section>
+        </>}
+        <div className="grid gap-1">
+          <label className="grid gap-2 text-sm font-bold text-ink">설명 (선택)<textarea className={`${fieldClass} min-h-24 max-h-64 py-3`} maxLength={1000} placeholder="시야, 수령 방법 등 구매자가 알면 좋은 것" value={draft.description} onChange={(event) => change('description', event.target.value)} /></label>
+          <p className="text-right text-xs text-ink-secondary tabular-nums" aria-live="polite">{[...draft.description].length} / 1000</p>
+        </div>
+        {errors.description && <p role="alert" className="text-sm text-red-800">{errors.description}</p>}
+      </>}
     </fieldset>
+
     {errors.form && <p role="alert">{errors.form}</p>}
-    {/* 요약은 role="status"다. 필드 오류가 이미 role="alert"이므로 alert을 하나 더 두면
-        스크린리더가 같은 사건을 두 번 읽는다. 요약은 보조 안내다. */}
-    {Object.keys(errors).filter((key) => key !== 'form').length > 0 &&
-      <p role="status" className="text-sm text-red-800">입력 {Object.keys(errors).filter((key) => key !== 'form').length}곳을 확인해주세요.</p>}
+    {/* 요약은 role="status"다. 필드 오류가 이미 role="alert"이므로 alert을 하나 더 두면 스크린리더가 같은 사건을 두 번 읽는다. */}
+    {errorCount > 0 && <p role="status" className="text-sm text-red-800">입력 {errorCount}곳을 확인해주세요.</p>}
     {!!submitError && <><ErrorState error={submitError} action={submitError instanceof ApiError && submitError.status === 409 ? <Button onClick={onReload}>최신 상태 다시 불러오기 (입력 초기화)</Button> : undefined} /><FieldErrors error={submitError} labels={fieldLabels} />
       {submitError instanceof ApiError && submitError.code === 'PAYMENT_METHOD_NOT_REGISTERED' && <Link to="/my/payments" className="underline">결제수단 관리</Link>}
       {submitError instanceof ApiError && submitError.code === 'LINKED_ACCOUNT_NOT_VERIFIED' && <p>정산 계좌 인증을 완료한 후 판매 조건을 다시 확인해주세요. <Link to="/my/payments" className="underline">정산 계좌 연결</Link></p>}
     </>}
-    <Button type="submit" busy={busy} disabled={sellerBlocked || metadataLoading || !!metadataError || !grades || (submitError instanceof ApiError && submitError.status === 409)}>{busy ? '저장 중…' : original ? '변경 내용 저장' : '매물 등록하기'}</Button>
-    {blockedReason && <p className="text-sm text-ink-secondary">{blockedReason}</p>}
+
+    <div className="sticky bottom-0 -mx-4 grid grid-cols-[auto_1fr] gap-2 border-t border-line bg-surface p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:static md:mx-0 md:border-0 md:bg-transparent md:p-0">
+      {step > (original ? (onlyDescription ? 3 : 1) : 0) ? <Button variant="secondary" className="px-5" onClick={back}>이전</Button> : <span />}
+      {step < STEPS.length - 1
+        ? <Button type="submit" disabled={sellerBlocked || (step === 0 && (!performance || !grades || metadataLoading))}>다음</Button>
+        : <Button type="submit" variant="accent" busy={busy} disabled={sellerBlocked || metadataLoading || !!metadataError || !grades || (submitError instanceof ApiError && submitError.status === 409)}>{busy ? '저장 중…' : original ? '변경 내용 저장' : '매물 등록하기'}</Button>}
+    </div>
+    {step === 0 && !performance && !sellerBlocked && <p className="text-sm text-ink-secondary">공연을 검색해 선택하면 다음으로 갈 수 있어요.</p>}
+    {sellerBlocked && <p className="text-sm text-ink-secondary">판매 조건을 먼저 충족해주세요.</p>}
   </form>
 }

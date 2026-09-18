@@ -8,6 +8,7 @@ import MobileBottomNav from './MobileBottomNav'
 import MobileHeader from './MobileHeader'
 import Footer from './Footer'
 import { BellIcon, MessageIcon } from './icons'
+import { USE_MOCK_API } from '../config/runtime'
 
 export type Chrome = {
   /** 있으면 모바일 상단이 글로벌 헤더 대신 백바가 된다. */
@@ -15,9 +16,20 @@ export type Chrome = {
   bottomNav: boolean
   /** 모바일에서 `main`이 비워둘 하단 여백 (고정 하단 요소 높이만큼). */
   padBottom: string
+  /**
+   * 마케팅 푸터를 숨긴다. 대화 화면처럼 본문이 계속 이어지는 곳에서는 대화 중간에
+   * 브랜드 문구가 끼어들어 흐름이 끊긴다.
+   */
+  hideFooter?: boolean
+  /**
+   * 데스크톱 본문 폭. 기본은 읽기·폼 한 단(`max-w-3xl`, 768px)이고, 목록·2단 화면만
+   * `wide`로 1200px을 쓴다. 페이지가 자기 `max-w-*`를 따로 두지 않는다 — 폭이 화면마다
+   * 640~896으로 갈라져 푸터·제목 정렬선이 어긋났던 원인이다.
+   */
+  wide?: boolean
 }
 
-const defaultChrome: Chrome = { bottomNav: true, padBottom: 'pb-24' }
+const defaultChrome: Chrome = { bottomNav: true, padBottom: 'pb-24', wide: true }
 
 /**
  * 라우트 → 크롬 매핑. 화면별 규칙은 여기 한 곳에만 둔다.
@@ -38,32 +50,33 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
   { path: '/notifications', chrome: { backBar: { title: '알림' }, bottomNav: false, padBottom: 'pb-8' } },
   { path: '/tickets/:ticketId/offers', chrome: { backBar: { title: '가격제안' }, bottomNav: false, padBottom: 'pb-8' } },
   { path: '/my/offers', chrome: { backBar: { title: '내 가격제안' }, bottomNav: true, padBottom: 'pb-24' } },
-  { path: '/lastcall', chrome: { bottomNav: true, padBottom: 'pb-8' } },
+  { path: '/lastcall', chrome: { wide: true, bottomNav: true, padBottom: 'pb-8' } },
   {
     path: '/tickets/:ticketId',
     // 하단 탭 대신 화면 자체의 고정 액션바가 자리를 쓴다.
-    chrome: { backBar: { title: '티켓 상세' }, bottomNav: false, padBottom: 'pb-28' },
+    chrome: { backBar: { title: '티켓 상세' }, wide: true, bottomNav: false, padBottom: 'pb-28' },
   },
   {
     path: '/performances/:performanceId',
-    chrome: { backBar: { title: '공연 상세' }, bottomNav: false, padBottom: 'pb-8' },
+    chrome: { backBar: { title: '공연 상세' }, wide: true, bottomNav: false, padBottom: 'pb-8' },
   },
   {
-    // 원본 agent-home (4100)은 글로벌 헤더가 아니라 `예약 구매` 타이틀 바다.
+    // 원본 agent-home (4100)은 글로벌 헤더가 아니라 `자동구매` 타이틀 바다.
     path: '/agents',
     chrome: {
       backBar: {
-        title: '예약 구매',
+        title: '자동구매',
         back: false,
         action: { icon: <BellIcon />, label: '알림', to: '/notifications' },
       },
+      wide: true,
       bottomNav: true,
       padBottom: 'pb-24',
     },
   },
   {
     path: '/agents/new',
-    chrome: { backBar: { title: '예약구매 조건 설정' }, bottomNav: false, padBottom: 'pb-8' },
+    chrome: { backBar: { title: '자동구매 조건 설정' }, bottomNav: false, padBottom: 'pb-8' },
   },
   {
     // 원본 payment (3944): 백바 `안전결제`, 고정 결제 버튼이 하단을 쓴다.
@@ -73,12 +86,17 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
   {
     // 원본 search (4016): 백바 + 하단 탭.
     path: '/search',
-    chrome: { backBar: { title: '검색 · AI 필터' }, bottomNav: true, padBottom: 'pb-24' },
+    chrome: { backBar: { title: '티켓 검색' }, wide: true, bottomNav: true, padBottom: 'pb-24' },
+  },
+  {
+    // 검색과 별개 화면이다. 검색은 조건을 직접 고르고, 챗봇은 문장으로 묻는다.
+    path: '/search/chat',
+    chrome: { backBar: { title: '티켓 챗봇' }, bottomNav: true, padBottom: 'pb-36', hideFooter: true },
   },
   {
     // 원본 agent-chat-new (4308)
     path: '/agents/new/chat',
-    chrome: { backBar: { title: '예약구매 조건 대화 설정' }, bottomNav: false, padBottom: 'pb-28' },
+    chrome: { backBar: { title: '자동구매 조건 대화 설정' }, bottomNav: false, padBottom: 'pb-28' },
   },
   {
     // 원본 agent-chat (4280)
@@ -88,7 +106,7 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
   {
     // 원본 agent-match (4554)
     path: '/agents/:agentId/match',
-    chrome: { backBar: { title: '예약구매 매칭 완료' }, bottomNav: false, padBottom: 'pb-8' },
+    chrome: { backBar: { title: '자동구매 매칭 완료' }, wide: true, bottomNav: false, padBottom: 'pb-8' },
   },
   {
     // 원본 chat-list (4165): 백바가 아니라 `채팅` 타이틀 바 + 하단 탭.
@@ -115,6 +133,7 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
         title: '거래 진행',
         action: { icon: <MessageIcon />, label: '판매자와 채팅', to: '/chat' },
       },
+      wide: true,
       bottomNav: true,
       padBottom: 'pb-24',
     },
@@ -137,7 +156,17 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
       padBottom: 'pb-8',
     },
   },
-  { path: '/sell/:listingId/edit', chrome: { backBar: { title: '매물 수정' }, bottomNav: false, padBottom: 'pb-8' } },
+  {
+    path: '/sell/:listingId/edit',
+    chrome: {
+      backBar: {
+        title: '매물 수정',
+        action: { text: '내 매물 관리', label: '내 매물 관리', to: '/my/listings' },
+      },
+      bottomNav: false,
+      padBottom: 'pb-8',
+    },
+  },
   { path: '/my/listings', chrome: { backBar: { title: '내 매물 관리' }, bottomNav: true, padBottom: 'pb-24' } },
   // `/reverse/:id`가 `/reverse/new`도 삼키므로 정적 경로가 먼저 와야 한다.
   {
@@ -148,12 +177,12 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
   {
     // 원본 reverse-detail (4864). 우측 공유 버튼은 원본에서 동작이 없어 옮기지 않았다.
     path: '/reverse/listings/:id',
-    chrome: { backBar: { title: '역경매 티켓' }, bottomNav: false, padBottom: 'pb-8' },
+    chrome: { backBar: { title: '자동인하 티켓' }, bottomNav: false, padBottom: 'pb-8' },
   },
   {
     // 원본 reverse-agent (5025)
     path: '/reverse/:id',
-    chrome: { backBar: { title: '역경매 목표가 예약' }, bottomNav: false, padBottom: 'pb-8' },
+    chrome: { backBar: { title: '자동구매' }, bottomNav: false, padBottom: 'pb-8' },
   },
   {
     // 원본 seller-auction (5195): `MY` 타이틀 바 + 하단 탭.
@@ -234,6 +263,7 @@ function chromeFor(pathname: string): Chrome {
 export default function AppShell() {
   const { pathname } = useLocation()
   const chrome = chromeFor(pathname)
+  const width = chrome.wide ? 'max-w-[1200px]' : 'max-w-3xl'
   const previousPath = useRef(pathname)
   // 페이지가 단계에 따라 제목을 덮어쓸 수 있다 (`useBackBarTitle`).
   const [override, setOverride] = useState<string | null>(null)
@@ -247,7 +277,9 @@ export default function AppShell() {
   }, [pathname])
 
   return (
-    <div className="min-h-dvh bg-page">
+    // 세로 flex로 두고 main을 늘린다. 이게 없으면 내용이 짧은 화면에서 푸터가 본문 바로
+    // 아래에 붙어 화면 중간에 뜬다(찜 목록에서 눈에 띄었지만 모든 짧은 화면의 문제였다).
+    <div className="flex min-h-dvh flex-col bg-page">
       <a href="#main-content" className="fixed left-4 top-4 z-50 -translate-y-24 rounded-md bg-ink px-4 py-3 text-white focus:translate-y-0" onClick={() => document.getElementById('main-content')?.focus()}>본문으로 이동</a>
       <DesktopHeader />
       {chrome.backBar ? (
@@ -255,6 +287,7 @@ export default function AppShell() {
           title={override ?? chrome.backBar.title}
           action={chrome.backBar.action}
           back={chrome.backBar.back}
+          width={width}
         />
       ) : (
         <MobileHeader />
@@ -262,13 +295,15 @@ export default function AppShell() {
       <main
         id="main-content"
         tabIndex={-1}
-        className={`mx-auto max-w-[1200px] px-4 pt-4 mb-[env(safe-area-inset-bottom)] md:mb-0 md:px-6 md:pb-12 md:pt-8 ${chrome.padBottom}`}
+        className={`mx-auto w-full ${width} flex-1 px-4 pt-4 mb-[env(safe-area-inset-bottom)] md:mb-0 md:px-6 md:pb-12 ${chrome.backBar ? 'md:pt-5' : 'md:pt-8'} ${chrome.padBottom}`}
       >
+        {/* 목업 안내는 여기 한 줄만. 화면마다 3줄 배너를 본문 위에 두면 안내가 본문보다 먼저·크게 읽힌다. */}
+        {USE_MOCK_API && <p className="mb-3 text-xs text-ink-secondary">미리보기 · 예시 데이터로 동작하며 저장되지 않습니다</p>}
         <BackBarTitleContext.Provider value={setOverride}>
           <Outlet />
         </BackBarTitleContext.Provider>
       </main>
-      <div className={chrome.bottomNav ? 'pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0' : 'pb-28 md:pb-0'}><Footer /></div>
+      {!chrome.hideFooter && <div className={chrome.bottomNav ? 'pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0' : 'pb-28 md:pb-0'}><Footer width={width} /></div>}
       {chrome.bottomNav && <MobileBottomNav />}
     </div>
   )

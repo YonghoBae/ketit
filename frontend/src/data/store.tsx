@@ -29,7 +29,7 @@ import {
   type TicketRef,
 } from './mockData'
 
-/** 더치옥션 매물을 함께 만들 때의 가격 조건. 없으면 일반 매물이다. */
+/** 자동인하 매물을 함께 만들 때의 가격 조건. 없으면 일반 매물이다. */
 export type SellerListingDraft = Omit<SellerListing, 'id' | 'status' | 'reverseListingId'> & {
   reverse?: Omit<ReverseListing, 'id' | 'ticketId' | 'status'>
 }
@@ -54,7 +54,7 @@ type Store = {
   getTicket(id: string): Ticket | undefined
   getOrder(id: string): Order | undefined
   addAgent(draft: AgentDraft): Agent
-  /** ACTIVE 예약구매만 멈춘다. 다른 상태는 그대로 둔다. */
+  /** ACTIVE 자동구매만 멈춘다. 다른 상태는 그대로 둔다. */
   pauseAgent(agentId: string): void
   createOrder(ticketId: string): Order
   confirmOrder(orderId: string): void
@@ -143,7 +143,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           amount: ticket.price,
           deliveryFee: ticket.deliveryFee,
           paidAtLabel: '방금',
-          // 체크아웃에서만 불린다. 예약구매 자동결제 경로는 아직 없다.
+          // 체크아웃에서만 불린다. 자동구매 자동결제 경로는 아직 없다.
           origin: 'CHECKOUT',
         }
         setOrders((prev) => [...prev, order])

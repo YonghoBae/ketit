@@ -6,7 +6,7 @@ import Button from '../features/common/Button'
 import { LoadingState } from '../features/common/AsyncState'
 import { cardClass } from '../features/my/ui'
 import SellerReviews from '../features/reviews/SellerReviews'
-import { ReviewError, ReviewPreviewNotice } from '../features/reviews/ReviewFeedback'
+import { ReviewError } from '../features/reviews/ReviewFeedback'
 import { hasKnownReview, rememberReview, reviewWorkspace } from '../features/reviews/workspace'
 import { useReviewResource, useReviewToken } from '../features/reviews/useReviewResource'
 
@@ -66,5 +66,5 @@ export default function ReviewWritePage() {
     return order
   }, [orderId, token])
   const { data, loading, error, reload } = useReviewResource(`${token}:${orderId}`, request)
-  return <div className="mx-auto grid w-full max-w-2xl gap-4 px-4 py-6"><h1 className="text-2xl font-extrabold">거래 리뷰 작성</h1><ReviewPreviewNotice />{loading && <LoadingState />}{!!error && <ReviewError error={error} retry={() => void reload()} />}{data && token && <ReviewForm key={`${token}:${data.id}`} order={data} token={token} reload={() => void reload()} />}</div>
+  return <div className="grid w-full gap-4"><h1 className="sr-only">거래 리뷰 작성</h1>{loading && <LoadingState />}{!!error && <ReviewError error={error} retry={() => void reload()} />}{data && token && <ReviewForm key={`${token}:${data.id}`} order={data} token={token} reload={() => void reload()} />}</div>
 }

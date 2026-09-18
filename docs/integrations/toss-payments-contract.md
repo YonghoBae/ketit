@@ -14,21 +14,64 @@ SSAFY 교육용 금융망은 응답 유실 시 **결과를 알 수 없는 상태
 | # | API | 엔드포인트 | GETIT 용도 |
 |---|---|---|---|
 | 1 | 빌링키 발급 | `POST /v1/billing/authorizations/card` | 자동결제 카드 등록(SSAFY의 2단계 등록을 대체하는 단일 호출) |
-| 2 | 빌링 승인(자동청구) | `POST /v1/billing/{billingKey}` | 자동구매 카드 승인(임의 금액) |
-| 3 | 결제 승인(confirm) | `POST /v1/payments/confirm` | 수동구매·가격제안 결제 확정(프론트 위젯이 발급한 `paymentKey` 확정) |
+| 2 | 빌링 승인(자동청구) | `POST /v1/billing/{billingKey}` | 자동구매 카드 승인(임의 금액). **수동구매·가격제안 결제가 등록해 둔 결제수단을 지목한 경우에도 이 API를 쓴다**(AP-PAY-010) |
+| 3 | 결제 승인(confirm) | `POST /v1/payments/confirm` | 수동구매·가격제안 결제 중 **위젯 경로**의 확정(프론트 위젯이 발급한 `paymentKey` 확정) |
 | 4 | 결제 취소 | `POST /v1/payments/{paymentKey}/cancel` | **환불**(구매자 카드로 직접 취소) — 자동구매·수동구매·제안가 결제 모두 같은 API 하나로 통일 |
 | 5 | 결제 단건 조회 | `GET /v1/payments/{paymentKey}` 또는 `GET /v1/payments/orders/{orderId}` | 보조 대사 수단(1차 수단은 `Idempotency-Key` 재생) |
 | 6 | 빌링키 삭제 | `POST /v1/billing/{billingKey}/... ` (빌링키 삭제 API) | 결제수단 해지 |
 
 ## 인증·공통 헤더
 
-- 인증은 `Authorization: Basic base64(시크릿키:)` 헤더 하나다. SSAFY의 `apiKey`+`userKey`+기관코드 조합과 달리 사용자 식별은 GETIT이 정하는 `customerKey`(문자열, 우리 쪽 `user.id` 등을 매핑)로 요청 본문에 싣는다.
+- 인증은 `Authorization: Basic base64(시크릿키:)` 헤더 하나다. **다만 시크릿키가 둘이다** — 아래 "키가 둘이다" 절을 먼저 읽는다. SSAFY의 `apiKey`+`userKey`+기관코드 조합과 달리 사용자 식별은 GETIT이 정하는 `customerKey`(문자열, 우리 쪽 `user.id` 등을 매핑)로 요청 본문에 싣는다.
 - 멱등성이 필요한 모든 POST 요청에 `Idempotency-Key` 헤더를 싣는다. GETIT은 이미 자체 `Idempotency-Key`(REST 컨벤션 §6.2)를 쓰고 있으므로, **내부 API의 `Idempotency-Key`를 토스 쪽 호출에도 그대로 전달**해 두 계층의 멱등 범위를 일치시킨다.
 - 테스트 환경은 회원가입만으로 즉시 발급되는 테스트 시크릿키로 쓸 수 있다(전자결제 계약 불필요). 라이브 전환 시에만 심사·계약이 필요하며, **자동결제(빌링)는 라이브 전환 시 별도 리스크 검토·추가 계약이 필요**하다(테스트 환경에는 적용되지 않는다).
 
+## 키가 둘이다 — 빌링 상점과 위젯 상점 (2026-09-12 실측)
+
+**토스는 연동 방식별로 상점이 갈리고 한 키로 두 경로를 다 쓸 수 없다.** 시크릿키 하나만 들고 있던 동안 수동구매·가격제안 결제창을 아예 띄울 수 없었다.
+
+| 경로 | 필요한 키 | 확인된 동작 |
+|---|---|---|
+| 자동구매(빌링 승인·카드 등록) | **API 개별 연동 키** `test_ck_`/`test_sk_` | 빌링키 발급 200, 승인 200 `DONE`, 취소 200 `CANCELED` |
+| 수동구매·가격제안 결제(결제위젯) | **주문서형·결제창형 키** `test_gck_`/`test_gsk_` | API 키로 위젯을 띄우면 거절: "주문서형, 결제창형 연동 키의 클라이언트 키로 SDK를 연동해주세요. API 개별 연동 키는 지원하지 않습니다." |
+| 위젯 키로 빌링 API 호출 | — | `404 NOT_FOUND_MERCHANT` — 위젯 키에는 빌링 API가 없다 |
+
+어느 상점으로 부를지는 **`payment.payment_method_id`가 정한다.** 있으면 빌링키로 승인했다는 뜻이고(`TRACE-AP-PAY-010`) 없으면 위젯이 그 자리에서 받았다는 뜻이다. 새 컬럼도 마이그레이션도 필요 없다.
+
+**`agent_id`로 가르면 안 된다.** 등록해 둔 카드를 지목한 *수동*구매는 `agent_id`가 없는데도 빌링키로 `approve`를 타므로 빌링 상점에서 난다(`AP-PAY-010`). `agent_id` 기준이면 그 결제의 환불이 위젯 상점을 찾아가 "그런 결제 없음"으로 실패한다 — 2026-09-12 실측으로 걸렸다. `approve`는 언제나 빌링 상점, `confirm`은 언제나 위젯 상점이므로 인자가 없고, **`cancel`과 `lookupByOrderId`만 원 결제를 만든 상점을 인자로 받는다** — 다른 상점에서 부르면 그 결제가 없다.
+
+### 위젯 키의 출처와 그 대가
+
+우리 상점의 위젯 키는 **전자결제 신청(사업자등록번호) 후에만** 발급된다. 학생 프로젝트는 신청 대상이 아니므로, 위젯 경로는 토스 문서에 공개된 **문서 상점 테스트 키**(`test_gck_docs_…` / `test_gsk_docs_…`)를 쓴다. 토스 문서가 명시한 방식이다.
+
+**공개 키이므로 그 상점의 테스트 결제 내역은 누구나 조회·취소할 수 있다.** 개발·시연 전용이며 라이브 전환 시 반드시 자기 상점 키로 교체한다.
+
+대가가 하나 더 있다. **문서 상점은 `GET /v1/payments/orders/{orderId}`를 지원하지 않는다** — 유효한 키로 불러도 `404 NOT_FOUND_MERCHANT`가 온다(2026-09-12 실측). 그래서 위젯 결제의 대사 2차 수단이 사실상 없다.
+
+그대로 두면 위험하다. 4xx는 §4.3 분류표상 `FAILED`인데, 이 404는 제공자가 우리 결제를 판정한 결과가 아니라 상점을 잘못 골랐다는 뜻이라 결제의 성패에 대해 아무것도 말하지 않는다. `FAILED`로 적으면 **실제로 승인된 결제가 "승인된 적 없음"으로 확정되고 매물이 풀린다.** 그래서 `NOT_FOUND_MERCHANT`와 `UNAUTHORIZED_KEY`는 4xx라도 `UNKNOWN`으로 분류한다 — 되돌릴 수 없는 쪽으로 기울지 않는다는 §4.3의 원칙 그대로다.
+
+### 테스트 카드번호
+
+카드번호는 BIN(앞 6\~8자리)이 유효한 **국내** 카드사 번호여야 승인까지 통과한다. `4330…`·`4111…` 같은 해외 테스트 번호는 빌링키는 발급되지만 승인이 `NOT_SUPPORTED_CARD_TYPE`으로 거절된다. 테스트에 쓸 번호는 `5327501112345678`이다.
+
 ## 빌링키 발급 (자동결제 카드 등록)
 
-`POST /v1/billing/authorizations/card` — 요청: `customerKey`(Y), `cardNumber`(Y), `cardExpirationYear`/`cardExpirationMonth`(Y), `cardPassword`(카드 비밀번호 앞 2자리, Y), `customerIdentityNumber`(생년월일 6자리 또는 사업자등록번호 10자리 중 하나, Y). 응답: `billingKey`, 마스킹 카드번호, 카드사, `customerKey`.
+`POST /v1/billing/authorizations/card` — 요청: `customerKey`(Y), `cardNumber`(Y), `cardExpirationYear`/`cardExpirationMonth`(Y), `cardPassword`(카드 비밀번호 앞 2자리, Y), `customerIdentityNumber`(생년월일 6자리 또는 사업자등록번호 10자리 중 하나, Y).
+
+응답은 `Billing` 객체다. 우리가 읽는 값은 `billingKey`와 `card` 객체 안의 셋이다(확인일 2026-09-14).
+
+| 필드 | 값 | 우리 쪽 보관 위치 |
+|---|---|---|
+| `billingKey` | 자동결제 승인에 쓰는 값 | `payment_method.billing_key`(비노출) |
+| `card.number` | 마스킹 카드번호 | `payment_method.masked_number` |
+| `card.issuerCode` | 카드 발급사 코드. 두 자리이나 **숫자라는 보장은 없다** — 우리카드(우리 매입)는 `W1`이다 | `payment_method.issuer_code` |
+| `card.cardType` | `신용`·`체크`·`기프트` 중 하나. **한글이다** | `payment_method.card_type` |
+
+`card.acquirerCode`(매입사)와 `card.ownerType`(개인·법인)은 읽지 않는다 — 화면에도 규칙에도 쓰이지 않는다.
+
+**`cardCompany`·`cardNumber`는 보지 않는다.** 토스 버전 2024-06-01부터 응답에서 빠졌고 `card.issuerCode`·`card.number`가 그 자리를 대신한다.
+
+발급사 코드의 값 목록 정본은 토스 기관 코드 문서(`https://docs.tosspayments.com/codes/org-codes`)다. 우리 문서에 목록을 베껴 두지 않는다 — 제공자가 늘리면 갈라진다. 화면 표시용 이름·로고 매핑은 프론트엔드에 있으며(`frontend/src/features/my/paymentMethod.ts`) **표시 전용이라 허용값을 정하지 않는다**. 목록에 없는 코드도 정상으로 받아 코드 원문으로 그린다.
 
 - **단일 호출로 끝난다.** SSAFY처럼 "서비스 생성 → 구독 등록" 두 단계를 거칠 필요가 없다 — `payment_method.subscription_service_id`/`subscription_service_name`에 해당하는 컬럼과 그 복구 경로(`inquireSubscriptionService`) 자체가 필요 없어진다.
 - 실패하면 명확한 에러코드로 응답한다(카드 정보 불일치, 한도 초과 등). 모호한 응답이 원천적으로 적다 — 그래도 네트워크 타임아웃은 발생할 수 있으므로 `Idempotency-Key`로 재시도해 원 결과를 재생한다.
@@ -40,7 +83,12 @@ SSAFY 교육용 금융망은 응답 유실 시 **결과를 알 수 없는 상태
 - **응답이 그 자리에서 승인 결과를 확정한다.** SSAFY의 `paySubscriptionNow`처럼 별도 "취소 대상 식별자 없음" 문제가 없다 — 응답의 `paymentKey`가 곧 이 결제의 영구 식별자이자 취소 시 쓸 키다.
 - 유실 복구는 `Idempotency-Key` 재시도가 1차 수단이다. 그래도 판별이 안 되는 극단적 경우엔 `GET /v1/payments/orders/{orderId}`로 상태를 조회해 확정할 수 있다(카드 원문 불필요, `orderId`만 있으면 됨) — SSAFY의 `inquireSubscriptionHistory`(구독·결제일·금액 스냅샷 비교라는 간접적 방법)보다 훨씬 직접적이다.
 
-## 결제 승인 (수동구매·가격제안 결제)
+## 결제 승인 (수동구매·가격제안 결제의 위젯 경로)
+
+수동구매·가격제안 결제는 **제공자 호출이 두 갈래다.** 구매자가 등록해 둔 결제수단을 지목하면 위의 빌링 승인(`POST /v1/billing/{billingKey}`)으로 가고, 지목하지 않은 경우에만 이 절의 결제 승인으로 온다. 경로 구분의 정본은 AP-PAY-010이다.
+
+- **빌링키는 정기결제용으로 발급받는 값이다.** 일회성 구매를 그 키로 승인하는 것은 테스트 환경에서 그대로 동작한다. 다만 위 "인증·공통 헤더" 절이 적은 대로 **자동결제(빌링)는 라이브 전환 시 별도 리스크 검토·추가 계약 대상**이므로, 실서비스라면 심사에서 용도를 일회성 구매까지 포함해 신고해야 한다. 이 프로젝트는 테스트 환경만 쓰므로 그대로 간다.
+- **등록 카드 경로도 서버가 카드 원문·CVC를 받지 않는다.** 아래 진술은 두 경로 모두에 그대로 참이며, 등록 카드 경로가 쓰는 것은 발급 시점에 받아 둔 `billingKey` 하나뿐이다.
 
 프론트엔드가 토스페이먼츠 결제위젯으로 카드 인증을 마치면 브라우저가 `paymentKey`·`orderId`·`amount`를 받아 서버로 전달한다. 서버는 그 값을 그대로 실어 `POST /v1/payments/confirm`을 호출해 승인을 확정한다.
 
@@ -75,6 +123,8 @@ SSAFY 교육용 금융망은 응답 유실 시 **결과를 알 수 없는 상태
 | 판매자 정산 | (변경 없음) `updateDemandDepositAccountTransfer` — SSAFY 금융망 | `settlement.provider_request_id` | SSAFY 계약 그대로(`ssafy-card-payment-contract.md` 정산·계좌 API 계약 절 참조) |
 | 판매자 계좌 인증(1원 인증) | (변경 없음) `openAccountAuth`/`checkAuthCode` — SSAFY 금융망 | `linked_account` | SSAFY 계약 그대로 |
 
+환불 행의 상점은 **원 결제가 난 상점을 따라간다.** 자동구매 주문의 환불은 빌링 상점 키로, 수동구매·제안 주문의 환불은 위젯 상점 키로 취소된다.
+
 ## Capability verdict
 
 CAP-T01 빌링키 발급이 재사용 가능한 `billingKey`를 단일 호출로 반환한다(SSAFY의 2단계 대비 단순) — PASS
@@ -83,7 +133,7 @@ CAP-T03 `Idempotency-Key`가 진짜 응답 재생을 보장해(15일 유효) 조
 CAP-T04 결제 취소가 `paymentKey`만으로 되며 카드 원문·CVC가 필요 없다 — 환불을 계좌 이체 대신 카드 취소로 되돌릴 수 있다 — PASS
 CAP-T05 결제 단건/주문별 조회 API가 있어 극단적 상황의 보조 대사가 가능하다 — PASS
 CAP-T06 빌링키 삭제 API가 있다 — PASS(재호출 안전성은 **원문 미확인**)
-CAP-T07 테스트 환경은 사업자등록·전자결제 계약 없이 즉시 사용 가능하다(회원가입만 필요) — PASS. 단, **자동결제(빌링)의 라이브 전환에는 별도 리스크 검토·계약이 필요**(테스트 환경엔 미적용) — 참고사항으로 기록
+CAP-T07 테스트 환경은 사업자등록·전자결제 계약 없이 즉시 사용 가능하다(회원가입만 필요) — **PARTIAL**(2026-09-12 정정). 빌링 경로는 그대로 PASS다. 그러나 **결제위젯 경로의 우리 상점 키는 전자결제 신청 후에만 발급되므로 회원가입만으로는 얻을 수 없다** — 문서 상점 테스트 키로 우회한다("키가 둘이다" 절). 자동결제(빌링)의 라이브 전환에 별도 리스크 검토·계약이 필요하다는 것은 종전대로 참고사항이다
 
 ### 판정
 

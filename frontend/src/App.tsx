@@ -1,7 +1,9 @@
-import { Navigate, Route, Routes } from 'react-router'
+import { Route, Routes } from 'react-router'
 import RequireAuth from './auth/RequireAuth'
 import AdminDisputesRoute, { AdminGate } from './features/admin-disputes/Pages'
 import AdminDisputePreview from './features/admin-disputes/PreviewPage'
+import CardVariantsPreview from './pages/CardVariantsPreview'
+import ChatSearchPage from './pages/ChatSearchPage'
 import AppShell from './AppShell/AppShell'
 import AgentChatPage from './pages/AgentChatPage'
 import AgentCreatePage from './pages/AgentCreatePage'
@@ -24,10 +26,11 @@ import MyListingsPage from './pages/MyListingsPage'
 import { USE_REAL_API } from './config/runtime'
 import TicketDetailPage from './pages/TicketDetailPage'
 import ApiTicketDetailPage from './pages/ApiTicketDetailPage'
-import PerformanceDetailPage from './pages/PerformanceDetailPage'
+import PerformanceDetailRoute from './pages/PerformanceDetailRoute'
 import PerformanceSyncRunsPage from './pages/PerformanceSyncRunsPage'
 import TradePage from './pages/TradePage'
 import AuthPage from './pages/AuthPage'
+import PasswordResetPage from './pages/PasswordResetPage'
 import AddressManagePage from './pages/my/AddressManagePage'
 import MyHomePage from './pages/my/MyHomePage'
 import PointsPage from './pages/my/PointsPage'
@@ -36,9 +39,11 @@ import PublicProfilePage from './pages/PublicProfilePage'
 import NotificationSettingsPage from './pages/my/NotificationSettingsPage'
 import NotificationsPage from './pages/NotificationsPage'
 import StubPage from './pages/StubPage'
+import NotFoundPage from './pages/NotFoundPage'
 import PaymentMethodsPage from './pages/my/PaymentMethodsPage'
 import ProfileEditPage from './pages/my/ProfileEditPage'
 import PurchaseHistoryPage from './pages/my/PurchaseHistoryPage'
+import ApiRecentViewedPage from './pages/my/ApiRecentViewedPage'
 import RecentViewedPage from './pages/my/RecentViewedPage'
 import ReviewsPage from './pages/my/ReviewsPage'
 import ReviewWritePage from './pages/ReviewWritePage'
@@ -46,6 +51,7 @@ import ReviewOrdersPage from './pages/ReviewOrdersPage'
 import SellerReviewsPage from './pages/SellerReviewsPage'
 import SalesHistoryPage from './pages/my/SalesHistoryPage'
 import SupportCenterPage from './pages/my/SupportCenterPage'
+import ApiWishlistPage from './pages/my/ApiWishlistPage'
 import WishlistPage from './pages/my/WishlistPage'
 import ReverseAgentPage from './pages/reverse/ReverseAgentPage'
 import ReverseDetailPage from './pages/reverse/ReverseDetailPage'
@@ -56,9 +62,11 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<AuthPage mode="login" />} />
       <Route path="/signup" element={<AuthPage mode="signup" />} />
+      <Route path="/password-reset" element={<PasswordResetPage />} />
       <Route element={<AppShell />}>
         <Route path="/admin/disputes" element={<AdminDisputesRoute />} />
         <Route path="/admin/disputes/:disputeId" element={<AdminDisputesRoute />} />
+        {!USE_REAL_API && <Route path="/design/cards" element={<CardVariantsPreview />} />}
         {!USE_REAL_API && <Route path="/design/admin-disputes" element={<AdminDisputePreview />} />}
         {!USE_REAL_API && <Route path="/design/admin-disputes/:disputeId" element={<AdminDisputePreview />} />}
         <Route path="/" element={<MarketPage />} />
@@ -67,8 +75,10 @@ export default function App() {
         <Route path="/users/:userId" element={<PublicProfilePage />} />
 
         <Route path="/tickets/:ticketId" element={USE_REAL_API ? <ApiTicketDetailPage /> : <TicketDetailPage />} />
-        <Route path="/performances/:performanceId" element={<PerformanceDetailPage />} />
+        <Route path="/performances/:performanceId" element={<PerformanceDetailRoute />} />
         <Route path="/search" element={USE_REAL_API ? <ApiSearchPage /> : <SearchPage />} />
+        {/* 챗봇은 실제 API에서만 있다. 목업에는 대화 응답을 만들 근거가 없다. */}
+        {USE_REAL_API && <Route path="/search/chat" element={<ChatSearchPage />} />}
         <Route element={<RequireAuth />}>
           <Route path="/checkout/:ticketId" element={<CheckoutRoute />} />
           <Route path="/tickets/:ticketId/offers" element={<OffersPage />} />
@@ -96,8 +106,8 @@ export default function App() {
           <Route path="/my/violations" element={<MyViolationsPage />} />
           <Route path="/my/accounts" element={<StubPage title="정산 계좌" note="계좌 관리 화면은 준비 중입니다." />} />
           <Route path="/my/points" element={<PointsPage />} />
-          <Route path="/my/wishlist" element={<WishlistPage />} />
-          <Route path="/my/recent" element={<RecentViewedPage />} />
+          <Route path="/my/wishlist" element={USE_REAL_API ? <ApiWishlistPage /> : <WishlistPage />} />
+          <Route path="/my/recent" element={USE_REAL_API ? <ApiRecentViewedPage /> : <RecentViewedPage />} />
           <Route path="/my/reviews" element={<ReviewsPage />} />
           <Route path="/my/purchases" element={<PurchaseHistoryPage />} />
           <Route path="/my/sales" element={<SalesHistoryPage />} />
@@ -108,7 +118,7 @@ export default function App() {
           <Route path="/notifications" element={<NotificationsPage />} />
           <Route path="/admin/performance-sync-runs" element={<AdminGate><PerformanceSyncRunsPage /></AdminGate>} />
         </Route>
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>
   )

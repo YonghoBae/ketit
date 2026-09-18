@@ -1,29 +1,12 @@
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { won } from '../../data/mockData'
+import { issuer } from './paymentMethod'
 import TicketTear from '../market/TicketTear'
+import { HeartIcon } from '../../AppShell/icons'
 
 /** 원본 `.settings-card` 공통 표면. */
-export const cardClass = 'rounded-md bg-surface p-4 shadow-sm'
-
-/** 원본에는 clock 심볼이 있으나 공용 `icons.tsx`에는 없어 여기 둔다. */
-export function ClockIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width={20}
-      height={20}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.7}
-      strokeLinecap="round"
-      aria-hidden="true"
-    >
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 7v5l3 2" />
-    </svg>
-  )
-}
+export const cardClass = 'rounded-md border border-line bg-surface p-4 shadow-sm'
 
 /**
  * 원본 `.badge-auction`(더치) / `.badge-safe`(안전결제) / 무배지(직접 수령).
@@ -37,6 +20,43 @@ export function Badge({ label }: { label: string }) {
         ? 'bg-soft text-ink-secondary'
         : 'bg-green-soft text-green-deep'
   return <span className={`rounded-pill px-2 py-0.5 text-xs font-semibold ${tone}`}>{label}</span>
+}
+
+/**
+ * 켜짐·꺼짐 두 상태만 있는 상태 배지. 타임라인 단계·에이전트 활성·카드 사용 가능·
+ * 계좌 인증이 전부 같은 모양이라 다섯 군데가 각자 다시 쓰고 있었다.
+ * 문구에서 색을 끌어내는 `Badge`와 달리 이쪽은 호출자가 참·거짓을 넘긴다.
+ */
+export function StatusPill({ on, children }: { on: boolean; children: ReactNode }) {
+  return (
+    <span
+      className={`shrink-0 rounded-pill px-2 py-0.5 text-xs font-semibold ${
+        on ? 'bg-green-soft text-green-deep' : 'bg-soft text-ink-secondary'
+      }`}
+    >
+      {children}
+    </span>
+  )
+}
+
+/**
+ * 목록에서 카드를 알아보게 하는 카드사 로고. 로고 SVG가 이미 카드 모양 타일(38 × 24)로
+ * 그려져 있어 따로 카드 틀을 만들지 않는다. 손으로 만든 색 타일보다 알아보기 쉽다.
+ * 모르는 카드사는 로고가 없으므로 이름 두 글자로 떨어진다 — 목록에 없는 코드가 와도
+ * 줄 모양이 무너지지 않는다.
+ * 로고는 장식이다(alt=""). 카드사 이름은 바로 옆 줄에 글자로 있다.
+ */
+export function CardFace({ issuerCode, dimmed = false }: { issuerCode: string; dimmed?: boolean }) {
+  const { name, logo } = issuer(issuerCode)
+  const dim = dimmed ? 'opacity-50 grayscale' : ''
+  if (!logo) {
+    return (
+      <span aria-hidden="true" className={`flex h-12 w-[76px] shrink-0 items-center justify-center rounded-sm border border-line bg-soft text-xs font-bold text-ink-secondary ${dim}`}>
+        {name.slice(0, 4)}
+      </span>
+    )
+  }
+  return <img src={`/payment/issuers/${logo}.svg`} alt="" width={76} height={48} className={`h-12 w-[76px] shrink-0 rounded-sm ${dim}`} />
 }
 
 export type DealCardProps = {
@@ -121,22 +141,17 @@ export function HeartButton({
       onClick={onToggle}
       aria-pressed={active}
       aria-label={`${title} ${active ? '찜 해제' : '찜하기'}`}
-      className={`-mr-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-pill ${
-        active ? 'text-green-deep' : 'text-ink-secondary'
+      // daisyUI 5의 버튼 부품이다. hover·active·focus-visible·비활성 상태가 전부 여기서 온다 —
+      // 직접 그렸을 때는 그 상태가 하나도 없었고, 아이콘도 앱 세트(Lucide, 획 2)와 다른
+      // 손그림이라 굵기가 어긋났다. 크기만 모바일 최소 터치 영역(44px)으로 올린다.
+      // daisyUI의 ghost 버튼은 `aria-pressed=true`에 회색 배경을 깐다(토글 눌림 표시).
+      // 여기서는 채워진 빨간 하트가 이미 상태를 말하므로 그 배경만 끈다 — 켜 두면 찜한
+      // 카드에만 회색 동그라미가 생긴다(실측).
+      className={`btn btn-circle btn-ghost h-11 min-h-11 w-11 aria-pressed:bg-transparent aria-pressed:shadow-none ${
+        active ? 'text-wish' : 'text-ink-secondary'
       }`}
     >
-      <svg
-        viewBox="0 0 24 24"
-        width={20}
-        height={20}
-        fill={active ? 'currentColor' : 'none'}
-        stroke="currentColor"
-        strokeWidth={1.7}
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.9-8.6a5.5 5.5 0 0 0-.1-7.8z" />
-      </svg>
+      <HeartIcon filled={active} />
     </button>
   )
 }
@@ -207,7 +222,7 @@ export function MenuItem({
 }
 
 /**
- * 빈 목록 표면. MY 밖(마켓·검색·예약구매)에서도 쓴다 — 목록마다 다시 그리면
+ * 빈 목록 표면. MY 밖(마켓·검색·자동구매)에서도 쓴다 — 목록마다 다시 그리면
  * 문구도 나가는 길도 갈라진다.
  *
  * 일러스트는 두지 않는다. 손으로 그린 장식 SVG는 5개 목록에 각각 필요해지고

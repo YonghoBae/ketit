@@ -6,6 +6,8 @@ export type CheckoutAttempt = {
   pointsUsed: number
   amount: number
   unitPrice: number
+  /** 등록 카드 id, 결제위젯이면 `'widget'`. 결제 경로가 바뀌면 본문이 바뀌므로 지문에 들어간다. */
+  source: number | 'widget'
 }
 
 export function calculateCheckout(unitPrice: number, quantity: number, deliveryMethod: string, requestedPoints: number, pointBalance: number) {

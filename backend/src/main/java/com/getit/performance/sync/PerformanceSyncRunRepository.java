@@ -9,8 +9,6 @@ import org.springframework.data.repository.query.Param;
 
 public interface PerformanceSyncRunRepository extends JpaRepository<PerformanceSyncRun, Long> {
 
-    List<PerformanceSyncRun> findAllByOrderByStartedAtDescIdDesc();
-
     @Query("""
             SELECT r
             FROM PerformanceSyncRun r

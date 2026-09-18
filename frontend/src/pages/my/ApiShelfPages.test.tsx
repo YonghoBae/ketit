@@ -1,0 +1,110 @@
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
+import { afterEach, expect, it, vi } from 'vitest'
+import ApiRecentViewedPage from './ApiRecentViewedPage'
+import ApiWishlistPage from './ApiWishlistPage'
+
+vi.mock('../../auth/AuthProvider', () => ({
+  useAuth: () => ({ token: 'test-token', user: { id: 9 }, loading: false, refreshUser: async () => undefined }),
+}))
+
+/** 집계 필드 이름이 공연 목록과 같다. 화면이 같은 카드 부품을 쓰기 때문이다. */
+const withListings = {
+  id: 7, title: '아이유 콘서트', genre: '대중음악', venueName: 'KETIT 홀', posterUrl: null,
+  startsOn: '2026-12-01', endsOn: '2026-12-01',
+  availableListingCount: 3, lowestNormalPrice: 40000, dutchListingCount: 1,
+}
+const soldOut = {
+  id: 8, title: '연극 라면', genre: '연극', venueName: '대학로', posterUrl: null,
+  startsOn: '2026-12-10', endsOn: '2026-12-20',
+  availableListingCount: 0, lowestNormalPrice: null, dutchListingCount: 0,
+}
+
+function stubApi(paths: Record<string, unknown>) {
+  const calls: { url: string; method: string }[] = []
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    calls.push({ url, method: (init?.method ?? 'GET').toUpperCase() })
+    for (const [path, body] of Object.entries(paths)) {
+      if (url.includes(path)) return new Response(JSON.stringify(body), { status: 200 })
+    }
+    return new Response(null, { status: 204 })
+  }))
+  return calls
+}
+
+afterEach(() => vi.unstubAllGlobals())
+
+it('최근 본 공연은 서버가 준 공연을 그리고 매물 집계도 함께 보여준다', async () => {
+  const calls = stubApi({
+    '/api/performances/viewed': {
+      items: [
+        { ...soldOut, viewedAt: '2026-09-17T01:00:00Z', wished: false },
+        { ...withListings, viewedAt: '2026-09-17T00:00:00Z', wished: true },
+      ],
+    },
+  })
+  render(<MemoryRouter><ApiRecentViewedPage /></MemoryRouter>)
+
+  // 목업 데이터가 아니다 — 실제 조회 기록을 읽는다(S15P21B105-117).
+  expect(await screen.findByText('연극 라면')).toBeInTheDocument()
+  expect(calls[0].url).toContain('/api/performances/viewed?limit=20')
+  const cards = screen.getAllByRole('listitem')
+  // 순서는 서버가 준 최근 순 그대로다.
+  expect(within(cards[0]).getByText('연극 라면')).toBeInTheDocument()
+  expect(within(cards[0]).getByText('판매 중인 매물 없음')).toBeInTheDocument()
+  expect(within(cards[1]).getByText('매물 3건')).toBeInTheDocument()
+  expect(within(cards[1]).getByText('실시간 인하 1건')).toBeInTheDocument()
+  // 하트 상태는 서버의 wished를 따른다.
+  expect(within(cards[1]).getByRole('button', { name: /찜 해제/ })).toBeInTheDocument()
+  expect(within(cards[0]).getByRole('button', { name: /찜하기/ })).toBeInTheDocument()
+})
+
+it('최근 본 목록에서 하트를 누르면 PUT을 보내고 화면이 먼저 바뀐다', async () => {
+  const calls = stubApi({
+    '/api/performances/viewed': { items: [{ ...withListings, viewedAt: '2026-09-17T00:00:00Z', wished: false }] },
+  })
+  const user = userEvent.setup()
+  render(<MemoryRouter><ApiRecentViewedPage /></MemoryRouter>)
+
+  await user.click(await screen.findByRole('button', { name: /아이유 콘서트 찜하기/ }))
+
+  expect(screen.getByRole('button', { name: /아이유 콘서트 찜 해제/ })).toBeInTheDocument()
+  await waitFor(() => {
+    const wish = calls.find((call) => call.url.includes('/api/performances/7/wish'))
+    expect(wish?.method).toBe('PUT')
+  })
+})
+
+it('찜 목록은 매물 0건 공연도 담고 해제해도 목록에서 사라지지 않는다', async () => {
+  const calls = stubApi({
+    '/api/performances/wishes': {
+      items: [{ ...soldOut, wishedAt: '2026-09-16T12:00:00Z' }, { ...withListings, wishedAt: '2026-09-15T12:00:00Z' }],
+    },
+  })
+  const user = userEvent.setup()
+  render(<MemoryRouter><ApiWishlistPage /></MemoryRouter>)
+
+  // 매물이 없어져도 찜은 남는다(PERF-WISH-003).
+  expect(await screen.findByText('연극 라면')).toBeInTheDocument()
+  expect(screen.getAllByRole('listitem')).toHaveLength(2)
+
+  await user.click(screen.getByRole('button', { name: /연극 라면 찜 해제/ }))
+
+  // 카드는 그대로 두고 하트만 바뀐다 — 목록이 손가락 아래에서 움직이면 다음 카드를 잘못 누른다.
+  expect(screen.getAllByRole('listitem')).toHaveLength(2)
+  expect(screen.getByRole('button', { name: /연극 라면 찜하기/ })).toBeInTheDocument()
+  await waitFor(() => {
+    const wish = calls.find((call) => call.url.includes('/api/performances/8/wish'))
+    expect(wish?.method).toBe('DELETE')
+  })
+})
+
+it('찜한 것이 없으면 둘러보기 경로를 준다', async () => {
+  stubApi({ '/api/performances/wishes': { items: [] } })
+  render(<MemoryRouter><ApiWishlistPage /></MemoryRouter>)
+
+  expect(await screen.findByText('찜한 공연이 없어요')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: '공연 둘러보기' })).toHaveAttribute('href', '/')
+})

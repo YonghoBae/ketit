@@ -9,7 +9,7 @@ import { LoadingState } from '../../features/common/AsyncState'
 import { cardClass } from '../../features/my/ui'
 import { useMyProfile } from '../../features/profile/useProfileResource'
 import { profileWorkspace } from '../../features/profile/workspace'
-import { ProfileError, ProfilePreviewNotice } from '../../features/profile/ProfileFeedback'
+import { ProfileError } from '../../features/profile/ProfileFeedback'
 import PhoneVerificationPanel from '../../features/account/PhoneVerificationPanel'
 
 function ProfileForm({ initial, token, reload }: { initial: UserProfile; token: string; reload: () => void }) {
@@ -51,11 +51,11 @@ function ProfileForm({ initial, token, reload }: { initial: UserProfile; token: 
     {notice && <p role="status">{notice}</p>}
     {!!error && <ProfileError error={error} retry={reload} />}
     {locked && <div className="grid gap-2 text-sm"><p>최신 정보를 다시 조회한 뒤 수정해주세요. 다시 조회하면 입력 중인 내용이 초기화됩니다.</p><Button variant="secondary" onClick={reload}>최신 정보로 다시 시작</Button></div>}
-  </form><div className={cardClass}><PhoneVerificationPanel token={token} verifiedPhoneNumber={profile.phoneVerified ? profile.phoneNumber : null} onVerified={async () => { await refreshUser(); reload() }} /></div></>
+  </form><div className={cardClass}><PhoneVerificationPanel purpose="CHANGE" token={token} verifiedPhoneNumber={profile.phoneVerified ? profile.phoneNumber : null} onVerified={async () => { await refreshUser(); reload() }} /></div></>
 }
 export default function ProfileEditPage() {
   const { data, token, loading, error, reload } = useMyProfile()
-  return <div className="mx-auto grid w-full max-w-2xl gap-4 px-4 py-6"><h1 className="text-2xl font-extrabold">프로필 관리</h1><ProfilePreviewNotice />
+  return <div className="grid w-full gap-4"><h1 className="sr-only">프로필 관리</h1>
     {loading && <LoadingState />}{!!error && <ProfileError error={error} retry={() => void reload()} />}
     {data && token && <ProfileForm key={`${token}:${data.id}:${data.version}`} initial={data} token={token} reload={() => void reload()} />}
   </div>

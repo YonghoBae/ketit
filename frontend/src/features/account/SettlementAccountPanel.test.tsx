@@ -11,7 +11,7 @@ const verified: LinkedAccount = { id: 12, bankCode: '001', maskedAccountNo: '001
 const pending: LinkedAccount = { id: 15, bankCode: '088', maskedAccountNo: '088201******4413', holderName: '조회 예금주', verified: false, verifiedAt: null, purpose: ['SETTLEMENT'] }
 
 async function fillAccount(user: ReturnType<typeof userEvent.setup>) {
-  await user.type(screen.getByLabelText('은행 코드'), '088')
+  await user.selectOptions(screen.getByLabelText('은행'), '088')
   await user.type(screen.getByLabelText('계좌번호'), '0882011234564413')
   await user.type(screen.getByLabelText('예금주명'), '입력 예금주')
 }

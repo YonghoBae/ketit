@@ -136,7 +136,7 @@ describe('own violations', () => {
   it('derives the owner id from /me and handles an empty list', async () => {
     const violations = vi.spyOn(profileWorkspace, 'violations')
     renderAt('/my/violations'); expect(await screen.findByText('판매 제재 이력이 없습니다.')).toBeInTheDocument()
-    expect(violations).toHaveBeenCalledWith('preview-profile', 733)
+    expect(violations).toHaveBeenCalledWith('preview-profile', 4021)
   })
   it('paginates without duplicating rows and clears them after permission loss', async () => {
     const item = { id: 3, type: 'FALSE_ADJACENCY' as const, sequenceNo: 3, disputeId: 99, resolvedBy: 2, suspendedUntil: null, createdAt: '2026-09-03T00:00:00Z' }
@@ -145,7 +145,7 @@ describe('own violations', () => {
     renderAt('/my/violations'); await screen.findByText('3차 · 허위 연석 정보')
     await userEvent.click(screen.getByRole('button', { name: '이력 더 보기' })); await screen.findByText('2차 · 허위 연석 정보')
     expect(screen.getAllByRole('article')).toHaveLength(2)
-    expect(violations).toHaveBeenLastCalledWith('preview-profile', 733, 'page2')
+    expect(violations).toHaveBeenLastCalledWith('preview-profile', 4021, 'page2')
     await userEvent.click(screen.getByRole('button', { name: '이력 더 보기' })); await screen.findByRole('alert')
     expect(screen.queryAllByRole('article')).toHaveLength(0)
   })

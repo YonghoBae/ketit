@@ -1,21 +1,45 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { cleanup, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, expect, it, vi } from 'vitest'
 import Modal from './Modal'
 
-beforeEach(() => {
-  for (const method of ['showModal', 'close']) Object.defineProperty(HTMLDialogElement.prototype, method, { configurable: true, value: function(this: HTMLDialogElement) { if (method === 'showModal') this.setAttribute('open', ''); else this.removeAttribute('open') } })
-  vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList)
+afterEach(() => cleanup())
+
+// 포커스 가둠·Escape·복귀는 Radix Dialog가 맡는다. 우리가 지킬 계약은 "닫아 달라는 신호가
+// onClose로 온다"와 "제목이 대화상자의 이름이 된다" 둘이다.
+it('Escape로 닫기를 요청하고 제목이 대화상자 이름이 된다', async () => {
+  const close = vi.fn()
+  const user = userEvent.setup()
+  render(<Modal open onClose={close} title="안내">내용</Modal>)
+
+  expect(screen.getByRole('dialog', { name: '안내' })).toBeInTheDocument()
+  await user.keyboard('{Escape}')
+  expect(close).toHaveBeenCalledTimes(1)
 })
-afterEach(() => { cleanup(); vi.restoreAllMocks() })
-it('cycles Tab and Shift+Tab between enabled controls', () => {
-  render(<Modal open onClose={() => {}} title="확인"><input aria-label="메모" /><button disabled>처리 중</button><button>확정</button></Modal>)
-  const first = screen.getByRole('button', { name: '닫기' }), last = screen.getByRole('button', { name: '확정' })
-  first.focus(); fireEvent.keyDown(first, { key: 'Tab', shiftKey: true }); expect(last).toHaveFocus()
-  fireEvent.keyDown(last, { key: 'Tab' }); expect(first).toHaveFocus()
+
+it('닫기 버튼도 같은 신호를 보낸다', async () => {
+  const close = vi.fn()
+  const user = userEvent.setup()
+  render(<Modal open onClose={close} title="안내">내용</Modal>)
+
+  await user.click(screen.getByRole('button', { name: '닫기' }))
+  expect(close).toHaveBeenCalledTimes(1)
 })
-it('restores focus to the trigger and delegates Escape cancellation', () => {
-  const close = vi.fn(); const trigger = document.createElement('button'); document.body.append(trigger); trigger.focus()
-  const view = render(<Modal open onClose={close} title="확인">내용</Modal>)
-  fireEvent(screen.getByRole('dialog'), new Event('cancel', { bubbles: true, cancelable: true })); expect(close).toHaveBeenCalledTimes(1)
-  view.unmount(); expect(trigger).toHaveFocus(); trigger.remove()
+
+it('열릴 때 안쪽으로 포커스가 들어오고 배경 요소는 가려진다', () => {
+  const trigger = document.createElement('button')
+  document.body.append(trigger)
+  trigger.focus()
+  render(<Modal open onClose={() => {}} title="확인"><button>확정</button></Modal>)
+
+  // Radix가 열릴 때 대화상자 안으로 포커스를 옮긴다 — 배경 버튼에 남아 있지 않다.
+  expect(trigger).not.toHaveFocus()
+  expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true)
+  trigger.remove()
+})
+
+it('닫혀 있으면 아무것도 그리지 않는다', () => {
+  render(<Modal open={false} onClose={() => {}} title="안내">내용</Modal>)
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(screen.queryByText('내용')).not.toBeInTheDocument()
 })

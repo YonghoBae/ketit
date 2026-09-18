@@ -6,24 +6,20 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.getit.TestcontainersConfiguration;
+import com.getit.account.dto.IssueChannel;
 import com.getit.common.security.JwtTokenService;
 import com.getit.common.security.Role;
 import com.jayway.jsonpath.JsonPath;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.time.Instant;
+import java.time.LocalDateTime;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.TestPropertySource;
@@ -31,385 +27,88 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /**
- * 휴대전화 인증 계약. 정본은 docs/api/account-api.md §3과 {@code ACC-PHONE-001~003}이다.
+ * 휴대전화 인증 두 엔드포인트의 계약. 정본은 docs/api/account-api.md §3이다.
  *
- * <p>확인하려는 것이 셋이다. <b>코드가 응답으로 새지 않는 것</b>, <b>5회 실패한 코드는 정답으로도
- * 통과하지 않는 것</b>({@code ACC-PHONE-002}), 그리고 <b>인증된 번호가 계정 하나에만 속하는
- * 것</b>({@code ACC-PHONE-003}). 코드는 SMS로만 나가므로 발송기를 가로채 꺼내 쓴다.
+ * <p>제공자는 스텁이다 — 무료 플랜의 호출 예산이 유한하고 테스트가 외부 가용성에 묶이면
+ * 안 된다. {@code getit.octomo.api-key}가 비어 있어 {@code OctomoConfig}는 꺼져 있고,
+ * 컨텍스트에 남는 {@link OctomoClient}는 이 스텁 하나뿐이다.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
-@Import({TestcontainersConfiguration.class, PhoneVerificationApiTest.CapturingSmsConfig.class})
+@Import({TestcontainersConfiguration.class, StubOctomoConfig.class})
 @TestPropertySource(properties = "getit.scheduling.enabled=false")
 class PhoneVerificationApiTest {
 
-    /** 이 테스트만 쓰는 이메일 도메인. 같은 컨테이너를 다른 클래스와 공유한다. */
-    private static final String DOMAIN = "@phone.test";
-    private static final long OWNER = 7001L;
-    private static final long OTHER = 7002L;
-    private static final String NUMBER = "01011112222";
-    private static final String OTHER_NUMBER = "01033334444";
-    private static final Pattern CODE_IN_SMS = Pattern.compile("인증번호 (\\d{6})");
-
     /**
-     * 발송된 SMS를 붙잡는 발송기. 진짜 구현이 없어 {@code @ConditionalOnMissingBean}으로 등록된
-     * 로깅 스텁을 이 빈이 대신한다.
+     * 이 테스트만 쓰는 번호 대역.
      *
-     * <p>발송 시점에 행이 <b>이미 커밋되어 보이는지</b>도 함께 기록한다 — {@code ACC-PHONE-001}이
-     * 요구하는 "트랜잭션 밖 1회 호출"을 그렇게 확인한다. 트랜잭션 안에서 불렸다면 같은 커넥션
-     * 밖에서는 그 행이 보이지 않는다.
+     * <p>발급 속도 제한이 <b>번호</b> 기준 3분 3건이고 {@code ACC-PHONE-003}이 인증된 번호를
+     * 계정 하나에 묶으므로, 다른 클래스가 남긴 행이 있으면 429나 409로 간헐 실패한다.
+     * {@code AuthApiTest}가 이메일 도메인으로 하는 것을 여기서는 번호 접두사로 한다 —
+     * {@code DELETE FROM phone_verification}으로 통째로 지우지 않는다.
      */
-    @TestConfiguration
-    static class CapturingSmsConfig {
+    private static final String PHONE_PREFIX = "0101000";
+    private static final String PHONE = PHONE_PREFIX + "0001";
+    private static final String OTHER_PHONE = PHONE_PREFIX + "0002";
 
-        static final List<String> SENT = new ArrayList<>();
-        static final List<Boolean> COMMITTED_AT_SEND = new ArrayList<>();
-
-        /**
-         * true면 진짜 {@code SolapiSmsSender}처럼 발송을 실패로 던진다 — 실제 구현이 이제 로그
-         * 대신 {@link RuntimeException}을 던지므로, 이 더블도 같은 계약을 흉내 내야
-         * {@link PhoneVerificationService}가 그 실패를 삼키는지 검증할 수 있다.
-         */
-        static boolean fail = false;
-
-        // @Primary가 필요하다. 앱 쪽 대체 빈은 자동설정이 아닌 평범한 @Configuration이라
-        // @ConditionalOnMissingBean이 테스트 빈보다 먼저 평가될 수 있고, 그러면 SmsSender가
-        // 두 개가 되어 컨텍스트가 뜨지 않는다.
-        @Bean
-        @Primary
-        SmsSender capturingSmsSender(JdbcClient jdbcClient) {
-            return (phoneNumber, text) -> {
-                if (fail) {
-                    throw new IllegalStateException("솔라피가 접수하지 않았다: statusCode=4000");
-                }
-                SENT.add(text);
-                COMMITTED_AT_SEND.add(jdbcClient
-                        .sql("SELECT COUNT(*) FROM phone_verification WHERE phone_number = :n")
-                        .param("n", phoneNumber)
-                        .query(Long.class).single() > 0);
-            };
-        }
-    }
+    /** 회원도 이 클래스만 쓰는 도메인으로 골라 넣고 골라 지운다({@code AuthApiTest}와 같은 방식). */
+    private static final String DOMAIN = "@phonemo.test";
+    private static final long OWNER = 7101L;
+    private static final long OTHER = 7102L;
 
     @Autowired
     private MockMvc mockMvc;
-
+    @Autowired
+    private OctomoClient octomoClient;
+    @Autowired
+    private PhoneVerificationRepository verificationRepository;
     @Autowired
     private JdbcClient jdbcClient;
-
     @Autowired
     private JwtTokenService tokenService;
 
     private String ownerToken;
     private String otherToken;
 
-    @BeforeEach
-    @AfterEach
-    void clean() {
-        jdbcClient.sql("""
-                DELETE FROM phone_verification
-                WHERE user_id IN (SELECT id FROM `user` WHERE email LIKE :domain)
-                """).param("domain", "%" + DOMAIN).update();
-        jdbcClient.sql("DELETE FROM `user` WHERE email LIKE :domain")
-                .param("domain", "%" + DOMAIN).update();
-        CapturingSmsConfig.SENT.clear();
-        CapturingSmsConfig.COMMITTED_AT_SEND.clear();
-        CapturingSmsConfig.fail = false;
+    private StubOctomoClient stub() {
+        return (StubOctomoClient) octomoClient;
     }
 
+    /**
+     * 자기 대역·자기 도메인만 지운다. 테스트마다 지우는 이유는 발급 속도 제한이 3분 창의
+     * 행 수를 세기 때문이다 — 남겨 두면 네 번째 테스트부터 429가 된다.
+     */
+    @AfterEach
+    void clean() {
+        jdbcClient.sql("DELETE FROM phone_verification WHERE phone_number LIKE :prefix")
+                .param("prefix", PHONE_PREFIX + "%").update();
+        jdbcClient.sql("DELETE FROM `user` WHERE email LIKE :domain")
+                .param("domain", "%" + DOMAIN).update();
+    }
+
+    /** {@code @BeforeEach} 여럿의 실행 순서는 보장되지 않으므로 정리·시드·스텁을 한 곳에 둔다. */
     @BeforeEach
     void setUp() {
-        insertUser(OWNER, "owner" + DOMAIN, "번호주인");
-        insertUser(OTHER, "other" + DOMAIN, "다른회원");
+        clean();
+        stub().reset();
+        insertUser(OWNER, "owner" + DOMAIN);
+        insertUser(OTHER, "other" + DOMAIN);
         ownerToken = tokenService.issueAccessToken(OWNER, Role.USER);
         otherToken = tokenService.issueAccessToken(OTHER, Role.USER);
     }
 
-    // ---- 발급 -----------------------------------------------------------
-
-    @Test
-    @DisplayName("코드를 발급하고 커밋 이후에 SMS를 1회 보낸다. 코드는 응답에 없다 (AC-ACC-PHONE-001)")
-    void issuesCodeAndSendsOnceAfterCommit() throws Exception {
-        String body = mockMvc.perform(request(ownerToken, NUMBER))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.id").exists())
-                .andExpect(jsonPath("$.phoneNumber").value(NUMBER))
-                .andExpect(jsonPath("$.expiresAt").exists())
-                .andExpect(jsonPath("$.remainingAttempts").value(5))
-                .andReturn().getResponse().getContentAsString();
-
-        assertThat(CapturingSmsConfig.SENT).hasSize(1);
-        assertThat(CapturingSmsConfig.COMMITTED_AT_SEND).containsExactly(true);
-
-        // 코드 원문은 응답에도, DB에도 없다 — 해시만 남는다.
-        String code = codeFromSms();
-        assertThat(body).doesNotContain(code);
-        assertThat(jdbcClient.sql("SELECT code_hash FROM phone_verification").query(String.class).single())
-                .isNotEqualTo(code).startsWith("$2");
-
-        // 이 시점에 회원의 인증 상태는 아직 바뀌지 않는다.
-        assertThat(verifiedAt(OWNER)).isNull();
-        assertThat(phoneNumberOf(OWNER)).isNull();
-    }
-
-    @Test
-    @DisplayName("SMS 발송이 실패해도 요청은 성공한다 — 행은 이미 커밋됐다 (AC-ACC-PHONE-001)")
-    void requestSucceedsEvenWhenSmsSendFails() throws Exception {
-        CapturingSmsConfig.fail = true;
-
-        mockMvc.perform(request(ownerToken, NUMBER))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.phoneNumber").value(NUMBER));
-
-        assertThat(CapturingSmsConfig.SENT).isEmpty();
-    }
-
-    @Test
-    @DisplayName("새 요청은 이전 미검증 코드를 폐기한다 — 유효한 코드는 항상 1개다 (account-api.md §3)")
-    void newRequestDiscardsPreviousCode() throws Exception {
-        long first = idOf(request(ownerToken, NUMBER));
-        String firstCode = codeFromSms();
-
-        mockMvc.perform(request(ownerToken, NUMBER)).andExpect(status().isCreated());
-
-        mockMvc.perform(verify(ownerToken, first, firstCode))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("PHONE_CODE_DISCARDED"));
-        assertThat(verifiedAt(OWNER)).isNull();
-    }
-
-    @Test
-    @DisplayName("창 안에서 발송 요청이 상한을 넘으면 429이고 SMS를 보내지 않는다 (account-api.md §3)")
-    void issuanceIsRateLimited() throws Exception {
-        for (int i = 0; i < 3; i++) {
-            mockMvc.perform(request(ownerToken, NUMBER)).andExpect(status().isCreated());
-        }
-        int sentSoFar = CapturingSmsConfig.SENT.size();
-
-        mockMvc.perform(request(ownerToken, NUMBER))
-                .andExpect(status().isTooManyRequests())
-                .andExpect(jsonPath("$.code").value("RATE_LIMITED"));
-
-        // 비용이 나가는 호출이므로 거부된 요청은 발송도 행 생성도 하지 않는다.
-        assertThat(CapturingSmsConfig.SENT).hasSize(sentSoFar);
-        assertThat(countVerifications()).isEqualTo(3);
-    }
-
-    @Test
-    @DisplayName("번호 형식 위반은 422이고 인증 요청을 만들지 않는다 (account-api.md §3)")
-    void malformedNumberIsRejected() throws Exception {
-        mockMvc.perform(request(ownerToken, "0101234"))
-                .andExpect(status().isUnprocessableEntity())
-                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
-                .andExpect(jsonPath("$.fieldErrors[0].field").value("phoneNumber"));
-
-        assertThat(countVerifications()).isZero();
-        assertThat(CapturingSmsConfig.SENT).isEmpty();
-    }
-
-    @Test
-    @DisplayName("토큰이 없으면 401이다 (ACC-AUTH-004)")
-    void requiresToken() throws Exception {
-        mockMvc.perform(post("/api/phone-verifications")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"phoneNumber\":\"" + NUMBER + "\"}"))
-                .andExpect(status().isUnauthorized());
-        assertThat(countVerifications()).isZero();
-    }
-
-    // ---- 검증 -----------------------------------------------------------
-
-    @Test
-    @DisplayName("정답을 넣으면 번호와 인증 시각이 기록된다 (AC-ACC-PHONE-001)")
-    void verifySucceeds() throws Exception {
-        long id = idOf(request(ownerToken, NUMBER));
-
-        mockMvc.perform(verify(ownerToken, id, codeFromSms()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.phoneNumber").value(NUMBER))
-                .andExpect(jsonPath("$.phoneVerified").value(true))
-                .andExpect(jsonPath("$.phoneVerifiedAt").exists());
-
-        assertThat(phoneNumberOf(OWNER)).isEqualTo(NUMBER);
-        assertThat(verifiedAt(OWNER)).isNotNull();
-        assertThat(consumedAtOf(id)).isNotNull();
-    }
-
-    @Test
-    @DisplayName("성공한 코드의 재사용은 409다 — 소진되었다 (account-api.md §3)")
-    void verifiedCodeCannotBeReused() throws Exception {
-        long id = idOf(request(ownerToken, NUMBER));
-        String code = codeFromSms();
-        mockMvc.perform(verify(ownerToken, id, code)).andExpect(status().isOk());
-
-        mockMvc.perform(verify(ownerToken, id, code))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("PHONE_CODE_DISCARDED"));
-    }
-
-    @Test
-    @DisplayName("3분이 지난 코드는 409이고 인증 시각을 쓰지 않는다 (AC-ACC-PHONE-002)")
-    void expiredCodeIsRejected() throws Exception {
-        long id = idOf(request(ownerToken, NUMBER));
-        String code = codeFromSms();
-        jdbcClient.sql("""
-                UPDATE phone_verification SET expires_at = DATE_SUB(NOW(6), INTERVAL 1 SECOND)
-                WHERE id = :id
-                """).param("id", id).update();
-
-        mockMvc.perform(verify(ownerToken, id, code))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("PHONE_CODE_EXPIRED"));
-        assertThat(verifiedAt(OWNER)).isNull();
-    }
-
-    @Test
-    @DisplayName("5회 실패한 코드는 폐기되어 정답으로도 통과하지 않는다 (AC-ACC-PHONE-002)")
-    void fiveFailuresDiscardTheCode() throws Exception {
-        long id = idOf(request(ownerToken, NUMBER));
-        String code = codeFromSms();
-        String wrong = wrongCodeFor(code);
-
-        for (int attempt = 1; attempt <= 5; attempt++) {
-            mockMvc.perform(verify(ownerToken, id, wrong))
-                    .andExpect(status().isUnprocessableEntity())
-                    .andExpect(jsonPath("$.code").value("PHONE_CODE_MISMATCH"));
-            // 실패는 예외로 나가지만 시도 횟수는 커밋되어야 한다.
-            assertThat(attemptCountOf(id)).isEqualTo(attempt);
-        }
-        assertThat(consumedAtOf(id)).isNotNull();
-
-        mockMvc.perform(verify(ownerToken, id, code))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("PHONE_CODE_DISCARDED"));
-        assertThat(verifiedAt(OWNER)).isNull();
-    }
-
-    @Test
-    @DisplayName("코드 형식 위반도 422이고 시도 횟수를 올린다 (account-api.md §3)")
-    void malformedCodeCountsAsAnAttempt() throws Exception {
-        long id = idOf(request(ownerToken, NUMBER));
-
-        mockMvc.perform(verify(ownerToken, id, "12ab56"))
-                .andExpect(status().isUnprocessableEntity())
-                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
-                .andExpect(jsonPath("$.fieldErrors[0].field").value("code"));
-
-        assertThat(attemptCountOf(id)).isEqualTo(1);
-        assertThat(verifiedAt(OWNER)).isNull();
-    }
-
-    @Test
-    @DisplayName("타인의 인증 요청은 403, 없는 요청은 404다. ADMIN도 예외가 아니다 (escrow §1.2)")
-    void ownershipAndExistence() throws Exception {
-        long id = idOf(request(ownerToken, NUMBER));
-        String code = codeFromSms();
-
-        mockMvc.perform(verify(otherToken, id, code))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
-        // §3의 액터는 "USER(본인)"뿐이다 — 관리자가 남의 번호를 인증해 주는 경로는 없다.
-        mockMvc.perform(verify(tokenService.issueAccessToken(OTHER, Role.ADMIN), id, code))
-                .andExpect(status().isForbidden());
-        assertThat(verifiedAt(OWNER)).isNull();
-        mockMvc.perform(verify(ownerToken, 99_999L, "123456"))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("PHONE_VERIFICATION_NOT_FOUND"));
-    }
-
-    // ---- 번호의 소유 (ACC-PHONE-003) -------------------------------------
-
-    @Test
-    @DisplayName("이미 다른 계정이 인증한 번호는 409이고 그 계정의 인증은 그대로다 (AC-ACC-PHONE-003)")
-    void verifiedNumberBelongsToExactlyOneAccount() throws Exception {
-        long id = idOf(request(ownerToken, NUMBER));
-        mockMvc.perform(verify(ownerToken, id, codeFromSms())).andExpect(status().isOk());
-        String ownerVerifiedAt = verifiedAt(OWNER);
-
-        CapturingSmsConfig.SENT.clear();
-        mockMvc.perform(request(otherToken, NUMBER))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("PHONE_NUMBER_TAKEN"));
-
-        assertThat(CapturingSmsConfig.SENT).isEmpty();
-        assertThat(verifiedAt(OWNER)).isEqualTo(ownerVerifiedAt);
-        assertThat(verifiedAt(OTHER)).isNull();
-    }
-
-    @Test
-    @DisplayName("번호 교체는 새 번호의 검증이 성공하는 시점에만 일어난다 (AC-ACC-PHONE-003)")
-    void replacementTakesEffectOnlyOnSuccess() throws Exception {
-        long first = idOf(request(ownerToken, NUMBER));
-        mockMvc.perform(verify(ownerToken, first, codeFromSms())).andExpect(status().isOk());
-        String firstVerifiedAt = verifiedAt(OWNER);
-
-        // 새 번호를 제출하기만 한 단계 — 아직 이전 인증이 유효하다.
-        CapturingSmsConfig.SENT.clear();
-        long second = idOf(request(ownerToken, OTHER_NUMBER));
-        assertThat(phoneNumberOf(OWNER)).isEqualTo(NUMBER);
-        assertThat(verifiedAt(OWNER)).isEqualTo(firstVerifiedAt);
-
-        mockMvc.perform(verify(ownerToken, second, codeFromSms())).andExpect(status().isOk());
-        assertThat(phoneNumberOf(OWNER)).isEqualTo(OTHER_NUMBER);
-        assertThat(verifiedAt(OWNER)).isNotEqualTo(firstVerifiedAt);
-    }
-
-    @Test
-    @DisplayName("본인이 이미 인증한 번호를 다시 제출하는 것은 허용된다 (account-api.md §3)")
-    void reRequestingOwnVerifiedNumberIsAllowed() throws Exception {
-        long id = idOf(request(ownerToken, NUMBER));
-        mockMvc.perform(verify(ownerToken, id, codeFromSms())).andExpect(status().isOk());
-
-        mockMvc.perform(request(ownerToken, NUMBER)).andExpect(status().isCreated());
-        assertThat(phoneNumberOf(OWNER)).isEqualTo(NUMBER);
-        assertThat(verifiedAt(OWNER)).isNotNull();
-    }
-
-    // ---- 도우미 ---------------------------------------------------------
-
-    private static MockHttpServletRequestBuilder request(String token, String phoneNumber) {
-        return post("/api/phone-verifications")
-                .header("Authorization", "Bearer " + token)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"phoneNumber\":\"%s\"}".formatted(phoneNumber));
-    }
-
-    private static MockHttpServletRequestBuilder verify(String token, long id, String code) {
-        return post("/api/phone-verifications/" + id + "/verify")
-                .header("Authorization", "Bearer " + token)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"code\":\"%s\"}".formatted(code));
-    }
-
-    private long idOf(MockHttpServletRequestBuilder builder) throws Exception {
-        String body = mockMvc.perform(builder).andExpect(status().isCreated())
-                .andReturn().getResponse().getContentAsString();
-        return ((Number) JsonPath.read(body, "$.id")).longValue();
-    }
-
-    /** 마지막으로 발송된 SMS에서 코드를 꺼낸다. 코드가 나가는 경로는 여기뿐이다. */
-    private static String codeFromSms() {
-        assertThat(CapturingSmsConfig.SENT).isNotEmpty();
-        String text = CapturingSmsConfig.SENT.get(CapturingSmsConfig.SENT.size() - 1);
-        Matcher matcher = CODE_IN_SMS.matcher(text);
-        assertThat(matcher.find()).as("SMS 본문에 6자리 코드가 있어야 한다: %s", text).isTrue();
-        return matcher.group(1);
-    }
-
-    private static String wrongCodeFor(String code) {
-        return code.equals("000000") ? "111111" : "000000";
-    }
-
-    private void insertUser(long id, String email, String nickname) {
+    private void insertUser(long id, String email) {
         jdbcClient.sql("""
                 INSERT INTO `user` (id, email, password_hash, nickname, created_at, updated_at)
                 VALUES (:id, :email, '$2a$10$notusedinthistest', :nickname, NOW(6), NOW(6))
-                """).param("id", id).param("email", email).param("nickname", nickname).update();
+                """).param("id", id).param("email", email).param("nickname", "인증" + id).update();
     }
 
-    private String verifiedAt(long userId) {
-        return jdbcClient.sql("SELECT phone_verified_at FROM `user` WHERE id = :id")
-                .param("id", userId).query(String.class).optional().orElse(null);
+    /** 그 회원이 그 번호를 인증한 상태로 만든다. */
+    private void markVerified(long userId, String phoneNumber) {
+        jdbcClient.sql("""
+                UPDATE `user` SET phone_number = :p, phone_verified_at = NOW(6) WHERE id = :id
+                """).param("p", phoneNumber).param("id", userId).update();
     }
 
     private String phoneNumberOf(long userId) {
@@ -417,20 +116,327 @@ class PhoneVerificationApiTest {
                 .param("id", userId).query(String.class).optional().orElse(null);
     }
 
-    private Integer attemptCountOf(long id) {
-        return jdbcClient.sql("SELECT attempt_count FROM phone_verification WHERE id = :id")
-                .param("id", id).query(Integer.class).single();
+    private LocalDateTime phoneVerifiedAtOf(long userId) {
+        return jdbcClient.sql("SELECT phone_verified_at FROM `user` WHERE id = :id")
+                .param("id", userId).query(LocalDateTime.class).optional().orElse(null);
     }
 
-    private String consumedAtOf(long id) {
-        return jdbcClient.sql("SELECT consumed_at FROM phone_verification WHERE id = :id")
-                .param("id", id).query(String.class).optional().orElse(null);
+    private String issue(String phone, VerificationPurpose purpose, IssueChannel channel)
+            throws Exception {
+        return issue(null, phone, purpose, channel);
     }
 
-    private long countVerifications() {
-        return jdbcClient.sql("""
-                SELECT COUNT(*) FROM phone_verification
-                WHERE user_id IN (SELECT id FROM `user` WHERE email LIKE :domain)
-                """).param("domain", "%" + DOMAIN).query(Long.class).single();
+    private String issue(String token, String phone, VerificationPurpose purpose,
+            IssueChannel channel) throws Exception {
+        return mockMvc.perform(issueRequest(token, phone, purpose, channel))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+    }
+
+    private MockHttpServletRequestBuilder issueRequest(String token, String phone,
+            VerificationPurpose purpose, IssueChannel channel) {
+        String channelField = channel == null ? "" : ",\"channel\":\"%s\"".formatted(channel.name());
+        MockHttpServletRequestBuilder builder = post("/api/phone-verifications")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"phoneNumber":"%s","purpose":"%s"%s}"""
+                        .formatted(phone, purpose.name(), channelField));
+        return token == null ? builder : builder.header("Authorization", "Bearer " + token);
+    }
+
+    /** 확인 요청. 코드가 티켓의 소유 증표이므로 본문에 실어 보낸다(account-api.md §3). */
+    private MockHttpServletRequestBuilder checkRequest(String token, long id, String code) {
+        MockHttpServletRequestBuilder builder =
+                post("/api/phone-verifications/" + id + "/check")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"code\":\"%s\"}".formatted(code));
+        return token == null ? builder : builder.header("Authorization", "Bearer " + token);
+    }
+
+    private static String codeOf(String body) {
+        return JsonPath.read(body, "$.code");
+    }
+
+    private static long idOf(String body) {
+        return ((Number) JsonPath.read(body, "$.id")).longValue();
+    }
+
+    @Test
+    @DisplayName("발급은 토큰 없이도 되고 응답에 코드와 sms: URI가 들어 있다")
+    void issuesWithoutToken() throws Exception {
+        String body = issue(PHONE, VerificationPurpose.SIGNUP, IssueChannel.MOBILE);
+
+        assertThat(body).contains("\"sendTo\":\"1666-3538\"");
+        String code = JsonPath.read(body, "$.code");
+        assertThat(code).startsWith("GETIT ").hasSize(12);
+
+        // 공백은 %20이어야 한다. +로 나가면 사용자가 "GETIT+482913"을 보내고 OCTOMO는
+        // 완전 일치로 대조하므로 기본 경로가 영원히 성립하지 않는다(설계 §2.2·§5.1).
+        assertThat((String) JsonPath.read(body, "$.smsUri"))
+                .isEqualTo("sms:1666-3538?body=" + code.replace(" ", "%20"));
+        assertThat(body).contains("\"qrCode\":null");
+    }
+
+    @Test
+    @DisplayName("PC 채널에만 QR을 발급한다 — QR도 호출 예산을 쓴다")
+    void issuesQrOnlyForPc() throws Exception {
+        String body = issue(PHONE, VerificationPurpose.SIGNUP, IssueChannel.PC);
+
+        assertThat((String) JsonPath.read(body, "$.qrCode"))
+                .startsWith("data:image/png;base64,");
+    }
+
+    @Test
+    @DisplayName("문자가 도착하기 전 확인은 오류가 아니라 verified=false다")
+    void checkBeforeDeliveryIsNotAnError() throws Exception {
+        String body = issue(PHONE, VerificationPurpose.SIGNUP, null);
+        long id = ((Number) JsonPath.read(body, "$.id")).longValue();
+
+        mockMvc.perform(checkRequest(null, id, codeOf(body)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.verified").value(false));
+    }
+
+    @Test
+    @DisplayName("문자가 도착하면 확인이 성립한다")
+    void checkSucceedsAfterDelivery() throws Exception {
+        String body = issue(PHONE, VerificationPurpose.SIGNUP, null);
+        long id = ((Number) JsonPath.read(body, "$.id")).longValue();
+        stub().deliver(PHONE, codeOf(body));
+
+        mockMvc.perform(checkRequest(null, id, codeOf(body)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.verified").value(true));
+
+        assertThat(verificationRepository.findById(id).orElseThrow().isVerified()).isTrue();
+    }
+
+    @Test
+    @DisplayName("이미 성립한 건을 다시 확인해도 제공자를 부르지 않는다")
+    void reCheckDoesNotCallProvider() throws Exception {
+        String body = issue(PHONE, VerificationPurpose.SIGNUP, null);
+        long id = ((Number) JsonPath.read(body, "$.id")).longValue();
+        stub().deliver(PHONE, codeOf(body));
+
+        mockMvc.perform(checkRequest(null, id, codeOf(body)))
+                .andExpect(status().isOk());
+        int callsAfterFirst = stub().existsCalls();
+
+        mockMvc.perform(checkRequest(null, id, codeOf(body)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.verified").value(true));
+
+        assertThat(stub().existsCalls()).isEqualTo(callsAfterFirst);
+    }
+
+    @Test
+    @DisplayName("확인 상한을 넘기면 429다 — 제공자 호출 예산을 서버가 지킨다")
+    void checkIsCapped() throws Exception {
+        String body = issue(PHONE, VerificationPurpose.SIGNUP, null);
+        long id = ((Number) JsonPath.read(body, "$.id")).longValue();
+
+        for (int i = 0; i < PhoneVerificationService.MAX_CHECKS; i++) {
+            mockMvc.perform(checkRequest(null, id, codeOf(body)))
+                    .andExpect(status().isOk());
+        }
+        mockMvc.perform(checkRequest(null, id, codeOf(body)))
+                .andExpect(status().isTooManyRequests());
+
+        assertThat(stub().existsCalls()).isEqualTo(PhoneVerificationService.MAX_CHECKS);
+    }
+
+    @Test
+    @DisplayName("같은 번호로 3분에 4번째 발급은 429다")
+    void issueIsRateLimitedPerPhoneNumber() throws Exception {
+        issue(PHONE, VerificationPurpose.SIGNUP, null);
+        issue(PHONE, VerificationPurpose.SIGNUP, null);
+        issue(PHONE, VerificationPurpose.SIGNUP, null);
+
+        mockMvc.perform(post("/api/phone-verifications")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"phoneNumber":"%s","purpose":"SIGNUP"}""".formatted(PHONE)))
+                .andExpect(status().isTooManyRequests());
+    }
+
+    @Test
+    @DisplayName("새 발급은 같은 번호·같은 목적의 이전 건을 밀어낸다")
+    void newIssueSupersedesPrevious() throws Exception {
+        String first = issue(PHONE, VerificationPurpose.SIGNUP, null);
+        long firstId = ((Number) JsonPath.read(first, "$.id")).longValue();
+        String second = issue(PHONE, VerificationPurpose.SIGNUP, null);
+        stub().deliver(PHONE, codeOf(first));
+
+        mockMvc.perform(checkRequest(null, firstId, codeOf(first)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PHONE_CODE_DISCARDED"));
+
+        assertThat(((Number) JsonPath.read(second, "$.id")).longValue()).isNotEqualTo(firstId);
+    }
+
+    @Test
+    @DisplayName("010으로 시작하지 않는 번호는 422다 — 제공자가 그 형식만 받는다")
+    void rejectsNonMobileNumber() throws Exception {
+        mockMvc.perform(post("/api/phone-verifications")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"phoneNumber":"0212345678","purpose":"SIGNUP"}"""))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+    }
+
+    @Test
+    @DisplayName("purpose가 없으면 422다")
+    void rejectsMissingPurpose() throws Exception {
+        mockMvc.perform(post("/api/phone-verifications")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"phoneNumber":"%s"}""".formatted(PHONE)))
+                .andExpect(status().isUnprocessableEntity());
+    }
+
+    @Test
+    @DisplayName("PASSWORD_RESET 발급은 계정 존재 여부를 흘리지 않는다")
+    void passwordResetIssueDoesNotLeakAccountExistence() throws Exception {
+        // 그 번호로 인증을 마친 계정이 실제로 있다. SIGNUP이면 409지만 PASSWORD_RESET은 아니다.
+        markVerified(OTHER, PHONE);
+
+        String taken = issue(PHONE, VerificationPurpose.PASSWORD_RESET, null);
+        String free = issue(OTHER_PHONE, VerificationPurpose.PASSWORD_RESET, null);
+
+        // 두 응답의 모양이 같아야 한다 — 다르면 그 차이가 곧 계정 존재 신호다.
+        assertThat((String) JsonPath.read(taken, "$.code")).startsWith("GETIT ").hasSize(12);
+        assertThat((String) JsonPath.read(taken, "$.sendTo"))
+                .isEqualTo(JsonPath.read(free, "$.sendTo"));
+        assertThat(taken).contains("\"qrCode\":null");
+        assertThat(JsonPath.<Object>read(taken, "$.qrCode"))
+                .isEqualTo(JsonPath.<Object>read(free, "$.qrCode"));
+    }
+
+    @Test
+    @DisplayName("CHANGE 발급은 토큰이 없으면 401이다")
+    void changeRequiresToken() throws Exception {
+        mockMvc.perform(post("/api/phone-verifications")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"phoneNumber":"%s","purpose":"CHANGE"}""".formatted(PHONE)))
+                .andExpect(status().isUnauthorized());
+    }
+    // ---- CHANGE — 회원 행을 쓰는 유일한 경로 ---------------------------------
+
+    @Test
+    @DisplayName("CHANGE 확인은 본인만 할 수 있다 — 남의 건이면 403이다")
+    void changeCheckRejectsAnotherUser() throws Exception {
+        String body = issue(otherToken, OTHER_PHONE, VerificationPurpose.CHANGE, null);
+        stub().deliver(OTHER_PHONE, JsonPath.read(body, "$.code"));
+
+        mockMvc.perform(checkRequest(ownerToken, idOf(body), codeOf(body)))
+                .andExpect(status().isForbidden());
+
+        // 남의 예산도 태우지 못한다.
+        assertThat(stub().existsCalls()).isZero();
+        assertThat(phoneNumberOf(OTHER)).isNull();
+    }
+
+    @Test
+    @DisplayName("CHANGE가 성립하면 회원의 번호와 인증 시각이 바뀌고 건이 소진된다")
+    void changeWritesUserOnSuccess() throws Exception {
+        String body = issue(ownerToken, PHONE, VerificationPurpose.CHANGE, null);
+        long id = idOf(body);
+        stub().deliver(PHONE, JsonPath.read(body, "$.code"));
+
+        mockMvc.perform(checkRequest(ownerToken, id, codeOf(body)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.verified").value(true));
+
+        assertThat(phoneNumberOf(OWNER)).isEqualTo(PHONE);
+        assertThat(phoneVerifiedAtOf(OWNER)).isNotNull();
+        assertThat(verificationRepository.findById(id).orElseThrow().isConsumed()).isTrue();
+    }
+
+    @Test
+    @DisplayName("발급과 확인 사이에 다른 계정이 그 번호를 인증했으면 409이고 회원을 쓰지 않는다")
+    void changeConflictsWhenNumberTakenMeanwhile() throws Exception {
+        String body = issue(ownerToken, PHONE, VerificationPurpose.CHANGE, null);
+        long id = idOf(body);
+        stub().deliver(PHONE, JsonPath.read(body, "$.code"));
+        markVerified(OTHER, PHONE);
+
+        mockMvc.perform(checkRequest(ownerToken, id, codeOf(body)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PHONE_NUMBER_TAKEN"));
+
+        assertThat(phoneNumberOf(OWNER)).isNull();
+        assertThat(phoneVerifiedAtOf(OWNER)).isNull();
+        assertThat(verificationRepository.findById(id).orElseThrow().isVerified()).isFalse();
+    }
+
+    // ---- 나머지 오류 경로 ------------------------------------------------
+
+    @Test
+    @DisplayName("이미 인증된 번호로 SIGNUP 발급은 409다 (ACC-PHONE-003)")
+    void signupRejectsAlreadyVerifiedNumber() throws Exception {
+        markVerified(OTHER, PHONE);
+
+        mockMvc.perform(issueRequest(null, PHONE, VerificationPurpose.SIGNUP, null))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PHONE_NUMBER_TAKEN"));
+    }
+
+    @Test
+    @DisplayName("만료된 건의 확인은 409다")
+    void checkOnExpiredIsConflict() throws Exception {
+        String body = issue(PHONE, VerificationPurpose.SIGNUP, null);
+        long id = idOf(body);
+        jdbcClient.sql("UPDATE phone_verification SET expires_at = :t WHERE id = :id")
+                .param("t", Instant.now().minusSeconds(60)).param("id", id).update();
+
+        mockMvc.perform(checkRequest(null, id, codeOf(body)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PHONE_CODE_EXPIRED"));
+
+        assertThat(stub().existsCalls()).isZero();
+    }
+
+    @Test
+    @DisplayName("없는 인증 건의 확인은 404다")
+    void checkOnUnknownIdIsNotFound() throws Exception {
+        mockMvc.perform(checkRequest(null, 99_999_999L, "GETIT 000000"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("PHONE_VERIFICATION_NOT_FOUND"));
+    }
+
+    @Test
+    @DisplayName("코드가 틀리면 403이고 조회 1회를 태운다 — id만으로는 남의 티켓을 못 쓴다")
+    void wrongCodeIsForbiddenAndBurnsACheck() throws Exception {
+        String body = issue(PHONE, VerificationPurpose.SIGNUP, null);
+        long id = idOf(body);
+        stub().deliver(PHONE, codeOf(body));
+
+        mockMvc.perform(checkRequest(null, id, "GETIT 000000"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+        // 익은 티켓이어도 코드를 모르면 성립 여부조차 알 수 없고, 시도는 예산을 쓴다.
+        assertThat(verificationRepository.findById(id).orElseThrow().getCheckCount()).isEqualTo(1);
+        assertThat(stub().existsCalls()).isZero();
+    }
+
+    @Test
+    @DisplayName("틀린 코드 10회면 상한이 소진돼 맞는 코드도 429다 — 추측은 100만분의 10이다")
+    void wrongCodesExhaustTheCap() throws Exception {
+        String body = issue(PHONE, VerificationPurpose.SIGNUP, null);
+        long id = idOf(body);
+        stub().deliver(PHONE, codeOf(body));
+
+        for (int i = 0; i < PhoneVerificationService.MAX_CHECKS; i++) {
+            mockMvc.perform(checkRequest(null, id, "GETIT %06d".formatted(i)))
+                    .andExpect(status().isForbidden());
+        }
+        mockMvc.perform(checkRequest(null, id, codeOf(body)))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("RATE_LIMITED"));
+
+        assertThat(stub().existsCalls()).isZero();
     }
 }

@@ -5,7 +5,19 @@ import java.util.List;
 
 /** search-api.md §5.7. {@code search}는 §3 응답과 같은 구조다. */
 public record SearchChatResponse(Interpretation interpretation, List<Unsupported> unsupportedExpressions,
-        List<Unresolved> unresolvedValues, Fallback fallback, SearchResponse.Page search) {
+        List<Unresolved> unresolvedValues, Fallback fallback, SearchResponse.Page search,
+        long totalCount, List<Refinement> refinements) {
+
+    /**
+     * 좁히기 제안 하나. 값이 두 종류 이상인 항목만 만든다(`SRCH-BOT-021`) — 전부 같은 값이면
+     * 눌러도 줄지 않으므로 제안이 아니라 방해다.
+     *
+     * <p>{@code filter}는 {@code GET /api/search/listings} 파라미터 이름과 1:1이며 칩과 같은
+     * 어휘다. {@code count}는 이 값을 더했을 때의 건수이므로 사용자가 누르기 전에 결과를
+     * 예상할 수 있다.
+     */
+    public record Refinement(String filter, Object value, String label, long count) {
+    }
 
     public record Interpretation(List<Chip> chips, AppliedFilters filters) {
     }
@@ -17,12 +29,13 @@ public record SearchChatResponse(Interpretation interpretation, List<Unsupported
     /** 실제로 검색에 적용된 조건 전체. 그대로 {@code GET /api/search/listings}에 실을 수 있다. */
     public record AppliedFilters(LocalDate dateFrom, LocalDate dateTo, String time, List<String> seatTypes,
             List<String> seatGrades, List<Integer> floors, List<String> zones, Integer maxFrontNumber,
-            Integer quantity, boolean adjacentOnly, String keyword, List<String> deliveryMethods, String sort) {
+            Integer quantity, boolean adjacentOnly, String keyword, List<String> deliveryMethods,
+            List<String> genres, String sort) {
 
         static AppliedFilters of(SearchFilters f) {
             return new AppliedFilters(f.dateFrom(), f.dateTo(), f.time(), f.seatTypes(), f.seatGrades(), f.floors(),
                     f.zones(), f.maxFrontNumber(), f.quantity(), f.adjacentOnly(), f.keyword(), f.deliveryMethods(),
-                    "PRICE_ASC");
+                    f.genres(), "PRICE_ASC");
         }
     }
 

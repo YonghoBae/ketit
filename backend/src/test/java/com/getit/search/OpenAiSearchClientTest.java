@@ -27,7 +27,7 @@ class OpenAiSearchClientTest {
     private static final String SLOTS = """
             {"performanceQuery":"아이유","dateFrom":"2026-09-12","dateTo":"2026-09-13","time":null,
              "seatTypes":["RESERVED"],"seatGrades":["VIP"],"floors":[1],"zones":[],"maxFrontNumber":null,
-             "quantity":2,"adjacentOnly":true,"deliveryMethods":[],"keyword":null,"sort":"PRICE_ASC",
+             "quantity":2,"adjacentOnly":true,"deliveryMethods":[],"genres":[],"keyword":null,"sort":"PRICE_ASC",
              "unsupportedExpressions":["좋은 자리"]}
             """;
 
@@ -49,7 +49,7 @@ class OpenAiSearchClientTest {
 
     private OpenAiSearchClient client(Duration timeout) {
         return new OpenAiSearchClient(mapper, "test-only",
-                URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/responses"),
+                URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/responses"), "test-model",
                 HttpClient.newBuilder().connectTimeout(timeout).build(), timeout);
     }
 
@@ -89,11 +89,12 @@ class OpenAiSearchClientTest {
         assertThat(result.slots().unsupportedExpressions()).containsExactly("좋은 자리");
         assertThat(calls.get()).isEqualTo(1);
         JsonNode sent = lastRequest.get();
-        assertThat(sent.path("model").asString()).isEqualTo("gpt-5.6-luna");
+        // 모델은 설정으로 바뀐다. 여기서는 설정값이 그대로 실리는지만 본다.
+        assertThat(sent.path("model").asString()).isEqualTo("test-model");
         assertThat(sent.path("store").asBoolean()).isFalse();
         assertThat(sent.at("/text/format/strict").asBoolean()).isTrue();
         assertThat(sent.at("/text/format/schema/additionalProperties").asBoolean()).isFalse();
-        assertThat(sent.at("/text/format/schema/required").size()).isEqualTo(15);
+        assertThat(sent.at("/text/format/schema/required").size()).isEqualTo(16);
         assertThat(sent.path("instructions").asString()).contains("2026-09-10T21:00:00+09:00");
         assertThat(sent.at("/input/0/content").asString()).isEqualTo("이번 주말 아이유 VIP 1층 연석 2장");
         assertThat(sent.has("tools")).isFalse();
@@ -140,7 +141,7 @@ class OpenAiSearchClientTest {
     void missingKeyNeverCallsTheModel() {
         respondWith(SLOTS);
         OpenAiSearchClient client = new OpenAiSearchClient(mapper, " ",
-                URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/responses"),
+                URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/responses"), "test-model",
                 HttpClient.newHttpClient(), Duration.ofSeconds(1));
 
         assertThat(client.interpret("아이유", Instant.now()).failure()).isEqualTo("MODEL_API_ERROR");

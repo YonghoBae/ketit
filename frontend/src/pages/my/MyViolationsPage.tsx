@@ -6,7 +6,7 @@ import { LoadingState } from '../../features/common/AsyncState'
 import { cardClass, EmptyNote } from '../../features/my/ui'
 import { useMyProfile, useProfileResource } from '../../features/profile/useProfileResource'
 import { profileWorkspace } from '../../features/profile/workspace'
-import { ProfileError, ProfilePreviewNotice } from '../../features/profile/ProfileFeedback'
+import { ProfileError } from '../../features/profile/ProfileFeedback'
 
 const date = (value: string) => new Date(value).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })
 function ViolationItems({ initial, token, userId }: { initial: ViolationPage; token: string; userId: number }) {
@@ -42,7 +42,7 @@ function ViolationList({ token, userId }: { token: string; userId: number }) {
 }
 export default function MyViolationsPage() {
   const { data, token, loading, error, reload } = useMyProfile()
-  return <div className="mx-auto grid w-full max-w-3xl gap-4 px-4 py-6"><h1 className="text-2xl font-extrabold">내 판매 제재 이력</h1><ProfilePreviewNotice />
+  return <div className="grid w-full gap-4"><h1 className="sr-only">내 판매 제재 이력</h1>
     {loading && <LoadingState />}{!!error && <ProfileError error={error} retry={() => void reload()} />}
     {data && token && <ViolationList key={`${token}:${data.id}`} token={token} userId={data.id} />}
   </div>

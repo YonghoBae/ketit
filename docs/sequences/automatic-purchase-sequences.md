@@ -651,7 +651,7 @@ sequenceDiagram
             DB-->>SA: commit. 잠금 해제
         end
     and 수동 구매 레인
-        Note right of MB: 프론트엔드가 토스페이먼츠 결제위젯으로 카드 인증을 먼저 마치고 paymentKey·orderId·amount 를 받는다. 서버는 카드 원문·CVC 를 전혀 받지 않는다
+        Note right of MB: 위젯 경로다. 프론트엔드가 토스페이먼츠 결제위젯으로 카드 인증을 먼저 마치고 paymentKey·orderId·amount 를 받는다. 등록해 둔 카드를 지목하면 위젯 없이 빌링 승인으로 간다(AP-PAY-010). 어느 쪽이든 서버는 카드 원문·CVC 를 전혀 받지 않는다
         MB->>SB: POST /api/listings/5120/purchase with paymentKey, orderId, amount, expectedUnitPrice
         SB->>DB: SELECT listing FOR UPDATE. 잠금 대기
     and 두 번째 자동 매처 레인
@@ -683,7 +683,7 @@ sequenceDiagram
 확정 사항
 
 - 트랜잭션 경계: 승자의 등록·매칭·선점 트랜잭션 하나와 결과 트랜잭션 하나. 패자는 잠금 획득 후 상태 확인만 하고 자기 트랜잭션을 끝낸다.
-- 외부 호출 횟수: 승자 승인 1회(자동구매는 `POST /v1/billing/{billingKey}` 빌링 승인, 수동구매는 `POST /v1/payments/confirm` 결제 승인 — 둘 다 승인 후에는 같은 `payment`·`order` 흐름으로 합류한다, AP-PAY-010). **패자 두 경로 모두 0회** — 수동 구매자는 `POST /v1/payments/confirm`을 호출하기 전에 409로 끝나고, 두 번째 매처는 첫 줄에서 종료한다.
+- 외부 호출 횟수: 승자 승인 1회(자동구매는 `POST /v1/billing/{billingKey}` 빌링 승인, 수동구매는 위젯 키를 보냈으면 `POST /v1/payments/confirm` 결제 승인, 등록 카드를 지목했으면 자동구매와 같은 빌링 승인 — 어느 쪽이든 승인 후에는 같은 `payment`·`order` 흐름으로 합류한다, AP-PAY-010). 이 다이어그램은 위젯 경로를 그린다. **패자 두 경로 모두 0회** — 수동 구매자는 승인을 호출하기 전에 409로 끝나고, 두 번째 매처는 첫 줄에서 종료한다.
 - 상태 소유자: `listing`과 `agent`, `payment`의 전이는 잠금을 보유한 매칭 서비스 한 곳뿐이며, 유일 제약이 애플리케이션 로직 밖의 마지막 방어선이다.
 
 > SEQ-10은 서로 다른 두 매물이 같은 에이전트를 동시에 선택했을 때 조건부 갱신 한 줄이 승자를 결정한다는 것을 보인다. 요구사항: AP-MATCH-008, AP-PAY-009, AP-TEST-001.

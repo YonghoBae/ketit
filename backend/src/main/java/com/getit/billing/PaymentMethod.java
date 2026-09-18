@@ -40,8 +40,16 @@ public class PaymentMethod extends BaseTimeEntity {
     @Column(name = "billing_key", length = 200)
     private String billingKey;
 
+    /**
+     * 카드 발급사. <b>제공자가 준 값이다</b> — 등록 확정 시 토스 응답의 {@code card.issuerCode}로
+     * 덮어쓴다(두 자리 코드). 사용자가 신고한 값을 믿지 않는다.
+     */
     @Column(name = "issuer_code", nullable = false, length = 20)
     private String issuerCode;
+
+    /** 토스가 준 {@code card.cardType}. 한글이다(`신용`·`체크`·`기프트`). 확정 전에는 null이다. */
+    @Column(name = "card_type", length = 10)
+    private String cardType;
 
     @Column(name = "masked_number", nullable = false, length = 16)
     private String maskedNumber;
@@ -87,11 +95,24 @@ public class PaymentMethod extends BaseTimeEntity {
         return new PaymentMethod(userId, issuerCode, maskedNumber, alias, providerIdempotencyKey);
     }
 
-    /** 발급 확정. 이 시점부터 에이전트가 이 결제수단을 선택할 수 있다. */
-    public void activate(String issuedBillingKey, String issuedMaskedNumber) {
+    /**
+     * 발급 확정. 이 시점부터 에이전트가 이 결제수단을 선택할 수 있다.
+     *
+     * <p>마스킹 번호·발급사·카드 종류는 제공자가 준 값으로 덮어쓴다. 제공자가 주지 않았으면
+     * 임시 값을 그대로 둔다 — 덮어쓸 근거가 없는데 지우면 화면에 빈 칸이 남는다.
+     */
+    public void activate(
+            String issuedBillingKey, String issuedMaskedNumber,
+            String issuedIssuerCode, String issuedCardType) {
         this.billingKey = issuedBillingKey;
         if (issuedMaskedNumber != null && !issuedMaskedNumber.isBlank()) {
             this.maskedNumber = issuedMaskedNumber;
+        }
+        if (issuedIssuerCode != null && !issuedIssuerCode.isBlank()) {
+            this.issuerCode = issuedIssuerCode;
+        }
+        if (issuedCardType != null && !issuedCardType.isBlank()) {
+            this.cardType = issuedCardType;
         }
     }
 
@@ -153,6 +174,10 @@ public class PaymentMethod extends BaseTimeEntity {
 
     public String getIssuerCode() {
         return issuerCode;
+    }
+
+    public String getCardType() {
+        return cardType;
     }
 
     public String getMaskedNumber() {

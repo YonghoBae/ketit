@@ -69,7 +69,7 @@ public class KopisHttpClient implements KopisClient {
                 requiredDate(element, "prfpdto"),
                 optionalText(element, "genrenm"),
                 httpsPoster(optionalText(element, "poster")),
-                optionalText(element, "fcltynm"),
+                venueName(optionalText(element, "fcltynm")),
                 optionalText(element, "mt10id"),
                 optionalText(element, "pcseguidance"));
     }
@@ -91,6 +91,54 @@ public class KopisHttpClient implements KopisClient {
         }
         String trimmed = raw.trim();
         return trimmed.startsWith("http://") ? "https://" + trimmed.substring("http://".length()) : trimmed;
+    }
+
+    /**
+     * 공연장 이름에서 같은 말을 두 번 적은 괄호를 없앤다.
+     *
+     * <p>KOPIS {@code fcltynm}은 {@code 시설명 (홀명)} 꼴인데, 홀이 하나뿐인 공연장은 홀명에
+     * 시설명을 그대로 넣어 준다. 그러면 {@code 정극장 (구. M시어터) (정극장 (구. M시어터) )}처럼
+     * 같은 문구가 두 번 보인다(실측: 화면에서 줄이 넘쳐 두 줄을 먹었다). 괄호 안이 앞부분과
+     * 같을 때만 괄호를 떼고, 다를 때는 KOPIS가 넣은 군더더기 공백만 정리한다.
+     *
+     * <p>{@link #httpsPoster}와 같은 이유로 저장 전에 한 번만 처리한다 — 응답 조립이나 프론트에서
+     * 고치면 같은 변환이 여러 곳으로 번진다.
+     */
+    private static String venueName(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        if (!trimmed.endsWith(")")) {
+            return trimmed;
+        }
+        int open = matchingOpenParen(trimmed);
+        if (open <= 0) {
+            return trimmed;
+        }
+        String facility = trimmed.substring(0, open).trim();
+        String hall = trimmed.substring(open + 1, trimmed.length() - 1).trim();
+        if (facility.isEmpty() || hall.isEmpty()) {
+            return trimmed;
+        }
+        return hall.equals(facility) ? facility : facility + " (" + hall + ")";
+    }
+
+    /** 끝 괄호와 짝이 되는 여는 괄호 위치. 괄호가 중첩돼 있어 뒤에서부터 깊이를 센다. */
+    private static int matchingOpenParen(String value) {
+        int depth = 0;
+        for (int index = value.length() - 1; index >= 0; index--) {
+            char character = value.charAt(index);
+            if (character == ')') {
+                depth++;
+            } else if (character == '(') {
+                depth--;
+                if (depth == 0) {
+                    return index;
+                }
+            }
+        }
+        return -1;
     }
 
     @Override

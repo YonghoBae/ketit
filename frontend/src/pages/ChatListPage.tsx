@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { useAuth } from '../auth/AuthProvider'
 import { ApiError } from '../api/client'
 import { chatWorkspace } from '../features/chat/workspace'
-import { ChatError, ChatPreviewNotice } from '../features/chat/ChatFeedback'
+import { ChatError } from '../features/chat/ChatFeedback'
 import { useProfileResource } from '../features/profile/useProfileResource'
 import { LoadingState } from '../features/common/AsyncState'
 import Button from '../features/common/Button'
@@ -22,7 +22,7 @@ function Rooms({ token }: { token: string | null }) {
     return page
   }, [token, cursor, cursors])
   const { data, loading, error, reload } = useProfileResource(`${token}:${cursor}`, request)
-  return <div className="mx-auto grid w-full max-w-3xl gap-4"><h1 className="text-2xl font-extrabold">주문 채팅</h1><ChatPreviewNotice />
+  return <div className="grid w-full gap-4"><h1 className="sr-only">주문 채팅</h1>
     {loading && <LoadingState />}{!!error && <ChatError error={error} retry={() => { setCursors([undefined]); void reload() }} />}
     {data && !data.items.length && <EmptyNote>결제한 주문의 채팅방이 없습니다.</EmptyNote>}
     <ul className="grid gap-3">{data?.items.map(room => <li key={room.roomId}><Link to={`/chat/${room.roomId}`} className="grid min-h-11 gap-2 rounded-md border border-line bg-surface p-4"><strong className="break-words">{room.listingTitleSummary}</strong><span>{room.counterpartNickname} · {room.myRole === 'BUYER' ? '구매' : '판매'}</span><span className="break-words text-sm">{room.lastMessage?.preview ?? '아직 메시지가 없습니다.'}</span>{room.unreadCount > 0 && <span>읽지 않은 메시지 {room.unreadCount}건</span>}</Link></li>)}</ul>

@@ -31,7 +31,16 @@ function SwitchRoom() { const nav = useNavigate(); return <button onClick={() =>
 function mount(path = '/chat/7781') {
   return render(<MemoryRouter initialEntries={[path]}><SwitchRoom /><Routes><Route path="/chat" element={<ChatListPage />} /><Route path="/chat/:threadId" element={<ChatRoomPage />} /><Route path="/trade/:orderId" element={<OrderChatSummary orderId={9107} />} /></Routes></MemoryRouter>)
 }
-async function ready() { await screen.findByLabelText('메시지') }
+/**
+ * 입력칸이 보이는 것만으로는 구독이 끝났다고 볼 수 없다. 구독은 room이 채워진 뒤
+ * useEffect에서 일어나고(useOrderChat), 효과는 커밋 이후에 실행되므로 입력칸이 DOM에
+ * 있어도 socket.callbacks가 아직 비어 있는 순간이 존재한다. 기계가 바쁠 때 그 틈이
+ * 벌어져 socket.callbacks[0]이 undefined가 됐다 — 아래 테스트 여덟 곳이 그 값을 쓴다.
+ */
+async function ready() {
+  await screen.findByLabelText('메시지')
+  await waitFor(() => expect(socket.callbacks.length).toBeGreaterThan(0))
+}
 describe('order chat', () => {
   it('uses one send button and preserves text after cancelling an image', async () => {
     const { container } = mount(); await ready()

@@ -7,8 +7,7 @@ import { LoadingState } from '../../features/common/AsyncState'
 import { cardClass, MenuGroup, MenuItem } from '../../features/my/ui'
 import { useMyProfile } from '../../features/profile/useProfileResource'
 import ProfileSummary from '../../features/profile/ProfileSummary'
-import { ProfileError, ProfilePreviewNotice } from '../../features/profile/ProfileFeedback'
-import SellerReviewSection from '../../features/profile/SellerReviewSection'
+import { ProfileError } from '../../features/profile/ProfileFeedback'
 
 const quickLinks = [
   ['구매 내역', '/my/purchases', 'purchase'],
@@ -76,8 +75,8 @@ export default function MyHomePage() {
     try { await logout(); navigate('/login', { replace: true }) }
     finally { setBusy(false) }
   }
-  return <div className="mx-auto grid w-full max-w-3xl gap-4 px-4 py-6">
-    <h1 className="text-2xl font-extrabold">MY</h1><ProfilePreviewNotice />
+  return <div className="grid w-full gap-4">
+    <h1 className="sr-only">MY</h1>
     {loading && <LoadingState />}
     {!!error && <ProfileError error={error} retry={() => void reload()} />}
     {profile && <>
@@ -90,7 +89,6 @@ export default function MyHomePage() {
         {profile.reactivationPendingListingCount > 0 && <p className="text-sm">다시 활성화할 매물이 {profile.reactivationPendingListingCount}개 있습니다. <Link className="underline" to="/my/listings">내 매물 관리</Link>에서 확인해주세요.</p>}
         <p className="font-bold">보유 포인트: {typeof profile.pointBalance === 'number' ? `${profile.pointBalance.toLocaleString('ko-KR')}P` : '확인 필요'}</p>
       </section>
-      <SellerReviewSection sellerId={profile.id} />
       <section aria-labelledby="my-quick-links-title">
         <h2 id="my-quick-links-title" className="mb-2 px-1 text-base font-extrabold">거래 현황</h2>
         <div className="grid grid-cols-3 gap-2">

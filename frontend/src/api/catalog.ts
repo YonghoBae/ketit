@@ -1,11 +1,26 @@
 import { apiRequest, toQuery, type Page } from './client'
-import type { ListingSummary, PerformanceDetail, PerformanceSession, PerformanceSummary } from './types'
+import type { ListingSummary, PerformanceDetail, PerformanceListItem, PerformanceSession } from './types'
 
 export type SearchFilters = {
   dateFrom?: string; dateTo?: string; time?: 'MORNING' | 'AFTERNOON' | 'EVENING'
   seatTypes?: string[]; seatGrades?: string[]; floors?: number[]; zones?: string[]
   maxFrontNumber?: number; quantity?: number; adjacentOnly?: boolean; keyword?: string
-  deliveryMethods?: string[]; sort?: 'PRICE_ASC'; cursor?: string; limit?: number
+  deliveryMethods?: string[]; genres?: string[]; sort?: 'PRICE_ASC'; cursor?: string; limit?: number
+}
+
+/** 인기 목록. `windowHours`를 서버가 주므로 화면이 창 길이를 숫자로 박지 않는다. */
+export type PopularPerformances = {
+  items: {
+    performanceId: number
+    title: string
+    genre: string | null
+    venueName: string
+    posterUrl: string | null
+    viewCount: number
+    listingCount: number
+    lowestUnitPrice: number
+  }[]
+  windowHours: number
 }
 
 export type SearchChip = {
@@ -21,12 +36,21 @@ export type SearchInterpretation = {
     dateFrom: string | null; dateTo: string | null; time: SearchFilters['time'] | null
     seatTypes: string[]; seatGrades: string[]; floors: number[]; zones: string[]
     maxFrontNumber: number | null; quantity: number | null; adjacentOnly: boolean | null
-    keyword: string | null; deliveryMethods: string[]; sort: SearchFilters['sort'] | null
+    keyword: string | null; deliveryMethods: string[]; genres: string[]
+    sort: SearchFilters['sort'] | null
   }
 }
 
 export type SearchIssue = { expression?: string; filter?: string; value?: string; reason: string }
 export type SearchClearedSelection = { filter: string; value: unknown; reason: 'OPTION_DISAPPEARED' }
+
+/** 좁히기 제안 하나. 값이 두 종류 이상인 항목만 온다(SRCH-BOT-021). */
+export type SearchRefinement = {
+  filter: SearchChip['filter']
+  value: string | number | boolean | string[] | number[]
+  label: string
+  count: number
+}
 
 export type SearchChatResponse = {
   interpretation: SearchInterpretation
@@ -34,7 +58,33 @@ export type SearchChatResponse = {
   unresolvedValues: SearchIssue[]
   fallback: { reason: string; notice: string } | null
   search: Page<ListingSummary> & { clearedSelections: SearchClearedSelection[] }
+  /** 조건에 맞는 전체 건수. `search.items`는 요청한 개수만큼만 담긴다(SRCH-BOT-020). */
+  totalCount: number
+  refinements: SearchRefinement[]
 }
+
+/**
+ * 내 공연 선반의 한 칸(`PERF-VIEW-004`·`PERF-WISH-002`).
+ *
+ * 집계 세 필드는 공연 목록(`GET /api/performances`)과 **이름까지 같다.** 화면이 같은
+ * `PerformanceCard`를 쓰기 때문이고, 값도 같은 판정에서 나온다(`PERF-BROWSE-001`).
+ */
+export type ShelfPerformance = {
+  id: number
+  title: string
+  genre: string | null
+  venueName: string | null
+  posterUrl: string | null
+  startsOn: string
+  endsOn: string
+  availableListingCount: number
+  /** NORMAL 매물이 없으면 null이다. 0이나 정가로 대체하지 않는다. */
+  lowestNormalPrice: number | null
+  dutchListingCount: number
+}
+
+export type ViewedPerformance = ShelfPerformance & { viewedAt: string; wished: boolean }
+export type WishedPerformance = ShelfPerformance & { wishedAt: string }
 
 export type PerformanceSyncFailureReason = 'REQUIRED_FIELD_MISSING' | 'MALFORMED_RESPONSE' | 'KOPIS_CALL_FAILED' | 'PERSIST_FAILED'
 export type PerformanceSyncRun = {
@@ -45,11 +95,40 @@ export type PerformanceSyncRun = {
 }
 
 export const catalogApi = {
-  performances: (params: { q?: string; startsFrom?: string; startsTo?: string; cursor?: string; limit?: number } = {}) =>
-    apiRequest<Page<PerformanceSummary>>(`/api/performances${toQuery(params)}`),
+  performances: (params: { q?: string; genre?: string; startsFrom?: string; startsTo?: string; hasAvailableListings?: boolean; cursor?: string; limit?: number } = {}) =>
+    apiRequest<Page<PerformanceListItem>>(`/api/performances${toQuery(params)}`),
+  /** 적재된 장르와 장르별 공연 수(`PERF-BROWSE-003`). 화면이 장르를 하드코딩하지 않는 근거다. */
+  performanceGenres: (hasAvailableListings = true, signal?: AbortSignal) =>
+    apiRequest<{ items: { genre: string; performanceCount: number }[] }>(
+      `/api/performances/genres${toQuery({ hasAvailableListings })}`, { signal }),
+  // PERF-BROWSE-002. 공연은 검색 필터가 아니라 진입점이라 경로에 들어간다 — /api/search/listings에
+  // performanceId를 붙이는 경로는 없다(SRCH-FLT-001의 필터 집합은 닫혀 있다).
+  performanceListings: (id: number, params: { sessionId?: number; cursor?: string; limit?: number } = {}, signal?: AbortSignal) =>
+    apiRequest<Page<ListingSummary>>(`/api/performances/${id}/listings${toQuery(params)}`, { signal }),
   performance: (id: number, signal?: AbortSignal) => apiRequest<PerformanceDetail>(`/api/performances/${id}`, { signal }),
   seatGrades: (id: number) => apiRequest<{ performanceId: number; seatGradeParsed: boolean; faceValueInputRequired: boolean; grades: { name: string; faceValue: number }[] }>(`/api/performances/${id}/seat-grades`),
   sessions: (id: number, cursor?: string) => apiRequest<Page<PerformanceSession>>(`/api/performances/${id}/sessions${toQuery({ upcomingOnly: true, limit: 100, cursor })}`),
+  /** 최근 24시간 조회가 많은 공연(`PERF-VIEW-002`). 공개 읽기다. */
+  popularPerformances: (limit = 5, signal?: AbortSignal) =>
+    apiRequest<PopularPerformances>(`/api/performances/popular${toQuery({ limit })}`, { signal }),
+  /** 공연 상세를 열었다는 기록(`PERF-VIEW-001`). 같은 회원·공연은 서버가 한 시간에 한 번만 센다. */
+  recordPerformanceView: (token: string, id: number) =>
+    apiRequest<void>(`/api/performances/${id}/views`, { method: 'POST', token }),
+  /** 본인이 최근에 본 공연(`PERF-VIEW-004`). 공연당 한 줄이고 최근 순이다. */
+  viewedPerformances: (token: string, limit = 20, signal?: AbortSignal) =>
+    apiRequest<{ items: ViewedPerformance[] }>(`/api/performances/viewed${toQuery({ limit })}`, { token, signal }),
+  /** 찜한 공연(`PERF-WISH-002`). 공연 기간이 끝난 공연은 서버가 빼고 돌려준다. */
+  wishedPerformances: (token: string, limit = 20, signal?: AbortSignal) =>
+    apiRequest<{ items: WishedPerformance[] }>(`/api/performances/wishes${toQuery({ limit })}`, { token, signal }),
+  /** 내가 찜한 공연 식별자 전체. 목록이 카드마다 묻지 않고 하트를 겹쳐 그리는 근거다. */
+  wishedIds: (token: string, signal?: AbortSignal) =>
+    apiRequest<{ performanceIds: number[] }>('/api/performances/wished-ids', { token, signal }),
+  /** 그 공연을 찜했는지(`PERF-WISH-001`). 공연 상세는 공개 읽기라 회원별 값을 담지 않는다. */
+  wishState: (token: string, id: number, signal?: AbortSignal) =>
+    apiRequest<{ wished: boolean }>(`/api/performances/${id}/wish`, { token, signal }),
+  /** 찜하기·해제. 둘 다 멱등하다 — 같은 상태로 두 번 눌러도 성공이다(`PERF-WISH-001`). */
+  wishPerformance: (token: string, id: number, wished: boolean) =>
+    apiRequest<void>(`/api/performances/${id}/wish`, { method: wished ? 'PUT' : 'DELETE', token }),
   search: (filters: SearchFilters = {}, signal?: AbortSignal) => apiRequest<Page<ListingSummary> & { clearedSelections: SearchClearedSelection[] }>(`/api/search/listings${toQuery(filters)}`, { signal }),
   filterOptions: (filters: Omit<SearchFilters, 'sort' | 'cursor' | 'limit'> = {}) =>
     apiRequest<Record<string, unknown>>(`/api/search/filter-options${toQuery(filters)}`),

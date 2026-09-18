@@ -4,7 +4,15 @@ import { ApiError, createIdempotencyKey, tradeApi, type LinkedAccount, type Link
 import { USE_MOCK_API } from '../../config/runtime'
 import Button from '../common/Button'
 import TextField from '../common/TextField'
-import { EmptyNote } from '../my/ui'
+import { cardClass, EmptyNote, StatusPill } from '../my/ui'
+
+const BANKS: ReadonlyArray<readonly [code: string, name: string]> = [
+  ['004', '국민은행'], ['088', '신한은행'], ['011', '농협은행'], ['020', '우리은행'], ['081', 'KEB하나은행'],
+  ['003', '기업은행'], ['090', '카카오뱅크'], ['999', '싸피은행'], ['001', '한국은행'], ['002', '산업은행'],
+  ['023', 'SC제일은행'], ['027', '시티은행'], ['032', '대구은행'], ['034', '광주은행'], ['035', '제주은행'],
+  ['037', '전북은행'], ['039', '경남은행'], ['045', '새마을금고'],
+]
+const bankName = (code: string) => BANKS.find(([value]) => value === code)?.[1]
 
 const emptyDraft = (): LinkedAccountRegistration => ({ bankCode: '', accountNo: '', holderName: '' })
 const previewVerified: LinkedAccount = { id: 12, bankCode: '004', maskedAccountNo: '•••••••• 4821', holderName: '김싸피', verified: true, verifiedAt: '2026-08-26T18:03:11+09:00', purpose: ['SETTLEMENT'] }
@@ -42,6 +50,7 @@ export default function SettlementAccountPanel({ token }: { token: string }) {
   const [error, setError] = useState('')
   const [resultUnknown, setResultUnknown] = useState(false)
   const connectKey = useRef<Mutation>(null)
+  const errorBanner = useRef<HTMLDivElement>(null)
   const verifyKey = useRef<Mutation>(null)
 
   const load = useCallback(async () => {
@@ -52,10 +61,11 @@ export default function SettlementAccountPanel({ token }: { token: string }) {
     finally { setLoading(false) }
   }, [token])
   useEffect(() => { void Promise.resolve().then(load) }, [load])
+  useEffect(() => { if (error) errorBanner.current?.focus() }, [error])
 
   function validateDraft(value: LinkedAccountRegistration) {
     const next: Record<string, string> = {}
-    if (!/^\d{3}$/.test(value.bankCode)) next.bankCode = '은행 코드 숫자 3자리를 입력해주세요.'
+    if (!bankName(value.bankCode)) next.bankCode = '은행을 선택해주세요.'
     if (!/^\d{1,16}$/.test(value.accountNo)) next.accountNo = '계좌번호 숫자 1~16자를 입력해주세요.'
     if (!value.holderName.trim() || value.holderName.trim().length > 60) next.holderName = '예금주명을 1~60자로 입력해주세요.'
     return next
@@ -97,14 +107,14 @@ export default function SettlementAccountPanel({ token }: { token: string }) {
       {state.verified ? <AccountCard account={state.verified} label="인증 완료 · 정산 수령 계좌" /> : <EmptyNote hint="판매 매물을 등록하려면 먼저 1원 인증을 완료해주세요.">인증된 정산 계좌가 없습니다</EmptyNote>}
       {state.pending && <div className="grid gap-3 rounded-md border border-green-line bg-surface p-4 shadow-sm"><AccountCard account={state.pending} label={state.verified ? '새 계좌 인증 진행 중 · 기존 계좌 유지' : '인증 진행 중 · 아직 정산 불가'} plain /><p className="text-xs leading-5 text-ink-secondary">입금 적요의 4자리 코드는 10분 동안 유효하며 5회 틀리면 계좌 연결부터 다시 시작해야 합니다.</p><form className="grid gap-3" onSubmit={(event) => void verify(event)} noValidate><TextField label="1원 인증 코드" inputMode="numeric" autoComplete="one-time-code" maxLength={4} value={authCode} onChange={(event) => setAuthCode(event.target.value.replace(/\D/g, ''))} error={fieldErrors.authCode} /><Button type="submit" busy={verifying}>{verifying ? '확인 중…' : '계좌 인증 완료'}</Button></form></div>}
     </>}
-    {error && <div role="alert" className="rounded-md bg-orange-soft p-3 text-sm font-semibold text-ink">{error}{resultUnknown && <button type="button" className="ml-2 underline" onClick={() => state.pending ? void verify() : void connect()}>같은 요청 다시 확인</button>}</div>}
+    {error && <div ref={errorBanner} tabIndex={-1} role="alert" className="rounded-md bg-orange-soft p-3 text-sm font-semibold text-ink">{error}{resultUnknown && <button type="button" className="ml-2 underline" onClick={() => state.pending ? void verify() : void connect()}>같은 요청 다시 확인</button>}</div>}
     {message && <p role="status" className="rounded-md border border-green-line bg-green-soft p-3 text-sm font-bold text-green-deep">{message}</p>}
     {!state.pending && <Button variant="secondary" onClick={() => { setShowForm((value) => !value); setError(''); setFieldErrors({}) }}>{state.verified ? '정산 계좌 교체' : '정산 계좌 연결'}</Button>}
-    {showForm && <form className="grid gap-4 rounded-md border border-line bg-surface p-4 shadow-sm" onSubmit={connect} noValidate autoComplete="off"><div><h3 className="font-bold text-ink">{state.verified ? '새 정산 계좌 연결' : '정산 계좌 연결'}</h3><p className="mt-1 text-xs leading-5 text-ink-secondary">인증에 성공하기 전까지 기존 정산 계좌는 그대로 유지됩니다.</p></div><TextField label="은행 코드" inputMode="numeric" placeholder="숫자 3자리" maxLength={3} value={draft.bankCode} onChange={(event) => setDraft({ ...draft, bankCode: event.target.value.replace(/\D/g, '') })} error={fieldErrors.bankCode} /><TextField label="계좌번호" inputMode="numeric" placeholder="하이픈 없이 숫자만" maxLength={16} value={draft.accountNo} onChange={(event) => setDraft({ ...draft, accountNo: event.target.value.replace(/\D/g, '') })} error={fieldErrors.accountNo} /><TextField label="예금주명" maxLength={60} value={draft.holderName} onChange={(event) => setDraft({ ...draft, holderName: event.target.value })} error={fieldErrors.holderName} hint="최종 예금주명과 은행 코드는 금융기관 조회 결과로 표시됩니다." /><div className="flex gap-2"><Button type="submit" busy={connecting}>{connecting ? '연결 중…' : '1원 보내기'}</Button><Button variant="secondary" onClick={() => { setShowForm(false); setDraft(emptyDraft()); connectKey.current = null }}>취소</Button></div></form>}
+    {showForm && <form className="grid gap-4 rounded-md border border-line bg-surface p-4 shadow-sm" onSubmit={connect} noValidate autoComplete="off"><div><h3 className="font-bold text-ink">{state.verified ? '새 정산 계좌 연결' : '정산 계좌 연결'}</h3><p className="mt-1 text-xs leading-5 text-ink-secondary">인증에 성공하기 전까지 기존 정산 계좌는 그대로 유지됩니다.</p></div><div className="grid gap-2"><label htmlFor="linked-account-bank" className="text-sm font-bold text-ink">은행</label><select id="linked-account-bank" autoFocus value={draft.bankCode} onChange={(event) => setDraft({ ...draft, bankCode: event.target.value })} aria-invalid={fieldErrors.bankCode ? true : undefined} className="min-h-12 w-full min-w-0 rounded-md border border-line bg-surface px-3 text-base text-ink"><option value="">은행을 선택해주세요</option>{BANKS.map(([code, name]) => <option key={code} value={code}>{name}</option>)}</select>{fieldErrors.bankCode && <p role="alert" className="text-sm text-red-800">{fieldErrors.bankCode}</p>}</div><TextField label="계좌번호" inputMode="numeric" placeholder="하이픈 없이 숫자만" maxLength={16} value={draft.accountNo} onChange={(event) => setDraft({ ...draft, accountNo: event.target.value.replace(/\D/g, '') })} error={fieldErrors.accountNo} /><TextField label="예금주명" maxLength={60} value={draft.holderName} onChange={(event) => setDraft({ ...draft, holderName: event.target.value })} error={fieldErrors.holderName} hint="최종 예금주명은 금융기관 조회 결과로 표시됩니다." /><div className="flex gap-2"><Button type="submit" busy={connecting}>{connecting ? '연결 중…' : '1원 보내기'}</Button><Button variant="secondary" onClick={() => { setShowForm(false); setDraft(emptyDraft()); connectKey.current = null }}>취소</Button></div></form>}
     {state.verified && <Link to="/sell" className="inline-flex min-h-11 items-center justify-center rounded-md bg-ink px-4 text-sm font-bold text-white">매물 등록하기</Link>}
   </section>
 }
 
 function AccountCard({ account, label, plain = false }: { account: LinkedAccount; label: string; plain?: boolean }) {
-  return <div className={plain ? '' : 'rounded-md bg-surface p-4 shadow-sm'}><div className="flex items-start justify-between gap-3"><div><strong className="text-sm text-ink">{account.holderName}</strong><p className="mt-1 text-sm text-ink-secondary">은행 {account.bankCode} · {account.maskedAccountNo}</p></div><span className={`shrink-0 rounded-pill px-2 py-0.5 text-xs font-bold ${account.verified ? 'bg-green-soft text-green-deep' : 'bg-soft text-ink-secondary'}`}>{label}</span></div></div>
+  return <div className={plain ? '' : cardClass}><div className="flex items-start justify-between gap-3"><div><strong className="text-sm text-ink">{account.holderName}</strong><p className="mt-1 text-sm text-ink-secondary">{bankName(account.bankCode) ?? `은행 ${account.bankCode}`} · {account.maskedAccountNo}</p></div><StatusPill on={account.verified}>{label}</StatusPill></div></div>
 }

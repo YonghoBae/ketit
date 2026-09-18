@@ -14,7 +14,7 @@ export function createReviewPreview(): typeof reviewsApi {
     orders: async () => ({ items: [{ id: 9107, status: 'CONFIRMED', sellerId: 733, listing: { performanceTitle: 'KETIT 예시 공연' } }], nextCursor: null, hasNext: false }),
     seller: async id => {
       if (![733, 734, 4021].includes(id)) throw new ApiError(404, 'USER_NOT_FOUND', '판매자를 찾을 수 없습니다.')
-      return { id, nickname: id === 733 ? '예시 판매자' : '첫 거래 판매자', reviewScore: id !== 733 ? null : written.size ? 4.2 : 4, encoreVibeScore: id !== 733 ? 50 : written.size ? 65 : 60, sellerStatus: 'ACTIVE', sellerCancelledOrderCount: 0 }
+      return { id, nickname: id === 733 ? '예시 판매자' : id === 4021 ? '제이엠' : '첫 거래 판매자', reviewScore: id !== 733 ? null : written.size ? 4.2 : 4, encoreVibeScore: id !== 733 ? 50 : written.size ? 65 : 60, sellerStatus: 'ACTIVE', sellerCancelledOrderCount: 0 }
     },
     list: async (id, cursor) => {
       if (![733, 734, 4021].includes(id)) throw new ApiError(404, 'USER_NOT_FOUND', '판매자를 찾을 수 없습니다.')

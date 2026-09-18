@@ -28,7 +28,7 @@ function PrototypeTradePage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <h1 className="sr-only text-2xl font-bold text-ink md:not-sr-only">거래 진행</h1>
+      <h1 className="sr-only">거래 진행</h1>
       <div className="grid grid-cols-1 gap-6 md:grid-cols-[1fr_360px]">
         <div className="flex flex-col gap-4">
           <section className="rounded-lg border border-green-line bg-green-soft p-5">
@@ -102,7 +102,7 @@ function PrototypeTradePage() {
             </div>
             <div className="flex justify-between gap-4">
               <dt className="text-sm text-ink-secondary">구매 방식</dt>
-              {/* 하드코딩하지 않는다 — 예약구매로 체결된 주문만 그렇게 말한다. */}
+              {/* 하드코딩하지 않는다 — 자동구매로 체결된 주문만 그렇게 말한다. */}
               <dd className="text-sm font-semibold text-ink">{orderOriginLabel(order)}</dd>
             </div>
           </dl>
@@ -116,7 +116,7 @@ function PrototypeTradePage() {
               <dd className="text-sm font-semibold text-ink">{won(order.deliveryFee)}</dd>
             </div>
             <div className="flex justify-between gap-4">
-              <dt className="text-sm text-ink-secondary">정가 (KOPIS 연동)</dt>
+              <dt className="text-sm text-ink-secondary">정가</dt>
               <dd className="text-sm font-semibold text-ink-secondary line-through">
                 {won(ticket.listPrice)}
               </dd>

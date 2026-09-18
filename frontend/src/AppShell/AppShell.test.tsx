@@ -19,7 +19,7 @@ describe('mobile bottom nav', () => {
     renderAt('/')
     const nav = screen.getByRole('navigation', { name: '주요 화면' })
     const expected = [
-      ['티켓', '/'], ['라스트콜', '/lastcall'], ['판매', '/sell'],
+      ['티켓', '/'], ['라스트콜', '/lastcall'], ['챗봇', '/search/chat'],
       ['자동구매', '/agents'], ['마이', '/my'],
     ]
     for (const [label, href] of expected) {
@@ -36,7 +36,7 @@ describe('desktop header', () => {
       ['KETIT', '/'],
       ['마켓', '/'],
       ['검색', '/search'],
-      ['예약구매', '/agents'],
+      ['자동구매', '/agents'],
       ['채팅', '/chat'],
       ['판매', '/sell'],
       ['알림', '/notifications'],
@@ -74,14 +74,14 @@ describe('2차 이관 라우트', () => {
     ['/checkout/jekyll', '안전결제'],
     ['/chat', '주문 채팅'],
     ['/chat/thread-1', '주문 채팅'],
-    ['/agents/new/chat', '예약구매 조건 대화'],
-    ['/agents/agent-1/chat', '예약구매 조건 대화'],
-    ['/agents/agent-1/match', '예약구매 매칭 완료'],
+    ['/agents/new/chat', '자동구매 조건 대화'],
+    ['/agents/agent-1/chat', '자동구매 조건 대화'],
+    ['/agents/agent-1/match', '자동구매 매칭 완료'],
     ['/trade/order-1/dispute', '거래 문제 신고 (분쟁)'],
     ['/sell', '판매 등록'],
     ['/reverse/new', '자동구매 설정'],
-    ['/reverse/rev-1', '역경매 목표가 예약'],
-    ['/reverse/listings/rev-1', '역경매 티켓'],
+    ['/reverse/rev-1', '자동구매'],
+    ['/reverse/listings/rev-1', '자동인하 티켓'],
     ['/my', 'MY'],
     ['/my/profile', '프로필 관리'],
     ['/my/wishlist', '관심 티켓'],
@@ -142,7 +142,7 @@ describe('/search', () => {
   it('renders the dedicated search screen, not the market home', () => {
     renderAt('/search')
     expect(
-      screen.getByRole('heading', { level: 1, name: '검색 · AI 필터' }),
+      screen.getByRole('heading', { level: 1, name: '티켓 검색' }),
     ).toBeInTheDocument()
     // 칩은 검색 후에만 그린다. 검색 전 화면임을 안내 문구로 확인한다.
     expect(screen.getByText('무엇을 찾으세요?')).toBeInTheDocument()
@@ -161,20 +161,20 @@ describe('route chrome', () => {
   })
 
   // 원본 search (4016)은 글로벌 헤더가 아니라 백바 + 하단 탭이다.
-  it('gives /search a 검색 · AI 필터 back bar and keeps the bottom nav', () => {
+  it('gives /search a 티켓 검색 back bar and keeps the bottom nav', () => {
     renderAt('/search')
     expect(screen.queryByRole('banner', { name: '모바일 헤더' })).not.toBeInTheDocument()
     const backBar = screen.getByRole('banner', { name: '화면 헤더' })
-    expect(within(backBar).getByText('검색 · AI 필터')).toBeInTheDocument()
+    expect(within(backBar).getByText('티켓 검색')).toBeInTheDocument()
     expect(within(backBar).getByRole('button', { name: '뒤로' })).toBeInTheDocument()
     expect(screen.getByRole('navigation', { name: '주요 화면' })).toBeInTheDocument()
   })
 
-  it('gives /agents a 예약 구매 title bar with a bell, no back button, and the bottom nav', () => {
+  it('gives /agents a 자동구매 title bar with a bell, no back button, and the bottom nav', () => {
     renderAt('/agents')
     expect(screen.queryByRole('banner', { name: '모바일 헤더' })).not.toBeInTheDocument()
     const titleBar = screen.getByRole('banner', { name: '화면 헤더' })
-    expect(within(titleBar).getByText('예약 구매')).toBeInTheDocument()
+    expect(within(titleBar).getByText('자동구매')).toBeInTheDocument()
     expect(within(titleBar).queryByRole('button', { name: '뒤로' })).not.toBeInTheDocument()
     expect(within(titleBar).getByRole('link', { name: '알림' })).toHaveAttribute(
       'href',
@@ -185,7 +185,7 @@ describe('route chrome', () => {
 
   it.each([
     ['/tickets/jekyll', '티켓 상세'],
-    ['/agents/new', '예약구매 조건 설정'],
+    ['/agents/new', '자동구매 조건 설정'],
   ])('shows a back bar and no bottom nav on %s', (path, title) => {
     renderAt(path)
     expect(screen.queryByRole('banner', { name: '모바일 헤더' })).not.toBeInTheDocument()

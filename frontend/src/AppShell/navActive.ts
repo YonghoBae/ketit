@@ -6,7 +6,7 @@
  */
 const extraPrefixes: Record<string, string[]> = {
   '/my': ['/my', '/trade'],
-  // 역경매 예약도 예약구매 탭이다.
+  // 자동인하 예약도 자동구매 탭이다.
   '/agents': ['/agents', '/reverse'],
 }
 

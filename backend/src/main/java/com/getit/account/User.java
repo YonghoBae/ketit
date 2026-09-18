@@ -17,10 +17,10 @@ import java.time.Instant;
 /**
  * 회원. 스키마 정본은 docs/erd/getit-erd.md §3.1이다.
  *
- * <p>가입은 이메일·비밀번호·닉네임 세 값만 받고 {@code seller_status = ACTIVE},
- * {@code review_score = NULL}, {@code phone_number = NULL}로 시작한다
- * ({@code ACC-AUTH-001}, {@code ACC-PROF-001}). 휴대전화 인증·계좌 연결·결제수단 등록은
- * 가입 시점에 요구하지 않는다.
+ * <p>가입은 이메일·비밀번호·닉네임과 소유 확인을 마친 휴대전화 인증 건을 받고
+ * {@code seller_status = ACTIVE}, {@code review_score = NULL}로 시작하며 {@code phone_number}·
+ * {@code phone_verified_at}은 그 인증 건의 번호로 채워진다({@code ACC-AUTH-001},
+ * {@code ACC-PROF-001}). 계좌 연결·결제수단 등록은 가입 시점에 요구하지 않는다.
  *
  * <p>{@code password_hash}는 솔트를 포함한 단방향 해시이며 원문도 해시도 어떤 응답·로그에도
  * 나가지 않는다({@code ACC-AUTH-002}). 그래서 그 게터만 package-private이다.
@@ -134,6 +134,16 @@ public class User extends BaseTimeEntity {
     public void verifyPhone(String verifiedNumber, Instant at) {
         this.phoneNumber = verifiedNumber;
         this.phoneVerifiedAt = at;
+    }
+
+    /**
+     * 비밀번호 교체. 호출자가 이미 해시한 값을 받는다 — 인코더를 엔터티가 들지 않는다.
+     *
+     * <p>{@code ACC-AUTH-002}는 그대로다. 저장되는 것은 솔트를 포함한 단방향 해시뿐이고
+     * 원문도 해시도 어떤 응답·로그에도 나가지 않는다.
+     */
+    public void changePassword(String newPasswordHash) {
+        this.passwordHash = newPasswordHash;
     }
 
     /**
