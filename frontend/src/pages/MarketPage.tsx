@@ -7,8 +7,8 @@ import CategoryTabs from '../features/market/CategoryTabs'
 import GenreChips from '../features/market/GenreChips'
 import { usePerformanceGenres } from '../api/usePerformanceGenres'
 import PerformanceCard from '../features/market/PerformanceCard'
-import PopularChart from '../features/market/PopularChart'
-import ApiPopularChart from '../features/market/ApiPopularChart'
+import LastcallHero from '../features/market/LastcallHero'
+import ApiLastcallHero from '../features/market/ApiLastcallHero'
 import { usePerformanceBrowse } from '../api/usePerformanceBrowse'
 import { USE_REAL_API } from '../config/runtime'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
@@ -84,9 +84,8 @@ export default function MarketPage() {
           모든 매물이 정가 이하 · 중개 수수료 0원
         </p>
       </div>
-      {/* 목업은 하드코딩 순위를 쓰고, 실제 API는 조회 기록으로 순위를 만든다(`PERF-VIEW-002`). */}
-      {!USE_REAL_API && !category && <PopularChart tickets={tickets} />}
-      {USE_REAL_API && !category && <ApiPopularChart />}
+      {!USE_REAL_API && !category && <LastcallHero tickets={tickets} />}
+      {USE_REAL_API && !category && <ApiLastcallHero />}
       {!category && <LastcallPage embedded />}
       <section aria-labelledby="listings-heading" className="flex flex-col gap-3">
         <h2 id="listings-heading" className="text-base font-extrabold text-ink">

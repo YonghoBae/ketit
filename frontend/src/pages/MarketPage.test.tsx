@@ -26,16 +26,17 @@ const listings = () => screen.getByRole('region', { name: '지금 거래 가능�
 const cardCount = () => within(listings()).getAllByRole('link', { name: /뮤지컬|DAY6|IU/ }).length
 
 describe('MarketPage', () => {
-  it('shows up to five popular performances in a swipeable hero', async () => {
+  it('shows up to five imminent performances in a swipeable hero', async () => {
     const user = userEvent.setup()
     renderAt('/')
-    const hero = screen.getByRole('region', { name: '많이 본 공연' })
+    const hero = screen.getByRole('region', { name: '라스트콜 공연' })
     expect(within(hero).getAllByRole('link')).toHaveLength(5)
     expect(hero).toHaveTextContent('뮤지컬 지킬앤하이드')
-    expect(within(hero).getByRole('link', { name: '1위 뮤지컬 지킬앤하이드 상세 보기' })).toHaveAttribute('href', '/performances/jekyll')
+    expect(hero).toHaveTextContent('공연 임박 순')
+    expect(within(hero).getByRole('link', { name: '1번째 뮤지컬 지킬앤하이드 상세 보기' })).toHaveAttribute('href', '/performances/jekyll')
     expect(within(hero).getByLabelText('5개 중 1번째 공연')).toBeInTheDocument()
-    await user.click(within(hero).getByRole('button', { name: '2번째 인기 공연 보기' }))
-    expect(within(hero).getByRole('button', { name: '2번째 인기 공연 보기' })).toHaveAttribute('aria-current', 'true')
+    await user.click(within(hero).getByRole('button', { name: '2번째 라스트콜 공연 보기' }))
+    expect(within(hero).getByRole('button', { name: '2번째 라스트콜 공연 보기' })).toHaveAttribute('aria-current', 'true')
   })
 
   it('lists one card per performance with its listing count and lowest normal price', () => {

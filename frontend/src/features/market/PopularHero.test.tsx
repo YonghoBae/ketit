@@ -14,7 +14,7 @@ describe('PopularHero', () => {
     const { container } = render(<MemoryRouter><PopularHero items={items} description="조회 기준" /></MemoryRouter>)
     expect(screen.getByRole('img', { name: '첫 번째 공연 포스터' })).toHaveClass('object-contain')
     expect(container.querySelectorAll('li')).toHaveLength(3)
-    expect(screen.getByRole('link', { name: '1위 첫 번째 공연 상세 보기' })).toHaveClass('scale-100')
+    expect(screen.getByRole('link', { name: '1번째 첫 번째 공연 상세 보기' })).toHaveClass('scale-100')
   })
 
   it('keeps the poster frame when an image fails', () => {
