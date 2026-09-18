@@ -215,7 +215,7 @@ describe('AgentCreatePage', () => {
     expect(screen.getByText('희망 회차').nextElementSibling).toHaveTextContent(
       '8/25(월) 19:30, 8/27(수) 19:30',
     )
-    expect(screen.getByText('좌석 유형 · 등급').nextElementSibling).toHaveTextContent(
+    expect(screen.getByText('좌석 형태 · 등급').nextElementSibling).toHaveTextContent(
       '지정석 · VIP석 / R석',
     )
     expect(screen.getByText('최소 판매자 평점').nextElementSibling).toHaveTextContent(

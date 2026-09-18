@@ -83,7 +83,7 @@ export type Order = {
 export const orderStatusLabel: Record<OrderStatus, string> = {
   PAID: '양도 대기',
   TICKET_SENT: '양도 확인 대기',
-  CONFIRMED: '구매 확정',
+  CONFIRMED: '구매확정',
   DISPUTED: '분쟁 접수됨',
   REFUND_PENDING: '환불 진행 중',
   CANCELLED: '취소됨',
@@ -958,13 +958,13 @@ export type TicketRef = {
 
 /** 최근 본 목록이 찜/미찜을 함께 보이도록 `deathnote`·`iu`는 일부러 빠져 있다. */
 export const wishlist: TicketRef[] = [
-  { id: 'wish-laughs', ticketId: 'laughs', badge: '실시간 인하 중', reverseListingId: 'rv-laughs' },
+  { id: 'wish-laughs', ticketId: 'laughs', badge: '자동인하 중', reverseListingId: 'rv-laughs' },
   { id: 'wish-day6', ticketId: 'day6', badge: '안전결제' },
   { id: 'wish-jekyll', ticketId: 'jekyll', badge: '직접 수령' },
 ]
 
 export const recentlyViewed: TicketRef[] = [
-  { id: 'recent-laughs', ticketId: 'laughs', badge: '실시간 인하 중', reverseListingId: 'rv-laughs' },
+  { id: 'recent-laughs', ticketId: 'laughs', badge: '자동인하 중', reverseListingId: 'rv-laughs' },
   { id: 'recent-day6', ticketId: 'day6', badge: 'KETIT 페이' },
   { id: 'recent-deathnote', ticketId: 'deathnote', badge: 'KETIT 페이' },
   { id: 'recent-iu', ticketId: 'iu', badge: 'KETIT 페이' },
@@ -1130,7 +1130,7 @@ export type ReverseListing = {
   floorPrice: number
   stepAmount: number
   stepIntervalLabel: string
-  /** 다음 자동 인하까지. fixture 문자열. */
+  /** 다음 자동인하까지. fixture 문자열. */
   nextDropLabel: string
   endLabel: string
 }
@@ -1205,7 +1205,7 @@ export const sellerListings: SellerListing[] = [
     ticketId: 'laughs',
     kind: 'DUTCH',
     status: 'AVAILABLE',
-    badge: '실시간 인하 중',
+    badge: '자동인하 중',
     subLabel: '공연까지 9일',
     reverseListingId: 'rv-laughs',
   },
@@ -1214,7 +1214,7 @@ export const sellerListings: SellerListing[] = [
     ticketId: 'deathnote',
     kind: 'DUTCH',
     status: 'AVAILABLE',
-    badge: '실시간 인하 중',
+    badge: '자동인하 중',
     subLabel: '공연까지 16일',
     reverseListingId: 'rv-deathnote',
   },
@@ -1303,7 +1303,7 @@ export const sellFormOptions = {
     {
       id: 'DUTCH' as const,
       title: '자동인하 (자동인하)',
-      description: '시작가부터 최저가까지 설정한 주기마다 자동 인하돼요.',
+      description: '시작가부터 최저가까지 설정한 주기마다 자동인하돼요.',
     },
   ],
   quantities: ['1매', '2매', '3매', '4매'],
@@ -1424,7 +1424,7 @@ export const searchResults: SearchResult[] = [
     seatLabel: 'R석 1층 7열',
     price: 152000,
     dutch: true,
-    noteLabel: '실시간 인하 · 30분마다 2,000원↓',
+    noteLabel: '자동인하 · 30분마다 2,000원↓',
     adjacentGuaranteed: true,
   },
 ]

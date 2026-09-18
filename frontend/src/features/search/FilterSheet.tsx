@@ -87,7 +87,7 @@ export default function FilterSheet({ open, onClose, options, value, onApply }: 
           )}
         </Axis>
 
-        <Axis label="거래방식" options={options.deliveryMethods}>
+        <Axis label="전달 방법" options={options.deliveryMethods}>
           {(option) => (
             <Choice key={option.value} option={option} on={(draft.deliveryMethods ?? []).includes(String(option.value))}
               onClick={() => patch({ deliveryMethods: toggle(draft.deliveryMethods, String(option.value)) })} />

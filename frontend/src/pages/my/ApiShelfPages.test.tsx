@@ -55,7 +55,7 @@ it('최근 본 공연은 서버가 준 공연을 그리고 매물 집계도 함�
   expect(within(cards[0]).getByText('연극 라면')).toBeInTheDocument()
   expect(within(cards[0]).getByText('판매 중인 매물 없음')).toBeInTheDocument()
   expect(within(cards[1]).getByText('매물 3건')).toBeInTheDocument()
-  expect(within(cards[1]).getByText('실시간 인하 1건')).toBeInTheDocument()
+  expect(within(cards[1]).getByText('자동인하 1건')).toBeInTheDocument()
   // 하트 상태는 서버의 wished를 따른다.
   expect(within(cards[1]).getByRole('button', { name: /찜 해제/ })).toBeInTheDocument()
   expect(within(cards[0]).getByRole('button', { name: /찜하기/ })).toBeInTheDocument()

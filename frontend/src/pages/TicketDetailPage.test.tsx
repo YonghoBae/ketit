@@ -21,7 +21,7 @@ describe('TicketDetailPage', () => {
     expect(screen.getByText('뮤지컬 지킬앤하이드')).toBeInTheDocument()
     expect(screen.getByText('샤롯데씨어터')).toBeInTheDocument()
     // 원본 `.seat-card`는 좌석등급 / 구역 · 열 / 매수 3칸이다.
-    expect(screen.getByText('좌석등급').nextElementSibling).toHaveTextContent('R석')
+    expect(screen.getByText('좌석 등급').nextElementSibling).toHaveTextContent('R석')
     expect(screen.getByText('구역 · 열').nextElementSibling).toHaveTextContent('2층 3열')
     expect(screen.getByText('매수').nextElementSibling).toHaveTextContent('2매 연석')
     expect(

@@ -14,7 +14,7 @@ export const cardClass = 'rounded-md border border-line bg-surface p-4 shadow-sm
  */
 export function Badge({ label }: { label: string }) {
   const tone =
-    label === '실시간 인하 중'
+    label === '자동인하 중'
       ? 'bg-orange-soft text-ink'
       : label === '직접 수령'
         ? 'bg-soft text-ink-secondary'

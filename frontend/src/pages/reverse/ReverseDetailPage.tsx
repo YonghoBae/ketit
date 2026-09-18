@@ -87,7 +87,7 @@ function ReverseDetailBody({
             <dd className="text-sm font-bold text-ink">{won(listing.nextPrice)}</dd>
           </div>
           <div className="rounded-sm bg-soft p-3">
-            <dt className="text-xs text-ink-secondary">자동 인하까지</dt>
+            <dt className="text-xs text-ink-secondary">자동인하까지</dt>
             <dd className="text-sm font-bold text-green-deep">{listing.nextDropLabel}</dd>
           </div>
         </dl>
@@ -96,7 +96,7 @@ function ReverseDetailBody({
       <dl className="grid grid-cols-3 gap-2">
         {[
           ['인하 금액', won(listing.stepAmount)],
-          ['가격 인하 주기', listing.stepIntervalLabel],
+          ['인하 주기', listing.stepIntervalLabel],
           ['인하 종료', listing.endLabel],
         ].map(([label, value]) => (
           <div key={label} className="rounded-md bg-soft p-3">
@@ -118,7 +118,7 @@ function ReverseDetailBody({
 
       <dl className="grid grid-cols-3 gap-3 rounded-md bg-surface p-4">
         {[
-          ['좌석등급', ticket.seatGrade],
+          ['좌석 등급', ticket.seatGrade],
           ['구역 · 열', ticket.seatDetail],
           ['매수', ticket.quantityLabel],
         ].map(([label, value]) => (

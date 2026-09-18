@@ -116,7 +116,7 @@ export default function TicketDetailPage() {
           {/* 5. 좌석 · 캐스팅 */}
           <dl className="grid grid-cols-3 gap-3 rounded-md bg-surface p-4">
             {[
-              ['좌석등급', ticket.seatGrade],
+              ['좌석 등급', ticket.seatGrade],
               ['구역 · 열', ticket.seatDetail],
               ['매수', ticket.quantityLabel],
             ].map(([label, value]) => (

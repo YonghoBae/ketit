@@ -25,7 +25,7 @@ export function useListingDetail(listingId: number | null, token?: string | null
         setState({
           data: null,
           loading: false,
-          error: error instanceof Error ? error : new Error('매물 상세를 불러오지 못했습니다.'),
+          error: error instanceof Error ? error : new Error('티켓 정보를 불러오지 못했습니다.'),
           notFound: error instanceof ApiError && error.status === 404,
         })
       }

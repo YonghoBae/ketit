@@ -54,9 +54,9 @@ describe('MarketPage', () => {
   it('shows the dutch count as a badge instead of a shifting price', () => {
     renderAt('/')
     // 더치 현재가는 조회 시각의 함수라(SRCH-FLT-003) 목록에 금액으로 싣지 않는다. 건수만 싣는다.
-    expect(within(listings()).getByText(/실시간 인하 1건/)).toBeInTheDocument()
+    expect(within(listings()).getByText(/자동인하 1건/)).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '마감임박' })).not.toBeInTheDocument()
-    expect(within(listings()).queryByText('실시간 인하 중')).not.toBeInTheDocument()
+    expect(within(listings()).queryByText('자동인하 중')).not.toBeInTheDocument()
   })
 
   it('names the section by its unit and keeps every performance in it', () => {
