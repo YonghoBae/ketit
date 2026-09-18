@@ -1,9 +1,8 @@
 import { performanceTitle } from './performanceTitle'
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router'
 import { catalogApi, type PopularPerformances } from '../../api/catalog'
-import { won } from '../../data/mockData'
 import { Skeleton } from '../common/Skeleton'
+import PopularHero from './PopularHero'
 
 /**
  * 최근 많이 본 공연(`PERF-VIEW-002`).
@@ -36,49 +35,18 @@ export default function ApiPopularChart() {
 
   // 실패하면 조용히 사라진다. 인기 목록은 보조 정보이고, 이것 때문에 홈에 오류를 띄우면
   // 정작 볼 수 있는 매물 목록까지 못 읽는다.
-  if (failed) return null
+  if (failed) return <PopularHero items={[]} description="최근 조회 기록 기준" />
 
   if (!data) {
     return (
-      <section className="grid gap-3 rounded-lg bg-ink p-4 sm:p-6">
+      <section className="grid min-h-[390px] content-end gap-3 rounded-lg bg-ink p-5 sm:min-h-[440px] sm:p-8">
         <p role="status" className="sr-only">많이 본 공연을 불러오는 중이에요.</p>
         <Skeleton className="h-6 w-40 bg-white/15" />
-        {[0, 1, 2].map((row) => <Skeleton key={row} className="h-12 w-full bg-white/10" />)}
+        <Skeleton className="h-10 w-3/4 bg-white/10" />
+        <Skeleton className="h-5 w-1/2 bg-white/10" />
       </section>
     )
   }
 
-  if (data.items.length === 0) return null
-
-  return (
-    <section aria-labelledby="popular-heading" className="grid gap-3 rounded-lg bg-ink p-4 text-white sm:p-6">
-      <div>
-        <h2 id="popular-heading" className="text-xl font-extrabold">많이 본 공연</h2>
-        <p className="mt-1 text-xs text-white/70">최근 {data.windowHours}시간 기준이에요.</p>
-      </div>
-      <ol className="grid gap-1">
-        {data.items.map((item, index) => (
-          <li key={item.performanceId}>
-            <Link
-              to={`/performances/${item.performanceId}`}
-              className="grid grid-cols-[2rem_2.75rem_minmax(0,1fr)_auto] items-center gap-3 rounded-md px-2 py-2 transition-colors duration-200 ease-out hover:bg-white/10 focus-visible:bg-white/10 sm:grid-cols-[2.5rem_3.25rem_minmax(0,1fr)_auto]"
-            >
-              <strong className="text-center text-xl tabular-nums">{index + 1}</strong>
-              {item.posterUrl
-                ? <img src={item.posterUrl} alt="" width={52} height={68} className="aspect-[3/4] w-full rounded-sm object-cover" />
-                : <span aria-hidden="true" className="aspect-[3/4] w-full rounded-sm bg-white/15" />}
-              <span className="min-w-0">
-                <span className="block truncate text-sm font-bold sm:text-base">{performanceTitle(item.title, item.venueName)}</span>
-                <span className="mt-0.5 block truncate text-xs text-white/65">{item.venueName}</span>
-              </span>
-              <span className="text-right">
-                <span className="block text-sm font-bold tabular-nums">{won(item.lowestUnitPrice)}부터</span>
-                <span className="mt-0.5 block text-xs text-white/60 tabular-nums">매물 {item.listingCount}건</span>
-              </span>
-            </Link>
-          </li>
-        ))}
-      </ol>
-    </section>
-  )
+  return <PopularHero description={`최근 ${data.windowHours}시간 조회 기준`} items={data.items.slice(0, 5).map((item) => ({ id: item.performanceId, title: performanceTitle(item.title, item.venueName), venueName: item.venueName, posterUrl: item.posterUrl, listingCount: item.listingCount, lowestUnitPrice: item.lowestUnitPrice }))} />
 }

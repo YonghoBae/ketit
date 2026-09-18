@@ -26,18 +26,16 @@ const listings = () => screen.getByRole('region', { name: '지금 거래 가능�
 const cardCount = () => within(listings()).getAllByRole('link', { name: /뮤지컬|DAY6|IU/ }).length
 
 describe('MarketPage', () => {
-  it('shows the realtime popular chart and filters it by genre', async () => {
+  it('shows up to five popular performances in a swipeable hero', async () => {
     const user = userEvent.setup()
     renderAt('/')
-    const chart = screen.getByRole('region', { name: '실시간 인기차트' })
-    expect(chart).toHaveTextContent('뮤지컬 지킬앤하이드')
-    expect(chart).toHaveTextContent('DAY6 2026 WORLD TOUR')
-    expect(chart).toHaveTextContent('2계단 상승')
-
-    await user.click(within(chart).getByRole('button', { name: '인기차트 콘서트' }))
-    expect(chart).toHaveTextContent('DAY6 2026 WORLD TOUR')
-    expect(chart).toHaveTextContent('IU THE GOLDEN HOUR')
-    expect(chart).not.toHaveTextContent('뮤지컬 지킬앤하이드')
+    const hero = screen.getByRole('region', { name: '많이 본 공연' })
+    expect(within(hero).getAllByRole('link')).toHaveLength(5)
+    expect(hero).toHaveTextContent('뮤지컬 지킬앤하이드')
+    expect(within(hero).getByRole('link', { name: '1위 뮤지컬 지킬앤하이드 상세 보기' })).toHaveAttribute('href', '/performances/jekyll')
+    expect(within(hero).getByLabelText('5개 중 1번째 공연')).toBeInTheDocument()
+    await user.click(within(hero).getByRole('button', { name: '2번째 인기 공연 보기' }))
+    expect(within(hero).getByRole('button', { name: '2번째 인기 공연 보기' })).toHaveAttribute('aria-current', 'true')
   })
 
   it('lists one card per performance with its listing count and lowest normal price', () => {
