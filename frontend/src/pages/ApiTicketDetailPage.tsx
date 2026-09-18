@@ -29,7 +29,7 @@ export default function ApiTicketDetailPage() {
   const [deliveryIndex, setDeliveryIndex] = useState(0)
 
   if (listingId === null || notFound) return <Navigate to="/" replace />
-  if (loading) return <LoadingState message="매물 상세를 불러오는 중이에요." />
+  if (loading) return <LoadingState message="티켓 정보를 불러오는 중이에요." />
   if (error || !data) return <ErrorState error={error} title="매물을 불러오지 못했어요." action={<Link className="inline-flex min-h-11 items-center font-bold text-green-deep" to="/">마켓으로 돌아가기</Link>} />
 
   const { listing, performance } = data
@@ -60,7 +60,7 @@ export default function ApiTicketDetailPage() {
         <div>
           <p className="text-sm text-ink-secondary line-through">1매 정가 {won(listing.faceValue)}</p>
           <p className="flex items-baseline gap-2"><strong className="text-2xl font-extrabold text-ink">{won(listing.currentUnitPrice)}</strong><span className="text-sm font-bold text-green-deep">-{discountRate}%</span><span className="text-xs text-ink-secondary">1매 기준</span></p>
-          {listing.type === 'DUTCH' && <div className="mt-2 rounded-md border border-orange bg-orange-soft p-3 text-xs text-ink"><strong>실시간 인하 중</strong>{listing.dutch?.nextUnitPrice && listing.dutch.nextDropAt ? <p className="mt-1">{dateTime.format(new Date(listing.dutch.nextDropAt))}에 {won(listing.dutch.nextUnitPrice)}으로 내려가요.</p> : <p className="mt-1">현재 최저가에 도달했어요.</p>}</div>}
+          {listing.type === 'DUTCH' && <div className="mt-2 rounded-md border border-orange bg-orange-soft p-3 text-xs text-ink"><strong>자동인하 중</strong>{listing.dutch?.nextUnitPrice && listing.dutch.nextDropAt ? <p className="mt-1">{dateTime.format(new Date(listing.dutch.nextDropAt))}에 {won(listing.dutch.nextUnitPrice)}으로 내려가요.</p> : <p className="mt-1">현재 최저가에 도달했어요.</p>}</div>}
         </div>
 
         <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">

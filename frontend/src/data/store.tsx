@@ -243,7 +243,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             {
               id: nextId('wish'),
               ticketId,
-              badge: reverse ? '실시간 인하 중' : '안전결제',
+              badge: reverse ? '자동인하 중' : '안전결제',
               ...(reverse ? { reverseListingId: reverse.id } : {}),
             },
           ]

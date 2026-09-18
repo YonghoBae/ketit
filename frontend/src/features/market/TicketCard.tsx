@@ -25,7 +25,7 @@ export default function TicketCard({ ticket }: { ticket: Ticket }) {
           delivery method beside the 마감·인하 시각 badge. */}
       <div className="flex min-w-0 flex-1 flex-col gap-1 md:contents">
         <div className="order-last flex flex-wrap items-center gap-1.5 md:order-none">
-          {/* `마감임박`/`실시간 인하 중`이라는 말 대신 실제 시각을 넣는다.
+          {/* `마감임박`/`자동인하 중`이라는 말 대신 실제 시각을 넣는다.
               값이 없는 매물은 종전 문구로 떨어진다. */}
           {(ticket.urgent || ticket.dutch) && (
             <span className="rounded-pill bg-orange-soft px-2 py-0.5 text-xs font-semibold text-ink tabular-nums">
@@ -33,7 +33,7 @@ export default function TicketCard({ ticket }: { ticket: Ticket }) {
                 ? `${clock.deadline ? '마감' : '인하까지'} ${clock.value}`
                 : ticket.urgent
                   ? '마감임박'
-                  : '실시간 인하 중'}
+                  : '자동인하 중'}
             </span>
           )}
           {/* `안전결제`는 전 매물 공통이라 카드마다 붙여도 정보량이 0이고,

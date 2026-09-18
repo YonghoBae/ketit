@@ -11,7 +11,7 @@ export function presentation(item: DutchItem, serverNow: number) {
   const next = Date.parse(item.dutch.nextDropAt ?? '')
   if (!Number.isFinite(next) || item.dutch.nextUnitPrice == null) return { label: '가격 확인 필요', remaining: null, due: false }
   const remaining = Math.max(0, Math.ceil((next - serverNow) / 1000))
-  return { label: remaining ? '가격 인하 중' : '가격 확인 중', remaining, due: remaining === 0 }
+  return { label: remaining ? '자동인하 중' : '가격 확인 중', remaining, due: remaining === 0 }
 }
 
 export function countdown(seconds: number) {

@@ -54,7 +54,7 @@ export default function PerformanceCard({ item, to }: { item: PerformanceCardDat
               새로고침마다 값이 바뀐다(PERF-BROWSE-001). */}
           {item.dutchListingCount > 0 && (
             <span className="rounded-pill bg-orange-soft px-2 py-0.5 text-xs font-semibold">
-              실시간 인하 {item.dutchListingCount}건
+              자동인하 {item.dutchListingCount}건
             </span>
           )}
         </div>

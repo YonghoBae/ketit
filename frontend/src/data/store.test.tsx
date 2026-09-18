@@ -309,7 +309,7 @@ describe('useStore — 판매·자동인하', () => {
       reverseId = result.current.addSellerListing({
         ticketId: 'jekyll',
         kind: 'DUTCH',
-        badge: '실시간 인하 중',
+        badge: '자동인하 중',
         subLabel: '공연까지 6일',
         reverse: {
           sessionId: 'jekyll-0902',

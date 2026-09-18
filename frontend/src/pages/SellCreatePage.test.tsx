@@ -38,7 +38,7 @@ async function fill() {
   next()
   fireEvent.change(await screen.findByLabelText('1매당 판매가', {}, slow), { target: { value: '100000' } })
   next()
-  await screen.findByRole('button', { name: '매물 등록하기' }, slow)
+  await screen.findByRole('button', { name: '판매 등록하기' }, slow)
 }
 beforeEach(() => {
   vi.clearAllMocks(); vi.mocked(listingWorkspace.eligibility).mockImplementation(previewListingWorkspace.eligibility)
@@ -81,7 +81,7 @@ describe('listing registration and editing', () => {
     await screen.findByLabelText('공연 검색')
     expect(screen.getByRole('button', { name: '다음' })).toBeDisabled()
     expect(screen.getByText('공연을 검색해 선택하면 다음으로 갈 수 있어요.')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '매물 등록하기' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '판매 등록하기' })).not.toBeInTheDocument()
   })
   it('검색 결과에 포스터 자리·장르·공연장·기간이 함께 보이고 고르면 카드 한 장으로 접힌다', async () => {
     renderSell()
@@ -143,7 +143,7 @@ describe('listing registration and editing', () => {
     expect(await screen.findByLabelText('1매당 판매가')).toHaveValue(null)
     fireEvent.change(screen.getByLabelText('1매당 판매가'), { target: { value: '90000' } })
     next()
-    fireEvent.click(await screen.findByRole('button', { name: '매물 등록하기' }))
+    fireEvent.click(await screen.findByRole('button', { name: '판매 등록하기' }))
     await screen.findByRole('heading', { name: '내 매물 관리' })
     expect(listingWorkspace.create).toHaveBeenCalledWith('mock-token', expect.objectContaining({ quantity: 2, seatGrade: 'R', seatNumbers: [5, 6], price: 90000, delivery: ['PIN'] }))
     expect(vi.mocked(listingWorkspace.create).mock.calls[0][1]).not.toHaveProperty('faceValue')
@@ -152,7 +152,7 @@ describe('listing registration and editing', () => {
     let resolve!: (item: Awaited<ReturnType<typeof listingWorkspace.create>>) => void
     vi.mocked(listingWorkspace.create).mockReturnValue(new Promise((done) => { resolve = done }))
     renderSell(); await fill()
-    const button = screen.getByRole('button', { name: '매물 등록하기' })
+    const button = screen.getByRole('button', { name: '판매 등록하기' })
     fireEvent.click(button); fireEvent.click(button)
     expect(listingWorkspace.create).toHaveBeenCalledTimes(1)
     expect(listingWorkspace.create).toHaveBeenCalledWith('mock-token', expect.objectContaining({ price: 100000, seatNumbers: [5], type: 'NORMAL' }))
@@ -189,7 +189,7 @@ describe('listing registration and editing', () => {
     expect(screen.getByRole('status')).toHaveTextContent('120,000원에서 시작해 1시간마다 5,000원씩 내려가요')
     expect(screen.getByRole('status')).toHaveTextContent('4번 내려가 약 4시간 뒤 최저가 100,000원')
     next()
-    fireEvent.click(await screen.findByRole('button', { name: '매물 등록하기' }))
+    fireEvent.click(await screen.findByRole('button', { name: '판매 등록하기' }))
     await screen.findByRole('heading', { name: '내 매물 관리' })
     expect(listingWorkspace.create).toHaveBeenCalledWith('mock-token', expect.objectContaining({ type: 'DUTCH', dutch: expect.objectContaining({ startPrice: 120000, floorPrice: 100000, stepAmount: 5000, stepIntervalMin: 60 }) }))
   })

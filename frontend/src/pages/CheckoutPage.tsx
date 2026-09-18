@@ -88,7 +88,7 @@ export default function CheckoutPage() {
           <p className="text-xs text-ink-secondary">{ticket.transferNote}</p>
 
           <div className="flex items-center justify-between gap-4 border-t border-line pt-4">
-            <h2 className="text-base font-bold text-ink">결제 수단</h2>
+            <h2 className="text-base font-bold text-ink">결제수단</h2>
             <Link
               to="/my/payments"
               className="flex min-h-[44px] items-center text-sm font-bold text-green-deep"

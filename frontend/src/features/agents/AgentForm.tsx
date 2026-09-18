@@ -223,7 +223,7 @@ export default function AgentForm({
             value={review.sessions.length ? review.sessions.join(', ') : '전체 회차'}
           />
           <Row label="최대 희망 단가" value={`${won(review.maxPrice)} 이하`} />
-          <Row label="좌석 유형 · 등급" value={`${review.seatType} · ${review.seatGrade}`} />
+          <Row label="좌석 형태 · 등급" value={`${review.seatType} · ${review.seatGrade}`} />
           <Row
             label="구매 수량"
             value={

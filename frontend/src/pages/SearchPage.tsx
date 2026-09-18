@@ -224,7 +224,7 @@ export default function SearchPage() {
                           : 'bg-green-soft text-green-deep'
                       }`}
                     >
-                      {result.dutch ? '실시간 인하' : '안전결제'}
+                      {result.dutch ? '자동인하' : '안전결제'}
                     </span>
                     <span className="text-xs text-ink-secondary">{result.noteLabel}</span>
                   </p>

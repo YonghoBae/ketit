@@ -37,7 +37,7 @@ export default function ApiListingCard({
   const discount = item.faceValue > 0 ? Math.round((1 - item.unitPrice / item.faceValue) * 100) : 0
   const badges = (
     <>
-      {item.type === 'DUTCH' && <span className="rounded-pill bg-orange-soft px-2 py-0.5 text-xs font-semibold">실시간 인하</span>}
+      {item.type === 'DUTCH' && <span className="rounded-pill bg-orange-soft px-2 py-0.5 text-xs font-semibold">자동인하</span>}
       {item.sellerAttestedAdjacent && <span className="rounded-pill bg-green-soft px-2 py-0.5 text-xs font-semibold text-green-deep">연석 보증</span>}
     </>
   )

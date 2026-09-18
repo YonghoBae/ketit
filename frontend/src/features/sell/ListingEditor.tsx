@@ -339,7 +339,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
       {step > (original ? (onlyDescription ? 3 : 1) : 0) ? <Button variant="secondary" className="px-5" onClick={back}>이전</Button> : <span />}
       {step < STEPS.length - 1
         ? <Button type="submit" disabled={sellerBlocked || (step === 0 && (!performance || !grades || metadataLoading))}>다음</Button>
-        : <Button type="submit" variant="accent" busy={busy} disabled={sellerBlocked || metadataLoading || !!metadataError || !grades || (submitError instanceof ApiError && submitError.status === 409)}>{busy ? '저장 중…' : original ? '변경 내용 저장' : '매물 등록하기'}</Button>}
+        : <Button type="submit" variant="accent" busy={busy} disabled={sellerBlocked || metadataLoading || !!metadataError || !grades || (submitError instanceof ApiError && submitError.status === 409)}>{busy ? '저장 중…' : original ? '변경 내용 저장' : '판매 등록하기'}</Button>}
     </div>
     {step === 0 && !performance && !sellerBlocked && <p className="text-sm text-ink-secondary">공연을 검색해 선택하면 다음으로 갈 수 있어요.</p>}
     {sellerBlocked && <p className="text-sm text-ink-secondary">판매 조건을 먼저 충족해주세요.</p>}

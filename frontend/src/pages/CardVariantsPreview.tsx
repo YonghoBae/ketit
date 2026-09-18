@@ -15,7 +15,7 @@ function clockLabel(ticket: Ticket) {
   const clock = urgentById[ticket.id]
   if (!ticket.urgent && !ticket.dutch) return null
   if (clock) return `${clock.deadline ? '마감' : '인하까지'} ${clock.value}`
-  return ticket.urgent ? '마감임박' : '실시간 인하 중'
+  return ticket.urgent ? '마감임박' : '자동인하 중'
 }
 
 /** A — 지금 화면. 비교 기준이라 `TicketCard`와 같은 값으로 둔다. */

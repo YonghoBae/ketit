@@ -124,6 +124,8 @@ export default function LastcallPage() {
       return [{ id: ticket.id, startsAt, title: ticket.title, venue: ticket.venue, seat: `${ticket.seatGrade} ${ticket.seatDetail}`, quantity: Number(ticket.quantityLabel.match(/\d+/)?.[0] ?? 1), price: ticket.price, poster: ticket.poster, to: `/tickets/${ticket.id}` }]
     })
   }, [api.clearedSelections, api.items, month, tickets, year])
+  // '공연일로 찾는' 화면이라 목록도 공연일 순이어야 한다. 목업·API 모두 들어온 순서가 날짜순이 아니었다.
+  const sortedItems = useMemo(() => [...items].sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime()), [items])
 
   const byDate = useMemo(() => {
     const grouped = new Map<string, LastcallItem[]>()
@@ -157,7 +159,7 @@ export default function LastcallPage() {
     </div>
 
     {USE_REAL_API && api.loading ? <LoadingState message="라스트콜 티켓을 불러오는 중이에요." /> : USE_REAL_API && api.error ? <ErrorState error={api.error} title="라스트콜 티켓을 불러오지 못했어요." action={<Button onClick={api.retry}>다시 시도</Button>} /> : view === 'list' ? (
-      items.length ? <div className="grid gap-3">{items.map((item) => <LastcallCard key={item.id} item={item} />)}</div> : <EmptyNote hint="다른 달을 확인하거나 티켓 검색을 이용해 보세요." action={{ label: '티켓 검색', to: '/search' }}>이달에는 라스트콜 티켓이 없어요</EmptyNote>
+      sortedItems.length ? <div className="grid gap-3">{sortedItems.map((item) => <LastcallCard key={item.id} item={item} />)}</div> : <EmptyNote hint="다른 달을 확인하거나 티켓 검색을 이용해 보세요." action={{ label: '티켓 검색', to: '/search' }}>이달에는 라스트콜 티켓이 없어요</EmptyNote>
     ) : <div className="grid gap-4">
       <div className="rounded-md border border-line bg-surface p-1 md:p-3">
         <div className="grid grid-cols-7 text-center text-xs font-bold text-ink-secondary">{'일월화수목금토'.split('').map((day) => <span key={day} className="py-2">{day}</span>)}</div>
