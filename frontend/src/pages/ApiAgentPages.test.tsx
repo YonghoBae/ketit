@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -51,8 +51,14 @@ describe('ApiAgentListPage', () => {
     const user = userEvent.setup()
     render(<MemoryRouter><ApiAgentListPage /></MemoryRouter>)
 
-    expect(await screen.findByRole('heading', { name: '뮤지컬 데스노트' })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '자동구매 취소' }))
+    const heading = await screen.findByRole('heading', { name: '뮤지컬 데스노트' })
+    const swipeButton = screen.getByRole('button', { name: '뮤지컬 데스노트 자동구매 취소' })
+    expect(swipeButton).toHaveAttribute('aria-expanded', 'false')
+    const swipeSurface = heading.closest('article')!.parentElement!
+    fireEvent.touchStart(swipeSurface, { touches: [{ clientX: 240, clientY: 120 }] })
+    fireEvent.touchEnd(swipeSurface, { changedTouches: [{ clientX: 150, clientY: 124 }] })
+    expect(swipeButton).toHaveAttribute('aria-expanded', 'true')
+    await user.click(swipeButton)
     await waitFor(() => expect(requests.some(({ url, init }) => url.includes('/api/automatic-purchases/4821?version=0') && init?.method === 'DELETE')).toBe(true))
     expect(await screen.findByText('자동구매를 취소했습니다.')).toBeInTheDocument()
     expect(screen.getByText(/원하는 공연과 가격 조건으로 자동구매를 시작해보세요/)).toBeInTheDocument()
