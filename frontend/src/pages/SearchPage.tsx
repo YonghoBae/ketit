@@ -17,6 +17,8 @@ import { useListingSearch } from '../api/useListingSearch'
 import ApiListingCard from '../features/market/ApiListingCard'
 import { USE_REAL_API } from '../config/runtime'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
+import SearchDiscovery from '../features/search/SearchDiscovery'
+import { useRecentSearches } from '../features/search/useRecentSearches'
 
 /** 회차 칩이 거르는 회차는 칩 fixture가 갖는다 — 여기 다시 쓰지 않는다. */
 const sessionChipId = searchFilterChips.find((c) => c.id === 'session')?.sessionId
@@ -37,6 +39,7 @@ export default function SearchPage() {
   )
   const q = params.get('q') ?? ''
   const category = params.get('category') ?? ''
+  const recentSearches = useRecentSearches()
   const api = useListingSearch({
     keyword: q || undefined,
     seatTypes: chips.has('seat') ? ['RESERVED'] : undefined,
@@ -59,6 +62,11 @@ export default function SearchPage() {
   // 응답이 없는 것이므로 칩도 결과도 그리지 않는다. 켜둔 칩 상태 자체는
   // 남겨두어 검색어를 지웠다 다시 넣어도 조건이 유지된다.
   const searched = needle.length > 0
+  const search = (query: string) => {
+    const normalized = query.trim()
+    if (normalized) recentSearches.remember(normalized)
+    setParams(next({ q: normalized }), { replace: true })
+  }
   const tokens = needle.split(/\s+/).filter(Boolean)
   const rows = !searched ? [] : searchResults
     .flatMap((result) => {
@@ -92,30 +100,26 @@ export default function SearchPage() {
       <SearchField
         value={q}
         onChange={(v) => setParams(next({ q: v }), { replace: true })}
+        onSubmit={search}
         placeholder={searchCopy.placeholder}
-      />
-
-      <CategoryTabs
-        value={category}
-        onChange={(v) => setParams(next({ category: v }), { replace: true })}
+        live={false}
+        autoFocus
       />
 
       {!searched && (
-        <div className="flex flex-col items-start gap-3 rounded-md bg-surface px-5 py-8 shadow-sm">
-          <div>
-            <p className="text-base font-bold text-ink">무엇을 찾으세요?</p>
-            <p className="mt-1 text-xs text-ink-secondary">
-              문장으로 적으면 조건으로 바꿔 드려요. 바꾼 조건은 아래에서 하나씩 끌 수 있어요.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setParams(next({ q: searchCopy.defaultQuery }), { replace: true })}
-            className="min-h-[44px] rounded-pill border border-line bg-surface px-4 text-sm font-semibold text-ink"
-          >
-            {searchCopy.defaultQuery}
-          </button>
-        </div>
+        <SearchDiscovery
+          recent={recentSearches.recent}
+          onSearch={search}
+          onRemove={recentSearches.remove}
+          onClear={recentSearches.clear}
+        />
+      )}
+
+      {searched && (
+        <CategoryTabs
+          value={category}
+          onChange={(v) => setParams(next({ category: v }), { replace: true })}
+        />
       )}
 
       {/* 원본 `.filter-row` — 챗봇이 자연어를 바꿔놓은 조건 칩 (SRCH-BOT-009).
@@ -236,7 +240,7 @@ export default function SearchPage() {
       )}
 
       {/* 원본 `.agent-shortcut` */}
-      <section className="flex flex-col gap-3 rounded-md border border-green-line bg-green-soft p-4">
+      {searched && <section className="flex flex-col gap-3 rounded-md border border-green-line bg-green-soft p-4">
         <div>
           <strong className="text-sm font-bold text-ink">{searchCopy.emptyTitle}</strong>
           <p className="mt-1 text-xs leading-relaxed text-ink">{searchCopy.emptyBody}</p>
@@ -247,7 +251,7 @@ export default function SearchPage() {
         >
           {searchCopy.emptyCta}
         </Link>
-      </section>
+      </section>}
     </div>
   )
 }
