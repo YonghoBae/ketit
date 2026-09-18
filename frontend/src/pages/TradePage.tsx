@@ -2,9 +2,8 @@ import { Link, Navigate, useParams } from 'react-router'
 import { CheckIcon } from '../AppShell/icons'
 import { orderOriginLabel, won } from '../data/mockData'
 import { useStore } from '../data/store'
-import EscrowTimeline from '../features/trade/EscrowTimeline'
 import TicketStub from '../features/trade/TicketStub'
-import TransferTimeline from '../features/trade/TransferTimeline'
+import EscrowTimeline from '../features/trade/EscrowTimeline'
 import OrderChatSummary from '../features/chat/OrderChatSummary'
 
 export default function TradePage() {
@@ -69,13 +68,9 @@ function PrototypeTradePage() {
                   : '판매자 양도부터 양도 확인까지 거래 상태를 계속 확인해요.'}
             </p>
             <p className="mt-3 text-sm text-ink-secondary">
-              {order.method} · {won(order.amount + order.deliveryFee)} · {order.paidAtLabel}
+              {order.method} · {order.paidAtLabel}
             </p>
           </div>
-          <section className="flex flex-col gap-2">
-            <h2 className="text-base font-bold text-ink">양도 진행</h2>
-            <TransferTimeline order={order} />
-          </section>
           <section className="flex flex-col gap-2">
             <h2 className="text-base font-bold text-ink">주문 상태 흐름</h2>
             <EscrowTimeline order={order} />
@@ -111,10 +106,10 @@ function PrototypeTradePage() {
               <dt className="text-sm text-ink-secondary">티켓 금액</dt>
               <dd className="text-sm font-semibold text-ink">{won(order.amount)}</dd>
             </div>
-            <div className="flex justify-between gap-4">
+            {order.deliveryFee > 0 && <div className="flex justify-between gap-4">
               <dt className="text-sm text-ink-secondary">배송비</dt>
               <dd className="text-sm font-semibold text-ink">{won(order.deliveryFee)}</dd>
-            </div>
+            </div>}
             <div className="flex justify-between gap-4">
               <dt className="text-sm text-ink-secondary">정가</dt>
               <dd className="text-sm font-semibold text-ink-secondary line-through">

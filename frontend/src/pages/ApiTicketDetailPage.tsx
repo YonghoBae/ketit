@@ -88,7 +88,7 @@ export default function ApiTicketDetailPage() {
           <div className="mt-3 flex items-baseline justify-between gap-4 border-t border-line pt-3"><dt className="text-sm font-bold text-ink">결제 금액</dt><dd className="text-xl font-extrabold text-ink">{won(total)}</dd></div>
         </dl>
 
-        <div className="rounded-md bg-green-soft p-4 text-sm"><b className="text-green-deep">KETIT 에스크로 안전결제</b><p className="mt-1 text-xs text-ink">구매확정 전까지 결제 대금을 보관하며, 결제 총액은 정가를 초과할 수 없어요.</p></div>
+        <div className="rounded-md bg-green-soft p-4 text-sm"><b className="text-green-deep">KETIT 에스크로 안전결제</b><p className="mt-1 text-xs text-ink">결제 대금은 구매확정까지 KETIT이 보관해요.</p></div>
 
         {available ? <div className={`grid gap-2 ${listing.offerAvailable ? 'sm:grid-cols-2' : ''}`}>
           {listing.offerAvailable && <Link to={`/tickets/${listing.listingId}/offers`} className="flex min-h-[52px] items-center justify-center rounded-md border border-line bg-surface px-4 text-sm font-bold text-ink">가격제안{listing.remainingOfferCount === null ? '' : ` · ${listing.remainingOfferCount}회 남음`}</Link>}

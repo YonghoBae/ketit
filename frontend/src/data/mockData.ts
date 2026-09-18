@@ -1469,7 +1469,7 @@ export const agentMatches: AgentMatch[] = [
     quantityLabel: '2매 연석 보증',
     seatLabel: 'R석 2층 3열 · 2매 연석 보증',
     deliveryLabel: '모바일 공식 양도 (배송비 0원)',
-    progressLabel: 'SSAFY 정기결제 카드로 안전결제 처리 중...',
+    progressLabel: `${paymentMethodLabel}로 결제 처리 중`,
   },
   {
     id: 'match-2',

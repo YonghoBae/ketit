@@ -47,7 +47,6 @@ export default function CheckoutPage() {
                 {ticket.dateLabel} · {ticket.seatGrade} {ticket.seatDetail} ·{' '}
                 {ticket.quantityLabel}
               </p>
-              <p className="mt-1 text-base font-extrabold text-ink">{won(ticket.price)}</p>
             </div>
           </section>
 

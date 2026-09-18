@@ -73,7 +73,7 @@ export default function PerformanceCard({ item, to }: { item: PerformanceCardDat
             </p>
           ) : (
             <p className="text-lg font-bold text-ink-secondary">
-              {soldOut ? '판매 중인 매물 없음' : '가격 확인'}
+              {soldOut ? '판매 중인 매물 없음' : item.dutchListingCount > 0 ? '가격 변동 중' : '가격 확인'}
             </p>
           )}
         </div>

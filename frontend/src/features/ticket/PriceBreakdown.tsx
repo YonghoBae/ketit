@@ -17,7 +17,7 @@ export default function PriceBreakdown({
   const rows = [
     { label: '정가', value: won(listPrice), strike: true },
     { label: '티켓 금액', value: `${won(price)} (${discountPct(listPrice, price)}% 할인)` },
-    { label: '배송비', value: `${won(deliveryFee)} (${deliveryLabel})` },
+    ...(deliveryFee > 0 ? [{ label: '배송비', value: `${won(deliveryFee)} (${deliveryLabel})` }] : []),
     { label: '플랫폼 중개 수수료', value: '0원 (수수료 무료)' },
   ]
 

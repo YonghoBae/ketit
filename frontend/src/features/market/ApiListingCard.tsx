@@ -7,7 +7,7 @@ import TicketTear from './TicketTear'
 const deliveryLabel: Record<string, string> = {
   PIN: '모바일 PIN',
   ONSITE: '현장 전달',
-  SHIPPING: '실물 배송',
+  SHIPPING: '배송',
   OTHER: '기타',
 }
 
