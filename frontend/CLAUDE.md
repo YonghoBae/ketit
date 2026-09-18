@@ -79,6 +79,12 @@ public/sw.js    웹 푸시 서비스워커
 | `trade/EvidencePicker` | 분쟁 | 이미지·MP4 첨부 |
 | `my/ui` (8개 export) | MY 4곳 + 마켓·검색·자동구매 | `EmptyNote` `DealCard` `Badge` `TabBar` `MenuGroup` `MenuItem` `HeartButton` `cardClass`. `my/` 아래 있지만 앱 전역이다. 아이콘은 `AppShell/icons.tsx`에 둔다 — 여기 있던 `ClockIcon`은 아무도 쓰지 않았고 굵기도 공용 규칙(stroke 2)과 달랐다 |
 
+### 판매 등록은 단계형이다
+
+`features/sell/ListingEditor`는 한 화면에 질문 하나 — 공연·회차 → 좌석 → 가격·전달 → 확인. 2026-09-18 사용자 결정(후보 A, 티켓베이식). 예전 여섯 섹션 한 페이지는 비활성 폼을 미리 펼쳐 놓아 글이 본문을 덮었고, 회차는 `mm/dd/yyyy` 자유 입력, 자동인하는 드롭다운 두 번째 옵션에 숨어 있었다.
+
+원칙: **타이핑은 좌석 번호와 가격만.** 공연은 입력하는 대로 카드로 뜨고(포스터·장르·공연장·기간), 회차·등급·좌석 형태·전달 방법은 칩과 타일로 고른다. 좌석 번호 칸은 매수만큼 생긴다. 자동인하는 일반 판매와 나란한 타일이고 결과를 문장과 막대로 미리 보여준다(`sellControls.tsx`). 검증·페이로드·OCR 적용 규칙은 `listingForm.ts`·`ocrSuggestions.ts` 그대로다 — 서버 필수 필드(`docs/api/listing-api.md` POST /api/listings)는 하나도 빠지지 않았다. 수정 화면은 2단계부터 시작하고, 판매 완료 매물은 설명만 있는 4단계만 보인다.
+
 ### 기능 이름 — 화면에는 둘만 쓴다
 
 | 화면 문구 | 가리키는 것 | 쓰지 않는 말 |

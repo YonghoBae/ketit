@@ -20,6 +20,7 @@ describe('listing contract', () => {
   })
   it('validates quantities, future dates, period and price units', () => {
     expect(validateListing({ ...valid, quantity: '1.5', session: '2026-08-01T19:30', price: '132001' }, show, grades, undefined, now)).toMatchObject({ quantity: expect.any(String), session: expect.any(String), price: expect.any(String) })
+    expect(validateListing({ ...valid, quantity: '21', numbers: Array.from({ length: 21 }, (_, i) => String(i + 1)).join(', ') }, show, grades, undefined, now).quantity).toMatch(/20매/)
     expect(validateListing({ ...valid, session: '2026-10-02T19:30' }, show, grades, undefined, now)).toHaveProperty('session')
     expect(validateListing({ ...valid, price: '133000' }, show, grades, undefined, now)).toHaveProperty('price')
     expect(validateListing({ ...valid, delivery: [] }, show, grades, undefined, now)).toHaveProperty('delivery')
