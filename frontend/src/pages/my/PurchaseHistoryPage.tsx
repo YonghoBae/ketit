@@ -1,29 +1,32 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { useBackBarTitle } from '../../AppShell/backBarTitle'
+import { ApiError, tradeApi, type BuyerOrderItem } from '../../api'
+import { useAuth } from '../../auth/AuthProvider'
+import { USE_MOCK_API } from '../../config/runtime'
+import { ErrorState, LoadingState } from '../../features/common/AsyncState'
 import { DealCard, EmptyNote, TabBar } from '../../features/my/ui'
 import { agentStatusLabel, orderStatusLabel } from '../../data/mockData'
 import { useStore } from '../../data/store'
-
-const OPEN = ['PAID', 'TICKET_SENT', 'DISPUTED', 'REFUND_PENDING']
 
 /**
  * 원본 `purchase-history` 5691. 두 번째 줄(`자동구매 감시 중`)은 주문이 아니라
  * ACTIVE 예약구매다 — `orders` + ACTIVE `agents`에서 파생하고 별도 원본을 만들지 않는다.
  * 상태 어휘는 고정이고, 화면에는 `orderStatusLabel` 매핑만 그린다 — 원시 enum은 내보내지 않는다.
  */
-export default function PurchaseHistoryPage() {
+function MockPurchaseHistoryPage() {
   const { orders, agents, tickets } = useStore()
   const [tab, setTab] = useState('all')
+  const [now] = useState(() => Date.now())
 
   const watching = agents.filter((a) => a.status === 'ACTIVE')
-  const open = orders.filter((o) => OPEN.includes(o.status))
-  const closed = orders.filter((o) => !OPEN.includes(o.status))
+  const upcoming = orders.filter((o) => new Date(o.sessionStartsAt).getTime() >= now)
+  const past = orders.filter((o) => new Date(o.sessionStartsAt).getTime() < now)
   const total = orders.length + watching.length
   useBackBarTitle(`구매 내역 (${total})`)
 
-  const showOrders = tab === 'all' ? orders : tab === 'open' ? open : tab === 'closed' ? closed : []
-  const showAgents = tab === 'all' || tab === 'watching' ? watching : []
+  const showOrders = tab === 'all' ? orders : tab === 'upcoming' ? upcoming : tab === 'past' ? past : []
+  const showAgents = tab === 'all' || tab === 'upcoming' ? watching : []
 
   return (
     <div>
@@ -34,9 +37,8 @@ export default function PurchaseHistoryPage() {
         onSelect={setTab}
         tabs={[
           { id: 'all', label: '전체', count: total },
-          { id: 'watching', label: '예약구매 중', count: watching.length },
-          { id: 'open', label: '진행 중', count: open.length },
-          { id: 'closed', label: '종료', count: closed.length },
+          { id: 'upcoming', label: '관람 예정', count: upcoming.length + watching.length },
+          { id: 'past', label: '지난 관람', count: past.length },
         ]}
       />
       <div className="flex flex-col gap-6">
@@ -85,4 +87,59 @@ export default function PurchaseHistoryPage() {
       )}
     </div>
   )
+}
+
+const orderStatusText: Record<BuyerOrderItem['status'], string> = {
+  PAID: '양도 대기', TICKET_SENT: '양도 확인 대기', CONFIRMED: '구매 확정',
+  REFUND_PENDING: '환불 진행 중', CANCELLED: '취소됨', DISPUTED: '분쟁 접수됨', REFUNDED: '환불 완료',
+}
+
+function ApiOrderCard({ order }: { order: BuyerOrderItem }) {
+  const startsAt = new Date(order.listing.sessionStartsAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+  return <article className="grid gap-2 rounded-md bg-surface p-4 shadow-sm">
+    <div className="flex items-start justify-between gap-3">
+      <div className="min-w-0"><h2 className="truncate font-bold">{order.listing.performanceTitle}</h2><p className="mt-1 text-xs text-ink-secondary">{startsAt}{order.listing.venueName ? ` · ${order.listing.venueName}` : ''}</p></div>
+      <span className="shrink-0 rounded-pill bg-green-soft px-2 py-1 text-xs font-bold text-green-deep">{orderStatusText[order.status]}</span>
+    </div>
+    <div className="flex items-end justify-between gap-3"><p className="text-xs text-ink-secondary">{order.listing.seatGrade} · {order.quantity}매</p><strong className="text-lg">{order.totalAmount.toLocaleString('ko-KR')}원</strong></div>
+    <Link className="mt-1 inline-flex min-h-11 items-center justify-center rounded-md border border-line text-sm font-bold" to={`/trade/${order.id}`}>거래 상세</Link>
+  </article>
+}
+
+function ApiPurchaseHistoryPage() {
+  const { token } = useAuth()
+  const [tab, setTab] = useState('upcoming')
+  const [orders, setOrders] = useState<BuyerOrderItem[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<unknown>(null)
+  const [retry, setRetry] = useState(0)
+  const [now] = useState(() => Date.now())
+  useBackBarTitle('구매 내역')
+
+  useEffect(() => {
+    let active = true
+    queueMicrotask(() => {
+      if (!active) return
+      setLoading(true); setError(null)
+      if (!token) { setError(new ApiError(401, 'UNAUTHENTICATED', '로그인이 필요합니다.')); setLoading(false); return }
+      tradeApi.orders(token, { limit: 100 }).then((page) => { if (active) setOrders(page.items) }).catch((cause) => { if (active) setError(cause) }).finally(() => { if (active) setLoading(false) })
+    })
+    return () => { active = false }
+  }, [token, retry])
+
+  const shown = orders.filter((order) => tab === 'upcoming' ? new Date(order.listing.sessionStartsAt).getTime() >= now : new Date(order.listing.sessionStartsAt).getTime() < now)
+  const reload = useCallback(() => setRetry((value) => value + 1), [])
+  return <div>
+    <h1 className="sr-only">구매 내역</h1>
+    <div className="mb-3 flex border-b border-line">
+      {[['upcoming', '관람 예정'], ['past', '지난 관람']].map(([id, label]) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)} className={`min-h-11 flex-1 border-b-2 text-sm font-semibold ${tab === id ? 'border-green-deep text-green-deep' : 'border-transparent text-ink-secondary'}`}>{label}</button>)}
+    </div>
+    {loading && <LoadingState />}
+    {!!error && <ErrorState error={error} action={<button className="min-h-11 rounded-md border border-line px-4 font-bold" onClick={reload}>다시 시도</button>} />}
+    {!loading && !error && <div className="grid gap-3">{shown.length === 0 ? <EmptyNote action={{ label: '매물 둘러보기', to: '/' }}>이 조건의 구매 내역이 없어요</EmptyNote> : shown.map((order) => <ApiOrderCard key={order.id} order={order} />)}</div>}
+  </div>
+}
+
+export default function PurchaseHistoryPage() {
+  return USE_MOCK_API ? <MockPurchaseHistoryPage /> : <ApiPurchaseHistoryPage />
 }
