@@ -10,6 +10,7 @@ import Footer from './Footer'
 import { BellIcon, MessageIcon } from './icons'
 import { USE_MOCK_API } from '../config/runtime'
 import ScrollRestoration from './ScrollRestoration'
+import AiChatbotFab from './AiChatbotFab'
 
 export type Chrome = {
   /** 있으면 모바일 상단이 글로벌 헤더 대신 백바가 된다. */
@@ -261,6 +262,15 @@ function chromeFor(pathname: string): Chrome {
   return chromeByRoute.find((r) => matchPath(r.path, pathname))?.chrome ?? defaultChrome
 }
 
+const aiFabHiddenRoutes = [
+  '/search/chat', '/chat/*', '/trade/*', '/sell', '/sell/*', '/checkout/*',
+  '/agents/new', '/agents/new/chat', '/agents/:agentId/chat',
+]
+
+function showsAiFab(pathname: string, chrome: Chrome) {
+  return chrome.bottomNav && !aiFabHiddenRoutes.some((path) => matchPath(path, pathname))
+}
+
 export default function AppShell() {
   const { pathname } = useLocation()
   const chrome = chromeFor(pathname)
@@ -306,6 +316,7 @@ export default function AppShell() {
         </BackBarTitleContext.Provider>
       </main>
       {!chrome.hideFooter && <div className={chrome.bottomNav ? 'pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0' : 'pb-28 md:pb-0'}><Footer width={width} /></div>}
+      {showsAiFab(pathname, chrome) && <AiChatbotFab />}
       {chrome.bottomNav && <MobileBottomNav />}
     </div>
   )
