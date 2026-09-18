@@ -137,6 +137,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const order: Order = {
           id: `order-${orders.length + 1}`,
           ticketId,
+          sessionStartsAt: '2027-12-31T23:59:00+09:00',
           status: 'PAID',
           method: '현대카드 •••• 4921',
           amount: ticket.price,

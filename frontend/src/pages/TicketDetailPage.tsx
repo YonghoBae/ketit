@@ -88,7 +88,7 @@ export default function TicketDetailPage() {
             </p>
             <p className="flex items-baseline gap-2">
               <span className="text-2xl font-bold text-ink">{won(ticket.price)}</span>
-              <span className="text-sm font-bold text-green-deep">
+              <span className="text-sm font-bold text-brand-green">
                 {`-${discountPct(ticket.listPrice, ticket.price)}%`}
               </span>
             </p>
@@ -172,7 +172,7 @@ export default function TicketDetailPage() {
             <ul className="flex flex-col gap-2 rounded-md bg-soft p-3">
               {safetyNotes.map(([lead, rest]) => (
                 <li key={lead} className="flex gap-2">
-                  <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-green-deep" />
+                  <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-brand-green" />
                   <span className="text-xs text-ink">
                     <b className="font-bold">{lead}</b> {rest}
                   </span>
@@ -194,7 +194,7 @@ export default function TicketDetailPage() {
           </button>
           {/* 원본 `.protection` — 제목 + 설명 한 블록. */}
           <div className="rounded-md bg-green-soft p-4">
-            <strong className="text-sm font-bold text-green-deep">
+            <strong className="text-sm font-bold text-brand-green">
               KETIT 에스크로 안전결제
             </strong>
             <p className="mt-1 text-xs text-ink">

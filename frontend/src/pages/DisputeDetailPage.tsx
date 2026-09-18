@@ -51,7 +51,7 @@ export default function DisputeDetailPage() {
     {!!error && <ErrorState error={error} action={<Button variant="secondary" onClick={() => { setError(null); void fetchDetail() }}>다시 조회</Button>} />}
     {data && <>
       <section className={`${cardClass} grid gap-3`}>
-        <div className="flex items-center justify-between gap-3"><h2 className="font-bold">{reasons[data.reason]}</h2><span className={`rounded-pill px-3 py-1 text-xs font-bold ${data.status === 'OPEN' ? 'bg-orange-soft text-ink' : 'bg-green-soft text-green-deep'}`}>{data.status === 'OPEN' ? '검토 중' : '처리 완료'}</span></div>
+        <div className="flex items-center justify-between gap-3"><h2 className="font-bold">{reasons[data.reason]}</h2><span className={`rounded-pill px-3 py-1 text-xs font-bold ${data.status === 'OPEN' ? 'bg-orange-soft text-ink' : 'bg-green-soft text-brand-green'}`}>{data.status === 'OPEN' ? '검토 중' : '처리 완료'}</span></div>
         <p className="whitespace-pre-wrap text-sm text-ink">{data.description}</p>
         <p className="text-xs text-ink-secondary">접수 {new Date(data.createdAt).toLocaleString('ko-KR')}</p>
       </section>

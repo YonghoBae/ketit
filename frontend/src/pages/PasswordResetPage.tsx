@@ -77,11 +77,11 @@ export default function PasswordResetPage() {
     <main className="grid min-h-dvh place-items-center bg-page px-5 py-8">
       <section className="w-full max-w-[440px] rounded-lg border border-line bg-surface p-6 shadow-md sm:p-9" aria-labelledby="password-reset-title">
         <Brand size="small" />
-        <p className="mt-7 text-xs font-extrabold text-green-deep">비밀번호 찾기</p>
+        <p className="mt-7 text-xs font-extrabold text-brand-green">비밀번호 찾기</p>
         <h1 id="password-reset-title" className="mt-2 text-[28px] font-black tracking-[-0.04em] text-ink">새 비밀번호 설정</h1>
         <p className="mt-3 text-sm leading-6 text-ink-secondary">가입할 때 인증한 휴대전화번호로 본인을 확인한 뒤 새 비밀번호를 정합니다. 이메일은 묻지 않습니다.</p>
         {USE_MOCK_API && (
-          <p className="mt-5 rounded-md border border-green-line bg-green-soft px-4 py-3 text-xs leading-5 text-green-deep">
+          <p className="mt-5 rounded-md border border-green-line bg-green-soft px-4 py-3 text-xs leading-5 text-brand-green">
             현재 화면은 API 연동 미리보기입니다. 실제 비밀번호 변경에는 인증 서버 연결이 필요합니다.
           </p>
         )}
@@ -98,7 +98,7 @@ export default function PasswordResetPage() {
             <Button type="submit" busy={submitting} className="w-full">{submitting ? '처리 중…' : '비밀번호 변경'}</Button>
           </form>
         )}
-        <p className="mt-6 text-center text-sm text-ink-secondary">비밀번호가 기억났나요? <Link className="inline-flex min-h-11 items-center font-extrabold text-green-deep" to="/login">로그인</Link></p>
+        <p className="mt-6 text-center text-sm text-ink-secondary">비밀번호가 기억났나요? <Link className="inline-flex min-h-11 items-center font-extrabold text-brand-green" to="/login">로그인</Link></p>
       </section>
     </main>
   )

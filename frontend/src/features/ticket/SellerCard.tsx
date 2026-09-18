@@ -18,9 +18,9 @@ export default function SellerCard({ seller }: { seller: Seller }) {
       <span className="min-w-0 flex-1">
         <span className="flex flex-wrap items-center gap-x-1.5">
           <strong className="text-sm font-bold text-ink">{seller.name}</strong>
-          <span className="text-xs font-extrabold text-green-deep">★ {seller.reviewScore}</span>
+          <span className="text-xs font-extrabold text-brand-green">★ {seller.reviewScore}</span>
           {seller.verified && (
-            <span className="flex items-center gap-0.5 text-xs font-semibold text-green-deep">
+            <span className="flex items-center gap-0.5 text-xs font-semibold text-brand-green">
               <CheckCircleIcon className="size-3.5" />
               인증 판매자
             </span>

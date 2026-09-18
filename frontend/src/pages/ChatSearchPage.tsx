@@ -137,7 +137,7 @@ export default function ChatSearchPage() {
                       {turn.chips.map((chip, chipIndex) => (
                         <button key={`on-${chip.filter}-${chipIndex}`} type="button" disabled={busy}
                           onClick={() => drop(chip)} aria-label={`${chip.label} 조건 빼기`}
-                          className="flex min-h-[44px] items-center gap-1.5 rounded-pill border border-green-line bg-green-soft px-3.5 text-xs font-bold text-green-deep transition-colors duration-200 ease-out hover:bg-surface active:scale-[0.98] disabled:opacity-50">
+                          className="flex min-h-[44px] items-center gap-1.5 rounded-pill border border-green-line bg-green-soft px-3.5 text-xs font-bold text-brand-green transition-colors duration-200 ease-out hover:bg-surface active:scale-[0.98] disabled:opacity-50">
                           {chip.label}<span aria-hidden="true">×</span>
                         </button>
                       ))}
