@@ -15,7 +15,7 @@ class ChatQueryRepository {
     private final JdbcClient jdbc;
     ChatQueryRepository(JdbcClient jdbc) { this.jdbc = jdbc; }
 
-    record Context(long roomId, long listingId, long buyerId, long sellerId, long orderId,
+    record Context(long roomId, long listingId, long buyerId, long sellerId, long orderId, String orderStatus,
                    String listingType, String listingStatus, int unitPrice, int faceValue, int quantity,
                    String title, String seatType, String seatGrade, String buyerNickname, String sellerNickname,
                    BigDecimal buyerScore, BigDecimal sellerScore, Long buyerRead, Long sellerRead, Instant createdAt) {
@@ -31,6 +31,7 @@ class ChatQueryRepository {
     private static final String CONTEXT = """
             SELECT r.id, r.listing_id, r.buyer_id, r.order_id, r.created_at,
                    r.buyer_last_read_message_id, r.seller_last_read_message_id,
+                   o.status AS order_status,
                    l.seller_id, l.type AS listing_type, l.status AS listing_status,
                    CASE WHEN l.type = 'DUTCH' THEN o.price ELSE l.price END AS unit_price,
                    l.face_value, l.quantity, l.seat_type, l.seat_grade, p.title,
@@ -54,10 +55,13 @@ class ChatQueryRepository {
                    int imageCount, long unreadCount, ChatCursorCodec.Position position) { }
 
     List<RoomRow> rooms(long userId, String role, ChatCursorCodec.Position cursor, int count) {
+        // 숨김은 참여자별이다. 내 쪽 컬럼만 보므로 상대 목록은 영향을 받지 않는다(OFFER-CHAT-011).
+        String asBuyer = "(r.buyer_id = :userId AND r.buyer_hidden_at IS NULL)";
+        String asSeller = "(l.seller_id = :userId AND r.seller_hidden_at IS NULL)";
         String scope = switch (role == null ? "" : role) {
-            case "BUYER" -> "r.buyer_id = :userId";
-            case "SELLER" -> "l.seller_id = :userId";
-            default -> "(r.buyer_id = :userId OR l.seller_id = :userId)";
+            case "BUYER" -> asBuyer;
+            case "SELLER" -> asSeller;
+            default -> "(" + asBuyer + " OR " + asSeller + ")";
         };
         String sql = """
                 SELECT page.* FROM (
@@ -125,7 +129,8 @@ class ChatQueryRepository {
 
     private Context context(ResultSet rs, int row) throws SQLException {
         return new Context(rs.getLong("id"), rs.getLong("listing_id"), rs.getLong("buyer_id"),
-                rs.getLong("seller_id"), rs.getLong("order_id"), rs.getString("listing_type"),
+                rs.getLong("seller_id"), rs.getLong("order_id"), rs.getString("order_status"),
+                rs.getString("listing_type"),
                 rs.getString("listing_status"), rs.getInt("unit_price"), rs.getInt("face_value"),
                 rs.getInt("quantity"), rs.getString("title"), rs.getString("seat_type"), rs.getString("seat_grade"),
                 rs.getString("buyer_nickname"), rs.getString("seller_nickname"),

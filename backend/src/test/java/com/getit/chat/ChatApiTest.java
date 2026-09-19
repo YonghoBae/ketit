@@ -158,6 +158,66 @@ class ChatApiTest {
     }
 
     @Test
+    void hideRemovesRoomOnlyFromRequesterListAndOnlyWhenOrderIsClosed() throws Exception {
+        long message = sendText("거래 끝나고 남은 대화");
+        // 진행 중(PAID)에는 감출 수 없다 — 주소·PIN 전달이 이 방으로 온다.
+        // 목록의 canHide가 그 판정을 그대로 실어 보내므로 프론트가 409를 맞기 전에 알 수 있다.
+        mvc.perform(delete("/api/chat-rooms/" + roomId).header("Authorization", bearer(buyer)))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ORDER_IN_PROGRESS"));
+        mvc.perform(get("/api/chat-rooms").header("Authorization", bearer(buyer)))
+                .andExpect(jsonPath("$.items[0].roomId").value(roomId))
+                .andExpect(jsonPath("$.items[0].canHide").value(false));
+        mvc.perform(get("/api/chat-rooms").header("Authorization", bearer(seller)))
+                .andExpect(jsonPath("$.items[0].canHide").value(false));
+
+        jdbc.sql("UPDATE `order` SET status='CONFIRMED' WHERE id=:id").param("id", orderId).update();
+        mvc.perform(get("/api/chat-rooms").header("Authorization", bearer(buyer)))
+                .andExpect(jsonPath("$.items[0].canHide").value(true));
+        mvc.perform(delete("/api/chat-rooms/" + roomId).header("Authorization", bearer(buyer)))
+                .andExpect(status().isNoContent());
+
+        // 구매자 목록에서만 사라지고, 판매자 목록과 메시지 원본은 그대로다.
+        mvc.perform(get("/api/chat-rooms").header("Authorization", bearer(buyer)))
+                .andExpect(jsonPath("$.items").isEmpty());
+        mvc.perform(get("/api/chat-rooms").param("role", "BUYER").header("Authorization", bearer(buyer)))
+                .andExpect(jsonPath("$.items").isEmpty());
+        mvc.perform(get("/api/chat-rooms").header("Authorization", bearer(seller)))
+                .andExpect(jsonPath("$.items[0].roomId").value(roomId))
+                .andExpect(jsonPath("$.items[0].canHide").value(true));
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM chat_message WHERE room_id=:id").param("id", roomId)
+                .query(Long.class).single()).isEqualTo(1);
+
+        // 주문 상세로 직접 들어오면 대화는 그대로 보인다.
+        mvc.perform(get("/api/chat-rooms/" + roomId).header("Authorization", bearer(buyer)))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/chat-rooms/" + roomId + "/messages").header("Authorization", bearer(buyer)))
+                .andExpect(jsonPath("$.items[0].messageId").value(message));
+
+        // 재전송해도 결과가 같고 숨긴 시각이 밀리지 않는다.
+        java.sql.Timestamp hiddenAt = jdbc.sql("SELECT buyer_hidden_at FROM chat_room WHERE id=:id").param("id", roomId)
+                .query(java.sql.Timestamp.class).single();
+        mvc.perform(delete("/api/chat-rooms/" + roomId).header("Authorization", bearer(buyer)))
+                .andExpect(status().isNoContent());
+        assertThat(jdbc.sql("SELECT buyer_hidden_at FROM chat_room WHERE id=:id").param("id", roomId)
+                .query(java.sql.Timestamp.class).single()).isEqualTo(hiddenAt);
+
+        // 상대가 새 메시지를 보내도 되살아나지 않는다 — 정리한 방은 계속 정리된 채다.
+        mvc.perform(post("/api/chat-rooms/" + roomId + "/messages").header("Authorization", bearer(seller))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"type\":\"TEXT\",\"text\":\"나중에\"}"))
+                .andExpect(status().isCreated());
+        mvc.perform(get("/api/chat-rooms").header("Authorization", bearer(buyer)))
+                .andExpect(jsonPath("$.items").isEmpty());
+
+        // 참여자만 감출 수 있다.
+        for (String token : List.of(outsider, admin)) {
+            mvc.perform(delete("/api/chat-rooms/" + roomId).header("Authorization", bearer(token)))
+                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ROOM_ACCESS_FORBIDDEN"));
+        }
+        mvc.perform(delete("/api/chat-rooms/9223372036854775807").header("Authorization", bearer(buyer)))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("CHAT_ROOM_NOT_FOUND"));
+    }
+
+    @Test
     void sendsUnreadReadMonotonicAndRecoveryPagination() throws Exception {
         long first = sendText("첫째");
         long second = sendText("둘째");

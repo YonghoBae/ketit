@@ -18,6 +18,10 @@ final class ChatErrors {
     static ApiException forbidden() {
         return ApiException.of(HttpStatus.FORBIDDEN, "ROOM_ACCESS_FORBIDDEN", "채팅방 참여자만 접근할 수 있습니다.");
     }
+    static ApiException orderInProgress() {
+        return ApiException.of(HttpStatus.CONFLICT, "ORDER_IN_PROGRESS",
+                "거래가 진행 중인 채팅방은 삭제할 수 없습니다.");
+    }
     static ApiException image(String code, String message) {
         return ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, code, message);
     }

@@ -13,7 +13,7 @@ public final class ChatResponses {
     public record LastMessage(long messageId, String type, String preview, OffsetDateTime createdAt) { }
     public record RoomItem(long roomId, long listingId, String listingTitleSummary, String counterpartNickname,
                            BigDecimal counterpartReviewScore, String myRole, long orderId, long unreadCount,
-                           LastMessage lastMessage) { }
+                           boolean canHide, LastMessage lastMessage) { }
     public record RoomDetail(long roomId, long listingId, String listingType, String listingStatus, int unitPrice,
                              int faceValue, int quantity, long buyerId, long sellerId, String counterpartNickname,
                              String myRole, long orderId, long unreadCount, Long myLastReadMessageId,
