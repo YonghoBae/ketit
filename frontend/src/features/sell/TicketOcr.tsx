@@ -30,15 +30,17 @@ export default function TicketOcr({ api, token, disabled, onApply, variant = 'ca
   const [error, setError] = useState('')
   const [result, setResult] = useState<OcrAutofillResult | null>(null)
   const [applied, setApplied] = useState(false)
+  /** 응답은 왔는데 읽어낸 값이 하나도 없는 경우. 아무 상태도 안 두면 화면이 침묵한다. */
+  const [empty, setEmpty] = useState(false)
   const [previewCase, setPreviewCase] = useState('normal')
   const request = useRef(0)
   const pending = useRef(false)
   useEffect(() => () => { request.current++ }, [])
-  const clear = () => { request.current++; pending.current = false; setBusy(false); setResult(null); setError(''); setApplied(false) }
+  const clear = () => { request.current++; pending.current = false; setBusy(false); setResult(null); setError(''); setApplied(false); setEmpty(false) }
   const read = async () => {
     if (!files[0] || pending.current || disabled) return
     const id = ++request.current
-    pending.current = true; setBusy(true); setError(''); setResult(null); setApplied(false)
+    pending.current = true; setBusy(true); setError(''); setResult(null); setApplied(false); setEmpty(false)
     try {
       const response = await (async () => {
         if (USE_MOCK_API && import.meta.env.DEV && previewCase !== 'normal') {
@@ -48,7 +50,11 @@ export default function TicketOcr({ api, token, disabled, onApply, variant = 'ca
         }
         return api.ocrAutofill(token, files[0])
       })()
-      if (id === request.current && Object.values(response).some((value) => value !== null)) setResult(response)
+      if (id !== request.current) return
+      // 판독 실패는 통신 오류가 아니다. 그래서 error가 아니라 별도 상태로 알린다 —
+      // 둘을 합치면 "다시 시도"가 맞는 안내인 것처럼 보이는데, 같은 사진은 다시 읽어도 같다.
+      if (Object.values(response).some((value) => value !== null)) setResult(response)
+      else setEmpty(true)
     } catch (failure) { if (id === request.current) setError(requestMessage(failure)) }
     finally { if (id === request.current) { pending.current = false; setBusy(false) } }
   }
@@ -63,7 +69,7 @@ export default function TicketOcr({ api, token, disabled, onApply, variant = 'ca
     <FileAttachment label="티켓 이미지" value={files} onChange={(next) => { clear(); setFiles(next) }} rules={attachmentPolicies.ocr} busy={busy} disabled={disabled} error={error} />
     <div className="flex flex-wrap gap-2">
       <Button disabled={disabled || !files.length} busy={busy} onClick={() => void read()}>{busy ? '티켓 읽는 중…' : error ? '티켓 다시 읽기' : '티켓 읽기'}</Button>
-      {(busy || result || error) && <Button variant="secondary" disabled={disabled} onClick={clear}>직접 입력하기</Button>}
+      {(busy || result || error || empty) && <Button variant="secondary" disabled={disabled} onClick={clear}>직접 입력하기</Button>}
     </div>
     {result && <div className="grid gap-3 rounded-md bg-soft p-4">
       <h3 className="text-sm font-bold">읽은 정보 확인</h3>
@@ -72,6 +78,7 @@ export default function TicketOcr({ api, token, disabled, onApply, variant = 'ca
       {result.performanceId === null && <p className="text-xs">공연은 아래에서 검색해 선택해주세요.</p>}
       <Button disabled={disabled} onClick={() => { onApply(result); setResult(null); setApplied(true) }}>확인한 정보 적용</Button>
     </div>}
+    {empty && <p role="status" className="rounded-md bg-soft p-4 text-sm">읽어낸 정보가 없어요. 사진이 흐리거나 글씨가 가려졌을 수 있어요. 다른 사진을 고르거나 아래에서 직접 입력해주세요.</p>}
     {applied && <p role="status" className="text-sm">입력란에 적용했어요. 공연·회차·좌석을 확인하고 매수와 판매가를 입력해주세요.</p>}
   </section>
 }

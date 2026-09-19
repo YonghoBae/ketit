@@ -56,6 +56,30 @@ afterEach(() => vi.unstubAllGlobals())
 describe('ApiSearchPage', () => {
   // 검색을 챗봇으로 바꾸지 않았다는 것을 이 단언이 지킨다. 검색 화면에는 검색창과 필터가
   // 있고, 챗봇은 링크로 따로 들어간다.
+  it('검색이 실패하면 다시 시도할 수 있다 — 화면을 떠났다 오지 않아도 된다', async () => {
+    let failing = true
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/api/search/filter-options')) {
+        return new Response(JSON.stringify(filterOptions), { status: 200 })
+      }
+      if (url.includes('/api/search/listings')) {
+        if (failing) return new Response(null, { status: 503 })
+        return new Response(JSON.stringify({ items: [listing], nextCursor: null, hasNext: false, clearedSelections: [] }), { status: 200 })
+      }
+      if (url.includes('/api/performances/7')) return new Response(JSON.stringify(performance), { status: 200 })
+      return new Response(null, { status: 404 })
+    }))
+
+    render(<MemoryRouter initialEntries={['/search?q=아이유']}><ApiSearchPage /></MemoryRouter>)
+    const retry = await screen.findByRole('button', { name: '다시 시도' })
+
+    failing = false
+    await userEvent.click(retry)
+    await waitFor(() => expect(screen.queryByRole('button', { name: '다시 시도' })).not.toBeInTheDocument())
+    expect(await screen.findByText('아이유 콘서트')).toBeInTheDocument()
+  })
+
   it('검색창과 필터를 두고, 챗봇은 검색어를 들고 넘어가는 링크로 둔다', async () => {
     stubApi()
     render(<MemoryRouter initialEntries={['/search?q=아이유 콘서트']}><ApiSearchPage /></MemoryRouter>)

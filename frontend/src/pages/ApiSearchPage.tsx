@@ -15,6 +15,7 @@ import GenreChips from '../features/market/GenreChips'
 import { chipsOf, remove } from '../features/search/chat'
 import SearchDiscovery from '../features/search/SearchDiscovery'
 import { useRecentSearches } from '../features/search/useRecentSearches'
+import Button from '../features/common/Button'
 
 const PAGE = 40
 
@@ -150,7 +151,7 @@ export default function ApiSearchPage() {
       {searched && (result.loading ? (
         <ListingListSkeleton count={4} />
       ) : result.error ? (
-        <ErrorState error={result.error} title="검색 결과를 불러오지 못했어요." />
+        <ErrorState error={result.error} title="검색 결과를 불러오지 못했어요." action={<Button onClick={result.retry}>다시 시도</Button>} />
       ) : result.items.length === 0 ? (
         <EmptyNote hint="조건을 줄이거나 자동구매로 등록해 보세요.">조건에 맞는 매물이 없어요</EmptyNote>
       ) : (
