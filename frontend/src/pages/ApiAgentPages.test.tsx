@@ -38,6 +38,48 @@ describe('ApiAgentCreatePage', () => {
 })
 
 describe('ApiAgentListPage', () => {
+  it('version 충돌이 나면 목록을 새로 받아 다음 시도가 최신 version을 쓴다', async () => {
+    // 목록을 받은 뒤 다른 탭이나 자동 매칭이 version을 올린다.
+    let serverVersion = 0
+    const patched: (number | undefined)[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/api/automatic-purchases/4821/extend')) {
+        const sent = JSON.parse(String(init.body)) as { version?: number }
+        patched.push(sent.version)
+        if (sent.version !== serverVersion) {
+          return new Response(
+            JSON.stringify({ code: 'VERSION_CONFLICT', message: '다른 곳에서 먼저 변경됐습니다.', fieldErrors: [] }),
+            { status: 409, headers: { 'content-type': 'application/json' } })
+        }
+        return new Response(JSON.stringify({ ...agent, version: serverVersion + 1 }))
+      }
+      if (url.endsWith('/api/automatic-purchases')) {
+        return new Response(JSON.stringify({ items: [{ ...agent, version: serverVersion }], nextCursor: null, hasNext: false }))
+      }
+      if (url.endsWith('/api/performances/101')) return new Response(JSON.stringify(performance))
+      return new Response(null, { status: 404 })
+    }))
+    const user = userEvent.setup()
+    render(<MemoryRouter><ApiAgentListPage /></MemoryRouter>)
+
+    // 화면이 version 0을 들고 있는 동안 서버 쪽이 3으로 올라간다.
+    await screen.findByRole('heading', { name: '뮤지컬 데스노트' })
+    serverVersion = 3
+    await user.click(await screen.findByRole('button', { name: '1시간 연장' }))
+
+    // 409를 사용자에게 보여 주되, 목록은 새로 받아 둬야 한다.
+    await screen.findByRole('alert')
+    await waitFor(() => expect(patched).toHaveLength(1))
+
+    // 같은 버튼을 다시 누르면 낡은 version이 아니라 방금 받아 온 version이 나가야 한다.
+    await user.click(screen.getByRole('button', { name: '1시간 연장' }))
+    await waitFor(() => expect(patched).toHaveLength(2))
+    expect(patched[1]).toBe(3)
+    expect(patched[1]).not.toBe(patched[0])
+    expect(await screen.findByText('만료 시각을 1시간 뒤로 연장했습니다.')).toBeInTheDocument()
+  })
+
   it('ACTIVE 자동구매를 version과 함께 취소하고 목록을 갱신한다', async () => {
     let cancelled = false
     const requests: { url: string; init?: RequestInit }[] = []
