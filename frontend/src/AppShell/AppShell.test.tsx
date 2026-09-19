@@ -59,7 +59,7 @@ describe('desktop header', () => {
 })
 
 describe('mobile header', () => {
-  it('exposes calendar, search, notifications and AI chatbot in order', () => {
+  it('places the lastcall calendar at the far right of the quick menu', () => {
     renderAt('/')
     const header = screen.getByRole('banner', { name: '모바일 헤더' })
     expect(within(header).queryByRole('link', { name: '판매' })).not.toBeInTheDocument()
@@ -67,10 +67,10 @@ describe('mobile header', () => {
     const quickMenu = within(header).getByRole('navigation', { name: '모바일 빠른 메뉴' })
     const links = within(quickMenu).getAllByRole('link')
     expect(links.map((link) => link.getAttribute('aria-label'))).toEqual([
-      '라스트콜 달력', '검색', '알림', 'AI 챗봇',
+      '검색', '알림', '라스트콜 달력',
     ])
     expect(links.map((link) => link.getAttribute('href'))).toEqual([
-      '/lastcall?view=calendar', '/search', '/notifications', '/search/chat',
+      '/search', '/notifications', '/?lastcall=1&view=calendar#lastcall',
     ])
     for (const link of links) expect(link).toHaveClass('size-11')
   })
