@@ -119,12 +119,12 @@ describe('2차 이관 라우트', () => {
     ['/my/purchases', '구매 내역'],
     ['/my/listings', '판매 관리'],
     ['/my/addresses', '주소록 관리'],
-    ['/my/payments', '결제 수단 & 정산 계좌'],
+    ['/my/payments', '등록 카드'],
     ['/my/notifications', '알림 설정'],
     ['/my/support', '고객센터 & 1:1 문의'],
   ])('renders %s with heading %s', async (path, heading) => {
     renderAt(path)
-    if (path === '/chat') await screen.findByRole('link', { name: /주문 9107/ })
+    if (path === '/chat') await screen.findByRole('link', { name: /티켓요정/ })
     if (path === '/chat/thread-1') await screen.findByRole('alert')
     if (path === '/sell') await screen.findByLabelText('공연 검색')
     if (path === '/my/reviews') await screen.findByText('아직 받은 리뷰가 없습니다.')
@@ -148,7 +148,7 @@ describe('2차 이관 라우트', () => {
     ['/my/support', true, false],
   ])('gives %s back=%s bottomNav=%s', async (path, back, nav) => {
     renderAt(path)
-    if (path === '/chat') await screen.findByRole('link', { name: /주문 9107/ })
+    if (path === '/chat') await screen.findByRole('link', { name: /티켓요정/ })
     if (path === '/chat/thread-1') await screen.findByRole('alert')
     if (path === '/sell') await screen.findByLabelText('공연 검색')
     if (path === '/my/reviews') await screen.findByText('아직 받은 리뷰가 없습니다.')
@@ -266,7 +266,7 @@ describe('bottom nav active tab', () => {
     ['/my/wishlist', '마이페이지'],
   ])('lights %s for %s', async (path, label) => {
     renderAt(path)
-    if (path === '/chat') await screen.findByRole('link', { name: /주문 9107/ })
+    if (path === '/chat') await screen.findByRole('link', { name: /티켓요정/ })
     if (path === '/sell') await screen.findByLabelText('공연 검색')
     if (path === '/my') await screen.findByText('제이엠')
     expectActiveTab(label)

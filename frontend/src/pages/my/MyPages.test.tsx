@@ -274,11 +274,23 @@ describe('내 정보 & 설정', () => {
     renderAt('/my/payments')
     expect(screen.getByText(/•••• 8098/)).toBeInTheDocument()
     expect(screen.getByText(/•••• 1177/)).toBeInTheDocument()
-    expect(screen.getByText(settlementAccount.maskedNumber, { exact: false })).toBeInTheDocument()
     // 7자리 이상 연속 숫자(카드 원문)나 CVC 라벨이 화면 어디에도 없어야 한다.
     const text = document.body.textContent ?? ''
     expect(text).not.toMatch(/\d{7,}/)
     expect(text).not.toMatch(/CVC|CVV/i)
+  })
+
+  it('manages the settlement account on its own route, not under the card list', () => {
+    renderAt('/my/accounts')
+    expect(screen.getByRole('heading', { name: '판매 대금 정산 계좌' })).toBeInTheDocument()
+    expect(screen.getByText(settlementAccount.maskedNumber, { exact: false })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '정산 계좌 교체' })).toBeInTheDocument()
+  })
+
+  it('keeps the settlement account out of the card list', () => {
+    renderAt('/my/payments')
+    expect(screen.queryByRole('heading', { name: '판매 대금 정산 계좌' })).not.toBeInTheDocument()
+    expect(screen.queryByText(settlementAccount.maskedNumber, { exact: false })).not.toBeInTheDocument()
   })
 
   it('shows the push and SMS notification sections', () => {

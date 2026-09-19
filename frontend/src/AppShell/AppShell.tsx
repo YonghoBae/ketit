@@ -249,7 +249,7 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
   {
     // 원본 payment-methods (5532)
     path: '/my/payments',
-    chrome: { backBar: { title: '결제 수단 & 정산 계좌' }, bottomNav: false, padBottom: 'pb-8' },
+    chrome: { backBar: { title: '등록 카드' }, bottomNav: false, padBottom: 'pb-8' },
   },
   {
     // 원본 notification-settings (5614)
@@ -325,7 +325,10 @@ export default function AppShell() {
           </ErrorBoundary>
         </BackBarTitleContext.Provider>
       </main>
-      {!chrome.hideFooter && <div className={chrome.bottomNav ? 'pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0' : 'pb-28 md:pb-0'}><Footer width={width} /></div>}
+      {/* 푸터는 데스크톱 전용이다. 모바일에서는 세 링크(검색·채팅·알림)가 헤더와 하단 탭에
+          이미 있어 중복이고, 원본 시안에도 푸터가 없다(2026-09-19 결정).
+          바깥 div의 여백은 남긴다 — 하단 고정 탭이 마지막 콘텐츠를 덮지 않게 하는 자리다. */}
+      {!chrome.hideFooter && <div className={chrome.bottomNav ? 'pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0' : 'pb-28 md:pb-0'}><div className="hidden md:block"><Footer width={width} /></div></div>}
       {showsAiFab(pathname, chrome) && <AiChatbotFab />}
       {chrome.bottomNav && <MobileBottomNav />}
     </div>

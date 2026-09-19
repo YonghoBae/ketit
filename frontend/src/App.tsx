@@ -38,7 +38,7 @@ import MyViolationsPage from './pages/my/MyViolationsPage'
 import PublicProfilePage from './pages/PublicProfilePage'
 import NotificationSettingsPage from './pages/my/NotificationSettingsPage'
 import NotificationsPage from './pages/NotificationsPage'
-import StubPage from './pages/StubPage'
+import SettlementAccountPage from './pages/my/SettlementAccountPage'
 import NotFoundPage from './pages/NotFoundPage'
 import PaymentMethodsPage from './pages/my/PaymentMethodsPage'
 import ProfileEditPage from './pages/my/ProfileEditPage'
@@ -114,7 +114,7 @@ export default function App() {
           <Route path="/my" element={<MyHomePage />} />
           <Route path="/my/profile" element={<ProfileEditPage />} />
           <Route path="/my/violations" element={<MyViolationsPage />} />
-          <Route path="/my/accounts" element={<StubPage title="정산 계좌" note="계좌 관리 화면은 준비 중입니다." />} />
+          <Route path="/my/accounts" element={<SettlementAccountPage />} />
           <Route path="/my/points" element={<PointsPage />} />
           <Route path="/my/wishlist" element={USE_REAL_API ? <ApiWishlistPage /> : <WishlistPage />} />
           <Route path="/my/recent" element={USE_REAL_API ? <ApiRecentViewedPage /> : <RecentViewedPage />} />

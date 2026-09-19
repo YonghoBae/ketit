@@ -20,11 +20,18 @@ const roomFilters: { value: RoomFilter; label: string }[] = [
   { value: 'unread', label: '안읽음' },
 ]
 
+/** 원본 `.chat-avatar`의 이니셜. 한글은 두 글자, 영문은 앞 두 글자를 대문자로 쓴다. */
+function initials(nickname: string) {
+  const name = nickname.trim()
+  if (!name) return '·'
+  return /[A-Za-z]/.test(name[0]) ? name.slice(0, 2).toUpperCase() : name.slice(0, 2)
+}
+
 function relativeTime(value: string) {
   const date = new Date(value)
   const today = new Date()
   if (date.toDateString() === today.toDateString()) return date.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })
-  return date.toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' })
+  return `${date.getMonth() + 1}월 ${date.getDate()}일`
 }
 export default function ChatListPage() {
   const { token } = useAuth()
@@ -72,7 +79,7 @@ function Rooms({ token }: { token: string | null }) {
     <div role="tablist" aria-label="채팅방 분류" className="grid grid-cols-4 border-b border-line">
       {roomFilters.map((option) => {
         const selected = filter === option.value
-        return <button key={option.value} type="button" role="tab" aria-selected={selected} onClick={() => setFilter(option.value)} className={`min-h-11 border-b-2 px-2 text-sm font-bold transition-colors ${selected ? 'border-brand-green text-brand-green-strong' : 'border-transparent text-ink-secondary hover:text-ink'}`}>{option.label}</button>
+        return <button key={option.value} type="button" role="tab" aria-selected={selected} onClick={() => setFilter(option.value)} className={`min-h-11 border-b-2 px-2 text-sm font-bold transition-colors ${selected ? 'border-green-deep text-brand-green' : 'border-transparent text-ink-secondary hover:text-ink'}`}>{option.label}</button>
       })}
     </div>
     {loading && <LoadingState />}{!!error && <ChatError error={error} retry={() => { setCursors([undefined]); void reload() }} />}
@@ -81,16 +88,16 @@ function Rooms({ token }: { token: string | null }) {
     {data && !filteredRooms.length && <div className="grid min-h-[calc(100dvh-17rem)] place-items-center px-6 text-center md:min-h-[45dvh]">
       <p className="inline-flex items-center gap-1.5 text-sm font-normal text-ink-secondary">{filter === 'all' ? '결제가 완료되면 거래 채팅이 여기에 표시돼요.' : '선택한 채팅방이 없어요.'}<svg aria-hidden="true" viewBox="0 0 24 24" className="size-4 shrink-0 text-brand-green" fill="currentColor"><path d="M12 1.5c.9 6.1 4.4 9.6 10.5 10.5-6.1.9-9.6 4.4-10.5 10.5C11.1 16.4 7.6 12.9 1.5 12 7.6 11.1 11.1 7.6 12 1.5Z" /></svg></p>
     </div>}
-    <ul className="grid gap-2">{filteredRooms.map(room => {
-      const card = <Link to={`/chat/${room.roomId}`} className="grid min-h-24 grid-cols-[3.25rem_minmax(0,1fr)_auto] gap-x-3 rounded-lg border border-line bg-surface p-3 transition-colors hover:bg-soft">
-      <span aria-hidden="true" className="row-span-2 grid size-[3.25rem] place-items-center rounded-md bg-green-soft text-lg font-extrabold text-brand-green">{room.myRole === 'BUYER' ? '구' : '판'}</span>
-      <span className="min-w-0"><strong className="block truncate text-sm text-ink">{room.listingTitleSummary}</strong><span className="mt-0.5 block text-xs text-ink-secondary">{room.counterpartNickname} · {room.myRole === 'BUYER' ? '구매' : '판매'} 거래</span></span>
-      <span className="text-xs text-ink-secondary">{room.lastMessage ? relativeTime(room.lastMessage.createdAt) : ''}</span>
-      <span className="col-start-2 min-w-0 truncate text-sm text-ink-secondary">{room.lastMessage?.preview ?? '대화를 시작해 전달 방법을 확인하세요.'}</span>
-      {room.unreadCount > 0 && <span aria-label={`읽지 않은 메시지 ${room.unreadCount}건`} className="grid min-w-5 place-items-center rounded-pill bg-green-deep px-1.5 text-xs font-bold text-white">{room.unreadCount > 99 ? '99+' : room.unreadCount}</span>}
+    {!!filteredRooms.length && <ul className="-mx-4 divide-y divide-line-subtle border-y border-line bg-surface md:mx-0 md:overflow-hidden md:rounded-md md:border">{filteredRooms.map(room => {
+      const card = <Link to={`/chat/${room.roomId}`} className="grid min-h-[4.75rem] grid-cols-[2.875rem_minmax(0,1fr)_auto] items-center gap-x-3 bg-surface px-4 py-3.5 transition-colors hover:bg-soft md:px-5">
+      <span aria-hidden="true" className="row-span-2 grid size-[2.875rem] place-items-center self-start rounded-full border border-line bg-gradient-to-br from-[#e2e6e3] to-[#f5f7f5] text-[13px] font-extrabold text-ink">{initials(room.counterpartNickname)}</span>
+      <span className="flex min-w-0 items-baseline gap-1.5"><strong className="shrink-0 text-[13px] font-extrabold text-ink">{room.counterpartNickname}</strong><span className="truncate text-[13px] text-ink-secondary">· {room.performanceTitle}</span></span>
+      <span className="self-start pt-0.5 text-[11px] text-ink-secondary">{room.lastMessage ? relativeTime(room.lastMessage.createdAt) : ''}</span>
+      <span className="col-start-2 mt-1 flex min-w-0 items-center gap-2"><span className="min-w-0 truncate text-xs text-ink-secondary">{room.lastMessage?.preview ?? '대화를 시작해 전달 방법을 확인하세요.'}</span></span>
+      {room.unreadCount > 0 && <span aria-label={`읽지 않은 메시지 ${room.unreadCount}건`} className="col-start-3 row-start-2 mt-1 grid min-w-5 place-items-center justify-self-end rounded-pill bg-green-deep px-1.5 text-[11px] font-bold text-white">{room.unreadCount > 99 ? '99+' : room.unreadCount}</span>}
       </Link>
-      return <li key={room.roomId}>{room.canHide ? <SwipeActionRow actionLabel="삭제" accessibleLabel={`${room.listingTitleSummary} 채팅방 삭제`} disabled={busyId === room.roomId} onAction={() => { setMutationError(''); setPendingRoom(room) }}>{card}</SwipeActionRow> : card}</li>
-    })}</ul>
+      return <li key={room.roomId}>{room.canHide ? <SwipeActionRow rounded="rounded-none" actionLabel="삭제" accessibleLabel={`${room.listingTitleSummary} 채팅방 삭제`} disabled={busyId === room.roomId} onAction={() => { setMutationError(''); setPendingRoom(room) }}>{card}</SwipeActionRow> : card}</li>
+    })}</ul>}
     {data && (cursors.length > 1 || data.hasNext) && <nav aria-label="채팅방 페이지" className="flex flex-wrap gap-3"><Button variant="secondary" disabled={loading || cursors.length === 1} onClick={() => setCursors(old => old.slice(0, -1))}>이전 페이지</Button><Button variant="secondary" disabled={loading || !data.hasNext} onClick={() => { if (data.nextCursor) setCursors(old => [...old, data.nextCursor!]) }}>다음 페이지</Button></nav>}
     <Modal open={pendingRoom !== null} onClose={() => { if (busyId === null) setPendingRoom(null) }} title="채팅방을 삭제할까요?" placement="bottom">
       <p className="text-sm leading-6 text-ink-secondary">내 채팅 목록에서만 숨겨집니다. 거래 기록과 메시지는 삭제되지 않으며 주문 상세에서 다시 확인할 수 있습니다.</p>

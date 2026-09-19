@@ -113,7 +113,10 @@ class ChatApiTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].lastMessage").isEmpty())
                 .andExpect(jsonPath("$.items[0].myRole").value("BUYER"))
                 .andExpect(jsonPath("$.items[0].orderId").value(orderId))
-                .andExpect(jsonPath("$.items[0].counterpartReviewScore").isEmpty());
+                .andExpect(jsonPath("$.items[0].counterpartReviewScore").isEmpty())
+                // 목록 한 줄에 상대 닉네임과 나란히 놓을 제목은 합성 문자열이 아니라 이 필드가 준다.
+                .andExpect(jsonPath("$.items[0].performanceTitle").value("채팅 공연"))
+                .andExpect(jsonPath("$.items[0].listingTitleSummary").value("채팅 공연 2매 · 지정석 VIP"));
         mvc.perform(get("/api/chat-rooms").param("role","SELLER").header("Authorization",bearer(buyer)))
                 .andExpect(jsonPath("$.items").isEmpty());
         mvc.perform(get("/api/chat-rooms/" + roomId).header("Authorization",bearer(seller)))

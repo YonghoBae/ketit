@@ -45,7 +45,7 @@ describe('ApiAgentListPage', () => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
       if (url.includes('/api/automatic-purchases/4821/extend')) {
-        const sent = JSON.parse(String(init.body)) as { version?: number }
+        const sent = JSON.parse(String(init?.body)) as { version?: number }
         patched.push(sent.version)
         if (sent.version !== serverVersion) {
           return new Response(
