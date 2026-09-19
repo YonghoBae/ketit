@@ -1,6 +1,7 @@
 package com.getit.common.web;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -14,11 +15,18 @@ import com.getit.common.page.CursorPageRequestResolver;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -128,6 +136,73 @@ class ErrorContractTest {
                 .andExpect(jsonPath("$.message").value("일시적인 오류가 발생했습니다."));
     }
 
+
+    // ---- 400과 422가 갈리는 지점 -----------------------------------------
+    //
+    // 규약은 하나다(§1.2): 스키마에 **없는** 필드가 400이고, 스키마에 **있는** 필드의 값이 틀린 것은
+    // 422다. 바인딩이 스프링에서 실패했는지 잭슨에서 실패했는지는 요청자 입장에서 아무 차이가 없으므로
+    // 그 차이가 상태코드로 새어 나가서는 안 된다.
+
+    @Test
+    @DisplayName("본문 enum 오타는 400이 아니라 422이고 그 필드를 짚는다")
+    void bodyEnumTypo() throws Exception {
+        mockMvc.perform(post("/probe/body").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"purpose\":\"SINGUP\",\"count\":1}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("purpose"))
+                .andExpect(jsonPath("$.fieldErrors[0].code").value("INVALID_TYPE"));
+    }
+
+    @Test
+    @DisplayName("본문 숫자 필드에 문자열이 오면 422다")
+    void bodyNumberTypo() throws Exception {
+        mockMvc.perform(post("/probe/body").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"purpose\":\"SIGNUP\",\"count\":\"한개\"}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("count"));
+    }
+
+    // 스키마에 없는 본문 필드의 400은 여기서 확인하지 않는다 — standalone MockMvc에는
+    // spring.jackson.deserialization.fail-on-unknown-properties가 적용되지 않아 그 값이 조용히 무시된다.
+    // 그 경로는 전체 컨텍스트로 도는 SearchApiTest#malformedSearchIs400 등이 덮는다.
+
+    @Test
+    @DisplayName("쿼리 파라미터 enum 오타는 400이 아니라 422다")
+    void queryEnumTypo() throws Exception {
+        mockMvc.perform(get("/probe/param").param("purpose", "NOPE"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("purpose"));
+    }
+
+    @Test
+    @DisplayName("경로 변수 타입 불일치는 값 오류가 아니라 경로 오류이므로 400으로 남는다")
+    void pathVariableTypeMismatch() throws Exception {
+        mockMvc.perform(get("/probe/path/abc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+    }
+
+    // ---- DB 경합 ---------------------------------------------------------
+
+    @Test
+    @DisplayName("비관적 잠금 실패는 500이 아니라 409다 — 장애가 아니라 정상적인 경합이다")
+    void pessimisticLock() throws Exception {
+        mockMvc.perform(get("/probe/lock-wait"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("VERSION_CONFLICT"));
+    }
+
+    @Test
+    @DisplayName("유니크 제약 경합도 409이며 원인 메시지를 노출하지 않는다")
+    void dataIntegrityViolation() throws Exception {
+        mockMvc.perform(get("/probe/duplicate-key"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("VERSION_CONFLICT"))
+                .andExpect(jsonPath("$.message").value(ErrorCode.VERSION_CONFLICT.defaultMessage()));
+    }
+
     /** 계약만 확인하기 위한 테스트 전용 컨트롤러. */
     @RestController
     static class ProbeController {
@@ -152,9 +227,35 @@ class ErrorContractTest {
             throw new OptimisticLockingFailureException("version mismatch");
         }
 
+        @PostMapping("/probe/body")
+        void body(@RequestBody Payload payload) {
+        }
+
+        @GetMapping("/probe/param")
+        void param(@RequestParam Purpose purpose) {
+        }
+
+        @GetMapping("/probe/path/{id}")
+        void path(@PathVariable long id) {
+        }
+
+        @GetMapping("/probe/lock-wait")
+        void lockWait() {
+            throw new PessimisticLockingFailureException("Lock wait timeout exceeded; try restarting transaction");
+        }
+
+        @GetMapping("/probe/duplicate-key")
+        void duplicateKey() {
+            throw new DataIntegrityViolationException("Duplicate entry 'abc' for key 'uk_listing_code'");
+        }
+
         @GetMapping("/probe/boom")
         void boom() {
             throw new IllegalStateException("데이터베이스 비밀번호가 틀렸습니다 — 절대 노출되면 안 되는 문구");
         }
+
+        enum Purpose { SIGNUP, RESET }
+
+        record Payload(Purpose purpose, int count) { }
     }
 }

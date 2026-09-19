@@ -89,7 +89,7 @@ public final class SearchQuery {
             return null;
         }
         if (!raw.matches("-?[0-9]+")) {
-            throw ApiException.of(ErrorCode.MALFORMED_REQUEST);
+            throw invalid(field);
         }
         try {
             int value = Integer.parseInt(raw);

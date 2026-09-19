@@ -286,7 +286,7 @@ class SearchApiTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"price,100", "maxPrice,100", "rowNo,1", "performanceId,1", "quantity,abc", "floors,1.5", "maxFrontNumber,no", "cursor,invalid"})
+    @CsvSource({"price,100", "maxPrice,100", "rowNo,1", "performanceId,1", "cursor,invalid"})
     void malformedSearchIs400(String key, String value) throws Exception {
         mvc.perform(get("/api/search/listings").param(key, value)).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
@@ -294,7 +294,9 @@ class SearchApiTest {
 
     @ParameterizedTest
     @CsvSource({"limit,101", "limit,0", "limit,abc", "sort,PRICE_DESC", "time,NIGHT", "seatTypes,OTHER", "deliveryMethods,DELIVERY",
-            "maxFrontNumber,0", "quantity,-1", "floors,0", "dateFrom,2026-02-30", "adjacentOnly,1"})
+            "maxFrontNumber,0", "quantity,-1", "floors,0", "dateFrom,2026-02-30", "adjacentOnly,1",
+            // 스키마에 있는 필드의 정수 아닌 값. 같은 필드가 값에 따라 400/422로 갈리던 결함(BE1 #8)
+            "quantity,abc", "floors,1.5", "maxFrontNumber,no"})
     void invalidValueIs422(String key, String value) throws Exception {
         mvc.perform(get("/api/search/listings").param(key, value)).andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));

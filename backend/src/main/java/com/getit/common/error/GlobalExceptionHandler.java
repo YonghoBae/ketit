@@ -1,5 +1,6 @@
 package com.getit.common.error;
 
+import tools.jackson.databind.exc.MismatchedInputException;
 import tools.jackson.databind.exc.UnrecognizedPropertyException;
 import jakarta.validation.ConstraintViolation;
 import jakarta.servlet.http.HttpServletRequest;
@@ -8,7 +9,9 @@ import java.util.ArrayList;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
@@ -19,6 +22,7 @@ import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
@@ -67,8 +71,26 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleUnreadable(HttpMessageNotReadableException e) {
         if (e.getCause() instanceof UnrecognizedPropertyException unrecognized) {
             log.debug("스키마에 없는 필드: {}", unrecognized.getPropertyName());
+            return respond(ErrorCode.MALFORMED_REQUEST);
+        }
+        // 스키마에 있는 필드의 값이 타입에 맞지 않는 경우(enum 오타, 문자열→숫자)는 형식 오류가 아니라
+        // 값 오류다 — §1.2 (b)에 따라 422 + fieldErrors. ListingController.decode가 이미 같은 모양이다.
+        if (e.getCause() instanceof MismatchedInputException mismatched) {
+            return validationFailed(List.of(
+                    new FieldErrorItem(fieldOf(mismatched), "INVALID_TYPE", "입력 형식을 확인해 주세요.")));
         }
         return respond(ErrorCode.MALFORMED_REQUEST);
+    }
+
+    /** 잭슨이 짚은 경로의 마지막 속성명. 배열 원소뿐이면 body로 둔다. */
+    private static String fieldOf(MismatchedInputException e) {
+        for (int i = e.getPath().size() - 1; i >= 0; i--) {
+            String name = e.getPath().get(i).getPropertyName();
+            if (name != null) {
+                return name;
+            }
+        }
+        return "body";
     }
 
     @ExceptionHandler(MissingServletRequestParameterException.class)
@@ -80,10 +102,17 @@ public class GlobalExceptionHandler {
         return respond(ErrorCode.MALFORMED_REQUEST);
     }
 
+    /**
+     * 스프링이 바인딩하다 실패한 값. 쿼리 파라미터는 스키마에 있는 필드이므로 422이고(§1.2 (b)),
+     * 경로 변수는 그런 리소스 경로 자체가 없는 것이므로 400으로 남긴다.
+     */
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<ErrorResponse> handleTypeMismatch(MethodArgumentTypeMismatchException e) {
         log.debug("파라미터 타입 불일치: {}", e.getName());
-        return respond(ErrorCode.MALFORMED_REQUEST);
+        if (e.getParameter().hasParameterAnnotation(PathVariable.class)) {
+            return respond(ErrorCode.MALFORMED_REQUEST);
+        }
+        return validationFailed(List.of(new FieldErrorItem(e.getName(), "INVALID_TYPE", "입력 형식을 확인해 주세요.")));
     }
 
     // ---- 401 / 403 -----------------------------------------------------
@@ -159,6 +188,17 @@ public class GlobalExceptionHandler {
         return respond(ErrorCode.VERSION_CONFLICT);
     }
 
+    /**
+     * 비관적 잠금 대기 타임아웃·데드락과 유니크 제약 경합. 코드 전반이 {@code SELECT … FOR UPDATE}를 쓰므로
+     * 이것들은 장애가 아니라 정상적인 경합이다 — 낙관적 잠금과 같이 409로 되돌려 재시도를 유도한다.
+     * 원인은 응답에 담지 않고 로그로만 남긴다.
+     */
+    @ExceptionHandler({DataIntegrityViolationException.class, PessimisticLockingFailureException.class})
+    public ResponseEntity<ErrorResponse> handleConcurrency(Exception e) {
+        log.warn("DB 경합", e);
+        return respond(ErrorCode.VERSION_CONFLICT);
+    }
+
     // ---- 422 값 검증 ---------------------------------------------------
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -171,8 +211,7 @@ public class GlobalExceptionHandler {
                     rule == null ? "INVALID" : toSnakeUpper(rule),
                     fieldError.getDefaultMessage()));
         }
-        return ResponseEntity.status(ErrorCode.VALIDATION_FAILED.status())
-                .body(ErrorResponse.validation(ErrorCode.VALIDATION_FAILED.defaultMessage(), items));
+        return validationFailed(items);
     }
 
     @ExceptionHandler(ConstraintViolationException.class)
@@ -184,8 +223,7 @@ public class GlobalExceptionHandler {
             String field = dot < 0 ? path : path.substring(dot + 1);
             items.add(new FieldErrorItem(field, "INVALID", violation.getMessage()));
         }
-        return ResponseEntity.status(ErrorCode.VALIDATION_FAILED.status())
-                .body(ErrorResponse.validation(ErrorCode.VALIDATION_FAILED.defaultMessage(), items));
+        return validationFailed(items);
     }
 
     // ---- 500 -----------------------------------------------------------
@@ -194,6 +232,11 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleUnexpected(Exception e) {
         log.error("처리되지 않은 예외", e);
         return respond(ErrorCode.INTERNAL_ERROR);
+    }
+
+    private ResponseEntity<ErrorResponse> validationFailed(List<FieldErrorItem> items) {
+        return ResponseEntity.status(ErrorCode.VALIDATION_FAILED.status())
+                .body(ErrorResponse.validation(ErrorCode.VALIDATION_FAILED.defaultMessage(), items));
     }
 
     private ResponseEntity<ErrorResponse> respond(ErrorCode code) {
