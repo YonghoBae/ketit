@@ -227,6 +227,30 @@ describe('order chat', () => {
     const link = await screen.findByRole('link', { name: /주문 9107/ })
     expect(link).toHaveAttribute('href', '/chat/7781')
   })
+  it('filters rooms by seller, buyer, and unread state', async () => {
+    vi.spyOn(chatWorkspace, 'rooms').mockResolvedValue({
+      items: [
+        { ...roomItem(true), roomId: 7781, myRole: 'BUYER', unreadCount: 0, listingTitleSummary: '구매 채팅' },
+        { ...roomItem(true), roomId: 7782, myRole: 'SELLER', unreadCount: 3, listingTitleSummary: '판매 채팅' },
+      ],
+      hasNext: false,
+      nextCursor: null,
+    })
+    mount('/chat')
+    await screen.findByRole('link', { name: /구매 채팅/ })
+
+    await userEvent.click(screen.getByRole('tab', { name: '판매' }))
+    expect(screen.getByRole('link', { name: /판매 채팅/ })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /구매 채팅/ })).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('tab', { name: '구매' }))
+    expect(screen.getByRole('link', { name: /구매 채팅/ })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /판매 채팅/ })).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('tab', { name: '안읽음' }))
+    expect(screen.getByRole('link', { name: /판매 채팅/ })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /구매 채팅/ })).not.toBeInTheDocument()
+  })
   it('offers swipe deletion only for a hideable room and removes it after confirmation', async () => {
     vi.spyOn(chatWorkspace, 'rooms')
       .mockResolvedValueOnce({ items: [roomItem(true)], hasNext: false, nextCursor: null })

@@ -12,6 +12,15 @@ import Modal from '../features/common/Modal'
 import SwipeActionRow from '../features/common/SwipeActionRow'
 import type { ChatRoomItem } from '../api/chat'
 
+type RoomFilter = 'all' | 'seller' | 'buyer' | 'unread'
+
+const roomFilters: { value: RoomFilter; label: string }[] = [
+  { value: 'all', label: '전체' },
+  { value: 'seller', label: '판매' },
+  { value: 'buyer', label: '구매' },
+  { value: 'unread', label: '안읽음' },
+]
+
 function relativeTime(value: string) {
   const date = new Date(value)
   const today = new Date()
@@ -28,6 +37,7 @@ function Rooms({ token }: { token: string | null }) {
   const [busyId, setBusyId] = useState<number | null>(null)
   const [mutationError, setMutationError] = useState('')
   const [notice, setNotice] = useState('')
+  const [filter, setFilter] = useState<RoomFilter>('all')
   const cursor = cursors.at(-1)
   const request = useCallback(async () => {
     if (!token) throw new ApiError(401, 'UNAUTHENTICATED', '로그인이 필요합니다.')
@@ -36,6 +46,12 @@ function Rooms({ token }: { token: string | null }) {
     return page
   }, [token, cursor, cursors])
   const { data, loading, error, reload } = useProfileResource(`${token}:${cursor}`, request)
+  const filteredRooms = data?.items.filter((room) => {
+    if (filter === 'seller') return room.myRole === 'SELLER'
+    if (filter === 'buyer') return room.myRole === 'BUYER'
+    if (filter === 'unread') return room.unreadCount > 0
+    return true
+  }) ?? []
 
   async function hideRoom() {
     if (!token || !pendingRoom) return
@@ -54,12 +70,17 @@ function Rooms({ token }: { token: string | null }) {
   }
 
   return <div className="grid w-full gap-4"><h1 className="sr-only">주문 채팅</h1>
-    <div><h2 className="text-lg font-extrabold text-ink">거래 채팅</h2><p className="mt-1 text-sm text-ink-secondary">결제가 완료된 주문의 전달 방법과 진행 상황을 확인하세요.</p></div>
+    <div role="tablist" aria-label="채팅방 분류" className="grid grid-cols-4 border-b border-line">
+      {roomFilters.map((option) => {
+        const selected = filter === option.value
+        return <button key={option.value} type="button" role="tab" aria-selected={selected} onClick={() => setFilter(option.value)} className={`min-h-11 border-b-2 px-2 text-sm font-bold transition-colors ${selected ? 'border-brand-green text-brand-green-strong' : 'border-transparent text-ink-secondary hover:text-ink'}`}>{option.label}</button>
+      })}
+    </div>
     {loading && <LoadingState />}{!!error && <ChatError error={error} retry={() => { setCursors([undefined]); void reload() }} />}
     {notice && <p role="status" className="rounded-md bg-green-soft px-3 py-2 text-sm font-semibold text-brand-green">{notice}</p>}
     {mutationError && <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm font-semibold text-red-800">{mutationError}</p>}
-    {data && !data.items.length && <EmptyNote>결제한 주문의 채팅방이 없습니다.</EmptyNote>}
-    <ul className="grid gap-2">{data?.items.map(room => {
+    {data && !filteredRooms.length && <EmptyNote>{filter === 'all' ? '결제한 주문의 채팅방이 없습니다.' : '선택한 채팅방이 없습니다.'}</EmptyNote>}
+    <ul className="grid gap-2">{filteredRooms.map(room => {
       const card = <Link to={`/chat/${room.roomId}`} className="grid min-h-24 grid-cols-[3.25rem_minmax(0,1fr)_auto] gap-x-3 rounded-lg border border-line bg-surface p-3 transition-colors hover:bg-soft">
       <span aria-hidden="true" className="row-span-2 grid size-[3.25rem] place-items-center rounded-md bg-green-soft text-lg font-extrabold text-brand-green">{room.myRole === 'BUYER' ? '구' : '판'}</span>
       <span className="min-w-0"><strong className="block truncate text-sm text-ink">{room.listingTitleSummary}</strong><span className="mt-0.5 block text-xs text-ink-secondary">{room.counterpartNickname} · {room.myRole === 'BUYER' ? '구매' : '판매'} 거래</span></span>
