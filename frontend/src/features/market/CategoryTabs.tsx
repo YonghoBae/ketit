@@ -11,7 +11,7 @@ export default function CategoryTabs({
 }) {
   return (
     <div
-      className="flex gap-1 rounded-pill border border-line bg-soft p-1"
+      className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-md border border-line bg-soft p-1"
       role="group"
       aria-label="카테고리"
     >
@@ -24,8 +24,8 @@ export default function CategoryTabs({
             type="button"
             aria-pressed={active}
             onClick={() => onChange(next)}
-            className={`min-h-[44px] flex-1 rounded-pill text-sm ${
-              active ? 'bg-surface font-bold text-ink shadow-sm' : 'font-semibold text-ink-secondary'
+            className={`min-h-[44px] shrink-0 rounded-sm px-5 text-sm ${
+              active ? 'bg-surface font-bold text-ink' : 'font-medium text-ink-secondary'
             }`}
           >
             {c}

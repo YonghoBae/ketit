@@ -67,12 +67,13 @@ describe('mobile header', () => {
     const quickMenu = within(header).getByRole('navigation', { name: '모바일 빠른 메뉴' })
     const links = within(quickMenu).getAllByRole('link')
     expect(links.map((link) => link.getAttribute('aria-label'))).toEqual([
-      '검색', '알림', '라스트콜 달력',
+      '알림', '라스트콜 달력',
     ])
     expect(links.map((link) => link.getAttribute('href'))).toEqual([
-      '/search', '/notifications', '/?lastcall=1&view=calendar#lastcall',
+      '/notifications', '/?lastcall=1&view=calendar#lastcall',
     ])
     for (const link of links) expect(link).toHaveClass('size-11')
+    expect(within(header).getByRole('link', { name: '검색' })).toHaveAttribute('href', '/search')
   })
 })
 

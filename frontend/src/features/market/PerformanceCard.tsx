@@ -1,7 +1,6 @@
 import { performanceTitle } from './performanceTitle'
 import { Link } from 'react-router'
 import { won } from '../../data/mockData'
-import TicketTear from './TicketTear'
 import PosterImage from '../common/PosterImage'
 
 /**
@@ -30,36 +29,23 @@ export default function PerformanceCard({ item, to }: { item: PerformanceCardDat
   return (
     <Link
       to={to}
-      className="flex gap-3 rounded-md bg-surface p-3 transition-transform hover:-translate-y-0.5 md:flex-col md:p-4"
+      className="group flex min-w-0 self-start flex-col overflow-hidden rounded-md border border-line bg-surface transition-[border-color,transform] hover:-translate-y-0.5 hover:border-green focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-deep"
     >
       <PosterImage
           src={item.posterUrl}
           alt=""
           width={320}
           height={440}
-          className="-my-3 -ml-3 w-24 shrink-0 self-stretch rounded-l-md object-cover md:m-0 md:aspect-[2/3] md:w-full md:self-auto md:rounded-sm"
+          className="aspect-[2/3] w-full bg-soft object-contain"
       />
-      <TicketTear className="md:-mx-4 md:my-0 md:h-px md:w-auto md:self-auto" />
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <div className="flex flex-wrap gap-1">
-          <span className="rounded-pill bg-soft px-2 py-0.5 text-xs font-semibold text-ink-secondary">
-            매물 {item.availableListingCount}건
-          </span>
-          {/* 더치는 금액이 아니라 건수다 — 현재가는 조회 시각의 함수라 목록에 실으면
-              새로고침마다 값이 바뀐다(PERF-BROWSE-001). */}
-          {item.dutchListingCount > 0 && (
-            <span className="rounded-pill bg-orange-soft px-2 py-0.5 text-xs font-semibold">
-              자동인하 {item.dutchListingCount}건
-            </span>
-          )}
-        </div>
+      <div className="flex min-w-0 flex-col p-3">
         {/* 두 줄에서 자른다. 하트를 피해 오른쪽 여백을 주자 긴 공연명이 네 줄까지 늘어져
             카드 높이가 제목 길이에 끌려다녔다. */}
-        <h3 className="line-clamp-2 text-base font-bold text-ink">{performanceTitle(item.title, item.venueName)}</h3>
-        <p className="text-xs text-ink-secondary">
+        <h3 className="line-clamp-2 text-sm font-bold leading-5 text-ink sm:text-base">{performanceTitle(item.title, item.venueName)}</h3>
+        <p className="mt-1 line-clamp-2 text-xs leading-4 text-ink-secondary">
           {[item.venueName, item.periodLabel].filter(Boolean).join(' · ') || '공연장 정보 없음'}
         </p>
-        <div className="mt-auto pt-1">
+        <div className="mt-2">
           {item.lowestNormalPrice !== null ? (
             <p className="text-lg font-bold text-ink">
               {won(item.lowestNormalPrice)}
@@ -70,6 +56,10 @@ export default function PerformanceCard({ item, to }: { item: PerformanceCardDat
               {soldOut ? '판매 중인 매물 없음' : item.dutchListingCount > 0 ? '가격 변동 중' : '가격 확인'}
             </p>
           )}
+        </div>
+        <div className="mt-2 flex flex-wrap gap-1 border-t border-line-subtle pt-2">
+          <span className="rounded-sm bg-soft px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary">매물 {item.availableListingCount}건</span>
+          {item.dutchListingCount > 0 && <span className="rounded-sm bg-orange-soft px-1.5 py-0.5 text-[11px] font-medium text-ink">자동인하 {item.dutchListingCount}건</span>}
         </div>
       </div>
     </Link>

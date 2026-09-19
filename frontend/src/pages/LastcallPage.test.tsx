@@ -10,12 +10,10 @@ function renderPage() {
 }
 
 describe('LastcallPage', () => {
-  it('keeps the home preview focused on the list without view or month controls', () => {
+  it('keeps the dated lastcall list on the standalone page', () => {
     render(<StoreProvider><MemoryRouter initialEntries={['/']}><App /></MemoryRouter></StoreProvider>)
-    const lastcall = screen.getByRole('region', { name: '라스트콜' })
-    expect(within(lastcall).queryByRole('group', { name: '보기 방식' })).not.toBeInTheDocument()
-    expect(within(lastcall).queryByLabelText('조회 월')).not.toBeInTheDocument()
-    expect(within(lastcall).getByRole('link', { name: '전체 보기' })).toHaveAttribute('href', '/lastcall?view=list')
+    expect(screen.queryByRole('region', { name: '라스트콜' })).not.toBeInTheDocument()
+    expect(screen.getAllByRole('link', { name: '라스트콜 달력' })[0]).toHaveAttribute('href', '/lastcall?view=calendar')
   })
 
   it('restores the calendar date on direct entry and browser back from a ticket', async () => {

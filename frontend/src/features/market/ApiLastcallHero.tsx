@@ -39,5 +39,5 @@ export default function ApiLastcallHero() {
 
   if (search.loading) return <section className="grid min-h-[520px] content-end gap-3 rounded-lg bg-ink p-5 sm:p-8"><p role="status" className="sr-only">라스트콜 공연을 불러오는 중이에요.</p><Skeleton className="h-6 w-40 bg-white/15" /><Skeleton className="h-10 w-3/4 bg-white/10" /></section>
 
-  return <PopularHero items={search.error ? [] : items} heading="마감 임박 공연" eyebrow="라스트콜" rankLabel="마감 임박" itemLabel="라스트콜 공연" description="공연 일시가 가까운 순서예요." />
+  return <PopularHero items={search.error ? [] : items} heading="마감 임박 공연" eyebrow="라스트콜" itemLabel="라스트콜 공연" description="공연 일시가 가까운 순서예요." />
 }

@@ -66,15 +66,10 @@ describe('MarketPage', () => {
     }
   })
 
-  it('integrates an ordered lastcall preview below the popular chart', async () => {
-    const user = userEvent.setup()
+  it('keeps the dated lastcall list off the market home', () => {
     renderAt('/')
-    const lastcall = screen.getByRole('region', { name: '라스트콜' })
-    expect(within(lastcall).getAllByRole('link', { name: '티켓 보기' })).toHaveLength(2)
-    expect(within(lastcall).getByRole('heading', { name: '09. 02. (수)' })).toBeInTheDocument()
-    expect(within(lastcall).getByRole('button', { name: '3개 더 보기' })).toBeInTheDocument()
-    await user.click(within(lastcall).getByRole('button', { name: '3개 더 보기' }))
-    expect(within(lastcall).getAllByRole('link', { name: '티켓 보기' })).toHaveLength(5)
+    expect(screen.queryByRole('region', { name: '라스트콜' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '티켓 보기' })).not.toBeInTheDocument()
   })
 
   it('keeps ticket search in the global header and removes the market search field', async () => {
@@ -91,8 +86,13 @@ describe('MarketPage', () => {
     renderAt('/')
     await user.click(screen.getByRole('button', { name: '콘서트' }))
     expect(cardCount()).toBe(2)
-    expect(screen.getByText('DAY6 2026 WORLD TOUR')).toBeInTheDocument()
-    expect(screen.queryByText('뮤지컬 지킬앤하이드')).not.toBeInTheDocument()
+    expect(screen.getByRole('region', { name: '마감 임박 공연' })).toHaveTextContent('뮤지컬 지킬앤하이드')
+    expect(within(listings()).getByText('DAY6 2026 WORLD TOUR')).toBeInTheDocument()
+    expect(within(listings()).queryByText('뮤지컬 지킬앤하이드')).not.toBeInTheDocument()
+    const dutch = await screen.findByRole('region', { name: '가격이 내려가는 티켓' })
+    expect(within(dutch).getByText('DAY6 2026 WORLD TOUR')).toBeInTheDocument()
+    expect(within(dutch).getByText('IU THE GOLDEN HOUR')).toBeInTheDocument()
+    expect(within(dutch).queryByText('뮤지컬 웃는 남자')).not.toBeInTheDocument()
     expect(screen.getByTestId('url')).toHaveTextContent(
       `/?category=${encodeURIComponent('콘서트')}`,
     )
@@ -105,8 +105,8 @@ describe('MarketPage', () => {
   it('filters by the category search param on load', () => {
     renderAt('/?category=콘서트')
     expect(cardCount()).toBe(2)
-    expect(screen.getByText('IU THE GOLDEN HOUR')).toBeInTheDocument()
-    expect(screen.queryByText('뮤지컬 데스노트')).not.toBeInTheDocument()
+    expect(within(listings()).getByText('IU THE GOLDEN HOUR')).toBeInTheDocument()
+    expect(within(listings()).queryByText('뮤지컬 데스노트')).not.toBeInTheDocument()
   })
 
   it('restores every ticket when 전체 is picked', async () => {
