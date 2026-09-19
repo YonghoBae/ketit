@@ -67,11 +67,13 @@ public class ApprovalCompensationService {
      * 휘말리지 않는다.
      *
      * @param providerPaymentKey 이미 받아 둔 승인 키. 취소 대상 식별자라 유실되면 안 된다
+     * @param priceOfferId 제안가 결제면 그 제안 id. 확정이 이어서 {@code PAID}로 옮겨야 한다 —
+     *        여기서 빠뜨리면 완성된 주문 옆에 제안이 수락 상태로 남는다. 그 밖에는 {@code null}
      */
-    public void recover(Long paymentId, String providerPaymentKey, Instant now) {
+    public void recover(Long paymentId, String providerPaymentKey, Instant now, Long priceOfferId) {
         for (int attempt = 1; attempt <= FINALIZE_ATTEMPTS; attempt++) {
             try {
-                finalizer.finalizeSuccess(paymentId, providerPaymentKey, now);
+                finalizer.finalizeSuccess(paymentId, providerPaymentKey, now, priceOfferId);
                 return;
             } catch (UnsupportedOperationException e) {
                 // 접점 미구현은 재시도로 풀리지 않는다. 보상으로도 넘기지 않는다 —

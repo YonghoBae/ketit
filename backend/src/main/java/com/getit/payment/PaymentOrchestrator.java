@@ -157,7 +157,7 @@ public class PaymentOrchestrator {
                 // 승인은 이미 성공했다. 돈이 나간 상태이므로 여기서 포기하면 안 된다 —
                 // 주문 완성을 다시 시도하고, 끝내 안 되면 카드 취소로 상쇄한다(SEQ-08).
                 log.warn("승인 후 확정에 실패했다. 복구로 넘긴다. payment={}", paymentId, e);
-                compensationService.recover(paymentId, approval.providerPaymentKey(), Instant.now());
+                compensationService.recover(paymentId, approval.providerPaymentKey(), Instant.now(), null);
             }
         } else if (outcome == ProviderOutcome.FAILED) {
             rematchAfter(finalizer.finalizeFailure(paymentId));

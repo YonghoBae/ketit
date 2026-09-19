@@ -48,6 +48,15 @@ public class ReconciliationScheduler {
      */
     private static final Duration STALLED_HUMAN_GRACE = Duration.ofMinutes(2);
 
+    /**
+     * 승인을 발행해 놓고 결과를 적지 못한 건을 이만큼 지난 뒤 미확정으로 옮긴다.
+     *
+     * <p>진행 중인 정상 요청도 같은 모양이다 — 마커를 커밋하고 제공자 응답을 기다리는 동안은
+     * {@code REQUESTED} + 멱등키다. 그래서 유예가 제공자 호출 타임아웃보다 압도적으로 길어야
+     * 한다. 잘못 집어도 이중 청구는 없지만(재전송은 같은 키다) 굳이 끼어들 이유가 없다.
+     */
+    private static final Duration ISSUED_UNSETTLED_GRACE = Duration.ofMinutes(5);
+
     private static final Limit BATCH = Limit.of(50);
 
     private final PaymentRepository paymentRepository;
@@ -124,6 +133,32 @@ public class ReconciliationScheduler {
                 finalizer.releaseStalledHumanPayment(payment.getId());
             } catch (RuntimeException e) {
                 log.warn("멈춘 수동 결제 정리에 실패했다. payment={}", payment.getId(), e);
+            }
+        }
+    }
+
+    /**
+     * 승인을 발행해 놓고 결과를 적지 못한 건을 대사 큐에 올린다({@code AP-PAY-008}).
+     *
+     * <p>{@link #releaseStalledHuman}의 반대편이다. 저쪽은 <b>승인 전에</b> 멈춘 건이라
+     * 청구가 없어 취소하면 되지만, 이쪽은 <b>승인 후</b>라 카드가 이미 긁혔을 수 있다.
+     * 그래서 실패로 끊지 않고 {@code UNKNOWN}으로만 적는다 — 판별은
+     * {@link #reconcileUnknown}이 같은 멱등키 재전송으로 한다.
+     *
+     * <p>요청 안에서 확정이 터진 경우는 {@code ApprovalCompensationService}가 이미 그 자리에서
+     * 처리한다. 이 스캔이 남기는 몫은 <b>그 처리조차 못 하고 프로세스가 죽은 경우</b>다.
+     */
+    @Scheduled(fixedDelayString = "${getit.scheduling.issued-unsettled-interval:PT1M}")
+    public void reconcileIssuedUnsettled() {
+        Instant now = Instant.now();
+        List<Payment> targets =
+                paymentRepository.findIssuedUnsettledBefore(now.minus(ISSUED_UNSETTLED_GRACE), BATCH);
+        for (Payment payment : targets) {
+            try {
+                log.warn("승인을 발행하고 결과를 적지 못한 결제를 대사로 넘긴다. payment={}", payment.getId());
+                finalizer.markUnknown(payment.getId(), now);
+            } catch (RuntimeException e) {
+                log.warn("미확정 전환에 실패했다. payment={}", payment.getId(), e);
             }
         }
     }
