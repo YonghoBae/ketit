@@ -66,6 +66,12 @@ export default function ApiAgentListPage() {
       // 4xx는 서버가 결과를 확정한 응답이다. 그 키를 계속 들고 있으면 같은 거절만 재생된다.
       if (cause instanceof ApiError && cause.status >= 400 && cause.status < 500
           && cause.code !== 'IDEMPOTENCY_REQUEST_IN_PROGRESS') recreateAttempt.current = null
+      // 409는 우리가 들고 있는 version이 낡았다는 뜻이다(다른 탭·자동 매칭이 먼저 올렸다).
+      // 새로 받아 두지 않으면 사용자가 다시 눌러도 같은 409만 반복된다. 처리 중 충돌은
+      // 버전 문제가 아니라 잠시 뒤 다시 하면 되는 것이라 제외한다.
+      // load()가 error를 비우므로 setError보다 먼저 부른다.
+      if (cause instanceof ApiError && cause.status === 409
+          && cause.code !== 'IDEMPOTENCY_REQUEST_IN_PROGRESS') await load()
       setError(cause)
     } finally { setBusyId(null) }
   }
