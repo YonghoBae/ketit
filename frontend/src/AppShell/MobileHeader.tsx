@@ -9,13 +9,10 @@ export default function MobileHeader() {
   return (
     <header
       aria-label="모바일 헤더"
-      className="sticky top-0 z-20 flex h-14 items-center justify-between gap-1 border-b border-line-subtle bg-surface/95 px-4 backdrop-blur-md md:hidden"
+      className="sticky top-0 z-20 grid gap-2 border-b border-line-subtle bg-surface/95 px-4 pb-3 pt-2 backdrop-blur-md md:hidden"
     >
-      <Brand />
+      <div className="flex min-h-11 items-center justify-between gap-2"><Brand />
       <nav aria-label="모바일 빠른 메뉴" className="flex shrink-0 items-center">
-        <NavLink to="/search" aria-label="검색" className={iconButton}>
-          <SearchIcon />
-        </NavLink>
         <NavLink to="/notifications" aria-label="알림" className={iconButton}>
           <BellIcon />
         </NavLink>
@@ -27,6 +24,11 @@ export default function MobileHeader() {
           <CalendarIcon />
         </NavLink>
       </nav>
+      </div>
+      <NavLink to="/search" aria-label="검색" className="flex min-h-11 items-center gap-2 rounded-md border border-line bg-page px-3 text-sm text-ink-secondary">
+        <SearchIcon className="size-4" />
+        <span>공연명, 아티스트 검색</span>
+      </NavLink>
     </header>
   )
 }

@@ -7,8 +7,8 @@ import CategoryTabs from '../features/market/CategoryTabs'
 import GenreChips from '../features/market/GenreChips'
 import { usePerformanceGenres } from '../api/usePerformanceGenres'
 import PerformanceCard from '../features/market/PerformanceCard'
-import PopularChart from '../features/market/PopularChart'
-import ApiPopularChart from '../features/market/ApiPopularChart'
+import LastcallHero from '../features/market/LastcallHero'
+import ApiLastcallHero from '../features/market/ApiLastcallHero'
 import { usePerformanceBrowse } from '../api/usePerformanceBrowse'
 import { USE_REAL_API } from '../config/runtime'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
@@ -18,7 +18,6 @@ import { loadHomeDutch } from '../api/homeDutch'
 import { periodLabel } from '../features/market/period'
 import WishHeart from '../features/market/WishHeart'
 import { useWishedIds } from '../features/market/wish'
-import LastcallPage from './LastcallPage'
 import Button from '../features/common/Button'
 
 /**
@@ -41,6 +40,9 @@ export default function MarketPage() {
   const mockPerformances = groupByPerformance(
     searchTickets(tickets, '').filter((t) => !category || t.category === category),
   )
+  const dutchPerformanceTitles = category && !(USE_REAL_API && api.loading)
+    ? new Set((USE_REAL_API ? api.items : mockPerformances).map((item) => item.title))
+    : undefined
 
   const next = (patch: Record<string, string>) => {
     const merged = { ...(category ? { category } : {}), ...patch }
@@ -48,35 +50,38 @@ export default function MarketPage() {
   }
 
   return (
-    <div className="flex flex-col gap-4 md:gap-5">
-      <h1 className="sr-only text-2xl font-bold text-ink md:not-sr-only">마켓</h1>
-      {USE_REAL_API ? (
-        <GenreChips
-          options={genres}
-          selected={category ? [category] : []}
-          // 마켓 홈은 한 장르만 본다 — 같은 칩을 다시 누르면 전체로 돌아간다.
-          onToggle={(value) => setParams(next({ category: value === category ? '' : value }), { replace: true })}
-        />
-      ) : (
-        <CategoryTabs
-          value={category}
-          onChange={(v) => setParams(next({ category: v }), { replace: true })}
-        />
-      )}
-      {/* 목업은 하드코딩 순위를 쓰고, 실제 API는 조회 기록으로 순위를 만든다(`PERF-VIEW-002`). */}
-      {!USE_REAL_API && !category && <PopularChart tickets={tickets} />}
-      {USE_REAL_API && !category && <ApiPopularChart />}
-      {!category && <LastcallPage embedded />}
-      <section aria-labelledby="listings-heading" className="flex flex-col gap-3">
-        <h2 id="listings-heading" className="text-base font-extrabold text-ink">
-          지금 거래 가능한 공연
-        </h2>
+    <div className="h-full min-h-0 overflow-hidden">
+      <h1 className="sr-only">마켓</h1>
+      <div className="h-full snap-y snap-mandatory overflow-y-auto overscroll-y-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {!USE_REAL_API && <LastcallHero tickets={tickets} />}
+        {USE_REAL_API && <ApiLastcallHero />}
+        <section aria-label="거래 대시보드" className="h-full snap-start snap-always overflow-hidden">
+          <div className="h-full overflow-y-auto overscroll-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <div className="mx-auto w-full max-w-[1200px] px-4 pb-24 pt-6 md:px-6 md:pb-12 md:pt-8">
+      <section id="listings-section" aria-labelledby="listings-heading" className="flex flex-col gap-4">
+        <div>
+          <h2 id="listings-heading" className="text-xl font-extrabold text-ink">지금 거래 가능한 공연</h2>
+          <p className="mt-1 text-xs font-semibold text-brand-green">모든 매물이 정가 이하 · 중개 수수료 0원</p>
+        </div>
+        {USE_REAL_API ? (
+          <GenreChips
+            options={genres}
+            selected={category ? [category] : []}
+            // 마켓 홈은 한 장르만 본다 — 같은 칩을 다시 누르면 전체로 돌아간다.
+            onToggle={(value) => setParams(next({ category: value === category ? '' : value }), { replace: true })}
+          />
+        ) : (
+          <CategoryTabs
+            value={category}
+            onChange={(v) => setParams(next({ category: v }), { replace: true })}
+          />
+        )}
         {USE_REAL_API && api.loading ? (
           <LoadingState message="공연을 불러오는 중이에요." />
         ) : USE_REAL_API && api.error ? (
           <ErrorState error={api.error} title="공연을 불러오지 못했어요." action={<Button onClick={api.retry}>다시 시도</Button>} />
         ) : USE_REAL_API && api.items.length > 0 ? (
-          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5">
             {api.items.map((item) => (
               // 하트가 제목을 가리지 않게 제목·공연장 줄에만 오른쪽 여백을 준다(모바일 가로 카드).
               <div key={item.id} className="relative [&_h3]:pr-10 [&_h3+p]:pr-10 sm:[&_h3]:pr-0 sm:[&_h3+p]:pr-0">
@@ -112,7 +117,7 @@ export default function MarketPage() {
             조건에 맞는 공연이 없어요
           </EmptyNote>
         ) : (
-          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5">
             {mockPerformances.map((performance) => (
               <PerformanceCard
                 key={performance.id}
@@ -123,7 +128,11 @@ export default function MarketPage() {
           </div>
         )}
       </section>
-      {!category && <HomeDutchSection load={USE_REAL_API ? loadHomeDutch : homeDutchPreview} preview={!USE_REAL_API} detailPath={USE_REAL_API ? undefined : previewDetailPath} />}
+      <div className="border-t border-line pt-6 md:pt-8"><HomeDutchSection load={USE_REAL_API ? loadHomeDutch : homeDutchPreview} preview={!USE_REAL_API} performanceTitles={dutchPerformanceTitles} detailPath={USE_REAL_API ? undefined : previewDetailPath} /></div>
+            </div>
+          </div>
+        </section>
+      </div>
     </div>
   )
 }

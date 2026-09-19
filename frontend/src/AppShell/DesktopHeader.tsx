@@ -35,7 +35,7 @@ export default function DesktopHeader() {
     <header aria-label="데스크톱 헤더" className="hidden border-b border-line bg-surface md:block">
       <div className="mx-auto flex h-[76px] max-w-[1200px] items-center gap-5 px-6">
         <Brand />
-        <nav aria-label="주요 메뉴" className="flex shrink-0 items-center gap-4">
+        <nav aria-label="주요 메뉴" className="flex shrink-0 items-center gap-5 self-stretch">
           {links.map((link) => {
             const active = isNavActive(link.to, pathname)
             return (
@@ -43,14 +43,14 @@ export default function DesktopHeader() {
                 key={link.to}
                 to={link.to}
                 aria-current={active ? 'page' : undefined}
-                className={`text-sm font-semibold ${active ? 'text-brand-green' : 'text-ink-secondary'}`}
+                className={`relative flex items-center text-sm font-medium after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-brand-green after:transition-transform ${active ? 'text-brand-green after:scale-x-100' : 'text-ink-secondary after:scale-x-0 hover:text-ink'}`}
               >
                 {link.label}
               </Link>
             )
           })}
         </nav>
-        <form role="search" aria-label="헤더 티켓 검색" className="ml-auto hidden min-w-0 items-end gap-2 xl:flex" onSubmit={(event) => { event.preventDefault(); if (!composing.current) navigate(`/search${query.trim() ? `?q=${encodeURIComponent(query.trim())}` : ''}`) }}>
+        <form role="search" aria-label="헤더 티켓 검색" className="ml-auto hidden w-[300px] min-w-0 items-end gap-2 xl:flex" onSubmit={(event) => { event.preventDefault(); if (!composing.current) navigate(`/search${query.trim() ? `?q=${encodeURIComponent(query.trim())}` : ''}`) }}>
           <div className="min-w-0 [&_label]:sr-only"><TextField label="공연명, 아티스트 검색" type="search" value={query} onChange={(event) => setQuery(event.target.value)} onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }} onKeyDown={(event) => { if (event.key === 'Enter' && (composing.current || event.nativeEvent.isComposing)) event.preventDefault() }} placeholder="공연명, 아티스트 검색" /></div>
           <Button type="submit" variant="secondary">검색</Button>
         </form>

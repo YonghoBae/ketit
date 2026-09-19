@@ -56,6 +56,13 @@ describe('홈 Dutch', () => {
     expect(screen.getByText('지금은 가격이 내려가는 티켓이 없어요.')).toBeInTheDocument()
   })
 
+  it('선택된 카테고리의 공연명 집합에 포함된 티켓만 표시한다', async () => {
+    const other = { ...item, listingId: 94, performanceId: 302, performanceTitle: '다른 장르 공연' }
+    render(<MemoryRouter><HomeDutchSection load={async () => page([item, other])} performanceTitles={new Set([item.performanceTitle])} /></MemoryRouter>)
+    expect(await screen.findByText(item.performanceTitle)).toBeInTheDocument()
+    expect(screen.queryByText(other.performanceTitle)).not.toBeInTheDocument()
+  })
+
   it('오류 후에만 수동 재시도한다', async () => {
     const load = vi.fn<DutchLoader>().mockRejectedValueOnce(new Error('조회 실패')).mockResolvedValue(page())
     show(load)

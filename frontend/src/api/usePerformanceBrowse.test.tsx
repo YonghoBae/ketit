@@ -26,7 +26,7 @@ describe('usePerformanceBrowse', () => {
     failing = false
     act(() => result.current.retry())
 
-    await waitFor(() => expect(result.current.error).toBeNull())
-    expect(result.current.items).toHaveLength(1)
+    await waitFor(() => expect(result.current.items).toHaveLength(1))
+    expect(result.current.error).toBeNull()
   })
 })
