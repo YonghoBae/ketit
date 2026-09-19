@@ -2,7 +2,9 @@
 
 티켓 중고거래 플랫폼. SSAFY 팀 프로젝트(6주 × 6명). 일반거래 · 더치옥션 · 조건 기반 자동결제 · 검색 챗봇.
 
-리포는 세 부분이다. **`docs/`가 설계 산출물, `backend/`가 Spring Boot 백엔드(Java 21), `frontend/`가 React 프론트엔드다.** 백엔드는 자동구매·주문·계정·매물·검색·채팅·알림을 아우르는 도메인 패키지와 테스트가 이미 갖춰져 있다 — "백엔드 코드는 아직 없다"는 더 이상 사실이 아니다. 프론트엔드는 목업과 실제 API 호출을 스위치 하나로 오가는 프로토타입이며, 스테이지 2(PWA 전환)는 아직 착수하지 않았다.
+리포는 네 부분이다. **`docs/`가 설계 산출물, `backend/`가 Spring Boot 백엔드(Java 21), `frontend/`가 React 프론트엔드, `deploy/`+`Jenkinsfile`이 배포·CI다.** 백엔드는 자동구매·주문·계정·매물·검색·채팅·알림을 아우르는 도메인 패키지와 테스트가 이미 갖춰져 있다 — "백엔드 코드는 아직 없다"는 더 이상 사실이 아니다. 프론트엔드는 목업과 실제 API 호출을 스위치 하나로 오가며, 배포본은 실제 API로 빌드된다. 스테이지 2(PWA 전환)는 아직 착수하지 않았다 — `public/sw.js`는 웹 푸시용이고 매니페스트는 없다.
+
+**사용자에게 보이는 브랜드 이름은 `KETIT`다.** `GETIT`은 리포·패키지(`com.getit`)·설정 prefix(`getit.*`)·DB 이름에 남은 내부 이름이다. 화면 문구·`<title>`·워드마크에 `GETIT`을 새로 쓰지 않는다. 휴대전화 인증 문자 본문(`GETIT 482913`)은 OCTOMO 대표번호에 등록된 값이라 예외다.
 
 ## 프로젝트 구조
 
@@ -10,10 +12,17 @@
 docs/         설계 산출물
 backend/      Spring Boot 백엔드(Java 21). 지침은 backend/CLAUDE.md
 frontend/     React 프론트엔드. 지침은 frontend/CLAUDE.md
-getit.html    원본 시안. 프론트 화면은 이걸 기준으로 대조한다
+deploy/       배포 compose·nginx·Jenkins 기동. 실제 값(.env·.env.dev)과 web/은 추적하지 않는다
+Jenkinsfile   배포 파이프라인. 브랜치가 환경을 정한다(아래 "브랜치·커밋·MR")
+getit.html    최초 시안. **프론트의 현재 기준은 frontend/design/prototype_04_lastcall.html이다**
 assets/       시안·문서용 이미지
-.agents/      에이전트 스킬. skills/ 아래만 추적한다
+.agents/      에이전트 스킬. skills/ 아래만 추적한다(skills-lock.json이 출처·해시)
+tmp/          작업 중 산출물. node_modules까지 커밋돼 있다 — 검색·grep에서 제외한다
 ```
+
+**`tmp/`는 리포 추적 파일 8,800개 중 7,800개를 차지한다**(`tmp/transcript-audit-0915/node_modules`). 전 리포 grep이 여기서 대부분의 시간을 쓰고 결과도 오염되므로 `git ls-files` 기반으로 찾거나 경로를 제외한다. 소스가 아니므로 여기에 맞춰 코드를 고치지 않는다.
+
+**소스 트리 안의 `README.md`는 그 패키지·기능의 지침이다.** 건드리기 전에 읽는다 — `backend/src/main/java/com/getit/{search,offer,listing/ocr}/README.md`, `frontend/src/features/{admin-disputes,chat,home-dutch,offers,points,profile,reviews}/README.md`, `frontend/src/payments/README.md`, `frontend/src/features/common/{MOBILE_UI,FileAttachment}.md`.
 
 ## 영역별 지침
 
@@ -24,7 +33,7 @@ assets/       시안·문서용 이미지
 | `backend/CLAUDE.md` | 실행 명령, 패키지 구조, 트랜잭션 규약, 테스트 실행 방법(배포 서버에서 돈다) |
 | `frontend/CLAUDE.md` | 실행 명령, 화면 구조, 공유 컴포넌트, 디자인 규칙 |
 
-AI 영역은 디렉터리가 생기는 시점에 각자의 `CLAUDE.md`를 만든다. 지금은 없다.
+AI 전용 디렉터리는 없고 앞으로도 만들 계획이 없다. 모델 호출은 백엔드 도메인 패키지 안에 들어 있다 — 검색 챗봇은 `com.getit.search.OpenAiSearchClient`, 티켓 OCR은 `com.getit.listing.ocr.OpenAiTicketReader`이고, 둘 다 SSAFY GMS 프록시를 거친 OpenAI Responses API를 쓴다(키 형식 `S15P22B105-<uuid>`, 기본 모델 `gpt-5.4-mini`). 키가 없으면 챗봇은 원문 전체를 검색어로 쓰는 대체 경로로 물러난다. 설정의 정본은 `backend/.env.example`이다.
 
 ## 문서 구조
 
@@ -41,6 +50,7 @@ AI 영역은 디렉터리가 생기는 시점에 각자의 `CLAUDE.md`를 만든
 | `docs/sequences/` | 트랜잭션 경계 — 무엇이 TX 안이고 무엇이 밖인가 |
 | `docs/integrations/` | 외부 제공자 계약. 카드결제·환불은 토스페이먼츠, 계좌 이체·1원 인증은 SSAFY 금융망 |
 | `docs/conventions/` | 브랜치·REST·Spring 규칙의 정본 |
+| `docs/verification/` | 외부 API 사전 검증 실측 기록(지금은 KOPIS). 응답 필드·건수 근거 |
 | `docs/presentation/` | 발표 자료 |
 
 세 축이 어긋나면 **요구사항이 이긴다.** 단 컬럼 이름은 ERD가, 메서드·경로·필드명·오류코드는 API 명세가 정본이므로, 요구사항을 근거로 컬럼명이나 경로를 바꾸지는 않는다.
@@ -95,9 +105,14 @@ grep -hoE '^### (GET|POST|PATCH|PUT|DELETE) /api/[^ ]*' docs/api/*.md | sort | u
 
 # 금지어
 grep -rnE 'TB[D]|TO[D]O|미정|추후 결정' docs/
+
+# 명세와 구현 대조. "코드에만 있음"이 비어 있어야 한다
+python3 backend/tools/api-diff.py
 ```
 
 표 셀 안의 `|`는 `\|`로 이스케이프한다 — 안 하면 GFM이 열을 쪼개 뒷열이 사라진다.
+
+`api-diff.py`는 `docs/api/*.md`의 `### METHOD /api/...`와 컨트롤러 매핑을 맞춘다(경로 변수 이름은 무시). **"문서에만 있음"은 아직 구현하지 않은 것이라 정상이고, "명세 없음"이 계약이 갈라진 지점이다 — 거기가 0이어야 한다.** 2026-09-19 기준 일치 93 · 미구현 0 · 명세 없음 0.
 
 ## 브랜치·커밋·MR
 
@@ -112,7 +127,17 @@ MR 제목  <타입>(<범위>): <한국어 설명> [S15P21B105-<번호>]
 
 `master`와 `develop`에는 직접 push하지 않는다. `origin`은 SSAFY GitLab이고 작업은 feature 브랜치로 올려 `develop` 반영은 MR로 한다.
 
-**자동 CI가 없다.** 테스트를 수행한 사람이 실행한 명령과 결과를 MR 본문에 직접 적는다. 적혀 있지 않은 MR은 승인하지 않는다.
+**Jenkins 파이프라인이 있다(`Jenkinsfile`).** GitLab 푸시 웹훅이 깨우고(놓치면 30분 폴링이 줍는다), **모든 브랜치에서** 프론트 빌드와 백엔드 `cleanTest test`를 병렬로 돌린다. 재시도는 두지 않는다 — 실패는 실패로 남겨 배포를 막는다.
+
+```text
+develop  → 개발 환경 자동 배포   https://j15b105.p.ssafy.io:8443  (compose -p getit-dev)
+master   → 사람이 승인한 뒤 운영  https://j15b105.p.ssafy.io       (compose -p deploy)
+그 외     → 테스트만. 배포하지 않는다
+```
+
+한 서버에 두 환경이 compose 프로젝트 이름으로만 갈린다. **`-p`를 빼거나 운영 프로젝트 이름(`deploy`)을 바꾸면 compose가 빈 볼륨을 새로 만들어 운영 데이터가 사라진 것처럼 보인다** — 실제로 한 번 겪었다. 배포 후 `/actuator/health`가 `UP`이 될 때까지 최대 200초 기다리고, 결과는 Mattermost `s15b105` 채널에 올라간다(배포가 있었을 때만 성공 알림).
+
+**그래도 테스트 결과는 MR 본문에 직접 적는다.** CI가 도는 것과 리뷰어가 무엇이 검증됐는지 아는 것은 다르다. 적혀 있지 않은 MR은 승인하지 않는다. `docs/conventions/git-convention.md` §286은 아직 "자동 CI 파이프라인은 없다"고 적혀 있다 — 그 문장은 낡았고, 고칠 때 이 절과 함께 고친다.
 
 Conventional Commits. 타입은 `feat` `fix` `docs` `style` `refactor` `test` `chore` `perf` `merge` `revert` 열 개뿐이다. 설명은 한국어로 쓰고 끝에 마침표를 붙이지 않는다. 스코프는 `(frontend)` `(market)` `(trade)` `(search)`처럼 영역을 적는다. `style`은 CSS가 아니라 코드 포맷이며, 화면 변경은 `feat`나 `fix`다.
 
