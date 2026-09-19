@@ -41,20 +41,33 @@ export default function ChatComposer({
       style={{ transform: keyboardInset ? `translateY(-${keyboardInset}px)` : undefined }}
     >
       {children}
-      <div className="flex gap-2">
+      <div className="flex items-center gap-2">
         <input
           type="text"
           aria-label={label}
           placeholder={placeholder}
           value={text}
           onChange={(e) => setText(e.target.value)}
-          className="h-12 min-w-0 flex-1 rounded-md border border-line bg-surface px-3.5 text-sm text-ink placeholder:text-ink-secondary focus:border-green"
+          className="h-12 min-w-0 flex-1 rounded-pill border-2 border-brand-green bg-surface px-4 text-sm text-ink placeholder:text-ink-secondary focus-visible:outline-none"
         />
         <button
           type="submit"
-          className="h-12 shrink-0 rounded-md bg-ink px-5 text-sm font-bold text-surface"
+          aria-label="전송"
+          disabled={!text.trim()}
+          className="grid size-12 shrink-0 place-items-center rounded-full border border-brand-green bg-brand-green text-white transition-colors hover:bg-brand-green/85 disabled:cursor-not-allowed disabled:border-line disabled:bg-line disabled:text-ink-secondary"
         >
-          전송
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            className="size-6"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.25"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M12 19V5M6.5 10.5 12 5l5.5 5.5" />
+          </svg>
         </button>
       </div>
     </form>

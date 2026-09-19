@@ -4,9 +4,8 @@ import AgentCard from '../features/agents/AgentCard'
 import { EmptyNote } from '../features/my/ui'
 import { MessageIcon, SlidersIcon } from '../AppShell/icons'
 
-// 원본 `.agent-start`는 110px 2열이다. 데스크톱(≥768px) 렌더는 종전 64px 그대로.
 const startCta =
-  'flex min-h-[110px] flex-1 flex-col items-center justify-center gap-1.5 rounded-md border px-4 py-3 font-bold transition-colors md:min-h-[64px] md:gap-1'
+  'flex min-h-14 flex-1 items-center justify-center gap-2 rounded-md border px-3 py-3 text-sm font-extrabold transition-colors active:scale-[0.99]'
 
 export default function AgentListPage() {
   const { agents } = useStore()
@@ -15,22 +14,19 @@ export default function AgentListPage() {
     <div className="flex flex-col gap-5">
       {/* 원본 agent-home은 타이틀 바(`자동구매`)와 별개로 본문 헤드라인을 갖는다. */}
       <h1 className="sr-only">티켓 맞춤 자동구매</h1>
-      <p className="text-sm text-ink-secondary">
-        조건에 맞는 매물이 등록되면 KETIT이 대신 찾아 알려주거나 자동으로 결제해요.
-      </p>
       <div className="flex gap-2">
         <Link
           to="/agents/new/chat"
-          className={`${startCta} border-ink bg-ink text-base text-surface shadow-sm transition-opacity hover:opacity-90 md:text-sm md:shadow-none`}
+          className={`${startCta} border-brand-green bg-brand-green text-white shadow-[0_6px_16px_rgb(116_209_153/0.24)] hover:bg-brand-green/90`}
         >
-          <MessageIcon className="h-6 w-6 md:h-5 md:w-5" />
+          <MessageIcon className="size-5" />
           대화로 조건 설정
         </Link>
         <Link
           to="/agents/new"
-          className={`${startCta} border-line bg-surface text-sm text-ink hover:border-green`}
+          className={`${startCta} border-brand-green-line bg-surface text-brand-green-strong hover:bg-brand-green-soft`}
         >
-          <SlidersIcon className="h-6 w-6 md:h-5 md:w-5" />
+          <SlidersIcon className="size-5" />
           조건 직접 입력
         </Link>
       </div>

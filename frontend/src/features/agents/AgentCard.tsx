@@ -59,7 +59,7 @@ export default function AgentCard({ agent }: { agent: Agent }) {
         {/* 이 자동구매의 탐지·매칭 화면으로 간다. `/my`는 진행 상태를 말하지 않는다. */}
         <Link
           to={`/agents/${agent.id}/match`}
-          className={`${cardAction} bg-ink text-surface hover:opacity-90`}
+          className={`${cardAction} border border-brand-green bg-brand-green text-white shadow-[0_4px_12px_rgb(116_209_153/0.2)] hover:bg-brand-green/90`}
         >
           진행 상태 보기
         </Link>
