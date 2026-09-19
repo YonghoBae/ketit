@@ -96,7 +96,7 @@ export default function LastcallPage({ embedded = false }: { embedded?: boolean 
     Number.isFinite(parsedDate.getTime()) && dateKey(parsedDate) === requestedDate ? requestedDate : dateKey(now)
   const year = Number(selectedDate.slice(0, 4))
   const month = Number(selectedDate.slice(5, 7)) - 1
-  const view: ViewMode = params.get('view') === 'calendar' ? 'calendar' : 'list'
+  const view: ViewMode = !embedded && params.get('view') === 'calendar' ? 'calendar' : 'list'
   const updateQuery = (patch: Record<string, string>) => setParams(current => {
     const next = new URLSearchParams(current)
     Object.entries(patch).forEach(([key, value]) => next.set(key, value))
@@ -167,9 +167,9 @@ export default function LastcallPage({ embedded = false }: { embedded?: boolean 
   }
 
   return <section ref={sectionRef} id="lastcall" tabIndex={-1} className="grid scroll-mt-24 gap-5 outline-none" aria-labelledby="lastcall-title">
-    <div className="flex items-end justify-between gap-3"><div>{embedded ? <h2 id="lastcall-title" className="text-xl font-extrabold text-ink">라스트콜</h2> : <h1 id="lastcall-title" className="text-2xl font-extrabold text-ink">공연일로 찾는 라스트콜</h1>}<p className="mt-2 text-sm text-ink-secondary">가까워진 공연을 마감 임박 순으로 확인하세요.</p></div>{embedded && <Link to="/?lastcall=1&view=list#lastcall" className="shrink-0 text-sm font-bold text-green-deep">전체 보기</Link>}</div>
+    <div className="flex items-end justify-between gap-3"><div>{embedded ? <h2 id="lastcall-title" className="text-xl font-extrabold text-ink">라스트콜</h2> : <h1 id="lastcall-title" className="text-2xl font-extrabold text-ink">공연일로 찾는 라스트콜</h1>}<p className="mt-2 text-sm text-ink-secondary">가까워진 공연을 마감 임박 순으로 확인하세요.</p></div>{embedded && <Link to="/lastcall?view=list" className="shrink-0 text-sm font-bold text-green-deep">전체 보기</Link>}</div>
 
-    <div className="flex flex-col gap-3 rounded-md bg-surface p-3 sm:flex-row sm:items-center sm:justify-between">
+    {!embedded && <div className="flex flex-col gap-3 rounded-md bg-surface p-3 sm:flex-row sm:items-center sm:justify-between">
       <div className="grid grid-cols-2 rounded-pill border border-line bg-surface p-1" role="group" aria-label="보기 방식">
         {(['list', 'calendar'] as const).map((mode) => <button key={mode} type="button" aria-pressed={view === mode} onClick={() => setView(mode)} className={`min-h-9 rounded-pill px-4 text-sm font-bold ${view === mode ? 'bg-ink text-surface' : 'text-ink-secondary'}`}>{mode === 'list' ? '리스트 보기' : '달력 보기'}</button>)}
       </div>
@@ -178,7 +178,7 @@ export default function LastcallPage({ embedded = false }: { embedded?: boolean 
         <strong className="min-w-[120px] text-center text-sm text-ink">{year}년 {month + 1}월</strong>
         <button type="button" onClick={() => changeMonth(1)} aria-label="다음 달" className="grid size-11 place-items-center rounded-full text-xl text-ink">›</button>
       </div>
-    </div>
+    </div>}
 
     {USE_REAL_API && api.loading ? <LoadingState message="라스트콜 티켓을 불러오는 중이에요." /> : USE_REAL_API && api.error ? <ErrorState error={api.error} title="라스트콜 티켓을 불러오지 못했어요." action={<Button onClick={api.retry}>다시 시도</Button>} /> : view === 'list' ? (
       items.length ? <div className="grid gap-4">{groupedList.map(([key, dateItems]) => <section key={key} aria-labelledby={`lastcall-${key}`} className="grid gap-3"><div className="flex items-center gap-3"><h3 id={`lastcall-${key}`} className="shrink-0 text-sm font-extrabold text-ink">{dayLabel.format(dateItems[0].startsAt)}</h3><span className="h-px flex-1 bg-line" /><span className="text-xs font-bold text-orange-deep">{dateItems.length}개 티켓</span></div>{dateItems.map((item) => <LastcallCard key={item.id} item={item} />)}</section>)}{embedded && items.length > 2 && <Button variant="secondary" onClick={() => setExpanded((value) => !value)}>{expanded ? '접기' : `${items.length - 2}개 더 보기`}</Button>}</div> : <EmptyNote hint="다른 달을 확인하거나 티켓 검색을 이용해 보세요." action={{ label: '티켓 검색', to: '/search' }}>이달에는 라스트콜 티켓이 없어요</EmptyNote>
