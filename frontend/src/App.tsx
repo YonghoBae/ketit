@@ -1,4 +1,4 @@
-import { Route, Routes } from 'react-router'
+import { Navigate, Route, Routes, useLocation } from 'react-router'
 import RequireAuth from './auth/RequireAuth'
 import AdminDisputesRoute, { AdminGate } from './features/admin-disputes/Pages'
 import AdminDisputePreview from './features/admin-disputes/PreviewPage'
@@ -18,7 +18,7 @@ import OffersPage from './pages/OffersPage'
 import DisputePage from './pages/DisputePage'
 import DisputeDetailPage from './pages/DisputeDetailPage'
 import MarketPage from './pages/MarketPage'
-import LastcallRedirect from './pages/LastcallRedirect'
+import LastcallPage from './pages/LastcallPage'
 import SearchPage from './pages/SearchPage'
 import ApiSearchPage from './pages/ApiSearchPage'
 import ApiSellCreatePage from './pages/ApiSellCreatePage'
@@ -57,6 +57,16 @@ import ReverseAgentPage from './pages/reverse/ReverseAgentPage'
 import ReverseDetailPage from './pages/reverse/ReverseDetailPage'
 import ReverseSetupPage from './pages/reverse/ReverseSetupPage'
 
+function MarketEntry() {
+  const location = useLocation()
+  const params = new URLSearchParams(location.search)
+  if (params.get('lastcall') === '1' && params.get('view') === 'calendar') {
+    const date = params.get('date')
+    return <Navigate to={`/lastcall?view=calendar${date ? `&date=${encodeURIComponent(date)}` : ''}`} replace />
+  }
+  return <MarketPage />
+}
+
 export default function App() {
   return (
     <Routes>
@@ -69,8 +79,8 @@ export default function App() {
         {!USE_REAL_API && <Route path="/design/cards" element={<CardVariantsPreview />} />}
         {!USE_REAL_API && <Route path="/design/admin-disputes" element={<AdminDisputePreview />} />}
         {!USE_REAL_API && <Route path="/design/admin-disputes/:disputeId" element={<AdminDisputePreview />} />}
-        <Route path="/" element={<MarketPage />} />
-        <Route path="/lastcall" element={<LastcallRedirect />} />
+        <Route path="/" element={<MarketEntry />} />
+        <Route path="/lastcall" element={<LastcallPage />} />
         <Route path="/users/:userId/reviews" element={<SellerReviewsPage />} />
         <Route path="/users/:userId" element={<PublicProfilePage />} />
 

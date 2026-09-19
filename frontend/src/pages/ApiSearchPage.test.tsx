@@ -78,7 +78,7 @@ describe('ApiSearchPage', () => {
   it('장르를 적재된 값과 건수로 그리고, 고르면 조건으로 실어 보낸다', async () => {
     const urls = stubApi()
     const user = userEvent.setup()
-    render(<MemoryRouter initialEntries={['/search']}><ApiSearchPage /></MemoryRouter>)
+    render(<MemoryRouter initialEntries={['/search?q=아이유']}><ApiSearchPage /></MemoryRouter>)
 
     const genres = await screen.findByRole('group', { name: '장르' })
     // 하드코딩한 `전체·콘서트·뮤지컬`이 아니라 서버가 준 값이다.
@@ -93,7 +93,7 @@ describe('ApiSearchPage', () => {
   it('필터에서 고른 조건이 칩으로 남고 눌러서 뺄 수 있다', async () => {
     stubApi()
     const user = userEvent.setup()
-    render(<MemoryRouter initialEntries={['/search']}><ApiSearchPage /></MemoryRouter>)
+    render(<MemoryRouter initialEntries={['/search?q=아이유']}><ApiSearchPage /></MemoryRouter>)
 
     await user.click(await screen.findByRole('button', { name: /필터/ }))
     await user.click(await screen.findByRole('button', { name: /^2매/ }))
@@ -109,11 +109,22 @@ describe('ApiSearchPage', () => {
   it('불러오는 동안 빈 상태가 아니라 뼈대를 보여준다', async () => {
     // 끝나지 않는 응답으로 로딩 상태를 붙잡는다.
     vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})))
-    render(<MemoryRouter initialEntries={['/search']}><ApiSearchPage /></MemoryRouter>)
+    render(<MemoryRouter initialEntries={['/search?q=아이유']}><ApiSearchPage /></MemoryRouter>)
 
     expect(await screen.findByText('매물을 불러오는 중이에요.')).toBeInTheDocument()
     expect(screen.queryByText(/조건에 맞는 매물이 없어요/)).not.toBeInTheDocument()
     expect(document.querySelectorAll('.skeleton').length).toBeGreaterThan(0)
+  })
+
+  it('검색 전에는 추천 탐색만 보이고 검색 API를 호출하지 않는다', () => {
+    const urls = stubApi()
+    render(<MemoryRouter initialEntries={['/search']}><ApiSearchPage /></MemoryRouter>)
+
+    expect(screen.getByRole('heading', { name: '많이 본 공연' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /필터/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: '장르' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/낮은가격순/)).not.toBeInTheDocument()
+    expect(urls.some((url) => url.includes('/api/search/'))).toBe(false)
   })
 
   it('200자를 넘는 검색어는 요청하지 않고 입력 오류를 안내한다', () => {

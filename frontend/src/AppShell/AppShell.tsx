@@ -8,8 +8,8 @@ import MobileBottomNav from './MobileBottomNav'
 import MobileHeader from './MobileHeader'
 import Footer from './Footer'
 import { BellIcon, MessageIcon } from './icons'
-import { USE_MOCK_API } from '../config/runtime'
 import ScrollRestoration from './ScrollRestoration'
+import AiChatbotFab from './AiChatbotFab'
 
 export type Chrome = {
   /** 있으면 모바일 상단이 글로벌 헤더 대신 백바가 된다. */
@@ -125,7 +125,7 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
   {
     // 원본 chat-room (4212): 제목이 상대방 이름이라 페이지가 useBackBarTitle로 덮어쓴다.
     path: '/chat/:threadId',
-    chrome: { backBar: { title: '채팅' }, bottomNav: false, padBottom: 'pb-28' },
+    chrome: { backBar: { title: '채팅' }, bottomNav: false, padBottom: 'pb-0', hideFooter: true },
   },
   {
     path: '/trade/:orderId',
@@ -261,6 +261,15 @@ function chromeFor(pathname: string): Chrome {
   return chromeByRoute.find((r) => matchPath(r.path, pathname))?.chrome ?? defaultChrome
 }
 
+const aiFabHiddenRoutes = [
+  '/search/chat', '/chat/*', '/trade/*', '/sell', '/sell/*', '/checkout/*',
+  '/agents/new', '/agents/new/chat', '/agents/:agentId/chat',
+]
+
+function showsAiFab(pathname: string, chrome: Chrome) {
+  return chrome.bottomNav && !aiFabHiddenRoutes.some((path) => matchPath(path, pathname))
+}
+
 export default function AppShell() {
   const { pathname } = useLocation()
   const chrome = chromeFor(pathname)
@@ -299,13 +308,12 @@ export default function AppShell() {
         tabIndex={-1}
         className={`mx-auto w-full ${width} flex-1 px-4 pt-4 mb-[env(safe-area-inset-bottom)] md:mb-0 md:px-6 md:pb-12 ${chrome.backBar ? 'md:pt-5' : 'md:pt-8'} ${chrome.padBottom}`}
       >
-        {/* 목업 안내는 여기 한 줄만. 화면마다 3줄 배너를 본문 위에 두면 안내가 본문보다 먼저·크게 읽힌다. */}
-        {USE_MOCK_API && <p className="mb-3 text-xs text-ink-secondary">미리보기 · 예시 데이터로 동작하며 저장되지 않습니다</p>}
         <BackBarTitleContext.Provider value={setOverride}>
           <Outlet />
         </BackBarTitleContext.Provider>
       </main>
       {!chrome.hideFooter && <div className={chrome.bottomNav ? 'pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0' : 'pb-28 md:pb-0'}><Footer width={width} /></div>}
+      {showsAiFab(pathname, chrome) && <AiChatbotFab />}
       {chrome.bottomNav && <MobileBottomNav />}
     </div>
   )

@@ -67,7 +67,7 @@ export default function FileAttachment({ label, value, onChange, rules, hint, di
         multiple={rules.reduce((sum, rule) => sum + rule.maxCount, 0) > 1}
         onChange={(event) => { void add(event.target.files); event.target.value = '' }} />
       {compact
-        ? <Button id={`${id}-select`} variant="secondary" disabled={locked} onClick={() => input.current?.click()} className="col-start-1 row-start-1 self-end px-3" aria-label="사진 첨부" aria-describedby={`${id}-hint${feedback ? ` ${id}-error` : ''}`}>+</Button>
+        ? <Button id={`${id}-select`} variant="secondary" disabled={locked} onClick={() => input.current?.click()} className="col-start-1 row-start-1 size-12 min-h-12 self-end rounded-full p-0" aria-label="사진 첨부" aria-describedby={`${id}-hint${feedback ? ` ${id}-error` : ''}`}><svg aria-hidden="true" viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg></Button>
         : <div {...dropHandlers} data-testid="dropzone" className={`grid place-items-center gap-2 rounded-md border-2 border-dashed p-5 text-center transition-colors ${over ? 'border-green-deep bg-green-soft' : 'border-line bg-soft'} ${locked ? 'opacity-60' : ''}`}>
             <CameraIcon className="size-7 text-ink-secondary" />
             <p className="text-sm text-ink">{over ? '여기에 놓으세요' : '파일을 여기에 끌어다 놓거나'}</p>

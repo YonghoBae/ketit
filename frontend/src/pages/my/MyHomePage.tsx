@@ -91,7 +91,11 @@ export default function MyHomePage() {
   async function signOut() {
     if (USE_MOCK_API) { setNotice('미리보기에는 실제 로그인 세션이 없습니다.'); return }
     setBusy(true)
-    try { await logout(); navigate('/login', { replace: true }) }
+    try {
+      const request = logout()
+      navigate('/', { replace: true })
+      await request
+    }
     finally { setBusy(false) }
   }
   return <div className="grid w-full gap-4">

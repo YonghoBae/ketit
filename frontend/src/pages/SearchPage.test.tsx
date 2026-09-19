@@ -89,13 +89,14 @@ describe('SearchPage', () => {
     expect(screen.queryByText('✓ 낮은가격순 (정가 대비 할인순)')).not.toBeInTheDocument()
   })
 
-  it('filters by the q param and writes typed queries back to the URL', async () => {
+  it('filters by the q param and writes a submitted query back to the URL', async () => {
     const user = userEvent.setup()
     renderAt('/search?q=홍광호')
     expect(screen.getByRole('heading', { name: '검색 결과 1건' })).toBeInTheDocument()
 
     await user.clear(screen.getByRole('searchbox', { name: '공연 검색' }))
     await user.type(screen.getByRole('searchbox', { name: '공연 검색' }), '신성록')
+    await user.click(screen.getByRole('button', { name: '검색 실행' }))
     await waitFor(() => expect(screen.getByTestId('url')).toHaveTextContent(
       `/search?q=${encodeURIComponent('신성록')}`,
     ))
@@ -114,6 +115,8 @@ describe('SearchPage', () => {
     expect(screen.getByTestId('url')).not.toHaveTextContent('q=')
 
     fireEvent.compositionEnd(input, { data: '빅뱅 콘서트', target: { value: '빅뱅 콘서트' } })
+    expect(screen.getByTestId('url')).toHaveTextContent('/search')
+    fireEvent.keyDown(input, { key: 'Enter' })
     expect(screen.getByTestId('url')).toHaveTextContent(
       `/search?${new URLSearchParams({ q: '빅뱅 콘서트' })}`,
     )
@@ -159,17 +162,25 @@ describe('SearchPage', () => {
     const user = userEvent.setup()
     renderAt('/search')
     // SRCH-BOT-009 — 칩과 결과는 챗봇 응답이다. 응답 전에 응답 상태를 그리지 않는다.
-    expect(screen.getByText('무엇을 찾으세요?')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '많이 본 공연' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: /검색 결과/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '지정석 R석 (3)' })).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: '뮤지컬 지킬앤하이드 R석 2연석' }))
+    await user.click(screen.getByRole('button', { name: /지킬앤하이드/ }))
 
     expect(screen.getByTestId('url')).toHaveTextContent('q=')
     expect(screen.getByRole('button', { name: '지정석 R석 (3)' })).toBeInTheDocument()
     // 앱 자신의 추천 검색어가 0건을 내면 안 된다 — 문장 전체 부분일치로는
     // 어떤 필드에도 걸리지 않아 실제로 0건이었다.
     expect(screen.getByRole('heading', { name: '검색 결과 1건' })).toBeInTheDocument()
+  })
+
+  it('shows discovery content without category chips or result cards before a search', () => {
+    renderAt('/search')
+    expect(screen.getByRole('heading', { name: '많이 본 공연' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '빠르게 둘러보기' })).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: '카테고리' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /검색 결과/ })).not.toBeInTheDocument()
   })
 
   it('offers the 자동구매 shortcut from the original screen', () => {

@@ -37,7 +37,7 @@ describe('desktop header', () => {
     const expected = [
       ['KETIT', '/'],
       ['마켓', '/'],
-      ['라스트콜 달력', '/?lastcall=1&view=calendar#lastcall'],
+      ['라스트콜 달력', '/lastcall?view=calendar'],
       ['검색', '/search'],
       ['자동구매', '/agents'],
       ['채팅', '/chat'],
@@ -59,7 +59,7 @@ describe('desktop header', () => {
 })
 
 describe('mobile header', () => {
-  it('exposes calendar, search, notifications and AI chatbot in order', () => {
+  it('places the lastcall calendar at the far right of the quick menu', () => {
     renderAt('/')
     const header = screen.getByRole('banner', { name: '모바일 헤더' })
     expect(within(header).queryByRole('link', { name: '판매' })).not.toBeInTheDocument()
@@ -67,13 +67,34 @@ describe('mobile header', () => {
     const quickMenu = within(header).getByRole('navigation', { name: '모바일 빠른 메뉴' })
     const links = within(quickMenu).getAllByRole('link')
     expect(links.map((link) => link.getAttribute('aria-label'))).toEqual([
-      '라스트콜 달력', '검색', '알림', 'AI 챗봇',
+      '검색', '알림', '라스트콜 달력',
     ])
     expect(links.map((link) => link.getAttribute('href'))).toEqual([
-      '/?lastcall=1&view=calendar#lastcall', '/search', '/notifications', '/search/chat',
+      '/search', '/notifications', '/?lastcall=1&view=calendar#lastcall',
     ])
     for (const link of links) expect(link).toHaveClass('size-11')
   })
+})
+
+describe('AI chatbot floating button', () => {
+  it.each(['/', '/search', '/agents', '/my', '/my/wishlist'])(
+    'shows on the main mobile surface %s',
+    async (path) => {
+      renderAt(path)
+      if (path === '/my') await screen.findByText('제이엠')
+      expect(screen.getByRole('link', { name: 'AI 티켓 챗봇 열기' })).toHaveAttribute('href', '/search/chat')
+    },
+  )
+
+  it.each(['/search/chat', '/chat/thread-1', '/trade/order-1', '/sell', '/checkout/jekyll'])(
+    'stays out of focused task screen %s',
+    async (path) => {
+      renderAt(path)
+      if (path === '/chat/thread-1') await screen.findByRole('alert')
+      if (path === '/sell') await screen.findByLabelText('공연 검색')
+      expect(screen.queryByRole('link', { name: 'AI 티켓 챗봇 열기' })).not.toBeInTheDocument()
+    },
+  )
 })
 
 // 2차 이관 23화면의 라우트 골격. 웨이브가 각 페이지 본문을 채운다.
@@ -152,8 +173,8 @@ describe('/search', () => {
     expect(
       screen.getByRole('heading', { level: 1, name: '티켓 검색' }),
     ).toBeInTheDocument()
-    // 칩은 검색 후에만 그린다. 검색 전 화면임을 안내 문구로 확인한다.
-    expect(screen.getByText('무엇을 찾으세요?')).toBeInTheDocument()
+    // 장르와 결과는 검색 후에만 그린다. 검색 전에는 탐색 콘텐츠를 보여준다.
+    expect(screen.getByRole('heading', { name: '많이 본 공연' })).toBeInTheDocument()
     // 섹션 이름이 `공연 임박 매물`에서 바뀌어 기존 단언은 늘 통과했다.
     expect(
       screen.queryByRole('heading', { name: '지금 거래 가능한 매물' }),

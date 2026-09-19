@@ -13,21 +13,18 @@ export default function MobileHeader() {
     >
       <Brand />
       <nav aria-label="모바일 빠른 메뉴" className="flex shrink-0 items-center">
-        <NavLink
-          to="/?lastcall=1&view=calendar#lastcall"
-          aria-label="라스트콜 달력"
-          className={iconButton}
-        >
-          <CalendarIcon />
-        </NavLink>
         <NavLink to="/search" aria-label="검색" className={iconButton}>
           <SearchIcon />
         </NavLink>
         <NavLink to="/notifications" aria-label="알림" className={iconButton}>
           <BellIcon />
         </NavLink>
-        <NavLink to="/search/chat" aria-label="AI 챗봇" className={iconButton}>
-          <span aria-hidden="true" className="text-[21px] font-black leading-none">K</span>
+        <NavLink
+          to="/?lastcall=1&view=calendar#lastcall"
+          aria-label="라스트콜 달력"
+          className={iconButton}
+        >
+          <CalendarIcon />
         </NavLink>
       </nav>
     </header>

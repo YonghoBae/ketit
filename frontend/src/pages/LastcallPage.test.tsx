@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useNavigate } from 'react-router'
 import { describe, expect, it } from 'vitest'
@@ -10,6 +10,14 @@ function renderPage() {
 }
 
 describe('LastcallPage', () => {
+  it('keeps the home preview focused on the list without view or month controls', () => {
+    render(<StoreProvider><MemoryRouter initialEntries={['/']}><App /></MemoryRouter></StoreProvider>)
+    const lastcall = screen.getByRole('region', { name: '라스트콜' })
+    expect(within(lastcall).queryByRole('group', { name: '보기 방식' })).not.toBeInTheDocument()
+    expect(within(lastcall).queryByLabelText('조회 월')).not.toBeInTheDocument()
+    expect(within(lastcall).getByRole('link', { name: '전체 보기' })).toHaveAttribute('href', '/lastcall?view=list')
+  })
+
   it('restores the calendar date on direct entry and browser back from a ticket', async () => {
     function Back() { const navigate = useNavigate(); return <button onClick={() => navigate(-1)}>검증 뒤로</button> }
     const user = userEvent.setup()
@@ -27,17 +35,14 @@ describe('LastcallPage', () => {
     expect(screen.getByText('2026년 9월')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '2월 31일 라스트콜' })).not.toBeInTheDocument()
   })
-  it('redirects the old URL to the integrated home section', async () => {
+  it('opens the standalone list page directly', () => {
     renderPage()
-    expect(screen.getByRole('heading', { name: '라스트콜' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '공연일로 찾는 라스트콜' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '리스트 보기' })).toHaveAttribute('aria-pressed', 'true')
-    const lastcall = screen.getByRole('region', { name: '라스트콜' })
+    const lastcall = screen.getByRole('region', { name: '공연일로 찾는 라스트콜' })
     expect(within(lastcall).getByText('뮤지컬 웃는 남자')).toBeInTheDocument()
     expect(within(lastcall).getByText('DAY6 2026 WORLD TOUR')).toBeInTheDocument()
-    const nav = screen.getByRole('navigation', { name: '주요 화면' })
-    expect(within(nav).getByRole('link', { name: '홈' })).toHaveAttribute('aria-current', 'page')
-    await waitFor(() => expect(lastcall).toHaveFocus())
-    expect(document.title).toBe('마켓 · KETIT')
+    expect(document.title).toBe('공연일로 찾는 라스트콜 · KETIT')
   })
 
   it('switches to the calendar and filters cards by the selected date', async () => {

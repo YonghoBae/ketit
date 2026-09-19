@@ -39,6 +39,15 @@ public class ChatController {
         return service.detail(roomId, users.requireUserId());
     }
 
+    @DeleteMapping("/api/chat-rooms/{roomId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "채팅방 숨김", description = "화면의 '삭제'. 거래가 끝난 방을 요청자 목록에서만 감춥니다. "
+            + "상대 목록과 메시지 원본은 그대로이며, 방 상세·메시지 조회는 계속 됩니다. 재전송해도 결과가 같습니다.")
+    public void hide(@PathVariable long roomId, HttpServletRequest request) {
+        QueryParameters.requireOnly(request);
+        service.hide(roomId, users.requireUserId());
+    }
+
     @GetMapping("/api/chat-rooms/{roomId}/messages")
     @Operation(summary = "메시지 목록 및 재연결 복구")
     public CursorPage<Message> messages(@PathVariable long roomId,

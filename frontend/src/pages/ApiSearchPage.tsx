@@ -13,6 +13,8 @@ import { EmptyNote } from '../features/my/ui'
 import FilterSheet from '../features/search/FilterSheet'
 import GenreChips from '../features/market/GenreChips'
 import { chipsOf, remove } from '../features/search/chat'
+import SearchDiscovery from '../features/search/SearchDiscovery'
+import { useRecentSearches } from '../features/search/useRecentSearches'
 
 const PAGE = 40
 
@@ -35,14 +37,16 @@ export default function ApiSearchPage() {
   const [sheetOpen, setSheetOpen] = useState(false)
   const [sheetKey, setSheetKey] = useState(0)
   const q = params.get('q') ?? ''
+  const searched = q.trim().length > 0
   const queryTooLong = q.trim().length > 200
+  const recentSearches = useRecentSearches()
 
   const filters = useMemo<SearchFilters>(
     () => ({ ...selected, keyword: q.trim() || undefined }),
     [selected, q],
   )
-  const { options } = useFilterOptions(filters, Boolean(token) && !queryTooLong)
-  const result = useListingSearch({ ...filters, limit: PAGE }, Boolean(token) && !queryTooLong)
+  const { options } = useFilterOptions(filters, Boolean(token) && searched && !queryTooLong)
+  const result = useListingSearch({ ...filters, limit: PAGE }, Boolean(token) && searched && !queryTooLong)
 
   // 걸린 조건을 칩으로 되돌린다. 화면에 보이지 않는 조건이 검색에 걸리지 않게 하려는 것이다.
   // 검색어와 장르는 칩으로 만들지 않는다 — 검색창과 장르 줄이 이미 그 상태를 보여주고
@@ -60,6 +64,11 @@ export default function ApiSearchPage() {
   }
 
   const drop = (chip: SearchChip) => setSelected((current) => remove(current, chip))
+  const search = (query: string) => {
+    const normalized = query.trim()
+    if (normalized) recentSearches.remember(normalized)
+    setParams(normalized ? { q: normalized } : {}, { replace: true })
+  }
 
   return (
     <div className="flex flex-col gap-4">
@@ -68,8 +77,11 @@ export default function ApiSearchPage() {
       <SearchField
         value={q}
         onChange={(value) => setParams(value ? { q: value } : {}, { replace: true })}
+        onSubmit={search}
         placeholder="공연명으로 검색"
         maxLength={200}
+        live={false}
+        autoFocus
       />
 
       {/* 챗봇 진입점. 검색은 조건을 직접 고르는 화면이고 챗봇은 문장으로 묻는 화면이라
@@ -88,7 +100,16 @@ export default function ApiSearchPage() {
         </p>
       )}
 
-      <div className="flex flex-wrap items-center gap-2">
+      {!searched && (
+        <SearchDiscovery
+          recent={recentSearches.recent}
+          onSearch={search}
+          onRemove={recentSearches.remove}
+          onClear={recentSearches.clear}
+        />
+      )}
+
+      {searched && <div className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={() => { setSheetKey((n) => n + 1); setSheetOpen(true) }}
           className="flex min-h-11 items-center gap-1.5 rounded-pill border border-ink bg-surface px-4 text-sm font-bold text-ink transition-colors duration-200 ease-out hover:bg-soft">
           필터
@@ -101,12 +122,12 @@ export default function ApiSearchPage() {
             {chip.label}<span aria-hidden="true">×</span>
           </button>
         ))}
-      </div>
+      </div>}
 
       {/* 장르는 시트 안이 아니라 본문에 둔다. 무엇을 볼지가 가장 먼저 정해지는 조건이고,
           KOPIS 장르 값은 하드코딩할 수 없다 — 적재된 값이 곧 목록이다(SRCH-FLT-010).
           칩은 마켓 홈과 같은 부품이다. */}
-      <GenreChips
+      {searched && <GenreChips
         options={genres.map((genre) => ({ value: String(genre.value), label: genre.label, count: genre.count }))}
         selected={(selected.genres ?? []).map(String)}
         onToggle={(value) => setSelected((current) => {
@@ -114,19 +135,19 @@ export default function ApiSearchPage() {
           const next = list.includes(value) ? list.filter((v) => v !== value) : [...list, value]
           return { ...current, genres: next.length > 0 ? next : undefined }
         })}
-      />
+      />}
 
-      {result.clearedSelections.length > 0 && (
+      {searched && result.clearedSelections.length > 0 && (
         <p role="status" className="rounded-md border border-orange bg-orange-soft px-4 py-3 text-sm font-semibold text-ink">
           선택할 수 없어진 조건 {result.clearedSelections.length}개를 자동으로 해제하고 다시 검색했어요.
         </p>
       )}
 
-      <h2 className="text-base font-extrabold text-ink">
+      {searched && <h2 className="text-base font-extrabold text-ink">
         {options.totalCount}건 <span className="text-xs font-semibold text-ink-secondary">· 낮은가격순</span>
-      </h2>
+      </h2>}
 
-      {result.loading ? (
+      {searched && (result.loading ? (
         <ListingListSkeleton count={4} />
       ) : result.error ? (
         <ErrorState error={result.error} title="검색 결과를 불러오지 못했어요." />
@@ -136,9 +157,9 @@ export default function ApiSearchPage() {
         <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
           {result.items.map((item) => <ApiListingCard key={item.listingId} item={item} />)}
         </div>
-      )}
+      ))}
 
-      <section className="flex flex-col gap-3 rounded-md border border-green-line bg-green-soft p-4">
+      {searched && <section className="flex flex-col gap-3 rounded-md border border-green-line bg-green-soft p-4">
         <div>
           <strong className="text-sm font-bold text-ink">{searchCopy.emptyTitle}</strong>
           <p className="mt-1 text-xs leading-relaxed text-ink">{searchCopy.emptyBody}</p>
@@ -146,12 +167,13 @@ export default function ApiSearchPage() {
         <Link to="/agents/new" className="flex min-h-12 items-center justify-center rounded-md bg-ink text-sm font-bold text-surface transition-opacity hover:opacity-90">
           {searchCopy.emptyCta}
         </Link>
-      </section>
+      </section>}
 
       {/* 닫을 때 떼지 않는다. 떼면 Radix가 나가는 움직임을 줄 틈이 없어 즉시 사라진다.
           초안은 `key`로 초기화한다 — 열 때마다 숫자가 올라가 새 컴포넌트가 된다. */}
-      <FilterSheet key={sheetKey} open={sheetOpen} onClose={() => setSheetOpen(false)}
+      {searched && <FilterSheet key={sheetKey} open={sheetOpen} onClose={() => setSheetOpen(false)}
         options={options} value={selected} onApply={setSelected} />
+      }
     </div>
   )
 }
