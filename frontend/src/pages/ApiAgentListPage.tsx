@@ -54,7 +54,7 @@ export default function ApiAgentListPage() {
   }
 
   return <div className="grid gap-5">
-    <div className="flex items-start justify-end gap-3"><div><h1 className="sr-only">자동구매 관리</h1><p className="mt-1 text-sm text-ink-secondary">등록 조건과 결제 진행 상태를 확인하세요.</p></div><Link className={buttonClass('primary')} to="/agents/new">새 자동구매</Link></div>
+    <h1 className="sr-only">자동구매 관리</h1>
     {notice && <p role="status" className="rounded-md bg-green-soft p-3 text-sm font-semibold text-brand-green">{notice}</p>}
     {error !== null && <ErrorState error={error} action={<Button onClick={() => void load()}>다시 불러오기</Button>} />}
     {loading ? <LoadingState message="자동구매 목록을 불러오는 중이에요." /> : items.length === 0 ? <div className="grid min-h-[calc(100dvh-18rem)] place-items-center px-6 text-center md:min-h-[45dvh]">
