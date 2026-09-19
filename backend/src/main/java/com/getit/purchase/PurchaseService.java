@@ -10,6 +10,7 @@ import com.getit.contract.ProviderOutcome;
 import com.getit.order.Order;
 import com.getit.order.OrderRepository;
 import com.getit.payment.Payment;
+import com.getit.payment.ApprovalCompensationService;
 import com.getit.payment.PaymentFinalizer;
 import com.getit.payment.PaymentRepository;
 import com.getit.purchase.dto.PurchaseListingRequest;
@@ -50,6 +51,7 @@ public class PurchaseService {
 
     private final PurchaseClaimService claimService;
     private final PaymentFinalizer finalizer;
+    private final ApprovalCompensationService compensationService;
     private final PaymentRepository paymentRepository;
     private final OrderRepository orderRepository;
     private final CardPaymentGateway cardPaymentGateway;
@@ -60,6 +62,7 @@ public class PurchaseService {
     public PurchaseService(
             PurchaseClaimService claimService,
             PaymentFinalizer finalizer,
+            ApprovalCompensationService compensationService,
             PaymentRepository paymentRepository,
             OrderRepository orderRepository,
             CardPaymentGateway cardPaymentGateway,
@@ -69,6 +72,7 @@ public class PurchaseService {
 
         this.claimService = claimService;
         this.finalizer = finalizer;
+        this.compensationService = compensationService;
         this.paymentRepository = paymentRepository;
         this.orderRepository = orderRepository;
         this.cardPaymentGateway = cardPaymentGateway;
@@ -157,8 +161,7 @@ public class PurchaseService {
 
         ProviderOutcome outcome = approval.outcome();
         if (outcome == ProviderOutcome.SUCCEEDED) {
-            Long orderId = finalizer.finalizeSuccess(
-                    claim.paymentId(), approval.providerPaymentKey(), now, claim.priceOfferId());
+            Long orderId = finalizeOrRecover(claim, approval.providerPaymentKey(), now);
             return snapshot(claim, orderId, deliveryMethod);
         }
         if (outcome == ProviderOutcome.FAILED) {
@@ -168,6 +171,39 @@ public class PurchaseService {
         }
         finalizer.markUnderReview(claim.paymentId(), now);
         return snapshot(claim, null, deliveryMethod);
+    }
+
+    /**
+     * 승인이 성공한 뒤의 확정. <b>예외를 그대로 올리지 않는다.</b>
+     *
+     * <p>여기까지 왔다는 것은 카드가 이미 긁혔다는 뜻이다. 확정이 터지면 그 트랜잭션이
+     * 통째로 롤백되면서 {@code payment}는 {@code REQUESTED}, 승인 키는 유실된 채 남는데,
+     * 그 모양을 집는 복구 스캔이 없다 — {@code findUnissuedBefore}와
+     * {@code findStalledHumanBefore}는 둘 다 멱등키가 {@code null}인 행만 본다. 그래서
+     * 청구된 돈이 아무 흔적 없이 고착된다({@code AP-PAY-008} 위반).
+     *
+     * <p>자동구매는 {@code PaymentOrchestrator.apply}가 이미 같은 자리에서
+     * {@link ApprovalCompensationService#recover}로 넘기고 있었다. 사람이 기다리는 경로만
+     * 그 보호가 빠져 있던 것이라 같은 것을 쓴다 — 주문 완성을 세 번 다시 시도하고,
+     * 끝내 안 되면 보상 환불로 상쇄한다(SEQ-08).
+     *
+     * @return 완성된 주문 id. 보상으로 넘어갔으면 {@code null}
+     */
+    private Long finalizeOrRecover(
+            PurchaseClaimService.Claim claim, String providerPaymentKey, Instant now) {
+
+        try {
+            return finalizer.finalizeSuccess(
+                    claim.paymentId(), providerPaymentKey, now, claim.priceOfferId());
+        } catch (UnsupportedOperationException e) {
+            // 접점 미구현은 재시도로 풀리지 않는다. 시끄럽게 실패해야 한다.
+            throw e;
+        } catch (RuntimeException e) {
+            log.warn("승인 후 확정에 실패했다. 복구로 넘긴다. payment={}", claim.paymentId(), e);
+            compensationService.recover(
+                    claim.paymentId(), providerPaymentKey, now, claim.priceOfferId());
+            return orderRepository.findByPaymentId(claim.paymentId()).map(Order::getId).orElse(null);
+        }
     }
 
     /**

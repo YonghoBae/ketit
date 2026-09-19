@@ -125,11 +125,19 @@ public class PaymentMethod extends BaseTimeEntity {
         this.alias = newAlias;
     }
 
-    /** 카드 교체는 새 멱등키로 새 빌링키를 발급받는다 — 기존 키를 고치는 제공자 API가 없다. */
-    public void prepareReissue(String newProviderIdempotencyKey, String maskedNumberHint) {
+    /**
+     * 카드 교체는 새 멱등키로 새 빌링키를 발급받는다 — 기존 키를 고치는 제공자 API가 없다.
+     *
+     * <p><b>기존 빌링키와 마스킹 번호는 건드리지 않는다.</b> 발급은 트랜잭션 밖이라 거절되거나
+     * 결과를 모를 수 있는데, 그때 쓰던 카드가 이미 지워져 있으면 되돌릴 방법이 없다
+     * ({@code REVOKED}에서 나가는 전이가 없다 — ERD §5.7). 새 값은 발급이 성공한 뒤에만 덮는다.
+     *
+     * <p>그래서 발급이 도는 동안 이 결제수단은 계속 <b>쓸 수 있는 상태</b>다. 그 구간에
+     * 승인이 나가면 옛 카드로 긁히는데, 교체가 아직 일어나지 않았으니 그게 맞다. 진행 중인
+     * 결제가 있으면 애초에 교체를 막는다({@code AP-PAY-002}).
+     */
+    public void prepareReissue(String newProviderIdempotencyKey) {
         this.providerIdempotencyKey = newProviderIdempotencyKey;
-        this.maskedNumber = maskedNumberHint;
-        this.billingKey = null;
     }
 
     /**

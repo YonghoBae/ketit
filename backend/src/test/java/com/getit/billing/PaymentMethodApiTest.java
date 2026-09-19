@@ -347,6 +347,46 @@ class PaymentMethodApiTest {
         assertThat(billingKeyOf(id)).isNotNull().isNotEqualTo(before);
     }
 
+    @Test
+    @DisplayName("카드 교체가 거절돼도 쓰던 결제수단은 그대로 남는다 (ERD §5.7)")
+    void declinedReplacementLeavesTheWorkingCardAlone() throws Exception {
+        long id = idOf(mockMvc.perform(register("key-1")).andReturn().getResponse().getContentAsString());
+        String before = billingKeyOf(id);
+        String maskedBefore = maskedOf(id);
+
+        // 새 카드번호 오타 등으로 발급이 거절된다.
+        FakeGatewayConfig.OUTCOME.set(ProviderOutcome.FAILED);
+        mockMvc.perform(patchMethod(id, "key-swap-declined", "{\"version\":0," + CARD + "}"))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("CARD_NOT_REGISTRABLE"));
+
+        // 교체만 일어나지 않아야 한다. REVOKED는 나가는 전이가 없어 되돌릴 수 없다.
+        assertThat(statusOf(id)).isEqualTo("ACTIVE");
+        assertThat(billingKeyOf(id)).isEqualTo(before);
+        assertThat(maskedOf(id)).isEqualTo(maskedBefore);
+
+        // 실제로 계속 쓸 수 있어야 한다 — 상태만 ACTIVE인 껍데기가 아니다.
+        FakeGatewayConfig.OUTCOME.set(ProviderOutcome.SUCCEEDED);
+        mockMvc.perform(patchMethod(id, "key-swap-retry", "{\"version\":1," + CARD + "}"))
+                .andExpect(status().isOk());
+        assertThat(billingKeyOf(id)).isNotNull().isNotEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("카드 교체 결과를 모를 때도 쓰던 빌링키를 지우지 않는다")
+    void unknownReplacementKeepsTheBillingKey() throws Exception {
+        long id = idOf(mockMvc.perform(register("key-1")).andReturn().getResponse().getContentAsString());
+        String before = billingKeyOf(id);
+
+        FakeGatewayConfig.OUTCOME.set(ProviderOutcome.UNKNOWN);
+        mockMvc.perform(patchMethod(id, "key-swap-unknown", "{\"version\":0," + CARD + "}"))
+                .andExpect(status().isServiceUnavailable());
+
+        // 결과를 모르는 동안 쓰던 카드가 죽어 있으면 그 사이 자동구매가 전부 멈춘다.
+        assertThat(statusOf(id)).isEqualTo("ACTIVE");
+        assertThat(billingKeyOf(id)).isEqualTo(before);
+    }
+
     // ---- 해지 -----------------------------------------------------------
 
     @Test
@@ -514,6 +554,11 @@ class PaymentMethodApiTest {
 
     private String statusOf(long id) {
         return jdbcClient.sql("SELECT status FROM payment_method WHERE id = :id")
+                .param("id", id).query(String.class).single();
+    }
+
+    private String maskedOf(long id) {
+        return jdbcClient.sql("SELECT masked_number FROM payment_method WHERE id = :id")
                 .param("id", id).query(String.class).single();
     }
 
