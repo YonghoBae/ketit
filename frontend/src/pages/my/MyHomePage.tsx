@@ -10,23 +10,27 @@ import { ProfileError } from '../../features/profile/ProfileFeedback'
 
 const quickLinks = [
   ['구매 내역', '/my/purchases', 'purchase'],
-  ['판매 관리', '/my/sales', 'sale'],
+  ['판매 관리', '/my/listings', 'sale'],
   ['찜한 티켓', '/my/wishlist', 'wishlist'],
 ] as const
 
 const menuGroups = [
   {
+    // `자동구매`(/agents)를 여기 두지 않는다. 하단 탭 2번과 같은 화면이라 중복이고,
+    // 무엇보다 `MenuItem`의 `›`는 "들어갔다 나올 수 있다"는 약속인데 탭 루트에는
+    // 뒤로가 없어 그 약속을 못 지킨다. 이 그룹의 나머지는 전부 /my/* 하위 화면이다.
     title: '구매 관리',
     entries: [
-      ['자동구매', '/agents'],
       ['내 가격제안', '/my/offers'],
       ['최근 본 티켓', '/my/recent'],
     ],
   },
   {
+    // `내 매물 관리`(/my/listings)를 여기 두지 않는다. 위 `판매 관리` 타일과 같은
+    // 화면이다 — 예전에는 타일이 /my/sales, 메뉴가 /my/listings로 갈려 있었고 한쪽에만
+    // 수정·삭제가, 다른 쪽에만 판매 내역이 있었다.
     title: '판매 관리',
     entries: [
-      ['내 매물 관리', '/my/listings'],
       ['내 판매 제재 이력', '/my/violations'],
     ],
   },

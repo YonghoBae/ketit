@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router'
+import BackButton from '../AppShell/BackButton'
 import Brand from '../AppShell/Brand'
 import { ApiError } from '../api'
 import { useAuth } from '../auth/AuthProvider'
@@ -83,7 +84,10 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   return (
     <main className="grid min-h-dvh place-items-center bg-page px-5 py-8">
       <section className="w-full max-w-[440px] rounded-lg border border-line bg-surface p-6 shadow-md sm:p-9" aria-labelledby="auth-title">
-        <Brand size="small" />
+        <div className="flex items-center gap-1">
+          <BackButton className="-ml-3 shrink-0" />
+          <Brand size="small" />
+        </div>
         <p className="mt-7 text-xs font-extrabold text-brand-green">안전한 티켓 거래의 시작</p>
         <h1 id="auth-title" className="mt-2 text-[28px] font-black tracking-[-0.04em] text-ink">{isLogin ? '다시 만나서 반가워요' : 'KETIT 계정 만들기'}</h1>
         <p className="mt-3 text-sm leading-6 text-ink-secondary">에스크로 안전결제와 자동구매를 한 계정에서 이용하세요.</p>

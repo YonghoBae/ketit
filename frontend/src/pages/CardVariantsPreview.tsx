@@ -126,7 +126,8 @@ const VARIANTS = [
 export default function CardVariantsPreview() {
   return (
     <div className="flex flex-col gap-10">
-      <h1 className="text-base font-extrabold text-ink">매물 카드 후보</h1>
+      {/* 백바가 제목을 그린다. 보이게 두면 두 번 찍힌다. */}
+      <h1 className="sr-only">매물 카드 후보</h1>
       {VARIANTS.map(({ key, title, note, grid, Card }) => (
         <section key={key} className="flex flex-col gap-3">
           <div>

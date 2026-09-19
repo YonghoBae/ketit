@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
+import BackButton from '../AppShell/BackButton'
 import Brand from '../AppShell/Brand'
 import { ApiError, accountApi } from '../api'
 import { USE_MOCK_API } from '../config/runtime'
@@ -76,7 +77,10 @@ export default function PasswordResetPage() {
   return (
     <main className="grid min-h-dvh place-items-center bg-page px-5 py-8">
       <section className="w-full max-w-[440px] rounded-lg border border-line bg-surface p-6 shadow-md sm:p-9" aria-labelledby="password-reset-title">
-        <Brand size="small" />
+        <div className="flex items-center gap-1">
+          <BackButton className="-ml-3 shrink-0" />
+          <Brand size="small" />
+        </div>
         <p className="mt-7 text-xs font-extrabold text-brand-green">비밀번호 찾기</p>
         <h1 id="password-reset-title" className="mt-2 text-[28px] font-black tracking-[-0.04em] text-ink">새 비밀번호 설정</h1>
         <p className="mt-3 text-sm leading-6 text-ink-secondary">가입할 때 인증한 휴대전화번호로 본인을 확인한 뒤 새 비밀번호를 정합니다. 이메일은 묻지 않습니다.</p>

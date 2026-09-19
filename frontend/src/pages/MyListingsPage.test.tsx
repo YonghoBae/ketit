@@ -1,19 +1,46 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, type OwnedListing, type OwnedListingPage } from '../api'
+import { ApiError, type OwnedListing, type OwnedListingPage, type SellerOrderItem } from '../api'
 import MyListingsPage from './MyListingsPage'
 import { listingWorkspace } from '../features/sell/workspace'
-vi.mock('../features/sell/workspace', () => ({ listingWorkspace: { mine: vi.fn(), hide: vi.fn(), remove: vi.fn(), reactivate: vi.fn() } }))
+vi.mock('../features/sell/workspace', () => ({ listingWorkspace: { mine: vi.fn(), hide: vi.fn(), remove: vi.fn(), reactivate: vi.fn(), soldOrders: vi.fn() } }))
 const row: OwnedListing = { listingId: 71, performanceId: 101, performanceTitle: '테스트 공연', sessionStartsAt: '2099-09-20T19:00:00+09:00', type: 'NORMAL', quantity: 2, seatType: 'RESERVED', seatGrade: 'VIP', faceValue: 132000, currentUnitPrice: 100000, delivery: ['PIN'], status: 'AVAILABLE', deletedAt: null, reservedBuyerId: null, reservedUntil: null, version: 9, createdAt: '2026-09-02T12:00:00+09:00' }
 const page = (items = [row], nextCursor: string | null = null): OwnedListingPage => ({ items, nextCursor, pricedAt: '2026-09-02T12:00:00+09:00' })
+const sold: SellerOrderItem = { id: 9107, status: 'CONFIRMED', version: 0, buyerId: 5000, unitPrice: 100000, quantity: 2, shippingFee: 0, totalAmount: 200000, deliveryMethod: 'PIN', settlementState: 'REQUESTED', disputeStatus: null, autoConfirmAt: '2099-09-21T19:00:00+09:00', allowedActions: [], createdAt: '2026-09-02T12:00:00+09:00', listing: { id: 71, performanceId: 101, performanceTitle: '팔린 공연', posterUrl: null, venueName: '테스트홀', sessionId: 4410, sessionStartsAt: '2099-09-20T19:00:00+09:00', seatType: 'RESERVED', seatGrade: 'VIP' } }
 function open(path = '/my/listings') { return render(<MemoryRouter initialEntries={[path]}><MyListingsPage /></MemoryRouter>) }
 beforeEach(() => {
   vi.resetAllMocks()
   vi.mocked(listingWorkspace.mine).mockResolvedValue(page())
+  vi.mocked(listingWorkspace.soldOrders).mockResolvedValue({ items: [], nextCursor: null, hasNext: false })
   for (const method of ['showModal', 'close']) Object.defineProperty(HTMLDialogElement.prototype, method, { configurable: true, value: function(this: HTMLDialogElement) { if (method === 'showModal') this.setAttribute('open', ''); else this.removeAttribute('open') } })
 })
 describe('my listing management', () => {
+  it('keeps listings, sold orders and hidden listings on one screen', async () => {
+    // 예전에는 `/my/sales`가 이 세 탭을, `/my/listings`가 수정·삭제를 따로 갖고 있어
+    // 매물을 고치려면 두 화면을 오가야 했다. 한 화면에 다 있어야 한다.
+    vi.mocked(listingWorkspace.soldOrders).mockResolvedValue({ items: [sold], nextCursor: null, hasNext: false })
+    open(); await screen.findByText('테스트 공연')
+    expect(screen.getByRole('link', { name: '수정' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '판매 내역' }))
+    expect(await screen.findByText('팔린 공연')).toBeInTheDocument()
+    // 판매 내역은 주문이라 매물 편집 버튼이 붙지 않는다.
+    expect(screen.queryByRole('button', { name: '숨기기' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '거래 상세' })).toHaveAttribute('href', '/trade/9107')
+
+    fireEvent.click(screen.getByRole('button', { name: '숨긴 매물' }))
+    await waitFor(() => expect(listingWorkspace.mine).toHaveBeenLastCalledWith('mock-token', { status: undefined, deleted: true, limit: 20 }))
+  })
+
+  it('drops the listing-status filter when leaving the listing tab', async () => {
+    // 상태 필터는 매물에만 있는 축이다. 판매 내역으로 들고 가면 빈 목록이 된다.
+    open('/my/listings?status=AVAILABLE')
+    await screen.findByText('테스트 공연')
+    fireEvent.click(screen.getByRole('button', { name: '판매 내역' }))
+    await waitFor(() => expect(screen.queryByLabelText('매물 상태')).not.toBeInTheDocument())
+  })
+
   it('requires confirmation for hide, sends the current version and reloads server state', async () => {
     open(); await screen.findByText('테스트 공연')
     fireEvent.click(screen.getByRole('button', { name: '숨기기' }))
@@ -50,7 +77,7 @@ describe('my listing management', () => {
   })
   it('uses server filtering and cursor pagination with no fabricated count', async () => {
     vi.mocked(listingWorkspace.mine).mockResolvedValueOnce(page([row], 'cursor-2')).mockResolvedValueOnce(page([{ ...row, listingId: 72, performanceTitle: '다음 공연' }]))
-    open('/my/listings?status=AVAILABLE&deleted=false')
+    open('/my/listings?status=AVAILABLE')
     await screen.findByText('테스트 공연')
     fireEvent.click(screen.getByRole('button', { name: '매물 더 보기' }))
     await screen.findByText('다음 공연')

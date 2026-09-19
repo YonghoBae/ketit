@@ -218,4 +218,42 @@ describe('AuthPage', () => {
     await user.click(screen.getByRole('link', { name: '로그인' }))
     await waitFor(() => expect(screen.getByRole('heading', { name: '다시 만나서 반가워요' })).toBeInTheDocument())
   })
+
+  it.each([
+    ['/login', '다시 만나서 반가워요'],
+    ['/signup', 'KETIT 계정 만들기'],
+  ])('offers a back button on %s', async (path, heading) => {
+    renderAuth(path)
+    expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '뒤로' })).toBeInTheDocument()
+  })
+
+  it('goes back to the previous screen from login', async () => {
+    const user = userEvent.setup()
+    // 직전 화면을 홈이 아닌 것으로 둔다 — 홈이면 "뒤로 갔다"와 "홈으로 갔다"가
+    // 같은 화면이라 폴백이 잘못 타도 통과한다.
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/agents', '/login']} initialIndex={1}>
+          <Routes>
+            <Route path="/login" element={<AuthPage mode="login" />} />
+            <Route path="/agents" element={<h1>자동구매 도착</h1>} />
+            <Route path="/" element={<h1>마켓 도착</h1>} />
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>,
+    )
+
+    await user.click(screen.getByRole('button', { name: '뒤로' }))
+    expect(await screen.findByRole('heading', { name: '자동구매 도착' })).toBeInTheDocument()
+  })
+
+  it('goes home when login is the first entry in history', async () => {
+    const user = userEvent.setup()
+    // 주소를 직접 치고 들어온 경우다. navigate(-1)은 앱 밖으로 나가므로 홈으로 보낸다.
+    renderAuth('/login')
+
+    await user.click(screen.getByRole('button', { name: '뒤로' }))
+    expect(await screen.findByRole('heading', { name: '마켓 도착' })).toBeInTheDocument()
+  })
 })

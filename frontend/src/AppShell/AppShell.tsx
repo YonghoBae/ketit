@@ -30,6 +30,11 @@ export type Chrome = {
   wide?: boolean
 }
 
+/**
+ * 닿지 않는 안전망이다. 표 마지막의 `'*'` 항목이 모든 경로를 잡으므로 `chromeFor`가
+ * 여기까지 오지 않는다 — `.find`의 반환 타입이 `undefined`를 포함해 남겨 둔 것뿐이다.
+ * 새 화면의 기본값을 여기서 바꾸려 하지 말고 표에 줄을 넣는다.
+ */
 const defaultChrome: Chrome = { bottomNav: true, padBottom: 'pb-24', wide: true }
 
 /**
@@ -51,7 +56,12 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
   { path: '/notifications', chrome: { backBar: { title: '알림' }, bottomNav: false, padBottom: 'pb-8' } },
   { path: '/tickets/:ticketId/offers', chrome: { backBar: { title: '가격제안' }, bottomNav: false, padBottom: 'pb-8' } },
   { path: '/my/offers', chrome: { backBar: { title: '내 가격제안' }, bottomNav: true, padBottom: 'pb-24' } },
-  { path: '/lastcall', chrome: { wide: true, bottomNav: true, padBottom: 'pb-8' } },
+  // 홈은 탭 루트라 뒤로가 없다. 예전엔 표에 없어 defaultChrome으로 떨어졌는데,
+  // 표에 없는 것과 "뒤로가 없어야 한다"는 결정은 구분돼야 한다.
+  { path: '/', chrome: { wide: true, bottomNav: true, padBottom: 'pb-24' } },
+  // 라스트콜은 하단 탭이 아니다(탭은 홈·자동구매·판매·채팅·마이). 헤더 달력 아이콘과
+  // 홈 본문에서만 들어오므로 백바가 없으면 화면 안에 나갈 길이 없다.
+  { path: '/lastcall', chrome: { backBar: { title: '라스트콜' }, wide: true, bottomNav: true, padBottom: 'pb-24' } },
   {
     path: '/tickets/:ticketId',
     // 하단 탭 대신 화면 자체의 고정 액션바가 자리를 쓴다.
@@ -151,7 +161,11 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
     chrome: {
       backBar: {
         title: '판매 등록',
-        action: { text: '내 매물 관리', label: '내 매물 관리', to: '/my/listings' },
+        // 하단 탭 3번(가운데)이다. 탭 루트는 목적지이지 단계가 아니라 뒤로를 두지 않는다
+        // — `/agents` `/chat` `/my`와 같다. 판매가 탭이 되기 전(S15P21B105-152)의 설정이
+        // 남아 혼자 뒤로 화살표를 달고 있었다.
+        back: false,
+        action: { text: '판매 관리', label: '판매 관리', to: '/my/listings' },
       },
       bottomNav: true,
       padBottom: 'pb-24',
@@ -162,13 +176,13 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
     chrome: {
       backBar: {
         title: '매물 수정',
-        action: { text: '내 매물 관리', label: '내 매물 관리', to: '/my/listings' },
+        action: { text: '판매 관리', label: '판매 관리', to: '/my/listings' },
       },
       bottomNav: false,
       padBottom: 'pb-8',
     },
   },
-  { path: '/my/listings', chrome: { backBar: { title: '내 매물 관리' }, bottomNav: true, padBottom: 'pb-24' } },
+  { path: '/my/listings', chrome: { backBar: { title: '판매 관리' }, bottomNav: true, padBottom: 'pb-24' } },
   // `/reverse/:id`가 `/reverse/new`도 삼키므로 정적 경로가 먼저 와야 한다.
   {
     // 원본 reverse-setup (4948)
@@ -227,15 +241,6 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
     chrome: { backBar: { title: '구매 내역' }, bottomNav: false, padBottom: 'pb-8' },
   },
   {
-    // 원본 sales-history (5736)
-    path: '/my/sales',
-    chrome: {
-      backBar: { title: '판매 관리', action: { text: '+ 등록', label: '판매 등록', to: '/sell' } },
-      bottomNav: false,
-      padBottom: 'pb-8',
-    },
-  },
-  {
     // 원본 address-manage (5499). 우측 `+ 추가`는 원본에서 동작 없음.
     path: '/my/addresses',
     chrome: { backBar: { title: '주소록 관리' }, bottomNav: false, padBottom: 'pb-8' },
@@ -255,9 +260,13 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
     path: '/my/support',
     chrome: { backBar: { title: '고객센터 & 1:1 문의' }, bottomNav: false, padBottom: 'pb-8' },
   },
+  { path: '/design/cards', chrome: { backBar: { title: '카드 미리보기' }, wide: true, bottomNav: false, padBottom: 'pb-8' } },
+  // **반드시 마지막.** `matchPath('*', …)`는 모든 경로를 잡으므로 앞에 두면 뒤 항목이
+  // 전부 죽는다. 없는 주소로 들어온 사람도 직전 화면으로 돌아갈 수 있어야 한다.
+  { path: '*', chrome: { backBar: { title: '페이지를 찾을 수 없음' }, bottomNav: true, padBottom: 'pb-24' } },
 ]
 
-function chromeFor(pathname: string): Chrome {
+export function chromeFor(pathname: string): Chrome {
   return chromeByRoute.find((r) => matchPath(r.path, pathname))?.chrome ?? defaultChrome
 }
 

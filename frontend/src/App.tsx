@@ -49,7 +49,6 @@ import ReviewsPage from './pages/my/ReviewsPage'
 import ReviewWritePage from './pages/ReviewWritePage'
 import ReviewOrdersPage from './pages/ReviewOrdersPage'
 import SellerReviewsPage from './pages/SellerReviewsPage'
-import SalesHistoryPage from './pages/my/SalesHistoryPage'
 import SupportCenterPage from './pages/my/SupportCenterPage'
 import ApiWishlistPage from './pages/my/ApiWishlistPage'
 import WishlistPage from './pages/my/WishlistPage'
@@ -121,7 +120,8 @@ export default function App() {
           <Route path="/my/recent" element={USE_REAL_API ? <ApiRecentViewedPage /> : <RecentViewedPage />} />
           <Route path="/my/reviews" element={<ReviewsPage />} />
           <Route path="/my/purchases" element={<PurchaseHistoryPage />} />
-          <Route path="/my/sales" element={<SalesHistoryPage />} />
+          {/* 판매 화면은 /my/listings 하나다. 예전 경로는 링크·북마크가 남아 있어 보낸다. */}
+          <Route path="/my/sales" element={<Navigate to="/my/listings" replace />} />
           <Route path="/my/addresses" element={<AddressManagePage />} />
           <Route path="/my/payments" element={<PaymentMethodsPage />} />
           <Route path="/my/notifications" element={<NotificationSettingsPage />} />
