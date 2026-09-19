@@ -212,3 +212,65 @@ describe('ApiCheckoutPage 결제수단 선택', () => {
     expect(mountTossWidget).not.toHaveBeenCalled()
   })
 })
+
+describe('위젯에서 돌아왔는데 매물 상세를 못 읽을 때', () => {
+  const attempt = {
+    orderId: 'attempt-key-1', listingId: 5121, offerId: null, deliveryMethod: 'PIN',
+    pointsUsed: 0, amount: 100000, unitPrice: 100000, source: 'widget',
+  }
+  const callback = '?paymentKey=tviva20260919&orderId=attempt-key-1&amount=100000'
+
+  /** 매물 상세만 끊고 나머지는 정상으로 둔다. 회차 경과·판매자 숨김이면 404가 정상 경로다. */
+  function mockDetailBroken(status: number, purchase?: () => Response) {
+    const calls: Call[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input); calls.push({ url, init })
+      if (url.endsWith('/api/payment-methods')) return new Response(JSON.stringify({ items: [], nextCursor: null, hasNext: false }))
+      if (url.includes('/purchase')) return purchase?.() ?? new Response(JSON.stringify({ paymentId: 1, orderId: 33, orderStatus: 'PAID' }))
+      if (url.includes('/api/listings/')) return new Response(JSON.stringify({ code: 'LISTING_NOT_FOUND', message: '없음' }), { status })
+      if (url.includes('/api/performances/')) return new Response(JSON.stringify(performance))
+      return new Response(null, { status: 404 })
+    }))
+    return calls
+  }
+
+  beforeEach(() => sessionStorage.setItem('ketit.checkout.attempt', JSON.stringify(attempt)))
+
+  it.each([[404], [500]])('상세가 %i여도 승인 확인 버튼에 도달한다', async (status) => {
+    mockDetailBroken(status)
+    renderCheckout(callback)
+    expect(await screen.findByRole('button', { name: '결제 결과 확인하기' })).toBeEnabled()
+  })
+
+  it('승인 확인이 시도 기록의 매물로 주문을 만든다', async () => {
+    const calls = mockDetailBroken(404)
+    renderCheckout(callback)
+    await userEvent.click(await screen.findByRole('button', { name: '결제 결과 확인하기' }))
+    await waitFor(() => expect(screen.getByText(/안전결제가 완료됐어요/)).toBeInTheDocument())
+    const purchase = calls.find((call) => call.url.includes('/purchase'))
+    expect(purchase?.url).toContain('/api/listings/5121/purchase')
+    expect(JSON.parse(String(purchase?.init?.body))).toMatchObject({ paymentKey: 'tviva20260919', amount: 100000 })
+    // 멱등키는 시도 기록의 orderId 그대로여야 재시도가 주문을 두 번 만들지 않는다.
+    expect(new Headers(purchase?.init?.headers).get('Idempotency-Key')).toBe('attempt-key-1')
+    expect(sessionStorage.getItem('ketit.checkout.attempt')).toBeNull()
+  })
+
+  it('승인 확인이 실패해도 다시 시도할 수 있다', async () => {
+    mockDetailBroken(404, () => new Response(JSON.stringify({ code: 'INTERNAL_ERROR', message: 'nope' }), { status: 500 }))
+    renderCheckout(callback)
+    await userEvent.click(await screen.findByRole('button', { name: '결제 결과 확인하기' }))
+    await waitFor(() => expect(screen.getByText(/결제를 처리하지 못했어요/)).toBeInTheDocument())
+    expect(screen.getByRole('button', { name: '결제 결과 확인하기' })).toBeEnabled()
+    // 5xx는 결과를 모르는 것이므로 키를 버리지 않는다.
+    expect(sessionStorage.getItem('ketit.checkout.attempt')).not.toBeNull()
+  })
+
+  it('콜백이 시도 기록과 안 맞으면 승인 확인 버튼도 결제 요청도 없다', async () => {
+    const calls = mockDetailBroken(404)
+    renderCheckout('?paymentKey=fake&orderId=남의키&amount=100000')
+    await waitFor(() => expect(calls.some((call) => call.url.includes('/api/listings/'))).toBe(true))
+    expect(screen.queryByRole('button', { name: '결제 결과 확인하기' })).not.toBeInTheDocument()
+    expect(calls.some((call) => call.url.includes('/purchase'))).toBe(false)
+    // 지금은 홈으로 튕긴다. 안내 없는 이 이동은 별건이다(실제 API 모드 감사 FE #10).
+  })
+})
