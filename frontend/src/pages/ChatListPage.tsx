@@ -7,7 +7,6 @@ import { ChatError } from '../features/chat/ChatFeedback'
 import { useProfileResource } from '../features/profile/useProfileResource'
 import { LoadingState } from '../features/common/AsyncState'
 import Button from '../features/common/Button'
-import { EmptyNote } from '../features/my/ui'
 import Modal from '../features/common/Modal'
 import SwipeActionRow from '../features/common/SwipeActionRow'
 import type { ChatRoomItem } from '../api/chat'
@@ -64,7 +63,7 @@ function Rooms({ token }: { token: string | null }) {
       await reload()
     } catch (cause) {
       setMutationError(cause instanceof ApiError && cause.code === 'ORDER_IN_PROGRESS'
-        ? '거래가 끝난 채팅방만 삭제할 수 있습니다.'
+        ? '현재 진행 중인 거래의 채팅방은 숨길 수 없습니다.'
         : '채팅방을 삭제하지 못했습니다. 잠시 후 다시 시도해주세요.')
     } finally { setBusyId(null) }
   }
@@ -79,7 +78,9 @@ function Rooms({ token }: { token: string | null }) {
     {loading && <LoadingState />}{!!error && <ChatError error={error} retry={() => { setCursors([undefined]); void reload() }} />}
     {notice && <p role="status" className="rounded-md bg-green-soft px-3 py-2 text-sm font-semibold text-brand-green">{notice}</p>}
     {mutationError && <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm font-semibold text-red-800">{mutationError}</p>}
-    {data && !filteredRooms.length && <EmptyNote>{filter === 'all' ? '결제한 주문의 채팅방이 없습니다.' : '선택한 채팅방이 없습니다.'}</EmptyNote>}
+    {data && !filteredRooms.length && <div className="grid min-h-[calc(100dvh-17rem)] place-items-center px-6 text-center md:min-h-[45dvh]">
+      <p className="inline-flex items-center gap-1.5 text-sm font-normal text-ink-secondary">{filter === 'all' ? '결제가 완료되면 거래 채팅이 여기에 표시돼요.' : '선택한 채팅방이 없어요.'}<svg aria-hidden="true" viewBox="0 0 24 24" className="size-4 shrink-0 text-brand-green" fill="currentColor"><path d="M12 1.5c.9 6.1 4.4 9.6 10.5 10.5-6.1.9-9.6 4.4-10.5 10.5C11.1 16.4 7.6 12.9 1.5 12 7.6 11.1 11.1 7.6 12 1.5Z" /></svg></p>
+    </div>}
     <ul className="grid gap-2">{filteredRooms.map(room => {
       const card = <Link to={`/chat/${room.roomId}`} className="grid min-h-24 grid-cols-[3.25rem_minmax(0,1fr)_auto] gap-x-3 rounded-lg border border-line bg-surface p-3 transition-colors hover:bg-soft">
       <span aria-hidden="true" className="row-span-2 grid size-[3.25rem] place-items-center rounded-md bg-green-soft text-lg font-extrabold text-brand-green">{room.myRole === 'BUYER' ? '구' : '판'}</span>
@@ -90,7 +91,7 @@ function Rooms({ token }: { token: string | null }) {
       </Link>
       return <li key={room.roomId}>{room.canHide ? <SwipeActionRow actionLabel="삭제" accessibleLabel={`${room.listingTitleSummary} 채팅방 삭제`} disabled={busyId === room.roomId} onAction={() => { setMutationError(''); setPendingRoom(room) }}>{card}</SwipeActionRow> : card}</li>
     })}</ul>
-    <nav aria-label="채팅방 페이지" className="flex flex-wrap gap-3"><Button variant="secondary" disabled={loading || cursors.length === 1} onClick={() => setCursors(old => old.slice(0, -1))}>이전 페이지</Button><Button variant="secondary" disabled={loading || !data?.hasNext} onClick={() => { if (data?.nextCursor) setCursors(old => [...old, data.nextCursor!]) }}>다음 페이지</Button></nav>
+    {data && (cursors.length > 1 || data.hasNext) && <nav aria-label="채팅방 페이지" className="flex flex-wrap gap-3"><Button variant="secondary" disabled={loading || cursors.length === 1} onClick={() => setCursors(old => old.slice(0, -1))}>이전 페이지</Button><Button variant="secondary" disabled={loading || !data.hasNext} onClick={() => { if (data.nextCursor) setCursors(old => [...old, data.nextCursor!]) }}>다음 페이지</Button></nav>}
     <Modal open={pendingRoom !== null} onClose={() => { if (busyId === null) setPendingRoom(null) }} title="채팅방을 삭제할까요?" placement="bottom">
       <p className="text-sm leading-6 text-ink-secondary">내 채팅 목록에서만 숨겨집니다. 거래 기록과 메시지는 삭제되지 않으며 주문 상세에서 다시 확인할 수 있습니다.</p>
       <div className="mt-5 grid grid-cols-2 gap-2">
