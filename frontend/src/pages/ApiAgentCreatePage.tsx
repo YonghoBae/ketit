@@ -1,7 +1,8 @@
 import { performanceTitle } from '../features/market/performanceTitle'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { catalogApi } from '../api/catalog'
+import { mutationKey, type MutationKey } from '../api/client'
 import { tradeApi, type PaymentMethod } from '../api/commerce'
 import type { PerformanceSummary } from '../api/types'
 import { useAuth } from '../auth/AuthProvider'
@@ -50,12 +51,14 @@ export default function ApiAgentCreatePage() {
     [performanceId, performances],
   )
 
+  const createKey = useRef<MutationKey>(null)
+
   async function submit(event: React.FormEvent) {
     event.preventDefault()
     if (!token) return
     setSaving(true); setError(null)
     try {
-      await tradeApi.createAutomaticPurchase(token, {
+      const body = {
         performanceId: Number(performanceId), sessionId: null,
         maxUnitPrice: Number(maxUnitPrice), quantity: Number(quantity),
         paymentMethodId: Number(paymentMethodId), seatType: seatType ? seatType as 'RESERVED' | 'STANDING' : null,
@@ -63,7 +66,9 @@ export default function ApiAgentCreatePage() {
         adjacentOnly: seatType === 'RESERVED' && Number(quantity) >= 2 && adjacentOnly,
         deliveryMethods: [], minSellerReviewScore: null,
         expiresAt: new Date(expiresAt).toISOString(),
-      })
+      }
+      // 결과를 모르는 재시도가 자동구매를 두 건 만들지 않도록 같은 본문엔 같은 키를 쓴다.
+      await tradeApi.createAutomaticPurchase(token, body, mutationKey(createKey, body))
       navigate('/agents', { replace: true, state: { notice: '자동구매를 등록했습니다.' } })
     } catch (cause) { setError(cause) } finally { setSaving(false) }
   }

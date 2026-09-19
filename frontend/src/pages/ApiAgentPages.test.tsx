@@ -65,3 +65,67 @@ describe('ApiAgentListPage', () => {
     expect(screen.queryByText(/멈추려면 취소하고/)).not.toBeInTheDocument()
   })
 })
+
+describe('결과를 모르는 재시도가 자동구매를 두 건 만들지 않는다', () => {
+  /** 첫 등록만 끊고(서버는 성공했을 수 있다) 두 번째는 통과시킨다. */
+  function mockCreate(firstAttempt: () => Response | Promise<never>) {
+    const requests: { url: string; init?: RequestInit }[] = []
+    let posts = 0
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input); requests.push({ url, init })
+      if (url.includes('/api/performances?')) return new Response(JSON.stringify({ items: [performance], nextCursor: null, hasNext: false }))
+      if (url.endsWith('/api/payment-methods')) return new Response(JSON.stringify({ items: [method], nextCursor: null, hasNext: false }))
+      if (url.endsWith('/api/automatic-purchases') && init?.method === 'POST') {
+        posts += 1
+        if (posts === 1) return firstAttempt()
+        return new Response(JSON.stringify(agent), { status: 201 })
+      }
+      return new Response(null, { status: 404 })
+    }))
+    return requests
+  }
+
+  async function fillAndSubmit(user: ReturnType<typeof userEvent.setup>) {
+    await user.selectOptions(await screen.findByLabelText('공연'), '101')
+    await user.selectOptions(screen.getByLabelText('자동결제 카드'), '7')
+    await user.type(screen.getByLabelText('장당 최대가격'), '120000')
+    await user.clear(screen.getByLabelText('매수')); await user.type(screen.getByLabelText('매수'), '2')
+    await user.click(screen.getByRole('button', { name: '자동구매 등록하기' }))
+  }
+
+  const postKeys = (requests: { url: string; init?: RequestInit }[]) => requests
+    .filter(({ url, init }) => url.endsWith('/api/automatic-purchases') && init?.method === 'POST')
+    .map(({ init }) => new Headers(init?.headers).get('Idempotency-Key'))
+
+  it.each([
+    ['네트워크가 끊겼을 때', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['서버가 5xx를 줬을 때', () => new Response(JSON.stringify({ code: 'INTERNAL_ERROR', message: 'nope' }), { status: 500 })],
+  ])('%s 같은 멱등키로 재전송한다', async (_label, firstAttempt) => {
+    const requests = mockCreate(firstAttempt as () => Response)
+    const user = userEvent.setup()
+    render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
+    await fillAndSubmit(user)
+    await waitFor(() => expect(postKeys(requests)).toHaveLength(1))
+
+    await user.click(screen.getByRole('button', { name: '자동구매 등록하기' }))
+    await waitFor(() => expect(postKeys(requests)).toHaveLength(2))
+    const [first, second] = postKeys(requests)
+    expect(first).toBeTruthy()
+    expect(second).toBe(first)
+  })
+
+  it('조건을 바꿔 다시 등록하면 새 멱등키를 쓴다', async () => {
+    const requests = mockCreate(() => new Response(JSON.stringify({ code: 'INTERNAL_ERROR', message: 'nope' }), { status: 500 }))
+    const user = userEvent.setup()
+    render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
+    await fillAndSubmit(user)
+    await waitFor(() => expect(postKeys(requests)).toHaveLength(1))
+
+    // 매수를 바꾸면 다른 자동구매다 — 같은 키를 쓰면 서버가 본문 불일치로 막는다.
+    await user.clear(screen.getByLabelText('매수')); await user.type(screen.getByLabelText('매수'), '1')
+    await user.click(screen.getByRole('button', { name: '자동구매 등록하기' }))
+    await waitFor(() => expect(postKeys(requests)).toHaveLength(2))
+    const [first, second] = postKeys(requests)
+    expect(second).not.toBe(first)
+  })
+})
