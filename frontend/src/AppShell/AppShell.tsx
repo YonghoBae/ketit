@@ -10,6 +10,7 @@ import Footer from './Footer'
 import { BellIcon, MessageIcon } from './icons'
 import ScrollRestoration from './ScrollRestoration'
 import AiChatbotFab from './AiChatbotFab'
+import ErrorBoundary from '../features/common/ErrorBoundary'
 
 export type Chrome = {
   /** 있으면 모바일 상단이 글로벌 헤더 대신 백바가 된다. */
@@ -309,7 +310,10 @@ export default function AppShell() {
         className={`mx-auto w-full ${width} flex-1 px-4 pt-4 mb-[env(safe-area-inset-bottom)] md:mb-0 md:px-6 md:pb-12 ${chrome.backBar ? 'md:pt-5' : 'md:pt-8'} ${chrome.padBottom}`}
       >
         <BackBarTitleContext.Provider value={setOverride}>
-          <Outlet />
+          {/* 화면 하나가 터져도 헤더·탭바는 살려 둔다. 그래야 다른 메뉴로 빠져나갈 수 있다. */}
+          <ErrorBoundary resetKey={pathname}>
+            <Outlet />
+          </ErrorBoundary>
         </BackBarTitleContext.Provider>
       </main>
       {!chrome.hideFooter && <div className={chrome.bottomNav ? 'pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0' : 'pb-28 md:pb-0'}><Footer width={width} /></div>}

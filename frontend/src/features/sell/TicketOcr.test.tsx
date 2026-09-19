@@ -24,11 +24,24 @@ describe('ticket OCR interaction', () => {
     if (value === 'partial') expect(screen.getByText('읽은 정보 확인')).toBeInTheDocument()
     if (value === 'empty') {
       expect(screen.queryByText('읽은 정보 확인')).not.toBeInTheDocument()
+      // 판독 실패는 통신 오류가 아니므로 alert가 아니다. 그래도 화면이 침묵하면 안 된다.
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(screen.getByText(/읽어낸 정보가 없어요/)).toBeInTheDocument()
     }
     if (value === 'network') expect(screen.getByRole('alert')).toHaveTextContent('서버에 연결할 수 없습니다')
     expect(read).not.toHaveBeenCalled()
   })
+  it('읽어낸 값이 하나도 없으면 침묵하지 않고 다음 행동을 알려준다', async () => {
+    const { onApply } = setup(vi.fn().mockResolvedValue(empty))
+    upload(); readTicket()
+
+    expect(await screen.findByText(/읽어낸 정보가 없어요/)).toBeInTheDocument()
+    expect(screen.queryByText('읽은 정보 확인')).not.toBeInTheDocument()
+    expect(onApply).not.toHaveBeenCalled()
+    // 직접 입력으로 빠져나갈 길이 같이 떠야 한다.
+    expect(screen.getByRole('button', { name: '직접 입력하기' })).toBeInTheDocument()
+  })
+
   it('reviews partial results before applying and sends the selected image', async () => {
     const result = { ...empty, faceValue: 132000 }
     const { read, onApply } = setup(vi.fn().mockResolvedValue(result))
