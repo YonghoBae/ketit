@@ -227,6 +227,12 @@ describe('order chat', () => {
     const link = await screen.findByRole('link', { name: /주문 9107/ })
     expect(link).toHaveAttribute('href', '/chat/7781')
   })
+  it('centers the empty room guidance without inactive pagination', async () => {
+    vi.spyOn(chatWorkspace, 'rooms').mockResolvedValue({ items: [], hasNext: false, nextCursor: null })
+    mount('/chat')
+    expect(await screen.findByText(/결제가 완료되면 거래 채팅이 여기에 표시돼요/)).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: '채팅방 페이지' })).not.toBeInTheDocument()
+  })
   it('offers swipe deletion only for a hideable room and removes it after confirmation', async () => {
     vi.spyOn(chatWorkspace, 'rooms')
       .mockResolvedValueOnce({ items: [roomItem(true)], hasNext: false, nextCursor: null })
