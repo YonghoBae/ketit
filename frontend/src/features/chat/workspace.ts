@@ -20,8 +20,13 @@ export function createChatPreview(): typeof chatApi {
     rooms: async (_token, cursor) => {
       const start = Number(cursor ?? 0)
       if (!Number.isInteger(start) || start < 0) throw new ApiError(400, 'MALFORMED_REQUEST', '페이지를 다시 조회해주세요.')
-      const items: ChatRoomItem[] = rooms.slice(start, start + 20).map(r => { const last = rows.filter(m => m.roomId === r.roomId).at(-1); return { roomId: r.roomId, orderId: r.orderId, listingId: r.listingId, myRole: r.myRole, counterpartNickname: r.counterpartNickname, counterpartReviewScore: 4.6, listingTitleSummary: `공연 티켓 거래 · 주문 ${r.orderId}`, unreadCount: r.unreadCount, lastMessage: last ? { messageId: last.messageId, type: last.type, preview: last.text ?? `사진 ${last.images.length}장`, createdAt: last.createdAt } : null } })
+      const items: ChatRoomItem[] = rooms.slice(start, start + 20).map((r, i) => { const last = rows.filter(m => m.roomId === r.roomId).at(-1); return { roomId: r.roomId, orderId: r.orderId, listingId: r.listingId, myRole: r.myRole, counterpartNickname: r.counterpartNickname, counterpartReviewScore: 4.6, listingTitleSummary: `공연 티켓 거래 · 주문 ${r.orderId}`, unreadCount: r.unreadCount, canHide: i !== 1, lastMessage: last ? { messageId: last.messageId, type: last.type, preview: last.text ?? `사진 ${last.images.length}장`, createdAt: last.createdAt } : null } })
       return { items, nextCursor: null, hasNext: false }
+    },
+    hideRoom: async (_token, id) => {
+      const index = rooms.findIndex(candidate => candidate.roomId === id)
+      if (index < 0) throw new ApiError(404, 'CHAT_ROOM_NOT_FOUND', '채팅방을 찾을 수 없습니다.')
+      rooms.splice(index, 1)
     },
     room: async (_token, id) => structuredClone(room(id)),
     messages: async (_token, id, query = {}) => {

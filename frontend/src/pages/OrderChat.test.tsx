@@ -8,7 +8,7 @@ import OrderChatSummary from '../features/chat/OrderChatSummary'
 import { chatWorkspace, findOrderRoom } from '../features/chat/workspace'
 import type { ChatTransport } from '../features/chat/transport'
 import { ApiError } from '../api/client'
-import type { ChatMessage } from '../api/chat'
+import type { ChatMessage, ChatRoomItem } from '../api/chat'
 
 const socket = vi.hoisted(() => ({ callbacks: [] as Parameters<ChatTransport>[2][], stops: [] as ReturnType<typeof vi.fn>[] }))
 vi.mock('../features/chat/workspace', async importOriginal => {
@@ -16,6 +16,7 @@ vi.mock('../features/chat/workspace', async importOriginal => {
   return { ...original, chatTransport: vi.fn((_token, _id, callbacks) => { socket.callbacks.push(callbacks); const stop = vi.fn(); socket.stops.push(stop); callbacks.state('connected'); return stop }) }
 })
 const m = (id: number, roomId = 7781): ChatMessage => ({ messageId: id, roomId, senderId: 733, type: 'TEXT', text: `대화 ${id}`, images: [], createdAt: `2026-09-01T01:00:${String(id % 60).padStart(2, '0')}Z` })
+const roomItem = (canHide: boolean): ChatRoomItem => ({ roomId: 7781, orderId: 9107, listingId: 7101, myRole: 'BUYER', counterpartNickname: '판매자', counterpartReviewScore: 4.6, listingTitleSummary: '공연 티켓 거래 · 주문 9107', unreadCount: 0, canHide, lastMessage: null })
 let observer: IntersectionObserverCallback
 beforeEach(() => {
   socket.callbacks.length = 0; socket.stops.length = 0
@@ -231,6 +232,24 @@ describe('order chat', () => {
     mount('/chat')
     expect(await screen.findByText(/결제가 완료되면 거래 채팅이 여기에 표시돼요/)).toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: '채팅방 페이지' })).not.toBeInTheDocument()
+  })
+  it('offers swipe deletion only for a hideable room and removes it after confirmation', async () => {
+    vi.spyOn(chatWorkspace, 'rooms')
+      .mockResolvedValueOnce({ items: [roomItem(true)], hasNext: false, nextCursor: null })
+      .mockResolvedValueOnce({ items: [], hasNext: false, nextCursor: null })
+    const hide = vi.spyOn(chatWorkspace, 'hideRoom').mockResolvedValue()
+    mount('/chat')
+    await userEvent.click(await screen.findByRole('button', { name: /채팅방 삭제/ }))
+    expect(screen.getByText(/거래 기록과 메시지는 삭제되지 않으며 주문 상세에서 다시 확인할 수 있습니다/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '삭제' }))
+    expect(hide).toHaveBeenCalledWith('mock-token', 7781)
+    expect(await screen.findByText('채팅방을 목록에서 숨겼습니다.')).toBeInTheDocument()
+  })
+  it('does not expose deletion for a room that is still in progress', async () => {
+    vi.spyOn(chatWorkspace, 'rooms').mockResolvedValue({ items: [roomItem(false)], hasNext: false, nextCursor: null })
+    mount('/chat')
+    await screen.findByRole('link', { name: /주문 9107/ })
+    expect(screen.queryByRole('button', { name: /채팅방 삭제/ })).not.toBeInTheDocument()
   })
   it('links an order detail to its resolved chat room', async () => {
     mount('/trade/9107')
