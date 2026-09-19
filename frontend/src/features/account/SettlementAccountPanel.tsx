@@ -78,7 +78,7 @@ export default function SettlementAccountPanel({ token }: { token: string }) {
     if (Object.keys(invalid).length) return
     setConnecting(true)
     try {
-      const pending = USE_MOCK_API ? { id: 15, bankCode: value.bankCode, maskedAccountNo: `${value.accountNo.slice(0, 6)}******${value.accountNo.slice(-4)}`, holderName: value.holderName, verified: false, verifiedAt: null, purpose: ['SETTLEMENT'] as ['SETTLEMENT'] } : await tradeApi.createLinkedAccount(token, value, mutationKey(connectKey, value))
+      const pending = USE_MOCK_API ? { id: 15, bankCode: value.bankCode, maskedAccountNo: `•••••••• ${value.accountNo.slice(-4)}`, holderName: value.holderName, verified: false, verifiedAt: null, purpose: ['SETTLEMENT'] as ['SETTLEMENT'] } : await tradeApi.createLinkedAccount(token, value, mutationKey(connectKey, value))
       setState((current) => ({ ...current, pending })); setDraft(emptyDraft()); setShowForm(false); setMessage('1원을 보냈습니다. 입금 내역의 4자리 코드를 확인해주세요.'); connectKey.current = null
     } catch (cause) { handleError(cause) } finally { setConnecting(false) }
   }

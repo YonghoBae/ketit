@@ -60,7 +60,7 @@ public class ChatService {
             LastMessage last = row.messageId() == null ? null : new LastMessage(row.messageId(), row.type(),
                     "IMAGE".equals(row.type()) ? "사진 " + row.imageCount() + "장" : row.text(),
                     Kst.at(row.messageTime()));
-            return new RoomItem(c.roomId(), c.listingId(), title, c.nickname(userId),
+            return new RoomItem(c.roomId(), c.listingId(), c.title(), title, c.nickname(userId),
                     c.isBuyer(userId) ? c.sellerScore() : c.buyerScore(), c.role(userId), c.orderId(),
                     row.unreadCount(), canHide(c), last);
         }).toList();

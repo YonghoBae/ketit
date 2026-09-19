@@ -16,14 +16,14 @@ type Props = {
   compact?: boolean
 }
 
-export function AttachmentPreview({ file }: { file: File }) {
+export function AttachmentPreview({ file, compact = false }: { file: File; compact?: boolean }) {
   const media = useRef<HTMLImageElement & HTMLVideoElement>(null)
   useEffect(() => {
     const url = URL.createObjectURL(file)
     if (media.current) media.current.src = url
     return () => URL.revokeObjectURL(url)
   }, [file])
-  const className = 'size-20 shrink-0 rounded-md border border-line bg-soft object-cover'
+  const className = `${compact ? 'size-10' : 'size-20'} shrink-0 rounded-md border border-line bg-soft object-cover`
   return file.type.startsWith('video/')
     ? <video ref={media} aria-label={`${file.name} 미리보기`} controls preload="metadata" playsInline className={className} />
     : <img ref={media} alt={file.name} className={className} />
@@ -57,7 +57,7 @@ export default function FileAttachment({ label, value, onChange, rules, hint, di
   return (
     <fieldset className={compact ? 'contents' : 'min-w-0 space-y-3'} aria-busy={busy || undefined}>
       <legend className={compact ? 'sr-only' : 'mb-2 text-sm font-bold text-ink'}>{label}</legend>
-      <p id={`${id}-hint`} className={`${compact ? 'col-span-3' : ''} text-xs leading-relaxed text-ink-secondary`}>
+      <p id={`${id}-hint`} className={compact ? 'sr-only' : 'text-xs leading-relaxed text-ink-secondary'}>
         {rules.map((rule) => `${rule.label} 최대 ${rule.maxCount}개 · 개당 ${rule.maxBytes / (1024 * 1024)}MB`).join(' / ')}
         {hint && ` · ${hint}`}
       </p>
@@ -67,22 +67,22 @@ export default function FileAttachment({ label, value, onChange, rules, hint, di
         multiple={rules.reduce((sum, rule) => sum + rule.maxCount, 0) > 1}
         onChange={(event) => { void add(event.target.files); event.target.value = '' }} />
       {compact
-        ? <Button id={`${id}-select`} variant="secondary" disabled={locked} onClick={() => input.current?.click()} className="col-start-1 row-start-1 size-12 min-h-12 self-end rounded-full p-0" aria-label="사진 첨부" aria-describedby={`${id}-hint${feedback ? ` ${id}-error` : ''}`}><svg aria-hidden="true" viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg></Button>
+        ? <Button id={`${id}-select`} variant="secondary" disabled={locked} onClick={() => input.current?.click()} className="col-start-1 row-start-1 size-12 min-h-12 self-end rounded-full border-transparent! bg-transparent! p-0 text-ink-secondary hover:bg-soft!" aria-label="사진 첨부" aria-describedby={`${id}-hint${feedback ? ` ${id}-error` : ''}`}><svg aria-hidden="true" viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg></Button>
         : <div {...dropHandlers} data-testid="dropzone" className={`grid place-items-center gap-2 rounded-md border-2 border-dashed p-5 text-center transition-colors ${over ? 'border-green-deep bg-green-soft' : 'border-line bg-soft'} ${locked ? 'opacity-60' : ''}`}>
             <CameraIcon className="size-7 text-ink-secondary" />
             <p className="text-sm text-ink">{over ? '여기에 놓으세요' : '파일을 여기에 끌어다 놓거나'}</p>
             <Button id={`${id}-select`} variant="secondary" disabled={locked} onClick={() => input.current?.click()} aria-describedby={`${id}-hint${feedback ? ` ${id}-error` : ''}`}>파일 선택</Button>
           </div>}
-      <p role="status" className={`${compact ? 'col-span-3' : ''} text-xs text-ink-secondary`}>{busy ? '업로드 중입니다.' : `선택한 파일 ${value.length}개`}</p>
-      {value.length > 0 && <ul className={`${compact ? 'col-span-3' : ''} space-y-2`} aria-label="선택한 파일">
-        {value.map((file, index) => <li key={`${file.name}-${file.lastModified}-${index}`} className="flex min-w-0 items-center gap-3 rounded-md border border-line bg-surface p-3">
-          <AttachmentPreview file={file} />
-          <span className="min-w-0 flex-1 break-all text-xs text-ink">{file.name}</span>
-          <Button variant="secondary" disabled={locked} aria-label={`${file.name} 빼기`} onClick={() => {
+      <p role="status" className={compact && !busy && !value.length ? 'sr-only' : `${compact ? 'col-span-3' : ''} text-xs text-ink-secondary`}>{busy ? '업로드 중입니다.' : `선택한 파일 ${value.length}개`}</p>
+      {value.length > 0 && <ul className={compact ? 'col-span-3 flex gap-2 overflow-x-auto' : 'space-y-2'} aria-label="선택한 파일">
+        {value.map((file, index) => <li key={`${file.name}-${file.lastModified}-${index}`} className={`flex min-w-0 items-center gap-3 rounded-md border border-line bg-surface ${compact ? 'shrink-0 gap-2 p-1.5' : 'p-3'}`}>
+          <AttachmentPreview file={file} compact={compact} />
+          <span className={`min-w-0 text-xs text-ink ${compact ? 'max-w-32 truncate' : 'flex-1 break-all'}`}>{file.name}</span>
+          <Button variant="secondary" disabled={locked} aria-label={`${file.name} 빼기`} className={compact ? 'size-9 min-h-9 rounded-full p-0' : undefined} onClick={() => {
             setRejection('')
             onChange(value.filter((_, i) => i !== index))
             document.getElementById(`${id}-select`)?.focus()
-          }}>빼기</Button>
+          }}>{compact ? '✕' : '빼기'}</Button>
         </li>)}
       </ul>}
       {feedback && <p id={`${id}-error`} role="alert" className={`${compact ? 'col-span-3' : ''} rounded-md bg-orange-soft p-3 text-xs text-ink`}>{feedback}</p>}

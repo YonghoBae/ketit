@@ -11,7 +11,8 @@ public final class ChatResponses {
     public record Message(long messageId, long roomId, long senderId, String type, String text,
                           List<Image> images, OffsetDateTime createdAt) { }
     public record LastMessage(long messageId, String type, String preview, OffsetDateTime createdAt) { }
-    public record RoomItem(long roomId, long listingId, String listingTitleSummary, String counterpartNickname,
+    public record RoomItem(long roomId, long listingId, String performanceTitle, String listingTitleSummary,
+                           String counterpartNickname,
                            BigDecimal counterpartReviewScore, String myRole, long orderId, long unreadCount,
                            boolean canHide, LastMessage lastMessage) { }
     public record RoomDetail(long roomId, long listingId, String listingType, String listingStatus, int unitPrice,
