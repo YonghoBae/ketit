@@ -23,18 +23,30 @@ npm run build      # tsc -b && vite build
 ## 구조와 규칙
 
 
-Vite + React + react-router + Tailwind v4. 상태는 `src/data/store.tsx`, 목업은 `src/data/mockData.ts`. 라우트 52개, 테스트 파일 70개.
+Vite + React 19 + react-router + Tailwind v4. 상태는 `src/data/store.tsx`, 목업은 `src/data/mockData.ts`. 라우트 54개, 테스트 파일 79개(2026-09-19).
 
 ```
-src/AppShell/   앱 크롬 — 헤더·백바·하단 네비, 그리고 라우트→크롬 매핑
-src/features/   도메인별 컴포넌트 (agents chat market my reverse sell ticket trade)
+src/AppShell/   앱 크롬 — 헤더·백바·하단 네비·AI FAB, 그리고 라우트→크롬 매핑
+src/auth/       AuthProvider와 RequireAuth. 로그인이 필요한 라우트는 RequireAuth가 감싼다
+src/api/        실제 백엔드 클라이언트와 조회 훅
+src/config/     runtime.ts — 목업/실제 스위치
+src/data/       전역 스토어와 목업 데이터
+src/features/   도메인별 컴포넌트 (아래 19개)
 src/pages/      라우트 단위 페이지
+src/payments/   토스 위젯 연동과 결제 시도 대조. 계약은 payments/README.md
+src/test/       vitest setup
 public/sw.js    웹 푸시 서비스워커
 ```
 
+`features/`는 `account admin-disputes agents chat common disputes home-dutch market my notifications offers points profile reverse reviews search sell ticket trade`다. **`README.md`가 있는 기능은 그게 그 기능의 지침이다** — `admin-disputes` `chat` `home-dutch` `offers` `points` `profile` `reviews`, 그리고 `common/MOBILE_UI.md`·`common/FileAttachment.md`.
+
+**daisyUI 5를 쓰지만 `dock` 하나만 켜 두었다.** 하단 탭의 고정 위치·safe-area 높이·균등 분배·활성 밑줄이 그 컴포넌트 CSS에 있다. 기본 테마는 끄고 색은 `index.css`에서 daisyUI 변수에 우리 토큰을 연결했다 — 전체를 켜면 쓰지 않는 CSS가 78kB 들어온다.
+
 **`public/sw.js`는 빌드를 거치지 않는다.** Vite가 `public/`을 그대로 복사하므로 TypeScript도 import도 쓸 수 없다 — 브라우저가 바로 실행하는 평범한 JS여야 한다. 서비스워커는 자기 URL 아래만 제어하므로 위치도 루트(`/sw.js`)여야 한다.
 
-**화면별 크롬은 `AppShell.tsx`의 `chromeByRoute` 한 곳에만 둔다.** 페이지 컴포넌트는 자기 헤더·하단탭을 모른다. 새 라우트를 추가하면 그 표에 한 줄 넣는다. **데스크톱 본문 폭도 그 표가 정한다** — 기본은 읽기·폼 한 단(`max-w-3xl`, 768px)이고 목록·2단 화면만 `wide: true`(1200px)다. 페이지 안에 `max-w-*`를 두지 않는다. 예전엔 페이지마다 640~896으로 여덟 가지가 있었고 푸터(1200)와 정렬선이 어긋났다.
+**화면별 크롬은 `AppShell.tsx`의 `chromeByRoute` 한 곳에만 둔다.** 페이지 컴포넌트는 자기 헤더·하단탭을 모른다. 새 라우트를 추가하면 그 표에 한 줄 넣는다. **데스크톱 본문 폭도 그 표가 정한다.** 값은 둘뿐이다 — `wide: true`면 1200px, 아니면 `max-w-3xl`(768px). 페이지 안에 `max-w-*`를 두지 않는다. 예전엔 페이지마다 640~896으로 여덟 가지가 있었고 푸터(1200)와 정렬선이 어긋났다.
+
+주의: **표에 없는 라우트는 `defaultChrome`을 받고 그건 `wide: true`다.** 읽기·폼 화면을 새로 만들면서 표에 줄을 넣지 않으면 1200px로 나온다. `Chrome.wide`의 JSDoc은 아직 "기본은 `max-w-3xl`"이라고 적혀 있는데 코드와 어긋난다 — 고칠 때 이 문단도 같이 고친다.
 
 **눈에 보이는 화면 제목은 `BackBar` 하나다.** 모바일은 52px 백바, 데스크톱은 같은 노드가 본문 폭의 제목 행(뒤로·제목·우측 액션)이 된다. 백바가 있는 화면의 h1은 `sr-only`로 둔다 — 보이게 두면 제목이 두 번 찍힌다. `useBackBarTitle`로 덮어쓴 제목(`판매 내역 (3)`)도 데스크톱에 그대로 나온다.
 
@@ -48,20 +60,30 @@ public/sw.js    웹 푸시 서비스워커
 
 **어느 화면이 주 기능이고 어디로 들어가는지는 제품 결정이다.** 코드에서 읽어낼 수 없고, 관례로 채워서도 안 된다("커머스 앱은 검색이 탭에 있다" 같은 일반론으로 정하지 않는다). 아래 표가 정본이며, 바꾸려면 먼저 물어서 결정을 받는다.
 
-| 화면 | 자리 | 들어가는 길 |
+2026-09-18~19에 모바일 네비게이션을 개편했다(S15P21B105-152·172·173). 아래가 지금 상태다.
+
+| 화면 | 모바일 | 데스크톱 |
 |---|---|---|
-| 티켓(마켓 홈) | 하단 탭 1 | 탭 |
-| 라스트콜 | 하단 탭 2 | 탭 |
-| **챗봇** `/search/chat` | **하단 탭 3 (가운데)** | 탭. 가장 누르기 쉬운 자리다 — 이 제품의 주 기능이다. 표시는 브랜드 `K` 글자이고 나머지 넷은 `icons.tsx`의 SVG다 |
-| 자동구매 | 하단 탭 4 | 탭 |
-| 마이 | 하단 탭 5 | 탭 |
-| 검색 `/search` | 탭에 없다 | 모바일 헤더 돋보기 · 데스크톱 헤더 `검색` · 푸터 · 공연 상세의 `이 공연 티켓 찾기` · 챗봇 화면 |
-| 판매 `/sell` | 탭에 없다 | 모바일 헤더 알약 버튼 · 데스크톱 헤더 |
+| 홈(마켓) `/` | 하단 탭 1 | 헤더 `마켓` · 브랜드 로고 |
+| 자동구매 `/agents` | 하단 탭 2 | 헤더 `자동구매` |
+| **판매** `/sell` | **하단 탭 3 (가운데)** — 가장 중요한 생성 행동 | 헤더 우측 `+ 판매` 버튼 |
+| 채팅 `/chat` | 하단 탭 4 | 헤더 `채팅` |
+| 마이 `/my` | 하단 탭 5 | 헤더 사람 아이콘 |
+| **챗봇** `/search/chat` | **탭이 아니라 FAB다**(`AiChatbotFab`, 하단 탭 위 우측 `AI` 원형 버튼. 입력 중에는 숨는다) | FAB는 `md:hidden` — 데스크톱 진입점은 검색 화면뿐이다 |
+| 라스트콜 `/lastcall` | 탭이 아니다. 헤더 달력 아이콘 · 홈 본문 | 헤더 `라스트콜 달력` |
+| 검색 `/search` | 헤더 돋보기 | 헤더 `검색` · 헤더 검색창(xl 이상) · 푸터 · 공연 상세의 `이 공연 티켓 찾기` · 챗봇 화면 |
+| 알림 `/notifications` | 헤더 종 | 헤더 종 |
+
+**하단 탭 다섯은 전부 `icons.tsx`의 SVG다.** 브랜드 `K` 글자를 탭에 쓰지 않는다 — 그 자리는 이제 판매다. 챗봇 FAB만 글자(`AI`)를 쓴다.
+
+**`/agents` 화면에서는 FAB 줄이 둘이 된다** — 좌측 `AI`, 우측 `+ 자동구매`. 그 라우트에서만 그렇다.
+
+**모바일 헤더의 라스트콜 링크는 `/?lastcall=1&view=calendar#lastcall`이다.** `App.tsx`의 `MarketEntry`가 그 쿼리를 보고 `/lastcall?view=calendar`로 리다이렉트한다 — 옛 홈 통합 시절 링크를 살려 둔 것이다. 새로 링크를 만들 때는 `/lastcall`을 직접 쓴다.
 
 **검색과 챗봇은 별개 화면이다.** 한쪽을 다른 쪽으로 대체하거나 같은 경로에 두지 않는다. 계약도 이미 갈라져 있다 — 검색은 `GET /api/search/listings`(`SRCH-FLT-*`), 챗봇은 `POST /api/search/chat`(`SRCH-BOT-*`)이다. 검색 화면은 문장 해석을 요청하지 않는다.
 
 - **검색** 조건을 아는 사람이 직접 고르는 화면. 필터가 전부이고 값마다 건수를 보여준다
-- **챗봇** 조건을 모르는 사람이 문장으로 묻는 화면. 첫 턴만 모델을 부르고 이후 턴은 검색과 같은 API를 쓴다
+- **챗봇** 조건을 모르는 사람이 문장으로 묻는 화면. 첫 턴만 모델을 부르고 이후 턴은 검색과 같은 API를 쓴다. **실제 API 모드에서만 라우트가 열린다** — 목업에는 대화 응답을 만들 근거가 없다
 
 ### 공유 컴포넌트 — 새로 만들기 전에 먼저 찾는다
 
@@ -77,7 +99,7 @@ public/sw.js    웹 푸시 서비스워커
 | `market/PerformanceListings` | 공연 상세 | 그 공연의 매물 목록. 선별·정렬은 서버가 검색과 같은 술어로 한다 |
 | `trade/TicketStub` | 거래 진행 | 주문 카드(가로 절취선) |
 | `trade/EvidencePicker` | 분쟁 | 이미지·MP4 첨부 |
-| `my/ui` (8개 export) | MY 4곳 + 마켓·검색·자동구매 | `EmptyNote` `DealCard` `Badge` `TabBar` `MenuGroup` `MenuItem` `HeartButton` `cardClass`. `my/` 아래 있지만 앱 전역이다. 아이콘은 `AppShell/icons.tsx`에 둔다 — 여기 있던 `ClockIcon`은 아무도 쓰지 않았고 굵기도 공용 규칙(stroke 2)과 달랐다 |
+| `my/ui` (값 11개 + 타입 2개) | MY 4곳 + 마켓·검색·자동구매 | `EmptyNote` `DealCard` `Badge` `StatusPill` `CardFace` `TabBar` `MenuGroup` `MenuItem` `HeartButton` `BackendPendingButton` `cardClass`. `my/` 아래 있지만 앱 전역이다. 아이콘은 `AppShell/icons.tsx`에 둔다 — 여기 있던 `ClockIcon`은 아무도 쓰지 않았고 굵기도 공용 규칙(stroke 2)과 달랐다 |
 
 ### 판매 등록은 단계형이다
 
