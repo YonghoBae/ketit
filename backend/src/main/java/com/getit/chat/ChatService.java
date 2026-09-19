@@ -5,6 +5,7 @@ import com.getit.common.error.ApiException;
 import com.getit.common.error.ErrorCode;
 import com.getit.common.page.CursorPage;
 import com.getit.common.time.Kst;
+import java.time.Instant;
 import java.util.*;
 import java.util.stream.Collectors;
 import org.springframework.core.io.Resource;
@@ -18,6 +19,9 @@ import tools.jackson.databind.JsonNode;
 @Service
 @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
 public class ChatService {
+    /** 주문이 종결된 상태. 이 방들만 목록에서 감출 수 있다(ERD §3.10 order.status). */
+    private static final Set<String> CLOSED_ORDER_STATUSES = Set.of("CONFIRMED", "CANCELLED", "REFUNDED");
+
     private final ChatRoomRepository rooms;
     private final ChatMessageRepository messages;
     private final ChatMessageImageRepository images;
@@ -58,7 +62,7 @@ public class ChatService {
                     Kst.at(row.messageTime()));
             return new RoomItem(c.roomId(), c.listingId(), title, c.nickname(userId),
                     c.isBuyer(userId) ? c.sellerScore() : c.buyerScore(), c.role(userId), c.orderId(),
-                    row.unreadCount(), last);
+                    row.unreadCount(), canHide(c), last);
         }).toList();
         return new CursorPage<>(items, hasNext ? cursors.encode(scope, page.getLast().position()) : null, hasNext);
     }
@@ -150,12 +154,30 @@ public class ChatService {
         return new Read(roomId, buyer ? "BUYER" : "SELLER", effective, unread(roomId, effective));
     }
 
+    /**
+     * 화면의 '삭제'. 방도 메시지도 지우지 않고 요청자 목록에서만 감춘다(OFFER-CHAT-011).
+     * 거래가 끝난 방만 감출 수 있다 — 진행 중인 주문의 주소·PIN 전달이 이 방으로 오기 때문이다.
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void hide(long roomId, long userId) {
+        var c = queries.require(roomId);
+        c.requireMember(userId);
+        if (!canHide(c)) { throw ChatErrors.orderInProgress(); }
+        ChatRoom room = rooms.findLockedById(roomId).orElseThrow(ChatErrors::roomNotFound);
+        room.hide(c.isBuyer(userId), Instant.now());
+    }
+
     public record ImageDownload(Resource resource, String mimeType, int size) { }
     public ImageDownload image(long imageId, long userId) {
         var image = images.findById(imageId).orElseThrow(() -> ApiException.of(ErrorCode.NOT_FOUND));
         var message = messages.findById(image.getMessageId()).orElseThrow(() -> ApiException.of(ErrorCode.NOT_FOUND));
         requireMember(message.getRoomId(), userId);
         return new ImageDownload(storage.resource(image.getFilePath()), image.getMimeType(), image.getSize());
+    }
+
+    /** 목록의 `canHide`와 숨김 요청의 409 판정이 갈리지 않도록 한 곳에서만 정한다. */
+    private static boolean canHide(ChatQueryRepository.Context c) {
+        return CLOSED_ORDER_STATUSES.contains(c.orderStatus());
     }
 
     private long unread(long roomId, Long marker) {
