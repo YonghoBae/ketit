@@ -156,9 +156,14 @@ export function HeartButton({
   )
 }
 
-export type Tab = { id: string; label: string; count: number }
+export type Tab = { id: string; label: string; count?: number }
 
-/** 원본 `.kream-line-tab`. 카운트는 배열에서 계산해 넘긴다 — 하드코딩 금지. */
+/**
+ * 원본 `.kream-line-tab`. 카운트는 배열에서 계산해 넘긴다 — 하드코딩 금지.
+ *
+ * <p>`count`는 선택이다. 서버가 커서로 나눠 주는 목록은 총건수를 모르므로, 지금 받은
+ * 페이지 길이를 총건수인 양 적으면 틀린 수가 된다. 그럴 때는 빼고 이름만 그린다.
+ */
 export function TabBar({
   tabs,
   active,
@@ -182,7 +187,7 @@ export function TabBar({
               : 'border-transparent text-ink-secondary'
           }`}
         >
-          {t.label} <span className="font-bold">{t.count}</span>
+          {t.label}{t.count !== undefined && <> <span className="font-bold">{t.count}</span></>}
         </button>
       ))}
     </div>

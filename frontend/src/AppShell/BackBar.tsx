@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router'
-import { ChevronLeftIcon } from './icons'
+import { Link } from 'react-router'
+import BackButton from './BackButton'
 
 export type BackBarAction = {
   /** 아이콘 액션. 텍스트 액션(`text`)이면 비운다. */
@@ -36,18 +36,13 @@ export default function BackBar({
   /** 데스크톱에서 본문과 같은 폭 클래스. AppShell이 넘긴다. */
   width?: string
 }) {
-  const navigate = useNavigate()
-  const location = useLocation()
-
   return (
     <header
       aria-label="화면 헤더"
       className={`sticky top-0 z-20 grid h-13 grid-cols-[44px_1fr_auto] items-center border-b border-line-subtle bg-surface px-2 md:static md:mx-auto md:h-auto md:w-full ${width} md:grid-cols-[auto_1fr_auto] md:gap-2 md:border-0 md:bg-transparent md:px-6 md:pt-8`}
     >
       {back ? (
-        <button type="button" aria-label="뒤로" className={iconButton} onClick={() => location.key === 'default' ? navigate('/', { replace: true }) : navigate(-1)}>
-          <ChevronLeftIcon />
-        </button>
+        <BackButton />
       ) : (
         <span />
       )}

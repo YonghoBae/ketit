@@ -167,7 +167,7 @@ export default function LastcallPage({ embedded = false }: { embedded?: boolean 
   }
 
   return <section ref={sectionRef} id="lastcall" tabIndex={-1} className="grid scroll-mt-24 gap-5 outline-none" aria-labelledby="lastcall-title">
-    <div className="flex items-end justify-between gap-3"><div>{embedded ? <h2 id="lastcall-title" className="text-xl font-extrabold text-ink">라스트콜</h2> : <h1 id="lastcall-title" className="text-2xl font-extrabold text-ink">공연일로 찾는 라스트콜</h1>}<p className="mt-2 text-sm text-ink-secondary">가까워진 공연을 마감 임박 순으로 확인하세요.</p></div>{embedded && <Link to="/lastcall?view=list" className="shrink-0 text-sm font-bold text-green-deep">전체 보기</Link>}</div>
+    <div className="flex items-end justify-between gap-3"><div>{embedded ? <h2 id="lastcall-title" className="text-xl font-extrabold text-ink">라스트콜</h2> : <h1 id="lastcall-title" className="sr-only">공연일로 찾는 라스트콜</h1>}<p className="mt-2 text-sm text-ink-secondary">가까워진 공연을 마감 임박 순으로 확인하세요.</p></div>{embedded && <Link to="/lastcall?view=list" className="shrink-0 text-sm font-bold text-green-deep">전체 보기</Link>}</div>
 
     {!embedded && <div className="flex flex-col gap-3 rounded-md bg-surface p-3 sm:flex-row sm:items-center sm:justify-between">
       <div className="grid grid-cols-2 rounded-pill border border-line bg-surface p-1" role="group" aria-label="보기 방식">

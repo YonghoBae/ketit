@@ -1,4 +1,4 @@
-import { accountApi, apiRequest, catalogApi, listingApi, toQuery, type Listing, type ListingCreateRequest, type OwnedListingFilters, type OwnedListingPage, type Page, type SellerStatus } from '../../api'
+import { accountApi, apiRequest, catalogApi, listingApi, toQuery, tradeApi, type Listing, type ListingCreateRequest, type OwnedListingFilters, type OwnedListingPage, type Page, type SellerStatus } from '../../api'
 
 export type SellerEligibility = { userId: number; sellerStatus: SellerStatus; verifiedAccount: boolean; activeCard: boolean }
 export const realListingWorkspace = {
@@ -9,6 +9,9 @@ export const realListingWorkspace = {
   seatGrades: catalogApi.seatGrades,
   get: listingApi.get,
   mine: listingApi.mine,
+  // 판매 관리의 `판매 내역` 탭. 매물이 아니라 주문이라 출처가 다르지만, 판매자가 보는
+  // 화면은 하나이므로 같은 작업공간에 둔다 — 화면이 모드 분기를 알지 않게 한다.
+  soldOrders: tradeApi.sellerOrders,
   create: (token: string, data: Record<string, unknown>) => listingApi.create(token, data as ListingCreateRequest),
   update: listingApi.update,
   hide: async (token: string, id: number, version: number) => { await listingApi.hide(token, id, version) },

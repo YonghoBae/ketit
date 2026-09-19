@@ -4,6 +4,19 @@ import { BoltIcon, HomeIcon, MessageIcon, PlusIcon, UserIcon } from './icons'
 import { isNavActive } from './navActive'
 
 /**
+ * 탭 루트는 뒤로 버튼을 두지 않는다 — 목적지이지 단계가 아니다. `AppShell`의
+ * `chromeByRoute`가 그 예외를 이 목록과 맞춰야 하며, `chromeByRoute.test.tsx`가
+ * 둘이 갈라지지 않게 잡는다.
+ */
+export const tabs: { to: string; label: string; mark: () => ReactNode }[] = [
+  { to: '/', label: '홈', mark: () => <HomeIcon /> },
+  { to: '/agents', label: '자동구매', mark: () => <BoltIcon /> },
+  { to: '/sell', label: '판매', mark: () => <PlusIcon /> },
+  { to: '/chat', label: '채팅', mark: () => <MessageIcon /> },
+  { to: '/my', label: '마이페이지', mark: () => <UserIcon /> },
+]
+
+/**
  * 하단 탭 다섯 개. 가장 중요한 생성 행동인 **판매**를 가운데에 둔다.
  *
  * <p>구조와 치수는 **daisyUI 5의 `dock`**이 준다 — 고정 위치, `safe-area-inset-bottom`을
@@ -17,14 +30,6 @@ import { isNavActive } from './navActive'
  * <p>판매도 다른 탭과 같은 높이·활성 규칙을 써서 하단바의 현재 위치 표시를 흐리지 않는다.
  * 가운데 배치 자체로 우선순위를 만들고, 활성 상태에서만 브랜드 색과 밑줄을 사용한다.
  */
-const tabs: { to: string; label: string; mark: () => ReactNode }[] = [
-  { to: '/', label: '홈', mark: () => <HomeIcon /> },
-  { to: '/agents', label: '자동구매', mark: () => <BoltIcon /> },
-  { to: '/sell', label: '판매', mark: () => <PlusIcon /> },
-  { to: '/chat', label: '채팅', mark: () => <MessageIcon /> },
-  { to: '/my', label: '마이페이지', mark: () => <UserIcon /> },
-]
-
 export default function MobileBottomNav() {
   const { pathname } = useLocation()
 

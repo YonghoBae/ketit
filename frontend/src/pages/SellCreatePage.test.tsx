@@ -145,7 +145,7 @@ describe('listing registration and editing', () => {
     fireEvent.change(screen.getByLabelText('판매가'), { target: { value: '90000' } })
     next()
     fireEvent.click(await screen.findByRole('button', { name: '판매 등록하기' }))
-    await screen.findByRole('heading', { name: '내 매물 관리' })
+    await screen.findByRole('heading', { name: '판매 관리' })
     expect(listingWorkspace.create).toHaveBeenCalledWith('mock-token', expect.objectContaining({ quantity: 2, seatGrade: 'R', seatNumbers: [5, 6], price: 90000, delivery: ['PIN'] }))
     expect(vi.mocked(listingWorkspace.create).mock.calls[0][1]).not.toHaveProperty('faceValue')
   })
@@ -159,7 +159,7 @@ describe('listing registration and editing', () => {
     expect(listingWorkspace.create).toHaveBeenCalledWith('mock-token', expect.objectContaining({ price: 100000, seatNumbers: [5], type: 'NORMAL' }))
     expect(screen.getByRole('button', { name: '저장 중…' })).toBeDisabled()
     resolve(await previewListingWorkspace.get(7101))
-    await screen.findByRole('heading', { name: '내 매물 관리' })
+    await screen.findByRole('heading', { name: '판매 관리' })
   })
   it('rejects malformed seat input without modifying it', async () => {
     renderSell()
@@ -190,7 +190,7 @@ describe('listing registration and editing', () => {
     expect(screen.getByRole('status')).toHaveTextContent('1시간마다 5,000원씩 · 약 4시간 뒤 100,000원에서 멈춤')
     next()
     fireEvent.click(await screen.findByRole('button', { name: '판매 등록하기' }))
-    await screen.findByRole('heading', { name: '내 매물 관리' })
+    await screen.findByRole('heading', { name: '판매 관리' })
     expect(listingWorkspace.create).toHaveBeenCalledWith('mock-token', expect.objectContaining({ type: 'DUTCH', dutch: expect.objectContaining({ startPrice: 120000, floorPrice: 100000, stepAmount: 5000, stepIntervalMin: 60 }) }))
   })
   it('blocks registration when account, card or seller status is not eligible', async () => {
@@ -239,8 +239,8 @@ describe('listing registration and editing', () => {
   it('navigates to management with keyboard', async () => {
     const user = userEvent.setup()
     renderSell(); await waitFor(() => expect(screen.getByLabelText('공연 검색')).toBeEnabled())
-    screen.getAllByRole('link', { name: '내 매물 관리' }).at(-1)!.focus()
+    screen.getAllByRole('link', { name: '판매 관리' }).at(-1)!.focus()
     await user.keyboard('{Enter}')
-    await screen.findByRole('heading', { name: '내 매물 관리' })
+    await screen.findByRole('heading', { name: '판매 관리' })
   })
 })

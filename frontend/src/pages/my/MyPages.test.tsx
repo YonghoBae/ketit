@@ -9,7 +9,6 @@ import {
   initialAgents,
   initialOrders,
   recentlyViewed,
-  sellerListings,
   settlementAccount,
   wishlist,
 } from '../../data/mockData'
@@ -33,7 +32,7 @@ describe('MY 홈', () => {
     expect(screen.queryByRole('meter', { name: 'Encore Vibe' })).not.toBeInTheDocument()
     expect(screen.getByText('보유 포인트')).toHaveTextContent('70,000P')
     expect(screen.getByRole('link', { name: '프로필 관리' })).toHaveAttribute('href', '/my/profile')
-    for (const to of ['/my/profile', '/my/wishlist', '/my/recent', '/my/reviews', '/my/purchases', '/my/sales', '/my/addresses', '/my/payments', '/my/notifications', '/my/support', '/my/accounts', '/my/points', '/notifications', '/agents']) {
+    for (const to of ['/my/profile', '/my/wishlist', '/my/recent', '/my/reviews', '/my/purchases', '/my/listings', '/my/addresses', '/my/payments', '/my/notifications', '/my/support', '/my/accounts', '/my/points', '/notifications']) {
       expect(document.querySelector(`a[href="${to}"]`)).not.toBeNull()
     }
   })
@@ -55,7 +54,7 @@ describe('MY 홈', () => {
     expect(screen.getByRole('heading', { name: '거래 현황' })).toBeInTheDocument()
     for (const [name, href] of [
       ['구매 내역', '/my/purchases'],
-      ['판매 관리', '/my/sales'],
+      ['판매 관리', '/my/listings'],
       ['찜한 티켓', '/my/wishlist'],
     ]) {
       const links = screen.getAllByRole('link', { name })
@@ -148,19 +147,12 @@ describe('구매·판매 내역', () => {
     expect(screen.getByText('이 조건의 구매 내역이 없어요')).toBeInTheDocument()
   })
 
-  it('derives 판매 관리 tabs from listing status and visibility', () => {
+  it('sends the old 판매 내역 path to the merged screen', async () => {
+    // `/my/sales`와 `/my/listings`가 같은 목록을 따로 보여주던 것을 하나로 합쳤다.
+    // 옛 경로는 링크·북마크가 남아 있어 리다이렉트로 받는다.
     renderAt('/my/sales')
-    expect(screen.getAllByRole('article')).toHaveLength(sellerListings.length)
-    const sold = screen.getByRole('button', { name: /판매 내역/ })
-    expect(within(sold).getByText('0')).toBeInTheDocument()
-    const hidden = screen.getByRole('button', { name: /숨긴 매물/ })
-    expect(within(hidden).getByText('0')).toBeInTheDocument()
-  })
-
-  it('shows what a normal listing was listed for, and its seat detail', () => {
-    renderAt('/my/sales')
-    expect(screen.getByText('149,000원')).toBeInTheDocument()
-    expect(screen.getByText('R석 1층 12열 21번, 22번 · 연석 보증')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: '판매 내역' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '숨긴 매물' })).toBeInTheDocument()
   })
 })
 

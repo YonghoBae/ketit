@@ -117,7 +117,7 @@ describe('2차 이관 라우트', () => {
     ['/my/recent', '최근 본 티켓'],
     ['/my/reviews', '받은 거래 리뷰'],
     ['/my/purchases', '구매 내역'],
-    ['/my/sales', '판매 관리'],
+    ['/my/listings', '판매 관리'],
     ['/my/addresses', '주소록 관리'],
     ['/my/payments', '결제 수단 & 정산 계좌'],
     ['/my/notifications', '알림 설정'],
@@ -134,13 +134,15 @@ describe('2차 이관 라우트', () => {
   })
 
   // 원본 각 화면의 `.backbar` / `.header` / `class="nav"` 유무 그대로.
+  // 예외는 `/sell`이다 — 원본에서는 뒤로가 있었지만 하단 탭 3번이 된 뒤로는
+  // 다른 탭 루트(`/chat` `/my`)와 같이 뒤로를 두지 않는다(S15P21B105-152).
   it.each([
     ['/chat', false, true],
     ['/my', false, true],
     ['/my/wishlist', true, true],
     ['/chat/thread-1', true, false],
     ['/checkout/jekyll', true, false],
-    ['/sell', true, true],
+    ['/sell', false, true],
     ['/reverse/new', true, false],
     ['/agents/agent-1/match', true, false],
     ['/my/support', true, false],
@@ -161,9 +163,9 @@ describe('2차 이관 라우트', () => {
   it('carries the original right-hand actions', async () => {
     renderAt('/sell')
     await screen.findByLabelText('공연 검색')
-    expect(screen.getAllByRole('link', { name: '내 매물 관리' })[0]).toHaveAttribute('href', '/my/listings')
-    renderAt('/my/sales')
-    expect(screen.getByRole('link', { name: '판매 등록' })).toHaveAttribute('href', '/sell')
+    expect(screen.getAllByRole('link', { name: '판매 관리' })[0]).toHaveAttribute('href', '/my/listings')
+    renderAt('/my/listings')
+    expect(screen.getAllByRole('link', { name: '판매 등록' })[0]).toHaveAttribute('href', '/sell')
   })
 })
 
