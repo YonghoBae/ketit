@@ -90,6 +90,20 @@ export function createIdempotencyKey(): string {
   return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
 }
 
+export type MutationKey = { fingerprint: string; key: string } | null
+
+/**
+ * 같은 내용으로 다시 보내면 같은 멱등키를 쓴다.
+ *
+ * 결과를 모르는 요청(네트워크 끊김·5xx)을 새 키로 재전송하면 서버에는 그것이 별개 요청이라
+ * 생성 API의 경우 같은 것이 두 번 만들어진다. 본문 지문이 바뀌었을 때만 키를 새로 뽑는다.
+ */
+export function mutationKey(ref: { current: MutationKey }, value: object): string {
+  const fingerprint = JSON.stringify(value)
+  if (!ref.current || ref.current.fingerprint !== fingerprint) ref.current = { fingerprint, key: createIdempotencyKey() }
+  return ref.current.key
+}
+
 type RequestOptions = Omit<RequestInit, 'body'> & {
   body?: unknown
   token?: string | null

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
-import { ApiError, createIdempotencyKey, tradeApi, type PaymentMethod, type PaymentMethodRegistration, type PaymentMethodRevocation } from '../../api'
+import { ApiError, createIdempotencyKey, mutationKey, type MutationKey, tradeApi, type PaymentMethod, type PaymentMethodRegistration, type PaymentMethodRevocation } from '../../api'
 import { useAuth } from '../../auth/AuthProvider'
 import { issuer, shortNumber } from '../../features/my/paymentMethod'
 import { USE_MOCK_API } from '../../config/runtime'
@@ -25,12 +25,6 @@ const errorMessages: Record<string, string> = {
   IDEMPOTENCY_REQUEST_IN_PROGRESS: '이전 요청을 처리하고 있습니다. 잠시 후 다시 시도해주세요.',
   PROVIDER_UNAVAILABLE: '카드사에 연결할 수 없습니다. 같은 내용으로 다시 시도해주세요.',
   PROVIDER_RESULT_UNKNOWN: '카드사 처리 결과를 확인 중입니다. 같은 내용을 변경하지 말고 다시 시도해주세요.',
-}
-type MutationKey = { fingerprint: string; key: string } | null
-function mutationKey(ref: { current: MutationKey }, value: object) {
-  const fingerprint = JSON.stringify(value)
-  if (!ref.current || ref.current.fingerprint !== fingerprint) ref.current = { fingerprint, key: createIdempotencyKey() }
-  return ref.current.key
 }
 function validate(draft: PaymentMethodRegistration) {
   const errors: Record<string, string> = {}
