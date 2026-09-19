@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
-import { ApiError, createIdempotencyKey, tradeApi, type PaymentMethod, type PaymentMethodRegistration, type PaymentMethodRevocation } from '../../api'
+import { ApiError, createIdempotencyKey, mutationKey, type MutationKey, tradeApi, type PaymentMethod, type PaymentMethodRegistration, type PaymentMethodRevocation } from '../../api'
 import { useAuth } from '../../auth/AuthProvider'
 import { issuer, shortNumber } from '../../features/my/paymentMethod'
 import { USE_MOCK_API } from '../../config/runtime'
@@ -7,7 +7,6 @@ import Button from '../../features/common/Button'
 import Modal from '../../features/common/Modal'
 import TextField from '../../features/common/TextField'
 import { CardFace, cardClass, EmptyNote, StatusPill } from '../../features/my/ui'
-import SettlementAccountPanel from '../../features/account/SettlementAccountPanel'
 
 const emptyDraft = (): PaymentMethodRegistration => ({ cardNumber: '', cardExpirationYear: '', cardExpirationMonth: '', cardPassword: '', customerIdentityNumber: '', alias: '' })
 const previewMethods: PaymentMethod[] = [
@@ -25,12 +24,6 @@ const errorMessages: Record<string, string> = {
   IDEMPOTENCY_REQUEST_IN_PROGRESS: '이전 요청을 처리하고 있습니다. 잠시 후 다시 시도해주세요.',
   PROVIDER_UNAVAILABLE: '카드사에 연결할 수 없습니다. 같은 내용으로 다시 시도해주세요.',
   PROVIDER_RESULT_UNKNOWN: '카드사 처리 결과를 확인 중입니다. 같은 내용을 변경하지 말고 다시 시도해주세요.',
-}
-type MutationKey = { fingerprint: string; key: string } | null
-function mutationKey(ref: { current: MutationKey }, value: object) {
-  const fingerprint = JSON.stringify(value)
-  if (!ref.current || ref.current.fingerprint !== fingerprint) ref.current = { fingerprint, key: createIdempotencyKey() }
-  return ref.current.key
 }
 function validate(draft: PaymentMethodRegistration) {
   const errors: Record<string, string> = {}
@@ -117,7 +110,7 @@ export default function PaymentMethodsPage() {
   }
 
   return <div className="flex flex-col gap-5">
-    <div><h1 className="sr-only">결제 수단 &amp; 정산 계좌</h1><p className="mt-1 text-xs leading-5 text-ink-secondary">구매 결제와 판매 취소 페널티에 사용하는 카드를 관리합니다.</p></div>
+    <div><h1 className="sr-only">등록 카드</h1><p className="mt-1 text-xs leading-5 text-ink-secondary">구매 결제와 판매 취소 페널티에 사용하는 카드를 관리합니다.</p></div>
     {USE_MOCK_API && <p className="rounded-md border border-green-line bg-green-soft p-3 text-xs leading-5 text-brand-green">현재 화면은 계약 기반 API 미리보기입니다. 실제 카드 등록과 해지 확인에는 결제 서버 연결이 필요합니다.</p>}
     {pageError && <div role="alert" className="rounded-md bg-orange-soft p-3 text-sm font-semibold text-ink">{pageError}<button type="button" className="ml-2 underline" onClick={() => void loadMethods()}>다시 불러오기</button></div>}
     {result && <div role="status" className="rounded-md border border-green-line bg-green-soft p-3 text-sm text-brand-green">{result.revocation === 'DEFERRED' ? `결제 진행 중인 자동구매 ${result.deferredAgentIds.length}건 때문에 해지가 보류됐습니다.` : '카드 해지가 완료되었습니다.'} 연결 자동구매 종료 {result.terminatedAgentIds.length}건을 다시 조회했습니다.</div>}
@@ -133,7 +126,6 @@ export default function PaymentMethodsPage() {
           {selectable && editingAlias !== method.id && replacing !== method.id && <div className="mt-4 flex flex-wrap gap-2 border-t border-line pt-3"><Button variant="secondary" onClick={() => { setEditingAlias(method.id); setAlias(method.alias); setPageError('') }}>별칭 수정</Button><Button variant="secondary" onClick={() => { setReplacing(method.id); setReplacement(emptyDraft()); setFieldErrors({}); setPageError('') }}>카드 교체</Button><Button variant="danger" disabled={busy === `revoke-${method.id}`} onClick={() => { setRevoking(method); setPageError('') }}>카드 해지</Button></div>}
         </li>})}</ul>}
     </section>
-    {token && <SettlementAccountPanel token={token} />}
     {revoking && <Modal open onClose={() => { if (!busy) setRevoking(null) }} title="카드 해지 확인"><p className="mb-4 text-sm leading-6">‘{revoking.alias}’ 카드를 해지할까요? 이 카드에 연결된 자동구매가 종료될 수 있고, 해지한 카드는 되돌릴 수 없습니다.</p><div className="flex gap-2"><Button variant="secondary" disabled={busy === `revoke-${revoking.id}`} onClick={() => setRevoking(null)}>취소</Button><Button busy={busy === `revoke-${revoking.id}`} onClick={() => void revoke(revoking)}>카드 해지</Button></div></Modal>}
     <p className="text-xs leading-5 text-ink-secondary">카드번호 원문·비밀번호·생년월일은 등록 또는 교체 요청 동안만 사용하며 앱 상태나 브라우저 저장소에 보관하지 않습니다.</p>
   </div>

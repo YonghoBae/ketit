@@ -16,7 +16,7 @@ vi.mock('../features/chat/workspace', async importOriginal => {
   return { ...original, chatTransport: vi.fn((_token, _id, callbacks) => { socket.callbacks.push(callbacks); const stop = vi.fn(); socket.stops.push(stop); callbacks.state('connected'); return stop }) }
 })
 const m = (id: number, roomId = 7781): ChatMessage => ({ messageId: id, roomId, senderId: 733, type: 'TEXT', text: `대화 ${id}`, images: [], createdAt: `2026-09-01T01:00:${String(id % 60).padStart(2, '0')}Z` })
-const roomItem = (canHide: boolean): ChatRoomItem => ({ roomId: 7781, orderId: 9107, listingId: 7101, myRole: 'BUYER', counterpartNickname: '판매자', counterpartReviewScore: 4.6, listingTitleSummary: '공연 티켓 거래 · 주문 9107', unreadCount: 0, canHide, lastMessage: null })
+const roomItem = (canHide: boolean): ChatRoomItem => ({ roomId: 7781, orderId: 9107, listingId: 7101, myRole: 'BUYER', counterpartNickname: '판매자', counterpartReviewScore: 4.6, performanceTitle: '공연 티켓 거래', listingTitleSummary: '공연 티켓 거래 · 주문 9107', unreadCount: 0, canHide, lastMessage: null })
 let observer: IntersectionObserverCallback
 beforeEach(() => {
   socket.callbacks.length = 0; socket.stops.length = 0
@@ -224,14 +224,14 @@ describe('order chat', () => {
   })
   it('shows authorized room list and uses room identifiers in links', async () => {
     mount('/chat')
-    const link = await screen.findByRole('link', { name: /주문 9107/ })
+    const link = await screen.findByRole('link', { name: /티켓요정/ })
     expect(link).toHaveAttribute('href', '/chat/7781')
   })
   it('filters rooms by seller, buyer, and unread state', async () => {
     vi.spyOn(chatWorkspace, 'rooms').mockResolvedValue({
       items: [
-        { ...roomItem(true), roomId: 7781, myRole: 'BUYER', unreadCount: 0, listingTitleSummary: '구매 채팅' },
-        { ...roomItem(true), roomId: 7782, myRole: 'SELLER', unreadCount: 3, listingTitleSummary: '판매 채팅' },
+        { ...roomItem(true), roomId: 7781, myRole: 'BUYER', unreadCount: 0, performanceTitle: '구매 채팅' },
+        { ...roomItem(true), roomId: 7782, myRole: 'SELLER', unreadCount: 3, performanceTitle: '판매 채팅' },
       ],
       hasNext: false,
       nextCursor: null,
@@ -272,7 +272,7 @@ describe('order chat', () => {
   it('does not expose deletion for a room that is still in progress', async () => {
     vi.spyOn(chatWorkspace, 'rooms').mockResolvedValue({ items: [roomItem(false)], hasNext: false, nextCursor: null })
     mount('/chat')
-    await screen.findByRole('link', { name: /주문 9107/ })
+    await screen.findByRole('link', { name: /판매자/ })
     expect(screen.queryByRole('button', { name: /채팅방 삭제/ })).not.toBeInTheDocument()
   })
   it('links an order detail to its resolved chat room', async () => {

@@ -26,8 +26,11 @@ import com.getit.payment.ProviderOrderIds;
 import com.getit.refund.Refund;
 import com.getit.refund.RefundCause;
 import com.getit.refund.RefundRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import com.getit.settlement.Settlement;
 import com.getit.settlement.SettlementRepository;
+import com.getit.settlement.SettlementStatus;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -55,6 +58,8 @@ import org.springframework.web.multipart.MultipartFile;
  */
 @Service
 public class DisputeService {
+
+    private static final Logger log = LoggerFactory.getLogger(DisputeService.class);
 
     /** 분쟁 접수 기한. 자동확정 시각과 같다({@code AP-ORDER-003}). */
     private static final Duration DISPUTE_WINDOW = Duration.ofHours(24);
@@ -343,6 +348,7 @@ public class DisputeService {
         Settlement settlement = null;
         if (request.resolution() == DisputeResolution.BUYER_WON) {
             refund = createRefund(order);
+            terminateSettlement(order);
             order.requestRefund();
             if (dispute.getReason().isSanctionable()) {
                 // 제재 판단·실행은 BE-1의 것이다. user.seller_status에 직접 쓰지 않는다.
@@ -369,6 +375,37 @@ public class DisputeService {
                         payment.getTotalAmount(),
                         RefundCause.DISPUTE_BUYER_WON,
                         ProviderOrderIds.nextIdempotencyKey())));
+    }
+
+    /**
+     * {@code BUYER_WON}이면 이 주문의 정산을 끝낸다.
+     *
+     * <p>조기 구매확정({@code ESCROW-STATE-006})이 이미 {@code settlement REQUESTED}를 만들어
+     * 뒀을 수 있다. 그 행을 그대로 두면 환불과 이체가 <b>둘 다</b> 나간다 — 분쟁이 {@code OPEN}인
+     * 동안만 이체 스캔이 비켜 주는데, 판정하는 순간 그 분쟁은 더 이상 {@code OPEN}이 아니기
+     * 때문이다. 판매자 알림도 이미 "정산이 진행되지 않습니다"라고 말하고 있다.
+     *
+     * <p>{@code CANCELLED} 같은 값을 새로 만들지 않는다 — 정산 상태 어휘는 동결이다(§3).
+     * 이체가 일어나지 않고 끝났다는 점에서 {@code FAILED}가 그 사실 그대로다.
+     *
+     * <p><b>이미 이체를 발행했으면 손대지 않는다.</b> 나간 돈을 되찾을 수단이 없어
+     * ({@code ESCROW-STATE-006}) 상태만 고치면 장부가 현실과 어긋난다. 그 조합은 사람이 푼다.
+     * 분쟁 접수 자체가 {@code SETTLEMENT_ALREADY_TRANSFERRED}로 막히므로 정상 경로에는 없고,
+     * 접수와 이체 사이의 경합으로만 생긴다.
+     */
+    private void terminateSettlement(Order order) {
+        settlementRepository.findByOrderId(order.getId()).ifPresent(settlement -> {
+            if (settlement.getStatus() != SettlementStatus.REQUESTED) {
+                return;
+            }
+            if (settlement.getProviderRequestStartedAt() != null) {
+                log.error("이체가 이미 나간 주문에 BUYER_WON이 내려졌다. 관리자 확인이 필요하다. "
+                        + "order={}, settlement={}", order.getId(), settlement.getId());
+                settlement.requireReview();
+                return;
+            }
+            settlement.fail();
+        });
     }
 
     private Settlement createSettlement(Order order, OrderContextReader.OrderContext context) {

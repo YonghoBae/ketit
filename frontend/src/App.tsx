@@ -38,7 +38,7 @@ import MyViolationsPage from './pages/my/MyViolationsPage'
 import PublicProfilePage from './pages/PublicProfilePage'
 import NotificationSettingsPage from './pages/my/NotificationSettingsPage'
 import NotificationsPage from './pages/NotificationsPage'
-import StubPage from './pages/StubPage'
+import SettlementAccountPage from './pages/my/SettlementAccountPage'
 import NotFoundPage from './pages/NotFoundPage'
 import PaymentMethodsPage from './pages/my/PaymentMethodsPage'
 import ProfileEditPage from './pages/my/ProfileEditPage'
@@ -49,7 +49,6 @@ import ReviewsPage from './pages/my/ReviewsPage'
 import ReviewWritePage from './pages/ReviewWritePage'
 import ReviewOrdersPage from './pages/ReviewOrdersPage'
 import SellerReviewsPage from './pages/SellerReviewsPage'
-import SalesHistoryPage from './pages/my/SalesHistoryPage'
 import SupportCenterPage from './pages/my/SupportCenterPage'
 import ApiWishlistPage from './pages/my/ApiWishlistPage'
 import WishlistPage from './pages/my/WishlistPage'
@@ -115,13 +114,14 @@ export default function App() {
           <Route path="/my" element={<MyHomePage />} />
           <Route path="/my/profile" element={<ProfileEditPage />} />
           <Route path="/my/violations" element={<MyViolationsPage />} />
-          <Route path="/my/accounts" element={<StubPage title="정산 계좌" note="계좌 관리 화면은 준비 중입니다." />} />
+          <Route path="/my/accounts" element={<SettlementAccountPage />} />
           <Route path="/my/points" element={<PointsPage />} />
           <Route path="/my/wishlist" element={USE_REAL_API ? <ApiWishlistPage /> : <WishlistPage />} />
           <Route path="/my/recent" element={USE_REAL_API ? <ApiRecentViewedPage /> : <RecentViewedPage />} />
           <Route path="/my/reviews" element={<ReviewsPage />} />
           <Route path="/my/purchases" element={<PurchaseHistoryPage />} />
-          <Route path="/my/sales" element={<SalesHistoryPage />} />
+          {/* 판매 화면은 /my/listings 하나다. 예전 경로는 링크·북마크가 남아 있어 보낸다. */}
+          <Route path="/my/sales" element={<Navigate to="/my/listings" replace />} />
           <Route path="/my/addresses" element={<AddressManagePage />} />
           <Route path="/my/payments" element={<PaymentMethodsPage />} />
           <Route path="/my/notifications" element={<NotificationSettingsPage />} />

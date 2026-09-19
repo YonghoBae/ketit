@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import { catalogApi } from '../api/catalog'
+import { ApiError, createIdempotencyKey } from '../api/client'
 import { tradeApi, type AutomaticPurchase } from '../api/commerce'
 import { useAuth } from '../auth/AuthProvider'
 import Button from '../features/common/Button'
@@ -36,6 +37,9 @@ export default function ApiAgentListPage() {
   // eslint-disable-next-line react/set-state-in-effect
   useEffect(() => { void load() }, [load])
 
+  /** 재등록은 성공하거나 확정 거절될 때까지 본문과 멱등키를 함께 붙들고 있는다. */
+  const recreateAttempt = useRef<{ id: number; body: { expiresAt: string }; key: string } | null>(null)
+
   async function mutate(id: number, action: 'cancel' | 'extend' | 'recreate') {
     if (!token) return
     const item = items.find((candidate) => candidate.id === id)
@@ -47,10 +51,29 @@ export default function ApiAgentListPage() {
       // eslint-disable-next-line react/purity
       const nextExpiry = new Date(Date.now() + 60 * 60_000).toISOString()
       if (action === 'extend') await tradeApi.extendAutomaticPurchase(token, id, { version: item.version, expiresAt: nextExpiry })
-      if (action === 'recreate') await tradeApi.recreateAutomaticPurchase(token, id, { expiresAt: nextExpiry })
+      if (action === 'recreate') {
+        // 만료 시각이 클릭 시각 기준이라 재시도마다 본문이 달라진다. 본문과 키를 함께 붙들어
+        // 두지 않으면 결과를 모르는 재시도가 자동구매를 두 건 만든다(서버는 본문 해시도 본다).
+        const held = recreateAttempt.current
+        const attempt = held?.id === id ? held : { id, body: { expiresAt: nextExpiry }, key: createIdempotencyKey() }
+        recreateAttempt.current = attempt
+        await tradeApi.recreateAutomaticPurchase(token, id, attempt.body, attempt.key)
+        recreateAttempt.current = null
+      }
       setNotice(action === 'cancel' ? '자동구매를 취소했습니다.' : action === 'extend' ? '만료 시각을 1시간 뒤로 연장했습니다.' : '같은 조건으로 자동구매를 다시 등록했습니다.')
       await load()
-    } catch (cause) { setError(cause) } finally { setBusyId(null) }
+    } catch (cause) {
+      // 4xx는 서버가 결과를 확정한 응답이다. 그 키를 계속 들고 있으면 같은 거절만 재생된다.
+      if (cause instanceof ApiError && cause.status >= 400 && cause.status < 500
+          && cause.code !== 'IDEMPOTENCY_REQUEST_IN_PROGRESS') recreateAttempt.current = null
+      // 409는 우리가 들고 있는 version이 낡았다는 뜻이다(다른 탭·자동 매칭이 먼저 올렸다).
+      // 새로 받아 두지 않으면 사용자가 다시 눌러도 같은 409만 반복된다. 처리 중 충돌은
+      // 버전 문제가 아니라 잠시 뒤 다시 하면 되는 것이라 제외한다.
+      // load()가 error를 비우므로 setError보다 먼저 부른다.
+      if (cause instanceof ApiError && cause.status === 409
+          && cause.code !== 'IDEMPOTENCY_REQUEST_IN_PROGRESS') await load()
+      setError(cause)
+    } finally { setBusyId(null) }
   }
 
   return <div className="grid gap-5">

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
-import { ApiError, createIdempotencyKey, tradeApi, type LinkedAccount, type LinkedAccountRegistration, type LinkedAccountState } from '../../api'
+import { ApiError, mutationKey, type MutationKey, tradeApi, type LinkedAccount, type LinkedAccountRegistration, type LinkedAccountState } from '../../api'
 import { USE_MOCK_API } from '../../config/runtime'
 import Button from '../common/Button'
 import TextField from '../common/TextField'
@@ -30,12 +30,6 @@ const errors: Record<string, string> = {
   PROVIDER_RESULT_UNKNOWN: '금융기관 처리 결과를 확인 중입니다. 같은 내용을 변경하지 말고 다시 시도해주세요.',
   RATE_LIMITED: '요청이 너무 많습니다. 잠시 후 다시 시도해주세요.',
 }
-type Mutation = { fingerprint: string; key: string } | null
-function keyFor(ref: { current: Mutation }, value: object) {
-  const fingerprint = JSON.stringify(value)
-  if (!ref.current || ref.current.fingerprint !== fingerprint) ref.current = { fingerprint, key: createIdempotencyKey() }
-  return ref.current.key
-}
 
 export default function SettlementAccountPanel({ token }: { token: string }) {
   const [state, setState] = useState<LinkedAccountState>(USE_MOCK_API ? { verified: previewVerified, pending: null } : { verified: null, pending: null })
@@ -49,9 +43,9 @@ export default function SettlementAccountPanel({ token }: { token: string }) {
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [resultUnknown, setResultUnknown] = useState(false)
-  const connectKey = useRef<Mutation>(null)
+  const connectKey = useRef<MutationKey>(null)
   const errorBanner = useRef<HTMLDivElement>(null)
-  const verifyKey = useRef<Mutation>(null)
+  const verifyKey = useRef<MutationKey>(null)
 
   const load = useCallback(async () => {
     if (USE_MOCK_API) return
@@ -84,7 +78,7 @@ export default function SettlementAccountPanel({ token }: { token: string }) {
     if (Object.keys(invalid).length) return
     setConnecting(true)
     try {
-      const pending = USE_MOCK_API ? { id: 15, bankCode: value.bankCode, maskedAccountNo: `${value.accountNo.slice(0, 6)}******${value.accountNo.slice(-4)}`, holderName: value.holderName, verified: false, verifiedAt: null, purpose: ['SETTLEMENT'] as ['SETTLEMENT'] } : await tradeApi.createLinkedAccount(token, value, keyFor(connectKey, value))
+      const pending = USE_MOCK_API ? { id: 15, bankCode: value.bankCode, maskedAccountNo: `•••••••• ${value.accountNo.slice(-4)}`, holderName: value.holderName, verified: false, verifiedAt: null, purpose: ['SETTLEMENT'] as ['SETTLEMENT'] } : await tradeApi.createLinkedAccount(token, value, mutationKey(connectKey, value))
       setState((current) => ({ ...current, pending })); setDraft(emptyDraft()); setShowForm(false); setMessage('1원을 보냈습니다. 입금 내역의 4자리 코드를 확인해주세요.'); connectKey.current = null
     } catch (cause) { handleError(cause) } finally { setConnecting(false) }
   }
@@ -95,7 +89,7 @@ export default function SettlementAccountPanel({ token }: { token: string }) {
     const request = { linkedAccountId: state.pending.id, authCode }
     setVerifying(true)
     try {
-      const verified = USE_MOCK_API ? { ...state.pending, verified: true, verifiedAt: new Date().toISOString() } : await tradeApi.verifyLinkedAccount(token, state.pending.id, authCode, keyFor(verifyKey, request))
+      const verified = USE_MOCK_API ? { ...state.pending, verified: true, verifiedAt: new Date().toISOString() } : await tradeApi.verifyLinkedAccount(token, state.pending.id, authCode, mutationKey(verifyKey, request))
       setState({ verified, pending: null }); setAuthCode(''); setMessage('정산 계좌 인증이 완료되었습니다. 이제 매물을 등록할 수 있습니다.'); verifyKey.current = null
     } catch (cause) { handleError(cause) } finally { setVerifying(false) }
   }

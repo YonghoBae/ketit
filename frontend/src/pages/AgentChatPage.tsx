@@ -142,7 +142,8 @@ export default function AgentChatPage() {
             type="button"
             onClick={() => {
               addAgent({ ...defaults, title: condition.title, maxPrice: condition.maxPrice })
-              navigate('/agents')
+              // 등록을 마친 대화는 히스토리에서 뺀다. 뒤로 눌러 되돌아가면 또 등록된다.
+              navigate('/agents', { replace: true })
             }}
             className="min-h-[52px] rounded-md bg-ink text-base font-bold text-surface hover:opacity-90"
           >

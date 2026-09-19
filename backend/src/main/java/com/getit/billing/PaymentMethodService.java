@@ -20,6 +20,8 @@ import com.getit.contract.ProviderOutcome;
 import java.util.List;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -45,6 +47,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 @Service
 public class PaymentMethodService {
+
+    private static final Logger log = LoggerFactory.getLogger(PaymentMethodService.class);
 
     private static final Pattern CARD_NUMBER = Pattern.compile("\\d{16}");
 
@@ -100,7 +104,7 @@ public class PaymentMethodService {
                         request.cardPassword(),
                         request.customerIdentityNumber()));
 
-        return finishRegistration(pending.getId(), issued);
+        return finishRegistration(pending.getId(), issued, maskedHint(cardNumber), false);
     }
 
     @Transactional(readOnly = true)
@@ -158,7 +162,7 @@ public class PaymentMethodService {
             if (paymentInProgressReader.hasInProgressPayment(method.getId())) {
                 throw PaymentMethodErrors.paymentInProgress();
             }
-            method.prepareReissue(newProviderIdempotencyKey(), maskedHint(cardNumber));
+            method.prepareReissue(newProviderIdempotencyKey());
             return new Prepared(method.getId(), method.providerIdempotencyKey());
         });
 
@@ -177,7 +181,7 @@ public class PaymentMethodService {
                         request.cardPassword(),
                         request.customerIdentityNumber()));
 
-        return finishRegistration(prepared.id(), issued);
+        return finishRegistration(prepared.id(), issued, maskedHint(cardNumber), true);
     }
 
     /**
@@ -227,13 +231,30 @@ public class PaymentMethodService {
 
     // ---- 내부 ------------------------------------------------------------
 
-    /** TX2. 성공하면 쓸 수 있게 되고, 명확한 실패는 흔적을 남긴 채 422다. */
-    private PaymentMethodResponse finishRegistration(Long id, IssuedBillingKey issued) {
+    /**
+     * TX2. 성공하면 쓸 수 있게 되고, 명확한 실패는 422다.
+     *
+     * <p>실패의 뒷정리가 <b>등록과 교체에서 다르다.</b> 등록은 한 번도 쓸 수 없었던 행이라
+     * {@code REVOKED}로 남기는 것이 감사 흔적이지만, 교체는 <b>이미 쓰고 있던 결제수단</b>이라
+     * 같은 짓을 하면 멀쩡하던 카드를 되돌릴 수 없는 상태로 날린다({@code REVOKED}에서 나가는
+     * 전이가 없다 — ERD §5.7). 교체 실패는 아무것도 바꾸지 않고 422만 돌려준다.
+     *
+     * @param maskedHint 카드번호에서 만든 임시 마스킹 값. 제공자가 자기 값을 주지 않을 때만 쓴다
+     * @param replacement 기존 결제수단의 카드 교체면 {@code true}, 새 등록이면 {@code false}
+     */
+    private PaymentMethodResponse finishRegistration(
+            Long id, IssuedBillingKey issued, String maskedHint, boolean replacement) {
+
         if (issued.outcome() == ProviderOutcome.UNKNOWN) {
             // 원 호출을 재전송하지 않는다. 같은 멱등키로 재시도하는 것이 복구 수단이다.
             throw PaymentMethodErrors.providerResultUnknown();
         }
         if (issued.outcome() == ProviderOutcome.FAILED) {
+            if (replacement) {
+                // 쓰던 카드는 그대로 둔다. 교체만 일어나지 않은 것이다.
+                log.info("카드 교체가 거절됐다. 기존 결제수단을 그대로 둔다. paymentMethod={}", id);
+                throw PaymentMethodErrors.cardNotRegistrable();
+            }
             // 흔적을 먼저 커밋하고 던진다. 같은 트랜잭션에서 던지면 REVOKED가 롤백돼
             // 감사 흔적이 사라지고, 쓸 수 없는 ACTIVE 행만 남는다(ERD §3.5).
             transactionTemplate.executeWithoutResult(status ->
@@ -243,7 +264,7 @@ public class PaymentMethodService {
         return transactionTemplate.execute(status -> {
             PaymentMethod method = load(id);
             String maskedNumber = issued.maskedNumber() == null
-                    ? method.getMaskedNumber()
+                    ? maskedHint
                     : issued.maskedNumber();
             // 발급사는 제공자만 안다. 주지 않았으면 UNKNOWN으로 남는다 — 화면은 그 값을
             // 코드 원문으로 그리며, 사용자가 신고한 값으로 메우지 않는다.

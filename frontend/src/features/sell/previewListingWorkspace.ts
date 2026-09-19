@@ -52,6 +52,18 @@ export const previewListingWorkspace: ListingWorkspace = {
     items: clone(items.filter((item) => (!filters.status || item.status === filters.status) && (filters.deleted === undefined || !!item.deletedAt === filters.deleted))
       .map((item) => ({ ...item, performanceTitle: performance.title, reservedBuyerId: null, reservedUntil: null }))), nextCursor: null, pricedAt: new Date().toISOString(),
   }),
+  soldOrders: async () => ({
+    items: [{
+      id: 9107, status: 'CONFIRMED', version: 0, buyerId: 5000, unitPrice: 100000, quantity: 2,
+      shippingFee: 0, totalAmount: 200000, deliveryMethod: 'PIN', settlementState: 'REQUESTED',
+      disputeStatus: null, autoConfirmAt: future, allowedActions: [], createdAt: new Date().toISOString(),
+      listing: {
+        id: 7103, performanceId: 101, performanceTitle: performance.title, posterUrl: null,
+        venueName: performance.venueName, sessionId: 4410, sessionStartsAt: future,
+        seatType: 'RESERVED', seatGrade: 'VIP',
+      },
+    }], nextCursor: null, hasNext: false,
+  }),
   create: async (_token, data) => {
     const item = { ...base, ...data, listingId: nextId++, sellerId: 1, version: 0, deletedAt: null, createdAt: new Date().toISOString() } as DemoListing
     item.faceValue = performance.seatGradePrices[item.seatGrade]

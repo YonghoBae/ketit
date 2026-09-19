@@ -17,6 +17,8 @@
   - [GET /api/chat-rooms/{roomId}/messages](#get-apichat-roomsroomidmessages)
   - [POST /api/chat-rooms/{roomId}/messages](#post-apichat-roomsroomidmessages)
   - [POST /api/chat-rooms/{roomId}/read](#post-apichat-roomsroomidread)
+  - [DELETE /api/chat-rooms/{roomId}](#delete-apichat-roomsroomid)
+  - [GET /api/chat-images/{imageId}](#get-apichat-imagesimageid)
 - [4. 가격제안 API](#4-가격제안-api)
   - [POST /api/price-offers](#post-apiprice-offers)
   - [GET /api/price-offers](#get-apiprice-offers)
@@ -28,12 +30,13 @@
 
 ## 1. 범위와 경계
 
-### 1.1 이 문서가 정의하는 것 — 엔드포인트 11개
+### 1.1 이 문서가 정의하는 것 — 엔드포인트 12개
 
 ```
 GET    /api/chat-rooms                          GET    /api/chat-rooms/{roomId}
 GET    /api/chat-rooms/{roomId}/messages        POST   /api/chat-rooms/{roomId}/messages
 POST   /api/chat-rooms/{roomId}/read            DELETE /api/chat-rooms/{roomId}
+GET    /api/chat-images/{imageId}
 POST   /api/price-offers                        GET    /api/price-offers
 POST   /api/price-offers/{priceOfferId}/accept  POST   /api/price-offers/{priceOfferId}/reject
 POST   /api/price-offers/{priceOfferId}/withdraw
@@ -97,7 +100,7 @@ OFFER-CHAT-007과 OFFER-OFFER-008에 따라 아래 기능은 만들지 않는다
 - `type = TEXT` 전송은 `Content-Type: application/json`이다. 텍스트 전송에 파일 파트가 없으므로 multipart를 강요하지 않는다.
 - 검증은 **저장 전에** 전부 수행한다. 장수 > 5, 장당 크기 > 5,242,880 바이트, 실제 MIME이 `image/jpeg`·`image/png`가 아닌 경우 중 하나라도 걸리면 422로 거부하고 `chat_message`·`chat_message_image`를 만들지 않으며 디스크에도 아무것도 남기지 않는다. MIME 판정은 확장자가 아니라 **바이트 스니핑 결과**로 한다.
 - 저장 경로는 `{app.chat.image-dir}/{roomId}/{messageId}-{순번}.{확장자}`이며 이 값이 `chat_message_image.file_path`다. `original_name`·`mime_type`·`size`도 같은 행에 기록한다. 썸네일·리사이즈는 만들지 않는다.
-- `file_path`는 응답에 그대로 내보내지 않는다. 클라이언트는 `GET /api/chat-rooms/{roomId}/messages`가 돌려주는 `imageUrl`(`/api/chat-images/{imageId}` 형태의 정적 서빙 경로)만 쓴다. 이 경로는 인증된 방 참여자에게만 파일을 내려주는 서빙 전용 경로이며 이 문서가 세는 10개 엔드포인트에는 포함하지 않는다.
+- `file_path`는 응답에 그대로 내보내지 않는다. 클라이언트는 `GET /api/chat-rooms/{roomId}/messages`가 돌려주는 `imageUrl`(`/api/chat-images/{imageId}`)만 쓴다. **그 경로도 이 문서가 정의하는 엔드포인트다**(§3 마지막). 정적 파일 서빙이라 처음에는 세지 않았으나, 인증과 참여자 검사를 거치는 애플리케이션 경로이므로 명세에 둔다 — 빼 두면 구현·명세 대조(`backend/tools/api-diff.py`)에서 "명세 없음"으로 잡힌다.
 
 ### 1.7 추가 결정
 
@@ -134,6 +137,7 @@ OFFER-CHAT-007과 OFFER-OFFER-008에 따라 아래 기능은 만들지 않는다
     {
       "roomId": 7781,
       "listingId": 5133,
+      "performanceTitle": "IU HEREH WORLD TOUR",
       "listingTitleSummary": "IU HEREH WORLD TOUR 2매 · 지정석 A석",
       "counterpartNickname": "티켓요정",
       "counterpartReviewScore": 4.60,
@@ -158,6 +162,7 @@ OFFER-CHAT-007과 OFFER-OFFER-008에 따라 아래 기능은 만들지 않는다
 - `orderId`는 항상 non-null이다 — 방은 주문 생성 시에만 만들어지기 때문이다(OFFER-CHAT-001).
 - `canHide`는 이 방을 `DELETE /api/chat-rooms/{roomId}`로 감출 수 있는지다(OFFER-CHAT-011). 서버가 그 요청에서 쓰는 판정을 그대로 실어 보내므로, 클라이언트가 주문을 따로 조회하지 않고도 삭제 동작을 띄울지 정할 수 있고 409 `ORDER_IN_PROGRESS`를 맞기 전에 막을 수 있다. 두 값이 갈리지 않도록 서버는 한 곳에서만 판정한다.
 - `canHide`는 역할과 무관하다 — 주문 상태만 보므로 같은 방이면 구매자와 판매자에게 같은 값이다. 이미 감춘 방은 목록에 나오지 않으므로 이 필드는 아직 보이는 방에 대해서만 뜻이 있다.
+- `performanceTitle`은 그 방이 딸린 매물의 공연 제목 그대로다. `listingTitleSummary`가 공연 제목·매수·좌석을 한 문장으로 합친 표시용 문자열인 것과 달리 제목만 담는다 — 목록 한 줄에 상대 닉네임과 나란히 놓을 때 쓴다. **두 필드의 합성 규칙은 서버만 안다.** 클라이언트가 `listingTitleSummary`를 구분자로 잘라 제목을 얻으려 하면 제목 자체에 들어간 구분자에서 깨지므로, 제목이 필요하면 이 필드를 쓴다(2026-09-19 신설).
 - `lastMessage.type = 'IMAGE'`이면 `preview`는 `"사진 3장"` 형태의 서버 생성 문자열이다.
 
 상태 선행조건: 없음.
@@ -463,6 +468,45 @@ Content-Type: image/png
 | `ORDER_IN_PROGRESS` | 409 | 주문이 아직 종결되지 않음 |
 
 - **요구사항**: OFFER-CHAT-011
+
+---
+
+### GET /api/chat-images/{imageId}
+
+이미지 메시지의 원본 바이트를 내려준다. 메시지 목록의 `imageUrl`이 가리키는 경로이며 클라이언트가 직접 조립하지 않는다.
+
+- **액터**: `USER`(그 이미지가 속한 방의 구매자 또는 판매자)
+- **소유 조건**: `imageId` → `chat_message_image.message_id` → `chat_message.room_id`로 거슬러 올라가 그 방의 참여자인지 본다. 불일치는 403 `ROOM_ACCESS_FORBIDDEN`이다.
+- **`version`·`Idempotency-Key`**: 요구하지 않는다. 읽기다.
+
+요청 본문 없음. 쿼리 파라미터를 받지 않는다 — 붙이면 400 `MALFORMED_REQUEST`다.
+
+응답 `200 OK`. **본문은 JSON이 아니라 이미지 바이트다** — 공통 규약(§1.3)의 봉투 형태가 적용되지 않는 이 문서의 유일한 응답이다.
+
+| 헤더 | 값 | 이유 |
+|---|---|---|
+| `Content-Type` | `chat_message_image.mime_type` (`image/jpeg` 또는 `image/png`) | 저장 시 바이트 스니핑으로 판정한 값 그대로다(§1.6) |
+| `Content-Length` | `chat_message_image.size` | |
+| `Content-Disposition` | `inline` | 채팅 말풍선 안에서 바로 보여 준다. 내려받기를 강요하지 않는다 |
+| `Cache-Control` | `no-store` | 참여자 전용 자원이라 공유 캐시·디스크에 남기지 않는다 |
+| `X-Content-Type-Options` | `nosniff` | 업로더가 만든 파일이므로 브라우저가 타입을 다시 추측하게 두지 않는다 |
+
+- **방을 감춘 뒤에도 200이다.** `DELETE /api/chat-rooms/{roomId}`는 목록에서만 뺀다.
+- 썸네일·리사이즈 파라미터는 없다. 원본 한 장뿐이다(§1.6).
+- 파일이 DB 행은 있는데 디스크에 없으면 500이다. 404로 바꾸지 않는다 — 없는 리소스가 아니라 서버 상태가 깨진 것이다.
+
+부수 효과: 없다. 읽기 전용이며 알림·WebSocket 발행도 없다.
+
+오류
+
+| 코드 | HTTP | 발생 조건 |
+|---|---|---|
+| `MALFORMED_REQUEST` | 400 | 허용하지 않는 쿼리 파라미터가 붙음 |
+| `UNAUTHENTICATED` | 401 | 토큰 없음·만료 |
+| `ROOM_ACCESS_FORBIDDEN` | 403 | 그 이미지가 속한 방의 참여자가 아님 |
+| `NOT_FOUND` | 404 | `imageId` 없음, 또는 그 이미지가 가리키는 메시지가 없음 |
+
+- **요구사항**: OFFER-CHAT-006 (원본 저장 위치와 메타데이터), OFFER-CHAT-001 (참여자는 그 주문의 구매자와 매물의 판매자뿐)
 
 ---
 
@@ -843,11 +887,12 @@ Content-Type: image/png
 | 4 | `POST /api/chat-rooms/{roomId}/messages` | USER | OFFER-CHAT-004, OFFER-CHAT-005, OFFER-CHAT-006, OFFER-CHAT-007, OFFER-CHAT-008, OFFER-CHAT-009 |
 | 5 | `POST /api/chat-rooms/{roomId}/read` | USER | OFFER-CHAT-008 |
 | 6 | `DELETE /api/chat-rooms/{roomId}` | USER | OFFER-CHAT-011 |
-| 7 | `POST /api/price-offers` | USER(구매자) | OFFER-OFFER-001, OFFER-OFFER-002, OFFER-OFFER-003, OFFER-OFFER-004, OFFER-OFFER-005, OFFER-OFFER-006, OFFER-OFFER-007 |
-| 8 | `GET /api/price-offers` | USER | OFFER-OFFER-009, OFFER-OFFER-011 |
-| 9 | `POST /api/price-offers/{priceOfferId}/accept` | USER(판매자) | OFFER-OFFER-001, OFFER-OFFER-008, OFFER-OFFER-009, OFFER-OFFER-011, OFFER-RESV-001, OFFER-RESV-002, OFFER-RESV-005, OFFER-RESV-006 |
-| 10 | `POST /api/price-offers/{priceOfferId}/reject` | USER(판매자) | OFFER-OFFER-006, OFFER-OFFER-008, OFFER-OFFER-009, OFFER-OFFER-011 |
-| 11 | `POST /api/price-offers/{priceOfferId}/withdraw` | USER(구매자) | OFFER-OFFER-006, OFFER-OFFER-007, OFFER-OFFER-010, OFFER-OFFER-011 |
+| 7 | `GET /api/chat-images/{imageId}` | USER | OFFER-CHAT-001, OFFER-CHAT-006 |
+| 8 | `POST /api/price-offers` | USER(구매자) | OFFER-OFFER-001, OFFER-OFFER-002, OFFER-OFFER-003, OFFER-OFFER-004, OFFER-OFFER-005, OFFER-OFFER-006, OFFER-OFFER-007 |
+| 9 | `GET /api/price-offers` | USER | OFFER-OFFER-009, OFFER-OFFER-011 |
+| 10 | `POST /api/price-offers/{priceOfferId}/accept` | USER(판매자) | OFFER-OFFER-001, OFFER-OFFER-008, OFFER-OFFER-009, OFFER-OFFER-011, OFFER-RESV-001, OFFER-RESV-002, OFFER-RESV-005, OFFER-RESV-006 |
+| 11 | `POST /api/price-offers/{priceOfferId}/reject` | USER(판매자) | OFFER-OFFER-006, OFFER-OFFER-008, OFFER-OFFER-009, OFFER-OFFER-011 |
+| 12 | `POST /api/price-offers/{priceOfferId}/withdraw` | USER(구매자) | OFFER-OFFER-006, OFFER-OFFER-007, OFFER-OFFER-010, OFFER-OFFER-011 |
 | — | `POST /api/price-offers/{priceOfferId}/purchase` | USER(예약 구매자) | **자동구매 API §4가 정본.** 이 문서는 정의하지 않고 OFFER-RESV-006의 결제 권한 소비 지점으로만 참조한다 |
 | — | `GET /api/listings/{listingId}`의 `offerAvailable`·`minOfferedPrice`·`remainingOfferCount` | 누구나 | **`listing-api.md`가 정본.** 이 문서는 OFFER-OFFER-003·005·006의 노출 지점으로만 참조한다 |
 

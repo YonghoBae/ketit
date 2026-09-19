@@ -24,10 +24,13 @@ export default function DisputePage() {
   const { token: authToken } = useAuth()
   const token = disputeToken(authToken)
   const { getOrder, disputeOrder } = useStore()
-  const previewOrder = USE_MOCK_API ? getOrder(orderId ?? '') : null
+  // 숫자 주문번호(채팅·주문 상세에서 오는 경로)는 API 계열 주문을 읽고,
+  // 슬러그 주문(프로토타입 화면에서 오는 경로)만 스토어에서 읽는다.
+  const numericOrder = /^[1-9][0-9]*$/.test(orderId ?? '')
+  const previewOrder = USE_MOCK_API && !numericOrder ? getOrder(orderId ?? '') : null
   const [apiOrder, setApiOrder] = useState<Order | null>(null)
   const [loadError, setLoadError] = useState<unknown>(null)
-  const [loading, setLoading] = useState(!USE_MOCK_API)
+  const [loading, setLoading] = useState(!USE_MOCK_API || /^[1-9][0-9]*$/.test(orderId ?? ''))
   const [reason, setReason] = useState<DisputeReason | ''>('')
   const [description, setDescription] = useState('')
   const [evidence, setEvidence] = useState<File[]>([])
@@ -36,24 +39,24 @@ export default function DisputePage() {
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
-    if (USE_MOCK_API || !token || !orderId) return
+    if ((USE_MOCK_API && !numericOrder) || !token || !orderId) return
     let active = true
     loadDisputeOrder(token, orderId)
       .then(order => { if (active) setApiOrder(order) })
       .catch(error => { if (active) setLoadError(error) })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [orderId, token])
+  }, [orderId, token, numericOrder])
 
   if (!orderId) return <Navigate to="/my/purchases" replace />
   if (!token) return <Navigate to="/login" replace />
   const requestToken = token
-  if (USE_MOCK_API && !previewOrder) return <Navigate to="/" replace />
+  if (USE_MOCK_API && !numericOrder && !previewOrder) return <Navigate to="/" replace />
   if (loading) return <LoadingState message="주문의 문제 신고 가능 상태를 확인하는 중이에요." />
   if (loadError) return <ErrorState error={loadError} title="주문을 확인하지 못했어요." />
 
   const version = apiOrder?.version ?? 0
-  const canOpen = USE_MOCK_API
+  const canOpen = USE_MOCK_API && !numericOrder
     ? previewOrder?.status === 'PAID' || previewOrder?.status === 'TICKET_SENT'
     : apiOrder?.allowedActions?.includes('OPEN_DISPUTE') === true
   if (!canOpen) return <ErrorState error={new ApiError(409, 'ORDER_NOT_MUTABLE', '현재 주문 상태에서는 문제 신고를 접수할 수 없습니다.')} title="문제 신고를 접수할 수 없어요." action={<Button variant="secondary" onClick={() => navigate(`/trade/${orderId}`)}>주문으로 돌아가기</Button>} />
@@ -69,7 +72,7 @@ export default function DisputePage() {
     setBusy(true)
     try {
       const result = await createDispute(requestToken, orderId, { version, reason, description: trimmed }, evidence)
-      if (USE_MOCK_API) disputeOrder(orderId)
+      if (USE_MOCK_API && !numericOrder) disputeOrder(orderId)
       navigate(`/disputes/${result.id}`, { replace: true })
     } catch (cause) { setSubmitError(cause) }
     finally { setBusy(false) }

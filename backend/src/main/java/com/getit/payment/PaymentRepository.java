@@ -85,4 +85,28 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
             order by p.createdAt asc, p.id asc
             """)
     List<Payment> findStalledHumanBefore(@Param("threshold") Instant threshold, Limit limit);
+
+    /**
+     * 승인을 <b>발행해 놓고</b> 결과를 적지 못한 결제.
+     *
+     * <p>위 두 스캔과 멱등키 조건이 반대다. 키가 커밋된 뒤에만 외부 호출이 나가므로,
+     * 키가 있는데 아직 {@code REQUESTED}라는 것은 <b>승인을 보냈고 그 결과를 모른다</b>는
+     * 뜻이다 — {@code UNKNOWN}의 정의 그대로인데 상태만 그렇게 적히지 못한 것이다.
+     *
+     * <p>이 모양이 남는 경로는 둘이다. 확정 중에 프로세스가 죽거나, 확정 트랜잭션이
+     * 롤백되면서 {@code SUCCEEDED}와 승인 키가 함께 사라지거나. 어느 쪽이든 카드는
+     * 긁혔는데 우리 쪽에 흔적이 없고, 매물은 {@code PAYMENT_PENDING}에 갇힌다.
+     *
+     * <p>집어서 할 일은 {@code UNKNOWN}으로 적는 것뿐이다. 그 다음은 이미 있는 대사가
+     * 한다 — 같은 멱등키로 재전송하면 제공자가 원 응답을 재생해 준다({@code AP-PAY-006}).
+     * <b>여기서 새 키를 채번하는 경로는 없다.</b>
+     */
+    @Query("""
+            select p from Payment p
+            where p.status = com.getit.payment.PaymentStatus.REQUESTED
+              and p.providerIdempotencyKey is not null
+              and p.createdAt <= :threshold
+            order by p.createdAt asc, p.id asc
+            """)
+    List<Payment> findIssuedUnsettledBefore(@Param("threshold") Instant threshold, Limit limit);
 }

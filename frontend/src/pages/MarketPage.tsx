@@ -18,6 +18,7 @@ import { loadHomeDutch } from '../api/homeDutch'
 import { periodLabel } from '../features/market/period'
 import WishHeart from '../features/market/WishHeart'
 import { useWishedIds } from '../features/market/wish'
+import Button from '../features/common/Button'
 
 /**
  * 마켓 목록의 단위는 매물이 아니라 공연이다(PERF-BROWSE-001).
@@ -78,7 +79,7 @@ export default function MarketPage() {
         {USE_REAL_API && api.loading ? (
           <LoadingState message="공연을 불러오는 중이에요." />
         ) : USE_REAL_API && api.error ? (
-          <ErrorState error={api.error} title="공연을 불러오지 못했어요." />
+          <ErrorState error={api.error} title="공연을 불러오지 못했어요." action={<Button onClick={api.retry}>다시 시도</Button>} />
         ) : USE_REAL_API && api.items.length > 0 ? (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5">
             {api.items.map((item) => (

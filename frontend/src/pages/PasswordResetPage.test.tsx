@@ -32,6 +32,7 @@ function renderPage() {
         <Route path="/password-reset" element={<PasswordResetPage />} />
         <Route path="/login" element={<h1>로그인 도착</h1>} />
         <Route path="/signup" element={<h1>가입 도착</h1>} />
+        <Route path="/" element={<h1>마켓 도착</h1>} />
       </Routes>
     </MemoryRouter>,
   )
@@ -165,5 +166,30 @@ describe('PasswordResetPage', () => {
     expect(await screen.findByText('휴대전화 인증이 만료되었습니다. 새 코드를 요청해주세요.')).toBeInTheDocument()
     expect(screen.queryByLabelText('새 비밀번호')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '인증 코드 받기' })).toBeInTheDocument()
+  })
+
+  it('goes back to the previous screen', async () => {
+    const user = userEvent.setup()
+    // 직전 화면을 홈이 아닌 것으로 둔다 — 홈이면 폴백이 잘못 타도 같은 화면이라 통과한다.
+    render(
+      <MemoryRouter initialEntries={['/login', '/password-reset']} initialIndex={1}>
+        <Routes>
+          <Route path="/password-reset" element={<PasswordResetPage />} />
+          <Route path="/login" element={<h1>로그인 도착</h1>} />
+          <Route path="/" element={<h1>마켓 도착</h1>} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    await user.click(screen.getByRole('button', { name: '뒤로' }))
+    expect(await screen.findByRole('heading', { name: '로그인 도착' })).toBeInTheDocument()
+  })
+
+  it('goes home when it is the first entry in history', async () => {
+    const user = userEvent.setup()
+    renderPage()
+
+    await user.click(screen.getByRole('button', { name: '뒤로' }))
+    expect(await screen.findByRole('heading', { name: '마켓 도착' })).toBeInTheDocument()
   })
 })

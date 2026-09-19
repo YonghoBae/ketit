@@ -1,9 +1,15 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, useNavigate } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import App from '../App'
 import { StoreProvider } from '../data/store'
+
+/** 화면에 뒤로 버튼이 없는 탭 루트에서 히스토리를 한 칸 되감는다. */
+function HistoryBack() {
+  const navigate = useNavigate()
+  return <button type="button" onClick={() => navigate(-1)}>히스토리 뒤로</button>
+}
 
 function renderAt(path: string) {
   return render(
@@ -178,6 +184,29 @@ describe('AgentCreatePage', () => {
     await user.click(screen.getByRole('button', { name: '구매 조건 검토하기' }))
     await user.click(screen.getByRole('button', { name: '이 조건으로 자동구매 등록하기' }))
     expect(screen.getByText('진행 중인 자동구매 (3건)')).toBeInTheDocument()
+  })
+
+  it('does not walk back into the finished form', async () => {
+    const user = userEvent.setup()
+    // `/my`에서 등록 화면으로 들어온 히스토리. 등록을 마치면 그 폼 항목이 `/agents`로
+    // 대체돼야 하고, 한 칸 뒤로는 `/my`가 나와야 한다. push였다면 폼이 다시 나온다.
+    // `/agents`는 탭 루트라 화면에 뒤로 버튼이 없어 히스토리를 직접 되감는다.
+    render(
+      <StoreProvider>
+        <MemoryRouter initialEntries={['/my', '/agents/new']} initialIndex={1}>
+          <HistoryBack />
+          <App />
+        </MemoryRouter>
+      </StoreProvider>,
+    )
+    await fillValidForm(user)
+    await user.click(screen.getByRole('button', { name: '구매 조건 검토하기' }))
+    await user.click(screen.getByRole('button', { name: '이 조건으로 자동구매 등록하기' }))
+    expect(screen.getByText('진행 중인 자동구매 (3건)')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '히스토리 뒤로' }))
+    expect(screen.queryByLabelText('공연명')).not.toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'MY' })).toBeInTheDocument()
   })
 
   it('summarises the conditions and adds the agent on the final confirm', async () => {

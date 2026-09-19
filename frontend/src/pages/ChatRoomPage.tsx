@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router'
 import { useAuth } from '../auth/AuthProvider'
 import { useBackBarTitle } from '../AppShell/backBarTitle'
 import { LoadingState } from '../features/common/AsyncState'
+import PosterImage from '../features/common/PosterImage'
 import Button from '../features/common/Button'
 import { ChatError } from '../features/chat/ChatFeedback'
 import MessageList from '../features/chat/MessageList'
@@ -71,16 +72,28 @@ function Room({ roomId, token }: { roomId: number; token: string | null }) {
     {chat.loading && <LoadingState />}
     {!!chat.error && <ChatError error={chat.error} retry={chat.reload} />}
     {!chat.loading && !chat.error && chat.room && token && <>
-      <section className="grid grid-cols-[3.5rem_minmax(0,1fr)_auto] items-center gap-3 rounded-lg border border-line bg-surface p-3">
-        {performance?.posterUrl ? <img src={performance.posterUrl} alt="" className="aspect-[2/3] h-[4.5rem] w-14 rounded-sm object-cover" /> : <span aria-hidden="true" className="grid h-[4.5rem] w-14 place-items-center rounded-sm bg-green-soft text-lg font-extrabold text-brand-green">K</span>}
-        <div className="min-w-0"><h2 className="truncate font-extrabold text-ink">{performance?.title ?? '공연 티켓 거래'}</h2><p className="mt-1 truncate text-xs text-ink-secondary">{listing ? `${new Date(listing.sessionStartsAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} · ${listing.seatGrade}${listing.zone ? ` ${listing.zone}` : ''}${listing.rowNo ? ` ${listing.rowNo}열` : ''} · ${listing.quantity}매` : `${chat.room.quantity}매 · 안전결제 완료`}</p><div className="mt-1 flex items-center gap-2 text-xs font-bold"><Link to={`/users/${chat.room.myRole === 'BUYER' ? chat.room.sellerId : chat.room.buyerId}`} className="inline-flex min-h-7 items-center text-brand-green">{chat.room.counterpartNickname} 프로필 ›</Link>{chat.room.myRole === 'BUYER' && <><span className="text-line">·</span><Link to={`/trade/${chat.room.orderId}/dispute`} className="inline-flex min-h-7 items-center text-ink-secondary">거래 문제 신고</Link></>}</div></div>
-        <Link aria-label="주문 상세" to={`/trade/${chat.room.orderId}`} className="text-right"><strong className="block text-base text-ink">{total.toLocaleString('ko-KR')}원</strong><span className="mt-1 inline-flex rounded-pill bg-green-soft px-2 py-1 text-xs font-bold text-brand-green">상세 ›</span></Link>
+      {/* 원본 `.chat-product-bar` (getit.html 4220): 40px 썸네일 + 한 줄 요약 + 다크 CTA.
+          목록용 카드(포스터 2:3 + 큰 가격)를 여기 두면 헤더가 대화보다 무거워진다.
+          프로필·신고는 바 아래 미니 링크 줄로 내린다 — 둘 다 주문 상세에도 있다. */}
+      <section aria-label="거래 정보" className="-mx-4 -mt-4 grid gap-1.5 border-b border-line bg-surface px-4 py-2.5 md:mx-0 md:mt-0 md:rounded-lg md:border">
+        <div className="grid grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-2.5">
+          <PosterImage src={performance?.posterUrl} fallbackLabel="KETIT" className="size-10 rounded-sm border border-line-subtle bg-soft object-cover" />
+          <div className="min-w-0">
+            <strong className="block truncate text-[13px] font-extrabold text-ink">{performance?.title ?? '공연 티켓 거래'}</strong>
+            <p className="truncate text-[11px] text-ink-secondary">{listing ? `${new Date(listing.sessionStartsAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} · ${listing.seatGrade}${listing.zone ? ` ${listing.zone}` : ''}${listing.rowNo ? ` ${listing.rowNo}열` : ''} · ${chat.room.quantity}매 · ${total.toLocaleString('ko-KR')}원` : `${chat.room.quantity}매 · ${total.toLocaleString('ko-KR')}원 · 안전결제 완료`}</p>
+          </div>
+          <Link aria-label="주문 상세" to={`/trade/${chat.room.orderId}`} className="inline-flex min-h-9 items-center rounded-sm bg-ink px-3 text-[11px] font-extrabold text-surface shadow-sm">상세 ›</Link>
+        </div>
+        <div className="flex items-center gap-2 text-[11px] font-bold">
+          <Link to={`/users/${chat.room.myRole === 'BUYER' ? chat.room.sellerId : chat.room.buyerId}`} className="inline-flex min-h-6 items-center text-brand-green">{chat.room.counterpartNickname} 프로필 ›</Link>
+          {chat.room.myRole === 'BUYER' && <><span className="text-line">·</span><Link to={`/trade/${chat.room.orderId}/dispute`} className="inline-flex min-h-6 items-center text-ink-secondary">거래 문제 신고</Link></>}
+        </div>
       </section>
       {chat.connection === 'failed' && <div className="flex items-center justify-between rounded-md bg-orange-soft px-3 py-2 text-xs"><span>연결이 불안정해요.</span><Button variant="secondary" onClick={chat.reconnect}>다시 시도</Button></div>}
       {!!chat.recoveryError && <ChatError error={chat.recoveryError} retry={() => void chat.recover()} />}
       {chat.olderBusy && <p role="status" className="py-2 text-center text-xs text-ink-secondary">이전 대화를 불러오는 중...</p>}
       {!!chat.pageError && <ChatError error={chat.pageError} retry={() => void chat.older()} />}
-      <section className="-mx-4 min-h-[calc(100dvh-12rem)] bg-[#e8f5ec] px-4 pt-3 pb-[calc(7rem+env(safe-area-inset-bottom))] md:mx-0 md:min-h-[55dvh] md:rounded-lg md:pb-3" aria-label="대화 내용"><MessageList messages={chat.messages} myId={chat.room.myRole === 'BUYER' ? chat.room.buyerId : chat.room.sellerId} token={token} /><div ref={latest} className="min-h-px" aria-label="최신 메시지 위치" /></section>
+      <section className="-mx-4 min-h-[calc(100dvh-12rem)] px-4 pt-3 pb-[calc(11rem+env(safe-area-inset-bottom))] md:mx-0 md:min-h-[55dvh] md:rounded-lg md:pb-3" aria-label="대화 내용"><MessageList messages={chat.messages} myId={chat.room.myRole === 'BUYER' ? chat.room.buyerId : chat.room.sellerId} token={token} /><div ref={latest} className="min-h-px" aria-label="최신 메시지 위치" /></section>
       {!!chat.readError && <p className="text-center text-xs text-ink-secondary">읽음 상태를 동기화하지 못했어요. <button type="button" className="font-bold underline" onClick={() => void chat.read(latestId, true)}>재시도</button></p>}
       <OrderChatComposer token={token} roomId={roomId} onSent={chat.sent} onAccessError={chat.failAccess} />
     </>}

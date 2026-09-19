@@ -92,7 +92,8 @@ export default function ReverseSetupPage() {
         `목표 가격 ${won(targetPrice)} 이하 대기 중`,
       ],
     })
-    navigate(`/reverse/${reservation.id}`)
+    // 등록을 마친 폼은 히스토리에서 뺀다. 뒤로 눌러 되돌아가면 같은 예약을 또 만든다.
+    navigate(`/reverse/${reservation.id}`, { replace: true })
   }
 
   return (

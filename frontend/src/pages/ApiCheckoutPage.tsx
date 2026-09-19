@@ -115,10 +115,6 @@ export default function ApiCheckoutPage() {
     return () => { active = false }
   }, [callbackPaymentKey, cardAmount, clientKey, source, user])
 
-  if (listingId === null || detail.notFound) return <Navigate to="/" replace />
-  if (detail.loading) return <LoadingState message="결제 정보를 불러오는 중이에요." />
-  if (!listing || !detail.data) return <ErrorState error={detail.error} title="결제 정보를 불러오지 못했어요." />
-
   const confirmPurchase = async (attempt: CheckoutAttempt, paymentKey?: string, paymentMethodId?: number) => {
     if (!token || submitting) return
     setSubmitting(true); setError(null)
@@ -126,7 +122,7 @@ export default function ApiCheckoutPage() {
       const body = { ...(attempt.amount > 0 ? { ...(paymentMethodId ? { paymentMethodId } : { paymentKey: paymentKey! }), amount: attempt.amount } : {}), deliveryMethod: attempt.deliveryMethod, pointsUsed: attempt.pointsUsed }
       const result = attempt.offerId
         ? await tradeApi.purchaseOffer(token, attempt.offerId, body, attempt.orderId)
-        : await tradeApi.purchaseListing(token, listing.listingId, { ...body, expectedUnitPrice: attempt.unitPrice }, attempt.orderId)
+        : await tradeApi.purchaseListing(token, attempt.listingId, { ...body, expectedUnitPrice: attempt.unitPrice }, attempt.orderId)
       if (result.orderId && result.orderStatus === 'PAID') {
         writeAttempt(null); setCompletedOrderId(result.orderId)
         await refreshUser().catch(() => undefined)
@@ -166,7 +162,8 @@ export default function ApiCheckoutPage() {
   }
 
   const startPayment = async () => {
-    if (submitting || !selectedDelivery) return
+    // 이 버튼은 상세가 있는 화면에서만 그려진다. 콜백 전용 경로에는 없다.
+    if (submitting || !selectedDelivery || !listing) return
     const performanceTitle = detail.data?.performance.title ?? '티켓'
     const attempt = reuseAttempt({ listingId: listing.listingId, offerId, deliveryMethod: selectedDelivery, pointsUsed: safePoints, amount: cardAmount, unitPrice, source: cardAmount > 0 && typeof source === 'number' ? source : WIDGET })
     if (cardAmount === 0) { await confirmPurchase(attempt); return }
@@ -182,7 +179,25 @@ export default function ApiCheckoutPage() {
     } catch (cause) { setError(cause instanceof Error ? cause : new Error('결제창을 열지 못했습니다.')); setSubmitting(false) }
   }
 
+  if (listingId === null) return <Navigate to="/" replace />
   if (completedOrderId) return <div className="rounded-md bg-surface p-8 text-center"><p className="text-xl font-bold">안전결제가 완료됐어요.</p><p className="mt-2 text-sm text-ink-secondary">서버에서 확인된 주문번호 {completedOrderId}</p><p className="mt-2 text-sm text-ink-secondary">주문 채팅에서 판매자와 티켓 전달 방법을 확인할 수 있어요.</p><div className="mt-5 grid gap-2 sm:grid-cols-2"><Link to={`/trade/${completedOrderId}`} className="inline-flex min-h-12 items-center justify-center rounded-md bg-ink px-6 font-bold text-surface">주문·채팅 확인</Link><Link to="/my/purchases" className="inline-flex min-h-12 items-center justify-center rounded-md border border-line px-6 font-bold text-ink">구매 내역 보기</Link></div></div>
+
+  // 위젯에서 돌아온 순간엔 카드가 이미 긁혔다. 매물 상세를 못 읽는다고 승인 확인까지 막으면
+  // 청구만 남고 주문이 안 생긴다 — 회차 경과·판매자 숨김으로 그 매물이 404가 되는 것은 정상 경로다.
+  // 결제에 필요한 값은 전부 시도 기록에 있으므로 상세 없이도 확정할 수 있다.
+  if (validCallback && callbackAttempt && (detail.loading || !listing || !detail.data)) {
+    return <div className="flex w-full flex-col gap-5">
+      <div><p className="text-xs font-bold text-brand-green">KETIT SAFE PAY</p><h1 className="sr-only">결제 승인 확인</h1></div>
+      <p role="note" className="rounded-md bg-orange-soft p-4 text-sm font-semibold">매물 정보를 불러오지 못했지만 결제는 이미 진행됐어요. 아래에서 승인 결과를 확인해 주세요.</p>
+      {paymentStatus && <section role="status" className="rounded-md border border-green-line bg-green-soft p-4"><h2 className="font-bold">결제 결과 확인 중</h2><p className="mt-1 text-sm">{paymentStatus.nextAction}</p><p className="mt-2 text-xs text-ink-secondary">결제 번호 {paymentStatus.id} · 중복 결제를 시도하지 마세요.</p></section>}
+      {error && <ErrorState error={error instanceof ApiError ? new Error(error.userMessage) : error} title="결제를 처리하지 못했어요." />}
+      <button type="button" disabled={submitting} onClick={() => confirmPurchase(callbackAttempt, callbackPaymentKey!)} className="min-h-[52px] rounded-md bg-ink text-base font-bold text-surface disabled:opacity-45">{submitting ? '서버에서 승인 확인 중...' : '결제 결과 확인하기'}</button>
+    </div>
+  }
+
+  if (detail.notFound) return <Navigate to="/" replace />
+  if (detail.loading) return <LoadingState message="결제 정보를 불러오는 중이에요." />
+  if (!listing || !detail.data) return <ErrorState error={detail.error} title="결제 정보를 불러오지 못했어요." />
 
   return <div className="flex w-full flex-col gap-5"><div><p className="text-xs font-bold text-brand-green">KETIT SAFE PAY</p><h1 className="sr-only">{offerId ? '제안가 안전결제' : '안전결제'}</h1></div>
     <section className={`${cardClass} flex gap-4`}>{detail.data.performance.posterUrl && <img src={detail.data.performance.posterUrl} alt="" className="aspect-[2/3] w-20 rounded-sm object-cover" />}<div><h2 className="font-bold">{detail.data.performance.title}</h2><p className="text-sm text-ink-secondary">{listing.seatGrade} · 전량 {listing.quantity}매</p>{offerId && <p className="mt-1 text-xs font-bold text-green-deep">수락된 제안 #{offerId}</p>}</div></section>
