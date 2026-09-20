@@ -17,6 +17,7 @@ export type UserProfile = {
   sellerCancelledOrderCount: number
   reactivationPendingListingCount: number
   version: number
+  profileImageUrl: string | null
 }
 
 export type PerformanceSummary = {

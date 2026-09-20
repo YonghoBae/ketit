@@ -60,7 +60,7 @@ public class ChatService {
             LastMessage last = row.messageId() == null ? null : new LastMessage(row.messageId(), row.type(),
                     "IMAGE".equals(row.type()) ? "사진 " + row.imageCount() + "장" : row.text(),
                     Kst.at(row.messageTime()));
-            return new RoomItem(c.roomId(), c.listingId(), c.title(), title, c.nickname(userId),
+            return new RoomItem(c.roomId(), c.listingId(), c.title(), title, c.nickname(userId), c.imageUrl(userId),
                     c.isBuyer(userId) ? c.sellerScore() : c.buyerScore(), c.role(userId), c.orderId(),
                     row.unreadCount(), canHide(c), last);
         }).toList();
@@ -71,8 +71,8 @@ public class ChatService {
         var c = queries.require(roomId);
         c.requireMember(userId);
         return new RoomDetail(roomId, c.listingId(), c.listingType(), c.listingStatus(), c.unitPrice(),
-                c.faceValue(), c.quantity(), c.buyerId(), c.sellerId(), c.nickname(userId), c.role(userId),
-                c.orderId(), unread(roomId, c.read(userId)), c.read(userId), Kst.at(c.createdAt()));
+                c.faceValue(), c.quantity(), c.buyerId(), c.sellerId(), c.nickname(userId), c.imageUrl(userId),
+                c.role(userId), c.orderId(), unread(roomId, c.read(userId)), c.read(userId), Kst.at(c.createdAt()));
     }
 
     public CursorPage<Message> messages(long roomId, long userId, String rawAfter, String cursor, String rawLimit) {

@@ -2,8 +2,8 @@ import { apiRequest, apiBlobRequest, toQuery, type Page } from './client'
 
 export type ChatImage = { imageId: number; imageUrl: string; originalName: string; mimeType: string; size: number }
 export type ChatMessage = { messageId: number; roomId: number; senderId: number; type: 'TEXT' | 'IMAGE'; text: string | null; images: ChatImage[]; createdAt: string }
-export type ChatRoom = { roomId: number; listingId: number; listingType: string; listingStatus: string; unitPrice: number; faceValue: number; quantity: number; buyerId: number; sellerId: number; counterpartNickname: string; myRole: 'BUYER' | 'SELLER'; orderId: number; unreadCount: number; myLastReadMessageId: number | null; createdAt: string }
-export type ChatRoomItem = Pick<ChatRoom, 'roomId' | 'listingId' | 'orderId' | 'myRole' | 'counterpartNickname' | 'unreadCount'> & { performanceTitle: string; listingTitleSummary: string; counterpartReviewScore: number | null; canHide: boolean; lastMessage: { messageId: number; type: 'TEXT' | 'IMAGE'; preview: string; createdAt: string } | null }
+export type ChatRoom = { roomId: number; listingId: number; listingType: string; listingStatus: string; unitPrice: number; faceValue: number; quantity: number; buyerId: number; sellerId: number; counterpartNickname: string; counterpartImageUrl: string | null; myRole: 'BUYER' | 'SELLER'; orderId: number; unreadCount: number; myLastReadMessageId: number | null; createdAt: string }
+export type ChatRoomItem = Pick<ChatRoom, 'roomId' | 'listingId' | 'orderId' | 'myRole' | 'counterpartNickname' | 'counterpartImageUrl' | 'unreadCount'> & { performanceTitle: string; listingTitleSummary: string; counterpartReviewScore: number | null; canHide: boolean; lastMessage: { messageId: number; type: 'TEXT' | 'IMAGE'; preview: string; createdAt: string } | null }
 export type MessageQuery = { cursor?: string; afterMessageId?: number; limit?: number }
 export const chatApi = {
   rooms: (token: string, cursor?: string) => apiRequest<Page<ChatRoomItem>>(`/api/chat-rooms${toQuery({ cursor, limit: 20 })}`, { token }),

@@ -5,6 +5,7 @@ import { ApiError } from '../api/client'
 import { chatWorkspace } from '../features/chat/workspace'
 import { ChatError } from '../features/chat/ChatFeedback'
 import { useProfileResource } from '../features/profile/useProfileResource'
+import Avatar from '../features/profile/Avatar'
 import { LoadingState } from '../features/common/AsyncState'
 import Button from '../features/common/Button'
 import Modal from '../features/common/Modal'
@@ -19,13 +20,6 @@ const roomFilters: { value: RoomFilter; label: string }[] = [
   { value: 'buyer', label: '구매' },
   { value: 'unread', label: '안읽음' },
 ]
-
-/** 원본 `.chat-avatar`의 이니셜. 한글은 두 글자, 영문은 앞 두 글자를 대문자로 쓴다. */
-function initials(nickname: string) {
-  const name = nickname.trim()
-  if (!name) return '·'
-  return /[A-Za-z]/.test(name[0]) ? name.slice(0, 2).toUpperCase() : name.slice(0, 2)
-}
 
 function relativeTime(value: string) {
   const date = new Date(value)
@@ -90,7 +84,7 @@ function Rooms({ token }: { token: string | null }) {
     </div>}
     {!!filteredRooms.length && <ul className="-mx-4 divide-y divide-line-subtle border-y border-line bg-surface md:mx-0 md:overflow-hidden md:rounded-md md:border">{filteredRooms.map(room => {
       const card = <Link to={`/chat/${room.roomId}`} className="grid min-h-[4.75rem] grid-cols-[2.875rem_minmax(0,1fr)_auto] items-center gap-x-3 bg-surface px-4 py-3.5 transition-colors hover:bg-soft md:px-5">
-      <span aria-hidden="true" className="row-span-2 grid size-[2.875rem] place-items-center self-start rounded-full border border-line bg-gradient-to-br from-[#e2e6e3] to-[#f5f7f5] text-[13px] font-extrabold text-ink">{initials(room.counterpartNickname)}</span>
+      <span className="row-span-2 self-start"><Avatar nickname={room.counterpartNickname} imageUrl={room.counterpartImageUrl} size="sm" /></span>
       <span className="flex min-w-0 items-baseline gap-1.5"><strong className="shrink-0 text-[13px] font-extrabold text-ink">{room.counterpartNickname}</strong><span className="truncate text-[13px] text-ink-secondary">· {room.performanceTitle}</span></span>
       <span className="self-start pt-0.5 text-[11px] text-ink-secondary">{room.lastMessage ? relativeTime(room.lastMessage.createdAt) : ''}</span>
       <span className="col-start-2 mt-1 flex min-w-0 items-center gap-2"><span className="min-w-0 truncate text-xs text-ink-secondary">{room.lastMessage?.preview ?? '대화를 시작해 전달 방법을 확인하세요.'}</span></span>

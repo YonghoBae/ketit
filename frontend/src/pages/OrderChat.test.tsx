@@ -16,12 +16,12 @@ vi.mock('../features/chat/workspace', async importOriginal => {
   return { ...original, chatTransport: vi.fn((_token, _id, callbacks) => { socket.callbacks.push(callbacks); const stop = vi.fn(); socket.stops.push(stop); callbacks.state('connected'); return stop }) }
 })
 const m = (id: number, roomId = 7781): ChatMessage => ({ messageId: id, roomId, senderId: 733, type: 'TEXT', text: `대화 ${id}`, images: [], createdAt: `2026-09-01T01:00:${String(id % 60).padStart(2, '0')}Z` })
-const roomItem = (canHide: boolean): ChatRoomItem => ({ roomId: 7781, orderId: 9107, listingId: 7101, myRole: 'BUYER', counterpartNickname: '판매자', counterpartReviewScore: 4.6, performanceTitle: '공연 티켓 거래', listingTitleSummary: '공연 티켓 거래 · 주문 9107', unreadCount: 0, canHide, lastMessage: null })
+const roomItem = (canHide: boolean): ChatRoomItem => ({ roomId: 7781, orderId: 9107, listingId: 7101, myRole: 'BUYER', counterpartNickname: '판매자', counterpartImageUrl: null, counterpartReviewScore: 4.6, performanceTitle: '공연 티켓 거래', listingTitleSummary: '공연 티켓 거래 · 주문 9107', unreadCount: 0, canHide, lastMessage: null })
 let observer: IntersectionObserverCallback
 beforeEach(() => {
   socket.callbacks.length = 0; socket.stops.length = 0
   vi.stubGlobal('IntersectionObserver', class { constructor(callback: IntersectionObserverCallback) { observer = callback } observe() {} disconnect() {} })
-  vi.spyOn(chatWorkspace, 'room').mockImplementation(async (_token, id) => ({ roomId: id, orderId: id === 7781 ? 9107 : 9108, listingId: 7101, listingType: 'NORMAL', listingStatus: 'SOLD', unitPrice: 50000, faceValue: 100000, quantity: 1, buyerId: 4021, sellerId: 733, counterpartNickname: '거래 상대', myRole: id === 7781 ? 'BUYER' : 'SELLER', unreadCount: 0, myLastReadMessageId: null, createdAt: '2026-09-01' }))
+  vi.spyOn(chatWorkspace, 'room').mockImplementation(async (_token, id) => ({ roomId: id, orderId: id === 7781 ? 9107 : 9108, listingId: 7101, listingType: 'NORMAL', listingStatus: 'SOLD', unitPrice: 50000, faceValue: 100000, quantity: 1, buyerId: 4021, sellerId: 733, counterpartNickname: '거래 상대', counterpartImageUrl: null, myRole: id === 7781 ? 'BUYER' : 'SELLER', unreadCount: 0, myLastReadMessageId: null, createdAt: '2026-09-01' }))
   vi.spyOn(chatWorkspace, 'messages').mockImplementation(async (_token, id) => ({ items: [m(2, id)], nextCursor: null, hasNext: false }))
   vi.spyOn(chatWorkspace, 'markRead').mockImplementation(async (_token, id, lastReadMessageId) => ({ roomId: id, lastReadMessageId, unreadCount: 0 }))
   vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:preview')

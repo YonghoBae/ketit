@@ -10,6 +10,7 @@ import { cardClass } from '../../features/my/ui'
 import { useMyProfile } from '../../features/profile/useProfileResource'
 import { profileWorkspace } from '../../features/profile/workspace'
 import { ProfileError } from '../../features/profile/ProfileFeedback'
+import ProfileImageCard from '../../features/profile/ProfileImageCard'
 import PhoneVerificationPanel from '../../features/account/PhoneVerificationPanel'
 
 function ProfileForm({ initial, token, reload }: { initial: UserProfile; token: string; reload: () => void }) {
@@ -43,7 +44,8 @@ function ProfileForm({ initial, token, reload }: { initial: UserProfile; token: 
     } finally { pending.current = false; if (active.current) setBusy(false) }
   }
   if (error instanceof ApiError && (error.status === 401 || error.status === 403)) return <ProfileError error={error} retry={reload} />
-  return <><form onSubmit={event => void submit(event)} className={`${cardClass} grid gap-5`}>
+  return <><ProfileImageCard profile={profile} token={token} onChanged={next => setProfile(current => ({ ...current, ...next }))} />
+  <form onSubmit={event => void submit(event)} className={`${cardClass} grid gap-5`}>
     <TextField label="닉네임" value={nickname} onChange={event => { setNickname(event.target.value); setFieldError(''); setNotice('') }} hint="1~30자 · 다른 회원과 중복되지 않는 닉네임" error={fieldError} disabled={busy || locked} autoComplete="nickname" />
     <TextField label="이메일" value={profile.email} readOnly />
     <TextField label="휴대전화" value={profile.phoneNumber ?? '등록되지 않음'} readOnly hint={profile.phoneVerified ? '인증 완료' : '미인증'} />

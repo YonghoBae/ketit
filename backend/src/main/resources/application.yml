@@ -176,6 +176,9 @@ app:
   chat:
     # 단일 앱 서버 로컬 원본 저장소. 다중 인스턴스는 공유 디스크가 필요하다.
     image-dir: ${CHAT_IMAGE_DIR:./data/chat-images}
+  user:
+    # 단일 앱 서버 로컬 저장소. 다중 인스턴스는 공유 디스크가 필요하다(chat.image-dir과 같은 제약).
+    image-dir: ${USER_IMAGE_DIR:./data/user-images}
 
 logging:
   level:

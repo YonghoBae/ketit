@@ -66,8 +66,9 @@
 | ACC-PROF-001 | The user record carries nickname, review_score, seller_status, and sell_suspended_until, defaulting to seller_status ACTIVE, sell_suspended_until NULL, and review_score NULL. |
 | ACC-PROF-002 | Nickname is unique across accounts and only its owner may change it, with an integer version on the update. |
 | ACC-PROF-003 | review_score is derived only from the average of that user's review scores and no endpoint or administrator action writes it directly. |
-| ACC-PROF-004 | The public profile exposes only nickname, review_score, seller_status, and cumulative seller cancellations, while sell_suspended_until, email, and phone number are visible to the owner and ADMIN only. |
+| ACC-PROF-004 | The public profile exposes only nickname, review_score, seller_status, cumulative seller cancellations, and the profile image, while sell_suspended_until, email, and phone number are visible to the owner and ADMIN only. |
 | ACC-PROF-005 | Cumulative seller cancellations are aggregated from that seller's CANCELLED orders and are the only reputation consequence of AP-ORDER-005. |
+| ACC-PROF-006 | A member may register, replace, and delete one profile image. Only the owner changes it; the server stores a single 256x256 JPEG converted from the upload and discards the original. The stored image is addressed only by a per-account random key, never by member id. When absent the image field is null and the server generates no placeholder. |
 | ACC-REV-001 | Exactly one review per order may be written, by that order's buyer, about that order's seller. |
 | ACC-REV-002 | A review may be written only after the order reaches CONFIRMED, and never for CANCELLED, REFUNDED, REFUND_PENDING, DISPUTED, PAID, or TICKET_SENT orders. |
 | ACC-REV-003 | A review score is an integer from 1 to 5 and a free-text comment is optional. |
@@ -205,8 +206,8 @@
 - **ACC-PROF-003** `review_score`는 해당 회원이 받은 리뷰 점수의 평균에서만 파생되며, 이 값을 직접 쓰는 사용자 엔드포인트도 관리자 기능도 존재하지 않는다.
   - 원본 §7.7이 명시한 규칙이다. 허위 연석 위반은 `seller_violation`과 `seller_status`로 기록할 뿐 `review_score`를 차감하지 않는다.
   - 판정·제재·주문 취소를 이유로 `review_score`를 조정하는 경로를 만들면 리뷰 평균이라는 정의가 깨지므로 만들지 않는다.
-- **ACC-PROF-004** 타인에게 보이는 공개 프로필은 `nickname`, `review_score`, `seller_status`, 누적 판매자 취소 건수만 담고, `sell_suspended_until`·이메일·휴대전화번호는 본인과 `ADMIN`에게만 보인다.
-  - **프로필 읽기는 두 엔드포인트로 갈린다.** 본인 조회(본인 전용, 인증 필요)는 위 네 항목에 더해 `sell_suspended_until`·이메일·휴대전화번호까지 담고, 공개 조회(인증 불필요)는 위 네 항목만 담는다. `ADMIN`은 본인 조회와 같은 항목 집합을 임의 회원에 대해 받는다.
+- **ACC-PROF-004** 타인에게 보이는 공개 프로필은 `nickname`, `review_score`, `seller_status`, 누적 판매자 취소 건수, 프로필 사진만 담고, `sell_suspended_until`·이메일·휴대전화번호는 본인과 `ADMIN`에게만 보인다.
+  - **프로필 읽기는 두 엔드포인트로 갈린다.** 본인 조회(본인 전용, 인증 필요)는 위 다섯 항목에 더해 `sell_suspended_until`·이메일·휴대전화번호까지 담고, 공개 조회(인증 불필요)는 위 다섯 항목만 담는다. `ADMIN`은 본인 조회와 같은 항목 집합을 임의 회원에 대해 받는다.
   - 공개 조회는 `ACC-AUTH-004`가 말하는 보호 대상 엔드포인트가 아니다. 토큰 없이 호출해도 401이 아니고, 다른 회원의 프로필을 조회해도 403이 아니라 200이다. `ACC-AUTH-004`의 "본인 소유 리소스만" 제한은 본인 조회 엔드포인트와 결제수단·계좌·주문 같은 소유자 있는 리소스에만 걸린다.
   - 항목 가시성의 정본은 이 규칙 하나다. 엔드포인트를 둘로 나눈 것은 같은 응답에서 요청자 신원에 따라 필드를 빼는 것보다 응답 스키마가 고정되어 짧기 때문이며, 어느 항목이 어느 쪽에 속하는지는 위 목록이 전부다.
   - 계좌 정보, 결제수단, 주문 내역, 위반 기록은 어느 프로필 응답에도 넣지 않는다.
@@ -214,6 +215,9 @@
 - **ACC-PROF-005** 누적 판매자 취소 건수는 그 판매자의 `CANCELLED` 주문을 집계해 산출하며, `AP-ORDER-005`가 말하는 판매자 신뢰도 불이익은 이 노출 하나로만 나타난다.
   - 별도 컬럼을 두지 않고 주문 집계로 계산한다. 취소 이력이 이미 `order`에 남아 있으므로 중복 저장할 이유가 없다.
   - 이 규칙이 `AP-ORDER-005`의 "신뢰도 불이익"과 ACC-PROF-003의 "직접 차감 금지"를 모순 없이 성립시킨다.
+- **ACC-PROF-006** 회원은 프로필 사진 한 장을 등록·교체·삭제할 수 있다. 본인만 변경하며, 서버는 업로드를 정사각 256×256 JPEG 한 장으로 변환해 보관하고 원본은 버린다. 저장된 사진은 회원 번호로 주소를 만들지 않고 계정마다 임의 키를 통해서만 조회된다. 사진이 없으면 사진 필드는 `null`이며 대체 이미지를 서버가 만들지 않는다.
+  - 타인의 사진을 바꾸는 경로는 존재하지 않는다. 변경 엔드포인트가 `me` 하나뿐이므로 타인을 지목하는 호출은 404다(`ACC-PROF-002`와 같은 방식).
+  - 사진은 공개 프로필과 채팅 상대방 표시에만 보인다. 검색 결과·매물 카드·리뷰 목록에는 싣지 않는다.
 
 ## 7. 리뷰 요구사항
 
@@ -290,7 +294,7 @@
 | AC-ACC-AUTH-001 | 가입된 계정이 없는 상태와, 소유 확인을 마친 SIGNUP 목적 인증 건 1개 | 유일한 이메일·비밀번호·닉네임과 그 인증 건으로 회원가입하고, 이어서 같은 인증 건으로 한 번 더 회원가입을 시도 | 첫 요청은 user 1건 생성, seller_status ACTIVE, sell_suspended_until NULL, review_score NULL, 그리고 그 인증 건의 번호와 확인 시각이 user에 기록되고 인증 건은 소진됨. 두 번째 요청은 409이고 user 미생성. 같은 이메일이나 같은 닉네임 재요청은 409이고 user 미생성, 형식 위반은 422이고 user 미생성. 인증 건을 빼고 요청하면 422이고 user 미생성, 아직 확인되지 않은 건으로 요청하면 409이고 user 미생성, 그 건의 코드가 아닌 값으로 요청하면 403이고 user 미생성이며 인증 건은 소진되지 않음 |
 | AC-ACC-AUTH-002 | 회원가입을 마친 계정 | 회원가입 응답·본인 프로필 조회·서버 로그를 확인 | 어디에도 비밀번호 원문과 해시가 없고, DB에는 솔트를 포함한 단방향 해시만 저장되며 복호화 가능한 형태의 저장이 0건 |
 | AC-ACC-AUTH-003 | 가입된 계정 하나와 가입되지 않은 이메일 하나 | 틀린 비밀번호로 로그인하고 가입되지 않은 이메일로도 로그인 | 두 요청 모두 동일한 401 본문, 계정 존재 여부를 구분할 수 있는 응답 차이 0건. 올바른 비밀번호는 200과 액세스 토큰 1개 |
-| AC-ACC-AUTH-004 | 서로 다른 회원 A·B와 ADMIN 계정, 그리고 B가 가진 결제수단 1건과 주문 1건 | A의 토큰으로 A의 결제수단 목록과 B의 결제수단 목록·B의 주문 상세를 각각 조회하고, 같은 세 요청을 토큰 없이도 전송하고, 마지막으로 토큰 없이 B의 공개 프로필을 조회 | A 자신의 결제수단 목록 200, B의 결제수단 목록과 B의 주문 상세는 403, 토큰 없는 세 요청은 모두 401. 토큰 없는 B의 공개 프로필 조회는 200이며 `ACC-PROF-004`의 공개 네 항목만 담김(보호 대상 엔드포인트가 아니므로 401·403 아님). ADMIN은 분쟁·대사 리소스 접근 200이고 권한 승격 엔드포인트는 404 |
+| AC-ACC-AUTH-004 | 서로 다른 회원 A·B와 ADMIN 계정, 그리고 B가 가진 결제수단 1건과 주문 1건 | A의 토큰으로 A의 결제수단 목록과 B의 결제수단 목록·B의 주문 상세를 각각 조회하고, 같은 세 요청을 토큰 없이도 전송하고, 마지막으로 토큰 없이 B의 공개 프로필을 조회 | A 자신의 결제수단 목록 200, B의 결제수단 목록과 B의 주문 상세는 403, 토큰 없는 세 요청은 모두 401. 토큰 없는 B의 공개 프로필 조회는 200이며 `ACC-PROF-004`의 공개 다섯 항목만 담김(보호 대상 엔드포인트가 아니므로 401·403 아님). ADMIN은 분쟁·대사 리소스 접근 200이고 권한 승격 엔드포인트는 404 |
 | AC-ACC-AUTH-005 | 발급 후 24시간이 지난 액세스 토큰 | 그 토큰으로 보호 엔드포인트 호출 | 401. 재로그인 또는 리프레시로 받은 새 토큰은 200 |
 | AC-ACC-AUTH-006 | 로그인으로 발급된 리프레시 토큰 1개 | 그 토큰으로 갱신을 요청하고, 이어서 같은(이미 회전된) 토큰으로 다시 갱신을 요청 | 첫 요청은 200과 새 액세스 토큰·새 리프레시 토큰, 원래 토큰의 세션은 폐기됨. 두 번째 요청(재사용)은 409이고 새 토큰 미발급. 존재하지 않는 임의 문자열로 요청하면 404 |
 | AC-ACC-AUTH-007 | 로그인으로 발급된 리프레시 토큰 1개와 그 로그인이 발급한 액세스 토큰 1개 | 리프레시 토큰으로 로그아웃을 요청한 뒤, 그 액세스 토큰으로 보호 엔드포인트를 호출하고, 같은 리프레시 토큰으로 다시 로그아웃을 요청 | 로그아웃 200, 세션 `revoked_at` 기록. 액세스 토큰 호출은 자신의 24시간 만료 전까지 계속 200(로그아웃이 즉시 무효화하지 않음). 재로그아웃 요청도 200이고 상태 변경 0건 |
@@ -313,8 +317,9 @@
 | AC-ACC-PROF-001 | 방금 생성된 user | 프로필 조회, 이어서 `seller_status`를 직접 쓰는 엔드포인트를 탐색해 호출 | nickname 존재, review_score NULL, seller_status ACTIVE, sell_suspended_until NULL. `seller_status`를 사용자·관리자가 직접 쓰는 엔드포인트는 존재하지 않으므로 그 호출은 404이고(`escrow-order-requirements.md` §1.2 (d)) 값은 불변. 이 컬럼을 쓰는 경로는 `AP-ORDER-006`의 제재 적용과 `ACC-SANCT-006`의 만료 스케줄러뿐 |
 | AC-ACC-PROF-002 | 닉네임을 가진 회원 A와 다른 닉네임을 가진 회원 B | A가 자신의 닉네임을 변경하고, B의 닉네임과 같은 값으로도 변경 시도하고, C가 A의 닉네임 변경을 시도 | 첫 요청 200과 version 1 증가, 중복 값 요청 409, 타인 요청 403. 낡은 version을 보낸 요청은 409이고 nickname 불변 |
 | AC-ACC-PROF-003 | review_score가 4.0인 판매자 | review_score를 직접 쓰는 엔드포인트를 호출하고, 허위 연석 위반을 확정 | 직접 쓰기 엔드포인트 404, review_score 4.0 불변. 위반 확정 후에도 review_score 4.0 불변이고 seller_violation과 seller_status만 변경 |
-| AC-ACC-PROF-004 | TEMPORARILY_SUSPENDED 판매자 | 타인·비로그인·본인·ADMIN이 각각 그 프로필을 조회 | 타인과 비로그인은 nickname·review_score·seller_status·누적 판매자 취소 건수만 수신. 본인과 ADMIN은 sell_suspended_until·이메일·휴대전화번호도 수신. 계좌·결제수단·위반 기록은 어느 응답에도 없음 |
+| AC-ACC-PROF-004 | TEMPORARILY_SUSPENDED 판매자 | 타인·비로그인·본인·ADMIN이 각각 그 프로필을 조회 | 타인과 비로그인은 nickname·review_score·seller_status·누적 판매자 취소 건수·프로필 사진만 수신. 본인과 ADMIN은 sell_suspended_until·이메일·휴대전화번호도 수신. 계좌·결제수단·위반 기록은 어느 응답에도 없음 |
 | AC-ACC-PROF-005 | CANCELLED 주문 2건을 가진 판매자 | 공개 프로필 조회 | 누적 판매자 취소 건수 2. 별도 취소 카운트 컬럼 0개이고 값은 order 집계에서 산출. review_score는 변하지 않음 |
+| AC-ACC-PROF-006 | 사진 없는 회원 A와 사진을 등록한 회원 B | A의 토큰으로 A의 사진을 등록·교체·삭제하고, 토큰 없이 B의 공개 프로필과 B의 사진을 조회하고, `PUT /api/users/{id}/profile-image`로 타인 사진 변경을 시도 | A의 등록·교체·삭제는 200·200·204이고 교체 뒤 옛 주소는 404. 토큰 없는 B의 공개 프로필은 200이며 사진 주소를 담고 그 주소 조회는 200 `image/jpeg`. A의 공개 프로필에서 사진 필드는 `null`. 타인 지정 경로는 존재하지 않아 404. 저장 파일은 256×256 JPEG 한 장 |
 | AC-ACC-REV-001 | CONFIRMED 주문 1건 | 구매자가 리뷰를 쓰고 다시 쓰며, 판매자와 제3자도 같은 주문에 리뷰를 시도 | 첫 요청만 review 1건 생성. 두 번째 요청 409, 판매자와 제3자 요청 403, review 총 1건 |
 | AC-ACC-REV-002 | PAID·TICKET_SENT·DISPUTED·REFUND_PENDING·CANCELLED·REFUNDED·CONFIRMED 주문 각 1건 | 구매자가 각각 리뷰 작성 | CONFIRMED 주문만 review 1건 생성. 나머지 여섯은 409이고 review 미생성, review_score 불변 |
 | AC-ACC-REV-003 | CONFIRMED 주문 1건 | score 0·6·3.5·3으로 각각 작성 시도 | 앞의 세 요청 422이고 review 미생성. score 3 요청만 review 생성, 코멘트를 생략해도 정상 생성 |
@@ -344,7 +349,7 @@
 - **A6. 판매자 신뢰도 불이익의 해석.** `AP-ORDER-005`는 판매자 취소 시 "판매자 신뢰도에 불이익"을 준다고만 하고, 원본 §7.7은 `review_score` 직접 차감을 금지한다. 두 조항을 모순 없이 성립시키기 위해 불이익을 `CANCELLED` 주문 집계의 공개 노출로 확정한다(ACC-PROF-005). 근거: 새 컬럼도 새 차감 경로도 만들지 않고 이미 있는 주문 데이터만 쓴다.
 - **A7. 닉네임 제약.** 원본은 `nickname`의 유일성과 변경 가능 여부를 규정하지 않는다. 계정 간 유일, 본인만 변경, `version` 동반으로 확정한다(ACC-PROF-002). 근거: 채팅과 공개 프로필에서 사람을 식별하는 유일한 표시값이므로 중복을 허용할 수 없다.
 - **A8. 관리자 권한 부여 경로.** 원본은 `ADMIN`이 분쟁·대사를 다룬다고만 하고 계정 생성 방법을 규정하지 않는다. 초기 데이터로만 부여하고 권한 승격 엔드포인트를 만들지 않는다(ACC-AUTH-004). 근거: 데모에 관리자 계정은 소수이고, 승격 경로는 그 자체가 취약점이다.
-- **A9. 공개 프로필 노출 범위.** 원본은 `user`의 항목만 나열하고 누구에게 무엇을 보일지 규정하지 않는다. 공개는 `nickname`·`review_score`·`seller_status`·누적 판매자 취소 건수까지, 본인과 `ADMIN`에게만 `sell_suspended_until`·이메일·휴대전화번호로 확정한다(ACC-PROF-004). 공개 조회를 별도 엔드포인트로 두고 `ACC-AUTH-004`의 본인 리소스 제한에서 제외하는 것도 같은 가정에 포함한다. 근거: 구매자가 판매자를 판단하는 데 필요한 최소값과, `AP-MATCH-005`의 판매자 평점 조건이 참조하는 값이 일치해야 한다. 비로그인 방문자가 매물 목록에서 판매자 평점을 보지 못하면 구매 흐름 자체가 성립하지 않는다.
+- **A9. 공개 프로필 노출 범위.** 원본은 `user`의 항목만 나열하고 누구에게 무엇을 보일지 규정하지 않는다. 공개는 `nickname`·`review_score`·`seller_status`·누적 판매자 취소 건수·프로필 사진까지, 본인과 `ADMIN`에게만 `sell_suspended_until`·이메일·휴대전화번호로 확정한다(ACC-PROF-004). 공개 조회를 별도 엔드포인트로 두고 `ACC-AUTH-004`의 본인 리소스 제한에서 제외하는 것도 같은 가정에 포함한다. 근거: 구매자가 판매자를 판단하는 데 필요한 최소값과, `AP-MATCH-005`의 판매자 평점 조건이 참조하는 값이 일치해야 한다. 비로그인 방문자가 매물 목록에서 판매자 평점을 보지 못하면 구매 흐름 자체가 성립하지 않는다.
 - **A10. 1원 인증 상수.** 원본 §14.2는 1원 송금과 인증코드 검증 흐름만 적고 코드 길이·유효시간·시도 상한을 규정하지 않는다. 4자리 코드, 10분 만료, 5회 실패 후 폐기로 확정한다(ACC-BANK-002·ACC-BANK-003). 근거: 4자리는 입금 적요에 담기는 통상적인 길이이고, 유효시간을 휴대전화 인증(5분)보다 길게 잡은 것은 사용자가 은행 앱에서 입금 내역을 확인하고 돌아오는 시간이 필요하기 때문이다. 시도 상한은 4자리 공간에 대한 무차별 대입을 막는 최소값으로 5회를 썼다. 1원 인증은 코드 자체가 계좌 소유의 증명이라 이 상한이 무차별 대입을 막는다. 휴대전화 인증(ACC-PHONE-002)에서도 코드를 제출하지만 그쪽에서 코드가 증명하는 것은 번호 소유가 아니라 인증 건의 소유이고, 상한을 제공자 조회 예산과 한 칸에 합쳐 센다는 점이 갈리는 지점이다.
 - **A11. 알림함 표면.** 원본 §9.4와 `AP-NOTIFY-001~003`은 알림의 저장과 발송만 규정하고 사용자가 그것을 어떻게 읽는지는 규정하지 않는다. 최신순 커서 조회, 건별 읽음 처리, `read_at` 한 컬럼으로 확정하고 삭제·읽음 취소는 만들지 않는다(ACC-NOTIF-001). 근거: 웹 알림함이 알림의 원본이라는 `AP-NOTIFY-002`의 전제를 성립시키려면 읽는 경로가 있어야 하고, 그 이상은 데모에 필요 없다.
 - **A12. 판매 정지 만료의 수행 주체와 주기.** `AP-ORDER-006`은 임시 정지의 기간만 정하고 `TEMPORARILY_SUSPENDED → ACTIVE` 전이를 수행하는 주체를 규정하지 않는다. 그 전이는 ERD 문서 §5.9의 상태 정의에만 존재했다. 별도 배치 서버를 두지 않는다는 전제에 따라 앱 서버 내 스케줄러가 1분 주기로 `sell_suspended_until`이 지난 회원을 스캔하는 것으로 확정한다(ACC-SANCT-006). 근거: 자동확정 스케줄러·더치 틱과 같은 주기를 써서 스케줄러 종류를 늘리지 않았고, 만료가 1분 늦게 반영되는 것은 그 사이 판매자 행위가 계속 거부될 뿐이라 무해하다.

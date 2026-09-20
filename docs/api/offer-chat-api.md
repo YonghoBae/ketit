@@ -140,6 +140,7 @@ OFFER-CHAT-007과 OFFER-OFFER-008에 따라 아래 기능은 만들지 않는다
       "performanceTitle": "IU HEREH WORLD TOUR",
       "listingTitleSummary": "IU HEREH WORLD TOUR 2매 · 지정석 A석",
       "counterpartNickname": "티켓요정",
+      "counterpartImageUrl": "/api/user-images/3fa2c1e0-...",
       "counterpartReviewScore": 4.60,
       "myRole": "BUYER",
       "orderId": 61042,
@@ -163,6 +164,7 @@ OFFER-CHAT-007과 OFFER-OFFER-008에 따라 아래 기능은 만들지 않는다
 - `canHide`는 이 방을 `DELETE /api/chat-rooms/{roomId}`로 감출 수 있는지다(OFFER-CHAT-011). 서버가 그 요청에서 쓰는 판정을 그대로 실어 보내므로, 클라이언트가 주문을 따로 조회하지 않고도 삭제 동작을 띄울지 정할 수 있고 409 `ORDER_IN_PROGRESS`를 맞기 전에 막을 수 있다. 두 값이 갈리지 않도록 서버는 한 곳에서만 판정한다.
 - `canHide`는 역할과 무관하다 — 주문 상태만 보므로 같은 방이면 구매자와 판매자에게 같은 값이다. 이미 감춘 방은 목록에 나오지 않으므로 이 필드는 아직 보이는 방에 대해서만 뜻이 있다.
 - `performanceTitle`은 그 방이 딸린 매물의 공연 제목 그대로다. `listingTitleSummary`가 공연 제목·매수·좌석을 한 문장으로 합친 표시용 문자열인 것과 달리 제목만 담는다 — 목록 한 줄에 상대 닉네임과 나란히 놓을 때 쓴다. **두 필드의 합성 규칙은 서버만 안다.** 클라이언트가 `listingTitleSummary`를 구분자로 잘라 제목을 얻으려 하면 제목 자체에 들어간 구분자에서 깨지므로, 제목이 필요하면 이 필드를 쓴다(2026-09-19 신설).
+- `counterpartImageUrl`은 `/api/user-images/{key}`이고, 상대가 사진을 등록하지 않았으면 `null`이다. **이 응답은 요청자 본인의 사진 주소를 어떤 필드로도 담지 않는다** — `counterpartNickname`과 마찬가지로 상대방 것만 나온다(`ACC-PROF-006`).
 - `lastMessage.type = 'IMAGE'`이면 `preview`는 `"사진 3장"` 형태의 서버 생성 문자열이다.
 
 상태 선행조건: 없음.
@@ -201,6 +203,7 @@ OFFER-CHAT-007과 OFFER-OFFER-008에 따라 아래 기능은 만들지 않는다
   "buyerId": 40219,
   "sellerId": 31088,
   "counterpartNickname": "티켓요정",
+  "counterpartImageUrl": "/api/user-images/3fa2c1e0-...",
   "myRole": "BUYER",
   "orderId": 61042,
   "unreadCount": 3,
@@ -212,6 +215,7 @@ OFFER-CHAT-007과 OFFER-OFFER-008에 따라 아래 기능은 만들지 않는다
 이 응답은 결제 이후에만 존재하는 주문 채팅을 조회한다. 결제 전 가격제안 목록·상태는 `GET /api/price-offers`가 정본이며 이 방과 아무 연결이 없다(2026-09-01 개정).
 
 - `unitPrice`는 `NORMAL`이면 `listing.price`(가격제안을 거쳐 체결됐어도 협상 단가가 아니라 그 시점의 공개가·확정가), `DUTCH`이면 체결 시점의 계산 단가다.
+- `counterpartImageUrl`은 `/api/user-images/{key}`이고, 상대가 사진을 등록하지 않았으면 `null`이다. **이 응답은 요청자 본인의 사진 주소를 어떤 필드로도 담지 않는다** — `counterpartNickname`과 마찬가지로 상대방 것만 나온다(`ACC-PROF-006`).
 
 상태 선행조건: 없음.
 

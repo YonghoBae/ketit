@@ -61,6 +61,12 @@ export const accountApi = {
   me: (token: string) => apiRequest<UserProfile>('/api/users/me', { token }),
   updateMe: (token: string, body: { version: number; nickname: string }) =>
     apiRequest<UserProfile>('/api/users/me', { method: 'PATCH', token, body }),
+  uploadProfileImage: (token: string, file: File) => {
+    const body = new FormData()
+    body.append('image', file)
+    return apiRequest<{ profileImageUrl: string; version: number }>('/api/users/me/profile-image', { method: 'PUT', token, body })
+  },
+  deleteProfileImage: (token: string) => apiRequest<void>('/api/users/me/profile-image', { method: 'DELETE', token }),
   /**
    * 인증 발급. purpose가 CHANGE일 때만 토큰이 필요하다 — 가입과 비밀번호 찾기는 로그인 전 경로다.
    * channel은 QR이 필요할 때만 'PC'로 보낸다. QR 발급도 제공자 호출 예산을 쓴다.
