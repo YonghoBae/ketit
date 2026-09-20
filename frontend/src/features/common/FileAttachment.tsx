@@ -47,7 +47,11 @@ export default function FileAttachment({ label, value, onChange, rules, hint, di
     const accept = () => { setRejection(''); onChange(next) }
     // 앞머리를 읽을 만큼 큰 파일이 있을 때만 비동기로 간다 — 작은 파일은 서버 판정에 맡기고 바로 반영한다.
     if (!added.some((file) => file.size >= 12)) { accept(); return }
-    void validateAttachmentBytes(added, rules).then((byteProblems) => { if (byteProblems.length) setRejection(byteProblems.join(' ')); else accept() })
+    // 바이트를 못 읽으면(선택 뒤 원본이 바뀐 모바일 사진 등 NotReadableError) 서버 판정에 맡긴다.
+    // catch가 없으면 accept도 setRejection도 불리지 않아 첨부가 조용히 사라진다.
+    void validateAttachmentBytes(added, rules)
+      .then((byteProblems) => { if (byteProblems.length) setRejection(byteProblems.join(' ')); else accept() })
+      .catch(() => accept())
   }
   const dropHandlers = compact || locked ? {} : {
     onDragOver: (event: React.DragEvent) => { event.preventDefault(); setOver(true) },

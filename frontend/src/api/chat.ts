@@ -10,12 +10,15 @@ export const chatApi = {
   hideRoom: (token: string, id: number) => apiRequest<void>(`/api/chat-rooms/${id}`, { method: 'DELETE', token }),
   room: (token: string, id: number) => apiRequest<ChatRoom>(`/api/chat-rooms/${id}`, { token }),
   messages: (token: string, id: number, query: MessageQuery = {}) => apiRequest<Page<ChatMessage>>(`/api/chat-rooms/${id}/messages${toQuery({ limit: 20, ...query })}`, { token }),
-  sendText: (token: string, id: number, text: string) => apiRequest<ChatMessage>(`/api/chat-rooms/${id}/messages`, { method: 'POST', token, body: { type: 'TEXT', text }, skipAuthRefresh: true }),
+  // skipAuthRefresh를 쓰지 않는다. apiRequest는 변경 요청의 401을 자동 재전송하지 않고
+  // 토큰만 갱신한 뒤 AUTH_REFRESHED_RETRY_REQUIRED를 던진다 — 이중 전송 걱정 없이
+  // 만료된 세션이 복구되고, 사용자는 쓰던 글을 그대로 둔 채 다시 보내면 된다.
+  sendText: (token: string, id: number, text: string) => apiRequest<ChatMessage>(`/api/chat-rooms/${id}/messages`, { method: 'POST', token, body: { type: 'TEXT', text } }),
   sendImages: (token: string, id: number, images: readonly File[]) => {
     const body = new FormData()
     body.append('payload', new Blob([JSON.stringify({ type: 'IMAGE' })], { type: 'application/json' }))
     images.forEach(file => body.append('images', file))
-    return apiRequest<ChatMessage>(`/api/chat-rooms/${id}/messages`, { method: 'POST', token, body, skipAuthRefresh: true })
+    return apiRequest<ChatMessage>(`/api/chat-rooms/${id}/messages`, { method: 'POST', token, body })
   },
   markRead: (token: string, id: number, lastReadMessageId: number) => apiRequest<{ roomId: number; lastReadMessageId: number; unreadCount: number }>(`/api/chat-rooms/${id}/read`, { method: 'POST', token, body: { lastReadMessageId } }),
   image: (token: string, imageId: number) => apiBlobRequest(`/api/chat-images/${imageId}`, token),

@@ -99,6 +99,40 @@ describe('ChatSearchPage', () => {
     expect(get).toContain('keyword=%EC%95%84%EC%9D%B4%EC%9C%A0')
   })
 
+  it('좁히기가 실패하면 그 조건이 남지 않고 다시 시도할 수 있다', async () => {
+    const requests: { url: string; init?: RequestInit }[] = []
+    let failing = true
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      requests.push({ url, init })
+      if (url.includes('/api/search/chat')) return new Response(JSON.stringify(chatResponse), { status: 200 })
+      if (url.includes('/api/search/filter-options')) return new Response(JSON.stringify(filterOptions), { status: 200 })
+      if (url.includes('/api/search/listings')) {
+        if (failing) { failing = false; return new Response(null, { status: 503 }) }
+        return new Response(JSON.stringify({ items: [listing], nextCursor: null, hasNext: false, clearedSelections: [] }), { status: 200 })
+      }
+      if (url.includes('/api/performances/7')) return new Response(JSON.stringify(performance), { status: 200 })
+      return new Response(null, { status: 404 })
+    }))
+    render(<MemoryRouter initialEntries={['/search?q=아이유']}><ChatSearchPage /></MemoryRouter>)
+
+    await userEvent.click(await screen.findByRole('button', { name: 'R석 조건 넣기' }))
+    await screen.findByRole('alert')
+
+    // 실패한 조건이 남으면 다음 호출에 얹혀 나간다. 여기서 R석을 빼고 다시 보내야 맞다.
+    const retry = screen.getByRole('button', { name: '다시 시도' })
+    await userEvent.click(retry)
+
+    const listingCalls = requests.filter(({ url }) => url.includes('/api/search/listings'))
+    await waitFor(() => expect(listingCalls.length).toBeGreaterThanOrEqual(2))
+    // 재시도는 같은 조건을 한 번 더 보낸다 — 실패한 조건이 누적되지 않는다.
+    expect(listingCalls[1].url).toContain('seatGrades=R')
+    expect(listingCalls[1].url.match(/seatGrades=/g)).toHaveLength(1)
+    // 재시도로 사용자 발화가 두 번 쌓이지 않는다 — 같은 말을 두 번 한 것처럼 보인다.
+    // 버튼 이름에도 'R석'이 들어가므로 내 말풍선(Bubble from="me")만 센다.
+    expect(screen.getAllByText('R석', { selector: 'div' })).toHaveLength(1)
+  })
+
   it('조건 칩을 지우면 그 조건을 뺀 검색으로 이어간다', async () => {
     const requests = stubApi()
     render(<MemoryRouter initialEntries={['/search?q=아이유']}><ChatSearchPage /></MemoryRouter>)

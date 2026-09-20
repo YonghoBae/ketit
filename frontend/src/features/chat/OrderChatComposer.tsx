@@ -27,7 +27,9 @@ export default function OrderChatComposer({ token, roomId, onSent, onAccessError
       onSent(message)
       if (kind === 'text') setText(''); else setFiles([])
     } catch (error) {
-      if (error instanceof ApiError && [401, 403, 404].includes(error.status)) onAccessError(error)
+      // 401은 방 권한이 아니라 로그인 만료다. 여기서 onAccessError로 올리면 대화가 통째로
+      // 지워진다 — 아래 textError·imageError가 이미 사유를 보여 주고 입력도 보존한다.
+      if (error instanceof ApiError && [403, 404].includes(error.status)) onAccessError(error)
       if (kind === 'text') setTextError(error); else setImageError(error)
     } finally { lock.current = false; setPending(null) }
   }
