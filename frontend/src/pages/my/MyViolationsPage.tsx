@@ -8,7 +8,7 @@ import { useMyProfile, useProfileResource } from '../../features/profile/useProf
 import { profileWorkspace } from '../../features/profile/workspace'
 import { ProfileError } from '../../features/profile/ProfileFeedback'
 
-const date = (value: string) => new Date(value).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })
+import { recordAt as date } from '../../features/common/datetime'
 function ViolationItems({ initial, token, userId }: { initial: ViolationPage; token: string; userId: number }) {
   const [page, setPage] = useState(initial)
   const [error, setError] = useState<unknown>(null)
@@ -29,7 +29,7 @@ function ViolationItems({ initial, token, userId }: { initial: ViolationPage; to
   }
   if (error instanceof ApiError && (error.status === 401 || error.status === 403)) return <ProfileError error={error} retry={() => undefined} />
   return <div className="grid gap-3">
-    {page.items.length === 0 && <EmptyNote action={{ label: '마이페이지로 돌아가기', to: '/my' }}>판매 제재 이력이 없습니다.</EmptyNote>}
+    {page.items.length === 0 && <EmptyNote hint="판매 규칙을 어긴 기록이 있으면 여기 쌓입니다.">판매 제재 이력이 없습니다.</EmptyNote>}
     {page.items.map(item => <article key={item.id} className={`${cardClass} grid gap-2 text-sm`}><h2 className="font-bold">{item.sequenceNo}차 · {item.type === 'FALSE_ADJACENCY' ? '허위 연석 정보' : '판매 제재'}</h2><p>처리 시각: {date(item.createdAt)}</p><p>정지 종료: {item.suspendedUntil ? date(item.suspendedUntil) : '영구 정지'}</p><p>분쟁 번호: {item.disputeId} · 처리자: {item.resolvedBy}</p></article>)}
     {!!error && <ProfileError error={error} retry={() => void more()} />}
     {page.hasNext && <Button busy={busy} onClick={() => void more()}>이력 더 보기</Button>}

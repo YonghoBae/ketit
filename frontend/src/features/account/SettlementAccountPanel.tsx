@@ -110,5 +110,5 @@ export default function SettlementAccountPanel({ token }: { token: string }) {
 }
 
 function AccountCard({ account, label, plain = false }: { account: LinkedAccount; label: string; plain?: boolean }) {
-  return <div className={plain ? '' : cardClass}><div className="flex items-start justify-between gap-3"><div><strong className="text-sm text-ink">{account.holderName}</strong><p className="mt-1 text-sm text-ink-secondary">{bankName(account.bankCode) ?? `은행 ${account.bankCode}`} · {account.maskedAccountNo}</p></div><StatusPill on={account.verified}>{label}</StatusPill></div></div>
+  return <div className={plain ? '' : cardClass}><div className="flex items-start justify-between gap-3"><div><strong className="text-sm text-ink">{account.holderName}</strong><p className="mt-1 text-sm text-ink-secondary">{bankName(account.bankCode) ?? `은행 ${account.bankCode}`}</p><p className="text-sm tabular-nums text-ink-secondary">{account.maskedAccountNo}</p></div><StatusPill on={account.verified}>{label}</StatusPill></div></div>
 }

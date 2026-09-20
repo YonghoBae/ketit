@@ -53,7 +53,7 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
   { path: '/my/reviews/write', chrome: { backBar: { title: '확정 주문 · 거래 리뷰' }, bottomNav: false, padBottom: 'pb-8' } },
   { path: '/users/:userId', chrome: { backBar: { title: '판매자 프로필' }, bottomNav: false, padBottom: 'pb-8' } },
 
-  { path: '/my/violations', chrome: { backBar: { title: '내 판매 제재 이력' }, bottomNav: false, padBottom: 'pb-8' } },
+  { path: '/my/violations', chrome: { backBar: { title: '판매 제재 이력' }, bottomNav: false, padBottom: 'pb-8' } },
   { path: '/my/accounts', chrome: { backBar: { title: '정산 계좌' }, bottomNav: false, padBottom: 'pb-8' } },
   { path: '/my/points', chrome: { backBar: { title: '포인트' }, bottomNav: false, padBottom: 'pb-8' } },
   { path: '/notifications', chrome: { backBar: { title: '알림' }, bottomNav: false, padBottom: 'pb-8' } },
@@ -226,7 +226,7 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
   {
     // 원본 wishlist (5804): 이 화면만 예외적으로 하단 탭이 있다. 우측 `편집`은 원본에서 동작 없음.
     path: '/my/wishlist',
-    chrome: { backBar: { title: '관심 티켓' }, bottomNav: true, padBottom: 'pb-24' },
+    chrome: { backBar: { title: '찜한 공연' }, bottomNav: true, padBottom: 'pb-24' },
   },
   {
     // 원본 recent-viewed (5354). 우측 `전체 삭제`는 원본에서 동작 없음.

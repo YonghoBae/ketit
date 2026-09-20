@@ -1,7 +1,10 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { useAuth } from '../../auth/AuthProvider'
+import { catalogApi } from '../../api/catalog'
 import { tradeApi, type Order } from '../../api/commerce'
+import { won } from '../../data/mockData'
+import { sessionAt } from '../common/datetime'
 import { ApiError } from '../../api/client'
 import { USE_MOCK_API } from '../../config/runtime'
 import { reviewWorkspace } from '../reviews/workspace'
@@ -11,6 +14,21 @@ import { ChatError } from './ChatFeedback'
 import OrderChatLink from './OrderChatLink'
 import Button from '../common/Button'
 import { buttonClass } from '../common/buttonStyles'
+
+const deliveryLabels: Record<string, string> = {
+  PIN: '모바일 PIN', ONSITE: '현장 수령', SHIPPING: '실물 배송', OTHER: '기타',
+}
+
+/** `1층 A구역 9열` — 없는 칸은 건너뛴다. 좌석 지정이 아닌 스탠딩은 등급만 남는다. */
+function seatLine(listing: NonNullable<Order['listing']>): string {
+  const parts = [
+    listing.seatGrade,
+    listing.floor == null ? null : `${listing.floor}층`,
+    listing.zone == null ? null : `${listing.zone}구역`,
+    listing.rowNo == null ? null : `${listing.rowNo}열`,
+  ].filter(Boolean)
+  return parts.join(' ')
+}
 
 const statusLabels = {
   PAID: '결제 완료 · 티켓 전달 전', TICKET_SENT: '티켓 전달 완료', CONFIRMED: '구매확정 완료',
@@ -28,6 +46,18 @@ export default function OrderChatSummary({ orderId }: { orderId: number }) {
     return { ...preview, listingId: 0, unitPrice: 0, quantity: 1, shippingFee: 0, totalAmount: 0, pointsUsed: 0, cardChargedAmount: 0, version: 0, allowedActions: [] }
   }, [token, orderId])
   const { data, loading, error, reload } = useProfileResource(`${token}:${orderId}`, request)
+  // 주문 응답이 공연 id만 주므로 제목은 따로 읽는다. 실패해도 나머지는 그대로 그린다 —
+  // 제목이 없다고 금액·좌석·다음 할 일을 못 보여줄 이유가 없다.
+  const [title, setTitle] = useState('')
+  const performanceId = data?.listing?.performanceId
+  useEffect(() => {
+    if (!performanceId) return
+    let active = true
+    catalogApi.performance(performanceId)
+      .then((performance) => { if (active) setTitle(performance.title) })
+      .catch(() => { if (active) setTitle('') })
+    return () => { active = false }
+  }, [performanceId])
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState<unknown>(null)
   const [cancelOpen, setCancelOpen] = useState(false)
@@ -42,7 +72,23 @@ export default function OrderChatSummary({ orderId }: { orderId: number }) {
   return <div className="grid w-full gap-4"><h1 className="sr-only">주문 상세</h1>
     {loading && <LoadingState />}{!!error && <ChatError error={error} retry={() => void reload()} />}
     {data && <>
-      <section className="rounded-lg border border-green-line bg-green-soft p-5"><p className="text-xs font-bold text-brand-green">KETIT 안전거래 · 주문 #{data.id}</p><h2 className="mt-2 text-xl font-extrabold text-ink">{statusLabels[data.status]}</h2><p className="mt-2 text-sm text-ink-secondary">거래 상대와 전달 방법을 확인하고 현재 단계에 필요한 작업을 진행하세요.</p></section>
+      <section className="rounded-lg border border-green-line bg-green-soft p-5"><p className="text-xs font-bold text-brand-green">KETIT 안전거래</p><h2 className="mt-2 text-xl font-extrabold text-ink">{statusLabels[data.status]}</h2><p className="mt-2 text-sm text-ink-secondary">거래 상대와 전달 방법을 확인하고 현재 단계에 필요한 작업을 진행하세요.</p></section>
+
+      {/* 무슨 티켓인지가 이 화면에 한 줄도 없었다. 구매 내역에서 들어오면 공연·좌석·금액이
+          모두 사라져, 주문번호와 버튼만 남은 화면이 된다. */}
+      {data.listing && <section className="grid gap-3 rounded-lg border border-line bg-surface p-4">
+        <div>
+          <h2 className="text-base font-extrabold text-ink">{title || '공연 정보를 불러오는 중이에요'}</h2>
+          <p className="mt-1 text-sm text-ink-secondary">{sessionAt(data.listing.sessionStartsAt)}</p>
+        </div>
+        <dl className="grid grid-cols-2 gap-2 text-sm">
+          <div><dt className="text-xs text-ink-secondary">좌석</dt><dd className="font-bold">{seatLine(data.listing)}</dd></div>
+          <div><dt className="text-xs text-ink-secondary">매수</dt><dd className="font-bold">{data.quantity}매</dd></div>
+          {data.deliveryMethod && <div><dt className="text-xs text-ink-secondary">전달 방법</dt><dd className="font-bold">{deliveryLabels[data.deliveryMethod] ?? data.deliveryMethod}</dd></div>}
+          <div><dt className="text-xs text-ink-secondary">결제 금액</dt><dd className="font-bold">{won(data.totalAmount)}</dd></div>
+        </dl>
+        <p className="text-xs text-ink-secondary">주문번호 {data.id}</p>
+      </section>}
       <section className="grid gap-3 rounded-lg border border-line bg-surface p-4"><h2 className="font-bold text-ink">다음 할 일</h2>
         <div className="grid gap-2 sm:grid-cols-2"><OrderChatLink orderId={data.id} />
           {data.allowedActions?.includes('MARK_TICKET_SENT') && <Button busy={busy} onClick={() => token && void mutate(() => tradeApi.markTicketSent(token, data.id, data.version))}>티켓 전달 완료</Button>}

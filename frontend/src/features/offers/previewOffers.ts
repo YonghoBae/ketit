@@ -34,6 +34,7 @@ export function createPreviewOffers() {
   }
   return {
     listing,
+    async performanceTitle() { return 'KETIT 미리보기 공연' },
     async list(token: string, filters: OfferFilters) {
       for (const id of listings.keys()) await listing(token, id)
       const items = rows.filter((row) => (filters.role === 'BUYER' ? row.buyerId === buyer(token) : listings.get(row.listingId)?.sellerId === buyer(token)) &&

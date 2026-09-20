@@ -32,7 +32,9 @@ describe('MY 홈', () => {
     expect(screen.queryByRole('meter', { name: 'Encore Vibe' })).not.toBeInTheDocument()
     expect(screen.getByText('보유 포인트')).toHaveTextContent('70,000P')
     expect(screen.getByRole('link', { name: '프로필 관리' })).toHaveAttribute('href', '/my/profile')
-    for (const to of ['/my/profile', '/my/wishlist', '/my/recent', '/my/reviews', '/my/purchases', '/my/listings', '/my/addresses', '/my/payments', '/my/notifications', '/my/support', '/my/accounts', '/my/points', '/notifications']) {
+    // `/my/recent`는 빠져 있다 — 최근 본 공연은 찜 화면의 탭으로 옮겼다. 둘 다 "아직 사지
+    // 않고 눈여겨본 공연"이라 카드가 같고, 예전에는 찜이 타일·최근 본이 메뉴로 갈려 있었다.
+    for (const to of ['/my/profile', '/my/wishlist', '/my/reviews', '/my/purchases', '/my/listings', '/my/addresses', '/my/payments', '/my/notifications', '/my/support', '/my/accounts', '/my/points', '/notifications']) {
       expect(document.querySelector(`a[href="${to}"]`)).not.toBeNull()
     }
   })
@@ -55,24 +57,29 @@ describe('MY 홈', () => {
     for (const [name, href] of [
       ['구매 내역', '/my/purchases'],
       ['판매 관리', '/my/listings'],
-      ['찜한 티켓', '/my/wishlist'],
+      ['찜한 공연', '/my/wishlist'],
     ]) {
       const links = screen.getAllByRole('link', { name })
       expect(links).toHaveLength(1)
       expect(links[0]).toHaveAttribute('href', href)
     }
-    for (const heading of ['구매 관리', '판매 관리', '결제 · 정산', '프로필 · 계정', '리뷰 · 고객지원']) {
+    for (const heading of ['결제 · 정산', '프로필 · 계정', '리뷰 · 고객지원']) {
       expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument()
+    }
+    // `판매 관리`는 타일 이름이므로 그룹 제목으로 다시 쓰지 않는다. 같은 이름이 두 층위에
+    // 있으면 나란히 있는 형제가 부모-자식처럼 읽힌다.
+    for (const tile of ['구매 내역', '판매 관리', '찜한 공연']) {
+      expect(screen.queryByRole('heading', { name: tile })).not.toBeInTheDocument()
     }
     expect(screen.queryByRole('link', { name: '주문 채팅' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: '알림함' })).not.toBeInTheDocument()
   })
 
 })
-describe('관심 티켓 · 최근 본 티켓', () => {
+describe('찜한 공연 · 최근 본', () => {
   it('lists every wishlist row with the price its source provides', () => {
     renderAt('/my/wishlist')
-    expect(screen.getByRole('heading', { level: 1, name: '관심 티켓' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: '찜한 공연' })).toBeInTheDocument()
     expect(screen.getAllByRole('article')).toHaveLength(wishlist.length)
     // 자동인하 줄은 자동인하 현재가, 일반 줄은 티켓가
     expect(screen.getByText('178,000원')).toBeInTheDocument()

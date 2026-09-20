@@ -114,7 +114,7 @@ describe('2차 이관 라우트', () => {
     ['/reverse/listings/rev-1', '자동인하 티켓'],
     ['/my', 'MY'],
     ['/my/profile', '프로필 관리'],
-    ['/my/wishlist', '관심 티켓'],
+    ['/my/wishlist', '찜한 공연'],
     ['/my/recent', '최근 본 티켓'],
     ['/my/reviews', '받은 거래 리뷰'],
     ['/my/purchases', '구매 내역'],
