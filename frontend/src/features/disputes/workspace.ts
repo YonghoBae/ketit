@@ -1,0 +1,64 @@
+import { ApiError, tradeApi, type Dispute, type DisputeReason, type Order } from '../../api'
+import { USE_MOCK_API } from '../../config/runtime'
+import { reviewWorkspace } from '../reviews/workspace'
+
+const previewDisputes = new Map<number, Dispute>()
+
+export function disputeToken(token: string | null) {
+  return USE_MOCK_API ? 'preview-dispute' : token
+}
+
+/**
+ * 숫자 주문번호는 목업에서도 API 계열 주문을 읽는다. 채팅방이 주는 번호(9107 등)는
+ * 프로토타입 스토어에 없어서, 스토어만 보면 신고 화면이 주문을 못 찾고 홈으로 튕겼다.
+ * 슬러그 주문(`jekyll` 등)은 여전히 스토어 몫이라 `null`을 돌려 화면이 스토어를 보게 한다.
+ */
+export async function loadDisputeOrder(token: string, orderId: string): Promise<Order | null> {
+  if (!/^[1-9]\d*$/.test(orderId)) {
+    if (USE_MOCK_API) return null
+    throw new ApiError(404, 'ORDER_NOT_FOUND', '주문을 찾을 수 없습니다.')
+  }
+  if (!USE_MOCK_API) return tradeApi.order(token, Number(orderId))
+  const preview = await reviewWorkspace.order(token, Number(orderId))
+  const open = preview.status === 'PAID' || preview.status === 'TICKET_SENT'
+  return {
+    ...preview, listingId: 0, unitPrice: 0, quantity: 1, shippingFee: 0, totalAmount: 0,
+    pointsUsed: 0, cardChargedAmount: 0, version: 0, allowedActions: open ? ['OPEN_DISPUTE'] : [],
+  }
+}
+
+export async function createDispute(
+  token: string,
+  orderId: string,
+  payload: { version: number; reason: DisputeReason; description: string },
+  evidence: readonly File[],
+): Promise<Dispute> {
+  if (!USE_MOCK_API) {
+    const body = new FormData()
+    body.set('payload', new Blob([JSON.stringify(payload)], { type: 'application/json' }))
+    evidence.forEach(file => body.append('evidence', file))
+    return tradeApi.createDispute(token, Number(orderId), body)
+  }
+  const id = 88
+  const result: Dispute = {
+    id, orderId: 1, reason: payload.reason, description: payload.description,
+    status: 'OPEN', resolution: null, version: 0, createdAt: new Date().toISOString(),
+    evidence: evidence.map((file, index) => ({ id: 301 + index, originalName: file.name, mimeType: file.type as 'image/jpeg' | 'image/png' | 'video/mp4', size: file.size })),
+    order: { id: 1, status: 'DISPUTED', version: payload.version + 1 },
+  }
+  previewDisputes.set(id, result)
+  return structuredClone(result)
+}
+
+export async function loadDispute(token: string, disputeId: number): Promise<Dispute> {
+  if (!USE_MOCK_API) return tradeApi.dispute(token, disputeId)
+  const item = previewDisputes.get(disputeId)
+  if (!item) throw new ApiError(404, 'DISPUTE_NOT_FOUND', '분쟁을 찾을 수 없습니다.')
+  return structuredClone(item)
+}
+
+export async function loadEvidence(token: string, disputeId: number, evidenceId: number) {
+  if (!USE_MOCK_API) return tradeApi.disputeEvidence(token, disputeId, evidenceId)
+  if (!previewDisputes.get(disputeId)?.evidence.some(item => item.id === evidenceId)) throw new ApiError(404, 'EVIDENCE_NOT_FOUND', '증빙을 찾을 수 없습니다.')
+  return new Blob(['미리보기 증빙'])
+}

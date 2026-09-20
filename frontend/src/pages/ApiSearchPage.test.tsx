@@ -1,0 +1,161 @@
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import ApiSearchPage from './ApiSearchPage'
+
+const listing = {
+  listingId: 31, performanceId: 7, sessionId: 9, sessionStartsAt: '2026-09-20T19:30:00+09:00',
+  type: 'NORMAL', seatType: 'RESERVED', seatGrade: 'VIP', floor: 1, zone: null, rowNo: 'A',
+  quantity: 2, sellerAttestedAdjacent: true, delivery: ['PIN'], faceValue: 150000,
+  negotiable: false, status: 'AVAILABLE', version: 1, createdAt: '2026-09-01T00:00:00+09:00',
+  performanceTitle: '아이유 콘서트', venueName: 'KETIT 홀', unitPrice: 120000,
+}
+
+const performance = {
+  id: 7, title: '아이유 콘서트', genre: '대중음악', venueName: 'KETIT 홀', posterUrl: null,
+  startsOn: '2026-09-20', endsOn: '2026-09-21', seatScale: 1000, seatGradeParsed: true,
+  seatGradePrices: { VIP: 150000 }, sessionCount: 1,
+}
+
+const filterOptions = {
+  totalCount: 312,
+  options: {
+    dates: [{ value: '2026-09-20', label: '9월 20일 (일)', count: 87 }],
+    timeSlots: [{ value: 'EVENING', label: '저녁 공연', count: 120 }],
+    seatGrades: [{ seatType: 'RESERVED', value: 'VIP', label: 'VIP', count: 40 }],
+    floors: [{ value: 1, label: '1층 (1F)', count: 50 }],
+    zones: [], quantities: [{ value: 2, label: '2매', count: 210 }],
+    deliveryMethods: [{ value: 'PIN', label: 'PIN', count: 200 }],
+    genres: [
+      { value: '연극', label: '연극', count: 149 },
+      { value: '대중음악', label: '대중음악', count: 112 },
+    ],
+  },
+  clearedSelections: [], appliedFilters: {},
+}
+
+/** 요청 URL만 모은다. 조건이 실제로 쿼리로 나가는지가 이 화면의 계약이다. */
+function stubApi() {
+  const urls: string[] = []
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input)
+    urls.push(url)
+    if (url.includes('/api/search/filter-options')) return new Response(JSON.stringify(filterOptions), { status: 200 })
+    if (url.includes('/api/search/listings')) {
+      return new Response(JSON.stringify({ items: [listing], nextCursor: null, hasNext: false, clearedSelections: [] }), { status: 200 })
+    }
+    if (url.includes('/api/performances/7')) return new Response(JSON.stringify(performance), { status: 200 })
+    return new Response(null, { status: 404 })
+  }))
+  return urls
+}
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('ApiSearchPage', () => {
+  // 검색을 챗봇으로 바꾸지 않았다는 것을 이 단언이 지킨다. 검색 화면에는 검색창과 필터가
+  // 있고, 챗봇은 링크로 따로 들어간다.
+  it('검색이 실패하면 다시 시도할 수 있다 — 화면을 떠났다 오지 않아도 된다', async () => {
+    let failing = true
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/api/search/filter-options')) {
+        return new Response(JSON.stringify(filterOptions), { status: 200 })
+      }
+      if (url.includes('/api/search/listings')) {
+        if (failing) return new Response(null, { status: 503 })
+        return new Response(JSON.stringify({ items: [listing], nextCursor: null, hasNext: false, clearedSelections: [] }), { status: 200 })
+      }
+      if (url.includes('/api/performances/7')) return new Response(JSON.stringify(performance), { status: 200 })
+      return new Response(null, { status: 404 })
+    }))
+
+    render(<MemoryRouter initialEntries={['/search?q=아이유']}><ApiSearchPage /></MemoryRouter>)
+    const retry = await screen.findByRole('button', { name: '다시 시도' })
+
+    failing = false
+    await userEvent.click(retry)
+    await waitFor(() => expect(screen.queryByRole('button', { name: '다시 시도' })).not.toBeInTheDocument())
+    expect(await screen.findByText('아이유 콘서트')).toBeInTheDocument()
+  })
+
+  it('검색창과 필터를 두고, 챗봇은 검색어를 들고 넘어가는 링크로 둔다', async () => {
+    stubApi()
+    render(<MemoryRouter initialEntries={['/search?q=아이유 콘서트']}><ApiSearchPage /></MemoryRouter>)
+
+    expect(screen.getByLabelText('공연 검색')).toHaveValue('아이유 콘서트')
+    expect(screen.getByRole('link', { name: /문장으로 물어보기/ }))
+      .toHaveAttribute('href', `/search/chat?q=${encodeURIComponent('아이유 콘서트')}`)
+    expect(await screen.findByRole('button', { name: /필터/ })).toBeInTheDocument()
+  })
+
+  it('문장 해석을 요청하지 않는다 — 그 일은 챗봇 화면이 한다', async () => {
+    const urls = stubApi()
+    render(<MemoryRouter initialEntries={['/search?q=이번 주말 볼만한 뮤지컬']}><ApiSearchPage /></MemoryRouter>)
+
+    await screen.findByText('아이유 콘서트')
+    expect(urls.some((url) => url.includes('/api/search/chat'))).toBe(false)
+    expect(urls.some((url) => url.includes('keyword=') && url.includes('/api/search/listings'))).toBe(true)
+  })
+
+  it('장르를 적재된 값과 건수로 그리고, 고르면 조건으로 실어 보낸다', async () => {
+    const urls = stubApi()
+    const user = userEvent.setup()
+    render(<MemoryRouter initialEntries={['/search?q=아이유']}><ApiSearchPage /></MemoryRouter>)
+
+    const genres = await screen.findByRole('group', { name: '장르' })
+    // 하드코딩한 `전체·콘서트·뮤지컬`이 아니라 서버가 준 값이다.
+    expect(within(genres).getByRole('button', { name: /연극/ })).toBeInTheDocument()
+    expect(within(genres).getByText('149')).toBeInTheDocument()
+
+    await user.click(within(genres).getByRole('button', { name: /연극/ }))
+    await waitFor(() => expect(urls.some((url) =>
+      url.includes('/api/search/listings') && url.includes(`genres=${encodeURIComponent('연극')}`))).toBe(true))
+  })
+
+  it('필터에서 고른 조건이 칩으로 남고 눌러서 뺄 수 있다', async () => {
+    stubApi()
+    const user = userEvent.setup()
+    render(<MemoryRouter initialEntries={['/search?q=아이유']}><ApiSearchPage /></MemoryRouter>)
+
+    await user.click(await screen.findByRole('button', { name: /필터/ }))
+    await user.click(await screen.findByRole('button', { name: /^2매/ }))
+    await user.click(screen.getByRole('button', { name: '적용' }))
+
+    const chip = await screen.findByRole('button', { name: '2매 조건 빼기' })
+    await user.click(chip)
+    expect(screen.queryByRole('button', { name: '2매 조건 빼기' })).not.toBeInTheDocument()
+  })
+
+  // 첫 프레임에 "매물이 없어요"가 번쩍이던 버그를 막는다. 아직 물어보지도 않았는데 없다고
+  // 말하는 셈이었다. 불러오는 동안에는 나올 모양대로 자리를 잡아 둔다.
+  it('불러오는 동안 빈 상태가 아니라 뼈대를 보여준다', async () => {
+    // 끝나지 않는 응답으로 로딩 상태를 붙잡는다.
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})))
+    render(<MemoryRouter initialEntries={['/search?q=아이유']}><ApiSearchPage /></MemoryRouter>)
+
+    expect(await screen.findByText('매물을 불러오는 중이에요.')).toBeInTheDocument()
+    expect(screen.queryByText(/조건에 맞는 매물이 없어요/)).not.toBeInTheDocument()
+    expect(document.querySelectorAll('.skeleton').length).toBeGreaterThan(0)
+  })
+
+  it('검색 전에는 추천 탐색만 보이고 검색 API를 호출하지 않는다', () => {
+    const urls = stubApi()
+    render(<MemoryRouter initialEntries={['/search']}><ApiSearchPage /></MemoryRouter>)
+
+    expect(screen.getByRole('heading', { name: '많이 본 공연' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /필터/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: '장르' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/낮은가격순/)).not.toBeInTheDocument()
+    expect(urls.some((url) => url.includes('/api/search/'))).toBe(false)
+  })
+
+  it('200자를 넘는 검색어는 요청하지 않고 입력 오류를 안내한다', () => {
+    const urls = stubApi()
+    render(<MemoryRouter initialEntries={[`/search?q=${'가'.repeat(201)}`]}><ApiSearchPage /></MemoryRouter>)
+
+    expect(screen.getByRole('alert')).toHaveTextContent('검색어는 200자 이하로 입력해주세요.')
+    expect(urls.some((url) => url.includes('/api/search/listings'))).toBe(false)
+  })
+})

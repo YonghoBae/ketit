@@ -1,0 +1,120 @@
+import type { Listing, ListingCreateRequest, PerformanceSummary } from '../../api'
+
+export type ListingDraft = {
+  session: string; quantity: string; seatType: 'RESERVED' | 'STANDING'; seatGrade: string
+  floor: string; zone: string; rowNo: string; numbers: string; adjacent: boolean
+  delivery: ListingCreateRequest['delivery']; type: 'NORMAL' | 'DUTCH'; faceValue: string
+  price: string; startPrice: string; floorPrice: string; stepAmount: string; stepIntervalMin: string
+  description: string
+}
+export const newListingDraft: ListingDraft = {
+  session: '', quantity: '1', seatType: 'RESERVED', seatGrade: '', floor: '', zone: '', rowNo: '', numbers: '', adjacent: false,
+  delivery: [], type: 'NORMAL', faceValue: '', price: '', startPrice: '', floorPrice: '', stepAmount: '1000', stepIntervalMin: '10', description: '',
+}
+export function seoulInput(value: string): string {
+  const date = new Date(value)
+  return Number.isFinite(date.getTime()) ? new Date(date.getTime() + 9 * 3600000).toISOString().slice(0, 16) : ''
+}
+export const seoulTimestamp = (value: string) => `${value}:00+09:00`
+export function draftFromListing(item: Listing): ListingDraft {
+  return { ...newListingDraft, session: seoulInput(item.sessionStartsAt), quantity: String(item.quantity), seatType: item.seatType,
+    seatGrade: item.seatGrade, floor: item.floor === null ? '' : String(item.floor), zone: item.zone ?? '', rowNo: item.rowNo ?? '',
+    numbers: (item.seatType === 'RESERVED' ? item.seatNumbers : item.entryNo)?.join(', ') ?? '', adjacent: item.sellerAttestedAdjacent,
+    delivery: [...item.delivery], type: item.type, faceValue: String(item.faceValue), price: String(item.price ?? ''),
+    startPrice: String(item.dutch?.startPrice ?? ''), floorPrice: String(item.dutch?.floorPrice ?? ''),
+    stepAmount: String(item.dutch?.stepAmount ?? 1000), stepIntervalMin: String(item.dutch?.stepIntervalMin ?? 10), description: item.description ?? '',
+  }
+}
+export type GradeResult = { faceValueInputRequired: boolean; grades: { name: string; faceValue: number }[] }
+const integer = (value: string) => /^-?\d+$/.test(value.trim()) && Number.isSafeInteger(Number(value))
+const positive = (value: string) => integer(value) && Number(value) > 0
+const priceUnit = (value: string) => positive(value) && Number(value) % 1000 === 0
+
+export function validateListing(draft: ListingDraft, performance: PerformanceSummary, grades: GradeResult, original?: Listing, now = Date.now()): Record<string, string> {
+  const errors: Record<string, string> = {}
+  if (draft.description.length > 1000) errors.description = '설명은 1,000자 이하로 입력해주세요.'
+  if (original && original.status !== 'AVAILABLE') return errors
+  if (!original) {
+    const timestamp = Date.parse(seoulTimestamp(draft.session))
+    if (!Number.isFinite(timestamp) || seoulInput(seoulTimestamp(draft.session)) !== draft.session || timestamp <= now) errors.session = '미래의 공연 회차를 입력해주세요.'
+    else if (draft.session.slice(0, 10) < performance.startsOn || draft.session.slice(0, 10) > performance.endsOn) errors.session = '공연 기간 안의 회차를 입력해주세요.'
+  }
+  if (!positive(draft.quantity)) errors.quantity = '매수는 1 이상의 정수로 입력해주세요.'
+  else if (Number(draft.quantity) > 20) errors.quantity = '한 매물에는 20매까지 등록할 수 있어요.'
+  const numbers = draft.numbers.split(',').map((part) => part.trim())
+  if (numbers.length !== Number(draft.quantity) || numbers.some((part) => !positive(part))) errors.numbers = '번호 칸을 모두 채워주세요. 각 칸은 양의 정수예요.'
+  else if (draft.seatType === 'RESERVED' && new Set(numbers.map(Number)).size !== numbers.length) errors.numbers = '좌석 번호가 중복되었습니다.'
+  if (draft.seatType === 'RESERVED') {
+    if (!integer(draft.floor)) errors.floor = '층은 정수로 입력해주세요.'
+    else if (Number(draft.floor) < -10 || Number(draft.floor) > 99) errors.floor = '층은 -10~99 사이로 입력해주세요.'
+    if (!draft.rowNo.trim()) errors.rowNo = '열을 입력해주세요.'
+  }
+  if (!draft.seatGrade.trim() || (!grades.faceValueInputRequired && !grades.grades.some((grade) => grade.name === draft.seatGrade))) errors.seatGrade = '좌석 등급을 선택하거나 입력해주세요.'
+  if (!draft.delivery.length) errors.delivery = '전달 방법을 1개 이상 선택해주세요.'
+  const faceValue = grades.faceValueInputRequired ? Number(draft.faceValue) : grades.grades.find((grade) => grade.name === draft.seatGrade)?.faceValue ?? 0
+  if (grades.faceValueInputRequired && (!positive(draft.faceValue) || Number(draft.faceValue) > 100_000_000)) errors.faceValue = '정가는 1원 이상 1억 원 이하의 정수로 입력해주세요.'
+  if (draft.type === 'NORMAL') {
+    if (!priceUnit(draft.price)) errors.price = '판매가는 1,000원 이상의 1,000원 단위로 입력해주세요.'
+    else if (Number(draft.price) > faceValue) errors.price = '판매가는 정가를 넘을 수 없습니다.'
+  } else if (original?.type !== 'DUTCH') {
+    if (!priceUnit(draft.startPrice)) errors.startPrice = '시작가는 1,000원 이상의 1,000원 단위로 입력해주세요.'
+    else if (Number(draft.startPrice) > faceValue) errors.startPrice = '시작가는 정가를 넘을 수 없습니다.'
+    if (!priceUnit(draft.floorPrice) || Number(draft.floorPrice) > Number(draft.startPrice)) errors.floorPrice = '최저가는 1,000원 단위이며 시작가 이하여야 합니다.'
+    if (!positive(draft.stepAmount)) errors.stepAmount = '하락폭은 1원 이상의 정수입니다.'
+    if (!positive(draft.stepIntervalMin)) errors.stepIntervalMin = '하락 간격은 1분 이상의 정수입니다.'
+  } else if (original.dutch && original.dutch.startPrice > faceValue) errors.faceValue = '정가를 기존 더치 시작가보다 낮출 수 없습니다.'
+  return errors
+}
+
+/** 배송비. ESCROW-AMT-002가 고정한 플랫폼 상수다. */
+export const SHIPPING_FEE = 3000
+
+/**
+ * 판매자 정산 예정액. 근거는 ESCROW-AMT-001(정산액 = 상품금액 + 배송비, 수수료 0원)이다.
+ *
+ * 배송비가 조건부인 이유는 실제 거래방식이 주문 시점에 하나로 정해지기 때문이다. 여러
+ * 방식을 허용한 매물에서는 AP-MATCH-005의 우선순위(PIN → ONSITE → SHIPPING → OTHER)로
+ * 서버가 고르므로, SHIPPING만 허용한 경우에만 3,000원이 확정된다.
+ */
+export function payoutPreview(draft: ListingDraft): {
+  unitPrice: number; quantity: number; productAmount: number
+  shippingFee: number; shippingCertain: boolean; payout: number
+} {
+  const unitPrice = Number(draft.type === 'NORMAL' ? draft.price : draft.startPrice)
+  const quantity = Number(draft.quantity)
+  const valid = Number.isFinite(unitPrice) && unitPrice > 0 && Number.isSafeInteger(quantity) && quantity > 0
+  const productAmount = valid ? unitPrice * quantity : 0
+  const shippingCertain = draft.delivery.length === 1 && draft.delivery[0] === 'SHIPPING'
+  const shippingFee = shippingCertain ? SHIPPING_FEE : 0
+  return { unitPrice: valid ? unitPrice : 0, quantity: valid ? quantity : 0, productAmount, shippingFee, shippingCertain, payout: productAmount + shippingFee }
+}
+
+export function listingPayload(d: ListingDraft, performanceId: number, manualFaceValue: boolean, negotiable: boolean, original?: Listing, now = Date.now()): Record<string, unknown> {
+  if (original && original.status !== 'AVAILABLE') return { version: original.version, description: d.description.trim() || null }
+  const data: Record<string, unknown> = {
+    quantity: Number(d.quantity), seatType: d.seatType, seatGrade: d.seatGrade.trim(), zone: d.zone.trim() || null,
+    delivery: d.delivery, description: d.description.trim() || null,
+    sellerAttestedAdjacent: d.seatType === 'RESERVED' && Number(d.quantity) >= 2 && d.adjacent,
+    ...(manualFaceValue ? { faceValue: Number(d.faceValue) } : {}),
+    ...(d.seatType === 'RESERVED' ? { floor: Number(d.floor), rowNo: d.rowNo.trim(), seatNumbers: d.numbers.split(',').map(Number) } : { entryNo: d.numbers.split(',').map(Number) }),
+  }
+  if (d.type === 'NORMAL') Object.assign(data, { price: Number(d.price), negotiable })
+  else if (original?.type !== 'DUTCH') data.dutch = {
+    startPrice: Number(d.startPrice), floorPrice: Number(d.floorPrice), stepAmount: Number(d.stepAmount), stepIntervalMin: Number(d.stepIntervalMin),
+    startedAt: new Date(now + 9 * 3600000).toISOString().replace('Z', '+09:00'),
+  }
+  if (!original) Object.assign(data, { performanceId, sessionStartsAt: seoulTimestamp(d.session), type: d.type })
+  else {
+    data.version = original.version
+    if (original.type !== d.type) data.type = d.type
+    // Preserve PATCH semantics: unchanged fields must not trigger state checks/matching.
+    for (const key of Object.keys(data)) {
+      if (key !== 'version' && JSON.stringify(data[key]) === JSON.stringify(original[key as keyof Listing])) delete data[key]
+    }
+    // Seat transitions require the entire new seat-specific field set.
+    if (original.seatType !== d.seatType) Object.assign(data, d.seatType === 'RESERVED'
+      ? { floor: Number(d.floor), rowNo: d.rowNo.trim(), seatNumbers: d.numbers.split(',').map(Number), sellerAttestedAdjacent: Number(d.quantity) >= 2 && d.adjacent }
+      : { entryNo: d.numbers.split(',').map(Number), sellerAttestedAdjacent: false })
+  }
+  return data
+}

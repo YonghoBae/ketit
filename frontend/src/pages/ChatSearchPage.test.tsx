@@ -1,0 +1,215 @@
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import ChatSearchPage from './ChatSearchPage'
+
+const listing = {
+  listingId: 31, performanceId: 7, sessionId: 9, sessionStartsAt: '2026-09-20T19:30:00+09:00',
+  type: 'NORMAL', seatType: 'RESERVED', seatGrade: 'VIP', floor: 1, zone: null, rowNo: 'A',
+  quantity: 2, sellerAttestedAdjacent: true, delivery: ['PIN'], faceValue: 150000,
+  negotiable: false, status: 'AVAILABLE', version: 1, createdAt: '2026-09-01T00:00:00+09:00',
+  performanceTitle: '아이유 콘서트', venueName: 'KETIT 홀', unitPrice: 120000,
+}
+
+const performance = {
+  id: 7, title: '아이유 콘서트', genre: '콘서트', venueName: 'KETIT 홀', posterUrl: null,
+  startsOn: '2026-09-20', endsOn: '2026-09-21', seatScale: 1000, seatGradeParsed: true,
+  seatGradePrices: { VIP: 150000 }, sessionCount: 1,
+}
+
+const chatResponse = {
+  interpretation: {
+    chips: [
+      { filter: 'keyword', value: '아이유', label: '검색어 · 아이유', source: 'performanceQuery' },
+      { filter: 'adjacentOnly', value: true, label: '2매 연석', source: 'query' },
+    ],
+    filters: {
+      dateFrom: null, dateTo: null, time: null, seatTypes: [], seatGrades: [], floors: [], zones: [],
+      maxFrontNumber: null, quantity: 2, adjacentOnly: true, keyword: '아이유', deliveryMethods: [], sort: 'PRICE_ASC',
+    },
+  },
+  unsupportedExpressions: [{ expression: '좋은 자리', reason: 'NO_CRITERION' }],
+  unresolvedValues: [], fallback: null,
+  search: { items: [listing], nextCursor: null, hasNext: false, clearedSelections: [] },
+  totalCount: 312,
+  refinements: [{ filter: 'seatGrades', value: 'R', label: 'R석', count: 198 }],
+}
+
+const filterOptions = {
+  totalCount: 198,
+  options: {
+    seatGrades: [{ value: 'R', label: 'R석', count: 198 }, { value: 'VIP', label: 'VIP석', count: 114 }],
+    quantities: [{ value: 2, label: '2매', count: 198 }],
+  },
+  clearedSelections: [],
+}
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('ChatSearchPage', () => {
+  function stubApi(chat: object = chatResponse, requests: { url: string; init?: RequestInit }[] = []) {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      requests.push({ url, init })
+      if (url.includes('/api/search/chat')) return new Response(JSON.stringify(chat), { status: 200 })
+      if (url.includes('/api/search/filter-options')) return new Response(JSON.stringify(filterOptions), { status: 200 })
+      if (url.includes('/api/search/listings')) {
+        return new Response(JSON.stringify({ items: [listing], nextCursor: null, hasNext: false, clearedSelections: [] }), { status: 200 })
+      }
+      if (url.includes('/api/performances/7')) return new Response(JSON.stringify(performance), { status: 200 })
+      return new Response(null, { status: 404 })
+    }))
+    return requests
+  }
+
+  it('문장을 보내면 대화에 쌓이고 전체 건수와 좁히기 제안을 함께 보여준다', async () => {
+    const requests = stubApi()
+    render(<MemoryRouter initialEntries={['/search']}><ChatSearchPage /></MemoryRouter>)
+
+    await userEvent.type(screen.getByLabelText('메시지'), '아이유 좋은 자리')
+    await userEvent.click(screen.getByRole('button', { name: '전송' }))
+
+    // 보낸 말이 화면에 남는다 — 이전 맥락이 사라지지 않는 것이 대화 화면의 요점이다.
+    expect(await screen.findByText('아이유 좋은 자리')).toBeInTheDocument()
+    // 전체 건수와 보여준 수를 같이 말한다(SRCH-BOT-020).
+    // 건수와 안내가 한 문단이다 — 안내도 봇이 하는 말의 일부다.
+    expect(await screen.findByText(/312건 중 1건 보여드릴게요/)).toBeInTheDocument()
+    expect(screen.getByText(/'좋은 자리'는 기준을 정할 수 없어서 빼고 찾았어요/)).toBeInTheDocument()
+    expect(await screen.findByText('아이유 콘서트')).toBeInTheDocument()
+    // 제안은 값별 건수를 달고 온다(SRCH-BOT-021).
+    expect(screen.getByRole('button', { name: 'R석 조건 넣기' })).toBeInTheDocument()
+
+    const post = requests.find(({ url }) => url.includes('/api/search/chat'))
+    expect(post?.init?.method).toBe('POST')
+    expect(new Headers(post?.init?.headers).get('Authorization')).toBe('Bearer mock-token')
+  })
+
+  it('좁히기를 고르면 모델을 다시 부르지 않고 필터 검색으로 이어간다', async () => {
+    const requests = stubApi()
+    render(<MemoryRouter initialEntries={['/search?q=아이유']}><ChatSearchPage /></MemoryRouter>)
+
+    await userEvent.click(await screen.findByRole('button', { name: 'R석 조건 넣기' }))
+
+    await waitFor(() => expect(requests.some(({ url }) => url.includes('/api/search/listings'))).toBe(true))
+    // 고른 값은 이미 조건이다. 문장이 아니므로 모델을 다시 부르지 않는다(SRCH-BOT-009).
+    expect(requests.filter(({ url }) => url.includes('/api/search/chat'))).toHaveLength(1)
+    const get = requests.find(({ url }) => url.includes('/api/search/listings'))!.url
+    expect(get).toContain('seatGrades=R')
+    expect(get).toContain('keyword=%EC%95%84%EC%9D%B4%EC%9C%A0')
+  })
+
+  it('좁히기가 실패하면 그 조건이 남지 않고 다시 시도할 수 있다', async () => {
+    const requests: { url: string; init?: RequestInit }[] = []
+    let failing = true
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      requests.push({ url, init })
+      if (url.includes('/api/search/chat')) return new Response(JSON.stringify(chatResponse), { status: 200 })
+      if (url.includes('/api/search/filter-options')) return new Response(JSON.stringify(filterOptions), { status: 200 })
+      if (url.includes('/api/search/listings')) {
+        if (failing) { failing = false; return new Response(null, { status: 503 }) }
+        return new Response(JSON.stringify({ items: [listing], nextCursor: null, hasNext: false, clearedSelections: [] }), { status: 200 })
+      }
+      if (url.includes('/api/performances/7')) return new Response(JSON.stringify(performance), { status: 200 })
+      return new Response(null, { status: 404 })
+    }))
+    render(<MemoryRouter initialEntries={['/search?q=아이유']}><ChatSearchPage /></MemoryRouter>)
+
+    await userEvent.click(await screen.findByRole('button', { name: 'R석 조건 넣기' }))
+    await screen.findByRole('alert')
+
+    // 실패한 조건이 남으면 다음 호출에 얹혀 나간다. 여기서 R석을 빼고 다시 보내야 맞다.
+    const retry = screen.getByRole('button', { name: '다시 시도' })
+    await userEvent.click(retry)
+
+    const listingCalls = requests.filter(({ url }) => url.includes('/api/search/listings'))
+    await waitFor(() => expect(listingCalls.length).toBeGreaterThanOrEqual(2))
+    // 재시도는 같은 조건을 한 번 더 보낸다 — 실패한 조건이 누적되지 않는다.
+    expect(listingCalls[1].url).toContain('seatGrades=R')
+    expect(listingCalls[1].url.match(/seatGrades=/g)).toHaveLength(1)
+    // 재시도로 사용자 발화가 두 번 쌓이지 않는다 — 같은 말을 두 번 한 것처럼 보인다.
+    // 버튼 이름에도 'R석'이 들어가므로 내 말풍선(Bubble from="me")만 센다.
+    expect(screen.getAllByText('R석', { selector: 'div' })).toHaveLength(1)
+  })
+
+  it('조건 칩을 지우면 그 조건을 뺀 검색으로 이어간다', async () => {
+    const requests = stubApi()
+    render(<MemoryRouter initialEntries={['/search?q=아이유']}><ChatSearchPage /></MemoryRouter>)
+
+    // 서버는 `2매 연석`을 한 칩으로 주지만 화면은 조건에서 칩을 다시 만든다 — 수량과
+    // 연석은 따로 뺄 수 있어야 한다.
+    await userEvent.click(await screen.findByRole('button', { name: '연석만 보기 조건 빼기' }))
+
+    await waitFor(() => expect(requests.some(({ url }) => url.includes('/api/search/listings'))).toBe(true))
+    const get = requests.find(({ url }) => url.includes('/api/search/listings'))!.url
+    expect(get).not.toContain('adjacentOnly')
+    expect(get).toContain('keyword=%EC%95%84%EC%9D%B4%EC%9C%A0')
+  })
+
+  it('0건이면 자동구매로 갈 길을 준다', async () => {
+    stubApi({ ...chatResponse, totalCount: 0, refinements: [], search: { items: [], nextCursor: null, hasNext: false, clearedSelections: [] } })
+    render(<MemoryRouter initialEntries={['/search?q=아이유']}><ChatSearchPage /></MemoryRouter>)
+
+    expect(await screen.findByText(/조건에 맞는 매물이 없어요/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '이 조건으로 자동구매 걸기' })).toBeInTheDocument()
+  })
+
+  // 무엇을 볼지가 없으면 그 자체가 답이다. 조건을 빼고 전체를 보여주면 `뮤지컬`을 물은
+  // 사람에게 국악·연극을 내놓게 된다(SRCH-BOT-007).
+  it('없는 장르를 물으면 없다고 말하고 있는 장르를 건수와 함께 권한다', async () => {
+    stubApi({
+      ...chatResponse,
+      interpretation: { chips: [], filters: { ...chatResponse.interpretation.filters, keyword: null, genres: [] } },
+      unsupportedExpressions: [{ expression: '재밌는', reason: 'NO_CRITERION' }],
+      unresolvedValues: [{ filter: 'genres', value: '뮤지컬', reason: 'NOT_FOUND' }],
+      totalCount: 0,
+      search: { items: [], nextCursor: null, hasNext: false, clearedSelections: [] },
+      refinements: [
+        { filter: 'genres', value: '연극', label: '연극', count: 149 },
+        { filter: 'genres', value: '서양음악(클래식)', label: '서양음악(클래식)', count: 138 },
+      ],
+    })
+    render(<MemoryRouter initialEntries={['/search/chat?q=이번주 재밌는 뮤지컬 없냐']}><ChatSearchPage /></MemoryRouter>)
+
+    expect(await screen.findByText(/뮤지컬 매물이 없어요/)).toBeInTheDocument()
+    // `조건에 맞는 매물이 없어요`를 덧붙이지 않는다 — 없다는 말을 두 번 하는 셈이다.
+    expect(screen.queryByText(/조건에 맞는 매물이 없어요/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '연극 조건 넣기' })).toHaveTextContent('149')
+    expect(screen.getByRole('link', { name: '이 조건으로 자동구매 걸기' })).toBeInTheDocument()
+  })
+
+  // 날짜도 같은 모양이다. 언제 볼지를 정해서 물었으므로 날짜를 빼고 아무 날짜나 보여주면
+  // 답이 아니다. 그리고 ISO를 그대로 읽히지 않는다.
+  it('회차가 없는 기간을 물으면 날짜를 사람 말로 알리고 있는 날짜를 권한다', async () => {
+    stubApi({
+      ...chatResponse,
+      interpretation: { chips: [], filters: { ...chatResponse.interpretation.filters, keyword: null, quantity: null } },
+      unsupportedExpressions: [],
+      unresolvedValues: [
+        { filter: 'dateFrom', value: '2027-03-01', reason: 'NOT_FOUND' },
+        { filter: 'dateTo', value: '2027-03-31', reason: 'NOT_FOUND' },
+      ],
+      totalCount: 0,
+      search: { items: [], nextCursor: null, hasNext: false, clearedSelections: [] },
+      refinements: [{ filter: 'dateFrom', value: '2026-09-20', label: '9월 20일 (일)', count: 87 }],
+    })
+    render(<MemoryRouter initialEntries={['/search/chat?q=내년 3월 공연']}><ChatSearchPage /></MemoryRouter>)
+
+    expect(await screen.findByText(/3월 1일~3월 31일에는 공연이 없어요/)).toBeInTheDocument()
+    expect(screen.queryByText(/2027-03-01/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '9월 20일 (일) 조건 넣기' })).toBeInTheDocument()
+  })
+
+  it('200자를 넘는 문장은 보내지 않는다', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    render(<MemoryRouter initialEntries={['/search']}><ChatSearchPage /></MemoryRouter>)
+
+    // 길이는 화면이 아니라 보내기에서 막는다(SRCH-BOT-003의 200자 제한).
+    await userEvent.type(screen.getByLabelText('메시지'), '가'.repeat(201))
+    await userEvent.click(screen.getByRole('button', { name: '전송' }))
+
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+})

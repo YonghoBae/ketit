@@ -1,11 +1,18 @@
 import { Link, Navigate, useParams } from 'react-router'
 import { CheckIcon } from '../AppShell/icons'
-import { won } from '../data/mockData'
+import { orderOriginLabel, won } from '../data/mockData'
 import { useStore } from '../data/store'
+import TicketStub from '../features/trade/TicketStub'
 import EscrowTimeline from '../features/trade/EscrowTimeline'
-import TransferTimeline from '../features/trade/TransferTimeline'
+import OrderChatSummary from '../features/chat/OrderChatSummary'
 
 export default function TradePage() {
+  const { orderId } = useParams()
+  if (/^[1-9][0-9]*$/.test(orderId ?? '')) return <OrderChatSummary key={orderId} orderId={Number(orderId)} />
+  return <PrototypeTradePage />
+}
+
+function PrototypeTradePage() {
   const { orderId } = useParams()
   const { getOrder, getTicket, confirmOrder } = useStore()
   const order = getOrder(orderId ?? '')
@@ -20,12 +27,12 @@ export default function TradePage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <h1 className="sr-only text-2xl font-bold text-ink md:not-sr-only">거래 진행</h1>
+      <h1 className="sr-only">거래 진행</h1>
       <div className="grid grid-cols-1 gap-6 md:grid-cols-[1fr_360px]">
         <div className="flex flex-col gap-4">
           <section className="rounded-lg border border-green-line bg-green-soft p-5">
-            <p className="text-xs font-extrabold tracking-[0.04em] text-green-deep">
-              GETIT 에스크로 주문
+            <p className="text-xs font-extrabold tracking-[0.04em] text-brand-green">
+              KETIT 에스크로 주문
             </p>
             <h2 className="mt-1.5 text-[17px] font-extrabold tracking-[-0.03em] text-ink">
               {confirmed
@@ -42,7 +49,7 @@ export default function TradePage() {
             {/* 원본 `.success-icon` — 50px 원형 체크 배지. */}
             <span
               aria-hidden="true"
-              className="mx-auto mb-3 grid size-[50px] place-items-center rounded-pill border border-green-line bg-green-soft text-green-deep shadow-sm md:mx-0"
+              className="mx-auto mb-3 grid size-[50px] place-items-center rounded-pill border border-green-line bg-green-soft text-brand-green shadow-sm md:mx-0"
             >
               <CheckIcon className="size-6" />
             </span>
@@ -61,28 +68,27 @@ export default function TradePage() {
                   : '판매자 양도부터 양도 확인까지 거래 상태를 계속 확인해요.'}
             </p>
             <p className="mt-3 text-sm text-ink-secondary">
-              {order.method} · {won(order.amount + order.deliveryFee)} · {order.paidAtLabel}
+              {order.method} · {order.paidAtLabel}
             </p>
           </div>
           <section className="flex flex-col gap-2">
-            <h2 className="text-sm font-bold text-ink">양도 진행</h2>
-            <TransferTimeline order={order} />
-          </section>
-          <section className="flex flex-col gap-2">
-            <h2 className="text-sm font-bold text-ink">주문 상태 흐름</h2>
+            <h2 className="text-base font-bold text-ink">주문 상태 흐름</h2>
             <EscrowTimeline order={order} />
           </section>
         </div>
-        <aside className="flex h-fit flex-col gap-4 rounded-md bg-surface p-5">
-          <div>
-            <p className="text-xs text-ink-secondary">티켓</p>
-            <p className="text-base font-bold text-ink">{ticket.title}</p>
-            <p className="mt-0.5 text-sm text-ink-secondary">
-              {ticket.dateLabel} · {ticket.seatGrade} {ticket.seatDetail} ·{' '}
-              {ticket.quantityLabel}
-            </p>
-          </div>
-          <dl className="flex flex-col gap-2 border-t border-line pt-4">
+        <TicketStub
+          stub={
+            <>
+              {/* `티켓` 라벨은 뺐다 — 티켓 형태 카드 위에서 형태가 이미 하는 말이다. */}
+              <p className="text-base font-bold text-ink">{ticket.title}</p>
+              <p className="mt-0.5 text-sm text-ink-secondary">
+                {ticket.dateLabel} · {ticket.seatGrade} {ticket.seatDetail} ·{' '}
+                {ticket.quantityLabel}
+              </p>
+            </>
+          }
+        >
+          <dl className="flex flex-col gap-2">
             <div className="flex justify-between gap-4">
               <dt className="text-sm text-ink-secondary">양도 방식</dt>
               <dd className="text-sm font-semibold text-ink">
@@ -91,7 +97,8 @@ export default function TradePage() {
             </div>
             <div className="flex justify-between gap-4">
               <dt className="text-sm text-ink-secondary">구매 방식</dt>
-              <dd className="text-sm font-semibold text-ink">조건부 예약구매 완료</dd>
+              {/* 하드코딩하지 않는다 — 자동구매로 체결된 주문만 그렇게 말한다. */}
+              <dd className="text-sm font-semibold text-ink">{orderOriginLabel(order)}</dd>
             </div>
           </dl>
           <dl className="flex flex-col gap-2 border-t border-line pt-4">
@@ -99,12 +106,12 @@ export default function TradePage() {
               <dt className="text-sm text-ink-secondary">티켓 금액</dt>
               <dd className="text-sm font-semibold text-ink">{won(order.amount)}</dd>
             </div>
-            <div className="flex justify-between gap-4">
+            {order.deliveryFee > 0 && <div className="flex justify-between gap-4">
               <dt className="text-sm text-ink-secondary">배송비</dt>
               <dd className="text-sm font-semibold text-ink">{won(order.deliveryFee)}</dd>
-            </div>
+            </div>}
             <div className="flex justify-between gap-4">
-              <dt className="text-sm text-ink-secondary">정가 (KOPIS 연동)</dt>
+              <dt className="text-sm text-ink-secondary">정가</dt>
               <dd className="text-sm font-semibold text-ink-secondary line-through">
                 {won(ticket.listPrice)}
               </dd>
@@ -132,9 +139,10 @@ export default function TradePage() {
             </div>
           ) : confirmed ? (
             <div className="flex flex-col gap-2">
-              <p className="rounded-md bg-green-soft px-4 py-3 text-center text-sm font-bold text-green-deep">
+              <p className="rounded-md bg-green-soft px-4 py-3 text-center text-sm font-bold text-brand-green">
                 구매확정 완료
               </p>
+              <Link to="/my/reviews/write" className="inline-flex min-h-11 items-center justify-center font-bold text-brand-green">확정 주문 리뷰 보기</Link>
               <p className="text-xs text-ink-secondary">
                 구매확정은 되돌릴 수 없어요. 보관하던 대금은 판매자 정산계좌로 지급됐고, 이
                 주문은 더 이상 상태가 바뀌지 않아요.
@@ -148,12 +156,12 @@ export default function TradePage() {
                   to={`/trade/${order.id}/dispute`}
                   className="flex min-h-[50px] items-center justify-center rounded-md border border-line px-3 text-center text-sm font-bold text-ink transition-colors hover:bg-soft"
                 >
-                  문제 신고 (분쟁 접수)
+                  문제 신고
                 </Link>
                 <button
                   type="button"
                   onClick={() => confirmOrder(order.id)}
-                  className="min-h-[50px] rounded-md bg-green-deep text-base font-bold text-surface transition-colors hover:bg-green"
+                  className="min-h-[50px] rounded-md bg-ink text-base font-bold text-surface transition-opacity hover:opacity-90"
                 >
                   구매확정하기
                 </button>
@@ -166,7 +174,7 @@ export default function TradePage() {
               </p>
             </>
           )}
-        </aside>
+        </TicketStub>
       </div>
     </div>
   )

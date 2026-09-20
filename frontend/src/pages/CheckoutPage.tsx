@@ -29,7 +29,7 @@ export default function CheckoutPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <h1 className="sr-only text-2xl font-bold text-ink md:not-sr-only">안전결제</h1>
+      <h1 className="sr-only">안전결제</h1>
       <div className="grid grid-cols-1 gap-6 md:grid-cols-[1fr_360px]">
         <div className="flex flex-col gap-4">
           {/* 원본 `.pay-card` */}
@@ -47,13 +47,12 @@ export default function CheckoutPage() {
                 {ticket.dateLabel} · {ticket.seatGrade} {ticket.seatDetail} ·{' '}
                 {ticket.quantityLabel}
               </p>
-              <p className="mt-1 text-base font-extrabold text-ink">{won(ticket.price)}</p>
             </div>
           </section>
 
           {/* 원본 `.pay-section` 주문 결제 금액 */}
           <section aria-labelledby="amount-title" className="flex flex-col gap-2">
-            <h2 id="amount-title" className="text-sm font-bold text-ink">
+            <h2 id="amount-title" className="text-base font-bold text-ink">
               주문 결제 금액
             </h2>
             <PriceBreakdown
@@ -63,7 +62,7 @@ export default function CheckoutPage() {
               deliveryLabel={ticket.delivery}
             />
             <div className="flex gap-2 rounded-md bg-green-soft p-3">
-              <ShieldIcon className="mt-0.5 size-5 shrink-0 text-green-deep" />
+              <ShieldIcon className="mt-0.5 size-5 shrink-0 text-brand-green" />
               <p className="text-xs text-ink">
                 정가보다 <b className="font-bold">{won(ticket.listPrice - ticket.price)}</b>{' '}
                 낮아요. {checkoutCopy.capNote}
@@ -73,7 +72,7 @@ export default function CheckoutPage() {
 
           {/* 원본 `.protection` */}
           <div className="rounded-md bg-green-soft p-4">
-            <strong className="text-sm font-bold text-green-deep">
+            <strong className="text-sm font-bold text-brand-green">
               {checkoutCopy.escrowTitle}
             </strong>
             <p className="mt-1 text-xs text-ink">{checkoutCopy.escrowBody}</p>
@@ -82,16 +81,16 @@ export default function CheckoutPage() {
 
         <aside className="flex h-fit flex-col gap-3 rounded-md bg-surface p-5">
           <div className="flex items-center justify-between gap-4">
-            <h2 className="text-sm font-bold text-ink">양도 방식</h2>
+            <h2 className="text-base font-bold text-ink">양도 방식</h2>
             <p className="text-sm font-semibold text-ink">{ticket.deliveryOptions[0]}</p>
           </div>
           <p className="text-xs text-ink-secondary">{ticket.transferNote}</p>
 
           <div className="flex items-center justify-between gap-4 border-t border-line pt-4">
-            <h2 className="text-sm font-bold text-ink">결제 수단</h2>
+            <h2 className="text-base font-bold text-ink">결제수단</h2>
             <Link
               to="/my/payments"
-              className="flex min-h-[44px] items-center text-sm font-bold text-green-deep"
+              className="flex min-h-[44px] items-center text-sm font-bold text-brand-green"
             >
               {checkoutCopy.changeMethodLabel}
             </Link>
@@ -114,7 +113,7 @@ export default function CheckoutPage() {
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-soft px-3 py-2">
             <span className="text-xs text-ink-secondary">{checkoutCopy.installmentLabel}</span>
-            <span className="text-xs font-bold text-green-deep">
+            <span className="text-xs font-bold text-brand-green">
               {checkoutCopy.recurringLabel}
             </span>
           </div>
@@ -123,11 +122,11 @@ export default function CheckoutPage() {
 
       {/* 원본 `.pay-bottom`. 승인 버튼은 화면에 하나뿐이다 — 모바일에서는 고정 바,
           데스크톱에서는 본문 흐름 안의 버튼으로 자리만 바뀐다. */}
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface px-4 py-3 md:static md:border-0 md:bg-transparent md:p-0">
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:static md:border-0 md:bg-transparent md:p-0">
         <button
           type="button"
           onClick={pay}
-          className="min-h-[52px] w-full rounded-md bg-green-deep text-base font-bold text-surface transition-colors hover:bg-green"
+          className="min-h-[52px] w-full rounded-md bg-ink text-base font-bold text-surface transition-opacity hover:opacity-90"
         >
           {won(total)} 안전결제 승인하기
         </button>

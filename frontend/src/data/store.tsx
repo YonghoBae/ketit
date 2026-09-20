@@ -1,10 +1,12 @@
 import { createContext, useContext, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
+  addresses as addressFixtures,
   agentFromDraft,
   chatMessages as chatMessageFixtures,
   chatThreads as chatThreadFixtures,
   initialAgents,
   initialOrders,
+  paymentMethods as paymentMethodFixtures,
   priceOffers as priceOfferFixtures,
   recentlyViewed as recentlyViewedFixtures,
   reverseListings as reverseListingFixtures,
@@ -12,11 +14,13 @@ import {
   targetReservations as targetReservationFixtures,
   tickets as ticketFixtures,
   wishlist as wishlistFixtures,
+  type Address,
   type Agent,
   type AgentDraft,
   type ChatMessage,
   type ChatThread,
   type Order,
+  type PaymentMethod,
   type PriceOffer,
   type ReverseListing,
   type SellerListing,
@@ -25,7 +29,7 @@ import {
   type TicketRef,
 } from './mockData'
 
-/** 더치옥션 매물을 함께 만들 때의 가격 조건. 없으면 일반 매물이다. */
+/** 자동인하 매물을 함께 만들 때의 가격 조건. 없으면 일반 매물이다. */
 export type SellerListingDraft = Omit<SellerListing, 'id' | 'status' | 'reverseListingId'> & {
   reverse?: Omit<ReverseListing, 'id' | 'ticketId' | 'status'>
 }
@@ -45,9 +49,13 @@ type Store = {
   sellerListings: SellerListing[]
   reverseListings: ReverseListing[]
   targetReservations: TargetReservation[]
+  addresses: Address[]
+  paymentMethods: PaymentMethod[]
   getTicket(id: string): Ticket | undefined
   getOrder(id: string): Order | undefined
   addAgent(draft: AgentDraft): Agent
+  /** ACTIVE 자동구매만 멈춘다. 다른 상태는 그대로 둔다. */
+  pauseAgent(agentId: string): void
   createOrder(ticketId: string): Order
   confirmOrder(orderId: string): void
   disputeOrder(orderId: string): void
@@ -59,6 +67,17 @@ type Store = {
   addSellerListing(draft: SellerListingDraft): SellerListing
   addTargetReservation(draft: TargetReservationDraft): TargetReservation
   cancelTargetReservation(id: string): void
+  addAddress(draft: Omit<Address, 'id'>): Address
+  updateAddress(id: string, patch: Partial<Omit<Address, 'id'>>): void
+  /** 카드 원문·CVC는 받지 않는다. 마스킹된 표기만 저장한다. */
+  addPaymentMethod(draft: Omit<PaymentMethod, 'id'>): PaymentMethod
+}
+
+/** 기본 배송지는 항상 정확히 하나다 — 목록 어디를 고쳐도 이 규칙으로 다시 정리한다. */
+function normalizeDefault(list: Address[], preferredId?: string): Address[] {
+  if (list.length === 0) return list
+  const winner = list.find((a) => a.id === preferredId) ?? list.find((a) => a.isDefault) ?? list[0]
+  return list.map((a) => ({ ...a, isDefault: a.id === winner.id }))
 }
 
 const StoreContext = createContext<Store | null>(null)
@@ -74,6 +93,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [reverseListings, setReverseListings] = useState<ReverseListing[]>(reverseListingFixtures)
   const [targetReservations, setTargetReservations] =
     useState<TargetReservation[]>(targetReservationFixtures)
+  const [addressList, setAddressList] = useState<Address[]>(addressFixtures)
+  const [methods, setMethods] = useState<PaymentMethod[]>(paymentMethodFixtures)
 
   // 한 핸들러에서 두 번 불려도 충돌하지 않도록 배열 길이가 아니라 단조 카운터로 만든다.
   const seq = useRef(0)
@@ -94,6 +115,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       sellerListings,
       reverseListings,
       targetReservations,
+      addresses: addressList,
+      paymentMethods: methods,
       getTicket,
       getOrder: (id) => orders.find((o) => o.id === id),
       addAgent(draft) {
@@ -101,17 +124,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setAgents((prev) => [agent, ...prev])
         return agent
       },
+      pauseAgent(agentId) {
+        setAgents((prev) =>
+          prev.map((a) =>
+            a.id === agentId && a.status === 'ACTIVE' ? { ...a, status: 'PAUSED' } : a,
+          ),
+        )
+      },
       createOrder(ticketId) {
         const ticket = getTicket(ticketId)
         if (!ticket) throw new Error(`unknown ticket: ${ticketId}`)
         const order: Order = {
           id: `order-${orders.length + 1}`,
           ticketId,
+          sessionStartsAt: '2027-12-31T23:59:00+09:00',
           status: 'PAID',
           method: '현대카드 •••• 4921',
           amount: ticket.price,
           deliveryFee: ticket.deliveryFee,
           paidAtLabel: '방금',
+          // 체크아웃에서만 불린다. 자동구매 자동결제 경로는 아직 없다.
+          origin: 'CHECKOUT',
         }
         setOrders((prev) => [...prev, order])
         return order
@@ -211,7 +244,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             {
               id: nextId('wish'),
               ticketId,
-              badge: reverse ? '실시간 인하 중' : '안전결제',
+              badge: reverse ? '자동인하 중' : '안전결제',
               ...(reverse ? { reverseListingId: reverse.id } : {}),
             },
           ]
@@ -250,8 +283,33 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           prev.map((t) => (t.id === id && t.status === 'ACTIVE' ? { ...t, status: 'CANCELLED' } : t)),
         )
       },
+      addAddress(draft) {
+        const address: Address = { id: nextId('addr'), ...draft }
+        setAddressList((prev) =>
+          normalizeDefault([...prev, address], draft.isDefault ? address.id : undefined),
+        )
+        return address
+      },
+      updateAddress(id, patch) {
+        setAddressList((prev) =>
+          normalizeDefault(
+            prev.map((a) => (a.id === id ? { ...a, ...patch } : a)),
+            patch.isDefault ? id : undefined,
+          ),
+        )
+      },
+      addPaymentMethod(draft) {
+        const method: PaymentMethod = { id: nextId('pm'), ...draft }
+        // 주 결제 카드는 하나뿐이다 — 새 카드가 주 카드면 나머지가 자리를 비운다.
+        setMethods((prev) =>
+          draft.primary
+            ? [...prev.map((m) => ({ ...m, primary: false })), method]
+            : [...prev, method],
+        )
+        return method
+      },
     }
-  }, [agents, orders, messages, offers, wishlist, recentlyViewed, sellerListings, reverseListings, targetReservations])
+  }, [agents, orders, messages, offers, wishlist, recentlyViewed, sellerListings, reverseListings, targetReservations, addressList, methods])
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>
 }

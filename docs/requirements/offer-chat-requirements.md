@@ -6,11 +6,11 @@
 
 ## 1. 목적과 범위
 
-매물의 1:1 채팅과, 일반매물(`listing.type = NORMAL`)의 공개가격을 건드리지 않는 별도 협상 채널인 가격제안(`price_offer`)을 정의한다. 가격제안이 판매자에게 수락되면 해당 구매자에게만 10분간 매물을 예약해 제안가 결제 권한을 주는 지점까지가 이 문서의 범위다.
+매물 구매 전 협상 채널인 가격제안(`price_offer`, 일반매물 `listing.type = NORMAL`의 공개가격을 건드리지 않는다)과, 결제 이후 실거래에 쓰는 매물의 1:1 채팅을 정의한다. 가격제안이 판매자에게 수락되면 해당 구매자에게만 10분간 매물을 예약해 제안가 결제 권한을 주는 지점까지가 이 문서의 범위다.
 
-채팅방은 두 가지 역할을 겸한다. 하나는 구매 전 문의·협상 채널이고(구매자가 연다, `OFFER-CHAT-001`), 다른 하나는 체결 이후의 주문 채팅이다(`OFFER-CHAT-002`·`OFFER-CHAT-011`). 두 번째 역할은 주소 교환·PIN 전달·분쟁 증빙이 채팅 기록에 의존하므로 **주문마다 반드시 존재해야 한다.** 따라서 구매 전 방이 없었던 주문에도 체결 시점에 방이 만들어진다.
+**채팅방은 결제(주문 생성) 시점에만 만들어지며 역할은 주문 채팅 하나뿐이다.** 구매 전 협상은 방 없이 가격제안만으로 이뤄진다(`OFFER-OFFER-003`) — 판매자와 자유롭게 대화하는 문의 채널은 결제 전에 존재하지 않는다. 결제가 끝나면 그 순간 방이 처음 만들어지고(`OFFER-CHAT-001`), 주소 교환·PIN 전달·분쟁 증빙 등 실거래에 필요한 대화는 그 방에서 이뤄진다. 방이 주문마다 반드시 있어야 하는 이유도 이것이다.
 
-채팅은 매물유형과 무관하게 열리고, 가격제안만 일반매물로 한정된다. 원본 §13.3이 가격제안 가능 여부(`negotiable`)를 일반매물 등록 항목으로 한정했기 때문이며, 더치 매물의 문의를 막을 근거는 원본 어디에도 없다.
+가격제안은 일반매물로 한정된다. 원본 §13.3이 가격제안 가능 여부(`negotiable`)를 일반매물 등록 항목으로 한정했기 때문이다. 더치 매물(`listing.type = DUTCH`)은 협상 없이 즉시구매·자동구매 매칭으로만 거래되며, 그 매물에도 결제 후 주문 채팅은 똑같이 열린다.
 
 ### 1.1 범위 밖 (원본 문서가 만들지 않기로 한 것 + 다른 문서가 정본인 것)
 
@@ -20,8 +20,8 @@
 - 채팅의 파일·음성 메시지, 반응, 답장, 메시지 수정·삭제, 입력 중 표시는 만들지 않는다.
 - 메시지별 읽음 표시는 만들지 않는다. 방 단위 안 읽은 수만 계산한다.
 - 판매자의 역제안(counter-offer)과 최저 제안가 입력은 만들지 않는다.
-- 더치옥션 매물(`listing.type = DUTCH`)에는 가격제안을 만들지 않는다. 채팅방은 더치 매물에도 정상적으로 열린다.
-- 주문의 생성 조건과 결제 승인 절차는 `ESCROW`와 `AP-PAY-*`가 정본이며, 이 문서는 그 주문 생성 트랜잭션이 채팅방을 확보한다는 사실(`OFFER-CHAT-011`)만 정의한다.
+- 더치옥션 매물(`listing.type = DUTCH`)에는 가격제안을 만들지 않는다. 결제 후 주문 채팅은 더치 매물에도 정상적으로 열린다.
+- 주문의 생성 조건과 결제 승인 절차는 `ESCROW`와 `AP-PAY-*`가 정본이며, 이 문서는 그 주문 생성 트랜잭션이 채팅방을 만든다는 사실(`OFFER-CHAT-001`)만 정의한다.
 - `AVAILABLE` 복귀 시 판매자 제재 상태를 확인하는 가드는 `LIST-STATE-007`이 정본이며, 이 문서는 예약 만료 경로가 그 확인을 지난다는 것만 지목한다.
 - HTTP 오류코드 관례(스키마에 없는 필드 400, 잘못된 값 422, 타인 리소스 403, 없는 기능 404)는 `escrow-order-requirements.md` §1.2가 정본이다.
 
@@ -44,9 +44,7 @@
 
 | ID | Normative rule |
 |---|---|
-| OFFER-CHAT-001 | A buyer opens exactly one chat room per listing and buyer pair, for DUTCH listings as well as NORMAL ones. |
-| OFFER-CHAT-002 | The purchasing buyer's room continues as the order chat with the same participants. |
-| OFFER-CHAT-003 | Rooms of buyers who did not win become read-only once the listing reaches SOLD or the seller deletes or deactivates it. |
+| OFFER-CHAT-001 | Order creation creates exactly one chat room per listing and buyer pair, for DUTCH listings as well as NORMAL ones; no chat room exists before an order is created. |
 | OFFER-CHAT-004 | User-sent message types are TEXT and IMAGE only. |
 | OFFER-CHAT-005 | An image message carries at most 5 images of at most 5MB each in JPEG or PNG only. |
 | OFFER-CHAT-006 | Image bytes are stored on the app server local disk and the DB keeps path, original name, MIME type, and size. |
@@ -54,10 +52,10 @@
 | OFFER-CHAT-008 | Unread count is derived per room from each participant's last_read_message_id without per-message read receipts. |
 | OFFER-CHAT-009 | Sending and listing messages use REST while new-message notification uses WebSocket after the MySQL commit. |
 | OFFER-CHAT-010 | A dropped WebSocket connection never invalidates a message and reconnection recovers gaps by REST from the last read message. |
-| OFFER-CHAT-011 | Order creation reuses the existing listing-and-buyer room or creates one and links chat_room.order_id, so every order has an order chat on every purchase path. |
+| OFFER-CHAT-011 | A participant hides a closed order's room from their own list only; the room, its messages, and the counterpart's list are unchanged, and a later message never unhides it. |
 | OFFER-OFFER-001 | A price offer never changes listing.price and its acceptance never runs agent matching. |
 | OFFER-OFFER-002 | The seller chooses only negotiable or not at listing registration, with no minimum offer price input. |
-| OFFER-OFFER-003 | A non-negotiable listing still opens chat but exposes no price offer action. |
+| OFFER-OFFER-003 | A non-negotiable listing, a DUTCH listing, a listing that is no longer AVAILABLE, or the listing's own seller exposes no price offer action. |
 | OFFER-OFFER-004 | An offer is a per-ticket unit price satisfying all three conditions: at least 10% of face value, below the current public unit price, and a multiple of 1,000 KRW. |
 | OFFER-OFFER-005 | The minimum offer unit price is ceil(face_value x 10% / 1,000) x 1,000. |
 | OFFER-OFFER-006 | A buyer may create at most 3 offers per listing, counting REJECTED, WITHDRAWN, and EXPIRED ones. |
@@ -66,7 +64,7 @@
 | OFFER-OFFER-009 | The seller may compare several PENDING offers but accept only one, and acceptance rejects the remaining PENDING offers. |
 | OFFER-OFFER-010 | The buyer may withdraw a PENDING offer and may not withdraw after ACCEPTED. |
 | OFFER-OFFER-011 | Offer status transitions are limited to PENDING to ACCEPTED, REJECTED, or WITHDRAWN, and ACCEPTED to PAID or EXPIRED. |
-| OFFER-OFFER-012 | A price offer is rendered as a transaction event card in the chat room and is not a user-sent message type. |
+| OFFER-OFFER-013 | Any transition that takes a listing out of AVAILABLE through a path other than offer acceptance also rejects that listing's remaining PENDING offers in the same transaction. |
 | OFFER-RESV-001 | Acceptance immediately reserves the listing for that buyer for 10 minutes with RESERVED, reserved_buyer_id, and reserved_until. |
 | OFFER-RESV-002 | During the reservation other manual purchases and agent matching are blocked while the public price stays unchanged. |
 | OFFER-RESV-003 | Absence of payment within 10 minutes turns the offer EXPIRED and the listing back to AVAILABLE. |
@@ -77,18 +75,15 @@
 
 ## 4. 채팅 요구사항
 
-채팅은 구매 전 문의·협상 수단이자 체결 이후의 주문 채팅이며, 결제·정산 상태를 바꾸는 어떤 권한도 갖지 않는다. 거래 상태의 원본은 언제나 `listing`·`price_offer`·`order`이고 채팅은 그 위의 대화 기록이다.
+채팅은 결제 이후의 주문 채팅이며, 결제·정산 상태를 바꾸는 어떤 권한도 갖지 않는다. 거래 상태의 원본은 언제나 `listing`·`price_offer`·`order`이고 채팅은 그 위의 대화 기록이다. 결제 전 협상은 채팅 없이 가격제안만으로 이뤄진다(§5).
 
-- **OFFER-CHAT-001** 구매 전 문의에서는 구매 희망자가 채팅을 시작하며 `매물 + 구매자`당 방을 정확히 하나만 만든다. 매물유형이 `DUTCH`여도 방은 열린다.
-  - 같은 구매자가 같은 매물에 두 번째 방을 열면 기존 `chat_room`을 반환하고 새 행을 만들지 않는다.
-  - 더치 매물의 방에서는 가격제안 동작만 노출하지 않으며, 그 외 메시지 전송·조회는 일반매물과 같다. 협상할 수 없다는 것과 물어볼 수 없다는 것은 다른 이야기다.
-  - 판매자는 방을 먼저 열 수 없다. 판매자 쪽에는 구매자가 만든 방과 체결로 서버가 만든 방(`OFFER-CHAT-011`)만 목록에 나타난다.
-  - 방은 `listing_id`와 `buyer_id`의 조합에 유일 제약을 둔다.
-- **OFFER-CHAT-002** 구매가 체결된 방은 같은 참여자가 그대로 주문 채팅으로 계속 사용한다.
-  - 체결 시 `chat_room.order_id`를 채우고 새 방을 만들지 않는다. 이전 대화 기록은 그대로 남는다.
-- **OFFER-CHAT-003** 낙찰받지 못한 다른 구매자의 방은 매물이 판매(`SOLD`)되거나 판매자가 매물을 삭제·비활성화(`LIST-STATE-003`)하면 읽기 전용이 된다.
-  - 읽기 전용 방은 조회만 허용하고 메시지 전송과 가격제안 생성을 상태 충돌로 거부한다.
-  - `listing`에는 `CANCELLED` 상태가 없다(고정 어휘: `AVAILABLE`·`RESERVED`·`PAYMENT_PENDING`·`SUSPENDED_BY_POLICY`·`SOLD`). 매물이 거래 대상에서 사라지는 경로는 체결로 인한 `SOLD`와 판매자의 삭제·비활성화 둘뿐이므로 읽기 전용 전환 조건도 그 둘이다.
+- **OFFER-CHAT-001** 채팅방은 주문이 생성되는 트랜잭션에서만 만들어지며, `매물 + 구매자`당 방을 정확히 하나만 만든다. 매물유형이 `DUTCH`여도 방은 열린다.
+  - 주문 생성 전에는 그 매물·구매자 조합의 방이 아예 존재하지 않는다. 판매자와 자유롭게 대화하는 문의 채널은 결제 전에 없다 — 결제 전에 판매자에게 궁금한 점을 확인할 방법은 없고, 협상은 §5의 가격제안 하나뿐이다.
+  - 참여자는 그 주문의 구매자와 매물의 판매자이며, 메시지 종류·이미지 제한·안 읽은 수·알림 규칙은 아래 `OFFER-CHAT-004`~`OFFER-CHAT-010`을 그대로 따른다. 주문 채팅 전용 방 종류를 새로 만들지 않는다.
+  - 이로써 구매 경로와 무관하게 모든 주문에 주문 채팅이 정확히 하나 존재한다 — 자동구매(에이전트 체결), 더치 매물 체결, 즉시구매, 가격제안 수락 후 결제 넷 다 이 트랜잭션에서 방을 만든다.
+  - 방이 반드시 있어야 하는 이유는 셋이다. 거래방식 `SHIPPING`의 주소 교환과 `PIN`의 PIN 전달이 채팅 말고는 경로가 없고, `ESCROW-DISPUTE-004`가 관리자 판정 근거로 지목한 "거래 채팅"이 실재해야 한다.
+  - 방 생성은 주문 생성과 같은 트랜잭션에서 일어난다. 주문이 롤백되면 방도 함께 롤백되므로 주문 없는 방이 남지 않는다.
+  - 방은 `listing_id`와 `buyer_id`의 조합에 유일 제약을 두고, `chat_room.order_id`는 생성 시점부터 항상 채워진다(NULL로 존재하는 순간이 없다).
 - **OFFER-CHAT-004** 사용자가 보낼 수 있는 메시지 종류는 `TEXT`와 `IMAGE` 둘뿐이다.
   - 그 밖의 `chat_message.type` 값은 만들지 않으며, 알 수 없는 종류의 전송 요청은 값 검증 실패로 거부한다.
 - **OFFER-CHAT-005** 이미지 메시지는 장수 최대 5장, 장당 최대 5MB이며 JPEG와 PNG만 허용한다.
@@ -107,13 +102,15 @@
 - **OFFER-CHAT-010** 연결이 끊겨도 메시지는 유효하며, 재연결한 클라이언트는 REST로 마지막으로 읽은 메시지 이후를 조회해 누락분을 복구한다.
   - 서버는 WebSocket 미수신 메시지를 위한 별도 재전송 큐를 두지 않는다. 복구의 정본은 REST 조회다.
   - 조회는 커서 기반 페이지네이션을 따른다.
-- **OFFER-CHAT-011** 주문이 생성되는 트랜잭션에서 서버는 그 `매물 + 구매자` 조합의 `chat_room`을 찾아, 있으면 재사용하고 없으면 새로 만든 뒤 `chat_room.order_id`를 채운다. 따라서 **모든 주문에는 주문 채팅이 정확히 하나 존재한다.**
-  - 참여자는 그 주문의 구매자와 매물의 판매자이며, 메시지 종류·이미지 제한·안 읽은 수·알림 규칙은 구매 전에 열린 방과 완전히 같다(`OFFER-CHAT-004`~`OFFER-CHAT-010`). 주문 채팅 전용 방 종류를 새로 만들지 않는다.
-  - 기존 방이 있는 경우의 동작은 `OFFER-CHAT-002`가 이미 규정한 것과 같으며 이 규칙이 바꾸지 않는다. 이 규칙이 더하는 것은 **방이 없을 때 만든다**는 한 가지다.
-  - 이로써 구매 경로와 무관하게 주문 채팅이 존재한다 — 자동구매(에이전트 체결), 더치 매물 체결, 구매 전 채팅 없이 이뤄진 수동구매가 모두 여기 해당한다. 이 세 경로는 구매자가 방을 연 적이 없으므로 이 규칙이 없으면 주문에 방이 아예 없다.
-  - 방이 반드시 있어야 하는 이유는 셋이다. 거래방식 `SHIPPING`의 주소 교환과 `PIN`의 PIN 전달이 채팅 말고는 경로가 없고, `ESCROW-DISPUTE-004`가 관리자 판정 근거로 지목한 "거래 채팅"이 실재해야 한다.
-  - 방 생성은 주문 생성과 같은 트랜잭션에서 일어난다. 주문이 롤백되면 방도 함께 롤백되므로 주문 없는 `order_id`가 남지 않는다.
-  - `listing_id`와 `buyer_id`의 유일 제약(`OFFER-CHAT-001`)은 그대로다. 이 경로도 그 제약을 지나므로 같은 조합에 방이 둘 생기지 않는다.
+
+- **OFFER-CHAT-011** 참여자는 거래가 끝난 주문의 방을 자기 목록에서만 감출 수 있다. 방도 메시지도 지우지 않는다.
+  - 화면은 '삭제'로 표시하지만 서버가 하는 일은 요청자 목록에서 빼는 것뿐이다. 메시지는 거래·분쟁 증빙이므로(`ESCROW-DISPUTE-004`) 물리 삭제 대상이 아니며, OFFER-CHAT-007의 메시지 삭제 부재와 충돌하지 않는다 — 메시지 단위로는 여전히 아무것도 지울 수 없다.
+  - 구매자와 판매자의 숨김은 서로 독립이다. 한쪽이 감춰도 상대 목록·안 읽은 수·메시지는 변하지 않는다.
+  - **감출 수 있는 방은 주문이 `CONFIRMED`·`CANCELLED`·`REFUNDED`인 것뿐이다.** 진행 중(`PAID`·`TICKET_SENT`·`REFUND_PENDING`·`DISPUTED`)이면 상태 충돌로 거절한다 — 주소 교환·PIN 전달이 그 방에서 이뤄지므로(OFFER-CHAT-001) 진행 중인 거래의 연락 경로를 없앨 수 없다.
+  - **감춘 뒤 상대가 새 메시지를 보내도 목록에 되살아나지 않는다.** 정리한 방이 메시지 한 건으로 돌아오면 정리한 의미가 없다. 종결된 주문이라 새 메시지가 거래를 좌우하지도 않는다.
+  - 목록에서만 빠질 뿐 방 상세와 메시지 조회는 그대로 된다. 주문 상세에서 그 방으로 직접 들어오는 경로가 살아 있어야 하기 때문이다.
+  - 같은 방을 다시 감춰도 결과가 같고 처음 감춘 시각이 유지된다.
+  - **방 목록이 그 방을 감출 수 있는지를 함께 알려준다.** 숨김 요청의 거절 판정과 같은 식을 쓰며, 클라이언트가 주문을 따로 조회하지 않고도 삭제 동작을 띄울지 정할 수 있어야 한다. 두 판정이 갈리면 화면에 보이는 버튼이 눌리는 순간 거절되므로 서버는 한 곳에서만 판정한다.
 
 ## 5. 가격제안 요구사항
 
@@ -129,9 +126,11 @@
 - **OFFER-OFFER-002** 판매자는 일반매물 등록 시 가격제안 가능·불가만 선택하며 최저 제안가를 입력하지 않는다.
   - 최저선은 OFFER-OFFER-005의 계산식으로 서버가 결정한다. 판매자별 최저 제안가 컬럼은 만들지 않으며, 그 필드는 등록 엔드포인트 스키마에도 없으므로 값을 실은 요청은 400 형식 오류다(오류코드 관례는 `escrow-order-requirements.md` §1.2가 정본).
   - `listing.negotiable` 항목 자체의 등록 규칙은 LIST가 정본이다.
-- **OFFER-OFFER-003** 가격제안 불가 매물은 채팅은 열리지만 가격제안 동작을 노출하지 않는다.
-  - 클라이언트는 가격제안 버튼을 그리지 않고, 서버는 해당 매물의 제안 생성 요청을 상태 충돌로 거부한다.
+- **OFFER-OFFER-003** 가격제안 불가 매물·상황에서는 가격제안 동작 자체를 노출하지 않는다.
+  - 매물 상세 조회 응답의 `offerAvailable`이 이 조건을 그대로 계산한 값이다. 클라이언트는 `offerAvailable = false`면 가격제안 버튼을 그리지 않고, 서버는 그래도 들어온 제안 생성 요청을 상태 충돌로 거부한다.
   - `negotiable = false`인 일반매물과 `DUTCH` 매물이 여기 해당한다. 더치 매물은 `negotiable` 항목 자체를 갖지 않으므로 항상 가격제안 불가다.
+  - `listing.status`가 `AVAILABLE`이 아닌 매물도 여기 해당한다 — 이미 팔렸거나(`SOLD`) 예약·결제 진행 중(`RESERVED`·`PAYMENT_PENDING`)이거나 제재로 정지된(`SUSPENDED_BY_POLICY`) 매물은 `negotiable = true`인 일반매물이어도 가격제안을 노출하지 않는다. 이 조건을 빼면 이미 결제까지 끝난 매물이 계속 "제안 가능"으로 보여 실제 동작(제안 생성 시도는 `LISTING_NOT_AVAILABLE` 409)과 어긋난다.
+  - **매물의 판매자 본인도 여기 해당한다** — 자기 매물에는 제안할 수 없다. 이 조건은 로그인하지 않았거나 구매자로 조회하는 사람에게는 적용되지 않으며, 매물 등록자 본인으로 인증된 경우에만 걸린다.
 - **OFFER-OFFER-004** 제안 금액은 장당 단가이며 정가의 10% 이상, 현재 공개 단가 미만, 1,000원 단위의 세 조건을 모두 만족해야 한다.
   - 세 조건 중 하나라도 어긋나면 값 검증 실패로 거부하고 `price_offer`를 만들지 않으며 시도 횟수에도 포함하지 않는다.
   - 현재 공개 단가와 같은 금액은 협상이 아니므로 거부한다.
@@ -152,9 +151,10 @@
   - 철회는 `WITHDRAWN`을 기록하며 예약이 걸린 제안에는 적용되지 않는다. `ACCEPTED` 이후의 철회 요청은 상태 충돌로 거부한다.
 - **OFFER-OFFER-011** 제안 상태 전이는 `PENDING → ACCEPTED`, `PENDING → REJECTED`, `PENDING → WITHDRAWN`, `ACCEPTED → PAID`, `ACCEPTED → EXPIRED`뿐이다.
   - 종결 상태는 `PAID`, `REJECTED`, `WITHDRAWN`, `EXPIRED`이며 종결 상태에서 다시 `PENDING`으로 돌아가지 않는다.
-- **OFFER-OFFER-012** 가격제안은 채팅방에서 카드 형태의 거래 이벤트로 표시하며 사용자가 보내는 메시지 종류에는 포함하지 않는다.
-  - `price_offer`는 `room_id`로 방에 연결되지만 `chat_message` 행을 만들지 않는다. 방 타임라인은 메시지와 제안 이벤트를 시간순으로 합쳐 보여준다.
-  - 따라서 제안 상태 변화는 안 읽은 수 계산에 영향을 주지 않는다.
+- **OFFER-OFFER-013** 매물이 제안 수락이 아닌 다른 경로로 `AVAILABLE`을 벗어나면(수동구매·에이전트 체결·더치 체결로 `SOLD`가 되거나, 판매자가 삭제·비활성화함), 그 매물에 남아있는 `PENDING` 제안을 같은 트랜잭션에서 전부 `REJECTED`로 바꾼다.
+  - `OFFER-OFFER-009`는 "수락"이라는 한 가지 경로만 다룬다. 이 규칙은 나머지 경로를 채운다 — 그렇지 않으면 이미 팔린 매물에 낸 제안이 `PENDING`으로 영원히 남아 구매자에게 "검토 중"으로 잘못 보이고, `GET /api/price-offers` 목록에 끝나지 않는 행으로 쌓인다.
+  - `listing.status = AVAILABLE`을 요구하는 수락 자체는 이미 이 상태에서 409로 막히므로(`OFFER-RESV-001`) 이중 수락 같은 위험은 없다. 이 규칙은 순전히 **정리**를 위한 것이다.
+  - `REJECTED`로 바뀐 제안은 각 구매자의 3회 한도에 이미 포함되어 있다(`OFFER-OFFER-009`와 동일).
 
 ## 6. 수락·예약·결제 권한 요구사항
 
@@ -193,9 +193,7 @@
 
 | ID | Given | When | Then |
 |---|---|---|---|
-| AC-OFFER-CHAT-001 | AVAILABLE 상태의 일반매물과 AVAILABLE 상태의 DUTCH 매물, 구매자 B | B가 두 매물에 각각 채팅 시작을 두 번씩 요청 | 매물당 chat_room 1건씩만 존재하고 두 번째 요청은 같은 room_id를 반환, DUTCH 매물도 방이 열리며 가격제안 동작만 노출되지 않음, 판매자가 먼저 방을 만드는 요청은 없는 기능으로 404 |
-| AC-OFFER-CHAT-002 | 구매자 B의 방이 있는 매물을 B가 구매해 order PAID | 체결 트랜잭션 커밋 후 B가 채팅 조회 | 같은 room_id에 chat_room.order_id가 채워지고 이전 메시지가 그대로 조회되며 새 chat_room은 생성되지 않음 |
-| AC-OFFER-CHAT-003 | 같은 매물에 구매자 B와 C의 방이 있고 B가 낙찰, 그리고 별도 매물에 구매자 D의 방이 있음 | 첫 매물이 SOLD가 된 뒤 C가 메시지 전송과 가격제안 생성을 시도하고, 별도 매물은 판매자가 삭제·비활성화한 뒤 D가 같은 두 요청을 시도 | C와 D의 방 모두 조회만 가능하고 네 요청 전부 409 상태 충돌, chat_message와 price_offer 미생성, B의 방은 계속 전송 가능 |
+| AC-OFFER-CHAT-001 | 채팅방이 하나도 없는 매물 3건 — 자동구매 에이전트가 체결하는 일반매물, 더치 매물, 가격제안 없이 즉시 구매되는 일반매물 — 과 가격제안이 수락돼 결제까지 끝난 매물 1건 | 네 매물이 각각 체결되어 order가 생성됨 | 네 주문 모두 그 순간 chat_room이 1건씩 새로 생성되어 order_id가 처음부터 채워짐(주문보다 먼저 존재한 방 없음), 매물×구매자 조합당 방은 1건뿐, 네 방 모두 참여자는 구매자와 판매자이고 메시지 전송이 가능하며 ESCROW-DISPUTE-004가 참조할 거래 채팅이 네 주문 모두에 존재. 체결 트랜잭션이 롤백되면 방도 함께 롤백되어 chat_room 0건 |
 | AC-OFFER-CHAT-004 | 열려 있는 채팅방 | type을 TEXT, IMAGE, 그리고 정의되지 않은 값으로 각각 전송 | TEXT와 IMAGE는 chat_message 생성, 정의되지 않은 값은 422 값 검증 실패이고 chat_message 미생성 |
 | AC-OFFER-CHAT-005 | 열려 있는 채팅방 | 5장 JPEG 전송, 6장 전송, 6MB PNG 전송, WebP 1장 전송을 각각 시도 | 5장 JPEG만 성공해 chat_message_image 5행 생성, 나머지 세 요청은 422이고 chat_message와 chat_message_image 모두 미생성 |
 | AC-OFFER-CHAT-006 | 이미지 2장이 첨부된 전송 요청 | 전송 성공 | 원본 2개가 앱 서버 로컬 디스크에 저장되고 chat_message_image 각 행에 file_path·original_name·mime_type·size가 기록되며 외부 스토리지 호출 0회 |
@@ -203,7 +201,7 @@
 | AC-OFFER-CHAT-008 | 판매자가 마지막으로 읽은 이후 구매자가 메시지 3건 전송 | 판매자가 방 목록을 조회한 뒤 방에 들어가 읽음 처리 | 조회 시 해당 방 안 읽은 수 3, 읽음 처리 후 seller_last_read_id가 최신 메시지 id로 갱신되고 안 읽은 수 0, 메시지별 읽음 레코드 0건 |
 | AC-OFFER-CHAT-009 | WebSocket으로 연결된 두 참여자 | 한쪽이 REST로 메시지를 전송하고 커밋 직후 WebSocket 알림 발송이 실패 | chat_message는 커밋되어 REST 조회로 확인 가능, 롤백 없음, 알림은 커밋 이후에만 발송 시도됨 |
 | AC-OFFER-CHAT-010 | WebSocket 연결이 끊긴 동안 상대가 메시지 4건 전송 | 클라이언트가 재연결해 마지막 읽은 메시지 이후를 REST로 조회 | 누락된 4건이 시간순으로 반환되고 서버측 재전송 큐는 존재하지 않으며 메시지 중복 0건 |
-| AC-OFFER-CHAT-011 | 채팅방이 하나도 없는 매물 3건 — 자동구매 에이전트가 체결하는 일반매물, 더치 매물, 구매 전 채팅 없이 즉시 구매되는 일반매물 — 과 구매 전에 방을 열어 둔 매물 1건 | 네 매물이 각각 체결되어 order가 생성됨 | 네 주문 모두 chat_room 1건이 연결되어 order_id가 채워지고, 앞 세 건은 체결 트랜잭션에서 방이 새로 생성되며 마지막 건은 기존 방이 재사용되어 새 chat_room 0건. 네 방 모두 참여자는 구매자와 판매자이고 메시지 전송이 가능하며, ESCROW-DISPUTE-004가 참조할 거래 채팅이 네 주문 모두에 존재. 체결 트랜잭션이 롤백되면 방도 함께 롤백되어 chat_room 0건 |
+| AC-OFFER-CHAT-011 | 메시지 1건이 오간 방 하나, 주문은 `PAID` | 구매자가 숨김을 호출하고, 주문을 `CONFIRMED`로 바꾼 뒤 다시 호출하고, 한 번 더 호출하고, 이어서 판매자가 메시지 1건 전송 | `PAID`에서는 409이고 목록에 그대로 남으며 목록의 숨김 가능 여부가 거짓(구매자·판매자 모두). `CONFIRMED`로 바뀌면 같은 값이 참이 되고, 호출하면 성공해 구매자 목록 0건, 판매자 목록 1건, chat_room·chat_message 행 수 불변. 재호출도 성공이고 `buyer_hidden_at` 불변. 판매자의 새 메시지 뒤에도 구매자 목록 0건이며 구매자의 방 상세·메시지 조회는 계속 200. 비참여자 호출은 403 |
 
 ### 7.2 가격제안
 
@@ -211,7 +209,7 @@
 |---|---|---|---|
 | AC-OFFER-OFFER-001 | 공개 단가 100,000원인 일반매물과 조건에 맞는 ACTIVE 에이전트 | 구매자가 80,000원을 제안하고 판매자가 수락 | listing.price 100,000원 불변, price_offer ACCEPTED, 에이전트 매칭 실행 0회, agent ACTIVE 유지, order 0건 |
 | AC-OFFER-OFFER-002 | 판매자가 매물을 등록 | 가격제안 가능을 선택하고 최저 제안가 입력을 시도 | listing.negotiable = true로 저장되고, 최저 제안가는 스키마에 없는 필드이므로 그 값을 실은 요청은 escrow-order-requirements.md §1.2 (a)에 따라 400 형식 오류로 거절되며 별도 컬럼 0개 |
-| AC-OFFER-OFFER-003 | negotiable = false인 일반매물과 DUTCH 매물 | 각 매물에서 구매자가 채팅을 열고 가격제안 생성을 요청 | 두 매물 모두 chat_room 정상 생성, 두 제안 생성 요청 모두 409 상태 충돌, price_offer 미생성 |
+| AC-OFFER-OFFER-003 | negotiable = false인 일반매물, DUTCH 매물, 결제 완료로 SOLD가 된 negotiable = true 일반매물, 그리고 negotiable = true인 AVAILABLE 매물을 그 판매자 본인이 조회하는 경우 | 각 상황에서 매물 상세를 조회하고 가격제안 생성을 요청 | 네 상황 모두 매물 상세의 offerAvailable = false·minOfferedPrice = null, 네 제안 생성 요청 모두 409(앞 둘과 판매자 본인 건은 상태 충돌, SOLD 매물은 LISTING_NOT_AVAILABLE), price_offer 미생성. 같은 매물을 그 매물의 구매 희망자(판매자 아닌 다른 인증 사용자)가 조회하면 네 번째 상황만 offerAvailable = true |
 | AC-OFFER-OFFER-004 | 정가 100,000원, 공개 단가 60,000원인 매물 | 9,000원, 60,000원, 35,500원, 30,000원을 각각 제안 | 앞의 세 건은 422 값 검증 실패이고 price_offer 미생성이며 3회 한도에 미포함, 30,000원만 PENDING으로 생성 |
 | AC-OFFER-OFFER-005 | 정가 132,000원인 매물 | 13,000원과 14,000원을 각각 제안 | 13,000원은 422, 14,000원은 PENDING 생성, 서버가 계산한 최소 제안 단가는 14,000원 |
 | AC-OFFER-OFFER-006 | 같은 매물에 구매자 B의 REJECTED 1건과 WITHDRAWN 1건, EXPIRED 1건 | B가 네 번째 제안을 생성 | 409 상태 충돌, price_offer 총 3건 유지, 다른 구매자 C의 첫 제안은 정상 생성 |
@@ -220,7 +218,7 @@
 | AC-OFFER-OFFER-009 | 같은 매물에 구매자 B·C·D의 PENDING 제안 3건 | 판매자가 B의 제안을 수락하고 이어서 C의 제안 수락을 시도 | 같은 트랜잭션에서 B는 ACCEPTED, C와 D는 REJECTED, C의 수락 요청은 409 상태 충돌, ACCEPTED는 1건뿐 |
 | AC-OFFER-OFFER-010 | 구매자 B의 PENDING 제안 1건과 다른 매물의 ACCEPTED 제안 1건 | 각각 철회를 요청 | PENDING은 WITHDRAWN으로 전이, ACCEPTED 철회는 409 상태 충돌이고 상태·예약 모두 불변 |
 | AC-OFFER-OFFER-011 | 각 상태의 price_offer 1건씩 | 정의되지 않은 전이(REJECTED에서 ACCEPTED, EXPIRED에서 PENDING 등)를 시도 | 모두 409 상태 충돌, 허용 전이는 PENDING에서 ACCEPTED·REJECTED·WITHDRAWN과 ACCEPTED에서 PAID·EXPIRED뿐 |
-| AC-OFFER-OFFER-012 | 채팅방에서 제안 생성과 수락이 발생 | 구매자가 방 타임라인과 안 읽은 수를 조회 | 제안은 거래 이벤트 카드로 시간순에 포함되고 chat_message 행은 0건 증가, 안 읽은 수는 제안 이벤트로 변하지 않음 |
+| AC-OFFER-OFFER-013 | 같은 매물에 구매자 B의 PENDING 제안 1건(다른 매물의 PENDING 1건도 함께 보유)과 구매자 C의 PENDING 제안 1건 | 구매자 D가 그 매물을 정가로 즉시구매해 SOLD로 만듦 | 같은 트랜잭션에서 B·C의 그 매물 제안이 모두 REJECTED로 바뀌고, B의 다른 매물 PENDING은 그대로 유지됨. 이후 B가 그 매물 제안을 수락 시도하면 PRICE_OFFER_NOT_TRANSITIONABLE 409 |
 
 ### 7.3 수락·예약·결제 권한
 

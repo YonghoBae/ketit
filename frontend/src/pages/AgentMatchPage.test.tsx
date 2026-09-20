@@ -18,7 +18,7 @@ describe('AgentMatchPage', () => {
   it('shows the matched ticket and the five 조건 충족 rows', () => {
     renderAt('/agents/agent-1/match')
     expect(
-      screen.getByRole('heading', { level: 1, name: '예약구매 매칭 완료' }),
+      screen.getByRole('heading', { level: 1, name: '자동구매 매칭 완료' }),
     ).toBeInTheDocument()
     expect(screen.getByText('설정한 조건을 100% 충족하는 티켓이 매칭되었어요')).toBeInTheDocument()
     expect(screen.getByText('148,000원 / 매')).toBeInTheDocument()
@@ -42,7 +42,7 @@ describe('AgentMatchPage', () => {
   it('reports an AUTO_PAY match as already paid and links to the order', () => {
     renderAt('/agents/agent-1/match')
     expect(screen.getByText('자동 결제 승인 금액 (1매 기준)')).toBeInTheDocument()
-    expect(screen.getByText('SSAFY 정기결제 카드로 안전결제 처리 중...')).toBeInTheDocument()
+    expect(screen.getByText('현대카드 •••• 4921로 결제 처리 중')).toBeInTheDocument()
     expect(screen.getByText(/현대카드 •••• 4921 정기결제 카드로 즉시 승인돼요/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '자동결제 완료 내역 보기' })).toHaveAttribute(
       'href',
@@ -69,8 +69,8 @@ describe('AgentMatchPage', () => {
     expect(screen.getByText('알림전용이라 결제는 승인 후에 진행돼요.')).toBeInTheDocument()
   })
 
-  it('redirects an agent with no match to the 예약구매 home', () => {
+  it('redirects an agent with no match to the 자동구매 home', () => {
     renderAt('/agents/nope/match')
-    expect(screen.getByRole('heading', { level: 1, name: '티켓 맞춤 예약구매' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: '티켓 맞춤 자동구매' })).toBeInTheDocument()
   })
 })

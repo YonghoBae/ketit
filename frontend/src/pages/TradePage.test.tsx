@@ -20,10 +20,10 @@ describe('TradePage', () => {
     renderAt('/trade/order-1')
     expect(screen.getByText('안전결제가 완료됐어요')).toBeInTheDocument()
     expect(screen.getByText('뮤지컬 지킬앤하이드')).toBeInTheDocument()
-    // 결제수단·금액은 요약 박스와 양도 진행 1단계(fixture) 두 곳에 나온다.
-    expect(screen.getAllByText(/현대카드 •••• 4921/)).toHaveLength(2)
-    expect(screen.getByText('1. 결제 완료 (PAID)')).toBeInTheDocument()
-    expect(screen.getByText('4. 구매확정 → 판매자 정산 (CONFIRMED)')).toBeInTheDocument()
+    // 결제수단은 요약 박스 한 곳에만 나온다.
+    expect(screen.getAllByText(/현대카드 •••• 4921/)).toHaveLength(1)
+    expect(screen.getByText('1. 결제 완료')).toBeInTheDocument()
+    expect(screen.getByText('4. 구매확정 → 판매자 정산')).toBeInTheDocument()
   })
 
   it('pays out 상품금액 + 배송비 to the seller on a 실물배송 order', async () => {
@@ -31,34 +31,63 @@ describe('TradePage', () => {
     renderAt('/tickets/iu')
     await user.click(screen.getByRole('button', { name: '안전결제로 구매하기' }))
     await user.click(screen.getByRole('button', { name: '152,000원 안전결제 승인하기' }))
-    expect(screen.getByText(/현대카드 •••• 4921 · 152,000원/)).toBeInTheDocument()
+    // 금액은 히어로와 정산 표에만 나온다. 결제수단 줄에는 붙지 않는다.
+    expect(screen.getByText(/현대카드 •••• 4921/)).not.toHaveTextContent('152,000원')
     expect(screen.getByText('배송비').nextElementSibling).toHaveTextContent('3,000원')
     expect(screen.getByText('판매자 정산 예정액').nextElementSibling).toHaveTextContent(
       '152,000원',
     )
   })
 
-  it('shows the escrow hero and the 양도 진행 timeline alongside the order-status one', () => {
+  // 한 결제에 금액이 둘 나오던 결함 — 히어로 · 결제 줄 · 양도 진행 1단계 · 정산 예정액이
+  // 모두 같은 금액을 말한다.
+  it('states one payment amount everywhere on the 지류 trade screen', async () => {
+    const user = userEvent.setup()
+    renderAt('/tickets/laughs')
+    await user.click(screen.getByRole('button', { name: '안전결제로 구매하기' }))
+    await user.click(screen.getByRole('button', { name: '181,000원 안전결제 승인하기' }))
+
+    // 178,000 (티켓 금액) + 3,000 (배송비) = 181,000. 이 화면에 178,000은
+    // `티켓 금액` 내역 한 줄에만 나온다.
+    expect(screen.getAllByText('181,000원')).toHaveLength(2)
+    expect(screen.getByText('티켓 금액').nextElementSibling).toHaveTextContent('178,000원')
+    expect(screen.getByText('배송비').nextElementSibling).toHaveTextContent('3,000원')
+    expect(screen.getByText('판매자 정산 예정액').nextElementSibling).toHaveTextContent(
+      '181,000원',
+    )
+    expect(screen.getAllByText('178,000원')).toHaveLength(1)
+  })
+
+  // 체크아웃으로 만든 주문은 자동구매로 체결됐다고 말하지 않는다.
+  it('does not claim a checkout order completed as a 자동구매', async () => {
+    const user = userEvent.setup()
+    renderAt('/tickets/laughs')
+    await user.click(screen.getByRole('button', { name: '안전결제로 구매하기' }))
+    await user.click(screen.getByRole('button', { name: '181,000원 안전결제 승인하기' }))
+    expect(screen.getByText('구매 방식').nextElementSibling).toHaveTextContent(
+      '직접 결제 (일반 구매)',
+    )
+    expect(screen.queryByText('조건부 자동구매 완료')).not.toBeInTheDocument()
+  })
+
+  it('shows the escrow hero and one order-status timeline', () => {
     renderAt('/trade/order-1')
-    expect(screen.getByText('GETIT 에스크로 주문')).toBeInTheDocument()
+    expect(screen.getByText('KETIT 에스크로 주문')).toBeInTheDocument()
     expect(screen.getByText('구매대금을 안전하게 보관 중이에요')).toBeInTheDocument()
     // 히어로 금액 = 판매자 정산 예정액 = 헤더 합계
-    expect(screen.getByRole('heading', { name: '양도 진행' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '주문 상태 흐름' })).toBeInTheDocument()
-    expect(screen.getByText('안전결제 완료')).toBeInTheDocument()
-    expect(screen.getByText('판매자에게 양도 요청 전달')).toBeInTheDocument()
-    expect(screen.getByText('양도 대기')).toBeInTheDocument()
-    expect(screen.getByText('양도 확인 · 구매확정')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '양도 진행' })).not.toBeInTheDocument()
+    expect(screen.getByText('4. 구매확정 → 판매자 정산')).toBeInTheDocument()
   })
 
   it('hides the dispute entry point once the order is confirmed', async () => {
     const user = userEvent.setup()
     renderAt('/trade/order-1')
-    const dispute = screen.getByRole('link', { name: '문제 신고 (분쟁 접수)' })
+    const dispute = screen.getByRole('link', { name: '문제 신고' })
     expect(dispute).toHaveAttribute('href', '/trade/order-1/dispute')
     await user.click(screen.getByRole('button', { name: '구매확정하기' }))
     expect(
-      screen.queryByRole('link', { name: '문제 신고 (분쟁 접수)' }),
+      screen.queryByRole('link', { name: '문제 신고' }),
     ).not.toBeInTheDocument()
   })
 
@@ -89,25 +118,24 @@ describe('TradePage', () => {
     renderAt('/trade/order-1')
     await user.click(screen.getByRole('button', { name: '구매확정하기' }))
     // ESCROW-STATE-001: 판매자 전달은 일어나지 않았다 — 완료로 주장하지 않는다.
-    for (const title of ['양도 대기', '2. 티켓 전달 (TICKET_SENT)']) {
+    for (const title of ['2. 티켓 전달']) {
       const row = screen.getByText(title).closest('li')!
       expect(row).toHaveTextContent('해당 없음')
       expect(row).not.toHaveTextContent('완료')
     }
     expect(screen.queryByText(/알려드릴게요/)).not.toBeInTheDocument()
-    // 두 타임라인이 같은 이야기를 한다.
-    expect(screen.getAllByText('해당 없음')).toHaveLength(2)
+    expect(screen.getAllByText('해당 없음')).toHaveLength(1)
   })
 
   it('holds the escrow money while PAID and releases it on CONFIRMED', async () => {
     const user = userEvent.setup()
     renderAt('/trade/order-1')
-    const hold = screen.getByText('3. GETIT 대금 보관 (에스크로)').closest('li')!
+    const hold = screen.getByText('3. KETIT 대금 보관 (에스크로)').closest('li')!
     expect(hold).toHaveTextContent('보관 중')
     // 아직 일어나지 않은 2단계 위에서 완료로 서지 않는다.
     expect(hold).not.toHaveTextContent('완료')
     await user.click(screen.getByRole('button', { name: '구매확정하기' }))
-    expect(screen.getByText('3. GETIT 대금 보관 (에스크로)').closest('li')).toHaveTextContent(
+    expect(screen.getByText('3. KETIT 대금 보관 (에스크로)').closest('li')).toHaveTextContent(
       '보관 해제',
     )
   })

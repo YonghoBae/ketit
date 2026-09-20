@@ -1,30 +1,86 @@
 @import "tailwindcss";
 
+/*
+ * daisyUI 5 — 컴포넌트 CSS만 쓴다(JS 없음). 손으로 만들던 부품을 여기서 가져온다.
+ *
+ * 기본 테마를 켜지 않는다(`themes: false`). daisyUI 팔레트가 들어오면 우리 `@theme` 토큰과
+ * 두 벌이 되고, 화면마다 어느 색을 쓰는지 갈라진다. 대신 아래 `daisyui/theme`에서 우리
+ * 토큰을 daisyUI 변수에 연결해 컴포넌트가 우리 색을 그대로 쓰게 한다.
+ */
+@plugin "daisyui" {
+  themes: false;
+  /*
+   * 쓰는 컴포넌트만 켠다. 전체를 켜면 클래스를 하나도 안 써도 CSS가 48kB에서 127kB로
+   * 늘어난다(실측) — daisyUI는 사용 여부를 보지 않고 켜진 컴포넌트를 모두 내보낸다.
+   * 부품을 하나씩 옮길 때마다 이 목록에 더한다.
+   */
+  include: button, dock, modal, skeleton;
+}
+
+@plugin "daisyui/theme" {
+  name: "ketit";
+  default: true;
+  color-scheme: light;
+  --color-base-100: #ffffff;
+  --color-base-200: #f7f8f7;
+  --color-base-300: #e7eae7;
+  --color-base-content: #151816;
+  --color-primary: #267a4d;
+  --color-primary-content: #ffffff;
+  --color-secondary: #effaf3;
+  --color-secondary-content: #267a4d;
+  --color-accent: #74d199;
+  --color-accent-content: #151816;
+  --color-neutral: #151816;
+  --color-neutral-content: #ffffff;
+  --color-warning: #f07b32;
+  --color-warning-content: #ffffff;
+  --radius-selector: 999px;
+  --radius-field: 12px;
+  --radius-box: 12px;
+  --border: 1px;
+}
+
 @theme {
-  --color-ink: #111412;
+  --color-ink: #151816;
   --color-ink-secondary: #585e5a;
-  --color-muted: #787f7a;
+  --color-muted: #646c66;
   --color-muted2: #9da39e;
-  --color-line: #eaedeb;
+  --color-line: #e7eae7;
   --color-line-subtle: #f0f3f1;
   --color-soft: #f5f7f5;
   --color-surface: #ffffff;
-  --color-page: #eceff0;
+  --color-page: #f7f8f7;
 
-  --color-green: #0ea668;
-  --color-green-deep: #0a7a4c;
-  --color-green-soft: #edf8f2;
-  --color-green-line: #d1f0df;
-  --color-orange: #f26522;
-  --color-orange-soft: #fff3ec;
+  /* KETIT wordmark의 IT에서 추출한 브랜드 민트와 접근성 파생색. */
+  --color-brand-green: #74d199;
+  --color-brand-green-strong: #267a4d;
+  --color-brand-green-soft: #effaf3;
+  --color-brand-green-line: #cbeed9;
+
+  /* 기존 컴포넌트 이름을 유지해 브랜드 교체가 화면별로 갈라지지 않게 한다. */
+  --color-green: var(--color-brand-green);
+  --color-green-deep: var(--color-brand-green-strong);
+  --color-green-soft: var(--color-brand-green-soft);
+  --color-green-line: var(--color-brand-green-line);
+  --color-orange: #f07b32;
+  --color-orange-soft: #fff2e8;
+
+  /*
+   * 찜(관심)의 빨강. **세 번째 강조색이 아니라 아이콘 관례색이다** — 하트는 어느 앱에서나
+   * 빨강이라 설명이 필요 없다. 초록을 쓰면 "초록 = 진행·확인"이라는 우리 신호가 흐려지고,
+   * 회색 윤곽과 초록 채움은 명도 차가 작아 찜한 것과 안 한 것이 잘 구분되지 않았다.
+   * 버튼·배경에는 쓰지 않는다. 채도는 72%로 잡아 형광으로 튀지 않게 했다.
+   */
+  --color-wish: #e23a4e;
 
   --shadow-sm: 0 2px 8px rgba(17, 20, 18, 0.04);
   --shadow-md: 0 8px 24px -4px rgba(17, 20, 18, 0.08), 0 2px 6px -1px rgba(17, 20, 18, 0.04);
   --shadow-lg: 0 24px 48px -12px rgba(17, 20, 18, 0.14), 0 4px 16px -2px rgba(17, 20, 18, 0.05);
 
   --radius-sm: 8px;
-  --radius-md: 14px;
-  --radius-lg: 20px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
   --radius-pill: 999px;
 
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
@@ -34,13 +90,103 @@
     "Helvetica Neue", sans-serif;
 }
 
+.auth-status { min-height: 45vh; display: grid; place-items: center; color: var(--color-ink-secondary); }
+
+/*
+ * 모달·바텀시트가 들어오고 나가는 움직임.
+ *
+ * **전환(transition)이 아니라 애니메이션(animation)으로 준다.** Radix Dialog는 닫힐 때
+ * `animationend`를 기다려 요소를 떼므로, transition으로 만들면 기다리지 않고 즉시 사라진다
+ * (실측: 닫기를 누른 30ms 뒤에 이미 요소가 없었다). 들어올 때도 닫힌 요소는 렌더된 적이
+ * 없어 transition의 시작 값이 없다 — 애니메이션은 그 문제도 같이 없앤다.
+ *
+ * 상태는 Radix의 `data-state`로 읽는다. 네이티브 `<dialog>`의 `[open]`이 아니다.
+ */
+@keyframes sheet-in {
+  from { opacity: 0; translate: 0 100%; }
+}
+
+@keyframes sheet-out {
+  to { opacity: 0; translate: 0 100%; }
+}
+
+@keyframes pop-in {
+  from { opacity: 0; translate: 0 2%; scale: 0.98; }
+}
+
+@keyframes pop-out {
+  to { opacity: 0; translate: 0 2%; scale: 0.98; }
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+}
+
+@keyframes fade-out {
+  to { opacity: 0; }
+}
+
+/*
+ * 애니메이션은 **Content 자신**(`.modal`)에도 있어야 한다. Radix는 자기 요소의
+ * `animationend`만 보고 요소를 뗀다 — 자식에만 걸면 나가는 동안 기다려 주지 않는다
+ * (실측: 닫기 30ms 뒤 이미 사라졌다). 길이를 자식과 맞춰 둘이 같이 끝나게 한다.
+ */
+.modal {
+  animation: fade-in 200ms ease-out;
+}
+
+.modal[data-state="closed"] {
+  animation: fade-out 200ms ease-in forwards;
+}
+
+.modal > .modal-box {
+  animation: sheet-in 300ms var(--ease-out, ease-out);
+}
+
+.modal[data-state="closed"] > .modal-box {
+  animation: sheet-out 200ms ease-in forwards;
+}
+
+@media (min-width: 40rem) {
+  /* 가운데 모달은 위아래로 크게 움직이지 않는다. 살짝 뜨고 커지는 정도다. */
+  .modal.sm\:modal-middle > .modal-box {
+    animation: pop-in 220ms var(--ease-out, ease-out);
+  }
+
+  .modal.sm\:modal-middle[data-state="closed"] > .modal-box {
+    animation: pop-out 160ms ease-in forwards;
+  }
+}
+
+.modal-backdrop-fade {
+  animation: fade-in 200ms ease-out;
+}
+
+.modal-backdrop-fade[data-state="closed"] {
+  animation: fade-out 160ms ease-in forwards;
+}
+
+/* 움직임을 줄이라고 한 사용자에게는 주지 않는다. */
+@media (prefers-reduced-motion: reduce) {
+  .modal > .modal-box,
+  .modal-backdrop-fade {
+    animation: none;
+  }
+}
+
+@layer base {
 body {
   margin: 0;
   background: var(--color-page);
   color: var(--color-ink);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+  /* 가격·잔여시간·D-day가 목록에서 세로로 어긋나지 않게 한다.
+     원본 getit.html이 갖고 있던 규칙인데 React 이관에서 누락됐다. */
+  font-variant-numeric: tabular-nums;
 }
+}
+
 
 /* A fixed bottom element (72px nav, or the ticket-detail action bar) obscures
    the browser's scroll-into-view target on Tab. 6rem clears both. On the one
@@ -49,5 +195,36 @@ body {
 @media (width < 48rem) {
   html {
     scroll-padding-bottom: 6rem;
+  }
+}
+
+/* 눌림 피드백 · 포커스 링 — 화면마다 다시 쓰면 갈라지므로 여기 한 곳에만 둔다.
+ *
+ * `@layer base` 안에 둬야 한다. Tailwind v4에서 레이어 밖 규칙은 명시도와
+ * 무관하게 모든 유틸리티를 이기므로, 밖에 두면 컴포넌트가 focus-visible:
+ * outline-none 같은 유틸로 덮어쓸 수 없다 (SearchField가 링을 바깥 껍데기로
+ * 올리려다 이중 테두리가 났던 원인). */
+@layer base {
+  button:active:not(:disabled),
+  a:active {
+    transform: translateY(1px);
+  }
+
+  /* 브라우저 기본 링은 파랑(#005fcc)이라 팔레트 밖이고, 입력 8곳은
+     focus:outline-none으로 아예 지워져 있었다. :focus-visible은 키보드
+     조작에만 걸리므로 마우스 클릭에는 링이 뜨지 않는다. */
+  :focus-visible {
+    outline: 2px solid var(--color-green-deep);
+    outline-offset: 2px;
+    border-radius: var(--radius-sm);
+  }
+}
+
+@layer base {
+  html { scroll-padding-top: 5rem; }
+  button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; }
+    button:active:not(:disabled), a:active { transform: none; }
   }
 }

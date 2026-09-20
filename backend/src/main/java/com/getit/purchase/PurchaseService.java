@@ -1,0 +1,279 @@
+package com.getit.purchase;
+
+import com.getit.agent.PaymentMethodReader;
+import com.getit.common.security.CurrentUserProvider;
+import com.getit.common.time.Kst;
+import com.getit.common.time.Utc;
+import com.getit.contract.CardPaymentGateway;
+import com.getit.contract.CustomerKeys;
+import com.getit.contract.ProviderOutcome;
+import com.getit.order.Order;
+import com.getit.order.OrderRepository;
+import com.getit.payment.Payment;
+import com.getit.payment.ApprovalCompensationService;
+import com.getit.payment.PaymentFinalizer;
+import com.getit.payment.PaymentRepository;
+import com.getit.purchase.dto.PurchaseListingRequest;
+import com.getit.purchase.dto.PurchaseOfferRequest;
+import com.getit.purchase.dto.PurchaseResponse;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+
+/**
+ * 수동구매·제안가 결제의 <b>트랜잭션 밖</b> 절차. 정본은 docs/api/trade-api.md §4다.
+ *
+ * <p>순서는 자동구매와 같다 — 선점 커밋 → 멱등키 커밋 → 확정 호출 1회 → 결과 트랜잭션.
+ * 다른 점은 <b>사람이 응답을 기다린다</b>는 것뿐이다.
+ *
+ * <p>제공자 호출만 두 갈래다. 구매자가 등록해 둔 결제수단을 지목하면 자동구매와 같은
+ * {@code approve}(빌링 승인)로, 위젯이 발급한 {@code paymentKey}를 보내면 {@code confirm}으로
+ * 간다. <b>승인 이후는 한 줄도 갈리지 않는다</b>({@code ESCROW-FLOW-001}).
+ *
+ * <p>사람이 기다린다는 그 차이가 미확정 처리를 갈라 놓는다. 자동구매는 {@code UNKNOWN}으로 두고
+ * 대사 스케줄러가 나중에 집지만, 여기서는 같은 결과 트랜잭션에서 곧바로 {@code REVIEW_REQUIRED}까지
+ * 옮긴다. 그래야 202 응답이 실제 DB 상태와 같은 것을 말한다(§4.3).
+ *
+ * <p><b>이 클래스에 트랜잭션이 없다.</b> 경계는 {@link PurchaseClaimService}와
+ * {@link PaymentFinalizer}에 있고, 그래야 외부 호출이 트랜잭션 안으로 들어갈 수 없다.
+ */
+@Service
+public class PurchaseService {
+
+    private static final Logger log = LoggerFactory.getLogger(PurchaseService.class);
+
+    /** 자동확정은 공연 회차 시작 24시간 뒤다({@code AP-ORDER-003}). 컬럼이 아니라 파생값이다. */
+    private static final Duration AUTO_CONFIRM_AFTER_SESSION_START = Duration.ofHours(24);
+
+    private final PurchaseClaimService claimService;
+    private final PaymentFinalizer finalizer;
+    private final ApprovalCompensationService compensationService;
+    private final PaymentRepository paymentRepository;
+    private final OrderRepository orderRepository;
+    private final CardPaymentGateway cardPaymentGateway;
+    private final PaymentMethodReader paymentMethodReader;
+    private final CurrentUserProvider currentUserProvider;
+    private final JdbcClient jdbcClient;
+
+    public PurchaseService(
+            PurchaseClaimService claimService,
+            PaymentFinalizer finalizer,
+            ApprovalCompensationService compensationService,
+            PaymentRepository paymentRepository,
+            OrderRepository orderRepository,
+            CardPaymentGateway cardPaymentGateway,
+            PaymentMethodReader paymentMethodReader,
+            CurrentUserProvider currentUserProvider,
+            JdbcClient jdbcClient) {
+
+        this.claimService = claimService;
+        this.finalizer = finalizer;
+        this.compensationService = compensationService;
+        this.paymentRepository = paymentRepository;
+        this.orderRepository = orderRepository;
+        this.cardPaymentGateway = cardPaymentGateway;
+        this.paymentMethodReader = paymentMethodReader;
+        this.currentUserProvider = currentUserProvider;
+        this.jdbcClient = jdbcClient;
+    }
+
+    public PurchaseResponse purchaseListing(
+            Long listingId, PurchaseListingRequest request, String idempotencyKey) {
+        Long buyerId = currentUserProvider.requireUserId();
+        Instant now = Instant.now();
+
+        String billingKey = resolveBillingKey(request.paymentMethodId());
+
+        PurchaseClaimService.Claim claim = claimService.claimListing(listingId, buyerId,
+                new PurchaseClaimService.PurchaseInput(
+                        request.paymentKey(), request.paymentMethodId(), request.amount(),
+                        request.deliveryMethod(), request.expectedUnitPrice(), request.pointsUsed(),
+                        idempotencyKey),
+                now);
+
+        return confirmAndBuild(claim, buyerId, request.paymentKey(), billingKey,
+                request.deliveryMethod(), now);
+    }
+
+    public PurchaseResponse purchasePriceOffer(
+            Long priceOfferId, PurchaseOfferRequest request, String idempotencyKey) {
+        Long buyerId = currentUserProvider.requireUserId();
+        Instant now = Instant.now();
+
+        String billingKey = resolveBillingKey(request.paymentMethodId());
+
+        PurchaseClaimService.Claim claim = claimService.claimPriceOffer(priceOfferId, buyerId,
+                new PurchaseClaimService.PurchaseInput(
+                        request.paymentKey(), request.paymentMethodId(), request.amount(),
+                        request.deliveryMethod(), null, request.pointsUsed(), idempotencyKey),
+                now);
+
+        return confirmAndBuild(claim, buyerId, request.paymentKey(), billingKey,
+                request.deliveryMethod(), now);
+    }
+
+    // ---- 확정 -----------------------------------------------------------
+
+    /**
+     * 선점이 커밋된 뒤의 공통 절차.
+     *
+     * <p>포인트로 총액을 다 낸 경우에는 <b>제공자 호출 자체가 없다</b>(§4 부수 효과 1). 0원을
+     * 승인해 달라고 카드사에 물을 이유가 없고, 물으면 거절이 정상 응답으로 돌아온다.
+     */
+    private PurchaseResponse confirmAndBuild(
+            PurchaseClaimService.Claim claim, Long buyerId, String paymentKey, String billingKey,
+            String deliveryMethod, Instant now) {
+
+        if (claim.isFullyPaidByPoints()) {
+            Long orderId = finalizer.finalizeSuccess(claim.paymentId(), null, now, claim.priceOfferId());
+            return snapshot(claim, orderId, deliveryMethod);
+        }
+
+        // 이건 클라이언트 멱등키가 아니라 서버가 채번한 제공자 호출용 키다. 둘은 다른 값이다.
+        String providerIdempotencyKey = finalizer.commitIdempotencyMarker(claim.paymentId());
+
+        CardPaymentGateway.CardApproval approval;
+        try {
+            // ---- 외부 호출 구간. 트랜잭션 밖이며 정확히 1회다 ----
+            approval = billingKey != null
+                    ? cardPaymentGateway.approve(
+                            providerIdempotencyKey, claim.providerOrderId(), billingKey,
+                            // 빌링키를 발급할 때 쓴 값과 같아야 토스가 승인한다.
+                            CustomerKeys.of(buyerId), claim.chargeAmount())
+                    : cardPaymentGateway.confirm(
+                            providerIdempotencyKey, paymentKey, claim.providerOrderId(),
+                            claim.chargeAmount());
+        } catch (UnsupportedOperationException e) {
+            // 접점 미구현은 제공자 결과가 아니라 우리 쪽 결함이다. UNDER_REVIEW로 적으면
+            // 관리자가 확인할 수 없는 건이 큐에 쌓이고, 미구현이라는 사실은 로그에만 남는다.
+            throw e;
+        } catch (RuntimeException e) {
+            // 그 밖의 예외는 "실패"가 아니라 "모른다"다(§4.3 분류표의 기본값).
+            log.warn("결제 확정 호출이 응답을 남기지 않았다. 관리자 대사로 넘긴다. payment={}",
+                    claim.paymentId(), e);
+            finalizer.markUnderReview(claim.paymentId(), now);
+            return snapshot(claim, null, deliveryMethod);
+        }
+
+        ProviderOutcome outcome = approval.outcome();
+        if (outcome == ProviderOutcome.SUCCEEDED) {
+            Long orderId = finalizeOrRecover(claim, approval.providerPaymentKey(), now);
+            return snapshot(claim, orderId, deliveryMethod);
+        }
+        if (outcome == ProviderOutcome.FAILED) {
+            // 명확한 거절만 여기 온다. 매물을 풀고 422로 끝낸다.
+            finalizer.finalizeFailure(claim.paymentId());
+            throw PurchaseErrors.paymentDeclined();
+        }
+        finalizer.markUnderReview(claim.paymentId(), now);
+        return snapshot(claim, null, deliveryMethod);
+    }
+
+    /**
+     * 승인이 성공한 뒤의 확정. <b>예외를 그대로 올리지 않는다.</b>
+     *
+     * <p>여기까지 왔다는 것은 카드가 이미 긁혔다는 뜻이다. 확정이 터지면 그 트랜잭션이
+     * 통째로 롤백되면서 {@code payment}는 {@code REQUESTED}, 승인 키는 유실된 채 남는데,
+     * 그 모양을 집는 복구 스캔이 없다 — {@code findUnissuedBefore}와
+     * {@code findStalledHumanBefore}는 둘 다 멱등키가 {@code null}인 행만 본다. 그래서
+     * 청구된 돈이 아무 흔적 없이 고착된다({@code AP-PAY-008} 위반).
+     *
+     * <p>자동구매는 {@code PaymentOrchestrator.apply}가 이미 같은 자리에서
+     * {@link ApprovalCompensationService#recover}로 넘기고 있었다. 사람이 기다리는 경로만
+     * 그 보호가 빠져 있던 것이라 같은 것을 쓴다 — 주문 완성을 세 번 다시 시도하고,
+     * 끝내 안 되면 보상 환불로 상쇄한다(SEQ-08).
+     *
+     * @return 완성된 주문 id. 보상으로 넘어갔으면 {@code null}
+     */
+    private Long finalizeOrRecover(
+            PurchaseClaimService.Claim claim, String providerPaymentKey, Instant now) {
+
+        try {
+            return finalizer.finalizeSuccess(
+                    claim.paymentId(), providerPaymentKey, now, claim.priceOfferId());
+        } catch (UnsupportedOperationException e) {
+            // 접점 미구현은 재시도로 풀리지 않는다. 시끄럽게 실패해야 한다.
+            throw e;
+        } catch (RuntimeException e) {
+            log.warn("승인 후 확정에 실패했다. 복구로 넘긴다. payment={}", claim.paymentId(), e);
+            compensationService.recover(
+                    claim.paymentId(), providerPaymentKey, now, claim.priceOfferId());
+            return orderRepository.findByPaymentId(claim.paymentId()).map(Order::getId).orElse(null);
+        }
+    }
+
+    /**
+     * 등록 카드 경로의 빌링키. 결제수단을 지목하지 않았으면 {@code null}이고 위젯 경로가 된다.
+     *
+     * <p><b>선점보다도 앞에서 부른다.</b> 소유·상태는 로컬 읽기뿐이라 뒤로 미룰 이유가 없고,
+     * 검증 실패가 멱등키 마커 뒤로 가면 아무도 처리할 수 없는 건이 대사 큐에 쌓인다. 여기서
+     * 막으면 결제 행도, 매물 선점도 생기지 않는다.
+     *
+     * <p>판정은 자동구매와 같은 {@link PaymentMethodReader#requireUsable}이 한다 —
+     * 없으면 404, 남의 것이면 403(존재를 은닉하지 않는다), 쓸 수 없으면 409다. 빌링키도 그
+     * 호출이 읽은 값을 그대로 쓴다. 다시 읽으면 그 사이 행이 사라졌을 때 500이 난다.
+     */
+    private String resolveBillingKey(Long paymentMethodId) {
+        return paymentMethodId == null ? null : paymentMethodReader.requireUsable(paymentMethodId);
+    }
+
+    /** 결과 트랜잭션이 커밋된 <b>뒤에</b> 읽어서 만든다. 응답과 DB가 어긋나지 않게 하려는 것이다. */
+    private PurchaseResponse snapshot(
+            PurchaseClaimService.Claim claim, Long orderId, String deliveryMethod) {
+
+        Payment payment = paymentRepository.findById(claim.paymentId()).orElseThrow();
+        Optional<Order> order = orderId == null
+                ? Optional.empty()
+                : orderRepository.findById(orderId);
+
+        return new PurchaseResponse(
+                order.map(Order::getId).orElse(null),
+                order.map(o -> o.getStatus().name()).orElse(null),
+                payment.getId(),
+                paymentState(payment),
+                claim.priceOfferId(),
+                payment.getListingId(),
+                payment.getUnitPrice(),
+                payment.getQuantity(),
+                payment.getShippingFee(),
+                payment.getTotalAmount(),
+                payment.getPointsUsed(),
+                deliveryMethod,
+                order.isPresent() ? autoConfirmAt(payment.getListingId()) : null,
+                order.map(Order::getVersion).orElse(null));
+    }
+
+    /**
+     * 응답이 쓰는 결제 상태 어휘. 내부 {@code payment.status}를 그대로 노출하지 않는다.
+     *
+     * <p>{@code UNKNOWN}과 {@code REVIEW_REQUIRED}를 사용자에게 구분해 보여줄 실익이 없고,
+     * "미확정"이라는 말은 사용자가 무엇을 해야 할지 알려 주지 않는다.
+     */
+    private static String paymentState(Payment payment) {
+        return switch (payment.getStatus()) {
+            case SUCCEEDED -> "PAID";
+            case FAILED -> "FAILED";
+            case CANCELLED -> "CANCELLED";
+            case UNKNOWN, REVIEW_REQUIRED -> "UNDER_REVIEW";
+            case REQUESTED -> "AWAITING_RESULT";
+        };
+    }
+
+    /** 공연 회차 시작 + 24시간. 매물은 회차를 통해서만 공연에 이어져 있다(ERD §3.7). */
+    private java.time.OffsetDateTime autoConfirmAt(Long listingId) {
+        return jdbcClient.sql("""
+                        SELECT s.starts_at FROM listing l
+                        JOIN performance_session s ON s.id = l.session_id
+                        WHERE l.id = :id
+                        """)
+                .param("id", listingId)
+                .query((rs, n) -> Utc.fromDb(rs, "starts_at"))
+                .optional()
+                .map(startsAt -> Kst.at(startsAt.plus(AUTO_CONFIRM_AFTER_SESSION_START)))
+                .orElse(null);
+    }
+}

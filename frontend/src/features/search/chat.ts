@@ -1,0 +1,273 @@
+import { catalogApi, type SearchChip, type SearchFilters, type SearchRefinement } from '../../api/catalog'
+import type { ListingSearchItem } from '../../api/useListingSearch'
+
+/** 화면에 쌓이는 한 턴. 사람이 말한 것과 봇이 답한 것을 같은 배열에 둔다. */
+export type Turn =
+  | { role: 'user'; text: string }
+  | {
+      role: 'bot'
+      total: number
+      items: ListingSearchItem[]
+      chips: SearchChip[]
+      refinements: SearchRefinement[]
+      /** 봇이 하는 말. 건수와 안내가 한 문단으로 이어져 있다. */
+      message: string
+    }
+
+/** 한 번에 보여줄 개수. 이보다 많으면 좁히기를 권한다(SRCH-BOT-020). */
+export const PAGE = 20
+
+/**
+ * 매물에 공연 정보를 붙인다. 매물 카드가 공연 제목·포스터를 쓰기 때문이다.
+ * 공연을 못 찾은 매물은 버린다 — 제목 없는 카드를 그리는 것보다 낫다.
+ */
+async function withPerformances(items: { performanceId: number }[], signal?: AbortSignal) {
+  const ids = [...new Set(items.map((item) => item.performanceId))]
+  const performances = await Promise.all(ids.map((id) => catalogApi.performance(id, signal)))
+  const byId = new Map(performances.map((performance) => [performance.id, performance]))
+  return items.flatMap((item) => {
+    const performance = byId.get(item.performanceId)
+    return performance ? [{ ...item, performance } as ListingSearchItem] : []
+  })
+}
+
+/**
+ * 받침에 따라 은/는을 고른다. `'10만원'는`처럼 나오면 사람이 쓴 말로 읽히지 않는다.
+ * 한글 음절은 (코드 - 0xAC00) % 28 이 0이 아니면 받침이 있다.
+ */
+function topic(word: string) {
+  const last = word.trim().at(-1) ?? ''
+  const code = last.charCodeAt(0)
+  const hangul = code >= 0xac00 && code <= 0xd7a3
+  // 숫자로 끝나면 읽는 소리로 가른다. 0·1·3·6·7·8은 받침이 있다(영·일·삼·육·칠·팔).
+  const digitHasFinal = '01368'.includes(last) || last === '7'
+  const hasFinal = hangul ? (code - 0xac00) % 28 !== 0 : /[0-9]/.test(last) ? digitHasFinal : false
+  return hasFinal ? '은' : '는'
+}
+
+/**
+ * 봇이 하는 말 한 덩어리. 건수와 안내를 한 문단으로 잇는다 — 안내도 대화의 일부이고,
+ * 작은 회색 글씨로 따로 떼면 사용자가 그걸 읽어야 할 말로 보지 않는다.
+ */
+function say(response: Awaited<ReturnType<typeof catalogApi.searchChat>>, shown: number) {
+  const total = response.totalCount
+  const lines: string[] = []
+
+  if (response.fallback) lines.push(response.fallback.notice)
+
+  response.unsupportedExpressions.forEach((issue) => {
+    const word = issue.expression ?? issue.value ?? ''
+    const 은는 = topic(word)
+    lines.push(issue.reason === 'PRICE_CEILING'
+      ? `'${word}'${은는} 가격으로 걸 수 없어서 싼 순서로 보여드려요.`
+      : issue.reason === 'OUT_OF_SCOPE'
+        ? `'${word}'${은는} 검색으로 할 수 있는 일이 아니에요.`
+        : `'${word}'${은는} 기준을 정할 수 없어서 빼고 찾았어요.`)
+  })
+  // 무엇을 볼지가 없으면 그 자체가 답이다. `맞는 값이 없어서 조건을 뺐어요`는 시스템이 자기
+  // 사정을 말하는 문장이다 — 사용자는 "값"이나 "조건"을 만든 적이 없다.
+  // 날짜는 ISO 그대로 내보내지 않는다. `'2026-10-01'을 찾지 못해서`는 사람이 쓴 말이 아니다.
+  const dateMiss = response.unresolvedValues.filter((i) => i.filter === 'dateFrom' || i.filter === 'dateTo')
+  if (dateMiss.length > 0) {
+    const days = dateMiss.map((issue) => day(String(issue.value)))
+    lines.push(days.length > 1 && days[0] !== days[1]
+      ? `${days[0]}~${days[1]}에는 공연이 없어요.`
+      : `${days[0]}에는 공연이 없어요.`)
+  }
+  response.unresolvedValues
+    .filter((issue) => issue.filter !== 'dateFrom' && issue.filter !== 'dateTo')
+    .forEach((issue) => {
+      lines.push(issue.filter === 'genres' || issue.filter === 'keyword'
+        ? `${issue.value} 매물이 없어요.`
+        : `'${issue.value}'${topic(String(issue.value))} 찾지 못해서 빼고 찾았어요.`)
+    })
+  if (response.search.clearedSelections.length > 0) {
+    lines.push(`결과가 없어진 조건 ${response.search.clearedSelections.length}개는 자동으로 풀었어요.`)
+  }
+
+  // 없다고 말했으면 건수를 덧붙이지 않는다 — 없다는 말을 두 번 하는 셈이다.
+  // 검색 밖 요청도 마찬가지다. `검색으로 할 수 있는 일이 아니에요`에 `조건에 맞는 매물이
+  // 없어요`를 붙이면 조건을 잘못 걸어 0건이 된 것처럼 읽힌다.
+  const alreadySaidEmpty = response.unresolvedValues.some((issue) =>
+    ['genres', 'keyword', 'dateFrom', 'dateTo'].includes(issue.filter ?? ''))
+    || response.unsupportedExpressions.some((issue) => issue.reason === 'OUT_OF_SCOPE')
+  if (!(total === 0 && alreadySaidEmpty)) {
+    lines.push(total === 0
+      ? '조건에 맞는 매물이 없어요.'
+      : total > shown
+        ? `${total}건 중 ${shown}건 보여드릴게요.`
+        : `${total}건 찾았어요.`)
+  }
+  return lines.join(' ')
+}
+
+function toFilters(interpreted: Awaited<ReturnType<typeof catalogApi.searchChat>>['interpretation']['filters']) {
+  return {
+    dateFrom: interpreted.dateFrom ?? undefined,
+    dateTo: interpreted.dateTo ?? undefined,
+    time: interpreted.time ?? undefined,
+    seatTypes: interpreted.seatTypes,
+    seatGrades: interpreted.seatGrades,
+    floors: interpreted.floors,
+    zones: interpreted.zones,
+    maxFrontNumber: interpreted.maxFrontNumber ?? undefined,
+    quantity: interpreted.quantity ?? undefined,
+    adjacentOnly: interpreted.adjacentOnly ?? undefined,
+    keyword: interpreted.keyword ?? undefined,
+    deliveryMethods: interpreted.deliveryMethods,
+    genres: interpreted.genres,
+    sort: interpreted.sort ?? undefined,
+  } satisfies SearchFilters
+}
+
+/** 첫 턴 — 문장을 조건으로 바꾸고 결과까지 받는다. */
+export async function ask(token: string, query: string, signal?: AbortSignal) {
+  const response = await catalogApi.searchChat(token, query, PAGE, signal)
+  const items = await withPerformances(response.search.items, signal)
+  const filters = toFilters(response.interpretation.filters)
+  const turn: Turn = {
+    role: 'bot',
+    total: response.totalCount,
+    items,
+    // 서버 칩을 그대로 쓰지 않고 조건에서 다시 만든다. 라벨 규칙이 한 곳에만 있어야
+    // 첫 턴과 이후 턴의 칩이 갈라지지 않는다 — 날짜가 `9월 15일부터`·`9월 21일까지`
+    // 두 개로 쪼개져 나오고 있었다.
+    chips: chipsOf(filters),
+    refinements: response.refinements,
+    message: say(response, items.length),
+  }
+  return { turn, filters }
+}
+
+/**
+ * 두 번째 턴부터 — 조건이 정해졌으므로 수동 필터와 같은 요청이다(SRCH-BOT-009).
+ * 모델을 다시 부르지 않는다. 사용자가 고른 값은 이미 조건이지 해석할 문장이 아니다.
+ */
+export async function refine(filters: SearchFilters, signal?: AbortSignal): Promise<Turn> {
+  // `filter-options`는 정렬·페이지 파라미터를 받지 않는다. 스키마에 없는 필드는 400이라
+  // (escrow-order-requirements §1.2) `sort`를 그대로 실어 보내면 두 번째 턴이 통째로
+  // 오류가 되고 제안 칩이 아무 일도 하지 않는 것처럼 보인다.
+  const { sort: _sort, cursor: _cursor, limit: _limit, ...conditions } = filters
+  const [page, options] = await Promise.all([
+    catalogApi.search({ ...filters, limit: PAGE }, signal),
+    catalogApi.filterOptions(conditions),
+  ])
+  const total = Number((options as { totalCount?: number }).totalCount ?? page.items.length)
+  const items = await withPerformances(page.items, signal)
+  return {
+    role: 'bot',
+    total,
+    items,
+    chips: chipsOf(filters),
+    refinements: refinementsOf(options, filters),
+    message: total === 0
+      ? '조건에 맞는 매물이 없어요.'
+      : total > items.length ? `${total}건 중 ${items.length}건 보여드릴게요.` : `${total}건 찾았어요.`,
+  }
+}
+
+/** `2026-09-19`를 `9월 19일`로. 칩은 사용자가 읽는 것이므로 ISO를 그대로 쓰지 않는다. */
+function day(iso: string) {
+  const [, month, date] = iso.split('-')
+  return `${Number(month)}월 ${Number(date)}일`
+}
+
+/** 조건을 칩으로 되돌린다. 화면에 보이지 않는 조건이 걸리지 않게 하려는 것이다(SRCH-BOT-011). */
+export function chipsOf(filters: SearchFilters): SearchChip[] {
+  const chips: SearchChip[] = []
+  const add = (filter: SearchChip['filter'], value: SearchChip['value'], label: string) =>
+    chips.push({ filter, value, label, source: 'slot' })
+  if (filters.keyword) add('keyword', filters.keyword, `검색어 · ${filters.keyword}`)
+  filters.genres?.forEach((genre) => add('genres', genre, `장르 ${genre}`))
+  // 날짜는 범위 하나이므로 칩도 하나다. `9월 19일부터`·`9월 20일까지`로 쪼개면 "이번 주말"
+  // 한 덩어리가 조건 두 개로 보이고, 빼기도 어느 쪽을 눌러야 하는지 알 수 없다.
+  if (filters.dateFrom && filters.dateTo) {
+    add('dateFrom', filters.dateFrom, filters.dateFrom === filters.dateTo
+      ? day(filters.dateFrom)
+      : `${day(filters.dateFrom)}~${day(filters.dateTo)}`)
+  } else if (filters.dateFrom) {
+    add('dateFrom', filters.dateFrom, `${day(filters.dateFrom)}부터`)
+  } else if (filters.dateTo) {
+    add('dateTo', filters.dateTo, `${day(filters.dateTo)}까지`)
+  }
+  if (filters.time) add('time', filters.time, { MORNING: '오전', AFTERNOON: '오후', EVENING: '저녁' }[filters.time])
+  filters.seatGrades?.forEach((grade) => add('seatGrades', grade, `등급 ${grade}`))
+  filters.floors?.forEach((floor) => add('floors', floor, `${floor}층`))
+  filters.zones?.forEach((zone) => add('zones', zone, `${zone} 구역`))
+  if (filters.quantity) add('quantity', filters.quantity, `${filters.quantity}매`)
+  if (filters.adjacentOnly) add('adjacentOnly', true, '연석만 보기')
+  return chips
+}
+
+/**
+ * 필터 옵션 응답에서 좁히기 제안을 뽑는다. **`SearchChatService`가 첫 턴에 쓰는 규칙과 같아야
+ * 한다** — 첫 턴은 서버가, 두 번째 턴부터는 여기가 계산하므로 규칙이 갈라지면 같은 화면에서
+ * 제안이 달라진다. 실제로 갈라져서, 이미 걸린 `9월 18일`이 제안에 다시 나오고 칩이 다섯 개씩
+ * 쌓였다.
+ *
+ * 규칙 셋. 순서가 곧 우선순위이고(사람이 먼저 정하는 것부터), 이미 조건이 걸린 축은 건너뛰며
+ * (집계가 축마다 자기 조건을 제외하고 세므로 그 건수는 현재 결과의 건수가 아니다), 최대 세 개다.
+ */
+const AXES: { key: string; filter: SearchChip['filter']; constrained: (f: SearchFilters) => boolean }[] = [
+  // 날짜와 시간대는 한 축이고 좌석유형과 등급도 한 축이다. 한쪽만 걸려도 다른 쪽 건수를 믿을 수 없다.
+  { key: 'dates', filter: 'dateFrom', constrained: (f) => Boolean(f.dateFrom || f.dateTo || f.time) },
+  { key: 'genres', filter: 'genres', constrained: (f) => (f.genres ?? []).length > 0 },
+  { key: 'timeSlots', filter: 'time', constrained: (f) => Boolean(f.dateFrom || f.dateTo || f.time) },
+  { key: 'seatGrades', filter: 'seatGrades', constrained: (f) => (f.seatGrades ?? []).length > 0 || (f.seatTypes ?? []).length > 0 },
+  { key: 'quantities', filter: 'quantity', constrained: (f) => f.quantity != null },
+  { key: 'floors', filter: 'floors', constrained: (f) => (f.floors ?? []).length > 0 },
+  { key: 'zones', filter: 'zones', constrained: (f) => (f.zones ?? []).length > 0 },
+  { key: 'deliveryMethods', filter: 'deliveryMethods', constrained: (f) => (f.deliveryMethods ?? []).length > 0 },
+]
+
+const MAX_REFINEMENTS = 3
+
+function refinementsOf(options: Record<string, unknown>, applied: SearchFilters): SearchRefinement[] {
+  const buckets = (options.options ?? {}) as Record<string, { value: unknown; label: string; count: number }[]>
+  const result: SearchRefinement[] = []
+  for (const axis of AXES) {
+    if (result.length === MAX_REFINEMENTS) break
+    const values = buckets[axis.key]
+    if (!Array.isArray(values) || values.length < 2 || axis.constrained(applied)) continue
+    const top = values.reduce((best, item) => (item.count > best.count ? item : best))
+    result.push({ filter: axis.filter, value: top.value as SearchRefinement['value'], label: top.label, count: top.count })
+  }
+  return result
+}
+
+/** 고른 값을 조건에 더한다. 같은 항목이면 갈아끼운다. */
+export function apply(filters: SearchFilters, refinement: SearchRefinement): SearchFilters {
+  const next: Record<string, unknown> = { ...filters }
+  // 날짜 제안은 하루를 가리킨다. 범위 양끝을 같이 맞춰야 그 하루만 남는다.
+  if (refinement.filter === 'dateFrom') next.dateTo = refinement.value
+  const isArrayFilter = Array.isArray(filters[refinement.filter])
+    || ['seatTypes', 'seatGrades', 'floors', 'zones', 'deliveryMethods', 'genres'].includes(refinement.filter)
+  next[refinement.filter] = isArrayFilter
+    ? (Array.isArray(refinement.value) ? refinement.value : [refinement.value])
+    : refinement.value
+  return next as SearchFilters
+}
+
+/**
+ * 칩 하나를 뺀다. 배열 조건은 그 칩이 가리키는 값만 뺀다.
+ *
+ * **칩의 값은 배열일 수 있다.** 서버는 배열 조건의 칩을 `{filter:'seatGrades', value:['VIP']}`
+ * 형태로 보낸다(search-api.md §5.7). 스칼라로 가정하고 비교하면 아무것도 빠지지 않아
+ * 사용자가 조건을 지운 줄 알고도 그 조건이 계속 걸린다.
+ */
+export function remove(filters: SearchFilters, chip: SearchChip): SearchFilters {
+  const next: Record<string, unknown> = { ...filters }
+  if (chip.filter === 'dateFrom' || chip.filter === 'dateTo') {
+    // 날짜는 범위 하나다. 한쪽만 빼면 "언제부터인지 모르는 조건"이 남는다.
+    return { ...filters, dateFrom: undefined, dateTo: undefined }
+  }
+  const current = next[chip.filter]
+  if (Array.isArray(current)) {
+    const dropped = new Set((Array.isArray(chip.value) ? chip.value : [chip.value]).map(String))
+    const rest = current.filter((value) => !dropped.has(String(value)))
+    next[chip.filter] = rest.length > 0 ? rest : undefined
+  } else {
+    next[chip.filter] = undefined
+  }
+  return next as SearchFilters
+}

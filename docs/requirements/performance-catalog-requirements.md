@@ -6,7 +6,7 @@
 
 ## 1. 목적과 범위
 
-공연 카탈로그를 KOPIS에서 주 1회 배치로 당겨 GETIT DB에 적재하는 경계, `pcseguidance` 문자열에서 좌석등급과 등급별 정가를 뽑는 파싱 규칙, 그리고 판매자 입력으로 만들어지는 `performance_session`(회차)의 생성·재사용 규칙을 정의한다.
+공연 카탈로그를 KOPIS에서 매일 배치로 당겨 GETIT DB에 적재하는 경계, `pcseguidance` 문자열에서 좌석등급과 등급별 정가를 뽑는 파싱 규칙, 그리고 판매자 입력으로 만들어지는 `performance_session`(회차)의 생성·재사용 규칙을 정의한다.
 
 이 문서가 정본인 것은 다음 세 가지다.
 
@@ -20,7 +20,8 @@
 - **`dtguidance` 요일 파서**: 회차를 KOPIS 문자열에서 만들어내는 기능은 구현하지 않는다(근거는 §6).
 - **실시간 KOPIS 호출**: 화면 요청이 KOPIS를 직접 부르는 경로는 만들지 않는다.
 - **포스터 이미지 미러링·리사이즈·CDN 업로드**: KOPIS가 준 이미지 URL 문자열만 저장한다.
-- **공연 검색·필터·정렬·검색 챗봇**: `SRCH` 문서가 정본이다. 이 문서는 검색이 읽어 갈 카탈로그 데이터의 출처와 갱신 규칙까지만 정의한다.
+- **매물 검색의 필터 집합·정렬·검색 챗봇**: `SRCH` 문서가 정본이다. 매물을 어떤 술어로 고르고 어떤 순서로 내놓는지는 전부 그 문서에 있으며, 공연 탐색(§7)은 그 술어를 인용만 하고 다시 쓰지 않는다.
+- **공연 탐색 목록 자체는 이 문서 소관이다.** 공연 목록의 조회 조건과 공연 한 건이 자기 매물 목록을 여는 경로는 §7이 정본이다. 공연은 검색 필터 항목이 아니라 진입점이라는 판단이 `SRCH-FLT-001`에 이미 있고, 그 진입점의 규격을 여기서 정의한다.
 - **매물의 좌석 입력 항목과 정가 초과 등록 거부**: `LIST` 문서가 정본이다. 이 문서는 매물 등록 화면이 소비하는 좌석등급·정가의 출처와 자동 입력 가능 여부까지만 정의한다.
 - **에이전트 만료시각 상한과 결제·정산 경계**: `AP-REG-003`과 `AP-*`가 정본이다. 이 문서는 그 규칙이 참조하는 "마지막 회차 시작시각"이 어떤 데이터에서 나오는지만 정의한다.
 - **HTTP 오류코드 관례**(스키마에 없는 필드 400, 스키마에 있는 필드의 잘못된 값 422, 타인 리소스 행위 403, 없는 기능 404): `escrow-order-requirements.md` §1.2가 정본이며 이 문서는 그 관례를 적용만 한다.
@@ -31,25 +32,27 @@
 - 구매자
 - 관리자
 - KOPIS 공연예술통합전산망 OpenAPI
-- KOPIS 주간 적재 배치 스케줄러
+- KOPIS 야간 적재 배치 스케줄러
 - 매물 등록 서비스
 - 회차 확보 서비스
 
 ## 3. 요구사항 매니페스트
 
-아래 표가 규범(normative) 원본이다. 각 ID는 §4–§7에 원자적 한국어 요구사항으로, §8에 `AC-<ID>` 인수 조건 한 행으로 정확히 한 번씩 대응한다.
+아래 표가 규범(normative) 원본이다. 각 ID는 §4–§8에 원자적 한국어 요구사항으로, §9에 `AC-<ID>` 인수 조건 한 행으로 정확히 한 번씩 대응한다.
 
 | ID | Normative rule |
 |---|---|
-| PERF-BATCH-001 | A weekly scheduled batch is the only path that reads KOPIS, and no user request calls KOPIS synchronously. |
+| PERF-BATCH-001 | A nightly scheduled batch is the only path that reads KOPIS, and no user request calls KOPIS synchronously. |
 | PERF-BATCH-002 | KOPIS unavailability never fails a GETIT read or write; the catalog serves the last successfully loaded snapshot. |
 | PERF-BATCH-003 | The batch stops when its configured daily call budget is exhausted and resumes from the unprocessed remainder at the next run. |
 | PERF-BATCH-004 | Reloading is idempotent on the KOPIS performance identifier: an existing row is updated in place and no duplicate performance row is created. |
 | PERF-BATCH-005 | Each performance is loaded in its own transaction, so one failing item is skipped with its previously stored values intact while the run continues. |
-| PERF-BATCH-006 | Every run records started time, finished time, attempted/updated/created/skipped counts, and per-item failure reasons. |
-| PERF-BATCH-007 | Skipped items are retried only by the next weekly run; no mid-week automatic retry loop exists. |
+| PERF-BATCH-006 | Every run records started time, finished time, attempted/updated/created/skipped counts, per-item failure reasons, and the reason when the run itself aborted. |
+| PERF-BATCH-007 | Skipped items are retried only by the next nightly run; no intra-run automatic retry loop exists. |
 | PERF-BATCH-008 | A performance that KOPIS stops returning is never deleted or hidden, because listings and sessions reference it. |
 | PERF-BATCH-009 | The loaded field set is exactly performance title, period, genre, poster URL, venue name, and `seatscale` from KOPIS plus seat grades and face values from `pcseguidance`. |
+| PERF-BATCH-010 | A performance already present in the catalog is not re-fetched by the discovery pass; only identifiers absent from `performance` consume detail calls. |
+| PERF-BATCH-011 | A separate refresh pass re-reads at most a configured number of catalog rows per run, restricted to performances that have not ended and start within a configured horizon, oldest `last_synced_at` first. |
 | PERF-PRICE-001 | Seat grades and per-grade face values are populated only by parsing the `pcseguidance` string during the batch. |
 | PERF-PRICE-002 | Parsing succeeds only when every fragment of the string resolves to a grade-name and non-negative integer KRW amount pair and at least one pair is produced. |
 | PERF-PRICE-003 | Parse outcome is stored as an explicit boolean on the performance row, and a false value means zero seat-grade rows exist for it. |
@@ -64,19 +67,29 @@
 | PERF-SESSION-005 | A submitted session start must fall inside the performance period loaded from KOPIS, otherwise the listing registration is rejected. |
 | PERF-SESSION-006 | Sessions are never deleted by the batch or by any catalog operation. |
 | PERF-SESSION-007 | A submitted session start must be strictly in the future at the moment the registration request is processed, otherwise the listing registration is rejected with 422. |
+| PERF-BROWSE-001 | The performance list can be restricted to performances holding at least one purchasable listing, and each returned performance carries its purchasable listing count, its lowest NORMAL listing price, and its DUTCH listing count. |
+| PERF-BROWSE-002 | A performance exposes the listings that point at its own sessions, selected and ordered by the same predicate as listing search. |
+| PERF-BROWSE-003 | The genre list comes from loaded performances with a performance count per genre, and no screen hardcodes genre values. |
+| PERF-VIEW-001 | A performance detail view by a signed-in buyer is recorded once per member, per performance, per hour. |
+| PERF-VIEW-002 | The popular list ranks performances by view count over the last 24 hours and returns only performances that currently have at least one AVAILABLE listing. |
+| PERF-VIEW-003 | View records carry no visitor identity beyond the member id, and serve only the popular ranking and the member's own recently-viewed list. |
+| PERF-VIEW-004 | The recently-viewed list returns the member's own performances in reverse view order, one row per performance. |
+| PERF-WISH-001 | A wish is kept per member and per performance, and wishing the same performance twice leaves one row. |
+| PERF-WISH-002 | The wish list carries the same purchasable listing count and lowest price as the performance list. |
+| PERF-WISH-003 | Wishes survive the listings going away, and a performance whose period has ended is excluded from the list without deleting the row. |
 | PERF-VERIFY-001 | Before implementation the KOPIS response field names are confirmed with an issued API key, and a mismatch changes only the field mapping, never the ingestion boundary. |
 | PERF-VERIFY-002 | `seatscale` is stored as venue capacity reference only and is never used as a basis for any seat-selection, availability, or adjacency feature. |
 
 ## 4. KOPIS 배치 적재 요구사항
 
-KOPIS는 일일 호출 제한이 있고, KOPIS가 죽어도 GETIT은 멀쩡해야 한다. 그래서 실시간 호출을 만들지 않고 주 1회 배치로 당겨 우리 DB에 적재한다. 화면은 언제나 우리 DB만 읽는다.
+KOPIS는 일일 호출 제한이 있고, KOPIS가 죽어도 GETIT은 멀쩡해야 한다. 그래서 실시간 호출을 만들지 않고 매일 밤 배치로 당겨 우리 DB에 적재한다. 화면은 언제나 우리 DB만 읽는다.
 
-- **PERF-BATCH-001** KOPIS를 읽는 경로는 주간 적재 배치 하나뿐이며, 사용자 요청 처리 중에 KOPIS를 동기 호출하지 않는다.
+- **PERF-BATCH-001** KOPIS를 읽는 경로는 야간 적재 배치 하나뿐이며, 사용자 요청 처리 중에 KOPIS를 동기 호출하지 않는다.
   - 배치는 앱 서버의 `@Scheduled`로 실행한다. 별도 배치 서버를 두지 않는다.
   - 공연 목록·상세·검색·매물 등록 화면은 전부 GETIT DB만 조회한다.
 - **PERF-BATCH-002** KOPIS 장애는 GETIT의 어떤 조회·등록도 실패시키지 않으며, 카탈로그는 마지막으로 성공 적재된 스냅샷을 계속 제공한다.
   - 배치 실행이 전부 실패해도 기존 `performance` 행은 그대로 남고, 그 시점의 매물 등록과 검색은 정상 동작한다.
-  - 배치 전체 실패는 실행 기록에 남기고 다음 주 실행으로 넘긴다.
+  - 배치 전체 실패는 실행 기록에 남기고 다음 야간 실행으로 넘긴다.
 - **PERF-BATCH-003** 배치는 설정된 일일 호출 한도를 초과하면 중단하고, 처리하지 못한 나머지를 다음 실행에서 이어받는다.
   - 한도 초과 중단은 실패가 아니라 정상 종료로 기록하며, 이미 적재한 공연은 커밋된 상태로 남는다.
 - **PERF-BATCH-004** 재적재는 KOPIS 공연 식별자를 기준으로 멱등하다. 같은 식별자의 행이 있으면 제자리에서 갱신하고 새 `performance` 행을 만들지 않는다.
@@ -85,9 +98,12 @@ KOPIS는 일일 호출 제한이 있고, KOPIS가 죽어도 GETIT은 멀쩡해�
 - **PERF-BATCH-005** 공연 한 건을 트랜잭션 하나로 적재하므로, 한 건이 실패해도 그 공연의 기존 저장값은 그대로 유지되고 실행은 다음 공연으로 계속된다.
   - 실패한 항목은 부분 갱신된 상태로 남지 않는다. 갱신 전체가 커밋되거나 전체가 롤백된다.
   - 응답 필드 누락, 형식 오류, 개별 호출 실패는 모두 그 공연 한 건의 실패로만 처리한다.
-- **PERF-BATCH-006** 모든 실행은 시작 시각, 종료 시각, 시도·생성·갱신·건너뜀 건수, 항목별 실패 사유를 기록한다.
+- **PERF-BATCH-006** 모든 실행은 시작 시각, 종료 시각, 시도·생성·갱신·건너뜀 건수, 항목별 실패 사유, 그리고 **실행 자체가 중단된 경우 그 사유**를 기록한다.
   - 관리자는 이 기록으로 적재 상태를 확인한다. 실패 사유에는 KOPIS 응답 원문 대신 분류된 사유와 공연 식별자를 남긴다.
-- **PERF-BATCH-007** 건너뛴 항목은 다음 주간 실행에서만 재시도하며, 주중 자동 재시도 루프를 만들지 않는다.
+  - **중단 사유를 남기는 이유**(2026-09-17 추가): 실행이 통째로 끊긴 경우가 기록에서 정상 실행과 구분되지 않았다. 예외를 잡아 로그에만 쓰고 요약은 그대로 저장했으므로, 관리자 화면에는 "시도 0 · 생성 0 · 실패 0"으로 남아 **아무 일도 없었던 실행처럼 보였다.** 실제로 S15P21B105-134에서 이 때문에 원인 파악이 한 단계 늦었다.
+  - 남기는 것은 **분류 가능한 짧은 사유**다(예외 종류와 요약 메시지). 스택 트레이스와 원문은 로그에만 둔다 — 기록은 관리자가 읽는 화면에 실리고, 그 화면은 진단 도구가 아니라 상태 확인용이다.
+  - **자격 증명이 사유에 섞이지 않게 가린다.** KOPIS 호출 예외 메시지에는 요청 URL이 들어갈 수 있고 그 URL에는 서비스 키가 붙는다. 키가 관리자 화면과 DB에 그대로 적히면 그 자체가 유출이다.
+- **PERF-BATCH-007** 건너뛴 항목은 다음 야간 실행에서만 재시도하며, 실행 중 자동 재시도 루프를 만들지 않는다.
   - 카탈로그는 주 단위로 갱신되면 충분한 데이터다. 실패 항목마다 백오프 재시도 스케줄러를 만들 이유가 없다.
 - **PERF-BATCH-008** KOPIS가 더 이상 반환하지 않는 공연도 삭제하거나 숨기지 않는다.
   - 이미 `listing`과 `performance_session`이 그 공연을 참조하고 있고, 종료된 공연의 과거 주문·분쟁도 같은 행을 참조한다.
@@ -97,6 +113,10 @@ KOPIS는 일일 호출 제한이 있고, KOPIS가 죽어도 GETIT은 멀쩡해�
   - 공연기간은 시작일과 종료일 두 값이며, 회차 시각은 여기 포함되지 않는다(§6).
   - `seatscale`(공연장 총 객석수)은 적재하고 저장한다. 다만 저장 목적은 참고값 표시 하나뿐이며, 좌석 선택·잔여좌석·연석 판정의 근거로 쓰지 않는다는 제약은 `PERF-VERIFY-002`가 정본이다.
   - `dtguidance`는 적재 대상이 아니다. 파싱하지도 저장하지도 않으며 그 근거는 `PERF-SESSION-001`이다.
+
+- **PERF-BATCH-010** 이미 카탈로그에 있는 공연은 발견 패스가 상세를 다시 읽지 않는다. `performance`에 없는 식별자만 상세 호출을 쓴다. 미래 공연 전체를 매 실행마다 다시 읽으면 호출량이 카탈로그 크기에 비례해 커지지만, 신규분만 읽으면 새로 올라온 공연 수에 비례한다.
+
+- **PERF-BATCH-011** 갱신은 별도 패스가 맡는다. 종료되지 않았고 설정된 지평 안에서 시작하는 공연 중 `last_synced_at`이 오래된 것부터 설정된 건수만큼만 다시 읽는다. 발견만 하고 갱신하지 않으면 KOPIS에서 공연기간이 바뀌어도 반영되지 않아 `PERF-SESSION-005`가 정상 회차를 거절하거나 없어진 회차를 받아들인다.
 
 ## 5. 좌석등급·정가 파싱 요구사항
 
@@ -153,30 +173,80 @@ KOPIS의 `dtguidance`는 `"화~금(19:30), 토(15:00,19:00)"` 형태의 안내 �
   - 판정은 `Asia/Seoul` 기준 현재 시각과 `starts_at`의 비교 하나뿐이며, 여유 시간(버퍼)을 두지 않는다. 공연 시작 직전까지 파는 것은 정상 거래이고, 얼마 전부터 막을지에 대한 근거가 원본 문서에 없다.
   - **이미 존재하는 회차와 매물에는 소급하지 않는다.** 시간이 지나 과거가 된 회차 행 자체는 `PERF-SESSION-006`에 따라 그대로 남고, 그 회차를 지목한 기존 매물을 유통에서 빼는 일은 카탈로그가 아니라 매물 측 스케줄러(`LIST-STATE-008`)가 한다. 이 규칙은 새로 들어오는 등록 요청만 판정한다.
 
-## 7. 구현 전 검증 요구사항
+## 7. 공연 탐색 요구사항
+
+- **PERF-BROWSE-001** 공연 목록은 구매 가능한 매물이 1건 이상인 공연만 남기도록 좁힐 수 있으며, 반환하는 공연마다 구매 가능 매물 수와 `NORMAL` 매물의 최저 공개가, `DUTCH` 매물 수를 함께 싣는다.
+  - **"구매 가능"의 판정은 검색 결과와 같다.** `SRCH-FLT-006`의 술어를 그대로 쓰며 이 문서가 다시 정의하지 않는다. 두 곳이 같은 매물을 두고 다르게 판정하면 공연 카드에 "3건"이라 적어 놓고 눌렀을 때 2건이 나온다.
+  - **좁히기는 선택이며 기본값은 카탈로그 전체다.** 기본값을 "매물 있는 공연만"으로 두면 매물 등록 화면과 자동구매 조건 화면이 아직 아무도 팔지 않은 공연을 고를 수 없게 된다. `PERF-SESSION-002`는 판매자가 그런 공연에 회차를 새로 만드는 것을 전제하므로, 좁히기를 기본값으로 삼으면 첫 매물이 영원히 등록되지 않는다.
+  - **최저가는 `NORMAL` 매물만 본다.** `DUTCH` 매물의 현재가는 조회 시각의 함수여서(`SRCH-FLT-003`) 목록을 다시 그릴 때마다 값이 달라진다. 목록에 그 값을 실으면 같은 공연의 가격이 새로고침마다 바뀌어 보인다. 더치는 금액이 아니라 건수로만 싣고, 실제 현재가는 공연 상세와 매물 상세에서 조회 시각 기준으로 계산한다.
+  - **`NORMAL` 매물이 0건이고 `DUTCH`만 있는 공연은 최저가가 존재하지 않는다.** 그 자리를 0이나 정가 같은 값으로 대체하지 않고 값이 없음을 그대로 반환한다. 매물 수는 `DUTCH`를 포함한 구매 가능 매물 전체의 수이므로, 매물 수가 1 이상인데 최저가가 없는 조합은 정상이다.
+- **PERF-BROWSE-002** 공연은 자기 회차를 지목하는 매물 목록을 제공하며, 그 선별과 정렬은 매물 검색과 같은 술어를 쓴다.
+  - **공연은 검색 필터 항목이 아니라 진입점이다**(`SRCH-FLT-001`). 따라서 이 목록은 필터 열에 공연 항목을 더해서 얻는 것이 아니라 공연을 경로로 지목해서 얻으며, 검색 필터 집합은 닫힌 채로 남는다. 공연 선택 드롭다운을 필터에 추가하지 않는다는 결정은 그대로다.
+  - 선별은 `SRCH-FLT-006`, 정렬은 `SRCH-FLT-002`와 `SRCH-FLT-003`을 그대로 따른다. 규칙을 여기 다시 적지 않는다.
+  - **대상은 `listing.session_id`가 그 공연의 회차를 가리키는 매물이다.** 매물은 공연을 직접 참조하지 않으므로 공연 축은 회차를 거쳐서만 결정된다(`PERF-SESSION-003`의 회차 유일성이 이 경로를 유일하게 만든다).
+  - 회차를 하나 지목해 목록을 더 좁힐 수 있다. 회차는 공연에 종속된 축이고 공연 자체가 이미 경로로 고정돼 있어, `SRCH-FLT-001`이 배제한 "공연 선택 드롭다운"에 해당하지 않는다.
+- **PERF-BROWSE-003** 장르 목록은 적재된 공연에서 나오며 장르마다 공연 수를 함께 싣는다. **어느 화면도 장르 값을 코드에 적어 두지 않는다.**
+  - **값을 정하는 곳은 KOPIS다.** 마켓 홈 탭이 `콘서트`·`뮤지컬`로 고정돼 있었는데 적재분에 그 두 장르가 없어서 두 탭이 언제나 빈 목록이었고, 실제로 있는 여섯 장르(`연극`·`서양음악(클래식)`·`대중음악`·`한국음악(국악)`·`복합`·`무용(서양/한국무용)`)는 고를 방법이 없었다. 허용 목록을 코드에 두면 적재된 값과 반드시 갈라진다.
+  - **세는 축은 공연이다.** 검색의 장르 옵션은 매물 수를 센다(`SRCH-FLT-010`). 마켓 목록의 단위는 공연이므로(`PERF-BROWSE-001`) 여기서는 공연을 센다 — 같은 장르에 두 숫자가 다른 것이 정상이고, 그래야 각 화면에서 본 숫자가 그 화면 목록의 실제 길이와 맞는다.
+  - 거래 가능한 매물이 있는 공연만 세도록 좁힐 수 있으며, 그 판정은 `PERF-BROWSE-001`과 같은 술어다. 다른 술어를 쓰면 탭에 적힌 건수와 목록의 길이가 어긋난다.
+  - 장르가 없는 공연은 목록에 담지 않는다. 고를 수 없는 항목을 보여줄 이유가 없다.
+
+## 8. 구현 전 검증 요구사항
+
+### 3.5 조회 기록과 인기 목록
+
+- **PERF-VIEW-001** 로그인한 구매자가 공연 상세를 열면 조회를 기록하고, 같은 회원·같은 공연은 한 시간에 한 번만 센다.
+  - 새로고침으로 순위를 올릴 수 있으면 순위가 뜻을 잃는다. 한 시간 창은 같은 사람이 같은 공연을 다시 보는 것이 자연스러운 간격이면서 조작 비용은 충분히 높은 값으로 잡았다.
+  - **비로그인 조회는 기록하지 않는다.** 익명 방문자를 세려면 IP나 세션 식별자를 저장해야 하고, 그 순간 개인정보 판단과 봇 판별이 따라온다. 지금 규모에서 얻는 정확도보다 비용이 크다. 그래서 이 지표는 "로그인 회원이 많이 본 공연"이며, 화면 문구도 그 이상을 약속하지 않는다.
+- **PERF-VIEW-002** 인기 목록은 최근 24시간 조회 수 순으로 공연을 정렬하고, **지금 거래 가능한 매물이 하나 이상 있는 공연만** 담는다.
+  - 살 수 없는 공연을 1위에 두면 목록이 쓸모없다. 매물이 없어진 공연은 조회가 많아도 빠진다.
+  - **공급량을 인기 지표로 쓰지 않는다.** 매물이 많은 것은 안 팔려서 쌓인 것일 수도 있어 관심의 근거가 되지 않는다.
+  - 시간 감쇠·전환율·급상승(z-점수) 같은 가중치는 두지 않는다. 데이터가 몇 건인 상태에서 가중치를 정하면 근거 없는 숫자가 규범이 된다. 창 하나(24시간)와 순서 하나(조회 수)로 시작하고, 쌓인 뒤에 근거를 갖고 늘린다.
+- **PERF-VIEW-003** 조회 기록은 회원 식별자 외의 방문자 정보를 갖지 않으며, 인기 순위와 **본인의 최근 본 공연** 두 곳에만 쓴다.
+  - 기기·IP·유입 경로를 남기지 않는다. 남기면 목적이 늘어나고, 이 기능이 필요로 하지 않는 정보다.
+  - **용도가 하나에서 둘로 늘었다**(2026-09-17 개정, `PERF-VIEW-004` 신설). 원래 문안은 "인기 순위 밖에서 쓰지 않는다"였다. 최근 본 공연을 위해 같은 기록을 또 만들면 같은 사실이 두 테이블에 갈라져 적히므로, 테이블을 늘리는 대신 용도를 명시적으로 넓혔다.
+  - **넓힌 범위는 본인 열람까지다.** 남의 조회 이력을 보여주거나, 회원을 가로질러 성향을 만드는 용도는 여전히 금지다.
+- **PERF-VIEW-004** 최근 본 공연 목록은 본인의 조회 기록을 최근 순으로 돌려주며, 한 공연은 한 줄이다.
+  - **한 시간 창 때문에 같은 공연의 행이 여럿 생긴다**(`PERF-VIEW-001`). 목록은 공연마다 가장 최근 조회 시각만 보고 한 줄로 접는다 — 같은 공연이 세 번 나오는 목록은 "최근 본" 목록이 아니다.
+  - 본인 것만 본다. 다른 회원의 목록을 조회하는 경로는 만들지 않는다.
+  - **지우는 기능을 만들지 않는다.** 원본 시안의 `전체 삭제`는 동작이 없었고, 기록을 지우면 인기 순위의 근거가 함께 사라진다. 두 용도가 한 테이블을 공유한 대가이며, 화면에서 그 버튼을 없애는 쪽으로 맞춘다.
+
+### 3.6 찜(관심 공연)
+
+- **PERF-WISH-001** 찜은 회원별·공연별로 하나이며, 같은 공연을 두 번 찜해도 행은 하나다.
+  - **단위는 공연이다. 매물이 아니다.** 매물은 팔리면 사라지므로 매물을 찜하면 목록이 저절로 비고, 메인 목록이 공연 단위인데(`PERF-BROWSE-001`) 찜만 매물 단위면 "메인에 없는 것이 찜에 있다"는 어긋남이 그대로 남는다.
+  - 해제는 같은 자리에서 한다. 상태를 토글하는 것이지 새 자원을 만드는 것이 아니므로 멱등하다 — 이미 찜한 공연을 또 찜해도 성공이고 행은 늘지 않는다.
+- **PERF-WISH-002** 찜 목록은 공연 목록과 **같은** 구매 가능 매물 수와 최저가를 싣는다.
+  - 두 화면이 같은 공연을 두고 다른 숫자를 보이면 어느 쪽이 맞는지 알 수 없다. 판정은 `PERF-BROWSE-001`을 그대로 쓰고 이 문서가 다시 정의하지 않는다.
+  - 최저가가 없는 공연이 목록에 있는 것은 정상이다(`DUTCH`만 남은 경우).
+- **PERF-WISH-003** 매물이 없어져도 찜은 남고, 공연 기간이 끝난 공연은 행을 지우지 않고 목록에서만 뺀다.
+  - 매물이 0건인 공연을 목록에서 빼면 "찜했는데 사라졌다"가 된다. 찜의 뜻은 "이 공연이 올라오면 살 생각이 있다"이므로 매물 유무와 무관하게 남는다 — 인기 목록이 매물 없는 공연을 빼는 것과 의도가 반대다(`PERF-VIEW-002`).
+  - 끝난 공연은 다시 살 수 없어 목록에 둘 이유가 없다. 다만 행을 지우지는 않는다 — 배치가 공연 기간을 다시 읽어 고칠 수 있고(`PERF-BATCH-011`), 사용자가 지우지 않은 것을 서버가 지우면 되돌릴 수 없다.
 
 - **PERF-VERIFY-001** 구현 착수 전에 발급받은 API 키로 KOPIS 응답 필드명(`pcseguidance`, `dtguidance`, `seatscale`)을 실제 호출로 확인하며, 이름이 다르면 필드 매핑만 고치고 적재 경계는 바꾸지 않는다.
   - 확인 요청은 `curl "http://kopis.or.kr/openApi/restful/pblprfr/PF251017?service=YOUR_KEY"`이다.
-  - 필드명이 달라도 "주 1회 배치 적재", "회차는 판매자 입력", "정가는 문자열 파싱"이라는 세 결정은 유지한다. 이 결정들은 필드 이름이 아니라 호출 제한과 문자열 구조에서 나온 것이기 때문이다.
+  - 필드명이 달라도 "매일 배치 적재", "회차는 판매자 입력", "정가는 문자열 파싱"이라는 세 결정은 유지한다. 이 결정들은 필드 이름이 아니라 호출 제한과 문자열 구조에서 나온 것이기 때문이다.
   - 등급·정가에 해당하는 필드가 아예 없다는 것이 확인되면 파싱 실패로 적재하고 전 공연이 PERF-PRICE-005의 판매자 직접 입력 경로를 쓴다.
 - **PERF-VERIFY-002** `seatscale`은 공연장 총 객석수 참고값으로만 저장하며, 좌석 선택·잔여좌석·연석 판정 등 어떤 기능의 근거로도 사용하지 않는다.
   - 총 객석수 하나로는 좌석을 특정할 수 없다. 층·구역·열·좌석번호와 연석 보증은 전부 판매자 입력과 판매자 보증이며 그 규칙은 `LIST` 문서가 정본이다.
 
-## 8. 인수 조건
+## 9. 인수 조건
 
 매니페스트의 모든 ID에 `AC-<ID>` 한 행이 대응한다.
 
 | ID | Given | When | Then |
 |---|---|---|---|
-| AC-PERF-BATCH-001 | KOPIS 적재가 한 번 완료된 상태 | 공연 목록·상세·매물 등록 화면을 각각 호출 | 세 화면 모두 정상 응답, 요청 처리 중 KOPIS 호출 0회, KOPIS 호출은 주간 배치 실행에서만 발생 |
-| AC-PERF-BATCH-002 | 이미 적재된 공연 100건이 있고 KOPIS가 전부 오류를 반환 | 주간 배치 실행 후 공연 조회와 매물 등록을 수행 | 조회와 등록 모두 성공, `performance` 행 100건 불변, 배치 실행 기록에 전체 실패가 남고 별도 사용자 오류 없음 |
-| AC-PERF-BATCH-003 | 일일 호출 한도가 남은 처리 대상보다 작은 상태 | 주간 배치 실행 | 한도 소진 시점에 정상 종료로 기록, 그때까지 적재된 공연은 커밋 유지, 미처리 대상은 다음 실행에서 처리 |
-| AC-PERF-BATCH-004 | 같은 KOPIS 공연 식별자를 포함한 응답 | 주간 배치를 연속 두 번 실행 | `performance` 행 수 불변, 두 번째 실행 후 필드값이 최신 응답과 일치, 중복 행 0건, 등급 행도 최종 상태가 문자열과 일치 |
-| AC-PERF-BATCH-005 | 공연 3건 중 두 번째 응답의 필수 필드가 누락 | 주간 배치 실행 | 1·3번 공연은 갱신 커밋, 2번 공연은 기존 저장값 그대로 유지되고 부분 갱신 0건, 실행은 3번까지 계속 진행 |
-| AC-PERF-BATCH-006 | 성공 2건과 실패 1건이 섞인 실행 | 배치 종료 | 실행 기록에 시작·종료 시각과 시도 3·건너뜀 1 건수, 실패 공연 식별자와 분류된 사유가 남음 |
-| AC-PERF-BATCH-007 | 직전 실행에서 건너뛴 공연 1건 | 다음 주간 실행 전까지 대기 | 주중 재시도로 발생한 KOPIS 호출 0회, 다음 주간 실행에서 해당 공연을 다시 시도 |
-| AC-PERF-BATCH-008 | 매물과 회차가 달린 공연이 KOPIS 응답에서 사라짐 | 주간 배치 실행 | `performance` 행 유지, 삭제·숨김 플래그 변경 0건, 해당 공연의 기존 매물과 주문 조회가 정상 동작 |
-| AC-PERF-BATCH-009 | KOPIS가 공연명·기간·장르·포스터 URL·공연장명·`seatscale`과 `pcseguidance`·`dtguidance`를 함께 반환 | 주간 배치 실행 | 앞의 여섯 값과 `seatscale`이 저장되고 등급·정가는 `pcseguidance` 파싱 결과로 저장, 포스터는 URL 문자열만 저장되고 이미지 다운로드 0회, `dtguidance`를 담은 컬럼이 스키마에 없어 저장 0건이고 파싱 호출 0회, 회차 행 생성 0건 |
+| AC-PERF-BATCH-001 | KOPIS 적재가 한 번 완료된 상태 | 공연 목록·상세·매물 등록 화면을 각각 호출 | 세 화면 모두 정상 응답, 요청 처리 중 KOPIS 호출 0회, KOPIS 호출은 야간 배치 실행에서만 발생 |
+| AC-PERF-BATCH-002 | 이미 적재된 공연 100건이 있고 KOPIS가 전부 오류를 반환 | 야간 배치 실행 후 공연 조회와 매물 등록을 수행 | 조회와 등록 모두 성공, `performance` 행 100건 불변, 배치 실행 기록에 전체 실패가 남고 별도 사용자 오류 없음 |
+| AC-PERF-BATCH-003 | 일일 호출 한도가 남은 처리 대상보다 작은 상태 | 야간 배치 실행 | 한도 소진 시점에 정상 종료로 기록, 그때까지 적재된 공연은 커밋 유지, 미처리 대상은 다음 실행에서 처리 |
+| AC-PERF-BATCH-004 | 이미 적재된 공연 1건과 같은 식별자를 담은 새 응답 | 같은 식별자로 적재를 두 번 수행(두 번째는 발견 패스가 아니라 갱신 경로로 들어온다 — `PERF-BATCH-010`) | `performance` 행 수 불변, 두 번째 적재 후 필드값이 최신 응답과 일치, 중복 행 0건, 등급 행도 최종 상태가 문자열과 일치 |
+| AC-PERF-BATCH-005 | 공연 3건 중 두 번째 응답의 필수 필드가 누락 | 야간 배치 실행 | 1·3번 공연은 갱신 커밋, 2번 공연은 기존 저장값 그대로 유지되고 부분 갱신 0건, 실행은 3번까지 계속 진행 |
+| AC-PERF-BATCH-006 | 성공 2건과 실패 1건이 섞인 실행, 그리고 목록 조회가 예외로 끊긴 실행 | 배치 종료 | 앞 실행은 시작·종료 시각과 시도 3·건너뜀 1 건수, 실패 공연 식별자와 분류된 사유가 남음. 뒤 실행은 중단 사유가 남고 그 사유 문자열에 서비스 키가 포함되지 않음 |
+| AC-PERF-BATCH-007 | 직전 실행에서 건너뛴 공연 1건 | 다음 야간 실행 전까지 대기 | 실행 중 재시도로 발생한 KOPIS 호출 0회, 다음 야간 실행에서 해당 공연을 다시 시도 |
+| AC-PERF-BATCH-008 | 매물과 회차가 달린 공연이 KOPIS 응답에서 사라짐 | 야간 배치 실행 | `performance` 행 유지, 삭제·숨김 플래그 변경 0건, 해당 공연의 기존 매물과 주문 조회가 정상 동작 |
+| AC-PERF-BATCH-009 | KOPIS가 공연명·기간·장르·포스터 URL·공연장명·`seatscale`과 `pcseguidance`·`dtguidance`를 함께 반환 | 야간 배치 실행 | 앞의 여섯 값과 `seatscale`이 저장되고 등급·정가는 `pcseguidance` 파싱 결과로 저장, 포스터는 URL 문자열만 저장되고 이미지 다운로드 0회, `dtguidance`를 담은 컬럼이 스키마에 없어 저장 0건이고 파싱 호출 0회, 회차 행 생성 0건 |
+| AC-PERF-BATCH-010 | 카탈로그에 이미 적재된 공연 2건과 KOPIS 목록에만 있는 신규 공연 1건 | 야간 배치 실행 | 상세 호출은 신규 1건에만 발생하고 기존 2건에 대한 상세·공연시설 호출 0회, `performance` 행 3건, 기존 2건의 저장값 불변 |
+| AC-PERF-BATCH-011 | 종료되지 않았고 지평 안에서 시작하는 공연이 상한보다 많은 상태 | 야간 배치 실행 | 갱신 대상 상세 호출이 상한을 넘지 않고, 호출 대상은 `last_synced_at`이 오래된 것부터이며, 종료된 공연과 지평 밖 공연에 대한 호출 0회 |
 | AC-PERF-PRICE-001 | 좌석등급 행이 0건인 공연 | 관리자와 판매자가 등급·정가를 카탈로그에 직접 넣으려 시도 | 카탈로그 등급 직접 입력 기능이 없으므로 404, 등급 행 0건 유지, 등급·정가는 배치 파싱으로만 생성됨 |
 | AC-PERF-PRICE-002 | 전부 해석 가능한 문자열, 미해석 조각이 남는 문자열, 같은 등급명이 다른 금액으로 두 번 나오는 문자열 | 각각 파싱 | 첫 번째만 파싱 성공으로 등급 행 생성, 나머지 두 건은 파싱 실패로 등급 행 0건, 금액은 음이 아닌 정수 KRW |
 | AC-PERF-PRICE-003 | 아직 적재되지 않은 공연, 파싱 성공 공연, 파싱 실패 공연 | 각 공연의 파싱 상태를 판별 | 미적재는 `performance` 행 자체가 없고, 성공은 불리언 참과 등급 행 1건 이상, 실패는 불리언 거짓과 등급 행 0건으로 세 경우가 구분됨 |
@@ -184,22 +254,33 @@ KOPIS의 `dtguidance`는 `"화~금(19:30), 토(15:00,19:00)"` 형태의 안내 �
 | AC-PERF-PRICE-005 | 파싱 실패 공연 | 판매자가 좌석등급 또는 정가 없이 매물 등록을 요청하고, 이어서 둘 다 채워 재요청 | 누락 요청은 422 값 검증 실패이고 매물 미생성, 둘 다 채운 요청은 입력값 그대로 저장되어 등록 성공 |
 | AC-PERF-PRICE-006 | 파싱 실패 공연에 실제보다 높은 정가를 적은 매물 | 매물 등록과 이후 인수·분쟁 진행 | 등록 단계의 사전 검증 거부 0건이고 등록 성공, 정가는 구매자 화면에 그대로 노출, 인수 후 `정가 허위` 사유 분쟁으로만 되돌려짐 |
 | AC-PERF-PRICE-007 | 등급 `VIP` 정가 132,000원으로 등록된 매물 1건 | 재적재로 같은 등급 정가가 150,000원으로 변경 | `listing.face_value` 132,000원 불변, `performance` 쪽 등급 정가만 150,000원으로 갱신, 이후 신규 등록만 새 값 자동 입력 |
-| AC-PERF-SESSION-001 | `dtguidance` 문자열을 포함한 KOPIS 응답 | 주간 배치 실행 | `performance_session` 생성 0건, 요일 파서 호출 0회, `dtguidance` 저장 0건(해당 컬럼 자체가 없음), `PERF-BATCH-009`의 적재 대상 필드만 적재됨 |
+| AC-PERF-SESSION-001 | `dtguidance` 문자열을 포함한 KOPIS 응답 | 야간 배치 실행 | `performance_session` 생성 0건, 요일 파서 호출 0회, `dtguidance` 저장 0건(해당 컬럼 자체가 없음), `PERF-BATCH-009`의 적재 대상 필드만 적재됨 |
 | AC-PERF-SESSION-002 | 회차 행이 0건인 적재 완료 공연 | 판매자가 공연을 고르고 날짜·시간을 입력해 매물 등록 | 입력한 시각으로 회차 1건 생성, 매물이 그 회차를 참조, 회차 목록을 KOPIS에서 받아오는 호출 0회 |
 | AC-PERF-SESSION-003 | 특정 공연·시각의 회차가 이미 1건 존재 | 다른 판매자가 같은 공연·같은 시각으로 매물 등록 | 회차 신규 생성 0건, 기존 회차 재사용, 회차 행 총 1건, 다른 시각 입력은 새 회차 1건 생성 |
 | AC-PERF-SESSION-004 | 같은 공연·같은 시각으로 동시에 도착한 매물 등록 요청 두 건 | 두 요청이 동시에 회차 확보를 수행 | 유일 제약으로 한쪽 INSERT만 성공하고 진 쪽은 위반을 잡아 기존 행을 재조회해 재사용, 회차 행 총 1건, 두 매물 모두 등록 성공하고 판매자에게 오류 미노출 |
 | AC-PERF-SESSION-005 | 공연기간이 2026-09-01부터 2026-09-30인 공연과 그 공연의 2026-09-25 19:30 회차·매물 1건 | 판매자가 2026-10-05 19:30 회차로 매물 등록을 요청하고, 이어서 2026-09-15 19:30으로 재요청하고, 이후 재적재로 공연기간이 2026-09-01~2026-09-20으로 좁혀진 뒤 다시 2026-09-25 19:30으로 등록을 요청 | 기간 밖 요청은 422 값 검증 실패이고 회차·매물 미생성, 기간 안 요청은 회차 생성과 등록 성공. 기간이 좁혀진 뒤에도 기존 2026-09-25 회차와 그 매물은 삭제·비활성 0건으로 그대로 유지되고, 좁혀진 기간 밖이 된 그 시각으로의 **신규** 등록 요청만 422로 거절됨 |
-| AC-PERF-SESSION-006 | 매물과 주문이 달린 회차 1건, 공연 A에 회차 2건이 존재, 그리고 회차가 0건인 공연 B | 주간 배치 실행과 카탈로그 갱신 수행 후 두 공연의 만료 상한 입력값을 계산 | 회차 삭제 0건, 공연 A의 마지막 회차 시작시각은 두 회차의 `starts_at` 최댓값으로 계산됨. 공연 B는 최댓값이 존재하지 않아 회차 기반 상한이 계산되지 않고 `AP-REG-003`의 24시간 상한만 적용되며, 0이나 현재 시각 같은 대체값을 쓰지 않음 |
+| AC-PERF-SESSION-006 | 매물과 주문이 달린 회차 1건, 공연 A에 회차 2건이 존재, 그리고 회차가 0건인 공연 B | 야간 배치 실행과 카탈로그 갱신 수행 후 두 공연의 만료 상한 입력값을 계산 | 회차 삭제 0건, 공연 A의 마지막 회차 시작시각은 두 회차의 `starts_at` 최댓값으로 계산됨. 공연 B는 최댓값이 존재하지 않아 회차 기반 상한이 계산되지 않고 `AP-REG-003`의 24시간 상한만 적용되며, 0이나 현재 시각 같은 대체값을 쓰지 않음 |
 | AC-PERF-SESSION-007 | 공연기간이 2026-08-01부터 2026-09-30인 공연과 현재 시각 2026-08-27 10:00 | 판매자가 2026-08-20 19:30 회차, 2026-08-27 09:59 회차, 2026-08-27 19:30 회차로 각각 매물 등록을 요청 | 앞 두 요청은 422이고 `performance_session`·`listing` 생성 0건, 세 번째 요청만 성공. 세 시각 모두 공연기간 안이므로 `PERF-SESSION-005`만으로는 걸러지지 않음이 함께 확인됨 |
+| AC-PERF-BROWSE-001 | 구매 가능 매물이 `NORMAL` 2건(공개가 40,000원·55,000원)과 `DUTCH` 1건인 공연 A, 매물이 0건인 공연 B, `DUTCH` 1건만 있는 공연 C | 공연 목록을 기본값으로 한 번, 매물 있는 공연만으로 좁혀 한 번 조회 | 기본 조회에는 A·B·C가 모두 나오고 좁힌 조회에는 A·C만 나온다. A는 매물 수 3건·최저가 40,000원·더치 1건이고, C는 매물 수 1건·더치 1건이며 최저가는 값 없음으로 반환되어 0이나 정가로 대체되지 않는다 |
+| AC-PERF-BROWSE-002 | 공연 A의 회차 2건에 걸린 `AVAILABLE` 매물 3건(계산 현재가 25,000원인 `DUTCH` 1건과 공개가 30,000원·50,000원인 `NORMAL` 2건)과 `SOLD` 매물 1건, 그리고 공연 B의 매물 2건 | 공연 A의 매물 목록을 조회하고, 이어서 공연 A의 회차 하나를 지목해 다시 조회 | 첫 조회는 공연 A의 회차를 지목한 `AVAILABLE` 매물 3건만 반환하고 `SOLD` 매물과 공연 B의 매물은 0건이며, 순서는 더치 25,000원·30,000원·50,000원으로 더치가 저장값이 아니라 조회 시각 계산값으로 맨 앞에 온다. 회차를 지목한 조회는 그 회차의 매물만 남기고 같은 선별·정렬 술어를 그대로 쓴다 |
+| AC-PERF-VERIFY-001 | 발급된 KOPIS API 키 | 구현 착수 전 실제 응답으로 필드명을 확인 | 세 필드명 확인 결과가 기록되고, 이름이 다르면 매핑만 수정하며 매일 배치·판매자 회차 입력·문자열 정가 파싱 세 결정은 불변, 등급·정가 필드 부재 시 전 공연이 파싱 실패로 적재됨 |
+| AC-PERF-BROWSE-003 | `연극` 공연 3건(그중 1건만 거래 가능한 매물 보유), `대중음악` 공연 1건(매물 보유), 장르가 빈 공연 1건 | 거래 가능한 공연만 세도록 장르 목록을 조회한다 | 두 줄이며 `연극 1`·`대중음악 1`이다. 장르가 빈 공연은 담기지 않고, 각 장르를 골라 목록을 조회하면 그 건수와 목록 길이가 같다 |
+| AC-PERF-VIEW-001 | 회원 A가 공연 7을 09:00에 열고 09:30에 다시 열고 10:10에 또 연다 | 서버가 조회를 기록한다 | `performance_view` 행은 2건이다(09:00·10:10). 09:30 요청은 한 시간 창 안이라 새 행을 만들지 않는다 |
+| AC-PERF-VIEW-002 | 최근 24시간 조회가 공연 7은 40건·공연 8은 90건이고 공연 8에는 거래 가능한 매물이 없다 | 구매자가 인기 목록을 조회한다 | 공연 7이 목록에 있고 공연 8은 없다. 조회 수가 더 많아도 살 수 없는 공연은 담기지 않는다 |
+| AC-PERF-VIEW-003 | 조회 기록 테이블을 확인한다 | 저장된 컬럼을 확인한다 | 회원 식별자·공연 식별자·시각뿐이며 IP·기기·유입 경로 컬럼이 없다 |
+| AC-PERF-VIEW-004 | 회원 A가 공연 7을 09:00과 10:10에, 공연 8을 09:40에 열었다 | A가 최근 본 공연을 조회한다 | 두 줄이며 순서는 공연 7·공연 8이다. 공연 7의 행이 둘이어도 목록에는 한 줄이고, 회원 B의 조회는 담기지 않는다 |
+| AC-PERF-WISH-001 | 회원 A와 공연 7 | A가 공연 7을 두 번 찜하고 한 번 해제한다 | 두 번째 찜에서도 성공 응답이고 행은 1건이며, 해제 뒤 0건이다 |
+| AC-PERF-WISH-002 | 찜한 공연 7에 거래 가능한 `NORMAL` 매물 3건(최저 36,000원)과 `DUTCH` 1건 | A가 찜 목록을 조회한다 | 매물 수는 4, 최저가는 36,000원이다 — 공연 목록이 같은 공연에 대해 내는 값과 같다 |
+| AC-PERF-WISH-003 | 찜한 공연 7의 매물이 모두 팔리고, 찜한 공연 8의 공연 기간이 어제 끝났다 | A가 찜 목록을 조회한다 | 공연 7은 매물 수 0으로 목록에 있고, 공연 8은 목록에 없으며 두 찜 행 모두 삭제되지 않았다 |
 | AC-PERF-VERIFY-001 | 발급된 KOPIS API 키 | 구현 착수 전 실제 응답으로 필드명을 확인 | 세 필드명 확인 결과가 기록되고, 이름이 다르면 매핑만 수정하며 주 1회 배치·판매자 회차 입력·문자열 정가 파싱 세 결정은 불변, 등급·정가 필드 부재 시 전 공연이 파싱 실패로 적재됨 |
 | AC-PERF-VERIFY-002 | `seatscale` 값이 적재된 공연장 | 좌석 선택·잔여좌석·연석 판정 화면을 조회 | `seatscale`을 근거로 하는 좌석 관련 기능 0건, 좌석 정보는 전부 판매자 입력값으로만 표시됨 |
 
-## 9. 미결 사항
+## 10. 미결 사항
 
 원본 설계 문서에 근거가 없어 이 문서에서 가정으로 확정한 항목이다.
 
 1. **KOPIS 응답 필드명 미확인.** 이 문서를 작성한 2026-08-27 시점에 KOPIS API 키가 발급되지 않아 `pcseguidance`, `dtguidance`, `seatscale` 세 필드명과 응답 구조를 실제 호출로 확인하지 못했다. 원본 문서 §5.2의 검증 지시를 PERF-VERIFY-001로 옮겨 두었으며, 구현 착수 전 확인이 이 문서의 선행 조건이다.
-2. **배치 실행 시각.** "주 1회"만 확정돼 있어 실행 시각을 `Asia/Seoul` 기준 매주 월요일 04:00으로 가정했다. 트래픽이 가장 적은 시간대이며 주 초에 갱신하면 주말 공연 정보가 최신이라는 판단이다.
+2. **배치 실행 시각.** "매일"만 확정돼 있어 실행 시각을 `Asia/Seoul` 기준 매일 04:00으로 가정했다. 트래픽이 가장 적은 시간대이며, 매일 실행하므로 새로 올라온 공연도 다음 실행에서 바로 반영된다.
 3. **일일 호출 한도 값.** KOPIS의 정확한 일일 제한 수치를 확인하지 못해 설정값으로 두고 배치가 그 값을 지키도록 했다. 실제 수치는 PERF-VERIFY-001 확인 시 함께 확정한다.
 4. **`pcseguidance` 문자열 구조.** 실제 응답 샘플이 없어 "등급명과 금액 쌍의 나열"이라는 구조만 가정하고, 구분자와 표기 변형은 파싱 실패로 흡수되도록 설계했다. 파싱 실패는 오류가 아니라 판매자 직접 입력 경로로 넘어가는 정상 분기이므로, 구조 가정이 빗나가도 서비스는 동작한다.
 5. **포스터 저장 방식.** 원본 문서는 포스터를 적재 대상으로만 적고 저장 형태를 정하지 않았다. 이미지 파일을 내려받지 않고 KOPIS가 준 URL 문자열만 저장하는 것으로 가정했다. 6주 데모에서 이미지 미러링은 저장 용량과 갱신 문제만 늘린다.

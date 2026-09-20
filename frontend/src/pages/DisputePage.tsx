@@ -1,138 +1,92 @@
-import { useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router'
-import { disputeCopy, disputeReasons } from '../data/mockData'
+import { ApiError, type DisputeReason, type Order } from '../api'
+import { useAuth } from '../auth/AuthProvider'
+import { USE_MOCK_API } from '../config/runtime'
 import { useStore } from '../data/store'
+import Button from '../features/common/Button'
+import { ErrorState, LoadingState } from '../features/common/AsyncState'
+import { createDispute, disputeToken, loadDisputeOrder } from '../features/disputes/workspace'
+import EvidencePicker from '../features/trade/EvidencePicker'
 
-/**
- * 원본 dispute (5146). ESCROW-STATE-006 — `PAID`·`TICKET_SENT`만 `DISPUTED`로
- * 간다. 이미 그 밖의 상태인 주문은 신고 폼을 아예 열지 않고 거래 화면으로
- * 되돌린다(분쟁을 되돌리는 경로도 여기 없다).
- */
+const reasons: { id: DisputeReason; label: string }[] = [
+  { id: 'TICKET_NOT_DELIVERED', label: '기한 내 티켓 미전달' },
+  { id: 'TICKET_INFO_MISMATCH', label: '티켓 정보 불일치' },
+  { id: 'FALSE_ADJACENCY', label: '허위 연석 (지정석 연석 보증 불일치)' },
+  { id: 'UNUSABLE_OR_DUPLICATE_TICKET', label: '현장 입장 불가·중복 또는 무효 티켓' },
+  { id: 'FALSE_FACE_VALUE', label: '표시된 정가가 실제 티켓과 다름' },
+  { id: 'OTHER', label: '기타 분쟁 사유' },
+]
+
 export default function DisputePage() {
   const { orderId } = useParams()
-  const { getOrder, disputeOrder } = useStore()
   const navigate = useNavigate()
-  const order = getOrder(orderId ?? '')
-  const [reason, setReason] = useState('')
-  const [detail, setDetail] = useState('')
-  const [evidence, setEvidence] = useState<string[]>([])
-  const [error, setError] = useState('')
+  const { token: authToken } = useAuth()
+  const token = disputeToken(authToken)
+  const { getOrder, disputeOrder } = useStore()
+  // 숫자 주문번호(채팅·주문 상세에서 오는 경로)는 API 계열 주문을 읽고,
+  // 슬러그 주문(프로토타입 화면에서 오는 경로)만 스토어에서 읽는다.
+  const numericOrder = /^[1-9][0-9]*$/.test(orderId ?? '')
+  const previewOrder = USE_MOCK_API && !numericOrder ? getOrder(orderId ?? '') : null
+  const [apiOrder, setApiOrder] = useState<Order | null>(null)
+  const [loadError, setLoadError] = useState<unknown>(null)
+  const [loading, setLoading] = useState(!USE_MOCK_API || /^[1-9][0-9]*$/.test(orderId ?? ''))
+  const [reason, setReason] = useState<DisputeReason | ''>('')
+  const [description, setDescription] = useState('')
+  const [evidence, setEvidence] = useState<File[]>([])
+  const [validation, setValidation] = useState('')
+  const [submitError, setSubmitError] = useState<unknown>(null)
+  const [busy, setBusy] = useState(false)
 
-  if (!order) return <Navigate to="/" replace />
-  if (order.status !== 'PAID' && order.status !== 'TICKET_SENT')
-    return <Navigate to={`/trade/${order.id}`} replace />
+  useEffect(() => {
+    if ((USE_MOCK_API && !numericOrder) || !token || !orderId) return
+    let active = true
+    loadDisputeOrder(token, orderId)
+      .then(order => { if (active) setApiOrder(order) })
+      .catch(error => { if (active) setLoadError(error) })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [orderId, token, numericOrder])
 
-  const submit = () => {
-    // 트러스트 경계 — 고정 사유와 상세 설명이 없으면 상태를 바꾸지 않는다.
-    if (!reason) {
-      setError('신고 사유를 선택해주세요.')
-      return
-    }
-    if (!detail.trim()) {
-      setError('상세 내용을 입력해주세요.')
-      return
-    }
-    disputeOrder(order.id)
-    navigate(`/trade/${order.id}`, { replace: true })
+  if (!orderId) return <Navigate to="/my/purchases" replace />
+  if (!token) return <Navigate to="/login" replace />
+  const requestToken = token
+  if (USE_MOCK_API && !numericOrder && !previewOrder) return <Navigate to="/" replace />
+  if (loading) return <LoadingState message="주문의 문제 신고 가능 상태를 확인하는 중이에요." />
+  if (loadError) return <ErrorState error={loadError} title="주문을 확인하지 못했어요." />
+
+  const version = apiOrder?.version ?? 0
+  const canOpen = USE_MOCK_API && !numericOrder
+    ? previewOrder?.status === 'PAID' || previewOrder?.status === 'TICKET_SENT'
+    : apiOrder?.allowedActions?.includes('OPEN_DISPUTE') === true
+  if (!canOpen) return <ErrorState error={new ApiError(409, 'ORDER_NOT_MUTABLE', '현재 주문 상태에서는 문제 신고를 접수할 수 없습니다.')} title="문제 신고를 접수할 수 없어요." action={<Button variant="secondary" onClick={() => navigate(`/trade/${orderId}`)}>주문으로 돌아가기</Button>} />
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    if (busy || !orderId) return
+    setValidation(''); setSubmitError(null)
+    if (!reason) { setValidation('신고 사유를 선택해주세요.'); return }
+    const trimmed = description.trim()
+    if (!trimmed) { setValidation('상세 내용을 입력해주세요.'); return }
+    if ([...trimmed].length > 1000) { setValidation('상세 내용은 1000자까지 입력할 수 있습니다.'); return }
+    setBusy(true)
+    try {
+      const result = await createDispute(requestToken, orderId, { version, reason, description: trimmed }, evidence)
+      if (USE_MOCK_API && !numericOrder) disputeOrder(orderId)
+      navigate(`/disputes/${result.id}`, { replace: true })
+    } catch (cause) { setSubmitError(cause) }
+    finally { setBusy(false) }
   }
 
-  return (
-    <div className="flex flex-col gap-5">
-      <h1 className="sr-only text-2xl font-bold text-ink md:not-sr-only">
-        거래 문제 신고 (분쟁)
-      </h1>
-
-      {/* 원본 `.pause-hero` */}
-      <div className="rounded-md border border-orange bg-orange-soft p-4">
-        <strong className="text-sm font-bold text-ink">{disputeCopy.banner}</strong>
-        <p className="mt-1 text-xs leading-relaxed text-ink">{disputeCopy.bannerBody}</p>
-      </div>
-
-      <fieldset className="flex flex-col gap-2">
-        <legend className="mb-2 text-sm font-bold text-ink">{disputeCopy.reasonLegend}</legend>
-        {disputeReasons.map((r) => (
-          <label
-            key={r.id}
-            className={`flex min-h-[52px] cursor-pointer items-center gap-3 rounded-md border-2 px-4 py-2 text-sm ${
-              reason === r.id
-                ? 'border-green-deep bg-green-soft font-bold text-ink'
-                : 'border-line bg-surface font-semibold text-ink'
-            }`}
-          >
-            <input
-              type="radio"
-              name="dispute-reason"
-              value={r.id}
-              checked={reason === r.id}
-              onChange={() => {
-                setReason(r.id)
-                setError('')
-              }}
-              className="size-5 shrink-0 accent-green-deep"
-            />
-            {r.label}
-          </label>
-        ))}
-      </fieldset>
-
-      <label className="flex flex-col gap-1.5">
-        <span className="text-sm font-bold text-ink">{disputeCopy.detailLegend}</span>
-        <textarea
-          value={detail}
-          onChange={(e) => {
-            setDetail(e.target.value)
-            setError('')
-          }}
-          rows={4}
-          placeholder="문제 상황(예: 실제 발급된 좌석이 연석이 아님, 입장 거부 사유 등)을 구체적으로 입력해주세요."
-          className="resize-none rounded-md border border-line bg-surface p-3 text-sm text-ink placeholder:text-ink-secondary focus:border-green focus:outline-none"
-        />
-      </label>
-
-      <label className="flex flex-col gap-1.5">
-        <span className="text-sm font-bold text-ink">{disputeCopy.evidenceLegend}</span>
-        <input
-          type="file"
-          accept="image/*"
-          multiple
-          onChange={(e) =>
-            setEvidence(
-              Array.from(e.target.files ?? [])
-                .slice(0, disputeCopy.evidenceMax)
-                .map((f) => f.name),
-            )
-          }
-          className="min-h-[44px] rounded-md border border-line bg-surface p-2 text-sm text-ink file:mr-3 file:rounded-sm file:border-0 file:bg-soft file:px-3 file:py-2 file:text-sm file:font-semibold file:text-ink"
-        />
-        <span className="text-xs text-ink-secondary">
-          {evidence.length} / {disputeCopy.evidenceMax}
-          {evidence.length > 0 && ` · ${evidence.join(', ')}`}
-        </span>
-      </label>
-
-      <div className="rounded-md bg-soft p-4">
-        <strong className="text-sm font-bold text-ink">{disputeCopy.processTitle}</strong>
-        <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
-          {disputeCopy.processBody}
-        </p>
-      </div>
-
-      {error && (
-        <p
-          role="alert"
-          className="rounded-md bg-orange-soft px-4 py-3 text-sm font-bold text-ink"
-        >
-          {error}
-        </p>
-      )}
-
-      <button
-        type="button"
-        onClick={submit}
-        className="min-h-[52px] rounded-md bg-green-deep text-base font-bold text-surface transition-colors hover:bg-green"
-      >
-        {disputeCopy.submitLabel}
-      </button>
-    </div>
-  )
+  return <form className="flex w-full flex-col gap-5" onSubmit={event => void submit(event)}>
+    <h1 className="sr-only">거래 문제 신고 (분쟁)</h1>
+    <div className="rounded-md border border-orange bg-orange-soft p-4"><strong className="text-sm font-bold text-ink">접수 즉시 정산이 보류돼요</strong><p className="mt-1 text-xs leading-relaxed text-ink">관리자가 증빙과 거래 채팅을 검토할 때까지 구매확정·판매자 정산·환불이 모두 멈춥니다.</p></div>
+    <fieldset disabled={busy} className="flex flex-col gap-2"><legend className="mb-2 text-sm font-bold text-ink">신고 사유를 선택해주세요 (필수)</legend>{reasons.map(item => <label key={item.id} className={`flex min-h-[52px] cursor-pointer items-center gap-3 rounded-md border-2 px-4 py-2 text-sm ${reason === item.id ? 'border-green-deep bg-green-soft font-bold text-ink' : 'border-line bg-surface font-semibold text-ink'}`}><input type="radio" name="dispute-reason" value={item.id} checked={reason === item.id} onChange={() => { setReason(item.id); setValidation('') }} className="size-5 shrink-0 accent-green-deep" />{item.label}</label>)}</fieldset>
+    <label className="flex flex-col gap-1.5"><span className="text-sm font-bold text-ink">상세 내용 설명 (필수)</span><textarea value={description} disabled={busy} onChange={event => { setDescription(event.target.value); setValidation('') }} rows={5} maxLength={1000} aria-describedby="description-count" className="resize-none rounded-md border border-line bg-surface p-3 text-sm text-ink" /><span id="description-count" className="text-right text-xs text-ink-secondary">{[...description].length} / 1000자</span></label>
+    <EvidencePicker value={evidence} onChange={files => { setEvidence(files); setSubmitError(null) }} busy={busy} error={submitError instanceof ApiError && submitError.status === 422 ? submitError.userMessage : undefined} />
+    <div className="rounded-md bg-soft p-4"><strong className="text-sm font-bold text-ink">관리자 분쟁 조정 절차</strong><p className="mt-1 text-xs leading-relaxed text-ink-secondary">제출 증빙·주문 정보·거래 채팅이 신고 사유를 명확히 뒷받침하면 전액 환불을 승인하고, 그렇지 않으면 환불을 거절합니다. 부분환불이나 자동 판정은 없습니다.</p></div>
+    {validation && <p role="alert" className="rounded-md bg-orange-soft px-4 py-3 text-sm font-bold text-ink">{validation}</p>}
+    {!!submitError && !(submitError instanceof ApiError && submitError.status === 422) && <ErrorState error={submitError} title="문제 신고를 접수하지 못했어요." />}
+    <Button type="submit" busy={busy}>이 사유로 문제 신고 접수하기</Button>
+  </form>
 }

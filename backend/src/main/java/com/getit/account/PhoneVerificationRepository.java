@@ -1,0 +1,41 @@
+package com.getit.account;
+
+import jakarta.persistence.LockModeType;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+/**
+ * {@code phone_verification} 저장소.
+ *
+ * <p>조회 기준이 회원이 아니라 <b>번호</b>다. 가입과 비밀번호 찾기가 로그인 전 경로라
+ * 회원을 모르기 때문이다.
+ */
+public interface PhoneVerificationRepository extends JpaRepository<PhoneVerification, Long> {
+
+    /**
+     * 인증 건 하나를 배타 잠금으로 읽는다({@code UserRepository.findByIdForUpdate}와 같은 패턴).
+     *
+     * <p><b>가입이 이것부터 건다.</b> 같은 {@code phoneVerificationId}로 동시에 들어온 두
+     * 가입이 평범한 조회로는 둘 다 {@code consumed_at == NULL}을 보고 통과해, 같은 번호가
+     * 서로 다른 두 계정에 인증된 채로 남는다({@code ACC-PHONE-003} 위반). {@code user}에는
+     * 번호 유니크 제약이 없고 이 엔터티에는 {@code @Version}이 없어 아무도 중재하지 않는다.
+     *
+     * <p>잠그는 것은 행 하나이고 잠금 구간 안에서 외부 호출을 하지 않는다
+     * (docs/conventions/backend-spring-convention.md §5.2).
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select v from PhoneVerification v where v.id = :id")
+    Optional<PhoneVerification> findByIdForUpdate(@Param("id") Long id);
+
+    /** 같은 번호·같은 목적으로 아직 살아 있는 건. 새로 발급할 때 전부 밀어낸다. */
+    List<PhoneVerification> findByPhoneNumberAndPurposeAndConsumedAtIsNull(
+            String phoneNumber, VerificationPurpose purpose);
+
+    /** 그 번호가 {@code since} 이후에 발급받은 건수. 발급 남용 차단에 쓴다. */
+    long countByPhoneNumberAndCreatedAtAfter(String phoneNumber, Instant since);
+}

@@ -1,0 +1,681 @@
+package com.getit.dispute;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.getit.TestcontainersConfiguration;
+import com.getit.common.time.Utc;
+import com.getit.common.security.JwtTokenService;
+import com.getit.common.security.Role;
+import com.getit.contract.SellerSanctionService;
+import com.getit.order.Order;
+import com.getit.order.OrderRepository;
+import com.getit.order.OrderStatus;
+import com.getit.payment.Payment;
+import com.getit.payment.PaymentRepository;
+import com.getit.refund.RefundRepository;
+import com.getit.settlement.SettlementRepository;
+import java.nio.charset.StandardCharsets;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
+
+/**
+ * 분쟁 접수·조회·판정의 계약. 정본은 trade-api.md §4·§5와 order-api.md §4~§6.3이다.
+ *
+ * <p>가장 중요한 것은 <b>여덟 번째 화살표</b>다 — {@code CONFIRMED} 주문의 접수 가능 여부가
+ * 정산 이체 실행 여부로 갈린다({@code ESCROW-STATE-006}).
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import(TestcontainersConfiguration.class)
+@TestPropertySource(properties = {
+        "getit.scheduling.enabled=false",
+        "getit.evidence.root=${java.io.tmpdir}/getit-evidence-test"
+})
+class DisputeApiTest {
+
+    private static final long BUYER = 3001L;
+    private static final long SELLER = 3002L;
+    private static final long OUTSIDER = 3003L;
+    private static final long ADMIN = 3004L;
+    private static final long PERFORMANCE = 3101L;
+    private static final long SESSION = 3201L;
+    private static final int TOTAL = 213_000;
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private JdbcClient jdbcClient;
+
+    @Autowired
+    private JwtTokenService tokenService;
+
+    @Autowired
+    private OrderRepository orderRepository;
+
+    @Autowired
+    private PaymentRepository paymentRepository;
+
+    @Autowired
+    private DisputeRepository disputeRepository;
+
+    @Autowired
+    private DisputeEvidenceRepository evidenceRepository;
+
+    @Autowired
+    private RefundRepository refundRepository;
+
+    @Autowired
+    private SettlementRepository settlementRepository;
+
+    @MockitoBean
+    private SellerSanctionService sellerSanctionService;
+
+    /** 분쟁 알림 SMS의 링크를 들여다보려고 둔다. 실제 발송기는 이 경로와 무관하다. */
+    @MockitoBean
+    private com.getit.account.SmsSender smsSender;
+
+    private String buyerToken;
+    private String sellerToken;
+    private String outsiderToken;
+    private String adminToken;
+    private long listingId;
+    private long orderId;
+
+    @BeforeEach
+    void setUp() {
+        jdbcClient.sql("DELETE FROM dispute_evidence").update();
+        jdbcClient.sql("DELETE FROM dispute").update();
+        jdbcClient.sql("DELETE FROM cancellation_penalty").update();
+        jdbcClient.sql("DELETE FROM refund").update();
+        jdbcClient.sql("DELETE FROM settlement").update();
+        jdbcClient.sql("DELETE FROM `order`").update();
+        jdbcClient.sql("DELETE FROM payment").update();
+        jdbcClient.sql("DELETE FROM listing").update();
+        jdbcClient.sql("DELETE FROM linked_account").update();
+        jdbcClient.sql("DELETE FROM performance_session").update();
+        jdbcClient.sql("DELETE FROM performance").update();
+        jdbcClient.sql("DELETE FROM idempotency_record").update();
+        jdbcClient.sql("DELETE FROM notification_delivery").update();
+        jdbcClient.sql("DELETE FROM notification_channel_setting").update();
+        jdbcClient.sql("DELETE FROM notification").update();
+        jdbcClient.sql("DELETE FROM `user`").update();
+
+        insertUser(BUYER, "buyer@getit.test", "구매자");
+        insertUser(SELLER, "seller@getit.test", "판매자");
+        insertUser(OUTSIDER, "third@getit.test", "제삼자");
+        insertUser(ADMIN, "admin@getit.test", "관리자");
+        insertVerifiedAccount(SELLER);
+
+        jdbcClient.sql("""
+                INSERT INTO performance (id, kopis_id, title, starts_on, ends_on, created_at, updated_at)
+                VALUES (:id, 'PF-DISPUTE', '분쟁 테스트 공연', '2026-09-01', '2026-12-31', NOW(6), NOW(6))
+                """).param("id", PERFORMANCE).update();
+        jdbcClient.sql("""
+                INSERT INTO performance_session (id, performance_id, starts_at, created_at)
+                VALUES (:id, :pid, DATE_ADD(NOW(6), INTERVAL 3 DAY), NOW(6))
+                """).param("id", SESSION).param("pid", PERFORMANCE).update();
+
+        listingId = insertListing(true);
+        orderId = insertOrder();
+
+        buyerToken = tokenService.issueAccessToken(BUYER, Role.USER);
+        sellerToken = tokenService.issueAccessToken(SELLER, Role.USER);
+        outsiderToken = tokenService.issueAccessToken(OUTSIDER, Role.USER);
+        adminToken = tokenService.issueAccessToken(ADMIN, Role.ADMIN);
+    }
+
+    // ---- 접수 -----------------------------------------------------------
+
+    @Test
+    @DisplayName("접수하면 분쟁·증빙·주문 전이가 함께 기록된다")
+    void openCreatesEverything() throws Exception {
+        mockMvc.perform(open(0, "FALSE_ADJACENCY")
+                        .file(image("seat-a.jpg"))
+                        .file(video("entrance.mp4", 12)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("OPEN"))
+                .andExpect(jsonPath("$.resolution").doesNotExist())
+                .andExpect(jsonPath("$.order.status").value("DISPUTED"))
+                .andExpect(jsonPath("$.order.version").value(1))
+                .andExpect(jsonPath("$.evidence.length()").value(2))
+                .andExpect(jsonPath("$.evidence[1].mimeType").value("video/mp4"));
+
+        assertThat(orderRepository.findById(orderId).orElseThrow().getStatus())
+                .isEqualTo(OrderStatus.DISPUTED);
+        assertThat(disputeRepository.findByOrderId(orderId)).isPresent();
+    }
+
+    @Test
+    @DisplayName("응답 어디에도 파일 경로가 없다")
+    void filePathIsNeverExposed() throws Exception {
+        String body = mockMvc.perform(open(0, "OTHER").file(image("seat.jpg")))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(body).doesNotContain("filePath").doesNotContain("file_path");
+        assertThat(body).contains("/api/disputes/");
+        // 실제 저장 경로는 DB에만 있다.
+        assertThat(evidenceRepository.findAll().getFirst().getFilePath()).isNotBlank();
+    }
+
+    @Test
+    @DisplayName("구매자만 접수할 수 있다")
+    void onlyBuyerCanOpen() throws Exception {
+        mockMvc.perform(multipart("/api/orders/" + orderId + "/disputes")
+                        .file(payload(0, "OTHER"))
+                        .header("Authorization", "Bearer " + sellerToken))
+                .andExpect(status().isForbidden());
+
+        assertThat(disputeRepository.findAll()).isEmpty();
+    }
+
+    // ---- 여덟 번째 화살표 ---------------------------------------------------
+
+    @Test
+    @DisplayName("이체가 안 나간 CONFIRMED 주문은 분쟁을 받는다")
+    void confirmedWithoutTransferIsDisputable() throws Exception {
+        confirmOrder(false);
+
+        mockMvc.perform(open(1, "TICKET_INFO_MISMATCH"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.order.status").value("DISPUTED"));
+
+        // 이미 만들어진 정산 행은 지우지 않는다. 이체만 보류한다.
+        assertThat(settlementRepository.findByOrderId(orderId)).isPresent();
+    }
+
+    @Test
+    @DisplayName("이체가 이미 나간 CONFIRMED 주문은 409다 — 돈을 되찾을 수단이 없다")
+    void confirmedAfterTransferIsConflict() throws Exception {
+        confirmOrder(true);
+
+        mockMvc.perform(open(1, "TICKET_INFO_MISMATCH"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SETTLEMENT_ALREADY_TRANSFERRED"));
+
+        assertThat(disputeRepository.findAll()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("공연 시작 +24시간이 지나면 상태와 무관하게 409다. 404가 아니다")
+    void afterWindowIsConflict() throws Exception {
+        jdbcClient.sql("UPDATE performance_session SET starts_at = DATE_SUB(NOW(6), INTERVAL 2 DAY) "
+                        + "WHERE id = :id")
+                .param("id", SESSION).update();
+
+        mockMvc.perform(open(0, "OTHER"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("AUTO_CONFIRM_PASSED"));
+    }
+
+    @Test
+    @DisplayName("주문당 분쟁은 하나다 — 판정이 끝난 뒤에도 새로 열 수 없다")
+    void oneDisputePerOrderForever() throws Exception {
+        mockMvc.perform(open(0, "OTHER")).andExpect(status().isCreated());
+
+        mockMvc.perform(open(1, "OTHER"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DISPUTE_ALREADY_OPEN"));
+
+        long disputeId = disputeRepository.findByOrderId(orderId).orElseThrow().getId();
+        resolve(disputeId, "SELLER_WON", 0, 1).andExpect(status().isOk());
+
+        mockMvc.perform(open(2, "OTHER"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DISPUTE_ALREADY_RESOLVED"));
+    }
+
+    // ---- 연석 규칙 --------------------------------------------------------
+
+    @Test
+    @DisplayName("판매자가 연석을 표기하지 않았으면 허위 연석 분쟁이 성립하지 않는다")
+    void adjacencyRequiresAttestation() throws Exception {
+        jdbcClient.sql("UPDATE listing SET seller_attested_adjacent = FALSE WHERE id = :id")
+                .param("id", listingId).update();
+
+        mockMvc.perform(open(0, "FALSE_ADJACENCY"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("ADJACENCY_NOT_ATTESTED"));
+
+        // 같은 매물이라도 다른 사유는 받는다.
+        mockMvc.perform(open(0, "OTHER")).andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("스탠딩 매물에는 연석 분쟁이 성립하지 않는다")
+    void standingHasNoAdjacency() throws Exception {
+        jdbcClient.sql("UPDATE listing SET seat_type = 'STANDING', seat_numbers = NULL WHERE id = :id")
+                .param("id", listingId).update();
+
+        mockMvc.perform(open(0, "FALSE_ADJACENCY"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("ADJACENCY_NOT_APPLICABLE"));
+    }
+
+    // ---- 증빙 검증 --------------------------------------------------------
+
+    @Test
+    @DisplayName("이미지는 3장까지다")
+    void tooManyImages() throws Exception {
+        mockMvc.perform(open(0, "OTHER")
+                        .file(image("1.jpg")).file(image("2.jpg"))
+                        .file(image("3.jpg")).file(image("4.jpg")))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("EVIDENCE_TOO_MANY"));
+
+        assertThat(disputeRepository.findAll()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("영상은 1개까지고 30초를 넘을 수 없다")
+    void videoLimits() throws Exception {
+        mockMvc.perform(open(0, "OTHER").file(video("a.mp4", 5)).file(video("b.mp4", 5)))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("VIDEO_TOO_MANY"));
+
+        mockMvc.perform(open(0, "OTHER").file(video("long.mp4", 31)))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("VIDEO_TOO_LONG"));
+
+        mockMvc.perform(open(0, "OTHER").file(video("edge.mp4", 30)))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("확장자가 아니라 실제 바이트로 판정한다")
+    void sniffsRealBytes() throws Exception {
+        MockMultipartFile disguised = new MockMultipartFile(
+                "evidence", "photo.jpg", "image/jpeg", Mp4Fixtures.notMedia());
+
+        mockMvc.perform(open(0, "OTHER").file(disguised))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("EVIDENCE_TYPE_NOT_ALLOWED"));
+    }
+
+    @Test
+    @DisplayName("H.264가 아닌 MP4는 받지 않는다")
+    void rejectsNonH264() throws Exception {
+        MockMultipartFile other = new MockMultipartFile(
+                "evidence", "clip.mp4", "video/mp4", Mp4Fixtures.notH264(5));
+
+        mockMvc.perform(open(0, "OTHER").file(other))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("EVIDENCE_TYPE_NOT_ALLOWED"));
+    }
+
+    // ---- 조회 -----------------------------------------------------------
+
+    @Test
+    @DisplayName("당사자와 관리자만 볼 수 있고 노출 필드가 갈린다")
+    void detailIsRoleFiltered() throws Exception {
+        long disputeId = openAndGetId();
+
+        mockMvc.perform(get("/api/disputes/" + disputeId)
+                        .header("Authorization", "Bearer " + buyerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.orderVersion").doesNotExist())
+                .andExpect(jsonPath("$.order.totalAmount").value(TOTAL));
+
+        mockMvc.perform(get("/api/disputes/" + disputeId)
+                        .header("Authorization", "Bearer " + sellerToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/disputes/" + disputeId)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(jsonPath("$.orderVersion").value(1));
+
+        mockMvc.perform(get("/api/disputes/" + disputeId)
+                        .header("Authorization", "Bearer " + outsiderToken))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("증빙은 실제 MIME으로 내려주고 다른 분쟁의 id는 404다")
+    void downloadEvidence() throws Exception {
+        long disputeId = openAndGetId();
+        long evidenceId = evidenceRepository.findAll().getFirst().getId();
+
+        mockMvc.perform(get("/api/disputes/" + disputeId + "/evidence/" + evidenceId)
+                        .header("Authorization", "Bearer " + buyerToken))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", "image/jpeg"))
+                .andExpect(header().string("Accept-Ranges", "bytes"));
+
+        mockMvc.perform(get("/api/disputes/" + disputeId + "/evidence/999999")
+                        .header("Authorization", "Bearer " + buyerToken))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("EVIDENCE_NOT_FOUND"));
+
+        mockMvc.perform(get("/api/disputes/" + disputeId + "/evidence/" + evidenceId)
+                        .header("Authorization", "Bearer " + outsiderToken))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("관리자 큐는 기본이 OPEN이고 USER 토큰은 403이다")
+    void adminQueue() throws Exception {
+        long disputeId = openAndGetId();
+
+        mockMvc.perform(get("/api/admin/disputes").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.nextCursor").doesNotExist())
+                .andExpect(jsonPath("$.hasNext").value(false))
+                .andExpect(jsonPath("$.items[0].disputeId").value(disputeId))
+                .andExpect(jsonPath("$.items[0].evidenceCount.image").value(1))
+                .andExpect(jsonPath("$.items[0].evidenceCount.video").value(0))
+                .andExpect(jsonPath("$.items[0].orderVersion").value(1));
+
+        mockMvc.perform(get("/api/admin/disputes").header("Authorization", "Bearer " + buyerToken))
+                .andExpect(status().isForbidden());
+    }
+
+    /**
+     * 관리자가 이 목록만 보고 판정할 수 있어야 한다. 하나라도 빠지면 콘솔이 상세를 다시 읽어야
+     * 하고, 그러면 목록이 존재할 이유가 없다. 정본은 order-api.md §4의 응답 예시다.
+     */
+    @Test
+    @DisplayName("큐 항목은 판정에 필요한 필드를 전부 싣는다")
+    void adminQueueCarriesJudgementFields() throws Exception {
+        openAndGetId();
+
+        mockMvc.perform(get("/api/admin/disputes").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].orderId").value(orderId))
+                .andExpect(jsonPath("$.items[0].resolution").doesNotExist())
+                .andExpect(jsonPath("$.items[0].orderStatus").value("DISPUTED"))
+                .andExpect(jsonPath("$.items[0].buyerId").value(BUYER))
+                .andExpect(jsonPath("$.items[0].sellerId").value(SELLER))
+                .andExpect(jsonPath("$.items[0].totalAmount").value(TOTAL))
+                .andExpect(jsonPath("$.items[0].deliveryMethod").value("SHIPPING"))
+                .andExpect(jsonPath("$.items[0].sessionStartsAt").exists())
+                // 정산·환불 행이 아직 없다. 빈 문자열이 아니라 null이어야 구분된다.
+                .andExpect(jsonPath("$.items[0].settlementState").doesNotExist())
+                .andExpect(jsonPath("$.items[0].refundState").doesNotExist());
+    }
+
+    /**
+     * 커서를 받으면서 돌려주지 않으면 2페이지로 갈 방법이 없다. 심사 큐는 기한 경과로 비워지지
+     * 않는 상시 큐라({@code ESCROW-DISPUTE-006}) 이 결함이 곧 "손이 닿지 않는 분쟁"이 된다.
+     */
+    @Test
+    @DisplayName("limit을 넘으면 nextCursor로 다음 장을 이어 읽는다")
+    void adminQueuePaginates() throws Exception {
+        long first = openAndGetId();
+        long second = insertExtraOpenDispute();
+
+        String body = mockMvc.perform(get("/api/admin/disputes?limit=1")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].disputeId").value(first))
+                .andExpect(jsonPath("$.hasNext").value(true))
+                .andExpect(jsonPath("$.nextCursor").isString())
+                .andReturn().getResponse().getContentAsString();
+
+        String cursor = com.jayway.jsonpath.JsonPath.read(body, "$.nextCursor");
+        mockMvc.perform(get("/api/admin/disputes?limit=1&cursor=" + cursor)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                // 첫 장의 건이 다시 나오지 않는다.
+                .andExpect(jsonPath("$.items[0].disputeId").value(second))
+                .andExpect(jsonPath("$.hasNext").value(false));
+    }
+
+    // ---- 판정 -----------------------------------------------------------
+
+    @Test
+    @DisplayName("BUYER_WON은 환불을 만들고 주문을 REFUND_PENDING으로 둔다")
+    void buyerWon() throws Exception {
+        long disputeId = openAndGetId();
+
+        resolve(disputeId, "BUYER_WON", 0, 1)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resolution").value("BUYER_WON"))
+                .andExpect(jsonPath("$.order.status").value("REFUND_PENDING"))
+                .andExpect(jsonPath("$.refund.cause").value("DISPUTE_BUYER_WON"))
+                .andExpect(jsonPath("$.refund.amount").value(TOTAL))
+                .andExpect(jsonPath("$.settlement").doesNotExist());
+
+        assertThat(refundRepository.findByOrderId(orderId)).isPresent();
+        assertThat(settlementRepository.findAll()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("SELLER_WON은 정산을 만들고 주문을 CONFIRMED로 둔다")
+    void sellerWon() throws Exception {
+        long disputeId = openAndGetId();
+
+        resolve(disputeId, "SELLER_WON", 0, 1)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.order.status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.settlement.amount").value(TOTAL))
+                .andExpect(jsonPath("$.refund").doesNotExist());
+
+        assertThat(refundRepository.findAll()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("허위 연석 BUYER_WON에서만 제재가 걸린다")
+    void sanctionOnlyForFalseAdjacency() throws Exception {
+        long disputeId = openAndGetId("FALSE_ADJACENCY");
+        resolve(disputeId, "BUYER_WON", 0, 1).andExpect(status().isOk());
+
+        org.mockito.Mockito.verify(sellerSanctionService)
+                .recordViolation(SELLER, disputeId, "FALSE_ADJACENCY");
+    }
+
+    @Test
+    @DisplayName("다른 사유의 BUYER_WON에는 제재가 없다")
+    void noSanctionForOtherReasons() throws Exception {
+        long disputeId = openAndGetId("TICKET_NOT_DELIVERED");
+        resolve(disputeId, "BUYER_WON", 0, 1).andExpect(status().isOk());
+
+        org.mockito.Mockito.verify(sellerSanctionService, org.mockito.Mockito.never())
+                .recordViolation(org.mockito.ArgumentMatchers.anyLong(),
+                        org.mockito.ArgumentMatchers.anyLong(),
+                        org.mockito.ArgumentMatchers.anyString());
+    }
+
+    @Test
+    @DisplayName("version 둘 중 하나라도 어긋나면 409이고 아무것도 바뀌지 않는다")
+    void resolveRequiresBothVersions() throws Exception {
+        long disputeId = openAndGetId();
+
+        resolve(disputeId, "BUYER_WON", 9, 1)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("VERSION_CONFLICT"));
+        resolve(disputeId, "BUYER_WON", 0, 9)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("VERSION_CONFLICT"));
+
+        assertThat(disputeRepository.findById(disputeId).orElseThrow().isOpen()).isTrue();
+        assertThat(refundRepository.findAll()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("이미 판정된 분쟁은 다시 판정할 수 없다")
+    void cannotResolveTwice() throws Exception {
+        long disputeId = openAndGetId();
+        resolve(disputeId, "SELLER_WON", 0, 1).andExpect(status().isOk());
+
+        resolve(disputeId, "BUYER_WON", 1, 2)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DISPUTE_NOT_OPEN"));
+    }
+
+    @Test
+    @DisplayName("분쟁 알림 SMS 대기줄 경로는 dispute.id가 아니라 주문 id를 쓴다 (AP-NOTIFY-001)")
+    void disputeSmsLinksToOrderNotDispute() throws Exception {
+        // SMS를 대기줄에 넣으려면 켜짐 설정과 인증된 번호가 있어야 한다(ACC-PHONE-004).
+        jdbcClient.sql("""
+                        UPDATE `user` SET phone_number = '01077778888', phone_verified_at = NOW(6)
+                         WHERE id = :id
+                        """).param("id", BUYER).update();
+        jdbcClient.sql("""
+                        INSERT INTO notification_channel_setting (user_id, channel, enabled, updated_at)
+                        VALUES (:userId, 'SMS', TRUE, NOW(6))
+                        """).param("userId", BUYER).update();
+
+        long disputeId = openAndGetId();
+
+        // 두 값이 달라야 이 테스트가 무언가를 판별한다.
+        assertThat(disputeId).isNotEqualTo(orderId);
+        // 발송은 여기서 하지 않는다 — 대기줄 등록까지만 확인한다(AP-NOTIFY-001).
+        org.mockito.Mockito.verifyNoInteractions(smsSender);
+        String path = jdbcClient.sql("""
+                        SELECT path FROM notification_delivery
+                         WHERE user_id = :userId AND channel = 'SMS'
+                        """).param("userId", BUYER).query(String.class).single();
+        assertThat(path)
+                .isEqualTo("/trade/" + orderId + "/dispute")
+                .doesNotContain("/trade/" + disputeId + "/dispute");
+    }
+
+    // ---- 도우미 -----------------------------------------------------------
+
+    private MockMultipartHttpServletRequestBuilder open(int version, String reason) {
+        MockMultipartHttpServletRequestBuilder builder =
+                multipart("/api/orders/" + orderId + "/disputes");
+        builder.file(payload(version, reason));
+        builder.header("Authorization", "Bearer " + buyerToken);
+        return builder;
+    }
+
+    private long openAndGetId() throws Exception {
+        return openAndGetId("OTHER");
+    }
+
+    private long openAndGetId(String reason) throws Exception {
+        mockMvc.perform(open(0, reason).file(image("seat.jpg"))).andExpect(status().isCreated());
+        return disputeRepository.findByOrderId(orderId).orElseThrow().getId();
+    }
+
+    private org.springframework.test.web.servlet.ResultActions resolve(
+            long disputeId, String resolution, int version, int orderVersion) throws Exception {
+
+        return mockMvc.perform(post("/api/admin/disputes/" + disputeId + "/resolve")
+                .header("Authorization", "Bearer " + adminToken)
+                .header("Idempotency-Key", "resolve-" + System.nanoTime())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"version":%d,"orderVersion":%d,"resolution":"%s","note":"확인했습니다."}
+                        """.formatted(version, orderVersion, resolution)));
+    }
+
+    private static MockMultipartFile payload(int version, String reason) {
+        String json = """
+                {"version":%d,"reason":"%s","description":"좌석이 안내와 달랐습니다."}
+                """.formatted(version, reason);
+        return new MockMultipartFile(
+                "payload", "payload.json", MediaType.APPLICATION_JSON_VALUE,
+                json.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static MockMultipartFile image(String name) {
+        return new MockMultipartFile("evidence", name, "image/jpeg", Mp4Fixtures.jpeg());
+    }
+
+    private static MockMultipartFile video(String name, double seconds) {
+        return new MockMultipartFile("evidence", name, "video/mp4", Mp4Fixtures.h264(seconds));
+    }
+
+    /** 주문을 확정 상태로 만든다. {@code transferred}면 정산 이체까지 나간 것으로 둔다. */
+    private void confirmOrder(boolean transferred) {
+        jdbcClient.sql("UPDATE `order` SET status = 'CONFIRMED', version = 1 WHERE id = :id")
+                .param("id", orderId).update();
+        long accountId = jdbcClient.sql("SELECT id FROM linked_account WHERE user_id = :id")
+                .param("id", SELLER).query(Long.class).single();
+        jdbcClient.sql("""
+                        INSERT INTO settlement
+                            (order_id, seller_id, linked_account_id, amount, provider_request_id,
+                             institution_tx_id, provider_request_started_at, status, created_at, updated_at)
+                        VALUES (:orderId, :sellerId, :accountId, :amount, UUID(), '00000000000000000001',
+                                :startedAt, 'REQUESTED', NOW(6), NOW(6))
+                        """)
+                .param("orderId", orderId).param("sellerId", SELLER).param("accountId", accountId)
+                .param("amount", TOTAL)
+                .param("startedAt", transferred ? Utc.toDb(java.time.Instant.now()) : null)
+                .update();
+    }
+
+    /**
+     * 두 번째 OPEN 분쟁. 주문당 분쟁은 하나뿐이라({@code ESCROW-DISPUTE-004}) 매물과 주문도
+     * 새로 만든다.
+     */
+    private long insertExtraOpenDispute() {
+        long otherListing = insertListing(true);
+        Payment payment = paymentRepository.saveAndFlush(Payment.forHuman(
+                otherListing, BUYER, null, 105_000, 2, 3_000, 0, "dispute-test-2", null, null));
+        long otherOrder = orderRepository.saveAndFlush(Order.paid(
+                payment.getId(), otherListing, BUYER, null,
+                105_000, 2, 3_000, TOTAL, "SHIPPING")).getId();
+        jdbcClient.sql("UPDATE `order` SET status = 'DISPUTED' WHERE id = :id")
+                .param("id", otherOrder).update();
+        jdbcClient.sql("""
+                        INSERT INTO dispute (order_id, reason, description, status, version, created_at, updated_at)
+                        VALUES (:order, 'TICKET_NOT_DELIVERED', '두 번째 분쟁', 'OPEN', 0,
+                                DATE_ADD(NOW(6), INTERVAL 1 SECOND), NOW(6))
+                        """).param("order", otherOrder).update();
+        return jdbcClient.sql("SELECT MAX(id) FROM dispute").query(Long.class).single();
+    }
+
+    private long insertOrder() {
+        Payment payment = paymentRepository.saveAndFlush(Payment.forHuman(
+                listingId, BUYER, null, 105_000, 2, 3_000, 0, "dispute-test", null, null));
+        return orderRepository.saveAndFlush(Order.paid(
+                payment.getId(), listingId, BUYER, null,
+                105_000, 2, 3_000, TOTAL, "SHIPPING")).getId();
+    }
+
+    private long insertListing(boolean adjacent) {
+        jdbcClient.sql("""
+                        INSERT INTO listing
+                            (seller_id, session_id, type, quantity, seat_type, seat_grade, floor,
+                             zone, row_no, seat_numbers, seller_attested_adjacent, delivery,
+                             price, face_value, status, created_at, updated_at)
+                        VALUES (:seller, :session, 'FIXED', 2, 'RESERVED', 'VIP', 1,
+                                'A', '12', '[5,7]', :adjacent, '["SHIPPING"]',
+                                105000, 105000, 'SOLD', NOW(6), NOW(6))
+                        """)
+                .param("seller", SELLER).param("session", SESSION).param("adjacent", adjacent).update();
+        return jdbcClient.sql("SELECT MAX(id) FROM listing").query(Long.class).single();
+    }
+
+    private void insertUser(long id, String email, String nickname) {
+        jdbcClient.sql("""
+                        INSERT INTO `user` (id, email, password_hash, nickname, created_at, updated_at)
+                        VALUES (:id, :email, 'x', :nickname, NOW(6), NOW(6))
+                        """)
+                .param("id", id).param("email", email).param("nickname", nickname).update();
+    }
+
+    private void insertVerifiedAccount(long userId) {
+        jdbcClient.sql("""
+                        INSERT INTO linked_account
+                            (user_id, bank_code, account_no, holder_name, verified_at, created_at, updated_at)
+                        VALUES (:id, '088', '1234567890123456', '판매자', NOW(6), NOW(6), NOW(6))
+                        """)
+                .param("id", userId).update();
+    }
+}

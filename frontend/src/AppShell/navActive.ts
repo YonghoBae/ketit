@@ -6,11 +6,11 @@
  */
 const extraPrefixes: Record<string, string[]> = {
   '/my': ['/my', '/trade'],
-  // 역경매 예약도 예약구매 탭이다.
+  // 자동인하 예약도 자동구매 탭이다.
   '/agents': ['/agents', '/reverse'],
 }
 
 export function isNavActive(to: string, pathname: string) {
-  if (to === '/') return pathname === '/'
-  return (extraPrefixes[to] ?? [to]).some((prefix) => pathname.startsWith(prefix))
+  if (to === '/') return pathname === '/' || pathname === '/lastcall'
+  return (extraPrefixes[to] ?? [to]).some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))
 }

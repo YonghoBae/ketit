@@ -8,30 +8,33 @@
 
 ## 1. 범위와 경계
 
-이 문서가 정의하는 엔드포인트는 정확히 5개다. 공통 규약(인증, 커서 페이지네이션, 시각·금액 표기, 오류 응답 형태, HTTP 상태 코드 규율, 비노출 규칙)은 `docs/api/trade-api.md` §1이 정본이며 여기서 다시 쓰지 않는다.
+이 문서가 정의하는 엔드포인트는 정확히 6개다. 공통 규약(인증, 커서 페이지네이션, 시각·금액 표기, 오류 응답 형태, HTTP 상태 코드 규율, 비노출 규칙)은 `docs/api/trade-api.md` §1이 정본이며 여기서 다시 쓰지 않는다.
 
 이 문서가 정본인 것:
 
 - 공연 카탈로그 목록·상세 조회
 - 공연의 좌석등급·등급별 정가 조회와 파싱 성공 여부 노출
 - 공연의 회차 목록 조회
+- 공연 한 건이 자기 회차에 걸린 매물 목록을 여는 경로(`PERF-BROWSE-002`)
 - 회차 확보(생성 또는 재사용)가 **엔드포인트가 아니라 매물 등록 내부 동작**이라는 결정과 그 검증·경쟁 규칙
-- KOPIS 주간 적재 배치의 주기·멱등성·부분 실패 처리와 그 실행 기록 조회
+- KOPIS 야간 적재 배치의 주기·멱등성·부분 실패 처리와 그 실행 기록 조회
 
 다른 문서가 정본인 것:
 
 - **매물 검색·필터·정렬**은 `docs/api/search-api.md`, **매물 등록·수정**은 `docs/api/listing-api.md`가 정본이다. 이 문서의 공연 목록 조회는 매물 검색이 아니라 카탈로그 탐색이다.
+- **§5의 매물 선별·정렬 술어도 `search-api.md`가 정본이다.** `PERF-BROWSE-002`가 "검색과 같은 술어"를 규정하므로 이 문서는 그 술어를 인용만 하고 항목 스키마도 `search-api.md` `GET /api/search/listings`의 `items`를 그대로 쓴다. 같은 매물이 두 경로에서 다른 모양으로 나오면 프론트가 카드를 두 벌 만들게 된다.
+- **공연은 검색 필터 항목이 아니다**(`SRCH-FLT-001`). 따라서 `GET /api/search/listings`에 `performanceId`·`sessionId` 파라미터를 추가하지 않는다. 공연을 축으로 한 조회는 §5의 경로 하나뿐이며, 필터 열 항목은 닫힌 집합으로 남는다.
 - 결제·정산·에이전트·분쟁은 `docs/api/trade-api.md`가 정본이다. 이 문서는 그 26개 경로를 재정의하지 않는다.
 
 ### 1.1 공개 읽기
 
-이 문서의 공연·회차 조회 4개는 **공개 읽기**다. `Authorization` 헤더가 없어도 200이며 소유 조건이 없다. 관리자 엔드포인트 1개만 `ADMIN`을 요구한다.
+이 문서의 공연·회차·매물 조회 5개는 **공개 읽기**다. `Authorization` 헤더가 없어도 200이며 소유 조건이 없다. 관리자 엔드포인트 1개만 `ADMIN`을 요구한다.
 
 ### 1.2 회차 확보를 별도 엔드포인트로 두지 않는 이유
 
 `PERF-SESSION-002`는 회차를 매물 등록 시 판매자가 입력하도록 정하고, `PERF-SESSION-005`·`PERF-SESSION-007`은 검증 실패의 결과를 "**매물 등록의 거부**"로 규정한다. 회차만 먼저 만드는 경로를 열면 매물 없는 고아 회차가 남고(`PERF-SESSION-006`에 따라 삭제되지도 않는다), 그 회차가 에이전트 만료 상한(`AP-REG-003`이 참조하는 마지막 회차 시작시각)을 부풀린다.
 
-따라서 회차 확보는 `POST /api/listings`(정본: `listing-api.md`) 트랜잭션 안에서 수행하는 내부 동작이며, 이 문서 §6의 규칙을 그 트랜잭션이 그대로 따른다. 호출 주체는 매물 등록 서비스 하나뿐이고 외부에 노출되는 HTTP 경로는 없다.
+따라서 회차 확보는 `POST /api/listings`(정본: `listing-api.md`) 트랜잭션 안에서 수행하는 내부 동작이며, 이 문서 §7의 규칙을 그 트랜잭션이 그대로 따른다. 호출 주체는 매물 등록 서비스 하나뿐이고 외부에 노출되는 HTTP 경로는 없다.
 
 ### 1.3 추가 컬럼·테이블
 
@@ -76,6 +79,7 @@ ERD `docs/erd/getit-erd.md`에 없고 이 문서가 요구하는 두 가지다. 
 | `genre` | string | 없음 | `performance.genre` 완전 일치 |
 | `startsFrom` | date | 없음 | `ends_on >= startsFrom`. 이 날짜 이후까지 공연하는 것만 |
 | `startsTo` | date | 없음 | `starts_on <= startsTo`. 이 날짜 이전에 시작하는 것만 |
+| `hasAvailableListings` | boolean | `false` | `true`면 구매 가능한 매물이 1건 이상인 공연만 남긴다(`PERF-BROWSE-001`) |
 | `cursor` | string | 없음 | 불투명 커서 |
 | `limit` | int | 20 | 최대 100 |
 
@@ -101,7 +105,10 @@ GET /api/performances?q=레미제라블&genre=뮤지컬&startsFrom=2026-09-01&li
       "venueName": "블루스퀘어 신한카드홀",
       "posterUrl": "http://www.kopis.or.kr/upload/pfmPoster/PF_PF251017_260801_120000.gif",
       "startsOn": "2026-09-01",
-      "endsOn": "2026-09-30"
+      "endsOn": "2026-09-30",
+      "availableListingCount": 3,
+      "lowestNormalPrice": 40000,
+      "dutchListingCount": 1
     },
     {
       "id": 118,
@@ -110,7 +117,10 @@ GET /api/performances?q=레미제라블&genre=뮤지컬&startsFrom=2026-09-01&li
       "venueName": "예술의전당 오페라극장",
       "posterUrl": null,
       "startsOn": "2026-10-05",
-      "endsOn": "2026-10-20"
+      "endsOn": "2026-10-20",
+      "availableListingCount": 0,
+      "lowestNormalPrice": null,
+      "dutchListingCount": 0
     }
   ],
   "nextCursor": "eyJzdGFydHNPbiI6IjIwMjYtMTAtMDUiLCJpZCI6MTE4fQ==",
@@ -120,6 +130,16 @@ GET /api/performances?q=레미제라블&genre=뮤지컬&startsFrom=2026-09-01&li
 
 - **상태·`version` 전제조건**: 없다. 조회 전용이며 어떤 행도 바꾸지 않는다.
 - **멱등성**: 안전한 조회이므로 `Idempotency-Key`를 받지 않는다.
+집계 세 필드는 이 목록 전용이며 §1.4 공연 표현에 속하지 않는다. 상세(`GET /api/performances/{performanceId}`)는 이 필드들을 싣지 않는다 — 상세 화면에는 §5의 매물 목록이 실제 매물과 함께 오므로 집계만 따로 줄 이유가 없다.
+
+| JSON 필드 | 의미 |
+|---|---|
+| `availableListingCount` | 그 공연의 회차에 걸린 구매 가능 매물 수. `NORMAL`과 `DUTCH`를 합한 값이다. 판정 술어는 `SRCH-FLT-006`과 같다 |
+| `lowestNormalPrice` | `NORMAL` 매물의 최저 `listing.price`. `NORMAL` 매물이 0건이면 `null`이며 0이나 정가로 대체하지 않는다(`PERF-BROWSE-001`) |
+| `dutchListingCount` | 구매 가능한 `DUTCH` 매물 수 |
+
+**`DUTCH` 매물의 현재가는 이 응답에 넣지 않는다.** 더치 현재가는 조회 시각의 함수라(`SRCH-FLT-003`) 목록을 다시 그릴 때마다 값이 달라지고, 목록에 실으면 같은 공연의 가격이 새로고침마다 바뀌어 보인다. 더치는 건수로만 싣고 금액은 §5와 매물 상세에서 조회 시각 기준으로 계산한다. 그래서 `availableListingCount`가 1 이상인데 `lowestNormalPrice`가 `null`인 조합은 정상이다 — 그 공연에 `DUTCH` 매물만 있다는 뜻이다.
+
 - **부수효과**: 없다. 요청 처리 중 KOPIS를 호출하지 않으며 GETIT DB만 읽는다(`PERF-BATCH-001`). KOPIS 장애 여부와 무관하게 마지막 성공 적재 스냅샷을 반환한다(`PERF-BATCH-002`). KOPIS가 더 이상 반환하지 않는 공연도 목록에서 사라지지 않는다(`PERF-BATCH-008`).
 
 오류
@@ -127,9 +147,49 @@ GET /api/performances?q=레미제라블&genre=뮤지컬&startsFrom=2026-09-01&li
 | 코드 | HTTP | 발생 조건 |
 |---|---|---|
 | `MALFORMED_REQUEST` | 400 | 스키마에 없는 쿼리 파라미터, 해석할 수 없는 `cursor` |
-| `VALIDATION_FAILED` | 422 | `limit`이 정수가 아니거나 1 미만·100 초과, `q` 길이 위반, `startsFrom`·`startsTo`가 `YYYY-MM-DD`가 아니거나 `startsFrom > startsTo` |
+| `VALIDATION_FAILED` | 422 | `limit`이 정수가 아니거나 1 미만·100 초과, `q` 길이 위반, `startsFrom`·`startsTo`가 `YYYY-MM-DD`가 아니거나 `startsFrom > startsTo`, `hasAvailableListings`가 boolean이 아님 |
 
-- **요구사항**: PERF-BATCH-001, PERF-BATCH-002, PERF-BATCH-008, PERF-BATCH-009
+- **요구사항**: PERF-BATCH-001, PERF-BATCH-002, PERF-BATCH-008, PERF-BATCH-009, PERF-BROWSE-001
+
+### GET /api/performances/genres
+
+적재된 장르와 장르별 공연 수를 돌려준다(`PERF-BROWSE-003`).
+
+- **액터**: 누구나(공개 읽기, 인증 불필요)
+- **쿼리**:
+
+| 파라미터 | 타입 | 기본값 | 설명 |
+|---|---|---|---|
+| `hasAvailableListings` | boolean | false | true이면 거래 가능한 매물이 있는 공연만 센다 |
+
+`200 OK`
+
+```json
+{
+  "items": [
+    { "genre": "연극", "performanceCount": 41 },
+    { "genre": "서양음악(클래식)", "performanceCount": 33 }
+  ]
+}
+```
+
+| 필드 | 설명 |
+|---|---|
+| `genre` | KOPIS가 준 문자열 그대로다. **서버가 허용 목록을 갖지 않는다** — 두면 적재된 값과 갈라진다 |
+| `performanceCount` | 그 장르의 **공연 수.** 검색의 장르 옵션(`search-api.md`, `SRCH-FLT-010`)은 매물 수를 세므로 같은 장르에 두 숫자가 다른 것이 정상이다. 각 화면의 목록 단위가 달라서이며, 그래야 화면에서 본 숫자가 그 목록의 실제 길이와 맞는다 |
+
+정렬은 공연 수 내림차순, 같으면 장르 이름 오름차순이다. 장르가 비어 있는 공연은 담지 않는다 — 고를 수 없는 항목이다.
+
+`hasAvailableListings`의 판정 술어는 `GET /api/performances`와 **같다**(`SRCH-FLT-006`). 다른 술어를 쓰면 칩에 적힌 건수와 목록 길이가 어긋난다.
+
+**화면이 장르를 하드코딩하지 않게 하려고 만든 경로다.** 마켓 홈 탭이 `콘서트`·`뮤지컬`로 고정돼 있었고 적재분에 그 두 장르가 없어 두 탭이 언제나 빈 목록이었다(S15P21B105-138).
+
+| 상태 | 코드 | 언제 |
+|---|---|---|
+| 400 | `MALFORMED_REQUEST` | 스키마에 없는 쿼리 파라미터 |
+| 422 | `VALIDATION_FAILED` | `hasAvailableListings`가 boolean이 아님 |
+
+- **요구사항**: PERF-BROWSE-003
 
 ### GET /api/performances/{performanceId}
 
@@ -310,11 +370,345 @@ GET /api/performances/101/sessions?upcomingOnly=true&limit=20
 
 ---
 
-## 5. 관리자 API
+## 5. 공연별 매물 조회
+
+### GET /api/performances/{performanceId}/listings
+
+그 공연의 회차에 걸린 구매 가능 매물을 조회한다. 공연 상세 화면이 "이 공연의 매물"을 여는 경로다.
+
+- **액터**: 누구나(공개 읽기, 인증 불필요)
+- **소유 조건**: 없다
+- **경로 파라미터**: `performanceId` — `performance.id`
+- **헤더·본문**: 없음
+- **쿼리**:
+
+| 파라미터 | 타입 | 기본값 | 설명 |
+|---|---|---|---|
+| `sessionId` | int | 없음 | 그 공연의 회차 하나로 더 좁힌다. 이 공연에 속하지 않는 회차 id면 422 |
+| `cursor` | string | 없음 | 불투명 커서 |
+| `limit` | int | 20 | 최대 100 |
+
+**필터는 이 셋뿐이다.** 좌석유형·등급·층·구역·앞번호 상한·수량·연석·거래방식·장르는 여기 두지 않는다. 그것들은 `GET /api/search/listings`의 필터 집합이고, 같은 조건을 두 경로에 두면 반드시 갈라진다. 조건을 더 걸어야 하는 구매자는 검색으로 가며, 검색어에 공연명을 넣는 경로가 `SRCH-FLT-009`로 이미 열려 있다.
+
+`sessionId`를 예외로 둔 이유는 회차가 공연에 종속된 축이기 때문이다. 공연이 이미 경로로 고정돼 있어 이 파라미터는 `SRCH-FLT-001`이 배제한 "공연 선택 드롭다운"에 해당하지 않는다(`PERF-BROWSE-002`).
+
+- **선별**: `SRCH-FLT-006`. `listing.status = 'AVAILABLE'`이고 `deleted_at IS NULL`인 매물만. 이 문서가 술어를 다시 정의하지 않는다.
+- **정렬**: `SRCH-FLT-002`와 `SRCH-FLT-003`. 낮은가격순이며 `DUTCH`는 저장된 컬럼이 아니라 조회 시각 기준 계산식으로 자리를 잡는다. 동가 처리(판매자 `review_score` 내림차순 → `listing.id` 오름차순)도 같다.
+- **대상 범위**: `listing.session_id`가 그 공연의 회차를 가리키는 매물. 매물은 공연을 직접 참조하지 않으므로 공연 축은 `performance_session`을 거쳐 결정된다.
+
+요청 예시
+
+```
+GET /api/performances/88/listings?sessionId=341&limit=20
+```
+
+응답 `200 OK`
+
+`items`의 각 원소는 `search-api.md` `GET /api/search/listings`의 `items` 스키마와 **필드 단위로 동일하다.** 여기 다시 적지 않으며, 필드가 늘거나 줄면 그 문서가 정본이다. 응답 봉투도 같은 `items`·`nextCursor`·`hasNext`이며, `clearedSelections`만 없다 — 자동 해제할 필터 선택이 애초에 없기 때문이다(`SRCH-OPT-005`는 필터 옵션 경로의 규칙이다).
+
+```json
+{
+  "items": [
+    {
+      "listingId": 5120,
+      "type": "DUTCH",
+      "performanceId": 88,
+      "performanceTitle": "아이유 콘서트 : The Golden Hour",
+      "genre": "대중음악",
+      "sessionId": 341,
+      "sessionStartsAt": "2026-09-12T19:00:00+09:00",
+      "venueName": "올림픽공원 KSPO DOME",
+      "seatType": "RESERVED",
+      "seatGrade": "VIP",
+      "floor": 1,
+      "zone": "A",
+      "rowNo": "12",
+      "quantity": 2,
+      "sellerAttestedAdjacent": true,
+      "delivery": ["PIN", "ONSITE"],
+      "unitPrice": 82000,
+      "faceValue": 110000,
+      "negotiable": false,
+      "status": "AVAILABLE",
+      "version": 0,
+      "createdAt": "2026-09-08T10:22:31+09:00"
+    }
+  ],
+  "nextCursor": null,
+  "hasNext": false
+}
+```
+
+- **매물이 0건인 공연의 응답은 빈 `items`이며 404가 아니다.** 공연 자체는 존재하기 때문이다. 존재하지 않는 `performanceId`만 404다.
+- **상태·`version` 전제조건**: 없다. 조회 시점에 구매 가능한 행만 읽는다.
+- **멱등성**: 안전한 조회이므로 `Idempotency-Key`를 받지 않는다.
+- **부수효과**: 없다. DB 쓰기·알림·외부 호출이 모두 없다.
+
+오류
+
+| `code` | HTTP | 발생 조건 |
+|---|---|---|
+| `MALFORMED_REQUEST` | 400 | 스키마에 없는 쿼리 파라미터(좌석등급·수량 등 검색 전용 필터 포함), 해석할 수 없는 `cursor` |
+| `VALIDATION_FAILED` | 422 | `limit`이 정수가 아니거나 1 미만·100 초과, `sessionId`가 정수가 아니거나 그 공연에 속하지 않음 |
+| `NOT_FOUND` | 404 | `performanceId`에 해당하는 공연이 없음 |
+| `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
+
+`sessionId`가 다른 공연의 회차일 때 404가 아니라 422인 이유: 경로가 지목한 리소스(공연)는 존재하고, 잘못된 것은 스키마에 있는 필드의 값이다. 루트 `CLAUDE.md`가 인용하는 오류 규약(`escrow-order-requirements.md` §1.2)의 "값 부적합 422"에 해당한다.
+
+- **요구사항**: PERF-BROWSE-002, SRCH-FLT-002, SRCH-FLT-003, SRCH-FLT-006
+
+---
+
+## 6. 조회 기록·인기·찜 API
+
+### POST /api/performances/{performanceId}/views
+
+공연 상세를 열었다는 사실을 기록한다. 인기 목록의 유일한 근거다(`PERF-VIEW-001`).
+
+- **액터**: 로그인 회원
+- **소유 조건**: 없다. 자기 조회만 기록되며 본문에 회원을 싣지 않는다 — 회원은 토큰에서 온다
+- **경로 파라미터**: `performanceId`
+- **본문**: 없다
+
+`204 No Content` — 기록했거나, 한 시간 창 안의 중복이라 새로 기록하지 않았다.
+
+**중복 여부를 응답으로 알리지 않는다.** 호출자가 그 사실로 할 일이 없고, 알려 주면 창 길이를 재는 데 쓸 수 있다.
+
+| 상태 | 코드 | 언제 |
+|---|---|---|
+| 401 | `UNAUTHENTICATED` | 토큰이 없거나 만료 |
+| 404 | `PERFORMANCE_NOT_FOUND` | 그 공연이 없다 |
+
+**비로그인 조회는 기록하지 않는다**(`PERF-VIEW-001`). 화면은 로그인 상태에서만 이 요청을 보낸다.
+
+### GET /api/performances/popular
+
+최근 24시간 조회가 많은 공연을 순서대로 돌려준다(`PERF-VIEW-002`).
+
+- **액터**: 누구나(공개 읽기, 인증 불필요)
+- **쿼리**:
+
+| 파라미터 | 타입 | 기본값 | 설명 |
+|---|---|---|---|
+| `limit` | int | 5 | 최대 20 |
+
+`200 OK`
+
+```json
+{
+  "items": [
+    {
+      "performanceId": 7,
+      "title": "황세현 첫번째 단독 콘서트",
+      "genre": "대중음악",
+      "venueName": "연남스페이스",
+      "posterUrl": "https://www.kopis.or.kr/upload/pfmPoster/PF_PF300895_260914_163258.jpg",
+      "viewCount": 90,
+      "listingCount": 12,
+      "lowestUnitPrice": 36689
+    }
+  ],
+  "windowHours": 24
+}
+```
+
+| 필드 | 설명 |
+|---|---|
+| `viewCount` | 최근 24시간 조회 수. **로그인 회원의 조회만 센 값이다**(`PERF-VIEW-001`) |
+| `listingCount` | 지금 거래 가능한 매물 수 |
+| `lowestUnitPrice` | 그 공연의 최저 유효단가. 더치 매물은 조회 시점 계산값이다(`listing-api.md` §2.3) |
+| `windowHours` | 집계 창. 화면이 "최근 24시간"을 문구로 쓸 수 있게 응답이 직접 알려준다 |
+
+**거래 가능한 매물이 없는 공연은 담지 않는다**(`PERF-VIEW-002`). 조회가 많아도 살 수 없으면 목록이 쓸모없다.
+
+**순위 변동을 돌려주지 않는다.** 이전 순위를 저장해야 계산할 수 있고, 지금 그 저장을 두지 않는다. 화면도 `2계단 상승` 같은 표시를 하지 않는다.
+
+**시간 감쇠·전환율·급상승 가중치가 없다.** 창 하나와 순서 하나뿐이다 — 근거 없는 가중치를 규범에 박지 않는다(`PERF-VIEW-002`).
+
+### GET /api/performances/viewed
+
+본인이 최근에 본 공연을 최근 순으로 돌려준다(`PERF-VIEW-004`).
+
+- **액터**: 로그인 회원
+- **소유 조건**: 본인 것만 본다. 회원은 토큰에서 오며 쿼리로 다른 회원을 지목할 수 없다
+- **쿼리**:
+
+| 파라미터 | 타입 | 기본값 | 설명 |
+|---|---|---|---|
+| `limit` | int | 20 | 최대 50 |
+
+`200 OK`
+
+```json
+{
+  "items": [
+    {
+      "performanceId": 7,
+      "title": "황세현 첫번째 단독 콘서트",
+      "genre": "대중음악",
+      "venueName": "연남스페이스",
+      "posterUrl": "https://www.kopis.or.kr/upload/pfmPoster/PF_PF300895_260914_163258.jpg",
+      "startsOn": "2026-10-02",
+      "endsOn": "2026-10-02",
+      "availableListingCount": 12,
+      "lowestNormalPrice": 36689,
+      "dutchListingCount": 1,
+      "viewedAt": "2026-09-17T10:10:00Z",
+      "wished": true
+    }
+  ]
+}
+```
+
+| 필드 | 설명 |
+|---|---|
+| `viewedAt` | 그 공연을 **가장 최근에** 본 시각. 한 시간 창 때문에 행이 여럿이어도 목록은 공연당 한 줄이다(`PERF-VIEW-004`) |
+| `availableListingCount`·`lowestNormalPrice`·`dutchListingCount` | 공연 목록(`GET /api/performances`)의 같은 이름 필드와 **같은 값, 같은 판정**이다(`PERF-BROWSE-001`). 필드 이름까지 맞춘 것은 화면이 카드 컴포넌트를 공유하기 때문이다 |
+| `wished` | 그 공연을 찜했는지. 목록에서 바로 하트를 그릴 수 있게 싣는다 |
+
+| 상태 | 코드 | 언제 |
+|---|---|---|
+| 401 | `UNAUTHENTICATED` | 토큰이 없거나 만료 |
+| 422 | `VALIDATION_FAILED` | `limit`이 정수가 아니거나 1 미만·50 초과 |
+
+**지우는 경로가 없다**(`PERF-VIEW-004`). 같은 기록이 인기 순위의 근거이기도 해서, 열람 쪽에서 지우면 집계가 함께 사라진다.
+
+- **요구사항**: PERF-VIEW-004, PERF-BROWSE-001
+
+### PUT /api/performances/{performanceId}/wish
+
+그 공연을 찜한다(`PERF-WISH-001`).
+
+- **액터**: 로그인 회원
+- **경로 파라미터**: `performanceId`
+- **본문**: 없다
+
+`204 No Content` — 새로 찜했거나 이미 찜한 상태였다.
+
+**멱등하다.** 상태를 토글하는 것이지 자원을 새로 만드는 것이 아니므로 `POST`가 아니라 `PUT`이고, 두 번째 호출도 성공이며 행은 늘지 않는다(`ux_wish_member`).
+
+| 상태 | 코드 | 언제 |
+|---|---|---|
+| 401 | `UNAUTHENTICATED` | 토큰이 없거나 만료 |
+| 404 | `PERFORMANCE_NOT_FOUND` | 그 공연이 없다 |
+
+- **요구사항**: PERF-WISH-001
+
+### DELETE /api/performances/{performanceId}/wish
+
+찜을 해제한다.
+
+- **액터**: 로그인 회원
+- **본문**: 없다
+
+`204 No Content` — 해제했거나 애초에 찜하지 않은 상태였다. 멱등하다.
+
+| 상태 | 코드 | 언제 |
+|---|---|---|
+| 401 | `UNAUTHENTICATED` | 토큰이 없거나 만료 |
+| 404 | `PERFORMANCE_NOT_FOUND` | 그 공연이 없다 |
+
+**남의 찜을 지울 수 없다.** 대상은 토큰의 회원과 경로의 공연으로 정해지며 찜 식별자를 노출하지 않는다.
+
+- **요구사항**: PERF-WISH-001
+
+### GET /api/performances/wished-ids
+
+내가 찜한 공연 식별자를 한 번에 돌려준다.
+
+- **액터**: 로그인 회원
+- **쿼리**: 없다
+
+`200 OK`
+
+```json
+{ "performanceIds": [7, 8, 23] }
+```
+
+**목록 화면이 카드마다 찜 여부를 묻지 않게 하려는 것이다.** 공연 목록(`GET /api/performances`)은 공개 읽기라 응답에 회원별 값을 실을 수 없으므로(§1), 화면이 이 집합을 한 번 받아 카드에 하트를 겹쳐 그린다. 카드마다 물으면 한 화면에 스무 번 호출이 된다.
+
+**기간이 끝난 공연도 담는다.** 찜 목록(`GET /api/performances/wishes`)과 다른 점이다 — 목록 화면은 끝난 공연의 카드도 그릴 수 있어서(검색 결과·최근 본 공연) 그 자리의 하트 상태도 맞아야 한다.
+
+상한을 두지 않는다. 정수 배열이라 수백 개여도 가볍고, 잘라내면 잘린 뒤쪽 카드의 하트가 틀린다.
+
+| 상태 | 코드 | 언제 |
+|---|---|---|
+| 401 | `UNAUTHENTICATED` | 토큰이 없거나 만료 |
+
+- **요구사항**: PERF-WISH-001
+
+### GET /api/performances/{performanceId}/wish
+
+그 공연을 찜했는지 돌려준다.
+
+- **액터**: 로그인 회원
+- **본문**: 없다
+
+`200 OK`
+
+```json
+{ "wished": true }
+```
+
+**공연 상세 응답에 넣지 않았다.** 공연 상세는 공개 읽기이고 그 응답은 토큰 유무에 따라 달라지지 않는다(§1). 회원마다 갈리는 값은 회원 전용 경로에서 준다 — 상세에 얹으면 같은 URL이 사람마다 다른 본문을 내게 되고 캐시 판단이 흐려진다.
+
+| 상태 | 코드 | 언제 |
+|---|---|---|
+| 401 | `UNAUTHENTICATED` | 토큰이 없거나 만료 |
+| 404 | `PERFORMANCE_NOT_FOUND` | 그 공연이 없다 |
+
+- **요구사항**: PERF-WISH-001
+
+### GET /api/performances/wishes
+
+찜한 공연을 찜한 순서(최근 먼저)로 돌려준다(`PERF-WISH-002`).
+
+- **액터**: 로그인 회원
+- **쿼리**:
+
+| 파라미터 | 타입 | 기본값 | 설명 |
+|---|---|---|---|
+| `limit` | int | 20 | 최대 50 |
+
+`200 OK`
+
+```json
+{
+  "items": [
+    {
+      "performanceId": 7,
+      "title": "황세현 첫번째 단독 콘서트",
+      "genre": "대중음악",
+      "venueName": "연남스페이스",
+      "posterUrl": "https://www.kopis.or.kr/upload/pfmPoster/PF_PF300895_260914_163258.jpg",
+      "startsOn": "2026-10-02",
+      "endsOn": "2026-10-02",
+      "availableListingCount": 4,
+      "lowestNormalPrice": 36000,
+      "dutchListingCount": 1,
+      "wishedAt": "2026-09-16T12:00:00Z"
+    }
+  ]
+}
+```
+
+| 필드 | 설명 |
+|---|---|
+| `availableListingCount` | 지금 거래 가능한 매물 수. **0일 수 있다** — 매물이 없어져도 찜은 남는다(`PERF-WISH-003`) |
+| `lowestNormalPrice` | `NORMAL` 매물의 최저 공개가. 없으면 `null`이다(`DUTCH`만 남은 경우) |
+| `dutchListingCount` | 더치 매물 수. 금액이 아니라 건수만 싣는다(`PERF-BROWSE-001`) |
+
+**공연 기간이 끝난 공연은 담지 않는다**(`PERF-WISH-003`). 행을 지우는 것은 아니며, 사용자가 해제하지 않은 것을 서버가 지우지 않는다.
+
+**인기 목록과 규칙이 반대인 곳이 하나 있다.** 인기 목록은 매물 없는 공연을 빼지만(`PERF-VIEW-002`) 찜 목록은 남긴다 — 찜은 "올라오면 살 생각이 있다"는 뜻이라 매물 유무와 무관하다.
+
+- **요구사항**: PERF-WISH-001, PERF-WISH-002, PERF-WISH-003, PERF-BROWSE-001
+
+## 7. 관리자 API
 
 ### GET /api/admin/performance-sync-runs
 
-KOPIS 주간 적재 배치의 실행 기록을 최근 순으로 조회한다. `PERF-BATCH-006`이 요구하는 "관리자가 적재 상태를 확인하는" 유일한 경로다.
+KOPIS 야간 적재 배치의 실행 기록을 최근 순으로 조회한다. `PERF-BATCH-006`이 요구하는 "관리자가 적재 상태를 확인하는" 유일한 경로다.
 
 - **액터**: `ADMIN`
 - **소유 조건**: 없다. 역할이 부족한 접근은 `403 FORBIDDEN`이다.
@@ -346,7 +740,8 @@ Authorization: Bearer <access-token>
       "budgetExhausted": false,
       "failures": [
         { "kopisId": "PF251099", "reason": "REQUIRED_FIELD_MISSING" }
-      ]
+      ],
+      "abortedReason": null
     },
     {
       "id": 11,
@@ -357,7 +752,8 @@ Authorization: Bearer <access-token>
       "updatedCount": 408,
       "skippedCount": 0,
       "budgetExhausted": true,
-      "failures": []
+      "failures": [],
+      "abortedReason": "NullPointerException: Cannot invoke \"KopisClient$Page.kopisIds()\" because the return value is null"
     }
   ],
   "nextCursor": null,
@@ -365,11 +761,15 @@ Authorization: Bearer <access-token>
 }
 ```
 
-- `budgetExhausted`가 `true`인 실행은 실패가 아니라 정상 종료이며, 그때까지 적재된 공연은 커밋된 상태다. 미처리분은 다음 주간 실행이 이어받는다(`PERF-BATCH-003`).
+- `budgetExhausted`가 `true`인 실행은 실패가 아니라 정상 종료이며, 그때까지 적재된 공연은 커밋된 상태다. 미처리분은 다음 야간 실행이 이어받는다(`PERF-BATCH-003`).
 - 배치가 전부 실패한 실행도 `attemptedCount > 0`, `createdCount = 0`, `updatedCount = 0`으로 남는다. 이 경우에도 사용자 조회·등록은 정상 동작한다(`PERF-BATCH-002`).
 - `failures[].reason`은 **분류된 사유 코드**이며 KOPIS 응답 원문을 넣지 않는다(`PERF-BATCH-006`). 값은 `REQUIRED_FIELD_MISSING`, `MALFORMED_RESPONSE`, `KOPIS_CALL_FAILED`, `PERSIST_FAILED` 넷이다.
+- **`abortedReason`은 실행 자체가 끊긴 사유다**(`PERF-BATCH-006`). 정상 종료면 `null`이다. 예전에는 이 값이 없어서 중단된 실행이 "시도 0 · 생성 0 · 실패 0"으로 남아 **아무 일도 없었던 정상 실행과 구분되지 않았다** — S15P21B105-134에서 이 때문에 원인 파악이 한 단계 늦었다.
+  - 담는 것은 예외 종류와 요약 메시지뿐이다. 스택 트레이스와 KOPIS 응답 원문은 로그에만 남는다. 이 값은 관리자 화면에 실리고, 그 화면은 진단 도구가 아니라 상태 확인용이다.
+  - **서비스 키는 가려서 저장한다.** 호출 예외 메시지에 요청 URL이 섞이면 키가 그대로 적히게 된다. `service=`·`apiKey=`·`token=` 같은 이름 뒤의 값은 `***`로 바꾼 뒤 기록한다.
+  - `failures`(항목별 실패)와 다른 축이다. 항목 몇 건이 실패해도 실행은 계속되므로(`PERF-BATCH-005`) 그때 `abortedReason`은 `null`이다.
 - 아직 진행 중인 실행은 `finishedAt`이 `null`이다.
-- 이 경로는 조회 전용이다. 배치를 수동으로 트리거하는 엔드포인트는 두지 않는다. `PERF-BATCH-007`이 주중 재시도를 금지하고 재시도 주체를 다음 주간 실행 하나로 못박았으므로, 수동 트리거는 그 규정을 우회하는 경로가 된다.
+- 이 경로는 조회 전용이다. 배치를 수동으로 트리거하는 엔드포인트는 두지 않는다. `PERF-BATCH-007`이 실행 중 재시도를 금지하고 재시도 주체를 다음 야간 실행 하나로 못박았으므로, 수동 트리거는 그 규정을 우회하는 경로가 된다.
 
 - **상태·`version` 전제조건**: 없다. 조회 전용이다.
 - **멱등성**: 안전한 조회.
@@ -388,7 +788,7 @@ Authorization: Bearer <access-token>
 
 ---
 
-## 6. 회차 확보 규칙 (매물 등록 트랜잭션 내부 동작)
+## 8. 회차 확보 규칙 (매물 등록 트랜잭션 내부 동작)
 
 HTTP 경로가 없는 내부 동작이다. `POST /api/listings`(정본: `listing-api.md`)가 판매자 입력 `performanceId`와 `sessionStartsAt`을 받아 자기 트랜잭션 안에서 아래 순서를 그대로 수행한다. 다른 호출 주체는 없다.
 
@@ -405,42 +805,54 @@ HTTP 경로가 없는 내부 동작이다. `POST /api/listings`(정본: `listing
 
 ---
 
-## 7. 요구사항 추적성
+## 9. 요구사항 추적성
 
-### 7.1 엔드포인트 → 요구사항
+### 8.1 엔드포인트 → 요구사항
 
 | # | 엔드포인트 | 요구사항 |
 |---|---|---|
-| 1 | `GET /api/performances` | PERF-BATCH-001, PERF-BATCH-002, PERF-BATCH-008, PERF-BATCH-009 |
-| 2 | `GET /api/performances/{performanceId}` | PERF-BATCH-001, PERF-BATCH-002, PERF-BATCH-009, PERF-PRICE-003, PERF-SESSION-001, PERF-VERIFY-002 |
-| 3 | `GET /api/performances/{performanceId}/seat-grades` | PERF-PRICE-001, PERF-PRICE-002, PERF-PRICE-003, PERF-PRICE-004, PERF-PRICE-005, PERF-PRICE-006, PERF-PRICE-007 |
-| 4 | `GET /api/performances/{performanceId}/sessions` | PERF-SESSION-001, PERF-SESSION-003, PERF-SESSION-005, PERF-SESSION-006, PERF-SESSION-007 |
-| 5 | `GET /api/admin/performance-sync-runs` | PERF-BATCH-002, PERF-BATCH-003, PERF-BATCH-005, PERF-BATCH-006, PERF-BATCH-007 |
+| 1 | `GET /api/performances` | PERF-BATCH-001, PERF-BATCH-002, PERF-BATCH-008, PERF-BATCH-009, PERF-BROWSE-001 |
+| 2 | `GET /api/performances/genres` | PERF-BROWSE-003 |
+| 3 | `GET /api/performances/{performanceId}` | PERF-BATCH-001, PERF-BATCH-002, PERF-BATCH-009, PERF-PRICE-003, PERF-SESSION-001, PERF-VERIFY-002 |
+| 4 | `GET /api/performances/{performanceId}/seat-grades` | PERF-PRICE-001, PERF-PRICE-002, PERF-PRICE-003, PERF-PRICE-004, PERF-PRICE-005, PERF-PRICE-006, PERF-PRICE-007 |
+| 5 | `GET /api/performances/{performanceId}/sessions` | PERF-SESSION-001, PERF-SESSION-003, PERF-SESSION-005, PERF-SESSION-006, PERF-SESSION-007 |
+| 6 | `GET /api/performances/{performanceId}/listings` | PERF-BROWSE-002, SRCH-FLT-002, SRCH-FLT-003, SRCH-FLT-006 |
+| 7 | `POST /api/performances/{performanceId}/views` | PERF-VIEW-001, PERF-VIEW-003 |
+| 8 | `GET /api/performances/popular` | PERF-VIEW-002, PERF-BROWSE-001 |
+| 9 | `GET /api/performances/viewed` | PERF-VIEW-003, PERF-VIEW-004, PERF-BROWSE-001 |
+| 10 | `PUT /api/performances/{performanceId}/wish` | PERF-WISH-001 |
+| 11 | `DELETE /api/performances/{performanceId}/wish` | PERF-WISH-001 |
+| 12 | `GET /api/performances/wished-ids` | PERF-WISH-001 |
+| 13 | `GET /api/performances/{performanceId}/wish` | PERF-WISH-001 |
+| 14 | `GET /api/performances/wishes` | PERF-WISH-001, PERF-WISH-002, PERF-WISH-003, PERF-BROWSE-001 |
+| 15 | `GET /api/admin/performance-sync-runs` | PERF-BATCH-002, PERF-BATCH-003, PERF-BATCH-005, PERF-BATCH-006, PERF-BATCH-007 |
 
-### 7.2 내부 트리거(엔드포인트 없음)
+### 8.2 내부 트리거(엔드포인트 없음)
 
 | 내부 트리거 | 실행 시점 | 하는 일 | 요구사항 |
 |---|---|---|---|
-| KOPIS 주간 적재 배치 | 앱 서버 `@Scheduled`, `Asia/Seoul` 매주 월요일 04:00. 별도 배치 서버 없음 | 공연 단위 트랜잭션으로 `kopis_id` 기준 upsert. 적재 필드는 공연명·기간·장르·포스터 URL·공연장명·`seatscale`과 `pcseguidance` 파싱 결과뿐이다. 일일 호출 한도 소진 시 정상 종료하고 나머지는 다음 실행이 이어받는다. 실패 항목은 그 공연만 롤백하고 다음 공연으로 계속하며, 주중 재시도 루프를 만들지 않는다. KOPIS가 반환을 멈춘 공연도 삭제·숨김하지 않는다. 실행마다 `performance_sync_run` 1행을 남긴다 | PERF-BATCH-001, PERF-BATCH-002, PERF-BATCH-003, PERF-BATCH-004, PERF-BATCH-005, PERF-BATCH-006, PERF-BATCH-007, PERF-BATCH-008, PERF-BATCH-009 |
+| KOPIS 야간 적재 배치 | 앱 서버 `@Scheduled`, `Asia/Seoul` 매일 04:00. 별도 배치 서버 없음 | 공연 단위 트랜잭션으로 `kopis_id` 기준 upsert. 적재 필드는 공연명·기간·장르·포스터 URL·공연장명·`seatscale`과 `pcseguidance` 파싱 결과뿐이다. 일일 호출 한도 소진 시 정상 종료하고 나머지는 다음 실행이 이어받는다. 실패 항목은 그 공연만 롤백하고 다음 공연으로 계속하며, 실행 중 재시도 루프를 만들지 않는다. KOPIS가 반환을 멈춘 공연도 삭제·숨김하지 않는다. 이미 카탈로그에 있는 공연은 발견 패스가 상세를 다시 읽지 않고 신규 식별자만 상세 호출을 쓴다. 별도 갱신 패스가 종료되지 않았고 설정된 지평 안에서 시작하는 공연 중 `last_synced_at`이 오래된 것부터 설정된 건수만큼만 다시 읽는다. 실행마다 `performance_sync_run` 1행을 남긴다 | PERF-BATCH-001, PERF-BATCH-002, PERF-BATCH-003, PERF-BATCH-004, PERF-BATCH-005, PERF-BATCH-006, PERF-BATCH-007, PERF-BATCH-008, PERF-BATCH-009, PERF-BATCH-010, PERF-BATCH-011 |
 | `pcseguidance` 등급·정가 파싱 | 위 배치의 공연별 트랜잭션 안 | 모든 조각이 (등급명, 음이 아닌 정수 KRW) 쌍으로 해석되고 쌍이 1개 이상일 때만 성공. 미해석 조각이 하나라도 남거나 같은 등급명이 다른 금액으로 두 번 나오면 실패. 천 단위 구분자와 `원`을 제거한 뒤 정수 변환하고, 정수가 아니면 미해석으로 본다. 성공이면 `seat_grade_parsed = true`와 등급 맵을, 실패면 `false`와 `{}`를 같은 트랜잭션에서 함께 쓴다. 재적재로 결과가 뒤집히면 두 값도 함께 뒤집는다. 기존 `listing.face_value`는 건드리지 않는다 | PERF-PRICE-001, PERF-PRICE-002, PERF-PRICE-003, PERF-PRICE-007 |
-| 회차 확보 | `POST /api/listings` 트랜잭션 안(§6) | 미래 검증 → 기간 검증 → 조회 → 없으면 INSERT, 유일 제약 위반이면 재조회 후 재사용 | PERF-SESSION-002, PERF-SESSION-003, PERF-SESSION-004, PERF-SESSION-005, PERF-SESSION-006, PERF-SESSION-007 |
+| 회차 확보 | `POST /api/listings` 트랜잭션 안(§7) | 미래 검증 → 기간 검증 → 조회 → 없으면 INSERT, 유일 제약 위반이면 재조회 후 재사용 | PERF-SESSION-002, PERF-SESSION-003, PERF-SESSION-004, PERF-SESSION-005, PERF-SESSION-006, PERF-SESSION-007 |
 | KOPIS 응답 필드명 확인 | 구현 착수 전 1회, 수동 | 발급된 키로 `curl "http://kopis.or.kr/openApi/restful/pblprfr/PF251017?service=YOUR_KEY"`를 호출해 `pcseguidance`·`dtguidance`·`seatscale` 필드명을 확인한다. 이름이 다르면 필드 매핑만 고치고 적재 경계와 이 문서의 5개 엔드포인트는 바꾸지 않는다. 등급·정가 필드가 아예 없으면 전 공연을 파싱 실패로 적재해 판매자 직접 입력 경로를 쓴다. 확인 결과와 일일 호출 한도 값을 함께 확정한다 | PERF-VERIFY-001 |
 
 **배치가 하지 않는 일**: `dtguidance`를 파싱·저장하지 않고 회차를 한 건도 만들지 않는다(`PERF-SESSION-001`). 포스터 이미지를 내려받지 않고 URL 문자열만 저장한다(`PERF-BATCH-009`). 회차를 삭제하지 않는다(`PERF-SESSION-006`). 사용자 요청 처리 중에 KOPIS를 호출하는 경로는 어디에도 없다(`PERF-BATCH-001`).
 
-### 7.3 요구사항 → 소비처 (25개 전수)
+### 8.3 요구사항 → 소비처 (29개 전수)
 
 | 요구사항 | 소비처 |
 |---|---|
-| PERF-BATCH-001 | 엔드포인트 1·2, KOPIS 주간 적재 배치 |
-| PERF-BATCH-002 | 엔드포인트 1·2·5, KOPIS 주간 적재 배치 |
-| PERF-BATCH-003 | 엔드포인트 5, KOPIS 주간 적재 배치 |
-| PERF-BATCH-004 | KOPIS 주간 적재 배치 |
-| PERF-BATCH-005 | 엔드포인트 5, KOPIS 주간 적재 배치 |
-| PERF-BATCH-006 | 엔드포인트 5, KOPIS 주간 적재 배치, §1.3 `performance_sync_run` |
-| PERF-BATCH-007 | 엔드포인트 5, KOPIS 주간 적재 배치 |
-| PERF-BATCH-008 | 엔드포인트 1, KOPIS 주간 적재 배치 |
-| PERF-BATCH-009 | 엔드포인트 1·2, KOPIS 주간 적재 배치 |
+| PERF-BATCH-001 | 엔드포인트 1·2, KOPIS 야간 적재 배치 |
+| PERF-BATCH-002 | 엔드포인트 1·2·6, KOPIS 야간 적재 배치 |
+| PERF-BATCH-003 | 엔드포인트 6, KOPIS 야간 적재 배치 |
+| PERF-BATCH-004 | KOPIS 야간 적재 배치 |
+| PERF-BATCH-005 | 엔드포인트 6, KOPIS 야간 적재 배치 |
+| PERF-BATCH-006 | 엔드포인트 6, KOPIS 야간 적재 배치, §1.3 `performance_sync_run` |
+| PERF-BATCH-007 | 엔드포인트 6, KOPIS 야간 적재 배치 |
+| PERF-BATCH-008 | 엔드포인트 1, KOPIS 야간 적재 배치 |
+| PERF-BATCH-009 | 엔드포인트 1·2, KOPIS 야간 적재 배치 |
+| PERF-BATCH-010 | KOPIS 야간 적재 배치 |
+| PERF-BATCH-011 | KOPIS 야간 적재 배치 |
 | PERF-PRICE-001 | 엔드포인트 3, `pcseguidance` 파싱 |
 | PERF-PRICE-002 | 엔드포인트 3, `pcseguidance` 파싱 |
 | PERF-PRICE-003 | 엔드포인트 2·3, `pcseguidance` 파싱, §1.3 `seat_grade_parsed` |
@@ -448,22 +860,26 @@ HTTP 경로가 없는 내부 동작이다. `POST /api/listings`(정본: `listing
 | PERF-PRICE-005 | 엔드포인트 3, `POST /api/listings`(`listing-api.md`) |
 | PERF-PRICE-006 | 엔드포인트 3(사전 검증 엔드포인트 부재) |
 | PERF-PRICE-007 | 엔드포인트 3, `pcseguidance` 파싱 |
-| PERF-SESSION-001 | 엔드포인트 2·4, KOPIS 주간 적재 배치 |
-| PERF-SESSION-002 | 회차 확보(§6) |
-| PERF-SESSION-003 | 엔드포인트 4, 회차 확보(§6) |
-| PERF-SESSION-004 | 회차 확보(§6) 4단계 |
-| PERF-SESSION-005 | 엔드포인트 4, 회차 확보(§6) 2단계 |
-| PERF-SESSION-006 | 엔드포인트 4, 회차 확보(§6) |
-| PERF-SESSION-007 | 엔드포인트 4(`upcomingOnly`), 회차 확보(§6) 1단계 |
+| PERF-SESSION-001 | 엔드포인트 2·4, KOPIS 야간 적재 배치 |
+| PERF-SESSION-002 | 회차 확보(§7) |
+| PERF-SESSION-003 | 엔드포인트 4, 회차 확보(§7) |
+| PERF-SESSION-004 | 회차 확보(§7) 4단계 |
+| PERF-SESSION-005 | 엔드포인트 4, 회차 확보(§7) 2단계 |
+| PERF-SESSION-006 | 엔드포인트 4, 회차 확보(§7) |
+| PERF-SESSION-007 | 엔드포인트 4(`upcomingOnly`), 회차 확보(§7) 1단계 |
+| PERF-BROWSE-001 | 엔드포인트 1(`hasAvailableListings`와 집계 세 필드) |
+| PERF-BROWSE-002 | 엔드포인트 5 |
 | PERF-VERIFY-001 | KOPIS 응답 필드명 확인(구현 착수 전) |
 | PERF-VERIFY-002 | 엔드포인트 2(`seatScale` 참고값 노출 한정) |
 
-## 8. 추가 결정
+## 10. 추가 결정
 
 요구사항 문서에 직접 대응 문장이 없어 이 문서에서 확정한 항목이다.
 
 1. **`GET /api/admin/performance-sync-runs`를 둔 근거**: `PERF-BATCH-006`이 실행 기록의 보존과 "관리자는 이 기록으로 적재 상태를 확인한다"를 함께 규정한다. 확인 경로가 DB 직접 조회뿐이면 그 규정이 구현으로 내려가지 않으므로 조회 전용 엔드포인트 하나만 둔다. 배치 수동 실행·재시도 트리거는 `PERF-BATCH-007`이 금지하므로 만들지 않는다.
 2. **좌석등급 조회를 상세와 별도 경로로 둔 근거**: 매물 등록 폼은 정가 자동 입력 여부(`PERF-PRICE-004`/`PERF-PRICE-005` 분기) 하나만 필요하고 포스터·기간은 필요 없다. 상세 응답에도 같은 값이 들어 있으므로 두 경로 중 어느 쪽을 써도 값은 동일하며, 불일치가 생길 수 있는 별도 저장소를 만들지 않는다.
 3. **공연 목록의 기간 필터 의미**: `startsFrom`·`startsTo`를 시작일 범위가 아니라 **공연 기간과의 겹침**으로 해석한다(`ends_on >= startsFrom`, `starts_on <= startsTo`). 이미 시작해 아직 진행 중인 공연이 "다음 달 볼 공연" 탐색에서 빠지는 것이 사용자 기대에 어긋나기 때문이다.
-4. **`upcomingOnly` 기본값을 `false`로 둔 근거**: `PERF-SESSION-006`이 회차를 지우지 않으므로 과거 회차 행이 계속 쌓인다. 다만 지난 회차를 참조하는 기존 주문·분쟁 화면이 회차 정보를 읽어야 하므로 기본 응답에서 감추지 않고, 등록·검색 화면이 `true`를 붙여 거른다.
+4. **공연별 매물 목록을 `GET /api/search/listings`의 파라미터가 아니라 별도 경로로 둔 근거**: `SRCH-FLT-001`이 검색 필터 집합을 닫힌 집합으로 못박고 공연을 명시적으로 배제하면서, 같은 조문에서 "공연 상세 화면에서 그 공연의 매물 목록으로 들어가는" 경로를 인정한다. 즉 공연은 필터가 아니라 진입점이며, 진입점은 쿼리 파라미터가 아니라 경로로 표현하는 것이 REST 관례와도 맞는다. 검색에 `performanceId`를 더하면 닫힌 집합이 깨지고, 그 파라미터를 받는 순간 "그럼 `sessionId`도" 하는 식으로 필터 열이 늘어난다.
+5. **항목 스키마를 `search-api.md`에서 인용만 하고 복제하지 않는 근거**: 두 경로가 같은 매물 카드를 그린다. 스키마를 양쪽에 적으면 필드가 하나 늘 때 한쪽만 고쳐져 프론트가 카드 컴포넌트를 두 벌 갖게 된다. 루트 `CLAUDE.md`의 "같은 규칙이 두 곳에 있으면 반드시 갈라진다"를 그대로 적용한 것이다.
+6. **`upcomingOnly` 기본값을 `false`로 둔 근거**: `PERF-SESSION-006`이 회차를 지우지 않으므로 과거 회차 행이 계속 쌓인다. 다만 지난 회차를 참조하는 기존 주문·분쟁 화면이 회차 정보를 읽어야 하므로 기본 응답에서 감추지 않고, 등록·검색 화면이 `true`를 붙여 거른다.
 5. **`failures[].reason` 어휘**: `PERF-BATCH-006`이 "분류된 사유"만 요구하고 목록을 주지 않아 `REQUIRED_FIELD_MISSING`, `MALFORMED_RESPONSE`, `KOPIS_CALL_FAILED`, `PERSIST_FAILED` 넷으로 확정했다. `PERF-BATCH-005`가 실패로 규정한 세 경우(응답 필드 누락, 형식 오류, 개별 호출 실패)에 저장 단계 실패를 더한 집합이다.

@@ -24,7 +24,7 @@ export function OfferSent({
 }) {
   return (
     <Bubble from="me" className="border border-green-line bg-surface text-ink">
-      <span className="block text-xs font-bold text-green-deep">⚡ 가격제안을 보냈어요</span>
+      <span className="block text-xs font-bold text-brand-green">⚡ 가격제안을 보냈어요</span>
       <strong className="mt-1 block text-base font-bold text-ink">
         {won(offer.pricePerTicket)} / 매
       </strong>
@@ -43,7 +43,7 @@ export function OfferSent({
           <button
             type="button"
             onClick={onAccept}
-            className="mt-2 min-h-[44px] w-full rounded-sm bg-green-deep px-3 text-sm font-bold text-surface"
+            className="mt-2 min-h-[44px] w-full rounded-sm bg-ink px-3 text-sm font-bold text-surface"
           >
             판매자 수락 응답 반영
           </button>
@@ -60,22 +60,22 @@ export function OfferSent({
 export function OfferAccepted({ offer, ticket }: { offer: PriceOffer; ticket: Ticket }) {
   return (
     <Bubble from="peer">
-      <span className="block text-xs font-bold text-green-deep">🎉 가격제안이 수락되었습니다!</span>
+      <span className="block text-xs font-bold text-brand-green">🎉 가격제안이 수락되었습니다!</span>
       <strong className="mt-1 block font-bold text-ink">
         {won(offer.pricePerTicket)}에 구매하실 수 있도록 {offer.reserveWindowLabel}간 매물이
-        예약(RESERVED)되었습니다.
+        예약되었습니다.
       </strong>
       <p className="mt-1.5 text-xs text-ink-secondary">
         예약 시간 내에 결제하지 않으면 예약이 자동 취소되고 다른 구매자에게 공개됩니다.
       </p>
       <div className="mt-3 rounded-md border border-green-line bg-green-soft p-3">
-        <strong className="block text-xs font-bold text-green-deep">
+        <strong className="block text-xs font-bold text-brand-green">
           제안가 안전결제 ({won(offer.pricePerTicket)})
         </strong>
         <p className="mt-0.5 text-xs text-ink-secondary">수수료 0원 · 전액 에스크로 보호</p>
         <Link
-          to={`/checkout/${ticket.id}`}
-          className="mt-2.5 flex min-h-[44px] items-center justify-center rounded-sm bg-green-deep px-3 text-sm font-bold text-surface"
+          to={`/checkout/${ticket.id}?offerId=${encodeURIComponent(offer.id)}&offerPrice=${offer.pricePerTicket}`}
+          className="mt-2.5 flex min-h-[44px] items-center justify-center rounded-sm bg-ink px-3 text-sm font-bold text-surface"
         >
           {won(offer.pricePerTicket)} 결제 진행하기
         </Link>

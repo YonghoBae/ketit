@@ -1,0 +1,276 @@
+import { apiBlobRequest, apiRequest, createIdempotencyKey, toQuery, type Page } from './client'
+import type { AgentStatus, Listing, ListingDetail, OrderStatus, OwnedListingFilters, OwnedListingPage } from './types'
+
+export type AutomaticPurchase = {
+  id: number; performanceId: number; sessionId: number | null; maxUnitPrice: number
+  quantity: number; paymentMethodId: number; expiresAt: string; status: AgentStatus; version: number
+  seatType: 'RESERVED' | 'STANDING' | null; seatGrades: string[]; floors: number[]
+  maxFrontNumber: number | null; adjacentOnly: boolean
+  deliveryMethods: ('PIN' | 'ONSITE' | 'SHIPPING' | 'OTHER')[]
+  minSellerReviewScore: number | null; createdAt: string; orderId: number | null
+  payment?: { state: string; totalAmount?: number } | null
+}
+
+export type PaymentMethod = {
+  id: number
+  /** 토스가 준 카드 발급사 두 자리 코드(`41`·`11`). 제공자가 알려주기 전에는 `UNKNOWN`이다. */
+  issuerCode: string
+  /** 토스가 준 카드 종류. `신용`·`체크`·`기프트` 중 하나이며 확정 전에는 null이다. */
+  cardType: string | null
+  maskedNumber: string
+  alias: string
+  status: 'ACTIVE' | 'REVOKED'
+  version: number
+  revocation: 'NONE' | 'DEFERRED' | 'COMPLETED'
+}
+
+export type PaymentMethodRegistration = {
+  cardNumber: string
+  cardExpirationYear: string
+  cardExpirationMonth: string
+  cardPassword: string
+  customerIdentityNumber: string
+  alias: string
+}
+
+export type PaymentMethodReplacement = Omit<PaymentMethodRegistration, 'alias'> & {
+  version: number
+}
+
+export type PaymentMethodRevocation = PaymentMethod & {
+  terminatedAgentIds: number[]
+  deferredAgentIds: number[]
+}
+
+export type LinkedAccount = {
+  id: number
+  bankCode: string
+  maskedAccountNo: string
+  holderName: string
+  verified: boolean
+  verifiedAt: string | null
+  purpose: ['SETTLEMENT']
+}
+
+export type LinkedAccountState = {
+  verified: LinkedAccount | null
+  pending: LinkedAccount | null
+}
+
+export type LinkedAccountRegistration = {
+  bankCode: string
+  accountNo: string
+  holderName: string
+}
+
+export type AutomaticPurchaseCreateRequest = Omit<AutomaticPurchase,
+  'id' | 'status' | 'version' | 'createdAt' | 'orderId' | 'payment'>
+
+export type Order = {
+  id: number; listingId: number; buyerId: number; sellerId: number; status: OrderStatus
+  unitPrice: number; quantity: number; shippingFee: number; totalAmount: number
+  pointsUsed: number; cardChargedAmount: number; version: number
+  allowedActions?: ('CONFIRM' | 'OPEN_DISPUTE' | 'MARK_TICKET_SENT' | 'CANCEL')[]
+  disputableUntil?: string
+  disputeStatus?: 'OPEN' | 'RESOLVED' | null
+}
+
+export type OrderListingSummary = {
+  id: number
+  performanceId: number
+  performanceTitle: string
+  posterUrl?: string | null
+  venueName?: string
+  sessionId: number
+  sessionStartsAt: string
+  seatType: 'RESERVED' | 'STANDING'
+  seatGrade: string
+  status?: string
+}
+
+export type BuyerOrderItem = {
+  id: number
+  status: OrderStatus
+  version: number
+  sellerId: number
+  listing: OrderListingSummary
+  unitPrice: number
+  quantity: number
+  shippingFee: number
+  totalAmount: number
+  deliveryMethod: string
+  agentId: number | null
+  paymentState: string
+  refundState: string | null
+  disputeStatus: 'OPEN' | 'RESOLVED' | null
+  autoConfirmAt: string
+  disputableUntil: string
+  allowedActions: ('CONFIRM' | 'OPEN_DISPUTE')[]
+  createdAt: string
+}
+
+export type SellerOrderItem = {
+  id: number
+  status: OrderStatus
+  version: number
+  buyerId: number
+  listing: OrderListingSummary
+  unitPrice: number
+  quantity: number
+  shippingFee: number
+  totalAmount: number
+  deliveryMethod: string
+  settlementState: string | null
+  disputeStatus: 'OPEN' | 'RESOLVED' | null
+  autoConfirmAt: string
+  allowedActions: ('MARK_TICKET_SENT' | 'CANCEL')[]
+  createdAt: string
+}
+
+export type DisputeReason = 'TICKET_NOT_DELIVERED' | 'TICKET_INFO_MISMATCH' | 'FALSE_ADJACENCY' | 'UNUSABLE_OR_DUPLICATE_TICKET' | 'FALSE_FACE_VALUE' | 'OTHER'
+export type DisputeEvidence = { id: number; originalName: string; mimeType: 'image/jpeg' | 'image/png' | 'video/mp4'; size: number; downloadUrl?: string }
+export type Dispute = {
+  id: number; orderId: number; reason: DisputeReason; description?: string
+  status: 'OPEN' | 'RESOLVED'; resolution: 'BUYER_WON' | 'SELLER_WON' | null
+  version: number; resolvedAt?: string | null; createdAt: string
+  evidence: DisputeEvidence[]
+  order: { id: number; status: OrderStatus; version: number; totalAmount?: number; sessionStartsAt?: string }
+}
+
+export type CheckoutPayment = {
+  paymentKey?: string
+  paymentMethodId?: number
+  amount?: number
+  deliveryMethod: string
+  expectedUnitPrice: number
+  pointsUsed?: number
+}
+
+export type OfferCheckoutPayment = Omit<CheckoutPayment, 'expectedUnitPrice'>
+
+export type OcrAutofillResult = {
+  performanceId: number | null
+  performanceTitle: string | null
+  sessionStartsAt: string | null
+  seatType: 'RESERVED' | 'STANDING' | null
+  seatGrade: string | null
+  floor: number | null
+  zone: string | null
+  rowNo: number | null
+  seatNumbers: number[] | null
+  entryNo: number[] | null
+  faceValue: number | null
+}
+
+export type PurchaseResult = {
+  orderId: number | null
+  orderStatus: OrderStatus | null
+  paymentId: number
+  paymentState: string
+  listingId: number
+  unitPrice: number
+  quantity: number
+  shippingFee: number
+  totalAmount: number
+  pointsUsed?: number
+  deliveryMethod: string
+  version?: number
+}
+
+export type PaymentStatus = {
+  id: number
+  state: 'AWAITING_RESULT' | 'PAID' | 'FAILED' | 'UNDER_REVIEW' | 'OFFSET_BY_REFUND'
+  orderId: number | null
+  nextAction: string
+}
+
+type ListingBaseRequest = {
+  performanceId: number
+  sessionStartsAt: string
+  quantity: number
+  seatGrade: string
+  delivery: ('PIN' | 'ONSITE' | 'SHIPPING' | 'OTHER')[]
+  faceValue?: number
+  zone?: string | null
+  description?: string | null
+}
+
+type ReservedSeatRequest = {
+  seatType: 'RESERVED'
+  floor: number
+  rowNo: string
+  seatNumbers: number[]
+  sellerAttestedAdjacent?: boolean
+}
+
+type StandingSeatRequest = {
+  seatType: 'STANDING'
+  entryNo: number[]
+  sellerAttestedAdjacent?: false
+}
+
+type NormalPriceRequest = { type: 'NORMAL'; price: number; negotiable?: boolean }
+type DutchPriceRequest = {
+  type: 'DUTCH'
+  dutch: {
+    startPrice: number
+    floorPrice: number
+    stepAmount: number
+    stepIntervalMin: number
+    startedAt: string
+  }
+}
+
+export type ListingCreateRequest = ListingBaseRequest &
+  (ReservedSeatRequest | StandingSeatRequest) &
+  (NormalPriceRequest | DutchPriceRequest)
+
+export const listingApi = {
+  create: (token: string, body: ListingCreateRequest) => apiRequest<Listing>('/api/listings', { method: 'POST', token, body }),
+  get: (id: number) => apiRequest<Listing>(`/api/listings/${id}`),
+  detail: (id: number, token?: string | null) => apiRequest<ListingDetail>(`/api/listings/${id}`, { token }),
+  update: (token: string, id: number, body: Record<string, unknown>) => apiRequest<Listing>(`/api/listings/${id}`, { method: 'PATCH', token, body }),
+  hide: (token: string, id: number, version: number) => apiRequest<{ listingId: number; status: string; deletedAt: string; version: number }>(`/api/listings/${id}/hide`, { method: 'POST', token, body: { version } }),
+  remove: (token: string, id: number, version: number) => apiRequest<void>(`/api/listings/${id}${toQuery({ version })}`, { method: 'DELETE', token }),
+  mine: (token: string, filters: OwnedListingFilters = {}) => apiRequest<OwnedListingPage>(`/api/listings/mine${toQuery(filters)}`, { token }),
+  reactivate: (token: string, id: number, version: number) => apiRequest<Listing>(`/api/listings/${id}/reactivate`, { method: 'POST', token, body: { version } }),
+  ocrAutofill: (token: string, image: File) => {
+    const body = new FormData()
+    body.set('image', image)
+    return apiRequest<OcrAutofillResult>('/api/listings/ocr-autofill', { method: 'POST', token, body })
+  },
+}
+
+export const tradeApi = {
+  paymentMethods: (token: string) => apiRequest<Page<PaymentMethod>>('/api/payment-methods', { token }),
+  registerPaymentMethod: (token: string, body: PaymentMethodRegistration, idempotencyKey: string) =>
+    apiRequest<PaymentMethod>('/api/payment-methods/automatic', { method: 'POST', token, body, idempotencyKey }),
+  updatePaymentMethod: (token: string, id: number, body: { version: number; alias: string } | PaymentMethodReplacement, idempotencyKey?: string) =>
+    apiRequest<PaymentMethod>(`/api/payment-methods/${id}`, { method: 'PATCH', token, body, idempotencyKey }),
+  removePaymentMethod: (token: string, id: number, version: number, idempotencyKey: string) =>
+    apiRequest<PaymentMethodRevocation>(`/api/payment-methods/${id}${toQuery({ version })}`, { method: 'DELETE', token, idempotencyKey }),
+  linkedAccounts: (token: string) => apiRequest<LinkedAccountState>('/api/linked-accounts', { token }),
+  createLinkedAccount: (token: string, body: LinkedAccountRegistration, idempotencyKey: string) =>
+    apiRequest<LinkedAccount>('/api/linked-accounts', { method: 'POST', token, body, idempotencyKey }),
+  verifyLinkedAccount: (token: string, id: number, authCode: string, idempotencyKey: string) =>
+    apiRequest<LinkedAccount>(`/api/linked-accounts/${id}/verify`, { method: 'POST', token, body: { authCode }, idempotencyKey }),
+  automaticPurchases: (token: string, cursor?: string) => apiRequest<Page<AutomaticPurchase>>(`/api/automatic-purchases${toQuery({ cursor })}`, { token }),
+  automaticPurchase: (token: string, id: number) => apiRequest<AutomaticPurchase>(`/api/automatic-purchases/${id}`, { token }),
+  createAutomaticPurchase: (token: string, body: AutomaticPurchaseCreateRequest, idempotencyKey = createIdempotencyKey()) => apiRequest<AutomaticPurchase>('/api/automatic-purchases', { method: 'POST', token, body, idempotencyKey }),
+  updateAutomaticPurchase: (token: string, id: number, body: Record<string, unknown>) => apiRequest<AutomaticPurchase>(`/api/automatic-purchases/${id}`, { method: 'PATCH', token, body }),
+  extendAutomaticPurchase: (token: string, id: number, body: Record<string, unknown>) => apiRequest<AutomaticPurchase>(`/api/automatic-purchases/${id}/extend`, { method: 'POST', token, body }),
+  cancelAutomaticPurchase: (token: string, id: number, version: number) => apiRequest<void>(`/api/automatic-purchases/${id}${toQuery({ version })}`, { method: 'DELETE', token }),
+  recreateAutomaticPurchase: (token: string, id: number, body: { expiresAt: string; paymentMethodId?: number }, idempotencyKey = createIdempotencyKey()) => apiRequest<AutomaticPurchase>(`/api/automatic-purchases/${id}/recreate`, { method: 'POST', token, body, idempotencyKey }),
+  purchaseListing: (token: string, listingId: number, body: CheckoutPayment, idempotencyKey = createIdempotencyKey()) => apiRequest<PurchaseResult>(`/api/listings/${listingId}/purchase`, { method: 'POST', token, body, idempotencyKey }),
+  purchaseOffer: (token: string, offerId: number, body: OfferCheckoutPayment, idempotencyKey = createIdempotencyKey()) => apiRequest<PurchaseResult & { priceOfferId?: number }>(`/api/price-offers/${offerId}/purchase`, { method: 'POST', token, body, idempotencyKey }),
+  payment: (token: string, paymentId: number) => apiRequest<PaymentStatus>(`/api/payments/${paymentId}`, { token }),
+  order: (token: string, id: number) => apiRequest<Order>(`/api/orders/${id}`, { token }),
+  orders: (token: string, filters: { status?: string; cursor?: string; limit?: number } = {}) => apiRequest<Page<BuyerOrderItem>>(`/api/orders${toQuery(filters)}`, { token }),
+  sellerOrders: (token: string, filters: { status?: string; cursor?: string; limit?: number } = {}) => apiRequest<Page<SellerOrderItem>>(`/api/seller/orders${toQuery(filters)}`, { token }),
+  markTicketSent: (token: string, id: number, version: number) => apiRequest<Order>(`/api/orders/${id}/ticket-sent`, { method: 'POST', token, body: { version } }),
+  confirmOrder: (token: string, id: number, version: number) => apiRequest<Order>(`/api/orders/${id}/confirm`, { method: 'POST', token, body: { version }, idempotencyKey: createIdempotencyKey() }),
+  cancelOrder: (token: string, id: number, version: number, reason: string) => apiRequest<Order>(`/api/orders/${id}/cancel`, { method: 'POST', token, body: { version, reason }, idempotencyKey: createIdempotencyKey() }),
+  createDispute: (token: string, id: number, body: FormData) => apiRequest<Dispute>(`/api/orders/${id}/disputes`, { method: 'POST', token, body }),
+  dispute: (token: string, id: number) => apiRequest<Dispute>(`/api/disputes/${id}`, { token }),
+  disputeEvidence: (token: string, disputeId: number, evidenceId: number) => apiBlobRequest(`/api/disputes/${disputeId}/evidence/${evidenceId}`, token),
+}

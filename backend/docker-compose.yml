@@ -1,0 +1,34 @@
+# 로컬 개발용 MySQL.
+#
+#   docker compose up -d      # 기동
+#   docker compose down       # 정지 (데이터 유지)
+#   docker compose down -v    # 정지 + 데이터 삭제
+#
+# 통합 테스트는 이 컨테이너를 쓰지 않는다. Testcontainers가 테스트마다 별도 MySQL을 띄운다
+# (backend-spring-convention.md §8 — 잠금·예약어·JSON·DATETIME(6) 동작을 H2로 대체하지 않는다).
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: getit-mysql
+    ports:
+      - "3306:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: getit
+      MYSQL_USER: getit
+      MYSQL_PASSWORD: getit
+    command:
+      # 저장은 UTC. +09:00 변환은 애플리케이션이 한다(trade-api.md §1.2).
+      - --default-time-zone=+00:00
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+    volumes:
+      - getit-mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  getit-mysql-data:

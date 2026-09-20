@@ -1,4 +1,4 @@
-import { Link } from 'react-router'
+import { Link, useParams } from 'react-router'
 import { HeartIcon } from '../../AppShell/icons'
 import { won } from '../../data/mockData'
 
@@ -14,8 +14,9 @@ type Props = {
  * 화면이라 스텁 라우트로 연결한다.
  */
 export default function DetailActionBar({ amount, onPurchase }: Props) {
+  const { ticketId } = useParams()
   return (
-    <div className="fixed inset-x-0 bottom-0 z-30 flex items-center gap-2 border-t border-line bg-surface px-4 py-3 md:hidden">
+    <div className="fixed inset-x-0 bottom-0 z-30 flex items-center gap-2 border-t border-line bg-surface px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden">
       <Link
         to="/my"
         aria-label="관심 티켓에 담기"
@@ -24,10 +25,10 @@ export default function DetailActionBar({ amount, onPurchase }: Props) {
         <HeartIcon />
       </Link>
       <Link
-        to="/chat"
+        to={`/tickets/${ticketId}/offers`}
         className="grid h-12 flex-1 place-items-center rounded-md border border-line px-2 text-center text-xs font-bold text-ink"
       >
-        1:1 채팅 · 가격제안
+        가격제안
       </Link>
       <button
         type="button"

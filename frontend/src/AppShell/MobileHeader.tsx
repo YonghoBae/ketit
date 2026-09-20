@@ -1,33 +1,34 @@
 import { NavLink } from 'react-router'
-import { BellIcon, PlusIcon, SearchIcon } from './icons'
+import { BellIcon, CalendarIcon, SearchIcon } from './icons'
+import Brand from './Brand'
 
 const iconButton =
-  'grid size-11 place-items-center rounded-full text-ink active:bg-soft'
+  'grid size-11 shrink-0 place-items-center rounded-full text-ink transition-colors active:bg-soft'
 
 export default function MobileHeader() {
   return (
     <header
       aria-label="모바일 헤더"
-      className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-line-subtle bg-surface/95 px-5 backdrop-blur-md md:hidden"
+      className="sticky top-0 z-20 grid gap-2 border-b border-line-subtle bg-surface/95 px-4 pb-3 pt-2 backdrop-blur-md md:hidden"
     >
-      <NavLink to="/" className="text-xl font-black tracking-[-0.05em] text-ink">
-        GETIT
-      </NavLink>
-      <div className="flex items-center gap-1">
-        <NavLink
-          to="/sell"
-          className="flex items-center gap-1.5 rounded-pill bg-ink px-3 py-2 text-[11px] font-extrabold text-surface shadow-sm"
-        >
-          <PlusIcon className="size-3 stroke-[2.5]" />
-          판매
-        </NavLink>
-        <NavLink to="/search" aria-label="검색" className={iconButton}>
-          <SearchIcon />
-        </NavLink>
+      <div className="flex min-h-11 items-center justify-between gap-2"><Brand />
+      <nav aria-label="모바일 빠른 메뉴" className="flex shrink-0 items-center">
         <NavLink to="/notifications" aria-label="알림" className={iconButton}>
           <BellIcon />
         </NavLink>
+        <NavLink
+          to="/?lastcall=1&view=calendar#lastcall"
+          aria-label="라스트콜 달력"
+          className={iconButton}
+        >
+          <CalendarIcon />
+        </NavLink>
+      </nav>
       </div>
+      <NavLink to="/search" aria-label="검색" className="flex min-h-11 items-center gap-2 rounded-md border border-line bg-page px-3 text-sm text-ink-secondary">
+        <SearchIcon className="size-4" />
+        <span>공연명, 아티스트 검색</span>
+      </NavLink>
     </header>
   )
 }

@@ -21,7 +21,7 @@ describe('TicketDetailPage', () => {
     expect(screen.getByText('뮤지컬 지킬앤하이드')).toBeInTheDocument()
     expect(screen.getByText('샤롯데씨어터')).toBeInTheDocument()
     // 원본 `.seat-card`는 좌석등급 / 구역 · 열 / 매수 3칸이다.
-    expect(screen.getByText('좌석등급').nextElementSibling).toHaveTextContent('R석')
+    expect(screen.getByText('좌석 등급').nextElementSibling).toHaveTextContent('R석')
     expect(screen.getByText('구역 · 열').nextElementSibling).toHaveTextContent('2층 3열')
     expect(screen.getByText('매수').nextElementSibling).toHaveTextContent('2매 연석')
     expect(
@@ -37,21 +37,24 @@ describe('TicketDetailPage', () => {
     expect(screen.getByText('만 8세 이상')).toBeInTheDocument()
   })
 
-  it('breaks down the price with a zero platform fee', () => {
+  it('shows the price in the summary block, above 회차 선택', () => {
     renderAt('/tickets/jekyll')
-    expect(screen.getByText('정가 (KOPIS 연동)')).toBeInTheDocument()
-    expect(screen.getByText('티켓 금액')).toBeInTheDocument()
-    expect(screen.queryByText('판매단가')).not.toBeInTheDocument()
-    expect(screen.getByText('160,000원')).toBeInTheDocument()
-    expect(screen.getByText('148,000원')).toBeInTheDocument()
-    expect(screen.getByText('0원 (수수료 무료)')).toBeInTheDocument()
-    expect(screen.getByText('0원 (모바일 · 공식양도)')).toBeInTheDocument()
+    expect(screen.getByText('정가 160,000원')).toBeInTheDocument()
+    expect(screen.getByText('-7.5%')).toBeInTheDocument()
+    // 무엇을 사는지가 언제 볼지보다 먼저 온다.
+    const title = screen.getByRole('heading', { level: 2, name: '뮤지컬 지킬앤하이드' })
+    const picker = screen.getByText('회차 선택')
+    expect(title.compareDocumentPosition(picker)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
   })
 
-  it('charges 3,000원 배송비 on a 실물배송 ticket and adds it to the total', () => {
-    renderAt('/tickets/laughs')
-    expect(screen.getByText('3,000원 (지류 · 실물배송)')).toBeInTheDocument()
-    expect(screen.getByText('결제 금액').nextElementSibling).toHaveTextContent('181,000원')
+  it('states the price once, in the summary block — no second breakdown table', () => {
+    renderAt('/tickets/jekyll')
+    expect(screen.getByText('정가 160,000원')).toBeInTheDocument()
+    expect(screen.getByText('148,000원')).toBeInTheDocument()
+    expect(screen.getByText('-7.5%')).toBeInTheDocument()
+    expect(screen.queryByText('결제 금액')).not.toBeInTheDocument()
+    expect(screen.queryByText('티켓 금액')).not.toBeInTheDocument()
+    expect(screen.queryByText(/개정 공연법/)).not.toBeInTheDocument()
   })
 
   it('redirects an unknown ticket id to the market home', () => {
@@ -79,7 +82,7 @@ describe('TicketDetailPage', () => {
     expect(screen.getByText('DAY6 2026 WORLD TOUR')).toBeInTheDocument()
   })
 
-  it('renders the nine 원본 blocks in order', () => {
+  it('renders the 원본 blocks in order', () => {
     const { container } = renderAt('/tickets/jekyll')
     const order = [
       container.querySelector('img')!, // 1. 포스터 히어로
@@ -88,7 +91,6 @@ describe('TicketDetailPage', () => {
       screen.getByText('캐스팅'),
       screen.getByText('양도 방식'),
       screen.getByText('안전 거래 안내'),
-      screen.getByText('결제 금액'),
       screen.getByText('제이엠'),
       screen.getByRole('button', { name: '148,000원 안전결제' }),
     ]
@@ -133,7 +135,7 @@ describe('TicketDetailPage', () => {
     expect(screen.getByText(/8\/27\(수\) 19:30/)).toBeInTheDocument()
     expect(screen.getByText('D-3')).toBeInTheDocument()
     expect(screen.queryByText('D-1')).not.toBeInTheDocument()
-    expect(screen.getByText('결제 금액').nextElementSibling).toHaveTextContent('148,000원')
+    expect(screen.getByText('148,000원')).toBeInTheDocument()
   })
 
   it('selects a 양도 방식 without changing the price', async () => {
@@ -146,7 +148,7 @@ describe('TicketDetailPage', () => {
     await user.click(pickup)
     expect(pickup).toHaveAttribute('aria-pressed', 'true')
     expect(official).toHaveAttribute('aria-pressed', 'false')
-    expect(screen.getByText('결제 금액').nextElementSibling).toHaveTextContent('148,000원')
+    expect(screen.getByText('148,000원')).toBeInTheDocument()
   })
 
   it('explains the 양도 방식 with the 공연 당일 12:00 deadline', () => {
@@ -156,9 +158,8 @@ describe('TicketDetailPage', () => {
 
   it('keeps the 정가 struck through and computes the discount from the two prices', () => {
     renderAt('/tickets/jekyll')
-    const listPrice = screen.getByText('정가 (KOPIS 연동)').nextElementSibling!
-    expect(listPrice.className).toContain('line-through')
-    expect(screen.getByText('148,000원 (7.5% 할인)')).toBeInTheDocument()
+    expect(screen.getByText('정가 160,000원').className).toContain('line-through')
+    expect(screen.getByText('-7.5%')).toBeInTheDocument()
   })
 
   it('carries the casting caveat and the 에스크로 block title', () => {
@@ -166,14 +167,11 @@ describe('TicketDetailPage', () => {
     expect(
       screen.getByText('선택한 회차의 확정 캐스팅이며, 공연사 사정으로 변경될 수 있어요.'),
     ).toBeInTheDocument()
-    expect(screen.getByText('GETIT 에스크로 안전결제')).toBeInTheDocument()
+    expect(screen.getByText('KETIT 에스크로 안전결제')).toBeInTheDocument()
   })
 
-  it('states the 정가 상한 and the 안전 거래 notes verbatim', () => {
+  it('keeps the 안전 거래 notes', () => {
     renderAt('/tickets/jekyll')
-    expect(
-      screen.getByText(/정가 160,000원보다 12,000원 낮아요\./),
-    ).toHaveTextContent('개정 공연법에 따라 결제 총액은 정가를 초과할 수 없습니다.')
     expect(screen.getByText('앱 외부 송금은 금지돼요.')).toBeInTheDocument()
     expect(screen.getByText('대금은 공연 시작 후 안전하게 정산돼요.')).toBeInTheDocument()
   })
@@ -187,12 +185,12 @@ describe('TicketDetailPage', () => {
     ).toBeInTheDocument()
   })
 
-  it('routes the action bar 관심 and 채팅 controls to their stub screens', () => {
+  it('routes the action bar 관심 and 가격제안 controls to their screens', () => {
     renderAt('/tickets/jekyll')
     expect(screen.getByRole('link', { name: '관심 티켓에 담기' })).toHaveAttribute('href', '/my')
-    expect(screen.getByRole('link', { name: '1:1 채팅 · 가격제안' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '가격제안' })).toHaveAttribute(
       'href',
-      '/chat',
+      '/tickets/jekyll/offers',
     )
   })
 

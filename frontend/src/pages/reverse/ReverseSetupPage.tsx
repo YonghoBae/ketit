@@ -13,12 +13,13 @@ import {
 } from '../../data/mockData'
 import { useStore } from '../../data/store'
 import SummaryLine from '../../features/reverse/SummaryLine'
+import { cardClass } from '../../features/my/ui'
 
 const field =
-  'min-h-[44px] w-full rounded-md border border-line bg-surface px-3 text-base text-ink focus:border-green focus:outline-none'
+  'min-h-[44px] w-full rounded-md border border-line bg-surface px-3 text-base text-ink focus:border-green'
 
 /**
- * 원본 `reverse-setup` (4948). 역경매 1건만 단독 감시하는 목표가 예약을 만든다.
+ * 원본 `reverse-setup` (4948). 자동인하 1건만 단독 감시하는 자동구매를 만든다.
  * 배송비는 티켓의 플랫폼 배송비를 그대로 쓴다 — 원본의 `0원 (모바일)`은 지류 티켓과
  * 모순이라 fixture 값(3,000원)이 이긴다.
  */
@@ -31,7 +32,7 @@ export default function ReverseSetupPage() {
     reverseListings.find((l) => l.id === params.get('listing')) ?? reverseListings[0]
   const ticket = listing && getTicket(listing.ticketId)
 
-  // 기본 목표가: 이 역경매에 이미 걸려 있던 예약이 있으면 그 값, 없으면 하한가.
+  // 기본 목표가: 이 자동인하에 이미 걸려 있던 예약이 있으면 그 값, 없으면 하한가.
   const [target, setTarget] = useState(
     String(
       targetReservations.find((t) => t.reverseListingId === listing?.id)?.targetPrice ??
@@ -44,11 +45,11 @@ export default function ReverseSetupPage() {
 
   if (!listing || !ticket) {
     return (
-      <div className="mx-auto flex max-w-[640px] flex-col gap-4">
-        <h1 className="sr-only text-2xl font-bold text-ink md:not-sr-only">자동구매 설정</h1>
+      <div className="flex flex-col gap-4">
+        <h1 className="sr-only">자동구매 설정</h1>
         <p className="rounded-md bg-surface p-4 text-sm text-ink-secondary">
-          감시할 역경매 매물이 없어요.{' '}
-          <Link to="/" className="font-bold text-green-deep underline">
+          감시할 자동인하 매물이 없어요.{' '}
+          <Link to="/" className="font-bold text-brand-green underline">
             홈으로 돌아가기
           </Link>
         </p>
@@ -85,23 +86,24 @@ export default function ReverseSetupPage() {
       methodLabel: paymentMethodLabel,
       checklist: [
         '티켓 판매 중 · 정가 이하',
-        `판매자 본인인증 · ★ ${seller?.trustScore ?? '—'} 확인`,
-        'GETIT 에스크로 안전결제 적용',
+        `판매자 본인인증 · ★ ${seller?.reviewScore ?? '—'} 확인`,
+        'KETIT 에스크로 안전결제 적용',
         `${paymentMethodLabel} 결제 준비 완료`,
         `목표 가격 ${won(targetPrice)} 이하 대기 중`,
       ],
     })
-    navigate(`/reverse/${reservation.id}`)
+    // 등록을 마친 폼은 히스토리에서 뺀다. 뒤로 눌러 되돌아가면 같은 예약을 또 만든다.
+    navigate(`/reverse/${reservation.id}`, { replace: true })
   }
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="mx-auto flex max-w-[640px] flex-col gap-4">
-      <h1 className="sr-only text-2xl font-bold text-ink md:not-sr-only">자동구매 설정</h1>
+    <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
+      <h1 className="sr-only">자동구매 설정</h1>
 
       <div>
         <strong className="text-base font-bold text-ink">얼마가 되면 구매할까요?</strong>
         <p className="mt-1 text-sm text-ink-secondary">
-          지금 보고 있는 이 역경매 티켓 1건만 감시하고, 목표가 이하가 되는 첫 시점에 구매를
+          지금 보고 있는 이 자동인하 티켓 1건만 감시하고, 목표가 이하가 되는 첫 시점에 구매를
           시도합니다.
         </p>
       </div>
@@ -122,11 +124,11 @@ export default function ReverseSetupPage() {
           </span>
         </div>
         <span className="shrink-0 rounded-pill bg-orange-soft px-2 py-1 text-xs font-bold text-ink">
-          역경매
+          자동인하
         </span>
       </div>
 
-      <div className="rounded-md bg-surface p-4 shadow-sm">
+      <div className={cardClass}>
         <label className="flex flex-col gap-1.5">
           <span className="text-sm font-semibold text-ink">목표 구매가</span>
           <input
@@ -172,19 +174,19 @@ export default function ReverseSetupPage() {
         </div>
       </fieldset>
 
-      <div className="rounded-md bg-surface p-4 shadow-sm">
-        <h2 className="mb-2 text-sm font-bold text-ink">예약구매 권한 범위</h2>
+      <div className={cardClass}>
+        <h2 className="mb-2 text-base font-bold text-ink">자동구매 권한 범위</h2>
         <ul className="flex flex-col gap-2">
           {targetScopeNotes.map((note) => (
             <li key={note} className="flex items-start gap-2 text-xs text-ink">
-              <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-green-deep" />
+              <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-brand-green" />
               {note}
             </li>
           ))}
         </ul>
       </div>
 
-      <div className="rounded-md bg-surface p-4 shadow-sm">
+      <div className={cardClass}>
         <SummaryLine label="티켓 목표 상한가" value={won(targetPrice)} />
         <SummaryLine
           label="배송비"
@@ -192,7 +194,7 @@ export default function ReverseSetupPage() {
         />
         <SummaryLine
           label="플랫폼 수수료"
-          value={<span className="text-green-deep">0원 (무료)</span>}
+          value={<span className="text-brand-green">0원 (무료)</span>}
         />
         <SummaryLine label="결제수단" value={paymentMethodLabel} />
         <SummaryLine label="최대 총 결제금액" value={won(previewTotal)} total />
@@ -200,7 +202,7 @@ export default function ReverseSetupPage() {
 
       <p className="rounded-md bg-soft p-3 text-xs text-ink-secondary">
         같은 목표가를 기다리는 구매자가 있을 수 있어요. 목표가에 도달하면 선착순으로 안전결제가
-        진행되며, 공연이 시작되면 예약구매는 자동 해제돼요.
+        진행되며, 공연이 시작되면 자동구매는 자동 해제돼요.
       </p>
 
       {error && (
@@ -214,9 +216,9 @@ export default function ReverseSetupPage() {
 
       <button
         type="submit"
-        className="min-h-[52px] rounded-md bg-green-deep px-3 text-base font-bold text-surface transition-colors hover:bg-green"
+        className="min-h-[52px] rounded-md bg-ink px-3 text-base font-bold text-surface transition-opacity hover:opacity-90"
       >
-        {won(targetPrice)}에 목표가 예약구매 걸기
+        {won(targetPrice)}에 자동구매 걸기
       </button>
     </form>
   )

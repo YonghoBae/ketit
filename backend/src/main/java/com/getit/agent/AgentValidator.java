@@ -1,0 +1,218 @@
+package com.getit.agent;
+
+import com.getit.common.error.ApiException;
+import com.getit.common.error.FieldErrorItem;
+import com.getit.common.time.Utc;
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Component;
+
+/**
+ * 에이전트 조건의 공통 도메인 검증. 정본은 docs/api/trade-api.md §3.2다.
+ *
+ * <p>생성·수정·연장·재생성에 <b>같은 규칙</b>을 적용한다. 규칙이 네 곳에 흩어지면 갈라진다.
+ *
+ * <p>Bean Validation 애너테이션을 쓰지 않는 이유는 §3.2가 필드마다 고유 오류코드를 규정하기
+ * 때문이다({@code ADJACENCY_NOT_APPLICABLE}, {@code FLOOR_REQUIRES_RESERVED_SEAT_TYPE} 등).
+ * 표준 애너테이션으로는 그 코드를 낼 수 없다.
+ *
+ * <p>공연·회차 조회는 {@link JdbcClient}로 한다. {@code performance}는 BE-3이 쓰기를 소유하며
+ * 여기서는 읽기만 한다 — 읽기 전용 교차라 접점 인터페이스를 두지 않았다.
+ */
+@Component
+public class AgentValidator {
+
+    /** 등록·연장 시 만료시각 상한. 하나는 지금부터 24시간이다({@code AP-REG-003}). */
+    private static final Duration MAX_LIFETIME = Duration.ofHours(24);
+
+    /** 단가는 1,000원 단위다. {@code quantity >= 1}과 함께 승인 금액 하한 2원을 보장한다(ERD §4.5). */
+    private static final int UNIT_PRICE_STEP = 1_000;
+
+    private static final Set<String> SEAT_TYPES = Set.of("RESERVED", "STANDING");
+    private static final Set<String> DELIVERY_METHODS = Set.of("PIN", "ONSITE", "SHIPPING", "OTHER");
+    private static final BigDecimal MIN_SCORE = new BigDecimal("0.00");
+    private static final BigDecimal MAX_SCORE = new BigDecimal("5.00");
+
+    private final JdbcClient jdbcClient;
+
+    public AgentValidator(JdbcClient jdbcClient) {
+        this.jdbcClient = jdbcClient;
+    }
+
+    /**
+     * 조건 한 벌을 검증한다. 위반이 하나라도 있으면 422 {@code VALIDATION_FAILED}를 던지며
+     * {@code fieldErrors}에 개별 코드를 전부 담는다 — 한 번에 다 보여줘야 사용자가 왕복하지 않는다.
+     */
+    public void validate(Candidate candidate, Instant now) {
+        List<FieldErrorItem> errors = new ArrayList<>();
+
+        validateRequired(candidate, errors);
+        validatePerformanceAndSession(candidate, errors);
+        validatePrices(candidate, errors);
+        validateSeatConditions(candidate, errors);
+        validateDeliveryAndScore(candidate, errors);
+        validateExpiresAt(candidate, now, errors);
+
+        if (!errors.isEmpty()) {
+            throw ApiException.validation(errors);
+        }
+    }
+
+    private void validateRequired(Candidate c, List<FieldErrorItem> errors) {
+        if (c.performanceId() == null) {
+            errors.add(new FieldErrorItem("performanceId", "REQUIRED", "공연을 선택해 주세요."));
+        }
+        if (c.paymentMethodId() == null) {
+            errors.add(new FieldErrorItem("paymentMethodId", "REQUIRED", "결제수단을 선택해 주세요."));
+        }
+        if (c.expiresAt() == null) {
+            errors.add(new FieldErrorItem("expiresAt", "REQUIRED", "만료시각을 입력해 주세요."));
+        }
+    }
+
+    private void validatePerformanceAndSession(Candidate c, List<FieldErrorItem> errors) {
+        if (c.performanceId() == null) {
+            return;
+        }
+        if (!performanceExists(c.performanceId())) {
+            errors.add(new FieldErrorItem("performanceId", "PERFORMANCE_NOT_FOUND", "공연 정보를 찾을 수 없습니다."));
+            return;
+        }
+        // 회차는 그 공연에 속해야 한다. DB FK는 회차의 존재만 보장하고 소속은 보장하지 않는다(ERD §3.8).
+        if (c.sessionId() != null && !sessionBelongsToPerformance(c.sessionId(), c.performanceId())) {
+            errors.add(new FieldErrorItem("sessionId", "SESSION_NOT_IN_PERFORMANCE",
+                    "선택한 회차가 이 공연의 회차가 아닙니다."));
+        }
+    }
+
+    private void validatePrices(Candidate c, List<FieldErrorItem> errors) {
+        Integer price = c.maxUnitPrice();
+        if (price == null || price < UNIT_PRICE_STEP || price % UNIT_PRICE_STEP != 0) {
+            errors.add(new FieldErrorItem("maxUnitPrice", "MAX_UNIT_PRICE_INVALID",
+                    "장당 최대가격은 1,000원 단위로 입력해 주세요."));
+        }
+        Integer quantity = c.quantity();
+        if (quantity == null || quantity < 1) {
+            errors.add(new FieldErrorItem("quantity", "QUANTITY_INVALID", "매수는 1 이상이어야 합니다."));
+        }
+    }
+
+    private void validateSeatConditions(Candidate c, List<FieldErrorItem> errors) {
+        String seatType = c.seatType();
+        boolean seatTypeValid = seatType == null || SEAT_TYPES.contains(seatType);
+        if (!seatTypeValid) {
+            errors.add(new FieldErrorItem("seatType", "SEAT_TYPE_INVALID", "좌석유형이 올바르지 않습니다."));
+        }
+        if (c.seatGrades() == null) {
+            errors.add(new FieldErrorItem("seatGrades", "SEAT_GRADE_INVALID",
+                    "좌석등급 조건은 비우려면 빈 배열을 보내 주세요."));
+        }
+        if (c.floors() == null) {
+            errors.add(new FieldErrorItem("floors", "SEAT_GRADE_INVALID",
+                    "층 조건은 비우려면 빈 배열을 보내 주세요."));
+        } else if (!c.floors().isEmpty() && !"RESERVED".equals(seatType)) {
+            // 스탠딩에는 층 개념이 없다(설계 §7.2).
+            errors.add(new FieldErrorItem("floors", "FLOOR_REQUIRES_RESERVED_SEAT_TYPE",
+                    "층 조건은 지정석을 선택했을 때만 쓸 수 있습니다."));
+        }
+        if (c.maxFrontNumber() != null && seatType == null) {
+            // 앞번호가 좌석번호인지 입장번호인지 좌석유형 없이는 정해지지 않는다.
+            errors.add(new FieldErrorItem("maxFrontNumber", "FRONT_NUMBER_REQUIRES_SEAT_TYPE",
+                    "앞번호 상한은 좌석유형을 선택했을 때만 입력할 수 있습니다."));
+        }
+        if (c.adjacentOnly() && !("RESERVED".equals(seatType) && c.quantity() != null && c.quantity() >= 2)) {
+            errors.add(new FieldErrorItem("adjacentOnly", "ADJACENCY_NOT_APPLICABLE",
+                    "연석 조건은 지정석 2매 이상에서만 쓸 수 있습니다."));
+        }
+    }
+
+    private void validateDeliveryAndScore(Candidate c, List<FieldErrorItem> errors) {
+        if (c.deliveryMethods() == null) {
+            errors.add(new FieldErrorItem("deliveryMethods", "DELIVERY_METHOD_INVALID",
+                    "거래방식 조건은 비우려면 빈 배열을 보내 주세요."));
+        } else if (!DELIVERY_METHODS.containsAll(c.deliveryMethods())) {
+            errors.add(new FieldErrorItem("deliveryMethods", "DELIVERY_METHOD_INVALID",
+                    "거래방식이 올바르지 않습니다."));
+        }
+        BigDecimal score = c.minSellerReviewScore();
+        if (score != null && (score.compareTo(MIN_SCORE) < 0 || score.compareTo(MAX_SCORE) > 0)) {
+            errors.add(new FieldErrorItem("minSellerReviewScore", "REVIEW_SCORE_OUT_OF_RANGE",
+                    "판매자 최소평점은 0.00에서 5.00 사이여야 합니다."));
+        }
+    }
+
+    /**
+     * 만료시각은 <b>요청 시각 기준</b>으로 두 상한 안이어야 한다 —
+     * 지금부터 24시간, 그리고 공연 마지막 회차 시작시각({@code AP-REG-003}).
+     *
+     * <p>회차가 하나도 없는 공연이면 두 번째 상한이 성립하지 않으므로 24시간만 본다.
+     * 회차는 판매자가 매물을 등록할 때 생기므로 아무도 팔지 않은 공연에는 회차가 없다.
+     */
+    private void validateExpiresAt(Candidate c, Instant now, List<FieldErrorItem> errors) {
+        Instant expiresAt = c.expiresAt();
+        if (expiresAt == null || c.performanceId() == null) {
+            return;
+        }
+        Instant upperBound = now.plus(MAX_LIFETIME);
+        Optional<Instant> lastSession = lastSessionStart(c.performanceId());
+        if (lastSession.isPresent() && lastSession.get().isBefore(upperBound)) {
+            upperBound = lastSession.get();
+        }
+        if (!expiresAt.isAfter(now) || expiresAt.isAfter(upperBound)) {
+            errors.add(new FieldErrorItem("expiresAt", "EXPIRES_AT_OUT_OF_RANGE",
+                    "만료시각은 현재부터 24시간 이내이고 공연 마지막 회차 시작시각보다 앞서야 합니다."));
+        }
+    }
+
+    // ---- 읽기 전용 조회 (쓰기 소유자는 BE-3) --------------------------------
+
+    private boolean performanceExists(Long performanceId) {
+        return jdbcClient.sql("SELECT 1 FROM performance WHERE id = :id")
+                .param("id", performanceId)
+                .query(Integer.class).optional().isPresent();
+    }
+
+    private boolean sessionBelongsToPerformance(Long sessionId, Long performanceId) {
+        return jdbcClient.sql(
+                        "SELECT 1 FROM performance_session WHERE id = :id AND performance_id = :performanceId")
+                .param("id", sessionId)
+                .param("performanceId", performanceId)
+                .query(Integer.class).optional().isPresent();
+    }
+
+    private Optional<Instant> lastSessionStart(Long performanceId) {
+        return jdbcClient.sql("SELECT MAX(starts_at) AS last_starts_at FROM performance_session WHERE performance_id = :id")
+                .param("id", performanceId)
+                .query((rs, n) -> Utc.fromDb(rs, "last_starts_at"))
+                .optional()
+                .filter(java.util.Objects::nonNull);
+    }
+
+    /**
+     * 검증 대상 조건 한 벌. 생성·수정·재생성이 각자의 요청을 이 모양으로 정규화해 넘긴다.
+     *
+     * <p>요청 DTO를 그대로 받지 않는 이유는 PATCH가 "보낸 필드만" 갱신하기 때문이다 —
+     * 병합이 끝난 <b>최종 상태</b>를 검증해야 한다.
+     */
+    public record Candidate(
+            Long performanceId,
+            Long sessionId,
+            Integer maxUnitPrice,
+            Integer quantity,
+            Long paymentMethodId,
+            String seatType,
+            List<String> seatGrades,
+            List<Integer> floors,
+            Integer maxFrontNumber,
+            boolean adjacentOnly,
+            List<String> deliveryMethods,
+            BigDecimal minSellerReviewScore,
+            Instant expiresAt) {
+    }
+}

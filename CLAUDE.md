@@ -2,31 +2,58 @@
 
 티켓 중고거래 플랫폼. SSAFY 팀 프로젝트(6주 × 6명). 일반거래 · 더치옥션 · 조건 기반 자동결제 · 검색 챗봇.
 
-리포는 두 부분이다. **`docs/`가 설계 산출물이고 지금까지 작업의 대부분이며, `frontend/`는 목업 데이터로 도는 React 프로토타입이다. 백엔드 코드는 아직 없다.**
+리포는 네 부분이다. **`docs/`가 설계 산출물, `backend/`가 Spring Boot 백엔드(Java 21), `frontend/`가 React 프론트엔드, `deploy/`+`Jenkinsfile`이 배포·CI다.** 백엔드는 자동구매·주문·계정·매물·검색·채팅·알림을 아우르는 도메인 패키지와 테스트가 이미 갖춰져 있다 — "백엔드 코드는 아직 없다"는 더 이상 사실이 아니다. 프론트엔드는 목업과 실제 API 호출을 스위치 하나로 오가며, 배포본은 실제 API로 빌드된다. 스테이지 2(PWA 전환)는 아직 착수하지 않았다 — `public/sw.js`는 웹 푸시용이고 매니페스트는 없다.
 
-## 명령어
+**사용자에게 보이는 브랜드 이름은 `KETIT`다.** `GETIT`은 리포·패키지(`com.getit`)·설정 prefix(`getit.*`)·DB 이름에 남은 내부 이름이다. 화면 문구·`<title>`·워드마크에 `GETIT`을 새로 쓰지 않는다. 휴대전화 인증 문자 본문(`GETIT 482913`)은 OCTOMO 대표번호에 등록된 값이라 예외다.
 
-```bash
-cd frontend
-npm run dev        # Vite 개발 서버
-npm run test       # vitest (jsdom + testing-library)
-npm run lint       # oxlint
-npm run build      # tsc -b && vite build
+## 프로젝트 구조
+
+```text
+docs/         설계 산출물
+backend/      Spring Boot 백엔드(Java 21). 지침은 backend/CLAUDE.md
+frontend/     React 프론트엔드. 지침은 frontend/CLAUDE.md
+deploy/       배포 compose·nginx·Jenkins 기동. 실제 값(.env·.env.dev)과 web/은 추적하지 않는다
+Jenkinsfile   배포 파이프라인. 브랜치가 환경을 정한다(아래 "브랜치·커밋·MR")
+getit.html    최초 시안. **프론트의 현재 기준은 frontend/design/prototype_04_lastcall.html이다**
+assets/       시안·문서용 이미지
+.agents/      에이전트 스킬. skills/ 아래만 추적한다(skills-lock.json이 출처·해시)
+tmp/          작업 중 산출물. node_modules까지 커밋돼 있다 — 검색·grep에서 제외한다
 ```
+
+**`tmp/`는 리포 추적 파일 8,800개 중 7,800개를 차지한다**(`tmp/transcript-audit-0915/node_modules`). 전 리포 grep이 여기서 대부분의 시간을 쓰고 결과도 오염되므로 `git ls-files` 기반으로 찾거나 경로를 제외한다. 소스가 아니므로 여기에 맞춰 코드를 고치지 않는다.
+
+**소스 트리 안의 `README.md`는 그 패키지·기능의 지침이다.** 건드리기 전에 읽는다 — `backend/src/main/java/com/getit/{search,offer,listing/ocr}/README.md`, `frontend/src/features/{admin-disputes,chat,home-dutch,offers,points,profile,reviews}/README.md`, `frontend/src/payments/README.md`, `frontend/src/features/common/{MOBILE_UI,FileAttachment}.md`.
+
+## 영역별 지침
+
+에이전트는 작업하는 디렉터리의 `CLAUDE.md`를 함께 읽는다. 루트인 이 파일에는 리포 전체에 공통인 것만 둔다.
+
+| 경로 | 다루는 것 |
+|---|---|
+| `backend/CLAUDE.md` | 실행 명령, 패키지 구조, 트랜잭션 규약, 테스트 실행 방법(배포 서버에서 돈다) |
+| `frontend/CLAUDE.md` | 실행 명령, 화면 구조, 공유 컴포넌트, 디자인 규칙 |
+
+AI 전용 디렉터리는 없고 앞으로도 만들 계획이 없다. 모델 호출은 백엔드 도메인 패키지 안에 들어 있다 — 검색 챗봇은 `com.getit.search.OpenAiSearchClient`, 티켓 OCR은 `com.getit.listing.ocr.OpenAiTicketReader`이고, 둘 다 SSAFY GMS 프록시를 거친 OpenAI Responses API를 쓴다(키 형식 `S15P22B105-<uuid>`, 기본 모델 `gpt-5.4-mini`). 키가 없으면 챗봇은 원문 전체를 검색어로 쓰는 대체 경로로 물러난다. 설정의 정본은 `backend/.env.example`이다.
 
 ## 문서 구조
 
-`docs/README.md`가 진입점이다. 새 작업 전에 그걸 먼저 읽는다.
+**`docs/README.md`가 진입점이다. 새 작업 전에 그걸 먼저 읽는다.** 문서 전체 지도와 각 문서의 규모는 거기 있고, 여기서는 다시 쓰지 않는다 — 숫자를 두 곳에 적으면 반드시 갈라진다.
 
-| 경로 | 역할 |
+어디가 무엇의 정본인지만 적는다.
+
+| 경로 | 무엇의 정본인가 |
 |---|---|
-| `docs/superpowers/specs/2026-08-25-getit-design.md` | **원본 설계**. 모든 산출물이 여기서 파생됐다. 충돌 시 이 문서가 권위 |
-| `docs/requirements/*.md` | 요구사항 7개 문서. **규범 원본** — API·ERD는 여기서 파생 |
-| `docs/erd/getit-erd.md` | 플랫폼 전체 스키마 정본 (25개 엔터티) |
-| `docs/api/*.md` | API 명세 7개 문서 (엔드포인트 70개) |
-| `docs/sequences/` | 시퀀스 다이어그램 (자동구매 15개만 존재) |
-| `docs/integrations/` | SSAFY 금융망 API 계약과 원문 발췌 |
-| `docs/conventions/` | 개발 컨벤션 3종 — Git 브랜치·커밋·PR, REST API 공통 규칙, Spring 구현 규칙 |
+| `docs/superpowers/specs/2026-08-25-getit-design.md` | 원본 설계. 요구사항끼리 충돌하면 이 문서가 이긴다 |
+| `docs/requirements/` | **규범 원본.** 규칙이 바뀌면 여기부터 고친다. API·ERD는 여기서 파생된다 |
+| `docs/erd/getit-erd.md` | 컬럼 이름의 유일한 정본. 제약·인덱스·상태 전이표 |
+| `docs/api/` | 메서드·경로·필드명·오류코드의 정본. 공통 규약은 `docs/api/trade-api.md` §1. `*-review-table.md`는 검토용 부속 |
+| `docs/sequences/` | 트랜잭션 경계 — 무엇이 TX 안이고 무엇이 밖인가 |
+| `docs/integrations/` | 외부 제공자 계약. 카드결제·환불은 토스페이먼츠, 계좌 이체·1원 인증은 SSAFY 금융망 |
+| `docs/conventions/` | 브랜치·REST·Spring 규칙의 정본 |
+| `docs/verification/` | 외부 API 사전 검증 실측 기록(지금은 KOPIS). 응답 필드·건수 근거 |
+| `docs/presentation/` | 발표 자료 |
+
+세 축이 어긋나면 **요구사항이 이긴다.** 단 컬럼 이름은 ERD가, 메서드·경로·필드명·오류코드는 API 명세가 정본이므로, 요구사항을 근거로 컬럼명이나 경로를 바꾸지는 않는다.
 
 ## 반드시 지킬 것
 
@@ -38,26 +65,25 @@ npm run build      # tsc -b && vite build
 
 **매니페스트 ID 하나당 인수조건 행 하나.** 요구사항을 추가·삭제하면 `AC-` 행도 같이 움직여야 한다. 삭제한 ID의 번호는 재사용하지 않는다.
 
-**상태 어휘는 고정이며 확장 금지.**
+**상태 어휘는 고정이며 확장 금지.** 새 상태가 필요해 보이면 대개 설계가 틀린 것이다. 매물 소프트 삭제를 `SUSPENDED_BY_POLICY`로 처리하려다 `deleted_at` 컬럼으로 바꾼 전례가 있다.
 
-```text
-listing        = AVAILABLE, RESERVED, PAYMENT_PENDING, SUSPENDED_BY_POLICY, SOLD
-order          = PAID, TICKET_SENT, CONFIRMED, REFUND_PENDING, CANCELLED, DISPUTED, REFUNDED
-payment        = REQUESTED, UNKNOWN, SUCCEEDED, FAILED, REVIEW_REQUIRED, CANCELLED
-settlement/refund = REQUESTED, UNKNOWN, SUCCEEDED, FAILED, REVIEW_REQUIRED
-agent          = ACTIVE, PAYMENT_PENDING, DONE, PAYMENT_FAILED, PAYMENT_METHOD_INVALID, CANCELLED, EXPIRED
-payment_method = ACTIVE, REVOKED
-seller_status  = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
-price_offer    = PENDING, ACCEPTED, PAID, REJECTED, WITHDRAWN, EXPIRED
-```
+값 목록은 여기 적지 않는다 — 베껴 두면 갈라진다. 정본은 셋이다.
 
-새 상태가 필요해 보이면 대개 설계가 틀린 것이다. 매물 소프트 삭제를 `SUSPENDED_BY_POLICY`로 처리하려다 `deleted_at` 컬럼으로 바꾼 전례가 있다.
+| 대상 | 정본 |
+|---|---|
+| `listing` `agent` `payment` `payment_method` `order` `settlement` `refund` `financial_operation` `seller_status` | `docs/requirements/automatic-purchase-requirements.md` §3 |
+| `price_offer` | `docs/requirements/offer-chat-requirements.md` (`OFFER-OFFER-011`) |
+| 전 엔터티의 컬럼별 허용값 | `docs/erd/getit-erd.md` §3 |
+
+거래방식·좌석유형·분쟁 사유 같은 고정 값은 같은 문서 §3.2에 있다.
 
 **HTTP 오류 규약** — `docs/requirements/escrow-order-requirements.md` §1.2가 정본. 스키마에 없는 필드 **400**, 값 부적합 **422**, 타인 소유 리소스 **403**(존재 은닉 안 함), 없는 기능 **404**, 상태·버전·멱등 충돌 **409**.
 
-**환불은 계좌 이체다.** SSAFY 카드 취소 API는 카드 원문·CVC를 요구하고 정기결제 건은 취소 식별자를 주지 않아 쓸 수 없다. 플랫폼 정산 계좌 → 상대방 1원 인증 계좌 이체로 처리한다. 문서에 "카드 취소"가 환불 수단으로 등장하면 결함이다.
+**카드결제는 토스페이먼츠, 계좌·정산은 SSAFY 금융망이다(2026-09-01부터).** 자동구매 승인·수동구매·가격제안 결제·환불은 전부 토스페이먼츠를 쓴다. 판매자 정산 이체와 1원 계좌 인증만 SSAFY 금융망에 남는다.
 
-**외부 금융망 호출 전에 마커를 커밋한다.** 마커가 있으면 재호출하지 않고 조회로만 복구한다. 응답 유실을 이중 결제로 만들지 않기 위한 핵심 장치다.
+**환불은 카드 결제 취소다.** 원 결제의 `paymentKey`만 있으면 되고 카드 원문은 필요 없다. 예전엔 SSAFY 카드 취소 API의 3중 제약 때문에 계좌 이체로 재설계했었는데, 그 제약이 토스페이먼츠엔 없어서 다시 카드 취소로 되돌린 것이다. 그러니 문서 어디든 환불이 "계좌 이체"나 "구매자 인증 계좌"로 등장하면 그건 결함이다. 판매자에게 나가는 정산은 이 규칙과 무관하며 여전히 계좌 이체다. 근거: `docs/integrations/toss-payments-contract.md`.
+
+**외부 호출 전에 마커를 커밋한다 — 단, 어떤 마커인지는 제공자마다 다르다.** 토스페이먼츠(카드결제·환불) 쪽은 간단하다. `Idempotency-Key`가 진짜 멱등성을 보장하므로, 재시도마다 같은 `provider_idempotency_key`만 재사용하면 끝난다. SSAFY 금융망(정산 이체·1원 인증) 쪽은 이 보장이 없다. 그래서 여전히 `financial_operation` 마커(`PREPARED→STARTED`)를 커밋하고 조회 기반으로 복구해야 한다. `financial_operation` 테이블 자체도 이제 SSAFY 대상(`SETTLEMENT`·`LINKED_ACCOUNT`)에만 쓰인다.
 
 ## 문서 검증
 
@@ -79,32 +105,46 @@ grep -hoE '^### (GET|POST|PATCH|PUT|DELETE) /api/[^ ]*' docs/api/*.md | sort | u
 
 # 금지어
 grep -rnE 'TB[D]|TO[D]O|미정|추후 결정' docs/
+
+# 명세와 구현 대조. "코드에만 있음"이 비어 있어야 한다
+python3 backend/tools/api-diff.py
 ```
 
 표 셀 안의 `|`는 `\|`로 이스케이프한다 — 안 하면 GFM이 열을 쪼개 뒷열이 사라진다.
 
-## 프론트엔드
+`api-diff.py`는 `docs/api/*.md`의 `### METHOD /api/...`와 컨트롤러 매핑을 맞춘다(경로 변수 이름은 무시). **"문서에만 있음"은 아직 구현하지 않은 것이라 정상이고, "명세 없음"이 계약이 갈라진 지점이다 — 거기가 0이어야 한다.** 2026-09-19 기준 일치 93 · 미구현 0 · 명세 없음 0.
 
-Vite + React + react-router + Tailwind v4. 상태는 `src/data/store.tsx`, 목업은 `src/data/mockData.ts`.
+## 브랜치·커밋·MR
+
+정본은 `docs/conventions/git-convention.md`다. 아래는 매번 쓰는 것만 옮겨 둔 요약이며, 어긋나면 정본이 이긴다.
+
+```text
+브랜치   feature/S15P21B105-<이슈번호>-<영문-설명>     기능은 feat/ 가 아니라 feature/
+         fix/ refactor/ release/ hotfix/ 도 같은 형식
+MR 제목  <타입>(<범위>): <한국어 설명> [S15P21B105-<번호>]
+병합     Squash · 작성자 외 승인 1명 이상 · must: 전부 해결
+```
+
+`master`와 `develop`에는 직접 push하지 않는다. `origin`은 SSAFY GitLab이고 작업은 feature 브랜치로 올려 `develop` 반영은 MR로 한다.
+
+**Jenkins 파이프라인이 있다(`Jenkinsfile`).** GitLab 푸시 웹훅이 깨우고(놓치면 30분 폴링이 줍는다), **모든 브랜치에서** 프론트 빌드와 백엔드 `cleanTest test`를 병렬로 돌린다. 재시도는 두지 않는다 — 실패는 실패로 남겨 배포를 막는다.
+
+```text
+develop  → 개발 환경 자동 배포   https://j15b105.p.ssafy.io:8443  (compose -p getit-dev)
+master   → 사람이 승인한 뒤 운영  https://j15b105.p.ssafy.io       (compose -p deploy)
+그 외     → 테스트만. 배포하지 않는다
+```
+
+한 서버에 두 환경이 compose 프로젝트 이름으로만 갈린다. **`-p`를 빼거나 운영 프로젝트 이름(`deploy`)을 바꾸면 compose가 빈 볼륨을 새로 만들어 운영 데이터가 사라진 것처럼 보인다** — 실제로 한 번 겪었다. 배포 후 `/actuator/health`가 `UP`이 될 때까지 최대 200초 기다리고, 결과는 Mattermost `s15b105` 채널에 올라간다(배포가 있었을 때만 성공 알림).
+
+**그래도 테스트 결과는 MR 본문에 직접 적는다.** CI가 도는 것과 리뷰어가 무엇이 검증됐는지 아는 것은 다르다. 적혀 있지 않은 MR은 승인하지 않는다. `docs/conventions/git-convention.md` §286은 아직 "자동 CI 파이프라인은 없다"고 적혀 있다 — 그 문장은 낡았고, 고칠 때 이 절과 함께 고친다.
+
+Conventional Commits. 타입은 `feat` `fix` `docs` `style` `refactor` `test` `chore` `perf` `merge` `revert` 열 개뿐이다. 설명은 한국어로 쓰고 끝에 마침표를 붙이지 않는다. 스코프는 `(frontend)` `(market)` `(trade)` `(search)`처럼 영역을 적는다. `style`은 CSS가 아니라 코드 포맷이며, 화면 변경은 `feat`나 `fix`다.
 
 ```
-src/AppShell/   헤더·하단 네비 등 앱 크롬
-src/features/   도메인별 컴포넌트 (agents, market, ticket, trade)
-src/pages/      라우트 단위 페이지
-```
-
-테스트는 소스 옆에 `*.test.tsx`로 둔다. 페이지를 추가하면 테스트도 같이 만든다 — 기존 페이지 전부 테스트가 있다.
-
-아직 백엔드가 없어 API를 호출하지 않는다. 붙일 때는 `docs/api/`의 계약을 따른다.
-
-## 커밋
-
-Conventional Commits. 설명은 한국어·영어 둘 다 쓰고 있다. 스코프는 `(frontend)` `(market)` `(mobile)`처럼 영역을 적는다.
-
-```
-feat(market): 모바일 홈 밀도 복원 (가로형 카드 · 마감임박 · 세그먼트 컨트롤)
+feat(market): 매물 카드를 티켓 형태로 — 마켓 · 검색 · MY 목록
+fix(search): 검색 전에 검색 결과를 그리지 않는다
 docs: add API specs for the six remaining feature areas
-fix(frontend): 모바일 키보드 포커스가 하단 네비게이션에 가려지는 문제 수정
 ```
 
-원격 저장소가 없어 로컬 커밋만 쌓인다. 현재 브랜치는 `feat/react-frontend-prototype`.
+**본문에 왜 그렇게 했는지와 실측값을 남긴다.** 무엇을 바꿨는지는 diff가 이미 말한다. 요구사항을 근거로 댈 때는 문서 제목이 아니라 요구사항 ID(`AP-MATCH-008` 등)를 쓴다. Jira 이슈 키는 커밋 메시지에 쓰지 않는다 — MR 제목에만 붙인다.

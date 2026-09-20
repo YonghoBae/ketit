@@ -1,7 +1,7 @@
 # 자동구매 시퀀스 다이어그램
 
 > 파생 원본: `docs/superpowers/specs/2026-08-25-getit-design.md` (§2·§9·§11·§14)
-> 상위 산출물: `docs/requirements/automatic-purchase-requirements.md`(45개 AP-*), `docs/erd/getit-erd.md`(§5 상태 전이표), `docs/api/trade-api.md`(§4.3·§6.4), `docs/integrations/ssafy-card-payment-contract.md`(VERDICT: PASS)
+> 상위 산출물: `docs/requirements/automatic-purchase-requirements.md`(46개 AP-*), `docs/erd/getit-erd.md`(§5 상태 전이표), `docs/api/trade-api.md`(§4.3·§6.4), `docs/integrations/toss-payments-contract.md`(카드결제 경계, VERDICT: PASS), `docs/integrations/ssafy-card-payment-contract.md`(계좌 이체·1원 인증 경계, VERDICT: PASS)
 > 작성일: 2026-08-26 · 이 문서는 자동구매 상호작용의 정본이며 **정확히 15개**의 다이어그램(SEQ-01 ~ SEQ-15)으로 구성된다. API 명세 §6.4의 "시퀀스" 열은 이 목록을 참조하는 조언적 값이고, 다이어그램의 범위와 내용은 이 문서가 정한다.
 
 ## 목차
@@ -23,19 +23,20 @@
 | `API` | GETIT API 계층 | 인증·검증·멱등·`version` 처리 |
 | `LM` | `ListingMatchingService` | 매칭 트리거 실행, 매물 행 잠금, 조건부 에이전트 선점 |
 | `DB` | MySQL | 모든 상태의 유일한 원본 |
-| `PO` | `PaymentOrchestrator` | `financial_operation` 마커, 카드 승인, 결과 확정, 대사 |
-| `FIN` | SSAFY 교육용 금융망 | 외부 제공자 |
+| `PO` | `PaymentOrchestrator` | 카드 승인 호출(토스페이먼츠), `provider_idempotency_key` 관리, 결과 확정, 대사 |
+| `TOSS` | 토스페이먼츠 | 카드결제 외부 제공자 — 빌링키 발급·자동청구·결제승인·결제취소 |
+| `FIN` | SSAFY 교육용 금융망 | 계좌 인증(1원 인증)·판매자 정산 이체 전용 외부 제공자. 카드결제 경계에는 더 이상 관여하지 않는다 |
 | `OS` | `OrderService` | `order`·`settlement`·`refund` 전이 |
-| `NS` | `NotificationService` | 웹 알림 저장과 커밋 이후 SMS 발송 |
+| `NS` | `NotificationService` | 웹 알림·대기줄 저장(트랜잭션 안), 발송은 스케줄러가 커밋 밖에서(`AP-NOTIFY-001`) |
 | `SMS` | SMS Provider | 보조 알림 채널 |
 
 ### 0.2 트랜잭션과 외부 호출의 표기
 
 - **파란 `rect`** = 하나의 DB 트랜잭션 경계다. 블록의 시작이 트랜잭션 시작, `commit` 메시지가 커밋이다.
-- **주황 `rect`** = 외부 금융망 호출 구간이며 **항상 DB 트랜잭션 밖**이다. 파란 블록 안에 외부 호출이 들어간 다이어그램은 이 문서에 없다.
+- **주황 `rect`** = 외부 제공자(토스페이먼츠 또는 SSAFY 금융망) 호출 구간이며 **항상 DB 트랜잭션 밖**이다. 파란 블록 안에 외부 호출이 들어간 다이어그램은 이 문서에 없다.
 - 모든 상태 전이 메시지는 **그 상태의 소유자**(ERD §5의 "주체" 열)가 발신한다. `Note`로 소유자와 외부 호출 횟수를 명시한다.
-- 기관거래고유번호(`institution_tx_id`)는 **요청마다 새로 채번하는 20자리 난수**다. 다이어그램에서 "새 기관거래고유번호"라고 적힌 곳은 모두 새 채번이다.
-- 조회 전용 호출(`inquireSubscriptionHistory`, `inquireSubscriptionList`, `inquireTransactionHistoryList`)은 제공자를 변경하지 않으므로 반복해도 결제·이체를 만들지 않는다.
+- 기관거래고유번호(`institution_tx_id`)는 SSAFY 경계(`linked_account`·`settlement`)에서만 쓰는 값이며 **요청마다 새로 채번하는 20자리 난수**다. 다이어그램에서 "새 기관거래고유번호"라고 적힌 곳은 모두 이 경계의 새 채번이다. 토스페이먼츠 경계(`payment_method`·`payment`·`refund`)는 이 컬럼 자체를 쓰지 않고, 대신 각 행의 `provider_idempotency_key`를 재시도마다 그대로 재사용한다(`docs/integrations/toss-payments-contract.md`).
+- 조회 전용 호출은 두 경계가 다르다 — 토스페이먼츠 경계의 보조 대사는 `GET /v1/payments/orders/{orderId}`(또는 `GET /v1/payments/{paymentKey}`), SSAFY 경계는 `inquireTransactionHistoryList`다. 둘 다 제공자 상태를 변경하지 않으므로 반복해도 결제·이체를 만들지 않는다.
 
 ### 0.3 다이어그램 목록
 
@@ -53,15 +54,15 @@
 | SEQ-10 | 두 매물이 한 에이전트 경쟁 | AP-MATCH-008, AP-TEST-001 |
 | SEQ-11 | 만료와 PAYMENT_PENDING 경쟁 | AP-REC-003, AP-REG-005 |
 | SEQ-12 | 자동결제 카드 해지 | AP-REG-008, AP-REG-005 |
-| SEQ-13 | 커밋 후 SMS 실패 | AP-NOTIFY-001·002·003 |
+| SEQ-13 | 대기줄 등록과 발송 실패 | AP-NOTIFY-001·002·003 |
 | SEQ-14 | 구매확정·자동확정과 판매자 정산 | AP-ORDER-002·003·004·008 |
-| SEQ-15 | 판매자 취소·분쟁 승소와 계좌 환불 | AP-ORDER-005·006·007·008 |
+| SEQ-15 | 판매자 취소·분쟁 승소와 카드 환불 | AP-ORDER-005·006·007·008 |
 
 ---
 
 ## 1. 등록과 매칭 트리거
 
-> SEQ-01은 자동결제 카드 등록의 durable 마커와 조회 전용 유실 복구를 선행 단계로 보이고, 이어서 에이전트 등록이 즉시 기존 매물을 탐색한 뒤 응답한다는 사실을 보인다. 요구사항: AP-REG-001, AP-REG-002, AP-REG-003, AP-REG-008, AP-MATCH-001, AP-MATCH-003, AP-MATCH-004, AP-MATCH-005, AP-PAY-001.
+> SEQ-01은 자동결제 카드 등록이 토스페이먼츠 빌링키 발급 단일 호출로 끝난다는 사실과, 이어서 에이전트 등록이 즉시 기존 매물을 탐색한 뒤 응답한다는 사실을 보인다. 요구사항: AP-REG-001, AP-REG-002, AP-REG-003, AP-REG-008, AP-MATCH-001, AP-MATCH-003, AP-MATCH-004, AP-MATCH-005, AP-PAY-001.
 
 ### SEQ-01 등록과 기존 매물 탐색
 ```mermaid
@@ -72,80 +73,47 @@ sequenceDiagram
     participant API as GETIT API
     participant PM as PaymentMethodService
     participant DB as MySQL
-    participant FIN as SSAFY Financial API
+    participant TOSS as 토스페이먼츠
     participant LM as ListingMatchingService
     participant PO as PaymentOrchestrator
 
-    Note over Buyer,FIN: 선행 단계 — 자동결제 카드 등록. AP-REG-008
+    Note over Buyer,TOSS: 선행 단계 — 자동결제 카드 등록. AP-REG-008
     Buyer->>API: POST /api/payment-methods/automatic + Idempotency-Key
-    API->>PM: 등록 위임. cardNo 는 저장하지 않는다
+    API->>PM: 등록 위임. cardNo·CVC·cardPassword·customerIdentityNumber 는 저장하지 않는다
     rect rgb(226, 240, 255)
-        Note over PM,DB: TX1 소유 도메인 행 커밋. 상태 소유자 = 결제수단 등록 서비스
-        PM->>DB: INSERT payment_method status=ACTIVE, subscription_id=NULL, 고유 subscription_service_name
-        DB-->>PM: commit
-    end
-    rect rgb(226, 240, 255)
-        Note over PM,DB: TX2 durable 마커. financial_operation 소유자 = 금융망 연동 서비스
-        PM->>DB: INSERT financial_operation owner=PAYMENT_METHOD type=SUBSCRIPTION_REGISTER parent=NULL status=PREPARED, provider_request_id UUID, 새 기관거래고유번호
-        PM->>DB: UPDATE financial_operation SET request_started_at=now, status=STARTED
-        DB-->>PM: commit
-    end
-    rect rgb(226, 240, 255)
-        Note over PM,DB: TX2-a 서비스 생성 자식 작업 마커. 부모는 방금 커밋한 PREPARED SUBSCRIPTION_REGISTER 다
-        PM->>DB: INSERT financial_operation SUBSCRIPTION_REGISTER parent=등록 작업, 자기 행에 새 기관거래고유번호, status=PREPARED
-        PM->>DB: UPDATE status=STARTED, request_started_at=now
+        Note over PM,DB: TX1 소유 도메인 행 커밋. billing_key 가 아직 없으므로 provider_idempotency_key 를 커밋할 자리가 먼저 필요하다
+        PM->>DB: INSERT payment_method status=ACTIVE, billing_key=NULL
+        PM->>DB: provider_idempotency_key 커밋(같은 트랜잭션)
         DB-->>PM: commit
     end
     rect rgb(255, 244, 229)
-        Note over PM,FIN: 외부 호출 구간 — DB 트랜잭션 밖. 1단계 서비스 생성 1회
-        PM->>FIN: createSubscriptionService 고유 serviceName, monthlyPrice=1, category, planName
+        Note over PM,TOSS: 외부 호출 구간 — DB 트랜잭션 밖. 빌링키 발급 단일 호출 1회. SSAFY 시절의 서비스 생성·구독 등록 2단계와 financial_operation 마커 자체가 없다
+        PM->>TOSS: POST /v1/billing/authorizations/card customerKey, cardNumber, cardExpirationYear, cardExpirationMonth, cardPassword, customerIdentityNumber (Idempotency-Key = provider_idempotency_key)
         alt 명확한 성공
-            FIN-->>PM: REC.serviceId
+            TOSS-->>PM: billingKey, 마스킹 카드번호, 카드사
+        else 명확한 거절
+            TOSS-->>PM: 카드 정보 불일치·한도 초과 등. 문서화된 거절 코드
         else 응답 유실
-            FIN--xPM: 타임아웃. 재호출 0회. inquireSubscriptionService 목록에 고유 serviceName 이 있는지로 도달 여부와 serviceId 를 함께 확정한다
-        end
-        Note over PM,FIN: 복구는 조회 전용이다. 목록에 없으면 미도달이므로 새 PREPARED 작업으로 1단계를 다시 수행한다
-    end
-    rect rgb(226, 240, 255)
-        Note over PM,DB: TX2-b serviceId 저장과 원 등록 작업 PREPARED → STARTED. 이 커밋 직후에만 구독 등록을 발행한다
-        PM->>DB: payment_method.subscription_service_id 저장, 서비스 생성 자식 작업 SUCCEEDED
-        PM->>DB: UPDATE financial_operation SUBSCRIPTION_REGISTER SET request_started_at=now, status=STARTED
-        DB-->>PM: commit
-    end
-    rect rgb(255, 244, 229)
-        Note over PM,FIN: 외부 호출 구간 — DB 트랜잭션 밖. 2단계 등록 mutation 1회
-        PM->>FIN: subscriptionPayment serviceId, cardNo, billingCycle=MONTHLY, endDate 미지정
-        alt 명확한 성공
-            FIN-->>PM: REC.subscriptionId, 마스킹 cardNo
-        else 응답 유실
-            FIN--xPM: 타임아웃. 원 요청 도달 여부 불명
-        end
-    end
-    opt 응답 유실 — 조회 전용 복구
-        rect rgb(226, 240, 255)
-            Note over PM,DB: 자식 조회 작업 마커 트랜잭션. 외부 호출보다 먼저 커밋한다
-            PM->>DB: INSERT financial_operation HISTORY_LOOKUP parent=등록 작업, 새 기관거래고유번호, status=PREPARED
-            PM->>DB: UPDATE status=STARTED, request_started_at=now
-            DB-->>PM: commit
-        end
-        rect rgb(255, 244, 229)
-            Note over PM,FIN: 외부 호출 구간 — DB 트랜잭션 밖. 조회 전용 1회
-            PM->>FIN: inquireSubscriptionList 고유 serviceName
-            FIN-->>PM: 고유 subscriptionName 매칭으로 subscriptionId 복구
-            Note over PM,FIN: subscriptionPayment 재호출 0회. 판별 불가면 작업 UNKNOWN 유지 후 503 PROVIDER_RESULT_UNKNOWN
+            TOSS--xPM: 타임아웃. 같은 provider_idempotency_key 로 재시도하는 것이 1차 복구 수단이다
         end
     end
     rect rgb(226, 240, 255)
-        Note over PM,DB: TX3 결과 확정
-        PM->>DB: UPDATE payment_method subscription_id·masked_number, financial_operation SUCCEEDED
+        Note over PM,DB: TX2 결과 확정
+        alt 성공
+            PM->>DB: UPDATE payment_method SET billing_key, masked_number. 이 시점부터 에이전트가 선택 가능
+        else 명확한 거절
+            PM->>DB: UPDATE payment_method SET status=REVOKED. billing_key NULL 그대로 감사 흔적만 남긴다
+        else 재시도로도 판별 불가
+            PM->>DB: payment_method 는 ACTIVE·billing_key NULL 로 유지. 503 PROVIDER_RESULT_UNKNOWN
+        end
         DB-->>PM: commit
     end
-    Note over PM,DB: 같은 카드를 다시 등록하면 새 serviceName 의 서비스와 구독이 하나 더 생긴다. GETIT 은 카드번호를 저장하지 않으므로 동일 카드 중복을 탐지하지 않으며 탐지할 필요도 없다
+    Note over PM,DB: 같은 카드를 다시 등록하면 새 빌링키를 가진 결제수단이 하나 더 생긴다. GETIT 은 카드번호를 저장하지 않으므로 동일 카드 중복을 탐지하지 않으며 탐지할 필요도 없다
     API-->>Buyer: 201 Created status=ACTIVE
 
     Note over Buyer,PO: 본 흐름 — 에이전트 등록과 기존 매물 즉시 탐색
     Buyer->>API: POST /api/automatic-purchases + Idempotency-Key
-    API->>DB: SELECT payment_method WHERE user_id=본인 AND status=ACTIVE AND subscription_id IS NOT NULL AND revocation_requested_at IS NULL
+    API->>DB: SELECT payment_method WHERE user_id=본인 AND status=ACTIVE AND billing_key IS NOT NULL AND revocation_requested_at IS NULL
     DB-->>API: 소유·상태 검증 통과
     Note right of API: AP-REG-001 필수 5종 검증. AP-REG-002 카드 한도 조회 0회. AP-REG-003 expires_at 은 now+24h 이내이며 마지막 회차 시작시각 이전
     rect rgb(226, 240, 255)
@@ -185,9 +153,9 @@ sequenceDiagram
 
 확정 사항
 
-- 트랜잭션 경계는 여섯 개다. 결제수단 행, 등록 마커(`PREPARED`), 서비스 생성 자식 마커, `serviceId` 저장과 원 작업 `STARTED`, 결제수단 결과, 에이전트 생성이 각각 독립 트랜잭션이며 선점은 매물마다 별도 트랜잭션이다. 유실 복구 경로에서는 자식 조회 작업 마커 트랜잭션이 **조회 호출보다 먼저** 커밋된다.
-- 등록은 **두 호출의 복합 작업**이다. 1단계 `createSubscriptionService`는 `SUBSCRIPTION_REGISTER` 마커의 자식 작업으로 자기 기관거래고유번호를 갖고(SEQ-04의 사전 건수 조회 자식과 같은 패턴), `REC.serviceId`를 `payment_method.subscription_service_id`에 영속한다. 2단계 `subscriptionPayment`가 마커 자신의 호출이다.
-- 외부 호출 횟수: 서비스 생성 1회, 정기결제 등록 mutation 1회, 유실 시 조회 전용 목록 조회 1회. 에이전트 등록 자체의 제공자 호출은 **0회**이고 `financial_operation`도 만들지 않는다.
+- 트랜잭션 경계는 네 개다. 결제수단 행(+ `provider_idempotency_key` 커밋), 결제수단 결과 확정, 에이전트 생성이 각각 독립 트랜잭션이며 선점은 매물마다 별도 트랜잭션이다. `financial_operation` 마커도 자식 조회 작업도 없다 — 토스페이먼츠 빌링키 발급이 단일 호출이기 때문이다(`docs/integrations/toss-payments-contract.md`).
+- 등록은 **단일 호출**이다. `POST /v1/billing/authorizations/card` 하나가 카드 검증과 빌링키 발급을 동시에 끝낸다. SSAFY 시절의 "서비스 생성 → 구독 등록" 2단계 복합 작업, 그 조회 기반 복구, `financial_operation` 마커는 모두 없어졌다.
+- 외부 호출 횟수: 빌링키 발급 1회. 유실 시에도 같은 `provider_idempotency_key`로 재시도하는 것이 전부이므로 추가 조회 호출이 없다. 에이전트 등록 자체의 제공자 호출은 **0회**다.
 - 상태 소유자: `payment_method`는 결제수단 등록 서비스, `agent`의 `(신규) → ACTIVE`는 구매자 API, `ACTIVE → PAYMENT_PENDING`과 `listing AVAILABLE → PAYMENT_PENDING`은 매칭 서비스, `payment (신규) → REQUESTED`도 매칭 서비스다.
 - 등록 응답은 즉시 탐색이 끝난 뒤 반환한다. 체결이 일어났으면 해소된 에이전트 상태를 싣고, 제공자 대사가 필요한 경우에만 `PAYMENT_PENDING`을 싣는다.
 
@@ -312,7 +280,7 @@ sequenceDiagram
 
 ## 2. 카드 승인 결과의 세 갈래
 
-> SEQ-04는 선점 커밋 이후의 durable 마커, 정확히 한 번의 승인 호출, 그리고 네 상태를 한 트랜잭션에 원자적으로 기록하는 확정 경로를 보인다. AP-PAY-002의 사전 이력 건수 스냅샷은 **정본 형태**로 그린다. 원 `CARD_AUTHORIZE` 작업을 먼저 `PREPARED`로 커밋하고, 그 작업을 부모로 하는 `HISTORY_LOOKUP` 자식 작업이 자기 기관거래고유번호를 영속한 뒤 사전 건수를 조회하며, 스냅샷을 저장하는 트랜잭션에서 원 작업을 `PREPARED → STARTED`로 넘긴 직후에만 승인을 발행한다. 요구사항: AP-PAY-001, AP-PAY-002, AP-PAY-003, AP-PAY-010, AP-NOTIFY-001, AP-ORDER-001.
+> SEQ-04는 선점 커밋 이후 소유 행에 `provider_idempotency_key`·`provider_order_id`를 커밋하고, 정확히 한 번의 빌링 승인 호출을 발행하며, 그 응답으로 네 상태를 한 트랜잭션에 원자적으로 기록하는 확정 경로를 보인다. 토스페이먼츠의 빌링 승인(`POST /v1/billing/{billingKey}`)은 응답이 그 자리에서 결과를 확정하므로 SSAFY 시절의 사전 이력 건수 스냅샷·`financial_operation` 마커·조회 자식 작업이 전부 없어진다(`docs/integrations/toss-payments-contract.md`). 요구사항: AP-PAY-001, AP-PAY-002, AP-PAY-003, AP-PAY-010, AP-NOTIFY-001, AP-ORDER-001.
 
 ### SEQ-04 카드 자동결제 성공
 ```mermaid
@@ -322,7 +290,7 @@ sequenceDiagram
     participant LM as ListingMatchingService
     participant DB as MySQL
     participant PO as PaymentOrchestrator
-    participant FIN as SSAFY Financial API
+    participant TOSS as 토스페이먼츠
     participant OS as OrderService
     participant NS as NotificationService
     participant SMS as SMS Provider
@@ -332,61 +300,42 @@ sequenceDiagram
         LM->>DB: listing PAYMENT_PENDING, agent PAYMENT_PENDING, payment REQUESTED, 금액 스냅샷 4종
         DB-->>LM: commit
     end
-    LM->>PO: 승인 위임. payment_method.subscription_id 와 스냅샷 총액 전달
+    LM->>PO: 승인 위임. payment_method.billing_key 와 스냅샷 총액 전달
 
     PO->>DB: 같은 결제수단에 REQUESTED 또는 UNKNOWN 결제가 있는지 확인
-    DB-->>PO: 없음. 같은 구독·결제일·금액 축의 승인을 직렬화하는 불변식 충족. AP-PAY-002
-    Note over PO,DB: 선행 결제가 있어 승인을 미룬 건은 payment REQUESTED 이고 provider_request_started_at 은 NULL 로 남는다. 지연 승인 재개 스케줄러가 ix_payment_recovery 로 그 집합을 스캔해 선행 결제가 해소된 순간 이 지점부터 다시 진행한다. API 6.2
+    DB-->>PO: 없음. 직렬화 불변식 충족. AP-PAY-002
+    Note over PO,DB: 선행 결제가 있어 승인을 미룬 건은 payment REQUESTED 이고 provider_idempotency_key 는 아직 커밋되지 않은 채로 남는다. 지연 승인 재개 스케줄러가 ix_payment_recovery 로 그 집합을 스캔해 선행 결제가 해소된 순간 이 지점부터 다시 진행한다. API 6.2
     rect rgb(226, 240, 255)
-        Note over PO,DB: TX1 원 작업을 PREPARED 로 커밋한다. 상태 소유자 = 금융망 연동 서비스
-        PO->>DB: INSERT financial_operation owner=PAYMENT type=CARD_AUTHORIZE parent=NULL status=PREPARED, provider_request_id UUID, 새 20자리 기관거래고유번호
-        PO->>DB: payment 에 provider_request_id·institution_tx_id·provider_pay_date 기록
-        DB-->>PO: commit
-    end
-    rect rgb(226, 240, 255)
-        Note over PO,DB: TX2 사전 건수 조회를 위한 자식 작업 마커. 부모는 방금 커밋한 PREPARED CARD_AUTHORIZE 다
-        PO->>DB: INSERT financial_operation HISTORY_LOOKUP parent=CARD_AUTHORIZE, 자기 행에 새 기관거래고유번호 영속, status=PREPARED
-        PO->>DB: UPDATE status=STARTED, request_started_at=now
+        Note over PO,DB: TX1 선점 트랜잭션에서 이미 커밋된 payment 행에 provider_idempotency_key·provider_order_id 를 커밋한다. 이 커밋 직후에만 승인을 발행한다
+        PO->>DB: payment 에 provider_idempotency_key, provider_order_id 기록
         DB-->>PO: commit
     end
     rect rgb(255, 244, 229)
-        Note over PO,FIN: 외부 호출 구간 — DB 트랜잭션 밖. 조회 전용이며 제공자를 변경하지 않는다
-        PO->>FIN: inquireSubscriptionHistory subscriptionId
-        FIN-->>PO: 같은 구독·결제일·금액 축의 현재 건수
-    end
-    rect rgb(226, 240, 255)
-        Note over PO,DB: TX3 사전 건수 스냅샷 저장과 원 작업 PREPARED → STARTED. 이 커밋 직후에만 승인을 발행한다
-        PO->>DB: payment.history_count_snapshot 저장, 자식 조회 작업 SUCCEEDED
-        PO->>DB: UPDATE financial_operation CARD_AUTHORIZE SET request_started_at=now, status=STARTED
-        DB-->>PO: commit
-    end
-    rect rgb(255, 244, 229)
-        Note over PO,FIN: 외부 호출 구간 — DB 트랜잭션 밖. 승인 mutation 정확히 1회
-        PO->>FIN: paySubscriptionNow subscriptionId, amount=스냅샷 총액, payDate
-        FIN-->>PO: REC.resultCode=H0000, paidAmount, paymentDate. 명확한 성공
+        Note over PO,TOSS: 외부 호출 구간 — DB 트랜잭션 밖. 빌링 승인 mutation 정확히 1회
+        PO->>TOSS: POST /v1/billing/{billingKey} customerKey, amount=스냅샷 총액, orderId=provider_order_id, orderName (Idempotency-Key = provider_idempotency_key)
+        TOSS-->>PO: paymentKey, status=DONE, approvedAt, totalAmount. 응답이 그 자리에서 승인 결과를 확정한다
     end
     rect rgb(226, 240, 255)
         Note over PO,NS: 결과 트랜잭션. 네 상태를 원자적으로 기록한다. AP-PAY-003
-        PO->>DB: payment REQUESTED → SUCCEEDED
+        PO->>DB: payment REQUESTED → SUCCEEDED, provider_payment_key 기록
         PO->>OS: 주문 확정 요청
         OS->>DB: order 생성 status=PAID. ux_order_payment·ux_order_listing·ux_order_agent 통과
         PO->>DB: listing PAYMENT_PENDING → SOLD
         PO->>DB: agent PAYMENT_PENDING → DONE
-        PO->>DB: financial_operation STARTED → SUCCEEDED
         PO->>NS: 체결 웹 알림 저장 요청
-        NS->>DB: INSERT notification. 제공자 원문·카드번호·CVC·정기결제 식별자를 넣지 않는다
+        NS->>DB: INSERT notification. 제공자 원문·카드번호·CVC·빌링키를 넣지 않는다
+        NS->>DB: 보낼 수 있는 채널마다 INSERT notification_delivery(대기줄). AP-NOTIFY-001
         DB-->>PO: commit
     end
-    NS->>SMS: afterCommit SMS 발송 1회. 주문 상세 URL 포함. AP-NOTIFY-001
-    SMS-->>NS: 발송 결과
+    Note over NS,SMS: 발송은 이 트랜잭션 밖, 스케줄러가 대기줄을 비우며 한다. AP-NOTIFY-001
     Note over PO,SMS: 카드 승인금은 구매확정 또는 자동확정 전까지 논리적 에스크로로 보유하며 판매자에게 정산하지 않는다. AP-ORDER-001
 ```
 
 확정 사항
 
-- 트랜잭션 경계는 다섯 개다. 선점, 원 작업 `PREPARED`, 자식 조회 작업 마커, 스냅샷 저장과 `STARTED`, 결과 확정. **외부 호출 두 건은 모두 트랜잭션 밖**이다.
-- 외부 호출 횟수: 사전 이력 조회 1회(조회 전용 자식 작업), 승인 1회, SMS 1회. 재승인 0회.
-- 상태 소유자: `payment REQUESTED → SUCCEEDED`, `listing PAYMENT_PENDING → SOLD`, `agent PAYMENT_PENDING → DONE`은 결제 결과 서비스, `order (신규) → PAID`는 `OrderService`, `financial_operation STARTED → SUCCEEDED`는 금융망 연동 서비스다.
+- 트랜잭션 경계는 세 개다. 선점, 마커 커밋(`provider_idempotency_key`·`provider_order_id`), 결과 확정. **외부 호출은 트랜잭션 밖이며 정확히 한 건**이다. `financial_operation`도 자식 조회 작업도 없다.
+- 외부 호출 횟수: 빌링 승인 1회. 재승인 0회. 토스페이먼츠 응답이 승인 결과를 그 자리에서 확정하므로 SSAFY 시절의 사전 이력 조회가 필요 없다. 웹 푸시·SMS 발송은 이 트랜잭션 밖, 스케줄러가 나중에 한다(AP-NOTIFY-001).
+- 상태 소유자: `payment REQUESTED → SUCCEEDED`, `listing PAYMENT_PENDING → SOLD`, `agent PAYMENT_PENDING → DONE`은 결제 결과 서비스, `order (신규) → PAID`는 `OrderService`다.
 
 > SEQ-05는 제공자의 명확한 거절이 에이전트를 종결시키고 매물을 즉시 재공개해 다음 후보로 넘어가는 경로를 보인다. 요구사항: AP-PAY-004, AP-MATCH-002, AP-NOTIFY-003, AP-REG-007.
 
@@ -397,33 +346,33 @@ sequenceDiagram
     autonumber
     participant PO as PaymentOrchestrator
     participant DB as MySQL
-    participant FIN as SSAFY Financial API
+    participant TOSS as 토스페이먼츠
     participant LM as ListingMatchingService
     participant NS as NotificationService
     participant SMS as SMS Provider
 
     rect rgb(226, 240, 255)
-        Note over PO,DB: durable 마커 트랜잭션. 에이전트 A 의 선점은 이미 커밋되어 있다
-        PO->>DB: financial_operation CARD_AUTHORIZE PREPARED → STARTED, 새 기관거래고유번호
+        Note over PO,DB: 마커 커밋 트랜잭션. 에이전트 A 의 선점은 이미 커밋되어 있다
+        PO->>DB: payment 에 provider_idempotency_key·provider_order_id 커밋
         DB-->>PO: commit
     end
     rect rgb(255, 244, 229)
-        Note over PO,FIN: 외부 호출 구간 — DB 트랜잭션 밖. 승인 1회
-        PO->>FIN: paySubscriptionNow subscriptionId, amount, payDate
-        FIN-->>PO: E4046 가상카드 또는 카드 결제 한도 초과. 문서화된 업무 거절 코드이므로 명확한 거절. API 4.3 분류표
+        Note over PO,TOSS: 외부 호출 구간 — DB 트랜잭션 밖. 빌링 승인 1회
+        PO->>TOSS: POST /v1/billing/{billingKey} customerKey, amount, orderId, orderName (Idempotency-Key = provider_idempotency_key)
+        TOSS-->>PO: 한도 초과 등. 문서화된 업무 거절 코드이므로 명확한 거절. API 4.3 분류표
     end
     rect rgb(226, 240, 255)
         Note over PO,NS: 결과 트랜잭션. 세 상태를 원자적으로 기록한다. AP-PAY-004
         PO->>DB: payment REQUESTED → FAILED
         PO->>DB: listing PAYMENT_PENDING → AVAILABLE
         PO->>DB: agent A PAYMENT_PENDING → PAYMENT_FAILED
-        PO->>DB: financial_operation STARTED → FAILED
         PO->>NS: 실패 알림 저장 요청
         NS->>DB: INSERT notification. 상태와 다음 행동만 담고 제공자 코드는 노출하지 않는다. AP-NOTIFY-003
+        NS->>DB: 보낼 수 있는 채널마다 INSERT notification_delivery(대기줄). 같은 조건 재등록 안내. AP-NOTIFY-001
         DB-->>PO: commit
     end
-    NS->>SMS: afterCommit SMS 1회. 같은 조건 재등록 안내
-    Note over PO,FIN: 다른 카드로 차례차례 승인하지 않는다. 재시도는 AP-REG-007 의 사용자 호출 재생성뿐이다
+    Note over NS,SMS: 발송은 이 트랜잭션 밖, 스케줄러가 대기줄을 비우며 한다. AP-NOTIFY-001
+    Note over PO,TOSS: 다른 카드로 차례차례 승인하지 않는다. 재시도는 AP-REG-007 의 사용자 호출 재생성뿐이다
 
     PO->>LM: 커밋 이후 다음 후보 매칭 실행
     rect rgb(226, 240, 255)
@@ -434,17 +383,17 @@ sequenceDiagram
         LM->>DB: listing PAYMENT_PENDING, payment REQUESTED 신규 1건
         DB-->>LM: commit
     end
-    LM->>PO: 에이전트 B 승인 위임. 새 마커와 새 기관거래고유번호로 승인 1회
+    LM->>PO: 에이전트 B 승인 위임. 새 provider_idempotency_key 로 승인 1회
     Note over LM,SMS: 밀린 후보에게는 알림을 보내지 않는다. 실패한 에이전트 A 에게만 실패 알림 1건
 ```
 
 확정 사항
 
 - 트랜잭션 경계는 세 개다. 마커, 결과 확정, 다음 후보 선점.
-- 외부 호출 횟수: 에이전트 A 승인 1회 실패, 같은 카드·다른 카드 재시도 0회, SMS 1회. 에이전트 B는 별도의 새 마커로 승인 1회.
+- 외부 호출 횟수: 에이전트 A 승인 1회 실패, 같은 카드·다른 카드 재시도 0회. 웹 푸시·SMS 발송은 이 트랜잭션 밖, 스케줄러가 나중에 한다(AP-NOTIFY-001). 에이전트 B는 별도의 새 마커로 승인 1회.
 - 상태 소유자: 세 전이 모두 결제 결과 서비스이며 `agent`는 `PAYMENT_FAILED`로 종결해 다시 나가는 전이가 없다.
 
-> SEQ-06은 타임아웃이 실패가 아니라 `UNKNOWN`이라는 점, 그리고 조회 전용 이력 대사만으로 성공을 확정하는 자동구매 전용 경로를 보인다. 요구사항: AP-PAY-005, AP-PAY-006, AP-PAY-003, AP-PAY-010.
+> SEQ-06은 타임아웃이 실패가 아니라 `UNKNOWN`이라는 점, 그리고 같은 `provider_idempotency_key`로 재시도해 토스페이먼츠가 원 응답을 재생하는 것만으로 성공을 확정하는 경로를 보인다. 이 경로는 자동구매·수동구매·가격제안 결제 셋 다 동일하다(`docs/integrations/toss-payments-contract.md`). 요구사항: AP-PAY-005, AP-PAY-006, AP-PAY-003, AP-PAY-010.
 
 ### SEQ-06 UNKNOWN 조회 후 성공
 ```mermaid
@@ -453,69 +402,63 @@ sequenceDiagram
     autonumber
     participant PO as PaymentOrchestrator
     participant DB as MySQL
-    participant FIN as SSAFY Financial API
+    participant TOSS as 토스페이먼츠
     participant RC as ReconciliationScheduler
     participant OS as OrderService
     participant NS as NotificationService
     participant SMS as SMS Provider
 
     rect rgb(255, 244, 229)
-        Note over PO,FIN: 외부 호출 구간 — DB 트랜잭션 밖. 승인 1회. 마커는 이미 STARTED
-        PO->>FIN: paySubscriptionNow subscriptionId, amount, payDate
-        FIN--xPO: 타임아웃. 응답 유실 또는 형식 오류
+        Note over PO,TOSS: 외부 호출 구간 — DB 트랜잭션 밖. 빌링 승인 1회
+        PO->>TOSS: POST /v1/billing/{billingKey} customerKey, amount, orderId, orderName (Idempotency-Key = provider_idempotency_key)
+        TOSS--xPO: 타임아웃. 응답 유실 또는 형식 오류
     end
     rect rgb(226, 240, 255)
         Note over PO,DB: 결과 트랜잭션. 실패가 아니라 미확정으로 기록한다. AP-PAY-005
         PO->>DB: payment REQUESTED → UNKNOWN, unknown_since=now
-        PO->>DB: financial_operation STARTED → UNKNOWN
         Note right of DB: listing 과 agent 는 PAYMENT_PENDING 을 유지한다. 매물을 다시 판매하지 않는다
         DB-->>PO: commit
     end
     Note over PO,NS: 확정 전에는 알림을 보내지 않는다
 
-    Note over RC,FIN: 자동구매 전용 대사. 수동·제안 결제는 카드 원문·CVC 부재로 서버 측 조회 수단이 없어 폴링 0회로 즉시 REVIEW_REQUIRED 다
-    loop unknown_since 로부터 5·15·30·60·120초, 최대 5회
-        rect rgb(226, 240, 255)
-            Note over RC,DB: 자식 작업 마커 트랜잭션
-            RC->>DB: INSERT financial_operation HISTORY_LOOKUP parent=CARD_AUTHORIZE, 새 기관거래고유번호, PREPARED → STARTED
-            DB-->>RC: commit
-        end
+    Note over RC,TOSS: 유실 복구는 조회 기반 대사가 아니라 같은 요청의 재생이다. 고정 폴링 일정은 없다. AP-PAY-006
+    rect rgb(255, 244, 229)
+        Note over RC,TOSS: 외부 호출 구간 — 1차 수단. 같은 provider_idempotency_key 를 Idempotency-Key 헤더에 그대로 실어 즉시 재시도한다
+        RC->>TOSS: POST /v1/billing/{billingKey} 동일 payload (Idempotency-Key = 동일 provider_idempotency_key)
+        TOSS-->>RC: 저장된 원 응답을 그대로 재생. paymentKey, status=DONE. 두 번째 승인은 발생하지 않는다
+    end
+    alt 재시도로 판별됨
+        RC->>RC: 재생된 원 응답으로 성공 확정
+    else 그래도 판별 불가 — 극히 드문 경우만
         rect rgb(255, 244, 229)
-            Note over RC,FIN: 외부 호출 구간 — 조회 전용. 반복해도 결제를 만들지 않는다
-            RC->>FIN: inquireSubscriptionHistory subscriptionId
-            FIN-->>RC: REC.history 목록
+            Note over RC,TOSS: 외부 호출 구간 — 2차 수단. 조회 전용이며 반복해도 결제를 만들지 않는다
+            RC->>TOSS: GET /v1/payments/orders/{provider_order_id}
+            TOSS-->>RC: 결제 상태 조회 결과
         end
-        alt 5초와 15초 시점 — 건수 변화 없음
-            RC->>DB: 자식 작업 SUCCEEDED. 판별 보류. payment 는 UNKNOWN 유지
-        else 30초 시점 — 같은 구독·결제일·금액 건수가 history_count_snapshot 보다 증가
-            RC->>RC: 원 승인이 도달해 성공했음을 확정
-            break 판별 완료 — 남은 60초와 120초 조회는 실행하지 않는다
-                RC->>RC: 조회 루프 종료. 총 조회 3회
-            end
-        end
+        RC->>RC: 조회 결과로 성공 확정. 그래도 안 되면 SEQ-07 로 REVIEW_REQUIRED 즉시 전환
     end
     rect rgb(226, 240, 255)
         Note over RC,NS: 확정 트랜잭션. 결과는 AP-PAY-003 과 완전히 동일하다
-        RC->>DB: payment UNKNOWN → SUCCEEDED
+        RC->>DB: payment UNKNOWN → SUCCEEDED, provider_payment_key 기록
         RC->>OS: 주문 확정 요청
         OS->>DB: order 생성 status=PAID
         RC->>DB: listing PAYMENT_PENDING → SOLD
         RC->>DB: agent PAYMENT_PENDING → DONE
-        RC->>DB: 원 CARD_AUTHORIZE 작업 UNKNOWN → SUCCEEDED
         RC->>NS: 체결 알림 저장
         NS->>DB: INSERT notification
+        NS->>DB: 보낼 수 있는 채널마다 INSERT notification_delivery(대기줄). AP-NOTIFY-001
         DB-->>RC: commit
     end
-    NS->>SMS: afterCommit SMS 1회
+    Note over NS,SMS: 발송은 이 트랜잭션 밖, 스케줄러가 대기줄을 비우며 한다. AP-NOTIFY-001
 ```
 
 확정 사항
 
-- 트랜잭션 경계: 결과 기록, 조회마다의 자식 마커, 확정 트랜잭션. 조회 호출은 전부 트랜잭션 밖이다.
-- 외부 호출 횟수: 승인 1회, 이력 조회 3회(5·15·30초 시점에서 확정), 승인 재전송 **0회**, SMS 1회. 판별이 늦으면 60·120초까지 최대 5회다.
-- 상태 소유자: `payment REQUESTED → UNKNOWN`은 결제 결과 서비스, `UNKNOWN → SUCCEEDED`는 대사 스케줄러, `financial_operation`의 두 전이는 금융망 연동 서비스와 복구 서비스다.
+- 트랜잭션 경계: 결과 기록, 확정 트랜잭션. 재시도·조회 호출은 전부 트랜잭션 밖이다. `financial_operation`도 자식 조회 작업도 없다.
+- 외부 호출 횟수: 최초 승인 1회, `Idempotency-Key` 재시도 1회(1차 수단), 그래도 판별 안 되면 `GET /v1/payments/orders/{provider_order_id}` 조회 1회(2차 수단). 두 번째 승인은 토스페이먼츠 자체의 멱등 보장으로 발생하지 않는다. 웹 푸시·SMS 발송은 이 트랜잭션 밖, 스케줄러가 나중에 한다(AP-NOTIFY-001).
+- 상태 소유자: `payment REQUESTED → UNKNOWN`은 결제 결과 서비스, `UNKNOWN → SUCCEEDED`는 대사 스케줄러다.
 
-> SEQ-07은 120초까지 판별하지 못한 결제만 `REVIEW_REQUIRED`가 되고 매물·에이전트는 `PAYMENT_PENDING`에 머물며, 관리자가 정상 성공·실패 전이로만 해소한다는 것을 보인다. 요구사항: AP-PAY-007, AP-REC-001, AP-NOTIFY-003, AP-PAY-004.
+> SEQ-07은 `Idempotency-Key` 재시도와 주문 조회로도 판별하지 못한 결제만 즉시 `REVIEW_REQUIRED`가 되고(고정 폴링 일정 없음) 매물·에이전트는 `PAYMENT_PENDING`에 머물며, 관리자가 정상 성공·실패 전이로만 해소한다는 것을 보인다. 이 경로는 자동구매·수동구매·가격제안 결제 셋 다 동일하다. 요구사항: AP-PAY-007, AP-REC-001, AP-NOTIFY-003, AP-PAY-004.
 
 ### SEQ-07 REVIEW_REQUIRED 관리자 조정
 ```mermaid
@@ -523,7 +466,7 @@ sequenceDiagram
 %% SEQ-07 REVIEW_REQUIRED 관리자 조정
     autonumber
     participant RC as ReconciliationScheduler
-    participant FIN as SSAFY Financial API
+    participant TOSS as 토스페이먼츠
     participant DB as MySQL
     actor Admin as 관리자
     participant API as GETIT API
@@ -532,30 +475,25 @@ sequenceDiagram
     participant NS as NotificationService
     participant SMS as SMS Provider
 
-    loop 5·15·30·60·120초 다섯 시점
-        rect rgb(255, 244, 229)
-            Note over RC,FIN: 조회 전용. 매 호출마다 새 자식 HISTORY_LOOKUP 작업과 새 기관거래고유번호
-            RC->>FIN: inquireSubscriptionHistory subscriptionId
-            FIN-->>RC: 건수 변화 없음. 성공도 실패도 확정할 수 없음
-        end
-    end
+    Note over RC,TOSS: SEQ-06 의 1차·2차 복구 수단(같은 Idempotency-Key 재시도, GET 주문 조회)으로도 판별이 안 된 극히 드문 경우만 여기 도달한다
     rect rgb(226, 240, 255)
-        Note over RC,NS: 보류 트랜잭션. 상태가 바뀌는 것은 payment 하나뿐이다. AP-PAY-007
+        Note over RC,NS: 보류 트랜잭션. 판별 실패가 확인되는 즉시 전이하며 상태가 바뀌는 것은 payment 하나뿐이다. AP-PAY-007
         RC->>DB: payment UNKNOWN → REVIEW_REQUIRED
-        RC->>DB: 원 CARD_AUTHORIZE 작업 UNKNOWN → REVIEW_REQUIRED
-        Note right of DB: listing 과 agent 는 PAYMENT_PENDING 유지. 새 기관거래고유번호로도 재승인하지 않는다
+        Note right of DB: listing 과 agent 는 PAYMENT_PENDING 유지. 새 provider_idempotency_key 로도 재승인하지 않는다
         RC->>NS: 확인 대기 알림 저장. 관리자 확인 중이라는 안내만 담는다
+        NS->>DB: INSERT notification
+        NS->>DB: 보낼 수 있는 채널마다 INSERT notification_delivery(대기줄). AP-NOTIFY-001
         DB-->>RC: commit
     end
-    NS->>SMS: afterCommit SMS 1회
+    Note over NS,SMS: 발송은 이 트랜잭션 밖, 스케줄러가 대기줄을 비우며 한다. AP-NOTIFY-001
 
     Admin->>API: GET /api/admin/payments/review-required
-    API-->>Admin: 목록. 자동구매 항목은 조회 자식 5건, 수동·제안 항목은 조회 자식 0건으로 표시
+    API-->>Admin: 목록. operationRef 없이 payment 자신의 provider_order_id·provider_idempotency_key 기준으로 표시한다
     opt 추가 근거가 필요한 경우
         rect rgb(255, 244, 229)
-            Note over API,FIN: 근거 조회만. 원 작업을 부모로 하는 HISTORY_LOOKUP 자식 1건. 승인 재호출 0회
-            API->>FIN: inquireSubscriptionHistory subscriptionId
-            FIN-->>API: 이력 근거
+            Note over API,TOSS: 근거 조회만. 승인 재호출 0회
+            API->>TOSS: GET /v1/payments/orders/{provider_order_id}
+            TOSS-->>API: 결제 상태 근거
         end
     end
     Admin->>API: POST /api/admin/payments/33012/reconcile with listingVersion, outcome, note
@@ -567,8 +505,9 @@ sequenceDiagram
             OS->>DB: order 생성 status=PAID
             API->>DB: listing PAYMENT_PENDING → SOLD
             API->>DB: agent PAYMENT_PENDING → DONE
-            API->>DB: 소유 financial_operation REVIEW_REQUIRED → SUCCEEDED
             API->>NS: 확정 알림 저장
+            NS->>DB: INSERT notification
+            NS->>DB: 보낼 수 있는 채널마다 INSERT notification_delivery(대기줄). AP-NOTIFY-001
             DB-->>API: commit
         end
     else outcome 이 FAILED
@@ -577,53 +516,52 @@ sequenceDiagram
             API->>DB: payment REVIEW_REQUIRED → FAILED
             API->>DB: listing PAYMENT_PENDING → AVAILABLE
             API->>DB: agent PAYMENT_PENDING → PAYMENT_FAILED
-            API->>DB: 소유 financial_operation REVIEW_REQUIRED → FAILED
             API->>NS: 실패 알림 저장
+            NS->>DB: INSERT notification
+            NS->>DB: 보낼 수 있는 채널마다 INSERT notification_delivery(대기줄). AP-NOTIFY-001
             DB-->>API: commit
         end
         API->>LM: 커밋 이후 그 매물에 대한 다음 후보 매칭 실행
     end
-    NS->>SMS: afterCommit SMS 1회
+    Note over NS,SMS: 발송은 이 트랜잭션 밖, 스케줄러가 대기줄을 비우며 한다. AP-NOTIFY-001
     API-->>Admin: 200 OK. 관리자 전용 상태를 새로 만들지 않는다. AP-REC-001
 ```
 
 확정 사항
 
-- 트랜잭션 경계: 보류 트랜잭션과 관리자 확정 트랜잭션. 조회는 모두 트랜잭션 밖이다.
-- 외부 호출 횟수: 이력 조회 5회 + 관리자 근거 조회 최대 1회, 승인 **0회**, SMS는 보류 1회와 확정 1회.
+- 트랜잭션 경계: 보류 트랜잭션과 관리자 확정 트랜잭션. 조회는 모두 트랜잭션 밖이다. `financial_operation`은 이 경로에 관여하지 않는다.
+- 외부 호출 횟수: 관리자 근거 조회 최대 1회, 승인 **0회**. 웹 푸시·SMS 발송은 이 트랜잭션 밖, 스케줄러가 나중에 한다(AP-NOTIFY-001). 이 경로는 토스페이먼츠의 멱등 보장 덕에 극히 드물게만 발생한다(AP-PAY-007).
 - 상태 소유자: `payment UNKNOWN → REVIEW_REQUIRED`는 대사 스케줄러, `REVIEW_REQUIRED → SUCCEEDED|FAILED`와 그에 딸린 `listing`·`agent` 전이는 관리자다.
 
 ---
 
 ## 3. 보상과 동시성
 
-> SEQ-08은 승인이 성공한 뒤 로컬 확정이 끝내 실패했을 때, 카드 취소가 아니라 계좌 환불 이체로 상쇄하는 보상 경로를 보인다. 요구사항: AP-PAY-008, AP-ORDER-007, AP-ORDER-008, AP-REC-002, AP-NOTIFY-001.
+> SEQ-08은 승인이 성공한 뒤 로컬 확정이 끝내 실패했을 때, **계좌 환불 이체가 아니라 카드 취소**로 상쇄하는 보상 경로를 보인다. 원 결제의 `paymentKey`(`payment.provider_payment_key`)만으로 취소가 되므로 `linked_account` 바인딩·1원 인증 대기 자체가 없다(`docs/integrations/toss-payments-contract.md`). 요구사항: AP-PAY-008, AP-ORDER-007, AP-ORDER-008, AP-REC-002, AP-NOTIFY-001.
 
-### SEQ-08 승인 후 DB 확정 실패와 환불 이체 보상
+### SEQ-08 승인 후 DB 확정 실패와 카드 취소 보상
 ```mermaid
 sequenceDiagram
-%% SEQ-08 승인 후 DB 확정 실패와 환불 이체 보상
+%% SEQ-08 승인 후 DB 확정 실패와 카드 취소 보상
     autonumber
     participant PO as PaymentOrchestrator
-    participant FIN as SSAFY Financial API
+    participant TOSS as 토스페이먼츠
     participant DB as MySQL
     participant RV as ApprovalRecoveryService
     participant OS as OrderService
     participant NS as NotificationService
-    participant API as GETIT API
-    actor Buyer as 구매자
 
     rect rgb(255, 244, 229)
-        Note over PO,FIN: 외부 호출 구간 — DB 트랜잭션 밖. 승인 1회
-        PO->>FIN: paySubscriptionNow subscriptionId, amount, payDate
-        FIN-->>PO: H0000 명확한 성공
+        Note over PO,TOSS: 외부 호출 구간 — DB 트랜잭션 밖. 빌링 승인 1회
+        PO->>TOSS: POST /v1/billing/{billingKey} customerKey, amount, orderId, orderName (Idempotency-Key = provider_idempotency_key)
+        TOSS-->>PO: paymentKey, status=DONE. 명확한 성공
     end
     rect rgb(226, 240, 255)
         Note over PO,DB: 결과 트랜잭션 시도. 커밋 실패
-        PO->>DB: payment SUCCEEDED, order PAID, listing SOLD, agent DONE
+        PO->>DB: payment SUCCEEDED, provider_payment_key 기록, order PAID, listing SOLD, agent DONE
         DB--xPO: 커밋 실패. 전체 롤백
     end
-    Note over PO,DB: 승인은 이미 성공했으므로 재승인은 어떤 경우에도 하지 않는다. financial_operation 은 SUCCEEDED 로 남는다
+    Note over PO,DB: 승인은 이미 성공했으므로 재승인은 어떤 경우에도 하지 않는다. paymentKey 는 이미 응답으로 확보했으므로 취소 대상 식별자 부재 문제가 없다
 
     PO->>RV: 확정 실패 감지. 복구 작업 인계
     loop 확정 재시도. 외부 호출 0회
@@ -635,77 +573,56 @@ sequenceDiagram
         end
     end
 
-    Note over RV,Buyer: 끝내 완성할 수 없을 때만 보상 환불로 넘어간다
+    Note over RV,TOSS: 끝내 완성할 수 없을 때만 카드 취소 보상으로 넘어간다
     rect rgb(226, 240, 255)
-        Note over RV,DB: 보상 환불 생성 트랜잭션
-        RV->>DB: INSERT refund status=REQUESTED, order_id=NULL, payment_id=원 결제 참조, cause=APPROVAL_COMPENSATION, amount=payment.total_amount
-        DB-->>RV: commit
-    end
-    alt 구매자 인증 계좌 없음
-        RV->>NS: 계좌 연결 안내 알림 저장. refund 는 REQUESTED 로 보류
-        NS-->>Buyer: 1원 인증으로 환불 수취 계좌를 연결해 달라는 안내
-        Buyer->>API: POST /api/linked-accounts 로 계좌 연결
-        Buyer->>API: POST /api/linked-accounts/{linkedAccountId}/verify 로 1원 인증코드 제출
-        Note over API,FIN: 두 호출의 마커와 openAccountAuth·checkAuthCode 절차는 SEQ-14 1단계와 동일하다
-        rect rgb(226, 240, 255)
-            Note over API,DB: 인증 완료 트랜잭션. 이 커밋 이후의 내부 트리거가 보류를 해소한다
-            API->>DB: linked_account.verified_at=now
-            API->>DB: 보류된 refund 에 linked_account_id 바인딩
-            DB-->>API: commit
-        end
-        Note over RV,DB: 보류 해소는 이체 재발행이 아니라 최초 이체다
-    else 구매자 인증 계좌 있음
-        rect rgb(226, 240, 255)
-            Note over RV,DB: 계좌 바인딩 트랜잭션
-            RV->>DB: refund.linked_account_id 바인딩
-            DB-->>RV: commit
-        end
-    end
-    rect rgb(226, 240, 255)
-        Note over RV,DB: durable 시작 마커 트랜잭션
-        RV->>DB: INSERT financial_operation owner=REFUND type=ACCOUNT_TRANSFER parent=NULL status=PREPARED, provider_request_id, 새 20자리 기관거래고유번호
-        RV->>DB: UPDATE status=STARTED, request_started_at=now
+        Note over RV,DB: 보상 환불 생성 트랜잭션. provider_idempotency_key 를 이 트랜잭션에서 커밋한다
+        RV->>DB: INSERT refund status=REQUESTED, order_id=NULL, payment_id=원 결제 참조, cause=APPROVAL_COMPENSATION, amount=payment.total_amount, provider_idempotency_key 커밋
         DB-->>RV: commit
     end
     rect rgb(255, 244, 229)
-        Note over RV,FIN: 외부 호출 구간 — DB 트랜잭션 밖. 이체 1회. 카드 거래 취소 0회
-        RV->>FIN: updateDemandDepositAccountTransfer 플랫폼 정산 계좌에서 구매자 인증 계좌로 전액. summary 에 provider_request_id 기록
-        FIN-->>RV: REC 출금·입금 두 레그의 transactionUniqueNo
+        Note over RV,TOSS: 외부 호출 구간 — DB 트랜잭션 밖. 카드 취소 1회. 구매자의 계좌 연결 여부와 무관하게 즉시 실행한다
+        RV->>TOSS: POST /v1/payments/{paymentKey}/cancel cancelReason (Idempotency-Key = provider_idempotency_key)
+        TOSS-->>RV: cancels[].transactionKey
     end
     rect rgb(226, 240, 255)
         Note over RV,NS: 상쇄 트랜잭션. 세 상태를 원자적으로 기록한다
-        RV->>DB: refund REQUESTED → SUCCEEDED
-        RV->>DB: payment SUCCEEDED → CANCELLED. 환불 완료로 결제가 상쇄되었다는 뜻이며 카드 거래 취소가 아니다
+        RV->>DB: refund REQUESTED → SUCCEEDED, provider_cancel_key 기록
+        RV->>DB: payment SUCCEEDED → CANCELLED. 카드 취소로 결제가 상쇄되었다는 뜻이다
         RV->>DB: listing PAYMENT_PENDING → AVAILABLE. 매물 재공개
         RV->>DB: agent PAYMENT_PENDING → PAYMENT_FAILED. 이 전이가 없으면 에이전트가 영원히 PAYMENT_PENDING 에 갇히고 지연 해지도 끝나지 않는다. ERD 5.2
         RV->>OS: 주문은 처음부터 만들어지지 않았다. order 0건
         RV->>NS: 보상 환불 알림 저장
         DB-->>RV: commit
     end
-    opt 이체 응답 유실
+    opt 취소 응답 유실
         rect rgb(226, 240, 255)
-            Note over RV,DB: 미확정 기록과 자식 조회 작업 마커. 외부 호출보다 먼저 커밋한다
-            RV->>DB: refund REQUESTED → UNKNOWN, 작업 STARTED → UNKNOWN. 두 번째 이체를 발행하지 않는다
-            RV->>DB: INSERT financial_operation HISTORY_LOOKUP parent=ACCOUNT_TRANSFER, 새 기관거래고유번호, PREPARED → STARTED
+            Note over RV,DB: 미확정 기록 트랜잭션. 두 번째 취소를 발행하지 않는다
+            RV->>DB: refund REQUESTED → UNKNOWN
             DB-->>RV: commit
         end
         rect rgb(255, 244, 229)
-            Note over RV,FIN: 외부 호출 구간 — 조회 전용
-            RV->>FIN: inquireTransactionHistoryList 기간 조회. summary 의 provider_request_id 로 원거래 판별
-            FIN-->>RV: 대사 결과
+            Note over RV,TOSS: 외부 호출 구간 — 1차 수단. 같은 provider_idempotency_key 로 재시도해 원 응답을 재생받는다
+            RV->>TOSS: POST /v1/payments/{paymentKey}/cancel 재시도 (Idempotency-Key = 동일 provider_idempotency_key)
+            TOSS-->>RV: 저장된 원 응답 재생
         end
-        rect rgb(226, 240, 255)
-            Note over RV,DB: 대사 결과 트랜잭션
-            RV->>DB: refund UNKNOWN → SUCCEEDED 또는 FAILED. 계속 판별 불가면 REVIEW_REQUIRED 로 보류하고 관리자가 해소한다. AP-ORDER-008
-            DB-->>RV: commit
+        alt 재시도로 판별됨
+            RV->>DB: refund UNKNOWN → SUCCEEDED 또는 FAILED
+        else 그래도 판별 불가 — 극히 드문 경우만
+            rect rgb(255, 244, 229)
+                Note over RV,TOSS: 외부 호출 구간 — 2차 수단. 조회 전용
+                RV->>TOSS: GET /v1/payments/{paymentKey}
+                TOSS-->>RV: 취소 결과 근거
+            end
+            RV->>DB: 판별되면 SUCCEEDED 또는 FAILED. 계속 판별 불가면 REVIEW_REQUIRED 로 보류하고 관리자가 해소한다. AP-ORDER-008
         end
+        DB-->>RV: commit
     end
 ```
 
 확정 사항
 
-- 트랜잭션 경계는 여섯 개다. 실패한 결과 트랜잭션, 확정 재시도, 환불 생성, 계좌 바인딩(또는 인증 완료), 마커, 상쇄 확정. 유실 경로에서는 미확정 기록과 대사 결과 트랜잭션이 더해진다.
-- 외부 호출 횟수: 승인 1회(성공 상태 유지), 확정 재시도에 **0회**, 보상 환불 이체 1회, 카드 취소 **0회**. 유실 시 조회 전용 대사만 추가된다.
+- 트랜잭션 경계는 다섯 개다. 실패한 결과 트랜잭션, 확정 재시도, 환불 생성(+`provider_idempotency_key` 커밋), 상쇄 확정. 유실 경로에서는 미확정 기록과 판별 결과 트랜잭션이 더해진다. `linked_account` 바인딩 트랜잭션과 `financial_operation` 마커는 없다.
+- 외부 호출 횟수: 승인 1회(성공 상태 유지), 확정 재시도에 **0회**, 카드 취소 1회. 유실 시 `Idempotency-Key` 재시도 1회(1차)와 `GET /v1/payments/{paymentKey}` 조회(2차, 극히 드문 경우만)가 추가된다.
 - 상태 소유자: `refund (신규) → REQUESTED`와 `REQUESTED → SUCCEEDED`는 환불 서비스, `payment SUCCEEDED → CANCELLED`도 환불 서비스, `listing PAYMENT_PENDING → AVAILABLE`과 `agent PAYMENT_PENDING → PAYMENT_FAILED`는 보상 환불 복구 서비스다(ERD §5.1·§5.2).
 - 상쇄 트랜잭션이 에이전트를 `PAYMENT_FAILED`로 종결하므로 이 결제수단에 걸려 있던 **지연 해지도 그 시점에 마무리된다**(API `DELETE /api/payment-methods/{id}` 부수 효과 3, SEQ-12).
 
@@ -722,7 +639,7 @@ sequenceDiagram
     participant SB as 서버B 수동구매 API
     participant SC as 서버C 복구 스캔 매처
     participant DB as MySQL
-    participant FIN as SSAFY Financial API
+    participant TOSS as 토스페이먼츠
 
     par 자동 매칭 레인 — 매물 등록·수정 트리거
         Seller->>SA: 매물 등록 또는 수정
@@ -734,7 +651,8 @@ sequenceDiagram
             DB-->>SA: commit. 잠금 해제
         end
     and 수동 구매 레인
-        MB->>SB: POST /api/listings/5120/purchase with cardNo, cvc, expectedUnitPrice
+        Note right of MB: 위젯 경로다. 프론트엔드가 토스페이먼츠 결제위젯으로 카드 인증을 먼저 마치고 paymentKey·orderId·amount 를 받는다. 등록해 둔 카드를 지목하면 위젯 없이 빌링 승인으로 간다(AP-PAY-010). 어느 쪽이든 서버는 카드 원문·CVC 를 전혀 받지 않는다
+        MB->>SB: POST /api/listings/5120/purchase with paymentKey, orderId, amount, expectedUnitPrice
         SB->>DB: SELECT listing FOR UPDATE. 잠금 대기
     and 두 번째 자동 매처 레인
         SC->>DB: SELECT listing FOR UPDATE. 잠금 대기
@@ -742,20 +660,20 @@ sequenceDiagram
 
     Note over SA,SC: 등록·수정 트랜잭션이 이미 잠금을 보유했으므로 그 경쟁에서는 자동 매칭이 항상 이긴다. AP-MATCH-008
     DB-->>SB: 잠금 획득. listing.status = PAYMENT_PENDING
-    SB->>SB: 바뀐 상태를 보고 종료. 금융망 호출 0회
-    SB-->>MB: 409 LISTING_NOT_AVAILABLE. createCreditCardTransaction 미호출
+    SB->>SB: 바뀐 상태를 보고 종료. 제공자 호출 0회
+    SB-->>MB: 409 LISTING_NOT_AVAILABLE. POST /v1/payments/confirm 미호출
     DB-->>SC: 잠금 획득. listing.status = PAYMENT_PENDING
     SC->>SC: 첫 줄에서 종료. 후보 에이전트에게 알림을 보내지 않는다
 
     rect rgb(255, 244, 229)
-        Note over SA,FIN: 외부 호출 구간 — 승리한 경로만 승인 1회. 중복 승인 0회
-        SA->>FIN: paySubscriptionNow subscriptionId, amount, payDate
-        FIN-->>SA: 명확한 성공
+        Note over SA,TOSS: 외부 호출 구간 — 승리한 경로만 승인 1회. 중복 승인 0회
+        SA->>TOSS: POST /v1/billing/{billingKey} customerKey, amount, orderId, orderName (Idempotency-Key = provider_idempotency_key)
+        TOSS-->>SA: paymentKey, status=DONE. 명확한 성공
     end
     rect rgb(226, 240, 255)
         Note over SA,DB: 결과 트랜잭션. 유일 제약이 마지막 방어선이다
-        SA->>DB: payment SUCCEEDED, order PAID, listing SOLD, agent DONE
-        Note right of DB: ux_order_listing 매물당 주문 1건, ux_order_payment 결제당 주문 1건, ux_payment_agent 와 ux_order_agent 에이전트당 1건, ux_payment_institution_tx 기관거래고유번호 유일
+        SA->>DB: payment SUCCEEDED, provider_payment_key 기록, order PAID, listing SOLD, agent DONE
+        Note right of DB: ux_order_listing 매물당 주문 1건, ux_order_payment 결제당 주문 1건, ux_payment_agent 와 ux_order_agent 에이전트당 1건, ux_payment_provider_idem·ux_payment_provider_order 로 제공자 호출 중복도 방지된다
         DB-->>SA: commit
     end
     Note over SB,SC: 일반 경쟁 — 에이전트 트리거 매칭·복구 스캔·두 수동 구매자끼리는 먼저 매물 행 잠금을 잡은 쪽이 이기고 진 쪽은 바뀐 상태를 보고 종료한다
@@ -765,7 +683,7 @@ sequenceDiagram
 확정 사항
 
 - 트랜잭션 경계: 승자의 등록·매칭·선점 트랜잭션 하나와 결과 트랜잭션 하나. 패자는 잠금 획득 후 상태 확인만 하고 자기 트랜잭션을 끝낸다.
-- 외부 호출 횟수: 승자 승인 1회. **패자 두 경로 모두 0회** — 수동 구매자는 `createCreditCardTransaction`을 호출하기 전에 409로 끝나고, 두 번째 매처는 첫 줄에서 종료한다.
+- 외부 호출 횟수: 승자 승인 1회(자동구매는 `POST /v1/billing/{billingKey}` 빌링 승인, 수동구매는 위젯 키를 보냈으면 `POST /v1/payments/confirm` 결제 승인, 등록 카드를 지목했으면 자동구매와 같은 빌링 승인 — 어느 쪽이든 승인 후에는 같은 `payment`·`order` 흐름으로 합류한다, AP-PAY-010). 이 다이어그램은 위젯 경로를 그린다. **패자 두 경로 모두 0회** — 수동 구매자는 승인을 호출하기 전에 409로 끝나고, 두 번째 매처는 첫 줄에서 종료한다.
 - 상태 소유자: `listing`과 `agent`, `payment`의 전이는 잠금을 보유한 매칭 서비스 한 곳뿐이며, 유일 제약이 애플리케이션 로직 밖의 마지막 방어선이다.
 
 > SEQ-10은 서로 다른 두 매물이 같은 에이전트를 동시에 선택했을 때 조건부 갱신 한 줄이 승자를 결정한다는 것을 보인다. 요구사항: AP-MATCH-008, AP-PAY-009, AP-TEST-001.
@@ -779,7 +697,7 @@ sequenceDiagram
     participant M2 as 매처2 매물 L2
     participant DB as MySQL
     participant PO as PaymentOrchestrator
-    participant FIN as SSAFY Financial API
+    participant TOSS as 토스페이먼츠
 
     Note over M1,M2: L1 과 L2 는 서로 다른 행이므로 두 매처 모두 각자의 매물 행 잠금을 동시에 획득한다
     par 매처1
@@ -811,13 +729,13 @@ sequenceDiagram
         end
     end
     rect rgb(255, 244, 229)
-        Note over M1,FIN: 외부 호출 구간 — 에이전트 A 승인 1회. 이중 승인 0회
+        Note over M1,TOSS: 외부 호출 구간 — 에이전트 A 승인 1회. 이중 승인 0회
         M1->>PO: 승인 위임
-        PO->>FIN: paySubscriptionNow subscriptionId, amount, payDate
-        FIN-->>PO: 결과
+        PO->>TOSS: POST /v1/billing/{billingKey} customerKey, amount, orderId, orderName (Idempotency-Key = provider_idempotency_key)
+        TOSS-->>PO: 결과
     end
     Note over M2,DB: ux_payment_agent 와 ux_order_agent 가 에이전트당 결제·성공 주문 하나를 마지막으로 보장한다. AP-PAY-009
-    Note over M1,FIN: 조건부 갱신을 통과한 트랜잭션만 결제를 계속한다. 에이전트 행에는 조회 잠금을 걸지 않는다
+    Note over M1,TOSS: 조건부 갱신을 통과한 트랜잭션만 결제를 계속한다. 에이전트 행에는 조회 잠금을 걸지 않는다
 ```
 
 확정 사항
@@ -871,6 +789,7 @@ sequenceDiagram
                 DB-->>EX: 영향 행 1. agent ACTIVE → EXPIRED
                 EX->>NS: 만료 알림 저장
                 NS->>DB: INSERT notification
+                NS->>DB: 보낼 수 있는 채널마다 INSERT notification_delivery(대기줄). AP-NOTIFY-001
                 DB-->>EX: commit
             end
         and 매칭 레인
@@ -882,7 +801,7 @@ sequenceDiagram
                 DB-->>LM: commit
             end
         end
-        EX->>NS: afterCommit 만료 SMS 발송
+        Note over NS,LM: 만료 SMS 발송은 이 트랜잭션 밖, 스케줄러가 대기줄을 비우며 한다. AP-NOTIFY-001
         Note over LM,PO: 이 경로의 금융망 호출은 0회다
     end
 
@@ -901,7 +820,7 @@ sequenceDiagram
 
 ## 4. 결제수단 종료와 알림
 
-> SEQ-12는 진행 중 결제를 보호하기 위한 지연 해지, 해지 마커, 그리고 응답 유실 시 효과 멱등 재호출 한 번으로만 판별하는 복구를 보인다. 요구사항: AP-REG-008, AP-REG-005, AP-NOTIFY-001, AP-NOTIFY-003.
+> SEQ-12는 진행 중 결제를 보호하기 위한 지연 해지와, 토스페이먼츠 빌링키 삭제의 재호출 안전성이 미확인이라 **GETIT 쪽 `REVOKED` 커밋을 항상 먼저 확정**하고 그 뒤에 삭제 호출을 시도하는 순서를 보인다. 요구사항: AP-REG-008, AP-REG-005, AP-NOTIFY-001, AP-NOTIFY-003.
 
 ### SEQ-12 자동결제 카드 해지
 ```mermaid
@@ -913,7 +832,7 @@ sequenceDiagram
     participant DB as MySQL
     participant PO as PaymentOrchestrator
     participant RVK as RevocationFinalizer
-    participant FIN as SSAFY Financial API
+    participant TOSS as 토스페이먼츠
     participant NS as NotificationService
     participant SMS as SMS Provider
 
@@ -939,83 +858,67 @@ sequenceDiagram
     Note over RVK,DB: revocation_requested_at 이 영속되므로 서버가 재시작해도 이어진다
 
     rect rgb(226, 240, 255)
-        Note over RVK,DB: TX2 durable 해지 마커
-        RVK->>DB: INSERT financial_operation owner=PAYMENT_METHOD type=SUBSCRIPTION_CANCEL parent=NULL status=PREPARED, provider_request_id, 새 20자리 기관거래고유번호
-        RVK->>DB: UPDATE status=STARTED, request_started_at=now
-        DB-->>RVK: commit
-    end
-    rect rgb(255, 244, 229)
-        Note over RVK,FIN: 외부 호출 구간 — DB 트랜잭션 밖. 해지 mutation 1회
-        RVK->>FIN: cancelSubscription subscriptionId
-        alt 성공 또는 E4037 이미 해지
-            FIN-->>RVK: 해지 확인
-        else 응답 유실
-            FIN--xRVK: 타임아웃
-        end
-    end
-    opt 응답 유실 — 효과 멱등 재호출 최대 1회
-        rect rgb(226, 240, 255)
-            Note over RVK,DB: 자식 작업 마커 트랜잭션. 외부 재호출보다 먼저 커밋한다
-            RVK->>DB: INSERT financial_operation SUBSCRIPTION_CANCEL parent=원 해지 작업, 새 기관거래고유번호, 같은 subscriptionId, status=PREPARED
-            RVK->>DB: UPDATE status=STARTED, request_started_at=now
-            DB-->>RVK: commit
-        end
-        rect rgb(255, 244, 229)
-            Note over RVK,FIN: 외부 호출 구간 — DB 트랜잭션 밖. 재호출 1회
-            RVK->>FIN: cancelSubscription subscriptionId
-            alt E4037 이미 해지
-                FIN-->>RVK: 원 요청 도달 확인. 해지 효과가 중복 적용되지 않으므로 mutation 반복이 아니다
-            else 여전히 판별 불가
-                FIN--xRVK: 미확정
-                Note over RVK,FIN: 작업 UNKNOWN 유지. payment_method 는 ACTIVE 로 남고 복구 서비스가 인계한다. 503 PROVIDER_RESULT_UNKNOWN
-            end
-        end
-    end
-    rect rgb(226, 240, 255)
-        Note over RVK,NS: TX3 해지 확정
+        Note over RVK,DB: TX2 GETIT 쪽 해지를 먼저 확정한다. financial_operation 마커는 없다 — 빌링키 삭제 호출 전에 사용자 관점의 해지를 항상 먼저 성립시키기 위해서다(`docs/integrations/toss-payments-contract.md`)
         RVK->>DB: payment_method ACTIVE → REVOKED
-        RVK->>DB: financial_operation STARTED → SUCCEEDED
         RVK->>NS: 해지 알림 저장. 종료된 에이전트는 개수로만 표기하고 제공자 식별자를 넣지 않는다
+        NS->>DB: INSERT notification
+        NS->>DB: 보낼 수 있는 채널마다 INSERT notification_delivery(대기줄). AP-NOTIFY-001
         DB-->>RVK: commit
     end
-    NS->>SMS: afterCommit SMS 1회
+    Note over NS,SMS: 발송은 이 트랜잭션 밖, 스케줄러가 대기줄을 비우며 한다. AP-NOTIFY-001
+
+    rect rgb(255, 244, 229)
+        Note over RVK,TOSS: 외부 호출 구간 — DB 트랜잭션 밖. 빌링키 삭제 1회. 재호출 안전성은 원문 미확인이므로 GETIT 쪽 상태는 이미 REVOKED로 확정된 뒤에만 이 호출을 시도한다
+        RVK->>TOSS: 빌링키 삭제 API billingKey
+        alt 성공
+            TOSS-->>RVK: 삭제 확인. 제공자 쪽 빌링키도 정리된다
+        else 실패 또는 응답 유실
+            TOSS--xRVK: 실패 또는 타임아웃
+            Note over RVK,TOSS: 재시도하지 않는다. payment_method 는 이미 REVOKED 이므로 사용자 관점의 해지는 이미 성립했다. 제공자 쪽 빌링키 잔존은 감사팀이 별도로 정리한다
+        end
+    end
 ```
 
 확정 사항
 
-- 트랜잭션 경계는 세 개다. 참조 에이전트 정리, 해지 마커, 해지 확정. 지연된 경우 TX2와 TX3은 결제 확정 뒤로 미뤄지고, 유실 복구 경로에서는 자식 `SUBSCRIPTION_CANCEL` 마커 트랜잭션이 **재호출보다 먼저** 커밋된다.
-- 외부 호출 횟수: 해지 1회, 유실 시 효과 멱등 재호출 최대 1회, SMS 1회. 지연 판정 시점의 제공자 호출은 **0회**.
-- 상태 소유자: `agent ACTIVE → PAYMENT_METHOD_INVALID`는 결제수단 해지 서비스, `payment_method ACTIVE → REVOKED`는 해지 마무리 작업, `financial_operation` 전이는 금융망 연동 서비스다.
+- 트랜잭션 경계는 두 개다. 참조 에이전트 정리, 해지 확정. 지연된 경우 두 번째 트랜잭션은 결제 확정 뒤로 미뤄진다. `financial_operation` 마커는 없다 — `payment_method`는 이 테이블을 쓰지 않는다.
+- **순서가 SSAFY 시절과 반대다.** GETIT 쪽 `REVOKED` 커밋이 먼저이고 빌링키 삭제 호출은 그 뒤를 잇는다. 삭제 호출이 실패하거나 유실돼도 재시도하지 않는다 — GETIT 쪽 상태는 이미 확정돼 있으므로 사용자 응답에 영향이 없다.
+- 외부 호출 횟수: 빌링키 삭제 1회. 지연 판정 시점의 제공자 호출은 **0회**. 삭제 실패 시 추가 재호출은 **0회**(재호출 안전성이 원문 미확인이라 함부로 재시도하지 않는다). 웹 푸시·SMS 발송은 이 트랜잭션 밖, 스케줄러가 나중에 한다(AP-NOTIFY-001).
+- 상태 소유자: `agent ACTIVE → PAYMENT_METHOD_INVALID`는 결제수단 해지 서비스, `payment_method ACTIVE → REVOKED`는 해지 마무리 작업이다.
 - 지연 해지의 해소 조건은 "`PAYMENT_PENDING` 에이전트가 종결할 것" 하나다. 승인 후 확정 불가로 보상 환불이 끝나는 경로도 에이전트를 `PAYMENT_FAILED`로 종결하므로(SEQ-08, ERD §5.2 `보상 환불 복구 서비스` 행) 같은 트리거로 마무리된다. **`PAYMENT_PENDING`에서 나가는 전이가 `DONE`과 `PAYMENT_FAILED` 둘뿐이므로 지연 해지가 영구히 남는 경우는 없다.**
 
-> SEQ-13은 웹 알림이 결과 트랜잭션 안에 저장되고 SMS는 커밋 이후에 나가며, SMS 실패가 거래 상태를 전혀 바꾸지 않음을 보인다. 요구사항: AP-NOTIFY-001, AP-NOTIFY-002, AP-NOTIFY-003, AP-TEST-004.
+> SEQ-13은 웹 알림 원본과 발송 대기줄이 결과 트랜잭션 안에서 함께 저장되고, 발송은 그 트랜잭션 밖에서 스케줄러가 하며, 발송 실패가 거래 상태를 전혀 바꾸지 않음을 보인다. 요구사항: AP-NOTIFY-001, AP-NOTIFY-002, AP-NOTIFY-003, AP-TEST-004.
 
-### SEQ-13 커밋 후 SMS 실패
+### SEQ-13 대기줄 등록과 발송 실패
 ```mermaid
 sequenceDiagram
-%% SEQ-13 커밋 후 SMS 실패
+%% SEQ-13 대기줄 등록과 발송 실패
     autonumber
     participant PO as PaymentOrchestrator
     participant DB as MySQL
     participant NS as NotificationService
+    participant WK as NotificationDeliveryWorker
     participant SMS as SMS Provider
     actor Buyer as 구매자
 
     rect rgb(226, 240, 255)
-        Note over PO,NS: 결과 트랜잭션. 웹 알림 저장은 트랜잭션 안이다
+        Note over PO,NS: 결과 트랜잭션. 웹 알림 원본과 발송 대기줄을 함께 저장한다. AP-NOTIFY-001
         PO->>DB: payment SUCCEEDED, order PAID, listing SOLD, agent DONE
         PO->>NS: 체결 알림 저장 요청
         NS->>DB: INSERT notification. 본문에 제공자 원문 payload·카드번호·CVC·기관 인증정보·정기결제 식별자를 넣지 않는다
+        NS->>DB: 보낼 수 있는 채널마다 INSERT notification_delivery(대기줄). 로그인한 구매자만 볼 수 있는 주문 상세 경로 포함
         DB-->>PO: commit
     end
     Note over PO,DB: 상태 소유자는 결제 결과 서비스이며 이 커밋으로 네 상태가 확정된다
 
-    NS->>SMS: afterCommit 발송 1회. 로그인한 구매자만 볼 수 있는 주문 상세 URL 포함
-    SMS--xNS: 발송 실패
-    NS->>NS: 실패를 로그로 남기고 종료. 재시도로 상태를 바꾸지 않는다
-    Note over NS,DB: 롤백 0회. payment SUCCEEDED·order PAID·listing SOLD·agent DONE 이 모두 그대로 유지된다. notification 행도 유지된다. AP-NOTIFY-002
+    Note over WK,SMS: 이 트랜잭션 밖. 스케줄러가 대기줄을 비우며 발송한다. AP-NOTIFY-001
+    WK->>DB: 발송할 대기줄 줄 조회
+    WK->>SMS: 발송 1회
+    SMS--xWK: 발송 실패
+    WK->>WK: 결과를 기록하지 않고 재시도 예정 시각을 늦춘다. 대기줄 줄만 갱신한다
+    Note over WK,DB: 롤백 0회. payment SUCCEEDED·order PAID·listing SOLD·agent DONE 이 모두 그대로 유지된다. notification 행도 유지된다. AP-NOTIFY-002
     Buyer->>DB: 웹 알림함 조회
-    DB-->>Buyer: 같은 내용의 알림 확인. SMS 는 보조 채널이며 거래 상태의 원본이 아니다
+    DB-->>Buyer: 같은 내용의 알림 확인. 웹 푸시·SMS 는 보조 채널이며 거래 상태의 원본이 아니다
 
     Note over PO,SMS: 대조 경로 — 결과 트랜잭션이 롤백된 경우
     rect rgb(226, 240, 255)
@@ -1023,17 +926,18 @@ sequenceDiagram
         PO->>DB: 상태 기록 시도
         PO->>NS: 알림 저장 요청
         NS->>DB: INSERT notification
+        NS->>DB: INSERT notification_delivery(대기줄)
         DB--xPO: 예외로 전체 롤백
     end
-    Note over NS,SMS: 롤백된 트랜잭션은 notification 0건이고 afterCommit 이 실행되지 않으므로 SMS 발송 0회다. AP-NOTIFY-001
+    Note over WK,SMS: 롤백된 트랜잭션은 notification 0건, notification_delivery 0건이므로 스케줄러가 보낼 것이 없다. AP-NOTIFY-001
     Note over PO,SMS: 실패 알림은 재등록 안내, 확인 대기 알림은 관리자 확인 중 안내만 담는다. AP-NOTIFY-003
 ```
 
 확정 사항
 
-- 트랜잭션 경계: 결과 트랜잭션 하나. SMS 발송은 그 밖의 `afterCommit`이다.
-- 외부 호출 횟수: SMS 1회 실패, 재승인 **0회**, 롤백 경로에서는 SMS **0회**.
-- 상태 소유자: `notification`은 결과 트랜잭션의 주체가 함께 쓰고, SMS 실패는 어떤 상태의 소유자도 아니므로 아무 전이도 만들지 않는다.
+- 트랜잭션 경계: 결과 트랜잭션 하나. 웹 알림 원본과 발송 대기줄이 그 안에서 함께 저장된다. 발송은 그 밖에서 스케줄러가 한다.
+- 외부 호출 횟수: 스케줄러의 발송 1회 실패, 재승인 **0회**, 롤백 경로에서는 스케줄러가 읽을 대기줄 자체가 없다.
+- 상태 소유자: `notification`과 `notification_delivery`는 결과 트랜잭션의 주체가 함께 쓰고, 발송 실패는 어떤 상태의 소유자도 아니므로 아무 전이도 만들지 않으며 대기줄 줄의 재시도 시각만 바뀐다.
 
 ---
 
@@ -1058,14 +962,30 @@ sequenceDiagram
 
     Note over Seller,FIN: 1단계 — 판매자 연결계좌 1원 인증. AP-REG-008
     Seller->>API: POST /api/linked-accounts with bankCode, accountNo, holderName
+    rect rgb(255, 244, 229)
+        Note over API,FIN: 제공자 사용자 키 확보. 돈이 움직이지 않으므로 마커를 쓰지 않는다. ACC-BANK-002
+        API->>FIN: POST /member apiKey, userId=이메일
+        FIN-->>API: userKey 또는 E4002 이미 존재
+        API->>FIN: E4002 인 경우에만 POST /member/search 로 기존 userKey 회수
+        FIN-->>API: userKey
+    end
+    rect rgb(226, 240, 255)
+        API->>DB: UPDATE user.ssafy_user_key. 이미 채워져 있으면 위 두 호출을 건너뛴다
+        DB-->>API: commit
+    end
+    rect rgb(255, 244, 229)
+        Note over API,FIN: 예금주 조회. holder_name 과 bank_code 의 정본이다. AC-ACC-BANK-002
+        API->>FIN: inquireDemandDepositAccountHolderName accountNo
+        FIN-->>API: bankCode, bankName, accountNo, userName, currency
+    end
     rect rgb(226, 240, 255)
         Note over API,DB: 계좌 행 커밋. verified_at=NULL 이면 이체 대상이 아니다
-        API->>DB: INSERT linked_account verified_at=NULL
+        API->>DB: INSERT linked_account verified_at=NULL, holder_name=userName, bank_code=bankCode
         API->>DB: INSERT financial_operation owner=LINKED_ACCOUNT type=ACCOUNT_AUTH_OPEN parent=NULL, 새 기관거래고유번호, PREPARED → STARTED
         DB-->>API: commit
     end
     rect rgb(255, 244, 229)
-        Note over API,FIN: 외부 호출 구간 — 1원 송금 1회
+        Note over API,FIN: 외부 호출 구간 — 1원 송금 1회. Header userKey 는 이 판매자의 키다
         API->>FIN: openAccountAuth accountNo, authText
         FIN-->>API: 송금 결과
     end
@@ -1078,7 +998,7 @@ sequenceDiagram
     rect rgb(255, 244, 229)
         Note over API,FIN: 외부 호출 구간 — 검증 1회. A1086 은 원 요청 미도달, A1087 과 A1088 은 도달을 뜻하므로 송금을 반복하지 않고 판별한다
         API->>FIN: checkAuthCode accountNo, authText, authCode
-        FIN-->>API: 검증 성공
+        FIN-->>API: H0000 과 REC.status=SUCCESS. H0000 이어도 REC.status=FAIL 이면 실패다
     end
     rect rgb(226, 240, 255)
         API->>DB: linked_account.verified_at=now. authCode 는 저장하지 않고 즉시 폐기
@@ -1165,23 +1085,23 @@ sequenceDiagram
             end
         end
     end
-    ST->>NS: 정산 결과 알림 저장 후 커밋 이후 SMS 발송
-    Note over Buyer,NS: 판매자에게 인증 계좌가 없으면 settlement 은 REQUESTED 로 보류되고 계좌 인증 완료 즉시 내부 트리거가 이체한다
+    ST->>NS: 정산 결과 알림 저장 요청. 알림 원본과 발송 대기줄을 같은 트랜잭션에서 함께 저장하고, 발송은 그 밖에서 스케줄러가 한다(AP-NOTIFY-001)
+    Note over Buyer,NS: 판매자는 매물 등록 시점에 이미 인증 계좌를 확보했어야 하므로(LIST-REG-007, 2026-09-01 개정) settlement 생성 시점에 계좌가 없어 보류되는 경우가 없다
 ```
 
 확정 사항
 
 - 트랜잭션 경계는 여덟 개다. 계좌 생성·개시 마커, 검증 마커, 검증 결과, 확정, 이체 마커, 이체 결과, 복구 조회 마커, 대사 결과. 관리자 대사는 아홉 번째 트랜잭션이다. **이체와 조회는 모두 트랜잭션 밖**이며 결과 기록은 언제나 호출이 끝난 뒤의 별도 트랜잭션이다.
 - `settlement`의 `provider_request_id`와 `institution_tx_id`는 확정 트랜잭션에서 배정되고(ERD §3.11 NOT NULL), 이체 마커는 그 값을 그대로 쓴다. 마커 3개 컬럼은 현재 유효한 시도를 가리키며 `FAILED` 재시도만 새 `PREPARED` 작업의 새 봉투 ID로 갱신한다. 조회의 새 봉투 ID는 이 컬럼을 덮어쓰지 않는다(ERD §3.12).
-- 외부 호출 횟수: 1원 송금 1회, 코드 검증 1회, 정산 이체 1회, 유실 시 조회 전용 대사 n회, 이체 재발행 **0회**. 확정 트랜잭션 안의 외부 호출은 0회다.
+- 외부 호출 횟수: 사용자 키 확보 1~2회(계정 생성, `E4002`면 계정 조회 1회 추가. 이미 확보된 판매자는 0회), 예금주 조회 1회, 1원 송금 1회, 코드 검증 1회, 정산 이체 1회, 유실 시 조회 전용 대사 n회, 이체 재발행 **0회**. 확정 트랜잭션 안의 외부 호출은 0회다.
 - 상태 소유자: `order → CONFIRMED`는 구매자 또는 자동확정 스케줄러, `settlement (신규) → REQUESTED`는 그 확정 트랜잭션, `REQUESTED → SUCCEEDED|FAILED|UNKNOWN`은 정산 이체 서비스, `UNKNOWN → REVIEW_REQUIRED`와 플랫폼측 실패의 `FAILED → REQUESTED`는 정산·환불 복구 서비스, 상대 계좌측 실패의 `FAILED → REQUESTED`는 판매자, `REVIEW_REQUIRED → SUCCEEDED|FAILED`는 관리자다.
 
-> SEQ-15는 환불의 두 원인이 서로 다른 종결 상태로 끝난다는 것과, 허위 연석 제재의 정확한 범위를 보인다. 판매자 취소는 `CANCELLED`, 구매자 분쟁 승소는 `REFUNDED`다. 요구사항: AP-ORDER-005, AP-ORDER-006, AP-ORDER-007, AP-ORDER-008, AP-MATCH-005, AP-NOTIFY-001.
+> SEQ-15는 환불의 두 원인이 서로 다른 종결 상태로 끝난다는 것과, 허위 연석 제재의 정확한 범위를 보인다. 판매자 취소는 `CANCELLED`, 구매자 분쟁 승소는 `REFUNDED`다. 환불은 원 결제의 `paymentKey`만으로 되는 토스페이먼츠 카드 취소이므로 `linked_account` 바인딩·1원 인증 대기가 없다 — 결제가 `SUCCEEDED`인 이상 `payment.provider_payment_key`는 항상 이미 있다(`docs/integrations/toss-payments-contract.md`). 요구사항: AP-ORDER-005, AP-ORDER-006, AP-ORDER-007, AP-ORDER-008, AP-MATCH-005, AP-NOTIFY-001.
 
-### SEQ-15 판매자 취소·분쟁 승소와 계좌 환불
+### SEQ-15 판매자 취소·분쟁 승소와 카드 환불
 ```mermaid
 sequenceDiagram
-%% SEQ-15 판매자 취소·분쟁 승소와 계좌 환불
+%% SEQ-15 판매자 취소·분쟁 승소와 카드 환불
     autonumber
     actor Seller as 판매자
     actor Buyer as 구매자
@@ -1189,78 +1109,49 @@ sequenceDiagram
     participant API as GETIT API
     participant DB as MySQL
     participant RF as RefundTransferService
-    participant FIN as SSAFY Financial API
+    participant TOSS as 토스페이먼츠
     participant NS as NotificationService
 
     alt 브랜치 A — 판매자 취소. 종결은 CANCELLED
         Seller->>API: POST /api/orders/9107/cancel with version, reason + Idempotency-Key
         API->>DB: order.status 가 PAID 인지 확인. TICKET_SENT 이후는 409 ORDER_NOT_CANCELLABLE
         rect rgb(226, 240, 255)
-            Note over API,DB: 취소 트랜잭션. 외부 호출 0회. AP-ORDER-005
+            Note over API,DB: 취소 트랜잭션. 외부 호출 0회. provider_idempotency_key 를 같은 트랜잭션에서 커밋한다. AP-ORDER-005
             API->>DB: order PAID → REFUND_PENDING, version 1 증가
-            API->>DB: INSERT refund status=REQUESTED, cause=SELLER_CANCEL, amount=payment.total_amount 배송비 포함 전액
+            API->>DB: INSERT refund status=REQUESTED, cause=SELLER_CANCEL, amount=payment.total_amount 배송비 포함 전액, provider_idempotency_key 커밋
             DB-->>API: commit
         end
-        alt 구매자 인증 계좌 없음
-            API->>NS: 계좌 연결 안내 알림 저장. awaitingBuyerAccount 는 true
-            NS-->>Buyer: 환불 수취 계좌를 1원 인증으로 연결해 달라는 안내
-            Buyer->>API: POST /api/linked-accounts 와 POST /api/linked-accounts/12/verify
-            rect rgb(226, 240, 255)
-                Note over API,DB: 인증 완료 커밋. 이 커밋 이후의 내부 트리거가 보류를 해소한다
-                API->>DB: linked_account.verified_at=now
-                API->>DB: 보류된 refund 에 linked_account_id 바인딩
-                DB-->>API: commit
-            end
-            Note over API,RF: 계좌가 연결될 때까지 refund 는 REQUESTED 로 머문다. 이체를 시도하지 않으므로 실패 기록도 남지 않는다
-        else 구매자 인증 계좌 있음
-            rect rgb(226, 240, 255)
-                Note over API,DB: 계좌 바인딩 트랜잭션
-                API->>DB: refund.linked_account_id 즉시 바인딩
-                DB-->>API: commit
-            end
-        end
-        Note over API,RF: 두 경우 모두 linked_account_id 가 non-null 이 된 뒤에만 공통 이체 단계로 넘어간다
     else 브랜치 B — 관리자 분쟁 판정 BUYER_WON. 종결은 REFUNDED
         Buyer->>API: POST /api/orders/9107/disputes. 고정 사유 FALSE_ADJACENCY, 필수 설명, 이미지 증빙 최대 3장 각 5MB
         API->>DB: order PAID 또는 TICKET_SENT → DISPUTED. 자동확정과 정산을 중단한다
         Admin->>API: POST /api/admin/disputes/88/resolve with version, orderVersion, resolution=BUYER_WON, note
         Note over Admin,API: 좌석번호가 연속이 아니라는 사실만으로 허위 연석을 인정하지 않는다. 근거는 같은 회차·층·구역·열 표기와 증빙, 채팅 기록이다. AP-MATCH-005
         rect rgb(226, 240, 255)
-            Note over API,DB: 판정 트랜잭션. 환불과 제재를 원자적으로 기록한다. 외부 호출 0회. AP-ORDER-006
+            Note over API,DB: 판정 트랜잭션. 환불과 제재를 원자적으로 기록한다. 외부 호출 0회. provider_idempotency_key 를 같은 트랜잭션에서 커밋한다. AP-ORDER-006
             API->>DB: dispute OPEN → RESOLVED, resolution·resolved_by·resolved_at 기록
             API->>DB: order DISPUTED → REFUND_PENDING, version 1 증가
-            API->>DB: INSERT refund status=REQUESTED, cause=DISPUTE_BUYER_WON, amount=order.total_amount 전액
+            API->>DB: INSERT refund status=REQUESTED, cause=DISPUTE_BUYER_WON, amount=order.total_amount 전액, provider_idempotency_key 커밋
             API->>DB: INSERT seller_violation type=FALSE_ADJACENCY, sequence_no=기존 확정 횟수 더하기 1, 근거 분쟁과 판정자 참조
             API->>DB: user.seller_status 갱신. 1회는 7일, 2회는 30일 TEMPORARILY_SUSPENDED 와 sell_suspended_until, 3회 이상은 PERMANENTLY_SUSPENDED 이고 sell_suspended_until 은 NULL
             API->>DB: 판매자의 AVAILABLE 매물 전부를 SUSPENDED_BY_POLICY 로 전환. 매칭에서 제외된다
             Note right of DB: 진행 중 주문과 이미 예약된 가격제안은 취소하지 않는다. PAYMENT_PENDING·RESERVED·SOLD 매물도 건드리지 않는다
-            Note right of DB: 벌금·보증금·잔액 차감·추가 금전 공제는 없고 trust_score 도 직접 차감하지 않는다
+            Note right of DB: 벌금·보증금·잔액 차감·추가 금전 공제는 없고 review_score 도 직접 차감하지 않는다
             DB-->>API: commit
         end
         Note over Admin,DB: 임시 정지가 끝나면 정지 만료 스케줄러가 seller_status 를 ACTIVE 로 되돌리지만 매물은 자동 재활성화하지 않는다. 판매자가 직접 수동 재활성화하고 그 즉시 매칭이 재실행된다
         Note over Admin,DB: 사유가 FALSE_ADJACENCY 가 아닌 BUYER_WON 은 환불만 만들고 제재를 기록하지 않는다. SELLER_WON 은 order 를 CONFIRMED 로 바꾸고 전액 정산한다
     end
 
-    Note over RF,FIN: 공통 이체 단계. 두 브랜치 모두 같은 절차를 쓴다
-    alt refund.linked_account_id 가 아직 NULL
-        RF->>RF: 이체 단계에 진입하지 않는다. refund 는 REQUESTED 로 보류되고 계좌 인증 완료 내부 트리거를 기다린다
-    else 인증 계좌 바인딩 완료
-    rect rgb(226, 240, 255)
-        Note over RF,DB: durable 시작 마커. 내부 요청 ID, 원 호출 기관거래고유번호, 요청 시작 시각
-        RF->>DB: INSERT financial_operation owner=REFUND type=ACCOUNT_TRANSFER parent=NULL status=PREPARED, provider_request_id, 새 20자리 기관거래고유번호
-        RF->>DB: UPDATE status=STARTED, request_started_at=now
-        DB-->>RF: commit
-    end
+    Note over RF,TOSS: 공통 취소 단계. 두 브랜치 모두 같은 절차를 쓴다. 원 결제가 SUCCEEDED 였으므로 payment.provider_payment_key 는 항상 이미 있고, 대기 없이 곧바로 진입한다
     rect rgb(255, 244, 229)
-        Note over RF,FIN: 외부 호출 구간 — DB 트랜잭션 밖. 계좌 이체 1회. 카드 거래 취소 0회
-        RF->>FIN: updateDemandDepositAccountTransfer 플랫폼 정산 계좌에서 구매자 인증 계좌로 전액. summary 에 refund.provider_request_id 기록
-        FIN-->>RF: REC 출금·입금 두 레그의 transactionUniqueNo
+        Note over RF,TOSS: 외부 호출 구간 — DB 트랜잭션 밖. 카드 취소 1회. 구매자의 계좌 연결 여부와 무관하게 즉시 실행한다
+        RF->>TOSS: POST /v1/payments/{paymentKey}/cancel cancelReason (Idempotency-Key = refund.provider_idempotency_key)
+        TOSS-->>RF: cancels[].transactionKey
     end
-    Note over RF,FIN: 명확한 실패 시 refund 는 FAILED 가 되고 주문은 REFUND_PENDING 에 머문다. 상대 계좌측 원인은 구매자의 계좌 수정이, 플랫폼측 원인인 A1014 잔액 부족과 A1016·A1017 한도 초과는 정산·환불 복구 서비스의 ix_refund_recovery 스캔과 백오프가 재시도를 촉발한다. 어느 쪽이든 새 PREPARED ACCOUNT_TRANSFER 이며 원 실패 작업은 재전송하지 않는다. API 6.2
     rect rgb(226, 240, 255)
         Note over RF,NS: 종결 트랜잭션. 원인에 따라 종결 상태가 갈린다. AP-ORDER-007
-        RF->>DB: refund REQUESTED → SUCCEEDED
-        RF->>DB: payment SUCCEEDED → CANCELLED. 결제가 상쇄되었다는 뜻이며 카드 거래 취소가 아니다
+        RF->>DB: refund REQUESTED → SUCCEEDED, provider_cancel_key 기록
+        RF->>DB: payment SUCCEEDED → CANCELLED. 카드 취소로 결제가 상쇄되었다는 뜻이다
         alt cause 가 SELLER_CANCEL
             RF->>DB: order REFUND_PENDING → CANCELLED
         else cause 가 DISPUTE_BUYER_WON
@@ -1269,50 +1160,46 @@ sequenceDiagram
         RF->>NS: 환불 완료 알림을 구매자와 판매자에게 각 1건 저장
         DB-->>RF: commit
     end
-    opt 이체 응답 유실. 서버 재시작 후에도 동일
+    opt 취소 응답 유실. 서버 재시작 후에도 동일
         rect rgb(226, 240, 255)
-            Note over RF,DB: 미확정 기록 트랜잭션
-            RF->>DB: refund REQUESTED → UNKNOWN, 작업 STARTED → UNKNOWN. 두 번째 이체를 발행하지 않는다
-            DB-->>RF: commit
-        end
-        rect rgb(226, 240, 255)
-            Note over RF,DB: 자식 조회 작업 마커 트랜잭션. 외부 호출보다 먼저 커밋한다
-            RF->>DB: INSERT financial_operation HISTORY_LOOKUP parent=ACCOUNT_TRANSFER, 새 기관거래고유번호, PREPARED → STARTED
+            Note over RF,DB: 미확정 기록 트랜잭션. 두 번째 취소를 발행하지 않는다
+            RF->>DB: refund REQUESTED → UNKNOWN
             DB-->>RF: commit
         end
         rect rgb(255, 244, 229)
-            Note over RF,FIN: 외부 호출 구간 — 조회 전용
-            RF->>FIN: inquireTransactionHistoryList 플랫폼 계좌, 기간
-            FIN-->>RF: summary 의 provider_request_id 로 원거래 판별
+            Note over RF,TOSS: 외부 호출 구간 — 1차 수단. 같은 provider_idempotency_key 로 재시도해 원 응답을 재생받는다
+            RF->>TOSS: POST /v1/payments/{paymentKey}/cancel 재시도 (Idempotency-Key = 동일 provider_idempotency_key)
+            TOSS-->>RF: 저장된 원 응답 재생
         end
-        rect rgb(226, 240, 255)
-            Note over RF,DB: 대사 결과 트랜잭션
-            alt 판별 성공
-                RF->>DB: refund UNKNOWN → SUCCEEDED 또는 FAILED
-            else 계속 판별 불가
-                RF->>DB: refund UNKNOWN → REVIEW_REQUIRED
+        alt 재시도로 판별됨
+            RF->>DB: refund UNKNOWN → SUCCEEDED 또는 FAILED
+        else 그래도 판별 불가 — 극히 드문 경우만
+            rect rgb(255, 244, 229)
+                Note over RF,TOSS: 외부 호출 구간 — 2차 수단. 조회 전용
+                RF->>TOSS: GET /v1/payments/{paymentKey}
+                TOSS-->>RF: 취소 결과 근거
             end
-            DB-->>RF: commit
+            RF->>DB: 판별되면 SUCCEEDED 또는 FAILED. 계속 판별 불가면 REVIEW_REQUIRED 로 보류하고 관리자가 해소한다. AP-ORDER-008
         end
+        DB-->>RF: commit
         opt 관리자 대사가 필요한 경우
             Admin->>API: POST /api/admin/refunds/512/reconcile
             rect rgb(226, 240, 255)
-                Note over API,DB: 관리자 확정 트랜잭션. 거래 내역 근거로 확정한다
+                Note over API,DB: 관리자 확정 트랜잭션. 조회 근거로 확정한다
                 API->>DB: refund REVIEW_REQUIRED → SUCCEEDED 또는 FAILED
                 DB-->>API: commit
             end
         end
     end
-    end
 ```
 
 확정 사항
 
-- 트랜잭션 경계: 원인별 생성 트랜잭션 하나, 계좌 바인딩 또는 인증 완료 커밋, 이체 마커, 종결 트랜잭션. 유실 경로에는 미확정 기록, 조회 작업 마커, 대사 결과, 관리자 확정 트랜잭션이 더해진다. 이체와 조회만 트랜잭션 밖이다.
-- `refund.linked_account_id`가 NULL인 동안에는 이체 단계에 **진입하지 않는다.** 브랜치 A의 계좌 미연결 케이스는 1원 인증이 끝나 계좌가 바인딩된 뒤에야 공통 이체 단계로 넘어간다.
-- 외부 호출 횟수: 환불 이체 1회, **카드 거래 취소 0회**, 유실 시 조회 전용 대사 n회, 같은 작업의 이체 재발행 0회. 판정·취소 트랜잭션 안의 외부 호출은 0회다. 명확한 `FAILED` 재시도는 언제나 새 `PREPARED` 작업이며, 플랫폼측 실패는 정산·환불 복구 서비스가 자동으로 촉발한다.
-- 상태 소유자: `order PAID → REFUND_PENDING`은 판매자, `DISPUTED → REFUND_PENDING`과 제재 기록은 관리자 판정 트랜잭션, `refund REQUESTED → SUCCEEDED`와 `payment SUCCEEDED → CANCELLED`, `order REFUND_PENDING → CANCELLED|REFUNDED`는 환불 이체 서비스다.
-- 종결 상태의 분기는 `refund.cause` 하나로 결정된다. `SELLER_CANCEL`은 `CANCELLED`, `DISPUTE_BUYER_WON`은 `REFUNDED`이며 이체 성공 전에는 어느 쪽도 종결로 표시하지 않는다.
+- 트랜잭션 경계: 원인별 생성 트랜잭션 하나(+ `provider_idempotency_key` 커밋), 종결 트랜잭션. 유실 경로에는 미확정 기록, 판별 결과, 관리자 확정 트랜잭션이 더해진다. `linked_account` 바인딩도 `financial_operation` 마커도 없다 — 카드 취소 1회만으로 끝난다.
+- **계좌 연결 대기가 없어졌다.** SSAFY 계좌 이체 시절에는 `refund.linked_account_id`가 NULL인 동안 이체 단계에 진입하지 않고 1원 인증을 기다렸지만, 토스페이먼츠 카드 취소는 원 결제의 `paymentKey`만 있으면 되므로 그런 보류 자체가 없다.
+- 외부 호출 횟수: 카드 취소 1회, 유실 시 `Idempotency-Key` 재시도 1회(1차)와 `GET /v1/payments/{paymentKey}` 조회(2차, 극히 드문 경우만). 판정·취소 트랜잭션 안의 외부 호출은 0회다.
+- 상태 소유자: `order PAID → REFUND_PENDING`은 판매자, `DISPUTED → REFUND_PENDING`과 제재 기록은 관리자 판정 트랜잭션, `refund REQUESTED → SUCCEEDED`와 `payment SUCCEEDED → CANCELLED`, `order REFUND_PENDING → CANCELLED|REFUNDED`는 환불 서비스다.
+- 종결 상태의 분기는 `refund.cause` 하나로 결정된다. `SELLER_CANCEL`은 `CANCELLED`, `DISPUTE_BUYER_WON`은 `REFUNDED`이며 카드 취소 성공 전에는 어느 쪽도 종결로 표시하지 않는다.
 
 ---
 

@@ -13,14 +13,14 @@ export default function SupportCenterPage() {
         <p className="mt-1 text-xs text-ink-secondary">{supportCenter.description}</p>
         <Link
           to="/chat"
-          className="mt-3 flex min-h-[44px] items-center justify-center rounded-sm bg-green-deep px-4 text-sm font-bold text-surface"
+          className="mt-3 flex min-h-[44px] items-center justify-center rounded-sm bg-ink px-4 text-sm font-bold text-surface"
         >
           {supportCenter.ctaLabel}
         </Link>
       </section>
 
       <section>
-        <h2 className="mb-2 px-1 text-sm font-bold text-ink">자주 묻는 질문 (FAQ)</h2>
+        <h2 className="mb-2 px-1 text-base font-bold text-ink">자주 묻는 질문 (FAQ)</h2>
         <div className="divide-y divide-line-subtle overflow-hidden rounded-md bg-surface shadow-sm">
           {faqEntries.map((faq) => (
             <details key={faq.id} className="group">
