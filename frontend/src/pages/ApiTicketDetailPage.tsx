@@ -24,7 +24,7 @@ const dateTime = new Intl.DateTimeFormat('ko-KR', {
 
 export default function ApiTicketDetailPage() {
   const { ticketId } = useParams()
-  const { token } = useAuth()
+  const { token, user } = useAuth()
   const listingId = ticketId && /^\d+$/.test(ticketId) ? Number(ticketId) : null
   const { data, loading, error, notFound } = useListingDetail(listingId, token)
   const [deliveryIndex, setDeliveryIndex] = useState(0)
@@ -37,6 +37,8 @@ export default function ApiTicketDetailPage() {
   const selectedDelivery = listing.delivery[deliveryIndex] ?? listing.delivery[0]
   const selectedDeliveryInfo = deliveryInfo[selectedDelivery]
   const available = listing.status === 'AVAILABLE'
+  // sellerId는 상세 응답에만 있고 비로그인은 user가 null이다 — 둘 다 있을 때만 판정한다.
+  const mine = !!user && !!listing.sellerId && user.id === listing.sellerId
   const seat = listing.seatType === 'STANDING'
     ? `${listing.seatGrade} · 입장번호 ${listing.entryNo?.join(', ') ?? '-'}`
     : [listing.seatGrade, listing.floor ? `${listing.floor}층` : '', listing.zone, listing.rowNo ? `${listing.rowNo}열` : '', listing.seatNumbers?.length ? `${listing.seatNumbers.join(', ')}번` : ''].filter(Boolean).join(' ')
@@ -90,7 +92,11 @@ export default function ApiTicketDetailPage() {
 
         <div className="rounded-md bg-green-soft p-4 text-sm"><b className="text-brand-green">KETIT 에스크로 안전결제</b><p className="mt-1 text-xs text-ink">결제 대금은 구매확정까지 KETIT이 보관해요.</p></div>
 
-        {available ? <div className={`grid gap-2 ${listing.offerAvailable ? 'sm:grid-cols-2' : ''}`}>
+        {/* 내 매물에 결제·가격제안 버튼을 띄우지 않는다. 서버가 어차피 거절하지만,
+            누를 수 없는 것을 큰 주 버튼으로 보여 주면 그게 왜 안 되는지를 사용자가
+            눌러 본 뒤에야 알게 된다. */}
+        {mine ? <p role="status" className="rounded-md bg-soft p-4 text-center text-sm font-bold text-ink-secondary">내가 등록한 매물이에요. <Link className="underline" to="/my/listings">판매 관리</Link>에서 수정하거나 받은 제안을 볼 수 있어요.</p>
+        : available ? <div className={`grid gap-2 ${listing.offerAvailable ? 'sm:grid-cols-2' : ''}`}>
           {listing.offerAvailable && <Link to={`/tickets/${listing.listingId}/offers`} className="flex min-h-[52px] items-center justify-center rounded-md border border-line bg-surface px-4 text-sm font-bold text-ink">가격제안{listing.remainingOfferCount === null ? '' : ` · ${listing.remainingOfferCount}회 남음`}</Link>}
           <Link to={`/checkout/${listing.listingId}`} className="flex min-h-[52px] items-center justify-center rounded-md bg-ink px-4 text-base font-bold text-surface">{won(total)} 안전결제</Link>
         </div> : <p role="status" className="rounded-md bg-soft p-4 text-center text-sm font-bold text-ink-secondary">현재 {statusLabel[listing.status]} 상태라 구매할 수 없어요.</p>}

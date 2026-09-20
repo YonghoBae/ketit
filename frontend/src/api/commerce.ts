@@ -73,6 +73,19 @@ export type Order = {
   allowedActions?: ('CONFIRM' | 'OPEN_DISPUTE' | 'MARK_TICKET_SENT' | 'CANCEL')[]
   disputableUntil?: string
   disputeStatus?: 'OPEN' | 'RESOLVED' | null
+  /**
+   * 서버가 처음부터 실어 보내던 값인데 이 타입이 선언하지 않아 화면이 쓰지 못했다.
+   * 그래서 주문 상세에 무슨 공연인지·어느 좌석인지가 한 줄도 없었다.
+   */
+  listing?: {
+    id: number; performanceId: number; sessionId: number; sessionStartsAt: string
+    seatType: 'RESERVED' | 'STANDING'; seatGrade: string
+    floor: number | null; zone: string | null; rowNo: string | null
+    seatNumbers?: number[] | null; sellerAttestedAdjacent: boolean; status: string
+  }
+  deliveryMethod?: 'PIN' | 'ONSITE' | 'SHIPPING' | 'OTHER'
+  autoConfirmAt?: string | null
+  createdAt?: string
 }
 
 export type OrderListingSummary = {

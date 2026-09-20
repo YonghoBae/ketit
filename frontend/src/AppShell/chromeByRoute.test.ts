@@ -60,7 +60,9 @@ describe('chromeByRoute', () => {
     // 달라 이 규칙 밖이며, 여기서는 마이페이지 메뉴만 본다.
     const tabRoots = new Set(tabs.map((tab) => tab.to))
     const rows = [...myHomeSource.matchAll(/\['[^']+', '([^']+)'\]/g)].map((match) => match[1])
-    expect(rows.length).toBeGreaterThan(10)
+    // 정규식이 헛돌아 빈 배열을 받고 통과하는 것만 막는 보호선이다. 실제 불변식은
+    // 아래 한 줄이므로, 메뉴 항목 수가 바뀌면 이 값도 같이 내린다.
+    expect(rows.length).toBeGreaterThan(5)
 
     expect(rows.filter((to) => tabRoots.has(to))).toEqual([])
   })

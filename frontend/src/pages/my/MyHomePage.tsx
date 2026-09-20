@@ -12,29 +12,21 @@ import Avatar from '../../features/profile/Avatar'
 const quickLinks = [
   ['구매 내역', '/my/purchases', 'purchase'],
   ['판매 관리', '/my/listings', 'sale'],
-  ['찜한 티켓', '/my/wishlist', 'wishlist'],
+  ['찜한 공연', '/my/wishlist', 'wishlist'],
 ] as const
 
+/**
+ * 타일 바로 아래의 단독 줄. 그룹 제목을 붙이지 않는다 — 항목이 하나뿐인데 제목을 달면
+ * 그것이 분류가 아니라 그 항목의 상위 화면 이름처럼 읽힌다(예전 `판매 관리` 그룹이 그랬다).
+ *
+ * <p><b>보낸 제안만 여기 둔다.</b> 받은 제안은 판매 관리의 매물 카드가 맡는다 — 판매자가
+ * 알고 싶은 것은 "제안이 몇 건 왔나"가 아니라 "어느 매물에 왔나"이고, 그 답은 매물 옆에만
+ * 있을 수 있다. 예전에는 한 화면이 보낸/받은을 토글로 겸하면서 `구매 관리` 그룹에 있었고,
+ * 그래서 판매자가 받은 제안을 보려면 구매 메뉴를 눌러야 했다.
+ */
+const buyerOffers = ['보낸 가격제안', '/my/offers?role=BUYER'] as const
+
 const menuGroups = [
-  {
-    // `자동구매`(/agents)를 여기 두지 않는다. 하단 탭 2번과 같은 화면이라 중복이고,
-    // 무엇보다 `MenuItem`의 `›`는 "들어갔다 나올 수 있다"는 약속인데 탭 루트에는
-    // 뒤로가 없어 그 약속을 못 지킨다. 이 그룹의 나머지는 전부 /my/* 하위 화면이다.
-    title: '구매 관리',
-    entries: [
-      ['내 가격제안', '/my/offers'],
-      ['최근 본 티켓', '/my/recent'],
-    ],
-  },
-  {
-    // `내 매물 관리`(/my/listings)를 여기 두지 않는다. 위 `판매 관리` 타일과 같은
-    // 화면이다 — 예전에는 타일이 /my/sales, 메뉴가 /my/listings로 갈려 있었고 한쪽에만
-    // 수정·삭제가, 다른 쪽에만 판매 내역이 있었다.
-    title: '판매 관리',
-    entries: [
-      ['내 판매 제재 이력', '/my/violations'],
-    ],
-  },
   {
     title: '결제 · 정산',
     entries: [
@@ -49,6 +41,7 @@ const menuGroups = [
       ['프로필 관리', '/my/profile'],
       ['배송지 관리', '/my/addresses'],
       ['알림 설정', '/my/notifications'],
+      ['판매 제재 이력', '/my/violations'],
     ],
   },
   {
@@ -122,6 +115,9 @@ export default function MyHomePage() {
         </div>
       </section>
       <nav aria-label="마이페이지 메뉴">
+        <div className="mb-3 overflow-hidden rounded-md bg-surface shadow-sm">
+          <MenuItem icon={null} label={buyerOffers[0]} value="" to={buyerOffers[1]} />
+        </div>
         {menuGroups.map((group) => <MenuGroup key={group.title} title={group.title}>
           {group.entries.map(([label, to]) => <MenuItem key={to} icon={null} label={label} value="" to={to} />)}
         </MenuGroup>)}

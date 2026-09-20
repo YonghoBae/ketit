@@ -47,6 +47,8 @@ function PointHistory({ token }: { token: string | null }) {
         </li>)}</ol>
       </section>
     </>}
-    <nav aria-label="포인트 페이지" className="flex flex-wrap items-center justify-between gap-3"><Button variant="secondary" disabled={loading || !!error || cursors.length === 1} onClick={() => setCursors(old => old.slice(0, -1))}>이전 페이지</Button><span role="status">{cursors.length}페이지</span><Button variant="secondary" disabled={loading || !data?.page.hasNext} onClick={() => { if (data?.page.nextCursor) setCursors(old => [...old, data.page.nextCursor!]) }}>다음 페이지</Button></nav>
+    {/* 넘길 것이 없으면 페이지 줄을 그리지 않는다. 0건 목록 아래 `이전 · 1페이지 · 다음`은
+        누를 수 없는 컨트롤을 셋이나 두면서 아무것도 알려 주지 않는다. */}
+    {(cursors.length > 1 || !!data?.page.hasNext) && <nav aria-label="포인트 페이지" className="flex flex-wrap items-center justify-between gap-3"><Button variant="secondary" disabled={loading || !!error || cursors.length === 1} onClick={() => setCursors(old => old.slice(0, -1))}>이전 페이지</Button><span role="status">{cursors.length}페이지</span><Button variant="secondary" disabled={loading || !data?.page.hasNext} onClick={() => { if (data?.page.nextCursor) setCursors(old => [...old, data.page.nextCursor!]) }}>다음 페이지</Button></nav>}
   </div>
 }
