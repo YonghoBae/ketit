@@ -13,6 +13,7 @@ import { draftFromListing, listingPayload, newListingDraft, payoutPreview, seoul
 import type { ListingWorkspace, SellerEligibility } from './listingWorkspace'
 import TicketOcr from './TicketOcr'
 import { applyOcrSuggestion } from './ocrSuggestions'
+import SellPrerequisites from './SellPrerequisites'
 import { ChoiceChips, DutchPreview, GradeTiles, Label, NumberCells, Question, SaleTypeTiles, ShowCard, StepBar, Stepper, chipClass, fieldClass, sessionLabel } from './sellControls'
 
 /** 배송은 제공하지 않는다(2026-09-18 결정). 전달은 당사자가 PIN·현장·직접 협의로 알아서 한다. 옛 매물이 SHIPPING을 갖고 있으면 그 칩만 읽기용으로 보인다. */
@@ -161,7 +162,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
     if (step < STEPS.length - 1) { next(); return }
-    if (submitting.current || sellerBlocked || metadataLoading) return
+    if (submitting.current || metadataLoading) return
     const validation = validate()
     setErrors(validation); setSubmitError(null)
     if (Object.keys(validation).length) {
@@ -190,22 +191,14 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
   const row = (label: string, value: string, strong = false) =>
     <div className={`flex items-center justify-between gap-3 ${strong ? 'text-base font-bold' : 'text-sm'}`}><span>{label}</span><b className="tabular-nums">{value}</b></div>
 
+  // 조건을 갖추지 못했으면 폼을 아예 그리지 않는다. 쓸 수 없는 단계형 폼을 비활성으로 깔아 두면
+  // 같은 말이 배너·비활성 버튼·하단 문구로 세 번 반복된다(SellPrerequisites의 주석 참고).
+  if (sellerBlocked) return <SellPrerequisites eligibility={eligibility} onReload={onReload} />
+
   return <form ref={formRef} onSubmit={submit} noValidate className="grid gap-5">
-    {sellerBlocked && <div role="alert" className="grid gap-3 rounded-md border border-orange bg-orange-soft p-4 text-sm text-ink">
-      <strong className="text-base font-extrabold">판매 등록 전에 준비할 것이 있어요</strong>
-      <ul className="grid list-disc gap-1.5 pl-5">
-        {!eligibility.verifiedAccount && <li><strong className="font-bold">정산 계좌 인증</strong> — 판매 대금을 받을 계좌를 연결해주세요.</li>}
-        {!eligibility.activeCard && <li><strong className="font-bold">결제수단 등록</strong> — 사용 가능한 결제 카드가 필요합니다.</li>}
-        {eligibility.sellerStatus !== 'ACTIVE' && <li><strong className="font-bold">판매가 제한된 계정</strong> — 제재 상태를 확인해주세요.</li>}
-      </ul>
-      <div className="flex flex-wrap gap-2">
-        {(!eligibility.verifiedAccount || !eligibility.activeCard) && <Link to="/my/payments" className={buttonClass()}>결제·정산 설정하러 가기</Link>}
-        <Button variant="secondary" onClick={onReload}>판매 조건 다시 확인</Button>
-      </div>
-    </div>}
     {!onlyDescription && <StepBar steps={[...STEPS]} current={step} />}
 
-    <fieldset disabled={busy || sellerBlocked} className="grid min-w-0 gap-5">
+    <fieldset disabled={busy} className="grid min-w-0 gap-5">
       {step === 0 && <>
         <Question>공연과 회차</Question>
         {ocrApplied && <p role="status" className="rounded-md bg-green-soft p-3 text-sm text-ink">사진에서 읽은 정보를 채웠어요. 공연을 확인하고, 매수와 판매가는 직접 정해주세요.</p>}
@@ -223,7 +216,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
         </>}
         {/* 사진은 모드가 아니라 보조 행동이다 — 검색 아래 보조 버튼 하나, 누르면 바텀시트(후보 A, 2026-09-18 결정).
             예전 검정 타일 두 개는 모드 선택처럼 보였고 누르면 사라져 무슨 일이 난 건지 알 수 없었다. */}
-        {!performanceId && !original && <button type="button" disabled={sellerBlocked} className={`${buttonClass('secondary')} w-full gap-2`} onClick={() => setOcrOpen(true)}><CameraIcon className="size-5" />티켓 사진으로 채우기</button>}
+        {!performanceId && !original && <button type="button" className={`${buttonClass('secondary')} w-full gap-2`} onClick={() => setOcrOpen(true)}><CameraIcon className="size-5" />티켓 사진으로 채우기</button>}
         {!original && <Modal open={ocrOpen} onClose={() => setOcrOpen(false)} title="티켓 사진으로 채우기" placement="bottom">
           <TicketOcr variant="sheet" api={api} token={token} disabled={busy || metadataLoading} onApply={(result) => {
             setDraft((current) => applyOcrSuggestion(current, result)); setErrors({}); setSubmitError(null); setOcrOpen(false); setOcrApplied(true)
@@ -334,10 +327,9 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
     <div className="sticky bottom-0 -mx-4 grid grid-cols-[auto_1fr] gap-2 border-t border-line bg-surface p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:static md:mx-0 md:border-0 md:bg-transparent md:p-0">
       {step > (original ? (onlyDescription ? 3 : 1) : 0) ? <Button variant="secondary" className="px-5" onClick={back}>이전</Button> : <span />}
       {step < STEPS.length - 1
-        ? <Button type="submit" disabled={sellerBlocked || (step === 0 && (!performance || !grades || metadataLoading))}>다음</Button>
-        : <Button type="submit" variant="accent" busy={busy} disabled={sellerBlocked || metadataLoading || !!metadataError || !grades || (submitError instanceof ApiError && submitError.status === 409)}>{busy ? '저장 중…' : original ? '변경 내용 저장' : '판매 등록하기'}</Button>}
+        ? <Button type="submit" disabled={step === 0 && (!performance || !grades || metadataLoading)}>다음</Button>
+        : <Button type="submit" variant="accent" busy={busy} disabled={metadataLoading || !!metadataError || !grades || (submitError instanceof ApiError && submitError.status === 409)}>{busy ? '저장 중…' : original ? '변경 내용 저장' : '판매 등록하기'}</Button>}
     </div>
-    {step === 0 && !performance && !sellerBlocked && <p className="text-sm text-ink-secondary">공연을 검색해 선택하면 다음으로 갈 수 있어요.</p>}
-    {sellerBlocked && <p className="text-sm text-ink-secondary">판매 조건을 먼저 충족해주세요.</p>}
+    {step === 0 && !performance && <p className="text-sm text-ink-secondary">공연을 검색해 선택하면 다음으로 갈 수 있어요.</p>}
   </form>
 }
