@@ -108,6 +108,31 @@ describe('order chat', () => {
     fireEvent.keyDown(screen.getByLabelText('메시지'), { key: 'Enter' })
     await screen.findByRole('alert'); expect(screen.getByLabelText('메시지')).toHaveValue('남겨둘 내용'); expect(send).toHaveBeenCalledTimes(1)
   })
+  it('전송이 401이어도 대화가 사라지지 않고 입력도 남는다', async () => {
+    // 토큰 만료. client.ts가 갱신을 마치고 "다시 보내 주세요"를 던지는 모양이다.
+    const send = vi.spyOn(chatWorkspace, 'sendText')
+      .mockRejectedValue(new ApiError(401, 'AUTH_REFRESHED_RETRY_REQUIRED', '로그인 상태를 갱신했습니다. 변경 내용을 확인한 뒤 다시 시도해주세요.'))
+    mount(); await ready()
+    fireEvent.change(screen.getByLabelText('메시지'), { target: { value: '다시 보낼 내용' } })
+    fireEvent.keyDown(screen.getByLabelText('메시지'), { key: 'Enter' })
+
+    await screen.findByText(/다시 시도해주세요/)
+    expect(send).toHaveBeenCalledTimes(1)
+    // 401을 방 접근 실패로 다루면 여기서 대화가 통째로 사라졌다.
+    expect(screen.getByText('대화 2')).toBeInTheDocument()
+    expect(screen.getByLabelText('메시지')).toHaveValue('다시 보낼 내용')
+    expect(screen.queryByText('채팅방 접근 권한이 없습니다.')).not.toBeInTheDocument()
+  })
+  it('전송이 403이면 그 방에 있을 수 없으므로 대화를 비운다', async () => {
+    vi.spyOn(chatWorkspace, 'sendText')
+      .mockRejectedValue(new ApiError(403, 'ROOM_ACCESS_FORBIDDEN', '채팅방 참여자만 접근할 수 있습니다.'))
+    mount(); await ready()
+    fireEvent.change(screen.getByLabelText('메시지'), { target: { value: '보낼 내용' } })
+    fireEvent.keyDown(screen.getByLabelText('메시지'), { key: 'Enter' })
+
+    // 401과 달리 여기서는 비우는 것이 맞다 — 참여자가 아니면 그 대화를 볼 권한도 없다.
+    await waitFor(() => expect(screen.queryByText('대화 2')).not.toBeInTheDocument())
+  })
   it('deduplicates own REST response and repeated socket events', async () => {
     const message = { ...m(3), senderId: 4021 }
     vi.spyOn(chatWorkspace, 'sendText').mockResolvedValue(message)

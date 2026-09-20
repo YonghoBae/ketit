@@ -88,6 +88,21 @@ describe('FileAttachment', () => {
     fireEvent.drop(zone, { dataTransfer: { files: [file('drop.png')] } })
     expect(await screen.findByText('선택한 파일 1개')).toBeInTheDocument()
   })
+  it('바이트를 못 읽는 파일도 조용히 버리지 않고 서버 판정에 맡긴다', async () => {
+    // 선택 뒤 원본이 바뀌거나 사라진 파일(모바일 갤러리·네트워크 드라이브)은 slice().arrayBuffer()가
+    // NotReadableError로 거부된다. 그 거부를 잡지 않으면 accept도 setRejection도 불리지 않아
+    // 첨부가 아무 표시 없이 사라진다.
+    const unreadable = new File([new Uint8Array(16)], 'gone.png', { type: 'image/png' })
+    vi.spyOn(unreadable, 'slice').mockReturnValue({
+      arrayBuffer: () => Promise.reject(new DOMException('could not be read', 'NotReadableError')),
+    } as unknown as Blob)
+
+    render(<Harness />)
+    select([unreadable])
+
+    expect(await screen.findByText('선택한 파일 1개')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
   it('rejects a file whose bytes disagree with its extension and reads real headers', async () => {
     const png = new Uint8Array(16); png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
     const jpg = new Uint8Array(16); jpg.set([0xff, 0xd8, 0xff, 0xe0])

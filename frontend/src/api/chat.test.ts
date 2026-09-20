@@ -26,11 +26,15 @@ describe('chat REST contract', () => {
     const fetch = mockFetch(); await chatApi.markRead('token', 7781, 91)
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ lastReadMessageId: 91 })
   })
-  it('does not retry non-idempotent sends even on 401', async () => {
+  it('401이면 세션은 갱신하되 전송을 다시 보내지는 않는다', async () => {
     const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ code: 'UNAUTHENTICATED' }), { status: 401 }))
     vi.stubGlobal('fetch', fetch); const refresh = vi.fn().mockResolvedValue('new'); configureAuthRefresh(refresh)
-    await expect(chatApi.sendText('token', 7781, '안내')).rejects.toMatchObject({ status: 401 })
-    expect(fetch).toHaveBeenCalledTimes(1); expect(refresh).not.toHaveBeenCalled()
+    await expect(chatApi.sendText('token', 7781, '안내'))
+      .rejects.toMatchObject({ status: 401, code: 'AUTH_REFRESHED_RETRY_REQUIRED' })
+    // 전송은 한 번뿐이다 — 서버 도달 여부를 알 수 없는 변경 요청을 다시 보내면 이중 전송이 된다.
+    expect(fetch).toHaveBeenCalledTimes(1)
+    // 갱신은 한다. 이걸 건너뛰면 만료된 세션이 복구되지 않아, 사용자가 다시 눌러도 계속 401이다.
+    expect(refresh).toHaveBeenCalledTimes(1)
   })
   it('downloads private images with authorization', async () => {
     const fetch = vi.fn().mockResolvedValue(new Response(new Blob(['image'])))

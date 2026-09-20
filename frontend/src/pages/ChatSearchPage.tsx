@@ -6,6 +6,7 @@ import { searchCopy } from '../data/mockData'
 import Bubble from '../features/chat/Bubble'
 import ChatComposer from '../features/chat/ChatComposer'
 import { ErrorState } from '../features/common/AsyncState'
+import Button from '../features/common/Button'
 import Carousel from '../features/common/Carousel'
 import { ListingCardSkeleton, Skeleton } from '../features/common/Skeleton'
 import ApiListingCard from '../features/market/ApiListingCard'
@@ -22,6 +23,8 @@ export default function ChatSearchPage() {
   const [filters, setFilters] = useState<SearchFilters>({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<Error | null>(null)
+  /** 실패한 호출을 그대로 다시 부르는 함수. 오류 카드의 '다시 시도'가 쓴다. */
+  const [retry, setRetry] = useState<(() => void) | null>(null)
   const latest = useRef<HTMLLIElement>(null)
   const started = useRef(false)
 
@@ -31,20 +34,39 @@ export default function ChatSearchPage() {
     latest.current?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' })
   }, [turns])
 
-  const run = async (label: string, work: () => Promise<{ turn: Turn; filters?: SearchFilters } | Turn>) => {
-    if (busy || !token) return
-    setTurns((current) => [...current, { role: 'user', text: label }])
+  type Work = () => Promise<{ turn: Turn; filters?: SearchFilters } | Turn>
+
+  /**
+   * 호출과 조건 반영.
+   *
+   * <p><b>조건은 성공했을 때만 반영한다.</b> 칩을 누르자마자 `setFilters`를 하면 호출이
+   * 실패해도 그 조건이 남아, 화면의 칩(마지막으로 성공한 턴)과 실제 검색 조건이 갈라진다.
+   * 이어서 다른 칩을 누르면 실패한 조건까지 얹혀 나간다.
+   */
+  const execute = async (work: Work, intended?: SearchFilters) => {
     setBusy(true); setError(null)
     try {
       const result = await work()
       const turn = 'turn' in result ? result.turn : result
-      if ('turn' in result && result.filters) setFilters(result.filters)
+      // 서버가 확정한 조건이 있으면 그것을, 없으면 이번 시도가 의도한 조건을 반영한다.
+      const settled = 'turn' in result ? result.filters : undefined
+      if (settled) setFilters(settled)
+      else if (intended) setFilters(intended)
       setTurns((current) => [...current, turn])
+      setRetry(null)
     } catch (cause) {
       setError(cause instanceof Error ? cause : new Error('검색하지 못했어요.'))
+      // 재시도는 사용자 발화를 다시 쌓지 않는다 — 같은 말을 두 번 한 것처럼 보인다.
+      setRetry(() => () => void execute(work, intended))
     } finally {
       setBusy(false)
     }
+  }
+
+  const run = async (label: string, work: Work, intended?: SearchFilters) => {
+    if (busy || !token) return
+    setTurns((current) => [...current, { role: 'user', text: label }])
+    await execute(work, intended)
   }
 
   const send = (text: string) => {
@@ -55,14 +77,12 @@ export default function ChatSearchPage() {
 
   const pick = (refinement: SearchRefinement) => {
     const next = apply(filters, refinement)
-    setFilters(next)
-    void run(refinement.label, () => refine(next))
+    void run(refinement.label, () => refine(next), next)
   }
 
   const drop = (chip: SearchChip) => {
     const next = remove(filters, chip)
-    setFilters(next)
-    void run(`${chip.label} 빼기`, () => refine(next))
+    void run(`${chip.label} 빼기`, () => refine(next), next)
   }
 
   // 마켓 검색창에서 문장을 들고 넘어오는 경로. 최초 1회만 시작한다.
@@ -180,7 +200,7 @@ export default function ChatSearchPage() {
         )}
       </ol>
 
-      {error && <ErrorState error={error} title="검색하지 못했어요." />}
+      {error && <ErrorState error={error} title="검색하지 못했어요." action={retry && <Button onClick={retry}>다시 시도</Button>} />}
 
       {/* 하단 탭이 있는 화면이라 그 높이(72px)만큼 올린다. 겹치면 입력창이 가려진다. */}
       <ChatComposer label="메시지" placeholder={searchCopy.placeholder} onSend={send} className="bottom-[72px]! md:bottom-auto!" />
