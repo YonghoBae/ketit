@@ -1,0 +1,33 @@
+# Jenkins. 앱 스택과 분리해서 따로 띄운다 — 앱 배포가 CI를 재시작하면 안 되고,
+# 반대로 CI를 손보다가 앱이 내려가도 안 된다.
+#
+# 이 파일이 생기기 전에는 `docker run`으로 손으로 띄워 놓은 상태였다. 마운트가 다섯 개인데
+# 어디에도 적혀 있지 않아서, 컨테이너가 죽으면 기억으로 복원해야 했다.
+#
+# 기동:  cd ~/jenkins && docker compose up -d
+services:
+  jenkins:
+    image: jenkins/jenkins:lts
+    container_name: jenkins
+    restart: unless-stopped
+    user: jenkins
+    # 호스트 docker 그룹. 소켓을 마운트해도 이 그룹이 없으면 권한 거부가 난다.
+    group_add:
+      - "988"
+    ports:
+      - "8080:8080"
+    environment:
+      # GitLab 웹훅이 /git/notifyCommit을 부를 때 쓰는 토큰이다. 이 값이 없으면 git 플러그인
+      # 5.x가 401로 막는다. 비밀이므로 파일(.env)에서 읽고 저장소에 두지 않는다.
+      JAVA_OPTS: >-
+        -Dhudson.plugins.git.GitStatus.NOTIFY_COMMIT_ACCESS_TOKEN=${JENKINS_NOTIFY_TOKEN}
+    volumes:
+      # 빌드가 호스트 도커로 이미지를 만들고 컨테이너를 띄운다.
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /usr/bin/docker:/usr/bin/docker:ro
+      - /usr/libexec/docker/cli-plugins:/usr/libexec/docker/cli-plugins:ro
+      # 배포 디렉터리. 컨테이너 안과 호스트에서 경로가 같아야 한다 — compose의 상대 볼륨
+      # 경로를 해석하는 쪽이 호스트 도커 데몬이기 때문이다(Jenkinsfile 헤더 주석 참고).
+      - /home/ubuntu/getit:/home/ubuntu/getit
+      # Jenkins 홈. job 설정·빌드 기록·플러그인이 전부 여기 있다.
+      - /home/ubuntu/jenkins-data:/var/jenkins_home

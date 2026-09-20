@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router'
 import { describe, expect, it } from 'vitest'
@@ -21,64 +21,64 @@ function renderAt(path: string) {
   )
 }
 
-const cardCount = () => screen.getAllByRole('link', { name: /뮤지컬|DAY6|IU/ }).length
+// 목록의 단위는 매물이 아니라 공연이다(PERF-BROWSE-001).
+const listings = () => screen.getByRole('region', { name: '지금 거래 가능한 공연' })
+const cardCount = () => within(listings()).getAllByRole('link', { name: /뮤지컬|DAY6|IU/ }).length
 
 describe('MarketPage', () => {
-  it('lists every ticket with price, list price and discount', () => {
-    renderAt('/')
-    expect(screen.getAllByRole('link', { name: /뮤지컬|DAY6|IU/ })).toHaveLength(5)
-    expect(screen.getByText('148,000원')).toBeInTheDocument()
-    expect(screen.getByText(/정가 160,000원/)).toBeInTheDocument()
-    // 할인율은 정가·판매가에서 계산한다 (148,000 / 160,000 = 7.5%).
-    expect(screen.getByText(/-7\.5%/)).toBeInTheDocument()
-  })
-
-  it('marks the urgent listing', () => {
-    renderAt('/')
-    // 마감임박 appears twice: the strip heading and the badge on the urgent card.
-    expect(screen.getAllByText('마감임박')).toHaveLength(2)
-  })
-
-  it('renders the 마감임박 strip values', () => {
-    renderAt('/')
-    expect(screen.getByRole('heading', { name: '마감임박' })).toBeInTheDocument()
-    expect(screen.getByText('가격이 곧 움직여요')).toBeInTheDocument()
-    expect(screen.getByText('8/25 12:00')).toBeInTheDocument()
-    expect(screen.getByText('00:42:16')).toBeInTheDocument()
-  })
-
-  it('heads the listing section and shows the trust banner copy', () => {
-    renderAt('/')
-    expect(screen.getByRole('heading', { name: '공연 임박 매물' })).toBeInTheDocument()
-    expect(
-      screen.getByText(
-        '구입가격 증빙을 확인한 매물만 등록돼요. 결제 총액이 정가를 넘지 않아요.',
-      ),
-    ).toBeInTheDocument()
-  })
-
-  it('marks the dutch auction listing', () => {
-    renderAt('/')
-    expect(screen.getByText('실시간 인하 중')).toBeInTheDocument()
-  })
-
-  it('filters by the q search param', () => {
-    renderAt('/?q=데스노트')
-    expect(screen.getByText('뮤지컬 데스노트')).toBeInTheDocument()
-    expect(screen.queryByText('DAY6 2026 WORLD TOUR')).not.toBeInTheDocument()
-  })
-
-  it('filters as the user types in the search box', async () => {
+  it('shows up to five imminent performances in a swipeable hero', async () => {
     const user = userEvent.setup()
     renderAt('/')
-    await user.type(screen.getByRole('searchbox', { name: '공연 검색' }), 'IU')
-    expect(screen.getByText('IU THE GOLDEN HOUR')).toBeInTheDocument()
-    expect(screen.queryByText('뮤지컬 지킬앤하이드')).not.toBeInTheDocument()
+    const hero = screen.getByRole('region', { name: '마감 임박 공연' })
+    expect(within(hero).getAllByRole('link')).toHaveLength(5)
+    expect(hero).toHaveTextContent('뮤지컬 지킬앤하이드')
+    expect(hero).toHaveTextContent('공연 일시가 가까운 순서예요.')
+    expect(within(hero).getByRole('link', { name: '1번째 뮤지컬 지킬앤하이드 상세 보기' })).toHaveAttribute('href', '/performances/jekyll')
+    expect(within(hero).getByLabelText('5개 중 1번째 공연')).toBeInTheDocument()
+    await user.click(within(hero).getByRole('button', { name: '2번째 라스트콜 공연 보기' }))
+    expect(within(hero).getByRole('button', { name: '2번째 라스트콜 공연 보기' })).toHaveAttribute('aria-current', 'true')
   })
 
-  it('shows an empty state when nothing matches', () => {
-    renderAt('/?q=없는공연')
-    expect(screen.getByText('조건에 맞는 매물이 없어요.')).toBeInTheDocument()
+  it('lists one card per performance with its listing count and lowest normal price', () => {
+    renderAt('/')
+    expect(within(listings()).getAllByRole('link', { name: /뮤지컬|DAY6|IU/ })).toHaveLength(5)
+    // 카드가 말하는 값은 매물 하나의 가격이 아니라 그 공연의 최저가다.
+    expect(within(listings()).getByText('148,000원')).toBeInTheDocument()
+    expect(within(listings()).getAllByText('부터').length).toBeGreaterThan(0)
+    expect(within(listings()).getAllByText(/매물 \d+건/).length).toBe(5)
+    // 정가·할인율은 매물 단위 값이라 공연 카드에는 없다. 공연 상세의 매물 카드가 갖는다.
+    expect(within(listings()).queryByText(/정가 160,000원/)).not.toBeInTheDocument()
+  })
+
+  it('shows the dutch count as a badge instead of a shifting price', () => {
+    renderAt('/')
+    // 더치 현재가는 조회 시각의 함수라(SRCH-FLT-003) 목록에 금액으로 싣지 않는다. 건수만 싣는다.
+    expect(within(listings()).getByText(/자동인하 1건/)).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '마감임박' })).not.toBeInTheDocument()
+    expect(within(listings()).queryByText('자동인하 중')).not.toBeInTheDocument()
+  })
+
+  it('names the section by its unit and keeps every performance in it', () => {
+    renderAt('/')
+    expect(screen.getByRole('heading', { name: '지금 거래 가능한 공연' })).toBeInTheDocument()
+    for (const title of ['뮤지컬 지킬앤하이드', '뮤지컬 웃는 남자', '뮤지컬 데스노트']) {
+      expect(within(listings()).getByText(title)).toBeInTheDocument()
+    }
+  })
+
+  it('keeps the dated lastcall list off the market home', () => {
+    renderAt('/')
+    expect(screen.queryByRole('region', { name: '라스트콜' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '티켓 보기' })).not.toBeInTheDocument()
+  })
+
+  it('keeps ticket search in the global header and removes the market search field', async () => {
+    renderAt('/')
+    expect(within(screen.getByRole('main')).queryByRole('searchbox')).not.toBeInTheDocument()
+    for (const link of screen.getAllByRole('link', { name: '검색' })) {
+      expect(link).toHaveAttribute('href', '/search')
+    }
+    await screen.findByRole('region', { name: '가격이 내려가는 티켓' })
   })
 
   it('filters the grid and the URL when a category chip is picked', async () => {
@@ -86,8 +86,13 @@ describe('MarketPage', () => {
     renderAt('/')
     await user.click(screen.getByRole('button', { name: '콘서트' }))
     expect(cardCount()).toBe(2)
-    expect(screen.getByText('DAY6 2026 WORLD TOUR')).toBeInTheDocument()
-    expect(screen.queryByText('뮤지컬 지킬앤하이드')).not.toBeInTheDocument()
+    expect(screen.getByRole('region', { name: '마감 임박 공연' })).toHaveTextContent('뮤지컬 지킬앤하이드')
+    expect(within(listings()).getByText('DAY6 2026 WORLD TOUR')).toBeInTheDocument()
+    expect(within(listings()).queryByText('뮤지컬 지킬앤하이드')).not.toBeInTheDocument()
+    const dutch = await screen.findByRole('region', { name: '가격이 내려가는 티켓' })
+    expect(within(dutch).getByText('DAY6 2026 WORLD TOUR')).toBeInTheDocument()
+    expect(within(dutch).getByText('IU THE GOLDEN HOUR')).toBeInTheDocument()
+    expect(within(dutch).queryByText('뮤지컬 웃는 남자')).not.toBeInTheDocument()
     expect(screen.getByTestId('url')).toHaveTextContent(
       `/?category=${encodeURIComponent('콘서트')}`,
     )
@@ -100,22 +105,8 @@ describe('MarketPage', () => {
   it('filters by the category search param on load', () => {
     renderAt('/?category=콘서트')
     expect(cardCount()).toBe(2)
-    expect(screen.getByText('IU THE GOLDEN HOUR')).toBeInTheDocument()
-    expect(screen.queryByText('뮤지컬 데스노트')).not.toBeInTheDocument()
-  })
-
-  it('intersects a category with a query', () => {
-    renderAt('/?q=지킬&category=뮤지컬')
-    expect(cardCount()).toBe(1)
-    expect(screen.getByText('뮤지컬 지킬앤하이드')).toBeInTheDocument()
-  })
-
-  it('keeps the query when a category chip is picked', async () => {
-    const user = userEvent.setup()
-    renderAt('/?q=뮤지컬')
-    await user.click(screen.getByRole('button', { name: '뮤지컬' }))
-    expect(screen.getByTestId('url')).toHaveTextContent('q=%EB%AE%A4%EC%A7%80%EC%BB%AC')
-    expect(cardCount()).toBe(3)
+    expect(within(listings()).getByText('IU THE GOLDEN HOUR')).toBeInTheDocument()
+    expect(within(listings()).queryByText('뮤지컬 데스노트')).not.toBeInTheDocument()
   })
 
   it('restores every ticket when 전체 is picked', async () => {
@@ -127,11 +118,11 @@ describe('MarketPage', () => {
     expect(screen.getByTestId('url')).not.toHaveTextContent('category')
   })
 
-  it('links a card to its detail route', () => {
+  it('links a card to the performance, not to one listing', () => {
     renderAt('/')
-    expect(screen.getByRole('link', { name: /뮤지컬 지킬앤하이드/ })).toHaveAttribute(
+    expect(within(listings()).getByRole('link', { name: /뮤지컬 지킬앤하이드/ })).toHaveAttribute(
       'href',
-      '/tickets/jekyll',
+      '/performances/jekyll',
     )
   })
 })

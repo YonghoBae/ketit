@@ -19,15 +19,14 @@ describe('mobile bottom nav', () => {
     renderAt('/')
     const nav = screen.getByRole('navigation', { name: '주요 화면' })
     const expected = [
-      ['홈', '/'],
-      ['검색', '/search'],
-      ['예약구매', '/agents'],
-      ['채팅', '/chat'],
-      ['MY', '/my'],
+      ['홈', '/'], ['자동구매', '/agents'], ['판매', '/sell'],
+      ['채팅', '/chat'], ['마이페이지', '/my'],
     ]
     for (const [label, href] of expected) {
       expect(within(nav).getByRole('link', { name: label })).toHaveAttribute('href', href)
     }
+    expect(within(nav).queryByRole('link', { name: '라스트콜' })).not.toBeInTheDocument()
+    expect(within(nav).queryByRole('link', { name: '챗봇' })).not.toBeInTheDocument()
   })
 })
 
@@ -36,10 +35,11 @@ describe('desktop header', () => {
     renderAt('/')
     const header = screen.getByRole('banner', { name: '데스크톱 헤더' })
     const expected = [
-      ['GETIT', '/'],
+      ['KETIT', '/'],
       ['마켓', '/'],
+      ['라스트콜 달력', '/lastcall?view=calendar'],
       ['검색', '/search'],
-      ['예약구매', '/agents'],
+      ['자동구매', '/agents'],
       ['채팅', '/chat'],
       ['판매', '/sell'],
       ['알림', '/notifications'],
@@ -59,81 +59,114 @@ describe('desktop header', () => {
 })
 
 describe('mobile header', () => {
-  it('exposes the sell pill and the two icon buttons by accessible name', () => {
+  it('places the lastcall calendar at the far right of the quick menu', () => {
     renderAt('/')
     const header = screen.getByRole('banner', { name: '모바일 헤더' })
-    expect(within(header).getByRole('link', { name: '판매' })).toHaveAttribute('href', '/sell')
+    expect(within(header).queryByRole('link', { name: '판매' })).not.toBeInTheDocument()
+
+    const quickMenu = within(header).getByRole('navigation', { name: '모바일 빠른 메뉴' })
+    const links = within(quickMenu).getAllByRole('link')
+    expect(links.map((link) => link.getAttribute('aria-label'))).toEqual([
+      '알림', '라스트콜 달력',
+    ])
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      '/notifications', '/?lastcall=1&view=calendar#lastcall',
+    ])
+    for (const link of links) expect(link).toHaveClass('size-11')
     expect(within(header).getByRole('link', { name: '검색' })).toHaveAttribute('href', '/search')
-    expect(within(header).getByRole('link', { name: '알림' })).toHaveAttribute(
-      'href',
-      '/notifications',
-    )
   })
 })
 
-describe('stub routes', () => {
-  // 2차 이관 표에 없는 화면만 StubPage로 남는다.
-  it.each([['/notifications', '알림']])('renders %s with heading %s', (path, heading) => {
-    renderAt(path)
-    expect(screen.getByRole('heading', { level: 1, name: heading })).toBeInTheDocument()
-    expect(screen.getByText(/다음 단계/)).toBeInTheDocument()
-  })
+describe('AI chatbot floating button', () => {
+  it.each(['/', '/search', '/agents', '/my', '/my/wishlist'])(
+    'shows on the main mobile surface %s',
+    async (path) => {
+      renderAt(path)
+      if (path === '/my') await screen.findByText('제이엠')
+      expect(screen.getByRole('link', { name: 'AI 티켓 챗봇 열기' })).toHaveAttribute('href', '/search/chat')
+    },
+  )
+
+  it.each(['/search/chat', '/chat/thread-1', '/trade/order-1', '/sell', '/checkout/jekyll'])(
+    'stays out of focused task screen %s',
+    async (path) => {
+      renderAt(path)
+      if (path === '/chat/thread-1') await screen.findByRole('alert')
+      if (path === '/sell') await screen.findByLabelText('공연 검색')
+      expect(screen.queryByRole('link', { name: 'AI 티켓 챗봇 열기' })).not.toBeInTheDocument()
+    },
+  )
 })
 
 // 2차 이관 23화면의 라우트 골격. 웨이브가 각 페이지 본문을 채운다.
 describe('2차 이관 라우트', () => {
   it.each([
     ['/checkout/jekyll', '안전결제'],
-    ['/chat', '채팅'],
-    ['/chat/thread-1', '채팅방'],
-    ['/agents/new/chat', '예약구매 조건 대화'],
-    ['/agents/agent-1/chat', '예약구매 조건 대화'],
-    ['/agents/agent-1/match', '예약구매 매칭 완료'],
+    ['/chat', '주문 채팅'],
+    ['/chat/thread-1', '주문 채팅'],
+    ['/agents/new/chat', '자동구매 조건 대화'],
+    ['/agents/agent-1/chat', '자동구매 조건 대화'],
+    ['/agents/agent-1/match', '자동구매 매칭 완료'],
     ['/trade/order-1/dispute', '거래 문제 신고 (분쟁)'],
     ['/sell', '판매 등록'],
     ['/reverse/new', '자동구매 설정'],
-    ['/reverse/rev-1', '역경매 목표가 예약'],
-    ['/reverse/listings/rev-1', '역경매 티켓'],
+    ['/reverse/rev-1', '자동구매'],
+    ['/reverse/listings/rev-1', '자동인하 티켓'],
     ['/my', 'MY'],
     ['/my/profile', '프로필 관리'],
     ['/my/wishlist', '관심 티켓'],
     ['/my/recent', '최근 본 티켓'],
-    ['/my/reviews', '신뢰 등급 & 거래 후기'],
+    ['/my/reviews', '받은 거래 리뷰'],
     ['/my/purchases', '구매 내역'],
-    ['/my/sales', '판매 내역'],
+    ['/my/listings', '판매 관리'],
     ['/my/addresses', '주소록 관리'],
-    ['/my/payments', '결제 수단 & 정산 계좌'],
+    ['/my/payments', '등록 카드'],
     ['/my/notifications', '알림 설정'],
     ['/my/support', '고객센터 & 1:1 문의'],
-  ])('renders %s with heading %s', (path, heading) => {
+  ])('renders %s with heading %s', async (path, heading) => {
     renderAt(path)
+    if (path === '/chat') await screen.findByRole('link', { name: /티켓요정/ })
+    if (path === '/chat/thread-1') await screen.findByRole('alert')
+    if (path === '/sell') await screen.findByLabelText('공연 검색')
+    if (path === '/my/reviews') await screen.findByText('아직 받은 리뷰가 없습니다.')
+    if (path === '/my') await screen.findByText('제이엠')
+    if (path === '/my/profile') await screen.findByLabelText('닉네임')
     expect(screen.getByRole('heading', { level: 1, name: heading })).toBeInTheDocument()
   })
 
   // 원본 각 화면의 `.backbar` / `.header` / `class="nav"` 유무 그대로.
+  // 예외는 `/sell`이다 — 원본에서는 뒤로가 있었지만 하단 탭 3번이 된 뒤로는
+  // 다른 탭 루트(`/chat` `/my`)와 같이 뒤로를 두지 않는다(S15P21B105-152).
   it.each([
     ['/chat', false, true],
     ['/my', false, true],
     ['/my/wishlist', true, true],
     ['/chat/thread-1', true, false],
     ['/checkout/jekyll', true, false],
-    ['/sell', true, false],
+    ['/sell', false, true],
     ['/reverse/new', true, false],
     ['/agents/agent-1/match', true, false],
     ['/my/support', true, false],
-  ])('gives %s back=%s bottomNav=%s', (path, back, nav) => {
+  ])('gives %s back=%s bottomNav=%s', async (path, back, nav) => {
     renderAt(path)
+    if (path === '/chat') await screen.findByRole('link', { name: /티켓요정/ })
+    if (path === '/chat/thread-1') await screen.findByRole('alert')
+    if (path === '/sell') await screen.findByLabelText('공연 검색')
+    if (path === '/my/reviews') await screen.findByText('아직 받은 리뷰가 없습니다.')
+    if (path === '/my') await screen.findByText('제이엠')
+    if (path === '/my/profile') await screen.findByLabelText('닉네임')
     expect(screen.queryByRole('banner', { name: '모바일 헤더' })).not.toBeInTheDocument()
     const bar = within(screen.getByRole('banner', { name: '화면 헤더' }))
     expect(!!bar.queryByRole('button', { name: '뒤로' })).toBe(back)
     expect(!!screen.queryByRole('navigation', { name: '주요 화면' })).toBe(nav)
   })
 
-  it('carries the original right-hand actions', () => {
+  it('carries the original right-hand actions', async () => {
     renderAt('/sell')
-    expect(screen.getByRole('link', { name: '내 판매내역' })).toHaveAttribute('href', '/my/sales')
-    renderAt('/my/sales')
-    expect(screen.getByRole('link', { name: '판매 등록' })).toHaveAttribute('href', '/sell')
+    await screen.findByLabelText('공연 검색')
+    expect(screen.getAllByRole('link', { name: '판매 관리' })[0]).toHaveAttribute('href', '/my/listings')
+    renderAt('/my/listings')
+    expect(screen.getAllByRole('link', { name: '판매 등록' })[0]).toHaveAttribute('href', '/sell')
   })
 })
 
@@ -141,10 +174,14 @@ describe('/search', () => {
   it('renders the dedicated search screen, not the market home', () => {
     renderAt('/search')
     expect(
-      screen.getByRole('heading', { level: 1, name: '검색 · AI 필터' }),
+      screen.getByRole('heading', { level: 1, name: '티켓 검색' }),
     ).toBeInTheDocument()
-    expect(screen.getByRole('group', { name: 'AI 변환 필터' })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: '공연 임박 매물' })).not.toBeInTheDocument()
+    // 장르와 결과는 검색 후에만 그린다. 검색 전에는 탐색 콘텐츠를 보여준다.
+    expect(screen.getByRole('heading', { name: '많이 본 공연' })).toBeInTheDocument()
+    // 섹션 이름이 `공연 임박 매물`에서 바뀌어 기존 단언은 늘 통과했다.
+    expect(
+      screen.queryByRole('heading', { name: '지금 거래 가능한 매물' }),
+    ).not.toBeInTheDocument()
   })
 })
 
@@ -156,20 +193,20 @@ describe('route chrome', () => {
   })
 
   // 원본 search (4016)은 글로벌 헤더가 아니라 백바 + 하단 탭이다.
-  it('gives /search a 검색 · AI 필터 back bar and keeps the bottom nav', () => {
+  it('gives /search a 티켓 검색 back bar and keeps the bottom nav', () => {
     renderAt('/search')
     expect(screen.queryByRole('banner', { name: '모바일 헤더' })).not.toBeInTheDocument()
     const backBar = screen.getByRole('banner', { name: '화면 헤더' })
-    expect(within(backBar).getByText('검색 · AI 필터')).toBeInTheDocument()
+    expect(within(backBar).getByText('티켓 검색')).toBeInTheDocument()
     expect(within(backBar).getByRole('button', { name: '뒤로' })).toBeInTheDocument()
     expect(screen.getByRole('navigation', { name: '주요 화면' })).toBeInTheDocument()
   })
 
-  it('gives /agents a 예약 구매 title bar with a bell, no back button, and the bottom nav', () => {
+  it('gives /agents a 자동구매 title bar with a bell, no back button, and the bottom nav', () => {
     renderAt('/agents')
     expect(screen.queryByRole('banner', { name: '모바일 헤더' })).not.toBeInTheDocument()
     const titleBar = screen.getByRole('banner', { name: '화면 헤더' })
-    expect(within(titleBar).getByText('예약 구매')).toBeInTheDocument()
+    expect(within(titleBar).getByText('자동구매')).toBeInTheDocument()
     expect(within(titleBar).queryByRole('button', { name: '뒤로' })).not.toBeInTheDocument()
     expect(within(titleBar).getByRole('link', { name: '알림' })).toHaveAttribute(
       'href',
@@ -180,7 +217,7 @@ describe('route chrome', () => {
 
   it.each([
     ['/tickets/jekyll', '티켓 상세'],
-    ['/agents/new', '예약구매 조건 설정'],
+    ['/agents/new', '자동구매 조건 설정'],
   ])('shows a back bar and no bottom nav on %s', (path, title) => {
     renderAt(path)
     expect(screen.queryByRole('banner', { name: '모바일 헤더' })).not.toBeInTheDocument()
@@ -217,18 +254,22 @@ describe('bottom nav active tab', () => {
   // 원본 updateNavActive는 trade를 계정 화면 묶음(MY)으로 본다.
   it('lights MY on /trade/:orderId', () => {
     renderAt('/trade/order-1')
-    expectActiveTab('MY')
+    expectActiveTab('마이페이지')
   })
 
   it.each([
     ['/', '홈'],
-    ['/search', '검색'],
-    ['/agents', '예약구매'],
+    ['/lastcall', '홈'],
+    ['/agents', '자동구매'],
+    ['/sell', '판매'],
     ['/chat', '채팅'],
-    ['/my', 'MY'],
-    ['/my/wishlist', 'MY'],
-  ])('lights %s for %s', (path, label) => {
+    ['/my', '마이페이지'],
+    ['/my/wishlist', '마이페이지'],
+  ])('lights %s for %s', async (path, label) => {
     renderAt(path)
+    if (path === '/chat') await screen.findByRole('link', { name: /티켓요정/ })
+    if (path === '/sell') await screen.findByLabelText('공연 검색')
+    if (path === '/my') await screen.findByText('제이엠')
     expectActiveTab(label)
   })
 })

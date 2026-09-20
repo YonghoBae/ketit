@@ -5,12 +5,10 @@ import { describe, expect, it } from 'vitest'
 import App from '../../App'
 import { StoreProvider } from '../../data/store'
 import {
+  addresses,
   initialAgents,
   initialOrders,
-  paymentMethods,
   recentlyViewed,
-  reviewCount,
-  sellerListings,
   settlementAccount,
   wishlist,
 } from '../../data/mockData'
@@ -26,52 +24,57 @@ function renderAt(path: string) {
 }
 
 describe('MY 홈', () => {
-  it('shows the profile, real summary counts and the entry points to the ten sub screens', () => {
+  it('shows the profile contract and account entry points', async () => {
     renderAt('/my')
-    expect(screen.getByText('제이엠')).toBeInTheDocument()
-    expect(screen.getByText('신뢰점수 ★ 4.8')).toBeInTheDocument()
-    expect(screen.getByText('정상 (ACTIVE)')).toBeInTheDocument()
-
-    // 구매 2 = 주문 1 + ACTIVE 예약구매 1, 판매 3 = sellerListings
-    const active = initialAgents.filter((a) => a.status === 'ACTIVE').length
-    expect(screen.getByText(`전체 ${initialOrders.length + active}건 ›`)).toBeInTheDocument()
-    expect(screen.getByText(`전체 ${sellerListings.length}건 ›`)).toBeInTheDocument()
-
-    for (const to of [
-      '/my/profile',
-      '/my/wishlist',
-      '/my/recent',
-      '/my/reviews',
-      '/my/purchases',
-      '/my/sales',
-      '/my/addresses',
-      '/my/payments',
-      '/my/notifications',
-      '/my/support',
-    ]) {
+    expect(await screen.findByText('제이엠')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: '내 프로필 요약' })).toBeInTheDocument()
+    expect(screen.queryByText('관람객1')).not.toBeInTheDocument() // 받은 리뷰 목록은 /my/reviews 몫이다
+    expect(screen.queryByRole('meter', { name: 'Encore Vibe' })).not.toBeInTheDocument()
+    expect(screen.getByText('보유 포인트')).toHaveTextContent('70,000P')
+    expect(screen.getByRole('link', { name: '프로필 관리' })).toHaveAttribute('href', '/my/profile')
+    for (const to of ['/my/profile', '/my/wishlist', '/my/recent', '/my/reviews', '/my/purchases', '/my/listings', '/my/addresses', '/my/payments', '/my/notifications', '/my/support', '/my/accounts', '/my/points', '/notifications']) {
       expect(document.querySelector(`a[href="${to}"]`)).not.toBeNull()
     }
   })
 
-  it('uses the real 후기 count (12), not the 14 the original screen hardcoded', () => {
+  it('does not invent review or order summary counts', async () => {
     renderAt('/my')
-    expect(screen.getByText(`${reviewCount}개 보기 ›`)).toBeInTheDocument()
-    expect(screen.queryByText(/14개/)).not.toBeInTheDocument()
+    await screen.findByText('제이엠')
+    expect(screen.queryByText(/12개 보기|14개|전체 \d+건/)).not.toBeInTheDocument()
+    expect(screen.queryByText('preview@example.com')).not.toBeInTheDocument()
+    expect(screen.queryByText(/휴대전화:/)).not.toBeInTheDocument()
+    expect(document.body.innerHTML).not.toContain('preview@example.com')
+    expect(document.querySelector('a[href="/my/points"]')).not.toBeNull()
   })
 
-  it('shows 정산 완료 0 because no listing is SOLD', () => {
+  it('shows three transaction shortcuts once and groups the remaining menu', async () => {
     renderAt('/my')
-    const cell = screen.getByText('정산 완료').parentElement as HTMLElement
-    expect(within(cell).getByText('0')).toBeInTheDocument()
+    await screen.findByText('제이엠')
+
+    expect(screen.getByRole('heading', { name: '거래 현황' })).toBeInTheDocument()
+    for (const [name, href] of [
+      ['구매 내역', '/my/purchases'],
+      ['판매 관리', '/my/listings'],
+      ['찜한 티켓', '/my/wishlist'],
+    ]) {
+      const links = screen.getAllByRole('link', { name })
+      expect(links).toHaveLength(1)
+      expect(links[0]).toHaveAttribute('href', href)
+    }
+    for (const heading of ['구매 관리', '판매 관리', '결제 · 정산', '프로필 · 계정', '리뷰 · 고객지원']) {
+      expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument()
+    }
+    expect(screen.queryByRole('link', { name: '주문 채팅' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '알림함' })).not.toBeInTheDocument()
   })
+
 })
-
 describe('관심 티켓 · 최근 본 티켓', () => {
   it('lists every wishlist row with the price its source provides', () => {
     renderAt('/my/wishlist')
     expect(screen.getByRole('heading', { level: 1, name: '관심 티켓' })).toBeInTheDocument()
     expect(screen.getAllByRole('article')).toHaveLength(wishlist.length)
-    // 역경매 줄은 역경매 현재가, 일반 줄은 티켓가
+    // 자동인하 줄은 자동인하 현재가, 일반 줄은 티켓가
     expect(screen.getByText('178,000원')).toBeInTheDocument()
     expect(screen.getByText('↓ 다음 174,000원')).toBeInTheDocument()
     expect(screen.getByText('121,000원')).toBeInTheDocument()
@@ -88,12 +91,21 @@ describe('관심 티켓 · 최근 본 티켓', () => {
   it('removes and re-adds a ticket from 최근 본 티켓 (하트는 관심목록 소속에서 파생)', async () => {
     const user = userEvent.setup()
     renderAt('/my/recent')
+    // `iu`는 찜 목록에 없다 — 최근 본 목록이 찜/미찜 두 상태를 모두 보인다.
     const heart = () => screen.getByRole('button', { name: /^IU THE GOLDEN HOUR 찜/ })
-    expect(heart()).toHaveAttribute('aria-pressed', 'true')
-    await user.click(heart())
     expect(heart()).toHaveAttribute('aria-pressed', 'false')
     await user.click(heart())
     expect(heart()).toHaveAttribute('aria-pressed', 'true')
+    await user.click(heart())
+    expect(heart()).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('shows both heart states on 최근 본 티켓', () => {
+    renderAt('/my/recent')
+    const hearts = screen.getAllByRole('button', { name: /찜/ })
+    const on = hearts.filter((h) => h.getAttribute('aria-pressed') === 'true')
+    expect(on.length).toBeGreaterThan(0)
+    expect(on.length).toBeLessThan(hearts.length)
   })
 
   it('empties 최근 본 티켓 when 전체 삭제 is pressed', async () => {
@@ -102,7 +114,8 @@ describe('관심 티켓 · 최근 본 티켓', () => {
     expect(screen.getAllByRole('article')).toHaveLength(recentlyViewed.length)
     await user.click(screen.getByRole('button', { name: '전체 삭제' }))
     expect(screen.queryAllByRole('article')).toHaveLength(0)
-    expect(screen.getByText('최근 본 티켓이 없어요.')).toBeInTheDocument()
+    expect(screen.getByText('최근 본 티켓이 없어요')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '매물 둘러보기' })).toHaveAttribute('href', '/')
   })
 })
 
@@ -111,39 +124,44 @@ describe('구매·판매 내역', () => {
     renderAt('/my/purchases')
     const active = initialAgents.filter((a) => a.status === 'ACTIVE')
     expect(screen.getAllByRole('article')).toHaveLength(initialOrders.length + active.length)
-    // 상태는 고정 어휘 그대로
-    expect(screen.getByText('PAID')).toBeInTheDocument()
-    expect(screen.getByText('ACTIVE')).toBeInTheDocument()
+    // 원시 enum은 화면 글자로 새어나가지 않는다 — 매핑된 한국어 문구만 그린다.
+    expect(screen.getByText('양도 대기')).toBeInTheDocument()
+    expect(screen.getByText('매칭 대기')).toBeInTheDocument()
+    expect(screen.queryByText('PAID')).not.toBeInTheDocument()
+    expect(screen.queryByText('ACTIVE')).not.toBeInTheDocument()
     expect(screen.queryByText('거래완료')).not.toBeInTheDocument()
+  })
+
+  it('never shows the same performance on two purchase rows', () => {
+    renderAt('/my/purchases')
+    const posters = screen
+      .getAllByRole('article')
+      .map((el) => el.querySelector('img')?.getAttribute('src'))
+    expect(new Set(posters).size).toBe(posters.length)
   })
 
   it('filters the purchase list by tab', async () => {
     const user = userEvent.setup()
     renderAt('/my/purchases')
-    await user.click(screen.getByRole('button', { name: /종료/ }))
-    expect(screen.getByText('이 조건의 구매 내역이 없어요.')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /지난 관람/ }))
+    expect(screen.getByText('이 조건의 구매 내역이 없어요')).toBeInTheDocument()
   })
 
-  it('derives 판매 내역 from sellerListings and shows 완료 0', () => {
+  it('sends the old 판매 내역 path to the merged screen', async () => {
+    // `/my/sales`와 `/my/listings`가 같은 목록을 따로 보여주던 것을 하나로 합쳤다.
+    // 옛 경로는 링크·북마크가 남아 있어 리다이렉트로 받는다.
     renderAt('/my/sales')
-    expect(screen.getAllByRole('article')).toHaveLength(sellerListings.length)
-    const sold = screen.getByRole('button', { name: /완료/ })
-    expect(within(sold).getByText('0')).toBeInTheDocument()
-  })
-
-  it('shows what a normal listing was listed for, and its seat detail', () => {
-    renderAt('/my/sales')
-    expect(screen.getByText('149,000원')).toBeInTheDocument()
-    expect(screen.getByText('R석 1층 12열 21번, 22번 · 연석 보증')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: '판매 내역' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '숨긴 매물' })).toBeInTheDocument()
   })
 })
 
 describe('내 정보 & 설정', () => {
-  it('shows the profile form with a masked verification number', () => {
+  it('shows editable nickname and read-only contact information', async () => {
     renderAt('/my/profile')
-    expect(screen.getByLabelText('닉네임')).toHaveValue('제이엠')
-    expect(screen.getByLabelText('이메일 계정')).toHaveAttribute('readonly')
-    expect(screen.getByText(/010-••••-4821/)).toBeInTheDocument()
+    expect(await screen.findByLabelText('닉네임')).toHaveValue('제이엠')
+    expect(screen.getByLabelText('이메일')).toHaveAttribute('readonly')
+    expect(screen.getByLabelText('휴대전화')).toHaveValue('등록되지 않음')
   })
 
   it('lists both addresses with the default badge', () => {
@@ -153,40 +171,147 @@ describe('내 정보 & 설정', () => {
     expect(screen.getByText('기본')).toBeInTheDocument()
   })
 
+  it('actually edits an address from the 주소록 관리 screen', async () => {
+    const user = userEvent.setup()
+    renderAt('/my/addresses')
+    await user.click(screen.getByRole('button', { name: '회사 (실물 티켓 수령) 수정' }))
+    const label = screen.getByDisplayValue('회사 (실물 티켓 수령)')
+    await user.clear(label)
+    await user.type(label, '사무실')
+    await user.click(screen.getByRole('button', { name: '저장' }))
+    expect(screen.getByText('사무실')).toBeInTheDocument()
+    expect(screen.queryByText('회사 (실물 티켓 수령)')).not.toBeInTheDocument()
+  })
+
+  it('refuses to save an address with an empty field', async () => {
+    const user = userEvent.setup()
+    renderAt('/my/addresses')
+    await user.click(screen.getByRole('button', { name: '+ 배송지 추가' }))
+    await user.click(screen.getByRole('button', { name: '저장' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('모두 입력해주세요')
+    expect(screen.getAllByRole('button', { name: /수정$/ })).toHaveLength(addresses.length)
+  })
+
+  it('keeps exactly one 기본 배송지 after adding a new default', async () => {
+    const user = userEvent.setup()
+    renderAt('/my/addresses')
+    await user.click(screen.getByRole('button', { name: '+ 배송지 추가' }))
+    await user.type(screen.getByPlaceholderText('예: 우리집'), '본가')
+    await user.type(screen.getByPlaceholderText(/서울특별시/), '부산광역시 해운대구 1')
+    await user.type(screen.getByPlaceholderText(/제이엠/), '제이엠 · 010-1111-2222')
+    await user.click(screen.getByRole('checkbox'))
+    await user.click(screen.getByRole('button', { name: '저장' }))
+    expect(screen.getByText('본가')).toBeInTheDocument()
+    expect(screen.getAllByText('기본')).toHaveLength(1)
+  })
+
+  it('registers a card and keeps only the masked response fields', async () => {
+    const user = userEvent.setup()
+    renderAt('/my/payments')
+    const before = screen.getAllByRole('listitem').length
+    await user.click(screen.getByRole('button', { name: '카드 등록' }))
+    await user.type(screen.getByLabelText('카드 별칭'), '자동구매 카드')
+    await user.type(screen.getByLabelText('카드번호'), '1234567890124921')
+    await user.type(screen.getByLabelText('유효기간 연도'), '29')
+    await user.type(screen.getByLabelText('유효기간 월'), '08')
+    await user.type(screen.getByLabelText('카드 비밀번호 앞 2자리'), '12')
+    await user.type(screen.getByLabelText('생년월일 또는 사업자등록번호'), '960101')
+    await user.click(screen.getByRole('button', { name: '새 카드 등록' }))
+    expect(screen.getAllByRole('listitem')).toHaveLength(before + 1)
+    expect(screen.getByText(/•••• 4921/)).toBeInTheDocument()
+    // 카드사는 입력칸이 없다. 제공자가 준 값으로만 표시된다.
+    expect(screen.queryByLabelText('카드사 코드')).not.toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent('1234567890124921')
+    expect(localStorage.getItem('paymentMethods')).toBeNull()
+  })
+
+  it('refuses incomplete raw card information before an API request', async () => {
+    const user = userEvent.setup()
+    renderAt('/my/payments')
+    const before = screen.getAllByRole('listitem').length
+    await user.click(screen.getByRole('button', { name: '카드 등록' }))
+    await user.click(screen.getByRole('button', { name: '새 카드 등록' }))
+    expect(screen.getAllByRole('alert').length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('listitem')).toHaveLength(before)
+  })
+
+  it('edits an alias with the current version and blocks actions for deferred cards', async () => {
+    const user = userEvent.setup()
+    renderAt('/my/payments')
+    const first = screen.getByText('신한 자동결제').closest('li') as HTMLElement
+    await user.click(within(first).getByRole('button', { name: '별칭 수정' }))
+    const input = within(first).getByLabelText('카드 별칭')
+    await user.clear(input)
+    await user.type(input, '공연 전용')
+    await user.click(within(first).getByRole('button', { name: '별칭 저장' }))
+    expect(screen.getByText('공연 전용')).toBeInTheDocument()
+
+    const deferred = screen.getByText('국민 예비').closest('li') as HTMLElement
+    expect(within(deferred).getByText('해지 보류')).toBeInTheDocument()
+    expect(within(deferred).queryByRole('button', { name: '카드 교체' })).not.toBeInTheDocument()
+    expect(within(deferred).getByText(/새 자동구매에는 선택할 수 없습니다/)).toBeInTheDocument()
+  })
+
+  it('revokes a card after confirmation and reports the refreshed agent result', async () => {
+    const user = userEvent.setup()
+    renderAt('/my/payments')
+    const first = screen.getByText('신한 자동결제').closest('li') as HTMLElement
+    await user.click(within(first).getByRole('button', { name: '카드 해지' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '카드 해지' }))
+    expect(within(first).getByText('해지 완료')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('연결 자동구매 종료 0건을 다시 조회했습니다')
+  })
+
+  it('says why 로그아웃 cannot happen instead of doing nothing', async () => {
+    const user = userEvent.setup()
+    renderAt('/my')
+    await screen.findByText('제이엠')
+    await user.click(within(screen.getByRole('main')).getByRole('button', { name: '로그아웃' }))
+    expect(screen.getByRole('status')).toHaveTextContent('로그인 세션')
+  })
+
   it('never exposes more than a masked card tail', () => {
     renderAt('/my/payments')
-    for (const method of paymentMethods) {
-      expect(screen.getByText(method.maskedNumber)).toBeInTheDocument()
-    }
-    expect(screen.getByText(settlementAccount.maskedNumber, { exact: false })).toBeInTheDocument()
+    expect(screen.getByText(/•••• 8098/)).toBeInTheDocument()
+    expect(screen.getByText(/•••• 1177/)).toBeInTheDocument()
     // 7자리 이상 연속 숫자(카드 원문)나 CVC 라벨이 화면 어디에도 없어야 한다.
     const text = document.body.textContent ?? ''
     expect(text).not.toMatch(/\d{7,}/)
     expect(text).not.toMatch(/CVC|CVV/i)
   })
 
-  it('toggles a notification setting locally', async () => {
-    const user = userEvent.setup()
+  it('manages the settlement account on its own route, not under the card list', () => {
+    renderAt('/my/accounts')
+    expect(screen.getByRole('heading', { name: '판매 대금 정산 계좌' })).toBeInTheDocument()
+    expect(screen.getByText(settlementAccount.maskedNumber, { exact: false })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '정산 계좌 교체' })).toBeInTheDocument()
+  })
+
+  it('keeps the settlement account out of the card list', () => {
+    renderAt('/my/payments')
+    expect(screen.queryByRole('heading', { name: '판매 대금 정산 계좌' })).not.toBeInTheDocument()
+    expect(screen.queryByText(settlementAccount.maskedNumber, { exact: false })).not.toBeInTheDocument()
+  })
+
+  it('shows the push and SMS notification sections', () => {
     renderAt('/my/notifications')
-    const toggle = screen.getByRole('checkbox', { name: /예약구매 매칭 \/ 결제 알림/ })
-    expect(toggle).toBeChecked()
-    await user.click(toggle)
-    expect(toggle).not.toBeChecked()
+    expect(screen.getByRole('heading', { name: '푸시 알림' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'SMS 알림' })).toBeInTheDocument()
   })
 
   it('shows the support CTA and opens an FAQ answer', async () => {
     const user = userEvent.setup()
     renderAt('/my/support')
     expect(screen.getByRole('link', { name: '1:1 고객센터 상담 시작' })).toBeInTheDocument()
-    await user.click(screen.getByText(/역경매 최저가 도달 후 유지/))
+    await user.click(screen.getByText(/자동인하 최저가 도달 후 유지/))
     expect(screen.getByText(/최저가에 도달하면/)).toBeVisible()
   })
 
-  it('shows the trust level and both reviews', () => {
+  it('shows own public reviews without invented levels or purchase history', async () => {
     renderAt('/my/reviews')
-    expect(screen.getByText('GETIT Lv.42')).toBeInTheDocument()
-    expect(screen.getByText(`받은 거래 후기 (${reviewCount}건)`)).toBeInTheDocument()
-    expect(screen.getByText('민수 님')).toBeInTheDocument()
-    expect(screen.getByText('카메라조아 님')).toBeInTheDocument()
+    expect(await screen.findByText('아직 받은 리뷰가 없습니다.')).toBeInTheDocument()
+    expect(screen.queryByText('KETIT Lv.42')).not.toBeInTheDocument()
+    expect(screen.queryByText(/관람 공연:/)).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '확정 주문 · 거래 리뷰' })).toBeInTheDocument()
   })
 })

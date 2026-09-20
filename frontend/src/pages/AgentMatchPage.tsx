@@ -15,7 +15,7 @@ import { useStore } from '../data/store'
 /**
  * 원본 agent-match (4554). `AUTO_PAY`는 결제가 이미 승인된 화면이고
  * `NOTIFY_ONLY`는 결제 링크를 제시하는 화면이다 — 분기 근거는 `agent.payMode`다.
- * 알림전용 예약구매에서 결제를 완료로 표시하지 않는다.
+ * 알림전용 자동구매에서 결제를 완료로 표시하지 않는다.
  */
 export default function AgentMatchPage() {
   const { agentId } = useParams()
@@ -45,7 +45,7 @@ export default function AgentMatchPage() {
     [
       '판매자 신뢰',
       seller
-        ? `${seller.verified ? '휴대전화 인증 · ' : ''}★ ${seller.trustScore}점 (${seller.tradeCount}건 거래)`
+        ? `${seller.verified ? '휴대전화 인증 · ' : ''}★ ${seller.reviewScore}점 (${seller.tradeCount}건 거래)`
         : '판매자 정보 없음',
     ],
     ['양도 방식', match.deliveryLabel],
@@ -53,8 +53,8 @@ export default function AgentMatchPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <h1 className="sr-only text-2xl font-bold text-ink md:not-sr-only">
-        예약구매 매칭 완료
+      <h1 className="sr-only">
+        자동구매 매칭 완료
       </h1>
 
       {/* 원본 `.match-alert` */}
@@ -70,7 +70,7 @@ export default function AgentMatchPage() {
           <p className="mt-1 text-xs leading-relaxed text-ink">
             {autoPay
               ? agentMatchCopy.body
-              : '공연·회차·지정석 연석·가격·판매자 신뢰 조건을 모두 만족해요. 알림전용 예약구매라 결제는 아직 승인되지 않았어요.'}
+              : '공연·회차·지정석 연석·가격·판매자 신뢰 조건을 모두 만족해요. 알림전용 자동구매라 결제는 아직 승인되지 않았어요.'}
           </p>
         </div>
       </section>
@@ -103,7 +103,7 @@ export default function AgentMatchPage() {
             {checks.map(([label, value]) => (
               <div key={label} className="flex items-baseline justify-between gap-4">
                 <dt className="flex items-center gap-1.5 text-sm text-ink-secondary">
-                  <CheckCircleIcon className="size-4 shrink-0 text-green-deep" />
+                  <CheckCircleIcon className="size-4 shrink-0 text-brand-green" />
                   {label}
                 </dt>
                 <dd className="text-right text-sm font-semibold text-ink">{value}</dd>
@@ -133,7 +133,7 @@ export default function AgentMatchPage() {
             paidOrder && (
               <Link
                 to={`/trade/${paidOrder.id}`}
-                className="flex min-h-[52px] items-center justify-center rounded-md bg-green-deep text-base font-bold text-surface transition-colors hover:bg-green"
+                className="flex min-h-[52px] items-center justify-center rounded-md bg-ink text-base font-bold text-surface transition-opacity hover:opacity-90"
               >
                 {agentMatchCopy.autoPayCta}
               </Link>
@@ -141,7 +141,7 @@ export default function AgentMatchPage() {
           ) : (
             <Link
               to={`/checkout/${ticket.id}`}
-              className="flex min-h-[52px] items-center justify-center rounded-md bg-green-deep text-base font-bold text-surface transition-colors hover:bg-green"
+              className="flex min-h-[52px] items-center justify-center rounded-md bg-ink text-base font-bold text-surface transition-opacity hover:opacity-90"
             >
               {agentMatchCopy.notifyOnlyCta}
             </Link>

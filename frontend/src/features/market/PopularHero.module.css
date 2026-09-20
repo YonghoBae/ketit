@@ -1,0 +1,22 @@
+.carousel {
+  --slide-size: clamp(8.75rem, calc((100dvh - 29rem) * 2 / 3), 15rem);
+}
+
+.slide {
+  min-width: 0;
+  flex: 0 0 var(--slide-size);
+  padding-inline: 0.5rem;
+  scroll-snap-align: center;
+}
+
+@media (min-width: 640px) {
+  .carousel {
+    --slide-size: clamp(9rem, min(36%, calc((100dvh - 26rem) * 2 / 3)), 18rem);
+  }
+}
+
+@media (min-width: 1024px) {
+  .carousel {
+    --slide-size: clamp(10rem, min(23%, calc((100dvh - 24rem) * 2 / 3)), 18rem);
+  }
+}

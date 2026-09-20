@@ -11,11 +11,12 @@ export default function AgentCreatePage() {
   const navigate = useNavigate()
 
   return (
-    <div className="mx-auto flex max-w-[640px] flex-col gap-5">
+    <div className="flex flex-col gap-5">
       <AgentForm
         onSubmit={(draft) => {
           addAgent(draft)
-          navigate('/agents')
+          // 등록을 마친 폼은 히스토리에서 뺀다. 뒤로 눌러 되돌아가면 같은 것을 또 만든다.
+          navigate('/agents', { replace: true })
         }}
       />
     </div>

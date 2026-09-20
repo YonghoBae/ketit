@@ -1,7 +1,7 @@
 # 주문 API 명세
 
 > 파생 원본: `docs/superpowers/specs/2026-08-25-getit-design.md` §3·§11·§13.5·§14
-> 요구사항: `docs/requirements/escrow-order-requirements.md` (27개 `ESCROW-*` ID)
+> 요구사항: `docs/requirements/escrow-order-requirements.md` (32개 `ESCROW-*` ID)
 > 형식·공통 규약 정본: `docs/api/trade-api.md` §1 (인증, 커서 페이지네이션, `version`, `Idempotency-Key`, 오류 응답, 상태 노출 매핑)
 > ERD: `docs/erd/getit-erd.md` §3.10 `` `order` ``, §3.16 `dispute`, §3.17 `dispute_evidence`
 > 작성일: 2026-08-27
@@ -441,7 +441,6 @@ HTTP로 촉발할 수 있는 경로가 없다. 관리자용 강제 실행 엔드
 | 정산 외부 이체의 실행 시점 | 정산·환불 복구 서비스 | 공연 시작 +24시간이 지나지 않은 `settlement REQUESTED` 행은 집어 가지 않는다. 그 시각 이후 첫 동작에서 이체하고, 확정이 그 시각 이후면 지연 없이 이체한다. **주문 상태는 이 이체로 바뀌지 않는다** | ESCROW-STATE-009 |
 | `REFUND_PENDING → CANCELLED` (판매자 취소분) | 환불 이체 실행·복구 | 외부 환불 이체가 `SUCCEEDED`로 확정된 트랜잭션. 이체 전에는 종결로 표시하지 않는다 | ESCROW-FLOW-002 |
 | `REFUND_PENDING → REFUNDED` (환불 승인분) | 환불 이체 실행·복구 | 위와 같다. 환불 이체에는 공연 시작 +24시간 지연을 적용하지 않는다 | ESCROW-FLOW-002, ESCROW-STATE-009 |
-| 보류된 `settlement`·`refund`의 계좌 바인딩과 이체 | 보류 이체 해소 트리거 | 수취인이 `POST /api/linked-accounts` + `/verify`를 마친 커밋 이후 | ESCROW-FLOW-002 |
 
 세 내부 트리거의 절차·마커·재시도 규칙은 자동구매 API §6.2가 정본이며(자동 구매확정, 정산 이체 실행·복구, 환불 이체 실행·복구) 여기서 다시 쓰지 않는다. 이 문서가 더하는 것은 정산 이체를 집어 가는 시점 조건 하나다.
 

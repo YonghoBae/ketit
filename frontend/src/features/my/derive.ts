@@ -2,7 +2,7 @@ import type { ReverseListing, Ticket, TicketRef } from '../../data/mockData'
 
 /**
  * 관심 티켓·최근 본 티켓의 한 줄을 그리는 데 필요한 값.
- * 가격은 `TicketRef`가 아니라 역경매(있으면) 또는 티켓에서 온다 —
+ * 가격은 `TicketRef`가 아니라 자동인하(있으면) 또는 티켓에서 온다 —
  * 진실 원본을 둘로 만들지 않기 위한 것이다(Phase 0b 계약).
  */
 export type RefCard = {

@@ -1,0 +1,103 @@
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError, tradeApi, type PaymentMethod } from '../../api'
+import PaymentMethodsPage from './PaymentMethodsPage'
+
+vi.mock('../../config/runtime', () => ({ USE_MOCK_API: false }))
+vi.mock('../../auth/AuthProvider', () => ({ useAuth: () => ({ token: 'access-token' }) }))
+
+const method: PaymentMethod = { id: 7, issuerCode: '41', cardType: '신용', maskedNumber: '100576******8098', alias: '신한 자동결제', status: 'ACTIVE', version: 3, revocation: 'NONE' }
+
+async function renderLoaded() {
+  vi.spyOn(tradeApi, 'paymentMethods').mockResolvedValue({ items: [method], nextCursor: null, hasNext: false })
+  render(<PaymentMethodsPage />)
+  return screen.findByText('신한 자동결제')
+}
+
+async function fillReplacement(user: ReturnType<typeof userEvent.setup>) {
+  await user.type(screen.getByLabelText('카드번호'), '1234567890129911')
+  await user.type(screen.getByLabelText('유효기간 연도'), '29')
+  await user.type(screen.getByLabelText('유효기간 월'), '03')
+  await user.type(screen.getByLabelText('카드 비밀번호 앞 2자리'), '34')
+  await user.type(screen.getByLabelText('생년월일 또는 사업자등록번호'), '960101')
+}
+
+beforeEach(() => {
+  vi.spyOn(tradeApi, 'automaticPurchases').mockResolvedValue({ items: [], nextCursor: null, hasNext: false })
+  vi.spyOn(tradeApi, 'linkedAccounts').mockResolvedValue({ verified: null, pending: null })
+})
+afterEach(() => vi.restoreAllMocks())
+
+describe('PaymentMethodsPage API contract', () => {
+  it('updates an alias with the version read from the list', async () => {
+    const user = userEvent.setup()
+    const update = vi.spyOn(tradeApi, 'updatePaymentMethod').mockResolvedValue({ ...method, alias: '공연 전용', version: 4 })
+    const title = await renderLoaded()
+    const card = title.closest('li') as HTMLElement
+    await user.click(within(card).getByRole('button', { name: '별칭 수정' }))
+    await user.clear(within(card).getByLabelText('카드 별칭'))
+    await user.type(within(card).getByLabelText('카드 별칭'), '공연 전용')
+    await user.click(within(card).getByRole('button', { name: '별칭 저장' }))
+
+    expect(update).toHaveBeenCalledWith('access-token', 7, { version: 3, alias: '공연 전용' })
+    expect(screen.getByText('공연 전용')).toBeInTheDocument()
+  })
+
+  it('reuses the same idempotency key when an unchanged replacement is retried', async () => {
+    const user = userEvent.setup()
+    const update = vi.spyOn(tradeApi, 'updatePaymentMethod')
+      .mockRejectedValueOnce(new ApiError(503, 'PROVIDER_UNAVAILABLE', 'unavailable'))
+      .mockResolvedValueOnce({ ...method, maskedNumber: '123456******9911', version: 4 })
+    const title = await renderLoaded()
+    await user.click(within(title.closest('li') as HTMLElement).getByRole('button', { name: '카드 교체' }))
+    await fillReplacement(user)
+    await user.click(screen.getByRole('button', { name: '카드 교체' }))
+    await user.click(screen.getByRole('button', { name: '카드 교체' }))
+
+    expect(update).toHaveBeenCalledTimes(2)
+    expect(update.mock.calls[0][2]).toMatchObject({ version: 3, cardNumber: '1234567890129911' })
+    expect(update.mock.calls[0][3]).toBe(update.mock.calls[1][3])
+    expect(document.body).not.toHaveTextContent('1234567890129911')
+  })
+
+  it('shows PAYMENT_IN_PROGRESS without replacing the safe card snapshot', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(tradeApi, 'updatePaymentMethod').mockRejectedValue(new ApiError(409, 'PAYMENT_IN_PROGRESS', 'blocked'))
+    const title = await renderLoaded()
+    await user.click(within(title.closest('li') as HTMLElement).getByRole('button', { name: '카드 교체' }))
+    await fillReplacement(user)
+    await user.click(screen.getByRole('button', { name: '카드 교체' }))
+
+    expect(screen.getByRole('alert')).toHaveTextContent('진행 중인 결제')
+    expect(screen.getByText(/•••• 8098/)).toBeInTheDocument()
+  })
+
+  it('uses version and a stable key for revocation, then refetches automatic purchases', async () => {
+    const user = userEvent.setup()
+    const remove = vi.spyOn(tradeApi, 'removePaymentMethod').mockResolvedValue({ ...method, status: 'ACTIVE', revocation: 'DEFERRED', version: 4, terminatedAgentIds: [11], deferredAgentIds: [12] })
+    const title = await renderLoaded()
+    await user.click(within(title.closest('li') as HTMLElement).getByRole('button', { name: '카드 해지' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '카드 해지' }))
+
+    expect(remove).toHaveBeenCalledWith('access-token', 7, 3, expect.any(String))
+    expect(tradeApi.automaticPurchases).toHaveBeenCalledWith('access-token')
+    expect(screen.getByRole('status')).toHaveTextContent('해지가 보류됐습니다')
+    expect(screen.getByText('해지 보류')).toBeInTheDocument()
+  })
+
+  it('tells a failed registration apart from a completed revocation', async () => {
+    const failed: PaymentMethod = { id: 9, issuerCode: '41', cardType: null, maskedNumber: '557042******3412', alias: '등록 시도', status: 'REVOKED', version: 0, revocation: 'NONE' }
+    const revoked: PaymentMethod = { id: 8, issuerCode: '11', cardType: '체크', maskedNumber: '552003******1177', alias: '해지한 카드', status: 'REVOKED', version: 2, revocation: 'COMPLETED' }
+    vi.spyOn(tradeApi, 'paymentMethods').mockResolvedValue({ items: [failed, revoked], nextCursor: null, hasNext: false })
+    render(<PaymentMethodsPage />)
+
+    const failedCard = (await screen.findByText('등록 시도')).closest('li') as HTMLElement
+    expect(within(failedCard).getByText('등록 실패')).toBeInTheDocument()
+    expect(within(failedCard).queryByText('해지 완료')).not.toBeInTheDocument()
+    expect(within(failedCard).getByText(/카드사가 등록을 거절해/)).toBeInTheDocument()
+
+    const revokedCard = screen.getByText('해지한 카드').closest('li') as HTMLElement
+    expect(within(revokedCard).getByText('해지 완료')).toBeInTheDocument()
+  })
+})

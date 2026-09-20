@@ -1,0 +1,87 @@
+# 배포용. 로컬 개발은 backend/docker-compose.yml(MySQL 하나)을 쓴다.
+#
+#   운영   docker compose --env-file .env     -p deploy    up -d --build
+#   개발   docker compose --env-file .env.dev -p getit-dev up -d --build
+#
+# 한 호스트에 두 환경을 둔다(SSAFY 서버가 1대다). 컨테이너 이름·호스트 포트는 아래 변수로
+# 갈리고, DB와 업로드 볼륨은 compose 프로젝트 이름이 다르면 자동으로 분리된다
+# (deploy_mysql-data vs getit-dev_mysql-data). 그래서 두 환경이 같은 DB를 볼 수 없다.
+#
+# 운영 프로젝트 이름은 'deploy'다 — 최초 손배포를 deploy 디렉터리에서 이름 없이 올려
+# compose가 디렉터리명을 프로젝트로 잡았고, 운영 볼륨이 그 이름에 묶여 있다. -p를 빼거나
+# 다른 이름을 주면 compose가 빈 볼륨을 새로 만들어 운영 데이터가 사라진 것처럼 보인다.
+# 컨테이너 이름 접두어(STACK, 운영 기본값 getit)와는 다른 값이다.
+#
+# 기본값은 운영 값이다 — 변수를 주지 않으면 기존 명령이 그대로 동작한다.
+#   ENV_FILE     백엔드가 읽을 환경 파일 (기본 .env)
+#   STACK        컨테이너 이름 접두어 (기본 getit)
+#   HTTP_PORT    호스트 80  포트 (기본 80)
+#   HTTPS_PORT   호스트 443 포트 (기본 443)
+#   HTTPS_SUFFIX HTTP→HTTPS 리다이렉트에 붙일 포트 접미어 (운영 빈 값, 개발 ":8443")
+#
+# 프론트엔드는 이미지로 굽지 않는다. 빌드된 dist를 ./web에 두고 nginx가 그대로 서빙한다.
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: ${STACK:-getit}-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${DB_NAME}
+      MYSQL_USER: ${DB_USERNAME}
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+    command:
+      # 저장은 UTC. +09:00 변환은 애플리케이션이 한다(trade-api.md §1.2).
+      - --default-time-zone=+00:00
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+    volumes:
+      - mysql-data:/var/lib/mysql
+    # 호스트로 포트를 열지 않는다. 접속은 compose 네트워크 안에서만 한다.
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-p${MYSQL_ROOT_PASSWORD}"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  backend:
+    build:
+      context: ../backend
+    container_name: ${STACK:-getit}-backend
+    restart: unless-stopped
+    # 어느 환경 파일을 읽을지도 갈린다. --env-file로 넘긴 값이 여기 보간된다.
+    env_file: ${ENV_FILE:-.env}
+    environment:
+      DB_HOST: mysql
+      DB_PORT: "3306"
+    volumes:
+      # 분쟁 증빙과 채팅 이미지 원본. 단일 인스턴스 전제(application.yml 주석).
+      - app-data:/app/data
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: ${STACK:-getit}-nginx
+    restart: unless-stopped
+    environment:
+      # 운영은 표준 포트라 빈 값, 개발은 ":8443"이 들어온다.
+      HTTPS_SUFFIX: ${HTTPS_SUFFIX:-}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      # 템플릿으로 넣는다. nginx 이미지가 기동 시 envsubst로 ${HTTPS_SUFFIX}를 치환해
+      # /etc/nginx/conf.d/default.conf를 만든다.
+      - ./nginx.conf:/etc/nginx/templates/default.conf.template:ro
+      - ./web:/usr/share/nginx/html:ro
+      # Let's Encrypt. 인증서는 호스트의 certbot이 갱신하고 nginx는 읽기만 한다.
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+      - /var/www/certbot:/var/www/certbot:ro
+    depends_on:
+      - backend
+
+volumes:
+  mysql-data:
+  app-data:

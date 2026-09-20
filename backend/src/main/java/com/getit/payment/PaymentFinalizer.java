@@ -1,0 +1,321 @@
+package com.getit.payment;
+
+import com.getit.agent.Agent;
+import com.getit.agent.AgentRepository;
+import com.getit.contract.ChatRoomService;
+import com.getit.contract.NotificationService;
+import com.getit.contract.PointService;
+import com.getit.contract.PriceOfferService;
+import com.getit.matching.ListingRow;
+import com.getit.matching.MatchRules;
+import com.getit.matching.MatchingRepository;
+import com.getit.order.Order;
+import com.getit.order.OrderRepository;
+import java.time.Instant;
+import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * 승인 결과를 <b>원자적으로</b> 확정한다. 정본은 SEQ-04·05·06·07과
+ * {@code AP-PAY-003~007}이다.
+ *
+ * <p>성공 확정이 건드리는 상태는 넷이다 — {@code payment SUCCEEDED}, {@code order PAID},
+ * {@code listing SOLD}, {@code agent DONE}. 넷이 한 트랜잭션이어야 하는 이유는, 하나라도
+ * 따로 커밋되면 "돈은 받았는데 주문이 없는" 또는 "팔렸는데 매물이 다시 노출되는" 상태가
+ * 실재하게 되기 때문이다.
+ *
+ * <p>확정 실패는 이 클래스가 처리하지 않는다. 예외를 그대로 올려 호출자가 재시도하게 하고,
+ * 끝내 안 되면 카드 취소 보상으로 넘어간다(SEQ-08) — 그 보상 경로는 {@code refund}를 쓰므로
+ * 자동확정·정산·환불 티켓({@code S15P21B105-49})의 몫이다.
+ */
+@Service
+public class PaymentFinalizer {
+
+    private static final Logger log = LoggerFactory.getLogger(PaymentFinalizer.class);
+
+    private final PaymentRepository paymentRepository;
+    private final OrderRepository orderRepository;
+    private final AgentRepository agentRepository;
+    private final MatchingRepository matchingRepository;
+    private final NotificationService notificationService;
+    private final ChatRoomService chatRoomService;
+    private final PointService pointService;
+    private final PriceOfferService priceOfferService;
+
+    public PaymentFinalizer(
+            PaymentRepository paymentRepository,
+            OrderRepository orderRepository,
+            AgentRepository agentRepository,
+            MatchingRepository matchingRepository,
+            NotificationService notificationService,
+            ChatRoomService chatRoomService,
+            PointService pointService,
+            PriceOfferService priceOfferService) {
+
+        this.paymentRepository = paymentRepository;
+        this.orderRepository = orderRepository;
+        this.agentRepository = agentRepository;
+        this.matchingRepository = matchingRepository;
+        this.notificationService = notificationService;
+        this.chatRoomService = chatRoomService;
+        this.pointService = pointService;
+        this.priceOfferService = priceOfferService;
+    }
+
+    /**
+     * 승인 발행 직전의 마커 커밋. 이 커밋 <b>직후에만</b> 승인을 발행한다({@code AP-PAY-002}).
+     *
+     * <p>이미 값이 있으면 그대로 둔다. 재시도가 새 키를 채번하면 제공자의 멱등 보장이 끊겨
+     * 두 번째 승인이 실제로 일어난다 — 이 메서드가 멱등한 것이 그 사고를 막는 전부다.
+     *
+     * @return 승인에 실을 멱등키
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public String commitIdempotencyMarker(Long paymentId) {
+        Payment payment = paymentRepository.findById(paymentId).orElseThrow();
+        payment.markProviderIdempotencyKey(ProviderOrderIds.nextIdempotencyKey());
+        paymentRepository.flush();
+        return payment.getProviderIdempotencyKey();
+    }
+
+    /**
+     * 성공 확정({@code AP-PAY-003}).
+     *
+     * <p>이미 확정된 결제를 다시 부르면 아무것도 하지 않는다. 대사 스케줄러와 최초 승인 경로가
+     * 같은 결제를 동시에 확정하려 할 수 있어서, 재진입해도 주문이 둘이 되지 않아야 한다.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Long finalizeSuccess(Long paymentId, String providerPaymentKey, Instant now) {
+        return finalizeSuccess(paymentId, providerPaymentKey, now, null);
+    }
+
+    /**
+     * 성공 확정. {@code priceOfferId}가 있으면 같은 트랜잭션에서 그 제안을 {@code PAID}로 옮긴다.
+     *
+     * @return 생성된(또는 이미 있던) 주문 id
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Long finalizeSuccess(Long paymentId, String providerPaymentKey, Instant now, Long priceOfferId) {
+        Payment payment = paymentRepository.findById(paymentId).orElseThrow();
+        if (payment.getStatus() == PaymentStatus.SUCCEEDED) {
+            return orderRepository.findByPaymentId(paymentId).map(Order::getId).orElse(null);
+        }
+        payment.succeed(providerPaymentKey);
+
+        Order order = orderRepository.findByPaymentId(paymentId)
+                .orElseGet(() -> createOrderWithChatRoom(payment));
+
+        // 조건부 전이다. 잠금 밖에서 부르므로 이것이 유일한 방어선이다.
+        matchingRepository.transitionListing(payment.getListingId(), "PAYMENT_PENDING", "SOLD");
+        if (payment.getAgentId() != null) {
+            matchingRepository.finishAgent(payment.getAgentId(), "DONE");
+        }
+        if (priceOfferId != null) {
+            priceOfferService.markPaid(priceOfferId);
+        }
+        // 포인트 차감은 성공 확정 시점이다. 실패·미확정에서는 건드리지 않는다(ESCROW-PT-005).
+        if (payment.getPointsUsed() > 0) {
+            pointService.redeem(payment.getBuyerId(), payment.getPointsUsed(), order.getId());
+        }
+
+        notificationService.notify(
+                payment.getBuyerId(), "PURCHASE_DONE", order.getId(),
+                "결제가 완료되었습니다",
+                "주문이 생성되었습니다. 주문 상세에서 거래방식과 금액을 확인해 주세요.",
+                "/trade/" + order.getId());
+        log.info("승인 확정. payment={}, order={}, listing={}", paymentId, order.getId(), payment.getListingId());
+        return order.getId();
+    }
+
+    /**
+     * 주문과 채팅방을 <b>같은 트랜잭션에서</b> 만든다({@code OFFER-CHAT-001}).
+     *
+     * <p>방은 주문 생성 시점에만 만들어지고 주문마다 반드시 하나 있어야 한다 — 분쟁 증빙이
+     * 그 방을 참조하기 때문이다({@code ESCROW-DISPUTE-004}). 체결이 롤백되면 방도 함께 롤백된다.
+     *
+     * <p>{@code chat_room}에 직접 INSERT 하지 않는다. 그 테이블의 쓰기 소유자는 BE-3이고,
+     * 여기서는 {@link com.getit.contract.ChatRoomService} 접점으로만 연다.
+     */
+    private Order createOrderWithChatRoom(Payment payment) {
+        Order order = orderRepository.save(buildOrder(payment));
+        chatRoomService.openForOrder(order.getId(), order.getListingId(), order.getBuyerId());
+        return order;
+    }
+
+    /**
+     * 명확한 거절({@code AP-PAY-004}).
+     *
+     * <p>매물을 즉시 재공개하고 에이전트를 종결한다. 다른 카드로 차례차례 다시 승인하지
+     * <b>않는다</b> — 재시도는 사용자가 부르는 재생성뿐이다({@code AP-REG-007}).
+     *
+     * @return 다음 후보를 찾아야 할 매물 id. 커밋 이후에 재매칭한다
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Long finalizeFailure(Long paymentId) {
+        Payment payment = paymentRepository.findById(paymentId).orElseThrow();
+        if (payment.getStatus().isTerminal()) {
+            return payment.getListingId();
+        }
+        payment.fail();
+        matchingRepository.transitionListing(payment.getListingId(), "PAYMENT_PENDING", "AVAILABLE");
+        if (payment.getAgentId() != null) {
+            matchingRepository.finishAgent(payment.getAgentId(), "PAYMENT_FAILED");
+        }
+
+        // 상태와 다음 행동만 담는다. 제공자 코드는 노출하지 않는다(AP-NOTIFY-003).
+        notificationService.notify(
+                payment.getBuyerId(), "AUTO_PURCHASE_PAYMENT_FAILED", payment.getAgentId(),
+                "자동구매 결제가 실패했습니다",
+                "결제가 승인되지 않아 자동구매가 종료되었습니다. 같은 조건으로 다시 등록할 수 있습니다.",
+                agentPath(payment.getAgentId()));
+        return payment.getListingId();
+    }
+
+    /**
+     * 승인을 발행하기 전에 멈춘 수동·제안 결제를 풀어 준다({@code ESCROW-BUY-006}).
+     *
+     * <p>{@link #finalizeFailure}와 결과는 같지만 두 가지가 다르다. 종결할 에이전트가 없고,
+     * 알림이 자동구매 문구가 아니다 — 자기가 등록하지도 않은 자동구매가 끝났다는 안내를
+     * 받으면 그게 더 혼란스럽다.
+     *
+     * <p>세 조건을 여기서 다시 확인한다. 스케줄러가 집은 시점과 이 트랜잭션 사이에 정상
+     * 요청이 승인을 발행했을 수 있고, 그 경우 건드리면 <b>청구된 결제를 실패로 적게 된다.</b>
+     *
+     * @return 풀린 매물 id. 조건을 벗어난 결제였으면 {@code null}
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Long releaseStalledHumanPayment(Long paymentId) {
+        Payment payment = paymentRepository.findById(paymentId).orElseThrow();
+        if (payment.getStatus() != PaymentStatus.REQUESTED
+                || payment.getProviderIdempotencyKey() != null
+                || payment.getAgentId() != null) {
+            return null;
+        }
+        payment.fail();
+        matchingRepository.transitionListing(payment.getListingId(), "PAYMENT_PENDING", "AVAILABLE");
+
+        notificationService.notify(
+                payment.getBuyerId(), "PURCHASE_ABANDONED", payment.getListingId(),
+                "결제가 완료되지 않았습니다",
+                "결제가 중단되어 취소했습니다. 청구된 금액은 없으며 같은 매물을 다시 구매할 수 있습니다.",
+                "/tickets/" + payment.getListingId());
+        log.info("멈춘 수동 결제를 정리했다. payment={}, listing={}", paymentId, payment.getListingId());
+        return payment.getListingId();
+    }
+
+    /**
+     * 미확정 기록({@code AP-PAY-005}).
+     *
+     * <p><b>매물과 에이전트를 건드리지 않는 것</b>이 핵심이다. 승인이 실제로 성공했을 수 있으므로
+     * 매물을 다시 팔면 이중 판매가 된다. 확정 전에는 알림도 보내지 않는다.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void markUnknown(Long paymentId, Instant now) {
+        Payment payment = paymentRepository.findById(paymentId).orElseThrow();
+        if (payment.getStatus().isTerminal()) {
+            return;
+        }
+        payment.markUnknown(now);
+    }
+
+    /**
+     * 사람이 기다리는 경로의 미확정 처리(§4.3, {@code ESCROW-BUY-005}).
+     *
+     * <p>자동구매와 다르다. 자동구매는 {@code UNKNOWN}으로 두고 대사 스케줄러가 나중에 집지만,
+     * 수동·제안 결제는 <b>같은 트랜잭션에서 곧바로</b> {@code REVIEW_REQUIRED}까지 옮긴다.
+     * 그래야 그 커밋 이후에 만드는 202 응답이 {@code AWAITING_RESULT}가 아니라 이미 전이된
+     * {@code UNDER_REVIEW}를 실을 수 있다 — 사용자가 화면에서 보는 상태와 DB가 어긋나지 않는다.
+     *
+     * <p>{@code unknown_since}는 기록하되 조회 일정은 잡지 않는다. 매물은 {@code PAYMENT_PENDING}에
+     * 머물러 재판매되지 않는다.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void markUnderReview(Long paymentId, Instant now) {
+        Payment payment = paymentRepository.findById(paymentId).orElseThrow();
+        if (payment.getStatus().isTerminal()) {
+            return;
+        }
+        payment.markUnknown(now);
+        payment.requireReview();
+        notificationService.notify(
+                payment.getBuyerId(), "PURCHASE_REVIEW_REQUIRED", payment.getListingId(),
+                "결제 결과를 확인하고 있습니다",
+                "결제 결과 확인이 끝나는 대로 안내해 드리겠습니다.",
+                "/tickets/" + payment.getListingId());
+    }
+
+    /**
+     * 관리자 보류({@code AP-PAY-007}).
+     *
+     * <p>상태가 바뀌는 것은 {@code payment} 하나뿐이다. 매물·에이전트는 {@code PAYMENT_PENDING}에
+     * 머물고, 새 멱등키로 재승인하지 않는다.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void markReviewRequired(Long paymentId) {
+        Payment payment = paymentRepository.findById(paymentId).orElseThrow();
+        if (payment.getStatus().isTerminal()) {
+            return;
+        }
+        payment.requireReview();
+        notificationService.notify(
+                payment.getBuyerId(), "AUTO_PURCHASE_REVIEW_REQUIRED", payment.getAgentId(),
+                "결제 결과를 확인하고 있습니다",
+                "결제 결과 확인이 끝나는 대로 안내해 드리겠습니다.",
+                agentPath(payment.getAgentId()));
+    }
+
+    /**
+     * 주문 행을 만든다.
+     *
+     * <p>거래방식은 결제 행에 컬럼이 없어 여기서 <b>다시 고른다</b>. 규칙이 순수 함수이고
+     * ({@link MatchRules#chooseDeliveryMethod}) 매물이 {@code PAYMENT_PENDING} 동안에는 판매자가
+     * 거래방식을 바꿀 수 없으므로 선점 시각과 같은 값이 나온다.
+     *
+     * <p>그래도 배송비는 <b>결제 스냅샷을 쓴다.</b> 돈은 이미 그 금액으로 승인됐으므로, 다시 고른
+     * 거래방식이 다른 배송비를 가리키면 그건 규칙이 갈라졌다는 신호이지 금액을 고칠 근거가 아니다.
+     */
+    private Order buildOrder(Payment payment) {
+        String deliveryMethod = resolveDeliveryMethod(payment);
+        if (MatchRules.shippingFeeFor(deliveryMethod) != payment.getShippingFee()) {
+            log.warn("재선택한 거래방식의 배송비가 결제 스냅샷과 다르다. 스냅샷을 따른다. payment={}, delivery={}",
+                    payment.getId(), deliveryMethod);
+        }
+        return Order.paid(
+                payment.getId(),
+                payment.getListingId(),
+                payment.getBuyerId(),
+                payment.getAgentId(),
+                payment.getUnitPrice(),
+                payment.getQuantity(),
+                payment.getShippingFee(),
+                payment.getTotalAmount(),
+                deliveryMethod);
+    }
+
+    private String resolveDeliveryMethod(Payment payment) {
+        Optional<ListingRow> listing = matchingRepository.findListing(payment.getListingId());
+        Optional<Agent> agent = payment.getAgentId() == null
+                ? Optional.empty()
+                : agentRepository.findById(payment.getAgentId());
+
+        if (listing.isPresent() && agent.isPresent()) {
+            return MatchRules.chooseDeliveryMethod(agent.get(), listing.get());
+        }
+        // 여기에 오면 매물이나 에이전트가 사라진 것이다. 배송비로 역추정하지 않고
+        // 배송 여부만 남긴다 — 잘못된 구체값보다 보수적인 값이 낫다.
+        return payment.getShippingFee() > 0 ? "SHIPPING" : "OTHER";
+    }
+
+    /**
+     * 자동구매 상세 화면 경로. <b>수동구매 결제는 에이전트가 없어 {@code null}이다</b> —
+     * 그때는 SMS에 링크를 넣지 않는다({@code AP-NOTIFY-001}).
+     */
+    private static String agentPath(Long agentId) {
+        return agentId == null ? null : "/reverse/" + agentId;
+    }
+
+}

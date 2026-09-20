@@ -1,0 +1,428 @@
+package com.getit.refund;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.getit.TestcontainersConfiguration;
+import com.getit.common.security.JwtTokenService;
+import com.getit.common.security.Role;
+import com.getit.contract.CardPaymentGateway;
+import com.getit.contract.PointService;
+import com.getit.contract.ProviderOutcome;
+import com.getit.order.Order;
+import com.getit.order.OrderRepository;
+import com.getit.order.OrderStatus;
+import com.getit.payment.ApprovalCompensationService;
+import com.getit.payment.Payment;
+import com.getit.payment.PaymentRepository;
+import com.getit.payment.PaymentStatus;
+import com.getit.payment.ProviderOrderIds;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+/**
+ * 환불 카드 취소·페널티 청구·승인 보상. 정본은 trade-api.md §6.2와 {@code AP-ORDER-007}·
+ * {@code AP-PAY-008}·{@code AP-PAY-011}·{@code ESCROW-PT-001~003}이다.
+ *
+ * <p>정산(SSAFY)과 <b>정반대의 복구 규칙</b>을 확인하는 것이 이 테스트의 목적이다 — 여기서는
+ * 유실 응답에 같은 멱등키로 <b>재전송하는 것이 정상</b>이다.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import(TestcontainersConfiguration.class)
+@TestPropertySource(properties = "getit.scheduling.enabled=false")
+class RefundExecutionTest {
+
+    private static final long BUYER = 1501L;
+    private static final long SELLER = 1502L;
+    private static final long PERFORMANCE = 1601L;
+    private static final long SESSION = 1701L;
+    private static final long SELLER_CARD = 1801L;
+    private static final int TOTAL = 213_000;
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private JdbcClient jdbcClient;
+
+    @Autowired
+    private JwtTokenService tokenService;
+
+    @Autowired
+    private OrderRepository orderRepository;
+
+    @Autowired
+    private PaymentRepository paymentRepository;
+
+    @Autowired
+    private RefundRepository refundRepository;
+
+    @Autowired
+    private CancellationPenaltyRepository penaltyRepository;
+
+    @Autowired
+    private RefundExecutor refundExecutor;
+
+    @Autowired
+    private PenaltyExecutor penaltyExecutor;
+
+    @Autowired
+    private ApprovalCompensationService compensationService;
+
+    @MockitoBean
+    private CardPaymentGateway cardPaymentGateway;
+
+    @MockitoBean
+    private PointService pointService;
+
+    private long listingId;
+    private long orderId;
+    private long paymentId;
+
+    @BeforeEach
+    void setUp() {
+        jdbcClient.sql("DELETE FROM cancellation_penalty").update();
+        jdbcClient.sql("DELETE FROM refund").update();
+        jdbcClient.sql("DELETE FROM settlement").update();
+        jdbcClient.sql("DELETE FROM `order`").update();
+        jdbcClient.sql("DELETE FROM payment").update();
+        jdbcClient.sql("DELETE FROM agent").update();
+        jdbcClient.sql("DELETE FROM listing").update();
+        jdbcClient.sql("DELETE FROM payment_method").update();
+        jdbcClient.sql("DELETE FROM performance_session").update();
+        jdbcClient.sql("DELETE FROM performance").update();
+        jdbcClient.sql("DELETE FROM notification").update();
+        jdbcClient.sql("DELETE FROM `user`").update();
+
+        insertUser(BUYER, "buyer@getit.test", "구매자");
+        insertUser(SELLER, "seller@getit.test", "판매자");
+        insertSellerCard();
+        jdbcClient.sql("""
+                INSERT INTO performance (id, kopis_id, title, starts_on, ends_on, created_at, updated_at)
+                VALUES (:id, 'PF-REFUND', '환불 테스트 공연', '2026-09-01', '2026-12-31', NOW(6), NOW(6))
+                """).param("id", PERFORMANCE).update();
+        jdbcClient.sql("""
+                INSERT INTO performance_session (id, performance_id, starts_at, created_at)
+                VALUES (:id, :pid, DATE_ADD(NOW(6), INTERVAL 30 DAY), NOW(6))
+                """).param("id", SESSION).param("pid", PERFORMANCE).update();
+
+        listingId = insertListing();
+        paymentId = insertSucceededPayment();
+        orderId = insertOrder();
+    }
+
+    // ---- 환불 실행 --------------------------------------------------------
+
+    @Test
+    @DisplayName("판매자 취소분은 취소 성공 시 CANCELLED로 종결된다")
+    void sellerCancelBecomesCancelled() {
+        long refundId = newRefund(RefundCause.SELLER_CANCEL);
+        markOrderRefundPending();
+        cancelSucceeds();
+
+        refundExecutor.execute(refundId);
+
+        assertThat(refundRepository.findById(refundId).orElseThrow().getStatus())
+                .isEqualTo(RefundStatus.SUCCEEDED);
+        // 환불로 결제가 상쇄됐다는 뜻이다. 사용자가 취소한 것이 아니다.
+        assertThat(paymentRepository.findById(paymentId).orElseThrow().getStatus())
+                .isEqualTo(PaymentStatus.CANCELLED);
+        assertThat(orderRepository.findById(orderId).orElseThrow().getStatus())
+                .isEqualTo(OrderStatus.CANCELLED);
+    }
+
+    @Test
+    @DisplayName("분쟁 승소분은 REFUNDED로 종결된다 — 종결 상태가 사유에 따라 다르다")
+    void disputeWonBecomesRefunded() {
+        long refundId = newRefund(RefundCause.DISPUTE_BUYER_WON);
+        markOrderRefundPending();
+        cancelSucceeds();
+
+        refundExecutor.execute(refundId);
+
+        assertThat(orderRepository.findById(orderId).orElseThrow().getStatus())
+                .isEqualTo(OrderStatus.REFUNDED);
+    }
+
+    @Test
+    @DisplayName("취소가 거절되면 주문을 종결로 표시하지 않는다")
+    void declineDoesNotCloseOrder() {
+        long refundId = newRefund(RefundCause.SELLER_CANCEL);
+        markOrderRefundPending();
+        given(cardPaymentGateway.cancel(anyString(), anyString(), any()))
+                .willReturn(new CardPaymentGateway.CardCancellation(ProviderOutcome.FAILED, null));
+
+        refundExecutor.execute(refundId);
+
+        assertThat(refundRepository.findById(refundId).orElseThrow().getStatus())
+                .isEqualTo(RefundStatus.FAILED);
+        // 환불했다고 표시됐는데 돈은 그대로인 상태를 만들지 않는다.
+        assertThat(orderRepository.findById(orderId).orElseThrow().getStatus())
+                .isEqualTo(OrderStatus.REFUND_PENDING);
+        assertThat(paymentRepository.findById(paymentId).orElseThrow().getStatus())
+                .isEqualTo(PaymentStatus.SUCCEEDED);
+    }
+
+    @Test
+    @DisplayName("유실 응답은 같은 멱등키로 재전송해 대사한다 — 정산과 정반대다")
+    void retriesWithSameKey() {
+        long refundId = newRefund(RefundCause.SELLER_CANCEL);
+        markOrderRefundPending();
+        String key = refundRepository.findById(refundId).orElseThrow().getProviderIdempotencyKey();
+        given(cardPaymentGateway.cancel(anyString(), anyString(), any()))
+                .willThrow(new IllegalStateException("timeout"));
+
+        refundExecutor.execute(refundId);
+        assertThat(refundRepository.findById(refundId).orElseThrow().getStatus())
+                .isEqualTo(RefundStatus.UNKNOWN);
+
+        // 제공자가 원 응답을 재생한다.
+        org.mockito.BDDMockito
+                .willReturn(new CardPaymentGateway.CardCancellation(ProviderOutcome.SUCCEEDED, "ck-1"))
+                .given(cardPaymentGateway).cancel(anyString(), anyString(), any());
+        refundExecutor.execute(refundId);
+
+        assertThat(refundRepository.findById(refundId).orElseThrow().getStatus())
+                .isEqualTo(RefundStatus.SUCCEEDED);
+        // 두 번 다 같은 키였다. 새로 채번하면 두 번째 취소가 실제로 나간다.
+        verify(cardPaymentGateway, times(2)).cancel(eq(key), anyString(), any());
+    }
+
+    @Test
+    @DisplayName("포인트로 낸 부분은 환불 확정 시 그대로 복원된다")
+    void restoresPointsOnRefund() {
+        jdbcClient.sql("UPDATE payment SET points_used = 5000 WHERE id = :id")
+                .param("id", paymentId).update();
+        long refundId = newRefund(RefundCause.SELLER_CANCEL);
+        markOrderRefundPending();
+        cancelSucceeds();
+
+        refundExecutor.execute(refundId);
+
+        verify(pointService).reverseRedemption(eq(BUYER), eq(5_000), eq(orderId));
+    }
+
+    // ---- 페널티 -----------------------------------------------------------
+
+    @Test
+    @DisplayName("페널티가 확정되면 그 전액이 구매자 포인트로 적립된다")
+    void penaltySuccessAwardsPoints() {
+        long penaltyId = newPenalty();
+        given(cardPaymentGateway.approve(anyString(), anyString(), anyString(), anyString(), anyInt()))
+                .willReturn(new CardPaymentGateway.CardApproval(ProviderOutcome.SUCCEEDED, "pk-pen"));
+
+        penaltyExecutor.execute(penaltyId);
+
+        assertThat(penaltyRepository.findById(penaltyId).orElseThrow().getStatus())
+                .isEqualTo(PaymentStatus.SUCCEEDED);
+        verify(pointService).award(eq(BUYER), eq(21_300), eq(penaltyId));
+    }
+
+    @Test
+    @DisplayName("페널티 청구가 실패하면 아무것도 적립하지 않는다")
+    void penaltyFailureAwardsNothing() {
+        long penaltyId = newPenalty();
+        given(cardPaymentGateway.approve(anyString(), anyString(), anyString(), anyString(), anyInt()))
+                .willReturn(new CardPaymentGateway.CardApproval(ProviderOutcome.FAILED, null));
+
+        penaltyExecutor.execute(penaltyId);
+
+        assertThat(penaltyRepository.findById(penaltyId).orElseThrow().getStatus())
+                .isEqualTo(PaymentStatus.FAILED);
+        verify(pointService, never()).award(anyLong(), anyInt(), anyLong());
+    }
+
+    @Test
+    @DisplayName("페널티 실패가 환불을 막지 않는다 — 둘은 독립이다")
+    void penaltyFailureDoesNotBlockRefund() {
+        long refundId = newRefund(RefundCause.SELLER_CANCEL);
+        long penaltyId = newPenalty();
+        markOrderRefundPending();
+        given(cardPaymentGateway.approve(anyString(), anyString(), anyString(), anyString(), anyInt()))
+                .willReturn(new CardPaymentGateway.CardApproval(ProviderOutcome.FAILED, null));
+        cancelSucceeds();
+
+        penaltyExecutor.execute(penaltyId);
+        refundExecutor.execute(refundId);
+
+        assertThat(penaltyRepository.findById(penaltyId).orElseThrow().getStatus())
+                .isEqualTo(PaymentStatus.FAILED);
+        assertThat(refundRepository.findById(refundId).orElseThrow().getStatus())
+                .isEqualTo(RefundStatus.SUCCEEDED);
+        assertThat(orderRepository.findById(orderId).orElseThrow().getStatus())
+                .isEqualTo(OrderStatus.CANCELLED);
+    }
+
+    // ---- 승인 보상 (SEQ-08) -------------------------------------------------
+
+    @Test
+    @DisplayName("승인 후 확정 실패는 보상 환불을 만들고 매물을 재공개한다")
+    void approvalCompensation() {
+        jdbcClient.sql("UPDATE listing SET status = 'PAYMENT_PENDING' WHERE id = :id")
+                .param("id", listingId).update();
+        // 이 결제에는 주문이 없다 — 확정이 끝내 실패한 상황이다.
+        jdbcClient.sql("DELETE FROM `order` WHERE id = :id").param("id", orderId).update();
+
+        compensationService.compensate(paymentId);
+
+        Refund refund = refundRepository.findByPaymentId(paymentId).orElseThrow();
+        assertThat(refund.getCause()).isEqualTo(RefundCause.APPROVAL_COMPENSATION);
+        // 보상 환불만 order_id가 NULL이다 — 주문이 애초에 만들어지지 않았다.
+        assertThat(refund.getOrderId()).isNull();
+        assertThat(refund.getAmount()).isEqualTo(TOTAL);
+        assertThat(listingStatus()).isEqualTo("AVAILABLE");
+    }
+
+    @Test
+    @DisplayName("보상 환불의 카드 취소가 확정되면 결제가 상쇄된다")
+    void compensationCancelsPayment() {
+        jdbcClient.sql("UPDATE listing SET status = 'PAYMENT_PENDING' WHERE id = :id")
+                .param("id", listingId).update();
+        jdbcClient.sql("DELETE FROM `order` WHERE id = :id").param("id", orderId).update();
+        compensationService.compensate(paymentId);
+        cancelSucceeds();
+
+        refundExecutor.execute(refundRepository.findByPaymentId(paymentId).orElseThrow().getId());
+
+        assertThat(paymentRepository.findById(paymentId).orElseThrow().getStatus())
+                .isEqualTo(PaymentStatus.CANCELLED);
+    }
+
+    // ---- 결제 조회 --------------------------------------------------------
+
+    @Test
+    @DisplayName("결제 조회는 제공자 식별자를 하나도 노출하지 않는다")
+    void paymentDetailHidesProviderIdentifiers() throws Exception {
+        String body = mockMvc.perform(get("/api/payments/" + paymentId)
+                        .header("Authorization", "Bearer " + tokenService.issueAccessToken(BUYER, Role.USER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.state").value("PAID"))
+                .andExpect(jsonPath("$.totalAmount").value(TOTAL))
+                .andExpect(jsonPath("$.nextAction").exists())
+                // listingVersion은 ADMIN에게만 준다.
+                .andExpect(jsonPath("$.listingVersion").doesNotExist())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(body)
+                .doesNotContain("providerIdempotencyKey")
+                .doesNotContain("providerOrderId")
+                .doesNotContain("providerPaymentKey")
+                .doesNotContain("unknownSince")
+                .doesNotContain("requestFingerprint");
+    }
+
+    @Test
+    @DisplayName("타인의 결제는 403이고, 관리자에게만 listingVersion이 붙는다")
+    void paymentDetailOwnership() throws Exception {
+        mockMvc.perform(get("/api/payments/" + paymentId)
+                        .header("Authorization", "Bearer " + tokenService.issueAccessToken(SELLER, Role.USER)))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/payments/" + paymentId)
+                        .header("Authorization", "Bearer " + tokenService.issueAccessToken(9999L, Role.ADMIN)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.listingVersion").isNumber());
+
+        mockMvc.perform(get("/api/payments/999999")
+                        .header("Authorization", "Bearer " + tokenService.issueAccessToken(BUYER, Role.USER)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("PAYMENT_NOT_FOUND"));
+    }
+
+    // ---- 도우미 -----------------------------------------------------------
+
+    private void cancelSucceeds() {
+        given(cardPaymentGateway.cancel(anyString(), anyString(), any()))
+                .willReturn(new CardPaymentGateway.CardCancellation(ProviderOutcome.SUCCEEDED, "ck-1"));
+    }
+
+    private long newRefund(RefundCause cause) {
+        return refundRepository.saveAndFlush(Refund.requested(
+                orderId, paymentId, TOTAL, cause, ProviderOrderIds.nextIdempotencyKey())).getId();
+    }
+
+    private long newPenalty() {
+        return penaltyRepository.saveAndFlush(CancellationPenalty.requested(
+                orderId, SELLER, TOTAL, ProviderOrderIds.nextIdempotencyKey())).getId();
+    }
+
+    private void markOrderRefundPending() {
+        jdbcClient.sql("UPDATE `order` SET status = 'REFUND_PENDING' WHERE id = :id")
+                .param("id", orderId).update();
+    }
+
+    private String listingStatus() {
+        return jdbcClient.sql("SELECT status FROM listing WHERE id = :id")
+                .param("id", listingId).query(String.class).single();
+    }
+
+    private long insertSucceededPayment() {
+        Payment payment = paymentRepository.saveAndFlush(Payment.forHuman(
+                listingId, BUYER, null, 105_000, 2, 3_000, 0, "refund-test-order", null, null));
+        jdbcClient.sql("""
+                        UPDATE payment SET status = 'SUCCEEDED', provider_payment_key = 'pk-original'
+                        WHERE id = :id
+                        """)
+                .param("id", payment.getId()).update();
+        return payment.getId();
+    }
+
+    private long insertOrder() {
+        return orderRepository.saveAndFlush(Order.paid(
+                paymentId, listingId, BUYER, null,
+                105_000, 2, 3_000, TOTAL, "SHIPPING")).getId();
+    }
+
+    private long insertListing() {
+        jdbcClient.sql("""
+                        INSERT INTO listing
+                            (seller_id, session_id, type, quantity, seat_type, seat_grade, floor,
+                             seat_numbers, seller_attested_adjacent, delivery, price, face_value,
+                             status, created_at, updated_at)
+                        VALUES (:seller, :session, 'FIXED', 2, 'RESERVED', 'VIP', 1,
+                                '[5,7]', TRUE, '["SHIPPING"]', 105000, 105000, 'SOLD', NOW(6), NOW(6))
+                        """)
+                .param("seller", SELLER).param("session", SESSION).update();
+        return jdbcClient.sql("SELECT MAX(id) FROM listing").query(Long.class).single();
+    }
+
+    private void insertSellerCard() {
+        jdbcClient.sql("""
+                        INSERT INTO payment_method
+                            (id, user_id, billing_key, issuer_code, masked_number, alias, status,
+                             created_at, updated_at)
+                        VALUES (:id, :userId, 'bk-seller', 'SHINHAN', '100576******8098', '신한',
+                                'ACTIVE', NOW(6), NOW(6))
+                        """)
+                .param("id", SELLER_CARD).param("userId", SELLER).update();
+    }
+
+    private void insertUser(long id, String email, String nickname) {
+        jdbcClient.sql("""
+                        INSERT INTO `user` (id, email, password_hash, nickname, created_at, updated_at)
+                        VALUES (:id, :email, 'x', :nickname, NOW(6), NOW(6))
+                        """)
+                .param("id", id).param("email", email).param("nickname", nickname).update();
+    }
+}

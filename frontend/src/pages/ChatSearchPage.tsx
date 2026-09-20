@@ -1,0 +1,209 @@
+import { useEffect, useRef, useState } from 'react'
+import { Link, Navigate, useLocation, useSearchParams } from 'react-router'
+import type { SearchChip, SearchFilters, SearchRefinement } from '../api/catalog'
+import { useAuth } from '../auth/AuthProvider'
+import { searchCopy } from '../data/mockData'
+import Bubble from '../features/chat/Bubble'
+import ChatComposer from '../features/chat/ChatComposer'
+import { ErrorState } from '../features/common/AsyncState'
+import Button from '../features/common/Button'
+import Carousel from '../features/common/Carousel'
+import { ListingCardSkeleton, Skeleton } from '../features/common/Skeleton'
+import ApiListingCard from '../features/market/ApiListingCard'
+import { EmptyNote } from '../features/my/ui'
+import { apply, ask, refine, remove, type Turn } from '../features/search/chat'
+
+const SAMPLES = ['이번 주말 콘서트 2장', '10만원 이하 뮤지컬', '다음 주 저녁 공연']
+
+export default function ChatSearchPage() {
+  const { token, loading: authLoading } = useAuth()
+  const location = useLocation()
+  const [params] = useSearchParams()
+  const [turns, setTurns] = useState<Turn[]>([])
+  const [filters, setFilters] = useState<SearchFilters>({})
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<Error | null>(null)
+  /** 실패한 호출을 그대로 다시 부르는 함수. 오류 카드의 '다시 시도'가 쓴다. */
+  const [retry, setRetry] = useState<(() => void) | null>(null)
+  const latest = useRef<HTMLLIElement>(null)
+  const started = useRef(false)
+
+  // 새 답의 **시작**으로 내린다. 끝으로 내리면 "몇 건 찾았어요"를 지나쳐 카드만 보인다.
+  useEffect(() => {
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    latest.current?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' })
+  }, [turns])
+
+  type Work = () => Promise<{ turn: Turn; filters?: SearchFilters } | Turn>
+
+  /**
+   * 호출과 조건 반영.
+   *
+   * <p><b>조건은 성공했을 때만 반영한다.</b> 칩을 누르자마자 `setFilters`를 하면 호출이
+   * 실패해도 그 조건이 남아, 화면의 칩(마지막으로 성공한 턴)과 실제 검색 조건이 갈라진다.
+   * 이어서 다른 칩을 누르면 실패한 조건까지 얹혀 나간다.
+   */
+  const execute = async (work: Work, intended?: SearchFilters) => {
+    setBusy(true); setError(null)
+    try {
+      const result = await work()
+      const turn = 'turn' in result ? result.turn : result
+      // 서버가 확정한 조건이 있으면 그것을, 없으면 이번 시도가 의도한 조건을 반영한다.
+      const settled = 'turn' in result ? result.filters : undefined
+      if (settled) setFilters(settled)
+      else if (intended) setFilters(intended)
+      setTurns((current) => [...current, turn])
+      setRetry(null)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause : new Error('검색하지 못했어요.'))
+      // 재시도는 사용자 발화를 다시 쌓지 않는다 — 같은 말을 두 번 한 것처럼 보인다.
+      setRetry(() => () => void execute(work, intended))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const run = async (label: string, work: Work, intended?: SearchFilters) => {
+    if (busy || !token) return
+    setTurns((current) => [...current, { role: 'user', text: label }])
+    await execute(work, intended)
+  }
+
+  const send = (text: string) => {
+    const query = text.trim()
+    if (!query || query.length > 200) return
+    void run(query, () => ask(token!, query))
+  }
+
+  const pick = (refinement: SearchRefinement) => {
+    const next = apply(filters, refinement)
+    void run(refinement.label, () => refine(next), next)
+  }
+
+  const drop = (chip: SearchChip) => {
+    const next = remove(filters, chip)
+    void run(`${chip.label} 빼기`, () => refine(next), next)
+  }
+
+  // 마켓 검색창에서 문장을 들고 넘어오는 경로. 최초 1회만 시작한다.
+  useEffect(() => {
+    const q = params.get('q')?.trim()
+    if (!q || started.current || !token) return
+    started.current = true
+    void run(q, () => ask(token, q))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params, token])
+
+  if (authLoading) return <EmptyNote>로그인 정보를 확인하는 중이에요</EmptyNote>
+  if (!token) {
+    return <Navigate to="/login" replace state={{ from: `${location.pathname}${location.search}` }} />
+  }
+
+  return (
+    // 대화는 좁은 한 줄로 읽는다. 1200px 본문 폭 그대로 두면 봇의 말이 화면을 가로지르는
+    // 한 줄이 되어 대화로 읽히지 않는다.
+    <div className="flex w-full flex-col gap-3">
+      <h1 className="sr-only">티켓 챗봇</h1>
+
+      {turns.length === 0 && !busy && (
+        <div className="flex flex-col gap-2">
+          <Bubble from="peer">
+            어떤 공연을 찾으세요? 문장으로 말해주시면 조건으로 바꿔서 찾아드릴게요.
+          </Bubble>
+          <div className="flex flex-wrap gap-2">
+            {SAMPLES.map((sample) => (
+              <button key={sample} type="button" onClick={() => send(sample)}
+                className="min-h-[44px] rounded-pill border border-line bg-surface px-3.5 text-xs font-bold text-ink-secondary transition-colors duration-200 ease-out hover:bg-soft active:scale-[0.98]">
+                {sample}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <ol className="flex flex-col gap-3">
+        {turns.map((turn, index) => (
+          <li key={index} ref={index === turns.length - 1 ? latest : undefined} className="flex flex-col gap-2">
+            {turn.role === 'user' ? (
+              <Bubble from="me">{turn.text}</Bubble>
+            ) : (
+              <div className="flex flex-col gap-2">
+                {/* 답 하나를 박스 하나로 묶는다. 봇이 하는 말과 그 결과가 같은 경계 안에
+                    있어야 어디까지가 한 답인지 읽힌다. 조건을 바꾸는 것들은 답이 아니라
+                    다음 행동이므로 이 박스 밖에 둔다. */}
+                <section className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
+                  <p className="p-4 text-sm leading-relaxed text-ink">{turn.message}</p>
+
+                  {turn.items.length > 0 && (
+                    <div className="border-t border-line-subtle">
+                      <Carousel label={`${turn.total}건 중 ${turn.items.length}건`}>
+                        {turn.items.map((item) => (
+                          <li key={item.listingId} className="w-[90%] shrink-0 sm:w-[58%]">
+                            <ApiListingCard item={item} compact />
+                          </li>
+                        ))}
+                      </Carousel>
+                    </div>
+                  )}
+                </section>
+
+                {/* 지금 걸린 조건과 더 걸 수 있는 조건은 같은 일을 한다 — 검색을 바꾸는 것이다.
+                    그래서 한 묶음으로 둔다. 초록 채움은 지금 걸린 것(눌러서 빼기),
+                    테두리만 있는 것은 더 걸 수 있는 것(눌러서 넣기). */}
+                {(turn.chips.length > 0 || turn.refinements.length > 0) && (
+                  <div className="flex flex-col gap-2 pt-1">
+                    <p className="px-1 text-xs font-bold text-ink-secondary">이렇게 검색해볼까요?</p>
+                    <div className="flex flex-wrap gap-2">
+                      {turn.chips.map((chip, chipIndex) => (
+                        <button key={`on-${chip.filter}-${chipIndex}`} type="button" disabled={busy}
+                          onClick={() => drop(chip)} aria-label={`${chip.label} 조건 빼기`}
+                          className="flex min-h-[44px] items-center gap-1.5 rounded-pill border border-green-line bg-green-soft px-3.5 text-xs font-bold text-brand-green transition-colors duration-200 ease-out hover:bg-surface active:scale-[0.98] disabled:opacity-50">
+                          {chip.label}<span aria-hidden="true">×</span>
+                        </button>
+                      ))}
+                      {turn.refinements.map((refinement) => (
+                        <button key={`add-${refinement.filter}-${refinement.label}`} type="button" disabled={busy}
+                          onClick={() => pick(refinement)} aria-label={`${refinement.label} 조건 넣기`}
+                          className="flex min-h-[44px] items-center gap-1.5 rounded-pill border border-line bg-surface px-3.5 text-xs font-bold text-ink transition-colors duration-200 ease-out hover:bg-soft active:scale-[0.98] disabled:opacity-50">
+                          <span aria-hidden="true">+</span>{refinement.label}
+                          <span className="font-semibold text-ink-secondary">{refinement.count}건</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {turn.total === 0 && (
+                  <Link to="/agents/new" className="flex min-h-12 items-center justify-center rounded-pill bg-ink px-4 text-sm font-bold text-surface">
+                    이 조건으로 자동구매 걸기
+                  </Link>
+                )}
+              </div>
+            )}
+          </li>
+        ))}
+        {/* 모델을 최대 6초 기다린다(SRCH-BOT-017). 그동안 답이 어떤 모양으로 올지 미리
+            자리를 잡아 둔다 — 글자 한 줄만 두면 화면이 멈춘 것처럼 보인다. */}
+        {busy && (
+          <li className="flex flex-col gap-2">
+            <Bubble from="peer"><span role="status">찾고 있어요…</span></Bubble>
+            <section className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
+              <div className="flex flex-col gap-2 p-4">
+                <Skeleton className="h-4 w-3/5" />
+                <Skeleton className="h-4 w-2/5" />
+              </div>
+              <div className="border-t border-line-subtle px-3 py-3">
+                <ListingCardSkeleton />
+              </div>
+            </section>
+          </li>
+        )}
+      </ol>
+
+      {error && <ErrorState error={error} title="검색하지 못했어요." action={retry && <Button onClick={retry}>다시 시도</Button>} />}
+
+      {/* 하단 탭이 있는 화면이라 그 높이(72px)만큼 올린다. 겹치면 입력창이 가려진다. */}
+      <ChatComposer label="메시지" placeholder={searchCopy.placeholder} onSend={send} className="bottom-[72px]! md:bottom-auto!" />
+    </div>
+  )
+}

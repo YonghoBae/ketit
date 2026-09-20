@@ -29,7 +29,7 @@ describe('CheckoutPage', () => {
 
   it('agrees with PriceBreakdown on every money row', () => {
     renderAt('/checkout/laughs')
-    expect(screen.getByText('정가 (KOPIS 연동)').nextElementSibling).toHaveTextContent(
+    expect(screen.getByText('정가').nextElementSibling).toHaveTextContent(
       '190,000원',
     )
     expect(screen.getByText('배송비').nextElementSibling).toHaveTextContent(
@@ -46,7 +46,7 @@ describe('CheckoutPage', () => {
 
   it('carries the 에스크로 and 정가 상한 copy', () => {
     renderAt('/checkout/jekyll')
-    expect(screen.getByText('GETIT 안전결제 (에스크로 보호)')).toBeInTheDocument()
+    expect(screen.getByText('KETIT 안전결제 (에스크로 보호)')).toBeInTheDocument()
     expect(screen.getByText(/공연 시작 24시간 뒤에 정산됩니다/)).toBeInTheDocument()
     expect(screen.getByText(/정가보다/)).toHaveTextContent(
       '개정 공연법에 따라 결제 총액이 정가를 초과하는 거래는 원천 차단됩니다.',
@@ -60,7 +60,7 @@ describe('CheckoutPage', () => {
     expect(screen.getByRole('heading', { level: 1, name: '거래 진행' })).toBeInTheDocument()
     expect(screen.getByText('안전결제가 완료됐어요')).toBeInTheDocument()
     // fixture 주문(order-1)에 이어 order-2 하나만 생겼다.
-    expect(screen.getByRole('link', { name: '문제 신고 (분쟁 접수)' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '문제 신고' })).toHaveAttribute(
       'href',
       '/trade/order-2/dispute',
     )

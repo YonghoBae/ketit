@@ -1,0 +1,99 @@
+package com.getit.notify;
+
+import java.time.Instant;
+import java.util.List;
+import org.springframework.stereotype.Service;
+
+/**
+ * 알림 발행. 계약의 정본은 {@link com.getit.contract.NotificationService}이고 규범 문장은
+ * {@code AP-NOTIFY-001~003}·{@code ACC-PUSH-003}, 경계는 SEQ-13이다.
+ *
+ * <p><b>웹 알림 원본과 발송 대기줄 줄을 호출자의 트랜잭션 안에서 함께 저장한다.</b> 발송은
+ * 여기서 하지 않는다 — {@link NotificationDeliveryWorker}가 커밋 뒤에 한다. 그래서 호출자는
+ * 발송을 기다리지 않고, 롤백되면 알림도 대기줄도 남지 않는다.
+ *
+ * <p>이 클래스는 <b>호출자의 트랜잭션을 절대 깨뜨리지 않는다.</b> 승인 결과 확정 트랜잭션이
+ * 알림 저장을 같은 트랜잭션에서 하므로(SEQ-04), 여기서 예외가 나가면 이미 카드에 청구된 돈에
+ * 대응하는 주문·매물·에이전트 전이가 통째로 롤백된다. 그래서 본문을 컬럼 길이로 자른다.
+ * 외부 호출이 아예 없으므로 삼킬 예외도 없다.
+ */
+@Service
+public class NotificationPublisher implements com.getit.contract.NotificationService {
+
+    /** ERD의 컬럼 길이. 넘치면 저장이 실패하고 호출자 트랜잭션이 함께 죽는다. */
+    private static final int TITLE_MAX = 120;
+    private static final int BODY_MAX = 500;
+    private static final int PATH_MAX = 255;
+
+    private final NotificationRepository notificationRepository;
+    private final NotificationDeliveryRepository deliveryRepository;
+    private final List<NotificationChannel> channels;
+
+    public NotificationPublisher(NotificationRepository notificationRepository,
+            NotificationDeliveryRepository deliveryRepository,
+            List<NotificationChannel> channels) {
+        this.notificationRepository = notificationRepository;
+        this.deliveryRepository = deliveryRepository;
+        this.channels = channels;
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>{@code @Transactional}을 붙이지 않는다. 호출자의 트랜잭션에 그대로 얹혀야 롤백이
+     * 알림까지 되돌린다({@code AP-NOTIFY-001}).
+     */
+    @Override
+    public void notify(Long userId, String type, Long refId, String title, String body,
+            String path) {
+        String clippedTitle = clip(title, TITLE_MAX);
+        String clippedBody = clip(body, BODY_MAX);
+
+        Notification saved = notificationRepository.save(
+                Notification.create(userId, type, refId, clippedTitle, clippedBody));
+
+        Instant now = Instant.now();
+        for (NotificationChannel channel : channels) {
+            if (!channel.canSend(userId)) {
+                // 보낼 수 없는 채널의 줄을 애초에 만들지 않는다. 만들면 일꾼이 집어서 지운다.
+                continue;
+            }
+            enqueue(userId, channel.name(), saved.getId(),
+                    clippedTitle, clippedBody, path, null, now);
+        }
+    }
+
+    /**
+     * 대기줄에 한 줄 넣는다. {@code dedupKey}가 있고 같은 값의 줄이 이미 있으면 새로 만들지 않고
+     * 그 줄의 내용만 최신으로 바꾼다 — 같은 키로 몰린 요청이 대기줄에 여러 줄로 쌓이지 않게 하기
+     * 위해서다(예: 3단계 채팅 푸시가 방 하나에 온 연속 메시지를 한 줄로 합치는 용도).
+     *
+     * <p>3단계(채팅 푸시)가 이 메서드를 쓴다. 원본 알림이 없는 경우가 있어
+     * {@code notificationId}는 {@code null}을 허용한다.
+     *
+     * <p><b>{@code dedupKey}를 넘길 때는 활성 트랜잭션 안에서 불러야 한다.</b> 갱신 분기는 JPA
+     * 더티 체킹에 기대고 별도로 {@code save}하지 않는다 — 트랜잭션이 없으면 조회한 엔터티가
+     * detached 상태라 {@code refresh(...)}가 조용히 아무 효과도 없이 끝나고 갱신이 사라진다.
+     */
+    public void enqueue(Long userId, String channel, Long notificationId, String title,
+            String body, String path, String dedupKey, Instant now) {
+        String clippedPath = clip(path, PATH_MAX);
+        if (dedupKey != null) {
+            var existing = deliveryRepository
+                    .findByUserIdAndChannelAndDedupKey(userId, channel, dedupKey);
+            if (existing.isPresent()) {
+                existing.get().refresh(clip(title, TITLE_MAX), clip(body, BODY_MAX), clippedPath, now);
+                return;
+            }
+        }
+        deliveryRepository.save(NotificationDelivery.create(userId, channel, notificationId,
+                clip(title, TITLE_MAX), clip(body, BODY_MAX), clippedPath, dedupKey, now));
+    }
+
+    private static String clip(String value, int max) {
+        if (value == null || value.length() <= max) {
+            return value;
+        }
+        return value.substring(0, max);
+    }
+}

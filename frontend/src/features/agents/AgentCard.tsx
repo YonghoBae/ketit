@@ -1,12 +1,14 @@
 import { Link } from 'react-router'
 import { won, type Agent } from '../../data/mockData'
+import { useStore } from '../../data/store'
+import { StatusPill, cardClass } from '../my/ui'
 
 const cardAction =
   'flex min-h-[44px] flex-1 items-center justify-center rounded-sm px-3 text-sm font-bold transition-colors'
 
 const payModeLabel = {
-  AUTO_PAY: '자동 결제 (AUTO_PAY)',
-  NOTIFY_ONLY: '알림 전용 (NOTIFY_ONLY)',
+  AUTO_PAY: '자동 결제',
+  NOTIFY_ONLY: '알림 전용',
 } as const
 
 /**
@@ -14,10 +16,11 @@ const payModeLabel = {
  * 좌석 형태·신뢰점수·만료 조건은 조건에 저장은 되지만 검토 화면에만 나온다.
  */
 export default function AgentCard({ agent }: { agent: Agent }) {
+  const { pauseAgent } = useStore()
   const active = agent.status === 'ACTIVE'
 
   return (
-    <article className="flex flex-col gap-3 rounded-md bg-surface p-4 shadow-sm">
+    <article className={`${cardClass} flex flex-col gap-3`}>
       <div className="flex gap-4">
       <img
         src={agent.poster}
@@ -29,13 +32,7 @@ export default function AgentCard({ agent }: { agent: Agent }) {
       <div className="flex flex-1 flex-col gap-1.5">
         <div className="flex items-start justify-between gap-3">
           <h3 className="text-base font-bold text-ink">{agent.title}</h3>
-          <span
-            className={`shrink-0 rounded-pill px-2 py-0.5 text-xs font-semibold ${
-              active ? 'bg-green-soft text-green-deep' : 'bg-soft text-ink-secondary'
-            }`}
-          >
-            {active ? '매칭 대기' : '일시정지'}
-          </span>
+          <StatusPill on={active}>{active ? '매칭 대기' : '일시정지'}</StatusPill>
         </div>
         <p className="text-sm text-ink-secondary">
           <span>{agent.sessionLabel}</span>
@@ -59,12 +56,26 @@ export default function AgentCard({ agent }: { agent: Agent }) {
       </div>
       </div>
       <div className="flex gap-2">
-        <Link to="/my" className={`${cardAction} bg-green-deep text-surface hover:bg-green`}>
+        {/* 이 자동구매의 탐지·매칭 화면으로 간다. `/my`는 진행 상태를 말하지 않는다. */}
+        <Link
+          to={`/agents/${agent.id}/match`}
+          className={`${cardAction} border border-brand-green bg-brand-green text-white shadow-[0_4px_12px_rgb(116_209_153/0.2)] hover:bg-brand-green/90`}
+        >
           진행 상태 보기
         </Link>
-        <Link to="/agents/new" className={`${cardAction} bg-soft text-ink hover:bg-line`}>
-          조건 수정
-        </Link>
+        {active ? (
+          <button
+            type="button"
+            onClick={() => pauseAgent(agent.id)}
+            className={`${cardAction} bg-soft text-ink hover:bg-line`}
+          >
+            일시정지<span className="sr-only"> {agent.title}</span>
+          </button>
+        ) : (
+          <Link to="/agents/new" className={`${cardAction} bg-soft text-ink hover:bg-line`}>
+            조건 수정
+          </Link>
+        )}
       </div>
     </article>
   )

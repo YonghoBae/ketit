@@ -1,0 +1,163 @@
+package com.getit.search;
+
+import com.getit.search.SearchRepository.Bucket;
+import com.getit.search.SearchRepository.Facet;
+import com.getit.search.SearchResponse.ClearedSelection;
+import com.getit.search.SearchResponse.Option;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.function.Predicate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** SRCH-OPT-005: 두 공개 API가 선택값 정리와 자기 제외 집계를 공유한다. */
+@Service
+@Transactional(readOnly = true)
+public class SearchService {
+    private static final DateTimeFormatter DATE_LABEL = DateTimeFormatter.ofPattern("M월 d일 (E)", Locale.KOREAN);
+    private final SearchRepository repository;
+    private final SearchCursorCodec cursors;
+
+    public SearchService(SearchRepository repository, SearchCursorCodec cursors) {
+        this.repository = repository;
+        this.cursors = cursors;
+    }
+
+    public SearchResponse.Page search(SearchFilters filters, String cursor, int limit) {
+        SearchCursorCodec.Cursor decoded = cursors.decode(cursor);
+        Resolved resolved = resolve(filters, Instant.now());
+        // 가격은 옵션 집계 시각이 아닌 실제 목록 조회 시각에 다시 계산한다.
+        var hits = repository.search(resolved.filters(), decoded, limit, Instant.now());
+        boolean hasNext = hits.size() > limit;
+        var visible = hits.subList(0, Math.min(hits.size(), limit));
+        String next = null;
+        if (hasNext) {
+            var last = visible.getLast();
+            next = cursors.encode(new SearchCursorCodec.Cursor(last.listing().unitPrice(), last.reviewScore(), last.listing().listingId()));
+        }
+        return new SearchResponse.Page(visible.stream().map(SearchRepository.Hit::listing).toList(), next, hasNext, resolved.cleared());
+    }
+
+    /**
+     * PERF-BROWSE-002: 공연 한 건의 매물 목록. 열 필터를 받지 않는 대신 공연(과 선택적으로
+     * 회차)을 범위로 삼고, 선별·정렬은 {@link #search}와 같은 SQL을 탄다.
+     */
+    public SearchResponse.ListingPage browseByPerformance(long performanceId, Long sessionId, String cursor, int limit) {
+        SearchCursorCodec.Cursor decoded = cursors.decode(cursor);
+        var hits = repository.browse(performanceId, sessionId, decoded, limit, Instant.now());
+        boolean hasNext = hits.size() > limit;
+        var visible = hits.subList(0, Math.min(hits.size(), limit));
+        String next = null;
+        if (hasNext) {
+            var last = visible.getLast();
+            next = cursors.encode(new SearchCursorCodec.Cursor(
+                    last.listing().unitPrice(), last.reviewScore(), last.listing().listingId()));
+        }
+        return new SearchResponse.ListingPage(visible.stream().map(SearchRepository.Hit::listing).toList(), next, hasNext);
+    }
+
+    /** PERF-BROWSE-001: 공연 카드가 싣는 매물 집계. 키가 없는 공연은 구매 가능 매물이 0건이다. */
+    public Map<Long, SearchResponse.ListingRollup> rollupByPerformance(Collection<Long> performanceIds) {
+        return repository.rollupByPerformance(performanceIds);
+    }
+
+    public SearchResponse.FilterOptions options(SearchFilters filters) {
+        Resolved resolved = resolve(filters, Instant.now());
+        var buckets = resolved.buckets();
+        Map<String, List<?>> options = new LinkedHashMap<>();
+        Map<LocalDate, Long> dates = new LinkedHashMap<>();
+        Map<String, Long> times = new LinkedHashMap<>();
+        for (Bucket b : buckets.get(Facet.DATETIME)) {
+            dates.merge((LocalDate) b.value(), b.count(), Long::sum);
+            times.merge(b.qualifier(), b.count(), Long::sum);
+        }
+        options.put("dates", dates.entrySet().stream().map(e -> new Option(e.getKey(), DATE_LABEL.format(e.getKey()), e.getValue())).toList());
+        options.put("timeSlots", List.of("MORNING", "AFTERNOON", "EVENING").stream().filter(times::containsKey)
+                .map(t -> new Option(t, switch (t) {
+                    case "MORNING" -> "오전 공연";
+                    case "AFTERNOON" -> "낮 공연";
+                    default -> "저녁 공연";
+                }, times.get(t))).toList());
+        options.put("seatGrades", buckets.get(Facet.SEAT).stream().map(b -> new SearchResponse.SeatGrade(
+                b.qualifier(), (String) b.value(), ("RESERVED".equals(b.qualifier()) ? "지정석 " : "") + b.value(), b.count())).toList());
+        if (!resolved.filters().standingOnly()) {
+            options.put("floors", buckets.get(Facet.FLOOR).stream()
+                    .map(b -> new Option(b.value(), b.value() + "층 (" + b.value() + "F)", b.count())).toList());
+        }
+        options.put("zones", buckets.get(Facet.ZONE).stream().map(b -> new Option(b.value(), b.value().toString(), b.count())).toList());
+        options.put("quantities", buckets.get(Facet.QUANTITY).stream().map(b -> new Option(b.value(), b.value() + "매", b.count())).toList());
+        options.put("deliveryMethods", buckets.get(Facet.DELIVERY).stream().map(b -> new Option(b.value(), switch (b.value().toString()) {
+            case "PIN" -> "PIN";
+            case "ONSITE" -> "현장";
+            case "SHIPPING" -> "배송";
+            default -> "기타";
+        }, b.count())).toList());
+        // SRCH-FLT-010: 라벨은 값과 같다 — 적재 문자열이 이미 사람이 읽는 한국어다.
+        options.put("genres", buckets.get(Facet.GENRE).stream()
+                .map(b -> new Option(b.value(), b.value().toString(), b.count())).toList());
+        // 수량 자기 제외 집계에서 선택 수량만 합하면 전체 조건 COUNT와 같아 추가 쿼리가 없다.
+        long total = buckets.get(Facet.QUANTITY).stream()
+                .filter(b -> resolved.filters().quantity() == null || resolved.filters().quantity().equals(b.value()))
+                .mapToLong(Bucket::count).sum();
+        return new SearchResponse.FilterOptions(total, options, resolved.cleared(), resolved.filters());
+    }
+
+    private Resolved resolve(SearchFilters original, Instant now) {
+        SearchFilters filters = original;
+        List<ClearedSelection> cleared = new ArrayList<>();
+        while (true) {
+            Map<Facet, List<Bucket>> buckets = repository.aggregate(filters, now);
+            SearchFilters next = clearMissing(filters, buckets, cleared);
+            if (filters.equals(next)) {
+                return new Resolved(filters, buckets, List.copyOf(cleared));
+            }
+            // 조건은 제거만 한다. 반복마다 적어도 한 선택값이 줄어 유한 번에 종료한다.
+            filters = next;
+        }
+    }
+
+    private SearchFilters clearMissing(SearchFilters f, Map<Facet, List<Bucket>> b, List<ClearedSelection> cleared) {
+        List<LocalDate> dates = b.get(Facet.DATETIME).stream().map(v -> (LocalDate) v.value()).toList();
+        // 날짜는 개별 옵션의 정확 일치가 아니라 범위다. 경계 날짜에 회차가 없어도 범위 안 매물이 있으면 유지한다.
+        boolean rangeExists = dates.stream().anyMatch(d -> (f.dateFrom() == null || !d.isBefore(f.dateFrom()))
+                && (f.dateTo() == null || !d.isAfter(f.dateTo())));
+        LocalDate from = keep("dateFrom", f.dateFrom(), rangeExists, cleared);
+        LocalDate to = keep("dateTo", f.dateTo(), rangeExists, cleared);
+        String time = keep("time", f.time(), b.get(Facet.DATETIME).stream().anyMatch(v -> v.qualifier().equals(f.time())), cleared);
+        List<String> types = keepEach("seatTypes", f.seatTypes(), v -> b.get(Facet.SEAT).stream().anyMatch(x -> x.qualifier().equals(v)), cleared);
+        List<String> grades = keepEach("seatGrades", f.seatGrades(), v -> contains(b.get(Facet.SEAT), v), cleared);
+        List<Integer> floors = keepEach("floors", f.floors(), v -> !f.standingOnly() && contains(b.get(Facet.FLOOR), v), cleared);
+        List<String> zones = keepEach("zones", f.zones(), v -> contains(b.get(Facet.ZONE), v), cleared);
+        Integer quantity = keep("quantity", f.quantity(), contains(b.get(Facet.QUANTITY), f.quantity()), cleared);
+        List<String> delivery = keepEach("deliveryMethods", f.deliveryMethods(), v -> contains(b.get(Facet.DELIVERY), v), cleared);
+        List<String> genres = keepEach("genres", f.genres(), v -> contains(b.get(Facet.GENRE), v), cleared);
+        return new SearchFilters(from, to, time, types, grades, floors, zones, f.maxFrontNumber(), quantity, f.adjacentOnly(),
+                f.keyword(), delivery, genres);
+    }
+
+    private static boolean contains(List<Bucket> buckets, Object value) {
+        return buckets != null && buckets.stream().anyMatch(b -> b.value().equals(value));
+    }
+
+    private static <T> T keep(String field, T value, boolean exists, List<ClearedSelection> cleared) {
+        if (value != null && !exists) {
+            cleared.add(new ClearedSelection(field, value));
+            return null;
+        }
+        return value;
+    }
+
+    private static <T> List<T> keepEach(String field, List<T> values, Predicate<T> exists, List<ClearedSelection> cleared) {
+        return values.stream().filter(v -> keep(field, v, exists.test(v), cleared) != null).toList();
+    }
+
+    private record Resolved(SearchFilters filters, Map<Facet, List<Bucket>> buckets, List<ClearedSelection> cleared) {
+    }
+}

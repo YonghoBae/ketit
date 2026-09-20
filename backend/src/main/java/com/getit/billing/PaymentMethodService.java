@@ -1,0 +1,353 @@
+package com.getit.billing;
+
+import com.getit.billing.BillingKeyGateway.CardCredentials;
+import com.getit.billing.BillingKeyGateway.IssuedBillingKey;
+import com.getit.billing.dto.PaymentMethodResponse;
+import com.getit.billing.dto.PaymentMethodRevocationResponse;
+import com.getit.billing.dto.RegisterCardRequest;
+import com.getit.billing.dto.UpdatePaymentMethodRequest;
+import com.getit.common.error.ApiException;
+import com.getit.common.error.ErrorCode;
+import com.getit.common.page.Cursor;
+import com.getit.common.page.CursorCodec;
+import com.getit.common.page.CursorPage;
+import com.getit.common.page.CursorPageRequest;
+import com.getit.common.security.CurrentUserProvider;
+import com.getit.common.time.Kst;
+import com.getit.contract.AgentTerminationService;
+import com.getit.contract.AgentTerminationService.TerminationResult;
+import com.getit.contract.ProviderOutcome;
+import java.util.List;
+import java.util.UUID;
+import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.Limit;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * 자동결제 카드의 등록·조회·수정·해지. 계약의 정본은 docs/api/trade-api.md §2이고 규범 문장은
+ * {@code AP-REG-008}이다.
+ *
+ * <h2>제공자 호출 전후로 트랜잭션이 갈린다</h2>
+ * 이 영역은 <b>토스페이먼츠 경계</b>라 {@code financial_operation} 마커를 쓰지 않는다. 대신 행이
+ * 자기 {@code provider_idempotency_key}를 들고, 재시도마다 그 값을 재사용한다(§1.7 (1)).
+ *
+ * <pre>
+ * [TX1] payment_method 커밋 (billing_key = NULL, provider_idempotency_key 확정)
+ *       ── 트랜잭션 밖 ── 빌링키 발급 1회
+ * [TX2] 성공: billing_key·masked_number 기록 / 명확한 실패: REVOKED로 남김
+ * </pre>
+ *
+ * <p>그래서 {@code ACTIVE}이면서 아직 쓸 수 없는 창구간이 실제로 존재한다(ERD §3.5). 그 구간의
+ * 결제수단은 {@link PaymentMethod#isSelectable()}이 거짓이라 에이전트가 고를 수 없다.
+ */
+@Service
+public class PaymentMethodService {
+
+    private static final Logger log = LoggerFactory.getLogger(PaymentMethodService.class);
+
+    private static final Pattern CARD_NUMBER = Pattern.compile("\\d{16}");
+
+    private final PaymentMethodRepository paymentMethodRepository;
+    private final BillingKeyGateway billingKeyGateway;
+    private final AgentTerminationService agentTerminationService;
+    private final PaymentInProgressReader paymentInProgressReader;
+    private final CurrentUserProvider currentUserProvider;
+    private final CursorCodec cursorCodec;
+    private final TransactionTemplate transactionTemplate;
+
+    public PaymentMethodService(
+            PaymentMethodRepository paymentMethodRepository,
+            BillingKeyGateway billingKeyGateway,
+            AgentTerminationService agentTerminationService,
+            PaymentInProgressReader paymentInProgressReader,
+            CurrentUserProvider currentUserProvider,
+            CursorCodec cursorCodec,
+            PlatformTransactionManager transactionManager) {
+        this.paymentMethodRepository = paymentMethodRepository;
+        this.billingKeyGateway = billingKeyGateway;
+        this.agentTerminationService = agentTerminationService;
+        this.paymentInProgressReader = paymentInProgressReader;
+        this.currentUserProvider = currentUserProvider;
+        this.cursorCodec = cursorCodec;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
+    }
+
+    /**
+     * 카드 등록. <b>같은 카드의 중복 등록은 허용되며 무해하다</b> — 카드번호를 저장하지 않으므로
+     * 같은 카드인지 알 수 없고 알 필요도 없다(§2). "이미 등록된 카드" 오류는 존재하지 않는다.
+     */
+    public PaymentMethodResponse register(RegisterCardRequest request) {
+        Long userId = currentUserProvider.requireUserId();
+        String cardNumber = requireCardNumber(request.cardNumber());
+
+        // TX1 — 발급 전 행. 여기서 커밋해야 멱등키가 재시도 사이에 살아남는다.
+        PaymentMethod pending = transactionTemplate.execute(status ->
+                paymentMethodRepository.save(PaymentMethod.pending(
+                        userId,
+                        UNKNOWN_ISSUER,
+                        maskedHint(cardNumber),
+                        request.alias(),
+                        newProviderIdempotencyKey())));
+
+        IssuedBillingKey issued = billingKeyGateway.issue(
+                pending.providerIdempotencyKey(),
+                customerKeyOf(userId),
+                new CardCredentials(
+                        cardNumber,
+                        request.cardExpirationYear(),
+                        request.cardExpirationMonth(),
+                        request.cardPassword(),
+                        request.customerIdentityNumber()));
+
+        return finishRegistration(pending.getId(), issued, maskedHint(cardNumber), false);
+    }
+
+    @Transactional(readOnly = true)
+    public CursorPage<PaymentMethodResponse> list(PaymentMethodStatus status, CursorPageRequest page) {
+        Long userId = currentUserProvider.requireUserId();
+        Cursor cursor = page.cursor();
+
+        List<PaymentMethod> found = paymentMethodRepository.findPage(
+                userId,
+                status,
+                cursor == null ? null : cursor.createdAt(),
+                cursor == null ? null : cursor.id(),
+                Limit.of(page.fetchSize()));
+
+        boolean hasNext = found.size() > page.limit();
+        List<PaymentMethod> rows = hasNext ? found.subList(0, page.limit()) : found;
+        List<PaymentMethodResponse> items = rows.stream().map(PaymentMethodResponse::of).toList();
+
+        if (!hasNext) {
+            return CursorPage.last(items);
+        }
+        PaymentMethod last = rows.get(rows.size() - 1);
+        return CursorPage.of(items,
+                cursorCodec.encode(new Cursor(last.getCreatedAt(), last.getId())));
+    }
+
+    /**
+     * 별칭 수정 또는 카드 교체.
+     *
+     * <p>별칭만 바꾸는 요청은 제공자 호출이 없어 한 트랜잭션으로 끝난다. 카드 교체는 등록과
+     * 같은 순서를 탄다 — <b>기존 빌링키를 고치는 제공자 API가 없어서</b> 새 키를 발급받아
+     * 덮어쓴다. {@code payment_method.id}는 그대로이므로 참조하는 에이전트는 영향받지 않는다.
+     */
+    public PaymentMethodResponse update(Long paymentMethodId, UpdatePaymentMethodRequest request) {
+        Long userId = currentUserProvider.requireUserId();
+        if (request.alias() == null && !request.hasAnyCardField()) {
+            throw PaymentMethodErrors.nothingToUpdate();
+        }
+        if (request.hasAnyCardField() && !request.hasAllCardFields()) {
+            throw PaymentMethodErrors.incompleteCard();
+        }
+        String cardNumber = request.hasAllCardFields()
+                ? requireCardNumber(request.cardNumber())
+                : null;
+
+        Prepared prepared = transactionTemplate.execute(status -> {
+            PaymentMethod method = requireMutable(paymentMethodId, userId, request.version());
+            if (request.alias() != null) {
+                method.changeAlias(request.alias());
+            }
+            if (cardNumber == null) {
+                return new Prepared(method.getId(), null);
+            }
+            // 진행 중인 결제가 있으면 빌링키를 바꿀 수 없다(AP-PAY-002).
+            if (paymentInProgressReader.hasInProgressPayment(method.getId())) {
+                throw PaymentMethodErrors.paymentInProgress();
+            }
+            method.prepareReissue(newProviderIdempotencyKey());
+            return new Prepared(method.getId(), method.providerIdempotencyKey());
+        });
+
+        if (prepared.providerIdempotencyKey() == null) {
+            return transactionTemplate.execute(status ->
+                    PaymentMethodResponse.of(load(prepared.id())));
+        }
+
+        IssuedBillingKey issued = billingKeyGateway.issue(
+                prepared.providerIdempotencyKey(),
+                customerKeyOf(userId),
+                new CardCredentials(
+                        cardNumber,
+                        request.cardExpirationYear(),
+                        request.cardExpirationMonth(),
+                        request.cardPassword(),
+                        request.customerIdentityNumber()));
+
+        return finishRegistration(prepared.id(), issued, maskedHint(cardNumber), true);
+    }
+
+    /**
+     * 해지. 순서가 계약이다({@code AC-AP-REG-008}).
+     *
+     * <p>연결된 {@code ACTIVE} 에이전트를 즉시 종료하고, {@code PAYMENT_PENDING}이 하나라도
+     * 있으면 <b>해지를 미룬다</b> — {@code status}는 {@code ACTIVE}로 두고
+     * {@code revocation_requested_at}만 남긴다. 그 값이 영속되므로 서버가 재시작해도 이어진다.
+     *
+     * <p>지연이 아니면 <b>{@code REVOKED}를 먼저 커밋하고</b> 빌링키 삭제를 호출한다. 삭제 호출의
+     * 성패와 무관하게 사용자 관점의 해지가 성립해야 하기 때문이다 — 이미 삭제된 빌링키의 재삭제
+     * 안전성이 제공자 문서로 확인되지 않았다.
+     */
+    public PaymentMethodRevocationResponse revoke(Long paymentMethodId, Integer version) {
+        Long userId = currentUserProvider.requireUserId();
+
+        Revoked revoked = transactionTemplate.execute(status -> {
+            PaymentMethod method = paymentMethodRepository.findByIdForUpdate(paymentMethodId)
+                    .orElseThrow(PaymentMethodErrors::notFound);
+            requireOwner(method, userId);
+            requireVersion(version, method);
+            if (method.getStatus() == PaymentMethodStatus.REVOKED) {
+                throw PaymentMethodErrors.revoked();
+            }
+            if (method.revocation() == Revocation.DEFERRED) {
+                throw PaymentMethodErrors.revocationPending();
+            }
+
+            TerminationResult result = agentTerminationService.terminateFor(method.getId());
+            if (result.hasPending()) {
+                method.deferRevocation(Kst.now());
+                return new Revoked(method.getId(), result, null);
+            }
+            method.revoke(Kst.now());
+            return new Revoked(method.getId(), result, method.providerIdempotencyKey());
+        });
+
+        if (revoked.providerIdempotencyKey() != null) {
+            // 실패해도 사용자 응답에 영향을 주지 않는다. 감사 로그 수준으로만 남는다.
+            billingKeyGateway.delete(revoked.providerIdempotencyKey(), billingKeyOf(revoked.id()));
+        }
+        return transactionTemplate.execute(status -> PaymentMethodRevocationResponse.of(
+                load(revoked.id()),
+                revoked.result().terminatedAgentIds(),
+                revoked.result().pendingAgentIds()));
+    }
+
+    // ---- 내부 ------------------------------------------------------------
+
+    /**
+     * TX2. 성공하면 쓸 수 있게 되고, 명확한 실패는 422다.
+     *
+     * <p>실패의 뒷정리가 <b>등록과 교체에서 다르다.</b> 등록은 한 번도 쓸 수 없었던 행이라
+     * {@code REVOKED}로 남기는 것이 감사 흔적이지만, 교체는 <b>이미 쓰고 있던 결제수단</b>이라
+     * 같은 짓을 하면 멀쩡하던 카드를 되돌릴 수 없는 상태로 날린다({@code REVOKED}에서 나가는
+     * 전이가 없다 — ERD §5.7). 교체 실패는 아무것도 바꾸지 않고 422만 돌려준다.
+     *
+     * @param maskedHint 카드번호에서 만든 임시 마스킹 값. 제공자가 자기 값을 주지 않을 때만 쓴다
+     * @param replacement 기존 결제수단의 카드 교체면 {@code true}, 새 등록이면 {@code false}
+     */
+    private PaymentMethodResponse finishRegistration(
+            Long id, IssuedBillingKey issued, String maskedHint, boolean replacement) {
+
+        if (issued.outcome() == ProviderOutcome.UNKNOWN) {
+            // 원 호출을 재전송하지 않는다. 같은 멱등키로 재시도하는 것이 복구 수단이다.
+            throw PaymentMethodErrors.providerResultUnknown();
+        }
+        if (issued.outcome() == ProviderOutcome.FAILED) {
+            if (replacement) {
+                // 쓰던 카드는 그대로 둔다. 교체만 일어나지 않은 것이다.
+                log.info("카드 교체가 거절됐다. 기존 결제수단을 그대로 둔다. paymentMethod={}", id);
+                throw PaymentMethodErrors.cardNotRegistrable();
+            }
+            // 흔적을 먼저 커밋하고 던진다. 같은 트랜잭션에서 던지면 REVOKED가 롤백돼
+            // 감사 흔적이 사라지고, 쓸 수 없는 ACTIVE 행만 남는다(ERD §3.5).
+            transactionTemplate.executeWithoutResult(status ->
+                    load(id).markRegistrationFailed());
+            throw PaymentMethodErrors.cardNotRegistrable();
+        }
+        return transactionTemplate.execute(status -> {
+            PaymentMethod method = load(id);
+            String maskedNumber = issued.maskedNumber() == null
+                    ? maskedHint
+                    : issued.maskedNumber();
+            // 발급사는 제공자만 안다. 주지 않았으면 UNKNOWN으로 남는다 — 화면은 그 값을
+            // 코드 원문으로 그리며, 사용자가 신고한 값으로 메우지 않는다.
+            String issuerCode = issued.issuerCode() == null || issued.issuerCode().isBlank()
+                    ? method.getIssuerCode()
+                    : issued.issuerCode();
+            paymentMethodRepository.confirmIssue(
+                    id, issued.billingKey(), maskedNumber, issuerCode, issued.cardType());
+            return PaymentMethodResponse.of(load(id));
+        });
+    }
+
+    private PaymentMethod requireMutable(Long paymentMethodId, Long userId, Integer version) {
+        PaymentMethod method = paymentMethodRepository.findById(paymentMethodId)
+                .orElseThrow(PaymentMethodErrors::notFound);
+        requireOwner(method, userId);
+        requireVersion(version, method);
+        if (method.getStatus() == PaymentMethodStatus.REVOKED) {
+            throw PaymentMethodErrors.revoked();
+        }
+        if (method.revocation() == Revocation.DEFERRED) {
+            throw PaymentMethodErrors.revocationPending();
+        }
+        return method;
+    }
+
+    private PaymentMethod load(Long id) {
+        return paymentMethodRepository.findById(id).orElseThrow(PaymentMethodErrors::notFound);
+    }
+
+    private String billingKeyOf(Long id) {
+        return transactionTemplate.execute(status -> load(id).billingKey());
+    }
+
+    /** 타인 소유는 403이다 — 존재를 은닉하는 404로 바꾸지 않는다(§1.11). */
+    private static void requireOwner(PaymentMethod method, Long userId) {
+        if (!method.getUserId().equals(userId)) {
+            throw ApiException.of(ErrorCode.FORBIDDEN);
+        }
+    }
+
+    private static void requireVersion(Integer requested, PaymentMethod method) {
+        if (requested == null) {
+            throw ApiException.of(ErrorCode.VERSION_REQUIRED);
+        }
+        if (requested != method.getVersion()) {
+            throw ApiException.of(ErrorCode.VERSION_CONFLICT);
+        }
+    }
+
+    private static String requireCardNumber(String raw) {
+        if (raw == null || !CARD_NUMBER.matcher(raw).matches()) {
+            throw PaymentMethodErrors.cardNumberInvalid();
+        }
+        return raw;
+    }
+
+    /**
+     * 발급 전 표기. 제공자가 마스킹 번호를 주면 그 값으로 덮어쓴다.
+     *
+     * <p>앞 6자리와 뒤 4자리만 남긴다 — 카드번호 전체는 어디에도 저장하지 않는다(§1.8).
+     */
+    /** 제공자가 발급사를 알려주기 전의 값. 등록이 거절되면 이 값으로 남는다. */
+    private static final String UNKNOWN_ISSUER = "UNKNOWN";
+
+    private static String maskedHint(String cardNumber) {
+        return cardNumber.substring(0, 6) + "******" + cardNumber.substring(12);
+    }
+
+    /** 제공자에게 보내는 사용자 식별자. 카드와 무관한 우리 쪽 값이다. */
+    private static String customerKeyOf(Long userId) {
+        // 승인 시각에 쓰는 값과 반드시 같아야 하므로 채번을 한곳에 모았다(CustomerKeys).
+        // 두 곳에서 따로 만들면 규칙이 갈라지는 순간 모든 자동구매가 거절된다.
+        return com.getit.contract.CustomerKeys.of(userId);
+    }
+
+    private static String newProviderIdempotencyKey() {
+        return UUID.randomUUID().toString();
+    }
+
+    private record Prepared(Long id, String providerIdempotencyKey) {
+    }
+
+    private record Revoked(Long id, TerminationResult result, String providerIdempotencyKey) {
+    }
+}

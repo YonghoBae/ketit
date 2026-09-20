@@ -11,9 +11,10 @@ import { useStore } from '../data/store'
 import Bubble from '../features/chat/Bubble'
 import ChatComposer from '../features/chat/ChatComposer'
 import { parseCondition, type Condition } from '../features/chat/parseCondition'
+import { cardClass } from '../features/my/ui'
 
 /**
- * 원본 agent-chat (4280) · agent-chat-new (4308). 대화로 예약구매 조건을 만든다.
+ * 원본 agent-chat (4280) · agent-chat-new (4308). 대화로 자동구매 조건을 만든다.
  *
  * `/agents/:agentId/chat`은 이미 정리된 조건의 대화 기록이라 원본대로 조건 확인
  * 화면(`/agents/new`)으로 넘긴다. `/agents/new/chat`은 여기서 조건 요약을 확정해
@@ -28,7 +29,7 @@ const defaults = {
   seatType: agentFormOptions.seatTypes[0],
   seatGrade: agentFormOptions.seatGrades[2],
   requireAdjacent: false,
-  trustScore: agentFormOptions.trustScores[0],
+  reviewScore: agentFormOptions.reviewScores[0],
   expiry: agentFormOptions.expiries[2],
   payMode: 'NOTIFY_ONLY',
 } satisfies Omit<AgentDraft, 'title' | 'maxPrice'>
@@ -73,7 +74,7 @@ export default function AgentChatPage() {
 
   return (
     <div className="flex flex-col gap-3">
-      <h1 className="sr-only">예약구매 조건 대화</h1>
+      <h1 className="sr-only">자동구매 조건 대화</h1>
 
       <div className="flex flex-col gap-3">
         {[...scripted, ...turns].map((turn) => (
@@ -106,8 +107,8 @@ export default function AgentChatPage() {
       )}
 
       {condition && (
-        <section className="flex flex-col gap-2 rounded-md bg-surface p-4 shadow-sm">
-          <h2 className="text-base font-bold text-ink">이 조건으로 예약구매를 등록할까요?</h2>
+        <section className={`${cardClass} flex flex-col gap-2`}>
+          <h2 className="text-base font-bold text-ink">이 조건으로 자동구매를 등록할까요?</h2>
           <dl className="flex flex-col gap-1 text-sm">
             <div className="flex justify-between gap-4 border-t border-line-subtle pt-2">
               <dt className="text-ink-secondary">공연명</dt>
@@ -127,12 +128,12 @@ export default function AgentChatPage() {
             </div>
             <div className="flex justify-between gap-4 border-t border-line-subtle pt-2">
               <dt className="text-ink-secondary">구매 방식</dt>
-              <dd className="font-bold text-ink">알림 전용 (NOTIFY_ONLY)</dd>
+              <dd className="font-bold text-ink">알림 전용</dd>
             </div>
           </dl>
           <p className="text-xs text-ink-secondary">
             대화에서 정하지 않은 회차·좌석·신뢰점수는 기본값으로 등록돼요. 세부 조건은{' '}
-            <Link to="/agents/new" className="font-bold text-green-deep underline">
+            <Link to="/agents/new" className="font-bold text-brand-green underline">
               조건 직접 입력
             </Link>
             에서 정할 수 있어요.
@@ -141,11 +142,12 @@ export default function AgentChatPage() {
             type="button"
             onClick={() => {
               addAgent({ ...defaults, title: condition.title, maxPrice: condition.maxPrice })
-              navigate('/agents')
+              // 등록을 마친 대화는 히스토리에서 뺀다. 뒤로 눌러 되돌아가면 또 등록된다.
+              navigate('/agents', { replace: true })
             }}
-            className="min-h-[52px] rounded-md bg-green-deep text-base font-bold text-surface hover:bg-green"
+            className="min-h-[52px] rounded-md bg-ink text-base font-bold text-surface hover:opacity-90"
           >
-            이 조건으로 예약구매 등록하기
+            이 조건으로 자동구매 등록하기
           </button>
         </section>
       )}

@@ -22,11 +22,11 @@ describe('useStore', () => {
         title: '뮤지컬 데스노트',
         sessions: ['8/25(월) 19:30'],
         quantityLabel: '2매',
-        seatType: '지정석 (RESERVED)',
+        seatType: '지정석',
         seatGrade: 'VIP석 / R석',
         requireAdjacent: true,
         maxPrice: 165000,
-        trustScore: '4.0점 이상',
+        reviewScore: '4.0점 이상',
         expiry: '회차 시작 3시간 전 자동 종료',
         payMode: 'AUTO_PAY',
       })
@@ -36,12 +36,29 @@ describe('useStore', () => {
     expect(agent.title).toBe('뮤지컬 데스노트')
     expect(agent.status).toBe('ACTIVE')
     // 카드에는 더 이상 그리지 않지만 복원한 조건은 그대로 저장된다.
-    expect(agent.seatTypeLabel).toBe('지정석 (RESERVED) · 연석 보증')
-    expect(agent.trustScore).toBe('4.0점 이상')
+    expect(agent.seatTypeLabel).toBe('지정석 · 연석 보증')
+    expect(agent.reviewScore).toBe('4.0점 이상')
     expect(agent.expiry).toBe('회차 시작 3시간 전 자동 종료')
     // 카드 표기는 시드 카드와 같은 짧은 형식이다.
     expect(agent.sessionLabel).toBe('8/25')
     expect(agent.conditionSummary).toBe('VIP/R석 · 2매 연석 · 165,000원 이하')
+  })
+
+  it('pauses an ACTIVE agent and leaves a PAUSED one untouched', () => {
+    const { result } = renderHook(() => useStore(), { wrapper })
+    const status = (id: string) => result.current.agents.find((a) => a.id === id)!.status
+    expect(status('agent-2')).toBe('ACTIVE')
+    act(() => {
+      result.current.pauseAgent('agent-2')
+    })
+    expect(status('agent-2')).toBe('PAUSED')
+    // 이미 멈춘 자동구매도, 없는 id도 무변경 — `confirmOrder`와 같은 가드다.
+    act(() => {
+      result.current.pauseAgent('agent-1')
+      result.current.pauseAgent('nope')
+    })
+    expect(status('agent-1')).toBe('PAUSED')
+    expect(result.current.agents).toHaveLength(2)
   })
 
   it('creates a PAID order priced from the ticket', () => {
@@ -263,7 +280,7 @@ describe('useStore — MY', () => {
   })
 })
 
-describe('useStore — 판매·역경매', () => {
+describe('useStore — 판매·자동인하', () => {
   it('adds an AVAILABLE normal listing', () => {
     const { result } = renderHook(() => useStore(), { wrapper })
     let id = ''
@@ -292,7 +309,7 @@ describe('useStore — 판매·역경매', () => {
       reverseId = result.current.addSellerListing({
         ticketId: 'jekyll',
         kind: 'DUTCH',
-        badge: '실시간 인하 중',
+        badge: '자동인하 중',
         subLabel: '공연까지 6일',
         reverse: {
           sessionId: 'jekyll-0902',

@@ -19,7 +19,7 @@ describe('ReverseDetailPage', () => {
   it('shows the stored dutch prices without simulating a tick', () => {
     renderAt('/reverse/listings/rv-laughs')
     expect(
-      screen.getByRole('heading', { level: 1, name: '역경매 티켓' }),
+      screen.getByRole('heading', { level: 1, name: '자동인하 티켓' }),
     ).toBeInTheDocument()
     expect(screen.getByText('178,000원')).toBeInTheDocument()
     expect(screen.getByText('174,000원')).toBeInTheDocument()
@@ -42,8 +42,8 @@ describe('ReverseDetailPage', () => {
 
   it('keeps its heading for an unknown listing', () => {
     renderAt('/reverse/listings/rev-1')
-    expect(screen.getByRole('heading', { level: 1, name: '역경매 티켓' })).toBeInTheDocument()
-    expect(screen.getByText(/역경매를 찾을 수 없어요/)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: '자동인하 티켓' })).toBeInTheDocument()
+    expect(screen.getByText(/자동인하를 찾을 수 없어요/)).toBeInTheDocument()
   })
 })
 
@@ -62,7 +62,7 @@ describe('ReverseSetupPage', () => {
     const target = screen.getByLabelText('목표 구매가')
     await user.clear(target)
     await user.type(target, '180000')
-    await user.click(screen.getByRole('button', { name: /목표가 예약구매 걸기/ }))
+    await user.click(screen.getByRole('button', { name: /자동구매 걸기/ }))
     expect(screen.getByRole('alert')).toHaveTextContent(
       '목표가는 현재가 178,000원 이하로 입력해주세요.',
     )
@@ -75,9 +75,9 @@ describe('ReverseSetupPage', () => {
     const target = screen.getByLabelText('목표 구매가')
     await user.clear(target)
     await user.type(target, '150000')
-    await user.click(screen.getByRole('button', { name: '150,000원에 목표가 예약구매 걸기' }))
+    await user.click(screen.getByRole('button', { name: '150,000원에 자동구매 걸기' }))
     expect(
-      screen.getByRole('heading', { level: 1, name: '역경매 목표가 예약' }),
+      screen.getByRole('heading', { level: 1, name: '자동구매' }),
     ).toBeInTheDocument()
     expect(screen.getAllByText('150,000원 이하').length).toBe(2)
     // 총액은 store가 계산한다: 150,000 + 3,000 배송비 + 0 수수료.
@@ -98,18 +98,23 @@ describe('ReverseAgentPage', () => {
   it('cancels the reservation and stops offering the cancel action', async () => {
     const user = userEvent.setup()
     renderAt('/reverse/target-1')
-    await user.click(screen.getByRole('button', { name: '목표가 예약구매 해제' }))
-    expect(screen.getByText('예약구매 해제됨')).toBeInTheDocument()
+    // 해제 버튼도 오렌지 글자가 아니라 오렌지 판 위 ink다 (AA).
+    expect(screen.getByRole('button', { name: '자동구매 해제' })).toHaveClass(
+      'bg-orange-soft',
+      'text-ink',
+    )
+    await user.click(screen.getByRole('button', { name: '자동구매 해제' }))
+    expect(screen.getByText('자동구매 해제됨')).toBeInTheDocument()
     expect(
-      screen.queryByRole('button', { name: '목표가 예약구매 해제' }),
+      screen.queryByRole('button', { name: '자동구매 해제' }),
     ).not.toBeInTheDocument()
   })
 
   it('keeps its heading for an unknown reservation', () => {
     renderAt('/reverse/rev-1')
     expect(
-      screen.getByRole('heading', { level: 1, name: '역경매 목표가 예약' }),
+      screen.getByRole('heading', { level: 1, name: '자동구매' }),
     ).toBeInTheDocument()
-    expect(screen.getByText(/목표가 예약을 찾을 수 없어요/)).toBeInTheDocument()
+    expect(screen.getByText(/자동구매를 찾을 수 없어요/)).toBeInTheDocument()
   })
 })

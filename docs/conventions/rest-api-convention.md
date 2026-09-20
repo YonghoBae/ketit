@@ -99,6 +99,7 @@ POST /api/automatic-purchases/{agentId}/extend
 | `GET /api/users/{userId}/reviews` | `docs/api/account-api.md` |
 | 공연·회차 조회 4개 | `docs/api/performance-catalog-api.md` |
 | `GET /api/listings/{listingId}` (매물 상세) | `docs/api/listing-api.md` |
+| `GET /api/home/dutch-listings` (홈 DUTCH 목록) | `docs/api/listing-api.md` |
 | `GET /api/search/listings`, `GET /api/search/filter-options` | `docs/api/search-api.md` |
 
 이 목록에 없는 엔드포인트는 모두 인증을 요구한다.

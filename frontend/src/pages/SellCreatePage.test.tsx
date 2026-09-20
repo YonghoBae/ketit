@@ -1,114 +1,246 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '../api'
 import App from '../App'
-import { StoreProvider, useStore } from '../data/store'
+import { AuthProvider } from '../auth/AuthProvider'
+import { StoreProvider } from '../data/store'
+import { previewListingWorkspace } from '../features/sell/previewListingWorkspace'
+import { listingWorkspace } from '../features/sell/workspace'
+import { sessionLabel } from '../features/sell/sellControls'
 
-/** 등록 결과를 store에서 직접 읽는다 — `/my/sales`는 다른 웨이브 소관이다. */
-function Probe() {
-  const { sellerListings, reverseListings } = useStore()
-  return (
-    <output data-testid="probe">
-      {sellerListings.length}/{reverseListings.length}/{sellerListings[0].status}/
-      {sellerListings[0].kind}
-    </output>
-  )
+vi.mock('../features/sell/workspace', async () => {
+  const { previewListingWorkspace: demo } = await import('../features/sell/previewListingWorkspace')
+  return { listingWorkspace: { ...demo, create: vi.fn(), update: vi.fn(), eligibility: vi.fn(demo.eligibility), ocrAutofill: vi.fn(demo.ocrAutofill) } }
+})
+function renderSell(path = '/sell') {
+  return render(<AuthProvider><StoreProvider><MemoryRouter initialEntries={[path]}><App /></MemoryRouter></StoreProvider></AuthProvider>)
 }
-
-function renderSell() {
-  return render(
-    <StoreProvider>
-      <MemoryRouter initialEntries={['/sell']}>
-        <App />
-      </MemoryRouter>
-      <Probe />
-    </StoreProvider>,
-  )
+const next = () => fireEvent.click(screen.getByRole('button', { name: '다음' }))
+const back = () => fireEvent.click(screen.getByRole('button', { name: '이전' }))
+const seoul = (iso: string) => new Date(Date.parse(iso) + 9 * 3600000).toISOString().slice(0, 16)
+/** 1단계: 검색 → 카드 탭 → 회차 칩. 검색 버튼·드롭다운·더 보기가 없어졌다. */
+const slow = { timeout: 4000 }
+async function pickShow() {
+  fireEvent.change(await screen.findByLabelText('공연 검색', {}, slow), { target: { value: '미리보기' } })
+  fireEvent.click(await screen.findByRole('button', { name: /KETIT 미리보기 공연/ }, slow))
+  const sessions = await previewListingWorkspace.sessions(101)
+  const label = sessionLabel(seoul(sessions.items[0].startsAt))
+  fireEvent.click(await screen.findByRole('radio', { name: label }, slow))
 }
-
-const probe = () => screen.getByTestId('probe').textContent
-const submit = () => screen.getByRole('button', { name: '티켓 등록 완료하기' })
-
-describe('SellCreatePage', () => {
-  it('renders the form with the KOPIS face value and no shipping-fee input', () => {
+/** 4단계까지 정상값으로 채운다: VIP(기본) · 1층 12열 5번 · 1매 · 100,000원 · 모바일 PIN(기본). */
+async function fill() {
+  await pickShow(); next()
+  await screen.findByRole('radio', { name: /VIP/ }, slow)
+  fireEvent.change(screen.getByLabelText('층'), { target: { value: '1' } })
+  fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
+  fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5' } })
+  next()
+  fireEvent.change(await screen.findByLabelText('판매가', {}, slow), { target: { value: '100000' } })
+  next()
+  await screen.findByRole('button', { name: '판매 등록하기' }, slow)
+}
+beforeEach(() => {
+  vi.clearAllMocks(); vi.mocked(listingWorkspace.eligibility).mockImplementation(previewListingWorkspace.eligibility)
+  vi.mocked(listingWorkspace.ocrAutofill).mockImplementation(previewListingWorkspace.ocrAutofill)
+  vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:test'), revokeObjectURL: vi.fn() }))
+})
+afterEach(() => vi.unstubAllGlobals())
+describe('listing registration and editing', () => {
+  it('정산 예정액이 입력에 따라 바뀌고 수수료 0원을 보여준다', async () => {
     renderSell()
-    expect(screen.getByRole('heading', { level: 1, name: '판매 등록' })).toBeInTheDocument()
-    expect(screen.getByText('VIP석 1매 정가 (구입가격 상한)')).toBeInTheDocument()
-    expect(screen.getAllByText('190,000원').length).toBeGreaterThan(0)
-    // ESCROW-AMT-002 — 배송비는 플랫폼 상수다. 판매자가 입력할 수 있으면 안 된다.
-    expect(screen.queryByLabelText(/배송비/)).not.toBeInTheDocument()
-    expect(screen.queryByRole('spinbutton', { name: /배송/ })).not.toBeInTheDocument()
+    await fill()
+    // 100,000원 x 1매, 모바일 PIN이므로 배송비 없음
+    expect(screen.getByText('판매자 정산 예정액').closest('div')).toHaveTextContent('100,000원')
+    expect(screen.getByText('플랫폼 중개 수수료').closest('div')).toHaveTextContent('0원')
+    back(); back()
+    fireEvent.change(await screen.findByLabelText('매수'), { target: { value: '2' } })
+    fireEvent.change(screen.getByLabelText('좌석 번호 2'), { target: { value: '7' } })
+    next()
+    // 배송은 제공하지 않는다 — 선택지에도, 정산 표에도 없다
+    expect(screen.queryByRole('button', { name: /배송/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '직접 협의' })).toBeInTheDocument()
+    next()
+    await waitFor(() => expect(screen.getByText('판매자 정산 예정액').closest('div')).toHaveTextContent('200,000원'))
+    expect(screen.queryByText('배송비')).not.toBeInTheDocument()
+    expect(screen.getByText(/티켓 금액 \(2매\)/).closest('div')).toHaveTextContent('200,000원')
+  })
+  it('단계의 오류 개수를 요약하고 첫 오류로 포커스를 옮기며 다음으로 넘기지 않는다', async () => {
+    renderSell()
+    await pickShow(); next()
+    await screen.findByRole('radio', { name: /VIP/ })
+    // 층과 좌석 번호가 비어 있다 — 열만 채운다
+    fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
+    next()
+    expect(await screen.findByText(/입력 2곳을 확인해주세요/)).toBeInTheDocument()
+    expect(screen.queryByLabelText('판매가')).not.toBeInTheDocument()
+    expect(listingWorkspace.create).not.toHaveBeenCalled()
+    await waitFor(() => expect(screen.getByLabelText('층')).toHaveFocus())
+  })
+  it('공연을 고르지 않으면 다음 버튼이 비활성이다', async () => {
+    renderSell()
+    await screen.findByLabelText('공연 검색')
+    expect(screen.getByRole('button', { name: '다음' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: '판매 등록하기' })).not.toBeInTheDocument()
+  })
+  it('검색 결과에 포스터 자리·장르·공연장·기간이 함께 보이고 고르면 카드 한 장으로 접힌다', async () => {
+    renderSell()
+    fireEvent.change(await screen.findByLabelText('공연 검색'), { target: { value: '미리보기' } })
+    const card = await screen.findByRole('button', { name: /KETIT 미리보기 공연/ })
+    expect(card).toHaveTextContent('CONCERT · 미리보기 공연장')
+    fireEvent.click(card)
+    await screen.findByRole('radiogroup', { name: '회차' })
+    expect(screen.queryByLabelText('공연 검색')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '변경' }))
+    expect(await screen.findByLabelText('공연 검색')).toBeInTheDocument()
+  })
+  it('회차는 칩으로 고르고 목록에 없을 때만 직접 입력이 열린다', async () => {
+    renderSell()
+    fireEvent.change(await screen.findByLabelText('공연 검색'), { target: { value: '미리보기' } })
+    fireEvent.click(await screen.findByRole('button', { name: /KETIT 미리보기 공연/ }))
+    await screen.findByRole('radiogroup', { name: '회차' })
+    expect(screen.queryByLabelText('공연 회차 일시')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '목록에 없어요' }))
+    expect(screen.getByLabelText('공연 회차 일시')).toBeInTheDocument()
   })
 
-  it('adds exactly one AVAILABLE listing for a valid normal sale', async () => {
-    const user = userEvent.setup()
+  it('keeps partial OCR values when the seller searches for an unmatched performance', async () => {
+    const result = await previewListingWorkspace.ocrAutofill('token', new File([], 'ticket.png'))
+    vi.mocked(listingWorkspace.ocrAutofill).mockResolvedValue({ ...result, performanceId: null, performanceTitle: null, seatGrade: 'UNKNOWN' })
     renderSell()
-    expect(probe()).toBe('3/3/AVAILABLE/DUTCH')
-    await user.click(submit())
-    expect(probe()).toBe('4/3/AVAILABLE/NORMAL')
+    fireEvent.click(await screen.findByRole('button', { name: /티켓 사진으로 채우기/ }))
+    fireEvent.change(await screen.findByLabelText('티켓 이미지 선택'), { target: { files: [new File(['ticket'], 'ticket.png', { type: 'image/png' })] } })
+    fireEvent.click(screen.getByRole('button', { name: '티켓 읽기' }))
+    fireEvent.click(await screen.findByRole('button', { name: '확인한 정보 적용' }))
+    fireEvent.change(await screen.findByLabelText('공연 검색'), { target: { value: '미리보기' } })
+    fireEvent.click(await screen.findByRole('button', { name: /KETIT 미리보기 공연/ }))
+    await screen.findByRole('radiogroup', { name: '회차' })
+    // 사진 회차가 목록 칩과 같으면 칩이 켜지고 자유 입력은 뜨지 않는다
+    expect(screen.getByRole('radio', { name: sessionLabel(seoul(result.sessionStartsAt!)) })).toBeChecked()
+    expect(screen.queryByLabelText('공연 회차 일시')).not.toBeInTheDocument()
+    next()
+    await screen.findByRole('radio', { name: /VIP/ })
+    expect(screen.getByLabelText('좌석 번호 1')).toHaveValue('5')
+    expect(screen.getByRole('alert')).toHaveTextContent('UNKNOWN')
+    expect(screen.getByRole('alert')).toHaveTextContent('공연 등급을 다시 선택')
   })
-
-  it('rejects a price above the face value and adds nothing', async () => {
-    const user = userEvent.setup()
+  it('preserves OCR fields through catalog loading, allows edits and submits the same validated payload', async () => {
+    vi.mocked(listingWorkspace.create).mockResolvedValue(await previewListingWorkspace.get(7101))
     renderSell()
-    const price = screen.getByLabelText('1매당 판매 단가')
-    await user.clear(price)
-    await user.type(price, '200000')
-    await user.click(submit())
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      '판매가는 정가 190,000원 이하로만 등록할 수 있어요.',
-    )
-    expect(probe()).toBe('3/3/AVAILABLE/DUTCH')
+    fireEvent.click(await screen.findByRole('button', { name: /티켓 사진으로 채우기/ }))
+    fireEvent.change(await screen.findByLabelText('티켓 이미지 선택'), { target: { files: [new File(['ticket'], 'ticket.png', { type: 'image/png' })] } })
+    fireEvent.click(screen.getByRole('button', { name: '티켓 읽기' }))
+    fireEvent.click(await screen.findByRole('button', { name: '확인한 정보 적용' }))
+    await screen.findByRole('radiogroup', { name: '회차' })
+    expect(screen.getByRole('radio', { checked: true })).toBeInTheDocument()
+    next()
+    await screen.findByRole('radio', { name: /VIP/ })
+    expect(screen.getByLabelText('좌석 번호 1')).toHaveValue('5')
+    fireEvent.change(screen.getByLabelText('매수'), { target: { value: '2' } })
+    fireEvent.click(screen.getByRole('radio', { name: /^R\s?99,000원/ }))
+    fireEvent.change(screen.getByLabelText('좌석 번호 2'), { target: { value: '6' } })
+    next()
+    expect(await screen.findByLabelText('판매가')).toHaveValue(null)
+    fireEvent.change(screen.getByLabelText('판매가'), { target: { value: '90000' } })
+    next()
+    fireEvent.click(await screen.findByRole('button', { name: '판매 등록하기' }))
+    await screen.findByRole('heading', { name: '판매 관리' })
+    expect(listingWorkspace.create).toHaveBeenCalledWith('mock-token', expect.objectContaining({ quantity: 2, seatGrade: 'R', seatNumbers: [5, 6], price: 90000, delivery: ['PIN'] }))
+    expect(vi.mocked(listingWorkspace.create).mock.calls[0][1]).not.toHaveProperty('faceValue')
   })
-
-  it('rejects a dutch floor price above its start price', async () => {
-    const user = userEvent.setup()
-    renderSell()
-    await user.click(screen.getByRole('radio', { name: /역경매 \(더치옥션\)/ }))
-    const floor = screen.getByLabelText('최저 단가 (하한가)')
-    await user.clear(floor)
-    await user.type(floor, '185000')
-    const start = screen.getByLabelText('시작 단가 (상한)')
-    await user.clear(start)
-    await user.type(start, '180000')
-    await user.click(submit())
-    expect(screen.getByRole('alert')).toHaveTextContent('최저가는 시작가보다 높을 수 없어요.')
-    expect(probe()).toBe('3/3/AVAILABLE/DUTCH')
+  it('submits a valid normal listing once and prevents duplicate pending submission', async () => {
+    let resolve!: (item: Awaited<ReturnType<typeof listingWorkspace.create>>) => void
+    vi.mocked(listingWorkspace.create).mockReturnValue(new Promise((done) => { resolve = done }))
+    renderSell(); await fill()
+    const button = screen.getByRole('button', { name: '판매 등록하기' })
+    fireEvent.click(button); fireEvent.click(button)
+    expect(listingWorkspace.create).toHaveBeenCalledTimes(1)
+    expect(listingWorkspace.create).toHaveBeenCalledWith('mock-token', expect.objectContaining({ price: 100000, seatNumbers: [5], type: 'NORMAL' }))
+    expect(screen.getByRole('button', { name: '저장 중…' })).toBeDisabled()
+    resolve(await previewListingWorkspace.get(7101))
+    await screen.findByRole('heading', { name: '판매 관리' })
   })
-
-  it('rejects a dutch start price above the face value', async () => {
-    const user = userEvent.setup()
+  it('rejects malformed seat input without modifying it', async () => {
     renderSell()
-    await user.click(screen.getByRole('radio', { name: /역경매 \(더치옥션\)/ }))
-    const start = screen.getByLabelText('시작 단가 (상한)')
-    await user.clear(start)
-    await user.type(start, '195000')
-    await user.click(submit())
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      '시작가는 정가 190,000원 이하로만 등록할 수 있어요.',
-    )
-    expect(probe()).toBe('3/3/AVAILABLE/DUTCH')
+    await pickShow(); next()
+    await screen.findByRole('radio', { name: /VIP/ })
+    fireEvent.change(screen.getByLabelText('층'), { target: { value: '1' } })
+    fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
+    fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5a' } })
+    next()
+    expect(await screen.findByRole('alert')).toHaveTextContent('양의 정수')
+    expect(screen.getByLabelText('좌석 번호 1')).toHaveValue('5a')
+    expect(listingWorkspace.create).not.toHaveBeenCalled()
   })
-
-  it('creates a linked reverse listing for a valid dutch sale', async () => {
-    const user = userEvent.setup()
+  it('자동인하를 고르면 시작가·최저가·간격을 받고 결과를 문장으로 미리 보여준다', async () => {
+    vi.mocked(listingWorkspace.create).mockResolvedValue(await previewListingWorkspace.get(7102))
     renderSell()
-    await user.click(screen.getByRole('radio', { name: /역경매 \(더치옥션\)/ }))
-    expect(screen.getByText('190,000원 ➔ 최저 140,000원 (총 12회 인하)')).toBeInTheDocument()
-    await user.click(submit())
-    expect(probe()).toBe('4/4/AVAILABLE/DUTCH')
+    await pickShow(); next()
+    await screen.findByRole('radio', { name: /VIP/ })
+    fireEvent.change(screen.getByLabelText('층'), { target: { value: '1' } })
+    fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
+    fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5' } })
+    next()
+    fireEvent.click(await screen.findByRole('radio', { name: /자동인하/ }))
+    fireEvent.change(screen.getByLabelText('시작가'), { target: { value: '120000' } })
+    fireEvent.change(screen.getByLabelText('최저가'), { target: { value: '100000' } })
+    fireEvent.change(screen.getByLabelText('얼마씩'), { target: { value: '5000' } })
+    fireEvent.change(screen.getByLabelText('얼마마다'), { target: { value: '60' } })
+    expect(screen.getByRole('status')).toHaveTextContent('1시간마다 5,000원씩 · 약 4시간 뒤 100,000원에서 멈춤')
+    next()
+    fireEvent.click(await screen.findByRole('button', { name: '판매 등록하기' }))
+    await screen.findByRole('heading', { name: '판매 관리' })
+    expect(listingWorkspace.create).toHaveBeenCalledWith('mock-token', expect.objectContaining({ type: 'DUTCH', dutch: expect.objectContaining({ startPrice: 120000, floorPrice: 100000, stepAmount: 5000, stepIntervalMin: 60 }) }))
   })
-
-  it('requires at least one transfer method', async () => {
-    const user = userEvent.setup()
+  it('blocks registration when account, card or seller status is not eligible', async () => {
+    vi.mocked(listingWorkspace.eligibility).mockResolvedValue({ userId: 1, verifiedAccount: false, activeCard: false, sellerStatus: 'TEMPORARILY_SUSPENDED' })
     renderSell()
-    await user.click(screen.getByRole('checkbox', { name: /PIN \/ 모바일 전달/ }))
-    await user.click(screen.getByRole('checkbox', { name: /현장 수령/ }))
-    await user.click(submit())
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      '양도 / 배송 방식을 1개 이상 선택해주세요.',
-    )
-    expect(probe()).toBe('3/3/AVAILABLE/DUTCH')
+    expect(await screen.findByRole('alert')).toHaveTextContent('정산 계좌 인증')
+    expect(screen.getByRole('link', { name: '결제·정산 설정하러 가기' })).toHaveAttribute('href', '/my/payments')
+    expect(screen.getByRole('alert')).toHaveTextContent('판매가 제한')
+    expect(screen.getByRole('button', { name: '다음' })).toBeDisabled()
+    expect(listingWorkspace.create).not.toHaveBeenCalled()
+  })
+  it('preserves inputs on server errors and provides conflict reload instead of automatic retry', async () => {
+    vi.mocked(listingWorkspace.update).mockRejectedValue(new ApiError(409, 'VERSION_CONFLICT', '충돌'))
+    renderSell('/sell/7101/edit')
+    await screen.findByRole('radio', { name: /VIP/ })
+    next()
+    await screen.findByLabelText('판매가')
+    next()
+    fireEvent.change(await screen.findByLabelText('설명 (선택)'), { target: { value: '변경 설명' } })
+    fireEvent.click(screen.getByRole('button', { name: '변경 내용 저장' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('다른 곳에서')
+    expect(screen.getByLabelText('설명 (선택)')).toHaveValue('변경 설명')
+    expect(listingWorkspace.update).toHaveBeenCalledWith('mock-token', 7101, { version: 0, description: '변경 설명' })
+    expect(listingWorkspace.update).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('button', { name: /최신 상태 다시/ })).toBeInTheDocument()
+  })
+  it('locks trading fields for sold listings and dutch pricing for existing auctions', async () => {
+    const view = renderSell('/sell/7103/edit')
+    expect(await screen.findByLabelText('설명 (선택)')).not.toBeDisabled()
+    expect(screen.getByRole('heading', { name: '설명만 바꿀 수 있어요' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('판매가')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '이전' })).not.toBeInTheDocument()
+    view.unmount()
+    renderSell('/sell/7102/edit')
+    await screen.findByRole('radio', { name: /VIP/ })
+    next()
+    expect(await screen.findByLabelText('시작가')).toBeDisabled()
+    expect(screen.getByRole('radio', { name: /일반 판매/ })).toBeDisabled()
+  })
+  it('refuses another sellers direct edit route', async () => {
+    vi.mocked(listingWorkspace.eligibility).mockResolvedValue({ userId: 999, verifiedAccount: true, activeCard: true, sellerStatus: 'ACTIVE' })
+    renderSell('/sell/7101/edit')
+    expect(await screen.findByRole('alert')).toHaveTextContent('권한')
+    expect(screen.queryByRole('button', { name: '변경 내용 저장' })).not.toBeInTheDocument()
+  })
+  it('navigates to management with keyboard', async () => {
+    const user = userEvent.setup()
+    renderSell(); await waitFor(() => expect(screen.getByLabelText('공연 검색')).toBeEnabled())
+    screen.getAllByRole('link', { name: '판매 관리' }).at(-1)!.focus()
+    await user.keyboard('{Enter}')
+    await screen.findByRole('heading', { name: '판매 관리' })
   })
 })

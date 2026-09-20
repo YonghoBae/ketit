@@ -1,239 +1,132 @@
-import { Link } from 'react-router'
-import {
-  CheckCircleIcon,
-  HeartIcon,
-  HomeIcon,
-  MessageIcon,
-  ShieldIcon,
-  SlidersIcon,
-  UserIcon,
-  BellIcon,
-} from '../../AppShell/icons'
-import { ClockIcon, MenuGroup, MenuItem, cardClass } from '../../features/my/ui'
-import {
-  addresses,
-  notificationSettings,
-  paymentMethods,
-  reviewCount,
-  settlementAccount,
-  userProfile,
-  won,
-} from '../../data/mockData'
-import { useStore } from '../../data/store'
+import { useState, type ReactNode } from 'react'
+import { Link, useNavigate } from 'react-router'
+import { useAuth } from '../../auth/AuthProvider'
+import { USE_MOCK_API } from '../../config/runtime'
+import Button from '../../features/common/Button'
+import { LoadingState } from '../../features/common/AsyncState'
+import { cardClass, MenuGroup, MenuItem } from '../../features/my/ui'
+import { useMyProfile } from '../../features/profile/useProfileResource'
+import { ProfileError } from '../../features/profile/ProfileFeedback'
 
-function Stat({ label, value, accent }: { label: string; value: string; accent?: boolean }) {
-  return (
-    <div className="min-w-0 text-center">
-      <dt className="text-xs font-semibold text-ink-secondary">{label}</dt>
-      <dd className={`mt-0.5 text-sm font-bold ${accent ? 'text-green-deep' : 'text-ink'}`}>
-        {value}
-      </dd>
+const quickLinks = [
+  ['구매 내역', '/my/purchases', 'purchase'],
+  ['판매 관리', '/my/listings', 'sale'],
+  ['찜한 티켓', '/my/wishlist', 'wishlist'],
+] as const
+
+const menuGroups = [
+  {
+    // `자동구매`(/agents)를 여기 두지 않는다. 하단 탭 2번과 같은 화면이라 중복이고,
+    // 무엇보다 `MenuItem`의 `›`는 "들어갔다 나올 수 있다"는 약속인데 탭 루트에는
+    // 뒤로가 없어 그 약속을 못 지킨다. 이 그룹의 나머지는 전부 /my/* 하위 화면이다.
+    title: '구매 관리',
+    entries: [
+      ['내 가격제안', '/my/offers'],
+      ['최근 본 티켓', '/my/recent'],
+    ],
+  },
+  {
+    // `내 매물 관리`(/my/listings)를 여기 두지 않는다. 위 `판매 관리` 타일과 같은
+    // 화면이다 — 예전에는 타일이 /my/sales, 메뉴가 /my/listings로 갈려 있었고 한쪽에만
+    // 수정·삭제가, 다른 쪽에만 판매 내역이 있었다.
+    title: '판매 관리',
+    entries: [
+      ['내 판매 제재 이력', '/my/violations'],
+    ],
+  },
+  {
+    title: '결제 · 정산',
+    entries: [
+      ['등록 카드', '/my/payments'],
+      ['정산 계좌', '/my/accounts'],
+      ['포인트', '/my/points'],
+    ],
+  },
+  {
+    title: '프로필 · 계정',
+    entries: [
+      ['프로필 관리', '/my/profile'],
+      ['배송지 관리', '/my/addresses'],
+      ['알림 설정', '/my/notifications'],
+    ],
+  },
+  {
+    title: '리뷰 · 고객지원',
+    entries: [
+      ['받은 거래 리뷰', '/my/reviews'],
+      ['고객센터', '/my/support'],
+    ],
+  },
+] as const
+
+function QuickLinkIcon({ type }: { type: (typeof quickLinks)[number][2] }) {
+  const common = { width: 24, height: 24, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true }
+  if (type === 'purchase') return <svg {...common}><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5" /></svg>
+  if (type === 'sale') return <svg {...common}><path d="M4 7h16l-1 13H5L4 7ZM8 7a4 4 0 0 1 8 0" /></svg>
+  return <svg {...common}><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.9-8.6a5.5 5.5 0 0 0-.1-7.8z" /></svg>
+}
+
+function QuickLink({ label, to, icon }: { label: string; to: string; icon: ReactNode }) {
+  return <Link to={to} className="flex min-h-[104px] min-w-0 flex-col items-center justify-center gap-2 px-2 py-4 text-center transition-colors hover:bg-soft">
+    <span className="grid h-9 w-9 place-items-center text-brand-green">{icon}</span>
+    <span className="text-sm font-bold text-ink">{label}</span>
+  </Link>
+}
+
+function MyProfileOverview({ nickname, pointBalance }: { nickname: string; pointBalance: number }) {
+  return <section className={`${cardClass} grid gap-4`} aria-label="내 프로필 요약">
+    <div className="flex items-center gap-3">
+      <span aria-hidden="true" className="grid size-14 shrink-0 place-items-center rounded-full bg-green-soft text-xl font-bold text-brand-green">{[...nickname][0]}</span>
+      <div className="min-w-0 flex-1">
+        <h2 className="break-all text-xl font-extrabold">{nickname}</h2>
+        <p className="mt-1 text-sm text-ink-secondary">보유 포인트 <strong className="text-ink">{pointBalance.toLocaleString('ko-KR')}P</strong></p>
+      </div>
+      <Link to="/my/profile" className="inline-flex min-h-11 shrink-0 items-center rounded-pill border border-line px-3 text-sm font-bold text-brand-green transition-colors hover:bg-soft">프로필 관리</Link>
     </div>
-  )
+  </section>
 }
 
-function SummaryBlock({
-  title,
-  to,
-  total,
-  cells,
-}: {
-  title: string
-  to: string
-  total: string
-  cells: { label: string; value: number; highlight?: boolean }[]
-}) {
-  return (
-    <Link to={to} className={`${cardClass} block`}>
-      <div className="mb-3 flex items-center justify-between">
-        <strong className="text-sm font-bold text-ink">{title}</strong>
-        <span className="text-xs text-ink-secondary">{total} ›</span>
-      </div>
-      <div className="grid grid-cols-3 gap-2">
-        {cells.map((c) => (
-          <div
-            key={c.label}
-            className={`min-w-0 rounded-sm px-2 py-2.5 text-center ${
-              c.highlight ? 'bg-green-soft' : 'bg-soft'
-            }`}
-          >
-            <span className="block truncate text-xs text-ink-secondary">{c.label}</span>
-            <strong
-              className={`mt-0.5 block text-base font-bold ${
-                c.highlight ? 'text-green-deep' : 'text-ink'
-              }`}
-            >
-              {c.value}
-            </strong>
-          </div>
-        ))}
-      </div>
-    </Link>
-  )
-}
-
-/**
- * 원본 `seller-auction` 5195. MY 홈이자 나머지 10개 화면의 진입점.
- * 요약 숫자는 전부 store 배열에서 계산한다 — 원본이 하드코딩한 값과
- * 다르면(구매확정 리뷰 14 → 12, 정산 완료 1 → 0) 실제 데이터가 이긴다.
- */
 export default function MyHomePage() {
-  const { orders, agents, wishlist, recentlyViewed, sellerListings } = useStore()
-
-  const watchingAgents = agents.filter((a) => a.status === 'ACTIVE').length
-  const inEscrow = orders.filter((o) => o.status === 'PAID' || o.status === 'TICKET_SENT').length
-  const confirmed = orders.filter((o) => o.status === 'CONFIRMED').length
-  const purchaseTotal = orders.length + watchingAgents
-
-  const dutch = sellerListings.filter((l) => l.kind === 'DUTCH').length
-  const normal = sellerListings.filter((l) => l.kind === 'NORMAL').length
-  const settled = sellerListings.filter((l) => l.status === 'SOLD').length
-
-  const notificationsOn = notificationSettings.filter((n) => n.defaultOn).length
-  const escrowOrder = orders[0]
-
-  return (
-    <div className="flex flex-col gap-3">
-      <h1 className="sr-only">MY</h1>
-
-      <section className={`${cardClass} flex gap-3`}>
-        <span
-          aria-hidden="true"
-          className="flex h-14 w-14 shrink-0 items-center justify-center rounded-pill bg-green-soft text-lg font-bold text-green-deep"
-        >
-          {userProfile.initials}
-        </span>
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <strong className="text-base font-bold text-ink">{userProfile.name}</strong>
-            {/* 원본은 이 배지도 후기 화면 링크였지만 44px 타겟이 될 수 없어 표시로만 둔다.
-                후기 화면은 아래 `12개 보기`와 메뉴 두 줄로 여전히 닿는다. */}
-            <span className="rounded-pill border border-green-line bg-green-soft px-2 py-0.5 text-xs font-bold text-green-deep">
-              신뢰점수 ★ {userProfile.trustScore}
-            </span>
-          </div>
-          <p className="truncate text-xs text-ink-secondary">
-            {userProfile.email} · {userProfile.verifiedLabel}
-          </p>
-          <div className="mt-1 flex gap-2">
-            <Link
-              to="/my/profile"
-              className="flex min-h-[44px] flex-1 items-center justify-center rounded-sm bg-soft px-3 text-sm font-semibold text-ink"
-            >
-              프로필 관리
-            </Link>
-            <Link
-              to="/my/wishlist"
-              className="flex min-h-[44px] flex-1 items-center justify-center rounded-sm bg-soft px-3 text-sm font-semibold text-ink"
-            >
-              관심 티켓 {wishlist.length}
-            </Link>
-          </div>
+  const { data: profile, loading, error, reload } = useMyProfile()
+  const { logout } = useAuth()
+  const navigate = useNavigate()
+  const [notice, setNotice] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function signOut() {
+    if (USE_MOCK_API) { setNotice('미리보기에는 실제 로그인 세션이 없습니다.'); return }
+    setBusy(true)
+    try {
+      const request = logout()
+      navigate('/', { replace: true })
+      await request
+    }
+    finally { setBusy(false) }
+  }
+  return <div className="grid w-full gap-4">
+    <h1 className="sr-only">MY</h1>
+    {loading && <LoadingState />}
+    {!!error && <ProfileError error={error} retry={() => void reload()} />}
+    {profile && <>
+      <MyProfileOverview nickname={profile.nickname} pointBalance={profile.pointBalance} />
+      {(profile.sellSuspendedUntil || profile.reactivationPendingListingCount > 0) && (
+        <section className={`${cardClass} grid gap-2 text-sm`} aria-label="판매 계정 상태">
+          {profile.sellSuspendedUntil && <p><strong>일시 판매 정지</strong> · 종료 예정 {new Date(profile.sellSuspendedUntil).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })}</p>}
+          {profile.reactivationPendingListingCount > 0 && <p>다시 활성화할 매물이 {profile.reactivationPendingListingCount}개 있습니다. <Link className="font-bold text-brand-green underline" to="/my/listings">내 매물 관리</Link>에서 확인해주세요.</p>}
+        </section>
+      )}
+      <section aria-labelledby="my-quick-links-title">
+        <h2 id="my-quick-links-title" className="mb-2 px-1 text-base font-extrabold">거래 현황</h2>
+        <div className="grid grid-cols-3 divide-x divide-line overflow-hidden rounded-md bg-surface shadow-sm">
+          {quickLinks.map(([label, to, type]) => <QuickLink key={to} label={label} to={to} icon={<QuickLinkIcon type={type} />} />)}
         </div>
       </section>
-
-      <dl className={`${cardClass} grid grid-cols-3 divide-x divide-line`}>
-        <Stat label="판매자 상태" value={userProfile.sellerStatusLabel} accent />
-        <Stat label="판매자 취소" value={userProfile.sellerCancelLabel} />
-        <div className="min-w-0 text-center">
-          <dt className="text-xs font-semibold text-ink-secondary">구매확정 리뷰</dt>
-          <dd className="text-sm font-bold text-ink">
-            <Link
-              to="/my/reviews"
-              className="flex min-h-[44px] items-center justify-center px-1 text-green-deep"
-            >
-              {reviewCount}개 보기 ›
-            </Link>
-          </dd>
-        </div>
-      </dl>
-
-      <SummaryBlock
-        title="구매 내역"
-        to="/my/purchases"
-        total={`전체 ${purchaseTotal}건`}
-        cells={[
-          { label: '예약구매 대기', value: watchingAgents },
-          { label: '에스크로 보관', value: inEscrow, highlight: inEscrow > 0 },
-          { label: '구매확정', value: confirmed },
-        ]}
-      />
-
-      <SummaryBlock
-        title="판매 내역"
-        to="/my/sales"
-        total={`전체 ${sellerListings.length}건`}
-        cells={[
-          { label: '역경매 진행', value: dutch, highlight: dutch > 0 },
-          { label: '일반 판매 중', value: normal },
-          { label: '정산 완료', value: settled },
-        ]}
-      />
-
-      <MenuGroup title="나의 거래 & 자산 관리">
-        <MenuItem
-          icon={<HeartIcon />}
-          label="관심 티켓 목록"
-          value={`${wishlist.length}개 티켓 찜함`}
-          to="/my/wishlist"
-        />
-        {escrowOrder && (
-          <MenuItem
-            icon={<ShieldIcon />}
-            label="GETIT 페이 보관 자산"
-            value={`${won(userProfile.payBalance)} (${userProfile.payAccountLabel})`}
-            to={`/trade/${escrowOrder.id}`}
-          />
-        )}
-        <MenuItem
-          icon={<ClockIcon />}
-          label="최근 본 티켓"
-          value={`${recentlyViewed.length}개 티켓`}
-          to="/my/recent"
-        />
-      </MenuGroup>
-
-      <MenuGroup title="신뢰 등급 및 거래 후기">
-        <MenuItem
-          icon={<UserIcon />}
-          label="GETIT 레벨"
-          value={`${userProfile.level} · ${userProfile.levelTitle}`}
-          to="/my/reviews"
-        />
-        <MenuItem
-          icon={<CheckCircleIcon />}
-          label="받은 거래 후기"
-          value={`${reviewCount}개 후기 보기`}
-          to="/my/reviews"
-        />
-      </MenuGroup>
-
-      <MenuGroup title="내 정보 & 설정">
-        <MenuItem
-          icon={<HomeIcon />}
-          label="주소록 관리"
-          value={addresses[0].address}
-          to="/my/addresses"
-        />
-        <MenuItem
-          icon={<SlidersIcon />}
-          label="결제 정보 & 정산 계좌"
-          value={`${settlementAccount.shortLabel} / ${paymentMethods[0].label}`}
-          to="/my/payments"
-        />
-        <MenuItem
-          icon={<BellIcon />}
-          label="알림 설정"
-          value={`${notificationsOn}개 알림 ON`}
-          to="/my/notifications"
-        />
-        <MenuItem
-          icon={<MessageIcon />}
-          label="고객센터 & 공지사항"
-          value="1:1 문의"
-          to="/my/support"
-        />
-      </MenuGroup>
-    </div>
-  )
+      <nav aria-label="마이페이지 메뉴">
+        {menuGroups.map((group) => <MenuGroup key={group.title} title={group.title}>
+          {group.entries.map(([label, to]) => <MenuItem key={to} icon={null} label={label} value="" to={to} />)}
+        </MenuGroup>)}
+      </nav>
+      <Button variant="secondary" busy={busy} onClick={() => void signOut()}>로그아웃</Button>
+      {notice && <p role="status">{notice}</p>}
+    </>}
+  </div>
 }

@@ -19,7 +19,6 @@ import {
   chatThreads,
   disputeReasons,
   faqEntries,
-  notificationSettings,
   paymentMethods,
   priceOffers,
   recentlyViewed,
@@ -80,11 +79,11 @@ describe('agentFromDraft', () => {
         title: '지킬앤하이드',
         sessions: ['8/25(월) 19:30', '8/27(수) 19:30'],
         quantityLabel: '2매',
-        seatType: '지정석 (RESERVED)',
+        seatType: '지정석',
         seatGrade: 'VIP석 / R석',
         requireAdjacent: true,
         maxPrice: 150000,
-        trustScore: '4.0점 이상',
+        reviewScore: '4.0점 이상',
         expiry: '회차 시작 3시간 전 자동 종료',
         payMode: 'AUTO_PAY',
       },
@@ -97,11 +96,11 @@ describe('agentFromDraft', () => {
     // 새로 만든 카드도 시드 카드(`initialAgents[0]`)와 같은 형식이다.
     expect(agent.conditionSummary).toBe('VIP/R석 · 2매 연석 · 150,000원 이하')
     expect(agent.conditionSummary).toBe(initialAgents[0].conditionSummary)
-    // 복원된 조건이 저장된 예약구매까지 실제로 실린다.
+    // 복원된 조건이 저장된 자동구매까지 실제로 실린다.
     expect(agent.sessionLabel).toBe('8/25, 8/27')
     expect(agent.sessionLabel).toBe(initialAgents[0].sessionLabel)
-    expect(agent.seatTypeLabel).toBe('지정석 (RESERVED) · 연석 보증')
-    expect(agent.trustScore).toBe('4.0점 이상')
+    expect(agent.seatTypeLabel).toBe('지정석 · 연석 보증')
+    expect(agent.reviewScore).toBe('4.0점 이상')
     expect(agent.expiry).toBe('회차 시작 3시간 전 자동 종료')
   })
 
@@ -110,11 +109,11 @@ describe('agentFromDraft', () => {
       title: 'DAY6 2026 WORLD TOUR',
       sessions: [],
       quantityLabel: '1매',
-      seatType: '스탠딩 (STANDING)',
+      seatType: '스탠딩',
       seatGrade: '스탠딩',
       requireAdjacent: false,
       maxPrice: 130000,
-      trustScore: '무관',
+      reviewScore: '무관',
       expiry: '회차 당일 자동 종료',
       payMode: 'NOTIFY_ONLY',
     } satisfies AgentDraft
@@ -131,18 +130,18 @@ describe('agentFromDraft', () => {
         title: 'DAY6 2026 WORLD TOUR',
         sessions: [],
         quantityLabel: '1매',
-        seatType: '스탠딩 (STANDING)',
+        seatType: '스탠딩',
         seatGrade: '스탠딩',
         requireAdjacent: false,
         maxPrice: 130000,
-        trustScore: '무관',
+        reviewScore: '무관',
         expiry: '회차 당일 자동 종료',
         payMode: 'NOTIFY_ONLY',
       },
       4,
     )
     expect(agent.sessionLabel).toBe('전체 회차')
-    expect(agent.seatTypeLabel).toBe('스탠딩 (STANDING)')
+    expect(agent.seatTypeLabel).toBe('스탠딩')
   })
 })
 
@@ -263,7 +262,6 @@ const collections: Record<string, { id: string }[]> = {
   reviews,
   addresses,
   paymentMethods,
-  notificationSettings,
   faqEntries,
   reverseListings,
   sellerListings,

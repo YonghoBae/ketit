@@ -1,0 +1,83 @@
+package com.getit.finance;
+
+import com.getit.common.idempotency.Idempotent;
+import com.getit.common.page.CursorPage;
+import com.getit.common.page.CursorPageRequest;
+import com.getit.common.web.QueryParameters;
+import com.getit.finance.dto.PaymentReconcileResponse;
+import com.getit.finance.dto.ReconcileRequest;
+import com.getit.finance.dto.RefundReconcileResponse;
+import com.getit.finance.dto.ReviewRequiredPaymentItem;
+import com.getit.finance.dto.SettlementReconcileResponse;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * 관리자 금융 대사 API. 계약의 정본은 docs/api/trade-api.md §5다.
+ *
+ * <p>{@code /api/admin/**}는 {@code SecurityConfig}가 이미 {@code ADMIN} 역할로 잠갔다.
+ * {@code USER} 토큰의 호출은 403이며 여기서 다시 검사하지 않는다.
+ *
+ * <p>세 대사 경로 모두 {@code Idempotency-Key}가 필수다 — 금전 기록을 확정하는 명령이기
+ * 때문이다(§1.6). 목록은 조회라 요구하지 않는다.
+ *
+ * <p><b>대사는 어떤 경우에도 새 승인·새 이체·새 카드 취소를 발행하지 않는다</b>
+ * ({@code AP-REC-001}, {@code AP-ORDER-008}). 세 도메인에 걸쳐 있어 한 클래스에 모았고,
+ * 상태 전이 자체는 각 영역의 확정 서비스가 수행한다.
+ */
+@RestController
+@Tag(name = "관리자 대사", description = "확인 대기 결제·정산·환불의 판정")
+public class AdminReconciliationController {
+
+    private final AdminReconciliationService reconciliationService;
+
+    public AdminReconciliationController(AdminReconciliationService reconciliationService) {
+        this.reconciliationService = reconciliationService;
+    }
+
+    @GetMapping("/api/admin/payments/review-required")
+    @Operation(summary = "확인 대기 결제 목록",
+            description = "오래 기다린 건이 먼저입니다. 제공자 식별자는 포함되지 않습니다.")
+    public CursorPage<ReviewRequiredPaymentItem> reviewRequired(
+            CursorPageRequest page, HttpServletRequest request) {
+        QueryParameters.requireOnly(request, "cursor", "limit");
+        return reconciliationService.reviewRequiredPayments(page);
+    }
+
+    @PostMapping("/api/admin/payments/{paymentId}/reconcile")
+    @Idempotent(operation = "RECONCILE_PAYMENT", resourceType = "PAYMENT",
+            idPathVariable = "paymentId")
+    @Operation(summary = "결제 판정",
+            description = "정상 성공 또는 정상 실패 전이로만 해소합니다. 새 승인은 발행하지 않습니다.")
+    public PaymentReconcileResponse reconcilePayment(
+            @PathVariable Long paymentId, @Valid @RequestBody ReconcileRequest request) {
+        return reconciliationService.reconcilePayment(paymentId, request);
+    }
+
+    @PostMapping("/api/admin/settlements/{settlementId}/reconcile")
+    @Idempotent(operation = "RECONCILE_SETTLEMENT", resourceType = "SETTLEMENT",
+            idPathVariable = "settlementId")
+    @Operation(summary = "정산 판정",
+            description = "주문은 CONFIRMED에 머물고 version도 증가하지 않습니다.")
+    public SettlementReconcileResponse reconcileSettlement(
+            @PathVariable Long settlementId, @Valid @RequestBody ReconcileRequest request) {
+        return reconciliationService.reconcileSettlement(settlementId, request);
+    }
+
+    @PostMapping("/api/admin/refunds/{refundId}/reconcile")
+    @Idempotent(operation = "RECONCILE_REFUND", resourceType = "REFUND",
+            idPathVariable = "refundId")
+    @Operation(summary = "환불 판정",
+            description = "새 카드 취소는 발행하지 않습니다. 성공은 결제를 상쇄로 표시합니다.")
+    public RefundReconcileResponse reconcileRefund(
+            @PathVariable Long refundId, @Valid @RequestBody ReconcileRequest request) {
+        return reconciliationService.reconcileRefund(refundId, request);
+    }
+}

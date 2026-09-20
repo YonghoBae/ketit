@@ -1,3 +1,4 @@
+import { performanceTitle } from '../../features/market/performanceTitle'
 import { Link, useParams } from 'react-router'
 import { ShieldIcon } from '../../AppShell/icons'
 import {
@@ -10,6 +11,7 @@ import {
 } from '../../data/mockData'
 import { useStore } from '../../data/store'
 import SellerCard from '../../features/ticket/SellerCard'
+import { cardClass } from '../../features/my/ui'
 
 /**
  * 원본 `reverse-detail` (4864). 가격은 fixture 고정값이며 하락 틱을 시뮬레이션하지 않는다
@@ -22,13 +24,13 @@ export default function ReverseDetailPage() {
   const ticket = listing && getTicket(listing.ticketId)
 
   return (
-    <div className="mx-auto flex max-w-[640px] flex-col gap-4">
-      <h1 className="sr-only text-2xl font-bold text-ink md:not-sr-only">역경매 티켓</h1>
+    <div className="flex flex-col gap-4">
+      <h1 className="sr-only">자동인하 티켓</h1>
 
       {!listing || !ticket ? (
         <p className="rounded-md bg-surface p-4 text-sm text-ink-secondary">
-          진행 중인 역경매를 찾을 수 없어요.{' '}
-          <Link to="/" className="font-bold text-green-deep underline">
+          진행 중인 자동인하를 찾을 수 없어요.{' '}
+          <Link to="/" className="font-bold text-brand-green underline">
             홈으로 돌아가기
           </Link>
         </p>
@@ -63,10 +65,10 @@ function ReverseDetailBody({
       </div>
 
       {/* 원본 `.reverse-panel` — 현재가 · 다음 가격 · 다음 인하까지. */}
-      <section className="rounded-md bg-surface p-4 shadow-sm">
+      <section className={cardClass}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="rounded-pill bg-orange-soft px-2 py-1 text-xs font-bold text-ink">
-            역경매 진행 중
+            자동인하 진행 중
           </span>
           <span className="text-xs text-ink-secondary">
             시작가 {won(listing.startPrice)} (정가)
@@ -86,8 +88,8 @@ function ReverseDetailBody({
             <dd className="text-sm font-bold text-ink">{won(listing.nextPrice)}</dd>
           </div>
           <div className="rounded-sm bg-soft p-3">
-            <dt className="text-xs text-ink-secondary">자동 인하까지</dt>
-            <dd className="text-sm font-bold text-green-deep">{listing.nextDropLabel}</dd>
+            <dt className="text-xs text-ink-secondary">자동인하까지</dt>
+            <dd className="text-sm font-bold text-brand-green">{listing.nextDropLabel}</dd>
           </div>
         </dl>
       </section>
@@ -95,7 +97,7 @@ function ReverseDetailBody({
       <dl className="grid grid-cols-3 gap-2">
         {[
           ['인하 금액', won(listing.stepAmount)],
-          ['가격 인하 주기', listing.stepIntervalLabel],
+          ['인하 주기', listing.stepIntervalLabel],
           ['인하 종료', listing.endLabel],
         ].map(([label, value]) => (
           <div key={label} className="rounded-md bg-soft p-3">
@@ -106,7 +108,7 @@ function ReverseDetailBody({
       </dl>
 
       <div>
-        <h2 className="text-xl font-bold text-ink">{ticket.title}</h2>
+        <h2 className="text-xl font-bold text-ink">{performanceTitle(ticket.title, ticket.venue)}</h2>
         <p className="mt-1 flex items-center gap-1.5 text-sm text-ink-secondary">
           {session ? sessionShowtime(session) : ticket.dateLabel}
           <span className="rounded-pill bg-orange-soft px-2 py-0.5 text-xs font-bold text-ink">
@@ -117,7 +119,7 @@ function ReverseDetailBody({
 
       <dl className="grid grid-cols-3 gap-3 rounded-md bg-surface p-4">
         {[
-          ['좌석등급', ticket.seatGrade],
+          ['좌석 등급', ticket.seatGrade],
           ['구역 · 열', ticket.seatDetail],
           ['매수', ticket.quantityLabel],
         ].map(([label, value]) => (
@@ -151,12 +153,12 @@ function ReverseDetailBody({
         </strong>
         <p className="mt-1 text-xs text-ink-secondary">
           지금 가격으로 바로 구매하거나 목표가를 정해 자동구매를 걸 수 있어요. 목표가에 도달하기
-          전에 다른 구매자가 먼저 구매하면 역경매가 종료됩니다.
+          전에 다른 구매자가 먼저 구매하면 자동인하가 종료됩니다.
         </p>
       </div>
 
       <p className="flex items-start gap-2 rounded-md bg-green-soft p-3 text-xs text-ink">
-        <ShieldIcon className="mt-0.5 size-5 shrink-0 text-green-deep" />
+        <ShieldIcon className="mt-0.5 size-5 shrink-0 text-brand-green" />
         <span>
           시작가가 <b className="font-bold">정가 {won(listing.startPrice)}</b>이고 아래로만
           움직여요. 구조적으로 정가를 넘을 수 없는 거래예요.
@@ -164,10 +166,10 @@ function ReverseDetailBody({
       </p>
 
       <div className="rounded-md bg-green-soft p-4">
-        <strong className="text-sm font-bold text-green-deep">양도 확인 후 정산</strong>
+        <strong className="text-sm font-bold text-brand-green">양도 확인 후 정산</strong>
         <p className="mt-1 text-xs text-ink">
           결제된 돈은 판매자에게 바로 지급되지 않아요. 티켓을 수령하고 앱에서 수령확인을 눌러야
-          GETIT이 판매자에게 정산해요. 기한 내 수령확인이 없으면 전액 환불해요.
+          KETIT이 판매자에게 정산해요. 기한 내 수령확인이 없으면 전액 환불해요.
         </p>
       </div>
 

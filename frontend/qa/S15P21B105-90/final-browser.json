@@ -1,0 +1,158 @@
+[
+  {
+    "width": 360,
+    "path": "/lastcall?view=calendar&date=2026-09-09",
+    "overflow": false
+  },
+  {
+    "width": 360,
+    "path": "/reverse/target-1",
+    "overflow": false
+  },
+  {
+    "width": 360,
+    "path": "/reverse/listings/rv-laughs",
+    "overflow": false
+  },
+  {
+    "width": 360,
+    "path": "/my/profile",
+    "overflow": false
+  },
+  {
+    "width": 360,
+    "path": "/sell",
+    "overflow": false
+  },
+  {
+    "width": 360,
+    "path": "/notifications",
+    "overflow": false
+  },
+  {
+    "width": 360,
+    "path": "/signup (real-mode anonymous)",
+    "overflow": false
+  },
+  {
+    "width": 360,
+    "monthHistoryUrl": "?view=calendar&date=2026-10-01"
+  },
+  {
+    "width": 393,
+    "path": "/lastcall?view=calendar&date=2026-09-09",
+    "overflow": false
+  },
+  {
+    "width": 393,
+    "path": "/reverse/target-1",
+    "overflow": false
+  },
+  {
+    "width": 393,
+    "path": "/reverse/listings/rv-laughs",
+    "overflow": false
+  },
+  {
+    "width": 393,
+    "path": "/my/profile",
+    "overflow": false
+  },
+  {
+    "width": 393,
+    "path": "/sell",
+    "overflow": false
+  },
+  {
+    "width": 393,
+    "path": "/notifications",
+    "overflow": false
+  },
+  {
+    "width": 393,
+    "path": "/signup (real-mode anonymous)",
+    "overflow": false
+  },
+  {
+    "width": 393,
+    "monthHistoryUrl": "?view=calendar&date=2026-10-01"
+  },
+  {
+    "width": 1440,
+    "path": "/lastcall?view=calendar&date=2026-09-09",
+    "overflow": false
+  },
+  {
+    "width": 1440,
+    "path": "/reverse/target-1",
+    "overflow": false
+  },
+  {
+    "width": 1440,
+    "path": "/reverse/listings/rv-laughs",
+    "overflow": false
+  },
+  {
+    "width": 1440,
+    "path": "/my/profile",
+    "overflow": false
+  },
+  {
+    "width": 1440,
+    "path": "/sell",
+    "overflow": false
+  },
+  {
+    "width": 1440,
+    "path": "/notifications",
+    "overflow": false
+  },
+  {
+    "width": 1440,
+    "path": "/signup (real-mode anonymous)",
+    "overflow": false
+  },
+  {
+    "width": 1440,
+    "monthHistoryUrl": "?view=calendar&date=2026-10-01"
+  },
+  {
+    "modal": {
+      "x": 16,
+      "y": 295,
+      "width": 328,
+      "height": 210
+    },
+    "shiftTabTrapped": false,
+    "escapeReturned": true
+  },
+  {
+    "path": "/no-such-route",
+    "url": "/",
+    "text": ""
+  },
+  {
+    "path": "/chat/invalid",
+    "url": "/chat/invalid",
+    "text": "주문 채팅\n\n미리보기입니다. 예시 대화이며 서버에 저장되지 않습니다. 실제 상대방과 실시간으로 연결되지 않습니다.\n\n주문 또는 채팅방을 찾을 수 없습니다.\n\n채팅방을 찾을 수 없습니다.\n\n채팅 목록으로"
+  },
+  {
+    "path": "/users/invalid",
+    "url": "/users/invalid",
+    "text": "판매자 프로필\n\n미리보기 모드입니다. 예시 프로필로 동작하며 서버에 저장되지 않습니다. 새로고침하면 초기화됩니다.\n\n프로필을 찾을 수 없습니다.\n\n프로필을 찾을 수 없습니다.\n\n마켓으로 돌아가기"
+  },
+  {
+    "path": "/tickets/invalid",
+    "url": "/",
+    "text": "마켓\n공연 검색\n전체\n콘서트\n뮤지컬\n\n모든 매물이 정가 이하 · 중개 수수료 0원\n\n실시간 인기차트\n\n지금 KETIT에서 관심이 모이는 공연이에요.\n\n전체\n콘서트\n뮤지컬\n1\n뮤지컬 지킬앤하이드\n샤롯데씨어터\n148,000원부터\n2계단 상승\n2\n뮤지컬 웃는 남자\n세종문화회관 대극장\n178,"
+  },
+  {
+    "path": "/sell/invalid/edit",
+    "url": "/sell/invalid/edit",
+    "text": "매물 수정\n내 매물 관리\n\n미리보기 모드입니다. 예시 데이터로 동작하며 서버에 저장되지 않습니다. 새로고침하면 초기화됩니다.\n\n요청을 처리하지 못했어요.\n\n매물을 찾을 수 없습니다.\n\n다시 불러오기"
+  },
+  {
+    "keyboardFileChooser": true,
+    "cancelLeavesSelection": 1
+  }
+]

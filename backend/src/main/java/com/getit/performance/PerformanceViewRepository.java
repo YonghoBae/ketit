@@ -1,0 +1,120 @@
+package com.getit.performance;
+
+import java.time.Instant;
+import java.util.List;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+/**
+ * 조회 기록과 인기 순위. 계약의 정본은 `PERF-VIEW-001`·`PERF-VIEW-002`다.
+ *
+ * <p>순위 쿼리가 유효단가를 계산하므로 {@code com.getit.search.SearchRepository}와 같은 식을
+ * 쓴다 — 정본은 `listing-api.md` §2.3이고, 두 곳이 같은 수식을 각자 적고 있다는 뜻이다.
+ * 한 곳으로 모으려면 SQL 조각을 공유해야 하는데 패키지 경계를 넘는 의존이 생긴다. 지금은
+ * 수식이 바뀌면 두 곳을 같이 고쳐야 한다는 점을 여기 적어 둔다.
+ */
+@Repository
+public class PerformanceViewRepository {
+
+    /** 더치 매물의 조회 시점 단가. `listing-api.md` §2.3. */
+    private static final String UNIT_PRICE = """
+            CASE WHEN l.type = 'NORMAL' THEN l.price ELSE
+              CASE WHEN d.step_interval_min <= 0 OR d.step_amount <= 0
+                THEN GREATEST(d.start_price, d.floor_price)
+                WHEN :now <= d.started_at THEN d.start_price
+                ELSE GREATEST(d.floor_price, d.start_price - d.step_amount *
+                  FLOOR(TIMESTAMPDIFF(MICROSECOND, d.started_at, :now)
+                    / (CAST(d.step_interval_min AS DECIMAL(20,0)) * 60000000))) END
+            END
+            """;
+
+    private final JdbcClient jdbc;
+
+    public PerformanceViewRepository(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    /** 같은 회원·공연을 이 시각 이후에 이미 봤는가. 한 시간 창 중복 판정에 쓴다. */
+    boolean viewedSince(long userId, long performanceId, Instant since) {
+        Integer count = jdbc.sql("""
+                        SELECT COUNT(*) FROM performance_view
+                        WHERE user_id = :userId AND performance_id = :performanceId AND viewed_at >= :since
+                        """)
+                .param("userId", userId)
+                .param("performanceId", performanceId)
+                .param("since", since)
+                .query(Integer.class)
+                .single();
+        return count > 0;
+    }
+
+    /**
+     * 최근 조회가 많은 공연. **거래 가능한 매물이 있는 공연만** 담는다(`PERF-VIEW-002`) —
+     * 조회가 많아도 살 수 없으면 목록이 쓸모없다.
+     *
+     * <p>조회 집계와 매물 집계를 각각 묶은 뒤 조인한다. 한 쿼리에서 두 축을 같이 세면
+     * 조회 수가 매물 수만큼 부풀려진다.
+     */
+    List<PopularRow> popular(Instant since, Instant now, int limit) {
+        return jdbc.sql("""
+                        SELECT p.id AS performance_id, p.title, p.genre, p.venue_name, p.poster_url,
+                               v.view_count, a.listing_count, a.lowest_unit_price
+                        FROM (SELECT performance_id, COUNT(*) AS view_count
+                              FROM performance_view
+                              WHERE viewed_at >= :since
+                              GROUP BY performance_id) v
+                        JOIN performance p ON p.id = v.performance_id
+                        JOIN (SELECT s.performance_id,
+                                     COUNT(*) AS listing_count,
+                                     MIN(%s) AS lowest_unit_price
+                              FROM listing l
+                              JOIN performance_session s ON s.id = l.session_id
+                              LEFT JOIN listing_dutch d ON d.listing_id = l.id
+                              WHERE l.status = 'AVAILABLE' AND l.deleted_at IS NULL
+                              GROUP BY s.performance_id) a ON a.performance_id = p.id
+                        ORDER BY v.view_count DESC, p.id ASC
+                        LIMIT :limit
+                        """.formatted(UNIT_PRICE))
+                .param("since", since)
+                .param("now", now)
+                .param("limit", limit)
+                .query((rs, rowNum) -> new PopularRow(rs.getLong("performance_id"), rs.getString("title"),
+                        rs.getString("genre"), rs.getString("venue_name"), rs.getString("poster_url"),
+                        rs.getLong("view_count"), rs.getLong("listing_count"), rs.getInt("lowest_unit_price")))
+                .list();
+    }
+
+    /**
+     * 본인이 최근에 본 공연({@code PERF-VIEW-004}).
+     *
+     * <p>한 시간 창 때문에 같은 공연의 행이 여럿 생기므로({@code PERF-VIEW-001}) 공연마다
+     * 가장 최근 시각만 남겨 접는다 — 같은 공연이 세 번 나오는 목록은 "최근 본" 목록이 아니다.
+     *
+     * <p>{@code ix_view_dedup (user_id, performance_id, viewed_at)}을 그대로 탄다. 이 조회를
+     * 위해 테이블이나 인덱스를 새로 두지 않는 근거다.
+     */
+    List<ViewedRow> recentlyViewed(long userId, int limit) {
+        return jdbc.sql("""
+                        SELECT performance_id, MAX(viewed_at) AS viewed_at
+                        FROM performance_view
+                        WHERE user_id = :userId
+                        GROUP BY performance_id
+                        ORDER BY viewed_at DESC, performance_id DESC
+                        LIMIT :limit
+                        """)
+                .param("userId", userId)
+                .param("limit", limit)
+                .query((rs, rowNum) -> new ViewedRow(
+                        rs.getLong("performance_id"), rs.getTimestamp("viewed_at").toInstant()))
+                .list();
+    }
+
+    /** 최근 본 공연 한 줄. 공연 정보는 호출자가 카탈로그에서 채운다. */
+    public record ViewedRow(long performanceId, Instant viewedAt) {
+    }
+
+    /** 순위 한 줄. 화면이 쓰는 값만 담는다. */
+    public record PopularRow(long performanceId, String title, String genre, String venueName, String posterUrl,
+            long viewCount, long listingCount, int lowestUnitPrice) {
+    }
+}

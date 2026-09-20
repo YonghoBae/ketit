@@ -1,0 +1,208 @@
+package com.getit.refund;
+
+import com.getit.agent.PaymentMethodReader;
+import com.getit.contract.CardPaymentGateway;
+import com.getit.contract.NotificationService;
+import com.getit.contract.PointService;
+import com.getit.contract.ProviderOutcome;
+import com.getit.payment.PaymentStatus;
+import com.getit.payment.ProviderOrderIds;
+import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * 판매자 취소 페널티의 청구와 포인트 적립. 정본은 {@code ESCROW-PT-001~003}이다.
+ *
+ * <h2>환불과 완전히 독립이다</h2>
+ * <b>이 청구의 성패가 구매자 환불을 절대 막지 않는다</b>({@code ESCROW-PT-001}). 그래서 행도
+ * 스케줄도 따로다 — 한 흐름에 묶으면 페널티가 실패했을 때 환불이 함께 멈추는 코드가 언젠가
+ * 생긴다.
+ *
+ * <p>복구 사다리는 자동구매 카드 승인과 <b>똑같다</b>({@code ESCROW-PT-002}). 같은
+ * {@code provider_idempotency_key}로 재시도하고, 판별이 안 되면 {@code REVIEW_REQUIRED}다.
+ * 새 메커니즘을 만들지 않는다.
+ *
+ * <h2>적립은 확정된 뒤에만</h2>
+ * 청구가 {@code SUCCEEDED}로 확정되는 순간 그 전액을 구매자에게 포인트로 적립한다
+ * ({@code ESCROW-PT-003}). <b>청구가 끝내 성공하지 못하면 아무것도 적립하지 않는다</b> —
+ * 받지 못한 돈을 주는 셈이 되기 때문이다.
+ */
+@Service
+public class PenaltyExecutor {
+
+    private static final Logger log = LoggerFactory.getLogger(PenaltyExecutor.class);
+
+    private final CancellationPenaltyRepository penaltyRepository;
+    private final PenaltyTransactions transactions;
+    private final PaymentMethodReader paymentMethodReader;
+    private final CardPaymentGateway cardPaymentGateway;
+    private final JdbcClient jdbcClient;
+
+    public PenaltyExecutor(
+            CancellationPenaltyRepository penaltyRepository,
+            PenaltyTransactions transactions,
+            PaymentMethodReader paymentMethodReader,
+            CardPaymentGateway cardPaymentGateway,
+            JdbcClient jdbcClient) {
+
+        this.penaltyRepository = penaltyRepository;
+        this.transactions = transactions;
+        this.paymentMethodReader = paymentMethodReader;
+        this.cardPaymentGateway = cardPaymentGateway;
+        this.jdbcClient = jdbcClient;
+    }
+
+    /** 페널티 하나를 판매자 카드로 청구한다. */
+    public void execute(Long penaltyId) {
+        CancellationPenalty penalty = penaltyRepository.findById(penaltyId).orElse(null);
+        if (penalty == null || penalty.getStatus().isTerminal()) {
+            return;
+        }
+        String billingKey = findSellerBillingKey(penalty.getSellerId()).orElse(null);
+        if (billingKey == null) {
+            // 판매자에게 자동결제 카드가 없다. 청구할 수단이 없으므로 사람이 푼다.
+            log.warn("판매자 결제수단이 없어 페널티를 청구할 수 없다. penalty={}", penaltyId);
+            transactions.escalate(penaltyId);
+            return;
+        }
+        String idempotencyKey = transactions.commitIdempotencyKey(penaltyId);
+        String orderId = ProviderOrderIds.next();
+
+        CardPaymentGateway.CardApproval approval;
+        try {
+            // ---- 외부 호출 구간. 트랜잭션 밖이며 재시도는 같은 키로 온다 ----
+            approval = cardPaymentGateway.approve(
+                    idempotencyKey, orderId, billingKey,
+                    // 페널티는 판매자 카드로 청구한다. 그 사람의 빌링키에 대응하는 값이다.
+                    com.getit.contract.CustomerKeys.of(penalty.getSellerId()),
+                    penalty.getAmount());
+        } catch (UnsupportedOperationException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            log.warn("페널티 청구가 응답을 남기지 않았다. 같은 키로 재시도해 대사한다. penalty={}",
+                    penaltyId, e);
+            transactions.markUnknown(penaltyId);
+            return;
+        }
+
+        if (approval.outcome() == ProviderOutcome.SUCCEEDED) {
+            transactions.finalizeSuccessAndAward(penaltyId, approval.providerPaymentKey());
+        } else if (approval.outcome() == ProviderOutcome.FAILED) {
+            // 한도 초과 등 명확한 거절. 적립하지 않는다(ESCROW-PT-003).
+            transactions.finalizeFailure(penaltyId);
+        } else {
+            transactions.markUnknown(penaltyId);
+        }
+    }
+
+    /** 재시도로도 판별되지 않은 건을 관리자에게 넘긴다({@code ESCROW-PT-002}). */
+    public void escalate(Long penaltyId) {
+        transactions.escalate(penaltyId);
+    }
+
+    /**
+     * 판매자의 활성 자동결제 카드.
+     *
+     * <p>{@code payment_method}는 BE-1 소유라 읽기만 한다. 여러 장이면 가장 최근 것을 쓴다 —
+     * 페널티는 사용자가 카드를 고르는 조작이 아니므로 서버가 정해야 한다.
+     */
+    private Optional<String> findSellerBillingKey(Long sellerId) {
+        return jdbcClient.sql("""
+                        SELECT id FROM payment_method
+                        WHERE user_id = :id AND status = 'ACTIVE'
+                          AND billing_key IS NOT NULL AND revocation_requested_at IS NULL
+                        ORDER BY id DESC LIMIT 1
+                        """)
+                .param("id", sellerId)
+                .query(Long.class)
+                .optional()
+                .flatMap(paymentMethodReader::findBillingKey);
+    }
+
+    /**
+     * 페널티 실행의 트랜잭션 경계. 별도 빈인 이유는 정산·환불과 같다 — 같은 빈 안의 자기
+     * {@code @Transactional} 호출은 프록시를 거치지 않아 경계가 조용히 사라진다.
+     */
+    @Service
+    public static class PenaltyTransactions {
+
+        private final CancellationPenaltyRepository penaltyRepository;
+        private final NotificationService notificationService;
+        private final PointService pointService;
+        private final JdbcClient jdbcClient;
+
+        public PenaltyTransactions(
+                CancellationPenaltyRepository penaltyRepository,
+                NotificationService notificationService,
+                PointService pointService,
+                JdbcClient jdbcClient) {
+
+            this.penaltyRepository = penaltyRepository;
+            this.notificationService = notificationService;
+            this.pointService = pointService;
+            this.jdbcClient = jdbcClient;
+        }
+
+        /** 승인 발행 전에 멱등키를 커밋한다. 이미 있으면 그대로 쓴다 — 재시도가 같은 키를 써야 한다. */
+        @Transactional(propagation = Propagation.REQUIRES_NEW)
+        public String commitIdempotencyKey(Long penaltyId) {
+            CancellationPenalty penalty = penaltyRepository.findById(penaltyId).orElseThrow();
+            penalty.markIdempotencyKey(ProviderOrderIds.nextIdempotencyKey());
+            penaltyRepository.flush();
+            return penalty.getProviderIdempotencyKey();
+        }
+
+        /**
+         * 청구 성공과 포인트 적립을 한 트랜잭션에 적는다({@code ESCROW-PT-003}).
+         *
+         * <p>나뉘면 "판매자에게서는 걷었는데 구매자에게는 안 준" 상태가 실재하게 된다.
+         */
+        @Transactional(propagation = Propagation.REQUIRES_NEW)
+        public void finalizeSuccessAndAward(Long penaltyId, String providerPaymentKey) {
+            CancellationPenalty penalty = penaltyRepository.findById(penaltyId).orElseThrow();
+            if (penalty.getStatus() == PaymentStatus.SUCCEEDED) {
+                return;
+            }
+            penalty.succeed(providerPaymentKey);
+
+            Long buyerId = findBuyerId(penalty.getOrderId());
+            if (buyerId != null) {
+                pointService.award(buyerId, penalty.getAmount(), penalty.getId());
+                notificationService.notify(buyerId, "PENALTY_COMPENSATION", penalty.getOrderId(),
+                        "취소 보상 포인트가 적립되었습니다",
+                        penalty.getAmount() + "P가 적립되었습니다.",
+                        "/trade/" + penalty.getOrderId());
+            }
+        }
+
+        @Transactional(propagation = Propagation.REQUIRES_NEW)
+        public void finalizeFailure(Long penaltyId) {
+            penaltyRepository.findById(penaltyId).ifPresent(CancellationPenalty::fail);
+        }
+
+        @Transactional(propagation = Propagation.REQUIRES_NEW)
+        public void markUnknown(Long penaltyId) {
+            penaltyRepository.findById(penaltyId)
+                    .filter(p -> !p.getStatus().isTerminal())
+                    .ifPresent(CancellationPenalty::markUnknown);
+        }
+
+        @Transactional(propagation = Propagation.REQUIRES_NEW)
+        public void escalate(Long penaltyId) {
+            penaltyRepository.findById(penaltyId).ifPresent(CancellationPenalty::requireReview);
+        }
+
+        private Long findBuyerId(Long orderId) {
+            return jdbcClient.sql("SELECT buyer_id FROM `order` WHERE id = :id")
+                    .param("id", orderId)
+                    .query(Long.class)
+                    .optional()
+                    .orElse(null);
+        }
+    }
+}

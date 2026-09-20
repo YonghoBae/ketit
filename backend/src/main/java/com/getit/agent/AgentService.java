@@ -1,0 +1,340 @@
+package com.getit.agent;
+
+import com.getit.agent.dto.AgentResponse;
+import com.getit.agent.dto.AgentStateResponse;
+import com.getit.agent.dto.CreateAgentRequest;
+import com.getit.agent.dto.ExtendAgentRequest;
+import com.getit.agent.dto.RecreateAgentRequest;
+import com.getit.agent.dto.UpdateAgentRequest;
+import com.getit.common.error.ApiException;
+import com.getit.common.error.ErrorCode;
+import com.getit.common.page.Cursor;
+import com.getit.common.page.CursorCodec;
+import com.getit.common.page.CursorPage;
+import com.getit.common.page.CursorPageRequest;
+import com.getit.common.security.CurrentUserProvider;
+import com.getit.order.Order;
+import com.getit.order.OrderRepository;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.util.List;
+import org.springframework.data.domain.Limit;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+/**
+ * 자동구매 에이전트의 등록·조회·수정·연장·취소·재생성. 정본은 docs/api/trade-api.md §3이다.
+ *
+ * <p>이 서비스는 <b>외부 호출을 하지 않는다.</b> 제공자 호출 0회, {@code financial_operation} 0건이며
+ * 등록 시 카드 한도도 조회하지 않는다({@code AP-REG-002}). 결제는 매칭이 체결된 뒤에만 일어난다.
+ *
+ * <p>대신 커밋 이후 {@link AgentActivationTrigger}로 즉시 탐색을 건다. 트랜잭션 안에서 부르면
+ * 매물 행 잠금 구간에 외부 승인 호출이 끼어들고, 커밋 전에 부르면 아직 없는 행을 매칭하게 된다.
+ */
+@Service
+public class AgentService {
+
+    private final AgentRepository agentRepository;
+    private final AgentValidator validator;
+    private final PaymentMethodReader paymentMethodReader;
+    private final AgentActivationTrigger activationTrigger;
+    private final CurrentUserProvider currentUserProvider;
+    private final CursorCodec cursorCodec;
+    private final OrderRepository orderRepository;
+
+    public AgentService(
+            AgentRepository agentRepository,
+            AgentValidator validator,
+            PaymentMethodReader paymentMethodReader,
+            AgentActivationTrigger activationTrigger,
+            CurrentUserProvider currentUserProvider,
+            CursorCodec cursorCodec,
+            OrderRepository orderRepository) {
+        this.agentRepository = agentRepository;
+        this.validator = validator;
+        this.paymentMethodReader = paymentMethodReader;
+        this.activationTrigger = activationTrigger;
+        this.currentUserProvider = currentUserProvider;
+        this.cursorCodec = cursorCodec;
+        this.orderRepository = orderRepository;
+    }
+
+    // ---- 생성 -----------------------------------------------------------
+
+    @Transactional
+    public Long register(CreateAgentRequest request) {
+        Long userId = currentUserProvider.requireUserId();
+        Instant now = Instant.now();
+
+        AgentValidator.Candidate candidate = new AgentValidator.Candidate(
+                request.performanceId(),
+                request.sessionId(),
+                request.maxUnitPrice(),
+                request.quantity(),
+                request.paymentMethodId(),
+                request.seatType(),
+                orEmpty(request.seatGrades()),
+                orEmptyInts(request.floors()),
+                request.maxFrontNumber(),
+                Boolean.TRUE.equals(request.adjacentOnly()),
+                orEmpty(request.deliveryMethods()),
+                request.minSellerReviewScore(),
+                toInstant(request.expiresAt()));
+
+        validator.validate(candidate, now);
+        paymentMethodReader.requireUsable(candidate.paymentMethodId());
+
+        // 활성화 트리거와 응답 생성은 이 트랜잭션 밖이다. AgentRegistrationService를 보라.
+        return agentRepository.save(toNewAgent(userId, candidate)).getId();
+    }
+
+    @Transactional
+    public Long recreate(Long sourceAgentId, RecreateAgentRequest request) {
+        Long userId = currentUserProvider.requireUserId();
+        Instant now = Instant.now();
+
+        Agent source = requireOwnAgent(sourceAgentId, userId);
+        // 재생성은 종결된 것만 대상이다. ACTIVE·PAYMENT_PENDING·DONE은 아무것도 만들지 않는다.
+        if (!source.getStatus().isRecreatable()) {
+            throw AgentErrors.agentNotRecreatable();
+        }
+
+        Long paymentMethodId =
+                request.paymentMethodId() != null ? request.paymentMethodId() : source.getPaymentMethodId();
+        Instant expiresAt = toInstant(request.expiresAt());
+
+        // 조건은 원본에서 복사하되 만료시각과 결제수단은 새 값으로 다시 검증한다.
+        validator.validate(new AgentValidator.Candidate(
+                source.getPerformanceId(), source.getSessionId(), source.getMaxUnitPrice(),
+                source.getQuantity(), paymentMethodId, source.getSeatType(), source.getSeatGrades(),
+                source.getFloors(), source.getMaxFrontNumber(), source.isAdjacentOnly(),
+                source.getDeliveryMethods(), source.getMinSellerReviewScore(), expiresAt), now);
+        paymentMethodReader.requireUsable(paymentMethodId);
+
+        // 원본은 종결 상태와 version을 그대로 유지한다.
+        return agentRepository.save(source.copyForRecreate(paymentMethodId, expiresAt)).getId();
+    }
+
+    /**
+     * 활성화 트리거가 끝난 뒤 생성 응답을 다시 만든다.
+     *
+     * <p>즉시 탐색에서 체결이 일어났으면 상태가 {@code ACTIVE}가 아니므로, 등록 시점에 만든
+     * 응답을 그대로 돌려주면 사실과 다르다(SEQ-01: "등록 응답은 즉시 탐색이 끝난 뒤 반환한다").
+     */
+    @Transactional(readOnly = true)
+    public AgentResponse createdResponse(Long agentId, Long sourceAgentId) {
+        Agent agent = agentRepository.findById(agentId).orElseThrow();
+        return AgentResponse.created(agent, sourceAgentId, orderIdOf(agent));
+    }
+
+    // ---- 조회 -----------------------------------------------------------
+
+    @Transactional(readOnly = true)
+    public CursorPage<AgentResponse> list(List<AgentStatus> statuses, Long performanceId, CursorPageRequest page) {
+        Long userId = currentUserProvider.requireUserId();
+        Cursor cursor = page.cursor();
+
+        List<Agent> found = agentRepository.findPage(
+                userId,
+                performanceId,
+                statuses == null ? List.of() : statuses,
+                cursor == null ? null : cursor.createdAt(),
+                cursor == null ? null : cursor.id(),
+                Limit.of(page.fetchSize()));
+
+        // 한 건 더 읽어 다음 페이지 존재 여부를 판단한다. 그 한 건은 응답에 싣지 않는다.
+        boolean hasNext = found.size() > page.limit();
+        List<Agent> items = hasNext ? found.subList(0, page.limit()) : found;
+        List<AgentResponse> mapped = items.stream().map(AgentResponse::listItem).toList();
+
+        if (!hasNext) {
+            return CursorPage.last(mapped);
+        }
+        Agent last = items.get(items.size() - 1);
+        return CursorPage.of(mapped, cursorCodec.encode(new Cursor(last.getCreatedAt(), last.getId())));
+    }
+
+    @Transactional(readOnly = true)
+    public AgentResponse detail(Long agentId) {
+        Long userId = currentUserProvider.requireUserId();
+        Agent agent = requireOwnAgent(agentId, userId);
+        return AgentResponse.detail(
+                agent,
+                paymentMethodReader.findSummary(agent.getPaymentMethodId()).orElse(null),
+                orderIdOf(agent));
+    }
+
+    // ---- 변경 -----------------------------------------------------------
+
+    @Transactional
+    public AgentResponse update(Long agentId, UpdateAgentRequest request) {
+        Long userId = currentUserProvider.requireUserId();
+        Instant now = Instant.now();
+
+        Agent agent = requireMutableAgent(agentId, userId);
+        requireVersion(request.getVersion(), agent);
+
+        // 보낸 필드만 갱신하고 나머지는 현재 값을 유지한다. 병합이 끝난 최종 상태를 검증한다.
+        AgentValidator.Candidate merged = new AgentValidator.Candidate(
+                agent.getPerformanceId(),
+                agent.getSessionId(),
+                request.hasMaxUnitPrice() ? request.getMaxUnitPrice() : agent.getMaxUnitPrice(),
+                request.hasQuantity() ? request.getQuantity() : agent.getQuantity(),
+                request.hasPaymentMethodId() ? request.getPaymentMethodId() : agent.getPaymentMethodId(),
+                request.hasSeatType() ? request.getSeatType() : agent.getSeatType(),
+                request.hasSeatGrades() ? orEmpty(request.getSeatGrades()) : agent.getSeatGrades(),
+                request.hasFloors() ? orEmptyInts(request.getFloors()) : agent.getFloors(),
+                request.hasMaxFrontNumber() ? request.getMaxFrontNumber() : agent.getMaxFrontNumber(),
+                request.hasAdjacentOnly()
+                        ? Boolean.TRUE.equals(request.getAdjacentOnly()) : agent.isAdjacentOnly(),
+                request.hasDeliveryMethods()
+                        ? orEmpty(request.getDeliveryMethods()) : agent.getDeliveryMethods(),
+                request.hasMinSellerReviewScore()
+                        ? request.getMinSellerReviewScore() : agent.getMinSellerReviewScore(),
+                request.hasExpiresAt() ? toInstant(request.getExpiresAt()) : agent.getExpiresAt());
+
+        validator.validate(merged, now);
+        if (request.hasPaymentMethodId()) {
+            paymentMethodReader.requireUsable(merged.paymentMethodId());
+        }
+
+        agent.update(
+                merged.paymentMethodId(), merged.maxUnitPrice(), merged.quantity(), merged.seatType(),
+                merged.seatGrades(), merged.floors(), merged.maxFrontNumber(), merged.adjacentOnly(),
+                merged.deliveryMethods(), merged.minSellerReviewScore(), merged.expiresAt(), now);
+
+        flushForVersion();
+        activateAfterCommit(agent);
+        return AgentResponse.created(agent, null, orderIdOf(agent));
+    }
+
+    @Transactional
+    public AgentStateResponse extend(Long agentId, ExtendAgentRequest request) {
+        Long userId = currentUserProvider.requireUserId();
+        Instant now = Instant.now();
+
+        Agent agent = requireMutableAgent(agentId, userId);
+        requireVersion(request.version(), agent);
+
+        Instant expiresAt = toInstant(request.expiresAt());
+        // 연장도 요청 시각을 기준으로 두 상한을 다시 본다. 원래 만료시각 기준이 아니다.
+        validator.validate(new AgentValidator.Candidate(
+                agent.getPerformanceId(), agent.getSessionId(), agent.getMaxUnitPrice(), agent.getQuantity(),
+                agent.getPaymentMethodId(), agent.getSeatType(), agent.getSeatGrades(), agent.getFloors(),
+                agent.getMaxFrontNumber(), agent.isAdjacentOnly(), agent.getDeliveryMethods(),
+                agent.getMinSellerReviewScore(), expiresAt), now);
+
+        agent.extend(expiresAt, now);
+        flushForVersion();
+        activateAfterCommit(agent);
+        return AgentStateResponse.extended(agent);
+    }
+
+    @Transactional
+    public AgentStateResponse cancel(Long agentId, Integer version) {
+        Long userId = currentUserProvider.requireUserId();
+        Agent agent = requireMutableAgent(agentId, userId);
+        requireVersion(version, agent);
+        agent.cancel();
+        flushForVersion();
+        // 취소는 매칭을 다시 걸지 않는다. 알림도 없다.
+        return AgentStateResponse.cancelled(agent);
+    }
+
+    // ---- 내부 -----------------------------------------------------------
+
+    /**
+     * 변경 응답을 만들기 <b>전에</b> 강제로 플러시한다.
+     *
+     * <p>{@code @Version} 증가는 플러시 때 일어나므로, 그냥 두면 커밋 시점에 올라가고 응답에는
+     * 옛 {@code version}이 실린다. 클라이언트는 그 값을 다음 요청의 {@code version}으로 쓰므로
+     * 곧바로 409 {@code VERSION_CONFLICT}가 되는 자충수다.
+     *
+     * <p>덤으로, 동시 수정이 있으면 여기서 {@code OptimisticLockingFailureException}이 터져
+     * 응답을 만들기 전에 409로 갈린다 — 커밋 시점에 터지면 이미 200을 쓰고 있을 수 있다.
+     */
+    private void flushForVersion() {
+        agentRepository.flush();
+    }
+
+    /**
+     * 체결된 에이전트의 주문 id. {@code DONE}이 아니면 조회하지 않는다 — {@code orderId}는
+     * {@code status = DONE}일 때만 non-null이라는 것이 §3.1의 불변식이다.
+     *
+     * <p>{@code ux_order_agent}가 에이전트당 주문 하나를 보장하므로 이 조회는 단건이다(ERD §4.2).
+     */
+    private Long orderIdOf(Agent agent) {
+        if (agent.getStatus() != AgentStatus.DONE) {
+            return null;
+        }
+        return orderRepository.findByAgentId(agent.getId()).map(Order::getId).orElse(null);
+    }
+
+    private Agent requireOwnAgent(Long agentId, Long userId) {
+        return agentRepository.findByIdAndUserId(agentId, userId)
+                .orElseGet(() -> {
+                    // 어느 사용자에게도 없으면 404, 남의 것이면 403이다(escrow §1.2 (c)).
+                    if (agentRepository.existsById(agentId)) {
+                        throw ApiException.of(ErrorCode.FORBIDDEN);
+                    }
+                    throw AgentErrors.agentNotFound();
+                });
+    }
+
+    /** {@code ACTIVE}가 아니면 어떤 상태도 바꾸지 않고 409로 끝낸다({@code AP-REG-005}). */
+    private Agent requireMutableAgent(Long agentId, Long userId) {
+        Agent agent = requireOwnAgent(agentId, userId);
+        if (!agent.getStatus().isMutable()) {
+            throw AgentErrors.agentNotMutable();
+        }
+        return agent;
+    }
+
+    private void requireVersion(Integer requested, Agent agent) {
+        if (requested == null) {
+            throw ApiException.of(ErrorCode.VERSION_REQUIRED);
+        }
+        if (requested != agent.getVersion()) {
+            throw ApiException.of(ErrorCode.VERSION_CONFLICT);
+        }
+    }
+
+    /**
+     * 커밋 이후에 즉시 탐색을 건다({@code AP-MATCH-001}).
+     *
+     * <p>트랜잭션이 없으면(테스트 등) 곧바로 부른다.
+     */
+    private void activateAfterCommit(Agent agent) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            activationTrigger.activate(agent.getId());
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                activationTrigger.activate(agent.getId());
+            }
+        });
+    }
+
+    private Agent toNewAgent(Long userId, AgentValidator.Candidate c) {
+        return Agent.register(
+                userId, c.paymentMethodId(), c.performanceId(), c.sessionId(), c.maxUnitPrice(),
+                c.quantity(), c.seatType(), c.seatGrades(), c.floors(), c.maxFrontNumber(),
+                c.adjacentOnly(), c.deliveryMethods(), c.minSellerReviewScore(), c.expiresAt());
+    }
+
+    private static List<String> orEmpty(List<String> value) {
+        return value == null ? List.of() : List.copyOf(value);
+    }
+
+    private static List<Integer> orEmptyInts(List<Integer> value) {
+        return value == null ? List.of() : List.copyOf(value);
+    }
+
+    private static Instant toInstant(OffsetDateTime value) {
+        return value == null ? null : value.toInstant();
+    }
+}

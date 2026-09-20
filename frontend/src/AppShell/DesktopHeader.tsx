@@ -1,26 +1,41 @@
-import { Link, useLocation } from 'react-router'
+import { useRef, useState } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router'
+import Brand from './Brand'
+import Button from '../features/common/Button'
+import { buttonClass } from '../features/common/buttonStyles'
+import TextField from '../features/common/TextField'
 import { BellIcon, PlusIcon, UserIcon } from './icons'
 import { isNavActive } from './navActive'
+import { useAuth } from '../auth/AuthProvider'
 
 const links = [
   { to: '/', label: '마켓' },
+  { to: '/lastcall?view=calendar', label: '라스트콜 달력' },
   { to: '/search', label: '검색' },
-  { to: '/agents', label: '예약구매' },
+  { to: '/agents', label: '자동구매' },
   { to: '/chat', label: '채팅' },
 ]
 
-const iconButton = 'grid size-10 place-items-center rounded-full text-ink hover:bg-soft'
+const iconButton = 'grid size-11 place-items-center rounded-full text-ink hover:bg-soft'
 
 export default function DesktopHeader() {
-  const { pathname } = useLocation()
+  const location = useLocation()
+  const { pathname } = location
+  const navigate = useNavigate()
+  const { token, logout } = useAuth()
+  const [query, setQuery] = useState('')
+  const composing = useRef(false)
+  const signOut = async () => {
+    const request = logout()
+    navigate('/', { replace: true })
+    await request
+  }
 
   return (
     <header aria-label="데스크톱 헤더" className="hidden border-b border-line bg-surface md:block">
-      <div className="mx-auto flex h-16 max-w-[1200px] items-center gap-8 px-6">
-        <Link to="/" className="text-xl font-bold tracking-tight text-ink">
-          GETIT
-        </Link>
-        <nav aria-label="주요 메뉴" className="flex items-center gap-6">
+      <div className="mx-auto flex h-[76px] max-w-[1200px] items-center gap-5 px-6">
+        <Brand />
+        <nav aria-label="주요 메뉴" className="flex shrink-0 items-center gap-5 self-stretch">
           {links.map((link) => {
             const active = isNavActive(link.to, pathname)
             return (
@@ -28,17 +43,21 @@ export default function DesktopHeader() {
                 key={link.to}
                 to={link.to}
                 aria-current={active ? 'page' : undefined}
-                className={`text-sm font-semibold ${active ? 'text-green-deep' : 'text-ink-secondary'}`}
+                className={`relative flex items-center text-sm font-medium after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-brand-green after:transition-transform ${active ? 'text-brand-green after:scale-x-100' : 'text-ink-secondary after:scale-x-0 hover:text-ink'}`}
               >
                 {link.label}
               </Link>
             )
           })}
         </nav>
+        <form role="search" aria-label="헤더 티켓 검색" className="ml-auto hidden w-[300px] min-w-0 items-end gap-2 xl:flex" onSubmit={(event) => { event.preventDefault(); if (!composing.current) navigate(`/search${query.trim() ? `?q=${encodeURIComponent(query.trim())}` : ''}`) }}>
+          <div className="min-w-0 [&_label]:sr-only"><TextField label="공연명, 아티스트 검색" type="search" value={query} onChange={(event) => setQuery(event.target.value)} onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }} onKeyDown={(event) => { if (event.key === 'Enter' && (composing.current || event.nativeEvent.isComposing)) event.preventDefault() }} placeholder="공연명, 아티스트 검색" /></div>
+          <Button type="submit" variant="secondary">검색</Button>
+        </form>
         <div className="ml-auto flex items-center gap-2">
           <Link
             to="/sell"
-            className="flex items-center gap-1.5 rounded-pill bg-ink px-3.5 py-2 text-xs font-extrabold text-surface shadow-sm"
+            className={buttonClass()}
           >
             <PlusIcon className="size-3 stroke-[2.5]" />
             판매
@@ -46,16 +65,23 @@ export default function DesktopHeader() {
           <Link to="/notifications" aria-label="알림" className={iconButton}>
             <BellIcon />
           </Link>
-          <Link
-            to="/my"
-            aria-current={isNavActive('/my', pathname) ? 'page' : undefined}
-            className={`flex items-center gap-1.5 rounded-pill px-3 py-2 text-xs font-semibold ${
-              isNavActive('/my', pathname) ? 'text-green-deep' : 'text-ink-secondary'
-            }`}
-          >
-            <UserIcon className="size-4" />
-            MY
-          </Link>
+          {token ? <>
+            <Link
+              to="/my"
+              aria-current={isNavActive('/my', pathname) ? 'page' : undefined}
+              className={`flex min-h-11 items-center gap-1.5 rounded-pill px-3 py-2 text-xs font-semibold ${
+                isNavActive('/my', pathname) ? 'text-brand-green' : 'text-ink-secondary'
+              }`}
+            >
+              <UserIcon className="size-4" />
+              MY
+            </Link>
+            <button type="button" className="min-h-11 px-2 text-xs font-semibold text-ink-secondary" onClick={() => void signOut()}>로그아웃</button>
+          </> : (
+            <Link to="/login" state={{ from: `${pathname}${location.search}` }} className="flex min-h-11 items-center gap-1.5 px-2 text-xs font-semibold text-ink-secondary">
+              <UserIcon className="size-4" /> 로그인
+            </Link>
+          )}
         </div>
       </div>
     </header>

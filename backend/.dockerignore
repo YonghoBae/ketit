@@ -1,0 +1,9 @@
+# 빌드 산출물은 보내지 않는다. 단 bootJar 결과만은 예외다 — 이미지가 그 jar를 그대로
+# 담기 때문이다(Dockerfile). 클래스 파일·리포트까지 보내면 컨텍스트가 수백 MB가 된다.
+build/*
+!build/libs
+build/libs/*
+!build/libs/*.jar
+.gradle/
+data/
+.env

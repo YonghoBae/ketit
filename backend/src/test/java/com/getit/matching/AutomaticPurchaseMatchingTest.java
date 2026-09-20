@@ -1,0 +1,815 @@
+package com.getit.matching;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willReturn;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.getit.TestcontainersConfiguration;
+import com.getit.common.time.Utc;
+import com.getit.agent.Agent;
+import com.getit.agent.AgentExpiryService;
+import com.getit.agent.AgentRepository;
+import com.getit.common.security.JwtTokenService;
+import com.getit.common.security.Role;
+import com.getit.contract.CardPaymentGateway;
+import com.getit.contract.ChatRoomService;
+import com.getit.contract.ProviderOutcome;
+import com.getit.order.Order;
+import com.getit.order.OrderRepository;
+import com.getit.order.OrderStatus;
+import com.getit.payment.Payment;
+import com.getit.payment.PaymentFinalizer;
+import com.getit.payment.PaymentOrchestrator;
+import com.getit.payment.PaymentRepository;
+import com.getit.payment.PaymentStatus;
+import com.getit.payment.ReconciliationScheduler;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+/**
+ * 매칭 엔진과 자동구매 카드 승인의 통합 테스트. 정본은
+ * docs/sequences/automatic-purchase-sequences.md SEQ-01~11과 {@code AP-MATCH-*}·{@code AP-PAY-*}·
+ * {@code AP-REC-*}이다.
+ *
+ * <p>실제 MySQL(Testcontainers)에서 돈다. {@code SELECT ... FOR UPDATE}, JSON 컬럼, 그리고
+ * 이 티켓의 <b>마지막 방어선인 세 유니크 제약</b>({@code ux_payment_agent}·{@code ux_order_listing}·
+ * {@code ux_order_payment})은 H2로는 검증되지 않는다.
+ *
+ * <p>스케줄러는 꺼 둔다. 테스트가 만든 행을 배경 작업이 동시에 건드리면 실패했을 때 원인이
+ * 테스트인지 스케줄러인지 구분되지 않는다. 스케줄러 자체를 보는 테스트는 빈을 직접 부른다.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import(TestcontainersConfiguration.class)
+@TestPropertySource(properties = "getit.scheduling.enabled=false")
+class AutomaticPurchaseMatchingTest {
+
+    private static final long BUYER = 7001L;
+    private static final long BUYER_2 = 7002L;
+    private static final long SELLER = 7003L;
+    private static final long CARD = 7101L;
+    private static final long CARD_2 = 7102L;
+    private static final long PERFORMANCE = 7201L;
+    private static final long SESSION = 7301L;
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private JdbcClient jdbcClient;
+
+    @Autowired
+    private JwtTokenService tokenService;
+
+    @Autowired
+    private AgentRepository agentRepository;
+
+    @Autowired
+    private PaymentRepository paymentRepository;
+
+    @Autowired
+    private OrderRepository orderRepository;
+
+    @Autowired
+    private ListingMatchingService matchingService;
+
+    @Autowired
+    private PaymentOrchestrator orchestrator;
+
+    @Autowired
+    private PaymentFinalizer finalizer;
+
+    @Autowired
+    private AgentExpiryService expiryService;
+
+    /**
+     * 카드 승인 게이트웨이는 BE-1 소유의 접점이라 여기서는 대역으로 바꾼다. 이 테스트가 보는
+     * 것은 "제공자가 이렇게 답했을 때 우리 상태가 어떻게 되는가"이지 토스페이먼츠 자체가 아니다.
+     */
+    @MockitoBean
+    private CardPaymentGateway cardPaymentGateway;
+
+    /**
+     * 주문 생성 트랜잭션이 채팅방을 함께 연다(OFFER-CHAT-001). chat_room의 소유자는 BE-3이라
+     * 접점만 대역으로 둔다.
+     */
+    @MockitoBean
+    private ChatRoomService chatRoomService;
+
+    @BeforeEach
+    void setUp() {
+        jdbcClient.sql("DELETE FROM `order`").update();
+        jdbcClient.sql("DELETE FROM payment").update();
+        jdbcClient.sql("DELETE FROM agent").update();
+        jdbcClient.sql("DELETE FROM listing_dutch").update();
+        jdbcClient.sql("DELETE FROM listing").update();
+        jdbcClient.sql("DELETE FROM payment_method").update();
+        jdbcClient.sql("DELETE FROM performance_session").update();
+        jdbcClient.sql("DELETE FROM performance").update();
+        jdbcClient.sql("DELETE FROM idempotency_record").update();
+        jdbcClient.sql("DELETE FROM notification").update();
+        jdbcClient.sql("DELETE FROM `user`").update();
+
+        insertUser(BUYER, "buyer@getit.test", "구매자", null);
+        insertUser(BUYER_2, "buyer2@getit.test", "구매자2", null);
+        insertUser(SELLER, "seller@getit.test", "판매자", new BigDecimal("4.50"));
+        insertCard(CARD, BUYER);
+        insertCard(CARD_2, BUYER_2);
+
+        jdbcClient.sql("""
+                INSERT INTO performance (id, kopis_id, title, starts_on, ends_on, created_at, updated_at)
+                VALUES (:id, 'PF-MATCH', '매칭 테스트 공연', '2026-09-01', '2026-12-31', NOW(6), NOW(6))
+                """).param("id", PERFORMANCE).update();
+        jdbcClient.sql("""
+                INSERT INTO performance_session (id, performance_id, starts_at, created_at)
+                VALUES (:id, :pid, DATE_ADD(NOW(6), INTERVAL 30 DAY), NOW(6))
+                """).param("id", SESSION).param("pid", PERFORMANCE).update();
+    }
+
+    // ---- SEQ-04 성공 확정 -------------------------------------------------
+
+    @Test
+    @DisplayName("등록 즉시 체결되면 응답이 ACTIVE가 아니라 DONE이고 orderId가 실린다")
+    void registrationSettlesImmediately() throws Exception {
+        long listingId = insertListing(l -> l.price(100_000).quantity(1));
+        approvalSucceeds();
+
+        mockMvc.perform(post("/api/automatic-purchases")
+                        .header("Authorization", "Bearer " + tokenService.issueAccessToken(BUYER, Role.USER))
+                        .header("Idempotency-Key", "settle-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"performanceId":%d,"maxUnitPrice":100000,"quantity":1,
+                                 "paymentMethodId":%d,"expiresAt":"%s"}
+                                """.formatted(PERFORMANCE, CARD, plusHours(3))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("DONE"))
+                .andExpect(jsonPath("$.orderId").isNumber());
+
+        assertThat(listingStatus(listingId)).isEqualTo("SOLD");
+
+        Payment payment = paymentRepository.findAll().getFirst();
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
+        assertThat(payment.getProviderPaymentKey()).isEqualTo("pk-ok");
+        assertThat(payment.getUnitPrice()).isEqualTo(100_000);
+        assertThat(payment.getTotalAmount()).isEqualTo(100_000);
+
+        Order order = orderRepository.findAll().getFirst();
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.PAID);
+        assertThat(order.getBuyerId()).isEqualTo(BUYER);
+        assertThat(order.getPrice()).isEqualTo(100_000);
+    }
+
+    @Test
+    @DisplayName("배송 거래는 배송비 3000원이 총액에 들어간다")
+    void shippingAddsFee() {
+        long listingId = insertListing(l -> l.price(50_000).quantity(1).delivery("[\"SHIPPING\"]"));
+        approvalSucceeds();
+        long agentId = insertAgent(a -> a.maxUnitPrice(50_000).quantity(1));
+
+        matchingService.matchForListing(listingId);
+
+        Payment payment = paymentRepository.findByAgentId(agentId).orElseThrow();
+        assertThat(payment.getShippingFee()).isEqualTo(3_000);
+        assertThat(payment.getTotalAmount()).isEqualTo(53_000);
+        assertThat(orderRepository.findByAgentId(agentId).orElseThrow().getDeliveryMethod())
+                .isEqualTo("SHIPPING");
+    }
+
+    // ---- SEQ-05 명확한 거절 -----------------------------------------------
+
+    @Test
+    @DisplayName("명확한 거절은 매물을 재공개하고 다음 후보로 넘어간다")
+    void declineReleasesListingAndMovesOn() {
+        long listingId = insertListing(l -> l.price(100_000).quantity(1));
+        long first = insertAgent(a -> a.maxUnitPrice(100_000).userId(BUYER).paymentMethodId(CARD));
+        long second = insertAgent(a -> a.maxUnitPrice(100_000).userId(BUYER_2).paymentMethodId(CARD_2));
+
+        // 첫 승인은 거절, 두 번째는 성공.
+        given(cardPaymentGateway.approve(anyString(), anyString(), anyString(), anyString(), anyInt()))
+                .willReturn(new CardPaymentGateway.CardApproval(ProviderOutcome.FAILED, null))
+                .willReturn(new CardPaymentGateway.CardApproval(ProviderOutcome.SUCCEEDED, "pk-ok"));
+
+        matchingService.matchForListing(listingId);
+
+        assertThat(agentStatus(first)).isEqualTo("PAYMENT_FAILED");
+        assertThat(paymentRepository.findByAgentId(first).orElseThrow().getStatus())
+                .isEqualTo(PaymentStatus.FAILED);
+
+        // 실패 확정 뒤 같은 매물이 다음 후보에게 넘어가 체결됐다.
+        assertThat(agentStatus(second)).isEqualTo("DONE");
+        assertThat(listingStatus(listingId)).isEqualTo("SOLD");
+        assertThat(orderRepository.findAll()).hasSize(1);
+    }
+
+    // ---- SEQ-06·07 미확정과 대사 -------------------------------------------
+
+    @Test
+    @DisplayName("응답이 유실되면 payment만 UNKNOWN이고 매물·에이전트는 PAYMENT_PENDING을 유지한다")
+    void unknownKeepsListingHeld() {
+        long listingId = insertListing(l -> l.price(100_000));
+        long agentId = insertAgent(a -> a.maxUnitPrice(100_000));
+        given(cardPaymentGateway.approve(anyString(), anyString(), anyString(), anyString(), anyInt()))
+                .willThrow(new IllegalStateException("timeout"));
+
+        matchingService.matchForListing(listingId);
+
+        Payment payment = paymentRepository.findByAgentId(agentId).orElseThrow();
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.UNKNOWN);
+        assertThat(payment.getUnknownSince()).isNotNull();
+        // 매물을 다시 팔지 않는다 — 승인이 실제로 성공했을 수 있다.
+        assertThat(listingStatus(listingId)).isEqualTo("PAYMENT_PENDING");
+        assertThat(agentStatus(agentId)).isEqualTo("PAYMENT_PENDING");
+        assertThat(orderRepository.findAll()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("접점 미구현은 UNKNOWN으로 삼키지 않고 그대로 터진다")
+    void unimplementedGatewayIsNotSwallowed() {
+        long listingId = insertListing(l -> l.price(100_000));
+        long agentId = insertAgent(a -> a.maxUnitPrice(100_000));
+        // 접점 스텁이 던지는 것과 같은 예외다.
+        given(cardPaymentGateway.approve(anyString(), anyString(), anyString(), anyString(), anyInt()))
+                .willThrow(new UnsupportedOperationException(
+                        "CardPaymentGateway.approve 는 아직 구현되지 않았습니다."));
+
+        org.assertj.core.api.Assertions
+                .assertThatThrownBy(() -> matchingService.matchForListing(listingId))
+                .isInstanceOf(UnsupportedOperationException.class);
+
+        // 미확정으로 적히지 않는다. 적히면 타임아웃과 구별되지 않고 조용히 쌓인다.
+        assertThat(paymentRepository.findByAgentId(agentId).orElseThrow().getStatus())
+                .isEqualTo(PaymentStatus.REQUESTED);
+        assertThat(listingStatus(listingId)).isEqualTo("PAYMENT_PENDING");
+    }
+
+    @Test
+    @DisplayName("대사는 같은 멱등키로 재전송해 성공을 확정한다 — 새 키를 채번하지 않는다")
+    void reconciliationReplaysSameKey() {
+        long listingId = insertListing(l -> l.price(100_000));
+        long agentId = insertAgent(a -> a.maxUnitPrice(100_000));
+        given(cardPaymentGateway.approve(anyString(), anyString(), anyString(), anyString(), anyInt()))
+                .willThrow(new IllegalStateException("timeout"));
+        matchingService.matchForListing(listingId);
+
+        Payment unknown = paymentRepository.findByAgentId(agentId).orElseThrow();
+        String originalKey = unknown.getProviderIdempotencyKey();
+        assertThat(originalKey).isNotNull();
+        backdateUnknown(unknown.getId());
+
+        // 재전송에서는 제공자가 원 응답을 재생한다.
+        // given(mock.approve(...)) 형태로 다시 스텁하면 그 호출 자체가 앞선 예외 스텁을 발동시킨다.
+        willReturn(new CardPaymentGateway.CardApproval(ProviderOutcome.SUCCEEDED, "pk-replayed"))
+                .given(cardPaymentGateway).approve(anyString(), anyString(), anyString(), anyString(), anyInt());
+
+        scheduler().reconcileUnknown();
+
+        Payment after = paymentRepository.findById(unknown.getId()).orElseThrow();
+        assertThat(after.getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
+        assertThat(after.getProviderPaymentKey()).isEqualTo("pk-replayed");
+        // 같은 키를 그대로 다시 실었다. 이게 이중 청구를 막는 전부다.
+        assertThat(after.getProviderIdempotencyKey()).isEqualTo(originalKey);
+        verify(cardPaymentGateway, times(2))
+                .approve(eq(originalKey), anyString(), anyString(), anyString(), anyInt());
+
+        assertThat(listingStatus(listingId)).isEqualTo("SOLD");
+        assertThat(agentStatus(agentId)).isEqualTo("DONE");
+        assertThat(orderRepository.findAll()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("재전송·조회로도 판별 못 하면 즉시 REVIEW_REQUIRED이고 재승인은 없다")
+    void undeterminedGoesToReview() {
+        long listingId = insertListing(l -> l.price(100_000));
+        long agentId = insertAgent(a -> a.maxUnitPrice(100_000));
+        given(cardPaymentGateway.approve(anyString(), anyString(), anyString(), anyString(), anyInt()))
+                .willThrow(new IllegalStateException("timeout"));
+        matchingService.matchForListing(listingId);
+
+        Payment unknown = paymentRepository.findByAgentId(agentId).orElseThrow();
+        backdateUnknown(unknown.getId());
+        given(cardPaymentGateway.lookupByOrderId(anyString(), any()))
+                .willReturn(new CardPaymentGateway.CardApproval(ProviderOutcome.UNKNOWN, null));
+
+        scheduler().reconcileUnknown();
+
+        Payment after = paymentRepository.findById(unknown.getId()).orElseThrow();
+        assertThat(after.getStatus()).isEqualTo(PaymentStatus.REVIEW_REQUIRED);
+        // 상태가 바뀌는 것은 payment 하나뿐이다.
+        assertThat(listingStatus(listingId)).isEqualTo("PAYMENT_PENDING");
+        assertThat(agentStatus(agentId)).isEqualTo("PAYMENT_PENDING");
+        verify(cardPaymentGateway, times(1)).lookupByOrderId(anyString(), any());
+    }
+
+    // ---- SEQ-09·10 동시성과 유니크 제약 --------------------------------------
+
+    @Test
+    @DisplayName("두 매물이 한 에이전트를 노려도 결제는 하나뿐이다")
+    void twoListingsOneAgent() {
+        long l1 = insertListing(l -> l.price(100_000));
+        long l2 = insertListing(l -> l.price(100_000));
+        long agentId = insertAgent(a -> a.maxUnitPrice(100_000));
+        approvalSucceeds();
+
+        matchingService.matchForListing(l1);
+        matchingService.matchForListing(l2);
+
+        // 조건부 선점이 두 번째를 막는다. ux_payment_agent가 마지막 방어선이다.
+        assertThat(paymentRepository.findAll()).hasSize(1);
+        assertThat(orderRepository.findAll()).hasSize(1);
+        assertThat(agentStatus(agentId)).isEqualTo("DONE");
+
+        // 진 매물은 아무 상태도 바뀌지 않는다.
+        List<String> statuses = List.of(listingStatus(l1), listingStatus(l2));
+        assertThat(statuses).containsExactlyInAnyOrder("SOLD", "AVAILABLE");
+    }
+
+    @Test
+    @DisplayName("이미 PAYMENT_PENDING인 매물에는 아무도 새로 선점하지 못한다")
+    void heldListingIsNotRematched() {
+        long listingId = insertListing(l -> l.price(100_000));
+        insertAgent(a -> a.maxUnitPrice(100_000));
+        given(cardPaymentGateway.approve(anyString(), anyString(), anyString(), anyString(), anyInt()))
+                .willThrow(new IllegalStateException("timeout"));
+        matchingService.matchForListing(listingId);
+
+        long latecomer = insertAgent(a -> a.maxUnitPrice(100_000).userId(BUYER_2).paymentMethodId(CARD_2));
+        matchingService.matchForListing(listingId);
+
+        assertThat(agentStatus(latecomer)).isEqualTo("ACTIVE");
+        assertThat(paymentRepository.findAll()).hasSize(1);
+    }
+
+    // ---- AP-MATCH-002 우선순위 ---------------------------------------------
+
+    @Test
+    @DisplayName("매물 트리거는 먼저 등록한 에이전트를 먼저 준다")
+    void olderAgentWins() {
+        long older = insertAgent(a -> a.maxUnitPrice(100_000).createdAt(Instant.now().minusSeconds(600)));
+        long newer = insertAgent(a -> a.maxUnitPrice(100_000).userId(BUYER_2).paymentMethodId(CARD_2)
+                .createdAt(Instant.now().minusSeconds(60)));
+        long listingId = insertListing(l -> l.price(100_000));
+        approvalSucceeds();
+
+        matchingService.matchForListing(listingId);
+
+        assertThat(agentStatus(older)).isEqualTo("DONE");
+        assertThat(agentStatus(newer)).isEqualTo("ACTIVE");
+    }
+
+    @Test
+    @DisplayName("매수가 다르거나 상한을 넘으면 체결되지 않는다")
+    void prefilterExcludes() {
+        long listingId = insertListing(l -> l.price(100_000).quantity(2));
+        insertAgent(a -> a.maxUnitPrice(100_000).quantity(1));   // 매수 불일치
+        insertAgent(a -> a.maxUnitPrice(90_000).quantity(2)
+                .userId(BUYER_2).paymentMethodId(CARD_2));       // 상한 초과
+
+        matchingService.matchForListing(listingId);
+
+        assertThat(paymentRepository.findAll()).isEmpty();
+        assertThat(listingStatus(listingId)).isEqualTo("AVAILABLE");
+        verify(cardPaymentGateway, never()).approve(anyString(), anyString(), anyString(), anyString(), anyInt());
+    }
+
+    // ---- AP-PAY-002 승인 직렬화 --------------------------------------------
+
+    @Test
+    @DisplayName("같은 카드에 열린 결제가 있으면 승인을 미루고 멱등키를 커밋하지 않는다")
+    void serializesByPaymentMethod() {
+        long l1 = insertListing(l -> l.price(100_000));
+        long l2 = insertListing(l -> l.price(100_000));
+        insertAgent(a -> a.maxUnitPrice(100_000));
+        // 두 에이전트가 같은 카드를 쓴다.
+        insertAgent(a -> a.maxUnitPrice(100_000));
+
+        given(cardPaymentGateway.approve(anyString(), anyString(), anyString(), anyString(), anyInt()))
+                .willThrow(new IllegalStateException("timeout"));
+        matchingService.matchForListing(l1);
+        matchingService.matchForListing(l2);
+
+        List<Payment> payments = paymentRepository.findAll();
+        assertThat(payments).hasSize(2);
+        // 하나는 발행됐고(UNKNOWN, 키 있음), 하나는 미뤄졌다(REQUESTED, 키 없음).
+        assertThat(payments).anySatisfy(p -> {
+            assertThat(p.getStatus()).isEqualTo(PaymentStatus.UNKNOWN);
+            assertThat(p.getProviderIdempotencyKey()).isNotNull();
+        });
+        assertThat(payments).anySatisfy(p -> {
+            assertThat(p.getStatus()).isEqualTo(PaymentStatus.REQUESTED);
+            assertThat(p.getProviderIdempotencyKey()).isNull();
+        });
+        verify(cardPaymentGateway, times(1)).approve(anyString(), anyString(), anyString(), anyString(), anyInt());
+    }
+
+    @Test
+    @DisplayName("멱등키가 커밋되기 전에는 승인이 나가지 않는다")
+    void markerPrecedesAuthorization() {
+        long listingId = insertListing(l -> l.price(100_000));
+        long agentId = insertAgent(a -> a.maxUnitPrice(100_000));
+        approvalSucceeds();
+
+        matchingService.matchForListing(listingId);
+
+        Payment payment = paymentRepository.findByAgentId(agentId).orElseThrow();
+        verify(cardPaymentGateway).approve(
+                eq(payment.getProviderIdempotencyKey()),
+                eq(payment.getProviderOrderId()),
+                eq("bk-" + CARD),
+                // 빌링키를 발급할 때 쓴 값과 같아야 토스가 승인한다.
+                eq("getit-user-" + BUYER),
+                eq(100_000));
+    }
+
+    // ---- SEQ-11 만료 -------------------------------------------------------
+
+    @Test
+    @DisplayName("만료는 ACTIVE만 종결하고 PAYMENT_PENDING은 건드리지 않는다")
+    void expiryLeavesHeldAgentsAlone() {
+        long idle = insertAgent(a -> a.maxUnitPrice(100_000));
+        long held = insertAgent(a -> a.maxUnitPrice(100_000).userId(BUYER_2).paymentMethodId(CARD_2));
+        jdbcClient.sql("UPDATE agent SET status = 'PAYMENT_PENDING' WHERE id = :id")
+                .param("id", held).update();
+
+        assertThat(expiryService.expire(idle)).isTrue();
+        assertThat(expiryService.expire(held)).isFalse();
+
+        assertThat(agentStatus(idle)).isEqualTo("EXPIRED");
+        assertThat(agentStatus(held)).isEqualTo("PAYMENT_PENDING");
+    }
+
+    // ---- AP-REC-002 재시작 재개 --------------------------------------------
+
+    @Test
+    @DisplayName("승인을 발행하지 않은 채 남은 결제는 재개된다 — 멱등키 null이 그 표지다")
+    void resumesUnissuedPayments() {
+        long listingId = insertListing(l -> l.price(100_000));
+        long agentId = insertAgent(a -> a.maxUnitPrice(100_000));
+        // 선점만 커밋된 상태를 손으로 만든다(재시작 직후와 같은 모양).
+        Payment claimed = paymentRepository.save(Payment.forAgent(
+                listingId, agentId, BUYER, CARD, 100_000, 1, 0, "order-resume-1"));
+        jdbcClient.sql("UPDATE listing SET status = 'PAYMENT_PENDING' WHERE id = :id")
+                .param("id", listingId).update();
+        jdbcClient.sql("UPDATE agent SET status = 'PAYMENT_PENDING' WHERE id = :id")
+                .param("id", agentId).update();
+        backdateCreatedAt(claimed.getId());
+        approvalSucceeds();
+
+        scheduler().resumeUnissued();
+
+        Payment after = paymentRepository.findById(claimed.getId()).orElseThrow();
+        assertThat(after.getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
+        assertThat(after.getProviderIdempotencyKey()).isNotNull();
+        assertThat(listingStatus(listingId)).isEqualTo("SOLD");
+    }
+
+    @Test
+    @DisplayName("사람이 등록 카드로 산 결제는 재개 대상이 아니다 — 판별자는 agent_id다")
+    void resumeSkipsHumanSavedCardPayments() {
+        long agentListing = insertListing(l -> l.price(100_000));
+        long humanListing = insertListing(l -> l.price(100_000));
+        long agentId = insertAgent(a -> a.maxUnitPrice(100_000));
+
+        Payment automatic = paymentRepository.save(Payment.forAgent(
+                agentListing, agentId, BUYER, CARD, 100_000, 1, 0, "order-scope-auto"));
+        // 수동구매도 이제 payment_method_id를 채운다. 그 컬럼으로 갈랐다면 여기서 배경 작업이
+        // 구매자가 보지 못한 청구를 일으킨다. 카드는 일부러 다른 것을 쓴다 — 같은 카드면
+        // AP-PAY-002 직렬화가 자동구매 쪽 승인까지 미뤄 버려서 무엇이 걸렀는지 흐려진다.
+        Payment human = paymentRepository.save(Payment.forHuman(
+                humanListing, BUYER_2, CARD_2, 100_000, 1, 0, 0,
+                "order-scope-human", "idem-scope-human", "fp"));
+        for (long id : new long[] {agentListing, humanListing}) {
+            jdbcClient.sql("UPDATE listing SET status = 'PAYMENT_PENDING' WHERE id = :id")
+                    .param("id", id).update();
+        }
+        jdbcClient.sql("UPDATE agent SET status = 'PAYMENT_PENDING' WHERE id = :id")
+                .param("id", agentId).update();
+        backdateCreatedAt(automatic.getId());
+        backdateCreatedAt(human.getId());
+        approvalSucceeds();
+
+        assertThat(paymentRepository.findUnissuedBefore(Instant.now(), org.springframework.data.domain.Limit.of(50)))
+                .extracting(Payment::getId)
+                .containsExactly(automatic.getId());
+
+        scheduler().resumeUnissued();
+
+        // 자동구매는 그대로 재개된다.
+        assertThat(paymentRepository.findById(automatic.getId()).orElseThrow().getStatus())
+                .isEqualTo(PaymentStatus.SUCCEEDED);
+        // 수동구매는 손대지 않는다 — 멱등키가 없다는 것이 승인을 발행한 적 없다는 증거다.
+        Payment afterHuman = paymentRepository.findById(human.getId()).orElseThrow();
+        assertThat(afterHuman.getStatus()).isEqualTo(PaymentStatus.REQUESTED);
+        assertThat(afterHuman.getProviderIdempotencyKey()).isNull();
+        assertThat(listingStatus(humanListing)).isEqualTo("PAYMENT_PENDING");
+        verify(cardPaymentGateway, times(1))
+                .approve(anyString(), anyString(), anyString(), anyString(), anyInt());
+    }
+
+    @Test
+    @DisplayName("orchestrator도 agent_id 없는 결제는 승인하지 않는다")
+    void orchestratorSkipsHumanSavedCardPayments() {
+        long humanListing = insertListing(l -> l.price(100_000));
+        Payment human = paymentRepository.save(Payment.forHuman(
+                humanListing, BUYER_2, CARD_2, 100_000, 1, 0, 0,
+                "order-orch-human", "idem-orch-human", "fp"));
+        approvalSucceeds();
+
+        orchestrator.authorize(human.getId());
+
+        assertThat(paymentRepository.findById(human.getId()).orElseThrow().getProviderIdempotencyKey())
+                .isNull();
+        verify(cardPaymentGateway, never())
+                .approve(anyString(), anyString(), anyString(), anyString(), anyInt());
+    }
+
+    @Test
+    @DisplayName("같은 카드에 수동구매 승인이 열려 있으면 자동구매 승인이 미뤄진다 (AP-PAY-002)")
+    void openHumanSavedCardPaymentDefersAgentApproval() {
+        long agentListing = insertListing(l -> l.price(100_000));
+        long humanListing = insertListing(l -> l.price(100_000));
+        long agentId = insertAgent(a -> a.maxUnitPrice(100_000));
+
+        // 같은 구매자·같은 카드다. 이 조합은 이 티켓이 새로 만들어 낸 것이다 — 예전에는
+        // 수동구매가 payment_method_id를 비워 두어 애초에 세어지지 않았다.
+        Payment human = paymentRepository.save(Payment.forHuman(
+                humanListing, BUYER, CARD, 100_000, 1, 0, 0,
+                "order-samecard-human", "idem-samecard-human", "fp"));
+        Payment automatic = paymentRepository.save(Payment.forAgent(
+                agentListing, agentId, BUYER, CARD, 100_000, 1, 0, "order-samecard-auto"));
+        approvalSucceeds();
+
+        orchestrator.authorize(automatic.getId());
+
+        // 한 카드에 두 승인이 동시에 떠 있으면 한도 판정이 도착 순서에 좌우된다.
+        assertThat(paymentRepository.findById(automatic.getId()).orElseThrow()
+                .getProviderIdempotencyKey()).isNull();
+        verify(cardPaymentGateway, never())
+                .approve(anyString(), anyString(), anyString(), anyString(), anyInt());
+
+        // 수동 결제가 끝나면 막을 이유가 사라진다.
+        finalizer.finalizeFailure(human.getId());
+        orchestrator.authorize(automatic.getId());
+
+        assertThat(paymentRepository.findById(automatic.getId()).orElseThrow().getStatus())
+                .isEqualTo(PaymentStatus.SUCCEEDED);
+        verify(cardPaymentGateway, times(1))
+                .approve(anyString(), anyString(), anyString(), anyString(), anyInt());
+    }
+
+    // ---- ESCROW-BUY-006 멈춘 수동 결제 정리 -------------------------------
+
+    @Test
+    @DisplayName("승인 전에 멈춘 수동 결제는 정리되고 매물과 카드가 함께 풀린다 (ESCROW-BUY-006)")
+    void releasesStalledHumanPaymentAndUnlocksTheCard() {
+        long humanListing = insertListing(l -> l.price(100_000));
+        long agentListing = insertListing(l -> l.price(100_000));
+        long agentId = insertAgent(a -> a.maxUnitPrice(100_000));
+
+        // 같은 구매자·같은 카드다. 이 조합이 두 자물쇠를 만든다 — 매물이 PAYMENT_PENDING에
+        // 갇히고, 같은 카드를 쓰는 에이전트 승인이 AP-PAY-002로 미뤄진다.
+        Payment stalled = paymentRepository.save(Payment.forHuman(
+                humanListing, BUYER, CARD, 100_000, 1, 0, 0,
+                "order-stalled-human", "idem-stalled-human", "fp"));
+        Payment automatic = paymentRepository.save(Payment.forAgent(
+                agentListing, agentId, BUYER, CARD, 100_000, 1, 0, "order-stalled-auto"));
+        jdbcClient.sql("UPDATE listing SET status = 'PAYMENT_PENDING' WHERE id = :id")
+                .param("id", humanListing).update();
+        backdateCreatedAt(stalled.getId());
+        approvalSucceeds();
+
+        // 정리 전에는 그 카드 때문에 자동구매 승인이 나가지 않는다.
+        orchestrator.authorize(automatic.getId());
+        assertThat(paymentRepository.findById(automatic.getId()).orElseThrow()
+                .getProviderIdempotencyKey()).isNull();
+
+        scheduler().releaseStalledHuman();
+
+        Payment after = paymentRepository.findById(stalled.getId()).orElseThrow();
+        assertThat(after.getStatus()).isEqualTo(PaymentStatus.FAILED);
+        assertThat(listingStatus(humanListing)).isEqualTo("AVAILABLE");
+        // 제공자 호출이 한 번도 나가지 않았음을 확정으로 보고 취소한 것이다. 조회도 하지 않는다.
+        verify(cardPaymentGateway, never()).lookupByOrderId(anyString(), any());
+        assertThat(notificationCount(BUYER, "PURCHASE_ABANDONED")).isEqualTo(1);
+        // 자동구매가 아니므로 자동구매 문구를 보내지 않는다.
+        assertThat(notificationCount(BUYER, "AUTO_PURCHASE_PAYMENT_FAILED")).isZero();
+
+        // 카드가 풀렸으니 미뤄 뒀던 승인이 이제 나간다.
+        orchestrator.authorize(automatic.getId());
+        assertThat(paymentRepository.findById(automatic.getId()).orElseThrow().getStatus())
+                .isEqualTo(PaymentStatus.SUCCEEDED);
+    }
+
+    @Test
+    @DisplayName("유예 안의 결제·자동구매 결제·이미 승인을 발행한 결제는 정리 대상이 아니다")
+    void releaseLeavesEveryOtherPaymentAlone() {
+        long freshListing = insertListing(l -> l.price(100_000));
+        long issuedListing = insertListing(l -> l.price(100_000));
+        long agentListing = insertListing(l -> l.price(100_000));
+        long agentId = insertAgent(a -> a.maxUnitPrice(100_000));
+
+        // 방금 선점한 정상 요청. 지금 승인을 발행하러 가는 중일 수 있다.
+        Payment fresh = paymentRepository.save(Payment.forHuman(
+                freshListing, BUYER, CARD, 100_000, 1, 0, 0,
+                "order-fresh-human", "idem-fresh-human", "fp"));
+        // 오래됐지만 이미 마커를 커밋했다 — 청구가 일어났을 수 있으므로 손대면 안 된다.
+        Payment issued = paymentRepository.save(Payment.forHuman(
+                issuedListing, BUYER_2, CARD_2, 100_000, 1, 0, 0,
+                "order-issued-human", "idem-issued-human", "fp"));
+        Payment automatic = paymentRepository.save(Payment.forAgent(
+                agentListing, agentId, BUYER_2, CARD_2, 100_000, 1, 0, "order-untouched-auto"));
+        for (long id : new long[] {freshListing, issuedListing, agentListing}) {
+            jdbcClient.sql("UPDATE listing SET status = 'PAYMENT_PENDING' WHERE id = :id")
+                    .param("id", id).update();
+        }
+        finalizer.commitIdempotencyMarker(issued.getId());
+        backdateCreatedAt(issued.getId());
+        backdateCreatedAt(automatic.getId());
+
+        scheduler().releaseStalledHuman();
+
+        for (Payment untouched : new Payment[] {fresh, issued, automatic}) {
+            assertThat(paymentRepository.findById(untouched.getId()).orElseThrow().getStatus())
+                    .isEqualTo(PaymentStatus.REQUESTED);
+        }
+        assertThat(listingStatus(freshListing)).isEqualTo("PAYMENT_PENDING");
+        assertThat(listingStatus(issuedListing)).isEqualTo("PAYMENT_PENDING");
+        assertThat(listingStatus(agentListing)).isEqualTo("PAYMENT_PENDING");
+        assertThat(notificationCount(BUYER, "PURCHASE_ABANDONED")).isZero();
+        assertThat(notificationCount(BUYER_2, "PURCHASE_ABANDONED")).isZero();
+    }
+
+    // ---- 도우미 -----------------------------------------------------------
+
+    private ReconciliationScheduler scheduler() {
+        // 스케줄러 빈은 이 테스트에서 꺼져 있다. 검증 대상일 때만 직접 만들어 부른다.
+        return new ReconciliationScheduler(paymentRepository, finalizer, orchestrator, cardPaymentGateway);
+    }
+
+    private void approvalSucceeds() {
+        given(cardPaymentGateway.approve(anyString(), anyString(), anyString(), anyString(), anyInt()))
+                .willReturn(new CardPaymentGateway.CardApproval(ProviderOutcome.SUCCEEDED, "pk-ok"));
+    }
+
+    private String listingStatus(long listingId) {
+        return jdbcClient.sql("SELECT status FROM listing WHERE id = :id")
+                .param("id", listingId).query(String.class).single();
+    }
+
+    private long notificationCount(long userId, String type) {
+        return jdbcClient.sql("SELECT COUNT(*) FROM notification WHERE user_id = :uid AND type = :type")
+                .param("uid", userId).param("type", type).query(Long.class).single();
+    }
+
+    private String agentStatus(long agentId) {
+        return jdbcClient.sql("SELECT status FROM agent WHERE id = :id")
+                .param("id", agentId).query(String.class).single();
+    }
+
+    /** 대사 스케줄러의 유예 시간을 넘기려고 {@code unknown_since}를 과거로 민다. */
+    private void backdateUnknown(Long paymentId) {
+        jdbcClient.sql("UPDATE payment SET unknown_since = DATE_SUB(NOW(6), INTERVAL 5 MINUTE) WHERE id = :id")
+                .param("id", paymentId).update();
+    }
+
+    private void backdateCreatedAt(Long paymentId) {
+        jdbcClient.sql("UPDATE payment SET created_at = DATE_SUB(NOW(6), INTERVAL 5 MINUTE) WHERE id = :id")
+                .param("id", paymentId).update();
+    }
+
+    private void insertUser(long id, String email, String nickname, BigDecimal reviewScore) {
+        jdbcClient.sql("""
+                        INSERT INTO `user` (id, email, password_hash, nickname, review_score, created_at, updated_at)
+                        VALUES (:id, :email, 'x', :nickname, :score, NOW(6), NOW(6))
+                        """)
+                .param("id", id).param("email", email).param("nickname", nickname)
+                .param("score", reviewScore).update();
+    }
+
+    private void insertCard(long id, long userId) {
+        jdbcClient.sql("""
+                        INSERT INTO payment_method
+                            (id, user_id, billing_key, issuer_code, masked_number, alias, status,
+                             created_at, updated_at)
+                        VALUES (:id, :userId, :billingKey, 'SHINHAN', '100576******8098', '신한',
+                                'ACTIVE', NOW(6), NOW(6))
+                        """)
+                .param("id", id).param("userId", userId).param("billingKey", "bk-" + id).update();
+    }
+
+    /**
+     * 매물을 직접 넣는다. {@code listing}의 쓰기 소유자는 BE-3이고 그쪽 등록 API가 아직 없으므로
+     * 매칭이 보는 모양만 만든다.
+     */
+    private long insertListing(java.util.function.UnaryOperator<ListingSpec> spec) {
+        ListingSpec s = spec.apply(new ListingSpec());
+        jdbcClient.sql("""
+                        INSERT INTO listing
+                            (seller_id, session_id, type, quantity, seat_type, seat_grade, floor,
+                             seat_numbers, seller_attested_adjacent, delivery, price, face_value,
+                             status, created_at, updated_at)
+                        VALUES (:seller, :session, 'FIXED', :quantity, 'RESERVED', 'VIP', 1,
+                                '[5]', TRUE, :delivery, :price, :price, 'AVAILABLE', NOW(6), NOW(6))
+                        """)
+                .param("seller", SELLER).param("session", SESSION)
+                .param("quantity", s.quantity).param("delivery", s.delivery).param("price", s.price)
+                .update();
+        return jdbcClient.sql("SELECT MAX(id) FROM listing").query(Long.class).single();
+    }
+
+    private long insertAgent(java.util.function.UnaryOperator<AgentSpec> spec) {
+        AgentSpec s = spec.apply(new AgentSpec());
+        Agent agent = agentRepository.saveAndFlush(Agent.register(
+                s.userId, s.paymentMethodId, PERFORMANCE, null, s.maxUnitPrice, s.quantity,
+                null, List.of(), List.of(), null, false, List.of(), null,
+                Instant.now().plus(3, ChronoUnit.HOURS)));
+        if (s.createdAt != null) {
+            jdbcClient.sql("UPDATE agent SET created_at = :createdAt WHERE id = :id")
+                    .param("createdAt", Utc.toDb(s.createdAt))
+                    .param("id", agent.getId()).update();
+        }
+        return agent.getId();
+    }
+
+    private static String plusHours(int hours) {
+        return com.getit.common.time.Kst.format(Instant.now().plus(hours, ChronoUnit.HOURS));
+    }
+
+    private static final class ListingSpec {
+        private int quantity = 1;
+        private int price = 100_000;
+        private String delivery = "[\"PIN\",\"ONSITE\",\"SHIPPING\",\"OTHER\"]";
+
+        ListingSpec quantity(int value) {
+            this.quantity = value;
+            return this;
+        }
+
+        ListingSpec price(int value) {
+            this.price = value;
+            return this;
+        }
+
+        ListingSpec delivery(String json) {
+            this.delivery = json;
+            return this;
+        }
+    }
+
+    private static final class AgentSpec {
+        private long userId = BUYER;
+        private long paymentMethodId = CARD;
+        private int maxUnitPrice = 100_000;
+        private int quantity = 1;
+        private Instant createdAt;
+
+        AgentSpec userId(long value) {
+            this.userId = value;
+            return this;
+        }
+
+        AgentSpec paymentMethodId(long value) {
+            this.paymentMethodId = value;
+            return this;
+        }
+
+        AgentSpec maxUnitPrice(int value) {
+            this.maxUnitPrice = value;
+            return this;
+        }
+
+        AgentSpec quantity(int value) {
+            this.quantity = value;
+            return this;
+        }
+
+        AgentSpec createdAt(Instant value) {
+            this.createdAt = value;
+            return this;
+        }
+    }
+}
