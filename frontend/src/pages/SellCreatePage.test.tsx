@@ -199,7 +199,10 @@ describe('listing registration and editing', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('정산 계좌 인증')
     expect(screen.getByRole('link', { name: '결제·정산 설정하러 가기' })).toHaveAttribute('href', '/my/payments')
     expect(screen.getByRole('alert')).toHaveTextContent('판매가 제한')
-    expect(screen.getByRole('button', { name: '다음' })).toBeDisabled()
+    // 폼을 비활성으로 깔아 두는 대신 아예 그리지 않는다. `다음`을 disabled로 확인하던 자리다.
+    expect(screen.queryByRole('button', { name: '다음' })).not.toBeInTheDocument()
+    // 헤더 검색창도 `공연명` 자리표시자를 쓰므로 폼 고유의 컨트롤로 확인한다.
+    expect(screen.queryByRole('button', { name: '티켓 사진으로 채우기' })).not.toBeInTheDocument()
     expect(listingWorkspace.create).not.toHaveBeenCalled()
   })
   it('preserves inputs on server errors and provides conflict reload instead of automatic retry', async () => {
