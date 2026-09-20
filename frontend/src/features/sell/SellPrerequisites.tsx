@@ -1,6 +1,7 @@
 import { Link } from 'react-router'
 import Button from '../common/Button'
 import { buttonClass } from '../common/buttonStyles'
+import { StatusPill } from '../my/ui'
 import type { SellerEligibility } from './listingWorkspace'
 
 /**
@@ -48,7 +49,7 @@ export default function SellPrerequisites({
     <section
       role="alert"
       aria-label="판매 준비"
-      className="grid min-h-[calc(100dvh-22rem)] content-center justify-items-center gap-6 py-4 text-center md:min-h-[26rem] md:py-10"
+      className="grid min-h-[calc(100dvh-16rem)] content-center justify-items-center gap-10 py-6 text-center md:min-h-[26rem] md:gap-8 md:py-10"
     >
       <div className="grid gap-2">
         <h2 className="text-xl font-extrabold text-ink">
@@ -58,35 +59,20 @@ export default function SellPrerequisites({
       </div>
 
       {remaining > 0 && (
-        <ul className="grid w-full max-w-sm gap-2 text-left">
+        <ul className="grid w-full max-w-sm divide-y divide-line rounded-md border border-line bg-surface text-left">
           {requirements.map((item) => (
-            <li
-              key={item.label}
-              className={`flex items-start gap-3 rounded-md border p-3 ${
-                item.done ? 'border-line bg-soft' : 'border-orange bg-orange-soft'
-              }`}
-            >
-              <span
-                aria-hidden="true"
-                className={`grid size-6 shrink-0 place-items-center rounded-full text-xs font-bold ${
-                  item.done ? 'bg-brand-green text-white' : 'border border-orange text-ink-secondary'
-                }`}
-              >
-                {item.done ? '✓' : ''}
-              </span>
+            <li key={item.label} className="flex items-center justify-between gap-3 p-4">
               <span className="grid gap-0.5">
-                <b className="text-sm font-bold text-ink">
-                  {item.label}
-                  <span className="sr-only">{item.done ? ' 완료' : ' 필요'}</span>
-                </b>
+                <b className="text-sm font-bold text-ink">{item.label}</b>
                 <span className="text-xs text-ink-secondary">{item.note}</span>
               </span>
+              <StatusPill on={item.done}>{item.done ? '완료' : '필요'}</StatusPill>
             </li>
           ))}
         </ul>
       )}
 
-      <div className="grid w-full max-w-sm gap-2">
+      <div className="grid w-full max-w-sm gap-3">
         {/* 제재 중이라도 계좌·카드가 비어 있으면 링크를 남긴다. 제재가 풀린 뒤에도 필요한
             준비라서, 숨기면 지금 할 수 있는 유일한 일을 가리게 된다. */}
         {remaining > 0 && (
