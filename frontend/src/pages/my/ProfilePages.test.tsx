@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Link, MemoryRouter, Route, Routes } from 'react-router'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../api/client'
 import type { PublicProfile, ViolationPage } from '../../api/profiles'
 import { createPreviewProfiles, profileWorkspace } from '../../features/profile/workspace'
@@ -10,6 +10,10 @@ import ProfileEditPage from './ProfileEditPage'
 import MyViolationsPage from './MyViolationsPage'
 import PublicProfilePage from '../PublicProfilePage'
 
+beforeAll(() => {
+  // jsdom에는 없다. 목업 업로드가 이걸로 미리보기 주소를 만든다.
+  Object.defineProperty(URL, 'createObjectURL', { value: () => 'blob:preview', writable: true })
+})
 beforeEach(() => { vi.restoreAllMocks(); Object.assign(profileWorkspace, createPreviewProfiles()) })
 function renderAt(path = '/my/profile') {
   return render(<MemoryRouter initialEntries={[path]}><Link to="/users/734">다른 판매자</Link><Routes>
@@ -94,7 +98,7 @@ describe('own profile editing', () => {
 describe('profile read and privacy', () => {
   it('renders public server scores and status without requesting own profile or sanctions', async () => {
     const me = vi.spyOn(profileWorkspace, 'me'); const violations = vi.spyOn(profileWorkspace, 'violations')
-    vi.spyOn(profileWorkspace, 'publicProfile').mockResolvedValue({ id: 734, nickname: '공개판매자', reviewScore: 0, encoreVibeScore: 9, sellerStatus: 'PERMANENTLY_SUSPENDED', sellerCancelledOrderCount: 7, email: 'secret@example.com', phoneNumber: '01012345678', pointBalance: 9999 } as PublicProfile)
+    vi.spyOn(profileWorkspace, 'publicProfile').mockResolvedValue({ id: 734, nickname: '공개판매자', reviewScore: 0, encoreVibeScore: 9, sellerStatus: 'PERMANENTLY_SUSPENDED', sellerCancelledOrderCount: 7, profileImageUrl: null, email: 'secret@example.com', phoneNumber: '01012345678', pointBalance: 9999 } as PublicProfile)
     renderAt('/users/734')
     await screen.findByText('공개판매자')
     expect(screen.getByText('0 / 5')).toBeInTheDocument(); expect(screen.getByText('영구 판매 정지')).toBeInTheDocument()
@@ -104,10 +108,10 @@ describe('profile read and privacy', () => {
   })
   it('ignores stale responses after navigating to another seller', async () => {
     let resolve!: (value: PublicProfile) => void
-    vi.spyOn(profileWorkspace, 'publicProfile').mockImplementationOnce(() => new Promise(done => { resolve = done })).mockResolvedValueOnce({ id: 734, nickname: '다음판매자', reviewScore: null, encoreVibeScore: 50, sellerStatus: 'ACTIVE', sellerCancelledOrderCount: 0 })
+    vi.spyOn(profileWorkspace, 'publicProfile').mockImplementationOnce(() => new Promise(done => { resolve = done })).mockResolvedValueOnce({ id: 734, nickname: '다음판매자', reviewScore: null, encoreVibeScore: 50, sellerStatus: 'ACTIVE', sellerCancelledOrderCount: 0, profileImageUrl: null })
     renderAt('/users/733'); await waitFor(() => expect(resolve).toBeDefined())
     await userEvent.click(screen.getByRole('link', { name: '다른 판매자' })); await screen.findByText('다음판매자')
-    await act(async () => resolve({ id: 733, nickname: '이전판매자', reviewScore: 5, encoreVibeScore: 80, sellerStatus: 'ACTIVE', sellerCancelledOrderCount: 0 }))
+    await act(async () => resolve({ id: 733, nickname: '이전판매자', reviewScore: 5, encoreVibeScore: 80, sellerStatus: 'ACTIVE', sellerCancelledOrderCount: 0, profileImageUrl: null }))
     expect(screen.queryByText('이전판매자')).not.toBeInTheDocument()
   })
   it.each(['bad', '0', '999'])('shows a not-found state for %s', async id => {
@@ -148,5 +152,60 @@ describe('own violations', () => {
     expect(violations).toHaveBeenLastCalledWith('preview-profile', 4021, 'page2')
     await userEvent.click(screen.getByRole('button', { name: '이력 더 보기' })); await screen.findByRole('alert')
     expect(screen.queryAllByRole('article')).toHaveLength(0)
+  })
+})
+describe('profile image card', () => {
+  it('사진을 올리면 미리보기가 바뀌고 입력 중이던 닉네임이 남는다', async () => {
+    const user = userEvent.setup()
+    renderAt()
+
+    await user.clear(await screen.findByLabelText('닉네임'))
+    await user.type(screen.getByLabelText('닉네임'), '고치는중')
+    const file = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'photo.jpg', { type: 'image/jpeg' })
+    await user.upload(screen.getByLabelText('사진 변경'), file)
+
+    expect(await screen.findByText('사진을 저장했습니다.')).toBeInTheDocument()
+    expect(screen.getByLabelText('닉네임')).toHaveValue('고치는중')
+  })
+
+  it('사진을 올린 뒤에도 닉네임 저장이 버전 충돌 없이 된다', async () => {
+    const user = userEvent.setup()
+    renderAt()
+
+    const file = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'photo.jpg', { type: 'image/jpeg' })
+    await user.upload(await screen.findByLabelText('사진 변경'), file)
+    await user.clear(screen.getByLabelText('닉네임'))
+    await user.type(screen.getByLabelText('닉네임'), '새이름')
+    await user.click(screen.getByRole('button', { name: '닉네임 저장' }))
+
+    expect(await screen.findByText('닉네임을 저장했습니다.')).toBeInTheDocument()
+  })
+
+  it('사진을 지우면 이니셜로 돌아간다', async () => {
+    const user = userEvent.setup()
+    renderAt()
+
+    const file = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'photo.jpg', { type: 'image/jpeg' })
+    await user.upload(await screen.findByLabelText('사진 변경'), file)
+    await user.click(await screen.findByRole('button', { name: '사진 삭제' }))
+
+    expect(await screen.findByText('사진을 삭제했습니다.')).toBeInTheDocument()
+  })
+
+  it('사진을 지운 뒤에도 닉네임 저장이 버전 충돌 없이 된다', async () => {
+    const user = userEvent.setup()
+    renderAt()
+
+    const file = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'photo.jpg', { type: 'image/jpeg' })
+    await user.upload(await screen.findByLabelText('사진 변경'), file)
+    await user.click(await screen.findByRole('button', { name: '사진 삭제' }))
+    await screen.findByText('사진을 삭제했습니다.')
+
+    await user.clear(screen.getByLabelText('닉네임'))
+    await user.type(screen.getByLabelText('닉네임'), '지운뒤이름')
+    await user.click(screen.getByRole('button', { name: '닉네임 저장' }))
+
+    expect(await screen.findByText('닉네임을 저장했습니다.')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 })

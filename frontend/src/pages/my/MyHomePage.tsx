@@ -7,6 +7,7 @@ import { LoadingState } from '../../features/common/AsyncState'
 import { cardClass, MenuGroup, MenuItem } from '../../features/my/ui'
 import { useMyProfile } from '../../features/profile/useProfileResource'
 import { ProfileError } from '../../features/profile/ProfileFeedback'
+import Avatar from '../../features/profile/Avatar'
 
 const quickLinks = [
   ['구매 내역', '/my/purchases', 'purchase'],
@@ -73,10 +74,10 @@ function QuickLink({ label, to, icon }: { label: string; to: string; icon: React
   </Link>
 }
 
-function MyProfileOverview({ nickname, pointBalance }: { nickname: string; pointBalance: number }) {
+function MyProfileOverview({ nickname, pointBalance, profileImageUrl }: { nickname: string; pointBalance: number; profileImageUrl?: string | null }) {
   return <section className={`${cardClass} grid gap-4`} aria-label="내 프로필 요약">
     <div className="flex items-center gap-3">
-      <span aria-hidden="true" className="grid size-14 shrink-0 place-items-center rounded-full bg-green-soft text-xl font-bold text-brand-green">{[...nickname][0]}</span>
+      <Avatar nickname={nickname} imageUrl={profileImageUrl} />
       <div className="min-w-0 flex-1">
         <h2 className="break-all text-xl font-extrabold">{nickname}</h2>
         <p className="mt-1 text-sm text-ink-secondary">보유 포인트 <strong className="text-ink">{pointBalance.toLocaleString('ko-KR')}P</strong></p>
@@ -107,7 +108,7 @@ export default function MyHomePage() {
     {loading && <LoadingState />}
     {!!error && <ProfileError error={error} retry={() => void reload()} />}
     {profile && <>
-      <MyProfileOverview nickname={profile.nickname} pointBalance={profile.pointBalance} />
+      <MyProfileOverview nickname={profile.nickname} pointBalance={profile.pointBalance} profileImageUrl={profile.profileImageUrl} />
       {(profile.sellSuspendedUntil || profile.reactivationPendingListingCount > 0) && (
         <section className={`${cardClass} grid gap-2 text-sm`} aria-label="판매 계정 상태">
           {profile.sellSuspendedUntil && <p><strong>일시 판매 정지</strong> · 종료 예정 {new Date(profile.sellSuspendedUntil).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })}</p>}

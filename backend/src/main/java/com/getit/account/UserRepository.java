@@ -86,4 +86,22 @@ public interface UserRepository extends JpaRepository<User, Long> {
             @Param("maxVibe") int maxVibe);
 
     boolean existsByNickname(String nickname);
+
+    /** 사진 조회 경로의 역방향 조회({@code ACC-PROF-006}). 키에서 파일 경로를 바로 만들지 않고 회원을 먼저 찾는다. */
+    Optional<User> findByProfileImageKey(String profileImageKey);
+
+    /**
+     * 프로필 사진 삭제 전용 벌크 갱신({@code ACC-PROF-006}).
+     *
+     * <p><b>엔터티 세터 대신 벌크 UPDATE를 쓰는 이유가 있다.</b> account-api.md의 DELETE
+     * 계약이 "{@code version}을 증가시키지 않는다"고 명시한다 — 알림도 외부 호출도 없는
+     * 삭제 하나 때문에 그다음 닉네임 저장이 409로 튀는 것을 피하려는 것이다. 세터로
+     * {@code profileImageKey}를 바꾸고 {@code save}하면 {@code @Version} 필드가 다른 컬럼과
+     * 무관하게 항상 올라가므로, {@code applyReviewAggregates}와 같은 방식으로 JPQL 벌크
+     * 갱신을 쓴다.
+     */
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update User u set u.profileImageKey = null where u.id = :id")
+    void clearProfileImageKey(@Param("id") Long id);
 }

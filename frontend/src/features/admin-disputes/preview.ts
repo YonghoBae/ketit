@@ -40,7 +40,7 @@ export function createAdminPreview() {
     },
     async user(_token, id) {
       check('회원')
-      return { id, nickname: id === 4021 ? '구매자 예시' : '판매자 예시', email: 'preview@example.test', phoneNumber: null, phoneVerified: true, reviewScore: 4.5, encoreVibeScore: 42, pointBalance: 0, sellerStatus: 'ACTIVE', sellSuspendedUntil: null, sellerCancelledOrderCount: 0, reactivationPendingListingCount: 0, version: 0 } satisfies UserProfile
+      return { id, nickname: id === 4021 ? '구매자 예시' : '판매자 예시', email: 'preview@example.test', phoneNumber: null, phoneVerified: true, reviewScore: 4.5, encoreVibeScore: 42, pointBalance: 0, sellerStatus: 'ACTIVE', sellSuspendedUntil: null, sellerCancelledOrderCount: 0, reactivationPendingListingCount: 0, version: 0, profileImageUrl: null } satisfies UserProfile
     },
     async evidence() {
       check('증빙')

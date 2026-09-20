@@ -102,6 +102,7 @@ public/sw.js    웹 푸시 서비스워커
 | `trade/TicketStub` | 거래 진행 | 주문 카드(가로 절취선) |
 | `trade/EvidencePicker` | 분쟁 | 이미지·MP4 첨부 |
 | `my/ui` (값 11개 + 타입 2개) | MY 4곳 + 마켓·검색·자동구매 | `EmptyNote` `DealCard` `Badge` `StatusPill` `CardFace` `TabBar` `MenuGroup` `MenuItem` `HeartButton` `BackendPendingButton` `cardClass`. `my/` 아래 있지만 앱 전역이다. 아이콘은 `AppShell/icons.tsx`에 둔다 — 여기 있던 `ClockIcon`은 아무도 쓰지 않았고 굵기도 공용 규칙(stroke 2)과 달랐다 |
+| `profile/Avatar` | 마이 홈 · 공개 프로필 · 채팅 목록 | 회원을 가리키는 원형 표시. 사진이 있으면 사진, 없으면 닉네임 첫 글자다(`ACC-PROF-006`). 크기는 `sm`(채팅) `md`(나머지) 둘. 장식이라 `aria-hidden` — 바로 옆에 닉네임이 글자로 있어 여기까지 읽히면 이름이 두 번 들린다. 세 화면이 각자 원을 그려 크기·배경·이니셜 계산이 갈려 있던 것을 합친 것이다 |
 
 ### 판매 등록은 단계형이다
 

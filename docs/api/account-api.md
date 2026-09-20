@@ -1,7 +1,7 @@
 # 계정·프로필·리뷰·알림 API 명세
 
 > 파생 원본: `docs/superpowers/specs/2026-08-25-getit-design.md` (§7.7, §9.4, §10, §11.3)
-> 요구사항: `docs/requirements/account-requirements.md` (동결된 35개 `ACC-*` ID + 웹 푸시 stage 1의 `ACC-PUSH-001~004` 4개 + MO 문자 인증의 `ACC-PHONE-005` 1개 + 비밀번호 재설정의 `ACC-AUTH-008` 1개, 총 41개)
+> 요구사항: `docs/requirements/account-requirements.md` (동결된 35개 `ACC-*` ID + 웹 푸시 stage 1의 `ACC-PUSH-001~004` 4개 + MO 문자 인증의 `ACC-PHONE-005` 1개 + 비밀번호 재설정의 `ACC-AUTH-008` 1개 + 프로필 사진의 `ACC-PROF-006` 1개, 총 42개)
 > ERD: `docs/erd/getit-erd.md` (`user`, `linked_account`, `notification`, `seller_violation`, `point_transaction` 컬럼의 정본)
 > 형식 정본: `docs/api/trade-api.md` §1 (공통 규약). 이 문서는 그 규약을 그대로 따르고 다시 정의하지 않는다.
 > 작성일: 2026-08-27 · 상태: 동결(freeze)
@@ -22,6 +22,9 @@
   - [GET /api/users/me](#get-apiusersme)
   - [PATCH /api/users/me](#patch-apiusersme)
   - [GET /api/users/{userId}](#get-apiusersuserid)
+  - [PUT /api/users/me/profile-image](#put-apiusersmeprofile-image)
+  - [DELETE /api/users/me/profile-image](#delete-apiusersmeprofile-image)
+  - [GET /api/user-images/{key}](#get-apiuser-imageskey)
   - [GET /api/admin/users/{userId}](#get-apiadminusersuserid)
 - [5. 리뷰 API](#5-리뷰-api)
   - [POST /api/orders/{orderId}/reviews](#post-apiordersorderidreviews)
@@ -48,7 +51,7 @@
 
 ### 1.1 이 문서가 정의하는 것
 
-회원가입·로그인·토큰 갱신·로그아웃·비밀번호 재설정(`ACC-AUTH-*`), 휴대전화 인증(`ACC-PHONE-*`), 본인 프로필과 공개 프로필(`ACC-PROF-*`), 주문 리뷰(`ACC-REV-*`), 알림함(`ACC-NOTIF-*`), 판매자 제재 상태의 노출과 위반 기록 조회(`ACC-SANCT-*`), 연결 계좌의 **읽기 표면**(`ACC-BANK-*` 중 조회에 해당하는 부분), 포인트 내역의 **읽기 표면**(`ESCROW-PT-*` 중 조회에 해당하는 부분, 2026-09-01 신설), 웹 푸시 구독의 등록·해지와 VAPID 공개키 조회(`ACC-PUSH-*` 중 이 구독 표면에 해당하는 부분, 2026-09-09 신설), 그리고 알림 수단(SMS) 켜기/끄기(`ACC-PUSH-003`, 2026-09-09 신설)이다. 이 문서가 정의하는 엔드포인트는 정확히 23개다. 휴대전화 인증의 제공자 계약은 `docs/integrations/octomo-contract.md`가 정본이며 여기서 다시 정의하지 않는다.
+회원가입·로그인·토큰 갱신·로그아웃·비밀번호 재설정(`ACC-AUTH-*`), 휴대전화 인증(`ACC-PHONE-*`), 본인 프로필과 공개 프로필(`ACC-PROF-*`), 주문 리뷰(`ACC-REV-*`), 알림함(`ACC-NOTIF-*`), 판매자 제재 상태의 노출과 위반 기록 조회(`ACC-SANCT-*`), 연결 계좌의 **읽기 표면**(`ACC-BANK-*` 중 조회에 해당하는 부분), 포인트 내역의 **읽기 표면**(`ESCROW-PT-*` 중 조회에 해당하는 부분, 2026-09-01 신설), 웹 푸시 구독의 등록·해지와 VAPID 공개키 조회(`ACC-PUSH-*` 중 이 구독 표면에 해당하는 부분, 2026-09-09 신설), 그리고 알림 수단(SMS) 켜기/끄기(`ACC-PUSH-003`, 2026-09-09 신설), 프로필 사진의 등록·교체·삭제와 공개 조회(`ACC-PROF-006`, 2026-09-20 신설)이다. 이 문서가 정의하는 엔드포인트는 정확히 26개다. 휴대전화 인증의 제공자 계약은 `docs/integrations/octomo-contract.md`가 정본이며 여기서 다시 정의하지 않는다.
 
 ### 1.2 다른 문서가 정본인 것 (여기서 다시 정의하지 않는다)
 
@@ -66,7 +69,7 @@
 ### 1.3 이 문서에서 갈리는 두 규율
 
 - **소유 불일치는 403이다.** 오류 코드 규율의 정본은 `docs/requirements/escrow-order-requirements.md` §1.2이며, 타인 소유 리소스에 대한 행위는 존재를 은닉하지 않고 403으로 응답한다(`ACC-AUTH-004`, `AC-ACC-NOTIF-001`, `AC-ACC-REV-001`, `AC-ACC-SANCT-005`). 자동구매 API 문서 §1.1이 자기 금융 리소스에 대해 404를 쓰는 것은 그 문서 소관 리소스의 국소 규칙이며, 이 문서의 계정·알림·리뷰·위반 리소스에는 403을 적용한다.
-- **공개 읽기 엔드포인트는 본인 리소스 제한의 대상이 아니다.** `GET /api/users/{userId}`와 `GET /api/users/{userId}/reviews`는 토큰이 없어도 401이 아니고 타인을 조회해도 403이 아니라 200이다(`ACC-AUTH-004`, `ACC-PROF-004`). `Authorization: Bearer <access-token>`을 요구하는 것은 23개 중 **13개**다. 나머지 10개는 토큰을 얻기 전이거나 아예 필요 없는 경로다 — §2의 다섯(가입·로그인·갱신·로그아웃·비밀번호 재설정), §3의 둘(인증 발급·확인), 위 공개 읽기 둘, 그리고 `GET /api/push/vapid-public-key`(구독을 만들기 전에 필요하고 값 자체가 공개 정보다, 추가 결정 D3).
+- **공개 읽기 엔드포인트는 본인 리소스 제한의 대상이 아니다.** `GET /api/users/{userId}`와 `GET /api/users/{userId}/reviews`는 토큰이 없어도 401이 아니고 타인을 조회해도 403이 아니라 200이다(`ACC-AUTH-004`, `ACC-PROF-004`). `Authorization: Bearer <access-token>`을 요구하는 것은 26개 중 **15개**다. 나머지 11개는 토큰을 얻기 전이거나 아예 필요 없는 경로다 — §2의 다섯(가입·로그인·갱신·로그아웃·비밀번호 재설정), §3의 둘(인증 발급·확인), 위 공개 읽기 둘, `GET /api/push/vapid-public-key`(구독을 만들기 전에 필요하고 값 자체가 공개 정보다, 추가 결정 D3), 그리고 `GET /api/user-images/{key}`(프로필 사진 파일 자체가 공개 자원이다, `ACC-PROF-006`).
 
 ### 1.4 전역으로 적용되어 엔드포인트마다 반복하지 않는 두 규칙
 
@@ -95,12 +98,13 @@
 
 | 표현 | 필드 | 쓰이는 곳 |
 |---|---|---|
-| 공개 표현 | `id`, `nickname`, `reviewScore`, `encoreVibeScore`, `sellerStatus`, `sellerCancelledOrderCount` | `GET /api/users/{userId}` |
-| 본인 표현 | 공개 표현의 여섯 필드 + `email`, `phoneNumber`, `phoneVerified`, `sellSuspendedUntil`, `reactivationPendingListingCount`, `pointBalance`, `version` | `GET /api/users/me`, `PATCH /api/users/me`, `GET /api/admin/users/{userId}` |
+| 공개 표현 | `id`, `nickname`, `reviewScore`, `encoreVibeScore`, `sellerStatus`, `sellerCancelledOrderCount`, `profileImageUrl` | `GET /api/users/{userId}` |
+| 본인 표현 | 공개 표현의 일곱 필드 + `email`, `phoneNumber`, `phoneVerified`, `sellSuspendedUntil`, `reactivationPendingListingCount`, `pointBalance`, `version` | `GET /api/users/me`, `PATCH /api/users/me`, `GET /api/admin/users/{userId}` |
 
 - `reviewScore`는 리뷰가 하나도 없으면 `null`이다(`ACC-REV-006`). 값이 있으면 소수점 둘째 자리까지의 숫자다(`user.review_score`, `DECIMAL(3,2)`).
 - `encoreVibeScore`는 0~100 정수이고 리뷰가 없어도 `null`이 아니라 baseline 50이다(`ACC-VIBE-001`). `reviewScore`와 달리 전체 재계산이 아니라 리뷰 한 건마다 고정 가감치만큼 증분되는 별도 값이다.
 - `sellerCancelledOrderCount`는 그 판매자의 `CANCELLED` 주문 집계이며 별도 컬럼이 아니다(`ACC-PROF-005`).
+- `profileImageUrl`은 `user.profile_image_key`가 있으면 `/api/user-images/{key}`, 없으면 `null`이다(`ACC-PROF-006`). 회원 번호로 주소를 만들지 않으므로 이 필드가 유일한 조회 경로다.
 - `reactivationPendingListingCount`는 그 판매자의 `SUSPENDED_BY_POLICY` 매물 수 집계다(`ACC-SANCT-004`).
 - `pointBalance`는 `user.point_balance`를 그대로 노출한다(`ESCROW-PT-003`). 내역은 `GET /api/users/me/points`로 따로 조회하며 공개 표현에는 없다.
 - **계좌 정보, 결제수단, 주문 내역, 위반 기록은 두 표현 어디에도 넣지 않는다**(`ACC-PROF-004`). 위반 기록은 §6의 전용 엔드포인트로만 읽는다.
@@ -636,6 +640,7 @@ SMS 보조 알림은 `phone_verified_at`이 기록된 번호로만 발송한다(
   "sellerStatus": "TEMPORARILY_SUSPENDED",
   "sellSuspendedUntil": "2026-09-03T18:00:00+09:00",
   "sellerCancelledOrderCount": 2,
+  "profileImageUrl": "/api/user-images/3f2a9c1e-8b7d-4a55-9f01-2c6de4b81a77",
   "reactivationPendingListingCount": 3,
   "pointBalance": 21300,
   "version": 5
@@ -660,7 +665,7 @@ SMS 보조 알림은 `phone_verified_at`이 기록된 번호로만 발송한다(
 | `UNAUTHENTICATED` | 401 | 토큰 없음·만료 |
 | `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
 
-- **요구사항**: ACC-PROF-001, ACC-PROF-004, ACC-PROF-005, ACC-SANCT-001, ACC-SANCT-004, ACC-REV-006, ESCROW-PT-003(`pointBalance` 노출)
+- **요구사항**: ACC-PROF-001, ACC-PROF-004, ACC-PROF-005, ACC-PROF-006, ACC-SANCT-001, ACC-SANCT-004, ACC-REV-006, ESCROW-PT-003(`pointBalance` 노출)
 
 ### PATCH /api/users/me
 
@@ -699,6 +704,7 @@ SMS 보조 알림은 `phone_verified_at`이 기록된 번호로만 발송한다(
   "sellerStatus": "TEMPORARILY_SUSPENDED",
   "sellSuspendedUntil": "2026-09-03T18:00:00+09:00",
   "sellerCancelledOrderCount": 2,
+  "profileImageUrl": "/api/user-images/3f2a9c1e-8b7d-4a55-9f01-2c6de4b81a77",
   "reactivationPendingListingCount": 3,
   "pointBalance": 21300,
   "version": 6
@@ -751,11 +757,12 @@ SMS 보조 알림은 `phone_verified_at`이 기록된 번호로만 발송한다(
   "reviewScore": 4.00,
   "encoreVibeScore": 62,
   "sellerStatus": "TEMPORARILY_SUSPENDED",
-  "sellerCancelledOrderCount": 2
+  "sellerCancelledOrderCount": 2,
+  "profileImageUrl": "/api/user-images/3f2a9c1e-8b7d-4a55-9f01-2c6de4b81a77"
 }
 ```
 
-- 리뷰가 없는 판매자는 `"reviewScore": null`이다(`ACC-REV-006`).
+- 리뷰가 없는 판매자는 `"reviewScore": null`이다(`ACC-REV-006`). 사진이 없는 판매자는 `"profileImageUrl": null`이다(`ACC-PROF-006`).
 - `sellSuspendedUntil`·이메일·휴대전화번호는 **이 응답에 없다**(`ACC-PROF-004`). 계좌·결제수단·주문 내역·위반 기록도 없다.
 
 상태·`version` 선행조건: 없음(조회).
@@ -773,7 +780,124 @@ SMS 보조 알림은 `phone_verified_at`이 기록된 번호로만 발송한다(
 
 401과 403은 이 엔드포인트에 존재하지 않는다.
 
-- **요구사항**: ACC-AUTH-004, ACC-PROF-004, ACC-PROF-005, ACC-REV-006
+- **요구사항**: ACC-AUTH-004, ACC-PROF-004, ACC-PROF-005, ACC-PROF-006, ACC-REV-006
+
+### PUT /api/users/me/profile-image
+
+본인 프로필 사진을 등록하거나 교체한다. 사진이 한 장뿐이므로 "없으면 만들고 있으면 바꾼다"가 곧 PUT이다.
+
+- **목적**: 프로필 사진 등록·교체.
+- **액터**: `USER`·`ADMIN`(본인 자신). 타인의 사진을 바꾸는 경로는 존재하지 않는다(`ACC-PROF-006`).
+- **소유 조건**: 인증 사용자 자신. 경로에 사용자 식별자가 없으므로 타인을 지정할 방법이 없다.
+- **헤더**: `Authorization` 필수. `Idempotency-Key`를 요구하지 않는다(외부 금융망 호출이 없다).
+- **`version`**: 요구하지 않는다. 통째로 바꾸는 사진 한 장이고 바꾸는 사람이 본인뿐이라 잃어버릴 중간 편집이 없다.
+
+요청
+
+`multipart/form-data`, 파트 `image` 하나.
+
+| 파트 | 필수 | 검증 |
+|---|---|---|
+| `image` | Y | 매직바이트가 JPEG 또는 PNG. 5MB 초과 또는 헤더상 총 픽셀 5천만 초과는 거절. 스키마에 없는 파트가 있으면 400 |
+
+응답 `200 OK`
+
+```json
+{
+  "profileImageUrl": "/api/user-images/3f2a9c1e-8b7d-4a55-9f01-2c6de4b81a77",
+  "version": 7
+}
+```
+
+- `version`은 `user.version`이 1 증가한 값이다. 닉네임 변경(`PATCH /api/users/me`)이 `version`을 함께 요구하므로(`ACC-PROF-002`), 사진 업로드 뒤 화면이 옛 `version`을 들고 있으면 다음 닉네임 저장이 409가 된다. 이 응답의 `version`으로 화면이 즉시 갱신한다.
+
+상태·`version` 선행조건: 없음. 등록과 교체를 구분하지 않는다 — 기존 사진이 있어도 없어도 같은 요청이 같은 방식으로 처리된다.
+
+멱등성: 해당 없음. 같은 파일을 다시 올려도 매번 새 키가 발급되고 옛 주소는 더는 열리지 않는다.
+
+부수 효과
+
+1. 업로드를 정사각 256×256 JPEG 한 장으로 변환해 `<root>/<key>.jpg`에 저장하고 원본은 버린다. 회원 번호가 경로에 없다(`ACC-PROF-006`).
+2. `user.profile_image_key`를 새로 발급한 키로 갱신하고 `version`을 1 증가시킨다.
+3. 이미 사진이 있었으면(교체) 트랜잭션 커밋 뒤 옛 파일을 지운다. 옛 파일을 먼저 지우지 않는다 — DB 커밋이 실패하면 사진이 사라지기 때문이다. 옛 키로의 조회는 이후 404다.
+4. 알림과 외부 호출이 없다.
+
+오류
+
+| `code` | HTTP | 발생 조건 |
+|---|---|---|
+| `MALFORMED_REQUEST` | 400 | 멀티파트 파싱 실패, `image` 파트 없음, 스키마에 없는 파트 |
+| `UNAUTHENTICATED` | 401 | 토큰 없음·만료 |
+| `VERSION_CONFLICT` | 409 | 같은 회원의 두 업로드가 동시에 `user`에 커밋을 시도해 하나가 `@Version` 충돌로 짐. `version`을 요구하지 않는 엔드포인트지만 내부적으로 `user.version`을 올리므로 일어날 수 있다. 진 쪽의 새 파일은 롤백 훅이 지운다 |
+| `PAYLOAD_TOO_LARGE` | 413 | 요청 본문이 서버 업로드 상한을 넘음(가격제안 채팅 이미지 전송의 413 규칙과 같다, `docs/api/offer-chat-api.md` §1.6) |
+| `UNSUPPORTED_MEDIA_TYPE` | 415 | `Content-Type`이 `multipart/form-data`가 아님(분쟁 증빙 업로드와 같은 공통 멀티파트 처리 규칙, `GlobalExceptionHandler`) |
+| `IMAGE_TOO_LARGE` | 422 | 5MB 초과, 또는 헤더상 총 픽셀 5천만 초과 |
+| `IMAGE_TYPE_NOT_ALLOWED` | 422 | 매직바이트가 JPEG·PNG가 아님, 또는 디코드 실패 |
+| `INTERNAL_ERROR` | 500 | 변환·저장 실패 |
+
+- **요구사항**: ACC-PROF-006
+
+### DELETE /api/users/me/profile-image
+
+본인 프로필 사진을 삭제한다.
+
+- **목적**: 프로필 사진 삭제.
+- **액터**: `USER`·`ADMIN`(본인 자신).
+- **소유 조건**: 인증 사용자 자신.
+- **헤더**: `Authorization` 필수.
+- **`version`**: 요구하지 않는다.
+
+요청: 본문 없음.
+
+응답 `204 No Content`.
+
+상태·`version` 선행조건: 없음. 사진이 없는 상태에서 호출해도 204다 — 없는 것을 지우는 것을 404로 만들면 두 번 누른 사용자에게 오류를 보여주게 된다.
+
+멱등성: 자연히 멱등이다. 몇 번을 호출해도 결과는 `profile_image_key = NULL`이다.
+
+부수 효과
+
+1. `user.profile_image_key`를 `NULL`로 갱신한다. 삭제의 정본은 이 컬럼이다.
+2. 실제 파일 삭제는 최선노력이다. 파일이 남아 있어도 어떤 회원에도 붙어 있지 않으므로 `GET /api/user-images/{key}`는 404다.
+3. `version`을 증가시키지 않는다. 알림과 외부 호출이 없다.
+
+오류
+
+| `code` | HTTP | 발생 조건 |
+|---|---|---|
+| `UNAUTHENTICATED` | 401 | 토큰 없음·만료 |
+| `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
+
+- **요구사항**: ACC-PROF-006
+
+### GET /api/user-images/{key}
+
+프로필 사진 파일을 내려준다. **인증이 필요하지 않다.**
+
+- **목적**: 공개 프로필과 채팅 상대방 표시가 참조하는 사진 파일 조회.
+- **액터**: 누구나(비로그인 방문자 포함).
+- **소유 조건**: 없다. `SecurityConfig`의 `PUBLIC_GET`에 포함된다.
+- **헤더**: 없음.
+- **경로 파라미터**: `key`(UUID 형식 문자열).
+
+응답 `200 OK` — `Content-Type: image/jpeg`, `X-Content-Type-Options: nosniff`, `Cache-Control: public, max-age=31536000, immutable`.
+
+- 긴 캐시를 거는 이유는 교체하면 새 키가 발급되어 이전 주소가 다시 쓰이지 않기 때문이다. 채팅 이미지의 `no-store`(참여자 전용 사설 이미지)와는 반대다.
+
+상태·`version` 선행조건: 없음(조회).
+
+멱등성: 해당 없음(조회).
+
+부수 효과: 없다.
+
+오류
+
+| `code` | HTTP | 발생 조건 |
+|---|---|---|
+| `USER_IMAGE_NOT_FOUND` | 404 | 그런 키가 없거나 어떤 회원에도 붙어 있지 않음. `key`가 UUID 형식이 아니어도 같은 404다 — 존재 여부를 구분하지 않는 것이 경로 조작 방어를 겸한다 |
+| `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
+
+- **요구사항**: ACC-PROF-006
 
 ### GET /api/admin/users/{userId}
 
@@ -799,6 +923,7 @@ SMS 보조 알림은 `phone_verified_at`이 기록된 번호로만 발송한다(
   "sellerStatus": "TEMPORARILY_SUSPENDED",
   "sellSuspendedUntil": "2026-09-03T18:00:00+09:00",
   "sellerCancelledOrderCount": 2,
+  "profileImageUrl": "/api/user-images/3f2a9c1e-8b7d-4a55-9f01-2c6de4b81a77",
   "reactivationPendingListingCount": 3,
   "pointBalance": 21300,
   "version": 6
@@ -822,7 +947,7 @@ SMS 보조 알림은 `phone_verified_at`이 기록된 번호로만 발송한다(
 | `USER_NOT_FOUND` | 404 | 그런 회원이 없음 |
 | `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
 
-- **요구사항**: ACC-AUTH-004, ACC-PROF-004
+- **요구사항**: ACC-AUTH-004, ACC-PROF-004, ACC-PROF-006
 
 ---
 
@@ -1509,10 +1634,13 @@ VAPID 공개키를 조회한다(추가 결정 D3).
 | `POST /api/auth/password-reset` | ACC-AUTH-002, ACC-AUTH-005, ACC-AUTH-008, ACC-PHONE-002, ACC-PHONE-003, ACC-PHONE-005 |
 | `POST /api/phone-verifications` | ACC-PHONE-001, ACC-PHONE-002, ACC-PHONE-003, ACC-PHONE-005 |
 | `POST /api/phone-verifications/{phoneVerificationId}/check` | ACC-PHONE-001, ACC-PHONE-002, ACC-PHONE-003, ACC-PHONE-004, ACC-PHONE-005 |
-| `GET /api/users/me` | ACC-PROF-001, ACC-PROF-004, ACC-PROF-005, ACC-REV-006, ACC-VIBE-001, ACC-SANCT-001, ACC-SANCT-004 |
+| `GET /api/users/me` | ACC-PROF-001, ACC-PROF-004, ACC-PROF-005, ACC-PROF-006, ACC-REV-006, ACC-VIBE-001, ACC-SANCT-001, ACC-SANCT-004 |
 | `PATCH /api/users/me` | ACC-PROF-002, ACC-PROF-003 |
-| `GET /api/users/{userId}` | ACC-AUTH-004, ACC-PROF-004, ACC-PROF-005, ACC-REV-006, ACC-VIBE-001 |
-| `GET /api/admin/users/{userId}` | ACC-AUTH-004, ACC-PROF-004, ACC-VIBE-001 |
+| `GET /api/users/{userId}` | ACC-AUTH-004, ACC-PROF-004, ACC-PROF-005, ACC-PROF-006, ACC-REV-006, ACC-VIBE-001 |
+| `PUT /api/users/me/profile-image` | ACC-PROF-006 |
+| `DELETE /api/users/me/profile-image` | ACC-PROF-006 |
+| `GET /api/user-images/{key}` | ACC-PROF-006 |
+| `GET /api/admin/users/{userId}` | ACC-AUTH-004, ACC-PROF-004, ACC-PROF-006, ACC-VIBE-001 |
 | `POST /api/orders/{orderId}/reviews` | ACC-REV-001, ACC-REV-002, ACC-REV-003, ACC-REV-004, ACC-REV-005, ACC-PROF-003, ACC-VIBE-001 |
 | `GET /api/users/{userId}/reviews` | ACC-REV-003, ACC-REV-006, ACC-PROF-004 (추가 결정 D1) |
 | `GET /api/users/{userId}/violations` | ACC-SANCT-001, ACC-SANCT-005 (추가 결정 D2) |
@@ -1526,7 +1654,7 @@ VAPID 공개키를 조회한다(추가 결정 D3).
 | `GET /api/users/me/notification-settings` | ACC-PUSH-003 (추가 결정 D4) |
 | `PATCH /api/users/me/notification-settings` | ACC-PUSH-003 (추가 결정 D4) |
 
-### 11.2 요구사항 → 구현 지점 (41개 전수)
+### 11.2 요구사항 → 구현 지점 (42개 전수)
 
 | ID | 구현 지점 |
 |---|---|
@@ -1554,6 +1682,7 @@ VAPID 공개키를 조회한다(추가 결정 D3).
 | ACC-PROF-003 | `PATCH /api/users/me`(스키마에 `reviewScore` 없음 → 400), `POST /api/orders/{orderId}/reviews`(유일한 쓰기 경로는 리뷰 평균 재계산) |
 | ACC-PROF-004 | §1.6 두 표현, `GET /api/users/me` / `GET /api/users/{userId}` / `GET /api/admin/users/{userId}` |
 | ACC-PROF-005 | §1.6 `sellerCancelledOrderCount`(`CANCELLED` 주문 집계, 별도 컬럼 없음) |
+| ACC-PROF-006 | `PUT /api/users/me/profile-image`(등록·교체), `DELETE /api/users/me/profile-image`(삭제, 자연 멱등), `GET /api/user-images/{key}`(공개 조회, 404 존재 은닉), 타인 지정 경로 부재(404) |
 | ACC-REV-001 | `POST /api/orders/{orderId}/reviews` — 구매자만(403), `ux_review_order`로 주문당 1건(409) |
 | ACC-REV-002 | 같은 엔드포인트 — `CONFIRMED`만 허용, 그 외 409 `ORDER_NOT_REVIEWABLE`. `SELLER_WON`으로 확정된 주문도 대상 |
 | ACC-REV-003 | 같은 엔드포인트 — `score` 1–5 정수(422), `comment` 선택 |

@@ -66,6 +66,10 @@ public class User extends BaseTimeEntity {
     @Column(name = "ssafy_user_key", length = 60)
     private String ssafyUserKey;
 
+    /** 프로필 사진 조회 키({@code ACC-PROF-006}). 사진이 없으면 NULL이고 교체할 때마다 새로 발급한다. */
+    @Column(name = "profile_image_key", length = 36)
+    private String profileImageKey;
+
     /** 리뷰가 하나도 없으면 NULL이다 — 0.00은 최저 평점이라 다른 뜻이다({@code ACC-REV-006}). */
     @Column(name = "review_score", precision = 3, scale = 2)
     private BigDecimal reviewScore;
@@ -205,5 +209,19 @@ public class User extends BaseTimeEntity {
 
     public int getVersion() {
         return version;
+    }
+
+    public String getProfileImageKey() {
+        return profileImageKey;
+    }
+
+    /**
+     * 사진 키를 바꾼다. {@code null}이면 삭제다.
+     *
+     * <p>파일 삭제는 이 메서드가 하지 않는다 — 삭제의 정본은 이 컬럼이고 파일 정리는
+     * {@link UserImageStorage}의 최선노력이다({@code ACC-PROF-006}).
+     */
+    public void changeProfileImageKey(String newKey) {
+        this.profileImageKey = newKey;
     }
 }

@@ -134,6 +134,7 @@ erDiagram
     datetime sell_suspended_until "임시 정지만"
     int point_balance
     varchar ssafy_user_key "NULL 허용. 최초 계좌 연결 시 발급"
+    varchar profile_image_key "NULL 허용. 사진 등록 시 발급"
     int version
     datetime created_at
     datetime updated_at
@@ -514,6 +515,7 @@ erDiagram
 | `role` | `VARCHAR(20)` | NOT NULL, DEFAULT `'USER'` | — | — | 비노출 | `USER`·`ADMIN`. 로그인 응답의 `role`이 읽는 값이다(`account-api.md` §2). **회원가입은 항상 `USER`를 만들고 `ADMIN`은 이 컬럼을 직접 쓰는 초기 데이터로만 부여한다** — 권한 승격 엔드포인트는 존재하지 않는다(`ACC-AUTH-004`). 2026-09-02 신설, 근거는 `account-api.md` §1.7 |
 | `point_balance` | `INT` | NOT NULL, DEFAULT 0 | — | — | 본인 | `point_transaction`(§3.27) 합계의 캐시(2026-09-01 신설, `ESCROW-PT-003`·`ESCROW-PT-005`). `review_score`·`encore_vibe_score`와 같은 패턴 — 원장은 별도 테이블, 여기엔 캐시값만 둔다 |
 | `ssafy_user_key` | `VARCHAR(60)` | NULL, DEFAULT NULL | — | — | **비노출** | SSAFY 금융망이 계정 생성 시 발급하는 사용자 키(랜덤 UUID). 1원 인증·예금주 조회의 요청 Header에 필요하다(2026-09-02 신설, `ACC-BANK-002`). **가입 시점에 발급하지 않는다** — 계좌 연결은 판매자만 하고 구매자는 환불이 카드 취소라 계좌가 필요 없으므로, 최초 계좌 연결(`POST /api/linked-accounts`) 시점에 발급받아 채운다. 그때까지 NULL이다. 제공자 식별자이므로 어떤 응답·로그에도 나가지 않는다 |
+| `profile_image_key` | `VARCHAR(36)` | NULL, DEFAULT NULL | — | `ux_user_profile_image_key (profile_image_key)` | 공개 | 프로필 사진 조회 키(랜덤 UUID, 2026-09-20 신설, `ACC-PROF-006`). 사진이 없으면 NULL이다. **회원 번호로 사진 주소를 만들지 않기 위한 컬럼이다** — 회원 번호가 연번이라 id 기반 주소는 전체 사진을 순서대로 긁을 수 있다. 교체하면 새 키를 발급하므로 이전 주소는 더는 열리지 않고, 그 덕에 긴 캐시를 안전하게 걸 수 있다. 파일 자체는 DB에 두지 않는다 |
 | `version` | `INT` | NOT NULL, DEFAULT 0 | — | — | 본인 | 변경 동시성 토큰. 닉네임 변경이 사용자 변경 경로가 되면서 필요해졌다(`ACC-PROF-002`). `seller_status`·`sell_suspended_until`을 바꾸는 제재 판정·만료 스케줄러는 이 토큰을 요구하지도 증가시키지도 않는다 |
 | `created_at` | `DATETIME(6)` | NOT NULL | — | — | 비노출 | 가입 시각 |
 | `updated_at` | `DATETIME(6)` | NOT NULL | — | — | 비노출 | 갱신 시각 |

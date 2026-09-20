@@ -128,6 +128,28 @@ class ChatApiTest {
     }
 
     @Test
+    void counterpartImageUrlShowsTheirsOnlyNeverMine() throws Exception {
+        String sellerImageKey = UUID.randomUUID().toString();
+        String buyerImageKey = UUID.randomUUID().toString();
+        jdbc.sql("UPDATE `user` SET profile_image_key=:key WHERE id=:id")
+                .param("key", sellerImageKey).param("id", SELLER).update();
+        jdbc.sql("UPDATE `user` SET profile_image_key=:key WHERE id=:id")
+                .param("key", buyerImageKey).param("id", BUYER).update();
+
+        // 구매자가 보는 목록·상세에는 판매자(상대) 사진만, 내 사진은 어디에도 없다.
+        mvc.perform(get("/api/chat-rooms").header("Authorization", bearer(buyer)))
+                .andExpect(jsonPath("$.items[0].counterpartImageUrl").value("/api/user-images/" + sellerImageKey));
+        mvc.perform(get("/api/chat-rooms/" + roomId).header("Authorization", bearer(buyer)))
+                .andExpect(jsonPath("$.counterpartImageUrl").value("/api/user-images/" + sellerImageKey));
+
+        // 판매자가 보는 목록·상세에는 구매자(상대) 사진만 나온다.
+        mvc.perform(get("/api/chat-rooms").header("Authorization", bearer(seller)))
+                .andExpect(jsonPath("$.items[0].counterpartImageUrl").value("/api/user-images/" + buyerImageKey));
+        mvc.perform(get("/api/chat-rooms/" + roomId).header("Authorization", bearer(seller)))
+                .andExpect(jsonPath("$.counterpartImageUrl").value("/api/user-images/" + buyerImageKey));
+    }
+
+    @Test
     void realPaymentFinalizationCreatesOneRoomAndRetryReusesIt() {
         long listing = listing("NORMAL", BUYER);
         jdbc.sql("UPDATE listing SET status='PAYMENT_PENDING' WHERE id=:id").param("id",listing).update();

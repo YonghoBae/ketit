@@ -1,5 +1,6 @@
 package com.getit.chat;
 
+import com.getit.account.dto.ProfileImageResponse;
 import com.getit.common.time.Utc;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
@@ -18,10 +19,15 @@ class ChatQueryRepository {
     record Context(long roomId, long listingId, long buyerId, long sellerId, long orderId, String orderStatus,
                    String listingType, String listingStatus, int unitPrice, int faceValue, int quantity,
                    String title, String seatType, String seatGrade, String buyerNickname, String sellerNickname,
+                   String buyerImageKey, String sellerImageKey,
                    BigDecimal buyerScore, BigDecimal sellerScore, Long buyerRead, Long sellerRead, Instant createdAt) {
         boolean isBuyer(long userId) { return buyerId == userId; }
         String role(long userId) { return isBuyer(userId) ? "BUYER" : "SELLER"; }
         String nickname(long userId) { return isBuyer(userId) ? sellerNickname : buyerNickname; }
+        /** 상대방의 사진 주소. 내 사진은 어떤 경로로도 돌려주지 않는다. */
+        String imageUrl(long userId) {
+            return ProfileImageResponse.urlOf(isBuyer(userId) ? sellerImageKey : buyerImageKey);
+        }
         Long read(long userId) { return isBuyer(userId) ? buyerRead : sellerRead; }
         void requireMember(long userId) {
             if (buyerId != userId && sellerId != userId) { throw ChatErrors.forbidden(); }
@@ -36,6 +42,7 @@ class ChatQueryRepository {
                    CASE WHEN l.type = 'DUTCH' THEN o.price ELSE l.price END AS unit_price,
                    l.face_value, l.quantity, l.seat_type, l.seat_grade, p.title,
                    b.nickname AS buyer_nickname, s.nickname AS seller_nickname,
+                   b.profile_image_key AS buyer_image_key, s.profile_image_key AS seller_image_key,
                    b.review_score AS buyer_score, s.review_score AS seller_score
             FROM chat_room r
             JOIN listing l ON l.id = r.listing_id
@@ -134,6 +141,7 @@ class ChatQueryRepository {
                 rs.getString("listing_status"), rs.getInt("unit_price"), rs.getInt("face_value"),
                 rs.getInt("quantity"), rs.getString("title"), rs.getString("seat_type"), rs.getString("seat_grade"),
                 rs.getString("buyer_nickname"), rs.getString("seller_nickname"),
+                rs.getString("buyer_image_key"), rs.getString("seller_image_key"),
                 rs.getBigDecimal("buyer_score"), rs.getBigDecimal("seller_score"),
                 rs.getObject("buyer_last_read_message_id", Long.class),
                 rs.getObject("seller_last_read_message_id", Long.class), Utc.fromDb(rs, "created_at"));

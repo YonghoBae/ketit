@@ -88,7 +88,8 @@ public class SecurityConfig {
             "/api/home/dutch-listings",
             "/api/search/listings",
             "/api/search/filter-options",
-            "/api/push/vapid-public-key"
+            "/api/push/vapid-public-key",
+            "/api/user-images/*"
     };
 
     /**

@@ -1,7 +1,7 @@
 // 테스트는 환경변수와 무관하게 상대 경로를 쓴다(`config/runtime.ts`와 같은 규칙).
 // 실제 API를 확인하려고 .env.local에 VITE_API_BASE_URL을 두면, 그것만으로
 // 경로를 단정하는 테스트 스물세 개가 깨졌다 — 검증 수단이 개인 설정에 흔들리면 안 된다.
-const API_BASE_URL =
+export const API_BASE_URL =
   import.meta.env.MODE === 'test'
     ? ''
     : (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')

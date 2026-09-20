@@ -1,0 +1,89 @@
+import { useRef, useState } from 'react'
+import { ApiError } from '../../api/client'
+import type { UserProfile } from '../../api/types'
+import Button from '../common/Button'
+import { cardClass } from '../my/ui'
+import { profileWorkspace } from './workspace'
+import Avatar from './Avatar'
+
+/**
+ * 프로필 사진 등록·교체·삭제(`ACC-PROF-006`).
+ *
+ * **닉네임 폼과 별도 카드다.** 닉네임은 `version`을 함께 보내는 폼이고 사진은 `version` 없이
+ * 바로 올라간다. 한 `<form>`에 섞으면 제출 경로가 둘이 된다.
+ *
+ * 업로드는 성공하면 부모에게 새 `version`을 올린다 — 사진 변경도 `user.version`을 올리므로,
+ * 화면이 옛 버전을 들고 있으면 곧이어 누른 닉네임 저장이 409가 된다(`ACC-PROF-002`).
+ * 삭제는 반대다 — 실제 서버가 `version`을 올리지 않으므로 여기서도 올리지 않는다. 클라이언트가
+ * 먼저 올리면 화면이 서버보다 앞서가서, 다음 닉네임 저장이 실제로는 맞는 버전인데도 409로 막힌다.
+ */
+export default function ProfileImageCard({
+  profile,
+  token,
+  onChanged,
+}: {
+  profile: UserProfile
+  token: string
+  onChanged: (next: { profileImageUrl: string | null; version: number }) => void
+}) {
+  const input = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [error, setError] = useState('')
+
+  async function upload(file: File | undefined) {
+    if (!file || busy) return
+    setNotice(''); setError(''); setBusy(true)
+    try {
+      const next = await profileWorkspace.uploadProfileImage(token, file)
+      onChanged(next)
+      setNotice('사진을 저장했습니다.')
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.userMessage : '사진을 저장하지 못했습니다.')
+    } finally {
+      setBusy(false)
+      if (input.current) input.current.value = ''
+    }
+  }
+
+  async function remove() {
+    if (busy) return
+    setNotice(''); setError(''); setBusy(true)
+    try {
+      await profileWorkspace.deleteProfileImage(token)
+      onChanged({ profileImageUrl: null, version: profile.version })
+      setNotice('사진을 삭제했습니다.')
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.userMessage : '사진을 삭제하지 못했습니다.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className={`${cardClass} grid gap-4`} aria-label="프로필 사진">
+      <div className="flex items-center gap-4">
+        <Avatar nickname={profile.nickname} imageUrl={profile.profileImageUrl} />
+        <div className="grid gap-1">
+          <label className="inline-flex min-h-11 w-fit cursor-pointer items-center rounded-pill border border-line px-4 text-sm font-bold">
+            사진 변경
+            <input
+              ref={input}
+              type="file"
+              accept="image/jpeg,image/png"
+              className="sr-only"
+              disabled={busy}
+              onChange={event => void upload(event.target.files?.[0])}
+            />
+          </label>
+          <p className="text-xs text-ink-secondary">JPEG · PNG · 5MB 이하</p>
+        </div>
+      </div>
+      {profile.profileImageUrl && (
+        <Button variant="secondary" onClick={() => void remove()} disabled={busy}>사진 삭제</Button>
+      )}
+      {notice && <p role="status" className="text-sm">{notice}</p>}
+      {error && <p role="alert" className="text-sm">{error}</p>}
+    </section>
+  )
+}
