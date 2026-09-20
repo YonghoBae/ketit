@@ -23,6 +23,51 @@ describe('offer notifications', () => {
     unmount()
     expect(vi.mocked(Client).mock.instances[1].deactivate).toHaveBeenCalledTimes(1)
   })
+  it('서버가 구독을 거절하면 다시 붙지 않는다 — 5초마다 무한 재연결하지 않는다', () => {
+    const refresh = vi.fn()
+    renderHook(() => useOfferUpdates('expired', '/sub/price-offers/1', refresh))
+    const client = vi.mocked(Client).mock.instances[0]
+
+    // 토큰 만료·구독 권한 없음으로 STOMP ERROR 프레임이 온다. 다시 붙어도 같은 거절이다.
+    act(() => client.onStompError({} as never))
+
+    expect(client.deactivate).toHaveBeenCalledTimes(1)
+    // reconnectDelay가 남아 있으면 stompjs가 5초 뒤 알아서 다시 붙는다.
+    expect(client.reconnectDelay).toBe(0)
+    // 거절을 refresh로 받던 것이 원인이었다 — 그게 남아 있으면 재조회도 무한이 된다.
+    expect(refresh).not.toHaveBeenCalled()
+  })
+
+  it('끊김은 세 번까지 다시 붙어 보고 그 다음에 포기한다', () => {
+    const refresh = vi.fn()
+    renderHook(() => useOfferUpdates('token', '/sub/price-offers/1', refresh))
+    const client = vi.mocked(Client).mock.instances[0]
+
+    act(() => client.onWebSocketClose({} as never))
+    act(() => client.onWebSocketClose({} as never))
+    // 두 번까지는 stompjs의 자동 재연결에 맡긴다.
+    expect(client.deactivate).not.toHaveBeenCalled()
+
+    act(() => client.onWebSocketClose({} as never))
+    expect(client.deactivate).toHaveBeenCalledTimes(1)
+    expect(client.reconnectDelay).toBe(0)
+  })
+
+  it('한 번 붙고 나면 실패 횟수가 초기화된다 — 오래 열어 둔 화면이 끊기지 않는다', () => {
+    const refresh = vi.fn()
+    renderHook(() => useOfferUpdates('token', '/sub/price-offers/1', refresh))
+    const client = vi.mocked(Client).mock.instances[0]
+
+    act(() => client.onWebSocketClose({} as never))
+    act(() => client.onWebSocketClose({} as never))
+    act(() => client.onConnect({} as never))
+
+    // 재연결에 성공했으므로 다음 끊김은 1회째다.
+    act(() => client.onWebSocketClose({} as never))
+    act(() => client.onWebSocketClose({} as never))
+    expect(client.deactivate).not.toHaveBeenCalled()
+  })
+
   it('recovers with polling and focus while no socket can be used', () => {
     vi.useFakeTimers()
     const refresh = vi.fn()
