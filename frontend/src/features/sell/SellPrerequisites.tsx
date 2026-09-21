@@ -75,9 +75,14 @@ export default function SellPrerequisites({
       <div className="grid w-full max-w-sm gap-3">
         {/* 제재 중이라도 계좌·카드가 비어 있으면 링크를 남긴다. 제재가 풀린 뒤에도 필요한
             준비라서, 숨기면 지금 할 수 있는 유일한 일을 가리게 된다. */}
-        {remaining > 0 && (
+        {!eligibility.verifiedAccount && (
+          <Link to="/my/accounts" className={buttonClass()}>
+            정산 계좌 인증하러 가기
+          </Link>
+        )}
+        {!eligibility.activeCard && (
           <Link to="/my/payments" className={buttonClass()}>
-            결제·정산 설정하러 가기
+            결제수단 등록하러 가기
           </Link>
         )}
         <Button variant="secondary" onClick={onReload}>판매 조건 다시 확인</Button>
