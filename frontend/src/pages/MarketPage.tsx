@@ -10,7 +10,7 @@ import RecentListingsSection from '../features/market/RecentListingsSection'
 import { loadRecentListings } from '../api/recentListings'
 
 /**
- * 홈은 위에서부터 네 구획이다(2026-09-20 설계) — 마감 임박 → 인기 순위 → 가격이 내려가는
+ * 홈은 위에서부터 네 구획이다(2026-09-20 설계) — 임박 공연 → 인기 순위 → 가격이 내려가는
  * 티켓 → 방금 올라온 매물. "지금 사야 하는 것 → 지금 인기 있는 것 → 기다리면 싸지는 것 →
  * 방금 올라온 것" 순서다. 네 구획은 각자 로드하고 각자 실패한다 — 각 구획이 자기 오류를 자기
  * 안에서 그리므로(`ErrorState`) 하나가 실패해도 나머지는 그대로 보인다.

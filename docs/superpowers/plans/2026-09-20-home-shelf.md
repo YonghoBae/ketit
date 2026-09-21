@@ -1128,7 +1128,7 @@ git commit -m "feat(market): 방금 올라온 매물 구획을 더한다
 ```tsx
 it('네 구획을 모두 그린다', async () => {
   renderHome()
-  expect(await screen.findByRole('heading', { name: '마감 임박' })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: '임박 공연' })).toBeInTheDocument()
   expect(await screen.findByRole('heading', { name: '많이 본 공연' })).toBeInTheDocument()
   expect(await screen.findByRole('heading', { name: '가격이 내려가는 티켓' })).toBeInTheDocument()
   expect(await screen.findByRole('heading', { name: '방금 올라온 매물' })).toBeInTheDocument()
@@ -1187,7 +1187,7 @@ git add frontend/src/pages/MarketPage.tsx frontend/src/pages/MarketPage.test.tsx
 git commit -m "feat(market): 홈을 가로 구획 넷으로 바꾼다
 
 히어로가 뷰포트를 통째로 먹어 자동인하가 스크롤 두 번 아래 있었다. 우리
-서비스에만 있는 기능이 홈에서 가장 늦게 보였다. 구획을 마감 임박·많이 본
+서비스에만 있는 기능이 홈에서 가장 늦게 보였다. 구획을 임박 공연·많이 본
 공연·가격이 내려가는 티켓·방금 올라온 매물 순으로 두고 각 구획은 맛보기
 N건만 들고 나머지는 전용 화면으로 넘긴다.
 

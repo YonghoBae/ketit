@@ -58,7 +58,7 @@ export default function ApiLastcallHero() {
   // 번쩍이고 데이터가 오면 밝은 배너로 바뀌었다.
   if (search.loading) return (
     <section className="flex flex-col" aria-busy="true">
-      <p role="status" className="sr-only">마감 임박 공연을 불러오는 중이에요.</p>
+      <p role="status" className="sr-only">임박 공연을 불러오는 중이에요.</p>
       <Skeleton className="h-7 w-28 rounded-sm" />
       <div aria-hidden="true" className="mt-3 flex gap-4 overflow-hidden">
         {[0, 1, 2].map((index) => (
@@ -72,5 +72,5 @@ export default function ApiLastcallHero() {
     </section>
   )
 
-  return <PopularHero items={search.error ? [] : items} heading="마감 임박" itemLabel="마감 임박 공연" emptyText="지금 마감 임박 공연이 없어요" />
+  return <PopularHero items={search.error ? [] : items} heading="임박 공연" itemLabel="임박 공연" emptyText="지금 임박 공연이 없어요" />
 }

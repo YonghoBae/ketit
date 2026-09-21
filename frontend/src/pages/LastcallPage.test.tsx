@@ -12,7 +12,10 @@ function renderPage() {
 describe('LastcallPage', () => {
   it('keeps the dated lastcall list on the standalone page', () => {
     render(<StoreProvider><MemoryRouter initialEntries={['/']}><App /></MemoryRouter></StoreProvider>)
-    expect(screen.queryByRole('region', { name: '임박 공연' })).not.toBeInTheDocument()
+    // 이름으로 가르지 않는다. 홈 배너도 `임박 공연`이라 부르게 되면서(S15P21B105-200)
+    // 접근성 이름이 두 구획에 겹친다 — 같은 것을 가리키니 겹치는 것이 맞다. 여기서
+    // 확인할 것은 "날짜별 목록"이 홈에 없다는 것이므로 그 구획의 id로 가른다.
+    expect(document.querySelector('#lastcall')).toBeNull()
     expect(screen.getAllByRole('link', { name: '임박 공연 달력' })[0]).toHaveAttribute('href', '/lastcall?view=calendar')
   })
 
