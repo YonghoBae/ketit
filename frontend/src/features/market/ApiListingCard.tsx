@@ -123,7 +123,7 @@ export default function ApiListingCard({
     <Link
       to={destination}
       aria-label={actionLabel}
-      className={`flex gap-3 rounded-md bg-surface p-3 transition-transform hover:-translate-y-0.5 ${compact ? '' : 'md:flex-col md:p-4'}`}
+      className={`flex min-w-0 gap-3 rounded-md bg-surface p-3 transition-transform hover:-translate-y-0.5 ${compact ? '' : 'md:flex-col md:p-4'}`}
     >
       <PosterImage src={item.performance.posterUrl} alt="" width={320} height={440} className={`-my-3 -ml-3 w-24 shrink-0 self-stretch rounded-l-md object-cover ${compact ? '' : 'md:m-0 md:aspect-[2/3] md:w-full md:self-auto md:rounded-sm'}`} />
       <TicketTear className={compact ? '' : 'md:-mx-4 md:my-0 md:h-px md:w-auto md:self-auto'} notchClass={notchClass} />

@@ -225,7 +225,9 @@ describe('ChatSearchPage', () => {
 
     // 캐러셀 안의 카드(compact=true)에서 TicketTear의 노치가 bg-surface를 사용한다
     // 캐러셀은 흰색 섹션 안에 있으므로 노치도 흰색이어야 한다.
-    const carouselCard = container.querySelector('section > div:last-child [class*="flex gap-3 rounded-md bg-surface"]')
+    // 클래스 문자열을 통째로 맞추지 않는다. `flex gap-3 rounded-md bg-surface`처럼 이어 붙인
+    // 부분열로 찾으면 그 사이에 유틸리티가 하나 끼는 순간(`min-w-0`) 선택자가 죽는다.
+    const carouselCard = container.querySelector('section > div:last-child a[class*="rounded-md"][class*="bg-surface"]')
     expect(carouselCard).toBeInTheDocument()
 
     // 노치가 bg-surface 색상을 가진다 (절취선 끝의 동그란 노치)
