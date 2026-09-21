@@ -81,7 +81,7 @@ export function BellIcon(props: IconProps) {
   )
 }
 
-/** 라스트콜 달력. Lucide `calendar-days`. */
+/** 임박 공연 달력. Lucide `calendar-days`. */
 export function CalendarIcon(props: IconProps) {
   return (
     <Icon {...props}>
@@ -200,7 +200,7 @@ export function SlidersIcon(props: IconProps) {
   )
 }
 
-/** 라스트콜 — 마감 임박. Lucide `flame`. */
+/** 임박 공연 — 마감 임박. Lucide `flame`. */
 export function FlameIcon(props: IconProps) {
   return (
     <Icon {...props}>

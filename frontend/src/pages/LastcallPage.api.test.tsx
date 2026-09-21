@@ -61,7 +61,7 @@ describe('LastcallPage API month navigation', () => {
     expect(screen.queryByText('1월 공연')).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '다음 달' }))
-    expect(await screen.findByText('이달에는 라스트콜 티켓이 없어요')).toBeInTheDocument()
+    expect(await screen.findByText('이달에는 임박 공연이 없어요')).toBeInTheDocument()
     expect(screen.queryByText('1월 공연')).not.toBeInTheDocument()
     expect(screen.queryByText('2월 공연')).not.toBeInTheDocument()
 
@@ -91,9 +91,9 @@ describe('LastcallPage API month navigation', () => {
     const user = userEvent.setup()
     renderPage('/lastcall?view=list&date=2027-02-01')
 
-    expect(await screen.findByText('라스트콜 티켓을 불러오지 못했어요.')).toBeInTheDocument()
+    expect(await screen.findByText('임박 공연을 불러오지 못했어요.')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '다시 시도' }))
-    expect(await screen.findByText('이달에는 라스트콜 티켓이 없어요')).toBeInTheDocument()
+    expect(await screen.findByText('이달에는 임박 공연이 없어요')).toBeInTheDocument()
     expect(search.mock.calls.map(([filters]) => filters?.dateFrom)).toEqual(['2027-02-01', '2027-02-01'])
   })
 })
@@ -109,16 +109,17 @@ describe('Lastcall mobile summary', () => {
     const user = userEvent.setup()
     renderPage('/lastcall?view=calendar&date=2027-01-01')
 
-    const day = await screen.findByRole('button', { name: /1월 23일, 라스트콜 5건/ })
-    // 제목 칩을 칸에 넣지 않는다. 9~11px로 욱여넣으면 읽히지 않고 한글이 아무 데서나 끊긴다.
-    expect(within(day).getByText('5건')).toBeInTheDocument()
+    const day = await screen.findByRole('button', { name: /1월 23일, 임박 공연 4개/ })
+    // 칸의 숫자는 매물 5건이 아니라 접힌 카드 4개다. 제목 칩은 넣지 않는다 — 9~11px로
+    // 욱여넣으면 읽히지 않고 한글이 아무 데서나 끊긴다.
+    expect(within(day).getByText('4개')).toBeInTheDocument()
     for (const title of titles) expect(within(day).queryByText(title)).not.toBeInTheDocument()
 
     await user.click(day)
     expect(day).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByTestId('location')).toHaveTextContent('date=2027-01-23')
 
-    const selected = screen.getByRole('region', { name: /1월 23일 라스트콜/ })
+    const selected = screen.getByRole('region', { name: /1월 23일 \(/ })
     // 시각 구간이 시간순으로 서고, 각 구간 제목이 시각을 한 번만 말한다.
     expect(within(selected).getAllByRole('region').map((group) => group.getAttribute('aria-label')))
       .toEqual(['14:30 시작', '15:30 시작', '16:30 시작', '17:30 시작'])
@@ -128,10 +129,10 @@ describe('Lastcall mobile summary', () => {
     expect(within(selected).getByText('매물 2건')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '1월 24일' }))
-    expect(screen.getByRole('region', { name: /1월 24일 라스트콜/ })).toHaveTextContent('이 날짜에 라스트콜 티켓이 없어요')
+    expect(screen.getByRole('region', { name: /1월 24일 \(/ })).toHaveTextContent('이 날짜에는 임박 공연이 없어요')
   })
 
-  it('같은 시각에 회차가 둘이면 그때만 캐러셀로 감싼다', async () => {
+  it('구간은 카드가 한 장이어도 같은 캐러셀에 들어간다', async () => {
     vi.spyOn(catalogApi, 'search').mockResolvedValue(page([
       listing(11, 11, '같은 시각 A', '2027-01-20T19:30:00+09:00'),
       listing(12, 12, '같은 시각 B', '2027-01-20T19:30:00+09:00'),
@@ -140,9 +141,10 @@ describe('Lastcall mobile summary', () => {
     vi.spyOn(catalogApi, 'performance').mockImplementation(async id => performance(id, '공연'))
     renderPage('/lastcall?view=calendar&date=2027-01-20')
 
-    const selected = await screen.findByRole('region', { name: /1월 20일 라스트콜/ })
-    expect(within(selected).getByRole('list', { name: '19:30 시작 2건' })).toBeInTheDocument()
-    expect(within(selected).queryByRole('list', { name: /21:00 시작/ })).not.toBeInTheDocument()
+    const selected = await screen.findByRole('region', { name: /1월 20일 \(/ })
+    // 카드 수와 무관하게 구간마다 캐러셀 하나다 — 한 장인 21:00도 같은 폭으로 선다.
+    expect(within(selected).getAllByRole('list').map((list) => list.getAttribute('aria-label')))
+      .toEqual(['19:30 시작 공연 2개', '21:00 시작 공연 1개'])
   })
 
   it('updates one/two performance summaries by keyboard and preserves view selection', async () => {
@@ -154,18 +156,18 @@ describe('Lastcall mobile summary', () => {
     vi.spyOn(catalogApi, 'performance').mockImplementation(async id => performance(id, '공연'))
     const user = userEvent.setup()
     renderPage('/lastcall?view=calendar&date=2027-01-14')
-    expect(within(await screen.findByRole('region', { name: /1월 14일 라스트콜/ })).getByText('자취')).toBeInTheDocument()
-    const day = screen.getByRole('button', { name: /1월 15일, 라스트콜 2건/ })
+    expect(within(await screen.findByRole('region', { name: /1월 14일 \(/ })).getByText('자취')).toBeInTheDocument()
+    const day = screen.getByRole('button', { name: /1월 15일, 임박 공연 2개/ })
     day.focus()
     await user.keyboard('{Enter}')
     // 15일은 서로 다른 회차 둘이라 접히지 않고 구간 둘로 선다.
-    const selected = screen.getByRole('region', { name: /1월 15일 라스트콜/ })
+    const selected = screen.getByRole('region', { name: /1월 15일 \(/ })
     expect(within(selected).getAllByRole('region').map((group) => group.getAttribute('aria-label')))
       .toEqual(['17:30 시작', '19:30 시작'])
     await user.click(screen.getByRole('button', { name: '리스트 보기' }))
-    expect(screen.queryByRole('region', { name: /1월 15일 라스트콜/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: /1월 15일 \(/ })).not.toBeInTheDocument()
     expect(screen.getAllByRole('link', { name: '티켓 보기' })).toHaveLength(3)
     await user.click(screen.getByRole('button', { name: '달력 보기' }))
-    expect(screen.getByRole('region', { name: /1월 15일 라스트콜/ })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: /1월 15일 \(/ })).toBeInTheDocument()
   })
 })

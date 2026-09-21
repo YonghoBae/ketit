@@ -25,7 +25,7 @@ describe('mobile bottom nav', () => {
     for (const [label, href] of expected) {
       expect(within(nav).getByRole('link', { name: label })).toHaveAttribute('href', href)
     }
-    expect(within(nav).queryByRole('link', { name: '라스트콜' })).not.toBeInTheDocument()
+    expect(within(nav).queryByRole('link', { name: '임박 공연' })).not.toBeInTheDocument()
     expect(within(nav).queryByRole('link', { name: '챗봇' })).not.toBeInTheDocument()
   })
 })
@@ -37,7 +37,7 @@ describe('desktop header', () => {
     const expected = [
       ['KETIT', '/'],
       ['마켓', '/'],
-      ['라스트콜 달력', '/lastcall?view=calendar'],
+      ['임박 공연 달력', '/lastcall?view=calendar'],
       ['검색', '/search'],
       ['자동구매', '/agents'],
       ['채팅', '/chat'],
@@ -67,7 +67,7 @@ describe('mobile header', () => {
     const quickMenu = within(header).getByRole('navigation', { name: '모바일 빠른 메뉴' })
     const links = within(quickMenu).getAllByRole('link')
     expect(links.map((link) => link.getAttribute('aria-label'))).toEqual([
-      '알림', '라스트콜 달력',
+      '알림', '임박 공연 달력',
     ])
     expect(links.map((link) => link.getAttribute('href'))).toEqual([
       '/notifications', '/?lastcall=1&view=calendar#lastcall',

@@ -12,7 +12,11 @@ export type PayMode = 'AUTO_PAY' | 'NOTIFY_ONLY'
 export type Ticket = {
   id: string
   title: string
-  category: '콘서트' | '뮤지컬'
+  /**
+   * 목업 카테고리 체계다. `CategoryTabs`는 `전체`·`콘서트`·`뮤지컬`만 그리므로 `연극`은
+   * 그 탭에 걸리지 않는다 — 임박 공연 fixture처럼 마켓·검색 목록을 타지 않는 데이터에만 쓴다.
+   */
+  category: '콘서트' | '뮤지컬' | '연극'
   venue: string
   dateLabel: string
   dday: string
@@ -266,7 +270,7 @@ export const tickets: Ticket[] = [
   },
 ]
 
-/** 라스트콜 달력의 같은 날짜 복수 매물 요약을 확인하기 위한 화면 전용 fixture. */
+/** 임박 공연 달력의 같은 날짜 복수 매물 요약을 확인하기 위한 화면 전용 fixture. */
 export const lastcallExtraTickets: Ticket[] = [
   {
     id: 'day6-encore',
@@ -293,7 +297,7 @@ export const lastcallExtraTickets: Ticket[] = [
     dutch: false,
   },
   {
-    // 같은 공연·같은 회차에 매물이 둘이다. 라스트콜이 회차 단위로 접히는 경로를
+    // 같은 공연·같은 회차에 매물이 둘이다. 임박 공연이 회차 단위로 접히는 경로를
     // 미리보기와 테스트에서 확인하려면 이런 짝이 하나는 있어야 한다.
     id: 'day6-encore-2',
     sessionId: 'day6-encore-0909',
@@ -315,6 +319,33 @@ export const lastcallExtraTickets: Ticket[] = [
     deliveryFee: 0,
     poster: '/assets/poster-day6.svg',
     casting: 'DAY6',
+    urgent: true,
+    dutch: false,
+  },
+  {
+    // 같은 시각(20:00)에 걸린 **다른 공연**이다. 위 DAY6가 같은 회차 매물 둘을 한 장으로
+    // 접는 경로라면, 이쪽은 한 구간에 카드가 여럿이라 캐러셀이 실제로 넘어가는 경로다 —
+    // 미리보기에서 그 화면을 볼 짝이 없어 매번 임시 데이터를 넣었다 빼야 했다.
+    id: 'ramen-party',
+    sessionId: 'ramen-party-0909',
+    transferNote: '모바일 티켓은 예매처 공식 양도로 전달돼요.',
+    title: '연극 라면에 파송송',
+    category: '연극',
+    venue: '대학로 아트원씨어터 2관',
+    dateLabel: '9/9(화) 20:00',
+    dday: 'D-16',
+    seatGrade: 'S석',
+    seatDetail: '2층 1열',
+    quantityLabel: '1매',
+    price: 44000,
+    listPrice: 50000,
+    delivery: '모바일 · 공식양도',
+    runtime: '110분 (인터미션 없음)',
+    ageRating: '만 13세 이상',
+    deliveryOptions: ['공식 양도', '직접 수령'],
+    deliveryFee: 0,
+    poster: '/assets/poster-laughs.svg',
+    casting: '박건우 · 이서진',
     urgent: true,
     dutch: false,
   },

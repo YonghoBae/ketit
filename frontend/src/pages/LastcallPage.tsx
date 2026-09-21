@@ -31,7 +31,7 @@ type LastcallItem = {
  * 단위로 삼는 것과 같은 이유다(`PERF-BROWSE-001`) — 같은 공연이 카드 열 장으로 늘어서면
  * 목록이 읽히지 않는다.
  *
- * 공연이 아니라 공연+회차로 묶는다. 라스트콜의 의미가 "이 회차가 곧 마감"이라, 공연으로만
+ * 공연이 아니라 공연+회차로 묶는다. 임박 공연의 의미가 "이 회차가 곧 마감"이라, 공연으로만
  * 묶으면 서로 다른 회차가 한 장에 섞인다.
  */
 type SessionGroup = {
@@ -101,6 +101,7 @@ const kstDateKey = new Intl.DateTimeFormat('en-CA', {
 const dayLabel = new Intl.DateTimeFormat('ko-KR', {
   timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', weekday: 'short',
 })
+const weekdayLabel = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', weekday: 'short' })
 const timeLabel = new Intl.DateTimeFormat('ko-KR', {
   timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false,
 })
@@ -124,7 +125,7 @@ function seatLabel(item: { seatType: string; seatGrade: string; floor?: number |
 }
 
 /**
- * `라스트콜` 배지를 카드에 달지 않는다. 라스트콜 화면의 라스트콜 목록에서는 모든 카드에
+ * `임박 공연` 배지를 카드에 달지 않는다. 임박 공연 화면의 임박 공연 목록에서는 모든 카드에
  * 붙어 아무것도 구분하지 못하고, 쓰던 주황이 경고색(`--color-warning`과 같은 값)이라
  * 급하지 않은 카드까지 급해 보였다. 그 사실은 화면 제목이 이미 말한다.
  */
@@ -175,32 +176,33 @@ function LastcallCard({ group }: { group: SessionGroup }) {
 }
 
 /**
- * 한 시각 구간. **캐러셀로 감쌀지는 매물 수가 아니라 접힌 카드 수로 정한다.** 매물 수로
- * 갈랐더니 같은 회차 매물 둘이 한 장으로 접힌 구간까지 캐러셀에 들어가, 카드가 한 장뿐인데
- * 폭만 깎였다 — 같은 화면에서 19:30 카드는 전체 폭, 20:00 카드는 그보다 좁게 보였다.
+ * 한 시각 구간. **구간에 카드가 몇 장이든 같은 캐러셀, 같은 폭(`88%`)이다**(2026-09-21 결정).
  *
- * 캐러셀 카드는 `88%`다. peek(옆 카드가 걸쳐 보이는 것)이 "더 있다"를 말하는 유일한 신호라
- * 전체 폭으로 둘 수 없고, 78%는 단독 카드와 94px이나 차이 나 카드가 두 종류로 읽혔다.
- * 88%면 peek 30px을 남기면서 차이가 62px로 준다(2026-09-21 결정, 실측 375px).
+ * 한 장인 구간만 전체 폭으로 두었더니 한 화면에서 카드가 281px과 343px 두 크기로 섰다.
+ * 임박 공연은 한 날짜의 구간을 위에서 아래로 훑는 화면이라, 구간마다 카드 크기가 달라지는
+ * 것이 "이 줄은 넘길 수 있다"는 정보보다 먼저 눈에 걸렸다. 넘길 것이 없는 구간에서는
+ * 화살표가 스스로 사라지므로(Embla `canScrollPrev/Next`) 감싸는 비용은 오른쪽 여백뿐이다.
  *
  * 구간 머리글의 건수는 매물 수 그대로다. 화면 제목의 `N건`과 같은 것을 세야 한다.
  */
 function TimeSlot({ at, items }: { at: string; items: LastcallItem[] }) {
   const sessions = groupBySession(items)
-  return <section aria-label={`${at} 시작`} className="grid min-w-0 gap-3">
+  // 머리글과 캐러셀 사이에 간격을 두지 않는다. 캐러셀이 이미 `py-3`으로 12px을 들고 있어
+  // `gap-3`을 더하면 24px이 되고, 구간 사이 간격도 24px이라 시각이 위아래 어느 쪽에도
+  // 붙지 않고 떠 보였다. 지금은 자기 카드와 12px, 앞 구간과 32px이다.
+  return <section aria-label={`${at} 시작`} className="grid min-w-0 gap-0">
     {/* 시간을 한 번만 적는다. 카드마다 반복하면 같은 시각이 열세 번 찍힌다. */}
     <div className="flex items-center gap-3">
       <time className="shrink-0 text-sm font-extrabold tabular-nums text-green-deep">{at}</time>
       <span aria-hidden="true" className="h-px flex-1 bg-line" />
-      <span className="shrink-0 text-xs text-ink-secondary">{items.length}건</span>
+      <span className="shrink-0 text-xs text-ink-secondary">{sessions.length}개</span>
     </div>
-    {/* 카드가 여럿이면 옆으로 넘긴다. 세로로 쌓으면 23:00 한 구간이 화면 열 개를 먹는다.
-        한 장이면 감싸지 않는다 — 넘길 것이 없는데 화살표와 여백만 늘고 폭이 깎인다. */}
-    {sessions.length > 1
-      ? <Carousel label={`${at} 시작 ${sessions.length}건`}>
-          {sessions.map((session) => <li key={session.key} className="w-[88%] shrink-0 sm:w-[46%]"><LastcallCardCompact group={session} /></li>)}
-        </Carousel>
-      : sessions.map((session) => <LastcallCardCompact key={session.key} group={session} />)}
+    {/* 세로로 쌓지 않는다. 23:00 한 구간이 화면 열 개를 먹는다. 한 장뿐인 구간도 같은
+        캐러셀에 넣어 카드 크기를 구간마다 흔들지 않는다. */}
+    {/* 라벨과 머리글이 같은 것(공연 수)을 센다. `건`은 카드 안의 `매물 N건`에만 쓴다. */}
+    <Carousel label={`${at} 시작 공연 ${sessions.length}개`}>
+      {sessions.map((session) => <li key={session.key} className="w-[88%] shrink-0 sm:w-[46%]"><LastcallCardCompact group={session} /></li>)}
+    </Carousel>
   </section>
 }
 
@@ -271,7 +273,10 @@ export default function LastcallPage({ embedded = false }: { embedded?: boolean 
   // `useMemo`를 두지 않는다. 하루치 수십 건을 묶는 계산이라 비용이 없고, React Compiler가
   // 수동 메모이제이션을 보존하지 못해 오히려 이 컴포넌트 최적화를 통째로 건너뛴다.
   const selectedGroups = groupByTime([...(byDate.get(selectedDate) ?? [])])
-  const selectedCount = selectedGroups.reduce((total, [, group]) => total + group.length, 0)
+  // 이 화면의 모든 숫자는 공연(회차) 수다. 카드 한 장이 곧 한 회차이므로 제목·구간 머리글·
+  // 달력 칸이 전부 눈에 보이는 카드 수와 맞는다. 매물 수는 카드 안의 `매물 N건`이 맡는다 —
+  // 예전에는 제목이 `3건`인데 카드가 두 장이라 어느 쪽이 맞는지 화면만 보고 알 수 없었다.
+  const selectedCount = selectedGroups.reduce((total, [, group]) => total + groupBySession(group).length, 0)
   const [expanded, setExpanded] = useState(false)
   const sectionRef = useRef<HTMLElement>(null)
   const orderedItems = useMemo(() => [...items].sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime()), [items])
@@ -302,11 +307,13 @@ export default function LastcallPage({ embedded = false }: { embedded?: boolean 
   }
 
   return <section ref={sectionRef} id="lastcall" tabIndex={-1} className="grid scroll-mt-24 gap-5 outline-none" aria-labelledby="lastcall-title">
-    <div className="flex items-end justify-between gap-3"><div>{embedded ? <h2 id="lastcall-title" className="text-xl font-extrabold text-ink">라스트콜</h2> : <h1 id="lastcall-title" className="sr-only">공연일로 찾는 라스트콜</h1>}<p className="mt-2 text-sm text-ink-secondary">가까워진 공연을 마감 임박 순으로 확인하세요.</p></div>{embedded && <Link to="/lastcall?view=list" className="shrink-0 text-sm font-bold text-green-deep">전체 보기</Link>}</div>
+    <div className="flex items-end justify-between gap-3"><div>{embedded ? <h2 id="lastcall-title" className="text-xl font-extrabold text-ink">임박 공연</h2> : <h1 id="lastcall-title" className="sr-only">공연일로 찾는 임박 공연</h1>}<p className="mt-2 text-sm text-ink-secondary">가까워진 공연을 마감 임박 순으로 확인하세요.</p></div>{embedded && <Link to="/lastcall?view=list" className="shrink-0 text-sm font-bold text-green-deep">전체 보기</Link>}</div>
 
     {!embedded && <div className="flex flex-col gap-3 rounded-md bg-surface p-3 sm:flex-row sm:items-center sm:justify-between">
+      {/* 달력이 왼쪽이다. 이 화면의 기본 진입은 헤더 달력 아이콘이고, 날짜로 훑는 것이
+          임박 공연의 주된 사용법이다 — 왼쪽이 먼저 읽힌다. 기본값은 여전히 `list`다. */}
       <div className="grid grid-cols-2 rounded-pill border border-line bg-surface p-1" role="group" aria-label="보기 방식">
-        {(['list', 'calendar'] as const).map((mode) => <button key={mode} type="button" aria-pressed={view === mode} onClick={() => setView(mode)} className={`min-h-9 rounded-pill px-4 text-sm font-bold ${view === mode ? 'bg-ink text-surface' : 'text-ink-secondary'}`}>{mode === 'list' ? '리스트 보기' : '달력 보기'}</button>)}
+        {(['calendar', 'list'] as const).map((mode) => <button key={mode} type="button" aria-pressed={view === mode} onClick={() => setView(mode)} className={`min-h-9 rounded-pill px-4 text-sm font-bold ${view === mode ? 'bg-ink text-surface' : 'text-ink-secondary'}`}>{mode === 'list' ? '리스트 보기' : '달력 보기'}</button>)}
       </div>
       <div className="grid grid-cols-[44px_1fr_44px] items-center" aria-label="조회 월">
         <button type="button" onClick={() => changeMonth(-1)} aria-label="이전 달" className="grid size-11 place-items-center rounded-full text-xl text-ink">‹</button>
@@ -315,8 +322,8 @@ export default function LastcallPage({ embedded = false }: { embedded?: boolean 
       </div>
     </div>}
 
-    {USE_REAL_API && api.loading ? <LoadingState message="라스트콜 티켓을 불러오는 중이에요." /> : USE_REAL_API && api.error ? <ErrorState error={api.error} title="라스트콜 티켓을 불러오지 못했어요." action={<Button onClick={api.retry}>다시 시도</Button>} /> : view === 'list' ? (
-      items.length ? <div className="grid gap-4">{groupedList.map(([key, dateItems]) => <section key={key} aria-labelledby={`lastcall-${key}`} className="grid gap-3"><div className="flex items-center gap-3"><h3 id={`lastcall-${key}`} className="shrink-0 text-sm font-extrabold text-ink">{dayLabel.format(dateItems[0].startsAt)}</h3><span className="h-px flex-1 bg-line" /><span className="text-xs font-bold text-orange-deep">{dateItems.length}개 티켓</span></div>{groupBySession(dateItems).map((group) => <LastcallCard key={group.key} group={group} />)}</section>)}{embedded && items.length > 2 && <Button variant="secondary" onClick={() => setExpanded((value) => !value)}>{expanded ? '접기' : `${items.length - 2}개 더 보기`}</Button>}</div> : <EmptyNote hint="다른 달을 확인하거나 티켓 검색을 이용해 보세요." action={{ label: '티켓 검색', to: '/search' }}>이달에는 라스트콜 티켓이 없어요</EmptyNote>
+    {USE_REAL_API && api.loading ? <LoadingState message="임박 공연을 불러오는 중이에요." /> : USE_REAL_API && api.error ? <ErrorState error={api.error} title="임박 공연을 불러오지 못했어요." action={<Button onClick={api.retry}>다시 시도</Button>} /> : view === 'list' ? (
+      items.length ? <div className="grid gap-4">{groupedList.map(([key, dateItems]) => <section key={key} aria-labelledby={`lastcall-${key}`} className="grid gap-3"><div className="flex items-center gap-3"><h3 id={`lastcall-${key}`} className="shrink-0 text-sm font-extrabold text-ink">{dayLabel.format(dateItems[0].startsAt)}</h3><span className="h-px flex-1 bg-line" /><span className="text-xs font-bold text-orange-deep">공연 {groupBySession(dateItems).length}개</span></div>{groupBySession(dateItems).map((group) => <LastcallCard key={group.key} group={group} />)}</section>)}{embedded && items.length > 2 && <Button variant="secondary" onClick={() => setExpanded((value) => !value)}>{expanded ? '접기' : `${items.length - 2}개 더 보기`}</Button>}</div> : <EmptyNote hint="다른 달을 확인하거나 티켓 검색을 이용해 보세요." action={{ label: '티켓 검색', to: '/search' }}>이달에는 임박 공연이 없어요</EmptyNote>
     ) : <div className="grid gap-4">
       <div className="rounded-md border border-line bg-surface p-1 md:p-3">
         <div className="grid grid-cols-7 text-center text-xs font-bold text-ink-secondary">{'일월화수목금토'.split('').map((day) => <span key={day} className="py-2">{day}</span>)}</div>
@@ -324,34 +331,45 @@ export default function LastcallPage({ embedded = false }: { embedded?: boolean 
           if (day < 1 || day > dayCount) return <span key={`empty-${index}`} aria-hidden="true" className="min-h-12" />
           const key = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
           const dateItems = byDate.get(key) ?? []
-          const count = dateItems.length
           const summaries = summarizePerformances(dateItems)
+          const count = summaries.length
           const selected = key === selectedDate
           const today = key === todayKey
-          const summaryLabel = summaries.map((summary) => `${timeLabel.format(summary.startsAt)} ${summary.title}${summary.listingCount > 1 ? ` ${summary.listingCount}매물` : ''}`).join(', ')
+          const summaryLabel = summaries.map((summary) => `${timeLabel.format(summary.startsAt)} ${summary.title}${summary.listingCount > 1 ? ` 매물 ${summary.listingCount}건` : ''}`).join(', ')
           // 칸에는 밀도만 싣는다. 제목은 아래 목록이 제대로 그리므로 여기서 9~11px로 두 번
           // 그릴 이유가 없다 — 모바일 칸 크기에서 제목 칩은 읽히지 않고 한글이 아무 데서나 끊겼다.
           //
           // 점이 아니라 숫자다. 점을 세는 방식은 3개까지만 정확하고 그 위는 `● ● ● 6`처럼
-          // 규칙이 둘로 갈린다. 라스트콜에서 알고 싶은 건 "몇 건 남았나"라 숫자가 곧 답이다.
-          return <button key={key} type="button" aria-pressed={selected} aria-current={today ? 'date' : undefined} aria-label={`${month + 1}월 ${day}일${today ? ', 오늘' : ''}${count ? `, 라스트콜 ${count}건, ${summaryLabel}` : ''}`} onClick={() => setSelectedDate(key)} className={`flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-sm border py-2 ${selected ? 'border-brand-green bg-brand-green-soft' : 'border-transparent hover:bg-soft'}`}>
+          // 규칙이 둘로 갈린다. 임박 공연에서 알고 싶은 건 "몇 개 남았나"라 숫자가 곧 답이다.
+          return <button key={key} type="button" aria-pressed={selected} aria-current={today ? 'date' : undefined} aria-label={`${month + 1}월 ${day}일${today ? ', 오늘' : ''}${count ? `, 임박 공연 ${count}개, ${summaryLabel}` : ''}`} onClick={() => setSelectedDate(key)} className={`flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-sm border py-2 ${selected ? 'border-brand-green bg-brand-green-soft' : 'border-transparent hover:bg-soft'}`}>
             <span className={`text-sm tabular-nums ${selected ? 'font-extrabold text-ink' : today ? 'font-extrabold text-brand-green-strong' : count ? 'font-semibold text-ink' : 'font-normal text-muted2'}`}>{day}</span>
             {/* 배지가 아니라 글자다. 원 안에 가두면 숫자가 장식처럼 보이고, 단위가 없으면
                 무엇을 세는 숫자인지 화면만 보고는 알 수 없다. */}
             <span aria-hidden="true" className="flex h-4 items-center text-[11px] font-bold leading-none tabular-nums text-green-deep">
-              {count > 0 && `${count}건`}
+              {count > 0 && `${count}개`}
             </span>
           </button>
         })}</div>
-        <p className="mt-3 text-center text-xs text-ink-secondary">건수가 표시된 날짜를 눌러 그날의 라스트콜을 확인하세요.</p>
+        <p className="mt-3 text-center text-xs text-ink-secondary">공연 수가 표시된 날짜를 눌러 그날의 임박 공연을 확인하세요.</p>
       </div>
       {/* 날짜별 요약 상자를 두지 않는다. 바로 아래 카드 목록이 같은 `selectedItems`를 그리므로
           같은 17건을 시간+제목 목록과 카드로 두 번 보여주게 된다. 게다가 그 상자는 `md:hidden`
           이라 화면이 좁은 모바일에서만 중복이 생겼다. 건수는 목록 제목이 그대로 싣는다. */}
       <section aria-live="polite" aria-labelledby="selected-date-title" className="grid min-w-0 gap-3">
-        <h2 id="selected-date-title" className="text-base font-extrabold text-ink">{Number(selectedDate.slice(5, 7))}월 {Number(selectedDate.slice(8, 10))}일 라스트콜 {selectedCount}건</h2>
-        {selectedCount ? selectedGroups.map(([at, group]) => <TimeSlot key={at} at={at} items={group} />)
-          : <EmptyNote hint="건수가 표시된 다른 날짜를 선택해 보세요.">이 날짜에 라스트콜 티켓이 없어요</EmptyNote>}
+        {/* 날짜 머리글은 스크롤을 따라 붙는다. 구간을 내려가다 보면 지금 보는 날짜가 화면에서
+            사라져 어느 날인지 알 수 없었다. 백바(52px) 바로 아래에 붙이고 배경을 페이지와 같은
+            `bg-page`로 둔다 — 구분선이나 그림자를 그리면 붙지 않은 상태에서도 줄이 보여, 안 그래도
+            선이 많은 화면에 가로줄이 하나 더 생긴다. 카드가 흰색이라 경계는 배경 차이로 충분하다. */}
+        <h2 id="selected-date-title" className="sticky top-13 z-10 -mx-4 flex items-center justify-between gap-3 bg-page px-4 py-3">
+          <span className="text-lg font-extrabold text-ink">{Number(selectedDate.slice(5, 7))}월 {Number(selectedDate.slice(8, 10))}일 ({weekdayLabel.format(new Date(`${selectedDate}T00:00:00+09:00`))})</span>
+          {/* 달력에서 고른 칸과 같은 초록이다. `이 날짜를 보고 있다`가 위아래로 이어진다. */}
+          <span className="shrink-0 rounded-pill bg-brand-green-soft px-3 py-1 text-xs font-bold text-green-deep">공연 {selectedCount}개</span>
+        </h2>
+        {/* 구간 사이는 20px, 머리글과 첫 구간은 12px이다 — 머리글이 자기 목록에 붙어야 한다. */}
+        <div className="grid min-w-0 gap-5">
+          {selectedCount ? selectedGroups.map(([at, group]) => <TimeSlot key={at} at={at} items={group} />)
+            : <EmptyNote hint="공연 수가 표시된 다른 날짜를 선택해 보세요.">이 날짜에는 임박 공연이 없어요</EmptyNote>}
+        </div>
       </section>
     </div>}
   </section>
