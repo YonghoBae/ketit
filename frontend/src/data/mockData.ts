@@ -292,6 +292,32 @@ export const lastcallExtraTickets: Ticket[] = [
     urgent: true,
     dutch: false,
   },
+  {
+    // 같은 공연·같은 회차에 매물이 둘이다. 라스트콜이 회차 단위로 접히는 경로를
+    // 미리보기와 테스트에서 확인하려면 이런 짝이 하나는 있어야 한다.
+    id: 'day6-encore-2',
+    sessionId: 'day6-encore-0909',
+    transferNote: '모바일 티켓은 예매처 공식 양도로 전달돼요.',
+    title: 'DAY6 2026 ENCORE',
+    category: '콘서트',
+    venue: 'KSPO DOME',
+    dateLabel: '9/9(화) 20:00',
+    dday: 'D-16',
+    seatGrade: '스탠딩',
+    seatDetail: 'A구역 42번',
+    quantityLabel: '1매',
+    price: 118000,
+    listPrice: 132000,
+    delivery: '모바일 · 공식양도',
+    runtime: '180분 (인터미션 없음)',
+    ageRating: '만 7세 이상',
+    deliveryOptions: ['공식 양도', '직접 수령'],
+    deliveryFee: 0,
+    poster: '/assets/poster-day6.svg',
+    casting: 'DAY6',
+    urgent: true,
+    dutch: false,
+  },
 ]
 
 export const initialAgents: Agent[] = [
