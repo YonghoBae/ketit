@@ -107,7 +107,7 @@ public/sw.js    웹 푸시 서비스워커
 
 ### 홈은 가로 선반 네 구획이다(2026-09-20 설계)
 
-`MarketPage`는 위에서부터 임박 공연(`ApiLastcallHero`/`LastcallHero`, 배너) → 인기 순위(`PopularShelfSection`) → 가격이 내려가는 티켓(`HomeDutchSection`) → 방금 올라온 매물(`RecentListingsSection`) 순이다. "지금 사야 하는 것 → 지금 인기 있는 것 → 기다리면 싸지는 것 → 방금 올라온 것" 순서다. 예전에 있던 "지금 거래 가능한 공연"(카테고리 탭 + 공연 그리드) 구획은 이 개편으로 없어졌다 — 공연을 조건으로 직접 고르는 경로는 `/search`가 그대로 맡는다.
+`MarketPage`는 위에서부터 임박 공연(`ApiLastcallHero`/`LastcallHero`, 배너) → 인기 순위(`PopularShelfSection`) → 가격이 내려가는 티켓(`HomeDutchSection`) → 방금 올라온 매물(`RecentListingsSection`, 매물 행 6개를 2행 가로 스크롤로) 순이다. "지금 사야 하는 것 → 지금 인기 있는 것 → 기다리면 싸지는 것 → 방금 올라온 것" 순서다. 예전에 있던 "지금 거래 가능한 공연"(카테고리 탭 + 공연 그리드) 구획은 이 개편으로 없어졌다 — 공연을 조건으로 직접 고르는 경로는 `/search`가 그대로 맡는다.
 
 **네 구획은 각자 로드하고 각자 실패한다.** 각 구획이 자기 오류를 자기 안에서 그리므로(`ErrorState`) 하나가 실패해도 나머지 셋은 그대로 보인다. 빈 구획은 통째로 숨긴다 — "없음"을 네 번 적으면 서비스가 비어 보인다.
 

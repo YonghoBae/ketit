@@ -52,6 +52,19 @@ describe('방금 올라온 매물', () => {
     expect(screen.queryByRole('link', { name: '더보기' })).not.toBeInTheDocument()
   })
 
+  it('2행 가로 스크롤이다 — 세로 리스트로 되돌아가지 않는다', async () => {
+    // 세로 리스트로 되돌리면(`flex flex-col`) 이 셋이 전부 깨진다. 짜임이 세 조각으로
+    // 나뉘어 있어 하나만 남으면 의미가 없다 — 가로로 흐르지만 1행이면 티켓링크 짜임이
+    // 아니고, 2행이지만 안 넘어가면 6개 중 뒤 것을 볼 길이 없다.
+    const { container } = render(<MemoryRouter><RecentListingsSection load={fakeLoad} /></MemoryRouter>)
+    await screen.findByRole('heading', { name: '방금 올라온 매물' })
+    const list = container.querySelector('ul')!
+    expect(list.className).toContain('grid-rows-2')
+    // 열 방향으로 채워야 최신순이 위→아래→오른쪽으로 읽힌다. 행 방향이면 최신 둘이 좌우로 갈린다.
+    expect(list.className).toContain('grid-flow-col')
+    expect(list.className).toContain('overflow-x-auto')
+  })
+
   it('목록이 비면 구획을 그리지 않는다', async () => {
     const { container } = render(<MemoryRouter><RecentListingsSection load={emptyLoad} /></MemoryRouter>)
     await waitFor(() => expect(container).toBeEmptyDOMElement())
