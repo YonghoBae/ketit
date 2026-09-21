@@ -21,7 +21,10 @@ it('브라우저 뒤로가기를 취소하면 URL과 입력을 보존하고 재�
     fireEvent.change(screen.getByLabelText('내용'), { target: { value: '수정 중' } })
     act(() => window.history.back())
     fireEvent.click(await screen.findByRole('button', { name: '계속 작성' }))
-    expect(window.location.pathname).toBe('/edit')
+    // `blocker.reset()`이 주소를 되돌리는 것은 비동기다. POP은 이미 일어난 뒤라 브라우저
+    // 주소가 먼저 `/search`로 바뀌고, react-router가 그다음 tick에 `/edit`을 다시 밀어 넣는다.
+    // 클릭 직후 동기로 읽으면 되돌리기 전 값이 잡힌다.
+    await waitFor(() => expect(window.location.pathname).toBe('/edit'))
     expect(screen.getByLabelText('내용')).toHaveValue('수정 중')
     act(() => window.history.back())
     fireEvent.click(await screen.findByRole('button', { name: '나가기' }))
