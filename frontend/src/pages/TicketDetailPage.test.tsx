@@ -114,15 +114,15 @@ describe('TicketDetailPage', () => {
     renderAt('/tickets/jekyll')
     expect(screen.getByText('8월 · 매물 14건')).toBeInTheDocument()
 
-    const first = screen.getByRole('button', { name: /8\/24 일/ })
+    const first = screen.getByRole('button', { name: /8\/24 월/ })
     // 기본 선택은 이 매물이 걸린 회차 — 제목의 8/25와 어긋나지 않는다.
-    const own = screen.getByRole('button', { name: /8\/25 월/ })
-    const third = screen.getByRole('button', { name: /8\/27 수/ })
-    const soldOut = screen.getByRole('button', { name: /8\/28 목/ })
+    const own = screen.getByRole('button', { name: /8\/25 화/ })
+    const third = screen.getByRole('button', { name: /8\/27 목/ })
+    const soldOut = screen.getByRole('button', { name: /8\/28 금/ })
 
     expect(own).toHaveAttribute('aria-pressed', 'true')
     expect(first).toHaveAttribute('aria-pressed', 'false')
-    expect(screen.getByText(/8\/25\(월\) 19:30/)).toBeInTheDocument()
+    expect(screen.getByText(/8\/25\(화\) 19:30/)).toBeInTheDocument()
     expect(screen.getByText('D-1')).toBeInTheDocument()
     expect(soldOut).toBeDisabled()
     expect(soldOut).toHaveTextContent('매물 없음')
@@ -132,7 +132,7 @@ describe('TicketDetailPage', () => {
     expect(third).toHaveAttribute('aria-pressed', 'true')
     expect(own).toHaveAttribute('aria-pressed', 'false')
     // 원본 `.showtime` 형식과 D-day 배지는 어느 회차를 골라도 유지된다.
-    expect(screen.getByText(/8\/27\(수\) 19:30/)).toBeInTheDocument()
+    expect(screen.getByText(/8\/27\(목\) 19:30/)).toBeInTheDocument()
     expect(screen.getByText('D-3')).toBeInTheDocument()
     expect(screen.queryByText('D-1')).not.toBeInTheDocument()
     expect(screen.getByText('148,000원')).toBeInTheDocument()

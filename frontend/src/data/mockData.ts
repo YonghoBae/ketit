@@ -151,7 +151,7 @@ export const tickets: Ticket[] = [
     title: '뮤지컬 지킬앤하이드',
     category: '뮤지컬',
     venue: '샤롯데씨어터',
-    dateLabel: '8/25(월) 19:30',
+    dateLabel: '8/25(화) 19:30',
     dday: 'D-1',
     seatGrade: 'R석',
     seatDetail: '2층 3열',
@@ -176,7 +176,7 @@ export const tickets: Ticket[] = [
     title: '뮤지컬 웃는 남자',
     category: '뮤지컬',
     venue: '세종문화회관 대극장',
-    dateLabel: '9/2(화) 19:30',
+    dateLabel: '9/2(수) 19:30',
     dday: 'D-9',
     seatGrade: 'VIP석',
     seatDetail: '1층 2열',
@@ -201,7 +201,7 @@ export const tickets: Ticket[] = [
     title: 'DAY6 2026 WORLD TOUR',
     category: '콘서트',
     venue: 'KSPO DOME',
-    dateLabel: '9/5(금) 20:00',
+    dateLabel: '9/5(토) 20:00',
     dday: 'D-12',
     seatGrade: '스탠딩',
     seatDetail: 'A구역 312번',
@@ -226,7 +226,7 @@ export const tickets: Ticket[] = [
     title: '뮤지컬 데스노트',
     category: '뮤지컬',
     venue: '충무아트센터 대극장',
-    dateLabel: '9/9(화) 19:30',
+    dateLabel: '9/9(수) 19:30',
     dday: 'D-16',
     seatGrade: 'VIP석',
     seatDetail: '1층 5열',
@@ -251,7 +251,7 @@ export const tickets: Ticket[] = [
     title: 'IU THE GOLDEN HOUR',
     category: '콘서트',
     venue: '고척스카이돔',
-    dateLabel: '9/13(토) 18:00',
+    dateLabel: '9/13(일) 18:00',
     dday: 'D-20',
     seatGrade: 'R석',
     seatDetail: '1층 12열',
@@ -279,7 +279,7 @@ export const lastcallExtraTickets: Ticket[] = [
     title: 'DAY6 2026 ENCORE',
     category: '콘서트',
     venue: 'KSPO DOME',
-    dateLabel: '9/9(화) 20:00',
+    dateLabel: '9/9(수) 20:00',
     dday: 'D-16',
     seatGrade: '스탠딩',
     seatDetail: 'B구역 118번',
@@ -305,7 +305,7 @@ export const lastcallExtraTickets: Ticket[] = [
     title: 'DAY6 2026 ENCORE',
     category: '콘서트',
     venue: 'KSPO DOME',
-    dateLabel: '9/9(화) 20:00',
+    dateLabel: '9/9(수) 20:00',
     dday: 'D-16',
     seatGrade: '스탠딩',
     seatDetail: 'A구역 42번',
@@ -332,7 +332,7 @@ export const lastcallExtraTickets: Ticket[] = [
     title: '연극 라면에 파송송',
     category: '연극',
     venue: '대학로 아트원씨어터 2관',
-    dateLabel: '9/9(화) 20:00',
+    dateLabel: '9/9(수) 20:00',
     dday: 'D-16',
     seatGrade: 'S석',
     seatDetail: '2층 1열',
@@ -373,7 +373,7 @@ export const initialAgents: Agent[] = [
     id: 'agent-2',
     title: 'DAY6 2026 WORLD TOUR',
     poster: '/assets/poster-day6.svg',
-    sessionLabel: '9/5(금) 회차',
+    sessionLabel: '9/5(토) 회차',
     conditionSummary: '스탠딩 · 1매 · 130,000원 이하',
     seatTypeLabel: '스탠딩',
     reviewScore: '무관',
@@ -436,7 +436,7 @@ export function searchTickets(all: Ticket[], q: string): Ticket[] {
   return all.filter((t) => t.title.toLowerCase().includes(needle))
 }
 
-/** 시드 카드와 같은 짧은 회차 표기: `8/25(월) 19:30` → `8/25`. */
+/** 시드 카드와 같은 짧은 회차 표기: `8/25(화) 19:30` → `8/25`. */
 export const shortSessionLabel = (sessions: string[]) =>
   sessions.length ? sessions.map((s) => s.split('(')[0]).join(', ') : '전체 회차'
 
@@ -450,7 +450,7 @@ export function agentFromDraft(draft: AgentDraft, seq: number): Agent {
     title: draft.title,
     poster: posterForTitle(draft.title),
     // 시드 카드(`initialAgents[0]`)와 같은 짧은 표기로 맞춘다:
-    // `8/25(월) 19:30` → `8/25`, `VIP석 / R석` → `VIP/R석`, `2매` → `2매 연석`.
+    // `8/25(화) 19:30` → `8/25`, `VIP석 / R석` → `VIP/R석`, `2매` → `2매 연석`.
     sessionLabel: shortSessionLabel(draft.sessions),
     conditionSummary: `${draft.seatGrade.replace(/석 \/ /g, '/')} · ${draft.quantityLabel}${
       draft.requireAdjacent ? ' 연석' : ''
@@ -480,7 +480,7 @@ export type Session = {
 }
 
 /**
- * 원본 detail `.showtime` 표기 — `8/25(월) 19:30`. 회차 픽커의 `8/25 월`을
+ * 원본 detail `.showtime` 표기 — `8/25(화) 19:30`. 회차 픽커의 `8/25 화`을
  * 그대로 쓰지 않고 원본 형식으로 되돌린다.
  */
 export const sessionShowtime = (session: Session) =>
@@ -497,41 +497,41 @@ export const sessionBoards: Record<string, SessionBoard> = {
   jekyll: {
     note: '8월 · 매물 14건',
     sessions: [
-      { id: 'jekyll-0824', dayLabel: '8/24 일', timeLabel: '14:00', lowestLabel: '최저 15.2만', dday: 'D-DAY', soldOut: false },
-      { id: 'jekyll-0825', dayLabel: '8/25 월', timeLabel: '19:30', lowestLabel: '최저 14.8만', dday: 'D-1', soldOut: false },
-      { id: 'jekyll-0827', dayLabel: '8/27 수', timeLabel: '19:30', lowestLabel: '최저 15.5만', dday: 'D-3', soldOut: false },
-      { id: 'jekyll-0828', dayLabel: '8/28 목', timeLabel: '14:00', lowestLabel: '매물 없음', dday: 'D-4', soldOut: true },
-      { id: 'jekyll-0829', dayLabel: '8/29 금', timeLabel: '19:30', lowestLabel: '최저 16.0만', dday: 'D-5', soldOut: false },
+      { id: 'jekyll-0824', dayLabel: '8/24 월', timeLabel: '14:00', lowestLabel: '최저 15.2만', dday: 'D-DAY', soldOut: false },
+      { id: 'jekyll-0825', dayLabel: '8/25 화', timeLabel: '19:30', lowestLabel: '최저 14.8만', dday: 'D-1', soldOut: false },
+      { id: 'jekyll-0827', dayLabel: '8/27 목', timeLabel: '19:30', lowestLabel: '최저 15.5만', dday: 'D-3', soldOut: false },
+      { id: 'jekyll-0828', dayLabel: '8/28 금', timeLabel: '14:00', lowestLabel: '매물 없음', dday: 'D-4', soldOut: true },
+      { id: 'jekyll-0829', dayLabel: '8/29 토', timeLabel: '19:30', lowestLabel: '최저 16.0만', dday: 'D-5', soldOut: false },
     ],
   },
   laughs: {
     note: '9월 · 매물 6건',
     sessions: [
-      { id: 'laughs-0902', dayLabel: '9/2 화', timeLabel: '19:30', lowestLabel: '최저 17.4만', dday: 'D-9', soldOut: false },
-      { id: 'laughs-0904', dayLabel: '9/4 목', timeLabel: '19:30', lowestLabel: '최저 17.8만', dday: 'D-11', soldOut: false },
-      { id: 'laughs-0906', dayLabel: '9/6 토', timeLabel: '14:00', lowestLabel: '매물 없음', dday: 'D-13', soldOut: true },
+      { id: 'laughs-0902', dayLabel: '9/2 수', timeLabel: '19:30', lowestLabel: '최저 17.4만', dday: 'D-9', soldOut: false },
+      { id: 'laughs-0904', dayLabel: '9/4 금', timeLabel: '19:30', lowestLabel: '최저 17.8만', dday: 'D-11', soldOut: false },
+      { id: 'laughs-0906', dayLabel: '9/6 일', timeLabel: '14:00', lowestLabel: '매물 없음', dday: 'D-13', soldOut: true },
     ],
   },
   day6: {
     note: '9월 · 매물 9건',
     sessions: [
-      { id: 'day6-0905', dayLabel: '9/5 금', timeLabel: '20:00', lowestLabel: '최저 12.1만', dday: 'D-12', soldOut: false },
-      { id: 'day6-0906', dayLabel: '9/6 토', timeLabel: '18:00', lowestLabel: '최저 12.6만', dday: 'D-13', soldOut: false },
-      { id: 'day6-0907', dayLabel: '9/7 일', timeLabel: '18:00', lowestLabel: '매물 없음', dday: 'D-14', soldOut: true },
+      { id: 'day6-0905', dayLabel: '9/5 토', timeLabel: '20:00', lowestLabel: '최저 12.1만', dday: 'D-12', soldOut: false },
+      { id: 'day6-0906', dayLabel: '9/6 일', timeLabel: '18:00', lowestLabel: '최저 12.6만', dday: 'D-13', soldOut: false },
+      { id: 'day6-0907', dayLabel: '9/7 월', timeLabel: '18:00', lowestLabel: '매물 없음', dday: 'D-14', soldOut: true },
     ],
   },
   deathnote: {
     note: '9월 · 매물 5건',
     sessions: [
-      { id: 'deathnote-0909', dayLabel: '9/9 화', timeLabel: '19:30', lowestLabel: '최저 16.6만', dday: 'D-16', soldOut: false },
-      { id: 'deathnote-0911', dayLabel: '9/11 목', timeLabel: '19:30', lowestLabel: '최저 16.9만', dday: 'D-18', soldOut: false },
+      { id: 'deathnote-0909', dayLabel: '9/9 수', timeLabel: '19:30', lowestLabel: '최저 16.6만', dday: 'D-16', soldOut: false },
+      { id: 'deathnote-0911', dayLabel: '9/11 금', timeLabel: '19:30', lowestLabel: '최저 16.9만', dday: 'D-18', soldOut: false },
     ],
   },
   iu: {
     note: '9월 · 매물 7건',
     sessions: [
-      { id: 'iu-0913', dayLabel: '9/13 토', timeLabel: '18:00', lowestLabel: '최저 14.9만', dday: 'D-20', soldOut: false },
-      { id: 'iu-0914', dayLabel: '9/14 일', timeLabel: '17:00', lowestLabel: '최저 15.3만', dday: 'D-21', soldOut: false },
+      { id: 'iu-0913', dayLabel: '9/13 일', timeLabel: '18:00', lowestLabel: '최저 14.9만', dday: 'D-20', soldOut: false },
+      { id: 'iu-0914', dayLabel: '9/14 월', timeLabel: '17:00', lowestLabel: '최저 15.3만', dday: 'D-21', soldOut: false },
     ],
   },
 }
@@ -714,7 +714,7 @@ export function escrowSteps(order: Order): EscrowStep[] {
 
 /** 원본 `agent-form-create`의 칩 텍스트. */
 export const agentFormOptions = {
-  sessions: ['8/25(월) 19:30', '8/27(수) 19:30', '8/29(금) 19:30', '8/30(토) 14:00'],
+  sessions: ['8/25(화) 19:30', '8/27(목) 19:30', '8/29(토) 19:30', '8/30(일) 14:00'],
   quantities: ['1매', '2매', '3매', '4매'],
   seatTypes: ['지정석', '스탠딩'],
   seatGrades: ['VIP석 / R석', 'S석 이상', '전체 등급'],
@@ -855,7 +855,7 @@ export const chatMessages: ChatMessage[] = [
     threadId: 'thread-jekyll',
     from: 'peer',
     kind: 'text',
-    text: '안녕하세요! 지킬앤하이드 8/25(월) 19:30 R석 2층 3열 2매 연석 양도합니다.',
+    text: '안녕하세요! 지킬앤하이드 8/25(화) 19:30 R석 2층 3열 2매 연석 양도합니다.',
   },
   {
     id: 'msg-2',
@@ -1286,7 +1286,7 @@ export const sellerListings: SellerListing[] = [
     kind: 'NORMAL',
     status: 'AVAILABLE',
     badge: '판매 중',
-    subLabel: '9/13(토) 18:00 · D-20',
+    subLabel: '9/13(일) 18:00 · D-20',
     pricePerTicket: 149000,
     seatDetail: 'R석 1층 12열 21번, 22번 · 연석 보증',
   },
@@ -1432,7 +1432,7 @@ export const searchFilterChips: {
   sessionId?: string
 }[] = [
   { id: 'sort-price', label: '낮은가격순 정렬', defaultOn: true },
-  { id: 'session', label: '8/25(월) 19:30 (4)', defaultOn: true, sessionId: 'jekyll-0825' },
+  { id: 'session', label: '8/25(화) 19:30 (4)', defaultOn: true, sessionId: 'jekyll-0825' },
   { id: 'seat', label: '지정석 R석 (3)', defaultOn: true },
   { id: 'adjacent', label: '2매 연석 보증 (2)', defaultOn: true },
   { id: 'mobile', label: '모바일 공식양도 (5)', defaultOn: false },

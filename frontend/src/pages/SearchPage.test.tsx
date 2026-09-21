@@ -29,7 +29,7 @@ const HOT = '/search?q=지킬앤하이드'
 
 /** 회차 칩(8/25)이 기본 ON이라 8/24 회차 매물은 처음엔 걸러져 있다. */
 const showEverySession = (user: ReturnType<typeof userEvent.setup>) =>
-  user.click(screen.getByRole('button', { name: '8/25(월) 19:30 (4)' }))
+  user.click(screen.getByRole('button', { name: '8/25(화) 19:30 (4)' }))
 
 describe('SearchPage', () => {
   it('renders the dedicated search screen with the 8/25 회차 result', () => {
@@ -57,7 +57,7 @@ describe('SearchPage', () => {
   it('shows the five AI filter chips with the original on/off state', () => {
     renderAt(HOT)
     const group = screen.getByRole('group', { name: 'AI 변환 필터' })
-    const chips = ['낮은가격순 정렬', '8/25(월) 19:30 (4)', '지정석 R석 (3)', '2매 연석 보증 (2)']
+    const chips = ['낮은가격순 정렬', '8/25(화) 19:30 (4)', '지정석 R석 (3)', '2매 연석 보증 (2)']
     for (const label of chips) {
       expect(screen.getByRole('button', { name: label })).toHaveAttribute(
         'aria-pressed',

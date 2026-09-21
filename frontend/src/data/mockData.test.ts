@@ -77,7 +77,7 @@ describe('agentFromDraft', () => {
     const agent = agentFromDraft(
       {
         title: '지킬앤하이드',
-        sessions: ['8/25(월) 19:30', '8/27(수) 19:30'],
+        sessions: ['8/25(화) 19:30', '8/27(목) 19:30'],
         quantityLabel: '2매',
         seatType: '지정석',
         seatGrade: 'VIP석 / R석',
@@ -158,11 +158,11 @@ describe('phase 2 fixtures', () => {
     const board = sessionBoards.jekyll
     expect(board.note).toBe('8월 · 매물 14건')
     expect(board.sessions.map((s) => s.dayLabel)).toEqual([
-      '8/24 일',
-      '8/25 월',
-      '8/27 수',
-      '8/28 목',
-      '8/29 금',
+      '8/24 월',
+      '8/25 화',
+      '8/27 목',
+      '8/28 금',
+      '8/29 토',
     ])
     expect(board.sessions.filter((s) => s.soldOut).map((s) => s.lowestLabel)).toEqual(['매물 없음'])
   })
@@ -226,9 +226,9 @@ describe('phase 2 fixtures', () => {
 
   it('formats a round the way the original showtime does', () => {
     const [, own, other] = sessionBoards.jekyll.sessions
-    expect(sessionShowtime(own)).toBe('8/25(월) 19:30')
+    expect(sessionShowtime(own)).toBe('8/25(화) 19:30')
     expect(own.dday).toBe('D-1')
-    expect(sessionShowtime(other)).toBe('8/27(수) 19:30')
+    expect(sessionShowtime(other)).toBe('8/27(목) 19:30')
     expect(other.dday).toBe('D-3')
   })
 

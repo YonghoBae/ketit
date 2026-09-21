@@ -20,7 +20,7 @@ describe('useStore', () => {
     act(() => {
       result.current.addAgent({
         title: '뮤지컬 데스노트',
-        sessions: ['8/25(월) 19:30'],
+        sessions: ['8/25(화) 19:30'],
         quantityLabel: '2매',
         seatType: '지정석',
         seatGrade: 'VIP석 / R석',
@@ -289,7 +289,7 @@ describe('useStore — 판매·자동인하', () => {
         ticketId: 'jekyll',
         kind: 'NORMAL',
         badge: '판매 중',
-        subLabel: '9/2(화) 19:30 · D-6',
+        subLabel: '9/2(수) 19:30 · D-6',
         pricePerTicket: 150000,
         seatDetail: 'R석 1층 B구역 2열 14번, 15번',
       }).id
