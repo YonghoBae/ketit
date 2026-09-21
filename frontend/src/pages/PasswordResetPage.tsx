@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link, useLocation, useNavigate } from 'react-router'
 import BackButton from '../AppShell/BackButton'
 import Brand from '../AppShell/Brand'
 import { ApiError, accountApi } from '../api'
+import { useAuth } from '../auth/AuthProvider'
 import { USE_MOCK_API } from '../config/runtime'
 import PhoneVerificationPanel from '../features/account/PhoneVerificationPanel'
 import Button from '../features/common/Button'
@@ -23,6 +24,9 @@ const errorMessages: Record<string, string> = {
 
 export default function PasswordResetPage() {
   const navigate = useNavigate()
+  const location = useLocation()
+  const auth = useAuth()
+  const changingPassword = auth.token !== null && new URLSearchParams(location.search).get('mode') === 'change'
   const [password, setPassword] = useState('')
   const [passwordConfirm, setPasswordConfirm] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -55,6 +59,10 @@ export default function PasswordResetPage() {
     try {
       // 목업에서는 서버를 부르지 않는다 — 패널과 같은 규칙이다.
       if (!USE_MOCK_API) await accountApi.resetPassword({ phoneVerificationId: verified.id, code: verified.code, newPassword: password })
+      // 재설정 API는 서버의 모든 리프레시 세션을 폐기한다(ACC-AUTH-008).
+      // 브라우저에 남은 액세스/리프레시 토큰도 지워야 로그인 화면이 다시 홈으로
+      // 보내지 않고, 새 비밀번호로 로그인하는 한 가지 흐름만 남는다.
+      if (auth.token !== null) await auth.logout()
       navigate('/login', { replace: true, state: { notice: '비밀번호가 변경되었습니다. 새 비밀번호로 로그인해주세요.' } })
     } catch (cause) {
       if (cause instanceof ApiError) {
@@ -81,9 +89,13 @@ export default function PasswordResetPage() {
           <BackButton className="-ml-3 shrink-0" />
           <Brand size="small" />
         </div>
-        <p className="mt-7 text-xs font-extrabold text-brand-green">비밀번호 찾기</p>
+        <p className="mt-7 text-xs font-extrabold text-brand-green">{changingPassword ? '계정 보안' : '비밀번호 찾기'}</p>
         <h1 id="password-reset-title" className="mt-2 text-[28px] font-black tracking-[-0.04em] text-ink">새 비밀번호 설정</h1>
-        <p className="mt-3 text-sm leading-6 text-ink-secondary">가입할 때 인증한 휴대전화번호로 본인을 확인한 뒤 새 비밀번호를 정합니다. 이메일은 묻지 않습니다.</p>
+        <p className="mt-3 text-sm leading-6 text-ink-secondary">
+          {changingPassword
+            ? '가입할 때 인증한 휴대전화번호로 본인을 확인한 뒤 비밀번호를 변경합니다.'
+            : '가입할 때 인증한 휴대전화번호로 본인을 확인한 뒤 새 비밀번호를 정합니다. 이메일은 묻지 않습니다.'}
+        </p>
         {USE_MOCK_API && (
           <p className="mt-5 rounded-md border border-green-line bg-green-soft px-4 py-3 text-xs leading-5 text-brand-green">
             현재 화면은 API 연동 미리보기입니다. 실제 비밀번호 변경에는 인증 서버 연결이 필요합니다.
@@ -102,7 +114,7 @@ export default function PasswordResetPage() {
             <Button type="submit" busy={submitting} className="w-full">{submitting ? '처리 중…' : '비밀번호 변경'}</Button>
           </form>
         )}
-        <p className="mt-6 text-center text-sm text-ink-secondary">비밀번호가 기억났나요? <Link className="inline-flex min-h-11 items-center font-extrabold text-brand-green" to="/login">로그인</Link></p>
+        {!changingPassword && <p className="mt-6 text-center text-sm text-ink-secondary">비밀번호가 기억났나요? <Link className="inline-flex min-h-11 items-center font-extrabold text-brand-green" to="/login">로그인</Link></p>}
       </section>
     </main>
   )

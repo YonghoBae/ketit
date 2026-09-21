@@ -29,6 +29,12 @@ async function enterNickname(name: string) {
   return user
 }
 describe('own profile editing', () => {
+  it('links signed-in users to password change from the account menu', async () => {
+    renderAt('/my')
+
+    expect(await screen.findByRole('link', { name: /비밀번호 변경/ })).toHaveAttribute('href', '/password-reset?mode=change')
+  })
+
   it('uses keyboard submission and persists only nickname with the current version', async () => {
     const update = vi.spyOn(profileWorkspace, 'updateMe')
     renderAt()
