@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { performanceTitle } from '../features/market/performanceTitle'
 import { Link, useSearchParams } from 'react-router'
 import { useListingSearch } from '../api/useListingSearch'
+import type { ListingSearchItem } from '../api/useListingSearch'
 import { USE_REAL_API } from '../config/runtime'
-import { lastcallExtraTickets, won } from '../data/mockData'
+import { lastcallExtraTickets } from '../data/mockData'
 import { useStore } from '../data/store'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
 import Button from '../features/common/Button'
-import PosterImage from '../features/common/PosterImage'
 import { EmptyNote } from '../features/my/ui'
 import Carousel from '../features/common/Carousel'
+import ApiListingCard from '../features/market/ApiListingCard'
+import { mockListingItem } from '../features/market/mockListingItem'
 
 type ViewMode = 'list' | 'calendar'
 type LastcallItem = {
@@ -24,6 +25,7 @@ type LastcallItem = {
   to: string
   /** 공연 상세 경로. 같은 회차 매물이 여럿일 때 카드가 여기로 보낸다. */
   performanceTo: string
+  card: ListingSearchItem
 }
 
 /**
@@ -48,6 +50,7 @@ type SessionGroup = {
   /** 매물이 하나뿐일 때만 좌석을 적는다. 여럿이면 좌석이 하나로 정해지지 않는다. */
   seat: string | null
   quantity: number | null
+  card: ListingSearchItem
 }
 
 /**
@@ -76,13 +79,14 @@ function groupBySession(items: LastcallItem[]): SessionGroup[] {
           ...current,
           count: current.count + 1,
           lowestPrice: Math.min(current.lowestPrice, item.price),
+          card: { ...current.card, unitPrice: Math.min(current.lowestPrice, item.price) },
           to: item.performanceTo,
           seat: null,
           quantity: null,
         }
       : {
           key, title: item.title, venue: item.venue, startsAt: item.startsAt, poster: item.poster,
-          count: 1, lowestPrice: item.price, to: item.to, seat: item.seat, quantity: item.quantity,
+          count: 1, lowestPrice: item.price, to: item.to, seat: item.seat, quantity: item.quantity, card: item.card,
         })
   })
   return [...groups.values()].sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime())
@@ -125,57 +129,6 @@ function seatLabel(item: { seatType: string; seatGrade: string; floor?: number |
 }
 
 /**
- * `임박 공연` 배지를 카드에 달지 않는다. 임박 공연 화면의 임박 공연 목록에서는 모든 카드에
- * 붙어 아무것도 구분하지 못하고, 쓰던 주황이 경고색(`--color-warning`과 같은 값)이라
- * 급하지 않은 카드까지 급해 보였다. 그 사실은 화면 제목이 이미 말한다.
- */
-function priceLine(group: SessionGroup) {
-  return <p>
-    <strong className="text-lg font-extrabold text-ink">{won(group.lowestPrice)}</strong>
-    <span className="ml-1 text-xs text-ink-secondary">{group.count > 1 ? '부터' : '1매 기준'}</span>
-  </p>
-}
-
-/**
- * 달력 보기의 카드. 세로로 쌓고 버튼을 전체 폭으로 둔다.
- *
- * **한 구간에 몇 장이 있든 이 카드 하나만 쓴다.** 1건은 가로형, 여럿은 세로형으로 갈랐더니
- * 같은 화면 안에서 카드가 두 디자인으로 보였다. 컨테이너(캐러셀이냐 아니냐)만 다르고
- * 카드는 같아야 한다.
- */
-function LastcallCardCompact({ group }: { group: SessionGroup }) {
-  return <article className="grid h-full gap-3 rounded-md border border-line bg-surface p-3 shadow-sm">
-    <div className="grid grid-cols-[56px_1fr] gap-3">
-      <PosterImage src={group.poster} alt="" width={56} height={84} className="aspect-[2/3] w-full rounded-sm object-cover" />
-      <div className="min-w-0">
-        <h3 className="line-clamp-2 text-base font-bold text-ink [overflow-wrap:anywhere]">{performanceTitle(group.title, group.venue)}</h3>
-        <p className="mt-1 truncate text-xs text-ink-secondary">{group.venue}</p>
-      </div>
-    </div>
-    <p className="truncate text-xs text-ink-secondary">{group.count > 1 ? `매물 ${group.count}건` : `${group.seat} · ${group.quantity}매`}</p>
-    <div className="mt-auto grid gap-2">
-      {priceLine(group)}
-      <Link to={group.to} className="inline-flex min-h-11 items-center justify-center rounded-md bg-ink px-4 text-sm font-bold text-surface">{group.count > 1 ? '매물 보기' : '티켓 보기'}</Link>
-    </div>
-  </article>
-}
-
-function LastcallCard({ group }: { group: SessionGroup }) {
-  return <article className="grid grid-cols-[64px_1fr] gap-3 rounded-md border border-line bg-surface p-3 shadow-sm sm:grid-cols-[72px_1fr_auto] sm:items-center">
-    <PosterImage src={group.poster} alt="" width={72} height={108} className="aspect-[2/3] h-full min-h-[96px] w-full rounded-sm object-cover" />
-    <div className="min-w-0">
-      <h3 className="text-base font-bold text-ink [overflow-wrap:anywhere] md:[overflow-wrap:normal]">{performanceTitle(group.title, group.venue)}</h3>
-      <p className="mt-1 text-xs text-ink-secondary">{dayLabel.format(group.startsAt)} {timeLabel.format(group.startsAt)} · {group.venue}</p>
-      <p className="mt-1 text-xs text-ink-secondary">{group.count > 1 ? `매물 ${group.count}건` : `${group.seat} · ${group.quantity}매`}</p>
-    </div>
-    <div className="col-span-2 flex items-center justify-between gap-3 border-t border-line-subtle pt-3 sm:col-span-1 sm:flex-col sm:items-end sm:border-0 sm:pt-0">
-      {priceLine(group)}
-      <Link to={group.to} className="inline-flex min-h-11 items-center justify-center rounded-md bg-ink px-4 text-sm font-bold text-surface">{group.count > 1 ? '매물 보기' : '티켓 보기'}</Link>
-    </div>
-  </article>
-}
-
-/**
  * 한 시각 구간. **구간에 카드가 몇 장이든 같은 캐러셀, 같은 폭(`88%`)이다**(2026-09-21 결정).
  *
  * 한 장인 구간만 전체 폭으로 두었더니 한 화면에서 카드가 281px과 343px 두 크기로 섰다.
@@ -201,7 +154,7 @@ function TimeSlot({ at, items }: { at: string; items: LastcallItem[] }) {
         캐러셀에 넣어 카드 크기를 구간마다 흔들지 않는다. */}
     {/* 라벨과 머리글이 같은 것(공연 수)을 센다. `건`은 카드 안의 `매물 N건`에만 쓴다. */}
     <Carousel label={`${at} 시작 공연 ${sessions.length}개`}>
-      {sessions.map((session) => <li key={session.key} className="w-[88%] shrink-0 sm:w-[46%]"><LastcallCardCompact group={session} /></li>)}
+      {sessions.map((session) => <li key={session.key} className="w-[88%] shrink-0 sm:w-[46%]"><ApiListingCard item={session.card} compact href={session.to} listingCount={session.count} actionLabel={session.count > 1 ? '매물 보기' : '티켓 보기'} /></li>)}
     </Carousel>
   </section>
 }
@@ -248,6 +201,7 @@ export default function LastcallPage({ embedded = false }: { embedded?: boolean 
         id: String(item.listingId), startsAt: new Date(item.sessionStartsAt), title: item.performanceTitle,
         venue: item.venueName, seat: seatLabel(item), quantity: item.quantity, price: item.unitPrice,
         poster: item.performance.posterUrl, to: `/tickets/${item.listingId}`, performanceTo: `/performances/${item.performanceId}`,
+        card: item,
       }))
     }
     return [...tickets, ...lastcallExtraTickets].flatMap((ticket) => {
@@ -255,7 +209,7 @@ export default function LastcallPage({ embedded = false }: { embedded?: boolean 
       if (!match) return []
       const startsAt = new Date(2026, Number(match[1]) - 1, Number(match[2]), Number(match[3]), Number(match[4]))
       if (startsAt.getFullYear() !== year || startsAt.getMonth() !== month) return []
-      return [{ id: ticket.id, startsAt, title: ticket.title, venue: ticket.venue, seat: `${ticket.seatGrade} ${ticket.seatDetail}`, quantity: Number(ticket.quantityLabel.match(/\d+/)?.[0] ?? 1), price: ticket.price, poster: ticket.poster, to: `/tickets/${ticket.id}`, performanceTo: `/performances/${ticket.id}` }]
+      return [{ id: ticket.id, startsAt, title: ticket.title, venue: ticket.venue, seat: `${ticket.seatGrade} ${ticket.seatDetail}`, quantity: Number(ticket.quantityLabel.match(/\d+/)?.[0] ?? 1), price: ticket.price, poster: ticket.poster, to: `/tickets/${ticket.id}`, performanceTo: `/performances/${ticket.id}`, card: mockListingItem(ticket) }]
     })
   }, [api.clearedSelections, api.items, month, tickets, year])
   const byDate = useMemo(() => {
@@ -323,7 +277,7 @@ export default function LastcallPage({ embedded = false }: { embedded?: boolean 
     </div>}
 
     {USE_REAL_API && api.loading ? <LoadingState message="임박 공연을 불러오는 중이에요." /> : USE_REAL_API && api.error ? <ErrorState error={api.error} title="임박 공연을 불러오지 못했어요." action={<Button onClick={api.retry}>다시 시도</Button>} /> : view === 'list' ? (
-      items.length ? <div className="grid gap-4">{groupedList.map(([key, dateItems]) => <section key={key} aria-labelledby={`lastcall-${key}`} className="grid gap-3"><div className="flex items-center gap-3"><h3 id={`lastcall-${key}`} className="shrink-0 text-sm font-extrabold text-ink">{dayLabel.format(dateItems[0].startsAt)}</h3><span className="h-px flex-1 bg-line" /><span className="text-xs font-bold text-orange-deep">공연 {groupBySession(dateItems).length}개</span></div>{groupBySession(dateItems).map((group) => <LastcallCard key={group.key} group={group} />)}</section>)}{embedded && items.length > 2 && <Button variant="secondary" onClick={() => setExpanded((value) => !value)}>{expanded ? '접기' : `${items.length - 2}개 더 보기`}</Button>}</div> : <EmptyNote hint="다른 달을 확인하거나 티켓 검색을 이용해 보세요." action={{ label: '티켓 검색', to: '/search' }}>이달에는 임박 공연이 없어요</EmptyNote>
+      items.length ? <div className="grid gap-4">{groupedList.map(([key, dateItems]) => <section key={key} aria-labelledby={`lastcall-${key}`} className="grid gap-3"><div className="flex items-center gap-3"><h3 id={`lastcall-${key}`} className="shrink-0 text-sm font-extrabold text-ink">{dayLabel.format(dateItems[0].startsAt)}</h3><span className="h-px flex-1 bg-line" /><span className="text-xs font-bold text-orange-deep">공연 {groupBySession(dateItems).length}개</span></div><div className="grid gap-3 sm:grid-cols-2">{groupBySession(dateItems).map((group) => <ApiListingCard key={group.key} item={group.card} href={group.to} listingCount={group.count} actionLabel={group.count > 1 ? '매물 보기' : '티켓 보기'} />)}</div></section>)}{embedded && items.length > 2 && <Button variant="secondary" onClick={() => setExpanded((value) => !value)}>{expanded ? '접기' : `${items.length - 2}개 더 보기`}</Button>}</div> : <EmptyNote hint="다른 달을 확인하거나 티켓 검색을 이용해 보세요." action={{ label: '티켓 검색', to: '/search' }}>이달에는 임박 공연이 없어요</EmptyNote>
     ) : <div className="grid gap-4">
       <div className="rounded-md border border-line bg-surface p-1 md:p-3">
         <div className="grid grid-cols-7 text-center text-xs font-bold text-ink-secondary">{'일월화수목금토'.split('').map((day) => <span key={day} className="py-2">{day}</span>)}</div>
