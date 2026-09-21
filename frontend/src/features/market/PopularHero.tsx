@@ -130,7 +130,6 @@ export default function PopularHero({ items, description, heading = '많이 본 
     const viewport = viewportRef.current
     if (!viewport) return
     drag.current = { pointerId: event.pointerId, startX: event.clientX, startScrollLeft: viewport.scrollLeft, moved: false }
-    viewport.setPointerCapture(event.pointerId)
     setDragging(true)
   }
 
@@ -138,7 +137,13 @@ export default function PopularHero({ items, description, heading = '많이 본 
     const viewport = viewportRef.current
     if (!viewport || drag.current.pointerId !== event.pointerId) return
     const delta = event.clientX - drag.current.startX
-    if (Math.abs(delta) > 4) drag.current.moved = true
+    if (Math.abs(delta) > 4 && !drag.current.moved) {
+      drag.current.moved = true
+      // 누르기만 한 포인터를 바로 점유하면 뒤이어 발생하는 click의 대상이 링크가 아니라
+      // 캐러셀 컨테이너가 된다. 실제 드래그로 판정된 뒤에만 점유해야 포스터 클릭과
+      // 마우스 드래그가 함께 동작한다.
+      if (typeof viewport.setPointerCapture === 'function') viewport.setPointerCapture(event.pointerId)
+    }
     if (!drag.current.moved) return
     event.preventDefault()
     viewport.scrollLeft = drag.current.startScrollLeft - delta
@@ -147,7 +152,9 @@ export default function PopularHero({ items, description, heading = '많이 본 
   const endDrag = (event: PointerEvent<HTMLDivElement>) => {
     const viewport = viewportRef.current
     if (!viewport || drag.current.pointerId !== event.pointerId) return
-    if (viewport.hasPointerCapture(event.pointerId)) viewport.releasePointerCapture(event.pointerId)
+    if (typeof viewport.hasPointerCapture === 'function' && viewport.hasPointerCapture(event.pointerId)) {
+      viewport.releasePointerCapture(event.pointerId)
+    }
     const moved = drag.current.moved
     drag.current.pointerId = -1
     setDragging(false)
@@ -209,7 +216,21 @@ export default function PopularHero({ items, description, heading = '많이 본 
             const index = position % items.length
             const accessible = items.length === 1 || (position >= items.length && position < items.length * 2)
             return <li key={`${position}-${item.id}`} ref={(node) => { slideRefs.current[position] = node }} aria-hidden={accessible ? undefined : true} className={styles.slide}>
-            <Link to={`/performances/${item.id}`} tabIndex={accessible ? undefined : -1} draggable={false} onDragStart={(event) => event.preventDefault()} aria-label={`${index + 1}번째 ${item.title} 상세 보기`} className={`group relative flex select-none flex-col overflow-hidden rounded-md border bg-surface transition-[border-color,transform,opacity] duration-300 ease-out motion-reduce:transition-none hover:-translate-y-0.5 focus-visible:z-20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-deep ${activePosition === position ? 'z-10 scale-[1.035] border-brand-green-line sm:scale-[1.04]' : 'z-0 scale-[0.92] border-line opacity-60 sm:scale-[0.88]'}`}>
+            <Link
+              to={`/performances/${item.id}`}
+              tabIndex={accessible ? undefined : -1}
+              draggable={false}
+              onDragStart={(event) => event.preventDefault()}
+              onClick={(event) => {
+                // 가운데 선택 카드만 상세로 이동한다. 양옆 카드는 첫 클릭으로 선택하고,
+                // 선택된 뒤 다시 클릭했을 때 상세로 들어가도록 캐러셀의 공간 관계를 유지한다.
+                if (activePosition === position) return
+                event.preventDefault()
+                scrollToPosition(position)
+              }}
+              aria-label={`${index + 1}번째 ${item.title} 상세 보기`}
+              className={`group relative flex select-none flex-col overflow-hidden rounded-md border bg-surface transition-[border-color,transform,opacity] duration-300 ease-out motion-reduce:transition-none hover:-translate-y-0.5 focus-visible:z-20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-deep ${activePosition === position ? 'z-10 scale-[1.035] border-brand-green-line sm:scale-[1.04]' : 'z-0 scale-[0.92] border-line opacity-60 sm:scale-[0.88]'}`}
+            >
               <div className="relative">
                 <Poster item={item} />
                 {item.ddayLabel && <span className="absolute left-2 top-2 rounded-sm bg-orange px-2 py-1 text-xs font-extrabold text-white shadow-sm">{item.ddayLabel}</span>}

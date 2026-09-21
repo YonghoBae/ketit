@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import PopularHero from './PopularHero'
@@ -27,6 +28,19 @@ describe('PopularHero', () => {
     expect(track).not.toBeNull()
     expect(track!.className).not.toMatch(/touch-pan-y|touch-none/)
     expect(track!.parentElement).toHaveClass('overflow-x-auto')
+  })
+
+  it('가운데가 아닌 포스터는 상세로 이동하지 않고 가운데로 선택한다', async () => {
+    const user = userEvent.setup()
+    render(<MemoryRouter><PopularHero items={items} description="조회 기준" /></MemoryRouter>)
+
+    const second = screen.getByRole('link', { name: '2번째 두 번째 공연 상세 보기' })
+    expect(second).not.toHaveClass('border-brand-green-line')
+
+    await user.click(second)
+
+    expect(second).toHaveClass('border-brand-green-line')
+    expect(screen.getByRole('button', { name: '2번째 인기 공연 보기' })).toHaveAttribute('aria-current', 'true')
   })
 
   it('keeps the poster frame when an image fails', () => {
