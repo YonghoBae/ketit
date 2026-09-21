@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
 import { useBackBarTitle } from '../../AppShell/backBarTitle'
-import { catalogApi } from '../../api/catalog'
+import { catalogApi, type ViewedPerformance, type WishedPerformance } from '../../api/catalog'
 import { useAuth } from '../../auth/AuthProvider'
 import PerformanceShelf from '../../features/market/PerformanceShelf'
 import { useShelf, useWishToggle } from '../../features/market/shelf'
@@ -21,10 +21,21 @@ import { TabBar } from '../../features/my/ui'
  * 갈려 있어 같은 성격이 두 층위에 흩어져 있었다. `/my/recent`는 그대로 살아 있다 —
  * 링크와 뒤로가기가 깨지지 않게 두고, 여기서는 탭으로 오간다.
  */
+/** 두 탭이 같은 선반에 올라간다. 찜 목록에는 `wished`가 없고 최근 본 목록에만 있다. */
+type ShelfItem = ViewedPerformance | WishedPerformance
+
+/** 최근 본 항목만 서버가 찜 여부를 준다. 찜 목록 쪽에는 그 필드가 아예 없다. */
+function wishedOf(item: ShelfItem | undefined) {
+  return item && 'wished' in item ? item.wished : false
+}
+
 export default function ApiWishlistPage() {
   const { token } = useAuth()
   const [tab, setTab] = useState<'wished' | 'viewed'>('wished')
-  const load = useMemo(
+  // 두 탭이 서로 다른 타입을 준다. 반환 타입을 적지 않으면 추론이
+  // `Promise<{items: Wished[]}> | Promise<{items: Viewed[]}>`가 되고, useShelf가 요구하는
+  // `Promise<{items: T[]}>` 한 꼴로 합쳐지지 않는다(빌드 67이 여기서 깨졌다).
+  const load = useMemo<((signal: AbortSignal) => Promise<{ items: ShelfItem[] }>) | null>(
     () =>
       token
         ? (signal: AbortSignal) =>
@@ -45,7 +56,7 @@ export default function ApiWishlistPage() {
     (performanceId: number) =>
       tab === 'wished'
         ? !removed.has(performanceId)
-        : (items.find((item) => item.id === performanceId)?.wished ?? false),
+        : wishedOf(items.find((item) => item.id === performanceId)),
     [tab, removed, items],
   )
   const send = useCallback(
