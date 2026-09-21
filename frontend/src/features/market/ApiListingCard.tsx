@@ -54,11 +54,17 @@ export default function ApiListingCard({
   compact,
   withinPerformance = false,
   notchClass = 'bg-page',
+  href,
+  listingCount,
+  actionLabel,
 }: {
   item: ListingSearchItem
   compact?: boolean
   withinPerformance?: boolean
   notchClass?: string
+  href?: string
+  listingCount?: number
+  actionLabel?: string
 }) {
   const date = sessionDateLabel(item.sessionStartsAt)
   const seat = seatLabel(item)
@@ -70,11 +76,12 @@ export default function ApiListingCard({
       {item.sellerAttestedAdjacent && <span className="rounded-pill bg-green-soft px-2 py-0.5 text-xs font-semibold text-brand-green">연석 보증</span>}
     </>
   )
+  const destination = href ?? `/tickets/${item.listingId}`
 
   if (withinPerformance) {
     return (
       <Link
-        to={`/tickets/${item.listingId}`}
+        to={destination}
         className="flex flex-col gap-1 rounded-md border border-line bg-surface p-4 transition-transform hover:-translate-y-0.5"
       >
         <div className="flex flex-wrap items-center gap-1">
@@ -92,9 +99,30 @@ export default function ApiListingCard({
     )
   }
 
+  if (compact && actionLabel) {
+    return (
+      <article className="grid h-full gap-3 rounded-md border border-line bg-surface p-3 shadow-sm">
+        <div className="grid grid-cols-[56px_1fr] gap-3">
+          <PosterImage src={item.performance.posterUrl} alt="" width={56} height={84} className="aspect-[2/3] w-full rounded-sm object-cover" />
+          <div className="min-w-0">
+            <div className="flex flex-wrap gap-1">{badges}</div>
+            <h3 className="line-clamp-2 text-base font-bold text-ink [overflow-wrap:anywhere]">{performanceTitle(item.performanceTitle, item.venueName)}</h3>
+            <p className="mt-1 truncate text-xs text-ink-secondary">{item.venueName}</p>
+          </div>
+        </div>
+        <p className="truncate text-xs text-ink-secondary">{listingCount && listingCount > 1 ? `매물 ${listingCount}건` : `${seat} · ${item.quantity}매`}</p>
+        <div className="mt-auto grid gap-2">
+          <p><strong className="text-lg font-extrabold text-ink">{won(item.unitPrice)}</strong><span className="ml-1 text-xs text-ink-secondary">{listingCount && listingCount > 1 ? '부터' : '1매 기준'}</span></p>
+          <Link to={destination} className="inline-flex min-h-11 w-full items-center justify-center rounded-md bg-ink px-4 text-sm font-bold text-surface">{actionLabel}</Link>
+        </div>
+      </article>
+    )
+  }
+
   return (
     <Link
-      to={`/tickets/${item.listingId}`}
+      to={destination}
+      aria-label={actionLabel}
       className={`flex gap-3 rounded-md bg-surface p-3 transition-transform hover:-translate-y-0.5 ${compact ? '' : 'md:flex-col md:p-4'}`}
     >
       <PosterImage src={item.performance.posterUrl} alt="" width={320} height={440} className={`-my-3 -ml-3 w-24 shrink-0 self-stretch rounded-l-md object-cover ${compact ? '' : 'md:m-0 md:aspect-[2/3] md:w-full md:self-auto md:rounded-sm'}`} />
@@ -103,7 +131,7 @@ export default function ApiListingCard({
         <div className="flex flex-wrap gap-1">{badges}</div>
         <h3 className="text-base font-bold text-ink">{performanceTitle(item.performanceTitle, item.venueName)}</h3>
         <p className="truncate text-xs text-ink-secondary">{date} · {item.venueName}</p>
-        <p className="text-xs text-ink-secondary">{seat} · {item.quantity}매</p>
+        <p className="text-xs text-ink-secondary">{listingCount && listingCount > 1 ? `매물 ${listingCount}건` : `${seat} · ${item.quantity}매`}</p>
         <div className="mt-auto">
           <p className="text-lg font-bold text-ink">{won(item.unitPrice)}</p>
           <p className="truncate text-xs text-ink-secondary">정가 {won(item.faceValue)} · {delivery}</p>

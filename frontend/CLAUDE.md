@@ -98,6 +98,7 @@ public/sw.js    웹 푸시 서비스워커
 | `market/GenreChips` | 마켓 홈·검색(실제 API) | 적재된 장르를 건수와 함께 그린다. **장르 값을 화면에 적지 않는다** — 정하는 곳은 KOPIS다(`PERF-BROWSE-003`·`SRCH-FLT-010`). 세는 축은 화면마다 다르다: 마켓 홈은 공연 수(`GET /api/performances/genres`), 검색은 매물 수(`GET /api/search/filter-options`). 같은 장르에 두 숫자가 다른 것이 정상이며 각 목록의 실제 길이와 맞는다. 칩 순서는 건수 많은 순으로 고정이며 선택과 무관하다 — 고른 칩을 맨 앞으로 끌어오면 누를 때마다 줄 전체가 튄다 |
 | `market/CategoryTabs` | 목업 미리보기 전용 | 전체/콘서트/뮤지컬. **목업 데이터의 카테고리 체계**이며 실제 API 화면은 쓰지 않는다. 예전에는 마켓 홈이 이 탭으로 걸러서 `콘서트`·`뮤지컬` 탭이 언제나 빈 목록이었다(S15P21B105-138) |
 | `market/TicketTear` | 마켓·검색·MY 목록 | 매물 카드의 절취선 |
+| `market/ApiListingCard` | 검색·챗봇·라스트콜·목업 공연 상세 | 티켓 매물 카드의 정본. `compact`와 `actionLabel`을 함께 쓰면 좁은 캐러셀용 세로 카드가 되며 주 동작은 전체 폭 44px 이상이다. 목업 `Ticket`은 `mockListingItem` 한 곳에서 실제 검색 응답 형태로 변환한다 |
 | `market/PerformanceCard` | 마켓 | 공연 한 건. 매물 건수·최저가·더치 배지. 목록의 단위가 매물이 아니라 공연이다 |
 | `market/PerformanceListings` | 공연 상세 | 그 공연의 매물 목록. 선별·정렬은 서버가 검색과 같은 술어로 한다 |
 | `trade/TicketStub` | 거래 진행 | 주문 카드(가로 절취선) |

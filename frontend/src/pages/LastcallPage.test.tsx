@@ -76,6 +76,9 @@ describe('LastcallPage', () => {
     // 매물이 하나뿐인 회차는 그 티켓으로, 여럿인 회차는 공연 상세로 보낸다.
     expect(within(selected).getAllByRole('link', { name: '티켓 보기' })).toHaveLength(2)
     expect(within(selected).getAllByRole('link', { name: '매물 보기' })).toHaveLength(1)
+    for (const action of within(selected).getAllByRole('link', { name: /^(티켓|매물) 보기$/ })) {
+      expect(action).toHaveClass('min-h-11', 'w-full')
+    }
     expect(within(selected).getByText('매물 2건')).toBeInTheDocument()
     // 20:00에는 공연이 둘이라 캐러셀이 실제로 넘어가고, 한 장뿐인 19:30도 같은 캐러셀에
     // 들어간다 — 구간마다 카드 크기가 달라지지 않게 하려는 것이다.

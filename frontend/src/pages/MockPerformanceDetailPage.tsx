@@ -3,7 +3,8 @@ import { Link, Navigate, useParams } from 'react-router'
 import { won } from '../data/mockData'
 import { findMockPerformance } from '../data/performances'
 import { useStore } from '../data/store'
-import TicketCard from '../features/market/TicketCard'
+import ApiListingCard from '../features/market/ApiListingCard'
+import { mockListingItem } from '../features/market/mockListingItem'
 
 /**
  * 목업 모드의 공연 상세. 실제 API 모드는 `PerformanceDetailPage`가 맡는다.
@@ -64,7 +65,7 @@ export default function MockPerformanceDetailPage() {
             <h3 id="mock-listings-title" className="text-base font-extrabold text-ink">이 공연의 매물</h3>
             <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
               {performance.tickets.map((ticket) => (
-                <TicketCard key={ticket.id} ticket={ticket} />
+                <ApiListingCard key={ticket.id} item={mockListingItem(ticket)} href={`/tickets/${ticket.id}`} />
               ))}
             </div>
           </section>

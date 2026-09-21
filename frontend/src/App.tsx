@@ -2,7 +2,6 @@ import { Navigate, Route, Routes, useLocation } from 'react-router'
 import RequireAuth from './auth/RequireAuth'
 import AdminDisputesRoute, { AdminGate } from './features/admin-disputes/Pages'
 import AdminDisputePreview from './features/admin-disputes/PreviewPage'
-import CardVariantsPreview from './pages/CardVariantsPreview'
 import ChatSearchPage from './pages/ChatSearchPage'
 import AppShell from './AppShell/AppShell'
 import AgentChatPage from './pages/AgentChatPage'
@@ -76,7 +75,6 @@ export default function App() {
       <Route element={<AppShell />}>
         <Route path="/admin/disputes" element={<AdminDisputesRoute />} />
         <Route path="/admin/disputes/:disputeId" element={<AdminDisputesRoute />} />
-        {!USE_REAL_API && <Route path="/design/cards" element={<CardVariantsPreview />} />}
         {!USE_REAL_API && <Route path="/design/admin-disputes" element={<AdminDisputePreview />} />}
         {!USE_REAL_API && <Route path="/design/admin-disputes/:disputeId" element={<AdminDisputePreview />} />}
         <Route path="/" element={<MarketEntry />} />
