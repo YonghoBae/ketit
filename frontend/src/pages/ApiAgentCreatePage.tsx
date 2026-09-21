@@ -9,7 +9,7 @@ import { useAuth } from '../auth/AuthProvider'
 import Button from '../features/common/Button'
 import { ErrorState, FieldErrors, LoadingState } from '../features/common/AsyncState'
 
-const inputClass = 'min-h-[44px] rounded-md border border-line bg-surface px-3 text-base text-ink'
+const inputClass = 'min-h-[44px] w-full min-w-0 rounded-md border border-line bg-surface px-3 text-base text-ink'
 const futureLocal = (minutes: number) => {
   const date = new Date(Date.now() + minutes * 60_000)
   date.setMinutes(date.getMinutes() - date.getTimezoneOffset())
@@ -74,19 +74,19 @@ export default function ApiAgentCreatePage() {
   }
 
   if (loading) return <LoadingState message="등록 정보를 불러오는 중이에요." />
-  return <div className="grid gap-5">
-    <div><h1 className="sr-only">자동구매 등록</h1><p className="mt-1 text-sm text-ink-secondary">조건에 맞는 매물이 나오면 등록한 카드로 결제해요.</p></div>
+  return <div className="grid w-full min-w-0 gap-5">
+    <h1 className="sr-only">자동구매 등록</h1>
     {error !== null && <><ErrorState error={error} /><FieldErrors error={error} /></>}
     {methods.length === 0 ? <div className="rounded-md bg-surface p-5"><p className="font-bold">사용 가능한 자동결제 카드가 없습니다.</p><Button className="mt-3" onClick={() => navigate('/my/payments')}>결제수단 등록하기</Button></div> :
-    <form onSubmit={submit} className="grid gap-4 rounded-md bg-surface p-5 shadow-sm">
-      <label className="grid gap-1.5 text-sm font-semibold">공연<select required className={inputClass} value={performanceId} onChange={(event) => setPerformanceId(event.target.value)}><option value="">공연을 선택하세요</option>{performances.map((performance) => <option key={performance.id} value={performance.id}>{performanceTitle(performance.title, performance.venueName)} · {performance.venueName}</option>)}</select></label>
+    <form onSubmit={submit} className="grid min-w-0 gap-4 rounded-md bg-surface p-5 shadow-sm">
+      <label className="grid min-w-0 gap-1.5 text-sm font-semibold">공연<select required className={inputClass} value={performanceId} onChange={(event) => setPerformanceId(event.target.value)}><option value="">공연을 선택하세요</option>{performances.map((performance) => <option key={performance.id} value={performance.id}>{performanceTitle(performance.title, performance.venueName)} · {performance.venueName}</option>)}</select></label>
       {selectedPerformance && <p className="text-xs text-ink-secondary">공연 기간 {selectedPerformance.startsOn} ~ {selectedPerformance.endsOn}</p>}
-      <div className="grid grid-cols-2 gap-3"><label className="grid gap-1.5 text-sm font-semibold">장당 최대가격<input required min={1000} step={1000} type="number" className={inputClass} value={maxUnitPrice} onChange={(event) => setMaxUnitPrice(event.target.value)} /></label><label className="grid gap-1.5 text-sm font-semibold">매수<input required min={1} type="number" className={inputClass} value={quantity} onChange={(event) => setQuantity(event.target.value)} /></label></div>
-      <label className="grid gap-1.5 text-sm font-semibold">자동결제 카드<select required className={inputClass} value={paymentMethodId} onChange={(event) => setPaymentMethodId(event.target.value)}><option value="">카드를 선택하세요</option>{methods.map((method) => <option key={method.id} value={method.id}>{method.alias} · {method.maskedNumber}</option>)}</select></label>
-      <label className="grid gap-1.5 text-sm font-semibold">좌석 형태<select className={inputClass} value={seatType} onChange={(event) => { setSeatType(event.target.value); if (event.target.value !== 'RESERVED') setAdjacentOnly(false) }}><option value="">제한 없음</option><option value="RESERVED">지정석</option><option value="STANDING">스탠딩</option></select></label>
+      <div className="grid min-w-0 grid-cols-2 gap-3"><label className="grid min-w-0 gap-1.5 text-sm font-semibold">장당 최대가격<input required min={1000} step={1000} type="number" className={inputClass} value={maxUnitPrice} onChange={(event) => setMaxUnitPrice(event.target.value)} /></label><label className="grid min-w-0 gap-1.5 text-sm font-semibold">매수<input required min={1} type="number" className={inputClass} value={quantity} onChange={(event) => setQuantity(event.target.value)} /></label></div>
+      <label className="grid min-w-0 gap-1.5 text-sm font-semibold">자동결제 카드<select required className={inputClass} value={paymentMethodId} onChange={(event) => setPaymentMethodId(event.target.value)}><option value="">카드를 선택하세요</option>{methods.map((method) => <option key={method.id} value={method.id}>{method.alias} · {method.maskedNumber}</option>)}</select></label>
+      <label className="grid min-w-0 gap-1.5 text-sm font-semibold">좌석 형태<select className={inputClass} value={seatType} onChange={(event) => { setSeatType(event.target.value); if (event.target.value !== 'RESERVED') setAdjacentOnly(false) }}><option value="">제한 없음</option><option value="RESERVED">지정석</option><option value="STANDING">스탠딩</option></select></label>
       {seatType === 'RESERVED' && Number(quantity) >= 2 && <label className="flex min-h-[44px] items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={adjacentOnly} onChange={(event) => setAdjacentOnly(event.target.checked)} /> 연석만 매칭</label>}
       <fieldset><legend className="mb-2 text-sm font-semibold">만료 시각</legend><div className="mb-2 flex flex-wrap gap-2">{[10, 30, 60, 180].map((minutes) => <button key={minutes} type="button" className="min-h-[44px] rounded-sm border border-line px-3 text-sm font-bold" onClick={() => setExpiresAt(futureLocal(minutes))}>{minutes < 60 ? `${minutes}분` : `${minutes / 60}시간`}</button>)}</div><input aria-label="만료 시각 직접 입력" required type="datetime-local" className={`${inputClass} w-full`} value={expiresAt} min={futureLocal(1)} max={futureLocal(1440)} onChange={(event) => setExpiresAt(event.target.value)} /></fieldset>
-      <Button type="submit" disabled={saving}>{saving ? '등록 중…' : '자동구매 등록하기'}</Button>
+      <Button type="submit" disabled={saving} className="w-full">{saving ? '등록 중…' : '자동구매 등록하기'}</Button>
     </form>}
   </div>
 }
