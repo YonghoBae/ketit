@@ -11,6 +11,7 @@ import { SearchIcon } from '../../AppShell/icons'
 export default function SearchField({
   value,
   onChange,
+  onDraftChange,
   onSubmit,
   placeholder,
   label = '공연 검색',
@@ -20,6 +21,8 @@ export default function SearchField({
 }: {
   value: string
   onChange: (next: string) => void
+  /** Immediate input notification for unsaved-form guards, before search debounce. */
+  onDraftChange?: (next: string) => void
   onSubmit?: (query: string) => void
   placeholder: string
   label?: string
@@ -49,6 +52,7 @@ export default function SearchField({
   const clear = () => {
     composing.current = false
     onChange('')
+    onDraftChange?.('')
     onSubmit?.('')
     setDraft('')
   }
@@ -69,7 +73,7 @@ export default function SearchField({
       <input
         type="search"
         value={draft}
-        onChange={(event) => setDraft(event.target.value)}
+        onChange={(event) => { setDraft(event.target.value); onDraftChange?.(event.target.value) }}
         onCompositionStart={() => { composing.current = true }}
         onCompositionEnd={(event) => {
           finishComposition(event.currentTarget.value)

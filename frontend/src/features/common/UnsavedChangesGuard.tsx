@@ -1,0 +1,27 @@
+import { useEffect, type RefObject } from 'react'
+import { useBlocker } from 'react-router'
+import Modal from './Modal'
+import Button from './Button'
+
+/** Mount only while the form has unsaved input. Saved writes may navigate immediately. */
+export default function UnsavedChangesGuard({ saved }: { saved: RefObject<boolean> }) {
+  const blocker = useBlocker(() => !saved.current)
+
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      if (saved.current) return
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [saved])
+
+  return <Modal open={blocker.state === 'blocked'} onClose={() => blocker.reset?.()} title="입력 중인 내용을 삭제할까요?">
+    <p className="mb-4 text-sm">저장하지 않은 내용은 화면을 나가면 사라집니다.</p>
+    <div className="flex justify-end gap-2">
+      <Button variant="secondary" onClick={() => blocker.reset?.()}>계속 작성</Button>
+      <Button onClick={() => blocker.proceed?.()}>나가기</Button>
+    </div>
+  </Modal>
+}

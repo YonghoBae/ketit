@@ -39,10 +39,10 @@ export default function BackBar({
   return (
     <header
       aria-label="화면 헤더"
-      className={`sticky top-0 z-20 grid h-13 grid-cols-[44px_1fr_auto] items-center border-b border-line-subtle bg-surface px-2 md:static md:mx-auto md:h-auto md:w-full ${width} md:grid-cols-[auto_1fr_auto] md:gap-2 md:border-0 md:bg-transparent md:px-6 md:pt-8`}
+      className={`sticky top-0 z-20 grid min-h-13 grid-cols-[1fr_minmax(0,auto)_1fr] items-center border-b border-line-subtle bg-surface px-2 md:static md:mx-auto md:h-auto md:w-full ${width} md:grid-cols-[auto_1fr_auto] md:gap-2 md:border-0 md:bg-transparent md:px-6 md:pt-8`}
     >
       {back ? (
-        <BackButton />
+        <BackButton className="justify-self-start" />
       ) : (
         <span />
       )}
@@ -53,7 +53,7 @@ export default function BackBar({
         <Link
           to={action.to}
           aria-label={action.label}
-          className={action.icon ? iconButton : textButton}
+          className={`${action.icon ? iconButton : textButton} justify-self-end`}
         >
           {action.icon ?? action.text}
         </Link>
