@@ -38,7 +38,7 @@ export default function Carousel({ label, children }: { label: string; children:
   }, [embla, sync])
 
   return (
-    <div className="relative">
+    <div className="relative min-w-0">
       <div className="overflow-hidden" ref={ref}>
         <ul className="flex gap-2 px-3 py-3" aria-label={label}>{children}</ul>
       </div>
