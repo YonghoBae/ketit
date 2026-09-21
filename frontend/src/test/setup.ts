@@ -19,6 +19,21 @@ for (const method of ['showModal', 'close'] as const) {
   }
 }
 
+// jsdom의 Blob에는 stream()이 없다. undici(Node의 fetch 구현)가 `new Response(blob)`에서
+// 그것을 부르므로, jsdom 환경에서 Blob이나 File을 응답 본문으로 쓰면 `object.stream is not
+// a function`으로 터진다 — 코드가 아니라 테스트 환경의 구멍이다. File이 Blob을 상속하므로
+// 여기 하나로 둘 다 덮인다. arrayBuffer()는 jsdom에 있으니 그것으로 한 덩어리를 흘린다.
+if (!Blob.prototype.stream) {
+  Blob.prototype.stream = function (this: Blob) {
+    return new ReadableStream({
+      start: async (controller) => {
+        controller.enqueue(new Uint8Array(await this.arrayBuffer()))
+        controller.close()
+      },
+    })
+  }
+}
+
 // testing-library의 findBy·waitFor 기본 제한시간은 1초다. 화면 전환을 기다리는
 // 단정문이 개발 서버·빌드와 함께 돌 때 그 1초를 넘겨 무작위로 실패했다. 조건 자체는
 // 옳으므로 여유만 늘린다 — 조건이 틀린 경우는 이 값이 아니라 그 테스트를 고친다.
