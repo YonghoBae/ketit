@@ -14,6 +14,7 @@ import { ChatError } from './ChatFeedback'
 import OrderChatLink from './OrderChatLink'
 import Button from '../common/Button'
 import { buttonClass } from '../common/buttonStyles'
+import Modal from '../common/Modal'
 
 const deliveryLabels: Record<string, string> = {
   PIN: '모바일 PIN', ONSITE: '현장 수령', SHIPPING: '실물 배송', OTHER: '기타',
@@ -31,7 +32,7 @@ function seatLine(listing: NonNullable<Order['listing']>): string {
 }
 
 const statusLabels = {
-  PAID: '결제 완료 · 티켓 전달 전', TICKET_SENT: '티켓 전달 완료', CONFIRMED: '구매확정 완료',
+  PAID: '티켓 전달을 기다리고 있어요', TICKET_SENT: '티켓 전달 완료', CONFIRMED: '구매확정 완료',
   REFUND_PENDING: '환불 처리 중', CANCELLED: '판매자 취소', DISPUTED: '문제 확인 중', REFUNDED: '환불 완료',
 }
 
@@ -60,23 +61,23 @@ export default function OrderChatSummary({ orderId }: { orderId: number }) {
   }, [performanceId])
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState<unknown>(null)
+  const [confirmOpen, setConfirmOpen] = useState(false)
   const [cancelOpen, setCancelOpen] = useState(false)
   const [reason, setReason] = useState('')
   const mutate = async (action: () => Promise<unknown>) => {
     if (busy) return
     setBusy(true); setActionError(null)
-    try { await action(); setCancelOpen(false); setReason(''); await reload() }
+    try { await action(); setConfirmOpen(false); setCancelOpen(false); setReason(''); await reload() }
     catch (cause) { setActionError(cause) }
     finally { setBusy(false) }
   }
   return <div className="grid w-full gap-4"><h1 className="sr-only">주문 상세</h1>
     {loading && <LoadingState />}{!!error && <ChatError error={error} retry={() => void reload()} />}
     {data && <>
-      <section className="rounded-lg border border-green-line bg-green-soft p-5"><p className="text-xs font-bold text-brand-green">KETIT 안전거래</p><h2 className="mt-2 text-xl font-extrabold text-ink">{statusLabels[data.status]}</h2><p className="mt-2 text-sm text-ink-secondary">거래 상대와 전달 방법을 확인하고 현재 단계에 필요한 작업을 진행하세요.</p></section>
-
       {/* 무슨 티켓인지가 이 화면에 한 줄도 없었다. 구매 내역에서 들어오면 공연·좌석·금액이
           모두 사라져, 주문번호와 버튼만 남은 화면이 된다. */}
       {data.listing && <section className="grid gap-3 rounded-lg border border-line bg-surface p-4">
+        <p className="w-fit rounded-pill bg-orange-soft px-2 py-0.5 text-xs font-semibold text-ink">{statusLabels[data.status]}</p>
         <div>
           <h2 className="text-base font-extrabold text-ink">{title || '공연 정보를 불러오는 중이에요'}</h2>
           <p className="mt-1 text-sm text-ink-secondary">{sessionAt(data.listing.sessionStartsAt)}</p>
@@ -92,7 +93,7 @@ export default function OrderChatSummary({ orderId }: { orderId: number }) {
       <section className="grid gap-3 rounded-lg border border-line bg-surface p-4"><h2 className="font-bold text-ink">다음 할 일</h2>
         <div className="grid gap-2 sm:grid-cols-2"><OrderChatLink orderId={data.id} />
           {data.allowedActions?.includes('MARK_TICKET_SENT') && <Button busy={busy} onClick={() => token && void mutate(() => tradeApi.markTicketSent(token, data.id, data.version))}>티켓 전달 완료</Button>}
-          {data.allowedActions?.includes('CONFIRM') && <Button busy={busy} onClick={() => token && void mutate(() => tradeApi.confirmOrder(token, data.id, data.version))}>티켓 확인 · 구매확정</Button>}
+          {data.allowedActions?.includes('CONFIRM') && <Button busy={busy} onClick={() => setConfirmOpen(true)}>구매확정</Button>}
           {data.allowedActions?.includes('OPEN_DISPUTE') && <Link className={buttonClass('secondary')} to={`/trade/${data.id}/dispute`}>문제 신고</Link>}
           {data.allowedActions?.includes('CANCEL') && <Button variant="danger" disabled={busy} onClick={() => setCancelOpen(value => !value)}>판매 취소</Button>}
         </div>
@@ -100,6 +101,13 @@ export default function OrderChatSummary({ orderId }: { orderId: number }) {
       </section>
       {!!actionError && <ChatError error={actionError} retry={() => void reload()} />}
       <Link className="inline-flex min-h-11 items-center justify-center text-sm font-bold text-ink-secondary underline" to="/chat">전체 주문 채팅 보기</Link>
+      <Modal open={confirmOpen} onClose={() => { if (!busy) setConfirmOpen(false) }} title="구매를 확정할까요?" placement="bottom">
+        <p className="text-sm leading-6 text-ink-secondary">티켓을 정상적으로 전달받고 사용할 수 있는지 확인해주세요. 구매확정 후에는 판매자에게 정산이 진행되며 되돌릴 수 없습니다.</p>
+        <div className="mt-4 flex gap-2">
+          <Button variant="secondary" disabled={busy} onClick={() => setConfirmOpen(false)}>취소</Button>
+          <Button busy={busy} onClick={() => token && void mutate(() => tradeApi.confirmOrder(token, data.id, data.version))}>구매확정</Button>
+        </div>
+      </Modal>
     </>}
   </div>
 }
