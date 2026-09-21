@@ -129,19 +129,6 @@ class OfferConcurrencyTest {
         return results.stream().filter(type::isInstance).count();
     }
 
-    /**
-     * 결제 측이 잠금을 얻은 뒤 매물이 이미 {@code RESERVED}가 아님을 보고 물러난 횟수.
-     *
-     * <p>{@link #conflicts}가 세는 {@code ApiException}과 짝을 이루는 다른 패배 경로다.
-     * 제안 검증({@code requirePayable})은 만료 커밋 이전 상태를 읽어 통과할 수 있고, 그러면
-     * 실패는 조건부 UPDATE에서 드러난다.
-     */
-    private static long lockLosses(List<Object> results) {
-        return results.stream().filter(IllegalStateException.class::isInstance)
-                .map(IllegalStateException.class::cast)
-                .filter(e -> "잠금 뒤에 RESERVED가 아니었다".equals(e.getMessage())).count();
-    }
-
     private static long conflicts(List<Object> results, String code) {
         return results.stream().filter(ApiException.class::isInstance).map(ApiException.class::cast)
                 .filter(e -> code.equals(e.code())).count();
@@ -209,13 +196,8 @@ class OfferConcurrencyTest {
             assertThat(listing).isEqualTo("AVAILABLE");
             assertThat(offer).isEqualTo("EXPIRED");
             assertThat(results).contains(Boolean.TRUE);
-            // 결제 측이 물러나는 경로는 둘이다. 잠금 뒤에 EXPIRED를 읽으면
-            // PRICE_OFFER_NOT_PAYABLE이고, 만료 커밋 이전의 제안을 읽어 검증을 통과한 뒤
-            // 조건부 UPDATE에서 0행으로 밀리면 IllegalStateException이다. 어느 쪽이든 결제는
-            // 성립하지 않았고 상태는 정합이므로 이 테스트의 의도("정확히 한쪽만 성립한다")는
-            // 지켜진다. 한 경로만 기대하면 실행마다 결과가 갈린다.
-            assertThat(conflicts(results, "PRICE_OFFER_NOT_PAYABLE") + lockLosses(results))
-                    .isEqualTo(1);
+            // 만료가 이기면 결제는 잠금 읽기로 EXPIRED를 확인하고 항상 같은 409로 물러난다.
+            assertThat(conflicts(results, "PRICE_OFFER_NOT_PAYABLE")).isEqualTo(1);
             // 다음 라운드를 위해 예약을 되살린다.
             tx().executeWithoutResult(s -> {
                 jdbc.sql("UPDATE listing SET status = 'RESERVED', reserved_buyer_id = :b, reserved_until = :t WHERE id = :id")
