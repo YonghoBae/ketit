@@ -157,7 +157,8 @@ describe('MarketPage — 실제 API 모드', () => {
     // load가 (limit, signal)이 아니라 (signal, limit) 순서로 잘못 넘어가면 limit이
     // AbortSignal 객체가 되어 쿼리스트링이 깨진다 — 실제로 5가 넘어갔는지 확인한다.
     const call = fetchMock.mock.calls.find((c) => (c[0] as string).includes('/api/home/recent-listings'))
-    expect(new URL(call![0] as string, 'http://localhost').searchParams.get('limit')).toBe('5')
+    // 6은 2행 가로 스크롤이 3열로 딱 떨어지는 수다(5면 마지막 열에 구멍이 난다).
+    expect(new URL(call![0] as string, 'http://localhost').searchParams.get('limit')).toBe('6')
     expect(unexpected).toEqual([])
   })
 

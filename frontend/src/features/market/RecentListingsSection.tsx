@@ -23,8 +23,15 @@ export function relativeTime(isoDate: string, now: number) {
 }
 
 /**
- * 방금 올라온 매물 구획. 다른 세 구획과 달리 가로 캐로셀(`HomeShelf`)이 아니라 세로 리스트다 —
- * 최신순은 위에서 아래로 읽는 게 자연스럽고, 네 구획이 전부 같은 모양이면 리듬이 죽는다.
+ * 방금 올라온 매물 구획. **2행 가로 스크롤**이다 — 티켓링크 `티켓 오픈` 구획과 같은 짜임이고,
+ * 이 화면이 참고한 시안이 거기다.
+ *
+ * 세로 5행이었던 것을 바꿨다. 매물 행은 가로로 길어 한 행이 화면 폭을 다 먹는데, 그게 다섯 개
+ * 쌓이면 홈의 마지막 구획 하나가 스크롤 절반을 가져간다. 두 행으로 접으면 같은 개수가 화면
+ * 하나에 들어오고, 더 보고 싶은 사람은 옆으로 넘긴다.
+ *
+ * 항목 폭을 화면보다 좁게 잡아 다음 열이 잘려 보이게 한다 — 그 잘린 조각이 "옆에 더 있다"를
+ * 말한다. 화살표나 점 표시를 따로 달지 않는 이유다.
  *
  * `load`가 `null`이면 아무것도 부르지 않는다. `recent-listings`에는 목업 픽스처가 없다 — 지어낸
  * 값을 데이터인 척 보여줄 수 없어서다(`App.tsx`가 `/search/chat`을 `USE_REAL_API`로 거르는
@@ -57,7 +64,7 @@ export default function RecentListingsSection({ load }: {
   }, [load, revision])
   const { items, loading, error } = useShelf<RecentListingItem>(effectiveLoad)
 
-  if (loading) return <ListingListSkeleton count={5} message="방금 올라온 매물을 불러오는 중이에요." layout="list" />
+  if (loading) return <ListingListSkeleton count={6} message="방금 올라온 매물을 불러오는 중이에요." layout="list" />
   if (error) {
     return <ErrorState error={error} title="방금 올라온 매물을 불러오지 못했어요." action={<Button onClick={retry}>다시 시도</Button>} />
   }
@@ -68,9 +75,17 @@ export default function RecentListingsSection({ load }: {
       <div className="flex items-center justify-between gap-3">
         <h2 id={heading} className="text-[26px] font-extrabold leading-tight tracking-[-0.05em] text-ink [text-wrap:balance]">방금 올라온 매물</h2>
       </div>
-      <ul className="flex flex-col gap-6">
+      {/*
+        열 방향으로 채운다(`grid-flow-col` + `grid-rows-2`) — 1·2번이 첫 열, 3·4번이 둘째 열이다.
+        최신순을 읽는 눈이 위에서 아래로 갔다가 오른쪽으로 넘어가야 순서가 유지된다. 행 방향으로
+        채우면 1·2번이 가로로 놓여 "최신 둘"이 좌우로 갈라진다.
+
+        항목 폭은 `grid-auto-columns`로 준다. 모바일 85%는 다음 열을 15% 남겨 잘린 조각을
+        보이게 하려는 값이다 — 폭을 100%로 잡으면 넘길 수 있다는 것 자체가 안 보인다.
+      */}
+      <ul className="-mx-4 grid snap-x grid-flow-col grid-rows-2 gap-x-3 gap-y-4 overflow-x-auto scroll-pl-4 px-4 [grid-auto-columns:85%] [scrollbar-width:none] sm:[grid-auto-columns:47%] md:-mx-6 md:scroll-pl-6 md:px-6 lg:[grid-auto-columns:32%] [&::-webkit-scrollbar]:hidden">
         {items.map((item) => (
-          <li key={item.listingId}>
+          <li key={item.listingId} className="snap-start">
             {/*
               pricedAt은 items가 채워지기 전에 이미 설정돼 있다 — effectiveLoad가 같은 await
               체인에서 pricedAt을 먼저 기록한 뒤 페이지를 useShelf에 돌려주기 때문이다. items가

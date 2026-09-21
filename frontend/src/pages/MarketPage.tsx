@@ -37,7 +37,7 @@ export default function MarketPage() {
       {/* loadRecentListings(limit, signal) — 시그니처가 (limit, signal)이라 그대로
           load={loadRecentListings}를 넘기면 useShelf가 주는 signal이 limit 자리로 들어간다. */}
       {USE_REAL_API && (
-        <RecentListingsSection load={(signal) => loadRecentListings(5, signal)} />
+        <RecentListingsSection load={(signal) => loadRecentListings(6, signal)} />
       )}
     </div>
   )
