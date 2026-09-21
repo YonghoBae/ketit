@@ -55,7 +55,7 @@ it('제재 계정이어도 준비가 남았으면 설정 링크를 남긴다 —
   renderEditor({ ...ready, activeCard: false, sellerStatus: 'TEMPORARILY_SUSPENDED' })
 
   expect(screen.getByRole('heading', { name: '지금은 판매할 수 없어요' })).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: '결제·정산 설정하러 가기' })).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: '결제수단 등록하러 가기' })).toHaveAttribute('href', '/my/payments')
   expect(screen.getByRole('button', { name: '판매 조건 다시 확인' })).toBeInTheDocument()
 })
 
