@@ -14,6 +14,7 @@
 - 재조회 실패 시 가격을 자체 변경하지 않고 오류와 수동 재시도를 제공한다.
 - pending 요청을 합치고 component unmount 시 fetch와 interval을 정리한다.
 - `nextUnitPrice`와 `nextDropAt`이 모두 `null`이면 최저가 도달 상태로 표시하고 countdown하지 않는다.
+- 목록이 비면(로딩도 오류도 아닌데 `items.length === 0`) 구획 전체를 그리지 않는다 — 홈 네 구획 공통 규칙이다(design spec §7, 루트 `frontend/CLAUDE.md`). 로딩·오류는 이 규칙과 무관하게 그대로 보인다.
 
 ## Preview 검증
 

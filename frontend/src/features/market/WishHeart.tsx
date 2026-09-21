@@ -26,9 +26,10 @@ export default function WishHeart({
   const navigate = useNavigate()
 
   return (
-    /* 모바일 가로 카드에서는 흰 배경 위라 스크림이 필요 없다 — 깔아 두면 회색 동그라미로
-       보인다. 데스크톱 세로 카드에서는 하트가 포스터 위에 앉으므로 그때만 깐다. */
-    <div className="absolute right-2 top-2 rounded-pill sm:bg-surface/85 sm:shadow-sm sm:backdrop-blur-[2px]">
+    /* 하트는 항상 포스터 위에 앉는다. 어두운 포스터와 밝은 포스터 양쪽에서 읽혀야 하는데,
+       흰 동그라미를 깔면 포스터 위에 흰 덩어리가 생겨 순위 숫자와 눈을 다툰다. 대신 아이콘
+       자체에 흰 테두리와 그림자를 줘서 배경과 무관하게 윤곽이 서게 한다. */
+    <div className="absolute right-1 top-1 [&_svg]:drop-shadow-[0_1px_3px_rgba(0,0,0,0.45)] [&_svg]:[paint-order:stroke] [&_svg]:[stroke-linejoin:round] [&_svg]:[stroke-width:3px] [&_svg]:[stroke:white]">
       <HeartButton
         title={title}
         active={wished}

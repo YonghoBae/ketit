@@ -1,5 +1,6 @@
 import { performanceTitle } from './performanceTitle'
 import { Link } from 'react-router'
+import type { RecentListingItem } from '../../api/recentListings'
 import type { ListingSearchItem } from '../../api/useListingSearch'
 import { won } from '../../data/mockData'
 import TicketTear from './TicketTear'
@@ -12,6 +13,30 @@ const deliveryLabel: Record<string, string> = {
   OTHER: '기타',
 }
 
+const sessionDateFormat = new Intl.DateTimeFormat('ko-KR', {
+  month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit',
+})
+
+/** 회차 일시. 기본 카드와 `ApiListingRow`가 같은 포맷을 쓴다 — 여기서 한 번만 정의한다. */
+function sessionDateLabel(sessionStartsAt: string) {
+  return sessionDateFormat.format(new Date(sessionStartsAt))
+}
+
+type SeatFields = {
+  seatType: 'RESERVED' | 'STANDING'
+  seatGrade: string
+  floor: number | null
+  zone: string | null
+  rowNo: string | null
+}
+
+/** 좌석 표기. 스탠딩은 층·열이 없고, 지정석은 있는 값만 이어붙인다. */
+function seatLabel(item: SeatFields) {
+  return item.seatType === 'STANDING'
+    ? `${item.seatGrade} ${item.zone ?? ''}`.trim()
+    : [item.seatGrade, item.floor ? `${item.floor}층` : '', item.zone, item.rowNo ? `${item.rowNo}열` : ''].filter(Boolean).join(' ')
+}
+
 /**
  * `compact`는 데스크톱에서도 가로 배치를 유지한다. 기본값(그리드)은 md 이상에서 세로로
  * 뒤집혀 포스터가 `aspect-[2/3] w-full`이 되는데, 챗봇 답의 가로 캐러셀에서는 그 규칙이
@@ -19,22 +44,24 @@ const deliveryLabel: Record<string, string> = {
  *
  * `withinPerformance`는 공연 상세 안에서 쓴다. 거기서는 포스터와 공연명이 화면 위쪽에
  * 이미 있고 모든 카드가 같은 값이라, 다시 그리면 정작 카드를 가르는 좌석·가격이 묻힌다.
+ *
+ * `notchClass`는 `TicketTear`의 노치 색상을 제어한다. 기본값은 `'bg-page'`로, 카드가
+ * 페이지 배경에 놓을 때 노치가 구멍처럼 보인다. 카드가 흰색 컨테이너(예: 챗봇 카드) 안에
+ * 놓일 때는 `'bg-surface'`를 넘겨서 노치가 컨테이너 배경과 같아지게 한다.
  */
 export default function ApiListingCard({
   item,
   compact,
   withinPerformance = false,
+  notchClass = 'bg-page',
 }: {
   item: ListingSearchItem
   compact?: boolean
   withinPerformance?: boolean
+  notchClass?: string
 }) {
-  const date = new Intl.DateTimeFormat('ko-KR', {
-    month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit',
-  }).format(new Date(item.sessionStartsAt))
-  const seat = item.seatType === 'STANDING'
-    ? `${item.seatGrade} ${item.zone ?? ''}`.trim()
-    : [item.seatGrade, item.floor ? `${item.floor}층` : '', item.zone, item.rowNo ? `${item.rowNo}열` : ''].filter(Boolean).join(' ')
+  const date = sessionDateLabel(item.sessionStartsAt)
+  const seat = seatLabel(item)
   const delivery = item.delivery.map((value) => deliveryLabel[value] ?? value).join(', ')
   const discount = item.faceValue > 0 ? Math.round((1 - item.unitPrice / item.faceValue) * 100) : 0
   const badges = (
@@ -71,7 +98,7 @@ export default function ApiListingCard({
       className={`flex gap-3 rounded-md bg-surface p-3 transition-transform hover:-translate-y-0.5 ${compact ? '' : 'md:flex-col md:p-4'}`}
     >
       <PosterImage src={item.performance.posterUrl} alt="" width={320} height={440} className={`-my-3 -ml-3 w-24 shrink-0 self-stretch rounded-l-md object-cover ${compact ? '' : 'md:m-0 md:aspect-[2/3] md:w-full md:self-auto md:rounded-sm'}`} />
-      <TicketTear className={compact ? '' : 'md:-mx-4 md:my-0 md:h-px md:w-auto md:self-auto'} />
+      <TicketTear className={compact ? '' : 'md:-mx-4 md:my-0 md:h-px md:w-auto md:self-auto'} notchClass={notchClass} />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className="flex flex-wrap gap-1">{badges}</div>
         <h3 className="text-base font-bold text-ink">{performanceTitle(item.performanceTitle, item.venueName)}</h3>
@@ -82,6 +109,52 @@ export default function ApiListingCard({
           <p className="truncate text-xs text-ink-secondary">정가 {won(item.faceValue)} · {delivery}</p>
         </div>
       </div>
+    </Link>
+  )
+}
+
+/**
+ * `방금 올라온 매물` 세로 리스트 한 행. `recent-listings`는 dutch 피드와 같은 스키마라
+ * `venueName`·`delivery`가 없다 — 기본 카드는 그 값을 요구하므로 그대로 못 쓴다. 매물 카드를
+ * 다섯 번째로 만드는 대신 여기에 필요한 필드만 받는 변형을 둔다.
+ *
+ * 이 리스트는 캐로셀 트랙이 아니라 `<ul>`을 `gap-6`(24px)로 세로로 쌓은 것이라 `HomeShelf`가
+ * 절취선을 빼야 했던 이유(노치 16px가 트랙 간격 `gap-2` 8px보다 커서 이웃과 붙어 보임)가
+ * 적용되지 않는다. 그래서 절취선을 남긴다.
+ */
+export function ApiListingRow({ item, postedLabel }: {
+  item: Pick<
+    RecentListingItem,
+    | 'listingId' | 'performanceTitle' | 'posterUrl' | 'sessionStartsAt' | 'type'
+    | 'seatType' | 'seatGrade' | 'floor' | 'zone' | 'rowNo' | 'quantity'
+    | 'faceValue' | 'currentUnitPrice' | 'discountRate'
+  >
+  /** `4분 전`처럼 이미 계산된 상대 시각. 카드는 시계를 모른다 — 호출부가 넘긴다. */
+  postedLabel: string
+}) {
+  const date = sessionDateLabel(item.sessionStartsAt)
+  const seat = seatLabel(item)
+
+  return (
+    <Link
+      to={`/tickets/${item.listingId}`}
+      className="flex gap-3 rounded-md bg-surface p-3 transition-transform hover:-translate-y-0.5"
+    >
+      <PosterImage src={item.posterUrl} alt="" width={160} height={220} className="-my-3 -ml-3 w-20 shrink-0 self-stretch rounded-l-md object-cover" />
+      <TicketTear />
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="flex flex-wrap items-center gap-1">
+          {item.type === 'DUTCH' && <span className="rounded-pill bg-orange-soft px-2 py-0.5 text-xs font-semibold">자동인하</span>}
+          <span className="ml-auto text-xs text-ink-secondary">{postedLabel}</span>
+        </div>
+        <h3 className="truncate text-sm font-bold text-ink">{item.performanceTitle}</h3>
+        <p className="truncate text-xs text-ink-secondary">{date} · {seat} · {item.quantity}매</p>
+        <div className="mt-auto flex flex-wrap items-baseline gap-x-2">
+          <p className="text-base font-bold text-ink">{won(item.currentUnitPrice)}</p>
+          <p className="text-xs text-ink-secondary">정가 {won(item.faceValue)}{item.discountRate > 0 ? ` · ${item.discountRate}% 낮음` : ''}</p>
+        </div>
+      </div>
+      <span className="sr-only">매물 보기</span>
     </Link>
   )
 }

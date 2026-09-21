@@ -43,7 +43,7 @@ const defaultChrome: Chrome = { bottomNav: true, padBottom: 'pb-24', wide: true 
  * 페이지 컴포넌트는 자기 크롬을 알지 못한다.
  */
 const chromeByRoute: { path: string; chrome: Chrome }[] = [
-  // 홈은 헤더 아래의 전용 2단 스크롤 컨테이너가 뷰포트를 모두 사용한다.
+  // 홈은 탭 루트라 뒤로가 없다. 푸터는 하단 탭과 겹쳐 숨긴다.
   { path: '/', chrome: { ...defaultChrome, hideFooter: true } },
   { path: '/admin/disputes/*', chrome: { backBar: { title: '관리자 분쟁 심사' }, bottomNav: false, padBottom: 'pb-8' } },
   { path: '/design/admin-disputes/*', chrome: { backBar: { title: '분쟁 심사 미리보기' }, bottomNav: false, padBottom: 'pb-8' } },
@@ -65,6 +65,9 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
   // 임박 공연은 하단 탭이 아니다(탭은 홈·자동구매·판매·채팅·마이). 헤더 달력 아이콘과
   // 홈 본문에서만 들어오므로 백바가 없으면 화면 안에 나갈 길이 없다.
   { path: '/lastcall', chrome: { backBar: { title: '임박 공연' }, wide: true, bottomNav: true, padBottom: 'pb-24' } },
+  // 순위도 탭이 아니다. 홈의 "인기 순위" 전체보기 링크로만 들어오므로 백바가 없으면
+  // 나갈 길이 없다 — 바로 위 /lastcall 줄과 같은 함정이다.
+  { path: '/ranking', chrome: { backBar: { title: '인기 순위' }, wide: true, bottomNav: true, padBottom: 'pb-24' } },
   {
     path: '/tickets/:ticketId',
     // 하단 탭 대신 화면 자체의 고정 액션바가 자리를 쓴다.
@@ -289,7 +292,6 @@ function showsAiFab(pathname: string, chrome: Chrome) {
 export default function AppShell() {
   const { pathname } = useLocation()
   const chrome = chromeFor(pathname)
-  const marketHome = pathname === '/'
   const width = chrome.wide ? 'max-w-[1200px]' : 'max-w-3xl'
   const previousPath = useRef(pathname)
   // 페이지가 단계에 따라 제목을 덮어쓸 수 있다 (`useBackBarTitle`).
@@ -306,7 +308,7 @@ export default function AppShell() {
   return (
     // 세로 flex로 두고 main을 늘린다. 이게 없으면 내용이 짧은 화면에서 푸터가 본문 바로
     // 아래에 붙어 화면 중간에 뜬다(찜 목록에서 눈에 띄었지만 모든 짧은 화면의 문제였다).
-    <div className={`flex flex-col bg-page ${marketHome ? 'h-dvh overflow-hidden' : 'min-h-dvh'}`}>
+    <div className="flex flex-col bg-page min-h-dvh">
       <ScrollRestoration />
       <a href="#main-content" className="fixed left-4 top-4 z-50 -translate-y-24 rounded-md bg-ink px-4 py-3 text-white focus:translate-y-0" onClick={() => document.getElementById('main-content')?.focus()}>본문으로 이동</a>
       <DesktopHeader />
@@ -323,7 +325,7 @@ export default function AppShell() {
       <main
         id="main-content"
         tabIndex={-1}
-        className={`mx-auto w-full flex-1 ${marketHome ? 'min-h-0 max-w-none overflow-hidden p-0' : `${width} mb-[env(safe-area-inset-bottom)] px-4 pt-4 md:mb-0 md:px-6 md:pb-12 ${chrome.backBar ? 'md:pt-5' : 'md:pt-8'} ${chrome.padBottom}`}`}
+        className={`mx-auto w-full flex-1 ${width} mb-[env(safe-area-inset-bottom)] px-4 pt-4 md:mb-0 md:px-6 md:pb-12 ${chrome.backBar ? 'md:pt-5' : 'md:pt-8'} ${chrome.padBottom}`}
       >
         <BackBarTitleContext.Provider value={setOverride}>
           {/* 화면 하나가 터져도 헤더·탭바는 살려 둔다. 그래야 다른 메뉴로 빠져나갈 수 있다. */}

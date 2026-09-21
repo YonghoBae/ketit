@@ -27,15 +27,59 @@ export function ListingCardSkeleton() {
   )
 }
 
-/** 목록 자리. `count`만큼 카드 뼈대를 둔다. */
-export function ListingListSkeleton({ count = 4, message = '매물을 불러오는 중이에요.' }: {
+/**
+ * 목록 자리. `count`만큼 카드 뼈대를 둔다.
+ *
+ * 기본값 `layout="grid"`는 `sm` 이상에서 2~4열로 펼치는 화면(`ApiSearchPage`·`PerformanceShelf`·
+ * `PopularShelfSection`)이 쓰는 모양이라 그대로 둔다. `layout="list"`는 모든 폭에서 세로
+ * 한 줄로 쌓는 화면(`RecentListingsSection`처럼 캐로셀·그리드가 아닌 목록)을 위한 것이다 —
+ * 실제 목록이 항상 `flex flex-col`인데 스켈레톤만 태블릿 이상에서 그리드로 펼치면, 데이터가
+ * 오는 순간 열이 줄어들며 레이아웃이 튄다.
+ */
+export function ListingListSkeleton({ count = 4, message = '매물을 불러오는 중이에요.', layout = 'grid' }: {
+  count?: number
+  message?: string
+  layout?: 'grid' | 'list'
+}) {
+  return (
+    <div className={layout === 'list' ? 'flex flex-col gap-6' : 'flex flex-col gap-6 sm:grid sm:grid-cols-2 lg:grid-cols-4'}>
+      <p role="status" className="sr-only">{message}</p>
+      {Array.from({ length: count }, (_, index) => <ListingCardSkeleton key={index} />)}
+    </div>
+  )
+}
+
+/** 공연 카드(세로형) 자리. `PerformanceCard`와 같은 비율·줄 수로 잡는다. */
+export function PerformanceCardSkeleton() {
+  return (
+    <div className="flex flex-col">
+      <Skeleton className="aspect-[3/4] w-full rounded-md" />
+      <Skeleton className="mt-2.5 h-3.5 w-4/5 rounded-sm" />
+      <Skeleton className="mt-1.5 h-3.5 w-3/5 rounded-sm" />
+      <Skeleton className="mt-2 h-5 w-1/2 rounded-sm" />
+      <Skeleton className="mt-1.5 h-3 w-2/5 rounded-sm" />
+    </div>
+  )
+}
+
+/**
+ * 가로 선반 자리. 포스터 카드가 옆으로 이어지는 구획(인기 순위·찜·최근 본)이 쓴다.
+ *
+ * `ListingListSkeleton`을 쓰면 안 된다 — 그쪽은 포스터가 왼쪽에 붙는 **가로형 매물 행**이라,
+ * 세로 포스터 카드가 나올 자리에 전혀 다른 모양이 떴다가 바뀐다.
+ */
+export function PerformanceShelfSkeleton({ count = 3, message = '공연을 불러오는 중이에요.' }: {
   count?: number
   message?: string
 }) {
   return (
-    <div className="flex flex-col gap-6 sm:grid sm:grid-cols-2 lg:grid-cols-4">
+    <div className="flex gap-3 overflow-hidden">
       <p role="status" className="sr-only">{message}</p>
-      {Array.from({ length: count }, (_, index) => <ListingCardSkeleton key={index} />)}
+      {Array.from({ length: count }, (_, index) => (
+        <div key={index} aria-hidden="true" className="w-[9.5rem] shrink-0 sm:w-[11rem]">
+          <PerformanceCardSkeleton />
+        </div>
+      ))}
     </div>
   )
 }

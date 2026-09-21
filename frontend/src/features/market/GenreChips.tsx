@@ -20,11 +20,18 @@ export default function GenreChips({
   selected,
   onToggle,
   label = '장르',
+  showCount = true,
 }: {
   options: GenreOption[]
   selected: string[]
   onToggle: (value: string) => void
   label?: string
+  /**
+   * 건수를 칩에 적을지. 기본은 켠다(검색 화면이 쓰는 값). `PopularShelfSection`은 끈다 —
+   * 거기 건수는 공연 수인데 선반은 조회수 상위 몇 장만 보여줘서, `뮤지컬 12`처럼 칩 숫자가
+   * 선반 카드 수와 맞지 않는다(S15P21B105-200 최종 리뷰 I3).
+   */
+  showCount?: boolean
 }) {
   if (options.length === 0) return null
 
@@ -54,7 +61,7 @@ export default function GenreChips({
             }`}
           >
             {genre.label}
-            <span className={`text-xs tabular-nums ${on ? 'text-brand-green' : 'text-ink-secondary'}`}>{genre.count}</span>
+            {showCount && <span className={`text-xs tabular-nums ${on ? 'text-brand-green' : 'text-ink-secondary'}`}>{genre.count}</span>}
           </button>
         )
       })}

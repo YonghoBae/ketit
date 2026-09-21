@@ -1,4 +1,4 @@
-import { apiRequest, toQuery, type Page } from './client'
+import { ApiError, apiRequest, toQuery, type Page } from './client'
 import type { ListingSummary, PerformanceDetail, PerformanceListItem, PerformanceSession } from './types'
 
 export type SearchFilters = {
@@ -14,13 +14,60 @@ export type PopularPerformances = {
     performanceId: number
     title: string
     genre: string | null
-    venueName: string
+    venueName: string | null
     posterUrl: string | null
+    startsOn: string
+    endsOn: string
     viewCount: number
     listingCount: number
+    dutchListingCount: number
+    /** NORMAL 매물이 없으면 null. 0이나 정가로 대체하지 않는다(PERF-BROWSE-001). 공연 카드가 쓰는 값 */
+    lowestNormalPrice: number | null
+    /** 더치의 조회 시점 계산값을 포함한 최저 유효단가. 공연 카드에 적지 않는다(SRCH-FLT-003) */
     lowestUnitPrice: number
   }[]
   windowHours: number
+}
+
+/**
+ * 장르를 화면에 적을 때의 이름. 값은 그대로 두고 라벨만 바꾼다.
+ *
+ * KOPIS에는 `콘서트` 장르가 없고 그 공연들이 `대중음악`에 들어 있다. 표를 구하러 온
+ * 사람이 찾는 말은 `콘서트`라, 화면에서만 그렇게 부른다. `대중음악`은 서버에 보내는
+ * 필터 값이므로 절대 바꾸지 않는다 — 여기서 바꾸면 검색이 0건이 된다.
+ *
+ * 장르 이름이 보이는 자리는 전부 이 함수를 거친다(홈 탭·순위 제목·검색 필터·공연 상세).
+ * 한 곳만 빼먹으면 같은 장르가 화면마다 다른 이름이 된다.
+ */
+export const genreLabel = (genre: string) => (genre === '대중음악' ? '콘서트' : genre)
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+const isInteger = (value: unknown): value is number => Number.isSafeInteger(value)
+const isNullableString = (value: unknown): value is string | null => value === null || typeof value === 'string'
+const isNullableInteger = (value: unknown): value is number | null => value === null || isInteger(value)
+const isDateTime = (value: unknown): value is string =>
+  typeof value === 'string' && Number.isFinite(Date.parse(value))
+
+function invalidPopularResponse(): never {
+  throw new ApiError(0, 'INVALID_RESPONSE', '인기 공연 응답 형식을 확인할 수 없습니다.')
+}
+
+function mapPopularItem(value: unknown): PopularPerformances['items'][number] {
+  if (
+    !isObject(value)
+    || !isInteger(value.performanceId) || typeof value.title !== 'string' || !isNullableString(value.genre)
+    || !isNullableString(value.venueName) || !isNullableString(value.posterUrl)
+    || !isDateTime(value.startsOn) || !isDateTime(value.endsOn)
+    || !isInteger(value.viewCount) || !isInteger(value.listingCount) || !isInteger(value.dutchListingCount)
+    || !isNullableInteger(value.lowestNormalPrice) || !isInteger(value.lowestUnitPrice)
+  ) invalidPopularResponse()
+  return value as PopularPerformances['items'][number]
+}
+
+function mapPopularPerformances(value: unknown): PopularPerformances {
+  if (!isObject(value) || !Array.isArray(value.items) || !isInteger(value.windowHours)) invalidPopularResponse()
+  return { items: value.items.map(mapPopularItem), windowHours: value.windowHours }
 }
 
 export type SearchChip = {
@@ -108,9 +155,9 @@ export const catalogApi = {
   performance: (id: number, signal?: AbortSignal) => apiRequest<PerformanceDetail>(`/api/performances/${id}`, { signal }),
   seatGrades: (id: number) => apiRequest<{ performanceId: number; seatGradeParsed: boolean; faceValueInputRequired: boolean; grades: { name: string; faceValue: number }[] }>(`/api/performances/${id}/seat-grades`),
   sessions: (id: number, cursor?: string) => apiRequest<Page<PerformanceSession>>(`/api/performances/${id}/sessions${toQuery({ upcomingOnly: true, limit: 100, cursor })}`),
-  /** 최근 24시간 조회가 많은 공연(`PERF-VIEW-002`). 공개 읽기다. */
-  popularPerformances: (limit = 5, signal?: AbortSignal) =>
-    apiRequest<PopularPerformances>(`/api/performances/popular${toQuery({ limit })}`, { signal }),
+  /** 최근 24시간 조회가 많은 공연(`PERF-VIEW-002`). 공개 읽기다. `genre`를 주면 그 장르로 좁힌다(`PERF-VIEW-005`). */
+  popularPerformances: async (params: { limit?: number; genre?: string } = {}, signal?: AbortSignal) =>
+    mapPopularPerformances(await apiRequest<unknown>(`/api/performances/popular${toQuery({ limit: 5, ...params })}`, { signal })),
   /** 공연 상세를 열었다는 기록(`PERF-VIEW-001`). 같은 회원·공연은 서버가 한 시간에 한 번만 센다. */
   recordPerformanceView: (token: string, id: number) =>
     apiRequest<void>(`/api/performances/${id}/views`, { method: 'POST', token }),

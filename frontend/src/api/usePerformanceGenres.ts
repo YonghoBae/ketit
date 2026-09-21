@@ -1,6 +1,22 @@
 import { useEffect, useState } from 'react'
-import { catalogApi } from './catalog'
+import { catalogApi, genreLabel } from './catalog'
 import type { GenreOption } from '../features/market/GenreChips'
+
+/**
+ * 화면에 세우는 장르 순서. 서버는 공연 수 내림차순으로 주는데, 그 순서대로 두면
+ * `서양음악(클래식)`이 늘 맨 앞에 선다 — 적재된 공연은 제일 많지만 이 서비스에서 표를
+ * 구하려는 사람이 가장 먼저 찾는 장르는 아니다. 사람들이 먼저 볼 것으로 보이는 순서로
+ * 앞자리를 고정하고, 목록에 없는 장르는 서버 순서 그대로 뒤에 붙인다.
+ */
+const PRIORITY = ['뮤지컬', '대중음악', '연극', '서양음악(클래식)', '한국음악(국악)', '서커스/마술', '무용(서양/한국무용)']
+
+function byPriority(a: GenreOption, b: GenreOption) {
+  const rank = (value: string) => {
+    const index = PRIORITY.indexOf(value)
+    return index === -1 ? PRIORITY.length : index
+  }
+  return rank(a.value) - rank(b.value)
+}
 
 /**
  * 마켓 홈의 장르 칩 목록(`PERF-BROWSE-003`).
@@ -20,9 +36,9 @@ export function usePerformanceGenres(enabled: boolean): GenreOption[] {
     catalogApi.performanceGenres(true, controller.signal)
       .then((res) => setOptions(res.items.map((item) => ({
         value: item.genre,
-        label: item.genre,
+        label: genreLabel(item.genre),
         count: item.performanceCount,
-      }))))
+      })).sort(byPriority)))
       .catch(() => {})
     return () => controller.abort()
   }, [enabled])

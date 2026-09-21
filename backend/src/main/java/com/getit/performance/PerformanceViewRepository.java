@@ -1,6 +1,7 @@
 package com.getit.performance;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -50,15 +51,28 @@ public class PerformanceViewRepository {
 
     /**
      * 최근 조회가 많은 공연. **거래 가능한 매물이 있는 공연만** 담는다(`PERF-VIEW-002`) —
-     * 조회가 많아도 살 수 없으면 목록이 쓸모없다.
+     * 조회가 많아도 살 수 없으면 목록이 쓸모없다. {@code genre}가 {@code null}이면 전체를
+     * 대상으로 한다(`PERF-VIEW-005`).
      *
      * <p>조회 집계와 매물 집계를 각각 묶은 뒤 조인한다. 한 쿼리에서 두 축을 같이 세면
      * 조회 수가 매물 수만큼 부풀려진다.
+     *
+     * <p>바깥 쿼리에는 원래 {@code WHERE}가 없다. {@code JdbcClient}는 명명 파라미터라
+     * 조건부 필터는 SQL 문자열 분기가 되고, 분기하지 않은 문자열에는 {@code genre}
+     * 파라미터를 바인딩하지 않는다.
+     *
+     * <p>{@code dutch_listing_count}·{@code lowest_normal_price} 식은
+     * {@code com.getit.search.SearchRepository#rollupByPerformance}와 같다 —
+     * {@code GET /api/performances}가 같은 이름으로 돌려주는 값과 어긋나면 화면마다 매물 수가
+     * 달라진다.
      */
-    List<PopularRow> popular(Instant since, Instant now, int limit) {
-        return jdbc.sql("""
+    List<PopularRow> popular(Instant since, Instant now, int limit, String genre) {
+        String genreFilter = genre == null ? "" : " WHERE p.genre = :genre";
+        var spec = jdbc.sql("""
                         SELECT p.id AS performance_id, p.title, p.genre, p.venue_name, p.poster_url,
-                               v.view_count, a.listing_count, a.lowest_unit_price
+                               p.starts_on, p.ends_on,
+                               v.view_count, a.listing_count, a.dutch_listing_count,
+                               a.lowest_normal_price, a.lowest_unit_price
                         FROM (SELECT performance_id, COUNT(*) AS view_count
                               FROM performance_view
                               WHERE viewed_at >= :since
@@ -66,21 +80,28 @@ public class PerformanceViewRepository {
                         JOIN performance p ON p.id = v.performance_id
                         JOIN (SELECT s.performance_id,
                                      COUNT(*) AS listing_count,
+                                     SUM(CASE WHEN l.type = 'DUTCH' THEN 1 ELSE 0 END) AS dutch_listing_count,
+                                     MIN(CASE WHEN l.type = 'NORMAL' THEN l.price END) AS lowest_normal_price,
                                      MIN(%s) AS lowest_unit_price
                               FROM listing l
                               JOIN performance_session s ON s.id = l.session_id
                               LEFT JOIN listing_dutch d ON d.listing_id = l.id
                               WHERE l.status = 'AVAILABLE' AND l.deleted_at IS NULL
-                              GROUP BY s.performance_id) a ON a.performance_id = p.id
+                              GROUP BY s.performance_id) a ON a.performance_id = p.id%s
                         ORDER BY v.view_count DESC, p.id ASC
                         LIMIT :limit
-                        """.formatted(UNIT_PRICE))
+                        """.formatted(UNIT_PRICE, genreFilter))
                 .param("since", since)
                 .param("now", now)
-                .param("limit", limit)
-                .query((rs, rowNum) -> new PopularRow(rs.getLong("performance_id"), rs.getString("title"),
+                .param("limit", limit);
+        if (genre != null) {
+            spec = spec.param("genre", genre);
+        }
+        return spec.query((rs, rowNum) -> new PopularRow(rs.getLong("performance_id"), rs.getString("title"),
                         rs.getString("genre"), rs.getString("venue_name"), rs.getString("poster_url"),
-                        rs.getLong("view_count"), rs.getLong("listing_count"), rs.getInt("lowest_unit_price")))
+                        rs.getObject("starts_on", LocalDate.class), rs.getObject("ends_on", LocalDate.class),
+                        rs.getLong("view_count"), rs.getLong("listing_count"), rs.getLong("dutch_listing_count"),
+                        rs.getObject("lowest_normal_price", Integer.class), rs.getInt("lowest_unit_price")))
                 .list();
     }
 
@@ -115,6 +136,7 @@ public class PerformanceViewRepository {
 
     /** 순위 한 줄. 화면이 쓰는 값만 담는다. */
     public record PopularRow(long performanceId, String title, String genre, String venueName, String posterUrl,
-            long viewCount, long listingCount, int lowestUnitPrice) {
+            LocalDate startsOn, LocalDate endsOn, long viewCount, long listingCount, long dutchListingCount,
+            Integer lowestNormalPrice, int lowestUnitPrice) {
     }
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { catalogApi, type SearchFilters } from './catalog'
+import { catalogApi, genreLabel, type SearchFilters } from './catalog'
 
 /** 한 값과 그 값을 골랐을 때의 건수. `GET /api/search/filter-options`의 항목 하나다. */
 export type FilterOption = { value: string | number; label: string; count: number }
@@ -37,6 +37,9 @@ function parse(raw: Record<string, unknown>): FilterOptionSet {
     set[axis] = values.filter((v): v is FilterOption =>
       typeof v === 'object' && v !== null && 'value' in v && 'label' in v && 'count' in v)
   })
+  // 장르만 서버 라벨을 그대로 쓰지 않는다. 홈 탭·순위·공연 상세가 `콘서트`라고 부르는 것을
+  // 검색 필터에서만 `대중음악`이라고 적으면 같은 장르가 화면마다 다른 이름이 된다.
+  set.genres = set.genres.map((option) => ({ ...option, label: genreLabel(option.label) }))
   return set
 }
 

@@ -14,7 +14,14 @@ import java.util.List;
  */
 public record PopularPerformanceResponse(List<Item> items, long windowHours) {
 
+    /**
+     * {@code lowestNormalPrice}는 NORMAL 매물의 최저 단가다. NORMAL 매물이 없으면 {@code null}이고
+     * 0이나 정가로 대체하지 않는다(`PERF-BROWSE-001`). {@code lowestUnitPrice}는 더치 매물의
+     * 조회 시점 계산값을 포함하므로 공연 카드에 적지 않는다(`SRCH-FLT-003`) — 새로고침마다 값이
+     * 바뀐다. 하위 호환을 위해 남겨 둔다.
+     */
     public record Item(long performanceId, String title, String genre, String venueName, String posterUrl,
-            long viewCount, long listingCount, int lowestUnitPrice) {
+            String startsOn, String endsOn, long viewCount, long listingCount, long dutchListingCount,
+            Integer lowestNormalPrice, int lowestUnitPrice) {
     }
 }

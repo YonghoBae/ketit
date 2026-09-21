@@ -44,3 +44,15 @@ it('로그인 상태면 그 자리에서 토글한다', async () => {
   expect(onToggle).toHaveBeenCalledWith(7)
   expect(screen.getByTestId('url')).toHaveTextContent('/')
 })
+
+it('포스터 위에서 읽히되 흰 동그라미를 깔지 않는다', () => {
+  const { container } = render(
+    <MemoryRouter><WishHeart performanceId={1} title="테스트 공연" signedIn wished={false} onToggle={() => {}} /></MemoryRouter>,
+  )
+  const wrapper = container.firstElementChild as HTMLElement
+  // 아이콘 자체에 흰 테두리와 그림자를 줘서 배경과 무관하게 윤곽이 선다.
+  expect(wrapper.className).toContain('stroke:white')
+  expect(wrapper.className).toContain('drop-shadow')
+  // 흰 원을 되살리면 포스터 위에 흰 덩어리가 생겨 순위 숫자와 눈을 다툰다.
+  expect(wrapper.className).not.toContain('bg-surface')
+})
