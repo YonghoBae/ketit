@@ -73,6 +73,25 @@ describe('LastcallPage API month navigation', () => {
     ])
   })
 
+  it('다시 들어오면 직전 결과를 먼저 그리고 뒤에서 다시 조회한다', async () => {
+    const january = listing(101, 201, '1월 공연', '2027-01-15T19:00:00+09:00')
+    const search = vi.spyOn(catalogApi, 'search').mockResolvedValue(page([january]))
+    vi.spyOn(catalogApi, 'performance').mockImplementation(async (id) => performance(id, '1월 공연'))
+
+    const first = renderPage()
+    expect(await screen.findByText('1월 공연')).toBeInTheDocument()
+    first.unmount()
+
+    // 티켓을 눌렀다 뒤로 온 상황이다. 예전에는 여기서 250ms 디바운스와 두 번의 조회를
+    // 기다리느라 화면이 0.5초쯤 비어 있었다 — 첫 프레임부터 직전 목록이 있어야 한다.
+    renderPage()
+    expect(screen.getByText('1월 공연')).toBeInTheDocument()
+    expect(screen.queryByText('임박 공연을 불러오는 중이에요.')).not.toBeInTheDocument()
+
+    // 그리는 것과 별개로 최신 값은 다시 받아 온다.
+    await waitFor(() => expect(search).toHaveBeenCalledTimes(2))
+  })
+
   it('keeps the selected month when switching calendar and list views', async () => {
     vi.spyOn(catalogApi, 'search').mockResolvedValue(page([]))
     const user = userEvent.setup()

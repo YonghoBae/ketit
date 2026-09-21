@@ -1,3 +1,5 @@
+import { beforeEach } from 'vitest'
+import { clearListingSearchCache } from '../api/useListingSearch'
 import '@testing-library/jest-dom/vitest'
 import { configure } from '@testing-library/react'
 
@@ -72,3 +74,8 @@ if (!globalThis.matchMedia) {
     }),
   })
 }
+
+
+// 조회 훅의 메모리 캐시는 모듈 수준이라 같은 파일의 테스트끼리 응답을 물려받는다.
+// 테스트마다 다른 목을 세우므로 매번 비운다.
+beforeEach(() => { clearListingSearchCache() })
