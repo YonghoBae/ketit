@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router'
+import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api'
 import App from '../App'
@@ -14,8 +14,9 @@ vi.mock('../features/sell/workspace', async () => {
   const { previewListingWorkspace: demo } = await import('../features/sell/previewListingWorkspace')
   return { listingWorkspace: { ...demo, create: vi.fn(), update: vi.fn(), eligibility: vi.fn(demo.eligibility), ocrAutofill: vi.fn(demo.ocrAutofill) } }
 })
-function renderSell(path = '/sell') {
-  return render(<AuthProvider><StoreProvider><MemoryRouter initialEntries={[path]}><App /></MemoryRouter></StoreProvider></AuthProvider>)
+function renderSell(path = '/sell', previous?: string) {
+  const router = createMemoryRouter([{ path: '*', element: <App /> }], { initialEntries: previous ? [previous, path] : [path] })
+  return { ...render(<AuthProvider><StoreProvider><RouterProvider router={router} /></StoreProvider></AuthProvider>), router }
 }
 const next = () => fireEvent.click(screen.getByRole('button', { name: '다음' }))
 const back = () => fireEvent.click(screen.getByRole('button', { name: '이전' }))
@@ -48,6 +49,48 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 describe('listing registration and editing', () => {
+  it('입력 후 링크 이동을 취소하면 내용을 유지하고 확인하면 이동한다', async () => {
+    const { router } = renderSell()
+    fireEvent.change(await screen.findByLabelText('공연 검색'), { target: { value: '작성 중' } })
+    fireEvent.click(screen.getAllByRole('link', { name: '판매 관리' }).at(-1)!)
+    expect(await screen.findByRole('dialog')).toHaveTextContent('저장하지 않은 내용')
+    fireEvent.click(screen.getByRole('button', { name: '계속 작성' }))
+    expect(screen.getByLabelText('공연 검색')).toHaveValue('작성 중')
+    expect(router.state.location.pathname).toBe('/sell')
+    fireEvent.click(screen.getAllByRole('link', { name: '판매 관리' }).at(-1)!)
+    fireEvent.click(await screen.findByRole('button', { name: '나가기' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/my/listings'))
+  })
+  it('수정 화면에서 뒤로 이동을 취소하고 입력을 원래대로 되돌리면 경고 없이 이동한다', async () => {
+    const { router } = renderSell('/sell/7101/edit', '/my/listings')
+    await screen.findByRole('radio', { name: /VIP/ })
+    next(); next()
+    const description = await screen.findByLabelText('설명 (선택)')
+    const initial = (description as HTMLTextAreaElement).value
+    fireEvent.change(description, { target: { value: '작성 중' } })
+    await act(async () => { await router.navigate(-1) })
+    fireEvent.click(await screen.findByRole('button', { name: '계속 작성' }))
+    expect(router.state.location.pathname).toBe('/sell/7101/edit')
+    fireEvent.change(screen.getByLabelText('설명 (선택)'), { target: { value: initial } })
+    await act(async () => { await router.navigate(-1) })
+    expect(router.state.location.pathname).toBe('/my/listings')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+  it('새로고침 경고는 미저장 입력이 있을 때만 활성화된다', async () => {
+    renderSell()
+    const search = await screen.findByLabelText('공연 검색')
+    const before = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(before)
+    expect(before.defaultPrevented).toBe(false)
+    fireEvent.change(search, { target: { value: '작성 중' } })
+    const dirty = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(dirty)
+    expect(dirty.defaultPrevented).toBe(true)
+    fireEvent.change(search, { target: { value: '' } })
+    const clean = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(clean)
+    expect(clean.defaultPrevented).toBe(false)
+  })
   it('정산 예정액이 입력에 따라 바뀌고 수수료 0원을 보여준다', async () => {
     renderSell()
     await fill()

@@ -6,6 +6,7 @@ import Button from '../common/Button'
 import { buttonClass } from '../common/buttonStyles'
 import TextField from '../common/TextField'
 import Modal from '../common/Modal'
+import UnsavedChangesGuard from '../common/UnsavedChangesGuard'
 import { ErrorState, FieldErrors, LoadingState } from '../common/AsyncState'
 import SearchField from '../market/SearchField'
 import { won } from '../../data/mockData'
@@ -54,11 +55,14 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
   const onlyDescription = !!original && original.status !== 'AVAILABLE'
   const [step, setStep] = useState(onlyDescription ? 3 : original ? 1 : 0)
   const [draft, setDraft] = useState<ListingDraft>(() => original ? draftFromListing(original) : { ...newListingDraft, delivery: ['PIN'] })
+  const initialDraft = useRef(JSON.stringify(draft))
+  const saved = useRef(false)
   const [negotiable, setNegotiable] = useState(original?.negotiable ?? false)
   const [performance, setPerformance] = useState<PerformanceSummary | null>(null)
   const [performanceId, setPerformanceId] = useState(original?.performanceId ?? 0)
   const [performances, setPerformances] = useState<PerformanceSummary[]>([])
   const [query, setQuery] = useState('')
+  const [searchInput, setSearchInput] = useState('')
   const [searchedQuery, setSearchedQuery] = useState('')
   const [cursor, setCursor] = useState<string | null>(null)
   const [searching, setSearching] = useState(false)
@@ -176,6 +180,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
     submitting.current = true; setBusy(true)
     try {
       const result = original ? await api.update(token, original.listingId, payload) : await api.create(token, payload)
+      saved.current = true
       onSaved(result.listingId)
     } catch (error) { setSubmitError(error) }
     finally { submitting.current = false; setBusy(false) }
@@ -196,6 +201,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
   if (sellerBlocked) return <SellPrerequisites eligibility={eligibility} onReload={onReload} />
 
   return <form ref={formRef} onSubmit={submit} noValidate className="grid gap-5">
+    {(JSON.stringify(draft) !== initialDraft.current || performanceId !== (original?.performanceId ?? 0) || negotiable !== (original?.negotiable ?? false) || searchInput.trim() !== '') && <UnsavedChangesGuard saved={saved} />}
     {!onlyDescription && <StepBar steps={[...STEPS]} current={step} />}
 
     <fieldset disabled={busy} className="grid min-w-0 gap-5">
@@ -206,7 +212,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
           performance ? <ShowCard show={performance} selected action={<button type="button" className="text-sm font-bold text-brand-green" onClick={() => pickPerformance(0)}>변경</button>} />
             : metadataLoading ? <LoadingState message="공연 정보를 불러오는 중이에요." /> : null
         ) : <>
-          <SearchField value={query} onChange={setQuery} placeholder="공연명, 아티스트" label="공연 검색" />
+          <SearchField value={query} onChange={setQuery} onDraftChange={setSearchInput} placeholder="공연명, 아티스트" label="공연 검색" />
           {!query.trim() && !performances.length && <p className="text-sm text-ink-secondary">티켓에 적힌 공연명 그대로 찾아보세요.</p>}
           {!!searchError && <ErrorState error={searchError} action={<Button onClick={() => void search(false, query.trim())}>다시 검색</Button>} />}
           {searching && !performances.length && <LoadingState message="공연을 찾고 있어요." />}
