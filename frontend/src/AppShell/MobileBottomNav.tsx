@@ -34,7 +34,7 @@ export default function MobileBottomNav() {
   const { pathname } = useLocation()
 
   return (
-    <nav aria-label="주요 화면" className="dock border-t border-line bg-surface/95 backdrop-blur-lg md:hidden">
+    <nav aria-label="주요 화면" className="dock z-40 border-t border-line bg-surface/95 backdrop-blur-lg md:hidden">
       {tabs.map((tab) => {
         // 모바일에는 별도 라스트콜 탭이 없으므로 라스트콜 화면도 홈 묶음으로 표시한다.
         const active = isNavActive(tab.to, pathname) || (tab.to === '/' && pathname === '/lastcall')
