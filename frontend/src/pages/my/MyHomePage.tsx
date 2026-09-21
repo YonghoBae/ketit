@@ -8,6 +8,7 @@ import { cardClass, MenuGroup, MenuItem } from '../../features/my/ui'
 import { useMyProfile } from '../../features/profile/useProfileResource'
 import { ProfileError } from '../../features/profile/ProfileFeedback'
 import Avatar from '../../features/profile/Avatar'
+import { recordAt } from '../../features/common/datetime'
 
 const quickLinks = [
   ['구매 내역', '/my/purchases', 'purchase'],
@@ -104,7 +105,7 @@ export default function MyHomePage() {
       <MyProfileOverview nickname={profile.nickname} pointBalance={profile.pointBalance} profileImageUrl={profile.profileImageUrl} />
       {(profile.sellSuspendedUntil || profile.reactivationPendingListingCount > 0) && (
         <section className={`${cardClass} grid gap-2 text-sm`} aria-label="판매 계정 상태">
-          {profile.sellSuspendedUntil && <p><strong>일시 판매 정지</strong> · 종료 예정 {new Date(profile.sellSuspendedUntil).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })}</p>}
+          {profile.sellSuspendedUntil && <p><strong>일시 판매 정지</strong> · 종료 예정 {recordAt(profile.sellSuspendedUntil)}</p>}
           {profile.reactivationPendingListingCount > 0 && <p>다시 활성화할 매물이 {profile.reactivationPendingListingCount}개 있습니다. <Link className="font-bold text-brand-green underline" to="/my/listings">내 매물 관리</Link>에서 확인해주세요.</p>}
         </section>
       )}

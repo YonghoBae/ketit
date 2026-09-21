@@ -8,6 +8,7 @@ import { ErrorState, LoadingState } from '../../features/common/AsyncState'
 import { DealCard, EmptyNote, TabBar } from '../../features/my/ui'
 import { agentStatusLabel, orderStatusLabel } from '../../data/mockData'
 import { useStore } from '../../data/store'
+import { sessionAt } from '../../features/common/datetime'
 
 /**
  * 원본 `purchase-history` 5691. 두 번째 줄(`자동구매 감시 중`)은 주문이 아니라
@@ -95,7 +96,7 @@ const orderStatusText: Record<BuyerOrderItem['status'], string> = {
 }
 
 function ApiOrderCard({ order }: { order: BuyerOrderItem }) {
-  const startsAt = new Date(order.listing.sessionStartsAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+  const startsAt = sessionAt(order.listing.sessionStartsAt)
   return <article className="grid gap-2 rounded-md bg-surface p-4 shadow-sm">
     <div className="flex items-start justify-between gap-3">
       <div className="min-w-0"><h2 className="truncate font-bold">{order.listing.performanceTitle}</h2><p className="mt-1 text-xs text-ink-secondary">{startsAt}{order.listing.venueName ? ` · ${order.listing.venueName}` : ''}</p></div>
