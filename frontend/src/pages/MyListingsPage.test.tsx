@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, type OwnedListing, type OwnedListingPage, type SellerOrderItem } from '../api'
 import MyListingsPage from './MyListingsPage'
 import { listingWorkspace } from '../features/sell/workspace'
-vi.mock('../features/sell/workspace', () => ({ listingWorkspace: { mine: vi.fn(), hide: vi.fn(), remove: vi.fn(), reactivate: vi.fn(), soldOrders: vi.fn() } }))
+vi.mock('../features/sell/workspace', () => ({ listingWorkspace: { mine: vi.fn(), hide: vi.fn(), remove: vi.fn(), reactivate: vi.fn(), soldOrders: vi.fn(), pendingOfferCounts: vi.fn() } }))
 const row: OwnedListing = { listingId: 71, performanceId: 101, performanceTitle: '테스트 공연', sessionStartsAt: '2099-09-20T19:00:00+09:00', type: 'NORMAL', quantity: 2, seatType: 'RESERVED', seatGrade: 'VIP', faceValue: 132000, currentUnitPrice: 100000, delivery: ['PIN'], status: 'AVAILABLE', deletedAt: null, reservedBuyerId: null, reservedUntil: null, version: 9, createdAt: '2026-09-02T12:00:00+09:00' }
 const page = (items = [row], nextCursor: string | null = null): OwnedListingPage => ({ items, nextCursor, pricedAt: '2026-09-02T12:00:00+09:00' })
 const sold: SellerOrderItem = { id: 9107, status: 'CONFIRMED', version: 0, buyerId: 5000, unitPrice: 100000, quantity: 2, shippingFee: 0, totalAmount: 200000, deliveryMethod: 'PIN', settlementState: 'REQUESTED', disputeStatus: null, autoConfirmAt: '2099-09-21T19:00:00+09:00', allowedActions: [], createdAt: '2026-09-02T12:00:00+09:00', listing: { id: 71, performanceId: 101, performanceTitle: '팔린 공연', posterUrl: null, venueName: '테스트홀', sessionId: 4410, sessionStartsAt: '2099-09-20T19:00:00+09:00', seatType: 'RESERVED', seatGrade: 'VIP' } }
@@ -13,6 +13,8 @@ beforeEach(() => {
   vi.resetAllMocks()
   vi.mocked(listingWorkspace.mine).mockResolvedValue(page())
   vi.mocked(listingWorkspace.soldOrders).mockResolvedValue({ items: [], nextCursor: null, hasNext: false })
+  // 받은 제안 건수. 매물마다 `받은 가격제안 N건` 줄을 띄울지 정한다.
+  vi.mocked(listingWorkspace.pendingOfferCounts).mockResolvedValue({})
   for (const method of ['showModal', 'close']) Object.defineProperty(HTMLDialogElement.prototype, method, { configurable: true, value: function(this: HTMLDialogElement) { if (method === 'showModal') this.setAttribute('open', ''); else this.removeAttribute('open') } })
 })
 describe('my listing management', () => {
@@ -46,7 +48,7 @@ describe('my listing management', () => {
     fireEvent.click(screen.getByRole('button', { name: '숨기기' }))
     expect(listingWorkspace.hide).not.toHaveBeenCalled()
     vi.mocked(listingWorkspace.mine).mockResolvedValue(page([{ ...row, deletedAt: '2026-09-02T12:00:00+09:00', version: 10 }]))
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '확인' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '숨기기' }))
     await waitFor(() => expect(listingWorkspace.hide).toHaveBeenCalledWith('mock-token', 71, 9))
     await screen.findByText('숨김')
     expect(screen.queryByRole('link', { name: '수정' })).not.toBeInTheDocument()
@@ -54,13 +56,13 @@ describe('my listing management', () => {
   })
   it('removes only after explicit permanent delete confirmation', async () => {
     open(); await screen.findByText('테스트 공연')
-    fireEvent.click(screen.getByRole('button', { name: '영구 삭제' }))
+    fireEvent.click(screen.getByRole('button', { name: '삭제' }))
     expect(screen.getByRole('dialog')).toHaveTextContent('복구할 수 없으며')
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '취소' }))
     expect(listingWorkspace.remove).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: '영구 삭제' }))
+    fireEvent.click(screen.getByRole('button', { name: '삭제' }))
     vi.mocked(listingWorkspace.mine).mockResolvedValue(page([]))
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '확인' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '삭제' }))
     await waitFor(() => expect(listingWorkspace.remove).toHaveBeenCalledWith('mock-token', 71, 9))
     await screen.findByText('이 조건에 맞는 매물이 없습니다.')
   })
@@ -68,9 +70,9 @@ describe('my listing management', () => {
     vi.mocked(listingWorkspace.hide).mockRejectedValue(new ApiError(409, 'VERSION_CONFLICT', '충돌'))
     open(); await screen.findByText('테스트 공연')
     fireEvent.click(screen.getByRole('button', { name: '숨기기' }))
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '확인' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '숨기기' }))
     await screen.findByRole('alert')
-    expect(within(screen.getByRole('dialog')).getByRole('button', { name: '확인' })).toBeDisabled()
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: '숨기기' })).toBeDisabled()
     expect(listingWorkspace.hide).toHaveBeenCalledTimes(1)
     fireEvent.click(screen.getByRole('button', { name: '최신 목록 다시 불러오기' }))
     await waitFor(() => expect(listingWorkspace.mine).toHaveBeenCalledTimes(2))
@@ -90,7 +92,7 @@ describe('my listing management', () => {
     expect(screen.queryByRole('button', { name: '영구 삭제' })).not.toBeInTheDocument()
     expect(screen.getAllByRole('link', { name: '설명 수정' })).toHaveLength(2)
     fireEvent.click(screen.getByRole('button', { name: '다시 판매하기' }))
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '확인' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '다시 판매하기' }))
     await waitFor(() => expect(listingWorkspace.reactivate).toHaveBeenCalledWith('mock-token', 72, 9))
   })
 })

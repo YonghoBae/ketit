@@ -8,12 +8,13 @@ import Modal from '../features/common/Modal'
 import { buttonClass } from '../features/common/buttonStyles'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
 import { EmptyNote, TabBar } from '../features/my/ui'
+import { sessionAt } from '../features/common/datetime'
 import { seoulInput } from '../features/sell/listingForm'
 import { listingWorkspace } from '../features/sell/workspace'
 
 const states: Record<ListingStatus, string> = { AVAILABLE: '판매 가능', RESERVED: '예약 중', PAYMENT_PENDING: '결제 중', SOLD: '판매 완료', SUSPENDED_BY_POLICY: '판매 정지' }
 type Action = 'hide' | 'remove' | 'reactivate'
-const actionLabels = { hide: '숨기기', remove: '영구 삭제', reactivate: '다시 판매하기' }
+const actionLabels = { hide: '숨기기', remove: '삭제', reactivate: '다시 판매하기' }
 
 /**
  * 판매자가 보는 화면은 이 하나다. 예전에는 `/my/sales`(탭으로 거르는 목록)와
@@ -36,6 +37,8 @@ export default function MyListingsPage() {
   const view: View = views.includes(requestedView as View) ? requestedView as View : 'selling'
   const deleted = view === 'hidden'
   const [sold, setSold] = useState<SellerOrderItem[] | null>(null)
+  // 매물별 받은 제안 건수. 실패해도 목록은 그대로 그린다 — 건수는 부가 정보다.
+  const [offerCounts, setOfferCounts] = useState<Record<number, number>>({})
   const [page, setPage] = useState<OwnedListingPage | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [loading, setLoading] = useState(true)
@@ -58,6 +61,16 @@ export default function MyListingsPage() {
     }).catch((cause) => { if (generation === request.current) setError(cause) }).finally(() => { if (generation === request.current) setLoading(false) })
     const invalidate = () => { request.current++ }; return invalidate
   }, [token, status, deleted, retry])
+
+  // 매물 목록과 따로 읽는다. 이쪽이 실패해도 매물이 안 보이면 안 되고, 반대도 마찬가지다.
+  useEffect(() => {
+    if (!token) return
+    let active = true
+    listingWorkspace.pendingOfferCounts(token)
+      .then((counts) => { if (active) setOfferCounts(counts) })
+      .catch(() => { if (active) setOfferCounts({}) })
+    return () => { active = false }
+  }, [token, retry])
   useEffect(() => {
     if (view !== 'sold' || !token) return
     let active = true
@@ -107,7 +120,7 @@ export default function MyListingsPage() {
       {sold?.length === 0 && <EmptyNote action={{ label: '판매 등록하기', to: '/sell' }}>아직 판매된 매물이 없습니다.</EmptyNote>}
       {!!sold?.length && <ul className="grid gap-4">{sold.map((order) => <li key={order.id} className="grid gap-2 rounded-lg border border-line bg-surface p-4 sm:p-6">
         <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0"><h2 className="truncate text-base font-bold">{order.listing.performanceTitle}</h2><p className="mt-1 text-xs text-ink-secondary">{seoulInput(order.listing.sessionStartsAt).replace('T', ' ')} · {order.listing.seatGrade} · {order.quantity}매</p></div>
+          <div className="min-w-0"><h2 className="truncate text-base font-bold">{order.listing.performanceTitle}</h2><p className="mt-1 text-xs text-ink-secondary">{sessionAt(order.listing.sessionStartsAt)} · {order.listing.seatGrade} · {order.quantity}매</p></div>
           <span className="shrink-0 rounded-pill bg-green-soft px-2 py-1 text-xs font-bold text-brand-green">{order.status === 'CONFIRMED' ? '거래 완료' : '판매 완료'}</span>
         </div>
         <div className="flex items-end justify-between"><span className="text-xs text-ink-secondary">정산 {order.settlementState ?? '대기'}</span><strong className="text-lg font-bold">{won(order.totalAmount)}</strong></div>
@@ -119,12 +132,18 @@ export default function MyListingsPage() {
     {view !== 'sold' && !loading && page?.items.length === 0 && <EmptyNote action={{ label: '판매 등록하기', to: '/sell' }}>{view === 'hidden' ? '숨긴 매물이 없습니다.' : '이 조건에 맞는 매물이 없습니다.'}</EmptyNote>}
     {view !== 'sold' && page && <ul className="grid gap-4">{page.items.map((item) => <li key={item.listingId} className="grid gap-4 rounded-lg border border-line bg-surface p-4 sm:p-6">
       <div className="flex flex-wrap gap-2 text-xs font-bold"><span className="rounded-sm bg-soft px-2 py-1">{item.type === 'DUTCH' ? '자동인하' : '일반 판매'}</span><span className="rounded-sm bg-green-soft px-2 py-1">{states[item.status]}</span>{item.deletedAt && <span className="rounded-sm bg-orange-soft px-2 py-1">숨김</span>}</div>
-      <div><h2 className="text-base font-bold">{item.performanceTitle}</h2><p className="mt-1 text-sm text-ink-secondary">{seoulInput(item.sessionStartsAt).replace('T', ' ')} · {item.seatGrade} · {item.quantity}매</p><p className="mt-2 text-lg font-bold">{won(item.currentUnitPrice)} <span className="text-xs font-normal text-ink-secondary">/ 1매</span></p></div>
+      <div><h2 className="text-base font-bold">{item.performanceTitle}</h2><p className="mt-1 text-sm text-ink-secondary">{sessionAt(item.sessionStartsAt)} · {item.seatGrade} · {item.quantity}매</p><p className="mt-2 text-lg font-bold">{won(item.currentUnitPrice)} <span className="text-xs font-normal text-ink-secondary">/ 1매</span></p></div>
+      {/* 받은 제안은 수정·숨기기·삭제와 나란히 둘 수 없다. 그건 이 매물에 무슨 일이
+          일어났다는 <b>알림</b>이지 매물을 손보는 동작이 아니고, 무엇보다 있을 때만 생기는
+          버튼을 같은 줄에 끼우면 그 줄이 네 칸이 되면서 삭제가 다음 줄로 밀린다 —
+          제안이 온 매물만 삭제 위치가 달라진다. 한 줄 위로 올려 자리를 고정한다. */}
+      {!item.deletedAt && !!offerCounts[item.listingId] && <Link className="flex min-h-11 items-center justify-between gap-2 rounded-md border border-green-line bg-green-soft px-4 text-sm font-bold text-brand-green" to={`/tickets/${item.listingId}/offers?role=SELLER`}>
+        <span>받은 가격제안 {offerCounts[item.listingId]}건</span><span aria-hidden="true">›</span>
+      </Link>}
       <div className="flex flex-wrap gap-2">
-        {!item.deletedAt && <Link className={buttonClass('secondary')} to={`/tickets/${item.listingId}/offers?role=SELLER`}>받은 가격제안</Link>}
         {!item.deletedAt && <Link className={buttonClass('secondary')} to={`/sell/${item.listingId}/edit`}>{item.status === 'AVAILABLE' ? '수정' : '설명 수정'}</Link>}
         {!item.deletedAt && item.status === 'AVAILABLE' && <Button variant="secondary" onClick={() => { setActionError(null); setConfirmation({ item, action: 'hide' }) }}>숨기기</Button>}
-        {item.status === 'AVAILABLE' && <Button variant="secondary" onClick={() => { setActionError(null); setConfirmation({ item, action: 'remove' }) }}>영구 삭제</Button>}
+        {item.status === 'AVAILABLE' && <Button variant="danger" onClick={() => { setActionError(null); setConfirmation({ item, action: 'remove' }) }}>삭제</Button>}
         {(item.deletedAt || item.status === 'SUSPENDED_BY_POLICY') && <Button variant="accent" disabled={Date.parse(item.sessionStartsAt) <= Date.parse(page.pricedAt)} onClick={() => { setActionError(null); setConfirmation({ item, action: 'reactivate' }) }}>다시 판매하기</Button>}
       </div>
       {(item.deletedAt || item.status === 'SUSPENDED_BY_POLICY') && Date.parse(item.sessionStartsAt) <= Date.parse(page.pricedAt) && <p className="text-xs text-ink-secondary">공연이 시작되어 다시 판매할 수 없습니다.</p>}
@@ -133,9 +152,9 @@ export default function MyListingsPage() {
     {view !== 'sold' && page && <p className="text-xs text-ink-secondary">마지막 페이지 가격 조회 시각: {seoulInput(page.pricedAt).replace('T', ' ')} (한국 시간)</p>}
     <Modal open={!!confirmation} onClose={() => { if (!busy) setConfirmation(null) }} title={confirmation ? actionLabels[confirmation.action] : '매물 관리'}>
       <p className="mb-3 font-bold">{confirmation?.item.performanceTitle}</p>
-      <p className="mb-4 text-sm">{confirmation?.action === 'remove' ? '영구 삭제한 매물은 복구할 수 없으며 내 매물 목록에서도 사라집니다.' : confirmation?.action === 'hide' ? '공개 목록에서 숨깁니다. 공연 시작 전에는 다시 판매할 수 있습니다.' : '다시 공개하면 자동구매 조건과 매칭되어 바로 거래될 수 있습니다.'}</p>
+      <p className="mb-4 text-sm">{confirmation?.action === 'remove' ? '삭제한 매물은 복구할 수 없으며 내 매물 목록에서도 사라집니다. 잠시 내리는 것이라면 숨기기를 쓰세요.' : confirmation?.action === 'hide' ? '공개 목록에서 숨깁니다. 공연 시작 전에는 다시 판매할 수 있습니다.' : '다시 공개하면 자동구매 조건과 매칭되어 바로 거래될 수 있습니다.'}</p>
       {!!actionError && <ErrorState error={actionError} action={actionError instanceof ApiError && actionError.status === 409 ? <Button onClick={() => { setConfirmation(null); setRetry((value) => value + 1) }}>최신 목록 다시 불러오기</Button> : undefined} />}
-      <div className="mt-4 flex gap-2"><Button variant="secondary" disabled={busy} onClick={() => setConfirmation(null)}>취소</Button><Button busy={busy} disabled={actionError instanceof ApiError && actionError.status === 409} onClick={() => void act()}>확인</Button></div>
+      <div className="mt-4 flex gap-2"><Button variant="secondary" disabled={busy} onClick={() => setConfirmation(null)}>취소</Button><Button variant={confirmation?.action === 'remove' ? 'danger' : 'primary'} busy={busy} disabled={actionError instanceof ApiError && actionError.status === 409} onClick={() => void act()}>{confirmation ? actionLabels[confirmation.action] : '확인'}</Button></div>
     </Modal>
   </div>
 }

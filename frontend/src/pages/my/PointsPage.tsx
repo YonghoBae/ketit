@@ -7,6 +7,7 @@ import { useProfileResource } from '../../features/profile/useProfileResource'
 import { LoadingState, ErrorState } from '../../features/common/AsyncState'
 import Button from '../../features/common/Button'
 import { cardClass, EmptyNote } from '../../features/my/ui'
+import { recordAt } from '../../features/common/datetime'
 
 const reasons = { PENALTY_COMPENSATION: '판매 취소 보상 적립', PURCHASE_REDEMPTION: '구매 사용', REDEMPTION_REVERSED: '환불 사용분 복원' }
 export default function PointsPage() {
@@ -42,7 +43,7 @@ function PointHistory({ token }: { token: string | null }) {
       <section aria-label="포인트 거래 내역" className="grid gap-3"><h2 className="text-base font-extrabold">최근 내역</h2>
         {!data.page.items.length && <EmptyNote>포인트 내역이 없습니다.</EmptyNote>}
         <ol className="grid gap-3">{data.page.items.map(item => <li key={item.id} className={`${cardClass} flex flex-wrap items-center justify-between gap-3`}>
-          <div className="min-w-0"><h3 className="text-sm font-bold">{reasons[item.reason] ?? '포인트 변동'}</h3><time className="text-xs text-ink-secondary" dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })}</time></div>
+          <div className="min-w-0"><h3 className="text-sm font-bold">{reasons[item.reason] ?? '포인트 변동'}</h3><time className="text-xs text-ink-secondary" dateTime={item.createdAt}>{recordAt(item.createdAt)}</time></div>
           <p className={`whitespace-nowrap text-lg font-bold tabular-nums ${item.amount > 0 ? 'text-brand-green' : 'text-ink'}`}>{item.amount > 0 ? '+' : ''}{item.amount.toLocaleString('ko-KR')} P</p>
         </li>)}</ol>
       </section>
