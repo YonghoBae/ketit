@@ -191,12 +191,6 @@ export default function PhoneVerificationPanel({
         </p>
       </div>
 
-      {USE_MOCK_API && (
-        <p className="rounded-md border border-green-line bg-green-soft px-3 py-2.5 text-xs leading-5 text-brand-green">
-          현재 화면은 API 연동 미리보기입니다. 실제 문자 발신과 인증 확인에는 인증 서버 연결이 필요합니다.
-        </p>
-      )}
-
       <form className="grid gap-3" onSubmit={requestCode} noValidate>
         <TextField
           label={currentVerifiedNumber ? '새 휴대전화번호' : '휴대전화번호'}

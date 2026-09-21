@@ -4,7 +4,6 @@ import BackButton from '../AppShell/BackButton'
 import Brand from '../AppShell/Brand'
 import { ApiError, accountApi } from '../api'
 import { useAuth } from '../auth/AuthProvider'
-import { USE_MOCK_API } from '../config/runtime'
 import PhoneVerificationPanel from '../features/account/PhoneVerificationPanel'
 import Button from '../features/common/Button'
 import { buttonClass } from '../features/common/buttonStyles'
@@ -96,11 +95,6 @@ export default function PasswordResetPage() {
             ? '가입할 때 인증한 휴대전화번호로 본인을 확인한 뒤 비밀번호를 변경합니다.'
             : '가입할 때 인증한 휴대전화번호로 본인을 확인한 뒤 새 비밀번호를 정합니다. 이메일은 묻지 않습니다.'}
         </p>
-        {USE_MOCK_API && (
-          <p className="mt-5 rounded-md border border-green-line bg-green-soft px-4 py-3 text-xs leading-5 text-brand-green">
-            현재 화면은 API 연동 미리보기입니다. 실제 비밀번호 변경에는 인증 서버 연결이 필요합니다.
-          </p>
-        )}
         <div className="mt-7 border-t border-line pt-5">
           <PhoneVerificationPanel key={panelKey} purpose="PASSWORD_RESET" onVerified={(verificationId, code) => { clearError(); setTicket({ id: verificationId, code }) }} onInvalidated={() => { clearError(); setTicket(null) }} />
         </div>
