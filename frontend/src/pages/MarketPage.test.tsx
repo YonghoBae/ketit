@@ -15,12 +15,12 @@ vi.mock('../config/runtime', () => ({
   get USE_MOCK_API() { return !realApi.value },
 }))
 
-// 마감 임박 배너는 이 작업의 대상이 아니다(과제 지침: "PopularHero / ApiLastcallHero /
+// 임박 공연 배너는 이 작업의 대상이 아니다(과제 지침: "PopularHero / ApiLastcallHero /
 // LastcallHero — 배너는 그대로 둔다"). 실제 API 모드 조립 테스트에서는 구획 자리만 확인하면
 // 되므로 무거운 검색 로직(`useListingSearch`)을 다시 끌어오지 않고 표지만 세운다 — 그 로직은
 // `PopularHero.test.tsx`가 이미 덮는다.
 vi.mock('../features/market/ApiLastcallHero', () => ({
-  default: () => <section aria-labelledby="hero-h"><h2 id="hero-h">마감 임박</h2></section>,
+  default: () => <section aria-labelledby="hero-h"><h2 id="hero-h">임박 공연</h2></section>,
 }))
 
 function renderHome() {
@@ -48,7 +48,7 @@ describe('MarketPage — 목업 모드(테스트 기본값)', () => {
 
     renderHome()
     // LastcallHero(목업)는 store 데이터로 동기 렌더된다 — 렌더 즉시 확인 가능.
-    expect(screen.getByRole('heading', { name: '마감 임박' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '임박 공연' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '가격이 내려가는 티켓' })).toBeInTheDocument()
 
     expect(screen.queryByRole('heading', { name: '인기 순위' })).not.toBeInTheDocument()
@@ -56,9 +56,9 @@ describe('MarketPage — 목업 모드(테스트 기본값)', () => {
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 
-  it('마감 임박 배너는 store의 실제 티켓 데이터를 받는다', () => {
+  it('임박 공연 배너는 store의 실제 티켓 데이터를 받는다', () => {
     renderHome()
-    const hero = screen.getByRole('region', { name: '마감 임박' })
+    const hero = screen.getByRole('region', { name: '임박 공연' })
     expect(hero).toHaveTextContent('뮤지컬 지킬앤하이드')
   })
 
@@ -124,7 +124,7 @@ describe('MarketPage — 실제 API 모드', () => {
 
     renderHome()
 
-    expect(screen.getByRole('heading', { name: '마감 임박' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '임박 공연' })).toBeInTheDocument()
     expect(await screen.findByRole('heading', { name: '인기 순위' })).toBeInTheDocument()
     // dutch·recent-listings는 이 스텁에서 둘 다 빈 목록을 주므로("빈 구획은 숨긴다" 규칙)
     // 구획 자체가 그려지지 않는다 — "게이트가 열려 있다"는 아래 테스트들이 항목 있는
@@ -181,7 +181,7 @@ describe('MarketPage — 실제 API 모드', () => {
     renderHome()
 
     expect(await screen.findByText('인기 순위를 불러오지 못했어요.')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '마감 임박' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '임박 공연' })).toBeInTheDocument()
     // 헤딩이 있다는 것만으로는 그 구획이 정상인지 알 수 없다 — 이제 HomeDutchSection도 빈
     // 목록이면 구획째 숨으므로, 실제 항목이 있는 응답을 주고 그 항목이 그려졌는지와 오류
     // 화면에 빠지지 않았는지를 같이 확인해야 "다른 구획은 그대로 보인다"는 말이 성립한다.

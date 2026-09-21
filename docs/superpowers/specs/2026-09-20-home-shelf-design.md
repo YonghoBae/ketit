@@ -44,7 +44,7 @@
   `performanceTitle()`은 시설명과 홀 이름이 **완전히 같을 때만** 접는다. 규칙을 넓히면 멀쩡한
   시설명까지 잘린다. 별도 티켓.
 - 앱 전체의 `라스트콜` 명칭 통일. 이미 S15P21B105-162·167이 열려 있다. 이 설계는 홈 배너
-  제목만 `마감 임박`으로 둔다.
+  제목만 `임박 공연`으로 둔다 — `/lastcall` 화면 이름과 같은 말을 쓴다(S15P21B105-197).
 
 ## 3. 화면 구성
 
@@ -52,7 +52,7 @@
 
 | 구획 | 데이터 | 카드 |
 |---|---|---|
-| 마감 임박 | `GET /api/search/listings` (기존 `ApiLastcallHero`) | 기존 `PopularHero` 카드. 유지 |
+| 임박 공연 | `GET /api/search/listings` (기존 `ApiLastcallHero`) | 기존 `PopularHero` 카드. 유지 |
 | 많이 본 공연 | `GET /api/performances/popular` + 장르 탭 | 공연 카드 + 순위 번호 |
 | 가격이 내려가는 티켓 | `GET /api/home/dutch-listings` (기존) | 큰 카드 1 + 작은 카드 N |
 | 방금 올라온 매물 | `GET /api/home/recent-listings` (신설) | 세로 리스트 5행 + 더보기 |
