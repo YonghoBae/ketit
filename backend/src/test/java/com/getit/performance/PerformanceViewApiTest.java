@@ -33,6 +33,10 @@ class PerformanceViewApiTest {
     private static final long OTHER_USER = 58002L;
     private static final long WITH_LISTING = 58101L;
     private static final long SOLD_OUT = 58102L;
+    private static final long MUSICAL = 58103L;
+    private static final long PLAY = 58104L;
+    private static final long CARD_NORMAL = 58105L;
+    private static final long CARD_DUTCH_ONLY = 58106L;
 
     @Autowired MockMvc mvc;
     @Autowired JdbcClient jdbc;
@@ -46,11 +50,15 @@ class PerformanceViewApiTest {
         // 다시 쓴다 — 통째로 비우면 같은 컨테이너를 쓰는 다른 클래스의 픽스처를 깬다.
         jdbc.sql("DELETE FROM performance_view WHERE user_id IN (:a, :b)")
                 .param("a", USER).param("b", OTHER_USER).update();
+        jdbc.sql("DELETE FROM listing_dutch WHERE listing_id IN (SELECT id FROM listing WHERE seller_id = :seller)")
+                .param("seller", USER).update();
         jdbc.sql("DELETE FROM listing WHERE seller_id = :seller").param("seller", USER).update();
-        jdbc.sql("DELETE FROM performance_session WHERE performance_id IN (:a, :b)")
-                .param("a", WITH_LISTING).param("b", SOLD_OUT).update();
-        jdbc.sql("DELETE FROM performance WHERE id IN (:a, :b)")
-                .param("a", WITH_LISTING).param("b", SOLD_OUT).update();
+        jdbc.sql("DELETE FROM performance_session WHERE performance_id IN (:a, :b, :c, :d, :e, :f)")
+                .param("a", WITH_LISTING).param("b", SOLD_OUT).param("c", MUSICAL).param("d", PLAY)
+                .param("e", CARD_NORMAL).param("f", CARD_DUTCH_ONLY).update();
+        jdbc.sql("DELETE FROM performance WHERE id IN (:a, :b, :c, :d, :e, :f)")
+                .param("a", WITH_LISTING).param("b", SOLD_OUT).param("c", MUSICAL).param("d", PLAY)
+                .param("e", CARD_NORMAL).param("f", CARD_DUTCH_ONLY).update();
 
         // 닉네임도 유니크다(`user.ux_user_nickname`). 고정 문자열을 쓰면 다른 테스트의
         // 회원과 부딪힌다 — 실제로 `구매자`로 한 번 실패했다.
@@ -65,8 +73,8 @@ class PerformanceViewApiTest {
                             VALUES(:id,CONCAT('view',:id,'@example.test'),'x',CONCAT('조회',:id),UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))
                             """).param("id", id).update();
         }
-        insertPerformance(WITH_LISTING, 'A', "매물 있는 공연");
-        insertPerformance(SOLD_OUT, 'B', "매물 없는 공연");
+        insertPerformance(WITH_LISTING, 'A', "매물 있는 공연", "대중음악");
+        insertPerformance(SOLD_OUT, 'B', "매물 없는 공연", "대중음악");
         // 매물은 한쪽 공연에만 둔다 — 인기 목록이 거래 가능한 공연만 담는지 보려는 것이다.
         jdbc.sql("INSERT INTO performance_session(id,performance_id,starts_at,created_at) VALUES (58201,:p,'2026-12-01 10:00:00',UTC_TIMESTAMP(6))")
                 .param("p", WITH_LISTING).update();
@@ -153,6 +161,68 @@ class PerformanceViewApiTest {
                 .andExpect(status().isBadRequest());
     }
 
+    @Test
+    @DisplayName("PERF-VIEW-005: 인기 목록은 장르로 거른다")
+    void popularFiltersByGenre() throws Exception {
+        long musical = performanceWithListing(MUSICAL, 'C', 58202, 58303, "뮤지컬");
+        long play = performanceWithListing(PLAY, 'D', 58203, 58304, "연극");
+        recordViews(musical, 3);
+        recordViews(play, 9);
+
+        mvc.perform(get("/api/performances/popular").param("genre", "뮤지컬"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].performanceId").value(musical));
+    }
+
+    @Test
+    @DisplayName("PERF-VIEW-005: 없는 장르는 빈 목록이다")
+    void unknownGenreIsEmpty() throws Exception {
+        mvc.perform(get("/api/performances/popular").param("genre", "없는장르"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items").isEmpty());
+    }
+
+    @Test
+    @DisplayName("PERF-VIEW-005: 장르를 주지 않으면 기존과 같다")
+    void popularWithoutGenreIsUnfiltered() throws Exception {
+        long musical = performanceWithListing(MUSICAL, 'C', 58202, 58303, "뮤지컬");
+        long play = performanceWithListing(PLAY, 'D', 58203, 58304, "연극");
+        recordViews(musical, 3);
+        recordViews(play, 9);
+
+        mvc.perform(get("/api/performances/popular"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.items[0].performanceId").value(play));
+    }
+
+    @Test
+    @DisplayName("인기 목록은 카드가 쓸 필드를 담는다")
+    void popularCarriesCardFields() throws Exception {
+        long id = performanceWithListing(CARD_NORMAL, 'E', 58204, 58305, "뮤지컬", 34000);
+        recordView(USER, id);
+
+        mvc.perform(get("/api/performances/popular"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].startsOn").isNotEmpty())
+                .andExpect(jsonPath("$.items[0].endsOn").isNotEmpty())
+                .andExpect(jsonPath("$.items[0].dutchListingCount").value(0))
+                .andExpect(jsonPath("$.items[0].lowestNormalPrice").value(34000));
+    }
+
+    @Test
+    @DisplayName("NORMAL 매물이 없으면 lowestNormalPrice는 null이다")
+    void lowestNormalPriceIsNullWithoutNormalListing() throws Exception {
+        long id = performanceWithDutchListing(CARD_DUTCH_ONLY, 'F', 58205, 58306, "연극");
+        recordView(USER, id);
+
+        mvc.perform(get("/api/performances/popular"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].lowestNormalPrice").doesNotExist())
+                .andExpect(jsonPath("$.items[0].dutchListingCount").value(1));
+    }
+
     private int count(long performanceId) {
         return jdbc.sql("SELECT COUNT(*) FROM performance_view WHERE performance_id = :id")
                 .param("id", performanceId).query(Integer.class).single();
@@ -163,11 +233,46 @@ class PerformanceViewApiTest {
                 .param("u", userId).param("p", performanceId).update();
     }
 
-    private void insertPerformance(long id, char suffix, String title) {
+    private void insertPerformance(long id, char suffix, String title, String genre) {
         jdbc.sql("""
                         INSERT INTO performance(id,kopis_id,title,genre,venue_name,starts_on,ends_on,created_at,updated_at)
-                        VALUES(:id,CONCAT('VIEW58',:suffix),:title,'대중음악','공연장','2026-12-01','2026-12-31',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))
-                        """).param("id", id).param("suffix", String.valueOf(suffix)).param("title", title).update();
+                        VALUES(:id,CONCAT('VIEW58',:suffix),:title,:genre,'공연장','2026-12-01','2026-12-31',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))
+                        """).param("id", id).param("suffix", String.valueOf(suffix)).param("title", title)
+                .param("genre", genre).update();
+    }
+
+    /** 뮤지컬·연극 공연은 회차·매물까지 함께 만든다 — 장르 필터 테스트 전용. */
+    private long performanceWithListing(long id, char suffix, long sessionId, long listingId, String genre) {
+        return performanceWithListing(id, suffix, sessionId, listingId, genre, 30000);
+    }
+
+    private long performanceWithListing(long id, char suffix, long sessionId, long listingId, String genre,
+            int price) {
+        insertPerformance(id, suffix, genre + " 공연", genre);
+        jdbc.sql("INSERT INTO performance_session(id,performance_id,starts_at,created_at) VALUES (:s,:p,'2026-12-01 10:00:00',UTC_TIMESTAMP(6))")
+                .param("s", sessionId).param("p", id).update();
+        insertListing(listingId, sessionId, price);
+        return id;
+    }
+
+    /** NORMAL 매물 없이 DUTCH 매물만 있는 공연 — {@code lowestNormalPrice} null 검증 전용. */
+    private long performanceWithDutchListing(long id, char suffix, long sessionId, long listingId, String genre) {
+        insertPerformance(id, suffix, genre + " 공연", genre);
+        jdbc.sql("INSERT INTO performance_session(id,performance_id,starts_at,created_at) VALUES (:s,:p,'2026-12-01 10:00:00',UTC_TIMESTAMP(6))")
+                .param("s", sessionId).param("p", id).update();
+        insertListing(listingId, sessionId, 30000);
+        jdbc.sql("UPDATE listing SET type = 'DUTCH', price = NULL WHERE id = :id").param("id", listingId).update();
+        jdbc.sql("""
+                        INSERT INTO listing_dutch(listing_id,start_price,floor_price,step_amount,step_interval_min,started_at)
+                        VALUES (:id,30000,10000,1000,10,UTC_TIMESTAMP(6))
+                        """).param("id", listingId).update();
+        return id;
+    }
+
+    private void recordViews(long performanceId, int times) {
+        for (int i = 0; i < times; i++) {
+            recordView(USER, performanceId);
+        }
     }
 
     private void insertListing(long id, long sessionId, int price) {

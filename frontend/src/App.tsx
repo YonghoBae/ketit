@@ -19,6 +19,7 @@ import DisputePage from './pages/DisputePage'
 import DisputeDetailPage from './pages/DisputeDetailPage'
 import MarketPage from './pages/MarketPage'
 import LastcallPage from './pages/LastcallPage'
+import RankingPage from './pages/RankingPage'
 import SearchPage from './pages/SearchPage'
 import ApiSearchPage from './pages/ApiSearchPage'
 import ApiSellCreatePage from './pages/ApiSellCreatePage'
@@ -80,6 +81,8 @@ export default function App() {
         {!USE_REAL_API && <Route path="/design/admin-disputes/:disputeId" element={<AdminDisputePreview />} />}
         <Route path="/" element={<MarketEntry />} />
         <Route path="/lastcall" element={<LastcallPage />} />
+        {/* 인기 순위 선반과 같은 근거로 실제 API에서만 연다 — 목업에는 조회수 순위를 지어낼 근거가 없다. */}
+        {USE_REAL_API && <Route path="/ranking" element={<RankingPage />} />}
         <Route path="/users/:userId/reviews" element={<SellerReviewsPage />} />
         <Route path="/users/:userId" element={<PublicProfilePage />} />
 

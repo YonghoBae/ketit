@@ -60,7 +60,7 @@ public class PerformanceController {
     private static final Set<String> LISTING_QUERY_PARAMETERS =
             Set.of("sessionId", "cursor", "limit");
 
-    private static final Set<String> POPULAR_QUERY_PARAMETERS = Set.of("limit");
+    private static final Set<String> POPULAR_QUERY_PARAMETERS = Set.of("limit", "genre");
     private static final Set<String> GENRE_QUERY_PARAMETERS = Set.of("hasAvailableListings");
     private static final Set<String> SHELF_QUERY_PARAMETERS = Set.of("limit");
 
@@ -170,11 +170,14 @@ public class PerformanceController {
     public PopularPerformanceResponse getPopular(
             @Parameter(description = "조회 개수, 기본 5·최대 20", example = "5")
             @RequestParam(required = false, defaultValue = "5") int limit,
+            @Parameter(description = "장르. 생략하면 전체", example = "뮤지컬")
+            @RequestParam(required = false) String genre,
             HttpServletRequest request) {
         requireOnly(request, POPULAR_QUERY_PARAMETERS);
-        List<PopularPerformanceResponse.Item> items = viewService.popular(limit, Instant.now()).stream()
+        List<PopularPerformanceResponse.Item> items = viewService.popular(limit, genre, Instant.now()).stream()
                 .map(row -> new PopularPerformanceResponse.Item(row.performanceId(), row.title(), row.genre(),
-                        row.venueName(), row.posterUrl(), row.viewCount(), row.listingCount(),
+                        row.venueName(), row.posterUrl(), row.startsOn().toString(), row.endsOn().toString(),
+                        row.viewCount(), row.listingCount(), row.dutchListingCount(), row.lowestNormalPrice(),
                         row.lowestUnitPrice()))
                 .toList();
         return new PopularPerformanceResponse(items, PerformanceViewService.RANKING_WINDOW.toHours());

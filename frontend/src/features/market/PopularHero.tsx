@@ -11,12 +11,14 @@ export type PopularHeroItem = {
   periodLabel?: string
   listingCount?: number
   lowestUnitPrice?: number
+  /** `D-2` 같은 임박 표시. 계산은 호출부가 한다 — 여기서 시각을 읽으면 렌더가 불순해진다. */
+  ddayLabel?: string
 }
 
 function Poster({ item }: { item: PopularHeroItem }) {
   const [failed, setFailed] = useState(false)
-  if (!item.posterUrl || failed) return <div className="grid aspect-[2/3] w-full shrink-0 place-items-center overflow-hidden bg-soft" role="img" aria-label={`${item.title} 포스터 준비 중`}><span aria-hidden="true" className="text-5xl font-black leading-none text-ink opacity-5">K</span></div>
-  return <div className="aspect-[2/3] w-full shrink-0 overflow-hidden bg-soft"><img src={item.posterUrl} alt={`${item.title} 포스터`} draggable={false} onError={() => setFailed(true)} className="size-full select-none object-contain" /></div>
+  if (!item.posterUrl || failed) return <div className="grid aspect-[3/4] w-full shrink-0 place-items-center overflow-hidden bg-soft" role="img" aria-label={`${item.title} 포스터 준비 중`}><span aria-hidden="true" className="text-5xl font-black leading-none text-ink opacity-5">K</span></div>
+  return <div className="aspect-[3/4] w-full shrink-0 overflow-hidden bg-soft"><img src={item.posterUrl} alt={`${item.title} 포스터`} draggable={false} onError={() => setFailed(true)} className="size-full select-none object-cover" /></div>
 }
 
 function TicketTear() {
@@ -28,7 +30,7 @@ function TicketTear() {
   )
 }
 
-export default function PopularHero({ items, description, heading = '많이 본 공연', eyebrow = 'KETIT CHART', itemLabel = '인기 공연' }: { items: PopularHeroItem[]; description: string; heading?: string; eyebrow?: string; itemLabel?: string }) {
+export default function PopularHero({ items, description, heading = '많이 본 공연', eyebrow, itemLabel = '인기 공연', emptyText = `지금 표시할 ${heading}이 없어요` }: { items: PopularHeroItem[]; description?: string; heading?: string; eyebrow?: string; itemLabel?: string; emptyText?: string }) {
   const viewportRef = useRef<HTMLDivElement>(null)
   const slideRefs = useRef<(HTMLLIElement | null)[]>([])
   const positionRef = useRef(items.length > 1 ? items.length : 0)
@@ -167,22 +169,21 @@ export default function PopularHero({ items, description, heading = '많이 본 
   }, [])
 
   if (items.length === 0) return (
-    <section aria-labelledby="popular-heading" className="flex h-full snap-start snap-always flex-col justify-center rounded-lg bg-green-soft px-5 py-8 text-ink sm:px-8">
-      <p className="inline-flex rounded-sm border border-orange bg-orange-soft px-2 py-1 text-xs font-extrabold text-ink">{eyebrow}</p>
-      <h2 id="popular-heading" className="mt-2 text-2xl font-black">지금 표시할 {heading}이 없어요</h2>
-      <p className="mt-2 text-sm text-ink-secondary">다른 공연을 먼저 둘러보세요.</p>
-      <Link to="/search" className="mt-6 inline-flex min-h-11 items-center rounded-md bg-ink px-4 text-sm font-extrabold text-surface">공연 둘러보기</Link>
+    <section aria-labelledby="popular-heading" className="flex flex-col justify-center rounded-lg bg-green-soft px-5 py-8 text-ink sm:px-8">
+      {eyebrow && <p className="inline-flex rounded-sm border border-orange bg-orange-soft px-2 py-1 text-xs font-extrabold text-ink">{eyebrow}</p>}
+      <h2 id="popular-heading" className="text-2xl font-black">{emptyText}</h2>
+      <Link to="/search" className="mt-5 inline-flex min-h-11 items-center rounded-md bg-ink px-4 text-sm font-extrabold text-surface">공연 둘러보기</Link>
     </section>
   )
 
   return (
-    <section aria-labelledby="popular-heading" className="isolate h-full snap-start snap-always overflow-hidden text-ink">
-      <div className="mx-auto flex h-full w-full max-w-[1200px] flex-col px-4 pb-20 pt-5 md:px-6 md:pb-5 md:pt-6">
+    <section aria-labelledby="popular-heading" className="isolate text-ink">
+      <div className="flex w-full flex-col">
       <div className="relative z-30 flex shrink-0 items-end justify-between gap-4">
-        <div><span className="text-xs font-bold text-brand-green">{eyebrow}</span><h2 id="popular-heading" className="mt-1 text-xl font-extrabold">{heading}</h2><p className="mt-1 text-xs text-ink-secondary">{description}</p></div>
-        {items.length > 1 && <div className="relative z-30 flex gap-2"><button type="button" onClick={() => scrollToPosition(positionRef.current - 1)} aria-label={`이전 ${itemLabel}`} className="pointer-events-auto grid size-11 touch-manipulation place-items-center rounded-full border border-line bg-surface text-xl text-ink hover:border-green">‹</button><button type="button" onClick={() => scrollToPosition(positionRef.current + 1)} aria-label={`다음 ${itemLabel}`} className="pointer-events-auto grid size-11 touch-manipulation place-items-center rounded-full border border-line bg-surface text-xl text-ink hover:border-green">›</button></div>}
+        <div>{eyebrow && <span className="text-xs font-bold text-brand-green">{eyebrow}</span>}<h2 id="popular-heading" className="text-[30px] font-extrabold leading-[1.08] tracking-[-0.05em]">{heading}</h2>{description && <p className="mt-1 text-xs text-ink-secondary">{description}</p>}</div>
+        {items.length > 1 && <div className="relative z-30 hidden gap-2 md:flex"><button type="button" onClick={() => scrollToPosition(positionRef.current - 1)} aria-label={`이전 ${itemLabel}`} className="pointer-events-auto grid size-11 touch-manipulation place-items-center rounded-full border border-line bg-surface text-xl text-ink hover:border-green">‹</button><button type="button" onClick={() => scrollToPosition(positionRef.current + 1)} aria-label={`다음 ${itemLabel}`} className="pointer-events-auto grid size-11 touch-manipulation place-items-center rounded-full border border-line bg-surface text-xl text-ink hover:border-green">›</button></div>}
       </div>
-      <div className="relative z-0 mt-2 flex min-h-0 flex-1 items-center overflow-hidden sm:mt-3">
+      <div className="relative z-0 mt-3 flex items-center overflow-hidden">
         <div
           ref={viewportRef}
           onScroll={syncToScroll}
@@ -197,13 +198,22 @@ export default function PopularHero({ items, description, heading = '많이 본 
           }}
           className={`${styles.carousel} max-h-full w-full ${dragging ? 'cursor-grabbing snap-none' : 'cursor-grab snap-x snap-mandatory'} overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}
         >
-          <ol className={`${styles.track} flex touch-pan-y items-start py-3 sm:py-4`}>
+          {/* touch-action을 건드리지 않는다. 터치 가로 넘김은 위 컨테이너의 네이티브
+              스크롤이 담당한다(아래 드래그 핸들러는 `pointerType === 'mouse'`만 받는다).
+              `touch-pan-y`를 걸면 브라우저가 가로 제스처를 스크롤러에 넘기지 않아
+              휴대폰에서 배너가 손가락으로 안 넘어간다. 세로 스와이프는 기본값에서도
+              방향 잠금으로 페이지가 가져간다 — `SwipeActionRow`와 달리 이쪽은 가로를
+              JS가 그리지 않는다. */}
+          <ol className={`${styles.track} flex items-start py-3 sm:py-4`}>
           {carouselItems.map((item, position) => {
             const index = position % items.length
             const accessible = items.length === 1 || (position >= items.length && position < items.length * 2)
             return <li key={`${position}-${item.id}`} ref={(node) => { slideRefs.current[position] = node }} aria-hidden={accessible ? undefined : true} className={styles.slide}>
             <Link to={`/performances/${item.id}`} tabIndex={accessible ? undefined : -1} draggable={false} onDragStart={(event) => event.preventDefault()} aria-label={`${index + 1}번째 ${item.title} 상세 보기`} className={`group relative flex select-none flex-col overflow-hidden rounded-md border bg-surface transition-[border-color,transform,opacity] duration-300 ease-out motion-reduce:transition-none hover:-translate-y-0.5 focus-visible:z-20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-deep ${activePosition === position ? 'z-10 scale-[1.035] border-brand-green-line sm:scale-[1.04]' : 'z-0 scale-[0.92] border-line opacity-60 sm:scale-[0.88]'}`}>
-              <Poster item={item} />
+              <div className="relative">
+                <Poster item={item} />
+                {item.ddayLabel && <span className="absolute left-2 top-2 rounded-sm bg-orange px-2 py-1 text-xs font-extrabold text-white shadow-sm">{item.ddayLabel}</span>}
+              </div>
               <TicketTear />
               <div className="flex min-w-0 flex-col p-2.5 sm:p-4">
                 <h3 className="line-clamp-2 break-keep text-sm font-bold leading-snug sm:text-base">{item.title}</h3>

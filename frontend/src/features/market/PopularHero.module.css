@@ -1,5 +1,14 @@
+/**
+ * 슬라이드 폭은 화면 **너비**를 따른다.
+ *
+ * 예전에는 `calc((100dvh - 29rem) * 2 / 3)`으로 화면 높이에 묶여 있었다. 배너가 뷰포트를
+ * 통째로 쓰는 스냅 구획이던 시절의 식이다. 그 구조가 없어진 뒤에도 남아 있어서, 세로로 긴
+ * 폰에서 슬라이드가 240px까지 부풀어 한 장이 화면을 거의 다 먹었다.
+ *
+ * 폭 기준으로 바꾸면 옆 카드가 항상 걸쳐 보인다 — 더 있다는 것을 화살표 없이 알리는 장치다.
+ */
 .carousel {
-  --slide-size: clamp(8.75rem, calc((100dvh - 29rem) * 2 / 3), 15rem);
+  --slide-size: clamp(8.75rem, 52vw, 13rem);
 }
 
 .slide {
@@ -11,12 +20,12 @@
 
 @media (min-width: 640px) {
   .carousel {
-    --slide-size: clamp(9rem, min(36%, calc((100dvh - 26rem) * 2 / 3)), 18rem);
+    --slide-size: min(34%, 15rem);
   }
 }
 
 @media (min-width: 1024px) {
   .carousel {
-    --slide-size: clamp(10rem, min(23%, calc((100dvh - 24rem) * 2 / 3)), 18rem);
+    --slide-size: min(22%, 16rem);
   }
 }

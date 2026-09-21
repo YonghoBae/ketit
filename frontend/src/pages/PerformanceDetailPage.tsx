@@ -5,7 +5,7 @@ import { won } from '../data/mockData'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
 import { EmptyNote } from '../features/my/ui'
 import { usePerformanceDetail } from '../api/usePerformanceDetail'
-import { catalogApi } from '../api/catalog'
+import { catalogApi, genreLabel } from '../api/catalog'
 import { useAuth } from '../auth/AuthProvider'
 import PerformanceListings from '../features/market/PerformanceListings'
 import { HeartIcon } from '../AppShell/icons'
@@ -86,7 +86,7 @@ export default function PerformanceDetailPage() {
 
         <div className="flex min-w-0 flex-col gap-5">
           <header>
-            {performance.genre && <p className="text-xs font-bold text-brand-green">{performance.genre}</p>}
+            {performance.genre && <p className="text-xs font-bold text-brand-green">{genreLabel(performance.genre)}</p>}
             <h2 className="mt-1 text-xl font-extrabold tracking-[-0.035em] text-ink">{performanceTitle(performance.title, performance.venueName)}</h2>
             <p className="mt-2 text-sm text-ink-secondary">{performance.venueName ?? '공연장 정보 없음'}</p>
             <p className="mt-1 text-xs text-ink-secondary">{formatDate(performance.startsOn)} ~ {formatDate(performance.endsOn)}</p>

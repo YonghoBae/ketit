@@ -1,0 +1,101 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import RecentListingsSection, { relativeTime, type RecentListingsLoader } from './RecentListingsSection'
+
+const baseItem = {
+  listingId: 1,
+  performanceId: 301,
+  performanceTitle: '아주 긴 테스트 공연 제목',
+  posterUrl: 'https://example.com/poster.jpg',
+  sessionId: 401,
+  sessionStartsAt: '2026-09-20T12:00:00Z',
+  type: 'NORMAL' as const,
+  seatType: 'RESERVED' as const,
+  seatGrade: 'VIP',
+  floor: 1,
+  zone: null,
+  rowNo: '2',
+  quantity: 2,
+  faceValue: 132000,
+  currentUnitPrice: 80000,
+  discountRate: 39,
+  status: 'AVAILABLE' as const,
+  createdAt: '2026-09-21T11:56:00Z',
+  dutch: null,
+}
+
+const items = Array.from({ length: 5 }, (_, index) => ({ ...baseItem, listingId: index + 1 }))
+const pricedAt = '2026-09-21T12:00:00Z'
+
+const fakeLoad: RecentListingsLoader = async () => ({ items, pricedAt })
+const emptyLoad: RecentListingsLoader = async () => ({ items: [], pricedAt })
+
+const show = (load: RecentListingsLoader | null) => render(<MemoryRouter><RecentListingsSection load={load} /></MemoryRouter>)
+
+afterEach(() => vi.restoreAllMocks())
+
+describe('방금 올라온 매물', () => {
+  it('카드의 상대 시각은 응답의 pricedAt을 기준으로 계산한다 — 클라이언트 시계가 아니다', async () => {
+    // 실제 시계를 응답의 pricedAt(2026-09-21T12:00:00Z)에서 한참 지난 미래로 돌려 둔다.
+    // Date.now()를 렌더에서 썼다면 "4분 전"이 몇 년째 지난 것처럼 보였을 것이다.
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2099-01-01T00:00:00Z'))
+    show(fakeLoad)
+    await screen.findByRole('heading', { name: '방금 올라온 매물' })
+    // baseItem.createdAt은 2026-09-21T11:56:00Z, pricedAt은 2026-09-21T12:00:00Z → 정확히 4분 전.
+    expect(screen.getAllByText('4분 전')).toHaveLength(5)
+  })
+  it('등록 역순 목록을 그린다 — 더보기는 없다(검색이 PRICE_ASC로 동결돼 있어 오해를 준다)', async () => {
+    show(fakeLoad)
+    expect(await screen.findByRole('heading', { name: '방금 올라온 매물' })).toBeInTheDocument()
+    expect(screen.getAllByRole('link', { name: /티켓 보기|매물/ })).toHaveLength(5)
+    expect(screen.queryByRole('link', { name: '더보기' })).not.toBeInTheDocument()
+  })
+
+  it('목록이 비면 구획을 그리지 않는다', async () => {
+    const { container } = render(<MemoryRouter><RecentListingsSection load={emptyLoad} /></MemoryRouter>)
+    await waitFor(() => expect(container).toBeEmptyDOMElement())
+  })
+
+  it('load가 null이면 구획을 그리지 않는다(목업 모드 게이트)', async () => {
+    const { container } = show(null)
+    await waitFor(() => expect(container).toBeEmptyDOMElement())
+  })
+
+  it('오류면 다시 시도 버튼을 보여주고 누르면 재조회한다', async () => {
+    const load = vi.fn<RecentListingsLoader>().mockRejectedValueOnce(new Error('조회 실패')).mockResolvedValue({ items, pricedAt })
+    show(load)
+    expect(await screen.findByRole('alert')).toHaveTextContent('조회 실패')
+    fireEvent.click(screen.getByRole('button', { name: '다시 시도' }))
+    expect(await screen.findByRole('heading', { name: '방금 올라온 매물' })).toBeInTheDocument()
+    expect(load).toHaveBeenCalledTimes(2)
+  })
+
+  describe('relativeTime 경계값', () => {
+    const at = (isoDate: string, offsetMs: number) => relativeTime(isoDate, Date.parse(isoDate) + offsetMs)
+
+    it('정확히 59분이면 59분 전이다', () => {
+      expect(at('2026-09-21T11:00:00Z', 59 * 60_000)).toBe('59분 전')
+    })
+
+    it('59분 45초는 59분 전이다 — 반올림하면 1시간 전으로 거짓말한다', () => {
+      expect(at('2026-09-21T11:00:00Z', 59 * 60_000 + 45_000)).toBe('59분 전')
+    })
+
+    it('정확히 60분이면 1시간 전이다', () => {
+      expect(at('2026-09-21T11:00:00Z', 60 * 60_000)).toBe('1시간 전')
+    })
+
+    it('정확히 23시간이면 23시간 전이다', () => {
+      expect(at('2026-09-21T11:00:00Z', 23 * 60 * 60_000)).toBe('23시간 전')
+    })
+
+    it('23시간 59분은 23시간 전이다 — 반올림하면 1일 전으로 거짓말한다', () => {
+      expect(at('2026-09-21T11:00:00Z', 23 * 60 * 60_000 + 59 * 60_000)).toBe('23시간 전')
+    })
+
+    it('정확히 24시간이면 1일 전이다', () => {
+      expect(at('2026-09-21T11:00:00Z', 24 * 60 * 60_000)).toBe('1일 전')
+    })
+  })
+})

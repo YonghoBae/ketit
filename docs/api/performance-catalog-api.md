@@ -483,7 +483,7 @@ GET /api/performances/88/listings?sessionId=341&limit=20
 
 ### GET /api/performances/popular
 
-최근 24시간 조회가 많은 공연을 순서대로 돌려준다(`PERF-VIEW-002`).
+최근 24시간 조회가 많은 공연을 순서대로 돌려준다(`PERF-VIEW-002`). 장르로 좁힐 수 있다(`PERF-VIEW-005`).
 
 - **액터**: 누구나(공개 읽기, 인증 불필요)
 - **쿼리**:
@@ -491,6 +491,7 @@ GET /api/performances/88/listings?sessionId=341&limit=20
 | 파라미터 | 타입 | 기본값 | 설명 |
 |---|---|---|---|
 | `limit` | int | 5 | 최대 20 |
+| `genre` | string | 없음 | 장르. 생략하면 전체. 값 검증은 하지 않으며 없는 장르는 빈 목록이다 |
 
 `200 OK`
 
@@ -503,8 +504,12 @@ GET /api/performances/88/listings?sessionId=341&limit=20
       "genre": "대중음악",
       "venueName": "연남스페이스",
       "posterUrl": "https://www.kopis.or.kr/upload/pfmPoster/PF_PF300895_260914_163258.jpg",
+      "startsOn": "2026-12-01",
+      "endsOn": "2026-12-31",
       "viewCount": 90,
       "listingCount": 12,
+      "dutchListingCount": 3,
+      "lowestNormalPrice": 38000,
       "lowestUnitPrice": 36689
     }
   ],
@@ -516,7 +521,10 @@ GET /api/performances/88/listings?sessionId=341&limit=20
 |---|---|
 | `viewCount` | 최근 24시간 조회 수. **로그인 회원의 조회만 센 값이다**(`PERF-VIEW-001`) |
 | `listingCount` | 지금 거래 가능한 매물 수 |
-| `lowestUnitPrice` | 그 공연의 최저 유효단가. 더치 매물은 조회 시점 계산값이다(`listing-api.md` §2.3) |
+| `startsOn` · `endsOn` | 공연 기간. 카드의 기간 줄 |
+| `dutchListingCount` | 자동인하 매물 수. 카드의 배지 |
+| `lowestNormalPrice` | NORMAL 매물의 최저 단가. NORMAL 매물이 없으면 `null`(`PERF-BROWSE-001`). **공연 카드가 쓰는 값은 이것이다** |
+| `lowestUnitPrice` | 더치 매물의 조회 시점 계산값을 포함한 최저 유효단가(`listing-api.md` §2.3). **공연 카드에 적지 않는다**(`SRCH-FLT-003`) — 새로고침마다 값이 바뀐다. 하위 호환을 위해 남겨 둔다 |
 | `windowHours` | 집계 창. 화면이 "최근 24시간"을 문구로 쓸 수 있게 응답이 직접 알려준다 |
 
 **거래 가능한 매물이 없는 공연은 담지 않는다**(`PERF-VIEW-002`). 조회가 많아도 살 수 없으면 목록이 쓸모없다.
@@ -524,6 +532,8 @@ GET /api/performances/88/listings?sessionId=341&limit=20
 **순위 변동을 돌려주지 않는다.** 이전 순위를 저장해야 계산할 수 있고, 지금 그 저장을 두지 않는다. 화면도 `2계단 상승` 같은 표시를 하지 않는다.
 
 **시간 감쇠·전환율·급상승 가중치가 없다.** 창 하나와 순서 하나뿐이다 — 근거 없는 가중치를 규범에 박지 않는다(`PERF-VIEW-002`).
+
+**`genre`는 서버에서 거른다**(`PERF-VIEW-005`). 상한이 20건이라 클라이언트가 전체 목록을 받아 거르면 그 장르가 상위 20건 안에 없을 때 화면이 통째로 빈다.
 
 ### GET /api/performances/viewed
 
@@ -818,7 +828,7 @@ HTTP 경로가 없는 내부 동작이다. `POST /api/listings`(정본: `listing
 | 5 | `GET /api/performances/{performanceId}/sessions` | PERF-SESSION-001, PERF-SESSION-003, PERF-SESSION-005, PERF-SESSION-006, PERF-SESSION-007 |
 | 6 | `GET /api/performances/{performanceId}/listings` | PERF-BROWSE-002, SRCH-FLT-002, SRCH-FLT-003, SRCH-FLT-006 |
 | 7 | `POST /api/performances/{performanceId}/views` | PERF-VIEW-001, PERF-VIEW-003 |
-| 8 | `GET /api/performances/popular` | PERF-VIEW-002, PERF-BROWSE-001 |
+| 8 | `GET /api/performances/popular` | PERF-VIEW-002, PERF-VIEW-005, PERF-BROWSE-001 |
 | 9 | `GET /api/performances/viewed` | PERF-VIEW-003, PERF-VIEW-004, PERF-BROWSE-001 |
 | 10 | `PUT /api/performances/{performanceId}/wish` | PERF-WISH-001 |
 | 11 | `DELETE /api/performances/{performanceId}/wish` | PERF-WISH-001 |

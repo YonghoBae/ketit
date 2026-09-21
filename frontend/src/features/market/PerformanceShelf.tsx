@@ -1,7 +1,7 @@
 import { Link } from 'react-router'
 import type { ShelfPerformance } from '../../api/catalog'
 import { ErrorState } from '../common/AsyncState'
-import { ListingListSkeleton } from '../common/Skeleton'
+import { PerformanceShelfSkeleton } from '../common/Skeleton'
 import { EmptyNote } from '../my/ui'
 import PerformanceCard from './PerformanceCard'
 import WishHeart from './WishHeart'
@@ -33,18 +33,15 @@ export default function PerformanceShelf({
   onToggleWish: (performanceId: number, wished: boolean) => void
   isWished: (performanceId: number) => boolean
 }) {
-  if (loading) return <ListingListSkeleton count={3} message={loadingMessage} />
+  if (loading) return <PerformanceShelfSkeleton count={3} message={loadingMessage} />
   if (error) return <ErrorState error={error} title="목록을 불러오지 못했어요." />
   if (items.length === 0) return <EmptyNote action={{ label: '공연 둘러보기', to: '/' }}>{emptyText}</EmptyNote>
 
   return (
     <div className="flex flex-col gap-6">
     <ul className="grid grid-cols-1 content-start gap-6 md:grid-cols-2 lg:grid-cols-3">
-      {/* 모바일 카드는 가로형이라 제목이 하트 자리까지 흐른다 — 실제로 `[대전]`·`[원주]`가
-          하트에 가려졌다. 제목·공연장 줄에만 오른쪽 여백을 준다. 데스크톱은 세로형이라
-          하트가 포스터 위에 앉아 겹치지 않는다. */}
       {items.map((item) => (
-        <li key={item.id} className="relative [&_h3]:pr-10 [&_h3+p]:pr-10 md:[&_h3]:pr-0 md:[&_h3+p]:pr-0">
+        <li key={item.id} className="relative">
           <PerformanceCard
             to={`/performances/${item.id}`}
             item={{

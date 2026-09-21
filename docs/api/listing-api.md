@@ -1,7 +1,7 @@
 # 매물 API 명세
 
 > 파생 원본: `docs/superpowers/specs/2026-08-25-getit-design.md` (§2.1, §4, §6, §7.1, §9.2, §10)
-> 요구사항: `docs/requirements/listing-requirements.md` (동결된 38개 `LIST-*` ID)
+> 요구사항: `docs/requirements/listing-requirements.md` (동결된 40개 `LIST-*` ID)
 > ERD: `docs/erd/getit-erd.md` §3.6 `listing`, §3.7 `listing_dutch`, §5.1 `listing.status`
 > 공통 규약: `docs/api/trade-api.md` §1 (인증·페이지네이션·`version`·오류 형태)
 > 작성일: 2026-08-27 · 상태: 확정. 이 문서의 메서드·경로·필드명·오류코드는 매물 영역의 유일한 정본이다.
@@ -20,6 +20,7 @@
   - [POST /api/listings/{listingId}/reactivate](#post-apilistingslistingidreactivate)
   - [POST /api/listings/ocr-autofill](#post-apilistingsocr-autofill)
   - [GET /api/home/dutch-listings](#get-apihomedutch-listings)
+  - [GET /api/home/recent-listings](#get-apihomerecent-listings)
 - [4. 내부 트리거 (엔드포인트 없음)](#4-내부-트리거-엔드포인트-없음)
 - [5. 추가 결정](#5-추가-결정)
 - [6. 요구사항 추적성](#6-요구사항-추적성)
@@ -28,7 +29,7 @@
 
 ### 1.1 이 문서가 정의하는 것
 
-판매자가 매물을 등록·수정·숨기기(소프트 삭제)·영구 삭제하는 경로, 누구나 볼 수 있는 매물 상세와 홈 DUTCH 목록 조회, 판매자 본인의 매물 목록, 제재로 정지되거나 숨긴 매물의 재활성화, 등록 전 티켓 이미지로 폼을 미리 채우는 OCR 자동 채움, 그리고 매물 측 스케줄러 두 개다. 엔드포인트는 정확히 9개다.
+판매자가 매물을 등록·수정·숨기기(소프트 삭제)·영구 삭제하는 경로, 누구나 볼 수 있는 매물 상세와 홈 DUTCH 목록·홈 최신 매물 목록 조회, 판매자 본인의 매물 목록, 제재로 정지되거나 숨긴 매물의 재활성화, 등록 전 티켓 이미지로 폼을 미리 채우는 OCR 자동 채움, 그리고 매물 측 스케줄러 두 개다. 엔드포인트는 정확히 10개다.
 
 ### 1.2 다른 문서가 정본인 것
 
@@ -45,7 +46,7 @@
 
 ### 1.3 공통 규약 요약
 
-- 인증은 `Authorization: Bearer <access-token>`이다. `GET /api/listings/{listingId}`와 `GET /api/home/dutch-listings`는 공개 읽기이며 토큰 없이 호출할 수 있다.
+- 인증은 `Authorization: Bearer <access-token>`이다. `GET /api/listings/{listingId}`, `GET /api/home/dutch-listings`, `GET /api/home/recent-listings`는 공개 읽기이며 토큰 없이 호출할 수 있다.
 - 소유 조건을 만족하지 않는 변경 요청은 `403 FORBIDDEN`이다. 매물은 검색·상세가 공개된 리소스여서 존재를 숨길 이유가 없으므로 404로 위장하지 않는다(`escrow-order-requirements.md` §1.2).
 - 변경 엔드포인트는 정수 `version`을 요구하고 불일치 시 `409 VERSION_CONFLICT`다. 새 행은 `version = 0`이다.
 - 이 문서의 엔드포인트는 외부 금융망을 호출하지 않으므로 `Idempotency-Key`를 요구하지 않는다.
@@ -867,6 +868,83 @@ discountRate     = ⌊(face_value - currentUnitPrice) × 100 / face_value⌋
 
 적격 매물이 없으면 404나 409가 아니라 유효한 `pricedAt`과 `items: []`로 200을 반환한다. 서버 오류는 공통 5xx 응답을 사용하며 홈 전용 오류 코드를 추가하지 않는다.
 
+---
+
+
+### GET /api/home/recent-listings
+
+홈에 표시할 방금 등록된 판매 가능한 매물을 조회한다. 일반 매물과 더치 매물을 함께 담는다.
+
+- **요구사항**: LIST-HOME-001, LIST-DUTCH-001, LIST-DUTCH-008, LIST-PRICE-005
+- **액터**: 누구나(공개 읽기). 소유 조건 없음.
+- **헤더**: 없음. `Authorization`은 선택이며 유효한 토큰의 유무로 응답이 달라지지 않는다.
+- **캐시**: `Cache-Control: no-store`.
+- **`version`·`Idempotency-Key`**: 없음(조회 전용).
+
+요청 — 쿼리 파라미터
+
+| 파라미터 | 타입 | 필수 | 검증 |
+|---|---|---|---|
+| `limit` | 정수 | N | 기본 5, 최소 1, 최대 12 |
+
+`cursor`, `type`, `sort`, 공연·상태 필터와 요청 본문은 받지 않는다. 이 경로는 전체 목록 탐색이 아니라 상위 N건의 홈 스냅샷이다.
+
+응답 200
+
+```json
+{
+  "items": [
+    {
+      "listingId": 9401,
+      "performanceId": 301,
+      "performanceTitle": "예시 공연",
+      "posterUrl": "https://example.com/posters/301.jpg",
+      "sessionId": 401,
+      "sessionStartsAt": "2026-09-12T19:00:00+09:00",
+      "type": "NORMAL",
+      "seatType": "RESERVED",
+      "seatGrade": "R",
+      "floor": 1,
+      "zone": "A",
+      "rowNo": "3",
+      "quantity": 1,
+      "faceValue": 132000,
+      "currentUnitPrice": 100000,
+      "discountRate": 24,
+      "status": "AVAILABLE",
+      "createdAt": "2026-09-07T15:20:00+09:00",
+      "dutch": null
+    }
+  ],
+  "pricedAt": "2026-09-07T15:25:00+09:00"
+}
+```
+
+| 위치 | 필드·의미 |
+|---|---|
+| 루트 | `items`: 최대 `limit`개의 목록. 적격 매물이 없으면 빈 배열, `pricedAt`: 더치 항목의 가격 파생값 계산에 공통으로 사용한 서버 시각 |
+| 공연·회차 | `listingId`, `performanceId`, `performanceTitle`, `posterUrl`, `sessionId`, `sessionStartsAt` |
+| 좌석 | `seatType`, `seatGrade`, `floor`, `zone`, `rowNo`, `quantity` |
+| 가격 | `faceValue`, `currentUnitPrice`, `discountRate`: 계산은 `LIST-DUTCH-001`·`LIST-PRICE-005`가 정본. 일반 매물은 `listing.price`가 곧 `currentUnitPrice` |
+| 상태·시각 | `type`은 `NORMAL` 또는 `DUTCH`, `status`는 조회 시점의 `AVAILABLE`, `createdAt`은 등록 시각 |
+| `dutch` | `type = DUTCH`일 때만 `GET /api/home/dutch-listings`와 같은 모양(`floorPrice`·`nextUnitPrice`·`nextDropAt`). 일반 매물은 `null` |
+
+노출과 정렬
+
+1. 요청 처리 시 서버 시각을 한 번 고정하여 `pricedAt`으로 사용한다.
+2. `listing.status = AVAILABLE`, `deleted_at IS NULL`, `permanently_deleted_at IS NULL`, `performance_session.starts_at > pricedAt`인 행만 남긴다. 더치 매물은 추가로 `listing_dutch.started_at <= pricedAt`을 만족해야 한다 — 시작 전 더치는 가격 하락이 아직 시작하지 않았으므로, 담으면 아직 도래하지 않은 하락 일정의 `nextDropAt` 카운트다운과 실제로는 내려가고 있지 않은 가격을 내려가는 중인 것처럼 보여주게 된다(`LIST-HOME-001`). 일반(`NORMAL`) 매물은 추가로 `listing.price IS NOT NULL`이어야 한다 — 더치는 `price`를 쓰지 않으므로 이 조건에서 제외된다.
+3. 전체 적격 집합을 `listing.created_at DESC`, `listing.id DESC`로 정렬한 뒤 `limit`을 적용한다.
+
+오류
+
+| HTTP | `code` | 조건 |
+|---|---|---|
+| 400 | `MALFORMED_REQUEST` | 정의하지 않은 query key, 같은 query key의 중복 |
+| 401 | `UNAUTHENTICATED` | 전달된 토큰이 유효하지 않음 |
+| 422 | `VALIDATION_FAILED` | `limit`이 정수가 아니거나 1~12 범위 밖 |
+
+적격 매물이 없으면 404나 409가 아니라 유효한 `pricedAt`과 `items: []`로 200을 반환한다.
+
 ## 4. 내부 트리거 (엔드포인트 없음)
 
 아래 두 동작에는 HTTP 경로가 없다. 실행 주체는 서버 코드 한 군데이며 매물마다 스레드·큐를 두지 않는다.
@@ -946,8 +1024,9 @@ void tick() {
 | 7 | `POST /api/listings/{listingId}/reactivate` | USER(판매자) | LIST-STATE-006, LIST-STATE-007 |
 | 8 | `POST /api/listings/ocr-autofill` | USER | LIST-OCR-001, LIST-OCR-002, LIST-OCR-003, LIST-OCR-004 |
 | 9 | `GET /api/home/dutch-listings` | 공개 | LIST-DUTCH-001, LIST-DUTCH-008, LIST-PRICE-005, LIST-STATE-003, LIST-STATE-007, LIST-STATE-008, LIST-STATE-009 |
+| 10 | `GET /api/home/recent-listings` | 공개 | LIST-HOME-001, LIST-DUTCH-001, LIST-DUTCH-008, LIST-PRICE-005 |
 
-### 6.2 요구사항 → 트리거 (38개 전수)
+### 6.2 요구사항 → 트리거 (40개 전수)
 
 `사용자 엔드포인트`의 숫자는 §6.1의 `#`다. `—`는 HTTP 경로가 하나도 없다는 뜻이다.
 
@@ -960,6 +1039,7 @@ void tick() {
 | LIST-REG-005 | 1 | — | 사용자 |
 | LIST-REG-006 | 1 | — | 사용자 |
 | LIST-REG-007 | 1 | — | 사용자 |
+| LIST-REG-008 | 1, 3 | — | 사용자 |
 | LIST-SEAT-001 | 1, 2 | — | 사용자 |
 | LIST-SEAT-002 | 1, 3 | — | 사용자 |
 | LIST-SEAT-003 | 1, 3 | — | 사용자 |
@@ -968,16 +1048,17 @@ void tick() {
 | LIST-PRICE-002 | 1, 3 | — | 사용자 |
 | LIST-PRICE-003 | 1, 3 | — | 사용자 |
 | LIST-PRICE-004 | 1, 3 | — | 사용자 |
-| LIST-PRICE-005 | 2, 6, 9 | — | 사용자 |
+| LIST-PRICE-005 | 2, 6, 9, 10 | — | 사용자 |
 | LIST-PRICE-006 | 1, 3 | — | 사용자 |
-| LIST-DUTCH-001 | 2, 6, 9 | 더치 틱 | 사용자 + 내부 |
+| LIST-DUTCH-001 | 2, 6, 9, 10 | 더치 틱 | 사용자 + 내부 |
 | LIST-DUTCH-002 | 2 | — | 사용자 |
 | LIST-DUTCH-003 | — | 검색 정렬 SQL (`search-api.md`가 정본) | 내부 |
 | LIST-DUTCH-004 | — | 더치 틱 | 내부 |
 | LIST-DUTCH-005 | — | 더치 틱 | 내부 |
 | LIST-DUTCH-006 | — | 더치 틱, `AVAILABLE` 매물 복구 스캔 | 내부 |
 | LIST-DUTCH-007 | 3 | — | 사용자 |
-| LIST-DUTCH-008 | 9 | — | 사용자 |
+| LIST-DUTCH-008 | 9, 10 | — | 사용자 |
+| LIST-HOME-001 | 10 | — | 사용자 |
 | LIST-STATE-001 | 1 | — | 사용자 |
 | LIST-STATE-002 | 3 | — | 사용자 |
 | LIST-STATE-003 | 4, 6 | 회차 경과 매물 비활성 스케줄러 | 사용자 + 내부 |

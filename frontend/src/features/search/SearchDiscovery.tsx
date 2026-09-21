@@ -9,10 +9,14 @@ const previewPopular: PopularPerformances = {
     performanceId: index + 1,
     title,
     genre: null,
-    venueName: '',
+    venueName: null,
     posterUrl: null,
+    startsOn: '2026-12-01',
+    endsOn: '2026-12-01',
     viewCount: 5 - index,
     listingCount: 1,
+    dutchListingCount: 0,
+    lowestNormalPrice: null,
     lowestUnitPrice: 0,
   })),
 }
@@ -40,7 +44,7 @@ export default function SearchDiscovery({
   useEffect(() => {
     if (!USE_REAL_API) return
     const controller = new AbortController()
-    catalogApi.popularPerformances(5, controller.signal)
+    catalogApi.popularPerformances({ limit: 5 }, controller.signal)
       .then(setPopular)
       .catch(() => { if (!controller.signal.aborted) setPopularFailed(true) })
     return () => controller.abort()

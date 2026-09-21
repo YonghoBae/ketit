@@ -212,4 +212,24 @@ describe('ChatSearchPage', () => {
 
     expect(fetchMock).not.toHaveBeenCalled()
   })
+
+  it('캐러셀 안의 카드는 노치 색상이 배경(bg-surface)과 같아 구멍처럼 보인다', async () => {
+    stubApi()
+    const { container } = render(<MemoryRouter initialEntries={['/search']}><ChatSearchPage /></MemoryRouter>)
+
+    await userEvent.type(screen.getByLabelText('메시지'), '아이유')
+    await userEvent.click(screen.getByRole('button', { name: '전송' }))
+
+    // 응답이 나오고 카드가 렌더된다
+    await screen.findByText('아이유 콘서트')
+
+    // 캐러셀 안의 카드(compact=true)에서 TicketTear의 노치가 bg-surface를 사용한다
+    // 캐러셀은 흰색 섹션 안에 있으므로 노치도 흰색이어야 한다.
+    const carouselCard = container.querySelector('section > div:last-child [class*="flex gap-3 rounded-md bg-surface"]')
+    expect(carouselCard).toBeInTheDocument()
+
+    // 노치가 bg-surface 색상을 가진다 (절취선 끝의 동그란 노치)
+    const notches = container.querySelectorAll('section div > div > ul [class*="bg-surface"] [class*="rounded-full"][class*="bg-surface"]')
+    expect(notches.length).toBeGreaterThan(0)
+  })
 })

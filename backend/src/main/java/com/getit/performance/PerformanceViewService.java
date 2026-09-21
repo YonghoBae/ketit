@@ -54,13 +54,16 @@ public class PerformanceViewService {
         views.save(new PerformanceView(userId, performanceId, now));
     }
 
-    /** 최근 24시간 조회가 많은 공연. 거래 가능한 매물이 있는 공연만 담는다. */
+    /**
+     * 최근 24시간 조회가 많은 공연. 거래 가능한 매물이 있는 공연만 담는다.
+     * {@code genre}가 {@code null}이면 전체를 대상으로 순위를 매긴다(`PERF-VIEW-005`).
+     */
     @Transactional(readOnly = true)
-    public List<PerformanceViewRepository.PopularRow> popular(int limit, Instant now) {
+    public List<PerformanceViewRepository.PopularRow> popular(int limit, String genre, Instant now) {
         if (limit < 1 || limit > MAX_LIMIT) {
             throw ApiException.validation(List.of(new FieldErrorItem(
                     "limit", "RANGE", "조회 개수는 1 이상 " + MAX_LIMIT + " 이하로 입력해 주세요.")));
         }
-        return ranking.popular(now.minus(RANKING_WINDOW), now, limit);
+        return ranking.popular(now.minus(RANKING_WINDOW), now, limit, genre);
     }
 }

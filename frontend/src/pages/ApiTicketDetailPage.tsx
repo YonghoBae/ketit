@@ -5,6 +5,7 @@ import { useListingDetail } from '../api/useListingDetail'
 import { useAuth } from '../auth/AuthProvider'
 import { won } from '../data/mockData'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
+import { genreLabel } from '../api/catalog'
 
 const deliveryInfo = {
   PIN: { label: '모바일 PIN', hint: '예매처 링크 또는 PIN 전달', fee: 0 },
@@ -55,7 +56,7 @@ export default function ApiTicketDetailPage() {
       <div className="flex min-w-0 flex-col gap-5">
         <header>
           <span className={`inline-flex rounded-pill px-2.5 py-1 text-xs font-bold ${available ? 'bg-green-soft text-brand-green' : 'bg-soft text-ink-secondary'}`}>{statusLabel[listing.status]}</span>
-          <p className="mt-3 text-xs font-bold text-brand-green">{performance.genre}</p>
+          <p className="mt-3 text-xs font-bold text-brand-green">{genreLabel(performance.genre)}</p>
           <h2 className="mt-1 text-xl font-extrabold tracking-[-0.035em] text-ink">{performanceTitle(performance.title, performance.venueName)}</h2>
           <p className="mt-2 text-sm text-ink-secondary">{dateTime.format(new Date(listing.sessionStartsAt))} · {performance.venueName}</p>
         </header>

@@ -41,26 +41,22 @@ describe('홈 Dutch', () => {
     expect(screen.getByText('VIP · 1층 · 2열 · 2매')).toBeInTheDocument()
     expect(screen.getByText('80,000원')).toBeInTheDocument()
     expect(screen.getByText('정가 132,000원')).toBeInTheDocument()
-    expect(screen.getByText('39% 할인')).toBeInTheDocument()
+    // 리드 카드는 숫자와 단위를 나눠 그린다 — 할인율이 카드에서 가장 큰 글자여야 하기 때문이다.
+    expect(screen.getByText('39')).toBeInTheDocument()
+    expect(screen.getByText('% 인하')).toBeInTheDocument()
     expect(screen.queryByText('70,000원')).not.toBeInTheDocument()
     expect(screen.queryByText('최저가 60,000원')).not.toBeInTheDocument()
     expect(screen.getByRole('link')).toHaveAttribute('href', '/tickets/93')
     expect(screen.queryByText('00:00:02')).not.toBeInTheDocument()
   })
 
-  it('로딩과 빈 목록을 구분한다', async () => {
+  it('로딩과 빈 목록을 구분한다 — 빈 목록은 구획째 사라진다', async () => {
     let resolve!: (value: ReturnType<typeof page>) => void
-    show(() => new Promise((done) => { resolve = done }))
+    const { container } = show(() => new Promise((done) => { resolve = done }))
     expect(screen.getByRole('status')).toBeInTheDocument()
     await act(async () => resolve(page([])))
-    expect(screen.getByText('지금은 가격이 내려가는 티켓이 없어요.')).toBeInTheDocument()
-  })
-
-  it('선택된 카테고리의 공연명 집합에 포함된 티켓만 표시한다', async () => {
-    const other = { ...item, listingId: 94, performanceId: 302, performanceTitle: '다른 장르 공연' }
-    render(<MemoryRouter><HomeDutchSection load={async () => page([item, other])} performanceTitles={new Set([item.performanceTitle])} /></MemoryRouter>)
-    expect(await screen.findByText(item.performanceTitle)).toBeInTheDocument()
-    expect(screen.queryByText(other.performanceTitle)).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '가격이 내려가는 티켓' })).not.toBeInTheDocument()
+    expect(container).toBeEmptyDOMElement()
   })
 
   it('오류 후에만 수동 재시도한다', async () => {

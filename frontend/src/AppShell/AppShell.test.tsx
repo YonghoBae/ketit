@@ -186,6 +186,17 @@ describe('/search', () => {
 })
 
 describe('route chrome', () => {
+  it('홈도 다른 화면과 같은 스크롤 껍데기를 쓴다', () => {
+    const { container } = renderAt('/')
+    const shell = container.querySelector('div.flex.flex-col')
+    // `.toContain`은 부분 문자열도 잡아 'min-h-dvh'가 'h-dvh' 검사를 오탐시킨다 —
+    // 클래스 토큰 단위로 쪼개 비교한다.
+    const classes = shell?.className.split(' ') ?? []
+    expect(classes).toContain('min-h-dvh')
+    expect(classes).not.toContain('h-dvh')
+    expect(classes).not.toContain('overflow-hidden')
+  })
+
   it('keeps the global header and bottom nav on /', () => {
     renderAt('/')
     expect(screen.getByRole('banner', { name: '모바일 헤더' })).toBeInTheDocument()
