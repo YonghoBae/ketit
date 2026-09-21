@@ -216,13 +216,14 @@ public class OfferService {
     // ---- PriceOfferService (BE-2 접점) --------------------------------------------------------
 
     /**
-     * 호출자(제안가 결제)의 트랜잭션 안이다. <b>매물 행을 먼저 잠근 뒤</b> 제안을 읽는다(OFFER-RESV-005) —
-     * 잠금 없이 읽으면 만료 스케줄러가 같은 순간 제안을 {@code EXPIRED}로 바꾸는 사이에 낡은 {@code ACCEPTED}를 본다.
+     * 호출자(제안가 결제)의 트랜잭션 안이다. <b>매물 행을 먼저 잠근 뒤</b> 제안도
+     * 잠금 읽기로 조회한다(OFFER-RESV-005). 일반 읽기는 MySQL REPEATABLE READ 스냅샷의
+     * 낡은 {@code ACCEPTED}를 볼 수 있으므로 만료가 이긴 경우에도 조건부 매물 전이까지 통과할 수 있다.
      * 호출자가 이어서 잡는 매물 잠금은 같은 트랜잭션의 같은 행이라 다시 기다리지 않는다.
      */
     public PriceOfferService.PayableOffer requirePayable(Long priceOfferId, Long buyerId) {
         offers.lockListingForOffer(priceOfferId).orElseThrow(OfferErrors::notFound);
-        OfferRepository.Row row = offers.find(priceOfferId).orElseThrow(OfferErrors::notFound);
+        OfferRepository.PayableRow row = offers.lockPayable(priceOfferId).orElseThrow(OfferErrors::notFound);
         if (row.buyerId() != buyerId) {
             throw OfferErrors.payerForbidden();
         }
