@@ -62,9 +62,9 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
   // 홈은 탭 루트라 뒤로가 없다. 예전엔 표에 없어 defaultChrome으로 떨어졌는데,
   // 표에 없는 것과 "뒤로가 없어야 한다"는 결정은 구분돼야 한다.
   { path: '/', chrome: { wide: true, bottomNav: true, padBottom: 'pb-24' } },
-  // 라스트콜은 하단 탭이 아니다(탭은 홈·자동구매·판매·채팅·마이). 헤더 달력 아이콘과
+  // 임박 공연은 하단 탭이 아니다(탭은 홈·자동구매·판매·채팅·마이). 헤더 달력 아이콘과
   // 홈 본문에서만 들어오므로 백바가 없으면 화면 안에 나갈 길이 없다.
-  { path: '/lastcall', chrome: { backBar: { title: '라스트콜' }, wide: true, bottomNav: true, padBottom: 'pb-24' } },
+  { path: '/lastcall', chrome: { backBar: { title: '임박 공연' }, wide: true, bottomNav: true, padBottom: 'pb-24' } },
   {
     path: '/tickets/:ticketId',
     // 하단 탭 대신 화면 자체의 고정 액션바가 자리를 쓴다.

@@ -18,7 +18,7 @@ export default function MobileHeader() {
         </NavLink>
         <NavLink
           to="/?lastcall=1&view=calendar#lastcall"
-          aria-label="라스트콜 달력"
+          aria-label="임박 공연 달력"
           className={iconButton}
         >
           <CalendarIcon />
