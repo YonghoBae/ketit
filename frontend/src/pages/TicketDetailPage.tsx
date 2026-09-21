@@ -41,7 +41,7 @@ export default function TicketDetailPage() {
 
   const board = sessionBoards[ticket.id]
   const session = board?.sessions.find((s) => s.id === sessionId)
-  // 어느 회차를 골라도 원본 `.showtime` 표기 — `8/25(월) 19:30` + D-day 배지.
+  // 어느 회차를 골라도 원본 `.showtime` 표기 — `8/25(화) 19:30` + D-day 배지.
   const showtime = session ? sessionShowtime(session) : ticket.dateLabel
   const dday = session ? session.dday : ticket.dday
   const seller = sellersByTicket[ticket.id]

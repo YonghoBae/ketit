@@ -138,9 +138,9 @@ describe('AgentCreatePage', () => {
     const user = userEvent.setup()
     renderAt('/agents/new')
     // 기본값은 원본과 같은 8/25 · 8/27 두 회차다.
-    const first = screen.getByRole('button', { name: '8/25(월) 19:30' })
-    const second = screen.getByRole('button', { name: '8/27(수) 19:30' })
-    const third = screen.getByRole('button', { name: '8/29(금) 19:30' })
+    const first = screen.getByRole('button', { name: '8/25(화) 19:30' })
+    const second = screen.getByRole('button', { name: '8/27(목) 19:30' })
+    const third = screen.getByRole('button', { name: '8/29(토) 19:30' })
     expect(first).toHaveAttribute('aria-pressed', 'true')
     expect(second).toHaveAttribute('aria-pressed', 'true')
     await user.click(third)
@@ -242,7 +242,7 @@ describe('AgentCreatePage', () => {
 
     // 원본에서 이 조건들이 보이는 곳은 카드가 아니라 검토 화면이다.
     expect(screen.getByText('희망 회차').nextElementSibling).toHaveTextContent(
-      '8/25(월) 19:30, 8/27(수) 19:30',
+      '8/25(화) 19:30, 8/27(목) 19:30',
     )
     expect(screen.getByText('좌석 형태 · 등급').nextElementSibling).toHaveTextContent(
       '지정석 · VIP석 / R석',

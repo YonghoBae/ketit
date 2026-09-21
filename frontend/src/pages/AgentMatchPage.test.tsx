@@ -23,7 +23,7 @@ describe('AgentMatchPage', () => {
     expect(screen.getByText('설정한 조건을 100% 충족하는 티켓이 매칭되었어요')).toBeInTheDocument()
     expect(screen.getByText('148,000원 / 매')).toBeInTheDocument()
     expect(screen.getByText('선택 회차').nextElementSibling).toHaveTextContent(
-      '8/25(월) 19:30',
+      '8/25(화) 19:30',
     )
     expect(screen.getByText('좌석 정보').nextElementSibling).toHaveTextContent(
       'R석 2층 3열 · 2매 연석 보증',

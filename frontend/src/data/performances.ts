@@ -45,7 +45,7 @@ export function findMockPerformance(tickets: Ticket[], id: string): MockPerforma
   return groupByPerformance(tickets).find((performance) => performance.id === id) ?? null
 }
 
-/** `8/25(월) 19:30` 같은 표기에서 날짜만 추려 첫 회차~마지막 회차로 줄인다. */
+/** `8/25(화) 19:30` 같은 표기에서 날짜만 추려 첫 회차~마지막 회차로 줄인다. */
 function sessionRangeLabel(group: Ticket[]): string | null {
   const dates = [...new Set(group.map((t) => t.dateLabel.split('(')[0]))].sort()
   if (dates.length === 0) return null
