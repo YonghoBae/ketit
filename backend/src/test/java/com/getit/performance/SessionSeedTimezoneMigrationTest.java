@@ -53,10 +53,11 @@ class SessionSeedTimezoneMigrationTest {
         jdbc.sql("""
                 INSERT INTO performance_session (id, performance_id, starts_at, created_at)
                 VALUES
-                    (5751, 61998, '2026-10-01 14:00:00', UTC_TIMESTAMP(6)),
-                    (5752, 61998, '2026-10-01 05:00:00', UTC_TIMESTAMP(6)),
-                    (5753, 61999, '2026-10-02 19:00:00', UTC_TIMESTAMP(6)),
-                    (5754, 61999, '2026-10-03 14:00:00', UTC_TIMESTAMP(6))
+                    (5751, 61998, '2026-10-01 14:00:00', '2026-09-18 02:20:39.179855'),
+                    (5752, 61998, '2026-10-01 05:00:00', '2026-09-18 02:20:39.179855'),
+                    (5753, 61999, '2026-10-02 19:00:00', '2026-09-18 04:56:52.130736'),
+                    -- 시드 배치가 아닌 회차. 시각이 14:00이어도 건드리지 않는다.
+                    (5754, 61999, '2026-10-03 14:00:00', '2026-09-19 00:00:00.000000')
                 """).update();
         insertListing(61981L, BAD_WITH_CANONICAL, "2026-09-18 02:20:39.179855");
         insertListing(61982L, BAD_WITHOUT_CANONICAL, "2026-09-18 04:56:52.722077");
@@ -78,9 +79,14 @@ class SessionSeedTimezoneMigrationTest {
 
     @Test
     void repairsOnlyKnownSeedBatchesAndMergesAnExistingCanonicalSession() throws Exception {
+        // 5751(14:00, 시드 배치) → 05:00으로 고쳐야 하는데 같은 공연에 05:00 회차(5752)가 이미
+        // 있다. (performance_id, starts_at) 유니크 키 때문에 새로 만들 수 없으므로 매물과
+        // 에이전트를 5752로 옮기고 5751을 지운다.
+        // 5753(19:00, 시드 배치) → 10:00. 짝이 없으므로 제자리에서 시각만 바꾼다.
+        // 5754(14:00, 시드 배치 아님) → 그대로 둔다.
         try (Connection connection = dataSource.getConnection()) {
             ScriptUtils.executeSqlScript(connection,
-                    new ClassPathResource("db/migration/V61__repair_dev_seed_session_times.sql"));
+                    new ClassPathResource("db/migration/V62__repair_dev_seed_session_times_again.sql"));
         }
 
         assertThat(sessionIdOfListing(61981L)).isEqualTo(CANONICAL);
