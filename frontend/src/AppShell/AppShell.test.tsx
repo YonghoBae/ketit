@@ -31,6 +31,17 @@ describe('mobile bottom nav', () => {
 })
 
 describe('desktop header', () => {
+  it.each(['/lastcall', '/lastcall?view=calendar', '/lastcall?view=list'])(
+    'marks only the lastcall tab as current on %s',
+    (path) => {
+      renderAt(path)
+      const nav = within(screen.getByRole('navigation', { name: '주요 메뉴' }))
+      expect(nav.getByRole('link', { name: '임박 공연 달력' })).toHaveAttribute('aria-current', 'page')
+      expect(nav.getByRole('link', { name: '마켓' })).not.toHaveAttribute('aria-current')
+      expect(nav.getAllByRole('link', { current: 'page' })).toHaveLength(1)
+    },
+  )
+
   it('exposes every destination the mobile chrome has, with the right hrefs', () => {
     renderAt('/')
     const header = screen.getByRole('banner', { name: '데스크톱 헤더' })

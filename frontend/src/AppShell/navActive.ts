@@ -11,6 +11,9 @@ const extraPrefixes: Record<string, string[]> = {
 }
 
 export function isNavActive(to: string, pathname: string) {
-  if (to === '/') return pathname === '/' || pathname === '/lastcall'
-  return (extraPrefixes[to] ?? [to]).some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))
+  const destination = to.split(/[?#]/, 1)[0]
+  if (destination === '/') return pathname === '/'
+  return (extraPrefixes[destination] ?? [destination]).some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+  )
 }
