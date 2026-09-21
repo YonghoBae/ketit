@@ -40,6 +40,7 @@ const menuGroups = [
     title: '프로필 · 계정',
     entries: [
       ['프로필 관리', '/my/profile'],
+      ['비밀번호 변경', '/password-reset?mode=change'],
       ['배송지 관리', '/my/addresses'],
       ['알림 설정', '/my/notifications'],
       ['판매 제재 이력', '/my/violations'],

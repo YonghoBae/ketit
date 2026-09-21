@@ -6,6 +6,8 @@ import { ApiError, accountApi, type PhoneVerificationIssued } from '../api'
 import PasswordResetPage from './PasswordResetPage'
 
 vi.mock('../config/runtime', () => ({ USE_MOCK_API: false, USE_REAL_API: true }))
+const auth = vi.hoisted(() => ({ token: null as string | null, logout: vi.fn(async () => undefined) }))
+vi.mock('../auth/AuthProvider', () => ({ useAuth: () => auth }))
 
 const issued: PhoneVerificationIssued = {
   id: 91,
@@ -39,6 +41,8 @@ function renderPage() {
 }
 
 afterEach(() => {
+  auth.token = null
+  auth.logout.mockClear()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -90,6 +94,32 @@ describe('PasswordResetPage', () => {
     expect(accountApi.resetPassword).toHaveBeenCalledWith({
       phoneVerificationId: issued.id, code: issued.code, newPassword: 'password123',
     })
+  })
+
+  it('clears the signed-in session after changing the password from My', async () => {
+    auth.token = 'access-token'
+    vi.spyOn(accountApi, 'resetPassword').mockResolvedValue(undefined)
+    const user = userEvent.setup()
+    render(
+      <MemoryRouter initialEntries={['/password-reset?mode=change']}>
+        <Routes>
+          <Route path="/password-reset" element={<PasswordResetPage />} />
+          <Route path="/login" element={<h1>로그인 도착</h1>} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByText('계정 보안')).toBeInTheDocument()
+    expect(screen.getByText('가입할 때 인증한 휴대전화번호로 본인을 확인한 뒤 비밀번호를 변경합니다.')).toBeInTheDocument()
+    expect(screen.queryByText('비밀번호가 기억났나요?')).not.toBeInTheDocument()
+
+    await passPhoneVerification(user)
+    await user.type(await screen.findByLabelText('새 비밀번호'), 'password123')
+    await user.type(screen.getByLabelText('새 비밀번호 확인'), 'password123')
+    await user.click(screen.getByRole('button', { name: '비밀번호 변경' }))
+
+    expect(await screen.findByRole('heading', { name: '로그인 도착' })).toBeInTheDocument()
+    expect(auth.logout).toHaveBeenCalledOnce()
   })
 
   it('offers signup when the proven number has no account', async () => {
