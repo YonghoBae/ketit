@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -32,7 +32,32 @@ function renderPage() {
   return render(<MemoryRouter initialEntries={['/tickets/5121']}><Routes><Route path="/tickets/:ticketId" element={<ApiTicketDetailPage />} /></Routes></MemoryRouter>)
 }
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+const dutchBase = { startPrice: 130000, floorPrice: 60000, stepAmount: 10000, stepIntervalMin: 10, startedAt: '2026-09-03T09:00:00+09:00' }
+
+/**
+ * 가짜 시계에서 조회 응답(마이크로태스크)을 흘려보낸다. `shouldAdvanceTime`을 쓰지 않는 이유는
+ * 전체 스위트 부하에서 실제 1초가 흘러 countdown이 한 칸 밀렸기 때문이다(8회 중 3회 실패).
+ */
+async function flush(ms = 0) {
+  await act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+  await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+}
+
+/** 상세 조회가 부를 때마다 다음 응답을 준다. 마지막 것은 계속 되풀이한다. */
+function mockListingSequence(...listings: object[]) {
+  let calls = 0
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const payload = String(input).includes('/api/listings/')
+      ? { ...listing, ...listings[Math.min(calls++, listings.length - 1)] }
+      : performance
+    return new Response(JSON.stringify(payload), { status: 200, headers: { 'Content-Type': 'application/json' } })
+  })
+}
 
 describe('ApiTicketDetailPage', () => {
   it('renders listing, seller, offer and purchase data from the API contract', async () => {
@@ -63,5 +88,62 @@ describe('ApiTicketDetailPage', () => {
     expect(await screen.findByText('현재 판매 완료 상태라 구매할 수 없어요.')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /안전결제/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /가격제안/ })).not.toBeInTheDocument()
+  })
+
+  describe('자동인하 매물', () => {
+    const dropping = {
+      type: 'DUTCH', negotiable: false, offerAvailable: false, remainingOfferCount: null,
+      currentUnitPrice: 120000, discountRate: 9, pricedAt: '2026-09-03T10:00:00+09:00',
+      dutch: { ...dutchBase, nextDropAt: '2026-09-03T10:09:58+09:00', nextUnitPrice: 110000 },
+    }
+
+    it('shows the badge, a live countdown to the next price and a wait-or-buy CTA', async () => {
+      vi.useFakeTimers()
+      vi.setSystemTime(new Date('2026-09-03T10:00:00+09:00'))
+      mockListingSequence(dropping)
+      renderPage()
+      await flush()
+      const section = screen.getByRole('region', { name: '다음 인하까지' })
+      expect(screen.getByText('자동인하', { selector: 'span' })).toBeInTheDocument()
+      expect(section).toHaveTextContent('00:09:58')
+      expect(section).toHaveTextContent('다음 가격 110,000원')
+      // 바닥 금액은 어디에도 적지 않는다.
+      expect(document.body).not.toHaveTextContent('60,000원')
+      expect(screen.getByText('기다리면 더 내려가지만, 그 전에 다른 사람이 살 수 있어요.')).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: '지금 240,000원에 안전결제' })).toBeInTheDocument()
+
+      await flush(3000)
+      expect(section).toHaveTextContent('00:09:55')
+    })
+
+    it('reads the listing again at zero and announces the drop without a loading screen', async () => {
+      vi.useFakeTimers()
+      vi.setSystemTime(new Date('2026-09-03T10:09:56+09:00'))
+      mockListingSequence(
+        { ...dropping, pricedAt: '2026-09-03T10:09:56+09:00' },
+        { ...dropping, currentUnitPrice: 110000, pricedAt: '2026-09-03T10:10:00+09:00', dutch: { ...dutchBase, nextDropAt: '2026-09-03T10:20:00+09:00', nextUnitPrice: 100000 } },
+      )
+      renderPage()
+      await flush()
+      expect(screen.getByText('120,000원', { selector: 'strong' })).toBeInTheDocument()
+      expect(screen.getByRole('status')).toHaveTextContent('')
+
+      await flush(5000)
+
+      expect(screen.getByText('110,000원', { selector: 'strong' })).toHaveClass('price-drop')
+      expect(screen.getByRole('status')).toHaveTextContent('가격이 110,000원으로 내려갔어요.')
+      expect(screen.getByRole('region', { name: '다음 인하까지' })).toHaveTextContent('다음 가격 100,000원')
+      expect(screen.queryByText('티켓 정보를 불러오는 중이에요.')).not.toBeInTheDocument()
+    })
+
+    it('says the drops are over at the floor instead of "자동인하 중"', async () => {
+      mockListingSequence({ ...dropping, dutch: { ...dutchBase, nextDropAt: null, nextUnitPrice: null } })
+      renderPage()
+      const section = await screen.findByRole('region', { name: '자동인하 종료' })
+      expect(section).toHaveTextContent('최저가')
+      expect(screen.queryByText('자동인하 중')).not.toBeInTheDocument()
+      expect(screen.queryByText(/기다리면 더 내려가지만/)).not.toBeInTheDocument()
+      expect(screen.getByRole('link', { name: '240,000원 안전결제' })).toBeInTheDocument()
+    })
   })
 })

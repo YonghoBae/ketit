@@ -19,6 +19,14 @@
 - **막대는 정가→최저가 구간에서 얼마나 내려왔는지다** — `(faceValue - currentUnitPrice) / (faceValue - floorPrice)`. 남은 시간이 아니라 내려온 값을 재는 이유는, 시간을 재면 바로 위 countdown과 같은 말이 되기 때문이다. 이 막대는 매물끼리 비교되는 값(어느 것이 바닥에 가까운가)을 말한다. 위 문장과 같은 값을 다르게 말할 뿐이라 `aria-hidden`이다.
 - 목록이 비면(로딩도 오류도 아닌데 `items.length === 0`) 구획 전체를 그리지 않는다 — 홈 네 구획 공통 규칙이다(design spec §7, 루트 `frontend/CLAUDE.md`). 로딩·오류는 이 규칙과 무관하게 그대로 보인다.
 
+## 매물 상세
+
+- 티켓 상세(`ApiTicketDetailPage`)도 같은 `presentation()`·`countdown()`·`atFloor()`를 쓴다. 블록은 `features/ticket/DutchPriceBlock`이다(2026-09-23, S15P21B105-246). 예전 상세는 다음 인하 **시각**만 적어 홈 카드보다 정적이었다.
+- 0초가 되면 `useListingDetail().refresh()`로 매물만 다시 읽는다. `reload()`는 로딩 화면을 거쳐 스크롤과 고른 양도 방식을 잃으므로 쓰지 않는다. 같은 경계가 그대로 오면 2초 뒤 한 번 더 묻고, 실패하면 가격을 두고 `다시 확인` 버튼을 둔다.
+- 가격이 실제로 내려간 순간에만 숫자가 떨어지는 움직임(`.price-drop`, 동작 줄이기 설정 시 없음)과 `role="status"` 안내를 붙인다. countdown 자체에는 aria-live를 걸지 않는다.
+- 최저가에 닿으면 `자동인하 종료 / 최저가`로 바꾼다. 예전에는 제목이 `자동인하 중`으로 남아 본문의 `최저가에 도달했어요`와 서로 모순됐다.
+- 상세에서도 `floorPrice` 금액은 적지 않는다.
+
 ## Preview 검증
 
 - `/design/home-dutch-preview.html`에서 진행 중, 최저가 도달, 빈 목록, 오류 후 재시도, 5초 경계 재조회 상태를 확인한다.

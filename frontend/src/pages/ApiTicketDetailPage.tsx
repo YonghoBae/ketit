@@ -7,6 +7,8 @@ import { won } from '../data/mockData'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
 import PosterImage from '../features/common/PosterImage'
 import { genreLabel } from '../api/catalog'
+import { atFloor } from '../features/home-dutch/model'
+import DutchPriceBlock from '../features/ticket/DutchPriceBlock'
 
 const deliveryInfo = {
   PIN: { label: '모바일 PIN', hint: '예매처 링크 또는 PIN 전달', fee: 0 },
@@ -28,8 +30,17 @@ export default function ApiTicketDetailPage() {
   const { ticketId } = useParams()
   const { token, user } = useAuth()
   const listingId = ticketId && /^\d+$/.test(ticketId) ? Number(ticketId) : null
-  const { data, loading, error, notFound } = useListingDetail(listingId, token)
+  const { data, loading, error, notFound, refresh } = useListingDetail(listingId, token)
   const [deliveryIndex, setDeliveryIndex] = useState(0)
+  // 자동인하로 가격이 내려간 것을 이 화면에 머무는 동안 본 적이 있는지. 처음 받은 가격에는
+  // 움직임도 안내도 붙이지 않는다 — 들어오자마자 "내려갔어요"라고 하면 거짓말이다.
+  const [seenPrice, setSeenPrice] = useState<number | null>(null)
+  const [dropNotice, setDropNotice] = useState('')
+  const price = data?.listing.currentUnitPrice ?? null
+  if (price !== null && price !== seenPrice) {
+    if (seenPrice !== null && price < seenPrice) setDropNotice(`가격이 ${won(price)}으로 내려갔어요.`)
+    setSeenPrice(price)
+  }
 
   if (listingId === null || notFound) return <Navigate to="/" replace />
   if (loading) return <LoadingState message="티켓 정보를 불러오는 중이에요." />
@@ -46,6 +57,9 @@ export default function ApiTicketDetailPage() {
     : [listing.seatGrade, listing.floor ? `${listing.floor}층` : '', listing.zone, listing.rowNo ? `${listing.rowNo}열` : '', listing.seatNumbers?.length ? `${listing.seatNumbers.join(', ')}번` : ''].filter(Boolean).join(' ')
   const discountRate = listing.discountRate ?? Math.floor(((listing.faceValue - listing.currentUnitPrice) * 100) / listing.faceValue)
   const total = listing.currentUnitPrice * listing.quantity + (selectedDeliveryInfo?.fee ?? 0)
+  const dutch = listing.type === 'DUTCH' ? listing.dutch ?? null : null
+  // 더 내려갈 수 있는 자동인하 매물. 구매 버튼이 "지금 사는 것"과 "기다리는 것"의 갈림길이 된다.
+  const dropping = !!dutch && !atFloor(dutch)
 
   return <div className="flex flex-col gap-5">
     <h1 className="sr-only">티켓 상세</h1>
@@ -62,7 +76,13 @@ export default function ApiTicketDetailPage() {
 
       <div className="flex min-w-0 flex-col gap-5">
         <header>
-          <span className={`inline-flex rounded-pill px-2.5 py-1 text-xs font-bold ${available ? 'bg-green-soft text-brand-green' : 'bg-soft text-ink-secondary'}`}>{statusLabel[listing.status]}</span>
+          {/* 거래 방식은 스크롤하기 전에 보여야 한다. 가격 아래 블록까지 내려와야 자동인하인 줄
+              알면, 첫 화면에서는 일반 매물과 구분되지 않는다. 바닥에 닿아도 방식은 그대로라
+              배지는 남긴다. */}
+          <div className="flex flex-wrap gap-1.5">
+            <span className={`inline-flex rounded-pill px-2.5 py-1 text-xs font-bold ${available ? 'bg-green-soft text-brand-green' : 'bg-soft text-ink-secondary'}`}>{statusLabel[listing.status]}</span>
+            {dutch && <span className="inline-flex rounded-pill border border-orange bg-orange-soft px-2.5 py-1 text-xs font-bold text-ink">자동인하</span>}
+          </div>
           <p className="mt-3 text-xs font-bold text-brand-green">{genreLabel(performance.genre)}</p>
           <h2 className="mt-1 text-xl font-extrabold tracking-[-0.035em] text-ink">{performanceTitle(performance.title, performance.venueName)}</h2>
           <p className="mt-2 text-sm text-ink-secondary">{dateTime.format(new Date(listing.sessionStartsAt))} · {performance.venueName}</p>
@@ -70,8 +90,9 @@ export default function ApiTicketDetailPage() {
 
         <div>
           <p className="text-sm text-ink-secondary line-through">1매 정가 {won(listing.faceValue)}</p>
-          <p className="flex items-baseline gap-2"><strong className="text-2xl font-extrabold text-ink">{won(listing.currentUnitPrice)}</strong><span className="text-sm font-bold text-brand-green">-{discountRate}%</span><span className="text-xs text-ink-secondary">1매 기준</span></p>
-          {listing.type === 'DUTCH' && <div className="mt-2 rounded-md border border-orange bg-orange-soft p-3 text-xs text-ink"><strong>자동인하 중</strong>{listing.dutch?.nextUnitPrice && listing.dutch.nextDropAt ? <p className="mt-1">{dateTime.format(new Date(listing.dutch.nextDropAt))}에 {won(listing.dutch.nextUnitPrice)}으로 내려가요.</p> : <p className="mt-1">현재 최저가에 도달했어요.</p>}</div>}
+          <p className="flex items-baseline gap-2"><strong key={listing.currentUnitPrice} className={`text-2xl font-extrabold text-ink tabular-nums ${dropNotice ? 'price-drop' : ''}`}>{won(listing.currentUnitPrice)}</strong><span className="text-sm font-bold text-brand-green">-{discountRate}%</span><span className="text-xs text-ink-secondary">1매 기준</span></p>
+          {dutch && <DutchPriceBlock dutch={dutch} pricedAt={listing.pricedAt} onDue={refresh} />}
+          <p role="status" className="sr-only">{dropNotice}</p>
         </div>
 
         <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -111,9 +132,14 @@ export default function ApiTicketDetailPage() {
             누를 수 없는 것을 큰 주 버튼으로 보여 주면 그게 왜 안 되는지를 사용자가
             눌러 본 뒤에야 알게 된다. */}
         {mine ? <p role="status" className="rounded-md bg-soft p-4 text-center text-sm font-bold text-ink-secondary">내가 등록한 매물이에요. <Link className="underline" to="/my/listings">판매 관리</Link>에서 수정하거나 받은 제안을 볼 수 있어요.</p>
-        : available ? <div className={`grid gap-2 ${listing.offerAvailable ? 'sm:grid-cols-2' : ''}`}>
+        : available ? <div className="flex flex-col gap-2">
+          {/* 자동인하가 성립하는 이유를 버튼 바로 위에서 한 번 말한다. 기다리면 싸지는 것만 보이면
+              기다리는 쪽이 늘 옳아 보인다 — 그 사이 다른 사람이 산다는 쪽이 이 방식의 절반이다. */}
+          {dropping && <p className="text-center text-xs text-ink-secondary">기다리면 더 내려가지만, 그 전에 다른 사람이 살 수 있어요.</p>}
+          <div className={`grid gap-2 ${listing.offerAvailable ? 'sm:grid-cols-2' : ''}`}>
           {listing.offerAvailable && <Link to={`/tickets/${listing.listingId}/offers`} className="flex min-h-[52px] items-center justify-center rounded-md border border-line bg-surface px-4 text-sm font-bold text-ink">가격제안{listing.remainingOfferCount === null ? '' : ` · ${listing.remainingOfferCount}회 남음`}</Link>}
-          <Link to={`/checkout/${listing.listingId}`} className="flex min-h-[52px] items-center justify-center rounded-md bg-ink px-4 text-base font-bold text-surface">{won(total)} 안전결제</Link>
+          <Link to={`/checkout/${listing.listingId}`} className="flex min-h-[52px] items-center justify-center rounded-md bg-ink px-4 text-base font-bold text-surface">{dropping ? `지금 ${won(total)}에 안전결제` : `${won(total)} 안전결제`}</Link>
+          </div>
         </div> : <p role="status" className="rounded-md bg-soft p-4 text-center text-sm font-bold text-ink-secondary">현재 {statusLabel[listing.status]} 상태라 구매할 수 없어요.</p>}
       </div>
     </div>
