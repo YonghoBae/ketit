@@ -66,14 +66,22 @@ public class PerformanceViewRepository {
      * {@code GET /api/performances}가 같은 이름으로 돌려주는 값과 어긋나면 화면마다 매물 수가
      * 달라진다.
      */
+    /**
+     * 적격 매물 집계에서 <b>지난 회차를 직접 뺀다</b>({@code s.starts_at > :now}). 그 매물은
+     * {@code LIST-STATE-008}에 따라 스케줄러가 {@code deleted_at}을 채워 빼 주지만, 스케줄러는
+     * 60초 주기라 그 사이에 이미 시작한 공연이 순위에 남고 스케줄러가 멈추면 계속 남는다.
+     * {@code PERF-VIEW-002}가 말하는 것은 "<b>지금</b> 거래 가능한 매물"이므로 조회 시점에 직접
+     * 확인한다 — 홈 더치({@code HomeDutchRepository})·신규 티켓({@code RecentListingRepository})이
+     * 이미 같은 조건을 직접 본다.
+     */
     List<PopularRow> popular(Instant since, Instant now, int limit, String genre) {
         String genreFilter = genre == null ? "" : " WHERE p.genre = :genre";
         var spec = jdbc.sql("""
                         SELECT p.id AS performance_id, p.title, p.genre, p.venue_name, p.poster_url,
                                p.starts_on, p.ends_on,
-                               v.view_count, a.listing_count, a.dutch_listing_count,
+                               v.viewer_count, a.listing_count, a.dutch_listing_count,
                                a.lowest_normal_price, a.lowest_unit_price
-                        FROM (SELECT performance_id, COUNT(*) AS view_count
+                        FROM (SELECT performance_id, COUNT(DISTINCT user_id) AS viewer_count
                               FROM performance_view
                               WHERE viewed_at >= :since
                               GROUP BY performance_id) v
@@ -86,9 +94,9 @@ public class PerformanceViewRepository {
                               FROM listing l
                               JOIN performance_session s ON s.id = l.session_id
                               LEFT JOIN listing_dutch d ON d.listing_id = l.id
-                              WHERE l.status = 'AVAILABLE' AND l.deleted_at IS NULL
+                              WHERE l.status = 'AVAILABLE' AND l.deleted_at IS NULL AND s.starts_at > :now
                               GROUP BY s.performance_id) a ON a.performance_id = p.id%s
-                        ORDER BY v.view_count DESC, p.id ASC
+                        ORDER BY v.viewer_count DESC, p.id ASC
                         LIMIT :limit
                         """.formatted(UNIT_PRICE, genreFilter))
                 .param("since", since)
@@ -100,9 +108,47 @@ public class PerformanceViewRepository {
         return spec.query((rs, rowNum) -> new PopularRow(rs.getLong("performance_id"), rs.getString("title"),
                         rs.getString("genre"), rs.getString("venue_name"), rs.getString("poster_url"),
                         rs.getObject("starts_on", LocalDate.class), rs.getObject("ends_on", LocalDate.class),
-                        rs.getLong("view_count"), rs.getLong("listing_count"), rs.getLong("dutch_listing_count"),
+                        rs.getLong("viewer_count"), rs.getLong("listing_count"), rs.getLong("dutch_listing_count"),
                         rs.getObject("lowest_normal_price", Integer.class), rs.getInt("lowest_unit_price")))
                 .list();
+    }
+
+    /**
+     * 인기 순위에 오른 공연이 있는 장르와 그 공연 수({@code PERF-VIEW-006}).
+     *
+     * <p><b>{@link #popular}와 같은 술어를 쓴다.</b> 홈의 장르 탭이 이 목록으로 만들어지므로,
+     * 조건이 조금이라도 다르면 "탭은 있는데 눌러도 빈 화면"이 생긴다 — 실제로 탭이
+     * {@code PERF-BROWSE-003}(거래 가능한 매물이 있는 공연 수)으로 만들어져 있어서, 매물은
+     * 있지만 24시간 안에 아무도 보지 않은 장르가 늘 빈 결과를 냈다.
+     *
+     * <p>세는 것은 <b>공연 수</b>다({@code GenreListResponse}와 같은 단위). 순위의 정렬 축인
+     * 조회한 회원 수가 아니다 — 이 목록은 순서를 만들지 않고 "무엇을 누를 수 있는가"만 말한다.
+     */
+    List<GenreCount> popularGenres(Instant since, Instant now) {
+        return jdbc.sql("""
+                        SELECT p.genre AS genre, COUNT(DISTINCT p.id) AS performance_count
+                        FROM (SELECT performance_id
+                              FROM performance_view
+                              WHERE viewed_at >= :since
+                              GROUP BY performance_id) v
+                        JOIN performance p ON p.id = v.performance_id
+                        JOIN (SELECT s.performance_id
+                              FROM listing l
+                              JOIN performance_session s ON s.id = l.session_id
+                              WHERE l.status = 'AVAILABLE' AND l.deleted_at IS NULL AND s.starts_at > :now
+                              GROUP BY s.performance_id) a ON a.performance_id = p.id
+                        WHERE p.genre IS NOT NULL AND p.genre <> ''
+                        GROUP BY p.genre
+                        ORDER BY COUNT(DISTINCT p.id) DESC, p.genre ASC
+                        """)
+                .param("since", since)
+                .param("now", now)
+                .query((rs, rowNum) -> new GenreCount(rs.getString("genre"), rs.getLong("performance_count")))
+                .list();
+    }
+
+    /** 장르 한 줄. {@code GenreListResponse.Item}과 같은 단위(공연 수)다. */
+    public record GenreCount(String genre, long performanceCount) {
     }
 
     /**
@@ -136,7 +182,7 @@ public class PerformanceViewRepository {
 
     /** 순위 한 줄. 화면이 쓰는 값만 담는다. */
     public record PopularRow(long performanceId, String title, String genre, String venueName, String posterUrl,
-            LocalDate startsOn, LocalDate endsOn, long viewCount, long listingCount, long dutchListingCount,
+            LocalDate startsOn, LocalDate endsOn, long viewerCount, long listingCount, long dutchListingCount,
             Integer lowestNormalPrice, int lowestUnitPrice) {
     }
 }

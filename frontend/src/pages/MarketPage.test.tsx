@@ -104,7 +104,7 @@ describe('MarketPage — 실제 API 모드', () => {
       posterUrl: null,
       startsOn: '2026-12-01',
       endsOn: '2026-12-31',
-      viewCount: 10,
+      viewerCount: 10,
       listingCount: 3,
       dutchListingCount: 0,
       lowestNormalPrice: 38000,

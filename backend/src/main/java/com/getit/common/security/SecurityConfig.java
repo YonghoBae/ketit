@@ -85,8 +85,9 @@ public class SecurityConfig {
             "/api/performances/*/seat-grades",
             "/api/performances/*/sessions",
             "/api/performances/*/listings",
-            // /api/performances/*는 한 세그먼트만 삼킨다. lastcall/calendar는 두 세그먼트라 따로 적는다.
+            // /api/performances/*는 한 세그먼트만 삼킨다. 두 세그먼트짜리는 따로 적는다.
             "/api/performances/lastcall/calendar",
+            "/api/performances/popular/genres",
             "/api/listings/*",
             "/api/home/dutch-listings",
             "/api/home/recent-listings",

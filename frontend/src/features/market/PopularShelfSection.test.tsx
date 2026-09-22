@@ -13,7 +13,7 @@ function item(performanceId: number) {
     posterUrl: null,
     startsOn: '2026-12-01',
     endsOn: '2026-12-31',
-    viewCount: 10,
+    viewerCount: 10,
     listingCount: 3,
     dutchListingCount: 0,
     lowestNormalPrice: 38000,
@@ -25,10 +25,15 @@ function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status })
 }
 
-/** genre 목록·popular 두 엔드포인트를 URL로 갈라 응답한다. */
+/**
+ * genre 목록·popular 두 엔드포인트를 URL로 갈라 응답한다.
+ *
+ * **장르 분기를 먼저 본다.** 순위 장르 목록은 `/api/performances/popular/genres`라
+ * `/api/performances/popular`를 문자열로 포함한다 — 순서가 바뀌면 장르 요청이 순위 응답을 받는다.
+ */
 function stubFetch(popular: () => Response) {
   const fetchMock = vi.fn((url: string) => {
-    if (url.includes('/api/performances/genres')) {
+    if (url.includes('/api/performances/popular/genres')) {
       return Promise.resolve(json({ items: [{ genre: '뮤지컬', performanceCount: 12 }] }))
     }
     return Promise.resolve(popular())
@@ -36,6 +41,13 @@ function stubFetch(popular: () => Response) {
   vi.stubGlobal('fetch', fetchMock)
   return fetchMock
 }
+
+/**
+ * 순위 조회만 센다. 장르 목록은 `/api/performances/popular/genres`라 같은 접두사를 갖는다 —
+ * 단순 `includes`로 세면 장르 요청까지 순위 호출로 잡힌다.
+ */
+const isPopularCall = (url: string) =>
+  url.includes('/api/performances/popular') && !url.includes('/api/performances/popular/genres')
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -64,7 +76,7 @@ describe('PopularShelfSection', () => {
 
   it('실패하면 다른 데이터로 갈아타지 않고 오류와 다시 시도를 보여준다', async () => {
     const fetchMock = vi.fn((url: string) => {
-      if (url.includes('/api/performances/genres')) return Promise.resolve(json({ items: [] }))
+      if (url.includes('/api/performances/popular/genres')) return Promise.resolve(json({ items: [] }))
       return Promise.resolve(json({ code: 'INTERNAL_ERROR', message: '실패' }, 500))
     })
     vi.stubGlobal('fetch', fetchMock)
@@ -75,7 +87,7 @@ describe('PopularShelfSection', () => {
     expect(screen.queryByRole('list', { name: '조회수 순 공연 목록' })).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '인기 순위' })).toBeInTheDocument()
 
-    const popularCalls = () => fetchMock.mock.calls.filter((call) => (call[0] as string).includes('/api/performances/popular')).length
+    const popularCalls = () => fetchMock.mock.calls.filter((call) => isPopularCall(call[0] as string)).length
     expect(popularCalls()).toBe(1)
 
     const user = userEvent.setup()
@@ -85,7 +97,7 @@ describe('PopularShelfSection', () => {
 
   it.each([0, 1, 4])('장르 결과가 %i건일 때 건수에 맞게 표시하고 다른 장르로 돌아갈 수 있다', async (count) => {
     const fetchMock = vi.fn((url: string) => {
-      if (url.includes('/api/performances/genres')) {
+      if (url.includes('/api/performances/popular/genres')) {
         return Promise.resolve(json({ items: [{ genre: '뮤지컬', performanceCount: 4 }, { genre: '콘서트', performanceCount: 8 }] }))
       }
       const genre = new URL(url, 'http://localhost').searchParams.get('genre')
@@ -119,7 +131,7 @@ describe('PopularShelfSection', () => {
 
   it('장르 칩을 누르면 그 장르로 다시 부른다', async () => {
     const fetchMock = vi.fn((url: string) => {
-      if (url.includes('/api/performances/genres')) {
+      if (url.includes('/api/performances/popular/genres')) {
         return Promise.resolve(json({ items: [{ genre: '뮤지컬', performanceCount: 12 }, { genre: '콘서트', performanceCount: 8 }] }))
       }
       return Promise.resolve(json({ items: [1, 2, 3, 4, 5].map(item), windowHours: 24 }))
@@ -133,7 +145,7 @@ describe('PopularShelfSection', () => {
     await user.click(screen.getByRole('button', { name: /뮤지컬/ }))
 
     await waitFor(() => {
-      const lastPopularCall = fetchMock.mock.calls.filter((call) => (call[0] as string).includes('/api/performances/popular')).at(-1)
+      const lastPopularCall = fetchMock.mock.calls.filter((call) => isPopularCall(call[0] as string)).at(-1)
       expect(new URL(lastPopularCall![0] as string, 'http://localhost').searchParams.get('genre')).toBe('뮤지컬')
     })
   })

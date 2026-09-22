@@ -66,4 +66,12 @@ public class PerformanceViewService {
         }
         return ranking.popular(now.minus(RANKING_WINDOW), now, limit, genre);
     }
+
+    /**
+     * 인기 순위에 오른 공연이 있는 장르({@code PERF-VIEW-006}). 순위와 같은 창·같은 자격 조건을 쓴다.
+     */
+    @Transactional(readOnly = true)
+    public List<PerformanceViewRepository.GenreCount> popularGenres(Instant now) {
+        return ranking.popularGenres(now.minus(RANKING_WINDOW), now);
+    }
 }

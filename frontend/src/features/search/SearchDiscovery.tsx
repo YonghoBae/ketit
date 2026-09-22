@@ -13,7 +13,7 @@ const previewPopular: PopularPerformances = {
     posterUrl: null,
     startsOn: '2026-12-01',
     endsOn: '2026-12-01',
-    viewCount: 5 - index,
+    viewerCount: 5 - index,
     listingCount: 1,
     dutchListingCount: 0,
     lowestNormalPrice: null,

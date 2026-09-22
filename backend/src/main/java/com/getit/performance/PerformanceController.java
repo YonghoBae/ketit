@@ -130,6 +130,18 @@ public class PerformanceController {
         return performanceService.getGenres(hasAvailableListings);
     }
 
+    @GetMapping("/popular/genres")
+    @SecurityRequirements
+    @Operation(summary = "인기 순위 장르 목록",
+            description = "인기 순위에 오른 공연이 있는 장르와 그 공연 수를 돌려줍니다. 순위와 같은 창·같은 자격 조건입니다.")
+    public GenreListResponse getPopularGenres(HttpServletRequest request) {
+        requireOnly(request, Set.of());
+        List<GenreListResponse.Item> items = viewService.popularGenres(Instant.now()).stream()
+                .map(row -> new GenreListResponse.Item(row.genre(), row.performanceCount()))
+                .toList();
+        return new GenreListResponse(items);
+    }
+
     @GetMapping("/{performanceId}/seat-grades")
     @Operation(summary = "좌석 등급·정가 조회")
     public SeatGradeResponse getSeatGrades(
@@ -183,7 +195,7 @@ public class PerformanceController {
         List<PopularPerformanceResponse.Item> items = viewService.popular(limit, genre, Instant.now()).stream()
                 .map(row -> new PopularPerformanceResponse.Item(row.performanceId(), row.title(), row.genre(),
                         row.venueName(), row.posterUrl(), row.startsOn().toString(), row.endsOn().toString(),
-                        row.viewCount(), row.listingCount(), row.dutchListingCount(), row.lowestNormalPrice(),
+                        row.viewerCount(), row.listingCount(), row.dutchListingCount(), row.lowestNormalPrice(),
                         row.lowestUnitPrice()))
                 .toList();
         return new PopularPerformanceResponse(items, PerformanceViewService.RANKING_WINDOW.toHours());
