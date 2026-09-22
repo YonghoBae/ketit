@@ -13,7 +13,16 @@ const items = [
 describe('PopularHero', () => {
   it('포스터 비율에 맞춘 박스로 높이를 맞춘다', () => {
     const { container } = render(<MemoryRouter><PopularHero items={items} description="조회 기준" /></MemoryRouter>)
-    expect(screen.getByRole('img', { name: '첫 번째 공연 포스터' })).toHaveClass('object-cover')
+    const selectedPoster = screen.getByRole('img', { name: '첫 번째 공연 포스터' })
+    expect(selectedPoster).toHaveClass('object-cover')
+    expect(selectedPoster).toHaveAttribute('loading', 'eager')
+    expect(selectedPoster).toHaveAttribute('decoding', 'async')
+    expect(selectedPoster).toHaveAttribute('fetchpriority', 'high')
+    // 첫 요청은 중앙 한 장뿐이고, 완료된 뒤에만 양옆을 연다.
+    expect(container.querySelectorAll('img')).toHaveLength(1)
+    fireEvent.load(selectedPoster)
+    // 무한 순환 데이터는 세 벌이어도 현재 카드와 양옆 포스터만 실제 이미지로 만든다.
+    expect(container.querySelectorAll('img')).toHaveLength(3)
     expect(screen.getAllByRole('link')).toHaveLength(3)
     expect(container.querySelectorAll('li[aria-hidden="true"]')).toHaveLength(6)
     expect(screen.getByRole('link', { name: '1번째 첫 번째 공연 상세 보기' })).toHaveClass('border-brand-green-line')
