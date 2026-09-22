@@ -143,9 +143,17 @@ describe('listing registration and editing', () => {
     fireEvent.change(await screen.findByLabelText('공연 검색'), { target: { value: '미리보기' } })
     fireEvent.click(await screen.findByRole('button', { name: /KETIT 미리보기 공연/ }))
     await screen.findByRole('radiogroup', { name: '회차' })
-    expect(screen.queryByLabelText('공연 회차 일시')).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: '공연 회차 일시' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '목록에 없어요' }))
-    expect(screen.getByLabelText('공연 회차 일시')).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: '공연 회차 일시' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '취소' }))
+    expect(screen.queryByRole('group', { name: '공연 회차 일시' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '목록에 없어요' }))
+    fireEvent.change(screen.getByLabelText('날짜'), { target: { value: '2026-09-22' } })
+    fireEvent.change(screen.getByLabelText('시간'), { target: { value: '19:30' } })
+    fireEvent.click(screen.getByRole('button', { name: '확인' }))
+    expect(screen.getByLabelText('날짜')).toHaveValue('2026-09-22')
+    expect(screen.getByLabelText('시간')).toHaveValue('19:30')
   })
 
   it('keeps partial OCR values when the seller searches for an unmatched performance', async () => {
@@ -161,7 +169,7 @@ describe('listing registration and editing', () => {
     await screen.findByRole('radiogroup', { name: '회차' })
     // 사진 회차가 목록 칩과 같으면 칩이 켜지고 자유 입력은 뜨지 않는다
     expect(screen.getByRole('radio', { name: sessionLabel(seoul(result.sessionStartsAt!)) })).toBeChecked()
-    expect(screen.queryByLabelText('공연 회차 일시')).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: '공연 회차 일시' })).not.toBeInTheDocument()
     next()
     await screen.findByRole('radio', { name: /VIP/ })
     expect(screen.getByLabelText('좌석 번호 1')).toHaveValue('5')
