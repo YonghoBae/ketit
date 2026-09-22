@@ -1,31 +1,23 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { catalogApi, type SearchFilters } from '../api/catalog'
-import type { ListingSummary, PerformanceDetail } from '../api/types'
+import * as lastcall from '../api/lastcall'
 import { StoreProvider } from '../data/store'
 import LastcallPage from './LastcallPage'
 
 vi.mock('../config/runtime', () => ({ USE_REAL_API: true, USE_MOCK_API: false }))
 
-const performance = (id: number, title: string): PerformanceDetail => ({
-  id, title, posterUrl: null, venueName: '테스트 공연장',
-  genre: '연극', startsOn: '2027-01-01', endsOn: '2027-12-31', seatScale: 100,
-  seatGradeParsed: true, seatGradePrices: { R석: 60_000 }, sessionCount: 1,
+/**
+ * 임박 공연 목록 한 줄. 단위는 매물이 아니라 공연×회차다(`PERF-LAST-001`). 값은 Task 6
+ * 테스트의 `item` 헬퍼에서 그대로 옮겼다 — 태스크를 순서대로 읽지 않는 사람이 있다.
+ */
+const row = (sessionId: number, startsAt: string, title: string) => ({
+  performanceId: 100 + sessionId, sessionId, sessionStartsAt: startsAt, title, genre: '연극',
+  venueName: '소극장', posterUrl: null, listingCount: 1, dutchListingCount: 0, lowestNormalPrice: 30000,
 })
 
-const listing = (listingId: number, performanceId: number, title: string, sessionStartsAt: string): ListingSummary => ({
-  listingId, type: 'NORMAL', performanceId, performanceTitle: title, sessionId: listingId,
-  sessionStartsAt, venueName: '테스트 공연장', seatType: 'RESERVED', seatGrade: 'R석',
-  floor: 1, zone: 'A', rowNo: '1', quantity: 1, sellerAttestedAdjacent: false,
-  delivery: ['PIN'], unitPrice: 50_000, faceValue: 60_000, negotiable: false,
-  status: 'AVAILABLE', version: 0, createdAt: '2026-09-08T00:00:00+09:00',
-} as ListingSummary)
-
-function page(items: ListingSummary[], clearedSelections: { filter: string; value: unknown; reason: 'OPTION_DISAPPEARED' }[] = []) {
-  return { items, nextCursor: null, hasNext: false, clearedSelections }
-}
+const emptyPage = { items: [], nextCursor: null, hasNext: false }
 
 function LocationProbe() {
   return <output data-testid="location">{useLocation().search}</output>
@@ -37,63 +29,140 @@ function renderPage(path = '/lastcall?view=list&date=2027-01-01') {
 
 afterEach(() => vi.restoreAllMocks())
 
-describe('LastcallPage API month navigation', () => {
-  it('requests each month and renders only the response for that month', async () => {
-    const january = listing(101, 201, '1월 공연', '2027-01-15T19:00:00+09:00')
-    const february = listing(102, 202, '2월 공연', '2027-02-15T19:00:00+09:00')
-    const search = vi.spyOn(catalogApi, 'search').mockImplementation(async (filters: SearchFilters = {}) => {
-      if (filters.dateFrom === '2027-01-01') return page([january])
-      if (filters.dateFrom === '2027-02-01') return page([february])
-      return page([january, february], [
-        { filter: 'dateFrom', value: filters.dateFrom, reason: 'OPTION_DISAPPEARED' },
-        { filter: 'dateTo', value: filters.dateTo, reason: 'OPTION_DISAPPEARED' },
-      ])
-    })
-    vi.spyOn(catalogApi, 'performance').mockImplementation(async (id) => performance(id, id === 201 ? '1월 공연' : '2월 공연'))
+describe('임박 공연 — 전용 엔드포인트', () => {
+  it('달력 칸 숫자는 달력 API가 준 값이고 목록은 고른 하루만 조회한다', async () => {
+    const calendar = vi.spyOn(lastcall, 'loadLastcallCalendar')
+      .mockResolvedValue([{ date: '2026-10-07', performanceCount: 12 }])
+    // 목록이 빈 응답인데도 칸에 12가 서야 한다 — 칸 숫자를 목록에서 세지 않는다는 뜻이다.
+    const list = vi.spyOn(lastcall, 'loadLastcall').mockResolvedValue(emptyPage)
+    renderPage('/lastcall?view=calendar&date=2026-10-07')
+
+    await waitFor(() => expect(calendar).toHaveBeenCalled())
+    const params = calendar.mock.calls[0]![0]
+    expect(params.from).toMatch(/^\d{4}-\d{2}-01$/)
+    expect(params.to).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(await screen.findByText('12개')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '10월 7일, 임박 공연 12개' })).toHaveAttribute('aria-pressed', 'true')
+    // 목록은 달 전체를 빌려 오지 않는다. 예전에는 `limit=100` 한 번으로 한 달을 받아
+    // 날짜로 묶어 셌고, 그 검색이 가격순이라 10월 1,303행 중 100행만 들어왔다.
+    await waitFor(() => expect(list).toHaveBeenCalled())
+    for (const [only] of list.mock.calls) expect(only).toMatchObject({ from: '2026-10-07', to: '2026-10-07' })
+  })
+
+  it('날짜를 고르면 그 하루만 목록으로 조회한다', async () => {
+    vi.spyOn(lastcall, 'loadLastcallCalendar')
+      .mockResolvedValue([{ date: '2026-10-07', performanceCount: 1 }])
+    const list = vi.spyOn(lastcall, 'loadLastcall').mockResolvedValue(emptyPage)
+    renderPage('/lastcall?date=2026-10-07')
+
+    await waitFor(() => expect(list).toHaveBeenCalled())
+    expect(list.mock.calls[0]![0]).toMatchObject({ from: '2026-10-07', to: '2026-10-07' })
+  })
+
+  it('하루가 한 페이지를 넘으면 더보기로 다음 페이지를 붙인다', async () => {
+    vi.spyOn(lastcall, 'loadLastcallCalendar').mockResolvedValue([])
+    const first = { items: [row(1, '2026-10-07T14:00:00+09:00', '첫 회차')], nextCursor: 'c1', hasNext: true }
+    const second = { items: [row(2, '2026-10-07T19:00:00+09:00', '다음 회차')], nextCursor: null, hasNext: false }
+    const list = vi.spyOn(lastcall, 'loadLastcall')
+      .mockResolvedValueOnce(first).mockResolvedValueOnce(second)
     const user = userEvent.setup()
-    renderPage()
+    renderPage('/lastcall?date=2026-10-07')
 
-    expect(await screen.findByText('1월 공연')).toBeInTheDocument()
-    expect(screen.queryByText('2월 공연')).not.toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: '더보기' }))
+    expect(await screen.findByText('다음 회차')).toBeInTheDocument()
+    expect(screen.getByText('첫 회차')).toBeInTheDocument()
+    expect(list.mock.calls[1]![0]).toMatchObject({ from: '2026-10-07', to: '2026-10-07', cursor: 'c1' })
+    // 마지막 페이지를 받으면 버튼이 사라진다 — 눌러도 같은 페이지가 다시 오면 안 된다.
+    expect(screen.queryByRole('button', { name: '더보기' })).not.toBeInTheDocument()
+  })
 
+  it('고른 하루를 시각 구간으로 묶고 회차 카드로 그린다', async () => {
+    vi.spyOn(lastcall, 'loadLastcallCalendar').mockResolvedValue([{ date: '2026-10-07', performanceCount: 3 }])
+    vi.spyOn(lastcall, 'loadLastcall').mockResolvedValue({
+      items: [
+        row(1, '2026-10-07T14:30:00+09:00', '나의 PS 파트너'),
+        row(2, '2026-10-07T14:30:00+09:00', '사춘기 메들리'),
+        row(3, '2026-10-07T19:30:00+09:00', '연극 라면에 파송송'),
+      ],
+      nextCursor: null,
+      hasNext: false,
+    })
+    renderPage('/lastcall?view=calendar&date=2026-10-07')
+
+    const selected = await screen.findByRole('region', { name: /10월 7일 \(/ })
+    expect(within(selected).getAllByRole('region').map((group) => group.getAttribute('aria-label')))
+      .toEqual(['14:30 시작', '19:30 시작'])
+    expect(within(selected).getAllByRole('list').map((list) => list.getAttribute('aria-label')))
+      .toEqual(['14:30 시작 공연 2개', '19:30 시작 공연 1개'])
+    // 행 수가 곧 카드 수다. 서버가 이미 회차 단위로 접어 주므로 프론트가 다시 접지 않는다.
+    expect(within(selected).getByText('공연 3개')).toBeInTheDocument()
+    expect(within(selected).getByText('나의 PS 파트너')).toBeInTheDocument()
+    // 카드는 매물이 몇 건이든 공연 상세로 보낸다(`LastcallSessionCard`).
+    expect(within(selected).getAllByRole('link').map((link) => link.getAttribute('href')))
+      .toEqual(['/performances/101', '/performances/102', '/performances/103'])
+  })
+
+  it('구간은 카드가 한 장이어도 같은 캐러셀에 들어간다', async () => {
+    vi.spyOn(lastcall, 'loadLastcallCalendar').mockResolvedValue([])
+    vi.spyOn(lastcall, 'loadLastcall').mockResolvedValue({
+      items: [
+        row(11, '2027-01-20T19:30:00+09:00', '같은 시각 A'),
+        row(12, '2027-01-20T19:30:00+09:00', '같은 시각 B'),
+        row(13, '2027-01-20T21:00:00+09:00', '혼자 있는 회차'),
+      ],
+      nextCursor: null,
+      hasNext: false,
+    })
+    renderPage('/lastcall?view=calendar&date=2027-01-20')
+
+    const selected = await screen.findByRole('region', { name: /1월 20일 \(/ })
+    // 카드 수와 무관하게 구간마다 캐러셀 하나다 — 한 장인 21:00도 같은 폭으로 선다.
+    expect(within(selected).getAllByRole('list').map((list) => list.getAttribute('aria-label')))
+      .toEqual(['19:30 시작 공연 2개', '21:00 시작 공연 1개'])
+  })
+
+  it('달을 넘기면 그 달의 달력을 다시 조회하고 목록은 1일로 옮긴다', async () => {
+    const calendar = vi.spyOn(lastcall, 'loadLastcallCalendar').mockResolvedValue([])
+    const list = vi.spyOn(lastcall, 'loadLastcall').mockResolvedValue(emptyPage)
+    const user = userEvent.setup()
+    renderPage('/lastcall?view=calendar&date=2027-01-15')
+
+    await waitFor(() => expect(calendar).toHaveBeenCalledTimes(1))
     await user.click(screen.getByRole('button', { name: '다음 달' }))
-    expect(await screen.findByText('2월 공연')).toBeInTheDocument()
-    expect(screen.queryByText('1월 공연')).not.toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: '다음 달' }))
-    expect(await screen.findByText('이달에는 임박 공연이 없어요')).toBeInTheDocument()
-    expect(screen.queryByText('1월 공연')).not.toBeInTheDocument()
-    expect(screen.queryByText('2월 공연')).not.toBeInTheDocument()
-
-    await waitFor(() => expect(search).toHaveBeenCalledTimes(3))
-    expect(search.mock.calls.map(([filters]) => filters)).toEqual([
-      { dateFrom: '2027-01-01', dateTo: '2027-01-31', limit: 100 },
-      { dateFrom: '2027-02-01', dateTo: '2027-02-28', limit: 100 },
-      { dateFrom: '2027-03-01', dateTo: '2027-03-31', limit: 100 },
+    expect(await screen.findByText('2027년 2월')).toBeInTheDocument()
+    await waitFor(() => expect(calendar).toHaveBeenCalledTimes(2))
+    expect(calendar.mock.calls.map(([only]) => only)).toEqual([
+      { from: '2027-01-01', to: '2027-01-31' },
+      { from: '2027-02-01', to: '2027-02-28' },
     ])
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2))
+    expect(list.mock.calls.map(([only]) => only.from)).toEqual(['2027-01-15', '2027-02-01'])
   })
 
-  it('다시 들어오면 직전 결과를 먼저 그리고 뒤에서 다시 조회한다', async () => {
-    const january = listing(101, 201, '1월 공연', '2027-01-15T19:00:00+09:00')
-    const search = vi.spyOn(catalogApi, 'search').mockResolvedValue(page([january]))
-    vi.spyOn(catalogApi, 'performance').mockImplementation(async (id) => performance(id, '1월 공연'))
+  it('리스트 보기에도 달력 격자가 있어 날짜를 고를 수 있다', async () => {
+    vi.spyOn(lastcall, 'loadLastcallCalendar').mockResolvedValue([
+      { date: '2026-10-07', performanceCount: 2 },
+      { date: '2026-10-15', performanceCount: 3 },
+    ])
+    const list = vi.spyOn(lastcall, 'loadLastcall').mockResolvedValue(emptyPage)
+    const user = userEvent.setup()
+    renderPage('/lastcall?view=list&date=2026-10-07')
 
-    const first = renderPage()
-    expect(await screen.findByText('1월 공연')).toBeInTheDocument()
-    first.unmount()
-
-    // 티켓을 눌렀다 뒤로 온 상황이다. 예전에는 여기서 250ms 디바운스와 두 번의 조회를
-    // 기다리느라 화면이 0.5초쯤 비어 있었다 — 첫 프레임부터 직전 목록이 있어야 한다.
-    renderPage()
-    expect(screen.getByText('1월 공연')).toBeInTheDocument()
-    expect(screen.queryByText('임박 공연을 불러오는 중이에요.')).not.toBeInTheDocument()
-
-    // 그리는 것과 별개로 최신 값은 다시 받아 온다.
-    await waitFor(() => expect(search).toHaveBeenCalledTimes(2))
+    // 실데이터에서는 두 보기가 똑같이 "고른 하루"만 보여주므로 달력을 달력 보기에만 두면
+    // 리스트 보기에 남는 내비게이션이 월 화살표뿐이다. `changeMonth`는 그 달 1일로 옮기니
+    // 리스트 보기에서 도달할 날짜가 진입 시 `date`와 각 달 1일뿐이었다 — 토글이 쓸 수
+    // 없는 모드를 하나 제공했다.
+    await user.click(await screen.findByRole('button', { name: '10월 15일, 임박 공연 3개' }))
+    await waitFor(() => expect(list.mock.calls.at(-1)![0])
+      .toMatchObject({ from: '2026-10-15', to: '2026-10-15' }))
+    // 날짜를 고르려고 보기를 바꾸게 만들지 않는다 — 리스트 보기 그대로다.
+    expect(screen.getByRole('button', { name: '리스트 보기' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByTestId('location')).toHaveTextContent('view=list')
   })
 
-  it('keeps the selected month when switching calendar and list views', async () => {
-    vi.spyOn(catalogApi, 'search').mockResolvedValue(page([]))
+  it('보기를 바꿔도 고른 달과 날짜를 유지한다', async () => {
+    vi.spyOn(lastcall, 'loadLastcallCalendar').mockResolvedValue([])
+    vi.spyOn(lastcall, 'loadLastcall').mockResolvedValue(emptyPage)
     const user = userEvent.setup()
     renderPage('/lastcall?view=calendar&date=2027-02-01')
 
@@ -103,90 +172,101 @@ describe('LastcallPage API month navigation', () => {
     expect(screen.getByTestId('location')).toHaveTextContent('date=2027-02-01')
   })
 
-  it('shows an error and retries the same month', async () => {
-    const search = vi.spyOn(catalogApi, 'search')
+  it('머리글 숫자는 달력 값이라 페이지를 다 받지 않아도 하루 총 회차를 말한다', async () => {
+    vi.spyOn(lastcall, 'loadLastcallCalendar').mockResolvedValue([{ date: '2026-10-07', performanceCount: 124 }])
+    vi.spyOn(lastcall, 'loadLastcall').mockResolvedValue({
+      items: [row(1, '2026-10-07T14:00:00+09:00', '첫 회차')], nextCursor: 'c1', hasNext: true,
+    })
+    renderPage('/lastcall?view=calendar&date=2026-10-07')
+
+    const selected = await screen.findByRole('region', { name: /10월 7일 \(/ })
+    // 카드는 아직 한 장이지만 머리글은 하루 전체를 말한다. 달력 칸과 같은 숫자여야
+    // 한다(`PERF-LAST-007`) — 받은 행으로 세면 한 화면에 두 숫자가 다르게 선다.
+    expect(within(selected).getByText('공연 124개')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '10월 7일, 임박 공연 124개' })).toBeInTheDocument()
+  })
+
+  it('한 달이 실패해도 다음 달 조회가 성공하면 오류 화면이 걷힌다', async () => {
+    vi.spyOn(lastcall, 'loadLastcallCalendar')
       .mockRejectedValueOnce(new Error('조회 실패'))
-      .mockResolvedValueOnce(page([]))
+      .mockResolvedValue([])
+    vi.spyOn(lastcall, 'loadLastcall').mockResolvedValue(emptyPage)
     const user = userEvent.setup()
-    renderPage('/lastcall?view=list&date=2027-02-01')
+    renderPage('/lastcall?view=calendar&date=2027-02-01')
+
+    expect(await screen.findByText('임박 공연을 불러오지 못했어요.')).toBeInTheDocument()
+    // 월 이동 버튼은 오류 화면 위에 그대로 보인다. 그걸 눌러 성공한 조회가 오류를 걷지
+    // 않으면 사용자는 `다시 시도` 말고는 화면을 되살릴 방법이 없다.
+    await user.click(screen.getByRole('button', { name: '다음 달' }))
+    expect(await screen.findByText('2027년 3월')).toBeInTheDocument()
+    expect(await screen.findByText('이 날짜에는 임박 공연이 없어요')).toBeInTheDocument()
+    expect(screen.queryByText('임박 공연을 불러오지 못했어요.')).not.toBeInTheDocument()
+  })
+
+  it('더보기 응답이 늦게 와도 그 사이 바꾼 날짜의 목록을 덮지 않는다', async () => {
+    vi.spyOn(lastcall, 'loadLastcallCalendar').mockResolvedValue([
+      { date: '2026-10-07', performanceCount: 2 },
+      { date: '2026-10-08', performanceCount: 1 },
+    ])
+    let arriveLate: (page: lastcall.LastcallPage) => void = () => {}
+    vi.spyOn(lastcall, 'loadLastcall').mockImplementation(async (params) => {
+      if (params.cursor) return new Promise<lastcall.LastcallPage>((resolve) => { arriveLate = resolve })
+      if (params.from === '2026-10-08') {
+        return { items: [row(9, '2026-10-08T14:00:00+09:00', '다음 날 회차')], nextCursor: null, hasNext: false }
+      }
+      return { items: [row(1, '2026-10-07T14:00:00+09:00', '첫 회차')], nextCursor: 'c1', hasNext: true }
+    })
+    const user = userEvent.setup()
+    renderPage('/lastcall?view=calendar&date=2026-10-07')
+
+    await user.click(await screen.findByRole('button', { name: '더보기' }))
+    await user.click(screen.getByRole('button', { name: /10월 8일/ }))
+    expect(await screen.findByText('다음 날 회차')).toBeInTheDocument()
+
+    // 뒤늦게 도착한 7일의 2페이지가 지금 목록을 덮으면 `fresh`가 거짓이 되고, 재조회를 걸
+    // 효과는 이미 다 돌았으므로 화면이 로딩 상태로 굳는다.
+    await act(async () => {
+      arriveLate({ items: [row(2, '2026-10-07T19:00:00+09:00', '늦게 온 회차')], nextCursor: null, hasNext: false })
+    })
+    expect(screen.getByText('다음 날 회차')).toBeInTheDocument()
+    expect(screen.queryByText('늦게 온 회차')).not.toBeInTheDocument()
+    expect(screen.queryByText('임박 공연을 불러오는 중이에요.')).not.toBeInTheDocument()
+  })
+
+  it('더보기가 실패해도 이미 받은 페이지는 남는다', async () => {
+    vi.spyOn(lastcall, 'loadLastcallCalendar').mockResolvedValue([])
+    vi.spyOn(lastcall, 'loadLastcall')
+      .mockResolvedValueOnce({ items: [row(1, '2026-10-07T14:00:00+09:00', '첫 회차')], nextCursor: 'c1', hasNext: true })
+      .mockRejectedValueOnce(new Error('조회 실패'))
+    const user = userEvent.setup()
+    renderPage('/lastcall?date=2026-10-07')
+
+    await user.click(await screen.findByRole('button', { name: '더보기' }))
+    expect(await screen.findByText('다음 페이지를 불러오지 못했어요.')).toBeInTheDocument()
+    // 2페이지 실패가 1페이지를 버릴 이유는 아니다 — 페이지 전체가 오류 화면이 되지 않는다.
+    expect(screen.getByText('첫 회차')).toBeInTheDocument()
+    expect(screen.queryByText('임박 공연을 불러오지 못했어요.')).not.toBeInTheDocument()
+
+    // 같은 날짜에서 다시 시도해 성공하면 오류가 걷히고 페이지가 붙는다. `setMoreFailure`는
+    // 자기 날짜의 실패만 지우도록 키로 가드돼 있으므로, 그 가드가 틀리면 오류가 남는다.
+    vi.mocked(lastcall.loadLastcall)
+      .mockResolvedValueOnce({ items: [row(2, '2026-10-07T19:00:00+09:00', '이어 받은 회차')], nextCursor: null, hasNext: false })
+    await user.click(screen.getByRole('button', { name: '다시 시도' }))
+    expect(await screen.findByText('이어 받은 회차')).toBeInTheDocument()
+    expect(screen.queryByText('다음 페이지를 불러오지 못했어요.')).not.toBeInTheDocument()
+  })
+
+  it('오류를 보여주고 같은 달을 다시 조회한다', async () => {
+    const calendar = vi.spyOn(lastcall, 'loadLastcallCalendar')
+      .mockRejectedValueOnce(new Error('조회 실패'))
+      .mockResolvedValueOnce([])
+    vi.spyOn(lastcall, 'loadLastcall').mockResolvedValue(emptyPage)
+    const user = userEvent.setup()
+    renderPage('/lastcall?view=calendar&date=2027-02-01')
 
     expect(await screen.findByText('임박 공연을 불러오지 못했어요.')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '다시 시도' }))
-    expect(await screen.findByText('이달에는 임박 공연이 없어요')).toBeInTheDocument()
-    expect(search.mock.calls.map(([filters]) => filters?.dateFrom)).toEqual(['2027-02-01', '2027-02-01'])
-  })
-})
-
-
-describe('Lastcall mobile summary', () => {
-  it('칸에는 건수만 싣고, 고른 날은 회차로 접어 시간순 구간으로 보여준다', async () => {
-    const titles = ['나의 PS 파트너', '사춘기 메들리', '택시안에서 [부산]', '매우 긴 공연명으로 두 줄을 넘는 공연 제목 확인']
-    const items = titles.map((title, i) => listing(301 + i, 401 + i, title, `2027-01-23T${14 + i}:30:00+09:00`))
-    // 301번과 같은 공연·같은 회차에 매물 하나를 더 건다 — 그 회차만 한 장으로 접혀야 한다.
-    vi.spyOn(catalogApi, 'search').mockResolvedValue(page([...items, { ...items[0], listingId: 399 }]))
-    vi.spyOn(catalogApi, 'performance').mockImplementation(async id => performance(id, titles[id - 401]))
-    const user = userEvent.setup()
-    renderPage('/lastcall?view=calendar&date=2027-01-01')
-
-    const day = await screen.findByRole('button', { name: /1월 23일, 임박 공연 4개/ })
-    // 칸의 숫자는 매물 5건이 아니라 접힌 카드 4개다. 제목 칩은 넣지 않는다 — 9~11px로
-    // 욱여넣으면 읽히지 않고 한글이 아무 데서나 끊긴다.
-    expect(within(day).getByText('4개')).toBeInTheDocument()
-    for (const title of titles) expect(within(day).queryByText(title)).not.toBeInTheDocument()
-
-    await user.click(day)
-    expect(day).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByTestId('location')).toHaveTextContent('date=2027-01-23')
-
-    const selected = screen.getByRole('region', { name: /1월 23일 \(/ })
-    // 시각 구간이 시간순으로 서고, 각 구간 제목이 시각을 한 번만 말한다.
-    expect(within(selected).getAllByRole('region').map((group) => group.getAttribute('aria-label')))
-      .toEqual(['14:30 시작', '15:30 시작', '16:30 시작', '17:30 시작'])
-    // 매물 5건이 회차 4개로 접힌다 — 14:30 회차만 둘이라 `매물 보기`다.
-    expect(within(selected).getAllByRole('link', { name: '티켓 보기' })).toHaveLength(3)
-    expect(within(selected).getAllByRole('link', { name: '매물 보기' })).toHaveLength(1)
-    expect(within(selected).getByText('매물 2건')).toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: '1월 24일' }))
-    expect(screen.getByRole('region', { name: /1월 24일 \(/ })).toHaveTextContent('이 날짜에는 임박 공연이 없어요')
-  })
-
-  it('구간은 카드가 한 장이어도 같은 캐러셀에 들어간다', async () => {
-    vi.spyOn(catalogApi, 'search').mockResolvedValue(page([
-      listing(11, 11, '같은 시각 A', '2027-01-20T19:30:00+09:00'),
-      listing(12, 12, '같은 시각 B', '2027-01-20T19:30:00+09:00'),
-      listing(13, 13, '혼자 있는 회차', '2027-01-20T21:00:00+09:00'),
-    ]))
-    vi.spyOn(catalogApi, 'performance').mockImplementation(async id => performance(id, '공연'))
-    renderPage('/lastcall?view=calendar&date=2027-01-20')
-
-    const selected = await screen.findByRole('region', { name: /1월 20일 \(/ })
-    // 카드 수와 무관하게 구간마다 캐러셀 하나다 — 한 장인 21:00도 같은 폭으로 선다.
-    expect(within(selected).getAllByRole('list').map((list) => list.getAttribute('aria-label')))
-      .toEqual(['19:30 시작 공연 2개', '21:00 시작 공연 1개'])
-  })
-
-  it('updates one/two performance summaries by keyboard and preserves view selection', async () => {
-    vi.spyOn(catalogApi, 'search').mockResolvedValue(page([
-      listing(1, 1, '자취', '2027-01-14T14:30:00+09:00'),
-      listing(2, 2, '나의 PS 파트너', '2027-01-15T17:30:00+09:00'),
-      listing(3, 3, '연극라면', '2027-01-15T19:30:00+09:00'),
-    ]))
-    vi.spyOn(catalogApi, 'performance').mockImplementation(async id => performance(id, '공연'))
-    const user = userEvent.setup()
-    renderPage('/lastcall?view=calendar&date=2027-01-14')
-    expect(within(await screen.findByRole('region', { name: /1월 14일 \(/ })).getByText('자취')).toBeInTheDocument()
-    const day = screen.getByRole('button', { name: /1월 15일, 임박 공연 2개/ })
-    day.focus()
-    await user.keyboard('{Enter}')
-    // 15일은 서로 다른 회차 둘이라 접히지 않고 구간 둘로 선다.
-    const selected = screen.getByRole('region', { name: /1월 15일 \(/ })
-    expect(within(selected).getAllByRole('region').map((group) => group.getAttribute('aria-label')))
-      .toEqual(['17:30 시작', '19:30 시작'])
-    await user.click(screen.getByRole('button', { name: '리스트 보기' }))
-    expect(screen.queryByRole('region', { name: /1월 15일 \(/ })).not.toBeInTheDocument()
-    expect(screen.getAllByRole('link', { name: '티켓 보기' })).toHaveLength(3)
-    await user.click(screen.getByRole('button', { name: '달력 보기' }))
-    expect(screen.getByRole('region', { name: /1월 15일 \(/ })).toBeInTheDocument()
+    expect(await screen.findByText('이 날짜에는 임박 공연이 없어요')).toBeInTheDocument()
+    expect(calendar.mock.calls.map(([only]) => only.from)).toEqual(['2027-02-01', '2027-02-01'])
   })
 })

@@ -70,6 +70,13 @@
 | PERF-BROWSE-001 | The performance list can be restricted to performances holding at least one purchasable listing, and each returned performance carries its purchasable listing count, its lowest NORMAL listing price, and its DUTCH listing count. |
 | PERF-BROWSE-002 | A performance exposes the listings that point at its own sessions, selected and ordered by the same predicate as listing search. |
 | PERF-BROWSE-003 | The genre list comes from loaded performances with a performance count per genre, and no screen hardcodes genre values. |
+| PERF-LAST-001 | The imminent-performance list is keyed by performance and session, ordered by session start time ascending, and is never ordered by price. |
+| PERF-LAST-002 | Sessions holding no purchasable listing are excluded from the imminent-performance list. |
+| PERF-LAST-003 | Date boundaries are interpreted in Asia/Seoul. `from` is required and `to` is optional; omitting `to` leaves the range unbounded above. |
+| PERF-LAST-004 | The list is returned as a cursor page whose `limit` defaults to 20 and is accepted only in 1..100. |
+| PERF-LAST-005 | Per-session listing count, lowest NORMAL price, and DUTCH count are computed with the same purchasable predicate as PERF-BROWSE-001, so the per-session counts of one performance sum to that performance's count. |
+| PERF-LAST-006 | The imminent-performance list never carries a DUTCH current price. |
+| PERF-LAST-007 | Calendar density is the distinct session count per Asia/Seoul date and equals the number of rows the list returns for that same date; dates with no session are omitted. |
 | PERF-VIEW-001 | A performance detail view by a signed-in buyer is recorded once per member, per performance, per hour. |
 | PERF-VIEW-002 | The popular list ranks performances by view count over the last 24 hours and returns only performances that currently have at least one AVAILABLE listing. |
 | PERF-VIEW-003 | View records carry no visitor identity beyond the member id, and serve only the popular ranking and the member's own recently-viewed list. |
@@ -191,6 +198,26 @@ KOPIS의 `dtguidance`는 `"화~금(19:30), 토(15:00,19:00)"` 형태의 안내 �
   - **세는 축은 공연이다.** 검색의 장르 옵션은 매물 수를 센다(`SRCH-FLT-010`). 마켓 목록의 단위는 공연이므로(`PERF-BROWSE-001`) 여기서는 공연을 센다 — 같은 장르에 두 숫자가 다른 것이 정상이고, 그래야 각 화면에서 본 숫자가 그 화면 목록의 실제 길이와 맞는다.
   - 거래 가능한 매물이 있는 공연만 세도록 좁힐 수 있으며, 그 판정은 `PERF-BROWSE-001`과 같은 술어다. 다른 술어를 쓰면 탭에 적힌 건수와 목록의 길이가 어긋난다.
   - 장르가 없는 공연은 목록에 담지 않는다. 고를 수 없는 항목을 보여줄 이유가 없다.
+- **PERF-LAST-001** 임박 공연 목록의 단위는 공연×회차이고 정렬은 회차 시작시각 오름차순이다. 타이브레이크는 회차 식별자다.
+  - **가격으로 정렬하지 않는다.** 이 조항은 재발 방지다. 예전에 이 화면이 매물 검색(`SRCH-FLT-002`, 낮은가격순 전용)을 `limit=100`으로 빌려 써서, "임박한 100건"이 아니라 "제일 싼 100건"을 보여줬다. 2026-09-22 개발 환경 실측으로 10월 매물 1,303건 중 100건만 노출됐고(100번째 가격 39,000원) 97,000원 매물은 가격순 899번째라 어느 달을 골라도 나오지 않았다.
+  - **매물이 아니라 회차가 단위인 이유.** 임박 공연의 뜻이 "이 회차가 곧 마감"이라, 공연으로만 묶으면 서로 다른 회차가 한 줄에 섞인다. 회차를 거치지 않고 공연만 보면 "어느 날 마감인가"를 답할 수 없다.
+  - 타이브레이크에 공연 식별자를 더하지 않는다. `performance_session.id`가 테이블 기본키라 전역 유일하므로 `(시작시각, 회차 식별자)`만으로 전순서가 된다.
+- **PERF-LAST-002** 구매 가능한 매물이 0건인 회차는 임박 공연 목록에서 뺀다.
+  - 살 수 없는 카드를 보여줄 이유가 없다. 판정은 `PERF-LAST-005`와 같은 술어다.
+- **PERF-LAST-003** 날짜 경계는 `Asia/Seoul` 기준이다. 시작 경계는 필수이고 끝 경계는 생략할 수 있으며, 생략하면 위쪽 상한이 없다.
+  - 상한을 생략하는 호출자는 홈 배너다. "오늘부터 가장 가까운 것 몇 개"가 필요하므로 끝 경계를 지정할 수 없다 — 오늘 공연이 없으면 끝 경계를 오늘로 준 조회는 영원히 빈 목록을 돌려준다.
+  - 경계는 날짜이고 시각이 아니다. 시작 경계 당일 이미 지난 회차도 포함한다 — 오늘 오전 공연이 오후에 목록에서 사라지면 "오늘 무엇이 있었나"를 알 수 없다.
+- **PERF-LAST-004** 임박 공연 목록은 커서 페이지로 돌려주며 `limit` 기본값은 20이고 1 이상 100 이하만 받는다.
+  - 규약은 `docs/api/trade-api.md` §1.3을 그대로 쓴다. 이 문서가 다시 정의하지 않는다.
+  - 한 응답에 한 달을 담지 않는다. 2026-09-22 실측으로 10월은 공연×회차 1,303행이고 하루 최대 124행이다.
+- **PERF-LAST-005** 회차별 구매 가능 매물 수와 `NORMAL` 최저 공개가, `DUTCH` 매물 수는 `PERF-BROWSE-001`과 같은 술어로 센다.
+  - **한 공연의 회차별 매물 수 합은 그 공연의 매물 수와 같다.** 술어를 따로 쓰면 화면마다 다른 숫자가 나온다 — `PERF-BROWSE-003`이 장르 탭에서 같은 경고를 한다.
+  - `NORMAL` 매물이 없으면 최저가는 값 없음이다. 0이나 정가로 대체하지 않는다(`PERF-BROWSE-001`).
+- **PERF-LAST-006** 임박 공연 목록은 `DUTCH` 현재가를 싣지 않는다.
+  - 더치 현재가는 조회 시각의 함수라(`SRCH-FLT-003`) 목록에 실으면 새로고침마다 값이 바뀐다. 더치 매물이 있다는 사실은 건수로만 싣는다.
+- **PERF-LAST-007** 달력 밀도는 `Asia/Seoul` 날짜별 distinct 회차 수이며, 그 값은 같은 날짜로 목록을 조회했을 때의 총 행 수와 같다. 회차가 0건인 날짜는 응답에서 생략한다.
+  - **세는 축은 회차다. 매물이 아니다.** 예전에 매물 수를 세서 날짜 제목이 `3건`인데 카드는 두 장이던 결함이 있었다. 화면이 세는 것과 응답이 세는 것이 같아야 어느 쪽이 맞는지 물을 일이 없다.
+  - 0건인 날짜를 실어 보내지 않는다. 달력은 0을 그리지 않으므로 클라이언트가 걸러내는 일만 늘어난다.
 
 ## 8. 구현 전 검증 요구사항
 
@@ -278,6 +305,13 @@ KOPIS의 `dtguidance`는 `"화~금(19:30), 토(15:00,19:00)"` 형태의 안내 �
 | AC-PERF-WISH-003 | 찜한 공연 7의 매물이 모두 팔리고, 찜한 공연 8의 공연 기간이 어제 끝났다 | A가 찜 목록을 조회한다 | 공연 7은 매물 수 0으로 목록에 있고, 공연 8은 목록에 없으며 두 찜 행 모두 삭제되지 않았다 |
 | AC-PERF-VERIFY-001 | 발급된 KOPIS API 키 | 구현 착수 전 실제 응답으로 필드명을 확인 | 세 필드명 확인 결과가 기록되고, 이름이 다르면 매핑만 수정하며 주 1회 배치·판매자 회차 입력·문자열 정가 파싱 세 결정은 불변, 등급·정가 필드 부재 시 전 공연이 파싱 실패로 적재됨 |
 | AC-PERF-VERIFY-002 | `seatscale` 값이 적재된 공연장 | 좌석 선택·잔여좌석·연석 판정 화면을 조회 | `seatscale`을 근거로 하는 좌석 관련 기능 0건, 좌석 정보는 전부 판매자 입력값으로만 표시됨 |
+| AC-PERF-LAST-001 | 회차 A(2026-10-07 14:00), B(2026-10-05 19:00), C(2026-10-07 14:00, A보다 큰 식별자)가 각각 구매 가능 매물 1건씩 보유하고 A의 매물이 97,000원·B가 20,000원 | `from=2026-10-01`, `to=2026-10-31`로 목록 조회 | B, A, C 순으로 나온다. 가격이 가장 높은 A가 B 다음에 오며 가격은 순서에 영향을 주지 않는다 |
+| AC-PERF-LAST-002 | 회차 A는 구매 가능 매물 1건, 회차 B는 매물 0건, 회차 C는 `status`가 `AVAILABLE`이 아닌 매물만 1건 | 세 회차를 모두 포함하는 범위로 목록 조회 | A만 나온다. B와 C는 빠진다 |
+| AC-PERF-LAST-003 | 2026-10-07 02:00(KST) 회차 A와 2026-10-07 23:00(KST) 회차 B가 각각 구매 가능 매물 보유 | `from=2026-10-07`·`to=2026-10-07`로 한 번, `from=2026-10-07`만 주고 한 번 조회 | 두 조회 모두 A와 B를 담는다. 끝 경계를 생략한 조회는 2026-10-07 이후 회차도 함께 담는다 |
+| AC-PERF-LAST-004 | 구매 가능 매물을 가진 회차 3건 | `limit=2`로 조회한 뒤 받은 커서로 다음 페이지를 조회. 이어서 `limit=0`, `limit=101`, `limit=a`로 각각 조회 | 첫 페이지 2건·`hasNext` 참, 둘째 페이지 1건·`hasNext` 거짓이며 세 회차가 겹치거나 빠지지 않는다. `limit` 세 값은 모두 422이고 코드는 `VALIDATION_FAILED`다 |
+| AC-PERF-LAST-005 | 공연 P의 회차 A에 `NORMAL` 2건(40,000원·55,000원)과 `DUTCH` 1건, 회차 B에 `DUTCH` 1건만 | 목록을 조회하고 같은 공연을 공연 목록에서도 조회 | A는 매물 3건·최저가 40,000원·더치 1건, B는 매물 1건·더치 1건이며 최저가는 값 없음이다. A와 B의 매물 수 합 4는 공연 목록이 P에 싣는 매물 수와 같다 |
+| AC-PERF-LAST-006 | 회차 A에 `DUTCH` 매물 1건 | 목록 조회 후 응답 본문의 키를 확인 | 항목에 `lowestUnitPrice` 키가 없다 |
+| AC-PERF-LAST-007 | 2026-10-05에 회차 1건, 2026-10-07에 회차 2건, 2026-10-06에 회차 0건. 모두 구매 가능 매물 보유 | `from=2026-10-01`·`to=2026-10-31`로 달력 조회, 이어 `from=2026-10-07`·`to=2026-10-07`로 목록 조회 | 달력은 10-05가 1, 10-07이 2이고 10-06은 배열에 없다. 10-07 목록의 총 행 수는 달력이 적은 2와 같다 |
 
 ## 10. 미결 사항
 

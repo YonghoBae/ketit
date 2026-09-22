@@ -1186,6 +1186,13 @@ CREATE UNIQUE INDEX ux_notification_delivery_dedup ON notification_delivery (use
 
 **공연 탐색(`PERF-BROWSE-001`·`PERF-BROWSE-002`)에는 새 인덱스를 두지 않는다.** 두 조회 모두 `performance → performance_session → listing` 순으로 타는데, 그 두 구간을 이미 있는 인덱스가 각각 덮는다. 공연 하나의 회차 id 집합은 `ux_session_performance_starts (performance_id, starts_at)`의 선두 컬럼으로 얻고, 그 회차들의 구매 가능 매물은 `ix_listing_match (session_id, status, deleted_at, quantity)`의 앞 세 컬럼이 그대로 `session_id = ? AND status = 'AVAILABLE' AND deleted_at IS NULL`에 대응한다. `listing`에 `performance_id`를 비정규화해 넣거나 공연 축 전용 인덱스를 만들 이유가 없다 — 매물이 공연을 직접 참조하지 않는다는 결정(§3.6 `session_id`)이 여기서도 유지된다.
 
+**임박 공연(`PERF-LAST-001`·`PERF-LAST-007`)은 `starts_at`으로 시작하는 다른 접근 경로이고, 여기에도 새 인덱스를 두지 않는다 — 다만 이유가 위 문단과 다르다.** 위 경로는 이미 있는 인덱스가 덮지만, 이 경로는 **덮지 못한다.** `ux_session_performance_starts`의 선두 컬럼이 `performance_id`라 `starts_at` 단독 range scan도 `ORDER BY starts_at`도 그 인덱스로 처리되지 않는다. 실측은 MySQL 8.4에 직접 시드한 **회차 12,000행 · 구매 가능 매물 9,000건**이다 — 매물 축으로 스펙 §1.2의 개발 환경 실측 2,272건의 약 4배다(회차 축의 전체 실측값은 스펙에 없다. 거기 적힌 것은 월별 공연×회차이고 10월이 1,303이다). 그 규모에서 두 질의 모두 `type=index` 전체 커버링 인덱스 스캔 **12,000행** + `Using filesort`로 돌았다. 그래서 `KEY ix_session_starts_at (starts_at, id)`를 얹고 다시 재 봤고, **얹지 않기로 했다.**
+
+- 하루를 보는 화면 질의(`from = to`)는 인덱스가 계획도 시간도 낫게 만든다 — `type=range`, 스캔 **599행**, filesort 없음. **주 비용이 회차 스캔과 정렬이었기 때문이다.** 인덱스 없이 총 2.45ms인데 그중 커버링 스캔이 0.905ms, 필터가 1.5ms, 정렬이 1.58ms에 끝난다(≈64%). 회차 599건마다 한 번씩 타는 `ix_listing_match` 존재 판정은 0.46ms(≈19%), `performance` 기본키 조회가 0.35ms(≈14%)다. 인덱스를 얹으면 총 1.33ms로 **약 45% 줄고** 벽시계도 `[3,3,2,3,3]` → `[3,2,2,2,2]`ms다
+- 홈 배너 질의(`to` 없음, `starts_at >= 오늘`)는 인덱스가 **고치지 못한다.** 10~12ms에서 9~11ms로 같고, 그 시간은 정렬이 아니라 `EXISTS` 세미조인이 쓴다 — 옵티마이저가 구매 가능 매물 9,000행을 `MATERIALIZED`로 말아 쥔다(`actual time=7.73`). 인덱스를 얹으면 옵티마이저가 그것을 쓰지 않고 오히려 계획이 `listing` `LooseScan` + `performance` 전체 스캔 해시 조인으로 뒤집혀, 선택도가 나아지지도 않으면서 계획만 불안해진다
+
+즉 인덱스가 값을 갖는 쪽은 화면 질의 하나이고(총 2.45 → 1.33ms), **홈을 열 때마다 도는 배너 질의는 그 인덱스를 아예 쓰지 않으면서 계획이 뒤집힌다.** 1.1ms를 얻으려고 홈 핫패스의 계획을 흔드는 대가가 더 크다고 봤다. 지금 규모(스펙 §1.2 실측 2,272 매물)에서 화면 질의는 2~3ms, 배너 질의는 10ms다. 병목이 되면 손댈 자리는 `starts_at` 인덱스가 아니라 **배너 질의에 상한(`to`)을 주는 것**이다 — 배너는 5장만 그리므로 "오늘부터 N일"로 좁히면 `EXISTS` 대상이 그만큼 줄고, 그때는 `ix_session_starts_at`도 함께 값을 갖는다. 근거: `docs/superpowers/specs/2026-09-22-lastcall-endpoint-design.md` §11.
+
 명시해 두는 성능 한계: 공연 목록의 `hasAvailableListings=true`와 집계 세 필드는 **공연 한 건마다 위 두 인덱스를 한 번씩 타는 형태**이며, 공연을 가로질러 한 번에 좁혀 주는 인덱스는 없다. 한 페이지가 최대 100건이라 6주 데모 규모에서는 충분하다. 카탈로그가 커져 이 집계가 병목이 되면 `performance`에 구매 가능 매물 수를 물리는 캐시 컬럼을 검토하되, 그때는 매물 상태가 바뀌는 모든 경로가 그 컬럼을 갱신해야 하므로 **`SRCH-FLT-006`의 술어와 갈라질 위험**을 함께 따진다. 지금 계산식으로 두는 이유가 그것이다.
 
 ### 4.4 외래키와 삭제 정책

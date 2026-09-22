@@ -2,6 +2,7 @@ package com.getit.search;
 
 import com.getit.common.time.Kst;
 import com.getit.common.time.Utc;
+import com.getit.listing.ListingSql;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -33,7 +34,7 @@ public class SearchRepository {
      * 모두 이 상수를 쓴다. 문자열을 옮겨 적으면 한쪽만 고쳐져 공연 카드의 건수와 실제 목록이
      * 어긋난다(PERF-BROWSE-001).
      */
-    static final String AVAILABLE = "l.status = 'AVAILABLE' AND l.deleted_at IS NULL";
+    static final String AVAILABLE = ListingSql.AVAILABLE;
 
     private static final String FROM = """
              FROM listing l

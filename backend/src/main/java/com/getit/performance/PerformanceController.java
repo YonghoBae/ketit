@@ -4,6 +4,7 @@ import com.getit.common.error.ApiException;
 import com.getit.common.error.ErrorCode;
 import com.getit.common.page.CursorPage;
 import com.getit.performance.dto.GenreListResponse;
+import com.getit.performance.dto.LastcallResponse;
 import com.getit.performance.dto.PerformanceDetailResponse;
 import com.getit.performance.dto.PerformanceSummaryResponse;
 import com.getit.performance.dto.PopularPerformanceResponse;
@@ -63,6 +64,8 @@ public class PerformanceController {
     private static final Set<String> POPULAR_QUERY_PARAMETERS = Set.of("limit", "genre");
     private static final Set<String> GENRE_QUERY_PARAMETERS = Set.of("hasAvailableListings");
     private static final Set<String> SHELF_QUERY_PARAMETERS = Set.of("limit");
+    private static final Set<String> LASTCALL_QUERY_PARAMETERS = Set.of("from", "to", "cursor", "limit");
+    private static final Set<String> LASTCALL_CALENDAR_QUERY_PARAMETERS = Set.of("from", "to");
 
     /** 공연 기간의 "끝났다" 판정 기준 시간대(`PERF-WISH-003`). 회차 검증과 같은 기준이다. */
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
@@ -71,13 +74,16 @@ public class PerformanceController {
     private final PerformanceViewService viewService;
     private final PerformanceShelfService shelfService;
     private final CurrentUserProvider currentUser;
+    private final PerformanceLastcallService lastcallService;
 
     public PerformanceController(PerformanceService performanceService, PerformanceViewService viewService,
-            PerformanceShelfService shelfService, CurrentUserProvider currentUser) {
+            PerformanceShelfService shelfService, CurrentUserProvider currentUser,
+            PerformanceLastcallService lastcallService) {
         this.performanceService = performanceService;
         this.viewService = viewService;
         this.shelfService = shelfService;
         this.currentUser = currentUser;
+        this.lastcallService = lastcallService;
     }
 
     @GetMapping
@@ -181,6 +187,41 @@ public class PerformanceController {
                         row.lowestUnitPrice()))
                 .toList();
         return new PopularPerformanceResponse(items, PerformanceViewService.RANKING_WINDOW.toHours());
+    }
+
+    /**
+     * 임박 공연 목록({@code PERF-LAST-001}). 가격으로 정렬하지 않는다 — 예전에 이 화면이
+     * 매물 검색을 빌려 써서 "제일 싼 100건"을 보여줬다.
+     */
+    @GetMapping("/lastcall")
+    @SecurityRequirements
+    @Operation(summary = "임박 공연 조회", description = "공연일이 가까운 회차를 이른 것부터 돌려줍니다. 구매 가능한 매물이 있는 회차만 담습니다.")
+    public CursorPage<LastcallResponse.Item> getLastcall(
+            @Parameter(description = "조회 시작 날짜(Asia/Seoul)", required = true, example = "2026-10-01")
+            @RequestParam(required = false) String from,
+            @Parameter(description = "조회 끝 날짜. 생략하면 상한 없음", example = "2026-10-31")
+            @RequestParam(required = false) String to,
+            @Parameter(description = "이전 응답의 불투명 커서")
+            @RequestParam(required = false) String cursor,
+            @Parameter(description = "조회 개수, 기본 20·최대 100", example = "20")
+            @RequestParam(required = false) String limit,
+            HttpServletRequest request) {
+        requireOnly(request, LASTCALL_QUERY_PARAMETERS);
+        return lastcallService.list(from, to, cursor, limit);
+    }
+
+    /** 달력 칸 밀도({@code PERF-LAST-007}). 최대 92행이라 페이지를 나누지 않는다. */
+    @GetMapping("/lastcall/calendar")
+    @SecurityRequirements
+    @Operation(summary = "임박 공연 달력 밀도 조회", description = "날짜별 회차 수를 돌려줍니다. 회차가 없는 날짜는 생략합니다.")
+    public LastcallResponse.Calendar getLastcallCalendar(
+            @Parameter(description = "조회 시작 날짜(Asia/Seoul)", required = true, example = "2026-10-01")
+            @RequestParam(required = false) String from,
+            @Parameter(description = "조회 끝 날짜(Asia/Seoul). 최대 92일", required = true, example = "2026-10-31")
+            @RequestParam(required = false) String to,
+            HttpServletRequest request) {
+        requireOnly(request, LASTCALL_CALENDAR_QUERY_PARAMETERS);
+        return lastcallService.calendar(from, to);
     }
 
     /**
