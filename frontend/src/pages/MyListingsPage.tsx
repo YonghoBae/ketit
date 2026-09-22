@@ -10,6 +10,7 @@ import { ErrorState, LoadingState } from '../features/common/AsyncState'
 import { EmptyNote, TabBar } from '../features/my/ui'
 import { sessionAt } from '../features/common/datetime'
 import { seoulInput } from '../features/sell/listingForm'
+import { countdown, presentation } from '../features/home-dutch/model'
 import { listingWorkspace } from '../features/sell/workspace'
 
 const states: Record<ListingStatus, string> = { AVAILABLE: '판매 가능', RESERVED: '예약 중', PAYMENT_PENDING: '결제 중', SOLD: '판매 완료', SUSPENDED_BY_POLICY: '판매 정지' }
@@ -22,6 +23,21 @@ const states: Record<ListingStatus, string> = { AVAILABLE: '판매 가능', RESE
 const settlementLabels: Record<string, string> = {
   REQUESTED: '요청됨', UNKNOWN: '확인 중', SUCCEEDED: '완료', FAILED: '실패', REVIEW_REQUIRED: '점검 중',
 }
+/**
+ * 자동인하 매물의 살아 있는 줄 — `다음 142,000원 · 00:02:41`.
+ *
+ * <p>홈 자동인하 구획(`home-dutch`)과 같은 함수·같은 문장·같은 색을 쓴다. 두 화면이 같은 것을
+ * 다르게 말하면 판매자가 자기 매물을 두 번 해석해야 한다.
+ *
+ * <p>값이 아직 없는 상태(`가격 확인 중`)도 같은 자리에 같은 크기로 적는다 — 상태마다 줄이
+ * 생겼다 없어지면 1초마다 카드 높이가 흔들린다(홈에서 겪은 것과 같은 이유).
+ */
+function dropLine(dutch: NonNullable<OwnedListing['dutch']>, serverNow: number) {
+  const state = presentation(dutch, serverNow)
+  if (state.remaining === null || dutch.nextUnitPrice == null) return state.label
+  return `다음 ${won(dutch.nextUnitPrice)} · ${countdown(state.remaining)}`
+}
+
 type Action = 'hide' | 'remove' | 'reactivate'
 const actionLabels = { hide: '숨기기', remove: '삭제', reactivate: '다시 판매하기' }
 
@@ -59,17 +75,49 @@ export default function MyListingsPage() {
   const [notice, setNotice] = useState<string>(location.state?.notice ?? '')
   const request = useRef(0)
   const mutating = useRef(false)
+  // 카운트다운 기준은 서버 시각이다(`pricedAt`). 기기 시계가 틀어져 있어도 남은 시간이 맞는다.
+  const [serverNow, setServerNow] = useState(Number.NaN)
+  const clockOffset = useRef(0)
+  // 자동 갱신은 목록을 지우지 않는다 — 1초마다 화면이 비었다 돌아오면 못 쓴다.
+  const silent = useRef(false)
+  const refreshedFor = useRef('')
   useEffect(() => {
     const generation = ++request.current
     // Filter changes start a new server cursor sequence; discard the old page.
     // eslint-disable-next-line react/set-state-in-effect
-    setLoading(true); setError(null); setPage(null); setMore(false)
+    if (!silent.current) { setLoading(true); setPage(null) }
+    // eslint-disable-next-line react/set-state-in-effect
+    setError(null); setMore(false)
+    silent.current = false
     if (!token) { setError(new Error('로그인이 필요합니다.')); setLoading(false); return }
     listingWorkspace.mine(token, { status, deleted, limit: 20 }).then((result) => {
       if (generation === request.current) setPage(result)
     }).catch((cause) => { if (generation === request.current) setError(cause) }).finally(() => { if (generation === request.current) setLoading(false) })
     const invalidate = () => { request.current++ }; return invalidate
   }, [token, status, deleted, retry])
+
+  useEffect(() => {
+    if (!page) return
+    clockOffset.current = Date.parse(page.pricedAt) - Date.now()
+    // Sync the countdown clock to the page the server just priced.
+    // eslint-disable-next-line react/set-state-in-effect
+    setServerNow(Date.now() + clockOffset.current)
+  }, [page])
+
+  // 인하 시각이 지나면 값이 멈춘 채로 남는다. 그 순간에만 조용히 다시 읽어 현재가를 따라 내린다.
+  useEffect(() => {
+    const dutchItems = page?.items.filter((item) => item.dutch) ?? []
+    if (!dutchItems.length) return
+    const timer = window.setInterval(() => {
+      const now = Date.now() + clockOffset.current
+      setServerNow(now)
+      const due = dutchItems.filter((item) => presentation(item.dutch!, now).due)
+      const key = due.map((item) => `${item.listingId}:${item.dutch!.nextDropAt}`).join(',')
+      // 같은 하락에 대해 한 번만 재조회한다. 응답이 오기 전까지 계속 `due`이므로 키로 막는다.
+      if (key && key !== refreshedFor.current) { refreshedFor.current = key; silent.current = true; setRetry((value) => value + 1) }
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [page])
 
   // 매물 목록과 따로 읽는다. 이쪽이 실패해도 매물이 안 보이면 안 되고, 반대도 마찬가지다.
   useEffect(() => {
@@ -143,7 +191,9 @@ export default function MyListingsPage() {
       <div className="flex flex-wrap gap-2 text-xs font-bold"><span className="rounded-sm bg-soft px-2 py-1">{item.type === 'DUTCH' ? '자동인하' : '일반 판매'}</span>{/* 숨김과 `판매 가능`을 나란히 달면 읽는 사람에게는 모순이다. 숨긴 매물의 상태는
           "숨김" 하나로 충분하고, 되살릴 수 있는지는 아래 `다시 판매하기`가 말한다. */}
         {item.deletedAt ? <span className="rounded-sm bg-orange-soft px-2 py-1">숨김</span> : <span className="rounded-sm bg-green-soft px-2 py-1">{states[item.status]}</span>}</div>
-      <div><h2 className="text-base font-bold">{item.performanceTitle}</h2><p className="mt-1 text-sm text-ink-secondary">{sessionAt(item.sessionStartsAt)} · {item.seatGrade} · {item.quantity}매</p><p className="mt-2 text-lg font-bold">{won(item.currentUnitPrice)} <span className="text-xs font-normal text-ink-secondary">/ 1매</span></p>
+      <div><h2 className="text-base font-bold">{item.performanceTitle}</h2><p className="mt-1 text-sm text-ink-secondary">{sessionAt(item.sessionStartsAt)} · {item.seatGrade} · {item.quantity}매</p><p className="mt-2 text-lg font-bold">{won(item.currentUnitPrice)} <span className="text-xs font-normal text-ink-secondary">/ 1매</span>{/* 최저가에 닿으면 현재가와 같은 값이라 적지 않는다 — 아래 `최저가 도달` 한 줄로 충분하다. */}
+          {item.dutch?.nextDropAt != null && <span className="text-xs font-normal text-ink-secondary"> · 최저 {won(item.dutch.floorPrice)}</span>}</p>
+        {item.dutch && <p className="mt-1 text-[11.5px] font-semibold leading-tight text-green-deep tabular-nums">{dropLine(item.dutch, serverNow)}</p>}
         {/* 예약은 시한부다. `예약 중`만 보이면 판매자는 언제 풀리는지 알 수 없다. */}
         {item.status === 'RESERVED' && item.reservedUntil && <p className="mt-1 text-xs text-ink-secondary">{sessionAt(item.reservedUntil)}까지 예약돼 있어요</p>}</div>
       {/* 받은 제안은 수정·숨기기·삭제와 나란히 둘 수 없다. 그건 이 매물에 무슨 일이

@@ -614,7 +614,16 @@ discountRate     = ⌊(face_value - currentUnitPrice) × 100 / face_value⌋
       "reservedBuyerId": null,
       "reservedUntil": null,
       "version": 0,
-      "createdAt": "2026-08-27T15:00:00+09:00"
+      "createdAt": "2026-08-27T15:00:00+09:00",
+      "dutch": {
+        "startPrice": 100000,
+        "floorPrice": 60000,
+        "stepAmount": 10000,
+        "stepIntervalMin": 10,
+        "startedAt": "2026-08-27T15:00:00+09:00",
+        "nextDropAt": "2026-08-27T15:30:00+09:00",
+        "nextUnitPrice": 70000
+      }
     },
     {
       "listingId": 5120,
@@ -643,6 +652,7 @@ discountRate     = ⌊(face_value - currentUnitPrice) × 100 / face_value⌋
 ```
 
 - 더치 매물의 `currentUnitPrice`·`discountRate`는 목록에서도 §2.3의 수식으로 계산하며 저장하지 않는다. `pricedAt`이 목록 전체의 계산 기준 시각이다.
+- **`dutch`는 `type = DUTCH`일 때만 실린다.** `NORMAL` 매물에는 키 자체가 없다. 내용과 계산은 매물 상세(§4.3)의 `dutch`와 같으며 `nextDropAt`·`nextUnitPrice`도 `pricedAt` 기준이다 — 현재가가 이미 `floorPrice`면 둘 다 `null`이다. 판매자가 자기 매물이 어디까지 내려갔고 다음에 언제 얼마가 되는지 알려면 현재가 하나로는 부족하다.
 - `reservedBuyerId`·`reservedUntil`은 판매자 본인 응답이므로 실린다.
 - `deletedAt`이 non-null인 매물은 비활성 상태다. `status`는 비활성 직전 값 그대로이며, 위 두 번째 항목이 판매자가 스스로 내린 `AVAILABLE` 매물이다.
 

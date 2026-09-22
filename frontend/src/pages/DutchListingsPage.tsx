@@ -43,7 +43,7 @@ export default function DutchListingsPage() {
     return () => window.clearInterval(timer)
   }, [pricedAt])
 
-  const stale = items.some((item) => presentation(item, serverNow).due)
+  const stale = items.some((item) => presentation(item.dutch, serverNow).due)
 
   if (loading) return <LoadingState message="가격이 내려가는 티켓을 불러오는 중이에요." />
   if (error) {

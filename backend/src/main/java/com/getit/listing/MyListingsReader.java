@@ -8,6 +8,10 @@ import com.getit.common.page.CursorPageRequest;
 import com.getit.common.security.CurrentUserProvider;
 import com.getit.common.time.Kst;
 import com.getit.common.time.Utc;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.getit.listing.dto.ListingResponse.DutchResponse;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -32,6 +36,7 @@ public class MyListingsReader {
         Instant now=Instant.now();
         String sql="""
                 SELECT l.*,p.id performance_id,p.title performance_title,s.starts_at,
+                 d.start_price,d.floor_price,d.step_amount,d.step_interval_min,d.started_at dutch_started_at,
                  CASE WHEN l.type='NORMAL' THEN l.price ELSE GREATEST(d.floor_price,d.start_price-d.step_amount*FLOOR(GREATEST(0,TIMESTAMPDIFF(SECOND,d.started_at,:now))/(d.step_interval_min*60))) END unit_price
                 FROM listing l JOIN performance_session s ON s.id=l.session_id JOIN performance p ON p.id=s.performance_id
                 LEFT JOIN listing_dutch d ON d.listing_id=l.id
@@ -48,7 +53,8 @@ public class MyListingsReader {
                 Kst.at(Utc.fromDb(rs,"starts_at")),rs.getString("type"),rs.getInt("quantity"),rs.getString("seat_type"),rs.getString("seat_grade"),
                 rs.getInt("face_value"),rs.getInt("unit_price"),ListingPricing.discountRate(rs.getInt("face_value"),rs.getInt("unit_price")),
                 List.of(mapper.readValue(rs.getString("delivery"),String[].class)),rs.getString("status"),Kst.at(Utc.fromDb(rs,"deleted_at")),
-                rs.getObject("reserved_buyer_id",Long.class),Kst.at(Utc.fromDb(rs,"reserved_until")),rs.getInt("version"),Kst.at(Utc.fromDb(rs,"created_at")))).list();
+                rs.getObject("reserved_buyer_id",Long.class),Kst.at(Utc.fromDb(rs,"reserved_until")),rs.getInt("version"),Kst.at(Utc.fromDb(rs,"created_at")),
+                dutch(rs,now))).list();
         boolean hasNext=all.size()>page.limit();
         List<Item> items=hasNext?all.subList(0,page.limit()):all;
         Item last=items.isEmpty()?null:items.getLast();
@@ -56,8 +62,28 @@ public class MyListingsReader {
         return new Page(items,next,Kst.at(now));
     }
 
+    /**
+     * 자동인하 조건. 판매자가 자기 매물이 어디까지 내려갔고 다음에 언제 얼마가 되는지 알아야
+     * 하는데 목록이 현재가 하나만 주고 있었다(`S15P21B105-225`).
+     *
+     * <p>다음 하락 시각·가격은 {@link ListingPricing}이 계산한다 — 홈 자동인하 구획·최근 매물·
+     * 매물 상세가 쓰는 그 함수다. 여기서 다시 세지 않는다.
+     *
+     * <p>{@code LEFT JOIN}이라 일반 판매 매물은 전부 {@code null}이고, 그때 {@code started_at}도
+     * {@code null}이므로 그것으로 가른다.
+     */
+    private static DutchResponse dutch(ResultSet rs,Instant now) throws SQLException {
+        Instant startedAt=Utc.fromDb(rs,"dutch_started_at");
+        if(startedAt==null) return null;
+        ListingDutch d=ListingDutch.of(rs.getLong("id"),rs.getInt("start_price"),rs.getInt("floor_price"),
+                rs.getInt("step_amount"),rs.getInt("step_interval_min"),startedAt);
+        return new DutchResponse(d.getStartPrice(),d.getFloorPrice(),d.getStepAmount(),d.getStepIntervalMin(),
+                Kst.at(startedAt),Kst.at(ListingPricing.nextDropAt(d,now)),ListingPricing.nextUnitPrice(d,now));
+    }
+
     private static ApiException invalid(String field) { return ApiException.validation(List.of(new FieldErrorItem(field,"INVALID_VALUE","허용된 값을 입력해 주세요."))); }
     public record Page(List<Item> items,String nextCursor,OffsetDateTime pricedAt) { }
     public record Item(Long listingId,Long performanceId,String performanceTitle,OffsetDateTime sessionStartsAt,String type,int quantity,String seatType,String seatGrade,
-            int faceValue,int currentUnitPrice,int discountRate,List<String> delivery,String status,OffsetDateTime deletedAt,Long reservedBuyerId,OffsetDateTime reservedUntil,int version,OffsetDateTime createdAt) { }
+            int faceValue,int currentUnitPrice,int discountRate,List<String> delivery,String status,OffsetDateTime deletedAt,Long reservedBuyerId,OffsetDateTime reservedUntil,int version,OffsetDateTime createdAt,
+            @JsonInclude(JsonInclude.Include.NON_NULL) DutchResponse dutch) { }
 }

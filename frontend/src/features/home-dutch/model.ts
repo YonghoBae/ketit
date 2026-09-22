@@ -3,13 +3,17 @@ import type { HomeDutchItem, HomeDutchPage } from '../../api/homeDutch'
 export type DutchItem = HomeDutchItem
 export type DutchLoader = (signal: AbortSignal) => Promise<HomeDutchPage>
 
-export function presentation(item: DutchItem, serverNow: number) {
+/**
+ * 항목 전체가 아니라 더치 조건만 받는다 — 홈 구획과 판매 관리가 같은 판정을 쓰기 때문이다.
+ * 두 화면의 항목 타입은 다르지만 여기서 보는 두 값은 같다.
+ */
+export function presentation(dutch: { nextDropAt?: string | null; nextUnitPrice?: number | null }, serverNow: number) {
   if (!Number.isFinite(serverNow)) return { label: '가격 확인 필요', remaining: null, due: false }
-  if (item.dutch.nextDropAt === null && item.dutch.nextUnitPrice === null) {
+  if (dutch.nextDropAt == null && dutch.nextUnitPrice == null) {
     return { label: '최저가 도달', remaining: null, due: false }
   }
-  const next = Date.parse(item.dutch.nextDropAt ?? '')
-  if (!Number.isFinite(next) || item.dutch.nextUnitPrice == null) return { label: '가격 확인 필요', remaining: null, due: false }
+  const next = Date.parse(dutch.nextDropAt ?? '')
+  if (!Number.isFinite(next) || dutch.nextUnitPrice == null) return { label: '가격 확인 필요', remaining: null, due: false }
   const remaining = Math.max(0, Math.ceil((next - serverNow) / 1000))
   return { label: remaining ? '' : '가격 확인 중', remaining, due: remaining === 0 }
 }

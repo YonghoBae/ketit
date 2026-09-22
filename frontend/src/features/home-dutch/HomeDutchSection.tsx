@@ -52,7 +52,7 @@ export default function HomeDutchSection({ load, preview = false, detailPath = (
     const timer = window.setInterval(() => {
       const now = Date.now() + clockOffset
       setServerNow(now)
-      const due = snapshot.filter((item) => presentation(item, now).due)
+      const due = snapshot.filter((item) => presentation(item.dutch, now).due)
       const fresh = due.filter((item) => !attempted.has(`${item.listingId}:${item.dutch.nextDropAt}`))
       if (fresh.length && !pending) {
         fresh.forEach((item) => attempted.add(`${item.listingId}:${item.dutch.nextDropAt}`))

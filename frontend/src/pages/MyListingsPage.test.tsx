@@ -124,3 +124,38 @@ describe('판매자가 읽을 수 있는 말로 쓴다', () => {
   })
 })
 
+/**
+ * 자동인하 매물은 "지금 얼마"만으로 부족하다 — 어디까지 내려가고 다음에 언제 얼마가 되는지
+ * 판매자가 알아야 한다. 홈 자동인하 구획과 같은 함수·같은 문장을 쓴다(`S15P21B105-225`).
+ */
+describe('자동인하 매물', () => {
+  const dutchRow: OwnedListing = { ...row, listingId: 72, type: 'DUTCH', currentUnitPrice: 143000, faceValue: 170000,
+    dutch: { startPrice: 150000, floorPrice: 100000, stepAmount: 1000, stepIntervalMin: 10,
+      startedAt: '2026-09-02T11:00:00+09:00', nextDropAt: '2026-09-02T12:05:00+09:00', nextUnitPrice: 142000 } }
+
+  it('최저가와 다음 인하를 카운트다운으로 보인다', async () => {
+    vi.mocked(listingWorkspace.mine).mockResolvedValue({ items: [dutchRow], nextCursor: null, pricedAt: '2026-09-02T12:00:00+09:00' })
+    open()
+    await screen.findByText('테스트 공연')
+    expect(screen.getByText(/최저 100,000원/)).toBeInTheDocument()
+    // pricedAt과 nextDropAt 사이가 5분이다
+    expect(screen.getByText('다음 142,000원 · 00:05:00')).toBeInTheDocument()
+  })
+
+  it('최저가에 닿으면 카운트다운 대신 도달을 알리고 최저가를 두 번 적지 않는다', async () => {
+    vi.mocked(listingWorkspace.mine).mockResolvedValue({ items: [{ ...dutchRow, currentUnitPrice: 100000,
+      dutch: { ...dutchRow.dutch!, nextDropAt: null, nextUnitPrice: null } }], nextCursor: null, pricedAt: '2026-09-02T12:00:00+09:00' })
+    open()
+    await screen.findByText('테스트 공연')
+    expect(screen.getByText('최저가 도달')).toBeInTheDocument()
+    expect(screen.queryByText(/최저 100,000원/)).not.toBeInTheDocument()
+  })
+
+  it('일반 판매 매물에는 아무 줄도 더하지 않는다', async () => {
+    open()
+    await screen.findByText('테스트 공연')
+    expect(screen.queryByText(/최저/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/다음/)).not.toBeInTheDocument()
+  })
+})
+
