@@ -39,12 +39,14 @@ public final class SearchResponse {
     }
 
     /**
-     * PERF-BROWSE-001: 공연 카드가 싣는 매물 집계. 더치 현재가는 조회 시각의 함수라
-     * (SRCH-FLT-003) 금액이 아닌 건수만 담는다. {@code lowestNormalPrice}는 NORMAL 매물이
-     * 없으면 null이며 0이나 정가로 대체하지 않는다.
+     * PERF-BROWSE-001: 공연 카드가 싣는 매물 집계. {@code lowestNormalPrice}는 NORMAL 매물이
+     * 없으면 null이며 0이나 정가로 대체하지 않는다. {@code lowestUnitPrice}는 더치 현재가를
+     * 포함한 조회 시각의 최저 유효단가(SRCH-FLT-003과 같은 식)이고, 구매 가능 매물이 0건일
+     * 때만 null이다. 공연 카드가 적는 가격은 이것이다.
      */
-    public record ListingRollup(long availableCount, Integer lowestNormalPrice, long dutchCount) {
-        public static final ListingRollup EMPTY = new ListingRollup(0, null, 0);
+    public record ListingRollup(long availableCount, Integer lowestNormalPrice, long dutchCount,
+            Integer lowestUnitPrice) {
+        public static final ListingRollup EMPTY = new ListingRollup(0, null, 0, null);
     }
 
     public record Option(Object value, String label, long count) {

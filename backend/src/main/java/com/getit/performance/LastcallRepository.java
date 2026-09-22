@@ -1,6 +1,7 @@
 package com.getit.performance;
 
 import com.getit.common.time.Kst;
+import com.getit.common.time.Utc;
 import com.getit.listing.ListingSql;
 import com.getit.performance.dto.LastcallResponse;
 import com.getit.search.SearchResponse;
@@ -80,11 +81,21 @@ public class LastcallRepository {
     }
 
     /**
+     * 회차 집계와 그 회차의 최대 할인율. 할인율은 매물마다 조회 시각의 유효단가로 계산해
+     * 최댓값을 취한다 — 화면이 한 시각 구간 안의 카드를 이 값으로 정렬한다. 금액이 아니라
+     * 비율인 이유는 정가가 싼 소극장이 금액순에서 늘 앞에 오기 때문이다.
+     */
+    public record SessionRollup(SearchResponse.ListingRollup listings, int maxDiscountRate) {
+        static final SessionRollup EMPTY = new SessionRollup(SearchResponse.ListingRollup.EMPTY, 0);
+    }
+
+    /**
      * 회차별 매물 집계({@code PERF-LAST-005}). 술어와 집계식이
      * {@code SearchRepository#rollupByPerformance}와 같으므로 한 공연의 회차별 건수 합은
-     * 그 공연의 건수와 같다. 매물이 0건인 회차는 키가 없다.
+     * 그 공연의 건수와 같고, 회차별 {@code lowest_unit_price}의 최솟값은 그 공연의 값과 같다.
+     * 매물이 0건인 회차는 키가 없다.
      */
-    public Map<Long, SearchResponse.ListingRollup> rollupBySession(Collection<Long> sessionIds) {
+    public Map<Long, SessionRollup> rollupBySession(Collection<Long> sessionIds, Instant now) {
         if (sessionIds.isEmpty()) {
             return Map.of();
         }
@@ -92,16 +103,23 @@ public class LastcallRepository {
                 SELECT l.session_id AS session_id,
                   COUNT(*) AS available_count,
                   MIN(CASE WHEN l.type = 'NORMAL' THEN l.price END) AS lowest_normal_price,
-                  SUM(CASE WHEN l.type = 'DUTCH' THEN 1 ELSE 0 END) AS dutch_count
+                  SUM(CASE WHEN l.type = 'DUTCH' THEN 1 ELSE 0 END) AS dutch_count,
+                  MIN(""" + ListingSql.UNIT_PRICE + """
+                ) AS lowest_unit_price,
+                  MAX(""" + ListingSql.DISCOUNT_RATE + """
+                ) AS max_discount_rate
                 FROM listing l
+                LEFT JOIN listing_dutch d ON d.listing_id = l.id
                 WHERE l.session_id IN (:sessionIds) AND
                 """ + ListingSql.AVAILABLE + " GROUP BY l.session_id";
-        Map<Long, SearchResponse.ListingRollup> result = new LinkedHashMap<>();
-        jdbc.sql(sql).param("sessionIds", sessionIds)
-                .query((rs, rowNum) -> Map.entry(rs.getLong("session_id"),
+        Map<Long, SessionRollup> result = new LinkedHashMap<>();
+        jdbc.sql(sql).param("sessionIds", sessionIds).param("now", Utc.toDb(now))
+                .query((rs, rowNum) -> Map.entry(rs.getLong("session_id"), new SessionRollup(
                         new SearchResponse.ListingRollup(rs.getLong("available_count"),
                                 rs.getObject("lowest_normal_price", Integer.class),
-                                rs.getLong("dutch_count"))))
+                                rs.getLong("dutch_count"),
+                                rs.getObject("lowest_unit_price", Integer.class)),
+                        rs.getInt("max_discount_rate"))))
                 .list()
                 .forEach(row -> result.put(row.getKey(), row.getValue()));
         return result;

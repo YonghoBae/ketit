@@ -9,7 +9,7 @@ it('공연장을 표시하는 줄이 없어, 제목의 [지역] 접미사를 지
   const item = Object.freeze({
     id: 1, title: '택시안에서 [부산]', venueName: '부산문화회관',
     genre: null, posterUrl: null, periodLabel: '3. 19. ~ 9. 30.',
-    availableListingCount: 1, lowestNormalPrice: 20000, dutchListingCount: 0,
+    availableListingCount: 1, lowestUnitPrice: 20000, dutchListingCount: 0,
   })
   render(<MemoryRouter><PerformanceCard item={item} to="/performances/1" /></MemoryRouter>)
   expect(screen.getByRole('heading', { name: '택시안에서 [부산]' })).toBeInTheDocument()
@@ -23,7 +23,7 @@ it('가격이 카드에서 가장 큰 글자다', () => {
   const item = Object.freeze({
     id: 1, title: '한뼘사이', venueName: '라온아트홀',
     genre: null, posterUrl: null, periodLabel: '3. 19. ~ 9. 30.',
-    availableListingCount: 1, lowestNormalPrice: 20000, dutchListingCount: 0,
+    availableListingCount: 1, lowestUnitPrice: 20000, dutchListingCount: 0,
   })
   render(<MemoryRouter><PerformanceCard item={item} to="/performances/1" /></MemoryRouter>)
   const title = screen.getByRole('heading', { name: '한뼘사이' })
@@ -40,7 +40,7 @@ it('NORMAL 매물이 없으면 0을 찍지 않고 상태 문구를 보여준다'
   const item = Object.freeze({
     id: 1, title: '한뼘사이', venueName: '라온아트홀',
     genre: null, posterUrl: null, periodLabel: null,
-    availableListingCount: 0, lowestNormalPrice: null, dutchListingCount: 0,
+    availableListingCount: 0, lowestUnitPrice: null, dutchListingCount: 0,
   })
   render(<MemoryRouter><PerformanceCard item={item} to="/performances/1" /></MemoryRouter>)
   expect(screen.getByText('판매 중인 매물 없음')).toBeInTheDocument()
@@ -51,9 +51,20 @@ it('자동인하 매물이 있으면 매물 건수 뒤에 자동인하 건수를
   const item = Object.freeze({
     id: 1, title: '한뼘사이', venueName: '라온아트홀',
     genre: null, posterUrl: null, periodLabel: null,
-    availableListingCount: 3, lowestNormalPrice: 20000, dutchListingCount: 1,
+    availableListingCount: 3, lowestUnitPrice: 20000, dutchListingCount: 1,
   })
   render(<MemoryRouter><PerformanceCard item={item} to="/performances/1" /></MemoryRouter>)
   expect(screen.getByText('매물 3건')).toBeInTheDocument()
   expect(screen.getByText('자동인하 1건')).toBeInTheDocument()
+})
+
+it('더치 매물만 있어도 가격 변동 중이 아니라 지금 최저가를 적는다', () => {
+  const item = Object.freeze({
+    id: 1, title: '한뼘사이', venueName: '라온아트홀',
+    genre: null, posterUrl: null, periodLabel: null,
+    availableListingCount: 2, lowestUnitPrice: 18500, dutchListingCount: 2,
+  })
+  render(<MemoryRouter><PerformanceCard item={item} to="/performances/1" /></MemoryRouter>)
+  expect(screen.queryByText('가격 변동 중')).not.toBeInTheDocument()
+  expect(screen.getByText('18,500')).toBeInTheDocument()
 })

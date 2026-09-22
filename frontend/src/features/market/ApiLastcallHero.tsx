@@ -60,10 +60,8 @@ export default function ApiLastcallHero() {
         posterUrl: row.posterUrl,
         periodLabel: dateLabel.format(new Date(row.sessionStartsAt)),
         ddayLabel: ddayLabel(row.sessionStartsAt, now),
-        // `PopularHeroItem`의 필드명은 `lowestUnitPrice`지만 우리가 넣는 값은 NORMAL
-        // 최저가다. 더치 현재가를 넣지 않는다(`PERF-LAST-006`) — 배너에 적히는 값이
-        // 새로고침마다 바뀌면 안 된다. NORMAL이 없는 공연은 가격 줄이 비는 것이 맞다.
-        lowestUnitPrice: row.lowestNormalPrice ?? undefined,
+        // 더치 현재가를 포함한 최저가다(`PERF-LAST-006`). 같은 공연의 가장 이른 회차 값이다.
+        lowestUnitPrice: row.lowestUnitPrice ?? undefined,
       })
     }
     return [...grouped.values()].slice(0, 5)

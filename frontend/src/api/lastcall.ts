@@ -3,8 +3,9 @@ import { ApiError, apiRequest, toQuery } from './client'
 /**
  * 임박 공연 한 줄. 단위는 매물이 아니라 **공연×회차**다(`PERF-LAST-001`).
  *
- * 더치 현재가(`lowestUnitPrice`)가 없는 것은 계약이다(`PERF-LAST-006`) — 조회 시각의
- * 함수라 목록에 실으면 새로고침마다 값이 바뀐다. D-day도 서버가 주지 않는다.
+ * `lowestUnitPrice`는 더치 현재가를 포함한 조회 시각의 최저가이고(`PERF-LAST-006`), 카드가
+ * 적는 값이다. `maxDiscountRate`는 그 회차 매물 중 정가 대비 가장 큰 할인율(정수 %)로, 한
+ * 시각 구간 안의 정렬 키다. D-day는 서버가 주지 않는다.
  */
 export type LastcallItem = {
   performanceId: number
@@ -18,6 +19,9 @@ export type LastcallItem = {
   dutchListingCount: number
   /** `NORMAL` 매물이 없으면 `null`. 0이나 정가로 대체하지 않는다(`PERF-BROWSE-001`) */
   lowestNormalPrice: number | null
+  /** 조회 시각의 최저 유효단가. 두 쿼리 사이에 마지막 매물이 팔린 경우만 null */
+  lowestUnitPrice: number | null
+  maxDiscountRate: number
 }
 
 export type LastcallPage = { items: LastcallItem[]; nextCursor: string | null; hasNext: boolean }
@@ -46,7 +50,8 @@ function mapItem(value: unknown): LastcallItem {
     || !nullableString(value.posterUrl)
     || !integer(value.listingCount) || value.listingCount < 1
     || !integer(value.dutchListingCount) || value.dutchListingCount < 0
-    || !nullableInteger(value.lowestNormalPrice)
+    || !nullableInteger(value.lowestNormalPrice) || !nullableInteger(value.lowestUnitPrice)
+    || !integer(value.maxDiscountRate) || value.maxDiscountRate < 0 || value.maxDiscountRate > 100
   ) invalidResponse()
   return value as LastcallItem
 }

@@ -15,6 +15,8 @@ const base: LastcallItem = {
   listingCount: 3,
   dutchListingCount: 1,
   lowestNormalPrice: 97000,
+  lowestUnitPrice: 97000,
+  maxDiscountRate: 0,
 }
 
 const show = (item: LastcallItem) =>
@@ -37,10 +39,11 @@ describe('LastcallSessionCard', () => {
     expect(screen.getByText('매물 3건')).toBeInTheDocument()
   })
 
-  it('NORMAL 매물이 없으면 가격 대신 가격 변동 중이라고 적는다', () => {
-    show({ ...base, lowestNormalPrice: null, listingCount: 2, dutchListingCount: 2 })
-    expect(screen.getByText('가격 변동 중')).toBeInTheDocument()
-    expect(screen.queryByText(/원/)).not.toBeInTheDocument()
+  it('더치만 있어도 가격 변동 중이 아니라 지금 최저가와 최대 할인율을 적는다', () => {
+    show({ ...base, lowestNormalPrice: null, lowestUnitPrice: 64000, maxDiscountRate: 34, listingCount: 2, dutchListingCount: 2 })
+    expect(screen.queryByText('가격 변동 중')).not.toBeInTheDocument()
+    expect(screen.getByText(/64,000원/)).toBeInTheDocument()
+    expect(screen.getByText('정가보다 최대 34% 낮음')).toBeInTheDocument()
   })
 
   it('자동인하 매물이 있으면 배지를 단다', () => {

@@ -52,7 +52,7 @@ export default function PerformanceShelf({
               posterUrl: item.posterUrl,
               periodLabel: periodLabel(item.startsOn, item.endsOn),
               availableListingCount: item.availableListingCount,
-              lowestNormalPrice: item.lowestNormalPrice,
+              lowestUnitPrice: item.lowestUnitPrice,
               dutchListingCount: item.dutchListingCount,
             }}
           />

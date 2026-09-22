@@ -29,6 +29,7 @@ public record ViewedPerformanceResponse(List<Item> items) {
             long availableListingCount,
             Integer lowestNormalPrice,
             long dutchListingCount,
+            Integer lowestUnitPrice,
             Instant viewedAt,
             boolean wished) {
 
@@ -44,6 +45,7 @@ public record ViewedPerformanceResponse(List<Item> items) {
                     rollup.availableCount(),
                     rollup.lowestNormalPrice(),
                     rollup.dutchCount(),
+                    rollup.lowestUnitPrice(),
                     viewedAt,
                     wished);
         }

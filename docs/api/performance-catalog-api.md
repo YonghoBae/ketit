@@ -108,7 +108,8 @@ GET /api/performances?q=레미제라블&genre=뮤지컬&startsFrom=2026-09-01&li
       "endsOn": "2026-09-30",
       "availableListingCount": 3,
       "lowestNormalPrice": 40000,
-      "dutchListingCount": 1
+      "dutchListingCount": 1,
+      "lowestUnitPrice": 36000
     },
     {
       "id": 118,
@@ -120,7 +121,8 @@ GET /api/performances?q=레미제라블&genre=뮤지컬&startsFrom=2026-09-01&li
       "endsOn": "2026-10-20",
       "availableListingCount": 0,
       "lowestNormalPrice": null,
-      "dutchListingCount": 0
+      "dutchListingCount": 0,
+      "lowestUnitPrice": null
     }
   ],
   "nextCursor": "eyJzdGFydHNPbiI6IjIwMjYtMTAtMDUiLCJpZCI6MTE4fQ==",
@@ -130,15 +132,16 @@ GET /api/performances?q=레미제라블&genre=뮤지컬&startsFrom=2026-09-01&li
 
 - **상태·`version` 전제조건**: 없다. 조회 전용이며 어떤 행도 바꾸지 않는다.
 - **멱등성**: 안전한 조회이므로 `Idempotency-Key`를 받지 않는다.
-집계 세 필드는 이 목록 전용이며 §1.4 공연 표현에 속하지 않는다. 상세(`GET /api/performances/{performanceId}`)는 이 필드들을 싣지 않는다 — 상세 화면에는 §5의 매물 목록이 실제 매물과 함께 오므로 집계만 따로 줄 이유가 없다.
+집계 네 필드는 이 목록 전용이며 §1.4 공연 표현에 속하지 않는다. 상세(`GET /api/performances/{performanceId}`)는 이 필드들을 싣지 않는다 — 상세 화면에는 §5의 매물 목록이 실제 매물과 함께 오므로 집계만 따로 줄 이유가 없다.
 
 | JSON 필드 | 의미 |
 |---|---|
 | `availableListingCount` | 그 공연의 회차에 걸린 구매 가능 매물 수. `NORMAL`과 `DUTCH`를 합한 값이다. 판정 술어는 `SRCH-FLT-006`과 같다 |
 | `lowestNormalPrice` | `NORMAL` 매물의 최저 `listing.price`. `NORMAL` 매물이 0건이면 `null`이며 0이나 정가로 대체하지 않는다(`PERF-BROWSE-001`) |
 | `dutchListingCount` | 구매 가능한 `DUTCH` 매물 수 |
+| `lowestUnitPrice` | 구매 가능 매물 전체의 **조회 시각 최저 유효단가**. `NORMAL`은 `listing.price`, `DUTCH`는 `listing-api.md` §2.3 계산값이며 식은 검색 정렬(`SRCH-FLT-003`)과 같다. 매물이 0건일 때만 `null`이다. **공연 카드가 적는 가격은 이것이다**(`PERF-BROWSE-001`) |
 
-**`DUTCH` 매물의 현재가는 이 응답에 넣지 않는다.** 더치 현재가는 조회 시각의 함수라(`SRCH-FLT-003`) 목록을 다시 그릴 때마다 값이 달라지고, 목록에 실으면 같은 공연의 가격이 새로고침마다 바뀌어 보인다. 더치는 건수로만 싣고 금액은 §5와 매물 상세에서 조회 시각 기준으로 계산한다. 그래서 `availableListingCount`가 1 이상인데 `lowestNormalPrice`가 `null`인 조합은 정상이다 — 그 공연에 `DUTCH` 매물만 있다는 뜻이다.
+**`lowestUnitPrice`는 새로고침마다 내려갈 수 있다.** 더치 현재가가 조회 시각의 함수라서다. 예전에는 그 흔들림을 피하려고 `NORMAL` 최저가만 실었는데, 그러면 `DUTCH`만 있는 공연의 카드가 `가격 변동 중`이라고만 적어 "지금 얼마인가"를 답하지 못했다(2026-09-23 개정). `lowestNormalPrice`는 하위 호환으로 남기며, `availableListingCount`가 1 이상인데 `lowestNormalPrice`가 `null`인 조합은 여전히 정상이다 — 그 공연에 `DUTCH` 매물만 있다는 뜻이다.
 
 - **부수효과**: 없다. 요청 처리 중 KOPIS를 호출하지 않으며 GETIT DB만 읽는다(`PERF-BATCH-001`). KOPIS 장애 여부와 무관하게 마지막 성공 적재 스냅샷을 반환한다(`PERF-BATCH-002`). KOPIS가 더 이상 반환하지 않는 공연도 목록에서 사라지지 않는다(`PERF-BATCH-008`).
 
@@ -523,8 +526,8 @@ GET /api/performances/88/listings?sessionId=341&limit=20
 | `listingCount` | 지금 거래 가능한 매물 수 |
 | `startsOn` · `endsOn` | 공연 기간. 카드의 기간 줄 |
 | `dutchListingCount` | 자동인하 매물 수. 카드의 배지 |
-| `lowestNormalPrice` | NORMAL 매물의 최저 단가. NORMAL 매물이 없으면 `null`(`PERF-BROWSE-001`). **공연 카드가 쓰는 값은 이것이다** |
-| `lowestUnitPrice` | 더치 매물의 조회 시점 계산값을 포함한 최저 유효단가(`listing-api.md` §2.3). **공연 카드에 적지 않는다**(`SRCH-FLT-003`) — 새로고침마다 값이 바뀐다. 하위 호환을 위해 남겨 둔다 |
+| `lowestNormalPrice` | NORMAL 매물의 최저 단가. NORMAL 매물이 없으면 `null`(`PERF-BROWSE-001`) |
+| `lowestUnitPrice` | 더치 매물의 조회 시점 계산값을 포함한 최저 유효단가(`listing-api.md` §2.3). **공연 카드가 적는 값은 이것이다**(`PERF-BROWSE-001`). 이 목록은 매물 있는 공연만 담으므로 늘 값이 있다 |
 | `windowHours` | 집계 창. 화면이 "최근 24시간"을 문구로 쓸 수 있게 응답이 직접 알려준다 |
 
 **거래 가능한 매물이 없는 공연은 담지 않는다**(`PERF-VIEW-002`). 조회가 많아도 살 수 없으면 목록이 쓸모없다.
@@ -593,7 +596,9 @@ GET /api/performances/88/listings?sessionId=341&limit=20
       "posterUrl": "https://www.kopis.or.kr/upload/pfmPoster/PF_PF300895_260914_163258.jpg",
       "listingCount": 3,
       "dutchListingCount": 1,
-      "lowestNormalPrice": 97000
+      "lowestNormalPrice": 97000,
+      "lowestUnitPrice": 88000,
+      "maxDiscountRate": 33
     }
   ],
   "nextCursor": "eyJ...",
@@ -607,8 +612,10 @@ GET /api/performances/88/listings?sessionId=341&limit=20
 | `listingCount` | 그 **회차**의 구매 가능 매물 수. 공연 전체가 아니다 |
 | `dutchListingCount` | 그 회차의 자동인하 매물 수 |
 | `lowestNormalPrice` | 그 회차 `NORMAL` 매물의 최저 공개가. `NORMAL`이 없으면 `null`(`PERF-BROWSE-001`) |
+| `lowestUnitPrice` | 그 회차의 조회 시각 최저 유효단가. 더치 현재가를 포함하며 식은 `GET /api/performances`의 같은 필드와 같다. 카드가 적는 가격이다(`PERF-LAST-006`) |
+| `maxDiscountRate` | 그 회차 매물 중 정가 대비 가장 큰 할인율(정수 %, 버림). 매물마다 조회 시각의 유효단가로 `listing-api.md` §2.3의 `discountRate`를 계산해 최댓값을 취한다(`PERF-LAST-006`) |
 
-**`lowestUnitPrice`를 싣지 않는다**(`PERF-LAST-006`). 더치 현재가는 조회 시각의 함수라(`SRCH-FLT-003`) 목록에 실으면 새로고침마다 값이 바뀐다.
+**행 순서는 여전히 `(sessionStartsAt, sessionId)`다**(`PERF-LAST-001`). 화면은 같은 시각의 회차를 `maxDiscountRate`로 다시 늘어세우지만, 할인율은 조회 시각의 함수라 커서 키가 될 수 없어 서버 정렬에 넣지 않는다.
 
 | 오류 코드 | HTTP | 조건 |
 |---|---|---|
@@ -672,6 +679,7 @@ GET /api/performances/88/listings?sessionId=341&limit=20
       "availableListingCount": 12,
       "lowestNormalPrice": 36689,
       "dutchListingCount": 1,
+      "lowestUnitPrice": 34000,
       "viewedAt": "2026-09-17T10:10:00Z",
       "wished": true
     }
@@ -682,7 +690,7 @@ GET /api/performances/88/listings?sessionId=341&limit=20
 | 필드 | 설명 |
 |---|---|
 | `viewedAt` | 그 공연을 **가장 최근에** 본 시각. 한 시간 창 때문에 행이 여럿이어도 목록은 공연당 한 줄이다(`PERF-VIEW-004`) |
-| `availableListingCount`·`lowestNormalPrice`·`dutchListingCount` | 공연 목록(`GET /api/performances`)의 같은 이름 필드와 **같은 값, 같은 판정**이다(`PERF-BROWSE-001`). 필드 이름까지 맞춘 것은 화면이 카드 컴포넌트를 공유하기 때문이다 |
+| `availableListingCount`·`lowestNormalPrice`·`dutchListingCount`·`lowestUnitPrice` | 공연 목록(`GET /api/performances`)의 같은 이름 필드와 **같은 값, 같은 판정**이다(`PERF-BROWSE-001`). 필드 이름까지 맞춘 것은 화면이 카드 컴포넌트를 공유하기 때문이다 |
 | `wished` | 그 공연을 찜했는지. 목록에서 바로 하트를 그릴 수 있게 싣는다 |
 
 | 상태 | 코드 | 언제 |
@@ -805,6 +813,7 @@ GET /api/performances/88/listings?sessionId=341&limit=20
       "availableListingCount": 4,
       "lowestNormalPrice": 36000,
       "dutchListingCount": 1,
+      "lowestUnitPrice": 33000,
       "wishedAt": "2026-09-16T12:00:00Z"
     }
   ]
@@ -815,7 +824,8 @@ GET /api/performances/88/listings?sessionId=341&limit=20
 |---|---|
 | `availableListingCount` | 지금 거래 가능한 매물 수. **0일 수 있다** — 매물이 없어져도 찜은 남는다(`PERF-WISH-003`) |
 | `lowestNormalPrice` | `NORMAL` 매물의 최저 공개가. 없으면 `null`이다(`DUTCH`만 남은 경우) |
-| `dutchListingCount` | 더치 매물 수. 금액이 아니라 건수만 싣는다(`PERF-BROWSE-001`) |
+| `dutchListingCount` | 더치 매물 수 |
+| `lowestUnitPrice` | 더치 현재가를 포함한 조회 시각 최저가. 카드가 적는 값이며 매물이 0건이면 `null`이다(`PERF-BROWSE-001`) |
 
 **공연 기간이 끝난 공연은 담지 않는다**(`PERF-WISH-003`). 행을 지우는 것은 아니며, 사용자가 해제하지 않은 것을 서버가 지우지 않는다.
 
