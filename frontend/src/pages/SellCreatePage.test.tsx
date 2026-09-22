@@ -229,7 +229,7 @@ describe('listing registration and editing', () => {
     fireEvent.change(screen.getByLabelText('시작가'), { target: { value: '120000' } })
     fireEvent.change(screen.getByLabelText('최저가'), { target: { value: '100000' } })
     fireEvent.change(screen.getByLabelText('얼마씩'), { target: { value: '5000' } })
-    fireEvent.change(screen.getByLabelText('얼마마다'), { target: { value: '60' } })
+    fireEvent.change(screen.getByLabelText('몇분마다'), { target: { value: '60' } })
     expect(screen.getByRole('status')).toHaveTextContent('1시간마다 5,000원씩 · 약 4시간 뒤 100,000원에서 멈춤')
     next()
     fireEvent.click(await screen.findByRole('button', { name: '판매 등록하기' }))
