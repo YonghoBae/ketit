@@ -75,7 +75,7 @@
 | PERF-LAST-003 | Date boundaries are interpreted in Asia/Seoul. `from` is required and `to` is optional; omitting `to` leaves the range unbounded above. |
 | PERF-LAST-004 | The list is returned as a cursor page whose `limit` defaults to 20 and is accepted only in 1..100. |
 | PERF-LAST-005 | Per-session listing count, lowest NORMAL price, and DUTCH count are computed with the same purchasable predicate as PERF-BROWSE-001, so the per-session counts of one performance sum to that performance's count. |
-| PERF-LAST-006 | Each imminent-performance row carries its lowest effective unit price at query time including DUTCH current prices, and its highest discount rate against face value. |
+| PERF-LAST-006 | Each imminent-performance row carries its lowest effective unit price at query time including DUTCH current prices, its highest discount rate against face value, and its performance's 24-hour distinct viewer count. |
 | PERF-LAST-007 | Calendar density is the distinct session count per Asia/Seoul date and equals the number of rows the list returns for that same date; dates with no session are omitted. |
 | PERF-VIEW-001 | A performance detail view by a signed-in buyer is recorded once per member, per performance, per hour. |
 | PERF-VIEW-002 | The popular list ranks performances by the number of distinct members who viewed them over the last 24 hours and returns only performances that currently have at least one AVAILABLE listing. |
@@ -215,9 +215,10 @@ KOPIS의 `dtguidance`는 `"화~금(19:30), 토(15:00,19:00)"` 형태의 안내 �
 - **PERF-LAST-005** 회차별 구매 가능 매물 수와 `NORMAL` 최저 공개가, `DUTCH` 매물 수는 `PERF-BROWSE-001`과 같은 술어로 센다.
   - **한 공연의 회차별 매물 수 합은 그 공연의 매물 수와 같다.** 술어를 따로 쓰면 화면마다 다른 숫자가 나온다 — `PERF-BROWSE-003`이 장르 탭에서 같은 경고를 한다.
   - `NORMAL` 매물이 없으면 최저가는 값 없음이다. 0이나 정가로 대체하지 않는다(`PERF-BROWSE-001`).
-- **PERF-LAST-006** 임박 공연 목록의 각 행은 `DUTCH` 현재가를 포함한 조회 시각의 최저 유효단가와, 정가 대비 가장 큰 할인율을 싣는다.
+- **PERF-LAST-006** 임박 공연 목록의 각 행은 `DUTCH` 현재가를 포함한 조회 시각의 최저 유효단가와, 정가 대비 가장 큰 할인율, 그 공연의 최근 24시간 조회 회원 수를 싣는다.
   - 최저 유효단가는 `PERF-BROWSE-001`과 같은 값·같은 식이다. 예전에는 이 목록이 `DUTCH` 현재가를 싣지 않아 더치만 있는 회차가 `가격 변동 중`으로 나왔다(2026-09-23 개정).
-  - **할인율은 화면이 같은 시각의 회차를 늘어세우는 키다.** 금액이 아니라 비율인 이유는 금액순이면 정가가 싼 소극장이 늘 앞에 오기 때문이다. 조회 시각의 함수라 커서 키가 될 수 없으므로 서버 정렬(`PERF-LAST-001`)은 바꾸지 않는다.
+  - **화면은 같은 시각의 회차를 조회 회원 수, 같으면 할인율 순으로 늘어세운다.** 할인율만 쓰면 사람들이 가장 찾는 공연이 뒤로 밀린다 — 개발 데이터의 10월 7일 14:00 구간(29개)에서 위켄드 내한공연이 할인율 11%로 26번째였다. 금액순은 정가가 싼 소극장이 늘 앞에 와서 쓰지 않는다. 두 값 모두 조회 시각의 함수라 커서 키가 될 수 없으므로 서버 정렬(`PERF-LAST-001`)은 바꾸지 않는다.
+  - 조회 회원 수의 창과 세는 방식은 인기 순위(`PERF-VIEW-002`)와 같다. 조회는 공연 단위로 남으므로(`PERF-VIEW-001`) 같은 공연의 회차는 같은 값을 받는다.
 - **PERF-LAST-007** 달력 밀도는 `Asia/Seoul` 날짜별 distinct 회차 수이며, 그 값은 같은 날짜로 목록을 조회했을 때의 총 행 수와 같다. 회차가 0건인 날짜는 응답에서 생략한다.
   - **세는 축은 회차다. 매물이 아니다.** 예전에 매물 수를 세서 날짜 제목이 `3건`인데 카드는 두 장이던 결함이 있었다. 화면이 세는 것과 응답이 세는 것이 같아야 어느 쪽이 맞는지 물을 일이 없다.
   - 0건인 날짜를 실어 보내지 않는다. 달력은 0을 그리지 않으므로 클라이언트가 걸러내는 일만 늘어난다.
@@ -320,7 +321,7 @@ KOPIS의 `dtguidance`는 `"화~금(19:30), 토(15:00,19:00)"` 형태의 안내 �
 | AC-PERF-LAST-003 | 2026-10-07 02:00(KST) 회차 A와 2026-10-07 23:00(KST) 회차 B가 각각 구매 가능 매물 보유 | `from=2026-10-07`·`to=2026-10-07`로 한 번, `from=2026-10-07`만 주고 한 번 조회 | 두 조회 모두 A와 B를 담는다. 끝 경계를 생략한 조회는 2026-10-07 이후 회차도 함께 담는다 |
 | AC-PERF-LAST-004 | 구매 가능 매물을 가진 회차 3건 | `limit=2`로 조회한 뒤 받은 커서로 다음 페이지를 조회. 이어서 `limit=0`, `limit=101`, `limit=a`로 각각 조회 | 첫 페이지 2건·`hasNext` 참, 둘째 페이지 1건·`hasNext` 거짓이며 세 회차가 겹치거나 빠지지 않는다. `limit` 세 값은 모두 422이고 코드는 `VALIDATION_FAILED`다 |
 | AC-PERF-LAST-005 | 공연 P의 회차 A에 `NORMAL` 2건(40,000원·55,000원)과 `DUTCH` 1건, 회차 B에 `DUTCH` 1건만 | 목록을 조회하고 같은 공연을 공연 목록에서도 조회 | A는 매물 3건·최저가 40,000원·더치 1건, B는 매물 1건·더치 1건이며 최저가는 값 없음이다. A와 B의 매물 수 합 4는 공연 목록이 P에 싣는 매물 수와 같다 |
-| AC-PERF-LAST-006 | 회차 A에 `NORMAL` 40,000원 1건과 조회 시각 현재가 25,000원인 `DUTCH` 1건(정가 150,000원), 회차 B에 같은 `DUTCH` 1건만 | 목록 조회 | A는 최저가 25,000원·`NORMAL` 최저가 40,000원·최대 할인율 83%이고, B는 `NORMAL` 최저가가 값 없음이며 최저가 25,000원이다 |
+| AC-PERF-LAST-006 | 회차 A에 `NORMAL` 40,000원 1건과 조회 시각 현재가 25,000원인 `DUTCH` 1건(정가 150,000원), 회차 B에 같은 `DUTCH` 1건만. 별도로 공연 P를 회원 X가 1시간 전·3시간 전, 회원 Y가 2시간 전에 조회했고 공연 Q는 Y가 25시간 전에만 조회 | 목록 조회 | A는 최저가 25,000원·`NORMAL` 최저가 40,000원·최대 할인율 83%이고, B는 `NORMAL` 최저가가 값 없음이며 최저가 25,000원이다. P의 회차는 조회 회원 수 2, Q의 회차는 0이다 |
 | AC-PERF-LAST-007 | 2026-10-05에 회차 1건, 2026-10-07에 회차 2건, 2026-10-06에 회차 0건. 모두 구매 가능 매물 보유 | `from=2026-10-01`·`to=2026-10-31`로 달력 조회, 이어 `from=2026-10-07`·`to=2026-10-07`로 목록 조회 | 달력은 10-05가 1, 10-07이 2이고 10-06은 배열에 없다. 10-07 목록의 총 행 수는 달력이 적은 2와 같다 |
 
 ## 10. 미결 사항

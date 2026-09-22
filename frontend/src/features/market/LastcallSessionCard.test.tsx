@@ -17,6 +17,7 @@ const base: LastcallItem = {
   lowestNormalPrice: 97000,
   lowestUnitPrice: 97000,
   maxDiscountRate: 0,
+  viewerCount: 0,
 }
 
 const show = (item: LastcallItem) =>

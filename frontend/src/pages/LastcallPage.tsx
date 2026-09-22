@@ -193,17 +193,25 @@ function monthRange(year: number, month: number) {
 const SLOT_PREVIEW = 10
 
 /**
- * 한 시각 구간 안의 순서(2026-09-23 결정). **정가 대비 최대 할인율 내림차순**, 같으면 매물이
- * 많은 순, 그다음 회차 식별자다.
+ * 한 시각 구간 안의 순서(2026-09-23 결정). **최근 24시간 조회 회원 수(`viewerCount`) 내림차순**,
+ * 같으면 정가 대비 최대 할인율, 그다음 매물 수, 회차 식별자다.
  *
  * 서버는 `(시작시각, 회차 식별자)`로만 정렬하므로(`PERF-LAST-001`) 같은 시각 안의 순서는
- * 사실상 등록 순서였다. 앞 10장만 먼저 보여주게 되면서 그 순서가 의미를 갖게 됐다. 금액이
- * 아니라 비율인 이유는 금액순이면 정가가 싼 소극장이 늘 앞에 오기 때문이다 — 비율은 공연
- * 규모와 무관하게 "임박해서 얼마나 싸졌나"를 비교한다. 이 정렬을 서버로 옮기지 않는 것은
- * 할인율이 조회 시각의 함수라 커서 키가 될 수 없어서다. 화면은 어차피 구간을 끝까지 받는다.
+ * 사실상 등록 순서였다. 앞 10장만 먼저 보여주게 되면서 그 순서가 의미를 갖게 됐다.
+ *
+ * 처음에는 할인율만 봤다. 그런데 개발 데이터의 10월 7일 14:00 구간(29개)에서 위켄드
+ * 내한공연이 할인율 11%로 26번째가 되어 `나머지 보기` 뒤로 숨었다 — 사람들이 가장 찾는
+ * 공연이 가장 안 보였다. 그래서 인기를 앞에 두고, 조회가 없는 공연끼리는 할인율로 가른다.
+ * 금액순은 쓰지 않는다 — 정가가 싼 소극장이 늘 앞에 온다.
+ *
+ * 두 키 모두 조회 시각의 함수라 커서 키가 될 수 없어 이 정렬은 화면이 한다. 화면은 어차피
+ * 구간을 끝까지 받는다.
  */
 function bySlotOrder(a: LastcallItem, b: LastcallItem) {
-  return b.maxDiscountRate - a.maxDiscountRate || b.listingCount - a.listingCount || a.sessionId - b.sessionId
+  return b.viewerCount - a.viewerCount
+    || b.maxDiscountRate - a.maxDiscountRate
+    || b.listingCount - a.listingCount
+    || a.sessionId - b.sessionId
 }
 
 /**

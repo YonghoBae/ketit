@@ -19,11 +19,12 @@ public final class LastcallResponse {
      *                          대체하지 않는다({@code PERF-BROWSE-001})
      * @param lowestUnitPrice   조회 시각의 최저 유효단가. 목록 행은 매물이 1건 이상이라 사실상 늘 있다 — 두 쿼리 사이에 마지막 매물이 팔린 경우만 null
      * @param maxDiscountRate   그 회차 매물 중 정가 대비 가장 큰 할인율(정수 %, 버림)
+     * @param viewerCount       최근 24시간에 그 <b>공연</b>을 조회한 회원 수. 인기 순위와 같은 값이다
      */
     public record Item(long performanceId, long sessionId, String sessionStartsAt, String title,
             String genre, String venueName, String posterUrl,
             long listingCount, long dutchListingCount, Integer lowestNormalPrice,
-            Integer lowestUnitPrice, int maxDiscountRate) {
+            Integer lowestUnitPrice, int maxDiscountRate, long viewerCount) {
     }
 
     /** 달력 밀도. Task 4가 채운다. */

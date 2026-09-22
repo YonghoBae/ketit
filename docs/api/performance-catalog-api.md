@@ -598,7 +598,8 @@ GET /api/performances/88/listings?sessionId=341&limit=20
       "dutchListingCount": 1,
       "lowestNormalPrice": 97000,
       "lowestUnitPrice": 88000,
-      "maxDiscountRate": 33
+      "maxDiscountRate": 33,
+      "viewerCount": 41
     }
   ],
   "nextCursor": "eyJ...",
@@ -614,8 +615,9 @@ GET /api/performances/88/listings?sessionId=341&limit=20
 | `lowestNormalPrice` | 그 회차 `NORMAL` 매물의 최저 공개가. `NORMAL`이 없으면 `null`(`PERF-BROWSE-001`) |
 | `lowestUnitPrice` | 그 회차의 조회 시각 최저 유효단가. 더치 현재가를 포함하며 식은 `GET /api/performances`의 같은 필드와 같다. 카드가 적는 가격이다(`PERF-LAST-006`) |
 | `maxDiscountRate` | 그 회차 매물 중 정가 대비 가장 큰 할인율(정수 %, 버림). 매물마다 조회 시각의 유효단가로 `listing-api.md` §2.3의 `discountRate`를 계산해 최댓값을 취한다(`PERF-LAST-006`) |
+| `viewerCount` | 최근 24시간에 그 **공연**을 조회한 회원 수. `GET /api/performances/popular`의 같은 이름 필드와 같은 창·같은 셈이다(`PERF-VIEW-002`). 같은 공연의 회차는 같은 값이다 |
 
-**행 순서는 여전히 `(sessionStartsAt, sessionId)`다**(`PERF-LAST-001`). 화면은 같은 시각의 회차를 `maxDiscountRate`로 다시 늘어세우지만, 할인율은 조회 시각의 함수라 커서 키가 될 수 없어 서버 정렬에 넣지 않는다.
+**행 순서는 여전히 `(sessionStartsAt, sessionId)`다**(`PERF-LAST-001`). 화면은 같은 시각의 회차를 `viewerCount`, 같으면 `maxDiscountRate` 순으로 다시 늘어세우지만, 두 값 모두 조회 시각의 함수라 커서 키가 될 수 없어 서버 정렬에 넣지 않는다.
 
 | 오류 코드 | HTTP | 조건 |
 |---|---|---|

@@ -7,7 +7,7 @@ import ApiLastcallHero from './ApiLastcallHero'
 const item = (sessionId: number, performanceId: number, startsAt: string, title: string) => ({
   performanceId, sessionId, sessionStartsAt: startsAt, title, genre: '연극',
   venueName: '소극장', posterUrl: null, listingCount: 1, dutchListingCount: 0, lowestNormalPrice: 30000,
-  lowestUnitPrice: 30000, maxDiscountRate: 0,
+  lowestUnitPrice: 30000, maxDiscountRate: 0, viewerCount: 0,
 })
 
 // `PopularHero`는 무한 순환을 위해 `items`를 세 벌 복제해 슬라이드를 그린다. 그래서 공연
