@@ -47,6 +47,9 @@ GETIT은 티켓 중고거래 플랫폼이다. 일반거래·더치옥션·조건
 | [`superpowers/specs/2026-09-09-web-push-notifications-design.md`](superpowers/specs/2026-09-09-web-push-notifications-design.md) | 알림 발송 대기줄과 웹 푸시 채널 설계 | 알림 채널·발송 재시도를 건드릴 때 |
 | [`superpowers/specs/2026-09-10-octomo-phone-auth-design.md`](superpowers/specs/2026-09-10-octomo-phone-auth-design.md) | 휴대전화 소유 확인을 OCTOMO MO 방식으로 옮긴 설계 | 가입·휴대전화 인증 흐름을 건드릴 때 |
 | [`superpowers/specs/2026-09-14-kopis-sync-strategy-design.md`](superpowers/specs/2026-09-14-kopis-sync-strategy-design.md) | 공연 적재 전략. 발견 패스와 갱신 패스, 호출 예산 배분 | 공연 동기화 범위·주기를 바꿀 때 |
+| [`superpowers/specs/2026-09-20-home-shelf-design.md`](superpowers/specs/2026-09-20-home-shelf-design.md) | 마켓 홈을 가로 선반 네 구획으로 재구성한 설계. 구획별 축과 로딩·실패 분리 | 홈 화면 구성을 건드릴 때 |
+| [`superpowers/specs/2026-09-22-lastcall-endpoint-design.md`](superpowers/specs/2026-09-22-lastcall-endpoint-design.md) | 임박 공연 전용 엔드포인트(목록·달력)와 커서 설계 | 임박 공연 조회를 건드릴 때 |
+| [`superpowers/specs/2026-09-22-home-shelf-fullview-design.md`](superpowers/specs/2026-09-22-home-shelf-fullview-design.md) | 홈 구획마다 전체보기 목적지를 갖추는 설계. 홈 구획 엔드포인트에 커서를 더하고 검색은 건드리지 않는다 | 구획에서 "더 보러 갈 곳"을 만들 때, 검색에 정렬·필터를 늘리고 싶어질 때 |
 | `superpowers/plans/2026-09-*.md` (6개) | 위 설계들의 구현 계획 — 웹 푸시 아웃박스·구독, OCTOMO 백엔드, 비밀번호 재설정, 등록 카드 결제, KOPIS 동기화 | 그 기능이 어떤 순서로 만들어졌는지 확인할 때 |
 | [`presentation/getit-deck.html`](presentation/getit-deck.html) | 중간 발표 덱. 단일 HTML이라 빌드 없이 브라우저로 연다 | 발표 자료가 필요할 때 |
 
