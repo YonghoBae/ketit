@@ -17,7 +17,7 @@ export default function ApiLastcallHero() {
   useEffect(() => {
     const update = () => setNow(Date.now())
     const onVisible = () => { if (document.visibilityState === 'visible') update() }
-    const timer = window.setInterval(update, 60000)
+    const timer = window.setInterval(update, 1000)
     document.addEventListener('visibilitychange', onVisible)
     return () => {
       window.clearInterval(timer)
