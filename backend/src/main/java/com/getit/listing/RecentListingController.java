@@ -36,14 +36,15 @@ public class RecentListingController {
 
     @GetMapping("/api/home/recent-listings")
     @Operation(summary = "방금 올라온 매물", description = "판매 가능한 매물을 등록 역순으로 최대 limit개. 더치 매물의 가격은 pricedAt 한 시각으로 계산합니다.")
-    @Parameter(name = "limit", in = ParameterIn.QUERY, schema = @Schema(type = "integer", minimum = "1", maximum = "12", defaultValue = "5"))
+    @Parameter(name = "limit", in = ParameterIn.QUERY, schema = @Schema(type = "integer", minimum = "1", maximum = "100", defaultValue = "5"))
+    @Parameter(name = "cursor", in = ParameterIn.QUERY, schema = @Schema(type = "string"))
     public ResponseEntity<RecentListingResponse.Page> recentListings(
             @Parameter(hidden = true) @RequestParam Map<String, String> query, HttpServletRequest request) {
-        if (query.keySet().stream().anyMatch(key -> !"limit".equals(key))
+        if (query.keySet().stream().anyMatch(key -> !"limit".equals(key) && !"cursor".equals(key))
                 || request.getParameterMap().values().stream().anyMatch(values -> values.length != 1)) {
             throw ApiException.of(ErrorCode.MALFORMED_REQUEST);
         }
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.recent(limit(query.get("limit"))));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.recent(query.get("cursor"), limit(query.get("limit"))));
     }
 
     private static int limit(String raw) {
@@ -62,6 +63,6 @@ public class RecentListingController {
     }
 
     private static ApiException invalidLimit() {
-        return ApiException.validation(List.of(new FieldErrorItem("limit", "VALIDATION_FAILED", "1 이상 12 이하의 정수여야 합니다.")));
+        return ApiException.validation(List.of(new FieldErrorItem("limit", "VALIDATION_FAILED", "1 이상 100 이하의 정수여야 합니다.")));
     }
 }

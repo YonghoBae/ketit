@@ -1,5 +1,6 @@
 package com.getit.listing;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -20,6 +21,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /** AC-LIST-HOME-001: 홈 최신 매물 피드의 적격 선별·정렬을 실제 MySQL로 검증한다. */
 @SpringBootTest
@@ -33,6 +36,7 @@ class RecentListingApiTest {
 
     @Autowired MockMvc mvc;
     @Autowired JdbcClient jdbc;
+    @Autowired ObjectMapper mapper;
 
     Instant now;
     long nextListingId;
@@ -146,13 +150,48 @@ class RecentListingApiTest {
     }
 
     @Test
-    void limitIsOneToTwelveOrElse422() throws Exception {
+    void limitIsOneToOneHundredOrElse422() throws Exception {
+        // 상한이 12에서 100으로 올랐다(LIST-HOME-002) — 전체보기가 커서로 끝까지 받는다.
+        mvc.perform(get("/api/home/recent-listings").param("limit", "100"))
+                .andExpect(status().isOk());
         mvc.perform(get("/api/home/recent-listings").param("limit", "0"))
                 .andExpect(status().isUnprocessableEntity());
-        mvc.perform(get("/api/home/recent-listings").param("limit", "13"))
+        mvc.perform(get("/api/home/recent-listings").param("limit", "101"))
                 .andExpect(status().isUnprocessableEntity());
         mvc.perform(get("/api/home/recent-listings").param("limit", "abc"))
                 .andExpect(status().isUnprocessableEntity());
+    }
+
+    /** AC-LIST-HOME-002: 커서로 넘긴 페이지가 겹치지도 빠뜨리지도 않고, 마지막 페이지에서 멈춘다. */
+    @Test
+    void pagesThroughWithACursorWithoutRepeatingOrSkipping() throws Exception {
+        long oldest = normalListing(now.minus(Duration.ofHours(3)));
+        long middle = normalListing(now.minus(Duration.ofHours(2)));
+        long newest = normalListing(now.minus(Duration.ofMinutes(5)));
+
+        JsonNode first = mapper.readTree(mvc.perform(get("/api/home/recent-listings").param("limit", "2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].listingId").value(newest))
+                .andExpect(jsonPath("$.items[1].listingId").value(middle))
+                .andExpect(jsonPath("$.hasNext").value(true))
+                .andReturn().getResponse().getContentAsString());
+        String cursor = first.get("nextCursor").asString();
+        assertThat(cursor).isNotBlank();
+
+        mvc.perform(get("/api/home/recent-listings").param("limit", "2").param("cursor", cursor))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].listingId").value(oldest))
+                .andExpect(jsonPath("$.hasNext").value(false))
+                .andExpect(jsonPath("$.nextCursor").doesNotExist());
+    }
+
+    /** 해석할 수 없는 커서는 400이다 — 서버가 발급하지 않은 형식이라 값 문제(422)가 아니다. */
+    @Test
+    void anUnreadableCursorIs400() throws Exception {
+        mvc.perform(get("/api/home/recent-listings").param("cursor", "not-a-cursor"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
     }
 
     @Test

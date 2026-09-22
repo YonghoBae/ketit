@@ -797,9 +797,10 @@ discountRate     = ⌊(face_value - currentUnitPrice) × 100 / face_value⌋
 
 | 파라미터 | 타입 | 필수 | 검증 |
 |---|---|---|---|
-| `limit` | 정수 | N | 기본 3, 최소 1, 최대 12 |
+| `limit` | 정수 | N | 기본 3, 최소 1, 최대 100 |
+| `cursor` | 문자열 | N | 이전 응답의 `nextCursor`. 해석할 수 없으면 `400 MALFORMED_REQUEST` |
 
-`cursor`, `type`, `sort`, 공연·상태 필터와 요청 본문은 받지 않는다. 이 경로는 전체 목록 탐색이 아니라 상위 N건의 홈 스냅샷이다.
+`type`, `sort`, 공연·상태 필터와 요청 본문은 받지 않는다. 홈 구획은 상위 N건만 쓰고 전체보기 화면은 `cursor`로 끝까지 이어 받는다 — 같은 엔드포인트가 같은 정렬로 둘 다 답한다. 조건을 걸어 매물을 고르는 경로는 `GET /api/search/listings`가 그대로 맡는다.
 
 응답 200
 
@@ -831,13 +832,15 @@ discountRate     = ⌊(face_value - currentUnitPrice) × 100 / face_value⌋
       }
     }
   ],
-  "pricedAt": "2026-09-07T15:25:00+09:00"
+  "pricedAt": "2026-09-07T15:25:00+09:00",
+  "nextCursor": "eyJ1bml0UHJpY2UiOjgwMDAwLCJyZXZpZXdTY29yZSI6NC44LCJpZCI6OTMwMX0",
+  "hasNext": true
 }
 ```
 
 | 위치 | 필드·의미 |
 |---|---|
-| 루트 | `items`: 최대 `limit`개의 목록. 적격 매물이 없으면 빈 배열, `pricedAt`: 모든 항목의 가격·노출 판단에 공통으로 사용한 서버 시각 |
+| 루트 | `items`: 최대 `limit`개의 목록. 적격 매물이 없으면 빈 배열, `pricedAt`: 모든 항목의 가격·노출 판단에 공통으로 사용한 서버 시각, `nextCursor`·`hasNext`: 아래 「커서」 |
 | 공연·회차 | `listingId`, `performanceId`, `performanceTitle`, `posterUrl`, `sessionId`, `sessionStartsAt`. `posterUrl`은 공연 API와 같은 이름·nullable 규칙을 사용한다 |
 | 좌석 | `seatType`, `seatGrade`, `floor`, `zone`, `rowNo`, `quantity`. `STANDING`에서는 `floor`·`zone`·`rowNo`가 `null`이며 별도 `seatInfo` 필드를 만들지 않는다 |
 | 가격 | `faceValue`, `currentUnitPrice`: 장당 원화 정수, `discountRate`: `LIST-PRICE-005`에 따라 버림한 정수 퍼센트 |
@@ -850,6 +853,13 @@ discountRate     = ⌊(face_value - currentUnitPrice) × 100 / face_value⌋
 2. `listing.type = DUTCH`, `listing.status = AVAILABLE`, `deleted_at IS NULL`, `permanently_deleted_at IS NULL`, `listing_dutch.started_at <= pricedAt < performance_session.starts_at`인 행만 남긴다. `SOLD`·예약·결제 중·정책 정지·숨김·영구 삭제·시작 전·지난 회차 매물은 제외하고 최저가 도달 매물은 포함한다.
 3. `LIST-STATE-007`에 따라 정책 제재 매물은 `SUSPENDED_BY_POLICY`이므로 별도 `seller_status` 조건을 적용하지 않는다.
 4. 전체 적격 집합을 `currentUnitPrice ASC`, 판매자 `user.review_score DESC`(`NULL` 마지막), `listing.id ASC`로 정렬한 뒤 `limit`을 적용한다. 동일 공연의 서로 다른 매물은 허용하고 같은 `listingId`는 한 번만 반환한다.
+
+커서 (`LIST-DUTCH-009`)
+
+- `nextCursor`는 마지막 항목의 정렬 3중값 `(유효단가, 판매자 평점, listingId)`을 담은 불투명 문자열이다. **`GET /api/search/listings`와 정렬이 3단 전부 같으므로 커서도 같은 구현을 쓴다**(`SRCH-FLT-002`) — 새 인코딩을 만들지 않는다.
+- `hasNext`와 `nextCursor != null`은 **항상 같다.** 어긋나면 클라이언트가 같은 페이지를 무한히 다시 받는다.
+- `pricedAt`은 페이지마다 새로 고정한다. 한 응답 안의 모든 행이 같은 시각의 스냅샷이면 충분하고, 계산 가격을 저장하지 않으므로 페이지를 넘기는 동안 시각을 얼려 둘 방법도 없다.
+- 그래서 **페이지를 넘기는 사이 가격이 내려간 매물이 이미 지나온 자리로 옮겨가 다음 페이지에서 빠질 수 있다.** `LIST-DUTCH-001`이 계산 가격을 저장하지 않기로 한 것의 직접적 귀결이며 커서를 보정하지 않는다 — `GET /api/search/listings`가 같은 상황을 같은 방식으로 처리한다(search-api.md §2.3).
 
 가격과 시간
 
@@ -864,7 +874,7 @@ discountRate     = ⌊(face_value - currentUnitPrice) × 100 / face_value⌋
 |---|---|---|
 | 400 | `MALFORMED_REQUEST` | 정의하지 않은 query key, 같은 query key의 중복 |
 | 401 | `UNAUTHENTICATED` | 전달된 토큰이 유효하지 않음 |
-| 422 | `VALIDATION_FAILED` | `limit`이 정수가 아니거나 1~12 범위 밖 |
+| 422 | `VALIDATION_FAILED` | `limit`이 정수가 아니거나 1~100 범위 밖 |
 
 적격 매물이 없으면 404나 409가 아니라 유효한 `pricedAt`과 `items: []`로 200을 반환한다. 서버 오류는 공통 5xx 응답을 사용하며 홈 전용 오류 코드를 추가하지 않는다.
 
@@ -885,9 +895,10 @@ discountRate     = ⌊(face_value - currentUnitPrice) × 100 / face_value⌋
 
 | 파라미터 | 타입 | 필수 | 검증 |
 |---|---|---|---|
-| `limit` | 정수 | N | 기본 5, 최소 1, 최대 12 |
+| `limit` | 정수 | N | 기본 5, 최소 1, 최대 100 |
+| `cursor` | 문자열 | N | 이전 응답의 `nextCursor`. 해석할 수 없으면 `400 MALFORMED_REQUEST` |
 
-`cursor`, `type`, `sort`, 공연·상태 필터와 요청 본문은 받지 않는다. 이 경로는 전체 목록 탐색이 아니라 상위 N건의 홈 스냅샷이다.
+`type`, `sort`, 공연·상태 필터와 요청 본문은 받지 않는다. 홈 구획은 상위 N건만 쓰고 전체보기 화면은 `cursor`로 끝까지 이어 받는다 — 같은 엔드포인트가 같은 정렬로 둘 다 답한다. 조건을 걸어 매물을 고르는 경로는 `GET /api/search/listings`가 그대로 맡는다.
 
 응답 200
 
@@ -916,13 +927,15 @@ discountRate     = ⌊(face_value - currentUnitPrice) × 100 / face_value⌋
       "dutch": null
     }
   ],
-  "pricedAt": "2026-09-07T15:25:00+09:00"
+  "pricedAt": "2026-09-07T15:25:00+09:00",
+  "nextCursor": "eyJjcmVhdGVkQXQiOiIyMDI2LTA5LTA3VDE1OjIwOjAwKzA5OjAwIiwiaWQiOjkzMDF9",
+  "hasNext": true
 }
 ```
 
 | 위치 | 필드·의미 |
 |---|---|
-| 루트 | `items`: 최대 `limit`개의 목록. 적격 매물이 없으면 빈 배열, `pricedAt`: 더치 항목의 가격 파생값 계산에 공통으로 사용한 서버 시각 |
+| 루트 | `items`: 최대 `limit`개의 목록. 적격 매물이 없으면 빈 배열, `pricedAt`: 더치 항목의 가격 파생값 계산에 공통으로 사용한 서버 시각, `nextCursor`·`hasNext`: 아래 「커서」 |
 | 공연·회차 | `listingId`, `performanceId`, `performanceTitle`, `posterUrl`, `sessionId`, `sessionStartsAt` |
 | 좌석 | `seatType`, `seatGrade`, `floor`, `zone`, `rowNo`, `quantity` |
 | 가격 | `faceValue`, `currentUnitPrice`, `discountRate`: 계산은 `LIST-DUTCH-001`·`LIST-PRICE-005`가 정본. 일반 매물은 `listing.price`가 곧 `currentUnitPrice` |
@@ -935,13 +948,19 @@ discountRate     = ⌊(face_value - currentUnitPrice) × 100 / face_value⌋
 2. `listing.status = AVAILABLE`, `deleted_at IS NULL`, `permanently_deleted_at IS NULL`, `performance_session.starts_at > pricedAt`인 행만 남긴다. 더치 매물은 추가로 `listing_dutch.started_at <= pricedAt`을 만족해야 한다 — 시작 전 더치는 가격 하락이 아직 시작하지 않았으므로, 담으면 아직 도래하지 않은 하락 일정의 `nextDropAt` 카운트다운과 실제로는 내려가고 있지 않은 가격을 내려가는 중인 것처럼 보여주게 된다(`LIST-HOME-001`). 일반(`NORMAL`) 매물은 추가로 `listing.price IS NOT NULL`이어야 한다 — 더치는 `price`를 쓰지 않으므로 이 조건에서 제외된다.
 3. 전체 적격 집합을 `listing.created_at DESC`, `listing.id DESC`로 정렬한 뒤 `limit`을 적용한다.
 
+커서 (`LIST-HOME-002`)
+
+- `nextCursor`는 마지막 항목의 `(created_at, listingId)` 2중값을 담은 불투명 문자열이다(trade-api.md §1.3과 같은 형식). **홈 더치·검색의 3중값 커서와 다르다** — 정렬 축이 등록 시각이라 유효단가 커서로는 이 순서를 이을 수 없다.
+- `hasNext`와 `nextCursor != null`은 항상 같다.
+- 정렬 키가 불변이라 커서가 안정적이다. 다만 **페이지 사이에 등록된 매물은 이번 순회에서 보이지 않는다** — 커서가 과거 지점을 가리키기 때문이며, 등록 역순 목록의 정상 동작이라 보정하지 않는다.
+
 오류
 
 | HTTP | `code` | 조건 |
 |---|---|---|
 | 400 | `MALFORMED_REQUEST` | 정의하지 않은 query key, 같은 query key의 중복 |
 | 401 | `UNAUTHENTICATED` | 전달된 토큰이 유효하지 않음 |
-| 422 | `VALIDATION_FAILED` | `limit`이 정수가 아니거나 1~12 범위 밖 |
+| 422 | `VALIDATION_FAILED` | `limit`이 정수가 아니거나 1~100 범위 밖 |
 
 적격 매물이 없으면 404나 409가 아니라 유효한 `pricedAt`과 `items: []`로 200을 반환한다.
 

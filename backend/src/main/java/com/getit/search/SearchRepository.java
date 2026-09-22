@@ -1,5 +1,6 @@
 package com.getit.search;
 
+import com.getit.common.page.PriceCursorCodec;
 import com.getit.common.time.Kst;
 import com.getit.common.time.Utc;
 import com.getit.listing.ListingSql;
@@ -64,7 +65,7 @@ public class SearchRepository {
         this.mapper = mapper;
     }
 
-    List<Hit> search(SearchFilters filters, SearchCursorCodec.Cursor cursor, int limit, Instant now) {
+    List<Hit> search(SearchFilters filters, PriceCursorCodec.Cursor cursor, int limit, Instant now) {
         return page(conditions(filters, null, now), cursor, limit, now);
     }
 
@@ -72,7 +73,7 @@ public class SearchRepository {
      * PERF-BROWSE-002: 공연 한 건의 매물 목록. 열 필터는 걸지 않고 공연(과 선택적으로 회차)만
      * 범위로 삼되, 선별과 정렬은 {@link #search}와 같은 SQL을 탄다.
      */
-    List<Hit> browse(long performanceId, Long sessionId, SearchCursorCodec.Cursor cursor, int limit, Instant now) {
+    List<Hit> browse(long performanceId, Long sessionId, PriceCursorCodec.Cursor cursor, int limit, Instant now) {
         List<String> predicates = new ArrayList<>(List.of(AVAILABLE, "s.performance_id = :performanceId"));
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("performanceId", performanceId);
@@ -83,7 +84,7 @@ public class SearchRepository {
         return page(new Conditions(" WHERE " + String.join(" AND ", predicates), params), cursor, limit, now);
     }
 
-    private List<Hit> page(Conditions c, SearchCursorCodec.Cursor cursor, int limit, Instant now) {
+    private List<Hit> page(Conditions c, PriceCursorCodec.Cursor cursor, int limit, Instant now) {
         String sql = """
                 SELECT result.* FROM (
                 SELECT l.id, l.type, p.id AS performance_id, p.title, p.genre, l.session_id, s.starts_at,

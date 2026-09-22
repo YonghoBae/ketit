@@ -1,4 +1,4 @@
-package com.getit.search;
+package com.getit.common.page;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -12,13 +12,13 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.json.JsonMapper;
 
-class SearchCursorCodecTest {
-    private final SearchCursorCodec codec = new SearchCursorCodec(JsonMapper.builder().build());
+class PriceCursorCodecTest {
+    private final PriceCursorCodec codec = new PriceCursorCodec(JsonMapper.builder().build());
 
     @Test
     void roundTripsScoreAndNullScore() {
-        for (var cursor : java.util.List.of(new SearchCursorCodec.Cursor(50000, new BigDecimal("4.80"), 20L),
-                new SearchCursorCodec.Cursor(0, null, 21L))) {
+        for (var cursor : java.util.List.of(new PriceCursorCodec.Cursor(50000, new BigDecimal("4.80"), 20L),
+                new PriceCursorCodec.Cursor(0, null, 21L))) {
             var result = codec.decode(codec.encode(cursor));
             assertThat(result.unitPrice()).isEqualTo(cursor.unitPrice());
             assertThat(result.id()).isEqualTo(cursor.id());

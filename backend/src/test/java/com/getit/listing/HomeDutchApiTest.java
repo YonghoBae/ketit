@@ -165,7 +165,9 @@ class HomeDutchApiTest {
 
     @Test
     void validatesLimitAndRejectsUnknownOrRepeatedKeys() throws Exception {
-        for (String limit : new String[] {"0", "13", "abc", "1.5", ""}) {
+        // 상한이 12에서 100으로 올랐다(LIST-DUTCH-009) — 전체보기가 커서로 끝까지 받는다.
+        mvc.perform(get("/api/home/dutch-listings").param("limit", "100")).andExpect(status().isOk());
+        for (String limit : new String[] {"0", "101", "abc", "1.5", ""}) {
             mvc.perform(get("/api/home/dutch-listings").param("limit", limit)).andExpect(status().isUnprocessableContent())
                     .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                     .andExpect(jsonPath("$.fieldErrors[0].field").value("limit"));
@@ -176,6 +178,48 @@ class HomeDutchApiTest {
         mvc.perform(get("/api/home/dutch-listings").param("limit", "1", "2")).andExpect(status().isBadRequest());
     }
 
+
+    /** AC-LIST-DUTCH-009: 커서로 넘긴 페이지가 겹치지도 빠뜨리지도 않고, 마지막 페이지에서 멈춘다. */
+    @Test
+    void pagesThroughWithACursorWithoutRepeatingOrSkipping() throws Exception {
+        seedCatalogue();
+
+        // 적격 4건의 순서는 60,000(10114) → 80,000 평점 5.0(10113) → 4.8(10111) → NULL(10112)이다.
+        JsonNode first = mapper.readTree(mvc.perform(get("/api/home/dutch-listings").param("limit", "2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(2)))
+                .andExpect(jsonPath("$.items[0].listingId").value(10114))
+                .andExpect(jsonPath("$.items[1].listingId").value(10113))
+                .andExpect(jsonPath("$.hasNext").value(true))
+                .andReturn().getResponse().getContentAsString());
+        String cursor = first.get("nextCursor").asString();
+        assertThat(cursor).isNotBlank();
+
+        // 2페이지는 1페이지 마지막 다음부터다. 평점 타이브레이크(5.0 → 4.8 → NULL)를 그대로 잇는다.
+        JsonNode second = mapper.readTree(mvc.perform(get("/api/home/dutch-listings")
+                        .param("limit", "2").param("cursor", cursor))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(2)))
+                .andExpect(jsonPath("$.items[0].listingId").value(10111))
+                .andExpect(jsonPath("$.items[1].listingId").value(10112))
+                // 마지막 페이지다 — 커서를 더 주면 클라이언트가 같은 페이지를 무한히 다시 받는다.
+                .andExpect(jsonPath("$.hasNext").value(false))
+                .andExpect(jsonPath("$.nextCursor").doesNotExist())
+                .andReturn().getResponse().getContentAsString());
+        assertThat(second.get("pricedAt").asString()).isNotBlank();
+    }
+
+    /** {@code hasNext}와 {@code nextCursor != null}은 언제나 같아야 한다. */
+    @Test
+    void lastPageReportsNoNextEvenWhenItIsExactlyFull() throws Exception {
+        seedCatalogue();
+
+        mvc.perform(get("/api/home/dutch-listings").param("limit", "4"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(4)))
+                .andExpect(jsonPath("$.hasNext").value(false))
+                .andExpect(jsonPath("$.nextCursor").doesNotExist());
+    }
     @Test
     void isPublicButRejectsInvalidTokensAndIgnoresValidOnes() throws Exception {
         seedCatalogue();
