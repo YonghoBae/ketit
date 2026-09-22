@@ -13,7 +13,7 @@ function item(performanceId: number, genre: string) {
     posterUrl: null,
     startsOn: '2026-12-01',
     endsOn: '2026-12-31',
-    viewCount: 10,
+    viewerCount: 10,
     listingCount: 3,
     dutchListingCount: 0,
     lowestNormalPrice: 38000,
@@ -28,7 +28,7 @@ function json(body: unknown, status = 200) {
 /** 장르 둘 다 5건 이상을 준다. */
 function stubFetchWithRankedGenres() {
   const fetchMock = vi.fn((url: string) => {
-    if (url.includes('/api/performances/genres')) {
+    if (url.includes('/api/performances/popular/genres')) {
       return Promise.resolve(json({
         items: [{ genre: '뮤지컬', performanceCount: 12 }, { genre: '대중음악', performanceCount: 9 }],
       }))
@@ -89,7 +89,7 @@ describe('RankingPage', () => {
 
   it('모든 장르에 공연이 없으면 빈 화면 대신 안내를 보여준다', async () => {
     const fetchMock = vi.fn((url: string) => {
-      if (url.includes('/api/performances/genres')) {
+      if (url.includes('/api/performances/popular/genres')) {
         return Promise.resolve(json({ items: [{ genre: '뮤지컬', performanceCount: 12 }] }))
       }
       return Promise.resolve(json({ items: [], windowHours: 24 }))
@@ -104,7 +104,7 @@ describe('RankingPage', () => {
 
   it('모든 장르 요청이 실패하면 안내로 뭉개지 않고 각 선반의 오류·다시 시도를 보여준다', async () => {
     const fetchMock = vi.fn((url: string) => {
-      if (url.includes('/api/performances/genres')) {
+      if (url.includes('/api/performances/popular/genres')) {
         return Promise.resolve(json({
           items: [{ genre: '뮤지컬', performanceCount: 12 }, { genre: '대중음악', performanceCount: 9 }],
         }))

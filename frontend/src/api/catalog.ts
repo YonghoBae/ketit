@@ -18,7 +18,7 @@ export type PopularPerformances = {
     posterUrl: string | null
     startsOn: string
     endsOn: string
-    viewCount: number
+    viewerCount: number
     listingCount: number
     dutchListingCount: number
     /** NORMAL 매물이 없으면 null. 0이나 정가로 대체하지 않는다(PERF-BROWSE-001). 공연 카드가 쓰는 값 */
@@ -59,7 +59,7 @@ function mapPopularItem(value: unknown): PopularPerformances['items'][number] {
     || !isInteger(value.performanceId) || typeof value.title !== 'string' || !isNullableString(value.genre)
     || !isNullableString(value.venueName) || !isNullableString(value.posterUrl)
     || !isDateTime(value.startsOn) || !isDateTime(value.endsOn)
-    || !isInteger(value.viewCount) || !isInteger(value.listingCount) || !isInteger(value.dutchListingCount)
+    || !isInteger(value.viewerCount) || !isInteger(value.listingCount) || !isInteger(value.dutchListingCount)
     || !isNullableInteger(value.lowestNormalPrice) || !isInteger(value.lowestUnitPrice)
   ) invalidPopularResponse()
   return value as PopularPerformances['items'][number]
@@ -148,6 +148,14 @@ export const catalogApi = {
   performanceGenres: (hasAvailableListings = true, signal?: AbortSignal) =>
     apiRequest<{ items: { genre: string; performanceCount: number }[] }>(
       `/api/performances/genres${toQuery({ hasAvailableListings })}`, { signal }),
+  /**
+   * 인기 순위에 오른 공연이 있는 장르(`PERF-VIEW-006`). 위의 `performanceGenres`와 **축이 다르다** —
+   * 그쪽은 매물이 있는 공연을 세고 이쪽은 순위에 실제로 오른 공연만 센다. 순위 선반의 장르 탭은
+   * 이것을 써야 뜨는 탭마다 결과가 있다.
+   */
+  popularGenres: (signal?: AbortSignal) =>
+    apiRequest<{ items: { genre: string; performanceCount: number }[] }>(
+      '/api/performances/popular/genres', { signal }),
   // PERF-BROWSE-002. 공연은 검색 필터가 아니라 진입점이라 경로에 들어간다 — /api/search/listings에
   // performanceId를 붙이는 경로는 없다(SRCH-FLT-001의 필터 집합은 닫혀 있다).
   performanceListings: (id: number, params: { sessionId?: number; cursor?: string; limit?: number } = {}, signal?: AbortSignal) =>

@@ -78,10 +78,11 @@
 | PERF-LAST-006 | The imminent-performance list never carries a DUTCH current price. |
 | PERF-LAST-007 | Calendar density is the distinct session count per Asia/Seoul date and equals the number of rows the list returns for that same date; dates with no session are omitted. |
 | PERF-VIEW-001 | A performance detail view by a signed-in buyer is recorded once per member, per performance, per hour. |
-| PERF-VIEW-002 | The popular list ranks performances by view count over the last 24 hours and returns only performances that currently have at least one AVAILABLE listing. |
+| PERF-VIEW-002 | The popular list ranks performances by the number of distinct members who viewed them over the last 24 hours and returns only performances that currently have at least one AVAILABLE listing. |
 | PERF-VIEW-003 | View records carry no visitor identity beyond the member id, and serve only the popular ranking and the member's own recently-viewed list. |
 | PERF-VIEW-004 | The recently-viewed list returns the member's own performances in reverse view order, one row per performance. |
 | PERF-VIEW-005 | The popular list accepts an optional genre filter and ranks only performances of that genre, keeping the window and eligibility rules of PERF-VIEW-002. |
+| PERF-VIEW-006 | The genre list offered alongside the popular ranking contains only genres that have at least one performance in that ranking, using the same window and eligibility rules as PERF-VIEW-002. |
 | PERF-WISH-001 | A wish is kept per member and per performance, and wishing the same performance twice leaves one row. |
 | PERF-WISH-002 | The wish list carries the same purchasable listing count and lowest price as the performance list. |
 | PERF-WISH-003 | Wishes survive the listings going away, and a performance whose period has ended is excluded from the list without deleting the row. |
@@ -226,8 +227,10 @@ KOPIS의 `dtguidance`는 `"화~금(19:30), 토(15:00,19:00)"` 형태의 안내 �
 - **PERF-VIEW-001** 로그인한 구매자가 공연 상세를 열면 조회를 기록하고, 같은 회원·같은 공연은 한 시간에 한 번만 센다.
   - 새로고침으로 순위를 올릴 수 있으면 순위가 뜻을 잃는다. 한 시간 창은 같은 사람이 같은 공연을 다시 보는 것이 자연스러운 간격이면서 조작 비용은 충분히 높은 값으로 잡았다.
   - **비로그인 조회는 기록하지 않는다.** 익명 방문자를 세려면 IP나 세션 식별자를 저장해야 하고, 그 순간 개인정보 판단과 봇 판별이 따라온다. 지금 규모에서 얻는 정확도보다 비용이 크다. 그래서 이 지표는 "로그인 회원이 많이 본 공연"이며, 화면 문구도 그 이상을 약속하지 않는다.
-- **PERF-VIEW-002** 인기 목록은 최근 24시간 조회 수 순으로 공연을 정렬하고, **지금 거래 가능한 매물이 하나 이상 있는 공연만** 담는다.
+- **PERF-VIEW-002** 인기 목록은 최근 24시간에 **조회한 회원 수** 순으로 공연을 정렬하고, **지금 거래 가능한 매물이 하나 이상 있는 공연만** 담는다.
+  - **행이 아니라 사람을 센다**(2026-09-23 개정). `PERF-VIEW-001`의 한 시간 창은 "새로고침으로 순위를 올릴 수 없게" 두었지만, 그것만으로는 한 회원이 하루에 24행까지 만들 수 있어 한 사람이 24명과 같은 무게를 갖는다. 회원이 적을 때 그 한 사람이 순위를 뒤집는다. 한 회원은 몇 번을 보든 1이다.
   - 살 수 없는 공연을 1위에 두면 목록이 쓸모없다. 매물이 없어진 공연은 조회가 많아도 빠진다.
+  - **"지금"은 조회 시점이다.** 회차가 이미 시작한 매물은 `LIST-STATE-008`의 스케줄러가 비활성하지만 그 주기가 60초라, 순위는 그것을 기다리지 않고 조회 시점에 회차 시각을 직접 본다. 홈 더치 목록·홈 최신 목록이 같은 조건을 직접 보는 것과 같다.
   - **공급량을 인기 지표로 쓰지 않는다.** 매물이 많은 것은 안 팔려서 쌓인 것일 수도 있어 관심의 근거가 되지 않는다.
   - 시간 감쇠·전환율·급상승(z-점수) 같은 가중치는 두지 않는다. 데이터가 몇 건인 상태에서 가중치를 정하면 근거 없는 숫자가 규범이 된다. 창 하나(24시간)와 순서 하나(조회 수)로 시작하고, 쌓인 뒤에 근거를 갖고 늘린다.
 - **PERF-VIEW-003** 조회 기록은 회원 식별자 외의 방문자 정보를 갖지 않으며, 인기 순위와 **본인의 최근 본 공연** 두 곳에만 쓴다.
@@ -239,6 +242,10 @@ KOPIS의 `dtguidance`는 `"화~금(19:30), 토(15:00,19:00)"` 형태의 안내 �
   - 본인 것만 본다. 다른 회원의 목록을 조회하는 경로는 만들지 않는다.
   - **지우는 기능을 만들지 않는다.** 원본 시안의 `전체 삭제`는 동작이 없었고, 기록을 지우면 인기 순위의 근거가 함께 사라진다. 두 용도가 한 테이블을 공유한 대가이며, 화면에서 그 버튼을 없애는 쪽으로 맞춘다.
 - **PERF-VIEW-005** 인기 목록은 선택적인 장르 필터를 받는다. 장르를 주면 그 장르의 공연만 순위를 매기고, 창 길이와 포함 조건은 `PERF-VIEW-002` 그대로다. 없는 장르는 빈 목록이며 오류가 아니다.
+- **PERF-VIEW-006** 인기 목록과 함께 제공하는 장르 목록은 **그 순위에 공연이 하나 이상 있는 장르만** 담으며, 창 길이와 포함 조건은 `PERF-VIEW-002` 그대로다.
+  - 화면의 장르 탭이 이 목록으로 만들어진다. 조건이 다르면 **탭은 있는데 눌러도 빈 화면**이 된다. 실제로 탭이 `PERF-BROWSE-003`(거래 가능한 매물이 있는 공연 수)으로 만들어져 있었고, 매물은 있지만 24시간 안에 아무도 보지 않은 장르가 늘 빈 결과를 냈다 — 배포 기준으로 `서커스/마술`·`복합`이 그랬다.
+  - 세는 단위는 **공연 수**다(`PERF-BROWSE-003`과 같다). 순위의 정렬 축인 조회한 회원 수가 아니다 — 이 목록은 순서를 만들지 않고 "무엇을 누를 수 있는가"만 말한다.
+  - 건수를 화면에 적을지는 화면이 정한다. 홈 선반은 적지 않는다 — 선반이 그리는 것은 상위 몇 건이라 목록 길이와 어긋나기 때문이다.
   - 클라이언트가 전체 목록을 받아 거를 수 없다. 상한이 20건이라 상위 20건 안에 그 장르가 없으면 화면이 빈다 — 검색의 장르 필터가 서버로 내려간 것과 같은 이유다(`SRCH-FLT-010`).
 
 ### 3.6 찜(관심 공연)
@@ -296,10 +303,11 @@ KOPIS의 `dtguidance`는 `"화~금(19:30), 토(15:00,19:00)"` 형태의 안내 �
 | AC-PERF-VERIFY-001 | 발급된 KOPIS API 키 | 구현 착수 전 실제 응답으로 필드명을 확인 | 세 필드명 확인 결과가 기록되고, 이름이 다르면 매핑만 수정하며 매일 배치·판매자 회차 입력·문자열 정가 파싱 세 결정은 불변, 등급·정가 필드 부재 시 전 공연이 파싱 실패로 적재됨 |
 | AC-PERF-BROWSE-003 | `연극` 공연 3건(그중 1건만 거래 가능한 매물 보유), `대중음악` 공연 1건(매물 보유), 장르가 빈 공연 1건 | 거래 가능한 공연만 세도록 장르 목록을 조회한다 | 두 줄이며 `연극 1`·`대중음악 1`이다. 장르가 빈 공연은 담기지 않고, 각 장르를 골라 목록을 조회하면 그 건수와 목록 길이가 같다 |
 | AC-PERF-VIEW-001 | 회원 A가 공연 7을 09:00에 열고 09:30에 다시 열고 10:10에 또 연다 | 서버가 조회를 기록한다 | `performance_view` 행은 2건이다(09:00·10:10). 09:30 요청은 한 시간 창 안이라 새 행을 만들지 않는다 |
-| AC-PERF-VIEW-002 | 최근 24시간 조회가 공연 7은 40건·공연 8은 90건이고 공연 8에는 거래 가능한 매물이 없다 | 구매자가 인기 목록을 조회한다 | 공연 7이 목록에 있고 공연 8은 없다. 조회 수가 더 많아도 살 수 없는 공연은 담기지 않는다 |
+| AC-PERF-VIEW-002 | 최근 24시간에 공연 7을 40명이·공연 8을 90명이 보았고 공연 8에는 거래 가능한 매물이 없다. 공연 7을 본 회원 하나는 세 번 보았다 | 구매자가 인기 목록을 조회한다 | 공연 7이 목록에 있고 공연 8은 없다. 조회한 회원이 더 많아도 살 수 없는 공연은 담기지 않는다. 공연 7의 수치는 42가 아니라 40이다 — 세 번 본 회원도 1로 센다 |
 | AC-PERF-VIEW-003 | 조회 기록 테이블을 확인한다 | 저장된 컬럼을 확인한다 | 회원 식별자·공연 식별자·시각뿐이며 IP·기기·유입 경로 컬럼이 없다 |
 | AC-PERF-VIEW-004 | 회원 A가 공연 7을 09:00과 10:10에, 공연 8을 09:40에 열었다 | A가 최근 본 공연을 조회한다 | 두 줄이며 순서는 공연 7·공연 8이다. 공연 7의 행이 둘이어도 목록에는 한 줄이고, 회원 B의 조회는 담기지 않는다 |
-| AC-PERF-VIEW-005 | 최근 24시간 조회가 뮤지컬 공연 11은 30건·연극 공연 12는 90건이고 둘 다 거래 가능한 매물이 있다 | 구매자가 장르를 뮤지컬로 지정해 인기 목록을 조회한다 | 공연 11만 목록에 있다. 조회 수가 더 많아도 다른 장르는 담기지 않는다 |
+| AC-PERF-VIEW-005 | 최근 24시간에 뮤지컬 공연 11을 30명이·연극 공연 12를 90명이 보았고 둘 다 거래 가능한 매물이 있다 | 구매자가 장르를 뮤지컬로 지정해 인기 목록을 조회한다 | 공연 11만 목록에 있다. 조회한 회원이 더 많아도 다른 장르는 담기지 않는다 |
+| AC-PERF-VIEW-006 | 뮤지컬 공연 11에는 거래 가능한 매물과 최근 24시간 조회가 있고, 연극 공연 12에는 거래 가능한 매물이 있지만 24시간 안에 조회가 없다 | 구매자가 인기 목록의 장르 목록을 조회한다 | `뮤지컬`만 담기고 공연 수는 1이다. `연극`은 담기지 않는다 — 그 장르를 인기 목록에 넣으면 빈 목록이 나오기 때문이다 |
 | AC-PERF-WISH-001 | 회원 A와 공연 7 | A가 공연 7을 두 번 찜하고 한 번 해제한다 | 두 번째 찜에서도 성공 응답이고 행은 1건이며, 해제 뒤 0건이다 |
 | AC-PERF-WISH-002 | 찜한 공연 7에 거래 가능한 `NORMAL` 매물 3건(최저 36,000원)과 `DUTCH` 1건 | A가 찜 목록을 조회한다 | 매물 수는 4, 최저가는 36,000원이다 — 공연 목록이 같은 공연에 대해 내는 값과 같다 |
 | AC-PERF-WISH-003 | 찜한 공연 7의 매물이 모두 팔리고, 찜한 공연 8의 공연 기간이 어제 끝났다 | A가 찜 목록을 조회한다 | 공연 7은 매물 수 0으로 목록에 있고, 공연 8은 목록에 없으며 두 찜 행 모두 삭제되지 않았다 |

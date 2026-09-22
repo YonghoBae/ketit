@@ -19,7 +19,7 @@ import { RankedPerformanceList } from './GenreRankingShelf'
  */
 export default function PopularShelfSection() {
   const [genre, setGenre] = useState('')
-  const genres = usePerformanceGenres(true)
+  const genres = usePerformanceGenres(true, 'popular')
   const { items, loading, error, retry } = usePopularShelf(genre)
   const wish = useWishedIds()
 

@@ -22,7 +22,7 @@ import { EmptyNote } from '../features/my/ui'
  * 그중 실패가 하나도 없는데 전부 `empty`일 때만 안내로 바꾼다.
  */
 export default function RankingPage() {
-  const genres = usePerformanceGenres(true)
+  const genres = usePerformanceGenres(true, 'popular')
   const wish = useWishedIds()
   const [settled, setSettled] = useState<Record<string, ShelfOutcome>>({})
 

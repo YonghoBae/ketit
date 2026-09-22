@@ -31,6 +31,8 @@ class PerformanceViewApiTest {
 
     private static final long USER = 58001L;
     private static final long OTHER_USER = 58002L;
+    /** 순위용 합성 조회자. 이 클래스 대역(58xxx) 안이라 다른 테스트의 회원과 부딪히지 않는다. */
+    private static final long EXTRA_VIEWER_BASE = 58011L;
     private static final long WITH_LISTING = 58101L;
     private static final long SOLD_OUT = 58102L;
     private static final long MUSICAL = 58103L;
@@ -48,8 +50,15 @@ class PerformanceViewApiTest {
     void fixtures() {
         // 이 테이블들은 다른 테스트와 공유한다. 우리가 넣은 것만 지우고, 회원은 있으면
         // 다시 쓴다 — 통째로 비우면 같은 컨테이너를 쓰는 다른 클래스의 픽스처를 깬다.
+        // 회원 기준만으로는 부족하다. 순위 테스트가 만드는 합성 조회자(EXTRA_VIEWER_BASE~)의 행이
+        // 남아 아래 공연 삭제가 FK로 막힌다. 이 클래스가 쓰는 공연 여섯 개 기준으로도 지운다.
         jdbc.sql("DELETE FROM performance_view WHERE user_id IN (:a, :b)")
                 .param("a", USER).param("b", OTHER_USER).update();
+        jdbc.sql("DELETE FROM performance_view WHERE performance_id IN (:a, :b, :c, :d, :e, :f)")
+                .param("a", WITH_LISTING).param("b", SOLD_OUT).param("c", MUSICAL).param("d", PLAY)
+                .param("e", CARD_NORMAL).param("f", CARD_DUTCH_ONLY).update();
+        jdbc.sql("DELETE FROM `user` WHERE id BETWEEN :from AND :to")
+                .param("from", EXTRA_VIEWER_BASE).param("to", EXTRA_VIEWER_BASE + 99).update();
         jdbc.sql("DELETE FROM listing_dutch WHERE listing_id IN (SELECT id FROM listing WHERE seller_id = :seller)")
                 .param("seller", USER).update();
         jdbc.sql("DELETE FROM listing WHERE seller_id = :seller").param("seller", USER).update();
@@ -116,7 +125,7 @@ class PerformanceViewApiTest {
     }
 
     @Test
-    @DisplayName("PERF-VIEW-002: 조회 수 순으로 정렬하고 거래 가능한 매물이 없는 공연은 빼며 창 길이를 알려준다")
+    @DisplayName("PERF-VIEW-002: 조회한 회원 수 순으로 정렬하고 거래 가능한 매물이 없는 공연은 빼며 창 길이를 알려준다")
     void ranksByViewsAndSkipsUnbuyable() throws Exception {
         // 매물 없는 공연에 조회를 더 몰아준다 — 조회 수가 많아도 빠져야 한다.
         recordView(USER, SOLD_OUT);
@@ -128,10 +137,82 @@ class PerformanceViewApiTest {
                 .andExpect(jsonPath("$.windowHours").value(24))
                 .andExpect(jsonPath("$.items", hasSize(1)))
                 .andExpect(jsonPath("$.items[0].performanceId").value(WITH_LISTING))
-                .andExpect(jsonPath("$.items[0].viewCount").value(1))
+                .andExpect(jsonPath("$.items[0].viewerCount").value(1))
                 .andExpect(jsonPath("$.items[0].listingCount").value(2))
                 // 최저 유효단가다. 두 매물 중 싼 쪽이다.
                 .andExpect(jsonPath("$.items[0].lowestUnitPrice").value(40000));
+    }
+
+    @Test
+    @DisplayName("PERF-VIEW-002: 한 회원이 여러 번 봐도 1로 센다 — 혼자서 순위를 올릴 수 없다")
+    void countsViewersNotViews() throws Exception {
+        // 한 시간 창(PERF-VIEW-001)만으로는 한 회원이 하루에 24행까지 만들 수 있다. 회원이 적을 때
+        // 그 한 사람이 순위를 통째로 뒤집었다. 행이 아니라 사람을 센다.
+        recordView(USER, WITH_LISTING);
+        recordView(USER, WITH_LISTING);
+        recordView(USER, WITH_LISTING);
+
+        mvc.perform(get("/api/performances/popular"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(1)))
+                .andExpect(jsonPath("$.items[0].viewerCount").value(1));
+
+        // 다른 회원이 한 번 보면 2가 된다.
+        recordView(OTHER_USER, WITH_LISTING);
+        mvc.perform(get("/api/performances/popular"))
+                .andExpect(jsonPath("$.items[0].viewerCount").value(2));
+    }
+
+    @Test
+    @DisplayName("PERF-VIEW-002: 회차가 이미 시작한 매물은 스케줄러를 기다리지 않고 바로 뺀다")
+    void excludesListingsWhoseSessionAlreadyStarted() throws Exception {
+        recordView(USER, WITH_LISTING);
+        mvc.perform(get("/api/performances/popular")).andExpect(jsonPath("$.items", hasSize(1)));
+
+        // 회차를 과거로 돌린다. LIST-STATE-008의 스케줄러는 60초 주기라 아직 deleted_at을 채우지
+        // 않은 상태다 — 그래도 "지금 거래 가능한 매물"이 아니므로 순위에서 빠져야 한다.
+        jdbc.sql("UPDATE performance_session SET starts_at = '2020-01-01 10:00:00' WHERE performance_id = :p")
+                .param("p", WITH_LISTING).update();
+
+        mvc.perform(get("/api/performances/popular"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items").isEmpty());
+    }
+
+    @Test
+    @DisplayName("PERF-VIEW-006: 장르 목록은 순위와 같은 자격 조건을 쓴다 — 누를 수 있는 탭엔 결과가 있다")
+    void popularGenresMatchTheRankingItself() throws Exception {
+        // 매물은 있지만 아무도 보지 않은 공연(SOLD_OUT은 매물이 없고, MUSICAL은 조회가 없다)은
+        // 장르 목록에도 없어야 한다. 예전에는 탭이 PERF-BROWSE-003(거래 가능한 매물이 있는 공연
+        // 수)으로 만들어져, 매물만 있고 24시간 안에 아무도 보지 않은 장르가 늘 빈 결과를 냈다.
+        long musical = performanceWithListing(MUSICAL, 'c', 58203, 58303, "뮤지컬", 20000);
+        performanceWithListing(PLAY, 'd', 58204, 58304, "연극", 30000);
+        recordView(USER, musical);
+
+        mvc.perform(get("/api/performances/popular/genres"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(1)))
+                .andExpect(jsonPath("$.items[0].genre").value("뮤지컬"))
+                .andExpect(jsonPath("$.items[0].performanceCount").value(1));
+
+        // 목록에 있는 장르를 그대로 순위에 넣으면 비어 있지 않다.
+        mvc.perform(get("/api/performances/popular").param("genre", "뮤지컬"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(1)));
+    }
+
+    @Test
+    @DisplayName("PERF-VIEW-006: 회차가 지난 매물뿐인 공연은 장르 목록에도 없다")
+    void popularGenresDropPastSessionsToo() throws Exception {
+        recordView(USER, WITH_LISTING);
+        mvc.perform(get("/api/performances/popular/genres")).andExpect(jsonPath("$.items", hasSize(1)));
+
+        jdbc.sql("UPDATE performance_session SET starts_at = '2020-01-01 10:00:00' WHERE performance_id = :p")
+                .param("p", WITH_LISTING).update();
+
+        mvc.perform(get("/api/performances/popular/genres"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items").isEmpty());
     }
 
     @Test
@@ -166,8 +247,8 @@ class PerformanceViewApiTest {
     void popularFiltersByGenre() throws Exception {
         long musical = performanceWithListing(MUSICAL, 'C', 58202, 58303, "뮤지컬");
         long play = performanceWithListing(PLAY, 'D', 58203, 58304, "연극");
-        recordViews(musical, 3);
-        recordViews(play, 9);
+        recordViewers(musical, 3);
+        recordViewers(play, 9);
 
         mvc.perform(get("/api/performances/popular").param("genre", "뮤지컬"))
                 .andExpect(status().isOk())
@@ -188,8 +269,8 @@ class PerformanceViewApiTest {
     void popularWithoutGenreIsUnfiltered() throws Exception {
         long musical = performanceWithListing(MUSICAL, 'C', 58202, 58303, "뮤지컬");
         long play = performanceWithListing(PLAY, 'D', 58203, 58304, "연극");
-        recordViews(musical, 3);
-        recordViews(play, 9);
+        recordViewers(musical, 3);
+        recordViewers(play, 9);
 
         mvc.perform(get("/api/performances/popular"))
                 .andExpect(status().isOk())
@@ -269,9 +350,18 @@ class PerformanceViewApiTest {
         return id;
     }
 
-    private void recordViews(long performanceId, int times) {
-        for (int i = 0; i < times; i++) {
-            recordView(USER, performanceId);
+    /**
+     * 서로 다른 회원 {@code viewers}명이 한 번씩 본 것으로 기록한다. 순위가 조회 횟수가 아니라
+     * 조회한 <b>회원 수</b>를 세므로({@code PERF-VIEW-002}) 한 회원의 반복 조회로는 순위를 만들 수 없다.
+     */
+    private void recordViewers(long performanceId, int viewers) {
+        for (int i = 0; i < viewers; i++) {
+            long userId = EXTRA_VIEWER_BASE + i;
+            jdbc.sql("INSERT IGNORE INTO `user`(id,email,password_hash,nickname,created_at,updated_at) "
+                            + "VALUES(:id,:email,'x',:nick,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))")
+                    .param("id", userId).param("email", "viewer" + userId + "@example.test")
+                    .param("nick", "조회자" + userId).update();
+            recordView(userId, performanceId);
         }
     }
 

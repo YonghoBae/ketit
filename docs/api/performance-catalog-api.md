@@ -483,7 +483,7 @@ GET /api/performances/88/listings?sessionId=341&limit=20
 
 ### GET /api/performances/popular
 
-최근 24시간 조회가 많은 공연을 순서대로 돌려준다(`PERF-VIEW-002`). 장르로 좁힐 수 있다(`PERF-VIEW-005`).
+최근 24시간에 조회한 회원이 많은 공연을 순서대로 돌려준다(`PERF-VIEW-002`). 지금 거래 가능한 매물이 하나 이상 있는 공연만 담으며, **회차가 이미 시작한 매물은 세지 않는다** — 스케줄러가 비활성하기 전이라도 조회 시점에 회차 시각을 직접 본다. 장르로 좁힐 수 있다(`PERF-VIEW-005`).
 
 - **액터**: 누구나(공개 읽기, 인증 불필요)
 - **쿼리**:
@@ -506,7 +506,7 @@ GET /api/performances/88/listings?sessionId=341&limit=20
       "posterUrl": "https://www.kopis.or.kr/upload/pfmPoster/PF_PF300895_260914_163258.jpg",
       "startsOn": "2026-12-01",
       "endsOn": "2026-12-31",
-      "viewCount": 90,
+      "viewerCount": 90,
       "listingCount": 12,
       "dutchListingCount": 3,
       "lowestNormalPrice": 38000,
@@ -519,7 +519,7 @@ GET /api/performances/88/listings?sessionId=341&limit=20
 
 | 필드 | 설명 |
 |---|---|
-| `viewCount` | 최근 24시간 조회 수. **로그인 회원의 조회만 센 값이다**(`PERF-VIEW-001`) |
+| `viewerCount` | 최근 24시간에 그 공연을 조회한 **회원 수**. 한 회원이 몇 번을 보든 1이다(`PERF-VIEW-002`). **로그인 회원의 조회만 센 값이다**(`PERF-VIEW-001`) |
 | `listingCount` | 지금 거래 가능한 매물 수 |
 | `startsOn` · `endsOn` | 공연 기간. 카드의 기간 줄 |
 | `dutchListingCount` | 자동인하 매물 수. 카드의 배지 |
@@ -534,6 +534,35 @@ GET /api/performances/88/listings?sessionId=341&limit=20
 **시간 감쇠·전환율·급상승 가중치가 없다.** 창 하나와 순서 하나뿐이다 — 근거 없는 가중치를 규범에 박지 않는다(`PERF-VIEW-002`).
 
 **`genre`는 서버에서 거른다**(`PERF-VIEW-005`). 상한이 20건이라 클라이언트가 전체 목록을 받아 거르면 그 장르가 상위 20건 안에 없을 때 화면이 통째로 빈다.
+
+### GET /api/performances/popular/genres
+
+인기 순위에 오른 공연이 있는 장르와 그 공연 수를 돌려준다(`PERF-VIEW-006`).
+
+- **액터**: 누구나(공개 읽기, 인증 불필요)
+- **쿼리**: 없다. 스키마에 없는 파라미터는 `400 MALFORMED_REQUEST`다
+
+`200 OK`
+
+```json
+{
+  "items": [
+    { "genre": "뮤지컬", "performanceCount": 3 },
+    { "genre": "연극", "performanceCount": 1 }
+  ]
+}
+```
+
+| 필드 | 설명 |
+|---|---|
+| `genre` | KOPIS가 준 문자열 그대로. 이 서버가 허용 목록을 두지 않는다 |
+| `performanceCount` | 그 장르에서 순위에 오른 **공연 수**. `GET /api/performances/genres`와 같은 단위이고, 순위의 정렬 축인 `viewerCount`가 아니다 |
+
+정렬은 `performanceCount` 내림차순 → `genre` 오름차순이다.
+
+**`GET /api/performances/genres`와 축이 다르다.** 그쪽은 적재된 공연(선택적으로 거래 가능한 매물이 있는 공연)을 세고, 이쪽은 **순위에 실제로 오른 공연**만 센다. 화면의 장르 탭을 이 목록으로 만들면 뜨는 탭마다 결과가 있다 — `GET /api/performances/popular`에 `genre`를 넣었을 때 빈 목록이 나오지 않는다. 창 길이와 포함 조건은 `PERF-VIEW-002` 그대로다.
+
+---
 
 ### GET /api/performances/lastcall
 
