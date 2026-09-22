@@ -26,7 +26,7 @@ const item: DutchItem = {
   status: 'AVAILABLE',
   dutch: { floorPrice: 60000, nextUnitPrice: 70000, nextDropAt: '2026-09-03T12:00:02Z' },
 }
-const page = (items: DutchItem[] = [item], at = pricedAt) => ({ items, pricedAt: at })
+const page = (items: DutchItem[] = [item], at = pricedAt) => ({ items, pricedAt: at, nextCursor: null, hasNext: false })
 const show = (load: DutchLoader) => render(<MemoryRouter><HomeDutchSection load={load} /></MemoryRouter>)
 
 afterEach(() => vi.restoreAllMocks())
@@ -47,7 +47,8 @@ describe('홈 Dutch', () => {
     // 막대는 정가→최저가 구간에서 내려온 비율이다. (132,000-80,000)/(132,000-60,000) = 72%
     expect(container.querySelector('[style*="width: 72%"]')).not.toBeNull()
     expect(screen.queryByText('최저가 60,000원')).not.toBeInTheDocument()
-    expect(screen.getByRole('link')).toHaveAttribute('href', '/tickets/93')
+    // 머리글의 `전체보기`가 생겨 링크가 둘이다 — 머리글이 먼저, 카드가 그다음이다.
+    expect(screen.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/dutch', '/tickets/93'])
   })
 
   it('로딩과 빈 목록을 구분한다 — 빈 목록은 구획째 사라진다', async () => {

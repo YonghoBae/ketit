@@ -91,7 +91,7 @@ export default function RecentListingsSection({ load }: {
   //
   // 트랙은 `Carousel`이 아니라 이 구획 고유의 2행 가로 스크롤러라 `body`로 넘긴다.
   return (
-    <HomeShelf title="방금 올라온 매물" label="최근 등록순 매물 목록" body={
+    <HomeShelf title="방금 올라온 매물" to="/recent" label="최근 등록순 매물 목록" body={
       <>
       {/*
         열 방향으로 채운다(`grid-flow-col` + `grid-rows-2`) — 1·2번이 첫 열, 3·4번이 둘째 열이다.

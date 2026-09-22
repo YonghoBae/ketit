@@ -28,8 +28,9 @@ const baseItem = {
 const items = Array.from({ length: 5 }, (_, index) => ({ ...baseItem, listingId: index + 1 }))
 const pricedAt = '2026-09-21T12:00:00Z'
 
-const fakeLoad: RecentListingsLoader = async () => ({ items, pricedAt })
-const emptyLoad: RecentListingsLoader = async () => ({ items: [], pricedAt })
+const noMore = { nextCursor: null, hasNext: false } as const
+const fakeLoad: RecentListingsLoader = async () => ({ items, pricedAt, ...noMore })
+const emptyLoad: RecentListingsLoader = async () => ({ items: [], pricedAt, ...noMore })
 
 const show = (load: RecentListingsLoader | null) => render(<MemoryRouter><RecentListingsSection load={load} /></MemoryRouter>)
 
@@ -39,8 +40,8 @@ describe('방금 올라온 매물', () => {
   it('다른 탭에서 돌아오면 최신 목록과 경과 시간을 다시 조회한다', async () => {
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     const load = vi.fn<RecentListingsLoader>()
-      .mockResolvedValueOnce({ items: [baseItem], pricedAt })
-      .mockResolvedValueOnce({ items: [{ ...baseItem, listingId: 2, performanceTitle: '새로 등록된 공연' }], pricedAt: '2026-09-21T12:05:00Z' })
+      .mockResolvedValueOnce({ items: [baseItem], pricedAt, ...noMore })
+      .mockResolvedValueOnce({ items: [{ ...baseItem, listingId: 2, performanceTitle: '새로 등록된 공연' }], pricedAt: '2026-09-21T12:05:00Z', nextCursor: null, hasNext: false })
     const { unmount } = show(load)
     await screen.findByText('4분 전')
     visibility.mockReturnValue('hidden')
@@ -65,8 +66,8 @@ describe('방금 올라온 매물', () => {
   it('빈 목록도 탭 복귀 시 다시 조회해 새 매물을 표시한다', async () => {
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     const load = vi.fn<RecentListingsLoader>()
-      .mockResolvedValueOnce({ items: [], pricedAt })
-      .mockResolvedValueOnce({ items: [baseItem], pricedAt })
+      .mockResolvedValueOnce({ items: [], pricedAt, ...noMore })
+      .mockResolvedValueOnce({ items: [baseItem], pricedAt, ...noMore })
     const { container } = show(load)
     await waitFor(() => expect(container).toBeEmptyDOMElement())
     visibility.mockReturnValue('hidden')
@@ -142,7 +143,7 @@ describe('방금 올라온 매물', () => {
   })
 
   it('오류면 다시 시도 버튼을 보여주고 누르면 재조회한다', async () => {
-    const load = vi.fn<RecentListingsLoader>().mockRejectedValueOnce(new Error('조회 실패')).mockResolvedValue({ items, pricedAt })
+    const load = vi.fn<RecentListingsLoader>().mockRejectedValueOnce(new Error('조회 실패')).mockResolvedValue({ items, pricedAt, ...noMore })
     show(load)
     expect(await screen.findByRole('alert')).toHaveTextContent('조회 실패')
     fireEvent.click(screen.getByRole('button', { name: '다시 시도' }))

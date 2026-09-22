@@ -7,7 +7,7 @@ export type RecentListingItem = Omit<HomeDutchItem, 'type' | 'dutch'> & {
   dutch: HomeDutchItem['dutch'] | null
 }
 
-export type RecentListingPage = { items: RecentListingItem[]; pricedAt: string }
+export type RecentListingPage = { items: RecentListingItem[]; pricedAt: string; nextCursor: string | null; hasNext: boolean }
 
 const object = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -49,14 +49,30 @@ function mapItem(value: unknown): RecentListingItem {
   return { ...value, dutch } as RecentListingItem
 }
 
+
+/**
+ * 커서 두 값을 읽는다. **없으면 "다음 없음"으로 읽는다** — 백엔드가 이 필드를 싣기 전에도
+ * 홈 구획이 깨지지 않아야 한다(프론트와 백엔드가 따로 배포된다). 대신 **둘 다 있으면 서로
+ * 맞는지 검사한다**: `hasNext`와 `nextCursor !== null`이 어긋나면 화면이 같은 페이지를
+ * 무한히 다시 받는다.
+ */
+function cursorOf(value: Record<string, unknown>): { nextCursor: string | null; hasNext: boolean } {
+  const raw = value.nextCursor
+  if (raw === undefined && value.hasNext === undefined) return { nextCursor: null, hasNext: false }
+  const nextCursor = raw === undefined ? null : raw
+  if (!nullableString(nextCursor) || typeof value.hasNext !== 'boolean') invalidResponse()
+  if (value.hasNext !== (nextCursor !== null)) invalidResponse()
+  return { nextCursor, hasNext: value.hasNext }
+}
+
 function parse(value: unknown): RecentListingPage {
   if (!object(value) || !Array.isArray(value.items) || !dateTime(value.pricedAt)) invalidResponse()
   const items = value.items.map(mapItem)
   if (new Set(items.map((item) => item.listingId)).size !== items.length) invalidResponse()
-  return { items, pricedAt: value.pricedAt }
+  return { items, pricedAt: value.pricedAt, ...cursorOf(value) }
 }
 
-export async function loadRecentListings(limit = 5, signal?: AbortSignal): Promise<RecentListingPage> {
-  const response = await apiRequest<unknown>(`/api/home/recent-listings${toQuery({ limit })}`, { signal })
+export async function loadRecentListings(limit = 5, signal?: AbortSignal, cursor?: string): Promise<RecentListingPage> {
+  const response = await apiRequest<unknown>(`/api/home/recent-listings${toQuery({ limit, cursor })}`, { signal })
   return parse(response)
 }

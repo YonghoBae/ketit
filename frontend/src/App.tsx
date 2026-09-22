@@ -19,6 +19,8 @@ import DisputeDetailPage from './pages/DisputeDetailPage'
 import MarketPage from './pages/MarketPage'
 import LastcallPage from './pages/LastcallPage'
 import RankingPage from './pages/RankingPage'
+import DutchListingsPage from './pages/DutchListingsPage'
+import RecentListingsPage from './pages/RecentListingsPage'
 import SearchPage from './pages/SearchPage'
 import ApiSearchPage from './pages/ApiSearchPage'
 import ApiSellCreatePage from './pages/ApiSellCreatePage'
@@ -81,6 +83,10 @@ export default function App() {
         <Route path="/lastcall" element={<LastcallPage />} />
         {/* 인기 순위 선반과 같은 근거로 실제 API에서만 연다 — 목업에는 조회수 순위를 지어낼 근거가 없다. */}
         {USE_REAL_API && <Route path="/ranking" element={<RankingPage />} />}
+        {/* 홈 두 구획의 전체보기. 인기 순위와 같은 근거로 실제 API에서만 연다 — 목업에는
+            조회수·최신 등록 피드를 지어낼 근거가 없고, 홈에서도 그 두 구획은 목업에 없다. */}
+        {USE_REAL_API && <Route path="/dutch" element={<DutchListingsPage />} />}
+        {USE_REAL_API && <Route path="/recent" element={<RecentListingsPage />} />}
         <Route path="/users/:userId/reviews" element={<SellerReviewsPage />} />
         <Route path="/users/:userId" element={<PublicProfilePage />} />
 

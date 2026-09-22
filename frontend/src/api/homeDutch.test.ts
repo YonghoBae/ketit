@@ -32,10 +32,23 @@ describe('homeDutchApi', () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(response), { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
 
-    await expect(homeDutchApi.list(new AbortController().signal)).resolves.toEqual(response)
+    // 커서 필드가 없는 응답도 받는다 — 백엔드가 싣기 전에도 홈이 깨지지 않아야 한다.
+    await expect(homeDutchApi.list(new AbortController().signal))
+      .resolves.toEqual({ ...response, nextCursor: null, hasNext: false })
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toBe('/api/home/dutch-listings')
     expect(new Headers(init.headers).has('Authorization')).toBe(false)
+  })
+
+  it('cursor를 주면 query에 싣고 응답의 커서를 그대로 돌려준다', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(
+      JSON.stringify({ ...response, nextCursor: 'c2', hasNext: true }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const page = await homeDutchApi.list(new AbortController().signal, 100, 'c1')
+    expect(fetchMock.mock.calls[0]![0]).toBe('/api/home/dutch-listings?limit=100&cursor=c1')
+    expect(page.nextCursor).toBe('c2')
+    expect(page.hasNext).toBe(true)
   })
 
   it('명시한 limit과 AbortSignal만 transport에 전달한다', async () => {
@@ -56,6 +69,11 @@ describe('homeDutchApi', () => {
     { ...response, items: [{ ...response.items[0], status: 'SOLD' }] },
     { ...response, items: [response.items[0], response.items[0]] },
     { ...response, items: [{ ...response.items[0], dutch: { ...response.items[0].dutch, nextDropAt: null } }] },
+    // `hasNext`와 `nextCursor !== null`이 어긋나면 화면이 같은 페이지를 무한히 다시 받는다.
+    { ...response, nextCursor: null, hasNext: true },
+    { ...response, nextCursor: 'abc', hasNext: false },
+    { ...response, nextCursor: 'abc' },
+    { ...response, hasNext: true },
   ])('잘못된 production 응답을 preview 값으로 보완하지 않고 거부한다', (value) => {
     expect(() => mapHomeDutchPage(value)).toThrow('홈 티켓 응답 형식을 확인할 수 없습니다.')
   })
