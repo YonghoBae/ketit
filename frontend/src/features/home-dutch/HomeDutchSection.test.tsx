@@ -76,7 +76,7 @@ describe('홈 Dutch', () => {
     show(async () => page())
     await screen.findByText(item.performanceTitle)
     expect(screen.getByText('다음 70,000원 · 00:00:02')).toBeInTheDocument()
-    expect(presentation(item, Date.parse(pricedAt) + 1000).remaining).toBe(1)
+    expect(presentation(item.dutch, Date.parse(pricedAt) + 1000).remaining).toBe(1)
     expect(item.currentUnitPrice).toBe(80000)
   })
 

@@ -80,7 +80,7 @@ export type ListingDetail = Listing & {
   remainingOfferCount: number | null
 }
 
-export type OwnedListing = Pick<Listing, 'listingId' | 'performanceId' | 'sessionStartsAt' | 'type' | 'quantity' | 'seatType' | 'seatGrade' | 'faceValue' | 'currentUnitPrice' | 'delivery' | 'status' | 'version' | 'createdAt'> & {
+export type OwnedListing = Pick<Listing, 'listingId' | 'performanceId' | 'sessionStartsAt' | 'type' | 'quantity' | 'seatType' | 'seatGrade' | 'faceValue' | 'currentUnitPrice' | 'delivery' | 'status' | 'version' | 'createdAt' | 'dutch'> & {
   performanceTitle: string
   deletedAt: string | null
   reservedBuyerId: number | null

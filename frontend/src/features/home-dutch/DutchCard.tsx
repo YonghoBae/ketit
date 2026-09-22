@@ -55,7 +55,7 @@ export default function DutchCard({ item, serverNow, preview = false, detailPath
   /** 기존 HTML 샘플 상세의 문자열 ID 연결에만 preview에서 사용한다. */
   detailPath?: (id: number) => string
 }) {
-  const state = presentation(item, serverNow)
+  const state = presentation(item.dutch, serverNow)
   return <li className="min-w-0">
     <Link to={detailPath(item.listingId)} reloadDocument={preview} className="flex min-w-0 items-stretch gap-3 overflow-hidden rounded-lg border border-line bg-surface p-3 text-ink transition-[border-color,transform] hover:-translate-y-0.5 hover:border-green focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-deep">
       <PosterImage src={item.posterUrl} alt={`${item.performanceTitle} 포스터`} width={120} height={160} className="aspect-[3/4] w-20 shrink-0 self-start rounded-md bg-soft object-cover" />
