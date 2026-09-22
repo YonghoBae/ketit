@@ -138,10 +138,19 @@ pipeline {
         // 뒤 단계로 가지 않는 것은 순차일 때와 같다.
         stage('빌드·테스트') {
             parallel {
-                stage('프론트엔드 빌드') {
+                stage('프론트엔드 테스트·빌드') {
                     steps {
                         // 서버에 node를 설치하지 않는다. 목업 스위치를 끄고 API_BASE_URL을 비워
                         // 같은 오리진으로 호출하게 만든다(nginx가 /api를 프록시한다).
+                        //
+                        // **테스트를 빌드보다 먼저 돌린다.** 빌드(`tsc -b && vite build`)는 타입만
+                        // 보므로, 타입은 맞는데 동작이 깨진 변경이 그대로 통과해 배포까지 갔다.
+                        // 테스트가 없던 동안 실패가 세 번 조용히 쌓였다 — 1개(S15P21B105-204),
+                        // 42개(-220), 4개(-200). 아무도 그것을 보지 못한 이유가 이 자리에 있었다.
+                        //
+                        // 위의 `VITE_USE_MOCK_API=false`는 테스트에 영향을 주지 않는다.
+                        // `src/config/runtime.ts`가 `MODE === 'test'`면 환경변수와 무관하게
+                        // 목업을 쓴다 — 테스트가 실제 백엔드를 부르는 일은 없다.
                         sh '''
                             docker run --rm \
                               --user 1000:1000 \
@@ -152,7 +161,7 @@ pipeline {
                               -v "${WORKSPACE_ON_HOST}/frontend":/app \
                               -w /app \
                               node:22-alpine \
-                              sh -c "npm ci && npm run build"
+                              sh -c "npm ci && npm run test && npm run build"
                         '''
                     }
                 }
