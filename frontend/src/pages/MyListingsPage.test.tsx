@@ -5,7 +5,7 @@ import { ApiError, type OwnedListing, type OwnedListingPage, type SellerOrderIte
 import MyListingsPage from './MyListingsPage'
 import { listingWorkspace } from '../features/sell/workspace'
 vi.mock('../features/sell/workspace', () => ({ listingWorkspace: { mine: vi.fn(), hide: vi.fn(), remove: vi.fn(), reactivate: vi.fn(), soldOrders: vi.fn(), pendingOfferCounts: vi.fn() } }))
-const row: OwnedListing = { listingId: 71, performanceId: 101, performanceTitle: '테스트 공연', sessionStartsAt: '2099-09-20T19:00:00+09:00', type: 'NORMAL', quantity: 2, seatType: 'RESERVED', seatGrade: 'VIP', faceValue: 132000, currentUnitPrice: 100000, delivery: ['PIN'], status: 'AVAILABLE', deletedAt: null, reservedBuyerId: null, reservedUntil: null, version: 9, createdAt: '2026-09-02T12:00:00+09:00' }
+const row: OwnedListing = { listingId: 71, performanceId: 101, performanceTitle: '테스트 공연', posterUrl: null, sessionStartsAt: '2099-09-20T19:00:00+09:00', type: 'NORMAL', quantity: 2, seatType: 'RESERVED', seatGrade: 'VIP', faceValue: 132000, currentUnitPrice: 100000, delivery: ['PIN'], status: 'AVAILABLE', deletedAt: null, reservedBuyerId: null, reservedUntil: null, version: 9, createdAt: '2026-09-02T12:00:00+09:00' }
 const page = (items = [row], nextCursor: string | null = null): OwnedListingPage => ({ items, nextCursor, pricedAt: '2026-09-02T12:00:00+09:00' })
 const sold: SellerOrderItem = { id: 9107, status: 'CONFIRMED', version: 0, buyerId: 5000, unitPrice: 100000, quantity: 2, shippingFee: 0, totalAmount: 200000, deliveryMethod: 'PIN', settlementState: 'REQUESTED', disputeStatus: null, autoConfirmAt: '2099-09-21T19:00:00+09:00', allowedActions: [], createdAt: '2026-09-02T12:00:00+09:00', listing: { id: 71, performanceId: 101, performanceTitle: '팔린 공연', posterUrl: null, venueName: '테스트홀', sessionId: 4410, sessionStartsAt: '2099-09-20T19:00:00+09:00', seatType: 'RESERVED', seatGrade: 'VIP' } }
 function open(path = '/my/listings') { return render(<MemoryRouter initialEntries={[path]}><MyListingsPage /></MemoryRouter>) }
@@ -64,7 +64,7 @@ describe('my listing management', () => {
     vi.mocked(listingWorkspace.mine).mockResolvedValue(page([]))
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '삭제' }))
     await waitFor(() => expect(listingWorkspace.remove).toHaveBeenCalledWith('mock-token', 71, 9))
-    await screen.findByText('이 조건에 맞는 매물이 없습니다.')
+    await screen.findByText('판매 중인 매물이 없습니다.')
   })
   it('does not retry an outdated version and retains state on conflict', async () => {
     vi.mocked(listingWorkspace.hide).mockRejectedValue(new ApiError(409, 'VERSION_CONFLICT', '충돌'))
@@ -79,11 +79,13 @@ describe('my listing management', () => {
   })
   it('uses server filtering and cursor pagination with no fabricated count', async () => {
     vi.mocked(listingWorkspace.mine).mockResolvedValueOnce(page([row], 'cursor-2')).mockResolvedValueOnce(page([{ ...row, listingId: 72, performanceTitle: '다음 공연' }]))
-    open('/my/listings?status=AVAILABLE')
+    open()
     await screen.findByText('테스트 공연')
     fireEvent.click(screen.getByRole('button', { name: '매물 더 보기' }))
     await screen.findByText('다음 공연')
-    expect(listingWorkspace.mine).toHaveBeenLastCalledWith('mock-token', { status: 'AVAILABLE', deleted: false, limit: 20, cursor: 'cursor-2' })
+    // `판매 중` 탭은 "팔린 것 빼고 전부"를 서버에 묻는다 — 화면이 걸러내지 않는다.
+    expect(listingWorkspace.mine).toHaveBeenLastCalledWith('mock-token',
+      { status: ['AVAILABLE', 'RESERVED', 'PAYMENT_PENDING', 'SUSPENDED_BY_POLICY'], deleted: false, limit: 20, cursor: 'cursor-2' })
     expect(screen.getByText('테스트 공연')).toBeInTheDocument()
   })
   it('exposes description-only edits for sold listings and reactivation for suspended listings', async () => {
