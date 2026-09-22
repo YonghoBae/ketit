@@ -6,6 +6,7 @@ import Button from '../common/Button'
 import Modal from '../common/Modal'
 import { LoadingState } from '../common/AsyncState'
 import { EmptyNote } from '../my/ui'
+import { recordAt } from '../common/datetime'
 import { adminDisputeApi, reasonLabels, type AdminDispute, type AdminDisputeApi, type QueueItem, type Resolution, type Status } from './api'
 import Evidence from './Evidence'
 import RelatedUser from './RelatedUser'
@@ -59,7 +60,7 @@ function Queue({ api, token, base, status, cursor }: Props & { status: Status; c
       <Link className="block break-all font-bold underline" to={`${base}/${item.disputeId}`}>분쟁 {item.disputeId} · 주문 {item.orderId}</Link>
       <p className="mt-2 text-sm">{reasonLabels[item.reason]} · {item.status === 'OPEN' ? '심사 대기' : '판정 완료'}</p>
       <p className="break-all text-sm">구매자 {item.buyerId} · 판매자 {item.sellerId}</p>
-      <p className="text-xs text-ink-secondary">접수 {new Date(item.createdAt).toLocaleString('ko-KR')}</p>
+      <p className="text-xs text-ink-secondary">접수 {recordAt(item.createdAt)}</p>
     </li>)}</ul>}
     <div className="flex flex-wrap gap-3">{cursor && <Button variant="secondary" onClick={() => setParams({ status })}>첫 페이지</Button>}{page?.hasNext && page.nextCursor && <Button onClick={() => setParams({ status, cursor: page.nextCursor! })}>다음 페이지</Button>}</div>
   </div>
@@ -114,7 +115,7 @@ function Detail({ api, token, base, id }: Props & { id: number }) {
     {notice && <p role="status" className="rounded-md bg-orange-soft p-4 text-sm">{notice}</p>}
     {!!mutationError && <AdminError error={mutationError} />}
     {error ? <AdminError error={error} retry={refresh} /> : !data || !order ? <LoadingState /> : <>
-      <section className={panel}><h2 className="font-bold">{reasonLabels[data.reason]}</h2><p className="mt-3 whitespace-pre-wrap break-all">{data.description}</p><p className="mt-3 text-sm">분쟁 상태: {data.status} · {data.resolution === 'BUYER_WON' ? '전액 환불 승인' : data.resolution === 'SELLER_WON' ? '환불 거절' : '심사 대기'}</p><p className="text-sm">접수 {new Date(data.createdAt).toLocaleString('ko-KR')}</p></section>
+      <section className={panel}><h2 className="font-bold">{reasonLabels[data.reason]}</h2><p className="mt-3 whitespace-pre-wrap break-all">{data.description}</p><p className="mt-3 text-sm">분쟁 상태: {data.status} · {data.resolution === 'BUYER_WON' ? '전액 환불 승인' : data.resolution === 'SELLER_WON' ? '환불 거절' : '심사 대기'}</p><p className="text-sm">접수 {recordAt(data.createdAt)}</p></section>
       <section className={panel}><h2 className="break-all font-bold">주문 {order.id}</h2><p>주문 상태: {order.status}</p><p>총 결제 금액: {order.totalAmount.toLocaleString()}원</p><p>{order.quantity}매 · 장당 {order.unitPrice.toLocaleString()}원</p><p className="text-xs text-ink-secondary">version {data.version} · orderVersion {data.orderVersion}</p></section>
       <div className="grid min-w-0 gap-3 sm:grid-cols-2"><RelatedUser key={`buyer-${revision}`} api={api} token={token} id={order.buyerId} title="구매자" /><RelatedUser key={`seller-${revision}`} api={api} token={token} id={order.sellerId} title="판매자" /></div>
       <section className={panel}><h2 className="mb-3 font-bold">제출 증빙</h2>{data.evidence.length ? <ul className="grid gap-3">{data.evidence.map(item => <Evidence key={item.id} api={api} token={token} disputeId={id} item={item} />)}</ul> : <EmptyNote>제출된 증빙이 없습니다.</EmptyNote>}</section>

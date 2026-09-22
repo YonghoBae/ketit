@@ -10,6 +10,7 @@ import { LoadingState } from '../features/common/AsyncState'
 import Button from '../features/common/Button'
 import Modal from '../features/common/Modal'
 import SwipeActionRow from '../features/common/SwipeActionRow'
+import { chatListAt } from '../features/common/datetime'
 import type { ChatRoomItem } from '../api/chat'
 
 type RoomFilter = 'all' | 'seller' | 'buyer' | 'unread'
@@ -21,12 +22,6 @@ const roomFilters: { value: RoomFilter; label: string }[] = [
   { value: 'unread', label: '안읽음' },
 ]
 
-function relativeTime(value: string) {
-  const date = new Date(value)
-  const today = new Date()
-  if (date.toDateString() === today.toDateString()) return date.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })
-  return `${date.getMonth() + 1}월 ${date.getDate()}일`
-}
 export default function ChatListPage() {
   const { token } = useAuth()
   return <Rooms key={token} token={token} />
@@ -86,7 +81,7 @@ function Rooms({ token }: { token: string | null }) {
       const card = <Link to={`/chat/${room.roomId}`} className="grid min-h-[4.75rem] grid-cols-[2.875rem_minmax(0,1fr)_auto] items-center gap-x-3 bg-surface px-4 py-3.5 transition-colors hover:bg-soft md:px-5">
       <span className="row-span-2 self-start"><Avatar nickname={room.counterpartNickname} imageUrl={room.counterpartImageUrl} size="sm" /></span>
       <span className="flex min-w-0 items-baseline gap-1.5"><strong className="shrink-0 text-[13px] font-extrabold text-ink">{room.counterpartNickname}</strong><span className="truncate text-[13px] text-ink-secondary">· {room.performanceTitle}</span></span>
-      <span className="self-start pt-0.5 text-[11px] text-ink-secondary">{room.lastMessage ? relativeTime(room.lastMessage.createdAt) : ''}</span>
+      <span className="self-start pt-0.5 text-[11px] text-ink-secondary">{room.lastMessage ? chatListAt(room.lastMessage.createdAt) : ''}</span>
       <span className="col-start-2 mt-1 flex min-w-0 items-center gap-2"><span className="min-w-0 truncate text-xs text-ink-secondary">{room.lastMessage?.preview ?? '대화를 시작해 전달 방법을 확인하세요.'}</span></span>
       {room.unreadCount > 0 && <span aria-label={`읽지 않은 메시지 ${room.unreadCount}건`} className="col-start-3 row-start-2 mt-1 grid min-w-5 place-items-center justify-self-end rounded-pill bg-green-deep px-1.5 text-[11px] font-bold text-white">{room.unreadCount > 99 ? '99+' : room.unreadCount}</span>}
       </Link>
