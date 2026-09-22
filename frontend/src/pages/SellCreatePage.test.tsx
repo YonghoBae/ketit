@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -49,15 +49,15 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 describe('listing registration and editing', () => {
-  it('입력 후 링크 이동을 취소하면 내용을 유지하고 확인하면 이동한다', async () => {
-    const { router } = renderSell()
+  it('입력 후 시트를 닫으려 하면 한 번 더 묻고, 취소하면 내용이 남는다', async () => {
+    const { router } = renderSell('/sell', '/my/listings')
     fireEvent.change(await screen.findByLabelText('공연 검색'), { target: { value: '작성 중' } })
-    fireEvent.click(screen.getAllByRole('link', { name: '판매 관리' }).at(-1)!)
-    expect(await screen.findByRole('dialog')).toHaveTextContent('저장하지 않은 내용')
+    fireEvent.click(screen.getByRole('button', { name: '닫기' }))
+    expect(await screen.findByRole('dialog', { name: '입력 중인 내용을 삭제할까요?' })).toHaveTextContent('저장하지 않은 내용')
     fireEvent.click(screen.getByRole('button', { name: '계속 작성' }))
     expect(screen.getByLabelText('공연 검색')).toHaveValue('작성 중')
     expect(router.state.location.pathname).toBe('/sell')
-    fireEvent.click(screen.getAllByRole('link', { name: '판매 관리' }).at(-1)!)
+    fireEvent.click(screen.getByRole('button', { name: '닫기' }))
     fireEvent.click(await screen.findByRole('button', { name: '나가기' }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/my/listings'))
   })
@@ -138,22 +138,21 @@ describe('listing registration and editing', () => {
     fireEvent.click(screen.getByRole('button', { name: '변경' }))
     expect(await screen.findByLabelText('공연 검색')).toBeInTheDocument()
   })
-  it('회차는 칩으로 고르고 목록에 없을 때만 직접 입력이 열린다', async () => {
+  it('회차는 날짜·시간을 바로 고르고 칩은 빠른 선택으로만 쓴다', async () => {
     renderSell()
     fireEvent.change(await screen.findByLabelText('공연 검색'), { target: { value: '미리보기' } })
     fireEvent.click(await screen.findByRole('button', { name: /KETIT 미리보기 공연/ }))
     await screen.findByRole('radiogroup', { name: '회차' })
-    expect(screen.queryByRole('group', { name: '공연 회차 일시' })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '목록에 없어요' }))
-    expect(screen.getByRole('group', { name: '공연 회차 일시' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '취소' }))
-    expect(screen.queryByRole('group', { name: '공연 회차 일시' })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '목록에 없어요' }))
-    fireEvent.change(screen.getByLabelText('날짜'), { target: { value: '2026-09-22' } })
+    // 확인 버튼 없이 고른 즉시 반영된다 — 예전엔 확정해도 화면이 그대로여서 버튼이 죽은 것처럼 보였다
+    expect(screen.queryByRole('button', { name: '목록에 없어요' })).not.toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('날짜'), { target: { value: '2026-12-24' } })
     fireEvent.change(screen.getByLabelText('시간'), { target: { value: '19:30' } })
-    fireEvent.click(screen.getByRole('button', { name: '확인' }))
-    expect(screen.getByLabelText('날짜')).toHaveValue('2026-09-22')
-    expect(screen.getByLabelText('시간')).toHaveValue('19:30')
+    expect(screen.getByLabelText('날짜')).toHaveValue('2026-12-24')
+    // 칩을 누르면 같은 두 칸이 그 회차로 바뀐다
+    const chip = screen.getAllByRole('radio')[0]
+    fireEvent.click(chip)
+    expect(chip).toBeChecked()
+    expect(screen.getByLabelText('날짜')).not.toHaveValue('2026-12-24')
   })
 
   it('keeps partial OCR values when the seller searches for an unmatched performance', async () => {
@@ -167,9 +166,9 @@ describe('listing registration and editing', () => {
     fireEvent.change(await screen.findByLabelText('공연 검색'), { target: { value: '미리보기' } })
     fireEvent.click(await screen.findByRole('button', { name: /KETIT 미리보기 공연/ }))
     await screen.findByRole('radiogroup', { name: '회차' })
-    // 사진 회차가 목록 칩과 같으면 칩이 켜지고 자유 입력은 뜨지 않는다
+    // 사진 회차가 목록 칩과 같으면 칩이 켜지고, 같은 값이 날짜·시간 칸에도 들어 있다
     expect(screen.getByRole('radio', { name: sessionLabel(seoul(result.sessionStartsAt!)) })).toBeChecked()
-    expect(screen.queryByRole('group', { name: '공연 회차 일시' })).not.toBeInTheDocument()
+    expect(screen.getByLabelText('날짜')).toHaveValue(seoul(result.sessionStartsAt!).slice(0, 10))
     next()
     await screen.findByRole('radio', { name: /VIP/ })
     expect(screen.getByLabelText('좌석 번호 1')).toHaveValue('5')
@@ -290,11 +289,62 @@ describe('listing registration and editing', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('권한')
     expect(screen.queryByRole('button', { name: '변경 내용 저장' })).not.toBeInTheDocument()
   })
-  it('navigates to management with keyboard', async () => {
+  it('closes the sheet with the keyboard', async () => {
     const user = userEvent.setup()
-    renderSell(); await waitFor(() => expect(screen.getByLabelText('공연 검색')).toBeEnabled())
-    screen.getAllByRole('link', { name: '판매 관리' }).at(-1)!.focus()
+    const { router } = renderSell('/sell', '/my/listings')
+    await waitFor(() => expect(screen.getByLabelText('공연 검색')).toBeEnabled())
+    screen.getByRole('button', { name: '닫기' }).focus()
     await user.keyboard('{Enter}')
-    await screen.findByRole('heading', { name: '판매 관리' })
+    await waitFor(() => expect(router.state.location.pathname).toBe('/my/listings'))
   })
 })
+
+/**
+ * 판매 등록은 당근·번개장터처럼 아래에서 올라오는 시트다. 라우트는 그대로 `/sell`이라
+ * 뒤로가기·링크 공유·새로고침이 다 살아 있고, 닫기는 히스토리를 한 칸 되감는다.
+ */
+describe('판매 등록 시트', () => {
+  it('시트로 열리고 하단 탭은 뒤에 남는다', async () => {
+    renderSell()
+    const sheet = await screen.findByRole('dialog', { name: '판매 등록' }, slow)
+    expect(await within(sheet).findByLabelText('공연 검색', {}, slow)).toBeInTheDocument()
+    // 시트가 덮을 뿐이지 앱이 사라지는 게 아니다. 시트가 열린 동안 뒤쪽은 보조기술에서
+    // 감춰지므로(Radix가 aria-hidden을 건다) `hidden`으로 찾는다.
+    expect(screen.getByRole('navigation', { name: '주요 화면', hidden: true })).toBeInTheDocument()
+  })
+  it('닫기를 누르면 직전 화면으로 돌아간다', async () => {
+    const { router } = renderSell('/sell', '/my/listings')
+    await screen.findByRole('dialog', { name: '판매 등록' }, slow)
+    fireEvent.click(screen.getByRole('button', { name: '닫기' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/my/listings'))
+  })
+  it('링크로 바로 들어왔으면 닫을 때 홈으로 보낸다', async () => {
+    const { router } = renderSell()
+    await screen.findByRole('dialog', { name: '판매 등록' }, slow)
+    fireEvent.click(screen.getByRole('button', { name: '닫기' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'))
+  })
+  it('매물 수정도 같은 시트다', async () => {
+    renderSell('/sell/7101/edit', '/my/listings')
+    await screen.findByRole('dialog', { name: '매물 수정' }, slow)
+  })
+})
+
+describe('가격 입력', () => {
+  it('판매가와 시작가는 정가를 상한으로 갖는다', async () => {
+    // 정가를 화면에 적어 두고 상한은 안 걸어, 넘겨 친 뒤 `다음`에서야 막혔다.
+    renderSell()
+    await pickShow(); next()
+    await screen.findByRole('radio', { name: /VIP/ }, slow)
+    fireEvent.change(screen.getByLabelText('층'), { target: { value: '1' } })
+    fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
+    fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5' } })
+    next()
+    // VIP 정가 132,000원
+    expect(await screen.findByLabelText('판매가', {}, slow)).toHaveAttribute('max', '132000')
+    fireEvent.click(screen.getByRole('radio', { name: '자동인하' }))
+    expect(screen.getByLabelText('시작가')).toHaveAttribute('max', '132000')
+    expect(screen.getByLabelText('최저가')).toHaveAttribute('max', '132000')
+  })
+})
+

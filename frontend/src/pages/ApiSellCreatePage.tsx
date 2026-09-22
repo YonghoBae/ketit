@@ -31,9 +31,11 @@ export default function ApiSellCreatePage() {
     load().catch((cause) => { if (active) setError(cause) }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [listingId, token, retry])
-  return <div className="grid gap-5">
-    {/* 눈에 보이는 제목과 `내 매물 관리`는 BackBar가 그린다. 여기 또 두면 두 번 찍힌다. */}
-    <h1 className="sr-only">{listingId ? '매물 수정' : '판매 등록'}</h1>
+  // 시트가 화면을 전부 덮으므로 이 래퍼도 늘어나야 한다 — 안 그러면 폼의 고정 버튼바가
+  // 화면 바닥이 아니라 내용 끝에 멈춘다.
+  return <div className="flex min-w-0 flex-1 flex-col gap-5">
+    {/* 제목은 시트가 그린다(`Modal`의 `tall` → `h1`). 여기 또 두면 스크린리더가 같은 말을
+        두 번 읽고 `h2 → h1` 순서가 되어 계층이 뒤집힌다. */}
     {loading ? <LoadingState message="판매자 정보를 확인하고 있어요." /> : error ? <ErrorState error={error} action={<Button onClick={() => setRetry((value) => value + 1)}>다시 불러오기</Button>} /> : data && token &&
       <ListingEditor key={`${listingId ?? 'new'}-${retry}`} api={listingWorkspace} token={token} eligibility={data.eligibility} original={data.original}
         onReload={() => setRetry((value) => value + 1)} onSaved={() => navigate('/my/listings', { replace: true, state: { notice: listingId ? '변경 내용을 저장했습니다. 최신 매물 상태를 확인해주세요.' : '매물을 등록했습니다. 최신 매물 상태를 확인해주세요.' } })} />}

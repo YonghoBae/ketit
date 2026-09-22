@@ -11,10 +11,17 @@ import { BellIcon, MessageIcon } from './icons'
 import ScrollRestoration from './ScrollRestoration'
 import AiChatbotFab from './AiChatbotFab'
 import ErrorBoundary from '../features/common/ErrorBoundary'
+import SheetScreen from './SheetScreen'
 
 export type Chrome = {
   /** 있으면 모바일 상단이 글로벌 헤더 대신 백바가 된다. */
   backBar?: { title: string; action?: BackBarAction; back?: boolean; backTo?: string }
+  /**
+   * 화면이 아니라 아래에서 올라오는 시트로 그린다(`SheetScreen`). 제목은 `backBar.title`을
+   * 쓰지만 백바는 그리지 않는다 — 시트 자신이 제목과 닫기를 갖고 있고, 시트 뒤에는 평소의
+   * 글로벌 헤더와 하단 탭이 그대로 깔려 있어야 앱이 사라진 것처럼 보이지 않는다.
+   */
+  sheet?: boolean
   bottomNav: boolean
   /** 모바일에서 `main`이 비워둘 하단 여백 (고정 하단 요소 높이만큼). */
   padBottom: string
@@ -166,30 +173,15 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
   { path: '/my/disputes', chrome: { backBar: { title: '분쟁 심사 내역' }, bottomNav: false, padBottom: 'pb-8' } },
   {
     // 원본 sell-create (4653)
+    // 하단 탭 3번(가운데 ＋)을 누르면 보던 화면 위로 올라오는 시트다. 백바의 `판매 관리`
+    // 바로가기는 시트에 오지 않는다 — 시트 머리에 있는 것은 제목과 닫기 둘뿐이고,
+    // 닫으면 어차피 들어온 화면(대개 판매 관리)으로 돌아간다.
     path: '/sell',
-    chrome: {
-      backBar: {
-        title: '판매 등록',
-        // 하단 탭 3번(가운데)이다. 탭 루트는 목적지이지 단계가 아니라 뒤로를 두지 않는다
-        // — `/agents` `/chat` `/my`와 같다. 판매가 탭이 되기 전(S15P21B105-152)의 설정이
-        // 남아 혼자 뒤로 화살표를 달고 있었다.
-        back: false,
-        action: { text: '판매 관리', label: '판매 관리', to: '/my/listings' },
-      },
-      bottomNav: true,
-      padBottom: 'pb-24',
-    },
+    chrome: { backBar: { title: '판매 등록' }, sheet: true, bottomNav: true, padBottom: 'pb-0' },
   },
   {
     path: '/sell/:listingId/edit',
-    chrome: {
-      backBar: {
-        title: '매물 수정',
-        action: { text: '판매 관리', label: '판매 관리', to: '/my/listings' },
-      },
-      bottomNav: false,
-      padBottom: 'pb-8',
-    },
+    chrome: { backBar: { title: '매물 수정' }, sheet: true, bottomNav: true, padBottom: 'pb-0' },
   },
   { path: '/my/listings', chrome: { backBar: { title: '판매 관리' }, bottomNav: true, padBottom: 'pb-24' } },
   // `/reverse/:id`가 `/reverse/new`도 삼키므로 정적 경로가 먼저 와야 한다.
@@ -294,14 +286,23 @@ export default function AppShell() {
   const previousPath = useRef(pathname)
   // 페이지가 단계에 따라 제목을 덮어쓸 수 있다 (`useBackBarTitle`).
   const [override, setOverride] = useState<string | null>(null)
+  // 탭 제목의 대비책. 본문의 `h1`이 먼저다 — 백바는 좁아서 짧게 쓰지만 탭 제목은 길어도
+  // 되므로 페이지가 더 서술적이다(`/lastcall`의 `공연일로 찾는 임박 공연` 대 `임박 공연`).
+  // 다만 본문이 아직 문서에 없을 때가 있어 예전에는 `티켓`으로 떨어졌다 — 시트는 본문이
+  // 포털로 나가 있고, 일반 화면도 새로고침 첫 렌더에서 비어 있었다(`/my/listings` 실측).
+  // 그럴 때 크롬 표의 제목으로 받는다.
+  const screenTitle = override ?? chrome.backBar?.title ?? ''
+  const sheetTitle = chrome.sheet ? screenTitle : ''
+  const wrap = (body: React.ReactNode) =>
+    chrome.sheet ? <SheetScreen title={sheetTitle}>{body}</SheetScreen> : body
   useEffect(() => {
-    const title = document.querySelector('main h1')?.textContent ?? '티켓'
+    const title = document.querySelector('main h1')?.textContent || screenTitle || '티켓'
     document.title = `${title} · KETIT`
     if (previousPath.current !== pathname) {
       document.getElementById('main-content')?.focus({ preventScroll: true })
       previousPath.current = pathname
     }
-  }, [pathname])
+  }, [pathname, screenTitle])
 
   return (
     // 세로 flex로 두고 main을 늘린다. 이게 없으면 내용이 짧은 화면에서 푸터가 본문 바로
@@ -310,7 +311,7 @@ export default function AppShell() {
       <ScrollRestoration />
       <a href="#main-content" className="fixed left-4 top-4 z-50 -translate-y-24 rounded-md bg-ink px-4 py-3 text-white focus:translate-y-0" onClick={() => document.getElementById('main-content')?.focus()}>본문으로 이동</a>
       <DesktopHeader />
-      {chrome.backBar ? (
+      {chrome.backBar && !chrome.sheet ? (
         <BackBar
           title={override ?? chrome.backBar.title}
           action={chrome.backBar.action}
@@ -321,18 +322,23 @@ export default function AppShell() {
       ) : (
         <MobileHeader />
       )}
-      <main
-        id="main-content"
-        tabIndex={-1}
-        className={`mx-auto w-full flex-1 ${width} mb-[env(safe-area-inset-bottom)] px-4 pt-4 md:mb-0 md:px-6 md:pb-12 ${chrome.backBar ? 'md:pt-5' : 'md:pt-8'} ${chrome.padBottom}`}
-      >
-        <BackBarTitleContext.Provider value={setOverride}>
-          {/* 화면 하나가 터져도 헤더·탭바는 살려 둔다. 그래야 다른 메뉴로 빠져나갈 수 있다. */}
-          <ErrorBoundary resetKey={pathname}>
-            <Outlet />
-          </ErrorBoundary>
-        </BackBarTitleContext.Provider>
-      </main>
+      {/* 시트 안에서는 바깥 여백을 시트가 준다(`Modal`의 `tall`). 여기서 또 주면 두 겹이 된다. */}
+      {wrap(
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className={chrome.sheet
+            ? 'flex w-full min-w-0 flex-1 flex-col'
+            : `mx-auto w-full flex-1 ${width} mb-[env(safe-area-inset-bottom)] px-4 pt-4 md:mb-0 md:px-6 md:pb-12 ${chrome.backBar ? 'md:pt-5' : 'md:pt-8'} ${chrome.padBottom}`}
+        >
+          <BackBarTitleContext.Provider value={setOverride}>
+            {/* 화면 하나가 터져도 헤더·탭바는 살려 둔다. 그래야 다른 메뉴로 빠져나갈 수 있다. */}
+            <ErrorBoundary resetKey={pathname}>
+              <Outlet />
+            </ErrorBoundary>
+          </BackBarTitleContext.Provider>
+        </main>,
+      )}
       {/* 푸터는 데스크톱 전용이다. 모바일에서는 세 링크(검색·채팅·알림)가 헤더와 하단 탭에
           이미 있어 중복이고, 원본 시안에도 푸터가 없다(2026-09-19 결정).
           바깥 div의 여백은 남긴다 — 하단 고정 탭이 마지막 콘텐츠를 덮지 않게 하는 자리다. */}

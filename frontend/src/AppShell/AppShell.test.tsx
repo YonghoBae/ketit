@@ -138,7 +138,6 @@ describe('2차 이관 라우트', () => {
     renderAt(path)
     if (path === '/chat') await screen.findByRole('link', { name: /티켓요정/ })
     if (path === '/chat/thread-1') await screen.findByRole('alert')
-    if (path === '/sell') await screen.findByLabelText('공연 검색')
     if (path === '/my/reviews') await screen.findByText('아직 받은 리뷰가 없습니다.')
     if (path === '/my') await screen.findByText('제이엠')
     if (path === '/my/profile') await screen.findByLabelText('닉네임')
@@ -147,15 +146,14 @@ describe('2차 이관 라우트', () => {
   })
 
   // 원본 각 화면의 `.backbar` / `.header` / `class="nav"` 유무 그대로.
-  // 예외는 `/sell`이다 — 원본에서는 뒤로가 있었지만 하단 탭 3번이 된 뒤로는
-  // 다른 탭 루트(`/chat` `/my`)와 같이 뒤로를 두지 않는다(S15P21B105-152).
+  // `/sell`은 이 표에 없다 — 백바가 있는 화면이 아니라 시트이고, 제목·닫기는 시트가
+  // 그린다. 계약은 `SellCreatePage.test.tsx`의 `판매 등록 시트`가 지킨다.
   it.each([
     ['/chat', false, true],
     ['/my', false, true],
     ['/my/wishlist', true, true],
     ['/chat/thread-1', true, false],
     ['/checkout/jekyll', true, false],
-    ['/sell', false, true],
     ['/reverse/new', true, false],
     ['/agents/agent-1/match', true, false],
     ['/my/support', true, false],
@@ -163,7 +161,6 @@ describe('2차 이관 라우트', () => {
     renderAt(path)
     if (path === '/chat') await screen.findByRole('link', { name: /티켓요정/ })
     if (path === '/chat/thread-1') await screen.findByRole('alert')
-    if (path === '/sell') await screen.findByLabelText('공연 검색')
     if (path === '/my/reviews') await screen.findByText('아직 받은 리뷰가 없습니다.')
     if (path === '/my') await screen.findByText('제이엠')
     if (path === '/my/profile') await screen.findByLabelText('닉네임')
@@ -173,10 +170,8 @@ describe('2차 이관 라우트', () => {
     expect(!!screen.queryByRole('navigation', { name: '주요 화면' })).toBe(nav)
   })
 
-  it('carries the original right-hand actions', async () => {
-    renderAt('/sell')
-    await screen.findByLabelText('공연 검색')
-    expect(screen.getAllByRole('link', { name: '판매 관리' })[0]).toHaveAttribute('href', '/my/listings')
+  it('carries the original right-hand actions', () => {
+    // `/sell`은 시트라 이 자리가 없다 — 머리에 있는 것은 제목과 닫기뿐이다.
     renderAt('/my/listings')
     expect(screen.getAllByRole('link', { name: '판매 등록' })[0]).toHaveAttribute('href', '/sell')
   })
@@ -266,9 +261,11 @@ describe('route chrome', () => {
 
 describe('bottom nav active tab', () => {
   function expectActiveTab(label: string) {
-    const nav = screen.getByRole('navigation', { name: '주요 화면' })
+    // 시트가 열린 화면(`/sell`)에서는 뒤쪽 전체에 `aria-hidden`이 붙는다. 탭이 사라진 것이
+    // 아니라 보조기술에서만 감춰진 것이므로 `hidden`으로 찾는다.
+    const nav = screen.getByRole('navigation', { name: '주요 화면', hidden: true })
     const active = within(nav)
-      .getAllByRole('link')
+      .getAllByRole('link', { hidden: true })
       .filter((el) => el.getAttribute('aria-current') === 'page')
     expect(active).toHaveLength(1)
     expect(active[0]).toHaveAccessibleName(label)

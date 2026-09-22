@@ -43,13 +43,14 @@ export default function SellPrerequisites({
   ]
   const remaining = requirements.filter((item) => !item.done).length
 
-  // 세로 가운데 정렬. 헤더와 하단 탭을 뺀 높이를 채워 내용을 화면 중앙에 둔다 — 위로 쏠려 있으면
-  // 아래 여백이 "잘린 폼"처럼 읽힌다. dvh라 모바일 주소창이 접혀도 어긋나지 않는다.
+  // 세로 가운데 정렬. `flex-1`로 시트 본문이 주는 높이를 그대로 채운다 — 예전엔 화면 높이에서
+  // 헤더·하단 탭을 뺀 `100dvh-16rem`이었는데, 판매 등록이 시트가 되면서 그 크롬이 시트 안에
+  // 없어져 빼는 값이 틀렸다. 부모가 높이를 알고 있으니 직접 계산하지 않는다.
   return (
     <section
       role="alert"
       aria-label="판매 준비"
-      className="grid min-h-[calc(100dvh-16rem)] content-center justify-items-center gap-10 py-6 text-center md:min-h-[26rem] md:gap-8 md:py-10"
+      className="grid flex-1 content-center justify-items-center gap-10 py-6 text-center md:gap-8 md:py-10"
     >
       <div className="grid gap-2">
         <h2 className="text-xl font-extrabold text-ink">
