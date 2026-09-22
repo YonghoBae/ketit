@@ -132,7 +132,7 @@ describe('2차 이관 라우트', () => {
     ['/my/listings', '판매 관리'],
     ['/my/payments', '등록 카드'],
     ['/my/notifications', '알림 설정'],
-    ['/my/support', '고객센터 & 1:1 문의'],
+    ['/my/support', '고객센터'],
     ['/my/disputes', '분쟁 심사 내역'],
   ])('renders %s with heading %s', async (path, heading) => {
     renderAt(path)
