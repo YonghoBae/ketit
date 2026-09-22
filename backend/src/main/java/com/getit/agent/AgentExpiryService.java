@@ -48,7 +48,9 @@ public class AgentExpiryService {
                 agent.getUserId(), "AUTO_PURCHASE_EXPIRED", agentId,
                 "자동구매가 만료되었습니다",
                 "설정한 시간 안에 조건에 맞는 매물을 찾지 못했습니다. 같은 조건으로 다시 등록할 수 있습니다.",
-                "/reverse/" + agentId));
+                // 만료된 에이전트는 지난 자동구매 탭에 있다. 기본 경로로 보내면 진행 중 탭이
+                // 열려 알림이 가리키는 항목이 화면에 없다.
+                "/my/purchases?tab=agents&sub=ended"));
         return true;
     }
 }

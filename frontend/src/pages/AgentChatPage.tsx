@@ -17,7 +17,7 @@ import { cardClass } from '../features/my/ui'
  * 원본 agent-chat (4280) · agent-chat-new (4308). 대화로 자동구매 조건을 만든다.
  *
  * `/agents/:agentId/chat`은 이미 정리된 조건의 대화 기록이라 원본대로 조건 확인
- * 화면(`/agents/new`)으로 넘긴다. `/agents/new/chat`은 여기서 조건 요약을 확정해
+ * 화면(`/agents`)으로 넘긴다. `/agents/new/chat`은 여기서 조건 요약을 확정해
  * `addAgent`를 부른다 — 폼 프리필은 `AgentForm`을 고쳐야 하는데 그 파일은 이 웨이브
  * 소유가 아니고, 요약 확정 쪽이 검증 메시지도 그대로 재사용할 수 있다.
  */
@@ -133,7 +133,7 @@ export default function AgentChatPage() {
           </dl>
           <p className="text-xs text-ink-secondary">
             대화에서 정하지 않은 회차·좌석·신뢰점수는 기본값으로 등록돼요. 세부 조건은{' '}
-            <Link to="/agents/new" className="font-bold text-brand-green underline">
+            <Link to="/agents" className="font-bold text-brand-green underline">
               조건 직접 입력
             </Link>
             에서 정할 수 있어요.
@@ -159,7 +159,7 @@ export default function AgentChatPage() {
       >
         {agentId && (
           <Link
-            to="/agents/new"
+            to="/agents"
             className="flex min-h-[50px] items-center justify-center rounded-md bg-ink text-sm font-extrabold text-surface"
           >
             {agentChatIntro.confirmLabel}

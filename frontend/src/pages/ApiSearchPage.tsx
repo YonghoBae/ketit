@@ -165,7 +165,7 @@ export default function ApiSearchPage() {
           <strong className="text-sm font-bold text-ink">{searchCopy.emptyTitle}</strong>
           <p className="mt-1 text-xs leading-relaxed text-ink">{searchCopy.emptyBody}</p>
         </div>
-        <Link to="/agents/new" className="flex min-h-12 items-center justify-center rounded-md bg-ink text-sm font-bold text-surface transition-opacity hover:opacity-90">
+        <Link to="/agents" className="flex min-h-12 items-center justify-center rounded-md bg-ink text-sm font-bold text-surface transition-opacity hover:opacity-90">
           {searchCopy.emptyCta}
         </Link>
       </section>}

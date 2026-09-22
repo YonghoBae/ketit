@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { tradeApi } from '../api/commerce'
 import ApiAgentCreatePage from './ApiAgentCreatePage'
 import ApiAgentListPage from './ApiAgentListPage'
 
@@ -9,7 +10,19 @@ const performance = { id: 101, title: '뮤지컬 데스노트', genre: '뮤지�
 const method = { id: 7, issuerCode: '41', cardType: '신용', maskedNumber: '100576******8098', alias: '신한 자동결제', status: 'ACTIVE', version: 0, revocation: 'NONE' }
 const agent = { id: 4821, performanceId: 101, sessionId: null, maxUnitPrice: 120000, quantity: 2, paymentMethodId: 7, expiresAt: '2026-09-03T15:00:00+09:00', status: 'ACTIVE', version: 0, seatType: 'RESERVED', seatGrades: [], floors: [], maxFrontNumber: null, adjacentOnly: true, deliveryMethods: [], minSellerReviewScore: null, createdAt: '2026-09-03T10:00:00+09:00', orderId: null, payment: null }
 
-afterEach(() => vi.unstubAllGlobals())
+/** 공연은 이제 select가 아니라 검색으로 고른다. 목록을 미리 받아 두지 않는다. */
+async function pickPerformance(user: ReturnType<typeof userEvent.setup>, title = '뮤지컬 데스노트') {
+  await user.type(await screen.findByLabelText('공연 검색'), title)
+  await user.click(await screen.findByRole('button', { name: new RegExp(title) }))
+}
+
+/** 자동결제 카드는 이제 select가 아니라 OptionPicker(바텀시트)로 고른다. */
+async function pickCard(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole('button', { name: /^자동결제 카드/ }))
+  await user.click(await screen.findByRole('button', { name: /신한 자동결제/ }))
+}
+
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 describe('ApiAgentCreatePage', () => {
   it('공연과 활성 카드를 선택해 멱등키가 포함된 자동구매를 등록한다', async () => {
@@ -24,8 +37,8 @@ describe('ApiAgentCreatePage', () => {
     const user = userEvent.setup()
     render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
 
-    await user.selectOptions(await screen.findByLabelText('공연'), '101')
-    await user.selectOptions(screen.getByLabelText('자동결제 카드'), '7')
+    await pickPerformance(user)
+    await pickCard(user)
     await user.type(screen.getByLabelText('장당 최대가격'), '120000')
     await user.clear(screen.getByLabelText('매수')); await user.type(screen.getByLabelText('매수'), '2')
     await user.click(screen.getByRole('button', { name: '자동구매 등록하기' }))
@@ -34,6 +47,90 @@ describe('ApiAgentCreatePage', () => {
     const request = requests.find(({ url, init }) => url.endsWith('/api/automatic-purchases') && init?.method === 'POST')!
     expect(new Headers(request.init?.headers).get('Idempotency-Key')).toBeTruthy()
     expect(JSON.parse(String(request.init?.body))).toMatchObject({ performanceId: 101, paymentMethodId: 7, maxUnitPrice: 120000, quantity: 2 })
+  })
+
+  // 예전에는 목록 100건을 미리 받아 select에 넣었다. 개발서버 공연이 2,724건이라
+  // 101번째부터는 고를 방법이 아예 없었다(실측 2026-09-22).
+  it('목록 앞쪽에 없는 공연도 검색해서 고른다', async () => {
+    const far = { ...performance, id: 2700, title: '인사이드 미', venueName: 'JTN 아트홀' }
+    const requests: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input); requests.push(url)
+      if (url.includes('/api/performances?')) {
+        // 검색어가 실려야만 그 공연이 돌아온다. 전체 목록에는 없는 공연이다.
+        const items = url.includes(encodeURIComponent('인사이드')) ? [far] : []
+        return new Response(JSON.stringify({ items, nextCursor: null, hasNext: false }))
+      }
+      if (url.endsWith('/api/payment-methods')) return new Response(JSON.stringify({ items: [method], nextCursor: null, hasNext: false }))
+      if (url.endsWith('/api/automatic-purchases')) return new Response(JSON.stringify({ ...agent, performanceId: 2700 }), { status: 201 })
+      return new Response(null, { status: 404 })
+    }))
+    const user = userEvent.setup()
+    render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
+
+    // 화면을 열자마자 공연을 통째로 받아 오지 않는다.
+    await screen.findByLabelText('공연 검색')
+    expect(requests.some((url) => url.includes('/api/performances?'))).toBe(false)
+
+    await pickPerformance(user, '인사이드 미')
+    await pickCard(user)
+    await user.type(screen.getByLabelText('장당 최대가격'), '5000')
+    await user.click(screen.getByRole('button', { name: '자동구매 등록하기' }))
+
+    await waitFor(() => expect(requests.some((url) => url.endsWith('/api/automatic-purchases'))).toBe(true))
+  })
+
+  // ShowCard는 button이라 select의 required를 대신할 수 없다. 공연을 고르지 않고
+  // 제출하면 Number('')가 performanceId: 0을 실어 서버 왕복 422가 됐었다 — 화면에서 막는다.
+  it('공연을 고르지 않으면 제출을 막고 안내한다', async () => {
+    const requests: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input); requests.push(url)
+      if (url.endsWith('/api/payment-methods')) return new Response(JSON.stringify({ items: [method], nextCursor: null, hasNext: false }))
+      if (url.endsWith('/api/automatic-purchases')) return new Response(JSON.stringify(agent), { status: 201 })
+      return new Response(null, { status: 404 })
+    }))
+    const user = userEvent.setup()
+    render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
+
+    await pickCard(user)
+    await user.type(screen.getByLabelText('장당 최대가격'), '120000')
+    await user.click(screen.getByRole('button', { name: '자동구매 등록하기' }))
+
+    expect(await screen.findByText('구매할 공연을 선택해주세요.')).toBeInTheDocument()
+    expect(requests.some((url) => url.endsWith('/api/automatic-purchases'))).toBe(false)
+  })
+
+  it('검색 결과가 없으면 그렇게 말한다', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/api/performances?')) return new Response(JSON.stringify({ items: [], nextCursor: null, hasNext: false }))
+      if (url.endsWith('/api/payment-methods')) return new Response(JSON.stringify({ items: [method], nextCursor: null, hasNext: false }))
+      return new Response(null, { status: 404 })
+    }))
+    const user = userEvent.setup()
+    render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
+
+    await user.type(await screen.findByLabelText('공연 검색'), '없는공연')
+    expect(await screen.findByText(/검색 결과가 없어요/)).toBeInTheDocument()
+  })
+
+  it('OS 기본 드롭다운과 달력을 쓰지 않는다', async () => {
+    vi.spyOn(tradeApi, 'paymentMethods').mockResolvedValue({ items: [method], nextCursor: null, hasNext: false } as never)
+    const { container } = render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
+    await screen.findByLabelText('공연 검색')
+    expect(container.querySelector('select')).toBeNull()
+    expect(container.querySelector('input[type="datetime-local"]')).toBeNull()
+  })
+
+  it('기다릴 시간을 고르면 그 선택이 화면에 남는다', async () => {
+    vi.spyOn(tradeApi, 'paymentMethods').mockResolvedValue({ items: [method], nextCursor: null, hasNext: false } as never)
+    const user = userEvent.setup()
+    render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
+    await screen.findByLabelText('공연 검색')
+    await user.click(screen.getByRole('radio', { name: '3시간' }))
+    expect(screen.getByRole('radio', { name: '3시간' })).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByRole('radio', { name: '1시간' })).toHaveAttribute('aria-checked', 'false')
   })
 })
 
@@ -66,14 +163,14 @@ describe('ApiAgentListPage', () => {
     // 화면이 version 0을 들고 있는 동안 서버 쪽이 3으로 올라간다.
     await screen.findByRole('heading', { name: '뮤지컬 데스노트' })
     serverVersion = 3
-    await user.click(await screen.findByRole('button', { name: '1시간 연장' }))
+    await user.click(await screen.findByRole('button', { name: '뮤지컬 데스노트 1시간 연장' }))
 
     // 409를 사용자에게 보여 주되, 목록은 새로 받아 둬야 한다.
     await screen.findByRole('alert')
     await waitFor(() => expect(patched).toHaveLength(1))
 
     // 같은 버튼을 다시 누르면 낡은 version이 아니라 방금 받아 온 version이 나가야 한다.
-    await user.click(screen.getByRole('button', { name: '1시간 연장' }))
+    await user.click(screen.getByRole('button', { name: '뮤지컬 데스노트 1시간 연장' }))
     await waitFor(() => expect(patched).toHaveLength(2))
     expect(patched[1]).toBe(3)
     expect(patched[1]).not.toBe(patched[0])
@@ -93,18 +190,13 @@ describe('ApiAgentListPage', () => {
     const user = userEvent.setup()
     render(<MemoryRouter><ApiAgentListPage /></MemoryRouter>)
 
-    const heading = await screen.findByRole('heading', { name: '뮤지컬 데스노트' })
-    const swipeButton = screen.getByRole('button', { name: '뮤지컬 데스노트 자동구매 취소' })
-    expect(swipeButton).toHaveAttribute('aria-expanded', 'false')
-    const swipeSurface = heading.closest('article')!.parentElement!
-    fireEvent.touchStart(swipeSurface, { touches: [{ clientX: 240, clientY: 120 }] })
-    fireEvent.touchEnd(swipeSurface, { changedTouches: [{ clientX: 150, clientY: 124 }] })
-    expect(swipeButton).toHaveAttribute('aria-expanded', 'true')
-    await user.click(swipeButton)
+    await screen.findByRole('heading', { name: '뮤지컬 데스노트' })
+    // 취소는 카드 버튼 → 확인 모달을 거친다(스와이프는 이제 없다).
+    await user.click(screen.getByRole('button', { name: '뮤지컬 데스노트 자동구매 취소' }))
+    await user.click(await screen.findByRole('button', { name: '취소할게요' }))
     await waitFor(() => expect(requests.some(({ url, init }) => url.includes('/api/automatic-purchases/4821?version=0') && init?.method === 'DELETE')).toBe(true))
     expect(await screen.findByText('자동구매를 취소했습니다.')).toBeInTheDocument()
-    expect(screen.getByText(/원하는 공연과 가격 조건으로 자동구매를 시작해보세요/)).toBeInTheDocument()
-    expect(screen.queryByText(/멈추려면 취소하고/)).not.toBeInTheDocument()
+    expect(screen.getByText('지금 기다리는 자동구매가 없어요.')).toBeInTheDocument()
   })
 })
 
@@ -128,8 +220,8 @@ describe('결과를 모르는 재시도가 자동구매를 두 건 만들지 않
   }
 
   async function fillAndSubmit(user: ReturnType<typeof userEvent.setup>) {
-    await user.selectOptions(await screen.findByLabelText('공연'), '101')
-    await user.selectOptions(screen.getByLabelText('자동결제 카드'), '7')
+    await pickPerformance(user)
+    await pickCard(user)
     await user.type(screen.getByLabelText('장당 최대가격'), '120000')
     await user.clear(screen.getByLabelText('매수')); await user.type(screen.getByLabelText('매수'), '2')
     await user.click(screen.getByRole('button', { name: '자동구매 등록하기' }))
@@ -154,6 +246,29 @@ describe('결과를 모르는 재시도가 자동구매를 두 건 만들지 않
     const [first, second] = postKeys(requests)
     expect(first).toBeTruthy()
     expect(second).toBe(first)
+  })
+
+  // 만료 기준 시각을 제출 때마다 다시 읽으면 분이 넘어가는 순간 본문이 달라지고, 달라진
+  // 지문이 새 멱등키를 뽑는다 — 첫 POST가 서버엔 닿았다면 자동구매가 두 건 생긴다.
+  it('재시도가 분 경계를 넘어도 같은 멱등키와 같은 만료 시각을 보낸다', async () => {
+    const requests = mockCreate(() => new Response(JSON.stringify({ code: 'INTERNAL_ERROR', message: 'nope' }), { status: 500 }))
+    const user = userEvent.setup()
+    render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
+    await fillAndSubmit(user)
+    await waitFor(() => expect(postKeys(requests)).toHaveLength(1))
+
+    const realNow = Date.now.bind(Date)
+    vi.spyOn(Date, 'now').mockImplementation(() => realNow() + 90_000)
+    await user.click(screen.getByRole('button', { name: '자동구매 등록하기' }))
+    await waitFor(() => expect(postKeys(requests)).toHaveLength(2))
+
+    const [first, second] = postKeys(requests)
+    expect(first).toBeTruthy()
+    expect(second).toBe(first)
+    const expiries = requests
+      .filter(({ url, init }) => url.endsWith('/api/automatic-purchases') && init?.method === 'POST')
+      .map(({ init }) => JSON.parse(String(init?.body)).expiresAt)
+    expect(expiries[1]).toBe(expiries[0])
   })
 
   it('조건을 바꿔 다시 등록하면 새 멱등키를 쓴다', async () => {

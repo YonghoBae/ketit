@@ -171,7 +171,8 @@ public class PaymentFinalizer {
                 payment.getBuyerId(), "AUTO_PURCHASE_PAYMENT_FAILED", payment.getAgentId(),
                 "자동구매 결제가 실패했습니다",
                 "결제가 승인되지 않아 자동구매가 종료되었습니다. 같은 조건으로 다시 등록할 수 있습니다.",
-                agentPath(payment.getAgentId()));
+                // 위에서 이미 에이전트를 PAYMENT_FAILED로 종결했다 — 지난 자동구매 탭이다.
+                agentPath(payment.getAgentId(), true));
         return payment.getListingId();
     }
 
@@ -265,7 +266,8 @@ public class PaymentFinalizer {
                 payment.getBuyerId(), "AUTO_PURCHASE_REVIEW_REQUIRED", payment.getAgentId(),
                 "결제 결과를 확인하고 있습니다",
                 "결제 결과 확인이 끝나는 대로 안내해 드리겠습니다.",
-                agentPath(payment.getAgentId()));
+                // 에이전트를 종결하지 않는다 — 아직 진행 중 탭에 있다.
+                agentPath(payment.getAgentId(), false));
     }
 
     /**
@@ -311,11 +313,18 @@ public class PaymentFinalizer {
     }
 
     /**
-     * 자동구매 상세 화면 경로. <b>수동구매 결제는 에이전트가 없어 {@code null}이다</b> —
+     * 자동구매 화면 경로. <b>수동구매 결제는 에이전트가 없어 {@code null}이다</b> —
      * 그때는 SMS에 링크를 넣지 않는다({@code AP-NOTIFY-001}).
+     *
+     * <p>목록 화면은 진행 중·지난 자동구매 두 탭으로 갈린다. {@code /reverse/{id}}는 목업
+     * 빌드에만 있는 라우트라 배포본에서 404가 났다(실측 2026-09-22) — 상세 화면은 없고
+     * 목록이 유일한 착지점이다({@code frontend/src/App.tsx}).
+     *
+     * @param ended 이 알림 시점에 에이전트가 이미 종결됐으면 {@code true}(지난 자동구매 탭).
+     *              아직 진행 중이면 {@code false} — 기본 경로가 진행 중 탭을 연다
      */
-    private static String agentPath(Long agentId) {
-        return agentId == null ? null : "/reverse/" + agentId;
+    private static String agentPath(Long agentId, boolean ended) {
+        return agentId == null ? null : ended ? "/my/purchases?tab=agents&sub=ended" : "/my/purchases?tab=agents";
     }
 
 }

@@ -943,6 +943,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
   "items": [
     {
       "id": 4821,
+      "sourceAgentId": null,
       "status": "ACTIVE",
       "version": 0,
       "performanceId": 101,
@@ -964,6 +965,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
     },
     {
       "id": 4790,
+      "sourceAgentId": null,
       "status": "PAYMENT_FAILED",
       "version": 1,
       "performanceId": 101,
@@ -1005,6 +1007,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 ```json
 {
   "id": 4835,
+  "sourceAgentId": 4790,
   "status": "PAYMENT_PENDING",
   "version": 1,
   "performanceId": 101,
@@ -1230,13 +1233,14 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 }
 ```
 
-새 `id`, `version = 0`, 현재 시각의 새 `createdAt`으로 생성한다. **원본은 종결 상태와 `version`을 그대로 유지한다.**
+새 `id`, `version = 0`, 현재 시각의 새 `createdAt`으로 생성한다. **원본은 종결 상태와 `version`을 그대로 유지한다.** `sourceAgentId`는 이번 재생성의 원본 `agentId`이며 `agent.source_agent_id`에 저장되는 값이다 — 재생성 응답에서만 채워지는 휘발성 필드가 아니다.
 
 상태 선행조건
 
 - 원본 상태가 `PAYMENT_FAILED`, `PAYMENT_METHOD_INVALID`, `CANCELLED`, `EXPIRED` 중 하나여야 한다.
 - 그 외 상태(`ACTIVE`, `PAYMENT_PENDING`, `DONE`)는 `409 AGENT_NOT_RECREATABLE`이며 아무것도 생성하지 않는다.
 - 결제수단이 `REVOKED`·식별자 미확정·해지 지연 중이면 `409 PAYMENT_METHOD_INVALID`이며 생성하지 않는다.
+- 원본이 이미 재생성된 적이 있으면 `409 AGENT_ALREADY_RECREATED`이며 아무것도 생성하지 않는다.
 
 부수 효과: 새 `agent` 행 커밋, 커밋 이후 에이전트 활성화 트리거로 매칭 실행. 외부 호출 0회. **자동 재생성은 존재하지 않으며 재생성은 언제나 사용자 호출이다**(AP-REG-006).
 
@@ -1249,6 +1253,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | 404 | `AGENT_NOT_FOUND` | 어느 사용자에게도 없는 원본 에이전트 |
 | 404 | `PAYMENT_METHOD_NOT_FOUND` | 어느 사용자에게도 없는 결제수단 |
 | 409 | `AGENT_NOT_RECREATABLE` | 원본 상태가 재생성 허용 목록에 없음 |
+| 409 | `AGENT_ALREADY_RECREATED` | 원본이 이미 재생성됨 |
 | 409 | `PAYMENT_METHOD_INVALID` | 결제수단 상태 불가 |
 | 409 | `IDEMPOTENCY_KEY_REUSED` | 같은 키·다른 지문 |
 | 422 | `VALIDATION_FAILED` | `expiresAt` 등 §3.2 검증 실패 |

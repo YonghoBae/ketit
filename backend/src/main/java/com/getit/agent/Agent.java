@@ -48,6 +48,16 @@ public class Agent {
     @Column(name = "payment_method_id", nullable = false)
     private Long paymentMethodId;
 
+    /**
+     * 재생성의 원본. 직접 등록한 에이전트는 {@code null}이다.
+     *
+     * <p>{@code ux_agent_source} 유니크 인덱스가 원본 하나당 재생성 한 번을 강제한다
+     * ({@code AP-REG-007}). NULL은 유니크 인덱스에서 서로 충돌하지 않으므로 직접 등록한
+     * 에이전트끼리는 제한받지 않는다.
+     */
+    @Column(name = "source_agent_id")
+    private Long sourceAgentId;
+
     @Column(name = "performance_id", nullable = false)
     private Long performanceId;
 
@@ -148,10 +158,12 @@ public class Agent {
 
     /** 종결된 에이전트의 조건을 복사한다. 만료시각과 결제수단만 새로 받는다(§3 recreate). */
     public Agent copyForRecreate(Long newPaymentMethodId, Instant newExpiresAt) {
-        return register(
+        Agent copy = register(
                 userId, newPaymentMethodId, performanceId, sessionId, maxUnitPrice, quantity,
                 seatType, seatGrades, floors, maxFrontNumber, adjacentOnly, deliveryMethods,
                 minSellerReviewScore, newExpiresAt);
+        copy.sourceAgentId = this.id;
+        return copy;
     }
 
     /**
@@ -218,6 +230,10 @@ public class Agent {
 
     public Long getPaymentMethodId() {
         return paymentMethodId;
+    }
+
+    public Long getSourceAgentId() {
+        return sourceAgentId;
     }
 
     public Long getPerformanceId() {

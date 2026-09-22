@@ -39,12 +39,12 @@ public class AgentRegistrationService {
     public AgentResponse register(CreateAgentRequest request) {
         Long agentId = agentService.register(request);
         activationTrigger.activate(agentId);
-        return agentService.createdResponse(agentId, null);
+        return agentService.createdResponse(agentId);
     }
 
     public AgentResponse recreate(Long sourceAgentId, RecreateAgentRequest request) {
         Long agentId = agentService.recreate(sourceAgentId, request);
         activationTrigger.activate(agentId);
-        return agentService.createdResponse(agentId, sourceAgentId);
+        return agentService.createdResponse(agentId);
     }
 }

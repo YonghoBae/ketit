@@ -246,7 +246,7 @@ export default function SearchPage() {
           <p className="mt-1 text-xs leading-relaxed text-ink">{searchCopy.emptyBody}</p>
         </div>
         <Link
-          to="/agents/new"
+          to="/agents"
           className="flex min-h-[48px] items-center justify-center rounded-md bg-ink text-sm font-bold text-surface transition-opacity hover:opacity-90"
         >
           {searchCopy.emptyCta}

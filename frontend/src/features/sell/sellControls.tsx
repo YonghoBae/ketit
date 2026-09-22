@@ -4,7 +4,8 @@ import type { ReactNode } from 'react'
 import type { PerformanceSummary } from '../../api'
 import { won } from '../../data/mockData'
 import Button from '../common/Button'
-import Modal from '../common/Modal'
+import PickerField from '../common/PickerField'
+import { chipClass } from '../common/ChoiceChips'
 import { CheckIcon, ChevronLeftIcon } from '../../AppShell/icons'
 
 /**
@@ -13,8 +14,6 @@ import { CheckIcon, ChevronLeftIcon } from '../../AppShell/icons'
  * 브라우저 기본 컨트롤과 "쉼표로 구분" 안내로 채워져 판매자가 화면을 읽어야 했다.
  */
 
-export const chipClass = (on: boolean) =>
-  `inline-flex min-h-11 items-center gap-1 rounded-pill border px-4 text-sm font-bold transition-colors disabled:opacity-50 ${on ? 'border-ink bg-ink text-white' : 'border-line bg-surface text-ink active:bg-soft'}`
 export const tileClass = (on: boolean) =>
   `grid content-start gap-1 rounded-md border p-4 text-left disabled:opacity-50 ${on ? 'border-ink bg-ink text-white' : 'border-line bg-surface text-ink active:bg-soft'}`
 export const fieldClass = 'min-h-12 w-full min-w-0 rounded-md border border-line bg-surface px-3 text-base text-ink tabular-nums disabled:bg-soft'
@@ -37,36 +36,6 @@ export function dateLabel(value: string): string {
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토']
 const isoDate = (year: number, month: number, day: number) => `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
-
-/**
- * 시트로 고르는 칸. 트리거는 앱이 그린 버튼이고 고르는 화면은 바텀시트다.
- *
- * 네이티브 `date`·`time`·`select`은 iOS에서 휠, 안드로이드에서 다이얼로그, 데스크톱에서
- * 로케일에 따라 `mm/dd/yyyy`와 AM/PM으로 뜬다. Firefox는 날짜 피커가 아예 없다. 같은 앱이
- * 기기마다 다른 앱처럼 보였다. 시트는 어디서나 같은 화면이고, 항목 개수와 이름 길이도
- * 시트가 스크롤로 흡수한다 — 셀렉트에 맡겼던 이유(등급 개수를 앱이 모른다)를 그대로 가져간다.
- */
-export function PickerField({ label, text, placeholder, title, invalid, disabled, children }: {
-  label: string
-  text: string
-  placeholder: string
-  title?: string
-  invalid?: boolean
-  disabled?: boolean
-  children: (close: () => void) => ReactNode
-}) {
-  const [open, setOpen] = useState(false)
-  return (
-    <>
-      <button type="button" aria-label={label} aria-invalid={invalid ? true : undefined} aria-haspopup="dialog" disabled={disabled}
-        className={`${fieldClass} flex items-center justify-between gap-2 text-left`} onClick={() => setOpen(true)}>
-        <span className={`truncate ${text ? 'text-ink' : 'text-ink-secondary'}`}>{text || placeholder}</span>
-        <ChevronLeftIcon className="size-4 shrink-0 -rotate-90 text-ink-secondary" aria-hidden="true" />
-      </button>
-      <Modal open={open} onClose={() => setOpen(false)} title={title ?? label} placement="bottom">{children(() => setOpen(false))}</Modal>
-    </>
-  )
-}
 
 /** 공연 기간 밖은 아예 누를 수 없는 달력. 기간 밖 회차는 어차피 검증이 막는데, 막고 나서 알려주는 것보다 못 고르게 하는 쪽이 짧다. */
 export function DatePicker({ value, min, max, onPick }: { value: string; min?: string; max?: string; onPick: (date: string) => void }) {
@@ -210,19 +179,6 @@ export function NumberCells({ label, value, count, onChange }: { label: string; 
     <div className="grid grid-cols-[repeat(auto-fill,minmax(64px,1fr))] gap-2">
       {shown.map((cell, index) => (
         <input key={index} aria-label={`${label} ${index + 1}`} inputMode="numeric" maxLength={6} value={cell} onChange={(event) => update(index, event.target.value)} className={`${fieldClass} text-center`} />
-      ))}
-    </div>
-  )
-}
-
-export function ChoiceChips<T extends string>({ options, value, onToggle, label, multiple = false }: { options: ReadonlyArray<readonly [T, string]>; value: T | T[]; onToggle: (next: T) => void; label?: string; multiple?: boolean }) {
-  const on = (option: T) => (Array.isArray(value) ? value.includes(option) : value === option)
-  return (
-    <div className="flex flex-wrap gap-2" role={multiple ? 'group' : 'radiogroup'} aria-label={label}>
-      {options.map(([option, label]) => (
-        <button key={option} type="button" role={multiple ? undefined : 'radio'} aria-pressed={multiple ? on(option) : undefined} aria-checked={multiple ? undefined : on(option)} className={chipClass(on(option))} onClick={() => onToggle(option)}>
-          {multiple && on(option) && <CheckIcon className="size-4" />}{label}
-        </button>
       ))}
     </div>
   )

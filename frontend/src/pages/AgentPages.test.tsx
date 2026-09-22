@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useNavigate } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import App from '../App'
+import AgentListPage from './AgentListPage'
 import { StoreProvider } from '../data/store'
 
 /** 화면에 뒤로 버튼이 없는 탭 루트에서 히스토리를 한 칸 되감는다. */
@@ -21,6 +22,16 @@ function renderAt(path: string) {
   )
 }
 
+function renderListPage() {
+  return render(
+    <StoreProvider>
+      <MemoryRouter>
+        <AgentListPage />
+      </MemoryRouter>
+    </StoreProvider>,
+  )
+}
+
 /** 폼을 유효한 상태로 채운다 (검토 단계로 넘어갈 수 있는 최소 입력). */
 async function fillValidForm(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText('공연명'), '뮤지컬 데스노트')
@@ -30,7 +41,7 @@ async function fillValidForm(user: ReturnType<typeof userEvent.setup>) {
 
 describe('AgentListPage', () => {
   it('lists the seeded conditions with their state and pay mode', () => {
-    renderAt('/agents')
+    renderListPage()
     expect(screen.getByText('진행 중인 자동구매 (2건)')).toBeInTheDocument()
     expect(screen.getByText('VIP/R석 · 2매 연석 · 150,000원 이하')).toBeInTheDocument()
     expect(screen.getByText('자동 결제')).toBeInTheDocument()
@@ -40,35 +51,25 @@ describe('AgentListPage', () => {
     expect(screen.getAllByText(/일시정지/)).toHaveLength(2)
   })
 
-  it('heads the screen with the original body headline', () => {
-    renderAt('/agents')
-    expect(
-      screen.getByRole('heading', { level: 1, name: '티켓 맞춤 자동구매' }),
-    ).toBeInTheDocument()
+  // 구매 관리 탭 안에 얹히는 조각이라 자기 제목·등록 버튼은 그리지 않는다 — 등록은
+  // 하단 탭(`/agents`)의 몫이고, 구매 관리가 이미 제목을 그린다(ApiAgentListPage와 같은 이유).
+  it('구매 관리 안에서는 자기 제목과 등록 버튼을 그리지 않는다', () => {
+    renderListPage()
+    expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '조건 직접 입력' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '대화로 조건 설정' })).not.toBeInTheDocument()
   })
 
   it('shows the review product header with a poster and the venue', async () => {
     const user = userEvent.setup()
-    renderAt('/agents/new')
+    renderAt('/agents')
     await user.type(screen.getByLabelText('공연명'), '뮤지컬 데스노트')
     await user.click(screen.getByRole('button', { name: '구매 조건 검토하기' }))
     expect(screen.getByText('충무아트센터 대극장 · 8/25, 8/27 회차')).toBeInTheDocument()
   })
 
-  it('offers both entry CTAs, the conversational one pointing at the 자동구매 대화', () => {
-    renderAt('/agents')
-    expect(screen.getByRole('link', { name: '조건 직접 입력' })).toHaveAttribute(
-      'href',
-      '/agents/new',
-    )
-    expect(screen.getByRole('link', { name: '대화로 조건 설정' })).toHaveAttribute(
-      'href',
-      '/agents/new/chat',
-    )
-  })
-
   it('points 진행 상태 보기 at that agent, not at the /my dead end', () => {
-    renderAt('/agents')
+    renderListPage()
     const progress = screen.getAllByRole('link', { name: '진행 상태 보기' })
     expect(progress).toHaveLength(2)
     expect(progress[0]).toHaveAttribute('href', '/agents/agent-1/match')
@@ -77,7 +78,7 @@ describe('AgentListPage', () => {
 
   it('lets a 감시 중 자동구매 actually be paused from the card', async () => {
     const user = userEvent.setup()
-    renderAt('/agents')
+    renderListPage()
     await user.click(
       screen.getByRole('button', { name: /^일시정지/ }),
     )
@@ -90,16 +91,16 @@ describe('AgentListPage', () => {
 describe('AgentCreatePage', () => {
   it('rejects an empty performance title', async () => {
     const user = userEvent.setup()
-    renderAt('/agents/new')
+    renderAt('/agents')
     await user.click(screen.getByRole('button', { name: '구매 조건 검토하기' }))
     expect(screen.getByText('공연명을 입력해주세요.')).toBeInTheDocument()
     expect(
-      screen.getByRole('heading', { level: 1, name: '자동구매 조건 설정' }),
+      screen.getByRole('heading', { level: 1, name: '자동구매 등록' }),
     ).toBeInTheDocument()
   })
 
   it('associates the price-cap hint with the input', () => {
-    renderAt('/agents/new')
+    renderAt('/agents')
     const input = screen.getByLabelText('최대 희망 단가 (1매당 상한선)')
     const hintId = input.getAttribute('aria-describedby')!
     expect(document.getElementById(hintId)).toHaveTextContent(
@@ -109,7 +110,7 @@ describe('AgentCreatePage', () => {
 
   it('rejects a non-positive price cap', async () => {
     const user = userEvent.setup()
-    renderAt('/agents/new')
+    renderAt('/agents')
     await user.type(screen.getByLabelText('공연명'), '뮤지컬 데스노트')
     await user.clear(screen.getByLabelText('최대 희망 단가 (1매당 상한선)'))
     await user.type(screen.getByLabelText('최대 희망 단가 (1매당 상한선)'), '0')
@@ -118,7 +119,7 @@ describe('AgentCreatePage', () => {
   })
 
   it('exposes every restored field as an accessible control', () => {
-    renderAt('/agents/new')
+    renderAt('/agents')
     for (const group of [
       '희망 회차 (복수 선택 가능)',
       '구매 수량',
@@ -136,7 +137,7 @@ describe('AgentCreatePage', () => {
 
   it('toggles multiple 희망 회차 chips', async () => {
     const user = userEvent.setup()
-    renderAt('/agents/new')
+    renderAt('/agents')
     // 기본값은 원본과 같은 8/25 · 8/27 두 회차다.
     const first = screen.getByRole('button', { name: '8/25(화) 19:30' })
     const second = screen.getByRole('button', { name: '8/27(목) 19:30' })
@@ -152,7 +153,7 @@ describe('AgentCreatePage', () => {
 
   it('enables 연석 보증 only for 지정석 with 2매 이상', async () => {
     const user = userEvent.setup()
-    renderAt('/agents/new')
+    renderAt('/agents')
     const adjacent = () => screen.getByRole('checkbox')
     // 기본값 2매 · 지정석이라 처음부터 켜져 있다.
     expect(adjacent()).toBeEnabled()
@@ -168,7 +169,7 @@ describe('AgentCreatePage', () => {
 
   it('does not register the agent on the first submit — only after the review confirm', async () => {
     const user = userEvent.setup()
-    renderAt('/agents/new')
+    renderAt('/agents')
     await fillValidForm(user)
     await user.click(screen.getByRole('button', { name: '구매 조건 검토하기' }))
 
@@ -193,7 +194,7 @@ describe('AgentCreatePage', () => {
     // `/agents`는 탭 루트라 화면에 뒤로 버튼이 없어 히스토리를 직접 되감는다.
     render(
       <StoreProvider>
-        <MemoryRouter initialEntries={['/my', '/agents/new']} initialIndex={1}>
+        <MemoryRouter initialEntries={['/my', '/agents']} initialIndex={1}>
           <HistoryBack />
           <App />
         </MemoryRouter>
@@ -211,7 +212,7 @@ describe('AgentCreatePage', () => {
 
   it('summarises the conditions and adds the agent on the final confirm', async () => {
     const user = userEvent.setup()
-    renderAt('/agents/new')
+    renderAt('/agents')
     await fillValidForm(user)
     await user.click(screen.getByRole('button', { name: '구매 조건 검토하기' }))
 
@@ -223,9 +224,6 @@ describe('AgentCreatePage', () => {
 
     await user.click(screen.getByRole('button', { name: '이 조건으로 자동구매 등록하기' }))
 
-    expect(
-      screen.getByRole('heading', { level: 1, name: '티켓 맞춤 자동구매' }),
-    ).toBeInTheDocument()
     expect(screen.getByText('진행 중인 자동구매 (3건)')).toBeInTheDocument()
     // 새 카드도 시드 카드와 같은 형식으로 선다.
     expect(screen.getByText('VIP/R석 · 2매 연석 · 165,000원 이하')).toBeInTheDocument()
@@ -233,7 +231,7 @@ describe('AgentCreatePage', () => {
 
   it('shows the restored conditions on the review step and keeps them on the saved agent', async () => {
     const user = userEvent.setup()
-    renderAt('/agents/new')
+    renderAt('/agents')
     await fillValidForm(user)
     // 기본값과 다른 조건을 골라서 실제로 실렸는지 구분한다.
     await user.click(screen.getByRole('button', { name: '4.5점 이상' }))
@@ -262,7 +260,7 @@ describe('AgentCreatePage', () => {
   })
 
   it('shows the seeded 희망 회차 next to the seeded condition summary', () => {
-    renderAt('/agents')
+    renderListPage()
     const card = screen.getAllByRole('article')[0]
     expect(within(card).getByText('8/25, 8/27')).toBeInTheDocument()
     expect(within(card).getByText('VIP/R석 · 2매 연석 · 150,000원 이하')).toBeInTheDocument()

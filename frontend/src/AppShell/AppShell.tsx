@@ -95,22 +95,19 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
     chrome: { backBar: { title: '공연 상세' }, wide: true, bottomNav: true, padBottom: 'pb-24' },
   },
   {
-    // 원본 agent-home (4100)은 글로벌 헤더가 아니라 `자동구매` 타이틀 바다.
+    // 탭 루트가 등록 폼이다(판매 탭이 /sell로 가는 것과 같다). 탭 루트이므로 뒤로가 없다.
     path: '/agents',
     chrome: {
+      // 등록 폼이다 — 읽고 채우는 화면은 max-w-3xl(768px)로 좁힌다. wide면 1200px까지
+      // 늘어나 공연 검색 칸이 화면을 가로지른다.
       backBar: {
-        title: '자동구매',
+        title: '자동구매 등록',
         back: false,
         action: { icon: <NotificationBell />, label: '알림', to: '/notifications' },
       },
-      wide: true,
       bottomNav: true,
       padBottom: 'pb-24',
     },
-  },
-  {
-    path: '/agents/new',
-    chrome: { backBar: { title: '자동구매 조건 설정' }, bottomNav: false, padBottom: 'pb-8' },
   },
   {
     // 원본 payment (3944): 백바 `안전결제`, 고정 결제 버튼이 하단을 쓴다.
@@ -282,7 +279,7 @@ export function chromeFor(pathname: string): Chrome {
 
 const aiFabHiddenRoutes = [
   '/search/chat', '/chat/*', '/trade/*', '/sell', '/sell/*', '/checkout/*',
-  '/agents/new', '/agents/new/chat', '/agents/:agentId/chat',
+  '/agents/new/chat', '/agents/:agentId/chat',
 ]
 
 function showsAiFab(pathname: string, chrome: Chrome) {

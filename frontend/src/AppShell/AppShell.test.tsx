@@ -222,22 +222,17 @@ describe('route chrome', () => {
     expect(screen.getByRole('navigation', { name: '주요 화면' })).toBeInTheDocument()
   })
 
-  it('gives /agents a 자동구매 title bar with a bell, no back button, and the bottom nav', () => {
+  it('gives /agents a 자동구매 등록 title bar with no back button, and the bottom nav', () => {
     renderAt('/agents')
     expect(screen.queryByRole('banner', { name: '모바일 헤더' })).not.toBeInTheDocument()
     const titleBar = screen.getByRole('banner', { name: '화면 헤더' })
-    expect(within(titleBar).getByText('자동구매')).toBeInTheDocument()
+    expect(within(titleBar).getByText('자동구매 등록')).toBeInTheDocument()
     expect(within(titleBar).queryByRole('button', { name: '뒤로' })).not.toBeInTheDocument()
-    expect(within(titleBar).getByRole('link', { name: '알림' })).toHaveAttribute(
-      'href',
-      '/notifications',
-    )
     expect(screen.getByRole('navigation', { name: '주요 화면' })).toBeInTheDocument()
   })
 
   it.each([
     ['/tickets/jekyll', '티켓 상세'],
-    ['/agents/new', '자동구매 조건 설정'],
   ])('shows a back bar and no bottom nav on %s', (path, title) => {
     renderAt(path)
     expect(screen.queryByRole('banner', { name: '모바일 헤더' })).not.toBeInTheDocument()
@@ -293,5 +288,23 @@ describe('bottom nav active tab', () => {
     if (path === '/sell') await screen.findByLabelText('공연 검색')
     if (path === '/my') await screen.findByText('제이엠')
     expectActiveTab(label)
+  })
+})
+
+describe('자동구매 탭이 등록 폼으로 간다', () => {
+  it('자동구매 탭은 등록 폼으로 간다', () => {
+    renderAt('/agents')
+    expect(screen.getByRole('heading', { name: '자동구매 등록' })).toBeInTheDocument()
+  })
+
+  it('옛 /agents/new 링크는 /agents로 보낸다', () => {
+    renderAt('/agents/new')
+    expect(screen.getByRole('heading', { name: '자동구매 등록' })).toBeInTheDocument()
+  })
+
+  // 탭 자체가 등록이므로 FAB에 등록 버튼을 또 두지 않는다.
+  it('자동구매 화면에 + 자동구매 FAB이 없다', () => {
+    renderAt('/agents')
+    expect(screen.queryByRole('link', { name: '자동구매 등록' })).not.toBeInTheDocument()
   })
 })

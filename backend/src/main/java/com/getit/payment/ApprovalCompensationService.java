@@ -139,6 +139,7 @@ public class ApprovalCompensationService {
                 payment.getBuyerId(), "AUTO_PURCHASE_COMPENSATED", payment.getAgentId(),
                 "결제가 취소되어 환불 처리 중입니다",
                 "승인은 됐지만 주문을 만들지 못해 결제를 취소했습니다. 결제하신 카드로 환불됩니다.",
-                payment.getAgentId() == null ? null : "/reverse/" + payment.getAgentId());
+                // finishAgent가 위에서 이미 에이전트를 종결시켰다 — 지난 자동구매 탭이다.
+                payment.getAgentId() == null ? null : "/my/purchases?tab=agents&sub=ended");
     }
 }

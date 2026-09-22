@@ -8,6 +8,7 @@ export type AutomaticPurchase = {
   maxFrontNumber: number | null; adjacentOnly: boolean
   deliveryMethods: ('PIN' | 'ONSITE' | 'SHIPPING' | 'OTHER')[]
   minSellerReviewScore: number | null; createdAt: string; orderId: number | null
+  sourceAgentId: number | null
   payment?: { state: string; totalAmount?: number } | null
 }
 
@@ -64,7 +65,7 @@ export type LinkedAccountRegistration = {
 }
 
 export type AutomaticPurchaseCreateRequest = Omit<AutomaticPurchase,
-  'id' | 'status' | 'version' | 'createdAt' | 'orderId' | 'payment'>
+  'id' | 'status' | 'version' | 'createdAt' | 'orderId' | 'payment' | 'sourceAgentId'>
 
 export type Order = {
   id: number; listingId: number; buyerId: number; sellerId: number; status: OrderStatus

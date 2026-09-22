@@ -41,6 +41,9 @@ public interface AgentRepository extends JpaRepository<Agent, Long> {
 
     Optional<Agent> findByIdAndUserId(Long id, Long userId);
 
+    /** 원본이 이미 재생성됐는지({@code AP-REG-007}). {@code ux_agent_source}를 탄다. */
+    boolean existsBySourceAgentId(Long sourceAgentId);
+
     /** 결제수단 해지가 정리 대상을 찾는 축. {@code ix_agent_payment_method}를 탄다. */
     List<Agent> findByPaymentMethodIdAndStatusIn(Long paymentMethodId, List<AgentStatus> statuses);
 

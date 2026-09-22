@@ -71,7 +71,7 @@ export default function MockPerformanceDetailPage() {
           </section>
 
           <Link
-            to="/agents/new"
+            to="/agents"
             className="flex min-h-[52px] items-center justify-center rounded-md border border-line bg-surface px-4 text-sm font-bold text-ink"
           >
             이 공연 자동구매 설정

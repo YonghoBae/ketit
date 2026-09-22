@@ -72,7 +72,7 @@ export default function AgentCard({ agent }: { agent: Agent }) {
             일시정지<span className="sr-only"> {agent.title}</span>
           </button>
         ) : (
-          <Link to="/agents/new" className={`${cardAction} bg-soft text-ink hover:bg-line`}>
+          <Link to="/agents" className={`${cardAction} bg-soft text-ink hover:bg-line`}>
             조건 수정
           </Link>
         )}

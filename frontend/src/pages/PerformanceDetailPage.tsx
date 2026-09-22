@@ -114,7 +114,7 @@ export default function PerformanceDetailPage() {
                 — 같은 필터를 두 경로에 두면 갈라진다(PERF-BROWSE-002). */}
             {/* 세 버튼이 같은 부품이어야 굵기·높이·상태가 어긋나지 않는다(daisyUI btn). */}
             <Link to={`/search?q=${encodeURIComponent(searchQuery)}`} className="btn btn-outline min-h-[52px] text-sm font-bold">조건 걸어 검색하기</Link>
-            <Link to="/agents/new" className="btn btn-outline min-h-[52px] text-sm font-bold">이 공연 자동구매 설정</Link>
+            <Link to="/agents" className="btn btn-outline min-h-[52px] text-sm font-bold">이 공연 자동구매 설정</Link>
           </div>
 
           <section aria-labelledby="session-title" className="flex flex-col gap-2">
