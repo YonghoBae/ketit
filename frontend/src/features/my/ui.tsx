@@ -145,10 +145,9 @@ export function HeartButton({
       // daisyUI 5의 버튼 부품이다. hover·active·focus-visible·비활성 상태가 전부 여기서 온다 —
       // 직접 그렸을 때는 그 상태가 하나도 없었고, 아이콘도 앱 세트(Lucide, 획 2)와 다른
       // 손그림이라 굵기가 어긋났다. 크기만 모바일 최소 터치 영역(44px)으로 올린다.
-      // daisyUI의 ghost 버튼은 `aria-pressed=true`에 회색 배경을 깐다(토글 눌림 표시).
-      // 여기서는 채워진 빨간 하트가 이미 상태를 말하므로 그 배경만 끈다 — 켜 두면 찜한
-      // 카드에만 회색 동그라미가 생긴다(실측).
-      className={`btn btn-circle btn-ghost h-11 min-h-11 w-11 aria-pressed:bg-transparent aria-pressed:shadow-none ${
+      // 찜 상태는 채워진 하트로 표시한다. 기본 버튼의 원형 테두리와 선택 배경·그림자는
+      // 제거하고 키보드 탐색에 필요한 focus-visible 윤곽선은 유지한다.
+      className={`btn btn-circle btn-ghost h-11 min-h-11 w-11 border-transparent aria-pressed:bg-transparent aria-pressed:shadow-none ${
         active ? 'text-wish' : 'text-ink-secondary'
       }`}
     >
