@@ -61,6 +61,12 @@ class AgentApiTest {
 
     @BeforeEach
     void setUp() {
+        jdbcClient.sql("DELETE FROM `order`").update();
+        jdbcClient.sql("DELETE FROM payment").update();
+        jdbcClient.sql("DELETE FROM listing").update();
+        // source_agent_id는 agent를 자기참조하는 FK다. 부모가 자식보다 먼저 지워지면
+        // NO ACTION 제약에 걸리므로, 먼저 참조를 끊고 나서 지운다.
+        jdbcClient.sql("UPDATE agent SET source_agent_id = NULL").update();
         jdbcClient.sql("DELETE FROM agent").update();
         jdbcClient.sql("DELETE FROM payment_method").update();
         jdbcClient.sql("DELETE FROM performance_session").update();
@@ -364,6 +370,19 @@ class AgentApiTest {
     }
 
     @Test
+    @DisplayName("목록의 DONE 에이전트는 orderId를 싣는다")
+    void listCarriesOrderIdForDone() throws Exception {
+        long agentId = createAgent();
+        jdbcClient.sql("UPDATE agent SET status = 'DONE' WHERE id = :id").param("id", agentId).update();
+        long orderId = insertOrderFor(agentId);
+
+        mockMvc.perform(get("/api/automatic-purchases")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.id == %d)].orderId".formatted(agentId)).value((int) orderId));
+    }
+
+    @Test
     @DisplayName("알 수 없는 status 값은 400이 아니라 422다")
     void unknownStatusIsValidationFailure() throws Exception {
         mockMvc.perform(get("/api/automatic-purchases?status=SLEEPING")
@@ -380,22 +399,14 @@ class AgentApiTest {
         long agentId = createAgent();
 
         // ACTIVE는 재생성 대상이 아니다.
-        mockMvc.perform(post("/api/automatic-purchases/" + agentId + "/recreate")
-                        .header("Authorization", "Bearer " + token)
-                        .header("Idempotency-Key", "recreate-1")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"expiresAt\":\"%s\"}".formatted(plusHoursKst(5))))
+        mockMvc.perform(recreate(agentId, "recreate-1"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("AGENT_NOT_RECREATABLE"));
 
         jdbcClient.sql("UPDATE agent SET status = 'PAYMENT_FAILED' WHERE id = :id")
                 .param("id", agentId).update();
 
-        mockMvc.perform(post("/api/automatic-purchases/" + agentId + "/recreate")
-                        .header("Authorization", "Bearer " + token)
-                        .header("Idempotency-Key", "recreate-2")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"expiresAt\":\"%s\"}".formatted(plusHoursKst(5))))
+        mockMvc.perform(recreate(agentId, "recreate-2"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("ACTIVE"))
                 .andExpect(jsonPath("$.version").value(0))
@@ -407,6 +418,22 @@ class AgentApiTest {
         mockMvc.perform(get("/api/automatic-purchases/" + agentId).header("Authorization", "Bearer " + token))
                 .andExpect(jsonPath("$.status").value("PAYMENT_FAILED"))
                 .andExpect(jsonPath("$.version").value(0));
+    }
+
+    @Test
+    @DisplayName("같은 원본을 두 번 재생성하지 않는다")
+    void recreateOncePerSource() throws Exception {
+        long source = createAgent();
+        jdbcClient.sql("UPDATE agent SET status = 'PAYMENT_FAILED' WHERE id = :id")
+                .param("id", source).update();
+
+        mockMvc.perform(recreate(source, "key-1")).andExpect(status().isCreated());
+        mockMvc.perform(recreate(source, "key-2"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("AGENT_ALREADY_RECREATED"));
+
+        // 두 번째 요청이 행을 남기지 않았는지 — 원본 + 첫 재생성 = 2건
+        org.assertj.core.api.Assertions.assertThat(countAgents()).isEqualTo(2);
     }
 
     @Test
@@ -427,6 +454,15 @@ class AgentApiTest {
                 .header("Idempotency-Key", "create-" + System.nanoTime())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body);
+    }
+
+    private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder recreate(
+            long sourceAgentId, String idempotencyKey) {
+        return post("/api/automatic-purchases/" + sourceAgentId + "/recreate")
+                .header("Authorization", "Bearer " + token)
+                .header("Idempotency-Key", idempotencyKey)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"expiresAt\":\"%s\"}".formatted(plusHoursKst(5)));
     }
 
     private String body(long cardId, int price, int quantity, String seatType,
@@ -457,6 +493,39 @@ class AgentApiTest {
                 .param("id", agentId)
                 .query((rs, n) -> Utc.fromDb(rs, "created_at"))
                 .single();
+    }
+
+    /** DONE 에이전트에 딸린 주문 하나를 만든다. 매물·결제도 최소한으로 함께 넣는다. */
+    private long insertOrderFor(long agentId) {
+        jdbcClient.sql("""
+                INSERT INTO listing
+                    (seller_id, session_id, type, quantity, seat_type, seat_grade, floor,
+                     seat_numbers, seller_attested_adjacent, delivery, price, face_value,
+                     status, created_at, updated_at)
+                VALUES (:seller, :session, 'FIXED', 2, 'RESERVED', 'VIP', 1,
+                        '[5]', TRUE, '["PIN"]', 120000, 120000, 'SOLD', NOW(6), NOW(6))
+                """).param("seller", OTHER).param("session", SESSION).update();
+        long listingId = jdbcClient.sql("SELECT MAX(id) FROM listing").query(Long.class).single();
+
+        jdbcClient.sql("""
+                INSERT INTO payment
+                    (listing_id, agent_id, buyer_id, payment_method_id, unit_price, quantity,
+                     shipping_fee, total_amount, provider_order_id, status, created_at, updated_at)
+                VALUES (:listing, :agent, :buyer, :card, 120000, 2, 0, 240000, :providerOrderId,
+                        'SUCCEEDED', NOW(6), NOW(6))
+                """).param("listing", listingId).param("agent", agentId).param("buyer", OWNER)
+                .param("card", CARD).param("providerOrderId", "order-agent-" + agentId).update();
+        long paymentId = jdbcClient.sql("SELECT MAX(id) FROM payment").query(Long.class).single();
+
+        jdbcClient.sql("""
+                INSERT INTO `order`
+                    (payment_id, listing_id, buyer_id, agent_id, price, quantity, shipping_fee,
+                     total_amount, delivery_method, status, created_at, updated_at)
+                VALUES (:payment, :listing, :buyer, :agent, 120000, 2, 0, 240000, 'PIN', 'PAID',
+                        NOW(6), NOW(6))
+                """).param("payment", paymentId).param("listing", listingId).param("buyer", OWNER)
+                .param("agent", agentId).update();
+        return jdbcClient.sql("SELECT MAX(id) FROM `order`").query(Long.class).single();
     }
 
     private void insertUser(long id, String email, String nickname) {

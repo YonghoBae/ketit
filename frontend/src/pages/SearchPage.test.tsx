@@ -188,7 +188,7 @@ describe('SearchPage', () => {
     expect(screen.getByText('원하는 조건의 매물이 없으신가요?')).toBeInTheDocument()
     expect(
       screen.getByRole('link', { name: '현재 조건으로 자동구매 걸기' }),
-    ).toHaveAttribute('href', '/agents/new')
+    ).toHaveAttribute('href', '/agents')
   })
 
   it('links a plain result card to its performance detail', () => {

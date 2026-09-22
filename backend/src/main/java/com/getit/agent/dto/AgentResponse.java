@@ -18,7 +18,9 @@ import java.util.List;
  *   <li>{@code orderId}는 {@code status = DONE}일 때만 non-null이다.</li>
  * </ul>
  *
- * @param sourceAgentId 재생성 응답에서만 채워지는 원본 식별자. 그 외에는 {@code null}
+ * @param sourceAgentId 재생성의 원본 식별자({@code agent.source_agent_id}). 직접 등록한
+ *     에이전트는 {@code null}. 재생성 응답에서만 채워지는 휘발성 필드가 아니다 — 목록·상세에도
+ *     그대로 실려, 이미 재생성된 원본에서 프런트가 재생성 버튼을 숨길 수 있다
  * @param paymentMethod 상세 조회에서만 채운다. 목록에서는 {@code null}이라 응답이 가벼워진다
  * @param allowedActions §1.13의 "허용 다음 행동". 여기 없는 조작은 이 API에 존재하지 않는다
  */
@@ -47,34 +49,32 @@ public record AgentResponse(
         List<String> allowedActions) {
 
     /** 목록용. 결제수단 요약과 {@code allowedActions}를 싣지 않는다. */
-    public static AgentResponse listItem(Agent agent, AgentPaymentSummary payment) {
-        return build(agent, null, null, null, payment, false);
+    public static AgentResponse listItem(Agent agent, AgentPaymentSummary payment, Long orderId) {
+        return build(agent, null, orderId, payment, false);
     }
 
     /** 생성·수정 응답. 결제수단 요약은 싣지 않는다(§3의 예시가 그렇다). */
-    public static AgentResponse created(
-            Agent agent, Long sourceAgentId, Long orderId, AgentPaymentSummary payment) {
-        return build(agent, null, sourceAgentId, orderId, payment, false);
+    public static AgentResponse created(Agent agent, Long orderId, AgentPaymentSummary payment) {
+        return build(agent, null, orderId, payment, false);
     }
 
     /** 상세 조회. 결제수단 요약과 허용 다음 행동을 함께 싣는다. */
     public static AgentResponse detail(
             Agent agent, PaymentMethodReader.Summary paymentMethod, Long orderId,
             AgentPaymentSummary payment) {
-        return build(agent, paymentMethod, null, orderId, payment, true);
+        return build(agent, paymentMethod, orderId, payment, true);
     }
 
     private static AgentResponse build(
             Agent agent,
             PaymentMethodReader.Summary paymentMethod,
-            Long sourceAgentId,
             Long orderId,
             AgentPaymentSummary payment,
             boolean withAllowedActions) {
 
         return new AgentResponse(
                 agent.getId(),
-                sourceAgentId,
+                agent.getSourceAgentId(),
                 agent.getStatus(),
                 agent.getVersion(),
                 agent.getPerformanceId(),

@@ -286,7 +286,7 @@ export default function AgentForm({
   return (
     <>
       {/* 모바일에서는 백바가 같은 제목을 이미 보여준다 (AppShell chromeByRoute). */}
-      <h1 className="sr-only">자동구매 조건 설정</h1>
+      <h1 className="sr-only">자동구매 등록</h1>
       <div>
         <strong className="text-base font-bold text-ink">
           원하는 티켓의 상세 조건을 설정해주세요

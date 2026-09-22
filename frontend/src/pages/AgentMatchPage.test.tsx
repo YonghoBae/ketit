@@ -69,8 +69,8 @@ describe('AgentMatchPage', () => {
     expect(screen.getByText('알림전용이라 결제는 승인 후에 진행돼요.')).toBeInTheDocument()
   })
 
-  it('redirects an agent with no match to the 자동구매 home', () => {
+  it('redirects an agent with no match to the 자동구매 tab (now the registration form)', () => {
     renderAt('/agents/nope/match')
-    expect(screen.getByRole('heading', { level: 1, name: '티켓 맞춤 자동구매' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: '자동구매 등록' })).toBeInTheDocument()
   })
 })

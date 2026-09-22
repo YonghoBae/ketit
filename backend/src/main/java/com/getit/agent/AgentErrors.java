@@ -36,6 +36,18 @@ public final class AgentErrors {
                 "이 자동구매는 다시 등록할 수 없습니다.");
     }
 
+    /**
+     * 원본 하나당 재생성은 한 번뿐이다({@code AP-REG-007}).
+     *
+     * <p>유니크 인덱스({@code ux_agent_source})가 동시 요청에 대한 최종 방어선이므로,
+     * 그걸 우회한 {@code DataIntegrityViolationException}도 같은 오류로 변환한다 — 경합이든
+     * 순차 재시도든 클라이언트가 보는 결과는 같아야 한다.
+     */
+    public static ApiException agentAlreadyRecreated() {
+        return ApiException.of(HttpStatus.CONFLICT, "AGENT_ALREADY_RECREATED",
+                "이미 다시 등록한 자동구매입니다. 같은 조건을 한 건 더 걸려면 새로 등록해 주세요.");
+    }
+
     public static ApiException paymentMethodNotFound() {
         return ApiException.of(HttpStatus.NOT_FOUND, "PAYMENT_METHOD_NOT_FOUND",
                 "결제수단을 찾을 수 없습니다.");

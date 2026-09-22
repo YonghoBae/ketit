@@ -1,5 +1,42 @@
-import { expect, test } from 'vitest'
-import { chatListAt, dayOnly, noticeAt, recordAt } from './datetime'
+import { describe, expect, it, test } from 'vitest'
+import { chatListAt, dayOnly, noticeAt, recordAt, remaining } from './datetime'
+
+const NOW = Date.parse('2026-09-23T00:00:00+09:00')
+const after = (minutes: number) => new Date(NOW + minutes * 60_000).toISOString()
+
+describe('remaining', () => {
+  it('한 시간을 넘으면 시간과 분을 함께 적는다', () => {
+    expect(remaining(after(192), NOW)).toEqual({ text: '3시간 12분 남음', urgent: false, expired: false })
+  })
+
+  it('한 시간 아래면 분만 적는다', () => {
+    expect(remaining(after(42), NOW)).toEqual({ text: '42분 남음', urgent: false, expired: false })
+  })
+
+  it('정확히 60분은 시간 표기로 올라간다', () => {
+    expect(remaining(after(60), NOW)).toEqual({ text: '1시간 0분 남음', urgent: false, expired: false })
+  })
+
+  // 10분 이하가 임박이다. 경계값을 양쪽에서 고정한다.
+  it('10분은 임박이고 11분은 아니다', () => {
+    expect(remaining(after(10), NOW).urgent).toBe(true)
+    expect(remaining(after(11), NOW).urgent).toBe(false)
+  })
+
+  it('임박이어도 숫자를 덮지 않는다', () => {
+    expect(remaining(after(8), NOW)).toEqual({ text: '8분 남음', urgent: true, expired: false })
+  })
+
+  it('지났으면 만료로 적는다', () => {
+    expect(remaining(after(0), NOW)).toEqual({ text: '만료됨', urgent: false, expired: true })
+    expect(remaining(after(-5), NOW)).toEqual({ text: '만료됨', urgent: false, expired: true })
+  })
+
+  // 초 단위는 버린다. 59초가 남아도 "1분 남음"이 아니라 "0분 남음"이 되지 않게 올림한다.
+  it('남은 초는 올려서 분으로 센다', () => {
+    expect(remaining(new Date(NOW + 30_000).toISOString(), NOW).text).toBe('1분 남음')
+  })
+})
 
 /*
  * 이 파일이 지키는 것은 포맷 모양이 아니라 **시간대**다. 브라우저 TZ를 따르면 해외에서 연

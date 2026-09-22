@@ -648,6 +648,7 @@ erDiagram
 | `id` | `BIGINT` | NOT NULL, AI | PK | `ix_agent_candidate` | 본인 | 에이전트 식별자. 같은 `created_at`일 때의 우선순위 결정 축 |
 | `user_id` | `BIGINT` | NOT NULL | FK → `user.id` | `ix_agent_user (user_id, status)` | 본인 | 구매자 |
 | `payment_method_id` | `BIGINT` | NOT NULL | FK → `payment_method.id` | `ix_agent_payment_method (payment_method_id, status)` | 본인 | 사용할 자동결제 카드 하나. 해지 시 이 인덱스로 종료 대상 `ACTIVE` 에이전트를 찾는다 |
+| `source_agent_id` | `BIGINT` | NULL | FK → `agent.id` | `ux_agent_source (source_agent_id)` | 본인 | 재생성의 원본. 직접 등록한 에이전트는 NULL이다. **유니크라 원본 하나당 재생성이 한 번으로 강제된다**(`AP-REG-007`) |
 | `performance_id` | `BIGINT` | NOT NULL | FK → `performance.id` | `ix_agent_candidate` | 본인 | 공연 조건(필수) |
 | `session_id` | `BIGINT` | NULL | FK → `performance_session.id` | `ix_agent_candidate` | 본인 | 회차 조건. NULL이면 전 회차 허용 |
 | `max_unit_price` | `INT` | NOT NULL | — | `ix_agent_candidate` | 본인 | 장당 최대가격. `max_unit_price >= 체결 단가`만 후보다 |
@@ -1153,6 +1154,7 @@ CREATE UNIQUE INDEX ux_notification_delivery_dedup ON notification_delivery (use
 | `ix_payment_method_open` | `payment (payment_method_id, status)` | AP-PAY-002의 직렬화 불변식(같은 결제수단에 `REQUESTED`/`UNKNOWN`이 있으면 승인 지연). 등록 카드로 낸 수동·제안가 결제도 포함한다(AP-PAY-010) |
 | `ix_agent_expiry` | `agent (status, expires_at)` | AP-REC-003 만료 스케줄러가 `ACTIVE`만 골라내고 `PAYMENT_PENDING`은 건드리지 않음 |
 | `ix_agent_payment_method` | `agent (payment_method_id, status)` | AP-REG-008 해지 시 종료 대상 `ACTIVE` 에이전트 탐색 |
+| `ux_agent_source` | `agent (source_agent_id)` UNIQUE | AP-REG-007 원본 하나당 재생성 한 번. `source_agent_id`가 NULL인 직접 등록 에이전트끼리는 유니크 인덱스에서 서로 충돌하지 않는다 |
 | `ix_payment_method_revocation` | `payment_method (revocation_requested_at)` | AP-REG-008 지연 해지의 재시작 후 이어받기 |
 | `ix_listing_match` | `listing (session_id, status, deleted_at, quantity)` | AP-MATCH-004 SQL 후보 선별. 모든 읽기 경로가 `deleted_at IS NULL`을 함께 보므로 상태 바로 뒤에 넣는다(§3.6) |
 | `ix_listing_reservation` | `listing (status, reserved_until)` | AP-MATCH-001 예약 만료 트리거 |

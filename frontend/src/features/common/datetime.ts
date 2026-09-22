@@ -31,6 +31,33 @@ export function dayOnly(value: string | number | Date): string {
   })
 }
 
+/** 10분 이하를 임박으로 본다. 색만 바꾸고 숫자는 그대로 둔다. */
+const URGENT_MINUTES = 10
+
+/**
+ * `3시간 12분 남음` — 만료까지 남은 시간.
+ *
+ * 분 단위를 유지한다. 반올림해서 `약 3시간`으로 뭉개면 최대 1시간까지 틀린 값이 되고,
+ * 만료는 기회를 놓치는 마감이라 정확히 알고 싶은 정보다. 초는 쓰지 않는다 — 매초
+ * 리렌더에 숫자가 떨려 읽기 어렵다.
+ *
+ * `now`를 인자로 받는다. 목록이 1분마다 한 번 올려 주는 값이며, 카드마다 시계를 두지 않는다.
+ */
+export function remaining(value: string | number | Date, now: number): {
+  text: string
+  urgent: boolean
+  expired: boolean
+} {
+  const ms = new Date(value).getTime() - now
+  if (ms <= 0) return { text: '만료됨', urgent: false, expired: true }
+
+  // 올림이다. 30초가 남았는데 "0분 남음"이라고 적으면 이미 끝난 것처럼 보인다.
+  const minutes = Math.ceil(ms / 60_000)
+  const hours = Math.floor(minutes / 60)
+  const text = hours > 0 ? `${hours}시간 ${minutes % 60}분 남음` : `${minutes}분 남음`
+  return { text, urgent: minutes <= URGENT_MINUTES, expired: false }
+}
+
 /** `10월 11일 오후 06:42` — 알림 목록처럼 연도가 군더더기인 자리. */
 export function noticeAt(value: string | number | Date): string {
   return new Date(value).toLocaleString('ko-KR', {

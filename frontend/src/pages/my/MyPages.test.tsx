@@ -149,7 +149,7 @@ describe('구매·판매 내역', () => {
   it('filters the purchase list by tab', async () => {
     const user = userEvent.setup()
     renderAt('/my/purchases')
-    await user.click(screen.getByRole('button', { name: /지난 관람/ }))
+    await user.click(screen.getByRole('button', { name: /지난 거래/ }))
     expect(screen.getByText('이 조건의 구매 내역이 없어요')).toBeInTheDocument()
   })
 

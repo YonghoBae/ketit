@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -13,45 +13,127 @@ const agent: AutomaticPurchase = {
   id: 41, performanceId: 214, sessionId: null, maxUnitPrice: 90000, quantity: 1, paymentMethodId: 9,
   expiresAt: '2026-09-30T20:00:00+09:00', status: 'ACTIVE', version: 0, seatType: null, seatGrades: [],
   floors: [], maxFrontNumber: null, adjacentOnly: false, deliveryMethods: [], minSellerReviewScore: null,
-  createdAt: '2026-09-20T10:00:00+09:00', orderId: null,
+  createdAt: '2026-09-20T10:00:00+09:00', orderId: null, sourceAgentId: null,
 }
 
 async function renderWith(status: AutomaticPurchase['status'], payment?: AutomaticPurchase['payment']) {
   vi.spyOn(tradeApi, 'automaticPurchases').mockResolvedValue({ items: [{ ...agent, status, payment }], nextCursor: null, hasNext: false })
   vi.spyOn(catalogApi, 'performance').mockResolvedValue({ id: 214, title: '레미제라블 내한공연' } as Awaited<ReturnType<typeof catalogApi.performance>>)
   render(<MemoryRouter><ApiAgentListPage /></MemoryRouter>)
-  return screen.findByText('레미제라블 내한공연')
+  // 종결 상태는 '지난 자동구매' 탭에 있다 — 탭 바가 뜰 때까지 기다린다.
+  return screen.findByRole('button', { name: /지난 자동구매/ })
 }
 
 afterEach(() => vi.restoreAllMocks())
 
-describe('ApiAgentListPage 종결 상태 안내', () => {
-  it('결제 실패는 왜 끝났는지 말한다', async () => {
-    await renderWith('PAYMENT_FAILED', { state: 'FAILED' })
-    expect(screen.getByText(/결제가 승인되지 않아/)).toBeInTheDocument()
-  })
-
-  // 같은 PAYMENT_FAILED라도 승인 후 보상(AP-PAY-008)은 카드 탓이 아니다. 카드를 확인하라고
-  // 하면 거짓이고, 사용자가 할 수 있는 일도 없다.
-  it.each([['PAID'], ['OFFSET_BY_REFUND']])('승인 후 취소(%s)는 카드 탓을 하지 않는다', async (state) => {
-    await renderWith('PAYMENT_FAILED', { state })
-    expect(screen.getByText(/주문을 만들지 못해 취소했어요/)).toBeInTheDocument()
-    expect(screen.queryByText(/카드 상태를 확인/)).not.toBeInTheDocument()
-  })
-
-  it('결제수단 오류는 결제수단 관리로 가는 길을 준다', async () => {
-    // 이 상태에서 "다시 등록"은 409로 반드시 실패한다. 카드를 먼저 고쳐야 한다.
-    await renderWith('PAYMENT_METHOD_INVALID')
-    expect(screen.getByRole('link', { name: '결제수단 관리' })).toHaveAttribute('href', '/my/payments')
-  })
-
+// 종결 상태별 안내 문구(결제가 승인되지 않아 / 카드 탓 아님 / 결제수단 관리)는
+// AgentEndedCard로 옮겨 갔다 — src/features/agents/AgentEndedCard.test.tsx에 있다.
+// 여기 남은 것은 재등록이 서버에서 거절될 때 페이지의 ErrorState가 보여 주는
+// 안내다(카드가 아니라 페이지의 에러 상태에 속한다).
+describe('ApiAgentListPage 재등록 실패 안내', () => {
   it('재등록이 결제수단 때문에 거절되면 이유와 갈 곳을 보여준다', async () => {
     vi.spyOn(tradeApi, 'recreateAutomaticPurchase')
       .mockRejectedValue(new ApiError(409, 'PAYMENT_METHOD_INVALID', 'nope'))
     await renderWith('PAYMENT_FAILED')
+    await userEvent.click(screen.getByRole('button', { name: /지난 자동구매/ }))
     await userEvent.click(screen.getByRole('button', { name: '같은 조건으로 다시 등록' }))
 
     expect(await screen.findByText(/결제수단을 등록하거나 교체한 뒤/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '결제수단 관리로 가기' })).toHaveAttribute('href', '/my/payments')
+  })
+})
+
+describe('ApiAgentListPage 재등록 성공', () => {
+  // 재등록된 자동구매는 ACTIVE라 진행 중 탭에 있다 — 지난 탭에 머물면 방금 만든 걸 볼 수 없다.
+  it('재등록에 성공하면 진행 중 탭으로 옮긴다', async () => {
+    vi.spyOn(tradeApi, 'recreateAutomaticPurchase').mockResolvedValue({ ...agent, id: 99, status: 'ACTIVE' } as never)
+    await renderWith('PAYMENT_FAILED')
+    await userEvent.click(screen.getByRole('button', { name: /지난 자동구매/ }))
+    await userEvent.click(screen.getByRole('button', { name: '같은 조건으로 다시 등록' }))
+
+    expect(await screen.findByText('같은 조건으로 자동구매를 다시 등록했습니다.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /진행 중/ })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: /지난 자동구매/ })).toHaveAttribute('aria-pressed', 'false')
+  })
+})
+
+describe('ApiAgentListPage 탭·등록·취소', () => {
+  it('진행 중과 지난 것을 탭으로 가른다', async () => {
+    vi.spyOn(tradeApi, 'automaticPurchases').mockResolvedValue({
+      items: [{ ...agent, id: 1, status: 'ACTIVE' }, { ...agent, id: 2, status: 'EXPIRED' }],
+      nextCursor: null, hasNext: false,
+    })
+    vi.spyOn(catalogApi, 'performance').mockResolvedValue({ id: 214, title: '레미제라블 내한공연' } as never)
+    render(<MemoryRouter><ApiAgentListPage /></MemoryRouter>)
+
+    expect(await screen.findByRole('button', { name: /진행 중/ })).toBeInTheDocument()
+    expect(screen.getByText('매칭 대기')).toBeInTheDocument()
+    expect(screen.queryByText('만료됨')).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: /지난 자동구매/ }))
+    expect(screen.getByText('만료됨')).toBeInTheDocument()
+    expect(screen.queryByText('매칭 대기')).not.toBeInTheDocument()
+  })
+
+  it('탭을 URL에 남긴다', async () => {
+    vi.spyOn(tradeApi, 'automaticPurchases').mockResolvedValue({ items: [{ ...agent, status: 'EXPIRED' }], nextCursor: null, hasNext: false })
+    vi.spyOn(catalogApi, 'performance').mockResolvedValue({ id: 214, title: '레미제라블 내한공연' } as never)
+    render(<MemoryRouter initialEntries={['/agents?sub=ended']}><ApiAgentListPage /></MemoryRouter>)
+    expect(await screen.findByText('만료됨')).toBeInTheDocument()
+  })
+
+  // 구매 관리가 이미 `?tab=`을 쓴다 — 안쪽 진행 중/지난 자동구매 탭은 `?sub=`로 갈라서
+  // 겹치지 않는다.
+  it('안쪽 탭은 sub 쿼리를 쓴다', async () => {
+    vi.spyOn(tradeApi, 'automaticPurchases').mockResolvedValue({ items: [{ ...agent, status: 'EXPIRED' }], nextCursor: null, hasNext: false })
+    vi.spyOn(catalogApi, 'performance').mockResolvedValue({ id: 214, title: '레미제라블 내한공연' } as never)
+    render(<MemoryRouter initialEntries={['/my/purchases?tab=agents&sub=ended']}><ApiAgentListPage /></MemoryRouter>)
+    expect(await screen.findByText('만료됨')).toBeInTheDocument()
+  })
+
+  it('취소는 확인을 거친다', async () => {
+    const cancel = vi.spyOn(tradeApi, 'cancelAutomaticPurchase').mockResolvedValue(undefined as never)
+    vi.spyOn(tradeApi, 'automaticPurchases').mockResolvedValue({ items: [{ ...agent, status: 'ACTIVE' }], nextCursor: null, hasNext: false })
+    vi.spyOn(catalogApi, 'performance').mockResolvedValue({ id: 214, title: '레미제라블 내한공연' } as never)
+    render(<MemoryRouter><ApiAgentListPage /></MemoryRouter>)
+
+    // 카드 버튼과 모달 버튼의 이름이 달라야 getByRole이 중복으로 던지지 않는다.
+    await userEvent.click(await screen.findByRole('button', { name: '레미제라블 내한공연 자동구매 취소' }))
+    // 진행 중인 자동구매가 여럿이면 확인 모달도 어느 공연을 취소하는지 말해야 한다.
+    expect(await screen.findByRole('dialog', { name: /레미제라블 내한공연/ })).toBeInTheDocument()
+    expect(cancel).not.toHaveBeenCalled()
+    await userEvent.click(await screen.findByRole('button', { name: '취소할게요' }))
+    await waitFor(() => expect(cancel).toHaveBeenCalledOnce())
+  })
+
+  // 구매 관리 안에 박히는 조각이 되면서 자기 백바 제목·우상단 등록 버튼은 지웠다 — 등록은
+  // 하단 탭(`/agents`)의 몫이고, 구매 관리가 이미 제목을 그린다. 옛 '등록 버튼이 화면 안에
+  // 있다' 테스트는 이 자리로 옮긴다(지우지 않는다).
+  it('구매 관리 안에서는 자기 제목과 등록 버튼을 그리지 않는다', async () => {
+    vi.spyOn(tradeApi, 'automaticPurchases').mockResolvedValue({ items: [{ ...agent, status: 'ACTIVE' }], nextCursor: null, hasNext: false })
+    vi.spyOn(catalogApi, 'performance').mockResolvedValue({ id: 214, title: '레미제라블 내한공연' } as never)
+    render(<MemoryRouter><ApiAgentListPage /></MemoryRouter>)
+    await screen.findByText('매칭 대기')
+    expect(screen.queryByRole('link', { name: '자동구매 등록' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument()
+  })
+
+  it('빈 목록에도 등록할 길을 준다', async () => {
+    vi.spyOn(tradeApi, 'automaticPurchases').mockResolvedValue({ items: [], nextCursor: null, hasNext: false })
+    render(<MemoryRouter><ApiAgentListPage /></MemoryRouter>)
+    expect(await screen.findByRole('link', { name: '자동구매 등록하기' })).toHaveAttribute('href', '/agents')
+  })
+
+  // 목록이 원본을 알아본다 — 다시 눌러도 409만 나는 버튼은 미리 지운다(AP-REG-007).
+  it('재생성된 원본의 버튼을 내린다', async () => {
+    vi.spyOn(tradeApi, 'automaticPurchases').mockResolvedValue({
+      items: [
+        { ...agent, id: 10, status: 'PAYMENT_FAILED', sourceAgentId: null },
+        { ...agent, id: 11, status: 'ACTIVE', sourceAgentId: 10 },
+      ], nextCursor: null, hasNext: false,
+    })
+    vi.spyOn(catalogApi, 'performance').mockResolvedValue({ id: 214, title: '레미제라블 내한공연' } as never)
+    render(<MemoryRouter initialEntries={['/my/purchases?tab=agents&sub=ended']}><ApiAgentListPage /></MemoryRouter>)
+    expect(await screen.findByText('이미 다시 등록했어요')).toBeInTheDocument()
   })
 })

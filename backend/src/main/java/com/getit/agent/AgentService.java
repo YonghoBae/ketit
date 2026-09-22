@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -109,6 +110,11 @@ public class AgentService {
         if (!source.getStatus().isRecreatable()) {
             throw AgentErrors.agentNotRecreatable();
         }
+        // 원본 하나당 재생성은 한 번뿐이다(AP-REG-007). 유니크 인덱스(ux_agent_source)가
+        // 동시 요청에 대한 최종 방어선이고, 이 확인은 순차 요청을 빠르게 걸러낸다.
+        if (agentRepository.existsBySourceAgentId(sourceAgentId)) {
+            throw AgentErrors.agentAlreadyRecreated();
+        }
 
         Long paymentMethodId =
                 request.paymentMethodId() != null ? request.paymentMethodId() : source.getPaymentMethodId();
@@ -123,7 +129,14 @@ public class AgentService {
         paymentMethodReader.requireUsable(paymentMethodId);
 
         // 원본은 종결 상태와 version을 그대로 유지한다.
-        return agentRepository.save(source.copyForRecreate(paymentMethodId, expiresAt)).getId();
+        // 유니크 인덱스(ux_agent_source)가 최종 방어선이다. 동시에 두 요청이 같은 원본으로
+        // 들어오면 여기서 DataIntegrityViolationException이 터진다 — 위의 명시적 확인과
+        // 같은 409로 변환해 경합과 순차 재시도가 클라이언트에게 같은 결과로 보이게 한다.
+        try {
+            return agentRepository.save(source.copyForRecreate(paymentMethodId, expiresAt)).getId();
+        } catch (DataIntegrityViolationException e) {
+            throw AgentErrors.agentAlreadyRecreated();
+        }
     }
 
     /**
@@ -133,9 +146,9 @@ public class AgentService {
      * 응답을 그대로 돌려주면 사실과 다르다(SEQ-01: "등록 응답은 즉시 탐색이 끝난 뒤 반환한다").
      */
     @Transactional(readOnly = true)
-    public AgentResponse createdResponse(Long agentId, Long sourceAgentId) {
+    public AgentResponse createdResponse(Long agentId) {
         Agent agent = agentRepository.findById(agentId).orElseThrow();
-        return AgentResponse.created(agent, sourceAgentId, orderIdOf(agent),
+        return AgentResponse.created(agent, orderIdOf(agent),
                 paymentSummaryOf(agent, AgentPaymentSummary::listItem));
     }
 
@@ -157,11 +170,13 @@ public class AgentService {
         // 한 건 더 읽어 다음 페이지 존재 여부를 판단한다. 그 한 건은 응답에 싣지 않는다.
         boolean hasNext = found.size() > page.limit();
         List<Agent> items = hasNext ? found.subList(0, page.limit()) : found;
-        Map<Long, AgentPaymentSummary> payments = paymentRepository
-                .findByAgentIdIn(items.stream().map(Agent::getId).toList()).stream()
+        List<Long> ids = items.stream().map(Agent::getId).toList();
+        Map<Long, AgentPaymentSummary> payments = paymentRepository.findByAgentIdIn(ids).stream()
                 .collect(Collectors.toMap(Payment::getAgentId, AgentPaymentSummary::listItem));
+        Map<Long, Long> orders = orderRepository.findByAgentIdIn(ids).stream()
+                .collect(Collectors.toMap(Order::getAgentId, Order::getId));
         List<AgentResponse> mapped = items.stream()
-                .map(agent -> AgentResponse.listItem(agent, payments.get(agent.getId())))
+                .map(agent -> AgentResponse.listItem(agent, payments.get(agent.getId()), orders.get(agent.getId())))
                 .toList();
 
         if (!hasNext) {
@@ -223,7 +238,7 @@ public class AgentService {
 
         flushForVersion();
         activateAfterCommit(agent);
-        return AgentResponse.created(agent, null, orderIdOf(agent),
+        return AgentResponse.created(agent, orderIdOf(agent),
                 paymentSummaryOf(agent, AgentPaymentSummary::listItem));
     }
 
