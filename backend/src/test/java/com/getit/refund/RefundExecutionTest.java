@@ -284,7 +284,7 @@ class RefundExecutionTest {
         // 이 결제에는 주문이 없다 — 확정이 끝내 실패한 상황이다.
         jdbcClient.sql("DELETE FROM `order` WHERE id = :id").param("id", orderId).update();
 
-        compensationService.compensate(paymentId);
+        compensationService.compensate(paymentId, "pk-original");
 
         Refund refund = refundRepository.findByPaymentId(paymentId).orElseThrow();
         assertThat(refund.getCause()).isEqualTo(RefundCause.APPROVAL_COMPENSATION);
@@ -300,7 +300,7 @@ class RefundExecutionTest {
         jdbcClient.sql("UPDATE listing SET status = 'PAYMENT_PENDING' WHERE id = :id")
                 .param("id", listingId).update();
         jdbcClient.sql("DELETE FROM `order` WHERE id = :id").param("id", orderId).update();
-        compensationService.compensate(paymentId);
+        compensationService.compensate(paymentId, "pk-original");
         cancelSucceeds();
 
         refundExecutor.execute(refundRepository.findByPaymentId(paymentId).orElseThrow().getId());

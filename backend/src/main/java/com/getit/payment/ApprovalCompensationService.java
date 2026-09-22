@@ -1,5 +1,6 @@
 package com.getit.payment;
 
+import com.getit.contract.NotificationService;
 import com.getit.matching.MatchingRepository;
 import com.getit.refund.Refund;
 import com.getit.refund.RefundCause;
@@ -24,7 +25,8 @@ import org.springframework.transaction.annotation.Transactional;
  * <h2>보상 환불은 주문이 없다</h2>
  * {@code refund.order_id}가 {@code null}인 유일한 경우다 — 주문이 애초에 만들어지지 않았기
  * 때문이다(ERD §4.5). 실제 카드 취소는 {@code RefundExecutor}가 집어 가고, 그때
- * {@code payment CANCELLED}까지 함께 적힌다.
+ * {@code payment CANCELLED}까지 함께 적힌다. 그 취소가 가능하도록 <b>여기서 승인 키를
+ * 다시 적는다</b> — 확정 트랜잭션이 롤백되면 그 값이 사라지기 때문이다.
  *
  * <p>매물 재공개와 에이전트 종결은 여기서 한다. 그 둘을 하지 않으면 매물이 영원히
  * {@code PAYMENT_PENDING}에 갇히고 에이전트도 빠져나오지 못한다(ERD §5.2).
@@ -47,17 +49,20 @@ public class ApprovalCompensationService {
     private final RefundRepository refundRepository;
     private final PaymentFinalizer finalizer;
     private final MatchingRepository matchingRepository;
+    private final NotificationService notificationService;
 
     public ApprovalCompensationService(
             PaymentRepository paymentRepository,
             RefundRepository refundRepository,
             PaymentFinalizer finalizer,
-            MatchingRepository matchingRepository) {
+            MatchingRepository matchingRepository,
+            NotificationService notificationService) {
 
         this.paymentRepository = paymentRepository;
         this.refundRepository = refundRepository;
         this.finalizer = finalizer;
         this.matchingRepository = matchingRepository;
+        this.notificationService = notificationService;
     }
 
     /**
@@ -85,7 +90,7 @@ public class ApprovalCompensationService {
             }
         }
         log.error("확정을 완성하지 못해 보상 환불로 넘어간다. payment={}", paymentId);
-        compensate(paymentId);
+        compensate(paymentId, providerPaymentKey);
     }
 
     /**
@@ -95,8 +100,23 @@ public class ApprovalCompensationService {
      * 안에서 외부 호출을 하지 않기 위해서다.
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void compensate(Long paymentId) {
+    public void compensate(Long paymentId, String providerPaymentKey) {
         Payment payment = paymentRepository.findById(paymentId).orElseThrow();
+
+        // 승인은 실제로 성공했다. 그런데 그 사실을 적은 트랜잭션이 롤백되면서 상태와 승인 키가
+        // 함께 사라졌으므로 여기서 다시 적는다. 이 키가 없으면 RefundExecutor가 취소할 대상을
+        // 찾지 못해 보상 환불이 그 자리에서 REVIEW_REQUIRED로 죽고, 결제는 UNKNOWN에 남아
+        // 대사 스케줄러가 30초마다 같은 실패를 영원히 반복한다(실측: 개발서버 payment=12).
+        // AC-AP-PAY-008의 "승인은 성공 상태로 유지되고 카드 취소로 상쇄"가 이 뜻이다.
+        //
+        // 저장을 명시적으로 부른다. recover()가 같은 빈 안에서 이 메서드를 부르면 프록시를
+        // 거치지 않아 아래 REQUIRES_NEW가 걸리지 않고, 그러면 이 엔티티가 detached라
+        // 더티 체킹만으로는 값이 남지 않는다.
+        if (payment.getProviderPaymentKey() == null && providerPaymentKey != null) {
+            payment.succeed(providerPaymentKey);
+            paymentRepository.save(payment);
+        }
+
         refundRepository.findByPaymentId(paymentId).orElseGet(() -> refundRepository.save(
                 Refund.requested(
                         // 주문이 없다. 보상 환불만 order_id가 NULL이다(ERD §4.5).
@@ -112,5 +132,13 @@ public class ApprovalCompensationService {
             // 끝나지 않는다(ERD §5.2).
             matchingRepository.finishAgent(payment.getAgentId(), "PAYMENT_FAILED");
         }
+
+        // AC-AP-PAY-008이 요구하는 보상 환불 알림. 문구가 카드 거절과 달라야 한다 —
+        // 카드는 정상 승인됐고 사용자가 카드에 대해 할 일이 없다(AP-NOTIFY-003).
+        notificationService.notify(
+                payment.getBuyerId(), "AUTO_PURCHASE_COMPENSATED", payment.getAgentId(),
+                "결제가 취소되어 환불 처리 중입니다",
+                "승인은 됐지만 주문을 만들지 못해 결제를 취소했습니다. 결제하신 카드로 환불됩니다.",
+                payment.getAgentId() == null ? null : "/reverse/" + payment.getAgentId());
     }
 }

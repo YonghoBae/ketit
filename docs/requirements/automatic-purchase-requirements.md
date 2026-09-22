@@ -62,6 +62,7 @@
 | AP-MATCH-007 | Partial purchase is forbidden and quantity must match exactly. |
 | AP-MATCH-008 | The listing row lock precedes conditional agent claim, and listing-triggered automatic matching wins a concurrent manual purchase for that listing. |
 | AP-MATCH-009 | Dutch unit price is calculated at match time and snapshotted. |
+| AP-MATCH-010 | An agent never matches a listing its own owner is selling. |
 | AP-PAY-001 | Claim transaction writes listing/agent PAYMENT_PENDING and payment REQUESTED. |
 | AP-PAY-002 | Before one external authorization after claim commit, a durable provider idempotency key and order id are committed; every retry or restart reuses the same key so the provider's own idempotency guarantee prevents a second charge. |
 | AP-PAY-003 | Success writes payment SUCCEEDED, order PAID, listing SOLD, and agent DONE atomically. |
@@ -196,6 +197,9 @@ seller_status        = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
   - 수동 구매·가격제안 결제·예약 만료도 같은 매물 행 잠금을 지나므로, 먼저 잠금을 잡은 쪽이 이기고 진 쪽은 바뀐 상태를 보고 종료한다.
   - 자동 매칭이 동시 수동 구매를 이기는 근거는 매물 등록·수정 매칭이 그 매물의 등록·수정 트랜잭션 안에서, 이미 매물 행 잠금을 보유한 상태로 실행된다는 것이다. 따라서 그 경쟁에서는 자동 매칭이 항상 먼저 잠금을 보유한다.
   - 밀린 후보에게는 알림을 보내지 않는다.
+- **AP-MATCH-010** 에이전트는 자기 소유자가 판매하는 매물을 매칭하지 않는다. `listing.seller_id = agent.user_id`인 매물은 SQL 후보 선별을 통과하더라도 상세 매칭에서 제외한다.
+  - 수동 구매의 `SELF_PURCHASE_FORBIDDEN`과 같은 규칙이며 자동구매에서의 표현이다. 구매자에게는 오류를 돌려줄 자리가 없으므로 후보에서 조용히 빠진다.
+  - 본인 매물을 체결하면 승인까지 나간 뒤 주문·채팅방 생성이 실패한다. 채팅방은 판매자와 구매자가 서로 다름을 전제하기 때문이다(OFFER-CHAT-001). 그 경우 보상 환불로만 풀리고 에이전트는 `PAYMENT_FAILED`로 끝난다.
 - **AP-MATCH-009** 더치옥션 장당 가격은 `max(최저가, 시작가 - 하락폭 × ⌊(now - 시작시각) / 하락간격⌋)`로 체결 시각에 계산하고 `payment`와 `order`에 스냅샷한다.
   - 더치 가격은 DB에 갱신하지 않고 가격 변동 이력 테이블도 두지 않는다. 스냅샷 이후의 가격 하락은 확정된 주문 금액을 바꾸지 않는다.
 
@@ -346,6 +350,7 @@ seller_status        = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
 | AC-AP-MATCH-007 | 매수 2 조건 에이전트 | 매수 3 매물이 등록되고 부분 구매를 시도 | 후보 제외로 listing AVAILABLE, agent ACTIVE, 부분 구매는 기능 자체가 없으므로 404, order 0건 | 0 | 알림 없음 | 카드 승인 호출 없음 |
 | AC-AP-MATCH-008 | 같은 매물을 노리는 구매자 두 명의 수동 구매와 매물 등록·수정 트리거 자동 매칭이 동시 도착 | 두 경로가 같은 매물 행 잠금을 경합 | 등록·수정 트랜잭션이 매물 행 잠금을 보유한 채 매칭을 실행하므로 그 경쟁에서는 자동 매칭이 승리하고, 그 외 일반 동시 경쟁은 먼저 매물 행 잠금을 잡은 경로만 체결, listing은 1회만 PAYMENT_PENDING, order 1건, 진 쪽은 바뀐 상태를 확인한 뒤 종료하고 수동 구매자는 409 충돌 응답 | 승리한 경로만 카드 승인 1회 | 체결자 1명만 알림 | 승인 성공 1건, 중복 승인 0건 |
 | AC-AP-MATCH-009 | 시작가 100,000원·하락폭 10,000원·간격 10분인 더치 매물 | 두 번째 하락 직후 매칭이 체결되고 이후 가격이 더 하락 | payment.unit_price와 order.price가 체결 시각 계산값 80,000원으로 고정, 이후 하락에도 불변, 총액은 단가×매수+배송비 | 카드 승인 1회, 금액은 스냅샷 총액 | 체결 알림 1건 | 스냅샷 금액으로 승인 성공 |
+| AC-AP-MATCH-010 | 구매자 B가 스스로 등록한 매물과, 그 매물 조건에 맞는 B 소유 에이전트 | 매물 트리거와 에이전트 트리거를 각각 발생시킴 | 두 방향 모두 후보에서 제외되어 listing AVAILABLE 유지, agent ACTIVE 유지, payment 0건, order 0건 | 0 | 알림 없음 | 카드 승인 호출 없음 |
 
 ### 10.3 카드 결제·복구
 
@@ -425,6 +430,7 @@ Task 1–5 산출물의 교차 정합 결과다. 각 `AP-*` 요구사항은 아�
 | TRACE-AP-MATCH-007 | `agent.quantity` = `listing.quantity` 정확 일치(§3.6), `ix_listing_match`의 `quantity` 축 | 7, 14(`quantity` 파라미터 부재) / 내부: 상세 매칭 | SEQ-02 | §10.2 AC-AP-MATCH-007 |
 | TRACE-AP-MATCH-008 | `listing` 행 잠금 대상 `status`, `agent.status` 조건부 갱신, `ux_order_listing`, `ux_payment_agent`, §5.1·§5.2 | 14, 15 / 내부: 매물 등록·수정 트리거 매칭 | SEQ-09, SEQ-10, SEQ-11 | §10.2 AC-AP-MATCH-008 |
 | TRACE-AP-MATCH-009 | `listing_dutch`(`start_price`, `floor_price`, `step_amount`, `step_interval_min`, `started_at`), `payment.unit_price`·`total_amount`, `` `order`.price `` | 내부: 더치 틱, 체결 시각 단가 계산 | SEQ-03 | §10.2 AC-AP-MATCH-009 |
+| TRACE-AP-MATCH-010 | `listing.seller_id`, `agent.user_id` | 내부: 상세 매칭 | SEQ-01, SEQ-02 | §10.2 AC-AP-MATCH-010 |
 | TRACE-AP-PAY-001 | `payment`(`status = REQUESTED`, `unit_price`·`quantity`·`shipping_fee`·`total_amount` 스냅샷), `listing.status`·`agent.status`의 `PAYMENT_PENDING`, §5.3 `(신규) → REQUESTED` | 14, 15 / 내부: 매칭 선점 트랜잭션 | SEQ-01, SEQ-02, SEQ-04 | §10.3 AC-AP-PAY-001 |
 | TRACE-AP-PAY-002 | `payment.provider_idempotency_key`·`provider_order_id`, `ux_payment_provider_idem`, `ux_payment_provider_order`, `ix_payment_method_open` | 3(직렬화 불변식 보호) / 내부: 승인 전 마커 커밋 | SEQ-04(마커 커밋 → 승인 1회, 재시도는 같은 Idempotency-Key) | §10.3 AC-AP-PAY-002 |
 | TRACE-AP-PAY-003 | `payment.status = SUCCEEDED`·`provider_payment_key`, `` `order` ``(`ux_order_payment`·`ux_order_listing`·`ux_order_agent`), `listing SOLD`, `agent DONE` | 14, 16, 19 / 내부: 결과 트랜잭션 | SEQ-04, SEQ-06, SEQ-07 | §10.3 AC-AP-PAY-003 |
