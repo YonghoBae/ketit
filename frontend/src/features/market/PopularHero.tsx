@@ -15,10 +15,11 @@ export type PopularHeroItem = {
   ddayLabel?: string
 }
 
-function Poster({ item }: { item: PopularHeroItem }) {
+function Poster({ item, load, priority, onSettled }: { item: PopularHeroItem; load: boolean; priority: boolean; onSettled: () => void }) {
   const [failed, setFailed] = useState(false)
   if (!item.posterUrl || failed) return <div className="grid aspect-[3/4] w-full shrink-0 place-items-center overflow-hidden bg-soft" role="img" aria-label={`${item.title} 포스터 준비 중`}><span aria-hidden="true" className="text-5xl font-black leading-none text-ink opacity-5">K</span></div>
-  return <div className="aspect-[3/4] w-full shrink-0 overflow-hidden bg-soft"><img src={item.posterUrl} alt={`${item.title} 포스터`} draggable={false} onError={() => setFailed(true)} className="size-full select-none object-cover" /></div>
+  if (!load) return <div aria-hidden="true" className="aspect-[3/4] w-full shrink-0 overflow-hidden bg-soft" />
+  return <div className="aspect-[3/4] w-full shrink-0 overflow-hidden bg-soft"><img src={item.posterUrl} alt={`${item.title} 포스터`} width={320} height={480} loading={priority ? 'eager' : 'lazy'} decoding="async" fetchPriority={priority ? 'high' : 'auto'} draggable={false} onLoad={onSettled} onError={() => { setFailed(true); onSettled() }} className="size-full select-none object-cover" /></div>
 }
 
 function TicketTear() {
@@ -41,8 +42,19 @@ export default function PopularHero({ items, description, heading = '많이 본 
   const suppressClick = useRef(false)
   const [selected, setSelected] = useState(0)
   const [activePosition, setActivePosition] = useState(positionRef.current)
+  const [settledPosters, setSettledPosters] = useState<Set<number>>(() => new Set())
   const [dragging, setDragging] = useState(false)
   const carouselItems = items.length > 1 ? [...items, ...items, ...items] : items
+  const activePosterSettled = !carouselItems[activePosition]?.posterUrl || settledPosters.has(activePosition)
+
+  const markPosterSettled = (position: number) => {
+    setSettledPosters((current) => {
+      if (current.has(position)) return current
+      const next = new Set(current)
+      next.add(position)
+      return next
+    })
+  }
 
   const scrollToPosition = (position: number, behavior: ScrollBehavior = 'smooth') => {
     const viewport = viewportRef.current
@@ -215,6 +227,14 @@ export default function PopularHero({ items, description, heading = '많이 본 
           {carouselItems.map((item, position) => {
             const index = position % items.length
             const accessible = items.length === 1 || (position >= items.length && position < items.length * 2)
+            // 무한 순환을 위해 데이터는 세 벌이지만 이미지까지 15장을 한꺼번에 디코딩할
+            // 필요는 없다. 선택 카드와 바로 양옆만 준비하고 이동할 때 다음 이미지를 연다.
+            // 가운데 이미지만 높은 우선순위로 받아 첫 화면의 LCP 요청을 다른 포스터가
+            // 가로막지 않게 한다.
+            const distanceFromActive = Math.abs(position - activePosition)
+            // 첫 요청은 가운데 한 장뿐이다. 그 이미지가 로드·실패로 정리된 뒤에야 양옆을
+            // 요청해 10MB가 넘는 옆 포스터가 LCP 이미지의 대역폭을 빼앗지 않게 한다.
+            const shouldLoadPoster = items.length === 1 || activePosition === position || (activePosterSettled && distanceFromActive <= 1)
             return <li key={`${position}-${item.id}`} ref={(node) => { slideRefs.current[position] = node }} aria-hidden={accessible ? undefined : true} className={styles.slide}>
             <Link
               to={`/performances/${item.id}`}
@@ -232,7 +252,7 @@ export default function PopularHero({ items, description, heading = '많이 본 
               className={`group relative flex select-none flex-col overflow-hidden rounded-md border bg-surface transition-[border-color,transform,opacity] duration-300 ease-out motion-reduce:transition-none hover:-translate-y-0.5 focus-visible:z-20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-deep ${activePosition === position ? 'z-10 scale-[1.035] border-brand-green-line sm:scale-[1.04]' : 'z-0 scale-[0.92] border-line opacity-60 sm:scale-[0.88]'}`}
             >
               <div className="relative">
-                <Poster item={item} />
+                <Poster item={item} load={shouldLoadPoster} priority={activePosition === position} onSettled={() => markPosterSettled(position)} />
                 {item.ddayLabel && <span className="absolute left-2 top-2 rounded-sm bg-orange px-2 py-1 text-xs font-extrabold text-white shadow-sm">{item.ddayLabel}</span>}
               </div>
               <TicketTear />

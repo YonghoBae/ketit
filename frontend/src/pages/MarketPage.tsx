@@ -28,16 +28,18 @@ export default function MarketPage() {
     <div className="flex flex-col gap-8 md:gap-10">
       <h1 className="sr-only">마켓</h1>
       {USE_REAL_API ? <ApiLastcallHero /> : <LastcallHero tickets={tickets} />}
-      {USE_REAL_API && <PopularShelfSection />}
-      <HomeDutchSection
-        load={USE_REAL_API ? loadHomeDutch : homeDutchPreview}
-        preview={!USE_REAL_API}
-        detailPath={USE_REAL_API ? undefined : previewDetailPath}
-      />
+      {USE_REAL_API && <div className="[contain-intrinsic-size:auto_36rem] [content-visibility:auto]"><PopularShelfSection /></div>}
+      <div className="[contain-intrinsic-size:auto_32rem] [content-visibility:auto]">
+        <HomeDutchSection
+          load={USE_REAL_API ? loadHomeDutch : homeDutchPreview}
+          preview={!USE_REAL_API}
+          detailPath={USE_REAL_API ? undefined : previewDetailPath}
+        />
+      </div>
       {/* loadRecentListings(limit, signal) — 시그니처가 (limit, signal)이라 그대로
           load={loadRecentListings}를 넘기면 useShelf가 주는 signal이 limit 자리로 들어간다. */}
       {USE_REAL_API && (
-        <RecentListingsSection load={(signal) => loadRecentListings(6, signal)} />
+        <div className="[contain-intrinsic-size:auto_28rem] [content-visibility:auto]"><RecentListingsSection load={(signal) => loadRecentListings(6, signal)} /></div>
       )}
     </div>
   )
