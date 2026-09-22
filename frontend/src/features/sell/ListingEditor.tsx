@@ -15,7 +15,7 @@ import type { ListingWorkspace, SellerEligibility } from './listingWorkspace'
 import TicketOcr from './TicketOcr'
 import { applyOcrSuggestion } from './ocrSuggestions'
 import SellPrerequisites from './SellPrerequisites'
-import { ChoiceChips, DutchPreview, GradeSelect, Label, NumberCells, Question, SaleTypeTiles, ShowCard, StepBar, Stepper, chipClass, fieldClass, sessionLabel } from './sellControls'
+import { ChoiceChips, DatePicker, DutchPreview, GradePicker, Label, NumberCells, PickerField, Question, SaleTypeTiles, ShowCard, StepBar, Stepper, TimePicker, chipClass, dateLabel, fieldClass, sessionLabel } from './sellControls'
 
 /** 배송은 제공하지 않는다(2026-09-18 결정). 전달은 당사자가 PIN·현장·직접 협의로 알아서 한다. 옛 매물이 SHIPPING을 갖고 있으면 그 칩만 읽기용으로 보인다. */
 const deliveryOptions = [['PIN', '모바일 PIN'], ['ONSITE', '현장 전달'], ['OTHER', '직접 협의']] as const
@@ -45,9 +45,19 @@ function SessionDateTimeField({ value, error, min, max, onChange }: {
   return <fieldset className="grid gap-3 rounded-md border border-line bg-surface p-4">
     <legend className="px-1 text-sm font-bold text-ink">공연 회차 일시</legend>
     <p className="text-xs text-ink-secondary">티켓에 적힌 날짜와 시간을 골라주세요.</p>
+    {/* 날짜·시간 모두 앱이 그리는 바텀시트다. 네이티브 `date`·`time`은 iOS 휠 · 안드로이드
+        다이얼로그 · 데스크톱 `mm/dd/yyyy`로 기기마다 달리 떴고 Firefox는 피커가 없었다. */}
     <div className="grid grid-cols-2 gap-3">
-      <label className="grid gap-2 text-sm font-bold text-ink">날짜<input type="date" name="sessionDate" autoComplete="off" className={fieldClass} value={date} min={min} max={max} aria-invalid={error ? true : undefined} onChange={(event) => join(event.target.value, time)} /></label>
-      <label className="grid gap-2 text-sm font-bold text-ink">시간<input type="time" name="sessionTime" autoComplete="off" className={fieldClass} value={time} aria-invalid={error ? true : undefined} onChange={(event) => join(date, event.target.value)} /></label>
+      <div className="grid min-w-0 gap-2 text-sm font-bold text-ink">날짜
+        <PickerField label="날짜" title="날짜 고르기" text={date ? dateLabel(date) : ''} placeholder="날짜 선택" invalid={Boolean(error)}>
+          {(close) => <DatePicker value={date} min={min} max={max} onPick={(next) => { join(next, time); close() }} />}
+        </PickerField>
+      </div>
+      <div className="grid min-w-0 gap-2 text-sm font-bold text-ink">시간
+        <PickerField label="시간" title="시간 고르기" text={time} placeholder="시간 선택" invalid={Boolean(error)}>
+          {(close) => <TimePicker value={time} onPick={(next) => join(date, next)} onDone={close} />}
+        </PickerField>
+      </div>
     </div>
     {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
   </fieldset>
@@ -121,7 +131,9 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
       if (!form) return
       const target = form.querySelector<HTMLElement>('[aria-invalid="true"]') ?? form.querySelector<HTMLElement>('[role="alert"]')
       target?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) target.focus({ preventScroll: true })
+      // 오류 칸이 늘 `input`인 것은 아니다 — 날짜·시간·좌석 등급은 시트를 여는 `button`이다.
+      // 태그로 거르면 그 셋에서 포커스가 안 움직여 판매자가 어디가 틀렸는지 손으로 찾아야 한다.
+      if (target?.matches('input, textarea, select, button, [tabindex]')) target.focus({ preventScroll: true })
     })
   }
 
@@ -269,7 +281,12 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
             {sessions.map((item) => { const value = seoulInput(item.startsAt); return <button key={item.id} type="button" role="radio" aria-checked={draft.session === value} className={chipClass(draft.session === value)} onClick={() => change('session', value)}>{sessionLabel(value)}</button> })}
             {sessionCursor && <button type="button" className={chipClass(false)} disabled={sessionLoading} onClick={() => void moreSessions()}>{sessionLoading ? '불러오는 중…' : '회차 더 보기'}</button>}
           </div>}
-          <SessionDateTimeField value={draft.session} error={errors.session} min={performance.startsOn} max={performance.endsOn} onChange={(value) => change('session', value)} />
+          {/* 달력의 하한은 공연 시작일이 아니라 '오늘과 공연 시작일 중 늦은 쪽'이다. 공연 기간이
+              이미 시작된 장기 공연에서는 지난 날짜가 전부 눌리는데, 고르고 나면 `미래의 공연 회차를
+              입력해주세요`로 되돌아온다 — 못 고르게 하는 쪽이 짧다. */}
+          <SessionDateTimeField value={draft.session} error={errors.session} max={performance.endsOn}
+            min={performance.startsOn > seoulInput(new Date().toISOString()).slice(0, 10) ? performance.startsOn : seoulInput(new Date().toISOString()).slice(0, 10)}
+            onChange={(value) => change('session', value)} />
         </div>}
       </>}
 
@@ -279,7 +296,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
         {!!metadataError && <ErrorState error={metadataError} action={<Button onClick={() => setMetadataRetry((value) => value + 1)}>공연 정보 다시 불러오기</Button>} />}
         {grades && (grades.faceValueInputRequired
           ? <div className="grid grid-cols-2 gap-3">{text('seatGrade', '좌석 등급', { maxLength: 30 })}{text('faceValue', '정가', { type: 'number', min: 1, step: 1, max: 100000000 })}</div>
-          : <div className="grid gap-2"><Label>좌석 등급</Label><GradeSelect grades={grades.grades} value={draft.seatGrade} error={errors.seatGrade} onPick={(name) => change('seatGrade', name)} /></div>)}
+          : <div className="grid gap-2"><Label>좌석 등급</Label><GradePicker grades={grades.grades} value={draft.seatGrade} error={errors.seatGrade} onPick={(name) => change('seatGrade', name)} /></div>)}
         <div className="grid gap-2"><Label>좌석 형태</Label><ChoiceChips label="좌석 형태" options={seatTypeOptions} value={draft.seatType} onToggle={(value) => { change('seatType', value); change('adjacent', false); change('numbers', '') }} /></div>
         <div className="flex items-center justify-between gap-3"><Label>매수</Label><Stepper label="매수" value={draft.quantity} max={MAX_QUANTITY} onChange={(value) => change('quantity', value)} /></div>
         {errors.quantity && <p role="alert" className="text-sm text-red-800">{errors.quantity}</p>}
