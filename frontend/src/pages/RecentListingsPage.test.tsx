@@ -17,7 +17,7 @@ const show = () => render(<MemoryRouter><RecentListingsPage /></MemoryRouter>)
 
 afterEach(() => vi.restoreAllMocks())
 
-describe('방금 올라온 매물 전체보기', () => {
+describe('신규 티켓 전체보기', () => {
   it('첫 페이지를 그리고 더 보기로 다음 페이지를 이어 붙인다', async () => {
     const load = vi.spyOn(api, 'loadRecentListings')
       .mockResolvedValueOnce({ items: [item(1), item(2)], pricedAt, nextCursor: 'c1', hasNext: true })
@@ -49,14 +49,14 @@ describe('방금 올라온 매물 전체보기', () => {
     expect(await screen.findByText('다음 페이지를 불러오지 못했어요.')).toBeInTheDocument()
     expect(screen.getByText('공연 1')).toBeInTheDocument()
     // 1페이지가 살아 있으므로 페이지 전체가 오류 화면이 되지 않는다.
-    expect(screen.queryByText('방금 올라온 매물을 불러오지 못했어요.')).not.toBeInTheDocument()
+    expect(screen.queryByText('신규 티켓을 불러오지 못했어요.')).not.toBeInTheDocument()
   })
 
   it('첫 페이지가 실패하면 페이지 전체가 오류다', async () => {
     vi.spyOn(api, 'loadRecentListings').mockRejectedValue(new Error('조회 실패'))
     show()
 
-    expect(await screen.findByText('방금 올라온 매물을 불러오지 못했어요.')).toBeInTheDocument()
+    expect(await screen.findByText('신규 티켓을 불러오지 못했어요.')).toBeInTheDocument()
   })
 
   it('비어 있으면 검색으로 나갈 길을 준다', async () => {

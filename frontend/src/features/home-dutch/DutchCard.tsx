@@ -24,23 +24,26 @@ function dropLine(item: DutchItem, state: ReturnType<typeof presentation>) {
 }
 
 /**
- * 정가에서 최저가까지 얼마나 내려왔는가(%). 최저가에 닿으면 가득 찬다.
+ * 더 내려갈 곳이 없는 매물. 서버가 다음 가격과 다음 시각을 둘 다 비우면 그 뜻이다.
  *
- * 남은 시간이 아니라 내려온 값을 재는 이유는, 한 카드의 막대가 1초마다 조금씩 차면
- * "다음 인하까지"와 같은 말이 되어 바로 위 줄과 중복되기 때문이다. 이 막대는 매물끼리
- * 비교되는 값 — 어느 것이 바닥에 가까운가 — 을 말한다.
+ * **여기에 진행 막대를 두지 않는다**(2026-09-23). 2026-09-22에는 `정가 → 최저가` 구간의
+ * 진행률을 막대로 그렸는데, 그 막대가 하는 말이 정확히 "아직 이만큼 더 내려갈 수 있다"라서
+ * 홈에서 가장 잘 보이는 자리에 바닥까지의 거리를 정량으로 방송했다. 자동인하는 기다림에
+ * 위험이 있어야 성립하는 방식인데 그 막대는 기다릴 이유를 친절하게 알려 준다.
  *
- * `faceValue <= floorPrice`는 정상 데이터가 아니지만(정가보다 높은 최저가) 0으로 나누지
- * 않도록 가득 찬 것으로 본다.
+ * 이 앱은 다른 어디에서도 `floorPrice` 금액을 찍지 않는다(상세 화면도 `다음 가격`과
+ * 최저가 도달 여부만 말한다) — 바닥을 드러내던 요소는 그 막대 하나뿐이었다.
+ *
+ * 막대를 "다음 인하까지 남은 시간"으로 바꾸는 안도 있었지만 응답에 인하 간격이 없어
+ * (`floorPrice`·`nextUnitPrice`·`nextDropAt`뿐) 채울 비율을 낼 수 없다. countdown 줄이
+ * "값이 살아서 내려간다"를 이미 말하므로 막대 없이 간다.
  */
-function dropProgress(item: DutchItem) {
-  const span = item.faceValue - item.dutch.floorPrice
-  if (span <= 0) return 100
-  return Math.min(100, Math.max(0, Math.round(((item.faceValue - item.currentUnitPrice) / span) * 100)))
+function atFloor(item: DutchItem) {
+  return item.dutch.nextDropAt === null && item.dutch.nextUnitPrice === null
 }
 
 /**
- * `가격이 내려가는 티켓` 카드 하나. 홈 구획과 전체보기(`/dutch`)가 같은 것을 쓴다.
+ * `자동인하 티켓` 카드 하나. 홈 구획과 전체보기(`/dutch`)가 같은 것을 쓴다.
  *
  * **가격은 서버가 준 `currentUnitPrice`를 그대로 그린다.** 클라이언트는 남은 시간만 센다 —
  * 카운트다운이 0이 되면 `presentation`이 `가격 확인 중`으로 바꾸고, 새 가격을 가져오는 것은
@@ -71,14 +74,17 @@ export default function DutchCard({ item, serverNow, preview = false, detailPath
         </p>
         {/* 이 구획이 파는 것은 "얼마인가"가 아니라 "얼마로, 언제 내려가는가"다. 값이 아직
             확정되지 않은 상태(`가격 확인 중`)도 같은 자리에 같은 크기로 적는다 — 상태마다
-            줄이 생겼다 없어지면 1초마다 카드 높이가 흔들린다. */}
-        <p className="mt-1 text-[11.5px] font-semibold leading-tight text-green-deep tabular-nums">{dropLine(item, state)}</p>
-        {/* 정가에서 최저가까지 얼마나 내려왔는지. 위 문장과 같은 값을 다르게 말할 뿐이라
-            보조기기에는 숨긴다. 폭 전환은 compositor 친화 속성이 아니지만 1초에 한 번,
-            재조회가 새 가격을 가져온 순간에만 움직인다. */}
-        <span aria-hidden className="mt-1.5 block h-1 overflow-hidden rounded-pill bg-soft">
-          <span className="block h-full rounded-pill bg-green-deep transition-[width] duration-500 motion-reduce:transition-none" style={{ width: `${dropProgress(item)}%` }} />
-        </span>
+            줄이 생겼다 없어지면 1초마다 카드 높이가 흔들린다.
+
+            바닥에 닿은 매물은 문장 대신 배지다. `최저가 도달`은 완료형이라 "끝났다"로
+            읽히는데, 사는 쪽에서 이 상태의 뜻은 "이게 바닥값이라 더 기다릴 것이 없다"라서
+            기다림을 끝내는 신호여야 한다. 이 상태를 아예 숨기지는 않는다 — 숨기면 가격만
+            덩그러니 남아 오지 않을 인하를 기다리게 된다. */}
+        <p className="mt-1 flex min-h-[1.15em] items-center text-[11.5px] font-semibold leading-tight text-green-deep tabular-nums">
+          {atFloor(item)
+            ? <span className="rounded-pill bg-green-soft px-2 py-0.5 leading-none">최저가</span>
+            : dropLine(item, state)}
+        </p>
       </div>
     </Link>
   </li>

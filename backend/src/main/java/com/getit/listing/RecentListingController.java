@@ -35,7 +35,7 @@ public class RecentListingController {
     }
 
     @GetMapping("/api/home/recent-listings")
-    @Operation(summary = "방금 올라온 매물", description = "판매 가능한 매물을 등록 역순으로 최대 limit개. 더치 매물의 가격은 pricedAt 한 시각으로 계산합니다.")
+    @Operation(summary = "신규 티켓", description = "판매 가능한 매물을 등록 역순으로 최대 limit개. 더치 매물의 가격은 pricedAt 한 시각으로 계산합니다.")
     @Parameter(name = "limit", in = ParameterIn.QUERY, schema = @Schema(type = "integer", minimum = "1", maximum = "100", defaultValue = "5"))
     @Parameter(name = "cursor", in = ParameterIn.QUERY, schema = @Schema(type = "string"))
     public ResponseEntity<RecentListingResponse.Page> recentListings(

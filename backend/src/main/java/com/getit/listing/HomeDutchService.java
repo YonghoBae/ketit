@@ -9,7 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 홈 "가격이 내려가는 티켓" 카드의 목록. 정본은 listing-api.md {@code GET /api/home/dutch-listings}와 {@code LIST-DUTCH-008}이다.
+ * 홈 "자동인하 티켓" 카드의 목록. 정본은 listing-api.md {@code GET /api/home/dutch-listings}와 {@code LIST-DUTCH-008}이다.
  *
  * <p>요청마다 서버 시각을 한 번 고정해 SQL 정렬과 응답의 가격 파생값에 같이 쓴다. 그래야 한 응답의 모든 행이
  * 같은 시각의 스냅샷이 되고 {@code pricedAt}이 그 시각을 그대로 말한다. 계산 결과는 어디에도 쓰지 않는다

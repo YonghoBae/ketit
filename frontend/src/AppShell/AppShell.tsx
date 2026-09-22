@@ -81,8 +81,8 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
   { path: '/ranking', chrome: { backBar: { title: '인기 순위' }, wide: true, bottomNav: true, padBottom: 'pb-24' } },
   // 홈 두 구획의 전체보기도 탭이 아니다. 들어오는 길이 홈 구획 머리글의 `전체보기` 하나라
   // 돌아갈 자리도 홈으로 확정된다 — `/lastcall`과 같은 이유로 `backTo`를 쓴다.
-  { path: '/dutch', chrome: { backBar: { title: '가격이 내려가는 티켓', backTo: '/' }, wide: true, bottomNav: true, padBottom: 'pb-24' } },
-  { path: '/recent', chrome: { backBar: { title: '방금 올라온 매물', backTo: '/' }, wide: true, bottomNav: true, padBottom: 'pb-24' } },
+  { path: '/dutch', chrome: { backBar: { title: '자동인하 티켓', backTo: '/' }, wide: true, bottomNav: true, padBottom: 'pb-24' } },
+  { path: '/recent', chrome: { backBar: { title: '신규 티켓', backTo: '/' }, wide: true, bottomNav: true, padBottom: 'pb-24' } },
   {
     path: '/tickets/:ticketId',
     // 하단 탭 대신 화면 자체의 고정 액션바가 자리를 쓴다.

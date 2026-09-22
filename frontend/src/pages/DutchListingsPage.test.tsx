@@ -22,7 +22,7 @@ const show = () => render(<MemoryRouter><DutchListingsPage /></MemoryRouter>)
 
 afterEach(() => vi.restoreAllMocks())
 
-describe('가격이 내려가는 티켓 전체보기', () => {
+describe('자동인하 티켓 전체보기', () => {
   it('첫 페이지를 그리고 더 보기로 다음 페이지를 이어 붙인다', async () => {
     const list = vi.spyOn(api.homeDutchApi, 'list')
       .mockResolvedValueOnce(page([item(1), item(2)], 'c1'))
@@ -73,6 +73,6 @@ describe('가격이 내려가는 티켓 전체보기', () => {
     vi.spyOn(api.homeDutchApi, 'list').mockRejectedValue(new Error('조회 실패'))
     show()
 
-    expect(await screen.findByText('가격이 내려가는 티켓을 불러오지 못했어요.')).toBeInTheDocument()
+    expect(await screen.findByText('자동인하 티켓을 불러오지 못했어요.')).toBeInTheDocument()
   })
 })

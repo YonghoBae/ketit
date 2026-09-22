@@ -11,7 +11,7 @@ import { EmptyNote } from '../features/my/ui'
 const PAGE_LIMIT = 100
 
 /**
- * 홈 `방금 올라온 매물`의 전체보기(`/recent`). 같은 엔드포인트를 같은 정렬(등록 역순)로
+ * 홈 `신규 티켓`의 전체보기(`/recent`). 같은 엔드포인트를 같은 정렬(등록 역순)로
  * 부르고 `limit`과 커서만 다르다.
  *
  * **이 화면이 생기기 전에는 최신 등록 매물을 여섯 건 너머로 볼 방법이 앱에 없었다.** 홈 구획이
@@ -29,9 +29,9 @@ export default function RecentListingsPage() {
     [])
   const { items, pricedAt, loading, loadingMore, error, moreError, hasNext, loadMore } = useCursorList(load, reloadKey)
 
-  if (loading) return <LoadingState message="방금 올라온 매물을 불러오는 중이에요." />
+  if (loading) return <LoadingState message="신규 티켓을 불러오는 중이에요." />
   if (error) {
-    return <ErrorState error={error} title="방금 올라온 매물을 불러오지 못했어요."
+    return <ErrorState error={error} title="신규 티켓을 불러오지 못했어요."
       action={<Button onClick={() => setReloadKey((value) => value + 1)}>다시 시도</Button>} />
   }
   if (items.length === 0) {
@@ -48,7 +48,7 @@ export default function RecentListingsPage() {
   // 렌더 중 `Date.now()`를 부르지 않는 이유이기도 하다 — 같은 렌더가 매번 다른 값을 낸다.
 
   return <div className="grid min-w-0 gap-4">
-    <h1 className="sr-only">방금 올라온 매물</h1>
+    <h1 className="sr-only">신규 티켓</h1>
     <ul className="grid min-w-0 gap-4">
       {items.map((item) => <li key={item.listingId} className="min-w-0">
         <ApiListingRow item={item} postedLabel={relativeTime(item.createdAt, pricedAt === null ? Date.parse(item.createdAt) : Date.parse(pricedAt))} />

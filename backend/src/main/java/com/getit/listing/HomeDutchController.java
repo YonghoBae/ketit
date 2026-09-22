@@ -38,7 +38,7 @@ public class HomeDutchController {
     }
 
     @GetMapping("/api/home/dutch-listings")
-    @Operation(summary = "가격이 내려가는 티켓", description = "판매 가능한 활성 더치 매물을 현재가 오름차순으로 최대 limit개. 모든 항목의 가격은 pricedAt 한 시각으로 계산합니다.")
+    @Operation(summary = "자동인하 티켓", description = "판매 가능한 활성 더치 매물을 현재가 오름차순으로 최대 limit개. 모든 항목의 가격은 pricedAt 한 시각으로 계산합니다.")
     @Parameter(name = "limit", in = ParameterIn.QUERY, schema = @Schema(type = "integer", minimum = "1", maximum = "100", defaultValue = "3"))
     @Parameter(name = "cursor", in = ParameterIn.QUERY, schema = @Schema(type = "string"))
     public ResponseEntity<HomeDutchResponse.Page> dutchListings(

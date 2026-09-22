@@ -24,7 +24,7 @@ export function relativeTime(isoDate: string, now: number) {
 }
 
 /**
- * 방금 올라온 매물 구획. **2행 가로 스크롤**이다 — 티켓링크 `티켓 오픈` 구획과 같은 짜임이고,
+ * 신규 티켓 구획. **2행 가로 스크롤**이다 — 티켓링크 `티켓 오픈` 구획과 같은 짜임이고,
  * 이 화면이 참고한 시안이 거기다.
  *
  * 세로 5행이었던 것을 바꿨다. 매물 행은 가로로 길어 한 행이 화면 폭을 다 먹는데, 그게 다섯 개
@@ -79,9 +79,9 @@ export default function RecentListingsSection({ load }: {
   }, [load, revision])
   const { items, loading, error } = useShelf<RecentListingItem>(effectiveLoad)
 
-  if (loading) return <ListingListSkeleton count={6} message="방금 올라온 매물을 불러오는 중이에요." layout="list" />
+  if (loading) return <ListingListSkeleton count={6} message="신규 티켓을 불러오는 중이에요." layout="list" />
   if (error) {
-    return <ErrorState error={error} title="방금 올라온 매물을 불러오지 못했어요." action={<Button onClick={retry}>다시 시도</Button>} />
+    return <ErrorState error={error} title="신규 티켓을 불러오지 못했어요." action={<Button onClick={retry}>다시 시도</Button>} />
   }
   if (items.length === 0) return null
 
@@ -91,7 +91,7 @@ export default function RecentListingsSection({ load }: {
   //
   // 트랙은 `Carousel`이 아니라 이 구획 고유의 2행 가로 스크롤러라 `body`로 넘긴다.
   return (
-    <HomeShelf title="방금 올라온 매물" to="/recent" label="최근 등록순 매물 목록" body={
+    <HomeShelf title="신규 티켓" to="/recent" label="최근 등록순 티켓 목록" body={
       <>
       {/*
         열 방향으로 채운다(`grid-flow-col` + `grid-rows-2`) — 1·2번이 첫 열, 3·4번이 둘째 열이다.

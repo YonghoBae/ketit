@@ -36,7 +36,7 @@ const show = (load: RecentListingsLoader | null) => render(<MemoryRouter><Recent
 
 afterEach(() => vi.restoreAllMocks())
 
-describe('방금 올라온 매물', () => {
+describe('신규 티켓', () => {
   it('다른 탭에서 돌아오면 최신 목록과 경과 시간을 다시 조회한다', async () => {
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     const load = vi.fn<RecentListingsLoader>()
@@ -83,13 +83,13 @@ describe('방금 올라온 매물', () => {
     // Date.now()를 렌더에서 썼다면 "4분 전"이 몇 년째 지난 것처럼 보였을 것이다.
     vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2099-01-01T00:00:00Z'))
     show(fakeLoad)
-    await screen.findByRole('heading', { name: '방금 올라온 매물' })
+    await screen.findByRole('heading', { name: '신규 티켓' })
     // baseItem.createdAt은 2026-09-21T11:56:00Z, pricedAt은 2026-09-21T12:00:00Z → 정확히 4분 전.
     expect(screen.getAllByText('4분 전')).toHaveLength(5)
   })
   it('등록 역순 목록을 그린다 — 더보기는 없다(검색이 PRICE_ASC로 동결돼 있어 오해를 준다)', async () => {
     show(fakeLoad)
-    expect(await screen.findByRole('heading', { name: '방금 올라온 매물' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '신규 티켓' })).toBeInTheDocument()
     expect(screen.getAllByRole('link', { name: /티켓 보기|매물/ })).toHaveLength(5)
     expect(screen.queryByRole('link', { name: '더보기' })).not.toBeInTheDocument()
   })
@@ -99,7 +99,7 @@ describe('방금 올라온 매물', () => {
     // 나뉘어 있어 하나만 남으면 의미가 없다 — 가로로 흐르지만 1행이면 티켓링크 짜임이
     // 아니고, 2행이지만 안 넘어가면 6개 중 뒤 것을 볼 길이 없다.
     const { container } = render(<MemoryRouter><RecentListingsSection load={fakeLoad} /></MemoryRouter>)
-    await screen.findByRole('heading', { name: '방금 올라온 매물' })
+    await screen.findByRole('heading', { name: '신규 티켓' })
     const list = container.querySelector('ul')!
     expect(list.className).toContain('grid-rows-2')
     // 열 방향으로 채워야 최신순이 위→아래→오른쪽으로 읽힌다. 행 방향이면 최신 둘이 좌우로 갈린다.
@@ -111,7 +111,7 @@ describe('방금 올라온 매물', () => {
     // 홈 카드가 구획마다 다른 모양이면 어느 쪽이 중요한지가 크기가 아니라 모양으로 갈린다.
     // 두 구획은 마지막 한 줄의 내용으로만 달라야 한다(저기는 `다음 가격 · countdown`).
     const { container } = render(<MemoryRouter><RecentListingsSection load={fakeLoad} /></MemoryRouter>)
-    await screen.findByRole('heading', { name: '방금 올라온 매물' })
+    await screen.findByRole('heading', { name: '신규 티켓' })
     const row = container.querySelector('ul a')!
     expect(row.className).toContain('border-line')
     expect(screen.getAllByText('80,000원')[0].className).toContain('text-[19px]')
@@ -126,7 +126,7 @@ describe('방금 올라온 매물', () => {
     // `overflow-x-auto`가 잘라내지 못하고, 스크롤러 밖 정지 위치에 남아 문서 폭을 늘린다.
     // 배포본에서 360px 화면의 문서가 609px이 됐고 하단 탭바까지 같이 넘쳤다.
     const { container } = render(<MemoryRouter><RecentListingsSection load={fakeLoad} /></MemoryRouter>)
-    await screen.findByRole('heading', { name: '방금 올라온 매물' })
+    await screen.findByRole('heading', { name: '신규 티켓' })
     const rows = container.querySelectorAll('ul a')
     expect(rows).toHaveLength(5)
     rows.forEach((row) => expect(row.className).toContain('relative'))
@@ -147,7 +147,7 @@ describe('방금 올라온 매물', () => {
     show(load)
     expect(await screen.findByRole('alert')).toHaveTextContent('조회 실패')
     fireEvent.click(screen.getByRole('button', { name: '다시 시도' }))
-    expect(await screen.findByRole('heading', { name: '방금 올라온 매물' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '신규 티켓' })).toBeInTheDocument()
     expect(load).toHaveBeenCalledTimes(2)
   })
 
