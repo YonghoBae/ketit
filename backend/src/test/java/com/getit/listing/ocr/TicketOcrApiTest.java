@@ -70,6 +70,17 @@ class TicketOcrApiTest {
     }
 
     @Test
+    void matchesTitleWhenTicketAddsGenreAndCatalogAddsRegion() throws Exception {
+        jdbc.sql("UPDATE performance SET title = '인사이드 미 [대전]' WHERE id = 54001").update();
+        when(reader.read(any(), any())).thenReturn(Optional.of(mapper.readTree(fields("RESERVED", "뮤지컬 인사이드 미 OCR 테스트용 티켓"))));
+
+        mvc.perform(multipart("/api/listings/ocr-autofill").file(image()).header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.performanceId").value(54001))
+                .andExpect(jsonPath("$.performanceTitle").value("인사이드 미 [대전]"));
+    }
+
+    @Test
     void failedModelReturnsAllNull() throws Exception {
         var response = mvc.perform(multipart("/api/listings/ocr-autofill").file(image()).header("Authorization", authorization))
                 .andExpect(status().isOk()).andReturn().getResponse();
@@ -79,18 +90,13 @@ class TicketOcrApiTest {
     }
 
     @Test
-    void unmatchedPerformanceKeepsOtherReadableFields() throws Exception {
+    void unmatchedPerformanceDoesNotApplyTicketFieldsToAnotherPerformance() throws Exception {
         when(reader.read(any(), any())).thenReturn(Optional.of(mapper.readTree(fields("RESERVED", "존재하지않는특별공연zzzzzzzz"))));
-        mvc.perform(multipart("/api/listings/ocr-autofill").file(image()).header("Authorization", authorization))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.performanceId").isEmpty())
-                .andExpect(jsonPath("$.performanceTitle").isEmpty())
-                .andExpect(jsonPath("$.sessionStartsAt").value("2027-09-12T19:30:00+09:00"))
-                .andExpect(jsonPath("$.seatType").value("RESERVED"))
-                .andExpect(jsonPath("$.seatGrade").value("VIP"))
-                .andExpect(jsonPath("$.rowNo").value(5))
-                .andExpect(jsonPath("$.seatNumbers[0]").value(12))
-                .andExpect(jsonPath("$.faceValue").value(132000));
+        var response = mvc.perform(multipart("/api/listings/ocr-autofill").file(image()).header("Authorization", authorization))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        var body = mapper.readTree(response.getContentAsString());
+        assertThat(body.size()).isEqualTo(11);
+        for (var value : body) assertThat(value.isNull()).isTrue();
     }
 
     @Test
