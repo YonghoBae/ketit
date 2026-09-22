@@ -30,10 +30,26 @@ async function pickShow() {
   const label = sessionLabel(seoul(sessions.items[0].startsAt))
   fireEvent.click(await screen.findByRole('radio', { name: label }, slow))
 }
-/** 좌석 단계가 그려질 때까지 기다린다. 등급은 이제 셀렉트라 라디오가 아니다. */
+/** 좌석 단계가 그려질 때까지 기다린다. 등급은 이제 시트를 여는 버튼이라 라디오도 셀렉트도 아니다. */
 const seatStep = (opts = slow) => screen.findByLabelText('좌석 등급', {}, opts)
-/** 등급은 둘 이상이면 미리 선택되지 않는다 — 고르는 것은 판매자다. */
-async function pickGrade(name = 'VIP') { fireEvent.change(await seatStep(), { target: { value: name } }) }
+/** 등급은 둘 이상이면 미리 선택되지 않는다 — 고르는 것은 판매자다. 등급이 적으면 타일이 바로 펼쳐져 있다. */
+async function pickGrade(name = 'VIP') {
+  fireEvent.click(within(await seatStep()).getByRole('radio', { name: new RegExp(`^${name}`) }))
+}
+/** 날짜 시트를 열어 그 날짜가 보일 때까지 달을 넘기고 고른다. */
+async function pickDate(date: string) {
+  fireEvent.click(screen.getByLabelText('날짜'))
+  await screen.findByRole('grid', { name: '날짜' }, slow)
+  for (let hop = 0; hop < 14 && !screen.queryByRole('gridcell', { name: date }); hop += 1) fireEvent.click(screen.getByRole('button', { name: '다음 달' }))
+  fireEvent.click(screen.getByRole('gridcell', { name: date }))
+}
+/** 시간 시트는 시·분을 따로 받고 확인으로 닫는다. '05'처럼 시와 분에 같이 있는 값이 있어 묶음 안에서 찾는다. */
+async function pickTime(time: string) {
+  fireEvent.click(screen.getByLabelText('시간'))
+  fireEvent.click(within(await screen.findByRole('radiogroup', { name: '시' }, slow)).getByRole('radio', { name: time.slice(0, 2) }))
+  fireEvent.click(within(screen.getByRole('radiogroup', { name: '분' })).getByRole('radio', { name: time.slice(3, 5) }))
+  fireEvent.click(screen.getByRole('button', { name: '확인' }))
+}
 /** 4단계까지 정상값으로 채운다: VIP(기본) · 1층 12열 5번 · 1매 · 100,000원 · 모바일 PIN(기본). */
 async function fill() {
   await pickShow(); next()
@@ -149,14 +165,17 @@ describe('listing registration and editing', () => {
     await screen.findByRole('radiogroup', { name: '회차' })
     // 확인 버튼 없이 고른 즉시 반영된다 — 예전엔 확정해도 화면이 그대로여서 버튼이 죽은 것처럼 보였다
     expect(screen.queryByRole('button', { name: '목록에 없어요' })).not.toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('날짜'), { target: { value: '2026-12-24' } })
-    fireEvent.change(screen.getByLabelText('시간'), { target: { value: '19:30' } })
-    expect(screen.getByLabelText('날짜')).toHaveValue('2026-12-24')
+    const date = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10)
+    await pickDate(date)
+    await pickTime('19:30')
+    // 시트는 OS 피커를 대신한다 — 고른 값은 앱 표기(`12/24(목)`)로 트리거에 남는다
+    expect(screen.getByLabelText('날짜')).toHaveTextContent(`${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`)
+    expect(screen.getByLabelText('시간')).toHaveTextContent('19:30')
     // 칩을 누르면 같은 두 칸이 그 회차로 바뀐다
     const chip = screen.getAllByRole('radio')[0]
     fireEvent.click(chip)
     expect(chip).toBeChecked()
-    expect(screen.getByLabelText('날짜')).not.toHaveValue('2026-12-24')
+    expect(screen.getByLabelText('시간')).not.toHaveTextContent('19:30')
   })
 
   it('does not carry OCR seat values into a manually selected unrelated performance', async () => {
@@ -173,7 +192,7 @@ describe('listing registration and editing', () => {
     fireEvent.click(await screen.findByRole('button', { name: /KETIT 미리보기 공연/ }))
     await screen.findByRole('radiogroup', { name: '회차' })
     expect(screen.queryByRole('radio', { checked: true })).not.toBeInTheDocument()
-    expect(screen.getByLabelText('날짜')).toHaveValue('')
+    expect(screen.getByLabelText('날짜')).toHaveTextContent('날짜 선택')
     next()
     expect(await screen.findByRole('alert')).toHaveTextContent('미래의 공연 회차')
   })
@@ -219,13 +238,13 @@ describe('listing registration and editing', () => {
   it('등급이 둘 이상이면 미리 고르지 않고 판매자에게 맡긴다', async () => {
     renderSell()
     await pickShow(); next()
-    expect(await seatStep()).toHaveValue('')
+    expect(within(await seatStep()).queryByRole('radio', { checked: true })).not.toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('층'), { target: { value: '1' } })
     fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
     fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5' } })
     next()
     expect(await screen.findByText(/입력 1곳을 확인해주세요/)).toBeInTheDocument()
-    await waitFor(() => expect(screen.getByLabelText('좌석 등급')).toHaveFocus())
+    await waitFor(() => expect(within(screen.getByLabelText('좌석 등급')).getAllByRole('radio')[0]).toHaveFocus())
   })
 
   it('rejects malformed seat input without modifying it', async () => {
