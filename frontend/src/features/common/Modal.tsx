@@ -52,7 +52,7 @@ export default function Modal({ open, onClose, title, children, placement = 'cen
           }}
           className={`modal modal-open pointer-events-none text-ink ${bottom ? 'modal-bottom sm:modal-middle' : ''}`}
         >
-          <div className={`modal-box pointer-events-auto border border-line bg-surface shadow-lg ${
+          <div className={`modal-box pointer-events-auto overscroll-contain border border-line bg-surface shadow-lg ${
             bottom ? 'max-h-[85dvh] pb-[max(1.5rem,env(safe-area-inset-bottom))]' : 'max-h-[85dvh] w-[calc(100%-2rem)] max-w-lg'}`}>
             <div className="mb-4 flex items-center justify-between gap-4">
               <Dialog.Title className="text-xl font-extrabold">{title}</Dialog.Title>

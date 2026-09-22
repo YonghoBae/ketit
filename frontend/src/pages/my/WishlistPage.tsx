@@ -14,7 +14,7 @@ import { useStore } from '../../data/store'
 export default function WishlistPage() {
   const { wishlist, recentlyViewed, tickets, reverseListings, toggleWishlist } = useStore()
   const [tab, setTab] = useState('wished')
-  useBackBarTitle(tab === 'wished' ? `찜한 티켓 (${wishlist.length})` : `최근 본 (${recentlyViewed.length})`)
+  useBackBarTitle(tab === 'wished' ? `찜한 공연 (${wishlist.length})` : `최근 본 공연 (${recentlyViewed.length})`)
 
   const shown = tab === 'wished' ? wishlist : recentlyViewed
 
@@ -25,12 +25,12 @@ export default function WishlistPage() {
         active={tab}
         onSelect={setTab}
         tabs={[
-          { id: 'wished', label: '찜한 티켓', count: wishlist.length },
+          { id: 'wished', label: '찜한 공연', count: wishlist.length },
           { id: 'viewed', label: '최근 본', count: recentlyViewed.length },
         ]}
       />
       <div className="grid gap-4 md:grid-cols-2">
-        {shown.length === 0 && <EmptyNote action={{ label: '매물 둘러보기', to: '/' }}>{tab === 'wished' ? '찜한 티켓이 없어요' : '최근 본 티켓이 없어요'}</EmptyNote>}
+        {shown.length === 0 && <EmptyNote action={{ label: '매물 둘러보기', to: '/' }}>{tab === 'wished' ? '찜한 공연이 없어요' : '최근 본 공연이 없어요'}</EmptyNote>}
         {shown.map((ref) => {
           const card = refCard(ref, tickets, reverseListings)
           if (!card) return null
