@@ -20,7 +20,7 @@ const row = (sessionId: number, startsAt: string, title: string) => ({
 const emptyPage = { items: [], nextCursor: null, hasNext: false }
 
 /**
- * 전체보기는 "오늘부터 7일"이라 기대값이 실행 날짜에 달려 있다. 시계를 고정하는 대신
+ * 목록 보기는 "오늘부터 7일"이라 기대값이 실행 날짜에 달려 있다. 시계를 고정하는 대신
  * 화면과 같은 방식(서울 기준)으로 기대값을 계산한다 — `vi.setSystemTime`은 가짜 타이머를
  * 요구해서 testing-library의 비동기 대기와 얽힌다.
  */
@@ -153,7 +153,7 @@ describe('임박 공연 — 전용 엔드포인트', () => {
     expect(list.mock.calls.map(([only]) => only.from)).toEqual(['2027-01-15', '2027-02-01'])
   })
 
-  it('두 보기가 실제로 다른 것을 그린다 — 전체보기는 달력도 월 이동도 없다', async () => {
+  it('두 보기가 실제로 다른 것을 그린다 — 목록 보기는 달력도 월 이동도 없다', async () => {
     vi.spyOn(lastcall, 'loadLastcallCalendar').mockResolvedValue([
       { date: '2026-10-07', performanceCount: 2 },
     ])
@@ -165,16 +165,16 @@ describe('임박 공연 — 전용 엔드포인트', () => {
     expect(await screen.findByRole('button', { name: '10월 7일, 임박 공연 2개' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '다음 달' })).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: '전체보기' }))
+    await user.click(screen.getByRole('button', { name: '목록 보기' }))
 
-    // 전체보기: 둘 다 없다. 예전에는 `view`를 보지 않아 두 보기가 같은 화면이었고, 토글이
+    // 목록 보기: 둘 다 없다. 예전에는 `view`를 보지 않아 두 보기가 같은 화면이었고, 토글이
     // 눌리기는 하는데 아무것도 바뀌지 않는 죽은 버튼 두 개였다.
     expect(screen.queryByRole('button', { name: '10월 7일, 임박 공연 2개' })).not.toBeInTheDocument()
     // 오늘부터 7일은 달과 무관하다. 화살표를 남기면 눌러도 목록이 그대로인 죽은 컨트롤이 된다.
     expect(screen.queryByRole('button', { name: '다음 달' })).not.toBeInTheDocument()
   })
 
-  it('전체보기는 오늘부터 7일을 조회한다 — 고른 날짜를 보지 않는다', async () => {
+  it('목록 보기는 오늘부터 7일을 조회한다 — 고른 날짜를 보지 않는다', async () => {
     vi.spyOn(lastcall, 'loadLastcallCalendar').mockResolvedValue([])
     const list = vi.spyOn(lastcall, 'loadLastcall').mockResolvedValue(emptyPage)
     // 진입 시 `date`가 한참 뒤인데도 전체보기의 범위는 오늘부터다 — 이 보기는 날짜를
@@ -185,7 +185,7 @@ describe('임박 공연 — 전용 엔드포인트', () => {
     expect(list.mock.calls[0]![0]).toMatchObject({ from: kstToday(), to: kstDay(6) })
   })
 
-  it('전체보기는 날짜로 묶고 처음 이틀은 오늘·내일로 적는다', async () => {
+  it('목록 보기는 날짜로 묶고 처음 이틀은 오늘·내일로 적는다', async () => {
     vi.spyOn(lastcall, 'loadLastcallCalendar').mockResolvedValue([])
     vi.spyOn(lastcall, 'loadLastcall').mockResolvedValue({
       items: [
@@ -218,7 +218,7 @@ describe('임박 공연 — 전용 엔드포인트', () => {
     renderPage('/lastcall?view=calendar&date=2027-02-01')
 
     expect(await screen.findByText('2027년 2월')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '전체보기' }))
+    await user.click(screen.getByRole('button', { name: '목록 보기' }))
     expect(screen.getByTestId('location')).toHaveTextContent('date=2027-02-01')
     // 되돌아오면 달력이 그 달 그대로다 — 전체보기를 거쳤다고 고른 날짜를 잃지 않는다.
     await user.click(screen.getByRole('button', { name: '달력 보기' }))

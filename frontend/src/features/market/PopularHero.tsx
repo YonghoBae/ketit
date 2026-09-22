@@ -31,7 +31,14 @@ function TicketTear() {
   )
 }
 
-export default function PopularHero({ items, description, heading = '많이 본 공연', eyebrow, itemLabel = '인기 공연', emptyText = `지금 표시할 ${heading}이 없어요` }: { items: PopularHeroItem[]; description?: string; heading?: string; eyebrow?: string; itemLabel?: string; emptyText?: string }) {
+/**
+ * `moreTo`는 머리글 오른쪽의 `전체보기` 목적지다. **스타일을 새로 정하지 않고 `HomeShelf`가 쓰는
+ * 것과 같은 클래스를 쓴다** — 홈 구획의 `전체보기`는 앱에서 한 가지로 보여야 한다.
+ *
+ * 이 단어는 이 앱에서 **화면 이동 하나만** 뜻한다. 보기 전환에는 쓰지 않는다(`/lastcall`의
+ * 토글이 `달력 보기`/`목록 보기`인 이유).
+ */
+export default function PopularHero({ items, description, heading = '많이 본 공연', eyebrow, itemLabel = '인기 공연', moreTo, emptyText = `지금 표시할 ${heading}이 없어요` }: { items: PopularHeroItem[]; description?: string; heading?: string; eyebrow?: string; itemLabel?: string; moreTo?: string; emptyText?: string }) {
   const viewportRef = useRef<HTMLDivElement>(null)
   const slideRefs = useRef<(HTMLLIElement | null)[]>([])
   const positionRef = useRef(items.length > 1 ? items.length : 0)
@@ -200,7 +207,10 @@ export default function PopularHero({ items, description, heading = '많이 본 
       <div className="flex w-full flex-col">
       <div className="relative z-30 flex shrink-0 items-center justify-between gap-3">
         <div>{eyebrow && <span className="text-xs font-bold text-brand-green">{eyebrow}</span>}<h2 id="popular-heading" className="text-[26px] font-extrabold leading-tight tracking-[-0.05em] [text-wrap:balance]">{heading}</h2>{description && <p className="mt-1 text-xs text-ink-secondary">{description}</p>}</div>
-        {items.length > 1 && <div className="relative z-30 hidden gap-2 md:flex"><button type="button" onClick={() => scrollToPosition(positionRef.current - 1)} aria-label={`이전 ${itemLabel}`} className="pointer-events-auto grid size-11 touch-manipulation place-items-center rounded-full border border-line bg-surface text-xl text-ink hover:border-green">‹</button><button type="button" onClick={() => scrollToPosition(positionRef.current + 1)} aria-label={`다음 ${itemLabel}`} className="pointer-events-auto grid size-11 touch-manipulation place-items-center rounded-full border border-line bg-surface text-xl text-ink hover:border-green">›</button></div>}
+        <div className="relative z-30 flex shrink-0 items-center gap-3">
+        {moreTo && <Link to={moreTo} className="text-sm font-semibold text-ink-secondary">전체보기</Link>}
+        {items.length > 1 && <div className="hidden gap-2 md:flex"><button type="button" onClick={() => scrollToPosition(positionRef.current - 1)} aria-label={`이전 ${itemLabel}`} className="pointer-events-auto grid size-11 touch-manipulation place-items-center rounded-full border border-line bg-surface text-xl text-ink hover:border-green">‹</button><button type="button" onClick={() => scrollToPosition(positionRef.current + 1)} aria-label={`다음 ${itemLabel}`} className="pointer-events-auto grid size-11 touch-manipulation place-items-center rounded-full border border-line bg-surface text-xl text-ink hover:border-green">›</button></div>}
+        </div>
       </div>
       <div className="relative z-0 flex items-center overflow-hidden">
         <div

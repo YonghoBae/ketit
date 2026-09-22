@@ -91,5 +91,5 @@ export default function ApiLastcallHero() {
   // 조용히 빈 배너를 그리지 않는다 — 임박 공연이 없는 것과 못 불러온 것은 다른 일이고,
   // 배너는 홈 첫 구획이라 비어 있으면 서비스가 멈춘 것처럼 보인다.
   if (error) return <ErrorState error={error} title="임박 공연을 불러오지 못했어요." action={<Button onClick={() => setRevision((value) => value + 1)}>다시 시도</Button>} />
-  return <PopularHero items={items} heading="임박 공연" itemLabel="임박 공연" emptyText="지금 임박 공연이 없어요" />
+  return <PopularHero items={items} heading="임박 공연" itemLabel="임박 공연" moreTo="/lastcall" emptyText="지금 임박 공연이 없어요" />
 }
