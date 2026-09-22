@@ -985,24 +985,24 @@ discountRate     = ⌊(face_value - currentUnitPrice) × 100 / face_value⌋
 
 | 내부 트리거 | 실행 시점 | 하는 일 | 요구사항 |
 |---|---|---|---|
-| 더치 틱 | `@Scheduled(fixedDelay = 60_000)` | 최근 70초 안에 하락 경계를 넘긴 `AVAILABLE` 더치 매물마다 건별 트랜잭션으로 매칭을 1회 호출 | LIST-DUTCH-004, LIST-DUTCH-005, LIST-DUTCH-006, LIST-DUTCH-001 |
-| 회차 경과 매물 비활성 스케줄러 | `@Scheduled(fixedDelay = 60_000)` | `AVAILABLE`이고 `deleted_at IS NULL`이면서 `performance_session.starts_at`이 지난 매물에 `POST /api/listings/{listingId}/hide`와 같은 비활성 처리(`deleted_at = now`)를 적용 | LIST-STATE-008, LIST-STATE-003 |
+| 더치 틱 | `@Scheduled(fixedDelayString = "${getit.scheduling.listing-interval:PT10S}")` | 최근 한 조회 창(주기 + 5초) 안에 하락 경계를 넘긴 `AVAILABLE` 더치 매물마다 건별 트랜잭션으로 매칭을 1회 호출 | LIST-DUTCH-004, LIST-DUTCH-005, LIST-DUTCH-006, LIST-DUTCH-001 |
+| 회차 경과 매물 비활성 스케줄러 | 더치 틱과 같은 틱에서 함께 돈다 | `AVAILABLE`이고 `deleted_at IS NULL`이면서 `performance_session.starts_at`이 지난 매물에 `POST /api/listings/{listingId}/hide`와 같은 비활성 처리(`deleted_at = now`)를 적용 | LIST-STATE-008, LIST-STATE-003 |
 
 ### 4.1 더치 틱
 
 ```java
-@Scheduled(fixedDelay = 60_000)
+@Scheduled(fixedDelayString = "${getit.scheduling.listing-interval:PT10S}")
 void tick() {
-    for (Long id : dutchRepo.findRecentlyDropped()) {   // 최근 70초 내 하락 경계를 넘긴 AVAILABLE 더치
+    for (Long id : dutchRepo.findRecentlyDropped()) {   // 최근 한 창 안에 하락 경계를 넘긴 AVAILABLE 더치
         self.onListingAvailable(id);                    // 건별 트랜잭션
     }
 }
 ```
 
-- 대상 선별은 SQL 한 줄이다. `LIST-DUTCH-001` 수식으로 계산한 단가가 70초 전과 지금이 다르고 `listing.status = 'AVAILABLE'`인 더치 매물만 고른다. 구간 번호 `⌊경과분 / step_interval_min⌋`이 아니라 단가를 비교하는 이유는 최저가다 — 최저가에 닿은 뒤에는 구간 번호가 계속 늘어도 단가가 그대로이므로 하락이 아니고, 그 매물은 복구 스캔이 맡는다. `ix_dutch_started (started_at)`이 이 조회의 인덱스다. 대부분의 분에는 0~2건이다.
+- 대상 선별은 SQL 한 줄이다. `LIST-DUTCH-001` 수식으로 계산한 단가가 한 창 전과 지금이 다르고 `listing.status = 'AVAILABLE'`인 더치 매물만 고른다. 구간 번호 `⌊경과분 / step_interval_min⌋`이 아니라 단가를 비교하는 이유는 최저가다 — 최저가에 닿은 뒤에는 구간 번호가 계속 늘어도 단가가 그대로이므로 하락이 아니고, 그 매물은 복구 스캔이 맡는다. `ix_dutch_started (started_at)`이 이 조회의 인덱스다. 대부분의 틱에는 0건이다.
 - `AVAILABLE`이 아닌 더치 매물은 조회 단계에서 뺀다. 매칭 함수 첫 줄에서 어차피 걸러지지만 조회에서 빼는 편이 짧다.
 - 매물 하나의 트랜잭션이 실패해도 같은 틱의 나머지 매물 처리를 중단하지 않는다.
-- **조회 창 70초는 주기 60초보다 일부러 길다.** 연속한 두 틱의 대상이 겹치게 해 스케줄러가 한 번 지연돼도 하락 한 칸이 통째로 사라지지 않게 한다. 매칭 함수가 매물 행을 잠그고 `AVAILABLE`이 아니면 즉시 끝나므로 같은 매물에 두 번 호출돼도 `order`는 최대 1건이다. 중복 호출이 무해하니 놓치는 것보다 겹치는 게 낫다.
+- **조회 창은 주기보다 일부러 길다(주기 + 5초).** 두 값을 따로 적지 않고 `ListingScheduleRepository`가 주기에서 파생한다 — 따로 적으면 한쪽만 고쳐 창이 주기보다 짧아지고, 그러면 두 틱 사이에 떨어진 하락을 영영 집지 못한다. 연속한 두 틱의 대상이 겹치게 해 스케줄러가 한 번 지연돼도 하락 한 칸이 통째로 사라지지 않게 한다. 매칭 함수가 매물 행을 잠그고 `AVAILABLE`이 아니면 즉시 끝나므로 같은 매물에 두 번 호출돼도 `order`는 최대 1건이다. 중복 호출이 무해하니 놓치는 것보다 겹치는 게 낫다.
 - 마지막 실행 시각도 이벤트 큐도 저장하지 않는다. 서버가 꺼져 있던 동안 지나간 하락은 밀린 틱을 되돌려 실행하지 않고 `AVAILABLE` 매물 복구 스캔(`AP-MATCH-001`, `trade-api.md` §6.2)이 메꾼다. 재시작 후 첫 스캔이 그 매물을 다시 볼 때 가격은 이미 수식으로 정확하므로 놓친 하락 횟수를 셀 필요가 없다.
 - 체결 시각의 계산 단가는 `payment`·`order`에 스냅샷된다(`AP-MATCH-009`가 정본).
 
@@ -1013,7 +1013,7 @@ void tick() {
 - 처리는 `POST /api/listings/{listingId}/hide`와 완전히 같다 — 행을 남기고 `deleted_at`에 현재 시각을 쓰며 `version`을 1 증가시킨다. `listing.status`는 건드리지 않고 새 `listing.status` 값도 만들지 않는다.
 - 매물 하나마다 별도 트랜잭션이며 한 건의 실패가 같은 회차 나머지 매물의 처리를 막지 않는다. 더치 틱과 같은 처리 형태다.
 - 등록 시점 검증(`PERF-SESSION-007`)과 짝을 이룬다. 전자는 지난 회차로 새 매물이 들어오는 것을 막고 후자는 등록 이후 회차가 지나간 기존 매물을 유통에서 뺀다. 둘 중 하나만으로는 구멍이 남는다.
-- 주기는 더치 틱이 이미 쓰는 1분을 그대로 재사용한다. 회차 경과 판정에 1분 미만의 정밀도가 필요하지 않다.
+- 주기는 더치 틱과 같은 틱을 그대로 공유한다. 회차 경과 판정에 그만한 정밀도가 필요하지는 않지만, 같은 틱에서 비활성을 먼저 돌려야 같은 틱의 더치 매칭이 이미 지난 회차의 매물을 집지 않는다.
 
 ### 4.3 이 문서 밖에서 매물 상태를 쓰는 경로
 
