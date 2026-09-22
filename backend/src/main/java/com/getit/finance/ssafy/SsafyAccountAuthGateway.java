@@ -4,8 +4,13 @@ import com.getit.common.error.ApiException;
 import com.getit.common.error.ErrorCode;
 import com.getit.contract.AccountAuthGateway;
 import com.getit.contract.ProviderOutcome;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -25,6 +30,12 @@ class SsafyAccountAuthGateway implements AccountAuthGateway {
     private static final String HOLDER_PATH =
             "/edu/demandDeposit/inquireDemandDepositAccountHolderName";
     private static final String OPEN_AUTH_PATH = "/edu/accountAuth/openAccountAuth";
+    private static final String CREATE_ACCOUNT_PATH =
+            "/edu/demandDeposit/createDemandDepositAccount";
+    private static final String DEPOSIT_PATH =
+            "/edu/demandDeposit/updateDemandDepositAccountDeposit";
+    private static final String HISTORY_PATH =
+            "/edu/demandDeposit/inquireTransactionHistoryList";
     private static final String CHECK_AUTH_PATH = "/edu/accountAuth/checkAuthCode";
 
     private static final String NOT_ISSUED_CODE = "A1086";
@@ -34,27 +45,118 @@ class SsafyAccountAuthGateway implements AccountAuthGateway {
     /** {@code A1090} 인증코드 형식 부적합. 사용자가 잘못 입력한 것이라 불일치와 같이 다룬다. */
     private static final String CODE_MALFORMED_CODE = "A1090";
 
-    private final SsafyFinanceClient client;
+    /** 데모 계좌에 미리 넣어 두는 잔액. 구매 흐름을 끝까지 돌려 보려면 돈이 있어야 한다. */
+    private static final String DEMO_BALANCE = "1000000";
 
-    SsafyAccountAuthGateway(SsafyFinanceClient client) {
+    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("yyyyMMdd");
+
+    /** 적요 {@code GETIT 1219}에서 코드만 떼어낸다. */
+    private static final Pattern AUTH_CODE = Pattern.compile("\\s*(\\d{4})\\s*$");
+
+    private final SsafyFinanceClient client;
+    private final String productUniqueNo;
+
+    SsafyAccountAuthGateway(SsafyFinanceClient client, String productUniqueNo) {
         this.client = client;
+        this.productUniqueNo = productUniqueNo;
+    }
+
+    /**
+     * 계좌를 열고 데모 잔액을 넣는다.
+     *
+     * <p>입금이 실패해도 계좌번호는 돌려준다 — 잔액 0원인 계좌라도 정산을 받을 수는 있고,
+     * 여기서 포기하면 이미 열린 계좌가 버려진다.
+     */
+    @Override
+    public Optional<String> openDemoAccount(String userKey) {
+        if (productUniqueNo == null || productUniqueNo.isBlank()) {
+            log.warn("getit.ssafy.demand-deposit-product가 없어 데모 계좌를 열지 않는다.");
+            return Optional.empty();
+        }
+        SsafyResponse created = client.callEdu(
+                "createDemandDepositAccount", CREATE_ACCOUNT_PATH, userKey,
+                SsafyFinanceClient.newInstitutionTxId(),
+                Map.of("accountTypeUniqueNo", productUniqueNo));
+        if (!created.isSucceeded()) {
+            log.warn("SSAFY 데모 계좌 개설 실패. responseCode={}", created.responseCode());
+            return Optional.empty();
+        }
+        String accountNo = created.recString("accountNo");
+        if (accountNo == null) {
+            log.warn("SSAFY 데모 계좌 개설 응답에 accountNo가 없다.");
+            return Optional.empty();
+        }
+        SsafyResponse deposit = client.callEdu(
+                "updateDemandDepositAccountDeposit", DEPOSIT_PATH, userKey,
+                SsafyFinanceClient.newInstitutionTxId(),
+                Map.of("accountNo", accountNo,
+                        "transactionBalance", DEMO_BALANCE,
+                        "transactionSummary", "데모 초기 잔액"));
+        if (!deposit.isSucceeded()) {
+            log.warn("데모 계좌 초기 입금 실패. 잔액 0원으로 둔다. responseCode={}", deposit.responseCode());
+        }
+        return Optional.of(accountNo);
+    }
+
+    /**
+     * 거래내역에서 인증코드를 읽는다.
+     *
+     * <p>같은 계좌에 인증을 두 번 열었다면 <b>가장 최근 것</b>이 정답이다. 제공자가
+     * 오름차순으로 주므로 뒤에서부터 찾는다.
+     */
+    @Override
+    public Optional<String> findAuthCode(String userKey, String accountNo, String authText) {
+        String today = LocalDate.now(com.getit.common.time.Kst.ZONE).format(DATE);
+        SsafyResponse response = client.callEdu(
+                "inquireTransactionHistoryList", HISTORY_PATH, userKey,
+                SsafyFinanceClient.newInstitutionTxId(),
+                Map.of("accountNo", accountNo, "startDate", today, "endDate", today,
+                        "transactionType", "M", "orderByType", "DESC"));
+        if (!response.isSucceeded()) {
+            log.warn("거래내역 조회 실패. responseCode={}", response.responseCode());
+            return Optional.empty();
+        }
+        Object list = response.rec().get("list");
+        if (!(list instanceof List<?> rows)) {
+            return Optional.empty();
+        }
+        for (int i = rows.size() - 1; i >= 0; i--) {
+            if (!(rows.get(i) instanceof Map<?, ?> row)) {
+                continue;
+            }
+            Object summary = row.get("transactionSummary");
+            if (summary == null || !String.valueOf(summary).startsWith(authText)) {
+                continue;
+            }
+            Matcher m = AUTH_CODE.matcher(String.valueOf(summary).substring(authText.length()));
+            if (m.matches()) {
+                return Optional.of(m.group(1));
+            }
+        }
+        log.warn("거래내역에 '{}' 적요가 없다. 자동 인증을 포기한다.", authText);
+        return Optional.empty();
     }
 
     /**
      * {@code POST /member} → {@code E4002}면 {@code POST /member/search}로 회수한다.
+     *
+     * <p><b>받는 값은 회원 이메일이 아니라 네임스페이스가 붙은 식별자다.</b> SSAFY 회원 ID는
+     * 교육용 API 전체에서 전역 유일인데 조회는 우리 apiKey 범위만 본다 — 흔한 주소는 다른 팀이
+     * 선점해 생성 {@code E4002}·조회 {@code E4003}로 둘 다 막힌다. 만드는 쪽은
+     * {@code LinkedAccountTransactions.providerUserId}다.
      *
      * <p>이 조합이 멱등해서 마커가 없다 — 돈이 움직이지 않고 재시도해도 같은 값을 얻는다
      * (계약 문서 CAP-12). 재발급 API는 부르지 않는다. 기존 키를 무효화해 그 키를 쓰던
      * 판매자의 정산이 깨진다.
      */
     @Override
-    public String ensureUserKey(String email) {
-        SsafyResponse created = client.callMember("member", MEMBER_PATH, email);
+    public String ensureUserKey(String providerUserId) {
+        SsafyResponse created = client.callMember("member", MEMBER_PATH, providerUserId);
         if (created.isSucceeded()) {
             return requireUserKey(created);
         }
         if (SsafyFinanceClient.ALREADY_EXISTS_CODE.equals(created.responseCode())) {
-            SsafyResponse found = client.callMember("memberSearch", MEMBER_SEARCH_PATH, email);
+            SsafyResponse found = client.callMember("memberSearch", MEMBER_SEARCH_PATH, providerUserId);
             if (found.isSucceeded()) {
                 return requireUserKey(found);
             }
