@@ -15,9 +15,7 @@ import { RankedPerformanceList } from './GenreRankingShelf'
  * 이름을 `인기 순위`로 새로 만들지 않는다 — `SearchDiscovery`가 이미 같은 데이터를 같은
  * 이름으로 그리고, 테스트 넷이 그 문자열을 잡는다. 순위 번호의 뜻은 조회수다.
  *
- * 장르를 고른 탭에 5건 미만이면 `usePopularShelf`가 빈 배열을 준다 — 그래도 `GenreTabs`는
- * 계속 그린다. 로딩·오류·빈 목록 분기를 탭보다 위에 두면 그 장르를 고른 사람이 다른 장르로도
- * 전체로도 돌아갈 길이 없어진다(S15P21B105-200 최종 리뷰 C1). 숨는 건 그 아래 선반 자리뿐이다.
+ * 결과가 없을 때도 제목과 장르 탭을 유지하고 안내를 표시한다.
  */
 export default function PopularShelfSection() {
   const [genre, setGenre] = useState('')
@@ -30,7 +28,9 @@ export default function PopularShelfSection() {
     ? <PerformanceShelfSkeleton count={3} message="인기 순위를 불러오는 중이에요." />
     : error
       ? <ErrorState error={error} title="인기 순위를 불러오지 못했어요." action={<Button onClick={retry}>다시 시도</Button>} />
-      : items.length === 0 ? null : undefined
+      : items.length === 0
+        ? <p className="py-6 text-center text-sm text-ink-secondary">{genre ? '해당 카테고리의 인기 공연이 없어요.' : '아직 인기 공연이 없어요.'}</p>
+        : undefined
 
   return (
     <HomeShelf

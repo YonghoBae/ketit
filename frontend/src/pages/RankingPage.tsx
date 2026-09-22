@@ -6,14 +6,14 @@ import { EmptyNote } from '../features/my/ui'
 
 /**
  * 홈의 "인기 순위" 전체보기(`/ranking`). 장르마다 `GenreRankingShelf`를 세로로 쌓는다 —
- * 각자 `usePopularShelf(genre)`를 부르고 각자 5건 미만이면 스스로 숨는다.
+ * 각자 `usePopularShelf(genre)`를 부르고 각자 결과가 없으면 스스로 숨는다.
  *
  * `useWishedIds()`는 여기서 한 번만 부른다. 장르마다 부르면 장르 수만큼
  * `/api/performances/wished-ids`를 호출하게 된다(S15P21B105-200 최종 리뷰 I2).
  *
  * 보이는 제목은 백바(`AppShell`의 `chromeByRoute`)가 그린다 — 이 h1은 `sr-only`다.
  *
- * 지금 배포 DB는 인기 공연이 전체 3건뿐이라 어느 장르도 5건 문턱을 넘지 못한다 — 구획이
+ * 모든 장르의 인기 공연이 0건이면 구획이
  * 하나도 안 남고 백바만 있는 빈 화면이 된다. 그 화면 자체가 답은 아니므로, 장르마다
  * `onSettled`로 결과(`content`·`empty`·`error`)를 모은다. **실패는 빈 것과 다르게
  * 취급한다** — 하나라도 `error`면 안내로 바꾸지 않고 각 선반을 그대로 그려서 그 선반의

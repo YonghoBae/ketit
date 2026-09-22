@@ -29,14 +29,14 @@ function json(body: unknown) {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('usePopularShelf', () => {
-  it('5건 미만이면 빈 목록을 돌려준다', async () => {
+  it('5건 미만이어도 받은 공연을 그대로 돌려준다', async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(json({ items: fourItems, windowHours: 24 }))
     vi.stubGlobal('fetch', fetchMock)
 
     const { result } = renderHook(() => usePopularShelf('뮤지컬'))
     await waitFor(() => expect(result.current.loading).toBe(false))
 
-    expect(result.current.items).toHaveLength(0)
+    expect(result.current.items).toHaveLength(4)
     expect(result.current.error).toBeNull()
   })
 
