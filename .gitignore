@@ -39,3 +39,10 @@ deploy/web/
 
 # 브라우저 자동화가 남기는 스크린샷·스냅샷·콘솔 로그. 소스가 아니다
 .playwright-mcp/
+
+# QA 실행 산출물. 시나리오·스크립트(tmp-qa/run*.py, ui*.mjs, scenarios*.json)는 재현에
+# 필요하므로 추적하고, 한 번 돌린 결과는 다시 만들 수 있으므로 추적하지 않는다.
+# tmp/가 추적 파일 8,800개 중 7,800개를 차지해 grep을 오염시키는 전례가 있다(루트 CLAUDE.md).
+tmp-qa/raw*.json
+tmp-qa/summary*.json
+tmp-qa/*.png
