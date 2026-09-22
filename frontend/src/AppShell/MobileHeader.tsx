@@ -1,11 +1,15 @@
 import { NavLink } from 'react-router'
-import { BellIcon, CalendarIcon, SearchIcon } from './icons'
+import { CalendarIcon, SearchIcon } from './icons'
 import Brand from './Brand'
+import NotificationBell from './NotificationBell'
+import { notificationLabel } from './notificationBellLabel'
+import { useUnreadNotifications } from '../features/notifications/UnreadNotifications'
 
 const iconButton =
   'grid size-11 shrink-0 place-items-center rounded-full text-ink transition-colors active:bg-soft'
 
 export default function MobileHeader() {
+  const { unreadCount } = useUnreadNotifications()
   return (
     <header
       aria-label="모바일 헤더"
@@ -13,8 +17,8 @@ export default function MobileHeader() {
     >
       <div className="flex min-h-11 items-center justify-between gap-2"><Brand />
       <nav aria-label="모바일 빠른 메뉴" className="flex shrink-0 items-center">
-        <NavLink to="/notifications" aria-label="알림" className={iconButton}>
-          <BellIcon />
+        <NavLink to="/notifications" aria-label={notificationLabel(unreadCount)} className={iconButton}>
+          <NotificationBell />
         </NavLink>
         <NavLink
           to="/?lastcall=1&view=calendar#lastcall"

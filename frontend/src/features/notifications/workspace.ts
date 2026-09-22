@@ -44,3 +44,9 @@ export function createNotificationSettingsPreview(): NotificationSettingsWorkspa
 export const notificationSettingsWorkspace: NotificationSettingsWorkspace = USE_MOCK_API
   ? createNotificationSettingsPreview()
   : accountApi
+
+export type NotificationInboxWorkspace = Pick<typeof accountApi, 'notifications'>
+
+export const notificationInboxWorkspace: NotificationInboxWorkspace = USE_MOCK_API
+  ? { notifications: async () => ({ items: [], nextCursor: null, hasNext: false, unreadCount: 0 }) }
+  : accountApi

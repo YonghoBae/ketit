@@ -4,7 +4,10 @@ import Brand from './Brand'
 import Button from '../features/common/Button'
 import { buttonClass } from '../features/common/buttonStyles'
 import TextField from '../features/common/TextField'
-import { BellIcon, PlusIcon, UserIcon } from './icons'
+import { PlusIcon, UserIcon } from './icons'
+import NotificationBell from './NotificationBell'
+import { notificationLabel } from './notificationBellLabel'
+import { useUnreadNotifications } from '../features/notifications/UnreadNotifications'
 import { isNavActive } from './navActive'
 import { useAuth } from '../auth/AuthProvider'
 
@@ -23,6 +26,7 @@ export default function DesktopHeader() {
   const { pathname } = location
   const navigate = useNavigate()
   const { token, logout } = useAuth()
+  const { unreadCount } = useUnreadNotifications()
   const [query, setQuery] = useState('')
   const composing = useRef(false)
   const signOut = async () => {
@@ -62,8 +66,8 @@ export default function DesktopHeader() {
             <PlusIcon className="size-3 stroke-[2.5]" />
             판매
           </Link>
-          <Link to="/notifications" aria-label="알림" className={iconButton}>
-            <BellIcon />
+          <Link to="/notifications" aria-label={notificationLabel(unreadCount)} className={iconButton}>
+            <NotificationBell />
           </Link>
           {token ? <>
             <Link
