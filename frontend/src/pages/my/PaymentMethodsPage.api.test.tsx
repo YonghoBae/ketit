@@ -73,7 +73,7 @@ describe('PaymentMethodsPage API contract', () => {
     await user.type(screen.getByLabelText('생년월일 또는 사업자등록번호'), '960101')
     await user.click(screen.getByRole('button', { name: '카드 교체' }))
 
-    expect(screen.getByText('카드번호를 다시 확인해주세요.')).toBeInTheDocument()
+    expect(screen.getByText(/카드번호가 올바르지 않아요/)).toBeInTheDocument()
     expect(update).not.toHaveBeenCalled()
   })
 
@@ -91,6 +91,28 @@ describe('PaymentMethodsPage API contract', () => {
 
     expect(screen.getByText('유효기간이 지난 카드입니다.')).toBeInTheDocument()
     expect(update).not.toHaveBeenCalled()
+  })
+
+  it('서버 거절은 제출 버튼 옆 폼 안에 뜨고 목록 재조회를 권하지 않는다', async () => {
+    // 예전에는 화면 맨 위 배너에 떴다. 모바일에서 폼 아래 버튼을 누르면 화면 밖이라
+    // 아무 반응이 없어 보였고, 배너에 달린 "다시 불러오기"는 등록 실패에 쓸모가 없다.
+    const user = userEvent.setup()
+    vi.spyOn(tradeApi, 'registerPaymentMethod')
+      .mockRejectedValue(new ApiError(422, 'CARD_NOT_REGISTRABLE', 'nope'))
+    await renderLoaded()
+    await user.click(screen.getByRole('button', { name: '카드 등록' }))
+    await user.type(screen.getByLabelText('카드 별칭'), '자동구매 카드')
+    await user.type(screen.getByLabelText('카드번호'), '1234567890129913')
+    await user.type(screen.getByLabelText('유효기간 연도'), '30')
+    await user.type(screen.getByLabelText('유효기간 월'), '07')
+    await user.type(screen.getByLabelText('카드 비밀번호 앞 2자리'), '12')
+    await user.type(screen.getByLabelText('생년월일 또는 사업자등록번호'), '960101')
+    await user.click(screen.getByRole('button', { name: '새 카드 등록' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(/카드사에서 등록을 거절했습니다/)
+    expect(alert.closest('form')).not.toBeNull()
+    expect(screen.queryByRole('button', { name: '다시 불러오기' })).not.toBeInTheDocument()
   })
 
   it('shows PAYMENT_IN_PROGRESS without replacing the safe card snapshot', async () => {

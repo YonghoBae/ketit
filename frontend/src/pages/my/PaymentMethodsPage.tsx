@@ -18,9 +18,9 @@ const errorMessages: Record<string, string> = {
   PAYMENT_METHOD_REVOKED: '이미 해지된 카드입니다.',
   PAYMENT_METHOD_REVOCATION_PENDING: '결제 완료를 기다리며 해지가 보류 중인 카드입니다.',
   PAYMENT_IN_PROGRESS: '이 카드로 진행 중인 결제가 있어 지금은 교체할 수 없습니다.',
-  CARD_NUMBER_INVALID: '카드번호 숫자 16자리를 확인해주세요.',
-  CARD_EXPIRED: '유효기간이 지난 카드입니다.',
-  CARD_NOT_REGISTRABLE: '국내 카드사에서 승인되는 카드인지 확인해주세요.',
+  CARD_NUMBER_INVALID: '카드번호가 올바르지 않습니다. 카드에 적힌 16자리를 한 자리씩 다시 확인해주세요.',
+  CARD_EXPIRED: '유효기간이 지난 카드입니다. 다른 카드를 등록해주세요.',
+  CARD_NOT_REGISTRABLE: '카드사에서 등록을 거절했습니다. 카드번호·유효기간·비밀번호·생년월일을 다시 확인하시고, 국내에서 발급된 카드인지 확인해주세요.',
   IDEMPOTENCY_KEY_REUSED: '요청 내용이 변경되었습니다. 다시 시도해주세요.',
   IDEMPOTENCY_REQUEST_IN_PROGRESS: '이전 요청을 처리하고 있습니다. 잠시 후 다시 시도해주세요.',
   PROVIDER_UNAVAILABLE: '카드사에 연결할 수 없습니다. 같은 내용으로 다시 시도해주세요.',
@@ -44,7 +44,7 @@ function expired(year: string, month: string) {
 function validate(draft: PaymentMethodRegistration) {
   const errors: Record<string, string> = {}
   if (!/^\d{16}$/.test(draft.cardNumber)) errors.cardNumber = '카드번호 숫자 16자리를 입력해주세요.'
-  else if (!luhnValid(draft.cardNumber)) errors.cardNumber = '카드번호를 다시 확인해주세요.'
+  else if (!luhnValid(draft.cardNumber)) errors.cardNumber = '카드번호가 올바르지 않아요. 한 자리씩 다시 확인해주세요.'
   if (!/^\d{2}$/.test(draft.cardExpirationYear)) errors.cardExpirationYear = '연도 2자리를 입력해주세요.'
   else if (/^(0[1-9]|1[0-2])$/.test(draft.cardExpirationMonth) && expired(draft.cardExpirationYear, draft.cardExpirationMonth)) errors.cardExpirationYear = '유효기간이 지난 카드입니다.'
   if (!/^(0[1-9]|1[0-2])$/.test(draft.cardExpirationMonth)) errors.cardExpirationMonth = '01부터 12 사이의 월을 입력해주세요.'
@@ -58,6 +58,12 @@ export default function PaymentMethodsPage() {
   const [methods, setMethods] = useState<PaymentMethod[]>(USE_MOCK_API ? previewMethods : [])
   const [loading, setLoading] = useState(!USE_MOCK_API)
   const [pageError, setPageError] = useState('')
+  /**
+   * 폼 제출이 거절된 이유. `pageError`와 나눠 둔다 — 그건 화면 맨 위에 뜨고 "다시 불러오기"를
+   * 달고 있어서, 카드 등록 거절에 쓰면 모바일에서 제출 버튼 근처에 아무 반응이 없어 보이고
+   * 권하는 행동(목록 재조회)도 틀린다.
+   */
+  const [formError, setFormError] = useState('')
   const [showRegistration, setShowRegistration] = useState(false)
   const [registration, setRegistration] = useState(emptyDraft)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
@@ -81,23 +87,25 @@ export default function PaymentMethodsPage() {
   }, [token])
   useEffect(() => { void Promise.resolve().then(loadMethods) }, [loadMethods])
   function apply(next: PaymentMethod) { setMethods((list) => list.some((item) => item.id === next.id) ? list.map((item) => item.id === next.id ? next : item) : [next, ...list]) }
-  async function fail(cause: unknown, setFields?: (value: Record<string, string>) => void) {
+  async function fail(cause: unknown, setFields?: (value: Record<string, string>) => void,
+      show: (message: string) => void = setPageError) {
     if (cause instanceof ApiError) {
       setFields?.(Object.fromEntries(cause.fieldErrors.map((item) => [item.field, item.message])))
-      setPageError(errorMessages[cause.code] ?? cause.userMessage)
+      show(errorMessages[cause.code] ?? cause.userMessage)
       if (cause.code === 'VERSION_CONFLICT') await loadMethods()
-    } else setPageError('요청을 처리하지 못했습니다.')
+    } else show('요청을 처리하지 못했습니다.')
   }
 
   async function register(event: FormEvent) {
     event.preventDefault(); if (!token) return
     const draft = { ...registration, alias: registration.alias.trim() }
-    const errors = validate(draft); setFieldErrors(errors); setPageError(''); if (Object.keys(errors).length) return
+    const errors = validate(draft); setFieldErrors(errors); setPageError(''); setFormError('')
+    if (Object.keys(errors).length) return
     setBusy('register')
     try {
       const next = USE_MOCK_API ? { id: Date.now(), issuerCode: '41', cardType: '신용', maskedNumber: `${draft.cardNumber.slice(0, 6)}******${draft.cardNumber.slice(-4)}`, alias: draft.alias, status: 'ACTIVE' as const, version: 0, revocation: 'NONE' as const } : await tradeApi.registerPaymentMethod(token, draft, mutationKey(registerKey, draft))
       apply(next); registerKey.current = null; setRegistration(emptyDraft()); setShowRegistration(false)
-    } catch (cause) { await fail(cause, setFieldErrors) } finally { setBusy(null) }
+    } catch (cause) { await fail(cause, setFieldErrors, setFormError) } finally { setBusy(null) }
   }
   async function saveAlias(method: PaymentMethod) {
     if (!token) return
@@ -109,13 +117,14 @@ export default function PaymentMethodsPage() {
   async function replace(event: FormEvent, method: PaymentMethod) {
     event.preventDefault(); if (!token) return
     const draft = { ...replacement, alias: method.alias }
-    const errors = validate(draft); setFieldErrors(errors); setPageError(''); if (Object.keys(errors).length) return
+    const errors = validate(draft); setFieldErrors(errors); setPageError(''); setFormError('')
+    if (Object.keys(errors).length) return
     const body = { version: method.version, cardNumber: draft.cardNumber, cardExpirationYear: draft.cardExpirationYear, cardExpirationMonth: draft.cardExpirationMonth, cardPassword: draft.cardPassword, customerIdentityNumber: draft.customerIdentityNumber }
     setBusy(`replace-${method.id}`)
     try {
       apply(USE_MOCK_API ? { ...method, maskedNumber: `${draft.cardNumber.slice(0, 6)}******${draft.cardNumber.slice(-4)}`, version: method.version + 1 } : await tradeApi.updatePaymentMethod(token, method.id, body, mutationKey(replaceKey, body)))
       replaceKey.current = null; setReplacement(emptyDraft()); setReplacing(null)
-    } catch (cause) { await fail(cause, setFieldErrors) } finally { setBusy(null) }
+    } catch (cause) { await fail(cause, setFieldErrors, setFormError) } finally { setBusy(null) }
   }
   async function revoke(method: PaymentMethod) {
     if (!token) return
@@ -133,14 +142,14 @@ export default function PaymentMethodsPage() {
     {pageError && <div role="alert" className="rounded-md bg-orange-soft p-3 text-sm font-semibold text-ink">{pageError}<button type="button" className="ml-2 underline" onClick={() => void loadMethods()}>다시 불러오기</button></div>}
     {result && <div role="status" className="rounded-md border border-green-line bg-green-soft p-3 text-sm text-brand-green">{result.revocation === 'DEFERRED' ? `결제 진행 중인 자동구매 ${result.deferredAgentIds.length}건 때문에 해지가 보류됐습니다.` : '카드 해지가 완료되었습니다.'} 연결 자동구매 종료 {result.terminatedAgentIds.length}건을 다시 조회했습니다.</div>}
     <section aria-labelledby="cards-title">
-      <div className="mb-3 flex items-center justify-between gap-3"><h2 id="cards-title" className="text-base font-bold text-ink">등록된 결제 카드 ({methods.length})</h2><Button variant="secondary" onClick={() => { setShowRegistration((value) => !value); setPageError(''); setFieldErrors({}) }}>카드 등록</Button></div>
-      {showRegistration && <SecureCardForm title="새 카드 등록" draft={registration} setDraft={setRegistration} errors={fieldErrors} busy={busy === 'register'} onSubmit={register} onCancel={() => { setShowRegistration(false); setRegistration(emptyDraft()); registerKey.current = null }} includeIssuer />}
+      <div className="mb-3 flex items-center justify-between gap-3"><h2 id="cards-title" className="text-base font-bold text-ink">등록된 결제 카드 ({methods.length})</h2><Button variant="secondary" onClick={() => { setShowRegistration((value) => !value); setPageError(''); setFormError(''); setFieldErrors({}) }}>카드 등록</Button></div>
+      {showRegistration && <SecureCardForm title="새 카드 등록" draft={registration} setDraft={setRegistration} errors={fieldErrors} error={formError} busy={busy === 'register'} onSubmit={register} onCancel={() => { setShowRegistration(false); setRegistration(emptyDraft()); setFormError(''); setFieldErrors({}); registerKey.current = null }} includeIssuer />}
       {loading ? <div role="status" className={`${cardClass} animate-pulse text-sm text-ink-secondary`}>결제 카드를 불러오는 중입니다.</div> : methods.length === 0 ? (showRegistration ? null : <EmptyNote hint="자동구매나 판매 등록 전에 사용할 카드를 추가해주세요.">등록된 결제 카드가 없습니다</EmptyNote>) : <ul className="grid gap-3">{methods.map((method) => {
         const selectable = method.status === 'ACTIVE' && method.revocation === 'NONE'
         return <li key={method.id} className={cardClass}>
           <div className="flex items-start gap-3"><CardFace issuerCode={method.issuerCode} dimmed={method.status === 'REVOKED'} /><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center justify-between gap-2"><strong className="truncate text-base text-ink">{method.alias}</strong><StatusPill on={selectable}>{method.revocation === 'DEFERRED' ? '해지 보류' : method.status === 'REVOKED' ? (method.revocation === 'COMPLETED' ? '해지 완료' : '등록 실패') : '사용 가능'}</StatusPill></div><p className="mt-1 text-sm text-ink-secondary">{issuer(method.issuerCode).name}카드{method.cardType ? ` ${method.cardType}` : ''} · {shortNumber(method.maskedNumber)}</p>{method.revocation === 'DEFERRED' && <p className="mt-2 text-xs leading-5 text-ink-secondary">결제가 끝날 때까지 해지가 보류되며 새 자동구매에는 선택할 수 없습니다.</p>}{method.status === 'REVOKED' && method.revocation === 'NONE' && <p className="mt-2 text-xs leading-5 text-ink-secondary">카드사가 등록을 거절해 남은 기록입니다. 카드 정보를 확인해 다시 등록해 주세요.</p>}</div></div>
           {editingAlias === method.id && <div className="mt-4 grid gap-3 border-t border-line pt-4"><TextField label="카드 별칭" value={alias} maxLength={30} onChange={(event) => setAlias(event.target.value)} /><div className="flex gap-2"><Button busy={busy === `alias-${method.id}`} onClick={() => void saveAlias(method)}>별칭 저장</Button><Button variant="secondary" onClick={() => setEditingAlias(null)}>취소</Button></div></div>}
-          {replacing === method.id && <SecureCardForm title="카드 교체" draft={replacement} setDraft={setReplacement} errors={fieldErrors} busy={busy === `replace-${method.id}`} onSubmit={(event) => void replace(event, method)} onCancel={() => { setReplacing(null); setReplacement(emptyDraft()); replaceKey.current = null }} />}
+          {replacing === method.id && <SecureCardForm title="카드 교체" draft={replacement} setDraft={setReplacement} errors={fieldErrors} error={formError} busy={busy === `replace-${method.id}`} onSubmit={(event) => void replace(event, method)} onCancel={() => { setReplacing(null); setReplacement(emptyDraft()); setFormError(''); setFieldErrors({}); replaceKey.current = null }} />}
           {selectable && editingAlias !== method.id && replacing !== method.id && <div className="mt-4 flex flex-wrap gap-2 border-t border-line pt-3"><Button variant="secondary" onClick={() => { setEditingAlias(method.id); setAlias(method.alias); setPageError('') }}>별칭 수정</Button><Button variant="secondary" onClick={() => { setReplacing(method.id); setReplacement(emptyDraft()); setFieldErrors({}); setPageError('') }}>카드 교체</Button><Button variant="danger" disabled={busy === `revoke-${method.id}`} onClick={() => { setRevoking(method); setPageError('') }}>카드 해지</Button></div>}
         </li>})}</ul>}
     </section>
@@ -149,7 +158,7 @@ export default function PaymentMethodsPage() {
   </div>
 }
 
-function SecureCardForm({ title, draft, setDraft, errors, busy, onSubmit, onCancel, includeIssuer = false }: { title: string; draft: PaymentMethodRegistration; setDraft: (value: PaymentMethodRegistration) => void; errors: Record<string, string>; busy: boolean; onSubmit: (event: FormEvent) => void; onCancel: () => void; includeIssuer?: boolean }) {
+function SecureCardForm({ title, draft, setDraft, errors, error, busy, onSubmit, onCancel, includeIssuer = false }: { title: string; draft: PaymentMethodRegistration; setDraft: (value: PaymentMethodRegistration) => void; errors: Record<string, string>; error?: string; busy: boolean; onSubmit: (event: FormEvent) => void; onCancel: () => void; includeIssuer?: boolean }) {
   const set = (field: keyof PaymentMethodRegistration) => (event: ChangeEvent<HTMLInputElement>) => setDraft({ ...draft, [field]: field === 'alias' ? event.target.value : event.target.value.replace(/\D/g, '') })
-  return <form className={`${cardClass} mb-3 grid gap-4 border-green-line!`} onSubmit={onSubmit} noValidate autoComplete="off"><div><h3 className="font-bold text-ink">{title}</h3><p className="mt-1 text-xs leading-5 text-ink-secondary">민감 정보는 이 요청에만 사용하고 화면을 닫으면 비웁니다.</p></div>{includeIssuer && <TextField label="카드 별칭" placeholder="예: 자동구매 카드" maxLength={30} value={draft.alias} onChange={set('alias')} error={errors.alias} />}<TextField label="카드번호" inputMode="numeric" placeholder="숫자 16자리" maxLength={16} value={draft.cardNumber} onChange={set('cardNumber')} error={errors.cardNumber} /><div className="grid grid-cols-2 gap-3"><TextField label="유효기간 연도" inputMode="numeric" placeholder="YY" maxLength={2} value={draft.cardExpirationYear} onChange={set('cardExpirationYear')} error={errors.cardExpirationYear} /><TextField label="유효기간 월" inputMode="numeric" placeholder="MM" maxLength={2} value={draft.cardExpirationMonth} onChange={set('cardExpirationMonth')} error={errors.cardExpirationMonth} /></div><TextField label="카드 비밀번호 앞 2자리" type="password" inputMode="numeric" maxLength={2} value={draft.cardPassword} onChange={set('cardPassword')} error={errors.cardPassword} /><TextField label="생년월일 또는 사업자등록번호" type="password" inputMode="numeric" placeholder="숫자 6자리 또는 10자리" maxLength={10} value={draft.customerIdentityNumber} onChange={set('customerIdentityNumber')} error={errors.customerIdentityNumber} /><div className="flex gap-2"><Button type="submit" busy={busy}>{busy ? '처리 중…' : title}</Button><Button variant="secondary" onClick={onCancel}>취소</Button></div></form>
+  return <form className={`${cardClass} mb-3 grid gap-4 border-green-line!`} onSubmit={onSubmit} noValidate autoComplete="off"><div><h3 className="font-bold text-ink">{title}</h3><p className="mt-1 text-xs leading-5 text-ink-secondary">민감 정보는 이 요청에만 사용하고 화면을 닫으면 비웁니다.</p></div>{includeIssuer && <TextField label="카드 별칭" placeholder="예: 자동구매 카드" maxLength={30} value={draft.alias} onChange={set('alias')} error={errors.alias} />}<TextField label="카드번호" inputMode="numeric" placeholder="숫자 16자리" maxLength={16} value={draft.cardNumber} onChange={set('cardNumber')} error={errors.cardNumber} /><div className="grid grid-cols-2 items-start gap-3"><TextField label="유효기간 연도" inputMode="numeric" placeholder="YY" maxLength={2} value={draft.cardExpirationYear} onChange={set('cardExpirationYear')} error={errors.cardExpirationYear} /><TextField label="유효기간 월" inputMode="numeric" placeholder="MM" maxLength={2} value={draft.cardExpirationMonth} onChange={set('cardExpirationMonth')} error={errors.cardExpirationMonth} /></div><TextField label="카드 비밀번호 앞 2자리" type="password" inputMode="numeric" maxLength={2} value={draft.cardPassword} onChange={set('cardPassword')} error={errors.cardPassword} /><TextField label="생년월일 또는 사업자등록번호" type="password" inputMode="numeric" placeholder="숫자 6자리 또는 10자리" maxLength={10} value={draft.customerIdentityNumber} onChange={set('customerIdentityNumber')} error={errors.customerIdentityNumber} />{error && <p role="alert" className="rounded-md bg-orange-soft p-3 text-sm font-semibold text-ink">{error}</p>}<div className="flex gap-2"><Button type="submit" busy={busy}>{busy ? '처리 중…' : title}</Button><Button variant="secondary" onClick={onCancel}>취소</Button></div></form>
 }
