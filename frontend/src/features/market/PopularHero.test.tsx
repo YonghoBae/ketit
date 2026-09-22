@@ -11,6 +11,18 @@ const items = [
 ]
 
 describe('PopularHero', () => {
+  it('moreTo를 주면 머리글에 전체보기가 서고, 안 주면 서지 않는다', () => {
+    // 홈 네 구획의 `전체보기`는 앱에서 한 가지 뜻(화면 이동)이고 한 가지 모양이어야 한다.
+    // 임박 공연 배너는 목적지(`/lastcall`)가 있는데도 링크가 없어, 헤더 달력 아이콘을 아는
+    // 사람만 갈 수 있었다.
+    const { unmount } = render(<MemoryRouter><PopularHero items={items} heading="임박 공연" moreTo="/lastcall" /></MemoryRouter>)
+    expect(screen.getByRole('link', { name: '전체보기' })).toHaveAttribute('href', '/lastcall')
+    unmount()
+
+    render(<MemoryRouter><PopularHero items={items} heading="임박 공연" /></MemoryRouter>)
+    expect(screen.queryByRole('link', { name: '전체보기' })).not.toBeInTheDocument()
+  })
+
   it('포스터 비율에 맞춘 박스로 높이를 맞춘다', () => {
     const { container } = render(<MemoryRouter><PopularHero items={items} description="조회 기준" /></MemoryRouter>)
     const selectedPoster = screen.getByRole('img', { name: '첫 번째 공연 포스터' })

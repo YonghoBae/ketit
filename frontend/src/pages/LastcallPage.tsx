@@ -531,7 +531,7 @@ export default function LastcallPage() {
       {/* 달력이 왼쪽이다. 이 화면의 기본 진입은 헤더 달력 아이콘이고, 날짜로 훑는 것이
           임박 공연의 주된 사용법이다 — 왼쪽이 먼저 읽히고, 기본값도 달력 보기다. */}
       <div className="grid grid-cols-2 rounded-pill border border-line bg-surface p-1" role="group" aria-label="보기 방식">
-        {(['calendar', 'list'] as const).map((mode) => <button key={mode} type="button" aria-pressed={view === mode} onClick={() => setView(mode)} className={`min-h-9 rounded-pill px-4 text-sm font-bold ${view === mode ? 'bg-ink text-surface' : 'text-ink-secondary'}`}>{mode === 'list' ? '전체보기' : '달력 보기'}</button>)}
+        {(['calendar', 'list'] as const).map((mode) => <button key={mode} type="button" aria-pressed={view === mode} onClick={() => setView(mode)} className={`min-h-9 rounded-pill px-4 text-sm font-bold ${view === mode ? 'bg-ink text-surface' : 'text-ink-secondary'}`}>{mode === 'list' ? '목록 보기' : '달력 보기'}</button>)}
       </div>
       {/* 월 이동은 달력이 있을 때만 그린다. 실데이터 전체보기는 오늘부터 7일이라 달과
           무관하고, 거기 화살표를 남겨 두면 눌러도 목록이 그대로인 죽은 컨트롤이 된다 —

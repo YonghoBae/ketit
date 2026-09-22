@@ -26,5 +26,5 @@ export default function LastcallHero({ tickets }: { tickets: Ticket[] }) {
       lowestUnitPrice: ticket.price,
     }))
 
-  return <PopularHero items={items} heading="임박 공연" itemLabel="임박 공연" emptyText="지금 임박 공연이 없어요" />
+  return <PopularHero items={items} heading="임박 공연" itemLabel="임박 공연" moreTo="/lastcall" emptyText="지금 임박 공연이 없어요" />
 }
