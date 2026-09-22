@@ -43,7 +43,7 @@ export default function RankingPage() {
         <EmptyNote>아직 순위에 오를 만큼 조회된 공연이 없어요</EmptyNote>
       ) : (
         genres.map((genre) => (
-          <GenreRankingShelf key={genre.value} genre={genre.value} title={genre.label} wish={wish} onSettled={onSettled} />
+          <GenreRankingShelf key={genre.value} genre={genre.value} title={genre.label} wish={wish} onSettled={onSettled} layout="grid" />
         ))
       )}
     </div>

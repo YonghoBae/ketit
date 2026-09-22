@@ -16,11 +16,20 @@ type WishState = ReturnType<typeof useWishedIds>
  * `usePopularShelf` 결과를 그대로 넘긴다)과 `GenreRankingShelf` 아래 두 곳에서 쓴다 —
  * 카드마다 순위·위시 버튼을 붙이는 마크업이 갈라지지 않게 여기 하나에 둔다.
  */
-export function RankedPerformanceList({ items, wish }: { items: PopularPerformance[]; wish: WishState }) {
+export function RankedPerformanceList({ items, wish, layout = 'shelf' }: {
+  items: PopularPerformance[]
+  wish: WishState
+  /**
+   * `shelf`는 가로 트랙 한 칸(`Carousel`) — 카드 폭을 160px로 고정하고 줄이지 않는다.
+   * `grid`는 격자 한 칸이라 폭을 열이 정한다. 고정 폭을 그대로 두면 격자 칸 안에서
+   * 카드만 160px로 남아 오른쪽이 빈다.
+   */
+  layout?: 'shelf' | 'grid'
+}) {
   return (
     <>
       {items.map((item, index) => (
-        <li key={item.performanceId} className="relative w-40 shrink-0">
+        <li key={item.performanceId} className={`relative ${layout === 'grid' ? 'min-w-0' : 'w-40 shrink-0'}`}>
           <PerformanceCard
             to={`/performances/${item.performanceId}`}
             rank={index + 1}
@@ -68,11 +77,17 @@ export function RankedPerformanceList({ items, wish }: { items: PopularPerforman
  */
 export type ShelfOutcome = 'content' | 'empty' | 'error'
 
-export default function GenreRankingShelf({ genre, title, wish, onSettled }: {
+export default function GenreRankingShelf({ genre, title, wish, onSettled, layout = 'shelf' }: {
   genre: string
   title: string
   wish: ReturnType<typeof useWishedIds>
   onSettled?: (genre: string, outcome: ShelfOutcome) => void
+  /**
+   * `/ranking`은 `grid`다. 전체보기 화면까지 가로 트랙으로 그리면 홈에서 옆으로 넘겨
+   * 보던 것과 똑같은 줄이 장르 수만큼 쌓일 뿐이고, 장르당 한두 건인 지금은 1200px
+   * 본문 왼쪽 끝에 160px 카드 한 장만 놓여 나머지가 통째로 빈다.
+   */
+  layout?: 'shelf' | 'grid'
 }) {
   const { items, loading, error, retry } = usePopularShelf(genre)
 
@@ -86,6 +101,20 @@ export default function GenreRankingShelf({ genre, title, wish, onSettled }: {
   if (loading) return <PerformanceShelfSkeleton count={3} message={`${title}을 불러오는 중이에요.`} />
   if (error) return <ErrorState error={error} title={`${title}을 불러오지 못했어요.`} action={<Button onClick={retry}>다시 시도</Button>} />
   if (items.length === 0) return null
+
+  if (layout === 'grid') {
+    return (
+      <HomeShelf
+        title={title}
+        label="최근 조회수 순 공연 목록"
+        body={
+          <ul aria-label="최근 조회수 순 공연 목록" className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+            <RankedPerformanceList items={items} wish={wish} layout="grid" />
+          </ul>
+        }
+      />
+    )
+  }
 
   return (
     <HomeShelf title={title} label="최근 조회수 순 공연 목록">

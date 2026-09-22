@@ -66,6 +66,18 @@ describe('RankingPage', () => {
     expect(screen.queryByRole('heading', { name: '대중음악' })).toBeNull()
   })
 
+  it('가로 트랙이 아니라 격자로 쌓는다', async () => {
+    stubFetchWithRankedGenres()
+    renderAt('/ranking')
+
+    await screen.findByRole('heading', { name: '뮤지컬' })
+    // 전체보기 화면을 다시 `Carousel`로 감싸면 홈에서 옆으로 넘겨 보던 줄이 장르 수만큼
+    // 쌓일 뿐이고, 장르당 한두 건인 지금은 1200px 본문에 160px 카드 한 장만 남는다.
+    // 캐러셀 화살표가 그 회귀의 표식이다.
+    expect(screen.queryByRole('button', { name: '다음 카드' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '이전 카드' })).toBeNull()
+  })
+
   it('백바로 나갈 길이 있다', async () => {
     stubFetchWithRankedGenres()
     renderAt('/ranking')

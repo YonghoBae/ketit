@@ -1,5 +1,16 @@
 # 개발 공연 회차 수동 적재
 
+로컬에서 화면을 띄워 볼 데이터가 필요할 뿐이면 `seed.sql`을 통째로 넣는다 — 공연 9건·회차
+14건·매물 16건(자동인하 3건)·조회 기록 146건과 계정 다섯이 들어간다. 실행법과 주의는 그
+파일 머리말에 있다. **빈 DB 전용이고 개발·운영 서버에는 넣지 않는다.**
+
+```bash
+docker exec -i getit-mysql mysql --default-character-set=utf8mb4 -ugetit -pgetit getit \
+  < deploy/dev-seed/seed.sql
+```
+
+아래는 회차를 한 건씩 직접 넣을 때의 규칙이다. `seed.sql`도 같은 규칙을 따른다.
+
 개발 환경은 KOPIS 동기화를 끄므로 공연 데이터를 수동으로 옮길 수 있다. DB의 모든
 `DATETIME(6)` 시각은 UTC 벽시계 값이다. 한국 공연 시작 시각을 그대로
 `performance_session.starts_at`에 넣지 않는다.
