@@ -51,12 +51,12 @@ export function RankedPerformanceList({ items, wish }: { items: PopularPerforman
 
 /**
  * 장르 하나의 "인기 순위" 선반. 자기 `usePopularShelf(genre)`를 직접 부른다 — `RankingPage`가
- * 장르마다 이 컴포넌트 하나씩 세로로 쌓아 각자 로드하고 각자 5건 미만이면 숨는다.
+ * 장르마다 이 컴포넌트 하나씩 세로로 쌓아 각자 로드하고 각자 결과가 없으면 숨는다.
  *
  * `PopularShelfSection`은 쓰지 않는다 — 거기는 장르 칩과 선반이 같은 로딩 상태를 보여줘야
  * 해서 `usePopularShelf`를 직접 부르고, 이 컴포넌트를 감싸면 같은 장르를 두 번 요청하게 된다.
  *
- * `onSettled`는 `RankingPage`가 "장르는 있는데 전부 5건 미만이라 화면이 통째로 비었다"를
+ * `onSettled`는 `RankingPage`가 "장르는 있는데 전부 결과가 없어 화면이 통째로 비었다"를
  * "장르가 실패해서 아무것도 못 그렸다"와 구분하는 데 쓴다 — 이 컴포넌트는 실패해도 5건
  * 미만이어도 조용히(`null` 또는 자기 `ErrorState`) 그리므로, 부모가 직접 `usePopularShelf`를
  * 또 부르지 않고도 결과를 알 방법이 이것뿐이다. 실패를 빈 것과 같이 취급하면 안 된다 —

@@ -75,13 +75,12 @@ describe('RankingPage', () => {
     expect(await screen.findByRole('button', { name: /뒤로/ })).toBeInTheDocument()
   })
 
-  it('모든 장르가 5건 미만이면 빈 화면 대신 안내를 보여준다', async () => {
+  it('모든 장르에 공연이 없으면 빈 화면 대신 안내를 보여준다', async () => {
     const fetchMock = vi.fn((url: string) => {
       if (url.includes('/api/performances/genres')) {
         return Promise.resolve(json({ items: [{ genre: '뮤지컬', performanceCount: 12 }] }))
       }
-      // 3건뿐 — usePopularShelf의 문턱(5) 미만이라 빈 배열로 접힌다.
-      return Promise.resolve(json({ items: [1, 2, 3].map((n) => item(n, '뮤지컬')), windowHours: 24 }))
+      return Promise.resolve(json({ items: [], windowHours: 24 }))
     })
     vi.stubGlobal('fetch', fetchMock)
 

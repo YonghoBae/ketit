@@ -310,11 +310,11 @@ export default function LastcallPage({ embedded = false }: { embedded?: boolean 
           같은 17건을 시간+제목 목록과 카드로 두 번 보여주게 된다. 게다가 그 상자는 `md:hidden`
           이라 화면이 좁은 모바일에서만 중복이 생겼다. 건수는 목록 제목이 그대로 싣는다. */}
       <section aria-live="polite" aria-labelledby="selected-date-title" className="grid min-w-0 gap-3">
-        {/* 날짜 머리글은 스크롤을 따라 붙는다. 구간을 내려가다 보면 지금 보는 날짜가 화면에서
+        {/* 날짜 머리글은 모바일에서만 스크롤을 따라 붙는다. PC에서는 본문과 함께 스크롤된다. 구간을 내려가다 보면 지금 보는 날짜가 화면에서
             사라져 어느 날인지 알 수 없었다. 백바(52px) 바로 아래에 붙이고 배경을 페이지와 같은
             `bg-page`로 둔다 — 구분선이나 그림자를 그리면 붙지 않은 상태에서도 줄이 보여, 안 그래도
             선이 많은 화면에 가로줄이 하나 더 생긴다. 카드가 흰색이라 경계는 배경 차이로 충분하다. */}
-        <h2 id="selected-date-title" className="sticky top-13 z-10 -mx-4 flex items-center justify-between gap-3 bg-page px-4 py-3">
+        <h2 id="selected-date-title" className="sticky top-13 z-10 -mx-4 flex items-center justify-between gap-3 bg-page px-4 py-3 md:static">
           <span className="text-lg font-extrabold text-ink">{Number(selectedDate.slice(5, 7))}월 {Number(selectedDate.slice(8, 10))}일 ({weekdayLabel.format(new Date(`${selectedDate}T00:00:00+09:00`))})</span>
           {/* 달력에서 고른 칸과 같은 초록이다. `이 날짜를 보고 있다`가 위아래로 이어진다. */}
           <span className="shrink-0 rounded-pill bg-brand-green-soft px-3 py-1 text-xs font-bold text-green-deep">공연 {selectedCount}개</span>

@@ -40,14 +40,12 @@ function stubFetch(popular: () => Response) {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('PopularShelfSection', () => {
-  it('5건 미만이면 선반은 그리지 않지만 장르 칩은 남는다', async () => {
-    // C1: 상태 분기가 제목·탭보다 위에 있으면 그것들까지 같이 사라져 다른 장르로 돌아갈
-    // 길이 없어진다. 사라지는 건 트랙 자리뿐이어야 한다.
+  it('5건 미만이어도 공연 카드와 장르 칩을 표시한다', async () => {
     stubFetch(() => json({ items: [1, 2, 3, 4].map(item), windowHours: 24 }))
     render(<MemoryRouter><PopularShelfSection /></MemoryRouter>)
 
     await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument())
-    expect(screen.queryByRole('list', { name: '조회수 순 공연 목록' })).not.toBeInTheDocument()
+    expect(screen.getAllByRole('link', { name: /공연 \d/ })).toHaveLength(4)
     expect(screen.getByRole('heading', { name: '인기 순위' })).toBeInTheDocument()
     expect(screen.getByRole('group', { name: '장르' })).toBeInTheDocument()
   })
@@ -84,16 +82,14 @@ describe('PopularShelfSection', () => {
     await waitFor(() => expect(popularCalls()).toBe(2))
   })
 
-  it('5건 미만인 장르를 골라도 칩 줄은 남아 다른 장르로 돌아갈 수 있다', async () => {
-    // 뮤지컬은 5건 미만(4건)이라 선반이 통째로 사라진다 — 그래도 칩까지 같이 사라지면
-    // 전체나 다른 장르로 되돌아갈 길이 없다(S15P21B105-200 최종 리뷰 C1).
+  it.each([0, 1, 4])('장르 결과가 %i건일 때 건수에 맞게 표시하고 다른 장르로 돌아갈 수 있다', async (count) => {
     const fetchMock = vi.fn((url: string) => {
       if (url.includes('/api/performances/genres')) {
         return Promise.resolve(json({ items: [{ genre: '뮤지컬', performanceCount: 4 }, { genre: '콘서트', performanceCount: 8 }] }))
       }
       const genre = new URL(url, 'http://localhost').searchParams.get('genre')
-      const count = genre === '뮤지컬' ? 4 : 5
-      return Promise.resolve(json({ items: Array.from({ length: count }, (_, i) => i + 1).map(item), windowHours: 24 }))
+      const resultCount = genre === '뮤지컬' ? count : 5
+      return Promise.resolve(json({ items: Array.from({ length: resultCount }, (_, i) => i + 1).map(item), windowHours: 24 }))
     })
     vi.stubGlobal('fetch', fetchMock)
 
@@ -103,8 +99,13 @@ describe('PopularShelfSection', () => {
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: '뮤지컬' }))
 
-    // 트랙은 사라지지만 제목과 탭은 그대로 있고, 다른 장르는 여전히 누를 수 있다.
-    await waitFor(() => expect(screen.queryByRole('list', { name: '조회수 순 공연 목록' })).not.toBeInTheDocument())
+    if (count === 0) {
+      expect(await screen.findByText('해당 카테고리의 인기 공연이 없어요.')).toBeInTheDocument()
+      expect(screen.queryByRole('list', { name: '조회수 순 공연 목록' })).not.toBeInTheDocument()
+    } else {
+      await waitFor(() => expect(screen.getAllByRole('link', { name: /공연 \d/ })).toHaveLength(count))
+      expect(screen.queryByText('해당 카테고리의 인기 공연이 없어요.')).not.toBeInTheDocument()
+    }
     expect(screen.getByRole('heading', { name: '인기 순위' })).toBeInTheDocument()
     expect(screen.getByRole('group', { name: '장르' })).toBeInTheDocument()
     const concertTab = screen.getByRole('button', { name: '콘서트' })
@@ -112,6 +113,7 @@ describe('PopularShelfSection', () => {
 
     await user.click(concertTab)
     expect(await screen.findByRole('list', { name: '조회수 순 공연 목록' })).toBeInTheDocument()
+    expect(screen.queryByText('해당 카테고리의 인기 공연이 없어요.')).not.toBeInTheDocument()
   })
 
   it('장르 칩을 누르면 그 장르로 다시 부른다', async () => {
