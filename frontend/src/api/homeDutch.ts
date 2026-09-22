@@ -25,7 +25,7 @@ export type HomeDutchItem = {
   }
 }
 
-export type HomeDutchPage = { items: HomeDutchItem[]; pricedAt: string }
+export type HomeDutchPage = { items: HomeDutchItem[]; pricedAt: string; nextCursor: string | null; hasNext: boolean }
 
 const object = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -57,16 +57,32 @@ function mapItem(value: unknown): HomeDutchItem {
   return value as HomeDutchItem
 }
 
+
+/**
+ * 커서 두 값을 읽는다. **없으면 "다음 없음"으로 읽는다** — 백엔드가 이 필드를 싣기 전에도
+ * 홈 구획이 깨지지 않아야 한다(프론트와 백엔드가 따로 배포된다). 대신 **둘 다 있으면 서로
+ * 맞는지 검사한다**: `hasNext`와 `nextCursor !== null`이 어긋나면 화면이 같은 페이지를
+ * 무한히 다시 받는다.
+ */
+function cursorOf(value: Record<string, unknown>): { nextCursor: string | null; hasNext: boolean } {
+  const raw = value.nextCursor
+  if (raw === undefined && value.hasNext === undefined) return { nextCursor: null, hasNext: false }
+  const nextCursor = raw === undefined ? null : raw
+  if (!nullableString(nextCursor) || typeof value.hasNext !== 'boolean') invalidResponse()
+  if (value.hasNext !== (nextCursor !== null)) invalidResponse()
+  return { nextCursor, hasNext: value.hasNext }
+}
+
 export function mapHomeDutchPage(value: unknown): HomeDutchPage {
   if (!object(value) || !Array.isArray(value.items) || !dateTime(value.pricedAt)) invalidResponse()
   const items = value.items.map(mapItem)
   if (new Set(items.map((item) => item.listingId)).size !== items.length) invalidResponse()
-  return { items, pricedAt: value.pricedAt }
+  return { items, pricedAt: value.pricedAt, ...cursorOf(value) }
 }
 
 export const homeDutchApi = {
-  list: async (signal: AbortSignal, limit?: number) => {
-    const response = await apiRequest<unknown>(`/api/home/dutch-listings${toQuery({ limit })}`, { signal })
+  list: async (signal: AbortSignal, limit?: number, cursor?: string) => {
+    const response = await apiRequest<unknown>(`/api/home/dutch-listings${toQuery({ limit, cursor })}`, { signal })
     return mapHomeDutchPage(response)
   },
 }
