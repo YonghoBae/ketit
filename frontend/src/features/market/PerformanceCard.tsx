@@ -16,8 +16,12 @@ export type PerformanceCardData = {
   posterUrl: string | null
   periodLabel: string | null
   availableListingCount: number
-  /** NORMAL 매물이 없으면 null. 0이나 정가로 대체하지 않는다(PERF-BROWSE-001). */
-  lowestNormalPrice: number | null
+  /**
+   * 더치 현재가를 포함한 조회 시각의 최저가(PERF-BROWSE-001). 매물이 0건일 때만 null이다.
+   * 예전에는 NORMAL 최저가만 적어서 더치만 있는 공연이 `가격 변동 중`으로 나왔다 — 지금
+   * 얼마에 살 수 있는지를 답하지 못하는 카드였다.
+   */
+  lowestUnitPrice: number | null
   dutchListingCount: number
 }
 
@@ -54,16 +58,16 @@ export default function PerformanceCard({ item, to, rank }: { item: PerformanceC
             두 줄에서 자르고, 한 줄짜리 제목도 카드가 들쭉날쭉하지 않게 두 줄 높이를 예약해 둔다. */}
         <h3 className="line-clamp-2 min-h-[37px] text-[13px] font-medium leading-[1.42] tracking-[-0.02em] text-ink-secondary [text-wrap:pretty]">{item.title}</h3>
         <div className="mt-1.5">
-          {item.lowestNormalPrice !== null ? (
+          {item.lowestUnitPrice !== null ? (
             // won()은 "원"까지 문자열에 굳혀서, 그걸 쓰면 접미사만 옅게 따로 칠할 수 없다.
             // 숫자만 직접 포맷하고 "원~"을 별도 span으로 붙인다.
             <p className="text-[19px] font-extrabold leading-none tracking-[-0.045em] text-ink">
-              {item.lowestNormalPrice.toLocaleString('ko-KR')}
+              {item.lowestUnitPrice.toLocaleString('ko-KR')}
               <span className="text-xs font-semibold text-muted">원~</span>
             </p>
           ) : (
             <p className="text-[19px] font-extrabold leading-none tracking-[-0.045em] text-ink-secondary">
-              {soldOut ? '판매 중인 매물 없음' : item.dutchListingCount > 0 ? '가격 변동 중' : '가격 확인'}
+              {soldOut ? '판매 중인 매물 없음' : '가격 확인'}
             </p>
           )}
         </div>

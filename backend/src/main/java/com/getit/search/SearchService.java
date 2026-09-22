@@ -66,7 +66,7 @@ public class SearchService {
 
     /** PERF-BROWSE-001: 공연 카드가 싣는 매물 집계. 키가 없는 공연은 구매 가능 매물이 0건이다. */
     public Map<Long, SearchResponse.ListingRollup> rollupByPerformance(Collection<Long> performanceIds) {
-        return repository.rollupByPerformance(performanceIds);
+        return repository.rollupByPerformance(performanceIds, Instant.now());
     }
 
     public SearchResponse.FilterOptions options(SearchFilters filters) {

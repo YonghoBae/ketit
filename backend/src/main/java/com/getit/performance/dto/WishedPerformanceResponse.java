@@ -28,6 +28,7 @@ public record WishedPerformanceResponse(List<Item> items) {
             long availableListingCount,
             Integer lowestNormalPrice,
             long dutchListingCount,
+            Integer lowestUnitPrice,
             Instant wishedAt) {
 
         public static Item of(Performance performance, ListingRollup rollup, Instant wishedAt) {
@@ -42,6 +43,7 @@ public record WishedPerformanceResponse(List<Item> items) {
                     rollup.availableCount(),
                     rollup.lowestNormalPrice(),
                     rollup.dutchCount(),
+                    rollup.lowestUnitPrice(),
                     wishedAt);
         }
     }

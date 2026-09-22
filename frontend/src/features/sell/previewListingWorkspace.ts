@@ -34,7 +34,7 @@ export const previewListingWorkspace: ListingWorkspace = {
   // 목록 응답에만 있는 집계 세 필드(PERF-BROWSE-001). 등록 폼은 쓰지 않지만 타입은 같다.
   performances: async ({ q } = {}) => ({
     items: !q || performance.title.includes(q)
-      ? [{ ...performance, availableListingCount: 0, lowestNormalPrice: null, dutchListingCount: 0 }]
+      ? [{ ...performance, availableListingCount: 0, lowestNormalPrice: null, dutchListingCount: 0, lowestUnitPrice: null }]
       : [],
     nextCursor: null,
     hasNext: false,

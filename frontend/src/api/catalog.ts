@@ -21,9 +21,9 @@ export type PopularPerformances = {
     viewerCount: number
     listingCount: number
     dutchListingCount: number
-    /** NORMAL 매물이 없으면 null. 0이나 정가로 대체하지 않는다(PERF-BROWSE-001). 공연 카드가 쓰는 값 */
+    /** NORMAL 매물이 없으면 null. 0이나 정가로 대체하지 않는다(PERF-BROWSE-001) */
     lowestNormalPrice: number | null
-    /** 더치의 조회 시점 계산값을 포함한 최저 유효단가. 공연 카드에 적지 않는다(SRCH-FLT-003) */
+    /** 더치의 조회 시점 계산값을 포함한 최저 유효단가. 공연 카드가 적는 값이다(PERF-BROWSE-001) */
     lowestUnitPrice: number
   }[]
   windowHours: number
@@ -128,6 +128,8 @@ export type ShelfPerformance = {
   /** NORMAL 매물이 없으면 null이다. 0이나 정가로 대체하지 않는다. */
   lowestNormalPrice: number | null
   dutchListingCount: number
+  /** 더치 현재가를 포함한 조회 시각의 최저가. 카드가 적는 값이며 매물이 0건이면 null이다 */
+  lowestUnitPrice: number | null
 }
 
 export type ViewedPerformance = ShelfPerformance & { viewedAt: string; wished: boolean }

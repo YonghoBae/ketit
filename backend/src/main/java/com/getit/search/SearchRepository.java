@@ -46,16 +46,7 @@ public class SearchRepository {
     private static final String LOCAL_START = "TIMESTAMPADD(SECOND, :kstOffset, s.starts_at)";
     private static final String TIME_SLOT = "CASE WHEN HOUR(" + LOCAL_START + ") < 12 THEN 'MORNING' "
             + "WHEN HOUR(" + LOCAL_START + ") < 18 THEN 'AFTERNOON' ELSE 'EVENING' END";
-    private static final String PRICE = """
-            CASE WHEN l.type = 'NORMAL' THEN l.price ELSE
-              CASE WHEN d.step_interval_min <= 0 OR d.step_amount <= 0
-                THEN GREATEST(d.start_price, d.floor_price)
-                WHEN :now <= d.started_at THEN d.start_price
-                ELSE GREATEST(d.floor_price, d.start_price - d.step_amount *
-                  FLOOR(TIMESTAMPDIFF(MICROSECOND, d.started_at, :now)
-                    / (CAST(d.step_interval_min AS DECIMAL(20,0)) * 60000000))) END
-            END
-            """;
+    private static final String PRICE = ListingSql.UNIT_PRICE;
 
     private final JdbcClient jdbc;
     private final ObjectMapper mapper;
@@ -114,7 +105,7 @@ public class SearchRepository {
      * PERF-BROWSE-001: 공연 id 묶음의 매물 집계. 매물이 한 건도 없는 공연은 결과에 키가 없다 —
      * 호출자가 0건으로 읽는다.
      */
-    Map<Long, SearchResponse.ListingRollup> rollupByPerformance(Collection<Long> performanceIds) {
+    Map<Long, SearchResponse.ListingRollup> rollupByPerformance(Collection<Long> performanceIds, Instant now) {
         if (performanceIds.isEmpty()) {
             return Map.of();
         }
@@ -122,17 +113,22 @@ public class SearchRepository {
                 SELECT s.performance_id AS performance_id,
                   COUNT(*) AS available_count,
                   MIN(CASE WHEN l.type = 'NORMAL' THEN l.price END) AS lowest_normal_price,
-                  SUM(CASE WHEN l.type = 'DUTCH' THEN 1 ELSE 0 END) AS dutch_count
+                  SUM(CASE WHEN l.type = 'DUTCH' THEN 1 ELSE 0 END) AS dutch_count,
+                  MIN(""" + PRICE + """
+                ) AS lowest_unit_price
                 FROM listing l
                 JOIN performance_session s ON s.id = l.session_id
+                LEFT JOIN listing_dutch d ON d.listing_id = l.id
                 WHERE s.performance_id IN (:performanceIds) AND
                 """ + AVAILABLE + " GROUP BY s.performance_id";
         Map<Long, SearchResponse.ListingRollup> result = new LinkedHashMap<>();
         for (Map.Entry<Long, SearchResponse.ListingRollup> row : jdbc.sql(sql).param("performanceIds", performanceIds)
+                .param("now", Utc.toDb(now))
                 .query((rs, rowNum) -> Map.entry(rs.getLong("performance_id"),
                         new SearchResponse.ListingRollup(rs.getLong("available_count"),
                                 rs.getObject("lowest_normal_price", Integer.class),
-                                rs.getLong("dutch_count"))))
+                                rs.getLong("dutch_count"),
+                                rs.getObject("lowest_unit_price", Integer.class))))
                 .list()) {
             result.put(row.getKey(), row.getValue());
         }

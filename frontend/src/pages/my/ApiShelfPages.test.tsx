@@ -13,12 +13,12 @@ vi.mock('../../auth/AuthProvider', () => ({
 const withListings = {
   id: 7, title: '아이유 콘서트', genre: '대중음악', venueName: 'KETIT 홀', posterUrl: null,
   startsOn: '2026-12-01', endsOn: '2026-12-01',
-  availableListingCount: 3, lowestNormalPrice: 40000, dutchListingCount: 1,
+  availableListingCount: 3, lowestNormalPrice: 40000, dutchListingCount: 1, lowestUnitPrice: 36000,
 }
 const soldOut = {
   id: 8, title: '연극 라면', genre: '연극', venueName: '대학로', posterUrl: null,
   startsOn: '2026-12-10', endsOn: '2026-12-20',
-  availableListingCount: 0, lowestNormalPrice: null, dutchListingCount: 0,
+  availableListingCount: 0, lowestNormalPrice: null, dutchListingCount: 0, lowestUnitPrice: null,
 }
 
 function stubApi(paths: Record<string, unknown>) {

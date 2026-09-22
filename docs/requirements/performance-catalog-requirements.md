@@ -67,7 +67,7 @@
 | PERF-SESSION-005 | A submitted session start must fall inside the performance period loaded from KOPIS, otherwise the listing registration is rejected. |
 | PERF-SESSION-006 | Sessions are never deleted by the batch or by any catalog operation. |
 | PERF-SESSION-007 | A submitted session start must be strictly in the future at the moment the registration request is processed, otherwise the listing registration is rejected with 422. |
-| PERF-BROWSE-001 | The performance list can be restricted to performances holding at least one purchasable listing, and each returned performance carries its purchasable listing count, its lowest NORMAL listing price, and its DUTCH listing count. |
+| PERF-BROWSE-001 | The performance list can be restricted to performances holding at least one purchasable listing, and each returned performance carries its purchasable listing count, its lowest NORMAL listing price, its DUTCH listing count, and its lowest effective unit price at query time including DUTCH current prices. |
 | PERF-BROWSE-002 | A performance exposes the listings that point at its own sessions, selected and ordered by the same predicate as listing search. |
 | PERF-BROWSE-003 | The genre list comes from loaded performances with a performance count per genre, and no screen hardcodes genre values. |
 | PERF-LAST-001 | The imminent-performance list is keyed by performance and session, ordered by session start time ascending, and is never ordered by price. |
@@ -75,7 +75,7 @@
 | PERF-LAST-003 | Date boundaries are interpreted in Asia/Seoul. `from` is required and `to` is optional; omitting `to` leaves the range unbounded above. |
 | PERF-LAST-004 | The list is returned as a cursor page whose `limit` defaults to 20 and is accepted only in 1..100. |
 | PERF-LAST-005 | Per-session listing count, lowest NORMAL price, and DUTCH count are computed with the same purchasable predicate as PERF-BROWSE-001, so the per-session counts of one performance sum to that performance's count. |
-| PERF-LAST-006 | The imminent-performance list never carries a DUTCH current price. |
+| PERF-LAST-006 | Each imminent-performance row carries its lowest effective unit price at query time including DUTCH current prices, and its highest discount rate against face value. |
 | PERF-LAST-007 | Calendar density is the distinct session count per Asia/Seoul date and equals the number of rows the list returns for that same date; dates with no session are omitted. |
 | PERF-VIEW-001 | A performance detail view by a signed-in buyer is recorded once per member, per performance, per hour. |
 | PERF-VIEW-002 | The popular list ranks performances by the number of distinct members who viewed them over the last 24 hours and returns only performances that currently have at least one AVAILABLE listing. |
@@ -184,10 +184,11 @@ KOPIS의 `dtguidance`는 `"화~금(19:30), 토(15:00,19:00)"` 형태의 안내 �
 
 ## 7. 공연 탐색 요구사항
 
-- **PERF-BROWSE-001** 공연 목록은 구매 가능한 매물이 1건 이상인 공연만 남기도록 좁힐 수 있으며, 반환하는 공연마다 구매 가능 매물 수와 `NORMAL` 매물의 최저 공개가, `DUTCH` 매물 수를 함께 싣는다.
+- **PERF-BROWSE-001** 공연 목록은 구매 가능한 매물이 1건 이상인 공연만 남기도록 좁힐 수 있으며, 반환하는 공연마다 구매 가능 매물 수와 `NORMAL` 매물의 최저 공개가, `DUTCH` 매물 수, 그리고 `DUTCH` 현재가를 포함한 조회 시각의 최저 유효단가를 함께 싣는다.
   - **"구매 가능"의 판정은 검색 결과와 같다.** `SRCH-FLT-006`의 술어를 그대로 쓰며 이 문서가 다시 정의하지 않는다. 두 곳이 같은 매물을 두고 다르게 판정하면 공연 카드에 "3건"이라 적어 놓고 눌렀을 때 2건이 나온다.
   - **좁히기는 선택이며 기본값은 카탈로그 전체다.** 기본값을 "매물 있는 공연만"으로 두면 매물 등록 화면과 자동구매 조건 화면이 아직 아무도 팔지 않은 공연을 고를 수 없게 된다. `PERF-SESSION-002`는 판매자가 그런 공연에 회차를 새로 만드는 것을 전제하므로, 좁히기를 기본값으로 삼으면 첫 매물이 영원히 등록되지 않는다.
-  - **최저가는 `NORMAL` 매물만 본다.** `DUTCH` 매물의 현재가는 조회 시각의 함수여서(`SRCH-FLT-003`) 목록을 다시 그릴 때마다 값이 달라진다. 목록에 그 값을 실으면 같은 공연의 가격이 새로고침마다 바뀌어 보인다. 더치는 금액이 아니라 건수로만 싣고, 실제 현재가는 공연 상세와 매물 상세에서 조회 시각 기준으로 계산한다.
+  - **공연 카드가 적는 가격은 조회 시각의 최저 유효단가다**(2026-09-23 개정). `DUTCH`의 값은 `SRCH-FLT-003`과 같은 계산식이다. 예전에는 `NORMAL` 최저가만 적었는데, 그러면 `DUTCH`만 있는 공연의 카드가 `가격 변동 중`이라고만 적어 "지금 얼마에 살 수 있나"를 답하지 못했다. 새로고침마다 값이 내려갈 수 있다는 것은 감수한다 — 검색 목록(`SRCH-FLT-003`)과 매물 카드는 이미 조회 시각의 현재가를 적고 있다.
+  - 매물이 0건인 공연은 최저 유효단가가 값 없음이다.
   - **`NORMAL` 매물이 0건이고 `DUTCH`만 있는 공연은 최저가가 존재하지 않는다.** 그 자리를 0이나 정가 같은 값으로 대체하지 않고 값이 없음을 그대로 반환한다. 매물 수는 `DUTCH`를 포함한 구매 가능 매물 전체의 수이므로, 매물 수가 1 이상인데 최저가가 없는 조합은 정상이다.
 - **PERF-BROWSE-002** 공연은 자기 회차를 지목하는 매물 목록을 제공하며, 그 선별과 정렬은 매물 검색과 같은 술어를 쓴다.
   - **공연은 검색 필터 항목이 아니라 진입점이다**(`SRCH-FLT-001`). 따라서 이 목록은 필터 열에 공연 항목을 더해서 얻는 것이 아니라 공연을 경로로 지목해서 얻으며, 검색 필터 집합은 닫힌 채로 남는다. 공연 선택 드롭다운을 필터에 추가하지 않는다는 결정은 그대로다.
@@ -214,8 +215,9 @@ KOPIS의 `dtguidance`는 `"화~금(19:30), 토(15:00,19:00)"` 형태의 안내 �
 - **PERF-LAST-005** 회차별 구매 가능 매물 수와 `NORMAL` 최저 공개가, `DUTCH` 매물 수는 `PERF-BROWSE-001`과 같은 술어로 센다.
   - **한 공연의 회차별 매물 수 합은 그 공연의 매물 수와 같다.** 술어를 따로 쓰면 화면마다 다른 숫자가 나온다 — `PERF-BROWSE-003`이 장르 탭에서 같은 경고를 한다.
   - `NORMAL` 매물이 없으면 최저가는 값 없음이다. 0이나 정가로 대체하지 않는다(`PERF-BROWSE-001`).
-- **PERF-LAST-006** 임박 공연 목록은 `DUTCH` 현재가를 싣지 않는다.
-  - 더치 현재가는 조회 시각의 함수라(`SRCH-FLT-003`) 목록에 실으면 새로고침마다 값이 바뀐다. 더치 매물이 있다는 사실은 건수로만 싣는다.
+- **PERF-LAST-006** 임박 공연 목록의 각 행은 `DUTCH` 현재가를 포함한 조회 시각의 최저 유효단가와, 정가 대비 가장 큰 할인율을 싣는다.
+  - 최저 유효단가는 `PERF-BROWSE-001`과 같은 값·같은 식이다. 예전에는 이 목록이 `DUTCH` 현재가를 싣지 않아 더치만 있는 회차가 `가격 변동 중`으로 나왔다(2026-09-23 개정).
+  - **할인율은 화면이 같은 시각의 회차를 늘어세우는 키다.** 금액이 아니라 비율인 이유는 금액순이면 정가가 싼 소극장이 늘 앞에 오기 때문이다. 조회 시각의 함수라 커서 키가 될 수 없으므로 서버 정렬(`PERF-LAST-001`)은 바꾸지 않는다.
 - **PERF-LAST-007** 달력 밀도는 `Asia/Seoul` 날짜별 distinct 회차 수이며, 그 값은 같은 날짜로 목록을 조회했을 때의 총 행 수와 같다. 회차가 0건인 날짜는 응답에서 생략한다.
   - **세는 축은 회차다. 매물이 아니다.** 예전에 매물 수를 세서 날짜 제목이 `3건`인데 카드는 두 장이던 결함이 있었다. 화면이 세는 것과 응답이 세는 것이 같아야 어느 쪽이 맞는지 물을 일이 없다.
   - 0건인 날짜를 실어 보내지 않는다. 달력은 0을 그리지 않으므로 클라이언트가 걸러내는 일만 늘어난다.
@@ -298,7 +300,7 @@ KOPIS의 `dtguidance`는 `"화~금(19:30), 토(15:00,19:00)"` 형태의 안내 �
 | AC-PERF-SESSION-005 | 공연기간이 2026-09-01부터 2026-09-30인 공연과 그 공연의 2026-09-25 19:30 회차·매물 1건 | 판매자가 2026-10-05 19:30 회차로 매물 등록을 요청하고, 이어서 2026-09-15 19:30으로 재요청하고, 이후 재적재로 공연기간이 2026-09-01~2026-09-20으로 좁혀진 뒤 다시 2026-09-25 19:30으로 등록을 요청 | 기간 밖 요청은 422 값 검증 실패이고 회차·매물 미생성, 기간 안 요청은 회차 생성과 등록 성공. 기간이 좁혀진 뒤에도 기존 2026-09-25 회차와 그 매물은 삭제·비활성 0건으로 그대로 유지되고, 좁혀진 기간 밖이 된 그 시각으로의 **신규** 등록 요청만 422로 거절됨 |
 | AC-PERF-SESSION-006 | 매물과 주문이 달린 회차 1건, 공연 A에 회차 2건이 존재, 그리고 회차가 0건인 공연 B | 야간 배치 실행과 카탈로그 갱신 수행 후 두 공연의 만료 상한 입력값을 계산 | 회차 삭제 0건, 공연 A의 마지막 회차 시작시각은 두 회차의 `starts_at` 최댓값으로 계산됨. 공연 B는 최댓값이 존재하지 않아 회차 기반 상한이 계산되지 않고 `AP-REG-003`의 24시간 상한만 적용되며, 0이나 현재 시각 같은 대체값을 쓰지 않음 |
 | AC-PERF-SESSION-007 | 공연기간이 2026-08-01부터 2026-09-30인 공연과 현재 시각 2026-08-27 10:00 | 판매자가 2026-08-20 19:30 회차, 2026-08-27 09:59 회차, 2026-08-27 19:30 회차로 각각 매물 등록을 요청 | 앞 두 요청은 422이고 `performance_session`·`listing` 생성 0건, 세 번째 요청만 성공. 세 시각 모두 공연기간 안이므로 `PERF-SESSION-005`만으로는 걸러지지 않음이 함께 확인됨 |
-| AC-PERF-BROWSE-001 | 구매 가능 매물이 `NORMAL` 2건(공개가 40,000원·55,000원)과 `DUTCH` 1건인 공연 A, 매물이 0건인 공연 B, `DUTCH` 1건만 있는 공연 C | 공연 목록을 기본값으로 한 번, 매물 있는 공연만으로 좁혀 한 번 조회 | 기본 조회에는 A·B·C가 모두 나오고 좁힌 조회에는 A·C만 나온다. A는 매물 수 3건·최저가 40,000원·더치 1건이고, C는 매물 수 1건·더치 1건이며 최저가는 값 없음으로 반환되어 0이나 정가로 대체되지 않는다 |
+| AC-PERF-BROWSE-001 | 구매 가능 매물이 `NORMAL` 2건(공개가 40,000원·55,000원)과 `DUTCH` 1건인 공연 A, 매물이 0건인 공연 B, `DUTCH` 1건만 있는 공연 C | 공연 목록을 기본값으로 한 번, 매물 있는 공연만으로 좁혀 한 번 조회 | 기본 조회에는 A·B·C가 모두 나오고 좁힌 조회에는 A·C만 나온다. A는 매물 수 3건·`NORMAL` 최저가 40,000원·더치 1건이고, C는 매물 수 1건·더치 1건이며 `NORMAL` 최저가는 값 없음으로 반환되어 0이나 정가로 대체되지 않는다. 최저 유효단가는 A가 40,000원과 더치 현재가 중 작은 값, C가 더치 현재가이고 B는 값 없음이다 |
 | AC-PERF-BROWSE-002 | 공연 A의 회차 2건에 걸린 `AVAILABLE` 매물 3건(계산 현재가 25,000원인 `DUTCH` 1건과 공개가 30,000원·50,000원인 `NORMAL` 2건)과 `SOLD` 매물 1건, 그리고 공연 B의 매물 2건 | 공연 A의 매물 목록을 조회하고, 이어서 공연 A의 회차 하나를 지목해 다시 조회 | 첫 조회는 공연 A의 회차를 지목한 `AVAILABLE` 매물 3건만 반환하고 `SOLD` 매물과 공연 B의 매물은 0건이며, 순서는 더치 25,000원·30,000원·50,000원으로 더치가 저장값이 아니라 조회 시각 계산값으로 맨 앞에 온다. 회차를 지목한 조회는 그 회차의 매물만 남기고 같은 선별·정렬 술어를 그대로 쓴다 |
 | AC-PERF-VERIFY-001 | 발급된 KOPIS API 키 | 구현 착수 전 실제 응답으로 필드명을 확인 | 세 필드명 확인 결과가 기록되고, 이름이 다르면 매핑만 수정하며 매일 배치·판매자 회차 입력·문자열 정가 파싱 세 결정은 불변, 등급·정가 필드 부재 시 전 공연이 파싱 실패로 적재됨 |
 | AC-PERF-BROWSE-003 | `연극` 공연 3건(그중 1건만 거래 가능한 매물 보유), `대중음악` 공연 1건(매물 보유), 장르가 빈 공연 1건 | 거래 가능한 공연만 세도록 장르 목록을 조회한다 | 두 줄이며 `연극 1`·`대중음악 1`이다. 장르가 빈 공연은 담기지 않고, 각 장르를 골라 목록을 조회하면 그 건수와 목록 길이가 같다 |
@@ -318,7 +320,7 @@ KOPIS의 `dtguidance`는 `"화~금(19:30), 토(15:00,19:00)"` 형태의 안내 �
 | AC-PERF-LAST-003 | 2026-10-07 02:00(KST) 회차 A와 2026-10-07 23:00(KST) 회차 B가 각각 구매 가능 매물 보유 | `from=2026-10-07`·`to=2026-10-07`로 한 번, `from=2026-10-07`만 주고 한 번 조회 | 두 조회 모두 A와 B를 담는다. 끝 경계를 생략한 조회는 2026-10-07 이후 회차도 함께 담는다 |
 | AC-PERF-LAST-004 | 구매 가능 매물을 가진 회차 3건 | `limit=2`로 조회한 뒤 받은 커서로 다음 페이지를 조회. 이어서 `limit=0`, `limit=101`, `limit=a`로 각각 조회 | 첫 페이지 2건·`hasNext` 참, 둘째 페이지 1건·`hasNext` 거짓이며 세 회차가 겹치거나 빠지지 않는다. `limit` 세 값은 모두 422이고 코드는 `VALIDATION_FAILED`다 |
 | AC-PERF-LAST-005 | 공연 P의 회차 A에 `NORMAL` 2건(40,000원·55,000원)과 `DUTCH` 1건, 회차 B에 `DUTCH` 1건만 | 목록을 조회하고 같은 공연을 공연 목록에서도 조회 | A는 매물 3건·최저가 40,000원·더치 1건, B는 매물 1건·더치 1건이며 최저가는 값 없음이다. A와 B의 매물 수 합 4는 공연 목록이 P에 싣는 매물 수와 같다 |
-| AC-PERF-LAST-006 | 회차 A에 `DUTCH` 매물 1건 | 목록 조회 후 응답 본문의 키를 확인 | 항목에 `lowestUnitPrice` 키가 없다 |
+| AC-PERF-LAST-006 | 회차 A에 `NORMAL` 40,000원 1건과 조회 시각 현재가 25,000원인 `DUTCH` 1건(정가 150,000원), 회차 B에 같은 `DUTCH` 1건만 | 목록 조회 | A는 최저가 25,000원·`NORMAL` 최저가 40,000원·최대 할인율 83%이고, B는 `NORMAL` 최저가가 값 없음이며 최저가 25,000원이다 |
 | AC-PERF-LAST-007 | 2026-10-05에 회차 1건, 2026-10-07에 회차 2건, 2026-10-06에 회차 0건. 모두 구매 가능 매물 보유 | `from=2026-10-01`·`to=2026-10-31`로 달력 조회, 이어 `from=2026-10-07`·`to=2026-10-07`로 목록 조회 | 달력은 10-05가 1, 10-07이 2이고 10-06은 배열에 없다. 10-07 목록의 총 행 수는 달력이 적은 2와 같다 |
 
 ## 10. 미결 사항

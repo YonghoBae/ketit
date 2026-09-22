@@ -7,7 +7,6 @@ import { useStore } from '../data/store'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
 import Button from '../features/common/Button'
 import { EmptyNote } from '../features/my/ui'
-import Carousel from '../features/common/Carousel'
 import ApiListingCard from '../features/market/ApiListingCard'
 import LastcallSessionCard from '../features/market/LastcallSessionCard'
 import { mockListingItem, mockSessionStartsAt } from '../features/market/mockListingItem'
@@ -190,35 +189,55 @@ function monthRange(year: number, month: number) {
   }
 }
 
+/** 한 시각 구간에서 처음 보여주는 카드 수. 나머지는 `나머지 N개 보기`로 편다. */
+const SLOT_PREVIEW = 10
+
 /**
- * 한 시각 구간. **구간에 카드가 몇 장이든 같은 캐러셀, 같은 폭(`88%`)이다**(2026-09-21 결정).
+ * 한 시각 구간 안의 순서(2026-09-23 결정). **정가 대비 최대 할인율 내림차순**, 같으면 매물이
+ * 많은 순, 그다음 회차 식별자다.
  *
- * 한 장인 구간만 전체 폭으로 두었더니 한 화면에서 카드가 281px과 343px 두 크기로 섰다.
- * 임박 공연은 한 날짜의 구간을 위에서 아래로 훑는 화면이라, 구간마다 카드 크기가 달라지는
- * 것이 "이 줄은 넘길 수 있다"는 정보보다 먼저 눈에 걸렸다. 넘길 것이 없는 구간에서는
- * 화살표가 스스로 사라지므로(Embla `canScrollPrev/Next`) 감싸는 비용은 오른쪽 여백뿐이다.
+ * 서버는 `(시작시각, 회차 식별자)`로만 정렬하므로(`PERF-LAST-001`) 같은 시각 안의 순서는
+ * 사실상 등록 순서였다. 앞 10장만 먼저 보여주게 되면서 그 순서가 의미를 갖게 됐다. 금액이
+ * 아니라 비율인 이유는 금액순이면 정가가 싼 소극장이 늘 앞에 오기 때문이다 — 비율은 공연
+ * 규모와 무관하게 "임박해서 얼마나 싸졌나"를 비교한다. 이 정렬을 서버로 옮기지 않는 것은
+ * 할인율이 조회 시각의 함수라 커서 키가 될 수 없어서다. 화면은 어차피 구간을 끝까지 받는다.
+ */
+function bySlotOrder(a: LastcallItem, b: LastcallItem) {
+  return b.maxDiscountRate - a.maxDiscountRate || b.listingCount - a.listingCount || a.sessionId - b.sessionId
+}
+
+/**
+ * 한 시각 구간. **앞 10장을 쌓고 나머지는 펼친다**(2026-09-23 결정).
  *
- * 카드는 호출부가 그린다 — 실제 API는 회차 카드(`LastcallSessionCard`), 목업은 매물
- * 카드(`ApiListingCard`)이고 둘이 요구하는 필드가 다르다. 이 컴포넌트가 아는 것은 구간
- * 머리글과 카드 수뿐이며, 그 수는 눈에 보이는 카드 수와 같아야 한다.
+ * 예전에는 구간마다 카드 한 장씩 넘기는 캐러셀이었다. 23:00 한 구간에 13개가 있으면 12번을
+ * 넘겨야 끝이 보였고, 넘기기 전에는 몇 장이 뒤에 있는지도 머리글 숫자로만 알 수 있었다.
+ * 그렇다고 전부 쌓으면 한 구간이 화면 열 개를 먹는다 — 그래서 10장에서 끊는다. 데스크톱은
+ * `DealCard` 목록과 같은 두 열이다.
+ *
+ * 카드는 호출부가 그리고 순서도 호출부가 정한다 — 실제 API는 회차 카드(`LastcallSessionCard`)를
+ * `bySlotOrder`로, 목업은 매물 카드(`ApiListingCard`)를 받은 순서대로 넘긴다. 머리글 숫자는
+ * 펼치기 전에도 구간 전체 수다.
  */
 function TimeSlot({ at, cards }: { at: string; cards: { key: string; card: ReactNode }[] }) {
-  // 머리글과 캐러셀 사이에 간격을 두지 않는다. 캐러셀이 이미 `py-3`으로 12px을 들고 있어
-  // `gap-3`을 더하면 24px이 되고, 구간 사이 간격도 24px이라 시각이 위아래 어느 쪽에도
-  // 붙지 않고 떠 보였다. 지금은 자기 카드와 12px, 앞 구간과 32px이다.
-  return <section aria-label={`${at} 시작`} className="grid min-w-0 gap-0">
+  const [expanded, setExpanded] = useState(false)
+  const hidden = cards.length - SLOT_PREVIEW
+  const visible = expanded || hidden <= 0 ? cards : cards.slice(0, SLOT_PREVIEW)
+  return <section aria-label={`${at} 시작`} className="grid min-w-0 gap-3">
     {/* 시간을 한 번만 적는다. 카드마다 반복하면 같은 시각이 열세 번 찍힌다. */}
     <div className="flex items-center gap-3">
       <time className="shrink-0 text-sm font-extrabold tabular-nums text-green-deep">{at}</time>
       <span aria-hidden="true" className="h-px flex-1 bg-line" />
+      {/* 라벨과 머리글이 같은 것(공연 수)을 센다. `건`은 카드 안의 `매물 N건`에만 쓴다. */}
       <span className="shrink-0 text-xs text-ink-secondary">{cards.length}개</span>
     </div>
-    {/* 세로로 쌓지 않는다. 23:00 한 구간이 화면 열 개를 먹는다. 한 장뿐인 구간도 같은
-        캐러셀에 넣어 카드 크기를 구간마다 흔들지 않는다. */}
-    {/* 라벨과 머리글이 같은 것(공연 수)을 센다. `건`은 카드 안의 `매물 N건`에만 쓴다. */}
-    <Carousel label={`${at} 시작 공연 ${cards.length}개`}>
-      {cards.map(({ key, card }) => <li key={key} className="w-[88%] min-w-0 shrink-0 sm:w-[46%]">{card}</li>)}
-    </Carousel>
+    <ul aria-label={`${at} 시작 공연 ${cards.length}개`} className="grid min-w-0 gap-3 md:grid-cols-2">
+      {visible.map(({ key, card }) => <li key={key} className="min-w-0">{card}</li>)}
+    </ul>
+    {hidden > 0 && (
+      <Button variant="secondary" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>
+        {expanded ? '접기' : `나머지 ${hidden}개 보기`}
+      </Button>
+    )}
   </section>
 }
 
@@ -494,7 +513,7 @@ export default function LastcallPage() {
             </div>
             <div className="grid min-w-0 gap-5">
               {groupByTime(dayRows, (row) => timeLabel.format(new Date(row.sessionStartsAt)))
-                .map(([at, group]) => <TimeSlot key={at} at={at} cards={group.map((row) => ({ key: String(row.sessionId), card: <LastcallSessionCard item={row} /> }))} />)}
+                .map(([at, group]) => <TimeSlot key={at} at={at} cards={[...group].sort(bySlotOrder).map((row) => ({ key: String(row.sessionId), card: <LastcallSessionCard item={row} /> }))} />)}
             </div>
           </section>)
         : <EmptyNote hint="달력 보기로 다른 날짜를 확인해 보세요." action={{ label: '티켓 검색', to: '/search' }}>앞으로 {FULL_VIEW_DAYS}일간 임박 공연이 없어요</EmptyNote>}
@@ -517,8 +536,8 @@ export default function LastcallPage() {
         ? <LoadingState message="임박 공연을 불러오는 중이에요." />
         : visibleCount
           ? (USE_REAL_API
-              ? rowGroups.map(([at, group]) => <TimeSlot key={at} at={at} cards={group.map((row) => ({ key: String(row.sessionId), card: <LastcallSessionCard item={row} /> }))} />)
-              : selectedGroups.map(([at, group]) => <TimeSlot key={at} at={at} cards={groupBySession(group).map((session) => ({ key: session.key, card: <ApiListingCard item={session.card} compact href={session.to} listingCount={session.count} actionLabel={session.count > 1 ? '매물 보기' : '티켓 보기'} /> }))} />))
+              ? rowGroups.map(([at, group]) => <TimeSlot key={`${selectedDate}-${at}`} at={at} cards={[...group].sort(bySlotOrder).map((row) => ({ key: String(row.sessionId), card: <LastcallSessionCard item={row} /> }))} />)
+              : selectedGroups.map(([at, group]) => <TimeSlot key={`${selectedDate}-${at}`} at={at} cards={groupBySession(group).map((session) => ({ key: session.key, card: <ApiListingCard item={session.card} compact href={session.to} listingCount={session.count} actionLabel={session.count > 1 ? '매물 보기' : '티켓 보기'} /> }))} />))
           : <EmptyNote hint="공연 수가 표시된 다른 날짜를 선택해 보세요.">이 날짜에는 임박 공연이 없어요</EmptyNote>}
       {tail}
     </div>

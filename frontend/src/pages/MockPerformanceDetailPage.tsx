@@ -56,7 +56,7 @@ export default function MockPerformanceDetailPage() {
             <div className="rounded-md bg-soft p-3">
               <dt className="text-xs text-ink-secondary">최저가</dt>
               <dd className="mt-0.5 text-sm font-bold text-ink">
-                {performance.lowestNormalPrice === null ? '가격 확인' : won(performance.lowestNormalPrice)}
+                {performance.lowestUnitPrice === null ? '가격 확인' : won(performance.lowestUnitPrice)}
               </dd>
             </div>
           </dl>

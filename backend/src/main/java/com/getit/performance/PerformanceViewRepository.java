@@ -1,5 +1,6 @@
 package com.getit.performance;
 
+import com.getit.listing.ListingSql;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -9,25 +10,15 @@ import org.springframework.stereotype.Repository;
 /**
  * 조회 기록과 인기 순위. 계약의 정본은 `PERF-VIEW-001`·`PERF-VIEW-002`다.
  *
- * <p>순위 쿼리가 유효단가를 계산하므로 {@code com.getit.search.SearchRepository}와 같은 식을
- * 쓴다 — 정본은 `listing-api.md` §2.3이고, 두 곳이 같은 수식을 각자 적고 있다는 뜻이다.
- * 한 곳으로 모으려면 SQL 조각을 공유해야 하는데 패키지 경계를 넘는 의존이 생긴다. 지금은
- * 수식이 바뀌면 두 곳을 같이 고쳐야 한다는 점을 여기 적어 둔다.
+ * <p>순위 쿼리의 유효단가는 {@link ListingSql#UNIT_PRICE}다 — 검색·공연 목록·임박 공연과 같은
+ * 식이다. 예전에는 이 파일과 {@code SearchRepository}가 같은 수식을 각자 적고 있었는데, 공연
+ * 카드가 모두 이 값을 적게 되면서(`PERF-BROWSE-001`) 네 곳이 되어 한 곳으로 모았다.
  */
 @Repository
 public class PerformanceViewRepository {
 
     /** 더치 매물의 조회 시점 단가. `listing-api.md` §2.3. */
-    private static final String UNIT_PRICE = """
-            CASE WHEN l.type = 'NORMAL' THEN l.price ELSE
-              CASE WHEN d.step_interval_min <= 0 OR d.step_amount <= 0
-                THEN GREATEST(d.start_price, d.floor_price)
-                WHEN :now <= d.started_at THEN d.start_price
-                ELSE GREATEST(d.floor_price, d.start_price - d.step_amount *
-                  FLOOR(TIMESTAMPDIFF(MICROSECOND, d.started_at, :now)
-                    / (CAST(d.step_interval_min AS DECIMAL(20,0)) * 60000000))) END
-            END
-            """;
+    private static final String UNIT_PRICE = ListingSql.UNIT_PRICE;
 
     private final JdbcClient jdbc;
 

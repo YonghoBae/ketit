@@ -17,6 +17,29 @@ public final class ListingSql {
      */
     public static final String AVAILABLE = "l.status = 'AVAILABLE' AND l.deleted_at IS NULL";
 
+    /**
+     * 조회 시각의 유효단가. {@code NORMAL}은 {@code l.price}, {@code DUTCH}는 {@code LIST-DUTCH-001}
+     * 계산식이다(정본은 {@code listing-api.md} §2.3, 자바 쪽은 {@link ListingPricing#unitPriceAt}).
+     * 별칭 {@code l}·{@code d}({@code LEFT JOIN listing_dutch d})와 {@code :now} 바인딩을 전제한다.
+     */
+    public static final String UNIT_PRICE = """
+            CASE WHEN l.type = 'NORMAL' THEN l.price ELSE
+              CASE WHEN d.step_interval_min <= 0 OR d.step_amount <= 0
+                THEN GREATEST(d.start_price, d.floor_price)
+                WHEN :now <= d.started_at THEN d.start_price
+                ELSE GREATEST(d.floor_price, d.start_price - d.step_amount *
+                  FLOOR(TIMESTAMPDIFF(MICROSECOND, d.started_at, :now)
+                    / (CAST(d.step_interval_min AS DECIMAL(20,0)) * 60000000))) END
+            END
+            """;
+
+    /**
+     * 조회 시각의 할인율(정수 %, 버림). {@link ListingPricing#discountRate}와 같은 식이며
+     * {@link #UNIT_PRICE}와 같은 전제를 둔다.
+     */
+    public static final String DISCOUNT_RATE = "CASE WHEN l.face_value <= 0 THEN 0 ELSE GREATEST(0, FLOOR(("
+            + "l.face_value - (" + UNIT_PRICE + ")) * 100 / l.face_value)) END";
+
     private ListingSql() {
     }
 }

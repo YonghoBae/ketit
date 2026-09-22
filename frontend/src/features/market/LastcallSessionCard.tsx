@@ -20,9 +20,12 @@ const sessionDateFormat = new Intl.DateTimeFormat('ko-KR', {
  * 공연 응답이 그 필드를 싣지 않기 때문이다(`PERF-LAST-006` 절의 판단). 절취선과 타이포
  * 4층은 그대로 가져와 티켓 카드라는 성격을 유지한다.
  *
- * <p>가격은 `NORMAL` 최저가만 적는다. 더치 현재가는 조회 시각의 함수라 카드에 적을 수
- * 없고(`SRCH-FLT-003`), `NORMAL`이 없으면 적을 가격이 아예 없다 — 그 경우 `가격 변동 중`
- * 이라고 쓴다. 0원이나 정가로 대체하지 않는다(`PERF-BROWSE-001`).
+ * <p>가격은 더치 현재가를 포함한 조회 시각의 최저가다(`PERF-LAST-006`). 예전에는 `NORMAL`
+ * 최저가만 적어서 더치만 있는 회차가 `가격 변동 중`으로 나왔다 — 곧 시작하는 공연을 보러 온
+ * 사람에게 지금 얼마인지를 답하지 못했다. 새로고침마다 값이 내려갈 수 있는 것은 감수한다.
+ *
+ * <p>할인율은 `최대 N%`로 적는다. 시각 구간 안의 순서가 이 값이라(`LastcallPage`의
+ * `bySlotOrder`) 적어 두지 않으면 화면만 보고 순서를 설명할 수 없다.
  */
 export default function LastcallSessionCard({ item }: { item: LastcallItem }) {
   // performanceTitle(title, venueName: string | null) — null을 그대로 받는다
@@ -31,14 +34,8 @@ export default function LastcallSessionCard({ item }: { item: LastcallItem }) {
   return (
     <Link
       to={`/performances/${item.performanceId}`}
-      /*
-        `relative`는 장식이 아니다. 이 카드에는 지금 `sr-only`가 없지만, 바로 아래 `TicketTear`가
-        노치 두 개를 `position: absolute`로 그린다. 이 카드가 static이면 그 노치의 컨테이닝
-        블록이 body까지 올라가고, 이 카드가 실제로 놓일 자리인 `LastcallPage`의 시각 구간
-        캐러셀(`overflow-x-auto`)이 그것을 잘라내지 못해 노치가 스크롤러 밖 정지 위치에 남아
-        문서 폭을 늘린다. `신규 티켓` 행에서 같은 원인으로 360px 화면이 609px이 됐던
-        전례가 있다(`frontend/CLAUDE.md`의 가로 스크롤러 규칙, 2026-09-22).
-      */
+      // `relative`는 장식이 아니다. `TicketTear`가 노치 두 개를 `position: absolute`로 그리므로
+      // 카드가 static이면 노치의 기준이 body까지 올라가 엉뚱한 자리에 선다.
       className="relative flex min-w-0 gap-3 rounded-md bg-surface p-3 transition-transform hover:-translate-y-0.5"
     >
       <PosterImage
@@ -61,14 +58,17 @@ export default function LastcallSessionCard({ item }: { item: LastcallItem }) {
         <h3 className="truncate text-[13px] font-medium text-ink-secondary">{title}</h3>
         <p className="truncate text-xs text-ink-secondary">{item.venueName}</p>
         <div className="mt-auto">
-          {item.lowestNormalPrice === null ? (
-            <p className="text-[19px] font-extrabold text-ink">가격 변동 중</p>
+          {item.lowestUnitPrice === null ? (
+            <p className="text-[19px] font-extrabold text-ink-secondary">가격 확인</p>
           ) : (
             <p className="text-[19px] font-extrabold text-ink">
-              {won(item.lowestNormalPrice)}<span className="ml-1 text-[11.5px] font-medium text-ink-secondary">부터</span>
+              {won(item.lowestUnitPrice)}<span className="ml-1 text-[11.5px] font-medium text-ink-secondary">부터</span>
             </p>
           )}
-          <p className="text-[11.5px] text-ink-secondary">매물 {item.listingCount}건</p>
+          <p className="text-[11.5px] text-ink-secondary">
+            매물 {item.listingCount}건
+            {item.maxDiscountRate > 0 && <> · <span className="font-bold text-green-deep">정가보다 최대 {item.maxDiscountRate}% 낮음</span></>}
+          </p>
         </div>
       </div>
     </Link>

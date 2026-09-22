@@ -63,7 +63,7 @@ class PerformanceListingBrowseApiTest {
     }
 
     @Test
-    @DisplayName("AC-PERF-BROWSE-001: 매물 있는 공연만 좁히고, 최저가는 NORMAL만 보며 더치뿐이면 null이다")
+    @DisplayName("AC-PERF-BROWSE-001: 매물 있는 공연만 좁히고, NORMAL 최저가와 더치 현재가를 포함한 최저가를 함께 싣는다")
     void listsPerformancesWithListingRollup() throws Exception {
         normal(1, SESSION_A1, 40000);
         normal(2, SESSION_A2, 55000);
@@ -78,10 +78,13 @@ class PerformanceListingBrowseApiTest {
                 .andExpect(jsonPath("$.items[0].availableListingCount").value(3))
                 .andExpect(jsonPath("$.items[0].lowestNormalPrice").value(40000))
                 .andExpect(jsonPath("$.items[0].dutchListingCount").value(1))
+                // 더치 현재가 25,000(시작 50,000 · 51분 경과 · 10분마다 5,000)이 NORMAL 40,000보다 싸다
+                .andExpect(jsonPath("$.items[0].lowestUnitPrice").value(25000))
                 .andExpect(jsonPath("$.items[1].id").value(PERF_B))
                 .andExpect(jsonPath("$.items[1].availableListingCount").value(0))
                 .andExpect(jsonPath("$.items[1].lowestNormalPrice", nullValue()))
-                .andExpect(jsonPath("$.items[1].dutchListingCount").value(0));
+                .andExpect(jsonPath("$.items[1].dutchListingCount").value(0))
+                .andExpect(jsonPath("$.items[1].lowestUnitPrice", nullValue()));
 
         // 좁히면 매물 0건인 B만 빠진다. C는 DUTCH뿐이라 최저가가 null이고 0이나 정가로 대체되지 않는다.
         mvc.perform(get("/api/performances")
@@ -94,7 +97,8 @@ class PerformanceListingBrowseApiTest {
                 .andExpect(jsonPath("$.items[1].id").value(PERF_C))
                 .andExpect(jsonPath("$.items[1].availableListingCount").value(1))
                 .andExpect(jsonPath("$.items[1].lowestNormalPrice", nullValue()))
-                .andExpect(jsonPath("$.items[1].dutchListingCount").value(1));
+                .andExpect(jsonPath("$.items[1].dutchListingCount").value(1))
+                .andExpect(jsonPath("$.items[1].lowestUnitPrice").value(25000));
     }
 
     @Test

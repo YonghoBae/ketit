@@ -198,15 +198,30 @@ class PerformanceLastcallApiTest {
     }
 
     @Test
-    @DisplayName("PERF-LAST-006: 응답에 더치 현재가가 없다")
-    void neverCarriesDutchCurrentPrice() throws Exception {
+    @DisplayName("PERF-LAST-006: 더치 현재가를 포함한 최저가와 최대 할인율을 싣는다")
+    void carriesCurrentLowestPriceAndDiscount() throws Exception {
         insertPerformance(3232, "더치 공연", "대중음악", "올림픽홀");
-        long session = insertSession(3232, "2026-10-05 10:00:00");
-        dutch(9009, session);
+        long mixed = insertSession(3232, "2026-10-05 10:00:00");
+        long dutchOnly = insertSession(3232, "2026-10-05 11:00:00");
+        // 더치: 시작가 50,000 · 51분 경과 · 10분마다 5,000 인하 → 현재가 25,000(정가 150,000 대비 83%)
+        normal(9013, mixed, 40000);
+        dutch(9009, mixed);
+        dutch(9014, dutchOnly);
 
         mockMvc.perform(get("/api/performances/lastcall").param("from", "2026-10-01"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.items[0].lowestUnitPrice").doesNotExist());
+                .andExpect(jsonPath("$.items[0].sessionId").value(mixed))
+                .andExpect(jsonPath("$.items[0].lowestNormalPrice").value(40000))
+                .andExpect(jsonPath("$.items[0].lowestUnitPrice").value(25000))
+                .andExpect(jsonPath("$.items[0].maxDiscountRate").value(83))
+                .andExpect(jsonPath("$.items[1].sessionId").value(dutchOnly))
+                .andExpect(jsonPath("$.items[1].lowestNormalPrice").doesNotExist())
+                .andExpect(jsonPath("$.items[1].lowestUnitPrice").value(25000));
+
+        // 공연 목록도 같은 식으로 같은 값을 싣는다(PERF-BROWSE-001)
+        mockMvc.perform(get("/api/performances").param("hasAvailableListings", "true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].lowestUnitPrice").value(25000));
     }
 
     @Test

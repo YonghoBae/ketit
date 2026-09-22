@@ -58,15 +58,17 @@ public class PerformanceLastcallService {
 
         boolean hasNext = fetched.size() > limit;
         List<LastcallRepository.SessionRow> rows = hasNext ? fetched.subList(0, limit) : fetched;
-        Map<Long, SearchResponse.ListingRollup> rollups =
-                repository.rollupBySession(rows.stream().map(LastcallRepository.SessionRow::sessionId).toList());
+        Map<Long, LastcallRepository.SessionRollup> rollups = repository.rollupBySession(
+                rows.stream().map(LastcallRepository.SessionRow::sessionId).toList(), Instant.now());
 
         List<LastcallResponse.Item> items = rows.stream().map(row -> {
-            SearchResponse.ListingRollup rollup =
-                    rollups.getOrDefault(row.sessionId(), SearchResponse.ListingRollup.EMPTY);
+            LastcallRepository.SessionRollup session =
+                    rollups.getOrDefault(row.sessionId(), LastcallRepository.SessionRollup.EMPTY);
+            SearchResponse.ListingRollup rollup = session.listings();
             return new LastcallResponse.Item(row.performanceId(), row.sessionId(),
                     Kst.format(row.startsAt()), row.title(), row.genre(), row.venueName(), row.posterUrl(),
-                    rollup.availableCount(), rollup.dutchCount(), rollup.lowestNormalPrice());
+                    rollup.availableCount(), rollup.dutchCount(), rollup.lowestNormalPrice(),
+                    rollup.lowestUnitPrice(), session.maxDiscountRate());
         }).toList();
 
         String nextCursor = hasNext
