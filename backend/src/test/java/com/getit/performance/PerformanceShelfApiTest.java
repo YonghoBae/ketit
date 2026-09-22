@@ -112,6 +112,17 @@ class PerformanceShelfApiTest {
     }
 
     @Test
+    @DisplayName("PERF-VIEW-004: viewedAt은 저장된 UTC 시각 그대로다")
+    void recentlyViewedKeepsUtcInstant() throws Exception {
+        jdbc.sql("INSERT INTO performance_view(user_id,performance_id,viewed_at) VALUES(:u,:p,'2026-09-20 03:00:00')")
+                .param("u", USER).param("p", WITH_LISTING).update();
+
+        mvc.perform(get("/api/performances/viewed").header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].viewedAt").value("2026-09-20T03:00:00Z"));
+    }
+
+    @Test
     @DisplayName("PERF-VIEW-004: 최근 본 목록의 하트 상태는 찜 여부를 따른다")
     void recentlyViewedCarriesWishState() throws Exception {
         recordView(USER, WITH_LISTING, 10);
