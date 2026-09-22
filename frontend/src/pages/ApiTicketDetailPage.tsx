@@ -5,6 +5,7 @@ import { useListingDetail } from '../api/useListingDetail'
 import { useAuth } from '../auth/AuthProvider'
 import { won } from '../data/mockData'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
+import PosterImage from '../features/common/PosterImage'
 import { genreLabel } from '../api/catalog'
 
 const deliveryInfo = {
@@ -50,7 +51,13 @@ export default function ApiTicketDetailPage() {
     <h1 className="sr-only">티켓 상세</h1>
     <div className="grid gap-6 md:grid-cols-[320px_1fr]">
       <div className="relative -mx-4 grid h-[268px] place-items-center overflow-hidden bg-ink md:mx-0 md:h-auto md:self-start md:rounded-md">
-        {performance.posterUrl ? <><div aria-hidden="true" className="absolute inset-0 scale-125 bg-cover bg-center opacity-45 blur-xl" style={{ backgroundImage: `url(${performance.posterUrl})` }} /><img src={performance.posterUrl} alt={`${performance.title} 포스터`} width={320} height={480} className="relative aspect-[2/3] h-[236px] w-auto rounded-md object-cover shadow-md md:h-auto md:w-full" /></> : <div className="grid aspect-[2/3] h-[236px] place-items-center rounded-md bg-soft px-6 text-center text-sm font-bold text-ink-secondary md:h-auto md:w-full">포스터 준비 중</div>}
+        {/* 포스터 자리는 `PosterImage`가 진다(2026-09-23) — URL이 없을 때와 불러오기가 실패했을
+            때를 구분하지 않고 같은 자리를 지킨다. 손으로 그린 `포스터 준비 중` 상자는 URL이
+            없는 경우만 다뤄, 이미지가 깨지면 그대로 깨진 이미지가 남았다. 흐린 배경은 URL이
+            있을 때만 깔린다 — 같은 URL이라 이미지가 실패하면 배경도 비고, 그때는 `bg-ink`가
+            그대로 보인다. */}
+        {performance.posterUrl && <div aria-hidden="true" className="absolute inset-0 scale-125 bg-cover bg-center opacity-45 blur-xl" style={{ backgroundImage: `url(${performance.posterUrl})` }} />}
+        <PosterImage src={performance.posterUrl} alt={`${performance.title} 포스터`} width={320} height={480} className="relative aspect-[2/3] h-[236px] w-auto rounded-md bg-soft object-cover shadow-md md:h-auto md:w-full" />
       </div>
 
       <div className="flex min-w-0 flex-col gap-5">

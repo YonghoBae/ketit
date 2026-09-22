@@ -106,6 +106,20 @@ describe('방금 올라온 매물', () => {
     expect(list.className).toContain('overflow-x-auto')
   })
 
+  it('자동인하 카드와 같은 골격이다 — 테두리 있는 면, 19px 가격, 할인 배지, 절취선 없음', async () => {
+    // 홈 카드가 구획마다 다른 모양이면 어느 쪽이 중요한지가 크기가 아니라 모양으로 갈린다.
+    // 두 구획은 마지막 한 줄의 내용으로만 달라야 한다(저기는 `다음 가격 · countdown`).
+    const { container } = render(<MemoryRouter><RecentListingsSection load={fakeLoad} /></MemoryRouter>)
+    await screen.findByRole('heading', { name: '방금 올라온 매물' })
+    const row = container.querySelector('ul a')!
+    expect(row.className).toContain('border-line')
+    expect(screen.getAllByText('80,000원')[0].className).toContain('text-[19px]')
+    expect(screen.getAllByText('39% 인하')).toHaveLength(5)
+    expect(screen.getAllByText('정가 132,000원')).toHaveLength(5)
+    // 절취선의 노치는 16px인데 이 구획의 카드 간격은 12px·16px이라 이웃과 붙어 모래시계가 된다.
+    expect(row.querySelector('[class*="repeating-linear-gradient"]')).toBeNull()
+  })
+
   it('행 링크는 relative다 — sr-only가 스크롤러를 빠져나가 문서 폭을 늘리지 않게', async () => {
     // `sr-only`는 position:absolute다. 행이 static이면 컨테이닝 블록이 body까지 올라가
     // `overflow-x-auto`가 잘라내지 못하고, 스크롤러 밖 정지 위치에 남아 문서 폭을 늘린다.
