@@ -112,18 +112,30 @@ export default function HomeDutchSection({ load, preview = false, detailPath = (
             </div>
           </Link>
         })()}
-        {rest.length > 0 && <ul className="-mx-4 flex snap-x gap-3 overflow-x-auto scroll-pl-4 px-4 pb-1 [scrollbar-width:none] md:-mx-6 md:scroll-pl-6 md:px-6 [&::-webkit-scrollbar]:hidden">
+        {/* 나머지는 격자다. 가로 스크롤러였는데 이 구획의 `limit` 기본값이 3이라
+            (`docs/api/listing-api.md` GET /api/home/dutch-listings) 리드를 뺀 나머지는 늘 두 장이고,
+            390px에서 실측하면 scrollWidth와 clientWidth가 둘 다 390이었다 — 넘길 것이 없는데
+            카드 폭만 152px로 묶여 오른쪽에 42px이 빈 채로 남았다. 격자는 폭을 채우고,
+            limit을 올려도 그대로 접힌다. 데스크톱은 열을 1fr로 두지 않고 13.5rem 고정폭으로
+            채운다 — 1200px를 두 장이 나눠 가지면 포스터 카드가 594px까지 부푼다. */}
+        {rest.length > 0 && <ul className="grid grid-cols-2 gap-3 md:grid-cols-[repeat(auto-fill,minmax(0,13.5rem))]">
           {rest.map((item) => {
             const state = presentation(item, serverNow)
-            return <li key={item.listingId} className="w-[9.5rem] shrink-0 snap-start">
-              <Link to={detailPath(item.listingId)} reloadDocument={preview} className="flex min-w-0 flex-col text-ink transition-transform hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-deep">
+            return <li key={item.listingId} className="min-w-0">
+              {/* 리드 카드와 같은 면(테두리·흰 배경)을 쓴다. 예전에는 포스터와 글자만 페이지 위에
+                  떠 있어서 한 구획 안에 카드가 두 종류로 보였다. */}
+              <Link to={detailPath(item.listingId)} reloadDocument={preview} className="flex h-full min-w-0 flex-col overflow-hidden rounded-lg border border-line bg-surface text-ink transition-[border-color,transform] hover:-translate-y-0.5 hover:border-green focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-deep">
                 <span className="relative block">
-                  <PosterImage src={item.posterUrl} alt={`${item.performanceTitle} 포스터`} width={152} height={203} className="aspect-[3/4] w-full rounded-md bg-soft object-cover" />
+                  <PosterImage src={item.posterUrl} alt={`${item.performanceTitle} 포스터`} width={174} height={232} className="aspect-[3/4] w-full bg-soft object-cover" />
                   <span className="absolute left-1.5 top-1.5 rounded-sm bg-green-deep px-1.5 py-0.5 text-[11px] font-extrabold text-white">{item.discountRate}%</span>
                 </span>
-                <span className="mt-2 line-clamp-2 min-h-[2.4em] break-words text-[13px] font-medium leading-[1.42] text-ink-secondary [overflow-wrap:anywhere]">{item.performanceTitle}</span>
-                <span className="mt-1 text-lg font-extrabold tabular-nums">{won(item.currentUnitPrice)}</span>
-                <span className="mt-0.5 text-[11px] text-muted">{state.label || seatLine(item)}</span>
+                <span className="flex min-w-0 flex-1 flex-col p-2.5">
+                  {/* 2.84em = leading-[1.42] 두 줄. 2.4em이면 두 줄짜리 제목이 예약한 자리를 넘겨
+                      카드마다 높이가 달라진다. */}
+                  <span className="line-clamp-2 min-h-[2.84em] break-words text-[13px] font-medium leading-[1.42] text-ink-secondary [overflow-wrap:anywhere]">{item.performanceTitle}</span>
+                  <span className="mt-1 text-[19px] font-extrabold leading-tight tabular-nums">{won(item.currentUnitPrice)}</span>
+                  <span className="mt-0.5 text-[11.5px] text-muted">{state.label || seatLine(item)}</span>
+                </span>
               </Link>
             </li>
           })}
