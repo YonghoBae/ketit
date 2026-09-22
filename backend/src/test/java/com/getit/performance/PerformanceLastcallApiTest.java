@@ -29,6 +29,7 @@ import tools.jackson.databind.ObjectMapper;
 class PerformanceLastcallApiTest {
 
     private static final long SELLER = 60301L;
+    private static final long VIEWER = 60302L;
 
     @Autowired
     private MockMvc mockMvc;
@@ -53,6 +54,10 @@ class PerformanceLastcallApiTest {
                 INSERT INTO `user` (id,email,password_hash,nickname,review_score,created_at,updated_at)
                 VALUES (:id,'lastcall-seller@example.test','test','라스트콜판매자',4.80,NOW(6),NOW(6))
                 """).param("id", SELLER).update();
+        jdbcClient.sql("""
+                INSERT INTO `user` (id,email,password_hash,nickname,review_score,created_at,updated_at)
+                VALUES (:id,'lastcall-viewer@example.test','test','라스트콜조회자',0,NOW(6),NOW(6))
+                """).param("id", VIEWER).update();
     }
 
     /**
@@ -84,8 +89,10 @@ class PerformanceLastcallApiTest {
         jdbcClient.sql("DELETE FROM listing_dutch").update();
         jdbcClient.sql("DELETE FROM listing").update();
         jdbcClient.sql("DELETE FROM performance_session").update();
+        jdbcClient.sql("DELETE FROM performance_view WHERE user_id IN (:ids)")
+                .param("ids", List.of(SELLER, VIEWER)).update();
         jdbcClient.sql("DELETE FROM performance").update();
-        jdbcClient.sql("DELETE FROM `user` WHERE id = :id").param("id", SELLER).update();
+        jdbcClient.sql("DELETE FROM `user` WHERE id IN (:ids)").param("ids", List.of(SELLER, VIEWER)).update();
     }
 
     @Test
@@ -225,6 +232,29 @@ class PerformanceLastcallApiTest {
     }
 
     @Test
+    @DisplayName("PERF-LAST-006: 공연의 최근 24시간 조회 회원 수를 싣는다 — 한 회원은 몇 번을 봐도 1이다")
+    void carriesViewerCountOfPerformance() throws Exception {
+        insertPerformance(3234, "인기 공연", "대중음악", "올림픽홀");
+        insertPerformance(3235, "조용한 공연", "연극", "소극장");
+        long popular = insertSession(3234, "2026-10-05 10:00:00");
+        long quiet = insertSession(3235, "2026-10-05 10:00:00");
+        normal(9017, popular, 40000);
+        normal(9018, quiet, 40000);
+        view(SELLER, 3234, 1);
+        view(SELLER, 3234, 3);
+        view(VIEWER, 3234, 2);
+        // 창 밖(25시간 전)의 조회는 세지 않는다
+        view(VIEWER, 3235, 25);
+
+        mockMvc.perform(get("/api/performances/lastcall").param("from", "2026-10-01"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].sessionId").value(popular))
+                .andExpect(jsonPath("$.items[0].viewerCount").value(2))
+                .andExpect(jsonPath("$.items[1].sessionId").value(quiet))
+                .andExpect(jsonPath("$.items[1].viewerCount").value(0));
+    }
+
+    @Test
     @DisplayName("PERF-LAST-003: from만 주면 상한이 없고 당일 이미 지난 회차도 담는다")
     void treatsBoundariesAsKstDates() throws Exception {
         insertPerformance(3233, "경계 공연", "연극", "소극장");
@@ -360,5 +390,13 @@ class PerformanceLastcallApiTest {
         jdbcClient.sql("""
                 INSERT INTO listing_dutch VALUES (:id,50000,15000,5000,10,DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 51 MINUTE))
                 """).param("id", id).update();
+    }
+
+    private void view(long userId, long performanceId, int hoursAgo) {
+        jdbcClient.sql("""
+                INSERT INTO performance_view (user_id, performance_id, viewed_at)
+                VALUES (:userId, :performanceId, DATE_SUB(UTC_TIMESTAMP(6), INTERVAL :hours HOUR))
+                """)
+                .param("userId", userId).param("performanceId", performanceId).param("hours", hoursAgo).update();
     }
 }

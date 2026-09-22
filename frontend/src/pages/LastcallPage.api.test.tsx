@@ -15,7 +15,7 @@ vi.mock('../config/runtime', () => ({ USE_REAL_API: true, USE_MOCK_API: false })
 const row = (sessionId: number, startsAt: string, title: string) => ({
   performanceId: 100 + sessionId, sessionId, sessionStartsAt: startsAt, title, genre: '연극',
   venueName: '소극장', posterUrl: null, listingCount: 1, dutchListingCount: 0, lowestNormalPrice: 30000,
-  lowestUnitPrice: 30000, maxDiscountRate: 0,
+  lowestUnitPrice: 30000, maxDiscountRate: 0, viewerCount: 0,
 })
 
 const emptyPage = { items: [], nextCursor: null, hasNext: false }
@@ -91,12 +91,14 @@ describe('임박 공연 — 전용 엔드포인트', () => {
     expect(screen.queryByText('남은 공연을 불러오는 중이에요.')).not.toBeInTheDocument()
   })
 
-  it('한 시각 구간은 할인율 높은 순으로 10장을 보이고 나머지는 펼친다', async () => {
+  it('한 시각 구간은 인기순, 같으면 할인율순으로 10장을 보이고 나머지는 펼친다', async () => {
     // 12개 회차가 모두 19:30. 할인율은 id가 커질수록 높고, 3·4는 할인율이 같아 매물 수로 가른다.
+    // 공연 1은 할인율이 가장 낮지만 조회 회원이 있어 맨 앞에 온다 — 위켄드가 26번째로 밀렸던 회귀.
     const rows = Array.from({ length: 12 }, (_, index) => ({
       ...row(index + 1, '2026-10-07T19:30:00+09:00', `공연 ${index + 1}`),
       maxDiscountRate: index === 3 ? 2 : index,
       listingCount: index === 3 ? 5 : 1,
+      viewerCount: index === 0 ? 3 : 0,
     }))
     vi.spyOn(lastcall, 'loadLastcallCalendar').mockResolvedValue([{ date: '2026-10-07', performanceCount: 12 }])
     vi.spyOn(lastcall, 'loadLastcall').mockResolvedValue({ items: rows, nextCursor: null, hasNext: false })
@@ -105,11 +107,11 @@ describe('임박 공연 — 전용 엔드포인트', () => {
 
     const slot = await screen.findByRole('list', { name: '19:30 시작 공연 12개' })
     const titles = () => within(slot).getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)
-    // 할인율 11 → 0. 같은 2%인 공연 4(매물 5건)가 공연 3(매물 1건)보다 앞선다.
-    expect(titles()).toEqual(['공연 12', '공연 11', '공연 10', '공연 9', '공연 8', '공연 7', '공연 6', '공연 5', '공연 4', '공연 3'])
+    // 조회 회원이 있는 공연 1이 먼저, 나머지는 할인율 11 → 1. 같은 2%인 공연 4(매물 5건)가 공연 3보다 앞선다.
+    expect(titles()).toEqual(['공연 1', '공연 12', '공연 11', '공연 10', '공연 9', '공연 8', '공연 7', '공연 6', '공연 5', '공연 4'])
     await user.click(screen.getByRole('button', { name: '나머지 2개 보기' }))
     expect(titles()).toHaveLength(12)
-    expect(titles().slice(-2)).toEqual(['공연 2', '공연 1'])
+    expect(titles().slice(-2)).toEqual(['공연 3', '공연 2'])
     expect(screen.getByRole('button', { name: '접기' })).toHaveAttribute('aria-expanded', 'true')
   })
 

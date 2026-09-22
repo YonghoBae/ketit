@@ -14,6 +14,7 @@ const item = {
   lowestNormalPrice: 97000,
   lowestUnitPrice: 90000,
   maxDiscountRate: 31,
+  viewerCount: 4,
 }
 
 const respond = (body: unknown) =>

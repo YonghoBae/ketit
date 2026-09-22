@@ -24,8 +24,8 @@ const sessionDateFormat = new Intl.DateTimeFormat('ko-KR', {
  * 최저가만 적어서 더치만 있는 회차가 `가격 변동 중`으로 나왔다 — 곧 시작하는 공연을 보러 온
  * 사람에게 지금 얼마인지를 답하지 못했다. 새로고침마다 값이 내려갈 수 있는 것은 감수한다.
  *
- * <p>할인율은 `최대 N%`로 적는다. 시각 구간 안의 순서가 이 값이라(`LastcallPage`의
- * `bySlotOrder`) 적어 두지 않으면 화면만 보고 순서를 설명할 수 없다.
+ * <p>할인율은 `최대 N%`로 적는다. 시각 구간 안에서 인기가 같은 공연끼리의 순서가 이
+ * 값이다(`LastcallPage`의 `bySlotOrder`).
  */
 export default function LastcallSessionCard({ item }: { item: LastcallItem }) {
   // performanceTitle(title, venueName: string | null) — null을 그대로 받는다

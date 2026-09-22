@@ -126,6 +126,32 @@ public class LastcallRepository {
     }
 
     /**
+     * 공연별 조회 회원 수. 창과 세는 방식은 인기 순위({@code PERF-VIEW-002})와 같다 — 한 회원이
+     * 몇 번을 보든 1이다. 조회가 없는 공연은 키가 없다.
+     *
+     * <p>세는 축이 회차가 아니라 공연인 이유는 조회 기록이 공연 상세에서 남기 때문이다
+     * ({@code PERF-VIEW-001}). 같은 공연의 회차는 같은 값을 받는다.
+     */
+    public Map<Long, Long> viewerCountByPerformance(Collection<Long> performanceIds, Instant since) {
+        if (performanceIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, Long> result = new LinkedHashMap<>();
+        jdbc.sql("""
+                        SELECT performance_id, COUNT(DISTINCT user_id) AS viewer_count
+                        FROM performance_view
+                        WHERE performance_id IN (:performanceIds) AND viewed_at >= :since
+                        GROUP BY performance_id
+                        """)
+                .param("performanceIds", performanceIds)
+                .param("since", Utc.toDb(since))
+                .query((rs, rowNum) -> Map.entry(rs.getLong("performance_id"), rs.getLong("viewer_count")))
+                .list()
+                .forEach(row -> result.put(row.getKey(), row.getValue()));
+        return result;
+    }
+
+    /**
      * KST 날짜별 distinct 회차 수({@code PERF-LAST-007}). 회차가 0건인 날짜는 행이 없다.
      *
      * <p>KST 오프셋을 애플리케이션이 초로 계산해 바인딩한다. DB 세션 타임존에 의존하지
