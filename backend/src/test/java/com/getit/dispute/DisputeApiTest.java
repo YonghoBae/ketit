@@ -327,7 +327,7 @@ class DisputeApiTest {
     @Test
     @DisplayName("구매자는 자신이 접수한 분쟁 목록만 최신순으로 본다")
     void buyerListsOwnDisputes() throws Exception {
-        long disputeId = openAndGetId();
+        long disputeId = openAndGetId("TICKET_NOT_DELIVERED");
 
         mockMvc.perform(get("/api/disputes")
                         .header("Authorization", "Bearer " + buyerToken))
