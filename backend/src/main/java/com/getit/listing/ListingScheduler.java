@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
 /**
  * 매물 측 내부 트리거 두 개. 정본은 listing-api.md §4와 {@code LIST-DUTCH-004}·{@code LIST-STATE-008}이다.
  *
- * <p>HTTP 경로가 없고 매물마다 스레드·큐를 두지 않는다. 두 동작은 하나의 1분 틱을 공유하며
+ * <p>HTTP 경로가 없고 매물마다 스레드·큐를 두지 않는다. 두 동작은 하나의 틱({@code getit.scheduling.listing-interval})을 공유하며
  * 회차 경과 비활성을 먼저 돌린다 — 그래야 같은 틱의 더치 매칭이 이미 지난 회차의 매물을 집지 않는다.
  *
  * <p>건별 처리다. 비활성은 {@link ExpiredListingHider}가 매물마다 자기 트랜잭션을 열고, 매칭은
@@ -41,7 +41,7 @@ public class ListingScheduler {
         this.matching = matching;
     }
 
-    @Scheduled(fixedDelay = 60_000)
+    @Scheduled(fixedDelayString = "${getit.scheduling.listing-interval:PT10S}")
     public void tick() {
         tick(Instant.now());
     }
@@ -54,7 +54,7 @@ public class ListingScheduler {
                 log.warn("회차 경과 매물 비활성에 실패했다. 다음 틱이 다시 본다. listing={}", listingId, e);
             }
         }
-        // 한 틱이 다 처리하지 못한 하락은 70초 창이 겹치는 다음 틱이, 그마저 놓치면 복구 스캔이 본다.
+        // 한 틱이 다 처리하지 못한 하락은 창이 겹치는 다음 틱이, 그마저 놓치면 복구 스캔이 본다.
         for (Long listingId : repository.recentlyDropped(now, BATCH)) {
             try {
                 matching.matchForListing(listingId);
