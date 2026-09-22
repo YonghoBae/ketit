@@ -23,4 +23,10 @@ public record SearchFilters(
     public boolean standingOnly() {
         return seatTypes.equals(List.of("STANDING"));
     }
+
+    /** 스탠딩만 고른 조회에서 층을 떼어낸 조건(§4.3). */
+    SearchFilters withoutFloors() {
+        return new SearchFilters(dateFrom, dateTo, time, seatTypes, seatGrades, List.of(), zones,
+                maxFrontNumber, quantity, adjacentOnly, keyword, deliveryMethods, genres);
+    }
 }
