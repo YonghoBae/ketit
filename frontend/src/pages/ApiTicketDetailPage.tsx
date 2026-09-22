@@ -82,12 +82,19 @@ export default function ApiTicketDetailPage() {
         <section aria-labelledby="seller-title" className="rounded-md border border-line bg-surface p-4">
           <h3 id="seller-title" className="text-xs text-ink-secondary">판매자</h3>
           {listing.sellerId && <Link to={`/users/${listing.sellerId}`} className="inline-flex min-h-11 items-center font-bold text-brand-green">판매자 프로필 보기</Link>}
-          <div className="mt-1 flex items-center justify-between gap-3"><strong className="text-sm text-ink">{listing.sellerNickname}</strong><span className="text-sm font-bold text-brand-green">{listing.sellerReviewScore === null ? '첫 거래 판매자' : `★ ${listing.sellerReviewScore.toFixed(1)}`}</span></div>
+          <div className="mt-1 flex items-center justify-between gap-3"><strong className="text-sm text-ink">{listing.sellerNickname}</strong>{/* 쌓인 평점과 "아직 평점이 없음"은 다른 값이다. 둘을 같은 브랜드 초록으로 쓰면
+                  실적이 없는 것이 좋은 평점처럼 보인다 — 돈을 보내기 전에 판매자를 판단하는
+                  자리라 특히 그렇다. 나쁘다는 뜻도 아니므로 경고색이 아니라 중립으로 둔다. */}
+              {listing.sellerReviewScore === null
+                ? <span className="text-sm font-semibold text-ink-secondary">첫 거래 판매자</span>
+                : <span className="text-sm font-bold text-brand-green">★ {listing.sellerReviewScore.toFixed(1)}</span>}</div>
         </section>
 
         <dl className="rounded-md bg-soft p-4">
           <div className="flex justify-between gap-4 text-sm"><dt className="text-ink-secondary">티켓 금액</dt><dd className="font-semibold text-ink">{won(listing.currentUnitPrice)} × {listing.quantity}매</dd></div>
-          <div className="mt-2 flex justify-between gap-4 text-sm"><dt className="text-ink-secondary">배송비</dt><dd className="font-semibold text-ink">{won(selectedDeliveryInfo?.fee ?? 0)}</dd></div>
+          {/* 배송을 제공하지 않으므로 0원 줄을 그리지 않는다(frontend/CLAUDE.md).
+              PriceBreakdown·ApiCheckoutPage는 이미 같은 조건으로 막고 있었고 여기만 빠져 있었다. */}
+          {(selectedDeliveryInfo?.fee ?? 0) > 0 && <div className="mt-2 flex justify-between gap-4 text-sm"><dt className="text-ink-secondary">배송비</dt><dd className="font-semibold text-ink">{won(selectedDeliveryInfo!.fee)}</dd></div>}
           <div className="mt-3 flex items-baseline justify-between gap-4 border-t border-line pt-3"><dt className="text-sm font-bold text-ink">결제 금액</dt><dd className="text-xl font-extrabold text-ink">{won(total)}</dd></div>
         </dl>
 
