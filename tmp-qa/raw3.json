@@ -1,0 +1,1833 @@
+{
+ "Z1": {
+  "interpretation": {
+   "chips": [
+    {
+     "filter": "zones",
+     "value": [
+      "A"
+     ],
+     "label": "구역 A",
+     "source": "slot"
+    }
+   ],
+   "filters": {
+    "dateFrom": null,
+    "dateTo": null,
+    "time": null,
+    "seatTypes": [],
+    "seatGrades": [],
+    "floors": [],
+    "zones": [
+     "A"
+    ],
+    "maxFrontNumber": null,
+    "quantity": null,
+    "adjacentOnly": false,
+    "keyword": null,
+    "deliveryMethods": [],
+    "genres": [],
+    "sort": "PRICE_ASC"
+   }
+  },
+  "unsupportedExpressions": [],
+  "unresolvedValues": [],
+  "fallback": null,
+  "search": {
+   "items": [
+    {
+     "listingId": 40,
+     "type": "NORMAL",
+     "performanceId": 780,
+     "performanceTitle": "늘근도둑이야기 [대학로]",
+     "genre": "연극",
+     "sessionId": 56,
+     "sessionStartsAt": "2026-09-29T17:30:00+09:00",
+     "venueName": "아트포레스트 아트홀 (1관)",
+     "seatType": "RESERVED",
+     "seatGrade": "전석",
+     "floor": 2,
+     "zone": "A",
+     "rowNo": "14",
+     "quantity": 2,
+     "sellerAttestedAdjacent": true,
+     "delivery": [
+      "PIN"
+     ],
+     "unitPrice": 42000,
+     "faceValue": 50000,
+     "negotiable": true,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-10T12:39:42.489073+09:00"
+    },
+    {
+     "listingId": 50,
+     "type": "NORMAL",
+     "performanceId": 771,
+     "performanceTitle": "나의PS파트너 [대학로]",
+     "genre": "연극",
+     "sessionId": 66,
+     "sessionStartsAt": "2026-09-28T19:30:00+09:00",
+     "venueName": "마루아트홀",
+     "seatType": "RESERVED",
+     "seatGrade": "전석",
+     "floor": 3,
+     "zone": "A",
+     "rowNo": "8",
+     "quantity": 4,
+     "sellerAttestedAdjacent": true,
+     "delivery": [
+      "SHIPPING"
+     ],
+     "unitPrice": 48000,
+     "faceValue": 65000,
+     "negotiable": true,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-10T12:39:44.021408+09:00"
+    },
+    {
+     "listingId": 28,
+     "type": "NORMAL",
+     "performanceId": 768,
+     "performanceTitle": "난타 [명동]",
+     "genre": "뮤지컬",
+     "sessionId": 35,
+     "sessionStartsAt": "2026-09-26T19:30:00+09:00",
+     "venueName": "명동난타극장",
+     "seatType": "RESERVED",
+     "seatGrade": "VIP석",
+     "floor": 3,
+     "zone": "A",
+     "rowNo": "5",
+     "quantity": 4,
+     "sellerAttestedAdjacent": true,
+     "delivery": [
+      "PIN"
+     ],
+     "unitPrice": 65000,
+     "faceValue": 70000,
+     "negotiable": true,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-10T12:39:39.349564+09:00"
+    },
+    {
+     "listingId": 9201,
+     "type": "NORMAL",
+     "performanceId": 9001,
+     "performanceTitle": "뮤지컬 위키드",
+     "genre": "뮤지컬",
+     "sessionId": 9101,
+     "sessionStartsAt": "2026-10-11T18:42:58.718062+09:00",
+     "venueName": "블루스퀘어 신한카드홀",
+     "seatType": "RESERVED",
+     "seatGrade": "VIP",
+     "floor": 1,
+     "zone": "A",
+     "rowNo": "12",
+     "quantity": 2,
+     "sellerAttestedAdjacent": true,
+     "delivery": [
+      "PIN",
+      "SHIPPING"
+     ],
+     "unitPrice": 155000,
+     "faceValue": 170000,
+     "negotiable": true,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-20T18:42:58.721269+09:00"
+    }
+   ],
+   "nextCursor": null,
+   "hasNext": false,
+   "clearedSelections": []
+  },
+  "totalCount": 4,
+  "refinements": [
+   {
+    "filter": "dateFrom",
+    "value": "2026-09-26",
+    "label": "9월 26일 (토)",
+    "count": 1
+   },
+   {
+    "filter": "genres",
+    "value": "뮤지컬",
+    "label": "뮤지컬",
+    "count": 2
+   },
+   {
+    "filter": "time",
+    "value": "EVENING",
+    "label": "저녁 공연",
+    "count": 3
+   }
+  ]
+ },
+ "Z2": {
+  "interpretation": {
+   "chips": [
+    {
+     "filter": "zones",
+     "value": [
+      "가"
+     ],
+     "label": "구역 가",
+     "source": "slot"
+    }
+   ],
+   "filters": {
+    "dateFrom": null,
+    "dateTo": null,
+    "time": null,
+    "seatTypes": [],
+    "seatGrades": [],
+    "floors": [],
+    "zones": [
+     "가"
+    ],
+    "maxFrontNumber": null,
+    "quantity": null,
+    "adjacentOnly": false,
+    "keyword": null,
+    "deliveryMethods": [],
+    "genres": [],
+    "sort": "PRICE_ASC"
+   }
+  },
+  "unsupportedExpressions": [],
+  "unresolvedValues": [],
+  "fallback": null,
+  "search": {
+   "items": [
+    {
+     "listingId": 24,
+     "type": "DUTCH",
+     "performanceId": 774,
+     "performanceTitle": "천로역정",
+     "genre": "뮤지컬",
+     "sessionId": 40,
+     "sessionStartsAt": "2026-10-26T19:30:00+09:00",
+     "venueName": "명륜아트홀",
+     "seatType": "RESERVED",
+     "seatGrade": "전석",
+     "floor": 2,
+     "zone": "가",
+     "rowNo": "9",
+     "quantity": 4,
+     "sellerAttestedAdjacent": true,
+     "delivery": [
+      "PIN"
+     ],
+     "unitPrice": 0,
+     "faceValue": 60000,
+     "negotiable": false,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-10T12:39:38.105943+09:00"
+    },
+    {
+     "listingId": 39,
+     "type": "DUTCH",
+     "performanceId": 774,
+     "performanceTitle": "천로역정",
+     "genre": "뮤지컬",
+     "sessionId": 55,
+     "sessionStartsAt": "2026-10-31T17:30:00+09:00",
+     "venueName": "명륜아트홀",
+     "seatType": "RESERVED",
+     "seatGrade": "전석",
+     "floor": 2,
+     "zone": "가",
+     "rowNo": "1",
+     "quantity": 1,
+     "sellerAttestedAdjacent": false,
+     "delivery": [
+      "PIN"
+     ],
+     "unitPrice": 0,
+     "faceValue": 60000,
+     "negotiable": false,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-10T12:39:42.333497+09:00"
+    },
+    {
+     "listingId": 13,
+     "type": "NORMAL",
+     "performanceId": 779,
+     "performanceTitle": "아기돼지야 준비해!",
+     "genre": "뮤지컬",
+     "sessionId": 29,
+     "sessionStartsAt": "2026-10-05T19:30:00+09:00",
+     "venueName": "소극장 쇠내골",
+     "seatType": "RESERVED",
+     "seatGrade": "전석",
+     "floor": 1,
+     "zone": "가",
+     "rowNo": "3",
+     "quantity": 1,
+     "sellerAttestedAdjacent": false,
+     "delivery": [
+      "PIN",
+      "ONSITE"
+     ],
+     "unitPrice": 30000,
+     "faceValue": 40000,
+     "negotiable": true,
+     "status": "AVAILABLE",
+     "version": 2,
+     "createdAt": "2026-09-10T12:39:36.474549+09:00"
+    },
+    {
+     "listingId": 22,
+     "type": "NORMAL",
+     "performanceId": 775,
+     "performanceTitle": "죽여주는 이야기",
+     "genre": "연극",
+     "sessionId": 38,
+     "sessionStartsAt": "2026-09-28T19:30:00+09:00",
+     "venueName": "지인시어터(구. 알과핵소극장)",
+     "seatType": "RESERVED",
+     "seatGrade": "전석",
+     "floor": 2,
+     "zone": "가",
+     "rowNo": "15",
+     "quantity": 2,
+     "sellerAttestedAdjacent": true,
+     "delivery": [
+      "SHIPPING"
+     ],
+     "unitPrice": 43000,
+     "faceValue": 50000,
+     "negotiable": false,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-10T12:39:37.784207+09:00"
+    },
+    {
+     "listingId": 60,
+     "type": "NORMAL",
+     "performanceId": 775,
+     "performanceTitle": "죽여주는 이야기",
+     "genre": "연극",
+     "sessionId": 76,
+     "sessionStartsAt": "2026-11-01T17:30:00+09:00",
+     "venueName": "지인시어터(구. 알과핵소극장)",
+     "seatType": "RESERVED",
+     "seatGrade": "전석",
+     "floor": 1,
+     "zone": "가",
+     "rowNo": "10",
+     "quantity": 2,
+     "sellerAttestedAdjacent": true,
+     "delivery": [
+      "SHIPPING"
+     ],
+     "unitPrice": 48000,
+     "faceValue": 50000,
+     "negotiable": false,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-10T12:39:46.614714+09:00"
+    }
+   ],
+   "nextCursor": null,
+   "hasNext": false,
+   "clearedSelections": []
+  },
+  "totalCount": 5,
+  "refinements": [
+   {
+    "filter": "dateFrom",
+    "value": "2026-09-28",
+    "label": "9월 28일 (월)",
+    "count": 1
+   },
+   {
+    "filter": "genres",
+    "value": "뮤지컬",
+    "label": "뮤지컬",
+    "count": 3
+   },
+   {
+    "filter": "time",
+    "value": "EVENING",
+    "label": "저녁 공연",
+    "count": 3
+   }
+  ]
+ },
+ "Z3": {
+  "interpretation": {
+   "chips": [
+    {
+     "filter": "floors",
+     "value": [
+      1
+     ],
+     "label": "1층",
+     "source": "slot"
+    },
+    {
+     "filter": "zones",
+     "value": [
+      "A"
+     ],
+     "label": "구역 A",
+     "source": "slot"
+    }
+   ],
+   "filters": {
+    "dateFrom": null,
+    "dateTo": null,
+    "time": null,
+    "seatTypes": [],
+    "seatGrades": [],
+    "floors": [
+     1
+    ],
+    "zones": [
+     "A"
+    ],
+    "maxFrontNumber": null,
+    "quantity": null,
+    "adjacentOnly": false,
+    "keyword": null,
+    "deliveryMethods": [],
+    "genres": [],
+    "sort": "PRICE_ASC"
+   }
+  },
+  "unsupportedExpressions": [],
+  "unresolvedValues": [],
+  "fallback": null,
+  "search": {
+   "items": [
+    {
+     "listingId": 9201,
+     "type": "NORMAL",
+     "performanceId": 9001,
+     "performanceTitle": "뮤지컬 위키드",
+     "genre": "뮤지컬",
+     "sessionId": 9101,
+     "sessionStartsAt": "2026-10-11T18:42:58.718062+09:00",
+     "venueName": "블루스퀘어 신한카드홀",
+     "seatType": "RESERVED",
+     "seatGrade": "VIP",
+     "floor": 1,
+     "zone": "A",
+     "rowNo": "12",
+     "quantity": 2,
+     "sellerAttestedAdjacent": true,
+     "delivery": [
+      "PIN",
+      "SHIPPING"
+     ],
+     "unitPrice": 155000,
+     "faceValue": 170000,
+     "negotiable": true,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-20T18:42:58.721269+09:00"
+    }
+   ],
+   "nextCursor": null,
+   "hasNext": false,
+   "clearedSelections": []
+  },
+  "totalCount": 1,
+  "refinements": [
+   {
+    "filter": "deliveryMethods",
+    "value": "PIN",
+    "label": "PIN",
+    "count": 1
+   }
+  ]
+ },
+ "M1": {
+  "interpretation": {
+   "chips": [
+    {
+     "filter": "maxFrontNumber",
+     "value": 10,
+     "label": "10번 이내",
+     "source": "slot"
+    }
+   ],
+   "filters": {
+    "dateFrom": null,
+    "dateTo": null,
+    "time": null,
+    "seatTypes": [],
+    "seatGrades": [],
+    "floors": [],
+    "zones": [],
+    "maxFrontNumber": 10,
+    "quantity": null,
+    "adjacentOnly": false,
+    "keyword": null,
+    "deliveryMethods": [],
+    "genres": [],
+    "sort": "PRICE_ASC"
+   }
+  },
+  "unsupportedExpressions": [],
+  "unresolvedValues": [],
+  "fallback": null,
+  "search": {
+   "items": [
+    {
+     "listingId": 9212,
+     "type": "NORMAL",
+     "performanceId": 772,
+     "performanceTitle": "인사이드 미",
+     "genre": "뮤지컬",
+     "sessionId": 9105,
+     "sessionStartsAt": "2026-09-27T14:30:00+09:00",
+     "venueName": "JTN 아트홀(구. 대학로예술마당) (2관)",
+     "seatType": "STANDING",
+     "seatGrade": "전석",
+     "floor": null,
+     "zone": null,
+     "rowNo": null,
+     "quantity": 1,
+     "sellerAttestedAdjacent": false,
+     "delivery": [
+      "PIN"
+     ],
+     "unitPrice": 40000,
+     "faceValue": 50000,
+     "negotiable": true,
+     "status": "AVAILABLE",
+     "version": 2,
+     "createdAt": "2026-09-22T23:03:13.307716+09:00"
+    },
+    {
+     "listingId": 9201,
+     "type": "NORMAL",
+     "performanceId": 9001,
+     "performanceTitle": "뮤지컬 위키드",
+     "genre": "뮤지컬",
+     "sessionId": 9101,
+     "sessionStartsAt": "2026-10-11T18:42:58.718062+09:00",
+     "venueName": "블루스퀘어 신한카드홀",
+     "seatType": "RESERVED",
+     "seatGrade": "VIP",
+     "floor": 1,
+     "zone": "A",
+     "rowNo": "12",
+     "quantity": 2,
+     "sellerAttestedAdjacent": true,
+     "delivery": [
+      "PIN",
+      "SHIPPING"
+     ],
+     "unitPrice": 155000,
+     "faceValue": 170000,
+     "negotiable": true,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-20T18:42:58.721269+09:00"
+    }
+   ],
+   "nextCursor": null,
+   "hasNext": false,
+   "clearedSelections": []
+  },
+  "totalCount": 4,
+  "refinements": [
+   {
+    "filter": "dateFrom",
+    "value": "2026-09-26",
+    "label": "9월 26일 (토)",
+    "count": 1
+   },
+   {
+    "filter": "genres",
+    "value": "뮤지컬",
+    "label": "뮤지컬",
+    "count": 3
+   },
+   {
+    "filter": "time",
+    "value": "AFTERNOON",
+    "label": "낮 공연",
+    "count": 3
+   }
+  ]
+ },
+ "M2": {
+  "interpretation": {
+   "chips": [
+    {
+     "filter": "seatTypes",
+     "value": [
+      "STANDING"
+     ],
+     "label": "스탠딩",
+     "source": "slot"
+    },
+    {
+     "filter": "maxFrontNumber",
+     "value": 50,
+     "label": "50번 이내",
+     "source": "slot"
+    }
+   ],
+   "filters": {
+    "dateFrom": null,
+    "dateTo": null,
+    "time": null,
+    "seatTypes": [
+     "STANDING"
+    ],
+    "seatGrades": [],
+    "floors": [],
+    "zones": [],
+    "maxFrontNumber": 50,
+    "quantity": null,
+    "adjacentOnly": false,
+    "keyword": null,
+    "deliveryMethods": [],
+    "genres": [],
+    "sort": "PRICE_ASC"
+   }
+  },
+  "unsupportedExpressions": [],
+  "unresolvedValues": [],
+  "fallback": null,
+  "search": {
+   "items": [
+    {
+     "listingId": 9212,
+     "type": "NORMAL",
+     "performanceId": 772,
+     "performanceTitle": "인사이드 미",
+     "genre": "뮤지컬",
+     "sessionId": 9105,
+     "sessionStartsAt": "2026-09-27T14:30:00+09:00",
+     "venueName": "JTN 아트홀(구. 대학로예술마당) (2관)",
+     "seatType": "STANDING",
+     "seatGrade": "전석",
+     "floor": null,
+     "zone": null,
+     "rowNo": null,
+     "quantity": 1,
+     "sellerAttestedAdjacent": false,
+     "delivery": [
+      "PIN"
+     ],
+     "unitPrice": 40000,
+     "faceValue": 50000,
+     "negotiable": true,
+     "status": "AVAILABLE",
+     "version": 2,
+     "createdAt": "2026-09-22T23:03:13.307716+09:00"
+    }
+   ],
+   "nextCursor": null,
+   "hasNext": false,
+   "clearedSelections": []
+  },
+  "totalCount": 2,
+  "refinements": [
+   {
+    "filter": "dateFrom",
+    "value": "2026-09-26",
+    "label": "9월 26일 (토)",
+    "count": 1
+   },
+   {
+    "filter": "zones",
+    "value": "12",
+    "label": "12",
+    "count": 1
+   }
+  ]
+ },
+ "M3": {
+  "interpretation": {
+   "chips": [],
+   "filters": {
+    "dateFrom": null,
+    "dateTo": null,
+    "time": null,
+    "seatTypes": [],
+    "seatGrades": [],
+    "floors": [],
+    "zones": [],
+    "maxFrontNumber": null,
+    "quantity": null,
+    "adjacentOnly": false,
+    "keyword": null,
+    "deliveryMethods": [],
+    "genres": [],
+    "sort": "PRICE_ASC"
+   }
+  },
+  "unsupportedExpressions": [
+   {
+    "expression": "5열 이내",
+    "reason": "NO_CRITERION"
+   }
+  ],
+  "unresolvedValues": [],
+  "fallback": null,
+  "search": {
+   "items": [
+    {
+     "listingId": 54,
+     "type": "DUTCH",
+     "performanceId": 786,
+     "performanceTitle": "택시안에서 [부산]",
+     "genre": "연극",
+     "sessionId": 70,
+     "sessionStartsAt": "2026-09-27T17:30:00+09:00",
+     "venueName": "해바라기소극장 [부산]",
+     "seatType": "STANDING",
+     "seatGrade": "전석",
+     "floor": null,
+     "zone": null,
+     "rowNo": null,
+     "quantity": 1,
+     "sellerAttestedAdjacent": false,
+     "delivery": [
+      "PIN"
+     ],
+     "unitPrice": 0,
+     "faceValue": 40000,
+     "negotiable": false,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-10T12:39:45.23143+09:00"
+    },
+    {
+     "listingId": 577,
+     "type": "DUTCH",
+     "performanceId": 906,
+     "performanceTitle": "LIVE in SETi vol.95",
+     "genre": "대중음악",
+     "sessionId": 753,
+     "sessionStartsAt": "2026-09-23T14:00:00+09:00",
+     "venueName": "세티 라이브홀 (SETI LIVE HALL)",
+     "seatType": "RESERVED",
+     "seatGrade": "VIP석",
+     "floor": null,
+     "zone": null,
+     "rowNo": null,
+     "quantity": 1,
+     "sellerAttestedAdjacent": false,
+     "delivery": [
+      "PIN"
+     ],
+     "unitPrice": 0,
+     "faceValue": 120000,
+     "negotiable": false,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-18T11:21:46.531751+09:00"
+    },
+    {
+     "listingId": 578,
+     "type": "DUTCH",
+     "performanceId": 942,
+     "performanceTitle": "제9회 극장동국 연출가전, 그놈의 정",
+     "genre": "연극",
+     "sessionId": 825,
+     "sessionStartsAt": "2026-09-23T14:00:00+09:00",
+     "venueName": "극장 동국",
+     "seatType": "RESERVED",
+     "seatGrade": "VIP석",
+     "floor": null,
+     "zone": null,
+     "rowNo": null,
+     "quantity": 1,
+     "sellerAttestedAdjacent": false,
+     "delivery": [
+      "PIN"
+     ],
+     "unitPrice": 0,
+     "faceValue": 120000,
+     "negotiable": false,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-18T11:21:46.531751+09:00"
+    },
+    {
+     "listingId": 581,
+     "type": "DUTCH",
+     "performanceId": 792,
+     "performanceTitle": "ioonight vol.3: Yellow DAY",
+     "genre": "대중음악",
+     "sessionId": 529,
+     "sessionStartsAt": "2026-09-26T14:00:00+09:00",
+     "venueName": "세티 라이브홀 (SETI LIVE HALL)",
+     "seatType": "RESERVED",
+     "seatGrade": "R석",
+     "floor": null,
+     "zone": null,
+     "rowNo": null,
+     "quantity": 1,
+     "sellerAttestedAdjacent": false,
+     "delivery": [
+      "PIN"
+     ],
+     "unitPrice": 0,
+     "faceValue": 80000,
+     "negotiable": false,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-18T11:21:46.531751+09:00"
+    },
+    {
+     "listingId": 584,
+     "type": "DUTCH",
+     "performanceId": 786,
+     "performanceTitle": "택시안에서 [부산]",
+     "genre": "연극",
+     "sessionId": 9,
+     "sessionStartsAt": "2026-09-29T19:00:00+09:00",
+     "venueName": "해바라기소극장 [부산]",
+     "seatType": "RESERVED",
+     "seatGrade": "VIP석",
+     "floor": null,
+     "zone": null,
+     "rowNo": null,
+     "quantity": 1,
+     "sellerAttestedAdjacent": false,
+     "delivery": [
+      "PIN"
+     ],
+     "unitPrice": 0,
+     "faceValue": 120000,
+     "negotiable": false,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-18T11:21:46.531751+09:00"
+    },
+    {
+     "listingId": 585,
+     "type": "DUTCH",
+     "performanceId": 796,
+     "performanceTitle": "제18회 우리춤 대축제",
+     "genre": "무용(서양/한국무용)",
+     "sessionId": 537,
+     "sessionStartsAt": "2026-09-29T14:00:00+09:00",
+     "venueName": "국립국악원 (예악당)",
+     "seatType": "RESERVED",
+     "seatGrade": "VIP석",
+     "floor": null,
+     "zone": null,
+     "rowNo": null,
+     "quantity": 1,
+     "sellerAttestedAdjacent": false,
+     "delivery": [
+      "PIN"
+     ],
+     "unitPrice": 0,
+     "faceValue": 120000,
+     "negotiable": false,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-18T11:21:46.531751+09:00"
+    },
+    {
+     "listingId": 586,
+     "type": "DUTCH",
+     "performanceId": 800,
+     "performanceTitle": "윤철희 피아노 리사이틀",
+     "genre": "서양음악(클래식)",
+     "sessionId": 545,
+     "sessionStartsAt": "2026-09-29T14:00:00+09:00",
+     "venueName": "로데아트센터 (콘서트홀)",
+     "seatType": "RESERVED",
+     "seatGrade": "S석",
+     "floor": null,
+     "zone": null,
+     "rowNo": null,
+     "quantity": 1,
+     "sellerAttestedAdjacent": false,
+     "delivery": [
+      "PIN"
+     ],
+     "unitPrice": 0,
+     "faceValue": 160000,
+     "negotiable": false,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-18T11:21:46.531751+09:00"
+    },
+    {
+     "listingId": 591,
+     "type": "DUTCH",
+     "performanceId": 856,
+     "performanceTitle": "우리가 빛의 속도로 갈 수 없다면 [경주]",
+     "genre": "연극",
+     "sessionId": 657,
+     "sessionStartsAt": "2026-09-30T14:00:00+09:00",
+     "venueName": "서라벌문화회관",
+     "seatType": "RESERVED",
+     "seatGrade": "VIP석",
+     "floor": null,
+     "zone": null,
+     "rowNo": null,
+     "quantity": 1,
+     "sellerAttestedAdjacent": false,
+     "delivery": [
+      "PIN"
+     ],
+     "unitPrice": 0,
+     "faceValue": 120000,
+     "negotiable": false,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-18T11:21:46.531751+09:00"
+    },
+    {
+     "listingId": 593,
+     "type": "DUTCH",
+     "performanceId": 967,
+     "performanceTitle": "흥보마누라 이혼소송 사건 [의령]",
+     "genre": "한국음악(국악)",
+     "sessionId": 873,
+     "sessionStartsAt": "2026-09-30T14:00:00+09:00",
+     "venueName": "의령군민문화회관",
+     "seatType": "RESERVED",
+     "seatGrade": "VIP석",
+     "floor": null,
+     "zone": null,
+     "rowNo": null,
+     "quantity": 1,
+     "sellerAttestedAdjacent": false,
+     "delivery": [
+      "PIN"
+     ],
+     "unitPrice": 0,
+     "faceValue": 120000,
+     "negotiable": false,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-18T11:21:46.531751+09:00"
+    },
+    {
+     "listingId": 595,
+     "type": "DUTCH",
+     "performanceId": 979,
+     "performanceTitle": "정가의 멋!과 향기 풍류에 취하다 [인천]",
+     "genre": "한국음악(국악)",
+     "sessionId": 897,
+     "sessionStartsAt": "2026-09-30T14:00:00+09:00",
+     "venueName": "국악전용극장 잔치마당",
+     "seatType": "RESERVED",
+     "seatGrade": "VIP석",
+     "floor": null,
+     "zone": null,
+     "rowNo": null,
+     "quantity": 1,
+     "sellerAttestedAdjacent": false,
+     "delivery": [
+      "PIN"
+     ],
+     "unitPrice": 0,
+     "faceValue": 120000,
+     "negotiable": false,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-18T11:21:46.531751+09:00"
+    },
+    {
+     "listingId": 596,
+     "type": "DUTCH",
+     "performanceId": 828,
+     "performanceTitle": "윈디시티",
+     "genre": "뮤지컬",
+     "sessionId": 601,
+     "sessionStartsAt": "2026-10-02T14:00:00+09:00",
+     "venueName": "꿈의숲아트센터 (퍼포먼스홀)",
+     "seatType": "RESERVED",
+     "seatGrade": "R석",
+     "floor": null,
+     "zone": null,
+     "rowNo": null,
+     "quantity": 1,
+     "sellerAttestedAdjacent": false,
+     "delivery": [
+      "PIN"
+     ],
+     "unitPrice": 0,
+     "faceValue": 80000,
+     "negotiable": false,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-18T11:21:46.531751+09:00"
+    },
+    {
+     "listingId": 599,
+     "type": "DUTCH",
+     "performanceId": 918,
+     "performanceTitle": "제16회 판댄스컴퍼니 정기공연: 0g",
+     "genre": "무용(서양/한국무용)",
+     "sessionId": 777,
+     "sessionStartsAt": "2026-10-03T14:00:00+09:00",
+     "venueName": "대학로예술극장 (소극장)",
+     "seatType": "RESERVED",
+     "seatGrade": "VIP석",
+     "floor": null,
+     "zone": null,
+     "rowNo": null,
+     "quantity": 1,
+     "sellerAttestedAdjacent": false,
+     "delivery": [
+      "PIN"
+     ],
+     "unitPrice": 0,
+     "faceValue": 120000,
+     "negotiable": false,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-18T11:21:46.531751+09:00"
+    },
+    {
+     "listingId": 605,
+     "type": "DUTCH",
+     "performanceId": 788,
+     "performanceTitle": "먼데이 프로젝트 시즌9, 세진 앨범 발매 기념 단독 콘서트: Episode with 미러볼 뮤직",
+     "genre": "대중음악",
+     "sessionId": 521,
+     "sessionStartsAt": "2026-10-06T14:00:00+09:00",
+     "venueName": "우무지",
+     "seatType": "RESERVED",
+     "seatGrade": "S석",
+     "floor": null,
+     "zone": null,
+     "rowNo": null,
+     "quantity": 1,
+     "sellerAttestedAdjacent": false,
+     "delivery": [
+      "PIN"
+     ],
+     "unitPrice": 0,
+     "faceValue": 160000,
+     "negotiable": false,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-18T11:21:46.531751+09:00"
+    },
+    {
+     "listingId": 607,
+     "type": "DUTCH",
+     "performanceId": 848,
+     "performanceTitle": "가야금산조 축제: 삼일삼색",
+     "genre": "한국음악(국악)",
+     "sessionId": 641,
+     "sessionStartsAt": "2026-10-06T14:00:00+09:00",
+     "venueName": "국립국악원 (우면당)",
+     "seatType": "RESERVED",
+     "seatGrade": "S석",
+     "floor": null,
+     "zone": null,
+     "rowNo": null,
+     "quantity": 1,
+     "sellerAttestedAdjacent": false,
+     "delivery": [
+      "PIN"
+     ],
+     "unitPrice": 0,
+     "faceValue": 160000,
+     "negotiable": false,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-18T11:21:46.531751+09:00"
+    },
+    {
+     "listingId": 15,
+     "type": "DUTCH",
+     "performanceId": 772,
+     "performanceTitle": "인사이드 미",
+     "genre": "뮤지컬",
+     "sessionId": 31,
+     "sessionStartsAt": "2026-09-26T14:30:00+09:00",
+     "venueName": "JTN 아트홀(구. 대학로예술마당) (2관)",
+     "seatType": "STANDING",
+     "seatGrade": "전석",
+     "floor": null,
+     "zone": null,
+     "rowNo": null,
+     "quantity": 4,
+     "sellerAttestedAdjacent": false,
+     "delivery": [
+      "PIN"
+     ],
+     "unitPrice": 0,
+     "faceValue": 50000,
+     "negotiable": false,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-10T12:39:36.800795+09:00"
+    },
+    {
+     "listingId": 24,
+     "type": "DUTCH",
+     "performanceId": 774,
+     "performanceTitle": "천로역정",
+     "genre": "뮤지컬",
+     "sessionId": 40,
+     "sessionStartsAt": "2026-10-26T19:30:00+09:00",
+     "venueName": "명륜아트홀",
+     "seatType": "RESERVED",
+     "seatGrade": "전석",
+     "floor": 2,
+     "zone": "가",
+     "rowNo": "9",
+     "quantity": 4,
+     "sellerAttestedAdjacent": true,
+     "delivery": [
+      "PIN"
+     ],
+     "unitPrice": 0,
+     "faceValue": 60000,
+     "negotiable": false,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-10T12:39:38.105943+09:00"
+    },
+    {
+     "listingId": 39,
+     "type": "DUTCH",
+     "performanceId": 774,
+     "performanceTitle": "천로역정",
+     "genre": "뮤지컬",
+     "sessionId": 55,
+     "sessionStartsAt": "2026-10-31T17:30:00+09:00",
+     "venueName": "명륜아트홀",
+     "seatType": "RESERVED",
+     "seatGrade": "전석",
+     "floor": 2,
+     "zone": "가",
+     "rowNo": "1",
+     "quantity": 1,
+     "sellerAttestedAdjacent": false,
+     "delivery": [
+      "PIN"
+     ],
+     "unitPrice": 0,
+     "faceValue": 60000,
+     "negotiable": false,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-10T12:39:42.333497+09:00"
+    },
+    {
+     "listingId": 51,
+     "type": "DUTCH",
+     "performanceId": 769,
+     "performanceTitle": "오백에 삼십 [JTN 아트홀]",
+     "genre": "연극",
+     "sessionId": 67,
+     "sessionStartsAt": "2026-09-28T19:30:00+09:00",
+     "venueName": "JTN 아트홀(구. 대학로예술마당) (3관)",
+     "seatType": "RESERVED",
+     "seatGrade": "전석",
+     "floor": 1,
+     "zone": "C",
+     "rowNo": "20",
+     "quantity": 1,
+     "sellerAttestedAdjacent": false,
+     "delivery": [
+      "PIN",
+      "ONSITE"
+     ],
+     "unitPrice": 0,
+     "faceValue": 50000,
+     "negotiable": false,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-10T12:39:44.331116+09:00"
+    },
+    {
+     "listingId": 57,
+     "type": "DUTCH",
+     "performanceId": 777,
+     "performanceTitle": "오마이갓 [전용관]",
+     "genre": "연극",
+     "sessionId": 73,
+     "sessionStartsAt": "2026-09-27T20:30:00+09:00",
+     "venueName": "오마이갓 전용관",
+     "seatType": "RESERVED",
+     "seatGrade": "전석",
+     "floor": 1,
+     "zone": "B",
+     "rowNo": "6",
+     "quantity": 2,
+     "sellerAttestedAdjacent": true,
+     "delivery": [
+      "ONSITE"
+     ],
+     "unitPrice": 0,
+     "faceValue": 80000,
+     "negotiable": false,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-10T12:39:45.684343+09:00"
+    },
+    {
+     "listingId": 579,
+     "type": "DUTCH",
+     "performanceId": 916,
+     "performanceTitle": "강신일 모놀로그",
+     "genre": "연극",
+     "sessionId": 773,
+     "sessionStartsAt": "2026-09-25T14:00:00+09:00",
+     "venueName": "창작공간 BBB",
+     "seatType": "RESERVED",
+     "seatGrade": "S석",
+     "floor": null,
+     "zone": null,
+     "rowNo": null,
+     "quantity": 1,
+     "sellerAttestedAdjacent": false,
+     "delivery": [
+      "PIN"
+     ],
+     "unitPrice": 0,
+     "faceValue": 160000,
+     "negotiable": false,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-18T11:21:46.531751+09:00"
+    }
+   ],
+   "nextCursor": "eyJ1bml0UHJpY2UiOjAsInJldmlld1Njb3JlIjpudWxsLCJpZCI6NTc5fQ",
+   "hasNext": true,
+   "clearedSelections": []
+  },
+  "totalCount": 2199,
+  "refinements": [
+   {
+    "filter": "dateFrom",
+    "value": "2026-10-17",
+    "label": "10월 17일 (토)",
+    "count": 124
+   },
+   {
+    "filter": "genres",
+    "value": "서양음악(클래식)",
+    "label": "서양음악(클래식)",
+    "count": 767
+   },
+   {
+    "filter": "time",
+    "value": "AFTERNOON",
+    "label": "낮 공연",
+    "count": 1991
+   }
+  ]
+ },
+ "M4": {
+  "interpretation": {
+   "chips": [
+    {
+     "filter": "quantity",
+     "value": 2,
+     "label": "2매",
+     "source": "slot"
+    }
+   ],
+   "filters": {
+    "dateFrom": null,
+    "dateTo": null,
+    "time": null,
+    "seatTypes": [],
+    "seatGrades": [],
+    "floors": [],
+    "zones": [],
+    "maxFrontNumber": null,
+    "quantity": 2,
+    "adjacentOnly": false,
+    "keyword": null,
+    "deliveryMethods": [],
+    "genres": [],
+    "sort": "PRICE_ASC"
+   }
+  },
+  "unsupportedExpressions": [
+   {
+    "expression": "3열 앞자리",
+    "reason": "NO_CRITERION"
+   }
+  ],
+  "unresolvedValues": [],
+  "fallback": null,
+  "search": {
+   "items": [
+    {
+     "listingId": 57,
+     "type": "DUTCH",
+     "performanceId": 777,
+     "performanceTitle": "오마이갓 [전용관]",
+     "genre": "연극",
+     "sessionId": 73,
+     "sessionStartsAt": "2026-09-27T20:30:00+09:00",
+     "venueName": "오마이갓 전용관",
+     "seatType": "RESERVED",
+     "seatGrade": "전석",
+     "floor": 1,
+     "zone": "B",
+     "rowNo": "6",
+     "quantity": 2,
+     "sellerAttestedAdjacent": true,
+     "delivery": [
+      "ONSITE"
+     ],
+     "unitPrice": 0,
+     "faceValue": 80000,
+     "negotiable": false,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-10T12:39:45.684343+09:00"
+    },
+    {
+     "listingId": 46,
+     "type": "NORMAL",
+     "performanceId": 786,
+     "performanceTitle": "택시안에서 [부산]",
+     "genre": "연극",
+     "sessionId": 62,
+     "sessionStartsAt": "2026-09-28T20:30:00+09:00",
+     "venueName": "해바라기소극장 [부산]",
+     "seatType": "RESERVED",
+     "seatGrade": "전석",
+     "floor": 3,
+     "zone": "B",
+     "rowNo": "2",
+     "quantity": 2,
+     "sellerAttestedAdjacent": true,
+     "delivery": [
+      "SHIPPING"
+     ],
+     "unitPrice": 32000,
+     "faceValue": 40000,
+     "negotiable": false,
+     "status": "AVAILABLE",
+     "version": 2,
+     "createdAt": "2026-09-10T12:39:43.515924+09:00"
+    },
+    {
+     "listingId": 33,
+     "type": "NORMAL",
+     "performanceId": 787,
+     "performanceTitle": "뷰티풀라이프",
+     "genre": "연극",
+     "sessionId": 49,
+     "sessionStartsAt": "2026-09-27T19:30:00+09:00",
+     "venueName": "JTN 아트홀(구. 대학로예술마당) (4관)",
+     "seatType": "RESERVED",
+     "seatGrade": "전석",
+     "floor": 1,
+     "zone": "C",
+     "rowNo": "19",
+     "quantity": 2,
+     "sellerAttestedAdjacent": true,
+     "delivery": [
+      "PIN"
+     ],
+     "unitPrice": 35000,
+     "faceValue": 50000,
+     "negotiable": true,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-10T12:39:41.481183+09:00"
+    },
+    {
+     "listingId": 9203,
+     "type": "NORMAL",
+     "performanceId": 9003,
+     "performanceTitle": "연극 라이어",
+     "genre": "연극",
+     "sessionId": 9103,
+     "sessionStartsAt": "2026-10-02T18:42:58.718062+09:00",
+     "venueName": "대학로 티오엠",
+     "seatType": "STANDING",
+     "seatGrade": "전석",
+     "floor": null,
+     "zone": null,
+     "rowNo": null,
+     "quantity": 2,
+     "sellerAttestedAdjacent": true,
+     "delivery": [
+      "PIN"
+     ],
+     "unitPrice": 36000,
+     "faceValue": 40000,
+     "negotiable": false,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-20T18:42:58.721269+09:00"
+    },
+    {
+     "listingId": 18,
+     "type": "NORMAL",
+     "performanceId": 786,
+     "performanceTitle": "택시안에서 [부산]",
+     "genre": "연극",
+     "sessionId": 34,
+     "sessionStartsAt": "2026-09-28T19:30:00+09:00",
+     "venueName": "해바라기소극장 [부산]",
+     "seatType": "RESERVED",
+     "seatGrade": "전석",
+     "floor": 1,
+     "zone": "나",
+     "rowNo": "16",
+     "quantity": 2,
+     "sellerAttestedAdjacent": true,
+     "delivery": [
+      "PIN"
+     ],
+     "unitPrice": 37000,
+     "faceValue": 40000,
+     "negotiable": false,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-10T12:39:37.242853+09:00"
+    },
+    {
+     "listingId": 40,
+     "type": "NORMAL",
+     "performanceId": 780,
+     "performanceTitle": "늘근도둑이야기 [대학로]",
+     "genre": "연극",
+     "sessionId": 56,
+     "sessionStartsAt": "2026-09-29T17:30:00+09:00",
+     "venueName": "아트포레스트 아트홀 (1관)",
+     "seatType": "RESERVED",
+     "seatGrade": "전석",
+     "floor": 2,
+     "zone": "A",
+     "rowNo": "14",
+     "quantity": 2,
+     "sellerAttestedAdjacent": true,
+     "delivery": [
+      "PIN"
+     ],
+     "unitPrice": 42000,
+     "faceValue": 50000,
+     "negotiable": true,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-10T12:39:42.489073+09:00"
+    },
+    {
+     "listingId": 22,
+     "type": "NORMAL",
+     "performanceId": 775,
+     "performanceTitle": "죽여주는 이야기",
+     "genre": "연극",
+     "sessionId": 38,
+     "sessionStartsAt": "2026-09-28T19:30:00+09:00",
+     "venueName": "지인시어터(구. 알과핵소극장)",
+     "seatType": "RESERVED",
+     "seatGrade": "전석",
+     "floor": 2,
+     "zone": "가",
+     "rowNo": "15",
+     "quantity": 2,
+     "sellerAttestedAdjacent": true,
+     "delivery": [
+      "SHIPPING"
+     ],
+     "unitPrice": 43000,
+     "faceValue": 50000,
+     "negotiable": false,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-10T12:39:37.784207+09:00"
+    },
+    {
+     "listingId": 11,
+     "type": "NORMAL",
+     "performanceId": 761,
+     "performanceTitle": "내일은 내일에게 [대학로]",
+     "genre": "연극",
+     "sessionId": 27,
+     "sessionStartsAt": "2026-09-25T17:30:00+09:00",
+     "venueName": "초록씨어터",
+     "seatType": "STANDING",
+     "seatGrade": "전석",
+     "floor": null,
+     "zone": null,
+     "rowNo": null,
+     "quantity": 2,
+     "sellerAttestedAdjacent": false,
+     "delivery": [
+      "PIN",
+      "ONSITE"
+     ],
+     "unitPrice": 43000,
+     "faceValue": 45000,
+     "negotiable": true,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-10T12:39:36.132112+09:00"
+    },
+    {
+     "listingId": 31,
+     "type": "NORMAL",
+     "performanceId": 775,
+     "performanceTitle": "죽여주는 이야기",
+     "genre": "연극",
+     "sessionId": 47,
+     "sessionStartsAt": "2026-11-05T14:30:00+09:00",
+     "venueName": "지인시어터(구. 알과핵소극장)",
+     "seatType": "RESERVED",
+     "seatGrade": "전석",
+     "floor": 2,
+     "zone": "B",
+     "rowNo": "5",
+     "quantity": 2,
+     "sellerAttestedAdjacent": true,
+     "delivery": [
+      "ONSITE"
+     ],
+     "unitPrice": 43000,
+     "faceValue": 50000,
+     "negotiable": false,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-10T12:39:40.989339+09:00"
+    },
+    {
+     "listingId": 29,
+     "type": "NORMAL",
+     "performanceId": 785,
+     "performanceTitle": "자취",
+     "genre": "연극",
+     "sessionId": 45,
+     "sessionStartsAt": "2026-09-29T19:30:00+09:00",
+     "venueName": "댕로홀",
+     "seatType": "RESERVED",
+     "seatGrade": "전석",
+     "floor": 3,
+     "zone": "B",
+     "rowNo": "10",
+     "quantity": 2,
+     "sellerAttestedAdjacent": true,
+     "delivery": [
+      "PIN",
+      "ONSITE"
+     ],
+     "unitPrice": 47000,
+     "faceValue": 50000,
+     "negotiable": false,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-10T12:39:39.500827+09:00"
+    },
+    {
+     "listingId": 60,
+     "type": "NORMAL",
+     "performanceId": 775,
+     "performanceTitle": "죽여주는 이야기",
+     "genre": "연극",
+     "sessionId": 76,
+     "sessionStartsAt": "2026-11-01T17:30:00+09:00",
+     "venueName": "지인시어터(구. 알과핵소극장)",
+     "seatType": "RESERVED",
+     "seatGrade": "전석",
+     "floor": 1,
+     "zone": "가",
+     "rowNo": "10",
+     "quantity": 2,
+     "sellerAttestedAdjacent": true,
+     "delivery": [
+      "SHIPPING"
+     ],
+     "unitPrice": 48000,
+     "faceValue": 50000,
+     "negotiable": false,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-10T12:39:46.614714+09:00"
+    },
+    {
+     "listingId": 23,
+     "type": "NORMAL",
+     "performanceId": 763,
+     "performanceTitle": "썸데이 [대학로]",
+     "genre": "뮤지컬",
+     "sessionId": 39,
+     "sessionStartsAt": "2026-09-28T19:30:00+09:00",
+     "venueName": "대학로 무하아트센터",
+     "seatType": "RESERVED",
+     "seatGrade": "전석",
+     "floor": 1,
+     "zone": "B",
+     "rowNo": "12",
+     "quantity": 2,
+     "sellerAttestedAdjacent": true,
+     "delivery": [
+      "PIN"
+     ],
+     "unitPrice": 49000,
+     "faceValue": 55000,
+     "negotiable": true,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-10T12:39:37.974169+09:00"
+    },
+    {
+     "listingId": 26,
+     "type": "NORMAL",
+     "performanceId": 768,
+     "performanceTitle": "난타 [명동]",
+     "genre": "뮤지컬",
+     "sessionId": 42,
+     "sessionStartsAt": "2026-09-25T19:30:00+09:00",
+     "venueName": "명동난타극장",
+     "seatType": "RESERVED",
+     "seatGrade": "VIP석",
+     "floor": 1,
+     "zone": "C",
+     "rowNo": "16",
+     "quantity": 2,
+     "sellerAttestedAdjacent": true,
+     "delivery": [
+      "PIN",
+      "ONSITE"
+     ],
+     "unitPrice": 53000,
+     "faceValue": 70000,
+     "negotiable": false,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-10T12:39:38.786364+09:00"
+    },
+    {
+     "listingId": 19,
+     "type": "NORMAL",
+     "performanceId": 768,
+     "performanceTitle": "난타 [명동]",
+     "genre": "뮤지컬",
+     "sessionId": 35,
+     "sessionStartsAt": "2026-09-26T19:30:00+09:00",
+     "venueName": "명동난타극장",
+     "seatType": "RESERVED",
+     "seatGrade": "VIP석",
+     "floor": 1,
+     "zone": "나",
+     "rowNo": "7",
+     "quantity": 2,
+     "sellerAttestedAdjacent": true,
+     "delivery": [
+      "SHIPPING"
+     ],
+     "unitPrice": 67000,
+     "faceValue": 70000,
+     "negotiable": true,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-10T12:39:37.355145+09:00"
+    },
+    {
+     "listingId": 44,
+     "type": "NORMAL",
+     "performanceId": 777,
+     "performanceTitle": "오마이갓 [전용관]",
+     "genre": "연극",
+     "sessionId": 60,
+     "sessionStartsAt": "2026-09-25T17:30:00+09:00",
+     "venueName": "오마이갓 전용관",
+     "seatType": "RESERVED",
+     "seatGrade": "전석",
+     "floor": 2,
+     "zone": "나",
+     "rowNo": "5",
+     "quantity": 2,
+     "sellerAttestedAdjacent": true,
+     "delivery": [
+      "SHIPPING"
+     ],
+     "unitPrice": 73000,
+     "faceValue": 80000,
+     "negotiable": false,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-10T12:39:43.188427+09:00"
+    },
+    {
+     "listingId": 9213,
+     "type": "DUTCH",
+     "performanceId": 9001,
+     "performanceTitle": "뮤지컬 위키드",
+     "genre": "뮤지컬",
+     "sessionId": 9106,
+     "sessionStartsAt": "2026-10-11T18:42:00+09:00",
+     "venueName": "블루스퀘어 신한카드홀",
+     "seatType": "RESERVED",
+     "seatGrade": "VIP",
+     "floor": 2,
+     "zone": "A블록",
+     "rowNo": "3",
+     "quantity": 2,
+     "sellerAttestedAdjacent": false,
+     "delivery": [
+      "PIN"
+     ],
+     "unitPrice": 136000,
+     "faceValue": 170000,
+     "negotiable": false,
+     "status": "AVAILABLE",
+     "version": 7,
+     "createdAt": "2026-09-22T23:14:29.380874+09:00"
+    },
+    {
+     "listingId": 9201,
+     "type": "NORMAL",
+     "performanceId": 9001,
+     "performanceTitle": "뮤지컬 위키드",
+     "genre": "뮤지컬",
+     "sessionId": 9101,
+     "sessionStartsAt": "2026-10-11T18:42:58.718062+09:00",
+     "venueName": "블루스퀘어 신한카드홀",
+     "seatType": "RESERVED",
+     "seatGrade": "VIP",
+     "floor": 1,
+     "zone": "A",
+     "rowNo": "12",
+     "quantity": 2,
+     "sellerAttestedAdjacent": true,
+     "delivery": [
+      "PIN",
+      "SHIPPING"
+     ],
+     "unitPrice": 155000,
+     "faceValue": 170000,
+     "negotiable": true,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-20T18:42:58.721269+09:00"
+    }
+   ],
+   "nextCursor": null,
+   "hasNext": false,
+   "clearedSelections": []
+  },
+  "totalCount": 17,
+  "refinements": [
+   {
+    "filter": "dateFrom",
+    "value": "2026-09-28",
+    "label": "9월 28일 (월)",
+    "count": 4
+   },
+   {
+    "filter": "genres",
+    "value": "연극",
+    "label": "연극",
+    "count": 12
+   },
+   {
+    "filter": "time",
+    "value": "EVENING",
+    "label": "저녁 공연",
+    "count": 12
+   }
+  ]
+ },
+ "Z4": {
+  "interpretation": {
+   "chips": [
+    {
+     "filter": "floors",
+     "value": [
+      2
+     ],
+     "label": "2층",
+     "source": "slot"
+    },
+    {
+     "filter": "zones",
+     "value": [
+      "나"
+     ],
+     "label": "구역 나",
+     "source": "slot"
+    },
+    {
+     "filter": "quantity",
+     "value": 2,
+     "label": "2매",
+     "source": "slot"
+    },
+    {
+     "filter": "adjacentOnly",
+     "value": true,
+     "label": "연석만 보기",
+     "source": "slot"
+    }
+   ],
+   "filters": {
+    "dateFrom": null,
+    "dateTo": null,
+    "time": null,
+    "seatTypes": [],
+    "seatGrades": [],
+    "floors": [
+     2
+    ],
+    "zones": [
+     "나"
+    ],
+    "maxFrontNumber": null,
+    "quantity": 2,
+    "adjacentOnly": true,
+    "keyword": null,
+    "deliveryMethods": [],
+    "genres": [],
+    "sort": "PRICE_ASC"
+   }
+  },
+  "unsupportedExpressions": [],
+  "unresolvedValues": [],
+  "fallback": null,
+  "search": {
+   "items": [
+    {
+     "listingId": 44,
+     "type": "NORMAL",
+     "performanceId": 777,
+     "performanceTitle": "오마이갓 [전용관]",
+     "genre": "연극",
+     "sessionId": 60,
+     "sessionStartsAt": "2026-09-25T17:30:00+09:00",
+     "venueName": "오마이갓 전용관",
+     "seatType": "RESERVED",
+     "seatGrade": "전석",
+     "floor": 2,
+     "zone": "나",
+     "rowNo": "5",
+     "quantity": 2,
+     "sellerAttestedAdjacent": true,
+     "delivery": [
+      "SHIPPING"
+     ],
+     "unitPrice": 73000,
+     "faceValue": 80000,
+     "negotiable": false,
+     "status": "AVAILABLE",
+     "version": 0,
+     "createdAt": "2026-09-10T12:39:43.188427+09:00"
+    }
+   ],
+   "nextCursor": null,
+   "hasNext": false,
+   "clearedSelections": []
+  },
+  "totalCount": 1,
+  "refinements": []
+ }
+}

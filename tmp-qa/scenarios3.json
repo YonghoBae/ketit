@@ -1,0 +1,50 @@
+[
+ {
+  "id": "Z1",
+  "cat": "구역",
+  "q": "A구역 자리",
+  "expect": "zones=[A]"
+ },
+ {
+  "id": "Z2",
+  "cat": "구역",
+  "q": "가 구역 티켓",
+  "expect": "zones=[가]"
+ },
+ {
+  "id": "Z3",
+  "cat": "층+구역",
+  "q": "1층 A구역",
+  "expect": "floors=[1] + zones=[A]"
+ },
+ {
+  "id": "M1",
+  "cat": "앞번호",
+  "q": "앞번호 10번 이내 자리",
+  "expect": "maxFrontNumber=10"
+ },
+ {
+  "id": "M2",
+  "cat": "앞번호",
+  "q": "입장번호 50번 안쪽 스탠딩",
+  "expect": "maxFrontNumber=50 + seatTypes=[STANDING]"
+ },
+ {
+  "id": "M3",
+  "cat": "열",
+  "q": "5열 이내 자리",
+  "expect": "열 필터는 없다 — NO_CRITERION이거나 maxFrontNumber 오용 여부 확인"
+ },
+ {
+  "id": "M4",
+  "cat": "열",
+  "q": "3열 앞자리 2장",
+  "expect": "열 조건 없음. 추측 금지"
+ },
+ {
+  "id": "Z4",
+  "cat": "층+구역+수량",
+  "q": "2층 나구역 2장 연석",
+  "expect": "floors+zones+quantity+adjacentOnly"
+ }
+]
