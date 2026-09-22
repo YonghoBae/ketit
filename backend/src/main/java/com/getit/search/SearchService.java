@@ -111,17 +111,42 @@ public class SearchService {
     }
 
     private Resolved resolve(SearchFilters original, Instant now) {
-        SearchFilters filters = original;
         List<ClearedSelection> cleared = new ArrayList<>();
+        SearchFilters filters = original;
+        // 스탠딩만 고른 조회에서 층은 조건으로 쓰지 않는다(§4.3). 유령 옵션이 아니라 구조적 제거이므로
+        // 집계를 보기 전에 떼어내고, 아래 유령 판정에서는 세지 않는다.
+        if (filters.standingOnly() && !filters.floors().isEmpty()) {
+            filters.floors().forEach(v -> cleared.add(new ClearedSelection("floors", v)));
+            filters = filters.withoutFloors();
+        }
         while (true) {
             Map<Facet, List<Bucket>> buckets = repository.aggregate(filters, now);
-            SearchFilters next = clearMissing(filters, buckets, cleared);
+            List<ClearedSelection> round = new ArrayList<>();
+            SearchFilters next = clearMissing(filters, buckets, round);
+            // 한 회차에 두 축 이상이 동시에 사라지면 그것은 값이 사라진 것이 아니라 이 조합에 매물이
+            // 없는 것이다. 자기 제외 집계는 교집합이 0이면 모든 축에서 비므로, 그대로 해제하면 조건
+            // 일곱 개를 건 요청이 조건과 무관한 전체 목록을 답으로 받는다. SRCH-OPT-005는 고른 값의
+            // 마지막 매물이 팔린 경우를 위한 규칙이고, 그 목적은 원인 모를 0건을 없애는 것이다 —
+            // 전체 목록을 내놓는 것은 그 목적을 달성하지 못하고 더 나쁘다. 0건으로 답한다.
+            if (ghostAxes(round) > 1) {
+                return new Resolved(filters, buckets, List.copyOf(cleared));
+            }
             if (filters.equals(next)) {
                 return new Resolved(filters, buckets, List.copyOf(cleared));
             }
+            cleared.addAll(round);
             // 조건은 제거만 한다. 반복마다 적어도 한 선택값이 줄어 유한 번에 종료한다.
             filters = next;
         }
+    }
+
+    /**
+     * 이번 회차에 사라진 값이 걸쳐 있는 조건 축의 수. {@code dateFrom}·{@code dateTo}는 날짜 범위
+     * 하나이므로 함께 빠져도 한 축이다(§4.3).
+     */
+    private static long ghostAxes(List<ClearedSelection> round) {
+        return round.stream().map(ClearedSelection::filter)
+                .map(name -> name.startsWith("date") ? "dates" : name).distinct().count();
     }
 
     private SearchFilters clearMissing(SearchFilters f, Map<Facet, List<Bucket>> b, List<ClearedSelection> cleared) {
@@ -134,7 +159,7 @@ public class SearchService {
         String time = keep("time", f.time(), b.get(Facet.DATETIME).stream().anyMatch(v -> v.qualifier().equals(f.time())), cleared);
         List<String> types = keepEach("seatTypes", f.seatTypes(), v -> b.get(Facet.SEAT).stream().anyMatch(x -> x.qualifier().equals(v)), cleared);
         List<String> grades = keepEach("seatGrades", f.seatGrades(), v -> contains(b.get(Facet.SEAT), v), cleared);
-        List<Integer> floors = keepEach("floors", f.floors(), v -> !f.standingOnly() && contains(b.get(Facet.FLOOR), v), cleared);
+        List<Integer> floors = keepEach("floors", f.floors(), v -> contains(b.get(Facet.FLOOR), v), cleared);
         List<String> zones = keepEach("zones", f.zones(), v -> contains(b.get(Facet.ZONE), v), cleared);
         Integer quantity = keep("quantity", f.quantity(), contains(b.get(Facet.QUANTITY), f.quantity()), cleared);
         List<String> delivery = keepEach("deliveryMethods", f.deliveryMethods(), v -> contains(b.get(Facet.DELIVERY), v), cleared);

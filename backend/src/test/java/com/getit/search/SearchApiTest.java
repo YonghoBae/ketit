@@ -229,6 +229,28 @@ class SearchApiTest {
     }
 
     @Test
+    void twoAxesDisappearingAtOnceClearsNothingAndReturnsZero() throws Exception {
+        listing(1, 56002, 30000); listing(2, 56002, 30000);
+        jdbc.sql("UPDATE listing SET zone = 'C', floor = 2 WHERE id = 2").update();
+        // 한 축만 사라지면 지금까지대로 해제한다 — 2번 매물에 구역 C가 있으므로 A만 유령이다.
+        mvc.perform(get("/api/search/filter-options").param("zones", "A,C").param("floors", "2"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalCount").value(1))
+                .andExpect(jsonPath("$.clearedSelections", hasSize(1)))
+                .andExpect(jsonPath("$.clearedSelections[0].filter").value("zones"));
+        // 구역 C와 층 1을 함께 걸면 두 축이 동시에 사라진다. 전부 해제해 전체 2건을 내놓는 대신 0건이다.
+        for (String path : List.of("/api/search/listings", "/api/search/filter-options")) {
+            mvc.perform(get(path).param("zones", "C").param("floors", "1"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.clearedSelections").isEmpty());
+        }
+        mvc.perform(get("/api/search/filter-options").param("zones", "C").param("floors", "1"))
+                .andExpect(jsonPath("$.totalCount").value(0))
+                .andExpect(jsonPath("$.appliedFilters.zones[0]").value("C"))
+                .andExpect(jsonPath("$.appliedFilters.floors[0]").value(1));
+        mvc.perform(get("/api/search/listings").param("zones", "C").param("floors", "1"))
+                .andExpect(jsonPath("$.items").isEmpty());
+    }
+
+    @Test
     void standingOnlyOmitsFloorKeyAndDoesNotApplyFloorCondition() throws Exception {
         listing(1, 56002, 30000);
         jdbc.sql("""
