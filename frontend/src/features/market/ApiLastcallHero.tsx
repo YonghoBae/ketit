@@ -6,25 +6,24 @@ import Button from '../common/Button'
 import { performanceTitle } from './performanceTitle'
 import { Skeleton } from '../common/Skeleton'
 import PopularHero, { type PopularHeroItem } from './PopularHero'
+import { ddayLabel } from './ddayLabel'
 
 const dateLabel = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' })
 const kstDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' })
 
-/**
- * `D-2` 같은 임박 표시. 시각이 아니라 **KST 달력 날짜** 차이로 센다 — 23:30 공연과 00:30
- * 공연이 "몇 시간 뒤냐"로는 비슷하지만 사용자에게는 오늘과 내일로 갈리기 때문이다.
- */
-function ddayLabel(sessionStartsAt: string, todayKst: string): string | undefined {
-  const day = kstDate.format(new Date(sessionStartsAt))
-  const diff = Math.round((Date.parse(`${day}T00:00:00+09:00`) - Date.parse(`${todayKst}T00:00:00+09:00`)) / 86400000)
-  if (diff < 0) return undefined
-  if (diff === 0) return '오늘'
-  if (diff === 1) return '내일'
-  return `D-${diff}`
-}
-
 export default function ApiLastcallHero() {
-  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+  const [now, setNow] = useState(() => Date.now())
+  const today = kstDate.format(new Date(now))
+  useEffect(() => {
+    const update = () => setNow(Date.now())
+    const onVisible = () => { if (document.visibilityState === 'visible') update() }
+    const timer = window.setInterval(update, 60000)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [])
   const [search, setSearch] = useState<{ items: ListingSearchItem[]; loading: boolean; error: Error | null }>({ items: [], loading: true, error: null })
   const [revision, setRevision] = useState(0)
   useEffect(() => {
@@ -49,7 +48,7 @@ export default function ApiLastcallHero() {
           venueName: item.venueName,
           posterUrl: item.performance.posterUrl,
           periodLabel: dateLabel.format(new Date(item.sessionStartsAt)),
-          ddayLabel: ddayLabel(item.sessionStartsAt, today),
+          ddayLabel: ddayLabel(item.sessionStartsAt, now),
           lowestUnitPrice: item.unitPrice,
           listingCount: 1,
           startsAt: start,
@@ -60,12 +59,12 @@ export default function ApiLastcallHero() {
         if (start < current.startsAt) {
           current.startsAt = start
           current.periodLabel = dateLabel.format(new Date(item.sessionStartsAt))
-          current.ddayLabel = ddayLabel(item.sessionStartsAt, today)
+          current.ddayLabel = ddayLabel(item.sessionStartsAt, now)
         }
       }
     })
     return [...grouped.values()].sort((a, b) => a.startsAt - b.startsAt).slice(0, 5)
-  }, [search.items, today])
+  }, [search.items, now])
 
   // 나올 모양 그대로 자리를 잡는다 — 제목 한 줄과 포스터 카드 셋. 예전에는 bg-ink 520px
   // 검은 판이었는데, 그건 배너가 어두운 화면이던 시절의 것이라 지금은 로딩 중에만 검게
