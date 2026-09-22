@@ -58,7 +58,6 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
   { path: '/my/points', chrome: { backBar: { title: '포인트' }, bottomNav: false, padBottom: 'pb-8' } },
   { path: '/notifications', chrome: { backBar: { title: '알림' }, bottomNav: false, padBottom: 'pb-8' } },
   { path: '/tickets/:ticketId/offers', chrome: { backBar: { title: '가격제안' }, bottomNav: false, padBottom: 'pb-8' } },
-  { path: '/my/offers', chrome: { backBar: { title: '내 가격제안' }, bottomNav: true, padBottom: 'pb-24' } },
   // 홈은 탭 루트라 뒤로가 없다. 예전엔 표에 없어 defaultChrome으로 떨어졌는데,
   // 표에 없는 것과 "뒤로가 없어야 한다"는 결정은 구분돼야 한다.
   { path: '/', chrome: { wide: true, bottomNav: true, padBottom: 'pb-24' } },
@@ -248,12 +247,7 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
     // 보고 나서 홈·채팅으로 이어가는 화면이지, 들어갔다 뒤로 나오는 설정 화면이 아니다.
     // 셋 중 여기만 꺼져 있어서 판매자는 매물에서 채팅으로 바로 가는데 구매자는
     // 뒤로가기밖에 없었다. padBottom도 탭 높이에 맞춘다(pb-8이면 마지막 카드가 가린다).
-    chrome: { backBar: { title: '구매 내역' }, bottomNav: true, padBottom: 'pb-24' },
-  },
-  {
-    // 원본 address-manage (5499). 우측 `+ 추가`는 원본에서 동작 없음.
-    path: '/my/addresses',
-    chrome: { backBar: { title: '주소록 관리' }, bottomNav: false, padBottom: 'pb-8' },
+    chrome: { backBar: { title: '구매 관리' }, bottomNav: true, padBottom: 'pb-24' },
   },
   {
     // 원본 payment-methods (5532)

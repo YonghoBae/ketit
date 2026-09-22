@@ -114,9 +114,9 @@ function OffersContent({ checkout }: { checkout: boolean }) {
     if (!message) void mutate(() => offerWorkspace.create(token, listing.listingId, Number(amount)), '가격을 제안했습니다. 판매자의 응답을 기다려주세요.')
   }
   return <div className="grid gap-5">
-    <div className="flex flex-wrap items-center justify-end gap-3"><h1 className="sr-only">{checkout ? '제안가 결제' : '가격제안'}</h1><Link to="/my/offers" className="text-sm font-bold text-brand-green">내 제안 전체 보기</Link></div>
+    <div className="flex flex-wrap items-center justify-end gap-3"><h1 className="sr-only">{checkout ? '제안가 결제' : '가격제안'}</h1><Link to="/my/purchases?tab=offers" className="text-sm font-bold text-brand-green">내 제안 전체 보기</Link></div>
     {USE_MOCK_API && <div className="text-sm">{!listingId && <Link className="mt-2 inline-block font-bold underline" to="/tickets/7101/offers">예시 매물에 가격 제안하기</Link>}</div>}
-    {!checkout && <div className="flex flex-wrap gap-2" aria-label="제안 조회 관점">{(['BUYER', 'SELLER'] as const).map((value) => <Button key={value} variant={role === value ? 'primary' : 'secondary'} disabled={busy} aria-pressed={role === value} onClick={() => setParams({ role: value })}>{value === 'BUYER' ? '내가 보낸 제안' : '내가 받은 제안'}</Button>)}</div>}
+    {!checkout && <div className="flex flex-wrap gap-2" aria-label="제안 조회 관점">{(['BUYER', 'SELLER'] as const).map((value) => <Button key={value} variant={role === value ? 'primary' : 'secondary'} disabled={busy} aria-pressed={role === value} onClick={() => setParams((prev) => { prev.set('role', value); return prev }, { replace: true })}>{value === 'BUYER' ? '내가 보낸 제안' : '내가 받은 제안'}</Button>)}</div>}
     {USE_MOCK_API && !checkout && <p className="text-xs text-ink-secondary">미리보기에서는 위 버튼으로 예시 구매자와 판매자를 전환할 수 있습니다.</p>}
     {notice && <p role="status" className="rounded-md bg-green-soft p-4 text-sm">{notice}</p>}
     {!!actionError && <ErrorState error={actionError} title="처리 결과를 확인해주세요." action={<p className="text-sm">자동으로 재전송하지 않습니다. 최신 목록에서 반영 여부를 확인한 뒤 다시 시도해주세요.</p>} />}

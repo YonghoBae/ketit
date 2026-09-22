@@ -7,7 +7,7 @@ import PaymentMethodsPage from './PaymentMethodsPage'
 vi.mock('../../config/runtime', () => ({ USE_MOCK_API: false }))
 vi.mock('../../auth/AuthProvider', () => ({ useAuth: () => ({ token: 'access-token' }) }))
 
-const method: PaymentMethod = { id: 7, issuerCode: '41', cardType: '신용', maskedNumber: '100576******8098', alias: '신한 자동결제', status: 'ACTIVE', version: 3, revocation: 'NONE' }
+const method: PaymentMethod = { id: 7, issuerCode: '41', cardType: '신용', maskedNumber: '100576******8096', alias: '신한 자동결제', status: 'ACTIVE', version: 3, revocation: 'NONE' }
 
 async function renderLoaded() {
   vi.spyOn(tradeApi, 'paymentMethods').mockResolvedValue({ items: [method], nextCursor: null, hasNext: false })
@@ -16,7 +16,7 @@ async function renderLoaded() {
 }
 
 async function fillReplacement(user: ReturnType<typeof userEvent.setup>) {
-  await user.type(screen.getByLabelText('카드번호'), '1234567890129911')
+  await user.type(screen.getByLabelText('카드번호'), '1234567890129913')
   await user.type(screen.getByLabelText('유효기간 연도'), '29')
   await user.type(screen.getByLabelText('유효기간 월'), '03')
   await user.type(screen.getByLabelText('카드 비밀번호 앞 2자리'), '34')
@@ -48,7 +48,7 @@ describe('PaymentMethodsPage API contract', () => {
     const user = userEvent.setup()
     const update = vi.spyOn(tradeApi, 'updatePaymentMethod')
       .mockRejectedValueOnce(new ApiError(503, 'PROVIDER_UNAVAILABLE', 'unavailable'))
-      .mockResolvedValueOnce({ ...method, maskedNumber: '123456******9911', version: 4 })
+      .mockResolvedValueOnce({ ...method, maskedNumber: '123456******9913', version: 4 })
     const title = await renderLoaded()
     await user.click(within(title.closest('li') as HTMLElement).getByRole('button', { name: '카드 교체' }))
     await fillReplacement(user)
@@ -56,9 +56,41 @@ describe('PaymentMethodsPage API contract', () => {
     await user.click(screen.getByRole('button', { name: '카드 교체' }))
 
     expect(update).toHaveBeenCalledTimes(2)
-    expect(update.mock.calls[0][2]).toMatchObject({ version: 3, cardNumber: '1234567890129911' })
+    expect(update.mock.calls[0][2]).toMatchObject({ version: 3, cardNumber: '1234567890129913' })
     expect(update.mock.calls[0][3]).toBe(update.mock.calls[1][3])
-    expect(document.body).not.toHaveTextContent('1234567890129911')
+    expect(document.body).not.toHaveTextContent('1234567890129913')
+  })
+
+  it('blocks a card number that fails the checksum before calling the API', async () => {
+    const user = userEvent.setup()
+    const update = vi.spyOn(tradeApi, 'updatePaymentMethod')
+    const title = await renderLoaded()
+    await user.click(within(title.closest('li') as HTMLElement).getByRole('button', { name: '카드 교체' }))
+    await user.type(screen.getByLabelText('카드번호'), '1234567890129911')
+    await user.type(screen.getByLabelText('유효기간 연도'), '29')
+    await user.type(screen.getByLabelText('유효기간 월'), '03')
+    await user.type(screen.getByLabelText('카드 비밀번호 앞 2자리'), '34')
+    await user.type(screen.getByLabelText('생년월일 또는 사업자등록번호'), '960101')
+    await user.click(screen.getByRole('button', { name: '카드 교체' }))
+
+    expect(screen.getByText('카드번호를 다시 확인해주세요.')).toBeInTheDocument()
+    expect(update).not.toHaveBeenCalled()
+  })
+
+  it('blocks an expired card before calling the API', async () => {
+    const user = userEvent.setup()
+    const update = vi.spyOn(tradeApi, 'updatePaymentMethod')
+    const title = await renderLoaded()
+    await user.click(within(title.closest('li') as HTMLElement).getByRole('button', { name: '카드 교체' }))
+    await user.type(screen.getByLabelText('카드번호'), '1234567890129913')
+    await user.type(screen.getByLabelText('유효기간 연도'), '20')
+    await user.type(screen.getByLabelText('유효기간 월'), '01')
+    await user.type(screen.getByLabelText('카드 비밀번호 앞 2자리'), '34')
+    await user.type(screen.getByLabelText('생년월일 또는 사업자등록번호'), '960101')
+    await user.click(screen.getByRole('button', { name: '카드 교체' }))
+
+    expect(screen.getByText('유효기간이 지난 카드입니다.')).toBeInTheDocument()
+    expect(update).not.toHaveBeenCalled()
   })
 
   it('shows PAYMENT_IN_PROGRESS without replacing the safe card snapshot', async () => {
@@ -70,7 +102,7 @@ describe('PaymentMethodsPage API contract', () => {
     await user.click(screen.getByRole('button', { name: '카드 교체' }))
 
     expect(screen.getByRole('alert')).toHaveTextContent('진행 중인 결제')
-    expect(screen.getByText(/•••• 8098/)).toBeInTheDocument()
+    expect(screen.getByText(/•••• 8096/)).toBeInTheDocument()
   })
 
   it('uses version and a stable key for revocation, then refetches automatic purchases', async () => {

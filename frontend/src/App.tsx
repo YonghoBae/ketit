@@ -31,7 +31,6 @@ import PerformanceSyncRunsPage from './pages/PerformanceSyncRunsPage'
 import TradePage from './pages/TradePage'
 import AuthPage from './pages/AuthPage'
 import PasswordResetPage from './pages/PasswordResetPage'
-import AddressManagePage from './pages/my/AddressManagePage'
 import MyHomePage from './pages/my/MyHomePage'
 import PointsPage from './pages/my/PointsPage'
 import MyViolationsPage from './pages/my/MyViolationsPage'
@@ -92,7 +91,8 @@ export default function App() {
         <Route element={<RequireAuth />}>
           <Route path="/checkout/:ticketId" element={<CheckoutRoute />} />
           <Route path="/tickets/:ticketId/offers" element={<OffersPage />} />
-          <Route path="/my/offers" element={<OffersPage />} />
+          {/* 가격제안은 구매 관리 안으로 들어갔다. 옛 링크는 그 탭으로 보낸다. */}
+          <Route path="/my/offers" element={<Navigate to="/my/purchases?tab=offers" replace />} />
           <Route path="/agents" element={USE_REAL_API ? <ApiAgentListPage /> : <AgentListPage />} />
           <Route path="/agents/new" element={USE_REAL_API ? <ApiAgentCreatePage /> : <AgentCreatePage />} />
           {/* 목업 데이터만 있는 화면. 실제 API 모드에서는 라우트를 열지 않는다 — 배포본에 예시 데이터가 보이면 안 된다(2026-09-18). */}
@@ -123,7 +123,6 @@ export default function App() {
           <Route path="/my/purchases" element={<PurchaseHistoryPage />} />
           {/* 판매 화면은 /my/listings 하나다. 예전 경로는 링크·북마크가 남아 있어 보낸다. */}
           <Route path="/my/sales" element={<Navigate to="/my/listings" replace />} />
-          <Route path="/my/addresses" element={<AddressManagePage />} />
           <Route path="/my/payments" element={<PaymentMethodsPage />} />
           <Route path="/my/notifications" element={<NotificationSettingsPage />} />
           <Route path="/my/support" element={<SupportCenterPage />} />

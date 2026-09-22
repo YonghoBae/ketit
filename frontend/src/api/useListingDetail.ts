@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { catalogApi } from './catalog'
 import { ApiError } from './client'
 import { listingApi } from './commerce'
@@ -8,8 +8,12 @@ export type ListingDetailData = { listing: ListingDetail; performance: Performan
 
 type State = { data: ListingDetailData | null; loading: boolean; error: Error | null; notFound: boolean }
 
-export function useListingDetail(listingId: number | null, token?: string | null, enabled = true): State {
+/** 화면이 낡았다는 것을 서버가 알려준 뒤(가격 변경·매물 선점) 다시 읽기 위한 것이다. */
+export type ListingDetailState = State & { reload: () => void }
+
+export function useListingDetail(listingId: number | null, token?: string | null, enabled = true): ListingDetailState {
   const [state, setState] = useState<State>({ data: null, loading: enabled, error: null, notFound: false })
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     if (!enabled || listingId === null) return
@@ -32,7 +36,7 @@ export function useListingDetail(listingId: number | null, token?: string | null
     }
     void load()
     return () => { active = false }
-  }, [enabled, listingId, token])
+  }, [attempt, enabled, listingId, token])
 
-  return state
+  return { ...state, reload: useCallback(() => setAttempt((value) => value + 1), []) }
 }
