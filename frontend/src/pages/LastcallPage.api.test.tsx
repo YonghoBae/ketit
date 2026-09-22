@@ -59,21 +59,25 @@ describe('임박 공연 — 전용 엔드포인트', () => {
     expect(list.mock.calls[0]![0]).toMatchObject({ from: '2026-10-07', to: '2026-10-07' })
   })
 
-  it('하루가 한 페이지를 넘으면 더보기로 다음 페이지를 붙인다', async () => {
+  it('하루가 한 페이지를 넘으면 누르지 않아도 끝까지 이어 받는다', async () => {
     vi.spyOn(lastcall, 'loadLastcallCalendar').mockResolvedValue([])
     const first = { items: [row(1, '2026-10-07T14:00:00+09:00', '첫 회차')], nextCursor: 'c1', hasNext: true }
-    const second = { items: [row(2, '2026-10-07T19:00:00+09:00', '다음 회차')], nextCursor: null, hasNext: false }
+    const second = { items: [row(2, '2026-10-07T19:00:00+09:00', '가운데 회차')], nextCursor: 'c2', hasNext: true }
+    const third = { items: [row(3, '2026-10-07T20:00:00+09:00', '마지막 회차')], nextCursor: null, hasNext: false }
     const list = vi.spyOn(lastcall, 'loadLastcall')
-      .mockResolvedValueOnce(first).mockResolvedValueOnce(second)
-    const user = userEvent.setup()
+      .mockResolvedValueOnce(first).mockResolvedValueOnce(second).mockResolvedValueOnce(third)
     renderPage('/lastcall?date=2026-10-07')
 
-    await user.click(await screen.findByRole('button', { name: '더보기' }))
-    expect(await screen.findByText('다음 회차')).toBeInTheDocument()
+    // 세 페이지가 클릭 없이 다 붙는다. 머리글 `공연 N개`는 달력 API가 준 하루 전체 수라,
+    // 한 페이지만 그리면 그 숫자와 카드 수가 어긋난 채로 남는다.
+    expect(await screen.findByText('마지막 회차')).toBeInTheDocument()
     expect(screen.getByText('첫 회차')).toBeInTheDocument()
-    expect(list.mock.calls[1]![0]).toMatchObject({ from: '2026-10-07', to: '2026-10-07', cursor: 'c1' })
-    // 마지막 페이지를 받으면 버튼이 사라진다 — 눌러도 같은 페이지가 다시 오면 안 된다.
+    expect(screen.getByText('가운데 회차')).toBeInTheDocument()
+    expect(list.mock.calls.map(([only]) => only.cursor)).toEqual([undefined, 'c1', 'c2'])
+    // 커서가 마르면 멈춘다 — 같은 페이지를 다시 부르면 안 된다.
+    expect(list).toHaveBeenCalledTimes(3)
     expect(screen.queryByRole('button', { name: '더보기' })).not.toBeInTheDocument()
+    expect(screen.queryByText('남은 공연을 불러오는 중이에요.')).not.toBeInTheDocument()
   })
 
   it('고른 하루를 시각 구간으로 묶고 회차 카드로 그린다', async () => {
@@ -172,18 +176,33 @@ describe('임박 공연 — 전용 엔드포인트', () => {
     expect(screen.getByTestId('location')).toHaveTextContent('date=2027-02-01')
   })
 
-  it('머리글 숫자는 달력 값이라 페이지를 다 받지 않아도 하루 총 회차를 말한다', async () => {
+  it('머리글 숫자는 달력 값이라 받은 행 수와 무관하게 하루 총 회차를 말한다', async () => {
     vi.spyOn(lastcall, 'loadLastcallCalendar').mockResolvedValue([{ date: '2026-10-07', performanceCount: 124 }])
     vi.spyOn(lastcall, 'loadLastcall').mockResolvedValue({
-      items: [row(1, '2026-10-07T14:00:00+09:00', '첫 회차')], nextCursor: 'c1', hasNext: true,
+      items: [row(1, '2026-10-07T14:00:00+09:00', '첫 회차')], nextCursor: null, hasNext: false,
     })
     renderPage('/lastcall?view=calendar&date=2026-10-07')
 
     const selected = await screen.findByRole('region', { name: /10월 7일 \(/ })
-    // 카드는 아직 한 장이지만 머리글은 하루 전체를 말한다. 달력 칸과 같은 숫자여야
+    // 카드는 한 장이지만 머리글은 하루 전체를 말한다. 달력 칸과 같은 숫자여야
     // 한다(`PERF-LAST-007`) — 받은 행으로 세면 한 화면에 두 숫자가 다르게 선다.
     expect(within(selected).getByText('공연 124개')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '10월 7일, 임박 공연 124개' })).toBeInTheDocument()
+  })
+
+  it('커서가 끝없이 와도 상한에서 멈춘다', async () => {
+    vi.spyOn(lastcall, 'loadLastcallCalendar').mockResolvedValue([])
+    // 서버가 계약을 어기고 커서를 계속 돌려주는 경우다. 재귀가 안 멈추면 탭이 굳는다 —
+    // `더보기` 시절에는 사용자가 안 누르는 것이 브레이크였고, 지금은 이 상한이 그 역할이다.
+    const list = vi.spyOn(lastcall, 'loadLastcall').mockImplementation(async () => ({
+      items: [row(1, '2026-10-07T14:00:00+09:00', '첫 회차')], nextCursor: 'c1', hasNext: true,
+    }))
+    renderPage('/lastcall?date=2026-10-07')
+
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(20))
+    // 멈춘 뒤에는 헛도는 로딩 줄도 남기지 않는다.
+    await waitFor(() => expect(screen.queryByText('남은 공연을 불러오는 중이에요.')).not.toBeInTheDocument())
+    expect(list).toHaveBeenCalledTimes(20)
   })
 
   it('한 달이 실패해도 다음 달 조회가 성공하면 오류 화면이 걷힌다', async () => {
@@ -203,7 +222,7 @@ describe('임박 공연 — 전용 엔드포인트', () => {
     expect(screen.queryByText('임박 공연을 불러오지 못했어요.')).not.toBeInTheDocument()
   })
 
-  it('더보기 응답이 늦게 와도 그 사이 바꾼 날짜의 목록을 덮지 않는다', async () => {
+  it('이어받기 응답이 늦게 와도 그 사이 바꾼 날짜의 목록을 덮지 않는다', async () => {
     vi.spyOn(lastcall, 'loadLastcallCalendar').mockResolvedValue([
       { date: '2026-10-07', performanceCount: 2 },
       { date: '2026-10-08', performanceCount: 1 },
@@ -219,7 +238,9 @@ describe('임박 공연 — 전용 엔드포인트', () => {
     const user = userEvent.setup()
     renderPage('/lastcall?view=calendar&date=2026-10-07')
 
-    await user.click(await screen.findByRole('button', { name: '더보기' }))
+    // 1페이지가 서면 2페이지 요청은 효과가 스스로 띄운다. 그 응답이 매달린 채로 날짜를 옮긴다.
+    expect(await screen.findByText('첫 회차')).toBeInTheDocument()
+    await waitFor(() => expect(vi.mocked(lastcall.loadLastcall).mock.calls.some(([only]) => only.cursor === 'c1')).toBe(true))
     await user.click(screen.getByRole('button', { name: /10월 8일/ }))
     expect(await screen.findByText('다음 날 회차')).toBeInTheDocument()
 
@@ -233,19 +254,21 @@ describe('임박 공연 — 전용 엔드포인트', () => {
     expect(screen.queryByText('임박 공연을 불러오는 중이에요.')).not.toBeInTheDocument()
   })
 
-  it('더보기가 실패해도 이미 받은 페이지는 남는다', async () => {
+  it('이어받기가 실패하면 멈추고, 이미 받은 페이지는 남는다', async () => {
     vi.spyOn(lastcall, 'loadLastcallCalendar').mockResolvedValue([])
-    vi.spyOn(lastcall, 'loadLastcall')
+    const list = vi.spyOn(lastcall, 'loadLastcall')
       .mockResolvedValueOnce({ items: [row(1, '2026-10-07T14:00:00+09:00', '첫 회차')], nextCursor: 'c1', hasNext: true })
       .mockRejectedValueOnce(new Error('조회 실패'))
     const user = userEvent.setup()
     renderPage('/lastcall?date=2026-10-07')
 
-    await user.click(await screen.findByRole('button', { name: '더보기' }))
     expect(await screen.findByText('다음 페이지를 불러오지 못했어요.')).toBeInTheDocument()
     // 2페이지 실패가 1페이지를 버릴 이유는 아니다 — 페이지 전체가 오류 화면이 되지 않는다.
     expect(screen.getByText('첫 회차')).toBeInTheDocument()
     expect(screen.queryByText('임박 공연을 불러오지 못했어요.')).not.toBeInTheDocument()
+    // 실패한 채로 효과가 스스로 다시 부르면 같은 요청을 무한히 재시도한다. 두 번에서 멈춰야 한다.
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2))
+    expect(list).toHaveBeenCalledTimes(2)
 
     // 같은 날짜에서 다시 시도해 성공하면 오류가 걷히고 페이지가 붙는다. `setMoreFailure`는
     // 자기 날짜의 실패만 지우도록 키로 가드돼 있으므로, 그 가드가 틀리면 오류가 남는다.

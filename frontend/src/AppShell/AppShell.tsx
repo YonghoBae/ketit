@@ -14,7 +14,7 @@ import ErrorBoundary from '../features/common/ErrorBoundary'
 
 export type Chrome = {
   /** 있으면 모바일 상단이 글로벌 헤더 대신 백바가 된다. */
-  backBar?: { title: string; action?: BackBarAction; back?: boolean }
+  backBar?: { title: string; action?: BackBarAction; back?: boolean; backTo?: string }
   bottomNav: boolean
   /** 모바일에서 `main`이 비워둘 하단 여백 (고정 하단 요소 높이만큼). */
   padBottom: string
@@ -63,7 +63,10 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
   { path: '/', chrome: { wide: true, bottomNav: true, padBottom: 'pb-24' } },
   // 임박 공연은 하단 탭이 아니다(탭은 홈·자동구매·판매·채팅·마이). 헤더 달력 아이콘과
   // 홈 본문에서만 들어오므로 백바가 없으면 화면 안에 나갈 길이 없다.
-  { path: '/lastcall', chrome: { backBar: { title: '임박 공연' }, wide: true, bottomNav: true, padBottom: 'pb-24' } },
+  // 뒤로는 히스토리가 아니라 홈으로 간다. 이 화면은 날짜·보기를 주소로 들고 있어서,
+  // 히스토리 뒤로는 그 단계를 하나씩 되짚느라 백바를 눌러도 화면을 벗어나지 못했다.
+  // 진입로(헤더 달력·홈 본문)가 사실상 홈 하나라 돌아갈 자리도 홈이다.
+  { path: '/lastcall', chrome: { backBar: { title: '임박 공연', backTo: '/' }, wide: true, bottomNav: true, padBottom: 'pb-24' } },
   // 순위도 탭이 아니다. 홈의 "인기 순위" 전체보기 링크로만 들어오므로 백바가 없으면
   // 나갈 길이 없다 — 바로 위 /lastcall 줄과 같은 함정이다.
   { path: '/ranking', chrome: { backBar: { title: '인기 순위' }, wide: true, bottomNav: true, padBottom: 'pb-24' } },
@@ -312,6 +315,7 @@ export default function AppShell() {
           title={override ?? chrome.backBar.title}
           action={chrome.backBar.action}
           back={chrome.backBar.back}
+          backTo={chrome.backBar.backTo}
           width={width}
         />
       ) : (
