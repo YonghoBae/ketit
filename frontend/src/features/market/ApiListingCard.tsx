@@ -166,7 +166,15 @@ export function ApiListingRow({ item, postedLabel }: {
   return (
     <Link
       to={`/tickets/${item.listingId}`}
-      className="flex gap-3 rounded-md bg-surface p-3 transition-transform hover:-translate-y-0.5"
+      /*
+        `relative`는 장식이 아니라 아래 `sr-only`를 이 행 안에 가두는 장치다. `sr-only`는
+        `position: absolute`인데 이 행이 static이면 컨테이닝 블록이 body까지 올라간다. 그러면
+        이 행을 담은 가로 스크롤러(`RecentListingsSection`의 `overflow-x-auto`)가 잘라내지
+        못하고, 스크롤러 밖 오른쪽 정지 위치에 그대로 남아 문서 폭을 늘린다. 360px 화면에서
+        문서가 609px가 됐고, 뷰포트 기준으로 폭을 잡는 `MobileBottomNav`(`w-full`)까지 같이
+        넘쳐 하단 탭 다섯 개가 화면 밖으로 밀렸다.
+      */
+      className="relative flex gap-3 rounded-md bg-surface p-3 transition-transform hover:-translate-y-0.5"
     >
       <PosterImage src={item.posterUrl} alt="" width={160} height={220} className="-my-3 -ml-3 w-20 shrink-0 self-stretch rounded-l-md object-cover" />
       <TicketTear />

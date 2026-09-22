@@ -65,6 +65,17 @@ describe('방금 올라온 매물', () => {
     expect(list.className).toContain('overflow-x-auto')
   })
 
+  it('행 링크는 relative다 — sr-only가 스크롤러를 빠져나가 문서 폭을 늘리지 않게', async () => {
+    // `sr-only`는 position:absolute다. 행이 static이면 컨테이닝 블록이 body까지 올라가
+    // `overflow-x-auto`가 잘라내지 못하고, 스크롤러 밖 정지 위치에 남아 문서 폭을 늘린다.
+    // 배포본에서 360px 화면의 문서가 609px이 됐고 하단 탭바까지 같이 넘쳤다.
+    const { container } = render(<MemoryRouter><RecentListingsSection load={fakeLoad} /></MemoryRouter>)
+    await screen.findByRole('heading', { name: '방금 올라온 매물' })
+    const rows = container.querySelectorAll('ul a')
+    expect(rows).toHaveLength(5)
+    rows.forEach((row) => expect(row.className).toContain('relative'))
+  })
+
   it('목록이 비면 구획을 그리지 않는다', async () => {
     const { container } = render(<MemoryRouter><RecentListingsSection load={emptyLoad} /></MemoryRouter>)
     await waitFor(() => expect(container).toBeEmptyDOMElement())
