@@ -70,15 +70,27 @@ class TicketOcrApiTest {
     }
 
     @Test
-    void failedModelOrUnmatchedPerformanceReturnsAllNull() throws Exception {
-        for (String title : new String[]{null, "존재하지않는특별공연zzzzzzzz"}) {
-            when(reader.read(any(), any())).thenReturn(title == null ? Optional.empty() : Optional.of(mapper.readTree(fields("RESERVED", title))));
-            var response = mvc.perform(multipart("/api/listings/ocr-autofill").file(image()).header("Authorization", authorization))
-                    .andExpect(status().isOk()).andReturn().getResponse();
-            var body = mapper.readTree(response.getContentAsString());
-            assertThat(body.size()).isEqualTo(11);
-            for (var value : body) assertThat(value.isNull()).isTrue();
-        }
+    void failedModelReturnsAllNull() throws Exception {
+        var response = mvc.perform(multipart("/api/listings/ocr-autofill").file(image()).header("Authorization", authorization))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        var body = mapper.readTree(response.getContentAsString());
+        assertThat(body.size()).isEqualTo(11);
+        for (var value : body) assertThat(value.isNull()).isTrue();
+    }
+
+    @Test
+    void unmatchedPerformanceKeepsOtherReadableFields() throws Exception {
+        when(reader.read(any(), any())).thenReturn(Optional.of(mapper.readTree(fields("RESERVED", "존재하지않는특별공연zzzzzzzz"))));
+        mvc.perform(multipart("/api/listings/ocr-autofill").file(image()).header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.performanceId").isEmpty())
+                .andExpect(jsonPath("$.performanceTitle").isEmpty())
+                .andExpect(jsonPath("$.sessionStartsAt").value("2027-09-12T19:30:00+09:00"))
+                .andExpect(jsonPath("$.seatType").value("RESERVED"))
+                .andExpect(jsonPath("$.seatGrade").value("VIP"))
+                .andExpect(jsonPath("$.rowNo").value(5))
+                .andExpect(jsonPath("$.seatNumbers[0]").value(12))
+                .andExpect(jsonPath("$.faceValue").value(132000));
     }
 
     @Test
