@@ -225,12 +225,15 @@ export default function MyListingsPage() {
                 남곤 했다. 줄을 처음부터 둘로 나누면 어느 폭에서든 같은 모양이다. */}
             <p className="mt-0.5 text-sm text-ink-secondary">{sessionAt(item.sessionStartsAt)}</p>
             <p className="text-sm text-ink-secondary">{item.seatGrade} · {item.quantity}매</p>
-            <p className="mt-1.5 text-lg font-bold tabular-nums">{won(item.currentUnitPrice)} <span className="text-xs font-normal text-ink-secondary">/ 1매</span>
-              {/* 최저가에 닿으면 현재가와 같은 값이라 적지 않는다 — 아래 `최저가 도달` 한 줄로 충분하다. */}
-              {item.dutch?.nextDropAt != null && <span className="text-xs font-normal text-ink-secondary"> · 최저 {won(item.dutch.floorPrice)}</span>}</p>
+            <p className="mt-1.5 text-lg font-bold tabular-nums">{won(item.currentUnitPrice)} <span className="text-xs font-normal text-ink-secondary">/ 1매</span></p>
             {/* 살아 움직이는 줄. 홈 자동인하 구획과 같은 함수·문장·색이다(`home-dutch/model`).
-                자동인하 카드에만 있으므로 초록이 여기서는 신호로 남는다. */}
+                자동인하 카드에만 있으므로 초록이 여기서는 신호로 남는다.
+
+                **최저가는 한 줄 더 쓴다.** 세 값을 한 줄에 이으면 360px에서 228px이 되어
+                내용칸 187px을 넘고, `최저`와 금액이 서로 다른 줄로 쪼개진다(실측). 따로 두면
+                139px·80px로 둘 다 들어간다. 큰 글씨의 가격 줄에 붙이는 것도 같은 이유로 안 된다. */}
             {item.dutch && <p className="mt-1 text-[11.5px] font-semibold leading-tight text-green-deep tabular-nums">{dropLine(item.dutch, serverNow)}</p>}
+            {item.dutch?.nextDropAt != null && <p className="text-[11.5px] leading-tight text-muted tabular-nums">최저 {won(item.dutch.floorPrice)}</p>}
             {/* 예약은 시한부다. `예약 중`만 보이면 판매자는 언제 풀리는지 알 수 없다. */}
             {item.status === 'RESERVED' && item.reservedUntil && <p className="mt-1 text-xs text-ink-secondary">{sessionAt(item.reservedUntil)}까지 예약돼 있어요</p>}
           </div>
