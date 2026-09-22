@@ -29,8 +29,12 @@ export default function HomeShelf({ title, to, label, subheader, body, children 
   children?: ReactNode
 }) {
   const headingId = useId()
+  // `min-w-0`이 필요하다. 선반 안에는 `truncate`·`line-clamp` 카드가 들어가는데 플렉스
+  // 아이템의 기본 `min-width: auto`가 그 줄의 전체 길이를 조상까지 밀어 올려, 체인 중간
+  // 한 곳만 빠져도 문서가 화면보다 넓어진다(`frontend/CLAUDE.md`). `HomeDutchSection`이
+  // 자기 `<section>`에 들고 있던 것을 여기로 올린 것이며, 네 구획이 함께 가져간다.
   return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-3">
+    <section aria-labelledby={headingId} className="flex min-w-0 flex-col gap-3">
       <div className="flex items-center justify-between gap-3">
         <h2 id={headingId} className="text-[26px] font-extrabold leading-tight tracking-[-0.05em] text-ink [text-wrap:balance]">{title}</h2>
         {to && <Link to={to} className="text-sm font-semibold text-ink-secondary">전체보기</Link>}

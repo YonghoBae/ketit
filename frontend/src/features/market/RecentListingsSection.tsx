@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useId, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { RecentListingItem, RecentListingPage } from '../../api/recentListings'
 import { ErrorState } from '../common/AsyncState'
 import Button from '../common/Button'
 import { ListingListSkeleton } from '../common/Skeleton'
 import { ApiListingRow } from './ApiListingCard'
+import HomeShelf from './HomeShelf'
 import { useShelf } from './shelf'
 
 export type RecentListingsLoader = (signal: AbortSignal) => Promise<RecentListingPage>
@@ -44,7 +45,6 @@ export function relativeTime(isoDate: string, now: number) {
 export default function RecentListingsSection({ load }: {
   load: RecentListingsLoader | null
 }) {
-  const heading = useId()
   const [revision, setRevision] = useState(0)
   const retry = useCallback(() => setRevision((value) => value + 1), [])
   useEffect(() => {
@@ -85,11 +85,14 @@ export default function RecentListingsSection({ load }: {
   }
   if (items.length === 0) return null
 
+  // 제목 줄은 `HomeShelf`가 그린다. 예전에는 여기서 직접 `<h2>`를 그리면서 그 클래스
+  // 문자열을 `HomeShelf`에서 글자 하나까지 베껴 왔다 — 타이포를 한 번 바꾸면 세 곳을
+  // 고쳐야 했고, 한 곳을 빼먹으면 홈에 제목이 두 크기로 선다.
+  //
+  // 트랙은 `Carousel`이 아니라 이 구획 고유의 2행 가로 스크롤러라 `body`로 넘긴다.
   return (
-    <section aria-labelledby={heading} className="flex flex-col gap-3">
-      <div className="flex items-center justify-between gap-3">
-        <h2 id={heading} className="text-[26px] font-extrabold leading-tight tracking-[-0.05em] text-ink [text-wrap:balance]">방금 올라온 매물</h2>
-      </div>
+    <HomeShelf title="방금 올라온 매물" label="최근 등록순 매물 목록" body={
+      <>
       {/*
         열 방향으로 채운다(`grid-flow-col` + `grid-rows-2`) — 1·2번이 첫 열, 3·4번이 둘째 열이다.
         최신순을 읽는 눈이 위에서 아래로 갔다가 오른쪽으로 넘어가야 순서가 유지된다. 행 방향으로
@@ -112,6 +115,7 @@ export default function RecentListingsSection({ load }: {
           </li>
         ))}
       </ul>
-    </section>
+      </>
+    } />
   )
 }
