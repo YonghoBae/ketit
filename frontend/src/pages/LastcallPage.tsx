@@ -135,6 +135,9 @@ type Failure = { key: string; cause: Error } | null
 
 const failureFor = (failure: Failure, key: string) => (failure?.key === key ? failure.cause : null)
 
+/** 한 날짜에 이어 받을 페이지 수의 상한. 근거는 `drain`의 주석에 있다. */
+const MAX_PAGES = 20
+
 function monthRange(year: number, month: number) {
   const lastDay = new Date(year, month + 1, 0).getDate()
   return {
@@ -198,11 +201,15 @@ export default function LastcallPage({ embedded = false }: { embedded?: boolean 
   const year = Number(selectedDate.slice(0, 4))
   const month = Number(selectedDate.slice(5, 7)) - 1
   const view: ViewMode = !embedded && params.get('view') === 'calendar' ? 'calendar' : 'list'
+  // `replace`다. 날짜와 보기는 이 화면 안의 상태이지 이동한 자리가 아닌데, push하면 칸을
+  // 누를 때마다 히스토리가 한 칸씩 쌓여 뒤로가기(모바일은 스와이프)가 앱을 벗어나지 못하고
+  // 고른 날짜를 거꾸로 되짚는다. 주소는 그대로 남으므로 링크를 공유하거나 새로고침하면
+  // 보던 날짜로 돌아오는 것은 같다. 백바는 `backTo`로 홈에 직접 간다(`AppShell`).
   const updateQuery = (patch: Record<string, string>) => setParams(current => {
     const next = new URLSearchParams(current)
     Object.entries(patch).forEach(([key, value]) => next.set(key, value))
     return next
-  })
+  }, { replace: true })
   const setView = (value: ViewMode) => updateQuery({ view: value, date: selectedDate })
   const setSelectedDate = (date: string) => updateQuery({ date })
   const { tickets } = useStore()
@@ -245,38 +252,66 @@ export default function LastcallPage({ embedded = false }: { embedded?: boolean 
     return () => controller.abort()
   }, [range.from, range.to, reload, calendarKey])
 
+  /**
+   * 고른 하루를 **커서가 마를 때까지** 이어 받는다. `at`이 없으면 첫 페이지다.
+   *
+   * 여기에 `더보기` 버튼이 서 있었다. 그런데 이 화면의 머리글 `공연 N개`는 달력 API가 준
+   * 하루 전체 수인데 목록은 기본 `limit=20`짜리 한 페이지뿐이라, 74개인 날은 `공연 74개`
+   * 아래에 카드가 20장만 섰다. 구간 머리글의 `N개`도 그 20장 중 제 시각인 것만 세므로
+   * 같이 틀렸다. 숫자 둘이 어긋난 채로 "나머지는 눌러서 보세요"를 요구한 셈이라, 버튼을
+   * 없애고 화면이 스스로 채우게 한다.
+   *
+   * `limit`을 키우는 것으로는 못 고친다 — 서버 상한이 100인데(`PerformanceLastcallService`
+   * `MAX_LIMIT`) 하루 최대가 124행(2026-09-22 실측)이라 한 방에 안 담기는 날이 남는다.
+   *
+   * 실패하면 **멈춘다**. 스스로 다시 부르면 같은 요청을 무한히 재시도하게 된다 — 이어받기는
+   * `다시 시도`를 눌러야 풀린다.
+   *
+   * 페이지 수에 상한을 둔다. 서버가 커서를 계속 돌려주면(계약 위반이지만 그때가 문제다)
+   * 이 재귀가 멈추지 않아 탭이 통째로 굳는다 — 버튼이 있던 시절에는 사용자가 안 누르는
+   * 것이 그 브레이크였다. `MAX_PAGES`면 기본 `limit=20`으로 400행이라, 하루 최대 124행
+   * (2026-09-22 실측)의 세 배다. 상한에 닿으면 조용히 멈춘다 — 받은 것은 그대로 두고,
+   * 헛돌지 않게 커서만 버린다.
+   */
+  const drain = (requested: string, key: string, at?: string, signal?: AbortSignal, page = 1) => {
+    if (at !== undefined) setLoadingMore(true)
+    loadLastcall({ from: requested, to: requested, cursor: at }, signal)
+      .then((received) => {
+        const nextCursor = page < MAX_PAGES ? received.nextCursor : null
+        // 지우는 것은 **자기 날짜의** 실패뿐이다. 무조건 지우면, A의 이어받기가 멈춰 있는
+        // 동안 B로 옮겨 B의 이어받기가 실패한 뒤 A의 늦은 성공이 B의 유효한 오류 배너를
+        // 걷어 간다 — 사용자는 다시 누를 이유를 잃는다. 키 비교는 `failureFor`와 같은 축이다.
+        if (at !== undefined) setMoreFailure((current) => (current?.key === key ? null : current))
+        // 이어 붙이는 페이지는 날짜가 그대로일 때만 받는다. 응답 전에 다른 날짜를 누르면
+        // 뒤늦게 온 이 페이지가 새 날짜의 `loaded`를 덮어써 `fresh`가 거짓이 되고, 재조회를
+        // 걸 효과는 이미 다 돌았으므로 아무것도 오지 않는 무한 로딩으로 굳는다. 효과에는
+        // `AbortController`가 있지만 `다시 시도`에서 시작한 호출에는 없다.
+        setLoaded((current) => (at === undefined
+          ? { date: requested, rows: received.items, cursor: nextCursor }
+          : current.date === requested
+            ? { date: requested, rows: [...current.rows, ...received.items], cursor: nextCursor }
+            : current))
+        if (nextCursor) drain(requested, key, nextCursor, signal, page + 1)
+        else if (at !== undefined) setLoadingMore(false)
+      })
+      .catch((cause: Error) => {
+        if (signal?.aborted) return
+        // 2페이지 실패는 1페이지를 버릴 이유가 아니다. 페이지 전체를 오류로 바꾸지 않고
+        // 목록 끝에서만 알린다.
+        if (at === undefined) setListFailure({ key, cause })
+        else { setMoreFailure({ key, cause }); setLoadingMore(false) }
+      })
+  }
+
   useEffect(() => {
     if (!USE_REAL_API) return
     const controller = new AbortController()
-    loadLastcall({ from: selectedDate, to: selectedDate }, controller.signal)
-      .then((page) => setLoaded({ date: selectedDate, rows: page.items, cursor: page.nextCursor }))
-      .catch((cause: Error) => { if (!controller.signal.aborted) setListFailure({ key: listKey, cause }) })
+    drain(selectedDate, listKey, undefined, controller.signal)
     return () => controller.abort()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `drain`은 매 렌더 새로 만들어진다. 이 효과는 날짜·재조회에만 반응한다
   }, [selectedDate, reload, listKey])
 
-  const loadMore = () => {
-    if (!cursor) return
-    // 클릭 시점의 날짜를 잡아 둔다. 응답 전에 다른 날짜를 누르면 뒤늦게 온 이 페이지가 새
-    // 날짜의 `loaded`를 덮어써 `fresh`가 거짓이 되고, 재조회를 걸 효과는 이미 다 돌았으므로
-    // 아무것도 오지 않는 무한 로딩으로 굳는다. 효과 둘에는 `AbortController`가 있지만
-    // 이 호출은 사용자 행동에서 시작하므로 도착한 응답을 여기서 버린다.
-    const requested = selectedDate
-    setLoadingMore(true)
-    loadLastcall({ from: requested, to: requested, cursor })
-      .then((page) => {
-        // 지우는 것은 **자기 날짜의** 실패뿐이다. 무조건 지우면, A에서 더보기가 떠 있는
-        // 동안 B로 옮겨 B의 더보기가 실패한 뒤 A의 늦은 성공이 B의 유효한 오류 배너를
-        // 걷어 간다 — 사용자는 다시 누를 이유를 잃는다. 키 비교는 `failureFor`와 같은 축이다.
-        setMoreFailure((current) => (current?.key === `${requested}|${reload}` ? null : current))
-        setLoaded((current) => (current.date === requested
-          ? { date: requested, rows: [...current.rows, ...page.items], cursor: page.nextCursor }
-          : current))
-      })
-      // 2페이지 실패는 1페이지를 버릴 이유가 아니다. 페이지 전체를 오류로 바꾸지 않고
-      // 더보기 자리에서만 알린다.
-      .catch((cause: Error) => setMoreFailure({ key: `${requested}|${reload}`, cause }))
-      .finally(() => setLoadingMore(false))
-  }
+  const retryMore = () => { if (cursor) drain(selectedDate, listKey, cursor) }
 
   // 달력 칸 숫자는 달력 API가 준 값이다. 목록을 날짜로 묶어 세지 않는다 — 목록은 하루만
   // 받으므로 월 전체를 셀 수 없고, 예전에 그렇게 세던 값은 "제일 싼 100건" 안의 개수였다.
@@ -403,11 +438,12 @@ export default function LastcallPage({ embedded = false }: { embedded?: boolean 
               ? rowGroups.map(([at, group]) => <TimeSlot key={at} at={at} cards={group.map((row) => ({ key: String(row.sessionId), card: <LastcallSessionCard item={row} /> }))} />)
               : selectedGroups.map(([at, group]) => <TimeSlot key={at} at={at} cards={groupBySession(group).map((session) => ({ key: session.key, card: <ApiListingCard item={session.card} compact href={session.to} listingCount={session.count} actionLabel={session.count > 1 ? '매물 보기' : '티켓 보기'} /> }))} />))
           : <EmptyNote hint="공연 수가 표시된 다른 날짜를 선택해 보세요.">이 날짜에는 임박 공연이 없어요</EmptyNote>}
-      {/* 하루가 한 페이지를 넘으면 이어서 받는다. 하루 최대 124행(2026-09-22 실측)이라
-          기본 페이지 하나로는 모자란 날이 있다. */}
+      {/* 하루가 한 페이지를 넘으면 `drain`이 스스로 이어 받는다. 여기 남는 것은 그 진행과
+          실패뿐이다 — 누를 것은 실패했을 때의 `다시 시도`밖에 없다. 하루 최대 124행
+          (2026-09-22 실측)이라 기본 페이지 하나로는 모자란 날이 있다. */}
       {cursor !== null && (moreError
-        ? <ErrorState error={moreError} title="다음 페이지를 불러오지 못했어요." action={<Button variant="secondary" onClick={loadMore} disabled={loadingMore}>다시 시도</Button>} />
-        : <Button variant="secondary" onClick={loadMore} disabled={loadingMore}>더보기</Button>)}
+        ? <ErrorState error={moreError} title="다음 페이지를 불러오지 못했어요." action={<Button variant="secondary" onClick={retryMore} disabled={loadingMore}>다시 시도</Button>} />
+        : <LoadingState message="남은 공연을 불러오는 중이에요." />)}
     </div>
   </section>
 
