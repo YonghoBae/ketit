@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { performanceTitle } from '../market/performanceTitle'
 import type { ReactNode } from 'react'
 import type { PerformanceSummary } from '../../api'
@@ -34,6 +35,8 @@ export function StepBar({ steps, current }: { steps: string[]; current: number }
           </li>
         ))}
       </ol>
+      {/* 막대만 있으면 몇 단계 중 몇 번째인지 화면에서 읽을 수 없다 — 단계 이름은 sr-only였다. */}
+      <p className="text-xs text-ink-secondary tabular-nums">{current + 1}/{steps.length} {steps[current]}</p>
     </div>
   )
 }
@@ -63,10 +66,15 @@ export function ShowCard({ show, selected, onClick, action }: { show: Performanc
         <span className="block text-xs text-ink-secondary">{show.genre} · {show.venueName}</span>
         <span className="block text-xs text-ink-secondary tabular-nums">{show.startsOn.replaceAll('-', '.')} ~ {show.endsOn.replaceAll('-', '.')}</span>
       </span>
-      {action}
+      {action && <span className="shrink-0">{action}</span>}
     </>
   )
-  const frame = `flex w-full items-center gap-3 rounded-md border bg-surface p-3 ${selected ? 'border-ink' : 'border-line'}`
+  /* `min-w-0` — 제목이 `truncate`(= `white-space: nowrap`)라 이 카드의 min-content가 공연명
+     전체 길이가 된다. 그리드·플렉스 항목의 기본 `min-width: auto`가 그 길이를 그대로 트랙
+     너비로 쓰기 때문에, 없으면 실제 KOPIS 제목('서초문화재단 X 르 보야즈 보칼레 앙상블 …')
+     에서 카드가 화면 밖으로 벌어지고 아래 회차·날짜 입력까지 같이 잘린다. 호출부가 아니라
+     여기서 막는다 — 카드를 어디에 놓든 같은 문제가 난다. */
+  const frame = `flex w-full min-w-0 items-center gap-3 rounded-md border bg-surface p-3 ${selected ? 'border-ink' : 'border-line'}`
   return onClick ? <button type="button" onClick={onClick} className={`${frame} active:bg-soft`}>{body}</button> : <div className={frame}>{body}</div>
 }
 
@@ -100,10 +108,10 @@ export function NumberCells({ label, value, count, onChange }: { label: string; 
   )
 }
 
-export function ChoiceChips<T extends string>({ options, value, onToggle, multiple = false }: { options: ReadonlyArray<readonly [T, string]>; value: T | T[]; onToggle: (next: T) => void; multiple?: boolean }) {
+export function ChoiceChips<T extends string>({ options, value, onToggle, label, multiple = false }: { options: ReadonlyArray<readonly [T, string]>; value: T | T[]; onToggle: (next: T) => void; label?: string; multiple?: boolean }) {
   const on = (option: T) => (Array.isArray(value) ? value.includes(option) : value === option)
   return (
-    <div className="flex flex-wrap gap-2" role={multiple ? 'group' : 'radiogroup'}>
+    <div className="flex flex-wrap gap-2" role={multiple ? 'group' : 'radiogroup'} aria-label={label}>
       {options.map(([option, label]) => (
         <button key={option} type="button" role={multiple ? undefined : 'radio'} aria-pressed={multiple ? on(option) : undefined} aria-checked={multiple ? undefined : on(option)} className={chipClass(on(option))} onClick={() => onToggle(option)}>
           {multiple && on(option) && <CheckIcon className="size-4" />}{label}
@@ -113,19 +121,25 @@ export function ChoiceChips<T extends string>({ options, value, onToggle, multip
   )
 }
 
-export function GradeTiles({ grades, value, onPick }: { grades: { name: string; faceValue: number }[]; value: string; onPick: (name: string) => void }) {
+export function GradeSelect({ grades, value, error, onPick }: { grades: { name: string; faceValue: number }[]; value: string; error?: string; onPick: (name: string) => void }) {
   const unknown = value && !grades.some((grade) => grade.name === value)
+  const picked = grades.find((grade) => grade.name === value)
+  /* 등급은 KOPIS가 주는 대로다 — 1개일 수도, 내한공연처럼 VIP 패키지까지 붙어 12개일 수도
+     있고 이름이 32자일 수도 있다. 개수를 앱이 모르는 목록은 펼치는 컨트롤(칩·타일)이 아니라
+     셀렉트로 받는다. 칩·타일은 `좌석 형태`처럼 앱이 정한 고정 목록의 것이다. 모바일에서는
+     OS 피커가 떠서 개수·길이에 관계없이 한 손으로 굴러간다. */
   return (
     <div className="grid gap-2">
-      <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="좌석 등급">
-        {grades.map((grade) => (
-          <button key={grade.name} type="button" role="radio" aria-checked={value === grade.name} className={`${tileClass(value === grade.name)} min-h-14`} onClick={() => onPick(grade.name)}>
-            <span className="break-words text-base font-extrabold">{grade.name}</span>
-            <span className={`text-xs tabular-nums ${value === grade.name ? 'opacity-80' : 'text-ink-secondary'}`}>{won(grade.faceValue)}</span>
-          </button>
-        ))}
-      </div>
+      <select className={fieldClass} aria-label="좌석 등급" aria-invalid={error ? true : undefined} value={value} onChange={(event) => onPick(event.target.value)}>
+        {!value && <option value="">등급을 골라주세요</option>}
+        {grades.map((grade) => <option key={grade.name} value={grade.name}>{grade.name}</option>)}
+        {unknown && <option value={value}>{value}</option>}
+      </select>
+      {/* 정가를 `option` 안에 붙이면 이름이 긴 등급에서 잘려 사라진다(785,0… — 실측).
+          고른 뒤 한 줄로 따로 적으면 길이와 무관하게 끝까지 보인다. */}
+      {picked && <p className="text-sm text-ink-secondary tabular-nums">정가 {won(picked.faceValue)}</p>}
       {unknown && <p role="alert" className="text-sm text-red-800">티켓에서 읽은 등급 <b>{value}</b>은 이 공연 등급표에 없어요. 공연 등급을 다시 선택해주세요.</p>}
+      {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
     </div>
   )
 }

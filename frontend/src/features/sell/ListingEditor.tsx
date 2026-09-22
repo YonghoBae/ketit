@@ -15,7 +15,7 @@ import type { ListingWorkspace, SellerEligibility } from './listingWorkspace'
 import TicketOcr from './TicketOcr'
 import { applyOcrSuggestion } from './ocrSuggestions'
 import SellPrerequisites from './SellPrerequisites'
-import { ChoiceChips, DutchPreview, GradeTiles, Label, NumberCells, Question, SaleTypeTiles, ShowCard, StepBar, Stepper, chipClass, fieldClass, sessionLabel } from './sellControls'
+import { ChoiceChips, DutchPreview, GradeSelect, Label, NumberCells, Question, SaleTypeTiles, ShowCard, StepBar, Stepper, chipClass, fieldClass, sessionLabel } from './sellControls'
 
 /** 배송은 제공하지 않는다(2026-09-18 결정). 전달은 당사자가 PIN·현장·직접 협의로 알아서 한다. 옛 매물이 SHIPPING을 갖고 있으면 그 칩만 읽기용으로 보인다. */
 const deliveryOptions = [['PIN', '모바일 PIN'], ['ONSITE', '현장 전달'], ['OTHER', '직접 협의']] as const
@@ -136,7 +136,10 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
       .then(([show, sessionPage, gradePage]) => {
         if (!active) return
         setPerformance(show); setSessions(sessionPage.items); setSessionCursor(sessionPage.nextCursor); setGrades(gradePage)
-        if (!original) setDraft((current) => ({ ...current, seatGrade: current.seatGrade || (gradePage.grades[0]?.name ?? '') }))
+        // 등급이 하나뿐이면 고를 것이 없으니 미리 채운다. 둘 이상이면 비워 둔다 — 등급은 가격
+        // 내림차순이라 첫 번째를 기본값으로 두면 손대지 않은 매물이 최고가 등급으로 등록되고
+        // (찰리 푸스 내한공연은 785,000원짜리 VIP 패키지가 첫 칸이다) 정가 상한까지 같이 올라간다.
+        if (!original) setDraft((current) => ({ ...current, seatGrade: current.seatGrade || (gradePage.grades.length === 1 ? gradePage.grades[0].name : '') }))
       }).catch((error) => { if (active) setMetadataError(error) }).finally(() => { if (active) setMetadataLoading(false) })
     return () => { active = false; selectedPerformance.current = 0 }
   }, [api, performanceId, metadataRetry, original])
@@ -243,10 +246,8 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
           {!!searchError && <ErrorState error={searchError} action={<Button onClick={() => void search(false, query.trim())}>다시 검색</Button>} />}
           {searching && !performances.length && <LoadingState message="공연을 찾고 있어요." />}
           {!searching && searchedQuery && !performances.length && <p role="status" className="text-sm text-ink-secondary">‘{searchedQuery}’ 검색 결과가 없어요. 공연명이나 아티스트로 다시 찾아보세요.</p>}
-          {/* `min-w-0` — 카드 안 제목이 `truncate`라 이 목록이 빠지면 min-content가 공연명
-              전체 길이가 되고 시트가 가로로 넘친다. 목업은 제목이 짧아 안 드러났고 실제
-              KOPIS 제목('모글 윈드 오케스트라 X 창원 시민 뮤지컬단, …')에서 터졌다. */}
-          {performances.length > 0 && <ul className="grid min-w-0 gap-2" aria-label="공연 검색 결과">{performances.map((show) => <li key={show.id} className="min-w-0"><ShowCard show={show} onClick={() => pickPerformance(show.id)} /></li>)}</ul>}
+          {/* 긴 공연명이 가로로 넘치는 것은 ShowCard가 스스로 막는다 — 그 주석 참고. */}
+          {performances.length > 0 && <ul className="grid gap-2" aria-label="공연 검색 결과">{performances.map((show) => <li key={show.id} className="min-w-0"><ShowCard show={show} onClick={() => pickPerformance(show.id)} /></li>)}</ul>}
           {cursor && <Button variant="secondary" busy={searching} onClick={() => void search(true)}>공연 더 보기</Button>}
         </>}
         {/* 사진은 모드가 아니라 보조 행동이다 — 검색 아래 보조 버튼 하나, 누르면 바텀시트(후보 A, 2026-09-18 결정).
@@ -278,12 +279,12 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
         {!!metadataError && <ErrorState error={metadataError} action={<Button onClick={() => setMetadataRetry((value) => value + 1)}>공연 정보 다시 불러오기</Button>} />}
         {grades && (grades.faceValueInputRequired
           ? <div className="grid grid-cols-2 gap-3">{text('seatGrade', '좌석 등급', { maxLength: 30 })}{text('faceValue', '정가', { type: 'number', min: 1, step: 1, max: 100000000 })}</div>
-          : <div className="grid gap-2"><Label>좌석 등급</Label><GradeTiles grades={grades.grades} value={draft.seatGrade} onPick={(name) => change('seatGrade', name)} />{errors.seatGrade && <p role="alert" className="text-sm text-red-800">{errors.seatGrade}</p>}</div>)}
-        <div className="grid gap-2"><Label>좌석 형태</Label><ChoiceChips options={seatTypeOptions} value={draft.seatType} onToggle={(value) => { change('seatType', value); change('adjacent', false); change('numbers', '') }} /></div>
+          : <div className="grid gap-2"><Label>좌석 등급</Label><GradeSelect grades={grades.grades} value={draft.seatGrade} error={errors.seatGrade} onPick={(name) => change('seatGrade', name)} /></div>)}
+        <div className="grid gap-2"><Label>좌석 형태</Label><ChoiceChips label="좌석 형태" options={seatTypeOptions} value={draft.seatType} onToggle={(value) => { change('seatType', value); change('adjacent', false); change('numbers', '') }} /></div>
         <div className="flex items-center justify-between gap-3"><Label>매수</Label><Stepper label="매수" value={draft.quantity} max={MAX_QUANTITY} onChange={(value) => change('quantity', value)} /></div>
         {errors.quantity && <p role="alert" className="text-sm text-red-800">{errors.quantity}</p>}
         {Number(draft.quantity) > MAX_QUANTITY && <p role="alert" className="text-sm text-red-800">한 매물에는 {MAX_QUANTITY}매까지 등록할 수 있어요. 더 많으면 나눠서 등록해주세요.</p>}
-        {draft.seatType === 'RESERVED' && <div className="grid grid-cols-2 gap-3">{text('floor', '층', { type: 'number', step: 1, min: -10, max: 99 })}{text('rowNo', '열', { maxLength: 20 })}</div>}
+        {draft.seatType === 'RESERVED' && <div className="grid grid-cols-[6rem_1fr] gap-3">{text('floor', '층', { type: 'number', step: 1, min: -10, max: 99 })}{text('rowNo', '열', { maxLength: 20 })}</div>}
         <div className="grid gap-2">
           <Label>{draft.seatType === 'RESERVED' ? '좌석 번호' : '입장 번호'}</Label>
           <NumberCells label={draft.seatType === 'RESERVED' ? '좌석 번호' : '입장 번호'} value={draft.numbers} count={Number(draft.quantity) || 1} onChange={(value) => change('numbers', value)} />
@@ -300,16 +301,23 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
           <div className="grid gap-1">
             {/* 정가를 바로 위에 적어 두고 상한을 안 걸면, 넘겨 친 뒤 `다음`에서야 막힌다. */}
             {text('price', '판매가', { type: 'number', min: 1000, step: 1000, max: faceValue, inputMode: 'numeric' })}
-            {faceValue && Number(draft.price) > 0 && <p className="text-xs text-ink-secondary tabular-nums">{Number(draft.price) > faceValue ? <span className="text-red-800">정가를 넘을 수 없어요</span> : <>정가보다 <span className="font-bold text-brand-green">{Math.round((1 - Number(draft.price) / faceValue) * 100)}% 낮음</span></>}</p>}
+            {/* 상한 초과는 필드 오류(`판매가는 정가를 넘을 수 없습니다.`)가 이미 말한다. 여기서
+                한 번 더 적으면 같은 말이 빨간 글씨로 두 줄 쌓인다. 이 줄은 정상값일 때만 쓴다. */}
+            {faceValue && Number(draft.price) > 0 && Number(draft.price) <= faceValue &&
+              <p className="text-xs text-ink-secondary tabular-nums">{won(Number(draft.price))} · 정가보다 <span className="font-bold text-brand-green">{Math.round((1 - Number(draft.price) / faceValue) * 100)}% 낮음</span></p>}
           </div>
           <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="checkbox checkbox-sm" checked={negotiable} onChange={(event) => setNegotiable(event.target.checked)} />가격제안 허용</label>
         </> : <>
           <fieldset disabled={lockedDutch} className="grid gap-3">
             <div className="grid grid-cols-2 gap-3">{text('startPrice', '시작가', { type: 'number', step: 1000, min: 1000, max: faceValue, inputMode: 'numeric' })}{text('floorPrice', '최저가', { type: 'number', step: 1000, min: 1000, max: faceValue, inputMode: 'numeric' })}</div>
-            <div className="grid grid-cols-2 gap-3">
-              <label className="grid gap-2 text-sm font-bold text-ink">얼마씩<select className={fieldClass} value={draft.stepAmount} onChange={(event) => change('stepAmount', event.target.value)}>{[...new Set([...stepAmountOptions, draft.stepAmount])].filter(Boolean).map((value) => <option key={value} value={value}>{Number.isFinite(Number(value)) ? won(Number(value)) : value}</option>)}</select></label>
-              <label className="grid gap-2 text-sm font-bold text-ink">몇분마다<select className={fieldClass} value={draft.stepIntervalMin} onChange={(event) => change('stepIntervalMin', event.target.value)}>{stepIntervalOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}{!stepIntervalOptions.some(([value]) => value === draft.stepIntervalMin) && <option value={draft.stepIntervalMin}>{draft.stepIntervalMin}분</option>}</select></label>
-            </div>
+            {/* 인하 폭·주기는 앱이 정한 고정 목록이라 칩이다 — 셀렉트는 `좌석 등급`처럼 개수를
+                데이터가 정하는 목록의 것이다. 옛 매물이 목록 밖 값을 갖고 있으면 그 칩만 덧붙인다. */}
+            <div className="grid gap-2"><Label>얼마씩</Label>
+              <ChoiceChips label="얼마씩" options={[...new Set([...stepAmountOptions, draft.stepAmount])].filter(Boolean).map((value) => [value, Number.isFinite(Number(value)) ? won(Number(value)) : value] as const)}
+                value={draft.stepAmount} onToggle={(value) => change('stepAmount', value)} /></div>
+            <div className="grid gap-2"><Label>몇분마다</Label>
+              <ChoiceChips label="몇분마다" options={stepIntervalOptions.some(([value]) => value === draft.stepIntervalMin) ? stepIntervalOptions : [...stepIntervalOptions, [draft.stepIntervalMin, `${draft.stepIntervalMin}분`] as const]}
+                value={draft.stepIntervalMin} onToggle={(value) => change('stepIntervalMin', value)} /></div>
             {(errors.stepAmount || errors.stepIntervalMin) && <p role="alert" className="text-sm text-red-800">{errors.stepAmount ?? errors.stepIntervalMin}</p>}
           </fieldset>
           <DutchPreview startPrice={draft.startPrice} floorPrice={draft.floorPrice} stepAmount={draft.stepAmount} stepIntervalMin={draft.stepIntervalMin} />
@@ -317,7 +325,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
         </>}
         <div className="grid gap-2">
           <Label>전달 방법</Label>
-          <ChoiceChips multiple options={draft.delivery.includes('SHIPPING') ? [...deliveryOptions, ['SHIPPING', '배송'] as const] : deliveryOptions} value={draft.delivery} onToggle={(method) => change('delivery', draft.delivery.includes(method) ? draft.delivery.filter((item) => item !== method) : [...draft.delivery, method])} />
+          <ChoiceChips multiple label="전달 방법" options={draft.delivery.includes('SHIPPING') ? [...deliveryOptions, ['SHIPPING', '배송'] as const] : deliveryOptions} value={draft.delivery} onToggle={(method) => change('delivery', draft.delivery.includes(method) ? draft.delivery.filter((item) => item !== method) : [...draft.delivery, method])} />
           {errors.delivery && <p role="alert" className="text-sm text-red-800">{errors.delivery}</p>}
         </div>
       </>}
@@ -325,7 +333,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
       {step === 3 && <>
         <Question>{onlyDescription ? '설명만 바꿀 수 있어요' : '확인'}</Question>
         {!onlyDescription && <>
-          <div className="flex items-center gap-3 rounded-md bg-surface p-3">
+          <div className="flex min-w-0 items-center gap-3 rounded-md bg-surface p-3">
             {performance?.posterUrl ? <img src={performance.posterUrl} alt="" width={56} height={80} decoding="async" className="h-20 w-14 shrink-0 rounded-sm bg-soft object-cover" /> : <span className="h-20 w-14 shrink-0 rounded-sm bg-soft" aria-hidden="true" />}
             <div className="min-w-0 text-sm text-ink-secondary">
               <p className="truncate text-base font-bold text-ink">{performance?.title}</p>

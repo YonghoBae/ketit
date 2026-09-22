@@ -30,10 +30,14 @@ async function pickShow() {
   const label = sessionLabel(seoul(sessions.items[0].startsAt))
   fireEvent.click(await screen.findByRole('radio', { name: label }, slow))
 }
+/** 좌석 단계가 그려질 때까지 기다린다. 등급은 이제 셀렉트라 라디오가 아니다. */
+const seatStep = (opts = slow) => screen.findByLabelText('좌석 등급', {}, opts)
+/** 등급은 둘 이상이면 미리 선택되지 않는다 — 고르는 것은 판매자다. */
+async function pickGrade(name = 'VIP') { fireEvent.change(await seatStep(), { target: { value: name } }) }
 /** 4단계까지 정상값으로 채운다: VIP(기본) · 1층 12열 5번 · 1매 · 100,000원 · 모바일 PIN(기본). */
 async function fill() {
   await pickShow(); next()
-  await screen.findByRole('radio', { name: /VIP/ }, slow)
+  await pickGrade()
   fireEvent.change(screen.getByLabelText('층'), { target: { value: '1' } })
   fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
   fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5' } })
@@ -63,7 +67,7 @@ describe('listing registration and editing', () => {
   })
   it('수정 화면에서 뒤로 이동을 취소하고 입력을 원래대로 되돌리면 경고 없이 이동한다', async () => {
     const { router } = renderSell('/sell/7101/edit', '/my/listings')
-    await screen.findByRole('radio', { name: /VIP/ })
+    await seatStep()
     next(); next()
     const description = await screen.findByLabelText('설명 (선택)')
     const initial = (description as HTMLTextAreaElement).value
@@ -112,7 +116,7 @@ describe('listing registration and editing', () => {
   it('단계의 오류 개수를 요약하고 첫 오류로 포커스를 옮기며 다음으로 넘기지 않는다', async () => {
     renderSell()
     await pickShow(); next()
-    await screen.findByRole('radio', { name: /VIP/ })
+    await pickGrade()
     // 층과 좌석 번호가 비어 있다 — 열만 채운다
     fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
     next()
@@ -183,10 +187,10 @@ describe('listing registration and editing', () => {
     await screen.findByRole('radiogroup', { name: '회차' })
     expect(screen.getByRole('radio', { checked: true })).toBeInTheDocument()
     next()
-    await screen.findByRole('radio', { name: /VIP/ })
+    await seatStep()
     expect(screen.getByLabelText('좌석 번호 1')).toHaveValue('5')
     fireEvent.change(screen.getByLabelText('매수'), { target: { value: '2' } })
-    fireEvent.click(screen.getByRole('radio', { name: /^R\s?99,000원/ }))
+    await pickGrade('R')
     fireEvent.change(screen.getByLabelText('좌석 번호 2'), { target: { value: '6' } })
     next()
     expect(await screen.findByLabelText('판매가')).toHaveValue(null)
@@ -209,10 +213,25 @@ describe('listing registration and editing', () => {
     resolve(await previewListingWorkspace.get(7101))
     await screen.findByRole('heading', { name: '판매 관리' })
   })
+  /* 등급을 미리 골라 주면 손대지 않은 매물이 그 등급으로 등록된다. 등급은 가격 내림차순이라
+     그 값은 늘 최고가이고(내한공연은 785,000원짜리 VIP 패키지가 첫 칸이다) 정가 상한까지
+     같이 올라간다. 고를 것이 하나뿐일 때만 미리 채운다. */
+  it('등급이 둘 이상이면 미리 고르지 않고 판매자에게 맡긴다', async () => {
+    renderSell()
+    await pickShow(); next()
+    expect(await seatStep()).toHaveValue('')
+    fireEvent.change(screen.getByLabelText('층'), { target: { value: '1' } })
+    fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
+    fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5' } })
+    next()
+    expect(await screen.findByText(/입력 1곳을 확인해주세요/)).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByLabelText('좌석 등급')).toHaveFocus())
+  })
+
   it('rejects malformed seat input without modifying it', async () => {
     renderSell()
     await pickShow(); next()
-    await screen.findByRole('radio', { name: /VIP/ })
+    await pickGrade()
     fireEvent.change(screen.getByLabelText('층'), { target: { value: '1' } })
     fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
     fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5a' } })
@@ -225,7 +244,7 @@ describe('listing registration and editing', () => {
     vi.mocked(listingWorkspace.create).mockResolvedValue(await previewListingWorkspace.get(7102))
     renderSell()
     await pickShow(); next()
-    await screen.findByRole('radio', { name: /VIP/ })
+    await pickGrade()
     fireEvent.change(screen.getByLabelText('층'), { target: { value: '1' } })
     fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
     fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5' } })
@@ -233,8 +252,8 @@ describe('listing registration and editing', () => {
     fireEvent.click(await screen.findByRole('radio', { name: /자동인하/ }))
     fireEvent.change(screen.getByLabelText('시작가'), { target: { value: '120000' } })
     fireEvent.change(screen.getByLabelText('최저가'), { target: { value: '100000' } })
-    fireEvent.change(screen.getByLabelText('얼마씩'), { target: { value: '5000' } })
-    fireEvent.change(screen.getByLabelText('몇분마다'), { target: { value: '60' } })
+    fireEvent.click(screen.getByRole('radio', { name: '5,000원' }))
+    fireEvent.click(screen.getByRole('radio', { name: '1시간' }))
     expect(screen.getByRole('status')).toHaveTextContent('1시간마다 5,000원씩 · 약 4시간 뒤 100,000원에서 멈춤')
     next()
     fireEvent.click(await screen.findByRole('button', { name: '판매 등록하기' }))
@@ -256,7 +275,7 @@ describe('listing registration and editing', () => {
   it('preserves inputs on server errors and provides conflict reload instead of automatic retry', async () => {
     vi.mocked(listingWorkspace.update).mockRejectedValue(new ApiError(409, 'VERSION_CONFLICT', '충돌'))
     renderSell('/sell/7101/edit')
-    await screen.findByRole('radio', { name: /VIP/ })
+    await seatStep()
     next()
     await screen.findByLabelText('판매가')
     next()
@@ -276,7 +295,7 @@ describe('listing registration and editing', () => {
     expect(screen.queryByRole('button', { name: '이전' })).not.toBeInTheDocument()
     view.unmount()
     renderSell('/sell/7102/edit')
-    await screen.findByRole('radio', { name: /VIP/ })
+    await seatStep()
     next()
     expect(await screen.findByLabelText('시작가')).toBeDisabled()
     expect(screen.getByRole('radio', { name: /일반 판매/ })).toBeDisabled()
@@ -333,7 +352,7 @@ describe('가격 입력', () => {
     // 정가를 화면에 적어 두고 상한은 안 걸어, 넘겨 친 뒤 `다음`에서야 막혔다.
     renderSell()
     await pickShow(); next()
-    await screen.findByRole('radio', { name: /VIP/ }, slow)
+    await pickGrade()
     fireEvent.change(screen.getByLabelText('층'), { target: { value: '1' } })
     fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
     fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5' } })
