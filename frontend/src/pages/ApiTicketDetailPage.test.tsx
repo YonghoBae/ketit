@@ -1,5 +1,4 @@
 import { act, render, screen } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import ApiTicketDetailPage from './ApiTicketDetailPage'
@@ -72,14 +71,12 @@ describe('ApiTicketDetailPage', () => {
     expect(screen.getByRole('link', { name: '240,000원 안전결제' })).toHaveAttribute('href', '/checkout/5121')
   })
 
-  it('updates the total when shipping is selected', async () => {
-    const user = userEvent.setup()
+  it('shows delivery methods as read-only facts — checkout picks one', async () => {
     mockApi()
     renderPage()
     await screen.findByText('티켓요정')
-    await user.click(screen.getByRole('button', { name: /실물 배송/ }))
-    expect(screen.getByText('배송비').nextElementSibling).toHaveTextContent('3,000원')
-    expect(screen.getByRole('link', { name: '243,000원 안전결제' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /실물 배송/ })).not.toBeInTheDocument()
+    expect(screen.getByText('전달').nextElementSibling).toHaveTextContent('실물 배송')
   })
 
   it('does not expose purchase or offer actions for a sold listing', async () => {

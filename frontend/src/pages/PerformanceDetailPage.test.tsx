@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -54,14 +54,8 @@ describe('PerformanceDetailPage', () => {
     expect(screen.getByRole('status')).toHaveTextContent('공연과 회차를 불러오는 중이에요.')
     expect(await screen.findByRole('heading', { level: 2, name: performance.title })).toBeInTheDocument()
     expect(screen.getByText('1,766석')).toBeInTheDocument()
-    // 등급은 골라서 보는 축이다 — 첫 등급이 기본 선택이고 정가는 그 옆에 한 줄로 붙는다.
-    expect(screen.getByRole('button', { name: 'VIP' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByText('132,000원')).toBeInTheDocument()
-    expect(screen.queryByText('110,000원')).not.toBeInTheDocument()
-    // 눌린 것은 회차 전체와 첫 등급 둘뿐이다.
-    expect(screen.getAllByRole('button', { pressed: true })).toHaveLength(2)
     // 첫 회차를 말없이 고르면 나머지 회차의 매물이 숨는다. 기본값은 회차 전체다.
-    expect(screen.getByRole('button', { name: /회차.*전체/ })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '전체' })).toHaveAttribute('aria-pressed', 'true')
     // PERF-BROWSE-002: 그 공연의 매물을 검색으로 떠넘기지 않고 여기서 연다.
     expect(await screen.findByRole('region', { name: '이 공연의 매물' })).toBeInTheDocument()
     expect(globalThis.fetch).toHaveBeenCalledWith('/api/performances/101/listings?limit=40', expect.anything())
@@ -69,16 +63,16 @@ describe('PerformanceDetailPage', () => {
     expect(globalThis.fetch).toHaveBeenCalledWith('/api/performances/101/sessions?upcomingOnly=true&limit=100', expect.anything())
   })
 
-  it('shows the face value of the picked seat grade without narrowing the listings', async () => {
-    const user = userEvent.setup()
+  it('lists every seat grade face value as read-only text', async () => {
     stubCatalog()
     renderPage()
-    const r = await screen.findByRole('button', { name: 'R' })
-    await user.click(r)
-    expect(r).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByText('110,000원')).toBeInTheDocument()
-    // PERF-BROWSE-002: 등급은 정가를 읽는 축일 뿐이라 매물 목록을 다시 부르지 않는다.
-    expect(globalThis.fetch).not.toHaveBeenCalledWith(expect.stringContaining('seatGrade'), expect.anything())
+    const grades = within(await screen.findByRole('region', { name: '좌석 등급별 정가' }))
+    expect(grades.getByText('VIP').nextElementSibling).toHaveTextContent('132,000원')
+    expect(grades.getByText('R').nextElementSibling).toHaveTextContent('110,000원')
+    // PERF-BROWSE-002: 등급은 정가를 읽는 축일 뿐이라 누르는 칩으로 그리지 않는다.
+    expect(grades.queryByRole('button')).not.toBeInTheDocument()
+    // 눌린 것은 회차 전체 하나뿐이다.
+    expect(screen.getAllByRole('button', { pressed: true })).toHaveLength(1)
   })
 
   it('narrows the listing list to the picked session', async () => {
@@ -91,14 +85,14 @@ describe('PerformanceDetailPage', () => {
     // 회차는 공연에 종속된 축이라 경로 안에서 좁힌다 — 검색 필터로 넘기지 않는다.
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('/api/performances/101/listings?sessionId=741&limit=40', expect.anything()))
     expect(await screen.findByRole('region', { name: '이 회차의 매물' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '조건 걸어 검색하기' }).getAttribute('href')).toContain(encodeURIComponent('레미제라블 내한공연'))
+    expect(screen.getByRole('link', { name: '조건 검색' }).getAttribute('href')).toContain(encodeURIComponent('레미제라블 내한공연'))
   })
 
   it('shows an empty state when no seller-created session exists', async () => {
     stubCatalog({ items: [], nextCursor: null, hasNext: false }, { ...performance, sessionCount: 0 })
     renderPage()
     expect(await screen.findByText('아직 등록된 예정 회차가 없어요')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '조건 걸어 검색하기' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '조건 검색' })).toBeInTheDocument()
   })
 
   it('redirects a missing performance to the market', async () => {

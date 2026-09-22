@@ -9,7 +9,7 @@ import { usePerformanceDetail } from '../api/usePerformanceDetail'
 import { catalogApi, genreLabel } from '../api/catalog'
 import { useAuth } from '../auth/AuthProvider'
 import PerformanceListings from '../features/market/PerformanceListings'
-import { HeartIcon } from '../AppShell/icons'
+import { BoltIcon, HeartIcon, SearchIcon } from '../AppShell/icons'
 
 const dateRange = new Intl.DateTimeFormat('ko-KR', {
   timeZone: 'Asia/Seoul',
@@ -43,16 +43,10 @@ export default function PerformanceDetailPage() {
   usePerformanceViewLog(performanceId)
   const wish = usePerformanceWish(performanceId)
   const [selectedSessionId, setSelectedSessionId] = useState<number | null>(null)
-  const [pickedGrade, setPickedGrade] = useState<string | null>(null)
-
-  // 등급은 정가를 읽는 축일 뿐 매물을 좁히지 않는다 — 좌석 조건으로 좁히려면 검색으로 간다(PERF-BROWSE-002).
   const gradeEntries = useMemo(
     () => (data?.performance.seatGradeParsed ? Object.entries(data.performance.seatGradePrices) : []),
     [data],
   )
-  const activeGrade = gradeEntries.some(([grade]) => grade === pickedGrade)
-    ? pickedGrade
-    : (gradeEntries[0]?.[0] ?? null)
 
   const selectedSession = useMemo(
     () => data?.sessions.find((session) => session.id === selectedSessionId) ?? null,
@@ -69,6 +63,9 @@ export default function PerformanceDetailPage() {
   const searchQuery = selectedSession
     ? `${performance.title} ${sessionDate.format(new Date(selectedSession.startsAt))} ${sessionTime.format(new Date(selectedSession.startsAt))}`
     : performance.title
+  const chip = (selected: boolean) =>
+    `inline-flex min-h-11 shrink-0 items-center rounded-pill border px-4 text-sm font-bold tabular-nums ${selected ? 'border-ink bg-ink text-surface' : 'border-line bg-surface text-ink'}`
+  const action = 'btn btn-outline min-h-11 flex-1 gap-1.5 px-2 text-sm font-bold'
 
   return (
     <div className="flex flex-col gap-5">
@@ -80,55 +77,40 @@ export default function PerformanceDetailPage() {
           <PosterImage src={performance.posterUrl} alt={`${performance.title} 포스터`} width={320} height={480} className="relative aspect-[2/3] h-[236px] w-auto rounded-md bg-soft object-cover shadow-md md:h-auto md:w-full" />
         </div>
 
-        <div className="flex min-w-0 flex-col gap-5">
+        <div className="flex min-w-0 flex-col gap-6">
+          {/* 등록 회차 수는 바로 아래 회차 줄이 보여 준다. 객석 규모가 0이면 값이 없는 것이라 적지 않는다. */}
           <header>
             {performance.genre && <p className="text-xs font-bold text-brand-green">{genreLabel(performance.genre)}</p>}
-            <h2 className="mt-1 text-xl font-extrabold tracking-[-0.035em] text-ink">{performanceTitle(performance.title, performance.venueName)}</h2>
-            <p className="mt-2 text-sm text-ink-secondary">{performance.venueName ?? '공연장 정보 없음'}</p>
-            <p className="mt-1 text-xs text-ink-secondary">{formatDate(performance.startsOn)} ~ {formatDate(performance.endsOn)}</p>
-            <ul className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-secondary">
-              <li>등록 회차 {performance.sessionCount.toLocaleString('ko-KR')}개</li>
-              <li aria-hidden="true">·</li>
-              <li>{performance.seatScale === null ? '객석 규모 정보 없음' : `${performance.seatScale.toLocaleString('ko-KR')}석`}</li>
-            </ul>
+            <h2 className="mt-1 text-xl font-extrabold tracking-[-0.035em] text-balance text-ink">{performanceTitle(performance.title, performance.venueName)}</h2>
+            <p className="mt-2 text-sm text-ink-secondary">
+              {performance.venueName ?? '공연장 정보 없음'}
+              {!!performance.seatScale && <> · <span>{performance.seatScale.toLocaleString('ko-KR')}석</span></>}
+            </p>
+            <p className="mt-0.5 text-sm text-ink-secondary">{formatDate(performance.startsOn)} ~ {formatDate(performance.endsOn)}</p>
           </header>
 
-          {/* 찜은 공연 단위다(PERF-WISH-001) — 매물 상세가 아니라 이 화면에 둔다.
-              아이콘만 두었더니 있는 줄도 모르겠다는 말을 들었다. 라벨을 붙이고 다른 행동
-              버튼과 같은 크기로 키웠다. 비로그인에도 보이고, 누르면 로그인으로 보낸다. */}
-          <button
-            type="button"
-            aria-pressed={wish.wished}
-            onClick={wish.toggle}
-            className={`btn btn-block min-h-[52px] text-sm font-bold ${
-              wish.wished ? 'border-wish/35 bg-wish/8 text-ink' : 'btn-outline'
-            }`}
-          >
-            {/* 채움색은 찜 전용 빨강이다. 초록은 진행·확인 신호로 남긴다(index.css --color-wish). */}
-            <HeartIcon filled={wish.wished} className={wish.wished ? 'text-wish' : 'text-ink-secondary'} />
-            {wish.wished ? '찜했어요' : '이 공연 찜하기'}
-          </button>
-
-          <div className="grid gap-2 sm:grid-cols-2">
-            {/* 좌석등급·수량 같은 조건을 더 걸려면 검색으로 간다. 공연별 목록은 회차로만 좁힌다
-                — 같은 필터를 두 경로에 두면 갈라진다(PERF-BROWSE-002). */}
-            {/* 세 버튼이 같은 부품이어야 굵기·높이·상태가 어긋나지 않는다(daisyUI btn). */}
-            <Link to={`/search?q=${encodeURIComponent(searchQuery)}`} className="btn btn-outline min-h-[52px] text-sm font-bold">조건 걸어 검색하기</Link>
-            <Link to="/agents" className="btn btn-outline min-h-[52px] text-sm font-bold">이 공연 자동구매 설정</Link>
+          {/* 세 행동을 한 줄에 둔다. 전체 폭 버튼 셋을 쌓았더니 첫 화면이 버튼으로 찼다.
+              찜은 공연 단위다(PERF-WISH-001). 아이콘만 두었더니 있는 줄도 모르겠다는 말을 들어
+              라벨을 붙인다. 비로그인에도 보이고, 누르면 로그인으로 보낸다.
+              좌석등급·수량 같은 조건은 검색이 맡는다 — 같은 필터를 두 경로에 두면 갈라진다(PERF-BROWSE-002). */}
+          <div className="flex gap-2">
+            <button type="button" aria-pressed={wish.wished} onClick={wish.toggle} className={`${action} ${wish.wished ? 'border-wish/35 bg-wish/8' : ''}`}>
+              {/* 채움색은 찜 전용 빨강이다. 초록은 진행·확인 신호로 남긴다(index.css --color-wish). */}
+              <HeartIcon filled={wish.wished} className={`size-4 ${wish.wished ? 'text-wish' : 'text-ink-secondary'}`} />
+              {wish.wished ? '찜함' : '찜하기'}
+            </button>
+            <Link to={`/search?q=${encodeURIComponent(searchQuery)}`} className={action}><SearchIcon className="size-4 text-ink-secondary" />조건 검색</Link>
+            <Link to="/agents" className={action}><BoltIcon className="size-4 text-ink-secondary" />자동구매</Link>
           </div>
 
           <section aria-labelledby="session-title" className="flex flex-col gap-2">
-            <div className="flex items-end justify-between gap-3">
-              <div><h3 id="session-title" className="text-base font-extrabold text-ink">회차 선택</h3><p className="mt-0.5 text-xs text-ink-secondary">판매자가 등록한 예정 회차만 표시해요.</p></div>
-              <span className="shrink-0 text-xs font-bold text-ink-secondary">{sessions.length}개</span>
-            </div>
+            <h3 id="session-title" className="text-base font-extrabold text-ink">회차</h3>
             {sessions.length ? (
-              <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:px-0" role="group" aria-label="공연 회차">
-                <button type="button" aria-pressed={selectedSessionId === null} onClick={() => setSelectedSessionId(null)} className={`flex min-h-[72px] w-[112px] shrink-0 flex-col items-center justify-center rounded-md border-2 px-2 py-2 ${selectedSessionId === null ? 'border-green-deep bg-green-soft text-ink' : 'border-line bg-surface text-ink'}`}><span className="text-xs">회차</span><strong className="mt-0.5 text-base">전체</strong></button>
+              <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:flex-wrap md:px-0" role="group" aria-label="공연 회차">
+                <button type="button" aria-pressed={selectedSessionId === null} onClick={() => setSelectedSessionId(null)} className={chip(selectedSessionId === null)}>전체</button>
                 {sessions.map((session) => {
-                  const selected = session.id === selectedSessionId
                   const startsAt = new Date(session.startsAt)
-                  return <button key={session.id} type="button" aria-pressed={selected} onClick={() => setSelectedSessionId(session.id)} className={`flex min-h-[72px] w-[112px] shrink-0 flex-col items-center justify-center rounded-md border-2 px-2 py-2 ${selected ? 'border-green-deep bg-green-soft text-ink' : 'border-line bg-surface text-ink'}`}><span className="text-xs">{sessionDate.format(startsAt)}</span><strong className="mt-0.5 text-base">{sessionTime.format(startsAt)}</strong></button>
+                  return <button key={session.id} type="button" aria-pressed={session.id === selectedSessionId} onClick={() => setSelectedSessionId(session.id)} className={chip(session.id === selectedSessionId)}>{sessionDate.format(startsAt)} {sessionTime.format(startsAt)}</button>
                 })}
               </div>
             ) : (
@@ -136,25 +118,24 @@ export default function PerformanceDetailPage() {
             )}
           </section>
 
-          <section aria-labelledby="grade-title" className="flex flex-col gap-2">
-            <h3 id="grade-title" className="text-base font-extrabold text-ink">좌석 등급</h3>
-            {gradeEntries.length ? (
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                <div className="flex flex-wrap gap-2" role="group" aria-label="좌석 등급">
-                  {gradeEntries.map(([grade]) => {
-                    const selected = grade === activeGrade
-                    return <button key={grade} type="button" aria-pressed={selected} onClick={() => setPickedGrade(grade)} className={`min-h-11 rounded-pill border-2 px-4 text-sm font-bold ${selected ? 'border-green-deep bg-green-soft text-ink' : 'border-line bg-surface text-ink'}`}>{grade}</button>
-                  })}
-                </div>
-                {activeGrade !== null && (
-                  <p className="ml-auto text-xs text-ink-secondary">정가 <strong className="text-base font-extrabold text-ink">{won(performance.seatGradePrices[activeGrade])}</strong></p>
-                )}
-              </div>
-            ) : <p className="rounded-md bg-soft p-4 text-sm text-ink-secondary">좌석 등급별 정가 정보는 판매 등록 시 직접 확인해요.</p>}
-          </section>
-
           <PerformanceListings performance={performance} sessionId={selectedSessionId} />
 
+          {/* 등급은 정가를 읽는 축일 뿐 매물을 좁히지 않는다(PERF-BROWSE-002). 예전에는 등급을
+              누르는 칩으로 그려, 매물 목록이 바뀔 것처럼 보였다. 읽는 값이라 표로 둔다. 매물 아래에
+              두는 이유는 사러 온 사람에게 이것이 먼저가 아니기 때문이다. */}
+          {gradeEntries.length > 0 && (
+            <section aria-labelledby="grade-title" className="flex flex-col gap-2">
+              <h3 id="grade-title" className="text-base font-extrabold text-ink">좌석 등급별 정가</h3>
+              <dl className="divide-y divide-line rounded-md border border-line bg-surface px-4">
+                {gradeEntries.map(([grade, price]) => (
+                  <div key={grade} className="flex min-h-11 items-center justify-between gap-3 text-sm">
+                    <dt className="text-ink-secondary">{grade}</dt>
+                    <dd className="font-bold text-ink tabular-nums">{won(price)}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          )}
         </div>
       </div>
     </div>
