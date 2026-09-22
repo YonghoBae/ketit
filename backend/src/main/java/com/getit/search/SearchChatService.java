@@ -38,8 +38,15 @@ public class SearchChatService {
     static final String FALLBACK_NOTICE = "조건 분석에 실패해 검색어로 조회했습니다";
 
     private static final DateTimeFormatter DATE_LABEL = DateTimeFormatter.ofPattern("M월 d일");
-    /** 금액이 있는 표현만 가격 상한으로 본다. "적당한 가격"처럼 숫자 없는 표현은 기준 없는 표현이다. */
-    private static final Pattern AMOUNT = Pattern.compile("[0-9]|[일이삼사오육칠팔구십백천만억]+\\s*(원|만|천)");
+    /**
+     * 금액이 있는 표현만 가격 상한으로 본다. "적당한 가격"처럼 숫자 없는 표현은 기준 없는 표현이다.
+     *
+     * <p>숫자 하나로는 금액이 아니다. "5열 이내"는 숫자와 상한 표현을 둘 다 갖지만 가격 이야기가
+     * 아니고, 그렇게 분류하면 화면이 "가격 상한은 지원하지 않는다"고 엉뚱하게 답한다. 그래서
+     * 금액 단위(원·만·천·억)가 숫자에 붙어 있을 것을 요구한다.
+     */
+    private static final Pattern AMOUNT = Pattern.compile(
+            "[0-9][0-9,.]*\\s*(원|만|천|억)|[일이삼사오육칠팔구십백천만억]+\\s*(원|만|천)");
     /** 금액 뒤에 상한을 뜻하는 말이 붙어야 가격 상한이다. "10만 원"만으로는 기준이 없는 표현으로 남긴다. */
     private static final Pattern CEILING = Pattern.compile("이하|이내|미만|까지|아래|안에|넘지|예산|보다\\s*(싼|낮|적)");
     /** 동작을 요구하는 형태만 잡는다. "등록된 공연"처럼 서술어가 아닌 쓰임은 검색 밖 요청이 아니다. */

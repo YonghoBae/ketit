@@ -116,7 +116,8 @@ class SearchChatApiTest {
     @Test
     void mapsSlotsToTheSameSearchAndReportsUnresolvedAndUnsupported() throws Exception {
         when(client.interpret(anyString(), any(), any())).thenReturn(new OpenAiSearchClient.Result(
-                slots("아이유", null, List.of("VIP", "프리미엄"), 2, true, List.of("좋은 자리", "10만 원 이하", "자동구매 등록해줘")), null));
+                slots("아이유", null, List.of("VIP", "프리미엄"), 2, true,
+                        List.of("좋은 자리", "10만 원 이하", "자동구매 등록해줘", "5열 이내")), null));
 
         mvc.perform(chat("{\"query\":\"9월 12일 아이유 VIP 1층 연석 2장\"}")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.fallback").isEmpty())
@@ -138,6 +139,9 @@ class SearchChatApiTest {
                 .andExpect(jsonPath("$.unsupportedExpressions[0].reason").value("NO_CRITERION"))
                 .andExpect(jsonPath("$.unsupportedExpressions[1].reason").value("PRICE_CEILING"))
                 .andExpect(jsonPath("$.unsupportedExpressions[2].reason").value("OUT_OF_SCOPE"))
+                // 숫자와 상한 표현이 다 있어도 금액 단위가 없으면 가격 상한이 아니다.
+                .andExpect(jsonPath("$.unsupportedExpressions[3].expression").value("5열 이내"))
+                .andExpect(jsonPath("$.unsupportedExpressions[3].reason").value("NO_CRITERION"))
                 .andExpect(jsonPath("$.search.items", hasSize(1)))
                 .andExpect(jsonPath("$.search.items[0].listingId").value(57001))
                 .andExpect(jsonPath("$.search.hasNext").value(false))
