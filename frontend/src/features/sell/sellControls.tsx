@@ -231,6 +231,19 @@ export function ChoiceChips<T extends string>({ options, value, onToggle, label,
 /** 타일로 바로 보여줄 최대 등급 수. 3줄(2열)까지는 화면을 밀어내지 않는다. */
 const INLINE_GRADES = 6
 
+/**
+ * 켜고 끄는 칸 하나. `연석`·`가격제안 허용`이 네이티브 체크박스였는데, 칩과 타일로 채운
+ * 화면에서 혼자 OS 모양으로 떠 있었고 터치 영역도 상자 크기(16px)였다. 칩과 같은 모양·
+ * 같은 높이로 맞춘다 — `전달 방법`의 복수 선택 칩이 이미 같은 방식으로 체크를 그린다.
+ */
+export function ToggleChip({ label, on, onToggle, disabled }: { label: string; on: boolean; onToggle: (next: boolean) => void; disabled?: boolean }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} disabled={disabled} className={chipClass(on)} onClick={() => onToggle(!on)}>
+      {on && <CheckIcon className="size-4" />}{label}
+    </button>
+  )
+}
+
 export function GradePicker({ grades, value, error, onPick }: { grades: { name: string; faceValue: number }[]; value: string; error?: string; onPick: (name: string) => void }) {
   const unknown = value && !grades.some((grade) => grade.name === value)
   const picked = grades.find((grade) => grade.name === value)

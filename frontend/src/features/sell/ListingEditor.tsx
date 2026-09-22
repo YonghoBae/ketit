@@ -15,7 +15,7 @@ import type { ListingWorkspace, SellerEligibility } from './listingWorkspace'
 import TicketOcr from './TicketOcr'
 import { applyOcrSuggestion } from './ocrSuggestions'
 import SellPrerequisites from './SellPrerequisites'
-import { ChoiceChips, DatePicker, DutchPreview, GradePicker, Label, NumberCells, PickerField, Question, SaleTypeTiles, ShowCard, StepBar, Stepper, TimePicker, chipClass, dateLabel, fieldClass, sessionLabel } from './sellControls'
+import { ChoiceChips, DatePicker, DutchPreview, GradePicker, Label, NumberCells, PickerField, Question, SaleTypeTiles, ShowCard, StepBar, Stepper, TimePicker, ToggleChip, chipClass, dateLabel, fieldClass, sessionLabel } from './sellControls'
 
 /** 배송은 제공하지 않는다(2026-09-18 결정). 전달은 당사자가 PIN·현장·직접 협의로 알아서 한다. 옛 매물이 SHIPPING을 갖고 있으면 그 칩만 읽기용으로 보인다. */
 const deliveryOptions = [['PIN', '모바일 PIN'], ['ONSITE', '현장 전달'], ['OTHER', '직접 협의']] as const
@@ -229,6 +229,24 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
 
   const text = (key: keyof ListingDraft, label: string, props: { type?: string; hint?: string; step?: number; min?: number; max?: number; maxLength?: number; inputMode?: 'numeric'; disabled?: boolean } = {}) =>
     <TextField label={label} value={String(draft[key])} error={errors[key]} {...props} onChange={(event) => change(key, event.target.value as never)} />
+  /**
+   * 돈 칸. `120000`은 자리수를 세어야 읽히므로 천 단위 쉼표로 적는다 — 바로 아래 읽어주는
+   * 줄은 이미 `120,000원`이라 한 화면에 두 표기가 섞여 있었다. 값은 숫자만 남겨 초안에
+   * 넣으므로 검증·페이로드는 그대로다. `type="number"`로는 쉼표를 넣을 수 없어 text로 받고
+   * `inputMode="numeric"`으로 숫자 키패드를 유지한다.
+   *
+   * 상한은 `max` 속성이 아니라 즉시 오류로 알린다. `<input type="number">`의 `max`는 더 큰
+   * 값을 **타이핑하는 것을 막지 않는다** — 스피너와 폼 검증에만 걸리는데 스피너는 이미
+   * 없앴다. 그래서 상한을 걸어 뒀는데도 `다음`을 눌러야 막히는 건 그대로였다.
+   */
+  const money = (key: keyof ListingDraft, label: string, opts: { max?: number; overMessage?: string; disabled?: boolean } = {}) => {
+    const raw = String(draft[key])
+    const over = opts.max !== undefined && Number(raw) > opts.max
+    return <TextField label={label} inputMode="numeric" className="tabular-nums" disabled={opts.disabled}
+      value={raw ? Number(raw).toLocaleString('ko-KR') : ''}
+      error={errors[key] ?? (over ? opts.overMessage : undefined)}
+      onChange={(event) => change(key, event.target.value.replace(/\D/g, '') as never)} />
+  }
   const faceValue = grades?.faceValueInputRequired ? Number(draft.faceValue) : grades?.grades.find((grade) => grade.name === draft.seatGrade)?.faceValue
   const sessionText = draft.session ? sessionLabel(draft.session) : ''
   const errorCount = Object.keys(errors).filter((key) => key !== 'form').length
@@ -295,7 +313,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
         {metadataLoading && <LoadingState message="좌석 등급을 확인하고 있어요." />}
         {!!metadataError && <ErrorState error={metadataError} action={<Button onClick={() => setMetadataRetry((value) => value + 1)}>공연 정보 다시 불러오기</Button>} />}
         {grades && (grades.faceValueInputRequired
-          ? <div className="grid grid-cols-2 gap-3">{text('seatGrade', '좌석 등급', { maxLength: 30 })}{text('faceValue', '정가', { type: 'number', min: 1, step: 1, max: 100000000 })}</div>
+          ? <div className="grid grid-cols-2 gap-3">{text('seatGrade', '좌석 등급', { maxLength: 30 })}{money('faceValue', '정가')}</div>
           : <div className="grid gap-2"><Label>좌석 등급</Label><GradePicker grades={grades.grades} value={draft.seatGrade} error={errors.seatGrade} onPick={(name) => change('seatGrade', name)} /></div>)}
         <div className="grid gap-2"><Label>좌석 형태</Label><ChoiceChips label="좌석 형태" options={seatTypeOptions} value={draft.seatType} onToggle={(value) => { change('seatType', value); change('adjacent', false); change('numbers', '') }} /></div>
         <div className="flex items-center justify-between gap-3"><Label>매수</Label><Stepper label="매수" value={draft.quantity} max={MAX_QUANTITY} onChange={(value) => change('quantity', value)} /></div>
@@ -308,7 +326,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
           {errors.numbers && <p role="alert" className="text-sm text-red-800">{errors.numbers}</p>}
         </div>
         {text('zone', '구역', { maxLength: 30, hint: '선택' })}
-        {draft.seatType === 'RESERVED' && Number(draft.quantity) >= 2 && <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="checkbox checkbox-sm" checked={draft.adjacent} onChange={(event) => change('adjacent', event.target.checked)} />연석 (붙은 자리)</label>}
+        {draft.seatType === 'RESERVED' && Number(draft.quantity) >= 2 && <div className="flex"><ToggleChip label="연석 (붙은 자리)" on={draft.adjacent} onToggle={(next) => change('adjacent', next)} /></div>}
       </>}
 
       {step === 2 && <>
@@ -317,16 +335,17 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
         {draft.type === 'NORMAL' ? <>
           <div className="grid gap-1">
             {/* 정가를 바로 위에 적어 두고 상한을 안 걸면, 넘겨 친 뒤 `다음`에서야 막힌다. */}
-            {text('price', '판매가', { type: 'number', min: 1000, step: 1000, max: faceValue, inputMode: 'numeric' })}
+            {money('price', '판매가', { max: faceValue, overMessage: '판매가는 정가를 넘을 수 없습니다.' })}
             {/* 상한 초과는 필드 오류(`판매가는 정가를 넘을 수 없습니다.`)가 이미 말한다. 여기서
                 한 번 더 적으면 같은 말이 빨간 글씨로 두 줄 쌓인다. 이 줄은 정상값일 때만 쓴다. */}
             {faceValue && Number(draft.price) > 0 && Number(draft.price) <= faceValue &&
-              <p className="text-xs text-ink-secondary tabular-nums">{won(Number(draft.price))} · 정가보다 <span className="font-bold text-brand-green">{Math.round((1 - Number(draft.price) / faceValue) * 100)}% 낮음</span></p>}
+              <p className="text-xs text-ink-secondary tabular-nums">정가보다 <span className="font-bold text-brand-green">{Math.round((1 - Number(draft.price) / faceValue) * 100)}% 낮음</span></p>}
           </div>
-          <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="checkbox checkbox-sm" checked={negotiable} onChange={(event) => setNegotiable(event.target.checked)} />가격제안 허용</label>
+          {/* `flex`로 감싸지 않으면 칩이 그리드 칸 폭을 그대로 먹어 큰 버튼으로 보인다. */}
+          <div className="flex"><ToggleChip label="가격제안 허용" on={negotiable} onToggle={setNegotiable} /></div>
         </> : <>
           <fieldset disabled={lockedDutch} className="grid gap-3">
-            <div className="grid grid-cols-2 gap-3">{text('startPrice', '시작가', { type: 'number', step: 1000, min: 1000, max: faceValue, inputMode: 'numeric' })}{text('floorPrice', '최저가', { type: 'number', step: 1000, min: 1000, max: faceValue, inputMode: 'numeric' })}</div>
+            <div className="grid grid-cols-2 gap-3">{money('startPrice', '시작가', { max: faceValue, overMessage: '시작가는 정가를 넘을 수 없습니다.' })}{money('floorPrice', '최저가', { max: faceValue, overMessage: '최저가는 정가를 넘을 수 없습니다.' })}</div>
             {/* 인하 폭·주기는 앱이 정한 고정 목록이라 칩이다 — 셀렉트는 `좌석 등급`처럼 개수를
                 데이터가 정하는 목록의 것이다. 옛 매물이 목록 밖 값을 갖고 있으면 그 칩만 덧붙인다. */}
             <div className="grid gap-2"><Label>얼마씩</Label>
