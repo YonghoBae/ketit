@@ -198,11 +198,11 @@ export default function PopularHero({ items, description, heading = '많이 본 
   return (
     <section aria-labelledby="popular-heading" className="isolate text-ink">
       <div className="flex w-full flex-col">
-      <div className="relative z-30 flex shrink-0 items-end justify-between gap-4">
-        <div>{eyebrow && <span className="text-xs font-bold text-brand-green">{eyebrow}</span>}<h2 id="popular-heading" className="text-[30px] font-extrabold leading-[1.08] tracking-[-0.05em]">{heading}</h2>{description && <p className="mt-1 text-xs text-ink-secondary">{description}</p>}</div>
+      <div className="relative z-30 flex shrink-0 items-center justify-between gap-3">
+        <div>{eyebrow && <span className="text-xs font-bold text-brand-green">{eyebrow}</span>}<h2 id="popular-heading" className="text-[26px] font-extrabold leading-tight tracking-[-0.05em] [text-wrap:balance]">{heading}</h2>{description && <p className="mt-1 text-xs text-ink-secondary">{description}</p>}</div>
         {items.length > 1 && <div className="relative z-30 hidden gap-2 md:flex"><button type="button" onClick={() => scrollToPosition(positionRef.current - 1)} aria-label={`이전 ${itemLabel}`} className="pointer-events-auto grid size-11 touch-manipulation place-items-center rounded-full border border-line bg-surface text-xl text-ink hover:border-green">‹</button><button type="button" onClick={() => scrollToPosition(positionRef.current + 1)} aria-label={`다음 ${itemLabel}`} className="pointer-events-auto grid size-11 touch-manipulation place-items-center rounded-full border border-line bg-surface text-xl text-ink hover:border-green">›</button></div>}
       </div>
-      <div className="relative z-0 mt-3 flex items-center overflow-hidden">
+      <div className="relative z-0 flex items-center overflow-hidden">
         <div
           ref={viewportRef}
           onScroll={syncToScroll}
@@ -223,7 +223,7 @@ export default function PopularHero({ items, description, heading = '많이 본 
               휴대폰에서 배너가 손가락으로 안 넘어간다. 세로 스와이프는 기본값에서도
               방향 잠금으로 페이지가 가져간다 — `SwipeActionRow`와 달리 이쪽은 가로를
               JS가 그리지 않는다. */}
-          <ol className={`${styles.track} flex items-start py-3 sm:py-4`}>
+          <ol className={`${styles.track} flex items-start py-3`}>
           {carouselItems.map((item, position) => {
             const index = position % items.length
             const accessible = items.length === 1 || (position >= items.length && position < items.length * 2)
@@ -257,9 +257,11 @@ export default function PopularHero({ items, description, heading = '많이 본 
               </div>
               <TicketTear />
               <div className="flex min-w-0 flex-col p-2.5 sm:p-4">
-                <h3 className="line-clamp-2 break-keep text-sm font-bold leading-snug sm:text-base">{item.title}</h3>
+                {/* 제목은 두 줄을 미리 잡고 공연장은 한 줄로 자른다. 줄 수가 달라지면 카드 높이가
+                    제각각이 되어 캐러셀 아랫단이 들쭉날쭉해지고 아래 점 표시까지 밀린다. */}
+                <h3 className="line-clamp-2 min-h-[2.75em] break-keep text-sm font-bold leading-snug sm:text-base">{item.title}</h3>
                 {item.periodLabel && <p className="mt-2 text-xs font-medium text-ink-secondary">{item.periodLabel}</p>}
-                <p className="mt-1 line-clamp-2 text-xs text-ink-secondary">{item.venueName}</p>
+                <p className="mt-1 line-clamp-1 text-xs text-ink-secondary">{item.venueName}</p>
                 <div className="mt-2 sm:mt-3">
                   {item.lowestUnitPrice !== undefined && <p className="text-base font-bold tabular-nums sm:text-lg">{won(item.lowestUnitPrice)}<span className="ml-1 text-xs font-normal text-ink-secondary">부터</span></p>}
                   {item.listingCount !== undefined && <p className="mt-1 text-xs text-ink-secondary">매물 {item.listingCount}건</p>}
@@ -270,7 +272,9 @@ export default function PopularHero({ items, description, heading = '많이 본 
           </ol>
         </div>
       </div>
-      <div className="flex shrink-0 items-center justify-center gap-1.5" aria-label={`${items.length}개 중 ${selected + 1}번째 공연`}>
+      {/* 점 표시는 탭 영역이 44px이라 레이아웃 상자가 바 높이보다 26px 크다. 그대로 두면
+          이 구획만 아래 여백이 다른 구획의 세 배가 된다 — 탭 영역은 두고 상자만 당긴다. */}
+      <div className="-my-2 flex shrink-0 items-center justify-center gap-1.5" aria-label={`${items.length}개 중 ${selected + 1}번째 공연`}>
         {items.map((item, index) => <button key={item.id} type="button" aria-label={`${index + 1}번째 ${itemLabel} 보기`} aria-current={selected === index ? 'true' : undefined} onClick={() => scrollTo(index)} className={`min-h-11 rounded-full px-1 transition-opacity motion-reduce:transition-none ${selected === index ? 'opacity-100' : 'opacity-55'}`}><span className={`block h-1.5 rounded-full transition-[width,background-color] motion-reduce:transition-none ${selected === index ? 'w-7 bg-brand-green' : 'w-2 bg-ink-secondary'}`} /></button>)}
       </div>
       </div>
