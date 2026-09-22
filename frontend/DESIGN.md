@@ -42,7 +42,8 @@
 
 ## Typography
 
-- 패밀리: `{font.sans}` — `Pretendard, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif`. 다른 폰트를 도입하지 않는다.
+- 패밀리: `{font.sans}` — `"Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif`. 다른 폰트를 도입하지 않는다.
+- **Pretendard는 앱이 직접 실어 보낸다.** `main.tsx`가 `pretendard` 패키지의 가변 폰트 dynamic subset을 import한다. 이 줄이 없던 동안 스택의 첫 이름은 선언뿐이어서, 폰트가 깔려 있지 않은 기기(안드로이드 대부분·윈도우 기본)는 조용히 시스템 폰트로 떨어졌다 — 위의 굵기 위계는 Pretendard의 45~920 가변 축을 전제로 잡은 값이라 그 기기에서는 층이 무너진다. 첫 이름이 번들 폰트(`Pretendard Variable`), 두 번째가 기기에 깔린 정적 Pretendard다.
 - 굵기만으로 위계를 만든다. 색을 흐리게 해서 위계를 만들지 않는다(대비 규칙 위반으로 이어진다).
 
 | 역할 | 크기 | 굵기 | letter-spacing |
