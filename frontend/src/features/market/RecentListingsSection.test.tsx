@@ -36,6 +36,47 @@ const show = (load: RecentListingsLoader | null) => render(<MemoryRouter><Recent
 afterEach(() => vi.restoreAllMocks())
 
 describe('방금 올라온 매물', () => {
+  it('다른 탭에서 돌아오면 최신 목록과 경과 시간을 다시 조회한다', async () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    const load = vi.fn<RecentListingsLoader>()
+      .mockResolvedValueOnce({ items: [baseItem], pricedAt })
+      .mockResolvedValueOnce({ items: [{ ...baseItem, listingId: 2, performanceTitle: '새로 등록된 공연' }], pricedAt: '2026-09-21T12:05:00Z' })
+    const { unmount } = show(load)
+    await screen.findByText('4분 전')
+    visibility.mockReturnValue('hidden')
+    fireEvent(document, new Event('visibilitychange'))
+    expect(load).toHaveBeenCalledTimes(1)
+    visibility.mockReturnValue('visible')
+    fireEvent(document, new Event('visibilitychange'))
+    expect(await screen.findByText('새로 등록된 공연')).toBeInTheDocument()
+    expect(screen.getByText('9분 전')).toBeInTheDocument()
+    expect(screen.queryByText(baseItem.performanceTitle)).not.toBeInTheDocument()
+    expect(load).toHaveBeenCalledTimes(2)
+    fireEvent(document, new Event('visibilitychange'))
+    expect(load).toHaveBeenCalledTimes(2)
+    unmount()
+    visibility.mockReturnValue('hidden')
+    fireEvent(document, new Event('visibilitychange'))
+    visibility.mockReturnValue('visible')
+    fireEvent(document, new Event('visibilitychange'))
+    expect(load).toHaveBeenCalledTimes(2)
+  })
+
+  it('빈 목록도 탭 복귀 시 다시 조회해 새 매물을 표시한다', async () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    const load = vi.fn<RecentListingsLoader>()
+      .mockResolvedValueOnce({ items: [], pricedAt })
+      .mockResolvedValueOnce({ items: [baseItem], pricedAt })
+    const { container } = show(load)
+    await waitFor(() => expect(container).toBeEmptyDOMElement())
+    visibility.mockReturnValue('hidden')
+    fireEvent(document, new Event('visibilitychange'))
+    visibility.mockReturnValue('visible')
+    fireEvent(document, new Event('visibilitychange'))
+    expect(await screen.findByText(baseItem.performanceTitle)).toBeInTheDocument()
+    expect(load).toHaveBeenCalledTimes(2)
+  })
+
   it('카드의 상대 시각은 응답의 pricedAt을 기준으로 계산한다 — 클라이언트 시계가 아니다', async () => {
     // 실제 시계를 응답의 pricedAt(2026-09-21T12:00:00Z)에서 한참 지난 미래로 돌려 둔다.
     // Date.now()를 렌더에서 썼다면 "4분 전"이 몇 년째 지난 것처럼 보였을 것이다.

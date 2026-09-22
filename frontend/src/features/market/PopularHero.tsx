@@ -228,13 +228,13 @@ export default function PopularHero({ items, description, heading = '많이 본 
             const index = position % items.length
             const accessible = items.length === 1 || (position >= items.length && position < items.length * 2)
             // 무한 순환을 위해 데이터는 세 벌이지만 이미지까지 15장을 한꺼번에 디코딩할
-            // 필요는 없다. 선택 카드와 바로 양옆만 준비하고 이동할 때 다음 이미지를 연다.
+            // 필요는 없다. 선택 카드와 좌우 두 장씩 준비해 PC 양 끝 포스터도 표시한다.
             // 가운데 이미지만 높은 우선순위로 받아 첫 화면의 LCP 요청을 다른 포스터가
             // 가로막지 않게 한다.
             const distanceFromActive = Math.abs(position - activePosition)
             // 첫 요청은 가운데 한 장뿐이다. 그 이미지가 로드·실패로 정리된 뒤에야 양옆을
             // 요청해 10MB가 넘는 옆 포스터가 LCP 이미지의 대역폭을 빼앗지 않게 한다.
-            const shouldLoadPoster = items.length === 1 || activePosition === position || (activePosterSettled && distanceFromActive <= 1)
+            const shouldLoadPoster = items.length === 1 || activePosition === position || (activePosterSettled && distanceFromActive <= 2)
             return <li key={`${position}-${item.id}`} ref={(node) => { slideRefs.current[position] = node }} aria-hidden={accessible ? undefined : true} className={styles.slide}>
             <Link
               to={`/performances/${item.id}`}
