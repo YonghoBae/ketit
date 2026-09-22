@@ -43,7 +43,7 @@ class SsafyAccountAuthGatewayTest {
     void setUp() {
         RestClient.Builder builder = RestClient.builder().baseUrl(BASE_URL);
         server = MockRestServiceServer.bindTo(builder).build();
-        gateway = new SsafyAccountAuthGateway(new SsafyFinanceClient(builder.build(), API_KEY));
+        gateway = new SsafyAccountAuthGateway(new SsafyFinanceClient(builder.build(), API_KEY), "001-1-test");
     }
 
     // ---- 사용자 키 확보 (CAP-12) -------------------------------------------
@@ -232,7 +232,7 @@ class SsafyAccountAuthGatewayTest {
                         .body("{\"Header\":{\"responseCode\":\"%s\"}}".formatted(responseCode))
                         .contentType(MediaType.APPLICATION_JSON));
         AccountAuthGateway single_gateway =
-                new SsafyAccountAuthGateway(new SsafyFinanceClient(builder.build(), API_KEY));
+                new SsafyAccountAuthGateway(new SsafyFinanceClient(builder.build(), API_KEY), "001-1-test");
         return single_gateway.checkAuth(USER_KEY, "tx", "0011234567890", "GETIT", "9999");
     }
 }

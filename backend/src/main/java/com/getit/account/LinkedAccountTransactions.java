@@ -27,6 +27,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Component
 public class LinkedAccountTransactions {
 
+    /** 제공자 회원 ID의 도메인. 우리 것이라는 표시이고 실제로 메일이 가지 않는다. */
+    private static final String PROVIDER_DOMAIN = "getit.ssafy";
+
     private final LinkedAccountRepository linkedAccountRepository;
     private final FinancialOperationRepository operationRepository;
     private final UserRepository userRepository;
@@ -48,9 +51,34 @@ public class LinkedAccountTransactions {
         return userRepository.findById(userId).map(User::getSsafyUserKey).orElse(null);
     }
 
+    /**
+     * 제공자에 보낼 사용자 식별자. <b>회원 이메일을 그대로 보내지 않는다.</b>
+     *
+     * <p>SSAFY 회원 ID는 교육용 API <b>전체에서</b> 전역 유일이다. 그런데 조회
+     * ({@code /member/search})는 <b>우리 apiKey에 속한 회원만</b> 본다. 그래서
+     * {@code test@naver.com}처럼 흔한 주소를 다른 팀이 이미 선점했으면 생성은
+     * {@code E4002}("이미 존재"), 조회는 {@code E4003}("존재하지 않음")이 되어 어느 쪽으로도
+     * 키를 얻지 못하고, 그 회원은 <b>영영</b> 계좌를 연결하지 못한다. 실제로 겪었다.
+     *
+     * <p>{@code user.id}를 붙여 우리 네임스페이스에 가둔다. 같은 회원은 언제 불러도 같은 값을
+     * 만들므로 {@code ensureUserKey}의 멱등성은 그대로다. 로컬파트를 남기는 것은 제공자가
+     * 거기서 예금주명을 파생하기 때문이다 — {@code u14}보다 {@code test-14}가 읽힌다.
+     */
     @Transactional(readOnly = true)
-    public String emailOf(Long userId) {
-        return userRepository.findById(userId).orElseThrow().getEmail();
+    public String providerUserId(Long userId) {
+        return providerUserId(userId, userRepository.findById(userId).orElseThrow().getEmail());
+    }
+
+    /** 조회와 분리해 둔 순수 계산. 규칙이 좁고 어긋나기 쉬워 테스트가 여기에 붙는다. */
+    static String providerUserId(Long userId, String email) {
+        int at = email.indexOf('@');
+        String local = at < 0 ? email : email.substring(0, at);
+        // 제공자가 받아들이는 문자만 남긴다. 전부 걸러져도 user.id만으로 유일하다.
+        local = local.replaceAll("[^A-Za-z0-9._-]", "");
+        if (local.length() > 20) {
+            local = local.substring(0, 20);
+        }
+        return (local.isEmpty() ? "u" : local) + "-" + userId + "@" + PROVIDER_DOMAIN;
     }
 
     /** 제공자 사용자 키를 보관한다. 가입이 아니라 <b>최초 계좌 연결</b> 시점이다({@code ACC-BANK-002}). */
