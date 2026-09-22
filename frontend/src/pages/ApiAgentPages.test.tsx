@@ -54,7 +54,7 @@ describe('ApiAgentCreatePage', () => {
   it('목록 앞쪽에 없는 공연도 검색해서 고른다', async () => {
     const far = { ...performance, id: 2700, title: '인사이드 미', venueName: 'JTN 아트홀' }
     const requests: string[] = []
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input); requests.push(url)
       if (url.includes('/api/performances?')) {
         // 검색어가 실려야만 그 공연이 돌아온다. 전체 목록에는 없는 공연이다.
@@ -131,6 +131,86 @@ describe('ApiAgentCreatePage', () => {
     await user.click(screen.getByRole('radio', { name: '3시간' }))
     expect(screen.getByRole('radio', { name: '3시간' })).toHaveAttribute('aria-checked', 'true')
     expect(screen.getByRole('radio', { name: '1시간' })).toHaveAttribute('aria-checked', 'false')
+  })
+})
+
+describe('티켓 상세에서 들어온 자동구매 등록', () => {
+  const source = {
+    listingId: 777, sellerId: 9, sellerNickname: 'test', sellerReviewScore: null, performanceId: 101, sessionId: 31,
+    sessionStartsAt: '2026-09-28T14:00:00+09:00', type: 'DUTCH', seatType: 'RESERVED', seatGrade: 'VIP석', floor: 1,
+    zone: 'A', rowNo: '1', seatNumbers: [1], entryNo: null, quantity: 2, sellerAttestedAdjacent: false, delivery: ['PIN'],
+    faceValue: 50000, currentUnitPrice: 12000, discountRate: 76, negotiable: false, offerAvailable: false,
+    minOfferedPrice: null, remainingOfferCount: null, description: null, status: 'AVAILABLE', version: 0,
+    createdAt: '2026-09-23T10:00:00+09:00', pricedAt: '2026-09-23T10:00:00+09:00',
+    dutch: { startPrice: 40000, floorPrice: 1000, stepAmount: 1000, stepIntervalMin: 10, startedAt: '2026-09-23T09:00:00+09:00', nextDropAt: '2026-09-23T10:10:00+09:00', nextUnitPrice: 11000 },
+  }
+
+  function stubApi(requests: { url: string; init?: RequestInit }[]) {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input); requests.push({ url, init })
+      if (url.endsWith('/api/performances/101')) return new Response(JSON.stringify(performance))
+      if (url.endsWith('/api/listings/777')) return new Response(JSON.stringify(source))
+      if (url.endsWith('/api/payment-methods')) return new Response(JSON.stringify({ items: [method], nextCursor: null, hasNext: false }))
+      if (url.endsWith('/api/automatic-purchases')) return new Response(JSON.stringify(agent), { status: 201 })
+      return new Response(null, { status: 404 })
+    }))
+  }
+
+  const posted = (requests: { url: string; init?: RequestInit }[]) => {
+    const request = requests.find(({ url, init }) => url.endsWith('/api/automatic-purchases') && init?.method === 'POST')
+    return request && JSON.parse(String(request.init?.body))
+  }
+
+  it('매물의 공연·회차·등급·층·매수를 채워 보낸다. 구역은 보내지 않는다', async () => {
+    const requests: { url: string; init?: RequestInit }[] = []
+    stubApi(requests)
+    const user = userEvent.setup()
+    render(<MemoryRouter initialEntries={['/agents?listing=777']}><ApiAgentCreatePage /></MemoryRouter>)
+
+    // 공연은 검색 없이 이미 골라져 있다.
+    expect(await screen.findByRole('button', { name: '다른 공연 고르기' })).toBeInTheDocument()
+    expect(screen.getByText('뮤지컬 데스노트')).toBeInTheDocument()
+    expect(screen.queryByLabelText('공연 검색')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('매수')).toHaveValue(2)
+    expect(screen.getByRole('checkbox', { name: /이 티켓과 같은 좌석 조건으로 찾기/ })).toBeChecked()
+    expect(screen.getByText('지금 가격 12,000원')).toBeInTheDocument()
+
+    await pickCard(user)
+    await user.type(screen.getByLabelText('장당 최대가격'), '9000')
+    await user.click(screen.getByRole('button', { name: '자동구매 등록하기' }))
+
+    await waitFor(() => expect(posted(requests)).toBeTruthy())
+    const body = posted(requests)
+    expect(body).toMatchObject({ performanceId: 101, sessionId: 31, seatType: 'RESERVED', seatGrades: ['VIP석'], floors: [1], quantity: 2, maxUnitPrice: 9000 })
+    expect(body).not.toHaveProperty('zone')
+  })
+
+  it('지금 가격 이상이면 바로 구매될 수 있다고 말하고, 좌석 조건을 풀면 제한 없이 보낸다', async () => {
+    const requests: { url: string; init?: RequestInit }[] = []
+    stubApi(requests)
+    const user = userEvent.setup()
+    render(<MemoryRouter initialEntries={['/agents?listing=777']}><ApiAgentCreatePage /></MemoryRouter>)
+
+    await user.type(await screen.findByLabelText('장당 최대가격'), '12000')
+    expect(screen.getByText('지금 가격(12,000원) 이상이라 등록하자마자 구매될 수 있어요.')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('checkbox', { name: /이 티켓과 같은 좌석 조건으로 찾기/ }))
+    await pickCard(user)
+    await user.click(screen.getByRole('button', { name: '자동구매 등록하기' }))
+
+    await waitFor(() => expect(posted(requests)).toBeTruthy())
+    expect(posted(requests)).toMatchObject({ performanceId: 101, sessionId: null, seatGrades: [], floors: [] })
+  })
+
+  it('매물을 못 읽으면 빈 폼으로 등록을 이어 간다', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/api/payment-methods')) return new Response(JSON.stringify({ items: [method], nextCursor: null, hasNext: false }))
+      return new Response(JSON.stringify({ code: 'NOT_FOUND' }), { status: 404 })
+    }))
+    render(<MemoryRouter initialEntries={['/agents?listing=777']}><ApiAgentCreatePage /></MemoryRouter>)
+    expect(await screen.findByLabelText('공연 검색')).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: /같은 좌석 조건/ })).not.toBeInTheDocument()
   })
 })
 

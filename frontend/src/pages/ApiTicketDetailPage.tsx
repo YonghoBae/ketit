@@ -140,6 +140,9 @@ export default function ApiTicketDetailPage() {
           {listing.offerAvailable && <Link to={`/tickets/${listing.listingId}/offers`} className="flex min-h-[52px] items-center justify-center rounded-md border border-line bg-surface px-4 text-sm font-bold text-ink">가격제안{listing.remainingOfferCount === null ? '' : ` · ${listing.remainingOfferCount}회 남음`}</Link>}
           <Link to={`/checkout/${listing.listingId}`} className="flex min-h-[52px] items-center justify-center rounded-md bg-ink px-4 text-base font-bold text-surface">{dropping ? `지금 ${won(total)}에 안전결제` : `${won(total)} 안전결제`}</Link>
           </div>
+          {/* 기다리는 쪽의 행동. 안내문이 "기다리면 내려간다"고만 하면 기다리는 방법은 새로고침뿐이다.
+              가격이 내려갈 때마다 자동구매 매칭이 돈다(LIST-DUTCH-004) — 자동인하와 맞물리는 곳이 여기다. */}
+          {dropping && <Link to={`/agents?listing=${listing.listingId}`} className="flex min-h-11 items-center justify-center text-sm font-bold text-ink underline underline-offset-4">원하는 가격이 되면 자동구매</Link>}
         </div> : <p role="status" className="rounded-md bg-soft p-4 text-center text-sm font-bold text-ink-secondary">현재 {statusLabel[listing.status]} 상태라 구매할 수 없어요.</p>}
       </div>
     </div>
