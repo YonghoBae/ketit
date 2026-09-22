@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useSearchParams } from 'react-router'
 import { loadLastcall, loadLastcallCalendar, type LastcallDay, type LastcallItem } from '../api/lastcall'
 import { USE_REAL_API } from '../config/runtime'
 import { lastcallExtraTickets } from '../data/mockData'
@@ -234,7 +234,7 @@ function summarizePerformances(items: MockLastcallItem[]): CalendarSummary[] {
   return [...summaries.values()].sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime())
 }
 
-export default function LastcallPage({ embedded = false }: { embedded?: boolean }) {
+export default function LastcallPage() {
   const now = new Date()
   const todayKey = dateKey(now)
   const [params, setParams] = useSearchParams()
@@ -247,7 +247,7 @@ export default function LastcallPage({ embedded = false }: { embedded?: boolean 
   // **기본은 달력 보기다.** 이 화면의 이름이 공연일을 말하고 주된 사용법도 날짜로 훑는
   // 것이다. 예전 기본값은 `list`였는데, 그때는 실데이터에서 두 보기가 같은 화면이라
   // 기본값이 아무 차이도 만들지 않았다. 이제 갈라지므로 고른다.
-  const view: ViewMode = !embedded && params.get('view') === 'list' ? 'list' : 'calendar'
+  const view: ViewMode = params.get('view') === 'list' ? 'list' : 'calendar'
   // `replace`다. 날짜와 보기는 이 화면 안의 상태이지 이동한 자리가 아닌데, push하면 칸을
   // 누를 때마다 히스토리가 한 칸씩 쌓여 뒤로가기(모바일은 스와이프)가 앱을 벗어나지 못하고
   // 고른 날짜를 거꾸로 되짚는다. 주소는 그대로 남으므로 링크를 공유하거나 새로고침하면
@@ -419,32 +419,18 @@ export default function LastcallPage({ embedded = false }: { embedded?: boolean 
   // 카드를 그릴지 빈 문구를 그릴지는 **받은 행**이 정한다. 머리글 숫자로 가르면 달력이
   // 먼저 와 있는 날에 목록이 오기 전부터 빈 구간이 서고, 달력에 없는 날의 카드는 사라진다.
   const visibleCount = USE_REAL_API ? rows.length : selectedCount
-  const [expanded, setExpanded] = useState(false)
-  const sectionRef = useRef<HTMLElement>(null)
   const orderedItems = useMemo(() => [...items].sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime()), [items])
-  const visibleItems = embedded && !expanded ? orderedItems.slice(0, 2) : orderedItems
   const groupedList = useMemo(() => {
     const groups = new Map<string, MockLastcallItem[]>()
-    visibleItems.forEach((item) => {
+    orderedItems.forEach((item) => {
       const key = dateKey(item.startsAt)
       groups.set(key, [...(groups.get(key) ?? []), item])
     })
     return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b))
-  }, [visibleItems])
-  const focusRequested = embedded && params.get('lastcall') === '1'
-
-  useEffect(() => {
-    if (!focusRequested) return
-    const timer = window.setTimeout(() => {
-      sectionRef.current?.scrollIntoView({ block: 'start' })
-      sectionRef.current?.focus({ preventScroll: true })
-    })
-    return () => window.clearTimeout(timer)
-  }, [focusRequested])
+  }, [orderedItems])
 
   const changeMonth = (offset: number) => {
     const next = new Date(year, month + offset, 1)
-    setExpanded(false)
     setSelectedDate(`${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-01`)
   }
 
@@ -538,12 +524,12 @@ export default function LastcallPage({ embedded = false }: { embedded?: boolean 
     </div>
   </section>
 
-  return <section ref={sectionRef} id="lastcall" tabIndex={-1} className="grid scroll-mt-24 gap-5 outline-none" aria-labelledby="lastcall-title">
-    <div className="flex items-end justify-between gap-3"><div>{embedded ? <h2 id="lastcall-title" className="text-xl font-extrabold text-ink">임박 공연</h2> : <h1 id="lastcall-title" className="sr-only">공연일로 찾는 임박 공연</h1>}<p className="mt-2 text-sm text-ink-secondary">가까워진 공연을 마감 임박 순으로 확인하세요.</p></div>{embedded && <Link to="/lastcall?view=list" className="shrink-0 text-sm font-bold text-green-deep">전체 보기</Link>}</div>
+  return <section className="grid gap-5" aria-labelledby="lastcall-title">
+    <div><h1 id="lastcall-title" className="sr-only">공연일로 찾는 임박 공연</h1><p className="mt-2 text-sm text-ink-secondary">가까워진 공연을 마감 임박 순으로 확인하세요.</p></div>
 
-    {!embedded && <div className="flex flex-col gap-3 rounded-md bg-surface p-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex flex-col gap-3 rounded-md bg-surface p-3 sm:flex-row sm:items-center sm:justify-between">
       {/* 달력이 왼쪽이다. 이 화면의 기본 진입은 헤더 달력 아이콘이고, 날짜로 훑는 것이
-          임박 공연의 주된 사용법이다 — 왼쪽이 먼저 읽힌다. 기본값은 여전히 `list`다. */}
+          임박 공연의 주된 사용법이다 — 왼쪽이 먼저 읽히고, 기본값도 달력 보기다. */}
       <div className="grid grid-cols-2 rounded-pill border border-line bg-surface p-1" role="group" aria-label="보기 방식">
         {(['calendar', 'list'] as const).map((mode) => <button key={mode} type="button" aria-pressed={view === mode} onClick={() => setView(mode)} className={`min-h-9 rounded-pill px-4 text-sm font-bold ${view === mode ? 'bg-ink text-surface' : 'text-ink-secondary'}`}>{mode === 'list' ? '전체보기' : '달력 보기'}</button>)}
       </div>
@@ -556,7 +542,7 @@ export default function LastcallPage({ embedded = false }: { embedded?: boolean 
         <strong className="min-w-[120px] text-center text-sm text-ink">{year}년 {month + 1}월</strong>
         <button type="button" onClick={() => changeMonth(1)} aria-label="다음 달" className="grid size-11 place-items-center rounded-full text-xl text-ink">›</button>
       </div>}
-    </div>}
+    </div>
 
     {/* 두 보기가 **실제로 다른 것을 그린다**(2026-09-23). 달력 보기는 달력 격자 + 고른
         하루, 전체보기는 달력을 접고 오늘부터 7일이다.
@@ -576,7 +562,7 @@ export default function LastcallPage({ embedded = false }: { embedded?: boolean 
         ? <ErrorState error={error} title="임박 공연을 불러오지 못했어요." action={<Button onClick={retry}>다시 시도</Button>} />
         : view === 'list' ? fullSection : <div className="grid gap-4">{calendarGrid}{daySection}</div>
     ) : view === 'list' ? (
-      items.length ? <div className="grid min-w-0 gap-4">{groupedList.map(([key, dateItems]) => <section key={key} aria-labelledby={`lastcall-${key}`} className="grid min-w-0 gap-3"><div className="flex items-center gap-3"><h3 id={`lastcall-${key}`} className="shrink-0 text-sm font-extrabold text-ink">{dayLabel.format(dateItems[0].startsAt)}</h3><span className="h-px flex-1 bg-line" /><span className="text-xs font-bold text-orange-deep">공연 {groupBySession(dateItems).length}개</span></div><div className="grid min-w-0 gap-3 sm:grid-cols-2">{groupBySession(dateItems).map((group) => <ApiListingCard key={group.key} item={group.card} href={group.to} listingCount={group.count} actionLabel={group.count > 1 ? '매물 보기' : '티켓 보기'} />)}</div></section>)}{embedded && items.length > 2 && <Button variant="secondary" onClick={() => setExpanded((value) => !value)}>{expanded ? '접기' : `${items.length - 2}개 더 보기`}</Button>}</div> : <EmptyNote hint="다른 달을 확인하거나 티켓 검색을 이용해 보세요." action={{ label: '티켓 검색', to: '/search' }}>이달에는 임박 공연이 없어요</EmptyNote>
+      items.length ? <div className="grid min-w-0 gap-4">{groupedList.map(([key, dateItems]) => <section key={key} aria-labelledby={`lastcall-${key}`} className="grid min-w-0 gap-3"><div className="flex items-center gap-3"><h3 id={`lastcall-${key}`} className="shrink-0 text-sm font-extrabold text-ink">{dayLabel.format(dateItems[0].startsAt)}</h3><span className="h-px flex-1 bg-line" /><span className="text-xs font-bold text-orange-deep">공연 {groupBySession(dateItems).length}개</span></div><div className="grid min-w-0 gap-3 sm:grid-cols-2">{groupBySession(dateItems).map((group) => <ApiListingCard key={group.key} item={group.card} href={group.to} listingCount={group.count} actionLabel={group.count > 1 ? '매물 보기' : '티켓 보기'} />)}</div></section>)}</div> : <EmptyNote hint="다른 달을 확인하거나 티켓 검색을 이용해 보세요." action={{ label: '티켓 검색', to: '/search' }}>이달에는 임박 공연이 없어요</EmptyNote>
     ) : <div className="grid gap-4">
       {calendarGrid}
       {/* 날짜별 요약 상자를 두지 않는다. 바로 아래 카드 목록이 같은 `selectedItems`를 그리므로
