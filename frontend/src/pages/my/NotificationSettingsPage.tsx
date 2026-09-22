@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router'
 import { useAuth } from '../../auth/AuthProvider'
 import PushToggle from '../../features/notifications/PushToggle'
 import { notificationSettingsWorkspace } from '../../features/notifications/workspace'
@@ -8,7 +9,9 @@ import { notificationSettingsWorkspace } from '../../features/notifications/work
  * 서버 설정이고 다른 한쪽은 이 기기의 브라우저 구독이라 실패 원인이 겹치지 않는다.
  */
 export default function NotificationSettingsPage() {
-  const { token } = useAuth()
+  const { token, user } = useAuth()
+  // 이 화면이 프로필을 따로 조회하지 않는다. AuthProvider가 이미 들고 있는 값이다.
+  const verified = user?.phoneVerified ?? false
   const [sms, setSms] = useState(false)
   const [loading, setLoading] = useState(token !== null)
   const [error, setError] = useState('')
@@ -45,19 +48,26 @@ export default function NotificationSettingsPage() {
       <section className="grid gap-2" aria-labelledby="sms-title">
         <h2 id="sms-title" className="px-1 text-xs font-bold text-ink-secondary">SMS 알림</h2>
         <div className="overflow-hidden rounded-md bg-surface shadow-sm">
-          <label className="flex min-h-[56px] cursor-pointer items-center gap-3 px-4 py-3">
-            <span className="min-w-0 flex-1">
-              <strong className="block text-sm font-bold text-ink">문자 메시지로 받기</strong>
-              <span className="text-xs text-ink-secondary">인증된 번호가 없으면 켜도 문자가 가지 않습니다.</span>
-            </span>
-            <input
-              type="checkbox"
-              className="h-6 w-6 shrink-0 accent-green-deep"
-              checked={sms}
-              disabled={loading || saving || !token}
-              onChange={(event) => void changeSms(event.target.checked)}
-            />
-          </label>
+          {/* 인증된 번호가 없으면 켜도 문자가 가지 않는다. 그 사실을 문장으로 알리고 토글을
+              그대로 두는 대신, 이 자리를 인증하러 가는 줄로 바꾼다 — 켤 수는 있는데 아무 일도
+              일어나지 않는 컨트롤이 결함이지 설명이 부족한 게 아니다(frontend/CLAUDE.md). */}
+          {verified ? (
+            <label className="flex min-h-[56px] cursor-pointer items-center gap-3 px-4 py-3">
+              <strong className="min-w-0 flex-1 text-sm font-bold text-ink">문자 메시지로 받기</strong>
+              <input
+                type="checkbox"
+                className="toggle toggle-primary shrink-0"
+                checked={sms}
+                disabled={loading || saving || !token}
+                onChange={(event) => void changeSms(event.target.checked)}
+              />
+            </label>
+          ) : (
+            <Link to="/my/profile" className="flex min-h-[56px] items-center gap-3 px-4 py-3 transition-colors hover:bg-soft">
+              <strong className="min-w-0 flex-1 text-sm font-bold text-ink">문자로 받으려면 번호 인증</strong>
+              <span aria-hidden="true" className="shrink-0 text-sm text-ink-secondary">›</span>
+            </Link>
+          )}
         </div>
         {error && <p role="alert" className="rounded-md bg-orange-soft p-3 text-sm font-semibold text-ink">{error}</p>}
       </section>

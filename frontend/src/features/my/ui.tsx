@@ -82,6 +82,7 @@ export function DealCard({ poster, title, badge, aside, price, nextPrice, sub, t
       <img
         src={poster}
         alt=""
+        loading="lazy"
         width={320}
         height={440}
         className="-my-3 -ml-3 w-[76px] shrink-0 self-stretch rounded-l-md object-cover"
@@ -221,7 +222,8 @@ export function MenuItem({
     <Link to={to} className="flex min-h-[52px] items-center gap-3 px-4 py-3 transition-colors hover:bg-soft">
       {icon && <span className="shrink-0 text-ink-secondary">{icon}</span>}
       <span className="shrink-0 text-sm font-semibold text-ink">{label}</span>
-      <span className="ml-auto truncate text-xs text-ink-secondary">{value} ›</span>
+      <span className="ml-auto min-w-0 truncate text-xs text-ink-secondary">{value}</span>
+      <span aria-hidden="true" className="shrink-0 text-xs text-ink-secondary">›</span>
     </Link>
   )
 }

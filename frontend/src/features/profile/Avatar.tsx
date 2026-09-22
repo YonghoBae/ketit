@@ -17,6 +17,9 @@ const sizes = {
   md: 'size-14 text-xl',
 } as const
 
+/** `sizes`와 같은 값의 픽셀. `<img>`의 width/height 속성으로 넣어 사진 도착 전에도 자리를 잡는다. */
+const px = { sm: 46, md: 56 } as const
+
 /** 서로게이트 쌍을 쪼개지 않으려고 전개 연산자로 자른다 — `nickname[0]`이면 이모지가 깨진다. */
 function initial(nickname: string) {
   return [...nickname][0] ?? ''
@@ -48,7 +51,7 @@ export default function Avatar({
   if (imageUrl) {
     return (
       <span aria-hidden="true" className={shape}>
-        <img src={resolveImageUrl(imageUrl)} alt="" className="size-full object-cover" />
+        <img src={resolveImageUrl(imageUrl)} alt="" width={px[size]} height={px[size]} className="size-full object-cover" />
       </span>
     )
   }

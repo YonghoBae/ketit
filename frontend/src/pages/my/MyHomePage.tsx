@@ -28,7 +28,7 @@ const menuGroups = [
   {
     title: '프로필 · 계정',
     entries: [
-      ['프로필 관리', '/my/profile'],
+      // `프로필 관리`를 여기 두지 않는다. 바로 위 프로필 카드의 알약 버튼이 같은 화면이다.
       ['비밀번호 변경', '/password-reset?mode=change'],
       ['알림 설정', '/my/notifications'],
       ['판매 제재 이력', '/my/violations'],
@@ -104,12 +104,20 @@ export default function MyHomePage() {
           {quickLinks.map(([label, to, type]) => <QuickLink key={to} label={label} to={to} icon={<QuickLinkIcon type={type} />} />)}
         </div>
       </section>
+      {/* 데스크톱에서도 한 단이다. 768px 옆의 여백은 남는 자리가 아니라 `chromeByRoute`가
+          정한 읽기 단 폭이고(frontend/CLAUDE.md), 메뉴는 위에서 아래로 훑는 목록이라
+          두 단으로 쪼개면 눈이 내려갔다 다시 올라와야 한다. `DealCard`가 2열인 것은
+          그쪽이 카드 목록이기 때문이지 폭이 남아서가 아니다. */}
       <nav aria-label="마이페이지 메뉴">
+        {/* `MenuItem`의 value를 비워 둔다. 여기서 채울 수 있는 값은 포인트 잔액뿐인데
+            그건 바로 위 프로필 카드가 이미 말한다 — 한 화면에 같은 숫자를 두 번 두지
+            않는다. 카드 수·배송지처럼 다른 값은 메뉴 화면에서 따로 조회해야 하고,
+            값 하나 때문에 MY 진입을 느리게 만들지 않는다. */}
         {menuGroups.map((group) => <MenuGroup key={group.title} title={group.title}>
           {group.entries.map(([label, to]) => <MenuItem key={to} icon={null} label={label} value="" to={to} />)}
         </MenuGroup>)}
       </nav>
-      <Button variant="secondary" busy={busy} onClick={() => void signOut()}>로그아웃</Button>
+      <Button variant="secondary" busy={busy} onClick={() => void signOut()} className="md:hidden">로그아웃</Button>
       {notice && <p role="status">{notice}</p>}
     </>}
   </div>

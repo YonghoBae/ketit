@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router'
 import { ApiError } from '../../api/client'
 import type { ViolationPage } from '../../api/profiles'
 import Button from '../../features/common/Button'
@@ -30,7 +31,7 @@ function ViolationItems({ initial, token, userId }: { initial: ViolationPage; to
   if (error instanceof ApiError && (error.status === 401 || error.status === 403)) return <ProfileError error={error} retry={() => undefined} />
   return <div className="grid gap-3">
     {page.items.length === 0 && <EmptyNote hint="판매 규칙을 어긴 기록이 있으면 여기 쌓입니다.">판매 제재 이력이 없습니다.</EmptyNote>}
-    {page.items.map(item => <article key={item.id} className={`${cardClass} grid gap-2 text-sm`}><h2 className="font-bold">{item.sequenceNo}차 · {item.type === 'FALSE_ADJACENCY' ? '허위 연석 정보' : '판매 제재'}</h2><p>처리 시각: {date(item.createdAt)}</p><p>정지 종료: {item.suspendedUntil ? date(item.suspendedUntil) : '영구 정지'}</p><p>분쟁 번호: {item.disputeId} · 처리자: {item.resolvedBy}</p></article>)}
+    {page.items.map(item => <article key={item.id} className={`${cardClass} grid gap-2 text-sm`}><h2 className="font-bold">{item.sequenceNo}차 · {item.type === 'FALSE_ADJACENCY' ? '허위 연석 정보' : '판매 제재'}</h2><p>처리 시각: {date(item.createdAt)}</p><p>정지 종료: {item.suspendedUntil ? date(item.suspendedUntil) : '영구 정지'}</p><p className="text-ink-secondary"><Link className="font-bold text-brand-green underline" to={`/disputes/${item.disputeId}`}>분쟁 내용 보기</Link></p></article>)}
     {!!error && <ProfileError error={error} retry={() => void more()} />}
     {page.hasNext && <Button busy={busy} onClick={() => void more()}>이력 더 보기</Button>}
   </div>
@@ -42,7 +43,7 @@ function ViolationList({ token, userId }: { token: string; userId: number }) {
 }
 export default function MyViolationsPage() {
   const { data, token, loading, error, reload } = useMyProfile()
-  return <div className="grid w-full gap-4"><h1 className="sr-only">내 판매 제재 이력</h1>
+  return <div className="grid w-full gap-4"><h1 className="sr-only">판매 제재 이력</h1>
     {loading && <LoadingState />}{!!error && <ProfileError error={error} retry={() => void reload()} />}
     {data && token && <ViolationList key={`${token}:${data.id}`} token={token} userId={data.id} />}
   </div>

@@ -14,7 +14,7 @@
    * 늘어난다(실측) — daisyUI는 사용 여부를 보지 않고 켜진 컴포넌트를 모두 내보낸다.
    * 부품을 하나씩 옮길 때마다 이 목록에 더한다.
    */
-  include: button, modal, skeleton;
+  include: button, modal, skeleton, toggle;
 }
 
 @plugin "daisyui/theme" {

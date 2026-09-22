@@ -84,7 +84,7 @@ export default function PushToggle({ token }: { token: string | null }) {
             </span>
             <input
               type="checkbox"
-              className="h-6 w-6 shrink-0 accent-green-deep"
+              className="toggle toggle-primary shrink-0"
               checked={on}
               disabled={busy || !token}
               onChange={(event) => void toggle(event.target.checked)}
@@ -94,7 +94,9 @@ export default function PushToggle({ token }: { token: string | null }) {
           <p className="px-4 py-3 text-sm leading-6 text-ink-secondary">{notes[support]}</p>
         )}
       </div>
-      {note && <p className="px-1 text-xs leading-5 text-ink-secondary">{note}</p>}
+      {/* 토글 결과는 클릭 한참 뒤에 바뀐다. 오류가 아니므로 role="alert"는 아니지만,
+          화면을 보지 않는 사용자에게도 결과가 전해져야 한다. */}
+      <p aria-live="polite" className="px-1 text-xs leading-5 text-ink-secondary">{note}</p>
     </section>
   )
 }

@@ -42,10 +42,12 @@ function PointHistory({ token }: { token: string | null }) {
       <section className={`${cardClass} grid gap-2`} aria-label="포인트 잔액"><h2 className="text-sm font-bold text-ink-secondary">보유 포인트</h2><p className="text-3xl font-extrabold tabular-nums">{data.balance.toLocaleString('ko-KR')} P</p><p className="text-sm text-ink-secondary">결제·취소 처리 완료 후 잔액과 내역에 반영됩니다.</p></section>
       <section aria-label="포인트 거래 내역" className="grid gap-3"><h2 className="text-base font-extrabold">최근 내역</h2>
         {!data.page.items.length && <EmptyNote>포인트 내역이 없습니다.</EmptyNote>}
-        <ol className="grid gap-3">{data.page.items.map(item => <li key={item.id} className={`${cardClass} flex flex-wrap items-center justify-between gap-3`}>
+        {/* 건마다 카드를 세우면 20줄이 계단처럼 보인다. 한 표면 안에서 divide-y로 나눈다 —
+            MY 메뉴(`MenuGroup`)가 쓰는 것과 같은 방식이다. */}
+        {!!data.page.items.length && <ol className="divide-y divide-line-subtle overflow-hidden rounded-md bg-surface shadow-sm">{data.page.items.map(item => <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div className="min-w-0"><h3 className="text-sm font-bold">{reasons[item.reason] ?? '포인트 변동'}</h3><time className="text-xs text-ink-secondary" dateTime={item.createdAt}>{recordAt(item.createdAt)}</time></div>
-          <p className={`whitespace-nowrap text-lg font-bold tabular-nums ${item.amount > 0 ? 'text-brand-green' : 'text-ink'}`}>{item.amount > 0 ? '+' : ''}{item.amount.toLocaleString('ko-KR')} P</p>
-        </li>)}</ol>
+          <p className={`whitespace-nowrap text-base font-bold tabular-nums ${item.amount > 0 ? 'text-brand-green' : 'text-ink'}`}>{item.amount > 0 ? '+' : ''}{item.amount.toLocaleString('ko-KR')} P</p>
+        </li>)}</ol>}
       </section>
     </>}
     {/* 넘길 것이 없으면 페이지 줄을 그리지 않는다. 0건 목록 아래 `이전 · 1페이지 · 다음`은
