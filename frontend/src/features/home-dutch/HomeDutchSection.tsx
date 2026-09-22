@@ -1,10 +1,11 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { won } from '../../data/mockData'
 import Button from '../common/Button'
 import { ErrorState, LoadingState } from '../common/AsyncState'
 import { countdown, presentation, type DutchItem, type DutchLoader } from './model'
 import PosterImage from '../common/PosterImage'
+import HomeShelf from '../market/HomeShelf'
 
 /** 좌석 한 줄. 모든 카드가 같은 문장을 써야 카드끼리 갈라지지 않는다. */
 function seatLine(item: DutchItem) {
@@ -48,7 +49,6 @@ export default function HomeDutchSection({ load, preview = false, detailPath = (
   /** 기존 HTML 샘플 상세의 문자열 ID 연결에만 preview에서 사용한다. */
   detailPath?: (id: number) => string
 }) {
-  const heading = useId()
   const [items, setItems] = useState<DutchItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<unknown>(null)
@@ -115,8 +115,12 @@ export default function HomeDutchSection({ load, preview = false, detailPath = (
   // 규칙이 따로 있다(S15P21B105-200 최종 리뷰 I1).
   if (!loading && error == null && items.length === 0) return null
 
-  return <section aria-labelledby={heading} className="min-w-0 space-y-3">
-    <div><h2 id={heading} className="text-[26px] font-extrabold leading-tight tracking-[-0.05em] text-ink [text-wrap:balance]">가격이 내려가는 티켓</h2></div>
+  // 제목 줄은 `HomeShelf`가 그린다. 예전에는 여기서 직접 `<h2>`를 그리면서 그 클래스
+  // 문자열을 `HomeShelf`에서 글자 하나까지 베껴 왔다 — 타이포를 한 번 바꾸면 세 곳을
+  // 고쳐야 했고, 한 곳을 빼먹으면 홈에 제목이 두 크기로 선다.
+  //
+  // 이 구획은 카드를 세로로 쌓으므로(2026-09-22) `Carousel`이 아니라 `body`를 쓴다.
+  return <HomeShelf title="가격이 내려가는 티켓" label="가격이 내려가는 매물 목록" body={<>
     {preview && <p className="text-xs text-muted">미리보기 · 예시 데이터입니다.</p>}
     {loading && <LoadingState message="티켓 가격을 확인하고 있어요." />}
     {error != null ? <ErrorState error={error} title="티켓 가격을 불러오지 못했어요." action={<Button onClick={() => reload.current()}>다시 시도</Button>} />
@@ -151,5 +155,5 @@ export default function HomeDutchSection({ load, preview = false, detailPath = (
           </li>
         })}
       </ul>}
-  </section>
+  </>} />
 }
