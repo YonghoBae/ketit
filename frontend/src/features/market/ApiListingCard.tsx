@@ -142,13 +142,18 @@ export default function ApiListingCard({
 }
 
 /**
- * `방금 올라온 매물` 세로 리스트 한 행. `recent-listings`는 dutch 피드와 같은 스키마라
+ * `방금 올라온 매물` 한 행. `recent-listings`는 dutch 피드와 같은 스키마라
  * `venueName`·`delivery`가 없다 — 기본 카드는 그 값을 요구하므로 그대로 못 쓴다. 매물 카드를
  * 다섯 번째로 만드는 대신 여기에 필요한 필드만 받는 변형을 둔다.
  *
- * 이 리스트는 캐로셀 트랙이 아니라 `<ul>`을 `gap-6`(24px)로 세로로 쌓은 것이라 `HomeShelf`가
- * 절취선을 빼야 했던 이유(노치 16px가 트랙 간격 `gap-2` 8px보다 커서 이웃과 붙어 보임)가
- * 적용되지 않는다. 그래서 절취선을 남긴다.
+ * **홈 `가격이 내려가는 티켓` 카드와 같은 골격이다**(2026-09-22) — 좌측 썸네일 + `공연명 /
+ * 회차·좌석 / 가격·할인 배지·정가 / 마지막 한 줄`. 두 구획이 카드 모양으로 갈리지 않고
+ * 마지막 한 줄의 내용으로만 갈린다(저기는 `다음 가격 · countdown`, 여기는 `4분 전`).
+ *
+ * **절취선을 뺐다.** 예전 주석은 이 리스트가 `gap-6`(24px) 세로 스택이라 `HomeShelf`의 노치
+ * 규칙이 적용되지 않는다고 적혀 있었는데, 그 사이 구획이 2행 가로 스크롤(`gap-x-3`·`gap-y-4`
+ * = 12px·16px)로 바뀌어 전제가 사라졌다. 노치 16px < 카드 간격 24px이 `frontend/CLAUDE.md`의
+ * 조건이고 지금은 둘 다 그보다 좁아, 이웃 카드의 노치와 붙어 모래시계로 보인다.
  */
 export function ApiListingRow({ item, postedLabel }: {
   item: Pick<
@@ -174,21 +179,22 @@ export function ApiListingRow({ item, postedLabel }: {
         문서가 609px가 됐고, 뷰포트 기준으로 폭을 잡는 `MobileBottomNav`(`w-full`)까지 같이
         넘쳐 하단 탭 다섯 개가 화면 밖으로 밀렸다.
       */
-      className="relative flex gap-3 rounded-md bg-surface p-3 transition-transform hover:-translate-y-0.5"
+      className="relative flex min-w-0 items-stretch gap-3 rounded-lg border border-line bg-surface p-3 text-ink transition-[border-color,transform] hover:-translate-y-0.5 hover:border-green focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-deep"
     >
-      <PosterImage src={item.posterUrl} alt="" width={160} height={220} className="-my-3 -ml-3 w-20 shrink-0 self-stretch rounded-l-md object-cover" />
-      <TicketTear />
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <div className="flex flex-wrap items-center gap-1">
-          {item.type === 'DUTCH' && <span className="rounded-pill bg-orange-soft px-2 py-0.5 text-xs font-semibold">자동인하</span>}
-          <span className="ml-auto text-xs text-ink-secondary">{postedLabel}</span>
-        </div>
-        <h3 className="truncate text-sm font-bold text-ink">{item.performanceTitle}</h3>
-        <p className="truncate text-xs text-ink-secondary">{date} · {seat} · {item.quantity}매</p>
-        <div className="mt-auto flex flex-wrap items-baseline gap-x-2">
-          <p className="text-base font-bold text-ink">{won(item.currentUnitPrice)}</p>
-          <p className="text-xs text-ink-secondary">정가 {won(item.faceValue)}{item.discountRate > 0 ? ` · ${item.discountRate}% 낮음` : ''}</p>
-        </div>
+      <PosterImage src={item.posterUrl} alt="" width={120} height={160} className="aspect-[3/4] w-16 shrink-0 self-start rounded-md bg-soft object-cover" />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <h3 className="line-clamp-1 break-words text-[13px] font-medium leading-[1.42] text-ink-secondary [overflow-wrap:anywhere]">{item.performanceTitle}</h3>
+        <p className="line-clamp-1 break-words text-[11.5px] text-muted [overflow-wrap:anywhere]">{date} · {seat} · {item.quantity}매</p>
+        <p className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1 tabular-nums">
+          <strong className="text-[19px] font-extrabold leading-tight">{won(item.currentUnitPrice)}</strong>
+          {item.type === 'DUTCH' && <span className="rounded-pill bg-orange-soft px-2 py-0.5 text-[11px] font-semibold leading-none">자동인하</span>}
+          {item.discountRate > 0 && <span className="rounded-sm bg-green-deep px-1.5 py-0.5 text-[11px] font-extrabold leading-none text-white">{item.discountRate}% 인하</span>}
+          <s className="text-[11.5px] font-normal text-muted">정가 {won(item.faceValue)}</s>
+        </p>
+        {/* 이 구획이 파는 것은 "언제 올라왔나"다. 자동인하 카드가 마지막 줄에 `다음 가격 ·
+            countdown`을 두는 자리와 같은 자리다. 초록이 아닌 이유는 이것이 행동 신호가
+            아니라 사실이기 때문이다 — 초록은 값이 내려간다는 뜻으로 이미 쓰고 있다. */}
+        <p className="mt-1 text-[11.5px] leading-tight text-muted">{postedLabel}</p>
       </div>
       <span className="sr-only">매물 보기</span>
     </Link>

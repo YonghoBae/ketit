@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router'
 import { won } from '../data/mockData'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
+import PosterImage from '../features/common/PosterImage'
 import { EmptyNote } from '../features/my/ui'
 import { usePerformanceDetail } from '../api/usePerformanceDetail'
 import { catalogApi, genreLabel } from '../api/catalog'
@@ -74,14 +75,9 @@ export default function PerformanceDetailPage() {
       <h1 className="sr-only">공연 상세</h1>
       <div className="grid grid-cols-1 gap-6 md:grid-cols-[320px_1fr]">
         <div className="relative -mx-4 grid h-[268px] place-items-center overflow-hidden bg-ink md:mx-0 md:h-auto md:self-start md:rounded-md">
-          {performance.posterUrl ? (
-            <>
-              <div aria-hidden="true" className="absolute inset-0 scale-125 bg-cover bg-center opacity-45 blur-xl" style={{ backgroundImage: `url(${performance.posterUrl})` }} />
-              <img src={performance.posterUrl} alt={`${performance.title} 포스터`} width={320} height={480} className="relative aspect-[2/3] h-[236px] w-auto rounded-md object-cover shadow-md md:h-auto md:w-full" />
-            </>
-          ) : (
-            <div className="grid aspect-[2/3] h-[236px] place-items-center rounded-md border border-line bg-soft px-6 text-center text-sm font-bold text-ink-secondary md:h-auto md:w-full">포스터 준비 중</div>
-          )}
+          {/* 티켓 상세(`ApiTicketDetailPage`)와 같은 짜임이다. 자세한 것은 그쪽 주석. */}
+          {performance.posterUrl && <div aria-hidden="true" className="absolute inset-0 scale-125 bg-cover bg-center opacity-45 blur-xl" style={{ backgroundImage: `url(${performance.posterUrl})` }} />}
+          <PosterImage src={performance.posterUrl} alt={`${performance.title} 포스터`} width={320} height={480} className="relative aspect-[2/3] h-[236px] w-auto rounded-md bg-soft object-cover shadow-md md:h-auto md:w-full" />
         </div>
 
         <div className="flex min-w-0 flex-col gap-5">

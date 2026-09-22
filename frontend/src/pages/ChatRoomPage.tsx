@@ -77,7 +77,7 @@ function Room({ roomId, token }: { roomId: number; token: string | null }) {
           프로필·신고는 바 아래 미니 링크 줄로 내린다 — 둘 다 주문 상세에도 있다. */}
       <section aria-label="거래 정보" className="-mx-4 -mt-4 grid gap-1.5 border-b border-line bg-surface px-4 py-2.5 md:mx-0 md:mt-0 md:rounded-lg md:border">
         <div className="grid grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-2.5">
-          <PosterImage src={performance?.posterUrl} fallbackLabel="KETIT" className="size-10 rounded-sm border border-line-subtle bg-soft object-cover" />
+          <PosterImage src={performance?.posterUrl} className="size-10 rounded-sm border border-line-subtle bg-soft object-cover" />
           <div className="min-w-0">
             <strong className="block truncate text-[13px] font-extrabold text-ink">{performance?.title ?? '공연 티켓 거래'}</strong>
             <p className="truncate text-[11px] text-ink-secondary">{listing ? `${new Date(listing.sessionStartsAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} · ${listing.seatGrade}${listing.zone ? ` ${listing.zone}` : ''}${listing.rowNo ? ` ${listing.rowNo}열` : ''} · ${chat.room.quantity}매 · ${total.toLocaleString('ko-KR')}원` : `${chat.room.quantity}매 · ${total.toLocaleString('ko-KR')}원 · 안전결제 완료`}</p>

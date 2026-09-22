@@ -32,22 +32,22 @@ const show = (load: DutchLoader) => render(<MemoryRouter><HomeDutchSection load=
 afterEach(() => vi.restoreAllMocks())
 
 describe('홈 Dutch', () => {
-  it('실제 응답의 포스터·공연·좌석·수량·정가·현재가·할인율만 표시한다', async () => {
+  it('서버가 준 값만 표시한다 — 포스터·공연·좌석·수량·정가·현재가·할인율과 다음 인하', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(Date.parse(pricedAt))
-    show(async () => page())
+    const { container } = show(async () => page())
 
     expect(await screen.findByText(item.performanceTitle)).toBeInTheDocument()
     expect(screen.getByRole('img', { name: `${item.performanceTitle} 포스터` })).toHaveAttribute('src', item.posterUrl)
     expect(screen.getByText('VIP · 1층 · 2열 · 2매')).toBeInTheDocument()
     expect(screen.getByText('80,000원')).toBeInTheDocument()
     expect(screen.getByText('정가 132,000원')).toBeInTheDocument()
-    // 리드 카드는 숫자와 단위를 나눠 그린다 — 할인율이 카드에서 가장 큰 글자여야 하기 때문이다.
-    expect(screen.getByText('39')).toBeInTheDocument()
-    expect(screen.getByText('% 인하')).toBeInTheDocument()
-    expect(screen.queryByText('70,000원')).not.toBeInTheDocument()
+    expect(screen.getByText('39% 인하')).toBeInTheDocument()
+    // 이 구획의 본문. 다음 가격은 서버의 nextUnitPrice 그대로이며 프론트가 계산하지 않는다.
+    expect(screen.getByText('다음 70,000원 · 00:00:02')).toBeInTheDocument()
+    // 막대는 정가→최저가 구간에서 내려온 비율이다. (132,000-80,000)/(132,000-60,000) = 72%
+    expect(container.querySelector('[style*="width: 72%"]')).not.toBeNull()
     expect(screen.queryByText('최저가 60,000원')).not.toBeInTheDocument()
     expect(screen.getByRole('link')).toHaveAttribute('href', '/tickets/93')
-    expect(screen.queryByText('00:00:02')).not.toBeInTheDocument()
   })
 
   it('로딩과 빈 목록을 구분한다 — 빈 목록은 구획째 사라진다', async () => {
@@ -70,20 +70,22 @@ describe('홈 Dutch', () => {
     expect(load).toHaveBeenCalledTimes(2)
   })
 
-  it('브라우저 시각과 pricedAt의 offset으로 다음 갱신 시점을 계산하되 카드에는 노출하지 않는다', async () => {
+  it('브라우저 시각이 14년 어긋나도 pricedAt offset으로 카운트다운을 센다', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2040-01-01T00:00:00Z'))
     show(async () => page())
     await screen.findByText(item.performanceTitle)
-    expect(screen.queryByText('00:00:02')).not.toBeInTheDocument()
+    expect(screen.getByText('다음 70,000원 · 00:00:02')).toBeInTheDocument()
     expect(presentation(item, Date.parse(pricedAt) + 1000).remaining).toBe(1)
     expect(item.currentUnitPrice).toBe(80000)
   })
 
   it('서버 최저가 응답에서는 countdown을 만들지 않는다', async () => {
     const floor = { ...item, currentUnitPrice: 60000, discountRate: 54, dutch: { floorPrice: 60000, nextDropAt: null, nextUnitPrice: null } }
-    show(async () => page([floor]))
+    const view = show(async () => page([floor]))
     expect(await screen.findByText('최저가 도달')).toBeInTheDocument()
-    expect(screen.queryByText(/다음 인하까지/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/^다음 /)).not.toBeInTheDocument()
+    // 최저가에 닿으면 막대가 가득 찬다.
+    expect(view.container.querySelector('[style*="width: 100%"]')).not.toBeNull()
   })
 
   it('0초에 목록 전체를 재조회하고 서버가 준 새 가격으로 교체한다', async () => {

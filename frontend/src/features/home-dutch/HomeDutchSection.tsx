@@ -3,14 +3,43 @@ import { Link } from 'react-router'
 import { won } from '../../data/mockData'
 import Button from '../common/Button'
 import { ErrorState, LoadingState } from '../common/AsyncState'
-import { presentation, type DutchItem, type DutchLoader } from './model'
+import { countdown, presentation, type DutchItem, type DutchLoader } from './model'
 import PosterImage from '../common/PosterImage'
 
-/** 좌석 한 줄. 리드 카드와 작은 카드가 같은 문장을 써야 둘이 갈라지지 않는다. */
+/** 좌석 한 줄. 모든 카드가 같은 문장을 써야 카드끼리 갈라지지 않는다. */
 function seatLine(item: DutchItem) {
   const seat = [item.seatGrade, item.floor ? `${item.floor}층` : '', item.zone, item.rowNo ? `${item.rowNo}열` : '']
     .filter(Boolean).join(' · ')
   return `${seat} · ${item.quantity}매`
+}
+
+/**
+ * 이 구획의 본문 한 줄 — `다음 174,000원 · 00:42:10`. 승인 시안(`prototype_04_lastcall.html`의
+ * `dutch-card`)이 카드의 절반을 여기에 쓰고, `frontend/DESIGN.md`가 인하 예고를
+ * `{color.green-deep}` 글자로 못박았다.
+ *
+ * 서버가 준 `nextUnitPrice`를 그대로 적는다 — 프론트가 다음 가격을 계산하지 않는다는 규칙은
+ * 현재가와 똑같이 여기에도 적용된다(`home-dutch/README.md`).
+ */
+function dropLine(item: DutchItem, state: ReturnType<typeof presentation>) {
+  if (state.remaining === null || item.dutch.nextUnitPrice === null) return state.label
+  return `다음 ${won(item.dutch.nextUnitPrice)} · ${countdown(state.remaining)}`
+}
+
+/**
+ * 정가에서 최저가까지 얼마나 내려왔는가(%). 최저가에 닿으면 가득 찬다.
+ *
+ * 남은 시간이 아니라 내려온 값을 재는 이유는, 한 카드의 막대가 1초마다 조금씩 차면
+ * "다음 인하까지"와 같은 말이 되어 바로 위 줄과 중복되기 때문이다. 이 막대는 매물끼리
+ * 비교되는 값 — 어느 것이 바닥에 가까운가 — 을 말한다.
+ *
+ * `faceValue <= floorPrice`는 정상 데이터가 아니지만(정가보다 높은 최저가) 0으로 나누지
+ * 않도록 가득 찬 것으로 본다.
+ */
+function dropProgress(item: DutchItem) {
+  const span = item.faceValue - item.dutch.floorPrice
+  if (span <= 0) return 100
+  return Math.min(100, Math.max(0, Math.round(((item.faceValue - item.currentUnitPrice) / span) * 100)))
 }
 
 export default function HomeDutchSection({ load, preview = false, detailPath = (id) => `/tickets/${id}` }: {
@@ -86,60 +115,41 @@ export default function HomeDutchSection({ load, preview = false, detailPath = (
   // 규칙이 따로 있다(S15P21B105-200 최종 리뷰 I1).
   if (!loading && error == null && items.length === 0) return null
 
-  // 서버 정렬은 현재가 오름차순이다(LIST-DUTCH-008). 이 구획이 앞세울 것은 싼 값이 아니라
-  // 많이 내려간 값이라 할인율로 다시 고른다 — 목록 순서 자체는 서버 것을 그대로 둔다.
-  const lead = items.length > 0 ? items.reduce((best, item) => (item.discountRate > best.discountRate ? item : best)) : undefined
-  const rest = items.filter((item) => item !== lead)
-
   return <section aria-labelledby={heading} className="min-w-0 space-y-3">
     <div><h2 id={heading} className="text-[26px] font-extrabold leading-tight tracking-[-0.05em] text-ink [text-wrap:balance]">가격이 내려가는 티켓</h2></div>
     {preview && <p className="text-xs text-muted">미리보기 · 예시 데이터입니다.</p>}
     {loading && <LoadingState message="티켓 가격을 확인하고 있어요." />}
     {error != null ? <ErrorState error={error} title="티켓 가격을 불러오지 못했어요." action={<Button onClick={() => reload.current()}>다시 시도</Button>} />
-      : !loading && <div className="flex min-w-0 flex-col gap-3">
-        {/* 가장 많이 내려간 매물 하나를 크게 세운다. 이 구획이 파는 것은 목록이 아니라
-            "얼마나 내려갔나"라서, 할인율이 카드에서 가장 큰 글자여야 한다. */}
-        {lead && (() => {
-          const state = presentation(lead, serverNow)
-          return <Link to={detailPath(lead.listingId)} reloadDocument={preview} className="flex min-w-0 items-center gap-4 overflow-hidden rounded-lg border border-line bg-surface p-3 text-ink transition-[border-color,transform] hover:-translate-y-0.5 hover:border-green focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-deep sm:gap-5 sm:p-4">
-            <PosterImage src={lead.posterUrl} alt={`${lead.performanceTitle} 포스터`} width={168} height={224} className="aspect-[3/4] w-28 shrink-0 rounded-md bg-soft object-cover sm:w-36" />
-            <div className="flex min-w-0 flex-1 flex-col">
-              <p className="flex items-baseline gap-1 text-brand-green"><span className="text-[40px] font-extrabold leading-none tracking-[-0.05em] tabular-nums sm:text-5xl">{lead.discountRate}</span><span className="text-base font-bold">% 인하</span></p>
-              <h3 className="mt-2 line-clamp-2 break-words text-base font-bold leading-snug [overflow-wrap:anywhere]">{lead.performanceTitle}</h3>
-              <p className="mt-1 line-clamp-1 break-words text-xs text-ink-secondary [overflow-wrap:anywhere]">{seatLine(lead)}</p>
-              <p className="mt-3 flex flex-wrap items-baseline gap-x-2 tabular-nums"><strong className="text-xl font-extrabold">{won(lead.currentUnitPrice)}</strong><s className="text-xs font-normal text-muted">정가 {won(lead.faceValue)}</s></p>
-              {state.label && <p className="mt-1 text-[11px] text-ink-secondary">{state.label}</p>}
-            </div>
-          </Link>
-        })()}
-        {/* 나머지는 격자다. 가로 스크롤러였는데 이 구획의 `limit` 기본값이 3이라
-            (`docs/api/listing-api.md` GET /api/home/dutch-listings) 리드를 뺀 나머지는 늘 두 장이고,
-            390px에서 실측하면 scrollWidth와 clientWidth가 둘 다 390이었다 — 넘길 것이 없는데
-            카드 폭만 152px로 묶여 오른쪽에 42px이 빈 채로 남았다. 격자는 폭을 채우고,
-            limit을 올려도 그대로 접힌다. 데스크톱은 열을 1fr로 두지 않고 13.5rem 고정폭으로
-            채운다 — 1200px를 두 장이 나눠 가지면 포스터 카드가 594px까지 부푼다. */}
-        {rest.length > 0 && <ul className="grid grid-cols-2 gap-3 md:grid-cols-[repeat(auto-fill,minmax(0,13.5rem))]">
-          {rest.map((item) => {
-            const state = presentation(item, serverNow)
-            return <li key={item.listingId} className="min-w-0">
-              {/* 리드 카드와 같은 면(테두리·흰 배경)을 쓴다. 예전에는 포스터와 글자만 페이지 위에
-                  떠 있어서 한 구획 안에 카드가 두 종류로 보였다. */}
-              <Link to={detailPath(item.listingId)} reloadDocument={preview} className="flex h-full min-w-0 flex-col overflow-hidden rounded-lg border border-line bg-surface text-ink transition-[border-color,transform] hover:-translate-y-0.5 hover:border-green focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-deep">
-                <span className="relative block">
-                  <PosterImage src={item.posterUrl} alt={`${item.performanceTitle} 포스터`} width={174} height={232} className="aspect-[3/4] w-full bg-soft object-cover" />
-                  <span className="absolute left-1.5 top-1.5 rounded-sm bg-green-deep px-1.5 py-0.5 text-[11px] font-extrabold text-white">{item.discountRate}%</span>
+      : !loading && <ul className="flex min-w-0 flex-col gap-3">
+        {items.map((item) => {
+          const state = presentation(item, serverNow)
+          return <li key={item.listingId} className="min-w-0">
+            <Link to={detailPath(item.listingId)} reloadDocument={preview} className="flex min-w-0 items-stretch gap-3 overflow-hidden rounded-lg border border-line bg-surface p-3 text-ink transition-[border-color,transform] hover:-translate-y-0.5 hover:border-green focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-deep">
+              <PosterImage src={item.posterUrl} alt={`${item.performanceTitle} 포스터`} width={120} height={160} className="aspect-[3/4] w-20 shrink-0 self-start rounded-md bg-soft object-cover" />
+              <div className="flex min-w-0 flex-1 flex-col">
+                <h3 className="line-clamp-1 break-words text-[13px] font-medium leading-[1.42] text-ink-secondary [overflow-wrap:anywhere]">{item.performanceTitle}</h3>
+                <p className="line-clamp-1 break-words text-[11.5px] text-muted [overflow-wrap:anywhere]">{seatLine(item)}</p>
+                <p className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1 tabular-nums">
+                  <strong className="text-[19px] font-extrabold leading-tight">{won(item.currentUnitPrice)}</strong>
+                  {/* 배지는 가격 바로 옆에 둔다. 정가를 사이에 끼우면 375px에서 배지만 다음 줄로
+                      밀려 혼자 한 줄을 차지했다. 줄이 모자라면 덜 중요한 정가가 밀려야 한다. */}
+                  {item.discountRate > 0 && <span className="rounded-sm bg-green-deep px-1.5 py-0.5 text-[11px] font-extrabold leading-none text-white">{item.discountRate}% 인하</span>}
+                  <s className="text-[11.5px] font-normal text-muted">정가 {won(item.faceValue)}</s>
+                </p>
+                {/* 이 구획이 파는 것은 "얼마인가"가 아니라 "얼마로, 언제 내려가는가"다. 값이 아직
+                    확정되지 않은 상태(`가격 확인 중`)도 같은 자리에 같은 크기로 적는다 — 상태마다
+                    줄이 생겼다 없어지면 1초마다 카드 높이가 흔들린다. */}
+                <p className="mt-1 text-[11.5px] font-semibold leading-tight text-green-deep tabular-nums">{dropLine(item, state)}</p>
+                {/* 정가에서 최저가까지 얼마나 내려왔는지. 위 문장과 같은 값을 다르게 말할 뿐이라
+                    보조기기에는 숨긴다. 폭 전환은 compositor 친화 속성이 아니지만 1초에 한 번,
+                    재조회가 새 가격을 가져온 순간에만 움직인다. */}
+                <span aria-hidden className="mt-1.5 block h-1 overflow-hidden rounded-pill bg-soft">
+                  <span className="block h-full rounded-pill bg-green-deep transition-[width] duration-500 motion-reduce:transition-none" style={{ width: `${dropProgress(item)}%` }} />
                 </span>
-                <span className="flex min-w-0 flex-1 flex-col p-2.5">
-                  {/* 2.84em = leading-[1.42] 두 줄. 2.4em이면 두 줄짜리 제목이 예약한 자리를 넘겨
-                      카드마다 높이가 달라진다. */}
-                  <span className="line-clamp-2 min-h-[2.84em] break-words text-[13px] font-medium leading-[1.42] text-ink-secondary [overflow-wrap:anywhere]">{item.performanceTitle}</span>
-                  <span className="mt-1 text-[19px] font-extrabold leading-tight tabular-nums">{won(item.currentUnitPrice)}</span>
-                  <span className="mt-0.5 text-[11.5px] text-muted">{state.label || seatLine(item)}</span>
-                </span>
-              </Link>
-            </li>
-          })}
-        </ul>}
-      </div>}
+              </div>
+            </Link>
+          </li>
+        })}
+      </ul>}
   </section>
 }
