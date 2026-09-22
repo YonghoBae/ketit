@@ -10,7 +10,7 @@ import { EmptyNote } from '../features/my/ui'
 import Carousel from '../features/common/Carousel'
 import ApiListingCard from '../features/market/ApiListingCard'
 import LastcallSessionCard from '../features/market/LastcallSessionCard'
-import { mockListingItem } from '../features/market/mockListingItem'
+import { mockListingItem, mockSessionStartsAt } from '../features/market/mockListingItem'
 
 type ViewMode = 'list' | 'calendar'
 /**
@@ -320,16 +320,19 @@ export default function LastcallPage({ embedded = false }: { embedded?: boolean 
     [days],
   )
 
+  const monthPrefix = selectedDate.slice(0, 7)
   const items = useMemo<MockLastcallItem[]>(() => {
     if (USE_REAL_API) return []
     return [...tickets, ...lastcallExtraTickets].flatMap((ticket) => {
-      const match = ticket.dateLabel.match(/^(\d{1,2})\/(\d{1,2}).*?(\d{1,2}):(\d{2})/)
-      if (!match) return []
-      const startsAt = new Date(2026, Number(match[1]) - 1, Number(match[2]), Number(match[3]), Number(match[4]))
-      if (startsAt.getFullYear() !== year || startsAt.getMonth() !== month) return []
+      // `dateLabel`을 시각으로 바꾸는 곳은 `mockSessionStartsAt` 하나다. 여기서 한 번 더
+      // 파싱하면서 `new Date(2026, …)`로 만들었더니 그 값이 **브라우저 시간대**의 19:30이
+      // 됐고, 화면은 그걸 다시 서울 기준으로 찍는다 — 한국에서만 두 변환이 상쇄돼 맞아
+      // 보였다. UTC에서 열면 9/9 19:30 공연이 9/10 04:30으로 밀린다.
+      const startsAt = new Date(mockSessionStartsAt(ticket))
+      if (!dateKey(startsAt).startsWith(monthPrefix)) return []
       return [{ id: ticket.id, startsAt, title: ticket.title, venue: ticket.venue, seat: `${ticket.seatGrade} ${ticket.seatDetail}`, quantity: Number(ticket.quantityLabel.match(/\d+/)?.[0] ?? 1), price: ticket.price, poster: ticket.poster, to: `/tickets/${ticket.id}`, performanceTo: `/performances/${ticket.id}`, card: mockListingItem(ticket) }]
     })
-  }, [month, tickets, year])
+  }, [monthPrefix, tickets])
   const byDate = useMemo(() => {
     const grouped = new Map<string, MockLastcallItem[]>()
     items.forEach((item) => grouped.set(dateKey(item.startsAt), [...(grouped.get(dateKey(item.startsAt)) ?? []), item]))
