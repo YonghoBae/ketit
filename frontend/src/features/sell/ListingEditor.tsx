@@ -24,6 +24,31 @@ const stepAmountOptions = ['1000', '2000', '5000', '10000']
 /** 한 매물의 매수 상한. 서버 계약은 1 이상만 정하지만, 좌석 번호 칸이 매수만큼 생기는 화면에서 무제한은 화면을 깨뜨린다. */
 const MAX_QUANTITY = 20
 const stepIntervalOptions = [['10', '10분'], ['30', '30분'], ['60', '1시간'], ['180', '3시간'], ['1440', '하루']] as const
+
+function SessionDateTimeField({ value, error, onConfirm, onCancel }: {
+  value: string
+  error?: string
+  onConfirm: (value: string) => void
+  onCancel: () => void
+}) {
+  const [date, setDate] = useState(value.slice(0, 10))
+  const [time, setTime] = useState(value.slice(11, 16))
+
+  const complete = /^\d{4}-\d{2}-\d{2}$/.test(date) && /^\d{2}:\d{2}$/.test(time)
+  return <fieldset className="grid gap-3 rounded-md border border-line bg-surface p-4" aria-describedby={error ? 'session-datetime-error' : undefined}>
+    <legend className="px-1 text-sm font-bold text-ink">공연 회차 일시</legend>
+    <p className="text-xs text-ink-secondary">티켓에 적힌 날짜와 시간을 선택한 뒤 확인을 눌러주세요.</p>
+    <div className="grid grid-cols-2 gap-3">
+      <label className="grid gap-2 text-sm font-bold text-ink">날짜<input type="date" className={fieldClass} value={date} onChange={(event) => setDate(event.target.value)} /></label>
+      <label className="grid gap-2 text-sm font-bold text-ink">시간<input type="time" className={fieldClass} value={time} onChange={(event) => setTime(event.target.value)} /></label>
+    </div>
+    {error && <p id="session-datetime-error" role="alert" className="text-sm text-red-800">{error}</p>}
+    <div className="grid grid-cols-2 gap-3">
+      <button type="button" className={buttonClass('secondary')} onClick={onCancel}>취소</button>
+      <button type="button" className={buttonClass('accent')} disabled={!complete} onClick={() => onConfirm(`${date}T${time}`)}>확인</button>
+    </div>
+  </fieldset>
+}
 /** 서버 필드 오류를 화면 라벨로 옮긴다. 없으면 API 필드명이 그대로 사용자에게 보인다. */
 const fieldLabels: Record<string, string> = {
   performanceId: '공연', sessionStartsAt: '공연 회차 일시', quantity: '매수', seatType: '좌석 형태',
@@ -240,7 +265,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
           </div>
           {/* 자유 입력은 세 경우만: 사용자가 '목록에 없어요'를 눌렀거나, 회차 목록이 비었거나, 사진에서 읽은 회차가 목록에 없을 때.
               사진 회차가 칩과 같으면 칩만 켜져 있어야 한다 — 둘 다 보이면 어느 쪽이 진짜인지 헷갈린다. */}
-          {(freeSession || (!sessions.length && !sessionLoading) || (draft.session && !sessionLoading && !sessions.some((item) => seoulInput(item.startsAt) === draft.session))) && text('session', '공연 회차 일시', { type: 'datetime-local', hint: '티켓에 적힌 날짜와 시간' })}
+          {(freeSession || (!sessions.length && !sessionLoading) || (draft.session && !sessionLoading && !sessions.some((item) => seoulInput(item.startsAt) === draft.session))) && <SessionDateTimeField key={draft.session} value={draft.session} error={errors.session} onCancel={() => setFreeSession(false)} onConfirm={(value) => { change('session', value); setErrors((current) => Object.fromEntries(Object.entries(current).filter(([key]) => key !== 'session'))); setFreeSession(false) }} />}
           {!freeSession && errors.session && <p role="alert" className="text-sm text-red-800">{errors.session}</p>}
         </div>}
       </>}
