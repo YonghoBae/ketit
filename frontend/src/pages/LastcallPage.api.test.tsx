@@ -19,6 +19,16 @@ const row = (sessionId: number, startsAt: string, title: string) => ({
 
 const emptyPage = { items: [], nextCursor: null, hasNext: false }
 
+/**
+ * 전체보기는 "오늘부터 7일"이라 기대값이 실행 날짜에 달려 있다. 시계를 고정하는 대신
+ * 화면과 같은 방식(서울 기준)으로 기대값을 계산한다 — `vi.setSystemTime`은 가짜 타이머를
+ * 요구해서 testing-library의 비동기 대기와 얽힌다.
+ */
+const kstDay = (offset: number) => new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit',
+}).format(new Date(Date.now() + offset * 86_400_000))
+const kstToday = () => kstDay(0)
+
 function LocationProbe() {
   return <output data-testid="location">{useLocation().search}</output>
 }
@@ -143,35 +153,75 @@ describe('임박 공연 — 전용 엔드포인트', () => {
     expect(list.mock.calls.map(([only]) => only.from)).toEqual(['2027-01-15', '2027-02-01'])
   })
 
-  it('리스트 보기에도 달력 격자가 있어 날짜를 고를 수 있다', async () => {
+  it('두 보기가 실제로 다른 것을 그린다 — 전체보기는 달력도 월 이동도 없다', async () => {
     vi.spyOn(lastcall, 'loadLastcallCalendar').mockResolvedValue([
       { date: '2026-10-07', performanceCount: 2 },
-      { date: '2026-10-15', performanceCount: 3 },
     ])
-    const list = vi.spyOn(lastcall, 'loadLastcall').mockResolvedValue(emptyPage)
+    vi.spyOn(lastcall, 'loadLastcall').mockResolvedValue(emptyPage)
     const user = userEvent.setup()
-    renderPage('/lastcall?view=list&date=2026-10-07')
+    renderPage('/lastcall?view=calendar&date=2026-10-07')
 
-    // 실데이터에서는 두 보기가 똑같이 "고른 하루"만 보여주므로 달력을 달력 보기에만 두면
-    // 리스트 보기에 남는 내비게이션이 월 화살표뿐이다. `changeMonth`는 그 달 1일로 옮기니
-    // 리스트 보기에서 도달할 날짜가 진입 시 `date`와 각 달 1일뿐이었다 — 토글이 쓸 수
-    // 없는 모드를 하나 제공했다.
-    await user.click(await screen.findByRole('button', { name: '10월 15일, 임박 공연 3개' }))
-    await waitFor(() => expect(list.mock.calls.at(-1)![0])
-      .toMatchObject({ from: '2026-10-15', to: '2026-10-15' }))
-    // 날짜를 고르려고 보기를 바꾸게 만들지 않는다 — 리스트 보기 그대로다.
-    expect(screen.getByRole('button', { name: '리스트 보기' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByTestId('location')).toHaveTextContent('view=list')
+    // 달력 보기: 격자와 월 이동이 있다.
+    expect(await screen.findByRole('button', { name: '10월 7일, 임박 공연 2개' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '다음 달' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '전체보기' }))
+
+    // 전체보기: 둘 다 없다. 예전에는 `view`를 보지 않아 두 보기가 같은 화면이었고, 토글이
+    // 눌리기는 하는데 아무것도 바뀌지 않는 죽은 버튼 두 개였다.
+    expect(screen.queryByRole('button', { name: '10월 7일, 임박 공연 2개' })).not.toBeInTheDocument()
+    // 오늘부터 7일은 달과 무관하다. 화살표를 남기면 눌러도 목록이 그대로인 죽은 컨트롤이 된다.
+    expect(screen.queryByRole('button', { name: '다음 달' })).not.toBeInTheDocument()
   })
 
-  it('보기를 바꿔도 고른 달과 날짜를 유지한다', async () => {
+  it('전체보기는 오늘부터 7일을 조회한다 — 고른 날짜를 보지 않는다', async () => {
+    vi.spyOn(lastcall, 'loadLastcallCalendar').mockResolvedValue([])
+    const list = vi.spyOn(lastcall, 'loadLastcall').mockResolvedValue(emptyPage)
+    // 진입 시 `date`가 한참 뒤인데도 전체보기의 범위는 오늘부터다 — 이 보기는 날짜를
+    // 고르는 화면이 아니라 "지금부터 가까운 것"을 훑는 화면이다.
+    renderPage('/lastcall?view=list&date=2027-12-25')
+
+    await waitFor(() => expect(list).toHaveBeenCalled())
+    expect(list.mock.calls[0]![0]).toMatchObject({ from: kstToday(), to: kstDay(6) })
+  })
+
+  it('전체보기는 날짜로 묶고 처음 이틀은 오늘·내일로 적는다', async () => {
+    vi.spyOn(lastcall, 'loadLastcallCalendar').mockResolvedValue([])
+    vi.spyOn(lastcall, 'loadLastcall').mockResolvedValue({
+      items: [
+        row(1, `${kstToday()}T14:00:00+09:00`, '오늘 공연'),
+        row(2, `${kstDay(1)}T19:00:00+09:00`, '내일 공연'),
+        row(3, `${kstDay(4)}T19:00:00+09:00`, '나흘 뒤 공연'),
+      ],
+      nextCursor: null,
+      hasNext: false,
+    })
+    renderPage('/lastcall?view=list')
+
+    expect(await screen.findByRole('heading', { name: '오늘' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '내일' })).toBeInTheDocument()
+    // 이틀을 넘기면 이름이 아니라 날짜다.
+    const fourth = kstDay(4)
+    const weekday = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', weekday: 'short' })
+      .format(new Date(`${fourth}T00:00:00+09:00`))
+    expect(screen.getByRole('heading', {
+      name: `${Number(fourth.slice(5, 7))}월 ${Number(fourth.slice(8, 10))}일 (${weekday})`,
+    })).toBeInTheDocument()
+    expect(screen.getByText('오늘 공연')).toBeInTheDocument()
+    expect(screen.getByText('나흘 뒤 공연')).toBeInTheDocument()
+  })
+
+  it('보기를 바꿔도 고른 날짜를 유지한다', async () => {
     vi.spyOn(lastcall, 'loadLastcallCalendar').mockResolvedValue([])
     vi.spyOn(lastcall, 'loadLastcall').mockResolvedValue(emptyPage)
     const user = userEvent.setup()
     renderPage('/lastcall?view=calendar&date=2027-02-01')
 
     expect(await screen.findByText('2027년 2월')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '리스트 보기' }))
+    await user.click(screen.getByRole('button', { name: '전체보기' }))
+    expect(screen.getByTestId('location')).toHaveTextContent('date=2027-02-01')
+    // 되돌아오면 달력이 그 달 그대로다 — 전체보기를 거쳤다고 고른 날짜를 잃지 않는다.
+    await user.click(screen.getByRole('button', { name: '달력 보기' }))
     expect(screen.getByText('2027년 2월')).toBeInTheDocument()
     expect(screen.getByTestId('location')).toHaveTextContent('date=2027-02-01')
   })

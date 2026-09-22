@@ -5,8 +5,11 @@ import { describe, expect, it } from 'vitest'
 import App from '../App'
 import { StoreProvider } from '../data/store'
 
-function renderPage() {
-  return render(<StoreProvider><MemoryRouter initialEntries={['/lastcall']}><App /></MemoryRouter></StoreProvider>)
+// 기본 보기가 달력이므로(2026-09-23) 목업 리스트 보기를 보려면 `?view=list`를 준다.
+// 목업 경로의 리스트 보기는 여전히 달 전체를 날짜로 묶어 보여준다 — 실데이터 전체보기와
+// 다른 화면이고, 회차 축이 없어 지어낼 근거가 없으므로 그대로 둔다.
+function renderPage(path = '/lastcall') {
+  return render(<StoreProvider><MemoryRouter initialEntries={[path]}><App /></MemoryRouter></StoreProvider>)
 }
 
 describe('LastcallPage', () => {
@@ -38,9 +41,9 @@ describe('LastcallPage', () => {
     expect(screen.queryByRole('heading', { name: /2월 31일 \(/ })).not.toBeInTheDocument()
   })
   it('opens the standalone list page directly', () => {
-    renderPage()
+    renderPage('/lastcall?view=list')
     expect(screen.getByRole('heading', { name: '공연일로 찾는 임박 공연' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '리스트 보기' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '전체보기' })).toHaveAttribute('aria-pressed', 'true')
     const lastcall = screen.getByRole('region', { name: '공연일로 찾는 임박 공연' })
     expect(within(lastcall).getByText('뮤지컬 웃는 남자')).toBeInTheDocument()
     expect(within(lastcall).getByText('DAY6 2026 WORLD TOUR')).toBeInTheDocument()
@@ -100,7 +103,7 @@ describe('LastcallPage', () => {
   })
 
   it('moves between months and offers a search exit for an empty month', () => {
-    renderPage()
+    renderPage('/lastcall?view=list')
     fireEvent.click(screen.getByRole('button', { name: '다음 달' }))
     expect(screen.getByText('2026년 10월')).toBeInTheDocument()
     expect(screen.getByText('이달에는 임박 공연이 없어요')).toBeInTheDocument()
@@ -117,7 +120,7 @@ describe('LastcallPage', () => {
     await user.click(screen.getByRole('button', { name: '달력 보기' }))
     await user.click(screen.getByRole('button', { name: '다음 달' }))
     expect(screen.getByText('2026년 10월')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '리스트 보기' }))
+    await user.click(screen.getByRole('button', { name: '전체보기' }))
     expect(screen.getByText('2026년 10월')).toBeInTheDocument()
     expect(screen.getByText('이달에는 임박 공연이 없어요')).toBeInTheDocument()
   })
