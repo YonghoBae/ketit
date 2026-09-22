@@ -76,6 +76,27 @@ if (!globalThis.matchMedia) {
 }
 
 
+// Node 22부터 `globalThis.localStorage`가 런타임 자체에 생겼다. vitest의 jsdom 환경은
+// 이미 전역에 있는 이름을 덮지 않으므로 jsdom의 진짜 저장소가 올라오지 못하고, Node가
+// 심어 둔 쪽은 `--localstorage-file` 없이는 메서드가 없는 껍데기라 `localStorage.getItem
+// is not a function`으로 터진다 — Node 25에서 테스트 42개가 이것 하나로 깨졌다.
+// 코드가 아니라 실행 환경의 구멍이므로 위의 jsdom 보완들과 같은 자리에서 메운다.
+// jsdom 쪽이 정상으로 올라온 환경에서는 조건이 거짓이라 아무것도 하지 않는다.
+if (typeof globalThis.localStorage?.getItem !== 'function') {
+  const store = new Map<string, string>()
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key: string) => (store.has(key) ? store.get(key)! : null),
+      setItem: (key: string, value: string) => { store.set(String(key), String(value)) },
+      removeItem: (key: string) => { store.delete(String(key)) },
+      clear: () => { store.clear() },
+      key: (index: number) => [...store.keys()][index] ?? null,
+      get length() { return store.size },
+    },
+  })
+}
+
 // 조회 훅의 메모리 캐시는 모듈 수준이라 같은 파일의 테스트끼리 응답을 물려받는다.
 // 테스트마다 다른 목을 세우므로 매번 비운다.
 beforeEach(() => { clearListingSearchCache() })
