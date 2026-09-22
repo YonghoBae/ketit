@@ -866,11 +866,12 @@ discountRate     = ⌊(face_value - currentUnitPrice) × 100 / face_value⌋
 1. 요청 처리 시 서버 시각을 한 번 고정하여 `pricedAt`으로 사용한다.
 2. `listing.type = DUTCH`, `listing.status = AVAILABLE`, `deleted_at IS NULL`, `permanently_deleted_at IS NULL`, `listing_dutch.started_at <= pricedAt < performance_session.starts_at`인 행만 남긴다. `SOLD`·예약·결제 중·정책 정지·숨김·영구 삭제·시작 전·지난 회차 매물은 제외하고 최저가 도달 매물은 포함한다.
 3. `LIST-STATE-007`에 따라 정책 제재 매물은 `SUSPENDED_BY_POLICY`이므로 별도 `seller_status` 조건을 적용하지 않는다.
-4. 전체 적격 집합을 `currentUnitPrice ASC`, 판매자 `user.review_score DESC`(`NULL` 마지막), `listing.id ASC`로 정렬한 뒤 `limit`을 적용한다. 동일 공연의 서로 다른 매물은 허용하고 같은 `listingId`는 한 번만 반환한다.
+4. 전체 적격 집합을 **최저가 도달 여부 오름차순**(아직 내려가는 중인 매물이 먼저), `currentUnitPrice ASC`, 판매자 `user.review_score DESC`(`NULL` 마지막), `listing.id ASC`로 정렬한 뒤 `limit`을 적용한다. 동일 공연의 서로 다른 매물은 허용하고 같은 `listingId`는 한 번만 반환한다.
+5. 첫 단은 `LIST-DUTCH-008`이 정본이다. 최저가에 도달한 매물을 빼지 않고 뒤로만 민다 — 현재가만으로 정렬하면 가장 싼 값에 닿은 매물이 목록 앞을 차지해, 작은 `limit`의 홈 노출에 다음 하락을 기다리는 매물이 한 건도 남지 않는다.
 
 커서 (`LIST-DUTCH-009`)
 
-- `nextCursor`는 마지막 항목의 정렬 3중값 `(유효단가, 판매자 평점, listingId)`을 담은 불투명 문자열이다. **`GET /api/search/listings`와 정렬이 3단 전부 같으므로 커서도 같은 구현을 쓴다**(`SRCH-FLT-002`) — 새 인코딩을 만들지 않는다.
+- `nextCursor`는 마지막 항목의 정렬 4중값 `(최저가 도달 여부, 유효단가, 판매자 평점, listingId)`을 담은 불투명 문자열이다. **`GET /api/search/listings`와 커서를 공유하지 않는다** — 정렬 맨 앞의 `최저가 도달 여부`(`LIST-DUTCH-008`)가 검색에 없기 때문이다. 뒤 3단은 검색과 같지만 그 한 단이 빠진 커서를 받으면 keyset 조건이 경계를 잘못 넘어 바닥에 닿은 매물이 통째로 새거나 빠진다. 그래서 3중값 커서는 `400 MALFORMED_REQUEST`로 막는다.
 - `hasNext`와 `nextCursor != null`은 **항상 같다.** 어긋나면 클라이언트가 같은 페이지를 무한히 다시 받는다.
 - `pricedAt`은 페이지마다 새로 고정한다. 한 응답 안의 모든 행이 같은 시각의 스냅샷이면 충분하고, 계산 가격을 저장하지 않으므로 페이지를 넘기는 동안 시각을 얼려 둘 방법도 없다.
 - 그래서 **페이지를 넘기는 사이 가격이 내려간 매물이 이미 지나온 자리로 옮겨가 다음 페이지에서 빠질 수 있다.** `LIST-DUTCH-001`이 계산 가격을 저장하지 않기로 한 것의 직접적 귀결이며 커서를 보정하지 않는다 — `GET /api/search/listings`가 같은 상황을 같은 방식으로 처리한다(search-api.md §2.3).
