@@ -21,7 +21,10 @@ describe('ticket OCR interaction', () => {
     fireEvent.change(screen.getByLabelText('검증용 예시 응답'), { target: { value } })
     upload(); readTicket()
     await waitFor(() => expect(screen.queryByRole('button', { name: '티켓 읽는 중…' })).not.toBeInTheDocument())
-    if (value === 'partial') expect(screen.getByText('읽은 정보 확인')).toBeInTheDocument()
+    if (value === 'partial') {
+      expect(screen.queryByText('읽은 정보 확인')).not.toBeInTheDocument()
+      expect(screen.getByText(/읽어낸 정보가 없어요/)).toBeInTheDocument()
+    }
     if (value === 'empty') {
       expect(screen.queryByText('읽은 정보 확인')).not.toBeInTheDocument()
       // 판독 실패는 통신 오류가 아니므로 alert가 아니다. 그래도 화면이 침묵하면 안 된다.
@@ -43,7 +46,7 @@ describe('ticket OCR interaction', () => {
   })
 
   it('reviews partial results before applying and sends the selected image', async () => {
-    const result = { ...empty, faceValue: 132000 }
+    const result = { ...empty, performanceId: 101, performanceTitle: '인사이드 미 [대전]', faceValue: 132000 }
     const { read, onApply } = setup(vi.fn().mockResolvedValue(result))
     upload(); readTicket()
     await screen.findByText('읽은 정보 확인')
@@ -51,6 +54,14 @@ describe('ticket OCR interaction', () => {
     expect(onApply).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: '확인한 정보 적용' }))
     expect(onApply).toHaveBeenCalledWith(result)
+  })
+  it('does not apply seat data when OCR could not identify a catalog performance', async () => {
+    const { onApply } = setup(vi.fn().mockResolvedValue({ ...empty, seatType: 'RESERVED', rowNo: 12, seatNumbers: [5] }))
+    upload(); readTicket()
+
+    expect(await screen.findByText(/읽어낸 정보가 없어요/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '확인한 정보 적용' })).not.toBeInTheDocument()
+    expect(onApply).not.toHaveBeenCalled()
   })
   it('silently returns to manual entry on an all-null success', async () => {
     const { onApply } = setup(); upload(); readTicket()

@@ -53,7 +53,9 @@ export default function TicketOcr({ api, token, disabled, onApply, variant = 'ca
       if (id !== request.current) return
       // 판독 실패는 통신 오류가 아니다. 그래서 error가 아니라 별도 상태로 알린다 —
       // 둘을 합치면 "다시 시도"가 맞는 안내인 것처럼 보이는데, 같은 사진은 다시 읽어도 같다.
-      if (Object.values(response).some((value) => value !== null)) setResult(response)
+      // 회차·좌석은 공연에 종속된 값이다. 공연을 특정하지 못한 부분 판독을 적용하면
+      // 사용자가 나중에 고른 다른 공연에 티켓 정보가 잘못 붙을 수 있으므로 적용하지 않는다.
+      if (response.performanceId !== null) setResult(response)
       else setEmpty(true)
     } catch (failure) { if (id === request.current) setError(requestMessage(failure)) }
     finally { if (id === request.current) { pending.current = false; setBusy(false) } }

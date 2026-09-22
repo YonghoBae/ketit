@@ -155,25 +155,23 @@ describe('listing registration and editing', () => {
     expect(screen.getByLabelText('날짜')).not.toHaveValue('2026-12-24')
   })
 
-  it('keeps partial OCR values when the seller searches for an unmatched performance', async () => {
+  it('does not carry OCR seat values into a manually selected unrelated performance', async () => {
     const result = await previewListingWorkspace.ocrAutofill('token', new File([], 'ticket.png'))
     vi.mocked(listingWorkspace.ocrAutofill).mockResolvedValue({ ...result, performanceId: null, performanceTitle: null, seatGrade: 'UNKNOWN' })
     renderSell()
     fireEvent.click(await screen.findByRole('button', { name: /티켓 사진으로 채우기/ }))
     fireEvent.change(await screen.findByLabelText('티켓 이미지 선택'), { target: { files: [new File(['ticket'], 'ticket.png', { type: 'image/png' })] } })
     fireEvent.click(screen.getByRole('button', { name: '티켓 읽기' }))
-    fireEvent.click(await screen.findByRole('button', { name: '확인한 정보 적용' }))
+    expect(await screen.findByText(/읽어낸 정보가 없어요/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '직접 입력하기' }))
+    fireEvent.click(screen.getByRole('button', { name: '닫기' }))
     fireEvent.change(await screen.findByLabelText('공연 검색'), { target: { value: '미리보기' } })
     fireEvent.click(await screen.findByRole('button', { name: /KETIT 미리보기 공연/ }))
     await screen.findByRole('radiogroup', { name: '회차' })
-    // 사진 회차가 목록 칩과 같으면 칩이 켜지고, 같은 값이 날짜·시간 칸에도 들어 있다
-    expect(screen.getByRole('radio', { name: sessionLabel(seoul(result.sessionStartsAt!)) })).toBeChecked()
-    expect(screen.getByLabelText('날짜')).toHaveValue(seoul(result.sessionStartsAt!).slice(0, 10))
+    expect(screen.queryByRole('radio', { checked: true })).not.toBeInTheDocument()
+    expect(screen.getByLabelText('날짜')).toHaveValue('')
     next()
-    await screen.findByRole('radio', { name: /VIP/ })
-    expect(screen.getByLabelText('좌석 번호 1')).toHaveValue('5')
-    expect(screen.getByRole('alert')).toHaveTextContent('UNKNOWN')
-    expect(screen.getByRole('alert')).toHaveTextContent('공연 등급을 다시 선택')
+    expect(await screen.findByRole('alert')).toHaveTextContent('미래의 공연 회차')
   })
   it('preserves OCR fields through catalog loading, allows edits and submits the same validated payload', async () => {
     vi.mocked(listingWorkspace.create).mockResolvedValue(await previewListingWorkspace.get(7101))
