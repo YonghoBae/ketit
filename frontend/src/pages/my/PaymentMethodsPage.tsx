@@ -158,7 +158,34 @@ export default function PaymentMethodsPage() {
   </div>
 }
 
+/** 실물 카드처럼 네 자리씩 끊어 보여준다. 상태에는 숫자만 남으므로 요청 본문은 그대로다. */
+function groupDigits(digits: string) {
+  return digits.replace(/(.{4})(?=.)/g, '$1 ')
+}
+
 function SecureCardForm({ title, draft, setDraft, errors, error, busy, onSubmit, onCancel, includeIssuer = false }: { title: string; draft: PaymentMethodRegistration; setDraft: (value: PaymentMethodRegistration) => void; errors: Record<string, string>; error?: string; busy: boolean; onSubmit: (event: FormEvent) => void; onCancel: () => void; includeIssuer?: boolean }) {
   const set = (field: keyof PaymentMethodRegistration) => (event: ChangeEvent<HTMLInputElement>) => setDraft({ ...draft, [field]: field === 'alias' ? event.target.value : event.target.value.replace(/\D/g, '') })
-  return <form className={`${cardClass} mb-3 grid gap-4 border-green-line!`} onSubmit={onSubmit} noValidate autoComplete="off"><div><h3 className="font-bold text-ink">{title}</h3><p className="mt-1 text-xs leading-5 text-ink-secondary">민감 정보는 이 요청에만 사용하고 화면을 닫으면 비웁니다.</p></div>{includeIssuer && <TextField label="카드 별칭" placeholder="예: 자동구매 카드" maxLength={30} value={draft.alias} onChange={set('alias')} error={errors.alias} />}<TextField label="카드번호" inputMode="numeric" placeholder="숫자 16자리" maxLength={16} value={draft.cardNumber} onChange={set('cardNumber')} error={errors.cardNumber} /><div className="grid grid-cols-2 items-start gap-3"><TextField label="유효기간 연도" inputMode="numeric" placeholder="YY" maxLength={2} value={draft.cardExpirationYear} onChange={set('cardExpirationYear')} error={errors.cardExpirationYear} /><TextField label="유효기간 월" inputMode="numeric" placeholder="MM" maxLength={2} value={draft.cardExpirationMonth} onChange={set('cardExpirationMonth')} error={errors.cardExpirationMonth} /></div><TextField label="카드 비밀번호 앞 2자리" type="password" inputMode="numeric" maxLength={2} value={draft.cardPassword} onChange={set('cardPassword')} error={errors.cardPassword} /><TextField label="생년월일 또는 사업자등록번호" type="password" inputMode="numeric" placeholder="숫자 6자리 또는 10자리" maxLength={10} value={draft.customerIdentityNumber} onChange={set('customerIdentityNumber')} error={errors.customerIdentityNumber} />{error && <p role="alert" className="rounded-md bg-orange-soft p-3 text-sm font-semibold text-ink">{error}</p>}<div className="flex gap-2"><Button type="submit" busy={busy}>{busy ? '처리 중…' : title}</Button><Button variant="secondary" onClick={onCancel}>취소</Button></div></form>
+
+  /**
+   * 카드번호만 따로 받는다. 표시는 네 자리씩 끊고 상태에는 숫자만 넣는다.
+   *
+   * <p>다시 그린 뒤 커서를 원래 자리로 돌려놓는다 — 안 하면 가운데 한 자리를 고칠 때마다
+   * 커서가 끝으로 튀어, 오타를 줄이려고 넣은 장치가 오타를 만든다.
+   */
+  const setCardNumber = (event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.target
+    const caret = input.selectionStart ?? input.value.length
+    const digitsBeforeCaret = input.value.slice(0, caret).replace(/\D/g, '').length
+    const digits = input.value.replace(/\D/g, '').slice(0, 16)
+    setDraft({ ...draft, cardNumber: digits })
+    requestAnimationFrame(() => {
+      const shown = groupDigits(digits)
+      let position = 0
+      for (let seen = 0; position < shown.length && seen < digitsBeforeCaret; position++) {
+        if (shown[position] !== ' ') seen++
+      }
+      input.setSelectionRange(position, position)
+    })
+  }
+  return <form className={`${cardClass} mb-3 grid gap-4 border-green-line!`} onSubmit={onSubmit} noValidate autoComplete="off"><div><h3 className="font-bold text-ink">{title}</h3><p className="mt-1 text-xs leading-5 text-ink-secondary">민감 정보는 이 요청에만 사용하고 화면을 닫으면 비웁니다.</p></div>{includeIssuer && <TextField label="카드 별칭" placeholder="예: 자동구매 카드" maxLength={30} value={draft.alias} onChange={set('alias')} error={errors.alias} />}<TextField label="카드번호" inputMode="numeric" placeholder="1234 5678 9012 3456" maxLength={19} value={groupDigits(draft.cardNumber)} onChange={setCardNumber} error={errors.cardNumber} /><div className="grid grid-cols-2 items-start gap-3"><TextField label="유효기간 연도" inputMode="numeric" placeholder="YY" maxLength={2} value={draft.cardExpirationYear} onChange={set('cardExpirationYear')} error={errors.cardExpirationYear} /><TextField label="유효기간 월" inputMode="numeric" placeholder="MM" maxLength={2} value={draft.cardExpirationMonth} onChange={set('cardExpirationMonth')} error={errors.cardExpirationMonth} /></div><TextField label="카드 비밀번호 앞 2자리" type="password" inputMode="numeric" maxLength={2} value={draft.cardPassword} onChange={set('cardPassword')} error={errors.cardPassword} /><TextField label="생년월일 또는 사업자등록번호" inputMode="numeric" placeholder="숫자 6자리 또는 10자리" maxLength={10} value={draft.customerIdentityNumber} onChange={set('customerIdentityNumber')} error={errors.customerIdentityNumber} />{error && <p role="alert" className="rounded-md bg-orange-soft p-3 text-sm font-semibold text-ink">{error}</p>}<div className="flex gap-2"><Button type="submit" busy={busy}>{busy ? '처리 중…' : title}</Button><Button variant="secondary" onClick={onCancel}>취소</Button></div></form>
 }

@@ -115,6 +115,25 @@ describe('PaymentMethodsPage API contract', () => {
     expect(screen.queryByRole('button', { name: '다시 불러오기' })).not.toBeInTheDocument()
   })
 
+  it('카드번호는 네 자리씩 끊어 보이고 요청에는 숫자만 실린다', async () => {
+    const user = userEvent.setup()
+    const update = vi.spyOn(tradeApi, 'updatePaymentMethod').mockResolvedValue({ ...method, version: 4 })
+    const title = await renderLoaded()
+    await user.click(within(title.closest('li') as HTMLElement).getByRole('button', { name: '카드 교체' }))
+    await fillReplacement(user)
+
+    // 사람이 읽는 값은 실물 카드와 같은 모양이다.
+    expect(screen.getByLabelText('카드번호')).toHaveValue('1234 5678 9012 9913')
+    // 생년월일은 가리지 않는다 — 6자리인지 10자리인지 눈으로 세야 한다.
+    expect(screen.getByLabelText('생년월일 또는 사업자등록번호')).not.toHaveAttribute('type', 'password')
+    // 카드 비밀번호는 계속 가린다.
+    expect(screen.getByLabelText('카드 비밀번호 앞 2자리')).toHaveAttribute('type', 'password')
+
+    await user.click(screen.getByRole('button', { name: '카드 교체' }))
+    // 서버로 가는 값에는 공백이 없다(계약은 숫자 16자리다).
+    expect(update.mock.calls[0][2]).toMatchObject({ cardNumber: '1234567890129913' })
+  })
+
   it('shows PAYMENT_IN_PROGRESS without replacing the safe card snapshot', async () => {
     const user = userEvent.setup()
     vi.spyOn(tradeApi, 'updatePaymentMethod').mockRejectedValue(new ApiError(409, 'PAYMENT_IN_PROGRESS', 'blocked'))
