@@ -1,4 +1,4 @@
-import { useCallback, useId, useMemo, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import type { RecentListingItem, RecentListingPage } from '../../api/recentListings'
 import { ErrorState } from '../common/AsyncState'
 import Button from '../common/Button'
@@ -47,6 +47,20 @@ export default function RecentListingsSection({ load }: {
   const heading = useId()
   const [revision, setRevision] = useState(0)
   const retry = useCallback(() => setRevision((value) => value + 1), [])
+  useEffect(() => {
+    if (!load) return
+    let wasHidden = document.visibilityState === 'hidden'
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        wasHidden = true
+      } else if (document.visibilityState === 'visible' && wasHidden) {
+        wasHidden = false
+        retry()
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange)
+  }, [load, retry])
   // 응답의 pricedAt(서버가 이 응답 전체를 계산한 시각)을 붙잡는다. useShelf는 items만 주고
   // pricedAt은 버리므로, 여기서 load를 감싸는 김에 같이 읽어 둔다. 렌더 중에 Date.now()를 부르면
   // 리렌더마다 다른 순간을 기준으로 삼게 되어 두 행이 같은 응답인데 서로 다른 시계로 "N분 전"을
@@ -58,6 +72,7 @@ export default function RecentListingsSection({ load }: {
     if (!load) return null
     return async (signal: AbortSignal) => {
       const page = await load(signal)
+      signal.throwIfAborted()
       setPricedAt(Date.parse(page.pricedAt))
       return page
     }

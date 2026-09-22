@@ -21,8 +21,8 @@ describe('PopularHero', () => {
     // 첫 요청은 중앙 한 장뿐이고, 완료된 뒤에만 양옆을 연다.
     expect(container.querySelectorAll('img')).toHaveLength(1)
     fireEvent.load(selectedPoster)
-    // 무한 순환 데이터는 세 벌이어도 현재 카드와 양옆 포스터만 실제 이미지로 만든다.
-    expect(container.querySelectorAll('img')).toHaveLength(3)
+    // PC에 보이는 현재 카드와 좌우 두 장씩 모두 이미지로 만든다.
+    expect(container.querySelectorAll('img')).toHaveLength(5)
     expect(screen.getAllByRole('link')).toHaveLength(3)
     expect(container.querySelectorAll('li[aria-hidden="true"]')).toHaveLength(6)
     expect(screen.getByRole('link', { name: '1번째 첫 번째 공연 상세 보기' })).toHaveClass('border-brand-green-line')

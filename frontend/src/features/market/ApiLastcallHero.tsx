@@ -1,10 +1,13 @@
-import { useMemo } from 'react'
-import { useListingSearch } from '../../api/useListingSearch'
+import { useEffect, useMemo, useState } from 'react'
+import type { ListingSearchItem } from '../../api/useListingSearch'
+import { loadLastcallHero } from '../../api/lastcallHero'
+import { ErrorState } from '../common/AsyncState'
+import Button from '../common/Button'
 import { performanceTitle } from './performanceTitle'
 import { Skeleton } from '../common/Skeleton'
 import PopularHero, { type PopularHeroItem } from './PopularHero'
 
-const dateLabel = new Intl.DateTimeFormat('ko-KR', { month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' })
+const dateLabel = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' })
 const kstDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' })
 
 /**
@@ -22,7 +25,18 @@ function ddayLabel(sessionStartsAt: string, todayKst: string): string | undefine
 
 export default function ApiLastcallHero() {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
-  const search = useListingSearch({ dateFrom: today, limit: 100 })
+  const [search, setSearch] = useState<{ items: ListingSearchItem[]; loading: boolean; error: Error | null }>({ items: [], loading: true, error: null })
+  const [revision, setRevision] = useState(0)
+  useEffect(() => {
+    const controller = new AbortController()
+    setSearch({ items: [], loading: true, error: null })
+    loadLastcallHero(controller.signal)
+      .then((items) => { if (!controller.signal.aborted) setSearch({ items, loading: false, error: null }) })
+      .catch((cause) => {
+        if (!controller.signal.aborted) setSearch({ items: [], loading: false, error: cause instanceof Error ? cause : new Error('임박 공연을 불러오지 못했어요.') })
+      })
+    return () => controller.abort()
+  }, [today, revision])
   const items = useMemo(() => {
     const grouped = new Map<number, PopularHeroItem & { startsAt: number; listingCount: number }>()
     search.items.forEach((item) => {
@@ -72,5 +86,6 @@ export default function ApiLastcallHero() {
     </section>
   )
 
-  return <PopularHero items={search.error ? [] : items} heading="임박 공연" itemLabel="임박 공연" emptyText="지금 임박 공연이 없어요" />
+  if (search.error) return <ErrorState error={search.error} title="임박 공연을 불러오지 못했어요." action={<Button onClick={() => setRevision((value) => value + 1)}>다시 시도</Button>} />
+  return <PopularHero items={items} heading="임박 공연" itemLabel="임박 공연" emptyText="지금 임박 공연이 없어요" />
 }
