@@ -799,7 +799,7 @@ discountRate     = ⌊(face_value - currentUnitPrice) × 100 / face_value⌋
 
 ### GET /api/home/dutch-listings
 
-홈의 "가격이 내려가는 티켓" 카드에 표시할 판매 가능한 더치 매물을 조회한다.
+홈의 "자동인하 티켓" 카드에 표시할 판매 가능한 더치 매물을 조회한다.
 
 - **요구사항**: LIST-DUTCH-001, LIST-DUTCH-008, LIST-PRICE-005, LIST-STATE-003, LIST-STATE-007, LIST-STATE-008, LIST-STATE-009
 - **액터**: 누구나(공개 읽기). 소유 조건 없음.

@@ -44,8 +44,10 @@ describe('홈 Dutch', () => {
     expect(screen.getByText('39% 인하')).toBeInTheDocument()
     // 이 구획의 본문. 다음 가격은 서버의 nextUnitPrice 그대로이며 프론트가 계산하지 않는다.
     expect(screen.getByText('다음 70,000원 · 00:00:02')).toBeInTheDocument()
-    // 막대는 정가→최저가 구간에서 내려온 비율이다. (132,000-80,000)/(132,000-60,000) = 72%
-    expect(container.querySelector('[style*="width: 72%"]')).not.toBeNull()
+    // 바닥까지의 거리를 드러내는 표시를 두지 않는다(2026-09-23). floorPrice는 금액으로도
+    // 막대로도 나오지 않는다 — 자동인하는 기다림에 위험이 있어야 성립하는데, 남은 인하 폭을
+    // 알려 주면 최저가까지 기다리는 것이 답이 된다.
+    expect(container.querySelector('[style*="width"]')).toBeNull()
     expect(screen.queryByText('최저가 60,000원')).not.toBeInTheDocument()
     // 머리글의 `전체보기`가 생겨 링크가 둘이다 — 머리글이 먼저, 카드가 그다음이다.
     expect(screen.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/dutch', '/tickets/93'])
@@ -56,7 +58,7 @@ describe('홈 Dutch', () => {
     const { container } = show(() => new Promise((done) => { resolve = done }))
     expect(screen.getByRole('status')).toBeInTheDocument()
     await act(async () => resolve(page([])))
-    expect(screen.queryByRole('heading', { name: '가격이 내려가는 티켓' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '자동인하 티켓' })).not.toBeInTheDocument()
     expect(container).toBeEmptyDOMElement()
   })
 
@@ -80,13 +82,15 @@ describe('홈 Dutch', () => {
     expect(item.currentUnitPrice).toBe(80000)
   })
 
-  it('서버 최저가 응답에서는 countdown을 만들지 않는다', async () => {
+  it('최저가에 닿으면 countdown 대신 `최저가` 배지다 — 상태를 숨기지는 않는다', async () => {
     const floor = { ...item, currentUnitPrice: 60000, discountRate: 54, dutch: { floorPrice: 60000, nextDropAt: null, nextUnitPrice: null } }
     const view = show(async () => page([floor]))
-    expect(await screen.findByText('최저가 도달')).toBeInTheDocument()
+    // 숨기면 가격만 덩그러니 남아 오지 않을 인하를 기다리게 된다. `도달`을 뗀 것은
+    // 완료형이 "끝났다"로 읽혀서다 — 사는 쪽에서 이 상태의 뜻은 "여기가 바닥값"이다.
+    expect(await screen.findByText('최저가')).toBeInTheDocument()
+    expect(screen.queryByText('최저가 도달')).not.toBeInTheDocument()
     expect(screen.queryByText(/^다음 /)).not.toBeInTheDocument()
-    // 최저가에 닿으면 막대가 가득 찬다.
-    expect(view.container.querySelector('[style*="width: 100%"]')).not.toBeNull()
+    expect(view.container.querySelector('[style*="width"]')).toBeNull()
   })
 
   it('0초에 목록 전체를 재조회하고 서버가 준 새 가격으로 교체한다', async () => {

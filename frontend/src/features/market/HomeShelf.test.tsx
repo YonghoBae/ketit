@@ -18,7 +18,7 @@ describe('HomeShelf', () => {
   })
 
   it('to가 없으면 전체보기를 그리지 않는다', () => {
-    render(<MemoryRouter><HomeShelf title="방금 올라온 매물" label="목록"><li>카드</li></HomeShelf></MemoryRouter>)
+    render(<MemoryRouter><HomeShelf title="신규 티켓" label="목록"><li>카드</li></HomeShelf></MemoryRouter>)
     expect(screen.queryByRole('link', { name: /전체보기/ })).not.toBeInTheDocument()
   })
 })

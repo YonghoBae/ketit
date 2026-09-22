@@ -36,7 +36,7 @@ export default function LastcallSessionCard({ item }: { item: LastcallItem }) {
         노치 두 개를 `position: absolute`로 그린다. 이 카드가 static이면 그 노치의 컨테이닝
         블록이 body까지 올라가고, 이 카드가 실제로 놓일 자리인 `LastcallPage`의 시각 구간
         캐러셀(`overflow-x-auto`)이 그것을 잘라내지 못해 노치가 스크롤러 밖 정지 위치에 남아
-        문서 폭을 늘린다. `방금 올라온 매물` 행에서 같은 원인으로 360px 화면이 609px이 됐던
+        문서 폭을 늘린다. `신규 티켓` 행에서 같은 원인으로 360px 화면이 609px이 됐던
         전례가 있다(`frontend/CLAUDE.md`의 가로 스크롤러 규칙, 2026-09-22).
       */
       className="relative flex min-w-0 gap-3 rounded-md bg-surface p-3 transition-transform hover:-translate-y-0.5"

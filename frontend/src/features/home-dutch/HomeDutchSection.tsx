@@ -82,7 +82,7 @@ export default function HomeDutchSection({ load, preview = false, detailPath = (
   // 고쳐야 했고, 한 곳을 빼먹으면 홈에 제목이 두 크기로 선다.
   //
   // 이 구획은 카드를 세로로 쌓으므로(2026-09-22) `Carousel`이 아니라 `body`를 쓴다.
-  return <HomeShelf title="가격이 내려가는 티켓" to={preview ? undefined : '/dutch'} label="가격이 내려가는 매물 목록" body={<>
+  return <HomeShelf title="자동인하 티켓" to={preview ? undefined : '/dutch'} label="자동인하 티켓 목록" body={<>
     {preview && <p className="text-xs text-muted">미리보기 · 예시 데이터입니다.</p>}
     {loading && <LoadingState message="티켓 가격을 확인하고 있어요." />}
     {error != null ? <ErrorState error={error} title="티켓 가격을 불러오지 못했어요." action={<Button onClick={() => reload.current()}>다시 시도</Button>} />

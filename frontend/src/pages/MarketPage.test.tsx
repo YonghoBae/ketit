@@ -5,7 +5,7 @@ import { StoreProvider } from '../data/store'
 import MarketPage from './MarketPage'
 
 // `USE_REAL_API`는 실제 모듈에서 `import.meta.env.MODE === 'test'`로 항상 false다.
-// 네 구획 중 둘(인기 순위·방금 올라온 매물)은 그 값이 true일 때만 조립된다는 것 자체가
+// 네 구획 중 둘(인기 순위·신규 티켓)은 그 값이 true일 때만 조립된다는 것 자체가
 // 이 테스트의 대상이라, 값을 뒤집을 수 있게 모듈을 감싼다. 게터로 두는 이유는 `import { x }`가
 // 라이브 바인딩이라 매 렌더 호출마다 지금 값을 다시 읽어야 하기 때문이다 — 스냅샷으로 한 번만
 // 박아두면 테스트 사이에 값을 바꿀 수 없다.
@@ -49,10 +49,10 @@ describe('MarketPage — 목업 모드(테스트 기본값)', () => {
     renderHome()
     // LastcallHero(목업)는 store 데이터로 동기 렌더된다 — 렌더 즉시 확인 가능.
     expect(screen.getByRole('heading', { name: '임박 공연' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '가격이 내려가는 티켓' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '자동인하 티켓' })).toBeInTheDocument()
 
     expect(screen.queryByRole('heading', { name: '인기 순위' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: '방금 올라온 매물' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '신규 티켓' })).not.toBeInTheDocument()
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 
@@ -62,7 +62,7 @@ describe('MarketPage — 목업 모드(테스트 기본값)', () => {
     expect(hero).toHaveTextContent('뮤지컬 지킬앤하이드')
   })
 
-  it('가격이 내려가는 티켓 구획은 미리보기 데이터로 그려진다', async () => {
+  it('자동인하 티켓 구획은 미리보기 데이터로 그려진다', async () => {
     renderHome()
     expect(await screen.findByText('미리보기 · 예시 데이터입니다.')).toBeInTheDocument()
   })
@@ -129,12 +129,12 @@ describe('MarketPage — 실제 API 모드', () => {
     // dutch·recent-listings는 이 스텁에서 둘 다 빈 목록을 주므로("빈 구획은 숨긴다" 규칙)
     // 구획 자체가 그려지지 않는다 — "게이트가 열려 있다"는 아래 테스트들이 항목 있는
     // 응답으로 따로 확인한다.
-    expect(screen.queryByRole('heading', { name: '가격이 내려가는 티켓' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: '방금 올라온 매물' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '자동인하 티켓' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '신규 티켓' })).not.toBeInTheDocument()
     expect(unexpected).toEqual([])
   })
 
-  it('방금 올라온 매물은 항목이 있으면 실제 API 모드에서 그려진다', async () => {
+  it('신규 티켓은 항목이 있으면 실제 API 모드에서 그려진다', async () => {
     realApi.value = true
     const recentItem = {
       listingId: 1, performanceId: 301, performanceTitle: '방금 매물', posterUrl: null,
@@ -152,7 +152,7 @@ describe('MarketPage — 실제 API 모드', () => {
 
     renderHome()
 
-    expect(await screen.findByRole('heading', { name: '방금 올라온 매물' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '신규 티켓' })).toBeInTheDocument()
     expect(screen.getByText('방금 매물')).toBeInTheDocument()
     // load가 (limit, signal)이 아니라 (signal, limit) 순서로 잘못 넘어가면 limit이
     // AbortSignal 객체가 되어 쿼리스트링이 깨진다 — 실제로 5가 넘어갔는지 확인한다.

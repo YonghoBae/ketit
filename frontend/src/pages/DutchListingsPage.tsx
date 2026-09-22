@@ -11,7 +11,7 @@ import { EmptyNote } from '../features/my/ui'
 const PAGE_LIMIT = 100
 
 /**
- * 홈 `가격이 내려가는 티켓`의 전체보기(`/dutch`). 같은 엔드포인트를 같은 정렬로 부르고
+ * 홈 `자동인하 티켓`의 전체보기(`/dutch`). 같은 엔드포인트를 같은 정렬로 부르고
  * `limit`과 커서만 다르다 — 홈 구획에서 보던 순서가 여기서도 그대로 이어진다
  * (설계 `2026-09-22-home-shelf-fullview-design.md` §3).
  *
@@ -45,19 +45,19 @@ export default function DutchListingsPage() {
 
   const stale = items.some((item) => presentation(item.dutch, serverNow).due)
 
-  if (loading) return <LoadingState message="가격이 내려가는 티켓을 불러오는 중이에요." />
+  if (loading) return <LoadingState message="자동인하 티켓을 불러오는 중이에요." />
   if (error) {
-    return <ErrorState error={error} title="가격이 내려가는 티켓을 불러오지 못했어요."
+    return <ErrorState error={error} title="자동인하 티켓을 불러오지 못했어요."
       action={<Button onClick={() => setReloadKey((value) => value + 1)}>다시 시도</Button>} />
   }
   if (items.length === 0) {
     return <EmptyNote hint="조건을 정해 찾으려면 티켓 검색을 이용해 보세요." action={{ label: '티켓 검색', to: '/search' }}>
-      지금 가격이 내려가는 티켓이 없어요
+      지금 자동인하 티켓이 없어요
     </EmptyNote>
   }
 
   return <div className="grid min-w-0 gap-4">
-    <h1 className="sr-only">가격이 내려가는 티켓</h1>
+    <h1 className="sr-only">자동인하 티켓</h1>
     {/* 낡은 가격이 하나라도 있을 때만 나온다. 늘 떠 있으면 누를 이유가 없는 버튼이 된다. */}
     {stale && <div className="flex items-center justify-between gap-3 rounded-md bg-orange-soft p-3">
       <p className="text-xs leading-5 text-ink">가격이 내려간 티켓이 있어요.</p>
