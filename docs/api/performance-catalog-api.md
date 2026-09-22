@@ -535,6 +535,86 @@ GET /api/performances/88/listings?sessionId=341&limit=20
 
 **`genre`는 서버에서 거른다**(`PERF-VIEW-005`). 상한이 20건이라 클라이언트가 전체 목록을 받아 거르면 그 장르가 상위 20건 안에 없을 때 화면이 통째로 빈다.
 
+### GET /api/performances/lastcall
+
+공연일이 가까운 회차를 이른 것부터 돌려준다(`PERF-LAST-001`). 구매 가능 매물이 없는 회차는 빼고(`PERF-LAST-002`), 회차별 집계는 `PERF-BROWSE-001`과 같은 술어로 센다(`PERF-LAST-005`).
+
+- **액터**: 누구나(공개 읽기, 인증 불필요)
+- **쿼리**:
+
+| 파라미터 | 타입 | 필수 | 기본값 | 설명 |
+|---|---|---|---|---|
+| `from` | `YYYY-MM-DD` | Y | — | `Asia/Seoul` 기준 날짜. 이 날짜 이상의 회차(`PERF-LAST-003`) |
+| `to` | `YYYY-MM-DD` | N | 없음 | 상한. 생략하면 상한 없음. `from <= to` |
+| `cursor` | string | N | 없음 | 이전 응답의 불투명 커서 |
+| `limit` | int | N | 20 | 1~100(`PERF-LAST-004`) |
+
+`200 OK`
+
+```json
+{
+  "items": [
+    {
+      "performanceId": 3228,
+      "sessionId": 8801,
+      "sessionStartsAt": "2026-10-07T14:00:00+09:00",
+      "title": "현대카드 슈퍼콘서트 28, 위켄드 (The Weeknd)",
+      "genre": "대중음악",
+      "venueName": "고양종합운동장 주경기장",
+      "posterUrl": "https://www.kopis.or.kr/upload/pfmPoster/PF_PF300895_260914_163258.jpg",
+      "listingCount": 3,
+      "dutchListingCount": 1,
+      "lowestNormalPrice": 97000
+    }
+  ],
+  "nextCursor": "eyJ...",
+  "hasNext": true
+}
+```
+
+| 필드 | 설명 |
+|---|---|
+| `sessionStartsAt` | 그 회차 시작 시각. 카드의 시각 줄이자 정렬 키다 |
+| `listingCount` | 그 **회차**의 구매 가능 매물 수. 공연 전체가 아니다 |
+| `dutchListingCount` | 그 회차의 자동인하 매물 수 |
+| `lowestNormalPrice` | 그 회차 `NORMAL` 매물의 최저 공개가. `NORMAL`이 없으면 `null`(`PERF-BROWSE-001`) |
+
+**`lowestUnitPrice`를 싣지 않는다**(`PERF-LAST-006`). 더치 현재가는 조회 시각의 함수라(`SRCH-FLT-003`) 목록에 실으면 새로고침마다 값이 바뀐다.
+
+| 오류 코드 | HTTP | 조건 |
+|---|---|---|
+| `MALFORMED_REQUEST` | 400 | 스키마에 없는 쿼리 파라미터, 해석할 수 없는 `cursor` |
+| `VALIDATION_FAILED` | 422 | `from` 누락, 잘못된 날짜 형식, `from > to`, `limit`이 1~100 밖이거나 비정수 |
+
+### GET /api/performances/lastcall/calendar
+
+달력 칸에 적을 밀도만 돌려준다(`PERF-LAST-007`).
+
+- **액터**: 누구나(공개 읽기, 인증 불필요)
+- **쿼리**:
+
+| 파라미터 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| `from` | `YYYY-MM-DD` | Y | `Asia/Seoul` 기준 |
+| `to` | `YYYY-MM-DD` | Y | `from <= to`. 최대 92일 |
+
+`200 OK`
+
+```json
+{ "days": [{ "date": "2026-10-05", "performanceCount": 1 }, { "date": "2026-10-07", "performanceCount": 2 }] }
+```
+
+| 필드 | 설명 |
+|---|---|
+| `performanceCount` | 그 날짜의 distinct 회차 수. 같은 날짜로 목록을 조회했을 때의 총 행 수와 같다(`PERF-LAST-007`) |
+
+회차가 0건인 날짜는 배열에서 생략한다. `cursor`·`limit`을 받지 않는다 — 최대 92행이라 페이지를 나누지 않는다.
+
+| 오류 코드 | HTTP | 조건 |
+|---|---|---|
+| `MALFORMED_REQUEST` | 400 | 스키마에 없는 쿼리 파라미터(`cursor`·`limit` 포함) |
+| `VALIDATION_FAILED` | 422 | `from`·`to` 누락, 잘못된 날짜 형식, `from > to`, 범위가 92일 초과 |
+
 ### GET /api/performances/viewed
 
 본인이 최근에 본 공연을 최근 순으로 돌려준다(`PERF-VIEW-004`).
@@ -836,6 +916,8 @@ HTTP 경로가 없는 내부 동작이다. `POST /api/listings`(정본: `listing
 | 13 | `GET /api/performances/{performanceId}/wish` | PERF-WISH-001 |
 | 14 | `GET /api/performances/wishes` | PERF-WISH-001, PERF-WISH-002, PERF-WISH-003, PERF-BROWSE-001 |
 | 15 | `GET /api/admin/performance-sync-runs` | PERF-BATCH-002, PERF-BATCH-003, PERF-BATCH-005, PERF-BATCH-006, PERF-BATCH-007 |
+| 16 | `GET /api/performances/lastcall` | PERF-LAST-001, PERF-LAST-002, PERF-LAST-003, PERF-LAST-004, PERF-LAST-005, PERF-LAST-006, PERF-BROWSE-001 |
+| 17 | `GET /api/performances/lastcall/calendar` | PERF-LAST-003, PERF-LAST-007 |
 
 ### 8.2 내부 트리거(엔드포인트 없음)
 
