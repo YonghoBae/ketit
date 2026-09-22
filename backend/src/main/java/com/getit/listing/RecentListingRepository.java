@@ -1,10 +1,13 @@
 package com.getit.listing;
 
+import com.getit.common.page.Cursor;
 import com.getit.common.time.Utc;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -38,8 +41,8 @@ public class RecentListingRepository {
      * null 검사로 개별 카드만 건너뛰는 대신, 애초에 선택되지 않게 해 한 행의 결함이 홈 전체를 500으로
      * 끌어내리지 않게 한다.
      */
-    public List<Row> findRecent(Instant now, int limit) {
-        return jdbc.sql("""
+    public List<Row> findRecent(Instant now, Cursor cursor, int limit) {
+        String sql = """
                         SELECT l.id, p.id AS performance_id, p.title, p.poster_url, s.id AS session_id, s.starts_at,
                                l.type, l.seat_type, l.seat_grade, l.floor, l.zone, l.row_no, l.quantity, l.face_value,
                                l.price, l.status, l.created_at,
@@ -53,13 +56,22 @@ public class RecentListingRepository {
                           AND s.starts_at > :now
                           AND (l.type <> 'DUTCH' OR d.started_at <= :now)
                           AND (l.type = 'DUTCH' OR l.price IS NOT NULL)
-                        ORDER BY l.created_at DESC, l.id DESC
-                        LIMIT :limit
-                        """)
-                .param("now", Utc.toDb(now))
-                .param("limit", limit)
-                .query(this::map)
-                .list();
+                        """;
+        Map<String, Object> params = new HashMap<>();
+        params.put("now", Utc.toDb(now));
+        if (cursor != null) {
+            // 등록 역순이라 부등호가 `<`다. 같은 `created_at`이 여럿일 수 있어 `id`가 타이브레이크다.
+            sql += """
+                     AND (l.created_at < :cursorCreatedAt
+                          OR (l.created_at = :cursorCreatedAt AND l.id < :cursorId))
+                    """;
+            params.put("cursorCreatedAt", Utc.toDb(cursor.createdAt()));
+            params.put("cursorId", cursor.id());
+        }
+        // 한 건 더 받아 다음 페이지가 있는지 본다. 그 한 건은 호출자가 잘라낸다.
+        sql += " ORDER BY l.created_at DESC, l.id DESC LIMIT :pageSize";
+        params.put("pageSize", limit + 1);
+        return jdbc.sql(sql).params(params).query(this::map).list();
     }
 
     private Row map(ResultSet rs, int rowNum) throws SQLException {

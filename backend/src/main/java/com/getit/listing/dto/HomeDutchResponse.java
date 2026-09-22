@@ -15,7 +15,12 @@ public final class HomeDutchResponse {
     private HomeDutchResponse() {
     }
 
-    public record Page(List<Item> items, OffsetDateTime pricedAt) {
+    /**
+     * @param nextCursor 다음 페이지의 불투명 커서. 마지막 페이지면 {@code null}
+     * @param hasNext    {@code nextCursor != null}과 항상 같다 — 어긋나면 클라이언트가 같은 페이지를
+     *                   무한히 다시 받는다
+     */
+    public record Page(List<Item> items, OffsetDateTime pricedAt, String nextCursor, boolean hasNext) {
     }
 
     /**

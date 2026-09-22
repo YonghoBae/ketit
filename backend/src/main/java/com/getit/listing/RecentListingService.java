@@ -1,5 +1,7 @@
 package com.getit.listing;
 
+import com.getit.common.page.Cursor;
+import com.getit.common.page.CursorCodec;
 import com.getit.common.time.Kst;
 import com.getit.listing.dto.HomeDutchResponse;
 import com.getit.listing.dto.RecentListingResponse;
@@ -18,20 +20,34 @@ import org.springframework.transaction.annotation.Transactional;
 public class RecentListingService {
 
     static final int DEFAULT_LIMIT = 5;
-    static final int MAX_LIMIT = 12;
+    /** 다른 목록 API와 같은 값이다(trade-api.md §1.2). 홈은 여전히 {@code DEFAULT_LIMIT}만 쓴다. */
+    static final int MAX_LIMIT = 100;
 
     private final RecentListingRepository repository;
+    private final CursorCodec cursors;
 
-    public RecentListingService(RecentListingRepository repository) {
+    public RecentListingService(RecentListingRepository repository, CursorCodec cursors) {
         this.repository = repository;
+        this.cursors = cursors;
     }
 
-    public RecentListingResponse.Page recent(int limit) {
+    /**
+     * 정렬 축이 {@code created_at}이라 커서가 안정적이다 — 더치 유효단가와 달리 페이지를 넘기는
+     * 동안 정렬 키가 변하지 않는다. 다만 페이지 사이에 등록된 매물은 이번 순회에서 보이지 않는다.
+     * 커서가 과거 지점을 가리키기 때문이며, 등록 역순 목록의 정상 동작이라 보정하지 않는다.
+     */
+    public RecentListingResponse.Page recent(String rawCursor, int limit) {
         Instant pricedAt = Instant.now();
-        List<RecentListingResponse.Item> items = repository.findRecent(pricedAt, limit).stream()
-                .map(row -> item(row, pricedAt))
-                .toList();
-        return new RecentListingResponse.Page(items, Kst.at(pricedAt));
+        List<RecentListingRepository.Row> rows = repository.findRecent(pricedAt, cursors.decode(rawCursor), limit);
+        boolean hasNext = rows.size() > limit;
+        List<RecentListingRepository.Row> page = hasNext ? rows.subList(0, limit) : rows;
+        List<RecentListingResponse.Item> items = page.stream().map(row -> item(row, pricedAt)).toList();
+        String nextCursor = null;
+        if (hasNext) {
+            RecentListingRepository.Row last = page.get(page.size() - 1);
+            nextCursor = cursors.encode(new Cursor(last.createdAt(), last.listingId()));
+        }
+        return new RecentListingResponse.Page(items, Kst.at(pricedAt), nextCursor, hasNext);
     }
 
     private static RecentListingResponse.Item item(RecentListingRepository.Row row, Instant pricedAt) {

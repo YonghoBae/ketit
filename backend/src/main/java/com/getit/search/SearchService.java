@@ -1,5 +1,6 @@
 package com.getit.search;
 
+import com.getit.common.page.PriceCursorCodec;
 import com.getit.search.SearchRepository.Bucket;
 import com.getit.search.SearchRepository.Facet;
 import com.getit.search.SearchResponse.ClearedSelection;
@@ -23,15 +24,15 @@ import org.springframework.transaction.annotation.Transactional;
 public class SearchService {
     private static final DateTimeFormatter DATE_LABEL = DateTimeFormatter.ofPattern("M월 d일 (E)", Locale.KOREAN);
     private final SearchRepository repository;
-    private final SearchCursorCodec cursors;
+    private final PriceCursorCodec cursors;
 
-    public SearchService(SearchRepository repository, SearchCursorCodec cursors) {
+    public SearchService(SearchRepository repository, PriceCursorCodec cursors) {
         this.repository = repository;
         this.cursors = cursors;
     }
 
     public SearchResponse.Page search(SearchFilters filters, String cursor, int limit) {
-        SearchCursorCodec.Cursor decoded = cursors.decode(cursor);
+        PriceCursorCodec.Cursor decoded = cursors.decode(cursor);
         Resolved resolved = resolve(filters, Instant.now());
         // 가격은 옵션 집계 시각이 아닌 실제 목록 조회 시각에 다시 계산한다.
         var hits = repository.search(resolved.filters(), decoded, limit, Instant.now());
@@ -40,7 +41,7 @@ public class SearchService {
         String next = null;
         if (hasNext) {
             var last = visible.getLast();
-            next = cursors.encode(new SearchCursorCodec.Cursor(last.listing().unitPrice(), last.reviewScore(), last.listing().listingId()));
+            next = cursors.encode(new PriceCursorCodec.Cursor(last.listing().unitPrice(), last.reviewScore(), last.listing().listingId()));
         }
         return new SearchResponse.Page(visible.stream().map(SearchRepository.Hit::listing).toList(), next, hasNext, resolved.cleared());
     }
@@ -50,14 +51,14 @@ public class SearchService {
      * 회차)을 범위로 삼고, 선별·정렬은 {@link #search}와 같은 SQL을 탄다.
      */
     public SearchResponse.ListingPage browseByPerformance(long performanceId, Long sessionId, String cursor, int limit) {
-        SearchCursorCodec.Cursor decoded = cursors.decode(cursor);
+        PriceCursorCodec.Cursor decoded = cursors.decode(cursor);
         var hits = repository.browse(performanceId, sessionId, decoded, limit, Instant.now());
         boolean hasNext = hits.size() > limit;
         var visible = hits.subList(0, Math.min(hits.size(), limit));
         String next = null;
         if (hasNext) {
             var last = visible.getLast();
-            next = cursors.encode(new SearchCursorCodec.Cursor(
+            next = cursors.encode(new PriceCursorCodec.Cursor(
                     last.listing().unitPrice(), last.reviewScore(), last.listing().listingId()));
         }
         return new SearchResponse.ListingPage(visible.stream().map(SearchRepository.Hit::listing).toList(), next, hasNext);

@@ -15,7 +15,11 @@ public final class RecentListingResponse {
     private RecentListingResponse() {
     }
 
-    public record Page(List<Item> items, OffsetDateTime pricedAt) {
+    /**
+     * @param nextCursor 다음 페이지의 불투명 커서. 마지막 페이지면 {@code null}
+     * @param hasNext    {@code nextCursor != null}과 항상 같다
+     */
+    public record Page(List<Item> items, OffsetDateTime pricedAt, String nextCursor, boolean hasNext) {
     }
 
     /**
