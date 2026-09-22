@@ -582,7 +582,7 @@ discountRate     = ⌊(face_value - currentUnitPrice) × 100 / face_value⌋
 
 | 이름 | 필수 | 기본값 | 설명 |
 |---|---|---|---|
-| `status` | N | 전체 | `AVAILABLE`·`RESERVED`·`PAYMENT_PENDING`·`SUSPENDED_BY_POLICY`·`SOLD` 중 하나 |
+| `status` | N | 전체 | `AVAILABLE`·`RESERVED`·`PAYMENT_PENDING`·`SUSPENDED_BY_POLICY`·`SOLD`. **여러 개를 넘길 수 있다** — 쉼표로 잇거나(`status=AVAILABLE,RESERVED`) 파라미터를 반복한다. 주문 목록(`trade-api.md`의 `GET /api/orders`)이 상태에 쓰는 방식과 같다. 하나라도 어휘 밖이면 422 `VALIDATION_FAILED` |
 | `deleted` | N | 전체 | `true`면 숨긴(`deleted_at` non-null) 매물만, `false`면 활성 매물만 |
 | `cursor` | N | 없음 | 커서 |
 | `limit` | N | 20 | 최대 100 |
@@ -600,6 +600,7 @@ discountRate     = ⌊(face_value - currentUnitPrice) × 100 / face_value⌋
       "listingId": 5121,
       "performanceId": 214,
       "performanceTitle": "여름밤 콘서트",
+      "posterUrl": "https://www.kopis.or.kr/upload/pfmPoster/PF_214.jpg",
       "sessionStartsAt": "2026-09-20T18:00:00+09:00",
       "type": "DUTCH",
       "quantity": 3,
@@ -629,6 +630,7 @@ discountRate     = ⌊(face_value - currentUnitPrice) × 100 / face_value⌋
       "listingId": 5120,
       "performanceId": 101,
       "performanceTitle": "가을 뮤지컬",
+      "posterUrl": null,
       "sessionStartsAt": "2026-09-12T19:30:00+09:00",
       "type": "NORMAL",
       "quantity": 2,
@@ -653,6 +655,8 @@ discountRate     = ⌊(face_value - currentUnitPrice) × 100 / face_value⌋
 
 - 더치 매물의 `currentUnitPrice`·`discountRate`는 목록에서도 §2.3의 수식으로 계산하며 저장하지 않는다. `pricedAt`이 목록 전체의 계산 기준 시각이다.
 - **`dutch`는 `type = DUTCH`일 때만 실린다.** `NORMAL` 매물에는 키 자체가 없다. 내용과 계산은 매물 상세(§4.3)의 `dutch`와 같으며 `nextDropAt`·`nextUnitPrice`도 `pricedAt` 기준이다 — 현재가가 이미 `floorPrice`면 둘 다 `null`이다. 판매자가 자기 매물이 어디까지 내려갔고 다음에 언제 얼마가 되는지 알려면 현재가 하나로는 부족하다.
+- `posterUrl`은 공연의 포스터다(`performance.poster_url`). 판매자가 목록에서 자기 매물을 눈으로 고를 수 있어야 하며, KOPIS가 주지 않은 공연은 `null`이다.
+- `status`를 여러 개 넘기면 그중 하나에 해당하는 매물이 모두 나온다. 판매 관리의 `판매 중` 탭이 "팔린 것 빼고 전부"를 묻는 데 쓴다 — 그 뜻을 담는 새 상태값을 만들지 않기 위해서다(상태 어휘는 `LIST-STATE-*`가 고정한다).
 - `reservedBuyerId`·`reservedUntil`은 판매자 본인 응답이므로 실린다.
 - `deletedAt`이 non-null인 매물은 비활성 상태다. `status`는 비활성 직전 값 그대로이며, 위 두 번째 항목이 판매자가 스스로 내린 `AVAILABLE` 매물이다.
 

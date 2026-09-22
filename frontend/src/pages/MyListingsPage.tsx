@@ -5,11 +5,12 @@ import { useAuth } from '../auth/AuthProvider'
 import { won } from '../data/mockData'
 import Button from '../features/common/Button'
 import Modal from '../features/common/Modal'
+import Toast from '../features/common/Toast'
+import PosterImage from '../features/common/PosterImage'
 import { buttonClass } from '../features/common/buttonStyles'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
 import { EmptyNote, TabBar } from '../features/my/ui'
 import { sessionAt } from '../features/common/datetime'
-import { seoulInput } from '../features/sell/listingForm'
 import { countdown, presentation } from '../features/home-dutch/model'
 import { listingWorkspace } from '../features/sell/workspace'
 
@@ -47,20 +48,30 @@ const actionLabels = { hide: '숨기기', remove: '삭제', reactivate: '다시 
  * 읽으면서 한쪽에만 수정·삭제가, 다른 쪽에만 판매 내역이 있었다. 매물을 고치려면
  * 두 화면을 오가야 했고 `/my/sales`의 카드에는 `/my/listings`로 보내는 버튼까지 있었다.
  *
- * 세 가지를 보는 축이 다르므로 탭으로 가른다. `판매 중`·`숨긴 매물`은 매물이고
- * `판매 내역`은 주문이라 출처가 다르다 — 그래서 필터가 아니라 탭이다.
+ * 보는 축이 다르므로 탭으로 가른다. `판매 중`·`숨긴 매물`은 매물이고 `판매 내역`은
+ * 주문이라 출처가 다르다.
+ */
+/**
+ * **탭 하나가 상태를 가른다.** 예전에는 탭(3개)과 `매물 상태` 셀렉트(6개)가 같은 축을 두 번
+ * 쪼갰다 — 조합 18가지 중 뜻이 있는 것은 셋뿐이었고, `판매 중` 탭이 상태를 거르지 않아
+ * **팔린 매물이 `판매 중`에 섞여 있었다**(개발 서버 8건). 셀렉트의 `판매 완료`와 탭의
+ * `판매 내역`이 각각 매물과 주문을 가리켜 같은 말이 두 뜻이기도 했다.
+ *
+ * <p>판매자에게 "팔린 매물"과 "그 주문"은 한 가지이므로 `판매 내역`으로 합쳤다.
  */
 const views = ['selling', 'sold', 'hidden'] as const
+/** `판매 중` = 팔린 것 빼고 전부. 상태 어휘를 늘리지 않고 표현하려면 열거해야 한다. */
+const sellingStatuses = ['AVAILABLE', 'RESERVED', 'PAYMENT_PENDING', 'SUSPENDED_BY_POLICY'] as const
 type View = (typeof views)[number]
 export default function MyListingsPage() {
   const { token } = useAuth()
   const [params, setParams] = useSearchParams()
   const location = useLocation()
-  const requestedStatus = params.get('status')
-  const status = requestedStatus && Object.hasOwn(states, requestedStatus) ? requestedStatus as ListingStatus : undefined
   const requestedView = params.get('view')
   const view: View = views.includes(requestedView as View) ? requestedView as View : 'selling'
   const deleted = view === 'hidden'
+  // 숨긴 매물은 상태를 가리지 않는다 — 숨김 자체가 축이다.
+  const status = deleted ? undefined : sellingStatuses
   const [sold, setSold] = useState<SellerOrderItem[] | null>(null)
   // 매물별 받은 제안 건수. 실패해도 목록은 그대로 그린다 — 건수는 부가 정보다.
   const [offerCounts, setOfferCounts] = useState<Record<number, number>>({})
@@ -146,13 +157,7 @@ export default function MyListingsPage() {
     } catch (cause) { if (generation === request.current) setError(cause) }
     finally { if (generation === request.current) setMore(false) }
   }
-  const changeFilter = (name: string, value: string) => {
-    setParams((previous) => { const next = new URLSearchParams(previous); if (value) next.set(name, value); else next.delete(name); return next })
-  }
-  const changeView = (next: string) => {
-    // 상태 필터는 `판매 중`에서만 뜻이 있다. 탭을 옮길 때 남겨 두면 빈 목록이 나온다.
-    setParams(next === 'selling' ? {} : { view: next })
-  }
+  const changeView = (next: string) => setParams(next === 'selling' ? {} : { view: next })
   const act = async () => {
     if (!confirmation || !token || mutating.current) return
     mutating.current = true; setBusy(true); setActionError(null)
@@ -164,14 +169,13 @@ export default function MyListingsPage() {
     finally { mutating.current = false; setBusy(false) }
   }
   return <div className="grid gap-5">
-    <div className="flex items-center justify-end gap-3"><h1 className="sr-only">판매 관리</h1><Link className={buttonClass()} to="/sell">판매 등록</Link></div>
-    {notice && <p role="status" className="rounded-md bg-green-soft p-3 text-sm">{notice}</p>}
+    <h1 className="sr-only">판매 관리</h1>
+    <Toast message={notice} onDone={() => setNotice('')} />
     <TabBar
       active={view}
       onSelect={changeView}
       tabs={[{ id: 'selling', label: '판매 중' }, { id: 'sold', label: '판매 내역' }, { id: 'hidden', label: '숨긴 매물' }]}
     />
-    {view === 'selling' && <label className="grid gap-2 text-sm font-bold">매물 상태<select className="min-h-12 rounded-md border border-line bg-surface px-3 text-ink" value={status ?? ''} onChange={(event) => changeFilter('status', event.target.value)}><option value="">전체 상태</option>{Object.entries(states).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>}
     {view === 'sold' && <>
       {sold === null && !error && <LoadingState />}
       {sold?.length === 0 && <EmptyNote action={{ label: '판매 등록하기', to: '/sell' }}>아직 판매된 매물이 없습니다.</EmptyNote>}
@@ -186,16 +190,54 @@ export default function MyListingsPage() {
     </>}
     {view !== 'sold' && loading && <LoadingState />}
     {!!error && <ErrorState error={error} action={<Button onClick={() => page ? void loadMore() : setRetry((value) => value + 1)}>다시 불러오기</Button>} />}
-    {view !== 'sold' && !loading && page?.items.length === 0 && <EmptyNote action={{ label: '판매 등록하기', to: '/sell' }}>{view === 'hidden' ? '숨긴 매물이 없습니다.' : '이 조건에 맞는 매물이 없습니다.'}</EmptyNote>}
+    {view !== 'sold' && !loading && page?.items.length === 0 && <EmptyNote action={{ label: '판매 등록하기', to: '/sell' }}>{view === 'hidden' ? '숨긴 매물이 없습니다.' : '판매 중인 매물이 없습니다.'}</EmptyNote>}
     {view !== 'sold' && page && <ul className="grid gap-4">{page.items.map((item) => <li key={item.listingId} className="grid gap-4 rounded-lg border border-line bg-surface p-4 sm:p-6">
-      <div className="flex flex-wrap gap-2 text-xs font-bold"><span className="rounded-sm bg-soft px-2 py-1">{item.type === 'DUTCH' ? '자동인하' : '일반 판매'}</span>{/* 숨김과 `판매 가능`을 나란히 달면 읽는 사람에게는 모순이다. 숨긴 매물의 상태는
-          "숨김" 하나로 충분하고, 되살릴 수 있는지는 아래 `다시 판매하기`가 말한다. */}
-        {item.deletedAt ? <span className="rounded-sm bg-orange-soft px-2 py-1">숨김</span> : <span className="rounded-sm bg-green-soft px-2 py-1">{states[item.status]}</span>}</div>
-      <div><h2 className="text-base font-bold">{item.performanceTitle}</h2><p className="mt-1 text-sm text-ink-secondary">{sessionAt(item.sessionStartsAt)} · {item.seatGrade} · {item.quantity}매</p><p className="mt-2 text-lg font-bold">{won(item.currentUnitPrice)} <span className="text-xs font-normal text-ink-secondary">/ 1매</span>{/* 최저가에 닿으면 현재가와 같은 값이라 적지 않는다 — 아래 `최저가 도달` 한 줄로 충분하다. */}
-          {item.dutch?.nextDropAt != null && <span className="text-xs font-normal text-ink-secondary"> · 최저 {won(item.dutch.floorPrice)}</span>}</p>
-        {item.dutch && <p className="mt-1 text-[11.5px] font-semibold leading-tight text-green-deep tabular-nums">{dropLine(item.dutch, serverNow)}</p>}
-        {/* 예약은 시한부다. `예약 중`만 보이면 판매자는 언제 풀리는지 알 수 없다. */}
-        {item.status === 'RESERVED' && item.reservedUntil && <p className="mt-1 text-xs text-ink-secondary">{sessionAt(item.reservedUntil)}까지 예약돼 있어요</p>}</div>
+      {/* 포스터를 붙인다. 마켓·검색·홈 카드에는 다 있는데 여기만 글자뿐이라, 정작 자기
+          매물을 관리하는 화면에서 공연을 눈으로 고를 수 없었다. 공용 `PosterImage`가
+          없을 때의 대체 표시까지 맡는다.
+
+          **뱃지는 그 카드가 남과 다를 때만 단다.** 예전에는 모든 카드에 `판매 가능`이
+          초록으로 붙어 있었다 — 여섯 장이 전부 같으면 구분에 기여하지 못하면서 초록이라는
+          신호만 닳는다. 지금 무슨 상태를 보는지는 탭이 말하므로 카드가 다시 적지 않고,
+          `일반 판매`도 기본값이라 적지 않는다 — 뱃지가 있으면 자동인하, 없으면 일반이다.
+
+          카드 본문은 매물 상세로 간다 — 판매자가 자기 매물이 구매자에게 어떻게 보이는지
+          확인할 길이 없었다. 숨긴 매물은 상세가 404이므로(LIST-STATE-006) 링크를 걸지 않는다.
+          버튼은 링크 밖에 둔다. */}
+      {(() => {
+        const body = <div className="flex min-w-0 items-start gap-3">
+          {/* 뱃지는 포스터 위에 겹친다. 글 흐름에 한 줄로 두면 자동인하 매물만 카드가 27px
+              높아져 목록의 세로 리듬이 카드마다 달라졌다(실측 201 대 228). 홈 인기 순위의
+              `D-n` 뱃지가 같은 자리를 쓴다(`PopularHero`). */}
+          <div className="relative shrink-0">
+            <PosterImage src={item.posterUrl} alt="" fallbackLabel={item.performanceTitle}
+              width={120} height={160} className="aspect-[3/4] w-20 rounded-md bg-soft object-cover" />
+            {item.deletedAt ? <span className="absolute left-1 top-1 rounded-sm bg-orange px-1.5 py-0.5 text-[11px] font-extrabold text-white shadow-sm">숨김</span>
+              : item.status !== 'AVAILABLE' ? <span className="absolute left-1 top-1 rounded-sm bg-ink px-1.5 py-0.5 text-[11px] font-extrabold text-white shadow-sm">{states[item.status]}</span>
+                : item.type === 'DUTCH' && <span className="absolute left-1 top-1 rounded-sm bg-ink px-1.5 py-0.5 text-[11px] font-extrabold text-white shadow-sm">자동인하</span>}
+          </div>
+          <div className="min-w-0 flex-1">
+            {/* 두 줄 자리를 늘 비워 둔다. 공연명 길이는 정보가 아닌데, 그것 때문에 카드
+                높이가 달라지면 목록을 훑는 눈이 줄마다 다시 자리를 잡아야 한다. */}
+            <h2 className="line-clamp-2 min-h-[2.75rem] break-words text-base font-bold leading-[1.375] [overflow-wrap:anywhere]">{item.performanceTitle}</h2>
+            {/* 회차와 좌석을 한 줄에 `·`로 잇지 않는다. 포스터가 폭을 80px 가져가서 360px에서는
+                이 줄이 접히는데, 어디서 접힐지가 공연명 길이에 따라 달라져 `2매`만 다음 줄에
+                남곤 했다. 줄을 처음부터 둘로 나누면 어느 폭에서든 같은 모양이다. */}
+            <p className="mt-0.5 text-sm text-ink-secondary">{sessionAt(item.sessionStartsAt)}</p>
+            <p className="text-sm text-ink-secondary">{item.seatGrade} · {item.quantity}매</p>
+            <p className="mt-1.5 text-lg font-bold tabular-nums">{won(item.currentUnitPrice)} <span className="text-xs font-normal text-ink-secondary">/ 1매</span>
+              {/* 최저가에 닿으면 현재가와 같은 값이라 적지 않는다 — 아래 `최저가 도달` 한 줄로 충분하다. */}
+              {item.dutch?.nextDropAt != null && <span className="text-xs font-normal text-ink-secondary"> · 최저 {won(item.dutch.floorPrice)}</span>}</p>
+            {/* 살아 움직이는 줄. 홈 자동인하 구획과 같은 함수·문장·색이다(`home-dutch/model`).
+                자동인하 카드에만 있으므로 초록이 여기서는 신호로 남는다. */}
+            {item.dutch && <p className="mt-1 text-[11.5px] font-semibold leading-tight text-green-deep tabular-nums">{dropLine(item.dutch, serverNow)}</p>}
+            {/* 예약은 시한부다. `예약 중`만 보이면 판매자는 언제 풀리는지 알 수 없다. */}
+            {item.status === 'RESERVED' && item.reservedUntil && <p className="mt-1 text-xs text-ink-secondary">{sessionAt(item.reservedUntil)}까지 예약돼 있어요</p>}
+          </div>
+        </div>
+        return item.deletedAt ? <div>{body}</div>
+          : <Link to={`/tickets/${item.listingId}`} className="-m-2 block rounded-md p-2 active:bg-soft">{body}</Link>
+      })()}
       {/* 받은 제안은 수정·숨기기·삭제와 나란히 둘 수 없다. 그건 이 매물에 무슨 일이
           일어났다는 <b>알림</b>이지 매물을 손보는 동작이 아니고, 무엇보다 있을 때만 생기는
           버튼을 같은 줄에 끼우면 그 줄이 네 칸이 되면서 삭제가 다음 줄로 밀린다 —
@@ -212,7 +254,6 @@ export default function MyListingsPage() {
       {(item.deletedAt || item.status === 'SUSPENDED_BY_POLICY') && Date.parse(item.sessionStartsAt) <= Date.parse(page.pricedAt) && <p className="text-xs text-ink-secondary">공연이 시작되어 다시 판매할 수 없습니다.</p>}
     </li>)}</ul>}
     {view !== 'sold' && page?.nextCursor && <Button variant="secondary" busy={more} onClick={() => void loadMore()}>매물 더 보기</Button>}
-    {view !== 'sold' && page && <p className="text-xs text-ink-secondary">마지막 페이지 가격 조회 시각: {seoulInput(page.pricedAt).replace('T', ' ')} (한국 시간)</p>}
     <Modal open={!!confirmation} onClose={() => { if (!busy) setConfirmation(null) }} title={confirmation ? actionLabels[confirmation.action] : '매물 관리'}>
       <p className="mb-3 font-bold">{confirmation?.item.performanceTitle}</p>
       <p className="mb-4 text-sm">{confirmation?.action === 'remove' ? '삭제한 매물은 복구할 수 없으며 내 매물 목록에서도 사라집니다. 잠시 내리는 것이라면 숨기기를 쓰세요.' : confirmation?.action === 'hide' ? '공개 목록에서 숨깁니다. 공연 시작 전에는 다시 판매할 수 있습니다.' : '다시 공개하면 자동구매 조건과 매칭되어 바로 거래될 수 있습니다.'}</p>

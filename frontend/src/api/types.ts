@@ -82,11 +82,14 @@ export type ListingDetail = Listing & {
 
 export type OwnedListing = Pick<Listing, 'listingId' | 'performanceId' | 'sessionStartsAt' | 'type' | 'quantity' | 'seatType' | 'seatGrade' | 'faceValue' | 'currentUnitPrice' | 'delivery' | 'status' | 'version' | 'createdAt' | 'dutch'> & {
   performanceTitle: string
+  /** 공연에서 온다 — 매물 자체의 값이 아니라 조인 결과다. `performanceTitle`과 같은 자리. */
+  posterUrl: string | null
   deletedAt: string | null
   reservedBuyerId: number | null
   reservedUntil: string | null
 }
-export type OwnedListingFilters = { status?: ListingStatus; deleted?: boolean; cursor?: string; limit?: number }
+/** `status`는 여러 개를 넘길 수 있다 — `판매 중` 탭이 "팔린 것 빼고 전부"를 묻는다. */
+export type OwnedListingFilters = { status?: ListingStatus | readonly ListingStatus[]; deleted?: boolean; cursor?: string; limit?: number }
 export type OwnedListingPage = { items: OwnedListing[]; nextCursor: string | null; pricedAt: string }
 
 export type ListingSummary = Omit<

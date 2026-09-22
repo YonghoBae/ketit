@@ -189,7 +189,9 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
     path: '/sell/:listingId/edit',
     chrome: { backBar: { title: '매물 수정' }, sheet: true, bottomNav: true, padBottom: 'pb-0' },
   },
-  { path: '/my/listings', chrome: { backBar: { title: '판매 관리' }, bottomNav: true, padBottom: 'pb-24' } },
+  // `판매 등록`은 백바의 오른쪽 액션이다. 본문 맨 위에 두면 혼자 한 줄(44px)을 먹으면서
+  // 정작 보러 온 매물을 그만큼 아래로 민다. 시안의 `.mini-link` 자리가 원래 이런 용도다.
+  { path: '/my/listings', chrome: { backBar: { title: '판매 관리', action: { text: '판매 등록', label: '판매 등록', to: '/sell' } }, bottomNav: true, padBottom: 'pb-24' } },
   // `/reverse/:id`가 `/reverse/new`도 삼키므로 정적 경로가 먼저 와야 한다.
   {
     // 원본 reverse-setup (4948)
