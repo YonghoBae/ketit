@@ -5,6 +5,7 @@ import { useAuth } from '../auth/AuthProvider'
 import Button from '../features/common/Button'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
 import { cardClass } from '../features/my/ui'
+import { recordAt } from '../features/common/datetime'
 import { disputeToken, loadDispute, loadEvidence } from '../features/disputes/workspace'
 
 const reasons: Record<string, string> = {
@@ -54,7 +55,7 @@ export default function DisputeDetailPage() {
       <section className={`${cardClass} grid gap-3`}>
         <div className="flex items-center justify-between gap-3"><h2 className="font-bold">{reasons[data.reason]}</h2><span className={`rounded-pill px-3 py-1 text-xs font-bold ${data.status === 'OPEN' ? 'bg-orange-soft text-ink' : 'bg-green-soft text-brand-green'}`}>{data.status === 'OPEN' ? '검토 중' : '처리 완료'}</span></div>
         <p className="whitespace-pre-wrap text-sm text-ink">{data.description}</p>
-        <p className="text-xs text-ink-secondary">접수 {new Date(data.createdAt).toLocaleString('ko-KR')}</p>
+        <p className="text-xs text-ink-secondary">접수 {recordAt(data.createdAt)}</p>
       </section>
       <section className={`${cardClass} flex items-center justify-between gap-3`}><div><h2 className="font-bold">관련 거래</h2><p className="mt-1 text-sm text-ink-secondary">주문 {data.orderId} · {data.order.totalAmount?.toLocaleString('ko-KR') ?? 0}원</p></div><Link to={`/trade/${data.orderId}`} className="shrink-0 text-sm font-bold text-brand-green">거래 보기 ›</Link></section>
       <section className={`${cardClass} grid gap-3`}><h2 className="font-bold">처리 결과</h2>

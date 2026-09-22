@@ -6,16 +6,13 @@ import Button from '../features/common/Button'
 import { buttonClass } from '../features/common/buttonStyles'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
 import { EmptyNote } from '../features/my/ui'
+import { noticeAt } from '../features/common/datetime'
 
 function destination(item: NotificationItem): string | null {
   if (!item.refId) return null
   if (item.type.startsWith('AUTO_PURCHASE_') || item.type === 'AGENT_EXPIRED') return '/agents'
   if (['PURCHASE_DONE', 'ORDER_TICKET_SENT', 'ORDER_SELLER_CANCELLED', 'ORDER_CONFIRMED', 'SETTLEMENT_PAID', 'REFUND_COMPLETED', 'PENALTY_COMPENSATION'].includes(item.type)) return `/trade/${item.refId}`
   return null
-}
-
-function dateLabel(value: string) {
-  return new Intl.DateTimeFormat('ko-KR', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(value))
 }
 
 export default function NotificationsPage() {
@@ -83,7 +80,7 @@ export default function NotificationsPage() {
       ) : (
         <ul className="grid gap-3">{items.map((item) => {
           const to = destination(item)
-          return <li key={item.id} className={`rounded-md border p-4 ${item.readAt ? 'border-line bg-surface' : 'border-green-line bg-green-soft'}`}><article className="grid gap-2"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><div className="flex items-center gap-2">{!item.readAt && <span className="size-2 shrink-0 rounded-full bg-green" aria-label="안 읽음" />}<h2 className="font-bold text-ink">{item.title}</h2></div><p className="mt-1 text-sm leading-6 text-ink-secondary">{item.body}</p></div><time className="shrink-0 text-xs text-ink-secondary" dateTime={item.createdAt}>{dateLabel(item.createdAt)}</time></div><div className="flex justify-end gap-2">{!item.readAt && <Button variant="secondary" disabled={readingId === item.id} onClick={() => void markRead(item)}>{readingId === item.id ? '처리 중…' : '읽음 처리'}</Button>}{to && <Link className={buttonClass('secondary')} to={to} onClick={() => void markRead(item)}>관련 내용 보기</Link>}</div></article></li>
+          return <li key={item.id} className={`rounded-md border p-4 ${item.readAt ? 'border-line bg-surface' : 'border-green-line bg-green-soft'}`}><article className="grid gap-2"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><div className="flex items-center gap-2">{!item.readAt && <span className="size-2 shrink-0 rounded-full bg-green" aria-label="안 읽음" />}<h2 className="font-bold text-ink">{item.title}</h2></div><p className="mt-1 text-sm leading-6 text-ink-secondary">{item.body}</p></div><time className="shrink-0 text-xs text-ink-secondary" dateTime={item.createdAt}>{noticeAt(item.createdAt)}</time></div><div className="flex justify-end gap-2">{!item.readAt && <Button variant="secondary" disabled={readingId === item.id} onClick={() => void markRead(item)}>{readingId === item.id ? '처리 중…' : '읽음 처리'}</Button>}{to && <Link className={buttonClass('secondary')} to={to} onClick={() => void markRead(item)}>관련 내용 보기</Link>}</div></article></li>
         })}</ul>
       )}
       {hasNext && <Button variant="secondary" disabled={loadingMore} onClick={() => nextCursor && void load(nextCursor)}>{loadingMore ? '불러오는 중…' : '알림 더 보기'}</Button>}
