@@ -168,10 +168,24 @@
   animation: fade-out 160ms ease-in forwards;
 }
 
+/*
+ * 자동인하 매물 상세에서 가격이 한 단계 내려간 순간. 숫자가 위에서 떨어져 자리를 잡는다 —
+ * "값이 바뀌었다"가 아니라 "내려갔다"로 읽히게 방향이 아래다. 새 가격이 서버에서 온 뒤에만
+ * 붙는다(`key`가 가격이라 요소가 새로 그려질 때 한 번 돈다).
+ */
+@keyframes price-drop {
+  from { opacity: 0; translate: 0 -40%; }
+}
+
+.price-drop {
+  animation: price-drop 360ms var(--ease-out, ease-out);
+}
+
 /* 움직임을 줄이라고 한 사용자에게는 주지 않는다. */
 @media (prefers-reduced-motion: reduce) {
   .modal > .modal-box,
-  .modal-backdrop-fade {
+  .modal-backdrop-fade,
+  .price-drop {
     animation: none;
   }
 }

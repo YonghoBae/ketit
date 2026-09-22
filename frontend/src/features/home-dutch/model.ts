@@ -21,3 +21,8 @@ export function presentation(dutch: { nextDropAt?: string | null; nextUnitPrice?
 export function countdown(seconds: number) {
   return `${Math.floor(seconds / 3600).toString().padStart(2, '0')}:${Math.floor(seconds % 3600 / 60).toString().padStart(2, '0')}:${(seconds % 60).toString().padStart(2, '0')}`
 }
+
+/** 서버가 더 내려갈 곳이 없다고 말한 매물. 다음 가격과 다음 시각이 둘 다 비면 그 뜻이다. */
+export function atFloor(dutch: { nextDropAt?: string | null; nextUnitPrice?: number | null }) {
+  return dutch.nextDropAt == null && dutch.nextUnitPrice == null
+}
