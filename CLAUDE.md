@@ -127,7 +127,7 @@ MR 제목  <타입>(<범위>): <한국어 설명> [S15P21B105-<번호>]
 
 `master`와 `develop`에는 직접 push하지 않는다. `origin`은 SSAFY GitLab이고 작업은 feature 브랜치로 올려 `develop` 반영은 MR로 한다.
 
-**Jenkins 파이프라인이 있다(`Jenkinsfile`).** GitLab 푸시 웹훅이 깨우고(놓치면 30분 폴링이 줍는다), **모든 브랜치에서** 프론트 빌드와 백엔드 `cleanTest test`를 병렬로 돌린다. 재시도는 두지 않는다 — 실패는 실패로 남겨 배포를 막는다.
+**Jenkins 파이프라인이 있다(`Jenkinsfile`).** GitLab 푸시 웹훅이 깨우고(놓치면 30분 폴링이 줍는다), **모든 브랜치에서** 프론트 `npm run test && npm run build`와 백엔드 `cleanTest test`를 병렬로 돌린다. 재시도는 두지 않는다 — 실패는 실패로 남겨 배포를 막는다.
 
 ```text
 develop  → 개발 환경 자동 배포   https://j15b105.p.ssafy.io:8443  (compose -p getit-dev)
@@ -137,7 +137,7 @@ master   → 사람이 승인한 뒤 운영  https://j15b105.p.ssafy.io       (c
 
 한 서버에 두 환경이 compose 프로젝트 이름으로만 갈린다. **`-p`를 빼거나 운영 프로젝트 이름(`deploy`)을 바꾸면 compose가 빈 볼륨을 새로 만들어 운영 데이터가 사라진 것처럼 보인다** — 실제로 한 번 겪었다. 배포 후 `/actuator/health`가 `UP`이 될 때까지 최대 200초 기다리고, 결과는 Mattermost `s15b105` 채널에 올라간다(배포가 있었을 때만 성공 알림).
 
-**그래도 테스트 결과는 MR 본문에 직접 적는다.** CI가 도는 것과 리뷰어가 무엇이 검증됐는지 아는 것은 다르다. 적혀 있지 않은 MR은 승인하지 않는다. `docs/conventions/git-convention.md` §286은 아직 "자동 CI 파이프라인은 없다"고 적혀 있다 — 그 문장은 낡았고, 고칠 때 이 절과 함께 고친다.
+**그래도 테스트 결과는 MR 본문에 직접 적는다.** CI가 도는 것과 리뷰어가 무엇이 검증됐는지 아는 것은 다르다. 적혀 있지 않은 MR은 승인하지 않는다.
 
 Conventional Commits. 타입은 `feat` `fix` `docs` `style` `refactor` `test` `chore` `perf` `merge` `revert` 열 개뿐이다. 설명은 한국어로 쓰고 끝에 마침표를 붙이지 않는다. 스코프는 `(frontend)` `(market)` `(trade)` `(search)`처럼 영역을 적는다. `style`은 CSS가 아니라 코드 포맷이며, 화면 변경은 `feat`나 `fix`다.
 
