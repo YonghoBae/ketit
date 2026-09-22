@@ -134,6 +134,12 @@ export default function ApiCheckoutPage() {
     } catch (cause) {
       setError(cause instanceof Error ? cause : new Error('결제 승인에 실패했습니다.'))
       if (cause instanceof ApiError) {
+        // 서버가 "네 화면이 낡았다"고 알려준 경우다. 그대로 두면 사용자가 같은 값으로 다시
+        // 눌러 같은 거절을 반복한다 — 사용자가 고칠 수 없는 값이라 우리가 다시 읽어야 한다.
+        // 더치 매물의 단가는 시간의 함수라 특히 잘 어긋난다.
+        if (cause.code === 'PRICE_CHANGED' || cause.code === 'LISTING_NOT_AVAILABLE') detail.reload()
+        // 포인트 잔액은 다른 탭·주문이 먼저 썼을 수 있다(payments/README §2).
+        if (cause.code === 'POINTS_INSUFFICIENT') await refreshUser().catch(() => undefined)
         // 4xx는 결과가 확정된 응답이고 서버가 그 응답을 키에 저장한다 — 같은 키로 또 보내면
         // 그 거절이 그대로 재생된다. 결과를 모르는 것은 전부 같은 키를 지킨다: 5xx, 진행 중 요청,
         // 그리고 status가 0인 ApiError(NETWORK_ERROR·INVALID_RESPONSE — 응답을 못 읽었을 뿐

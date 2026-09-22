@@ -1059,30 +1059,6 @@ export const reviews: Review[] = [
   },
 ]
 
-export type Address = {
-  id: string
-  label: string
-  isDefault: boolean
-  address: string
-  receiver: string
-}
-
-export const addresses: Address[] = [
-  {
-    id: 'addr-home',
-    label: '우리집 (기본 배송지)',
-    isDefault: true,
-    address: '서울특별시 강남구 테헤란로 124 겟잇타워 8층 802호',
-    receiver: '제이엠 · 010-4821-9981',
-  },
-  {
-    id: 'addr-office',
-    label: '회사 (실물 티켓 수령)',
-    isDefault: false,
-    address: '서울특별시 서초구 서초대로 396 강남빌딩 12층',
-    receiver: '제이엠 · 010-4821-9981',
-  },
-]
 
 /** 카드 원문·CVC는 어디에도 두지 않는다. 마스킹 표기만. */
 export type PaymentMethod = {

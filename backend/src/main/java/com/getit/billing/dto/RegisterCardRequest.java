@@ -21,7 +21,7 @@ import jakarta.validation.constraints.Size;
 public record RegisterCardRequest(
         @NotBlank String cardNumber,
         @NotBlank @Pattern(regexp = "\\d{2}") String cardExpirationYear,
-        @NotBlank @Pattern(regexp = "\\d{2}") String cardExpirationMonth,
+        @NotBlank @Pattern(regexp = "0[1-9]|1[0-2]") String cardExpirationMonth,
         @NotBlank @Pattern(regexp = "\\d{2}") String cardPassword,
         @NotBlank @Pattern(regexp = "\\d{6}|\\d{10}") String customerIdentityNumber,
         @NotBlank @Size(max = 30) String alias) {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { useBackBarTitle } from '../../AppShell/backBarTitle'
 import { ApiError, tradeApi, type BuyerOrderItem } from '../../api'
 import { useAuth } from '../../auth/AuthProvider'
@@ -9,6 +9,28 @@ import { DealCard, EmptyNote, TabBar } from '../../features/my/ui'
 import { agentStatusLabel, orderStatusLabel } from '../../data/mockData'
 import { useStore } from '../../data/store'
 import { sessionAt } from '../../features/common/datetime'
+import OffersPage from '../OffersPage'
+
+/**
+ * 구매 관리는 한 줄 탭 셋이다 — 관람 예정 · 지난 관람 · 가격제안.
+ *
+ * <p>가격제안을 별도 화면(`/my/offers`)으로 두지 않는다. 구매자가 "내가 뭘 사고 있나"를 보는
+ * 곳은 하나여야 하고, 제안은 아직 주문이 되지 않은 구매다. 탭을 위아래 두 줄로 겹치지 않기
+ * 위해 기존 관람 예정·지난 관람과 같은 줄에 둔다.
+ *
+ * <p><b>판매자가 받은 제안은 여기 없다.</b> 그건 판매 관리의 매물 카드가 맡는다 — 판매자가
+ * 알고 싶은 것은 "제안이 몇 건 왔나"가 아니라 "어느 매물에 왔나"이기 때문이다.
+ */
+const tabs = [['upcoming', '관람 예정'], ['past', '지난 관람'], ['offers', '가격제안']] as const
+type Tab = (typeof tabs)[number][0]
+
+/** 탭은 URL이 정본이다 — 옛 `/my/offers` 링크가 `?tab=offers`로 들어온다. */
+function useTab(): [Tab, (next: Tab) => void] {
+  const [params, setParams] = useSearchParams()
+  const requested = params.get('tab')
+  const tab: Tab = requested === 'offers' ? 'offers' : requested === 'past' ? 'past' : 'upcoming'
+  return [tab, (next) => setParams(next === 'upcoming' ? {} : { tab: next }, { replace: true })]
+}
 
 /**
  * 원본 `purchase-history` 5691. 두 번째 줄(`자동구매 감시 중`)은 주문이 아니라
@@ -17,21 +39,24 @@ import { sessionAt } from '../../features/common/datetime'
  */
 function MockPurchaseHistoryPage() {
   const { orders, agents, tickets } = useStore()
-  const [tab, setTab] = useState('all')
+  // 탭은 URL이 정본이다 — 옛 `/my/offers` 링크가 `?tab=offers`로 들어온다.
+  const [params, setParams] = useSearchParams()
+  const tab = params.get('tab') ?? 'all'
+  const setTab = (next: string) => setParams(next === 'all' ? {} : { tab: next }, { replace: true })
   const [now] = useState(() => Date.now())
 
   const watching = agents.filter((a) => a.status === 'ACTIVE')
   const upcoming = orders.filter((o) => new Date(o.sessionStartsAt).getTime() >= now)
   const past = orders.filter((o) => new Date(o.sessionStartsAt).getTime() < now)
   const total = orders.length + watching.length
-  useBackBarTitle(`구매 내역 (${total})`)
+  useBackBarTitle(`구매 관리 (${total})`)
 
   const showOrders = tab === 'all' ? orders : tab === 'upcoming' ? upcoming : tab === 'past' ? past : []
   const showAgents = tab === 'all' || tab === 'upcoming' ? watching : []
 
   return (
     <div>
-      <h1 className="sr-only">구매 내역</h1>
+      <h1 className="sr-only">구매 관리</h1>
       <Link className="mb-3 inline-flex min-h-11 items-center font-bold text-brand-green" to="/my/reviews/write">확정 주문 · 거래 리뷰</Link>
       <TabBar
         active={tab}
@@ -40,8 +65,13 @@ function MockPurchaseHistoryPage() {
           { id: 'all', label: '전체', count: total },
           { id: 'upcoming', label: '관람 예정', count: upcoming.length + watching.length },
           { id: 'past', label: '지난 관람', count: past.length },
+          { id: 'offers', label: '가격제안' },
         ]}
       />
+      {/* 가격제안 탭에서는 주문 목록을 아예 그리지 않는다. `&&`로 얹어만 두면 주문이 0건이라
+          "아직 가격제안이 없습니다" 밑에 "이 조건의 구매 내역이 없어요"가 같이 떠 빈 상태가
+          둘이 된다(실측). 아래 실제 API 경로는 이미 삼항으로 갈라 놓았다. */}
+      {tab === 'offers' ? <OffersPage /> : <>
       <div className="grid gap-4 md:grid-cols-2">
         {showOrders.length === 0 && showAgents.length === 0 && (
           <EmptyNote action={{ label: '매물 둘러보기', to: '/' }}>이 조건의 구매 내역이 없어요</EmptyNote>
@@ -86,6 +116,7 @@ function MockPurchaseHistoryPage() {
           예약구매 줄의 금액은 결제 금액이 아니라 희망 상한가예요. 아직 결제가 일어나지 않았습니다.
         </p>
       )}
+      </>}
     </div>
   )
 }
@@ -109,13 +140,13 @@ function ApiOrderCard({ order }: { order: BuyerOrderItem }) {
 
 function ApiPurchaseHistoryPage() {
   const { token } = useAuth()
-  const [tab, setTab] = useState('upcoming')
+  const [tab, setTab] = useTab()
   const [orders, setOrders] = useState<BuyerOrderItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<unknown>(null)
   const [retry, setRetry] = useState(0)
   const [now] = useState(() => Date.now())
-  useBackBarTitle('구매 내역')
+  useBackBarTitle('구매 관리')
 
   useEffect(() => {
     let active = true
@@ -131,13 +162,15 @@ function ApiPurchaseHistoryPage() {
   const shown = orders.filter((order) => tab === 'upcoming' ? new Date(order.listing.sessionStartsAt).getTime() >= now : new Date(order.listing.sessionStartsAt).getTime() < now)
   const reload = useCallback(() => setRetry((value) => value + 1), [])
   return <div>
-    <h1 className="sr-only">구매 내역</h1>
+    <h1 className="sr-only">구매 관리</h1>
     <div className="mb-3 flex border-b border-line">
-      {[['upcoming', '관람 예정'], ['past', '지난 관람']].map(([id, label]) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)} className={`min-h-11 flex-1 border-b-2 text-sm font-semibold ${tab === id ? 'border-green-deep text-brand-green' : 'border-transparent text-ink-secondary'}`}>{label}</button>)}
+      {tabs.map(([id, label]) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)} className={`min-h-11 flex-1 border-b-2 text-sm font-semibold ${tab === id ? 'border-green-deep text-brand-green' : 'border-transparent text-ink-secondary'}`}>{label}</button>)}
     </div>
-    {loading && <LoadingState />}
-    {!!error && <ErrorState error={error} action={<button className="min-h-11 rounded-md border border-line px-4 font-bold" onClick={reload}>다시 시도</button>} />}
-    {!loading && !error && <div className="grid gap-3">{shown.length === 0 ? <EmptyNote action={{ label: '매물 둘러보기', to: '/' }}>이 조건의 구매 내역이 없어요</EmptyNote> : shown.map((order) => <ApiOrderCard key={order.id} order={order} />)}</div>}
+    {tab === 'offers' ? <OffersPage /> : <>
+      {loading && <LoadingState />}
+      {!!error && <ErrorState error={error} action={<button className="min-h-11 rounded-md border border-line px-4 font-bold" onClick={reload}>다시 시도</button>} />}
+      {!loading && !error && <div className="grid gap-3">{shown.length === 0 ? <EmptyNote action={{ label: '매물 둘러보기', to: '/' }}>이 조건의 구매 내역이 없어요</EmptyNote> : shown.map((order) => <ApiOrderCard key={order.id} order={order} />)}</div>}
+    </>}
   </div>
 }
 

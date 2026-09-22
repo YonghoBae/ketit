@@ -19,16 +19,34 @@ const errorMessages: Record<string, string> = {
   PAYMENT_METHOD_REVOCATION_PENDING: '결제 완료를 기다리며 해지가 보류 중인 카드입니다.',
   PAYMENT_IN_PROGRESS: '이 카드로 진행 중인 결제가 있어 지금은 교체할 수 없습니다.',
   CARD_NUMBER_INVALID: '카드번호 숫자 16자리를 확인해주세요.',
-  CARD_NOT_REGISTRABLE: '카드 정보를 확인해주세요.',
+  CARD_EXPIRED: '유효기간이 지난 카드입니다.',
+  CARD_NOT_REGISTRABLE: '국내 카드사에서 승인되는 카드인지 확인해주세요.',
   IDEMPOTENCY_KEY_REUSED: '요청 내용이 변경되었습니다. 다시 시도해주세요.',
   IDEMPOTENCY_REQUEST_IN_PROGRESS: '이전 요청을 처리하고 있습니다. 잠시 후 다시 시도해주세요.',
   PROVIDER_UNAVAILABLE: '카드사에 연결할 수 없습니다. 같은 내용으로 다시 시도해주세요.',
   PROVIDER_RESULT_UNKNOWN: '카드사 처리 결과를 확인 중입니다. 같은 내용을 변경하지 말고 다시 시도해주세요.',
 }
+// ISO/IEC 7812 체크섬. 형식만 맞는 가짜 번호가 등록을 통과해 결제 시점에 처음 실패하는 것을 막는다.
+function luhnValid(digits: string) {
+  const sum = [...digits].reverse().reduce((acc, char, position) => {
+    const digit = Number(char)
+    if (position % 2 === 0) return acc + digit
+    return acc + (digit * 2 > 9 ? digit * 2 - 9 : digit * 2)
+  }, 0)
+  return sum % 10 === 0
+}
+// 카드는 표기된 달의 말일까지 유효하다. YY는 2000년대로 읽는다 — 카드 유효기간에 1900년대는 없다.
+function expired(year: string, month: string) {
+  const now = new Date()
+  const nowYm = (now.getFullYear() % 100) * 100 + now.getMonth() + 1
+  return Number(year) * 100 + Number(month) < nowYm
+}
 function validate(draft: PaymentMethodRegistration) {
   const errors: Record<string, string> = {}
   if (!/^\d{16}$/.test(draft.cardNumber)) errors.cardNumber = '카드번호 숫자 16자리를 입력해주세요.'
+  else if (!luhnValid(draft.cardNumber)) errors.cardNumber = '카드번호를 다시 확인해주세요.'
   if (!/^\d{2}$/.test(draft.cardExpirationYear)) errors.cardExpirationYear = '연도 2자리를 입력해주세요.'
+  else if (/^(0[1-9]|1[0-2])$/.test(draft.cardExpirationMonth) && expired(draft.cardExpirationYear, draft.cardExpirationMonth)) errors.cardExpirationYear = '유효기간이 지난 카드입니다.'
   if (!/^(0[1-9]|1[0-2])$/.test(draft.cardExpirationMonth)) errors.cardExpirationMonth = '01부터 12 사이의 월을 입력해주세요.'
   if (!/^\d{2}$/.test(draft.cardPassword)) errors.cardPassword = '카드 비밀번호 앞 2자리를 입력해주세요.'
   if (!/^(\d{6}|\d{10})$/.test(draft.customerIdentityNumber)) errors.customerIdentityNumber = '생년월일 6자리 또는 사업자등록번호 10자리를 입력해주세요.'

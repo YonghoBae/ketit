@@ -171,6 +171,16 @@ describe('ApiCheckoutPage 결제수단 선택', () => {
     expect(keys[1]).not.toBe(keys[0])
   })
 
+  it('가격이 바뀌어 거절되면 매물을 다시 읽는다', async () => {
+    // 더치 단가는 시간의 함수라 사용자가 고칠 수 없다. 화면을 그대로 두면 같은 거절만 반복된다.
+    const calls = mockApi({ methods: [card], purchase: () => new Response(JSON.stringify({ code: 'PRICE_CHANGED', message: '가격이 변경되었습니다. 현재 장당 가격은 96000원입니다.' }), { status: 409 }) })
+    renderCheckout()
+    await userEvent.click(await screen.findByRole('button', { name: /결제하기/ }))
+
+    await screen.findByText(/가격이 변경되었습니다/)
+    await waitFor(() => expect(calls.filter((call) => /\/api\/listings\/5121$/.test(call.url))).toHaveLength(2))
+  })
+
   it('확정된 거절(422)은 다음 시도에서 새 멱등키를 쓴다', async () => {
     const calls = mockApi({
       methods: [card],

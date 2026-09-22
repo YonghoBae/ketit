@@ -11,21 +11,10 @@ import Avatar from '../../features/profile/Avatar'
 import { recordAt } from '../../features/common/datetime'
 
 const quickLinks = [
-  ['구매 내역', '/my/purchases', 'purchase'],
+  ['구매 관리', '/my/purchases', 'purchase'],
   ['판매 관리', '/my/listings', 'sale'],
   ['찜한 공연', '/my/wishlist', 'wishlist'],
 ] as const
-
-/**
- * 타일 바로 아래의 단독 줄. 그룹 제목을 붙이지 않는다 — 항목이 하나뿐인데 제목을 달면
- * 그것이 분류가 아니라 그 항목의 상위 화면 이름처럼 읽힌다(예전 `판매 관리` 그룹이 그랬다).
- *
- * <p><b>보낸 제안만 여기 둔다.</b> 받은 제안은 판매 관리의 매물 카드가 맡는다 — 판매자가
- * 알고 싶은 것은 "제안이 몇 건 왔나"가 아니라 "어느 매물에 왔나"이고, 그 답은 매물 옆에만
- * 있을 수 있다. 예전에는 한 화면이 보낸/받은을 토글로 겸하면서 `구매 관리` 그룹에 있었고,
- * 그래서 판매자가 받은 제안을 보려면 구매 메뉴를 눌러야 했다.
- */
-const buyerOffers = ['보낸 가격제안', '/my/offers?role=BUYER'] as const
 
 const menuGroups = [
   {
@@ -41,7 +30,6 @@ const menuGroups = [
     entries: [
       ['프로필 관리', '/my/profile'],
       ['비밀번호 변경', '/password-reset?mode=change'],
-      ['배송지 관리', '/my/addresses'],
       ['알림 설정', '/my/notifications'],
       ['판매 제재 이력', '/my/violations'],
     ],
@@ -117,9 +105,6 @@ export default function MyHomePage() {
         </div>
       </section>
       <nav aria-label="마이페이지 메뉴">
-        <div className="mb-3 overflow-hidden rounded-md bg-surface shadow-sm">
-          <MenuItem icon={null} label={buyerOffers[0]} value="" to={buyerOffers[1]} />
-        </div>
         {menuGroups.map((group) => <MenuGroup key={group.title} title={group.title}>
           {group.entries.map(([label, to]) => <MenuItem key={to} icon={null} label={label} value="" to={to} />)}
         </MenuGroup>)}

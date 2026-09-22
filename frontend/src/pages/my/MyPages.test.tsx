@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest'
 import App from '../../App'
 import { StoreProvider } from '../../data/store'
 import {
-  addresses,
   initialAgents,
   initialOrders,
   recentlyViewed,
@@ -34,7 +33,7 @@ describe('MY 홈', () => {
     expect(screen.getByRole('link', { name: '프로필 관리' })).toHaveAttribute('href', '/my/profile')
     // `/my/recent`는 빠져 있다 — 최근 본 공연은 찜 화면의 탭으로 옮겼다. 둘 다 "아직 사지
     // 않고 눈여겨본 공연"이라 카드가 같고, 예전에는 찜이 타일·최근 본이 메뉴로 갈려 있었다.
-    for (const to of ['/my/profile', '/my/wishlist', '/my/reviews', '/my/purchases', '/my/listings', '/my/addresses', '/my/payments', '/my/notifications', '/my/support', '/my/accounts', '/my/points', '/notifications']) {
+    for (const to of ['/my/profile', '/my/wishlist', '/my/reviews', '/my/purchases', '/my/listings', '/my/payments', '/my/notifications', '/my/support', '/my/accounts', '/my/points', '/notifications']) {
       expect(document.querySelector(`a[href="${to}"]`)).not.toBeNull()
     }
   })
@@ -55,7 +54,7 @@ describe('MY 홈', () => {
 
     expect(screen.getByRole('heading', { name: '거래 현황' })).toBeInTheDocument()
     for (const [name, href] of [
-      ['구매 내역', '/my/purchases'],
+      ['구매 관리', '/my/purchases'],
       ['판매 관리', '/my/listings'],
       ['찜한 공연', '/my/wishlist'],
     ]) {
@@ -68,7 +67,7 @@ describe('MY 홈', () => {
     }
     // `판매 관리`는 타일 이름이므로 그룹 제목으로 다시 쓰지 않는다. 같은 이름이 두 층위에
     // 있으면 나란히 있는 형제가 부모-자식처럼 읽힌다.
-    for (const tile of ['구매 내역', '판매 관리', '찜한 공연']) {
+    for (const tile of ['구매 관리', '판매 관리', '찜한 공연']) {
       expect(screen.queryByRole('heading', { name: tile })).not.toBeInTheDocument()
     }
     expect(screen.queryByRole('link', { name: '주문 채팅' })).not.toBeInTheDocument()
@@ -171,45 +170,21 @@ describe('내 정보 & 설정', () => {
     expect(screen.getByLabelText('휴대전화')).toHaveValue('등록되지 않음')
   })
 
-  it('lists both addresses with the default badge', () => {
-    renderAt('/my/addresses')
-    expect(screen.getByText('우리집 (기본 배송지)')).toBeInTheDocument()
-    expect(screen.getByText('회사 (실물 티켓 수령)')).toBeInTheDocument()
-    expect(screen.getByText('기본')).toBeInTheDocument()
+  it('구매 관리가 가격제안 탭을 품는다', async () => {
+    const user = userEvent.setup()
+    renderAt('/my/purchases')
+    await user.click(screen.getByRole('button', { name: '가격제안' }))
+    expect(screen.getByRole('link', { name: '내 제안 전체 보기' })).toBeInTheDocument()
   })
 
-  it('actually edits an address from the 주소록 관리 screen', async () => {
-    const user = userEvent.setup()
-    renderAt('/my/addresses')
-    await user.click(screen.getByRole('button', { name: '회사 (실물 티켓 수령) 수정' }))
-    const label = screen.getByDisplayValue('회사 (실물 티켓 수령)')
-    await user.clear(label)
-    await user.type(label, '사무실')
-    await user.click(screen.getByRole('button', { name: '저장' }))
-    expect(screen.getByText('사무실')).toBeInTheDocument()
-    expect(screen.queryByText('회사 (실물 티켓 수령)')).not.toBeInTheDocument()
+  it('옛 /my/offers 링크는 구매 관리의 가격제안 탭으로 간다', () => {
+    renderAt('/my/offers')
+    expect(screen.getByRole('link', { name: '내 제안 전체 보기' })).toBeInTheDocument()
   })
 
-  it('refuses to save an address with an empty field', async () => {
-    const user = userEvent.setup()
+  it('배송지 관리 화면은 없다 — 배송을 제공하지 않는다', () => {
     renderAt('/my/addresses')
-    await user.click(screen.getByRole('button', { name: '+ 배송지 추가' }))
-    await user.click(screen.getByRole('button', { name: '저장' }))
-    expect(screen.getByRole('alert')).toHaveTextContent('모두 입력해주세요')
-    expect(screen.getAllByRole('button', { name: /수정$/ })).toHaveLength(addresses.length)
-  })
-
-  it('keeps exactly one 기본 배송지 after adding a new default', async () => {
-    const user = userEvent.setup()
-    renderAt('/my/addresses')
-    await user.click(screen.getByRole('button', { name: '+ 배송지 추가' }))
-    await user.type(screen.getByPlaceholderText('예: 우리집'), '본가')
-    await user.type(screen.getByPlaceholderText(/서울특별시/), '부산광역시 해운대구 1')
-    await user.type(screen.getByPlaceholderText(/제이엠/), '제이엠 · 010-1111-2222')
-    await user.click(screen.getByRole('checkbox'))
-    await user.click(screen.getByRole('button', { name: '저장' }))
-    expect(screen.getByText('본가')).toBeInTheDocument()
-    expect(screen.getAllByText('기본')).toHaveLength(1)
+    expect(screen.queryByText(/배송지/)).not.toBeInTheDocument()
   })
 
   it('registers a card and keeps only the masked response fields', async () => {
@@ -218,7 +193,7 @@ describe('내 정보 & 설정', () => {
     const before = screen.getAllByRole('listitem').length
     await user.click(screen.getByRole('button', { name: '카드 등록' }))
     await user.type(screen.getByLabelText('카드 별칭'), '자동구매 카드')
-    await user.type(screen.getByLabelText('카드번호'), '1234567890124921')
+    await user.type(screen.getByLabelText('카드번호'), '1234567890624921')
     await user.type(screen.getByLabelText('유효기간 연도'), '29')
     await user.type(screen.getByLabelText('유효기간 월'), '08')
     await user.type(screen.getByLabelText('카드 비밀번호 앞 2자리'), '12')
@@ -228,7 +203,7 @@ describe('내 정보 & 설정', () => {
     expect(screen.getByText(/•••• 4921/)).toBeInTheDocument()
     // 카드사는 입력칸이 없다. 제공자가 준 값으로만 표시된다.
     expect(screen.queryByLabelText('카드사 코드')).not.toBeInTheDocument()
-    expect(document.body).not.toHaveTextContent('1234567890124921')
+    expect(document.body).not.toHaveTextContent('1234567890624921')
     expect(localStorage.getItem('paymentMethods')).toBeNull()
   })
 

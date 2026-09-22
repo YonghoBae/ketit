@@ -378,7 +378,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 ```json
 {
-  "cardNumber": "1005760000008098",
+  "cardNumber": "1005760000008096",
   "cardExpirationYear": "28",
   "cardExpirationMonth": "07",
   "cardPassword": "12",
@@ -389,8 +389,8 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 | 필드 | 필수 | 검증 |
 |---|---|---|
-| `cardNumber` | Y | 숫자 16자리. **저장하지 않고 응답·알림·로그에도 남기지 않는다.** 위반 시 422 `CARD_NUMBER_INVALID` |
-| `cardExpirationYear`/`cardExpirationMonth` | Y | 각 2자리. 저장하지 않는다 |
+| `cardNumber` | Y | 숫자 16자리이고 Luhn 체크섬(ISO/IEC 7812)이 맞아야 한다. **저장하지 않고 응답·알림·로그에도 남기지 않는다.** 위반 시 422 `CARD_NUMBER_INVALID` |
+| `cardExpirationYear`/`cardExpirationMonth` | Y | 각 2자리이고 월은 `01`–`12`다. `YY`는 2000년대로 읽는다. 오늘이 속한 달보다 앞서면 422 `CARD_EXPIRED`. 저장하지 않는다 |
 | `cardPassword` | Y | 카드 비밀번호 앞 2자리. 저장하지 않는다 |
 | `customerIdentityNumber` | Y | 생년월일 6자리 또는 사업자등록번호 10자리. 저장하지 않는다 |
 | `alias` | Y | 1–30자. 사용자 지정 별칭 |
@@ -438,8 +438,9 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 |---|---|---|
 | 400 | `IDEMPOTENCY_KEY_REQUIRED` | 멱등키 누락 |
 | 409 | `IDEMPOTENCY_KEY_REUSED` | 같은 키·다른 지문 |
-| 422 | `CARD_NUMBER_INVALID` | `cardNumber` 형식 위반 |
-| 422 | `CARD_NOT_REGISTRABLE` | 제공자의 명확한 거절(카드 없음·소유자 불일치·비정상·만료). 사용자 메시지는 "카드 정보를 확인해 주세요"이며 제공자 코드는 노출하지 않는다 |
+| 422 | `CARD_NUMBER_INVALID` | `cardNumber` 형식 또는 체크섬 위반 |
+| 422 | `CARD_EXPIRED` | 유효기간이 이미 지났다. 제공자를 부르기 전에 판정한다 |
+| 422 | `CARD_NOT_REGISTRABLE` | 제공자의 명확한 거절(카드 없음·소유자 불일치·비정상·만료), 또는 **빌링키는 발급됐지만 국내 승인이 되지 않는 해외 발급사 카드**(`issuerCode`가 `4V`·`4M`·`7A`·`6D`·`4J`·`3C`). 후자는 발급된 빌링키를 삭제하고 행을 `REVOKED`로 남긴다. 사용자 메시지는 "카드 정보를 확인해 주세요"이며 제공자 코드는 노출하지 않는다 |
 | 422 | `VALIDATION_FAILED` | `alias` 등 값 검증 실패 |
 | 503 | `PROVIDER_UNAVAILABLE` | 원 요청 미도달이 확인된 연결 실패 |
 | 503 | `PROVIDER_RESULT_UNKNOWN` | 결과 판별 불가. 마커 유지, 재승인·재등록 없음 |
@@ -514,7 +515,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 ```json
 {
   "version": 0,
-  "cardNumber": "1005760000009911",
+  "cardNumber": "1005760000009912",
   "cardExpirationYear": "29",
   "cardExpirationMonth": "03",
   "cardPassword": "34",
@@ -526,7 +527,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 |---|---|---|
 | `version` | Y | 불일치 시 409 `VERSION_CONFLICT` |
 | `alias` | N | 1–30자 |
-| `cardNumber`·`cardExpirationYear`·`cardExpirationMonth`·`cardPassword`·`customerIdentityNumber` | N | 카드 교체 시 다섯 필드 모두 필수. 저장하지 않는다. 포함되면 제공자 변경 호출이 발생한다 |
+| `cardNumber`·`cardExpirationYear`·`cardExpirationMonth`·`cardPassword`·`customerIdentityNumber` | N | 카드 교체 시 다섯 필드 모두 필수. **검증 규칙은 등록과 같다.** 저장하지 않는다. 포함되면 제공자 변경 호출이 발생한다 |
 
 `alias`와 카드 교체 필드 다섯 개가 전부 없으면 422 `VALIDATION_FAILED`다.
 
@@ -574,7 +575,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | 409 | `PAYMENT_METHOD_REVOCATION_PENDING` | 해지 지연 중 |
 | 409 | `PAYMENT_IN_PROGRESS` | 같은 결제수단에 `REQUESTED`/`UNKNOWN` 결제 존재 |
 | 409 | `IDEMPOTENCY_KEY_REUSED` | 같은 키·다른 지문 |
-| 422 | `CARD_NUMBER_INVALID` / `VALIDATION_FAILED` | 값 검증 실패 |
+| 422 | `CARD_NUMBER_INVALID` / `CARD_EXPIRED` / `VALIDATION_FAILED` | 값 검증 실패. 등록과 같은 규칙이다 |
 | 422 | `CARD_NOT_REGISTRABLE` | 제공자의 명확한 거절 |
 | 503 | `PROVIDER_UNAVAILABLE` / `PROVIDER_RESULT_UNKNOWN` | 제공자 실패·미확정 |
 
