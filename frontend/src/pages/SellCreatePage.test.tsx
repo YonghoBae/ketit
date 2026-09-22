@@ -212,7 +212,7 @@ describe('listing registration and editing', () => {
     await pickGrade('R')
     fireEvent.change(screen.getByLabelText('좌석 번호 2'), { target: { value: '6' } })
     next()
-    expect(await screen.findByLabelText('판매가')).toHaveValue(null)
+    expect(await screen.findByLabelText('판매가')).toHaveValue('')
     fireEvent.change(screen.getByLabelText('판매가'), { target: { value: '90000' } })
     next()
     fireEvent.click(await screen.findByRole('button', { name: '판매 등록하기' }))
@@ -367,8 +367,9 @@ describe('판매 등록 시트', () => {
 })
 
 describe('가격 입력', () => {
-  it('판매가와 시작가는 정가를 상한으로 갖는다', async () => {
-    // 정가를 화면에 적어 두고 상한은 안 걸어, 넘겨 친 뒤 `다음`에서야 막혔다.
+  it('판매가와 시작가는 정가를 넘으면 그 자리에서 막는다', async () => {
+    // `<input type="number">`의 `max`는 더 큰 값을 타이핑하는 걸 막지 않는다 — 상한을 걸어
+    // 뒀는데도 `다음`을 눌러야 막혔다. 지금은 치는 즉시 오류가 뜬다.
     renderSell()
     await pickShow(); next()
     await pickGrade()
@@ -377,10 +378,15 @@ describe('가격 입력', () => {
     fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5' } })
     next()
     // VIP 정가 132,000원
-    expect(await screen.findByLabelText('판매가', {}, slow)).toHaveAttribute('max', '132000')
+    const price = await screen.findByLabelText('판매가', {}, slow)
+    fireEvent.change(price, { target: { value: '140000' } })
+    expect(price).toHaveValue('140,000')
+    expect(screen.getByText('판매가는 정가를 넘을 수 없습니다.')).toBeInTheDocument()
+    fireEvent.change(price, { target: { value: '120000' } })
+    expect(screen.queryByText('판매가는 정가를 넘을 수 없습니다.')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('radio', { name: '자동인하' }))
-    expect(screen.getByLabelText('시작가')).toHaveAttribute('max', '132000')
-    expect(screen.getByLabelText('최저가')).toHaveAttribute('max', '132000')
+    fireEvent.change(screen.getByLabelText('시작가'), { target: { value: '140000' } })
+    expect(screen.getByText('시작가는 정가를 넘을 수 없습니다.')).toBeInTheDocument()
   })
 })
 
