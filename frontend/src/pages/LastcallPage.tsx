@@ -80,6 +80,30 @@ function groupByTime<T>(items: T[], at: (item: T) => string): [string, T[]][] {
   return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b))
 }
 
+/**
+ * 전체보기에서 응답 행을 날짜로 묶는다. 서버가 회차시각 오름차순으로 주므로 각 날짜 안의
+ * 순서는 그대로 두고, 날짜 자체만 `YYYY-MM-DD`로 정렬한다(문자열 비교로 충분하다).
+ */
+function groupByDate(rows: LastcallItem[]): [string, LastcallItem[]][] {
+  const groups = new Map<string, LastcallItem[]>()
+  for (const row of rows) {
+    const key = dateKey(new Date(row.sessionStartsAt))
+    groups.set(key, [...(groups.get(key) ?? []), row])
+  }
+  return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b))
+}
+
+/**
+ * 전체보기의 날짜 줄. `오늘`·`내일`을 먼저 쓰고 그 뒤로는 `9월 25일 (금)`이다 — 앞으로
+ * 7일을 위에서 아래로 훑는 화면이라 처음 이틀은 이름이 날짜보다 빨리 읽힌다.
+ */
+function dayHeading(key: string, today: string) {
+  if (key === today) return '오늘'
+  if (key === addDays(today, 1)) return '내일'
+  const weekday = weekdayLabel.format(new Date(`${key}T00:00:00+09:00`))
+  return `${Number(key.slice(5, 7))}월 ${Number(key.slice(8, 10))}일 (${weekday})`
+}
+
 function groupBySession(items: MockLastcallItem[]): SessionGroup[] {
   const groups = new Map<string, SessionGroup>()
   items.forEach((item) => {
@@ -126,6 +150,14 @@ function dateKey(date: Date) {
 }
 
 /**
+ * `YYYY-MM-DD`에 날짜를 더한다. **서울 자정을 기준으로 더하고 다시 서울 기준으로 읽는다** —
+ * `new Date(key)`로 파싱하면 UTC 자정이 되어, 서울보다 뒤인 시간대에서 돌리면 하루가 밀린다.
+ */
+function addDays(key: string, days: number) {
+  return dateKey(new Date(Date.parse(`${key}T00:00:00+09:00`) + days * 86_400_000))
+}
+
+/**
  * 조회 하나의 실패. **어느 질의의 실패인지 함께 들고 있는다.** 그러지 않으면 한 번 실패한
  * 뒤 달을 넘기거나 날짜를 눌러 새 조회가 성공해도 오류 화면이 그대로 남는다 —
  * `useListingSearch`는 새 질의마다 `error`를 `null`로 되돌려서 이 회귀가 없었다. 키가
@@ -135,8 +167,20 @@ type Failure = { key: string; cause: Error } | null
 
 const failureFor = (failure: Failure, key: string) => (failure?.key === key ? failure.cause : null)
 
-/** 한 날짜에 이어 받을 페이지 수의 상한. 근거는 `drain`의 주석에 있다. */
+/** 한 조회에서 이어 받을 페이지 수의 상한. 근거는 `drain`의 주석에 있다. */
 const MAX_PAGES = 20
+
+/**
+ * 한 번에 받아 올 행 수. 서버 상한과 같은 값이다(`PERF-LAST-004`, `MAX_LIMIT = 100`).
+ *
+ * 기본값 20으로 두면 74개인 날 하루에 네 번, 전체보기 7일이면 수십 번을 왕복한다. 어차피
+ * 커서로 끝까지 받을 것이므로 한 번에 많이 받는 편이 요청 수와 화면이 채워지는 시간 둘 다
+ * 줄인다.
+ */
+const PAGE_LIMIT = 100
+
+/** 전체보기가 훑는 날 수. 오늘을 포함해 앞으로 7일이다. */
+const FULL_VIEW_DAYS = 7
 
 function monthRange(year: number, month: number) {
   const lastDay = new Date(year, month + 1, 0).getDate()
@@ -200,7 +244,10 @@ export default function LastcallPage({ embedded = false }: { embedded?: boolean 
     Number.isFinite(parsedDate.getTime()) && dateKey(parsedDate) === requestedDate ? requestedDate : dateKey(now)
   const year = Number(selectedDate.slice(0, 4))
   const month = Number(selectedDate.slice(5, 7)) - 1
-  const view: ViewMode = !embedded && params.get('view') === 'calendar' ? 'calendar' : 'list'
+  // **기본은 달력 보기다.** 이 화면의 이름이 공연일을 말하고 주된 사용법도 날짜로 훑는
+  // 것이다. 예전 기본값은 `list`였는데, 그때는 실데이터에서 두 보기가 같은 화면이라
+  // 기본값이 아무 차이도 만들지 않았다. 이제 갈라지므로 고른다.
+  const view: ViewMode = !embedded && params.get('view') === 'list' ? 'list' : 'calendar'
   // `replace`다. 날짜와 보기는 이 화면 안의 상태이지 이동한 자리가 아닌데, push하면 칸을
   // 누를 때마다 히스토리가 한 칸씩 쌓여 뒤로가기(모바일은 스와이프)가 앱을 벗어나지 못하고
   // 고른 날짜를 거꾸로 되짚는다. 주소는 그대로 남으므로 링크를 공유하거나 새로고침하면
@@ -219,8 +266,8 @@ export default function LastcallPage({ embedded = false }: { embedded?: boolean 
   // 받아 둔 목록은 어느 날짜의 것인지를 함께 들고 있는다. 날짜가 바뀌면 이 값이 곧
   // "아직 안 받았다"가 되므로, 효과 안에서 목록을 비우는 setState가 필요 없다 — 그렇게
   // 하면 렌더가 한 번 더 돌고, 앞 날짜의 카드가 새 날짜 머리글 아래에 스치듯 보인다.
-  const [loaded, setLoaded] = useState<{ date: string; rows: LastcallItem[]; cursor: string | null }>(
-    { date: '', rows: [], cursor: null },
+  const [loaded, setLoaded] = useState<{ range: string; rows: LastcallItem[]; cursor: string | null }>(
+    { range: '', rows: [], cursor: null },
   )
   const [loadingMore, setLoadingMore] = useState(false)
   const [calendarFailure, setCalendarFailure] = useState<Failure>(null)
@@ -229,14 +276,20 @@ export default function LastcallPage({ embedded = false }: { embedded?: boolean 
   // `다시 시도`가 두 조회를 다시 돌리는 손잡이다. 오류는 둘 중 어느 쪽에서든 나므로 한
   // 버튼이 둘을 함께 다시 부른다.
   const [reload, setReload] = useState(0)
-  const fresh = loaded.date === selectedDate
+  // 목록이 조회하는 구간. 달력 보기는 고른 하루, 전체보기는 오늘부터 7일이다. 전체보기가
+  // `selectedDate`를 보지 않는 것은 의도다 — 달력에서 고른 날짜와 무관하게 "지금부터
+  // 가까운 것"을 보여주는 화면이라, 달력을 만졌다고 훑는 범위가 움직이면 안 된다.
+  const listFrom = view === 'list' ? todayKey : selectedDate
+  const listTo = view === 'list' ? addDays(todayKey, FULL_VIEW_DAYS - 1) : selectedDate
+  const rangeKey = `${listFrom}|${listTo}`
+  const fresh = loaded.range === rangeKey
   const rows = fresh ? loaded.rows : []
   const cursor = fresh ? loaded.cursor : null
   const loading = USE_REAL_API && (!fresh || loadingMore)
   // 실패는 자기 질의가 현재일 때만 화면에 남는다 — 달을 넘기거나 날짜를 바꾸면 키가
   // 달라져 오류가 렌더 중에 걷힌다.
   const calendarKey = `${range.from}|${range.to}|${reload}`
-  const listKey = `${selectedDate}|${reload}`
+  const listKey = `${rangeKey}|${reload}`
   const error = failureFor(calendarFailure, calendarKey) ?? failureFor(listFailure, listKey)
   const moreError = failureFor(moreFailure, listKey)
   const retry = () => setReload((value) => value + 1)
@@ -253,7 +306,8 @@ export default function LastcallPage({ embedded = false }: { embedded?: boolean 
   }, [range.from, range.to, reload, calendarKey])
 
   /**
-   * 고른 하루를 **커서가 마를 때까지** 이어 받는다. `at`이 없으면 첫 페이지다.
+   * 조회 구간을 **커서가 마를 때까지** 이어 받는다. `at`이 없으면 첫 페이지다. 구간은
+   * 달력 보기면 고른 하루, 전체보기면 오늘부터 7일이고 받는 방식은 둘이 같다.
    *
    * 여기에 `더보기` 버튼이 서 있었다. 그런데 이 화면의 머리글 `공연 N개`는 달력 API가 준
    * 하루 전체 수인데 목록은 기본 `limit=20`짜리 한 페이지뿐이라, 74개인 날은 `공연 74개`
@@ -261,57 +315,60 @@ export default function LastcallPage({ embedded = false }: { embedded?: boolean 
    * 같이 틀렸다. 숫자 둘이 어긋난 채로 "나머지는 눌러서 보세요"를 요구한 셈이라, 버튼을
    * 없애고 화면이 스스로 채우게 한다.
    *
-   * `limit`을 키우는 것으로는 못 고친다 — 서버 상한이 100인데(`PerformanceLastcallService`
-   * `MAX_LIMIT`) 하루 최대가 124행(2026-09-22 실측)이라 한 방에 안 담기는 날이 남는다.
+   * `limit`을 키우는 것만으로는 못 고친다 — `PAGE_LIMIT`이 서버 상한과 같은 100인데 하루
+   * 최대가 124행(2026-09-22 실측)이라 한 방에 안 담기는 날이 남고, 전체보기 7일은 더하다.
+   * 그래서 커서가 여전히 필요하다.
    *
    * 실패하면 **멈춘다**. 스스로 다시 부르면 같은 요청을 무한히 재시도하게 된다 — 이어받기는
    * `다시 시도`를 눌러야 풀린다.
    *
    * 페이지 수에 상한을 둔다. 서버가 커서를 계속 돌려주면(계약 위반이지만 그때가 문제다)
    * 이 재귀가 멈추지 않아 탭이 통째로 굳는다 — 버튼이 있던 시절에는 사용자가 안 누르는
-   * 것이 그 브레이크였다. `MAX_PAGES`면 기본 `limit=20`으로 400행이라, 하루 최대 124행
-   * (2026-09-22 실측)의 세 배다. 상한에 닿으면 조용히 멈춘다 — 받은 것은 그대로 두고,
-   * 헛돌지 않게 커서만 버린다.
+   * 것이 그 브레이크였다. `MAX_PAGES` × `PAGE_LIMIT`이면 2,000행이라, 하루 최대 124행의
+   * 열여섯 배이자 10월 한 달 전체(1,303행, 2026-09-22 실측)보다 크다. 상한에 닿으면
+   * 조용히 멈춘다 — 받은 것은 그대로 두고, 헛돌지 않게 커서만 버린다.
    */
-  const drain = (requested: string, key: string, at?: string, signal?: AbortSignal, page = 1) => {
+  const drain = (q: { from: string; to: string; range: string; key: string }, at?: string, signal?: AbortSignal, page = 1) => {
     if (at !== undefined) setLoadingMore(true)
-    loadLastcall({ from: requested, to: requested, cursor: at }, signal)
+    loadLastcall({ from: q.from, to: q.to, cursor: at, limit: PAGE_LIMIT }, signal)
       .then((received) => {
         const nextCursor = page < MAX_PAGES ? received.nextCursor : null
-        // 지우는 것은 **자기 날짜의** 실패뿐이다. 무조건 지우면, A의 이어받기가 멈춰 있는
+        // 지우는 것은 **자기 구간의** 실패뿐이다. 무조건 지우면, A의 이어받기가 멈춰 있는
         // 동안 B로 옮겨 B의 이어받기가 실패한 뒤 A의 늦은 성공이 B의 유효한 오류 배너를
         // 걷어 간다 — 사용자는 다시 누를 이유를 잃는다. 키 비교는 `failureFor`와 같은 축이다.
-        if (at !== undefined) setMoreFailure((current) => (current?.key === key ? null : current))
-        // 이어 붙이는 페이지는 날짜가 그대로일 때만 받는다. 응답 전에 다른 날짜를 누르면
-        // 뒤늦게 온 이 페이지가 새 날짜의 `loaded`를 덮어써 `fresh`가 거짓이 되고, 재조회를
-        // 걸 효과는 이미 다 돌았으므로 아무것도 오지 않는 무한 로딩으로 굳는다. 효과에는
-        // `AbortController`가 있지만 `다시 시도`에서 시작한 호출에는 없다.
+        if (at !== undefined) setMoreFailure((current) => (current?.key === q.key ? null : current))
+        // 이어 붙이는 페이지는 구간이 그대로일 때만 받는다. 응답 전에 다른 날짜나 보기로
+        // 옮기면 뒤늦게 온 이 페이지가 새 구간의 `loaded`를 덮어써 `fresh`가 거짓이 되고,
+        // 재조회를 걸 효과는 이미 다 돌았으므로 아무것도 오지 않는 무한 로딩으로 굳는다.
+        // 효과에는 `AbortController`가 있지만 `다시 시도`에서 시작한 호출에는 없다.
         setLoaded((current) => (at === undefined
-          ? { date: requested, rows: received.items, cursor: nextCursor }
-          : current.date === requested
-            ? { date: requested, rows: [...current.rows, ...received.items], cursor: nextCursor }
+          ? { range: q.range, rows: received.items, cursor: nextCursor }
+          : current.range === q.range
+            ? { range: q.range, rows: [...current.rows, ...received.items], cursor: nextCursor }
             : current))
-        if (nextCursor) drain(requested, key, nextCursor, signal, page + 1)
+        if (nextCursor) drain(q, nextCursor, signal, page + 1)
         else if (at !== undefined) setLoadingMore(false)
       })
       .catch((cause: Error) => {
         if (signal?.aborted) return
         // 2페이지 실패는 1페이지를 버릴 이유가 아니다. 페이지 전체를 오류로 바꾸지 않고
         // 목록 끝에서만 알린다.
-        if (at === undefined) setListFailure({ key, cause })
-        else { setMoreFailure({ key, cause }); setLoadingMore(false) }
+        if (at === undefined) setListFailure({ key: q.key, cause })
+        else { setMoreFailure({ key: q.key, cause }); setLoadingMore(false) }
       })
   }
 
   useEffect(() => {
     if (!USE_REAL_API) return
     const controller = new AbortController()
-    drain(selectedDate, listKey, undefined, controller.signal)
+    drain({ from: listFrom, to: listTo, range: rangeKey, key: listKey }, undefined, controller.signal)
     return () => controller.abort()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `drain`은 매 렌더 새로 만들어진다. 이 효과는 날짜·재조회에만 반응한다
-  }, [selectedDate, reload, listKey])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `drain`은 매 렌더 새로 만들어진다. 이 효과는 구간·재조회에만 반응한다
+  }, [listFrom, listTo, rangeKey, reload, listKey])
 
-  const retryMore = () => { if (cursor) drain(selectedDate, listKey, cursor) }
+  const retryMore = () => {
+    if (cursor) drain({ from: listFrom, to: listTo, range: rangeKey, key: listKey }, cursor)
+  }
 
   // 달력 칸 숫자는 달력 API가 준 값이다. 목록을 날짜로 묶어 세지 않는다 — 목록은 하루만
   // 받으므로 월 전체를 셀 수 없고, 예전에 그렇게 세던 값은 "제일 싼 100건" 안의 개수였다.
@@ -422,6 +479,42 @@ export default function LastcallPage({ embedded = false }: { embedded?: boolean 
 
   // 고른 하루. 실데이터와 목업이 카드만 다르고 나머지 구조는 같다 — 머리글·구간 묶음·빈
   // 상태를 두 벌로 두면 반드시 갈라진다.
+  // 구간이 한 페이지를 넘으면 `drain`이 스스로 이어 받는다. 여기 남는 것은 그 진행과
+  // 실패뿐이다 — 누를 것은 실패했을 때의 `다시 시도`밖에 없다. 두 보기가 같은 꼬리를 쓴다.
+  const tail = cursor !== null && (moreError
+    ? <ErrorState error={moreError} title="다음 페이지를 불러오지 못했어요." action={<Button variant="secondary" onClick={retryMore} disabled={loadingMore}>다시 시도</Button>} />
+    : <LoadingState message="남은 공연을 불러오는 중이에요." />)
+
+  /**
+   * 전체보기. 달력을 접고 오늘부터 7일을 시간순으로 훑는다.
+   *
+   * 날짜마다 구분 머리글을 두고 그 아래에 시각 구간을 쌓는다. 달력 보기의 머리글과 달리
+   * 건수를 **받은 행에서 센다** — 이 보기는 구간 전체를 끝까지 받으므로 그 값이 곧 참이다.
+   * 달력 API의 하루 총계를 빌려 오지 않는 이유는 그것이 7일치를 한 번에 주지도 않고,
+   * 눈에 보이는 카드 수와 다른 숫자를 만들 이유도 없기 때문이다.
+   */
+  const fullSection = <section aria-live="polite" aria-labelledby="full-view-title" className="grid min-w-0 gap-5">
+    <h2 id="full-view-title" className="sr-only">오늘부터 {FULL_VIEW_DAYS}일간의 임박 공연</h2>
+    {loading && !rows.length
+      ? <LoadingState message="임박 공연을 불러오는 중이에요." />
+      : rows.length
+        ? groupByDate(rows).map(([day, dayRows]) => <section key={day} aria-labelledby={`lastcall-day-${day}`} className="grid min-w-0 gap-3">
+            {/* 날짜 줄은 구간 머리글(시각)보다 커야 위계가 읽힌다. 달력 보기의 머리글과
+                같은 `text-lg`를 쓰되 스크롤을 따라 붙이지는 않는다 — 날짜가 여럿이라
+                붙이면 머리글이 서로를 밀어낸다. */}
+            <div className="flex items-center justify-between gap-3">
+              <h3 id={`lastcall-day-${day}`} className="text-lg font-extrabold text-ink">{dayHeading(day, todayKey)}</h3>
+              <span className="shrink-0 rounded-pill bg-brand-green-soft px-3 py-1 text-xs font-bold text-green-deep">공연 {dayRows.length}개</span>
+            </div>
+            <div className="grid min-w-0 gap-5">
+              {groupByTime(dayRows, (row) => timeLabel.format(new Date(row.sessionStartsAt)))
+                .map(([at, group]) => <TimeSlot key={at} at={at} cards={group.map((row) => ({ key: String(row.sessionId), card: <LastcallSessionCard item={row} /> }))} />)}
+            </div>
+          </section>)
+        : <EmptyNote hint="달력 보기로 다른 날짜를 확인해 보세요." action={{ label: '티켓 검색', to: '/search' }}>앞으로 {FULL_VIEW_DAYS}일간 임박 공연이 없어요</EmptyNote>}
+    {tail}
+  </section>
+
   const daySection = <section aria-live="polite" aria-labelledby="selected-date-title" className="grid min-w-0 gap-3">
     {/* 날짜 머리글은 모바일에서만 스크롤을 따라 붙는다. PC에서는 본문과 함께 스크롤된다. 구간을 내려가다 보면 지금 보는 날짜가 화면에서
         사라져 어느 날인지 알 수 없었다. 백바(52px) 바로 아래에 붙이고 배경을 페이지와 같은
@@ -441,12 +534,7 @@ export default function LastcallPage({ embedded = false }: { embedded?: boolean 
               ? rowGroups.map(([at, group]) => <TimeSlot key={at} at={at} cards={group.map((row) => ({ key: String(row.sessionId), card: <LastcallSessionCard item={row} /> }))} />)
               : selectedGroups.map(([at, group]) => <TimeSlot key={at} at={at} cards={groupBySession(group).map((session) => ({ key: session.key, card: <ApiListingCard item={session.card} compact href={session.to} listingCount={session.count} actionLabel={session.count > 1 ? '매물 보기' : '티켓 보기'} /> }))} />))
           : <EmptyNote hint="공연 수가 표시된 다른 날짜를 선택해 보세요.">이 날짜에는 임박 공연이 없어요</EmptyNote>}
-      {/* 하루가 한 페이지를 넘으면 `drain`이 스스로 이어 받는다. 여기 남는 것은 그 진행과
-          실패뿐이다 — 누를 것은 실패했을 때의 `다시 시도`밖에 없다. 하루 최대 124행
-          (2026-09-22 실측)이라 기본 페이지 하나로는 모자란 날이 있다. */}
-      {cursor !== null && (moreError
-        ? <ErrorState error={moreError} title="다음 페이지를 불러오지 못했어요." action={<Button variant="secondary" onClick={retryMore} disabled={loadingMore}>다시 시도</Button>} />
-        : <LoadingState message="남은 공연을 불러오는 중이에요." />)}
+      {tail}
     </div>
   </section>
 
@@ -457,27 +545,36 @@ export default function LastcallPage({ embedded = false }: { embedded?: boolean 
       {/* 달력이 왼쪽이다. 이 화면의 기본 진입은 헤더 달력 아이콘이고, 날짜로 훑는 것이
           임박 공연의 주된 사용법이다 — 왼쪽이 먼저 읽힌다. 기본값은 여전히 `list`다. */}
       <div className="grid grid-cols-2 rounded-pill border border-line bg-surface p-1" role="group" aria-label="보기 방식">
-        {(['calendar', 'list'] as const).map((mode) => <button key={mode} type="button" aria-pressed={view === mode} onClick={() => setView(mode)} className={`min-h-9 rounded-pill px-4 text-sm font-bold ${view === mode ? 'bg-ink text-surface' : 'text-ink-secondary'}`}>{mode === 'list' ? '리스트 보기' : '달력 보기'}</button>)}
+        {(['calendar', 'list'] as const).map((mode) => <button key={mode} type="button" aria-pressed={view === mode} onClick={() => setView(mode)} className={`min-h-9 rounded-pill px-4 text-sm font-bold ${view === mode ? 'bg-ink text-surface' : 'text-ink-secondary'}`}>{mode === 'list' ? '전체보기' : '달력 보기'}</button>)}
       </div>
-      <div className="grid grid-cols-[44px_1fr_44px] items-center" aria-label="조회 월">
+      {/* 월 이동은 달력이 있을 때만 그린다. 실데이터 전체보기는 오늘부터 7일이라 달과
+          무관하고, 거기 화살표를 남겨 두면 눌러도 목록이 그대로인 죽은 컨트롤이 된다 —
+          방금 고친 보기 토글이 바로 그 상태였다. 목업 경로의 리스트 보기는 여전히 달
+          전체를 묶어 보여주므로 거기서는 남긴다. */}
+      {(view === 'calendar' || !USE_REAL_API) && <div className="grid grid-cols-[44px_1fr_44px] items-center" aria-label="조회 월">
         <button type="button" onClick={() => changeMonth(-1)} aria-label="이전 달" className="grid size-11 place-items-center rounded-full text-xl text-ink">‹</button>
         <strong className="min-w-[120px] text-center text-sm text-ink">{year}년 {month + 1}월</strong>
         <button type="button" onClick={() => changeMonth(1)} aria-label="다음 달" className="grid size-11 place-items-center rounded-full text-xl text-ink">›</button>
-      </div>
+      </div>}
     </div>}
 
-    {/* 실데이터 경로는 **두 보기 모두에** 달력 격자를 그린다. 목록이 하루만 오므로 달
-        전체를 날짜 구획으로 늘어놓을 수 없고(그렇게 늘어놓던 예전 목록이 "제일 싼
-        100건"이었다), 그래서 두 보기가 똑같이 "고른 하루"만 보여준다 — 달력을 달력 보기에만
-        두면 리스트 보기에 남는 내비게이션이 월 화살표뿐이고 `changeMonth`는 그 달 1일로
-        옮기므로, 리스트 보기에서 도달할 수 있는 날짜가 진입 시 `date`와 각 달 1일뿐이었다.
-        10월 15일을 보려면 달력 보기로 되돌아가야 했다.
+    {/* 두 보기가 **실제로 다른 것을 그린다**(2026-09-23). 달력 보기는 달력 격자 + 고른
+        하루, 전체보기는 달력을 접고 오늘부터 7일이다.
+        예전에는 실데이터 경로가 `view`를 보지 않고 둘 다 `{달력}{하루}`를 그렸다. 목록이
+        하루만 오던 시절에는 달력을 떼면 리스트 보기에 남는 내비게이션이 월 화살표뿐이고
+        `changeMonth`는 그 달 1일로 옮기므로, 도달할 수 있는 날짜가 진입 시 `date`와 각 달
+        1일뿐이었기 때문이다 — 10월 15일을 보려면 달력 보기로 되돌아가야 했다. 지금은
+        전체보기가 날짜를 고르는 화면이 아니라 "지금부터 가까운 것"을 훑는 화면이라 그
+        함정이 없다. 임의 날짜 접근은 달력 보기가 맡는다.
+        전체보기를 상한 없는 무한 스크롤로 열지 않는 이유는 설계 문서 §7.3에 있다 — 10월
+        한 달이 1,303행이라, 끝이 없으면 스크롤해도 가까운 날짜만 계속 나와 "임박해야
+        팔린다"는 오해를 화면이 만든다.
         목업 경로는 회차 축이 없어 기존 그대로 남긴다(지어낼 근거가 없다) — 거기서는 리스트
         보기가 여전히 월 전체를 날짜로 묶어 보여주므로 막히지 않는다. */}
     {USE_REAL_API ? (
       error
         ? <ErrorState error={error} title="임박 공연을 불러오지 못했어요." action={<Button onClick={retry}>다시 시도</Button>} />
-        : <div className="grid gap-4">{calendarGrid}{daySection}</div>
+        : view === 'list' ? fullSection : <div className="grid gap-4">{calendarGrid}{daySection}</div>
     ) : view === 'list' ? (
       items.length ? <div className="grid min-w-0 gap-4">{groupedList.map(([key, dateItems]) => <section key={key} aria-labelledby={`lastcall-${key}`} className="grid min-w-0 gap-3"><div className="flex items-center gap-3"><h3 id={`lastcall-${key}`} className="shrink-0 text-sm font-extrabold text-ink">{dayLabel.format(dateItems[0].startsAt)}</h3><span className="h-px flex-1 bg-line" /><span className="text-xs font-bold text-orange-deep">공연 {groupBySession(dateItems).length}개</span></div><div className="grid min-w-0 gap-3 sm:grid-cols-2">{groupBySession(dateItems).map((group) => <ApiListingCard key={group.key} item={group.card} href={group.to} listingCount={group.count} actionLabel={group.count > 1 ? '매물 보기' : '티켓 보기'} />)}</div></section>)}{embedded && items.length > 2 && <Button variant="secondary" onClick={() => setExpanded((value) => !value)}>{expanded ? '접기' : `${items.length - 2}개 더 보기`}</Button>}</div> : <EmptyNote hint="다른 달을 확인하거나 티켓 검색을 이용해 보세요." action={{ label: '티켓 검색', to: '/search' }}>이달에는 임박 공연이 없어요</EmptyNote>
     ) : <div className="grid gap-4">
