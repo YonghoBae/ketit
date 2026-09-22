@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as lastcall from '../../api/lastcall'
@@ -66,25 +66,93 @@ describe('임박 공연 배너', () => {
     expect([...new Set(titles())]).toEqual(['공연 A', '공연 B'])
   })
 
-  it('공연이 여섯이어도 다섯 장까지만 그린다', async () => {
+  it('공연이 열하나여도 열 장까지만 그린다', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date('2026-10-01T09:00:00+09:00'))
     vi.spyOn(lastcall, 'loadLastcall').mockResolvedValue({
-      items: Array.from({ length: 6 }, (_, index) =>
-        item(index + 1, 200 + index, `2026-10-0${index + 1}T19:00:00+09:00`, `공연 ${index}`)),
+      items: Array.from({ length: 11 }, (_, index) =>
+        item(index + 1, 200 + index, `2026-10-${String(index + 2).padStart(2, '0')}T19:00:00+09:00`, `공연 ${index}`)),
       nextCursor: null,
       hasNext: false,
     })
     render(<MemoryRouter><ApiLastcallHero /></MemoryRouter>)
-    await waitFor(() => expect(dots()).toHaveLength(5))
-    expect([...new Set(titles())]).not.toContain('공연 5')
+    await waitFor(() => expect(dots()).toHaveLength(10))
+    expect([...new Set(titles())]).not.toContain('공연 10')
   })
 
-  it('공연 다섯 장을 채우려고 여유를 두고 받는다', async () => {
+  it('공연 열 장을 채우려고 여유를 두고 받는다', async () => {
     const spy = vi.spyOn(lastcall, 'loadLastcall')
       .mockResolvedValue({ items: [], nextCursor: null, hasNext: false })
     render(<MemoryRouter><ApiLastcallHero /></MemoryRouter>)
     await waitFor(() => expect(spy).toHaveBeenCalled())
-    expect(spy.mock.calls[0]![0].limit).toBe(8)
-    // 못 채우면 적게 그린다 — 다섯 장을 채우려고 2차 요청을 보내면 결함이다.
+    expect(spy.mock.calls[0]![0].limit).toBe(16)
+    // 못 채우면 적게 그린다 — 장수를 채우려고 2차 요청을 보내면 결함이다.
     expect(spy).toHaveBeenCalledTimes(1)
+  })
+
+  describe('회차 시작 시각이 지나면', () => {
+    const page = (...items: ReturnType<typeof item>[]) => ({ items, nextCursor: null, hasNext: false })
+
+    it('이미 시작한 회차는 응답에 있어도 그리지 않고, 같은 공연의 다음 회차가 대신한다', async () => {
+      // 서버는 지난 회차의 매물을 1분 틱에 내린다. 그 사이의 응답에는 시작한 회차가 섞인다.
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      vi.setSystemTime(new Date('2026-10-05T15:00:00+09:00'))
+      vi.spyOn(lastcall, 'loadLastcall').mockResolvedValue(page(
+        item(1, 101, '2026-10-05T14:59:30+09:00', '공연 A'),
+        item(2, 102, '2026-10-05T14:30:00+09:00', '끝난 공연'),
+        item(3, 101, '2026-10-05T19:00:00+09:00', '공연 A'),
+      ))
+      render(<MemoryRouter><ApiLastcallHero /></MemoryRouter>)
+      await waitFor(() => expect(dots()).toHaveLength(1))
+      expect([...new Set(titles())]).toEqual(['공연 A'])
+      // 공연 A의 카드는 19시 회차다 — 14:59:30 회차였다면 카운트다운이 없다.
+      expect(screen.getAllByText('04:00:00').length).toBeGreaterThan(0)
+    })
+
+    it('보는 중에 시작한 카드는 바로 빠지고, 서버 틱을 기다린 뒤 다시 받아 빈자리를 채운다', async () => {
+      vi.useFakeTimers()
+      vi.setSystemTime(new Date('2026-10-05T13:59:55+09:00'))
+      const spy = vi.spyOn(lastcall, 'loadLastcall')
+        .mockResolvedValueOnce(page(
+          item(1, 101, '2026-10-05T14:00:00+09:00', '곧 시작'),
+          item(2, 102, '2026-10-05T19:00:00+09:00', '저녁 공연'),
+        ))
+        .mockResolvedValueOnce(page(
+          item(2, 102, '2026-10-05T19:00:00+09:00', '저녁 공연'),
+          item(3, 103, '2026-10-06T19:00:00+09:00', '새로 채운 공연'),
+        ))
+      render(<MemoryRouter><ApiLastcallHero /></MemoryRouter>)
+      await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+      expect(dots()).toHaveLength(2)
+
+      // 14:00:00을 넘기면 다시 받기 전에 먼저 빠진다.
+      await act(async () => { await vi.advanceTimersByTimeAsync(6_000) }) // 14:00:01
+      expect(dots()).toHaveLength(1)
+      expect([...new Set(titles())]).toEqual(['저녁 공연'])
+      expect(spy).toHaveBeenCalledTimes(1)
+
+      // 시작 90초 뒤에 한 번 다시 받는다 — 틱(1분)보다 먼저 부르면 같은 회차가 또 온다.
+      await act(async () => { await vi.advanceTimersByTimeAsync(88_000) }) // 14:01:29
+      expect(spy).toHaveBeenCalledTimes(1)
+      await act(async () => { await vi.advanceTimersByTimeAsync(2_000) }) // 14:01:31
+      expect(spy).toHaveBeenCalledTimes(2)
+      expect(dots()).toHaveLength(2)
+      expect([...new Set(titles())]).toEqual(['저녁 공연', '새로 채운 공연'])
+    })
+
+    it('다시 받기가 실패해도 그려 둔 배너를 오류로 덮지 않는다', async () => {
+      vi.useFakeTimers()
+      vi.setSystemTime(new Date('2026-10-05T13:59:55+09:00'))
+      vi.spyOn(lastcall, 'loadLastcall')
+        .mockResolvedValueOnce(page(
+          item(1, 101, '2026-10-05T14:00:00+09:00', '곧 시작'),
+          item(2, 102, '2026-10-05T19:00:00+09:00', '저녁 공연'),
+        ))
+        .mockRejectedValueOnce(new Error('network'))
+      render(<MemoryRouter><ApiLastcallHero /></MemoryRouter>)
+      await act(async () => { await vi.advanceTimersByTimeAsync(100_000) })
+      expect(screen.queryByText('임박 공연을 불러오지 못했어요.')).toBeNull()
+      expect([...new Set(titles())]).toEqual(['저녁 공연'])
+    })
   })
 })
