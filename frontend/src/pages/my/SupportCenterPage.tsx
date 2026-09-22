@@ -6,7 +6,7 @@ import { faqEntries, supportCenter } from '../../data/mockData'
 export default function SupportCenterPage() {
   return (
     <div className="flex flex-col gap-5">
-      <h1 className="sr-only">고객센터 & 1:1 문의</h1>
+      <h1 className="sr-only">고객센터</h1>
 
       <section className={`${cardClass} text-center`}>
         <strong className="block text-base font-bold text-ink">{supportCenter.title}</strong>

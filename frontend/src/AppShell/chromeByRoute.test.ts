@@ -70,7 +70,7 @@ describe('chromeByRoute', () => {
   it('keeps the catch-all last so it does not swallow the table', () => {
     // `matchPath('*', …)`는 모든 경로를 잡는다. `'*'` 항목이 앞으로 가면 그 뒤 항목이
     // 전부 죽어 모든 화면의 제목이 '페이지를 찾을 수 없음'이 된다.
-    expect(chromeFor('/my/support').backBar?.title).toBe('고객센터 & 1:1 문의')
+    expect(chromeFor('/my/support').backBar?.title).toBe('고객센터')
     expect(chromeFor('/my/disputes').backBar?.title).toBe('분쟁 심사 내역')
     expect(chromeFor('/이런/주소는/없다').backBar?.title).toBe('페이지를 찾을 수 없음')
   })

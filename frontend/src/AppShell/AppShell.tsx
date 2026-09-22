@@ -263,7 +263,7 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
   {
     // 원본 support-center (5654)
     path: '/my/support',
-    chrome: { backBar: { title: '고객센터 & 1:1 문의' }, bottomNav: false, padBottom: 'pb-8' },
+    chrome: { backBar: { title: '고객센터' }, bottomNav: false, padBottom: 'pb-8' },
   },
   { path: '/design/cards', chrome: { backBar: { title: '카드 미리보기' }, wide: true, bottomNav: false, padBottom: 'pb-8' } },
   // **반드시 마지막.** `matchPath('*', …)`는 모든 경로를 잡으므로 앞에 두면 뒤 항목이
