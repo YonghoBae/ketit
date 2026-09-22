@@ -226,6 +226,49 @@ class PerformanceViewApiTest {
                 .andExpect(jsonPath("$.items", hasSize(0)));
     }
 
+    /**
+     * 창 경계가 9시간 어긋나지 않는지 본다. {@code viewed_at}·{@code starts_at}은 UTC 벽시계로
+     * 저장되는데, 바인딩이 JVM 시간대(KST) 벽시계로 들어가면 24시간 창이 15시간으로 줄고 "지금"이
+     * 9시간 앞서 간다. 25시간 전 조회만 보는 테스트는 그 어긋남을 잡지 못한다(둘 다 창 밖이다).
+     */
+    @Test
+    @DisplayName("PERF-VIEW-002: 20시간 전 조회는 24시간 창 안이다")
+    void countsViewsInsideWindowNearItsEdge() throws Exception {
+        recordView(USER, WITH_LISTING);
+        jdbc.sql("UPDATE performance_view SET viewed_at = viewed_at - INTERVAL 20 HOUR").update();
+
+        mvc.perform(get("/api/performances/popular"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(1)))
+                .andExpect(jsonPath("$.items[0].viewerCount").value(1));
+        mvc.perform(get("/api/performances/popular/genres"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(1)));
+    }
+
+    @Test
+    @DisplayName("PERF-VIEW-002: 두 시간 뒤 시작하는 회차의 매물은 아직 거래 가능하다")
+    void keepsListingsOfSessionsStartingSoon() throws Exception {
+        recordView(USER, WITH_LISTING);
+        jdbc.sql("UPDATE performance_session SET starts_at = UTC_TIMESTAMP(6) + INTERVAL 2 HOUR WHERE performance_id = :p")
+                .param("p", WITH_LISTING).update();
+
+        mvc.perform(get("/api/performances/popular"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(1)));
+    }
+
+    @Test
+    @DisplayName("PERF-VIEW-001: 30분 전 조회가 있으면 새로 세지 않는다")
+    void dedupWindowIsOneHourNotNine() throws Exception {
+        recordView(USER, WITH_LISTING);
+        jdbc.sql("UPDATE performance_view SET viewed_at = viewed_at - INTERVAL 30 MINUTE").update();
+
+        mvc.perform(post("/api/performances/{id}/views", WITH_LISTING).header("Authorization", authorization))
+                .andExpect(status().isNoContent());
+        assertThat(count(WITH_LISTING)).isEqualTo(1);
+    }
+
     @Test
     @DisplayName("limit은 1 이상 20 이하다")
     void limitIsBounded() throws Exception {
