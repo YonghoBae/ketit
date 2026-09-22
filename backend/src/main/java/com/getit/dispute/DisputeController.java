@@ -3,6 +3,7 @@ package com.getit.dispute;
 import com.getit.dispute.dto.DisputeDetailResponse;
 import com.getit.dispute.dto.DisputeResponse;
 import com.getit.dispute.dto.OpenDisputePayload;
+import com.getit.dispute.dto.MyDisputeItem;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -50,6 +51,11 @@ public class DisputeController {
             @RequestPart(name = "evidence", required = false) List<MultipartFile> evidence) {
 
         return disputeService.open(orderId, payload, evidence);
+    }
+
+    @GetMapping("/api/disputes")
+    public List<MyDisputeItem> mine() {
+        return disputeService.mine();
     }
 
     @GetMapping("/api/disputes/{disputeId}")

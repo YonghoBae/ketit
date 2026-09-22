@@ -1,5 +1,6 @@
 package com.getit.dispute;
 
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 
@@ -10,5 +11,7 @@ public interface DisputeRepository extends JpaRepository<Dispute, Long> {
      * {@code RESOLVED}된 분쟁도 새 접수를 막는 근거다.
      */
     Optional<Dispute> findByOrderId(Long orderId);
+
+    List<Dispute> findAllByOrderIdInOrderByCreatedAtDesc(List<Long> orderIds);
 
 }

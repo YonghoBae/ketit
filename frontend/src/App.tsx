@@ -49,6 +49,7 @@ import ReviewWritePage from './pages/ReviewWritePage'
 import ReviewOrdersPage from './pages/ReviewOrdersPage'
 import SellerReviewsPage from './pages/SellerReviewsPage'
 import SupportCenterPage from './pages/my/SupportCenterPage'
+import DisputeListPage from './pages/my/DisputeListPage'
 import ApiWishlistPage from './pages/my/ApiWishlistPage'
 import WishlistPage from './pages/my/WishlistPage'
 import ReverseAgentPage from './pages/reverse/ReverseAgentPage'
@@ -126,6 +127,7 @@ export default function App() {
           <Route path="/my/payments" element={<PaymentMethodsPage />} />
           <Route path="/my/notifications" element={<NotificationSettingsPage />} />
           <Route path="/my/support" element={<SupportCenterPage />} />
+          <Route path="/my/disputes" element={<DisputeListPage />} />
           <Route path="/notifications" element={<NotificationsPage />} />
           <Route path="/admin/performance-sync-runs" element={<AdminGate><PerformanceSyncRunsPage /></AdminGate>} />
         </Route>

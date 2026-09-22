@@ -1,4 +1,4 @@
-import { ApiError, tradeApi, type Dispute, type DisputeReason, type Order } from '../../api'
+import { ApiError, tradeApi, type Dispute, type DisputeReason, type MyDisputeItem, type Order } from '../../api'
 import { USE_MOCK_API } from '../../config/runtime'
 import { reviewWorkspace } from '../reviews/workspace'
 
@@ -55,6 +55,13 @@ export async function loadDispute(token: string, disputeId: number): Promise<Dis
   const item = previewDisputes.get(disputeId)
   if (!item) throw new ApiError(404, 'DISPUTE_NOT_FOUND', '분쟁을 찾을 수 없습니다.')
   return structuredClone(item)
+}
+
+export async function loadMyDisputes(token: string): Promise<MyDisputeItem[]> {
+  if (!USE_MOCK_API) return tradeApi.disputes(token)
+  return [...previewDisputes.values()]
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .map(({ id, orderId, reason, status, resolution, createdAt }) => ({ id, orderId, reason, status, resolution, createdAt }))
 }
 
 export async function loadEvidence(token: string, disputeId: number, evidenceId: number) {

@@ -284,9 +284,15 @@ describe('내 정보 & 설정', () => {
   it('shows the support CTA and opens an FAQ answer', async () => {
     const user = userEvent.setup()
     renderAt('/my/support')
-    expect(screen.getByRole('link', { name: '1:1 고객센터 상담 시작' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '분쟁 심사 내역 보기' })).toHaveAttribute('href', '/my/disputes')
     await user.click(screen.getByText(/자동인하 최저가 도달 후 유지/))
     expect(screen.getByText(/최저가에 도달하면/)).toBeVisible()
+  })
+
+  it('shows an empty dispute history with a route back to order chat', async () => {
+    renderAt('/my/disputes')
+    expect(await screen.findByText('접수한 문제 신고가 없어요')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '주문 채팅 보기' })).toHaveAttribute('href', '/chat')
   })
 
   it('shows own public reviews without invented levels or purchase history', async () => {

@@ -12,10 +12,10 @@ export default function SupportCenterPage() {
         <strong className="block text-base font-bold text-ink">{supportCenter.title}</strong>
         <p className="mt-1 text-xs text-ink-secondary">{supportCenter.description}</p>
         <Link
-          to="/chat"
+          to="/my/disputes"
           className="mt-3 flex min-h-[44px] items-center justify-center rounded-sm bg-ink px-4 text-sm font-bold text-surface"
         >
-          {supportCenter.ctaLabel}
+          분쟁 심사 내역 보기
         </Link>
       </section>
 

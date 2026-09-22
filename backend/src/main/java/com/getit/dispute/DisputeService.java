@@ -12,6 +12,7 @@ import com.getit.contract.SellerSanctionService;
 import com.getit.dispute.dto.AdminDisputeItem;
 import com.getit.dispute.dto.DisputeDetailResponse;
 import com.getit.dispute.dto.DisputeResponse;
+import com.getit.dispute.dto.MyDisputeItem;
 import com.getit.dispute.dto.OpenDisputePayload;
 import com.getit.dispute.dto.ResolveDisputeRequest;
 import com.getit.dispute.dto.ResolveDisputeResponse;
@@ -114,6 +115,21 @@ public class DisputeService {
     }
 
     // ---- 접수 -----------------------------------------------------------
+
+    /** 현재 구매자가 채팅·거래 화면에서 접수한 분쟁을 최신순으로 돌려준다. */
+    @Transactional(readOnly = true)
+    public List<MyDisputeItem> mine() {
+        Long buyerId = currentUserProvider.requireUserId();
+        List<Long> orderIds = orderRepository.findAllByBuyerId(buyerId).stream()
+                .map(Order::getId)
+                .toList();
+        if (orderIds.isEmpty()) {
+            return List.of();
+        }
+        return disputeRepository.findAllByOrderIdInOrderByCreatedAtDesc(orderIds).stream()
+                .map(MyDisputeItem::of)
+                .toList();
+    }
 
     /**
      * 분쟁 접수.
