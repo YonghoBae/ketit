@@ -7,7 +7,7 @@ import { PerformanceShelfSkeleton } from '../common/Skeleton'
 import Button from '../common/Button'
 import GenreTabs from './GenreTabs'
 import HomeShelf from './HomeShelf'
-import { RankedPerformanceList } from './GenreRankingShelf'
+import { RankedPerformanceList } from './RankedPerformanceList'
 
 /**
  * 인기 순위 구획(`PERF-VIEW-002`·`PERF-VIEW-005`). 홈의 두 번째 선반이다.

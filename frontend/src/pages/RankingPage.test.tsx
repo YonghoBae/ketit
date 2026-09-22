@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import AppShell from '../AppShell/AppShell'
@@ -25,7 +26,13 @@ function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status })
 }
 
-/** 장르 둘 다 5건 이상을 준다. */
+/**
+ * 순위 조회만 센다. 장르 목록은 `/api/performances/popular/genres`라 같은 접두사를 갖는다.
+ */
+const isPopularCall = (url: string) =>
+  url.includes('/api/performances/popular') && !url.includes('/api/performances/popular/genres')
+
+/** 장르 목록 둘, 순위는 요청한 장르로 5건. */
 function stubFetchWithRankedGenres() {
   const fetchMock = vi.fn((url: string) => {
     if (url.includes('/api/performances/popular/genres')) {
@@ -55,24 +62,49 @@ function renderAt(path: string) {
 }
 
 describe('RankingPage', () => {
-  it('장르마다 한 구획씩 쌓는다', async () => {
+  it('번호가 이어지는 한 줄 목록이다 — 장르마다 1위가 생기지 않는다', async () => {
     stubFetchWithRankedGenres()
     renderAt('/ranking')
 
-    expect(await screen.findByRole('heading', { name: '뮤지컬' })).toBeInTheDocument()
-    // 서버가 준 장르는 `대중음악`인데 제목은 `콘서트`다 — 화면에 적는 이름만 바꾼다
-    // (`genreLabel`). 그 매핑이 빠지면 여기서 깨진다.
-    expect(await screen.findByRole('heading', { name: '콘서트' })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: '대중음악' })).toBeNull()
+    // 예전에는 장르마다 선반을 쌓아 1위가 장르 수만큼 있었다. 화면 제목은 `인기 순위`인데
+    // 전체에서 무엇이 1위인지 알 수 없었고, 홈 선반(전체 1~N)보다 정보가 줄었다.
+    expect(await screen.findByRole('list', { name: '조회수 순 공연 목록' })).toBeInTheDocument()
+    expect(screen.getAllByLabelText(/\d+위/).map((node) => node.textContent)).toEqual(['1', '2', '3', '4', '5'])
+    expect(screen.getAllByLabelText('1위')).toHaveLength(1)
+    // 장르 제목(26px)을 장르 수만큼 쌓지 않는다 — 백바 제목보다 커 보이던 자리다.
+    expect(screen.queryByRole('heading', { name: '뮤지컬' })).toBeNull()
   })
 
-  it('가로 트랙이 아니라 격자로 쌓는다', async () => {
+  it('순위를 한 번만 부른다 — 장르 수만큼 부르지 않는다', async () => {
+    const fetchMock = stubFetchWithRankedGenres()
+    renderAt('/ranking')
+
+    await screen.findByRole('list', { name: '조회수 순 공연 목록' })
+    expect(fetchMock.mock.calls.filter((call) => isPopularCall(call[0] as string))).toHaveLength(1)
+  })
+
+  it('장르 탭을 누르면 그 장르로 다시 부르고 번호는 다시 1부터다', async () => {
+    const fetchMock = stubFetchWithRankedGenres()
+    renderAt('/ranking')
+    await screen.findByRole('list', { name: '조회수 순 공연 목록' })
+
+    const user = userEvent.setup()
+    // 서버가 준 장르는 `대중음악`인데 탭에 적히는 이름은 `콘서트`다(`genreLabel`).
+    await user.click(screen.getByRole('button', { name: '콘서트' }))
+
+    await waitFor(() => {
+      const last = fetchMock.mock.calls.filter((call) => isPopularCall(call[0] as string)).at(-1)
+      expect(new URL(last![0] as string, 'http://localhost').searchParams.get('genre')).toBe('대중음악')
+    })
+    expect(screen.getAllByLabelText(/\d+위/).map((node) => node.textContent)).toEqual(['1', '2', '3', '4', '5'])
+  })
+
+  it('가로 트랙이 아니다 — 캐러셀로 되돌아가지 않는다', async () => {
     stubFetchWithRankedGenres()
     renderAt('/ranking')
 
-    await screen.findByRole('heading', { name: '뮤지컬' })
-    // 전체보기 화면을 다시 `Carousel`로 감싸면 홈에서 옆으로 넘겨 보던 줄이 장르 수만큼
-    // 쌓일 뿐이고, 장르당 한두 건인 지금은 1200px 본문에 160px 카드 한 장만 남는다.
+    await screen.findByRole('list', { name: '조회수 순 공연 목록' })
+    // 전체보기를 다시 `Carousel`로 감싸면 홈에서 옆으로 넘겨 보던 줄과 같아진다.
     // 캐러셀 화살표가 그 회귀의 표식이다.
     expect(screen.queryByRole('button', { name: '다음 카드' })).toBeNull()
     expect(screen.queryByRole('button', { name: '이전 카드' })).toBeNull()
@@ -87,7 +119,7 @@ describe('RankingPage', () => {
     expect(await screen.findByRole('button', { name: /뒤로/ })).toBeInTheDocument()
   })
 
-  it('모든 장르에 공연이 없으면 빈 화면 대신 안내를 보여준다', async () => {
+  it('순위가 비면 안내를 보여주되 탭은 남긴다', async () => {
     const fetchMock = vi.fn((url: string) => {
       if (url.includes('/api/performances/popular/genres')) {
         return Promise.resolve(json({ items: [{ genre: '뮤지컬', performanceCount: 12 }] }))
@@ -99,27 +131,23 @@ describe('RankingPage', () => {
     renderAt('/ranking')
 
     expect(await screen.findByText('아직 순위에 오를 만큼 조회된 공연이 없어요')).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: '뮤지컬' })).not.toBeInTheDocument()
+    // 탭이 함께 사라지면 다른 장르로 돌아갈 길이 없다.
+    expect(screen.getByRole('button', { name: '뮤지컬' })).toBeInTheDocument()
   })
 
-  it('모든 장르 요청이 실패하면 안내로 뭉개지 않고 각 선반의 오류·다시 시도를 보여준다', async () => {
+  it('실패를 빈 것과 같이 취급하지 않는다 — 오류와 다시 시도를 보여준다', async () => {
     const fetchMock = vi.fn((url: string) => {
       if (url.includes('/api/performances/popular/genres')) {
-        return Promise.resolve(json({
-          items: [{ genre: '뮤지컬', performanceCount: 12 }, { genre: '대중음악', performanceCount: 9 }],
-        }))
+        return Promise.resolve(json({ items: [{ genre: '뮤지컬', performanceCount: 12 }] }))
       }
-      // 배포 백엔드가 아직 genre 파라미터를 안 받는 상황과 같은 모양 — 5건 미만이 아니라
-      // 요청 자체가 거부된다.
       return Promise.resolve(json({ code: 'BAD_REQUEST', message: '지원하지 않는 파라미터' }, 400))
     })
     vi.stubGlobal('fetch', fetchMock)
 
     renderAt('/ranking')
 
-    // 두 장르 다 실패했으니 다시 시도 버튼이 장르 수만큼 보여야 한다. 안내가 대신
-    // 뜨면(이 단언이 실패로 바뀌는 회귀) 여기서 걸린다.
-    expect(await screen.findAllByRole('button', { name: '다시 시도' })).toHaveLength(2)
+    // 서버가 고장났는데 "볼 게 없다"고 말하면 사용자가 다시 시도할 이유를 잃는다.
+    expect(await screen.findByRole('button', { name: '다시 시도' })).toBeInTheDocument()
     expect(screen.queryByText('아직 순위에 오를 만큼 조회된 공연이 없어요')).not.toBeInTheDocument()
   })
 })
