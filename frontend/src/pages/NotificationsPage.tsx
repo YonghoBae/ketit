@@ -7,6 +7,7 @@ import { buttonClass } from '../features/common/buttonStyles'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
 import { EmptyNote } from '../features/my/ui'
 import { noticeAt } from '../features/common/datetime'
+import { useUnreadNotifications } from '../features/notifications/UnreadNotifications'
 
 function destination(item: NotificationItem): string | null {
   if (!item.refId) return null
@@ -17,6 +18,7 @@ function destination(item: NotificationItem): string | null {
 
 export default function NotificationsPage() {
   const { token } = useAuth()
+  const { setUnreadCount: setHeaderUnreadCount } = useUnreadNotifications()
   const [unreadOnly, setUnreadOnly] = useState(false)
   const [items, setItems] = useState<NotificationItem[]>([])
   const [unreadCount, setUnreadCount] = useState(0)
@@ -36,6 +38,7 @@ export default function NotificationsPage() {
       const page = await accountApi.notifications(token, { unreadOnly, cursor, limit: 20 })
       setItems((current) => cursor ? [...current, ...page.items] : page.items)
       setUnreadCount(page.unreadCount)
+      setHeaderUnreadCount(page.unreadCount)
       setNextCursor(page.nextCursor)
       setHasNext(page.hasNext)
     } catch (cause) {
@@ -44,7 +47,7 @@ export default function NotificationsPage() {
       setLoading(false)
       setLoadingMore(false)
     }
-  }, [token, unreadOnly])
+  }, [token, unreadOnly, setHeaderUnreadCount])
 
   // eslint-disable-next-line react/set-state-in-effect
   useEffect(() => { void load() }, [load])
@@ -56,6 +59,7 @@ export default function NotificationsPage() {
     try {
       const result = await accountApi.readNotification(token, item.id)
       setUnreadCount(result.unreadCount)
+      setHeaderUnreadCount(result.unreadCount)
       setItems((current) => unreadOnly
         ? current.filter((candidate) => candidate.id !== item.id)
         : current.map((candidate) => candidate.id === item.id ? { ...candidate, readAt: result.readAt } : candidate))

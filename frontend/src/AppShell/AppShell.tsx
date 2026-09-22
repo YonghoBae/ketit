@@ -7,7 +7,9 @@ import DesktopHeader from './DesktopHeader'
 import MobileBottomNav from './MobileBottomNav'
 import MobileHeader from './MobileHeader'
 import Footer from './Footer'
-import { BellIcon, MessageIcon } from './icons'
+import { MessageIcon } from './icons'
+import NotificationBell from './NotificationBell'
+import { UnreadNotificationsProvider } from '../features/notifications/UnreadNotifications'
 import ScrollRestoration from './ScrollRestoration'
 import AiChatbotFab from './AiChatbotFab'
 import ErrorBoundary from '../features/common/ErrorBoundary'
@@ -97,7 +99,7 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
       backBar: {
         title: '자동구매',
         back: false,
-        action: { icon: <BellIcon />, label: '알림', to: '/notifications' },
+        action: { icon: <NotificationBell />, label: '알림', to: '/notifications' },
       },
       wide: true,
       bottomNav: true,
@@ -145,7 +147,7 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
       backBar: {
         title: '채팅',
         back: false,
-        action: { icon: <BellIcon />, label: '알림', to: '/notifications' },
+        action: { icon: <NotificationBell />, label: '알림', to: '/notifications' },
       },
       bottomNav: true,
       padBottom: 'pb-24',
@@ -211,7 +213,7 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
       backBar: {
         title: 'MY',
         back: false,
-        action: { icon: <BellIcon />, label: '알림', to: '/notifications' },
+        action: { icon: <NotificationBell />, label: '알림', to: '/notifications' },
       },
       bottomNav: true,
       padBottom: 'pb-24',
@@ -309,8 +311,9 @@ export default function AppShell() {
   }, [pathname, screenTitle])
 
   return (
-    // 세로 flex로 두고 main을 늘린다. 이게 없으면 내용이 짧은 화면에서 푸터가 본문 바로
-    // 아래에 붙어 화면 중간에 뜬다(찜 목록에서 눈에 띄었지만 모든 짧은 화면의 문제였다).
+    <UnreadNotificationsProvider>
+    {/* 세로 flex로 두고 main을 늘린다. 이게 없으면 내용이 짧은 화면에서 푸터가 본문 바로
+        아래에 붙어 화면 중간에 뜬다(찜 목록에서 눈에 띄었지만 모든 짧은 화면의 문제였다). */}
     <div className="flex flex-col bg-page min-h-dvh">
       <ScrollRestoration />
       <a href="#main-content" className="fixed left-4 top-4 z-50 -translate-y-24 rounded-md bg-ink px-4 py-3 text-white focus:translate-y-0" onClick={() => document.getElementById('main-content')?.focus()}>본문으로 이동</a>
@@ -350,5 +353,6 @@ export default function AppShell() {
       {showsAiFab(pathname, chrome) && <AiChatbotFab />}
       {chrome.bottomNav && <MobileBottomNav />}
     </div>
+    </UnreadNotificationsProvider>
   )
 }

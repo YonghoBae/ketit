@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import BackButton from './BackButton'
+import { notificationLabel } from './notificationBellLabel'
+import { useUnreadNotifications } from '../features/notifications/UnreadNotifications'
 
 export type BackBarAction = {
   /** 아이콘 액션. 텍스트 액션(`text`)이면 비운다. */
@@ -39,6 +41,8 @@ export default function BackBar({
   /** 데스크톱에서 본문과 같은 폭 클래스. AppShell이 넘긴다. */
   width?: string
 }) {
+  const { unreadCount } = useUnreadNotifications()
+  const actionLabel = action?.to === '/notifications' ? notificationLabel(unreadCount) : action?.label
   return (
     <header
       aria-label="화면 헤더"
@@ -55,7 +59,7 @@ export default function BackBar({
       {action ? (
         <Link
           to={action.to}
-          aria-label={action.label}
+          aria-label={actionLabel}
           className={`${action.icon ? iconButton : textButton} justify-self-end`}
         >
           {action.icon ?? action.text}
