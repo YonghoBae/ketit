@@ -14,10 +14,23 @@ const labels: Record<AutomaticPurchase['status'], string> = { ACTIVE: '매칭 �
 const terminal = new Set<AutomaticPurchase['status']>(['PAYMENT_FAILED', 'PAYMENT_METHOD_INVALID', 'CANCELLED', 'EXPIRED'])
 /** 왜 끝났는지. 상태 배지만으로는 다음에 뭘 해야 하는지 알 수 없다. */
 const endedBecause: Partial<Record<AutomaticPurchase['status'], string>> = {
-  PAYMENT_FAILED: '카드 승인이 거절돼 이 매물을 놓쳤어요. 카드 상태를 확인한 뒤 다시 등록하세요.',
+  PAYMENT_FAILED: '결제가 승인되지 않아 이 매물을 놓쳤어요. 카드 상태를 확인한 뒤 다시 등록하세요.',
   PAYMENT_METHOD_INVALID: '연결된 카드를 쓸 수 없어요. 카드를 먼저 등록하거나 교체해야 다시 등록할 수 있어요.',
   EXPIRED: '만료 시각까지 조건에 맞는 매물이 없었어요.',
 }
+/**
+ * PAYMENT_FAILED에는 원인이 둘 뭉쳐 있다 — 카드가 승인되지 않은 경우와, 승인은 됐는데
+ * 주문을 만들지 못해 취소·환불된 경우(AP-PAY-008)다. 후자에게 "카드 상태를 확인하세요"는
+ * 거짓이고 사용자가 할 수 있는 일도 없다. 결제의 노출 상태가 그 구별자다(trade-api.md §1.13).
+ *
+ * 두 값을 다 본다. 보상 직후에는 승인이 남아 있어 `PAID`이고, 카드 취소가 끝나야
+ * `OFFSET_BY_REFUND`가 된다 — 그 사이 창에서도 카드 탓을 하면 안 된다.
+ */
+const compensated = new Set(['PAID', 'OFFSET_BY_REFUND'])
+const reasonFor = (item: AutomaticPurchase) =>
+  item.status === 'PAYMENT_FAILED' && compensated.has(item.payment?.state ?? '')
+    ? '결제는 승인됐지만 주문을 만들지 못해 취소했어요. 결제하신 카드로 환불되며, 같은 조건으로 다시 등록할 수 있어요.'
+    : endedBecause[item.status]
 /**
  * 서버가 거절한 이유를 사용자의 다음 행동으로 옮긴다.
  *
@@ -107,7 +120,7 @@ export default function ApiAgentListPage() {
       <p className="inline-flex items-center gap-1.5 text-sm font-normal text-ink-secondary">원하는 공연과 가격 조건으로 자동구매를 시작해보세요.<svg aria-hidden="true" viewBox="0 0 24 24" className="size-4 shrink-0 text-brand-green" fill="currentColor"><path d="M12 1.5c.9 6.1 4.4 9.6 10.5 10.5-6.1.9-9.6 4.4-10.5 10.5C11.1 16.4 7.6 12.9 1.5 12 7.6 11.1 11.1 7.6 12 1.5Z" /></svg></p>
     </div> : <><div className="grid gap-4 sm:grid-cols-2">{items.map((item) => {
       const title = titles[item.performanceId] ?? `공연 #${item.performanceId}`
-      const card = <article className={`${cardClass} grid gap-3`}><div className="flex items-start justify-between gap-3"><div><h2 className="font-bold text-ink">{title}</h2><p className="mt-1 text-xs text-ink-secondary">{item.sessionId ? `회차 #${item.sessionId}` : '전체 회차'} · {item.quantity}매</p></div><span className="rounded-pill bg-soft px-2 py-1 text-xs font-bold">{labels[item.status]}</span></div>{endedBecause[item.status] && <p className="rounded-md bg-orange-soft p-3 text-xs leading-5 text-ink">{endedBecause[item.status]}</p>}<dl className="grid grid-cols-2 gap-2 text-sm"><div><dt className="text-xs text-ink-secondary">장당 상한</dt><dd className="font-bold">{won(item.maxUnitPrice)}</dd></div><div><dt className="text-xs text-ink-secondary">만료</dt><dd className="font-bold">{new Date(item.expiresAt).toLocaleString('ko-KR')}</dd></div></dl><div className="flex flex-wrap gap-2">{item.status === 'ACTIVE' && <><Button variant="secondary" disabled={busyId === item.id} onClick={() => void mutate(item.id, 'extend')}>1시간 연장</Button><span className="hidden md:contents"><Button variant="secondary" disabled={busyId === item.id} onClick={() => void mutate(item.id, 'cancel')}>자동구매 취소</Button></span></>}{terminal.has(item.status) && <Button disabled={busyId === item.id} onClick={() => void mutate(item.id, 'recreate')}>같은 조건으로 다시 등록</Button>}{item.status === 'PAYMENT_METHOD_INVALID' && <Link className={buttonClass('secondary')} to="/my/payments">결제수단 관리</Link>}{item.status === 'PAYMENT_PENDING' && <p className="text-xs text-ink-secondary">결제 결과가 나올 때까지 조건을 바꿀 수 없어요.</p>}{item.orderId && <Link className={buttonClass('secondary')} to={`/trade/${item.orderId}`}>주문 보기</Link>}</div></article>
+      const card = <article className={`${cardClass} grid gap-3`}><div className="flex items-start justify-between gap-3"><div><h2 className="font-bold text-ink">{title}</h2><p className="mt-1 text-xs text-ink-secondary">{item.sessionId ? `회차 #${item.sessionId}` : '전체 회차'} · {item.quantity}매</p></div><span className="rounded-pill bg-soft px-2 py-1 text-xs font-bold">{labels[item.status]}</span></div>{reasonFor(item) && <p className="rounded-md bg-orange-soft p-3 text-xs leading-5 text-ink">{reasonFor(item)}</p>}<dl className="grid grid-cols-2 gap-2 text-sm"><div><dt className="text-xs text-ink-secondary">장당 상한</dt><dd className="font-bold">{won(item.maxUnitPrice)}</dd></div><div><dt className="text-xs text-ink-secondary">만료</dt><dd className="font-bold">{new Date(item.expiresAt).toLocaleString('ko-KR')}</dd></div></dl><div className="flex flex-wrap gap-2">{item.status === 'ACTIVE' && <><Button variant="secondary" disabled={busyId === item.id} onClick={() => void mutate(item.id, 'extend')}>1시간 연장</Button><span className="hidden md:contents"><Button variant="secondary" disabled={busyId === item.id} onClick={() => void mutate(item.id, 'cancel')}>자동구매 취소</Button></span></>}{terminal.has(item.status) && <Button disabled={busyId === item.id} onClick={() => void mutate(item.id, 'recreate')}>같은 조건으로 다시 등록</Button>}{item.status === 'PAYMENT_METHOD_INVALID' && <Link className={buttonClass('secondary')} to="/my/payments">결제수단 관리</Link>}{item.status === 'PAYMENT_PENDING' && <p className="text-xs text-ink-secondary">결제 결과가 나올 때까지 조건을 바꿀 수 없어요.</p>}{item.orderId && <Link className={buttonClass('secondary')} to={`/trade/${item.orderId}`}>주문 보기</Link>}</div></article>
       return item.status === 'ACTIVE' ? <SwipeActionRow key={item.id} actionLabel="취소" accessibleLabel={`${title} 자동구매 취소`} disabled={busyId === item.id} onAction={() => void mutate(item.id, 'cancel')}>{card}</SwipeActionRow> : <div key={item.id}>{card}</div>
     })}</div><p className="rounded-md bg-soft p-3 text-xs text-ink-secondary">멈추려면 취소하고 필요할 때 다시 등록하세요.</p></>}
   </div>

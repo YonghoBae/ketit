@@ -34,6 +34,12 @@ public final class MatchRules {
      * @param now 더치 단가를 계산할 기준 시각
      */
     public static boolean matches(Agent agent, ListingRow listing, Instant now) {
+        // 본인 매물은 잡지 않는다(AP-MATCH-010). 수동구매의 SELF_PURCHASE_FORBIDDEN과 같은 규칙을
+        // 자동구매에서 표현한 것이고, 여기서 막지 않으면 승인까지 나간 뒤 주문·채팅방 생성이
+        // 터진다 — 채팅방은 판매자와 구매자가 다른 사람임을 전제한다(OFFER-CHAT-001).
+        if (listing.sellerId().equals(agent.getUserId())) {
+            return false;
+        }
         // 부분 구매는 없다. 매수가 정확히 같지 않으면 후보가 아니다(AP-MATCH-007).
         if (agent.getQuantity() != listing.quantity()) {
             return false;

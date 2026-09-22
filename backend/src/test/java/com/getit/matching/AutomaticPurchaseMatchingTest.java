@@ -7,9 +7,11 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willReturn;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -33,6 +35,8 @@ import com.getit.payment.PaymentOrchestrator;
 import com.getit.payment.PaymentRepository;
 import com.getit.payment.PaymentStatus;
 import com.getit.payment.ReconciliationScheduler;
+import com.getit.refund.RefundCause;
+import com.getit.refund.RefundRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -106,6 +110,9 @@ class AutomaticPurchaseMatchingTest {
     @Autowired
     private AgentExpiryService expiryService;
 
+    @Autowired
+    private RefundRepository refundRepository;
+
     /**
      * 카드 승인 게이트웨이는 BE-1 소유의 접점이라 여기서는 대역으로 바꾼다. 이 테스트가 보는
      * 것은 "제공자가 이렇게 답했을 때 우리 상태가 어떻게 되는가"이지 토스페이먼츠 자체가 아니다.
@@ -122,6 +129,7 @@ class AutomaticPurchaseMatchingTest {
 
     @BeforeEach
     void setUp() {
+        jdbcClient.sql("DELETE FROM refund").update();
         jdbcClient.sql("DELETE FROM `order`").update();
         jdbcClient.sql("DELETE FROM payment").update();
         jdbcClient.sql("DELETE FROM agent").update();
@@ -224,6 +232,9 @@ class AutomaticPurchaseMatchingTest {
         assertThat(agentStatus(second)).isEqualTo("DONE");
         assertThat(listingStatus(listingId)).isEqualTo("SOLD");
         assertThat(orderRepository.findAll()).hasSize(1);
+
+        // 거절은 FAILED로 나간다. 승인 후 보상(PAID·OFFSET_BY_REFUND)과 갈려야 한다.
+        assertPaymentState(first, "FAILED");
     }
 
     // ---- SEQ-06·07 미확정과 대사 -------------------------------------------
@@ -394,6 +405,57 @@ class AutomaticPurchaseMatchingTest {
         assertThat(paymentRepository.findAll()).isEmpty();
         assertThat(listingStatus(listingId)).isEqualTo("AVAILABLE");
         verify(cardPaymentGateway, never()).approve(anyString(), anyString(), anyString(), anyString(), anyInt());
+    }
+
+    @Test
+    @DisplayName("본인이 등록한 매물은 자기 에이전트가 잡지 않는다")
+    void ownListingIsNotMatched() {
+        // 구매자가 스스로 올린 매물. 수동구매는 SELF_PURCHASE_FORBIDDEN으로 막히는 경로다.
+        long listingId = insertListing(l -> l.sellerId(BUYER).price(100_000));
+        long agentId = insertAgent(a -> a.maxUnitPrice(100_000).userId(BUYER).paymentMethodId(CARD));
+
+        // 두 방향 모두 잡히면 안 된다.
+        matchingService.matchForListing(listingId);
+        matchingService.matchForAgent(agentId);
+
+        assertThat(paymentRepository.findAll()).isEmpty();
+        assertThat(listingStatus(listingId)).isEqualTo("AVAILABLE");
+        assertThat(agentStatus(agentId)).isEqualTo("ACTIVE");
+        verify(cardPaymentGateway, never()).approve(anyString(), anyString(), anyString(), anyString(), anyInt());
+    }
+
+    // ---- SEQ-08 승인 후 확정 실패 -------------------------------------------
+
+    @Test
+    @DisplayName("확정이 끝내 실패해도 승인 키가 남아 보상 환불이 취소할 대상을 찾는다")
+    void compensationKeepsApprovalKey() {
+        long listingId = insertListing(l -> l.price(100_000));
+        long agentId = insertAgent(a -> a.maxUnitPrice(100_000));
+        approvalSucceeds();
+        // 주문 트랜잭션이 매번 터진다. 실제로 개발서버에서 난 모양이다 — 채팅방이
+        // 판매자와 구매자가 같은 주문을 거부했다.
+        willThrow(new IllegalArgumentException("주문과 채팅방 참여자가 일치하지 않습니다."))
+                .given(chatRoomService).openForOrder(any(), any(), any());
+
+        matchingService.matchForListing(listingId);
+
+        Payment payment = paymentRepository.findByAgentId(agentId).orElseThrow();
+        // 승인은 실제로 성공했다. 확정 트랜잭션이 롤백돼도 그 사실이 사라지면 안 된다 —
+        // 이 키가 없으면 RefundExecutor가 취소 대상을 못 찾아 돈이 묶인다(AC-AP-PAY-008).
+        assertThat(payment.getProviderPaymentKey()).isEqualTo("pk-ok");
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
+        // UNKNOWN으로 남으면 대사 스케줄러가 30초마다 영원히 다시 집는다.
+        assertThat(payment.getStatus().isTerminal()).isTrue();
+
+        assertThat(refundRepository.findByPaymentId(payment.getId()).orElseThrow().getCause())
+                .isEqualTo(RefundCause.APPROVAL_COMPENSATION);
+        assertThat(listingStatus(listingId)).isEqualTo("AVAILABLE");
+        assertThat(agentStatus(agentId)).isEqualTo("PAYMENT_FAILED");
+        assertThat(orderRepository.findAll()).isEmpty();
+
+        // 화면이 카드 거절과 이 경우를 가르는 유일한 단서다(trade-api.md §3.1의 목록 예시).
+        // 카드 거절이면 FAILED이고, 여기서는 승인이 남아 있어 PAID다.
+        assertPaymentState(agentId, "PAID");
     }
 
     // ---- AP-PAY-002 승인 직렬화 --------------------------------------------
@@ -670,6 +732,19 @@ class AutomaticPurchaseMatchingTest {
         return new ReconciliationScheduler(paymentRepository, finalizer, orchestrator, cardPaymentGateway);
     }
 
+    /** 에이전트 목록 응답이 싣는 결제의 사용자 노출 상태를 확인한다. */
+    private void assertPaymentState(long agentId, String expected) {
+        try {
+            mockMvc.perform(get("/api/automatic-purchases")
+                            .header("Authorization", "Bearer " + tokenService.issueAccessToken(BUYER, Role.USER)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.items[?(@.id == %d)].payment.state".formatted(agentId))
+                            .value(expected));
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     private void approvalSucceeds() {
         given(cardPaymentGateway.approve(anyString(), anyString(), anyString(), anyString(), anyInt()))
                 .willReturn(new CardPaymentGateway.CardApproval(ProviderOutcome.SUCCEEDED, "pk-ok"));
@@ -735,7 +810,7 @@ class AutomaticPurchaseMatchingTest {
                         VALUES (:seller, :session, 'FIXED', :quantity, 'RESERVED', 'VIP', 1,
                                 '[5]', TRUE, :delivery, :price, :price, 'AVAILABLE', NOW(6), NOW(6))
                         """)
-                .param("seller", SELLER).param("session", SESSION)
+                .param("seller", s.sellerId).param("session", SESSION)
                 .param("quantity", s.quantity).param("delivery", s.delivery).param("price", s.price)
                 .update();
         return jdbcClient.sql("SELECT MAX(id) FROM listing").query(Long.class).single();
@@ -760,9 +835,15 @@ class AutomaticPurchaseMatchingTest {
     }
 
     private static final class ListingSpec {
+        private long sellerId = SELLER;
         private int quantity = 1;
         private int price = 100_000;
         private String delivery = "[\"PIN\",\"ONSITE\",\"SHIPPING\",\"OTHER\"]";
+
+        ListingSpec sellerId(long value) {
+            this.sellerId = value;
+            return this;
+        }
 
         ListingSpec quantity(int value) {
             this.quantity = value;

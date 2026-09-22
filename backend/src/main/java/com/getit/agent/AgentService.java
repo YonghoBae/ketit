@@ -1,5 +1,6 @@
 package com.getit.agent;
 
+import com.getit.agent.dto.AgentPaymentSummary;
 import com.getit.agent.dto.AgentResponse;
 import com.getit.agent.dto.AgentStateResponse;
 import com.getit.agent.dto.CreateAgentRequest;
@@ -15,9 +16,14 @@ import com.getit.common.page.CursorPageRequest;
 import com.getit.common.security.CurrentUserProvider;
 import com.getit.order.Order;
 import com.getit.order.OrderRepository;
+import com.getit.payment.Payment;
+import com.getit.payment.PaymentRepository;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -43,6 +49,7 @@ public class AgentService {
     private final CurrentUserProvider currentUserProvider;
     private final CursorCodec cursorCodec;
     private final OrderRepository orderRepository;
+    private final PaymentRepository paymentRepository;
 
     public AgentService(
             AgentRepository agentRepository,
@@ -51,13 +58,15 @@ public class AgentService {
             AgentActivationTrigger activationTrigger,
             CurrentUserProvider currentUserProvider,
             CursorCodec cursorCodec,
-            OrderRepository orderRepository) {
+            OrderRepository orderRepository,
+            PaymentRepository paymentRepository) {
         this.agentRepository = agentRepository;
         this.validator = validator;
         this.paymentMethodReader = paymentMethodReader;
         this.activationTrigger = activationTrigger;
         this.currentUserProvider = currentUserProvider;
         this.cursorCodec = cursorCodec;
+        this.paymentRepository = paymentRepository;
         this.orderRepository = orderRepository;
     }
 
@@ -126,7 +135,8 @@ public class AgentService {
     @Transactional(readOnly = true)
     public AgentResponse createdResponse(Long agentId, Long sourceAgentId) {
         Agent agent = agentRepository.findById(agentId).orElseThrow();
-        return AgentResponse.created(agent, sourceAgentId, orderIdOf(agent));
+        return AgentResponse.created(agent, sourceAgentId, orderIdOf(agent),
+                paymentSummaryOf(agent, AgentPaymentSummary::listItem));
     }
 
     // ---- 조회 -----------------------------------------------------------
@@ -147,7 +157,12 @@ public class AgentService {
         // 한 건 더 읽어 다음 페이지 존재 여부를 판단한다. 그 한 건은 응답에 싣지 않는다.
         boolean hasNext = found.size() > page.limit();
         List<Agent> items = hasNext ? found.subList(0, page.limit()) : found;
-        List<AgentResponse> mapped = items.stream().map(AgentResponse::listItem).toList();
+        Map<Long, AgentPaymentSummary> payments = paymentRepository
+                .findByAgentIdIn(items.stream().map(Agent::getId).toList()).stream()
+                .collect(Collectors.toMap(Payment::getAgentId, AgentPaymentSummary::listItem));
+        List<AgentResponse> mapped = items.stream()
+                .map(agent -> AgentResponse.listItem(agent, payments.get(agent.getId())))
+                .toList();
 
         if (!hasNext) {
             return CursorPage.last(mapped);
@@ -163,7 +178,8 @@ public class AgentService {
         return AgentResponse.detail(
                 agent,
                 paymentMethodReader.findSummary(agent.getPaymentMethodId()).orElse(null),
-                orderIdOf(agent));
+                orderIdOf(agent),
+                paymentSummaryOf(agent, AgentPaymentSummary::detail));
     }
 
     // ---- 변경 -----------------------------------------------------------
@@ -207,7 +223,8 @@ public class AgentService {
 
         flushForVersion();
         activateAfterCommit(agent);
-        return AgentResponse.created(agent, null, orderIdOf(agent));
+        return AgentResponse.created(agent, null, orderIdOf(agent),
+                paymentSummaryOf(agent, AgentPaymentSummary::listItem));
     }
 
     @Transactional
@@ -270,6 +287,16 @@ public class AgentService {
             return null;
         }
         return orderRepository.findByAgentId(agent.getId()).map(Order::getId).orElse(null);
+    }
+
+    /**
+     * 응답에 실을 결제 요약. 결제가 아직 시작되지 않은 에이전트는 {@code null}이다(§3.1).
+     *
+     * <p>{@code ux_payment_agent}가 에이전트당 결제 하나를 보장하므로 단건이다(ERD §4.5).
+     */
+    private AgentPaymentSummary paymentSummaryOf(
+            Agent agent, Function<Payment, AgentPaymentSummary> shape) {
+        return paymentRepository.findByAgentId(agent.getId()).map(shape).orElse(null);
     }
 
     private Agent requireOwnAgent(Long agentId, Long userId) {

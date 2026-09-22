@@ -16,8 +16,8 @@ const agent: AutomaticPurchase = {
   createdAt: '2026-09-20T10:00:00+09:00', orderId: null,
 }
 
-async function renderWith(status: AutomaticPurchase['status']) {
-  vi.spyOn(tradeApi, 'automaticPurchases').mockResolvedValue({ items: [{ ...agent, status }], nextCursor: null, hasNext: false })
+async function renderWith(status: AutomaticPurchase['status'], payment?: AutomaticPurchase['payment']) {
+  vi.spyOn(tradeApi, 'automaticPurchases').mockResolvedValue({ items: [{ ...agent, status, payment }], nextCursor: null, hasNext: false })
   vi.spyOn(catalogApi, 'performance').mockResolvedValue({ id: 214, title: '레미제라블 내한공연' } as Awaited<ReturnType<typeof catalogApi.performance>>)
   render(<MemoryRouter><ApiAgentListPage /></MemoryRouter>)
   return screen.findByText('레미제라블 내한공연')
@@ -27,8 +27,16 @@ afterEach(() => vi.restoreAllMocks())
 
 describe('ApiAgentListPage 종결 상태 안내', () => {
   it('결제 실패는 왜 끝났는지 말한다', async () => {
-    await renderWith('PAYMENT_FAILED')
-    expect(screen.getByText(/카드 승인이 거절돼/)).toBeInTheDocument()
+    await renderWith('PAYMENT_FAILED', { state: 'FAILED' })
+    expect(screen.getByText(/결제가 승인되지 않아/)).toBeInTheDocument()
+  })
+
+  // 같은 PAYMENT_FAILED라도 승인 후 보상(AP-PAY-008)은 카드 탓이 아니다. 카드를 확인하라고
+  // 하면 거짓이고, 사용자가 할 수 있는 일도 없다.
+  it.each([['PAID'], ['OFFSET_BY_REFUND']])('승인 후 취소(%s)는 카드 탓을 하지 않는다', async (state) => {
+    await renderWith('PAYMENT_FAILED', { state })
+    expect(screen.getByText(/주문을 만들지 못해 취소했어요/)).toBeInTheDocument()
+    expect(screen.queryByText(/카드 상태를 확인/)).not.toBeInTheDocument()
   })
 
   it('결제수단 오류는 결제수단 관리로 가는 길을 준다', async () => {
