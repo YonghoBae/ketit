@@ -405,9 +405,11 @@ Cache-Control: private, no-store
 | 영상 1개 이하 | 422 `VIDEO_TOO_MANY` |
 | 영상 20MB 이하 | 422 `EVIDENCE_TOO_LARGE` |
 | 영상 재생 길이 30초 이하 | 422 `VIDEO_TOO_LONG` |
+| 파일 이름이 공백이 아니고 255자 이하이며 제어문자가 없을 것 | 422 `VALIDATION_FAILED`(`evidence` / `FILE_NAME_INVALID`) |
 
 - 형식 판정은 확장자가 아니라 실제 MIME 타입으로 한다. `video/mp4`는 컨테이너가 MP4이고 영상 트랙 코덱이 H.264일 때만 통과하며, 그 밖의 컨테이너·코덱은 `EVIDENCE_TYPE_NOT_ALLOWED`다.
 - 재생 길이는 업로드한 MP4의 컨테이너 메타데이터에서 읽는다. 서버는 재인코딩하지 않는다.
+- 파일 이름 상한 255자는 `dispute_evidence.original_name` VARCHAR(255)와 같은 값이다. 세는 단위는 자바 UTF-16 코드유닛이라 이모지 한 글자가 2로 세지며, MySQL이 세는 문자 수보다 항상 크거나 같다 — 즉 검증을 통과한 이름은 반드시 컬럼에 들어간다. **상한을 올리려면 컬럼도 같이 올린다.** 디렉터리 성분(`/`·`\`)은 저장 전에 버린다.
 - 통과한 파일은 앱 서버 로컬 디스크에 저장하고 DB `dispute_evidence`에 `file_path`·`original_name`·`mime_type`·`size` 네 값을 기록한다. 영상과 이미지는 같은 테이블이며 `mime_type`으로만 구분한다(새 테이블 없음).
 - 응답은 자동구매 API §4가 정의한 `201 Created` 본문 그대로이고, `evidence` 배열에 영상 항목이 `"mimeType": "video/mp4"`로 함께 나온다.
 

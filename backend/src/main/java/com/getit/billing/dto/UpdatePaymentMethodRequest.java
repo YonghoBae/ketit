@@ -18,12 +18,17 @@ import jakarta.validation.constraints.Size;
  */
 public record UpdatePaymentMethodRequest(
         Integer version,
-        @Size(min = 1, max = 30) String alias,
+        @Size(min = 1, max = 30, message = "카드 이름은 1자 이상 30자 이하로 입력해 주세요.") String alias,
         String cardNumber,
-        @Pattern(regexp = "\\d{2}") String cardExpirationYear,
-        @Pattern(regexp = "0[1-9]|1[0-2]") String cardExpirationMonth,
-        @Pattern(regexp = "\\d{2}") String cardPassword,
-        @Pattern(regexp = "\\d{6}|\\d{10}") String customerIdentityNumber) {
+        @Pattern(regexp = "\\d{2}", message = "유효기간 연도는 끝 두 자리로 입력해 주세요. 예: 28")
+        String cardExpirationYear,
+        @Pattern(regexp = "0[1-9]|1[0-2]", message = "유효기간 월은 01부터 12까지 두 자리로 입력해 주세요.")
+        String cardExpirationMonth,
+        @Pattern(regexp = "\\d{2}", message = "카드 비밀번호 앞 두 자리를 입력해 주세요.")
+        String cardPassword,
+        @Pattern(regexp = "\\d{6}|\\d{10}",
+                message = "개인은 생년월일 6자리, 사업자는 사업자등록번호 10자리를 입력해 주세요.")
+        String customerIdentityNumber) {
 
     public boolean hasAnyCardField() {
         return cardNumber != null || cardExpirationYear != null || cardExpirationMonth != null

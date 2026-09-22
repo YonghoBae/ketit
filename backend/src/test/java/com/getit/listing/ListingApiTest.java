@@ -495,6 +495,39 @@ class ListingApiTest {
                 .andExpect(jsonPath("$.code").value("FIELD_NOT_EDITABLE"));
     }
 
+    /**
+     * 이모지로 길이 상한을 넘겨도 500이 아니라 422다.
+     *
+     * <p>{@code listing.description}은 VARCHAR(1000)이고 MySQL은 <b>문자</b>를, 자바
+     * {@code String.length()}는 <b>UTF-16 코드유닛</b>을 센다. 이모지 하나는 자바에서 2, DB에서
+     * 1이므로 자바 쪽 검사가 항상 더 엄격하다 — 이 관계가 깨지는 순간(자바 상한을 DB보다 크게
+     * 잡거나 아예 없애는 순간) 검증을 통과한 본문이 INSERT에서 터져
+     * {@code DataIntegrityViolationException}이 되고, 사용자는 고칠 수 없는 오류를 본다.
+     *
+     * <p>그래서 두 방향을 같이 고정한다. 코드유닛 1002자(이모지 501개)는 422로 막히고,
+     * 딱 1000자(이모지 500개, DB로는 500문자)는 저장되어 그대로 돌아온다 — 이모지가 깨져서
+     * 돌아오지 않는다는 것까지 값 비교로 확인한다.
+     */
+    @Test
+    void emojiDescriptionOverflowsAsValidationErrorNotServerError() throws Exception {
+        String ticket = "\uD83C\uDF9F";
+        long id = register(reservedBody(1, "[6]", 105000, false, null));
+
+        mvc.perform(patch("/api/listings/{id}", id).header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"version\":0,\"description\":\"" + ticket.repeat(501) + "\"}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("description"));
+
+        String atLimit = ticket.repeat(500);
+        mvc.perform(patch("/api/listings/{id}", id).header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"version\":0,\"description\":\"" + atLimit + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.description").value(atLimit));
+    }
+
     @Test
     void reservationIsVisibleOnlyToSellerAndReservedBuyer() throws Exception {
         long id = register(reservedBody(1, "[5]", 105000, false, null));

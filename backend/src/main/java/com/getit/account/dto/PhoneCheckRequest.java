@@ -11,5 +11,5 @@ import jakarta.validation.constraints.NotBlank;
  *
  * @param code 발급 응답의 {@code code} 원문. 접두사를 포함한 본문 전체다
  */
-public record PhoneCheckRequest(@NotBlank String code) {
+public record PhoneCheckRequest(@NotBlank(message = "인증 문자로 받은 코드를 입력해 주세요.") String code) {
 }

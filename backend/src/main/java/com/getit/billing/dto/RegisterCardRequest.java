@@ -19,12 +19,28 @@ import jakarta.validation.constraints.Size;
  * 400이므로 {@code issuerCode}를 보내던 클라이언트는 고쳐야 한다(escrow §1.2).
  */
 public record RegisterCardRequest(
-        @NotBlank String cardNumber,
-        @NotBlank @Pattern(regexp = "\\d{2}") String cardExpirationYear,
-        @NotBlank @Pattern(regexp = "0[1-9]|1[0-2]") String cardExpirationMonth,
-        @NotBlank @Pattern(regexp = "\\d{2}") String cardPassword,
-        @NotBlank @Pattern(regexp = "\\d{6}|\\d{10}") String customerIdentityNumber,
-        @NotBlank @Size(max = 30) String alias) {
+        @NotBlank(message = "카드번호를 입력해 주세요.") String cardNumber,
+
+        @NotBlank(message = "카드 유효기간을 입력해 주세요.")
+        @Pattern(regexp = "\\d{2}", message = "유효기간 연도는 끝 두 자리로 입력해 주세요. 예: 28")
+        String cardExpirationYear,
+
+        @NotBlank(message = "카드 유효기간을 입력해 주세요.")
+        @Pattern(regexp = "0[1-9]|1[0-2]", message = "유효기간 월은 01부터 12까지 두 자리로 입력해 주세요.")
+        String cardExpirationMonth,
+
+        @NotBlank(message = "카드 비밀번호를 입력해 주세요.")
+        @Pattern(regexp = "\\d{2}", message = "카드 비밀번호 앞 두 자리를 입력해 주세요.")
+        String cardPassword,
+
+        @NotBlank(message = "생년월일 또는 사업자등록번호를 입력해 주세요.")
+        @Pattern(regexp = "\\d{6}|\\d{10}",
+                message = "개인은 생년월일 6자리, 사업자는 사업자등록번호 10자리를 입력해 주세요.")
+        String customerIdentityNumber,
+
+        @NotBlank(message = "카드 이름을 입력해 주세요.")
+        @Size(max = 30, message = "카드 이름은 30자 이하로 입력해 주세요.")
+        String alias) {
 
     @Override
     public String toString() {

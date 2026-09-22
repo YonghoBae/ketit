@@ -23,13 +23,16 @@ it('submits an optional empty comment and refetches reviews and profile after su
   expect(screen.getByText('Encore Vibe 65 / 100')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /수정|삭제|리뷰 등록/ })).not.toBeInTheDocument()
 })
-it('validates rating and 1000-character limit before requesting', async () => {
+it('requires a rating before requesting', async () => {
   const create = vi.spyOn(reviewWorkspace, 'create'); open(); const user = userEvent.setup()
   await user.click(await screen.findByRole('button', { name: '리뷰 등록' })); expect(screen.getByRole('alert')).toHaveTextContent('1~5점')
-  await user.click(screen.getByRole('radio', { name: '5점' }))
-  await user.click(screen.getByRole('textbox', { name: '리뷰 내용 (선택)' })); await user.paste('가'.repeat(1001))
-  await user.click(screen.getByRole('button', { name: '리뷰 등록' })); expect(screen.getByRole('alert')).toHaveTextContent('1000자')
   expect(create).not.toHaveBeenCalled()
+})
+it('1000자를 넘겨 쓸 수 없다', async () => {
+  open(); const user = userEvent.setup()
+  const box = await screen.findByRole('textbox', { name: '리뷰 내용 (선택)' })
+  await user.click(box); await user.paste('가'.repeat(1001))
+  expect((box as HTMLTextAreaElement).value).toHaveLength(1000)
 })
 it.each(['PAID', 'TICKET_SENT', 'DISPUTED', 'REFUND_PENDING', 'CANCELLED', 'REFUNDED'] as const)('never opens a write form for %s', async status => {
   vi.spyOn(reviewWorkspace, 'order').mockResolvedValue({ id: 9107, buyerId: 4021, sellerId: 733, status })

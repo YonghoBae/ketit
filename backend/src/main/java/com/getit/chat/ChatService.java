@@ -2,6 +2,7 @@ package com.getit.chat;
 
 import com.getit.chat.dto.ChatResponses.*;
 import com.getit.common.error.ApiException;
+import com.getit.common.error.ClientRequestMessages;
 import com.getit.common.error.ErrorCode;
 import com.getit.common.page.CursorPage;
 import com.getit.common.time.Kst;
@@ -141,7 +142,7 @@ public class ChatService {
         JsonNode id = payload.get("lastReadMessageId");
         if (id != null && !id.isNull() && !id.isIntegralNumber()) { throw ChatErrors.malformed(); }
         if (id == null || !id.canConvertToLong() || id.asLong() <= 0) {
-            throw ChatErrors.invalid("lastReadMessageId", "양의 정수가 필요합니다.");
+            throw ChatErrors.invalid("lastReadMessageId", ClientRequestMessages.ACTION_RELOAD);
         }
         ChatRoom room = rooms.findLockedById(roomId).orElseThrow(ChatErrors::roomNotFound);
         if (!messages.existsByIdAndRoomId(id.asLong(), roomId)) {
@@ -199,7 +200,7 @@ public class ChatService {
     private static int limit(String value) {
         if (value == null) { return 20; }
         long limit = positive(value, "limit");
-        if (limit > 100) { throw ChatErrors.invalid("limit", "1~100이어야 합니다."); }
+        if (limit > 100) { throw ChatErrors.invalid("limit", ClientRequestMessages.LIST_RELOAD); }
         return (int) limit;
     }
     private static long positive(String value, String field) {
@@ -209,7 +210,7 @@ public class ChatService {
             if (number < 1) { throw new NumberFormatException(); }
             return number;
         } catch (NumberFormatException e) {
-            throw ChatErrors.invalid(field, "양의 정수가 필요합니다.");
+            throw ChatErrors.invalid(field, ClientRequestMessages.LIST_RELOAD);
         }
     }
 }

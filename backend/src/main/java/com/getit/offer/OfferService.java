@@ -1,6 +1,7 @@
 package com.getit.offer;
 
 import com.getit.common.error.ApiException;
+import com.getit.common.error.ClientRequestMessages;
 import com.getit.common.error.ErrorCode;
 import com.getit.common.error.FieldErrorItem;
 import com.getit.contract.ListingStateService;
@@ -281,7 +282,7 @@ public class OfferService {
                 throw OfferErrors.malformed();
             }
             if (!version.isIntegralNumber() || !version.canConvertToInt() || version.asInt() < 0) {
-                throw OfferErrors.invalid("listingVersion", "0 이상의 정수여야 합니다.");
+                throw OfferErrors.invalid("listingVersion", ClientRequestMessages.ACTION_RELOAD);
             }
             return version.asInt();
         }
@@ -297,11 +298,11 @@ public class OfferService {
         try {
             long value = Long.parseLong(raw);
             if (value < 1) {
-                throw OfferErrors.invalid(field, "1 이상이어야 합니다.");
+                throw OfferErrors.invalid(field, ClientRequestMessages.LIST_RELOAD);
             }
             return value;
         } catch (NumberFormatException e) {
-            throw OfferErrors.invalid(field, "정수여야 합니다.");
+            throw OfferErrors.invalid(field, ClientRequestMessages.LIST_RELOAD);
         }
     }
 
@@ -312,11 +313,11 @@ public class OfferService {
         try {
             int value = Integer.parseInt(raw);
             if (value < 1 || value > 100) {
-                throw OfferErrors.invalid("limit", "1 이상 100 이하여야 합니다.");
+                throw OfferErrors.invalid("limit", ClientRequestMessages.LIST_RELOAD);
             }
             return value;
         } catch (NumberFormatException e) {
-            throw OfferErrors.invalid("limit", "정수여야 합니다.");
+            throw OfferErrors.invalid("limit", ClientRequestMessages.LIST_RELOAD);
         }
     }
 }

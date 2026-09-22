@@ -16,7 +16,7 @@ export function createPreviewProfiles(): ProfileWorkspace {
     me: async () => structuredClone(me),
     updateMe: async (_token, body) => {
       if (body.version !== me.version) throw new ApiError(409, 'VERSION_CONFLICT', '프로필이 변경되었습니다.')
-      if ([...body.nickname].length < 1 || [...body.nickname].length > 30) throw new ApiError(422, 'VALIDATION_FAILED', '닉네임은 1~30자입니다.')
+      if (body.nickname.length < 1 || body.nickname.length > 30) throw new ApiError(422, 'VALIDATION_FAILED', '닉네임은 1~30자입니다.')
       if (body.nickname === '다른판매자') throw new ApiError(409, 'NICKNAME_DUPLICATE', '이미 사용 중인 닉네임입니다.')
       me = { ...me, nickname: body.nickname, version: me.version + 1 }
       return structuredClone(me)

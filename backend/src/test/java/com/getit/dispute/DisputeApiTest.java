@@ -311,6 +311,28 @@ class DisputeApiTest {
                 .andExpect(jsonPath("$.code").value("EVIDENCE_TYPE_NOT_ALLOWED"));
     }
 
+    /**
+     * {@code dispute_evidence.original_name}은 VARCHAR(255)인데 파일명은 요청자가 정한다.
+     * 검증이 없으면 300자짜리 이름이 INSERT까지 가서 {@code DataIntegrityViolationException}이
+     * 되고, 사용자는 자기가 무엇을 고쳐야 하는지 알 수 없는 오류를 본다. 422로 먼저 끊는다.
+     *
+     * <p>이모지 이름도 같이 확인한다. 자바 {@code length()}는 UTF-16 코드유닛, MySQL은 문자를
+     * 세므로 이모지는 자바 쪽에서만 2로 셈된다 — 즉 <b>자바 검사가 항상 DB보다 엄격하다.</b>
+     * 이모지 100개(자바 204, DB 104)는 통과해야 하고, 이 관계가 뒤집히면 검증을 통과한 이름이
+     * 저장에서 터진다.
+     */
+    @Test
+    @DisplayName("파일 이름이 컬럼 길이를 넘으면 422다")
+    void rejectsOverlongFileName() throws Exception {
+        mockMvc.perform(open(0, "OTHER").file(image("가".repeat(300) + ".jpg")))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+
+        String ticket = "\uD83C\uDF9F";
+        mockMvc.perform(open(0, "OTHER").file(image(ticket.repeat(100) + ".jpg")))
+                .andExpect(status().isCreated());
+    }
+
     @Test
     @DisplayName("H.264가 아닌 MP4는 받지 않는다")
     void rejectsNonH264() throws Exception {
