@@ -55,7 +55,9 @@ export function Label({ children, hint }: { children: ReactNode; hint?: string }
 export function ShowCard({ show, selected, onClick, action }: { show: PerformanceSummary; selected?: boolean; onClick?: () => void; action?: ReactNode }) {
   const body = (
     <>
-      {show.posterUrl ? <img src={show.posterUrl} alt="" className="h-16 w-12 shrink-0 rounded-sm bg-soft object-cover" /> : <span className="h-16 w-12 shrink-0 rounded-sm bg-soft" aria-hidden="true" />}
+      {/* `width`/`height`는 비율을 미리 알려 포스터가 늦게 와도 줄이 덜컹이지 않게 한다.
+          검색 결과는 스무 줄까지 오므로 화면 밖 포스터는 지연 로드한다. */}
+      {show.posterUrl ? <img src={show.posterUrl} alt="" width={48} height={64} loading="lazy" decoding="async" className="h-16 w-12 shrink-0 rounded-sm bg-soft object-cover" /> : <span className="h-16 w-12 shrink-0 rounded-sm bg-soft" aria-hidden="true" />}
       <span className="min-w-0 flex-1 text-left">
         <span className="block truncate text-base font-bold text-ink">{performanceTitle(show.title, show.venueName)}</span>
         <span className="block text-xs text-ink-secondary">{show.genre} · {show.venueName}</span>
@@ -74,7 +76,7 @@ export function Stepper({ label, value, min = 1, max = 99, onChange }: { label: 
   return (
     <div className="flex items-center rounded-pill border border-line bg-surface">
       <button type="button" aria-label={`${label} 줄이기`} className="grid size-11 place-items-center text-lg" onClick={() => step(-1)}>−</button>
-      <input aria-label={label} type="number" min={min} max={max} step={1} value={value} onChange={(event) => onChange(event.target.value)} className="w-12 border-0 bg-transparent text-center text-base font-extrabold text-ink tabular-nums" />
+      <input aria-label={label} type="number" inputMode="numeric" min={min} max={max} step={1} value={value} onChange={(event) => onChange(event.target.value)} className="w-12 border-0 bg-transparent text-center text-base font-extrabold text-ink tabular-nums" />
       <button type="button" aria-label={`${label} 늘리기`} className="grid size-11 place-items-center text-lg" onClick={() => step(1)}>+</button>
     </div>
   )

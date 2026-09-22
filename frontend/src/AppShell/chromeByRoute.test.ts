@@ -47,9 +47,10 @@ describe('chromeByRoute', () => {
   it('does not put a back button on a tab root', () => {
     // 탭 루트는 목적지이지 단계가 아니다. 하나만 뒤로를 달면 하단바 안에서 동작이 갈린다
     // — `/sell`이 탭이 된 뒤 한동안 그랬다.
+    // 시트(`/sell`)는 백바를 그리지 않는다. `backBar.title`은 시트 제목으로만 쓰인다.
     const withBack = tabs
       .map((tab) => tab.to)
-      .filter((to) => chromeFor(to).backBar?.back !== false && chromeFor(to).backBar !== undefined)
+      .filter((to) => !chromeFor(to).sheet && chromeFor(to).backBar?.back !== false && chromeFor(to).backBar !== undefined)
 
     expect(withBack).toEqual([])
   })

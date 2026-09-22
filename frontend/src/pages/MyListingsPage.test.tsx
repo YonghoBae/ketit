@@ -96,3 +96,31 @@ describe('my listing management', () => {
     await waitFor(() => expect(listingWorkspace.reactivate).toHaveBeenCalledWith('mock-token', 72, 9))
   })
 })
+
+describe('판매자가 읽을 수 있는 말로 쓴다', () => {
+  it('정산 상태를 서버 enum 대신 한국어로 보인다', async () => {
+    // `정산 REQUESTED`가 그대로 나오고 있었다. 판매자가 가장 먼저 보는 것이
+    // "내 돈이 어디까지 왔나"인데 그 자리가 영어였다.
+    vi.mocked(listingWorkspace.soldOrders).mockResolvedValue({ items: [sold], nextCursor: null, hasNext: false })
+    open('/my/listings?view=sold')
+    expect(await screen.findByText('정산 요청됨')).toBeInTheDocument()
+    expect(screen.queryByText(/REQUESTED/)).not.toBeInTheDocument()
+  })
+
+  it('숨긴 매물에 `판매 가능`을 같이 달지 않는다', async () => {
+    // 숨김과 판매 가능이 한 카드에 나란히 붙어 있었다 — 읽으면 모순이다.
+    vi.mocked(listingWorkspace.mine).mockResolvedValue(page([{ ...row, deletedAt: '2026-09-10T12:00:00+09:00' }]))
+    open('/my/listings?view=hidden')
+    await screen.findByText('테스트 공연')
+    expect(screen.getByText('숨김')).toBeInTheDocument()
+    expect(screen.queryByText('판매 가능')).not.toBeInTheDocument()
+  })
+
+  it('예약 중이면 언제까지인지 적는다', async () => {
+    // `reservedUntil`을 이미 받아오면서 쓰지 않아, 판매자는 언제 풀리는지 몰랐다.
+    vi.mocked(listingWorkspace.mine).mockResolvedValue(page([{ ...row, status: 'RESERVED', reservedBuyerId: 5000, reservedUntil: '2099-09-19T18:30:00+09:00' }]))
+    open()
+    expect(await screen.findByText(/까지 예약/)).toBeInTheDocument()
+  })
+})
+

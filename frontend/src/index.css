@@ -239,7 +239,11 @@ body {
 
 @layer base {
   html { scroll-padding-top: 5rem; }
-  button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
+  button, a, input, select, textarea, label, [role="radio"], [role="tab"] {
+    -webkit-tap-highlight-color: transparent;
+    /* 더블탭 확대를 기다리느라 생기는 300ms 지연을 없앤다. 핀치 확대는 그대로 둔다. */
+    touch-action: manipulation;
+  }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; }
     button:active:not(:disabled), a:active { transform: none; }

@@ -25,28 +25,31 @@ const stepAmountOptions = ['1000', '2000', '5000', '10000']
 const MAX_QUANTITY = 20
 const stepIntervalOptions = [['10', '10분'], ['30', '30분'], ['60', '1시간'], ['180', '3시간'], ['1440', '하루']] as const
 
-function SessionDateTimeField({ value, error, onConfirm, onCancel }: {
+/**
+ * 회차 일시. 날짜·시간 두 칸이 늘 열려 있고 고른 즉시 초안에 반영된다.
+ * 예전엔 '목록에 없어요'로 열고 '확인'을 눌러 확정하는 구조였는데, 확정해도 칩이 생기지
+ * 않아 화면이 그대로여서 버튼이 죽은 것처럼 보였다. 애초에 `performance_session`은 누군가
+ * 팔아 본 회차만 담으므로(SessionAcquisition 참고) 목록에 없는 쪽이 보통이다 — 직접 고르는
+ * 것이 예외가 아니라 기본 흐름이다.
+ */
+function SessionDateTimeField({ value, error, min, max, onChange }: {
   value: string
   error?: string
-  onConfirm: (value: string) => void
-  onCancel: () => void
+  min?: string
+  max?: string
+  onChange: (value: string) => void
 }) {
-  const [date, setDate] = useState(value.slice(0, 10))
-  const [time, setTime] = useState(value.slice(11, 16))
-
-  const complete = /^\d{4}-\d{2}-\d{2}$/.test(date) && /^\d{2}:\d{2}$/.test(time)
-  return <fieldset className="grid gap-3 rounded-md border border-line bg-surface p-4" aria-describedby={error ? 'session-datetime-error' : undefined}>
+  const date = value.slice(0, 10)
+  const time = value.slice(11, 16)
+  const join = (nextDate: string, nextTime: string) => onChange(nextDate || nextTime ? `${nextDate}T${nextTime}` : '')
+  return <fieldset className="grid gap-3 rounded-md border border-line bg-surface p-4">
     <legend className="px-1 text-sm font-bold text-ink">공연 회차 일시</legend>
-    <p className="text-xs text-ink-secondary">티켓에 적힌 날짜와 시간을 선택한 뒤 확인을 눌러주세요.</p>
+    <p className="text-xs text-ink-secondary">티켓에 적힌 날짜와 시간을 골라주세요.</p>
     <div className="grid grid-cols-2 gap-3">
-      <label className="grid gap-2 text-sm font-bold text-ink">날짜<input type="date" className={fieldClass} value={date} onChange={(event) => setDate(event.target.value)} /></label>
-      <label className="grid gap-2 text-sm font-bold text-ink">시간<input type="time" className={fieldClass} value={time} onChange={(event) => setTime(event.target.value)} /></label>
+      <label className="grid gap-2 text-sm font-bold text-ink">날짜<input type="date" name="sessionDate" autoComplete="off" className={fieldClass} value={date} min={min} max={max} aria-invalid={error ? true : undefined} onChange={(event) => join(event.target.value, time)} /></label>
+      <label className="grid gap-2 text-sm font-bold text-ink">시간<input type="time" name="sessionTime" autoComplete="off" className={fieldClass} value={time} aria-invalid={error ? true : undefined} onChange={(event) => join(date, event.target.value)} /></label>
     </div>
-    {error && <p id="session-datetime-error" role="alert" className="text-sm text-red-800">{error}</p>}
-    <div className="grid grid-cols-2 gap-3">
-      <button type="button" className={buttonClass('secondary')} onClick={onCancel}>취소</button>
-      <button type="button" className={buttonClass('accent')} disabled={!complete} onClick={() => onConfirm(`${date}T${time}`)}>확인</button>
-    </div>
+    {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
   </fieldset>
 }
 /** 서버 필드 오류를 화면 라벨로 옮긴다. 없으면 API 필드명이 그대로 사용자에게 보인다. */
@@ -95,7 +98,6 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
   const [sessions, setSessions] = useState<{ id: number; startsAt: string }[]>([])
   const [sessionCursor, setSessionCursor] = useState<string | null>(null)
   const [sessionLoading, setSessionLoading] = useState(false)
-  const [freeSession, setFreeSession] = useState(false)
   const [grades, setGrades] = useState<GradeResult | null>(null)
   const [metadataError, setMetadataError] = useState<unknown>(null)
   const [metadataLoading, setMetadataLoading] = useState(false)
@@ -161,7 +163,6 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
   }
   const pickPerformance = (id: number) => {
     setPerformance(null); setPerformanceId(id); setGrades(null); setMetadataError(null); setMetadataLoading(false); setSessions([]); setSessionCursor(null)
-    setFreeSession(false)
     if (!id) { setPerformances([]); setSearchedQuery(''); setCursor(null); change('session', '') }
   }
   const moreSessions = async () => {
@@ -225,7 +226,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
   // 같은 말이 배너·비활성 버튼·하단 문구로 세 번 반복된다(SellPrerequisites의 주석 참고).
   if (sellerBlocked) return <SellPrerequisites eligibility={eligibility} onReload={onReload} />
 
-  return <form ref={formRef} onSubmit={submit} noValidate className="grid gap-5">
+  return <form ref={formRef} onSubmit={submit} noValidate className="flex min-w-0 flex-1 flex-col gap-5">
     {(JSON.stringify(draft) !== initialDraft.current || performanceId !== (original?.performanceId ?? 0) || negotiable !== (original?.negotiable ?? false) || searchInput.trim() !== '') && <UnsavedChangesGuard saved={saved} />}
     {!onlyDescription && <StepBar steps={[...STEPS]} current={step} />}
 
@@ -241,8 +242,11 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
           {!query.trim() && !performances.length && <p className="text-sm text-ink-secondary">티켓에 적힌 공연명 그대로 찾아보세요.</p>}
           {!!searchError && <ErrorState error={searchError} action={<Button onClick={() => void search(false, query.trim())}>다시 검색</Button>} />}
           {searching && !performances.length && <LoadingState message="공연을 찾고 있어요." />}
-          {!searching && searchedQuery && !performances.length && <p role="status" className="text-sm text-ink-secondary">'{searchedQuery}' 검색 결과가 없어요. 공연명이나 아티스트로 다시 찾아보세요.</p>}
-          {performances.length > 0 && <ul className="grid gap-2" aria-label="공연 검색 결과">{performances.map((show) => <li key={show.id}><ShowCard show={show} onClick={() => pickPerformance(show.id)} /></li>)}</ul>}
+          {!searching && searchedQuery && !performances.length && <p role="status" className="text-sm text-ink-secondary">‘{searchedQuery}’ 검색 결과가 없어요. 공연명이나 아티스트로 다시 찾아보세요.</p>}
+          {/* `min-w-0` — 카드 안 제목이 `truncate`라 이 목록이 빠지면 min-content가 공연명
+              전체 길이가 되고 시트가 가로로 넘친다. 목업은 제목이 짧아 안 드러났고 실제
+              KOPIS 제목('모글 윈드 오케스트라 X 창원 시민 뮤지컬단, …')에서 터졌다. */}
+          {performances.length > 0 && <ul className="grid min-w-0 gap-2" aria-label="공연 검색 결과">{performances.map((show) => <li key={show.id} className="min-w-0"><ShowCard show={show} onClick={() => pickPerformance(show.id)} /></li>)}</ul>}
           {cursor && <Button variant="secondary" busy={searching} onClick={() => void search(true)}>공연 더 보기</Button>}
         </>}
         {/* 사진은 모드가 아니라 보조 행동이다 — 검색 아래 보조 버튼 하나, 누르면 바텀시트(후보 A, 2026-09-18 결정).
@@ -254,19 +258,17 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
             if (result.performanceId !== null) { if (result.performanceId !== performanceId) setPerformance(null); setPerformanceId(result.performanceId) }
           }} />
         </Modal>}
+        {!performance && <p className="text-sm text-ink-secondary">공연을 검색해 선택하면 다음으로 갈 수 있어요.</p>}
         {errors.performance && <p role="alert" className="text-sm text-red-800">{errors.performance}</p>}
         {!!metadataError && <ErrorState error={metadataError} action={<Button onClick={() => setMetadataRetry((value) => value + 1)}>공연 정보 다시 불러오기</Button>} />}
-        {performance && <div className="grid gap-2">
+        {performance && <div className="grid gap-3">
           <Label>회차</Label>
-          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="회차">
-            {sessions.map((item) => { const value = seoulInput(item.startsAt); return <button key={item.id} type="button" role="radio" aria-checked={draft.session === value} className={chipClass(draft.session === value)} onClick={() => { change('session', value); setFreeSession(false) }}>{sessionLabel(value)}</button> })}
+          {/* 칩은 다른 판매자가 이미 올린 회차 — 빠른 선택일 뿐이고, 없는 것이 보통이다. 정본 입력은 아래 날짜·시간이다. */}
+          {sessions.length > 0 && <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="회차">
+            {sessions.map((item) => { const value = seoulInput(item.startsAt); return <button key={item.id} type="button" role="radio" aria-checked={draft.session === value} className={chipClass(draft.session === value)} onClick={() => change('session', value)}>{sessionLabel(value)}</button> })}
             {sessionCursor && <button type="button" className={chipClass(false)} disabled={sessionLoading} onClick={() => void moreSessions()}>{sessionLoading ? '불러오는 중…' : '회차 더 보기'}</button>}
-            {!freeSession && <button type="button" className="inline-flex min-h-11 items-center px-2 text-sm font-bold text-brand-green" onClick={() => setFreeSession(true)}>{sessions.length ? '목록에 없어요' : '회차 직접 입력'}</button>}
-          </div>
-          {/* 자유 입력은 세 경우만: 사용자가 '목록에 없어요'를 눌렀거나, 회차 목록이 비었거나, 사진에서 읽은 회차가 목록에 없을 때.
-              사진 회차가 칩과 같으면 칩만 켜져 있어야 한다 — 둘 다 보이면 어느 쪽이 진짜인지 헷갈린다. */}
-          {(freeSession || (!sessions.length && !sessionLoading) || (draft.session && !sessionLoading && !sessions.some((item) => seoulInput(item.startsAt) === draft.session))) && <SessionDateTimeField key={draft.session} value={draft.session} error={errors.session} onCancel={() => setFreeSession(false)} onConfirm={(value) => { change('session', value); setErrors((current) => Object.fromEntries(Object.entries(current).filter(([key]) => key !== 'session'))); setFreeSession(false) }} />}
-          {!freeSession && errors.session && <p role="alert" className="text-sm text-red-800">{errors.session}</p>}
+          </div>}
+          <SessionDateTimeField value={draft.session} error={errors.session} min={performance.startsOn} max={performance.endsOn} onChange={(value) => change('session', value)} />
         </div>}
       </>}
 
@@ -296,13 +298,14 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
         <SaleTypeTiles value={draft.type} disabled={lockedDutch} onPick={(value) => change('type', value)} />
         {draft.type === 'NORMAL' ? <>
           <div className="grid gap-1">
-            {text('price', '판매가', { type: 'number', min: 1000, step: 1000, inputMode: 'numeric' })}
+            {/* 정가를 바로 위에 적어 두고 상한을 안 걸면, 넘겨 친 뒤 `다음`에서야 막힌다. */}
+            {text('price', '판매가', { type: 'number', min: 1000, step: 1000, max: faceValue, inputMode: 'numeric' })}
             {faceValue && Number(draft.price) > 0 && <p className="text-xs text-ink-secondary tabular-nums">{Number(draft.price) > faceValue ? <span className="text-red-800">정가를 넘을 수 없어요</span> : <>정가보다 <span className="font-bold text-brand-green">{Math.round((1 - Number(draft.price) / faceValue) * 100)}% 낮음</span></>}</p>}
           </div>
           <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="checkbox checkbox-sm" checked={negotiable} onChange={(event) => setNegotiable(event.target.checked)} />가격제안 허용</label>
         </> : <>
           <fieldset disabled={lockedDutch} className="grid gap-3">
-            <div className="grid grid-cols-2 gap-3">{text('startPrice', '시작가', { type: 'number', step: 1000, min: 1000, inputMode: 'numeric' })}{text('floorPrice', '최저가', { type: 'number', step: 1000, min: 1000, inputMode: 'numeric' })}</div>
+            <div className="grid grid-cols-2 gap-3">{text('startPrice', '시작가', { type: 'number', step: 1000, min: 1000, max: faceValue, inputMode: 'numeric' })}{text('floorPrice', '최저가', { type: 'number', step: 1000, min: 1000, max: faceValue, inputMode: 'numeric' })}</div>
             <div className="grid grid-cols-2 gap-3">
               <label className="grid gap-2 text-sm font-bold text-ink">얼마씩<select className={fieldClass} value={draft.stepAmount} onChange={(event) => change('stepAmount', event.target.value)}>{[...new Set([...stepAmountOptions, draft.stepAmount])].filter(Boolean).map((value) => <option key={value} value={value}>{Number.isFinite(Number(value)) ? won(Number(value)) : value}</option>)}</select></label>
               <label className="grid gap-2 text-sm font-bold text-ink">몇분마다<select className={fieldClass} value={draft.stepIntervalMin} onChange={(event) => change('stepIntervalMin', event.target.value)}>{stepIntervalOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}{!stepIntervalOptions.some(([value]) => value === draft.stepIntervalMin) && <option value={draft.stepIntervalMin}>{draft.stepIntervalMin}분</option>}</select></label>
@@ -323,7 +326,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
         <Question>{onlyDescription ? '설명만 바꿀 수 있어요' : '확인'}</Question>
         {!onlyDescription && <>
           <div className="flex items-center gap-3 rounded-md bg-surface p-3">
-            {performance?.posterUrl ? <img src={performance.posterUrl} alt="" className="h-20 w-14 shrink-0 rounded-sm bg-soft object-cover" /> : <span className="h-20 w-14 shrink-0 rounded-sm bg-soft" aria-hidden="true" />}
+            {performance?.posterUrl ? <img src={performance.posterUrl} alt="" width={56} height={80} decoding="async" className="h-20 w-14 shrink-0 rounded-sm bg-soft object-cover" /> : <span className="h-20 w-14 shrink-0 rounded-sm bg-soft" aria-hidden="true" />}
             <div className="min-w-0 text-sm text-ink-secondary">
               <p className="truncate text-base font-bold text-ink">{performance?.title}</p>
               <p className="tabular-nums">{sessionText}</p>
@@ -355,12 +358,16 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
       {submitError instanceof ApiError && submitError.code === 'LINKED_ACCOUNT_NOT_VERIFIED' && <p>정산 계좌 인증을 완료한 후 판매 조건을 다시 확인해주세요. <Link to="/my/accounts" className="underline">정산 계좌 연결</Link></p>}
     </>}
 
-    <div className="sticky bottom-0 -mx-4 grid grid-cols-[auto_1fr] gap-2 border-t border-line bg-surface p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:static md:mx-0 md:border-0 md:bg-transparent md:p-0">
+    {/* `mt-auto`는 바 자신에게 준다. 감싸는 div로 묶으면 sticky의 부모가 바 높이만큼뿐이라
+        움직일 자리가 없어 고정이 죽는다(1280px 실측). 부모는 화면을 채우는 form이어야 한다.
+        데스크톱에서도 고정이다. 예전엔 `md:static`으로 풀었는데 그때는 이 폼이 페이지여서
+        긴 본문 끝에 버튼이 놓이는 게 맞았다. 지금은 시트 안의 스크롤 영역이라 풀어 두면
+        버튼이 스크롤 아래로 숨는다(1280px 실측). */}
+    <div className="sticky bottom-0 -mx-4 mt-auto grid grid-cols-[auto_1fr] gap-2 border-t border-line bg-surface p-3">
       {step > (original ? (onlyDescription ? 3 : 1) : 0) ? <Button variant="secondary" className="px-5" onClick={back}>이전</Button> : <span />}
       {step < STEPS.length - 1
         ? <Button type="submit" disabled={step === 0 && (!performance || !grades || metadataLoading)}>다음</Button>
         : <Button type="submit" variant="accent" busy={busy} disabled={metadataLoading || !!metadataError || !grades || (submitError instanceof ApiError && submitError.status === 409)}>{busy ? '저장 중…' : original ? '변경 내용 저장' : '판매 등록하기'}</Button>}
     </div>
-    {step === 0 && !performance && <p className="text-sm text-ink-secondary">공연을 검색해 선택하면 다음으로 갈 수 있어요.</p>}
   </form>
 }

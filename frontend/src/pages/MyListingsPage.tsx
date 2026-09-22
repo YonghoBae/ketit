@@ -13,6 +13,15 @@ import { seoulInput } from '../features/sell/listingForm'
 import { listingWorkspace } from '../features/sell/workspace'
 
 const states: Record<ListingStatus, string> = { AVAILABLE: '판매 가능', RESERVED: '예약 중', PAYMENT_PENDING: '결제 중', SOLD: '판매 완료', SUSPENDED_BY_POLICY: '판매 정지' }
+/**
+ * 정산 상태. 값 목록의 정본은 `docs/requirements/automatic-purchase-requirements.md` §3
+ * (`settlement = REQUESTED, UNKNOWN, SUCCEEDED, FAILED, REVIEW_REQUIRED`)이다.
+ * 여기서 옮기는 것은 **화면에 보이는 말뿐**이고 값 자체는 손대지 않는다 — 판매자가
+ * 가장 먼저 찾는 "내 돈이 어디까지 왔나"가 영어 enum으로 나와 있었다.
+ */
+const settlementLabels: Record<string, string> = {
+  REQUESTED: '요청됨', UNKNOWN: '확인 중', SUCCEEDED: '완료', FAILED: '실패', REVIEW_REQUIRED: '점검 중',
+}
 type Action = 'hide' | 'remove' | 'reactivate'
 const actionLabels = { hide: '숨기기', remove: '삭제', reactivate: '다시 판매하기' }
 
@@ -114,7 +123,7 @@ export default function MyListingsPage() {
       onSelect={changeView}
       tabs={[{ id: 'selling', label: '판매 중' }, { id: 'sold', label: '판매 내역' }, { id: 'hidden', label: '숨긴 매물' }]}
     />
-    {view === 'selling' && <label className="grid gap-2 text-sm font-bold">매물 상태<select className="min-h-12 rounded-md border border-line bg-surface px-3" value={status ?? ''} onChange={(event) => changeFilter('status', event.target.value)}><option value="">전체 상태</option>{Object.entries(states).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>}
+    {view === 'selling' && <label className="grid gap-2 text-sm font-bold">매물 상태<select className="min-h-12 rounded-md border border-line bg-surface px-3 text-ink" value={status ?? ''} onChange={(event) => changeFilter('status', event.target.value)}><option value="">전체 상태</option>{Object.entries(states).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>}
     {view === 'sold' && <>
       {sold === null && !error && <LoadingState />}
       {sold?.length === 0 && <EmptyNote action={{ label: '판매 등록하기', to: '/sell' }}>아직 판매된 매물이 없습니다.</EmptyNote>}
@@ -123,7 +132,7 @@ export default function MyListingsPage() {
           <div className="min-w-0"><h2 className="truncate text-base font-bold">{order.listing.performanceTitle}</h2><p className="mt-1 text-xs text-ink-secondary">{sessionAt(order.listing.sessionStartsAt)} · {order.listing.seatGrade} · {order.quantity}매</p></div>
           <span className="shrink-0 rounded-pill bg-green-soft px-2 py-1 text-xs font-bold text-brand-green">{order.status === 'CONFIRMED' ? '거래 완료' : '판매 완료'}</span>
         </div>
-        <div className="flex items-end justify-between"><span className="text-xs text-ink-secondary">정산 {order.settlementState ?? '대기'}</span><strong className="text-lg font-bold">{won(order.totalAmount)}</strong></div>
+        <div className="flex items-end justify-between"><span className="text-xs text-ink-secondary">정산 {order.settlementState ? settlementLabels[order.settlementState] ?? order.settlementState : '대기'}</span><strong className="text-lg font-bold">{won(order.totalAmount)}</strong></div>
         <Link className={buttonClass('secondary')} to={`/trade/${order.id}`}>거래 상세</Link>
       </li>)}</ul>}
     </>}
@@ -131,8 +140,12 @@ export default function MyListingsPage() {
     {!!error && <ErrorState error={error} action={<Button onClick={() => page ? void loadMore() : setRetry((value) => value + 1)}>다시 불러오기</Button>} />}
     {view !== 'sold' && !loading && page?.items.length === 0 && <EmptyNote action={{ label: '판매 등록하기', to: '/sell' }}>{view === 'hidden' ? '숨긴 매물이 없습니다.' : '이 조건에 맞는 매물이 없습니다.'}</EmptyNote>}
     {view !== 'sold' && page && <ul className="grid gap-4">{page.items.map((item) => <li key={item.listingId} className="grid gap-4 rounded-lg border border-line bg-surface p-4 sm:p-6">
-      <div className="flex flex-wrap gap-2 text-xs font-bold"><span className="rounded-sm bg-soft px-2 py-1">{item.type === 'DUTCH' ? '자동인하' : '일반 판매'}</span><span className="rounded-sm bg-green-soft px-2 py-1">{states[item.status]}</span>{item.deletedAt && <span className="rounded-sm bg-orange-soft px-2 py-1">숨김</span>}</div>
-      <div><h2 className="text-base font-bold">{item.performanceTitle}</h2><p className="mt-1 text-sm text-ink-secondary">{sessionAt(item.sessionStartsAt)} · {item.seatGrade} · {item.quantity}매</p><p className="mt-2 text-lg font-bold">{won(item.currentUnitPrice)} <span className="text-xs font-normal text-ink-secondary">/ 1매</span></p></div>
+      <div className="flex flex-wrap gap-2 text-xs font-bold"><span className="rounded-sm bg-soft px-2 py-1">{item.type === 'DUTCH' ? '자동인하' : '일반 판매'}</span>{/* 숨김과 `판매 가능`을 나란히 달면 읽는 사람에게는 모순이다. 숨긴 매물의 상태는
+          "숨김" 하나로 충분하고, 되살릴 수 있는지는 아래 `다시 판매하기`가 말한다. */}
+        {item.deletedAt ? <span className="rounded-sm bg-orange-soft px-2 py-1">숨김</span> : <span className="rounded-sm bg-green-soft px-2 py-1">{states[item.status]}</span>}</div>
+      <div><h2 className="text-base font-bold">{item.performanceTitle}</h2><p className="mt-1 text-sm text-ink-secondary">{sessionAt(item.sessionStartsAt)} · {item.seatGrade} · {item.quantity}매</p><p className="mt-2 text-lg font-bold">{won(item.currentUnitPrice)} <span className="text-xs font-normal text-ink-secondary">/ 1매</span></p>
+        {/* 예약은 시한부다. `예약 중`만 보이면 판매자는 언제 풀리는지 알 수 없다. */}
+        {item.status === 'RESERVED' && item.reservedUntil && <p className="mt-1 text-xs text-ink-secondary">{sessionAt(item.reservedUntil)}까지 예약돼 있어요</p>}</div>
       {/* 받은 제안은 수정·숨기기·삭제와 나란히 둘 수 없다. 그건 이 매물에 무슨 일이
           일어났다는 <b>알림</b>이지 매물을 손보는 동작이 아니고, 무엇보다 있을 때만 생기는
           버튼을 같은 줄에 끼우면 그 줄이 네 칸이 되면서 삭제가 다음 줄로 밀린다 —
