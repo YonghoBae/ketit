@@ -30,13 +30,16 @@ public class TicketOcrService {
             JsonNode node = extraction.get();
             if (!node.isObject() || node.size() != KEYS.size() || !node.propertyNames().containsAll(KEYS)) return OcrResponse.empty();
             String query = text(node, "performanceQuery", 200);
-            if (query == null) return OcrResponse.empty();
-            String normalized = normalize(query);
-            if (normalized.isBlank()) return OcrResponse.empty();
-            var match = jdbc.sql("SELECT id,title FROM performance ORDER BY id")
-                    .query((rs, n) -> new PerformanceMatch(rs.getLong("id"), rs.getString("title"), score(normalized, normalize(rs.getString("title")))))
-                    .list().stream().filter(p -> p.score() >= 0.65).max(Comparator.comparingDouble(PerformanceMatch::score));
-            if (match.isEmpty()) return OcrResponse.empty();
+            PerformanceMatch match = null;
+            if (query != null) {
+                String normalized = normalize(query);
+                if (!normalized.isBlank()) {
+                    match = jdbc.sql("SELECT id,title FROM performance ORDER BY id")
+                            .query((rs, n) -> new PerformanceMatch(rs.getLong("id"), rs.getString("title"), score(normalized, normalize(rs.getString("title")))))
+                            .list().stream().filter(p -> p.score() >= 0.65)
+                            .max(Comparator.comparingDouble(PerformanceMatch::score)).orElse(null);
+                }
+            }
             String seatType = text(node, "seatType", 20);
             if (seatType != null && !Set.of("RESERVED", "STANDING").contains(seatType)) return OcrResponse.empty();
             String date = text(node, "sessionStartsAt", 50);
@@ -47,7 +50,7 @@ public class TicketOcrService {
             List<Integer> seats = numbers(node, "seatNumbers"), entry = numbers(node, "entryNo");
             if (face != null && face <= 0) return OcrResponse.empty();
             boolean reserved = "RESERVED".equals(seatType), standing = "STANDING".equals(seatType);
-            return new OcrResponse(match.get().id(), match.get().title(), starts, seatType,
+            return new OcrResponse(match == null ? null : match.id(), match == null ? null : match.title(), starts, seatType,
                     seatType == null ? null : grade, reserved ? floor : null, reserved ? zone : null,
                     reserved ? row : null, reserved ? seats : null, standing ? entry : null, face);
         } catch (RuntimeException e) {
