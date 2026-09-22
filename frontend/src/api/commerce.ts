@@ -150,6 +150,8 @@ export type Dispute = {
   order: { id: number; status: OrderStatus; version: number; totalAmount?: number; sessionStartsAt?: string }
 }
 
+export type MyDisputeItem = Pick<Dispute, 'id' | 'orderId' | 'reason' | 'status' | 'resolution' | 'createdAt'>
+
 export type CheckoutPayment = {
   paymentKey?: string
   paymentMethodId?: number
@@ -284,6 +286,7 @@ export const tradeApi = {
   confirmOrder: (token: string, id: number, version: number) => apiRequest<Order>(`/api/orders/${id}/confirm`, { method: 'POST', token, body: { version }, idempotencyKey: createIdempotencyKey() }),
   cancelOrder: (token: string, id: number, version: number, reason: string) => apiRequest<Order>(`/api/orders/${id}/cancel`, { method: 'POST', token, body: { version, reason }, idempotencyKey: createIdempotencyKey() }),
   createDispute: (token: string, id: number, body: FormData) => apiRequest<Dispute>(`/api/orders/${id}/disputes`, { method: 'POST', token, body }),
+  disputes: (token: string) => apiRequest<MyDisputeItem[]>('/api/disputes', { token }),
   dispute: (token: string, id: number) => apiRequest<Dispute>(`/api/disputes/${id}`, { token }),
   disputeEvidence: (token: string, disputeId: number, evidenceId: number) => apiBlobRequest(`/api/disputes/${disputeId}/evidence/${evidenceId}`, token),
 }

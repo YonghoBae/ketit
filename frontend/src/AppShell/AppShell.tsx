@@ -160,6 +160,7 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
     chrome: { backBar: { title: '거래 문제 신고 (분쟁)' }, bottomNav: false, padBottom: 'pb-8' },
   },
   { path: '/disputes/:disputeId', chrome: { backBar: { title: '문제 신고 상세' }, bottomNav: false, padBottom: 'pb-8' } },
+  { path: '/my/disputes', chrome: { backBar: { title: '분쟁 심사 내역' }, bottomNav: false, padBottom: 'pb-8' } },
   {
     // 원본 sell-create (4653)
     path: '/sell',

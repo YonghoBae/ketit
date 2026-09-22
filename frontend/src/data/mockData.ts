@@ -1135,9 +1135,9 @@ export const faqEntries: FaqEntry[] = [
 ]
 
 export const supportCenter = {
-  title: 'KETIT 24시 고객 만족 센터',
-  description: '안전결제 분쟁, 환불, 거래 지연 1:1 전담 문의',
-  ctaLabel: '1:1 고객센터 상담 시작',
+  title: '거래 문제 신고 내역',
+  description: '거래 중 접수한 문제 신고와 처리 결과를 확인하세요.',
+  ctaLabel: '분쟁 심사 내역 보기',
 }
 
 /* ── 웨이브 C — 판매·자동인하 (원본 sell-create 4653 · reverse-* 4864) ──── */

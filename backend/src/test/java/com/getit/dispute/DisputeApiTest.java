@@ -325,6 +325,25 @@ class DisputeApiTest {
     // ---- 조회 -----------------------------------------------------------
 
     @Test
+    @DisplayName("구매자는 자신이 접수한 분쟁 목록만 최신순으로 본다")
+    void buyerListsOwnDisputes() throws Exception {
+        long disputeId = openAndGetId();
+
+        mockMvc.perform(get("/api/disputes")
+                        .header("Authorization", "Bearer " + buyerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(disputeId))
+                .andExpect(jsonPath("$[0].orderId").value(orderId))
+                .andExpect(jsonPath("$[0].reason").value("TICKET_NOT_DELIVERED"))
+                .andExpect(jsonPath("$[0].status").value("OPEN"));
+
+        mockMvc.perform(get("/api/disputes")
+                        .header("Authorization", "Bearer " + outsiderToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+    }
+
+    @Test
     @DisplayName("당사자와 관리자만 볼 수 있고 노출 필드가 갈린다")
     void detailIsRoleFiltered() throws Exception {
         long disputeId = openAndGetId();

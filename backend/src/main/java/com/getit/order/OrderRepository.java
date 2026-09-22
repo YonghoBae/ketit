@@ -7,6 +7,8 @@ import org.springframework.data.jpa.repository.Query;
 
 public interface OrderRepository extends JpaRepository<Order, Long> {
 
+    List<Order> findAllByBuyerId(Long buyerId);
+
     /**
      * 결제당 주문 하나라는 불변식({@code ux_order_payment})을 애플리케이션 쪽에서 먼저 확인할 때
      * 쓴다. 확정 트랜잭션이 재시도될 때 같은 주문을 두 번 만들지 않기 위한 것이며, <b>제약을
