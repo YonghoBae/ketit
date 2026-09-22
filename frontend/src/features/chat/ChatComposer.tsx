@@ -34,7 +34,7 @@ export default function ChatComposer({
       onSubmit={(e) => {
         e.preventDefault()
         if (!text.trim()) return
-        onSend(text)
+        onSend(text.trim())
         setText('')
       }}
       className={`fixed inset-x-0 bottom-0 z-30 mx-auto flex max-w-[1200px] flex-col gap-2 md:w-full border-t border-line bg-surface px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 md:static md:mt-2 md:border-0 md:bg-transparent md:px-0 md:py-3 ${className ?? ''}`}
@@ -47,6 +47,7 @@ export default function ChatComposer({
           aria-label={label}
           placeholder={placeholder}
           value={text}
+          maxLength={200}
           onChange={(e) => setText(e.target.value)}
           className="h-12 min-w-0 flex-1 rounded-md border border-line bg-surface px-4 text-sm text-ink shadow-sm placeholder:text-ink-secondary focus-visible:outline-brand-green!"
         />

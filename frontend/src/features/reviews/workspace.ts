@@ -27,7 +27,7 @@ export function createReviewPreview(): typeof reviewsApi {
       if (id === 9109) throw new ApiError(403, 'FORBIDDEN', '구매자만 작성할 수 있습니다.')
       if (id !== 9107) throw new ApiError(409, 'ORDER_NOT_REVIEWABLE', '확정 주문에만 작성할 수 있습니다.')
       if (written.has(id)) throw new ApiError(409, 'REVIEW_ALREADY_EXISTS', '이미 리뷰를 작성했습니다.')
-      if (!Number.isInteger(body.score) || body.score < 1 || body.score > 5 || [...(body.comment ?? '')].length > 1000) throw new ApiError(422, 'VALIDATION_FAILED', '평점과 내용을 확인해주세요.')
+      if (!Number.isInteger(body.score) || body.score < 1 || body.score > 5 || (body.comment ?? '').length > 1000) throw new ApiError(422, 'VALIDATION_FAILED', '평점과 내용을 확인해주세요.')
       written.add(id)
       const row = { id: 154, reviewerNickname: '예시 구매자', score: body.score, comment: body.comment ?? null, createdAt: new Date().toISOString() }
       rows.unshift(row)

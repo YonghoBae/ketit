@@ -16,7 +16,9 @@ import jakarta.validation.constraints.Size;
  * @param code 발급 응답으로 받은 본문 전체(접두사 포함). 이 값이 티켓의 소유 증표다
  */
 public record PasswordResetRequest(
-        @NotNull Long phoneVerificationId,
-        @NotBlank String code,
-        @NotBlank @Size(min = 8, max = 72) String newPassword) {
+        @NotNull(message = "휴대전화 인증을 먼저 완료해 주세요.") Long phoneVerificationId,
+        @NotBlank(message = "인증 문자로 받은 코드를 입력해 주세요.") String code,
+        @NotBlank(message = "새 비밀번호를 입력해 주세요.")
+        @Size(min = 8, max = 72, message = "비밀번호는 8자 이상 72자 이하로 입력해 주세요.")
+        String newPassword) {
 }

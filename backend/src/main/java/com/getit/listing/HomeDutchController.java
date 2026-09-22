@@ -1,6 +1,7 @@
 package com.getit.listing;
 
 import com.getit.common.error.ApiException;
+import com.getit.common.error.ClientRequestMessages;
 import com.getit.common.error.ErrorCode;
 import com.getit.common.error.FieldErrorItem;
 import com.getit.listing.dto.HomeDutchResponse;
@@ -67,6 +68,6 @@ public class HomeDutchController {
     }
 
     private static ApiException invalidLimit() {
-        return ApiException.validation(List.of(new FieldErrorItem("limit", "VALIDATION_FAILED", "1 이상 100 이하의 정수여야 합니다.")));
+        return ApiException.validation(List.of(new FieldErrorItem("limit", "VALIDATION_FAILED", ClientRequestMessages.LIST_RELOAD)));
     }
 }

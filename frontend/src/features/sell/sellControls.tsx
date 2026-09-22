@@ -160,7 +160,7 @@ export function Stepper({ label, value, min = 1, max = 99, onChange }: { label: 
   return (
     <div className="flex items-center rounded-pill border border-line bg-surface">
       <button type="button" aria-label={`${label} 줄이기`} className="grid size-11 place-items-center text-lg" onClick={() => step(-1)}>−</button>
-      <input aria-label={label} type="text" inputMode="numeric" value={value} onChange={(event) => onChange(event.target.value)} className="w-12 border-0 bg-transparent text-center text-base font-extrabold text-ink tabular-nums" />
+      <input aria-label={label} type="text" inputMode="numeric" maxLength={String(max).length} value={value} onChange={(event) => onChange(event.target.value)} className="w-12 border-0 bg-transparent text-center text-base font-extrabold text-ink tabular-nums" />
       <button type="button" aria-label={`${label} 늘리기`} className="grid size-11 place-items-center text-lg" onClick={() => step(1)}>+</button>
     </div>
   )

@@ -306,6 +306,7 @@ export default function AgentForm({
           <input
             className={field}
             value={title}
+            maxLength={200}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="예: 지킬앤하이드"
           />

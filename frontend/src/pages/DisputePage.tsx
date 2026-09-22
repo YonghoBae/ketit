@@ -6,6 +6,7 @@ import { USE_MOCK_API } from '../config/runtime'
 import { useStore } from '../data/store'
 import Button from '../features/common/Button'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
+import CharCounter from '../features/common/CharCounter'
 import { createDispute, disputeToken, loadDisputeOrder } from '../features/disputes/workspace'
 import EvidencePicker from '../features/trade/EvidencePicker'
 
@@ -68,7 +69,7 @@ export default function DisputePage() {
     if (!reason) { setValidation('신고 사유를 선택해주세요.'); return }
     const trimmed = description.trim()
     if (!trimmed) { setValidation('상세 내용을 입력해주세요.'); return }
-    if ([...trimmed].length > 1000) { setValidation('상세 내용은 1000자까지 입력할 수 있습니다.'); return }
+    if (trimmed.length > 1000) { setValidation('상세 내용은 1000자까지 입력할 수 있습니다.'); return }
     setBusy(true)
     try {
       const result = await createDispute(requestToken, orderId, { version, reason, description: trimmed }, evidence)
@@ -82,7 +83,7 @@ export default function DisputePage() {
     <h1 className="sr-only">거래 문제 신고 (분쟁)</h1>
     <div className="rounded-md border border-orange bg-orange-soft p-4"><strong className="text-sm font-bold text-ink">접수 즉시 정산이 보류돼요</strong><p className="mt-1 text-xs leading-relaxed text-ink">관리자가 증빙과 거래 채팅을 검토할 때까지 구매확정·판매자 정산·환불이 모두 멈춥니다.</p></div>
     <fieldset disabled={busy} className="flex flex-col gap-2"><legend className="mb-2 text-sm font-bold text-ink">신고 사유를 선택해주세요 (필수)</legend>{reasons.map(item => <label key={item.id} className={`flex min-h-[52px] cursor-pointer items-center gap-3 rounded-md border-2 px-4 py-2 text-sm ${reason === item.id ? 'border-green-deep bg-green-soft font-bold text-ink' : 'border-line bg-surface font-semibold text-ink'}`}><input type="radio" name="dispute-reason" value={item.id} checked={reason === item.id} onChange={() => { setReason(item.id); setValidation('') }} className="size-5 shrink-0 accent-green-deep" />{item.label}</label>)}</fieldset>
-    <label className="flex flex-col gap-1.5"><span className="text-sm font-bold text-ink">상세 내용 설명 (필수)</span><textarea value={description} disabled={busy} onChange={event => { setDescription(event.target.value); setValidation('') }} rows={5} maxLength={1000} aria-describedby="description-count" className="resize-none rounded-md border border-line bg-surface p-3 text-sm text-ink" /><span id="description-count" className="text-right text-xs text-ink-secondary">{[...description].length} / 1000자</span></label>
+    <label className="flex flex-col gap-1.5"><span className="text-sm font-bold text-ink">상세 내용 설명 (필수)</span><textarea value={description} disabled={busy} onChange={event => { setDescription(event.target.value); setValidation('') }} rows={5} maxLength={1000} aria-describedby="description-count" className="resize-none rounded-md border border-line bg-surface p-3 text-sm text-ink" /><CharCounter id="description-count" value={description} max={1000} /></label>
     <EvidencePicker value={evidence} onChange={files => { setEvidence(files); setSubmitError(null) }} busy={busy} error={submitError instanceof ApiError && submitError.status === 422 ? submitError.userMessage : undefined} />
     <div className="rounded-md bg-soft p-4"><strong className="text-sm font-bold text-ink">관리자 분쟁 조정 절차</strong><p className="mt-1 text-xs leading-relaxed text-ink-secondary">제출 증빙·주문 정보·거래 채팅이 신고 사유를 명확히 뒷받침하면 전액 환불을 승인하고, 그렇지 않으면 환불을 거절합니다. 부분환불이나 자동 판정은 없습니다.</p></div>
     {validation && <p role="alert" className="rounded-md bg-orange-soft px-4 py-3 text-sm font-bold text-ink">{validation}</p>}

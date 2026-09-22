@@ -83,7 +83,9 @@ describe('own profile editing', () => {
     renderAt(); const user = userEvent.setup(); const input = await screen.findByLabelText('닉네임')
     await user.clear(input); await user.click(screen.getByRole('button', { name: '닉네임 저장' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('1~30자')
-    await user.type(input, '가'.repeat(31)); await user.keyboard('{Enter}')
+    // 31자째는 아예 쳐지지 않는다 — 서버 @Size(max=30)와 같은 UTF-16 기준이다.
+    await user.type(input, '가'.repeat(31))
+    expect((input as HTMLInputElement).value).toHaveLength(30)
     expect(update).not.toHaveBeenCalled()
   })
   it.each([401, 403])('hides private form data on a %s save response', async status => {

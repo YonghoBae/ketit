@@ -12,15 +12,15 @@ import jakarta.validation.constraints.Size;
  */
 public record LinkAccountRequest(
 
-        @NotBlank
+        @NotBlank(message = "은행을 선택해 주세요.")
         @Pattern(regexp = "\\d{3}", message = "은행 코드는 숫자 3자리입니다.")
         String bankCode,
 
-        @NotBlank
+        @NotBlank(message = "계좌번호를 입력해 주세요.")
         @Pattern(regexp = "\\d{1,16}", message = "계좌번호는 숫자 16자 이하입니다.")
         String accountNo,
 
-        @NotBlank
-        @Size(min = 1, max = 60)
+        @NotBlank(message = "예금주명을 입력해 주세요.")
+        @Size(min = 1, max = 60, message = "예금주명은 60자 이하로 입력해 주세요.")
         String holderName) {
 }

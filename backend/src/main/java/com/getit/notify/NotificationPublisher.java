@@ -90,10 +90,19 @@ public class NotificationPublisher implements com.getit.contract.NotificationSer
                 clip(title, TITLE_MAX), clip(body, BODY_MAX), clippedPath, dedupKey, now));
     }
 
+    /**
+     * 컬럼 길이로 자른다. 기준은 자바 {@code length()}(UTF-16 코드유닛)이고 MySQL은 문자를
+     * 세므로 결과는 항상 컬럼보다 짧거나 같다 — <b>상한을 올리려면 컬럼도 같이 올려야 한다.</b>
+     *
+     * <p>자르는 위치가 이모지 같은 보충 문자 한가운데면 한 칸 앞에서 끊는다. 서로게이트 쌍의
+     * 반쪽만 남으면 utf8mb4가 그 행을 거부하고, 호출자의 트랜잭션이 통째로 죽는다 — 이 클래스가
+     * 하지 않겠다고 약속한 바로 그 일이다(취소 사유처럼 사용자 원문을 본문에 인용할 때 난다).
+     */
     private static String clip(String value, int max) {
         if (value == null || value.length() <= max) {
             return value;
         }
-        return value.substring(0, max);
+        int end = Character.isHighSurrogate(value.charAt(max - 1)) ? max - 1 : max;
+        return value.substring(0, end);
     }
 }

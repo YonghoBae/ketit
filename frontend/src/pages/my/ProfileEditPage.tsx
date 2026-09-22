@@ -29,11 +29,12 @@ function ProfileForm({ initial, token, reload }: { initial: UserProfile; token: 
     event.preventDefault()
     if (pending.current || locked) return
     setFieldError(''); setError(null); setNotice('')
-    if (!nickname.trim() || [...nickname].length > 30) { setFieldError('닉네임은 1~30자로 입력해주세요.'); return }
-    if (nickname === profile.nickname) { setNotice('변경한 내용이 없습니다.'); return }
+    const trimmed = nickname.trim()
+    if (!trimmed || trimmed.length > 30) { setFieldError('닉네임은 1~30자로 입력해주세요.'); return }
+    if (trimmed === profile.nickname) { setNotice('변경한 내용이 없습니다.'); return }
     pending.current = true; setBusy(true)
     try {
-      const next = await profileWorkspace.updateMe(token, { nickname, version: profile.version })
+      const next = await profileWorkspace.updateMe(token, { nickname: trimmed, version: profile.version })
       if (!active.current) return
       setProfile(next); setNickname(next.nickname); setNotice('닉네임을 저장했습니다.')
       if (!USE_MOCK_API) await refreshUser().catch(() => { if (active.current) setNotice('닉네임은 저장됐습니다. 다른 화면의 계정 정보는 새로고침 후 확인해주세요.') })
@@ -46,7 +47,7 @@ function ProfileForm({ initial, token, reload }: { initial: UserProfile; token: 
   if (error instanceof ApiError && (error.status === 401 || error.status === 403)) return <ProfileError error={error} retry={reload} />
   return <><ProfileImageCard profile={profile} token={token} onChanged={next => setProfile(current => ({ ...current, ...next }))} />
   <form onSubmit={event => void submit(event)} className={`${cardClass} grid gap-5`}>
-    <TextField label="닉네임" value={nickname} onChange={event => { setNickname(event.target.value); setFieldError(''); setNotice('') }} hint="1~30자 · 다른 회원과 중복되지 않는 닉네임" error={fieldError} disabled={busy || locked} autoComplete="nickname" />
+    <TextField label="닉네임" value={nickname} maxLength={30} onChange={event => { setNickname(event.target.value); setFieldError(''); setNotice('') }} hint="1~30자 · 다른 회원과 중복되지 않는 닉네임" error={fieldError} disabled={busy || locked} autoComplete="nickname" />
     <TextField label="이메일" value={profile.email} readOnly />
     <TextField label="휴대전화" value={profile.phoneNumber ?? '등록되지 않음'} readOnly hint={profile.phoneVerified ? '인증 완료' : '미인증'} />
     <Button type="submit" busy={busy} disabled={locked}>닉네임 저장</Button>

@@ -1,6 +1,7 @@
 package com.getit.common.page;
 
 import com.getit.common.error.ApiException;
+import com.getit.common.error.ClientRequestMessages;
 import com.getit.common.error.FieldErrorItem;
 import java.util.List;
 import org.springframework.core.MethodParameter;
@@ -55,13 +56,13 @@ public class CursorPageRequestResolver implements HandlerMethodArgumentResolver 
         try {
             value = Integer.parseInt(raw.trim());
         } catch (NumberFormatException e) {
-            throw limitInvalid("LIMIT_NOT_AN_INTEGER", "limit은 정수여야 합니다.");
+            throw limitInvalid("LIMIT_NOT_AN_INTEGER", ClientRequestMessages.LIST_RELOAD);
         }
         if (value < 1) {
-            throw limitInvalid("LIMIT_OUT_OF_RANGE", "limit은 1 이상이어야 합니다.");
+            throw limitInvalid("LIMIT_OUT_OF_RANGE", ClientRequestMessages.LIST_RELOAD);
         }
         if (value > CursorPageRequest.MAX_LIMIT) {
-            throw limitInvalid("LIMIT_OUT_OF_RANGE", "limit은 최대 " + CursorPageRequest.MAX_LIMIT + "입니다.");
+            throw limitInvalid("LIMIT_OUT_OF_RANGE", ClientRequestMessages.LIST_RELOAD);
         }
         return value;
     }

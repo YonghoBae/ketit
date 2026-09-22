@@ -110,6 +110,30 @@ class NotificationPublishTest {
         assertThat(countDeliveries(VERIFIED)).isZero();
     }
 
+    /**
+     * 본문을 컬럼 길이로 자를 때 이모지를 반으로 쪼개면 안 된다.
+     *
+     * <p>{@code notification.body}는 VARCHAR(500)이고 자르는 기준은 자바 UTF-16 코드유닛이다.
+     * 경계가 서로게이트 쌍 한가운데면 반쪽만 남고, utf8mb4가 그 행을 거부해
+     * <b>호출자 트랜잭션이 통째로 죽는다</b> — 판매자 취소처럼 사용자 원문을 본문에 인용하는
+     * 경로에서 실제로 닿는 자리다. 잘린 본문이 저장되고 끝이 온전한 이모지여야 한다.
+     */
+    @Test
+    @DisplayName("본문을 자를 때 이모지를 반으로 쪼개지 않는다")
+    void clipsBodyWithoutSplittingEmoji() {
+        String ticket = "\uD83C\uDF9F";
+        // 홀수 위치에서 잘리도록 한 글자 앞세운다. 그대로 자르면 500번째가 서로게이트 상위다.
+        String body = "가" + ticket.repeat(400);
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+                notifications.notify(VERIFIED, "ORDER_SELLER_CANCELLED", 9108L, "취소", body, null));
+
+        String stored = jdbcClient.sql("SELECT body FROM notification WHERE user_id = :id")
+                .param("id", VERIFIED).query(String.class).single();
+        assertThat(stored).isEqualTo(body.substring(0, 499));
+        assertThat(Character.isHighSurrogate(stored.charAt(stored.length() - 1))).isFalse();
+    }
+
     @Test
     @DisplayName("보낼 수 없는 채널의 줄은 만들지 않는다 (AC-ACC-PUSH-004)")
     void noDeliveryForUnavailableChannel() {

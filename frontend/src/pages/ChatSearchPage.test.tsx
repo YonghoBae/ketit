@@ -201,16 +201,14 @@ describe('ChatSearchPage', () => {
     expect(screen.getByRole('button', { name: '9월 20일 (일) 조건 넣기' })).toBeInTheDocument()
   })
 
-  it('200자를 넘는 문장은 보내지 않는다', async () => {
-    const fetchMock = vi.fn()
-    vi.stubGlobal('fetch', fetchMock)
+  it('200자를 넘겨 입력할 수 없다', async () => {
     render(<MemoryRouter initialEntries={['/search']}><ChatSearchPage /></MemoryRouter>)
 
-    // 길이는 화면이 아니라 보내기에서 막는다(SRCH-BOT-003의 200자 제한).
-    await userEvent.type(screen.getByLabelText('메시지'), '가'.repeat(201))
-    await userEvent.click(screen.getByRole('button', { name: '전송' }))
+    // 서버가 201자째를 거부하므로(SRCH-BOT-003) 애초에 쳐지지 않게 한다.
+    const box = screen.getByLabelText('메시지')
+    await userEvent.type(box, '가'.repeat(201))
 
-    expect(fetchMock).not.toHaveBeenCalled()
+    expect((box as HTMLInputElement).value).toHaveLength(200)
   })
 
   it('캐러셀 안의 카드는 노치 색상이 배경(bg-surface)과 같아 구멍처럼 보인다', async () => {

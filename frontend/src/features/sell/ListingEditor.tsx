@@ -8,6 +8,7 @@ import TextField from '../common/TextField'
 import Modal from '../common/Modal'
 import UnsavedChangesGuard from '../common/UnsavedChangesGuard'
 import { ErrorState, FieldErrors, LoadingState } from '../common/AsyncState'
+import CharCounter from '../common/CharCounter'
 import SearchField from '../market/SearchField'
 import { won } from '../../data/mockData'
 import { draftFromListing, listingPayload, newListingDraft, payoutPreview, seoulInput, validateListing, type GradeResult, type ListingDraft } from './listingForm'
@@ -64,16 +65,6 @@ function SessionDateTimeField({ value, error, min, max, onChange }: {
     {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
   </fieldset>
 }
-/** 서버 필드 오류를 화면 라벨로 옮긴다. 없으면 API 필드명이 그대로 사용자에게 보인다. */
-const fieldLabels: Record<string, string> = {
-  performanceId: '공연', sessionStartsAt: '공연 회차 일시', quantity: '매수', seatType: '좌석 형태',
-  seatGrade: '좌석 등급', floor: '층', zone: '구역', rowNo: '열', seatNumbers: '좌석 번호',
-  entryNo: '입장 번호', sellerAttestedAdjacent: '연석 보증', delivery: '전달 방법', type: '판매 방식',
-  price: '판매가', faceValue: '정가', negotiable: '가격제안 허용', description: '설명',
-  'dutch.startPrice': '시작가', 'dutch.floorPrice': '최저가',
-  'dutch.stepAmount': '하락폭', 'dutch.stepIntervalMin': '하락 간격',
-}
-
 /**
  * 단계형 위저드. 한 화면에 질문 하나 — 공연·회차 → 좌석 → 가격·전달 → 확인.
  * 예전 여섯 섹션 한 페이지는 비활성 폼 다섯 개를 미리 펼쳐 놓아 글이 본문을 덮었다
@@ -390,7 +381,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
         </>}
         <div className="grid gap-1">
           <label className="grid gap-2 text-sm font-bold text-ink">설명 (선택)<textarea className={`${fieldClass} min-h-24 max-h-64 py-3`} maxLength={1000} placeholder="시야, 수령 방법 등 구매자가 알면 좋은 것" value={draft.description} onChange={(event) => change('description', event.target.value)} /></label>
-          <p className="text-right text-xs text-ink-secondary tabular-nums" aria-live="polite">{[...draft.description].length} / 1000</p>
+          <CharCounter value={draft.description} max={1000} />
         </div>
         {errors.description && <p role="alert" className="text-sm text-red-800">{errors.description}</p>}
       </>}
@@ -399,7 +390,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
     {errors.form && <p role="alert">{errors.form}</p>}
     {/* 요약은 role="status"다. 필드 오류가 이미 role="alert"이므로 alert을 하나 더 두면 스크린리더가 같은 사건을 두 번 읽는다. */}
     {errorCount > 0 && <p role="status" className="text-sm text-red-800">입력 {errorCount}곳을 확인해주세요.</p>}
-    {!!submitError && <><ErrorState error={submitError} action={submitError instanceof ApiError && submitError.status === 409 ? <Button onClick={onReload}>최신 상태 다시 불러오기 (입력 초기화)</Button> : undefined} /><FieldErrors error={submitError} labels={fieldLabels} />
+    {!!submitError && <><ErrorState error={submitError} action={submitError instanceof ApiError && submitError.status === 409 ? <Button onClick={onReload}>최신 상태 다시 불러오기 (입력 초기화)</Button> : undefined} /><FieldErrors error={submitError} />
       {submitError instanceof ApiError && submitError.code === 'PAYMENT_METHOD_NOT_REGISTERED' && <Link to="/my/payments" className="underline">결제수단 관리</Link>}
       {submitError instanceof ApiError && submitError.code === 'LINKED_ACCOUNT_NOT_VERIFIED' && <p>정산 계좌 인증을 완료한 후 판매 조건을 다시 확인해주세요. <Link to="/my/accounts" className="underline">정산 계좌 연결</Link></p>}
     </>}

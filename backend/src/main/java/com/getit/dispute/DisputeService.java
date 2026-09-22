@@ -253,7 +253,7 @@ public class DisputeService {
                 rows.add(DisputeEvidence.of(
                         disputeId,
                         path,
-                        file.part().getOriginalFilename(),
+                        file.fileName(),
                         file.mimeType(),
                         (int) file.part().getSize()));
             }

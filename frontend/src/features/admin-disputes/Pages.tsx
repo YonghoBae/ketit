@@ -125,7 +125,7 @@ function Detail({ api, token, base, id }: Props & { id: number }) {
     </>}
     <Modal open={!!resolution} onClose={() => { if (!lock.current) setResolution(null) }} title={resolution === 'BUYER_WON' ? '전액 환불 승인 확인' : '환불 거절 확인'}>
       <p className="break-all">분쟁 {id} · 주문 {data?.orderId}</p><p className="my-3">{resolution === 'BUYER_WON' ? '전액 환불 절차를 시작합니다.' : '환불을 거절하고 판매자 정산 절차로 진행합니다.'} 판정 후 되돌릴 수 없습니다.</p>
-      <label className="grid gap-2 text-sm">판정 메모 (선택)<textarea value={note} disabled={pending} onChange={e => setNote(e.target.value)} className="min-h-24 w-full rounded-md border border-line p-3" /></label><p className="my-2 text-xs text-ink-secondary">메모는 요청에 전달되지만 서버에 저장되거나 다시 표시되지 않습니다.</p>
+      <label className="grid gap-2 text-sm">판정 메모 (선택)<textarea value={note} maxLength={500} disabled={pending} onChange={e => setNote(e.target.value)} className="min-h-24 w-full rounded-md border border-line p-3" /></label><p className="my-2 text-xs text-ink-secondary">메모는 요청에 전달되지만 서버에 저장되거나 다시 표시되지 않습니다.</p>
       <Button busy={pending} onClick={() => void decide()}>{pending ? '판정 처리 중' : '판정 확정'}</Button>
     </Modal>
   </div>

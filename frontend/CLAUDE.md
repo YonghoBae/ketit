@@ -133,6 +133,7 @@ public/sw.js    웹 푸시 서비스워커
 
 | 컴포넌트 | 쓰는 곳 | 메모 |
 |---|---|---|
+| `common/fieldLabels` | `FieldErrors`가 기본으로 쓴다 | 서버 필드 오류(`field`)를 화면 라벨로 옮기는 사전. 화면마다 사전을 들면 같은 필드가 화면마다 다른 이름으로 불린다. 새 필드는 여기에 추가하고 화면별 `labels`는 덮어쓰기로만 쓴다. 사전에 없는 필드는 영문 이름 대신 메시지만 보여준다 — `listingVersion`은 사용자에게 아무 뜻도 없다 |
 | `market/SearchField` | 검색·판매 등록·자동구매 등록 | 돋보기·지우기 버튼 포함 |
 | `common/ChoiceChips` | 판매 등록·자동구매 등록 | 선택지가 짧고 라벨이 한 단어인 선택. 한 번의 탭으로 끝난다. `multiple`이면 `group`에 체크 표시, 아니면 `radiogroup`이다. `chipClass`도 여기서 내보낸다 — 칩 모양을 빌려 쓰는 `sell/ToggleChip`과 회차 칩이 같은 곳을 본다. **`sell/sellControls`는 이걸 다시 내보내지 않는다**: 쓰는 쪽이 `features/common`에서 바로 가져온다 |
 | `common/PickerField` | 판매 등록(날짜·시각·좌석 등급)·자동구매 등록 | 시트로 고르는 칸의 **껍데기**. 트리거 버튼 + `Modal`(Radix) 바텀시트까지만 하고 시트 안은 `children(close)`가 그린다. 달력(`sell/DatePicker`)·시분 격자(`sell/TimePicker`)·등급 타일·옵션 목록이 전부 이걸 쓴다. 라벨을 화면에 따로 그리는 쪽은 `labelledBy`로 그 라벨의 id를 준다 — `aria-label`만 걸면 버튼 글자를 덮어써 고른 값이 읽히지 않는다 |
@@ -146,6 +147,7 @@ public/sw.js    웹 푸시 서비스워커
 | `trade/TicketStub` | 거래 진행 | 주문 카드(가로 절취선) |
 | `trade/EvidencePicker` | 분쟁 | 이미지·MP4 첨부 |
 | `my/ui` (값 11개 + 타입 2개) | MY 4곳 + 마켓·검색·자동구매 | `EmptyNote` `DealCard` `Badge` `StatusPill` `CardFace` `TabBar` `MenuGroup` `MenuItem` `HeartButton` `BackendPendingButton` `cardClass`. `my/` 아래 있지만 앱 전역이다. 아이콘은 `AppShell/icons.tsx`에 둔다 — 여기 있던 `ClockIcon`은 아무도 쓰지 않았고 굵기도 공용 규칙(stroke 2)과 달랐다 |
+| `common/CharCounter` | 매물 설명 · 후기 · 분쟁 설명 | 수백 자를 치는 칸의 글자 수 표시. **`maxLength`와 같은 UTF-16 코드유닛으로 센다** — 자바 `String.length()`·`@Size`도 같은 기준이라 화면과 서버가 같은 값에서 막힌다. 코드포인트(`[...value].length`)로 바꾸면 이모지가 섞인 값에서 화면은 통과시키고 서버가 거부한다. 닉네임 30자처럼 실수로 넘지 않는 짧은 칸에는 붙이지 않는다. 세 화면이 각자 그리던 것을 합친 것이다 |
 | `profile/Avatar` | 마이 홈 · 공개 프로필 · 채팅 목록 | 회원을 가리키는 원형 표시. 사진이 있으면 사진, 없으면 닉네임 첫 글자다(`ACC-PROF-006`). 크기는 `sm`(채팅) `md`(나머지) 둘. 장식이라 `aria-hidden` — 바로 옆에 닉네임이 글자로 있어 여기까지 읽히면 이름이 두 번 들린다. 세 화면이 각자 원을 그려 크기·배경·이니셜 계산이 갈려 있던 것을 합친 것이다 |
 
 ### 홈은 가로 선반 네 구획이다(2026-09-20 설계)
