@@ -153,6 +153,8 @@ describe('2차 이관 라우트', () => {
     ['/my', false, true],
     ['/my/wishlist', true, true],
     ['/chat/thread-1', true, false],
+    ['/performances/jekyll', true, true],
+    ['/tickets/jekyll', true, false],
     ['/checkout/jekyll', true, false],
     ['/reverse/new', true, false],
     ['/agents/agent-1/match', true, false],

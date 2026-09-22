@@ -90,7 +90,9 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
   },
   {
     path: '/performances/:performanceId',
-    chrome: { backBar: { title: '공연 상세' }, wide: true, bottomNav: false, padBottom: 'pb-8' },
+    // 결정 화면이 아니라 그 공연의 매물을 둘러보는 목록이라 `/lastcall`·`/ranking`처럼 하단 탭을 둔다.
+    // 바닥을 대신 쓰는 고정 액션바가 없다 — 그게 생기면 `/tickets/:ticketId`처럼 탭을 걷는다.
+    chrome: { backBar: { title: '공연 상세' }, wide: true, bottomNav: true, padBottom: 'pb-24' },
   },
   {
     // 원본 agent-home (4100)은 글로벌 헤더가 아니라 `자동구매` 타이틀 바다.
