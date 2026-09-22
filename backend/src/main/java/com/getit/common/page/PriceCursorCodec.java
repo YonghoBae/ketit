@@ -11,8 +11,11 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * 유효단가 기준 목록의 커서. 정렬이 {@code (유효단가 ASC, review_score DESC, id ASC)}인 목록이
- * 쓴다 — 검색({@code GET /api/search/listings})과 홈 더치 목록({@code GET /api/home/dutch-listings})이
- * 같은 정렬이라 같은 커서를 쓴다.
+ * 쓴다 — 지금은 검색({@code GET /api/search/listings})뿐이다.
+ *
+ * <p>홈 더치 목록({@code GET /api/home/dutch-listings})도 잠시 같이 썼다. {@code LIST-DUTCH-008}에
+ * "내려가는 중 먼저" 한 단이 정렬 맨 앞에 붙으면서 갈라졌고 {@link com.getit.listing.HomeDutchCursorCodec}
+ * 4중값으로 옮겼다. 이 클래스는 검색의 3중값 그대로다.
  *
  * <p>{@code common.page.CursorCodec}과 별개다. 그쪽은 {@code (created_at, id)} 2중값이고(trade-api.md §1.3)
  * 이쪽은 3중값이다. 정렬 축이 다르면 커서도 다르다.

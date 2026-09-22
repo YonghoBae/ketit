@@ -57,7 +57,7 @@
 | LIST-DUTCH-005 | The 70-second window deliberately overlaps the 60-second period, and no last-run timestamp or event queue is stored. |
 | LIST-DUTCH-006 | Drops that occurred while the server was down are picked up by the recovery scan instead of a catch-up replay. |
 | LIST-DUTCH-007 | Dutch parameters and listing type cannot be edited after the auction has started. |
-| LIST-DUTCH-008 | The public home Dutch feed returns up to the requested limit of active sellable Dutch listings, ordered by current unit price, seller rating, and listing ID, with one server pricing timestamp for the whole response. |
+| LIST-DUTCH-008 | The public home Dutch feed returns up to the requested limit of active sellable Dutch listings, ordering listings still dropping ahead of those at their floor price and then by current unit price, seller rating, and listing ID, with one server pricing timestamp for the whole response. |
 | LIST-DUTCH-009 | The public home Dutch feed pages through the same ordering with an opaque cursor, reporting the next cursor and whether more remain. |
 | LIST-HOME-001 | The home recent feed returns sellable listings ordered by registration time, newest first, including both normal and dutch listings. |
 | LIST-HOME-002 | The home recent feed pages through the same ordering with an opaque cursor, reporting the next cursor and whether more remain. |
@@ -239,7 +239,8 @@ void tick() {
 - **LIST-DUTCH-008** 공개 홈 피드는 `GET /api/home/dutch-listings`로 조회하며, 요청한 `limit` 안에서 판매 가능한 활성 더치 매물을 반환한다.
   - 적격 조건은 `listing.type = DUTCH`, `listing.status = AVAILABLE`, `listing.deleted_at IS NULL`, `listing.permanently_deleted_at IS NULL`, `listing_dutch.started_at <= pricedAt < performance_session.starts_at`이다. 따라서 `SOLD`·`RESERVED`·`PAYMENT_PENDING`·`SUSPENDED_BY_POLICY`, 숨김·영구 삭제·시작 전 옥션·지난 회차는 제외한다. 최저가에 도달한 매물은 계속 포함한다.
   - 판매자 제재로 거래할 수 없는 매물은 `LIST-STATE-007`에 따라 `SUSPENDED_BY_POLICY`이므로 별도 `seller_status` 조건을 중복 적용하지 않는다.
-  - 전체 적격 집합을 `currentUnitPrice ASC`, 판매자 `review_score DESC`(`NULL` 마지막), `listing.id ASC`로 정렬한 뒤 `limit`을 적용한다. 동일 공연의 서로 다른 매물은 허용하지만 같은 `listingId`는 한 번만 반환한다.
+  - 전체 적격 집합을 **최저가 도달 여부 오름차순**(아직 내려가는 중인 매물이 먼저), `currentUnitPrice ASC`, 판매자 `review_score DESC`(`NULL` 마지막), `listing.id ASC`로 정렬한 뒤 `limit`을 적용한다. 동일 공연의 서로 다른 매물은 허용하지만 같은 `listingId`는 한 번만 반환한다.
+  - 첫 단이 있는 이유는 끝까지 내려간 매물이 곧 그 매물의 가장 싼 값이어서다. 현재가만으로 정렬하면 매물이 살아 있는 동안 목록 앞쪽으로 계속 이동해, 작은 `limit`의 홈 노출이 바닥에 닿은 매물로만 채워지고 다음 하락을 기다리는 매물이 한 건도 보이지 않는다. 최저가에 도달한 매물을 제외하지는 않는다 — 순서만 뒤로 민다.
   - 서버는 응답 전체에 같은 `pricedAt`을 사용해 현재가·다음 가격·다음 하락 시각·할인율을 계산한다. 클라이언트는 가격을 계산하거나 변경하지 않고 countdown이 0초가 되면 목록 전체를 다시 조회해 교체한다.
 
 ### 7.3 홈 최신 매물 노출
@@ -355,8 +356,8 @@ void tick() {
 | AC-LIST-DUTCH-005 | 같은 하락 경계가 연속한 두 틱의 70초 창에 모두 걸리는 더치 매물 | 두 틱이 연달아 실행됨 | 매칭이 2회 호출되지만 `order`는 최대 1건, 마지막 실행 시각이나 이벤트 큐 행이 생성되지 않음 |
 | AC-LIST-DUTCH-006 | 하락 3회분 동안 서버가 중단됐던 더치 매물 | 서버 재시작 후 복구 스캔이 실행됨 | 밀린 3회 틱을 재생하지 않고 스캔이 현재 계산가로 매칭을 1회 실행 |
 | AC-LIST-DUTCH-007 | 시작된 더치 매물 | 하락폭을 5,000원으로 바꾸는 수정과 `NORMAL`로 바꾸는 수정을 각각 요청 | 두 요청 모두 409이고 `listing_dutch` 값과 `listing.type`이 변경되지 않음 |
-| AC-LIST-DUTCH-008 | 현재가가 서로 다른 활성 더치, 최저가 도달 더치, 같은 공연의 다른 매물 2건, `SOLD`·숨김·정책 정지·지난 회차 매물과 평점 `NULL` 판매자가 섞여 있음 | 공개 홈 피드를 `limit=3`으로 조회 | 제외 대상은 반환되지 않고 최저가 도달 및 같은 공연 매물은 포함되며, 전체 적격 집합에서 현재가 오름차순 → 판매자 평점 내림차순(`NULL` 마지막) → listingId 오름차순으로 고른 최대 3건과 공통 `pricedAt`이 반환되고 listingId 중복이 없음 |
-| AC-LIST-DUTCH-009 | 적격 더치 매물 4건이 현재가·평점으로 정렬돼 있음 | 공개 홈 피드를 `limit=2`로 조회한 뒤 받은 `nextCursor`로 다시 조회 | 1페이지 2건과 2페이지 2건이 겹치지도 빠지지도 않고 정렬 순서를 잇는다. 2페이지의 `hasNext`는 거짓이고 `nextCursor`는 없다 |
+| AC-LIST-DUTCH-008 | 현재가가 서로 다른 활성 더치, 내려가는 중인 매물보다 싼 최저가 도달 더치, 같은 공연의 다른 매물 2건, `SOLD`·숨김·정책 정지·지난 회차 매물과 평점 `NULL` 판매자가 섞여 있음 | 공개 홈 피드를 `limit=3`으로 조회 | 제외 대상은 반환되지 않고 최저가 도달 및 같은 공연 매물은 포함되며, 전체 적격 집합에서 최저가 도달 여부 오름차순(내려가는 중이 먼저) → 현재가 오름차순 → 판매자 평점 내림차순(`NULL` 마지막) → listingId 오름차순으로 고른 최대 3건과 공통 `pricedAt`이 반환되고, 더 싼 최저가 도달 매물이 내려가는 중인 매물보다 뒤에 오며 listingId 중복이 없음 |
+| AC-LIST-DUTCH-009 | 적격 더치 매물 4건이 최저가 도달 여부·현재가·평점으로 정렬돼 있고 그중 하나는 내려가는 중인 매물보다 싼 최저가 도달 매물임 | 공개 홈 피드를 `limit=2`로 조회한 뒤 받은 `nextCursor`로 다시 조회 | 1페이지 2건과 2페이지 2건이 겹치지도 빠지지도 않고 정렬 순서를 잇는다. 최저가 도달 매물은 더 싸도 2페이지에 온다. 2페이지의 `hasNext`는 거짓이고 `nextCursor`는 없다 |
 | AC-LIST-HOME-001 | 방금 등록된 예약 시작 더치 매물 A와 10분 전 등록된 일반 매물 B가 있고 A의 옥션 시작 시각은 미래다 | 누구나 홈 최신 매물을 조회한다 | B만 목록에 있다. A는 시작 전이므로 담기지 않는다 |
 | AC-LIST-HOME-002 | 등록 시각이 다른 판매 가능 매물 3건이 있음 | 홈 최신 매물을 `limit=2`로 조회한 뒤 받은 `nextCursor`로 다시 조회 | 1페이지 2건과 2페이지 1건이 등록 역순을 잇고 겹치지 않는다. 2페이지의 `hasNext`는 거짓이고 `nextCursor`는 없다 |
 | AC-LIST-STATE-001 | 조건이 맞는 `ACTIVE` 에이전트 1건 | 매물 등록이 성공 | `listing`이 `AVAILABLE`로 저장되고 같은 트랜잭션에서 매칭이 1회 실행됨 |

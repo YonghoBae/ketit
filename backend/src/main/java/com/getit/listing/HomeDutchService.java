@@ -1,6 +1,5 @@
 package com.getit.listing;
 
-import com.getit.common.page.PriceCursorCodec;
 import com.getit.common.time.Kst;
 import com.getit.listing.dto.HomeDutchResponse;
 import java.time.Instant;
@@ -24,9 +23,9 @@ public class HomeDutchService {
     static final int MAX_LIMIT = 100;
 
     private final HomeDutchRepository repository;
-    private final PriceCursorCodec cursors;
+    private final HomeDutchCursorCodec cursors;
 
-    public HomeDutchService(HomeDutchRepository repository, PriceCursorCodec cursors) {
+    public HomeDutchService(HomeDutchRepository repository, HomeDutchCursorCodec cursors) {
         this.repository = repository;
         this.cursors = cursors;
     }
@@ -48,7 +47,7 @@ public class HomeDutchService {
         String nextCursor = null;
         if (hasNext) {
             HomeDutchRepository.Row last = page.get(page.size() - 1);
-            nextCursor = cursors.encode(new PriceCursorCodec.Cursor(last.unitPrice(), last.reviewScore(), last.listingId()));
+            nextCursor = cursors.encode(new HomeDutchCursorCodec.Cursor(last.atFloor(), last.unitPrice(), last.reviewScore(), last.listingId()));
         }
         return new HomeDutchResponse.Page(items, Kst.at(pricedAt), nextCursor, hasNext);
     }
