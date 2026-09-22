@@ -41,7 +41,9 @@ export default function PerformanceCard({ item, to, rank }: { item: PerformanceC
           // KOPIS 포스터는 밝기가 제각각이라 흰 숫자만 얹으면 밝은 포스터에서 사라진다.
           // 폭 전체에 걸친 그라디언트로 바탕을 먼저 어둡게 깔아 어떤 포스터에서도 읽히게 한다.
           <div className="absolute inset-x-0 bottom-0 flex items-end bg-gradient-to-t from-black/75 to-transparent px-2 pb-1.5 pt-7">
-            <span className="text-lg font-extrabold leading-none text-white tabular-nums">{rank}</span>
+            {/* 숫자만 있으면 스크린리더가 포스터 위의 "1"을 뜻 없이 읽고, 테스트도 화면의
+                다른 "1"과 구별하지 못한다. 이름을 줘서 둘 다 해결한다. */}
+            <span aria-label={`${rank}위`} className="text-lg font-extrabold leading-none text-white tabular-nums">{rank}</span>
           </div>
         )}
       </div>

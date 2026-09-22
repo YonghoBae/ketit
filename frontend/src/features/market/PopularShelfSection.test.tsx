@@ -56,9 +56,10 @@ describe('PopularShelfSection', () => {
 
     expect(await screen.findByRole('heading', { name: '인기 순위' })).toBeInTheDocument()
     expect(screen.getAllByRole('link', { name: /공연 \d/ })).toHaveLength(5)
-    // 순위 번호 1~5가 각 카드 위에 겹쳐 그려진다.
-    expect(screen.getByText('1')).toBeInTheDocument()
-    expect(screen.getByText('5')).toBeInTheDocument()
+    // 순위 번호 1~5가 각 카드 위에 겹쳐 그려진다. getByText('1')로 잡으면 장르 칩 건수처럼
+    // 화면의 다른 "1"과 부딪혀 전체 실행에서만 깨진다 — 순위 배지의 이름으로 잡는다.
+    expect(screen.getByLabelText('1위')).toBeInTheDocument()
+    expect(screen.getByLabelText('5위')).toBeInTheDocument()
   })
 
   it('실패하면 다른 데이터로 갈아타지 않고 오류와 다시 시도를 보여준다', async () => {
