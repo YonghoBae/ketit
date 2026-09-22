@@ -43,7 +43,7 @@ export default function Carousel({ label, children }: { label: string; children:
         <ul className="flex gap-2 px-3 py-3" aria-label={label}>{children}</ul>
       </div>
       {[
-        // '매물'로 고정하지 않는다 — 셋 중 둘(PopularShelfSection·GenreRankingShelf)은 공연
+        // '매물'로 고정하지 않는다 — 셋 중 둘(PopularShelfSection·ApiLastcallHero)은 공연
         // 카드를 담고, 매물 카드를 담는 곳은 검색 하나뿐이다(S15P21B105-200 최종 리뷰 M7).
         { dir: 'prev' as const, label: '이전 카드', on: canPrev, css: 'left-1', turn: '' },
         { dir: 'next' as const, label: '다음 카드', on: canNext, css: 'right-1', turn: 'rotate-180' },
