@@ -56,3 +56,5 @@ export const WishlistPage = lazy(() => import('./pages/my/WishlistPage'))
 export const ReverseAgentPage = lazy(() => import('./pages/reverse/ReverseAgentPage'))
 export const ReverseDetailPage = lazy(() => import('./pages/reverse/ReverseDetailPage'))
 export const ReverseSetupPage = lazy(() => import('./pages/reverse/ReverseSetupPage'))
+
+export const AgentHomePage = lazy(() => import('./pages/AgentHomePage'))

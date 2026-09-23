@@ -154,7 +154,7 @@ export default function ApiSearchPage() {
       ) : result.error ? (
         <ErrorState error={result.error} title="검색 결과를 불러오지 못했어요." action={<Button onClick={result.retry}>다시 시도</Button>} />
       ) : result.items.length === 0 ? (
-        <EmptyNote hint="조건을 줄이거나 자동구매로 등록해 보세요." action={{ label: '자동구매 등록하기', to: '/agents' }}>조건에 맞는 매물이 없어요</EmptyNote>
+        <EmptyNote hint="조건을 줄이거나 자동구매로 등록해 보세요." action={{ label: '자동구매 등록하기', to: '/agents/new' }}>조건에 맞는 매물이 없어요</EmptyNote>
       ) : (
         <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
           {result.items.map((item) => <ApiListingCard key={item.listingId} item={item} />)}

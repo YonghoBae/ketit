@@ -53,3 +53,5 @@ export { default as WishlistPage } from './pages/my/WishlistPage'
 export { default as ReverseAgentPage } from './pages/reverse/ReverseAgentPage'
 export { default as ReverseDetailPage } from './pages/reverse/ReverseDetailPage'
 export { default as ReverseSetupPage } from './pages/reverse/ReverseSetupPage'
+
+export { default as AgentHomePage } from './pages/AgentHomePage'

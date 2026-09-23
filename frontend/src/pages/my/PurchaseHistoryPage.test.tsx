@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, useLocation } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import { StoreProvider } from '../../data/store'
 import type { BuyerOrderItem } from '../../api'
@@ -18,20 +18,17 @@ const confirmedOrder = {
   },
 } as BuyerOrderItem
 
-/**
- * 자동구매 목록은 이제 하단 탭(등록 폼이 된 `/agents`)이 아니라 구매 관리 안의 탭이다
- * — `ApiAgentListPage`를 `가격제안` 탭이 `OffersPage`를 얹는 것과 같은 방식으로 얹는다.
- */
+function Location() { const location = useLocation(); return <p>{location.pathname + location.search}</p> }
 describe('PurchaseHistoryPage', () => {
-  it('구매 관리에 자동구매 탭이 있다', async () => {
+  it('기존 자동구매 이전 기록 링크는 새 목록으로 이동한다', async () => {
     render(
       <StoreProvider>
-        <MemoryRouter initialEntries={['/my/purchases?tab=agents']}>
-          <PurchaseHistoryPage />
+        <MemoryRouter initialEntries={['/my/purchases?tab=agents&sub=ended']}>
+          <PurchaseHistoryPage /><Location />
         </MemoryRouter>
       </StoreProvider>,
     )
-    expect(await screen.findByRole('button', { name: /자동구매/ })).toBeInTheDocument()
+    expect(await screen.findByText('/agents?sub=ended')).toBeInTheDocument()
   })
 
   it('구매확정 주문 카드에서 리뷰 작성으로 바로 이동한다', () => {

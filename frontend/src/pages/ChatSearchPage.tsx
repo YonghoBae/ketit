@@ -190,7 +190,7 @@ export default function ChatSearchPage() {
                     <Samples onPick={send} disabled={busy} />
                   </div>
                 ) : (
-                  <Link to="/agents" className="flex min-h-12 items-center justify-center rounded-pill bg-ink px-4 text-sm font-bold text-surface">
+                  <Link to="/agents/new" className="flex min-h-12 items-center justify-center rounded-pill bg-ink px-4 text-sm font-bold text-surface">
                     이 조건으로 자동구매 걸기
                   </Link>
                 ))}

@@ -144,7 +144,7 @@ export default function ApiTicketDetailPage() {
           <p className="flex items-center justify-center gap-1 text-xs text-ink-secondary"><ShieldIcon className="size-3.5" />결제 대금은 구매확정까지 KETIT이 보관해요.</p>
           {/* 기다리는 쪽의 행동. 안내문이 "기다리면 내려간다"고만 하면 기다리는 방법은 새로고침뿐이다.
               가격이 내려갈 때마다 자동구매 매칭이 돈다(LIST-DUTCH-004) — 자동인하와 맞물리는 곳이 여기다. */}
-          {dropping && <Link to={`/agents?listing=${listing.listingId}`} className="flex min-h-11 items-center justify-center text-sm font-bold text-ink underline underline-offset-4">원하는 가격이 되면 자동구매</Link>}
+          {dropping && <Link to={`/agents/new?listing=${listing.listingId}`} className="flex min-h-11 items-center justify-center text-sm font-bold text-ink underline underline-offset-4">원하는 가격이 되면 자동구매</Link>}
         </div> : <p role="status" className="rounded-md bg-soft p-4 text-center text-sm font-bold text-ink-secondary">현재 {statusLabel[listing.status]} 상태라 구매할 수 없어요.</p>}
       </div>
     </div>

@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api/client'
 import { catalogApi } from '../api/catalog'
 import { tradeApi, type AutomaticPurchase } from '../api/commerce'
@@ -20,9 +20,11 @@ async function renderWith(status: AutomaticPurchase['status'], payment?: Automat
   vi.spyOn(tradeApi, 'automaticPurchases').mockResolvedValue({ items: [{ ...agent, status, payment }], nextCursor: null, hasNext: false })
   vi.spyOn(catalogApi, 'performance').mockResolvedValue({ id: 214, title: '레미제라블 내한공연' } as Awaited<ReturnType<typeof catalogApi.performance>>)
   render(<MemoryRouter><ApiAgentListPage /></MemoryRouter>)
-  // 종결 상태는 '지난 자동구매' 탭에 있다 — 탭 바가 뜰 때까지 기다린다.
-  return screen.findByRole('button', { name: /지난 자동구매/ })
+  // 종결 상태는 '이전 기록' 탭에 있다 — 탭 바가 뜰 때까지 기다린다.
+  return screen.findByRole('button', { name: /이전 기록/ })
 }
+
+beforeEach(() => { vi.spyOn(catalogApi, 'sessions').mockResolvedValue({ items: [], nextCursor: null, hasNext: false }) })
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -35,7 +37,7 @@ describe('ApiAgentListPage 재등록 실패 안내', () => {
     vi.spyOn(tradeApi, 'recreateAutomaticPurchase')
       .mockRejectedValue(new ApiError(409, 'PAYMENT_METHOD_INVALID', 'nope'))
     await renderWith('PAYMENT_FAILED')
-    await userEvent.click(screen.getByRole('button', { name: /지난 자동구매/ }))
+    await userEvent.click(screen.getByRole('button', { name: /이전 기록/ }))
     await userEvent.click(screen.getByRole('button', { name: '같은 조건으로 다시 등록' }))
 
     expect(await screen.findByText(/결제수단을 등록하거나 교체한 뒤/)).toBeInTheDocument()
@@ -48,7 +50,7 @@ describe('ApiAgentListPage 재등록 성공', () => {
   it('재등록에 성공하면 진행 중 탭으로 옮긴다', async () => {
     vi.spyOn(tradeApi, 'recreateAutomaticPurchase').mockResolvedValue({ ...agent, id: 99, status: 'ACTIVE' } as never)
     await renderWith('PAYMENT_FAILED')
-    await userEvent.click(screen.getByRole('button', { name: /지난 자동구매/ }))
+    await userEvent.click(screen.getByRole('button', { name: /이전 기록/ }))
     await userEvent.click(screen.getByRole('button', { name: '같은 조건으로 다시 등록' }))
 
     expect(await screen.findByText('같은 조건으로 자동구매를 다시 등록했습니다.')).toBeInTheDocument()
@@ -56,7 +58,7 @@ describe('ApiAgentListPage 재등록 성공', () => {
     // 실린다는 보장이 없어서, 문구가 떴다고 탭도 이미 바뀌었다고 단언하면 느린 장비에서 깨진다.
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /진행 중/ })).toHaveAttribute('aria-pressed', 'true')
-      expect(screen.getByRole('button', { name: /지난 자동구매/ })).toHaveAttribute('aria-pressed', 'false')
+      expect(screen.getByRole('button', { name: /이전 기록/ })).toHaveAttribute('aria-pressed', 'false')
     })
   })
 })
@@ -74,7 +76,7 @@ describe('ApiAgentListPage 탭·등록·취소', () => {
     expect(screen.getByText('매칭 대기')).toBeInTheDocument()
     expect(screen.queryByText('만료됨')).not.toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: /지난 자동구매/ }))
+    await userEvent.click(screen.getByRole('button', { name: /이전 기록/ }))
     expect(screen.getByText('만료됨')).toBeInTheDocument()
     expect(screen.queryByText('매칭 대기')).not.toBeInTheDocument()
   })
@@ -86,7 +88,7 @@ describe('ApiAgentListPage 탭·등록·취소', () => {
     expect(await screen.findByText('만료됨')).toBeInTheDocument()
   })
 
-  // 구매 관리가 이미 `?tab=`을 쓴다 — 안쪽 진행 중/지난 자동구매 탭은 `?sub=`로 갈라서
+  // 구매 관리가 이미 `?tab=`을 쓴다 — 안쪽 진행 중/이전 기록 탭은 `?sub=`로 갈라서
   // 겹치지 않는다.
   it('안쪽 탭은 sub 쿼리를 쓴다', async () => {
     vi.spyOn(tradeApi, 'automaticPurchases').mockResolvedValue({ items: [{ ...agent, status: 'EXPIRED' }], nextCursor: null, hasNext: false })
@@ -125,7 +127,7 @@ describe('ApiAgentListPage 탭·등록·취소', () => {
   it('빈 목록에도 등록할 길을 준다', async () => {
     vi.spyOn(tradeApi, 'automaticPurchases').mockResolvedValue({ items: [], nextCursor: null, hasNext: false })
     render(<MemoryRouter><ApiAgentListPage /></MemoryRouter>)
-    expect(await screen.findByRole('link', { name: '자동구매 등록하기' })).toHaveAttribute('href', '/agents')
+    expect(await screen.findByRole('link', { name: '자동구매 등록하기' })).toHaveAttribute('href', '/agents/new')
   })
 
   // 목록이 원본을 알아본다 — 다시 눌러도 409만 나는 버튼은 미리 지운다(AP-REG-007).

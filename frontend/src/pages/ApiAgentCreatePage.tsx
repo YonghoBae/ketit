@@ -85,7 +85,6 @@ export default function ApiAgentCreatePage() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   // 티켓 상세의 `원하는 가격이 되면 자동구매`에서 들어온 경우(`/agents?listing=`). 그 매물의 조건을
-  // 미리 채운다. `/agents/new`로 오면 리다이렉트가 쿼리를 버리므로 상세는 `/agents`를 직접 가리킨다.
   const sourceId = /^\d+$/.test(params.get('listing') ?? '') ? Number(params.get('listing')) : null
   const [source, setSource] = useState<ListingDetail | null>(null)
   const [sameSeat, setSameSeat] = useState(true)
@@ -309,9 +308,7 @@ export default function ApiAgentCreatePage() {
       // 결과를 모르는 재시도가 자동구매를 두 건 만들지 않도록 같은 본문엔 같은 키를 쓴다.
       // 대기 시간을 바꾸면 본문이 달라져 새 키가 나온다 — 다른 요청이니 그게 맞다.
       await tradeApi.createAutomaticPurchase(token, body, mutationKey(createKey, body))
-      // 목록은 이제 구매 관리의 자동구매 탭에 산다 — /agents는 등록 전용이라 그대로 두면
-      // 방금 만든 걸 못 본다.
-      navigate('/my/purchases?tab=agents', { replace: true, state: { notice: '자동구매를 등록했습니다.' } })
+      navigate('/agents', { replace: true, state: { notice: '자동구매를 등록했습니다.' } })
     } catch (cause) {
       // 거절당했으면 접힌 칸을 연다. 422가 가리키는 필드가 접혀 있으면 무엇을 고치라는 건지
       // 알 방법이 없다 — 오류만 뜨고 고칠 칸은 안 보이는 화면이 된다.
