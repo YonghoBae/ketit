@@ -5,7 +5,7 @@ import { conditionChips, conditionRows, parseZones } from './agentConditions'
 const base: AutomaticPurchase = {
   id: 1, performanceId: 101, sessionId: null, maxUnitPrice: 120000, quantity: 2,
   paymentMethodId: 7, expiresAt: '2026-09-23T03:00:00+09:00', status: 'ACTIVE', version: 0,
-  seatType: null, seatGrades: [], floors: [], zones: [], minRowNo: null, maxRowNo: null, minFrontNumber: null, maxFrontNumber: null, adjacentOnly: false,
+  seatType: null, seatGrades: [], minFloor: null, maxFloor: null, zones: [], minRowNo: null, maxRowNo: null, minFrontNumber: null, maxFrontNumber: null, adjacentOnly: false,
   deliveryMethods: [], minSellerReviewScore: null,
   createdAt: '2026-09-23T00:00:00+09:00', orderId: null, sourceAgentId: null, payment: null,
 }
@@ -21,16 +21,16 @@ describe('conditionChips', () => {
 
   it('고른 조건만 칩이 된다', () => {
     const chips = conditionChips({
-      ...base, seatType: 'RESERVED', seatGrades: ['VIP', 'R석'], floors: [1, 2],
+      ...base, seatType: 'RESERVED', seatGrades: ['VIP', 'R석'], minFloor: 1, maxFloor: 2,
       maxFrontNumber: 15, adjacentOnly: true, deliveryMethods: ['PIN'], minSellerReviewScore: 4,
     })
     expect(chips).toEqual([
-      '120,000원 이하', '2매', '전체 회차', '지정석', 'VIP·R석', '1·2층',
+      '120,000원 이하', '2매', '전체 회차', '지정석', 'VIP·R석', '1~2층',
       '앞번호 15 이하', '연석만', 'PIN', '★4.0 이상',
     ])
   })
 
-  // 층을 `1·2층`으로 적는 것과 같은 접미사 꼴이다. 한쪽만 거는 경우가 흔해 세 모양을 다 본다.
+  // 층을 `1~3층`으로 적는 것과 같은 접미사 꼴이다. 한쪽만 거는 경우가 흔해 세 모양을 다 본다.
   it('열 범위는 접미사 꼴로 적는다', () => {
     const chipOf = (agent: Partial<AutomaticPurchase>) => conditionChips({ ...base, ...agent }).at(-1)
     expect(chipOf({ minRowNo: 3, maxRowNo: 12 })).toBe('3~12열')

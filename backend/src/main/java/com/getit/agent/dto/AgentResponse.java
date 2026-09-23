@@ -13,7 +13,7 @@ import java.util.List;
  *
  * <p>불변식 둘을 지킨다.
  * <ul>
- *   <li>복수 선택 조건 {@code seatGrades}·{@code floors}·{@code zones}·{@code deliveryMethods}는
+ *   <li>복수 선택 조건 {@code seatGrades}·{@code zones}·{@code deliveryMethods}는
  *       <b>절대 {@code null}이 아니다.</b> {@code []}가 제한 없음이다.</li>
  *   <li>{@code orderId}는 {@code status = DONE}일 때만 non-null이다.</li>
  * </ul>
@@ -37,7 +37,8 @@ public record AgentResponse(
         PaymentMethodReader.Summary paymentMethod,
         String seatType,
         List<String> seatGrades,
-        List<Integer> floors,
+        Integer minFloor,
+        Integer maxFloor,
         List<String> zones,
         Integer minRowNo,
         Integer maxRowNo,
@@ -89,7 +90,8 @@ public record AgentResponse(
                 paymentMethod,
                 agent.getSeatType(),
                 agent.getSeatGrades(),
-                agent.getFloors(),
+                agent.getMinFloor(),
+                agent.getMaxFloor(),
                 agent.getZones(),
                 agent.getMinRowNo(),
                 agent.getMaxRowNo(),

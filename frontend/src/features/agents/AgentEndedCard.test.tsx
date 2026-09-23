@@ -7,7 +7,7 @@ import AgentEndedCard from './AgentEndedCard'
 const agent: AutomaticPurchase = {
   id: 1, performanceId: 101, sessionId: null, maxUnitPrice: 4000, quantity: 1,
   paymentMethodId: 7, expiresAt: '2026-09-22T23:00:00+09:00', status: 'DONE', version: 0,
-  seatType: null, seatGrades: [], floors: [], zones: [], minRowNo: null, maxRowNo: null, minFrontNumber: null, maxFrontNumber: null, adjacentOnly: false,
+  seatType: null, seatGrades: [], minFloor: null, maxFloor: null, zones: [], minRowNo: null, maxRowNo: null, minFrontNumber: null, maxFrontNumber: null, adjacentOnly: false,
   deliveryMethods: [], minSellerReviewScore: null,
   createdAt: '2026-09-22T20:00:00+09:00', orderId: 555, sourceAgentId: null, payment: { state: 'PAID' },
 }

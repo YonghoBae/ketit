@@ -35,7 +35,7 @@ class MatchRulesTest {
         @Test
         @DisplayName("판매자 값이 없으면 제한 없음이 아니라 불일치다")
         void missingSellerDataMismatches() {
-            Agent floorBound = agent().seatType("RESERVED").floors(List.of(1)).build();
+            Agent floorBound = agent().seatType("RESERVED").floors(1, 1).build();
             assertThat(MatchRules.matches(floorBound, listing().floor(null).build(), NOW)).isFalse();
             assertThat(MatchRules.matches(floorBound, listing().floor(1).build(), NOW)).isTrue();
         }
@@ -127,6 +127,24 @@ class MatchRulesTest {
         assertThat(MatchRules.matches(range, listing().rowNoNum(null).build(), NOW)).isFalse();
         // 조건을 걸지 않으면 비숫자 열 매물도 그대로 후보다.
         assertThat(MatchRules.matches(agent().build(), listing().rowNoNum(null).build(), NOW)).isTrue();
+    }
+
+    /**
+     * 층은 2026-09-23에 복수 선택에서 범위가 됐다. 후보 목록에 매이지 않으므로 그 공연에 지금
+     * 없는 층도 걸 수 있고, 그때는 아무것도 안 잡힐 뿐이다({@code AP-REG-009}).
+     */
+    @Test
+    @DisplayName("층 범위는 범위 안의 층만 통과하고, 층이 없는 매물은 조건을 건 순간 불일치다")
+    void floorRangeMatchesInclusiveBounds() {
+        Agent range = agent().seatType("RESERVED").floors(1, 3).build();
+
+        assertThat(MatchRules.matches(range, listing().floor(1).build(), NOW)).isTrue();
+        assertThat(MatchRules.matches(range, listing().floor(3).build(), NOW)).isTrue();
+        assertThat(MatchRules.matches(range, listing().floor(4).build(), NOW)).isFalse();
+        // 스탠딩은 floor가 NULL이다. 판정 불가 = 불일치(AP-MATCH-006).
+        assertThat(MatchRules.matches(range, listing().floor(null).build(), NOW)).isFalse();
+        // 조건을 걸지 않으면 층 없는 매물도 그대로 후보다.
+        assertThat(MatchRules.matches(agent().build(), listing().floor(null).build(), NOW)).isTrue();
     }
 
     @Test
@@ -250,7 +268,8 @@ class MatchRulesTest {
         private int quantity = 1;
         private String seatType;
         private List<String> seatGrades = List.of();
-        private List<Integer> floors = List.of();
+        private Integer minFloor;
+        private Integer maxFloor;
         private List<String> zones = List.of();
         private Integer minRowNo;
         private Integer maxRowNo;
@@ -275,8 +294,9 @@ class MatchRulesTest {
             return this;
         }
 
-        AgentBuilder floors(List<Integer> value) {
-            this.floors = value;
+        AgentBuilder floors(int min, int max) {
+            this.minFloor = min;
+            this.maxFloor = max;
             return this;
         }
 
@@ -318,7 +338,7 @@ class MatchRulesTest {
 
         Agent build() {
             return Agent.register(1L, 10L, 100L, sessionId, maxUnitPrice, quantity, seatType,
-                    seatGrades, floors, zones, minRowNo, maxRowNo, minFrontNumber, maxFrontNumber, adjacentOnly, delivery, minScore,
+                    seatGrades, minFloor, maxFloor, zones, minRowNo, maxRowNo, minFrontNumber, maxFrontNumber, adjacentOnly, delivery, minScore,
                     NOW.plus(3, ChronoUnit.HOURS));
         }
     }

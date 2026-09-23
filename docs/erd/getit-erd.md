@@ -239,7 +239,8 @@ erDiagram
     int quantity
     varchar seat_type
     json seat_grades
-    json floors
+    int min_floor
+    int max_floor
     json zones
     int min_row_no
     int max_row_no
@@ -661,7 +662,8 @@ erDiagram
 | `quantity` | `INT` | NOT NULL | — | `ix_agent_candidate` | 본인 | 매수. 정확히 일치해야 한다 |
 | `seat_type` | `VARCHAR(20)` | NULL | — | — | 본인 | 좌석유형 조건. NULL이면 둘 다 허용 |
 | `seat_grades` | `JSON` | NOT NULL, DEFAULT (`'[]'`) | — | — | 본인 | 좌석등급 복수 조건. `[]`는 제한 없음 |
-| `floors` | `JSON` | NOT NULL, DEFAULT (`'[]'`) | — | — | 본인 | 층 복수 조건. `[]`는 제한 없음. 후보는 그 공연의 매물에서 집계한다(`AP-REG-009`) |
+| `min_floor` | `INT` | NULL | — | — | 본인 | 층 하한. NULL이면 제한 없음. `seat_type = RESERVED`일 때만 입력 가능하고 `-10`에서 `99` 사이여야 하며(`listing.floor`와 같은 범위) `max_floor`가 있으면 그 값 이하여야 한다. **후보 목록에 매이지 않는다** — 매물이 하나도 없는 공연에도 걸 수 있고, 없는 층이면 안 잡힐 뿐이다(`AP-REG-009`) |
+| `max_floor` | `INT` | NULL | — | — | 본인 | 층 상한. 나머지 규칙은 `min_floor`와 같다 |
 | `zones` | `JSON` | NOT NULL, DEFAULT (`'[]'`) | — | — | 본인 | 구역 복수 조건. `[]`는 제한 없음. `listing.zone` 문자열과 정확히 일치할 때만 통과하며 `zone`이 NULL인 매물은 불일치다. 후보는 그 공연의 매물에서 집계한다(`AP-REG-009`) |
 | `min_row_no` | `INT` | NULL | — | — | 본인 | 열 하한. NULL이면 제한 없음. `seat_type = RESERVED`일 때만 입력 가능하고 `max_row_no`가 있으면 그 값 이하여야 한다. **`listing.row_no_num`과 비교하므로 숫자로 적힌 열에만 걸린다**(`AP-MATCH-005`) |
 | `max_row_no` | `INT` | NULL | — | — | 본인 | 열 상한. 나머지 규칙은 `min_row_no`와 같다 |
@@ -1230,6 +1232,8 @@ DB 제약으로 표현하지 않고 애플리케이션에서 검증하는 규칙
 | 둘 다 있으면 `agent.min_front_number <= agent.max_front_number` | AP-REG-001 |
 | `agent.min_row_no`·`agent.max_row_no`는 `seat_type = 'RESERVED'`일 때만 입력 가능 | AP-REG-001 |
 | 둘 다 있으면 `agent.min_row_no <= agent.max_row_no` | AP-REG-001 |
+| `agent.min_floor`·`agent.max_floor`는 `seat_type = 'RESERVED'`일 때만 입력 가능하고 각각 -10~99 | AP-REG-001 |
+| 둘 다 있으면 `agent.min_floor <= agent.max_floor` | AP-REG-001 |
 | `agent.expires_at <= min(now + 24h, 마지막 회차 시작시각)` | AP-REG-003 |
 | `shipping_fee = 3000`은 `delivery_method = 'SHIPPING'`일 때만, 그 외 0 | 고정 배송비 |
 | `total_amount = unit_price × quantity + shipping_fee` (`order`는 `price` 기준) | 금액 스냅샷 |

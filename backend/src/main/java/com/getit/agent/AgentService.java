@@ -86,7 +86,8 @@ public class AgentService {
                 request.paymentMethodId(),
                 request.seatType(),
                 orEmpty(request.seatGrades()),
-                orEmptyInts(request.floors()),
+                request.minFloor(),
+                request.maxFloor(),
                 orEmpty(request.zones()),
                 request.minRowNo(),
                 request.maxRowNo(),
@@ -128,7 +129,7 @@ public class AgentService {
         validator.validate(new AgentValidator.Candidate(
                 source.getPerformanceId(), source.getSessionId(), source.getMaxUnitPrice(),
                 source.getQuantity(), paymentMethodId, source.getSeatType(), source.getSeatGrades(),
-                source.getFloors(), source.getZones(), source.getMinRowNo(), source.getMaxRowNo(),
+                source.getMinFloor(), source.getMaxFloor(), source.getZones(), source.getMinRowNo(), source.getMaxRowNo(),
                 source.getMinFrontNumber(),
                 source.getMaxFrontNumber(), source.isAdjacentOnly(),
                 source.getDeliveryMethods(), source.getMinSellerReviewScore(), expiresAt), now);
@@ -222,7 +223,8 @@ public class AgentService {
                 request.hasPaymentMethodId() ? request.getPaymentMethodId() : agent.getPaymentMethodId(),
                 request.hasSeatType() ? request.getSeatType() : agent.getSeatType(),
                 request.hasSeatGrades() ? orEmpty(request.getSeatGrades()) : agent.getSeatGrades(),
-                request.hasFloors() ? orEmptyInts(request.getFloors()) : agent.getFloors(),
+                request.hasMinFloor() ? request.getMinFloor() : agent.getMinFloor(),
+                request.hasMaxFloor() ? request.getMaxFloor() : agent.getMaxFloor(),
                 request.hasZones() ? orEmpty(request.getZones()) : agent.getZones(),
                 request.hasMinRowNo() ? request.getMinRowNo() : agent.getMinRowNo(),
                 request.hasMaxRowNo() ? request.getMaxRowNo() : agent.getMaxRowNo(),
@@ -243,7 +245,7 @@ public class AgentService {
 
         agent.update(
                 merged.paymentMethodId(), merged.maxUnitPrice(), merged.quantity(), merged.seatType(),
-                merged.seatGrades(), merged.floors(), merged.zones(), merged.minRowNo(), merged.maxRowNo(),
+                merged.seatGrades(), merged.minFloor(), merged.maxFloor(), merged.zones(), merged.minRowNo(), merged.maxRowNo(),
                 merged.minFrontNumber(),
                 merged.maxFrontNumber(), merged.adjacentOnly(),
                 merged.deliveryMethods(), merged.minSellerReviewScore(), merged.expiresAt(), now);
@@ -266,7 +268,7 @@ public class AgentService {
         // 연장도 요청 시각을 기준으로 두 상한을 다시 본다. 원래 만료시각 기준이 아니다.
         validator.validate(new AgentValidator.Candidate(
                 agent.getPerformanceId(), agent.getSessionId(), agent.getMaxUnitPrice(), agent.getQuantity(),
-                agent.getPaymentMethodId(), agent.getSeatType(), agent.getSeatGrades(), agent.getFloors(),
+                agent.getPaymentMethodId(), agent.getSeatType(), agent.getSeatGrades(), agent.getMinFloor(), agent.getMaxFloor(),
                 agent.getZones(), agent.getMinRowNo(), agent.getMaxRowNo(),
                 agent.getMinFrontNumber(), agent.getMaxFrontNumber(),
                 agent.isAdjacentOnly(), agent.getDeliveryMethods(),
@@ -378,7 +380,7 @@ public class AgentService {
     private Agent toNewAgent(Long userId, AgentValidator.Candidate c) {
         return Agent.register(
                 userId, c.paymentMethodId(), c.performanceId(), c.sessionId(), c.maxUnitPrice(),
-                c.quantity(), c.seatType(), c.seatGrades(), c.floors(), c.zones(),
+                c.quantity(), c.seatType(), c.seatGrades(), c.minFloor(), c.maxFloor(), c.zones(),
                 c.minRowNo(), c.maxRowNo(), c.minFrontNumber(), c.maxFrontNumber(),
                 c.adjacentOnly(), c.deliveryMethods(), c.minSellerReviewScore(), c.expiresAt());
     }
