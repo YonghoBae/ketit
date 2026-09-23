@@ -26,10 +26,11 @@ public class ChatController {
     @GetMapping("/api/chat-rooms")
     @Operation(summary = "내 채팅방 목록")
     public CursorPage<RoomItem> rooms(@RequestParam(required = false) String role,
+            @RequestParam(defaultValue = "false") boolean hidden,
             @RequestParam(required = false) String cursor, @RequestParam(required = false) String limit,
             HttpServletRequest request) {
-        QueryParameters.requireOnly(request, "role", "cursor", "limit");
-        return service.rooms(users.requireUserId(), role, cursor, limit);
+        QueryParameters.requireOnly(request, "role", "hidden", "cursor", "limit");
+        return service.rooms(users.requireUserId(), role, hidden, cursor, limit);
     }
 
     @GetMapping("/api/chat-rooms/{roomId}")
@@ -46,6 +47,14 @@ public class ChatController {
     public void hide(@PathVariable long roomId, HttpServletRequest request) {
         QueryParameters.requireOnly(request);
         service.hide(roomId, users.requireUserId());
+    }
+
+    @PostMapping("/api/chat-rooms/{roomId}/restore")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "숨긴 채팅방 복원", description = "요청자의 채팅 목록에 방을 다시 표시합니다.")
+    public void restore(@PathVariable long roomId, HttpServletRequest request) {
+        QueryParameters.requireOnly(request);
+        service.restore(roomId, users.requireUserId());
     }
 
     @GetMapping("/api/chat-rooms/{roomId}/messages")

@@ -204,6 +204,8 @@ class ChatApiTest {
         // 구매자 목록에서만 사라지고, 판매자 목록과 메시지 원본은 그대로다.
         mvc.perform(get("/api/chat-rooms").header("Authorization", bearer(buyer)))
                 .andExpect(jsonPath("$.items").isEmpty());
+        mvc.perform(get("/api/chat-rooms").param("hidden", "true").header("Authorization", bearer(buyer)))
+                .andExpect(jsonPath("$.items[0].roomId").value(roomId));
         mvc.perform(get("/api/chat-rooms").param("role", "BUYER").header("Authorization", bearer(buyer)))
                 .andExpect(jsonPath("$.items").isEmpty());
         mvc.perform(get("/api/chat-rooms").header("Authorization", bearer(seller)))
@@ -226,16 +228,26 @@ class ChatApiTest {
         assertThat(jdbc.sql("SELECT buyer_hidden_at FROM chat_room WHERE id=:id").param("id", roomId)
                 .query(java.sql.Timestamp.class).single()).isEqualTo(hiddenAt);
 
-        // 상대가 새 메시지를 보내도 되살아나지 않는다 — 정리한 방은 계속 정리된 채다.
+        // 상대의 새 메시지는 다시 확인해야 하므로 양쪽 목록에 방을 되살린다.
         mvc.perform(post("/api/chat-rooms/" + roomId + "/messages").header("Authorization", bearer(seller))
                 .contentType(MediaType.APPLICATION_JSON).content("{\"type\":\"TEXT\",\"text\":\"나중에\"}"))
                 .andExpect(status().isCreated());
         mvc.perform(get("/api/chat-rooms").header("Authorization", bearer(buyer)))
-                .andExpect(jsonPath("$.items").isEmpty());
+                .andExpect(jsonPath("$.items[0].roomId").value(roomId));
+
+        // 사용자가 숨김 목록에서 직접 복원할 수도 있다.
+        mvc.perform(delete("/api/chat-rooms/" + roomId).header("Authorization", bearer(buyer)))
+                .andExpect(status().isNoContent());
+        mvc.perform(post("/api/chat-rooms/" + roomId + "/restore").header("Authorization", bearer(buyer)))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/api/chat-rooms").header("Authorization", bearer(buyer)))
+                .andExpect(jsonPath("$.items[0].roomId").value(roomId));
 
         // 참여자만 감출 수 있다.
         for (String token : List.of(outsider, admin)) {
             mvc.perform(delete("/api/chat-rooms/" + roomId).header("Authorization", bearer(token)))
+                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ROOM_ACCESS_FORBIDDEN"));
+            mvc.perform(post("/api/chat-rooms/" + roomId + "/restore").header("Authorization", bearer(token)))
                     .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ROOM_ACCESS_FORBIDDEN"));
         }
         mvc.perform(delete("/api/chat-rooms/9223372036854775807").header("Authorization", bearer(buyer)))
