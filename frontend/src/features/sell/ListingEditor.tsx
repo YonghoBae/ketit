@@ -271,7 +271,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
           {!query.trim() && !performances.length && <p className="text-sm text-ink-secondary">티켓에 적힌 공연명 그대로 찾아보세요.</p>}
           {!!searchError && <ErrorState error={searchError} action={<Button onClick={() => void search(false, query.trim())}>다시 검색</Button>} />}
           {searching && !performances.length && <LoadingState message="공연을 찾고 있어요." />}
-          {!searching && searchedQuery && !performances.length && <p role="status" className="text-sm text-ink-secondary">‘{searchedQuery}’ 검색 결과가 없어요. 공연명이나 아티스트로 다시 찾아보세요.</p>}
+          {!searching && searchedQuery && !performances.length && <p role="status" className="min-w-0 break-words text-sm text-ink-secondary [overflow-wrap:anywhere]">‘{searchedQuery}’ 검색 결과가 없어요. 공연명이나 아티스트로 다시 찾아보세요.</p>}
           {/* 긴 공연명이 가로로 넘치는 것은 ShowCard가 스스로 막는다 — 그 주석 참고. */}
           {performances.length > 0 && <ul className="grid gap-2" aria-label="공연 검색 결과">{performances.map((show) => <li key={show.id} className="min-w-0"><ShowCard show={show} onClick={() => pickPerformance(show.id)} /></li>)}</ul>}
           {cursor && <Button variant="secondary" busy={searching} onClick={() => void search(true)}>공연 더 보기</Button>}

@@ -147,6 +147,15 @@ describe('listing registration and editing', () => {
     expect(screen.getByRole('button', { name: '다음' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: '판매 등록하기' })).not.toBeInTheDocument()
   })
+  it('공백 없는 최대 길이 검색어도 결과 안내가 모바일 화면 폭을 밀어내지 않는다', async () => {
+    renderSell()
+    const search = await screen.findByLabelText('공연 검색')
+    fireEvent.change(search, { target: { value: 'a'.repeat(100) } })
+
+    const empty = await screen.findByRole('status', {}, slow)
+    expect(search).toHaveValue('a'.repeat(100))
+    expect(empty).toHaveClass('min-w-0', 'break-words', '[overflow-wrap:anywhere]')
+  })
   it('검색 결과에 포스터 자리·장르·공연장·기간이 함께 보이고 고르면 카드 한 장으로 접힌다', async () => {
     renderSell()
     fireEvent.change(await screen.findByLabelText('공연 검색'), { target: { value: '미리보기' } })
