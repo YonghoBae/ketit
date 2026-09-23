@@ -15,6 +15,20 @@ import { apply, ask, refine, remove, type Turn } from '../features/search/chat'
 
 const SAMPLES = ['이번 주말 콘서트 2장', '10만원 이하 뮤지컬', '다음 주 저녁 공연']
 
+/** 시작 화면과 `못 알아들었어요` 뒤에 같은 것을 낸다 — 둘 다 "이렇게 말하면 된다"가 답이다. */
+function Samples({ onPick, disabled }: { onPick: (sample: string) => void; disabled?: boolean }) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {SAMPLES.map((sample) => (
+        <button key={sample} type="button" disabled={disabled} onClick={() => onPick(sample)}
+          className="min-h-[44px] rounded-pill border border-line bg-surface px-3.5 text-xs font-bold text-ink-secondary transition-colors duration-200 ease-out hover:bg-soft active:scale-[0.98] disabled:opacity-50">
+          {sample}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 export default function ChatSearchPage() {
   const { token, loading: authLoading } = useAuth()
   const location = useLocation()
@@ -110,14 +124,7 @@ export default function ChatSearchPage() {
           <Bubble from="peer">
             어떤 공연을 찾으세요? 문장으로 말해주시면 조건으로 바꿔서 찾아드릴게요.
           </Bubble>
-          <div className="flex flex-wrap gap-2">
-            {SAMPLES.map((sample) => (
-              <button key={sample} type="button" onClick={() => send(sample)}
-                className="min-h-[44px] rounded-pill border border-line bg-surface px-3.5 text-xs font-bold text-ink-secondary transition-colors duration-200 ease-out hover:bg-soft active:scale-[0.98]">
-                {sample}
-              </button>
-            ))}
-          </div>
+          <Samples onPick={send} />
         </div>
       )}
 
@@ -173,11 +180,20 @@ export default function ChatSearchPage() {
                   </div>
                 )}
 
-                {turn.total === 0 && (
+                {/* 0건의 다음 행동은 0건의 뜻에 따라 다르다. 조건이 있는데 매물이 없으면
+                    "생기면 사겠다"(자동구매)가 답이지만, 조건을 아예 만들지 못했으면
+                    걸 조건이 없다 — 그 화면에 `이 조건으로`라고 쓰면 있지도 않은 조건을
+                    가리키는 말이 된다. 그때는 다시 말할 길을 준다. */}
+                {turn.total === 0 && (turn.fallback ? (
+                  <div className="flex flex-col gap-2 pt-1">
+                    <p className="px-1 text-xs font-bold text-ink-secondary">이렇게 말해보세요</p>
+                    <Samples onPick={send} disabled={busy} />
+                  </div>
+                ) : (
                   <Link to="/agents" className="flex min-h-12 items-center justify-center rounded-pill bg-ink px-4 text-sm font-bold text-surface">
                     이 조건으로 자동구매 걸기
                   </Link>
-                )}
+                ))}
               </div>
             )}
           </li>
