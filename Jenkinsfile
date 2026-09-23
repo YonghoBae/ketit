@@ -231,8 +231,14 @@ pipeline {
                     # 지우면 그 요청이 404가 되어 화면 이동이 간헐적으로 깨진다. 해시 파일은 새
                     # 파일과 이름이 겹치지 않으므로 이전 배포분을 남긴 채 새 빌드를 덮어쓴다.
                     # 디렉터리 자체를 유지하는 것은 nginx 바인드 마운트의 inode도 보존한다.
+                    #
+                    # 지우는 일은 -delete가 아니라 rm -rf가 한다. -delete는 비어 있지 않은
+                    # 디렉터리에서 실패하는데, 루트에는 payment/가 있다. 실패하면 set -e가
+                    # 바로 아래 cp 전에 스크립트를 끊어, 루트 파일만 사라지고 새 빌드는
+                    # 복사되지 않은 상태로 남는다. index.html이 없으면 nginx는 /에 403을,
+                    # try_files로 index.html을 찾는 나머지 경로에 500을 낸다(빌드 149).
                     mkdir -p "${STACK_DIR}/deploy/web"
-                    find "${STACK_DIR}/deploy/web" -mindepth 1 -maxdepth 1 ! -name assets -delete
+                    find "${STACK_DIR}/deploy/web" -mindepth 1 -maxdepth 1 ! -name assets -exec rm -rf {} +
                     cp -r frontend/dist/. "${STACK_DIR}/deploy/web/"
                 '''
             }
