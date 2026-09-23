@@ -17,10 +17,10 @@ Jenkinsfile   배포 파이프라인. 브랜치가 환경을 정한다(아래 "�
 getit.html    최초 시안. **프론트의 현재 기준은 frontend/design/prototype_04_lastcall.html이다**
 assets/       시안·문서용 이미지
 .agents/      에이전트 스킬. skills/ 아래만 추적한다(skills-lock.json이 출처·해시)
-tmp/          작업 중 산출물. node_modules까지 커밋돼 있다 — 검색·grep에서 제외한다
+tmp/          로컬 임시 작업 산출물. Git 추적 제외 — 검색·grep에서도 제외한다
 ```
 
-**`tmp/`는 리포 추적 파일 8,800개 중 7,800개를 차지한다**(`tmp/transcript-audit-0915/node_modules`). 전 리포 grep이 여기서 대부분의 시간을 쓰고 결과도 오염되므로 `git ls-files` 기반으로 찾거나 경로를 제외한다. 소스가 아니므로 여기에 맞춰 코드를 고치지 않는다.
+**`tmp/`는 `.gitignore`로 추적에서 제외한다.** 임시 이미지와 도구의 `node_modules`가 커밋되어 검색 결과를 오염시킨 전례가 있다. 소스 검색은 `git ls-files` 기반으로 찾거나 이 경로를 제외하고, 임시 산출물을 다시 커밋하지 않는다.
 
 **소스 트리 안의 `README.md`는 그 패키지·기능의 지침이다.** 건드리기 전에 읽는다 — `backend/src/main/java/com/getit/{search,offer,listing/ocr}/README.md`, `frontend/src/features/{admin-disputes,chat,home-dutch,offers,points,profile,reviews}/README.md`, `frontend/src/payments/README.md`, `frontend/src/features/common/{MOBILE_UI,FileAttachment}.md`.
 
