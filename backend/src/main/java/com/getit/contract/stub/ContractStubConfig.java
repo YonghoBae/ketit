@@ -129,6 +129,12 @@ public class ContractStubConfig {
                 log.warn("NotificationService가 아직 없어 알림을 버린다(BE-1). user={}, type={}, ref={}",
                         userId, type, refId);
             }
+
+            @Override
+            public void notifyChatMessage(Long userId, Long roomId, String title, String body) {
+                log.warn("NotificationService가 아직 없어 채팅 알림을 버린다(BE-1). user={}, room={}",
+                        userId, roomId);
+            }
         };
     }
 

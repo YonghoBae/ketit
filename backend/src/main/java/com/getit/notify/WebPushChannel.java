@@ -104,7 +104,7 @@ class WebPushChannel implements NotificationChannel {
 
     /**
      * 여러 기기로 나가는 재시도를 폰 화면에서 한 알림으로 합치는 키({@code ACC-PUSH-002} 인접,
-     * 설계 §13). 웹 알림함 원본이 있으면 그 PK, 없으면(채팅처럼 원본이 없는 발송) 묶음 키
+     * 설계 §13). 웹 알림함 원본이 있으면 그 PK, 없으면 묶음 키
      * {@code dedupKey}, 둘 다 없으면 경로를 쓴다.
      */
     private String tag(NotificationDelivery delivery) {

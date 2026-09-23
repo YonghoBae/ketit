@@ -139,7 +139,7 @@ public class ChatService {
                 Kst.at(message.getCreatedAt()));
         long recipientId = context.isBuyer(userId) ? context.sellerId() : context.buyerId();
         String body = "IMAGE".equals(type) ? "사진을 보냈어요." : preview(text);
-        notifications.notifyInApp(recipientId, "CHAT_MESSAGE_RECEIVED", roomId,
+        notifications.notifyChatMessage(recipientId, roomId,
                 context.nickname(recipientId) + "님의 새 메시지", body);
         events.afterCommit(response);
         return response;

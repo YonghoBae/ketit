@@ -33,8 +33,16 @@ public interface NotificationService {
     void notify(Long userId, String type, Long refId, String title, String body, String path);
 
     /**
-     * 웹 알림함에만 한 건을 남긴다. 채팅처럼 메시지마다 SMS를 보내면 안 되는 소식에 쓴다.
+     * 웹 알림함에만 한 건을 남긴다. 외부 전달 채널로 보내지 않을 소식에 쓴다.
      * 호출자의 트랜잭션에 참여하므로 롤백되면 알림도 남지 않는다.
      */
     void notifyInApp(Long userId, String type, Long refId, String title, String body);
+
+    /**
+     * 채팅 메시지를 웹 알림함에 남기고, 구독한 기기에는 웹 푸시로도 보낸다.
+     *
+     * <p>SMS는 메시지마다 발송하지 않는다. 같은 방에서 연달아 온 메시지는 발송 대기줄에서
+     * 한 건으로 합쳐지고, 푸시를 누르면 해당 채팅방으로 이동한다.
+     */
+    void notifyChatMessage(Long userId, Long roomId, String title, String body);
 }
