@@ -66,6 +66,7 @@
 | OFFER-OFFER-010 | The buyer may withdraw a PENDING offer and may not withdraw after ACCEPTED. |
 | OFFER-OFFER-011 | Offer status transitions are limited to PENDING to ACCEPTED, REJECTED, or WITHDRAWN, and ACCEPTED to PAID or EXPIRED. |
 | OFFER-OFFER-013 | Any transition that takes a listing out of AVAILABLE through a path other than offer acceptance also rejects that listing's remaining PENDING offers in the same transaction. |
+| OFFER-OFFER-014 | Offer creation notifies the seller, and acceptance and rejection notify the buyer, by in-app notification and web push but never SMS. |
 | OFFER-RESV-001 | Acceptance immediately reserves the listing for that buyer for 10 minutes with RESERVED, reserved_buyer_id, and reserved_until. |
 | OFFER-RESV-002 | During the reservation other manual purchases and agent matching are blocked while the public price stays unchanged. |
 | OFFER-RESV-003 | Absence of payment within 10 minutes turns the offer EXPIRED and the listing back to AVAILABLE. |
@@ -165,6 +166,15 @@
   - `listing.status = AVAILABLE`을 요구하는 수락 자체는 이미 이 상태에서 409로 막히므로(`OFFER-RESV-001`) 이중 수락 같은 위험은 없다. 이 규칙은 순전히 **정리**를 위한 것이다.
   - `REJECTED`로 바뀐 제안은 각 구매자의 3회 한도에 이미 포함되어 있다(`OFFER-OFFER-009`와 동일).
 
+- **OFFER-OFFER-014** 제안의 도착은 판매자에게, 수락과 거절은 구매자에게 알림 한 건을 보낸다.
+  - WebSocket은 그 화면을 보고 있는 사람에게만 닿는다(`OFFER-CHAT-009`). 앱을 보고 있지 않으면 제안이 온 것도 수락된 것도 알 수 없고, 제안에는 시한이 걸려 있어 모르는 사이에 죽는다.
+  - **수락 알림 본문에는 결제 시한을 적는다.** 수락은 매물을 그 구매자 전용으로 예약하고 시한 안에 결제하지 않으면 제안이 만료되며 매물이 풀린다(`OFFER-RESV-001`·`OFFER-RESV-003`). 시한을 모르면 알림을 받고도 놓친다.
+  - **거절 알림은 세 경로를 모두 포함한다.** 판매자의 직접 거절, 다른 제안이 수락되며 함께 거절된 경우(`OFFER-OFFER-009`), 매물이 `AVAILABLE`을 벗어나며 정리된 경우(`OFFER-OFFER-013`)다. 빼면 구매자의 제안이 조용히 죽는 경우가 남는다.
+  - 웹 알림함에 남기고 웹 푸시로 보내되 **문자로는 보내지 않는다.** 인기 매물이면 제안이 몰려 판매자에게 문자가 쏟아진다. 문자는 놓치면 돈이 걸리는 소식(결제·정산·분쟁)에만 쓴다.
+  - 발송 대기줄에서 합치지 않는다. 제안은 구매자당 매물당 3건이 상한이라 몰림이 없고(`OFFER-OFFER-006`), 합치면 어느 제안인지 알 수 없다.
+  - 철회·결제·만료는 알리지 않는다. 철회는 구매자 자신의 행위이고, 결제는 판매자가 판매 알림을 따로 받으며(`AP-NOTIFY-004`), 만료는 구매자 자신의 미결제라 알려도 늦다.
+  - 저장·발송 경계는 `AP-NOTIFY-001`이 그대로 적용된다. 롤백된 제안은 알림도 대기줄도 남기지 않는다.
+
 ## 6. 수락·예약·결제 권한 요구사항
 
 - **OFFER-RESV-001** 판매자가 제안을 수락하면 즉시 매물을 해당 구매자 전용으로 10분간 예약한다.
@@ -229,6 +239,7 @@
 | AC-OFFER-OFFER-010 | 구매자 B의 PENDING 제안 1건과 다른 매물의 ACCEPTED 제안 1건 | 각각 철회를 요청 | PENDING은 WITHDRAWN으로 전이, ACCEPTED 철회는 409 상태 충돌이고 상태·예약 모두 불변 |
 | AC-OFFER-OFFER-011 | 각 상태의 price_offer 1건씩 | 정의되지 않은 전이(REJECTED에서 ACCEPTED, EXPIRED에서 PENDING 등)를 시도 | 모두 409 상태 충돌, 허용 전이는 PENDING에서 ACCEPTED·REJECTED·WITHDRAWN과 ACCEPTED에서 PAID·EXPIRED뿐 |
 | AC-OFFER-OFFER-013 | 같은 매물에 구매자 B의 PENDING 제안 1건(다른 매물의 PENDING 1건도 함께 보유)과 구매자 C의 PENDING 제안 1건 | 구매자 D가 그 매물을 정가로 즉시구매해 SOLD로 만듦 | 같은 트랜잭션에서 B·C의 그 매물 제안이 모두 REJECTED로 바뀌고, B의 다른 매물 PENDING은 그대로 유지됨. 이후 B가 그 매물 제안을 수락 시도하면 PRICE_OFFER_NOT_TRANSITIONABLE 409 |
+| AC-OFFER-OFFER-014 | 협상 가능한 일반매물 하나, 구매자 A·B가 각각 PENDING 제안 1건, 셋 다 푸시 구독 보유 | A의 제안 생성, 판매자가 A의 제안을 수락, 이어서 다른 매물에서 판매자가 제안을 직접 거절 | 생성 시 판매자 앞 `OFFER_RECEIVED` 1건, 수락 시 A 앞 `OFFER_ACCEPTED` 1건과 함께 거절된 B 앞 `OFFER_REJECTED` 1건, 직접 거절 시 그 구매자 앞 `OFFER_REJECTED` 1건. 각 알림마다 `WEB_PUSH` 대기줄 1줄이 생기고 `SMS` 줄은 전 구간 0건. 수락 알림 본문에 결제 시한(분)이 있고, 제안 트랜잭션을 롤백하면 `notification`과 대기줄이 0건 |
 
 ### 7.3 수락·예약·결제 권한
 
