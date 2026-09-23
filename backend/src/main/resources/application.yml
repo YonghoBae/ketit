@@ -176,6 +176,13 @@ getit:
     min-request-interval: ${KOPIS_MIN_REQUEST_INTERVAL:PT0.5S}
     cron: ${KOPIS_SYNC_CRON:0 0 4 * * MON}
 
+  poster:
+    # KOPIS 원본 포스터는 한 장이 10MB를 넘기도 한다. 브라우저에는 이 디스크 캐시에
+    # 저장한 목록용 썸네일만 전달한다. 다중 인스턴스에서는 공유 볼륨 또는 CDN으로 옮긴다.
+    cache-dir: ${GETIT_POSTER_CACHE_DIR:./data/poster-cache}
+    allowed-hosts: ${GETIT_POSTER_ALLOWED_HOSTS:www.kopis.or.kr,kopis.or.kr}
+    max-source-bytes: ${GETIT_POSTER_MAX_SOURCE_BYTES:20971520}
+
 app:
   chat:
     # 단일 앱 서버 로컬 원본 저장소. 다중 인스턴스는 공유 디스크가 필요하다.

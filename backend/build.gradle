@@ -31,6 +31,9 @@ dependencies {
 	implementation 'org.springframework.security:spring-security-oauth2-jose'
 	implementation 'dev.blanke.webpush:webpush:6.1.3'
 	implementation 'dev.blanke.webpush.jwt:webpush-jwt-nimbus:6.1.3'
+	// JDK ImageIO에는 WebP 인코더가 없다. 목록·배너용 포스터를 원본 JPEG/PNG 대신
+	// 작게 변환해 전달하기 위한 ImageIO 플러그인이다.
+	implementation 'com.github.gotson:webp-imageio:0.2.2'
 	runtimeOnly 'com.mysql:mysql-connector-j'
 	annotationProcessor 'org.springframework.boot:spring-boot-configuration-processor'
 	testImplementation 'org.springframework.boot:spring-boot-starter-data-jpa-test'
