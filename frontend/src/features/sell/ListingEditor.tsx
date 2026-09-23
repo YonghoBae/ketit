@@ -315,7 +315,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
         <div className="flex items-center justify-between gap-3"><Label>매수</Label><Stepper label="매수" value={draft.quantity} max={MAX_QUANTITY} onChange={(value) => change('quantity', value)} /></div>
         {errors.quantity && <p role="alert" className="text-sm text-red-800">{errors.quantity}</p>}
         {Number(draft.quantity) > MAX_QUANTITY && <p role="alert" className="text-sm text-red-800">한 매물에는 {MAX_QUANTITY}매까지 등록할 수 있어요. 더 많으면 나눠서 등록해주세요.</p>}
-        {draft.seatType === 'RESERVED' && <div className="grid grid-cols-[6rem_1fr] gap-3">{text('floor', '층', { type: 'number', step: 1, min: -10, max: 99 })}{text('rowNo', '열', { maxLength: 20 })}</div>}
+        {draft.seatType === 'RESERVED' && <div className="grid grid-cols-1 gap-3 sm:grid-cols-[6rem_1fr]">{text('floor', '층', { type: 'number', step: 1, min: -10, max: 99 })}{text('rowNo', '열', { maxLength: 20 })}</div>}
         <div className="grid gap-2">
           <Label>{draft.seatType === 'RESERVED' ? '좌석 번호' : '입장 번호'}</Label>
           <NumberCells label={draft.seatType === 'RESERVED' ? '좌석 번호' : '입장 번호'} value={draft.numbers} count={Number(draft.quantity) || 1} onChange={(value) => change('numbers', value)} />
