@@ -116,8 +116,11 @@ describe('ApiAgentCreatePage', () => {
     const user = userEvent.setup()
     render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
 
-    await user.type(await screen.findByLabelText('공연 검색'), '없는공연')
+    const input = await screen.findByLabelText('공연 검색')
+    await user.type(input, '1'.repeat(101))
+    expect(input).toHaveValue('1'.repeat(100))
     expect(await screen.findByText(/검색 결과가 없어요/)).toBeInTheDocument()
+    expect(screen.getByTitle('1'.repeat(100))).toHaveClass('truncate')
   })
 
   it('OS 기본 드롭다운과 달력을 쓰지 않는다', async () => {
@@ -130,12 +133,16 @@ describe('ApiAgentCreatePage', () => {
 
   it('매수 입력을 판매 매물과 동일한 1~20매 범위로 제한한다', async () => {
     vi.spyOn(tradeApi, 'paymentMethods').mockResolvedValue({ items: [method], nextCursor: null, hasNext: false } as never)
+    const user = userEvent.setup()
     render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
 
     const quantity = await screen.findByLabelText('매수')
     expect(quantity).toHaveAttribute('min', '1')
     expect(quantity).toHaveAttribute('max', '20')
     expect(screen.getByText('1~20매')).toBeInTheDocument()
+    await user.clear(quantity)
+    await user.type(quantity, '21')
+    expect(quantity).toHaveValue(20)
   })
 
   it('장당 최대가격은 1,000만원을 넘겨 입력할 수 없다', async () => {
