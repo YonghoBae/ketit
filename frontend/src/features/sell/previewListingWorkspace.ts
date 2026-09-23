@@ -42,6 +42,7 @@ export const previewListingWorkspace: ListingWorkspace = {
   performance: async () => clone(performance),
   sessions: async () => ({ items: [{ id: 4410, performanceId: 101, startsAt: future }], nextCursor: null, hasNext: false }),
   seatGrades: async () => ({ performanceId: 101, seatGradeParsed: true, faceValueInputRequired: false, grades: [{ name: 'VIP', faceValue: 132000 }, { name: 'R', faceValue: 99000 }] }),
+  seatOptions: async () => ({ performanceId: 101, floors: [{ value: 1, count: 2 }], zones: [{ value: 'A', count: 2 }, { value: 'B', count: 1 }] }),
   eligibility: async () => ({ userId: 1, sellerStatus: 'ACTIVE', verifiedAccount: true, activeCard: true }),
   get: async (id) => {
     const item = itemFor(id)

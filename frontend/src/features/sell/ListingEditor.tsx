@@ -105,6 +105,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
   const [sessionCursor, setSessionCursor] = useState<string | null>(null)
   const [sessionLoading, setSessionLoading] = useState(false)
   const [grades, setGrades] = useState<GradeResult | null>(null)
+  const [seatOptions, setSeatOptions] = useState<{ floors: { value: number; count: number }[]; zones: { value: string; count: number }[] } | null>(null)
   const [metadataError, setMetadataError] = useState<unknown>(null)
   const [metadataLoading, setMetadataLoading] = useState(false)
   const [metadataRetry, setMetadataRetry] = useState(0)
@@ -139,11 +140,12 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
     let active = true
     // Clear stale metadata while synchronizing a different catalog resource.
     // eslint-disable-next-line react/set-state-in-effect
-    setMetadataLoading(true); setMetadataError(null); setGrades(null); setSessions([]); setSessionCursor(null)
-    Promise.all([api.performance(performanceId), api.sessions(performanceId), api.seatGrades(performanceId)])
-      .then(([show, sessionPage, gradePage]) => {
+    setMetadataLoading(true); setMetadataError(null); setGrades(null); setSeatOptions(null); setSessions([]); setSessionCursor(null)
+    Promise.all([api.performance(performanceId), api.sessions(performanceId), api.seatGrades(performanceId), api.seatOptions(performanceId)])
+      .then(([show, sessionPage, gradePage, optionPage]) => {
         if (!active) return
         setPerformance(show); setSessions(sessionPage.items); setSessionCursor(sessionPage.nextCursor); setGrades(gradePage)
+        setSeatOptions({ floors: optionPage.floors, zones: optionPage.zones })
         // 등급이 하나뿐이면 고를 것이 없으니 미리 채운다. 둘 이상이면 비워 둔다 — 등급은 가격
         // 내림차순이라 첫 번째를 기본값으로 두면 손대지 않은 매물이 최고가 등급으로 등록되고
         // (찰리 푸스 내한공연은 785,000원짜리 VIP 패키지가 첫 칸이다) 정가 상한까지 같이 올라간다.
@@ -173,7 +175,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
     finally { if (request === searchRequest.current) setSearching(false) }
   }
   const pickPerformance = (id: number) => {
-    setPerformance(null); setPerformanceId(id); setGrades(null); setMetadataError(null); setMetadataLoading(false); setSessions([]); setSessionCursor(null)
+    setPerformance(null); setPerformanceId(id); setGrades(null); setSeatOptions(null); setMetadataError(null); setMetadataLoading(false); setSessions([]); setSessionCursor(null)
     if (!id) { setPerformances([]); setSearchedQuery(''); setCursor(null); change('session', '') }
   }
   const moreSessions = async () => {
@@ -315,21 +317,33 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
         <div className="flex items-center justify-between gap-3"><Label>매수</Label><Stepper label="매수" value={draft.quantity} max={MAX_QUANTITY} onChange={(value) => change('quantity', value)} /></div>
         {errors.quantity && <p role="alert" className="text-sm text-red-800">{errors.quantity}</p>}
         {Number(draft.quantity) > MAX_QUANTITY && <p role="alert" className="text-sm text-red-800">한 매물에는 {MAX_QUANTITY}매까지 등록할 수 있어요. 더 많으면 나눠서 등록해주세요.</p>}
-        {draft.seatType === 'RESERVED' && <div className="grid grid-cols-1 gap-3 sm:grid-cols-[6rem_1fr]">{text('floor', '층', { type: 'number', step: 1, min: -10, max: 99 })}{text('rowNo', '열', { maxLength: 20 })}</div>}
+        {draft.seatType === 'RESERVED' && <div className="grid gap-3">
+          {seatOptions?.floors.length ? <div className="grid gap-2">
+            <Label>층</Label>
+            <ChoiceChips label="층" options={seatOptions.floors.map(({ value, count }) => [String(value), `${value}층 (${count}개)`] as const)} value={String(draft.floor)}
+              onToggle={(value) => change('floor', value)} />
+          </div> : text('floor', '층', { type: 'number', step: 1, min: -10, max: 99 })}
+          {text('rowNo', '열', { maxLength: 20 })}
+        </div>}
         <div className="grid gap-2">
           <Label>{draft.seatType === 'RESERVED' ? '좌석 번호' : '입장 번호'}</Label>
           <NumberCells label={draft.seatType === 'RESERVED' ? '좌석 번호' : '입장 번호'} value={draft.numbers} count={Number(draft.quantity) || 1} onChange={(value) => change('numbers', value)} />
           {errors.numbers && <p role="alert" className="text-sm text-red-800">{errors.numbers}</p>}
         </div>
-        {/* 구역은 선택이지만 **적는 모양**이 중요하다. 같은 자리를 `A`·`A구역`·`A 구역`으로
+        {/* 구역 후보가 있으면 API가 제공한 표준 값을 선택한다. 같은 자리를 `A`·`A구역`·`A 구역`으로
             적으면 자동구매 조건은 그 문자열과 정확히 일치할 때만 걸리므로 한쪽만 잡힌다. 그래서
             `선택`만 적어 두던 자리에 양식을 적는다 — 예시는 `LIST-REG-004`가 든 그대로
             (`가/나/다`, `A/B/C`, `201·202`) 접미사가 없다. 쉼표만 막는 이유는 그것이 자동구매
             구역 조건의 구분자라서다(`AP-REG-009`) — 쉼표가 든 구역은 어떤 구매자도 조건으로
             적을 수 없다. 그 밖의 글자는 막지 않는다. 공연장 표기를 우리가 좁힐 수 없다. */}
-        {text('zone', '구역', {
+        {seatOptions?.zones.length ? <div className="grid gap-2">
+          <Label>구역</Label>
+          <ChoiceChips label="구역" options={seatOptions.zones.map(({ value, count }) => [value, `${value} (${count}개)`] as const)} value={draft.zone}
+            onToggle={(value) => change('zone', value)} />
+          <p className="text-xs text-ink-secondary">이 공연에 등록된 티켓의 구역이에요. 목록에 없는 표기는 직접 입력할 수 없어요.</p>
+        </div> : text('zone', '구역', {
           maxLength: 30, placeholder: '예: A · 가 · 201 · 플로어',
-          hint: '선택 · 티켓에 적힌 표기 그대로 · 쉼표 없이 30자까지',
+          hint: '공연 정보에 구역 후보가 없어 직접 입력합니다 · 티켓 표기 그대로 · 쉼표 없이 30자까지',
         })}
         {draft.seatType === 'RESERVED' && Number(draft.quantity) >= 2 && <div className="flex"><ToggleChip label="연석 (붙은 자리)" on={draft.adjacent} onToggle={(next) => change('adjacent', next)} /></div>}
       </>}
