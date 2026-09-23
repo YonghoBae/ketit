@@ -133,7 +133,7 @@ export default function AgentChatPage() {
           </dl>
           <p className="text-xs text-ink-secondary">
             대화에서 정하지 않은 회차·좌석·신뢰점수는 기본값으로 등록돼요. 세부 조건은{' '}
-            <Link to="/agents" className="font-bold text-brand-green underline">
+            <Link to="/agents/new" className="font-bold text-brand-green underline">
               조건 직접 입력
             </Link>
             에서 정할 수 있어요.
@@ -159,7 +159,7 @@ export default function AgentChatPage() {
       >
         {agentId && (
           <Link
-            to="/agents"
+            to="/agents/new"
             className="flex min-h-[50px] items-center justify-center rounded-md bg-ink text-sm font-extrabold text-surface"
           >
             {agentChatIntro.confirmLabel}

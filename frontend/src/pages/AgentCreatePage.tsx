@@ -16,8 +16,7 @@ export default function AgentCreatePage() {
         onSubmit={(draft) => {
           addAgent(draft)
           // 등록을 마친 폼은 히스토리에서 뺀다. 뒤로 눌러 되돌아가면 같은 것을 또 만든다.
-          // 목록은 구매 관리의 자동구매 탭에 산다 — /agents는 등록 전용이다.
-          navigate('/my/purchases?tab=agents', { replace: true })
+          navigate('/agents', { replace: true })
         }}
       />
     </div>

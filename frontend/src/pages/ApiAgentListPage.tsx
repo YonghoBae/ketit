@@ -34,7 +34,6 @@ export default function ApiAgentListPage() {
   const { token } = useAuth()
   const location = useLocation()
   const [params, setParams] = useSearchParams()
-  // 바깥 구매 관리가 이미 `?tab=`을 쓴다 — 안쪽 탭은 `?sub=`로 겹치지 않게 한다.
   const tab = params.get('sub') === 'ended' ? 'ended' : 'running'
   const setTab = (next: string) => setParams((prev) => {
     const merged = new URLSearchParams(prev)
@@ -142,7 +141,7 @@ export default function ApiAgentListPage() {
         onSelect={setTab}
         tabs={[
           { id: 'running', label: '진행 중', count: running.length },
-          { id: 'ended', label: '지난 자동구매', count: ended.length },
+          { id: 'ended', label: '이전 기록', count: ended.length },
         ]}
       />
       {shown.length === 0
@@ -150,7 +149,7 @@ export default function ApiAgentListPage() {
             <p className="text-sm text-ink-secondary">
               {tab === 'running' ? '지금 기다리는 자동구매가 없어요.' : '끝난 자동구매가 없어요.'}
             </p>
-            <Link className={buttonClass()} to="/agents">자동구매 등록하기</Link>
+            <Link className={buttonClass()} to="/agents/new">자동구매 등록하기</Link>
           </div>
         : <div className="grid gap-4 md:grid-cols-2">
             {shown.map((item) => {

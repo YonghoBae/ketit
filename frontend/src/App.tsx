@@ -5,7 +5,7 @@ import AppShell from './AppShell/AppShell'
 import { USE_REAL_API } from './config/runtime'
 import {
   AdminDisputesRoute, AdminGate, AdminDisputePreview, ChatSearchPage,
-  AgentChatPage, AgentCreatePage, ApiAgentCreatePage, AgentMatchPage,
+  AgentHomePage, AgentChatPage, AgentCreatePage, ApiAgentCreatePage, AgentMatchPage,
   ChatListPage, ChatRoomPage, CheckoutRoute, OffersPage, DisputePage,
   DisputeDetailPage, MarketPage, LastcallPage, RankingPage, DutchListingsPage,
   RecentListingsPage, SearchPage, ApiSearchPage, ApiSellCreatePage,
@@ -66,8 +66,8 @@ export default function App() {
           <Route path="/tickets/:ticketId/offers" element={<OffersPage />} />
           {/* 가격제안은 구매 관리 안으로 들어갔다. 옛 링크는 그 탭으로 보낸다. */}
           <Route path="/my/offers" element={<Navigate to="/my/purchases?tab=offers" replace />} />
-          <Route path="/agents" element={USE_REAL_API ? <ApiAgentCreatePage /> : <AgentCreatePage />} />
-          <Route path="/agents/new" element={<Navigate to="/agents" replace />} />
+          <Route path="/agents" element={<AgentHomePage />} />
+          <Route path="/agents/new" element={USE_REAL_API ? <ApiAgentCreatePage /> : <AgentCreatePage />} />
           {/* 목업 데이터만 있는 화면. 실제 API 모드에서는 라우트를 열지 않는다 — 배포본에 예시 데이터가 보이면 안 된다(2026-09-18). */}
           {!USE_REAL_API && <Route path="/agents/new/chat" element={<AgentChatPage />} />}
           {!USE_REAL_API && <Route path="/agents/:agentId/chat" element={<AgentChatPage />} />}

@@ -226,7 +226,7 @@ describe('route chrome', () => {
     renderAt('/agents')
     expect(screen.queryByRole('banner', { name: '모바일 헤더' })).not.toBeInTheDocument()
     const titleBar = screen.getByRole('banner', { name: '화면 헤더' })
-    expect(within(titleBar).getByText('자동구매 등록')).toBeInTheDocument()
+    expect(within(titleBar).getByText('자동구매')).toBeInTheDocument()
     expect(within(titleBar).getByRole('button', { name: '뒤로' })).toBeInTheDocument()
     expect(screen.getByRole('navigation', { name: '주요 화면' })).toBeInTheDocument()
   })
@@ -300,13 +300,15 @@ describe('bottom nav active tab', () => {
   })
 })
 
-describe('자동구매 탭이 등록 폼으로 간다', () => {
-  it('자동구매 탭은 등록 폼으로 간다', () => {
+describe('자동구매 목록과 등록 진입', () => {
+  it('자동구매 탭에서 목록과 등록 링크를 제공한다', () => {
     renderAt('/agents')
-    expect(screen.getByRole('heading', { name: '자동구매 등록' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '진행 중' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '이전 기록' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '+ 자동구매' })).toHaveAttribute('href', '/agents/new')
   })
 
-  it('옛 /agents/new 링크는 /agents로 보낸다', () => {
+  it('/agents/new에서 등록 폼을 연다', () => {
     renderAt('/agents/new')
     expect(screen.getByRole('heading', { name: '자동구매 등록' })).toBeInTheDocument()
   })
@@ -316,4 +318,9 @@ describe('자동구매 탭이 등록 폼으로 간다', () => {
     renderAt('/agents')
     expect(screen.queryByRole('link', { name: '자동구매 등록' })).not.toBeInTheDocument()
   })
+})
+
+it('기존 티켓 자동구매 링크의 조건을 등록 화면까지 유지한다', () => {
+  renderAt('/agents?listing=42')
+  expect(screen.getByRole('heading', { name: '자동구매 등록' })).toBeInTheDocument()
 })
