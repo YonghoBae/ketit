@@ -4,7 +4,9 @@ import type { AgentStatus, Listing, ListingDetail, OrderStatus, OwnedListingFilt
 export type AutomaticPurchase = {
   id: number; performanceId: number; sessionId: number | null; maxUnitPrice: number
   quantity: number; paymentMethodId: number; expiresAt: string; status: AgentStatus; version: number
-  seatType: 'RESERVED' | 'STANDING' | null; seatGrades: string[]; floors: number[]; zones: string[]
+  seatType: 'RESERVED' | 'STANDING' | null; seatGrades: string[]; zones: string[]
+  /** 층 범위. 후보 목록에 매이지 않는다 — 매물 없는 공연에도 걸 수 있다(`AP-REG-009`). */
+  minFloor: number | null; maxFloor: number | null
   /** 열 범위. 서버는 `listing.row_no_num`과 비교하므로 숫자로 적힌 열에만 걸린다(`AP-MATCH-005`). */
   minRowNo: number | null; maxRowNo: number | null
   minFrontNumber: number | null; maxFrontNumber: number | null; adjacentOnly: boolean

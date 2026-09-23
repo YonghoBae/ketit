@@ -8,7 +8,7 @@ import ApiAgentListPage from './ApiAgentListPage'
 
 const performance = { id: 101, title: '뮤지컬 데스노트', genre: '뮤지컬', venueName: '충무아트센터', posterUrl: null, startsOn: '2026-09-10', endsOn: '2026-09-20', seatScale: 1000, seatGradeParsed: true, seatGradePrices: { VIP: 150000 }, sessionCount: 2 }
 const method = { id: 7, issuerCode: '41', cardType: '신용', maskedNumber: '100576******8098', alias: '신한 자동결제', status: 'ACTIVE', version: 0, revocation: 'NONE' }
-const agent = { id: 4821, performanceId: 101, sessionId: null, maxUnitPrice: 120000, quantity: 2, paymentMethodId: 7, expiresAt: '2026-09-03T15:00:00+09:00', status: 'ACTIVE', version: 0, seatType: 'RESERVED', seatGrades: [], floors: [], zones: [], minRowNo: null, maxRowNo: null, minFrontNumber: null, maxFrontNumber: null, adjacentOnly: true, deliveryMethods: [], minSellerReviewScore: null, createdAt: '2026-09-03T10:00:00+09:00', orderId: null, payment: null }
+const agent = { id: 4821, performanceId: 101, sessionId: null, maxUnitPrice: 120000, quantity: 2, paymentMethodId: 7, expiresAt: '2026-09-03T15:00:00+09:00', status: 'ACTIVE', version: 0, seatType: 'RESERVED', seatGrades: [], minFloor: null, maxFloor: null, zones: [], minRowNo: null, maxRowNo: null, minFrontNumber: null, maxFrontNumber: null, adjacentOnly: true, deliveryMethods: [], minSellerReviewScore: null, createdAt: '2026-09-03T10:00:00+09:00', orderId: null, payment: null }
 
 /** 공연은 이제 select가 아니라 검색으로 고른다. 목록을 미리 받아 두지 않는다. */
 async function pickPerformance(user: ReturnType<typeof userEvent.setup>, title = '뮤지컬 데스노트') {
@@ -187,7 +187,8 @@ describe('좌석 조건', () => {
     await user.click(await screen.findByRole('button', { name: /7:00/ }))
     await user.click(screen.getByRole('radio', { name: '지정석' }))
     await user.click(await screen.findByRole('button', { name: 'VIP' }))
-    await user.click(await screen.findByRole('button', { name: '2층' }))
+    await user.type(screen.getByLabelText('층 하한'), '2')
+    await user.type(screen.getByLabelText('층 상한'), '2')
     await user.click(screen.getByRole('button', { name: 'A구역' }))
     await user.type(screen.getByLabelText('열 하한'), '3')
     await user.type(screen.getByLabelText('열 상한'), '12')
@@ -199,7 +200,7 @@ describe('좌석 조건', () => {
 
     await waitFor(() => expect(requests.some(({ url, init }) => url.endsWith('/api/automatic-purchases') && init?.method === 'POST')).toBe(true))
     expect(sentBody(requests)).toMatchObject({
-      sessionId: 55, seatType: 'RESERVED', seatGrades: ['VIP'], floors: [2], zones: ['A구역'],
+      sessionId: 55, seatType: 'RESERVED', seatGrades: ['VIP'], minFloor: 2, maxFloor: 2, zones: ['A구역'],
       minRowNo: 3, maxRowNo: 12,
       minFrontNumber: 5, maxFrontNumber: 15, deliveryMethods: ['PIN'], minSellerReviewScore: 4,
     })
@@ -217,18 +218,19 @@ describe('좌석 조건', () => {
     await user.type(screen.getByLabelText('장당 최대가격'), '120000')
     await openConditions(user)
     await user.click(screen.getByRole('radio', { name: '지정석' }))
-    await user.click(await screen.findByRole('button', { name: '2층' }))
+    await user.type(screen.getByLabelText('층 하한'), '2')
+    await user.type(screen.getByLabelText('층 상한'), '2')
     await user.type(screen.getByLabelText('열 상한'), '12')
     await user.type(screen.getByLabelText('앞번호 상한'), '15')
 
     await user.click(within(screen.getByRole('radiogroup', { name: '좌석 형태' })).getByRole('radio', { name: '제한 없음' }))
-    expect(screen.queryByRole('group', { name: '층' })).toBeNull()
+    expect(screen.queryByLabelText('층 하한')).toBeNull()
     expect(screen.queryByLabelText('열 상한')).toBeNull()
     expect(screen.queryByLabelText('앞번호 상한')).toBeNull()
 
     await user.click(screen.getByRole('button', { name: '자동구매 등록하기' }))
     await waitFor(() => expect(requests.some(({ url, init }) => url.endsWith('/api/automatic-purchases') && init?.method === 'POST')).toBe(true))
-    expect(sentBody(requests)).toMatchObject({ seatType: null, floors: [], maxRowNo: null, maxFrontNumber: null })
+    expect(sentBody(requests)).toMatchObject({ seatType: null, minFloor: null, maxFloor: null, maxRowNo: null, maxFrontNumber: null })
   })
 
   // 스탠딩에는 열이 없다 — `row_no`가 `RESERVED` 필수·`STANDING` NULL이다(ERD §3.6).
@@ -486,7 +488,7 @@ describe('티켓 상세에서 들어온 자동구매 등록', () => {
 
     await waitFor(() => expect(posted(requests)).toBeTruthy())
     const body = posted(requests)
-    expect(body).toMatchObject({ performanceId: 101, sessionId: 31, seatType: 'RESERVED', seatGrades: ['VIP석'], floors: [1], quantity: 2, maxUnitPrice: 9000 })
+    expect(body).toMatchObject({ performanceId: 101, sessionId: 31, seatType: 'RESERVED', seatGrades: ['VIP석'], minFloor: 1, maxFloor: 1, quantity: 2, maxUnitPrice: 9000 })
     expect(body).not.toHaveProperty('zone')
   })
 
@@ -504,7 +506,7 @@ describe('티켓 상세에서 들어온 자동구매 등록', () => {
     await user.click(screen.getByRole('button', { name: '자동구매 등록하기' }))
 
     await waitFor(() => expect(posted(requests)).toBeTruthy())
-    expect(posted(requests)).toMatchObject({ performanceId: 101, sessionId: null, seatGrades: [], floors: [] })
+    expect(posted(requests)).toMatchObject({ performanceId: 101, sessionId: null, seatGrades: [], minFloor: null, maxFloor: null })
   })
 
   it('매물을 못 읽으면 빈 폼으로 등록을 이어 간다', async () => {

@@ -851,7 +851,7 @@ class AutomaticPurchaseMatchingTest {
         AgentSpec s = spec.apply(new AgentSpec());
         Agent agent = agentRepository.saveAndFlush(Agent.register(
                 s.userId, s.paymentMethodId, PERFORMANCE, null, s.maxUnitPrice, s.quantity,
-                null, List.of(), List.of(), List.of(), null, null, null, null, false, List.of(), null,
+                null, List.of(), null, null, List.of(), null, null, null, null, false, List.of(), null,
                 Instant.now().plus(3, ChronoUnit.HOURS)));
         if (s.createdAt != null) {
             jdbcClient.sql("UPDATE agent SET created_at = :createdAt WHERE id = :id")

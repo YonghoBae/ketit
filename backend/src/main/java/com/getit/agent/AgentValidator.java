@@ -118,14 +118,7 @@ public class AgentValidator {
             errors.add(new FieldErrorItem("seatGrades", "SEAT_GRADE_INVALID",
                     "좌석등급 조건은 비우려면 빈 배열을 보내 주세요."));
         }
-        if (c.floors() == null) {
-            errors.add(new FieldErrorItem("floors", "SEAT_GRADE_INVALID",
-                    "층 조건은 비우려면 빈 배열을 보내 주세요."));
-        } else if (!c.floors().isEmpty() && !"RESERVED".equals(seatType)) {
-            // 스탠딩에는 층 개념이 없다(설계 §7.2).
-            errors.add(new FieldErrorItem("floors", "FLOOR_REQUIRES_RESERVED_SEAT_TYPE",
-                    "층 조건은 지정석을 선택했을 때만 쓸 수 있습니다."));
-        }
+        validateFloors(c, seatType, errors);
         if (c.zones() == null) {
             errors.add(new FieldErrorItem("zones", "ZONE_INVALID",
                     "구역 조건은 비우려면 빈 배열을 보내 주세요."));
@@ -145,6 +138,41 @@ public class AgentValidator {
             errors.add(new FieldErrorItem("adjacentOnly", "ADJACENCY_NOT_APPLICABLE",
                     "연석 조건은 지정석 2매 이상에서만 쓸 수 있습니다."));
         }
+    }
+
+    /**
+     * 층 범위. 지정석에만 있다 — {@code listing.floor}는 {@code RESERVED} 필수·{@code STANDING}
+     * NULL이다(ERD §3.6).
+     *
+     * <p><b>후보 목록과 대조하지 않는다.</b> 그 공연에 지금 그런 층의 매물이 있는지는 보지 않는다 —
+     * 에이전트는 아직 오지 않은 매물을 기다리는 것이라, 지금 없는 층이라고 막으면 매물이 하나도
+     * 없는 공연에는 층을 걸 수 없게 된다({@code AP-REG-009}). 없는 층을 적으면 안 잡힐 뿐이다.
+     */
+    private void validateFloors(Candidate c, String seatType, List<FieldErrorItem> errors) {
+        Integer min = c.minFloor();
+        Integer max = c.maxFloor();
+        if (min == null && max == null) {
+            return;
+        }
+        if (!"RESERVED".equals(seatType)) {
+            errors.add(new FieldErrorItem("minFloor", "FLOOR_REQUIRES_RESERVED_SEAT_TYPE",
+                    "층 조건은 지정석을 선택했을 때만 쓸 수 있습니다."));
+            return;
+        }
+        // 상한은 listing.floor가 담을 수 있는 범위와 같게만 둔다(ERD §3.6).
+        if (outsideFloorBounds(min) || outsideFloorBounds(max)) {
+            errors.add(new FieldErrorItem("minFloor", "FLOOR_RANGE_INVALID",
+                    "층은 -10에서 99 사이여야 합니다."));
+            return;
+        }
+        if (min != null && max != null && min > max) {
+            errors.add(new FieldErrorItem("minFloor", "FLOOR_RANGE_INVALID",
+                    "층 하한은 상한보다 클 수 없습니다."));
+        }
+    }
+
+    private static boolean outsideFloorBounds(Integer floor) {
+        return floor != null && (floor < -10 || floor > 99);
     }
 
     /**
@@ -276,7 +304,8 @@ public class AgentValidator {
             Long paymentMethodId,
             String seatType,
             List<String> seatGrades,
-            List<Integer> floors,
+            Integer minFloor,
+            Integer maxFloor,
             List<String> zones,
             Integer minRowNo,
             Integer maxRowNo,

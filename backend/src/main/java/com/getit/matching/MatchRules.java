@@ -63,11 +63,8 @@ public final class MatchRules {
         if (!agent.getSeatGrades().isEmpty() && !agent.getSeatGrades().contains(listing.seatGrade())) {
             return false;
         }
-        if (!agent.getFloors().isEmpty()) {
-            // 판매자가 층을 적지 않았으면 판정할 수 없으므로 불일치다.
-            if (listing.floor() == null || !agent.getFloors().contains(listing.floor())) {
-                return false;
-            }
+        if (!matchesFloor(agent, listing)) {
+            return false;
         }
         if (!agent.getZones().isEmpty()) {
             // 구역은 판매자 선택 입력이라 비어 있을 수 있다. 값이 없으면 판정 불가 = 불일치다
@@ -78,6 +75,26 @@ public final class MatchRules {
             }
         }
         return matchesRow(agent, listing) && matchesFrontNumber(agent, listing);
+    }
+
+    /**
+     * 층 범위. 열·앞번호와 같은 모양이며 {@code listing.floor}와 정수로 비교한다
+     * ({@code AP-MATCH-005}).
+     *
+     * <p>판매자가 층을 적지 않았으면(스탠딩) 판정할 수 없으므로 불일치다({@code AP-MATCH-006}).
+     * 조건을 걸지 않으면 그런 매물도 그대로 후보다.
+     */
+    private static boolean matchesFloor(Agent agent, ListingRow listing) {
+        Integer min = agent.getMinFloor();
+        Integer max = agent.getMaxFloor();
+        if (min == null && max == null) {
+            return true;
+        }
+        Integer floor = listing.floor();
+        if (floor == null) {
+            return false;
+        }
+        return (min == null || floor >= min) && (max == null || floor <= max);
     }
 
     /**

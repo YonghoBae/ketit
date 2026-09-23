@@ -101,13 +101,13 @@ class AgentApiTest {
     @Test
     @DisplayName("등록하면 ACTIVE·version 0으로 생기고 조건이 그대로 돌아온다")
     void register() throws Exception {
-        mockMvc.perform(createRequest(body(CARD, 120000, 2, "RESERVED", "[\"VIP\"]", "[1]", true)))
+        mockMvc.perform(createRequest(body(CARD, 120000, 2, "RESERVED", "[\"VIP\"]", "\"minFloor\":1,\"maxFloor\":1,", true)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("ACTIVE"))
                 .andExpect(jsonPath("$.version").value(0))
                 .andExpect(jsonPath("$.maxUnitPrice").value(120000))
                 .andExpect(jsonPath("$.seatGrades[0]").value("VIP"))
-                .andExpect(jsonPath("$.floors[0]").value(1))
+                .andExpect(jsonPath("$.minFloor").value(1)).andExpect(jsonPath("$.maxFloor").value(1))
                 .andExpect(jsonPath("$.adjacentOnly").value(true))
                 .andExpect(jsonPath("$.orderId").doesNotExist());
     }
@@ -128,7 +128,7 @@ class AgentApiTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.seatGrades").isArray())
                 .andExpect(jsonPath("$.seatGrades").isEmpty())
-                .andExpect(jsonPath("$.floors").isEmpty())
+                .andExpect(jsonPath("$.minFloor").isEmpty())
                 .andExpect(jsonPath("$.deliveryMethods").isEmpty())
                 .andExpect(jsonPath("$.seatType").value(org.hamcrest.Matchers.nullValue()));
     }
@@ -139,7 +139,7 @@ class AgentApiTest {
         mockMvc.perform(post("/api/automatic-purchases")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(body(CARD, 120000, 1, null, "[]", "[]", false)))
+                        .content(body(CARD, 120000, 1, null, "[]", "", false)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REQUIRED"));
     }
@@ -147,7 +147,7 @@ class AgentApiTest {
     @Test
     @DisplayName("같은 키·같은 지문의 재전송은 새 에이전트를 만들지 않고 원 응답을 재생한다")
     void idempotentReplay() throws Exception {
-        String payload = body(CARD, 120000, 1, null, "[]", "[]", false);
+        String payload = body(CARD, 120000, 1, null, "[]", "", false);
         // createRequest()는 매번 새 키를 붙이므로 여기서는 요청을 직접 짠다.
         String first = mockMvc.perform(post("/api/automatic-purchases")
                         .header("Authorization", "Bearer " + token)
@@ -176,7 +176,7 @@ class AgentApiTest {
     @Test
     @DisplayName("연석 조건은 지정석 2매 이상에서만 쓸 수 있다")
     void adjacencyNotApplicable() throws Exception {
-        mockMvc.perform(createRequest(body(CARD, 120000, 1, "RESERVED", "[]", "[]", true)))
+        mockMvc.perform(createRequest(body(CARD, 120000, 1, "RESERVED", "[]", "", true)))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.fieldErrors[?(@.code=='ADJACENCY_NOT_APPLICABLE')]").exists());
@@ -185,16 +185,38 @@ class AgentApiTest {
     @Test
     @DisplayName("층 조건은 지정석에서만, 단가는 1000원 단위다")
     void floorAndPriceRules() throws Exception {
-        mockMvc.perform(createRequest(body(CARD, 120500, 1, "STANDING", "[]", "[2]", false)))
+        mockMvc.perform(createRequest(body(CARD, 120500, 1, "STANDING", "[]", "\"minFloor\":2,\"maxFloor\":2,", false)))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.fieldErrors[?(@.code=='FLOOR_REQUIRES_RESERVED_SEAT_TYPE')]").exists())
                 .andExpect(jsonPath("$.fieldErrors[?(@.code=='MAX_UNIT_PRICE_INVALID')]").exists());
     }
 
+    /**
+     * 층은 후보 목록에 매이지 않는다({@code AP-REG-009}). 그 공연에 그런 층의 매물이 하나도
+     * 없어도 등록은 된다 — 안 잡힐 뿐이다. 서버가 보는 것은 범위의 모양뿐이다.
+     */
+    @Test
+    @DisplayName("층 범위는 후보와 무관하게 저장되고 하한이 상한보다 크면 422다")
+    void floorRangeIgnoresAggregate() throws Exception {
+        // 이 공연에는 매물이 한 건도 없다. 그래도 41~42층이 그대로 저장된다.
+        mockMvc.perform(createRequest(body(CARD, 120000, 1, "RESERVED", "[]", "\"minFloor\":41,\"maxFloor\":42,", false)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.minFloor").value(41))
+                .andExpect(jsonPath("$.maxFloor").value(42));
+
+        mockMvc.perform(createRequest(body(CARD, 120000, 1, "RESERVED", "[]", "\"minFloor\":5,\"maxFloor\":3,", false)))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.fieldErrors[?(@.code=='FLOOR_RANGE_INVALID')]").exists());
+
+        mockMvc.perform(createRequest(body(CARD, 120000, 1, "RESERVED", "[]", "\"minFloor\":100,\"maxFloor\":null,", false)))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.fieldErrors[?(@.code=='FLOOR_RANGE_INVALID')]").exists());
+    }
+
     @Test
     @DisplayName("매수는 판매 매물과 동일하게 1매 이상 20매 이하다")
     void quantityRange() throws Exception {
-        mockMvc.perform(createRequest(body(CARD, 120000, 21, null, "[]", "[]", false)))
+        mockMvc.perform(createRequest(body(CARD, 120000, 21, null, "[]", "", false)))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.fieldErrors[?(@.field=='quantity' && @.code=='QUANTITY_INVALID')]").exists());
@@ -205,7 +227,7 @@ class AgentApiTest {
     void storesZonesAndFrontNumberRange() throws Exception {
         String payload = """
                 {"performanceId":%d,"sessionId":%d,"maxUnitPrice":120000,"quantity":1,
-                 "paymentMethodId":%d,"seatType":"RESERVED","seatGrades":[],"floors":[1],
+                 "paymentMethodId":%d,"seatType":"RESERVED","seatGrades":[],"minFloor":1,"maxFloor":1,
                  "zones":["A구역","플로어"],"minFrontNumber":5,"maxFrontNumber":15,
                  "adjacentOnly":false,"deliveryMethods":["PIN"],"expiresAt":"%s"}
                 """.formatted(PERFORMANCE, SESSION, CARD, plusHoursKst(3));
@@ -223,7 +245,7 @@ class AgentApiTest {
     void rowRangeRules() throws Exception {
         String standing = """
                 {"performanceId":%d,"sessionId":%d,"maxUnitPrice":120000,"quantity":1,
-                 "paymentMethodId":%d,"seatType":"STANDING","seatGrades":[],"floors":[],
+                 "paymentMethodId":%d,"seatType":"STANDING","seatGrades":[],"minFloor":null,"maxFloor":null,
                  "zones":[],"minRowNo":3,
                  "adjacentOnly":false,"deliveryMethods":["PIN"],"expiresAt":"%s"}
                 """.formatted(PERFORMANCE, SESSION, CARD, plusHoursKst(3));
@@ -233,7 +255,7 @@ class AgentApiTest {
 
         String inverted = """
                 {"performanceId":%d,"sessionId":%d,"maxUnitPrice":120000,"quantity":1,
-                 "paymentMethodId":%d,"seatType":"RESERVED","seatGrades":[],"floors":[],
+                 "paymentMethodId":%d,"seatType":"RESERVED","seatGrades":[],"minFloor":null,"maxFloor":null,
                  "zones":[],"minRowNo":12,"maxRowNo":3,
                  "adjacentOnly":false,"deliveryMethods":["PIN"],"expiresAt":"%s"}
                 """.formatted(PERFORMANCE, SESSION, CARD, plusHoursKst(3));
@@ -243,7 +265,7 @@ class AgentApiTest {
 
         String ok = """
                 {"performanceId":%d,"sessionId":%d,"maxUnitPrice":120000,"quantity":1,
-                 "paymentMethodId":%d,"seatType":"RESERVED","seatGrades":[],"floors":[],
+                 "paymentMethodId":%d,"seatType":"RESERVED","seatGrades":[],"minFloor":null,"maxFloor":null,
                  "zones":[],"minRowNo":3,"maxRowNo":12,
                  "adjacentOnly":false,"deliveryMethods":["PIN"],"expiresAt":"%s"}
                 """.formatted(PERFORMANCE, SESSION, CARD, plusHoursKst(3));
@@ -258,7 +280,7 @@ class AgentApiTest {
     void zoneCountCapped() throws Exception {
         String many = """
                 {"performanceId":%d,"sessionId":%d,"maxUnitPrice":120000,"quantity":1,
-                 "paymentMethodId":%d,"seatType":null,"seatGrades":[],"floors":[],
+                 "paymentMethodId":%d,"seatType":null,"seatGrades":[],"minFloor":null,"maxFloor":null,
                  "zones":["1","2","3","4","5","6","7","8","9","10","11"],
                  "adjacentOnly":false,"deliveryMethods":["PIN"],"expiresAt":"%s"}
                 """.formatted(PERFORMANCE, SESSION, CARD, plusHoursKst(3));
@@ -273,7 +295,7 @@ class AgentApiTest {
     void frontNumberRangeInverted() throws Exception {
         String payload = """
                 {"performanceId":%d,"sessionId":%d,"maxUnitPrice":120000,"quantity":1,
-                 "paymentMethodId":%d,"seatType":"RESERVED","seatGrades":[],"floors":[],
+                 "paymentMethodId":%d,"seatType":"RESERVED","seatGrades":[],"minFloor":null,"maxFloor":null,
                  "zones":[],"minFrontNumber":30,"maxFrontNumber":10,
                  "adjacentOnly":false,"deliveryMethods":["PIN"],"expiresAt":"%s"}
                 """.formatted(PERFORMANCE, SESSION, CARD, plusHoursKst(3));
@@ -288,7 +310,7 @@ class AgentApiTest {
     void frontNumberNeedsSeatType() throws Exception {
         String payload = """
                 {"performanceId":%d,"sessionId":%d,"maxUnitPrice":120000,"quantity":1,
-                 "paymentMethodId":%d,"seatType":null,"seatGrades":[],"floors":[],
+                 "paymentMethodId":%d,"seatType":null,"seatGrades":[],"minFloor":null,"maxFloor":null,
                  "zones":[],"minFrontNumber":5,
                  "adjacentOnly":false,"deliveryMethods":["PIN"],"expiresAt":"%s"}
                 """.formatted(PERFORMANCE, SESSION, CARD, plusHoursKst(3));
@@ -303,7 +325,7 @@ class AgentApiTest {
     void singularZoneFieldStillRejected() throws Exception {
         String payload = """
                 {"performanceId":%d,"sessionId":%d,"maxUnitPrice":120000,"quantity":1,
-                 "paymentMethodId":%d,"seatType":null,"seatGrades":[],"floors":[],
+                 "paymentMethodId":%d,"seatType":null,"seatGrades":[],"minFloor":null,"maxFloor":null,
                  "zone":"A구역",
                  "adjacentOnly":false,"deliveryMethods":["PIN"],"expiresAt":"%s"}
                 """.formatted(PERFORMANCE, SESSION, CARD, plusHoursKst(3));
@@ -343,7 +365,7 @@ class AgentApiTest {
     @Test
     @DisplayName("해지된 결제수단은 422가 아니라 409다")
     void revokedPaymentMethodIsConflict() throws Exception {
-        mockMvc.perform(createRequest(body(REVOKED_CARD, 50000, 1, null, "[]", "[]", false)))
+        mockMvc.perform(createRequest(body(REVOKED_CARD, 50000, 1, null, "[]", "", false)))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("PAYMENT_METHOD_INVALID"));
     }
@@ -351,7 +373,7 @@ class AgentApiTest {
     @Test
     @DisplayName("타인 소유 결제수단은 존재를 숨기지 않고 403이다")
     void othersPaymentMethodIsForbidden() throws Exception {
-        mockMvc.perform(createRequest(body(OTHER_CARD, 50000, 1, null, "[]", "[]", false)))
+        mockMvc.perform(createRequest(body(OTHER_CARD, 50000, 1, null, "[]", "", false)))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
@@ -587,19 +609,19 @@ class AgentApiTest {
     }
 
     private String body(long cardId, int price, int quantity, String seatType,
-            String seatGrades, String floors, boolean adjacentOnly) {
+            String seatGrades, String floorRange, boolean adjacentOnly) {
         return """
                 {"performanceId":%d,"sessionId":%d,"maxUnitPrice":%d,"quantity":%d,
-                 "paymentMethodId":%d,"seatType":%s,"seatGrades":%s,"floors":%s,
+                 "paymentMethodId":%d,"seatType":%s,"seatGrades":%s,%s
                  "adjacentOnly":%s,"deliveryMethods":["PIN"],"expiresAt":"%s"}
                 """.formatted(PERFORMANCE, SESSION, price, quantity, cardId,
                 seatType == null ? "null" : "\"" + seatType + "\"",
-                seatGrades, floors, adjacentOnly, plusHoursKst(3));
+                seatGrades, floorRange, adjacentOnly, plusHoursKst(3));
     }
 
     private long createAgent() throws Exception {
         String response = mockMvc.perform(
-                        createRequest(body(CARD, 120000, 2, "RESERVED", "[\"VIP\"]", "[1]", true)))
+                        createRequest(body(CARD, 120000, 2, "RESERVED", "[\"VIP\"]", "\"minFloor\":1,\"maxFloor\":1,", true)))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         return Long.parseLong(response.replaceAll(".*\"id\"\\s*:\\s*(\\d+).*", "$1"));

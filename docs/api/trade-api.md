@@ -815,7 +815,8 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
   },
   "seatType": "RESERVED",
   "seatGrades": ["VIP"],
-  "floors": [1],
+  "minFloor": 1,
+  "maxFloor": 1,
   "zones": ["A"],
   "minRowNo": 3,
   "maxRowNo": 12,
@@ -831,8 +832,8 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 }
 ```
 
-- 복수 선택 조건 `seatGrades`·`floors`·`zones`·`deliveryMethods`는 **절대 `null`이 아니다.** `[]`가 제한 없음이고 비어 있지 않은 배열은 그중 하나 일치다.
-- `sessionId`·`seatType`·`minRowNo`·`maxRowNo`·`minFrontNumber`·`maxFrontNumber`·`minSellerReviewScore`의 `null`과 `adjacentOnly = false`가 제한 없음이다.
+- 복수 선택 조건 `seatGrades`·`zones`·`deliveryMethods`는 **절대 `null`이 아니다.** `[]`가 제한 없음이고 비어 있지 않은 배열은 그중 하나 일치다.
+- `sessionId`·`seatType`·`minFloor`·`maxFloor`·`minRowNo`·`maxRowNo`·`minFrontNumber`·`maxFrontNumber`·`minSellerReviewScore`의 `null`과 `adjacentOnly = false`가 제한 없음이다.
 - `orderId`는 `status = DONE`일 때만 non-null이다. `payment`는 결제가 시작된 뒤 §1.13의 사용자 노출 상태(`AWAITING_RESULT`·`UNDER_REVIEW`·`PAID`·`FAILED`·`OFFSET_BY_REFUND`)로 채워진다.
 - `createdAt`은 우선순위 축이다. 수정·연장은 이 값을 현재 시각으로 갱신해 대기열 뒤로 이동시킨다(AP-REG-004).
 
@@ -848,7 +849,8 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | `QUANTITY_INVALID` | `quantity`는 1 이상 20 이하 정수. 판매 매물의 등록 상한과 같아 이 범위 밖의 매칭 불가능한 조건은 저장하지 않는다 | AP-MATCH-007 |
 | `SEAT_TYPE_INVALID` | `seatType`은 `RESERVED`·`STANDING`·`null` | 요구사항 §3.2 |
 | `SEAT_GRADE_INVALID` | `seatGrades` 항목은 문자열이며 배열은 `null`이 아니다 | AP-MATCH-006 |
-| `FLOOR_REQUIRES_RESERVED_SEAT_TYPE` | `floors`가 비어 있지 않으면 `seatType = RESERVED` | 설계 §7.2 |
+| `FLOOR_REQUIRES_RESERVED_SEAT_TYPE` | `minFloor`·`maxFloor`는 `seatType = RESERVED`일 때만 입력 가능. 스탠딩에는 층이 없다 | AP-REG-001, ERD §3.6 |
+| `FLOOR_RANGE_INVALID` | 각각 -10~99 정수이고, 둘 다 있으면 `minFloor <= maxFloor` | AP-REG-001 |
 | `FRONT_NUMBER_REQUIRES_SEAT_TYPE` | `minFrontNumber`·`maxFrontNumber`는 `seatType`이 non-null일 때만 입력 가능 | AP-REG-001, 설계 §7.2 |
 | `FRONT_NUMBER_RANGE_INVALID` | 각각 1 이상 정수이고, 둘 다 있으면 `minFrontNumber <= maxFrontNumber` | AP-REG-001 |
 | `ROW_REQUIRES_RESERVED_SEAT_TYPE` | `minRowNo`·`maxRowNo`는 `seatType = RESERVED`일 때만 입력 가능. 스탠딩에는 열이 없다 | AP-REG-001, ERD §3.6 |
@@ -890,7 +892,8 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
   "paymentMethodId": 7,
   "seatType": "RESERVED",
   "seatGrades": ["VIP"],
-  "floors": [1],
+  "minFloor": 1,
+  "maxFloor": 1,
   "zones": ["A"],
   "minRowNo": 3,
   "maxRowNo": 12,
@@ -908,8 +911,8 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | `performanceId`, `maxUnitPrice`, `quantity`, `paymentMethodId`, `expiresAt` | Y | 422 `VALIDATION_FAILED` |
 | `sessionId` | N | `null` = 전 회차 |
 | `seatType` | N | `null` = 둘 다 허용 |
-| `seatGrades`, `floors`, `zones`, `deliveryMethods` | N | `[]` = 제한 없음 |
-| `minRowNo`, `maxRowNo`, `minFrontNumber`, `maxFrontNumber` | N | `null` = 제한 없음 |
+| `seatGrades`, `zones`, `deliveryMethods` | N | `[]` = 제한 없음 |
+| `minFloor`, `maxFloor`, `minRowNo`, `maxRowNo`, `minFrontNumber`, `maxFrontNumber` | N | `null` = 제한 없음 |
 | `adjacentOnly` | N | `false` = 제한 없음 |
 | `minSellerReviewScore` | N | `null` = 제한 없음 |
 
@@ -968,7 +971,8 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
       "paymentMethodId": 7,
       "seatType": "RESERVED",
       "seatGrades": ["VIP"],
-      "floors": [1],
+      "minFloor": 1,
+      "maxFloor": 1,
       "zones": ["A"],
       "minRowNo": 3,
       "maxRowNo": 12,
@@ -994,7 +998,8 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
       "paymentMethodId": 7,
       "seatType": null,
       "seatGrades": [],
-      "floors": [],
+      "minFloor": null,
+      "maxFloor": null,
       "zones": [],
       "minRowNo": null,
       "maxRowNo": null,
@@ -1046,7 +1051,8 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
   },
   "seatType": "RESERVED",
   "seatGrades": ["VIP", "R"],
-  "floors": [1, 2],
+  "minFloor": 1,
+  "maxFloor": 2,
   "zones": ["A"],
   "minRowNo": null,
   "maxRowNo": null,
@@ -1094,7 +1100,8 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
   "version": 0,
   "maxUnitPrice": 135000,
   "seatGrades": ["VIP", "R"],
-  "floors": [],
+  "minFloor": null,
+  "maxFloor": null,
   "zones": [],
   "minRowNo": null,
   "maxRowNo": null,
@@ -1119,7 +1126,8 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
   "paymentMethodId": 7,
   "seatType": "RESERVED",
   "seatGrades": ["VIP", "R"],
-  "floors": [],
+  "minFloor": null,
+  "maxFloor": null,
   "zones": [],
   "minRowNo": null,
   "maxRowNo": null,
@@ -1239,7 +1247,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | `expiresAt` | Y | 원본의 만료시각은 이미 지났을 수 있으므로 항상 새로 지정한다. §3.2의 두 상한을 요청 시각 기준으로 검증한다 |
 | `paymentMethodId` | N | 생략하면 원본의 결제수단을 그대로 쓴다. 어느 경우든 `ACTIVE` + 식별자 확정 + 해지 지연 아님을 검증한다 |
 
-그 외 조건(`performanceId`, `sessionId`, `maxUnitPrice`, `quantity`, `seatType`, `seatGrades`, `floors`, `zones`, `minRowNo`, `maxRowNo`, `minFrontNumber`, `maxFrontNumber`, `adjacentOnly`, `deliveryMethods`, `minSellerReviewScore`)은 원본에서 그대로 복사한다. 조건을 바꾸려면 재생성 후 `PATCH`를 호출한다.
+그 외 조건(`performanceId`, `sessionId`, `maxUnitPrice`, `quantity`, `seatType`, `seatGrades`, `minFloor`, `maxFloor`, `zones`, `minRowNo`, `maxRowNo`, `minFrontNumber`, `maxFrontNumber`, `adjacentOnly`, `deliveryMethods`, `minSellerReviewScore`)은 원본에서 그대로 복사한다. 조건을 바꾸려면 재생성 후 `PATCH`를 호출한다.
 
 응답 `201 Created`
 
@@ -1256,7 +1264,8 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
   "paymentMethodId": 9,
   "seatType": null,
   "seatGrades": [],
-  "floors": [],
+  "minFloor": null,
+  "maxFloor": null,
   "zones": [],
   "minRowNo": null,
   "maxRowNo": null,

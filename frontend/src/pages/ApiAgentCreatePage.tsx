@@ -49,6 +49,14 @@ function frontNumberSummary(min: string, max: string) {
   return ''
 }
 
+/** 같은 요약의 층 판. 하한·상한이 같으면 `2~2층`이 아니라 `2층`으로 적는다. */
+function floorRangeSummary(min: string, max: string) {
+  if (min && max) return min === max ? `${min}층` : `${min}~${max}층`
+  if (min) return `${min}층 이상`
+  if (max) return `${max}층 이하`
+  return ''
+}
+
 /** 같은 요약의 열 판. 접미사 꼴인 이유는 `agentConditions`의 `rowRange`와 같다. */
 function rowRangeSummary(min: string, max: string) {
   if (min && max) return `${min}~${max}열`
@@ -101,7 +109,8 @@ export default function ApiAgentCreatePage() {
   const [grades, setGrades] = useState<string[]>([])
   const [sessionId, setSessionId] = useState('')
   const [seatGrades, setSeatGrades] = useState<string[]>([])
-  const [floors, setFloors] = useState<number[]>([])
+  const [minFloor, setMinFloor] = useState('')
+  const [maxFloor, setMaxFloor] = useState('')
   // 목록에서 고른 구역. 직접 적은 쪽은 `zoneText`이고, 실제로 보내는 값은 아래 `zones`가 고른다.
   const [pickedZones, setPickedZones] = useState<string[]>([])
   const [zoneText, setZoneText] = useState('')
@@ -196,10 +205,11 @@ export default function ApiAgentCreatePage() {
   function applySeatConditions(listing: ListingDetail) {
     setSessionId(String(listing.sessionId))
     setSeatGrades([listing.seatGrade])
-    setFloors(listing.seatType === 'RESERVED' && listing.floor !== null ? [listing.floor] : [])
+    const sameFloor = listing.seatType === 'RESERVED' && listing.floor !== null ? String(listing.floor) : ''
+    setMinFloor(sameFloor); setMaxFloor(sameFloor)
   }
   const clearSeatConditions = () => {
-    setSessionId(''); setSeatGrades([]); setFloors([]); setPickedZones([]); setZoneText('')
+    setSessionId(''); setSeatGrades([]); setMinFloor(''); setMaxFloor(''); setPickedZones([]); setZoneText('')
     setMinRowNo(''); setMaxRowNo('')
   }
 
@@ -233,7 +243,7 @@ export default function ApiAgentCreatePage() {
   const changeSeatType = (next: SeatType) => {
     setSeatType(next)
     // 열은 지정석에만 있다 — `row_no`가 `RESERVED` 필수·`STANDING` NULL이다(ERD §3.6).
-    if (next !== 'RESERVED') { setAdjacentOnly(false); setFloors([]); setMinRowNo(''); setMaxRowNo('') }
+    if (next !== 'RESERVED') { setAdjacentOnly(false); setMinFloor(''); setMaxFloor(''); setMinRowNo(''); setMaxRowNo('') }
     if (next === '') { setMinFrontNumber(''); setMaxFrontNumber('') }
   }
 
@@ -257,7 +267,7 @@ export default function ApiAgentCreatePage() {
   const zoneTooLong = tooLongZone !== undefined
   const zoneMessage = zoneTooMany ? `구역은 최대 ${ZONE_MAX_COUNT}개까지예요. 지금 ${typedZones.length}개 적었어요.`
     : tooLongZone ? `구역 하나는 ${ZONE_MAX_LENGTH}자까지예요. '${tooLongZone.slice(0, 8)}…'가 ${tooLongZone.length}자예요.`
-    : '아직 이 공연에 올라온 매물이 없어 고를 구역이 없어요. 적은 그대로 조건이 되니 판매자가 똑같이 적은 자리만 잡힙니다.'
+    : '아직 올라온 매물이 없어 고를 구역이 없어요. 티켓에 적힌 구역 이름을 적어 두면 그 구역 매물이 올라올 때 잡습니다. 공연장마다 표기가 달라, 다르게 적힌 매물은 못 잡을 수 있어요.'
 
 
   const createKey = useRef<MutationKey>(null)
@@ -280,7 +290,10 @@ export default function ApiAgentCreatePage() {
         maxUnitPrice: Number(maxUnitPrice), quantity: Number(quantity),
         paymentMethodId: Number(paymentMethodId), seatType: seatType ? seatType as 'RESERVED' | 'STANDING' : null,
         // 복수 선택 조건은 절대 `null`이 아니다 — `[]`가 제한 없음이다(trade-api.md §자동구매).
-        seatGrades, floors: seatType === 'RESERVED' ? floors : [], zones,
+        seatGrades, zones,
+        // 층·열은 지정석에만 있다(`FLOOR_REQUIRES_RESERVED_SEAT_TYPE`).
+        minFloor: seatType === 'RESERVED' && minFloor ? Number(minFloor) : null,
+        maxFloor: seatType === 'RESERVED' && maxFloor ? Number(maxFloor) : null,
         // 열은 지정석에만 있다(`ROW_REQUIRES_RESERVED_SEAT_TYPE`).
         minRowNo: seatType === 'RESERVED' && minRowNo ? Number(minRowNo) : null,
         maxRowNo: seatType === 'RESERVED' && maxRowNo ? Number(maxRowNo) : null,
@@ -310,7 +323,7 @@ export default function ApiAgentCreatePage() {
     pickedSession ? sessionTime.format(new Date(pickedSession.startsAt)) : '',
     seatType ? seatTypeOptions.find(([value]) => value === seatType)?.[1] ?? '' : '',
     seatGrades.join('·'),
-    floors.length ? `${floors.join('·')}층` : '',
+    seatType === 'RESERVED' ? floorRangeSummary(minFloor, maxFloor) : '',
     zones.join('·'),
     seatType === 'RESERVED' ? rowRangeSummary(minRowNo, maxRowNo) : '',
     frontNumberSummary(minFrontNumber, maxFrontNumber),
@@ -398,29 +411,42 @@ export default function ApiAgentCreatePage() {
             <ChoiceChips multiple label="좌석 등급" options={grades.map((grade) => [grade, grade] as const)} value={seatGrades}
               onToggle={(next) => setSeatGrades((current) => toggle(current, next))} />
           </fieldset>}
-          {/* 층·구역 후보는 그 공연에 지금 올라온 매물에서 온다(`AP-REG-009`). 고를 값이 있는데
-              적게 하면 판매자 표기와 한 글자만 달라도 영원히 안 잡히는 조건이 만들어진다.
-              층은 후보가 없으면 줄 자체를 그리지 않는다 — 짐작해 적어 봐야 `1`·`2`뿐이고 맞는지는
-              매물이 올라와야 안다. 구역만 아래에서 직접 입력을 연다. */}
-          {seatType === 'RESERVED' && floorOptions.length > 0 && <fieldset className="grid min-w-0 gap-2">
-            <legend className="mb-1.5 text-sm font-semibold">층</legend>
-            <ChoiceChips multiple label="층" options={floorOptions.map((floor) => [String(floor), `${floor}층`] as const)}
-              value={floors.map(String)} onToggle={(next) => setFloors((current) => toggle(current, Number(next)))} />
+          {/* 층은 **후보에 매이지 않는다**(`AP-REG-009`). 예전에는 그 공연에 지금 올라온 매물에서
+              집계한 후보 중에서만 고르게 했는데, 그러면 매물이 하나도 없는 공연에서 층을 걸 방법이
+              사라진다 — 아직 오지 않은 매물을 기다리는 것이 에이전트의 본래 쓰임인데 그 경우에만
+              축 하나가 빠지는 셈이었다. `listing.floor`가 INT라 구역과 달리 표기가 갈라질 여지도
+              없어서, 열·앞번호와 같은 범위로 통일했다. 없는 층을 적으면 안 잡힐 뿐이다.
+              집계는 버리지 않고 "지금 올라온 층" 한 줄로 남긴다 — 강제가 아니라 참고다. */}
+          {seatType === 'RESERVED' && <fieldset className="grid min-w-0 gap-2">
+            <legend className="mb-1.5 text-sm font-semibold">층 범위</legend>
+            <div className="grid min-w-0 grid-cols-2 gap-3">
+              <input type="number" min={-10} max={99} inputMode="numeric" aria-label="층 하한" placeholder="하한" className={inputClass}
+                aria-describedby="floor-hint" value={minFloor} onChange={(event) => setMinFloor(event.target.value)} />
+              <input type="number" min={-10} max={99} inputMode="numeric" aria-label="층 상한" placeholder="상한" className={inputClass}
+                aria-describedby="floor-hint" value={maxFloor} onChange={(event) => setMaxFloor(event.target.value)} />
+            </div>
+            <p id="floor-hint" className="text-xs text-ink-secondary">
+              한쪽만 적어도 되고, 비우면 가리지 않아요.
+              {seatOptionsLoaded && (floorOptions.length > 0
+                ? ` 지금 올라온 매물은 ${floorOptions.join('·')}층이에요.`
+                : ' 아직 올라온 매물이 없어요 — 원하는 층을 적어 두면 그 층 매물이 올라올 때 잡습니다.')}
+            </p>
           </fieldset>}
           {zoneOptions.length > 0 && <fieldset className="grid min-w-0 gap-2">
             <legend className="mb-1.5 text-sm font-semibold">구역</legend>
             <ChoiceChips multiple label="구역" options={zoneOptions.map((zone) => [zone, zone] as const)}
               value={pickedZones} onToggle={(next) => setPickedZones((current) => toggle(current, next))} />
-            <p className="text-xs text-ink-secondary">지금 올라온 매물에 있는 구역이에요. 판매자가 다르게 적은 자리는 잡히지 않아요.</p>
+            <p className="text-xs text-ink-secondary">지금 올라온 매물에 있는 구역이에요. 티켓에 다르게 적힌 자리는 잡히지 않아요.</p>
           </fieldset>}
           {zoneFreeInput && <fieldset className="grid min-w-0 gap-2">
             <legend className="mb-1.5 text-sm font-semibold">구역</legend>
-            {/* 양식을 먼저 보여 준다. 자유 입력이라고 무엇이든 되는 칸이 아니고, 무엇이 되는지
-                적어 두지 않으면 사람마다 다른 모양으로 적어 놓고 왜 안 잡히는지 묻게 된다.
-                예시를 `A구역`이 아니라 `A`로 쓰는 이유는 판매 등록이 저장하는 값이 그 모양이기
-                때문이다(listing-api.md `"zone": "A"`) — 조건은 그 문자열과 정확히 일치해야 한다. */}
+            {/* 기준을 **티켓**으로 잡는다. 이 칸은 매물이 하나도 없을 때만 열리므로 "판매자가 적은
+                그대로"라고 하면 구매자에게 **아직 존재하지도 않는 사람**을 기준으로 적으라는 말이
+                된다. 티켓은 양쪽이 지금 손에 들고 있는 유일한 공통 기준이고, 판매 등록도 같은 말로
+                안내한다(`티켓에 적힌 표기 그대로`) — 두 화면이 같은 것을 가리켜야 표기가 수렴한다.
+                예시가 `A구역`이 아니라 `A`인 이유도 같다. 티켓에 그렇게 적혀 있다. */}
             <p className="text-xs text-ink-secondary">
-              <b className="text-ink">양식</b> 판매자가 적은 <b className="text-ink">그대로</b> · 쉼표로 구분 ·
+              <b className="text-ink">양식</b> 티켓에 적힌 구역 이름 <b className="text-ink">그대로</b> · 쉼표로 구분 ·
               값마다 1~{ZONE_MAX_LENGTH}자 · 최대 {ZONE_MAX_COUNT}개
             </p>
             <input type="text" className={`${inputClass} ${zoneTooMany || zoneTooLong ? 'border-orange' : ''}`}

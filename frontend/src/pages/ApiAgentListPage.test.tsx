@@ -12,7 +12,7 @@ vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ token: 'access-token'
 const agent: AutomaticPurchase = {
   id: 41, performanceId: 214, sessionId: null, maxUnitPrice: 90000, quantity: 1, paymentMethodId: 9,
   expiresAt: '2026-09-30T20:00:00+09:00', status: 'ACTIVE', version: 0, seatType: null, seatGrades: [],
-  floors: [], zones: [], minRowNo: null, maxRowNo: null, minFrontNumber: null, maxFrontNumber: null, adjacentOnly: false, deliveryMethods: [], minSellerReviewScore: null,
+  minFloor: null, maxFloor: null, zones: [], minRowNo: null, maxRowNo: null, minFrontNumber: null, maxFrontNumber: null, adjacentOnly: false, deliveryMethods: [], minSellerReviewScore: null,
   createdAt: '2026-09-20T10:00:00+09:00', orderId: null, sourceAgentId: null,
 }
 

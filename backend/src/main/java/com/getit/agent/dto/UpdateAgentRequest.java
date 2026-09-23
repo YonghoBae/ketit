@@ -33,8 +33,11 @@ public class UpdateAgentRequest {
     private List<String> seatGrades;
     private boolean seatGradesPresent;
 
-    private List<Integer> floors;
-    private boolean floorsPresent;
+    private Integer minFloor;
+    private boolean minFloorPresent;
+
+    private Integer maxFloor;
+    private boolean maxFloorPresent;
 
     private List<String> zones;
     private boolean zonesPresent;
@@ -136,17 +139,30 @@ public class UpdateAgentRequest {
         return seatGradesPresent;
     }
 
-    public List<Integer> getFloors() {
-        return floors;
+    public Integer getMinFloor() {
+        return minFloor;
     }
 
-    public void setFloors(List<Integer> value) {
-        this.floors = value;
-        this.floorsPresent = true;
+    public void setMinFloor(Integer value) {
+        this.minFloor = value;
+        this.minFloorPresent = true;
     }
 
-    public boolean hasFloors() {
-        return floorsPresent;
+    public boolean hasMinFloor() {
+        return minFloorPresent;
+    }
+
+    public Integer getMaxFloor() {
+        return maxFloor;
+    }
+
+    public void setMaxFloor(Integer value) {
+        this.maxFloor = value;
+        this.maxFloorPresent = true;
+    }
+
+    public boolean hasMaxFloor() {
+        return maxFloorPresent;
     }
 
     public List<String> getZones() {

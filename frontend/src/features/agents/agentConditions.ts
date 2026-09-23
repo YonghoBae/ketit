@@ -11,8 +11,17 @@ function frontNumber(agent: AutomaticPurchase): string {
   return ''
 }
 
+/** 층 범위. 열과 같은 접미사 꼴이다(`1~3층`). */
+export function floorRange(agent: AutomaticPurchase): string {
+  const { minFloor: min, maxFloor: max } = agent
+  if (min !== null && max !== null) return min === max ? `${min}층` : `${min}~${max}층`
+  if (min !== null) return `${min}층 이상`
+  if (max !== null) return `${max}층 이하`
+  return ''
+}
+
 /**
- * 열 범위. 앞번호와 달리 **접미사 꼴**(`3~12열`)이다 — 층을 `1·2층`으로 적는 것과 맞추고,
+ * 열 범위. 앞번호와 달리 **접미사 꼴**(`3~12열`)이다 — 층을 `1~3층`으로 적는 것과 맞추고,
  * `열 3 이상`처럼 앞에 붙이면 우리말로 읽히지 않는다.
  */
 export function rowRange(agent: AutomaticPurchase): string {
@@ -59,7 +68,7 @@ export function conditionChips(agent: AutomaticPurchase): string[] {
   chips.push(agent.sessionId === null ? '전체 회차' : `회차 #${agent.sessionId}`)
   if (agent.seatType) chips.push(SEAT_TYPE[agent.seatType] ?? agent.seatType)
   if (agent.seatGrades.length) chips.push(agent.seatGrades.join('·'))
-  if (agent.floors.length) chips.push(`${agent.floors.join('·')}층`)
+  if (floorRange(agent)) chips.push(floorRange(agent))
   if (agent.zones.length) chips.push(agent.zones.join('·'))
   if (rowRange(agent)) chips.push(rowRange(agent))
   if (frontNumber(agent)) chips.push(frontNumber(agent))
@@ -81,7 +90,7 @@ export function conditionRows(agent: AutomaticPurchase): { label: string; value:
     { label: '회차', value: agent.sessionId === null ? '전체 회차' : `회차 #${agent.sessionId}` },
     { label: '좌석 형태', value: agent.seatType ? (SEAT_TYPE[agent.seatType] ?? agent.seatType) : none },
     { label: '좌석 등급', value: agent.seatGrades.length ? agent.seatGrades.join(' · ') : none },
-    { label: '층', value: agent.floors.length ? `${agent.floors.join(' · ')}층` : none },
+    { label: '층', value: floorRange(agent) || none },
     { label: '구역', value: agent.zones.length ? agent.zones.join(' · ') : none },
     { label: '열', value: rowRange(agent) || none },
     { label: '앞번호', value: frontNumber(agent) || none },

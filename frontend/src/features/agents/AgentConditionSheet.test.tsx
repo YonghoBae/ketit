@@ -6,7 +6,7 @@ import AgentConditionSheet from './AgentConditionSheet'
 const agent: AutomaticPurchase = {
   id: 1, performanceId: 101, sessionId: null, maxUnitPrice: 120000, quantity: 2,
   paymentMethodId: 7, expiresAt: '2026-09-23T03:00:00+09:00', status: 'ACTIVE', version: 0,
-  seatType: 'RESERVED', seatGrades: ['VIP'], floors: [], zones: [], minRowNo: null, maxRowNo: null, minFrontNumber: null, maxFrontNumber: null,
+  seatType: 'RESERVED', seatGrades: ['VIP'], minFloor: null, maxFloor: null, zones: [], minRowNo: null, maxRowNo: null, minFrontNumber: null, maxFrontNumber: null,
   adjacentOnly: false, deliveryMethods: [], minSellerReviewScore: null,
   createdAt: '2026-09-23T00:00:00+09:00', orderId: null, sourceAgentId: null, payment: null,
 }

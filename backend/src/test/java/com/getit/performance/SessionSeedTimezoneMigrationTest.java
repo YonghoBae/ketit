@@ -65,10 +65,10 @@ class SessionSeedTimezoneMigrationTest {
         jdbc.sql("""
                 INSERT INTO agent
                     (id, user_id, payment_method_id, performance_id, session_id, max_unit_price, quantity,
-                     seat_grades, floors, delivery_methods, expires_at, created_at, updated_at)
+                     seat_grades, delivery_methods, expires_at, created_at, updated_at)
                 VALUES
                     (61998, 61998, 61998, 61998, 5751, 100000, 1,
-                     JSON_ARRAY(), JSON_ARRAY(), JSON_ARRAY(), '2026-10-01 04:00:00', UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
+                     JSON_ARRAY(), JSON_ARRAY(), '2026-10-01 04:00:00', UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
                 """).update();
     }
 

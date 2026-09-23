@@ -8,7 +8,7 @@ const NOW = Date.parse('2026-09-23T00:00:00+09:00')
 const agent: AutomaticPurchase = {
   id: 1, performanceId: 101, sessionId: null, maxUnitPrice: 120000, quantity: 2,
   paymentMethodId: 7, expiresAt: new Date(NOW + 192 * 60_000).toISOString(),
-  status: 'ACTIVE', version: 0, seatType: null, seatGrades: [], floors: [], zones: [], minRowNo: null, maxRowNo: null, minFrontNumber: null,
+  status: 'ACTIVE', version: 0, seatType: null, seatGrades: [], minFloor: null, maxFloor: null, zones: [], minRowNo: null, maxRowNo: null, minFrontNumber: null,
   maxFrontNumber: null, adjacentOnly: false, deliveryMethods: [], minSellerReviewScore: null,
   createdAt: '2026-09-23T00:00:00+09:00', orderId: null, sourceAgentId: null, payment: null,
 }
