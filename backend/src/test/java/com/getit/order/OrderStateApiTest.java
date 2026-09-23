@@ -140,7 +140,8 @@ class OrderStateApiTest {
     @DisplayName("허용 다음 행동이 역할로 갈리고 구매자에게는 CANCEL이 없다")
     void allowedActionsAreRoleFiltered() throws Exception {
         mockMvc.perform(get("/api/orders/" + orderId).header("Authorization", "Bearer " + buyerToken))
-                .andExpect(jsonPath("$.allowedActions", org.hamcrest.Matchers.contains("OPEN_DISPUTE")));
+                .andExpect(jsonPath("$.allowedActions", org.hamcrest.Matchers.containsInAnyOrder(
+                        "MARK_TICKET_RECEIVED", "OPEN_DISPUTE")));
 
         mockMvc.perform(get("/api/orders/" + orderId).header("Authorization", "Bearer " + sellerToken))
                 .andExpect(jsonPath("$.allowedActions", org.hamcrest.Matchers.containsInAnyOrder(
@@ -191,6 +192,22 @@ class OrderStateApiTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"version\":0}"))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("구매자는 실제 수령을 확인해 판매자 전달 버튼 누락을 보완할 수 있다")
+    void ticketReceivedByBuyer() throws Exception {
+        mockMvc.perform(post("/api/orders/" + orderId + "/ticket-received")
+                        .header("Authorization", "Bearer " + buyerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"version\":0}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("TICKET_SENT"))
+                .andExpect(jsonPath("$.version").value(1));
+
+        mockMvc.perform(get("/api/orders/" + orderId).header("Authorization", "Bearer " + buyerToken))
+                .andExpect(jsonPath("$.allowedActions", org.hamcrest.Matchers.containsInAnyOrder(
+                        "CONFIRM", "OPEN_DISPUTE")));
     }
 
     @Test

@@ -75,7 +75,7 @@ export type Order = {
   id: number; listingId: number; buyerId: number; sellerId: number; status: OrderStatus
   unitPrice: number; quantity: number; shippingFee: number; totalAmount: number
   pointsUsed: number; cardChargedAmount: number; version: number
-  allowedActions?: ('CONFIRM' | 'OPEN_DISPUTE' | 'MARK_TICKET_SENT' | 'CANCEL')[]
+  allowedActions?: ('CONFIRM' | 'OPEN_DISPUTE' | 'MARK_TICKET_SENT' | 'MARK_TICKET_RECEIVED' | 'CANCEL')[]
   disputableUntil?: string
   disputeStatus?: 'OPEN' | 'RESOLVED' | null
   /**
@@ -123,7 +123,7 @@ export type BuyerOrderItem = {
   disputeStatus: 'OPEN' | 'RESOLVED' | null
   autoConfirmAt: string
   disputableUntil: string
-  allowedActions: ('CONFIRM' | 'OPEN_DISPUTE')[]
+  allowedActions: ('CONFIRM' | 'OPEN_DISPUTE' | 'MARK_TICKET_RECEIVED')[]
   createdAt: string
 }
 
@@ -288,6 +288,7 @@ export const tradeApi = {
   orders: (token: string, filters: { status?: string; cursor?: string; limit?: number } = {}) => apiRequest<Page<BuyerOrderItem>>(`/api/orders${toQuery(filters)}`, { token }),
   sellerOrders: (token: string, filters: { status?: string; cursor?: string; limit?: number } = {}) => apiRequest<Page<SellerOrderItem>>(`/api/seller/orders${toQuery(filters)}`, { token }),
   markTicketSent: (token: string, id: number, version: number) => apiRequest<Order>(`/api/orders/${id}/ticket-sent`, { method: 'POST', token, body: { version } }),
+  markTicketReceived: (token: string, id: number, version: number) => apiRequest<Order>(`/api/orders/${id}/ticket-received`, { method: 'POST', token, body: { version } }),
   confirmOrder: (token: string, id: number, version: number) => apiRequest<Order>(`/api/orders/${id}/confirm`, { method: 'POST', token, body: { version }, idempotencyKey: createIdempotencyKey() }),
   cancelOrder: (token: string, id: number, version: number, reason: string) => apiRequest<Order>(`/api/orders/${id}/cancel`, { method: 'POST', token, body: { version, reason }, idempotencyKey: createIdempotencyKey() }),
   createDispute: (token: string, id: number, body: FormData) => apiRequest<Dispute>(`/api/orders/${id}/disputes`, { method: 'POST', token, body }),

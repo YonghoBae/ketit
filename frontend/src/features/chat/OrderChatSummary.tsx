@@ -63,12 +63,13 @@ export default function OrderChatSummary({ orderId }: { orderId: number }) {
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState<unknown>(null)
   const [confirmOpen, setConfirmOpen] = useState(false)
+  const [receiptOpen, setReceiptOpen] = useState(false)
   const [cancelOpen, setCancelOpen] = useState(false)
   const [reason, setReason] = useState('')
   const mutate = async (action: () => Promise<unknown>) => {
     if (busy) return
     setBusy(true); setActionError(null)
-    try { await action(); setConfirmOpen(false); setCancelOpen(false); setReason(''); await reload() }
+    try { await action(); setConfirmOpen(false); setReceiptOpen(false); setCancelOpen(false); setReason(''); await reload() }
     catch (cause) { setActionError(cause) }
     finally { setBusy(false) }
   }
@@ -94,11 +95,13 @@ export default function OrderChatSummary({ orderId }: { orderId: number }) {
       <section className="grid gap-3 rounded-lg border border-line bg-surface p-4"><h2 className="font-bold text-ink">다음 할 일</h2>
         <div className="grid gap-2 sm:grid-cols-2"><OrderChatLink orderId={data.id} />
           {data.allowedActions?.includes('MARK_TICKET_SENT') && <Button busy={busy} onClick={() => token && void mutate(() => tradeApi.markTicketSent(token, data.id, data.version))}>티켓 전달 완료</Button>}
+          {data.allowedActions?.includes('MARK_TICKET_RECEIVED') && <Button busy={busy} onClick={() => setReceiptOpen(true)}>티켓 수령 확인</Button>}
           {data.allowedActions?.includes('CONFIRM') && <Button busy={busy} onClick={() => setConfirmOpen(true)}>구매확정</Button>}
           {data.allowedActions?.includes('OPEN_DISPUTE') && <Link className={buttonClass('secondary')} to={`/trade/${data.id}/dispute`}>문제 신고</Link>}
           {data.allowedActions?.includes('CANCEL') && <Button variant="danger" disabled={busy} onClick={() => setCancelOpen(value => !value)}>판매 취소</Button>}
         </div>
         {cancelOpen && <form className="grid gap-2 rounded-md bg-soft p-3" onSubmit={event => { event.preventDefault(); if (token && reason.trim()) void mutate(() => tradeApi.cancelOrder(token, data.id, data.version, reason.trim())) }}><label className="text-sm font-bold" htmlFor="cancel-reason">취소 사유</label><textarea id="cancel-reason" value={reason} maxLength={500} onChange={event => setReason(limitText(event.target.value, 500))} className="min-h-24 rounded-md border border-line bg-surface p-3" placeholder="구매자에게 전달할 취소 사유를 입력하세요." /><Button type="submit" variant="danger" busy={busy} disabled={!reason.trim()}>취소 확정</Button></form>}
+        {data.allowedActions?.includes('MARK_TICKET_SENT') && <p className="text-xs text-ink-secondary">티켓을 보냈다면 전달 완료를 눌러 구매자가 수령 확인과 구매확정을 진행할 수 있게 해주세요.</p>}
       </section>
       {!!actionError && <ChatError error={actionError} retry={() => void reload()} />}
       <Link className="inline-flex min-h-11 items-center justify-center text-sm font-bold text-ink-secondary underline" to="/chat">전체 주문 채팅 보기</Link>
@@ -107,6 +110,13 @@ export default function OrderChatSummary({ orderId }: { orderId: number }) {
         <div className="mt-4 flex gap-2">
           <Button variant="secondary" disabled={busy} onClick={() => setConfirmOpen(false)}>취소</Button>
           <Button busy={busy} onClick={() => token && void mutate(() => tradeApi.confirmOrder(token, data.id, data.version))}>구매확정</Button>
+        </div>
+      </Modal>
+      <Modal open={receiptOpen} onClose={() => { if (!busy) setReceiptOpen(false) }} title="티켓을 수령했나요?" placement="bottom">
+        <p className="text-sm leading-6 text-ink-secondary">실제로 티켓을 전달받은 경우에만 확인해주세요. 수령 확인 뒤에는 구매확정 버튼이 열리며, 문제가 있으면 문제 신고를 선택할 수 있어요.</p>
+        <div className="mt-4 flex gap-2">
+          <Button variant="secondary" disabled={busy} onClick={() => setReceiptOpen(false)}>아직 받지 못했어요</Button>
+          <Button busy={busy} onClick={() => token && void mutate(() => tradeApi.markTicketReceived(token, data.id, data.version))}>수령 확인</Button>
         </div>
       </Modal>
     </>}

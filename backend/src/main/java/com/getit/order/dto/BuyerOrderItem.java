@@ -96,7 +96,7 @@ public record BuyerOrderItem(
         boolean disputeOpen = "OPEN".equals(row.disputeStatus());
 
         if (row.status() == OrderStatus.PAID) {
-            return disputeOpen ? List.of() : List.of("OPEN_DISPUTE");
+            return disputeOpen ? List.of() : List.of("MARK_TICKET_RECEIVED", "OPEN_DISPUTE");
         }
         if (row.status() == OrderStatus.TICKET_SENT) {
             return disputeOpen ? List.of() : List.of("CONFIRM", "OPEN_DISPUTE");

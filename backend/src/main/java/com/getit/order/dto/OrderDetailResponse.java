@@ -137,6 +137,7 @@ public record OrderDetailResponse(
         }
         if (viewer == Viewer.BUYER) {
             if (status == OrderStatus.PAID) {
+                actions.add("MARK_TICKET_RECEIVED");
                 actions.add("OPEN_DISPUTE");
             }
             if (status == OrderStatus.TICKET_SENT) {
