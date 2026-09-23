@@ -6,6 +6,9 @@ import { cardClass } from '../my/ui'
 import { profileWorkspace } from './workspace'
 import Avatar from './Avatar'
 
+const MAX_PROFILE_IMAGE_BYTES = 5 * 1024 * 1024
+const PROFILE_IMAGE_TYPES = new Set(['image/jpeg', 'image/png'])
+
 /**
  * 프로필 사진 등록·교체·삭제(`ACC-PROF-006`).
  *
@@ -33,7 +36,18 @@ export default function ProfileImageCard({
 
   async function upload(file: File | undefined) {
     if (!file || busy) return
-    setNotice(''); setError(''); setBusy(true)
+    setNotice(''); setError('')
+    if (file.size > MAX_PROFILE_IMAGE_BYTES) {
+      setError('프로필 사진은 5MB 이하만 등록할 수 있어요.')
+      if (input.current) input.current.value = ''
+      return
+    }
+    if (!PROFILE_IMAGE_TYPES.has(file.type)) {
+      setError('JPEG 또는 PNG 형식의 사진만 등록할 수 있어요.')
+      if (input.current) input.current.value = ''
+      return
+    }
+    setBusy(true)
     try {
       const next = await profileWorkspace.uploadProfileImage(token, file)
       onChanged(next)

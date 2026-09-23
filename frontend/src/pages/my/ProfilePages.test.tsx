@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Link, MemoryRouter, Route, Routes } from 'react-router'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -163,6 +163,28 @@ describe('own violations', () => {
   })
 })
 describe('profile image card', () => {
+  it('용량이 큰 사진은 서버 요청 없이 즉시 안내한다', async () => {
+    const upload = vi.spyOn(profileWorkspace, 'uploadProfileImage')
+    renderAt()
+
+    const file = new File([new Uint8Array(5 * 1024 * 1024 + 1)], 'large.jpg', { type: 'image/jpeg' })
+    fireEvent.change(await screen.findByLabelText('사진 변경'), { target: { files: [file] } })
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('5MB 이하')
+    expect(upload).not.toHaveBeenCalled()
+  })
+
+  it('지원하지 않는 형식은 서버 요청 없이 즉시 안내한다', async () => {
+    const upload = vi.spyOn(profileWorkspace, 'uploadProfileImage')
+    renderAt()
+
+    const file = new File([new Uint8Array([1, 2, 3])], 'photo.webp', { type: 'image/webp' })
+    fireEvent.change(await screen.findByLabelText('사진 변경'), { target: { files: [file] } })
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('JPEG 또는 PNG')
+    expect(upload).not.toHaveBeenCalled()
+  })
+
   it('사진을 올리면 미리보기가 바뀌고 입력 중이던 닉네임이 남는다', async () => {
     const user = userEvent.setup()
     renderAt()
