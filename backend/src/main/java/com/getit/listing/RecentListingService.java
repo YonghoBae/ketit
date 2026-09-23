@@ -36,9 +36,9 @@ public class RecentListingService {
      * 동안 정렬 키가 변하지 않는다. 다만 페이지 사이에 등록된 매물은 이번 순회에서 보이지 않는다.
      * 커서가 과거 지점을 가리키기 때문이며, 등록 역순 목록의 정상 동작이라 보정하지 않는다.
      */
-    public RecentListingResponse.Page recent(String rawCursor, int limit) {
+    public RecentListingResponse.Page recent(String rawCursor, int limit, Long viewerId) {
         Instant pricedAt = Instant.now();
-        List<RecentListingRepository.Row> rows = repository.findRecent(pricedAt, cursors.decode(rawCursor), limit);
+        List<RecentListingRepository.Row> rows = repository.findRecent(pricedAt, cursors.decode(rawCursor), limit, viewerId);
         boolean hasNext = rows.size() > limit;
         List<RecentListingRepository.Row> page = hasNext ? rows.subList(0, limit) : rows;
         List<RecentListingResponse.Item> items = page.stream().map(row -> item(row, pricedAt)).toList();

@@ -8,6 +8,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.hamcrest.Matchers.containsString;
 
 import com.getit.TestcontainersConfiguration;
+import com.getit.common.security.JwtTokenService;
+import com.getit.common.security.Role;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -37,6 +39,7 @@ class RecentListingApiTest {
     @Autowired MockMvc mvc;
     @Autowired JdbcClient jdbc;
     @Autowired ObjectMapper mapper;
+    @Autowired JwtTokenService tokens;
 
     Instant now;
     long nextListingId;
@@ -110,6 +113,21 @@ class RecentListingApiTest {
                 .andExpect(jsonPath("$.items[0].listingId").value(newer))
                 .andExpect(jsonPath("$.items[1].listingId").value(older))
                 .andExpect(jsonPath("$.pricedAt").isNotEmpty());
+    }
+
+    @Test
+    void authenticatedViewerDoesNotSeeOwnListings() throws Exception {
+        long own = normalListing(now.minus(Duration.ofMinutes(1)));
+        long other = normalListing(now.minus(Duration.ofMinutes(2)));
+        jdbc.sql("INSERT INTO `user`(id,email,password_hash,nickname,review_score,created_at,updated_at) VALUES (10202,'recent2@example.test','x','최신2',NULL,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))").update();
+        jdbc.sql("UPDATE listing SET seller_id = 10202 WHERE id = :id").param("id", other).update();
+
+        mvc.perform(get("/api/home/recent-listings")
+                        .header("Authorization", "Bearer " + tokens.issueAccessToken(SELLER, Role.USER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].listingId").value(other));
+        assertThat(own).isNotEqualTo(other);
     }
 
     @Test

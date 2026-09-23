@@ -4,6 +4,7 @@ import com.getit.common.error.ApiException;
 import com.getit.common.error.ClientRequestMessages;
 import com.getit.common.error.ErrorCode;
 import com.getit.common.error.FieldErrorItem;
+import com.getit.common.security.CurrentUserProvider;
 import com.getit.listing.dto.RecentListingResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -21,8 +22,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * {@code GET /api/home/recent-listings}. 공개 읽기이며 토큰 유무로 응답이 달라지지 않는다.
+ * {@code GET /api/home/recent-listings}. 공개 읽기이며 비로그인 사용자는 전체 공개 매물을 본다.
  * 전체 목록 탐색이 아니라 상위 N건의 홈 스냅샷이라 {@code cursor}·필터·정렬 파라미터를 받지 않는다.
+ * 로그인 사용자는 자신이 등록한 매물을 제외한다.
  */
 @RestController
 @Tag(name = "홈", description = "홈 화면이 쓰는 공개 목록")
@@ -30,9 +32,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class RecentListingController {
 
     private final RecentListingService service;
+    private final CurrentUserProvider currentUser;
 
-    public RecentListingController(RecentListingService service) {
+    public RecentListingController(RecentListingService service, CurrentUserProvider currentUser) {
         this.service = service;
+        this.currentUser = currentUser;
     }
 
     @GetMapping("/api/home/recent-listings")
@@ -45,7 +49,10 @@ public class RecentListingController {
                 || request.getParameterMap().values().stream().anyMatch(values -> values.length != 1)) {
             throw ApiException.of(ErrorCode.MALFORMED_REQUEST);
         }
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.recent(query.get("cursor"), limit(query.get("limit"))));
+        var principal = currentUser.findPrincipal();
+        Long viewerId = principal == null ? null : principal.userId();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(service.recent(query.get("cursor"), limit(query.get("limit")), viewerId));
     }
 
     private static int limit(String raw) {

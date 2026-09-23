@@ -41,7 +41,7 @@ public class RecentListingRepository {
      * null 검사로 개별 카드만 건너뛰는 대신, 애초에 선택되지 않게 해 한 행의 결함이 홈 전체를 500으로
      * 끌어내리지 않게 한다.
      */
-    public List<Row> findRecent(Instant now, Cursor cursor, int limit) {
+    public List<Row> findRecent(Instant now, Cursor cursor, int limit, Long excludedSellerId) {
         String sql = """
                         SELECT l.id, p.id AS performance_id, p.title, p.poster_url, s.id AS session_id, s.starts_at,
                                l.type, l.seat_type, l.seat_grade, l.floor, l.zone, l.row_no, l.quantity, l.face_value,
@@ -67,6 +67,10 @@ public class RecentListingRepository {
                     """;
             params.put("cursorCreatedAt", Utc.toDb(cursor.createdAt()));
             params.put("cursorId", cursor.id());
+        }
+        if (excludedSellerId != null) {
+            sql += " AND l.seller_id <> :excludedSellerId ";
+            params.put("excludedSellerId", excludedSellerId);
         }
         // 한 건 더 받아 다음 페이지가 있는지 본다. 그 한 건은 호출자가 잘라낸다.
         sql += " ORDER BY l.created_at DESC, l.id DESC LIMIT :pageSize";
