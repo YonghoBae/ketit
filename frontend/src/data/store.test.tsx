@@ -82,17 +82,18 @@ describe('useStore', () => {
     expect(result.current.getOrder(id)!.deliveryFee).toBe(3000)
   })
 
-  it('confirms a PAID order', () => {
+  it('refuses to confirm before ticket delivery is recorded', () => {
     const { result } = renderHook(() => useStore(), { wrapper })
     act(() => {
       result.current.confirmOrder('order-1')
     })
-    expect(result.current.getOrder('order-1')!.status).toBe('CONFIRMED')
+    expect(result.current.getOrder('order-1')!.status).toBe('PAID')
   })
 
-  it('leaves an already CONFIRMED order untouched', () => {
+  it('confirms a TICKET_SENT order and leaves it unchanged on retry', () => {
     const { result } = renderHook(() => useStore(), { wrapper })
     act(() => {
+      result.current.markTicketSent('order-1')
       result.current.confirmOrder('order-1')
     })
     act(() => {
@@ -112,15 +113,16 @@ describe('useStore — 분쟁 (ESCROW-STATE-006)', () => {
     expect(result.current.getOrder('order-1')!.status).toBe('DISPUTED')
   })
 
-  it('leaves an already CONFIRMED order untouched', () => {
+  it('allows a dispute after purchase confirmation while settlement is pending', () => {
     const { result } = renderHook(() => useStore(), { wrapper })
     act(() => {
+      result.current.markTicketSent('order-1')
       result.current.confirmOrder('order-1')
     })
     act(() => {
       result.current.disputeOrder('order-1')
     })
-    expect(result.current.getOrder('order-1')!.status).toBe('CONFIRMED')
+    expect(result.current.getOrder('order-1')!.status).toBe('DISPUTED')
   })
 
   it('refuses to confirm a DISPUTED order', () => {

@@ -59,7 +59,7 @@ export default function DisputePage() {
 
   const version = apiOrder?.version ?? 0
   const canOpen = USE_MOCK_API && !numericOrder
-    ? previewOrder?.status === 'PAID' || previewOrder?.status === 'TICKET_SENT'
+    ? previewOrder?.status === 'PAID' || previewOrder?.status === 'TICKET_SENT' || previewOrder?.status === 'CONFIRMED'
     : apiOrder?.allowedActions?.includes('OPEN_DISPUTE') === true
   if (!canOpen) return <ErrorState error={new ApiError(409, 'ORDER_NOT_MUTABLE', '현재 주문 상태에서는 문제 신고를 접수할 수 없습니다.')} title="문제 신고를 접수할 수 없어요." action={<Button variant="secondary" onClick={() => navigate(`/trade/${orderId}`)}>주문으로 돌아가기</Button>} />
 

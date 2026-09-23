@@ -54,6 +54,8 @@ type Store = {
   /** ACTIVE 자동구매만 멈춘다. 다른 상태는 그대로 둔다. */
   pauseAgent(agentId: string): void
   createOrder(ticketId: string): Order
+  /** 판매자가 티켓 전달을 기록한 뒤에만 구매확정 단계가 열린다. */
+  markTicketSent(orderId: string): void
   confirmOrder(orderId: string): void
   disputeOrder(orderId: string): void
   sendMessage(threadId: string, text: string): void
@@ -136,21 +138,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setOrders((prev) => [...prev, order])
         return order
       },
+      markTicketSent(orderId) {
+        setOrders((prev) =>
+          prev.map((o) => (o.id === orderId && o.status === 'PAID' ? { ...o, status: 'TICKET_SENT' } : o)),
+        )
+      },
       confirmOrder(orderId) {
         setOrders((prev) =>
           prev.map((o) =>
-            o.id === orderId && (o.status === 'PAID' || o.status === 'TICKET_SENT')
+            o.id === orderId && o.status === 'TICKET_SENT'
               ? { ...o, status: 'CONFIRMED' }
               : o,
           ),
         )
       },
-      // ESCROW-STATE-006. 프로토타입에는 시계가 없어 "정산 전 CONFIRMED" 판정을 할 수
-      // 없으므로 PAID·TICKET_SENT만 받는다. 그 밖의 상태는 그대로 둔다.
+      // 프로토타입에는 이체 시각이 없으므로 CONFIRMED도 "정산 전"으로 취급한다.
       disputeOrder(orderId) {
         setOrders((prev) =>
           prev.map((o) =>
-            o.id === orderId && (o.status === 'PAID' || o.status === 'TICKET_SENT')
+            o.id === orderId && (o.status === 'PAID' || o.status === 'TICKET_SENT' || o.status === 'CONFIRMED')
               ? { ...o, status: 'DISPUTED' }
               : o,
           ),

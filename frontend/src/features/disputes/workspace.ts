@@ -20,7 +20,7 @@ export async function loadDisputeOrder(token: string, orderId: string): Promise<
   }
   if (!USE_MOCK_API) return tradeApi.order(token, Number(orderId))
   const preview = await reviewWorkspace.order(token, Number(orderId))
-  const open = preview.status === 'PAID' || preview.status === 'TICKET_SENT'
+  const open = preview.status === 'PAID' || preview.status === 'TICKET_SENT' || preview.status === 'CONFIRMED'
   return {
     ...preview, listingId: 0, unitPrice: 0, quantity: 1, shippingFee: 0, totalAmount: 0,
     pointsUsed: 0, cardChargedAmount: 0, version: 0, allowedActions: open ? ['OPEN_DISPUTE'] : [],

@@ -95,7 +95,10 @@ public record BuyerOrderItem(
         boolean beforeDeadline = now.isBefore(row.sessionStartsAt().plus(AFTER_SESSION_START));
         boolean disputeOpen = "OPEN".equals(row.disputeStatus());
 
-        if (row.status() == OrderStatus.PAID || row.status() == OrderStatus.TICKET_SENT) {
+        if (row.status() == OrderStatus.PAID) {
+            return disputeOpen ? List.of() : List.of("MARK_TICKET_RECEIVED", "OPEN_DISPUTE");
+        }
+        if (row.status() == OrderStatus.TICKET_SENT) {
             return disputeOpen ? List.of() : List.of("CONFIRM", "OPEN_DISPUTE");
         }
         if (row.status() == OrderStatus.CONFIRMED

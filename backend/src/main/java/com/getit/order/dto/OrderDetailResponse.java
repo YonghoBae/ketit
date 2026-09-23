@@ -111,7 +111,7 @@ public record OrderDetailResponse(
                 // 그쪽이 자기 표현을 만들 때 두 정본이 생긴다.
                 null,
                 autoConfirmAt,
-                allowedActionsFor(order.getStatus(), viewer),
+                allowedActionsFor(order.getStatus(), viewer, settlement, autoConfirmAt),
                 createdAt);
     }
 
@@ -122,7 +122,11 @@ public record OrderDetailResponse(
      * 상태에서도 나오지 않는 것</b>이 중요하다 — 결제 후 변심 취소는 기능 자체가 없다
      * ({@code ESCROW-STATE-004}).
      */
-    private static List<String> allowedActionsFor(OrderStatus status, Viewer viewer) {
+    private static List<String> allowedActionsFor(
+            OrderStatus status,
+            Viewer viewer,
+            Settlement settlement,
+            OffsetDateTime disputableUntil) {
         List<String> actions = new ArrayList<>();
         if (viewer == Viewer.SELLER) {
             if (status == OrderStatus.PAID) {
@@ -132,8 +136,18 @@ public record OrderDetailResponse(
             return List.copyOf(actions);
         }
         if (viewer == Viewer.BUYER) {
-            if (status == OrderStatus.PAID || status == OrderStatus.TICKET_SENT) {
+            if (status == OrderStatus.PAID) {
+                actions.add("MARK_TICKET_RECEIVED");
+                actions.add("OPEN_DISPUTE");
+            }
+            if (status == OrderStatus.TICKET_SENT) {
                 actions.add("CONFIRM");
+                actions.add("OPEN_DISPUTE");
+            }
+            if (status == OrderStatus.CONFIRMED
+                    && disputableUntil != null
+                    && OffsetDateTime.now().isBefore(disputableUntil)
+                    && (settlement == null || settlement.getProviderRequestStartedAt() == null)) {
                 actions.add("OPEN_DISPUTE");
             }
             return List.copyOf(actions);
