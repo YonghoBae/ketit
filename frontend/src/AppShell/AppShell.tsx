@@ -7,9 +7,10 @@ import DesktopHeader from './DesktopHeader'
 import MobileBottomNav from './MobileBottomNav'
 import MobileHeader from './MobileHeader'
 import Footer from './Footer'
-import { MessageIcon } from './icons'
+import { MessageIcon, SearchIcon } from './icons'
 import NotificationBell from './NotificationBell'
 import { UnreadNotificationsProvider } from '../features/notifications/UnreadNotifications'
+import { UnreadChatsProvider } from '../features/chat/UnreadChats'
 import ScrollRestoration from './ScrollRestoration'
 import AiChatbotFab from './AiChatbotFab'
 import ErrorBoundary from '../features/common/ErrorBoundary'
@@ -86,13 +87,23 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
   {
     path: '/tickets/:ticketId',
     // 하단 탭 대신 화면 자체의 고정 액션바가 자리를 쓴다.
-    chrome: { backBar: { title: '티켓 상세' }, wide: true, bottomNav: false, padBottom: 'pb-28' },
+    chrome: {
+      backBar: { title: '티켓 상세', action: { icon: <SearchIcon className="size-5" />, label: '티켓 검색', to: '/search' } },
+      wide: true,
+      bottomNav: false,
+      padBottom: 'pb-28',
+    },
   },
   {
     path: '/performances/:performanceId',
     // 결정 화면이 아니라 그 공연의 매물을 둘러보는 목록이라 `/lastcall`·`/ranking`처럼 하단 탭을 둔다.
     // 바닥을 대신 쓰는 고정 액션바가 없다 — 그게 생기면 `/tickets/:ticketId`처럼 탭을 걷는다.
-    chrome: { backBar: { title: '공연 상세' }, wide: true, bottomNav: true, padBottom: 'pb-24' },
+    chrome: {
+      backBar: { title: '공연 상세', action: { icon: <SearchIcon className="size-5" />, label: '티켓 검색', to: '/search' } },
+      wide: true,
+      bottomNav: true,
+      padBottom: 'pb-24',
+    },
   },
   {
     // 탭 루트가 등록 폼이다(판매 탭이 /sell로 가는 것과 같다). 탭 루트이므로 뒤로가 없다.
@@ -313,6 +324,7 @@ export default function AppShell() {
 
   return (
     <UnreadNotificationsProvider>
+    <UnreadChatsProvider>
     {/* 세로 flex로 두고 main을 늘린다. 이게 없으면 내용이 짧은 화면에서 푸터가 본문 바로
         아래에 붙어 화면 중간에 뜬다(찜 목록에서 눈에 띄었지만 모든 짧은 화면의 문제였다). */}
     <div className="flex flex-col bg-page min-h-dvh">
@@ -354,6 +366,7 @@ export default function AppShell() {
       {showsAiFab(pathname, chrome) && <AiChatbotFab />}
       {chrome.bottomNav && <MobileBottomNav />}
     </div>
+    </UnreadChatsProvider>
     </UnreadNotificationsProvider>
   )
 }

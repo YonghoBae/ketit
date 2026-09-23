@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
 import { BoltIcon, HomeIcon, MessageIcon, PlusIcon, UserIcon } from './icons'
 import { isNavActive } from './navActive'
+import { useUnreadChats } from '../features/chat/UnreadChats'
 
 /**
  * 탭 루트는 뒤로 버튼을 두지 않는다 — 목적지이지 단계가 아니다. `AppShell`의
@@ -29,6 +30,7 @@ export const tabs: { to: string; label: string; mark: () => ReactNode }[] = [
  */
 export default function MobileBottomNav() {
   const { pathname } = useLocation()
+  const { unreadCount } = useUnreadChats()
 
   return (
     <nav aria-label="주요 화면" className="fixed inset-x-0 bottom-0 z-50 flex h-[calc(4.5rem+env(safe-area-inset-bottom))] w-full items-start justify-around border-t border-line bg-surface/95 px-2 pt-2 pb-[env(safe-area-inset-bottom)] backdrop-blur-lg md:hidden">
@@ -39,10 +41,21 @@ export default function MobileBottomNav() {
           <Link
             key={tab.to}
             to={tab.to}
+            aria-label={tab.to === '/chat' && unreadCount > 0 ? `채팅, 읽지 않은 메시지 ${unreadCount}건` : undefined}
             aria-current={active ? 'page' : undefined}
             className={`relative flex h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-md after:absolute after:bottom-0.5 after:h-1 after:rounded-full after:bg-current after:transition-[width] ${active ? 'text-brand-green after:w-10' : 'text-ink-secondary after:w-0'}`}
           >
-            {tab.mark()}
+            <span className="relative inline-grid">
+              {tab.mark()}
+              {tab.to === '/chat' && unreadCount > 0 && (
+                <span
+                  aria-hidden="true"
+                  className="absolute -right-3 -top-2 grid min-h-4 min-w-4 place-items-center rounded-pill border border-surface bg-red-500 px-1 text-[9px] font-extrabold leading-none text-white"
+                >
+                  {unreadCount > 99 ? '99+' : unreadCount}
+                </span>
+              )}
+            </span>
             <span className={`whitespace-nowrap text-[11px] leading-none ${active ? 'font-extrabold' : 'font-bold'}`}>{tab.label}</span>
           </Link>
         )

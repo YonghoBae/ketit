@@ -1,5 +1,5 @@
 import { performanceTitle } from '../features/market/performanceTitle'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router'
 import { won } from '../data/mockData'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
@@ -102,6 +102,14 @@ export default function PerformanceDetailPage() {
             <Link to={`/search?q=${encodeURIComponent(searchQuery)}`} className={action}><SearchIcon className="size-4 text-ink-secondary" />조건 검색</Link>
             <Link to="/agents" className={action}><BoltIcon className="size-4 text-ink-secondary" />자동구매</Link>
           </div>
+          {wish.showWishlistLink && (
+            <p role="status" className="flex min-h-11 items-center justify-between gap-3 rounded-md bg-brand-green-soft px-4 text-sm text-ink-secondary">
+              <span>찜한 공연에 저장했어요.</span>
+              <Link to="/my/wishlist" className="shrink-0 font-extrabold text-brand-green underline underline-offset-4">
+                찜 목록 보기
+              </Link>
+            </p>
+          )}
 
           <section aria-labelledby="session-title" className="flex flex-col gap-2">
             <h3 id="session-title" className="text-base font-extrabold text-ink">회차</h3>
@@ -154,6 +162,8 @@ function usePerformanceWish(performanceId: number | null) {
   const { token } = useAuth()
   const navigate = useNavigate()
   const [wished, setWished] = useState(false)
+  const [showWishlistLink, setShowWishlistLink] = useState(false)
+  const requestId = useRef(0)
 
   useEffect(() => {
     if (!token || performanceId === null) return
@@ -164,6 +174,12 @@ function usePerformanceWish(performanceId: number | null) {
     return () => controller.abort()
   }, [token, performanceId])
 
+  useEffect(() => {
+    if (!showWishlistLink) return
+    const timer = window.setTimeout(() => setShowWishlistLink(false), 4_000)
+    return () => window.clearTimeout(timer)
+  }, [showWishlistLink])
+
   const toggle = () => {
     if (performanceId === null) return
     // 비로그인 클릭은 막지 않고 로그인으로 보낸다. 버튼을 숨기면 기능이 있다는 사실 자체가
@@ -173,11 +189,21 @@ function usePerformanceWish(performanceId: number | null) {
       return
     }
     const next = !wished
+    const currentRequestId = ++requestId.current
     setWished(next)
-    void catalogApi.wishPerformance(token, performanceId, next).catch(() => setWished(!next))
+    if (!next) setShowWishlistLink(false)
+    void catalogApi.wishPerformance(token, performanceId, next)
+      .then(() => {
+        if (requestId.current === currentRequestId && next) setShowWishlistLink(true)
+      })
+      .catch(() => {
+        if (requestId.current !== currentRequestId) return
+        setWished(!next)
+        setShowWishlistLink(false)
+      })
   }
 
-  return { wished, toggle }
+  return { wished, showWishlistLink, toggle }
 }
 
 /**
