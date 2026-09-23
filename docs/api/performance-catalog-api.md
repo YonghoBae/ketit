@@ -969,7 +969,7 @@ HTTP 경로가 없는 내부 동작이다. `POST /api/listings`(정본: `listing
 | 회차 확보 | `POST /api/listings` 트랜잭션 안(§7) | 미래 검증 → 기간 검증 → 조회 → 없으면 INSERT, 유일 제약 위반이면 재조회 후 재사용 | PERF-SESSION-002, PERF-SESSION-003, PERF-SESSION-004, PERF-SESSION-005, PERF-SESSION-006, PERF-SESSION-007 |
 | KOPIS 응답 필드명 확인 | 구현 착수 전 1회, 수동 | 발급된 키로 `curl "http://kopis.or.kr/openApi/restful/pblprfr/PF251017?service=YOUR_KEY"`를 호출해 `pcseguidance`·`dtguidance`·`seatscale` 필드명을 확인한다. 이름이 다르면 필드 매핑만 고치고 적재 경계와 이 문서의 5개 엔드포인트는 바꾸지 않는다. 등급·정가 필드가 아예 없으면 전 공연을 파싱 실패로 적재해 판매자 직접 입력 경로를 쓴다. 확인 결과와 일일 호출 한도 값을 함께 확정한다 | PERF-VERIFY-001 |
 
-**배치가 하지 않는 일**: `dtguidance`를 파싱·저장하지 않고 회차를 한 건도 만들지 않는다(`PERF-SESSION-001`). 포스터 원본을 적재하지 않고 URL 문자열만 저장한다(`PERF-BATCH-009`). 화면용 `/api/poster-images`는 해당 URL을 처음 요청한 때에만 축소본을 만들고 이후 디스크 캐시를 반환한다. 회차를 삭제하지 않는다(`PERF-SESSION-006`). 카탈로그 JSON 요청 처리 중에 KOPIS API를 호출하는 경로는 없다(`PERF-BATCH-001`).
+**배치가 하지 않는 일**: `dtguidance`를 파싱·저장하지 않고 회차를 한 건도 만들지 않는다(`PERF-SESSION-001`). 포스터 원본을 `performance`에 적재하지 않고 URL 문자열만 저장한다(`PERF-BATCH-009`). 화면용 `/api/poster-images`는 원본과 폭별 축소본을 디스크에 캐시하며, 별도 사전 생성 작업이 구매 가능한 임박 공연 10개의 320·640px WebP를 서버 기동 뒤와 6시간마다 준비한다. 이 작업은 거래 스케줄러를 막지 않는 가상 스레드에서 실행된다. 회차를 삭제하지 않는다(`PERF-SESSION-006`). 카탈로그 JSON 요청 처리 중에 KOPIS API를 호출하는 경로는 없다(`PERF-BATCH-001`).
 
 ### 8.3 요구사항 → 소비처 (29개 전수)
 

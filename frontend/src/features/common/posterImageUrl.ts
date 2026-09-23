@@ -24,3 +24,20 @@ export function posterWidths(renderedWidth?: number): number[] {
 export function posterSrcSet(src: string, widths: number[], format: 'webp' | 'jpeg'): string {
   return widths.map((width) => `${posterImageUrl(src, width, format)} ${width}w`).join(', ')
 }
+
+const preloading = new Map<string, HTMLImageElement>()
+
+/** 데이터 응답 직후 중앙 포스터를 먼저 요청해 React가 카드 DOM을 만들 때까지 기다리지 않는다. */
+export function preloadPoster(src?: string | null): void {
+  if (!canOptimizePoster(src) || preloading.has(src) || typeof Image === 'undefined') return
+  const image = new Image()
+  preloading.set(src, image)
+  image.fetchPriority = 'high'
+  image.decoding = 'async'
+  image.sizes = '(max-width: 640px) 78vw, (max-width: 1100px) 38vw, 320px'
+  image.srcset = posterSrcSet(src, [320, 480, 640], 'webp')
+  image.src = posterImageUrl(src, 640, 'webp')
+  const release = () => preloading.delete(src)
+  image.onload = release
+  image.onerror = release
+}
