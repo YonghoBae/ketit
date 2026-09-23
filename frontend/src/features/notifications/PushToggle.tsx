@@ -49,6 +49,9 @@ export default function PushToggle({ token }: { token: string | null }) {
     if (!token || busyRef.current) return
     busyRef.current = true
     staleRef.current = true
+    // 푸시는 서비스워커 준비·권한 확인·서버 등록까지 거쳐 SMS 설정보다 오래 걸린다.
+    // 클릭 즉시 토글을 움직이고, 실패했을 때만 브라우저의 실제 구독 상태로 되돌린다.
+    setOn(next)
     setBusy(true)
     setNote('')
     try {
