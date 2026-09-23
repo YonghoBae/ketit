@@ -71,17 +71,40 @@ public class NotificationPublisher implements com.getit.contract.NotificationSer
 
     @Override
     public void notifyChatMessage(Long userId, Long roomId, String title, String body) {
+        pushOnly(userId, "CHAT_MESSAGE_RECEIVED", roomId, title, body,
+                "/chat/" + roomId, "CHAT_ROOM:" + roomId);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>합치기 키를 받지 않는다. 채팅과 달리 건마다 다른 사건이라, 합치면 어느 건인지 알 수 없다.
+     */
+    @Override
+    public void notifyPush(Long userId, String type, Long refId, String title, String body, String path) {
+        pushOnly(userId, type, refId, title, body, path, null);
+    }
+
+    /**
+     * 알림함에 한 건 남기고 <b>웹 푸시 줄만</b> 만든다.
+     *
+     * <p>{@link #notify}와 갈라지는 지점이 여기 하나다 — 회원이 켠 채널을 순회하지 않고
+     * {@code WEB_PUSH} 하나만 고른다. 그래서 문자를 켠 회원에게도 이 경로의 소식은 문자로
+     * 나가지 않는다.
+     */
+    private void pushOnly(Long userId, String type, Long refId, String title, String body,
+            String path, String dedupKey) {
         String clippedTitle = clip(title, TITLE_MAX);
         String clippedBody = clip(body, BODY_MAX);
         Notification saved = notificationRepository.save(Notification.create(
-                userId, "CHAT_MESSAGE_RECEIVED", roomId, clippedTitle, clippedBody));
+                userId, type, refId, clippedTitle, clippedBody));
 
         channels.stream()
                 .filter(channel -> WebPushChannel.WEB_PUSH.equals(channel.name()))
                 .filter(channel -> channel.canSend(userId))
                 .findFirst()
                 .ifPresent(channel -> enqueue(userId, channel.name(), saved.getId(), clippedTitle,
-                        clippedBody, "/chat/" + roomId, "CHAT_ROOM:" + roomId, Instant.now()));
+                        clippedBody, path, dedupKey, Instant.now()));
     }
 
     /**

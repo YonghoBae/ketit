@@ -72,6 +72,9 @@ class OfferConcurrencyTest {
     @AfterEach
     void cleanup() {
         tx().executeWithoutResult(status -> {
+            // 제안 알림이 이 회원들 앞으로 남는다(OFFER-OFFER-014). user보다 먼저 지워야 FK에 걸리지 않는다.
+            jdbc.sql("DELETE FROM notification_delivery WHERE user_id IN (59901, 59902, 59903)").update();
+            jdbc.sql("DELETE FROM notification WHERE user_id IN (59901, 59902, 59903)").update();
             jdbc.sql("DELETE FROM price_offer WHERE listing_id = :l").param("l", LISTING).update();
             jdbc.sql("DELETE FROM listing WHERE id = :l").param("l", LISTING).update();
             jdbc.sql("DELETE FROM performance_session WHERE id = 59901").update();

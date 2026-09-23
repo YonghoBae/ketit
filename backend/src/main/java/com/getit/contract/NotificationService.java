@@ -45,4 +45,15 @@ public interface NotificationService {
      * 한 건으로 합쳐지고, 푸시를 누르면 해당 채팅방으로 이동한다.
      */
     void notifyChatMessage(Long userId, Long roomId, String title, String body);
+
+    /**
+     * 웹 알림함에 한 건 남기고, 구독한 기기에는 웹 푸시로도 보낸다. <b>문자는 보내지 않는다.</b>
+     *
+     * <p>{@link #notify}와 고르는 것이 하나다 — 문자로 보낼 값어치가 있는 소식인가. 결제·정산·
+     * 분쟁처럼 놓치면 돈이 걸리는 것은 {@link #notify}로, 앱 안에서 이어지는 소식은 이것으로
+     * 보낸다. 나머지 규약(커밋 경계·본문 비밀값 금지)은 {@link #notify}와 같다.
+     *
+     * @param path 푸시를 눌렀을 때 열 화면 경로
+     */
+    void notifyPush(Long userId, String type, Long refId, String title, String body, String path);
 }
