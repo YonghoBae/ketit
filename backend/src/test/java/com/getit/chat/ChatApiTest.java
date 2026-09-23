@@ -61,7 +61,7 @@ class ChatApiTest {
 
     @BeforeEach
     void setup() throws Exception {
-        for (String table : List.of("chat_message_image", "chat_message", "chat_room", "`order`", "payment",
+        for (String table : List.of("notification_delivery", "notification", "chat_message_image", "chat_message", "chat_room", "`order`", "payment",
                 "listing", "performance_session", "performance", "`user`")) {
             jdbc.sql("DELETE FROM " + table).update();
         }
@@ -88,6 +88,30 @@ class ChatApiTest {
         seller = tokens.issueAccessToken(SELLER, Role.USER);
         outsider = tokens.issueAccessToken(OUTSIDER, Role.USER);
         admin = tokens.issueAccessToken(OUTSIDER, Role.ADMIN);
+    }
+
+    @Test
+    void messageCreatesInAppNotificationForCounterpartOnly() throws Exception {
+        send(buyer, "{\"type\":\"TEXT\",\"text\":\"티켓 전달 장소를 확인해 주세요\"}")
+                .andExpect(status().isCreated());
+
+        var notification = jdbc.sql("""
+                SELECT user_id, type, ref_id, title, body FROM notification
+                WHERE type = 'CHAT_MESSAGE_RECEIVED'
+                """).query((rs, row) -> Map.of(
+                        "userId", rs.getLong("user_id"),
+                        "type", rs.getString("type"),
+                        "refId", rs.getLong("ref_id"),
+                        "title", rs.getString("title"),
+                        "body", rs.getString("body"))).single();
+        assertThat(notification).containsEntry("userId", SELLER)
+                .containsEntry("refId", roomId)
+                .containsEntry("title", "사용자" + BUYER + "님의 새 메시지")
+                .containsEntry("body", "티켓 전달 장소를 확인해 주세요");
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM notification_delivery WHERE user_id=:id")
+                .param("id", SELLER).query(Long.class).single()).isZero();
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM notification WHERE user_id=:id")
+                .param("id", BUYER).query(Long.class).single()).isZero();
     }
 
     @Test

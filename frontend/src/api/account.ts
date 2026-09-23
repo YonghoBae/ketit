@@ -43,7 +43,13 @@ export type NotificationItem = {
   readAt: string | null
 }
 
-export type NotificationPage = Page<NotificationItem> & { unreadCount: number }
+export type NotificationCategory = 'ALL' | 'TRANSACTION' | 'CHAT'
+
+export type NotificationPage = Page<NotificationItem> & {
+  unreadCount: number
+  unreadTransactionCount: number
+  unreadChatCount: number
+}
 
 export const accountApi = {
   /** code는 인증 발급 응답의 코드 원문이다. 티켓 id만으로는 소유를 증명하지 못한다. */
@@ -88,7 +94,7 @@ export const accountApi = {
     apiRequest<PhoneCheckResult>(`/api/phone-verifications/${id}/check`, {
       method: 'POST', token: options.token, body: { code },
     }),
-  notifications: (token: string, options: { unreadOnly?: boolean; cursor?: string; limit?: number } = {}) =>
+  notifications: (token: string, options: { unreadOnly?: boolean; category?: NotificationCategory; cursor?: string; limit?: number } = {}) =>
     apiRequest<NotificationPage>(
       `/api/notifications${toQuery(options)}`, { token },
     ),

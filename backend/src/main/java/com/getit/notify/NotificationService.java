@@ -44,13 +44,14 @@ public class NotificationService {
 
     /** 본인 알림 목록. 타인의 알림을 지정하는 파라미터가 없다 — 경로에 사용자 축이 없다. */
     @Transactional(readOnly = true)
-    public NotificationListResponse list(boolean unreadOnly, CursorPageRequest page) {
+    public NotificationListResponse list(boolean unreadOnly, NotificationCategory category, CursorPageRequest page) {
         Long userId = currentUserProvider.requireUserId();
         Cursor cursor = page.cursor();
 
         List<Notification> found = notificationRepository.findPage(
                 userId,
                 unreadOnly,
+                category.name(),
                 cursor == null ? null : cursor.createdAt(),
                 cursor == null ? null : cursor.id(),
                 org.springframework.data.domain.Limit.of(page.fetchSize()));
@@ -68,7 +69,9 @@ public class NotificationService {
                 rows.stream().map(NotificationItem::of).toList(),
                 nextCursor,
                 hasNext,
-                unreadCount(userId));
+                unreadCount(userId),
+                unreadTransactionCount(userId),
+                unreadChatCount(userId));
     }
 
     /**
@@ -127,5 +130,14 @@ public class NotificationService {
 
     private long unreadCount(Long userId) {
         return notificationRepository.countByUserIdAndReadAtIsNullAndDismissedAtIsNull(userId);
+    }
+
+    private long unreadChatCount(Long userId) {
+        return notificationRepository.countByUserIdAndTypeAndReadAtIsNullAndDismissedAtIsNull(
+                userId, "CHAT_MESSAGE_RECEIVED");
+    }
+
+    private long unreadTransactionCount(Long userId) {
+        return unreadCount(userId) - unreadChatCount(userId);
     }
 }

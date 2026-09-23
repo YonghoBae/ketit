@@ -31,4 +31,10 @@ public interface NotificationService {
      *               없으면 {@code null}
      */
     void notify(Long userId, String type, Long refId, String title, String body, String path);
+
+    /**
+     * 웹 알림함에만 한 건을 남긴다. 채팅처럼 메시지마다 SMS를 보내면 안 되는 소식에 쓴다.
+     * 호출자의 트랜잭션에 참여하므로 롤백되면 알림도 남지 않는다.
+     */
+    void notifyInApp(Long userId, String type, Long refId, String title, String body);
 }

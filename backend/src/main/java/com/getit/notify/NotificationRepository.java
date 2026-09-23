@@ -18,6 +18,8 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
     /** 그 회원의 안 읽은 알림 수. 현재 페이지가 아니라 전체다(account-api.md §7). */
     long countByUserIdAndReadAtIsNullAndDismissedAtIsNull(Long userId);
 
+    long countByUserIdAndTypeAndReadAtIsNullAndDismissedAtIsNull(Long userId, String type);
+
     Optional<Notification> findByIdAndUserId(Long id, Long userId);
 
     /**
@@ -31,6 +33,11 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
               and n.dismissedAt is null
               and (:unreadOnly = false or n.readAt is null)
               and (
+                    :category = 'ALL'
+                 or (:category = 'CHAT' and n.type = 'CHAT_MESSAGE_RECEIVED')
+                 or (:category = 'TRANSACTION' and n.type <> 'CHAT_MESSAGE_RECEIVED')
+              )
+              and (
                     :cursorCreatedAt is null
                  or n.createdAt < :cursorCreatedAt
                  or (n.createdAt = :cursorCreatedAt and n.id < :cursorId)
@@ -40,6 +47,7 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
     List<Notification> findPage(
             @Param("userId") Long userId,
             @Param("unreadOnly") boolean unreadOnly,
+            @Param("category") String category,
             @Param("cursorCreatedAt") Instant cursorCreatedAt,
             @Param("cursorId") Long cursorId,
             Limit limit);
