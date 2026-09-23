@@ -165,6 +165,15 @@ export const catalogApi = {
   performance: (id: number, signal?: AbortSignal) => apiRequest<PerformanceDetail>(`/api/performances/${id}`, { signal }),
   seatGrades: (id: number) => apiRequest<{ performanceId: number; seatGradeParsed: boolean; faceValueInputRequired: boolean; grades: { name: string; faceValue: number }[] }>(`/api/performances/${id}/seat-grades`),
   sessions: (id: number, cursor?: string) => apiRequest<Page<PerformanceSession>>(`/api/performances/${id}/sessions${toQuery({ upcomingOnly: true, limit: 100, cursor })}`),
+
+  /**
+   * 자동구매 조건으로 걸 수 있는 층·구역 후보(`AP-REG-009`). 그 공연에 지금 등록된 구매 가능
+   * 매물에서 모은 값이고, 구매자는 여기 없는 값을 걸 수 없다 — 자유 입력을 받으면 판매자 표기와
+   * 어긋나 영원히 안 잡히는 조건이 만들어진다.
+   */
+  seatOptions: (id: number, signal?: AbortSignal) =>
+    apiRequest<{ performanceId: number; floors: { value: number; count: number }[]; zones: { value: string; count: number }[] }>(
+      `/api/performances/${id}/seat-options`, { signal }),
   /** 최근 24시간 조회가 많은 공연(`PERF-VIEW-002`). 공개 읽기다. `genre`를 주면 그 장르로 좁힌다(`PERF-VIEW-005`). */
   popularPerformances: async (params: { limit?: number; genre?: string } = {}, signal?: AbortSignal) =>
     mapPopularPerformances(await apiRequest<unknown>(`/api/performances/popular${toQuery({ limit: 5, ...params })}`, { signal })),

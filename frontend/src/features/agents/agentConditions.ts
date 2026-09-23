@@ -2,10 +2,50 @@ import type { AutomaticPurchase } from '../../api/commerce'
 
 const won = (value: number) => `${value.toLocaleString('ko-KR')}원`
 
+/** 앞번호 범위. 한쪽만 건 경우가 흔해서 세 모양을 다 만든다. 안 걸었으면 빈 문자열이다. */
+function frontNumber(agent: AutomaticPurchase): string {
+  const { minFrontNumber: min, maxFrontNumber: max } = agent
+  if (min !== null && max !== null) return `앞번호 ${min}~${max}`
+  if (min !== null) return `앞번호 ${min} 이상`
+  if (max !== null) return `앞번호 ${max} 이하`
+  return ''
+}
+
+/**
+ * 열 범위. 앞번호와 달리 **접미사 꼴**(`3~12열`)이다 — 층을 `1·2층`으로 적는 것과 맞추고,
+ * `열 3 이상`처럼 앞에 붙이면 우리말로 읽히지 않는다.
+ */
+export function rowRange(agent: AutomaticPurchase): string {
+  const { minRowNo: min, maxRowNo: max } = agent
+  if (min !== null && max !== null) return `${min}~${max}열`
+  if (min !== null) return `${min}열 이상`
+  if (max !== null) return `${max}열 이하`
+  return ''
+}
+
+/**
+ * 후보가 하나도 없는 공연에서 직접 적은 구역을 조건 배열로 만든다(`AP-REG-009`).
+ *
+ * 쉼표로 나누고 **앞뒤 공백만** 없앤 뒤 빈 조각과 완전히 같은 중복을 버린다. 가운데 공백·
+ * 대소문자·기호는 손대지 않는다 — 판매 등록도 `zone`을 `trim()`만 해서 저장하고 매칭은 정확히
+ * 일치라, 여기서 더 다듬으면 판매자가 실제로 저장한 문자열과 어긋나 오히려 안 잡힌다.
+ *
+ * 쉼표가 들어간 구역명은 이 규칙으로 표현할 수 없다. 그런 표기는 후보가 생긴 뒤 목록에서 고른다.
+ */
+export function parseZones(text: string): string[] {
+  return [...new Set(text.split(',').map((part) => part.trim()).filter(Boolean))]
+}
+
+/** 서버가 `ZONE_INVALID`로 막는 것과 같은 한계다. 화면이 먼저 말하면 422를 한 번 덜 받는다. */
+export const ZONE_MAX_COUNT = 10
+export const ZONE_MAX_LENGTH = 30
+
 const SEAT_TYPE: Record<string, string> = { RESERVED: '지정석', STANDING: '스탠딩' }
-const DELIVERY: Record<string, string> = {
+/** 등록 화면도 같은 표를 쓴다 — 걸 때와 볼 때의 이름이 다르면 같은 조건으로 읽히지 않는다. */
+export const DELIVERY_LABELS: Record<string, string> = {
   PIN: 'PIN', ONSITE: '현장 전달', SHIPPING: '배송', OTHER: '직접 협의',
 }
+const DELIVERY = DELIVERY_LABELS
 
 /**
  * 카드에 싣는 조건 칩. **가격과 매수가 앞의 둘이다** — 색을 쓰지 않고 순서와 굵기로만
@@ -20,7 +60,9 @@ export function conditionChips(agent: AutomaticPurchase): string[] {
   if (agent.seatType) chips.push(SEAT_TYPE[agent.seatType] ?? agent.seatType)
   if (agent.seatGrades.length) chips.push(agent.seatGrades.join('·'))
   if (agent.floors.length) chips.push(`${agent.floors.join('·')}층`)
-  if (agent.maxFrontNumber !== null) chips.push(`앞번호 ${agent.maxFrontNumber} 이하`)
+  if (agent.zones.length) chips.push(agent.zones.join('·'))
+  if (rowRange(agent)) chips.push(rowRange(agent))
+  if (frontNumber(agent)) chips.push(frontNumber(agent))
   if (agent.adjacentOnly) chips.push('연석만')
   if (agent.deliveryMethods.length) chips.push(agent.deliveryMethods.map((m) => DELIVERY[m] ?? m).join('·'))
   if (agent.minSellerReviewScore !== null) chips.push(`★${agent.minSellerReviewScore.toFixed(1)} 이상`)
@@ -40,7 +82,9 @@ export function conditionRows(agent: AutomaticPurchase): { label: string; value:
     { label: '좌석 형태', value: agent.seatType ? (SEAT_TYPE[agent.seatType] ?? agent.seatType) : none },
     { label: '좌석 등급', value: agent.seatGrades.length ? agent.seatGrades.join(' · ') : none },
     { label: '층', value: agent.floors.length ? `${agent.floors.join(' · ')}층` : none },
-    { label: '앞번호', value: agent.maxFrontNumber !== null ? `${agent.maxFrontNumber}번 이하` : none },
+    { label: '구역', value: agent.zones.length ? agent.zones.join(' · ') : none },
+    { label: '열', value: rowRange(agent) || none },
+    { label: '앞번호', value: frontNumber(agent) || none },
     { label: '거래방식', value: agent.deliveryMethods.length ? agent.deliveryMethods.map((m) => DELIVERY[m] ?? m).join(' · ') : none },
     { label: '판매자 평점', value: agent.minSellerReviewScore !== null ? `★ ${agent.minSellerReviewScore.toFixed(1)} 이상` : none },
   ]

@@ -83,6 +83,7 @@ public class SecurityConfig {
             "/api/performances",
             "/api/performances/*",
             "/api/performances/*/seat-grades",
+            "/api/performances/*/seat-options",
             "/api/performances/*/sessions",
             "/api/performances/*/listings",
             // /api/performances/*는 한 세그먼트만 삼킨다. 두 세그먼트짜리는 따로 적는다.

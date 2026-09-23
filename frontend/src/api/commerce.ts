@@ -4,8 +4,10 @@ import type { AgentStatus, Listing, ListingDetail, OrderStatus, OwnedListingFilt
 export type AutomaticPurchase = {
   id: number; performanceId: number; sessionId: number | null; maxUnitPrice: number
   quantity: number; paymentMethodId: number; expiresAt: string; status: AgentStatus; version: number
-  seatType: 'RESERVED' | 'STANDING' | null; seatGrades: string[]; floors: number[]
-  maxFrontNumber: number | null; adjacentOnly: boolean
+  seatType: 'RESERVED' | 'STANDING' | null; seatGrades: string[]; floors: number[]; zones: string[]
+  /** 열 범위. 서버는 `listing.row_no_num`과 비교하므로 숫자로 적힌 열에만 걸린다(`AP-MATCH-005`). */
+  minRowNo: number | null; maxRowNo: number | null
+  minFrontNumber: number | null; maxFrontNumber: number | null; adjacentOnly: boolean
   deliveryMethods: ('PIN' | 'ONSITE' | 'SHIPPING' | 'OTHER')[]
   minSellerReviewScore: number | null; createdAt: string; orderId: number | null
   sourceAgentId: number | null

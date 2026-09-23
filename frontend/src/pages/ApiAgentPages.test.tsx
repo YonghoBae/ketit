@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -8,12 +8,17 @@ import ApiAgentListPage from './ApiAgentListPage'
 
 const performance = { id: 101, title: '뮤지컬 데스노트', genre: '뮤지컬', venueName: '충무아트센터', posterUrl: null, startsOn: '2026-09-10', endsOn: '2026-09-20', seatScale: 1000, seatGradeParsed: true, seatGradePrices: { VIP: 150000 }, sessionCount: 2 }
 const method = { id: 7, issuerCode: '41', cardType: '신용', maskedNumber: '100576******8098', alias: '신한 자동결제', status: 'ACTIVE', version: 0, revocation: 'NONE' }
-const agent = { id: 4821, performanceId: 101, sessionId: null, maxUnitPrice: 120000, quantity: 2, paymentMethodId: 7, expiresAt: '2026-09-03T15:00:00+09:00', status: 'ACTIVE', version: 0, seatType: 'RESERVED', seatGrades: [], floors: [], maxFrontNumber: null, adjacentOnly: true, deliveryMethods: [], minSellerReviewScore: null, createdAt: '2026-09-03T10:00:00+09:00', orderId: null, payment: null }
+const agent = { id: 4821, performanceId: 101, sessionId: null, maxUnitPrice: 120000, quantity: 2, paymentMethodId: 7, expiresAt: '2026-09-03T15:00:00+09:00', status: 'ACTIVE', version: 0, seatType: 'RESERVED', seatGrades: [], floors: [], zones: [], minRowNo: null, maxRowNo: null, minFrontNumber: null, maxFrontNumber: null, adjacentOnly: true, deliveryMethods: [], minSellerReviewScore: null, createdAt: '2026-09-03T10:00:00+09:00', orderId: null, payment: null }
 
 /** 공연은 이제 select가 아니라 검색으로 고른다. 목록을 미리 받아 두지 않는다. */
 async function pickPerformance(user: ReturnType<typeof userEvent.setup>, title = '뮤지컬 데스노트') {
   await user.type(await screen.findByLabelText('공연 검색'), title)
   await user.click(await screen.findByRole('button', { name: new RegExp(title) }))
+}
+
+/** 선택 조건 아홉은 접혀 있다. 건드리려면 먼저 펼친다. */
+async function openConditions(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole('button', { name: /세부 조건/ }))
 }
 
 /** 자동결제 카드는 이제 select가 아니라 OptionPicker(바텀시트)로 고른다. */
@@ -131,6 +136,296 @@ describe('ApiAgentCreatePage', () => {
     await user.click(screen.getByRole('radio', { name: '3시간' }))
     expect(screen.getByRole('radio', { name: '3시간' })).toHaveAttribute('aria-checked', 'true')
     expect(screen.getByRole('radio', { name: '1시간' })).toHaveAttribute('aria-checked', 'false')
+  })
+})
+
+describe('좌석 조건', () => {
+  const session = { id: 55, performanceId: 101, startsAt: '2026-09-12T19:00:00+09:00' }
+  const seatGrades = { performanceId: 101, seatGradeParsed: true, faceValueInputRequired: false, grades: [{ name: 'VIP', faceValue: 150000 }, { name: 'R', faceValue: 120000 }] }
+  // 층·구역 후보는 그 공연의 매물에서 온다(AP-REG-009). 구매자는 여기 있는 값만 고른다.
+  const seatOptions = { performanceId: 101, floors: [{ value: 1, count: 3 }, { value: 2, count: 1 }], zones: [{ value: 'A구역', count: 3 }] }
+
+  /** 공연을 고르면 회차·등급을 그 공연에서 받아 온다. 그 두 요청까지 답해야 조건 줄이 그려진다. */
+  function stubCatalog(requests: { url: string; init?: RequestInit }[] = []) {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input); requests.push({ url, init })
+      if (url.includes('/api/performances?')) return new Response(JSON.stringify({ items: [performance], nextCursor: null, hasNext: false }))
+      if (url.includes('/sessions')) return new Response(JSON.stringify({ items: [session], nextCursor: null, hasNext: false }))
+      if (url.endsWith('/seat-grades')) return new Response(JSON.stringify(seatGrades))
+      if (url.endsWith('/seat-options')) return new Response(JSON.stringify(seatOptions))
+      if (url.endsWith('/api/payment-methods')) return new Response(JSON.stringify({ items: [method], nextCursor: null, hasNext: false }))
+      if (url.endsWith('/api/automatic-purchases')) return new Response(JSON.stringify(agent), { status: 201 })
+      return new Response(null, { status: 404 })
+    }))
+    return requests
+  }
+
+  const sentBody = (requests: { url: string; init?: RequestInit }[]) =>
+    JSON.parse(String(requests.find(({ url, init }) => url.endsWith('/api/automatic-purchases') && init?.method === 'POST')!.init?.body))
+
+  it('회차·등급·층·구역·열·앞번호·전달 방식·평점을 골라 보낸다', async () => {
+    const requests = stubCatalog()
+    const user = userEvent.setup()
+    render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
+
+    await pickPerformance(user)
+    await pickCard(user)
+    await user.type(screen.getByLabelText('장당 최대가격'), '120000')
+
+    await openConditions(user)
+    await user.click(await screen.findByRole('button', { name: /^회차/ }))
+    await user.click(await screen.findByRole('button', { name: /7:00/ }))
+    await user.click(screen.getByRole('radio', { name: '지정석' }))
+    await user.click(await screen.findByRole('button', { name: 'VIP' }))
+    await user.click(await screen.findByRole('button', { name: '2층' }))
+    await user.click(screen.getByRole('button', { name: 'A구역' }))
+    await user.type(screen.getByLabelText('열 하한'), '3')
+    await user.type(screen.getByLabelText('열 상한'), '12')
+    await user.type(screen.getByLabelText('앞번호 하한'), '5')
+    await user.type(screen.getByLabelText('앞번호 상한'), '15')
+    await user.click(screen.getByRole('button', { name: 'PIN' }))
+    await user.click(screen.getByRole('radio', { name: '4.0 이상' }))
+    await user.click(screen.getByRole('button', { name: '자동구매 등록하기' }))
+
+    await waitFor(() => expect(requests.some(({ url, init }) => url.endsWith('/api/automatic-purchases') && init?.method === 'POST')).toBe(true))
+    expect(sentBody(requests)).toMatchObject({
+      sessionId: 55, seatType: 'RESERVED', seatGrades: ['VIP'], floors: [2], zones: ['A구역'],
+      minRowNo: 3, maxRowNo: 12,
+      minFrontNumber: 5, maxFrontNumber: 15, deliveryMethods: ['PIN'], minSellerReviewScore: 4,
+    })
+  })
+
+  // 층·열은 지정석에서만, 앞번호는 좌석 형태를 골랐을 때만 보낼 수 있다. 고른 뒤 형태를 풀었는데
+  // 값이 남아 있으면 422다 — 화면에서 사라진 조건이 본문에는 남는 것이 제일 알기 어렵다.
+  it('좌석 형태를 풀면 층·열·앞번호도 같이 푼다', async () => {
+    const requests = stubCatalog()
+    const user = userEvent.setup()
+    render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
+
+    await pickPerformance(user)
+    await pickCard(user)
+    await user.type(screen.getByLabelText('장당 최대가격'), '120000')
+    await openConditions(user)
+    await user.click(screen.getByRole('radio', { name: '지정석' }))
+    await user.click(await screen.findByRole('button', { name: '2층' }))
+    await user.type(screen.getByLabelText('열 상한'), '12')
+    await user.type(screen.getByLabelText('앞번호 상한'), '15')
+
+    await user.click(within(screen.getByRole('radiogroup', { name: '좌석 형태' })).getByRole('radio', { name: '제한 없음' }))
+    expect(screen.queryByRole('group', { name: '층' })).toBeNull()
+    expect(screen.queryByLabelText('열 상한')).toBeNull()
+    expect(screen.queryByLabelText('앞번호 상한')).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: '자동구매 등록하기' }))
+    await waitFor(() => expect(requests.some(({ url, init }) => url.endsWith('/api/automatic-purchases') && init?.method === 'POST')).toBe(true))
+    expect(sentBody(requests)).toMatchObject({ seatType: null, floors: [], maxRowNo: null, maxFrontNumber: null })
+  })
+
+  // 스탠딩에는 열이 없다 — `row_no`가 `RESERVED` 필수·`STANDING` NULL이다(ERD §3.6).
+  it('스탠딩에는 열 범위를 그리지 않는다', async () => {
+    stubCatalog()
+    const user = userEvent.setup()
+    render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
+
+    await pickPerformance(user)
+    await openConditions(user)
+    await user.click(screen.getByRole('radio', { name: '스탠딩' }))
+
+    expect(screen.queryByLabelText('열 하한')).toBeNull()
+    // 앞번호는 스탠딩에서도 입력번호 상한으로 쓴다. 같이 사라지면 안 된다.
+    expect(screen.getByLabelText('앞번호 하한')).toBeTruthy()
+  })
+
+  // 다른 공연의 회차를 보내면 `SESSION_NOT_IN_PERFORMANCE` 422다.
+  it('공연을 바꾸면 앞 공연에서 고른 회차·등급을 버린다', async () => {
+    const other = { ...performance, id: 202, title: '연극 라이프' }
+    const requests: { url: string; init?: RequestInit }[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input); requests.push({ url, init })
+      if (url.includes('/api/performances?')) return new Response(JSON.stringify({ items: [url.includes('%EC%97%B0%EA%B7%B9') ? other : performance], nextCursor: null, hasNext: false }))
+      if (url.includes('/101/sessions')) return new Response(JSON.stringify({ items: [session], nextCursor: null, hasNext: false }))
+      if (url.includes('/sessions')) return new Response(JSON.stringify({ items: [], nextCursor: null, hasNext: false }))
+      if (url.includes('/101/seat-grades')) return new Response(JSON.stringify(seatGrades))
+      if (url.endsWith('/seat-grades')) return new Response(JSON.stringify({ ...seatGrades, performanceId: 202, grades: [] }))
+      if (url.endsWith('/api/payment-methods')) return new Response(JSON.stringify({ items: [method], nextCursor: null, hasNext: false }))
+      if (url.endsWith('/api/automatic-purchases')) return new Response(JSON.stringify(agent), { status: 201 })
+      return new Response(null, { status: 404 })
+    }))
+    const user = userEvent.setup()
+    render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
+
+    await pickPerformance(user)
+    await pickCard(user)
+    await user.type(screen.getByLabelText('장당 최대가격'), '120000')
+    await openConditions(user)
+    await user.click(await screen.findByRole('button', { name: /^회차/ }))
+    await user.click(await screen.findByRole('button', { name: /7:00/ }))
+    await user.click(await screen.findByRole('button', { name: 'VIP' }))
+
+    await user.click(screen.getByRole('button', { name: '다른 공연 고르기' }))
+    await pickPerformance(user, '연극 라이프')
+    await user.click(screen.getByRole('button', { name: '자동구매 등록하기' }))
+
+    await waitFor(() => expect(requests.some(({ url, init }) => url.endsWith('/api/automatic-purchases') && init?.method === 'POST')).toBe(true))
+    expect(sentBody(requests)).toMatchObject({ performanceId: 202, sessionId: null, seatGrades: [] })
+  })
+
+  // 설계 §7.2 — 필수는 넷뿐이고 "폼이 길면 에이전트를 아무도 만들지 않는다". 선택 조건 아홉은
+  // 접어 두되, 접힌 채로도 무엇을 걸었는지 읽혀야 한다.
+  it('선택 조건은 접혀 있고, 고른 것은 접힌 줄에 요약으로 남는다', async () => {
+    stubCatalog()
+    const user = userEvent.setup()
+    render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
+
+    await pickPerformance(user)
+    const toggle = await screen.findByRole('button', { name: /세부 조건/ })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(toggle).toHaveTextContent('제한 없음')
+    expect(screen.queryByRole('radiogroup', { name: '좌석 형태' })).toBeNull()
+
+    await openConditions(user)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    await user.click(screen.getByRole('radio', { name: '지정석' }))
+    await user.click(await screen.findByRole('button', { name: 'VIP' }))
+    await user.click(screen.getByRole('radio', { name: '4.0 이상' }))
+
+    await user.click(toggle)
+    expect(screen.queryByRole('radiogroup', { name: '좌석 형태' })).toBeNull()
+    expect(toggle).toHaveTextContent('지정석 · VIP · ★4.0 이상')
+  })
+})
+
+/**
+ * 후보가 하나도 없는 공연에서만 구역을 직접 적는다(`AP-REG-009`). 아직 매물이 없는 공연에 미리
+ * 걸어 두는 것이 에이전트의 본래 쓰임이라, 후보가 비었다고 줄을 지우면 구역을 영영 못 건다.
+ */
+describe('구역 직접 입력', () => {
+  const session = { id: 55, performanceId: 101, startsAt: '2026-09-12T19:00:00+09:00' }
+  const emptyOptions = { performanceId: 101, floors: [], zones: [] }
+
+  function stubEmptyCatalog(requests: { url: string; init?: RequestInit }[] = []) {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input); requests.push({ url, init })
+      if (url.includes('/api/performances?')) return new Response(JSON.stringify({ items: [performance], nextCursor: null, hasNext: false }))
+      if (url.includes('/sessions')) return new Response(JSON.stringify({ items: [session], nextCursor: null, hasNext: false }))
+      if (url.endsWith('/seat-grades')) return new Response(JSON.stringify({ performanceId: 101, seatGradeParsed: false, faceValueInputRequired: true, grades: [] }))
+      if (url.endsWith('/seat-options')) return new Response(JSON.stringify(emptyOptions))
+      if (url.endsWith('/api/payment-methods')) return new Response(JSON.stringify({ items: [method], nextCursor: null, hasNext: false }))
+      if (url.endsWith('/api/automatic-purchases')) return new Response(JSON.stringify(agent), { status: 201 })
+      return new Response(null, { status: 404 })
+    }))
+    return requests
+  }
+
+  const sentBody = (requests: { url: string; init?: RequestInit }[]) =>
+    JSON.parse(String(requests.find(({ url, init }) => url.endsWith('/api/automatic-purchases') && init?.method === 'POST')!.init?.body))
+
+  // 앞뒤 공백만 없애고 빈 조각·중복을 버린다. 가운데 공백과 대소문자는 판매자 표기 그대로 둔다.
+  it('쉼표로 나눈 값을 칩으로 되비추고 그대로 보낸다', async () => {
+    const requests = stubEmptyCatalog()
+    const user = userEvent.setup()
+    render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
+
+    await pickPerformance(user)
+    await pickCard(user)
+    await user.type(screen.getByLabelText('장당 최대가격'), '120000')
+    await openConditions(user)
+    await user.type(await screen.findByLabelText('구역 직접 입력'), ' A 구역 , , b구역 ,A 구역')
+
+    const echoed = within(screen.getByLabelText('적은 구역')).getAllByRole('button')
+    expect(echoed.map((chip) => chip.textContent)).toEqual(['A 구역×지우기', 'b구역×지우기'])
+
+    await user.click(screen.getByRole('button', { name: '자동구매 등록하기' }))
+    await waitFor(() => expect(requests.some(({ url, init }) => url.endsWith('/api/automatic-purchases') && init?.method === 'POST')).toBe(true))
+    expect(sentBody(requests)).toMatchObject({ zones: ['A 구역', 'b구역'] })
+  })
+
+  it('칩을 누르면 그 값만 빠지고 입력칸도 같이 다시 쓰인다', async () => {
+    stubEmptyCatalog()
+    const user = userEvent.setup()
+    render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
+
+    await pickPerformance(user)
+    await openConditions(user)
+    const field = await screen.findByLabelText('구역 직접 입력')
+    await user.type(field, 'A구역, B구역')
+    await user.click(within(screen.getByLabelText('적은 구역')).getByRole('button', { name: /^A구역/ }))
+
+    expect(field).toHaveValue('B구역')
+  })
+
+  // 서버도 `ZONE_INVALID`로 막지만, 접힌 칸 안의 오타 하나로 왕복할 일이 아니다.
+  it('열한 개를 적으면 등록을 막는다', async () => {
+    const requests = stubEmptyCatalog()
+    const user = userEvent.setup()
+    render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
+
+    await pickPerformance(user)
+    await pickCard(user)
+    await user.type(screen.getByLabelText('장당 최대가격'), '120000')
+    await openConditions(user)
+    await user.type(await screen.findByLabelText('구역 직접 입력'), Array.from({ length: 11 }, (_, index) => `구역${index}`).join(','))
+
+    // 누르기 전에 이미 말해 준다. 제출해야 알려 주면 접힌 칸을 다시 여는 왕복이 한 번 더 붙는다.
+    expect(screen.getByText('구역은 최대 10개까지예요. 지금 11개 적었어요.')).toBeTruthy()
+    expect(screen.getByLabelText('구역 직접 입력')).toHaveAttribute('aria-invalid', 'true')
+
+    await user.click(screen.getByRole('button', { name: '자동구매 등록하기' }))
+    expect(requests.some(({ url, init }) => url.endsWith('/api/automatic-purchases') && init?.method === 'POST')).toBe(false)
+  })
+
+  // 열 개를 적어 놓고 어느 것이 긴지 세게 하지 않는다. 어긴 값만 짚는다.
+  it('30자를 넘긴 값은 그 칩만 경고색이고 문구가 몇 자인지 말한다', async () => {
+    const requests = stubEmptyCatalog()
+    const user = userEvent.setup()
+    render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
+
+    await pickPerformance(user)
+    await pickCard(user)
+    await user.type(screen.getByLabelText('장당 최대가격'), '120000')
+    await openConditions(user)
+    await user.type(await screen.findByLabelText('구역 직접 입력'), `A,${'구'.repeat(31)}`)
+
+    expect(screen.getByText(`구역 하나는 30자까지예요. '${'구'.repeat(8)}…'가 31자예요.`)).toBeTruthy()
+    const [ok, tooLong] = within(screen.getByLabelText('적은 구역')).getAllByRole('button')
+    expect(ok.className).not.toContain('border-orange')
+    expect(tooLong.className).toContain('border-orange')
+
+    await user.click(screen.getByRole('button', { name: '자동구매 등록하기' }))
+    expect(requests.some(({ url, init }) => url.endsWith('/api/automatic-purchases') && init?.method === 'POST')).toBe(false)
+  })
+
+  // 양식을 적어 두지 않으면 사람마다 다른 모양으로 적어 놓고 왜 안 잡히는지 묻게 된다.
+  // 예시가 `A구역`이 아니라 `A`인 것은 판매 등록이 저장하는 값이 그 모양이기 때문이다.
+  it('양식과 예시를 칸 옆에 적어 둔다', async () => {
+    stubEmptyCatalog()
+    const user = userEvent.setup()
+    render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
+
+    await pickPerformance(user)
+    await openConditions(user)
+    expect(await screen.findByLabelText('구역 직접 입력')).toHaveAttribute('placeholder', '예: A, B, 플로어')
+    expect(screen.getByText(/쉼표로 구분 · 값마다 1~30자 · 최대 10개/)).toBeTruthy()
+  })
+
+  // 고를 수 있는 값이 있는데 적게 하면 오타가 들어온다.
+  it('후보가 있는 공연에는 직접 입력 칸이 없다', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/api/performances?')) return new Response(JSON.stringify({ items: [performance], nextCursor: null, hasNext: false }))
+      if (url.includes('/sessions')) return new Response(JSON.stringify({ items: [session], nextCursor: null, hasNext: false }))
+      if (url.endsWith('/seat-grades')) return new Response(JSON.stringify({ performanceId: 101, seatGradeParsed: false, faceValueInputRequired: true, grades: [] }))
+      if (url.endsWith('/seat-options')) return new Response(JSON.stringify({ performanceId: 101, floors: [], zones: [{ value: 'A구역', count: 3 }] }))
+      if (url.endsWith('/api/payment-methods')) return new Response(JSON.stringify({ items: [method], nextCursor: null, hasNext: false }))
+      return new Response(null, { status: 404 })
+    }))
+    const user = userEvent.setup()
+    render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
+
+    await pickPerformance(user)
+    await openConditions(user)
+    expect(await screen.findByRole('button', { name: 'A구역' })).toBeTruthy()
+    expect(screen.queryByLabelText('구역 직접 입력')).toBeNull()
   })
 })
 

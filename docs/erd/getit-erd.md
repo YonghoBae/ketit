@@ -202,6 +202,7 @@ erDiagram
     int floor
     varchar zone
     varchar row_no
+    int row_no_num "숫자 열만 파생. 비숫자는 NULL"
     json entry_no "STANDING 입장번호 배열"
     json seat_numbers "RESERVED 좌석번호 배열"
     boolean seller_attested_adjacent
@@ -239,6 +240,10 @@ erDiagram
     varchar seat_type
     json seat_grades
     json floors
+    json zones
+    int min_row_no
+    int max_row_no
+    int min_front_number
     int max_front_number
     boolean adjacent_only
     json delivery_methods
@@ -607,8 +612,9 @@ erDiagram
 | `seat_type` | `VARCHAR(20)` | NOT NULL | — | — | 공개 | `RESERVED`·`STANDING` |
 | `seat_grade` | `VARCHAR(30)` | NOT NULL | — | — | 공개 | 좌석등급 |
 | `floor` | `INT` | NULL | — | — | 공개 | 층. `RESERVED`는 필수, `STANDING`은 NULL. 판매자 값이 NULL이면 층 조건을 요구한 에이전트와 불일치다(AP-MATCH-006) |
-| `zone` | `VARCHAR(30)` | NULL | — | — | 공개 | 구역. 공연장에 구역 체계가 있을 때만 입력하며 에이전트 조건에는 없다 |
+| `zone` | `VARCHAR(30)` | NULL | — | — | 공개 | 구역. 공연장에 구역 체계가 있을 때만 입력한다. 검색 필터(`SRCH-FLT-008`)와 에이전트 조건(`agent.zones`)이 이 문자열과 정확히 일치로 대조한다 |
 | `row_no` | `VARCHAR(20)` | NULL | — | — | 공개 | 열. `RESERVED` 필수, `STANDING` NULL. 공연장 표기가 숫자가 아닐 수 있어 문자열이다 |
+| `row_no_num` | `INT` | NULL, GENERATED STORED | — | `ix_listing_row_no_num` | 공개 | `row_no`가 **순수 숫자일 때만** 그 정수, 아니면 NULL. 저장 정본은 어디까지나 `row_no`이고 이 컬럼은 범위 비교 전용 파생값이다 — `가`열·`A`열 사이에 대소가 없어 문자열로는 범위를 판정할 수 없기 때문이다(`AP-MATCH-005`). 표시는 항상 판매자 표기 `row_no`를 쓴다 |
 | `entry_no` | `JSON` | NULL | — | — | 공개 | `STANDING` 입장번호 배열(길이 = `quantity`). `RESERVED`는 NULL |
 | `seat_numbers` | `JSON` | NULL | — | — | 공개 | `RESERVED` 좌석번호 배열(길이 = `quantity`, 중복 금지). `STANDING`은 NULL |
 | `seller_attested_adjacent` | `BOOLEAN` | NOT NULL, DEFAULT FALSE | — | — | 공개 | 판매자의 실제 연석 보증. `RESERVED` 2매 이상에만 TRUE가 될 수 있다 |
@@ -626,7 +632,7 @@ erDiagram
 | `created_at` | `DATETIME(6)` | NOT NULL | — | `ix_listing_recovery` | 공개 | 등록 시각. 에이전트·복구 스캔 매칭의 매물 우선순위 축(AP-MATCH-003) |
 | `updated_at` | `DATETIME(6)` | NOT NULL | — | — | 비노출 | 갱신 시각 |
 
-`entry_no`를 JSON 배열로 둔 근거: 설계 §6·§7.1은 스탠딩에 **매수만큼의 입장번호**를 요구하고, 같은 절은 "`row_no`와 `entry_no`는 별도 컬럼"이라며 좌석유형에 따라 한 컬럼의 의미가 바뀌는 설계를 금지한다. 따라서 `seat_numbers`는 지정석 좌석번호 전용, `entry_no`는 스탠딩 입장번호 전용으로 분리한다. `max_front_number`는 `RESERVED`에서 `seat_numbers`, `STANDING`에서 `entry_no`의 **모든 번호**와 비교한다. 배열의 번호가 하나라도 상한을 넘으면 불일치이며, 최솟값만 보지 않는다(AP-MATCH-005, `SRCH-FLT-007`).
+`entry_no`를 JSON 배열로 둔 근거: 설계 §6·§7.1은 스탠딩에 **매수만큼의 입장번호**를 요구하고, 같은 절은 "`row_no`와 `entry_no`는 별도 컬럼"이라며 좌석유형에 따라 한 컬럼의 의미가 바뀌는 설계를 금지한다. 따라서 `seat_numbers`는 지정석 좌석번호 전용, `entry_no`는 스탠딩 입장번호 전용으로 분리한다. `min_front_number`·`max_front_number`는 `RESERVED`에서 `seat_numbers`, `STANDING`에서 `entry_no`의 **모든 번호**와 비교한다. 배열의 번호가 하나라도 범위를 벗어나면 불일치이며, 최솟값만 보지 않는다(AP-MATCH-005, `SRCH-FLT-007`). 하한은 에이전트에만 있다 — 검색 필터는 `SRCH-FLT-001`의 닫힌 집합이라 축을 늘리지 않는다.
 
 ### 3.7 `listing_dutch`
 
@@ -655,7 +661,11 @@ erDiagram
 | `quantity` | `INT` | NOT NULL | — | `ix_agent_candidate` | 본인 | 매수. 정확히 일치해야 한다 |
 | `seat_type` | `VARCHAR(20)` | NULL | — | — | 본인 | 좌석유형 조건. NULL이면 둘 다 허용 |
 | `seat_grades` | `JSON` | NOT NULL, DEFAULT (`'[]'`) | — | — | 본인 | 좌석등급 복수 조건. `[]`는 제한 없음 |
-| `floors` | `JSON` | NOT NULL, DEFAULT (`'[]'`) | — | — | 본인 | 층 복수 조건. `[]`는 제한 없음 |
+| `floors` | `JSON` | NOT NULL, DEFAULT (`'[]'`) | — | — | 본인 | 층 복수 조건. `[]`는 제한 없음. 후보는 그 공연의 매물에서 집계한다(`AP-REG-009`) |
+| `zones` | `JSON` | NOT NULL, DEFAULT (`'[]'`) | — | — | 본인 | 구역 복수 조건. `[]`는 제한 없음. `listing.zone` 문자열과 정확히 일치할 때만 통과하며 `zone`이 NULL인 매물은 불일치다. 후보는 그 공연의 매물에서 집계한다(`AP-REG-009`) |
+| `min_row_no` | `INT` | NULL | — | — | 본인 | 열 하한. NULL이면 제한 없음. `seat_type = RESERVED`일 때만 입력 가능하고 `max_row_no`가 있으면 그 값 이하여야 한다. **`listing.row_no_num`과 비교하므로 숫자로 적힌 열에만 걸린다**(`AP-MATCH-005`) |
+| `max_row_no` | `INT` | NULL | — | — | 본인 | 열 상한. 나머지 규칙은 `min_row_no`와 같다 |
+| `min_front_number` | `INT` | NULL | — | — | 본인 | 앞번호 하한. NULL이면 제한 없음. 좌석유형을 선택했을 때만 입력 가능하고 `max_front_number`가 있으면 그 값 이하여야 한다 |
 | `max_front_number` | `INT` | NULL | — | — | 본인 | 앞번호 상한. NULL이면 제한 없음. 좌석유형을 선택했을 때만 입력 가능 |
 | `adjacent_only` | `BOOLEAN` | NOT NULL, DEFAULT FALSE | — | — | 본인 | 연석 조건. FALSE는 제한 없음. TRUE는 `RESERVED` 2매 이상에서만 설정 가능하고 `seller_attested_adjacent = TRUE` 매물만 후보로 삼는다 |
 | `delivery_methods` | `JSON` | NOT NULL, DEFAULT (`'[]'`) | — | — | 본인 | 허용 거래방식 복수 조건. `[]`는 네 방식 전부 허용 |
@@ -1216,7 +1226,10 @@ DB 제약으로 표현하지 않고 애플리케이션에서 검증하는 규칙
 | `RESERVED`는 `floor`·`row_no`·`seat_numbers` 필수, `STANDING`은 `entry_no` 필수이고 배열 길이 = `quantity` | 설계 §6·§7.1 |
 | `seller_attested_adjacent = TRUE`는 `seat_type = 'RESERVED' AND quantity >= 2` | 연석 보증 범위 |
 | `agent.adjacent_only = TRUE`는 `seat_type = 'RESERVED' AND quantity >= 2` | AP-MATCH-005 |
-| `agent.max_front_number`는 `seat_type`이 non-null일 때만 입력 가능 | 설계 §7.2 |
+| `agent.min_front_number`·`agent.max_front_number`는 `seat_type`이 non-null일 때만 입력 가능 | 설계 §7.2 |
+| 둘 다 있으면 `agent.min_front_number <= agent.max_front_number` | AP-REG-001 |
+| `agent.min_row_no`·`agent.max_row_no`는 `seat_type = 'RESERVED'`일 때만 입력 가능 | AP-REG-001 |
+| 둘 다 있으면 `agent.min_row_no <= agent.max_row_no` | AP-REG-001 |
 | `agent.expires_at <= min(now + 24h, 마지막 회차 시작시각)` | AP-REG-003 |
 | `shipping_fee = 3000`은 `delivery_method = 'SHIPPING'`일 때만, 그 외 0 | 고정 배송비 |
 | `total_amount = unit_price × quantity + shipping_fee` (`order`는 `price` 기준) | 금액 스냅샷 |

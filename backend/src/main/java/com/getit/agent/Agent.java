@@ -84,6 +84,29 @@ public class Agent {
     @Column(name = "floors", nullable = false, columnDefinition = "json")
     private List<Integer> floors = List.of();
 
+    /**
+     * 구역 복수 조건. {@code listing.zone} 문자열과 정확히 일치할 때만 통과한다(AP-MATCH-005).
+     *
+     * <p>2026-09-23에 조건이 됐다. 구매자는 그 공연에 등록된 값 중에서만 고르므로 미래 매물의
+     * 표기를 예측할 필요가 없다(AP-REG-009). 자유 입력은 화면이 막는다.
+     */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "zones", nullable = false, columnDefinition = "json")
+    private List<String> zones = List.of();
+
+    /**
+     * 열 하한. {@code listing.row_no_num}과 비교하므로 <b>숫자로 적힌 열에만 걸린다</b>
+     * ({@code AP-MATCH-005}). 지정석에만 있다.
+     */
+    @Column(name = "min_row_no")
+    private Integer minRowNo;
+
+    @Column(name = "max_row_no")
+    private Integer maxRowNo;
+
+    @Column(name = "min_front_number")
+    private Integer minFrontNumber;
+
     @Column(name = "max_front_number")
     private Integer maxFrontNumber;
 
@@ -131,6 +154,10 @@ public class Agent {
             String seatType,
             List<String> seatGrades,
             List<Integer> floors,
+            List<String> zones,
+            Integer minRowNo,
+            Integer maxRowNo,
+            Integer minFrontNumber,
             Integer maxFrontNumber,
             boolean adjacentOnly,
             List<String> deliveryMethods,
@@ -147,6 +174,10 @@ public class Agent {
         agent.seatType = seatType;
         agent.seatGrades = List.copyOf(seatGrades);
         agent.floors = List.copyOf(floors);
+        agent.zones = List.copyOf(zones);
+        agent.minRowNo = minRowNo;
+        agent.maxRowNo = maxRowNo;
+        agent.minFrontNumber = minFrontNumber;
         agent.maxFrontNumber = maxFrontNumber;
         agent.adjacentOnly = adjacentOnly;
         agent.deliveryMethods = List.copyOf(deliveryMethods);
@@ -160,7 +191,7 @@ public class Agent {
     public Agent copyForRecreate(Long newPaymentMethodId, Instant newExpiresAt) {
         Agent copy = register(
                 userId, newPaymentMethodId, performanceId, sessionId, maxUnitPrice, quantity,
-                seatType, seatGrades, floors, maxFrontNumber, adjacentOnly, deliveryMethods,
+                seatType, seatGrades, floors, zones, minRowNo, maxRowNo, minFrontNumber, maxFrontNumber, adjacentOnly, deliveryMethods,
                 minSellerReviewScore, newExpiresAt);
         copy.sourceAgentId = this.id;
         return copy;
@@ -179,6 +210,10 @@ public class Agent {
             String newSeatType,
             List<String> newSeatGrades,
             List<Integer> newFloors,
+            List<String> newZones,
+            Integer newMinRowNo,
+            Integer newMaxRowNo,
+            Integer newMinFrontNumber,
             Integer newMaxFrontNumber,
             Boolean newAdjacentOnly,
             List<String> newDeliveryMethods,
@@ -192,6 +227,10 @@ public class Agent {
         this.seatType = newSeatType;
         this.seatGrades = List.copyOf(newSeatGrades);
         this.floors = List.copyOf(newFloors);
+        this.zones = List.copyOf(newZones);
+        this.minRowNo = newMinRowNo;
+        this.maxRowNo = newMaxRowNo;
+        this.minFrontNumber = newMinFrontNumber;
         this.maxFrontNumber = newMaxFrontNumber;
         this.adjacentOnly = Boolean.TRUE.equals(newAdjacentOnly);
         this.deliveryMethods = List.copyOf(newDeliveryMethods);
@@ -262,6 +301,22 @@ public class Agent {
 
     public List<Integer> getFloors() {
         return floors == null ? List.of() : List.copyOf(floors);
+    }
+
+    public List<String> getZones() {
+        return zones == null ? List.of() : List.copyOf(zones);
+    }
+
+    public Integer getMinRowNo() {
+        return minRowNo;
+    }
+
+    public Integer getMaxRowNo() {
+        return maxRowNo;
+    }
+
+    public Integer getMinFrontNumber() {
+        return minFrontNumber;
     }
 
     public Integer getMaxFrontNumber() {

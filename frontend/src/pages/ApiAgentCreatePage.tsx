@@ -3,12 +3,15 @@ import { useNavigate, useSearchParams } from 'react-router'
 import { catalogApi } from '../api/catalog'
 import { mutationKey, type MutationKey } from '../api/client'
 import { listingApi, tradeApi, type PaymentMethod } from '../api/commerce'
-import type { ListingDetail, PerformanceSummary } from '../api/types'
+import type { ListingDetail, PerformanceSession, PerformanceSummary } from '../api/types'
 import { won } from '../data/mockData'
 import { useAuth } from '../auth/AuthProvider'
+import { ChevronLeftIcon } from '../AppShell/icons'
+import { DELIVERY_LABELS, parseZones, ZONE_MAX_COUNT, ZONE_MAX_LENGTH } from '../features/agents/agentConditions'
 import Button from '../features/common/Button'
 import { ErrorState, FieldErrors, LoadingState } from '../features/common/AsyncState'
 import ChoiceChips from '../features/common/ChoiceChips'
+import { chipClass } from '../features/common/choiceChipStyles'
 import { recordAt } from '../features/common/datetime'
 import OptionPicker from '../features/common/OptionPicker'
 import SearchField from '../features/market/SearchField'
@@ -23,18 +26,40 @@ type SeatType = typeof seatTypeOptions[number][0]
 
 const waitOptions = [['10', '10분'], ['30', '30분'], ['60', '1시간'], ['180', '3시간']] as const
 
+/**
+ * 전달 방식. `SHIPPING`을 빼고 판매 등록이 내주는 세 가지만 건다 — 판매자가 고를 수 없는 값을
+ * 구매 조건으로 걸면 그 조건을 켠 순간 영원히 매칭되지 않는다(`ListingEditor`의 `deliveryOptions`).
+ * 라벨은 자동구매 카드·시트와 같은 표를 쓴다(`agentConditions`).
+ */
+const deliveryOptions = [['PIN', DELIVERY_LABELS.PIN], ['ONSITE', DELIVERY_LABELS.ONSITE], ['OTHER', DELIVERY_LABELS.OTHER]] as const
+type Delivery = typeof deliveryOptions[number][0]
+
+// 평점은 0.00–5.00 실수지만(ERD §3.8) 숫자를 직접 적게 하지 않는다. 판매자 평점 분포상
+// 의미 있는 칸은 넷뿐이고, 자유 입력은 4.37 같은 값을 만들어 매칭만 좁힌다.
+const scoreOptions = [['', '제한 없음'], ['3.5', '3.5 이상'], ['4', '4.0 이상'], ['4.5', '4.5 이상']] as const
+
+/** 복수 선택 조건의 켬·끔. 빈 배열이 곧 제한 없음이라 지우는 쪽도 같은 함수다. */
+const toggle = <T,>(list: T[], item: T) => list.includes(item) ? list.filter((value) => value !== item) : [...list, item]
+
+/** 접힌 줄의 앞번호 요약. 한쪽만 거는 경우가 흔해서 세 모양을 다 만든다. */
+function frontNumberSummary(min: string, max: string) {
+  if (min && max) return `앞번호 ${min}~${max}`
+  if (min) return `앞번호 ${min} 이상`
+  if (max) return `앞번호 ${max} 이하`
+  return ''
+}
+
+/** 같은 요약의 열 판. 접미사 꼴인 이유는 `agentConditions`의 `rowRange`와 같다. */
+function rowRangeSummary(min: string, max: string) {
+  if (min && max) return `${min}~${max}열`
+  if (min) return `${min}열 이상`
+  if (max) return `${max}열 이하`
+  return ''
+}
+
 const sessionTime = new Intl.DateTimeFormat('ko-KR', {
   timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', weekday: 'short', hour: 'numeric', minute: '2-digit',
 })
-
-/** 매물에서 옮겨 올 좌석 조건. 구역(`zone`)은 에이전트 조건이 아니라 싣지 않는다(`ZONE_NOT_A_CONDITION`). */
-function seatConditions(listing: ListingDetail) {
-  return {
-    sessionId: listing.sessionId,
-    seatGrades: [listing.seatGrade],
-    floors: listing.seatType === 'RESERVED' && listing.floor !== null ? [listing.floor] : [],
-  }
-}
 
 function seatSummary(listing: ListingDetail) {
   return [
@@ -71,6 +96,27 @@ export default function ApiAgentCreatePage() {
   const [waitMinutes, setWaitMinutes] = useState('60')
   const [seatType, setSeatType] = useState<SeatType>('')
   const [adjacentOnly, setAdjacentOnly] = useState(false)
+  // 공연을 고르면 따라오는 선택지. 회차와 좌석 등급은 공연마다 다르므로 공연이 정해진 뒤에 받는다.
+  const [sessions, setSessions] = useState<PerformanceSession[]>([])
+  const [grades, setGrades] = useState<string[]>([])
+  const [sessionId, setSessionId] = useState('')
+  const [seatGrades, setSeatGrades] = useState<string[]>([])
+  const [floors, setFloors] = useState<number[]>([])
+  // 목록에서 고른 구역. 직접 적은 쪽은 `zoneText`이고, 실제로 보내는 값은 아래 `zones`가 고른다.
+  const [pickedZones, setPickedZones] = useState<string[]>([])
+  const [zoneText, setZoneText] = useState('')
+  const [floorOptions, setFloorOptions] = useState<number[]>([])
+  const [zoneOptions, setZoneOptions] = useState<string[]>([])
+  // 후보를 아직 못 받았는지, 받았는데 비었는지를 갈라야 한다. 이걸 두지 않으면 조회가 끝나기
+  // 전까지 `zoneOptions`가 `[]`라서 직접 입력 칸이 한 번 번쩍였다가 목록으로 바뀐다.
+  const [seatOptionsLoaded, setSeatOptionsLoaded] = useState(false)
+  const [minRowNo, setMinRowNo] = useState('')
+  const [maxRowNo, setMaxRowNo] = useState('')
+  const [minFrontNumber, setMinFrontNumber] = useState('')
+  const [maxFrontNumber, setMaxFrontNumber] = useState('')
+  const [deliveryMethods, setDeliveryMethods] = useState<Delivery[]>([])
+  const [minScore, setMinScore] = useState('')
+  const [conditionsOpen, setConditionsOpen] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -96,6 +142,7 @@ export default function ApiAgentCreatePage() {
           setPicked(prefill.performance); setPerformanceId(String(prefill.performance.id))
           setQuantity(String(prefill.listing.quantity))
           setSeatType(prefill.listing.seatType)
+          applySeatConditions(prefill.listing)
         }
       })
       .catch((cause) => { if (active) setError(cause) })
@@ -141,6 +188,78 @@ export default function ApiAgentCreatePage() {
     setQuery(''); setSearchedQuery(''); setPerformances([]); setCursor(null)
   }
 
+  /**
+   * 매물의 좌석 조건을 폼에 옮긴다. **구역은 옮기지 않는다** — 이제 에이전트 조건이지만
+   * (`AP-REG-001`) 여기서 채우면 `seat-options`가 오기 전에 값이 들어와, 그 매물이 이미 팔려
+   * 후보에서 빠진 경우 어느 칩도 켜지지 않은 채 본문에만 남는 보이지 않는 조건이 된다.
+   */
+  function applySeatConditions(listing: ListingDetail) {
+    setSessionId(String(listing.sessionId))
+    setSeatGrades([listing.seatGrade])
+    setFloors(listing.seatType === 'RESERVED' && listing.floor !== null ? [listing.floor] : [])
+  }
+  const clearSeatConditions = () => {
+    setSessionId(''); setSeatGrades([]); setFloors([]); setPickedZones([]); setZoneText('')
+    setMinRowNo(''); setMaxRowNo('')
+  }
+
+  // 공연이 정해져야 회차와 좌석 등급을 알 수 있다. 둘 다 없어도 등록은 되어야 하므로
+  // 실패는 삼키고 그 줄만 그리지 않는다 — 등급을 못 읽었다고 자동구매를 막을 이유가 없다.
+  const loadedFor = useRef('')
+  useEffect(() => {
+    if (!performanceId) { setSessions([]); setGrades([]); setSeatOptionsLoaded(false); return }
+    // 공연을 바꾸면 앞 공연에 속한 조건은 버린다. 다른 공연의 회차를 보내면 422다.
+    if (loadedFor.current && loadedFor.current !== performanceId) clearSeatConditions()
+    loadedFor.current = performanceId
+    setSeatOptionsLoaded(false)
+    let active = true
+    const id = Number(performanceId)
+    void Promise.all([
+      catalogApi.sessions(id).then((page) => page.items).catch(() => [] as PerformanceSession[]),
+      catalogApi.seatGrades(id).then((page) => page.grades.map((grade) => grade.name)).catch(() => [] as string[]),
+      catalogApi.seatOptions(id).catch(() => ({ floors: [], zones: [] })),
+    ]).then(([nextSessions, nextGrades, seatOptions]) => {
+      if (!active) return
+      setSessions(nextSessions); setGrades(nextGrades)
+      setFloorOptions(seatOptions.floors.map((floor) => floor.value))
+      setZoneOptions(seatOptions.zones.map((zone) => zone.value))
+      setSeatOptionsLoaded(true)
+    })
+    return () => { active = false }
+  }, [performanceId])
+
+  // 좌석 형태를 풀면 그것에 매인 조건도 같이 푼다. 남겨 두면 422다 —
+  // 층은 `RESERVED`에서만, 앞번호는 좌석 형태를 골랐을 때만 보낼 수 있다(trade-api.md §자동구매).
+  const changeSeatType = (next: SeatType) => {
+    setSeatType(next)
+    // 열은 지정석에만 있다 — `row_no`가 `RESERVED` 필수·`STANDING` NULL이다(ERD §3.6).
+    if (next !== 'RESERVED') { setAdjacentOnly(false); setFloors([]); setMinRowNo(''); setMaxRowNo('') }
+    if (next === '') { setMinFrontNumber(''); setMaxFrontNumber('') }
+  }
+
+  /**
+   * 구역을 직접 적게 하는 자리. 후보가 **하나도 없을 때만** 연다(`AP-REG-009`).
+   *
+   * 아직 매물이 없는 공연에 미리 걸어 두는 것이 에이전트의 본래 쓰임인데, 후보가 비었다고 줄을
+   * 지우면 그 사람은 구역을 영영 걸 수 없다. 후보가 생기는 순간부터는 다시 목록에서만 고른다 —
+   * 고를 수 있는 값이 있는데 적게 하면 오타가 들어온다.
+   */
+  const zoneFreeInput = seatOptionsLoaded && zoneOptions.length === 0
+  const typedZones = parseZones(zoneText)
+  const zones = zoneFreeInput ? typedZones : pickedZones
+  /**
+   * 양식 위반. **한계는 `listing.zone`이 담을 수 있는 것과 같게만 둔다** — 글자 종류를 더
+   * 좁히면(한글·영숫자만 같은 규칙) 판매자가 `A-1`이나 `A 구역`으로 저장한 자리를 구매자가
+   * 표현할 방법이 사라져, 양식이 매칭을 돕는 게 아니라 못 잡는 조건만 늘린다.
+   */
+  const tooLongZone = typedZones.find((zone) => zone.length > ZONE_MAX_LENGTH)
+  const zoneTooMany = typedZones.length > ZONE_MAX_COUNT
+  const zoneTooLong = tooLongZone !== undefined
+  const zoneMessage = zoneTooMany ? `구역은 최대 ${ZONE_MAX_COUNT}개까지예요. 지금 ${typedZones.length}개 적었어요.`
+    : tooLongZone ? `구역 하나는 ${ZONE_MAX_LENGTH}자까지예요. '${tooLongZone.slice(0, 8)}…'가 ${tooLongZone.length}자예요.`
+    : '아직 이 공연에 올라온 매물이 없어 고를 구역이 없어요. 적은 그대로 조건이 되니 판매자가 똑같이 적은 자리만 잡힙니다.'
+
+
   const createKey = useRef<MutationKey>(null)
   // 만료 기준 시각을 createKey와 같은 수명으로 고정한다. 제출할 때마다 `Date.now()`를 읽으면
   // 재시도가 분 경계를 넘는 순간 `expiresAt`이 달라지고, 본문 지문이 달라지니 mutationKey가
@@ -151,19 +270,25 @@ export default function ApiAgentCreatePage() {
     event.preventDefault()
     if (!token) return
     if (!performanceId) { setError(new Error('구매할 공연을 선택해주세요.')); return }
+    // 서버도 같은 것을 막지만(`ZONE_INVALID`) 여기서 끊는다 — 접힌 칸 안의 오타 하나로 왕복할 일이 아니다.
+    if (zoneTooMany || zoneTooLong) { setError(new Error(zoneMessage)); setConditionsOpen(true); return }
     setSaving(true); setError(null)
     try {
       expiryBase.current ??= Math.floor(Date.now() / 60_000) * 60_000
       const body = {
-        performanceId: Number(performanceId), sessionId: null as number | null,
+        performanceId: Number(performanceId), sessionId: sessionId ? Number(sessionId) : null,
         maxUnitPrice: Number(maxUnitPrice), quantity: Number(quantity),
         paymentMethodId: Number(paymentMethodId), seatType: seatType ? seatType as 'RESERVED' | 'STANDING' : null,
-        seatGrades: [] as string[], floors: [] as number[], maxFrontNumber: null,
+        // 복수 선택 조건은 절대 `null`이 아니다 — `[]`가 제한 없음이다(trade-api.md §자동구매).
+        seatGrades, floors: seatType === 'RESERVED' ? floors : [], zones,
+        // 열은 지정석에만 있다(`ROW_REQUIRES_RESERVED_SEAT_TYPE`).
+        minRowNo: seatType === 'RESERVED' && minRowNo ? Number(minRowNo) : null,
+        maxRowNo: seatType === 'RESERVED' && maxRowNo ? Number(maxRowNo) : null,
+        minFrontNumber: seatType && minFrontNumber ? Number(minFrontNumber) : null,
+        maxFrontNumber: seatType && maxFrontNumber ? Number(maxFrontNumber) : null,
         adjacentOnly: seatType === 'RESERVED' && Number(quantity) >= 2 && adjacentOnly,
-        deliveryMethods: [], minSellerReviewScore: null,
+        deliveryMethods, minSellerReviewScore: minScore ? Number(minScore) : null,
         expiresAt: new Date(expiryBase.current + Number(waitMinutes) * 60_000).toISOString(),
-        // 매물 조건은 공연이 그대로일 때만 싣는다. 공연을 바꿨는데 다른 공연의 회차를 보내면 422다.
-        ...(source && sameSeat && Number(performanceId) === source.performanceId ? seatConditions(source) : {}),
       }
       // 결과를 모르는 재시도가 자동구매를 두 건 만들지 않도록 같은 본문엔 같은 키를 쓴다.
       // 대기 시간을 바꾸면 본문이 달라져 새 키가 나온다 — 다른 요청이니 그게 맞다.
@@ -171,8 +296,28 @@ export default function ApiAgentCreatePage() {
       // 목록은 이제 구매 관리의 자동구매 탭에 산다 — /agents는 등록 전용이라 그대로 두면
       // 방금 만든 걸 못 본다.
       navigate('/my/purchases?tab=agents', { replace: true, state: { notice: '자동구매를 등록했습니다.' } })
-    } catch (cause) { setError(cause) } finally { setSaving(false) }
+    } catch (cause) {
+      // 거절당했으면 접힌 칸을 연다. 422가 가리키는 필드가 접혀 있으면 무엇을 고치라는 건지
+      // 알 방법이 없다 — 오류만 뜨고 고칠 칸은 안 보이는 화면이 된다.
+      setError(cause); setConditionsOpen(true)
+    } finally { setSaving(false) }
   }
+
+  // 접힌 세부 조건의 한 줄 요약. 카드·시트의 `conditionChips`와 같은 차례다(가격·매수는 본문에
+  // 이미 보이므로 뺀다). 아무것도 안 골랐으면 비어 있고, 그때는 버튼이 '제한 없음'이라고 말한다.
+  const pickedSession = sessions.find((session) => String(session.id) === sessionId)
+  const conditionSummary = [
+    pickedSession ? sessionTime.format(new Date(pickedSession.startsAt)) : '',
+    seatType ? seatTypeOptions.find(([value]) => value === seatType)?.[1] ?? '' : '',
+    seatGrades.join('·'),
+    floors.length ? `${floors.join('·')}층` : '',
+    zones.join('·'),
+    seatType === 'RESERVED' ? rowRangeSummary(minRowNo, maxRowNo) : '',
+    frontNumberSummary(minFrontNumber, maxFrontNumber),
+    seatType === 'RESERVED' && Number(quantity) >= 2 && adjacentOnly ? '연석만' : '',
+    deliveryMethods.map((method) => DELIVERY_LABELS[method]).join('·'),
+    minScore ? `★${Number(minScore).toFixed(1)} 이상` : '',
+  ].filter(Boolean)
 
   const usingSource = !!source && Number(performanceId) === source.performanceId
   // 지금 가격 이상이면 등록 직후 즉시 탐색(AP-MATCH-001)이 바로 산다. 모르고 누르면 기다리려던 사람이 바로 결제된다.
@@ -193,7 +338,10 @@ export default function ApiAgentCreatePage() {
                   그래서 "이 티켓"이 아니라 "이 티켓과 같은 조건"이라고 말한다 — 같은 조건의 다른 매물이
                   먼저 오면 그것을 산다. */}
               {usingSource && <label className="flex min-h-[44px] items-start gap-2.5 rounded-md bg-soft p-3">
-                <input type="checkbox" className="mt-1" checked={sameSeat} onChange={(event) => setSameSeat(event.target.checked)} />
+                <input type="checkbox" className="mt-1" checked={sameSeat} onChange={(event) => {
+                  setSameSeat(event.target.checked)
+                  if (event.target.checked) applySeatConditions(source); else clearSeatConditions()
+                }} />
                 <span className="min-w-0"><span className="block text-sm font-semibold text-ink">이 티켓과 같은 좌석 조건으로 찾기</span><span className="block text-xs text-ink-secondary">{seatSummary(source)}</span></span>
               </label>}
               <Button variant="secondary" type="button" onClick={unpick}>다른 공연 고르기</Button>
@@ -217,17 +365,125 @@ export default function ApiAgentCreatePage() {
         value={paymentMethodId} onPick={setPaymentMethodId}
         options={methods.map((method) => ({ value: String(method.id), label: method.alias, sub: method.maskedNumber }))}
       />
-      <fieldset className="grid min-w-0 gap-2">
-        <legend className="mb-1.5 text-sm font-semibold">좌석 형태</legend>
-        <ChoiceChips
-          options={seatTypeOptions} value={seatType}
-          onToggle={(next) => { setSeatType(next); if (next !== 'RESERVED') setAdjacentOnly(false) }}
-        />
-      </fieldset>
-      {seatType === 'RESERVED' && Number(quantity) >= 2 && <label className="flex min-h-[44px] items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={adjacentOnly} onChange={(event) => setAdjacentOnly(event.target.checked)} /> 연석만 매칭</label>}
+      {/* 선택 조건 10가지는 접어 둔다. 설계 §7.2가 "폼이 길면 에이전트를 아무도 만들지 않는다"고
+          적어 둔 그대로, 필수 넷만 보이는 화면을 지키기 위해서다. 판매 등록처럼 단계로 쪼개지
+          않는 이유도 같다 — 필수만 채우고 끝낼 사람에게 `다음`을 두 번 더 누르게 만든다. */}
+      <div className="grid min-w-0 gap-2 rounded-md border border-line p-3">
+        <button type="button" aria-expanded={conditionsOpen} aria-controls="agent-conditions"
+          className="flex min-h-11 w-full min-w-0 items-center justify-between gap-2 text-left"
+          onClick={() => setConditionsOpen((open) => !open)}>
+          <span className="min-w-0">
+            <span className="block text-sm font-semibold text-ink">세부 조건</span>
+            {/* 접힌 채로도 무엇을 걸었는지 보여야 한다. 안 그러면 접힌 상자가 빈 상자로 읽힌다. */}
+            <span className="line-clamp-2 break-words text-xs text-ink-secondary [overflow-wrap:anywhere]">{conditionSummary.length ? conditionSummary.join(' · ') : '제한 없음 — 이 공연의 모든 매물'}</span>
+          </span>
+          <ChevronLeftIcon className={`size-5 shrink-0 text-ink-secondary ${conditionsOpen ? 'rotate-90' : '-rotate-90'}`} aria-hidden="true" />
+        </button>
+        {conditionsOpen && <div id="agent-conditions" className="grid min-w-0 gap-4 border-t border-line pt-3">
+          {/* 회차는 공연을 고른 뒤에만 고를 수 있다. 목록이 스무 회차를 넘기도 해서 칩이 아니라 시트다. */}
+          {sessions.length > 0 && <OptionPicker
+            label="회차" placeholder="전 회차" sheetTitle="회차 선택"
+            value={sessionId} onPick={setSessionId}
+            options={[{ value: '', label: '전 회차' }, ...sessions.map((session) => ({ value: String(session.id), label: sessionTime.format(new Date(session.startsAt)) }))]}
+          />}
+          <fieldset className="grid min-w-0 gap-2">
+            <legend className="mb-1.5 text-sm font-semibold">좌석 형태</legend>
+            <ChoiceChips label="좌석 형태" options={seatTypeOptions} value={seatType} onToggle={changeSeatType} />
+          </fieldset>
+          {seatType === 'RESERVED' && Number(quantity) >= 2 && <label className="flex min-h-[44px] items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={adjacentOnly} onChange={(event) => setAdjacentOnly(event.target.checked)} /> 연석만 매칭</label>}
+          {/* 등급은 공연마다 다르므로 KOPIS가 파싱한 그 공연의 등급만 건다. 못 읽은 공연은 줄이 없다 —
+              `VIP석`처럼 직접 적게 하면 판매자 표기와 한 글자만 달라도 영원히 안 잡힌다(`AP-MATCH-006`). */}
+          {grades.length > 0 && <fieldset className="grid min-w-0 gap-2">
+            <legend className="mb-1.5 text-sm font-semibold">좌석 등급</legend>
+            <ChoiceChips multiple label="좌석 등급" options={grades.map((grade) => [grade, grade] as const)} value={seatGrades}
+              onToggle={(next) => setSeatGrades((current) => toggle(current, next))} />
+          </fieldset>}
+          {/* 층·구역 후보는 그 공연에 지금 올라온 매물에서 온다(`AP-REG-009`). 고를 값이 있는데
+              적게 하면 판매자 표기와 한 글자만 달라도 영원히 안 잡히는 조건이 만들어진다.
+              층은 후보가 없으면 줄 자체를 그리지 않는다 — 짐작해 적어 봐야 `1`·`2`뿐이고 맞는지는
+              매물이 올라와야 안다. 구역만 아래에서 직접 입력을 연다. */}
+          {seatType === 'RESERVED' && floorOptions.length > 0 && <fieldset className="grid min-w-0 gap-2">
+            <legend className="mb-1.5 text-sm font-semibold">층</legend>
+            <ChoiceChips multiple label="층" options={floorOptions.map((floor) => [String(floor), `${floor}층`] as const)}
+              value={floors.map(String)} onToggle={(next) => setFloors((current) => toggle(current, Number(next)))} />
+          </fieldset>}
+          {zoneOptions.length > 0 && <fieldset className="grid min-w-0 gap-2">
+            <legend className="mb-1.5 text-sm font-semibold">구역</legend>
+            <ChoiceChips multiple label="구역" options={zoneOptions.map((zone) => [zone, zone] as const)}
+              value={pickedZones} onToggle={(next) => setPickedZones((current) => toggle(current, next))} />
+            <p className="text-xs text-ink-secondary">지금 올라온 매물에 있는 구역이에요. 판매자가 다르게 적은 자리는 잡히지 않아요.</p>
+          </fieldset>}
+          {zoneFreeInput && <fieldset className="grid min-w-0 gap-2">
+            <legend className="mb-1.5 text-sm font-semibold">구역</legend>
+            {/* 양식을 먼저 보여 준다. 자유 입력이라고 무엇이든 되는 칸이 아니고, 무엇이 되는지
+                적어 두지 않으면 사람마다 다른 모양으로 적어 놓고 왜 안 잡히는지 묻게 된다.
+                예시를 `A구역`이 아니라 `A`로 쓰는 이유는 판매 등록이 저장하는 값이 그 모양이기
+                때문이다(listing-api.md `"zone": "A"`) — 조건은 그 문자열과 정확히 일치해야 한다. */}
+            <p className="text-xs text-ink-secondary">
+              <b className="text-ink">양식</b> 판매자가 적은 <b className="text-ink">그대로</b> · 쉼표로 구분 ·
+              값마다 1~{ZONE_MAX_LENGTH}자 · 최대 {ZONE_MAX_COUNT}개
+            </p>
+            <input type="text" className={`${inputClass} ${zoneTooMany || zoneTooLong ? 'border-orange' : ''}`}
+              aria-label="구역 직접 입력" aria-describedby="zone-hint" aria-invalid={zoneTooMany || zoneTooLong || undefined}
+              maxLength={ZONE_MAX_COUNT * (ZONE_MAX_LENGTH + 2)}
+              placeholder="예: A, B, 플로어" value={zoneText} onChange={(event) => setZoneText(event.target.value)} />
+            {/* 적은 그대로가 아니라 **파싱한 값**이 조건이 된다. 무엇이 나가는지 보이지 않으면
+                `A,,B`를 적은 사람이 빈 조각까지 갔다고 생각한다. 칩을 누르면 그 값만 빠지고
+                입력칸도 같이 다시 쓰인다 — 파싱이 멱등이라 왕복해도 값이 흔들리지 않는다.
+                양식을 어긴 값은 그 칩만 경고색이다 — 열 개를 적어 놓고 어느 것이 긴지 세게 하지 않는다. */}
+            {typedZones.length > 0 && <div className="flex flex-wrap gap-2" aria-label="적은 구역">
+              {typedZones.map((zone) => <button key={zone} type="button"
+                className={zone.length > ZONE_MAX_LENGTH
+                  ? 'inline-flex min-h-11 items-center gap-1 rounded-pill border border-orange bg-orange-soft px-4 text-sm font-bold text-ink'
+                  : chipClass(true)}
+                onClick={() => setZoneText(typedZones.filter((kept) => kept !== zone).join(', '))}>
+                <span className="max-w-[12rem] truncate">{zone}</span>
+                <span aria-hidden="true">×</span><span className="sr-only">지우기</span>
+              </button>)}
+            </div>}
+            <p id="zone-hint" className={`text-xs ${zoneTooMany || zoneTooLong ? 'font-bold text-orange' : 'text-ink-secondary'}`}>{zoneMessage}</p>
+          </fieldset>}
+          {/* 열은 지정석에만 있다(ERD §3.6). 범위가 `row_no_num`과 비교되므로 숫자로 적힌 열만
+              걸린다 — 조건을 켜면 `가열`·`A열` 매물은 후보에서 빠지고, 그건 사용자가 모르면
+              사고로 읽히는 동작이라 값을 적은 순간 강조한다(`AP-MATCH-005`). */}
+          {seatType === 'RESERVED' && <fieldset className="grid min-w-0 gap-2">
+            <legend className="mb-1.5 text-sm font-semibold">열 범위</legend>
+            <div className="grid min-w-0 grid-cols-2 gap-3">
+              <input type="number" min={1} inputMode="numeric" aria-label="열 하한" placeholder="하한" className={inputClass}
+                aria-describedby="row-hint" value={minRowNo} onChange={(event) => setMinRowNo(event.target.value)} />
+              <input type="number" min={1} inputMode="numeric" aria-label="열 상한" placeholder="상한" className={inputClass}
+                aria-describedby="row-hint" value={maxRowNo} onChange={(event) => setMaxRowNo(event.target.value)} />
+            </div>
+            <p id="row-hint" className={`text-xs ${minRowNo || maxRowNo ? 'text-ink' : 'text-ink-secondary'}`}>
+              한쪽만 적어도 되고, 비우면 가리지 않아요.
+              {(minRowNo || maxRowNo) && <> <b>숫자로 적힌 열만 잡혀요 — '가열'·'A열'처럼 적은 매물은 빠집니다.</b></>}
+            </p>
+          </fieldset>}
+          {/* 앞번호는 좌석 형태를 골랐을 때만 보낼 수 있다(`FRONT_NUMBER_REQUIRES_SEAT_TYPE`). */}
+          {seatType !== '' && <fieldset className="grid min-w-0 gap-2">
+            <legend className="mb-1.5 text-sm font-semibold">앞번호 범위</legend>
+            <div className="grid min-w-0 grid-cols-2 gap-3">
+              <input type="number" min={1} inputMode="numeric" aria-label="앞번호 하한" placeholder="하한" className={inputClass}
+                value={minFrontNumber} onChange={(event) => setMinFrontNumber(event.target.value)} />
+              <input type="number" min={1} inputMode="numeric" aria-label="앞번호 상한" placeholder="상한" className={inputClass}
+                value={maxFrontNumber} onChange={(event) => setMaxFrontNumber(event.target.value)} />
+            </div>
+            <p className="text-xs text-ink-secondary">{seatType === 'RESERVED' ? '좌석번호' : '입장번호'}가 모두 이 범위 안인 매물만 봐요. 한쪽만 적어도 되고, 비우면 가리지 않아요.</p>
+          </fieldset>}
+          <fieldset className="grid min-w-0 gap-2">
+            <legend className="mb-1.5 text-sm font-semibold">전달 방식</legend>
+            <ChoiceChips multiple label="전달 방식" options={deliveryOptions} value={deliveryMethods}
+              onToggle={(next) => setDeliveryMethods((current) => toggle(current, next))} />
+          </fieldset>
+          <fieldset className="grid min-w-0 gap-2">
+            <legend className="mb-1.5 text-sm font-semibold">판매자 최소 평점</legend>
+            <ChoiceChips label="판매자 최소 평점" options={scoreOptions} value={minScore} onToggle={setMinScore} />
+          </fieldset>
+        </div>}
+      </div>
       <fieldset>
         <legend className="mb-2 text-sm font-semibold">만료 시각</legend>
-        <ChoiceChips options={waitOptions} value={waitMinutes} onToggle={setWaitMinutes} />
+        <ChoiceChips label="만료 시각" options={waitOptions} value={waitMinutes} onToggle={setWaitMinutes} />
         <p className="mt-2 text-sm text-ink-secondary">{recordAt(expiryDate(Number(waitMinutes)))}에 만료</p>
       </fieldset>
       <Button type="submit" disabled={saving} className="w-full">{saving ? '등록 중…' : '자동구매 등록하기'}</Button>

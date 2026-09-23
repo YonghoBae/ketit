@@ -14,8 +14,8 @@ import java.util.List;
  * 오류코드를 규정해서({@code ADJACENCY_NOT_APPLICABLE} 등) 표준 애너테이션으로는 그 코드를
  * 낼 수 없기 때문이다.
  *
- * <p>구역({@code zone})은 에이전트 조건에 존재하지 않는다. 스키마에 없는 필드이므로
- * {@code fail-on-unknown-properties}가 400으로 끊는다(설계 §7.2, {@code ZONE_NOT_A_CONDITION}).
+ * <p>구역은 2026-09-23부터 복수 선택 조건 {@code zones}다({@code AP-REG-001}). 단수 {@code zone}은
+ * 여전히 스키마에 없는 필드라 {@code fail-on-unknown-properties}가 400으로 끊는다.
  */
 public record CreateAgentRequest(
         Long performanceId,
@@ -26,6 +26,10 @@ public record CreateAgentRequest(
         String seatType,
         List<String> seatGrades,
         List<Integer> floors,
+        List<String> zones,
+        Integer minRowNo,
+        Integer maxRowNo,
+        Integer minFrontNumber,
         Integer maxFrontNumber,
         Boolean adjacentOnly,
         List<String> deliveryMethods,

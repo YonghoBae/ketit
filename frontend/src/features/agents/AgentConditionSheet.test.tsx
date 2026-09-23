@@ -6,7 +6,7 @@ import AgentConditionSheet from './AgentConditionSheet'
 const agent: AutomaticPurchase = {
   id: 1, performanceId: 101, sessionId: null, maxUnitPrice: 120000, quantity: 2,
   paymentMethodId: 7, expiresAt: '2026-09-23T03:00:00+09:00', status: 'ACTIVE', version: 0,
-  seatType: 'RESERVED', seatGrades: ['VIP'], floors: [], maxFrontNumber: null,
+  seatType: 'RESERVED', seatGrades: ['VIP'], floors: [], zones: [], minRowNo: null, maxRowNo: null, minFrontNumber: null, maxFrontNumber: null,
   adjacentOnly: false, deliveryMethods: [], minSellerReviewScore: null,
   createdAt: '2026-09-23T00:00:00+09:00', orderId: null, sourceAgentId: null, payment: null,
 }
@@ -18,7 +18,8 @@ describe('AgentConditionSheet', () => {
     expect(screen.getByText('120,000원')).toBeInTheDocument()
     expect(screen.getByText('지정석')).toBeInTheDocument()
     // 고르지 않은 조건도 남는다 — 층·앞번호·거래방식·평점 넷이 제한 없음이다.
-    expect(screen.getAllByText('제한 없음')).toHaveLength(4)
+    // 구역과 열이 조건이 되면서 두 줄 늘었다(AP-REG-001).
+    expect(screen.getAllByText('제한 없음')).toHaveLength(6)
     expect(screen.getByText('2026. 9. 23. 오전 3:00')).toBeInTheDocument()
   })
 

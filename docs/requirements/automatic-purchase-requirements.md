@@ -53,6 +53,7 @@
 | AP-REG-006 | Pause, automatic extension, and automatic recreation do not exist. |
 | AP-REG-007 | Recreate copies conditions into a new id and created_at after payment-method validation. |
 | AP-REG-008 | Revocation terminates linked ACTIVE agents and is deferred for PAYMENT_PENDING agents. |
+| AP-REG-009 | Floor and zone choices are aggregated from the performance's available listings; zones may be typed only when that aggregate is empty. |
 | AP-MATCH-001 | All five matching trigger classes execute immediately or through the recovery scan. |
 | AP-MATCH-002 | Listing-triggered candidates use agent.created_at then agent.id. |
 | AP-MATCH-003 | Agent/recovery candidates use listing.created_at then listing.id and reapply agent priority. |
@@ -149,9 +150,21 @@ seller_status        = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
 ## 4. 등록·수정·종료 요구사항
 
 - **AP-REG-001** 구매자는 ACTIVE 상태의 본인 자동결제 카드, 공연, 장당 최대가격, 매수, 만료시각을 지정해야 한다.
-  - 선택 조건은 회차, 좌석등급(복수), 좌석유형, 층(복수), 앞번호 상한, 연석, 거래방식(복수), 판매자 최소평점이다.
-  - 앞번호 상한은 좌석유형을 선택했을 때만 입력할 수 있고, 연석은 지정석 2매 이상일 때만 노출한다. 구역은 에이전트 조건에 넣지 않는다.
+  - 선택 조건은 회차, 좌석등급(복수), 좌석유형, 층(복수), 구역(복수), 열 범위, 앞번호 범위, 연석, 거래방식(복수), 판매자 최소평점이다.
+  - 앞번호 범위는 하한(`min_front_number`)과 상한(`max_front_number`)이고 둘 다 좌석유형을 선택했을 때만 입력할 수 있다. 한쪽만 넣어도 되며 둘 다 넣으면 하한 ≤ 상한이어야 한다. 연석은 지정석 2매 이상일 때만 노출한다.
+  - 열 범위는 하한(`min_row_no`)과 상한(`max_row_no`)이며 지정석에서만 입력할 수 있다. 스탠딩에는 열이 없다(ERD §3.6에서 `row_no`는 `RESERVED` 필수·`STANDING` NULL). 한쪽만 넣어도 되고 둘 다 넣으면 하한 ≤ 상한이어야 한다.
+  - **구역은 2026-09-23부터 조건이다.** 원본 설계 §7.2는 "미래 매물의 구역 표기를 예측할 수 없다"는 이유로 뺐고 그 근거 자체는 지금도 옳다 — 다만 그것은 구매자가 구역을 **아무 근거 없이 적는** 경우의 이야기다. 후보가 있으면 그 목록에서만 고르게 해 표기를 예측할 필요를 없앤다(`AP-REG-009`). 검색 필터가 같은 방식으로 이미 구역을 다룬다(`SRCH-FLT-008`).
   - 새 에이전트는 `version = 0`, `status = ACTIVE`로 생성한다.
+- **AP-REG-009** 층·구역 조건의 후보는 그 공연에 지금 등록된 구매 가능 매물에서 집계한다. 후보가 있으면 구매자는 그 목록에서만 고르고, **구역은 후보가 하나도 없을 때에 한해 직접 적을 수 있다.**
+  - 층은 후보가 없으면 줄을 그리지 않는다. KOPIS가 좌석등급을 파싱하지 못한 공연에서 등급 줄을 그리지 않는 것과 같은 처리다. 층은 숫자라 구매자가 짐작해 적어도 `1`·`2`뿐이고, 그 짐작이 맞는지는 매물이 올라와야 알 수 있어 직접 입력의 값이 없다.
+  - **구역만 직접 입력을 연다.** 아직 매물이 하나도 없는 공연에 미리 조건을 걸어 두는 것이 에이전트의 본래 쓰임인데, 후보가 비었다고 구역 줄 자체를 지우면 그 사람은 구역을 영영 걸 수 없다. 후보가 생기는 순간부터는 다시 목록에서만 고른다 — 고를 수 있는 값이 있는데 적게 하면 오타가 들어온다.
+  - **직접 입력의 파싱 규칙은 하나다.** 쉼표(`,`)로 나누고, 각 조각의 **앞뒤 공백만** 없애고, 빈 조각과 완전히 같은 중복을 버린다. 최대 10개이며 각 30자 이하다(`ZONE_INVALID`와 같은 한계).
+    - **가운데 공백·대소문자·기호는 손대지 않는다.** 판매자 등록도 `zone`을 `trim()`만 하고 저장하며(ERD §3.6), 매칭은 정확히 일치다. 여기서 더 다듬으면 판매자가 실제로 저장한 문자열과 어긋나 오히려 안 잡힌다.
+    - 쉼표가 들어간 구역명은 이 규칙으로 표현할 수 없다. 그런 표기는 후보가 생긴 뒤 목록에서 고른다.
+    - 화면은 파싱 결과를 칩으로 되비춰 무엇이 조건으로 나가는지 보이게 한다. 적은 그대로가 아니라 파싱된 값이 저장된다.
+  - 집계는 후보 목록일 뿐 조건의 의미를 바꾸지 않는다. 고른 값의 매물이 팔려 후보에서 사라져도 에이전트 조건은 그대로 남는다 — 에이전트는 아직 오지 않은 매물을 기다리는 것이므로 검색의 `SRCH-OPT-005`(사라진 선택값 자동 해제)를 적용하지 않는다.
+  - **목록에 없는 표기로 올라온 매물은 잡히지 않는다.** 같은 자리를 `A구역`과 `A블록`으로 적는 판매자가 있으면 한쪽만 걸린다. 구역이 판매자 자유 입력 문자열인 한 없앨 수 없는 한계이므로(`SRCH-FLT-008`과 같다) 화면이 "지금 등록된 매물 기준"임을, 직접 입력 자리에서는 "적은 것과 똑같이 적힌 매물만 잡힌다"를 밝힌다.
+  - 서버는 후보 목록을 강제하지 않는다. 목록 밖의 값이 와도 400·422가 아니다 — 후보는 조회 시점의 집계라 검증 기준으로 삼으면 같은 요청이 매물 상황에 따라 되기도 하고 안 되기도 한다. 서버가 보는 것은 개수·길이뿐이다(`ZONE_INVALID`).
 - **AP-REG-002** 등록 시 카드 한도나 결제 가능 금액을 조회하지 않는다.
   - 카드 한도·상태 판단은 체결 시각의 승인 호출에서만 이뤄진다. 한도 초과는 AP-PAY-004의 명확한 실패로 처리한다.
 - **AP-REG-003** 만료시각은 현재부터 최대 24시간이며 공연 마지막 회차 시작시각을 넘지 않는다.
@@ -182,15 +195,20 @@ seller_status        = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
 - **AP-MATCH-004** SQL 후보 선별은 같은 공연, 선택된 경우의 회차, 정확히 일치하는 매수, `max_unit_price >= current_unit_price`, 에이전트 `ACTIVE`, 매물 `AVAILABLE`만 사용한다.
   - 전부 인덱스 조건이며 자식 테이블 JOIN을 만들지 않는다. 남은 후보 수십 건을 상세 매칭이 확인한다.
 - **AP-MATCH-005** 연석 조건은 RESERVED·2매 이상에만 적용한다. 모든 좌석은 같은 회차·층·구역·열이고 번호가 존재하며 중복되지 않아야 하지만, 번호의 산술적 연속성은 요구하지 않고 판매자 표기를 신뢰한다. STANDING에는 연석 조건을 적용하지 않는다.
-  - 상세 매칭은 좌석유형·좌석등급, 층, 앞번호 상한, 연석, 거래방식 교집합, 판매자 평점을 확인한다.
-  - `max_front_number`는 `RESERVED`에서 좌석번호, `STANDING`에서 입장번호와 비교한다.
-  - 앞번호 상한 판정은 **매물의 모든 번호가 상한 이하일 때만 통과**한다. 번호 하나라도 상한을 넘으면 불일치다. 최솟값만 보면 앞자리 1장과 뒷자리 1장을 묶은 2매 매물이 앞자리 조건을 통과해 버린다. 검색 필터도 같은 술어를 쓴다(`SRCH-FLT-007`).
+  - 상세 매칭은 좌석유형·좌석등급, 층, 구역, 앞번호 범위, 연석, 거래방식 교집합, 판매자 평점을 확인한다.
+  - `min_front_number`·`max_front_number`는 `RESERVED`에서 좌석번호, `STANDING`에서 입장번호와 비교한다.
+  - 앞번호 판정은 **매물의 모든 번호가 범위 안일 때만 통과**한다. 번호 하나라도 범위를 벗어나면 불일치다. 최솟값만 보면 앞자리 1장과 뒷자리 1장을 묶은 2매 매물이 앞자리 조건을 통과해 버린다.
+  - **상한 판정은 검색 필터와 같은 술어다**(`SRCH-FLT-007`). 하한은 에이전트에만 있다 — 검색 필터 항목은 `SRCH-FLT-001`이 못박은 닫힌 집합이라 거기에 축을 더하지 않는다. 검색은 지금 있는 것을 훑는 일이라 목록을 보며 좁히면 되지만, 에이전트는 아직 없는 것을 기다리므로 "너무 앞자리는 비싸서 싫다" 같은 하한을 미리 적어 둘 데가 필요하다.
+  - 구역은 `listing.zone` 문자열과 정확히 일치할 때만 통과한다. 부분 일치·대소문자 무시·공백 제거 같은 느슨한 대조를 하지 않는다 — 자동구매는 일치하는 순간 결제가 나가므로 틀린 자리를 사는 쪽이 못 사는 쪽보다 나쁘다.
+  - **열 범위는 숫자로만 적힌 열에만 걸린다.** `listing.row_no`는 `VARCHAR(20)`이고 ERD §3.6이 그 이유를 적어 뒀다 — "공연장 표기가 숫자가 아닐 수 있어 문자열이다". `가`열·`A`열 사이에는 대소 관계가 없어 범위 판정이 성립하지 않으므로, 순수 숫자인 열만 정수로 읽어(`listing.row_no_num`) 비교한다. **열 범위 조건을 건 에이전트에게 숫자가 아닌 열의 매물은 불일치다**(`AP-MATCH-006`의 "판정에 필요한 판매자 값이 없으면 불일치"와 같다). 조건을 걸지 않으면 그런 매물도 그대로 후보다.
   - 거래방식은 매물과 에이전트의 교집합이 하나라도 있으면 일치이고, 없으면 불일치다. 교집합이 여럿이면 서버가 `PIN → ONSITE → SHIPPING → OTHER` 고정 순서로 실제 주문 방식 하나를 고른다. 구매자에게 선호 순서를 입력받지 않는다.
   - 판매자 평점 조건은 `min_seller_review_score` 이상인 판매자만 통과시킨다.
   - 연석 조건을 켠 에이전트는 `seller_attested_adjacent = true` 매물만 후보로 삼고, 다른 조건까지 충족하면 별도 구매자 확인 없이 §6의 자동결제를 즉시 실행한다.
 - **AP-MATCH-006** 구매자 조건의 빈 값은 전부 허용이고, 매칭에 필요한 판매자 값이 없으면 불일치다.
   - 복수 선택 JSON 조건은 SQL NULL이 아니다. `[]`는 제한 없음, 비어 있지 않은 배열은 그중 하나 일치다.
-  - `seat_type`, `session_id`, `max_front_number`, `min_seller_review_score`의 NULL과 `adjacent_only = false`는 제한 없음을 뜻한다.
+  - `seat_type`, `session_id`, `min_row_no`, `max_row_no`, `min_front_number`, `max_front_number`, `min_seller_review_score`의 NULL과 `adjacent_only = false`는 제한 없음을 뜻한다.
+  - 구역 조건을 건 에이전트에게 `zone`이 NULL인 매물은 불일치다. 구역은 판매자 선택 입력이라 비어 있을 수 있고, 값이 없으면 판정할 수 없다.
+  - 열 범위 조건을 건 에이전트에게 `row_no_num`이 NULL인 매물(숫자가 아닌 열, 그리고 열이 없는 스탠딩)은 불일치다.
   - 따라서 판매자 필수 항목만 구매자 조건이 될 수 있다.
 - **AP-MATCH-007** 부분 구매는 금지하고 매수는 정확히 일치해야 한다. 3매 매물을 2매만 살 수 없고, 2매 조건에 3매 매물은 잡히지 않는다.
 - **AP-MATCH-008** 매물 행 잠금이 조건부 에이전트 선점보다 앞서고, 매물에서 시작한 자동 매칭은 같은 매물에 대한 동시 수동 구매를 이긴다.
@@ -344,6 +362,7 @@ seller_status        = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
 | AC-AP-REG-006 | EXPIRED 에이전트를 가진 구매자 | 일시정지를 시도하고 만료 후 24시간 대기 | 일시정지 엔드포인트 부재로 404, EXPIRED 유지, 자동 연장·자동 재생성으로 만들어진 agent 0건 | 0 | 알림 없음 | 카드 승인 호출 없음 |
 | AC-AP-REG-007 | PAYMENT_FAILED 에이전트와 ACTIVE 카드 | 같은 조건으로 재생성 요청 | 새 agent가 새 id·현재 created_at·version 0·ACTIVE로 생성, 원본은 PAYMENT_FAILED 유지, 카드가 REVOKED면 409 상태 충돌이고 미생성, 같은 원본에 재생성을 두 번째로 요청하면 409 AGENT_ALREADY_RECREATED이고 agent 행은 늘지 않는다 | 0 | 알림 없음 | 카드 승인 호출 없음 |
 | AC-AP-REG-008 | 같은 카드를 참조하는 ACTIVE 에이전트 1건과 PAYMENT_PENDING 에이전트 1건 | 구매자가 결제수단 해지 요청 | payment_method REVOKED 즉시 커밋(빌링키 삭제 호출보다 먼저), ACTIVE agent PAYMENT_METHOD_INVALID, PAYMENT_PENDING agent는 결제 확정 후 종결 | 빌링키 삭제 1회. 실패해도 GETIT 쪽은 이미 REVOKED라 사용자 관점 해지는 성립 | 해지 웹 알림 저장 성공 후 스케줄러가 웹 푸시(기본) 또는 SMS(켠 경우)로 발송 | 해지 성공(제공자 쪽 삭제 실패는 감사 대상으로만 남음) |
+| AC-AP-REG-009 | 한 공연에 `1층 A구역`·`2층 B구역` 매물이 AVAILABLE로 있고 `3층 C구역` 매물은 SOLD임. 매물이 하나도 없는 공연도 하나 있음 | 구매자가 두 공연의 층·구역 후보를 조회하고, 매물 없는 공연에는 구역을 ` A구역 , , B구역 ,A구역`으로 직접 적어 등록 | 앞 공연의 후보는 층 `[1, 2]`·구역 `[A구역, B구역]`뿐이고 SOLD 매물의 `3층`·`C구역`은 없음. 고른 뒤 그 매물이 팔려 후보에서 사라져도 agent의 `floors`·`zones`는 그대로 남음. 매물 없는 공연은 두 축 모두 빈 목록이라 층 줄은 그려지지 않고 구역만 직접 입력으로 열리며, 파싱 결과 `["A구역", "B구역"]`이 저장됨(앞뒤 공백 제거·빈 조각과 중복 버림, 가운데 공백과 대소문자는 그대로). 11개째 값이나 31자 값은 422 `ZONE_INVALID` | 0 | 알림 없음 | 외부 호출 없음 |
 
 ### 10.2 매칭
 
@@ -430,6 +449,7 @@ Task 1–5 산출물의 교차 정합 결과다. 각 `AP-*` 요구사항은 아�
 | TRACE-AP-REG-006 | 일시정지 상태가 `agent.status` 집합에 없음(요구사항 §3), 재생성은 새 행(§5.2 마지막 문단) | 11, 12, 13. 자동 연장·자동 재생성 내부 트리거 없음 | SEQ-05, SEQ-11 | §10.1 AC-AP-REG-006 |
 | TRACE-AP-REG-007 | 새 `agent` 행(새 `id`·`created_at`·`version = 0`), 원본 종결 상태 불변, `payment_method` 선택 가능 불변식 | 13 recreate | SEQ-05 | §10.1 AC-AP-REG-007 |
 | TRACE-AP-REG-008 | `payment_method`(`status`, `billing_key`, `provider_idempotency_key`, `revocation_requested_at`) + `financial_operation`(`LINKED_ACCOUNT` 소유의 `ACCOUNT_AUTH_OPEN`·`ACCOUNT_AUTH_CHECK`·`HISTORY_LOOKUP`만 — 결제수단은 더 이상 이 테이블을 쓰지 않는다), `ix_agent_payment_method`, `ix_payment_method_revocation`, §5.2·§5.7 | 1 등록, 2 목록 조회, 3 카드 교체, 4 해지, 5 계좌 연결, 6 1원 인증 / 내부: 지연 해지 마무리 | SEQ-01(빌링키 발급과 Idempotency-Key 재시도), SEQ-12(해지, GETIT REVOKED 선커밋), SEQ-14(계좌 인증 마커, SSAFY 그대로) | §10.1 AC-AP-REG-008 |
+| TRACE-AP-REG-009 | `listing.floor`·`listing.zone`(`status = AVAILABLE`·`deleted_at IS NULL` 집계), `agent.floors`·`agent.zones` | `GET /api/performances/{performanceId}/seat-options` | — | §10.1 AC-AP-REG-009 |
 | TRACE-AP-MATCH-001 | `ix_agent_candidate`, `ix_listing_recovery`, `ix_listing_reservation`, `ix_dutch_started`, §5.1 `AVAILABLE → PAYMENT_PENDING` | 7, 10, 11, 13, 15 / 내부: 더치 틱, AVAILABLE 복구 스캔, 예약 만료 처리 | SEQ-01, SEQ-02, SEQ-03 | §10.2 AC-AP-MATCH-001 |
 | TRACE-AP-MATCH-002 | `ix_agent_candidate (status, performance_id, session_id, quantity, max_unit_price, created_at, id)` | 내부: 매물 등록·수정 트리거 매칭 | SEQ-02, SEQ-05 | §10.2 AC-AP-MATCH-002 |
 | TRACE-AP-MATCH-003 | `ix_listing_recovery (status, created_at, id)` + `ix_agent_candidate` 재적용 | 7, 10, 11, 13 / 내부: 복구 스캔 | SEQ-01, SEQ-03 | §10.2 AC-AP-MATCH-003 |
