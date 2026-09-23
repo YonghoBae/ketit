@@ -21,10 +21,11 @@ const VISIBLE_CHIPS = 5
  * 그대로 따라온다(설계 §3.2).
  */
 export default function AgentRunningCard({
-  agent, title, posterUrl, now, busy, onExtend, onCancel,
+  agent, title, eventInfo, posterUrl, now, busy, onExtend, onCancel,
 }: {
   agent: AutomaticPurchase
   title: string
+  eventInfo?: string
   posterUrl: string | null
   /** 목록이 1분마다 올려 주는 시각. 카드마다 타이머를 두지 않는다. */
   now: number
@@ -52,7 +53,7 @@ export default function AgentRunningCard({
           <PosterImage src={posterUrl} width={72} height={99} className="h-[99px] w-[72px] shrink-0 rounded-sm object-cover" />
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
             <div className="flex items-start justify-between gap-2">
-              <h3 className="truncate text-base font-bold text-ink">{title}</h3>
+              <div className="min-w-0"><h3 className="truncate text-base font-bold text-ink">{title}</h3>{eventInfo && <p className="mt-1 truncate text-xs text-ink-secondary">{eventInfo}</p>}</div>
               <StatusPill on={active}>{active ? '매칭 대기' : '결제 확인 중'}</StatusPill>
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -88,6 +89,7 @@ export default function AgentRunningCard({
         open={sheetOpen}
         agent={agent}
         title={title}
+        eventInfo={eventInfo}
         expiresLabel={recordAt(agent.expiresAt)}
         onClose={() => setSheetOpen(false)}
       />

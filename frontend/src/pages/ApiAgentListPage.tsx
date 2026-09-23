@@ -11,6 +11,7 @@ import Modal from '../features/common/Modal'
 import { cardClass, TabBar } from '../features/my/ui'
 import AgentRunningCard from '../features/agents/AgentRunningCard'
 import AgentEndedCard from '../features/agents/AgentEndedCard'
+import { sessionAt } from '../features/common/datetime'
 
 const RUNNING = new Set<AutomaticPurchase['status']>(['ACTIVE', 'PAYMENT_PENDING'])
 
@@ -44,6 +45,7 @@ export default function ApiAgentListPage() {
   const [items, setItems] = useState<AutomaticPurchase[]>([])
   const [titles, setTitles] = useState<Record<number, string>>({})
   const [posters, setPosters] = useState<Record<number, string | null>>({})
+  const [eventInfo, setEventInfo] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<unknown>(null)
   const [busyId, setBusyId] = useState<number | null>(null)
@@ -64,9 +66,17 @@ export default function ApiAgentListPage() {
       const page = await tradeApi.automaticPurchases(token)
       const ids = [...new Set(page.items.map((item) => item.performanceId))]
       const performances = await Promise.all(ids.map((id) => catalogApi.performance(id)))
+      const sessionPages = await Promise.all(ids.map((id) => catalogApi.sessions(id)))
+      const nextEventInfo: Record<string, string> = {}
+      sessionPages.forEach((page, index) => {
+        page.items.forEach((session) => {
+          nextEventInfo[`${ids[index]}:${session.id}`] = `${sessionAt(session.startsAt)} · ${performances[index].venueName}`
+        })
+      })
       setItems(page.items)
       setTitles(Object.fromEntries(performances.map((item) => [item.id, item.title])))
       setPosters(Object.fromEntries(performances.map((item) => [item.id, item.posterUrl])))
+      setEventInfo(nextEventInfo)
     } catch (cause) { setError(cause) } finally { setLoading(false) }
   }, [token])
   // eslint-disable-next-line react/set-state-in-effect
@@ -147,10 +157,12 @@ export default function ApiAgentListPage() {
               const title = titles[item.performanceId] ?? `공연 #${item.performanceId}`
               if (RUNNING.has(item.status)) {
                 return <AgentRunningCard key={item.id} agent={item} title={title}
+                  eventInfo={item.sessionId === null ? '전체 회차' : eventInfo[`${item.performanceId}:${item.sessionId}`]}
                   posterUrl={posters[item.performanceId] ?? null} now={now} busy={busyId === item.id}
                   onExtend={() => void mutate(item.id, 'extend')} onCancel={() => setCancelTarget(item)} />
               }
               return <AgentEndedCard key={item.id} agent={item} title={title} busy={busyId === item.id}
+                eventInfo={item.sessionId === null ? '전체 회차' : eventInfo[`${item.performanceId}:${item.sessionId}`]}
                 recreated={recreatedSources.has(item.id)} onRecreate={() => void mutate(item.id, 'recreate')} />
             })}
           </div>}
