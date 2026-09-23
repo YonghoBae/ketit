@@ -198,6 +198,31 @@ class AutomaticPurchaseMatchingTest {
     }
 
     @Test
+    @DisplayName("열 범위 조건은 숫자 열 매물만 체결하고 `가`열 매물은 남겨 둔다")
+    void rowRangeMatchesNumericRowsOnly() throws Exception {
+        // row_no_num은 생성 컬럼이라 저장 시 자동으로 채워진다(V65, ERD §3.6).
+        long hangul = insertListing(l -> l.price(100_000).quantity(1).rowNo("가"));
+        long numeric = insertListing(l -> l.price(100_000).quantity(1).rowNo("7"));
+        approvalSucceeds();
+
+        mockMvc.perform(post("/api/automatic-purchases")
+                        .header("Authorization", "Bearer " + tokenService.issueAccessToken(BUYER, Role.USER))
+                        .header("Idempotency-Key", "row-range-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"performanceId":%d,"maxUnitPrice":100000,"quantity":1,
+                                 "paymentMethodId":%d,"seatType":"RESERVED","minRowNo":5,"maxRowNo":10,
+                                 "expiresAt":"%s"}
+                                """.formatted(PERFORMANCE, CARD, plusHours(3))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("DONE"));
+
+        assertThat(listingStatus(numeric)).isEqualTo("SOLD");
+        // `가`열은 대소를 매길 수 없어 판정 불가 = 불일치다(AP-MATCH-005).
+        assertThat(listingStatus(hangul)).isEqualTo("AVAILABLE");
+    }
+
+    @Test
     @DisplayName("배송 거래는 배송비 3000원이 총액에 들어간다")
     void shippingAddsFee() {
         long listingId = insertListing(l -> l.price(50_000).quantity(1).delivery("[\"SHIPPING\"]"));
@@ -810,13 +835,14 @@ class AutomaticPurchaseMatchingTest {
         jdbcClient.sql("""
                         INSERT INTO listing
                             (seller_id, session_id, type, quantity, seat_type, seat_grade, floor,
-                             seat_numbers, seller_attested_adjacent, delivery, price, face_value,
+                             row_no, seat_numbers, seller_attested_adjacent, delivery, price, face_value,
                              status, created_at, updated_at)
                         VALUES (:seller, :session, 'FIXED', :quantity, 'RESERVED', 'VIP', 1,
-                                '[5]', TRUE, :delivery, :price, :price, 'AVAILABLE', NOW(6), NOW(6))
+                                :rowNo, '[5]', TRUE, :delivery, :price, :price, 'AVAILABLE', NOW(6), NOW(6))
                         """)
                 .param("seller", s.sellerId).param("session", SESSION)
                 .param("quantity", s.quantity).param("delivery", s.delivery).param("price", s.price)
+                .param("rowNo", s.rowNo)
                 .update();
         return jdbcClient.sql("SELECT MAX(id) FROM listing").query(Long.class).single();
     }
@@ -825,7 +851,7 @@ class AutomaticPurchaseMatchingTest {
         AgentSpec s = spec.apply(new AgentSpec());
         Agent agent = agentRepository.saveAndFlush(Agent.register(
                 s.userId, s.paymentMethodId, PERFORMANCE, null, s.maxUnitPrice, s.quantity,
-                null, List.of(), List.of(), null, false, List.of(), null,
+                null, List.of(), List.of(), List.of(), null, null, null, null, false, List.of(), null,
                 Instant.now().plus(3, ChronoUnit.HOURS)));
         if (s.createdAt != null) {
             jdbcClient.sql("UPDATE agent SET created_at = :createdAt WHERE id = :id")
@@ -844,6 +870,12 @@ class AutomaticPurchaseMatchingTest {
         private int quantity = 1;
         private int price = 100_000;
         private String delivery = "[\"PIN\",\"ONSITE\",\"SHIPPING\",\"OTHER\"]";
+        private String rowNo = "12";
+
+        ListingSpec rowNo(String value) {
+            this.rowNo = value;
+            return this;
+        }
 
         ListingSpec sellerId(long value) {
             this.sellerId = value;

@@ -9,6 +9,7 @@ import com.getit.performance.dto.PerformanceDetailResponse;
 import com.getit.performance.dto.PerformanceSummaryResponse;
 import com.getit.performance.dto.PopularPerformanceResponse;
 import com.getit.performance.dto.SeatGradeResponse;
+import com.getit.performance.dto.SeatOptionResponse;
 import com.getit.performance.dto.SessionResponse;
 import com.getit.performance.dto.ViewedPerformanceResponse;
 import com.getit.performance.dto.WishedPerformanceResponse;
@@ -150,6 +151,16 @@ public class PerformanceController {
             HttpServletRequest request) {
         requireOnly(request, Set.of());
         return performanceService.getSeatGrades(performanceId);
+    }
+
+    @GetMapping("/{performanceId}/seat-options")
+    @Operation(summary = "자동구매 층·구역 후보 조회")
+    public SeatOptionResponse getSeatOptions(
+            @Parameter(description = "공연 식별자", required = true)
+            @PathVariable Long performanceId,
+            HttpServletRequest request) {
+        requireOnly(request, Set.of());
+        return performanceService.getSeatOptions(performanceId);
     }
 
     @GetMapping("/{performanceId}/sessions")

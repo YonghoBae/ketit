@@ -192,6 +192,118 @@ class AgentApiTest {
     }
 
     @Test
+    @DisplayName("구역과 앞번호 범위를 조건으로 저장하고 응답에 그대로 싣는다")
+    void storesZonesAndFrontNumberRange() throws Exception {
+        String payload = """
+                {"performanceId":%d,"sessionId":%d,"maxUnitPrice":120000,"quantity":1,
+                 "paymentMethodId":%d,"seatType":"RESERVED","seatGrades":[],"floors":[1],
+                 "zones":["A구역","플로어"],"minFrontNumber":5,"maxFrontNumber":15,
+                 "adjacentOnly":false,"deliveryMethods":["PIN"],"expiresAt":"%s"}
+                """.formatted(PERFORMANCE, SESSION, CARD, plusHoursKst(3));
+
+        mockMvc.perform(createRequest(payload))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.zones[0]").value("A구역"))
+                .andExpect(jsonPath("$.zones[1]").value("플로어"))
+                .andExpect(jsonPath("$.minFrontNumber").value(5))
+                .andExpect(jsonPath("$.maxFrontNumber").value(15));
+    }
+
+    @Test
+    @DisplayName("열 범위는 지정석에서만 쓸 수 있고 하한이 상한보다 크면 422다")
+    void rowRangeRules() throws Exception {
+        String standing = """
+                {"performanceId":%d,"sessionId":%d,"maxUnitPrice":120000,"quantity":1,
+                 "paymentMethodId":%d,"seatType":"STANDING","seatGrades":[],"floors":[],
+                 "zones":[],"minRowNo":3,
+                 "adjacentOnly":false,"deliveryMethods":["PIN"],"expiresAt":"%s"}
+                """.formatted(PERFORMANCE, SESSION, CARD, plusHoursKst(3));
+        mockMvc.perform(createRequest(standing))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.fieldErrors[?(@.code=='ROW_REQUIRES_RESERVED_SEAT_TYPE')]").exists());
+
+        String inverted = """
+                {"performanceId":%d,"sessionId":%d,"maxUnitPrice":120000,"quantity":1,
+                 "paymentMethodId":%d,"seatType":"RESERVED","seatGrades":[],"floors":[],
+                 "zones":[],"minRowNo":12,"maxRowNo":3,
+                 "adjacentOnly":false,"deliveryMethods":["PIN"],"expiresAt":"%s"}
+                """.formatted(PERFORMANCE, SESSION, CARD, plusHoursKst(3));
+        mockMvc.perform(createRequest(inverted))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.fieldErrors[?(@.code=='ROW_RANGE_INVALID')]").exists());
+
+        String ok = """
+                {"performanceId":%d,"sessionId":%d,"maxUnitPrice":120000,"quantity":1,
+                 "paymentMethodId":%d,"seatType":"RESERVED","seatGrades":[],"floors":[],
+                 "zones":[],"minRowNo":3,"maxRowNo":12,
+                 "adjacentOnly":false,"deliveryMethods":["PIN"],"expiresAt":"%s"}
+                """.formatted(PERFORMANCE, SESSION, CARD, plusHoursKst(3));
+        mockMvc.perform(createRequest(ok))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.minRowNo").value(3))
+                .andExpect(jsonPath("$.maxRowNo").value(12));
+    }
+
+    @Test
+    @DisplayName("구역은 열한 개째부터 422다 — 후보 없는 공연의 직접 입력 상한이 서버에도 있다")
+    void zoneCountCapped() throws Exception {
+        String many = """
+                {"performanceId":%d,"sessionId":%d,"maxUnitPrice":120000,"quantity":1,
+                 "paymentMethodId":%d,"seatType":null,"seatGrades":[],"floors":[],
+                 "zones":["1","2","3","4","5","6","7","8","9","10","11"],
+                 "adjacentOnly":false,"deliveryMethods":["PIN"],"expiresAt":"%s"}
+                """.formatted(PERFORMANCE, SESSION, CARD, plusHoursKst(3));
+
+        mockMvc.perform(createRequest(many))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.fieldErrors[?(@.code=='ZONE_INVALID')]").exists());
+    }
+
+    @Test
+    @DisplayName("앞번호 하한이 상한보다 크면 422다")
+    void frontNumberRangeInverted() throws Exception {
+        String payload = """
+                {"performanceId":%d,"sessionId":%d,"maxUnitPrice":120000,"quantity":1,
+                 "paymentMethodId":%d,"seatType":"RESERVED","seatGrades":[],"floors":[],
+                 "zones":[],"minFrontNumber":30,"maxFrontNumber":10,
+                 "adjacentOnly":false,"deliveryMethods":["PIN"],"expiresAt":"%s"}
+                """.formatted(PERFORMANCE, SESSION, CARD, plusHoursKst(3));
+
+        mockMvc.perform(createRequest(payload))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.fieldErrors[?(@.code=='FRONT_NUMBER_RANGE_INVALID')]").exists());
+    }
+
+    @Test
+    @DisplayName("좌석유형 없이 앞번호 하한만 보내면 422다")
+    void frontNumberNeedsSeatType() throws Exception {
+        String payload = """
+                {"performanceId":%d,"sessionId":%d,"maxUnitPrice":120000,"quantity":1,
+                 "paymentMethodId":%d,"seatType":null,"seatGrades":[],"floors":[],
+                 "zones":[],"minFrontNumber":5,
+                 "adjacentOnly":false,"deliveryMethods":["PIN"],"expiresAt":"%s"}
+                """.formatted(PERFORMANCE, SESSION, CARD, plusHoursKst(3));
+
+        mockMvc.perform(createRequest(payload))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.fieldErrors[?(@.code=='FRONT_NUMBER_REQUIRES_SEAT_TYPE')]").exists());
+    }
+
+    @Test
+    @DisplayName("단수 zone 필드는 여전히 스키마에 없어 400이다")
+    void singularZoneFieldStillRejected() throws Exception {
+        String payload = """
+                {"performanceId":%d,"sessionId":%d,"maxUnitPrice":120000,"quantity":1,
+                 "paymentMethodId":%d,"seatType":null,"seatGrades":[],"floors":[],
+                 "zone":"A구역",
+                 "adjacentOnly":false,"deliveryMethods":["PIN"],"expiresAt":"%s"}
+                """.formatted(PERFORMANCE, SESSION, CARD, plusHoursKst(3));
+
+        mockMvc.perform(createRequest(payload))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     @DisplayName("만료시각이 24시간을 넘으면 422다")
     void expiresAtOutOfRange() throws Exception {
         String payload = """

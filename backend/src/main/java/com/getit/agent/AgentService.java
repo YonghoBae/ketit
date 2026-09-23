@@ -87,6 +87,10 @@ public class AgentService {
                 request.seatType(),
                 orEmpty(request.seatGrades()),
                 orEmptyInts(request.floors()),
+                orEmpty(request.zones()),
+                request.minRowNo(),
+                request.maxRowNo(),
+                request.minFrontNumber(),
                 request.maxFrontNumber(),
                 Boolean.TRUE.equals(request.adjacentOnly()),
                 orEmpty(request.deliveryMethods()),
@@ -124,7 +128,9 @@ public class AgentService {
         validator.validate(new AgentValidator.Candidate(
                 source.getPerformanceId(), source.getSessionId(), source.getMaxUnitPrice(),
                 source.getQuantity(), paymentMethodId, source.getSeatType(), source.getSeatGrades(),
-                source.getFloors(), source.getMaxFrontNumber(), source.isAdjacentOnly(),
+                source.getFloors(), source.getZones(), source.getMinRowNo(), source.getMaxRowNo(),
+                source.getMinFrontNumber(),
+                source.getMaxFrontNumber(), source.isAdjacentOnly(),
                 source.getDeliveryMethods(), source.getMinSellerReviewScore(), expiresAt), now);
         paymentMethodReader.requireUsable(paymentMethodId);
 
@@ -217,6 +223,10 @@ public class AgentService {
                 request.hasSeatType() ? request.getSeatType() : agent.getSeatType(),
                 request.hasSeatGrades() ? orEmpty(request.getSeatGrades()) : agent.getSeatGrades(),
                 request.hasFloors() ? orEmptyInts(request.getFloors()) : agent.getFloors(),
+                request.hasZones() ? orEmpty(request.getZones()) : agent.getZones(),
+                request.hasMinRowNo() ? request.getMinRowNo() : agent.getMinRowNo(),
+                request.hasMaxRowNo() ? request.getMaxRowNo() : agent.getMaxRowNo(),
+                request.hasMinFrontNumber() ? request.getMinFrontNumber() : agent.getMinFrontNumber(),
                 request.hasMaxFrontNumber() ? request.getMaxFrontNumber() : agent.getMaxFrontNumber(),
                 request.hasAdjacentOnly()
                         ? Boolean.TRUE.equals(request.getAdjacentOnly()) : agent.isAdjacentOnly(),
@@ -233,7 +243,9 @@ public class AgentService {
 
         agent.update(
                 merged.paymentMethodId(), merged.maxUnitPrice(), merged.quantity(), merged.seatType(),
-                merged.seatGrades(), merged.floors(), merged.maxFrontNumber(), merged.adjacentOnly(),
+                merged.seatGrades(), merged.floors(), merged.zones(), merged.minRowNo(), merged.maxRowNo(),
+                merged.minFrontNumber(),
+                merged.maxFrontNumber(), merged.adjacentOnly(),
                 merged.deliveryMethods(), merged.minSellerReviewScore(), merged.expiresAt(), now);
 
         flushForVersion();
@@ -255,7 +267,9 @@ public class AgentService {
         validator.validate(new AgentValidator.Candidate(
                 agent.getPerformanceId(), agent.getSessionId(), agent.getMaxUnitPrice(), agent.getQuantity(),
                 agent.getPaymentMethodId(), agent.getSeatType(), agent.getSeatGrades(), agent.getFloors(),
-                agent.getMaxFrontNumber(), agent.isAdjacentOnly(), agent.getDeliveryMethods(),
+                agent.getZones(), agent.getMinRowNo(), agent.getMaxRowNo(),
+                agent.getMinFrontNumber(), agent.getMaxFrontNumber(),
+                agent.isAdjacentOnly(), agent.getDeliveryMethods(),
                 agent.getMinSellerReviewScore(), expiresAt), now);
 
         agent.extend(expiresAt, now);
@@ -364,7 +378,8 @@ public class AgentService {
     private Agent toNewAgent(Long userId, AgentValidator.Candidate c) {
         return Agent.register(
                 userId, c.paymentMethodId(), c.performanceId(), c.sessionId(), c.maxUnitPrice(),
-                c.quantity(), c.seatType(), c.seatGrades(), c.floors(), c.maxFrontNumber(),
+                c.quantity(), c.seatType(), c.seatGrades(), c.floors(), c.zones(),
+                c.minRowNo(), c.maxRowNo(), c.minFrontNumber(), c.maxFrontNumber(),
                 c.adjacentOnly(), c.deliveryMethods(), c.minSellerReviewScore(), c.expiresAt());
     }
 

@@ -223,6 +223,57 @@ class PerformanceCatalogApiTest {
                 .andExpect(status().isUnprocessableEntity());
     }
 
+    @Test
+    @DisplayName("층·구역 후보는 구매 가능 매물에서만 모으고 두 축을 따로 센다")
+    void returnsSeatOptionsFromAvailableListings() throws Exception {
+        insertPerformance(401, "후보 공연", null, null, "2099-01-01", "2099-12-31", false, "{}");
+        insertSeller();
+        long sessionId = insertSession(401, "2099-09-15 10:30:00");
+        insertSeatListing(sessionId, 2, "B구역", "AVAILABLE");
+        insertSeatListing(sessionId, 1, "A구역", "AVAILABLE");
+        insertSeatListing(sessionId, 1, "A구역", "AVAILABLE");
+        // 팔린 매물의 층·구역은 후보가 아니다.
+        insertSeatListing(sessionId, 3, "C구역", "SOLD");
+
+        mockMvc.perform(get("/api/performances/401/seat-options"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.performanceId").value(401))
+                .andExpect(jsonPath("$.floors[0].value").value(1))
+                .andExpect(jsonPath("$.floors[0].count").value(2))
+                .andExpect(jsonPath("$.floors[1].value").value(2))
+                .andExpect(jsonPath("$.floors.length()").value(2))
+                // 건수 내림차순이라 두 건인 A구역이 앞이다.
+                .andExpect(jsonPath("$.zones[0].value").value("A구역"))
+                .andExpect(jsonPath("$.zones[1].value").value("B구역"))
+                .andExpect(jsonPath("$.zones.length()").value(2));
+    }
+
+    @Test
+    @DisplayName("매물이 없으면 빈 목록이고, 없는 공연은 404다")
+    void seatOptionsSeparateEmptyFromMissing() throws Exception {
+        insertPerformance(402, "매물 없는 공연", null, null, "2099-01-01", "2099-12-31", false, "{}");
+
+        mockMvc.perform(get("/api/performances/402/seat-options"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.floors").isEmpty())
+                .andExpect(jsonPath("$.zones").isEmpty());
+
+        mockMvc.perform(get("/api/performances/999999/seat-options"))
+                .andExpect(status().isNotFound());
+    }
+
+    private void insertSeatListing(long sessionId, int floor, String zone, String status) {
+        jdbcClient.sql("""
+                        INSERT INTO listing(seller_id,session_id,type,quantity,seat_type,seat_grade,floor,zone,row_no,
+                          seat_numbers,seller_attested_adjacent,delivery,price,face_value,negotiable,status,version,created_at,updated_at)
+                        VALUES(:seller,:session,'NORMAL',1,'RESERVED','R',:floor,:zone,'12','[8]',FALSE,
+                          '["PIN"]',40000,100000,FALSE,:status,0,NOW(6),NOW(6))
+                        """)
+                .param("seller", SELLER).param("session", sessionId)
+                .param("floor", floor).param("zone", zone).param("status", status)
+                .update();
+    }
+
     private void insertSeller() {
         jdbcClient.sql("""
                         INSERT INTO `user`(id,email,password_hash,nickname,created_at,updated_at)

@@ -119,18 +119,22 @@ export function ShowCard({ show, selected, onClick, action }: { show: Performanc
           검색 결과는 스무 줄까지 오므로 화면 밖 포스터는 지연 로드한다. */}
       {show.posterUrl ? <img src={show.posterUrl} alt="" width={48} height={64} loading="lazy" decoding="async" className="h-16 w-12 shrink-0 rounded-sm bg-soft object-cover" /> : <span className="h-16 w-12 shrink-0 rounded-sm bg-soft" aria-hidden="true" />}
       <span className="min-w-0 flex-1 text-left">
-        <span className="block truncate text-base font-bold text-ink">{performanceTitle(show.title, show.venueName)}</span>
+        {/* `truncate`가 아니라 `line-clamp-1`이다. `truncate`는 `white-space: nowrap`이라 이 줄의
+            min-content가 제목 전체 길이(실측 430px)가 되는데, 카드가 `<li>`처럼 `min-w-0`이 없는
+            그리드 항목 안에 들어가면 그 길이가 그대로 트랙 너비가 되어 카드가 컨테이너 밖으로
+            벌어진다(390px 화면에서 76px 넘침). 아래 `min-w-0`은 카드가 그리드 항목 **자신**일
+            때만 듣는다. `line-clamp`는 줄바꿈을 막지 않아 min-content가 커지지 않는다. */}
+        <span className="line-clamp-1 break-words text-base font-bold text-ink [overflow-wrap:anywhere]">{performanceTitle(show.title, show.venueName)}</span>
         <span className="block text-xs text-ink-secondary">{show.genre} · {show.venueName}</span>
         <span className="block text-xs text-ink-secondary tabular-nums">{show.startsOn.replaceAll('-', '.')} ~ {show.endsOn.replaceAll('-', '.')}</span>
       </span>
       {action && <span className="shrink-0">{action}</span>}
     </>
   )
-  /* `min-w-0` — 제목이 `truncate`(= `white-space: nowrap`)라 이 카드의 min-content가 공연명
-     전체 길이가 된다. 그리드·플렉스 항목의 기본 `min-width: auto`가 그 길이를 그대로 트랙
-     너비로 쓰기 때문에, 없으면 실제 KOPIS 제목('서초문화재단 X 르 보야즈 보칼레 앙상블 …')
-     에서 카드가 화면 밖으로 벌어지고 아래 회차·날짜 입력까지 같이 잘린다. 호출부가 아니라
-     여기서 막는다 — 카드를 어디에 놓든 같은 문제가 난다. */
+  /* `min-w-0` — 그리드·플렉스 항목의 기본 `min-width: auto`가 내용의 min-content를 그대로
+     트랙 너비로 쓴다. 실제 KOPIS 제목('서초문화재단 X 르 보야즈 보칼레 앙상블 …')에서
+     카드가 화면 밖으로 벌어지던 것을 막는다. 다만 이것은 카드가 그리드 항목 자신일 때만
+     듣는다 — `<ul>` 안에서는 항목이 `<li>`라서, 제목 쪽에서도 같이 막는다(위 주석). */
   const frame = `flex w-full min-w-0 items-center gap-3 rounded-md border bg-surface p-3 ${selected ? 'border-ink' : 'border-line'}`
   return onClick ? <button type="button" onClick={onClick} className={`${frame} active:bg-soft`}>{body}</button> : <div className={frame}>{body}</div>
 }

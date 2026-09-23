@@ -311,6 +311,57 @@ GET /api/performances/101/seat-grades
 
 - **요구사항**: PERF-PRICE-001, PERF-PRICE-002, PERF-PRICE-003, PERF-PRICE-004, PERF-PRICE-005, PERF-PRICE-006, PERF-PRICE-007
 
+### GET /api/performances/{performanceId}/seat-options
+
+자동구매 등록 화면이 층·구역 조건의 **후보 목록**을 받는다(`AP-REG-009`). 구매자는 여기 없는 값을 조건으로 걸 수 없다.
+
+- **액터**: 누구나(공개 읽기, 인증 불필요)
+- **소유 조건**: 없다
+- **경로 파라미터**: `performanceId`
+- **쿼리·헤더·본문**: 없음
+
+요청 예시
+
+```
+GET /api/performances/101/seat-options
+```
+
+응답 `200 OK`
+
+```json
+{
+  "performanceId": 101,
+  "floors": [
+    { "value": 1, "count": 12 },
+    { "value": 2, "count": 3 }
+  ],
+  "zones": [
+    { "value": "A구역", "count": 7 },
+    { "value": "플로어", "count": 5 }
+  ]
+}
+```
+
+- 집계 대상은 그 공연의 회차에 걸린 `status = AVAILABLE`이고 `deleted_at IS NULL`인 매물뿐이다. `GET /api/performances/{performanceId}/listings`와 같은 모집단이다.
+- `floors`는 `listing.floor`가 non-null인 행을, `zones`는 `listing.zone`이 non-null이고 빈 문자열이 아닌 행을 값별로 센다. **`zones[].value`는 판매자 표기 그대로이며 정규화하지 않는다** — 위 예시의 `A구역`·`플로어`처럼 공연장마다 모양이 다르고, 에이전트 조건이 이 문자열과 정확히 일치로 대조하므로(`trade-api.md` §3.2) 여기서 다듬으면 고른 값이 원래 매물에 안 걸린다. 두 축은 **서로 독립**이다 — 층을 고르면 구역이 줄어드는 연쇄 집계(`SRCH-OPT-004`)를 하지 않는다. 에이전트는 아직 오지 않은 매물을 기다리는 것이라, 지금 매물의 조합으로 선택지를 막으면 미래 매물을 미리 배제한다.
+- 정렬은 `floors`가 값 오름차순, `zones`가 건수 내림차순 뒤 값 오름차순이다.
+- 매물이 없으면 두 배열 모두 `[]`다. 공연 자체가 없으면 404다 — 빈 목록과 없는 공연은 다르다.
+- `count`는 **지금 몇 건인지**일 뿐 조건의 의미가 아니다. 0건인 값은 애초에 나오지 않고, 고른 뒤 그 매물이 팔려도 에이전트 조건은 그대로 남는다(`AP-REG-009`). 검색 필터의 `clearedSelections`(`SRCH-OPT-005`)에 해당하는 자동 해제가 여기엔 없다.
+- 좌석등급은 이 경로에 없다. 등급은 매물이 아니라 KOPIS 카탈로그에서 오므로 `seat-grades`가 정본이다.
+
+- **상태·`version` 전제조건**: 없다.
+- **멱등성**: 안전한 조회.
+- **부수효과**: 없다.
+
+오류
+
+| 코드 | HTTP | 발생 조건 |
+|---|---|---|
+| `MALFORMED_REQUEST` | 400 | `performanceId`가 정수가 아님 |
+| `PERFORMANCE_NOT_FOUND` | 404 | 해당 `performance` 행이 없음 |
+
+- **요구사항**: AP-REG-009
+
 ---
 
 ## 4. 회차 조회
@@ -946,6 +997,7 @@ HTTP 경로가 없는 내부 동작이다. `POST /api/listings`(정본: `listing
 | 2 | `GET /api/performances/genres` | PERF-BROWSE-003 |
 | 3 | `GET /api/performances/{performanceId}` | PERF-BATCH-001, PERF-BATCH-002, PERF-BATCH-009, PERF-PRICE-003, PERF-SESSION-001, PERF-VERIFY-002 |
 | 4 | `GET /api/performances/{performanceId}/seat-grades` | PERF-PRICE-001, PERF-PRICE-002, PERF-PRICE-003, PERF-PRICE-004, PERF-PRICE-005, PERF-PRICE-006, PERF-PRICE-007 |
+| 4-1 | `GET /api/performances/{performanceId}/seat-options` | AP-REG-009 |
 | 5 | `GET /api/performances/{performanceId}/sessions` | PERF-SESSION-001, PERF-SESSION-003, PERF-SESSION-005, PERF-SESSION-006, PERF-SESSION-007 |
 | 6 | `GET /api/performances/{performanceId}/listings` | PERF-BROWSE-002, SRCH-FLT-002, SRCH-FLT-003, SRCH-FLT-006 |
 | 7 | `POST /api/performances/{performanceId}/views` | PERF-VIEW-001, PERF-VIEW-003 |

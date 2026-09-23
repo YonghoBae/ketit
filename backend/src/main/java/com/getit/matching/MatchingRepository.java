@@ -196,7 +196,7 @@ public class MatchingRepository {
     private static String selectListing(String tail) {
         return """
                 SELECT l.id, l.seller_id, l.session_id, l.type, l.quantity, l.seat_type, l.seat_grade,
-                       l.floor, l.entry_no, l.seat_numbers, l.seller_attested_adjacent, l.delivery,
+                       l.floor, l.zone, l.row_no_num, l.entry_no, l.seat_numbers, l.seller_attested_adjacent, l.delivery,
                        l.price, l.created_at, u.review_score,
                        d.start_price, d.floor_price, d.step_amount, d.step_interval_min, d.started_at
                 FROM listing l
@@ -224,6 +224,8 @@ public class MatchingRepository {
                 rs.getString("seat_type"),
                 rs.getString("seat_grade"),
                 nullableInt(rs, "floor"),
+                rs.getString("zone"),
+                nullableInt(rs, "row_no_num"),
                 readIntArray(rs.getString("entry_no")),
                 readIntArray(rs.getString("seat_numbers")),
                 rs.getBoolean("seller_attested_adjacent"),
