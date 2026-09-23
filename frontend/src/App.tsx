@@ -1,60 +1,27 @@
+import { Suspense } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router'
 import RequireAuth from './auth/RequireAuth'
-import AdminDisputesRoute, { AdminGate } from './features/admin-disputes/Pages'
-import AdminDisputePreview from './features/admin-disputes/PreviewPage'
-import ChatSearchPage from './pages/ChatSearchPage'
 import AppShell from './AppShell/AppShell'
-import AgentChatPage from './pages/AgentChatPage'
-import AgentCreatePage from './pages/AgentCreatePage'
-import ApiAgentCreatePage from './pages/ApiAgentCreatePage'
-import AgentMatchPage from './pages/AgentMatchPage'
-import ChatListPage from './pages/ChatListPage'
-import ChatRoomPage from './pages/ChatRoomPage'
-import CheckoutRoute from './pages/CheckoutRoute'
-import OffersPage from './pages/OffersPage'
-import DisputePage from './pages/DisputePage'
-import DisputeDetailPage from './pages/DisputeDetailPage'
-import MarketPage from './pages/MarketPage'
-import LastcallPage from './pages/LastcallPage'
-import RankingPage from './pages/RankingPage'
-import DutchListingsPage from './pages/DutchListingsPage'
-import RecentListingsPage from './pages/RecentListingsPage'
-import SearchPage from './pages/SearchPage'
-import ApiSearchPage from './pages/ApiSearchPage'
-import ApiSellCreatePage from './pages/ApiSellCreatePage'
-import MyListingsPage from './pages/MyListingsPage'
 import { USE_REAL_API } from './config/runtime'
-import TicketDetailPage from './pages/TicketDetailPage'
-import ApiTicketDetailPage from './pages/ApiTicketDetailPage'
-import PerformanceDetailRoute from './pages/PerformanceDetailRoute'
-import PerformanceSyncRunsPage from './pages/PerformanceSyncRunsPage'
-import TradePage from './pages/TradePage'
-import AuthPage from './pages/AuthPage'
-import PasswordResetPage from './pages/PasswordResetPage'
-import MyHomePage from './pages/my/MyHomePage'
-import PointsPage from './pages/my/PointsPage'
-import MyViolationsPage from './pages/my/MyViolationsPage'
-import PublicProfilePage from './pages/PublicProfilePage'
-import NotificationSettingsPage from './pages/my/NotificationSettingsPage'
-import NotificationsPage from './pages/NotificationsPage'
-import SettlementAccountPage from './pages/my/SettlementAccountPage'
-import NotFoundPage from './pages/NotFoundPage'
-import PaymentMethodsPage from './pages/my/PaymentMethodsPage'
-import ProfileEditPage from './pages/my/ProfileEditPage'
-import PurchaseHistoryPage from './pages/my/PurchaseHistoryPage'
-import ApiRecentViewedPage from './pages/my/ApiRecentViewedPage'
-import RecentViewedPage from './pages/my/RecentViewedPage'
-import ReviewsPage from './pages/my/ReviewsPage'
-import ReviewWritePage from './pages/ReviewWritePage'
-import ReviewOrdersPage from './pages/ReviewOrdersPage'
-import SellerReviewsPage from './pages/SellerReviewsPage'
-import SupportCenterPage from './pages/my/SupportCenterPage'
-import DisputeListPage from './pages/my/DisputeListPage'
-import ApiWishlistPage from './pages/my/ApiWishlistPage'
-import WishlistPage from './pages/my/WishlistPage'
-import ReverseAgentPage from './pages/reverse/ReverseAgentPage'
-import ReverseDetailPage from './pages/reverse/ReverseDetailPage'
-import ReverseSetupPage from './pages/reverse/ReverseSetupPage'
+import {
+  AdminDisputesRoute, AdminGate, AdminDisputePreview, ChatSearchPage,
+  AgentChatPage, AgentCreatePage, ApiAgentCreatePage, AgentMatchPage,
+  ChatListPage, ChatRoomPage, CheckoutRoute, OffersPage, DisputePage,
+  DisputeDetailPage, MarketPage, LastcallPage, RankingPage, DutchListingsPage,
+  RecentListingsPage, SearchPage, ApiSearchPage, ApiSellCreatePage,
+  MyListingsPage, TicketDetailPage, ApiTicketDetailPage, PerformanceDetailRoute,
+  PerformanceSyncRunsPage, TradePage, AuthPage, PasswordResetPage, MyHomePage,
+  PointsPage, MyViolationsPage, PublicProfilePage, NotificationSettingsPage,
+  NotificationsPage, SettlementAccountPage, NotFoundPage, PaymentMethodsPage,
+  ProfileEditPage, PurchaseHistoryPage, ApiRecentViewedPage, RecentViewedPage,
+  ReviewsPage, ReviewWritePage, ReviewOrdersPage, SellerReviewsPage,
+  SupportCenterPage, DisputeListPage, ApiWishlistPage, WishlistPage,
+  ReverseAgentPage, ReverseDetailPage, ReverseSetupPage,
+} from '@route-components'
+
+function RouteLoading() {
+  return <div role="status" className="grid min-h-[40vh] place-items-center px-4 text-sm font-semibold text-ink-secondary">화면을 불러오는 중이에요.</div>
+}
 
 function MarketEntry() {
   const location = useLocation()
@@ -68,11 +35,12 @@ function MarketEntry() {
 
 export default function App() {
   return (
-    <Routes>
-      <Route path="/login" element={<AuthPage mode="login" />} />
-      <Route path="/signup" element={<AuthPage mode="signup" />} />
-      <Route path="/password-reset" element={<PasswordResetPage />} />
-      <Route element={<AppShell />}>
+    <Suspense fallback={<RouteLoading />}>
+      <Routes>
+        <Route path="/login" element={<AuthPage mode="login" />} />
+        <Route path="/signup" element={<AuthPage mode="signup" />} />
+        <Route path="/password-reset" element={<PasswordResetPage />} />
+        <Route element={<AppShell />}>
         <Route path="/admin/disputes" element={<AdminDisputesRoute />} />
         <Route path="/admin/disputes/:disputeId" element={<AdminDisputesRoute />} />
         {!USE_REAL_API && <Route path="/design/admin-disputes" element={<AdminDisputePreview />} />}
@@ -136,7 +104,8 @@ export default function App() {
           <Route path="/admin/performance-sync-runs" element={<AdminGate><PerformanceSyncRunsPage /></AdminGate>} />
         </Route>
         <Route path="*" element={<NotFoundPage />} />
-      </Route>
-    </Routes>
+        </Route>
+      </Routes>
+    </Suspense>
   )
 }

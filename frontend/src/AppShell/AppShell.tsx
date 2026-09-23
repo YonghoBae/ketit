@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
 import { Outlet, matchPath, useLocation } from 'react-router'
 import BackBar from './BackBar'
 import type { BackBarAction } from './BackBar'
@@ -354,7 +354,11 @@ export default function AppShell() {
           <BackBarTitleContext.Provider value={setOverride}>
             {/* 화면 하나가 터져도 헤더·탭바는 살려 둔다. 그래야 다른 메뉴로 빠져나갈 수 있다. */}
             <ErrorBoundary resetKey={pathname}>
-              <Outlet />
+              {/* 지연 로딩 중에도 앱 셸은 유지한다. 전체 화면을 fallback으로 바꾸면 헤더와
+                  하단 탭이 잠깐 사라져 페이지 이동이 화면 깜빡임처럼 보인다. */}
+              <Suspense fallback={<div role="status" className="grid min-h-[40vh] place-items-center text-sm font-semibold text-ink-secondary">화면을 불러오는 중이에요.</div>}>
+                <Outlet />
+              </Suspense>
             </ErrorBoundary>
           </BackBarTitleContext.Provider>
         </main>,
