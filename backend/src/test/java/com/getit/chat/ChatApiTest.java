@@ -61,7 +61,7 @@ class ChatApiTest {
 
     @BeforeEach
     void setup() throws Exception {
-        for (String table : List.of("chat_message_image", "chat_message", "chat_room", "`order`", "payment",
+        for (String table : List.of("notification_delivery", "notification", "chat_message_image", "chat_message", "chat_room", "`order`", "payment",
                 "listing", "performance_session", "performance", "`user`")) {
             jdbc.sql("DELETE FROM " + table).update();
         }

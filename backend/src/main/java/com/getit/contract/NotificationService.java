@@ -31,4 +31,10 @@ public interface NotificationService {
      *               없으면 {@code null}
      */
     void notify(Long userId, String type, Long refId, String title, String body, String path);
+
+    /**
+     * 채팅 메시지를 웹 알림함에 남기고, 구독한 기기에는 웹 푸시로도 보낸다.
+     * SMS는 발송하지 않으며 같은 방의 연속 메시지는 발송 대기줄에서 한 건으로 합친다.
+     */
+    void notifyChatMessage(Long userId, Long roomId, String title, String body);
 }
