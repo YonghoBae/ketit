@@ -64,12 +64,15 @@ public class SearchChatService {
 
     static {
         // 순서가 곧 권하는 우선순위다. 사람이 티켓을 좁힐 때 먼저 정하는 것부터 둔다 —
-        // 언제 볼지, 무엇을 볼지, 어느 자리인지, 몇 장인지가 앞이고, 층·구역·전달방식은
-        // 그 다음이다. 건수가 큰 순서로 뽑으면 149건에서 `PIN 86건`처럼 눌러도 거의 줄지
-        // 않는 축이 1위가 된다 — 건수는 축의 유용성을 말해주지 않는다.
+        // 언제 볼지, 어느 자리인지, 몇 장인지가 앞이고, 층·구역·전달방식은 그 다음이다.
+        // 건수가 큰 순서로 뽑으면 149건에서 `PIN 86건`처럼 눌러도 거의 줄지 않는 축이
+        // 1위가 된다 — 건수는 축의 유용성을 말해주지 않는다.
+        //
+        // 장르는 날짜·시간대보다 뒤다. 무엇을 볼지는 사용자가 대개 문장에 이미 적고 오므로
+        // (그러면 `CONSTRAINED`가 이 축을 건너뛴다), 안 적은 경우에 세 번째 칸을 준다.
         REFINABLE.put("dates", "dateFrom");
-        REFINABLE.put("genres", "genres");
         REFINABLE.put("timeSlots", "time");
+        REFINABLE.put("genres", "genres");
         REFINABLE.put("seatGrades", "seatGrades");
         REFINABLE.put("quantities", "quantity");
         REFINABLE.put("floors", "floors");
@@ -99,6 +102,30 @@ public class SearchChatService {
 
     /** 한 번에 권하는 개수. 칩이 여덟 개면 고르는 것이 일이 된다. */
     private static final int MAX_REFINEMENTS = 3;
+
+    /**
+     * 장르를 권하는 순서. **건수로 고르지 않는다** — KOPIS에서 적재한 공연은 `서양음악(클래식)`이
+     * 압도적으로 많아서, 건수 최대를 대표로 뽑으면 어떤 검색이든 장르 제안이 늘 그것이 된다.
+     * 적재량이 많은 것과 이 서비스에서 표를 구하는 사람이 먼저 찾는 것은 다르다.
+     *
+     * <p>마켓 홈의 장르 탭이 같은 이유로 같은 순서를 쓴다 — {@code usePerformanceGenres.ts}의
+     * {@code PRIORITY}. **두 곳이 갈라지면 같은 장르가 홈과 챗봇에서 다른 자리에 선다.**
+     *
+     * <p>여기 없는 장르는 건수 최대로 남는다. 목록을 늘리는 것보다 그쪽이 안전하다.
+     */
+    private static final List<String> GENRE_PRIORITY = List.of(
+            "뮤지컬", "대중음악", "연극", "서양음악(클래식)", "한국음악(국악)", "서커스/마술", "무용(서양/한국무용)");
+
+    /**
+     * 장르 제안이 되려면 현재 결과에서 차지해야 하는 최소 비중. **순서만으로 고르면 곁가지가
+     * 1위가 된다** — `콘서트` 378건의 장르 집계가 `서양음악 196 · 대중음악 152 · … · 뮤지컬 3`인데
+     * (로컬 실측), 순서대로면 3건짜리 `뮤지컬`을 권하게 된다. 누르면 378건이 3건이 되는 제안은
+     * 좁히기가 아니라 이 검색과 무관한 장르로 갈아타는 것이다.
+     *
+     * <p>여기 못 미치는 장르는 뒤로 밀릴 뿐 후보에서 빠지지는 않는다. 장르가 일곱 개뿐이라
+     * 적어도 하나는 이 선을 넘지만, 전부 못 넘더라도 건수 최대가 대표로 남는다.
+     */
+    private static final double GENRE_MIN_SHARE = 0.10;
 
 
     private static boolean dateTimeConstrained(SearchFilters f) {
@@ -365,8 +392,9 @@ public class SearchChatService {
         List<?> values = options.options().get(axis);
         if (values == null) return List.of();
         String filter = REFINABLE.getOrDefault(axis, axis);
-        return values.stream().map(SearchChatService::asRefinable).filter(Objects::nonNull)
-                .sorted(Comparator.comparingLong(Refinable::count).reversed())
+        List<Refinable> refinables = values.stream().map(SearchChatService::asRefinable)
+                .filter(Objects::nonNull).toList();
+        return refinables.stream().sorted(bestFirst(axis, refinables))
                 .limit(MAX_REFINEMENTS)
                 .map(top -> new Refinement(filter, top.value(), top.label(), top.count()))
                 .toList();
@@ -389,8 +417,9 @@ public class SearchChatService {
                 continue;
             }
             // 등급만 SeatGrade 레코드이고 나머지는 Option이다. 둘 다 (값·표시·건수)를 갖는다.
-            values.stream().map(SearchChatService::asRefinable).filter(Objects::nonNull)
-                    .max(Comparator.comparingLong(Refinable::count))
+            List<Refinable> refinables = values.stream().map(SearchChatService::asRefinable)
+                    .filter(Objects::nonNull).toList();
+            refinables.stream().min(bestFirst(axis.getKey(), refinables))
                     .ifPresent(top -> result.add(
                             new Refinement(axis.getValue(), top.value(), top.label(), top.count())));
         }
@@ -398,6 +427,28 @@ public class SearchChatService {
     }
 
     private record Refinable(Object value, String label, long count) {
+    }
+
+    /**
+     * 한 축 안에서 무엇을 먼저 권할지. 앞선 것이 더 좋은 제안이므로 대표값 하나는 {@code min}으로,
+     * 0건 대안 세 개는 {@code sorted}로 같은 비교자를 쓴다.
+     *
+     * <p>장르만 {@link #GENRE_PRIORITY} 순서가 앞서고 그 안에서 건수 순이다. 단
+     * {@link #GENRE_MIN_SHARE}에 못 미치는 곁가지는 순서와 무관하게 뒤로 간다. 나머지 축은 건수
+     * 순 그대로 — 날짜나 시간대는 적재 편중이 없어 건수가 곧 사람들이 실제로 사는 자리를 말해준다.
+     */
+    private static Comparator<Refinable> bestFirst(String axis, List<Refinable> values) {
+        Comparator<Refinable> byCount = Comparator.comparingLong(Refinable::count).reversed();
+        if (!"genres".equals(axis)) return byCount;
+        long floor = (long) Math.ceil(values.stream().mapToLong(Refinable::count).sum() * GENRE_MIN_SHARE);
+        return Comparator.comparing((Refinable r) -> r.count() < floor)
+                .thenComparingInt(r -> genreRank(r.value()))
+                .thenComparing(byCount);
+    }
+
+    private static int genreRank(Object genre) {
+        int index = GENRE_PRIORITY.indexOf(String.valueOf(genre));
+        return index == -1 ? GENRE_PRIORITY.size() : index;
     }
 
     private static Refinable asRefinable(Object option) {

@@ -7,13 +7,17 @@ import type { GenreOption } from '../features/market/GenreChips'
  * `서양음악(클래식)`이 늘 맨 앞에 선다 — 적재된 공연은 제일 많지만 이 서비스에서 표를
  * 구하려는 사람이 가장 먼저 찾는 장르는 아니다. 사람들이 먼저 볼 것으로 보이는 순서로
  * 앞자리를 고정하고, 목록에 없는 장르는 서버 순서 그대로 뒤에 붙인다.
+ *
+ * 검색 챗봇의 좁히기 제안도 같은 순서로 장르를 고른다(`features/search/chat.ts`,
+ * 백엔드 `SearchChatService.GENRE_PRIORITY`). 같은 장르가 홈과 챗봇에서 다른 자리에
+ * 서면 사용자가 순서를 매번 다시 배운다.
  */
-const PRIORITY = ['뮤지컬', '대중음악', '연극', '서양음악(클래식)', '한국음악(국악)', '서커스/마술', '무용(서양/한국무용)']
+export const GENRE_PRIORITY = ['뮤지컬', '대중음악', '연극', '서양음악(클래식)', '한국음악(국악)', '서커스/마술', '무용(서양/한국무용)']
 
 function byPriority(a: GenreOption, b: GenreOption) {
   const rank = (value: string) => {
-    const index = PRIORITY.indexOf(value)
-    return index === -1 ? PRIORITY.length : index
+    const index = GENRE_PRIORITY.indexOf(value)
+    return index === -1 ? GENRE_PRIORITY.length : index
   }
   return rank(a.value) - rank(b.value)
 }

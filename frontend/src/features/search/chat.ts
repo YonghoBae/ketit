@@ -1,4 +1,5 @@
 import { catalogApi, type SearchChip, type SearchFilters, type SearchRefinement } from '../../api/catalog'
+import { GENRE_PRIORITY } from '../../api/usePerformanceGenres'
 import type { ListingSearchItem } from '../../api/useListingSearch'
 
 /** 화면에 쌓이는 한 턴. 사람이 말한 것과 봇이 답한 것을 같은 배열에 둔다. */
@@ -68,7 +69,7 @@ function by(word: string) {
  * 봇이 하는 말 한 덩어리. 건수와 안내를 한 문단으로 잇는다 — 안내도 대화의 일부이고,
  * 작은 회색 글씨로 따로 떼면 사용자가 그걸 읽어야 할 말로 보지 않는다.
  */
-function say(response: Awaited<ReturnType<typeof catalogApi.searchChat>>, shown: number) {
+function say(response: Awaited<ReturnType<typeof catalogApi.searchChat>>, shown: number, conditions: number) {
   const total = response.totalCount
   const lines: string[] = []
 
@@ -119,11 +120,25 @@ function say(response: Awaited<ReturnType<typeof catalogApi.searchChat>>, shown:
       ? response.fallback && searched
         ? `'${searched}'${by(searched)} 찾아봤지만 매물이 없어요.`
         : '조건에 맞는 매물이 없어요.'
-      : total > shown
-        ? `${total}건 중 ${shown}건 보여드릴게요.`
-        : `${total}건 찾았어요.`)
+      : found(total, shown, conditions))
   }
   return lines.join(' ')
+}
+
+/**
+ * 건수 한 줄. **조건이 하나도 안 걸렸으면 `전체`라고 말한다** — 그 숫자는 검색해서 찾은
+ * 것이 아니라 매물 전부이고, 그렇게 말하지 않으면 사용자는 자기 문장이 조건이 된 줄 안다.
+ * 조건이 0개가 되는 경로는 둘이다: 첫 턴에 문장에서 뽑을 조건이 없었을 때(`싸게 볼 수 있는
+ * 거 추천해줘`), 그리고 칩을 하나씩 다 뺐을 때.
+ *
+ * 걸린 조건은 전부 칩이 되므로(검색어까지) 칩 개수가 곧 조건 개수다.
+ *
+ * 숫자에 천단위 구분을 넣는다 — 이 문장만 `2199건`이고 앱의 나머지는 `50,000원`이다.
+ */
+export function found(total: number, shown: number, conditions: number) {
+  const n = total.toLocaleString('ko-KR')
+  if (total <= shown) return `${n}건이에요.`
+  return conditions === 0 ? `전체 ${n}건 중 ${shown}건이에요.` : `${n}건 중 ${shown}건이에요.`
 }
 
 function toFilters(interpreted: Awaited<ReturnType<typeof catalogApi.searchChat>>['interpretation']['filters']) {
@@ -159,7 +174,7 @@ export async function ask(token: string, query: string, signal?: AbortSignal) {
     // 두 개로 쪼개져 나오고 있었다.
     chips: chipsOf(filters),
     refinements: response.refinements,
-    message: say(response, items.length),
+    message: say(response, items.length, chipsOf(filters).length),
     fallback: response.fallback !== null,
   }
   return { turn, filters }
@@ -180,15 +195,14 @@ export async function refine(filters: SearchFilters, signal?: AbortSignal): Prom
   ])
   const total = Number((options as { totalCount?: number }).totalCount ?? page.items.length)
   const items = await withPerformances(page.items, signal)
+  const chips = chipsOf(filters)
   return {
     role: 'bot',
     total,
     items,
-    chips: chipsOf(filters),
+    chips,
     refinements: refinementsOf(options, filters),
-    message: total === 0
-      ? '조건에 맞는 매물이 없어요.'
-      : total > items.length ? `${total}건 중 ${items.length}건 보여드릴게요.` : `${total}건 찾았어요.`,
+    message: total === 0 ? '조건에 맞는 매물이 없어요.' : found(total, items.length, chips.length),
     // 칩·제안에서 온 턴은 이미 조건이다. 해석할 문장이 없으니 대체 경로도 없다.
     fallback: false,
   }
@@ -239,8 +253,9 @@ export function chipsOf(filters: SearchFilters): SearchChip[] {
 const AXES: { key: string; filter: SearchChip['filter']; constrained: (f: SearchFilters) => boolean }[] = [
   // 날짜와 시간대는 한 축이고 좌석유형과 등급도 한 축이다. 한쪽만 걸려도 다른 쪽 건수를 믿을 수 없다.
   { key: 'dates', filter: 'dateFrom', constrained: (f) => Boolean(f.dateFrom || f.dateTo || f.time) },
-  { key: 'genres', filter: 'genres', constrained: (f) => (f.genres ?? []).length > 0 },
   { key: 'timeSlots', filter: 'time', constrained: (f) => Boolean(f.dateFrom || f.dateTo || f.time) },
+  // 장르는 날짜·시간대보다 뒤다. 무엇을 볼지는 대개 사용자가 문장에 이미 적고 온다.
+  { key: 'genres', filter: 'genres', constrained: (f) => (f.genres ?? []).length > 0 },
   { key: 'seatGrades', filter: 'seatGrades', constrained: (f) => (f.seatGrades ?? []).length > 0 || (f.seatTypes ?? []).length > 0 },
   { key: 'quantities', filter: 'quantity', constrained: (f) => f.quantity != null },
   { key: 'floors', filter: 'floors', constrained: (f) => (f.floors ?? []).length > 0 },
@@ -250,14 +265,44 @@ const AXES: { key: string; filter: SearchChip['filter']; constrained: (f: Search
 
 const MAX_REFINEMENTS = 3
 
-function refinementsOf(options: Record<string, unknown>, applied: SearchFilters): SearchRefinement[] {
+/**
+ * 한 축 안에서 무엇을 대표로 권할지. 백엔드 `SearchChatService.bestFirst`와 같은 규칙이어야
+ * 한다 — 첫 턴은 서버가, 두 번째 턴부터는 여기가 계산한다.
+ *
+ * 장르만 건수로 고르지 않는다 — KOPIS 적재는 `서양음악(클래식)`이 압도적이라, 건수 최대를
+ * 뽑으면 어떤 검색이든 장르 제안이 늘 그것이 된다. 마켓 홈의 장르 탭이 같은 이유로 같은
+ * 순서를 쓴다(`usePerformanceGenres`).
+ *
+ * 단 순서만으로 고르면 이번엔 곁가지가 1위가 된다 — `콘서트` 378건의 장르 집계에서 `뮤지컬`은
+ * 3건뿐인데(로컬 실측) 순서로는 1위다. 결과의 `GENRE_MIN_SHARE`에 못 미치는 장르는 뒤로 민다.
+ */
+const GENRE_MIN_SHARE = 0.1
+
+function bestOf(axisKey: string, values: { value: unknown; label: string; count: number }[]) {
+  const byCount = (best: typeof values[number], item: typeof values[number]) => (item.count > best.count ? item : best)
+  if (axisKey !== 'genres') return values.reduce(byCount)
+
+  const floor = Math.ceil(values.reduce((sum, item) => sum + item.count, 0) * GENRE_MIN_SHARE)
+  // 곁가지는 목록 전체 뒤로 — 순서 값의 최대가 GENRE_PRIORITY.length이므로 겹치지 않는다.
+  const rank = (item: typeof values[number]) => {
+    const index = GENRE_PRIORITY.indexOf(String(item.value))
+    const order = index === -1 ? GENRE_PRIORITY.length : index
+    return item.count < floor ? GENRE_PRIORITY.length + 1 + order : order
+  }
+  return values.reduce((best, item) => {
+    const d = rank(item) - rank(best)
+    return d < 0 || (d === 0 && item.count > best.count) ? item : best
+  })
+}
+
+export function refinementsOf(options: Record<string, unknown>, applied: SearchFilters): SearchRefinement[] {
   const buckets = (options.options ?? {}) as Record<string, { value: unknown; label: string; count: number }[]>
   const result: SearchRefinement[] = []
   for (const axis of AXES) {
     if (result.length === MAX_REFINEMENTS) break
     const values = buckets[axis.key]
     if (!Array.isArray(values) || values.length < 2 || axis.constrained(applied)) continue
-    const top = values.reduce((best, item) => (item.count > best.count ? item : best))
+    const top = bestOf(axis.key, values)
     result.push({ filter: axis.filter, value: top.value as SearchRefinement['value'], label: top.label, count: top.count })
   }
   return result

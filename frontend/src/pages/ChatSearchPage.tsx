@@ -173,7 +173,7 @@ export default function ChatSearchPage() {
                           onClick={() => pick(refinement)} aria-label={`${refinement.label} 조건 넣기`}
                           className="flex min-h-[44px] items-center gap-1.5 rounded-pill border border-line bg-surface px-3.5 text-xs font-bold text-ink transition-colors duration-200 ease-out hover:bg-soft active:scale-[0.98] disabled:opacity-50">
                           <span aria-hidden="true">+</span>{refinement.label}
-                          <span className="font-semibold text-ink-secondary">{refinement.count}건</span>
+                          <span className="font-semibold text-ink-secondary">{refinement.count.toLocaleString('ko-KR')}건</span>
                         </button>
                       ))}
                     </div>
