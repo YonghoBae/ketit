@@ -9,6 +9,7 @@ import Modal from '../common/Modal'
 import UnsavedChangesGuard from '../common/UnsavedChangesGuard'
 import { ErrorState, FieldErrors, LoadingState } from '../common/AsyncState'
 import CharCounter from '../common/CharCounter'
+import { limitText } from '../common/textLength'
 import SearchField from '../market/SearchField'
 import { won } from '../../data/mockData'
 import { draftFromListing, listingPayload, newListingDraft, payoutPreview, seoulInput, validateListing, type GradeResult, type ListingDraft } from './listingForm'
@@ -266,7 +267,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
           performance ? <ShowCard show={performance} selected action={<button type="button" className="text-sm font-bold text-brand-green" onClick={() => pickPerformance(0)}>변경</button>} />
             : metadataLoading ? <LoadingState message="공연 정보를 불러오는 중이에요." /> : null
         ) : <>
-          <SearchField value={query} onChange={setQuery} onDraftChange={setSearchInput} placeholder="공연명, 아티스트" label="공연 검색" />
+          <SearchField value={query} onChange={setQuery} onDraftChange={setSearchInput} placeholder="공연명, 아티스트" label="공연 검색" maxLength={100} />
           {!query.trim() && !performances.length && <p className="text-sm text-ink-secondary">티켓에 적힌 공연명 그대로 찾아보세요.</p>}
           {!!searchError && <ErrorState error={searchError} action={<Button onClick={() => void search(false, query.trim())}>다시 검색</Button>} />}
           {searching && !performances.length && <LoadingState message="공연을 찾고 있어요." />}
@@ -391,7 +392,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
           </div>
         </>}
         <div className="grid gap-1">
-          <label className="grid gap-2 text-sm font-bold text-ink">설명 (선택)<textarea className={`${fieldClass} min-h-24 max-h-64 py-3`} maxLength={1000} placeholder="시야, 수령 방법 등 구매자가 알면 좋은 것" value={draft.description} onChange={(event) => change('description', event.target.value)} /></label>
+          <label className="grid gap-2 text-sm font-bold text-ink">설명 (선택)<textarea className={`${fieldClass} min-h-24 max-h-64 py-3`} maxLength={1000} placeholder="시야, 수령 방법 등 구매자가 알면 좋은 것" value={draft.description} onChange={(event) => change('description', limitText(event.target.value, 1000))} /></label>
           <CharCounter value={draft.description} max={1000} />
         </div>
         {errors.description && <p role="alert" className="text-sm text-red-800">{errors.description}</p>}

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { SearchIcon } from '../../AppShell/icons'
+import { limitText } from '../common/textLength'
 
 /**
  * 마켓 홈과 검색 화면이 쓰는 공통 검색창. 두 화면이 각자 그리던 것을 합쳤다 —
@@ -15,7 +16,7 @@ export default function SearchField({
   onSubmit,
   placeholder,
   label = '공연 검색',
-  maxLength,
+  maxLength = 200,
   live = true,
   autoFocus = false,
 }: {
@@ -73,10 +74,14 @@ export default function SearchField({
       <input
         type="search"
         value={draft}
-        onChange={(event) => { setDraft(event.target.value); onDraftChange?.(event.target.value) }}
+        onChange={(event) => {
+          const next = limitText(event.target.value, maxLength)
+          setDraft(next)
+          onDraftChange?.(next)
+        }}
         onCompositionStart={() => { composing.current = true }}
         onCompositionEnd={(event) => {
-          finishComposition(event.currentTarget.value)
+          finishComposition(limitText(event.currentTarget.value, maxLength))
         }}
         onKeyDown={(event) => {
           if (event.key !== 'Enter') return

@@ -347,7 +347,7 @@ export default function ApiAgentCreatePage() {
               <Button variant="secondary" type="button" onClick={unpick}>다른 공연 고르기</Button>
             </>
           : <>
-              <SearchField value={query} onChange={setQuery} placeholder="공연명, 아티스트" label="공연 검색" />
+              <SearchField value={query} onChange={setQuery} placeholder="공연명, 아티스트" label="공연 검색" maxLength={100} />
               {!query.trim() && <p className="text-sm text-ink-secondary">사고 싶은 공연을 검색해 선택하세요.</p>}
               {searching && performances.length === 0 && <LoadingState message="공연을 찾고 있어요." />}
               {!searching && searchedQuery && performances.length === 0

@@ -9,6 +9,15 @@ function ControlledSearch({ initial = '' }: { initial?: string }) {
 }
 
 describe('SearchField', () => {
+  it('API 상한보다 긴 값은 입력 상태에 저장하지 않는다', () => {
+    render(<SearchField value="" onChange={vi.fn()} placeholder="검색" maxLength={3} />)
+    const input = screen.getByRole('searchbox', { name: '공연 검색' })
+
+    fireEvent.change(input, { target: { value: '가나다라' } })
+
+    expect(input).toHaveValue('가나다')
+  })
+
   it('keeps Korean composition local and commits only after composition ends', () => {
     vi.useFakeTimers()
     render(<ControlledSearch />)

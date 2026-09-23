@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import useKeyboardInset from '../common/useKeyboardInset'
+import { limitText } from '../common/textLength'
 
 /**
  * 원본 `.chat-compose`. 모바일에서는 하단 고정(라우트 크롬이 `pb-28`을 비워둔다),
@@ -48,7 +49,7 @@ export default function ChatComposer({
           placeholder={placeholder}
           value={text}
           maxLength={200}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => setText(limitText(e.target.value, 200))}
           className="h-12 min-w-0 flex-1 rounded-md border border-line bg-surface px-4 text-sm text-ink shadow-sm placeholder:text-ink-secondary focus-visible:outline-brand-green!"
         />
         <button

@@ -14,6 +14,7 @@ import { ChatError } from './ChatFeedback'
 import OrderChatLink from './OrderChatLink'
 import Button from '../common/Button'
 import { buttonClass } from '../common/buttonStyles'
+import { limitText } from '../common/textLength'
 import Modal from '../common/Modal'
 
 const deliveryLabels: Record<string, string> = {
@@ -97,7 +98,7 @@ export default function OrderChatSummary({ orderId }: { orderId: number }) {
           {data.allowedActions?.includes('OPEN_DISPUTE') && <Link className={buttonClass('secondary')} to={`/trade/${data.id}/dispute`}>문제 신고</Link>}
           {data.allowedActions?.includes('CANCEL') && <Button variant="danger" disabled={busy} onClick={() => setCancelOpen(value => !value)}>판매 취소</Button>}
         </div>
-        {cancelOpen && <form className="grid gap-2 rounded-md bg-soft p-3" onSubmit={event => { event.preventDefault(); if (token && reason.trim()) void mutate(() => tradeApi.cancelOrder(token, data.id, data.version, reason.trim())) }}><label className="text-sm font-bold" htmlFor="cancel-reason">취소 사유</label><textarea id="cancel-reason" value={reason} maxLength={500} onChange={event => setReason(event.target.value)} className="min-h-24 rounded-md border border-line bg-surface p-3" placeholder="구매자에게 전달할 취소 사유를 입력하세요." /><Button type="submit" variant="danger" busy={busy} disabled={!reason.trim()}>취소 확정</Button></form>}
+        {cancelOpen && <form className="grid gap-2 rounded-md bg-soft p-3" onSubmit={event => { event.preventDefault(); if (token && reason.trim()) void mutate(() => tradeApi.cancelOrder(token, data.id, data.version, reason.trim())) }}><label className="text-sm font-bold" htmlFor="cancel-reason">취소 사유</label><textarea id="cancel-reason" value={reason} maxLength={500} onChange={event => setReason(limitText(event.target.value, 500))} className="min-h-24 rounded-md border border-line bg-surface p-3" placeholder="구매자에게 전달할 취소 사유를 입력하세요." /><Button type="submit" variant="danger" busy={busy} disabled={!reason.trim()}>취소 확정</Button></form>}
       </section>
       {!!actionError && <ChatError error={actionError} retry={() => void reload()} />}
       <Link className="inline-flex min-h-11 items-center justify-center text-sm font-bold text-ink-secondary underline" to="/chat">전체 주문 채팅 보기</Link>

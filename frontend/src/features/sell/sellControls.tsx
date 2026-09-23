@@ -8,6 +8,7 @@ import PickerField from '../common/PickerField'
 import { chipClass } from '../common/choiceChipStyles'
 import { CheckIcon, ChevronLeftIcon } from '../../AppShell/icons'
 import { fieldClass, tileClass } from './sellControlUtils'
+import { limitText } from '../common/textLength'
 
 /**
  * 판매 등록 위저드의 고르기 부품. 원칙은 하나다 — 타이핑은 좌석 번호와 가격만, 나머지는
@@ -145,7 +146,7 @@ export function Stepper({ label, value, min = 1, max = 99, onChange }: { label: 
   return (
     <div className="flex items-center rounded-pill border border-line bg-surface">
       <button type="button" aria-label={`${label} 줄이기`} className="grid size-11 place-items-center text-lg" onClick={() => step(-1)}>−</button>
-      <input aria-label={label} type="text" inputMode="numeric" maxLength={String(max).length} value={value} onChange={(event) => onChange(event.target.value)} className="w-12 border-0 bg-transparent text-center text-base font-extrabold text-ink tabular-nums" />
+      <input aria-label={label} type="text" inputMode="numeric" maxLength={String(max).length} value={value} onChange={(event) => onChange(limitText(event.target.value, String(max).length))} className="w-12 border-0 bg-transparent text-center text-base font-extrabold text-ink tabular-nums" />
       <button type="button" aria-label={`${label} 늘리기`} className="grid size-11 place-items-center text-lg" onClick={() => step(1)}>+</button>
     </div>
   )
@@ -163,7 +164,7 @@ export function NumberCells({ label, value, count, onChange }: { label: string; 
   return (
     <div className="grid grid-cols-[repeat(auto-fill,minmax(64px,1fr))] gap-2">
       {shown.map((cell, index) => (
-        <input key={index} aria-label={`${label} ${index + 1}`} inputMode="numeric" maxLength={6} value={cell} onChange={(event) => update(index, event.target.value)} className={`${fieldClass} text-center`} />
+        <input key={index} aria-label={`${label} ${index + 1}`} inputMode="numeric" maxLength={6} value={cell} onChange={(event) => update(index, limitText(event.target.value, 6))} className={`${fieldClass} text-center`} />
       ))}
     </div>
   )
