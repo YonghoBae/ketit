@@ -80,6 +80,7 @@
 | AP-NOTIFY-001 | Web notification and its delivery queue entry are persisted inside the result transaction; dispatch happens outside it, in a scheduler. |
 | AP-NOTIFY-002 | Secondary channel (web push and SMS) failure never rolls back or changes payment/order state. |
 | AP-NOTIFY-003 | Card decline and review-required states notify the buyer without exposing provider secrets. |
+| AP-NOTIFY-004 | Every successful approval notifies the listing's seller that it sold, carrying the settled amount taken from the payment snapshot. |
 | AP-ORDER-001 | Card-approved funds remain unsettled until buyer confirmation or automatic confirmation. |
 | AP-ORDER-002 | Buyer confirmation creates settlement REQUESTED with order CONFIRMED atomically. |
 | AP-ORDER-003 | Automatic confirmation occurs 24 hours after performance start unless disputed. |
@@ -264,6 +265,12 @@ seller_status        = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
 - **AP-NOTIFY-003** 카드 결제 실패와 확인 대기 상태는 제공자 비밀값을 노출하지 않고 구매자에게 알린다.
   - 제공자 원문 payload, 카드번호 전체, CVC, 기관 인증정보, 내부 정기결제 식별자는 사용자 노출 응답과 알림 본문에 넣지 않는다.
   - 알림은 사용자가 취할 행동만 담는다. 실패는 재등록 안내, 확인 대기는 관리자 확인 중 안내다.
+- **AP-NOTIFY-004** 승인에 성공한 모든 구매 경로는 그 매물의 판매자에게 판매 알림 한 건을 보낸다.
+  - 자동구매·수동구매·제안가 결제를 구분하지 않는다. 판매자에게는 셋이 같은 사건이고 다음 행동도 티켓 전달 하나다. 자동구매는 구매자와 말을 섞는 일조차 없어 알림 말고는 판매를 알 수단이 없다.
+  - 본문에 체결 금액을 담는다. 더치 매물의 체결가는 시각의 함수라 판매자도 그 값을 미리 알지 못한다. 금액은 `payment` 스냅샷을 그대로 쓰고 알림 시점에 다시 계산하지 않는다 — 다시 계산하면 이미 청구된 금액과 다른 값을 알릴 수 있다.
+  - 본문의 금액은 천단위를 끊어 적는다(`200,000원`). 화면이 금액을 찍는 방식과 같다. 구분자는 문구의 일부이지 표시 설정이 아니므로 읽는 사람의 로캘에 기대지 않는다.
+  - 저장·발송 경계는 AP-NOTIFY-001이, 본문 비밀값 금지는 AP-NOTIFY-003이 그대로 적용된다.
+  - 주문이 만들어지지 않은 경로(명확한 거절, 미확정, 선점 경쟁 패배)에는 이 알림이 없다. 알릴 판매가 아직 성립하지 않았다.
 
 ## 8. 정산·환불 연계 요구사항
 
@@ -379,6 +386,7 @@ seller_status        = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
 | AC-AP-NOTIFY-001 | 승인 성공 | 결과 트랜잭션 커밋과 스케줄러 발송 | notification 행과 발송 대기 항목이 결과 트랜잭션 안에 저장되고, 발송은 트랜잭션 밖 스케줄러가 수행, 롤백된 트랜잭션은 notification·대기 항목 0건 | 카드 승인 1회, 스케줄러 발송은 트랜잭션과 분리 | 웹 알림 저장 성공 후 스케줄러가 웹 푸시(기본) 또는 SMS(켠 경우)로 발송 | 승인 성공 |
 | AC-AP-NOTIFY-002 | 커밋 완료된 성공 주문 | 보조 채널(웹 푸시·SMS) 제공자가 오류를 반환 | payment SUCCEEDED·order PAID·listing SOLD·agent DONE 유지, 롤백 없음, notification 행 유지 | 보조 채널 발송 1회 실패, 재승인 0회 | 웹 알림함에서 동일 내용 확인 가능 | 승인 결과 불변 |
 | AC-AP-NOTIFY-003 | payment FAILED 1건과 payment REVIEW_REQUIRED 1건 | 각 상태 알림 발송 | notification 본문에 제공자 원문·카드번호·CVC·기관 인증정보·정기결제 식별자가 없고 상태와 다음 행동만 포함 | 상태별 SMS 1회 | 실패는 재등록 안내, 확인 대기는 관리자 확인 중 안내 | 승인 결과는 알림으로 바뀌지 않음 |
+| AC-AP-NOTIFY-004 | 같은 판매자의 일반 매물 1건과 더치 매물 1건, 그리고 거절로 끝나는 결제 1건 | 앞의 둘은 각각 자동구매·수동구매로 체결하고 셋째는 명확한 거절 | 체결 두 건에 판매자 앞 notification이 각 1건이고 ref_id가 그 order.id, 거절 건에는 판매자 알림 0건, 구매자 알림 건수는 종전과 같음 | 체결 건당 카드 승인 1회 | 판매자 알림 본문에 결제 스냅샷 금액과 티켓 전달 안내가 있고, 금액은 천단위를 끊어 적으며, 더치 건의 금액은 체결 시각의 하락가 | 승인 성공 |
 
 ### 10.5 정산·환불 연계
 
@@ -449,6 +457,7 @@ Task 1–5 산출물의 교차 정합 결과다. 각 `AP-*` 요구사항은 아�
 | TRACE-AP-NOTIFY-001 | `notification`(결과 트랜잭션 안 INSERT) + `notification_delivery`(결과 트랜잭션 안 INSERT), `ix_notification_user`, `ix_notification_delivery_due` | 1, 4, 6, 20, 21, 22, 23, 24 / 내부: 발송은 트랜잭션 밖 스케줄러가 수행 | SEQ-04, SEQ-13 | §10.4 AC-AP-NOTIFY-001 |
 | TRACE-AP-NOTIFY-002 | `notification_delivery` 행은 발송 결과 자체를 저장하지 않음(§3.14) — 성공하면 삭제, 재시도 한도 초과 시 `abandoned_at`만 기록, `payment`·`` `order` ``의 상태 불변 | 내부: 스케줄러 발송(트랜잭션 밖), 실패해도 재승인 없음 | SEQ-13 | §10.4 AC-AP-NOTIFY-002 |
 | TRACE-AP-NOTIFY-003 | `notification.body`·`notification_delivery.title`·`notification_delivery.body`의 비밀값 금지(§3.14), API 노출 열의 `비노출` 표시(`billing_key`, `provider_idempotency_key`, `provider_order_id`, `provider_payment_key`, `provider_cancel_key`) | 1, 8, 9, 16, 17, 19 / 내부: 발송은 트랜잭션 밖 스케줄러가 수행 | SEQ-05, SEQ-07, SEQ-13 | §10.4 AC-AP-NOTIFY-003 |
+| TRACE-AP-NOTIFY-004 | `notification`(`user_id` = `listing.seller_id`, `ref_id` = `` `order`.id ``, 결과 트랜잭션 안 INSERT), `payment.unit_price`·`total_amount` 스냅샷, `listing_dutch`(체결가가 시각의 함수인 근거), `ix_notification_user` | 14, 15, 19 / 내부: 매물 등록·수정 트리거 매칭, 더치 틱 | SEQ-04, SEQ-06, SEQ-13 | §10.4 AC-AP-NOTIFY-004 |
 | TRACE-AP-ORDER-001 | `` `order`.status `` `PAID`·`TICKET_SENT`에서 `settlement` 행이 존재하지 않음(§5.4·§5.5), `ux_settlement_order` | 14, 15, 16, 20, 21, 22(구매자 변심 취소 경로 부재) | SEQ-04, SEQ-14 | §10.5 AC-AP-ORDER-001 |
 | TRACE-AP-ORDER-002 | `` `order`.status = CONFIRMED ``와 `settlement (신규) → REQUESTED`의 원자성, `settlement.amount = order.total_amount`, `ux_settlement_order` | 21 confirm / 내부: 자동 구매확정 | SEQ-14 | §10.5 AC-AP-ORDER-002 |
 | TRACE-AP-ORDER-003 | `performance_session.starts_at + 24h`(파생), `ix_order_autoconfirm (status, created_at)`, `DISPUTED` 제외 규칙(§5.4) | 16, 20, 23 / 내부: 자동 구매확정 | SEQ-14 | §10.5 AC-AP-ORDER-003 |

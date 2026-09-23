@@ -322,8 +322,8 @@ sequenceDiagram
         OS->>DB: order 생성 status=PAID. ux_order_payment·ux_order_listing·ux_order_agent 통과
         PO->>DB: listing PAYMENT_PENDING → SOLD
         PO->>DB: agent PAYMENT_PENDING → DONE
-        PO->>NS: 체결 웹 알림 저장 요청
-        NS->>DB: INSERT notification. 제공자 원문·카드번호·CVC·빌링키를 넣지 않는다
+        PO->>NS: 구매자 체결 알림과 판매자 판매 알림 저장 요청. AP-NOTIFY-004
+        NS->>DB: INSERT notification 2건(구매자·판매자). 제공자 원문·카드번호·CVC·빌링키를 넣지 않는다
         NS->>DB: 보낼 수 있는 채널마다 INSERT notification_delivery(대기줄). AP-NOTIFY-001
         DB-->>PO: commit
     end
@@ -444,8 +444,8 @@ sequenceDiagram
         OS->>DB: order 생성 status=PAID
         RC->>DB: listing PAYMENT_PENDING → SOLD
         RC->>DB: agent PAYMENT_PENDING → DONE
-        RC->>NS: 체결 알림 저장
-        NS->>DB: INSERT notification
+        RC->>NS: 구매자 체결 알림과 판매자 판매 알림 저장. AP-NOTIFY-004
+        NS->>DB: INSERT notification 2건(구매자·판매자)
         NS->>DB: 보낼 수 있는 채널마다 INSERT notification_delivery(대기줄). AP-NOTIFY-001
         DB-->>RC: commit
     end
@@ -1229,6 +1229,7 @@ sequenceDiagram
 | AP-REC-002 | SEQ-03, SEQ-08, SEQ-14 |
 | AP-REC-003 | SEQ-11 |
 | AP-NOTIFY-001 ~ AP-NOTIFY-003 | SEQ-13, SEQ-04, SEQ-05, SEQ-07 |
+| AP-NOTIFY-004 | SEQ-04, SEQ-06, SEQ-13 |
 | AP-ORDER-001 | SEQ-04, SEQ-14 |
 | AP-ORDER-002, AP-ORDER-003 | SEQ-14 |
 | AP-ORDER-004 | SEQ-14 |
