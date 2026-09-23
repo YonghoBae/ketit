@@ -51,10 +51,11 @@ const reasonFor = (item: AutomaticPurchase) =>
  * 등록일로 대신한다 — 만료 예정 시각을 종결 카드에 박는 것보다 정직하다(설계 §3.5).
  */
 export default function AgentEndedCard({
-  agent, title, busy, recreated, onRecreate,
+  agent, title, eventInfo, busy, recreated, onRecreate,
 }: {
   agent: AutomaticPurchase
   title: string
+  eventInfo?: string
   busy: boolean
   /** 이 원본으로 이미 재생성한 자동구매가 목록에 있는가(AP-REG-007, 원본당 재생성 한 번). */
   recreated?: boolean
@@ -65,7 +66,7 @@ export default function AgentEndedCard({
   return (
     <article className={`${cardClass} grid gap-2.5`}>
       <div className="flex items-start justify-between gap-2">
-        <h3 className="truncate text-sm font-bold text-ink">{title}</h3>
+        <div className="min-w-0"><h3 className="truncate text-sm font-bold text-ink">{title}</h3>{eventInfo && <p className="mt-1 truncate text-xs text-ink-secondary">{eventInfo}</p>}</div>
         <span className={`shrink-0 rounded-pill px-2 py-0.5 text-[11px] font-extrabold ${TONE[agent.status] ?? TONE.CANCELLED}`}>
           {LABEL[agent.status] ?? agent.status}
         </span>

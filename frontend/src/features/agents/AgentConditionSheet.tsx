@@ -10,18 +10,20 @@ import { conditionRows } from './agentConditions'
  * 배경 스크롤 잠금이 이미 들어 있고 데스크톱에서는 가운데 모달이 된다.
  */
 export default function AgentConditionSheet({
-  open, agent, title, expiresLabel, onClose,
+  open, agent, title, eventInfo, expiresLabel, onClose,
 }: {
   open: boolean
   agent: AutomaticPurchase
   title: string
   /** 만료 **시각**(절대값). 카드는 남은 시간만 보여주므로 확실히 알고 싶은 사람을 위해 여기 둔다. */
   expiresLabel: string
+  eventInfo?: string
   onClose: () => void
 }) {
   return (
     <Modal open={open} onClose={onClose} title="자동구매 조건" placement="bottom">
-      <p className="mb-4 text-sm text-ink-secondary">{title}</p>
+      <p className="mb-1 text-sm font-bold text-ink">{title}</p>
+      {eventInfo && <p className="mb-4 text-xs text-ink-secondary">{eventInfo}</p>}
       <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-2.5 text-sm">
         <dt className="whitespace-nowrap text-ink-secondary">만료 시각</dt>
         <dd className="font-bold tabular-nums">{expiresLabel}</dd>
