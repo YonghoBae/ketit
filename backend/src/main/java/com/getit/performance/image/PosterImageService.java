@@ -32,11 +32,14 @@ import javax.imageio.stream.ImageOutputStream;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpStatus;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /** 외부 원본 포스터를 화면 크기에 맞게 변환하고 디스크에 캐시한다. */
 @Service
 public class PosterImageService {
+    private static final Logger log = LoggerFactory.getLogger(PosterImageService.class);
     private static final Set<Integer> WIDTHS = Set.of(96, 160, 240, 320, 480, 640, 960);
     private static final long MAX_PIXELS = 50_000_000L;
     private final PosterImageProperties properties;
@@ -65,20 +68,31 @@ public class PosterImageService {
         String key = sha256(uri.toASCIIString() + "|" + width + "|" + normalizedFormat);
         Path target = root.resolve(key.substring(0, 2)).resolve(key + "." + normalizedFormat);
         if (!Files.isRegularFile(target)) {
-            Object lock = locks.computeIfAbsent(key, ignored -> new Object());
+            Object lock = locks.computeIfAbsent("variant:" + key, ignored -> new Object());
             try {
                 synchronized (lock) {
                     if (!Files.isRegularFile(target)) create(uri, width, normalizedFormat, target);
                 }
             } finally {
-                locks.remove(key, lock);
+                locks.remove("variant:" + key, lock);
             }
         }
         return new CachedPoster(new FileSystemResource(target), normalizedFormat, '"' + key + '"');
     }
 
+    /** 배너 후보를 사용자 요청 전에 준비한다. 한 장 실패가 나머지 캐시 준비를 막지 않는다. */
+    public void prewarm(String source, int... widths) {
+        for (int width : widths) {
+            try {
+                read(source, width, "webp");
+            } catch (RuntimeException e) {
+                log.warn("포스터 썸네일 사전 생성 실패: width={}, source={}", width, source, e);
+            }
+        }
+    }
+
     private void create(URI uri, int width, String format, Path target) {
-        byte[] source = download(uri);
+        byte[] source = readSource(uri);
         BufferedImage image;
         try {
             image = ImageIO.read(new ByteArrayInputStream(source));
@@ -105,6 +119,42 @@ public class PosterImageService {
             Files.createDirectories(target.getParent());
             Path temporary = Files.createTempFile(target.getParent(), "poster-", ".tmp");
             Files.write(temporary, encoded);
+            try {
+                Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE);
+            } catch (IOException atomicMoveUnsupported) {
+                Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (IOException e) {
+            throw ApiException.of(ErrorCode.INTERNAL_ERROR);
+        }
+    }
+
+    /** 폭별 변환이 동시에 시작돼도 큰 원본은 URL당 한 번만 받고 디스크에서 공유한다. */
+    private byte[] readSource(URI uri) {
+        String sourceKey = sha256(uri.toASCIIString());
+        Path sourcePath = root.resolve("original").resolve(sourceKey.substring(0, 2)).resolve(sourceKey + ".img");
+        if (!Files.isRegularFile(sourcePath)) {
+            Object lock = locks.computeIfAbsent("source:" + sourceKey, ignored -> new Object());
+            try {
+                synchronized (lock) {
+                    if (!Files.isRegularFile(sourcePath)) storeSource(sourcePath, download(uri));
+                }
+            } finally {
+                locks.remove("source:" + sourceKey, lock);
+            }
+        }
+        try {
+            return Files.readAllBytes(sourcePath);
+        } catch (IOException e) {
+            throw ApiException.of(ErrorCode.INTERNAL_ERROR);
+        }
+    }
+
+    private void storeSource(Path target, byte[] bytes) {
+        try {
+            Files.createDirectories(target.getParent());
+            Path temporary = Files.createTempFile(target.getParent(), "source-", ".tmp");
+            Files.write(temporary, bytes);
             try {
                 Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE);
             } catch (IOException atomicMoveUnsupported) {

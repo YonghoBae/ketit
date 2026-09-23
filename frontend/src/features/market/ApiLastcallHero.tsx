@@ -6,6 +6,7 @@ import { performanceTitle } from './performanceTitle'
 import { Skeleton } from '../common/Skeleton'
 import PopularHero, { type PopularHeroItem } from './PopularHero'
 import { ddayLabel } from './ddayLabel'
+import { preloadPoster } from '../common/posterImageUrl'
 
 const dateLabel = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' })
 const kstDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' })
@@ -46,7 +47,13 @@ export default function ApiLastcallHero() {
     // 1.02)로는 13행이면 덮고, 남는 세 행은 이미 시작해 화면에서 빼는 회차 몫이다.
     // 못 채우면 적게 그린다 — 장수를 채우려고 2차 요청을 보내지 않는다.
     loadLastcall({ from: today, limit: HERO_FETCH_LIMIT }, controller.signal)
-      .then((page) => { setRows(page.items); setRowsFetchedAt(Date.now()); setError(null) })
+      .then((page) => {
+        const current = Date.now()
+        preloadPoster(page.items.find((row) => Date.parse(row.sessionStartsAt) > current)?.posterUrl)
+        setRows(page.items)
+        setRowsFetchedAt(current)
+        setError(null)
+      })
       .catch((cause: Error) => { if (!controller.signal.aborted) setError(cause) })
     return () => controller.abort()
   }, [today, revision])

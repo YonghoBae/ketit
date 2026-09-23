@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest'
-import { canOptimizePoster, posterImageUrl, posterSrcSet, posterWidths } from './posterImageUrl'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { canOptimizePoster, posterImageUrl, posterSrcSet, posterWidths, preloadPoster } from './posterImageUrl'
+
+afterEach(() => vi.unstubAllGlobals())
 
 describe('posterImageUrl', () => {
   it('원격 포스터를 폭과 형식이 명시된 프록시 주소로 바꾼다', () => {
@@ -18,5 +20,27 @@ describe('posterImageUrl', () => {
   it('표시 폭의 2배까지만 후보를 만들고 고밀도 화면용 다음 폭 하나를 포함한다', () => {
     expect(posterWidths(120)).toEqual([96, 160, 240, 320])
     expect(posterSrcSet('https://www.kopis.or.kr/a.jpg', [160, 320], 'webp')).toContain('320w')
+  })
+
+  it('배너 데이터가 도착하면 중앙 WebP를 높은 우선순위로 미리 요청한다', () => {
+    const created: Record<string, string>[] = []
+    class ImageStub {
+      fetchPriority = ''
+      decoding = ''
+      sizes = ''
+      srcset = ''
+      src = ''
+      onload: (() => void) | null = null
+      onerror: (() => void) | null = null
+      constructor() { created.push(this as unknown as Record<string, string>) }
+    }
+    vi.stubGlobal('Image', ImageStub)
+
+    preloadPoster('https://www.kopis.or.kr/upload/preload-test.jpg')
+
+    expect(created).toHaveLength(1)
+    expect(created[0].fetchPriority).toBe('high')
+    expect(created[0].srcset).toContain('format=webp')
+    expect(created[0].src).toContain('width=640')
   })
 })
