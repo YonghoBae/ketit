@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { Link } from 'react-router'
 import { ApiError, mutationKey, type MutationKey, tradeApi, type LinkedAccount, type LinkedAccountRegistration, type LinkedAccountState } from '../../api'
 import { USE_MOCK_API } from '../../config/runtime'
 import Button from '../common/Button'
@@ -105,7 +104,6 @@ export default function SettlementAccountPanel({ token }: { token: string }) {
     {message && <p role="status" className="rounded-md border border-green-line bg-green-soft p-3 text-sm font-bold text-brand-green">{message}</p>}
     {!state.pending && <Button variant="secondary" onClick={() => { setShowForm((value) => !value); setError(''); setFieldErrors({}) }}>{state.verified ? '정산 계좌 교체' : '정산 계좌 연결'}</Button>}
     {showForm && <form className="grid gap-4 rounded-md border border-line bg-surface p-4 shadow-sm" onSubmit={connect} noValidate autoComplete="off"><div><h3 className="font-bold text-ink">{state.verified ? '새 정산 계좌 연결' : '정산 계좌 연결'}</h3><p className="mt-1 text-xs leading-5 text-ink-secondary">인증에 성공하기 전까지 기존 정산 계좌는 그대로 유지됩니다.</p></div><div className="grid gap-2"><label htmlFor="linked-account-bank" className="text-sm font-bold text-ink">은행</label><select id="linked-account-bank" autoFocus value={draft.bankCode} onChange={(event) => setDraft({ ...draft, bankCode: event.target.value })} aria-invalid={fieldErrors.bankCode ? true : undefined} className="min-h-12 w-full min-w-0 rounded-md border border-line bg-surface px-3 text-base text-ink"><option value="">은행을 선택해주세요</option>{BANKS.map(([code, name]) => <option key={code} value={code}>{name}</option>)}</select>{fieldErrors.bankCode && <p role="alert" className="text-sm text-red-800">{fieldErrors.bankCode}</p>}</div><TextField label="계좌번호" inputMode="numeric" placeholder="하이픈 없이 숫자만" maxLength={16} value={draft.accountNo} onChange={(event) => setDraft({ ...draft, accountNo: event.target.value.replace(/\D/g, '') })} error={fieldErrors.accountNo} /><TextField label="예금주명" maxLength={60} value={draft.holderName} onChange={(event) => setDraft({ ...draft, holderName: event.target.value })} error={fieldErrors.holderName} hint="최종 예금주명은 금융기관 조회 결과로 표시됩니다." /><div className="flex gap-2"><Button type="submit" busy={connecting}>{connecting ? '연결 중…' : '1원 보내기'}</Button><Button variant="secondary" onClick={() => { setShowForm(false); setDraft(emptyDraft()); connectKey.current = null }}>취소</Button></div></form>}
-    {state.verified && <Link to="/sell" className="inline-flex min-h-11 items-center justify-center rounded-md bg-ink px-4 text-sm font-bold text-white">판매 등록하기</Link>}
   </section>
 }
 

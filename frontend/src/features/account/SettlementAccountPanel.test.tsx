@@ -30,7 +30,7 @@ describe('SettlementAccountPanel', () => {
     expect(await screen.findByText('기존 예금주')).toBeInTheDocument()
     expect(screen.getByText('조회 예금주')).toBeInTheDocument()
     expect(screen.getByText(/기존 계좌 유지/)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '판매 등록하기' })).toHaveAttribute('href', '/sell')
+    expect(screen.queryByRole('link', { name: '판매 등록하기' })).not.toBeInTheDocument()
   })
 
   it('keeps the verified account until the new account code succeeds', async () => {
