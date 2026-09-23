@@ -6,6 +6,7 @@ import com.getit.common.error.ClientRequestMessages;
 import com.getit.common.error.ErrorCode;
 import com.getit.common.page.CursorPage;
 import com.getit.common.time.Kst;
+import com.getit.contract.NotificationService;
 import java.time.Instant;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -30,10 +31,12 @@ public class ChatService {
     private final ChatCursorCodec cursors;
     private final ChatImageStorage storage;
     private final ChatEventPublisher events;
+    private final NotificationService notifications;
 
     public ChatService(ChatRoomRepository rooms, ChatMessageRepository messages,
                        ChatMessageImageRepository images, ChatQueryRepository queries,
-                       ChatCursorCodec cursors, ChatImageStorage storage, ChatEventPublisher events) {
+                       ChatCursorCodec cursors, ChatImageStorage storage, ChatEventPublisher events,
+                       NotificationService notifications) {
         this.rooms = rooms;
         this.messages = messages;
         this.images = images;
@@ -41,6 +44,7 @@ public class ChatService {
         this.cursors = cursors;
         this.storage = storage;
         this.events = events;
+        this.notifications = notifications;
     }
 
     public void requireMember(long roomId, long userId) { queries.require(roomId).requireMember(userId); }
@@ -97,7 +101,8 @@ public class ChatService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Message send(long roomId, long userId, JsonNode payload, boolean multipart, List<MultipartFile> files) {
-        requireMember(roomId, userId);
+        var context = queries.require(roomId);
+        context.requireMember(userId);
         requireFields(payload, Set.of("type", "text"));
         JsonNode typeNode = payload.get("type");
         if (typeNode != null && !typeNode.isTextual() && !typeNode.isNull()) { throw ChatErrors.malformed(); }
@@ -132,6 +137,10 @@ public class ChatService {
         room.advanceRead(room.getBuyerId() == userId, message.getId());
         var response = new Message(message.getId(), roomId, userId, type, text, List.copyOf(savedImages),
                 Kst.at(message.getCreatedAt()));
+        long recipientId = context.isBuyer(userId) ? context.sellerId() : context.buyerId();
+        String body = "IMAGE".equals(type) ? "사진을 보냈어요." : preview(text);
+        notifications.notifyInApp(recipientId, "CHAT_MESSAGE_RECEIVED", roomId,
+                context.nickname(recipientId) + "님의 새 메시지", body);
         events.afterCommit(response);
         return response;
     }
@@ -221,5 +230,10 @@ public class ChatService {
         } catch (NumberFormatException e) {
             throw ChatErrors.invalid(field, ClientRequestMessages.LIST_RELOAD);
         }
+    }
+
+    private static String preview(String text) {
+        int end = text.offsetByCodePoints(0, Math.min(80, text.codePointCount(0, text.length())));
+        return text.substring(0, end) + (end < text.length() ? "…" : "");
     }
 }

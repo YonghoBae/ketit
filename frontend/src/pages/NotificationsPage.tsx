@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router'
-import { accountApi, type NotificationItem } from '../api/account'
+import { accountApi, type NotificationCategory, type NotificationItem } from '../api/account'
 import { useAuth } from '../auth/AuthProvider'
 import Button from '../features/common/Button'
 import { buttonClass } from '../features/common/buttonStyles'
@@ -12,6 +12,7 @@ import { useUnreadNotifications } from '../features/notifications/unreadNotifica
 
 function destination(item: NotificationItem): string | null {
   if (!item.refId) return null
+  if (item.type === 'CHAT_MESSAGE_RECEIVED') return `/chat/${item.refId}`
   if (item.type.startsWith('AUTO_PURCHASE_') || item.type === 'AGENT_EXPIRED') return '/agents'
   if (['PURCHASE_DONE', 'SALE_DONE', 'ORDER_TICKET_SENT', 'ORDER_SELLER_CANCELLED', 'ORDER_CONFIRMED', 'SETTLEMENT_PAID', 'REFUND_COMPLETED', 'PENALTY_COMPENSATION'].includes(item.type)) return `/trade/${item.refId}`
   return null
@@ -21,8 +22,11 @@ export default function NotificationsPage() {
   const { token } = useAuth()
   const { setUnreadCount: setHeaderUnreadCount } = useUnreadNotifications()
   const [unreadOnly, setUnreadOnly] = useState(false)
+  const [category, setCategory] = useState<NotificationCategory>('ALL')
   const [items, setItems] = useState<NotificationItem[]>([])
   const [unreadCount, setUnreadCount] = useState(0)
+  const [unreadTransactionCount, setUnreadTransactionCount] = useState(0)
+  const [unreadChatCount, setUnreadChatCount] = useState(0)
   const [nextCursor, setNextCursor] = useState<string | null>(null)
   const [hasNext, setHasNext] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -39,9 +43,11 @@ export default function NotificationsPage() {
     else setLoading(true)
     setError(null)
     try {
-      const page = await accountApi.notifications(token, { unreadOnly, cursor, limit: 20 })
+      const page = await accountApi.notifications(token, { unreadOnly, category, cursor, limit: 20 })
       setItems((current) => cursor ? [...current, ...page.items] : page.items)
       setUnreadCount(page.unreadCount)
+      setUnreadTransactionCount(page.unreadTransactionCount)
+      setUnreadChatCount(page.unreadChatCount)
       setHeaderUnreadCount(page.unreadCount)
       setNextCursor(page.nextCursor)
       setHasNext(page.hasNext)
@@ -51,7 +57,7 @@ export default function NotificationsPage() {
       setLoading(false)
       setLoadingMore(false)
     }
-  }, [token, unreadOnly, setHeaderUnreadCount])
+  }, [token, unreadOnly, category, setHeaderUnreadCount])
 
   // eslint-disable-next-line react/set-state-in-effect
   useEffect(() => { void load() }, [load])
@@ -64,6 +70,8 @@ export default function NotificationsPage() {
       const result = await accountApi.readNotification(token, item.id)
       setUnreadCount(result.unreadCount)
       setHeaderUnreadCount(result.unreadCount)
+      if (item.type === 'CHAT_MESSAGE_RECEIVED') setUnreadChatCount((count) => Math.max(0, count - 1))
+      else setUnreadTransactionCount((count) => Math.max(0, count - 1))
       setItems((current) => unreadOnly
         ? current.filter((candidate) => candidate.id !== item.id)
         : current.map((candidate) => candidate.id === item.id ? { ...candidate, readAt: result.readAt } : candidate))
@@ -82,6 +90,8 @@ export default function NotificationsPage() {
       const result = await accountApi.readAllNotifications(token)
       setUnreadCount(result.unreadCount)
       setHeaderUnreadCount(result.unreadCount)
+      setUnreadChatCount(0)
+      setUnreadTransactionCount(0)
       setItems((current) => unreadOnly ? [] : current.map((item) => item.readAt
         ? item
         : { ...item, readAt: new Date().toISOString() }))
@@ -101,6 +111,10 @@ export default function NotificationsPage() {
       const result = await accountApi.deleteNotification(token, id)
       setUnreadCount(result.unreadCount)
       setHeaderUnreadCount(result.unreadCount)
+      if (!pendingDelete.readAt) {
+        if (pendingDelete.type === 'CHAT_MESSAGE_RECEIVED') setUnreadChatCount((count) => Math.max(0, count - 1))
+        else setUnreadTransactionCount((count) => Math.max(0, count - 1))
+      }
       setItems((current) => current.filter((item) => item.id !== id))
       setPendingDelete(null)
     } catch (cause) {
@@ -112,15 +126,19 @@ export default function NotificationsPage() {
 
   return (
     <div className="grid gap-5">
-      <div className="flex items-end justify-between gap-4">
-        <div className="flex items-center gap-3"><h1 className="sr-only">알림</h1><p className="text-sm text-ink-secondary">안 읽은 알림 {unreadCount}개</p>{unreadCount > 0 && <button type="button" disabled={readingAll} onClick={() => void markAllRead()} className="min-h-11 px-1 text-sm font-bold text-green-deep">{readingAll ? '처리 중…' : '모두 읽음'}</button>}</div>
-        <div role="group" aria-label="알림 필터" className="flex rounded-md bg-soft p-1">
-          {[{ value: false, label: '전체' }, { value: true, label: '안 읽음' }].map((option) => <button key={option.label} type="button" aria-pressed={unreadOnly === option.value} onClick={() => setUnreadOnly(option.value)} className={`min-h-[40px] rounded-sm px-3 text-sm font-bold ${unreadOnly === option.value ? 'bg-surface text-ink shadow-sm' : 'text-ink-secondary'}`}>{option.label}</button>)}
+      <div className="grid gap-3">
+        <div className="flex items-center justify-between gap-3"><h1 className="sr-only">알림</h1><p className="text-sm text-ink-secondary">안 읽은 알림 {unreadCount}개</p><div className="flex items-center gap-3">{unreadCount > 0 && <button type="button" disabled={readingAll} onClick={() => void markAllRead()} className="min-h-11 px-1 text-sm font-bold text-green-deep">{readingAll ? '처리 중…' : '모두 읽음'}</button>}<button type="button" aria-pressed={unreadOnly} onClick={() => setUnreadOnly((value) => !value)} className={`min-h-10 rounded-sm px-3 text-sm font-bold ${unreadOnly ? 'bg-green-soft text-green-deep' : 'bg-soft text-ink-secondary'}`}>안 읽음만</button></div></div>
+        <div role="group" aria-label="알림 종류" className="grid grid-cols-3 rounded-md bg-soft p-1">
+          {[
+            { value: 'ALL' as const, label: '전체', count: unreadCount },
+            { value: 'TRANSACTION' as const, label: '거래', count: unreadTransactionCount },
+            { value: 'CHAT' as const, label: '채팅', count: unreadChatCount },
+          ].map((option) => <button key={option.value} type="button" aria-pressed={category === option.value} onClick={() => setCategory(option.value)} className={`min-h-11 rounded-sm px-3 text-sm font-bold ${category === option.value ? 'bg-surface text-ink shadow-sm' : 'text-ink-secondary'}`}>{option.label}{option.count > 0 ? ` ${option.count}` : ''}</button>)}
         </div>
       </div>
       {error !== null && <ErrorState error={error} action={<Button onClick={() => void load()}>다시 불러오기</Button>} />}
       {loading ? <LoadingState message="알림을 불러오는 중이에요." /> : error !== null && items.length === 0 ? null : items.length === 0 ? (
-        <EmptyNote hint={unreadOnly ? '새 알림이 오면 여기에 표시됩니다.' : '거래와 자동구매 소식을 이곳에서 알려드려요.'}>{unreadOnly ? '안 읽은 알림이 없습니다' : '받은 알림이 없습니다'}</EmptyNote>
+        <EmptyNote hint={unreadOnly ? '새 알림이 오면 여기에 표시됩니다.' : category === 'CHAT' ? '새 메시지가 오면 이곳에서 알려드려요.' : '거래와 자동구매 소식을 이곳에서 알려드려요.'}>{unreadOnly ? '안 읽은 알림이 없습니다' : category === 'CHAT' ? '채팅 알림이 없습니다' : '받은 알림이 없습니다'}</EmptyNote>
       ) : (
         <ul className="grid gap-3">{items.map((item) => {
           const to = destination(item)

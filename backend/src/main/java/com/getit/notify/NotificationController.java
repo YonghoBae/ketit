@@ -42,10 +42,12 @@ public class NotificationController {
     public NotificationListResponse list(
             @Parameter(description = "true면 안 읽은 알림만. 기본 false")
             @RequestParam(required = false) String unreadOnly,
+            @Parameter(description = "ALL, TRANSACTION, CHAT 중 하나. 기본 ALL")
+            @RequestParam(required = false) String category,
             CursorPageRequest page,
             HttpServletRequest request) {
-        QueryParameters.requireOnly(request, "unreadOnly", "cursor", "limit");
-        return notificationService.list(parseUnreadOnly(unreadOnly), page);
+        QueryParameters.requireOnly(request, "unreadOnly", "category", "cursor", "limit");
+        return notificationService.list(parseUnreadOnly(unreadOnly), parseCategory(category), page);
     }
 
     @PostMapping("/{notificationId}/read")
@@ -84,5 +86,17 @@ public class NotificationController {
         }
         throw ApiException.validation(List.of(new FieldErrorItem(
                 "unreadOnly", "NOT_A_BOOLEAN", "unreadOnly는 true 또는 false여야 합니다.")));
+    }
+
+    private static NotificationCategory parseCategory(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return NotificationCategory.ALL;
+        }
+        try {
+            return NotificationCategory.valueOf(raw.trim().toUpperCase(java.util.Locale.ROOT));
+        } catch (IllegalArgumentException exception) {
+            throw ApiException.validation(List.of(new FieldErrorItem(
+                    "category", "INVALID_VALUE", "category는 ALL, TRANSACTION, CHAT 중 하나여야 합니다.")));
+        }
     }
 }

@@ -20,7 +20,7 @@ function renderHeader() {
 describe('notification bell', () => {
   it('읽지 않은 알림이 있으면 빨간 표시와 개수를 포함한 이름을 보여준다', async () => {
     vi.spyOn(notificationInboxWorkspace, 'notifications').mockResolvedValue({
-      items: [], nextCursor: null, hasNext: false, unreadCount: 3,
+      items: [], nextCursor: null, hasNext: false, unreadCount: 3, unreadTransactionCount: 2, unreadChatCount: 1,
     })
     renderHeader()
 
@@ -30,8 +30,8 @@ describe('notification bell', () => {
 
   it('화면으로 돌아오면 안 읽은 수를 다시 확인하고 표시를 제거한다', async () => {
     const notifications = vi.spyOn(notificationInboxWorkspace, 'notifications')
-      .mockResolvedValueOnce({ items: [], nextCursor: null, hasNext: false, unreadCount: 1 })
-      .mockResolvedValue({ items: [], nextCursor: null, hasNext: false, unreadCount: 0 })
+      .mockResolvedValueOnce({ items: [], nextCursor: null, hasNext: false, unreadCount: 1, unreadTransactionCount: 0, unreadChatCount: 1 })
+      .mockResolvedValue({ items: [], nextCursor: null, hasNext: false, unreadCount: 0, unreadTransactionCount: 0, unreadChatCount: 0 })
     renderHeader()
     await screen.findByRole('link', { name: '알림, 읽지 않은 알림 1개' })
 

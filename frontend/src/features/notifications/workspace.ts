@@ -48,5 +48,5 @@ export const notificationSettingsWorkspace: NotificationSettingsWorkspace = USE_
 export type NotificationInboxWorkspace = Pick<typeof accountApi, 'notifications'>
 
 export const notificationInboxWorkspace: NotificationInboxWorkspace = USE_MOCK_API
-  ? { notifications: async () => ({ items: [], nextCursor: null, hasNext: false, unreadCount: 0 }) }
+  ? { notifications: async () => ({ items: [], nextCursor: null, hasNext: false, unreadCount: 0, unreadTransactionCount: 0, unreadChatCount: 0 }) }
   : accountApi

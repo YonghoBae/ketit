@@ -117,9 +117,19 @@ public class ContractStubConfig {
     @Bean
     @ConditionalOnMissingBean(NotificationService.class)
     public NotificationService notificationServiceStub() {
-        return (userId, type, refId, title, body, path) -> log.warn(
-                "NotificationService가 아직 없어 알림을 버린다(BE-1). user={}, type={}, ref={}",
-                userId, type, refId);
+        return new NotificationService() {
+            @Override
+            public void notify(Long userId, String type, Long refId, String title, String body, String path) {
+                log.warn("NotificationService가 아직 없어 알림을 버린다(BE-1). user={}, type={}, ref={}",
+                        userId, type, refId);
+            }
+
+            @Override
+            public void notifyInApp(Long userId, String type, Long refId, String title, String body) {
+                log.warn("NotificationService가 아직 없어 알림을 버린다(BE-1). user={}, type={}, ref={}",
+                        userId, type, refId);
+            }
+        };
     }
 
     @Bean

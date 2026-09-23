@@ -63,6 +63,12 @@ public class NotificationPublisher implements com.getit.contract.NotificationSer
         }
     }
 
+    @Override
+    public void notifyInApp(Long userId, String type, Long refId, String title, String body) {
+        notificationRepository.save(Notification.create(
+                userId, type, refId, clip(title, TITLE_MAX), clip(body, BODY_MAX)));
+    }
+
     /**
      * 대기줄에 한 줄 넣는다. {@code dedupKey}가 있고 같은 값의 줄이 이미 있으면 새로 만들지 않고
      * 그 줄의 내용만 최신으로 바꾼다 — 같은 키로 몰린 요청이 대기줄에 여러 줄로 쌓이지 않게 하기

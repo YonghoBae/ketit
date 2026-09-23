@@ -6,6 +6,7 @@ import NotificationsPage from './NotificationsPage'
 
 const unread = { id: 9021, type: 'PURCHASE_DONE', refId: 9107, title: '결제가 완료되었습니다', body: '주문 상세에서 확인해 주세요.', readAt: null, createdAt: '2026-09-03T18:10:31+09:00' }
 const read = { id: 8804, type: 'SETTLEMENT_PAID', refId: 9088, title: '정산이 완료되었습니다', body: '정산 이체가 완료되었습니다.', readAt: '2026-09-03T09:14:02+09:00', createdAt: '2026-09-03T08:41:18+09:00' }
+const chat = { id: 9040, type: 'CHAT_MESSAGE_RECEIVED', refId: 7783, title: '판매자님의 새 메시지', body: '티켓 전달 장소를 확인해 주세요.', readAt: null, createdAt: '2026-09-03T18:11:31+09:00' }
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -51,6 +52,23 @@ describe('NotificationsPage', () => {
     expect(within(item).getByRole('link', { name: '관련 내용 보기' })).toHaveAttribute('href', '/trade/9107')
   })
 
+  it('거래와 채팅 알림을 구분하고 채팅 알림은 해당 대화방으로 이어진다', async () => {
+    const urls: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input); urls.push(url)
+      const items = url.includes('category=CHAT') ? [chat] : [unread, chat]
+      return new Response(JSON.stringify({ items, nextCursor: null, hasNext: false, unreadCount: 2, unreadTransactionCount: 1, unreadChatCount: 1 }))
+    }))
+    const user = userEvent.setup()
+    render(<MemoryRouter><NotificationsPage /></MemoryRouter>)
+
+    expect(await screen.findByRole('button', { name: '거래 1' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '채팅 1' }))
+    await waitFor(() => expect(urls.some((url) => url.includes('category=CHAT'))).toBe(true))
+    const item = screen.getByText('판매자님의 새 메시지').closest('li')!
+    expect(within(item).getByRole('link', { name: '관련 내용 보기' })).toHaveAttribute('href', '/chat/7783')
+  })
+
   it('안 읽음 필터와 커서를 조회 요청에 반영한다', async () => {
     const urls: string[] = []
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
@@ -62,7 +80,7 @@ describe('NotificationsPage', () => {
     render(<MemoryRouter><NotificationsPage /></MemoryRouter>)
     await screen.findByText('결제가 완료되었습니다')
 
-    await user.click(screen.getByRole('button', { name: '안 읽음' }))
+    await user.click(screen.getByRole('button', { name: '안 읽음만' }))
     await waitFor(() => expect(urls.some((url) => url.includes('unreadOnly=true'))).toBe(true))
     await user.click(screen.getByRole('button', { name: '알림 더 보기' }))
     await waitFor(() => expect(urls.some((url) => url.includes('cursor=next'))).toBe(true))
