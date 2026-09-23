@@ -161,7 +161,7 @@ class OrderListApiTest {
     void allowedActionsAreRoleFiltered() throws Exception {
         mockMvc.perform(get("/api/orders").header("Authorization", "Bearer " + buyerToken))
                 .andExpect(jsonPath("$.items[0].allowedActions",
-                        org.hamcrest.Matchers.containsInAnyOrder("CONFIRM", "OPEN_DISPUTE")));
+                        org.hamcrest.Matchers.contains("OPEN_DISPUTE")));
 
         mockMvc.perform(get("/api/seller/orders").header("Authorization", "Bearer " + sellerToken))
                 .andExpect(jsonPath("$.items[0].allowedActions",

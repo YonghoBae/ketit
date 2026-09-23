@@ -172,14 +172,13 @@ describe('phase 2 fixtures', () => {
     expect(events[0].description).toBe('현대카드 •••• 4921 · 148,000원')
   })
 
-  it('never marks 양도 대기 done when a PAID order is confirmed without TICKET_SENT', () => {
-    // ESCROW-STATE-001/002: 구매확정은 판매자 전달을 사후에 사실로 만들지 않는다.
+  it('marks ticket delivery complete for a confirmed order', () => {
+    // 구매확정은 TICKET_SENT 뒤에만 가능하므로 완료 주문은 전달 기록을 항상 포함한다.
     const events = transferEvents({ ...initialOrders[0], status: 'CONFIRMED' })
     const waiting = events.find((e) => e.id === 'waiting')!
-    expect(waiting.done).toBe(false)
-    expect(waiting.skipped).toBe(true)
-    expect(waiting.timeLabel).toBe('해당 없음')
-    expect(waiting.description).not.toMatch(/알려드릴게요/)
+    expect(waiting.done).toBe(true)
+    expect(waiting.skipped).toBe(false)
+    expect(waiting.timeLabel).toBe('완료')
     expect(events.find((e) => e.id === 'confirmed')!.done).toBe(true)
   })
 

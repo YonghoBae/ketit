@@ -606,15 +606,13 @@ export type TransferEvent = {
  * 두 타임라인(양도 진행 · 주문 상태 흐름)이 같은 주문에서 서로 다른 이야기를
  * 하지 않도록, 단계 진행 여부를 여기 한 곳에서만 판정한다.
  *
- * `TICKET_SENT`는 판매자의 이행 기록일 뿐 다른 전이의 전제가 아니다
- * (ESCROW-STATE-001). 구매확정은 `PAID`에서도 할 수 있으므로
- * (ESCROW-STATE-002) `PAID → CONFIRMED` 주문에서 티켓 전달은 **일어나지 않은
- * 채 지나간 단계**다 — 완료로 표시하지 않고 `해당 없음`으로 남긴다.
+ * 구매확정은 판매자의 `TICKET_SENT` 기록 뒤에만 가능하다. 따라서 `CONFIRMED`는
+ * 티켓 전달 단계를 거친 상태이며, 전달 단계를 건너뛴 주문은 만들지 않는다.
  */
 export function orderProgress(order: Order) {
-  const ticketSent = order.status === 'TICKET_SENT'
+  const ticketSent = order.status === 'TICKET_SENT' || order.status === 'CONFIRMED'
   const confirmed = order.status === 'CONFIRMED'
-  return { confirmed, ticketSent, ticketSentSkipped: confirmed && !ticketSent }
+  return { confirmed, ticketSent, ticketSentSkipped: false }
 }
 
 /** 원본 `trade` 화면의 양도 진행 타임라인. 1단계는 주문 값을 그대로 쓴다. */

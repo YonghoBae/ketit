@@ -167,9 +167,9 @@ public class Order extends BaseTimeEntity {
         return status == OrderStatus.PAID;
     }
 
-    /** 구매확정은 {@code PAID}와 {@code TICKET_SENT} 둘 다에서 가능하다. */
+    /** 구매확정은 판매자가 티켓 전달을 기록한 뒤에만 가능하다. */
     public boolean isConfirmable() {
-        return status == OrderStatus.PAID || status == OrderStatus.TICKET_SENT;
+        return status == OrderStatus.TICKET_SENT;
     }
 
     public Long getId() {

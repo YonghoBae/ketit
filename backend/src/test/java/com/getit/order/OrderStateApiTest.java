@@ -140,8 +140,7 @@ class OrderStateApiTest {
     @DisplayName("허용 다음 행동이 역할로 갈리고 구매자에게는 CANCEL이 없다")
     void allowedActionsAreRoleFiltered() throws Exception {
         mockMvc.perform(get("/api/orders/" + orderId).header("Authorization", "Bearer " + buyerToken))
-                .andExpect(jsonPath("$.allowedActions", org.hamcrest.Matchers.containsInAnyOrder(
-                        "CONFIRM", "OPEN_DISPUTE")));
+                .andExpect(jsonPath("$.allowedActions", org.hamcrest.Matchers.contains("OPEN_DISPUTE")));
 
         mockMvc.perform(get("/api/orders/" + orderId).header("Authorization", "Bearer " + sellerToken))
                 .andExpect(jsonPath("$.allowedActions", org.hamcrest.Matchers.containsInAnyOrder(
@@ -220,12 +219,17 @@ class OrderStateApiTest {
     @Test
     @DisplayName("구매확정은 주문과 정산을 한 트랜잭션에 만든다")
     void confirmCreatesSettlement() throws Exception {
-        mockMvc.perform(confirm("confirm-1", 0))
+        jdbcClient.sql("UPDATE `order` SET status = 'TICKET_SENT', version = 1 WHERE id = :id")
+                .param("id", orderId).update();
+
+        mockMvc.perform(confirm("confirm-1", 1))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CONFIRMED"))
-                .andExpect(jsonPath("$.version").value(1))
+                .andExpect(jsonPath("$.version").value(2))
                 .andExpect(jsonPath("$.settlement.state").value("REQUESTED"))
-                .andExpect(jsonPath("$.settlement.amount").value(TOTAL));
+                .andExpect(jsonPath("$.settlement.amount").value(TOTAL))
+                // 정산 이체 전에는 확정 뒤에도 분쟁을 열 수 있다.
+                .andExpect(jsonPath("$.allowedActions", org.hamcrest.Matchers.contains("OPEN_DISPUTE")));
 
         assertThat(settlementRepository.findByOrderId(orderId)).isPresent()
                 .get().satisfies(s -> {
@@ -249,7 +253,7 @@ class OrderStateApiTest {
     }
 
     @Test
-    @DisplayName("판매자는 확정할 수 없고, 확정된 주문은 다시 확정되지 않는다")
+    @DisplayName("판매자는 확정할 수 없고, 티켓 전달 전과 확정된 주문은 확정되지 않는다")
     void confirmOwnershipAndTerminality() throws Exception {
         mockMvc.perform(post("/api/orders/" + orderId + "/confirm")
                         .header("Authorization", "Bearer " + sellerToken)
@@ -258,8 +262,14 @@ class OrderStateApiTest {
                         .content("{\"version\":0}"))
                 .andExpect(status().isForbidden());
 
-        mockMvc.perform(confirm("confirm-3", 0)).andExpect(status().isOk());
-        mockMvc.perform(confirm("confirm-4", 1))
+        mockMvc.perform(confirm("confirm-before-ticket-sent", 0))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ORDER_NOT_MUTABLE"));
+
+        jdbcClient.sql("UPDATE `order` SET status = 'TICKET_SENT', version = 1 WHERE id = :id")
+                .param("id", orderId).update();
+        mockMvc.perform(confirm("confirm-3", 1)).andExpect(status().isOk());
+        mockMvc.perform(confirm("confirm-4", 2))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("ORDER_NOT_MUTABLE"));
     }
@@ -284,8 +294,10 @@ class OrderStateApiTest {
     @Test
     @DisplayName("같은 키의 재요청은 두 번째 정산을 만들지 않는다")
     void confirmIsIdempotent() throws Exception {
-        mockMvc.perform(confirm("confirm-idem", 0)).andExpect(status().isOk());
-        mockMvc.perform(confirm("confirm-idem", 0)).andExpect(status().isOk());
+        jdbcClient.sql("UPDATE `order` SET status = 'TICKET_SENT', version = 1 WHERE id = :id")
+                .param("id", orderId).update();
+        mockMvc.perform(confirm("confirm-idem", 1)).andExpect(status().isOk());
+        mockMvc.perform(confirm("confirm-idem", 1)).andExpect(status().isOk());
 
         assertThat(settlementRepository.findAll()).hasSize(1);
     }
