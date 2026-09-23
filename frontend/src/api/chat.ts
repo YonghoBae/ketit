@@ -6,8 +6,9 @@ export type ChatRoom = { roomId: number; listingId: number; listingType: string;
 export type ChatRoomItem = Pick<ChatRoom, 'roomId' | 'listingId' | 'orderId' | 'myRole' | 'counterpartNickname' | 'counterpartImageUrl' | 'unreadCount'> & { performanceTitle: string; listingTitleSummary: string; counterpartReviewScore: number | null; canHide: boolean; lastMessage: { messageId: number; type: 'TEXT' | 'IMAGE'; preview: string; createdAt: string } | null }
 export type MessageQuery = { cursor?: string; afterMessageId?: number; limit?: number }
 export const chatApi = {
-  rooms: (token: string, cursor?: string) => apiRequest<Page<ChatRoomItem>>(`/api/chat-rooms${toQuery({ cursor, limit: 20 })}`, { token }),
+  rooms: (token: string, cursor?: string, hidden = false) => apiRequest<Page<ChatRoomItem>>(`/api/chat-rooms${toQuery({ cursor, limit: 20, hidden: hidden || undefined })}`, { token }),
   hideRoom: (token: string, id: number) => apiRequest<void>(`/api/chat-rooms/${id}`, { method: 'DELETE', token }),
+  restoreRoom: (token: string, id: number) => apiRequest<void>(`/api/chat-rooms/${id}/restore`, { method: 'POST', token }),
   room: (token: string, id: number) => apiRequest<ChatRoom>(`/api/chat-rooms/${id}`, { token }),
   messages: (token: string, id: number, query: MessageQuery = {}) => apiRequest<Page<ChatMessage>>(`/api/chat-rooms/${id}/messages${toQuery({ limit: 20, ...query })}`, { token }),
   // skipAuthRefresh를 쓰지 않는다. apiRequest는 변경 요청의 401을 자동 재전송하지 않고

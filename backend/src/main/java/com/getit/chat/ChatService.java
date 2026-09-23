@@ -45,13 +45,13 @@ public class ChatService {
 
     public void requireMember(long roomId, long userId) { queries.require(roomId).requireMember(userId); }
 
-    public CursorPage<RoomItem> rooms(long userId, String role, String cursor, String rawLimit) {
+    public CursorPage<RoomItem> rooms(long userId, String role, boolean hidden, String cursor, String rawLimit) {
         if (role != null && !Set.of("BUYER", "SELLER").contains(role)) {
             throw ChatErrors.invalid("role", "BUYER 또는 SELLER여야 합니다.");
         }
         int limit = limit(rawLimit);
-        String scope = "rooms:" + userId + ":" + (role == null ? "ALL" : role);
-        var rows = queries.rooms(userId, role, cursors.decode(cursor, scope), limit + 1);
+        String scope = "rooms:" + userId + ":" + (role == null ? "ALL" : role) + ":" + (hidden ? "HIDDEN" : "VISIBLE");
+        var rows = queries.rooms(userId, role, hidden, cursors.decode(cursor, scope), limit + 1);
         boolean hasNext = rows.size() > limit;
         var page = rows.subList(0, Math.min(limit, rows.size()));
         var items = page.stream().map(row -> {
@@ -121,6 +121,7 @@ public class ChatService {
         }
         // 방 단위로 전송·읽음 갱신을 직렬화한다. 생성 ID와 커밋 순서가 뒤바뀌지 않는다.
         ChatRoom room = rooms.findLockedById(roomId).orElseThrow(ChatErrors::roomNotFound);
+        room.restoreForNewMessage();
         ChatMessage message = messages.saveAndFlush(ChatMessage.create(roomId, userId, type, text));
         List<Image> savedImages = new ArrayList<>();
         for (int i = 0; i < validated.size(); i++) {
@@ -166,6 +167,14 @@ public class ChatService {
         if (!canHide(c)) { throw ChatErrors.orderInProgress(); }
         ChatRoom room = rooms.findLockedById(roomId).orElseThrow(ChatErrors::roomNotFound);
         room.hide(c.isBuyer(userId), Instant.now());
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void restore(long roomId, long userId) {
+        var c = queries.require(roomId);
+        c.requireMember(userId);
+        ChatRoom room = rooms.findLockedById(roomId).orElseThrow(ChatErrors::roomNotFound);
+        room.restore(c.isBuyer(userId));
     }
 
     public record ImageDownload(Resource resource, String mimeType, int size) { }

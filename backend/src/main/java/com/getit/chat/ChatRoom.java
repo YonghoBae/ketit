@@ -59,6 +59,20 @@ public class ChatRoom extends BaseTimeEntity {
         }
     }
 
+    void restore(boolean buyer) {
+        if (buyer) {
+            buyerHiddenAt = null;
+        } else {
+            sellerHiddenAt = null;
+        }
+    }
+
+    /** 새 메시지는 다시 확인해야 하므로 두 참가자의 목록에 방을 되돌린다. */
+    void restoreForNewMessage() {
+        buyerHiddenAt = null;
+        sellerHiddenAt = null;
+    }
+
     public Long getId() { return id; }
     public Long getListingId() { return listingId; }
     public Long getBuyerId() { return buyerId; }

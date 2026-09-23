@@ -61,10 +61,11 @@ class ChatQueryRepository {
     record RoomRow(Context context, Long messageId, String type, String text, Instant messageTime,
                    int imageCount, long unreadCount, ChatCursorCodec.Position position) { }
 
-    List<RoomRow> rooms(long userId, String role, ChatCursorCodec.Position cursor, int count) {
+    List<RoomRow> rooms(long userId, String role, boolean hidden, ChatCursorCodec.Position cursor, int count) {
         // 숨김은 참여자별이다. 내 쪽 컬럼만 보므로 상대 목록은 영향을 받지 않는다(OFFER-CHAT-011).
-        String asBuyer = "(r.buyer_id = :userId AND r.buyer_hidden_at IS NULL)";
-        String asSeller = "(l.seller_id = :userId AND r.seller_hidden_at IS NULL)";
+        String hiddenPredicate = hidden ? "IS NOT NULL" : "IS NULL";
+        String asBuyer = "(r.buyer_id = :userId AND r.buyer_hidden_at " + hiddenPredicate + ")";
+        String asSeller = "(l.seller_id = :userId AND r.seller_hidden_at " + hiddenPredicate + ")";
         String scope = switch (role == null ? "" : role) {
             case "BUYER" -> asBuyer;
             case "SELLER" -> asSeller;
