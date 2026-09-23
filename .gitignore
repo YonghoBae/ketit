@@ -23,6 +23,9 @@ build/
 out/
 target/
 
+# 임시 작업 자료와 도구 의존성
+/tmp/
+
 # 채팅 이미지 원본은 로컬 런타임 데이터이며 저장소에 올리지 않는다.
 /data/chat-images/
 /backend/data/chat-images/
