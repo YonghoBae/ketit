@@ -19,6 +19,7 @@ import { ShowCard } from '../features/sell/sellControls'
 
 const inputClass = 'min-h-[44px] w-full min-w-0 rounded-md border border-line bg-surface px-3 text-base text-ink'
 const MAX_UNIT_PRICE = 10_000_000
+const MAX_QUANTITY = 20
 // 미리보기용. 지금 고른 대기 시간이면 언제 만료되는지 보여 준다.
 const expiryDate = (minutes: number) => new Date(Math.floor(Date.now() / 60_000) * 60_000 + minutes * 60_000)
 
@@ -366,14 +367,14 @@ export default function ApiAgentCreatePage() {
               {!query.trim() && <p className="text-sm text-ink-secondary">사고 싶은 공연을 검색해 선택하세요.</p>}
               {searching && performances.length === 0 && <LoadingState message="공연을 찾고 있어요." />}
               {!searching && searchedQuery && performances.length === 0
-                && <p role="status" className="text-sm text-ink-secondary">'{searchedQuery}' 검색 결과가 없어요. 공연명이나 아티스트로 다시 찾아보세요.</p>}
+                && <p role="status" className="min-w-0 text-sm text-ink-secondary"><span className="block max-w-full truncate" title={searchedQuery}>'{searchedQuery}'</span><span>검색 결과가 없어요. 공연명이나 아티스트로 다시 찾아보세요.</span></p>}
               {performances.length > 0 && <ul className="grid gap-2" aria-label="공연 검색 결과">
                 {performances.map((show) => <li key={show.id}><ShowCard show={show} onClick={() => pick(show)} /></li>)}
               </ul>}
               {cursor && <Button variant="secondary" type="button" busy={searching} onClick={() => void search(true)}>공연 더 보기</Button>}
             </>}
       </fieldset>
-      <div className="grid min-w-0 grid-cols-2 gap-3"><div className="grid min-w-0 gap-1.5"><label htmlFor="agent-max-price" className="text-sm font-semibold">장당 최대가격</label><input id="agent-max-price" required min={1000} max={MAX_UNIT_PRICE} step={1000} inputMode="numeric" type="number" className={inputClass} value={maxUnitPrice} onChange={(event) => setMaxUnitPrice(event.target.value === '' ? '' : String(Math.min(Number(event.target.value), MAX_UNIT_PRICE)))} aria-describedby={`max-price-limit${usingSource ? ' max-price-hint' : ''}`} /><span id="max-price-limit" className="text-xs text-ink-secondary">최대 1,000만원</span></div><div className="grid min-w-0 gap-1.5"><label htmlFor="agent-quantity" className="text-sm font-semibold">매수</label><input id="agent-quantity" required min={1} max={20} type="number" className={inputClass} value={quantity} onChange={(event) => setQuantity(event.target.value)} aria-describedby="quantity-hint" /><span id="quantity-hint" className="text-xs text-ink-secondary">1~20매</span></div></div>
+      <div className="grid min-w-0 grid-cols-2 gap-3"><div className="grid min-w-0 gap-1.5"><label htmlFor="agent-max-price" className="text-sm font-semibold">장당 최대가격</label><input id="agent-max-price" required min={1000} max={MAX_UNIT_PRICE} step={1000} inputMode="numeric" type="number" className={inputClass} value={maxUnitPrice} onChange={(event) => setMaxUnitPrice(event.target.value === '' ? '' : String(Math.min(Number(event.target.value), MAX_UNIT_PRICE)))} aria-describedby={`max-price-limit${usingSource ? ' max-price-hint' : ''}`} /><span id="max-price-limit" className="text-xs text-ink-secondary">최대 1,000만원</span></div><div className="grid min-w-0 gap-1.5"><label htmlFor="agent-quantity" className="text-sm font-semibold">매수</label><input id="agent-quantity" required min={1} max={MAX_QUANTITY} inputMode="numeric" type="number" className={inputClass} value={quantity} onChange={(event) => setQuantity(event.target.value === '' ? '' : String(Math.min(Number(event.target.value), MAX_QUANTITY)))} aria-describedby="quantity-hint" /><span id="quantity-hint" className="text-xs text-ink-secondary">1~20매</span></div></div>
       {usingSource && <p id="max-price-hint" className={`-mt-2 text-xs ${buysNow ? 'font-bold text-ink' : 'text-ink-secondary'}`}>{buysNow ? `지금 가격(${won(source.currentUnitPrice)}) 이상이라 등록하자마자 구매될 수 있어요.` : `지금 가격 ${won(source.currentUnitPrice)}`}</p>}
       <OptionPicker
         label="자동결제 카드" placeholder="카드를 선택하세요" sheetTitle="자동결제 카드 선택"
