@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { catalogApi, type PopularPerformances } from '../../api/catalog'
 import { USE_REAL_API } from '../../config/runtime'
+import { recentSearchLabel } from './recentSearchLabel'
 
 const previewPopular: PopularPerformances = {
   windowHours: 24,
@@ -61,7 +62,7 @@ export default function SearchDiscovery({
           <ul className="mt-2 flex min-w-0 max-w-full flex-wrap gap-2">
             {recent.map((query) => (
               <li key={query} className="flex min-h-11 min-w-0 max-w-full items-center rounded-pill border border-line bg-surface pl-4 pr-1">
-                <button type="button" title={query} onClick={() => onSearch(query)} className="min-w-0 flex-1 truncate text-left text-sm font-semibold text-ink">{query}</button>
+                <button type="button" title={query} onClick={() => onSearch(query)} className="min-w-0 flex-1 truncate text-left text-sm font-semibold text-ink">{recentSearchLabel(query)}</button>
                 <button type="button" onClick={() => onRemove(query)} aria-label={`${query} 최근 검색어 삭제`} className="grid size-9 shrink-0 place-items-center text-ink-secondary">×</button>
               </li>
             ))}
