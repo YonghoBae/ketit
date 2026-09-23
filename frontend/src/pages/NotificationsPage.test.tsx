@@ -42,6 +42,15 @@ describe('NotificationsPage', () => {
     expect(within(first).queryByLabelText('안 읽음')).not.toBeInTheDocument()
   })
 
+  it('판매 알림도 그 주문 상세로 이어진다', async () => {
+    const sale = { id: 9030, type: 'SALE_DONE', refId: 9107, title: '티켓이 판매되었습니다', body: '매물이 200000원에 판매되었습니다.', readAt: null, createdAt: '2026-09-03T18:10:31+09:00' }
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ items: [sale], nextCursor: null, hasNext: false, unreadCount: 1 }))))
+    render(<MemoryRouter><NotificationsPage /></MemoryRouter>)
+
+    const item = (await screen.findAllByRole('listitem'))[0]
+    expect(within(item).getByRole('link', { name: '관련 내용 보기' })).toHaveAttribute('href', '/trade/9107')
+  })
+
   it('안 읽음 필터와 커서를 조회 요청에 반영한다', async () => {
     const urls: string[] = []
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {

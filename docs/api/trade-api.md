@@ -1408,7 +1408,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 1. 선점 트랜잭션: `listing FOR UPDATE` → `AVAILABLE` 확인 → `pointsUsed` 검증(`0 <= pointsUsed <= min(totalAmount, user.point_balance)`) → `listing PAYMENT_PENDING`, `payment REQUESTED`(`agent_id = NULL`. `payment_method_id`는 등록 카드로 청구할 때만 그 값이고 위젯 경로·청구액 0원은 NULL이다 — 자동구매 판별자는 `agent_id`뿐이다, AP-PAY-010) 생성. 단가·매수·거래방식·배송비·총액·`pointsUsed`를 스냅샷하고 `provider_order_id`에 **요청의 `Idempotency-Key`를 그대로** 적어 커밋한다(위 `orderId` 절). **`pointsUsed = totalAmount`(카드 청구액 0원)면 토스 확정 호출 자체를 건너뛰고 바로 3번으로 간다** — 이 경우 `paymentKey`도 받지 않는다.
 2. `provider_idempotency_key`를 커밋한 뒤 DB 트랜잭션 밖에서 승인을 **정확히 한 번** 호출한다 — 위젯 경로는 `POST /v1/payments/confirm(paymentKey, orderId = provider_order_id, amount = totalAmount - pointsUsed)`, 등록 카드 경로는 `POST /v1/billing/{billingKey}(customerKey, orderId = provider_order_id, amount = totalAmount - pointsUsed)`다. 빌링키는 결제수단 검증이 읽은 값을 그대로 쓰고 어떤 응답·로그에도 싣지 않는다(§1.8). 카드 청구액이 0원이면 이 단계 자체가 없다.
 3. 결과 트랜잭션: 성공(또는 카드 청구액 0원) → `payment SUCCEEDED` + `order PAID` + `listing SOLD` 원자적 기록. 카드로 낸 경우 응답의 `paymentKey`를 `payment.provider_payment_key`에 저장. `pointsUsed > 0`이면 같은 트랜잭션에서 `point_transaction`(`-pointsUsed`, `PURCHASE_REDEMPTION`)을 기록하고 `user.point_balance`를 갱신한다(`ESCROW-PT-005`). 명확한 실패 → `payment FAILED` + `listing AVAILABLE`, 포인트는 차감하지 않는다. 불명확 → `payment UNKNOWN`(`unknown_since` 기록) 후 §4.3의 공통 대사 경로로 넘어간다(이 경우도 포인트는 아직 차감하지 않고 대사 확정 시점에 처리한다).
-4. 알림은 결과 트랜잭션 안에 저장하고, 발송은 트랜잭션 밖 스케줄러가 수행한다(AP-NOTIFY-001·002).
+4. 알림은 결과 트랜잭션 안에 저장하고, 발송은 트랜잭션 밖 스케줄러가 수행한다(AP-NOTIFY-001·002). 성공 확정은 **구매자 결제 완료 알림과 판매자 판매 알림 두 건**이며, 판매자 알림은 결제 스냅샷 금액과 티켓 전달 안내를 담는다(AP-NOTIFY-004). 더치 매물이면 그 금액이 체결 시각의 하락가다.
 5. 유실 응답 복구는 §4.3과 동일하다 — 같은 `provider_idempotency_key` 재시도가 1차, `GET /v1/payments/orders/{provider_order_id}` 조회가 보조 수단이다. **원 승인은 어떤 경우에도 재전송하지 않는다.**
 6. 이 주문이 나중에 전액 환불되면(판매자 취소 등) 3번에서 차감했던 `pointsUsed`만큼 `point_transaction`(`+pointsUsed`, `REDEMPTION_REVERSED`)으로 그대로 복원한다(`ESCROW-PT-005`). 카드로 낸 부분은 그 금액만 토스 취소하면 되므로 서로 겹치지 않는다.
 
@@ -1435,7 +1435,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | 422 | `VALIDATION_FAILED` | 값 검증 실패 |
 | 503 | `PROVIDER_UNAVAILABLE` | 원 요청 미도달이 확인된 연결 실패. `payment FAILED`, `listing AVAILABLE` |
 
-- **요구사항**: AP-PAY-010, AP-PAY-009, AP-MATCH-007, AP-MATCH-008, AP-PAY-001, AP-PAY-003, AP-PAY-004, AP-PAY-005, AP-ORDER-001, ESCROW-PT-005
+- **요구사항**: AP-PAY-010, AP-PAY-009, AP-MATCH-007, AP-MATCH-008, AP-PAY-001, AP-PAY-003, AP-PAY-004, AP-PAY-005, AP-NOTIFY-004, AP-ORDER-001, ESCROW-PT-005
 
 ### POST /api/price-offers/{priceOfferId}/purchase
 
@@ -1494,7 +1494,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 오류: 수동구매의 오류 집합(`POINTS_INSUFFICIENT`·`PAYMENT_SOURCE_INVALID`와 결제수단 404·403·409 포함)에서 `PRICE_CHANGED`·`SELF_PURCHASE_FORBIDDEN`을 제외하고 `403 FORBIDDEN`(타인의 가격제안), `404 PRICE_OFFER_NOT_FOUND`(어느 사용자에게도 없음), `409 PRICE_OFFER_NOT_PAYABLE`, `409 RESERVATION_EXPIRED`를 더한다.
 
-- **요구사항**: AP-MATCH-001(예약 만료 트리거), AP-MATCH-008, AP-PAY-001, AP-PAY-005, AP-PAY-009, AP-PAY-010, AP-ORDER-001, ESCROW-PT-005
+- **요구사항**: AP-MATCH-001(예약 만료 트리거), AP-MATCH-008, AP-PAY-001, AP-PAY-005, AP-PAY-009, AP-PAY-010, AP-NOTIFY-004, AP-ORDER-001, ESCROW-PT-005
 
 ### GET /api/orders/{orderId}
 
@@ -1925,13 +1925,13 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 - `SUCCEEDED`: 한 트랜잭션에서 `payment SUCCEEDED` + `order PAID` + `listing SOLD` + (자동구매면) `agent DONE`을 기록한다. AP-PAY-003과 동일한 결과다. 수동·제안 결제(`agent_id = NULL`)는 에이전트 전이가 없다.
 - `FAILED`: 한 트랜잭션에서 `payment FAILED` + `listing AVAILABLE` + (자동구매면) `agent PAYMENT_FAILED`를 기록한다. AP-PAY-004와 동일한 결과이며, 커밋 이후 그 매물에 대해 다음 후보 매칭을 실행한다.
 - **새 승인 호출은 없다.** `payment`는 `financial_operation`을 쓰지 않으므로(§1.7) 이 명령이 확정하는 것은 `payment.status` 자체다. 근거는 관리자가 `GET /v1/payments/orders/{provider_order_id}` 조회나 제공자 콘솔의 out-of-band 증빙으로 확보한다 — 자동구매·수동구매·가격제안 세 경로 모두 같은 조회 API를 쓴다(§4.3).
-- 구매자 알림을 저장하고, 발송은 트랜잭션 밖 스케줄러가 수행한다(AP-NOTIFY-001, AP-NOTIFY-003 — 제공자 비밀값 없이 상태와 다음 행동만).
+- 구매자 알림을 저장하고, 발송은 트랜잭션 밖 스케줄러가 수행한다(AP-NOTIFY-001, AP-NOTIFY-003 — 제공자 비밀값 없이 상태와 다음 행동만). `SUCCEEDED` 판정은 체결이 그때 성립하므로 판매자 판매 알림도 함께 저장한다(AP-NOTIFY-004).
 
 멱등 동작: 같은 키·같은 지문은 원 응답 재생, 다른 지문은 409 `IDEMPOTENCY_KEY_REUSED`다.
 
 오류: 403 `FORBIDDEN`, 404 `PAYMENT_NOT_FOUND`, 409 `PAYMENT_NOT_REVIEWABLE`, 409 `VERSION_CONFLICT`, 409 `IDEMPOTENCY_KEY_REUSED`, 422 `VALIDATION_FAILED`, 400 `VERSION_REQUIRED`, 400 `IDEMPOTENCY_KEY_REQUIRED`.
 
-- **요구사항**: AP-REC-001, AP-PAY-003, AP-PAY-004, AP-PAY-007, AP-NOTIFY-003
+- **요구사항**: AP-REC-001, AP-PAY-003, AP-PAY-004, AP-PAY-007, AP-NOTIFY-003, AP-NOTIFY-004
 
 ### POST /api/admin/disputes/{disputeId}/resolve
 
@@ -2180,12 +2180,12 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | 11 | `POST /api/automatic-purchases/{agentId}/extend` | USER | AP-REG-003, AP-REG-004, AP-REG-005, AP-REG-006, AP-MATCH-001, AP-MATCH-003 |
 | 12 | `DELETE /api/automatic-purchases/{agentId}` | USER | AP-REG-005, AP-REG-006 |
 | 13 | `POST /api/automatic-purchases/{agentId}/recreate` | USER | AP-REG-001, AP-REG-002, AP-REG-003, AP-REG-006, AP-REG-007, AP-MATCH-001, AP-MATCH-003, AP-PAY-004, AP-PAY-009 |
-| 14 | `POST /api/listings/{listingId}/purchase` | USER | AP-MATCH-007, AP-MATCH-008, AP-PAY-001, AP-PAY-003, AP-PAY-004, AP-PAY-005, AP-PAY-009, AP-PAY-010, AP-ORDER-001, ESCROW-PT-005 |
-| 15 | `POST /api/price-offers/{priceOfferId}/purchase` | USER | AP-MATCH-001, AP-MATCH-008, AP-PAY-001, AP-PAY-005, AP-PAY-009, AP-PAY-010, AP-ORDER-001, ESCROW-PT-005 |
+| 14 | `POST /api/listings/{listingId}/purchase` | USER | AP-MATCH-007, AP-MATCH-008, AP-PAY-001, AP-PAY-003, AP-PAY-004, AP-PAY-005, AP-PAY-009, AP-PAY-010, AP-NOTIFY-004, AP-ORDER-001, ESCROW-PT-005 |
+| 15 | `POST /api/price-offers/{priceOfferId}/purchase` | USER | AP-MATCH-001, AP-MATCH-008, AP-PAY-001, AP-PAY-005, AP-PAY-009, AP-PAY-010, AP-NOTIFY-004, AP-ORDER-001, ESCROW-PT-005 |
 | 16 | `GET /api/orders/{orderId}` | USER·ADMIN | AP-PAY-003, AP-NOTIFY-003, AP-ORDER-001, AP-ORDER-003 |
 | 17 | `GET /api/payments/{paymentId}` | USER·ADMIN | AP-PAY-005, AP-PAY-007, AP-NOTIFY-003, AP-ORDER-007 |
 | 18 | `GET /api/admin/payments/review-required` | ADMIN | AP-PAY-007, AP-REC-001 |
-| 19 | `POST /api/admin/payments/{paymentId}/reconcile` | ADMIN | AP-PAY-003, AP-PAY-004, AP-PAY-007, AP-REC-001, AP-NOTIFY-003 |
+| 19 | `POST /api/admin/payments/{paymentId}/reconcile` | ADMIN | AP-PAY-003, AP-PAY-004, AP-PAY-007, AP-REC-001, AP-NOTIFY-003, AP-NOTIFY-004 |
 | 20 | `POST /api/orders/{orderId}/ticket-sent` | USER(판매자) | AP-NOTIFY-001, AP-ORDER-001, AP-ORDER-003 |
 | 21 | `POST /api/orders/{orderId}/confirm` | USER(구매자) | AP-NOTIFY-001, AP-ORDER-001, AP-ORDER-002, AP-ORDER-004, AP-ORDER-008 |
 | 22 | `POST /api/orders/{orderId}/cancel` | USER(판매자) | AP-NOTIFY-001, AP-ORDER-001, AP-ORDER-005, AP-ORDER-007, AP-ORDER-008, AP-PAY-011, ESCROW-PT-001, ESCROW-PT-002, ESCROW-PT-003 |
@@ -2261,6 +2261,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | AP-NOTIFY-001 | 1, 4, 6, 20, 21, 22, 23, 24 | 알림 저장과 발송 | 내부 |
 | AP-NOTIFY-002 | — | 알림 저장과 발송 | 내부 |
 | AP-NOTIFY-003 | 1, 8, 9, 16, 17, 19 | 알림 저장과 발송 | 내부(노출 규칙은 응답에도 적용) |
+| AP-NOTIFY-004 | 14, 15, 19 | 매물 등록·수정 트리거 매칭, 더치 틱, 결과 트랜잭션 | 사용자 + 내부 |
 | AP-ORDER-001 | 14, 15, 16, 20, 21, 22 | — | 사용자 |
 | AP-ORDER-002 | 21 | 자동 구매확정 | 사용자 + 내부 |
 | AP-ORDER-003 | 16, 20, 23 | 자동 구매확정 | 내부 |

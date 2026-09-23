@@ -190,6 +190,11 @@ class AutomaticPurchaseMatchingTest {
         assertThat(order.getStatus()).isEqualTo(OrderStatus.PAID);
         assertThat(order.getBuyerId()).isEqualTo(BUYER);
         assertThat(order.getPrice()).isEqualTo(100_000);
+
+        // 판매자는 이 체결에 아무 동작도 하지 않았다. 알림이 아니면 팔린 것을 알 길이 없다
+        // (AP-NOTIFY-004).
+        assertThat(notificationCount(SELLER, "SALE_DONE")).isEqualTo(1);
+        assertThat(notificationCount(BUYER, "PURCHASE_DONE")).isEqualTo(1);
     }
 
     @Test
