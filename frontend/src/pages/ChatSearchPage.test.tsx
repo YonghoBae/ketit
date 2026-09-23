@@ -155,6 +155,32 @@ describe('ChatSearchPage', () => {
     expect(screen.getByRole('link', { name: '이 조건으로 자동구매 걸기' })).toBeInTheDocument()
   })
 
+  // 키가 없거나 모델이 죽으면 모든 문장이 이 경로로 온다(SRCH-BOT-018). 여기서 화면이
+  // 막히면 사용자에게는 챗봇이 아무것도 못 알아듣는 것으로 보인다.
+  it('조건 분석에 실패한 0건은 무엇으로 찾았는지 말하고 다시 말할 길을 준다', async () => {
+    stubApi({
+      ...chatResponse,
+      interpretation: {
+        chips: [{ filter: 'keyword', value: '아무말대잔치', label: '검색어 · 아무말대잔치', source: 'fallback' }],
+        filters: { ...chatResponse.interpretation.filters, quantity: null, adjacentOnly: null, keyword: '아무말대잔치' },
+      },
+      unsupportedExpressions: [], unresolvedValues: [],
+      fallback: { reason: 'MODEL_API_ERROR', notice: '조건 분석에 실패해 검색어로 조회했습니다' },
+      totalCount: 0,
+      search: { items: [], nextCursor: null, hasNext: false, clearedSelections: [] },
+      refinements: [],
+    })
+    render(<MemoryRouter initialEntries={['/search/chat?q=아무말대잔치']}><ChatSearchPage /></MemoryRouter>)
+
+    expect(await screen.findByText(/조건 분석에 실패해 검색어로 조회했습니다/)).toBeInTheDocument()
+    // 조건을 만들지 못했다고 말해 놓고 `조건에 맞는 매물이 없어요`라고 하면 모순이다.
+    expect(screen.queryByText(/조건에 맞는 매물이 없어요/)).not.toBeInTheDocument()
+    expect(screen.getByText(/'아무말대잔치'로 찾아봤지만 매물이 없어요/)).toBeInTheDocument()
+    // 걸 조건이 없으므로 `이 조건으로`라고 말하지 않는다.
+    expect(screen.queryByRole('link', { name: '이 조건으로 자동구매 걸기' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '이번 주말 콘서트 2장' })).toBeInTheDocument()
+  })
+
   // 무엇을 볼지가 없으면 그 자체가 답이다. 조건을 빼고 전체를 보여주면 `뮤지컬`을 물은
   // 사람에게 국악·연극을 내놓게 된다(SRCH-BOT-007).
   it('없는 장르를 물으면 없다고 말하고 있는 장르를 건수와 함께 권한다', async () => {

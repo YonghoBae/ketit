@@ -12,6 +12,13 @@ export type Turn =
       refinements: SearchRefinement[]
       /** 봇이 하는 말. 건수와 안내가 한 문단으로 이어져 있다. */
       message: string
+      /**
+       * 문장을 조건으로 바꾸지 못하고 원문 전체를 검색어로만 조회한 턴인가(SRCH-BOT-018).
+       *
+       * <p>0건의 뜻이 여기서 갈린다. 조건이 있는데 매물이 없는 것과, 애초에 조건을 만들지
+       * 못한 것은 사용자가 할 다음 행동이 다르다 — 앞은 자동구매, 뒤는 다시 말하기다.
+       */
+      fallback: boolean
     }
 
 /** 한 번에 보여줄 개수. 이보다 많으면 좁히기를 권한다(SRCH-BOT-020). */
@@ -43,6 +50,18 @@ function topic(word: string) {
   const digitHasFinal = '01368'.includes(last) || last === '7'
   const hasFinal = hangul ? (code - 0xac00) % 28 !== 0 : /[0-9]/.test(last) ? digitHasFinal : false
   return hasFinal ? '은' : '는'
+}
+
+/**
+ * 받침에 따라 로/으로를 고른다. 은/는과 규칙이 하나 다르다 — ㄹ 받침은 `으로`가 아니라
+ * `로`다(`서울로`). 종성 ㄹ의 인덱스가 8이다.
+ */
+function by(word: string) {
+  const last = word.trim().at(-1) ?? ''
+  const code = last.charCodeAt(0)
+  if (code < 0xac00 || code > 0xd7a3) return '로'
+  const final = (code - 0xac00) % 28
+  return final === 0 || final === 8 ? '로' : '으로'
 }
 
 /**
@@ -91,9 +110,15 @@ function say(response: Awaited<ReturnType<typeof catalogApi.searchChat>>, shown:
   const alreadySaidEmpty = response.unresolvedValues.some((issue) =>
     ['genres', 'keyword', 'dateFrom', 'dateTo'].includes(issue.filter ?? ''))
     || response.unsupportedExpressions.some((issue) => issue.reason === 'OUT_OF_SCOPE')
+  // 조건을 만들지 못한 0건에 `조건에 맞는 매물이 없어요`라고 하면 앞 문장과 모순이다 —
+  // 방금 조건 분석에 실패했다고 말해 놓고 조건에 맞는 것이 없다고 하는 셈이고, 사용자는
+  // 자기가 조건을 잘못 걸었다고 읽는다. 무엇으로 찾았는지를 말해야 다시 말할 수 있다.
+  const searched = response.interpretation.filters.keyword
   if (!(total === 0 && alreadySaidEmpty)) {
     lines.push(total === 0
-      ? '조건에 맞는 매물이 없어요.'
+      ? response.fallback && searched
+        ? `'${searched}'${by(searched)} 찾아봤지만 매물이 없어요.`
+        : '조건에 맞는 매물이 없어요.'
       : total > shown
         ? `${total}건 중 ${shown}건 보여드릴게요.`
         : `${total}건 찾았어요.`)
@@ -135,6 +160,7 @@ export async function ask(token: string, query: string, signal?: AbortSignal) {
     chips: chipsOf(filters),
     refinements: response.refinements,
     message: say(response, items.length),
+    fallback: response.fallback !== null,
   }
   return { turn, filters }
 }
@@ -163,6 +189,8 @@ export async function refine(filters: SearchFilters, signal?: AbortSignal): Prom
     message: total === 0
       ? '조건에 맞는 매물이 없어요.'
       : total > items.length ? `${total}건 중 ${items.length}건 보여드릴게요.` : `${total}건 찾았어요.`,
+    // 칩·제안에서 온 턴은 이미 조건이다. 해석할 문장이 없으니 대체 경로도 없다.
+    fallback: false,
   }
 }
 
