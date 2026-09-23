@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { canOptimizePoster, posterImageUrl, posterSrcSet, posterWidths, preloadPoster } from './posterImageUrl'
+import { canOptimizePoster, posterImageUrl, posterOriginalUrl, posterSrcSet, posterWidths, preloadPoster } from './posterImageUrl'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -15,6 +15,12 @@ describe('posterImageUrl', () => {
   it('로컬·data 이미지는 서버 프록시를 거치지 않는다', () => {
     expect(canOptimizePoster('/mock/poster.webp')).toBe(false)
     expect(posterImageUrl('/mock/poster.webp', 320)).toBe('/mock/poster.webp')
+  })
+
+  it('KOPIS HTTP 원본은 HTTPS로 승격한다', () => {
+    expect(posterOriginalUrl('http://www.kopis.or.kr/upload/a.jpg')).toBe(
+      'https://www.kopis.or.kr/upload/a.jpg',
+    )
   })
 
   it('표시 폭의 2배까지만 후보를 만들고 고밀도 화면용 다음 폭 하나를 포함한다', () => {
