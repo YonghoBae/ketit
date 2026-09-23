@@ -7,6 +7,7 @@ import Button from '../common/Button'
 import { chatWorkspace } from './workspace'
 import { ChatError } from './ChatFeedback'
 import useKeyboardInset from '../common/useKeyboardInset'
+import { limitText } from '../common/textLength'
 
 export default function OrderChatComposer({ token, roomId, onSent, onAccessError }: { token: string; roomId: number; onSent: (message: ChatMessage) => void; onAccessError: (error: unknown) => void }) {
   const [text, setText] = useState('')
@@ -36,7 +37,7 @@ export default function OrderChatComposer({ token, roomId, onSent, onAccessError
   return <section aria-label="메시지 작성" style={{ bottom: keyboardInset }} className="fixed inset-x-0 z-30 mx-auto grid min-w-0 max-w-[1200px] gap-2 border-t border-line bg-surface px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] md:static md:mt-2 md:w-full md:border-0 md:bg-transparent md:px-0 md:py-3">
     <form className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-2" onSubmit={e => { e.preventDefault(); void send() }}>
       <label htmlFor="order-chat-text" className="sr-only">메시지</label>
-      <textarea id="order-chat-text" placeholder="메시지를 입력하세요" value={text} maxLength={2000} rows={1} disabled={!!pending || !!files.length} aria-describedby="chat-input-hint" onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send() } }} className="col-start-2 row-start-1 min-h-12 min-w-0 w-full resize-none rounded-md border border-line bg-surface px-4 py-3 text-sm shadow-sm disabled:cursor-not-allowed disabled:bg-soft disabled:text-ink-secondary text-ink placeholder:text-ink-secondary [overflow-wrap:anywhere] focus-visible:!outline-brand-green" />
+      <textarea id="order-chat-text" placeholder="메시지를 입력하세요" value={text} maxLength={2000} rows={1} disabled={!!pending || !!files.length} aria-describedby="chat-input-hint" onChange={e => setText(limitText(e.target.value, 2000))} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send() } }} className="col-start-2 row-start-1 min-h-12 min-w-0 w-full resize-none rounded-md border border-line bg-surface px-4 py-3 text-sm shadow-sm disabled:cursor-not-allowed disabled:bg-soft disabled:text-ink-secondary text-ink placeholder:text-ink-secondary [overflow-wrap:anywhere] focus-visible:!outline-brand-green" />
       <Button type="submit" variant="accent" className="col-start-3 row-start-1 size-12 min-h-12 rounded-full !border-brand-green !bg-brand-green p-0 text-white hover:!bg-brand-green/85 disabled:!border-line disabled:!bg-line disabled:!text-ink-secondary disabled:opacity-100" aria-label={pending ? '전송 중' : '전송'} disabled={!!pending || (!files.length && !text.trim())} busy={!!pending}>
         <svg aria-hidden="true" viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round"><path d="M12 19V5M6.5 10.5 12 5l5.5 5.5" /></svg>
       </Button>

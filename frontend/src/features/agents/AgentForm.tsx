@@ -12,6 +12,7 @@ import {
 import { CheckIcon, ShieldIcon } from '../../AppShell/icons'
 import { useBackBarTitle } from '../../AppShell/backBarTitle'
 import { cardClass } from '../my/ui'
+import { limitText } from '../common/textLength'
 
 /** 원본 `.authority-option` 두 갈래. 설정 단계와 검토 단계가 같은 목록을 쓴다. */
 const payModes = [
@@ -307,7 +308,7 @@ export default function AgentForm({
             className={field}
             value={title}
             maxLength={200}
-            onChange={(e) => setTitle(e.target.value)}
+            onChange={(e) => setTitle(limitText(e.target.value, 200))}
             placeholder="예: 지킬앤하이드"
           />
         </label>

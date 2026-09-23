@@ -5,6 +5,7 @@ import type { ReviewOrder } from '../api/reviews'
 import Button from '../features/common/Button'
 import { LoadingState } from '../features/common/AsyncState'
 import CharCounter from '../features/common/CharCounter'
+import { limitText } from '../features/common/textLength'
 import { cardClass } from '../features/my/ui'
 import SellerReviews from '../features/reviews/SellerReviews'
 import { ReviewError } from '../features/reviews/ReviewFeedback'
@@ -50,7 +51,7 @@ function ReviewForm({ order, token, reload }: { order: ReviewOrder; token: strin
   if (uncertain) return <div className="grid gap-3"><ReviewError error={error} retry={reload} /><p className="text-sm">요청을 자동으로 다시 보내지 않습니다. 주문을 다시 조회한 후 확인해주세요.</p></div>
   return <form className={`${cardClass} grid gap-5`} onSubmit={event => void submit(event)}>
     <fieldset disabled={busy} aria-describedby={validation ? 'review-validation' : undefined}><legend className="mb-2 font-bold">거래 평점 (필수)</legend><div className="flex flex-wrap gap-2">{[1, 2, 3, 4, 5].map(value => <label key={value} className={`flex min-h-12 cursor-pointer items-center gap-2 rounded-md border px-3 ${score === value ? 'border-green-deep bg-green-soft' : 'border-line'}`}><input type="radio" name="score" value={value} checked={score === value} onChange={() => { setScore(value); setValidation('') }} />{value}점</label>)}</div></fieldset>
-    <div className="grid gap-2"><label className="font-bold" htmlFor="review-comment">리뷰 내용 (선택)</label><textarea id="review-comment" rows={5} maxLength={1000} value={comment} disabled={busy} onChange={event => setComment(event.target.value)} aria-describedby="review-length review-policy" className="w-full min-w-0 rounded-md border border-line bg-surface p-3" /><CharCounter id="review-length" value={comment} max={1000} /></div>
+    <div className="grid gap-2"><label className="font-bold" htmlFor="review-comment">리뷰 내용 (선택)</label><textarea id="review-comment" rows={5} maxLength={1000} value={comment} disabled={busy} onChange={event => setComment(limitText(event.target.value, 1000))} aria-describedby="review-length review-policy" className="w-full min-w-0 rounded-md border border-line bg-surface p-3" /><CharCounter id="review-length" value={comment} max={1000} /></div>
     <p id="review-policy" className="text-sm text-ink-secondary">제출한 리뷰는 수정·삭제할 수 없습니다. 연락처 등 개인정보는 적지 마세요.</p>
     {validation && <p id="review-validation" role="alert" className="text-sm text-red-800">{validation}</p>}
     <Button type="submit" busy={busy}>리뷰 등록</Button>
