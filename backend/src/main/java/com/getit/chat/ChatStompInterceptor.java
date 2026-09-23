@@ -13,7 +13,8 @@ import org.springframework.stereotype.Component;
 
 @Component
 class ChatStompInterceptor implements ChannelInterceptor {
-    private static final Pattern ROOM = Pattern.compile("/sub/chat-rooms/([1-9][0-9]*)");
+    /** 채팅방 구독 목적지. 접속 표가 같은 문법을 다시 쓰지 않도록 여기 하나만 둔다. */
+    static final Pattern ROOM = Pattern.compile("/sub/chat-rooms/([1-9][0-9]*)");
     /** 가격제안 채널(offer-chat-api.md §5.1). 방이 없는 결제 전 협상은 매물·제안 단위로 구독한다. */
     private static final Pattern LISTING_OFFERS = Pattern.compile("/sub/listings/([1-9][0-9]*)/price-offers");
     private static final Pattern OFFER = Pattern.compile("/sub/price-offers/([1-9][0-9]*)");

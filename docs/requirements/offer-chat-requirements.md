@@ -53,6 +53,7 @@
 | OFFER-CHAT-009 | Sending and listing messages use REST while new-message notification uses WebSocket after the MySQL commit. |
 | OFFER-CHAT-010 | A dropped WebSocket connection never invalidates a message and reconnection recovers gaps by REST from the last read message. |
 | OFFER-CHAT-011 | A participant hides a closed order's room from their own list only; they can restore it from the hidden list, and a later message restores it for both participants. The room and its messages are never deleted. |
+| OFFER-CHAT-012 | A new message notifies the counterpart only when they are not currently subscribed to that room; the judgement is per room, not per user. |
 | OFFER-OFFER-001 | A price offer never changes listing.price and its acceptance never runs agent matching. |
 | OFFER-OFFER-002 | The seller chooses only negotiable or not at listing registration, with no minimum offer price input. |
 | OFFER-OFFER-003 | A non-negotiable listing, a DUTCH listing, a listing that is no longer AVAILABLE, or the listing's own seller exposes no price offer action. |
@@ -112,6 +113,13 @@
   - 목록에서만 빠질 뿐 방 상세와 메시지 조회는 그대로 된다. 주문 상세에서 그 방으로 직접 들어오는 경로가 살아 있어야 하기 때문이다.
   - 같은 방을 다시 감춰도 결과가 같고 처음 감춘 시각이 유지된다.
   - **방 목록이 그 방을 감출 수 있는지를 함께 알려준다.** 숨김 요청의 거절 판정과 같은 식을 쓰며, 클라이언트가 주문을 따로 조회하지 않고도 삭제 동작을 띄울지 정할 수 있어야 한다. 두 판정이 갈리면 화면에 보이는 버튼이 눌리는 순간 거절되므로 서버는 한 곳에서만 판정한다.
+
+- **OFFER-CHAT-012** 새 메시지 알림은 상대가 그 방을 보고 있지 않을 때만 보낸다.
+  - 보고 있는 사람에게는 WebSocket이 이미 즉시 전달했다(OFFER-CHAT-009). 거기에 알림을 더하면 화면에 떠 있는 메시지를 폰이 한 번 더 알리고, 읽고 있는 메시지가 알림함에 안 읽음으로 쌓인다.
+  - **판정은 방 단위다.** 그 방을 구독 중이면 보내지 않고, 앱을 닫았든 다른 방을 보고 있든 홈 화면에 있든 보낸다. 회원 단위로 판정하면 앱을 켜 두고 다른 방을 보는 동안 온 메시지를 알 수 없다.
+  - 보고 있는지는 STOMP 구독·해지·연결끊김으로 정한다. 한 회원이 여러 기기로 같은 방을 열어 두면 마지막 하나가 나갈 때까지 보고 있는 것으로 본다.
+  - 알림함 원본과 발송 대기줄은 함께 움직인다. 보낼 때 둘 다 만들고, 건너뛸 때 둘 다 만들지 않는다.
+  - **서버가 한 대라는 전제 위에 있다.** 두 대로 늘리면 판정이 갈려 다른 서버에 붙은 사람을 보고 있지 않다고 보고 알림이 중복된다. 틀리는 방향이 안전한 쪽이며 알림이 사라지지는 않는다.
 
 ## 5. 가격제안 요구사항
 
@@ -203,6 +211,7 @@
 | AC-OFFER-CHAT-009 | WebSocket으로 연결된 두 참여자 | 한쪽이 REST로 메시지를 전송하고 커밋 직후 WebSocket 알림 발송이 실패 | chat_message는 커밋되어 REST 조회로 확인 가능, 롤백 없음, 알림은 커밋 이후에만 발송 시도됨 |
 | AC-OFFER-CHAT-010 | WebSocket 연결이 끊긴 동안 상대가 메시지 4건 전송 | 클라이언트가 재연결해 마지막 읽은 메시지 이후를 REST로 조회 | 누락된 4건이 시간순으로 반환되고 서버측 재전송 큐는 존재하지 않으며 메시지 중복 0건 |
 | AC-OFFER-CHAT-011 | 메시지 1건이 오간 방 하나, 주문은 `PAID` | 구매자가 숨김을 호출하고, 주문을 `CONFIRMED`로 바꾼 뒤 다시 호출·숨김 목록 조회·복원하며, 다시 숨긴 뒤 판매자가 메시지 1건 전송 | `PAID`에서는 409이고 목록에 그대로 남으며 숨김 가능 여부가 거짓. `CONFIRMED`에서는 숨김 성공 후 일반 목록 0건·숨김 목록 1건·판매자 목록 1건이고 원본 행은 불변. 복원하면 구매자 일반 목록 1건이며, 다시 숨긴 뒤 판매자의 새 메시지가 오면 구매자 일반 목록에 되살아나고 안 읽은 수가 반영된다. 비참여자의 숨김·복원은 403 |
+| AC-OFFER-CHAT-012 | 참여자 둘인 방 하나, 구매자가 푸시 구독 보유 | 구매자가 그 방을 구독하지 않은 채 판매자가 1건 전송, 이어서 구매자가 그 방을 STOMP로 구독한 뒤 1건 더, 다시 구독을 끊고 1건 더 | 구매자 앞 `notification` 행이 2건이고 `WEB_PUSH` 대기줄은 `dedup_key`가 `CHAT_ROOM:{roomId}`라 1줄로 합쳐진다. 구독 중에 보낸 건은 `notification`도 대기줄도 늘리지 않는다. 판매자 앞 알림은 전 구간 0건이고 chat_message는 3건 |
 
 ### 7.2 가격제안
 

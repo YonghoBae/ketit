@@ -32,11 +32,12 @@ public class ChatService {
     private final ChatImageStorage storage;
     private final ChatEventPublisher events;
     private final NotificationService notifications;
+    private final ChatRoomPresenceRegistry presence;
 
     public ChatService(ChatRoomRepository rooms, ChatMessageRepository messages,
                        ChatMessageImageRepository images, ChatQueryRepository queries,
                        ChatCursorCodec cursors, ChatImageStorage storage, ChatEventPublisher events,
-                       NotificationService notifications) {
+                       NotificationService notifications, ChatRoomPresenceRegistry presence) {
         this.rooms = rooms;
         this.messages = messages;
         this.images = images;
@@ -45,6 +46,7 @@ public class ChatService {
         this.storage = storage;
         this.events = events;
         this.notifications = notifications;
+        this.presence = presence;
     }
 
     public void requireMember(long roomId, long userId) { queries.require(roomId).requireMember(userId); }
@@ -137,12 +139,32 @@ public class ChatService {
         room.advanceRead(room.getBuyerId() == userId, message.getId());
         var response = new Message(message.getId(), roomId, userId, type, text, List.copyOf(savedImages),
                 Kst.at(message.getCreatedAt()));
-        long recipientId = context.isBuyer(userId) ? context.sellerId() : context.buyerId();
+        notifyCounterpart(roomId, context, userId, type, text);
+        events.afterCommit(response);
+        return response;
+    }
+
+    /**
+     * 상대가 이 방을 보고 있지 않을 때만 알린다({@code OFFER-CHAT-012}).
+     *
+     * <p>보고 있는 사람에게는 {@link ChatEventPublisher}가 이미 WebSocket으로 즉시 전달했다
+     * ({@code OFFER-CHAT-009}). 거기에 푸시를 더하면 화면에 떠 있는 메시지를 폰이 한 번 더
+     * 알리고, 읽고 있는 메시지가 알림함에 안 읽음으로 쌓인다.
+     *
+     * <p><b>판정은 방 단위다.</b> 앱을 닫았든 다른 방을 보고 있든 홈 화면에 있든 알린다 —
+     * 회원 단위로 보면 앱을 켜 두고 다른 방을 보는 동안 온 메시지를 알 수 없다.
+     *
+     * <p>전송 트랜잭션 안에서 부른다. 맵 조회뿐이라 트랜잭션을 붙잡고 있지 않는다.
+     */
+    private void notifyCounterpart(long roomId, ChatQueryRepository.Context context, long senderId,
+                                   String type, String text) {
+        long recipientId = context.isBuyer(senderId) ? context.sellerId() : context.buyerId();
+        if (presence.isViewing(roomId, recipientId)) {
+            return;
+        }
         String body = "IMAGE".equals(type) ? "사진을 보냈어요." : preview(text);
         notifications.notifyChatMessage(recipientId, roomId,
                 context.nickname(recipientId) + "님의 새 메시지", body);
-        events.afterCommit(response);
-        return response;
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)

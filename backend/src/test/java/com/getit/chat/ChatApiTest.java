@@ -55,6 +55,7 @@ class ChatApiTest {
     @Autowired PlatformTransactionManager transactions;
     @org.springframework.boot.test.web.server.LocalServerPort int port;
     @Autowired org.springframework.messaging.simp.broker.SimpleBrokerMessageHandler broker;
+    @Autowired ChatRoomPresenceRegistry presence;
     @org.springframework.test.context.bean.override.mockito.MockitoSpyBean ChatImageStorage storage;
     long listingId, orderId, roomId;
     String buyer, seller, outsider, admin;
@@ -112,6 +113,51 @@ class ChatApiTest {
                 .param("id", SELLER).query(Long.class).single()).isZero();
         assertThat(jdbc.sql("SELECT COUNT(*) FROM notification WHERE user_id=:id")
                 .param("id", BUYER).query(Long.class).single()).isZero();
+    }
+
+    /**
+     * 방을 보고 있는 사람에게는 알리지 않는다({@code OFFER-CHAT-012}). WebSocket이 이미
+     * 전달했으므로 폰이 한 번 더 울릴 이유가 없다.
+     *
+     * <p>구독을 끊은 뒤 같은 방에 온 메시지는 다시 알린다 — 표가 닫히는 경로가 새면 그 회원은
+     * 영영 "보고 있다"로 남아 알림이 조용히 멈춘다. 그래서 두 구간을 한 테스트에서 본다.
+     */
+    @Test
+    void watchingTheRoomSuppressesTheNotificationAndLeavingRestoresIt() throws Exception {
+        try (var socket = new RawStompClient(port)) {
+            socket.connect(seller);
+            socket.await("CONNECTED");
+            socket.send("SUBSCRIBE\nid:presence\ndestination:/sub/chat-rooms/" + roomId + "\n\n");
+            awaitSubscription();
+            awaitViewing(true);
+
+            send(buyer, "{\"type\":\"TEXT\",\"text\":\"보고 있는 동안\"}").andExpect(status().isCreated());
+            socket.await("MESSAGE");
+
+            assertThat(chatNotifications()).isZero();
+            assertThat(jdbc.sql("SELECT COUNT(*) FROM notification_delivery").query(Long.class).single()).isZero();
+        }
+        awaitViewing(false);
+
+        send(buyer, "{\"type\":\"TEXT\",\"text\":\"나간 뒤\"}").andExpect(status().isCreated());
+
+        assertThat(chatNotifications()).isEqualTo(1);
+        assertThat(jdbc.sql("SELECT body FROM notification WHERE type='CHAT_MESSAGE_RECEIVED'")
+                .query(String.class).single()).isEqualTo("나간 뒤");
+    }
+
+    private long chatNotifications() {
+        return jdbc.sql("SELECT COUNT(*) FROM notification WHERE type = 'CHAT_MESSAGE_RECEIVED'")
+                .query(Long.class).single();
+    }
+
+    /** 구독·해지 이벤트는 전송 스레드 밖에서 처리된다. 표가 따라올 때까지 기다린다. */
+    private void awaitViewing(boolean expected) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (presence.isViewing(roomId, SELLER) != expected) {
+            if (System.nanoTime() > deadline) { throw new AssertionError("접속 표가 " + expected + "가 되지 않았습니다."); }
+            Thread.sleep(20);
+        }
     }
 
     @Test
