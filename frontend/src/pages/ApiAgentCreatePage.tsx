@@ -18,6 +18,7 @@ import SearchField from '../features/market/SearchField'
 import { ShowCard } from '../features/sell/sellControls'
 
 const inputClass = 'min-h-[44px] w-full min-w-0 rounded-md border border-line bg-surface px-3 text-base text-ink'
+const MAX_UNIT_PRICE = 10_000_000
 // 미리보기용. 지금 고른 대기 시간이면 언제 만료되는지 보여 준다.
 const expiryDate = (minutes: number) => new Date(Math.floor(Date.now() / 60_000) * 60_000 + minutes * 60_000)
 
@@ -280,6 +281,7 @@ export default function ApiAgentCreatePage() {
     event.preventDefault()
     if (!token) return
     if (!performanceId) { setError(new Error('구매할 공연을 선택해주세요.')); return }
+    if (Number(maxUnitPrice) > MAX_UNIT_PRICE) { setError(new Error('장당 최대가격은 1,000만원까지 입력할 수 있어요.')); return }
     // 서버도 같은 것을 막지만(`ZONE_INVALID`) 여기서 끊는다 — 접힌 칸 안의 오타 하나로 왕복할 일이 아니다.
     if (zoneTooMany || zoneTooLong) { setError(new Error(zoneMessage)); setConditionsOpen(true); return }
     setSaving(true); setError(null)
@@ -371,7 +373,7 @@ export default function ApiAgentCreatePage() {
               {cursor && <Button variant="secondary" type="button" busy={searching} onClick={() => void search(true)}>공연 더 보기</Button>}
             </>}
       </fieldset>
-      <div className="grid min-w-0 grid-cols-2 gap-3"><label className="grid min-w-0 gap-1.5 text-sm font-semibold">장당 최대가격<input required min={1000} step={1000} type="number" className={inputClass} value={maxUnitPrice} onChange={(event) => setMaxUnitPrice(event.target.value)} aria-describedby={usingSource ? 'max-price-hint' : undefined} /></label><div className="grid min-w-0 gap-1.5"><label htmlFor="agent-quantity" className="text-sm font-semibold">매수</label><input id="agent-quantity" required min={1} max={20} type="number" className={inputClass} value={quantity} onChange={(event) => setQuantity(event.target.value)} aria-describedby="quantity-hint" /><span id="quantity-hint" className="text-xs text-ink-secondary">1~20매</span></div></div>
+      <div className="grid min-w-0 grid-cols-2 gap-3"><div className="grid min-w-0 gap-1.5"><label htmlFor="agent-max-price" className="text-sm font-semibold">장당 최대가격</label><input id="agent-max-price" required min={1000} max={MAX_UNIT_PRICE} step={1000} inputMode="numeric" type="number" className={inputClass} value={maxUnitPrice} onChange={(event) => setMaxUnitPrice(event.target.value === '' ? '' : String(Math.min(Number(event.target.value), MAX_UNIT_PRICE)))} aria-describedby={`max-price-limit${usingSource ? ' max-price-hint' : ''}`} /><span id="max-price-limit" className="text-xs text-ink-secondary">최대 1,000만원</span></div><div className="grid min-w-0 gap-1.5"><label htmlFor="agent-quantity" className="text-sm font-semibold">매수</label><input id="agent-quantity" required min={1} max={20} type="number" className={inputClass} value={quantity} onChange={(event) => setQuantity(event.target.value)} aria-describedby="quantity-hint" /><span id="quantity-hint" className="text-xs text-ink-secondary">1~20매</span></div></div>
       {usingSource && <p id="max-price-hint" className={`-mt-2 text-xs ${buysNow ? 'font-bold text-ink' : 'text-ink-secondary'}`}>{buysNow ? `지금 가격(${won(source.currentUnitPrice)}) 이상이라 등록하자마자 구매될 수 있어요.` : `지금 가격 ${won(source.currentUnitPrice)}`}</p>}
       <OptionPicker
         label="자동결제 카드" placeholder="카드를 선택하세요" sheetTitle="자동결제 카드 선택"

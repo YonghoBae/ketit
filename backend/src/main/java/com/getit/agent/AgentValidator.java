@@ -33,6 +33,8 @@ public class AgentValidator {
 
     /** 단가는 1,000원 단위다. {@code quantity >= 1}과 함께 승인 금액 하한 2원을 보장한다(ERD §4.5). */
     private static final int UNIT_PRICE_STEP = 1_000;
+    /** 한 번의 자동구매에 과도한 승인 한도가 걸리지 않도록 장당 가격을 1,000만원으로 제한한다. */
+    private static final int MAX_UNIT_PRICE = 10_000_000;
     /** 판매 매물의 등록 상한과 같다. 이를 넘으면 매칭 가능한 매물이 존재할 수 없다. */
     private static final int MAX_QUANTITY = 20;
 
@@ -98,9 +100,9 @@ public class AgentValidator {
 
     private void validatePrices(Candidate c, List<FieldErrorItem> errors) {
         Integer price = c.maxUnitPrice();
-        if (price == null || price < UNIT_PRICE_STEP || price % UNIT_PRICE_STEP != 0) {
+        if (price == null || price < UNIT_PRICE_STEP || price > MAX_UNIT_PRICE || price % UNIT_PRICE_STEP != 0) {
             errors.add(new FieldErrorItem("maxUnitPrice", "MAX_UNIT_PRICE_INVALID",
-                    "장당 최대가격은 1,000원 단위로 입력해 주세요."));
+                    "장당 최대가격은 1,000원 단위로 1,000만원까지 입력해 주세요."));
         }
         Integer quantity = c.quantity();
         if (quantity == null || quantity < 1 || quantity > MAX_QUANTITY) {

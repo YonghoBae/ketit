@@ -845,7 +845,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 |---|---|---|
 | `PERFORMANCE_NOT_FOUND` | `performanceId`가 존재해야 한다 | AP-REG-001 |
 | `SESSION_NOT_IN_PERFORMANCE` | `sessionId`는 해당 공연의 회차여야 한다 | ERD §3.8 |
-| `MAX_UNIT_PRICE_INVALID` | `maxUnitPrice`는 1 이상 정수 KRW이며 1,000원 단위다. `quantity >= 1`과 함께 **자동구매 승인 금액 `payment.total_amount >= 2`를 보장**한다(ERD §4.5). 이 하한이 §4.3의 1원 항목 제외 규칙을 성립시킨다 | AP-REG-001, AP-PAY-002 |
+| `MAX_UNIT_PRICE_INVALID` | `maxUnitPrice`는 1,000원 이상 10,000,000원 이하의 정수 KRW이며 1,000원 단위다. `quantity >= 1`과 함께 **자동구매 승인 금액 `payment.total_amount >= 2`를 보장**한다(ERD §4.5). 이 하한이 §4.3의 1원 항목 제외 규칙을 성립시킨다 | AP-REG-001, AP-PAY-002 |
 | `QUANTITY_INVALID` | `quantity`는 1 이상 20 이하 정수. 판매 매물의 등록 상한과 같아 이 범위 밖의 매칭 불가능한 조건은 저장하지 않는다 | AP-MATCH-007 |
 | `SEAT_TYPE_INVALID` | `seatType`은 `RESERVED`·`STANDING`·`null` | 요구사항 §3.2 |
 | `SEAT_GRADE_INVALID` | `seatGrades` 항목은 문자열이며 배열은 `null`이 아니다 | AP-MATCH-006 |
