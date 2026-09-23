@@ -33,7 +33,7 @@ public class NotificationDelivery extends BaseCreatedAtEntity {
     @Column(nullable = false, length = 20)
     private String channel;
 
-    /** 웹 알림함 원본의 PK이며 논리 참조다. 채팅 알림은 NULL이다. */
+    /** 웹 알림함 원본의 PK이며 논리 참조다. 원본 없이 직접 발송하는 알림은 NULL이다. */
     @Column(name = "notification_id")
     private Long notificationId;
 

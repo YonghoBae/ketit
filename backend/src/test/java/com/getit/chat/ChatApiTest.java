@@ -91,7 +91,7 @@ class ChatApiTest {
     }
 
     @Test
-    void messageCreatesInAppNotificationForCounterpartOnly() throws Exception {
+    void messageCreatesInAppNotificationForCounterpartOnlyWithoutPushSubscription() throws Exception {
         send(buyer, "{\"type\":\"TEXT\",\"text\":\"티켓 전달 장소를 확인해 주세요\"}")
                 .andExpect(status().isCreated());
 
