@@ -133,7 +133,7 @@ const orderStatusText: Record<BuyerOrderItem['status'], string> = {
   REFUND_PENDING: '환불 진행 중', CANCELLED: '취소됨', DISPUTED: '분쟁 접수됨', REFUNDED: '환불 완료',
 }
 
-function ApiOrderCard({ order }: { order: BuyerOrderItem }) {
+export function ApiOrderCard({ order }: { order: BuyerOrderItem }) {
   const startsAt = sessionAt(order.listing.sessionStartsAt)
   return <article className="grid gap-2 rounded-md bg-surface p-4 shadow-sm">
     <div className="flex items-start justify-between gap-3">
@@ -141,7 +141,10 @@ function ApiOrderCard({ order }: { order: BuyerOrderItem }) {
       <span className="shrink-0 rounded-pill bg-green-soft px-2 py-1 text-xs font-bold text-brand-green">{orderStatusText[order.status]}</span>
     </div>
     <div className="flex items-end justify-between gap-3"><p className="text-xs text-ink-secondary">{order.listing.seatGrade} · {order.quantity}매</p><strong className="text-lg">{order.totalAmount.toLocaleString('ko-KR')}원</strong></div>
-    <Link className="mt-1 inline-flex min-h-11 items-center justify-center rounded-md border border-line text-sm font-bold" to={`/trade/${order.id}`}>거래 상세</Link>
+    <div className={`mt-1 grid gap-2 ${order.status === 'CONFIRMED' ? 'grid-cols-2' : ''}`}>
+      <Link className="inline-flex min-h-11 items-center justify-center rounded-md border border-line text-sm font-bold" to={`/trade/${order.id}`}>거래 상세</Link>
+      {order.status === 'CONFIRMED' && <Link className="inline-flex min-h-11 items-center justify-center rounded-md bg-ink text-sm font-bold text-surface" to={`/trade/${order.id}/review`}>리뷰 작성</Link>}
+    </div>
   </article>
 }
 
@@ -170,6 +173,7 @@ function ApiPurchaseHistoryPage() {
   const reload = useCallback(() => setRetry((value) => value + 1), [])
   return <div>
     <h1 className="sr-only">구매 관리</h1>
+    <Link className="mb-3 inline-flex min-h-11 items-center font-bold text-brand-green" to="/my/reviews/write">확정 주문 · 거래 리뷰</Link>
     <div className="mb-3 flex border-b border-line">
       {tabs.map(([id, label]) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)} className={`min-h-11 flex-1 border-b-2 text-sm font-semibold ${tab === id ? 'border-green-deep text-brand-green' : 'border-transparent text-ink-secondary'}`}>{label}</button>)}
     </div>
