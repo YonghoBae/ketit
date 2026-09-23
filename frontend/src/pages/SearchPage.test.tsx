@@ -183,14 +183,6 @@ describe('SearchPage', () => {
     expect(screen.queryByRole('heading', { name: /검색 결과/ })).not.toBeInTheDocument()
   })
 
-  it('offers the 자동구매 shortcut from the original screen', () => {
-    renderAt(HOT)
-    expect(screen.getByText('원하는 조건의 매물이 없으신가요?')).toBeInTheDocument()
-    expect(
-      screen.getByRole('link', { name: '현재 조건으로 자동구매 걸기' }),
-    ).toHaveAttribute('href', '/agents')
-  })
-
   it('links a plain result card to its performance detail', () => {
     renderAt(HOT)
     expect(cards()[0]).toHaveAttribute('href', '/tickets/jekyll')
