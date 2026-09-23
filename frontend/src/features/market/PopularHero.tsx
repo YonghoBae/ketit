@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { Link } from 'react-router'
 import { won } from '../../data/mockData'
 import styles from './PopularHero.module.css'
+import PosterImage from '../common/PosterImage'
 
 export type PopularHeroItem = {
   id: string | number
@@ -19,7 +20,7 @@ function Poster({ item, load, priority, onSettled }: { item: PopularHeroItem; lo
   const [failed, setFailed] = useState(false)
   if (!item.posterUrl || failed) return <div className="grid aspect-[3/4] w-full shrink-0 place-items-center overflow-hidden bg-soft" role="img" aria-label={`${item.title} 포스터 준비 중`}><span aria-hidden="true" className="text-5xl font-black leading-none text-ink opacity-5">K</span></div>
   if (!load) return <div aria-hidden="true" className="aspect-[3/4] w-full shrink-0 overflow-hidden bg-soft" />
-  return <div className="aspect-[3/4] w-full shrink-0 overflow-hidden bg-soft"><img src={item.posterUrl} alt={`${item.title} 포스터`} width={320} height={480} loading={priority ? 'eager' : 'lazy'} decoding="async" fetchPriority={priority ? 'high' : 'auto'} draggable={false} onLoad={onSettled} onError={() => { setFailed(true); onSettled() }} className="size-full select-none object-cover" /></div>
+  return <div className="aspect-[3/4] w-full shrink-0 overflow-hidden bg-soft"><PosterImage src={item.posterUrl} alt={`${item.title} 포스터`} width={320} height={480} sizes="(max-width: 640px) 78vw, (max-width: 1100px) 38vw, 320px" loading={priority ? 'eager' : 'lazy'} decoding="async" fetchPriority={priority ? 'high' : 'auto'} draggable={false} onLoad={onSettled} onError={() => { setFailed(true); onSettled() }} className="size-full select-none object-cover" /></div>
 }
 
 function TicketTear() {

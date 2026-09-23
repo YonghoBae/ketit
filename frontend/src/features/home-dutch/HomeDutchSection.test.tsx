@@ -37,7 +37,10 @@ describe('홈 Dutch', () => {
     const { container } = show(async () => page())
 
     expect(await screen.findByText(item.performanceTitle)).toBeInTheDocument()
-    expect(screen.getByRole('img', { name: `${item.performanceTitle} 포스터` })).toHaveAttribute('src', item.posterUrl)
+    expect(screen.getByRole('img', { name: `${item.performanceTitle} 포스터` })).toHaveAttribute(
+      'src',
+      expect.stringContaining('/api/poster-images?'),
+    )
     expect(screen.getByText('VIP · 1층 · 2열 · 2매')).toBeInTheDocument()
     expect(screen.getByText('80,000원')).toBeInTheDocument()
     expect(screen.getByText('정가 132,000원')).toBeInTheDocument()

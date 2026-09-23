@@ -94,7 +94,8 @@ public class SecurityConfig {
             "/api/search/listings",
             "/api/search/filter-options",
             "/api/push/vapid-public-key",
-            "/api/user-images/*"
+            "/api/user-images/*",
+            "/api/poster-images"
     };
 
     /**

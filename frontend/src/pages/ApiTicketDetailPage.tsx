@@ -6,6 +6,7 @@ import { useAuth } from '../auth/AuthProvider'
 import { won } from '../data/mockData'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
 import PosterImage from '../features/common/PosterImage'
+import { posterImageUrl } from '../features/common/posterImageUrl'
 import { ShieldIcon } from '../AppShell/icons'
 import { atFloor } from '../features/home-dutch/model'
 import DutchPriceBlock from '../features/ticket/DutchPriceBlock'
@@ -72,7 +73,7 @@ export default function ApiTicketDetailPage() {
             없는 경우만 다뤄, 이미지가 깨지면 그대로 깨진 이미지가 남았다. 흐린 배경은 URL이
             있을 때만 깔린다 — 같은 URL이라 이미지가 실패하면 배경도 비고, 그때는 `bg-ink`가
             그대로 보인다. */}
-        {performance.posterUrl && <div aria-hidden="true" className="absolute inset-0 scale-125 bg-cover bg-center opacity-45 blur-xl" style={{ backgroundImage: `url(${performance.posterUrl})` }} />}
+        {performance.posterUrl && <div aria-hidden="true" className="absolute inset-0 scale-125 bg-cover bg-center opacity-45 blur-xl" style={{ backgroundImage: `url(${posterImageUrl(performance.posterUrl, 480, 'jpeg')})` }} />}
         <PosterImage src={performance.posterUrl} alt={`${performance.title} 포스터`} width={320} height={480} className="relative aspect-[2/3] h-[236px] w-auto rounded-md bg-soft object-cover shadow-md md:h-auto md:w-full" />
       </div>
 
