@@ -262,6 +262,23 @@ class PerformanceCatalogApiTest {
                 .andExpect(status().isNotFound());
     }
 
+    @Test
+    @DisplayName("관리자가 정한 공연 구역은 매물 유무와 무관하게 입력 순서대로 공개한다")
+    void returnsManagedSeatZonesInDisplayOrder() throws Exception {
+        insertPerformance(403, "공식 구역 공연", null, null, "2099-01-01", "2099-12-31", false, "{}");
+        jdbcClient.sql("""
+                        INSERT INTO performance_seat_zone(performance_id, name, display_order)
+                        VALUES (403, 'VIP석', 2), (403, 'R석', 0), (403, 'S석', 1)
+                        """).update();
+
+        mockMvc.perform(get("/api/performances/403/seat-zones"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.performanceId").value(403))
+                .andExpect(jsonPath("$.zones[0]").value("R석"))
+                .andExpect(jsonPath("$.zones[1]").value("S석"))
+                .andExpect(jsonPath("$.zones[2]").value("VIP석"));
+    }
+
     private void insertSeatListing(long sessionId, int floor, String zone, String status) {
         jdbcClient.sql("""
                         INSERT INTO listing(seller_id,session_id,type,quantity,seat_type,seat_grade,floor,zone,row_no,
