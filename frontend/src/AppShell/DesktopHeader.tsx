@@ -7,7 +7,7 @@ import TextField from '../features/common/TextField'
 import { PlusIcon, UserIcon } from './icons'
 import NotificationBell from './NotificationBell'
 import { notificationLabel } from './notificationBellLabel'
-import { useUnreadNotifications } from '../features/notifications/UnreadNotifications'
+import { useUnreadNotifications } from '../features/notifications/unreadNotificationsContext'
 import { isNavActive } from './navActive'
 import { useAuth } from '../auth/AuthProvider'
 

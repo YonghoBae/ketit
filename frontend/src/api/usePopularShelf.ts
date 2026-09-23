@@ -11,6 +11,8 @@ type State = {
   retry: () => void
 }
 
+type RequestState = Omit<State, 'retry'> & { key: string }
+
 /** `GET /api/performances/popular`의 최대 요청 건수. */
 const REQUEST_LIMIT = 20
 
@@ -20,22 +22,23 @@ const REQUEST_LIMIT = 20
  * 건수에 관계없이 서버가 반환한 순위를 그대로 표시한다.
  */
 export function usePopularShelf(genre: string): State {
-  const [state, setState] = useState<Omit<State, 'retry'>>({ items: [], loading: true, error: null })
   const [revision, setRevision] = useState(0)
+  const key = `${genre}\u0000${revision}`
+  const [state, setState] = useState<RequestState>({ key, items: [], loading: true, error: null })
 
   useEffect(() => {
     let active = true
     const controller = new AbortController()
-    setState({ items: [], loading: true, error: null })
 
     catalogApi.popularPerformances({ limit: REQUEST_LIMIT, genre: genre || undefined }, controller.signal)
       .then((page) => {
         if (!active) return
-        setState({ items: page.items, loading: false, error: null })
+        setState({ key, items: page.items, loading: false, error: null })
       })
       .catch((error) => {
         if (!active) return
         setState({
+          key,
           items: [],
           loading: false,
           error: error instanceof Error ? error : new Error('인기 순위를 불러오지 못했습니다.'),
@@ -46,7 +49,8 @@ export function usePopularShelf(genre: string): State {
       active = false
       controller.abort()
     }
-  }, [genre, revision])
+  }, [genre, key])
 
-  return { ...state, retry: () => setRevision((value) => value + 1) }
+  const current = state.key === key ? state : { key, items: [], loading: true, error: null }
+  return { ...current, retry: () => setRevision((value) => value + 1) }
 }

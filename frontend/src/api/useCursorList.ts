@@ -27,6 +27,7 @@ export function useCursorList<T>(load: CursorLoader<T>, reloadKey = 0) {
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState<Error | null>(null)
   const [moreError, setMoreError] = useState<Error | null>(null)
+  const [loadedKey, setLoadedKey] = useState(reloadKey)
   // 첫 페이지와 더 보기 요청을 한 곳에서 관리한다. reloadKey가 바뀌거나 새 요청이 시작되면
   // 진행 중인 요청을 취소하고, 취소 신호를 무시한 늦은 응답도 세대 번호로 걸러 낸다.
   const activeController = useRef<AbortController | null>(null)
@@ -43,10 +44,6 @@ export function useCursorList<T>(load: CursorLoader<T>, reloadKey = 0) {
     const controller = new AbortController()
     activeController.current = controller
     const generation = ++requestGeneration.current
-    setLoading(true)
-    setLoadingMore(false)
-    setError(null)
-    setMoreError(null)
     latest.current(undefined, controller.signal)
       .then((page) => {
         if (controller.signal.aborted || generation !== requestGeneration.current) return
@@ -54,12 +51,19 @@ export function useCursorList<T>(load: CursorLoader<T>, reloadKey = 0) {
         setPricedAt(page.pricedAt)
         setCursor(page.nextCursor)
         setLoading(false)
+        setLoadingMore(false)
+        setError(null)
+        setMoreError(null)
+        setLoadedKey(reloadKey)
         activeController.current = null
       })
       .catch((cause: Error) => {
         if (controller.signal.aborted || generation !== requestGeneration.current) return
         setError(cause)
         setLoading(false)
+        setLoadingMore(false)
+        setMoreError(null)
+        setLoadedKey(reloadKey)
         activeController.current = null
       })
     return () => {
@@ -106,7 +110,17 @@ export function useCursorList<T>(load: CursorLoader<T>, reloadKey = 0) {
       })
   }, [cursor, loading, loadingMore])
 
-  return { items, pricedAt, loading, loadingMore, error, moreError, hasNext: cursor !== null, loadMore }
+  const reloading = loadedKey !== reloadKey
+  return {
+    items,
+    pricedAt,
+    loading: reloading || loading,
+    loadingMore: reloading ? false : loadingMore,
+    error: reloading ? null : error,
+    moreError: reloading ? null : moreError,
+    hasNext: cursor !== null,
+    loadMore,
+  }
 }
 
 /** 목록 항목의 동일성 기준. 두 엔드포인트 모두 `listingId`가 유일하다. */

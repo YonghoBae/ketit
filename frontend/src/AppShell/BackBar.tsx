@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import BackButton from './BackButton'
 import { notificationLabel } from './notificationBellLabel'
-import { useUnreadNotifications } from '../features/notifications/UnreadNotifications'
+import { useUnreadNotifications } from '../features/notifications/unreadNotificationsContext'
 
 export type BackBarAction = {
   /** 아이콘 액션. 텍스트 액션(`text`)이면 비운다. */

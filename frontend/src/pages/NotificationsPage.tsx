@@ -7,8 +7,8 @@ import { buttonClass } from '../features/common/buttonStyles'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
 import { EmptyNote } from '../features/my/ui'
 import { noticeAt } from '../features/common/datetime'
-import { useUnreadNotifications } from '../features/notifications/UnreadNotifications'
 import Modal from '../features/common/Modal'
+import { useUnreadNotifications } from '../features/notifications/unreadNotificationsContext'
 
 function destination(item: NotificationItem): string | null {
   if (!item.refId) return null

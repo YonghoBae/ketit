@@ -3,7 +3,7 @@ import { CalendarIcon, SearchIcon } from './icons'
 import Brand from './Brand'
 import NotificationBell from './NotificationBell'
 import { notificationLabel } from './notificationBellLabel'
-import { useUnreadNotifications } from '../features/notifications/UnreadNotifications'
+import { useUnreadNotifications } from '../features/notifications/unreadNotificationsContext'
 
 const iconButton =
   'grid size-11 shrink-0 place-items-center rounded-full text-ink transition-colors active:bg-soft'

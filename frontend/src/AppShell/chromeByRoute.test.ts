@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import appSource from '../App.tsx?raw'
 import myHomeSource from '../pages/my/MyHomePage.tsx?raw'
 import { chromeFor } from './AppShell'
-import { tabs } from './MobileBottomNav'
+import { tabs } from './mobileTabs'
 
 /**
  * 크롬 표 누락은 조용히 지나간다 — 오류도 경고도 없이 뒤로 버튼만 사라진다.
