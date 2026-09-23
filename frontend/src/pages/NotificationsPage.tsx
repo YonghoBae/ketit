@@ -8,6 +8,7 @@ import { ErrorState, LoadingState } from '../features/common/AsyncState'
 import { EmptyNote } from '../features/my/ui'
 import { noticeAt } from '../features/common/datetime'
 import { useUnreadNotifications } from '../features/notifications/UnreadNotifications'
+import Modal from '../features/common/Modal'
 
 function destination(item: NotificationItem): string | null {
   if (!item.refId) return null
@@ -28,6 +29,9 @@ export default function NotificationsPage() {
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [readingId, setReadingId] = useState<number | null>(null)
+  const [readingAll, setReadingAll] = useState(false)
+  const [deletingId, setDeletingId] = useState<number | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<NotificationItem | null>(null)
 
   const load = useCallback(async (cursor?: string) => {
     if (!token) return
@@ -70,10 +74,46 @@ export default function NotificationsPage() {
     }
   }
 
+  async function markAllRead() {
+    if (!token || unreadCount === 0) return
+    setReadingAll(true)
+    setError(null)
+    try {
+      const result = await accountApi.readAllNotifications(token)
+      setUnreadCount(result.unreadCount)
+      setHeaderUnreadCount(result.unreadCount)
+      setItems((current) => unreadOnly ? [] : current.map((item) => item.readAt
+        ? item
+        : { ...item, readAt: new Date().toISOString() }))
+    } catch (cause) {
+      setError(cause)
+    } finally {
+      setReadingAll(false)
+    }
+  }
+
+  async function deleteNotification() {
+    if (!token || !pendingDelete) return
+    const id = pendingDelete.id
+    setDeletingId(id)
+    setError(null)
+    try {
+      const result = await accountApi.deleteNotification(token, id)
+      setUnreadCount(result.unreadCount)
+      setHeaderUnreadCount(result.unreadCount)
+      setItems((current) => current.filter((item) => item.id !== id))
+      setPendingDelete(null)
+    } catch (cause) {
+      setError(cause)
+    } finally {
+      setDeletingId(null)
+    }
+  }
+
   return (
     <div className="grid gap-5">
       <div className="flex items-end justify-between gap-4">
-        <div><h1 className="sr-only">알림</h1><p className="mt-1 text-sm text-ink-secondary">안 읽은 알림 {unreadCount}개</p></div>
+        <div className="flex items-center gap-3"><h1 className="sr-only">알림</h1><p className="text-sm text-ink-secondary">안 읽은 알림 {unreadCount}개</p>{unreadCount > 0 && <button type="button" disabled={readingAll} onClick={() => void markAllRead()} className="min-h-11 px-1 text-sm font-bold text-green-deep">{readingAll ? '처리 중…' : '모두 읽음'}</button>}</div>
         <div role="group" aria-label="알림 필터" className="flex rounded-md bg-soft p-1">
           {[{ value: false, label: '전체' }, { value: true, label: '안 읽음' }].map((option) => <button key={option.label} type="button" aria-pressed={unreadOnly === option.value} onClick={() => setUnreadOnly(option.value)} className={`min-h-[40px] rounded-sm px-3 text-sm font-bold ${unreadOnly === option.value ? 'bg-surface text-ink shadow-sm' : 'text-ink-secondary'}`}>{option.label}</button>)}
         </div>
@@ -84,11 +124,15 @@ export default function NotificationsPage() {
       ) : (
         <ul className="grid gap-3">{items.map((item) => {
           const to = destination(item)
-          return <li key={item.id} className={`rounded-md border p-4 ${item.readAt ? 'border-line bg-surface' : 'border-green-line bg-green-soft'}`}><article className="grid gap-2"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><div className="flex items-center gap-2">{!item.readAt && <span className="size-2 shrink-0 rounded-full bg-green" aria-label="안 읽음" />}<h2 className="font-bold text-ink">{item.title}</h2></div><p className="mt-1 text-sm leading-6 text-ink-secondary">{item.body}</p></div><time className="shrink-0 text-xs text-ink-secondary" dateTime={item.createdAt}>{noticeAt(item.createdAt)}</time></div><div className="flex justify-end gap-2">{!item.readAt && <Button variant="secondary" disabled={readingId === item.id} onClick={() => void markRead(item)}>{readingId === item.id ? '처리 중…' : '읽음 처리'}</Button>}{to && <Link className={buttonClass('secondary')} to={to} onClick={() => void markRead(item)}>관련 내용 보기</Link>}</div></article></li>
+          return <li key={item.id} className={`rounded-md border p-4 ${item.readAt ? 'border-line bg-surface' : 'border-green-line bg-green-soft'}`}><article className="grid gap-2"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><div className="flex items-center gap-2">{!item.readAt && <span className="size-2 shrink-0 rounded-full bg-green" aria-label="안 읽음" />}<h2 className="font-bold text-ink">{item.title}</h2></div><p className="mt-1 text-sm leading-6 text-ink-secondary">{item.body}</p></div><time className="shrink-0 text-xs text-ink-secondary" dateTime={item.createdAt}>{noticeAt(item.createdAt)}</time></div><div className="flex flex-wrap justify-end gap-2"><Button variant="secondary" disabled={deletingId === item.id} onClick={() => setPendingDelete(item)}>삭제</Button>{!item.readAt && <Button variant="secondary" disabled={readingId === item.id} onClick={() => void markRead(item)}>{readingId === item.id ? '처리 중…' : '읽음 처리'}</Button>}{to && <Link className={buttonClass('secondary')} to={to} onClick={() => void markRead(item)}>관련 내용 보기</Link>}</div></article></li>
         })}</ul>
       )}
       {hasNext && <Button variant="secondary" disabled={loadingMore} onClick={() => nextCursor && void load(nextCursor)}>{loadingMore ? '불러오는 중…' : '알림 더 보기'}</Button>}
-      <p className="text-center text-xs text-ink-secondary">알림은 삭제하거나 읽지 않음으로 되돌릴 수 없습니다.</p>
+      <p className="text-center text-xs text-ink-secondary">삭제한 알림은 내 알림함에서 숨겨지며 되돌릴 수 없습니다.</p>
+      <Modal open={pendingDelete !== null} onClose={() => { if (deletingId === null) setPendingDelete(null) }} title="알림을 삭제할까요?" placement="bottom">
+        <p className="text-sm leading-6 text-ink-secondary">삭제한 알림은 내 알림함에서 숨겨지며 다시 확인할 수 없습니다.</p>
+        <div className="mt-5 grid grid-cols-2 gap-2"><Button variant="secondary" disabled={deletingId !== null} onClick={() => setPendingDelete(null)}>취소</Button><Button variant="danger" busy={deletingId !== null} onClick={() => void deleteNotification()}>삭제</Button></div>
+      </Modal>
     </div>
   )
 }

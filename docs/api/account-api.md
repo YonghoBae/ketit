@@ -1174,7 +1174,7 @@ SMS 보조 알림은 `phone_verified_at`이 기록된 번호로만 발송한다(
 
 ## 7. 알림함 API
 
-`notification`과 발송 대기 항목은 결과 트랜잭션 안에서 저장되고, 발송은 트랜잭션 밖 스케줄러가 회원이 켠 채널로 수행한다(`AP-NOTIFY-001~003`이 정본). 이 절은 **저장된 알림을 사용자가 읽는 표면만** 정의한다. 알림 삭제와 읽음 취소는 만들지 않으므로 그 경로 호출은 404다(`ACC-NOTIF-001`).
+`notification`과 발송 대기 항목은 결과 트랜잭션 안에서 저장되고, 발송은 트랜잭션 밖 스케줄러가 회원이 켠 채널로 수행한다(`AP-NOTIFY-001~003`이 정본). 삭제는 원본을 물리 삭제하지 않고 `dismissed_at`으로 본인의 알림함에서만 숨긴다. 읽음 취소는 제공하지 않는다(`ACC-NOTIF-001`).
 
 ### GET /api/notifications
 
@@ -1217,7 +1217,7 @@ SMS 보조 알림은 `phone_verified_at`이 기록된 번호로만 발송한다(
 }
 ```
 
-- `unreadCount`는 그 회원의 `read_at IS NULL` 전체 개수이며 현재 페이지에 한정되지 않는다.
+- `unreadCount`는 그 회원의 `read_at IS NULL AND dismissed_at IS NULL` 전체 개수이며 현재 페이지에 한정되지 않는다.
 - `refId`는 관련 리소스의 PK(주로 `order.id` 또는 `agent.id`)이고 논리 참조다.
 - `body`에는 제공자 원문 payload, 카드번호 전체, CVC, 기관 인증정보, 내부 정기결제 식별자가 들어가지 않는다(공통 비노출 규칙).
 
@@ -1237,6 +1237,22 @@ SMS 보조 알림은 `phone_verified_at`이 기록된 번호로만 발송한다(
 | `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
 
 - **요구사항**: ACC-NOTIF-001
+
+### POST /api/notifications/read-all
+
+본인의 표시 중인 모든 안 읽은 알림에 최초 읽은 시각을 기록한다. 이미 모두 읽었어도 `200 OK`이며 자연 멱등이다.
+
+```json
+{ "unreadCount": 0 }
+```
+
+### DELETE /api/notifications/{notificationId}
+
+알림 원본과 발송 기록을 보존하면서 본인의 알림함에서 숨긴다. `dismissed_at`이 이미 있으면 그대로 `200 OK`를 반환한다. 타인의 알림은 `403 FORBIDDEN`, 없는 알림은 `404 NOTIFICATION_NOT_FOUND`다.
+
+```json
+{ "unreadCount": 0 }
+```
 
 ### POST /api/notifications/{notificationId}/read
 
@@ -1657,6 +1673,8 @@ VAPID 공개키를 조회한다(추가 결정 D3).
 | `GET /api/users/{userId}/violations` | ACC-SANCT-001, ACC-SANCT-005 (추가 결정 D2) |
 | `GET /api/notifications` | ACC-NOTIF-001 |
 | `POST /api/notifications/{notificationId}/read` | ACC-NOTIF-001 |
+| `POST /api/notifications/read-all` | ACC-NOTIF-001 |
+| `DELETE /api/notifications/{notificationId}` | ACC-NOTIF-001 |
 | `GET /api/linked-accounts` | ACC-BANK-001, ACC-BANK-004, ACC-BANK-005 |
 | `GET /api/users/me/points` | ESCROW-PT-003, ESCROW-PT-005(`escrow-order-requirements.md` 정본) |
 | `GET /api/push/vapid-public-key` | 추가 결정 D3 (근거 ACC-PUSH-001) |
@@ -1687,7 +1705,7 @@ VAPID 공개키를 조회한다(추가 결정 D3).
 | ACC-BANK-003 | §8.1 — 10분 만료, 5회 실패 후 폐기, 기존 인증 계좌 불변 |
 | ACC-BANK-004 | §8.1, `GET /api/linked-accounts`의 `verified` + `pending` 동시 노출 |
 | ACC-BANK-005 | §8.1, `GET /api/linked-accounts`가 계좌 0건에도 200(구매자에겐 문제 없음). 등록 시행 지점은 `listing-api.md`의 `LIST-REG-007` |
-| ACC-NOTIF-001 | `GET /api/notifications`(최신순, `unreadCount`, 본인 한정), `POST /api/notifications/{notificationId}/read`(첫 시각 보존, 타인 403). 삭제·읽음 취소 부재(404) |
+| ACC-NOTIF-001 | `GET /api/notifications`(최신순, `unreadCount`, 본인 한정), 건별·전체 읽음(첫 시각 보존), 사용자별 숨김(`dismissed_at`, 타인 403). 읽음 취소 부재(404) |
 | ACC-PROF-001 | `POST /api/auth/signup` 부수효과 1, `GET /api/users/me` |
 | ACC-PROF-002 | `PATCH /api/users/me` — `version` 필수, 409 `VERSION_CONFLICT`·`NICKNAME_DUPLICATE`, 타인 변경 경로 부재 |
 | ACC-PROF-003 | `PATCH /api/users/me`(스키마에 `reviewScore` 없음 → 400), `POST /api/orders/{orderId}/reviews`(유일한 쓰기 경로는 리뷰 평균 재계산) |

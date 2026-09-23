@@ -59,4 +59,28 @@ describe('NotificationsPage', () => {
     await waitFor(() => expect(urls.some((url) => url.includes('cursor=next'))).toBe(true))
     expect(screen.getByText('정산이 완료되었습니다')).toBeInTheDocument()
   })
+
+  it('모든 알림을 읽음 처리하고 선택한 알림을 확인 후 삭제한다', async () => {
+    const requests: { url: string; method?: string }[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input); requests.push({ url, method: init?.method })
+      if (url.endsWith('/api/notifications/read-all')) return new Response(JSON.stringify({ unreadCount: 0 }))
+      if (url.endsWith('/api/notifications/8804') && init?.method === 'DELETE') return new Response(JSON.stringify({ unreadCount: 0 }))
+      return new Response(JSON.stringify({ items: [unread, read], nextCursor: null, hasNext: false, unreadCount: 1 }))
+    }))
+    const user = userEvent.setup()
+    render(<MemoryRouter><NotificationsPage /></MemoryRouter>)
+
+    await screen.findByText('안 읽은 알림 1개')
+    await user.click(screen.getByRole('button', { name: '모두 읽음' }))
+    expect(await screen.findByText('안 읽은 알림 0개')).toBeInTheDocument()
+    expect(requests).toContainEqual(expect.objectContaining({ url: expect.stringContaining('/api/notifications/read-all'), method: 'POST' }))
+
+    const settlement = screen.getByText('정산이 완료되었습니다').closest('li')!
+    await user.click(within(settlement).getByRole('button', { name: '삭제' }))
+    expect(screen.getByRole('heading', { name: '알림을 삭제할까요?' })).toBeInTheDocument()
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '삭제' }))
+    await waitFor(() => expect(screen.queryByText('정산이 완료되었습니다')).not.toBeInTheDocument())
+    expect(requests).toContainEqual(expect.objectContaining({ url: expect.stringContaining('/api/notifications/8804'), method: 'DELETE' }))
+  })
 })
