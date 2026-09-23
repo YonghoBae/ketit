@@ -1480,16 +1480,19 @@ VAPID 공개키를 조회한다(추가 결정 D3).
 {
   "endpoint": "https://web.push.apple.com/abc123",
   "p256dh": "aGVsbG8",
-  "auth": "YXV0aA"
+  "auth": "YXV0aA",
+  "installationId": "f93dd1ba-80ca-49a7-949b-88ac3fb826ef"
 }
 ```
 
-- 세 필드는 브라우저가 주는 이름을 그대로 쓴다 — 프론트에서 이름을 바꿔 담으면 그 매핑이 또 하나의 계약이 된다.
+- `endpoint`·`p256dh`·`auth`는 브라우저가 주는 이름을 그대로 쓴다.
+- `installationId`는 브라우저 설치에서 한 번 만들고 유지하는 16~64자 식별자다. endpoint가 갱신돼도 같은 설치의 이전 행을 교체하기 위해 사용한다.
 - `p256dh`·`auth`는 브라우저의 본문 암호화 재료다. **어떤 응답에도 되돌려주지 않는다.**
 
 응답 `204 No Content`
 
 - **같은 `endpoint`로 다시 등록해도 행이 늘지 않는다.** 기존 행의 `user_id`·`p256dh`·`auth`만 갱신된다 — 재구독 시 브라우저가 같은 `endpoint`를 주므로, 멱등이 아니면 같은 기기에 알림이 여러 번 간다(`ACC-PUSH-001`).
+- **같은 사용자·`installationId`로 다른 endpoint를 등록하면 기존 행의 endpoint를 교체한다.** 다른 설치의 구독은 유지한다.
 - **다른 사용자가 같은 `endpoint`로 등록하면 소유자가 그 사용자로 바뀐다.** 기기를 다른 계정이 쓰는 상황(공유 브라우저 재로그인 등)이며, 별도의 확인 절차는 없다.
 
 상태·`version` 선행조건: 없음. `push_subscription`은 `version`을 두지 않는다.
@@ -1504,7 +1507,7 @@ VAPID 공개키를 조회한다(추가 결정 D3).
 |---|---|---|
 | `MALFORMED_REQUEST` | 400 | 스키마에 없는 필드 포함 |
 | `UNAUTHENTICATED` | 401 | 토큰 없음·만료 |
-| `VALIDATION_FAILED` | 422 | `endpoint`가 절대 https URL이 아니거나 512자 초과, `p256dh`·`auth`가 base64url 문자열이 아님 |
+| `VALIDATION_FAILED` | 422 | `endpoint`가 절대 https URL이 아니거나 512자 초과, `p256dh`·`auth`가 base64url 문자열이 아니거나 `installationId` 형식이 잘못됨 |
 | `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
 
 - **요구사항**: ACC-PUSH-001

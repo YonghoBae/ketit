@@ -1052,12 +1052,13 @@ erDiagram
 |---|---|---|---|---|---|---|
 | `id` | `BIGINT` | NOT NULL, AI | PK | — | 비노출 | 구독 식별자 |
 | `user_id` | `BIGINT` | NOT NULL | FK → `user.id` | `ix_push_subscription_user (user_id)` | 비노출 | 구독 소유자 |
+| `installation_id` | `VARCHAR(64)` | NULL | — | `ux_push_subscription_installation (user_id, installation_id)` | 비노출 | 브라우저 설치 식별자. 기존 행은 NULL이며 다음 등록 때 채운다 |
 | `endpoint` | `VARCHAR(512)` | NOT NULL | — | `ux_push_subscription_endpoint (endpoint)` | 비노출 | 브라우저 푸시 서비스 URL |
 | `p256dh` | `VARCHAR(255)` | NOT NULL | — | — | 비노출 | 본문 암호화 공개키. 브라우저가 만든 재료이며 제공자 비밀값은 아니지만 응답에 나갈 이유가 없다 |
 | `auth` | `VARCHAR(64)` | NOT NULL | — | — | 비노출 | 본문 암호화 인증 비밀값. `p256dh`와 같은 이유로 비노출이다 |
 | `created_at` | `DATETIME(6)` | NOT NULL | — | — | 비노출 | 구독 등록 시각 |
 
-`endpoint` 유니크가 등록을 멱등하게 만든다. 같은 브라우저가 재구독하면 같은 값이 오므로 그때는 새 행을 만들지 않고 `user_id`만 갱신한다 — 기기를 다른 계정이 쓰면 소유자가 그렇게 바뀐다(`ACC-PUSH-001`). 길이 512는 utf8mb4에서 2048바이트로 MySQL 인덱스 한도 3072 안이며, 애플 엔드포인트는 200자 안쪽이고 FCM이 가장 길다.
+`endpoint` 유니크가 동일 endpoint 등록을 멱등하게 만들고, `(user_id, installation_id)` 유니크가 같은 브라우저 설치의 갱신된 endpoint를 한 행으로 유지한다. 다른 설치의 구독은 각각 남아 여러 기기로 알림을 보낼 수 있다. 길이 512는 utf8mb4에서 2048바이트로 MySQL 인덱스 한도 3072 안이며, 애플 엔드포인트는 200자 안쪽이고 FCM이 가장 길다.
 
 ### 3.30 `notification_channel_setting` (2026-09-09 신설)
 
@@ -1153,10 +1154,11 @@ CREATE INDEX ix_listing_recovery ON listing (status, deleted_at, created_at, id)
 CREATE INDEX ix_payment_recovery ON payment (status, unknown_since, updated_at);
 CREATE UNIQUE INDEX ux_user_session_token ON user_session (refresh_token_hash);
 CREATE UNIQUE INDEX ux_push_subscription_endpoint ON push_subscription (endpoint);
+CREATE UNIQUE INDEX ux_push_subscription_installation ON push_subscription (user_id, installation_id);
 CREATE UNIQUE INDEX ux_notification_delivery_dedup ON notification_delivery (user_id, channel, dedup_key);
 ```
 
-위 목록 중 `ux_user_email`·`ux_chat_room_listing_buyer`·`ux_review_order`·`ux_user_session_token`·`ux_push_subscription_endpoint`·`ux_notification_delivery_dedup`은 §3.20–§3.26, §3.31의 새 테이블·컬럼과 함께 들어온 것이며 근거는 각 절이 인용한다. `ix_listing_recovery`에 `deleted_at`이 들어간 이유는 `AVAILABLE` 매물 복구 스캔과 회차 경과 비활성 스케줄러가 둘 다 `status = 'AVAILABLE' AND deleted_at IS NULL`을 함께 읽기 때문이다(§3.6).
+위 목록 중 `ux_user_email`·`ux_chat_room_listing_buyer`·`ux_review_order`·`ux_user_session_token`·`ux_push_subscription_endpoint`·`ux_push_subscription_installation`·`ux_notification_delivery_dedup`은 §3.20–§3.26, §3.31의 새 테이블·컬럼과 함께 들어온 것이며 근거는 각 절이 인용한다. `ix_listing_recovery`에 `deleted_at`이 들어간 이유는 `AVAILABLE` 매물 복구 스캔과 회차 경과 비활성 스케줄러가 둘 다 `status = 'AVAILABLE' AND deleted_at IS NULL`을 함께 읽기 때문이다(§3.6).
 
 `ix_agent_candidate`의 성능 한계(명시): 후보 선별은 `max_unit_price >= :price` 범위 조건과 `session_id IS NULL OR session_id = :id` 형태의 OR 조건을 `created_at`·`id`보다 **앞선** 컬럼에서 쓴다. 범위·OR 술어 뒤에 오는 컬럼은 인덱스가 정렬 순서를 제공하지 못한다. 그래서 우선순위 정렬은 filesort로 떨어진다. 6주 데모 규모(공연당 에이전트 수백 건)에서는 이 정도로 충분하다. 후보 스캔 건수가 커지면 `(status, performance_id, quantity, created_at, id)`로 정렬 축을 앞당기고 가격·회차는 필터로 미루는 형태를 재검토한다.
 

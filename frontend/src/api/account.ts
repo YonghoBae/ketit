@@ -110,7 +110,7 @@ export const accountApi = {
    * 구독 등록. 필드 이름은 브라우저가 주는 그대로다 — 여기서 바꿔 담으면
    * 그 매핑이 또 하나의 계약이 된다.
    */
-  registerPushSubscription: (token: string, body: { endpoint: string; p256dh: string; auth: string }) =>
+  registerPushSubscription: (token: string, body: { endpoint: string; p256dh: string; auth: string; installationId: string }) =>
     apiRequest<void>('/api/push/subscriptions', { method: 'POST', token, body }),
   /** 구독 해지. 이미 없는 구독이어도 204다. */
   unregisterPushSubscription: (token: string, endpoint: string) =>
