@@ -2,10 +2,21 @@ package com.getit.chat;
 
 import java.net.URI;
 import java.net.http.*;
+import java.util.*;
 import java.util.concurrent.*;
 
 /** 실제 HTTP 업그레이드/STOMP 프레임을 사용하여 인터셉터만 모킹한 테스트의 빈틈을 막는다. */
 final class RawStompClient implements AutoCloseable, WebSocket.Listener {
+    /**
+     * 핸드셰이크와 프레임 대기에 쓰는 제한시간.
+     *
+     * <p>넉넉한 이유는 CI 때문이다. 배포 파이프라인이 프론트 빌드와 백엔드 테스트를
+     * 병렬로 돌려서, 장비가 밀리면 핸드셰이크와 첫 프레임까지 10초를 넘긴다(빌드 109·137이
+     * 같은 자리에서 실패했다). 이 단언이 지키려는 것은 "서버가 이 프레임을 보낸다"이지
+     * "10초 안에 보낸다"가 아니므로, 기다리는 쪽을 늘린다.
+     */
+    private static final int AWAIT_TIMEOUT_SECONDS = 30;
+
     final BlockingQueue<String> frames = new LinkedBlockingQueue<>();
     final CompletableFuture<Integer> closed = new CompletableFuture<>();
     private final StringBuilder partial = new StringBuilder();
@@ -14,7 +25,8 @@ final class RawStompClient implements AutoCloseable, WebSocket.Listener {
 
     RawStompClient(int port) throws Exception {
         socket = client.newWebSocketBuilder().subprotocols("v12.stomp")
-                .buildAsync(URI.create("ws://localhost:" + port + "/ws-chat"), this).get(10, TimeUnit.SECONDS);
+                .buildAsync(URI.create("ws://localhost:" + port + "/ws-chat"), this)
+                .get(AWAIT_TIMEOUT_SECONDS, TimeUnit.SECONDS);
     }
 
     void send(String frame) { socket.sendText(frame + "\0", true).join(); }
@@ -23,12 +35,18 @@ final class RawStompClient implements AutoCloseable, WebSocket.Listener {
                 + (token == null ? "" : "Authorization:Bearer " + token + "\n") + "\n");
     }
     String await(String prefix) throws Exception {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        List<String> seen = new ArrayList<>();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(AWAIT_TIMEOUT_SECONDS);
         while (System.nanoTime() < deadline) {
             String frame = frames.poll(1, TimeUnit.SECONDS);
-            if (frame != null && frame.startsWith(prefix)) { return frame; }
+            if (frame == null) { continue; }
+            if (frame.startsWith(prefix)) { return frame; }
+            // 기대한 프레임이 아니면 버리되 무엇을 버렸는지는 남긴다 — 실패했을 때
+            // "아무것도 안 왔다"와 "다른 게 왔다"를 구분할 수 없으면 원인을 못 찾는다.
+            seen.add(frame.lines().findFirst().orElse(""));
         }
-        throw new AssertionError("STOMP " + prefix + " 프레임을 받지 못했습니다.");
+        throw new AssertionError("STOMP " + prefix + " 프레임을 " + AWAIT_TIMEOUT_SECONDS
+                + "초 안에 받지 못했습니다. 그동안 받은 프레임: " + seen);
     }
     @Override public void onOpen(WebSocket webSocket) { webSocket.request(1); }
     @Override public CompletionStage<?> onText(WebSocket ws, CharSequence data, boolean last) {
