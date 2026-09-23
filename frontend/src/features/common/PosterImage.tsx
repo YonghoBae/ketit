@@ -1,5 +1,5 @@
 import { useState, type ImgHTMLAttributes } from 'react'
-import { canOptimizePoster, posterImageUrl, posterSrcSet, posterWidths } from './posterImageUrl'
+import { canOptimizePoster, posterImageUrl, posterOriginalUrl, posterSrcSet, posterWidths } from './posterImageUrl'
 
 type Props = Omit<ImgHTMLAttributes<HTMLImageElement>, 'src'> & {
   src?: string | null
@@ -43,6 +43,7 @@ function FallbackMark() {
 
 function PosterImageSource({ src, alt = '', fallbackLabel = '이미지 준비 중', className = '', width, sizes, onError, ...props }: Props) {
   const [failed, setFailed] = useState(false)
+  const [useOriginal, setUseOriginal] = useState(false)
 
   if (!src || failed) {
     return (
@@ -59,8 +60,8 @@ function PosterImageSource({ src, alt = '', fallbackLabel = '이미지 준비 �
   // 홈 한 화면에 포스터가 40장 넘게 붙는다. 전부 한꺼번에 받으면 처음 보이는 배너까지
   // 같이 느려지므로, 화면에 들어올 때 받고 디코딩도 메인 스레드를 막지 않게 한다.
   // 뷰포트 안에 있는 이미지는 lazy여도 즉시 받으므로 첫 화면이 늦어지지 않는다.
-  if (!canOptimizePoster(src)) {
-    return <img loading="lazy" decoding="async" {...props} width={width} sizes={sizes} src={src} alt={alt} className={className} onError={(event) => { setFailed(true); onError?.(event) }} />
+  if (!canOptimizePoster(src) || useOriginal) {
+    return <img loading="lazy" decoding="async" {...props} width={width} sizes={sizes} src={posterOriginalUrl(src)} alt={alt} className={className} onError={(event) => { setFailed(true); onError?.(event) }} />
   }
 
   const renderedWidth = typeof width === 'number' ? width : undefined
@@ -80,7 +81,7 @@ function PosterImageSource({ src, alt = '', fallbackLabel = '이미지 준비 �
         srcSet={posterSrcSet(src, widths, 'jpeg')}
         alt={alt}
         className={className}
-        onError={(event) => { setFailed(true); onError?.(event) }}
+        onError={() => setUseOriginal(true)}
       />
     </picture>
   )

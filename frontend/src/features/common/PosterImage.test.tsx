@@ -14,6 +14,19 @@ describe('PosterImage', () => {
     expect(screen.getByRole('img', { name: '공연 포스터' })).toHaveClass('aspect-[2/3]')
   })
 
+  it('최적화 프록시가 실패하면 원본 포스터로 한 번 복구한다', () => {
+    render(<PosterImage src="http://www.kopis.or.kr/upload/poster.jpg" alt="공연 포스터" />)
+    const optimized = screen.getByRole('img', { name: '공연 포스터' })
+    expect(optimized.getAttribute('src')).toContain('/api/poster-images?')
+
+    fireEvent.error(optimized)
+
+    expect(screen.getByRole('img', { name: '공연 포스터' })).toHaveAttribute(
+      'src',
+      'https://www.kopis.or.kr/upload/poster.jpg',
+    )
+  })
+
   it('alt가 없으면 fallbackLabel이 이름이 된다', () => {
     render(<PosterImage src={null} className="size-10" />)
     expect(screen.getByRole('img', { name: '이미지 준비 중' })).toBeInTheDocument()

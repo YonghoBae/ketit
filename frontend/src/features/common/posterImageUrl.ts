@@ -7,9 +7,14 @@ export function canOptimizePoster(src?: string | null): src is string {
   return Boolean(src && /^https?:\/\//i.test(src))
 }
 
+/** KOPIS가 과거에 준 HTTP URL은 HTTPS 배포 화면에서 혼합 콘텐츠로 차단되므로 승격한다. */
+export function posterOriginalUrl(src: string): string {
+  return src.replace(/^http:\/\/(www\.)?kopis\.or\.kr(?=\/)/i, 'https://www.kopis.or.kr')
+}
+
 export function posterImageUrl(src: string, width: number, format: 'webp' | 'jpeg' = 'webp'): string {
   if (!canOptimizePoster(src)) return src
-  const query = new URLSearchParams({ url: src, width: String(width), format })
+  const query = new URLSearchParams({ url: posterOriginalUrl(src), width: String(width), format })
   return `${API_BASE_URL}/api/poster-images?${query}`
 }
 
