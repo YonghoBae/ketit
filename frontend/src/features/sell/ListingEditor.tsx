@@ -106,6 +106,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
   const [sessionLoading, setSessionLoading] = useState(false)
   const [grades, setGrades] = useState<GradeResult | null>(null)
   const [seatOptions, setSeatOptions] = useState<{ floors: { value: number; count: number }[]; zones: { value: string; count: number }[] } | null>(null)
+  const [managedZones, setManagedZones] = useState<string[]>([])
   const [metadataError, setMetadataError] = useState<unknown>(null)
   const [metadataLoading, setMetadataLoading] = useState(false)
   const [metadataRetry, setMetadataRetry] = useState(0)
@@ -140,12 +141,13 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
     let active = true
     // Clear stale metadata while synchronizing a different catalog resource.
     // eslint-disable-next-line react/set-state-in-effect
-    setMetadataLoading(true); setMetadataError(null); setGrades(null); setSeatOptions(null); setSessions([]); setSessionCursor(null)
-    Promise.all([api.performance(performanceId), api.sessions(performanceId), api.seatGrades(performanceId), api.seatOptions(performanceId)])
-      .then(([show, sessionPage, gradePage, optionPage]) => {
+    setMetadataLoading(true); setMetadataError(null); setGrades(null); setSeatOptions(null); setManagedZones([]); setSessions([]); setSessionCursor(null)
+    Promise.all([api.performance(performanceId), api.sessions(performanceId), api.seatGrades(performanceId), api.seatOptions(performanceId), api.seatZones(performanceId)])
+      .then(([show, sessionPage, gradePage, optionPage, zonePage]) => {
         if (!active) return
         setPerformance(show); setSessions(sessionPage.items); setSessionCursor(sessionPage.nextCursor); setGrades(gradePage)
         setSeatOptions({ floors: optionPage.floors, zones: optionPage.zones })
+        setManagedZones(zonePage.zones)
         // 등급이 하나뿐이면 고를 것이 없으니 미리 채운다. 둘 이상이면 비워 둔다 — 등급은 가격
         // 내림차순이라 첫 번째를 기본값으로 두면 손대지 않은 매물이 최고가 등급으로 등록되고
         // (찰리 푸스 내한공연은 785,000원짜리 VIP 패키지가 첫 칸이다) 정가 상한까지 같이 올라간다.
@@ -175,7 +177,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
     finally { if (request === searchRequest.current) setSearching(false) }
   }
   const pickPerformance = (id: number) => {
-    setPerformance(null); setPerformanceId(id); setGrades(null); setSeatOptions(null); setMetadataError(null); setMetadataLoading(false); setSessions([]); setSessionCursor(null)
+    setPerformance(null); setPerformanceId(id); setGrades(null); setSeatOptions(null); setManagedZones([]); setMetadataError(null); setMetadataLoading(false); setSessions([]); setSessionCursor(null)
     if (!id) { setPerformances([]); setSearchedQuery(''); setCursor(null); change('session', '') }
   }
   const moreSessions = async () => {
@@ -338,11 +340,11 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
             (`가/나/다`, `A/B/C`, `201·202`) 접미사가 없다. 쉼표만 막는 이유는 그것이 자동구매
             구역 조건의 구분자라서다(`AP-REG-009`) — 쉼표가 든 구역은 어떤 구매자도 조건으로
             적을 수 없다. 그 밖의 글자는 막지 않는다. 공연장 표기를 우리가 좁힐 수 없다. */}
-        {seatOptions?.zones.length ? <div className="grid gap-2">
+        {(managedZones.length || seatOptions?.zones.length) ? <div className="grid gap-2">
           <Label>구역</Label>
-          <ChoiceChips label="구역" options={seatOptions.zones.map(({ value, count }) => [value, `${value} (${count}개)`] as const)} value={draft.zone}
+          <ChoiceChips label="구역" options={(managedZones.length ? managedZones.map((value) => [value, value] as const) : seatOptions!.zones.map(({ value, count }) => [value, `${value} (${count}개)`] as const))} value={draft.zone}
             onToggle={(value) => change('zone', value)} />
-          <p className="text-xs text-ink-secondary">이 공연에 등록된 티켓의 구역이에요. 목록에 없는 표기는 직접 입력할 수 없어요.</p>
+          <p className="text-xs text-ink-secondary">{managedZones.length ? '관리자가 등록한 공연 구역이에요. 티켓에 적힌 구역을 선택해주세요.' : '이 공연에 등록된 티켓의 구역이에요. 목록에 없는 표기는 직접 입력할 수 없어요.'}</p>
         </div> : text('zone', '구역', {
           maxLength: 30, placeholder: '예: A · 가 · 201 · 플로어',
           hint: '공연 정보에 구역 후보가 없어 직접 입력합니다 · 티켓 표기 그대로 · 쉼표 없이 30자까지',

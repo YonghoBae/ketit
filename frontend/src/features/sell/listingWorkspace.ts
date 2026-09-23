@@ -9,6 +9,7 @@ export const realListingWorkspace = {
   sessions: catalogApi.sessions,
   seatGrades: catalogApi.seatGrades,
   seatOptions: catalogApi.seatOptions,
+  seatZones: catalogApi.seatZones,
   get: listingApi.get,
   mine: listingApi.mine,
   // 판매 관리의 `판매 내역` 탭. 매물이 아니라 주문이라 출처가 다르지만, 판매자가 보는

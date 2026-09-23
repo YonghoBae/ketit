@@ -11,6 +11,7 @@ import {
   RecentListingsPage, SearchPage, ApiSearchPage, ApiSellCreatePage,
   MyListingsPage, TicketDetailPage, ApiTicketDetailPage, PerformanceDetailRoute,
   PerformanceSyncRunsPage, TradePage, AuthPage, PasswordResetPage, MyHomePage,
+  AdminSeatZonesPage,
   PointsPage, MyViolationsPage, PublicProfilePage, NotificationSettingsPage,
   NotificationsPage, SettlementAccountPage, NotFoundPage, PaymentMethodsPage,
   ProfileEditPage, PurchaseHistoryPage, ApiRecentViewedPage, RecentViewedPage,
@@ -102,6 +103,7 @@ export default function App() {
           <Route path="/my/disputes" element={<DisputeListPage />} />
           <Route path="/notifications" element={<NotificationsPage />} />
           <Route path="/admin/performance-sync-runs" element={<AdminGate><PerformanceSyncRunsPage /></AdminGate>} />
+          <Route path="/admin/performance-seat-zones" element={<AdminGate><AdminSeatZonesPage /></AdminGate>} />
         </Route>
         <Route path="*" element={<NotFoundPage />} />
         </Route>

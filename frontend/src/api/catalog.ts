@@ -174,6 +174,9 @@ export const catalogApi = {
   seatOptions: (id: number, signal?: AbortSignal) =>
     apiRequest<{ performanceId: number; floors: { value: number; count: number }[]; zones: { value: string; count: number }[] }>(
       `/api/performances/${id}/seat-options`, { signal }),
+  /** 관리자가 등록한 공연별 공식 구역. 빈 배열이면 아직 관리 데이터가 없는 공연이다. */
+  seatZones: (id: number, signal?: AbortSignal) =>
+    apiRequest<{ performanceId: number; zones: string[] }>(`/api/performances/${id}/seat-zones`, { signal }),
   /** 최근 24시간 조회가 많은 공연(`PERF-VIEW-002`). 공개 읽기다. `genre`를 주면 그 장르로 좁힌다(`PERF-VIEW-005`). */
   popularPerformances: async (params: { limit?: number; genre?: string } = {}, signal?: AbortSignal) =>
     mapPopularPerformances(await apiRequest<unknown>(`/api/performances/popular${toQuery({ limit: 5, ...params })}`, { signal })),
