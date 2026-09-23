@@ -1418,10 +1418,6 @@ export const searchCopy = {
   defaultQuery: '뮤지컬 지킬앤하이드 R석 2연석',
   placeholder: '공연명 또는 자연어로 검색',
   sortLabel: '✓ 낮은가격순 (정가 대비 할인순)',
-  emptyTitle: '원하는 조건의 매물이 없으신가요?',
-  emptyBody:
-    '현재 검색 조건을 그대로 티켓 자동구매로 등록하면, 티켓이 등록되는 즉시 선착순 자동결제까지 수행해요.',
-  emptyCta: '현재 조건으로 자동구매 걸기',
 }
 
 /** 원본 `search` 결과 카드. 같은 공연의 서로 다른 매물이라 티켓과 1:1이 아니다. */

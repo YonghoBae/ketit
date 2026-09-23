@@ -4,7 +4,6 @@ import type { SearchChip, SearchFilters } from '../api/catalog'
 import { useFilterOptions } from '../api/useFilterOptions'
 import { useListingSearch } from '../api/useListingSearch'
 import { useAuth } from '../auth/AuthProvider'
-import { searchCopy } from '../data/mockData'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
 import { ListingListSkeleton } from '../features/common/Skeleton'
 import ApiListingCard from '../features/market/ApiListingCard'
@@ -86,10 +85,12 @@ export default function ApiSearchPage() {
       />
 
       {/* 챗봇 진입점. 검색은 조건을 직접 고르는 화면이고 챗봇은 문장으로 묻는 화면이라
-          별개다. 적어 둔 검색어가 있으면 들고 넘어간다. */}
+          별개다. 적어 둔 검색어가 있으면 들고 넘어간다.
+          모바일에는 `AiChatbotFab`이 같은 곳으로 가는 버튼을 띄우므로 md 이상에서만 보인다 —
+          그쪽 FAB이 `md:hidden`이라 이걸 지우면 데스크톱에 챗봇 진입점이 없어진다. */}
       <Link
         to={`/search/chat${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ''}`}
-        className="flex min-h-12 items-center justify-between gap-2 rounded-md border border-line bg-surface px-4 text-sm text-ink transition-colors duration-200 ease-out hover:bg-soft"
+        className="hidden min-h-12 items-center justify-between gap-2 rounded-md border border-line bg-surface px-4 text-sm text-ink transition-colors duration-200 ease-out hover:bg-soft md:flex"
       >
         <span>찾는 걸 문장으로 물어보기</span>
         <span aria-hidden="true" className="text-xs font-bold text-ink-secondary">티켓 챗봇 ›</span>
@@ -153,22 +154,12 @@ export default function ApiSearchPage() {
       ) : result.error ? (
         <ErrorState error={result.error} title="검색 결과를 불러오지 못했어요." action={<Button onClick={result.retry}>다시 시도</Button>} />
       ) : result.items.length === 0 ? (
-        <EmptyNote hint="조건을 줄이거나 자동구매로 등록해 보세요.">조건에 맞는 매물이 없어요</EmptyNote>
+        <EmptyNote hint="조건을 줄이거나 자동구매로 등록해 보세요." action={{ label: '자동구매 등록하기', to: '/agents' }}>조건에 맞는 매물이 없어요</EmptyNote>
       ) : (
         <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
           {result.items.map((item) => <ApiListingCard key={item.listingId} item={item} />)}
         </div>
       ))}
-
-      {searched && <section className="flex flex-col gap-3 rounded-md border border-green-line bg-green-soft p-4">
-        <div>
-          <strong className="text-sm font-bold text-ink">{searchCopy.emptyTitle}</strong>
-          <p className="mt-1 text-xs leading-relaxed text-ink">{searchCopy.emptyBody}</p>
-        </div>
-        <Link to="/agents" className="flex min-h-12 items-center justify-center rounded-md bg-ink text-sm font-bold text-surface transition-opacity hover:opacity-90">
-          {searchCopy.emptyCta}
-        </Link>
-      </section>}
 
       {/* 닫을 때 떼지 않는다. 떼면 Radix가 나가는 움직임을 줄 틈이 없어 즉시 사라진다.
           초안은 `key`로 초기화한다 — 열 때마다 숫자가 올라가 새 컴포넌트가 된다. */}

@@ -33,6 +33,7 @@ export default function SearchField({
 }) {
   const [draft, setDraft] = useState(value)
   const composing = useRef(false)
+  const input = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     if (!composing.current) setDraft(value)
@@ -46,6 +47,9 @@ export default function SearchField({
 
   const submit = () => {
     if (composing.current) return
+    // 제출하면 포커스를 놓는다. 모바일에서 키보드가 그대로 떠 있으면 방금 받은 결과를
+    // 절반쯤 가리고, 입력에 포커스가 있는 동안 챗봇 FAB도 숨는다(`AiChatbotFab`).
+    input.current?.blur()
     onSubmit?.(draft.trim())
     if (!onSubmit) onChange(draft)
   }
@@ -72,6 +76,7 @@ export default function SearchField({
       <SearchIcon className="size-5 shrink-0 text-ink-secondary" />
       <span className="sr-only">{label}</span>
       <input
+        ref={input}
         type="search"
         value={draft}
         onChange={(event) => {
