@@ -29,17 +29,18 @@ export default function GenreTabs({ options, selected, onSelect }: {
   onSelect: (genre: string) => void
 }) {
   if (options.length === 0) return null
+  const tabs: GenreOption[] = [{ value: '', label: '전체', count: 0 }, ...options]
 
   return (
     <div role="group" aria-label="장르" className="-mx-4 flex gap-4 overflow-x-auto border-b border-line px-4 [scrollbar-width:none] md:-mx-6 md:px-6 [&::-webkit-scrollbar]:hidden">
-      {options.map((option) => {
+      {tabs.map((option) => {
         const active = option.value === selected
         return (
           <button
             key={option.value}
             type="button"
             aria-pressed={active}
-            onClick={() => onSelect(active ? '' : option.value)}
+            onClick={() => onSelect(option.value)}
             className={`min-h-11 shrink-0 whitespace-nowrap border-b-2 text-[15px] tracking-[-0.03em] transition-colors ${
               active
                 ? 'border-green-deep font-extrabold text-green-deep'

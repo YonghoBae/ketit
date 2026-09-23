@@ -73,6 +73,7 @@ describe('RankingPage', () => {
     expect(screen.getAllByLabelText('1위')).toHaveLength(1)
     // 장르 제목(26px)을 장르 수만큼 쌓지 않는다 — 백바 제목보다 커 보이던 자리다.
     expect(screen.queryByRole('heading', { name: '뮤지컬' })).toBeNull()
+    expect(screen.getByRole('button', { name: '전체' })).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('순위를 한 번만 부른다 — 장르 수만큼 부르지 않는다', async () => {
@@ -97,6 +98,13 @@ describe('RankingPage', () => {
       expect(new URL(last![0] as string, 'http://localhost').searchParams.get('genre')).toBe('대중음악')
     })
     expect(screen.getAllByLabelText(/\d+위/).map((node) => node.textContent)).toEqual(['1', '2', '3', '4', '5'])
+
+    await user.click(screen.getByRole('button', { name: '전체' }))
+    await waitFor(() => {
+      const last = fetchMock.mock.calls.filter((call) => isPopularCall(call[0] as string)).at(-1)
+      expect(new URL(last![0] as string, 'http://localhost').searchParams.has('genre')).toBe(false)
+    })
+    expect(screen.getByRole('button', { name: '전체' })).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('가로 트랙이 아니다 — 캐러셀로 되돌아가지 않는다', async () => {
