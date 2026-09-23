@@ -2,6 +2,7 @@ package com.getit.search;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.greaterThan;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -293,6 +294,58 @@ class SearchChatApiTest {
                 .andExpect(jsonPath("$.search.items", hasSize(0)))
                 .andExpect(jsonPath("$.refinements", hasSize(greaterThan(0))))
                 .andExpect(jsonPath("$.refinements[?(@.filter!='dateFrom')]").doesNotExist());
+    }
+
+    /**
+     * S15P21B105-266: 장르 제안은 건수가 아니라 사람이 먼저 찾는 순서로 고른다.
+     *
+     * <p>여기서 `서양음악(클래식)`은 매물 세 건으로 가장 많고 `뮤지컬`은 한 건뿐인데, 권하는
+     * 것은 `뮤지컬`이다. KOPIS 적재량이 곧 사람들이 찾는 순서는 아니라서, 건수 최대를 뽑으면
+     * 어떤 검색이든 장르 제안이 늘 `서양음악(클래식)`이 된다. 마켓 홈의 장르 탭이 같은 이유로
+     * 같은 순서를 쓴다({@code usePerformanceGenres.ts}).
+     */
+    @Test
+    void genreRefinementFollowsPriorityNotCount() throws Exception {
+        jdbc.sql("INSERT INTO performance(id,kopis_id,title,genre,venue_name,starts_on,ends_on,created_at,updated_at) VALUES (57003,'CHAT57C','정기 연주회','서양음악(클래식)','예술의전당','2026-09-01','2026-09-30',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))")
+                .update();
+        jdbc.sql("INSERT INTO performance_session(id,performance_id,starts_at,created_at) VALUES (57003,57003,'2026-09-12 10:00:00',UTC_TIMESTAMP(6))")
+                .update();
+        listing(57004, 57003, "VIP", 2, 60000, "C");
+        listing(57005, 57003, "R", 2, 61000, "C");
+        listing(57006, 57003, "S", 2, 62000, "C");
+
+        when(client.interpret(anyString(), any(), any())).thenReturn(new OpenAiSearchClient.Result(
+                new SearchChatSlots(null, null, null, null, List.of(), List.of(), List.of(), List.of(), null, null,
+                        false, List.of(), List.of(), null, "PRICE_ASC", List.of()), null));
+
+        mvc.perform(chat("{\"query\":\"티켓 뭐 있어?\"}")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.refinements[?(@.filter=='genres')].value", hasItem("뮤지컬")));
+    }
+
+    /**
+     * S15P21B105-266: 순서가 앞서도 결과의 10%에 못 미치는 장르는 권하지 않는다.
+     *
+     * <p>`콘서트` 378건의 장르 집계가 `서양음악 196 · 대중음악 152 · … · 뮤지컬 3`이었다(로컬 실측).
+     * 순서만 보면 3건짜리 `뮤지컬`이 1위인데, 누르면 378건이 3건이 되는 제안은 좁히기가 아니라
+     * 무관한 장르로 갈아타는 것이다. 여기서는 `서양음악(클래식)` 세 건에 `뮤지컬` 한 건이라
+     * 뮤지컬이 선(4건의 10%)에 못 미친다.
+     */
+    @Test
+    void genreRefinementSkipsMarginalGenres() throws Exception {
+        jdbc.sql("INSERT INTO performance(id,kopis_id,title,genre,venue_name,starts_on,ends_on,created_at,updated_at) VALUES (57003,'CHAT57C','정기 연주회','서양음악(클래식)','예술의전당','2026-09-01','2026-09-30',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))")
+                .update();
+        jdbc.sql("INSERT INTO performance_session(id,performance_id,starts_at,created_at) VALUES (57003,57003,'2026-09-12 10:00:00',UTC_TIMESTAMP(6))")
+                .update();
+        for (long id = 57010; id < 57040; id++) {
+            listing(id, 57003, "VIP", 2, 60000, "C");
+        }
+
+        when(client.interpret(anyString(), any(), any())).thenReturn(new OpenAiSearchClient.Result(
+                new SearchChatSlots(null, null, null, null, List.of(), List.of(), List.of(), List.of(), null, null,
+                        false, List.of(), List.of(), null, "PRICE_ASC", List.of()), null));
+
+        mvc.perform(chat("{\"query\":\"티켓 뭐 있어?\"}")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.refinements[?(@.filter=='genres')].value", hasItem("서양음악(클래식)")));
     }
 
     /** SRCH-BOT-007: 장르 둘 중 하나만 없으면 남은 장르로 답한다 — 무엇을 볼지가 남아 있다. */

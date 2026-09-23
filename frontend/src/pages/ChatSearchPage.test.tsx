@@ -74,7 +74,8 @@ describe('ChatSearchPage', () => {
     expect(await screen.findByText('아이유 좋은 자리')).toBeInTheDocument()
     // 전체 건수와 보여준 수를 같이 말한다(SRCH-BOT-020).
     // 건수와 안내가 한 문단이다 — 안내도 봇이 하는 말의 일부다.
-    expect(await screen.findByText(/312건 중 1건 보여드릴게요/)).toBeInTheDocument()
+    // 이 응답에는 검색어 조건이 걸려 있으므로 `전체`라고 말하지 않는다.
+    expect(await screen.findByText(/312건 중 1건이에요/)).toBeInTheDocument()
     expect(screen.getByText(/'좋은 자리'는 기준을 정할 수 없어서 빼고 찾았어요/)).toBeInTheDocument()
     expect(await screen.findByText('아이유 콘서트')).toBeInTheDocument()
     // 제안은 값별 건수를 달고 온다(SRCH-BOT-021).
