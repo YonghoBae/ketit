@@ -95,6 +95,19 @@ describe('PerformanceDetailPage', () => {
     expect(screen.getByRole('link', { name: '조건 검색' })).toBeInTheDocument()
   })
 
+  it('offers a temporary wishlist link only after a successful wish', async () => {
+    const user = userEvent.setup()
+    stubCatalog()
+    renderPage()
+
+    const wishButton = await screen.findByRole('button', { name: '찜하기' })
+    await user.click(wishButton)
+    expect(await screen.findByRole('link', { name: '찜 목록 보기' })).toHaveAttribute('href', '/my/wishlist')
+
+    await user.click(screen.getByRole('button', { name: '찜함' }))
+    expect(screen.queryByRole('link', { name: '찜 목록 보기' })).not.toBeInTheDocument()
+  })
+
   it('redirects a missing performance to the market', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ code: 'PERFORMANCE_NOT_FOUND', message: '공연을 찾을 수 없습니다.' }), { status: 404, headers: { 'Content-Type': 'application/json' } }))
     renderPage()

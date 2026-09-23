@@ -242,6 +242,15 @@ describe('route chrome', () => {
     expect(within(backBar).getByRole('button', { name: '뒤로' })).toBeInTheDocument()
   })
 
+  it.each(['/tickets/jekyll', '/performances/jekyll'])(
+    'provides ticket search from the detail header on %s',
+    (path) => {
+      renderAt(path)
+      const backBar = within(screen.getByRole('banner', { name: '화면 헤더' }))
+      expect(backBar.getByRole('link', { name: '티켓 검색' })).toHaveAttribute('href', '/search')
+    },
+  )
+
   it('shows both a back bar and the bottom nav on /trade/:orderId', () => {
     renderAt('/trade/order-1')
     expect(screen.queryByRole('banner', { name: '모바일 헤더' })).not.toBeInTheDocument()
