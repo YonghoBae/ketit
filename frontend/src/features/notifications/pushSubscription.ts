@@ -29,6 +29,15 @@ function toApplicationServerKey(base64url: string): Uint8Array<ArrayBuffer> {
  * 닫힌다 — WebKit은 NotAllowedError로 거절하고 사용자는 영문 모를 안내만 본다.
  */
 let keyPromise: Promise<string> | null = null
+const installationKey = 'ketit.push-installation-id'
+
+function installationId(): string {
+  const existing = window.localStorage.getItem(installationKey)
+  if (existing) return existing
+  const created = crypto.randomUUID()
+  window.localStorage.setItem(installationKey, created)
+  return created
+}
 
 function vapidKey(): Promise<string> {
   if (!keyPromise) {
@@ -87,6 +96,7 @@ export async function enablePush(token: string): Promise<PushEnableResult> {
     endpoint: endpoint ?? subscription.endpoint,
     p256dh: keys.p256dh,
     auth: keys.auth,
+    installationId: installationId(),
   })
   return 'ENABLED'
 }

@@ -62,14 +62,15 @@ class WebPushChannel implements NotificationChannel {
      * 기기마다 한 번씩 보낸다. 일부가 죽어 있고 일부가 살아 있는 것이 정상이며 각각 독립적으로
      * 처리한다.
      *
-     * <p>죽은 구독(404·410)은 지우고 넘어간다 — 재시도해도 결과가 같다. 그 밖의 실패는 예외로
-     * 올려 대기줄이 재시도하게 한다. 실패한 기기 때문에 성공한 기기에 다시 보내는 중복이 생기지만,
-     * 푸시 태그가 폰 화면에서 합쳐 준다.
+     * <p>죽은 구독(404·410)은 지우고 넘어간다 — 재시도해도 결과가 같다. 모든 활성 구독 전송이
+     * 실패했을 때만 예외를 올려 대기줄이 재시도하게 한다. 하나라도 성공했다면 전체를 재시도하지
+     * 않아 이미 전달된 기기에 같은 알림이 다시 가는 것을 막는다.
      */
     @Override
     public void send(Long userId, NotificationDelivery delivery) {
         String payload = payload(delivery);
         RuntimeException failure = null;
+        int delivered = 0;
         for (PushSubscription subscription : subscriptions.findByUserId(userId)) {
             int status = sender.send(subscription, payload);
             if (status == GONE || status == NOT_FOUND) {
@@ -79,10 +80,17 @@ class WebPushChannel implements NotificationChannel {
             }
             if (status >= 400) {
                 failure = new IllegalStateException("웹 푸시가 " + status + "를 응답했다");
+                continue;
             }
+            delivered++;
+        }
+        if (failure != null && delivered == 0) {
+            throw failure;
         }
         if (failure != null) {
-            throw failure;
+            // 한 기기에는 이미 도착했다. 대기줄 전체를 재시도하면 성공한 기기에 같은 알림을
+            // 다시 보내므로, 다음 알림 때 실패한 구독을 다시 점검하는 것으로 충분하다.
+            log.warn("일부 푸시 구독 발송에 실패했지만 다른 기기에는 전달했다. user={}", userId);
         }
     }
 

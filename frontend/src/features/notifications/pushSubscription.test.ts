@@ -3,7 +3,12 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 // 공개키 캐시가 모듈 수준에 산다. 테스트마다 모듈을 새로 들여야 앞 테스트의 키가
 // 다음 테스트로 새지 않는다.
 let push: typeof import('./pushSubscription')
-beforeEach(async () => { vi.resetModules(); push = await import('./pushSubscription') })
+beforeEach(async () => {
+  vi.resetModules()
+  window.localStorage.clear()
+  window.localStorage.setItem('ketit.push-installation-id', 'browser-installation-1')
+  push = await import('./pushSubscription')
+})
 afterEach(() => vi.unstubAllGlobals())
 
 // 패딩이 필요한 base64url 공개키 — 패딩을 빼먹으면 atob가 여기서 터진다.
@@ -102,6 +107,7 @@ it('정상 경로에서 applicationServerKey로 구독하고 endpoint·p256dh·a
     endpoint: 'https://push.example/abc',
     p256dh: 'p256dh-value',
     auth: 'auth-value',
+    installationId: 'browser-installation-1',
   })
 })
 
