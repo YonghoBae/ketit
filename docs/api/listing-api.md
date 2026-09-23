@@ -167,7 +167,7 @@ discountRate     = ⌊(face_value - currentUnitPrice) × 100 / face_value⌋
 | `delivery` | Y | `PIN`·`ONSITE`·`SHIPPING`·`OTHER`의 부분집합, 최소 1개 |
 | `type` | Y | `NORMAL` \| `DUTCH` |
 | `faceValue` | 조건부 | §2.1의 분기. 파싱 실패 공연에서만 필수 |
-| `zone` | N | 생략 시 `NULL`. 대체 문자열을 넣지 않는다 |
+| `zone` | N | 생략 시 `NULL`. 대체 문자열을 넣지 않는다. 30자 이하이며 **쉼표 금지**(422 `ZONE_COMMA_NOT_ALLOWED`) — 그 밖의 글자는 제한하지 않는다 |
 | `description` | N | 생략 시 `NULL`. 최대 1000자 |
 | `sellerAttestedAdjacent` | N | 생략 시 `false` |
 
@@ -309,6 +309,7 @@ discountRate     = ⌊(face_value - currentUnitPrice) × 100 / face_value⌋
 | 422 | `SESSION_OUT_OF_PERIOD` | 회차 시각이 공연기간 밖 |
 | 422 | `SESSION_ALREADY_STARTED` | 회차 시각이 처리 시점보다 미래가 아님 |
 | 422 | `SEAT_FIELDS_NOT_ALLOWED` | `STANDING`에 `floor`·`rowNo`·`seatNumbers`, `RESERVED`에 `entryNo` |
+| 422 | `ZONE_COMMA_NOT_ALLOWED` | `zone`에 쉼표. 자동구매 구역 조건의 구분자라, 쉼표가 든 구역은 어떤 구매자도 조건으로 지목할 수 없다(`LIST-REG-004`·`AP-REG-009`). 그 밖의 글자는 막지 않는다 — 표기 체계가 공연장 것이다 |
 | 422 | `SEAT_NUMBERS_COUNT_MISMATCH` | `RESERVED`의 `seatNumbers` 길이 ≠ `quantity` |
 | 422 | `ENTRY_NUMBERS_COUNT_MISMATCH` | `STANDING`의 `entryNo` 길이 ≠ `quantity` |
 | 422 | `SEAT_NUMBER_DUPLICATED` | `seatNumbers`에 중복 |

@@ -49,6 +49,10 @@ export function validateListing(draft: ListingDraft, performance: PerformanceSum
     else if (Number(draft.floor) < -10 || Number(draft.floor) > 99) errors.floor = '층은 -10~99 사이로 입력해주세요.'
     if (!draft.rowNo.trim()) errors.rowNo = '열을 입력해주세요.'
   }
+  // 구역명의 쉼표는 자동구매 구역 조건의 구분자다(AP-REG-009). 쉼표가 든 구역으로 올리면
+  // 그 자리는 어떤 구매자도 조건으로 적을 수 없어 자동구매에 영영 안 잡힌다(LIST-REG-004).
+  if (draft.zone.includes(',')) errors.zone = '구역명에는 쉼표를 쓸 수 없어요. 티켓에 적힌 표기 하나만 적어주세요.'
+  else if (draft.zone.trim().length > 30) errors.zone = '구역은 30자까지 입력할 수 있어요.'
   if (!draft.seatGrade.trim() || (!grades.faceValueInputRequired && !grades.grades.some((grade) => grade.name === draft.seatGrade))) errors.seatGrade = '좌석 등급을 선택하거나 입력해주세요.'
   if (!draft.delivery.length) errors.delivery = '전달 방법을 1개 이상 선택해주세요.'
   const faceValue = grades.faceValueInputRequired ? Number(draft.faceValue) : grades.grades.find((grade) => grade.name === draft.seatGrade)?.faceValue ?? 0

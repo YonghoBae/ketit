@@ -69,6 +69,21 @@ class TicketOcrApiTest {
         assertThat(jdbc.sql("SELECT COUNT(*) FROM performance_session").query(Integer.class).single()).isEqualTo(sessions);
     }
 
+    /**
+     * 쉼표가 든 구역은 못 읽은 것으로 친다. 등록이 거부하는 값이라({@code LIST-REG-004})
+     * 채워 두면 판매자가 적지도 않은 값 때문에 422를 받는다. 나머지 좌석 값은 그대로 온다.
+     */
+    @Test
+    void dropsZoneContainingComma() throws Exception {
+        String withComma = fields("RESERVED", "아이유콘서트").replace("\"zone\":\"A\"", "\"zone\":\"A,B\"");
+        when(reader.read(any(), any())).thenReturn(Optional.of(mapper.readTree(withComma)));
+        mvc.perform(multipart("/api/listings/ocr-autofill").file(image()).header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.zone").isEmpty())
+                .andExpect(jsonPath("$.floor").value(1))
+                .andExpect(jsonPath("$.rowNo").value(5));
+    }
+
     @Test
     void matchesTitleWhenTicketAddsGenreAndCatalogAddsRegion() throws Exception {
         jdbc.sql("UPDATE performance SET title = '인사이드 미 [대전]' WHERE id = 54001").update();

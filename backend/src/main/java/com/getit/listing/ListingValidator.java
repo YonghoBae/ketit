@@ -265,7 +265,24 @@ public class ListingValidator {
         validateDescription(c.description());
         requireLength(c.seatGrade(), 30, "seatGrade");
         requireLength(c.zone(), 30, "zone");
+        requireCommaFreeZone(c.zone());
         requireLength(c.rowNo(), 20, "rowNo");
+    }
+
+    /**
+     * 구역명에는 쉼표를 넣을 수 없다({@code LIST-REG-004}).
+     *
+     * <p>글자 종류를 좁히려는 규칙이 아니다 — 구역 표기는 공연장마다 다르고({@code 가/나/다},
+     * {@code A/B/C}, {@code 201·202}) 그 다양함을 좁히면 실제 자리를 적을 수 없게 된다. 쉼표
+     * 하나만 막는 이유는 <b>자동구매 구역 조건의 구분자가 쉼표</b>라서다({@code AP-REG-009}).
+     * 쉼표가 든 구역으로 매물을 올리면 그 자리는 어떤 구매자도 조건으로 적을 수 없는, 자동구매에
+     * 영원히 잡히지 않는 매물이 된다.
+     */
+    private static void requireCommaFreeZone(String zone) {
+        if (zone != null && zone.contains(",")) {
+            throw ApiException.validation(List.of(new FieldErrorItem(
+                    "zone", "ZONE_COMMA_NOT_ALLOWED", "구역명에는 쉼표를 쓸 수 없어요.")));
+        }
     }
 
     public void validateDescription(String description) {

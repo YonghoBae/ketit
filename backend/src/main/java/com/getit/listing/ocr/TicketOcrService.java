@@ -57,7 +57,11 @@ public class TicketOcrService {
             String date = text(node, "sessionStartsAt", 50);
             OffsetDateTime starts = date == null ? null : Kst.at(OffsetDateTime.parse(date).toInstant());
             String grade = text(node, "seatGrade", 30);
+            // 쉼표가 든 구역은 등록 자체가 거부된다(LIST-REG-004). 판독값으로 채워 두면 판매자가
+            // 적지도 않은 값 때문에 422를 받으므로 여기서 못 읽은 것으로 친다 — 이 서비스가 확신
+            // 없는 값을 null로 두는 것과 같은 처리이고, 구역은 선택 항목이라 비어도 등록된다.
             String zone = text(node, "zone", 30);
+            if (zone != null && zone.contains(",")) zone = null;
             Integer floor = integer(node, "floor"), row = integer(node, "rowNo"), face = integer(node, "faceValue");
             List<Integer> seats = numbers(node, "seatNumbers"), entry = numbers(node, "entryNo");
             if (face != null && face <= 0) return OcrResponse.empty();
