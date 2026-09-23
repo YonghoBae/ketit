@@ -15,6 +15,7 @@ import ScrollRestoration from './ScrollRestoration'
 import AiChatbotFab from './AiChatbotFab'
 import ErrorBoundary from '../features/common/ErrorBoundary'
 import SheetScreen from './SheetScreen'
+import { AdminDesktopNavigation, AdminHeader, AdminMobileNavigation } from './AdminNavigation'
 
 export type Chrome = {
   /** 있으면 모바일 상단이 글로벌 헤더 대신 백바가 된다. */
@@ -55,10 +56,10 @@ const defaultChrome: Chrome = { bottomNav: true, padBottom: 'pb-24', wide: true 
 const chromeByRoute: { path: string; chrome: Chrome }[] = [
   // 홈은 탭 루트라 뒤로가 없다. 푸터는 하단 탭과 겹쳐 숨긴다.
   { path: '/', chrome: { ...defaultChrome, hideFooter: true } },
-  { path: '/admin/disputes/*', chrome: { backBar: { title: '관리자 분쟁 심사' }, bottomNav: false, padBottom: 'pb-8' } },
+  { path: '/admin/disputes/*', chrome: { backBar: { title: '관리자 분쟁 심사' }, wide: true, bottomNav: false, hideFooter: true, padBottom: 'pb-24' } },
   { path: '/design/admin-disputes/*', chrome: { backBar: { title: '분쟁 심사 미리보기' }, bottomNav: false, padBottom: 'pb-8' } },
-  { path: '/admin/performance-sync-runs', chrome: { backBar: { title: '공연 적재 이력' }, bottomNav: false, padBottom: 'pb-8' } },
-  { path: '/admin/performance-seat-zones', chrome: { backBar: { title: '공연 구역 관리' }, bottomNav: false, padBottom: 'pb-8' } },
+  { path: '/admin/performance-sync-runs', chrome: { backBar: { title: '공연 적재 이력' }, wide: true, bottomNav: false, hideFooter: true, padBottom: 'pb-24' } },
+  { path: '/admin/performance-seat-zones', chrome: { backBar: { title: '공연 구역 관리' }, wide: true, bottomNav: false, hideFooter: true, padBottom: 'pb-24' } },
   { path: '/users/:userId/reviews', chrome: { backBar: { title: '판매자 거래 리뷰' }, bottomNav: false, padBottom: 'pb-8' } },
   { path: '/trade/:orderId/review', chrome: { backBar: { title: '거래 리뷰 작성' }, bottomNav: false, padBottom: 'pb-8' } },
   { path: '/my/reviews/write', chrome: { backBar: { title: '확정 주문 · 거래 리뷰' }, bottomNav: false, padBottom: 'pb-8' } },
@@ -305,6 +306,7 @@ function showsAiFab(pathname: string, chrome: Chrome) {
 export default function AppShell() {
   const { pathname } = useLocation()
   const chrome = chromeFor(pathname)
+  const isAdmin = Boolean(matchPath('/admin/*', pathname))
   const width = chrome.wide ? 'max-w-[1200px]' : 'max-w-3xl'
   const previousPath = useRef(pathname)
   // 페이지가 단계에 따라 제목을 덮어쓸 수 있다 (`useBackBarTitle`).
@@ -335,7 +337,7 @@ export default function AppShell() {
     <div className="flex flex-col bg-page min-h-dvh">
       <ScrollRestoration />
       <a href="#main-content" className="fixed left-4 top-4 z-50 -translate-y-24 rounded-md bg-ink px-4 py-3 text-white focus:translate-y-0" onClick={() => document.getElementById('main-content')?.focus()}>본문으로 이동</a>
-      <DesktopHeader />
+      {isAdmin ? <AdminHeader /> : <DesktopHeader />}
       {chrome.backBar && !chrome.sheet ? (
         <BackBar
           title={override ?? chrome.backBar.title}
@@ -362,7 +364,7 @@ export default function AppShell() {
               {/* 지연 로딩 중에도 앱 셸은 유지한다. 전체 화면을 fallback으로 바꾸면 헤더와
                   하단 탭이 잠깐 사라져 페이지 이동이 화면 깜빡임처럼 보인다. */}
               <Suspense fallback={<div role="status" className="grid min-h-[40vh] place-items-center text-sm font-semibold text-ink-secondary">화면을 불러오는 중이에요.</div>}>
-                <Outlet />
+                {isAdmin ? <div className="grid gap-5 md:grid-cols-[220px_minmax(0,1fr)]"><AdminDesktopNavigation /><div className="min-w-0"><Outlet /></div></div> : <Outlet />}
               </Suspense>
             </ErrorBoundary>
           </BackBarTitleContext.Provider>
@@ -373,6 +375,7 @@ export default function AppShell() {
           바깥 div의 여백은 남긴다 — 하단 고정 탭이 마지막 콘텐츠를 덮지 않게 하는 자리다. */}
       {!chrome.hideFooter && <div className={chrome.bottomNav ? 'pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0' : 'pb-28 md:pb-0'}><div className="hidden md:block"><Footer width={width} /></div></div>}
       {showsAiFab(pathname, chrome) && <AiChatbotFab />}
+      {isAdmin && <AdminMobileNavigation />}
       {chrome.bottomNav && <MobileBottomNav />}
     </div>
     </UnreadChatsProvider>
