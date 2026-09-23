@@ -52,8 +52,12 @@ describe('ApiAgentListPage 재등록 성공', () => {
     await userEvent.click(screen.getByRole('button', { name: '같은 조건으로 다시 등록' }))
 
     expect(await screen.findByText('같은 조건으로 자동구매를 다시 등록했습니다.')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /진행 중/ })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('button', { name: /지난 자동구매/ })).toHaveAttribute('aria-pressed', 'false')
+    // 안내 문구는 컴포넌트 상태고 탭은 `setParams`가 옮기는 URL 쿼리다. 두 갱신이 같은 렌더에
+    // 실린다는 보장이 없어서, 문구가 떴다고 탭도 이미 바뀌었다고 단언하면 느린 장비에서 깨진다.
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /진행 중/ })).toHaveAttribute('aria-pressed', 'true')
+      expect(screen.getByRole('button', { name: /지난 자동구매/ })).toHaveAttribute('aria-pressed', 'false')
+    })
   })
 })
 
