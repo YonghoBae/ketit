@@ -58,6 +58,31 @@ class ChatQueryRepository {
                 .query(this::context).optional().orElseThrow(ChatErrors::roomNotFound);
     }
 
+    Context requireForDispute(long disputeId) {
+        return jdbc.sql(CONTEXT + " JOIN dispute d ON d.order_id = r.order_id WHERE d.id = :disputeId")
+                .param("disputeId", disputeId).query(this::context).optional()
+                .orElseThrow(ChatErrors::disputeChatNotFound);
+    }
+
+    boolean imageBelongsToDispute(long disputeId, long imageId) {
+        return jdbc.sql("""
+                SELECT COUNT(*)
+                FROM dispute d
+                JOIN chat_room r ON r.order_id = d.order_id
+                JOIN chat_message m ON m.room_id = r.id
+                JOIN chat_message_image i ON i.message_id = m.id
+                WHERE d.id = :disputeId AND i.id = :imageId
+                """).param("disputeId", disputeId).param("imageId", imageId)
+                .query(Long.class).single() == 1;
+    }
+
+    void recordAdminView(long disputeId, long roomId, long adminId) {
+        jdbc.sql("""
+                INSERT INTO admin_dispute_chat_audit (dispute_id, room_id, admin_id, viewed_at)
+                VALUES (:disputeId, :roomId, :adminId, NOW(6))
+                """).param("disputeId", disputeId).param("roomId", roomId).param("adminId", adminId).update();
+    }
+
     record RoomRow(Context context, Long messageId, String type, String text, Instant messageTime,
                    int imageCount, long unreadCount, ChatCursorCodec.Position position) { }
 

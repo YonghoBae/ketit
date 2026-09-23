@@ -1994,6 +1994,8 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 `resolution`은 `BUYER_WON` 또는 `SELLER_WON`뿐이다. 부분환불·분쟁 상담 같은 제3의 판정은 존재하지 않는다.
 
+`note`는 선택 판정 근거다. 공백만 입력하면 저장하지 않으며, 앞뒤 공백을 제거한 뒤 최대 500자까지 허용한다. 저장된 메모와 `resolvedBy`는 관리자 분쟁 상세에만 노출하고 `resolvedAt`은 거래 당사자 상세에도 노출한다.
+
 응답 `200 OK` — `BUYER_WON` (사유가 `FALSE_ADJACENCY`이고 판매자의 두 번째 확정 위반)
 
 ```json
@@ -2044,7 +2046,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 부수 효과 — `BUYER_WON`
 
-1. 한 트랜잭션에서 `dispute RESOLVED`(`resolution`, `resolved_by`, `resolved_at`, `version + 1`), `order REFUND_PENDING`(`version + 1`), `refund REQUESTED`(`cause = DISPUTE_BUYER_WON`, `amount = order.total_amount`, `provider_idempotency_key` 커밋)를 기록한다. 상품금액과 배송비 전액이며 판매자에게 정산하지 않는다.
+1. 한 트랜잭션에서 `dispute RESOLVED`(`resolution`, `resolution_note`, `resolved_by`, `resolved_at`, `version + 1`), `order REFUND_PENDING`(`version + 1`), `refund REQUESTED`(`cause = DISPUTE_BUYER_WON`, `amount = order.total_amount`, `provider_idempotency_key` 커밋)를 기록한다. 상품금액과 배송비 전액이며 판매자에게 정산하지 않는다.
 2. `reason = FALSE_ADJACENCY`인 경우에만 제재를 같은 트랜잭션에 기록한다.
    - `seller_violation`을 `sequence_no = 기존 확정 횟수 + 1`로 삽입한다(`ux_seller_violation_dispute`가 한 분쟁의 이중 제재를 막는다).
    - 1회는 7일, 2회는 30일 `TEMPORARILY_SUSPENDED`(`sell_suspended_until` 기록), 3회 이상은 `PERMANENTLY_SUSPENDED`(`sell_suspended_until` NULL)다.
@@ -2067,7 +2069,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 오류: 403 `FORBIDDEN`, 404 `DISPUTE_NOT_FOUND`, 409 `DISPUTE_NOT_OPEN`, 409 `ORDER_NOT_MUTABLE`, 409 `VERSION_CONFLICT`, 409 `IDEMPOTENCY_KEY_REUSED`, 422 `VALIDATION_FAILED`(`resolution`·`note`), 400 `VERSION_REQUIRED`, 400 `IDEMPOTENCY_KEY_REQUIRED`.
 
-- **요구사항**: AP-ORDER-006, AP-ORDER-007, AP-ORDER-008, AP-PAY-011, AP-MATCH-005, AP-NOTIFY-001
+- **요구사항**: AP-ORDER-006, AP-ORDER-007, AP-ORDER-008, AP-PAY-011, AP-MATCH-005, AP-NOTIFY-001, ESCROW-DISPUTE-007
 
 ### POST /api/admin/settlements/{settlementId}/reconcile
 

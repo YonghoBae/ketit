@@ -15,6 +15,10 @@ final class ChatErrors {
     static ApiException roomNotFound() {
         return ApiException.of(HttpStatus.NOT_FOUND, "CHAT_ROOM_NOT_FOUND", "채팅방을 찾을 수 없습니다.");
     }
+    static ApiException disputeChatNotFound() {
+        return ApiException.of(HttpStatus.NOT_FOUND, "DISPUTE_CHAT_NOT_FOUND",
+                "분쟁에 연결된 거래 채팅을 찾을 수 없습니다.");
+    }
     static ApiException forbidden() {
         return ApiException.of(HttpStatus.FORBIDDEN, "ROOM_ACCESS_FORBIDDEN", "채팅방 참여자만 접근할 수 있습니다.");
     }
