@@ -1,8 +1,11 @@
-import { ApiError, apiRequest, toQuery, tradeApi, type Dispute, type Order, type Page, type UserProfile } from '../../api'
+import { ApiError, apiBlobRequest, apiRequest, toQuery, tradeApi, type Dispute, type Order, type Page, type UserProfile } from '../../api'
 
 export type Resolution = 'BUYER_WON' | 'SELLER_WON'
 export type Status = 'OPEN' | 'RESOLVED'
-export type AdminDispute = Dispute & { orderVersion: number; resolvedBy: number | null }
+export type AdminDispute = Dispute & { orderVersion: number; resolvedBy: number | null; resolutionNote: string | null }
+export type AdminChatImage = { imageId: number; imageUrl: string; originalName: string; mimeType: string; size: number }
+export type AdminChatMessage = { messageId: number; senderId: number; senderRole: 'BUYER' | 'SELLER'; senderNickname: string; type: 'TEXT' | 'IMAGE'; text: string | null; images: AdminChatImage[]; createdAt: string }
+export type AdminChat = { disputeId: number; roomId: number; orderId: number; buyer: { userId: number; nickname: string }; seller: { userId: number; nickname: string }; items: AdminChatMessage[]; nextCursor: string | null; hasNext: boolean }
 export type QueueItem = {
   disputeId: number; orderId: number; reason: Dispute['reason']; status: Status
   resolution: Resolution | null; version: number; orderStatus: Order['status']; orderVersion: number
@@ -18,6 +21,8 @@ export interface AdminDisputeApi {
   order(token: string, id: number): Promise<Order>
   user(token: string, id: number): Promise<UserProfile>
   evidence(token: string, id: number, evidenceId: number): Promise<Blob>
+  chat(token: string, id: number, cursor?: string): Promise<AdminChat>
+  chatImage(token: string, id: number, imageId: number): Promise<Blob>
   resolve(token: string, id: number, body: Decision, key: string): Promise<DecisionResult>
 }
 const invalid = () => new ApiError(0, 'INVALID_RESPONSE', '서버 응답이 관리자 분쟁 계약과 다릅니다. 담당자에게 확인해주세요.')
@@ -38,6 +43,14 @@ export const adminDisputeApi: AdminDisputeApi = {
   order: tradeApi.order,
   user: (token, id) => apiRequest<UserProfile>(`/api/admin/users/${id}`, { token }),
   evidence: tradeApi.disputeEvidence,
+  async chat(token, id, cursor) {
+    const data = await apiRequest<AdminChat>(`/api/admin/disputes/${id}/chat${toQuery({ cursor, limit: 50 })}`, { token })
+    if (data.disputeId !== id || !Number.isSafeInteger(data.roomId) || !Number.isSafeInteger(data.orderId) ||
+      !Array.isArray(data.items) || typeof data.hasNext !== 'boolean' ||
+      !(data.nextCursor === null || typeof data.nextCursor === 'string') || (data.hasNext && !data.nextCursor)) throw invalid()
+    return data
+  },
+  chatImage: (token, id, imageId) => apiBlobRequest(`/api/admin/disputes/${id}/chat-images/${imageId}`, token),
   resolve: (token, id, body, key) => apiRequest<DecisionResult>(`/api/admin/disputes/${id}/resolve`, {
     method: 'POST', token, body, idempotencyKey: key, skipAuthRefresh: true,
   }),

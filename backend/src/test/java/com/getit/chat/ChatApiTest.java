@@ -61,7 +61,7 @@ class ChatApiTest {
 
     @BeforeEach
     void setup() throws Exception {
-        for (String table : List.of("notification_delivery", "notification", "chat_message_image", "chat_message", "chat_room", "`order`", "payment",
+        for (String table : List.of("admin_dispute_chat_audit", "dispute_evidence", "dispute", "notification_delivery", "notification", "chat_message_image", "chat_message", "chat_room", "`order`", "payment",
                 "listing", "performance_session", "performance", "`user`")) {
             jdbc.sql("DELETE FROM " + table).update();
         }
@@ -204,6 +204,59 @@ class ChatApiTest {
                 .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("FEATURE_NOT_FOUND"));
         mvc.perform(delete("/api/chat-rooms/" + roomId + "/messages/1").header("Authorization",bearer(buyer)))
                 .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("FEATURE_NOT_FOUND"));
+    }
+
+    @Test
+    void adminReadsOnlyDisputedOrderChatWithoutChangingParticipantMarkers() throws Exception {
+        long text = sendText("연석이라고 안내받았습니다");
+        mvc.perform(multipart("/api/chat-rooms/" + roomId + "/messages")
+                        .file(payload()).file(new MockMultipartFile("images", "seat.png", "image/png", PNG))
+                        .header("Authorization", bearer(seller)))
+                .andExpect(status().isCreated());
+        jdbc.sql("UPDATE `order` SET status='DISPUTED' WHERE id=:id").param("id", orderId).update();
+        jdbc.sql("UPDATE chat_room SET buyer_hidden_at=NOW(6), seller_hidden_at=NOW(6) WHERE id=:id")
+                .param("id", roomId).update();
+        jdbc.sql("""
+                INSERT INTO dispute(order_id,reason,description,status,version,created_at,updated_at)
+                VALUES (:orderId,'FALSE_ADJACENCY','거래 채팅 확인 필요','OPEN',0,NOW(6),NOW(6))
+                """).param("orderId", orderId).update();
+        long disputeId = jdbc.sql("SELECT id FROM dispute WHERE order_id=:orderId")
+                .param("orderId", orderId).query(Long.class).single();
+        Long buyerRead = jdbc.sql("SELECT buyer_last_read_message_id FROM chat_room WHERE id=:id")
+                .param("id", roomId).query(Long.class).optional().orElse(null);
+        Long sellerRead = jdbc.sql("SELECT seller_last_read_message_id FROM chat_room WHERE id=:id")
+                .param("id", roomId).query(Long.class).optional().orElse(null);
+
+        mvc.perform(get("/api/admin/disputes/" + disputeId + "/chat")
+                        .param("limit", "1").header("Authorization", bearer(admin)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.roomId").value(roomId))
+                .andExpect(jsonPath("$.items[0].senderRole").value("SELLER"))
+                .andExpect(jsonPath("$.items[0].images[0].imageUrl").exists())
+                .andExpect(jsonPath("$.hasNext").value(true));
+
+        assertThat(jdbc.sql("SELECT buyer_last_read_message_id FROM chat_room WHERE id=:id")
+                .param("id", roomId).query(Long.class).optional().orElse(null)).isEqualTo(buyerRead);
+        assertThat(jdbc.sql("SELECT seller_last_read_message_id FROM chat_room WHERE id=:id")
+                .param("id", roomId).query(Long.class).optional().orElse(null)).isEqualTo(sellerRead);
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM admin_dispute_chat_audit WHERE dispute_id=:id")
+                .param("id", disputeId).query(Long.class).single()).isEqualTo(1);
+
+        mvc.perform(get("/api/admin/disputes/" + disputeId + "/chat")
+                        .header("Authorization", bearer(buyer)))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/admin/disputes/999999/chat").header("Authorization", bearer(admin)))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("DISPUTE_CHAT_NOT_FOUND"));
+
+        long imageId = jdbc.sql("SELECT id FROM chat_message_image ORDER BY id DESC LIMIT 1")
+                .query(Long.class).single();
+        mvc.perform(get("/api/admin/disputes/" + disputeId + "/chat-images/" + imageId)
+                        .header("Authorization", bearer(admin)))
+                .andExpect(status().isOk()).andExpect(content().bytes(PNG));
+        mvc.perform(get("/api/admin/disputes/999999/chat-images/" + imageId)
+                        .header("Authorization", bearer(admin)))
+                .andExpect(status().isNotFound());
+        assertThat(text).isPositive();
     }
 
     @Test

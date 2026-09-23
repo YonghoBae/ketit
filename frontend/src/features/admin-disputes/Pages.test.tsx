@@ -59,6 +59,14 @@ describe('admin dispute review', () => {
     expect(screen.getByText('version 0 · orderVersion 2')).toBeInTheDocument()
     expect(screen.queryByText('preview@example.test')).not.toBeInTheDocument()
   })
+  it('loads the linked trade chat as read-only dispute evidence', async () => {
+    const chat = vi.spyOn(preview.api, 'chat')
+    open('/admin/disputes/88')
+    await screen.findByText('좌석이 연석이 아닌 것 같습니다.')
+    expect(screen.getByText('티켓 정보는 안내드린 내용과 같습니다.')).toBeInTheDocument()
+    expect(screen.getByText(/조회해도 당사자의 읽음 상태는 바뀌지 않습니다/)).toBeInTheDocument()
+    expect(chat).toHaveBeenCalledWith('admin-token', 88, undefined)
+  })
   it.each(['상세', '주문', '404'])('handles detail/order failure %s without decision controls', async fault => {
     preview.setFault(fault); open('/admin/disputes/88'); await screen.findByRole('alert')
     expect(screen.queryByRole('button', { name: '전액 환불 승인' })).not.toBeInTheDocument()
@@ -117,6 +125,14 @@ describe('admin dispute review', () => {
     fireEvent.click(screen.getByRole('button', { name: '판정 확정' })); await screen.findByText(/자동 재전송하지 않았습니다/)
     expect(resolve).toHaveBeenCalledTimes(1)
     fireEvent.click(await screen.findByRole('button', { name: '전액 환불 승인' })); expect(screen.getByLabelText('판정 메모 (선택)')).toHaveValue('검토 메모')
+  })
+  it('stores and displays the administrator decision note after resolution', async () => {
+    open('/admin/disputes/88')
+    fireEvent.click(await screen.findByRole('button', { name: '전액 환불 승인' }))
+    fireEvent.change(screen.getByLabelText('판정 메모 (선택)'), { target: { value: ' 증빙과 대화가 일치합니다. ' } })
+    fireEvent.click(screen.getByRole('button', { name: '판정 확정' }))
+    await screen.findByText('판정 메모: 증빙과 대화가 일치합니다.')
+    expect(screen.getByText(/관리자 9001/)).toBeInTheDocument()
   })
   it('discards old detail when navigating while request is pending', async () => {
     let finish!: (r: Awaited<ReturnType<AdminDisputeApi['detail']>>) => void

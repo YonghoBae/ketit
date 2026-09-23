@@ -75,6 +75,7 @@ GETIT의 거래 모델은 에스크로다. `카드 승인 → 판매자 발송·
 | ESCROW-DISPUTE-004 | The administrator approves or rejects the refund request solely on whether the submitted evidence and the trade chat clearly support the stated reason, and the dispute becomes RESOLVED. |
 | ESCROW-DISPUTE-005 | Partial refund, dispute consultation, and post-automatic-confirmation disputes do not exist. |
 | ESCROW-DISPUTE-006 | A dispute has no decision deadline and no timeout outcome, and an unresolved dispute holds both settlement and refund indefinitely. |
+| ESCROW-DISPUTE-007 | An administrator may read only the trade chat linked through a dispute's order without changing either participant's read state; every access and the administrator-only decision note are retained for audit. |
 | ESCROW-AMT-001 | Escrow amount is unit price times quantity plus shipping fee, snapshotted on the order at approval time. |
 | ESCROW-AMT-002 | This rule is the single normative statement of the shipping fee constant: exactly 3,000 KRW for SHIPPING and 0 otherwise. |
 | ESCROW-AMT-003 | The platform fee is 0% and no fee calculation, column, or screen exists. |
@@ -207,6 +208,11 @@ DISPUTED ──관리자 환불 거절(SELLER_WON)──> CONFIRMED
   - 시한이 지나면 자동으로 한쪽에 유리하게 끝내는 규칙을 두지 않은 이유는 그것이 심사가 아니기 때문이다. 증빙을 본 사람이 없는데 승인이 나오거나, 증빙이 충분한데 아무도 보지 않았다는 이유로 거절이 나오는 결과는 어느 쪽이든 근거 없는 결정이다.
   - 그 대가는 정직하게 적는다. **미판정 분쟁은 판매자 정산과 구매자 환불을 모두 무기한 보류시킨다.** 판매자는 돈을 받지 못하고 구매자도 돌려받지 못한 채 관리자의 결정만 기다린다.
   - 그래서 `OPEN` 분쟁 목록은 관리자 화면의 상시 작업 큐다. 자동으로 비워지지 않으므로 사람이 비워야 한다.
+- **ESCROW-DISPUTE-007** 관리자는 분쟁이 연결된 주문의 거래 채팅만 읽기 전용으로 열람할 수 있으며, 이 열람과 최종 판정 근거를 감사 가능한 상태로 남긴다.
+  - 채팅방은 `dispute → order → chat_room` 관계로만 선택한다. 분쟁과 무관한 채팅방이나 이미지에는 접근할 수 없다.
+  - 구매자나 판매자가 숨긴 채팅방도 심사 자료에서는 조회할 수 있지만, 관리자 열람은 어느 참여자의 읽음 위치도 변경하지 않는다. 관리자는 메시지를 전송·삭제·숨김 처리할 수 없다.
+  - 채팅 페이지를 열 때마다 분쟁·채팅방·관리자·열람 시각을 기록한다.
+  - 판정 메모는 선택 입력이며 공백만 입력하면 저장하지 않고, 저장 시 앞뒤 공백을 제거한 뒤 최대 500자까지 허용한다. 판정 관리자와 메모는 관리자에게만 노출하고 판정 시각은 거래 당사자도 볼 수 있다.
 
 ## 7. 금액 계산
 
@@ -288,6 +294,7 @@ DISPUTED ──관리자 환불 거절(SELLER_WON)──> CONFIRMED
 | AC-ESCROW-DISPUTE-004 | 사유를 명확히 뒷받침하는 증빙이 붙은 `dispute OPEN` 1건과 증빙이 아예 없는 `dispute OPEN` 1건, 사유와 무관한 증빙이 붙은 `dispute OPEN` 1건 | 일반 사용자가 심사를 시도한 뒤 관리자가 세 건을 심사하고, 이어서 첫 건을 반대 결과로 재심사 시도 | 일반 사용자 호출 403, 첫 건은 승인되어 같은 트랜잭션에서 `dispute RESOLVED` + `resolution BUYER_WON` + 주문 전이 기록, 뒤 두 건은 거절되어 `resolution SELLER_WON`, 세 건 모두 추가 조사·소명 요청 0건, 재심사 요청은 409이고 결과 불변 |
 | AC-ESCROW-DISPUTE-005 | `dispute OPEN` 1건과 자동확정으로 `CONFIRMED`가 된 주문 1건 | 부분환불 금액을 지정해 심사를 시도하고, 상담 요청을 시도하며, 자동확정된 `CONFIRMED` 주문에 분쟁을 접수 | 부분환불 금액 필드가 존재하지 않아 400 형식 오류, 상담은 기능 부재로 404, 자동확정된 주문의 접수는 시한 초과 409, 세 경우 모두 `refund` 0건 |
 | AC-ESCROW-DISPUTE-006 | `dispute OPEN` 1건이 붙은 `order DISPUTED` 1건 | 접수 후 임의의 긴 시간이 흐르도록 두고 그동안 판매자가 정산을, 구매자가 환불을 각각 요청 | 기한 경과만으로 `dispute`가 `RESOLVED`가 되거나 `resolution`이 채워지는 동작 0건, `settlement`·`refund` 외부 이체 0건, 주문은 `DISPUTED` 유지, 두 요청 모두 409이며 관리자 승인·거절이 있어야만 상태가 움직임 |
+| AC-ESCROW-DISPUTE-007 | 구매자·판매자가 모두 숨긴 거래 채팅과 이미지가 연결된 `dispute OPEN` 1건, 양측의 기존 읽음 위치 | 관리자가 채팅과 이미지를 조회하고 메모를 붙여 판정한 뒤 일반 사용자가 같은 채팅·관리자 판정 정보를 조회하고, 관리자가 다른 분쟁으로 그 이미지를 조회 | 관리자는 참여자·메시지·이미지를 조회하고 열람 감사 행이 생기지만 양측 읽음 위치는 불변, 일반 사용자의 관리자 채팅 경로는 403, 다른 분쟁의 이미지는 404, 판정 메모·판정 관리자는 관리자 상세에만 노출되고 500자 초과 메모는 422 |
 | AC-ESCROW-AMT-001 | 단가 50,000원·2매·거래방식 `SHIPPING`으로 체결되는 매물 | 결제 승인 성공 후 매물 가격이 변경됨 | `payment`와 `order`에 단가 50,000·매수 2·배송비 3,000·총액 103,000과 거래방식이 스냅샷되고, 이후 가격 변경에도 불변 |
 | AC-ESCROW-AMT-002 | 거래방식이 각각 `SHIPPING`·`PIN`·`ONSITE`·`OTHER`인 주문 4건과 배송비를 지정하려는 판매자 | 각 주문의 금액을 계산하고 판매자가 매물 등록에서 배송비 입력을 시도 | `SHIPPING` 건만 배송비 3,000원이고 나머지 3건은 0원, 판매자가 지정한 값은 어떤 주문 금액에도 반영되지 않으며 그 요청 자체는 `LIST-DELIV-002`에 따라 400 형식 오류로 거절됨 |
 | AC-ESCROW-AMT-003 | 총액 103,000원인 `CONFIRMED` 주문 | 정산액을 계산하고 주문·정산 화면을 조회 | 수수료 컬럼과 수수료 표시 항목이 스키마·응답 어디에도 없고, 정산액에서 차감되는 수수료와 카드 수수료가 0건 |

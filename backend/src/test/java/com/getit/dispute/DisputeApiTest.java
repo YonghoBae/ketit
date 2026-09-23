@@ -517,6 +517,36 @@ class DisputeApiTest {
     }
 
     @Test
+    @DisplayName("판정 메모는 저장되어 관리자에게만 다시 보이고 500자를 넘길 수 없다")
+    void resolutionNoteIsAuditableAndAdminOnly() throws Exception {
+        long disputeId = openAndGetId();
+        resolve(disputeId, "SELLER_WON", 0, 1).andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/disputes/" + disputeId)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resolutionNote").value("확인했습니다."))
+                .andExpect(jsonPath("$.resolvedBy").value(ADMIN));
+        mockMvc.perform(get("/api/disputes/" + disputeId)
+                        .header("Authorization", "Bearer " + buyerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resolutionNote").doesNotExist())
+                .andExpect(jsonPath("$.resolvedBy").doesNotExist());
+
+        setUp();
+        long another = openAndGetId();
+        String tooLong = "가".repeat(501);
+        mockMvc.perform(post("/api/admin/disputes/" + another + "/resolve")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .header("Idempotency-Key", "resolve-long-note")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"version\":0,\"orderVersion\":1,\"resolution\":\"SELLER_WON\",\"note\":\"" + tooLong + "\"}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("note"));
+        assertThat(disputeRepository.findById(another).orElseThrow().isOpen()).isTrue();
+    }
+
+    @Test
     @DisplayName("허위 연석 BUYER_WON에서만 제재가 걸린다")
     void sanctionOnlyForFalseAdjacency() throws Exception {
         long disputeId = openAndGetId("FALSE_ADJACENCY");

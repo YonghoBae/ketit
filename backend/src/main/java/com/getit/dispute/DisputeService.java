@@ -358,7 +358,8 @@ public class DisputeService {
         OrderContextReader.OrderContext context = contextReader.find(order.getListingId())
                 .orElseThrow(OrderErrors::orderNotFound);
 
-        dispute.resolve(request.resolution(), adminId, now);
+        String note = normalizeNote(request.note());
+        dispute.resolve(request.resolution(), note, adminId, now);
 
         Refund refund = null;
         Settlement settlement = null;
@@ -380,6 +381,17 @@ public class DisputeService {
 
         notifyResolution(order, context.sellerId(), dispute);
         return ResolveDisputeResponse.of(dispute, order, refund, settlement);
+    }
+
+    private static String normalizeNote(String note) {
+        if (note == null || note.isBlank()) {
+            return null;
+        }
+        String trimmed = note.strip();
+        if (trimmed.codePointCount(0, trimmed.length()) > 500) {
+            throw DisputeErrors.validation("note", "TOO_LONG", "판정 메모는 500자 이하여야 합니다.");
+        }
+        return trimmed;
     }
 
     private Refund createRefund(Order order) {

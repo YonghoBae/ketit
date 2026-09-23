@@ -836,6 +836,7 @@ erDiagram
 | `description` | `VARCHAR(1000)` | NOT NULL | — | — | 본인 | 필수 설명 |
 | `status` | `VARCHAR(20)` | NOT NULL, DEFAULT `'OPEN'` | — | `ix_dispute_order` | 본인 | `OPEN`·`RESOLVED` |
 | `resolution` | `VARCHAR(20)` | NULL | — | — | 본인 | `BUYER_WON`·`SELLER_WON`. `RESOLVED`일 때만 non-null |
+| `resolution_note` | `VARCHAR(500)` | NULL | — | — | ADMIN | 선택 판정 근거. 앞뒤 공백을 제거하며 공백만 입력하면 NULL로 저장한다 |
 | `resolved_by` | `BIGINT` | NULL | FK → `user.id` | — | ADMIN | 판정한 관리자. `seller_violation`의 감사 근거 |
 | `resolved_at` | `DATETIME(6)` | NULL | — | — | 본인 | 판정 시각 |
 | `version` | `INT` | NOT NULL, DEFAULT 0 | — | — | 본인 | 변경 동시성 토큰 |
@@ -852,6 +853,18 @@ erDiagram
 | `original_name` | `VARCHAR(255)` | NOT NULL | — | — | 본인 | 업로드 원본 파일명 |
 | `mime_type` | `VARCHAR(100)` | NOT NULL | — | — | 본인 | `image/jpeg`·`image/png`·`video/mp4`만 허용한다. 확장자가 아니라 실제 MIME으로 판정하며, 영상과 이미지는 같은 테이블에서 이 값으로만 구분한다(새 테이블 없음, `ESCROW-DISPUTE-003`) |
 | `size` | `INT` | NOT NULL | — | — | 본인 | 바이트 크기. 이미지는 장당 5MB 이하, 영상은 20MB 이하(재생 30초 이하) |
+
+### 3.17.1 `admin_dispute_chat_audit`
+
+| 컬럼 | MySQL 타입 | NULL/기본값 | PK/FK | 유니크/인덱스 | API 노출 | 설명 |
+|---|---|---|---|---|---|---|
+| `id` | `BIGINT` | NOT NULL, AI | PK | — | 비노출 | 관리자 채팅 열람 감사 식별자 |
+| `dispute_id` | `BIGINT` | NOT NULL | FK → `dispute.id` | `ix_admin_dispute_chat_audit_dispute (dispute_id, viewed_at)` | 비노출 | 열람한 분쟁 |
+| `room_id` | `BIGINT` | NOT NULL | FK → `chat_room.id` | — | 비노출 | 분쟁 주문과 연결된 거래 채팅방 |
+| `admin_id` | `BIGINT` | NOT NULL | FK → `user.id` | `ix_admin_dispute_chat_audit_admin (admin_id, viewed_at)` | 비노출 | 열람한 관리자 |
+| `viewed_at` | `DATETIME(6)` | NOT NULL | — | 위 두 인덱스 | 비노출 | 채팅 페이지를 조회한 시각 |
+
+관리자 열람은 채팅 참여자의 `last_read_message_id`와 숨김 시각을 변경하지 않는다. 이 테이블은 `ESCROW-DISPUTE-007`의 감사 기록이며 제품 API 응답에는 노출하지 않는다.
 
 ### 3.18 `seller_violation`
 

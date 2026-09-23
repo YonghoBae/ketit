@@ -1,22 +1,24 @@
 # 주문 API 명세
 
 > 파생 원본: `docs/superpowers/specs/2026-08-25-getit-design.md` §3·§11·§13.5·§14
-> 요구사항: `docs/requirements/escrow-order-requirements.md` (32개 `ESCROW-*` ID)
+> 요구사항: `docs/requirements/escrow-order-requirements.md` (34개 `ESCROW-*` ID)
 > 형식·공통 규약 정본: `docs/api/trade-api.md` §1 (인증, 커서 페이지네이션, `version`, `Idempotency-Key`, 오류 응답, 상태 노출 매핑)
-> ERD: `docs/erd/getit-erd.md` §3.10 `` `order` ``, §3.16 `dispute`, §3.17 `dispute_evidence`
+> ERD: `docs/erd/getit-erd.md` §3.10 `` `order` ``, §3.16 `dispute`, §3.17 `dispute_evidence`, §3.17.1 `admin_dispute_chat_audit`
 > 작성일: 2026-08-27
 
 ## 1. 범위와 경계
 
 이 문서는 **주문 영역의 진입점**이다. 주문 생성·전이·분쟁 판정 엔드포인트 열세 개는 이미 `docs/api/trade-api.md`가 정본으로 정의했으므로 여기서 계약을 다시 쓰지 않는다. §2의 색인이 그 열세 개를 한 줄씩 가리킨다.
 
-이 문서가 **직접 정의하는 것**은 다섯 개다. 모두 기존 스물여섯 개 엔드포인트에 없는 경로다.
+이 문서가 **직접 정의하는 것**은 일곱 개다. 모두 기존 스물여섯 개 엔드포인트에 없는 경로다.
 
 - `GET /api/orders` — 구매자 관점 주문 목록
 - `GET /api/seller/orders` — 판매자 관점 주문 목록(이행해야 할 주문)
 - `GET /api/disputes/{disputeId}` — 분쟁 상세(거래 당사자와 `ADMIN`)
 - `GET /api/disputes/{disputeId}/evidence/{evidenceId}` — 증빙 파일 다운로드
 - `GET /api/admin/disputes` — 관리자 분쟁 심사 큐
+- `GET /api/admin/disputes/{disputeId}/chat` — 분쟁에 연결된 거래 채팅 읽기 전용 조회
+- `GET /api/admin/disputes/{disputeId}/chat-images/{imageId}` — 분쟁 거래 채팅 이미지 다운로드
 
 그 밖에 이 문서가 확정하는 것이 셋 있다. 분쟁 증빙을 어떤 요청 모양으로 싣는지(§5), 여덟 개 상태 전이 각각을 어떤 엔드포인트가 일으키고 어떤 전이는 엔드포인트 없이 스케줄러가 소유하는지(§6), 그리고 여덟 번째 화살표 `CONFIRMED → DISPUTED`가 기존 분쟁 접수 계약에 더하는 선행조건(§6.3)이다.
 
@@ -378,6 +380,58 @@ Cache-Control: private, no-store
 
 - **요구사항**: ESCROW-DISPUTE-004, ESCROW-DISPUTE-006
 
+### GET /api/admin/disputes/{disputeId}/chat
+
+관리자가 신고 거래의 구매자·판매자 대화를 읽기 전용으로 조회한다.
+
+- **액터**: `ADMIN`
+- **소유 조건**: `dispute.order_id = chat_room.order_id`인 채팅방 하나만 조회한다. 일반 채팅방 ID를 입력받지 않는다.
+- **쿼리**: `cursor` 선택, `limit` 선택(기본 50, 최대 100). 응답 `items`는 최신 메시지부터 내림차순이다.
+- 참여자가 숨긴 채팅방도 심사 자료로 조회한다. 관리자 조회는 구매자·판매자의 읽음 위치나 숨김 상태를 바꾸지 않는다.
+- 호출할 때마다 `admin_dispute_chat_audit`에 분쟁·채팅방·관리자·열람 시각을 기록한다.
+
+응답 `200 OK`
+
+```json
+{
+  "disputeId": 88,
+  "roomId": 17,
+  "orderId": 9107,
+  "buyer": { "userId": 4021, "nickname": "구매자" },
+  "seller": { "userId": 3110, "nickname": "판매자" },
+  "items": [
+    {
+      "messageId": 701,
+      "senderId": 3110,
+      "senderRole": "SELLER",
+      "senderNickname": "판매자",
+      "type": "TEXT",
+      "text": "전달한 좌석 정보를 다시 확인해 주세요.",
+      "images": [],
+      "createdAt": "2026-09-23T10:12:00+09:00"
+    }
+  ],
+  "nextCursor": null,
+  "hasNext": false
+}
+```
+
+오류: 401 `UNAUTHENTICATED`, 403 `FORBIDDEN`, 404 `DISPUTE_CHAT_NOT_FOUND`, 400 `MALFORMED_REQUEST`, 422 `VALIDATION_FAILED`(`limit`).
+
+- **요구사항**: ESCROW-DISPUTE-004, ESCROW-DISPUTE-007
+
+### GET /api/admin/disputes/{disputeId}/chat-images/{imageId}
+
+위 관리자 채팅 조회에 포함된 이미지 원본을 인증된 경로로 내려받는다. `imageId`가 같은 분쟁의 거래 채팅에 속할 때만 반환한다.
+
+- **액터**: `ADMIN`
+- **응답**: 저장된 실제 MIME과 크기를 사용한 원본 바이트, `Cache-Control: no-store`, `Content-Disposition: inline`, `X-Content-Type-Options: nosniff`.
+- **부수효과**: 없음. 채팅 페이지 조회 시점에만 감사 행을 기록한다.
+
+오류: 401 `UNAUTHENTICATED`, 403 `FORBIDDEN`, 404 `DISPUTE_CHAT_NOT_FOUND`.
+
+- **요구사항**: ESCROW-DISPUTE-004, ESCROW-DISPUTE-007
+
 ---
 
 ## 5. 분쟁 증빙을 싣는 방법 (별도 업로드 엔드포인트를 만들지 않는다)
@@ -499,8 +553,10 @@ HTTP로 촉발할 수 있는 경로가 없다. 관리자용 강제 실행 엔드
 | `GET /api/disputes/{disputeId}` | USER(당사자)·ADMIN | ESCROW-DISPUTE-002, ESCROW-DISPUTE-003, ESCROW-DISPUTE-004, ESCROW-DISPUTE-006 |
 | `GET /api/disputes/{disputeId}/evidence/{evidenceId}` | USER(당사자)·ADMIN | ESCROW-DISPUTE-003, ESCROW-DISPUTE-004 |
 | `GET /api/admin/disputes` | ADMIN | ESCROW-DISPUTE-004, ESCROW-DISPUTE-006 |
+| `GET /api/admin/disputes/{disputeId}/chat` | ADMIN | ESCROW-DISPUTE-004, ESCROW-DISPUTE-007 |
+| `GET /api/admin/disputes/{disputeId}/chat-images/{imageId}` | ADMIN | ESCROW-DISPUTE-004, ESCROW-DISPUTE-007 |
 
-### 8.2 요구사항 27개 → 구현 위치 (전수)
+### 8.2 요구사항 34개 → 구현 위치 (전수)
 
 | ID | 구현 위치 |
 |---|---|
@@ -524,6 +580,7 @@ HTTP로 촉발할 수 있는 경로가 없다. 관리자용 강제 실행 엔드
 | ESCROW-DISPUTE-004 | `POST /api/admin/disputes/{disputeId}/resolve`; 본 문서 §4 (심사 자료 조회 세 경로) |
 | ESCROW-DISPUTE-005 | 본 문서 §6.3 (기한 초과 409, 재접수 409). 부분환불 금액 필드와 상담 경로가 어떤 스키마에도 없다 |
 | ESCROW-DISPUTE-006 | 본 문서 §4 `GET /api/admin/disputes` (기한 없는 상시 큐, 자동 판정 없음) |
+| ESCROW-DISPUTE-007 | 본 문서 §4 관리자 분쟁 채팅·이미지 조회, `POST /api/admin/disputes/{disputeId}/resolve`의 관리자 전용 판정 메모 |
 | ESCROW-AMT-001 | 두 구매 엔드포인트의 금액 스냅샷 (자동구매 API §4); 본 문서 §3 목록 금액 필드 |
 | ESCROW-AMT-002 | `shippingFee` 필드. `SHIPPING`만 3000이고 나머지는 0 (자동구매 API §1.2) |
 | ESCROW-AMT-003 | 수수료 필드가 어떤 응답에도 없다. 본 문서 §3 `GET /api/seller/orders` 설명 |
