@@ -250,6 +250,8 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
   const errorCount = Object.keys(errors).filter((key) => key !== 'form').length
   const lockedDutch = original?.type === 'DUTCH'
   const preview = payoutPreview(draft)
+  const dutchPriceOrderInvalid = draft.type === 'DUTCH' && Number(draft.startPrice) > 0 && Number(draft.floorPrice) > 0
+    && Number(draft.startPrice) < Number(draft.floorPrice)
   const row = (label: string, value: string, strong = false) =>
     <div className={`flex items-center justify-between gap-3 ${strong ? 'text-base font-bold' : 'text-sm'}`}><span>{label}</span><b className="tabular-nums">{value}</b></div>
 
@@ -365,6 +367,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
         </> : <>
           <fieldset disabled={lockedDutch} className="grid gap-3">
             <div className="grid grid-cols-2 gap-3">{money('startPrice', '시작가', { max: faceValue, overMessage: '시작가는 정가를 넘을 수 없습니다.' })}{money('floorPrice', '최저가', { max: faceValue, overMessage: '최저가는 정가를 넘을 수 없습니다.' })}</div>
+            {dutchPriceOrderInvalid && <p role="alert" className="text-sm font-semibold text-red-800">시작가는 최저가보다 높거나 같아야 해요. 현재 가격으로는 자동인하를 등록할 수 없습니다.</p>}
             {/* 인하 폭·주기는 앱이 정한 고정 목록이라 칩이다 — 셀렉트는 `좌석 등급`처럼 개수를
                 데이터가 정하는 목록의 것이다. 옛 매물이 목록 밖 값을 갖고 있으면 그 칩만 덧붙인다. */}
             <div className="grid gap-2"><Label>얼마씩</Label>
