@@ -16,7 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 public interface NotificationRepository extends JpaRepository<Notification, Long> {
 
     /** 그 회원의 안 읽은 알림 수. 현재 페이지가 아니라 전체다(account-api.md §7). */
-    long countByUserIdAndReadAtIsNull(Long userId);
+    long countByUserIdAndReadAtIsNullAndDismissedAtIsNull(Long userId);
 
     Optional<Notification> findByIdAndUserId(Long id, Long userId);
 
@@ -28,6 +28,7 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
     @Query("""
             select n from Notification n
             where n.userId = :userId
+              and n.dismissedAt is null
               and (:unreadOnly = false or n.readAt is null)
               and (
                     :cursorCreatedAt is null
@@ -60,4 +61,25 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
                and n.readAt is null
             """)
     int markReadIfUnread(@Param("id") Long id, @Param("now") Instant now);
+
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            update Notification n
+               set n.readAt = :now
+             where n.userId = :userId
+               and n.readAt is null
+               and n.dismissedAt is null
+            """)
+    int markAllRead(@Param("userId") Long userId, @Param("now") Instant now);
+
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            update Notification n
+               set n.dismissedAt = :now
+             where n.id = :id
+               and n.dismissedAt is null
+            """)
+    int dismiss(@Param("id") Long id, @Param("now") Instant now);
 }

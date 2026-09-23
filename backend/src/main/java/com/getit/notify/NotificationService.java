@@ -3,6 +3,7 @@ package com.getit.notify;
 import com.getit.notify.dto.NotificationItem;
 import com.getit.notify.dto.NotificationListResponse;
 import com.getit.notify.dto.NotificationReadResponse;
+import com.getit.notify.dto.NotificationCountResponse;
 import com.getit.common.error.ApiException;
 import com.getit.common.error.ErrorCode;
 import com.getit.common.page.Cursor;
@@ -22,8 +23,8 @@ import org.springframework.transaction.annotation.Transactional;
  * <p><b>이 영역은 알림을 만들지 않는다.</b> 저장은 결과 트랜잭션 안에서, SMS는 커밋 이후에
  * 이뤄지며 그 절차는 {@code AP-NOTIFY-001~003}과 {@code S15P21B105-23}이 소유한다.
  *
- * <p>목록 조회는 {@code read_at}을 쓰지 않는다 — 읽음은 명시적 호출로만 기록된다. 알림 삭제와
- * 읽음 취소는 만들지 않으므로 그 경로 호출은 404다.
+ * <p>목록 조회는 {@code read_at}을 쓰지 않는다 — 읽음은 명시적 호출로만 기록된다. 사용자가
+ * 삭제한 알림은 물리 삭제하지 않고 {@code dismissed_at}으로 목록에서 제외한다.
  */
 @Service
 public class NotificationService {
@@ -67,7 +68,7 @@ public class NotificationService {
                 rows.stream().map(NotificationItem::of).toList(),
                 nextCursor,
                 hasNext,
-                notificationRepository.countByUserIdAndReadAtIsNull(userId));
+                unreadCount(userId));
     }
 
     /**
@@ -100,6 +101,31 @@ public class NotificationService {
         return new NotificationReadResponse(
                 notificationId,
                 Kst.at(readAt),
-                notificationRepository.countByUserIdAndReadAtIsNull(userId));
+                unreadCount(userId));
+    }
+
+    @Transactional
+    public NotificationCountResponse markAllRead() {
+        Long userId = currentUserProvider.requireUserId();
+        notificationRepository.markAllRead(userId, Kst.now());
+        return new NotificationCountResponse(unreadCount(userId));
+    }
+
+    @Transactional
+    public NotificationCountResponse dismiss(Long notificationId) {
+        Long userId = currentUserProvider.requireUserId();
+        Notification notification = notificationRepository.findById(notificationId)
+                .orElseThrow(NotificationErrors::notificationNotFound);
+        if (!notification.getUserId().equals(userId)) {
+            throw ApiException.of(ErrorCode.FORBIDDEN);
+        }
+        if (notification.getDismissedAt() == null) {
+            notificationRepository.dismiss(notificationId, Kst.now());
+        }
+        return new NotificationCountResponse(unreadCount(userId));
+    }
+
+    private long unreadCount(Long userId) {
+        return notificationRepository.countByUserIdAndReadAtIsNullAndDismissedAtIsNull(userId);
     }
 }

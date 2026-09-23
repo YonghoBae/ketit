@@ -94,6 +94,10 @@ export const accountApi = {
     ),
   readNotification: (token: string, id: number) =>
     apiRequest<{ id: number; readAt: string; unreadCount: number }>(`/api/notifications/${id}/read`, { method: 'POST', token }),
+  readAllNotifications: (token: string) =>
+    apiRequest<{ unreadCount: number }>('/api/notifications/read-all', { method: 'POST', token }),
+  deleteNotification: (token: string, id: number) =>
+    apiRequest<{ unreadCount: number }>(`/api/notifications/${id}`, { method: 'DELETE', token }),
   /** VAPID 공개키. 키가 설정되지 않은 환경에서는 빈 문자열이 온다. 토큰이 필요 없다. */
   vapidPublicKey: () => apiRequest<{ publicKey: string }>('/api/push/vapid-public-key'),
   /**

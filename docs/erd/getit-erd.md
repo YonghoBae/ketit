@@ -794,6 +794,7 @@ erDiagram
 | `title` | `VARCHAR(120)` | NOT NULL | — | — | 본인 | 제목 |
 | `body` | `VARCHAR(500)` | NOT NULL | — | — | 본인 | 본문. 제공자 원문 payload, 카드번호 전체, CVC, 기관 인증정보, 내부 정기결제 식별자를 넣지 않는다 |
 | `read_at` | `DATETIME(6)` | NULL | — | — | 본인 | 읽은 시각 |
+| `dismissed_at` | `DATETIME(6)` | NULL | — | `ix_notification_user_dismissed (user_id, dismissed_at, created_at)` | 미노출 | 사용자가 알림함에서 숨긴 시각. 원본과 발송 기록은 보존한다 |
 | `created_at` | `DATETIME(6)` | NOT NULL | — | `ix_notification_user` | 본인 | 저장 시각. 결과 트랜잭션 안에서 커밋하고 발송은 `notification_delivery`를 거쳐 스케줄러가 한다 |
 
 발송 결과는 저장하지 않는다. 웹 푸시와 SMS는 보조 채널이고 거래 상태의 원본이 아니며, 실패해도 이 행이 같은 내용을 웹 알림함에 남긴다(`AP-NOTIFY-002`).

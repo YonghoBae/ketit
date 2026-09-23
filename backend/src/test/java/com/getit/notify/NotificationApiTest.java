@@ -2,6 +2,7 @@ package com.getit.notify;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -169,6 +170,44 @@ class NotificationApiTest {
                 .andExpect(jsonPath("$.unreadCount").value(1));
 
         assertThat(unreadCountOf(OWNER)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("전체 읽음은 본인의 표시 중인 알림만 한 번에 읽음 처리한다")
+    void markAllRead() throws Exception {
+        insertNotification(OWNER, "AGENT_MATCHED", "첫째", false, 1);
+        insertNotification(OWNER, "AGENT_MATCHED", "둘째", false, 2);
+        insertNotification(OTHER, "AGENT_MATCHED", "남의 알림", false, 1);
+
+        mockMvc.perform(post("/api/notifications/read-all")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.unreadCount").value(0));
+
+        assertThat(unreadCountOf(OWNER)).isZero();
+        assertThat(unreadCountOf(OTHER)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("삭제는 본인 알림함에서만 숨기고 반복 요청은 멱등이다")
+    void dismissNotification() throws Exception {
+        long id = insertNotification(OWNER, "AGENT_MATCHED", "숨길 알림", false, 1);
+
+        mockMvc.perform(delete("/api/notifications/" + id)
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.unreadCount").value(0));
+        mockMvc.perform(delete("/api/notifications/" + id)
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.unreadCount").value(0));
+        mockMvc.perform(get("/api/notifications")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(0));
+
+        assertThat(jdbcClient.sql("SELECT COUNT(*) FROM notification WHERE id = :id")
+                .param("id", id).query(Long.class).single()).isEqualTo(1);
     }
 
     @Test
