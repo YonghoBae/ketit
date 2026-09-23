@@ -69,21 +69,18 @@ function PosterImageSource({ src, alt = '', fallbackLabel = '이미지 준비 �
   const fallbackWidth = widths.at(-1) ?? 320
   const responsiveSizes = sizes ?? (renderedWidth ? `${renderedWidth}px` : '(max-width: 640px) 45vw, 320px')
   return (
-    <picture className="contents">
-      <source type="image/webp" srcSet={posterSrcSet(src, widths, 'webp')} sizes={responsiveSizes} />
-      <img
-        loading="lazy"
-        decoding="async"
-        {...props}
-        width={width}
-        sizes={responsiveSizes}
-        src={posterImageUrl(src, fallbackWidth, 'jpeg')}
-        srcSet={posterSrcSet(src, widths, 'jpeg')}
-        alt={alt}
-        className={className}
-        onError={() => setUseOriginal(true)}
-      />
-    </picture>
+    <img
+      loading="lazy"
+      decoding="async"
+      {...props}
+      width={width}
+      sizes={responsiveSizes}
+      src={posterImageUrl(src, fallbackWidth, 'jpeg')}
+      srcSet={posterSrcSet(src, widths, 'jpeg')}
+      alt={alt}
+      className={className}
+      onError={() => setUseOriginal(true)}
+    />
   )
 }
 

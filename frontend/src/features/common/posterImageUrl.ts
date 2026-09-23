@@ -12,9 +12,14 @@ export function posterOriginalUrl(src: string): string {
   return src.replace(/^http:\/\/(www\.)?kopis\.or\.kr(?=\/)/i, 'https://www.kopis.or.kr')
 }
 
+/** 배포 JVM의 KOPIS TLS 호환 문제를 피한다. 실제 브라우저 요청은 HTTPS API 프록시로 전송된다. */
+export function posterProxySourceUrl(src: string): string {
+  return src.replace(/^https?:\/\/(www\.)?kopis\.or\.kr(?=\/)/i, 'http://www.kopis.or.kr')
+}
+
 export function posterImageUrl(src: string, width: number, format: 'webp' | 'jpeg' = 'webp'): string {
   if (!canOptimizePoster(src)) return src
-  const query = new URLSearchParams({ url: posterOriginalUrl(src), width: String(width), format })
+  const query = new URLSearchParams({ url: posterProxySourceUrl(src), width: String(width), format })
   return `${API_BASE_URL}/api/poster-images?${query}`
 }
 
@@ -40,8 +45,8 @@ export function preloadPoster(src?: string | null): void {
   image.fetchPriority = 'high'
   image.decoding = 'async'
   image.sizes = '(max-width: 640px) 78vw, (max-width: 1100px) 38vw, 320px'
-  image.srcset = posterSrcSet(src, [320, 480, 640], 'webp')
-  image.src = posterImageUrl(src, 640, 'webp')
+  image.srcset = posterSrcSet(src, [320, 480, 640], 'jpeg')
+  image.src = posterImageUrl(src, 640, 'jpeg')
   const release = () => preloading.delete(src)
   image.onload = release
   image.onerror = release

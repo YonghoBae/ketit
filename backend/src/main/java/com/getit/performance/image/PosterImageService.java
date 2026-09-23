@@ -166,9 +166,10 @@ public class PosterImageService {
     }
 
     private byte[] download(URI uri) {
-        HttpRequest request = HttpRequest.newBuilder(uri)
+        HttpRequest request = HttpRequest.newBuilder(downloadUri(uri))
                 .timeout(Duration.ofSeconds(12))
-                .header("Accept", "image/avif,image/webp,image/jpeg,image/png")
+                .header("Accept", "image/avif,image/webp,image/gif,image/jpeg,image/png,*/*;q=0.8")
+                .header("User-Agent", "KETIT-Poster-Proxy/1.0")
                 .GET().build();
         try {
             HttpResponse<InputStream> response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
@@ -184,6 +185,25 @@ public class PosterImageService {
             Thread.currentThread().interrupt();
             throw unavailable();
         }
+    }
+
+    /**
+     * KOPIS 이미지 서버의 TLS 연결은 일부 배포 JVM에서 인증서 체인 검증에 실패한다.
+     * 사용자가 입력한 임의 호스트가 아니라 사전에 허용한 KOPIS 호스트에 한해서만
+     * 내부 다운로드를 HTTP로 전환한다. 외부에 노출되는 API와 브라우저 URL은 계속 HTTPS다.
+     */
+    static URI downloadUri(URI source) {
+        String host = source.getHost();
+        if ("https".equalsIgnoreCase(source.getScheme()) && host != null
+                && ("www.kopis.or.kr".equalsIgnoreCase(host) || "kopis.or.kr".equalsIgnoreCase(host))) {
+            try {
+                return new URI("http", source.getUserInfo(), host, -1,
+                        source.getPath(), source.getQuery(), source.getFragment());
+            } catch (java.net.URISyntaxException e) {
+                throw new IllegalArgumentException("KOPIS 포스터 주소를 변환할 수 없습니다.", e);
+            }
+        }
+        return source;
     }
 
     private URI validateUri(String source) {
