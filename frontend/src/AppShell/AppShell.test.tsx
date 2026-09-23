@@ -222,12 +222,12 @@ describe('route chrome', () => {
     expect(screen.getByRole('navigation', { name: '주요 화면' })).toBeInTheDocument()
   })
 
-  it('gives /agents a 자동구매 등록 title bar with no back button, and the bottom nav', () => {
+  it('gives /agents a 자동구매 등록 back bar and keeps the bottom nav', () => {
     renderAt('/agents')
     expect(screen.queryByRole('banner', { name: '모바일 헤더' })).not.toBeInTheDocument()
     const titleBar = screen.getByRole('banner', { name: '화면 헤더' })
     expect(within(titleBar).getByText('자동구매 등록')).toBeInTheDocument()
-    expect(within(titleBar).queryByRole('button', { name: '뒤로' })).not.toBeInTheDocument()
+    expect(within(titleBar).getByRole('button', { name: '뒤로' })).toBeInTheDocument()
     expect(screen.getByRole('navigation', { name: '주요 화면' })).toBeInTheDocument()
   })
 

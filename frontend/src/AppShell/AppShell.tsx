@@ -106,14 +106,14 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
     },
   },
   {
-    // 탭 루트가 등록 폼이다(판매 탭이 /sell로 가는 것과 같다). 탭 루트이므로 뒤로가 없다.
+    // 탭 루트지만 등록 폼은 이전 맥락으로 돌아갈 수 있어야 한다. 상세·검색에서 들어오면
+    // 그 화면으로 돌아가고, 직접 진입해 히스토리가 없으면 BackButton이 홈으로 보낸다.
     path: '/agents',
     chrome: {
       // 등록 폼이다 — 읽고 채우는 화면은 max-w-3xl(768px)로 좁힌다. wide면 1200px까지
       // 늘어나 공연 검색 칸이 화면을 가로지른다.
       backBar: {
         title: '자동구매 등록',
-        back: false,
         action: { icon: <NotificationBell />, label: '알림', to: '/notifications' },
       },
       bottomNav: true,
