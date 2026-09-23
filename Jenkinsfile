@@ -226,12 +226,13 @@ pipeline {
                        deploy/.env.example deploy/.env.dev.example \
                        "${STACK_DIR}/deploy/"
 
-                    # web 디렉터리는 지우지 않고 내용만 비운다. nginx 컨테이너가 이 디렉터리를
-                    # 바인드 마운트로 붙잡고 있어서, 디렉터리를 삭제·재생성하면 컨테이너는
-                    # 사라진 옛 inode를 계속 보게 되고 빈 디렉터리를 서빙해 403이 된다
-                    # (실제로 빌드 4에서 그렇게 됐다. nginx 재시작으로 복구했다).
+                    # index.html 같은 루트 파일은 교체하되 assets는 보존한다. 배포 전에 화면을
+                    # 열어 둔 브라우저는 이전 해시 청크를 나중에 요청할 수 있다. assets까지 먼저
+                    # 지우면 그 요청이 404가 되어 화면 이동이 간헐적으로 깨진다. 해시 파일은 새
+                    # 파일과 이름이 겹치지 않으므로 이전 배포분을 남긴 채 새 빌드를 덮어쓴다.
+                    # 디렉터리 자체를 유지하는 것은 nginx 바인드 마운트의 inode도 보존한다.
                     mkdir -p "${STACK_DIR}/deploy/web"
-                    find "${STACK_DIR}/deploy/web" -mindepth 1 -delete
+                    find "${STACK_DIR}/deploy/web" -mindepth 1 -maxdepth 1 ! -name assets -delete
                     cp -r frontend/dist/. "${STACK_DIR}/deploy/web/"
                 '''
             }
