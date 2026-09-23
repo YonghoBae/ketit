@@ -1,5 +1,5 @@
 import { BellIcon } from './icons'
-import { useUnreadNotifications } from '../features/notifications/UnreadNotifications'
+import { useUnreadNotifications } from '../features/notifications/unreadNotificationsContext'
 
 export default function NotificationBell() {
   const { unreadCount } = useUnreadNotifications()

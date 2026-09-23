@@ -1,7 +1,5 @@
 import { CheckIcon } from '../../AppShell/icons'
-
-export const chipClass = (on: boolean) =>
-  `inline-flex min-h-11 items-center gap-1 rounded-pill border px-4 text-sm font-bold transition-colors disabled:opacity-50 ${on ? 'border-ink bg-ink text-white' : 'border-line bg-surface text-ink active:bg-soft'}`
+import { chipClass } from './choiceChipStyles'
 
 /**
  * 짧은 선택지를 한 번의 탭으로 고르는 칩. 단일이면 `radiogroup`, `multiple`이면 `group`에

@@ -1,17 +1,8 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 import { useAuth } from '../../auth/AuthProvider'
 import { chatWorkspace } from './workspace'
-
-type UnreadChatsState = {
-  unreadCount: number
-  refresh(): Promise<void>
-}
-
-const UnreadChatsContext = createContext<UnreadChatsState>({
-  unreadCount: 0,
-  refresh: async () => undefined,
-})
+import { UnreadChatsContext } from './unreadChatsContext'
 
 async function unreadChatCount(token: string) {
   const seen = new Set<string>()
@@ -33,22 +24,23 @@ async function unreadChatCount(token: string) {
 export function UnreadChatsProvider({ children }: { children: ReactNode }) {
   const { token } = useAuth()
   const { pathname } = useLocation()
-  const [unreadCount, setUnreadCount] = useState(0)
+  const [state, setState] = useState<{ token: string | null; unreadCount: number }>({ token, unreadCount: 0 })
+  const unreadCount = state.token === token ? state.unreadCount : 0
 
   const refresh = useCallback(async () => {
-    if (!token) {
-      setUnreadCount(0)
-      return
-    }
+    if (!token) return
     try {
-      setUnreadCount(await unreadChatCount(token))
+      setState({ token, unreadCount: await unreadChatCount(token) })
     } catch {
       // 채팅 배지 조회 실패가 화면 이동이나 기존 채팅 사용을 막아서는 안 된다.
     }
   }, [token])
 
   useEffect(() => {
-    void refresh()
+    // effect 본문에서 즉시 상태 갱신 경로를 실행하지 않는다. 같은 틱의 연쇄 렌더를 피하고,
+    // 경로가 다시 바뀌면 아직 시작하지 않은 조회도 취소한다.
+    const initial = window.setTimeout(() => void refresh(), 0)
+    return () => window.clearTimeout(initial)
   }, [pathname, refresh])
 
   useEffect(() => {
@@ -68,8 +60,4 @@ export function UnreadChatsProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(() => ({ unreadCount, refresh }), [unreadCount, refresh])
   return <UnreadChatsContext.Provider value={value}>{children}</UnreadChatsContext.Provider>
-}
-
-export function useUnreadChats() {
-  return useContext(UnreadChatsContext)
 }

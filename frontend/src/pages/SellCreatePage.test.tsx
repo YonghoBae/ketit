@@ -8,7 +8,7 @@ import { AuthProvider } from '../auth/AuthProvider'
 import { StoreProvider } from '../data/store'
 import { previewListingWorkspace } from '../features/sell/previewListingWorkspace'
 import { listingWorkspace } from '../features/sell/workspace'
-import { sessionLabel } from '../features/sell/sellControls'
+import { sessionLabel } from '../features/sell/sellControlUtils'
 
 vi.mock('../features/sell/workspace', async () => {
   const { previewListingWorkspace: demo } = await import('../features/sell/previewListingWorkspace')

@@ -1,18 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useAuth } from '../../auth/AuthProvider'
 import { notificationInboxWorkspace } from './workspace'
-
-type UnreadNotificationsState = {
-  unreadCount: number
-  setUnreadCount(count: number): void
-  refresh(): Promise<void>
-}
-
-const UnreadNotificationsContext = createContext<UnreadNotificationsState>({
-  unreadCount: 0,
-  setUnreadCount: () => undefined,
-  refresh: async () => undefined,
-})
+import { UnreadNotificationsContext } from './unreadNotificationsContext'
 
 export function UnreadNotificationsProvider({ children }: { children: ReactNode }) {
   const { token } = useAuth()
@@ -50,9 +39,5 @@ export function UnreadNotificationsProvider({ children }: { children: ReactNode 
 
   const value = useMemo(() => ({ unreadCount, setUnreadCount, refresh }), [refresh, unreadCount])
   return <UnreadNotificationsContext.Provider value={value}>{children}</UnreadNotificationsContext.Provider>
-}
-
-export function useUnreadNotifications() {
-  return useContext(UnreadNotificationsContext)
 }
 

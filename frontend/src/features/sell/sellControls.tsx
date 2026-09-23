@@ -5,34 +5,15 @@ import type { PerformanceSummary } from '../../api'
 import { won } from '../../data/mockData'
 import Button from '../common/Button'
 import PickerField from '../common/PickerField'
-import { chipClass } from '../common/ChoiceChips'
+import { chipClass } from '../common/choiceChipStyles'
 import { CheckIcon, ChevronLeftIcon } from '../../AppShell/icons'
+import { fieldClass, tileClass } from './sellControlUtils'
 
 /**
  * 판매 등록 위저드의 고르기 부품. 원칙은 하나다 — 타이핑은 좌석 번호와 가격만, 나머지는
  * 고른다. 회차·등급·매수·전달 방법을 자유 입력으로 받던 예전 폼은 `mm/dd/yyyy` 같은
  * 브라우저 기본 컨트롤과 "쉼표로 구분" 안내로 채워져 판매자가 화면을 읽어야 했다.
  */
-
-export const tileClass = (on: boolean) =>
-  `grid content-start gap-1 rounded-md border p-4 text-left disabled:opacity-50 ${on ? 'border-ink bg-ink text-white' : 'border-line bg-surface text-ink active:bg-soft'}`
-export const fieldClass = 'min-h-12 w-full min-w-0 rounded-md border border-line bg-surface px-3 text-base text-ink tabular-nums disabled:bg-soft'
-
-/** 'YYYY-MM-DDTHH:mm'(한국시) → '10/18(일) 13:15'. 앱의 다른 화면 표기(`8/25(화) 19:30`)와 같다. */
-export function sessionLabel(value: string): string {
-  const m = value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/)
-  if (!m) return value.replace('T', ' ')
-  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
-  return `${Number(m[2])}/${Number(m[3])}(${'일월화수목금토'[d.getDay()]}) ${m[4]}:${m[5]}`
-}
-
-/** '2026-12-24' → '12/24(목)'. 날짜 칸 트리거에 쓴다 — `2026-12-24`를 그대로 보이면 앱의 다른 표기와 어긋난다. */
-export function dateLabel(value: string): string {
-  const m = value.match(/^(\d{4})-(\d{2})-(\d{2})/)
-  if (!m) return value
-  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
-  return `${Number(m[2])}/${Number(m[3])}(${WEEKDAYS[d.getDay()]})`
-}
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토']
 const isoDate = (year: number, month: number, day: number) => `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { catalogApi } from '../../api/catalog'
 import { useAuth } from '../../auth/AuthProvider'
 
+const EMPTY_WISHED = new Set<number>()
+
 /**
  * 목록 화면의 찜 상태(`PERF-WISH-001`).
  *
@@ -14,16 +16,14 @@ import { useAuth } from '../../auth/AuthProvider'
  */
 export function useWishedIds() {
   const { token } = useAuth()
-  const [wished, setWished] = useState<Set<number>>(new Set())
+  const [state, setState] = useState<{ token: string | null; wished: Set<number> }>({ token, wished: new Set() })
+  const wished = state.token === token ? state.wished : EMPTY_WISHED
 
   useEffect(() => {
-    if (!token) {
-      setWished(new Set())
-      return
-    }
+    if (!token) return
     const controller = new AbortController()
     catalogApi.wishedIds(token, controller.signal)
-      .then((res) => setWished(new Set(res.performanceIds)))
+      .then((res) => setState({ token, wished: new Set(res.performanceIds) }))
       .catch(() => {})
     return () => controller.abort()
   }, [token])
@@ -35,18 +35,18 @@ export function useWishedIds() {
     (performanceId: number) => {
       if (!token) return
       const next = !wished.has(performanceId)
-      setWished((current) => {
-        const copy = new Set(current)
+      setState((current) => {
+        const copy = new Set(current.token === token ? current.wished : [])
         if (next) copy.add(performanceId)
         else copy.delete(performanceId)
-        return copy
+        return { token, wished: copy }
       })
       void catalogApi.wishPerformance(token, performanceId, next).catch(() => {
-        setWished((current) => {
-          const copy = new Set(current)
+        setState((current) => {
+          const copy = new Set(current.token === token ? current.wished : [])
           if (next) copy.delete(performanceId)
           else copy.add(performanceId)
-          return copy
+          return { token, wished: copy }
         })
       })
     },

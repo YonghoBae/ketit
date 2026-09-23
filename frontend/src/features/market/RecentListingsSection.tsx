@@ -6,6 +6,7 @@ import { ListingListSkeleton } from '../common/Skeleton'
 import { ApiListingRow } from './ApiListingCard'
 import HomeShelf from './HomeShelf'
 import { useShelf } from './shelf'
+import { relativeTime } from './relativeTime'
 
 export type RecentListingsLoader = (signal: AbortSignal) => Promise<RecentListingPage>
 
@@ -13,16 +14,6 @@ export type RecentListingsLoader = (signal: AbortSignal) => Promise<RecentListin
  * `4분 전`. "적어도 이만큼 지났다"는 뜻이라 각 단계를 내림한다 — 반올림하면 59분 45초가
  * `1시간 전`으로, 36시간이 `2일 전`으로 찍혀 실제보다 더 지난 것처럼 거짓말한다.
  */
-export function relativeTime(isoDate: string, now: number) {
-  const seconds = Math.max(0, Math.floor((now - Date.parse(isoDate)) / 1000))
-  if (seconds < 60) return '방금 전'
-  const minutes = Math.floor(seconds / 60)
-  if (minutes < 60) return `${minutes}분 전`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours}시간 전`
-  return `${Math.floor(hours / 24)}일 전`
-}
-
 /**
  * 신규 티켓 구획. **2행 가로 스크롤**이다 — 티켓링크 `티켓 오픈` 구획과 같은 짜임이고,
  * 이 화면이 참고한 시안이 거기다.
@@ -70,6 +61,8 @@ export default function RecentListingsSection({ load }: {
   // revision을 의존성에 넣어 재시도할 때마다 새 함수 참조를 주고, useShelf의 effect가 그걸 보고 다시 부른다.
   const effectiveLoad = useMemo(() => {
     if (!load) return null
+    // 재시도 횟수가 바뀌면 동일한 loader라도 새 요청 함수가 필요하다.
+    void revision
     return async (signal: AbortSignal) => {
       const page = await load(signal)
       signal.throwIfAborted()

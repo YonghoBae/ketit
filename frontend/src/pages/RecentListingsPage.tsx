@@ -4,7 +4,7 @@ import { useCursorList } from '../api/useCursorList'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
 import Button from '../features/common/Button'
 import { ApiListingRow } from '../features/market/ApiListingCard'
-import { relativeTime } from '../features/market/RecentListingsSection'
+import { relativeTime } from '../features/market/relativeTime'
 import { EmptyNote } from '../features/my/ui'
 
 /** 한 번에 받는 행 수. 서버 상한과 같다(`LIST-HOME-002`). */

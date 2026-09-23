@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import RecentListingsSection, { relativeTime, type RecentListingsLoader } from './RecentListingsSection'
+import RecentListingsSection, { type RecentListingsLoader } from './RecentListingsSection'
+import { relativeTime } from './relativeTime'
 
 const baseItem = {
   listingId: 1,

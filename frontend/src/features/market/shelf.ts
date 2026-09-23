@@ -33,33 +33,24 @@ export function useWishToggle(
 
 /** 목록을 한 번 불러오는 상태 묶음. 두 화면이 같은 모양이라 여기 둔다. */
 export function useShelf<T>(load: ((signal: AbortSignal) => Promise<{ items: T[] }>) | null) {
-  const [items, setItems] = useState<T[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<Error | null>(null)
+  const [state, setState] = useState<{ load: typeof load; items: T[]; error: Error | null }>(() => ({ load, items: [], error: null }))
 
   useEffect(() => {
-    if (!load) {
-      setItems([])
-      setLoading(false)
-      return
-    }
+    if (!load) return
     const controller = new AbortController()
-    setLoading(true)
     load(controller.signal)
       .then((page) => {
-        setItems(page.items)
-        setError(null)
+        if (!controller.signal.aborted) setState({ load, items: page.items, error: null })
       })
       .catch((cause: unknown) => {
         // StrictMode의 두 번째 효과가 첫 요청을 끊는다. 그것을 실패로 그리면 화면이 비어 보인다.
         if (controller.signal.aborted) return
-        setError(cause instanceof Error ? cause : new Error('목록을 불러오지 못했습니다.'))
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false)
+        setState({ load, items: [], error: cause instanceof Error ? cause : new Error('목록을 불러오지 못했습니다.') })
       })
     return () => controller.abort()
   }, [load])
 
-  return { items, loading, error }
+  if (!load) return { items: [] as T[], loading: false, error: null }
+  if (state.load !== load) return { items: [] as T[], loading: true, error: null }
+  return { items: state.items, loading: false, error: state.error }
 }

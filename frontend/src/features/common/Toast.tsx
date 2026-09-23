@@ -11,16 +11,20 @@ import { useEffect, useState } from 'react'
  * 사라지면 안 되므로 `ErrorState`가 본문에 남긴다.
  */
 export default function Toast({ message, onDone, duration = 4000 }: { message: string; onDone: () => void; duration?: number }) {
+  if (!message) return null
+  // 메시지가 바뀌면 새 컴포넌트를 마운트해 퇴장 상태를 자연스럽게 초기화한다.
+  return <ToastMessage key={message} message={message} onDone={onDone} duration={duration} />
+}
+
+function ToastMessage({ message, onDone, duration }: { message: string; onDone: () => void; duration: number }) {
   const [leaving, setLeaving] = useState(false)
 
   useEffect(() => {
-    setLeaving(false)
     const fade = window.setTimeout(() => setLeaving(true), duration)
     const done = window.setTimeout(onDone, duration + 200)
     return () => { window.clearTimeout(fade); window.clearTimeout(done) }
   }, [message, duration, onDone])
 
-  if (!message) return null
   return (
     <div
       role="status"

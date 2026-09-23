@@ -34,6 +34,7 @@ export default function ApiLastcallHero() {
   const today = kstDate.format(new Date(now))
 
   const [rows, setRows] = useState<LastcallItem[] | null>(null)
+  const [rowsFetchedAt, setRowsFetchedAt] = useState<number | null>(null)
   const [error, setError] = useState<Error | null>(null)
   const [revision, setRevision] = useState(0)
 
@@ -45,7 +46,7 @@ export default function ApiLastcallHero() {
     // 1.02)로는 13행이면 덮고, 남는 세 행은 이미 시작해 화면에서 빼는 회차 몫이다.
     // 못 채우면 적게 그린다 — 장수를 채우려고 2차 요청을 보내지 않는다.
     loadLastcall({ from: today, limit: HERO_FETCH_LIMIT }, controller.signal)
-      .then((page) => { setRows(page.items); setError(null) })
+      .then((page) => { setRows(page.items); setRowsFetchedAt(Date.now()); setError(null) })
       .catch((cause: Error) => { if (!controller.signal.aborted) setError(cause) })
     return () => controller.abort()
   }, [today, revision])
@@ -56,10 +57,12 @@ export default function ApiLastcallHero() {
   // 다시 받은 응답에 지난 회차가 남아 있어도 다음 예약은 아직 시작하지 않은 회차만 보므로
   // 같은 회차로 요청이 되풀이되지 않는다.
   const nextStart = useMemo(() => {
-    if (!rows) return null
-    const upcoming = rows.map((row) => Date.parse(row.sessionStartsAt)).filter((startsAt) => startsAt > Date.now())
+    if (!rows || rowsFetchedAt === null) return null
+    // 응답을 받은 순간을 기준으로 예약한다. 초 단위 now를 쓰면 회차 시작 순간 upcoming에서
+    // 빠지며 이미 잡아 둔 재조회 타이머까지 취소된다.
+    const upcoming = rows.map((row) => Date.parse(row.sessionStartsAt)).filter((startsAt) => startsAt > rowsFetchedAt)
     return upcoming.length ? Math.min(...upcoming) : null
-  }, [rows])
+  }, [rows, rowsFetchedAt])
   useEffect(() => {
     if (nextStart === null) return
     // setTimeout은 2^31-1ms(약 24.8일)를 넘기면 곧바로 불린다. 그보다 먼 회차는 날짜가

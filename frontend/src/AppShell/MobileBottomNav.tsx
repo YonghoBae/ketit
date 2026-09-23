@@ -1,22 +1,13 @@
-import type { ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
-import { BoltIcon, HomeIcon, MessageIcon, PlusIcon, UserIcon } from './icons'
 import { isNavActive } from './navActive'
-import { useUnreadChats } from '../features/chat/UnreadChats'
+import { useUnreadChats } from '../features/chat/unreadChatsContext'
+import { tabs } from './mobileTabs'
 
 /**
  * 탭 루트는 뒤로 버튼을 두지 않는다 — 목적지이지 단계가 아니다. `AppShell`의
  * `chromeByRoute`가 그 예외를 이 목록과 맞춰야 하며, `chromeByRoute.test.tsx`가
  * 둘이 갈라지지 않게 잡는다.
  */
-export const tabs: { to: string; label: string; mark: () => ReactNode }[] = [
-  { to: '/', label: '홈', mark: () => <HomeIcon /> },
-  { to: '/agents', label: '자동구매', mark: () => <BoltIcon /> },
-  { to: '/sell', label: '판매', mark: () => <PlusIcon /> },
-  { to: '/chat', label: '채팅', mark: () => <MessageIcon /> },
-  { to: '/my', label: '마이페이지', mark: () => <UserIcon /> },
-]
-
 /**
  * 하단 탭 다섯 개. 가장 중요한 생성 행동인 **판매**를 가운데에 둔다.
  *
