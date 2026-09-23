@@ -151,6 +151,31 @@ class ListingApiTest {
                 .andExpect(jsonPath("$.description").doesNotExist());
     }
 
+    /**
+     * AC-LIST-REG-004: 구역명의 쉼표는 422다. 자동구매 구역 조건의 구분자라({@code AP-REG-009})
+     * 쉼표가 든 구역은 어떤 구매자도 지목할 수 없다. 그 밖의 표기는 그대로 저장된다 — 표기
+     * 체계가 공연장 것이라 좁히는 만큼 지목할 수 없는 자리가 늘어난다.
+     */
+    @Test
+    void rejectsCommaInZoneAndKeepsOtherNotations() throws Exception {
+        mvc.perform(post("/api/listings")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(zoneBody("A,B")))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("zone"))
+                .andExpect(jsonPath("$.fieldErrors[0].code").value("ZONE_COMMA_NOT_ALLOWED"));
+
+        for (String zone : new String[] {"A", "가", "201", "플로어", "A 구역", "A-1"}) {
+            mvc.perform(post("/api/listings")
+                            .header("Authorization", "Bearer " + sellerToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(zoneBody(zone)))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.zone").value(zone));
+        }
+    }
+
     /** AC-LIST-REG-006, AC-LIST-PRICE-003: 더치 등록은 price가 없고 dutch가 채워진다. */
     @Test
     void registersDutchListingWithoutPrice() throws Exception {
@@ -579,6 +604,17 @@ class ListingApiTest {
                  "type":"NORMAL","price":%d%s}
                 """.formatted(PARSED, quantity, seatNumbers, adjacent, price,
                 faceValue == null ? "" : ",\"faceValue\":" + faceValue);
+    }
+
+    /** 좌석번호를 매번 바꾼다 — 같은 회차·좌석으로 여러 건 올리면 다른 규칙에 걸린다. */
+    private static int zoneSeat = 100;
+
+    private static String zoneBody(String zone) {
+        return """
+                {"performanceId":%d,"sessionStartsAt":"2027-09-12T19:30:00+09:00","quantity":1,
+                 "seatType":"RESERVED","seatGrade":"VIP","floor":1,"rowNo":"12","seatNumbers":[%d],
+                 "zone":"%s","delivery":["PIN"],"type":"NORMAL","price":105000}
+                """.formatted(PARSED, ++zoneSeat, zone);
     }
 
     private static String reservedBodyAt(String sessionStartsAt) {

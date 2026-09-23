@@ -612,7 +612,7 @@ erDiagram
 | `seat_type` | `VARCHAR(20)` | NOT NULL | — | — | 공개 | `RESERVED`·`STANDING` |
 | `seat_grade` | `VARCHAR(30)` | NOT NULL | — | — | 공개 | 좌석등급 |
 | `floor` | `INT` | NULL | — | — | 공개 | 층. `RESERVED`는 필수, `STANDING`은 NULL. 판매자 값이 NULL이면 층 조건을 요구한 에이전트와 불일치다(AP-MATCH-006) |
-| `zone` | `VARCHAR(30)` | NULL | — | — | 공개 | 구역. 공연장에 구역 체계가 있을 때만 입력한다. 검색 필터(`SRCH-FLT-008`)와 에이전트 조건(`agent.zones`)이 이 문자열과 정확히 일치로 대조한다 |
+| `zone` | `VARCHAR(30)` | NULL | — | — | 공개 | 구역. 공연장에 구역 체계가 있을 때만 입력한다. 검색 필터(`SRCH-FLT-008`)와 에이전트 조건(`agent.zones`)이 이 문자열과 정확히 일치로 대조한다. **쉼표는 넣을 수 없다**(`LIST-REG-004`) — 에이전트 구역 조건의 구분자라 쉼표가 든 값은 어떤 구매자도 지목할 수 없다. 그 밖의 글자는 제한하지 않는다 |
 | `row_no` | `VARCHAR(20)` | NULL | — | — | 공개 | 열. `RESERVED` 필수, `STANDING` NULL. 공연장 표기가 숫자가 아닐 수 있어 문자열이다 |
 | `row_no_num` | `INT` | NULL, GENERATED STORED | — | `ix_listing_row_no_num` | 공개 | `row_no`가 **순수 숫자일 때만** 그 정수, 아니면 NULL. 저장 정본은 어디까지나 `row_no`이고 이 컬럼은 범위 비교 전용 파생값이다 — `가`열·`A`열 사이에 대소가 없어 문자열로는 범위를 판정할 수 없기 때문이다(`AP-MATCH-005`). 표시는 항상 판매자 표기 `row_no`를 쓴다 |
 | `entry_no` | `JSON` | NULL | — | — | 공개 | `STANDING` 입장번호 배열(길이 = `quantity`). `RESERVED`는 NULL |

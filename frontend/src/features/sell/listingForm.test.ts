@@ -18,6 +18,18 @@ describe('listing contract', () => {
   it.each(['5a,7', '5,,7', '-5,7', '5.5,7', '5,5', '5,'])('rejects corrupt or duplicate seat numbers: %s', (numbers) => {
     expect(validateListing({ ...valid, numbers }, show, grades, undefined, now)).toHaveProperty('numbers')
   })
+  /**
+   * 구역명의 쉼표는 자동구매 구역 조건의 구분자다(`AP-REG-009`). 쉼표가 든 구역으로 올리면
+   * 그 자리는 어떤 구매자도 조건으로 적을 수 없다(`LIST-REG-004`).
+   */
+  it('rejects a comma in the zone but leaves other notations alone', () => {
+    expect(validateListing({ ...valid, zone: 'A,B' }, show, grades, undefined, now).zone).toMatch(/쉼표/)
+    expect(validateListing({ ...valid, zone: '가'.repeat(31) }, show, grades, undefined, now).zone).toMatch(/30자/)
+    // 표기 체계는 공연장 것이라 좁히지 않는다 — 좁히는 만큼 지목할 수 없는 자리가 늘어난다.
+    for (const zone of ['A', '가', '201', '플로어', 'A 구역', 'A-1', '']) {
+      expect(validateListing({ ...valid, zone }, show, grades, undefined, now)).not.toHaveProperty('zone')
+    }
+  })
   it('validates quantities, future dates, period and price units', () => {
     expect(validateListing({ ...valid, quantity: '1.5', session: '2026-08-01T19:30', price: '132001' }, show, grades, undefined, now)).toMatchObject({ quantity: expect.any(String), session: expect.any(String), price: expect.any(String) })
     expect(validateListing({ ...valid, quantity: '21', numbers: Array.from({ length: 21 }, (_, i) => String(i + 1)).join(', ') }, show, grades, undefined, now).quantity).toMatch(/20매/)

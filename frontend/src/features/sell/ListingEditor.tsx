@@ -222,7 +222,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
     finally { submitting.current = false; setBusy(false) }
   }
 
-  const text = (key: keyof ListingDraft, label: string, props: { type?: string; hint?: string; step?: number; min?: number; max?: number; maxLength?: number; inputMode?: 'numeric'; disabled?: boolean } = {}) =>
+  const text = (key: keyof ListingDraft, label: string, props: { type?: string; hint?: string; placeholder?: string; step?: number; min?: number; max?: number; maxLength?: number; inputMode?: 'numeric'; disabled?: boolean } = {}) =>
     <TextField label={label} value={String(draft[key])} error={errors[key]} {...props} onChange={(event) => change(key, event.target.value as never)} />
   /**
    * 돈 칸. `120000`은 자리수를 세어야 읽히므로 천 단위 쉼표로 적는다 — 바로 아래 읽어주는
@@ -320,7 +320,16 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
           <NumberCells label={draft.seatType === 'RESERVED' ? '좌석 번호' : '입장 번호'} value={draft.numbers} count={Number(draft.quantity) || 1} onChange={(value) => change('numbers', value)} />
           {errors.numbers && <p role="alert" className="text-sm text-red-800">{errors.numbers}</p>}
         </div>
-        {text('zone', '구역', { maxLength: 30, hint: '선택' })}
+        {/* 구역은 선택이지만 **적는 모양**이 중요하다. 같은 자리를 `A`·`A구역`·`A 구역`으로
+            적으면 자동구매 조건은 그 문자열과 정확히 일치할 때만 걸리므로 한쪽만 잡힌다. 그래서
+            `선택`만 적어 두던 자리에 양식을 적는다 — 예시는 `LIST-REG-004`가 든 그대로
+            (`가/나/다`, `A/B/C`, `201·202`) 접미사가 없다. 쉼표만 막는 이유는 그것이 자동구매
+            구역 조건의 구분자라서다(`AP-REG-009`) — 쉼표가 든 구역은 어떤 구매자도 조건으로
+            적을 수 없다. 그 밖의 글자는 막지 않는다. 공연장 표기를 우리가 좁힐 수 없다. */}
+        {text('zone', '구역', {
+          maxLength: 30, placeholder: '예: A · 가 · 201 · 플로어',
+          hint: '선택 · 티켓에 적힌 표기 그대로 · 쉼표 없이 30자까지',
+        })}
         {draft.seatType === 'RESERVED' && Number(draft.quantity) >= 2 && <div className="flex"><ToggleChip label="연석 (붙은 자리)" on={draft.adjacent} onToggle={(next) => change('adjacent', next)} /></div>}
       </>}
 
