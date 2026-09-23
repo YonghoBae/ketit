@@ -100,7 +100,7 @@ export default function PerformanceDetailPage() {
               <HeartIcon filled={wish.wished} className={`size-4 ${wish.wished ? 'text-wish' : 'text-ink-secondary'}`} />
               {wish.wished ? '찜함' : '찜하기'}
             </button>
-            <Link to={`/search?q=${encodeURIComponent(searchQuery)}`} className={action}><SearchIcon className="size-4 text-ink-secondary" />조건 검색</Link>
+            <Link to={`/search?q=${encodeURIComponent(searchQuery)}`} className={action}><SearchIcon className="size-4 text-ink-secondary" />티켓 검색</Link>
             <Link to="/agents" className={action}><BoltIcon className="size-4 text-ink-secondary" />자동구매</Link>
           </div>
           {wish.showWishlistLink && (
