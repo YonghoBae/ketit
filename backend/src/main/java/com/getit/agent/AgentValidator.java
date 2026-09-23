@@ -33,6 +33,8 @@ public class AgentValidator {
 
     /** 단가는 1,000원 단위다. {@code quantity >= 1}과 함께 승인 금액 하한 2원을 보장한다(ERD §4.5). */
     private static final int UNIT_PRICE_STEP = 1_000;
+    /** 판매 매물의 등록 상한과 같다. 이를 넘으면 매칭 가능한 매물이 존재할 수 없다. */
+    private static final int MAX_QUANTITY = 20;
 
     /** 구역 조건 개수 상한({@code AP-REG-009}). 후보 없는 공연에서 직접 적을 때의 한계이기도 하다. */
     private static final int MAX_ZONES = 10;
@@ -101,8 +103,8 @@ public class AgentValidator {
                     "장당 최대가격은 1,000원 단위로 입력해 주세요."));
         }
         Integer quantity = c.quantity();
-        if (quantity == null || quantity < 1) {
-            errors.add(new FieldErrorItem("quantity", "QUANTITY_INVALID", "매수는 1 이상이어야 합니다."));
+        if (quantity == null || quantity < 1 || quantity > MAX_QUANTITY) {
+            errors.add(new FieldErrorItem("quantity", "QUANTITY_INVALID", "매수는 1 이상 20 이하여야 합니다."));
         }
     }
 

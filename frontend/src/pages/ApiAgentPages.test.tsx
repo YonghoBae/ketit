@@ -128,6 +128,16 @@ describe('ApiAgentCreatePage', () => {
     expect(container.querySelector('input[type="datetime-local"]')).toBeNull()
   })
 
+  it('매수 입력을 판매 매물과 동일한 1~20매 범위로 제한한다', async () => {
+    vi.spyOn(tradeApi, 'paymentMethods').mockResolvedValue({ items: [method], nextCursor: null, hasNext: false } as never)
+    render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
+
+    const quantity = await screen.findByLabelText('매수')
+    expect(quantity).toHaveAttribute('min', '1')
+    expect(quantity).toHaveAttribute('max', '20')
+    expect(screen.getByText('1~20매')).toBeInTheDocument()
+  })
+
   it('기다릴 시간을 고르면 그 선택이 화면에 남는다', async () => {
     vi.spyOn(tradeApi, 'paymentMethods').mockResolvedValue({ items: [method], nextCursor: null, hasNext: false } as never)
     const user = userEvent.setup()
