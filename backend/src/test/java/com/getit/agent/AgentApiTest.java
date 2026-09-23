@@ -191,6 +191,14 @@ class AgentApiTest {
                 .andExpect(jsonPath("$.fieldErrors[?(@.code=='MAX_UNIT_PRICE_INVALID')]").exists());
     }
 
+    @Test
+    @DisplayName("장당 최대가격은 1,000만원 이하다")
+    void maxUnitPriceRange() throws Exception {
+        mockMvc.perform(createRequest(body(CARD, 10_001_000, 1, null, "[]", "", false)))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.fieldErrors[?(@.field=='maxUnitPrice' && @.code=='MAX_UNIT_PRICE_INVALID')]").exists());
+    }
+
     /**
      * 층은 후보 목록에 매이지 않는다({@code AP-REG-009}). 그 공연에 그런 층의 매물이 하나도
      * 없어도 등록은 된다 — 안 잡힐 뿐이다. 서버가 보는 것은 범위의 모양뿐이다.

@@ -138,6 +138,19 @@ describe('ApiAgentCreatePage', () => {
     expect(screen.getByText('1~20매')).toBeInTheDocument()
   })
 
+  it('장당 최대가격은 1,000만원을 넘겨 입력할 수 없다', async () => {
+    vi.spyOn(tradeApi, 'paymentMethods').mockResolvedValue({ items: [method], nextCursor: null, hasNext: false } as never)
+    const user = userEvent.setup()
+    render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
+
+    const price = await screen.findByLabelText('장당 최대가격')
+    expect(price).toHaveAttribute('max', '10000000')
+    expect(screen.getByText('최대 1,000만원')).toBeInTheDocument()
+
+    await user.type(price, '10001000')
+    expect(price).toHaveValue(10_000_000)
+  })
+
   it('기다릴 시간을 고르면 그 선택이 화면에 남는다', async () => {
     vi.spyOn(tradeApi, 'paymentMethods').mockResolvedValue({ items: [method], nextCursor: null, hasNext: false } as never)
     const user = userEvent.setup()
