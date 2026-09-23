@@ -192,6 +192,15 @@ class AgentApiTest {
     }
 
     @Test
+    @DisplayName("매수는 판매 매물과 동일하게 1매 이상 20매 이하다")
+    void quantityRange() throws Exception {
+        mockMvc.perform(createRequest(body(CARD, 120000, 21, null, "[]", "[]", false)))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.fieldErrors[?(@.field=='quantity' && @.code=='QUANTITY_INVALID')]").exists());
+    }
+
+    @Test
     @DisplayName("구역과 앞번호 범위를 조건으로 저장하고 응답에 그대로 싣는다")
     void storesZonesAndFrontNumberRange() throws Exception {
         String payload = """
