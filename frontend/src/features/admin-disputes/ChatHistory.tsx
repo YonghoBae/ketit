@@ -3,7 +3,7 @@ import type { AdminChat, AdminChatImage, AdminChatMessage, AdminDisputeApi } fro
 import Button from '../common/Button'
 import { AttachmentPreview } from '../common/FileAttachment'
 import { EmptyNote } from '../my/ui'
-import { AdminError, panel } from './shared'
+import { AdminError } from './shared'
 import { recordAt } from '../common/datetime'
 
 function ChatImage({ api, token, disputeId, image }: { api: AdminDisputeApi; token: string; disputeId: number; image: AdminChatImage }) {
@@ -44,11 +44,11 @@ export default function ChatHistory({ api, token, disputeId }: { api: AdminDispu
     const task = window.setTimeout(() => void load(), 0)
     return () => window.clearTimeout(task)
   }, [load])
-  return <section className={`${panel} grid gap-3`}>
-    <div><h2 className="font-bold">거래 채팅</h2><p className="text-xs text-ink-secondary">분쟁 심사를 위한 읽기 전용 기록입니다. 조회해도 당사자의 읽음 상태는 바뀌지 않습니다.</p></div>
+  return <section className="grid gap-3">
+    <p className="text-xs text-ink-secondary">분쟁 심사를 위한 읽기 전용 기록입니다. 조회해도 당사자의 읽음 상태는 바뀌지 않습니다.</p>
     {!!error && <AdminError error={error} retry={() => void load()} />}
     {!chat && !error ? <p className="text-sm text-ink-secondary">거래 채팅을 불러오는 중입니다.</p> : messages.length === 0 ? <EmptyNote>거래 채팅 내역이 없습니다.</EmptyNote> :
-      <ol className="grid gap-3" aria-label="거래 채팅 내역">{[...messages].reverse().map(message => <li key={message.messageId} className={`max-w-[88%] rounded-md p-3 ${message.senderRole === 'BUYER' ? 'justify-self-start bg-soft' : 'justify-self-end bg-green-soft'}`}>
+      <ol className="grid max-h-[32rem] gap-3 overflow-y-auto pr-1" aria-label="거래 채팅 내역">{[...messages].reverse().map(message => <li key={message.messageId} className={`max-w-[88%] rounded-md p-3 ${message.senderRole === 'BUYER' ? 'justify-self-start bg-soft' : 'justify-self-end bg-green-soft'}`}>
         <p className="text-xs font-bold">{message.senderRole === 'BUYER' ? '구매자' : '판매자'} · {message.senderNickname}</p>
         {message.text && <p className="mt-1 whitespace-pre-wrap break-all text-sm">{message.text}</p>}
         {message.images.length > 0 && <div className="mt-2 flex flex-wrap gap-2">{message.images.map(image => <ChatImage key={image.imageId} api={api} token={token} disputeId={disputeId} image={image} />)}</div>}

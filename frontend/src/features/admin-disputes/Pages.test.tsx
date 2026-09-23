@@ -62,6 +62,7 @@ describe('admin dispute review', () => {
   it('loads the linked trade chat as read-only dispute evidence', async () => {
     const chat = vi.spyOn(preview.api, 'chat')
     open('/admin/disputes/88')
+    fireEvent.click(await screen.findByRole('tab', { name: '거래 채팅' }))
     await screen.findByText('좌석이 연석이 아닌 것 같습니다.')
     expect(screen.getByText('티켓 정보는 안내드린 내용과 같습니다.')).toBeInTheDocument()
     expect(screen.getByText(/조회해도 당사자의 읽음 상태는 바뀌지 않습니다/)).toBeInTheDocument()
