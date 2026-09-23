@@ -58,11 +58,11 @@ export default function SearchDiscovery({
             <h2 id="recent-searches" className="text-base font-extrabold text-ink">최근 검색어</h2>
             <button type="button" onClick={onClear} className="min-h-11 px-2 text-xs font-semibold text-ink-secondary">전체 삭제</button>
           </div>
-          <ul className="mt-2 flex flex-wrap gap-2">
+          <ul className="mt-2 flex min-w-0 max-w-full flex-wrap gap-2">
             {recent.map((query) => (
-              <li key={query} className="flex min-h-11 items-center rounded-pill border border-line bg-surface pl-4 pr-1">
-                <button type="button" onClick={() => onSearch(query)} className="text-sm font-semibold text-ink">{query}</button>
-                <button type="button" onClick={() => onRemove(query)} aria-label={`${query} 최근 검색어 삭제`} className="grid size-9 place-items-center text-ink-secondary">×</button>
+              <li key={query} className="flex min-h-11 min-w-0 max-w-full items-center rounded-pill border border-line bg-surface pl-4 pr-1">
+                <button type="button" title={query} onClick={() => onSearch(query)} className="min-w-0 flex-1 truncate text-left text-sm font-semibold text-ink">{query}</button>
+                <button type="button" onClick={() => onRemove(query)} aria-label={`${query} 최근 검색어 삭제`} className="grid size-9 shrink-0 place-items-center text-ink-secondary">×</button>
               </li>
             ))}
           </ul>
