@@ -151,7 +151,7 @@ function PrototypeTradePage() {
           ) : (
             <>
               {/* 원본 `.escrow-actions` — 문제 신고 | 구매확정 2열. */}
-              <div className="grid grid-cols-[1fr_1.3fr] gap-2.5">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[1fr_1.3fr]">
                 <Link
                   to={`/trade/${order.id}/dispute`}
                   className="flex min-h-[50px] items-center justify-center rounded-md border border-line px-3 text-center text-sm font-bold text-ink transition-colors hover:bg-soft"
