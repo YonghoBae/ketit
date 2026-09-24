@@ -42,8 +42,8 @@ public class ChatController {
 
     @DeleteMapping("/api/chat-rooms/{roomId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @Operation(summary = "채팅방 숨김", description = "화면의 '삭제'. 거래가 끝난 방을 요청자 목록에서만 감춥니다. "
-            + "상대 목록과 메시지 원본은 그대로이며, 방 상세·메시지 조회는 계속 됩니다. 재전송해도 결과가 같습니다.")
+    @Operation(summary = "채팅방 삭제", description = "거래가 끝난 방을 요청자 목록에서 뺍니다. 상대 목록과 메시지 원본은 남고 "
+            + "방 상세·메시지 조회도 계속 됩니다. 양쪽이 모두 삭제한 지 30일이 지나면 파기됩니다(OFFER-CHAT-011). 재전송해도 결과가 같습니다.")
     public void hide(@PathVariable long roomId, HttpServletRequest request) {
         QueryParameters.requireOnly(request);
         service.hide(roomId, users.requireUserId());
