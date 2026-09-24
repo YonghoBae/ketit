@@ -4,6 +4,10 @@ import com.getit.dispute.dto.DisputeDetailResponse;
 import com.getit.dispute.dto.DisputeResponse;
 import com.getit.dispute.dto.OpenDisputePayload;
 import com.getit.dispute.dto.MyDisputeItem;
+import com.getit.common.page.CursorPage;
+import com.getit.common.page.CursorPageRequest;
+import com.getit.common.web.QueryParameters;
+import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -53,9 +57,11 @@ public class DisputeController {
         return disputeService.open(orderId, payload, evidence);
     }
 
+    /** 공통 목록 규약(trade-api.md §1.3)을 따른다 — 커서 페이지이고 모르는 파라미터는 400이다. */
     @GetMapping("/api/disputes")
-    public List<MyDisputeItem> mine() {
-        return disputeService.mine();
+    public CursorPage<MyDisputeItem> mine(CursorPageRequest page, HttpServletRequest request) {
+        QueryParameters.requireOnly(request, "cursor", "limit");
+        return disputeService.mine(page);
     }
 
     @GetMapping("/api/disputes/{disputeId}")

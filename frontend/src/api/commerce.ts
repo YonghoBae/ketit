@@ -292,7 +292,8 @@ export const tradeApi = {
   confirmOrder: (token: string, id: number, version: number) => apiRequest<Order>(`/api/orders/${id}/confirm`, { method: 'POST', token, body: { version }, idempotencyKey: createIdempotencyKey() }),
   cancelOrder: (token: string, id: number, version: number, reason: string) => apiRequest<Order>(`/api/orders/${id}/cancel`, { method: 'POST', token, body: { version, reason }, idempotencyKey: createIdempotencyKey() }),
   createDispute: (token: string, id: number, body: FormData) => apiRequest<Dispute>(`/api/orders/${id}/disputes`, { method: 'POST', token, body }),
-  disputes: (token: string) => apiRequest<MyDisputeItem[]>('/api/disputes', { token }),
+  /** 최신 접수순 커서 페이지(ESCROW-DISPUTE-008, trade-api.md §1.3). */
+  disputes: (token: string, cursor?: string) => apiRequest<Page<MyDisputeItem>>(`/api/disputes${toQuery({ cursor })}`, { token }),
   dispute: (token: string, id: number) => apiRequest<Dispute>(`/api/disputes/${id}`, { token }),
   disputeEvidence: (token: string, disputeId: number, evidenceId: number) => apiBlobRequest(`/api/disputes/${disputeId}/evidence/${evidenceId}`, token),
 }

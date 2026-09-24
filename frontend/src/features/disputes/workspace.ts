@@ -1,4 +1,4 @@
-import { ApiError, tradeApi, type Dispute, type DisputeReason, type MyDisputeItem, type Order } from '../../api'
+import { ApiError, tradeApi, type Dispute, type DisputeReason, type MyDisputeItem, type Order, type Page } from '../../api'
 import { USE_MOCK_API } from '../../config/runtime'
 import { reviewWorkspace } from '../reviews/workspace'
 
@@ -57,11 +57,12 @@ export async function loadDispute(token: string, disputeId: number): Promise<Dis
   return structuredClone(item)
 }
 
-export async function loadMyDisputes(token: string): Promise<MyDisputeItem[]> {
-  if (!USE_MOCK_API) return tradeApi.disputes(token)
-  return [...previewDisputes.values()]
+export async function loadMyDisputes(token: string, cursor?: string): Promise<Page<MyDisputeItem>> {
+  if (!USE_MOCK_API) return tradeApi.disputes(token, cursor)
+  const items = [...previewDisputes.values()]
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .map(({ id, orderId, reason, status, resolution, createdAt }) => ({ id, orderId, reason, status, resolution, createdAt }))
+  return { items, nextCursor: null, hasNext: false }
 }
 
 export async function loadEvidence(token: string, disputeId: number, evidenceId: number) {
