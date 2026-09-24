@@ -1176,6 +1176,38 @@ SMS 보조 알림은 `phone_verified_at`이 기록된 번호로만 발송한다(
 
 `notification`과 발송 대기 항목은 결과 트랜잭션 안에서 저장되고, 발송은 트랜잭션 밖 스케줄러가 회원이 켠 채널로 수행한다(`AP-NOTIFY-001~003`이 정본). 삭제는 원본을 물리 삭제하지 않고 `dismissed_at`으로 본인의 알림함에서만 숨긴다. 읽음 취소는 제공하지 않는다(`ACC-NOTIF-001`).
 
+#### 알림 종류(`notification.type`)
+
+서버가 만드는 값은 아래가 전부다(2026-09-25, 코드의 `notify`·`notifyPush`·`notifyChatMessage` 호출 전수). **모든 종류가 알림함에 한 건 남는다.** 차이는 보조 채널이다 — "켠 채널"은 회원이 켠 웹 푸시·SMS 전부로 나가고(`ACC-PUSH-003`), "웹 푸시만"은 SMS를 켠 회원에게도 문자로 나가지 않는다.
+
+| `type` | 수신자 | 보조 채널 | 언제 | 근거 |
+|---|---|---|---|---|
+| `PURCHASE_DONE` | 구매자 | 켠 채널 | 수동·제안가 결제 승인 성공 | AP-NOTIFY-001 |
+| `PURCHASE_ABANDONED` | 구매자 | 켠 채널 | 멈춘 수동 결제를 정리(청구 없음, 매물 `AVAILABLE` 복귀) | AP-NOTIFY-001 |
+| `PURCHASE_REVIEW_REQUIRED` | 구매자 | 켠 채널 | 수동 결제 결과 판별 불가로 확인 중 | AP-NOTIFY-003 |
+| `SALE_DONE` | 판매자 | 켠 채널 | 매물이 팔림(수동·제안가·자동구매 승인 성공) | AP-NOTIFY-004 |
+| `AUTO_PURCHASE_PAYMENT_FAILED` | 구매자 | 켠 채널 | 자동구매 카드 승인 거절 | AP-NOTIFY-003 |
+| `AUTO_PURCHASE_REVIEW_REQUIRED` | 구매자 | 켠 채널 | 자동구매 결제 결과 판별 불가 | AP-PAY-007, AP-NOTIFY-003 |
+| `AUTO_PURCHASE_COMPENSATED` | 구매자 | 켠 채널 | 승인 뒤 주문을 만들지 못해 승인을 취소함 | AP-PAY-008, AP-NOTIFY-003 |
+| `AUTO_PURCHASE_EXPIRED` | 구매자 | 켠 채널 | 조건에 맞는 매물 없이 만료 | AP-REG-003 |
+| `ORDER_TICKET_SENT` | 구매자 | 켠 채널 | 판매자가 티켓 전달을 표시 | ESCROW-STATE-001 |
+| `ORDER_TICKET_RECEIVED` | 판매자 | 켠 채널 | 구매자가 수령을 기록 | ESCROW-STATE-010 |
+| `ORDER_CONFIRMED` | 구매자·판매자 | 켠 채널 | 구매확정 또는 자동확정 | ESCROW-STATE-002, ESCROW-STATE-003 |
+| `ORDER_SELLER_CANCELLED` | 구매자 | 켠 채널 | 판매자 취소 | ESCROW-STATE-005 |
+| `PENALTY_COMPENSATION` | 구매자 | 켠 채널 | 판매자 취소 페널티 청구가 성공해 포인트 적립 | ESCROW-PT-003 |
+| `REFUND_COMPLETED` | 구매자 | 켠 채널 | 환불(카드 취소) 완료 | ESCROW-PT-005 |
+| `DISPUTE_OPENED` | 구매자·판매자 | 켠 채널 | 분쟁 접수 | ESCROW-DISPUTE-001 |
+| `DISPUTE_RESOLVED` | 구매자·판매자 | 켠 채널 | 관리자 판정 | ESCROW-STATE-007 |
+| `SETTLEMENT_PAID` | 판매자 | 켠 채널 | 정산 이체 완료 | AP-NOTIFY-001 |
+| `LINKED_ACCOUNT_VERIFIED` | 회원 | 켠 채널 | 1원 인증으로 정산 계좌 연결 완료 | AP-NOTIFY-001 |
+| `OFFER_RECEIVED` | 판매자 | 웹 푸시만 | 가격제안 도착 | OFFER-OFFER-014 |
+| `OFFER_ACCEPTED` | 구매자 | 웹 푸시만 | 가격제안 수락 | OFFER-OFFER-014 |
+| `OFFER_REJECTED` | 구매자 | 웹 푸시만 | 가격제안 거절 | OFFER-OFFER-014 |
+| `CHAT_MESSAGE_RECEIVED` | 상대 참여자 | 웹 푸시만 | 그 방을 보고 있지 않을 때 새 메시지. 같은 방은 하나로 합친다 | OFFER-CHAT-012 |
+
+- 새 종류를 만들면 이 표에 한 줄 넣는다. `refId`가 무엇을 가리키는지는 종류마다 다르다(주문·매물·자동구매·제안·채팅방).
+- `category=CHAT`은 `CHAT_MESSAGE_RECEIVED`만, `category=TRANSACTION`은 그 밖의 전부다(아래 목록 조회).
+
 ### GET /api/notifications
 
 본인 알림을 최신순으로 조회한다.
@@ -1184,7 +1216,7 @@ SMS 보조 알림은 `phone_verified_at`이 기록된 번호로만 발송한다(
 - **액터**: `USER`·`ADMIN`(본인 자신).
 - **소유 조건**: `notification.user_id = :authUserId`인 행만 반환한다. 타인의 알림을 지정하는 파라미터는 없다.
 - **헤더**: `Authorization` 필수.
-- **쿼리**: `unreadOnly`(`true`·`false`, 기본 `false`), `cursor`, `limit`(기본 20, 최대 100).
+- **쿼리**: `unreadOnly`(`true`·`false`, 기본 `false`), `category`(`ALL`·`TRANSACTION`·`CHAT`, 기본 `ALL`, 대소문자 무시 — 위 알림 종류 표의 분류), `cursor`, `limit`(기본 20, 최대 100).
 - **정렬**: `created_at DESC, id DESC`(`ix_notification_user`).
 
 응답 `200 OK`
@@ -1203,7 +1235,7 @@ SMS 보조 알림은 `phone_verified_at`이 기록된 번호로만 발송한다(
     },
     {
       "id": 8804,
-      "type": "SETTLEMENT_SUCCEEDED",
+      "type": "SETTLEMENT_PAID",
       "refId": 9088,
       "title": "정산이 완료되었습니다",
       "body": "구매확정된 주문의 정산 이체가 완료되었습니다.",
@@ -1233,7 +1265,7 @@ SMS 보조 알림은 `phone_verified_at`이 기록된 번호로만 발송한다(
 |---|---|---|
 | `MALFORMED_REQUEST` | 400 | `cursor` 해석 실패 |
 | `UNAUTHENTICATED` | 401 | 토큰 없음·만료 |
-| `VALIDATION_FAILED` | 422 | `limit > 100` 또는 정수가 아님, `unreadOnly`가 boolean이 아님 |
+| `VALIDATION_FAILED` | 422 | `limit > 100` 또는 정수가 아님, `unreadOnly`가 boolean이 아님, `category`가 `ALL`·`TRANSACTION`·`CHAT` 밖 |
 | `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
 
 - **요구사항**: ACC-NOTIF-001

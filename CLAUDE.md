@@ -90,13 +90,14 @@ AI 전용 디렉터리는 없고 앞으로도 만들 계획이 없다. 모델 �
 문서를 고친 뒤 돌린다. 전부 통과해야 한다.
 
 ```bash
-# 매니페스트 ID == 인수조건 행
+# 매니페스트 ID == 인수조건 행. dup은 같은 ID가 두 번 적힌 행 수다 — 둘 다 0이어야 한다
 for f in docs/requirements/*.md; do
   awk -F'|' -v F="$f" '
     $2 ~ /^ [A-Z]+-[A-Z]+-[0-9][0-9][0-9] $/ { id=$2; gsub(/^ | $/,"",id); m[id]++ }
     $2 ~ /^ AC-[A-Z]+-[A-Z]+-[0-9][0-9][0-9] $/ { id=$2; gsub(/^ AC-| $/,"",id); a[id]++ }
     END { d=0; for(i in m) if(!(i in a)) d++; for(i in a) if(!(i in m)) d++;
-          printf "%-50s %d/%d mismatch=%d\n", F, length(m), length(a), d }' "$f"
+          dup=0; for(i in m) if(m[i]>1) dup++; for(i in a) if(a[i]>1) dup++;
+          printf "%-50s %d/%d mismatch=%d dup=%d\n", F, length(m), length(a), d, dup }' "$f"
 done
 
 # 엔드포인트 경로 중복
@@ -112,7 +113,7 @@ python3 backend/tools/api-diff.py
 
 표 셀 안의 `|`는 `\|`로 이스케이프한다 — 안 하면 GFM이 열을 쪼개 뒷열이 사라진다.
 
-`api-diff.py`는 `docs/api/*.md`의 `### METHOD /api/...`와 컨트롤러 매핑을 맞춘다(경로 변수 이름은 무시). **"문서에만 있음"은 아직 구현하지 않은 것이라 정상이고, "명세 없음"이 계약이 갈라진 지점이다 — 거기가 0이어야 한다.** 2026-09-21 기준 일치 94 · 미구현 0 · 명세 없음 0.
+`api-diff.py`는 `docs/api/*.md`의 `### METHOD /api/...`와 컨트롤러 매핑을 맞춘다(경로 변수 이름은 무시). **"문서에만 있음"은 아직 구현하지 않은 것이라 정상이고, "명세 없음"이 계약이 갈라진 지점이다 — 거기가 0이어야 한다.** 2026-09-25 기준 일치 112 · 미구현 0 · 명세 없음 0.
 
 ## 브랜치·커밋·MR
 
