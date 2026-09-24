@@ -49,7 +49,7 @@ describe('desktop header', () => {
       ['KETIT', '/'],
       ['마켓', '/'],
       ['임박 공연 달력', '/lastcall?view=calendar'],
-      ['검색', '/search'],
+      ['티켓 검색', '/search'],
       ['자동구매', '/agents'],
       ['채팅', '/chat'],
       ['판매', '/sell'],
@@ -84,7 +84,7 @@ describe('mobile header', () => {
       '/notifications', '/?lastcall=1&view=calendar#lastcall',
     ])
     for (const link of links) expect(link).toHaveClass('size-11')
-    expect(within(header).getByRole('link', { name: '검색' })).toHaveAttribute('href', '/search')
+    expect(within(header).getByRole('link', { name: '티켓 검색' })).toHaveAttribute('href', '/search')
   })
 })
 

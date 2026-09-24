@@ -14,7 +14,7 @@ import { useAuth } from '../auth/AuthProvider'
 const links = [
   { to: '/', label: '마켓' },
   { to: '/lastcall?view=calendar', label: '임박 공연 달력' },
-  { to: '/search', label: '검색' },
+  { to: '/search', label: '티켓 검색' },
   { to: '/agents', label: '자동구매' },
   { to: '/chat', label: '채팅' },
 ]
@@ -55,7 +55,7 @@ export default function DesktopHeader() {
           })}
         </nav>
         <form role="search" aria-label="헤더 티켓 검색" className="ml-auto hidden w-[300px] min-w-0 items-end gap-2 xl:flex" onSubmit={(event) => { event.preventDefault(); if (!composing.current) navigate(`/search${query.trim() ? `?q=${encodeURIComponent(query.trim())}` : ''}`) }}>
-          <div className="min-w-0 [&_label]:sr-only"><TextField label="공연명, 아티스트 검색" type="search" value={query} maxLength={200} onChange={(event) => setQuery(event.target.value)} onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }} onKeyDown={(event) => { if (event.key === 'Enter' && (composing.current || event.nativeEvent.isComposing)) event.preventDefault() }} placeholder="공연명, 아티스트 검색" /></div>
+          <div className="min-w-0 [&_label]:sr-only"><TextField label="공연명으로 검색" type="search" value={query} maxLength={200} onChange={(event) => setQuery(event.target.value)} onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }} onKeyDown={(event) => { if (event.key === 'Enter' && (composing.current || event.nativeEvent.isComposing)) event.preventDefault() }} placeholder="공연명으로 검색" /></div>
           <Button type="submit" variant="secondary">검색</Button>
         </form>
         <div className="ml-auto flex items-center gap-2">

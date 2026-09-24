@@ -1414,7 +1414,7 @@ export const searchFilterChips: {
 
 export const searchCopy = {
   defaultQuery: '뮤지컬 지킬앤하이드 R석 2연석',
-  placeholder: '공연명 또는 자연어로 검색',
+  placeholder: '공연명으로 검색',
   sortLabel: '✓ 낮은가격순 (정가 대비 할인순)',
 }
 

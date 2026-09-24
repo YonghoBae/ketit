@@ -84,7 +84,7 @@ describe('ApiSearchPage', () => {
     stubApi()
     render(<MemoryRouter initialEntries={['/search?q=아이유 콘서트']}><ApiSearchPage /></MemoryRouter>)
 
-    expect(screen.getByLabelText('공연 검색')).toHaveValue('아이유 콘서트')
+    expect(screen.getByLabelText('티켓 검색')).toHaveValue('아이유 콘서트')
     expect(screen.getByRole('link', { name: /문장으로 물어보기/ }))
       .toHaveAttribute('href', `/search/chat?q=${encodeURIComponent('아이유 콘서트')}`)
     expect(await screen.findByRole('button', { name: /필터/ })).toBeInTheDocument()

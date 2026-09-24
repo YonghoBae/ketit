@@ -94,8 +94,8 @@ describe('SearchPage', () => {
     renderAt('/search?q=홍광호')
     expect(screen.getByRole('heading', { name: '검색 결과 1건' })).toBeInTheDocument()
 
-    await user.clear(screen.getByRole('searchbox', { name: '공연 검색' }))
-    await user.type(screen.getByRole('searchbox', { name: '공연 검색' }), '신성록')
+    await user.clear(screen.getByRole('searchbox', { name: '티켓 검색' }))
+    await user.type(screen.getByRole('searchbox', { name: '티켓 검색' }), '신성록')
     await user.click(screen.getByRole('button', { name: '검색 실행' }))
     await waitFor(() => expect(screen.getByTestId('url')).toHaveTextContent(
       `/search?q=${encodeURIComponent('신성록')}`,
@@ -106,7 +106,7 @@ describe('SearchPage', () => {
 
   it('does not write an unfinished Korean composition to the URL', () => {
     renderAt('/search')
-    const input = screen.getByRole('searchbox', { name: '공연 검색' })
+    const input = screen.getByRole('searchbox', { name: '티켓 검색' })
     fireEvent.compositionStart(input)
     fireEvent.change(input, { target: { value: 'ㅂ' } })
     fireEvent.change(input, { target: { value: '빅뱅 콘' } })
@@ -136,11 +136,11 @@ describe('SearchPage', () => {
         </MemoryRouter>
       </StoreProvider>,
     )
-    expect(screen.getByRole('searchbox', { name: '공연 검색' })).toHaveValue('웃는 남자')
+    expect(screen.getByRole('searchbox', { name: '티켓 검색' })).toHaveValue('웃는 남자')
     await user.click(screen.getByRole('button', { name: '이전 검색' }))
-    expect(screen.getByRole('searchbox', { name: '공연 검색' })).toHaveValue('데이식스')
+    expect(screen.getByRole('searchbox', { name: '티켓 검색' })).toHaveValue('데이식스')
     await user.click(screen.getByRole('button', { name: '다음 검색' }))
-    expect(screen.getByRole('searchbox', { name: '공연 검색' })).toHaveValue('웃는 남자')
+    expect(screen.getByRole('searchbox', { name: '티켓 검색' })).toHaveValue('웃는 남자')
   })
 
   it('filters by category the way the market home does', async () => {
