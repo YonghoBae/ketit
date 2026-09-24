@@ -17,15 +17,17 @@ import SellerCard from '../features/ticket/SellerCard'
 /** 원본 detail `.meet-guard` 문구 그대로. */
 /** 원본 detail `.transfer` 칩의 두 번째 줄. */
 const transferHints: Record<string, string> = {
-  '공식 양도': '예매처 링크',
-  '직접 수령': '현장에서 앱 양도',
-  '실물 배송': '등기 발송',
+  '모바일 PIN': 'PIN 번호 전달',
+  '현장 전달': '공연장에서 직접',
+  '직접 협의': '채팅으로 정해요',
+  // 옛 배송 매물(목업의 지류 티켓)만 이 선택지를 갖는다. 배송은 새로 등록할 수 없다(2026-09-18).
+  '배송': '배송비 3,000원',
 }
 
 const safetyNotes = [
   ['대금은 공연 시작 후 안전하게 정산돼요.', '문제가 발생하면 문제 신고를 통해 정산이 보류됩니다.'],
   ['앱 외부 송금은 금지돼요.', 'KETIT 에스크로 결제만 법적 보호를 받습니다.'],
-  ['직접 수령 시', '공연장 매표소 앞을 권장해요. 위치와 시각이 기록돼요.'],
+  ['현장 전달 시', '공연장 매표소 앞을 권장해요. 위치와 시각이 기록돼요.'],
 ]
 
 export default function TicketDetailPage() {

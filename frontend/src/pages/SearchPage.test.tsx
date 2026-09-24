@@ -64,7 +64,7 @@ describe('SearchPage', () => {
         'true',
       )
     }
-    expect(screen.getByRole('button', { name: '모바일 공식양도 (5)' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: '모바일 PIN (5)' })).toHaveAttribute(
       'aria-pressed',
       'false',
     )
@@ -76,7 +76,7 @@ describe('SearchPage', () => {
     const user = userEvent.setup()
     renderAt(HOT)
     await showEverySession(user)
-    await user.click(screen.getByRole('button', { name: '모바일 공식양도 (5)' }))
+    await user.click(screen.getByRole('button', { name: '모바일 PIN (5)' }))
     expect(screen.getByRole('heading', { name: '검색 결과 1건' })).toBeInTheDocument()
     expect(screen.getByText('모바일 · 가격제안 가능')).toBeInTheDocument()
     expect(screen.queryByText('신성록 · 아이비')).not.toBeInTheDocument()

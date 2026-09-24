@@ -7,7 +7,7 @@ import { attachmentPolicies, validateAttachments } from '../common/attachmentPol
 export function createChatPreview(): typeof chatApi {
   const rooms: ChatRoom[] = [7781, 7782, 7783].map((roomId, i) => ({ roomId, orderId: 9107 + i, listingId: 7101 + i, listingType: 'NORMAL', listingStatus: 'SOLD', unitPrice: 50000, faceValue: 100000, quantity: 1, buyerId: 4021, sellerId: 733, counterpartNickname: ['티켓요정', '골든아워', '제이엠'][i], counterpartImageUrl: null, myRole: i === 1 ? 'SELLER' : 'BUYER', unreadCount: 0, myLastReadMessageId: null, createdAt: '2026-09-01T10:00:00+09:00' }))
   let sequence = 100
-  const conversation = ['안녕하세요. 티켓 전달 방법을 확인하고 싶어요.', '네, 예매처 공식 양도로 전달드릴게요.', '공연 전날까지 받을 수 있을까요?', '네. 전달이 끝나면 이 채팅으로 알려드리겠습니다.', '양도받을 연락처는 주문 정보와 동일합니다.', '확인했습니다. 오늘 오후에 전달할게요.', '감사합니다. 전달 후 알려주세요.', '티켓 전달을 완료했습니다. 확인 부탁드려요.']
+  const conversation = ['안녕하세요. 티켓 전달 방법을 확인하고 싶어요.', '네, 모바일 PIN으로 전달드릴게요.', '공연 전날까지 받을 수 있을까요?', '네. 전달이 끝나면 이 채팅으로 알려드리겠습니다.', '양도받을 연락처는 주문 정보와 동일합니다.', '확인했습니다. 오늘 오후에 전달할게요.', '감사합니다. 전달 후 알려주세요.', '티켓 전달을 완료했습니다. 확인 부탁드려요.']
   const rows: ChatMessage[] = conversation.map((text, i) => ({ messageId: i + 1, roomId: 7781, senderId: i % 2 ? 4021 : 733, type: 'TEXT', text, images: [], createdAt: new Date(Date.UTC(2026, 8, 1, 1, i)).toISOString() }))
   const images = new Map<number, Blob>()
   const hiddenRoomIds = new Set<number>()

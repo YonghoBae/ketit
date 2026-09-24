@@ -15,8 +15,8 @@ import { sessionAt } from '../features/common/datetime'
 const deliveryInfo = {
   PIN: { label: '모바일 PIN', fee: 0 },
   ONSITE: { label: '현장 전달', fee: 0 },
-  SHIPPING: { label: '실물 배송', fee: 3000 },
-  OTHER: { label: '기타 방식', fee: 0 },
+  SHIPPING: { label: '배송', fee: 3000 },
+  OTHER: { label: '직접 협의', fee: 0 },
 } as const
 
 const statusLabel = {
