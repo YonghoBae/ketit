@@ -415,7 +415,7 @@ seller_status        = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
 | ID | Given | When | Then (DB 상태) | 외부 호출 수 | 알림 결과 | 승인 결과 |
 |---|---|---|---|---|---|---|
 | AC-AP-ORDER-001 | order PAID인 자동구매 주문 | 판매자가 TICKET_SENT로 표시하고 구매확정 전까지 대기 | order TICKET_SENT, settlement 0건, 판매자 계좌 입금 없음, 구매자 단순 변심 취소는 기능 자체가 없으므로 404 | 정산 이체 0회 | 발송 알림 1건 | 카드 승인금은 에스크로 보유 |
-| AC-AP-ORDER-002 | order PAID 또는 TICKET_SENT | 구매자가 구매확정 | 한 트랜잭션에서 order CONFIRMED와 settlement REQUESTED 생성, 정산액은 상품금액과 배송비 전액, 수수료 0원 | 트랜잭션 안 외부 호출 0회 | 구매확정 알림 1건 | 승인금이 정산 대상으로 확정 |
+| AC-AP-ORDER-002 | order TICKET_SENT(구매자 구매확정의 허용 상태는 ESCROW-STATE-002) | 구매자가 구매확정 | 한 트랜잭션에서 order CONFIRMED와 settlement REQUESTED 생성, 정산액은 상품금액과 배송비 전액, 수수료 0원 | 트랜잭션 안 외부 호출 0회 | 구매확정 알림 1건 | 승인금이 정산 대상으로 확정 |
 | AC-AP-ORDER-003 | 공연 시작 후 24시간이 지난 order PAID, order TICKET_SENT, DISPUTED 주문 | 자동확정 스케줄러 동작 | PAID와 TICKET_SENT는 모두 CONFIRMED와 settlement REQUESTED, DISPUTED는 상태 유지와 settlement 0건, 발송 표시 시각은 자동확정 시각에 영향 없음 | 트랜잭션 안 외부 호출 0회 | 자동확정 알림 1건 | 승인금이 정산 대상으로 확정 |
 | AC-AP-ORDER-004 | settlement REQUESTED와 인증 완료된 판매자 계좌 | 커밋 후 정산 이체 실행, 이후 실패 케이스 재시도 | 성공 시 settlement SUCCEEDED, 실패 시 settlement FAILED이고 order CONFIRMED 유지, 계좌 수정 후 같은 정산 건을 새 PREPARED financial_operation과 새 기관거래고유번호로 재시도 가능 | 최초 계좌 이체 1회, 재시도 시 새 작업으로 1회, 모두 DB 트랜잭션 밖 | 정산 결과 알림 1건 | 총액 이체 성공 또는 실패 |
 | AC-AP-ORDER-005 | order PAID이고 티켓 미전송 | 판매자가 취소 | 한 트랜잭션에서 order REFUND_PENDING과 refund REQUESTED 생성, TICKET_SENT 이후 취소 요청은 409, 환불액은 배송비 포함 결제 전액 | 트랜잭션 안 외부 호출 0회, 이후 카드 취소 1회 | 취소 알림 1건 | 카드 취소로 처리(계좌 이체 아님) |

@@ -4,7 +4,7 @@
 
 > 파생 원본: `docs/superpowers/specs/2026-08-25-getit-design.md` (§§1–15)
 > 제공자 계약: `docs/integrations/toss-payments-contract.md` (VERDICT: PASS, 2026-09-01, 카드결제 전체를 대체) — 계좌 이체·1원 인증은 그대로 `docs/integrations/ssafy-card-payment-contract.md`(VERDICT: PASS, 2026-08-26)
-> 요구사항: `docs/requirements/automatic-purchase-requirements.md` (46개 `AP-*` ID), `docs/requirements/escrow-order-requirements.md` (32개 `ESCROW-*` ID)
+> 요구사항: `docs/requirements/automatic-purchase-requirements.md` (46개 `AP-*` ID), `docs/requirements/escrow-order-requirements.md` (36개 `ESCROW-*` ID)
 > ERD: `docs/erd/getit-erd.md` (엔터티·컬럼·제약·전이표의 정본)
 > 작성일: 2026-08-26. 이 문서의 메서드·경로·필드명·오류코드는 시퀀스 다이어그램이 참조하는 정본이다.
 
@@ -33,6 +33,7 @@
   - [GET /api/orders/{orderId}](#get-apiordersorderid)
   - [GET /api/payments/{paymentId}](#get-apipaymentspaymentid)
   - [POST /api/orders/{orderId}/ticket-sent](#post-apiordersorderidticket-sent)
+  - [POST /api/orders/{orderId}/ticket-received](#post-apiordersorderidticket-received)
   - [POST /api/orders/{orderId}/confirm](#post-apiordersorderidconfirm)
   - [POST /api/orders/{orderId}/cancel](#post-apiordersorderidcancel)
   - [POST /api/orders/{orderId}/disputes](#post-apiordersorderiddisputes)
@@ -46,7 +47,7 @@
 
 ## 0. 표기 규약과 범위
 
-- 경로는 `### METHOD /api/...` 형태의 제목 한 줄로 시작한다. 이 문서가 정의하는 사용자·관리자 엔드포인트는 정확히 26개다.
+- 경로는 `### METHOD /api/...` 형태의 제목 한 줄로 시작한다. 이 문서가 정의하는 사용자·관리자 엔드포인트는 정확히 27개다.
 - 식별자·필드명·enum은 영문, 설명은 한국어다. JSON 필드는 `camelCase`이고 ERD 컬럼은 `snake_case`다. 대응은 §1.9의 매핑 규칙 하나로 고정한다.
 - 상태·enum 값 집합은 요구사항 §3에 동결된 목록뿐이다. 이 문서는 새 상태를 만들지 않는다.
 - 스케줄러·복구 서비스가 수행하는 동작은 엔드포인트가 아니다. §6.2의 내부 트리거 표에 `내부`로 표기하고 HTTP 경로를 부여하지 않는다.
@@ -300,7 +301,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | `payment` | `SUCCEEDED` | `PAID` | 위 + `orderId` | 주문 흐름으로 이동 | 구매자 |
 | `payment` | `FAILED` | `FAILED` | 위 | 에이전트 재생성 또는 재구매 | 구매자 |
 | `payment` | `CANCELLED` | `OFFSET_BY_REFUND` | 위 + `refund.state` | 없음 | — |
-| `` `order` `` | `PAID` | `PAID` | 주문 필드 전체, `version`, `autoConfirmAt` | 발송 표시(판매자), 구매확정·분쟁(구매자), 취소(판매자) | 판매자·구매자 |
+| `` `order` `` | `PAID` | `PAID` | 주문 필드 전체, `version`, `autoConfirmAt` | 발송 표시(판매자), 수령 확인·분쟁(구매자), 취소(판매자). 구매확정은 `TICKET_SENT`부터 | 판매자·구매자 |
 | `` `order` `` | `TICKET_SENT` | `TICKET_SENT` | 위 | 구매확정·분쟁(구매자) | 구매자 |
 | `` `order` `` | `CONFIRMED` | `CONFIRMED` | 위 + `settlement.state` | 없음(종결) | — |
 | `` `order` `` | `DISPUTED` | `DISPUTED` | 위 + `dispute` 요약 | 관리자 판정 | `ADMIN` |
@@ -1592,7 +1593,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 - `autoConfirmAt`은 `performance_session.starts_at + 24h`로 계산한 파생값이며 별도 컬럼이 아니다. 거래방식과 판매자의 발송 표시 시각은 이 값을 바꾸지 않는다(AP-ORDER-003).
 - `settlement`는 판매자와 `ADMIN`에게만, `refund`는 구매자와 `ADMIN`에게만 노출한다. 각각 §1.13의 노출 상태(`REQUESTED`·`AWAITING_RESULT`·`SUCCEEDED`·`FAILED`·`UNDER_REVIEW`)를 쓴다.
-- `allowedActions`는 §1.13의 허용 다음 행동을 요청자 역할로 필터한 값이다. 판매자 시점의 `PAID`는 `["MARK_TICKET_SENT", "CANCEL"]`, `TICKET_SENT`는 `[]`다.
+- `allowedActions`는 §1.13의 허용 다음 행동을 요청자 역할로 필터한 값이다. 판매자 시점의 `PAID`는 `["MARK_TICKET_SENT", "CANCEL"]`, `TICKET_SENT`는 `[]`다. 구매자 시점의 `PAID`에는 `MARK_TICKET_RECEIVED`(아래 `POST /api/orders/{orderId}/ticket-received`)가 들어간다.
 - `unitPrice`는 `` `order`.price `` 컬럼의 API 표기다(§1.9).
 - 빌링키·제공자 멱등키·주문 식별자·결제 키·취소 키, 그리고 SSAFY 경계의 기관거래고유번호·내부 요청 ID·제공자 거래 식별자는 어떤 역할에도 노출하지 않는다.
 
@@ -1674,6 +1675,54 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 - **요구사항**: AP-ORDER-001, AP-ORDER-003, AP-NOTIFY-001
 
+### POST /api/orders/{orderId}/ticket-received
+
+판매자가 발송 표시를 빠뜨린 주문에 구매자가 티켓 수령을 기록한다. 결과는 `POST /api/orders/{orderId}/ticket-sent`와 같은 `PAID → TICKET_SENT`이며, 구매확정이 아니다.
+
+- **액터**: `USER`(구매자)
+- **소유 조건**: `order.buyer_id = :authUserId`. 판매자·제3자 호출은 403 `FORBIDDEN`이고, 존재하지 않는 `orderId`는 404 `ORDER_NOT_FOUND`다.
+- **헤더**: `Authorization` 필수. 외부 호출·정산·환불 생성이 없으므로 `Idempotency-Key`는 요구하지 않는다(§1.6).
+- **`version`**: 필수
+- **경로 파라미터**: `orderId` — `` `order`.id ``.
+
+요청
+
+```json
+{ "version": 0 }
+```
+
+| 필드 | 필수 | 검증 |
+|---|---|---|
+| `version` | Y | 정수. 없으면 400 `VERSION_REQUIRED`, 현재 `` `order`.version ``과 다르면 409 `VERSION_CONFLICT` |
+
+스키마에 없는 필드가 실리면 400 `MALFORMED_REQUEST`다(요구사항 §1.2 (a)).
+
+응답 `200 OK` — `POST /api/orders/{orderId}/ticket-sent`와 같은 모양이다.
+
+```json
+{ "id": 9107, "status": "TICKET_SENT", "version": 1, "autoConfirmAt": "2026-08-29T20:00:00+09:00" }
+```
+
+상태·version 선행조건: 검사 순서는 주문 존재(404) → 구매자 본인(403) → `version`(400·409) → 상태다. `status = 'PAID'`만 허용하며, 그 밖의 상태(판매자가 이미 표시한 `TICKET_SENT` 포함)는 409 `ORDER_NOT_MUTABLE`이고 상태를 바꾸지 않는다.
+
+멱등성: `Idempotency-Key`가 없으므로 응답 재생도 없다. 중복 요청은 `version`이 막는다 — 첫 요청이 `version`을 올리므로 같은 본문의 재전송은 409 `VERSION_CONFLICT`, 새 `version`으로 다시 보내면 상태가 이미 `TICKET_SENT`라 409 `ORDER_NOT_MUTABLE`이다. 어느 쪽도 상태·알림을 다시 만들지 않는다. 응답을 잃은 클라이언트는 `GET /api/orders/{orderId}`로 결과를 확인한다.
+
+부수 효과: `status = TICKET_SENT`, `version + 1`. `settlement`을 만들지 않고 구매확정도 아니다. `autoConfirmAt`은 바뀌지 않는다(AP-ORDER-003). 판매자에게 알림(`ORDER_TICKET_RECEIVED`)을 결과 트랜잭션 안에 저장하고, 발송은 트랜잭션 밖 스케줄러가 수행한다(AP-NOTIFY-001). 이후 구매자 `allowedActions`는 `TICKET_SENT`의 값(`["CONFIRM", "OPEN_DISPUTE"]`)이 된다.
+
+오류
+
+| `code` | HTTP | 발생 조건 |
+|---|---|---|
+| `UNAUTHENTICATED` | 401 | 토큰 없음·만료 |
+| `VERSION_REQUIRED` | 400 | 본문에 `version` 없음 |
+| `MALFORMED_REQUEST` | 400 | 스키마에 없는 필드, JSON 해석 실패 |
+| `FORBIDDEN` | 403 | 그 주문의 구매자가 아님 |
+| `ORDER_NOT_FOUND` | 404 | `orderId`에 해당하는 주문 없음 |
+| `VERSION_CONFLICT` | 409 | `version` 불일치(같은 요청의 재전송 포함) |
+| `ORDER_NOT_MUTABLE` | 409 | `status ≠ PAID` |
+
+- **요구사항**: ESCROW-STATE-010, ESCROW-STATE-001, AP-ORDER-001, AP-ORDER-003, AP-NOTIFY-001
+
 ### POST /api/orders/{orderId}/confirm
 
 구매자가 구매확정한다. **`settlement`을 만드는 명령이므로 `version`과 `Idempotency-Key`를 모두 요구한다.**
@@ -1706,7 +1755,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 상태·version 선행조건
 
-- `status ∈ {PAID, TICKET_SENT}`여야 한다. 그 외는 409 `ORDER_NOT_MUTABLE`이다.
+- `status = TICKET_SENT`여야 한다(`ESCROW-STATE-002`). `PAID`를 포함한 그 외는 409 `ORDER_NOT_MUTABLE`이다. 판매자가 전달을 표시하지 않은 주문은 구매자가 먼저 `POST /api/orders/{orderId}/ticket-received`로 수령을 기록한다.
 - 해당 주문에 `OPEN` 분쟁이 있으면 409 `ORDER_DISPUTED`다. 분쟁은 자동확정과 정산을 중단한다.
 - `version` 불일치는 409 `VERSION_CONFLICT`다.
 
@@ -2243,6 +2292,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | 24 | `POST /api/admin/disputes/{disputeId}/resolve` | ADMIN | AP-MATCH-005, AP-NOTIFY-001, AP-ORDER-006, AP-ORDER-007, AP-ORDER-008, AP-PAY-011 |
 | 25 | `POST /api/admin/settlements/{settlementId}/reconcile` | ADMIN | AP-REC-001, AP-ORDER-004, AP-ORDER-008 |
 | 26 | `POST /api/admin/refunds/{refundId}/reconcile` | ADMIN | AP-PAY-008, AP-REC-001, AP-ORDER-007, AP-ORDER-008, AP-PAY-011 |
+| 27 | `POST /api/orders/{orderId}/ticket-received` | USER(구매자) | AP-NOTIFY-001, AP-ORDER-001, AP-ORDER-003, ESCROW-STATE-010 |
 
 ### 6.2 내부 트리거(엔드포인트 없음)
 
@@ -2308,13 +2358,13 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | AP-REC-001 | 18, 19, 25, 26 | — | 관리자 |
 | AP-REC-002 | — | 서버 재시작 복구, 지연 승인 재개 | 내부 |
 | AP-REC-003 | — | 에이전트 만료 | 내부 |
-| AP-NOTIFY-001 | 1, 4, 6, 20, 21, 22, 23, 24 | 알림 저장과 발송 | 내부 |
+| AP-NOTIFY-001 | 1, 4, 6, 20, 21, 22, 23, 24, 27 | 알림 저장과 발송 | 내부 |
 | AP-NOTIFY-002 | — | 알림 저장과 발송 | 내부 |
 | AP-NOTIFY-003 | 1, 8, 9, 16, 17, 19 | 알림 저장과 발송 | 내부(노출 규칙은 응답에도 적용) |
 | AP-NOTIFY-004 | 14, 15, 19 | 매물 등록·수정 트리거 매칭, 더치 틱, 결과 트랜잭션 | 사용자 + 내부 |
-| AP-ORDER-001 | 14, 15, 16, 20, 21, 22 | — | 사용자 |
+| AP-ORDER-001 | 14, 15, 16, 20, 21, 22, 27 | — | 사용자 |
 | AP-ORDER-002 | 21 | 자동 구매확정 | 사용자 + 내부 |
-| AP-ORDER-003 | 16, 20, 23 | 자동 구매확정 | 내부 |
+| AP-ORDER-003 | 16, 20, 23, 27 | 자동 구매확정 | 내부 |
 | AP-ORDER-004 | 5, 21, 25 | 정산 이체 실행·복구 | 사용자 + 내부 |
 | AP-ORDER-005 | 22 | — | 사용자 |
 | AP-ORDER-006 | 23, 24 | 판매 정지 만료 | 관리자 + 내부 |

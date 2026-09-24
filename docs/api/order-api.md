@@ -1,19 +1,20 @@
 # 주문 API 명세
 
 > 파생 원본: `docs/superpowers/specs/2026-08-25-getit-design.md` §3·§11·§13.5·§14
-> 요구사항: `docs/requirements/escrow-order-requirements.md` (34개 `ESCROW-*` ID)
+> 요구사항: `docs/requirements/escrow-order-requirements.md` (36개 `ESCROW-*` ID)
 > 형식·공통 규약 정본: `docs/api/trade-api.md` §1 (인증, 커서 페이지네이션, `version`, `Idempotency-Key`, 오류 응답, 상태 노출 매핑)
 > ERD: `docs/erd/getit-erd.md` §3.10 `` `order` ``, §3.16 `dispute`, §3.17 `dispute_evidence`, §3.17.1 `admin_dispute_chat_audit`
 > 작성일: 2026-08-27
 
 ## 1. 범위와 경계
 
-이 문서는 **주문 영역의 진입점**이다. 주문 생성·전이·분쟁 판정 엔드포인트 열세 개는 이미 `docs/api/trade-api.md`가 정본으로 정의했으므로 여기서 계약을 다시 쓰지 않는다. §2의 색인이 그 열세 개를 한 줄씩 가리킨다.
+이 문서는 **주문 영역의 진입점**이다. 주문 생성·전이·분쟁 판정 엔드포인트 열네 개는 이미 `docs/api/trade-api.md`가 정본으로 정의했으므로 여기서 계약을 다시 쓰지 않는다. §2의 색인이 그 열네 개를 한 줄씩 가리킨다.
 
-이 문서가 **직접 정의하는 것**은 일곱 개다. 모두 기존 스물여섯 개 엔드포인트에 없는 경로다.
+이 문서가 **직접 정의하는 것**은 여덟 개다. 모두 `docs/api/trade-api.md`의 스물일곱 개 엔드포인트에 없는 경로다.
 
 - `GET /api/orders` — 구매자 관점 주문 목록
 - `GET /api/seller/orders` — 판매자 관점 주문 목록(이행해야 할 주문)
+- `GET /api/disputes` — 구매자 본인이 접수한 분쟁 목록
 - `GET /api/disputes/{disputeId}` — 분쟁 상세(거래 당사자와 `ADMIN`)
 - `GET /api/disputes/{disputeId}/evidence/{evidenceId}` — 증빙 파일 다운로드
 - `GET /api/admin/disputes` — 관리자 분쟁 심사 큐
@@ -37,6 +38,7 @@
 | `GET /api/orders/{orderId}` | 주문 상세의 정본 표현을 반환한다(구매자·판매자·`ADMIN`) | 자동구매 API §4 |
 | `GET /api/payments/{paymentId}` | 결제 하나의 사용자 안전 상태와 다음 행동 문구를 반환한다 | 자동구매 API §4 |
 | `POST /api/orders/{orderId}/ticket-sent` | 판매자가 발송·전달을 표시해 `PAID → TICKET_SENT`로 전이한다 | 자동구매 API §4 |
+| `POST /api/orders/{orderId}/ticket-received` | 판매자가 표시를 빠뜨린 주문에 구매자가 수령을 기록해 같은 `PAID → TICKET_SENT`로 전이한다. 구매확정이 아니다 | 자동구매 API §4 |
 | `POST /api/orders/{orderId}/confirm` | 구매자가 구매확정해 `CONFIRMED` + `settlement REQUESTED`를 만든다 | 자동구매 API §4 |
 | `POST /api/orders/{orderId}/cancel` | 판매자가 `PAID` 주문을 취소해 `REFUND_PENDING` + `refund REQUESTED`를 만든다 | 자동구매 API §4 |
 | `POST /api/orders/{orderId}/disputes` | 구매자가 분쟁을 접수해 주문을 `DISPUTED`로 옮긴다. **본 문서 §5·§6.3이 증빙 영상과 `CONFIRMED` 접수를 더한다** | 자동구매 API §4 |
@@ -111,7 +113,7 @@ Authorization: Bearer <access-token>
       "disputeStatus": null,
       "autoConfirmAt": "2026-08-29T20:00:00+09:00",
       "disputableUntil": "2026-08-29T20:00:00+09:00",
-      "allowedActions": ["CONFIRM", "OPEN_DISPUTE"],
+      "allowedActions": ["MARK_TICKET_RECEIVED", "OPEN_DISPUTE"],
       "createdAt": "2026-08-26T16:42:07+09:00"
     }
   ],
@@ -127,7 +129,7 @@ Authorization: Bearer <access-token>
 | `disputeStatus` | 그 주문의 최신 `dispute.status`(`OPEN`·`RESOLVED`) 또는 분쟁이 없으면 `null` |
 | `autoConfirmAt` | `performance_session.starts_at + 24h`의 파생값. 컬럼이 아니다 |
 | `disputableUntil` | 같은 시각의 다른 이름이며 분쟁 접수 기한이다(`ESCROW-STATE-006`). `CONFIRMED` 주문에서도 이 시각까지는 `OPEN_DISPUTE`가 남아 있다는 것을 화면이 보여주기 위한 파생값이다 |
-| `allowedActions` | §1.13의 허용 다음 행동을 구매자 역할로 필터한 값. `PAID`·`TICKET_SENT`는 `["CONFIRM", "OPEN_DISPUTE"]`, `disputableUntil` 이전이고 정산 이체가 실행되지 않은 `CONFIRMED`는 `["OPEN_DISPUTE"]`, 그 밖의 상태는 `[]` |
+| `allowedActions` | §1.13의 허용 다음 행동을 구매자 역할로 필터한 값. `PAID`는 `["MARK_TICKET_RECEIVED", "OPEN_DISPUTE"]`(수령 확인은 `POST /api/orders/{orderId}/ticket-received`, `ESCROW-STATE-010`), `TICKET_SENT`는 `["CONFIRM", "OPEN_DISPUTE"]`, 그 주문에 `OPEN` 분쟁이 있으면 `[]`, `disputableUntil` 이전이고 정산 이체가 실행되지 않은 `CONFIRMED`는 `["OPEN_DISPUTE"]`, 그 밖의 상태는 `[]` |
 
 - **상태·`version` 전제조건**: 없다(조회 전용). 항목의 `version`은 후속 변경 명령에 그대로 넣는 값이다.
 - **멱등성**: 해당 없음.
@@ -205,9 +207,73 @@ Authorization: Bearer <access-token>
 
 ## 4. 분쟁 조회 API
 
-접수(`POST /api/orders/{orderId}/disputes`)와 판정(`POST /api/admin/disputes/{disputeId}/resolve`)은 자동구매 API가 정본이다. 이 절은 그 사이에 없던 **읽기 경로 세 개**를 정의한다.
+접수(`POST /api/orders/{orderId}/disputes`)와 판정(`POST /api/admin/disputes/{disputeId}/resolve`)은 자동구매 API가 정본이다. 이 절은 그 사이에 없던 **읽기 경로 여섯 개**를 정의한다.
 
 **소유 위반의 응답 코드**: 분쟁과 주문은 이미 거래 양측 모두에게 보이므로 존재를 숨기지 않는다. 당사자가 아닌 `USER`의 접근은 403 `FORBIDDEN`이다(요구사항 §1.2 (c), `ESCROW-DISPUTE-001`). 역할이 부족한 `/api/admin/**` 접근도 403 `FORBIDDEN`이다.
+
+### GET /api/disputes
+
+로그인한 구매자가 자기 주문들에 접수한 분쟁을 최신 접수순으로 모두 돌려준다. 마이페이지 "분쟁 심사 내역" 화면이 쓰며, 각 항목에서 `GET /api/disputes/{disputeId}`로 들어간다.
+
+- **액터**: `USER`(구매자)
+- **소유 조건**: `dispute.order_id`가 가리키는 주문의 `buyer_id = :authUserId`인 행만 반환한다. 다른 사용자의 분쟁은 애초에 결과에 들어오지 않으므로 이 엔드포인트에는 소유 위반 오류가 없다. 판매자로서 받은 분쟁도 들어오지 않는다 — 판매자에게는 이 목록이 없다(`ESCROW-DISPUTE-008`).
+- **헤더**: `Authorization` 필수. 조회 전용이므로 `Idempotency-Key`를 요구하지 않는다.
+- **`version`**: 요구하지 않는다(조회).
+- **쿼리·본문**: 없다. **커서 페이지네이션(자동구매 API §1.3)을 적용하지 않는다** — `cursor`·`limit`·필터를 받지 않고, 해당하는 행 전부를 봉투 없는 JSON 배열 하나로 돌려준다. 주문당 분쟁은 이력을 통틀어 하나이므로(§6.3) 길이는 그 구매자의 주문 수를 넘지 않는다.
+- **정렬**: `dispute.created_at DESC`.
+
+요청 예시
+
+```
+GET /api/disputes
+Authorization: Bearer <access-token>
+```
+
+응답 `200 OK`
+
+```json
+[
+  {
+    "id": 91,
+    "orderId": 9142,
+    "reason": "TICKET_NOT_DELIVERED",
+    "status": "OPEN",
+    "resolution": null,
+    "createdAt": "2026-09-03T21:40:00+09:00"
+  },
+  {
+    "id": 88,
+    "orderId": 9107,
+    "reason": "FALSE_ADJACENCY",
+    "status": "RESOLVED",
+    "resolution": "SELLER_WON",
+    "createdAt": "2026-08-29T10:12:00+09:00"
+  }
+]
+```
+
+접수한 분쟁이 없으면 `200 OK`와 빈 배열 `[]`이다.
+
+| 필드 | 근거 |
+|---|---|
+| `id`·`orderId` | `dispute.id`·`dispute.order_id`. 상세 조회와 주문 이동에 쓴다 |
+| `reason` | `ESCROW-DISPUTE-002`의 고정 사유 코드 하나 |
+| `status` | `OPEN`·`RESOLVED` |
+| `resolution` | `RESOLVED`일 때만 non-null이며 `BUYER_WON`(환불 승인)·`SELLER_WON`(환불 거절)이다. 승소·패소 표현을 쓰지 않는다(`ESCROW-STATE-007`) |
+| `createdAt` | 접수 시각 |
+
+- 설명(`description`)·증빙·주문 요약·`version`은 이 목록에 없다. 모두 `GET /api/disputes/{disputeId}`에서 읽는다.
+- **상태·`version` 전제조건**: 없다(조회 전용).
+- **멱등성**: 해당 없음.
+- **부수효과**: 없다. DB 전이 0건, 알림 0건, 외부 호출 0건.
+
+오류
+
+| `code` | HTTP | 발생 조건 |
+|---|---|---|
+| `UNAUTHENTICATED` | 401 | 토큰 없음·만료 |
+
+- **요구사항**: ESCROW-DISPUTE-008, ESCROW-DISPUTE-002, ESCROW-STATE-007
 
 ### GET /api/disputes/{disputeId}
 
@@ -480,7 +546,8 @@ Cache-Control: private, no-store
 | 전이 | 엔드포인트 | 주체 | 조건과 근거 |
 |---|---|---|---|
 | `PAID → TICKET_SENT` | `POST /api/orders/{orderId}/ticket-sent` | 판매자 | `PAID`에서만. 이행 표시일 뿐 정산을 만들지 않는다 (ESCROW-STATE-001) |
-| `PAID → CONFIRMED`, `TICKET_SENT → CONFIRMED` | `POST /api/orders/{orderId}/confirm` | 구매자 | `OPEN` 분쟁이 없어야 한다. `settlement REQUESTED`를 같은 트랜잭션에 만든다 (ESCROW-STATE-002) |
+| `PAID → TICKET_SENT` | `POST /api/orders/{orderId}/ticket-received` | 구매자 | `PAID`에서만. 판매자가 표시를 빠뜨린 주문의 수령 기록이며 새 화살표가 아니다. 구매확정이 아니고 정산을 만들지 않는다 (ESCROW-STATE-010) |
+| `TICKET_SENT → CONFIRMED` | `POST /api/orders/{orderId}/confirm` | 구매자 | `TICKET_SENT`에서만. `PAID`는 409 `ORDER_NOT_MUTABLE`. `OPEN` 분쟁이 없어야 한다. `settlement REQUESTED`를 같은 트랜잭션에 만든다 (ESCROW-STATE-002) |
 | `PAID → REFUND_PENDING` | `POST /api/orders/{orderId}/cancel` | 판매자 | `PAID`에서만. `TICKET_SENT` 이후는 409 (ESCROW-STATE-005) |
 | `PAID → DISPUTED`, `TICKET_SENT → DISPUTED` | `POST /api/orders/{orderId}/disputes` | 구매자 | 공연 시작 +24시간 전, 그 주문에 분쟁 이력 없음 (ESCROW-STATE-006) |
 | `CONFIRMED → DISPUTED` | `POST /api/orders/{orderId}/disputes` | 구매자 | 공연 시작 +24시간 전, 정산 외부 이체 미실행, 분쟁 이력 없음. **여덟 번째 화살표이며 §6.3이 계약을 확정한다** (ESCROW-STATE-006) |
@@ -550,13 +617,14 @@ HTTP로 촉발할 수 있는 경로가 없다. 관리자용 강제 실행 엔드
 |---|---|---|
 | `GET /api/orders` | USER(구매자) | ESCROW-FLOW-001, ESCROW-FLOW-002, ESCROW-STATE-004, ESCROW-STATE-006 |
 | `GET /api/seller/orders` | USER(판매자) | ESCROW-STATE-001, ESCROW-STATE-005, ESCROW-STATE-009, ESCROW-AMT-003, ESCROW-AMT-004, ESCROW-FLOW-001 |
+| `GET /api/disputes` | USER(구매자) | ESCROW-DISPUTE-002, ESCROW-DISPUTE-008, ESCROW-STATE-007 |
 | `GET /api/disputes/{disputeId}` | USER(당사자)·ADMIN | ESCROW-DISPUTE-002, ESCROW-DISPUTE-003, ESCROW-DISPUTE-004, ESCROW-DISPUTE-006 |
 | `GET /api/disputes/{disputeId}/evidence/{evidenceId}` | USER(당사자)·ADMIN | ESCROW-DISPUTE-003, ESCROW-DISPUTE-004 |
 | `GET /api/admin/disputes` | ADMIN | ESCROW-DISPUTE-004, ESCROW-DISPUTE-006 |
 | `GET /api/admin/disputes/{disputeId}/chat` | ADMIN | ESCROW-DISPUTE-004, ESCROW-DISPUTE-007 |
 | `GET /api/admin/disputes/{disputeId}/chat-images/{imageId}` | ADMIN | ESCROW-DISPUTE-004, ESCROW-DISPUTE-007 |
 
-### 8.2 요구사항 34개 → 구현 위치 (전수)
+### 8.2 요구사항 36개 → 구현 위치 (전수)
 
 | ID | 구현 위치 |
 |---|---|
@@ -574,6 +642,7 @@ HTTP로 촉발할 수 있는 경로가 없다. 관리자용 강제 실행 엔드
 | ESCROW-STATE-007 | `POST /api/admin/disputes/{disputeId}/resolve` (자동구매 API §5); 본 문서 §6.1 |
 | ESCROW-STATE-008 | 본 문서 §6 전체 (여덟 화살표와 그 밖의 전이 거부) |
 | ESCROW-STATE-009 | 본 문서 §6.2 정산 이체 시점 행; §3 `settlementState` 설명 |
+| ESCROW-STATE-010 | `POST /api/orders/{orderId}/ticket-received` (자동구매 API §4); 본 문서 §3 `GET /api/orders`의 `MARK_TICKET_RECEIVED`, §6.1 |
 | ESCROW-DISPUTE-001 | `POST /api/orders/{orderId}/disputes`; 본 문서 §6.3 (허용 상태·403·중복 접수) |
 | ESCROW-DISPUTE-002 | `POST /api/orders/{orderId}/disputes`의 `payload` 스키마; 본 문서 §5 |
 | ESCROW-DISPUTE-003 | 본 문서 §5 (검증표), §4 `GET /api/disputes/{disputeId}/evidence/{evidenceId}` |
@@ -581,6 +650,7 @@ HTTP로 촉발할 수 있는 경로가 없다. 관리자용 강제 실행 엔드
 | ESCROW-DISPUTE-005 | 본 문서 §6.3 (기한 초과 409, 재접수 409). 부분환불 금액 필드와 상담 경로가 어떤 스키마에도 없다 |
 | ESCROW-DISPUTE-006 | 본 문서 §4 `GET /api/admin/disputes` (기한 없는 상시 큐, 자동 판정 없음) |
 | ESCROW-DISPUTE-007 | 본 문서 §4 관리자 분쟁 채팅·이미지 조회, `POST /api/admin/disputes/{disputeId}/resolve`의 관리자 전용 판정 메모 |
+| ESCROW-DISPUTE-008 | 본 문서 §4 `GET /api/disputes` |
 | ESCROW-AMT-001 | 두 구매 엔드포인트의 금액 스냅샷 (자동구매 API §4); 본 문서 §3 목록 금액 필드 |
 | ESCROW-AMT-002 | `shippingFee` 필드. `SHIPPING`만 3000이고 나머지는 0 (자동구매 API §1.2) |
 | ESCROW-AMT-003 | 수수료 필드가 어떤 응답에도 없다. 본 문서 §3 `GET /api/seller/orders` 설명 |

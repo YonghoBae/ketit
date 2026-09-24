@@ -1,14 +1,14 @@
 # 공연 카탈로그·회차 API 명세
 
 > 파생 원본: `docs/superpowers/specs/2026-08-25-getit-design.md` (§4 정가 규칙, §5 KOPIS 연동, §6 좌석 모델)
-> 요구사항: `docs/requirements/performance-catalog-requirements.md` (`PERF-*` 25개)
-> ERD: `docs/erd/getit-erd.md` §3.2 `performance`, §3.3 `performance_session`
+> 요구사항: `docs/requirements/performance-catalog-requirements.md` (`PERF-*` 53개)
+> ERD: `docs/erd/getit-erd.md` §3.2 `performance`, §3.3 `performance_session`, §3.34 `performance_seat_zone`
 > 형식·공통 규약 정본: `docs/api/trade-api.md` §1
 > 작성일: 2026-08-27
 
 ## 1. 범위와 경계
 
-이 문서가 정의하는 엔드포인트는 정확히 6개다. 공통 규약(인증, 커서 페이지네이션, 시각·금액 표기, 오류 응답 형태, HTTP 상태 코드 규율, 비노출 규칙)은 `docs/api/trade-api.md` §1이 정본이며 여기서 다시 쓰지 않는다.
+이 문서가 정의하는 엔드포인트는 정확히 23개다. 공통 규약(인증, 커서 페이지네이션, 시각·금액 표기, 오류 응답 형태, HTTP 상태 코드 규율, 비노출 규칙)은 `docs/api/trade-api.md` §1이 정본이며 여기서 다시 쓰지 않는다.
 
 이 문서가 정본인 것:
 
@@ -18,6 +18,8 @@
 - 공연 한 건이 자기 회차에 걸린 매물 목록을 여는 경로(`PERF-BROWSE-002`)
 - 회차 확보(생성 또는 재사용)가 **엔드포인트가 아니라 매물 등록 내부 동작**이라는 결정과 그 검증·경쟁 규칙
 - KOPIS 야간 적재 배치의 주기·멱등성·부분 실패 처리와 그 실행 기록 조회
+- 공연별 공식 구역 목록의 조회와 관리자 교체(`PERF-ZONE-*`)
+- 포스터 원본을 화면 폭에 맞게 줄여 캐시해 주는 이미지 경로(`PERF-POSTER-*`)
 
 다른 문서가 정본인 것:
 
@@ -28,7 +30,7 @@
 
 ### 1.1 공개 읽기
 
-이 문서의 공연·회차·매물 조회 5개는 **공개 읽기**다. `Authorization` 헤더가 없어도 200이며 소유 조건이 없다. 관리자 엔드포인트 1개만 `ADMIN`을 요구한다.
+이 문서의 엔드포인트 23개 중 조회 13개(공연 목록·장르·상세, 좌석등급·좌석 후보·공식 구역, 회차, 공연별 매물, 인기 목록·인기 장르, 임박 공연 목록·달력, 포스터 이미지)는 **공개 읽기**다. `Authorization` 헤더가 없어도 200이며 소유 조건이 없다. 조회 기록·최근 본 공연·찜 7개는 로그인 회원을, §7의 관리자 엔드포인트 3개는 `ADMIN`을 요구한다. 엔드포인트마다 **액터** 줄이 정본이다.
 
 ### 1.2 회차 확보를 별도 엔드포인트로 두지 않는 이유
 
@@ -247,6 +249,66 @@ GET /api/performances/101
 
 ---
 
+### GET /api/poster-images
+
+`posterUrl`이 가리키는 원본 포스터를 화면 폭에 맞게 줄인 이미지로 돌려준다(`PERF-POSTER-001`). 응답 본문은 JSON이 아니라 이미지 바이트다. 화면의 `<img src>`·`srcset`이 직접 부르는 경로다.
+
+- **액터**: 누구나(공개 읽기, 인증 불필요)
+- **소유 조건**: 없다
+- **경로 파라미터**: 없음
+- **쿼리**:
+
+| 파라미터 | 필수 | 기본값 | 허용값 |
+|---|---|---|---|
+| `url` | Y | — | `http`·`https` 절대 URL. 호스트가 허용 목록(`getit.poster.allowed-hosts`, 기본 `www.kopis.or.kr`·`kopis.or.kr`, 대소문자 무시)에 있어야 하고, 사용자 정보·포트 지정이 없어야 한다 |
+| `width` | N | `320` | `96`·`160`·`240`·`320`·`480`·`640`·`960` 중 하나 |
+| `format` | N | `webp` | `webp`, `jpeg`(`jpg`도 받으며 `jpeg`와 같은 변형이다). 대소문자 무시 |
+
+- **헤더·본문**: 없음. `If-None-Match`를 보낼 수 있다
+
+요청 예시
+
+```
+GET /api/poster-images?url=http%3A%2F%2Fwww.kopis.or.kr%2Fupload%2FpfmPoster%2FPF_PF251017_260801_120000.gif&width=320&format=jpeg
+```
+
+응답 `200 OK`
+
+```
+Content-Type: image/jpeg
+Cache-Control: max-age=2592000, public, immutable
+ETag: "3f1c…(64자리 16진수)"
+
+<이미지 바이트>
+```
+
+- `Content-Type`은 `format`이 `webp`면 `image/webp`, `jpeg`·`jpg`면 `image/jpeg`다.
+- **폭은 늘리지 않는다.** 원본이 요청 폭보다 좁으면 원본 폭으로 만들고, 높이는 원본 비율을 따른다. 투명 영역은 흰 배경으로 채운다.
+- **ETag는 원본 URL·폭·형식에서 나온 SHA-256이다**(`PERF-POSTER-002`). 이미지 내용의 해시가 아니다. 같은 요청이면 언제나 같은 값이고, `If-None-Match`가 일치하면 `304 Not Modified`다. 캐시 키는 `url` 문자열 그대로라 `http://`와 `https://`, `www.` 유무가 다르면 다른 변형이다.
+- 원본은 URL당 한 번만 받는다. 연결 4초·응답 12초 제한, 리다이렉트를 따라가지 않고, 원본은 `getit.poster.max-source-bytes`(기본 20MiB) 이하, 화소 5,000만 이하여야 한다. 허용 호스트가 KOPIS(`www.kopis.or.kr`·`kopis.or.kr`)이고 `url`이 `https`면 서버가 원본을 받는 요청만 `http`로 바꾼다 — 배포 JVM이 KOPIS의 TLS 인증서 체인 검증에 실패하기 때문이다. 브라우저가 부르는 이 경로는 그대로 HTTPS다.
+- 원본을 받지 못하거나 이미지로 해석하지 못하면 이 요청만 `502`이며 공연 목록·상세는 영향을 받지 않는다(`PERF-POSTER-003`). 화면은 이때 원본 URL로 다시 그린다.
+- 스키마에 없는 쿼리 파라미터는 검사하지 않고 무시한다.
+- **`format` 기본값은 `webp`지만 지금 화면은 `jpeg`만 요청한다.** 사전 생성(§8.2, `PERF-POSTER-004`)은 WebP를 만든다.
+
+- **상태·`version` 전제조건**: 없다.
+- **멱등성**: 안전한 조회. 결과가 캐시에 없을 때 처음 한 번만 원본을 받고 변형을 만든다.
+- **부수효과**: 캐시에 없으면 원본 파일(`<cache-dir>/original/…`)과 변형 파일(`<cache-dir>/<키 앞 2자>/<키>.<webp|jpg>`)을 디스크에 쓴다. DB 변경은 없다. KOPIS OpenAPI 호출 0회.
+
+오류
+
+| 코드 | HTTP | 발생 조건 |
+|---|---|---|
+| `MALFORMED_REQUEST` | 400 | `url` 누락, URL로 해석할 수 없는 `url`, 허용 목록 밖 호스트·`http`/`https` 밖 스킴·사용자 정보·포트가 든 `url`, 허용 집합 밖 `width`, `webp`·`jpeg`·`jpg` 밖 `format` |
+| `VALIDATION_FAILED` | 422 | `width`가 정수가 아님(`fieldErrors[].code = INVALID_TYPE`) |
+| `POSTER_SOURCE_UNAVAILABLE` | 502 | 원본 연결 실패·시간 초과, 2xx가 아닌 응답, 빈 본문, 크기 상한 초과, 이미지로 해석 불가, 화소 상한 초과 |
+| `INTERNAL_ERROR` | 500 | 캐시 디스크 쓰기·읽기 실패, 인코더 없음 |
+
+- 값이 허용 집합 밖인 `width`·`format`·`url`을 400으로 내리는 것은 현재 구현이다. `escrow-order-requirements.md` §1.2 (b)로는 스키마에 있는 쿼리 파라미터의 잘못된 값이라 422 자리다.
+
+- **요구사항**: PERF-POSTER-001, PERF-POSTER-002, PERF-POSTER-003
+
+---
+
 ## 3. 좌석등급·정가 조회
 
 ### GET /api/performances/{performanceId}/seat-grades
@@ -361,6 +423,49 @@ GET /api/performances/101/seat-options
 | `PERFORMANCE_NOT_FOUND` | 404 | 해당 `performance` 행이 없음 |
 
 - **요구사항**: AP-REG-009
+
+### GET /api/performances/{performanceId}/seat-zones
+
+매물 등록 폼이 관리자가 정한 **공식 구역** 목록을 받는다(`PERF-ZONE-002`). 목록이 있으면 폼은 그것만 구역 선택지로 내놓는다(`PERF-ZONE-003`).
+
+- **액터**: 누구나(공개 읽기, 인증 불필요). 매물 등록 폼(판매자)이 주 소비자다.
+- **소유 조건**: 없다
+- **경로 파라미터**: `performanceId`
+- **쿼리·헤더·본문**: 없음
+
+요청 예시
+
+```
+GET /api/performances/403/seat-zones
+```
+
+응답 `200 OK`
+
+```json
+{
+  "performanceId": 403,
+  "zones": ["R석", "S석", "VIP석"]
+}
+```
+
+- `zones`는 `performance_seat_zone.name`을 `display_order` 오름차순으로 펼친 배열이다. 순서는 관리자가 저장한 순서 그대로다.
+- **매물과 무관하다.** 매물이 0건인 공연에도 목록이 있을 수 있고, 매물에 쓰인 구역을 긁어 세는 `seat-options`(`AP-REG-009`)와 다른 축이다. 그래서 `count`가 없다.
+- 등록된 목록이 없으면 `zones`는 `[]`다. 공연 자체가 없으면 404다 — 빈 목록과 없는 공연은 다르다.
+- **폼의 선택지 우선순위**(`PERF-ZONE-003`): 이 배열이 비어 있지 않으면 이것만, 비어 있으면 `seat-options`의 `zones`를, 둘 다 비면 직접 입력칸을 연다. 서버는 `POST /api/listings`에서 공식 목록 밖의 `zone`을 거부하지 않는다 — 구역 검증은 `LIST-REG-004`가 정본이다(`listing-api.md`).
+- 자동구매 등록 화면은 이 경로를 부르지 않는다. 그 화면의 구역 후보는 `seat-options`다.
+
+- **상태·`version` 전제조건**: 없다.
+- **멱등성**: 안전한 조회.
+- **부수효과**: 없다.
+
+오류
+
+| 코드 | HTTP | 발생 조건 |
+|---|---|---|
+| `MALFORMED_REQUEST` | 400 | `performanceId`가 정수가 아님 |
+| `PERFORMANCE_NOT_FOUND` | 404 | 해당 `performance` 행이 없음 |
+
+- **요구사항**: PERF-ZONE-002, PERF-ZONE-003
 
 ---
 
@@ -968,6 +1073,119 @@ Authorization: Bearer <access-token>
 
 - **요구사항**: PERF-BATCH-002, PERF-BATCH-003, PERF-BATCH-005, PERF-BATCH-006, PERF-BATCH-007
 
+### GET /api/admin/performances/{performanceId}/seat-zones
+
+관리 화면이 한 공연의 공식 구역 목록을 편집하려고 읽는다. 응답은 공개 경로 `GET /api/performances/{performanceId}/seat-zones`와 같다(`PERF-ZONE-002`).
+
+- **액터**: `ADMIN`
+- **소유 조건**: 없다. 역할이 부족한 접근은 `403 FORBIDDEN`이다(`/api/admin/**` 보안 규칙).
+- **헤더**: `Authorization: Bearer <access-token>`
+- **경로 파라미터**: `performanceId`
+- **쿼리·본문**: 없음
+
+요청 예시
+
+```
+GET /api/admin/performances/403/seat-zones
+Authorization: Bearer <access-token>
+```
+
+응답 `200 OK`
+
+```json
+{
+  "performanceId": 403,
+  "zones": ["R석", "S석", "VIP석"]
+}
+```
+
+- 필드 의미는 공개 경로와 같다. 관리자에게만 더 보여 주는 필드는 없다.
+
+- **상태·`version` 전제조건**: 없다.
+- **멱등성**: 안전한 조회.
+- **부수효과**: 없다.
+
+오류
+
+| 코드 | HTTP | 발생 조건 |
+|---|---|---|
+| `UNAUTHENTICATED` | 401 | 토큰 없음·무효 |
+| `FORBIDDEN` | 403 | `USER` 역할의 호출 |
+| `MALFORMED_REQUEST` | 400 | `performanceId`가 정수가 아님 |
+| `PERFORMANCE_NOT_FOUND` | 404 | 해당 `performance` 행이 없음 |
+
+- **요구사항**: PERF-ZONE-002
+
+### PUT /api/admin/performances/{performanceId}/seat-zones
+
+한 공연의 공식 구역 목록을 **통째로 교체**한다(`PERF-ZONE-001`). 빈 배열은 그 공연의 구역 관리를 해제한다.
+
+- **액터**: `ADMIN`
+- **소유 조건**: 없다. 역할이 부족한 접근은 `403 FORBIDDEN`이다(`/api/admin/**` 보안 규칙).
+- **헤더**: `Authorization: Bearer <access-token>`, `Content-Type: application/json`
+- **경로 파라미터**: `performanceId`
+- **본문**:
+
+| 필드 | 필수 | 규칙 |
+|---|---|---|
+| `zones` | Y | 문자열 배열, 100개 이하. 원소마다 앞뒤 공백을 걷어낸 값이 비어 있지 않고 30자 이하이며 쉼표가 없고 서로 겹치지 않아야 한다. 배열 순서가 표시 순서다 |
+
+요청 예시
+
+```
+PUT /api/admin/performances/403/seat-zones
+Authorization: Bearer <access-token>
+Content-Type: application/json
+
+{ "zones": [" R석 ", "S석", "VIP석"] }
+```
+
+응답 `200 OK` — 저장된 목록(공백을 걷어낸 값)
+
+```json
+{
+  "performanceId": 403,
+  "zones": ["R석", "S석", "VIP석"]
+}
+```
+
+응답 `422 Unprocessable Content` — 규칙 위반
+
+```json
+{
+  "code": "VALIDATION_FAILED",
+  "message": "입력값을 확인해 주세요.",
+  "fieldErrors": [
+    { "field": "zones", "code": "COMMA", "message": "구역명에는 쉼표를 쓸 수 없어요." },
+    { "field": "zones", "code": "DUPLICATE", "message": "같은 구역명을 중복 등록할 수 없어요." }
+  ]
+}
+```
+
+- **검증 순서.** 먼저 `zones`의 존재와 개수(`REQUIRED`·`TOO_MANY`)를 보고, 어기면 그 오류 하나로 끝낸다. 통과하면 원소마다 `BLANK` → `TOO_LONG` → `COMMA` → `DUPLICATE` 순으로 첫 위반 하나를 적고 다음 원소로 넘어가, 위반 원소마다 한 줄씩 모아 한 번에 돌려준다. `field`는 언제나 `zones`이며 원소 번호를 싣지 않는다.
+- `DUPLICATE`는 공백을 걷어낸 값의 대소문자까지 같은 경우다.
+- **하나라도 어기면 아무것도 저장하지 않는다.** 기존 목록이 그대로 남는다.
+- 저장은 그 공연의 기존 행을 모두 지우고 배열 순서대로 `display_order = 0, 1, 2, …`로 다시 넣는 한 트랜잭션이다.
+- **이미 등록된 매물의 `zone`과 에이전트의 `zones` 조건은 바뀌지 않는다**(`PERF-ZONE-001`).
+- 관리 화면은 한 줄에 하나씩 적은 텍스트를 줄 단위로 나누고, 공백을 걷어내고, 빈 줄을 버린 배열을 보낸다.
+
+- **상태·`version` 전제조건**: 없다. `version`을 받지 않으며 나중 요청이 이긴다.
+- **멱등성**: 같은 본문을 다시 보내면 같은 목록이 된다. `Idempotency-Key`를 받지 않는다.
+- **부수효과**: `performance_seat_zone`에서 그 공연의 행 삭제 후 재삽입. 알림·다른 테이블 변경 없음.
+
+오류
+
+| 코드 | HTTP | 발생 조건 |
+|---|---|---|
+| `UNAUTHENTICATED` | 401 | 토큰 없음·무효 |
+| `FORBIDDEN` | 403 | `USER` 역할의 호출 |
+| `MALFORMED_REQUEST` | 400 | `performanceId`가 정수가 아님, 본문 없음·JSON 아님, 스키마에 없는 필드 |
+| `PERFORMANCE_NOT_FOUND` | 404 | 해당 `performance` 행이 없음. 본문 검증보다 먼저 본다 |
+| `VALIDATION_FAILED` | 422 | `zones`가 배열이 아님(`INVALID_TYPE`), `zones` 누락·`null`(`REQUIRED`), 100개 초과(`TOO_MANY`), 공백뿐이거나 `null`인 원소(`BLANK`), 30자 초과(`TOO_LONG`), 쉼표 포함(`COMMA`), 중복(`DUPLICATE`) |
+| `VERSION_CONFLICT` | 409 | 같은 공연을 동시에 교체하다 `uk_performance_seat_zone_name`이 충돌함. 대소문자만 다른 두 이름(`VIP석`·`vip석`)도 DB 정렬 규칙(`utf8mb4_0900_ai_ci`)상 같은 값이라 여기로 온다 |
+
+- **요구사항**: PERF-ZONE-001
+
 ---
 
 ## 8. 회차 확보 규칙 (매물 등록 트랜잭션 내부 동작)
@@ -1011,6 +1229,10 @@ HTTP 경로가 없는 내부 동작이다. `POST /api/listings`(정본: `listing
 | 15 | `GET /api/admin/performance-sync-runs` | PERF-BATCH-002, PERF-BATCH-003, PERF-BATCH-005, PERF-BATCH-006, PERF-BATCH-007 |
 | 16 | `GET /api/performances/lastcall` | PERF-LAST-001, PERF-LAST-002, PERF-LAST-003, PERF-LAST-004, PERF-LAST-005, PERF-LAST-006, PERF-BROWSE-001 |
 | 17 | `GET /api/performances/lastcall/calendar` | PERF-LAST-003, PERF-LAST-007 |
+| 18 | `GET /api/performances/{performanceId}/seat-zones` | PERF-ZONE-002, PERF-ZONE-003 |
+| 19 | `GET /api/admin/performances/{performanceId}/seat-zones` | PERF-ZONE-002 |
+| 20 | `PUT /api/admin/performances/{performanceId}/seat-zones` | PERF-ZONE-001 |
+| 21 | `GET /api/poster-images` | PERF-POSTER-001, PERF-POSTER-002, PERF-POSTER-003 |
 
 ### 8.2 내부 트리거(엔드포인트 없음)
 
@@ -1020,10 +1242,11 @@ HTTP 경로가 없는 내부 동작이다. `POST /api/listings`(정본: `listing
 | `pcseguidance` 등급·정가 파싱 | 위 배치의 공연별 트랜잭션 안 | 모든 조각이 (등급명, 음이 아닌 정수 KRW) 쌍으로 해석되고 쌍이 1개 이상일 때만 성공. 미해석 조각이 하나라도 남거나 같은 등급명이 다른 금액으로 두 번 나오면 실패. 천 단위 구분자와 `원`을 제거한 뒤 정수 변환하고, 정수가 아니면 미해석으로 본다. 성공이면 `seat_grade_parsed = true`와 등급 맵을, 실패면 `false`와 `{}`를 같은 트랜잭션에서 함께 쓴다. 재적재로 결과가 뒤집히면 두 값도 함께 뒤집는다. 기존 `listing.face_value`는 건드리지 않는다 | PERF-PRICE-001, PERF-PRICE-002, PERF-PRICE-003, PERF-PRICE-007 |
 | 회차 확보 | `POST /api/listings` 트랜잭션 안(§7) | 미래 검증 → 기간 검증 → 조회 → 없으면 INSERT, 유일 제약 위반이면 재조회 후 재사용 | PERF-SESSION-002, PERF-SESSION-003, PERF-SESSION-004, PERF-SESSION-005, PERF-SESSION-006, PERF-SESSION-007 |
 | KOPIS 응답 필드명 확인 | 구현 착수 전 1회, 수동 | 발급된 키로 `curl "http://kopis.or.kr/openApi/restful/pblprfr/PF251017?service=YOUR_KEY"`를 호출해 `pcseguidance`·`dtguidance`·`seatscale` 필드명을 확인한다. 이름이 다르면 필드 매핑만 고치고 적재 경계와 이 문서의 5개 엔드포인트는 바꾸지 않는다. 등급·정가 필드가 아예 없으면 전 공연을 파싱 실패로 적재해 판매자 직접 입력 경로를 쓴다. 확인 결과와 일일 호출 한도 값을 함께 확정한다 | PERF-VERIFY-001 |
+| 포스터 사전 생성 | 앱 서버 `@Scheduled`, 기동 5초 뒤(`getit.poster.prewarm-initial-delay`)와 이후 6시간마다(`getit.poster.prewarm-interval`). 작업은 가상 스레드로 넘기고 스케줄러는 즉시 돌아온다. 앞선 실행이 끝나지 않았으면 건너뛴다 | 구매 가능 매물이 있는 오늘 이후 회차를 시작시각 순으로 최대 32건 읽어 서로 다른 `poster_url` 10개를 모으고, 각각 320·640px WebP 변형을 `GET /api/poster-images`와 같은 캐시에 만든다. 한 장의 실패는 로그만 남기고 다음으로 넘어간다 | PERF-POSTER-002, PERF-POSTER-004 |
 
 **배치가 하지 않는 일**: `dtguidance`를 파싱·저장하지 않고 회차를 한 건도 만들지 않는다(`PERF-SESSION-001`). 포스터 원본을 `performance`에 적재하지 않고 URL 문자열만 저장한다(`PERF-BATCH-009`). 화면용 `/api/poster-images`는 원본과 폭별 축소본을 디스크에 캐시하며, 별도 사전 생성 작업이 구매 가능한 임박 공연 10개의 320·640px WebP를 서버 기동 뒤와 6시간마다 준비한다. 이 작업은 거래 스케줄러를 막지 않는 가상 스레드에서 실행된다. 회차를 삭제하지 않는다(`PERF-SESSION-006`). 카탈로그 JSON 요청 처리 중에 KOPIS API를 호출하는 경로는 없다(`PERF-BATCH-001`).
 
-### 8.3 요구사항 → 소비처 (29개 전수)
+### 8.3 요구사항 → 소비처
 
 | 요구사항 | 소비처 |
 |---|---|
@@ -1056,6 +1279,13 @@ HTTP 경로가 없는 내부 동작이다. `POST /api/listings`(정본: `listing
 | PERF-BROWSE-002 | 엔드포인트 5 |
 | PERF-VERIFY-001 | KOPIS 응답 필드명 확인(구현 착수 전) |
 | PERF-VERIFY-002 | 엔드포인트 2(`seatScale` 참고값 노출 한정) |
+| PERF-ZONE-001 | 엔드포인트 20 |
+| PERF-ZONE-002 | 엔드포인트 18·19 |
+| PERF-ZONE-003 | 엔드포인트 18, `POST /api/listings`(`listing-api.md`, 서버 검증은 `LIST-REG-004`) |
+| PERF-POSTER-001 | 엔드포인트 21 |
+| PERF-POSTER-002 | 엔드포인트 21, 포스터 사전 생성 |
+| PERF-POSTER-003 | 엔드포인트 21 |
+| PERF-POSTER-004 | 포스터 사전 생성 |
 
 ## 10. 추가 결정
 

@@ -13,13 +13,14 @@
 - KOPIS 배치 적재의 주기·멱등성·부분 실패 처리
 - `performance`와 그 좌석등급·정가 데이터의 출처와 신뢰도
 - `performance_session`의 생성 주체와 유일성
+- 공연별 공식 구역 목록(§7.1)과 포스터 이미지 전달(§7.2)
 
 ### 1.1 범위 밖
 
 - **KOPIS가 주지 않는 것**: 좌석 배치도, 구역·열·좌석번호, 잔여좌석, 실시간 예매 데이터. 공연시설 API가 주는 좌석 정보는 `seatscale`(총 객석수) 숫자 하나뿐이며, 이 값으로는 좌석을 특정할 수 없다. 층·구역·열·좌석번호·입장번호는 전부 판매자 입력이다.
 - **`dtguidance` 요일 파서**: 회차를 KOPIS 문자열에서 만들어내는 기능은 구현하지 않는다(근거는 §6).
 - **실시간 KOPIS 호출**: 화면 요청이 KOPIS를 직접 부르는 경로는 만들지 않는다.
-- **포스터 이미지 미러링·리사이즈·CDN 업로드**: KOPIS가 준 이미지 URL 문자열만 저장한다.
+- **배치의 포스터 적재와 CDN 업로드**: 배치는 KOPIS가 준 이미지 URL 문자열만 저장한다(`PERF-BATCH-009`). 화면용 축소본을 요청 경로에서 만들어 디스크에 두는 일은 2026-09-23부터 범위 안이며 §7.2가 정본이다. CDN 업로드는 여전히 범위 밖이다.
 - **매물 검색의 필터 집합·정렬·검색 챗봇**: `SRCH` 문서가 정본이다. 매물을 어떤 술어로 고르고 어떤 순서로 내놓는지는 전부 그 문서에 있으며, 공연 탐색(§7)은 그 술어를 인용만 하고 다시 쓰지 않는다.
 - **공연 탐색 목록 자체는 이 문서 소관이다.** 공연 목록의 조회 조건과 공연 한 건이 자기 매물 목록을 여는 경로는 §7이 정본이다. 공연은 검색 필터 항목이 아니라 진입점이라는 판단이 `SRCH-FLT-001`에 이미 있고, 그 진입점의 규격을 여기서 정의한다.
 - **매물의 좌석 입력 항목과 정가 초과 등록 거부**: `LIST` 문서가 정본이다. 이 문서는 매물 등록 화면이 소비하는 좌석등급·정가의 출처와 자동 입력 가능 여부까지만 정의한다.
@@ -86,6 +87,13 @@
 | PERF-WISH-001 | A wish is kept per member and per performance, and wishing the same performance twice leaves one row. |
 | PERF-WISH-002 | The wish list carries the same purchasable listing count and lowest price as the performance list. |
 | PERF-WISH-003 | Wishes survive the listings going away, and a performance whose period has ended is excluded from the list without deleting the row. |
+| PERF-ZONE-001 | An administrator replaces a performance's official zone list as a whole with an ordered list of at most 100 distinct names, each trimmed, non-blank, at most 30 characters and free of commas; an empty list clears it. |
+| PERF-ZONE-002 | A performance's official zone list is a public read returned in the administrator's saved order, independent of listings, and is empty when none has been registered. |
+| PERF-ZONE-003 | The listing form offers the official zones as its only zone choices when any exist, otherwise the zones of the performance's purchasable listings, and a free-text zone only when both are empty; server-side zone validation stays that of LIST-REG-004. |
+| PERF-POSTER-001 | Posters reach screens through a server proxy that accepts only a source URL on a configured host allow-list, a width from a fixed set, and WebP or JPEG output, and rejects any other value without fetching anything. |
+| PERF-POSTER-002 | Each source URL is downloaded at most once and each (source, width, format) variant is generated at most once; both are kept on disk and served with a 30-day public immutable cache and a stable ETag. |
+| PERF-POSTER-003 | A source that cannot be fetched or decoded fails only that image request and never the catalog read that carries its URL; the image fetch is not a KOPIS OpenAPI call and consumes no batch call budget. |
+| PERF-POSTER-004 | The posters of the ten nearest imminent sessions holding a purchasable listing are pre-generated at 320 and 640 px WebP shortly after startup and every six hours, off the scheduler thread, and one failure does not stop the rest. |
 | PERF-VERIFY-001 | Before implementation the KOPIS response field names are confirmed with an issued API key, and a mismatch changes only the field mapping, never the ingestion boundary. |
 | PERF-VERIFY-002 | `seatscale` is stored as venue capacity reference only and is never used as a basis for any seat-selection, availability, or adjacency feature. |
 
@@ -96,6 +104,7 @@ KOPIS는 일일 호출 제한이 있고, KOPIS가 죽어도 GETIT은 멀쩡해�
 - **PERF-BATCH-001** KOPIS를 읽는 경로는 야간 적재 배치 하나뿐이며, 사용자 요청 처리 중에 KOPIS를 동기 호출하지 않는다.
   - 배치는 앱 서버의 `@Scheduled`로 실행한다. 별도 배치 서버를 두지 않는다.
   - 공연 목록·상세·검색·매물 등록 화면은 전부 GETIT DB만 조회한다.
+  - **예외는 하나다 — 포스터 이미지 파일.** 화면용 축소본을 만들려고 저장된 `poster_url`의 이미지 파일을 요청 경로에서 받는 일은 이 조항의 예외이며 `PERF-POSTER-003`이 정본이다. 이 예외는 `PERF-BATCH-002`를 지키는 조건(실패가 그 이미지 요청 하나에 갇힐 것)에서만 성립한다. 카탈로그 데이터(공연·회차·좌석등급·정가)는 예외 없이 배치로만 읽는다.
 - **PERF-BATCH-002** KOPIS 장애는 GETIT의 어떤 조회·등록도 실패시키지 않으며, 카탈로그는 마지막으로 성공 적재된 스냅샷을 계속 제공한다.
   - 배치 실행이 전부 실패해도 기존 `performance` 행은 그대로 남고, 그 시점의 매물 등록과 검색은 정상 동작한다.
   - 배치 전체 실패는 실행 기록에 남기고 다음 야간 실행으로 넘긴다.
@@ -223,6 +232,46 @@ KOPIS의 `dtguidance`는 `"화~금(19:30), 토(15:00,19:00)"` 형태의 안내 �
   - **세는 축은 회차다. 매물이 아니다.** 예전에 매물 수를 세서 날짜 제목이 `3건`인데 카드는 두 장이던 결함이 있었다. 화면이 세는 것과 응답이 세는 것이 같아야 어느 쪽이 맞는지 물을 일이 없다.
   - 0건인 날짜를 실어 보내지 않는다. 달력은 0을 그리지 않으므로 클라이언트가 걸러내는 일만 늘어난다.
 
+
+### 7.1 공식 구역(2026-09-23 신설)
+
+KOPIS는 구역을 주지 않는다(§1.1). 그래서 구역은 판매자 입력이었고, 같은 자리가 `A`·`A구역`·`A 구역`으로 갈라져 올라왔다. 자동구매 구역 조건은 정확히 일치로 대조하므로(`AP-REG-009`) 한쪽 표기만 잡힌다. 공연마다 표기를 정할 수 있는 주체는 관리자뿐이라 관리자가 공식 목록을 두는 길을 연다.
+
+- **PERF-ZONE-001** 관리자는 공연마다 공식 구역 목록을 **통째로 교체**해 저장한다. 목록은 100개 이하이고, 각 이름은 앞뒤 공백을 걷어낸 뒤 비어 있지 않고 30자 이하이며 쉼표가 없고 서로 겹치지 않아야 한다. 빈 목록은 그 공연의 구역 관리를 해제한다.
+  - **저장 순서가 곧 표시 순서다.** 한 항목의 추가·삭제도 순서를 바꾸므로 항목 단위 수정 경로를 두지 않고 목록 전체를 한 번에 받는다.
+  - **쉼표 금지는 `LIST-REG-004`와 같은 이유다.** 자동구매 구역 조건의 구분자라, 쉼표가 든 공식 구역을 판매자가 고르면 그 매물은 어떤 구매자도 조건으로 지목할 수 없다.
+  - **30자 상한은 매물 `zone`의 입력 상한과 같다.** 공식 구역을 골랐는데 매물 등록이 길이로 거부되면 안 된다.
+  - 규칙 하나라도 어긴 요청은 목록 전체를 거부하고 기존 목록을 그대로 둔다. 일부만 저장하지 않는다.
+  - **목록을 바꿔도 이미 등록된 매물의 `zone`과 에이전트 조건은 바뀌지 않는다.** 공식 목록은 앞으로 등록할 매물의 선택지일 뿐 소급하지 않는다.
+- **PERF-ZONE-002** 공식 구역 목록은 공개 읽기이며 관리자가 저장한 순서 그대로 돌려준다. 매물 유무와 무관하고, 등록된 목록이 없으면 빈 목록이다.
+  - **`AP-REG-009`의 후보 목록과 다른 축이다.** 그쪽은 지금 올라온 매물에서 값을 긁어 세고, 이쪽은 매물이 한 건도 없는 공연에도 있다.
+  - 목록이 비어 있는 것과 공연이 없는 것은 다르다. 없는 공연은 오류다.
+- **PERF-ZONE-003** 매물 등록 폼은 공식 구역이 있으면 그것만 구역 선택지로 내놓고, 없으면 그 공연의 구매 가능 매물에 이미 쓰인 구역을, 둘 다 없을 때만 직접 입력칸을 연다. 서버의 구역 검증은 `LIST-REG-004` 그대로다.
+  - **공식 목록이 이미 쓰인 구역보다 앞선다.** 이미 쓰인 구역은 먼저 올린 판매자의 표기라 갈라진 표기가 그대로 후보가 되고, 공식 목록은 그 갈라짐을 없애려고 만든 것이다.
+  - **서버는 공식 목록 밖의 값을 거부하지 않는다.** 이 규칙은 화면의 선택지 규칙이며, 매물 등록·수정 API의 구역 검증은 `LIST-REG-004`가 정본이다.
+  - 선택지가 있는 폼에는 직접 입력칸이 없다. 티켓의 구역이 목록에 없는 판매자는 구역을 비워 등록한다 — 구역은 선택 항목이다(`LIST-REG-004`).
+  - **이미 채워진 값이 목록에 없으면 그 값을 선택지 하나로 덧붙여 보인다.** 사진 판독(`LIST-OCR-002`)이나 기존 매물 수정에서 온 값이다. 숨기면 아무 선택지도 골라져 보이지 않는데 그 값이 그대로 제출된다. 판매자는 그 선택지를 풀어 구역을 비울 수 있다.
+  - 자동구매 등록 화면의 구역 후보는 이 목록이 아니라 `AP-REG-009`의 매물 집계다.
+
+### 7.2 포스터 이미지 전달(2026-09-23 신설)
+
+KOPIS 원본 포스터는 한 장이 10MB를 넘기도 한다. 목록 화면이 원본을 그대로 받으면 홈 한 화면에 40장이 붙어 첫 배너까지 늦어진다. 배치는 여전히 URL 문자열만 저장하고(`PERF-BATCH-009`), 화면에 맞는 크기로 줄이는 일은 요청 경로의 프록시가 맡는다.
+
+- **PERF-POSTER-001** 포스터는 서버 프록시를 거쳐 화면에 나간다. 프록시는 설정된 허용 호스트의 원본 URL, 정해진 폭 집합 중 하나, WebP 또는 JPEG 출력만 받으며, 그 밖의 값은 아무것도 내려받지 않고 거부한다.
+  - **허용 호스트를 두는 이유는 프록시가 임의 URL을 대신 받아 주는 통로가 되지 않게 하기 위해서다.** 기본값은 KOPIS 이미지 호스트다. 사용자 정보가 든 URL, 포트를 지정한 URL, `http`·`https`가 아닌 스킴도 거부하고, 원본 서버의 리다이렉트를 따라가지 않는다.
+  - **폭은 고정 집합이다.** 폭을 자유 정수로 받으면 폭마다 변형 파일이 생겨 디스크 캐시가 요청자 마음대로 늘어난다. 원본보다 넓은 폭을 요청하면 원본 폭으로 만들고 늘리지 않는다.
+  - 원본 크기와 화소 수에 상한을 둔다. 넘는 원본은 `PERF-POSTER-003`의 실패로 다룬다.
+- **PERF-POSTER-002** 원본 URL 하나는 최대 한 번 내려받고, (원본, 폭, 형식) 변형 하나는 최대 한 번 만든다. 둘 다 디스크에 남기며, 응답은 30일 공개·불변 캐시와 변하지 않는 ETag를 싣는다.
+  - 폭별 변형이 동시에 요청돼도 큰 원본을 폭 수만큼 받지 않는다. 같은 원본과 같은 변형의 동시 생성은 한 번으로 합친다.
+  - **불변 캐시가 성립하는 이유는 변형의 키가 원본 URL·폭·형식이고, 한 번 만든 변형을 다시 만들지 않기 때문이다.** 같은 URL의 원본이 바뀌어도 캐시는 갱신되지 않는다. KOPIS 포스터 URL은 파일마다 다르므로 이 한계를 받아들인다.
+- **PERF-POSTER-003** 원본을 받지 못하거나 이미지로 해석하지 못하면 그 이미지 요청 하나만 실패하며, 그 URL을 싣는 카탈로그 조회는 실패하지 않는다. 이 원본 요청은 KOPIS OpenAPI 호출이 아니며 배치 호출 예산을 쓰지 않는다.
+  - **`PERF-BATCH-001`의 명시적 예외다.** 그 조항은 사용자 요청 중 KOPIS 동기 호출을 막는데, 이 프록시는 요청 중에 KOPIS 이미지 호스트를 부른다. 예외로 두는 근거는 `PERF-BATCH-002`의 목적 — KOPIS 장애가 조회·등록을 실패시키지 않는 것 — 을 이 규칙이 그대로 지키기 때문이다. 이미지 호스트가 죽어도 공연 목록·상세·매물 등록은 동작하고, 깨지는 것은 그 이미지 한 장이다. 배치로 전 공연의 원본을 미리 받는 대안은 장당 최대 10MB의 원본을 전부 저장해야 해서 택하지 않았다.
+  - 원본을 받지 못한 경우는 캐시에 아무것도 남기지 않는다. 다음 요청이 다시 시도한다.
+  - 화면은 프록시가 실패하면 원본 URL을, 그것도 실패하면 대체 표시를 그린다.
+- **PERF-POSTER-004** 구매 가능한 매물이 있는 가장 가까운 임박 회차들의 공연 포스터 10장을 서버 기동 직후와 6시간마다 320·640px WebP로 미리 만든다. 이 작업은 스케줄러 스레드를 붙잡지 않고, 한 장의 실패가 나머지를 막지 않는다.
+  - 대상은 홈 임박 배너가 그리는 것과 같은 모집단이다(`PERF-LAST-001`·`PERF-LAST-002`). 같은 포스터를 쓰는 회차가 여럿이면 한 장으로 센다.
+  - **스케줄러 스레드를 붙잡지 않는 이유.** 기본 스케줄러는 스레드 하나이고 결제 대사·매물 만료가 같은 스레드를 쓴다. 큰 원본 다운로드가 그것들을 늦추면 안 된다. 앞선 실행이 끝나지 않았으면 이번 실행은 건너뛴다.
+
 ## 8. 구현 전 검증 요구사항
 
 ### 3.5 조회 기록과 인기 목록
@@ -323,6 +372,13 @@ KOPIS의 `dtguidance`는 `"화~금(19:30), 토(15:00,19:00)"` 형태의 안내 �
 | AC-PERF-LAST-005 | 공연 P의 회차 A에 `NORMAL` 2건(40,000원·55,000원)과 `DUTCH` 1건, 회차 B에 `DUTCH` 1건만 | 목록을 조회하고 같은 공연을 공연 목록에서도 조회 | A는 매물 3건·최저가 40,000원·더치 1건, B는 매물 1건·더치 1건이며 최저가는 값 없음이다. A와 B의 매물 수 합 4는 공연 목록이 P에 싣는 매물 수와 같다 |
 | AC-PERF-LAST-006 | 회차 A에 `NORMAL` 40,000원 1건과 조회 시각 현재가 25,000원인 `DUTCH` 1건(정가 150,000원), 회차 B에 같은 `DUTCH` 1건만. 별도로 공연 P를 회원 X가 1시간 전·3시간 전, 회원 Y가 2시간 전에 조회했고 공연 Q는 Y가 25시간 전에만 조회 | 목록 조회 | A는 최저가 25,000원·`NORMAL` 최저가 40,000원·최대 할인율 83%이고, B는 `NORMAL` 최저가가 값 없음이며 최저가 25,000원이다. P의 회차는 조회 회원 수 2, Q의 회차는 0이다 |
 | AC-PERF-LAST-007 | 2026-10-05에 회차 1건, 2026-10-07에 회차 2건, 2026-10-06에 회차 0건. 모두 구매 가능 매물 보유 | `from=2026-10-01`·`to=2026-10-31`로 달력 조회, 이어 `from=2026-10-07`·`to=2026-10-07`로 목록 조회 | 달력은 10-05가 1, 10-07이 2이고 10-06은 배열에 없다. 10-07 목록의 총 행 수는 달력이 적은 2와 같다 |
+| AC-PERF-ZONE-001 | 공식 구역이 없는 공연 403과 `ADMIN` 토큰 | `[" R석 ", "S석", "VIP석"]`을 저장하고, 이어서 `["A,B"]`·`["A", "A"]`·`[""]`·31자 이름 하나·이름 101개·본문 `{}`를 각각 저장하고, 마지막으로 `[]`를 저장한다. `USER` 토큰으로도 한 번 저장한다 | 첫 저장은 200이고 `R석`·`S석`·`VIP석`이 그 순서로 저장된다. 이어진 여섯 요청은 모두 422 `VALIDATION_FAILED`이고 `fieldErrors[].code`가 차례로 `COMMA`·`DUPLICATE`·`BLANK`·`TOO_LONG`·`TOO_MANY`·`REQUIRED`이며 저장된 세 행은 그대로다. `[]` 저장 뒤 행은 0건이다. `USER` 요청은 403이고 행이 바뀌지 않는다. 어느 저장도 기존 매물의 `zone`을 바꾸지 않는다 |
+| AC-PERF-ZONE-002 | 매물이 0건이고 공식 구역 `R석`(순서 0)·`S석`(1)·`VIP석`(2)이 저장된 공연 403, 공식 구역이 없는 공연 404, 존재하지 않는 공연 999 | 비로그인으로 세 공연의 공식 구역을 조회한다 | 403은 200이고 `zones`가 `R석`·`S석`·`VIP석` 순서다. 404는 200이고 `zones`가 `[]`다. 999는 404 `PERFORMANCE_NOT_FOUND`다 |
+| AC-PERF-ZONE-003 | 공연 A는 공식 구역 `가`·`나`와 `zone = A구역`인 구매 가능 매물 1건, 공연 B는 공식 구역 없이 같은 매물 1건, 공연 C는 둘 다 없음 | 판매자가 세 공연으로 각각 매물 등록 폼을 열고, 이어서 공연 A에 `zone = 다`로 등록 API를 직접 호출한다 | A는 `가`·`나` 두 선택지만 있고 직접 입력칸이 없다. B는 `A구역 (1개)` 선택지만 있다. C는 직접 입력칸이 열린다. `zone = 다` 요청은 `LIST-REG-004` 검증만 받아 등록된다 |
+| AC-PERF-POSTER-001 | 허용 호스트가 `www.kopis.or.kr`·`kopis.or.kr`이고 캐시가 빈 상태 | `url=https://images.example.com/a.png`, `url=https://www.kopis.or.kr:8443/a.png`, 허용 호스트 URL에 `width=100`, 허용 호스트 URL에 `format=png`로 각각 요청한다 | 네 요청 모두 거부되고 원본 다운로드 0회, 캐시 파일 0건이다 |
+| AC-PERF-POSTER-002 | 캐시가 빈 상태의 KOPIS 포스터 URL 하나 | 같은 URL로 `width=320`과 `width=640` WebP를 동시에 요청하고, 같은 두 요청을 다시 보내고, 받은 ETag를 `If-None-Match`에 실어 한 번 더 요청한다 | 원본 다운로드는 1회, 변형 파일은 2개다. 응답은 `Cache-Control: max-age=2592000, public, immutable`과 ETag를 싣는다. 두 번째 요청 쌍은 다운로드 0회이고 같은 ETag다. `If-None-Match` 요청은 304다 |
+| AC-PERF-POSTER-003 | `poster_url`이 가리키는 원본 서버가 404를 돌려주는 공연 | 그 URL로 포스터를 요청하고, 이어서 같은 공연의 상세와 목록을 조회한다 | 포스터 요청만 실패하고 캐시 파일 0건이다. 상세와 목록은 200이고 `posterUrl`이 저장값 그대로다. 배치 호출 예산은 소모되지 않는다 |
+| AC-PERF-POSTER-004 | 구매 가능 매물이 있는 임박 회차 12개, 그중 두 회차가 같은 포스터 URL을 쓰고 한 회차는 포스터가 없으며 한 포스터는 원본 서버가 실패한다 | 서버 기동 후 사전 생성이 한 번 돈다 | 회차 순으로 서로 다른 포스터 10장까지 각각 320·640px WebP 생성을 시도한다. 같은 URL은 한 번만, 포스터 없는 회차는 건너뛰고, 실패한 한 장이 나머지 생성을 막지 않는다. 실행 중 다음 주기가 와도 겹쳐 돌지 않는다 |
 
 ## 10. 미결 사항
 
@@ -332,6 +388,6 @@ KOPIS의 `dtguidance`는 `"화~금(19:30), 토(15:00,19:00)"` 형태의 안내 �
 2. **배치 실행 시각.** "매일"만 확정돼 있어 실행 시각을 `Asia/Seoul` 기준 매일 04:00으로 가정했다. 트래픽이 가장 적은 시간대이며, 매일 실행하므로 새로 올라온 공연도 다음 실행에서 바로 반영된다.
 3. **일일 호출 한도 값.** KOPIS의 정확한 일일 제한 수치를 확인하지 못해 설정값으로 두고 배치가 그 값을 지키도록 했다. 실제 수치는 PERF-VERIFY-001 확인 시 함께 확정한다.
 4. **`pcseguidance` 문자열 구조.** 실제 응답 샘플이 없어 "등급명과 금액 쌍의 나열"이라는 구조만 가정하고, 구분자와 표기 변형은 파싱 실패로 흡수되도록 설계했다. 파싱 실패는 오류가 아니라 판매자 직접 입력 경로로 넘어가는 정상 분기이므로, 구조 가정이 빗나가도 서비스는 동작한다.
-5. **포스터 저장 방식.** 원본 문서는 포스터를 적재 대상으로만 적고 저장 형태를 정하지 않았다. 이미지 파일을 내려받지 않고 KOPIS가 준 URL 문자열만 저장하는 것으로 가정했다. 6주 데모에서 이미지 미러링은 저장 용량과 갱신 문제만 늘린다.
+5. **포스터 저장 방식.** 원본 문서는 포스터를 적재 대상으로만 적고 저장 형태를 정하지 않았다. 이미지 파일을 내려받지 않고 KOPIS가 준 URL 문자열만 저장하는 것으로 가정했다. 6주 데모에서 이미지 미러링은 저장 용량과 갱신 문제만 늘린다. 배치 쪽 가정은 그대로이며, 화면용 축소본은 2026-09-23에 §7.2(`PERF-POSTER-001`~`PERF-POSTER-004`)로 따로 정했다.
 6. **회차 시각의 공연기간 검증.** 원본 문서에 판매자 입력 회차의 범위 검증 규정이 없어 PERF-SESSION-005를 가정으로 추가했다. 판매자 입력은 신뢰 경계이고, 기간 밖 시각은 오타이거나 다른 공연의 티켓이므로 최소한의 범위 검증은 있어야 한다. 같은 이유로 회차 시작시각이 미래여야 한다는 검증(PERF-SESSION-007)도 가정으로 추가했다. 원본 문서에 명시적 규정은 없으나, 이미 시작한 공연의 티켓은 거래 대상이 될 수 없고 그런 주문은 에스크로의 분쟁 기간(`AP-ORDER-003`의 공연 시작 +24시간)이 이미 지난 채로 생성되기 때문이다.
 7. **파싱 상태 저장 방식.** 원본 문서는 "파싱 성공/실패"라는 분기만 적고 저장 형태를 정하지 않았다. `performance` 행의 불리언 한 컬럼으로 가정했다. 별도 상태 enum을 만들 만큼 값의 종류가 많지 않다.
