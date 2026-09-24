@@ -1,5 +1,5 @@
 import { describe, expect, it, test } from 'vitest'
-import { chatListAt, dayOnly, noticeAt, recordAt, remaining } from './datetime'
+import { chatListAt, dayOnly, noticeAt, recordAt, remaining, sessionShort } from './datetime'
 
 const NOW = Date.parse('2026-09-23T00:00:00+09:00')
 const after = (minutes: number) => new Date(NOW + minutes * 60_000).toISOString()
@@ -67,4 +67,11 @@ test('채팅 목록의 "오늘"도 서울 기준으로 가른다', () => {
   // 같은 순간이 서울에서는 22일이므로, 22일 정오에 열면 오늘이라 시각만 나온다.
   expect(chatListAt(lateNightKst, Date.parse('2026-09-22T03:00:00Z'))).toContain('12:30')
   expect(chatListAt(lateNightKst, Date.parse('2026-09-23T03:00:00Z'))).toBe('9월 22일')
+})
+
+describe('sessionShort', () => {
+  // 카드의 회차 표기. 예전 자체 포맷은 시간대가 없어 한국 밖 브라우저에서 시각이 달라졌다.
+  it('UTC로 온 값을 서울 시각으로 짧게 적는다', () => {
+    expect(sessionShort('2026-10-11T09:42:00Z')).toBe('10. 11. (일) 오후 6:42')
+  })
 })

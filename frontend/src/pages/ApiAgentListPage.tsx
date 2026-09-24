@@ -14,6 +14,25 @@ import AgentEndedCard from '../features/agents/AgentEndedCard'
 import { sessionAt } from '../features/common/datetime'
 
 const RUNNING = new Set<AutomaticPurchase['status']>(['ACTIVE', 'PAYMENT_PENDING'])
+/** 한 공연의 회차를 끝까지 받을 때의 페이지 상한(100건씩). 서버가 커서를 계속 돌려줘도 여기서 멈춘다. */
+const MAX_SESSION_PAGES = 10
+
+/**
+ * 조건에 건 회차의 시작 시각. 자동구매 응답은 `sessionId`만 싣는다.
+ * **지난 회차까지, 커서 끝까지** 받는다 — 앞으로의 첫 페이지만 보면 끝난 자동구매와 회차가
+ * 100개를 넘는 공연에서 일시를 못 찾아 카드가 비었다. 회차를 건 자동구매가 있는 공연만 부른다.
+ */
+async function sessionStarts(performanceId: number): Promise<Record<number, string>> {
+  const starts: Record<number, string> = {}
+  let cursor: string | undefined
+  for (let page = 0; page < MAX_SESSION_PAGES; page += 1) {
+    const result = await catalogApi.sessions(performanceId, cursor, { upcomingOnly: false })
+    for (const session of result.items) starts[session.id] = session.startsAt
+    if (!result.nextCursor) break
+    cursor = result.nextCursor
+  }
+  return starts
+}
 
 /**
  * 서버가 거절한 이유를 사용자의 다음 행동으로 옮긴다.
@@ -44,7 +63,8 @@ export default function ApiAgentListPage() {
   const [items, setItems] = useState<AutomaticPurchase[]>([])
   const [titles, setTitles] = useState<Record<number, string>>({})
   const [posters, setPosters] = useState<Record<number, string | null>>({})
-  const [eventInfo, setEventInfo] = useState<Record<string, string>>({})
+  const [venues, setVenues] = useState<Record<number, string>>({})
+  const [starts, setStarts] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<unknown>(null)
   const [busyId, setBusyId] = useState<number | null>(null)
@@ -65,21 +85,29 @@ export default function ApiAgentListPage() {
       const page = await tradeApi.automaticPurchases(token)
       const ids = [...new Set(page.items.map((item) => item.performanceId))]
       const performances = await Promise.all(ids.map((id) => catalogApi.performance(id)))
-      const sessionPages = await Promise.all(ids.map((id) => catalogApi.sessions(id)))
-      const nextEventInfo: Record<string, string> = {}
-      sessionPages.forEach((page, index) => {
-        page.items.forEach((session) => {
-          nextEventInfo[`${ids[index]}:${session.id}`] = `${sessionAt(session.startsAt)} · ${performances[index].venueName}`
-        })
+      const withSession = [...new Set(page.items.filter((item) => item.sessionId !== null).map((item) => item.performanceId))]
+      const sessionMaps = await Promise.all(withSession.map((id) => sessionStarts(id)))
+      const nextStarts: Record<string, string> = {}
+      sessionMaps.forEach((map, index) => {
+        for (const [sessionId, startsAt] of Object.entries(map)) nextStarts[`${withSession[index]}:${sessionId}`] = startsAt
       })
       setItems(page.items)
       setTitles(Object.fromEntries(performances.map((item) => [item.id, item.title])))
       setPosters(Object.fromEntries(performances.map((item) => [item.id, item.posterUrl])))
-      setEventInfo(nextEventInfo)
+      setVenues(Object.fromEntries(performances.map((item) => [item.id, item.venueName])))
+      setStarts(nextStarts)
     } catch (cause) { setError(cause) } finally { setLoading(false) }
   }, [token])
   // eslint-disable-next-line react/set-state-in-effect
   useEffect(() => { void load() }, [load])
+
+  const startsOf = (item: AutomaticPurchase) => item.sessionId === null ? null : starts[`${item.performanceId}:${item.sessionId}`] ?? null
+  /** 카드 머리의 `일시 · 공연장`. 회차를 걸지 않았으면 `전체 회차`, 일시를 못 찾으면 `지정 회차`다. */
+  const eventInfoOf = (item: AutomaticPurchase) => {
+    const startsAt = startsOf(item)
+    const when = item.sessionId === null ? '전체 회차' : startsAt ? sessionAt(startsAt) : '지정 회차'
+    return venues[item.performanceId] ? `${when} · ${venues[item.performanceId]}` : when
+  }
 
   /** 재등록은 성공하거나 확정 거절될 때까지 본문과 멱등키를 함께 붙들고 있는다. */
   const recreateAttempt = useRef<{ id: number; body: { expiresAt: string }; key: string } | null>(null)
@@ -156,12 +184,12 @@ export default function ApiAgentListPage() {
               const title = titles[item.performanceId] ?? `공연 #${item.performanceId}`
               if (RUNNING.has(item.status)) {
                 return <AgentRunningCard key={item.id} agent={item} title={title}
-                  eventInfo={item.sessionId === null ? '전체 회차' : eventInfo[`${item.performanceId}:${item.sessionId}`]}
+                  eventInfo={eventInfoOf(item)} sessionStartsAt={startsOf(item)}
                   posterUrl={posters[item.performanceId] ?? null} now={now} busy={busyId === item.id}
                   onExtend={() => void mutate(item.id, 'extend')} onCancel={() => setCancelTarget(item)} />
               }
               return <AgentEndedCard key={item.id} agent={item} title={title} busy={busyId === item.id}
-                eventInfo={item.sessionId === null ? '전체 회차' : eventInfo[`${item.performanceId}:${item.sessionId}`]}
+                eventInfo={eventInfoOf(item)}
                 recreated={recreatedSources.has(item.id)} onRecreate={() => void mutate(item.id, 'recreate')} />
             })}
           </div>}

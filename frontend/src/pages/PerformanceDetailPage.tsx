@@ -101,7 +101,7 @@ export default function PerformanceDetailPage() {
               {wish.wished ? '찜함' : '찜하기'}
             </button>
             <Link to={`/search?q=${encodeURIComponent(searchQuery)}`} className={action}><SearchIcon className="size-4 text-ink-secondary" />티켓 검색</Link>
-            <Link to="/agents/new" className={action}><BoltIcon className="size-4 text-ink-secondary" />자동구매</Link>
+            <Link to={`/agents/new?performance=${performance.id}`} className={action}><BoltIcon className="size-4 text-ink-secondary" />자동구매</Link>
           </div>
           {wish.showWishlistLink && (
             <p role="status" className="flex min-h-11 items-center justify-between gap-3 rounded-md bg-brand-green-soft px-4 text-sm text-ink-secondary">

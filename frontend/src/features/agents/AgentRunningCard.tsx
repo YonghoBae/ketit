@@ -21,11 +21,12 @@ const VISIBLE_CHIPS = 5
  * 그대로 따라온다(설계 §3.2).
  */
 export default function AgentRunningCard({
-  agent, title, eventInfo, posterUrl, now, busy, onExtend, onCancel,
+  agent, title, eventInfo, sessionStartsAt, posterUrl, now, busy, onExtend, onCancel,
 }: {
   agent: AutomaticPurchase
   title: string
   eventInfo?: string
+  sessionStartsAt?: string | null
   posterUrl: string | null
   /** 목록이 1분마다 올려 주는 시각. 카드마다 타이머를 두지 않는다. */
   now: number
@@ -34,7 +35,7 @@ export default function AgentRunningCard({
   onCancel: () => void
 }) {
   const [sheetOpen, setSheetOpen] = useState(false)
-  const chips = conditionChips(agent)
+  const chips = conditionChips(agent, sessionStartsAt)
   const active = agent.status === 'ACTIVE'
   // 매칭이 끝난 PAYMENT_PENDING은 만료를 세어 봐야 의미가 없다 — `결제 확인 중` 옆에
   // `만료됨`이 붙어 모순처럼 읽힌다. 종결 카드와 같이 등록 시각을 보여 준다.
@@ -90,6 +91,7 @@ export default function AgentRunningCard({
         agent={agent}
         title={title}
         eventInfo={eventInfo}
+        sessionStartsAt={sessionStartsAt}
         expiresLabel={recordAt(agent.expiresAt)}
         onClose={() => setSheetOpen(false)}
       />

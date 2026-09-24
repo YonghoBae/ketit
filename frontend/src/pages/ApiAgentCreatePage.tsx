@@ -86,6 +86,8 @@ export default function ApiAgentCreatePage() {
   const [params] = useSearchParams()
   // 티켓 상세의 `원하는 가격이 되면 자동구매`에서 들어온 경우(`/agents?listing=`). 그 매물의 조건을
   const sourceId = /^\d+$/.test(params.get('listing') ?? '') ? Number(params.get('listing')) : null
+  // 공연 상세·팔린 매물에서 들어온 경우(`/agents/new?performance=`). 매물이 없으니 공연만 채운다.
+  const performanceParam = /^\d+$/.test(params.get('performance') ?? '') ? Number(params.get('performance')) : null
   const [source, setSource] = useState<ListingDetail | null>(null)
   const [sameSeat, setSameSeat] = useState(true)
   const [performances, setPerformances] = useState<PerformanceSummary[]>([])
@@ -135,10 +137,13 @@ export default function ApiAgentCreatePage() {
     // 넣으면 나머지는 고를 방법이 아예 없다. 판매 등록과 같은 q 검색으로 찾는다.
     // 매물을 못 읽어도 빈 폼으로 등록은 할 수 있어야 한다 — 미리 채우기는 편의라 실패를 삼킨다.
     const loadSource = async () => {
-      if (sourceId === null) return null
       try {
-        const listing = await listingApi.detail(sourceId, token)
-        return { listing, performance: await catalogApi.performance(listing.performanceId) }
+        if (sourceId !== null) {
+          const listing = await listingApi.detail(sourceId, token)
+          return { listing, performance: await catalogApi.performance(listing.performanceId) }
+        }
+        if (performanceParam !== null) return { listing: null, performance: await catalogApi.performance(performanceParam) }
+        return null
       } catch {
         return null
       }
@@ -148,17 +153,19 @@ export default function ApiAgentCreatePage() {
         if (!active) return
         setMethods(methodPage.items.filter((method) => method.status === 'ACTIVE' && method.revocation === 'NONE'))
         if (prefill) {
-          setSource(prefill.listing)
           setPicked(prefill.performance); setPerformanceId(String(prefill.performance.id))
-          setQuantity(String(prefill.listing.quantity))
-          setSeatType(prefill.listing.seatType)
-          applySeatConditions(prefill.listing)
+          if (prefill.listing) {
+            setSource(prefill.listing)
+            setQuantity(String(prefill.listing.quantity))
+            setSeatType(prefill.listing.seatType)
+            applySeatConditions(prefill.listing)
+          }
         }
       })
       .catch((cause) => { if (active) setError(cause) })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [token, sourceId])
+  }, [token, sourceId, performanceParam])
 
   const searchRequest = useRef(0)
   useEffect(() => () => { searchRequest.current++ }, [])

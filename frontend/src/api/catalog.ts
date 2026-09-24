@@ -164,7 +164,9 @@ export const catalogApi = {
     apiRequest<Page<ListingSummary>>(`/api/performances/${id}/listings${toQuery(params)}`, { signal }),
   performance: (id: number, signal?: AbortSignal) => apiRequest<PerformanceDetail>(`/api/performances/${id}`, { signal }),
   seatGrades: (id: number) => apiRequest<{ performanceId: number; seatGradeParsed: boolean; faceValueInputRequired: boolean; grades: { name: string; faceValue: number }[] }>(`/api/performances/${id}/seat-grades`),
-  sessions: (id: number, cursor?: string) => apiRequest<Page<PerformanceSession>>(`/api/performances/${id}/sessions${toQuery({ upcomingOnly: true, limit: 100, cursor })}`),
+  /** 기본은 앞으로의 회차만이다(판매·자동구매 등록). 지난 회차까지 필요하면 `upcomingOnly: false`를 준다. */
+  sessions: (id: number, cursor?: string, { upcomingOnly = true }: { upcomingOnly?: boolean } = {}) =>
+    apiRequest<Page<PerformanceSession>>(`/api/performances/${id}/sessions${toQuery({ upcomingOnly, limit: 100, cursor })}`),
 
   /**
    * 자동구매 조건으로 걸 수 있는 층·구역 후보(`AP-REG-009`). 그 공연에 지금 등록된 구매 가능

@@ -1,4 +1,5 @@
 import type { AutomaticPurchase } from '../../api/commerce'
+import { sessionAt, sessionShort } from '../common/datetime'
 
 const won = (value: number) => `${value.toLocaleString('ko-KR')}원`
 
@@ -57,15 +58,25 @@ export const DELIVERY_LABELS: Record<string, string> = {
 const DELIVERY = DELIVERY_LABELS
 
 /**
+ * 회차 조건의 표기. 자동구매 응답은 `sessionId`만 싣기 때문에 일시는 부르는 쪽이 공연 회차 목록에서
+ * 찾아 넘긴다. **DB id를 화면에 내지 않는다** — 예전 `회차 #733`은 구매자에게 아무 뜻이 없었다.
+ * 일시를 못 찾으면(회차 조회 실패) `지정 회차`로만 적는다.
+ */
+function sessionText(agent: AutomaticPurchase, startsAt: string | null | undefined, format: (value: string) => string): string {
+  if (agent.sessionId === null) return '전체 회차'
+  return startsAt ? format(startsAt) : '지정 회차'
+}
+
+/**
  * 카드에 싣는 조건 칩. **가격과 매수가 앞의 둘이다** — 색을 쓰지 않고 순서와 굵기로만
  * 강조하므로 이 순서가 곧 우선순위다(설계 §3.3).
  *
  * 고르지 않은 조건은 칩을 만들지 않는다. 카드에서는 "제한 없음"을 아홉 번 적는 것보다
  * 없는 편이 읽힌다 — 전체 목록은 시트가 맡는다.
  */
-export function conditionChips(agent: AutomaticPurchase): string[] {
+export function conditionChips(agent: AutomaticPurchase, sessionStartsAt?: string | null): string[] {
   const chips = [`${won(agent.maxUnitPrice)} 이하`, `${agent.quantity}매`]
-  chips.push(agent.sessionId === null ? '전체 회차' : `회차 #${agent.sessionId}`)
+  chips.push(sessionText(agent, sessionStartsAt, sessionShort))
   if (agent.seatType) chips.push(SEAT_TYPE[agent.seatType] ?? agent.seatType)
   if (agent.seatGrades.length) chips.push(agent.seatGrades.join('·'))
   if (floorRange(agent)) chips.push(floorRange(agent))
@@ -82,12 +93,12 @@ export function conditionChips(agent: AutomaticPurchase): string[] {
  * 시트에 싣는 라벨–값. **고르지 않은 조건도 남긴다** — 카드와 반대다. 시트는 "내가 뭘
  * 걸었나"를 확인하는 자리라, 빠진 줄이 있으면 안 정한 건지 못 본 건지 알 수 없다.
  */
-export function conditionRows(agent: AutomaticPurchase): { label: string; value: string }[] {
+export function conditionRows(agent: AutomaticPurchase, sessionStartsAt?: string | null): { label: string; value: string }[] {
   const none = '제한 없음'
   return [
     { label: '장당 상한', value: won(agent.maxUnitPrice) },
     { label: '매수', value: agent.adjacentOnly ? `${agent.quantity}매 · 연석만` : `${agent.quantity}매` },
-    { label: '회차', value: agent.sessionId === null ? '전체 회차' : `회차 #${agent.sessionId}` },
+    { label: '회차', value: sessionText(agent, sessionStartsAt, sessionAt) },
     { label: '좌석 형태', value: agent.seatType ? (SEAT_TYPE[agent.seatType] ?? agent.seatType) : none },
     { label: '좌석 등급', value: agent.seatGrades.length ? agent.seatGrades.join(' · ') : none },
     { label: '층', value: floorRange(agent) || none },

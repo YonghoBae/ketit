@@ -36,6 +36,19 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+describe('자동구매로 잇기', () => {
+  it('일반 매물에서도 같은 매물 조건을 채운 자동구매로 잇는다', async () => {
+    mockApi()
+    renderPage()
+    expect(await screen.findByRole('link', { name: '더 싸게 나오면 자동구매' })).toHaveAttribute('href', '/agents/new?listing=5121')
+  })
+  it('팔린 매물은 공연만 채운 자동구매로 잇는다', async () => {
+    mockApi({ status: 'SOLD' })
+    renderPage()
+    expect(await screen.findByRole('link', { name: '이 공연 자동구매 걸기' })).toHaveAttribute('href', '/agents/new?performance=214')
+  })
+})
+
 const dutchBase = { startPrice: 130000, floorPrice: 60000, stepAmount: 10000, stepIntervalMin: 10, startedAt: '2026-09-03T09:00:00+09:00' }
 
 /**

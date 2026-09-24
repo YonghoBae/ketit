@@ -10,7 +10,7 @@ import { conditionRows } from './agentConditions'
  * 배경 스크롤 잠금이 이미 들어 있고 데스크톱에서는 가운데 모달이 된다.
  */
 export default function AgentConditionSheet({
-  open, agent, title, eventInfo, expiresLabel, onClose,
+  open, agent, title, eventInfo, sessionStartsAt, expiresLabel, onClose,
 }: {
   open: boolean
   agent: AutomaticPurchase
@@ -18,6 +18,8 @@ export default function AgentConditionSheet({
   /** 만료 **시각**(절대값). 카드는 남은 시간만 보여주므로 확실히 알고 싶은 사람을 위해 여기 둔다. */
   expiresLabel: string
   eventInfo?: string
+  /** 조건에 건 회차의 시작 시각. 모르면 `지정 회차`로 적는다. */
+  sessionStartsAt?: string | null
   onClose: () => void
 }) {
   return (
@@ -27,7 +29,7 @@ export default function AgentConditionSheet({
       <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-2.5 text-sm">
         <dt className="whitespace-nowrap text-ink-secondary">만료 시각</dt>
         <dd className="font-bold tabular-nums">{expiresLabel}</dd>
-        {conditionRows(agent).map((row) => (
+        {conditionRows(agent, sessionStartsAt).map((row) => (
           <div key={row.label} className="contents">
             <dt className="whitespace-nowrap text-ink-secondary">{row.label}</dt>
             <dd className="font-bold tabular-nums">{row.value}</dd>

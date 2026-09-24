@@ -32,6 +32,24 @@ afterEach(() => vi.restoreAllMocks())
 // AgentEndedCard로 옮겨 갔다 — src/features/agents/AgentEndedCard.test.tsx에 있다.
 // 여기 남은 것은 재등록이 서버에서 거절될 때 페이지의 ErrorState가 보여 주는
 // 안내다(카드가 아니라 페이지의 에러 상태에 속한다).
+describe('ApiAgentListPage 회차 표시', () => {
+  it('지난 회차까지 커서 끝까지 찾아 카드에 일시를 적는다', async () => {
+    const sessions = vi.spyOn(catalogApi, 'sessions')
+      .mockResolvedValueOnce({ items: [{ id: 1, startsAt: '2026-09-01T10:00:00Z' }], nextCursor: 'c1', hasNext: true } as never)
+      .mockResolvedValueOnce({ items: [{ id: 733, startsAt: '2026-10-11T09:42:00Z' }], nextCursor: null, hasNext: false } as never)
+    vi.spyOn(tradeApi, 'automaticPurchases').mockResolvedValue({ items: [{ ...agent, sessionId: 733 }], nextCursor: null, hasNext: false })
+    vi.spyOn(catalogApi, 'performance').mockResolvedValue({ id: 214, title: '레미제라블 내한공연', venueName: '블루스퀘어' } as Awaited<ReturnType<typeof catalogApi.performance>>)
+    render(<MemoryRouter><ApiAgentListPage /></MemoryRouter>)
+
+    expect(await screen.findByText('10월 11일 (일) 오후 6:42 · 블루스퀘어')).toBeInTheDocument()
+    expect(screen.getByText('10. 11. (일) 오후 6:42')).toBeInTheDocument()
+    expect(screen.queryByText(/회차 #/)).not.toBeInTheDocument()
+    // 끝난 자동구매의 회차도 찾아야 하므로 지난 회차를 포함해 받는다.
+    expect(sessions).toHaveBeenNthCalledWith(1, 214, undefined, { upcomingOnly: false })
+    expect(sessions).toHaveBeenNthCalledWith(2, 214, 'c1', { upcomingOnly: false })
+  })
+})
+
 describe('ApiAgentListPage 재등록 실패 안내', () => {
   it('재등록이 결제수단 때문에 거절되면 이유와 갈 곳을 보여준다', async () => {
     vi.spyOn(tradeApi, 'recreateAutomaticPurchase')
