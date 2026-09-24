@@ -562,6 +562,7 @@ describe('ApiAgentListPage', () => {
         return new Response(JSON.stringify({ items: [{ ...agent, version: serverVersion }], nextCursor: null, hasNext: false }))
       }
       if (url.endsWith('/api/performances/101')) return new Response(JSON.stringify(performance))
+      if (url.includes('/api/performances/101/sessions')) return new Response(JSON.stringify({ items: [], nextCursor: null, hasNext: false }))
       return new Response(null, { status: 404 })
     }))
     const user = userEvent.setup()
@@ -592,6 +593,7 @@ describe('ApiAgentListPage', () => {
       if (url.includes('/api/automatic-purchases') && init?.method === 'DELETE') { cancelled = true; return new Response(JSON.stringify({ id: 4821, status: 'CANCELLED', version: 1 })) }
       if (url.endsWith('/api/automatic-purchases')) return new Response(JSON.stringify({ items: cancelled ? [] : [agent], nextCursor: null, hasNext: false }))
       if (url.endsWith('/api/performances/101')) return new Response(JSON.stringify(performance))
+      if (url.includes('/api/performances/101/sessions')) return new Response(JSON.stringify({ items: [], nextCursor: null, hasNext: false }))
       return new Response(null, { status: 404 })
     }))
     const user = userEvent.setup()

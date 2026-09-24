@@ -244,8 +244,9 @@ class OrderStateApiTest {
                 .andExpect(jsonPath("$.status").value("CONFIRMED"))
                 .andExpect(jsonPath("$.version").value(2))
                 .andExpect(jsonPath("$.settlement.state").value("REQUESTED"))
-                .andExpect(jsonPath("$.settlement.amount").value(TOTAL))
-                // 정산 이체 전에는 확정 뒤에도 분쟁을 열 수 있다.
+                .andExpect(jsonPath("$.settlement.amount").value(TOTAL));
+        // 정산 이체 전에는 확정 뒤에도 분쟁을 열 수 있다. 확정 응답에는 allowedActions가 없어 상세로 본다.
+        mockMvc.perform(get("/api/orders/" + orderId).header("Authorization", "Bearer " + buyerToken))
                 .andExpect(jsonPath("$.allowedActions", org.hamcrest.Matchers.contains("OPEN_DISPUTE")));
 
         assertThat(settlementRepository.findByOrderId(orderId)).isPresent()
@@ -301,7 +302,10 @@ class OrderStateApiTest {
                         """)
                 .param("orderId", orderId).update();
 
-        mockMvc.perform(confirm("confirm-disputed", 0))
+        jdbcClient.sql("UPDATE `order` SET status = 'TICKET_SENT', version = 1 WHERE id = :id")
+                .param("id", orderId).update();
+
+        mockMvc.perform(confirm("confirm-disputed", 1))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("ORDER_DISPUTED"));
 

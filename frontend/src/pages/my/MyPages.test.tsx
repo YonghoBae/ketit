@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest'
 import App from '../../App'
 import { StoreProvider } from '../../data/store'
 import {
-  initialAgents,
   initialOrders,
   recentlyViewed,
   settlementAccount,
@@ -126,13 +125,13 @@ describe('찜한 공연 · 최근 본', () => {
 })
 
 describe('구매·판매 내역', () => {
-  it('derives the purchase list from orders plus ACTIVE agents', () => {
+  // 자동구매는 하단 탭 `/agents`로 옮겨갔다 — 구매 관리는 주문만 그린다.
+  it('derives the purchase list from orders only', () => {
     renderAt('/my/purchases')
-    const active = initialAgents.filter((a) => a.status === 'ACTIVE')
-    expect(screen.getAllByRole('article')).toHaveLength(initialOrders.length + active.length)
+    expect(screen.getAllByRole('article')).toHaveLength(initialOrders.length)
     // 원시 enum은 화면 글자로 새어나가지 않는다 — 매핑된 한국어 문구만 그린다.
     expect(screen.getByText('양도 대기')).toBeInTheDocument()
-    expect(screen.getByText('매칭 대기')).toBeInTheDocument()
+    expect(screen.queryByText('매칭 대기')).not.toBeInTheDocument()
     expect(screen.queryByText('PAID')).not.toBeInTheDocument()
     expect(screen.queryByText('ACTIVE')).not.toBeInTheDocument()
     expect(screen.queryByText('거래완료')).not.toBeInTheDocument()

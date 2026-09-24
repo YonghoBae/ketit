@@ -326,6 +326,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
             <Label>층</Label>
             <ChoiceChips label="층" options={seatOptions.floors.map(({ value, count }) => [String(value), `${value}층 (${count}개)`] as const)} value={String(draft.floor)}
               onToggle={(value) => change('floor', value)} />
+            {errors.floor && <p role="alert" className="text-sm text-red-800">{errors.floor}</p>}
           </div> : text('floor', '층', { type: 'number', step: 1, min: -10, max: 99 })}
           {text('rowNo', '열', { maxLength: 20 })}
         </div>}

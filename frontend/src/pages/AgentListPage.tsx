@@ -7,7 +7,8 @@ export default function AgentListPage() {
   const { agents } = useStore()
   const [params, setParams] = useSearchParams()
   const ended = params.get('sub') === 'ended'
-  const shown = agents.filter(agent => ended ? agent.status !== 'ACTIVE' : agent.status === 'ACTIVE')
+  // 일시정지는 다시 켤 수 있는 진행 중 상태다 — 멈춘 순간 진행 중 탭에서 사라지면 안 된다.
+  const shown = agents.filter(agent => ended !== (agent.status === 'ACTIVE' || agent.status === 'PAUSED'))
 
   return (
     <div className="flex flex-col gap-5">
