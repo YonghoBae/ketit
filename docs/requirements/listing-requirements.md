@@ -74,7 +74,7 @@
 | LIST-OCR-001 | A seller may submit one ticket image to a dedicated endpoint before registering a listing; the call creates or modifies no listing, session, or performance data. |
 | LIST-OCR-002 | The response returns a best-match performanceId plus session date/time, seat fields, and face value read from the ticket; any field not confidently read is null. |
 | LIST-OCR-003 | Every returned field is a pre-fill suggestion only; the seller reviews and may edit each one, and the subsequent listing registration is validated identically regardless of whether OCR was used. |
-| LIST-OCR-004 | Any extraction failure (unreadable image, model error or timeout, no performance match) returns success with every field null and no error surfaced. |
+| LIST-OCR-004 | Any extraction failure (unreadable image, model error or timeout, no performance match) returns success with every field null and no error code; the form states in one neutral line that nothing was read and leaves manual entry open. |
 
 ## 2. 액터
 
@@ -332,7 +332,8 @@ void tick() {
 - **LIST-OCR-003** 이 응답의 모든 값은 미리 채워보는 제안일 뿐이며, 판매자는 등록 화면에서 각 값을 확인·수정할 수 있고, 실제 등록 요청은 OCR을 거쳤는지와 무관하게 §4의 규칙으로 똑같이 검증된다.
   - 이 기능이 등록 검증을 대신하거나 건너뛰게 하는 특례는 없다. `POST /api/listings`는 요청이 OCR을 거쳤는지 모른다.
 - **LIST-OCR-004** 이미지를 읽지 못하거나(흐릿함, 티켓이 아님), 모델 호출이 오류·타임아웃 나거나, 매칭되는 공연이 없는 경우 전부 오류를 띄우지 않고 모든 필드가 `null`인 성공 응답으로 처리한다.
-  - 판매자 눈에는 이 경우 처음부터 수동 입력하는 화면과 똑같이 보인다. 실패를 알리는 별도 오류 코드나 배너를 만들지 않는다.
+  - 실패를 알리는 별도 오류 코드는 만들지 않는다. 응답은 성공이고 판매자는 그대로 직접 입력으로 이어 간다.
+  - **화면은 "읽어낸 정보가 없다"를 한 줄로 알린다**(2026-09-25 개정). 예전 문구는 "수동 입력 화면과 똑같이 보인다"였는데, 그러면 `티켓 읽기`를 누른 뒤 아무것도 바뀌지 않아 실패인지 아직 읽는 중인지 알 수 없다. 그 한 줄은 원인을 짐작해 적지 않는다 — 서버가 키 없음·타임아웃도 같은 빈 응답으로 주므로 "사진이 흐리다"고 적으면 멀쩡한 사진을 다시 찍게 만든다. 다른 사진으로 다시 읽거나 직접 입력하라고만 한다.
 
 ## 10. 인수 조건
 
@@ -380,7 +381,7 @@ void tick() {
 | AC-LIST-OCR-001 | 좌석 정보가 선명하게 인쇄된 티켓 이미지 1장 | OCR 자동 채움 엔드포인트에 두 번 연속 제출 | 두 호출 모두 200이고, 두 호출 사이 `listing`·`performance_session`·`performance` 어디에도 행이 추가·변경되지 않음(재시도 안전) |
 | AC-LIST-OCR-002 | 카탈로그에 있는 공연의 티켓 이미지와, 카탈로그에 없는 공연의 티켓 이미지 | 각각 OCR 자동 채움 요청 | 전자는 `performanceId`가 채워지고 나머지 필드(회차·좌석·정가)도 티켓에서 읽은 대로 채워짐, 후자는 `LIST-OCR-004`에 따라 `performanceId`를 포함한 모든 필드가 null(회차·좌석은 공연에 매인 값이라 공연을 특정하지 못하면 채우지 않음). 두 경우 모두 `quantity`는 응답 스키마에 없음 |
 | AC-LIST-OCR-003 | OCR 자동 채움으로 좌석등급이 잘못 채워진 상태 | 판매자가 화면에서 좌석등급을 고쳐서 매물 등록을 제출 | 등록 요청은 판매자가 고친 값으로 처리되고, 검증 결과는 OCR을 거치지 않고 처음부터 그 값을 직접 입력했을 때와 완전히 동일 |
-| AC-LIST-OCR-004 | 흐릿한 사진, 티켓이 아닌 사진, 모델 호출 타임아웃을 각각 유발하는 이미지 3장 | 각각 OCR 자동 채움 요청 | 세 요청 모두 200이고 모든 필드가 null이며, 오류 코드나 별도 실패 배너 없이 수동 입력 화면과 동일하게 보임 |
+| AC-LIST-OCR-004 | 흐릿한 사진, 티켓이 아닌 사진, 모델 호출 타임아웃을 각각 유발하는 이미지 3장 | 각각 OCR 자동 채움 요청 | 세 요청 모두 200이고 모든 필드가 null이며 오류 코드가 없다. 화면은 "읽어낸 정보가 없어요"로 시작하는 안내 한 줄만 보이고 원인(사진 품질 등)을 적지 않으며, 입력란은 비어 있는 채로 직접 입력할 수 있다 |
 
 ## 11. 미결 사항
 
