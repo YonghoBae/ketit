@@ -33,6 +33,8 @@ describe('자동인하 티켓 전체보기', () => {
     expect(await screen.findByText('공연 1')).toBeInTheDocument()
     // 서버 상한과 같은 100건씩, 첫 페이지는 커서 없이.
     expect(list.mock.calls[0]![1]).toBe(100)
+    // 로그인 토큰을 넘겨야 서버가 본인 매물을 뺀다. 테스트의 AuthContext 기본값은 목업 토큰이다.
+    expect(list.mock.calls[0]![3]).toBe('mock-token')
     expect(list.mock.calls[0]![2]).toBeUndefined()
 
     await user.click(screen.getByRole('button', { name: '매물 더 보기' }))

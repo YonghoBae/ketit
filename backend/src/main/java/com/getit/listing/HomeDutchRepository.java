@@ -61,7 +61,7 @@ public class HomeDutchRepository {
      * <p>판정은 새 컬럼 없이 현재가 수식과 {@code floor_price}를 비교해서 한다. 수식이 두 번 나오는 것은
      * MySQL이 같은 {@code SELECT} 목록 안에서 별칭({@code unit_price})을 다시 못 읽기 때문이다.
      */
-    public List<Row> findSellable(Instant now, HomeDutchCursorCodec.Cursor cursor, int limit) {
+    public List<Row> findSellable(Instant now, HomeDutchCursorCodec.Cursor cursor, int limit, Long excludedSellerId) {
         String sql = """
                 SELECT result.* FROM (
                 SELECT l.id, p.id AS performance_id, p.title, p.poster_url, s.id AS session_id, s.starts_at,
@@ -80,10 +80,13 @@ public class HomeDutchRepository {
                 WHERE l.type = 'DUTCH' AND l.status = 'AVAILABLE'
                   AND l.deleted_at IS NULL AND l.permanently_deleted_at IS NULL
                   AND d.started_at <= :now AND s.starts_at > :now
+                  AND (:excludedSellerId IS NULL OR l.seller_id <> :excludedSellerId)
                 ) result WHERE 1 = 1
                 """;
         Map<String, Object> params = new HashMap<>();
         params.put("now", Utc.toDb(now));
+        // 로그인한 조회자의 매물은 뺀다(LIST-HOME-003). 비로그인이면 null이라 조건이 참이 된다.
+        params.put("excludedSellerId", excludedSellerId);
         if (cursor != null) {
             // 정렬 네 단을 그대로 뒤집은 사전식 비교다. 뒤 3단은 검색과 같은 술어이고
             // (`SearchRepository.page`) `COALESCE(review_score, -1)`이 NULL 평점을 맨 뒤로 보내는

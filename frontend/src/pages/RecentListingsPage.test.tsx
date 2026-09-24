@@ -29,6 +29,8 @@ describe('신규 티켓 전체보기', () => {
     // 서버 상한과 같은 100건씩 받는다.
     expect(load.mock.calls[0]![0]).toBe(100)
     expect(load.mock.calls[0]![2]).toBeUndefined()
+    // 로그인 토큰을 넘겨야 서버가 본인 매물을 뺀다. 테스트의 AuthContext 기본값은 목업 토큰이다.
+    expect(load.mock.calls[0]![3]).toBe('mock-token')
 
     await user.click(screen.getByRole('button', { name: '매물 더 보기' }))
     expect(await screen.findByText('공연 3')).toBeInTheDocument()

@@ -38,9 +38,9 @@ public class HomeDutchService {
      * 빠질 수 있다. {@code LIST-DUTCH-001}이 계산 가격을 저장하지 않기로 한 것의 직접적 귀결이며
      * 커서를 보정하지 않는다 — 검색이 같은 상황을 같은 방식으로 처리한다(search-api.md §2.3).
      */
-    public HomeDutchResponse.Page sellable(String rawCursor, int limit) {
+    public HomeDutchResponse.Page sellable(String rawCursor, int limit, Long viewerId) {
         Instant pricedAt = Instant.now();
-        List<HomeDutchRepository.Row> rows = repository.findSellable(pricedAt, cursors.decode(rawCursor), limit);
+        List<HomeDutchRepository.Row> rows = repository.findSellable(pricedAt, cursors.decode(rawCursor), limit, viewerId);
         boolean hasNext = rows.size() > limit;
         List<HomeDutchRepository.Row> page = hasNext ? rows.subList(0, limit) : rows;
         List<HomeDutchResponse.Item> items = page.stream().map(row -> item(row, pricedAt)).toList();

@@ -72,7 +72,11 @@ function parse(value: unknown): RecentListingPage {
   return { items, pricedAt: value.pricedAt, ...cursorOf(value) }
 }
 
-export async function loadRecentListings(limit = 5, signal?: AbortSignal, cursor?: string): Promise<RecentListingPage> {
-  const response = await apiRequest<unknown>(`/api/home/recent-listings${toQuery({ limit, cursor })}`, { signal })
+/**
+ * 로그인 상태면 `token`을 넘긴다. 서버는 토큰이 있을 때만 본인이 올린 매물을 뺀다
+ * (`RecentListingController`의 viewer). 비로그인은 토큰 없이 부르고 전체를 받는다.
+ */
+export async function loadRecentListings(limit = 5, signal?: AbortSignal, cursor?: string, token?: string | null): Promise<RecentListingPage> {
+  const response = await apiRequest<unknown>(`/api/home/recent-listings${toQuery({ limit, cursor })}`, { signal, token })
   return parse(response)
 }

@@ -4,6 +4,7 @@ import com.getit.common.error.ApiException;
 import com.getit.common.error.ClientRequestMessages;
 import com.getit.common.error.ErrorCode;
 import com.getit.common.error.FieldErrorItem;
+import com.getit.common.security.CurrentUserProvider;
 import com.getit.listing.dto.HomeDutchResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -21,7 +22,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * {@code GET /api/home/dutch-listings}. 공개 읽기이며 토큰 유무로 응답이 달라지지 않는다.
+ * {@code GET /api/home/dutch-listings}. 공개 읽기다. 유효한 토큰이 있으면 그 사용자가 판매자인 매물을 뺀다
+ * ({@code LIST-HOME-003}) — 홈은 사러 온 사람이 보는 목록이다.
  *
  * <p>{@code limit}과 {@code cursor}만 받는다. 홈 구획은 상위 N건만 쓰고 전체보기 화면은 커서로 끝까지
  * 이어 받는다 — 같은 엔드포인트가 같은 정렬로 둘 다 답한다. 필터·정렬 파라미터는 여전히 받지 않는다:
@@ -33,9 +35,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class HomeDutchController {
 
     private final HomeDutchService service;
+    private final CurrentUserProvider currentUser;
 
-    public HomeDutchController(HomeDutchService service) {
+    public HomeDutchController(HomeDutchService service, CurrentUserProvider currentUser) {
         this.service = service;
+        this.currentUser = currentUser;
     }
 
     @GetMapping("/api/home/dutch-listings")
@@ -48,8 +52,10 @@ public class HomeDutchController {
                 || request.getParameterMap().values().stream().anyMatch(values -> values.length != 1)) {
             throw ApiException.of(ErrorCode.MALFORMED_REQUEST);
         }
+        var principal = currentUser.findPrincipal();
+        Long viewerId = principal == null ? null : principal.userId();
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(service.sellable(query.get("cursor"), limit(query.get("limit"))));
+                .body(service.sellable(query.get("cursor"), limit(query.get("limit")), viewerId));
     }
 
     private static int limit(String raw) {
