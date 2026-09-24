@@ -133,10 +133,28 @@ pipeline {
     }
 
     stages {
+        // 문서만 바꾼 MR은 테스트를 돌리지 않는다. 빌드 한 번이 9분이고 executor가 둘뿐이라,
+        // 문서 MR이 develop 배포를 줄 세운다(S15P21B105-302). MR 빌드에서만 판단하고 develop은
+        // 늘 끝까지 돈다. 세 점 diff는 갈라진 지점 이후의 MR 변경만 본다 — 대상 브랜치와 합친
+        // 결과든 MR 원본이든 같다. 목록을 못 얻으면 문서 전용으로 보지 않는다.
+        stage('변경 범위') {
+            when { changeRequest() }
+            steps {
+                script {
+                    def files = sh(returnStdout: true,
+                                   script: 'git diff --name-only "origin/${CHANGE_TARGET}...HEAD"')
+                            .trim().split('\n').findAll { it }
+                    env.DOCS_ONLY = (files && files.every { it.startsWith('docs/') || it.endsWith('.md') }) ? 'true' : 'false'
+                    echo "MR 변경 파일 ${files.size()}개, 문서 전용: ${env.DOCS_ONLY}"
+                }
+            }
+        }
+
         // 프론트 빌드와 백엔드 테스트는 서로의 산출물을 쓰지 않는다. 각자 다른 컨테이너에서
         // 다른 디렉터리를 읽으므로 같이 돌려도 섞일 것이 없다. 둘 중 하나라도 실패하면
         // 뒤 단계로 가지 않는 것은 순차일 때와 같다.
         stage('빌드·테스트') {
+            when { expression { env.DOCS_ONLY != 'true' } }
             parallel {
                 stage('프론트엔드 테스트·빌드') {
                     steps {
