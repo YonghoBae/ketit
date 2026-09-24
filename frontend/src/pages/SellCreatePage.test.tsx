@@ -50,11 +50,13 @@ async function pickTime(time: string) {
   fireEvent.click(within(screen.getByRole('radiogroup', { name: '분' })).getByRole('radio', { name: time.slice(3, 5) }))
   fireEvent.click(screen.getByRole('button', { name: '확인' }))
 }
+/** 공연에 등록된 좌석이 있으면 층은 칩으로 고른다(미리보기 공연은 1층 2개). */
+const pickFloor = () => fireEvent.click(within(screen.getByRole('radiogroup', { name: '층' })).getByRole('radio', { name: /^1층/ }))
 /** 4단계까지 정상값으로 채운다: VIP(기본) · 1층 12열 5번 · 1매 · 100,000원 · 모바일 PIN(기본). */
 async function fill() {
   await pickShow(); next()
   await pickGrade()
-  fireEvent.change(screen.getByLabelText('층'), { target: { value: '1' } })
+  pickFloor()
   fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
   fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5' } })
   next()
@@ -130,6 +132,8 @@ describe('listing registration and editing', () => {
     expect(screen.getByText(/티켓 금액 \(2매\)/).closest('div')).toHaveTextContent('200,000원')
   })
   it('단계의 오류 개수를 요약하고 첫 오류로 포커스를 옮기며 다음으로 넘기지 않는다', async () => {
+    // 포커스는 입력칸으로 옮긴다 — 층 후보가 없어 층을 직접 입력하는 공연으로 본다.
+    const seatOptions = vi.spyOn(listingWorkspace, 'seatOptions').mockResolvedValue({ performanceId: 101, floors: [], zones: [] })
     renderSell()
     await pickShow(); next()
     await pickGrade()
@@ -140,6 +144,7 @@ describe('listing registration and editing', () => {
     expect(screen.queryByLabelText('판매가')).not.toBeInTheDocument()
     expect(listingWorkspace.create).not.toHaveBeenCalled()
     await waitFor(() => expect(screen.getByLabelText('층')).toHaveFocus())
+    seatOptions.mockRestore()
   })
   it('공연을 고르지 않으면 다음 버튼이 비활성이다', async () => {
     renderSell()
@@ -248,7 +253,7 @@ describe('listing registration and editing', () => {
     renderSell()
     await pickShow(); next()
     expect(within(await seatStep()).queryByRole('radio', { checked: true })).not.toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('층'), { target: { value: '1' } })
+    pickFloor()
     fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
     fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5' } })
     next()
@@ -260,7 +265,7 @@ describe('listing registration and editing', () => {
     renderSell()
     await pickShow(); next()
     await pickGrade()
-    fireEvent.change(screen.getByLabelText('층'), { target: { value: '1' } })
+    pickFloor()
     fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
     fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5a' } })
     next()
@@ -273,7 +278,7 @@ describe('listing registration and editing', () => {
     renderSell()
     await pickShow(); next()
     await pickGrade()
-    fireEvent.change(screen.getByLabelText('층'), { target: { value: '1' } })
+    pickFloor()
     fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
     fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5' } })
     next()
@@ -382,7 +387,7 @@ describe('가격 입력', () => {
     renderSell()
     await pickShow(); next()
     await pickGrade()
-    fireEvent.change(screen.getByLabelText('층'), { target: { value: '1' } })
+    pickFloor()
     fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
     fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5' } })
     next()

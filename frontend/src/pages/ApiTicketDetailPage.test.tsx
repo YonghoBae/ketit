@@ -108,7 +108,7 @@ describe('ApiTicketDetailPage', () => {
       expect(document.body).not.toHaveTextContent('60,000원')
       expect(screen.getByText('기다리면 더 내려가지만, 그 전에 다른 사람이 살 수 있어요.')).toBeInTheDocument()
       expect(screen.getByRole('link', { name: '지금 240,000원에 안전결제' })).toBeInTheDocument()
-      expect(screen.getByRole('link', { name: '원하는 가격이 되면 자동구매' })).toHaveAttribute('href', '/agents?listing=5121')
+      expect(screen.getByRole('link', { name: '원하는 가격이 되면 자동구매' })).toHaveAttribute('href', '/agents/new?listing=5121')
 
       await flush(3000)
       expect(section).toHaveTextContent('00:09:55')

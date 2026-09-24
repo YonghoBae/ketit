@@ -70,7 +70,7 @@ describe('AgentChatPage — /agents/new/chat', () => {
 
     await user.click(screen.getByRole('button', { name: '이 조건으로 자동구매 등록하기' }))
     const list = within(screen.getByTestId('agent-list-probe'))
-    expect(list.getByText('진행 중인 자동구매 (3건)')).toBeInTheDocument()
+    expect(list.getAllByRole('link', { name: '진행 상태 보기' })).toHaveLength(3)
     expect(list.getByRole('heading', { name: '데스노트' })).toBeInTheDocument()
   })
 
@@ -98,7 +98,7 @@ describe('AgentChatPage — /agents/:agentId/chat', () => {
     expect(screen.getByRole('button', { name: '양도 5회 이상' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '정리된 조건 확인하기' })).toHaveAttribute(
       'href',
-      '/agents',
+      '/agents/new',
     )
   })
 

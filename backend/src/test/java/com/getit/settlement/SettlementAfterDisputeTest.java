@@ -131,11 +131,12 @@ class SettlementAfterDisputeTest {
     @DisplayName("BUYER_WON 판정은 조기 확정 정산을 끝내고 이체 대상에서 빼낸다")
     void buyerWonTerminatesTheEarlySettlement() throws Exception {
         // 1. 공연 전에 구매확정 — settlement REQUESTED가 만들어진다.
+        markTicketSent();
         mockMvc.perform(post("/api/orders/" + orderId + "/confirm")
                         .header("Authorization", "Bearer " + buyerToken)
                         .header("Idempotency-Key", "review-confirm")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"version\":0}"))
+                        .content("{\"version\":1}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.settlement.state").value("REQUESTED"));
         Settlement settlement = settlementRepository.findByOrderId(orderId).orElseThrow();
@@ -187,11 +188,12 @@ class SettlementAfterDisputeTest {
     @Test
     @DisplayName("SELLER_WON은 정산을 그대로 두고 이체 대상으로 남긴다")
     void sellerWonKeepsTheSettlement() throws Exception {
+        markTicketSent();
         mockMvc.perform(post("/api/orders/" + orderId + "/confirm")
                         .header("Authorization", "Bearer " + buyerToken)
                         .header("Idempotency-Key", "seller-won-confirm")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"version\":0}"))
+                        .content("{\"version\":1}"))
                 .andExpect(status().isOk());
         Settlement settlement = settlementRepository.findByOrderId(orderId).orElseThrow();
 
@@ -264,5 +266,11 @@ class SettlementAfterDisputeTest {
                         VALUES (:id, :email, 'x', :nickname, NOW(6), NOW(6))
                         """)
                 .param("id", id).param("email", email).param("nickname", nickname).update();
+    }
+
+    /** 구매확정은 티켓 전달 기록 뒤에만 열린다. */
+    private void markTicketSent() {
+        jdbcClient.sql("UPDATE `order` SET status = 'TICKET_SENT', version = 1 WHERE id = :id")
+                .param("id", orderId).update();
     }
 }
