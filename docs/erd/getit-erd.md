@@ -811,7 +811,7 @@ erDiagram
 |---|---|---|---|---|---|---|
 | `id` | `BIGINT` | NOT NULL, AI | PK | — | 본인 | 알림 식별자 |
 | `user_id` | `BIGINT` | NOT NULL | FK → `user.id` | `ix_notification_user (user_id, created_at)` | 본인 | 수신자 |
-| `type` | `VARCHAR(40)` | NOT NULL | — | — | 본인 | 알림 종류(체결, 결제 실패, 확인 대기, 정산, 환불 등) |
+| `type` | `VARCHAR(40)` | NOT NULL | — | — | 본인 | 알림 종류. 값 목록과 수신자·채널은 `docs/api/account-api.md` §7 「알림 종류」가 정본이다 |
 | `ref_id` | `BIGINT` | NULL | 논리 참조 | — | 본인 | 관련 리소스 PK(주로 `order.id` 또는 `agent.id`) |
 | `title` | `VARCHAR(120)` | NOT NULL | — | — | 본인 | 제목 |
 | `body` | `VARCHAR(500)` | NOT NULL | — | — | 본인 | 본문. 제공자 원문 payload, 카드번호 전체, CVC, 기관 인증정보, 내부 정기결제 식별자를 넣지 않는다 |
