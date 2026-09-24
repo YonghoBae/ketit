@@ -12,7 +12,7 @@ import CharCounter from '../common/CharCounter'
 import { limitText } from '../common/textLength'
 import SearchField from '../market/SearchField'
 import { won } from '../../data/mockData'
-import { DUTCH_ORDER_MESSAGE, draftFromListing, listingPayload, newListingDraft, payoutPreview, seoulInput, validateListing, zoneChoices, type GradeResult, type ListingDraft } from './listingForm'
+import { DUTCH_ORDER_MESSAGE, draftFromListing, listingPayload, newListingDraft, payoutPreview, sameZoneInList, seoulInput, validateListing, zoneChoices, type GradeResult, type ListingDraft } from './listingForm'
 import type { ListingWorkspace, SellerEligibility } from './listingWorkspace'
 import TicketOcr from './TicketOcr'
 import { applyOcrSuggestion } from './ocrSuggestions'
@@ -116,6 +116,8 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
   const [errors, setErrors] = useState<Record<string, string>>({})
   /** 지금 타이핑 중인 가격 칸. 자동인하 순서 경고를 시작가를 치는 동안에는 미룬다. */
   const [editingPrice, setEditingPrice] = useState<keyof ListingDraft | null>(null)
+  /** 구역 목록이 있는데 티켓의 구역이 목록에 없을 때 여는 직접 입력칸(PERF-ZONE-003). */
+  const [zoneTyping, setZoneTyping] = useState(false)
   const [submitError, setSubmitError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
   const submitting = useRef(false)
@@ -180,6 +182,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
     finally { if (request === searchRequest.current) setSearching(false) }
   }
   const pickPerformance = (id: number) => {
+    setZoneTyping(false)
     setPerformance(null); setPerformanceId(id); setGrades(null); setSeatOptions(null); setManagedZones([]); setMetadataError(null); setMetadataLoading(false); setSessions([]); setSessionCursor(null)
     if (!id) { setPerformances([]); setSearchedQuery(''); setCursor(null); change('session', '') }
   }
@@ -260,7 +263,9 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
   // 첫 `5`에서 경고가 떴다가 사라진다. 최저가는 칠수록 커지기만 하므로 치는 즉시 경고해도 맞다.
   const dutchPriceOrderInvalid = draft.type === 'DUTCH' && Number(draft.startPrice) > 0 && Number(draft.floorPrice) > 0
     && Number(draft.startPrice) < Number(draft.floorPrice) && editingPrice !== 'startPrice'
-  const zoneOptions = zoneChoices(managedZones, seatOptions?.zones ?? [], draft.zone)
+  // 직접 입력 중에는 친 값을 칩으로 덧붙이지 않는다 — 한 글자마다 칩이 생겼다 사라진다. 값은 입력칸이 보여준다.
+  const zoneOptions = zoneChoices(managedZones, seatOptions?.zones ?? [], zoneTyping ? '' : draft.zone)
+  const zoneSuggestion = zoneTyping ? sameZoneInList(draft.zone, zoneOptions) : null
   const row = (label: string, value: string, strong = false) =>
     <div className={`flex items-center justify-between gap-3 ${strong ? 'text-base font-bold' : 'text-sm'}`}><span>{label}</span><b className="tabular-nums">{value}</b></div>
 
@@ -352,9 +357,24 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
           <Label>구역</Label>
           {/* 구역은 선택 항목이라 고른 칩을 다시 누르면 비운다. */}
           <ChoiceChips label="구역" options={zoneOptions} value={draft.zone}
-            onToggle={(value) => change('zone', draft.zone === value ? '' : value)} />
-          <p className="text-xs text-ink-secondary">{managedZones.length ? '공연 구역 목록이에요. 티켓의 구역이 없으면 비워 두세요.' : '이 공연 티켓에 쓰인 구역이에요. 티켓의 구역이 없으면 비워 두세요.'}</p>
-          {errors.zone && <p role="alert" className="text-sm text-red-800">{errors.zone}</p>}
+            onToggle={(value) => { setZoneTyping(false); change('zone', draft.zone === value && !zoneTyping ? '' : value) }} />
+          <p className="text-xs text-ink-secondary">{managedZones.length ? '공연 구역 목록이에요.' : '이 공연 티켓에 쓰인 구역이에요.'} 티켓의 구역이 목록에 없으면 직접 적어 주세요.</p>
+          {/* 목록에 없는 구역을 적을 길. 예전에는 목록이 생기는 순간 직접 입력칸이 사라져, 목록에 없는
+              티켓은 구역을 비워 올릴 수밖에 없었다. 서버는 목록 밖 값을 막지 않는다(LIST-REG-004). */}
+          {zoneTyping
+            ? <div className="grid gap-2">
+                <TextField label="구역 직접 입력" value={draft.zone} maxLength={30} placeholder="예: A · 가 · 201 · 플로어"
+                  hint="티켓 표기 그대로 · 쉼표 없이 30자까지" error={errors.zone}
+                  onChange={(event) => change('zone', event.target.value)} />
+                {zoneSuggestion && <p role="status" className="flex flex-wrap items-center gap-2 text-sm text-ink">
+                  목록의 ‘{zoneSuggestion}’과 같은 구역인가요?
+                  <button type="button" className="font-bold text-brand-green underline" onClick={() => { change('zone', zoneSuggestion); setZoneTyping(false) }}>이걸로 고르기</button>
+                </p>}
+                <button type="button" className="w-fit text-sm font-bold text-ink-secondary underline" onClick={() => setZoneTyping(false)}>목록에서 고르기</button>
+              </div>
+            : <button type="button" className="w-fit text-sm font-bold text-ink-secondary underline"
+                onClick={() => { if (zoneOptions.some(([value]) => value === draft.zone)) change('zone', ''); setZoneTyping(true) }}>목록에 없어요 · 직접 입력</button>}
+          {!zoneTyping && errors.zone && <p role="alert" className="text-sm text-red-800">{errors.zone}</p>}
         </div> : text('zone', '구역', {
           maxLength: 30, placeholder: '예: A · 가 · 201 · 플로어',
           hint: '공연 정보에 구역 후보가 없어 직접 입력합니다 · 티켓 표기 그대로 · 쉼표 없이 30자까지',

@@ -43,6 +43,19 @@ export function zoneChoices(official: readonly string[], used: readonly { value:
   return [...base, [zone, `${zone} · 목록에 없음`] as const]
 }
 
+/**
+ * 직접 적은 구역이 목록의 어떤 값과 표기만 다른지 찾는다 — 공백·대소문자·끝의 `구역`을 무시한다.
+ * `a 구역`을 적으면 목록의 `A구역`(또는 `A`)을 돌려준다. 같은 자리가 두 표기로 갈라지면 자동구매
+ * 구역 조건이 한쪽만 잡으므로(`AP-REG-009`), 직접 입력을 열어 주되 목록 값으로 되돌릴 길을 둔다.
+ */
+export function sameZoneInList(typed: string, choices: readonly (readonly [string, string])[]): string | null {
+  const key = (value: string) => value.replace(/\s+/g, '').replace(/구역$/, '').toLowerCase()
+  const target = key(typed)
+  if (!target) return null
+  const hit = choices.find(([value]) => value !== typed.trim() && key(value) === target)
+  return hit ? hit[0] : null
+}
+
 export type GradeResult = { faceValueInputRequired: boolean; grades: { name: string; faceValue: number }[] }
 const integer = (value: string) => /^-?\d+$/.test(value.trim()) && Number.isSafeInteger(Number(value))
 const positive = (value: string) => integer(value) && Number(value) > 0
