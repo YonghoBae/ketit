@@ -75,7 +75,9 @@ function MockPurchaseHistoryPage() {
               title={ticket.title}
               badge="KETIT 페이 보관"
               price={order.amount + order.deliveryFee}
-              sub={`${order.paidAtLabel} 결제 · ${order.method}`}
+              // 실제 API 카드(ApiOrderCard)와 같이 공연 일시·공연장을 적는다. 결제 시각만 적으면
+              // "구매한 공연 날짜가 안 나온다"로 읽힌다(목업 빌드에서 받은 피드백).
+              sub={`${ticket.dateLabel} · ${ticket.venue}`}
               to={`/trade/${order.id}`}
               aside={
                 <span className="text-xs font-bold text-brand-green">{orderStatusLabel[order.status]}</span>

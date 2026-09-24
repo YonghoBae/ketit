@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Link, Navigate, useParams } from 'react-router'
 import { CheckIcon } from '../AppShell/icons'
 import { orderOriginLabel, won } from '../data/mockData'
@@ -14,7 +15,10 @@ export default function TradePage() {
 
 function PrototypeTradePage() {
   const { orderId } = useParams()
-  const { getOrder, getTicket, confirmOrder } = useStore()
+  const { getOrder, getTicket, confirmOrder, markTicketSent } = useStore()
+  // 실제 API 화면(OrderChatSummary)과 같은 흐름이다 — 판매자가 전달을 표시하지 않았으면 구매자가
+  // 수령을 기록하고(ESCROW-STATE-010), 그 뒤에만 구매확정이 열린다(ESCROW-STATE-002).
+  const [justReceived, setJustReceived] = useState(false)
   const order = getOrder(orderId ?? '')
   const ticket = order && getTicket(order.ticketId)
 
@@ -173,11 +177,16 @@ function PrototypeTradePage() {
                     구매확정하기
                   </button>
                 ) : (
-                  <div className="flex min-h-[50px] items-center justify-center rounded-md bg-soft px-3 text-center text-sm font-bold text-ink-secondary">
-                    티켓 전달 후 구매확정 가능
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => { markTicketSent(order.id); setJustReceived(true) }}
+                    className="min-h-[50px] rounded-md bg-ink text-base font-bold text-surface transition-opacity hover:opacity-90"
+                  >
+                    티켓 수령 확인
+                  </button>
                 )}
               </div>
+              {justReceived && ticketSent && <p role="status" className="rounded-md bg-green-soft p-3 text-sm text-ink">티켓 수령을 기록했어요. 아직 구매확정은 아니에요 — 이상이 없으면 <b>구매확정하기</b>를 눌러 주세요.</p>}
               <p className="rounded-md border border-line bg-surface p-3 text-xs leading-relaxed text-ink-secondary">
                 티켓 대금은 <b className="font-bold text-ink">공연 시작 후</b> 정산돼요.{' '}
                 <b className="font-bold text-ink">현장 입장 확인을 위함이며</b>, 문제 신고가
