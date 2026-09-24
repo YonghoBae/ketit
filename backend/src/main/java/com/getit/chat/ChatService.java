@@ -188,7 +188,8 @@ public class ChatService {
     }
 
     /**
-     * 화면의 '삭제'. 방도 메시지도 지우지 않고 요청자 목록에서만 감춘다(OFFER-CHAT-011).
+     * 화면의 '삭제'. 지금은 요청자 목록에서만 감추고, 행은 양쪽이 모두 삭제한 지 30일이 지나면
+     * {@link ChatRetentionScheduler}가 지운다(OFFER-CHAT-011).
      * 거래가 끝난 방만 감출 수 있다 — 진행 중인 주문의 주소·PIN 전달이 이 방으로 오기 때문이다.
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)

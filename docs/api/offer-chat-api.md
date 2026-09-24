@@ -444,7 +444,7 @@ Content-Type: image/png
 
 ### DELETE /api/chat-rooms/{roomId}
 
-거래가 끝난 방을 요청자 목록에서만 감춘다. 화면도 '숨기기'로 표시하며 방과 메시지는 지우지 않는다(OFFER-CHAT-011).
+거래가 끝난 방을 삭제한다. 요청자 목록에서만 빠지고 방·메시지 행은 30일 보관 뒤 파기 조건을 만족할 때 지운다(OFFER-CHAT-011). 화면의 이름도 '삭제'다.
 
 - **액터**: `USER`(그 방의 구매자 또는 판매자)
 - **소유 조건**: `GET /api/chat-rooms/{roomId}`와 동일. 불일치는 403 `ROOM_ACCESS_FORBIDDEN`이다.
@@ -461,7 +461,7 @@ Content-Type: image/png
 
 멱등성: 본질적으로 멱등하다. 이미 감춘 방을 다시 감춰도 `204`이고 처음 감춘 시각이 유지된다. `Idempotency-Key`를 요구하지 않는다.
 
-부수 효과: `chat_room` 1행의 해당 컬럼 갱신. `chat_message`·`chat_message_image` 불변. 알림·외부 호출·WebSocket 발행 없음.
+부수 효과: `chat_room` 1행의 해당 컬럼 갱신. 이 요청으로는 `chat_message`·`chat_message_image`가 바뀌지 않는다 — 파기는 §6.2의 보관 스케줄러가 한다. 알림·외부 호출·WebSocket 발행 없음.
 
 오류
 
@@ -478,7 +478,7 @@ Content-Type: image/png
 
 ### POST /api/chat-rooms/{roomId}/restore
 
-요청자가 감춘 방을 일반 채팅 목록에 다시 표시한다(OFFER-CHAT-011).
+요청자가 삭제한 방을 일반 채팅 목록에 다시 표시한다(OFFER-CHAT-011). 화면에는 이 경로를 쓰는 곳이 없다 — 사용자에게는 삭제이기 때문이다. 이미 파기된 방은 404 `CHAT_ROOM_NOT_FOUND`다.
 
 - **액터**: `USER`(그 방의 구매자 또는 판매자)
 - **소유 조건**: `GET /api/chat-rooms/{roomId}`와 동일. 불일치는 403 `ROOM_ACCESS_FORBIDDEN`이다.
@@ -934,6 +934,7 @@ Content-Type: image/png
 | **UNKNOWN 제안가 결제의 대사 결말** | 관리자 대사(`POST /api/admin/payments/{paymentId}/reconcile`, 자동구매 API §5가 정본)의 결과 트랜잭션 | 제안가 결제의 승인 응답이 불명확해 `payment UNKNOWN`·`listing PAYMENT_PENDING`이 된 건은 10분 시계가 더 이상 적용되지 않는다. 대사가 **`SUCCEEDED`로 확정하면 `price_offer.status = 'PAID'`**이며 `reserved_until`이 이미 지났어도 만료시키지 않는다. **`FAILED`로 확정하면 `price_offer.status = 'EXPIRED'`**이고 매물은 `AP-PAY-004`에 따라 `AVAILABLE`로 복귀하며 그 복귀가 `AP-MATCH-001`의 트리거이므로 매칭이 1회 재실행된다. 이 만료도 3회 한도에 포함된 채로 남는다 | OFFER-RESV-007, OFFER-RESV-003 |
 | **주문 생성 트랜잭션의 채팅방 생성** | `POST /api/listings/{listingId}/purchase`, `POST /api/price-offers/{priceOfferId}/purchase`, 에이전트 체결, 더치 체결의 주문 생성 트랜잭션 | 그 `매물 + 구매자` 조합의 `chat_room`을 새로 만들고 `order_id`를 처음부터 채운다. 이 트랜잭션 이전에는 그 조합의 방이 존재하지 않는다. 같은 트랜잭션이므로 주문이 롤백되면 방도 롤백된다. `(listing_id, buyer_id)` 유니크 제약을 지난다 | OFFER-CHAT-001 |
 | **잔여 제안 정리** | 매물이 수락이 아닌 경로로 `AVAILABLE`을 벗어나는 트랜잭션(주문 생성, 판매자의 매물 삭제·비활성화 `LIST-STATE-003`) | 그 매물에 남아있는 `PENDING` 제안을 같은 트랜잭션에서 전부 `REJECTED`로 바꾼다 — 수락(`OFFER-OFFER-009`)이 아닌 경로로 팔리거나 매물이 사라져도 제안이 방치되지 않게 한다 | OFFER-OFFER-013 |
+| **채팅 보관 스케줄러** | 고정 지연 스케줄러(`getit.scheduling.chat-retention-interval`, 기본 1시간) | `buyer_hidden_at`·`seller_hidden_at`이 모두 30일보다 오래됐고 `admin_dispute_chat_audit`에 그 방의 행이 없는 방을 골라, 한 트랜잭션에서 `chat_message_image` → `chat_message` → `chat_room` 순서로 지운다. 한쪽만 삭제한 방, 새 메시지로 삭제가 풀린 방은 대상이 아니다 | OFFER-CHAT-011 |
 | **커밋 이후 WebSocket 발행** | 메시지·제안 관련 모든 결과 트랜잭션의 `afterCommit` | §5의 `MESSAGE_CREATED`·`PRICE_OFFER_EVENT`를 발행한다. 발행 실패는 롤백·상태 변경을 유발하지 않으며 재전송 큐를 두지 않는다 | OFFER-CHAT-009, OFFER-CHAT-010 |
 
 ### 6.3 요구사항 → 구현 지점 (28개 전수)
@@ -948,7 +949,7 @@ Content-Type: image/png
 | OFFER-CHAT-008 | 엔드포인트 1·2의 `unreadCount`, 엔드포인트 5, 두 `last_read_message_id` 컬럼 |
 | OFFER-CHAT-009 | 엔드포인트 4의 부수효과 3, §5.2 커밋 순서 불변식, 내부 트리거 5 |
 | OFFER-CHAT-010 | 엔드포인트 3의 `afterMessageId`, §5.3 재연결 복구 |
-| OFFER-CHAT-011 | 엔드포인트 6·7, `chat_room`의 `buyer_hidden_at`·`seller_hidden_at`, 엔드포인트 1의 일반·숨김 목록 조건과 `canHide`, 메시지 생성 시 자동 복원 |
+| OFFER-CHAT-011 | 엔드포인트 6·7, `chat_room`의 `buyer_hidden_at`·`seller_hidden_at`, 엔드포인트 1의 일반·숨김 목록 조건과 `canHide`, 메시지 생성 시 자동 복원, 내부 트리거 채팅 보관 스케줄러 |
 | OFFER-OFFER-001 | 엔드포인트 7·9의 부수효과(공개가 불변, 매칭 미실행) |
 | OFFER-OFFER-002 | 엔드포인트 7의 400(스키마에 없는 필드), §1.4의 `minOfferedPrice` 파생값. 등록 스키마 자체는 LIST가 정본 |
 | OFFER-OFFER-003 | `listing-api.md`의 `offerAvailable`(자기 매물·`DUTCH`·`negotiable=false`·`AVAILABLE` 아님이면 false), 엔드포인트 7의 409 `OFFER_NOT_ALLOWED` |
