@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
@@ -85,7 +85,7 @@ describe('TradePage', () => {
     const dispute = screen.getByRole('link', { name: '문제 신고' })
     expect(dispute).toHaveAttribute('href', '/trade/order-1/dispute')
     expect(screen.queryByRole('button', { name: '구매확정하기' })).not.toBeInTheDocument()
-    expect(screen.getByText('티켓 전달 후 구매확정 가능')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '티켓 수령 확인' })).toBeInTheDocument()
   })
 
   it('redirects an unknown order id to the market home', () => {
@@ -95,8 +95,16 @@ describe('TradePage', () => {
 
   it('explains that purchase confirmation waits for ticket delivery', () => {
     renderAt('/trade/order-1')
-    expect(screen.getByText('티켓 전달 후 구매확정 가능')).toBeInTheDocument()
     expect(screen.getByText('2. 티켓 전달').closest('li')).toHaveTextContent('대기')
+  })
+
+  it('판매자가 전달을 표시하지 않았으면 구매자가 수령을 기록하고, 그 자리에서 구매확정으로 잇는다', () => {
+    renderAt('/trade/order-1')
+    fireEvent.click(screen.getByRole('button', { name: '티켓 수령 확인' }))
+    // 수령 기록은 구매확정이 아니다(ESCROW-STATE-010) — 버튼이 바뀌고 다음 할 일을 말한다.
+    expect(screen.getByRole('status')).toHaveTextContent('아직 구매확정은 아니에요')
+    expect(screen.getByRole('button', { name: '구매확정하기' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '티켓 수령 확인' })).not.toBeInTheDocument()
   })
 
   it('holds the escrow money while ticket delivery is pending', () => {

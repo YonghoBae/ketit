@@ -39,7 +39,7 @@ const statusLabels = {
 
 // Existing prototype order ids are not server ids. Numeric orders use the existing REST client.
 export default function OrderChatSummary({ orderId }: { orderId: number }) {
-  const { token } = useAuth()
+  const { token, user } = useAuth()
   const request = useCallback(async (): Promise<Order> => {
     if (!token) throw new ApiError(401, 'UNAUTHENTICATED', '로그인이 필요합니다.')
     if (!Number.isSafeInteger(orderId) || orderId <= 0) throw new ApiError(404, 'ORDER_NOT_FOUND', '주문을 찾을 수 없습니다.')
@@ -65,11 +65,13 @@ export default function OrderChatSummary({ orderId }: { orderId: number }) {
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [receiptOpen, setReceiptOpen] = useState(false)
   const [cancelOpen, setCancelOpen] = useState(false)
+  /** 방금 수령을 기록했는가. 기록 뒤에는 `구매확정` 버튼이 하나 더 생길 뿐이라 다음에 할 일이 이어진다는 것이 보이지 않았다(ESCROW-STATE-010). */
+  const [justReceived, setJustReceived] = useState(false)
   const [reason, setReason] = useState('')
-  const mutate = async (action: () => Promise<unknown>) => {
+  const mutate = async (action: () => Promise<unknown>, onDone?: () => void) => {
     if (busy) return
-    setBusy(true); setActionError(null)
-    try { await action(); setConfirmOpen(false); setReceiptOpen(false); setCancelOpen(false); setReason(''); await reload() }
+    setBusy(true); setActionError(null); setJustReceived(false)
+    try { await action(); setConfirmOpen(false); setReceiptOpen(false); setCancelOpen(false); setReason(''); onDone?.(); await reload() }
     catch (cause) { setActionError(cause) }
     finally { setBusy(false) }
   }
@@ -101,6 +103,11 @@ export default function OrderChatSummary({ orderId }: { orderId: number }) {
           {data.allowedActions?.includes('CANCEL') && <Button variant="danger" disabled={busy} onClick={() => setCancelOpen(value => !value)}>판매 취소</Button>}
         </div>
         {cancelOpen && <form className="grid gap-2 rounded-md bg-soft p-3" onSubmit={event => { event.preventDefault(); if (token && reason.trim()) void mutate(() => tradeApi.cancelOrder(token, data.id, data.version, reason.trim())) }}><label className="text-sm font-bold" htmlFor="cancel-reason">취소 사유</label><textarea id="cancel-reason" value={reason} maxLength={500} onChange={event => setReason(limitText(event.target.value, 500))} className="min-h-24 rounded-md border border-line bg-surface p-3" placeholder="구매자에게 전달할 취소 사유를 입력하세요." /><Button type="submit" variant="danger" busy={busy} disabled={!reason.trim()}>취소 확정</Button></form>}
+        {/* 수령 확인은 구매확정이 아니다(ESCROW-STATE-010). 구매확정은 TICKET_SENT에서만 받으므로(ESCROW-STATE-002)
+            같은 자리에서 이어서 누를 수 있게 말해 준다 — 자동으로 확정하지는 않는다. */}
+        {justReceived && data.allowedActions?.includes('CONFIRM') && <p role="status" className="rounded-md bg-green-soft p-3 text-sm text-ink">티켓 수령을 기록했어요. 아직 구매확정은 아니에요 — 이상이 없으면 <b>구매확정</b>을 눌러 주세요.</p>}
+        {/* 구매확정 뒤 리뷰로 가는 길은 구매 목록 카드에만 있었다(S15P21B105-274). 구매자에게만 보인다. */}
+        {data.status === 'CONFIRMED' && user?.id === data.buyerId && <Link className={buttonClass('secondary')} to={`/trade/${data.id}/review`}>리뷰 작성</Link>}
         {data.allowedActions?.includes('MARK_TICKET_SENT') && <p className="text-xs text-ink-secondary">티켓을 보냈다면 전달 완료를 눌러 구매자가 수령 확인과 구매확정을 진행할 수 있게 해주세요.</p>}
       </section>
       {!!actionError && <ChatError error={actionError} retry={() => void reload()} />}
@@ -116,7 +123,7 @@ export default function OrderChatSummary({ orderId }: { orderId: number }) {
         <p className="text-sm leading-6 text-ink-secondary">실제로 티켓을 전달받은 경우에만 확인해주세요. 수령 확인 뒤에는 구매확정 버튼이 열리며, 문제가 있으면 문제 신고를 선택할 수 있어요.</p>
         <div className="mt-4 flex gap-2">
           <Button variant="secondary" disabled={busy} onClick={() => setReceiptOpen(false)}>아직 받지 못했어요</Button>
-          <Button busy={busy} onClick={() => token && void mutate(() => tradeApi.markTicketReceived(token, data.id, data.version))}>수령 확인</Button>
+          <Button busy={busy} onClick={() => token && void mutate(() => tradeApi.markTicketReceived(token, data.id, data.version), () => setJustReceived(true))}>수령 확인</Button>
         </div>
       </Modal>
     </>}
