@@ -52,7 +52,7 @@
 | OFFER-CHAT-008 | Unread count is derived per room from each participant's last_read_message_id without per-message read receipts. |
 | OFFER-CHAT-009 | Sending and listing messages use REST while new-message notification uses WebSocket after the MySQL commit. |
 | OFFER-CHAT-010 | A dropped WebSocket connection never invalidates a message and reconnection recovers gaps by REST from the last read message. |
-| OFFER-CHAT-011 | A participant deletes a closed order's room from their own view only while its rows are kept; a later message brings it back for both participants, and once both participants have deleted it more than 30 days ago and no administrator has reviewed it in a dispute, the room, its messages and their images are purged. |
+| OFFER-CHAT-011 | A participant deletes a closed order's room from their own view only while its rows are kept; a later message brings it back for both participants, and once both participants have deleted it more than 30 days ago, a confirmed order's dispute window has closed, the order has never been disputed and no administrator has reviewed the room in a dispute, the room, its messages and their image rows and files are purged. |
 | OFFER-CHAT-012 | A new message notifies the counterpart only when they are not currently subscribed to that room; the judgement is per room, not per user. |
 | OFFER-OFFER-001 | A price offer never changes listing.price and its acceptance never runs agent matching. |
 | OFFER-OFFER-002 | The seller chooses only negotiable or not at listing registration, with no minimum offer price input. |
@@ -105,10 +105,13 @@
   - 서버는 WebSocket 미수신 메시지를 위한 별도 재전송 큐를 두지 않는다. 복구의 정본은 REST 조회다.
   - 조회는 커서 기반 페이지네이션을 따른다.
 
-- **OFFER-CHAT-011** 참여자는 거래가 끝난 주문의 방을 **삭제**할 수 있다. 삭제는 자기 목록에서만 빠지는 것이고 방·메시지 행은 그대로 남는다. 양쪽 참여자가 모두 삭제한 지 30일이 지나고 관리자가 분쟁에서 그 방을 열람한 기록이 없으면, 방과 메시지·첨부 이미지를 파기한다(2026-09-23 개정).
+- **OFFER-CHAT-011** 참여자는 거래가 끝난 주문의 방을 **삭제**할 수 있다. 삭제는 자기 목록에서만 빠지는 것이고 방·메시지 행은 그대로 남는다. 양쪽 참여자가 모두 삭제한 지 30일이 지나고 아래의 증빙 보존 조건을 모두 만족하면, 방과 메시지·첨부 이미지(행과 디스크 파일)를 파기한다(2026-09-23 개정, 2026-09-24 보존 조건 추가).
   - **사용자에게는 삭제이고, 서버에는 30일 보관이다.** '숨기기'라는 말은 무엇을 위한 동작인지 전해지지 않았고(2026-09-23 사용자 피드백), 사용자가 기대하는 것은 목록 정리다. 메시지는 거래·분쟁 증빙이므로(`ESCROW-DISPUTE-004`) 누르는 즉시 지우지 않고 보관 기간을 둔다. 삭제 확인 창은 30일 보관을 알린다.
   - **파기는 양쪽이 모두 삭제했을 때만 한다.** 한쪽이 아직 목록에 두고 있는 방은 그 사람의 정상적인 대화 기록이다. 30일은 두 번째 삭제 시각부터 센다.
+  - **분쟁을 걸 수 있는 동안은 파기하지 않는다.** 주문이 `CONFIRMED`면 분쟁 접수 기간(`ESCROW-STATE-006`)이 끝나야 한다. 확정은 공연 훨씬 전에도 할 수 있으므로, 이 조건이 없으면 일찍 확정하고 채팅을 지운 거래는 현장 입장이 거절돼 분쟁을 걸 때 이미 증빙이 없다. 취소·환불된 주문은 분쟁 대상이 아니라 이 조건을 보지 않는다.
+  - **분쟁이 한 번이라도 있었던 주문의 방은 파기하지 않는다.** 판정이 끝났어도 그 판정의 근거다.
   - **관리자가 분쟁에서 그 방의 채팅을 열람한 기록(`admin_dispute_chat_audit`)이 있으면 파기하지 않는다.** 판정의 근거가 된 원본이다.
+  - 디스크의 첨부 이미지 파일도 지운다. 행만 지우면 파일이 영원히 남는다. 파일은 행 삭제가 확정된 뒤에 지운다.
   - 파기되면 그 방은 없는 리소스다. 주문 상세에서 방으로 들어가는 경로도 404가 된다.
   - OFFER-CHAT-007의 메시지 삭제 부재와 충돌하지 않는다 — 메시지 단위로는 여전히 아무것도 지울 수 없다.
   - 구매자와 판매자의 숨김은 서로 독립이다. 한쪽이 감춰도 상대 목록·안 읽은 수·메시지는 변하지 않는다.
@@ -224,7 +227,7 @@
 | AC-OFFER-CHAT-008 | 판매자가 마지막으로 읽은 이후 구매자가 메시지 3건 전송 | 판매자가 방 목록을 조회한 뒤 방에 들어가 읽음 처리 | 조회 시 해당 방 안 읽은 수 3, 읽음 처리 후 seller_last_read_id가 최신 메시지 id로 갱신되고 안 읽은 수 0, 메시지별 읽음 레코드 0건 |
 | AC-OFFER-CHAT-009 | WebSocket으로 연결된 두 참여자 | 한쪽이 REST로 메시지를 전송하고 커밋 직후 WebSocket 알림 발송이 실패 | chat_message는 커밋되어 REST 조회로 확인 가능, 롤백 없음, 알림은 커밋 이후에만 발송 시도됨 |
 | AC-OFFER-CHAT-010 | WebSocket 연결이 끊긴 동안 상대가 메시지 4건 전송 | 클라이언트가 재연결해 마지막 읽은 메시지 이후를 REST로 조회 | 누락된 4건이 시간순으로 반환되고 서버측 재전송 큐는 존재하지 않으며 메시지 중복 0건 |
-| AC-OFFER-CHAT-011 | 메시지 1건이 오간 방 하나, 주문은 `PAID` | 구매자가 숨김을 호출하고, 주문을 `CONFIRMED`로 바꾼 뒤 다시 호출·숨김 목록 조회·복원하며, 다시 숨긴 뒤 판매자가 메시지 1건 전송 | `PAID`에서는 409이고 목록에 그대로 남으며 숨김 가능 여부가 거짓. `CONFIRMED`에서는 숨김 성공 후 일반 목록 0건·숨김 목록 1건·판매자 목록 1건이고 원본 행은 불변. 복원하면 구매자 일반 목록 1건이며, 다시 숨긴 뒤 판매자의 새 메시지가 오면 구매자 일반 목록에 되살아나고 안 읽은 수가 반영된다. 비참여자의 숨김·복원은 403. 별도로, 양쪽이 모두 31일 전에 삭제한 방 A와 B, 한쪽만 31일 전에 삭제한 방 C, 양쪽이 29일 전에 삭제한 방 D가 있고 B에는 관리자 분쟁 채팅 열람 기록이 있을 때 보관 스케줄러가 한 번 돌면 A의 방·메시지·첨부 이미지 행만 0건이 되고 B·C·D는 그대로 남는다 |
+| AC-OFFER-CHAT-011 | 메시지 1건이 오간 방 하나, 주문은 `PAID` | 구매자가 숨김을 호출하고, 주문을 `CONFIRMED`로 바꾼 뒤 다시 호출·숨김 목록 조회·복원하며, 다시 숨긴 뒤 판매자가 메시지 1건 전송 | `PAID`에서는 409이고 목록에 그대로 남으며 숨김 가능 여부가 거짓. `CONFIRMED`에서는 숨김 성공 후 일반 목록 0건·숨김 목록 1건·판매자 목록 1건이고 원본 행은 불변. 복원하면 구매자 일반 목록 1건이며, 다시 숨긴 뒤 판매자의 새 메시지가 오면 구매자 일반 목록에 되살아나고 안 읽은 수가 반영된다. 비참여자의 숨김·복원은 403. 별도로, 양쪽이 모두 31일 전에 삭제한 방 A와 B, 한쪽만 31일 전에 삭제한 방 C, 양쪽이 29일 전에 삭제한 방 D가 있고 B에는 관리자 분쟁 채팅 열람 기록이 있을 때 보관 스케줄러가 한 번 돌면 A의 방·메시지·첨부 이미지 행만 0건이 되고 B·C·D는 그대로 남는다. 또, 양쪽이 31일 전에 삭제한 `CONFIRMED` 주문의 방 중 공연 시작이 23시간 전인 방과 60일 뒤인 방은 남고 25시간 전인 방만 파기되며, 판정이 끝난 분쟁이 있는 주문의 방도 남는다. 파기된 방의 첨부 이미지 파일은 디스크에서 사라지고 남은 방의 파일은 그대로다 |
 | AC-OFFER-CHAT-012 | 참여자 둘인 방 하나, 구매자가 푸시 구독 보유 | 구매자가 그 방을 구독하지 않은 채 판매자가 1건 전송, 이어서 구매자가 그 방을 STOMP로 구독한 뒤 1건 더, 다시 구독을 끊고 1건 더 | 구매자 앞 `notification` 행이 2건이고 `WEB_PUSH` 대기줄은 `dedup_key`가 `CHAT_ROOM:{roomId}`라 1줄로 합쳐진다. 구독 중에 보낸 건은 `notification`도 대기줄도 늘리지 않는다. 판매자 앞 알림은 전 구간 0건이고 chat_message는 3건 |
 
 ### 7.2 가격제안

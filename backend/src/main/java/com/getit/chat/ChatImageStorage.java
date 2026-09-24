@@ -26,6 +26,11 @@ public class ChatImageStorage {
         this.root = Path.of(directory).toAbsolutePath().normalize();
     }
 
+    /** 저장 루트. 보관 파기 테스트가 실제 저장 위치에 파일을 두기 위해 쓴다. */
+    Path root() {
+        return root;
+    }
+
     record ValidatedImage(byte[] bytes, String originalName, String mimeType, String extension) { }
 
     List<ValidatedImage> validate(List<MultipartFile> files) {
@@ -100,6 +105,32 @@ public class ChatImageStorage {
             throw ApiException.of(ErrorCode.INTERNAL_ERROR);
         }
         return path.toString();
+    }
+
+    /**
+     * 파기한 메시지의 이미지 파일을 커밋 뒤에 지운다(OFFER-CHAT-011). 롤백되면 행이 살아 있으므로 파일도 둔다.
+     * 저장 경로 밖을 가리키는 값은 건드리지 않는다. 지우지 못한 파일은 로그만 남긴다 — 행은 이미 없다.
+     */
+    void deleteAfterCommit(List<String> filePaths) {
+        if (filePaths.isEmpty()) return;
+        List<Path> paths = new ArrayList<>();
+        for (String filePath : filePaths) {
+            Path path = root.resolve(filePath).normalize();
+            if (path.startsWith(root) && !path.equals(root)) paths.add(path);
+            else log.error("채팅 이미지 경로가 저장소 밖이라 지우지 않음: {}", filePath);
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                for (Path path : paths) {
+                    try {
+                        Files.deleteIfExists(path);
+                    } catch (IOException e) {
+                        log.error("파기한 채팅 이미지 파일 삭제 실패: {}", path, e);
+                    }
+                }
+            }
+        });
     }
 
     Resource resource(String relative) {
