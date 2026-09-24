@@ -36,7 +36,7 @@
 | 엔터티 | 책임 | 소유·기록 주체 | 자동구매에서의 경계 |
 |---|---|---|---|
 | `user` | 회원, 판매자 신뢰점수, 판매 제재 상태 | 회원 본인(프로필), 제재 서비스(`seller_status`) | `seller_status`·`sell_suspended_until`이 매칭 후보와 매물 활성화를 제한한다 |
-| `performance` | KOPIS에서 주 1회 적재한 공연 마스터 | KOPIS 적재 배치 | 에이전트 조건의 최상위 축(`agent.performance_id`) |
+| `performance` | KOPIS에서 매일 밤 적재한 공연 마스터 | KOPIS 적재 배치 | 에이전트 조건의 최상위 축(`agent.performance_id`) |
 | `performance_session` | 공연 회차(날짜·시간) | 판매자가 없으면 생성, 있으면 재사용 | 회차 조건과 자동확정 기준 시각(`starts_at + 24h`)의 원본 |
 | `performance_view` | 로그인 회원의 공연 상세 조회 기록 | 조회한 회원 | 인기 목록의 유일한 근거(`PERF-VIEW-002`). 회원·공연·시각만 갖는다 |
 | `performance_seat_zone` | 공연별 공식 구역 이름과 표시 순서(2026-09-23 신설) | 관리자 | 자동구매 흐름 밖. 매물 등록 폼의 구역 선택지다(`PERF-ZONE-003`). 에이전트의 구역 후보는 이 테이블이 아니라 매물 집계다(`AP-REG-009`) |
@@ -543,7 +543,7 @@ erDiagram
 | 컬럼 | MySQL 타입 | NULL/기본값 | PK/FK | 유니크/인덱스 | API 노출 | 설명 |
 |---|---|---|---|---|---|---|
 | `id` | `BIGINT` | NOT NULL, AI | PK | — | 공개 | 공연 식별자 |
-| `kopis_id` | `VARCHAR(32)` | NOT NULL | — | `ux_performance_kopis` | 비노출 | KOPIS 공연 ID(예: `PF251017`). 주 1회 적재의 멱등 키 |
+| `kopis_id` | `VARCHAR(32)` | NOT NULL | — | `ux_performance_kopis` | 비노출 | KOPIS 공연 ID(예: `PF251017`). 야간 적재의 멱등 키 |
 | `title` | `VARCHAR(255)` | NOT NULL | — | `ix_performance_title (title)` | 공개 | 공연명 |
 | `genre` | `VARCHAR(50)` | NULL | — | — | 공개 | 장르 |
 | `venue_name` | `VARCHAR(255)` | NULL | — | — | 공개 | 공연장명 |
