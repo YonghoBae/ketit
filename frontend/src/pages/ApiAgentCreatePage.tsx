@@ -12,7 +12,7 @@ import Button from '../features/common/Button'
 import { ErrorState, FieldErrors, LoadingState } from '../features/common/AsyncState'
 import ChoiceChips from '../features/common/ChoiceChips'
 import { chipClass } from '../features/common/choiceChipStyles'
-import { recordAt } from '../features/common/datetime'
+import { formatSeoul, recordAt } from '../features/common/datetime'
 import OptionPicker from '../features/common/OptionPicker'
 import SearchField from '../features/market/SearchField'
 import { ShowCard } from '../features/sell/sellControls'
@@ -67,13 +67,13 @@ function rowRangeSummary(min: string, max: string) {
   return ''
 }
 
-const sessionTime = new Intl.DateTimeFormat('ko-KR', {
-  timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', weekday: 'short', hour: 'numeric', minute: '2-digit',
+const sessionTime = (value: string) => formatSeoul(value, {
+  month: 'long', day: 'numeric', weekday: 'short', hour: 'numeric', minute: '2-digit',
 })
 
 function seatSummary(listing: ListingDetail) {
   return [
-    sessionTime.format(new Date(listing.sessionStartsAt)),
+    sessionTime(listing.sessionStartsAt),
     listing.seatGrade,
     listing.seatType === 'RESERVED' && listing.floor !== null ? `${listing.floor}층` : '',
     `${listing.quantity}매`,
@@ -327,7 +327,7 @@ export default function ApiAgentCreatePage() {
   // 이미 보이므로 뺀다). 아무것도 안 골랐으면 비어 있고, 그때는 버튼이 '제한 없음'이라고 말한다.
   const pickedSession = sessions.find((session) => String(session.id) === sessionId)
   const conditionSummary = [
-    pickedSession ? sessionTime.format(new Date(pickedSession.startsAt)) : '',
+    pickedSession ? sessionTime(pickedSession.startsAt) : '',
     seatType ? seatTypeOptions.find(([value]) => value === seatType)?.[1] ?? '' : '',
     seatGrades.join('·'),
     seatType === 'RESERVED' ? floorRangeSummary(minFloor, maxFloor) : '',
@@ -404,7 +404,7 @@ export default function ApiAgentCreatePage() {
           {sessions.length > 0 && <OptionPicker
             label="회차" placeholder="전 회차" sheetTitle="회차 선택"
             value={sessionId} onPick={setSessionId}
-            options={[{ value: '', label: '전 회차' }, ...sessions.map((session) => ({ value: String(session.id), label: sessionTime.format(new Date(session.startsAt)) }))]}
+            options={[{ value: '', label: '전 회차' }, ...sessions.map((session) => ({ value: String(session.id), label: sessionTime(session.startsAt) }))]}
           />}
           <fieldset className="grid min-w-0 gap-2">
             <legend className="mb-1.5 text-sm font-semibold">좌석 형태</legend>
