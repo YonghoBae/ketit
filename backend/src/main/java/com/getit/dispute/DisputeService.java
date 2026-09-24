@@ -69,6 +69,7 @@ public class DisputeService {
 
     private final DisputeRepository disputeRepository;
     private final AdminDisputeQueueReader queueReader;
+    private final MyDisputeReader mineReader;
     private final CursorCodec cursorCodec;
     private final DisputeEvidenceRepository evidenceRepository;
     private final OrderRepository orderRepository;
@@ -85,6 +86,7 @@ public class DisputeService {
     public DisputeService(
             DisputeRepository disputeRepository,
             AdminDisputeQueueReader queueReader,
+            MyDisputeReader mineReader,
             CursorCodec cursorCodec,
             DisputeEvidenceRepository evidenceRepository,
             OrderRepository orderRepository,
@@ -100,6 +102,7 @@ public class DisputeService {
 
         this.disputeRepository = disputeRepository;
         this.queueReader = queueReader;
+        this.mineReader = mineReader;
         this.cursorCodec = cursorCodec;
         this.evidenceRepository = evidenceRepository;
         this.orderRepository = orderRepository;
@@ -118,17 +121,17 @@ public class DisputeService {
 
     /** 현재 구매자가 채팅·거래 화면에서 접수한 분쟁을 최신순으로 돌려준다. */
     @Transactional(readOnly = true)
-    public List<MyDisputeItem> mine() {
+    public CursorPage<MyDisputeItem> mine(CursorPageRequest page) {
         Long buyerId = currentUserProvider.requireUserId();
-        List<Long> orderIds = orderRepository.findAllByBuyerId(buyerId).stream()
-                .map(Order::getId)
-                .toList();
-        if (orderIds.isEmpty()) {
-            return List.of();
+        List<MyDisputeReader.Row> rows = mineReader.findMine(buyerId, page.cursor(), page.fetchSize());
+        boolean hasNext = rows.size() > page.limit();
+        List<MyDisputeReader.Row> items = hasNext ? rows.subList(0, page.limit()) : rows;
+        List<MyDisputeItem> mapped = items.stream().map(MyDisputeReader.Row::toItem).toList();
+        if (!hasNext) {
+            return CursorPage.last(mapped);
         }
-        return disputeRepository.findAllByOrderIdInOrderByCreatedAtDesc(orderIds).stream()
-                .map(MyDisputeItem::of)
-                .toList();
+        MyDisputeReader.Row last = items.get(items.size() - 1);
+        return CursorPage.of(mapped, cursorCodec.encode(new Cursor(last.createdAt(), last.id())));
     }
 
     /**

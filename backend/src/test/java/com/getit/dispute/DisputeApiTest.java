@@ -354,15 +354,61 @@ class DisputeApiTest {
         mockMvc.perform(get("/api/disputes")
                         .header("Authorization", "Bearer " + buyerToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].id").value(disputeId))
-                .andExpect(jsonPath("$[0].orderId").value(orderId))
-                .andExpect(jsonPath("$[0].reason").value("TICKET_NOT_DELIVERED"))
-                .andExpect(jsonPath("$[0].status").value("OPEN"));
+                .andExpect(jsonPath("$.items[0].id").value(disputeId))
+                .andExpect(jsonPath("$.items[0].orderId").value(orderId))
+                .andExpect(jsonPath("$.items[0].reason").value("TICKET_NOT_DELIVERED"))
+                .andExpect(jsonPath("$.items[0].status").value("OPEN"))
+                .andExpect(jsonPath("$.hasNext").value(false))
+                .andExpect(jsonPath("$.nextCursor").doesNotExist());
 
         mockMvc.perform(get("/api/disputes")
                         .header("Authorization", "Bearer " + outsiderToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(0));
+                .andExpect(jsonPath("$.items.length()").value(0));
+    }
+
+    @Test
+    @DisplayName("분쟁 목록은 최신순 커서 페이지다 — 같은 시각이면 id가 경계를 가르고 겹치거나 빠지지 않는다")
+    void buyerDisputeListPagesNewestFirst() throws Exception {
+        long first = openAndGetId("TICKET_NOT_DELIVERED");
+        // 주문당 분쟁 하나는 서비스 규칙이라 DB에 직접 넣어 같은 구매자의 분쟁을 늘린다. 두 건은 같은 시각이다.
+        jdbcClient.sql("UPDATE dispute SET created_at = '2026-09-01 00:00:00' WHERE id = :id").param("id", first).update();
+        for (int i = 0; i < 2; i++) {
+            jdbcClient.sql("""
+                    INSERT INTO dispute(order_id,reason,description,status,created_at,updated_at)
+                    VALUES (:order,'OTHER','페이지 테스트','OPEN','2026-09-02 00:00:00',NOW(6))
+                    """).param("order", orderId).update();
+        }
+        java.util.List<Long> newer = jdbcClient.sql("SELECT id FROM dispute WHERE order_id = :order AND id <> :first ORDER BY id DESC")
+                .param("order", orderId).param("first", first).query(Long.class).list();
+
+        String page1 = mockMvc.perform(get("/api/disputes").param("limit", "2")
+                        .header("Authorization", "Bearer " + buyerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].id").value(newer.get(0)))
+                .andExpect(jsonPath("$.items[1].id").value(newer.get(1)))
+                .andExpect(jsonPath("$.hasNext").value(true))
+                .andReturn().getResponse().getContentAsString();
+        String cursor = com.jayway.jsonpath.JsonPath.read(page1, "$.nextCursor");
+
+        mockMvc.perform(get("/api/disputes").param("limit", "2").param("cursor", cursor)
+                        .header("Authorization", "Bearer " + buyerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(first))
+                .andExpect(jsonPath("$.hasNext").value(false));
+    }
+
+    @Test
+    @DisplayName("분쟁 목록은 모르는 파라미터를 400으로, 범위 밖 limit을 422로 거부한다")
+    void buyerDisputeListRejectsUnknownParameters() throws Exception {
+        mockMvc.perform(get("/api/disputes").param("status", "OPEN")
+                        .header("Authorization", "Bearer " + buyerToken))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+        mockMvc.perform(get("/api/disputes").param("limit", "101")
+                        .header("Authorization", "Bearer " + buyerToken))
+                .andExpect(status().isUnprocessableEntity());
     }
 
     @Test

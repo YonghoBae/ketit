@@ -213,46 +213,51 @@ Authorization: Bearer <access-token>
 
 ### GET /api/disputes
 
-로그인한 구매자가 자기 주문들에 접수한 분쟁을 최신 접수순으로 모두 돌려준다. 마이페이지 "분쟁 심사 내역" 화면이 쓰며, 각 항목에서 `GET /api/disputes/{disputeId}`로 들어간다.
+로그인한 구매자가 자기 주문들에 접수한 분쟁을 최신 접수순 커서 페이지로 돌려준다. 마이페이지 "분쟁 심사 내역" 화면이 쓰며, 각 항목에서 `GET /api/disputes/{disputeId}`로 들어간다.
 
 - **액터**: `USER`(구매자)
 - **소유 조건**: `dispute.order_id`가 가리키는 주문의 `buyer_id = :authUserId`인 행만 반환한다. 다른 사용자의 분쟁은 애초에 결과에 들어오지 않으므로 이 엔드포인트에는 소유 위반 오류가 없다. 판매자로서 받은 분쟁도 들어오지 않는다 — 판매자에게는 이 목록이 없다(`ESCROW-DISPUTE-008`).
 - **헤더**: `Authorization` 필수. 조회 전용이므로 `Idempotency-Key`를 요구하지 않는다.
 - **`version`**: 요구하지 않는다(조회).
-- **쿼리·본문**: 없다. **커서 페이지네이션(자동구매 API §1.3)을 적용하지 않는다** — `cursor`·`limit`·필터를 받지 않고, 해당하는 행 전부를 봉투 없는 JSON 배열 하나로 돌려준다. 주문당 분쟁은 이력을 통틀어 하나이므로(§6.3) 길이는 그 구매자의 주문 수를 넘지 않는다.
-- **정렬**: `dispute.created_at DESC`.
+- **쿼리**: `cursor`·`limit`만 받는다. 공통 커서 규약(자동구매 API §1.3)을 따른다 — `limit`은 1~100이고 기본 20, 범위 밖은 422다. 그 밖의 쿼리 파라미터는 400 `MALFORMED_REQUEST`다. 본문은 없다.
+- **정렬**: `dispute.created_at DESC`, 같은 시각이면 `dispute.id DESC`. 커서는 이 두 축을 쓴다.
+- 주문당 분쟁은 이력을 통틀어 하나라(§6.3) 길이가 주문 수를 넘지 않지만, 주문 수에는 상한이 없어 한 번에 전부 돌려주지 않는다(2026-09-25 개정, 전에는 봉투 없는 배열 하나였다).
 
 요청 예시
 
 ```
-GET /api/disputes
+GET /api/disputes?limit=20
 Authorization: Bearer <access-token>
 ```
 
 응답 `200 OK`
 
 ```json
-[
-  {
-    "id": 91,
-    "orderId": 9142,
-    "reason": "TICKET_NOT_DELIVERED",
-    "status": "OPEN",
-    "resolution": null,
-    "createdAt": "2026-09-03T21:40:00+09:00"
-  },
-  {
-    "id": 88,
-    "orderId": 9107,
-    "reason": "FALSE_ADJACENCY",
-    "status": "RESOLVED",
-    "resolution": "SELLER_WON",
-    "createdAt": "2026-08-29T10:12:00+09:00"
-  }
-]
+{
+  "items": [
+    {
+      "id": 91,
+      "orderId": 9142,
+      "reason": "TICKET_NOT_DELIVERED",
+      "status": "OPEN",
+      "resolution": null,
+      "createdAt": "2026-09-03T21:40:00+09:00"
+    },
+    {
+      "id": 88,
+      "orderId": 9107,
+      "reason": "FALSE_ADJACENCY",
+      "status": "RESOLVED",
+      "resolution": "SELLER_WON",
+      "createdAt": "2026-08-29T10:12:00+09:00"
+    }
+  ],
+  "nextCursor": null,
+  "hasNext": false
+}
 ```
 
-접수한 분쟁이 없으면 `200 OK`와 빈 배열 `[]`이다.
+접수한 분쟁이 없으면 `200 OK`와 `{"items": [], "nextCursor": null, "hasNext": false}`다.
 
 | 필드 | 근거 |
 |---|---|
@@ -271,7 +276,9 @@ Authorization: Bearer <access-token>
 
 | `code` | HTTP | 발생 조건 |
 |---|---|---|
+| `MALFORMED_REQUEST` | 400 | `cursor`·`limit` 밖의 쿼리 파라미터, 해석할 수 없는 `cursor` |
 | `UNAUTHENTICATED` | 401 | 토큰 없음·만료 |
+| `VALIDATION_FAILED` | 422 | `limit`이 1~100 밖 |
 
 - **요구사항**: ESCROW-DISPUTE-008, ESCROW-DISPUTE-002, ESCROW-STATE-007
 
