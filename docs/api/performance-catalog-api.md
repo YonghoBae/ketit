@@ -425,7 +425,7 @@ GET /api/performances/101/seat-options
 
 ### GET /api/performances/{performanceId}/seat-zones
 
-매물 등록 폼이 관리자가 정한 **공식 구역** 목록을 받는다(`PERF-ZONE-002`). 목록이 있으면 폼은 그것만 구역 선택지로 내놓는다(`PERF-ZONE-003`).
+매물 등록 폼이 관리자가 정한 **공식 구역** 목록을 받는다(`PERF-ZONE-002`). 목록이 있으면 폼은 그것을 구역 선택지로 내놓고, 목록에 없는 구역은 직접 입력으로 받는다(`PERF-ZONE-003`).
 
 - **액터**: 누구나(공개 읽기, 인증 불필요). 매물 등록 폼(판매자)이 주 소비자다.
 - **소유 조건**: 없다
@@ -450,7 +450,7 @@ GET /api/performances/403/seat-zones
 - `zones`는 `performance_seat_zone.name`을 `display_order` 오름차순으로 펼친 배열이다. 순서는 관리자가 저장한 순서 그대로다.
 - **매물과 무관하다.** 매물이 0건인 공연에도 목록이 있을 수 있고, 매물에 쓰인 구역을 긁어 세는 `seat-options`(`AP-REG-009`)와 다른 축이다. 그래서 `count`가 없다.
 - 등록된 목록이 없으면 `zones`는 `[]`다. 공연 자체가 없으면 404다 — 빈 목록과 없는 공연은 다르다.
-- **폼의 선택지 우선순위**(`PERF-ZONE-003`): 이 배열이 비어 있지 않으면 이것만, 비어 있으면 `seat-options`의 `zones`를, 둘 다 비면 직접 입력칸을 연다. 서버는 `POST /api/listings`에서 공식 목록 밖의 `zone`을 거부하지 않는다 — 구역 검증은 `LIST-REG-004`가 정본이다(`listing-api.md`).
+- **폼의 선택지 우선순위**(`PERF-ZONE-003`): 이 배열이 비어 있지 않으면 이것을, 비어 있으면 `seat-options`의 `zones`를 선택지로 내놓는다. 둘 다 비었거나 판매자가 `목록에 없어요`를 고르면 직접 입력칸을 연다. 서버는 `POST /api/listings`에서 공식 목록 밖의 `zone`을 거부하지 않는다 — 구역 검증은 `LIST-REG-004`가 정본이다(`listing-api.md`).
 - 자동구매 등록 화면은 이 경로를 부르지 않는다. 그 화면의 구역 후보는 `seat-options`다.
 
 - **상태·`version` 전제조건**: 없다.

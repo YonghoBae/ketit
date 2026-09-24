@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Listing, PerformanceSummary } from '../../api'
-import { SHIPPING_FEE, draftFromListing, listingPayload, newListingDraft, payoutPreview, seoulInput, validateListing, zoneChoices } from './listingForm'
+import { SHIPPING_FEE, draftFromListing, listingPayload, newListingDraft, payoutPreview, seoulInput, validateListing, sameZoneInList, zoneChoices } from './listingForm'
 
 const show: PerformanceSummary = { id: 1, title: '공연', genre: 'CONCERT', venueName: '공연장', posterUrl: null, startsOn: '2026-09-01', endsOn: '2026-10-01' }
 const grades = { faceValueInputRequired: false, grades: [{ name: 'VIP', faceValue: 132000 }] }
@@ -100,5 +100,19 @@ describe('구역 선택지', () => {
   it('채워진 값이 목록에 없으면 그 값을 칩으로 덧붙인다 — 숨기면 보이지 않는 값이 제출된다', () => {
     expect(zoneChoices(['가', '나'], used, '다')).toEqual([['가', '가'], ['나', '나'], ['다', '다 · 목록에 없음']])
     expect(zoneChoices(['가', '나'], used, '가')).toHaveLength(2)
+  })
+})
+
+describe('목록과 표기만 다른 구역', () => {
+  const choices = [['A구역', 'A구역'], ['VIP', 'VIP']] as const
+  it('공백·대소문자·끝의 구역을 무시하고 목록 값을 돌려준다', () => {
+    expect(sameZoneInList('a 구역', choices)).toBe('A구역')
+    expect(sameZoneInList('A', choices)).toBe('A구역')
+    expect(sameZoneInList('vip', choices)).toBe('VIP')
+  })
+  it('목록과 똑같거나 목록에 없는 값이면 권하지 않는다', () => {
+    expect(sameZoneInList('A구역', choices)).toBeNull()
+    expect(sameZoneInList('B', choices)).toBeNull()
+    expect(sameZoneInList('', choices)).toBeNull()
   })
 })
