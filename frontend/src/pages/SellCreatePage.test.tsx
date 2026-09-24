@@ -381,6 +381,72 @@ describe('판매 등록 시트', () => {
 })
 
 describe('가격 입력', () => {
+  it('자동인하 최저가가 시작가보다 높으면 최저가 칸 하나에만 경고하고, 시작가를 치는 동안에는 미룬다', async () => {
+    renderSell()
+    await pickShow(); next()
+    await pickGrade()
+    pickFloor()
+    fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
+    fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5' } })
+    next()
+    fireEvent.click(await screen.findByRole('radio', { name: '자동인하' }, slow))
+    const start = screen.getByLabelText('시작가')
+    const floor = screen.getByLabelText('최저가')
+    // 최저가를 먼저 채우고 시작가를 한 자리씩 친다 — 치는 도중(5,000원)에는 경고하지 않는다.
+    fireEvent.focus(floor); fireEvent.change(floor, { target: { value: '30000' } }); fireEvent.blur(floor)
+    fireEvent.focus(start); fireEvent.change(start, { target: { value: '5' } })
+    expect(screen.queryByText('최저가는 시작가보다 높을 수 없어요.')).not.toBeInTheDocument()
+    fireEvent.change(start, { target: { value: '50000' } }); fireEvent.blur(start)
+    expect(screen.queryByText('최저가는 시작가보다 높을 수 없어요.')).not.toBeInTheDocument()
+    // 최저가를 시작가보다 높게 치면 그 자리에서 경고한다.
+    fireEvent.focus(floor); fireEvent.change(floor, { target: { value: '60000' } })
+    expect(screen.getByText('최저가는 시작가보다 높을 수 없어요.')).toBeInTheDocument()
+    expect(floor).toHaveAttribute('aria-invalid', 'true')
+    expect(start).not.toHaveAttribute('aria-invalid', 'true')
+    // `다음`을 눌러도 같은 문구가 같은 칸에 한 번만 있다.
+    fireEvent.blur(floor); next()
+    expect(await screen.findAllByText('최저가는 시작가보다 높을 수 없어요.')).toHaveLength(1)
+  })
+  it('시작가가 비어 있으면 최저가에 순서 오류를 내지 않는다', async () => {
+    renderSell()
+    await pickShow(); next()
+    await pickGrade()
+    pickFloor()
+    fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
+    fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5' } })
+    next()
+    fireEvent.click(await screen.findByRole('radio', { name: '자동인하' }, slow))
+    fireEvent.change(screen.getByLabelText('최저가'), { target: { value: '30000' } })
+    next()
+    expect(await screen.findByText('시작가는 1,000원 이상의 1,000원 단위로 입력해주세요.')).toBeInTheDocument()
+    expect(screen.queryByText('최저가는 시작가보다 높을 수 없어요.')).not.toBeInTheDocument()
+  })
+  it('구역 칩은 다시 누르면 비우고, 직접 입력한 구역 오류는 좌석 단계에서 막는다', async () => {
+    renderSell()
+    await pickShow(); next()
+    await pickGrade()
+    const zones = await screen.findByRole('radiogroup', { name: '구역' }, slow)
+    fireEvent.click(within(zones).getByRole('radio', { name: 'A' }))
+    expect(within(zones).getByRole('radio', { name: 'A' })).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(within(zones).getByRole('radio', { name: 'A' }))
+    expect(within(zones).getByRole('radio', { name: 'A' })).toHaveAttribute('aria-checked', 'false')
+  })
+  it('구역 후보가 없는 공연에서 쉼표가 든 구역은 좌석 단계의 다음에서 막는다', async () => {
+    const seatOptions = vi.spyOn(listingWorkspace, 'seatOptions').mockResolvedValue({ performanceId: 101, floors: [], zones: [] })
+    const seatZones = vi.spyOn(listingWorkspace, 'seatZones').mockResolvedValue({ performanceId: 101, zones: [] })
+    renderSell()
+    await pickShow(); next()
+    await pickGrade()
+    fireEvent.change(screen.getByLabelText('층'), { target: { value: '1' } })
+    fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
+    fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5' } })
+    fireEvent.change(screen.getByLabelText('구역'), { target: { value: 'A,B' } })
+    next()
+    // 예전에는 좌석 단계가 구역을 검사하지 않아 확인 화면까지 가서 고칠 칸 없는 오류를 받았다.
+    expect(await screen.findByText(/구역명에는 쉼표를 쓸 수 없어요/)).toBeInTheDocument()
+    expect(screen.queryByLabelText('판매가')).not.toBeInTheDocument()
+    seatOptions.mockRestore(); seatZones.mockRestore()
+  })
   it('판매가와 시작가는 정가를 넘으면 그 자리에서 막는다', async () => {
     // `<input type="number">`의 `max`는 더 큰 값을 타이핑하는 걸 막지 않는다 — 상한을 걸어
     // 뒀는데도 `다음`을 눌러야 막혔다. 지금은 치는 즉시 오류가 뜬다.

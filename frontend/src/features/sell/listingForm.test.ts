@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Listing, PerformanceSummary } from '../../api'
-import { SHIPPING_FEE, draftFromListing, listingPayload, newListingDraft, payoutPreview, seoulInput, validateListing } from './listingForm'
+import { SHIPPING_FEE, draftFromListing, listingPayload, newListingDraft, payoutPreview, seoulInput, validateListing, zoneChoices } from './listingForm'
 
 const show: PerformanceSummary = { id: 1, title: '공연', genre: 'CONCERT', venueName: '공연장', posterUrl: null, startsOn: '2026-09-01', endsOn: '2026-10-01' }
 const grades = { faceValueInputRequired: false, grades: [{ name: 'VIP', faceValue: 132000 }] }
@@ -87,5 +87,18 @@ describe('판매자 정산 예정액', () => {
   })
   it.each(['', '0', '-1000', 'abc'])('판매가가 아직 유효하지 않으면 0으로 둔다: %s', (price) => {
     expect(payoutPreview({ ...valid, price }).payout).toBe(0)
+  })
+})
+
+describe('구역 선택지', () => {
+  const used = [{ value: 'A', count: 2 }, { value: 'B', count: 1 }]
+  it('공식 구역이 있으면 그것만, 없으면 매물에 쓰인 구역을 건수와 함께 준다', () => {
+    expect(zoneChoices(['가', '나'], used, '')).toEqual([['가', '가'], ['나', '나']])
+    expect(zoneChoices([], used, '')).toEqual([['A', 'A (2개)'], ['B', 'B (1개)']])
+    expect(zoneChoices([], [], 'A')).toEqual([])
+  })
+  it('채워진 값이 목록에 없으면 그 값을 칩으로 덧붙인다 — 숨기면 보이지 않는 값이 제출된다', () => {
+    expect(zoneChoices(['가', '나'], used, '다')).toEqual([['가', '가'], ['나', '나'], ['다', '다 · 목록에 없음']])
+    expect(zoneChoices(['가', '나'], used, '가')).toHaveLength(2)
   })
 })

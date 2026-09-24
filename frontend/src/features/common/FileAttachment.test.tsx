@@ -22,8 +22,8 @@ describe('FileAttachment', () => {
   it('accepts exact byte limits and rejects oversized and unsupported images', () => {
     expect(validateAttachments([file('a.png', 'image/png', 5242880)], attachmentPolicies.ocr)).toEqual([])
     expect(validateAttachments([file('a.png', 'image/png', 5242881)], attachmentPolicies.ocr)[0]).toContain('5MB')
-    expect(validateAttachments([file('a.png', 'image/webp')], attachmentPolicies.chat)[0]).toContain('허용되지 않는')
-    expect(validateAttachments([file('a.jpg', '')], attachmentPolicies.ocr)[0]).toContain('허용되지 않는')
+    expect(validateAttachments([file('a.png', 'image/webp')], attachmentPolicies.chat)[0]).toContain('JPEG·PNG 파일만 올릴 수 있어요')
+    expect(validateAttachments([file('a.jpg', '')], attachmentPolicies.ocr)[0]).toContain('JPEG·PNG 파일만 올릴 수 있어요')
   })
   it('enforces OCR, chat and independent dispute count limits', () => {
     const images = Array.from({ length: 6 }, (_, i) => file(`${i}.png`))
@@ -43,7 +43,7 @@ describe('FileAttachment', () => {
     expect(screen.getByRole('status')).toHaveTextContent('1개')
     expect(screen.getByAltText('old.png')).toBeInTheDocument()
     expect(screen.queryByAltText('new.png')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '파일 선택' })).toHaveAccessibleDescription(expect.stringContaining('허용되지 않는'))
+    expect(screen.getByRole('button', { name: '파일 선택' })).toHaveAccessibleDescription(expect.stringContaining('JPEG·PNG 파일만 올릴 수 있어요'))
   })
   it('removes files, restores keyboard focus and permits selecting the same file again', () => {
     render(<Harness />)

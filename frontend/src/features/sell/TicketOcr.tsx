@@ -10,7 +10,9 @@ import { ocrSuggestionRows } from './ocrSuggestions'
 function requestMessage(error: unknown): string {
   if (error instanceof ApiError) {
     switch (error.code) {
-      case 'IMAGE_TOO_LARGE': return '5MB 이하의 이미지를 선택해주세요.'
+      case 'IMAGE_TOO_LARGE':
+      // 요청 전체가 서버 상한을 넘으면 컨트롤러에 닿기 전에 413으로 끊긴다. 판매자에게는 같은 말이다.
+      case 'PAYLOAD_TOO_LARGE': return '5MB 이하의 이미지를 선택해주세요.'
       case 'IMAGE_TYPE_NOT_ALLOWED': return 'JPEG 또는 PNG 이미지를 선택해주세요.'
       case 'RATE_LIMITED': return '이미지는 1분에 5회까지 읽을 수 있어요. 잠시 후 다시 시도하거나 직접 입력해주세요.'
       case 'UNAUTHENTICATED': return '로그인 상태를 확인한 후 다시 시도해주세요.'
@@ -68,7 +70,7 @@ export default function TicketOcr({ api, token, disabled, onApply, variant = 'ca
         <option value="normal">정상 판독</option><option value="partial">부분 판독</option><option value="empty">빈 결과</option><option value="network">통신 오류</option>
       </select>
     </label>}
-    <FileAttachment label="티켓 이미지" value={files} onChange={(next) => { clear(); setFiles(next) }} rules={attachmentPolicies.ocr} busy={busy} disabled={disabled} error={error} />
+    <FileAttachment label="티켓 이미지" value={files} onChange={(next) => { clear(); setFiles(next) }} rules={attachmentPolicies.ocr} hint="JPEG·PNG · 새로 고르면 바뀌어요" busy={busy} disabled={disabled} error={error} />
     <div className="flex flex-wrap gap-2">
       <Button disabled={disabled || !files.length} busy={busy} onClick={() => void read()}>{busy ? '티켓 읽는 중…' : error ? '티켓 다시 읽기' : '티켓 읽기'}</Button>
       {(busy || result || error || empty) && <Button variant="secondary" disabled={disabled} onClick={clear}>직접 입력하기</Button>}
@@ -80,7 +82,9 @@ export default function TicketOcr({ api, token, disabled, onApply, variant = 'ca
       {result.performanceId === null && <p className="text-xs">공연은 아래에서 검색해 선택해주세요.</p>}
       <Button disabled={disabled} onClick={() => { onApply(result); setResult(null); setApplied(true) }}>확인한 정보 적용</Button>
     </div>}
-    {empty && <p role="status" className="rounded-md bg-soft p-4 text-sm">읽어낸 정보가 없어요. 사진이 흐리거나 글씨가 가려졌을 수 있어요. 다른 사진을 고르거나 아래에서 직접 입력해주세요.</p>}
+    {/* 사진 탓을 하지 않는다. 서버는 키 없음·타임아웃·모델 오류도 전부 빈 결과로 돌려준다(LIST-OCR-004) —
+        "사진이 흐리거나"라고 적으면 멀쩡한 사진을 다시 찍게 만든다. */}
+    {empty && <p role="status" className="rounded-md bg-soft p-4 text-sm">읽어낸 정보가 없어요. 다른 사진으로 다시 시도하거나 아래에서 직접 입력해주세요.</p>}
     {applied && <p role="status" className="text-sm">입력란에 적용했어요. 공연·회차·좌석을 확인하고 매수와 판매가를 입력해주세요.</p>}
   </section>
 }
