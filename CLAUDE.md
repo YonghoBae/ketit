@@ -128,15 +128,16 @@ MR 제목  <타입>(<범위>): <한국어 설명> [S15P21B105-<번호>]
 
 `master`와 `develop`에는 직접 push하지 않는다. `origin`은 SSAFY GitLab이고 작업은 feature 브랜치로 올려 `develop` 반영은 MR로 한다.
 
-**Jenkins 파이프라인이 있다(`Jenkinsfile`).** GitLab 푸시 웹훅이 깨우고(놓치면 30분 폴링이 줍는다), **모든 브랜치에서** 프론트 `npm run test && npm run build`와 백엔드 `cleanTest test`를 병렬로 돌린다. 재시도는 두지 않는다 — 실패는 실패로 남겨 배포를 막는다.
+**Jenkins 파이프라인이 있다(`Jenkinsfile`).** Jenkins job `getit`(Multibranch, GitLab Branch Source)이 **develop과 열린 MR만** 빌드한다 — 프론트 `npm run test && npm run build`와 백엔드 `cleanTest test`를 병렬로 돌린다. MR은 대상 브랜치와 합친 결과로 테스트하고, 결과는 MR에 파이프라인(`jenkinsci/mr-merge`)으로 뜬다. **MR 없이 push만 한 브랜치는 빌드하지 않는다** — 에이전트가 병렬 브랜치를 여러 개 돌려도 서버를 쓰지 않게 하려는 것이다. GitLab 웹훅(`/gitlab-webhook/post`, push·MR 이벤트)이 깨우고, 5분 주기 스캔이 놓친 것을 줍는다. 재시도는 두지 않는다 — 실패는 실패로 남겨 배포를 막는다. 2026-09-24 전까지는 job이 `*/develop`만 빌드해 브랜치 테스트가 없었다(S15P21B105-288·302).
 
 ```text
 develop  → 개발 환경 자동 배포   https://j15b105.p.ssafy.io:8443  (compose -p getit-dev)
 master   → 사람이 승인한 뒤 운영  https://j15b105.p.ssafy.io       (compose -p deploy)
-그 외     → 테스트만. 배포하지 않는다
+MR       → 테스트만. 배포하지 않는다
+그 외     → 빌드하지 않는다
 ```
 
-한 서버에 두 환경이 compose 프로젝트 이름으로만 갈린다. **`-p`를 빼거나 운영 프로젝트 이름(`deploy`)을 바꾸면 compose가 빈 볼륨을 새로 만들어 운영 데이터가 사라진 것처럼 보인다** — 실제로 한 번 겪었다. 배포 후 `/actuator/health`가 `UP`이 될 때까지 최대 200초 기다리고, 결과는 Mattermost `s15b105` 채널에 올라간다(배포가 있었을 때만 성공 알림).
+한 서버에 두 환경이 compose 프로젝트 이름으로만 갈린다. **`-p`를 빼거나 운영 프로젝트 이름(`deploy`)을 바꾸면 compose가 빈 볼륨을 새로 만들어 운영 데이터가 사라진 것처럼 보인다** — 실제로 한 번 겪었다. 배포 후 `/actuator/health`가 `UP`이 될 때까지 최대 200초 기다리고, 결과는 Mattermost `s15b105` 채널에 올라간다(배포가 있었을 때만 성공 알림). **master 운영 배포는 지금 Jenkins가 돌리지 않는다** — `getit` job이 master를 빌드 대상에서 빼고 있고, 운영용 job `getit-deploy-prod`는 비활성 상태다. `Jenkinsfile`의 master 분기(승인 단계)는 코드로만 남아 있다.
 
 **그래도 테스트 결과는 MR 본문에 직접 적는다.** CI가 도는 것과 리뷰어가 무엇이 검증됐는지 아는 것은 다르다. 적혀 있지 않은 MR은 승인하지 않는다.
 
