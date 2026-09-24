@@ -18,12 +18,16 @@ export const attachmentPolicies = {
   ],
 } satisfies Record<string, AttachmentRule[]>
 
+const formatLabel: Record<string, string> = { 'image/jpeg': 'JPEG', 'image/png': 'PNG', 'video/mp4': 'MP4' }
+/** 거절 문구에 허용 형식을 적는다. HEIC·WebP로 찍힌 사진이 "허용되지 않는 형식"만 듣고는 무엇으로 바꿀지 모른다. */
+const formatNames = (rules: readonly AttachmentRule[]) => [...new Set(rules.flatMap((rule) => rule.mimeTypes.map((type) => formatLabel[type] ?? type)))].join('·')
+
 // Client metadata checks are early feedback only; the server validates actual bytes.
 export function validateAttachments(files: readonly File[], rules: readonly AttachmentRule[]): string[] {
   const errors: string[] = []
   for (const file of files) {
     const rule = rules.find((item) => item.mimeTypes.includes(file.type))
-    if (!rule) errors.push(`${file.name}: 허용되지 않는 파일 형식입니다.`)
+    if (!rule) errors.push(`${file.name}: ${formatNames(rules)} 파일만 올릴 수 있어요.`)
     else if (file.size > rule.maxBytes) errors.push(`${file.name}: ${rule.maxBytes / MB}MB 이하로 선택해주세요.`)
   }
   for (const rule of rules) {

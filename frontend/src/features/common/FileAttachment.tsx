@@ -40,7 +40,9 @@ export default function FileAttachment({ label, value, onChange, rules, hint, di
   const add = (selected: FileList | File[] | null) => {
     if (locked || !selected?.length) return
     const added = Array.from(selected)
-    const next = [...value, ...added]
+    // 한 장만 받는 칸(OCR)은 새로 고르면 바꾼다. 더해 붙이면 늘 개수 초과로 거절돼 `빼기`를 먼저 눌러야 했다.
+    const single = rules.reduce((sum, rule) => sum + rule.maxCount, 0) === 1
+    const next = single ? added : [...value, ...added]
     // 이름·크기 검사 → 통과하면 앞머리 바이트로 실제 형식 검사. 한 파일이라도 걸리면 이번 선택 전체를 거부한다.
     const problems = validateAttachments(next, rules)
     if (problems.length) { setRejection(problems.join(' ')); return }

@@ -25,6 +25,24 @@ export function draftFromListing(item: Listing): ListingDraft {
     stepAmount: String(item.dutch?.stepAmount ?? 1000), stepIntervalMin: String(item.dutch?.stepIntervalMin ?? 10), description: item.description ?? '',
   }
 }
+/**
+ * 자동인하의 최저가가 시작가보다 높을 때의 문구. 즉시 경고와 제출 검증이 같은 문구를 같은 칸(최저가)에
+ * 단다 — 예전에는 즉시 경고는 시작가를, 제출 오류는 최저가를 탓해 같은 문제로 빨간 줄이 두 개 떴다.
+ */
+export const DUTCH_ORDER_MESSAGE = '최저가는 시작가보다 높을 수 없어요.'
+
+/**
+ * 구역 선택지. 공식 구역(`PERF-ZONE-001`)이 있으면 그것, 없으면 그 공연 매물에 이미 쓰인 구역이다.
+ * 이미 채워진 값(사진 판독·기존 매물)이 목록에 없으면 그 값을 칩 하나로 덧붙인다 — 숨기면 아무 칩도
+ * 선택돼 보이지 않는데 값은 그대로 제출된다. 판매자가 그 칩을 다시 눌러 비울 수 있다.
+ */
+export function zoneChoices(official: readonly string[], used: readonly { value: string; count: number }[], current: string): (readonly [string, string])[] {
+  const base = official.length ? official.map((value) => [value, value] as const) : used.map(({ value, count }) => [value, `${value} (${count}개)`] as const)
+  const zone = current.trim()
+  if (!base.length || !zone || base.some(([value]) => value === zone)) return base
+  return [...base, [zone, `${zone} · 목록에 없음`] as const]
+}
+
 export type GradeResult = { faceValueInputRequired: boolean; grades: { name: string; faceValue: number }[] }
 const integer = (value: string) => /^-?\d+$/.test(value.trim()) && Number.isSafeInteger(Number(value))
 const positive = (value: string) => integer(value) && Number(value) > 0
@@ -63,7 +81,9 @@ export function validateListing(draft: ListingDraft, performance: PerformanceSum
   } else if (original?.type !== 'DUTCH') {
     if (!priceUnit(draft.startPrice)) errors.startPrice = '시작가는 1,000원 이상의 1,000원 단위로 입력해주세요.'
     else if (Number(draft.startPrice) > faceValue) errors.startPrice = '시작가는 정가를 넘을 수 없습니다.'
-    if (!priceUnit(draft.floorPrice) || Number(draft.floorPrice) > Number(draft.startPrice)) errors.floorPrice = '최저가는 1,000원 단위이며 시작가 이하여야 합니다.'
+    // 시작가가 아직 틀려 있으면 순서는 따지지 않는다. 빈 시작가는 0이라 어떤 최저가든 "시작가보다 높다"가 된다.
+    if (!priceUnit(draft.floorPrice)) errors.floorPrice = '최저가는 1,000원 이상의 1,000원 단위로 입력해주세요.'
+    else if (priceUnit(draft.startPrice) && Number(draft.floorPrice) > Number(draft.startPrice)) errors.floorPrice = DUTCH_ORDER_MESSAGE
     if (!positive(draft.stepAmount)) errors.stepAmount = '하락폭은 1원 이상의 정수입니다.'
     if (!positive(draft.stepIntervalMin)) errors.stepIntervalMin = '하락 간격은 1분 이상의 정수입니다.'
   } else if (original.dutch && original.dutch.startPrice > faceValue) errors.faceValue = '정가를 기존 더치 시작가보다 낮출 수 없습니다.'

@@ -96,10 +96,25 @@ describe('ticket OCR interaction', () => {
     expect(screen.queryByText('읽은 정보 확인')).not.toBeInTheDocument()
     expect(onApply).not.toHaveBeenCalled()
   })
+  it('한 장만 받으므로 새로 고르면 앞 사진을 바꾸고, 허용 형식을 안내한다', () => {
+    setup()
+    expect(screen.getByText(/JPEG·PNG · 새로 고르면 바뀌어요/)).toBeInTheDocument()
+    upload(new File(['a'], 'first.png', { type: 'image/png' }))
+    upload(new File(['b'], 'second.png', { type: 'image/png' }))
+    // 예전에는 더해 붙여 `사진은 1개까지`로 거절돼 `빼기`를 먼저 눌러야 했다.
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByAltText('first.png')).not.toBeInTheDocument()
+    expect(screen.getByAltText('second.png')).toBeInTheDocument()
+  })
+  it('요청 본문이 서버 상한을 넘은 413도 용량 안내로 보인다', async () => {
+    setup(vi.fn().mockRejectedValue(new ApiError(413, 'PAYLOAD_TOO_LARGE', '요청이 너무 큽니다.')))
+    upload(); readTicket()
+    expect(await screen.findByRole('alert')).toHaveTextContent('5MB 이하의 이미지를 선택해주세요.')
+  })
   it('rejects invalid file metadata before any request', () => {
     const { read } = setup()
     upload(new File(['pdf'], 'ticket.pdf', { type: 'application/pdf' }))
-    expect(screen.getByRole('alert')).toHaveTextContent('허용되지 않는 파일')
+    expect(screen.getByRole('alert')).toHaveTextContent('ticket.pdf: JPEG·PNG 파일만 올릴 수 있어요.')
     expect(screen.getByRole('button', { name: '티켓 읽기' })).toBeDisabled()
     expect(read).not.toHaveBeenCalled()
   })

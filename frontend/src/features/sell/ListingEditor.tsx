@@ -12,7 +12,7 @@ import CharCounter from '../common/CharCounter'
 import { limitText } from '../common/textLength'
 import SearchField from '../market/SearchField'
 import { won } from '../../data/mockData'
-import { draftFromListing, listingPayload, newListingDraft, payoutPreview, seoulInput, validateListing, type GradeResult, type ListingDraft } from './listingForm'
+import { DUTCH_ORDER_MESSAGE, draftFromListing, listingPayload, newListingDraft, payoutPreview, seoulInput, validateListing, zoneChoices, type GradeResult, type ListingDraft } from './listingForm'
 import type { ListingWorkspace, SellerEligibility } from './listingWorkspace'
 import TicketOcr from './TicketOcr'
 import { applyOcrSuggestion } from './ocrSuggestions'
@@ -78,7 +78,8 @@ const STEPS = ['공연·회차', '좌석', '가격·전달', '확인'] as const
 /** 단계별로 보여줄 검증 키. `다음`은 자기 단계의 오류만 막는다. */
 const stepFields: Record<number, string[]> = {
   0: ['performance', 'session'],
-  1: ['quantity', 'numbers', 'floor', 'rowNo', 'seatGrade', 'faceValue'],
+  // 구역이 빠져 있으면 좌석 단계가 구역 오류를 막지 않고, 제출 때 오류를 가진 단계를 못 찾아 확인 화면에 머문다.
+  1: ['quantity', 'numbers', 'floor', 'rowNo', 'zone', 'seatGrade', 'faceValue'],
   2: ['delivery', 'price', 'startPrice', 'floorPrice', 'stepAmount', 'stepIntervalMin'],
   3: ['description', 'form'],
 }
@@ -113,6 +114,8 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
   const [ocrOpen, setOcrOpen] = useState(false)
   const [ocrApplied, setOcrApplied] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
+  /** 지금 타이핑 중인 가격 칸. 자동인하 순서 경고를 시작가를 치는 동안에는 미룬다. */
+  const [editingPrice, setEditingPrice] = useState<keyof ListingDraft | null>(null)
   const [submitError, setSubmitError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
   const submitting = useRef(false)
@@ -239,12 +242,13 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
    * 값을 **타이핑하는 것을 막지 않는다** — 스피너와 폼 검증에만 걸리는데 스피너는 이미
    * 없앴다. 그래서 상한을 걸어 뒀는데도 `다음`을 눌러야 막히는 건 그대로였다.
    */
-  const money = (key: keyof ListingDraft, label: string, opts: { max?: number; overMessage?: string; disabled?: boolean } = {}) => {
+  const money = (key: keyof ListingDraft, label: string, opts: { max?: number; overMessage?: string; disabled?: boolean; liveError?: string } = {}) => {
     const raw = String(draft[key])
     const over = opts.max !== undefined && Number(raw) > opts.max
     return <TextField label={label} inputMode="numeric" className="tabular-nums" disabled={opts.disabled}
       value={raw ? Number(raw).toLocaleString('ko-KR') : ''}
-      error={errors[key] ?? (over ? opts.overMessage : undefined)}
+      error={errors[key] ?? (over ? opts.overMessage : opts.liveError)}
+      onFocus={() => setEditingPrice(key)} onBlur={() => setEditingPrice((current) => current === key ? null : current)}
       onChange={(event) => change(key, event.target.value.replace(/\D/g, '') as never)} />
   }
   const faceValue = grades?.faceValueInputRequired ? Number(draft.faceValue) : grades?.grades.find((grade) => grade.name === draft.seatGrade)?.faceValue
@@ -252,8 +256,11 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
   const errorCount = Object.keys(errors).filter((key) => key !== 'form').length
   const lockedDutch = original?.type === 'DUTCH'
   const preview = payoutPreview(draft)
+  // 시작가를 한 자리씩 치는 동안에는 순서 경고를 미룬다. 최저가 30,000원이 이미 있을 때 50,000을 치면
+  // 첫 `5`에서 경고가 떴다가 사라진다. 최저가는 칠수록 커지기만 하므로 치는 즉시 경고해도 맞다.
   const dutchPriceOrderInvalid = draft.type === 'DUTCH' && Number(draft.startPrice) > 0 && Number(draft.floorPrice) > 0
-    && Number(draft.startPrice) < Number(draft.floorPrice)
+    && Number(draft.startPrice) < Number(draft.floorPrice) && editingPrice !== 'startPrice'
+  const zoneOptions = zoneChoices(managedZones, seatOptions?.zones ?? [], draft.zone)
   const row = (label: string, value: string, strong = false) =>
     <div className={`flex items-center justify-between gap-3 ${strong ? 'text-base font-bold' : 'text-sm'}`}><span>{label}</span><b className="tabular-nums">{value}</b></div>
 
@@ -341,11 +348,13 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
             (`가/나/다`, `A/B/C`, `201·202`) 접미사가 없다. 쉼표만 막는 이유는 그것이 자동구매
             구역 조건의 구분자라서다(`AP-REG-009`) — 쉼표가 든 구역은 어떤 구매자도 조건으로
             적을 수 없다. 그 밖의 글자는 막지 않는다. 공연장 표기를 우리가 좁힐 수 없다. */}
-        {(managedZones.length || seatOptions?.zones.length) ? <div className="grid gap-2">
+        {zoneOptions.length ? <div className="grid gap-2">
           <Label>구역</Label>
-          <ChoiceChips label="구역" options={(managedZones.length ? managedZones.map((value) => [value, value] as const) : seatOptions!.zones.map(({ value, count }) => [value, `${value} (${count}개)`] as const))} value={draft.zone}
-            onToggle={(value) => change('zone', value)} />
-          <p className="text-xs text-ink-secondary">{managedZones.length ? '관리자가 등록한 공연 구역이에요. 티켓에 적힌 구역을 선택해주세요.' : '이 공연에 등록된 티켓의 구역이에요. 목록에 없는 표기는 직접 입력할 수 없어요.'}</p>
+          {/* 구역은 선택 항목이라 고른 칩을 다시 누르면 비운다. */}
+          <ChoiceChips label="구역" options={zoneOptions} value={draft.zone}
+            onToggle={(value) => change('zone', draft.zone === value ? '' : value)} />
+          <p className="text-xs text-ink-secondary">{managedZones.length ? '공연 구역 목록이에요. 티켓의 구역이 없으면 비워 두세요.' : '이 공연 티켓에 쓰인 구역이에요. 티켓의 구역이 없으면 비워 두세요.'}</p>
+          {errors.zone && <p role="alert" className="text-sm text-red-800">{errors.zone}</p>}
         </div> : text('zone', '구역', {
           maxLength: 30, placeholder: '예: A · 가 · 201 · 플로어',
           hint: '공연 정보에 구역 후보가 없어 직접 입력합니다 · 티켓 표기 그대로 · 쉼표 없이 30자까지',
@@ -369,8 +378,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
           <div className="flex"><ToggleChip label="가격제안 허용" on={negotiable} onToggle={setNegotiable} /></div>
         </> : <>
           <fieldset disabled={lockedDutch} className="grid gap-3">
-            <div className="grid grid-cols-2 gap-3">{money('startPrice', '시작가', { max: faceValue, overMessage: '시작가는 정가를 넘을 수 없습니다.' })}{money('floorPrice', '최저가', { max: faceValue, overMessage: '최저가는 정가를 넘을 수 없습니다.' })}</div>
-            {dutchPriceOrderInvalid && <p role="alert" className="text-sm font-semibold text-red-800">시작가는 최저가보다 높거나 같아야 해요. 현재 가격으로는 자동인하를 등록할 수 없습니다.</p>}
+            <div className="grid grid-cols-2 gap-3">{money('startPrice', '시작가', { max: faceValue, overMessage: '시작가는 정가를 넘을 수 없습니다.' })}{money('floorPrice', '최저가', { max: faceValue, overMessage: '최저가는 정가를 넘을 수 없습니다.', liveError: dutchPriceOrderInvalid ? DUTCH_ORDER_MESSAGE : undefined })}</div>
             {/* 인하 폭·주기는 앱이 정한 고정 목록이라 칩이다 — 셀렉트는 `좌석 등급`처럼 개수를
                 데이터가 정하는 목록의 것이다. 옛 매물이 목록 밖 값을 갖고 있으면 그 칩만 덧붙인다. */}
             <div className="grid gap-2"><Label>얼마씩</Label>
