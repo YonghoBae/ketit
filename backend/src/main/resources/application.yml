@@ -174,7 +174,8 @@ getit:
     # (2026-09-18 실측: 250회 중 71번째부터 179회 연속 400, 잠시 쉬면 복구).
     # 0.5초(초당 2회)로는 120회 연속 전부 200이었다. 야간 배치라 느려도 된다.
     min-request-interval: ${KOPIS_MIN_REQUEST_INTERVAL:PT0.5S}
-    cron: ${KOPIS_SYNC_CRON:0 0 4 * * MON}
+    # 매일 04:00(Asia/Seoul, PERF-BATCH-001). 2026-09-25 전까지 기본값이 주 1회(MON)로 남아 요구사항과 어긋나 있었다.
+    cron: ${KOPIS_SYNC_CRON:0 0 4 * * *}
 
   poster:
     # KOPIS 원본 포스터는 한 장이 10MB를 넘기도 한다. 브라우저에는 이 디스크 캐시에
