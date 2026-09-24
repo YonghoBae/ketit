@@ -791,7 +791,7 @@ discountRate     = ⌊(face_value - currentUnitPrice) × 100 / face_value⌋
 | 422 | `IMAGE_TYPE_NOT_ALLOWED` | JPEG·PNG가 아님(바이트 스니핑) |
 | 429 | `RATE_LIMITED` | 사용자당 분당 5회 초과(§5) |
 
-모델 타임아웃·오류·매칭 실패는 이 표에 없다 — 전부 `200 OK` + 전 필드 `null`이다(`LIST-OCR-004`).
+모델 타임아웃·오류·매칭 실패는 이 표에 없다 — 전부 `200 OK` + 전 필드 `null`이다(`LIST-OCR-004`). 화면은 이 응답을 "읽어낸 정보가 없어요" 한 줄로 알리고 직접 입력으로 잇는다.
 
 - **요구사항**: LIST-OCR-001, LIST-OCR-002, LIST-OCR-003, LIST-OCR-004
 
