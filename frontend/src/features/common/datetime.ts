@@ -17,6 +17,13 @@ export function sessionAt(value: string | number | Date): string {
   })
 }
 
+/** `10. 11. (토) 오후 6:42` — `sessionAt`과 같은 회차를 좁은 카드·칩에 싣는 자리. */
+export function sessionShort(value: string | number | Date): string {
+  return new Date(value).toLocaleString('ko-KR', {
+    timeZone: SEOUL, month: 'numeric', day: 'numeric', weekday: 'short', hour: 'numeric', minute: '2-digit',
+  })
+}
+
 /** `2026. 10. 11. 오후 6:42` — 기록 시각처럼 연도가 필요한 자리. */
 export function recordAt(value: string | number | Date): string {
   return new Date(value).toLocaleString('ko-KR', {

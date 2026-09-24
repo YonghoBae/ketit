@@ -10,6 +10,7 @@ import { posterImageUrl } from '../features/common/posterImageUrl'
 import { ShieldIcon } from '../AppShell/icons'
 import { atFloor } from '../features/home-dutch/model'
 import DutchPriceBlock from '../features/ticket/DutchPriceBlock'
+import { sessionAt } from '../features/common/datetime'
 
 const deliveryInfo = {
   PIN: { label: '모바일 PIN', fee: 0 },
@@ -23,9 +24,6 @@ const statusLabel = {
   SUSPENDED_BY_POLICY: '판매 중지', SOLD: '판매 완료',
 } as const
 
-const dateTime = new Intl.DateTimeFormat('ko-KR', {
-  timeZone: 'Asia/Seoul', dateStyle: 'long', timeStyle: 'short',
-})
 
 export default function ApiTicketDetailPage() {
   const { ticketId } = useParams()
@@ -87,7 +85,7 @@ export default function ApiTicketDetailPage() {
             {dutch && <span className="inline-flex rounded-pill border border-orange bg-orange-soft px-2.5 py-1 text-xs font-bold text-ink">자동인하</span>}
           </div>}
           <h2 className="text-xl font-extrabold tracking-[-0.035em] text-balance text-ink">{performanceTitle(performance.title, performance.venueName)}</h2>
-          <p className="mt-1.5 text-sm text-ink-secondary">{dateTime.format(new Date(listing.sessionStartsAt))} · {performance.venueName}</p>
+          <p className="mt-1.5 text-sm text-ink-secondary">{sessionAt(listing.sessionStartsAt)} · {performance.venueName}</p>
         </header>
 
         <div>
@@ -144,8 +142,14 @@ export default function ApiTicketDetailPage() {
           <p className="flex items-center justify-center gap-1 text-xs text-ink-secondary"><ShieldIcon className="size-3.5" />결제 대금은 구매확정까지 KETIT이 보관해요.</p>
           {/* 기다리는 쪽의 행동. 안내문이 "기다리면 내려간다"고만 하면 기다리는 방법은 새로고침뿐이다.
               가격이 내려갈 때마다 자동구매 매칭이 돈다(LIST-DUTCH-004) — 자동인하와 맞물리는 곳이 여기다. */}
-          {dropping && <Link to={`/agents/new?listing=${listing.listingId}`} className="flex min-h-11 items-center justify-center text-sm font-bold text-ink underline underline-offset-4">원하는 가격이 되면 자동구매</Link>}
-        </div> : <p role="status" className="rounded-md bg-soft p-4 text-center text-sm font-bold text-ink-secondary">현재 {statusLabel[listing.status]} 상태라 구매할 수 없어요.</p>}
+          {/* 일반 매물도 같은 자리에 둔다 — 이 가격이 비싸면 "같은 좌석이 더 싸게 나오면"을 걸 곳이 여기뿐이다.
+              같은 매물의 회차·좌석을 채워 연다(`?listing=`). */}
+          <Link to={`/agents/new?listing=${listing.listingId}`} className="flex min-h-11 items-center justify-center text-sm font-bold text-ink underline underline-offset-4">{dropping ? '원하는 가격이 되면 자동구매' : '더 싸게 나오면 자동구매'}</Link>
+        </div> : <div className="grid gap-2">
+          <p role="status" className="rounded-md bg-soft p-4 text-center text-sm font-bold text-ink-secondary">현재 {statusLabel[listing.status]} 상태라 구매할 수 없어요.</p>
+          {/* 팔린 매물은 조건을 옮겨 올 매물이 없으니 공연만 채워 연다. */}
+          <Link to={`/agents/new?performance=${listing.performanceId}`} className="flex min-h-11 items-center justify-center text-sm font-bold text-ink underline underline-offset-4">이 공연 자동구매 걸기</Link>
+        </div>}
       </div>
     </div>
   </div>

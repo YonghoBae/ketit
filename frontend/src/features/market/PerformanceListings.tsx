@@ -70,7 +70,7 @@ export default function PerformanceListings({
       ) : items.length === 0 ? (
         <EmptyNote
           hint="조건을 걸어두면 매물이 등록되는 즉시 알려드려요."
-          action={{ label: '자동구매 걸기', to: '/agents/new' }}
+          action={{ label: '자동구매 걸기', to: `/agents/new?performance=${performance.id}` }}
         >
           지금 살 수 있는 매물이 없어요
         </EmptyNote>

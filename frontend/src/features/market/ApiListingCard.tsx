@@ -5,6 +5,7 @@ import type { ListingSearchItem } from '../../api/useListingSearch'
 import { won } from '../../data/mockData'
 import TicketTear from './TicketTear'
 import PosterImage from '../common/PosterImage'
+import { sessionShort } from '../common/datetime'
 
 const deliveryLabel: Record<string, string> = {
   PIN: '모바일 PIN',
@@ -13,14 +14,11 @@ const deliveryLabel: Record<string, string> = {
   OTHER: '기타',
 }
 
-const sessionDateFormat = new Intl.DateTimeFormat('ko-KR', {
-  month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit',
-})
-
-/** 회차 일시. 기본 카드와 `ApiListingRow`가 같은 포맷을 쓴다 — 여기서 한 번만 정의한다. */
-function sessionDateLabel(sessionStartsAt: string) {
-  return sessionDateFormat.format(new Date(sessionStartsAt))
-}
+/**
+ * 회차 일시. 기본 카드와 `ApiListingRow`가 같은 포맷을 쓴다. 표기는 `datetime.sessionShort`가 정본이다 —
+ * 예전 자체 포맷은 시간대를 지정하지 않아 한국 밖 브라우저에서 회차 시각이 달라졌다.
+ */
+const sessionDateLabel = (sessionStartsAt: string) => sessionShort(sessionStartsAt)
 
 type SeatFields = {
   seatType: 'RESERVED' | 'STANDING'

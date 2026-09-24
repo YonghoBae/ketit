@@ -529,6 +529,24 @@ describe('티켓 상세에서 들어온 자동구매 등록', () => {
     expect(posted(requests)).toMatchObject({ performanceId: 101, sessionId: null, seatGrades: [], minFloor: null, maxFloor: null })
   })
 
+  it('공연 상세에서 들어오면(?performance=) 공연만 채우고 좌석 조건은 비워 둔다', async () => {
+    const requests: { url: string; init?: RequestInit }[] = []
+    stubApi(requests)
+    const user = userEvent.setup()
+    render(<MemoryRouter initialEntries={['/agents/new?performance=101']}><ApiAgentCreatePage /></MemoryRouter>)
+
+    expect(await screen.findByRole('button', { name: '다른 공연 고르기' })).toBeInTheDocument()
+    expect(screen.getByText('뮤지컬 데스노트')).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: /같은 좌석 조건/ })).not.toBeInTheDocument()
+    expect(requests.some(({ url }) => url.includes('/api/listings/'))).toBe(false)
+
+    await pickCard(user)
+    await user.type(screen.getByLabelText('장당 최대가격'), '9000')
+    await user.click(screen.getByRole('button', { name: '자동구매 등록하기' }))
+    await waitFor(() => expect(posted(requests)).toBeTruthy())
+    expect(posted(requests)).toMatchObject({ performanceId: 101, sessionId: null, seatGrades: [] })
+  })
+
   it('매물을 못 읽으면 빈 폼으로 등록을 이어 간다', async () => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)

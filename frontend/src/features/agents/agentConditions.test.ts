@@ -19,6 +19,14 @@ describe('conditionChips', () => {
     expect(conditionChips(base)).toEqual(['120,000원 이하', '2매', '전체 회차'])
   })
 
+  it('회차는 DB id가 아니라 일시로 적고, 일시를 모르면 지정 회차라고만 적는다', () => {
+    const picked = { ...base, sessionId: 733 }
+    expect(conditionChips(picked, '2026-10-11T18:42:00+09:00')[2]).toBe('10. 11. (일) 오후 6:42')
+    expect(conditionChips(picked)[2]).toBe('지정 회차')
+    expect(conditionRows(picked, '2026-10-11T18:42:00+09:00').find((row) => row.label === '회차')?.value).toBe('10월 11일 (일) 오후 6:42')
+    expect([...conditionChips(picked), ...conditionRows(picked).map((row) => row.value)].join(' ')).not.toMatch(/#733/)
+  })
+
   it('고른 조건만 칩이 된다', () => {
     const chips = conditionChips({
       ...base, seatType: 'RESERVED', seatGrades: ['VIP', 'R석'], minFloor: 1, maxFloor: 2,

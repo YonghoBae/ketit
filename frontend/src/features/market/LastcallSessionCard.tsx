@@ -4,10 +4,8 @@ import { won } from '../../data/mockData'
 import PosterImage from '../common/PosterImage'
 import { performanceTitle } from './performanceTitle'
 import TicketTear from './TicketTear'
+import { sessionShort } from '../common/datetime'
 
-const sessionDateFormat = new Intl.DateTimeFormat('ko-KR', {
-  month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit',
-})
 
 /**
  * 임박 공연 회차 카드. **몇 건이든 한 모양이고 항상 공연 상세로 보낸다.**
@@ -52,7 +50,7 @@ export default function LastcallSessionCard({ item }: { item: LastcallItem }) {
             <span className="rounded-pill bg-orange-soft px-2 py-0.5 text-xs font-semibold">자동인하</span>
           )}
           <span className="ml-auto text-xs text-ink-secondary">
-            {sessionDateFormat.format(new Date(item.sessionStartsAt))}
+            {sessionShort(item.sessionStartsAt)}
           </span>
         </div>
         <h3 className="truncate text-[13px] font-medium text-ink-secondary">{title}</h3>
