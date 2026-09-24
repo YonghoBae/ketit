@@ -35,7 +35,7 @@ describe('AgentMatchPage', () => {
       '휴대전화 인증 · ★ 4.8점 (14건 거래)',
     )
     expect(screen.getByText('양도 방식').nextElementSibling).toHaveTextContent(
-      '모바일 공식 양도 (배송비 0원)',
+      '모바일 PIN',
     )
   })
 

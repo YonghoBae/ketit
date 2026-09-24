@@ -6,13 +6,8 @@ import { won } from '../../data/mockData'
 import TicketTear from './TicketTear'
 import PosterImage from '../common/PosterImage'
 import { sessionShort } from '../common/datetime'
+import { deliveryLabel } from '../common/deliveryLabels'
 
-const deliveryLabel: Record<string, string> = {
-  PIN: '모바일 PIN',
-  ONSITE: '현장 전달',
-  SHIPPING: '배송',
-  OTHER: '기타',
-}
 
 /**
  * 회차 일시. 기본 카드와 `ApiListingRow`가 같은 포맷을 쓴다. 표기는 `datetime.sessionShort`가 정본이다 —
@@ -66,7 +61,7 @@ export default function ApiListingCard({
 }) {
   const date = sessionDateLabel(item.sessionStartsAt)
   const seat = seatLabel(item)
-  const delivery = item.delivery.map((value) => deliveryLabel[value] ?? value).join(', ')
+  const delivery = item.delivery.map((value) => deliveryLabel(value)).join(', ')
   const discount = item.faceValue > 0 ? Math.round((1 - item.unitPrice / item.faceValue) * 100) : 0
   const badges = (
     <>

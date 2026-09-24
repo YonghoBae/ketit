@@ -142,8 +142,8 @@ describe('TicketDetailPage', () => {
     const user = userEvent.setup()
     renderAt('/tickets/jekyll')
     // 칩은 원본처럼 두 줄이라 접근성 이름에 보조 문구가 함께 들어간다.
-    const official = screen.getByRole('button', { name: /^공식 양도/ })
-    const pickup = screen.getByRole('button', { name: /^직접 수령/ })
+    const official = screen.getByRole('button', { name: /^모바일 PIN/ })
+    const pickup = screen.getByRole('button', { name: /^현장 전달/ })
     expect(official).toHaveAttribute('aria-pressed', 'true')
     await user.click(pickup)
     expect(pickup).toHaveAttribute('aria-pressed', 'true')

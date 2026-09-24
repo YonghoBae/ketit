@@ -88,8 +88,8 @@ describe('ApiTicketDetailPage', () => {
     mockApi()
     renderPage()
     await screen.findByText('티켓요정')
-    expect(screen.queryByRole('button', { name: /실물 배송/ })).not.toBeInTheDocument()
-    expect(screen.getByText('전달').nextElementSibling).toHaveTextContent('실물 배송')
+    expect(screen.queryByRole('button', { name: /배송/ })).not.toBeInTheDocument()
+    expect(screen.getByText('전달').nextElementSibling).toHaveTextContent('배송')
   })
 
   it('does not expose purchase or offer actions for a sold listing', async () => {

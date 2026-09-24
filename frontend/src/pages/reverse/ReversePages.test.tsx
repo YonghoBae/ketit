@@ -52,7 +52,7 @@ describe('ReverseSetupPage', () => {
     renderAt('/reverse/new?listing=rv-laughs')
     expect(screen.getByRole('heading', { level: 1, name: '자동구매 설정' })).toBeInTheDocument()
     expect(screen.getByLabelText('목표 구매가')).toHaveValue(158000)
-    expect(screen.getByText('3,000원 (지류 · 실물배송)')).toBeInTheDocument()
+    expect(screen.getByText('3,000원 (지류 · 배송)')).toBeInTheDocument()
     expect(screen.getByText('161,000원')).toBeInTheDocument()
   })
 

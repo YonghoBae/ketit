@@ -16,10 +16,8 @@ import Button from '../common/Button'
 import { buttonClass } from '../common/buttonStyles'
 import { limitText } from '../common/textLength'
 import Modal from '../common/Modal'
+import { deliveryLabel } from '../common/deliveryLabels'
 
-const deliveryLabels: Record<string, string> = {
-  PIN: '모바일 PIN', ONSITE: '현장 수령', SHIPPING: '실물 배송', OTHER: '기타',
-}
 
 /** `1층 A구역 9열` — 없는 칸은 건너뛴다. 좌석 지정이 아닌 스탠딩은 등급만 남는다. */
 function seatLine(listing: NonNullable<Order['listing']>): string {
@@ -89,7 +87,7 @@ export default function OrderChatSummary({ orderId }: { orderId: number }) {
         <dl className="grid grid-cols-2 gap-2 text-sm">
           <div><dt className="text-xs text-ink-secondary">좌석</dt><dd className="font-bold">{seatLine(data.listing)}</dd></div>
           <div><dt className="text-xs text-ink-secondary">매수</dt><dd className="font-bold">{data.quantity}매</dd></div>
-          {data.deliveryMethod && <div><dt className="text-xs text-ink-secondary">전달 방법</dt><dd className="font-bold">{deliveryLabels[data.deliveryMethod] ?? data.deliveryMethod}</dd></div>}
+          {data.deliveryMethod && <div><dt className="text-xs text-ink-secondary">전달 방법</dt><dd className="font-bold">{deliveryLabel(data.deliveryMethod)}</dd></div>}
           <div><dt className="text-xs text-ink-secondary">결제 금액</dt><dd className="font-bold">{won(data.totalAmount)}</dd></div>
         </dl>
         <p className="text-xs text-ink-secondary">주문번호 {data.id}</p>
