@@ -40,7 +40,7 @@ export default function PickerField({ label, labelledBy, text, placeholder, titl
         aria-labelledby={labelledBy ? `${labelledBy} ${triggerId}` : undefined}
         aria-invalid={invalid ? true : undefined} aria-haspopup="dialog" aria-expanded={open} disabled={disabled}
         className={`${triggerClass} flex items-center justify-between gap-2 text-left`} onClick={() => setOpen(true)}>
-        <span className={`min-w-0 truncate ${text ? 'text-ink' : 'text-ink-secondary'}`}>{text || placeholder}</span>
+        <span className={`min-w-0 break-words py-2 [overflow-wrap:anywhere] ${text ? 'text-ink' : 'text-ink-secondary'}`}>{text || placeholder}</span>
         <ChevronLeftIcon className="size-4 shrink-0 -rotate-90 text-ink-secondary" aria-hidden="true" />
       </button>
       <Modal open={open} onClose={() => setOpen(false)} title={title ?? label} placement="bottom">{children(() => setOpen(false))}</Modal>
