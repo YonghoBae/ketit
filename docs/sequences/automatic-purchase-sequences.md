@@ -1010,7 +1010,7 @@ sequenceDiagram
         Buyer->>API: POST /api/orders/9107/confirm with version + Idempotency-Key
         rect rgb(226, 240, 255)
             Note over API,DB: 확정 트랜잭션. 외부 호출 0회. AP-ORDER-002
-            API->>DB: order PAID 또는 TICKET_SENT → CONFIRMED, version 1 증가
+            API->>DB: order TICKET_SENT → CONFIRMED, version 1 증가. PAID는 409 ORDER_NOT_MUTABLE(ESCROW-STATE-002)
             API->>DB: INSERT settlement status=REQUESTED, amount=order.total_amount, 수수료 0원, linked_account_id 바인딩, provider_request_id UUID 와 institution_tx_id 20자리 난수 배정. ERD 3.11 은 두 컬럼을 NOT NULL 로 둔다
             DB-->>API: commit
         end

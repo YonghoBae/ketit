@@ -39,6 +39,7 @@
 | `performance` | KOPIS에서 주 1회 적재한 공연 마스터 | KOPIS 적재 배치 | 에이전트 조건의 최상위 축(`agent.performance_id`) |
 | `performance_session` | 공연 회차(날짜·시간) | 판매자가 없으면 생성, 있으면 재사용 | 회차 조건과 자동확정 기준 시각(`starts_at + 24h`)의 원본 |
 | `performance_view` | 로그인 회원의 공연 상세 조회 기록 | 조회한 회원 | 인기 목록의 유일한 근거(`PERF-VIEW-002`). 회원·공연·시각만 갖는다 |
+| `performance_seat_zone` | 공연별 공식 구역 이름과 표시 순서(2026-09-23 신설) | 관리자 | 자동구매 흐름 밖. 매물 등록 폼의 구역 선택지다(`PERF-ZONE-003`). 에이전트의 구역 후보는 이 테이블이 아니라 매물 집계다(`AP-REG-009`) |
 | `linked_account` | 1원 인증을 마친 입금 계좌 | 계좌 소유자(판매자) | 정산 수취 계좌. 환불은 토스페이먼츠 카드 취소로 처리하므로 구매자는 이 테이블을 쓰지 않는다. `verified_at`이 NULL이면 이체 대상이 아니다 |
 | `payment_method` | 토스페이먼츠 빌링키와 마스킹 카드 정보 | 구매자·판매자 | 구매자에게는 자동구매 승인의 유일한 결제 수단이고, 판매자에게는 취소 페널티 청구 대상이다(`ESCROW-PT-001`, 2026-09-01 개정 — 매물 등록 전제조건이 됐다). 카드번호 전체와 CVC는 저장하지 않는다 |
 | `listing` | 판매 매물과 좌석·거래방식·가격 스냅샷의 원본 | 판매자 | 매칭의 대상이며 행 잠금으로 이중 판매를 막는 동시성 경계 |
@@ -121,6 +122,7 @@ erDiagram
   USER ||--o{ POINT_TRANSACTION : earns_spends
   ORDER ||--o| CANCELLATION_PENALTY : incurs
   USER ||--o{ CANCELLATION_PENALTY : owes
+  PERFORMANCE ||--o{ PERFORMANCE_SEAT_ZONE : names
 
   USER {
     bigint id PK
@@ -433,6 +435,14 @@ erDiagram
     int skipped_count
     boolean budget_exhausted
     json failures
+    datetime created_at
+  }
+
+  PERFORMANCE_SEAT_ZONE {
+    bigint id PK
+    bigint performance_id FK
+    varchar name "공연 안에서 유일"
+    int display_order
     datetime created_at
   }
 
@@ -1058,7 +1068,7 @@ erDiagram
 | `auth` | `VARCHAR(64)` | NOT NULL | — | — | 비노출 | 본문 암호화 인증 비밀값. `p256dh`와 같은 이유로 비노출이다 |
 | `created_at` | `DATETIME(6)` | NOT NULL | — | — | 비노출 | 구독 등록 시각 |
 
-`endpoint` 유니크가 동일 endpoint 등록을 멱등하게 만들고, `(user_id, installation_id)` 유니크가 같은 브라우저 설치의 갱신된 endpoint를 한 행으로 유지한다. 다른 설치의 구독은 각각 남아 여러 기기로 알림을 보낼 수 있다. 길이 512는 utf8mb4에서 2048바이트로 MySQL 인덱스 한도 3072 안이며, 애플 엔드포인트는 200자 안쪽이고 FCM이 가장 길다.
+`endpoint` 유니크가 동일 endpoint 등록을 멱등하게 만들고, `(user_id, installation_id)` 유니크가 같은 브라우저 설치의 갱신된 endpoint를 한 행으로 유지한다(`ACC-PUSH-005`). 다른 설치의 구독은 각각 남아 여러 기기로 알림을 보낼 수 있다. 길이 512는 utf8mb4에서 2048바이트로 MySQL 인덱스 한도 3072 안이며, 애플 엔드포인트는 200자 안쪽이고 FCM이 가장 길다.
 
 ### 3.30 `notification_channel_setting` (2026-09-09 신설)
 
@@ -1119,6 +1129,22 @@ erDiagram
 | `created_at` | `DATETIME(6)` | NOT NULL | — | — | 본인 | 찜한 시각. 목록 정렬 기준 |
 
 **행을 지우는 것은 사용자의 해제뿐이다**(`PERF-WISH-003`). 매물이 없어져도, 공연 기간이 끝나도 서버가 지우지 않는다 — 기간은 배치가 다시 읽어 고칠 수 있고(`PERF-BATCH-011`), 목록에서 빼는 것으로 충분하다.
+
+### 3.34 `performance_seat_zone` (2026-09-23 신설)
+
+| 컬럼 | MySQL 타입 | NULL/기본값 | PK/FK | 유니크/인덱스 | API 노출 | 설명 |
+|---|---|---|---|---|---|---|
+| `id` | `BIGINT` | NOT NULL, AI | PK | — | 비노출 | 행 식별자 |
+| `performance_id` | `BIGINT` | NOT NULL | FK → `performance.id` `ON DELETE CASCADE` | `uk_performance_seat_zone_name` | 공개 | 소속 공연 |
+| `name` | `VARCHAR(30)` | NOT NULL | — | `uk_performance_seat_zone_name (performance_id, name)` | 공개 | 공식 구역 이름. 앞뒤 공백을 걷어내고 쉼표가 없는 30자 이하 값만 들어온다(`PERF-ZONE-001`). 매물의 `listing.zone`과 FK로 잇지 않는다 — 매물은 여전히 문자열을 저장한다(`LIST-REG-004`) |
+| `display_order` | `INT` | NOT NULL | — | — | 비노출(순서로만 드러남) | 표시 순서. 관리자가 저장한 배열의 위치 `0, 1, 2, …`다. 조회는 이 값의 오름차순이다(`PERF-ZONE-002`) |
+| `created_at` | `DATETIME(6)` | NOT NULL, DEFAULT `CURRENT_TIMESTAMP(6)` | — | — | 비노출 | 생성 시각 |
+
+**행을 고치지 않고 통째로 갈아 끼운다**(`PERF-ZONE-001`). 저장은 그 공연의 행을 모두 지우고 배열 순서대로 다시 넣는 한 트랜잭션이므로 `updated_at`과 `version`이 없다. 행이 0건이면 그 공연은 구역 관리를 하지 않는 것이다.
+
+**`uk_performance_seat_zone_name`은 테이블 기본 정렬 규칙 `utf8mb4_0900_ai_ci`를 따른다.** 대소문자·악센트만 다른 두 이름은 같은 값으로 충돌한다. 애플리케이션의 중복 검사는 대소문자를 구분하므로, 그런 두 이름을 한 번에 저장하면 422가 아니라 유니크 위반으로 떨어진다.
+
+**`ON DELETE CASCADE`는 §4.4의 `RESTRICT` 원칙의 예외다.** 공식 구역은 거래 데이터가 아니라 공연에 딸린 표시용 목록이라 공연 없이 남을 이유가 없다. 다만 `performance`를 지우는 경로가 없으므로(`PERF-BATCH-008`) 실제로 발동하지 않는다.
 
 ## 4. 제약과 인덱스
 
@@ -1200,6 +1226,7 @@ CREATE UNIQUE INDEX ux_notification_delivery_dedup ON notification_delivery (use
 | `ix_view_dedup` | `performance_view (user_id, performance_id, viewed_at)` | PERF-VIEW-001 같은 회원·공연의 한 시간 창 중복 판정, PERF-VIEW-004 본인의 최근 본 공연 조회 |
 | `ix_view_ranking` | `performance_view (viewed_at, performance_id)` | PERF-VIEW-002 최근 24시간 조회 수 집계 |
 | `ux_wish_member` | `performance_wish (user_id, performance_id)` | PERF-WISH-001 회원별·공연별 찜 유일성. 찜 목록 조회도 이 인덱스를 탄다 |
+| `uk_performance_seat_zone_name` | `performance_seat_zone (performance_id, name)` UNIQUE | PERF-ZONE-001 공연 안 구역 이름 유일성. 선두 컬럼이 PERF-ZONE-002의 공연별 조회도 받는다(정렬 `display_order`는 filesort, 공연당 최대 100행) |
 | `ux_linked_account_user_no` | `linked_account (user_id, account_no)` | 같은 계좌 중복 연결 방지 |
 | `ix_idempotency_created` | `idempotency_record (created_at)` | 보관 기간 경과분 정리 |
 | `ix_user_session_user` | `user_session (user_id, revoked_at)` | ACC-AUTH-006·ACC-AUTH-007 로그인·로그아웃 시 그 사용자의 유효 세션 조회 |
@@ -1227,7 +1254,7 @@ CREATE UNIQUE INDEX ux_notification_delivery_dedup ON notification_delivery (use
 
 ### 4.4 외래키와 삭제 정책
 
-거래·금융 데이터는 삭제하지 않는다. 모든 외래키는 기본 동작인 `RESTRICT`를 쓰고 `CASCADE` 삭제를 두지 않는다. 예외는 `listing_dutch`(`listing_id`)와 `dispute_evidence`(`dispute_id`)로, 부모가 삭제될 수 있는 경로가 없으므로 실질적으로 동일하다. `financial_operation`의 소유 참조는 다형이므로 FK가 없고(§1), `notification.ref_id`는 논리 참조다. `chat_room`의 두 `last_read_message_id`도 논리 참조다 — `chat_room` → `chat_message` → `chat_room`의 순환 FK를 만들지 않기 위해서다(§3.22).
+거래·금융 데이터는 삭제하지 않는다. 모든 외래키는 기본 동작인 `RESTRICT`를 쓰고 `CASCADE` 삭제를 두지 않는다. 예외는 `listing_dutch`(`listing_id`)와 `dispute_evidence`(`dispute_id`)로, 부모가 삭제될 수 있는 경로가 없으므로 실질적으로 동일하다. `performance_seat_zone`(`performance_id`)은 `ON DELETE CASCADE`를 선언한 유일한 FK인데, `performance`를 지우는 경로가 없으므로(`PERF-BATCH-008`) 역시 발동하지 않는다(§3.34). `financial_operation`의 소유 참조는 다형이므로 FK가 없고(§1), `notification.ref_id`는 논리 참조다. `chat_room`의 두 `last_read_message_id`도 논리 참조다 — `chat_room` → `chat_message` → `chat_room`의 순환 FK를 만들지 않기 위해서다(§3.22).
 
 `listing`을 물리적으로 삭제하는 경로는 존재하지 않는다. `price_offer`·`chat_room`이 `listing_id`를 `RESTRICT`로 참조하므로 물리 삭제는 애초에 불가능할뿐더러, 이 시스템은 이력 유무와 무관하게 어떤 비즈니스 데이터도 물리 삭제하지 않는 방식을 택한다. 판매자의 매물 숨기기(`LIST-STATE-003`)와 영구 삭제(`LIST-STATE-009`) 둘 다 `listing.deleted_at`에 시각을 쓰는 소프트 삭제이며(§3.6), 영구 삭제는 여기에 `listing.permanently_deleted_at`까지 함께 써서 되돌릴 수 없게 만드는 것뿐이다.
 
@@ -1324,7 +1351,8 @@ DB 제약으로 표현하지 않고 애플리케이션에서 검증하는 규칙
 |---|---|---|---|
 | (신규) | `PAID` | 결제 결과 서비스 | `payment SUCCEEDED`, `ux_order_payment`·`ux_order_listing`·`ux_order_agent` 통과 |
 | `PAID` | `TICKET_SENT` | 판매자 | `version` 일치. 이행 표시일 뿐 구매확정이 아니다 |
-| `PAID`, `TICKET_SENT` | `CONFIRMED` | 구매자(구매확정) | `version` 일치, 분쟁 없음. 같은 트랜잭션에서 `settlement REQUESTED` 생성 |
+| `PAID` | `TICKET_SENT` | 구매자(수령 확인) | `version` 일치. 판매자가 표시를 빠뜨린 주문의 수령 기록이며 새 화살표가 아니다. `settlement`을 만들지 않는다(`ESCROW-STATE-010`) |
+| `TICKET_SENT` | `CONFIRMED` | 구매자(구매확정) | `TICKET_SENT`에서만(`ESCROW-STATE-002`), `version` 일치, 분쟁 없음. 같은 트랜잭션에서 `settlement REQUESTED` 생성 |
 | `PAID`, `TICKET_SENT` | `CONFIRMED` | 자동확정 스케줄러 | 회차 `starts_at + 24h` 경과, `DISPUTED` 아님. 같은 트랜잭션에서 `settlement REQUESTED` 생성 |
 | `PAID` | `REFUND_PENDING` | 판매자(취소) | `status = 'PAID'`(티켓 전송 전), `version` 일치. `refund REQUESTED`(`cause = SELLER_CANCEL`)를 같은 트랜잭션에서 생성 |
 | `PAID`, `TICKET_SENT` | `DISPUTED` | 구매자(분쟁 제기) | 자동확정 이전, 고정 사유 1개·필수 설명·증빙 제출. 자동확정과 정산을 중단한다 |
@@ -1434,5 +1462,5 @@ DB 제약으로 표현하지 않고 애플리케이션에서 검증하는 규칙
 | AP-ORDER-004 | `settlement`(`linked_account_id`, `amount`, 마커 3종), `linked_account.verified_at`, `ix_settlement_recovery` |
 | AP-ORDER-005 ~ AP-ORDER-007 | `refund`(`cause`, `payment_id`를 경유한 `provider_payment_key`), `ux_refund_order`, `ux_refund_payment`, `seller_violation`, `user.seller_status`·`sell_suspended_until`, `listing.SUSPENDED_BY_POLICY`, §5.4·§5.6·§5.9 |
 | AP-ORDER-008 | `settlement`의 마커 3종과 유니크 제약(SSAFY 계좌 이체, 변경 없음), `refund.provider_idempotency_key`(토스페이먼츠 카드 취소, 마커 불필요), `financial_operation`(`ACCOUNT_TRANSFER`, `HISTORY_LOOKUP`, `parent_operation_id` — 이제 `SETTLEMENT`/`LINKED_ACCOUNT`에만 쓰인다) |
-| `ACC-*`·`PERF-*`·`LIST-*`·`SRCH-*`·`OFFER-*`·`ESCROW-*` | 이 ERD가 담는 영역 밖 요구사항의 추적성은 각 영역 API 명세의 추적성 절이 정본이다. 이 문서는 그 문서들이 선언한 스키마(§3.1 `user`의 계정 컬럼, §3.2 `seat_grade_parsed`, §3.6 `deleted_at`, §3.17 `mime_type`의 `video/mp4`, §3.20–§3.25)만 받아 적는다 |
+| `ACC-*`·`PERF-*`·`LIST-*`·`SRCH-*`·`OFFER-*`·`ESCROW-*` | 이 ERD가 담는 영역 밖 요구사항의 추적성은 각 영역 API 명세의 추적성 절이 정본이다. 이 문서는 그 문서들이 선언한 스키마(§3.1 `user`의 계정 컬럼, §3.2 `seat_grade_parsed`, §3.6 `deleted_at`, §3.17 `mime_type`의 `video/mp4`, §3.20–§3.25, §3.34 `performance_seat_zone`의 `PERF-ZONE-001`·`PERF-ZONE-002`)만 받아 적는다 |
 | AP-TEST-001 ~ AP-TEST-004 | 검증 대상은 `ux_payment_agent`·`ux_order_listing`·`ux_payment_provider_idem`·`ux_payment_provider_order`의 동시성 효과, 마커 컬럼의 재시작 복구, `notification` 행의 커밋 경계 |

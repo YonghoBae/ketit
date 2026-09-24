@@ -63,6 +63,7 @@
 | ACC-PUSH-002 | A subscription the push service reports as gone is deleted, and no further delivery is attempted to it. |
 | ACC-PUSH-003 | Notification channels are switched per channel, and SMS is off until the member turns it on. |
 | ACC-PUSH-004 | A member with no push subscription and SMS off reads notifications only in the in-app list. |
+| ACC-PUSH-005 | A browser installation keeps one subscription per member; registering a new endpoint from the same installation replaces its previous row, while other installations keep theirs. |
 | ACC-PROF-001 | The user record carries nickname, review_score, seller_status, and sell_suspended_until, defaulting to seller_status ACTIVE, sell_suspended_until NULL, and review_score NULL. |
 | ACC-PROF-002 | Nickname is unique across accounts and only its owner may change it, with an integer version on the update. |
 | ACC-PROF-003 | review_score is derived only from the average of that user's review scores and no endpoint or administrator action writes it directly. |
@@ -192,6 +193,8 @@
 - **ACC-PUSH-004** 푸시 구독이 없고 SMS도 꺼져 있는 회원은 웹 알림함으로만 알림을 확인한다.
   - 웹 푸시는 브라우저 권한을, iOS는 홈 화면 설치를 추가로 요구한다. 회원이 아무 동작도 하지 않은 상태가 정상이며 그 회원에게는 어떤 수단도 발송되지 않는다.
   - SMS는 `ACC-PUSH-003`에 따라 독립적으로 켤 수 있다 — 이 요구사항은 두 수단이 모두 꺼져 있는 회원에게만 적용되며, SMS만 켠 회원은 SMS로 발송받는다.
+- **ACC-PUSH-005** 브라우저 설치 하나는 회원마다 구독을 하나만 가진다. 같은 설치가 다른 `endpoint`로 등록하면 그 설치의 이전 행을 새 `endpoint`로 교체하고, 다른 설치의 구독은 그대로 둔다.
+  - 브라우저는 구독을 갱신하면서 `endpoint`를 바꿀 수 있다. `ACC-PUSH-001`의 `endpoint` 멱등만으로는 옛 행이 남아 같은 기기에 같은 알림이 두 번 간다. 설치 식별자(`installationId`)는 프론트가 설치마다 한 번 만들어 유지한다.
 
 ## 6. 프로필·신뢰도 요구사항
 
@@ -311,10 +314,10 @@
 | AC-ACC-BANK-005 | 인증 계좌가 없는 판매자, 인증 계좌를 마친 다른 판매자, 계좌를 아예 연결하지 않은 구매자 | 첫 판매자가 매물 등록을 시도하고, 계좌 인증 후 재시도. 둘째 판매자는 바로 매물을 등록해 판매하고 구매확정까지 발생. 구매자는 계좌 연결 없이 수동구매·가격제안 결제·자동구매를 각각 시도, 이후 판매자 취소로 환불이 발생 | 첫 판매자의 첫 등록 시도는 거부되고, 계좌 인증 후 재시도만 성공. 둘째 판매자의 등록·구매확정은 계좌 미연결을 이유로 한 거부 없이 전부 성공하고 `settlement`는 즉시 실행됨(보류 없음). 구매자 쪽 세 결제 경로 모두 계좌 미연결을 이유로 한 거부 0건. `refund`는 구매자 계좌 연결 여부와 무관하게 카드 취소로 즉시 실행됨(보류 없음) |
 | AC-ACC-NOTIF-001 | 안 읽은 알림 3건을 가진 회원 A와 다른 회원 B | A가 알림 목록을 조회하고 1건을 읽음 처리한 뒤 같은 알림에 다시 읽음 처리를 요청하며, B가 A의 알림 조회를 시도 | 목록은 최신순 3건이고 안 읽은 수 3, 읽음 처리 후 그 행에만 `read_at` 기록되고 안 읽은 수 2, 재요청은 처음 읽은 시각을 덮어쓰지 않음, B의 조회는 403 |
 | AC-ACC-PUSH-001 | 특정 `endpoint`로 이미 등록된 `push_subscription` 1건 | 같은 `endpoint`로 구독을 다시 등록 | `push_subscription` 행이 여전히 1건이고 `user_id`가 마지막 요청자로 갱신됨. 등록 요청 2회에도 행 생성은 1회뿐 |
-| AC-ACC-PUSH-005 | 회원에게 브라우저 설치 A의 구독 1건과 설치 B의 구독 1건이 등록됨 | 설치 A가 새 endpoint로 다시 등록 | 설치 A의 기존 행이 새 endpoint로 교체되어 A는 1건만 남고, 설치 B의 구독은 그대로 유지됨 |
 | AC-ACC-PUSH-002 | 유효한 `push_subscription` 1건 | 발송 시도에 대해 푸시 서비스가 404 또는 410을 응답 | 그 `push_subscription` 행이 삭제되고, 이후 같은 구독으로의 발송 시도는 0건 |
 | AC-ACC-PUSH-003 | `notification_channel_setting` 행이 없는 회원 | 그 회원에게 알림을 발행 | `notification` 행은 생성되나 SMS 발송 대기 항목은 0건. 회원이 SMS 채널을 켠 뒤 같은 종류의 알림을 다시 발행하면 SMS 발송 대기 항목이 생성됨 |
 | AC-ACC-PUSH-004 | `push_subscription`이 없고 `notification_channel_setting`에 SMS 행도 없는 회원 | 그 회원에게 알림을 발행 | `notification` 행 1건만 남고 웹 푸시·SMS 발송 대기 항목은 0건 |
+| AC-ACC-PUSH-005 | 회원에게 브라우저 설치 A의 구독 1건과 설치 B의 구독 1건이 등록됨 | 설치 A가 새 endpoint로 다시 등록 | 설치 A의 기존 행이 새 endpoint로 교체되어 A는 1건만 남고, 설치 B의 구독은 그대로 유지됨 |
 | AC-ACC-PROF-001 | 방금 생성된 user | 프로필 조회, 이어서 `seller_status`를 직접 쓰는 엔드포인트를 탐색해 호출 | nickname 존재, review_score NULL, seller_status ACTIVE, sell_suspended_until NULL. `seller_status`를 사용자·관리자가 직접 쓰는 엔드포인트는 존재하지 않으므로 그 호출은 404이고(`escrow-order-requirements.md` §1.2 (d)) 값은 불변. 이 컬럼을 쓰는 경로는 `AP-ORDER-006`의 제재 적용과 `ACC-SANCT-006`의 만료 스케줄러뿐 |
 | AC-ACC-PROF-002 | 닉네임을 가진 회원 A와 다른 닉네임을 가진 회원 B | A가 자신의 닉네임을 변경하고, B의 닉네임과 같은 값으로도 변경 시도하고, C가 A의 닉네임 변경을 시도 | 첫 요청 200과 version 1 증가, 중복 값 요청 409, 타인 요청 403. 낡은 version을 보낸 요청은 409이고 nickname 불변 |
 | AC-ACC-PROF-003 | review_score가 4.0인 판매자 | review_score를 직접 쓰는 엔드포인트를 호출하고, 허위 연석 위반을 확정 | 직접 쓰기 엔드포인트 404, review_score 4.0 불변. 위반 확정 후에도 review_score 4.0 불변이고 seller_violation과 seller_status만 변경 |

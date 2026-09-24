@@ -1,7 +1,7 @@
 # 계정·프로필·리뷰·알림 API 명세
 
 > 파생 원본: `docs/superpowers/specs/2026-08-25-getit-design.md` (§7.7, §9.4, §10, §11.3)
-> 요구사항: `docs/requirements/account-requirements.md` (동결된 35개 `ACC-*` ID + 웹 푸시 stage 1의 `ACC-PUSH-001~004` 4개 + MO 문자 인증의 `ACC-PHONE-005` 1개 + 비밀번호 재설정의 `ACC-AUTH-008` 1개 + 프로필 사진의 `ACC-PROF-006` 1개, 총 42개)
+> 요구사항: `docs/requirements/account-requirements.md` (동결된 35개 `ACC-*` ID + 웹 푸시의 `ACC-PUSH-001~005` 5개 + MO 문자 인증의 `ACC-PHONE-005` 1개 + 비밀번호 재설정의 `ACC-AUTH-008` 1개 + 프로필 사진의 `ACC-PROF-006` 1개, 총 43개)
 > ERD: `docs/erd/getit-erd.md` (`user`, `linked_account`, `notification`, `seller_violation`, `point_transaction` 컬럼의 정본)
 > 형식 정본: `docs/api/trade-api.md` §1 (공통 규약). 이 문서는 그 규약을 그대로 따르고 다시 정의하지 않는다.
 > 작성일: 2026-08-27 · 상태: 동결(freeze)
@@ -1492,7 +1492,7 @@ VAPID 공개키를 조회한다(추가 결정 D3).
 응답 `204 No Content`
 
 - **같은 `endpoint`로 다시 등록해도 행이 늘지 않는다.** 기존 행의 `user_id`·`p256dh`·`auth`만 갱신된다 — 재구독 시 브라우저가 같은 `endpoint`를 주므로, 멱등이 아니면 같은 기기에 알림이 여러 번 간다(`ACC-PUSH-001`).
-- **같은 사용자·`installationId`로 다른 endpoint를 등록하면 기존 행의 endpoint를 교체한다.** 다른 설치의 구독은 유지한다.
+- **같은 사용자·`installationId`로 다른 endpoint를 등록하면 기존 행의 endpoint를 교체한다.** 다른 설치의 구독은 유지한다(`ACC-PUSH-005`).
 - **다른 사용자가 같은 `endpoint`로 등록하면 소유자가 그 사용자로 바뀐다.** 기기를 다른 계정이 쓰는 상황(공유 브라우저 재로그인 등)이며, 별도의 확인 절차는 없다.
 
 상태·`version` 선행조건: 없음. `push_subscription`은 `version`을 두지 않는다.
@@ -1510,7 +1510,7 @@ VAPID 공개키를 조회한다(추가 결정 D3).
 | `VALIDATION_FAILED` | 422 | `endpoint`가 절대 https URL이 아니거나 512자 초과, `p256dh`·`auth`가 base64url 문자열이 아니거나 `installationId` 형식이 잘못됨 |
 | `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
 
-- **요구사항**: ACC-PUSH-001
+- **요구사항**: ACC-PUSH-001, ACC-PUSH-005
 
 ### DELETE /api/push/subscriptions
 
@@ -1681,7 +1681,7 @@ VAPID 공개키를 조회한다(추가 결정 D3).
 | `GET /api/linked-accounts` | ACC-BANK-001, ACC-BANK-004, ACC-BANK-005 |
 | `GET /api/users/me/points` | ESCROW-PT-003, ESCROW-PT-005(`escrow-order-requirements.md` 정본) |
 | `GET /api/push/vapid-public-key` | 추가 결정 D3 (근거 ACC-PUSH-001) |
-| `POST /api/push/subscriptions` | ACC-PUSH-001 |
+| `POST /api/push/subscriptions` | ACC-PUSH-001, ACC-PUSH-005 |
 | `DELETE /api/push/subscriptions` | ACC-PUSH-001 |
 | `GET /api/users/me/notification-settings` | ACC-PUSH-003 (추가 결정 D4) |
 | `PATCH /api/users/me/notification-settings` | ACC-PUSH-003 (추가 결정 D4) |
