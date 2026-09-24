@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router'
 import { useAuth } from '../auth/AuthProvider'
 import { useBackBarTitle } from '../AppShell/backBarTitle'
 import { LoadingState } from '../features/common/AsyncState'
+import { formatSeoul } from '../features/common/datetime'
 import PosterImage from '../features/common/PosterImage'
 import Button from '../features/common/Button'
 import { ChatError } from '../features/chat/ChatFeedback'
@@ -80,7 +81,7 @@ function Room({ roomId, token }: { roomId: number; token: string | null }) {
           <PosterImage src={performance?.posterUrl} className="size-10 rounded-sm border border-line-subtle bg-soft object-cover" />
           <div className="min-w-0">
             <strong className="block truncate text-[13px] font-extrabold text-ink">{performance?.title ?? '공연 티켓 거래'}</strong>
-            <p className="truncate text-[11px] text-ink-secondary">{listing ? `${new Date(listing.sessionStartsAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} · ${listing.seatGrade}${listing.zone ? ` ${listing.zone}` : ''}${listing.rowNo ? ` ${listing.rowNo}열` : ''} · ${chat.room.quantity}매 · ${total.toLocaleString('ko-KR')}원` : `${chat.room.quantity}매 · ${total.toLocaleString('ko-KR')}원 · 안전결제 완료`}</p>
+            <p className="truncate text-[11px] text-ink-secondary">{listing ? `${formatSeoul(listing.sessionStartsAt, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} · ${listing.seatGrade}${listing.zone ? ` ${listing.zone}` : ''}${listing.rowNo ? ` ${listing.rowNo}열` : ''} · ${chat.room.quantity}매 · ${total.toLocaleString('ko-KR')}원` : `${chat.room.quantity}매 · ${total.toLocaleString('ko-KR')}원 · 안전결제 완료`}</p>
           </div>
           <Link aria-label="주문 상세" to={`/trade/${chat.room.orderId}`} className="inline-flex min-h-9 items-center rounded-sm bg-ink px-3 text-[11px] font-extrabold text-surface shadow-sm">상세 ›</Link>
         </div>

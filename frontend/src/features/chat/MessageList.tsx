@@ -3,6 +3,7 @@ import type { ChatImage, ChatMessage } from '../../api/chat'
 import Bubble from './Bubble'
 import { chatWorkspace } from './workspace'
 import Button from '../common/Button'
+import { formatSeoul } from '../common/datetime'
 function ProtectedImage({ image, token }: { image: ChatImage; token: string }) {
   const [url, setUrl] = useState('')
   const [error, setError] = useState(false)
@@ -25,7 +26,7 @@ export default function MessageList({ messages, myId, token }: { messages: ChatM
     const mine = message.senderId === myId
     const day = new Date(message.createdAt).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'long', day: 'numeric' })
     const previousDay = index ? new Date(messages[index - 1].createdAt).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'long', day: 'numeric' }) : ''
-    const time = new Date(message.createdAt).toLocaleTimeString('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit' })
+    const time = formatSeoul(message.createdAt, { hour: '2-digit', minute: '2-digit' })
     return <Fragment key={message.messageId}>{day !== previousDay && <li className="my-3 flex items-center gap-3 text-[11px] text-ink-secondary before:h-px before:flex-1 before:bg-green-line after:h-px after:flex-1 after:bg-green-line"><time dateTime={message.createdAt}>{day}</time></li>}<li className={`flex min-w-0 items-end gap-1.5 ${mine ? 'justify-end' : 'justify-start'}`}>
       {mine && <time dateTime={message.createdAt} className="mb-0.5 shrink-0 text-[10px] text-ink-secondary">{time}</time>}
       <Bubble from={mine ? 'me' : 'peer'} className="ml-0! min-w-0 max-w-[78%]">

@@ -10,24 +10,38 @@
  */
 const SEOUL = 'Asia/Seoul'
 
+const seoulHour = new Intl.DateTimeFormat('en-US', { timeZone: SEOUL, hour: 'numeric', hourCycle: 'h23' })
+
+/**
+ * 서울 시각을 ko-KR로 적되 **오전/오후는 직접 붙인다.** 같은 ko-KR이라도 ICU 빌드에 따라
+ * 낮 구분이 `PM`으로 나온다 — node:22-alpine과 macOS Node 22(ICU 78.2) 둘 다 `PM 6:42`를
+ * 냈고 브라우저·다른 Node는 `오후`를 냈다. 표기는 `오후`가 맞다(2026-09-24 팀 결정).
+ */
+export function formatSeoul(value: string | number | Date, options: Intl.DateTimeFormatOptions): string {
+  const date = new Date(value)
+  const parts = new Intl.DateTimeFormat('ko-KR', { timeZone: SEOUL, ...options }).formatToParts(date)
+  const period = Number(seoulHour.format(date)) < 12 ? '오전' : '오후'
+  return parts.map((part) => (part.type === 'dayPeriod' ? period : part.value)).join('')
+}
+
 /** `10월 11일 (토) 오후 6:42` — 공연 회차처럼 "언제 가는가"를 읽는 자리. */
 export function sessionAt(value: string | number | Date): string {
-  return new Date(value).toLocaleString('ko-KR', {
-    timeZone: SEOUL, month: 'long', day: 'numeric', weekday: 'short', hour: 'numeric', minute: '2-digit',
+  return formatSeoul(value, {
+    month: 'long', day: 'numeric', weekday: 'short', hour: 'numeric', minute: '2-digit',
   })
 }
 
 /** `10. 11. (토) 오후 6:42` — `sessionAt`과 같은 회차를 좁은 카드·칩에 싣는 자리. */
 export function sessionShort(value: string | number | Date): string {
-  return new Date(value).toLocaleString('ko-KR', {
-    timeZone: SEOUL, month: 'numeric', day: 'numeric', weekday: 'short', hour: 'numeric', minute: '2-digit',
+  return formatSeoul(value, {
+    month: 'numeric', day: 'numeric', weekday: 'short', hour: 'numeric', minute: '2-digit',
   })
 }
 
 /** `2026. 10. 11. 오후 6:42` — 기록 시각처럼 연도가 필요한 자리. */
 export function recordAt(value: string | number | Date): string {
-  return new Date(value).toLocaleString('ko-KR', {
-    timeZone: SEOUL, year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit',
+  return formatSeoul(value, {
+    year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit',
   })
 }
 
@@ -67,8 +81,8 @@ export function remaining(value: string | number | Date, now: number): {
 
 /** `10월 11일 오후 06:42` — 알림 목록처럼 연도가 군더더기인 자리. */
 export function noticeAt(value: string | number | Date): string {
-  return new Date(value).toLocaleString('ko-KR', {
-    timeZone: SEOUL, month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
+  return formatSeoul(value, {
+    month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
   })
 }
 
@@ -85,7 +99,7 @@ const kstDate = new Intl.DateTimeFormat('en-CA', {
 export function chatListAt(value: string | number | Date, now: number = Date.now()): string {
   const date = new Date(value)
   if (kstDate.format(date) === kstDate.format(new Date(now))) {
-    return date.toLocaleTimeString('ko-KR', { timeZone: SEOUL, hour: '2-digit', minute: '2-digit' })
+    return formatSeoul(date, { hour: '2-digit', minute: '2-digit' })
   }
   return date.toLocaleDateString('ko-KR', { timeZone: SEOUL, month: 'long', day: 'numeric' })
 }

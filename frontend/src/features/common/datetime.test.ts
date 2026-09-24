@@ -1,5 +1,5 @@
 import { describe, expect, it, test } from 'vitest'
-import { chatListAt, dayOnly, noticeAt, recordAt, remaining, sessionShort } from './datetime'
+import { chatListAt, dayOnly, formatSeoul, noticeAt, recordAt, remaining, sessionShort } from './datetime'
 
 const NOW = Date.parse('2026-09-23T00:00:00+09:00')
 const after = (minutes: number) => new Date(NOW + minutes * 60_000).toISOString()
@@ -43,9 +43,9 @@ describe('remaining', () => {
  * 화면만 주문 시각이 달라지고, 자정 근처 값은 날짜까지 하루 밀린다. CI와 팀 기계가 모두
  * 서울이라 그냥 두면 이 회귀를 잡지 못한다 — `TZ=UTC npm test`로도 같아야 한다.
  *
- * 오전/오후 같은 **낮 구분 표기는 단언하지 않는다.** 같은 CLDR 48에서도 ICU 빌드에 따라
- * `오전`과 `AM`으로 갈렸다(node:22-alpine 대 macOS Node 25). 시간대가 맞는지는 날짜와
- * 시:분만으로 충분히 증명된다.
+ * 오전/오후는 ICU에 맡기지 않고 `formatSeoul`이 직접 붙인다. ICU 빌드에 따라 같은 ko-KR이
+ * `오전`과 `AM`으로 갈렸기 때문이다(node:22-alpine 대 macOS Node 25). 그래서 이제는 낮
+ * 구분까지 단언한다 — 어느 기계에서 돌려도 같아야 한다.
  */
 
 // KST 2026-09-22 00:30 = UTC 2026-09-21 15:30. 서울에서만 22일이고 UTC·뉴욕에서는 아직 21일이다.
@@ -73,5 +73,19 @@ describe('sessionShort', () => {
   // 카드의 회차 표기. 예전 자체 포맷은 시간대가 없어 한국 밖 브라우저에서 시각이 달라졌다.
   it('UTC로 온 값을 서울 시각으로 짧게 적는다', () => {
     expect(sessionShort('2026-10-11T09:42:00Z')).toBe('10. 11. (일) 오후 6:42')
+  })
+})
+
+describe('formatSeoul', () => {
+  const at = (iso: string) => formatSeoul(iso, { hour: 'numeric', minute: '2-digit' })
+  // 경계는 서울 기준 정오·자정이다. UTC 값으로 넣어 브라우저 시간대와 무관함도 같이 본다.
+  it('ICU가 AM/PM을 내도 오전/오후로 적는다', () => {
+    expect(at('2026-10-11T09:42:00Z')).toBe('오후 6:42')
+    expect(at('2026-10-10T15:30:00Z')).toBe('오전 12:30')
+    expect(at('2026-10-11T02:59:00Z')).toBe('오전 11:59')
+    expect(at('2026-10-11T03:00:00Z')).toBe('오후 12:00')
+  })
+  it('낮 구분이 없는 형식은 그대로 둔다', () => {
+    expect(formatSeoul('2026-10-11T09:42:00Z', { month: 'numeric', day: 'numeric' })).toBe('10. 11.')
   })
 })

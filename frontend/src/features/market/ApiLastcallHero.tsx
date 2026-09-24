@@ -7,8 +7,9 @@ import { Skeleton } from '../common/Skeleton'
 import PopularHero, { type PopularHeroItem } from './PopularHero'
 import { ddayLabel } from './ddayLabel'
 import { preloadPoster } from '../common/posterImageUrl'
+import { formatSeoul } from '../common/datetime'
 
-const dateLabel = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' })
+const dateLabel = (value: string) => formatSeoul(value, { month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' })
 const kstDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' })
 
 const HERO_CARD_COUNT = 10
@@ -96,7 +97,7 @@ export default function ApiLastcallHero() {
         title: performanceTitle(row.title, row.venueName),
         venueName: row.venueName ?? '',
         posterUrl: row.posterUrl,
-        periodLabel: dateLabel.format(new Date(row.sessionStartsAt)),
+        periodLabel: dateLabel(row.sessionStartsAt),
         ddayLabel: ddayLabel(row.sessionStartsAt, now),
         // 더치 현재가를 포함한 최저가다(`PERF-LAST-006`). 같은 공연의 가장 이른 회차 값이다.
         lowestUnitPrice: row.lowestUnitPrice ?? undefined,
