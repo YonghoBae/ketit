@@ -62,6 +62,19 @@ describe('homeDutchApi', () => {
     expect(init.signal).toBe(signal)
   })
 
+  it('로그인 토큰이 있으면 Authorization 헤더로 보낸다 — 서버가 본인 매물을 뺀다', async () => {
+    // Response 본문은 한 번만 읽힌다. 호출마다 새로 만든다.
+    const fetchMock = vi.fn<typeof fetch>(async () => new Response(JSON.stringify(response), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const signal = new AbortController().signal
+
+    await homeDutchApi.list(signal, undefined, undefined, 'access-token')
+    expect(new Headers(fetchMock.mock.calls[0]![1]!.headers).get('Authorization')).toBe('Bearer access-token')
+
+    await homeDutchApi.list(signal)
+    expect(new Headers(fetchMock.mock.calls[1]![1]!.headers).has('Authorization')).toBe(false)
+  })
+
   it.each([
     null,
     [],

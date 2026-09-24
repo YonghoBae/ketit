@@ -2,7 +2,7 @@
 
 ## 실제 API 연결
 
-`MarketPage`는 검색어와 카테고리가 없는 홈에서 `HomeDutchSection`을 조립한다. API 모드에서는 `GET /api/home/dutch-listings`를 토큰과 query 없이 호출하고, mock 모드에서는 `createPreviewLoader`만 사용한다. preview 데이터가 production 오류의 fallback으로 사용되는 경로는 없다.
+`MarketPage`는 검색어와 카테고리가 없는 홈에서 `HomeDutchSection`을 조립한다. API 모드에서는 `GET /api/home/dutch-listings`를 query 없이 호출하고, 로그인 상태면 토큰을 싣는다 — 서버가 본인이 올린 매물을 뺀다(`LIST-HOME-003`). 로그아웃 상태는 토큰 없이 부른다. mock 모드에서는 `createPreviewLoader`만 사용한다. preview 데이터가 production 오류의 fallback으로 사용되는 경로는 없다.
 
 응답 정본은 `docs/api/listing-api.md`의 `GET /api/home/dutch-listings`와 `LIST-DUTCH-008`이다. `frontend/src/api/homeDutch.ts`가 `{ items, pricedAt }`와 카드 필드를 검증한다. `DUTCH`·`AVAILABLE` 선별과 정렬은 서버 책임이며 FE가 검색 첫 페이지를 거르거나 가격을 계산하지 않는다.
 

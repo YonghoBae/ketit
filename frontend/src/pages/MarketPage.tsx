@@ -1,3 +1,5 @@
+import { useCallback } from 'react'
+import { useAuth } from '../auth/AuthProvider'
 import { useStore } from '../data/store'
 import LastcallHero from '../features/market/LastcallHero'
 import ApiLastcallHero from '../features/market/ApiLastcallHero'
@@ -5,7 +7,7 @@ import PopularShelfSection from '../features/market/PopularShelfSection'
 import { USE_REAL_API } from '../config/runtime'
 import HomeDutchSection from '../features/home-dutch/HomeDutchSection'
 import { homeDutchPreview, previewDetailPath } from '../features/home-dutch/preview'
-import { loadHomeDutch } from '../api/homeDutch'
+import { homeDutchApi } from '../api/homeDutch'
 import RecentListingsSection from '../features/market/RecentListingsSection'
 import { loadRecentListings } from '../api/recentListings'
 
@@ -23,6 +25,13 @@ import { loadRecentListings } from '../api/recentListings'
  */
 export default function MarketPage() {
   const { tickets } = useStore()
+  const { token } = useAuth()
+  // 두 매물 구획은 로그인 토큰을 실어 부른다 — 서버가 본인이 올린 매물을 뺀다(`LIST-HOME-003`).
+  // 토큰이 바뀔 때만 새 함수라 로그인·로그아웃하면 다시 불러 제외가 따라온다.
+  // loadRecentListings를 그대로 넘기지 않는 이유가 하나 더 있다 — 시그니처가 (limit, signal, …)이라
+  // useShelf가 주는 signal이 limit 자리로 들어간다.
+  const loadDutch = useCallback((signal: AbortSignal) => homeDutchApi.list(signal, undefined, undefined, token), [token])
+  const loadRecent = useCallback((signal: AbortSignal) => loadRecentListings(6, signal, undefined, token), [token])
 
   return (
     <div className="flex flex-col gap-8 md:gap-10">
@@ -31,15 +40,13 @@ export default function MarketPage() {
       {USE_REAL_API && <div className="[contain-intrinsic-size:auto_36rem] [content-visibility:auto]"><PopularShelfSection /></div>}
       <div className="[contain-intrinsic-size:auto_32rem] [content-visibility:auto]">
         <HomeDutchSection
-          load={USE_REAL_API ? loadHomeDutch : homeDutchPreview}
+          load={USE_REAL_API ? loadDutch : homeDutchPreview}
           preview={!USE_REAL_API}
           detailPath={USE_REAL_API ? undefined : previewDetailPath}
         />
       </div>
-      {/* loadRecentListings(limit, signal) — 시그니처가 (limit, signal)이라 그대로
-          load={loadRecentListings}를 넘기면 useShelf가 주는 signal이 limit 자리로 들어간다. */}
       {USE_REAL_API && (
-        <div className="[contain-intrinsic-size:auto_28rem] [content-visibility:auto]"><RecentListingsSection load={(signal) => loadRecentListings(6, signal)} /></div>
+        <div className="[contain-intrinsic-size:auto_28rem] [content-visibility:auto]"><RecentListingsSection load={loadRecent} /></div>
       )}
     </div>
   )

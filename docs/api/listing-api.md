@@ -802,9 +802,9 @@ discountRate     = ⌊(face_value - currentUnitPrice) × 100 / face_value⌋
 
 홈의 "자동인하 티켓" 카드에 표시할 판매 가능한 더치 매물을 조회한다.
 
-- **요구사항**: LIST-DUTCH-001, LIST-DUTCH-008, LIST-PRICE-005, LIST-STATE-003, LIST-STATE-007, LIST-STATE-008, LIST-STATE-009
+- **요구사항**: LIST-DUTCH-001, LIST-DUTCH-008, LIST-HOME-003, LIST-PRICE-005, LIST-STATE-003, LIST-STATE-007, LIST-STATE-008, LIST-STATE-009
 - **액터**: 누구나(공개 읽기). 소유 조건 없음.
-- **헤더**: 없음. `Authorization`은 선택이며 유효한 토큰의 유무로 응답이 달라지지 않는다.
+- **헤더**: `Authorization`은 선택이다. 유효한 토큰이 있으면 그 사용자가 판매자인 매물을 뺀다(`LIST-HOME-003`). 헤더가 있는데 유효하지 않으면 `401`이다.
 - **캐시**: `Cache-Control: no-store`.
 - **`version`·`Idempotency-Key`**: 없음(조회 전용).
 
@@ -866,6 +866,7 @@ discountRate     = ⌊(face_value - currentUnitPrice) × 100 / face_value⌋
 
 1. 요청 처리 시 서버 시각을 한 번 고정하여 `pricedAt`으로 사용한다.
 2. `listing.type = DUTCH`, `listing.status = AVAILABLE`, `deleted_at IS NULL`, `permanently_deleted_at IS NULL`, `listing_dutch.started_at <= pricedAt < performance_session.starts_at`인 행만 남긴다. `SOLD`·예약·결제 중·정책 정지·숨김·영구 삭제·시작 전·지난 회차 매물은 제외하고 최저가 도달 매물은 포함한다.
+   유효한 토큰으로 조회하면 `listing.seller_id <> 조회자`도 건다(`LIST-HOME-003`).
 3. `LIST-STATE-007`에 따라 정책 제재 매물은 `SUSPENDED_BY_POLICY`이므로 별도 `seller_status` 조건을 적용하지 않는다.
 4. 전체 적격 집합을 **최저가 도달 여부 오름차순**(아직 내려가는 중인 매물이 먼저), `currentUnitPrice ASC`, 판매자 `user.review_score DESC`(`NULL` 마지막), `listing.id ASC`로 정렬한 뒤 `limit`을 적용한다. 동일 공연의 서로 다른 매물은 허용하고 같은 `listingId`는 한 번만 반환한다.
 5. 첫 단은 `LIST-DUTCH-008`이 정본이다. 최저가에 도달한 매물을 빼지 않고 뒤로만 민다 — 현재가만으로 정렬하면 가장 싼 값에 닿은 매물이 목록 앞을 차지해, 작은 `limit`의 홈 노출에 다음 하락을 기다리는 매물이 한 건도 남지 않는다.
@@ -901,9 +902,9 @@ discountRate     = ⌊(face_value - currentUnitPrice) × 100 / face_value⌋
 
 홈에 표시할 방금 등록된 판매 가능한 매물을 조회한다. 일반 매물과 더치 매물을 함께 담는다.
 
-- **요구사항**: LIST-HOME-001, LIST-DUTCH-001, LIST-DUTCH-008, LIST-PRICE-005
+- **요구사항**: LIST-HOME-001, LIST-HOME-003, LIST-DUTCH-001, LIST-DUTCH-008, LIST-PRICE-005
 - **액터**: 누구나(공개 읽기). 소유 조건 없음.
-- **헤더**: 없음. `Authorization`은 선택이며 유효한 토큰의 유무로 응답이 달라지지 않는다.
+- **헤더**: `Authorization`은 선택이다. 유효한 토큰이 있으면 그 사용자가 판매자인 매물을 뺀다(`LIST-HOME-003`). 헤더가 있는데 유효하지 않으면 `401`이다.
 - **캐시**: `Cache-Control: no-store`.
 - **`version`·`Idempotency-Key`**: 없음(조회 전용).
 
@@ -962,6 +963,7 @@ discountRate     = ⌊(face_value - currentUnitPrice) × 100 / face_value⌋
 
 1. 요청 처리 시 서버 시각을 한 번 고정하여 `pricedAt`으로 사용한다.
 2. `listing.status = AVAILABLE`, `deleted_at IS NULL`, `permanently_deleted_at IS NULL`, `performance_session.starts_at > pricedAt`인 행만 남긴다. 더치 매물은 추가로 `listing_dutch.started_at <= pricedAt`을 만족해야 한다 — 시작 전 더치는 가격 하락이 아직 시작하지 않았으므로, 담으면 아직 도래하지 않은 하락 일정의 `nextDropAt` 카운트다운과 실제로는 내려가고 있지 않은 가격을 내려가는 중인 것처럼 보여주게 된다(`LIST-HOME-001`). 일반(`NORMAL`) 매물은 추가로 `listing.price IS NOT NULL`이어야 한다 — 더치는 `price`를 쓰지 않으므로 이 조건에서 제외된다.
+   유효한 토큰으로 조회하면 `listing.seller_id <> 조회자`도 건다(`LIST-HOME-003`).
 3. 전체 적격 집합을 `listing.created_at DESC`, `listing.id DESC`로 정렬한 뒤 `limit`을 적용한다.
 
 커서 (`LIST-HOME-002`)
@@ -1058,8 +1060,8 @@ void tick() {
 | 6 | `GET /api/listings/mine` | USER(판매자) | LIST-STATE-003, LIST-STATE-006, LIST-PRICE-005, LIST-DUTCH-001 |
 | 7 | `POST /api/listings/{listingId}/reactivate` | USER(판매자) | LIST-STATE-006, LIST-STATE-007 |
 | 8 | `POST /api/listings/ocr-autofill` | USER | LIST-OCR-001, LIST-OCR-002, LIST-OCR-003, LIST-OCR-004 |
-| 9 | `GET /api/home/dutch-listings` | 공개 | LIST-DUTCH-001, LIST-DUTCH-008, LIST-PRICE-005, LIST-STATE-003, LIST-STATE-007, LIST-STATE-008, LIST-STATE-009 |
-| 10 | `GET /api/home/recent-listings` | 공개 | LIST-HOME-001, LIST-DUTCH-001, LIST-DUTCH-008, LIST-PRICE-005 |
+| 9 | `GET /api/home/dutch-listings` | 공개 | LIST-DUTCH-001, LIST-DUTCH-008, LIST-HOME-003, LIST-PRICE-005, LIST-STATE-003, LIST-STATE-007, LIST-STATE-008, LIST-STATE-009 |
+| 10 | `GET /api/home/recent-listings` | 공개 | LIST-HOME-001, LIST-HOME-003, LIST-DUTCH-001, LIST-DUTCH-008, LIST-PRICE-005 |
 
 ### 6.2 요구사항 → 트리거 (40개 전수)
 
@@ -1094,6 +1096,8 @@ void tick() {
 | LIST-DUTCH-007 | 3 | — | 사용자 |
 | LIST-DUTCH-008 | 9, 10 | — | 사용자 |
 | LIST-HOME-001 | 10 | — | 사용자 |
+| LIST-HOME-002 | 10 | — | 사용자 |
+| LIST-HOME-003 | 9, 10 | — | 사용자 |
 | LIST-STATE-001 | 1 | — | 사용자 |
 | LIST-STATE-002 | 3 | — | 사용자 |
 | LIST-STATE-003 | 4, 6 | 회차 경과 매물 비활성 스케줄러 | 사용자 + 내부 |

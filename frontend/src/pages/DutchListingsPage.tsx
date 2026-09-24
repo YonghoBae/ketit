@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { homeDutchApi } from '../api/homeDutch'
+import { useAuth } from '../auth/AuthProvider'
 import { useCursorList } from '../api/useCursorList'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
 import Button from '../features/common/Button'
@@ -26,9 +27,10 @@ const PAGE_LIMIT = 100
  */
 export default function DutchListingsPage() {
   const [reloadKey, setReloadKey] = useState(0)
+  const { token } = useAuth()
   const load = useCallback(
-    (cursor: string | undefined, signal: AbortSignal) => homeDutchApi.list(signal, PAGE_LIMIT, cursor),
-    [])
+    (cursor: string | undefined, signal: AbortSignal) => homeDutchApi.list(signal, PAGE_LIMIT, cursor, token),
+    [token])
   const { items, pricedAt, loading, loadingMore, error, moreError, hasNext, loadMore } = useCursorList(load, reloadKey)
 
   // 서버 시각으로 센다. 클라이언트 시계가 어긋나 있어도 카운트다운이 서버 기준으로 맞는다 —

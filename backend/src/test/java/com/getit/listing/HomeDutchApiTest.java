@@ -1,6 +1,7 @@
 package com.getit.listing;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -251,14 +252,16 @@ class HomeDutchApiTest {
                 .andExpect(jsonPath("$.nextCursor").doesNotExist());
     }
     @Test
-    void isPublicButRejectsInvalidTokensAndIgnoresValidOnes() throws Exception {
+    void isPublicButRejectsInvalidTokensAndHidesTheViewersOwnListings() throws Exception {
         seedCatalogue();
-        String anonymous = mvc.perform(get("/api/home/dutch-listings")).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        String authenticated = mvc.perform(get("/api/home/dutch-listings")
+        // 비로그인은 적격 매물을 모두 받는다. SELLER_48의 10111·10114가 들어 있다.
+        mvc.perform(get("/api/home/dutch-listings").param("limit", "100")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[*].listingId").value(containsInAnyOrder(10111, 10112, 10113, 10114)));
+        // SELLER_48로 로그인하면 자기 매물은 빠지고 다른 판매자의 매물만 남는다(LIST-HOME-003).
+        mvc.perform(get("/api/home/dutch-listings").param("limit", "100")
                         .header("Authorization", "Bearer " + tokens.issueAccessToken(SELLER_48, Role.USER)))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(mapper.readTree(authenticated).get("items")).isEqualTo(mapper.readTree(anonymous).get("items"));
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[*].listingId").value(containsInAnyOrder(10112, 10113)));
 
         mvc.perform(get("/api/home/dutch-listings").header("Authorization", "Bearer not-a-token"))
                 .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));

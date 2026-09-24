@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react'
 import { loadRecentListings } from '../api/recentListings'
+import { useAuth } from '../auth/AuthProvider'
 import { useCursorList } from '../api/useCursorList'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
 import Button from '../features/common/Button'
@@ -24,9 +25,10 @@ const PAGE_LIMIT = 100
  */
 export default function RecentListingsPage() {
   const [reloadKey, setReloadKey] = useState(0)
+  const { token } = useAuth()
   const load = useCallback(
-    (cursor: string | undefined, signal: AbortSignal) => loadRecentListings(PAGE_LIMIT, signal, cursor),
-    [])
+    (cursor: string | undefined, signal: AbortSignal) => loadRecentListings(PAGE_LIMIT, signal, cursor, token),
+    [token])
   const { items, pricedAt, loading, loadingMore, error, moreError, hasNext, loadMore } = useCursorList(load, reloadKey)
 
   if (loading) return <LoadingState message="신규 티켓을 불러오는 중이에요." />

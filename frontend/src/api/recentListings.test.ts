@@ -110,4 +110,16 @@ describe('loadRecentListings', () => {
     expect(url).toBe('/api/home/recent-listings?limit=8')
     expect(init.signal).toBe(signal)
   })
+
+  it('로그인 토큰이 있으면 Authorization 헤더로 보낸다 — 서버가 본인 매물을 뺀다', async () => {
+    // Response 본문은 한 번만 읽힌다. 호출마다 새로 만든다.
+    const fetchMock = vi.fn<typeof fetch>(async () => json({ items: [normalItem], pricedAt: '2026-09-20T10:00:00+09:00' }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await loadRecentListings(6, undefined, undefined, 'access-token')
+    expect(new Headers((fetchMock.mock.calls[0] as [string, RequestInit])[1].headers).get('Authorization')).toBe('Bearer access-token')
+
+    await loadRecentListings(6)
+    expect(new Headers((fetchMock.mock.calls[1] as [string, RequestInit])[1].headers).has('Authorization')).toBe(false)
+  })
 })

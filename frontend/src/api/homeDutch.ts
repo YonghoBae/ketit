@@ -81,10 +81,9 @@ export function mapHomeDutchPage(value: unknown): HomeDutchPage {
 }
 
 export const homeDutchApi = {
-  list: async (signal: AbortSignal, limit?: number, cursor?: string) => {
-    const response = await apiRequest<unknown>(`/api/home/dutch-listings${toQuery({ limit, cursor })}`, { signal })
+  /** 로그인 상태면 `token`을 넘긴다. 서버는 토큰이 있을 때만 본인이 올린 매물을 뺀다(`LIST-HOME-003`). */
+  list: async (signal: AbortSignal, limit?: number, cursor?: string, token?: string | null) => {
+    const response = await apiRequest<unknown>(`/api/home/dutch-listings${toQuery({ limit, cursor })}`, { signal, token })
     return mapHomeDutchPage(response)
   },
 }
-
-export const loadHomeDutch = (signal: AbortSignal) => homeDutchApi.list(signal)
