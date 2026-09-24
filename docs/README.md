@@ -2,7 +2,7 @@
 
 GETIT은 티켓 중고거래 플랫폼이다. 일반거래·더치옥션·조건 기반 자동결제(예약구매)·조건 검색 챗봇 네 가지를 6주 팀 프로젝트 범위에서 다루며, 거래 모델은 에스크로다(카드 승인 → 판매자 전달 → 구매자 인수 → 구매확정 → 판매자 계좌 정산). `docs/`의 문서 집합은 그 설계를 구현 가능한 수준까지 내린 결과물이다. 모든 문서는 `docs/superpowers/specs/2026-08-25-getit-design.md` 한 편에서 파생됐고, 기능 요구사항 정의서 → ERD → API 명세 → 시퀀스 다이어그램 순으로 서로를 참조한다.
 
-**오늘(2026-09-24) 기준 규모: 요구사항 문서 7개 / 요구사항 290개, API 엔드포인트 112개, ERD 엔터티 34개, 시퀀스 다이어그램 15개.**
+**오늘(2026-09-24) 기준 규모: 요구사항 문서 7개 / 요구사항 291개, API 엔드포인트 112개, ERD 엔터티 34개, 시퀀스 다이어그램 15개.**
 
 ## 문서 지도
 
@@ -12,7 +12,7 @@ GETIT은 티켓 중고거래 플랫폼이다. 일반거래·더치옥션·조건
 | [`requirements/automatic-purchase-requirements.md`](requirements/automatic-purchase-requirements.md) | 자동구매(예약구매) 요구사항 49개 `AP-*`. 상태 어휘, 매칭·카드결제·복구·알림·정산 연계 | 자동구매 관련 어떤 작업이든. 상태 어휘의 정본 |
 | [`requirements/escrow-order-requirements.md`](requirements/escrow-order-requirements.md) | 주문 생명주기와 수동구매·제안가 결제 요구사항 36개 `ESCROW-*`, 분쟁, 금액 계산, 취소 페널티·포인트 | 주문 상태 전이, 분쟁, 에스크로 금액, 판매자 취소 페널티. **HTTP 오류코드 관례(§1.2)도 여기** |
 | [`requirements/account-requirements.md`](requirements/account-requirements.md) | 회원·인증·프로필·리뷰·알림함·판매자 제재 요구사항 43개 `ACC-*` | 로그인, 휴대전화 인증, 신뢰점수, 제재 표시 |
-| [`requirements/listing-requirements.md`](requirements/listing-requirements.md) | 매물 등록·수정·좌석·배송·더치옥션·홈 DUTCH·홈 최신 매물·티켓 OCR 자동 채움 요구사항 42개 `LIST-*`(등록에는 판매자 인증 계좌가 필요하다) | 매물 등록 폼, 매물 상태 전이, 더치 가격·홈 노출 규칙, OCR 자동 채움 |
+| [`requirements/listing-requirements.md`](requirements/listing-requirements.md) | 매물 등록·수정·좌석·배송·더치옥션·홈 DUTCH·홈 최신 매물·티켓 OCR 자동 채움 요구사항 43개 `LIST-*`(등록에는 판매자 인증 계좌가 필요하다) | 매물 등록 폼, 매물 상태 전이, 더치 가격·홈 노출 규칙, OCR 자동 채움 |
 | [`requirements/offer-chat-requirements.md`](requirements/offer-chat-requirements.md) | 채팅방·가격제안·10분 예약 요구사항 30개 `OFFER-*`. 채팅방은 결제(주문 생성) 시점에만 만들어진다 — 결제 전 협상은 가격제안만으로 한다(2026-09-01 개정) | 채팅, 가격제안, 수락 후 결제 권한 |
 | [`requirements/search-requirements.md`](requirements/search-requirements.md) | 검색 필터·정렬·검색 챗봇 요구사항 37개 `SRCH-*` | 검색 화면, 필터 조합, 챗봇 |
 | [`requirements/performance-catalog-requirements.md`](requirements/performance-catalog-requirements.md) | 공연·회차 카탈로그, KOPIS 야간 적재, 정가 검증, 공연 탐색·공식 구역·포스터 이미지 전달 요구사항 53개 `PERF-*` | 공연 탐색·회차 선택·정가 상한 |

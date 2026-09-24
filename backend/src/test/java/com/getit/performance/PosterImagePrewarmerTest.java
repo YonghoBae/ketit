@@ -29,8 +29,8 @@ class PosterImagePrewarmerTest {
 
         new PosterImagePrewarmer(lastcall, images).prewarmHomeHero();
 
-        verify(images).prewarm("https://www.kopis.or.kr/upload/one.jpg", 320, 640);
-        verify(images).prewarm("https://www.kopis.or.kr/upload/two.jpg", 320, 640);
+        verify(images).prewarm("https://www.kopis.or.kr/upload/one.jpg", 320, 480, 640);
+        verify(images).prewarm("https://www.kopis.or.kr/upload/two.jpg", 320, 480, 640);
     }
 
     private LastcallRepository.SessionRow row(long id, String posterUrl) {

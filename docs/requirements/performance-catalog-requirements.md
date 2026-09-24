@@ -90,10 +90,10 @@
 | PERF-ZONE-001 | An administrator replaces a performance's official zone list as a whole with an ordered list of at most 100 distinct names, each trimmed, non-blank, at most 30 characters and free of commas; an empty list clears it. |
 | PERF-ZONE-002 | A performance's official zone list is a public read returned in the administrator's saved order, independent of listings, and is empty when none has been registered. |
 | PERF-ZONE-003 | The listing form offers the official zones as its only zone choices when any exist, otherwise the zones of the performance's purchasable listings, and a free-text zone only when both are empty; server-side zone validation stays that of LIST-REG-004. |
-| PERF-POSTER-001 | Posters reach screens through a server proxy that accepts only a source URL on a configured host allow-list, a width from a fixed set, and WebP or JPEG output, and rejects any other value without fetching anything. |
-| PERF-POSTER-002 | Each source URL is downloaded at most once and each (source, width, format) variant is generated at most once; both are kept on disk and served with a 30-day public immutable cache and a stable ETag. |
-| PERF-POSTER-003 | A source that cannot be fetched or decoded fails only that image request and never the catalog read that carries its URL; the image fetch is not a KOPIS OpenAPI call and consumes no batch call budget. |
-| PERF-POSTER-004 | The posters of the ten nearest imminent sessions holding a purchasable listing are pre-generated at 320 and 640 px WebP shortly after startup and every six hours, off the scheduler thread, and one failure does not stop the rest. |
+| PERF-POSTER-001 | Posters reach screens through a server proxy that accepts only a source URL on a configured host allow-list, a width from a fixed set, and WebP or JPEG output, and rejects any other value as a validation failure without fetching anything. |
+| PERF-POSTER-002 | Each source, identified after normalising scheme and host spellings of the same file, is downloaded at most once and each (source, width, format) variant is generated at most once while cached; both are kept on a size-capped disk cache that drops the least recently used files first, and are served with a 30-day public immutable cache and a stable ETag. |
+| PERF-POSTER-003 | A source that cannot be fetched or decoded fails only that image request, leaves nothing in the cache, and never fails the catalog read that carries its URL; the image fetch is not a KOPIS OpenAPI call and consumes no batch call budget. |
+| PERF-POSTER-004 | The posters of the ten nearest imminent sessions holding a purchasable listing are pre-generated in the format and widths the home banner requests (JPEG at 320, 480 and 640 px) shortly after startup and every six hours, off the scheduler thread, and one failure does not stop the rest. |
 | PERF-VERIFY-001 | Before implementation the KOPIS response field names are confirmed with an issued API key, and a mismatch changes only the field mapping, never the ingestion boundary. |
 | PERF-VERIFY-002 | `seatscale` is stored as venue capacity reference only and is never used as a basis for any seat-selection, availability, or adjacency feature. |
 
@@ -260,15 +260,18 @@ KOPIS 원본 포스터는 한 장이 10MB를 넘기도 한다. 목록 화면이 
 - **PERF-POSTER-001** 포스터는 서버 프록시를 거쳐 화면에 나간다. 프록시는 설정된 허용 호스트의 원본 URL, 정해진 폭 집합 중 하나, WebP 또는 JPEG 출력만 받으며, 그 밖의 값은 아무것도 내려받지 않고 거부한다.
   - **허용 호스트를 두는 이유는 프록시가 임의 URL을 대신 받아 주는 통로가 되지 않게 하기 위해서다.** 기본값은 KOPIS 이미지 호스트다. 사용자 정보가 든 URL, 포트를 지정한 URL, `http`·`https`가 아닌 스킴도 거부하고, 원본 서버의 리다이렉트를 따라가지 않는다.
   - **폭은 고정 집합이다.** 폭을 자유 정수로 받으면 폭마다 변형 파일이 생겨 디스크 캐시가 요청자 마음대로 늘어난다. 원본보다 넓은 폭을 요청하면 원본 폭으로 만들고 늘리지 않는다.
-  - 원본 크기와 화소 수에 상한을 둔다. 넘는 원본은 `PERF-POSTER-003`의 실패로 다룬다.
-- **PERF-POSTER-002** 원본 URL 하나는 최대 한 번 내려받고, (원본, 폭, 형식) 변형 하나는 최대 한 번 만든다. 둘 다 디스크에 남기며, 응답은 30일 공개·불변 캐시와 변하지 않는 ETag를 싣는다.
+  - 원본 크기와 화소 수에 상한을 둔다. 넘는 원본은 `PERF-POSTER-003`의 실패로 다룬다. 화소 수는 헤더로 먼저 보고, 넘으면 전체를 디코딩하지 않는다.
+  - **허용 밖 값은 값 검증 실패다**(`escrow-order-requirements.md` §1.2의 422). 주소·폭·형식을 한 번에 검사해 틀린 칸을 모두 알려 준다.
+- **PERF-POSTER-002** 원본 하나는 최대 한 번 내려받고, (원본, 폭, 형식) 변형 하나는 캐시에 있는 동안 다시 만들지 않는다. 둘 다 용량 상한이 있는 디스크 캐시에 두며, 응답은 30일 공개·불변 캐시와 변하지 않는 ETag를 싣는다.
+  - **같은 파일의 다른 표기는 한 원본이다.** KOPIS 포스터는 스킴(`http`·`https`)과 호스트(`www` 유무)만 다른 주소로 들어온다 — DB에 저장된 값과 화면이 보내는 값이 달랐다. 키를 만들기 전에 한 표기로 모은다. 모으지 않으면 사전 생성분(`PERF-POSTER-004`)이 화면 요청과 키가 달라 한 번도 쓰이지 않는다.
+  - **디스크 캐시에는 총량 상한이 있다**(`getit.poster.max-cache-bytes`). 넘으면 오래 안 쓴 파일부터 지워 상한의 80%까지 줄이고, 방금 만든 파일은 남긴다. 익명 요청이 허용 호스트의 임의 경로 × 폭 × 형식으로 디스크를 채울 수 있기 때문이다. 지워진 변형은 다음 요청 때 다시 만든다 — 내용은 같으므로 ETag도 같다.
   - 폭별 변형이 동시에 요청돼도 큰 원본을 폭 수만큼 받지 않는다. 같은 원본과 같은 변형의 동시 생성은 한 번으로 합친다.
   - **불변 캐시가 성립하는 이유는 변형의 키가 원본 URL·폭·형식이고, 한 번 만든 변형을 다시 만들지 않기 때문이다.** 같은 URL의 원본이 바뀌어도 캐시는 갱신되지 않는다. KOPIS 포스터 URL은 파일마다 다르므로 이 한계를 받아들인다.
 - **PERF-POSTER-003** 원본을 받지 못하거나 이미지로 해석하지 못하면 그 이미지 요청 하나만 실패하며, 그 URL을 싣는 카탈로그 조회는 실패하지 않는다. 이 원본 요청은 KOPIS OpenAPI 호출이 아니며 배치 호출 예산을 쓰지 않는다.
   - **`PERF-BATCH-001`의 명시적 예외다.** 그 조항은 사용자 요청 중 KOPIS 동기 호출을 막는데, 이 프록시는 요청 중에 KOPIS 이미지 호스트를 부른다. 예외로 두는 근거는 `PERF-BATCH-002`의 목적 — KOPIS 장애가 조회·등록을 실패시키지 않는 것 — 을 이 규칙이 그대로 지키기 때문이다. 이미지 호스트가 죽어도 공연 목록·상세·매물 등록은 동작하고, 깨지는 것은 그 이미지 한 장이다. 배치로 전 공연의 원본을 미리 받는 대안은 장당 최대 10MB의 원본을 전부 저장해야 해서 택하지 않았다.
-  - 원본을 받지 못한 경우는 캐시에 아무것도 남기지 않는다. 다음 요청이 다시 시도한다.
+  - 원본을 받지 못했거나 받은 것이 이미지로 읽히지 않으면 캐시에 아무것도 남기지 않는다. 다음 요청이 다시 시도한다. 2xx로 온 HTML 오류 페이지를 원본으로 저장하면 그 URL은 이후 모든 요청이 실패로 굳는다. 이미 저장돼 있던 깨진 원본은 한 번 실패한 뒤 지운다.
   - 화면은 프록시가 실패하면 원본 URL을, 그것도 실패하면 대체 표시를 그린다.
-- **PERF-POSTER-004** 구매 가능한 매물이 있는 가장 가까운 임박 회차들의 공연 포스터 10장을 서버 기동 직후와 6시간마다 320·640px WebP로 미리 만든다. 이 작업은 스케줄러 스레드를 붙잡지 않고, 한 장의 실패가 나머지를 막지 않는다.
+- **PERF-POSTER-004** 구매 가능한 매물이 있는 가장 가까운 임박 회차들의 공연 포스터 10장을 서버 기동 직후와 6시간마다, 홈 배너가 실제로 요청하는 형식·폭(JPEG 320·480·640px)으로 미리 만든다. 이 작업은 스케줄러 스레드를 붙잡지 않고, 한 장의 실패가 나머지를 막지 않는다.
   - 대상은 홈 임박 배너가 그리는 것과 같은 모집단이다(`PERF-LAST-001`·`PERF-LAST-002`). 같은 포스터를 쓰는 회차가 여럿이면 한 장으로 센다.
   - **스케줄러 스레드를 붙잡지 않는 이유.** 기본 스케줄러는 스레드 하나이고 결제 대사·매물 만료가 같은 스레드를 쓴다. 큰 원본 다운로드가 그것들을 늦추면 안 된다. 앞선 실행이 끝나지 않았으면 이번 실행은 건너뛴다.
 
@@ -375,10 +378,10 @@ KOPIS 원본 포스터는 한 장이 10MB를 넘기도 한다. 목록 화면이 
 | AC-PERF-ZONE-001 | 공식 구역이 없는 공연 403과 `ADMIN` 토큰 | `[" R석 ", "S석", "VIP석"]`을 저장하고, 이어서 `["A,B"]`·`["A", "A"]`·`[""]`·31자 이름 하나·이름 101개·본문 `{}`를 각각 저장하고, 마지막으로 `[]`를 저장한다. `USER` 토큰으로도 한 번 저장한다 | 첫 저장은 200이고 `R석`·`S석`·`VIP석`이 그 순서로 저장된다. 이어진 여섯 요청은 모두 422 `VALIDATION_FAILED`이고 `fieldErrors[].code`가 차례로 `COMMA`·`DUPLICATE`·`BLANK`·`TOO_LONG`·`TOO_MANY`·`REQUIRED`이며 저장된 세 행은 그대로다. `[]` 저장 뒤 행은 0건이다. `USER` 요청은 403이고 행이 바뀌지 않는다. 어느 저장도 기존 매물의 `zone`을 바꾸지 않는다 |
 | AC-PERF-ZONE-002 | 매물이 0건이고 공식 구역 `R석`(순서 0)·`S석`(1)·`VIP석`(2)이 저장된 공연 403, 공식 구역이 없는 공연 404, 존재하지 않는 공연 999 | 비로그인으로 세 공연의 공식 구역을 조회한다 | 403은 200이고 `zones`가 `R석`·`S석`·`VIP석` 순서다. 404는 200이고 `zones`가 `[]`다. 999는 404 `PERFORMANCE_NOT_FOUND`다 |
 | AC-PERF-ZONE-003 | 공연 A는 공식 구역 `가`·`나`와 `zone = A구역`인 구매 가능 매물 1건, 공연 B는 공식 구역 없이 같은 매물 1건, 공연 C는 둘 다 없음 | 판매자가 세 공연으로 각각 매물 등록 폼을 열고, 이어서 공연 A에 `zone = 다`로 등록 API를 직접 호출한다 | A는 `가`·`나` 두 선택지만 있고 직접 입력칸이 없다. B는 `A구역 (1개)` 선택지만 있다. C는 직접 입력칸이 열린다. `zone = 다` 요청은 `LIST-REG-004` 검증만 받아 등록된다 |
-| AC-PERF-POSTER-001 | 허용 호스트가 `www.kopis.or.kr`·`kopis.or.kr`이고 캐시가 빈 상태 | `url=https://images.example.com/a.png`, `url=https://www.kopis.or.kr:8443/a.png`, 허용 호스트 URL에 `width=100`, 허용 호스트 URL에 `format=png`로 각각 요청한다 | 네 요청 모두 거부되고 원본 다운로드 0회, 캐시 파일 0건이다 |
-| AC-PERF-POSTER-002 | 캐시가 빈 상태의 KOPIS 포스터 URL 하나 | 같은 URL로 `width=320`과 `width=640` WebP를 동시에 요청하고, 같은 두 요청을 다시 보내고, 받은 ETag를 `If-None-Match`에 실어 한 번 더 요청한다 | 원본 다운로드는 1회, 변형 파일은 2개다. 응답은 `Cache-Control: max-age=2592000, public, immutable`과 ETag를 싣는다. 두 번째 요청 쌍은 다운로드 0회이고 같은 ETag다. `If-None-Match` 요청은 304다 |
-| AC-PERF-POSTER-003 | `poster_url`이 가리키는 원본 서버가 404를 돌려주는 공연 | 그 URL로 포스터를 요청하고, 이어서 같은 공연의 상세와 목록을 조회한다 | 포스터 요청만 실패하고 캐시 파일 0건이다. 상세와 목록은 200이고 `posterUrl`이 저장값 그대로다. 배치 호출 예산은 소모되지 않는다 |
-| AC-PERF-POSTER-004 | 구매 가능 매물이 있는 임박 회차 12개, 그중 두 회차가 같은 포스터 URL을 쓰고 한 회차는 포스터가 없으며 한 포스터는 원본 서버가 실패한다 | 서버 기동 후 사전 생성이 한 번 돈다 | 회차 순으로 서로 다른 포스터 10장까지 각각 320·640px WebP 생성을 시도한다. 같은 URL은 한 번만, 포스터 없는 회차는 건너뛰고, 실패한 한 장이 나머지 생성을 막지 않는다. 실행 중 다음 주기가 와도 겹쳐 돌지 않는다 |
+| AC-PERF-POSTER-001 | 허용 호스트가 `www.kopis.or.kr`·`kopis.or.kr`이고 캐시가 빈 상태 | `url=https://images.example.com/a.png`, `url=https://www.kopis.or.kr:8443/a.png`, 허용 호스트 URL에 `width=100`, 허용 호스트 URL에 `format=png`로 각각 요청하고, 허용 밖 호스트·폭·형식을 한 요청에 모아 보낸다 | 모든 요청이 422 `VALIDATION_FAILED`이고 마지막 요청의 `fieldErrors`에 `url`·`width`·`format` 셋이 다 있다. 원본 다운로드 0회, 캐시 파일 0건이다 |
+| AC-PERF-POSTER-002 | 캐시가 빈 상태의 KOPIS 포스터 URL 하나 | 같은 URL로 `width=320`과 `width=640` WebP를 동시에 요청하고, 같은 두 요청을 다시 보내고, 받은 ETag를 `If-None-Match`에 실어 한 번 더 요청한다 | 원본 다운로드는 1회, 변형 파일은 2개다. 응답은 `Cache-Control: max-age=2592000, public, immutable`과 ETag를 싣는다. 두 번째 요청 쌍은 다운로드 0회이고 같은 ETag다. `If-None-Match` 요청은 304다. 같은 파일을 `https://kopis.or.kr/…`와 `http://www.kopis.or.kr/…`로 요청해도 원본 다운로드는 1회이고 ETag가 같다. 캐시 상한을 원본 두 장 반 크기로 두고 서로 다른 포스터 일곱 장을 요청하면, 캐시 총량이 상한 아래로 돌아오고 가장 먼저 만든 변형이 지워지며 마지막 변형은 남는다 |
+| AC-PERF-POSTER-003 | `poster_url`이 가리키는 원본 서버가 404를 돌려주는 공연 | 그 URL로 포스터를 요청하고, 이어서 같은 공연의 상세와 목록을 조회한다 | 포스터 요청만 실패하고 캐시 파일 0건이다. 상세와 목록은 200이고 `posterUrl`이 저장값 그대로다. 배치 호출 예산은 소모되지 않는다. 원본 서버가 200과 HTML 오류 페이지를 돌려주면 그 요청은 502이고 캐시 파일 0건이며, 원본이 정상 이미지로 돌아온 뒤의 요청은 다시 내려받아 성공한다 |
+| AC-PERF-POSTER-004 | 구매 가능 매물이 있는 임박 회차 12개, 그중 두 회차가 같은 포스터 URL을 쓰고 한 회차는 포스터가 없으며 한 포스터는 원본 서버가 실패한다 | 서버 기동 후 사전 생성이 한 번 돈다 | 회차 순으로 서로 다른 포스터 10장까지 각각 JPEG 320·480·640px 생성을 시도하고, 이어서 화면이 보내는 표기(`http://www.kopis.or.kr/…`, `format=jpeg`)로 요청하면 원본 다운로드 없이 캐시에서 나간다. 같은 URL은 한 번만, 포스터 없는 회차는 건너뛰고, 실패한 한 장이 나머지 생성을 막지 않는다. 실행 중 다음 주기가 와도 겹쳐 돌지 않는다 |
 
 ## 10. 미결 사항
 
