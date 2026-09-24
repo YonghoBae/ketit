@@ -98,6 +98,7 @@ export default function SearchPage() {
 
       {/* 원본 `.search-head` */}
       <SearchField
+        label="티켓 검색"
         value={q}
         onChange={(v) => setParams(next({ q: v }), { replace: true })}
         onSubmit={search}

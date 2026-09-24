@@ -29,9 +29,9 @@ export default function MobileHeader() {
         </NavLink>
       </nav>
       </div>
-      <NavLink to="/search" aria-label="검색" className="flex min-h-11 items-center gap-2 rounded-md border border-line bg-soft px-3 text-sm text-ink-secondary">
+      <NavLink to="/search" aria-label="티켓 검색" className="flex min-h-11 items-center gap-2 rounded-md border border-line bg-soft px-3 text-sm text-ink-secondary">
         <SearchIcon className="size-4" />
-        <span>공연명, 아티스트 검색</span>
+        <span>공연명으로 검색</span>
       </NavLink>
     </header>
   )

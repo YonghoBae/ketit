@@ -75,6 +75,7 @@ export default function ApiSearchPage() {
       <h1 className="sr-only">티켓 검색</h1>
 
       <SearchField
+        label="티켓 검색"
         value={q}
         onChange={(value) => setParams(value ? { q: value } : {}, { replace: true })}
         onSubmit={search}
