@@ -120,12 +120,11 @@ export function ShowCard({ show, selected, onClick, action }: { show: Performanc
           검색 결과는 스무 줄까지 오므로 화면 밖 포스터는 지연 로드한다. */}
       {show.posterUrl ? <img src={show.posterUrl} alt="" width={48} height={64} loading="lazy" decoding="async" className="h-16 w-12 shrink-0 rounded-sm bg-soft object-cover" /> : <span className="h-16 w-12 shrink-0 rounded-sm bg-soft" aria-hidden="true" />}
       <span className="min-w-0 flex-1 text-left">
-        {/* `truncate`가 아니라 `line-clamp-1`이다. `truncate`는 `white-space: nowrap`이라 이 줄의
-            min-content가 제목 전체 길이(실측 430px)가 되는데, 카드가 `<li>`처럼 `min-w-0`이 없는
-            그리드 항목 안에 들어가면 그 길이가 그대로 트랙 너비가 되어 카드가 컨테이너 밖으로
-            벌어진다(390px 화면에서 76px 넘침). 아래 `min-w-0`은 카드가 그리드 항목 **자신**일
-            때만 듣는다. `line-clamp`는 줄바꿈을 막지 않아 min-content가 커지지 않는다. */}
-        <span className="line-clamp-1 break-words text-base font-bold text-ink [overflow-wrap:anywhere]">{performanceTitle(show.title, show.venueName)}</span>
+        {/* 제목은 자르지 않는다. KOPIS는 같은 공연을 지역마다 따로 두고 제목 **끝**에 `[부산]`처럼
+            붙이는데, 한 줄로 자르면 바로 그 꼬리가 사라져 재공연끼리 가를 수 없다(Z 플립·큰 글꼴에서
+            11자만 남았다). `truncate`(nowrap)는 min-content가 제목 전체 길이가 되어 카드를 컨테이너
+            밖으로 벌리므로 쓰지 않는다 — 줄바꿈을 허용하면 그 문제도 없다. */}
+        <span className="block break-words text-base font-bold text-ink [overflow-wrap:anywhere]">{performanceTitle(show.title, show.venueName)}</span>
         <span className="block text-xs text-ink-secondary">{show.genre} · {show.venueName}</span>
         <span className="block text-xs text-ink-secondary tabular-nums">{show.startsOn.replaceAll('-', '.')} ~ {show.endsOn.replaceAll('-', '.')}</span>
       </span>
@@ -162,9 +161,9 @@ export function NumberCells({ label, value, count, onChange }: { label: string; 
   const shown = Array.from({ length: size }, (_, index) => cells[index] ?? '')
   const update = (index: number, next: string) => onChange(shown.map((cell, i) => (i === index ? next : cell)).join(', '))
   return (
-    <div className="grid grid-cols-[repeat(auto-fill,minmax(64px,1fr))] gap-2">
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-2">
       {shown.map((cell, index) => (
-        <input key={index} aria-label={`${label} ${index + 1}`} inputMode="numeric" maxLength={6} value={cell} onChange={(event) => update(index, limitText(event.target.value, 6))} className={`${fieldClass} text-center`} />
+        <input key={index} aria-label={`${label} ${index + 1}`} inputMode="numeric" maxLength={6} value={cell} onChange={(event) => update(index, limitText(event.target.value, 6))} className={`${fieldClass} px-2 text-center`} />
       ))}
     </div>
   )

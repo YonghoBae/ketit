@@ -334,12 +334,11 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
         {errors.quantity && <p role="alert" className="text-sm text-red-800">{errors.quantity}</p>}
         {Number(draft.quantity) > MAX_QUANTITY && <p role="alert" className="text-sm text-red-800">한 매물에는 {MAX_QUANTITY}매까지 등록할 수 있어요. 더 많으면 나눠서 등록해주세요.</p>}
         {draft.seatType === 'RESERVED' && <div className="grid gap-3">
-          {seatOptions?.floors.length ? <div className="grid gap-2">
-            <Label>층</Label>
-            <ChoiceChips label="층" options={seatOptions.floors.map(({ value, count }) => [String(value), `${value}층 (${count}개)`] as const)} value={String(draft.floor)}
-              onToggle={(value) => change('floor', value)} />
-            {errors.floor && <p role="alert" className="text-sm text-red-800">{errors.floor}</p>}
-          </div> : text('floor', '층', { type: 'number', step: 1, min: -10, max: 99 })}
+          {/* 층은 후보에 매이지 않는다 — -10~99의 정수면 된다(LIST-REG-008). 예전엔 `seat-options`에 층이 하나라도
+              있으면 그 층들만 칩으로 고르게 해서, 1층 매물만 있는 공연에 2층 티켓을 올릴 방법이 없었다.
+              집계한 층은 버리지 않고 참고 한 줄로 남긴다. */}
+          {text('floor', '층', { type: 'number', step: 1, min: -10, max: 99,
+            hint: seatOptions?.floors.length ? `지금 올라온 매물은 ${seatOptions.floors.map(({ value }) => value).join('·')}층이에요.` : undefined })}
           {text('rowNo', '열', { maxLength: 20 })}
         </div>}
         <div className="grid gap-2">
@@ -425,9 +424,9 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
           <div className="flex min-w-0 items-center gap-3 rounded-md bg-surface p-3">
             {performance?.posterUrl ? <img src={performance.posterUrl} alt="" width={56} height={80} decoding="async" className="h-20 w-14 shrink-0 rounded-sm bg-soft object-cover" /> : <span className="h-20 w-14 shrink-0 rounded-sm bg-soft" aria-hidden="true" />}
             <div className="min-w-0 text-sm text-ink-secondary">
-              <p className="truncate text-base font-bold text-ink">{performance?.title}</p>
+              <p className="break-words text-base font-bold text-ink [overflow-wrap:anywhere]">{performance?.title}</p>
               <p className="tabular-nums">{sessionText}</p>
-              <p>{draft.seatGrade}{draft.seatType === 'RESERVED' ? ` ${draft.floor}층 ${draft.rowNo}열 ${draft.numbers}번` : ` 입장 ${draft.numbers}번`} · {draft.quantity}매</p>
+              <p>{draft.seatGrade}{draft.seatType === 'RESERVED' ? ` ${draft.floor}층${draft.zone ? ` · ${draft.zone}` : ''} · ${draft.rowNo}열 ${draft.numbers}번` : ` 입장 ${draft.numbers}번`} · {draft.quantity}매</p>
               <p className="mt-1 text-xs font-semibold text-brand-green">{draft.type === 'NORMAL' ? '일반 판매' : '자동인하'}</p>
               <p className="text-lg font-bold text-ink tabular-nums">{draft.type === 'NORMAL' ? won(Number(draft.price) || 0) : `${won(Number(draft.startPrice) || 0)} → ${won(Number(draft.floorPrice) || 0)}`}</p>
             </div>

@@ -50,8 +50,8 @@ async function pickTime(time: string) {
   fireEvent.click(within(screen.getByRole('radiogroup', { name: '분' })).getByRole('radio', { name: time.slice(3, 5) }))
   fireEvent.click(screen.getByRole('button', { name: '확인' }))
 }
-/** 공연에 등록된 좌석이 있으면 층은 칩으로 고른다(미리보기 공연은 1층 2개). */
-const pickFloor = () => fireEvent.click(within(screen.getByRole('radiogroup', { name: '층' })).getByRole('radio', { name: /^1층/ }))
+/** 층은 후보가 있어도 숫자로 적는다(LIST-REG-008). 미리보기 공연의 올라온 매물은 1층뿐이다. */
+const pickFloor = (value = '1') => fireEvent.change(screen.getByLabelText('층'), { target: { value } })
 /** 4단계까지 정상값으로 채운다: VIP(기본) · 1층 12열 5번 · 1매 · 100,000원 · 모바일 PIN(기본). */
 async function fill() {
   await pickShow(); next()
@@ -474,6 +474,24 @@ describe('가격 입력', () => {
     expect(await screen.findByText(/구역명에는 쉼표를 쓸 수 없어요/)).toBeInTheDocument()
     expect(screen.queryByLabelText('판매가')).not.toBeInTheDocument()
     seatOptions.mockRestore(); seatZones.mockRestore()
+  })
+  it('올라온 매물이 1층뿐인 공연에도 2층 티켓을 올리고, 확인 요약에 구역까지 보인다', async () => {
+    // 예전에는 층 후보가 하나라도 있으면 그 층만 칩으로 고르게 해서 2층 티켓은 등록할 길이 없었다.
+    renderSell()
+    await pickShow(); next()
+    await pickGrade()
+    expect(screen.queryByRole('radiogroup', { name: '층' })).not.toBeInTheDocument()
+    expect(screen.getByText('지금 올라온 매물은 1층이에요.')).toBeInTheDocument()
+    pickFloor('2')
+    fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
+    fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5' } })
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: '구역' })).getByRole('radio', { name: 'B' }))
+    next()
+    fireEvent.change(await screen.findByLabelText('판매가', {}, slow), { target: { value: '100000' } })
+    next()
+    expect(await screen.findByText(/VIP 2층 · B · 12열 5번 · 1매/, {}, slow)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '판매 등록하기' }))
+    await waitFor(() => expect(listingWorkspace.create).toHaveBeenCalledWith('mock-token', expect.objectContaining({ floor: 2, zone: 'B' })))
   })
   it('판매가와 시작가는 정가를 넘으면 그 자리에서 막는다', async () => {
     // `<input type="number">`의 `max`는 더 큰 값을 타이핑하는 걸 막지 않는다 — 상한을 걸어
