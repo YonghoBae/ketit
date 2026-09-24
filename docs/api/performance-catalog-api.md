@@ -284,11 +284,12 @@ ETag: "3f1c…(64자리 16진수)"
 
 - `Content-Type`은 `format`이 `webp`면 `image/webp`, `jpeg`·`jpg`면 `image/jpeg`다.
 - **폭은 늘리지 않는다.** 원본이 요청 폭보다 좁으면 원본 폭으로 만들고, 높이는 원본 비율을 따른다. 투명 영역은 흰 배경으로 채운다.
-- **ETag는 원본 URL·폭·형식에서 나온 SHA-256이다**(`PERF-POSTER-002`). 이미지 내용의 해시가 아니다. 같은 요청이면 언제나 같은 값이고, `If-None-Match`가 일치하면 `304 Not Modified`다. 캐시 키는 `url` 문자열 그대로라 `http://`와 `https://`, `www.` 유무가 다르면 다른 변형이다.
+- **ETag는 정규화한 원본 URL·폭·형식에서 나온 SHA-256이다**(`PERF-POSTER-002`). 이미지 내용의 해시가 아니다. 같은 요청이면 언제나 같은 값이고, `If-None-Match`가 일치하면 `304 Not Modified`다. KOPIS 주소는 `http://`·`https://`, `www.` 유무와 관계없이 `http://www.kopis.or.kr/…`로 모은 뒤 키를 만든다 — 표기만 다른 같은 파일은 같은 변형이다.
 - 원본은 URL당 한 번만 받는다. 연결 4초·응답 12초 제한, 리다이렉트를 따라가지 않고, 원본은 `getit.poster.max-source-bytes`(기본 20MiB) 이하, 화소 5,000만 이하여야 한다. 허용 호스트가 KOPIS(`www.kopis.or.kr`·`kopis.or.kr`)이고 `url`이 `https`면 서버가 원본을 받는 요청만 `http`로 바꾼다 — 배포 JVM이 KOPIS의 TLS 인증서 체인 검증에 실패하기 때문이다. 브라우저가 부르는 이 경로는 그대로 HTTPS다.
-- 원본을 받지 못하거나 이미지로 해석하지 못하면 이 요청만 `502`이며 공연 목록·상세는 영향을 받지 않는다(`PERF-POSTER-003`). 화면은 이때 원본 URL로 다시 그린다.
+- 원본을 받지 못하거나 이미지로 해석하지 못하면 이 요청만 `502`이며 공연 목록·상세는 영향을 받지 않는다(`PERF-POSTER-003`). 이미지로 읽히지 않는 원본은 저장하지 않으므로 다음 요청이 다시 받는다. 화면은 이때 원본 URL로 다시 그린다.
+- 디스크 캐시는 `getit.poster.max-cache-bytes`(기본 2GiB)를 넘으면 오래 안 쓴 파일부터 80%까지 지운다. 지워진 변형은 다음 요청 때 다시 만들며 ETag는 같다.
 - 스키마에 없는 쿼리 파라미터는 검사하지 않고 무시한다.
-- **`format` 기본값은 `webp`지만 지금 화면은 `jpeg`만 요청한다.** 사전 생성(§8.2, `PERF-POSTER-004`)은 WebP를 만든다.
+- **`format` 기본값은 `webp`지만 지금 화면은 `jpeg`만 요청한다.** 사전 생성(§8.2, `PERF-POSTER-004`)도 그래서 JPEG 320·480·640을 만든다.
 
 - **상태·`version` 전제조건**: 없다.
 - **멱등성**: 안전한 조회. 결과가 캐시에 없을 때 처음 한 번만 원본을 받고 변형을 만든다.
@@ -298,12 +299,10 @@ ETag: "3f1c…(64자리 16진수)"
 
 | 코드 | HTTP | 발생 조건 |
 |---|---|---|
-| `MALFORMED_REQUEST` | 400 | `url` 누락, URL로 해석할 수 없는 `url`, 허용 목록 밖 호스트·`http`/`https` 밖 스킴·사용자 정보·포트가 든 `url`, 허용 집합 밖 `width`, `webp`·`jpeg`·`jpg` 밖 `format` |
-| `VALIDATION_FAILED` | 422 | `width`가 정수가 아님(`fieldErrors[].code = INVALID_TYPE`) |
+| `MALFORMED_REQUEST` | 400 | `url` 누락 |
+| `VALIDATION_FAILED` | 422 | `width`가 정수가 아님(`fieldErrors[].code = INVALID_TYPE`). URL로 해석할 수 없는 `url`(`url`·`INVALID_FORMAT`), 허용 목록 밖 호스트·`http`/`https` 밖 스킴·사용자 정보·포트가 든 `url`(`url`·`HOST_NOT_ALLOWED`), 허용 집합 밖 `width`(`width`·`WIDTH_NOT_SUPPORTED`), `webp`·`jpeg`·`jpg` 밖 `format`(`format`·`FORMAT_NOT_SUPPORTED`). 세 칸을 한 번에 검사해 틀린 칸을 모두 싣는다 |
 | `POSTER_SOURCE_UNAVAILABLE` | 502 | 원본 연결 실패·시간 초과, 2xx가 아닌 응답, 빈 본문, 크기 상한 초과, 이미지로 해석 불가, 화소 상한 초과 |
 | `INTERNAL_ERROR` | 500 | 캐시 디스크 쓰기·읽기 실패, 인코더 없음 |
-
-- 값이 허용 집합 밖인 `width`·`format`·`url`을 400으로 내리는 것은 현재 구현이다. `escrow-order-requirements.md` §1.2 (b)로는 스키마에 있는 쿼리 파라미터의 잘못된 값이라 422 자리다.
 
 - **요구사항**: PERF-POSTER-001, PERF-POSTER-002, PERF-POSTER-003
 
@@ -1242,9 +1241,9 @@ HTTP 경로가 없는 내부 동작이다. `POST /api/listings`(정본: `listing
 | `pcseguidance` 등급·정가 파싱 | 위 배치의 공연별 트랜잭션 안 | 모든 조각이 (등급명, 음이 아닌 정수 KRW) 쌍으로 해석되고 쌍이 1개 이상일 때만 성공. 미해석 조각이 하나라도 남거나 같은 등급명이 다른 금액으로 두 번 나오면 실패. 천 단위 구분자와 `원`을 제거한 뒤 정수 변환하고, 정수가 아니면 미해석으로 본다. 성공이면 `seat_grade_parsed = true`와 등급 맵을, 실패면 `false`와 `{}`를 같은 트랜잭션에서 함께 쓴다. 재적재로 결과가 뒤집히면 두 값도 함께 뒤집는다. 기존 `listing.face_value`는 건드리지 않는다 | PERF-PRICE-001, PERF-PRICE-002, PERF-PRICE-003, PERF-PRICE-007 |
 | 회차 확보 | `POST /api/listings` 트랜잭션 안(§7) | 미래 검증 → 기간 검증 → 조회 → 없으면 INSERT, 유일 제약 위반이면 재조회 후 재사용 | PERF-SESSION-002, PERF-SESSION-003, PERF-SESSION-004, PERF-SESSION-005, PERF-SESSION-006, PERF-SESSION-007 |
 | KOPIS 응답 필드명 확인 | 구현 착수 전 1회, 수동 | 발급된 키로 `curl "http://kopis.or.kr/openApi/restful/pblprfr/PF251017?service=YOUR_KEY"`를 호출해 `pcseguidance`·`dtguidance`·`seatscale` 필드명을 확인한다. 이름이 다르면 필드 매핑만 고치고 적재 경계와 이 문서의 5개 엔드포인트는 바꾸지 않는다. 등급·정가 필드가 아예 없으면 전 공연을 파싱 실패로 적재해 판매자 직접 입력 경로를 쓴다. 확인 결과와 일일 호출 한도 값을 함께 확정한다 | PERF-VERIFY-001 |
-| 포스터 사전 생성 | 앱 서버 `@Scheduled`, 기동 5초 뒤(`getit.poster.prewarm-initial-delay`)와 이후 6시간마다(`getit.poster.prewarm-interval`). 작업은 가상 스레드로 넘기고 스케줄러는 즉시 돌아온다. 앞선 실행이 끝나지 않았으면 건너뛴다 | 구매 가능 매물이 있는 오늘 이후 회차를 시작시각 순으로 최대 32건 읽어 서로 다른 `poster_url` 10개를 모으고, 각각 320·640px WebP 변형을 `GET /api/poster-images`와 같은 캐시에 만든다. 한 장의 실패는 로그만 남기고 다음으로 넘어간다 | PERF-POSTER-002, PERF-POSTER-004 |
+| 포스터 사전 생성 | 앱 서버 `@Scheduled`, 기동 5초 뒤(`getit.poster.prewarm-initial-delay`)와 이후 6시간마다(`getit.poster.prewarm-interval`). 작업은 가상 스레드로 넘기고 스케줄러는 즉시 돌아온다. 앞선 실행이 끝나지 않았으면 건너뛴다 | 구매 가능 매물이 있는 오늘 이후 회차를 시작시각 순으로 최대 32건 읽어 서로 다른 `poster_url` 10개를 모으고, 각각 JPEG 320·480·640px 변형을 `GET /api/poster-images`와 같은 캐시에 만든다(화면이 요청하는 형식·폭과 같아야 쓰인다). 한 장의 실패는 로그만 남기고 다음으로 넘어간다 | PERF-POSTER-002, PERF-POSTER-004 |
 
-**배치가 하지 않는 일**: `dtguidance`를 파싱·저장하지 않고 회차를 한 건도 만들지 않는다(`PERF-SESSION-001`). 포스터 원본을 `performance`에 적재하지 않고 URL 문자열만 저장한다(`PERF-BATCH-009`). 화면용 `/api/poster-images`는 원본과 폭별 축소본을 디스크에 캐시하며, 별도 사전 생성 작업이 구매 가능한 임박 공연 10개의 320·640px WebP를 서버 기동 뒤와 6시간마다 준비한다. 이 작업은 거래 스케줄러를 막지 않는 가상 스레드에서 실행된다. 회차를 삭제하지 않는다(`PERF-SESSION-006`). 카탈로그 JSON 요청 처리 중에 KOPIS API를 호출하는 경로는 없다(`PERF-BATCH-001`).
+**배치가 하지 않는 일**: `dtguidance`를 파싱·저장하지 않고 회차를 한 건도 만들지 않는다(`PERF-SESSION-001`). 포스터 원본을 `performance`에 적재하지 않고 URL 문자열만 저장한다(`PERF-BATCH-009`). 화면용 `/api/poster-images`는 원본과 폭별 축소본을 디스크에 캐시하며, 별도 사전 생성 작업이 구매 가능한 임박 공연 10개의 JPEG 320·480·640px을 서버 기동 뒤와 6시간마다 준비한다. 이 작업은 거래 스케줄러를 막지 않는 가상 스레드에서 실행된다. 회차를 삭제하지 않는다(`PERF-SESSION-006`). 카탈로그 JSON 요청 처리 중에 KOPIS API를 호출하는 경로는 없다(`PERF-BATCH-001`).
 
 ### 8.3 요구사항 → 소비처
 

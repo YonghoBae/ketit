@@ -44,6 +44,7 @@ public class PosterImagePrewarmer {
             if (row.posterUrl() != null && !row.posterUrl().isBlank()) urls.add(row.posterUrl());
             if (urls.size() == HERO_PERFORMANCE_COUNT) break;
         }
-        urls.forEach(url -> images.prewarm(url, 320, 640));
+        // 홈 배너의 preloadPoster가 요청하는 폭과 같아야 사전 생성분이 쓰인다(posterImageUrl.ts).
+        urls.forEach(url -> images.prewarm(url, 320, 480, 640));
     }
 }

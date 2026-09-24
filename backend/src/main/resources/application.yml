@@ -182,6 +182,8 @@ getit:
     cache-dir: ${GETIT_POSTER_CACHE_DIR:./data/poster-cache}
     allowed-hosts: ${GETIT_POSTER_ALLOWED_HOSTS:www.kopis.or.kr,kopis.or.kr}
     max-source-bytes: ${GETIT_POSTER_MAX_SOURCE_BYTES:20971520}
+    # 디스크 캐시 총량 상한(기본 2GiB). 넘으면 오래 안 쓴 파일부터 지워 80%까지 줄인다.
+    max-cache-bytes: ${GETIT_POSTER_MAX_CACHE_BYTES:2147483648}
     # 앱 시작 직후 홈 배너 후보를 만들고, 새 매물·회차가 생긴 경우를 위해 주기적으로 갱신한다.
     prewarm-initial-delay: ${GETIT_POSTER_PREWARM_INITIAL_DELAY:PT5S}
     prewarm-interval: ${GETIT_POSTER_PREWARM_INTERVAL:PT6H}
