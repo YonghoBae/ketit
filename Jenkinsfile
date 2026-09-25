@@ -225,6 +225,14 @@ pipeline {
                         always {
                             junit allowEmptyResults: true,
                                   testResults: 'backend/build/test-results/test/*.xml'
+                            // 위 컨테이너가 root로 돌아 backend/build·.gradle이 root 소유가 된다. 그러면
+                            // 브랜치·MR이 없어진 뒤 Jenkins(uid 1000)가 작업 폴더를 못 지워 쌓인다
+                            // (2026-09-25 기준 3.3GB, S15P21B105-302). 컨테이너를 1000으로 돌리려면
+                            // docker socket·Gradle 캐시 볼륨 권한까지 바꿔야 해서, 끝나고 소유자만 돌려준다.
+                            sh '''
+                                docker run --rm -v "${WORKSPACE_ON_HOST}/backend":/src --entrypoint sh \
+                                  eclipse-temurin:21-jdk -c 'chown -R 1000:1000 /src/build /src/.gradle 2>/dev/null; true'
+                            '''
                         }
                     }
                 }
