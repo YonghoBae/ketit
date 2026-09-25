@@ -72,7 +72,7 @@ export type OrderOrigin = 'CHECKOUT' | 'AGENT'
 export type Order = {
   id: string
   ticketId: string
-  /** 구매 내역의 관람 예정/지난 관람 구분 기준. 실제 API의 listing.sessionStartsAt과 같다. */
+  /** 공연 일시. 실제 API의 listing.sessionStartsAt과 같다. 구매 관리 탭은 이 값이 아니라 `status`로 가른다. */
   sessionStartsAt: string
   status: OrderStatus
   method: string
