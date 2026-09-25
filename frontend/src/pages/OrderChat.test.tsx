@@ -99,6 +99,21 @@ describe('order chat', () => {
     expect(screen.getByLabelText('메시지')).toHaveValue('')
     expect(screen.getAllByText('전달 부탁드려요')).toHaveLength(1)
   })
+  it('keeps the textarea focused and editable while a message is sending so the soft keyboard stays open', async () => {
+    let resolve!: (value: ChatMessage) => void
+    vi.spyOn(chatWorkspace, 'sendText').mockReturnValue(new Promise(r => { resolve = r }))
+    mount(); await ready()
+    const box = screen.getByLabelText('메시지')
+    expect(box).toHaveAttribute('enterkeyhint', 'send')
+    await userEvent.type(box, '키보드 유지')
+    await userEvent.click(screen.getByRole('button', { name: '전송' }))
+    expect(screen.getByRole('button', { name: '전송 중' })).toBeDisabled()
+    expect(box).toBeEnabled(); expect(box).not.toHaveAttribute('readonly'); expect(box).toHaveFocus()
+    // 전송 중 입력은 반영하지 않는다 — 응답 뒤 비우는 글과 섞이지 않게.
+    fireEvent.change(box, { target: { value: '키보드 유지 더' } }); expect(box).toHaveValue('키보드 유지')
+    await act(async () => resolve({ ...m(3), text: '키보드 유지', senderId: 4021 }))
+    expect(box).toHaveValue(''); expect(box).toHaveFocus()
+  })
   it('rejects whitespace and preserves draft on failure', async () => {
     const send = vi.spyOn(chatWorkspace, 'sendText').mockRejectedValue(new ApiError(0, 'NETWORK_ERROR', '연결 실패'))
     mount(); await ready(); fireEvent.change(screen.getByLabelText('메시지'), { target: { value: '   ' } })
