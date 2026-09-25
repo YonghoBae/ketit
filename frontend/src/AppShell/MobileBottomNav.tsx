@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router'
-import { isNavActive } from './navActive'
+import { isMobileTabActive } from './navActive'
 import { useUnreadChats } from '../features/chat/unreadChatsContext'
 import { tabs } from './mobileTabs'
 
@@ -20,20 +20,27 @@ import { tabs } from './mobileTabs'
  * 가운데 배치 자체로 우선순위를 만들고, 활성 상태에서만 브랜드 색과 밑줄을 사용한다.
  */
 export default function MobileBottomNav() {
-  const { pathname } = useLocation()
+  const { pathname, search, hash } = useLocation()
   const { unreadCount } = useUnreadChats()
 
   return (
     <nav aria-label="주요 화면" className="fixed inset-x-0 bottom-0 z-50 flex h-[calc(4.5rem+env(safe-area-inset-bottom))] w-full items-start justify-around border-t border-line bg-surface/95 px-2 pt-2 pb-[env(safe-area-inset-bottom)] backdrop-blur-lg md:hidden">
       {tabs.map((tab) => {
-        // 모바일에는 별도 라스트콜 탭이 없으므로 라스트콜 화면도 홈 묶음으로 표시한다.
-        const active = isNavActive(tab.to, pathname) || (tab.to === '/' && pathname === '/lastcall')
+        const active = isMobileTabActive(tab.to, pathname)
         return (
           <Link
             key={tab.to}
             to={tab.to}
             aria-label={tab.to === '/chat' && unreadCount > 0 ? `채팅, 읽지 않은 메시지 ${unreadCount}건` : undefined}
             aria-current={active ? 'page' : undefined}
+            onClick={(event) => {
+              // 지금 보는 탭 루트를 다시 누르면 같은 주소를 쌓지 않고 맨 위로 올린다. 쿼리가 붙은
+              // 주소(`/agents?sub=ended` 등)에서는 기존대로 탭 루트로 이동해 하위 선택을 푼다.
+              if (pathname !== tab.to || search || hash) return
+              event.preventDefault()
+              const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+              window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' })
+            }}
             className={`relative flex h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-md after:absolute after:bottom-0.5 after:h-1 after:rounded-full after:bg-current after:transition-[width] ${active ? 'text-brand-green after:w-10' : 'text-ink-secondary after:w-0'}`}
           >
             <span className="relative inline-grid">
