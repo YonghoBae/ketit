@@ -1,7 +1,9 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { AuthProvider } from '../../auth/AuthProvider'
+import { profileWorkspace } from '../../features/profile/workspace'
 import ProfileEditPage from './ProfileEditPage'
 
 /**
@@ -22,5 +24,28 @@ describe('ProfileEditPage 휴대전화 인증', () => {
     await user.click(screen.getByRole('button', { name: '인증 확인' }))
 
     expect(await screen.findByText('휴대전화 인증이 완료되었습니다.')).toBeInTheDocument()
+  })
+
+  it('인증 뒤 프로필을 다시 불러와도 완료 안내와 입력 중인 닉네임을 지킨다', async () => {
+    const user = userEvent.setup()
+    const load = profileWorkspace.me
+    const me = vi.spyOn(profileWorkspace, 'me')
+    render(<AuthProvider><MemoryRouter><ProfileEditPage /></MemoryRouter></AuthProvider>)
+
+    const nickname = await screen.findByLabelText('닉네임')
+    // 실제 서버처럼 재조회 응답이 한 박자 늦게 온다. 그 사이 화면이 비면 폼이 다시 마운트된다.
+    me.mockImplementation(async token => { await new Promise(resolve => setTimeout(resolve, 30)); return load(token) })
+    await user.clear(nickname)
+    await user.type(nickname, '바꾸는중')
+    await user.type(screen.getByLabelText('휴대전화번호'), '01012345678')
+    await user.click(screen.getByRole('button', { name: '인증 코드 받기' }))
+    await user.click(await screen.findByRole('button', { name: '인증 확인' }))
+
+    await waitFor(() => expect(me).toHaveBeenCalledTimes(2))
+    // 재조회 응답이 화면에 반영될 때까지 기다린 뒤 본다.
+    await act(async () => { await me.mock.results[1].value })
+    expect(await screen.findByText('휴대전화 인증이 완료되었습니다.')).toBeInTheDocument()
+    expect(screen.getByLabelText('닉네임')).toHaveValue('바꾸는중')
+    me.mockRestore()
   })
 })

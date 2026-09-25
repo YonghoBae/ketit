@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { useAuth } from '../../auth/AuthProvider'
 import { ApiError } from '../../api/client'
@@ -14,32 +14,54 @@ export default function PointsPage() {
   const { token } = useAuth()
   return <PointHistory key={token ?? 'anonymous'} token={token} />
 }
+type PointPage = Awaited<ReturnType<typeof pointsWorkspace.list>>
+/** 창 복귀 신호가 겹쳐 들어오는 간격. bfcache 복원은 pageshow와 visibilitychange를 연달아 보낸다. */
+const RETURN_DEDUPE_MS = 1000
 function PointHistory({ token }: { token: string | null }) {
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined])
-  const [revision, setRevision] = useState(0)
   const cursor = cursors[cursors.length - 1]
+  // 복귀 재조회가 뒤 페이지에서 일어나면 잔액만 새로 받고 보던 페이지는 그대로 둔다.
+  const balanceOnly = useRef(false)
+  const shown = useRef<{ cursor: string | undefined; page: PointPage } | null>(null)
+  const lastReturn = useRef(0)
   const request = useCallback(async () => {
     if (!token) throw new ApiError(401, 'UNAUTHENTICATED', '로그인이 필요합니다.')
+    const last = shown.current
+    const keep = balanceOnly.current && last && last.cursor === cursor ? last.page : null
+    balanceOnly.current = false
+    if (keep) return { balance: await pointsWorkspace.balance(token), page: keep }
     const [balance, page] = await Promise.all([pointsWorkspace.balance(token), pointsWorkspace.list(token, cursor)])
     if (page.hasNext && (!page.nextCursor || cursors.includes(page.nextCursor))) throw new ApiError(0, 'INVALID_RESPONSE', '페이지 정보를 확인할 수 없습니다.')
+    shown.current = { cursor, page }
     return { balance, page }
   }, [token, cursor, cursors])
-  const { data, loading, error, reload } = useProfileResource(`${token}:${cursor ?? ''}:${revision}`, request)
-  const refresh = useCallback(() => { setCursors([undefined]); setRevision(value => value + 1) }, [])
+  const { data, loading, error, reload } = useProfileResource(`${token}:${cursor ?? ''}`, request, { keepData: true })
+  // 새로고침 버튼·커서 오류 복구는 첫 페이지부터 다시 본다.
+  const refresh = useCallback(() => { if (cursors.length === 1) void reload(); else setCursors([undefined]) }, [cursors.length, reload])
+  const loadingRef = useRef(loading)
+  useEffect(() => { loadingRef.current = loading }, [loading])
   useEffect(() => {
-    const visible = () => { if (document.visibilityState === 'visible') refresh() }
-    window.addEventListener('focus', refresh)
-    window.addEventListener('pageshow', refresh)
+    // 창 복귀는 한 번만 센다. focus까지 들으면 알림 한 번 보고 돌아올 때 요청이 2~3번 겹친다.
+    const returned = () => {
+      const now = Date.now()
+      if (loadingRef.current || now - lastReturn.current < RETURN_DEDUPE_MS) return
+      lastReturn.current = now
+      balanceOnly.current = cursors.length > 1
+      void reload()
+    }
+    const visible = () => { if (document.visibilityState === 'visible') returned() }
+    const pageshow = (event: PageTransitionEvent) => { if (event.persisted) returned() }
+    window.addEventListener('pageshow', pageshow)
     document.addEventListener('visibilitychange', visible)
-    return () => { window.removeEventListener('focus', refresh); window.removeEventListener('pageshow', refresh); document.removeEventListener('visibilitychange', visible) }
-  }, [refresh])
+    return () => { window.removeEventListener('pageshow', pageshow); document.removeEventListener('visibilitychange', visible) }
+  }, [cursors.length, reload])
   const status = error instanceof ApiError ? error.status : undefined
   return <div className="grid w-full gap-5">
     <div className="flex flex-wrap items-center justify-end gap-3"><h1 className="sr-only">포인트 내역</h1><Button variant="secondary" disabled={loading} onClick={refresh}>새로고침</Button></div>
-    {loading && <LoadingState message="포인트를 불러오는 중이에요." />}
+    {loading && !data && <LoadingState message="포인트를 불러오는 중이에요." />}
     {!!error && <ErrorState error={error} title={status === 403 ? '조회 권한이 없습니다.' : '포인트를 불러오지 못했어요.'} action={status === 401 ? <Link className="inline-flex min-h-11 items-center font-bold" to="/login" state={{ from: '/my/points' }}>다시 로그인</Link> : status === 403 ? <Link className="inline-flex min-h-11 items-center font-bold" to="/my">마이페이지로</Link> : <Button onClick={status === 400 || status === 422 ? refresh : () => void reload()}>{status === 400 || status === 422 ? '첫 페이지부터 다시 조회' : '다시 불러오기'}</Button>} />}
     {data && <>
-      <section className={`${cardClass} grid gap-2`} aria-label="포인트 잔액"><h2 className="text-sm font-bold text-ink-secondary">보유 포인트</h2><p className="text-3xl font-extrabold tabular-nums">{data.balance.toLocaleString('ko-KR')} P</p><p className="text-sm text-ink-secondary">결제·취소 처리 완료 후 잔액과 내역에 반영됩니다.</p></section>
+      <section className={`${cardClass} grid gap-2`} aria-label="포인트 잔액" aria-busy={loading}><h2 className="text-sm font-bold text-ink-secondary">보유 포인트</h2><p className="text-3xl font-extrabold tabular-nums">{data.balance.toLocaleString('ko-KR')} P</p><p className="text-sm text-ink-secondary">결제·취소 처리 완료 후 잔액과 내역에 반영됩니다.</p></section>
       <section aria-label="포인트 거래 내역" className="grid gap-3"><h2 className="text-base font-extrabold">최근 내역</h2>
         {!data.page.items.length && <EmptyNote>포인트 내역이 없습니다.</EmptyNote>}
         {/* 건마다 카드를 세우면 20줄이 계단처럼 보인다. 한 표면 안에서 divide-y로 나눈다 —
