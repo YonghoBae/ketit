@@ -6,6 +6,8 @@
 
 - `/my/reviews/write`: 인증된 구매자의 CONFIRMED 주문 목록을 커서로 조회한다. 목록 응답을 받은 뒤에도 상태를 확인하여 작성 진입을 제한한다.
 - `/trade/{orderId}/review`: 조회 및 제출 직전에 `/me`와 주문 상세로 구매자·CONFIRMED 여부를 확인한다. 최종 권한과 중복 보장은 서버 책임이다.
+- 작성 폼 위에 `리뷰 대상 · 공연명 · 회차 · 판매자 닉네임` 한 줄 카드를 둔다. 주문 상세는 `listing.performanceId`·`sessionStartsAt`·`sellerId`만 주므로 제목은 `GET /api/performances/{performanceId}`, 닉네임은 `GET /api/users/{userId}`로 읽고, 실패한 칸만 뺀다(폼은 막지 않는다).
+- 평균 평점은 소수 한 자리(`4.0 / 5`)로 표시한다. Encore Vibe 옆에는 ACC-VIBE-001을 풀어 쓴 보조문을 둔다. `판매자 리뷰 보기` 링크는 `/users/{id}/reviews`·`/my/reviews` 안에서는 숨긴다.
 - POST 본문은 score(1~5 정수), 선택 comment(최대 1000자)뿐이다. version이나 Idempotency-Key를 추가하지 않는다.
 - 성공·REVIEW_ALREADY_EXISTS 응답 후에는 입력을 닫고 판매자 프로필과 리뷰 첫 페이지를 다시 조회한다. 재조회 실패가 성공한 작성을 취소하지 않는다. 다른 오류 후 자동 재전송하지 않으며 주문 재조회 후에만 다시 입력한다.
 - `/users/{userId}/reviews`: 공개 리뷰, 이전/다음 커서 이동. 닉네임·평점·내용·작성일만 표시한다. 주문/구매자 식별자·관람 공연은 노출하지 않는다.
