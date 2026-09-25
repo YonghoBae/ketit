@@ -59,7 +59,7 @@ export default function ApiCheckoutPage() {
   const listingId = ticketId && /^\d+$/.test(ticketId) ? Number(ticketId) : null
   const detail = useListingDetail(listingId)
   const { token, user, refreshUser } = useAuth()
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
   const offerId = /^\d+$/.test(params.get('offerId') ?? '') ? Number(params.get('offerId')) : null
   const offeredUnitPrice = /^\d+$/.test(params.get('offerPrice') ?? '') ? Number(params.get('offerPrice')) : null
   const [deliveryMethod, setDeliveryMethod] = useState(params.get('deliveryMethod') ?? '')
@@ -85,6 +85,7 @@ export default function ApiCheckoutPage() {
   const callbackOrderId = params.get('orderId')
   const callbackAmount = Number(params.get('amount'))
   const callbackCode = params.get('code')
+  const callbackMessage = params.get('message')
   const clientKey = import.meta.env.VITE_TOSS_CLIENT_KEY as string | undefined
   const callbackAttempt = readAttempt()
   const validCallback = Boolean(callbackPaymentKey && isMatchingCallback(callbackAttempt, { orderId: callbackOrderId, amount: callbackAmount, listingId }))
@@ -171,6 +172,15 @@ export default function ApiCheckoutPage() {
     // 이 버튼은 상세가 있는 화면에서만 그려진다. 콜백 전용 경로에는 없다.
     if (submitting || !selectedDelivery || !listing) return
     const performanceTitle = detail.data?.performance.title ?? '티켓'
+    if (callbackCode) {
+      // 실패·취소 콜백은 청구가 없다는 확정 결과이고 이 키로는 구매 API를 부른 적도 없다.
+      // 같은 키를 다시 결제창에 넣으면 토스가 쓴 주문번호로 볼 수 있으니 새 키로 시작한다.
+      if (readAttempt()?.orderId === callbackOrderId) writeAttempt(null)
+      // 실패 안내는 지난 시도의 것이다 — 새 시도의 결과와 섞이지 않게 콜백 값을 걷어 낸다.
+      const rest = new URLSearchParams(params)
+      for (const key of ['code', 'message', 'orderId']) rest.delete(key)
+      setParams(rest, { replace: true })
+    }
     const attempt = reuseAttempt({ listingId: listing.listingId, offerId, deliveryMethod: selectedDelivery, pointsUsed: safePoints, amount: cardAmount, unitPrice, source: cardAmount > 0 && typeof source === 'number' ? source : WIDGET })
     if (cardAmount === 0) { await confirmPurchase(attempt); return }
     if (source !== WIDGET && source !== null) { await confirmPurchase(attempt, undefined, source); return }
@@ -226,10 +236,10 @@ export default function ApiCheckoutPage() {
       </Modal>}
       {source === WIDGET && (clientKey ? <div key={cardAmount} id="toss-payment-methods" className="mt-2 min-h-24" /> : <p role="note" className="mt-2 rounded-md bg-orange-soft p-3 text-sm">토스 클라이언트 키가 설정되지 않아 실제 결제창 연동을 확인할 수 없습니다.</p>)}
       {widgetError && <ErrorState error={widgetError} title="결제창을 불러오지 못했어요." />}</section>}
-    {callbackCode && <p role="alert" className="rounded-md bg-orange-soft p-4 text-sm font-semibold">결제가 취소되었거나 실패했습니다. 청구가 확정되지 않았으며 다시 시도할 수 있습니다.</p>}
+    {callbackCode && <p role="alert" className="rounded-md bg-orange-soft p-4 text-sm font-semibold">{callbackMessage || '결제가 취소됐거나 실패했어요.'} 청구되지 않았으니 다시 결제할 수 있어요.</p>}
     {callbackPaymentKey && !validCallback && <p role="alert" className="rounded-md bg-orange-soft p-4 text-sm font-semibold">결제 정보가 현재 주문과 일치하지 않습니다. URL 정보만으로 주문을 확정하지 않았습니다.</p>}
     {paymentStatus && <section role="status" className="rounded-md border border-green-line bg-green-soft p-4"><h2 className="font-bold">결제 결과 확인 중</h2><p className="mt-1 text-sm">{paymentStatus.nextAction}</p><p className="mt-2 text-xs text-ink-secondary">결제 번호 {paymentStatus.id} · 중복 결제를 시도하지 마세요.</p></section>}
     {error && <ErrorState error={error instanceof ApiError ? new Error(error.userMessage) : error} title="결제를 처리하지 못했어요." />}
-    {validCallback && callbackAttempt ? <button type="button" disabled={submitting} onClick={() => confirmPurchase(callbackAttempt, callbackPaymentKey!)} className="min-h-[52px] rounded-md bg-ink text-base font-bold text-surface disabled:opacity-45">{submitting ? '서버에서 승인 확인 중...' : '결제 결과 확인하기'}</button> : !callbackPaymentKey && !callbackCode && <button type="button" disabled={submitting || (cardAmount > 0 && source === WIDGET && (!clientKey || !widget)) || (cardAmount > 0 && source === null)} onClick={startPayment} className="min-h-[52px] rounded-md bg-ink text-base font-bold text-surface disabled:cursor-not-allowed disabled:opacity-45">{submitting ? '결제창 여는 중...' : cardAmount === 0 ? '포인트로 전액 결제하기' : `${won(cardAmount)} 결제하기`}</button>}
+    {validCallback && callbackAttempt ? <button type="button" disabled={submitting} onClick={() => confirmPurchase(callbackAttempt, callbackPaymentKey!)} className="min-h-[52px] rounded-md bg-ink text-base font-bold text-surface disabled:opacity-45">{submitting ? '서버에서 승인 확인 중...' : '결제 결과 확인하기'}</button> : !callbackPaymentKey && <button type="button" disabled={submitting || (cardAmount > 0 && source === WIDGET && (!clientKey || !widget)) || (cardAmount > 0 && source === null)} onClick={startPayment} className="min-h-[52px] rounded-md bg-ink text-base font-bold text-surface disabled:cursor-not-allowed disabled:opacity-45">{submitting ? '결제창 여는 중...' : cardAmount === 0 ? '포인트로 전액 결제하기' : `${won(cardAmount)} 결제하기`}</button>}
   </div>
 }
