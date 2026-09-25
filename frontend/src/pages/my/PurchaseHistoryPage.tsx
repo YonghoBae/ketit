@@ -5,6 +5,7 @@ import { ApiError, tradeApi, type BuyerOrderItem } from '../../api'
 import { useAuth } from '../../auth/AuthProvider'
 import { USE_MOCK_API } from '../../config/runtime'
 import { ErrorState, LoadingState } from '../../features/common/AsyncState'
+import { isClosedOrder } from '../../features/my/derive'
 import { DealCard, EmptyNote, TabBar } from '../../features/my/ui'
 import { orderStatusLabel } from '../../data/mockData'
 import { useStore } from '../../data/store'
@@ -34,10 +35,8 @@ function MockPurchaseHistoryPage() {
   const [params, setParams] = useSearchParams()
   const tab = params.get('tab') ?? 'all'
   const setTab = (next: string) => setParams(next === 'all' ? {} : { tab: next }, { replace: true })
-  const [now] = useState(() => Date.now())
-
-  const upcoming = orders.filter((o) => new Date(o.sessionStartsAt).getTime() >= now)
-  const past = orders.filter((o) => new Date(o.sessionStartsAt).getTime() < now)
+  const upcoming = orders.filter((o) => !isClosedOrder(o.status))
+  const past = orders.filter((o) => isClosedOrder(o.status))
   const total = orders.length
   useBackBarTitle(`구매 관리 (${total})`)
 
@@ -118,7 +117,6 @@ function ApiPurchaseHistoryPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<unknown>(null)
   const [retry, setRetry] = useState(0)
-  const [now] = useState(() => Date.now())
   useBackBarTitle('구매 관리')
 
   useEffect(() => {
@@ -132,7 +130,7 @@ function ApiPurchaseHistoryPage() {
     return () => { active = false }
   }, [token, retry])
 
-  const shown = orders.filter((order) => tab === 'upcoming' ? new Date(order.listing.sessionStartsAt).getTime() >= now : new Date(order.listing.sessionStartsAt).getTime() < now)
+  const shown = orders.filter((order) => isClosedOrder(order.status) === (tab === 'past'))
   const reload = useCallback(() => setRetry((value) => value + 1), [])
   return <div>
     <h1 className="sr-only">구매 관리</h1>
