@@ -5,7 +5,8 @@ import Button from '../common/Button'
 import { performanceTitle } from './performanceTitle'
 import { Skeleton } from '../common/Skeleton'
 import PopularHero, { type PopularHeroItem } from './PopularHero'
-import { ddayLabel } from './ddayLabel'
+import { ddayLabel, isCountdownSession } from './ddayLabel'
+import CountdownLabel from './CountdownLabel'
 import { preloadPoster } from '../common/posterImageUrl'
 import { formatSeoul } from '../common/datetime'
 
@@ -16,23 +17,27 @@ const HERO_CARD_COUNT = 10
 const HERO_FETCH_LIMIT = 16
 const REFETCH_AFTER_START_MS = 90_000
 const MAX_TIMEOUT_MS = 2_147_483_647
+const CLOCK_TICK_MS = 60_000
 
 export default function ApiLastcallHero() {
-  // 당일 공연의 임박 표시는 `HH:MM:SS` 카운트다운이라(`ddayLabel`) 초마다 다시 그려야
-  // 숫자가 움직인다. 탭을 오래 열어 두면 타이머가 늦춰지므로 다시 보일 때도 맞춘다.
+  // 배너 전체의 시계는 1분 간격이다. 초 단위로 움직이는 것은 당일 회차의 `HH:MM:SS`
+  // 글자뿐이라 그건 `CountdownLabel`이 혼자 다시 그린다 — 예전에는 여기서 1초마다
+  // `now`를 바꿔 카드 30장(열 장 × 세 벌)을 매초 다시 그렸고, 오늘 공연이 없어 카운트다운이
+  // 하나도 없는 날에도 그랬다. 1분 틱은 `내일`→카운트다운 같은 날짜 경계와 자정의 재조회를
+  // 맡는다. 탭을 오래 열어 두면 타이머가 늦춰지므로 다시 보일 때도 맞춘다.
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const update = () => setNow(Date.now())
     const onVisible = () => { if (document.visibilityState === 'visible') update() }
-    const timer = window.setInterval(update, 1000)
+    const timer = window.setInterval(update, CLOCK_TICK_MS)
     document.addEventListener('visibilitychange', onVisible)
     return () => {
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', onVisible)
     }
   }, [])
-  // 조회 기준일은 KST 달력 날짜다. 초마다 바뀌는 `now`에서 뽑아도 값은 자정에만 달라지므로
-  // 아래 조회 효과가 1초마다 다시 돌지 않는다.
+  // 조회 기준일은 KST 달력 날짜다. 분마다 바뀌는 `now`에서 뽑아도 값은 자정에만 달라지므로
+  // 아래 조회 효과가 1분마다 다시 돌지 않는다.
   const today = kstDate.format(new Date(now))
 
   const [rows, setRows] = useState<LastcallItem[] | null>(null)
@@ -80,6 +85,21 @@ export default function ApiLastcallHero() {
     return () => window.clearTimeout(timer)
   }, [nextStart])
 
+  // 시계가 1분 간격이라 회차 시작 순간에는 따로 깨어난다 — 그래야 시작한 카드가 최대
+  // 1분 동안 `00:00:00`도 없이 남지 않고 곧바로 빠진다. 위의 재조회 예약과 달리 `now`
+  // 기준이라 카드가 빠질 때마다 다음 회차로 다시 잡힌다.
+  const nextRemoval = useMemo(() => {
+    if (!rows) return null
+    const upcoming = rows.map((row) => Date.parse(row.sessionStartsAt)).filter((startsAt) => startsAt > now)
+    return upcoming.length ? Math.min(...upcoming) : null
+  }, [rows, now])
+  useEffect(() => {
+    if (nextRemoval === null) return
+    const delay = Math.min(Math.max(nextRemoval - Date.now(), 0) + 1, MAX_TIMEOUT_MS)
+    const timer = window.setTimeout(() => setNow(Date.now()), delay)
+    return () => window.clearTimeout(timer)
+  }, [nextRemoval])
+
   // 공연 단위로 한 번만 줄인다. 서버가 이미 회차시각 오름차순으로 주므로 **한 공연의 첫
   // 등장이 그 공연의 가장 가까운 회차다** — 예전에 `Math.min`으로 최저가를 접고
   // `startsAt`을 비교한 것은 매물 검색 응답이 가격순이어서 필요했던 일이고, 그 정렬 때문에
@@ -98,7 +118,9 @@ export default function ApiLastcallHero() {
         venueName: row.venueName ?? '',
         posterUrl: row.posterUrl,
         periodLabel: dateLabel(row.sessionStartsAt),
-        ddayLabel: ddayLabel(row.sessionStartsAt, now),
+        ddayLabel: isCountdownSession(row.sessionStartsAt, now)
+          ? <CountdownLabel startsAt={row.sessionStartsAt} />
+          : ddayLabel(row.sessionStartsAt, now),
         // 더치 현재가를 포함한 최저가다(`PERF-LAST-006`). 같은 공연의 가장 이른 회차 값이다.
         lowestUnitPrice: row.lowestUnitPrice ?? undefined,
       })

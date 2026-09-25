@@ -86,6 +86,19 @@ describe('mobile header', () => {
     for (const link of links) expect(link).toHaveClass('size-11')
     expect(within(header).getByRole('link', { name: '티켓 검색' })).toHaveAttribute('href', '/search')
   })
+
+  it('keeps only the brand row pinned on short viewports so the search row scrolls away', () => {
+    // jsdom은 미디어 쿼리를 평가하지 않는다. 실제 동작은 360×400에서 눈으로 확인했고,
+    // 여기서는 그 높이에서만 헤더를 풀고 브랜드 줄만 sticky로 두는 규칙이 붙어 있는지 본다.
+    renderAt('/')
+    const header = screen.getByRole('banner', { name: '모바일 헤더' })
+    const short = 'max-md:[@media(max-height:500px)]:'
+    expect(header).toHaveClass('sticky', `${short}contents`)
+    const brandRow = within(header).getByRole('navigation', { name: '모바일 빠른 메뉴' }).parentElement!
+    expect(brandRow).toHaveClass(`${short}sticky`, `${short}top-0`)
+    const searchRow = within(header).getByRole('link', { name: '티켓 검색' }).parentElement!
+    expect(searchRow.className).not.toContain('sticky')
+  })
 })
 
 describe('AI chatbot floating button', () => {
