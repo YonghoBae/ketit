@@ -44,7 +44,8 @@ export default function OrderChatSummary({ orderId }: { orderId: number }) {
     if (!Number.isSafeInteger(orderId) || orderId <= 0) throw new ApiError(404, 'ORDER_NOT_FOUND', '주문을 찾을 수 없습니다.')
     if (!USE_MOCK_API) return tradeApi.order(token, orderId)
     const preview = await reviewWorkspace.order(token, orderId)
-    return { ...preview, listingId: 0, unitPrice: 0, quantity: 1, shippingFee: 0, totalAmount: 0, pointsUsed: 0, cardChargedAmount: 0, version: 0, allowedActions: [] }
+    // 리뷰 미리보기의 listing은 공연 id·회차만 있는 요약이라 주문 상세 좌석 카드에 쓰지 않는다.
+    return { ...preview, listing: undefined, listingId: 0, unitPrice: 0, quantity: 1, shippingFee: 0, totalAmount: 0, pointsUsed: 0, cardChargedAmount: 0, version: 0, allowedActions: [] }
   }, [token, orderId])
   const { data, loading, error, reload } = useProfileResource(`${token}:${orderId}`, request)
   // 주문 응답이 공연 id만 주므로 제목은 따로 읽는다. 실패해도 나머지는 그대로 그린다 —

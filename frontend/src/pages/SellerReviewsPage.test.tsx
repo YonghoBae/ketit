@@ -5,6 +5,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { ApiError } from '../api/client'
 import { createReviewPreview, reviewWorkspace } from '../features/reviews/workspace'
 import SellerReviewsPage from './SellerReviewsPage'
+import SellerReviewSection from '../features/profile/SellerReviewSection'
 beforeEach(() => { vi.restoreAllMocks(); Object.assign(reviewWorkspace, createReviewPreview()) })
 function open(id = '733') { render(<MemoryRouter initialEntries={[`/users/${id}/reviews`]}><Routes><Route path="/users/:userId/reviews" element={<SellerReviewsPage />} /></Routes></MemoryRouter>) }
 it('supports next and previous cursor pages', async () => {
@@ -34,4 +35,25 @@ it('rejects repeated cursors instead of looping through the same page', async ()
   vi.spyOn(reviewWorkspace, 'list').mockResolvedValue(page)
   open(); await screen.findByText('관람객1'); await userEvent.click(screen.getByRole('button', { name: '다음 페이지' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('페이지 정보'); expect(screen.getByRole('button', { name: '다음 페이지' })).toBeDisabled()
+})
+it('리뷰 화면 안에는 같은 화면으로 가는 판매자 리뷰 보기 링크를 두지 않는다', async () => {
+  open(); await screen.findByText('관람객1')
+  expect(screen.queryByRole('link', { name: '판매자 리뷰 보기' })).not.toBeInTheDocument()
+})
+it('리뷰 화면이 아닌 곳에서는 판매자 리뷰 보기 링크를 둔다', async () => {
+  render(<MemoryRouter initialEntries={['/users/733']}><Routes><Route path="/users/:userId" element={<SellerReviewSection sellerId={733} />} /></Routes></MemoryRouter>)
+  await screen.findByText('관람객1')
+  expect(screen.getByRole('link', { name: '판매자 리뷰 보기' })).toHaveAttribute('href', '/users/733/reviews')
+})
+it('평균 평점을 소수 한 자리로 보여 준다', async () => {
+  const original = await reviewWorkspace.list(733)
+  vi.spyOn(reviewWorkspace, 'list').mockResolvedValue({ ...original, reviewScore: 4.333333 })
+  open(); expect(await screen.findByText(/평점 4\.3 \/ 5/)).toBeInTheDocument()
+})
+it('정수 평균도 소수 한 자리로 맞춘다', async () => {
+  open(); expect(await screen.findByText(/평점 4\.0 \/ 5/)).toBeInTheDocument()
+})
+it('Encore Vibe가 무엇인지 보이는 한국어 보조문을 함께 둔다', async () => {
+  open(); await screen.findByText('Encore Vibe 60 / 100')
+  expect(screen.getByText(/판매자 평판 지수예요/)).toBeInTheDocument()
 })

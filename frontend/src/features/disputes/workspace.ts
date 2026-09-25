@@ -22,7 +22,8 @@ export async function loadDisputeOrder(token: string, orderId: string): Promise<
   const preview = await reviewWorkspace.order(token, Number(orderId))
   const open = preview.status === 'PAID' || preview.status === 'TICKET_SENT' || preview.status === 'CONFIRMED'
   return {
-    ...preview, listingId: 0, unitPrice: 0, quantity: 1, shippingFee: 0, totalAmount: 0,
+    // 리뷰 미리보기의 listing은 공연 id·회차만 있는 요약이라 Order.listing으로 넘기지 않는다.
+    ...preview, listing: undefined, listingId: 0, unitPrice: 0, quantity: 1, shippingFee: 0, totalAmount: 0,
     pointsUsed: 0, cardChargedAmount: 0, version: 0, allowedActions: open ? ['OPEN_DISPUTE'] : [],
   }
 }

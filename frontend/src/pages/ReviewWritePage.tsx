@@ -7,10 +7,31 @@ import { LoadingState } from '../features/common/AsyncState'
 import CharCounter from '../features/common/CharCounter'
 import { limitText } from '../features/common/textLength'
 import { cardClass } from '../features/my/ui'
+import { sessionShort } from '../features/common/datetime'
 import SellerReviews from '../features/reviews/SellerReviews'
 import { ReviewError } from '../features/reviews/ReviewFeedback'
 import { hasKnownReview, rememberReview, reviewWorkspace } from '../features/reviews/workspace'
 import { useReviewResource, useReviewToken } from '../features/reviews/useReviewResource'
+
+/**
+ * 무엇에 대한 리뷰인지 폼 위에 한 줄로 보여 준다. 주문 상세는 공연 id와 판매자 id만 주므로
+ * 제목·닉네임은 따로 읽고, 실패하면 그 칸만 뺀다 — 리뷰 작성 자체를 막을 이유는 아니다.
+ */
+function ReviewTarget({ order }: { order: ReviewOrder }) {
+  const performanceId = order.listing?.performanceId
+  const [title, setTitle] = useState<string | null | undefined>(performanceId ? undefined : null)
+  const [nickname, setNickname] = useState<string | null | undefined>(undefined)
+  useEffect(() => {
+    let active = true
+    if (performanceId) reviewWorkspace.performance(performanceId).then(value => { if (active) setTitle(value.title) }, () => { if (active) setTitle(null) })
+    reviewWorkspace.seller(order.sellerId).then(value => { if (active) setNickname(value.nickname) }, () => { if (active) setNickname(null) })
+    return () => { active = false }
+  }, [performanceId, order.sellerId])
+  if (title === undefined || nickname === undefined) return <p className={`${cardClass} text-sm text-ink-secondary`}>거래 정보를 불러오는 중이에요.</p>
+  const parts = [title, order.listing ? sessionShort(order.listing.sessionStartsAt) : null, nickname ? `판매자 ${nickname}` : null].filter(Boolean)
+  if (!parts.length) return null
+  return <p className={`${cardClass} break-words text-sm [overflow-wrap:anywhere]`}><span className="font-bold">리뷰 대상</span> · {parts.join(' · ')}</p>
+}
 
 function ReviewForm({ order, token, reload }: { order: ReviewOrder; token: string; reload: () => void }) {
   const [score, setScore] = useState(0)
@@ -69,5 +90,5 @@ export default function ReviewWritePage() {
     return order
   }, [orderId, token])
   const { data, loading, error, reload } = useReviewResource(`${token}:${orderId}`, request)
-  return <div className="grid w-full gap-4"><h1 className="sr-only">거래 리뷰 작성</h1>{loading && <LoadingState />}{!!error && <ReviewError error={error} retry={() => void reload()} />}{data && token && <ReviewForm key={`${token}:${data.id}`} order={data} token={token} reload={() => void reload()} />}</div>
+  return <div className="grid w-full gap-4"><h1 className="sr-only">거래 리뷰 작성</h1>{loading && <LoadingState />}{!!error && <ReviewError error={error} retry={() => void reload()} />}{data && token && <ReviewTarget order={data} />}{data && token && <ReviewForm key={`${token}:${data.id}`} order={data} token={token} reload={() => void reload()} />}</div>
 }
