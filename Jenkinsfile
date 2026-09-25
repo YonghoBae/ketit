@@ -239,6 +239,21 @@ pipeline {
             }
         }
 
+        // 승인이 파일 동기화보다 먼저다. 동기화가 새 프론트 빌드를 운영 web 디렉터리에 바로 복사하고
+        // nginx가 그 디렉터리를 그대로 서비스하므로, 순서가 반대면 승인 전에 운영 화면이 바뀌고
+        // 거절·타임아웃이어도 되돌아가지 않는다(화면만 새 버전, 백엔드는 옛 버전). develop은 승인이
+        // 없어 드러나지 않았다(S15P21B105-302).
+        stage('운영 배포 승인') {
+            when { expression { env.TARGET_ENV == 'prod' } }
+            steps {
+                // 운영은 사람이 눌러야 나간다. 개발 환경에서 같은 절차가 이미 돌았으므로
+                // 이 단계는 새 배포가 아니라 검증된 것의 승격이다.
+                timeout(time: 20, unit: 'MINUTES') {
+                    input message: "운영(${env.PUBLIC_URL})에 배포한다. 개발 환경에서 확인했나?", ok: '배포'
+                }
+            }
+        }
+
         stage('배포 파일 동기화') {
             when { expression { env.TARGET_ENV != 'none' } }
             steps {
@@ -277,17 +292,6 @@ pipeline {
                     find "${STACK_DIR}/deploy/web" -mindepth 1 -maxdepth 1 ! -name assets -exec rm -rf {} +
                     cp -r frontend/dist/. "${STACK_DIR}/deploy/web/"
                 '''
-            }
-        }
-
-        stage('운영 배포 승인') {
-            when { expression { env.TARGET_ENV == 'prod' } }
-            steps {
-                // 운영은 사람이 눌러야 나간다. 개발 환경에서 같은 절차가 이미 돌았으므로
-                // 이 단계는 새 배포가 아니라 검증된 것의 승격이다.
-                timeout(time: 20, unit: 'MINUTES') {
-                    input message: "운영(${env.PUBLIC_URL})에 배포한다. 개발 환경에서 확인했나?", ok: '배포'
-                }
             }
         }
 
