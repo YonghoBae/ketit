@@ -17,6 +17,7 @@ import type { ListingWorkspace, SellerEligibility } from './listingWorkspace'
 import TicketOcr from './TicketOcr'
 import { applyOcrSuggestion } from './ocrSuggestions'
 import SellPrerequisites from './SellPrerequisites'
+import { clearListingDraft, listingDraftKey, loadListingDraft, saveListingDraft } from './draftStorage'
 import ChoiceChips from '../common/ChoiceChips'
 import { chipClass } from '../common/choiceChipStyles'
 import PickerField from '../common/PickerField'
@@ -30,6 +31,17 @@ const stepAmountOptions = ['1000', '2000', '5000', '10000']
 /** 한 매물의 매수 상한. 서버 계약은 1 이상만 정하지만, 좌석 번호 칸이 매수만큼 생기는 화면에서 무제한은 화면을 깨뜨린다. */
 const MAX_QUANTITY = 20
 const stepIntervalOptions = [['10', '10분'], ['30', '30분'], ['60', '1시간'], ['180', '3시간'], ['1440', '하루']] as const
+/**
+ * 등록 시점의 판매 조건 409(`LIST-REG-007`). 버전 충돌과 달리 매물 쪽에는 고칠 것이 없고
+ * 판매자가 설정 화면에서 조건을 채우면 같은 입력 그대로 다시 보낼 수 있다. 그래서 제출을
+ * 막지 않고 고칠 곳으로 보내며, 초안은 보관해 두었다가 돌아오면 되살린다.
+ */
+/** 판매가·시작가·최저가 칸의 힌트. 규칙은 `listingForm.priceUnit`이다. */
+const UNIT_HINT = '1,000원 단위'
+const prerequisiteFixes: Record<string, { to: string; label: string }> = {
+  LINKED_ACCOUNT_NOT_VERIFIED: { to: '/my/accounts', label: '정산 계좌 인증하러 가기' },
+  PAYMENT_METHOD_NOT_REGISTERED: { to: '/my/payments', label: '결제수단 등록하러 가기' },
+}
 
 /**
  * 회차 일시. 날짜·시간 두 칸이 늘 열려 있고 고른 즉시 초안에 반영된다.
@@ -88,13 +100,20 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
   api: ListingWorkspace; token: string; eligibility: SellerEligibility; original?: Listing; onSaved: (id: number) => void; onReload: () => void
 }) {
   const onlyDescription = !!original && original.status !== 'AVAILABLE'
-  const [step, setStep] = useState(onlyDescription ? 3 : original ? 1 : 0)
-  const [draft, setDraft] = useState<ListingDraft>(() => original ? draftFromListing(original) : { ...newListingDraft, delivery: ['PIN'] })
-  const initialDraft = useRef(JSON.stringify(draft))
+  const minStep = onlyDescription ? 3 : original ? 1 : 0
+  const draftKey = listingDraftKey(eligibility.userId, original?.listingId)
+  // 손대지 않은 초안. 되살린 초안도 '저장하지 않은 입력'이므로 가드는 이것과 비교한다.
+  const [pristine] = useState<ListingDraft>(() => original ? draftFromListing(original) : { ...newListingDraft, delivery: ['PIN'] })
+  const [restored] = useState(() => loadListingDraft(draftKey, pristine, original?.version ?? null))
+  const [step, setStep] = useState(() => restored ? Math.min(Math.max(restored.step, minStep), STEPS.length - 1) : minStep)
+  const [draft, setDraft] = useState<ListingDraft>(() => restored?.draft ?? pristine)
+  const initialDraft = useRef(JSON.stringify(pristine))
   const saved = useRef(false)
-  const [negotiable, setNegotiable] = useState(original?.negotiable ?? false)
+  /** 언마운트 때 초안을 지우지 않을지. 고칠 곳 링크로 나가거나 판매 조건 화면이 떠 있을 때만 참이다. */
+  const keepDraft = useRef(false)
+  const [negotiable, setNegotiable] = useState(restored ? restored.negotiable : original?.negotiable ?? false)
   const [performance, setPerformance] = useState<PerformanceSummary | null>(null)
-  const [performanceId, setPerformanceId] = useState(original?.performanceId ?? 0)
+  const [performanceId, setPerformanceId] = useState(original?.performanceId ?? restored?.performanceId ?? 0)
   const [performances, setPerformances] = useState<PerformanceSummary[]>([])
   const [query, setQuery] = useState('')
   const [searchInput, setSearchInput] = useState('')
@@ -126,6 +145,18 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
   const formRef = useRef<HTMLFormElement>(null)
   const sellerBlocked = !original && (!eligibility.verifiedAccount || !eligibility.activeCard || eligibility.sellerStatus !== 'ACTIVE')
   const change = <K extends keyof ListingDraft>(key: K, value: ListingDraft[K]) => setDraft((current) => ({ ...current, [key]: value }))
+  const dirty = JSON.stringify(draft) !== initialDraft.current || performanceId !== (original?.performanceId ?? 0) || negotiable !== (original?.negotiable ?? false)
+
+  // 판매 조건 화면이 떠 있는 동안에는 그 화면의 설정 링크로 나가도 초안을 남긴다 — 조건을 채우고 돌아올 사람이다.
+  useEffect(() => { keepDraft.current = sellerBlocked }, [sellerBlocked])
+  useEffect(() => {
+    if (saved.current) return
+    if (dirty) saveListingDraft(draftKey, { draft, step, negotiable, performanceId, version: original?.version ?? null })
+    else clearListingDraft(draftKey)
+  }, [dirty, draft, step, negotiable, performanceId, draftKey, original?.version])
+  // 폼이 사라지는 길은 등록 성공·가드의 `나가기`·`최신 상태 다시 불러오기`(재마운트)다. 셋 다
+  // 이 초안을 버린다는 뜻이다. 탭이 버려지거나 새로고침될 때는 언마운트가 돌지 않아 초안이 남는다.
+  useEffect(() => () => { if (!keepDraft.current) clearListingDraft(draftKey) }, [draftKey])
 
   /** 첫 오류로 화면을 옮긴다. 오류 표시 자체는 TextField가 role="alert"·aria-invalid로 그린다. */
   const focusFirstError = () => {
@@ -209,7 +240,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
     if (Object.keys(mine).length) { focusFirstError(); return }
     setStep((current) => Math.min(current + 1, STEPS.length - 1))
   }
-  const back = () => { setErrors({}); setStep((current) => Math.max(current - 1, original ? (onlyDescription ? 3 : 1) : 0)) }
+  const back = () => { setErrors({}); setStep((current) => Math.max(current - 1, minStep)) }
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
     if (step < STEPS.length - 1) { next(); return }
@@ -228,6 +259,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
     try {
       const result = original ? await api.update(token, original.listingId, payload) : await api.create(token, payload)
       saved.current = true
+      clearListingDraft(draftKey)
       onSaved(result.listingId)
     } catch (error) { setSubmitError(error) }
     finally { submitting.current = false; setBusy(false) }
@@ -244,11 +276,14 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
    * 상한은 `max` 속성이 아니라 즉시 오류로 알린다. `<input type="number">`의 `max`는 더 큰
    * 값을 **타이핑하는 것을 막지 않는다** — 스피너와 폼 검증에만 걸리는데 스피너는 이미
    * 없앴다. 그래서 상한을 걸어 뒀는데도 `다음`을 눌러야 막히는 건 그대로였다.
+   *
+   * 판매가·시작가·최저가는 1,000원 단위다(`listingForm.priceUnit`, 서버 `PRICE_UNIT_INVALID`).
+   * 그 규칙을 `다음`을 누른 뒤에야 알려 주던 것을 칸 아래 힌트로 먼저 적는다(`UNIT_HINT`).
    */
-  const money = (key: keyof ListingDraft, label: string, opts: { max?: number; overMessage?: string; disabled?: boolean; liveError?: string } = {}) => {
+  const money = (key: keyof ListingDraft, label: string, opts: { max?: number; overMessage?: string; disabled?: boolean; liveError?: string; hint?: string } = {}) => {
     const raw = String(draft[key])
     const over = opts.max !== undefined && Number(raw) > opts.max
-    return <TextField label={label} inputMode="numeric" className="tabular-nums" disabled={opts.disabled}
+    return <TextField label={label} inputMode="numeric" className="tabular-nums" disabled={opts.disabled} suffix="원" hint={opts.hint}
       value={raw ? Number(raw).toLocaleString('ko-KR') : ''}
       error={errors[key] ?? (over ? opts.overMessage : opts.liveError)}
       onFocus={() => setEditingPrice(key)} onBlur={() => setEditingPrice((current) => current === key ? null : current)}
@@ -257,6 +292,9 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
   const faceValue = grades?.faceValueInputRequired ? Number(draft.faceValue) : grades?.grades.find((grade) => grade.name === draft.seatGrade)?.faceValue
   const sessionText = draft.session ? sessionLabel(draft.session) : ''
   const errorCount = Object.keys(errors).filter((key) => key !== 'form').length
+  const prerequisiteFix = submitError instanceof ApiError && submitError.status === 409 && Object.hasOwn(prerequisiteFixes, submitError.code) ? prerequisiteFixes[submitError.code] : undefined
+  /** 버전·상태 충돌. 같은 입력으로 다시 보내도 같은 409라 제출을 막고 최신 상태를 다시 받게 한다. */
+  const conflict = submitError instanceof ApiError && submitError.status === 409 && !prerequisiteFix
   const lockedDutch = original?.type === 'DUTCH'
   const preview = payoutPreview(draft)
   // 시작가를 한 자리씩 치는 동안에는 순서 경고를 미룬다. 최저가 30,000원이 이미 있을 때 50,000을 치면
@@ -274,7 +312,8 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
   if (sellerBlocked) return <SellPrerequisites eligibility={eligibility} onReload={onReload} />
 
   return <form ref={formRef} onSubmit={submit} noValidate className="flex min-w-0 flex-1 flex-col gap-5">
-    {(JSON.stringify(draft) !== initialDraft.current || performanceId !== (original?.performanceId ?? 0) || negotiable !== (original?.negotiable ?? false) || searchInput.trim() !== '') && <UnsavedChangesGuard saved={saved} />}
+    {(dirty || searchInput.trim() !== '') && <UnsavedChangesGuard saved={saved} />}
+    {restored && dirty && <p role="status" className="rounded-md bg-soft p-3 text-sm text-ink">작성하던 내용을 이어서 불러왔어요.</p>}
     {!onlyDescription && <StepBar steps={[...STEPS]} current={step} />}
 
     <fieldset disabled={busy} className="grid min-w-0 gap-5">
@@ -285,22 +324,29 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
           performance ? <ShowCard show={performance} selected action={<button type="button" className="text-sm font-bold text-brand-green" onClick={() => pickPerformance(0)}>변경</button>} />
             : metadataLoading ? <LoadingState message="공연 정보를 불러오는 중이에요." /> : null
         ) : <>
-          <SearchField value={query} onChange={setQuery} onDraftChange={setSearchInput} placeholder="공연명, 아티스트" label="공연 검색" maxLength={100} />
+          <SearchField value={query} onChange={setQuery} onDraftChange={setSearchInput} placeholder="공연명" label="공연 검색" maxLength={100} />
           {!query.trim() && !performances.length && <p className="text-sm text-ink-secondary">티켓에 적힌 공연명 그대로 찾아보세요.</p>}
           {!!searchError && <ErrorState error={searchError} action={<Button onClick={() => void search(false, query.trim())}>다시 검색</Button>} />}
           {searching && !performances.length && <LoadingState message="공연을 찾고 있어요." />}
-          {!searching && searchedQuery && !performances.length && <p role="status" className="min-w-0 break-words text-sm text-ink-secondary [overflow-wrap:anywhere]">‘{searchedQuery}’ 검색 결과가 없어요. 공연명이나 아티스트로 다시 찾아보세요.</p>}
+          {!searching && searchedQuery && !performances.length && <p role="status" className="min-w-0 break-words text-sm text-ink-secondary [overflow-wrap:anywhere]">‘{searchedQuery}’ 검색 결과가 없어요. 티켓에 적힌 공연명으로 다시 찾아보세요.</p>}
           {/* 긴 공연명이 가로로 넘치는 것은 ShowCard가 스스로 막는다 — 그 주석 참고. */}
           {performances.length > 0 && <ul className="grid gap-2" aria-label="공연 검색 결과">{performances.map((show) => <li key={show.id} className="min-w-0"><ShowCard show={show} onClick={() => pickPerformance(show.id)} /></li>)}</ul>}
           {cursor && <Button variant="secondary" busy={searching} onClick={() => void search(true)}>공연 더 보기</Button>}
         </>}
         {/* 사진은 모드가 아니라 보조 행동이다 — 검색 아래 보조 버튼 하나, 누르면 바텀시트(후보 A, 2026-09-18 결정).
-            예전 검정 타일 두 개는 모드 선택처럼 보였고 누르면 사라져 무슨 일이 난 건지 알 수 없었다. */}
-        {!performanceId && !original && <button type="button" className={`${buttonClass('secondary')} w-full gap-2`} onClick={() => setOcrOpen(true)}><CameraIcon className="size-5" />티켓 사진으로 채우기</button>}
+            예전 검정 타일 두 개는 모드 선택처럼 보였고 누르면 사라져 무슨 일이 난 건지 알 수 없었다.
+            공연을 고른 뒤에도 남긴다 — 공연부터 찾고 나서 좌석을 사진으로 채우려는 사람이 많은데, 예전엔
+            공연을 고르는 순간 버튼이 사라져 `변경`으로 공연을 풀어야 다시 보였다. */}
+        {!original && <button type="button" className={`${buttonClass('secondary')} w-full gap-2`} onClick={() => setOcrOpen(true)}><CameraIcon className="size-5" />티켓 사진으로 채우기</button>}
         {!original && <Modal open={ocrOpen} onClose={() => setOcrOpen(false)} title="티켓 사진으로 채우기" placement="bottom">
           <TicketOcr variant="sheet" api={api} token={token} disabled={busy || metadataLoading} onApply={(result) => {
             setDraft((current) => applyOcrSuggestion(current, result)); setErrors({}); setSubmitError(null); setOcrOpen(false); setOcrApplied(true)
-            if (result.performanceId !== null) { if (result.performanceId !== performanceId) setPerformance(null); setPerformanceId(result.performanceId) }
+            // 사진이 고른 것과 다른 공연을 읽으면 사진 쪽을 따른다 — 티켓이 정본이다. 공연이 바뀌면 `변경`을 누른
+            // 것과 같이 앞 공연의 회차를 비운다(사진이 회차를 읽었으면 그 값이 이미 들어 있다). 안내 문구가 공연 확인을 청한다.
+            if (result.performanceId !== null && result.performanceId !== performanceId) {
+              setZoneTyping(false); setPerformance(null); setPerformanceId(result.performanceId)
+              if (result.sessionStartsAt === null) change('session', '')
+            }
           }} />
         </Modal>}
         {!performance && <p className="text-sm text-ink-secondary">공연을 검색해 선택하면 다음으로 갈 수 있어요.</p>}
@@ -387,7 +433,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
         {draft.type === 'NORMAL' ? <>
           <div className="grid gap-1">
             {/* 정가를 바로 위에 적어 두고 상한을 안 걸면, 넘겨 친 뒤 `다음`에서야 막힌다. */}
-            {money('price', '판매가', { max: faceValue, overMessage: '판매가는 정가를 넘을 수 없습니다.' })}
+            {money('price', '판매가', { max: faceValue, overMessage: '판매가는 정가를 넘을 수 없습니다.', hint: UNIT_HINT })}
             {/* 상한 초과는 필드 오류(`판매가는 정가를 넘을 수 없습니다.`)가 이미 말한다. 여기서
                 한 번 더 적으면 같은 말이 빨간 글씨로 두 줄 쌓인다. 이 줄은 정상값일 때만 쓴다. */}
             {faceValue && Number(draft.price) > 0 && Number(draft.price) <= faceValue &&
@@ -397,7 +443,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
           <div className="flex"><ToggleChip label="가격제안 허용" on={negotiable} onToggle={setNegotiable} /></div>
         </> : <>
           <fieldset disabled={lockedDutch} className="grid gap-3">
-            <div className="grid grid-cols-2 gap-3">{money('startPrice', '시작가', { max: faceValue, overMessage: '시작가는 정가를 넘을 수 없습니다.' })}{money('floorPrice', '최저가', { max: faceValue, overMessage: '최저가는 정가를 넘을 수 없습니다.', liveError: dutchPriceOrderInvalid ? DUTCH_ORDER_MESSAGE : undefined })}</div>
+            <div className="grid grid-cols-2 gap-3">{money('startPrice', '시작가', { max: faceValue, overMessage: '시작가는 정가를 넘을 수 없습니다.', hint: UNIT_HINT })}{money('floorPrice', '최저가', { max: faceValue, overMessage: '최저가는 정가를 넘을 수 없습니다.', liveError: dutchPriceOrderInvalid ? DUTCH_ORDER_MESSAGE : undefined, hint: UNIT_HINT })}</div>
             {/* 인하 폭·주기는 앱이 정한 고정 목록이라 칩이다 — 셀렉트는 `좌석 등급`처럼 개수를
                 데이터가 정하는 목록의 것이다. 옛 매물이 목록 밖 값을 갖고 있으면 그 칩만 덧붙인다. */}
             <div className="grid gap-2"><Label>얼마씩</Label>
@@ -449,9 +495,12 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
     {errors.form && <p role="alert">{errors.form}</p>}
     {/* 요약은 role="status"다. 필드 오류가 이미 role="alert"이므로 alert을 하나 더 두면 스크린리더가 같은 사건을 두 번 읽는다. */}
     {errorCount > 0 && <p role="status" className="text-sm text-red-800">입력 {errorCount}곳을 확인해주세요.</p>}
-    {!!submitError && <><ErrorState error={submitError} action={submitError instanceof ApiError && submitError.status === 409 ? <Button onClick={onReload}>최신 상태 다시 불러오기 (입력 초기화)</Button> : undefined} /><FieldErrors error={submitError} />
-      {submitError instanceof ApiError && submitError.code === 'PAYMENT_METHOD_NOT_REGISTERED' && <Link to="/my/payments" className="underline">결제수단 관리</Link>}
-      {submitError instanceof ApiError && submitError.code === 'LINKED_ACCOUNT_NOT_VERIFIED' && <p>정산 계좌 인증을 완료한 후 판매 조건을 다시 확인해주세요. <Link to="/my/accounts" className="underline">정산 계좌 연결</Link></p>}
+    {!!submitError && <><ErrorState error={submitError} action={conflict ? <Button onClick={() => { clearListingDraft(draftKey); onReload() }}>최신 상태 다시 불러오기 (입력 초기화)</Button> : undefined} /><FieldErrors error={submitError} />
+      {prerequisiteFix && <div className="grid gap-2">
+        {/* 가드를 거치지 않고 나간다 — 초안을 보관해 두니 `나가기`를 물을 까닭이 없다. 돌아오면 폼이 되살린다. */}
+        <Link to={prerequisiteFix.to} className={buttonClass('secondary')} onClick={() => { keepDraft.current = true; saved.current = true }}>{prerequisiteFix.label}</Link>
+        <p className="text-xs text-ink-secondary">입력한 내용은 보관해 둘게요. 마치고 판매로 돌아오면 이어서 쓸 수 있어요.</p>
+      </div>}
     </>}
 
     {/* `mt-auto`는 바 자신에게 준다. 감싸는 div로 묶으면 sticky의 부모가 바 높이만큼뿐이라
@@ -460,10 +509,10 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
         긴 본문 끝에 버튼이 놓이는 게 맞았다. 지금은 시트 안의 스크롤 영역이라 풀어 두면
         버튼이 스크롤 아래로 숨는다(1280px 실측). */}
     <div className="sticky bottom-0 -mx-4 mt-auto grid grid-cols-[auto_1fr] gap-2 border-t border-line bg-surface p-3">
-      {step > (original ? (onlyDescription ? 3 : 1) : 0) ? <Button variant="secondary" className="px-5" onClick={back}>이전</Button> : <span />}
+      {step > minStep ? <Button variant="secondary" className="px-5" onClick={back}>이전</Button> : <span />}
       {step < STEPS.length - 1
         ? <Button type="submit" disabled={step === 0 && (!performance || !grades || metadataLoading)}>다음</Button>
-        : <Button type="submit" variant="accent" busy={busy} disabled={metadataLoading || !!metadataError || !grades || (submitError instanceof ApiError && submitError.status === 409)}>{busy ? '저장 중…' : original ? '변경 내용 저장' : '판매 등록하기'}</Button>}
+        : <Button type="submit" variant="accent" busy={busy} disabled={metadataLoading || !!metadataError || !grades || conflict}>{busy ? '저장 중…' : original ? '변경 내용 저장' : '판매 등록하기'}</Button>}
     </div>
   </form>
 }
