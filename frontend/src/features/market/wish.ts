@@ -2,6 +2,9 @@ import { useCallback, useEffect, useState } from 'react'
 import { catalogApi } from '../../api/catalog'
 import { useAuth } from '../../auth/AuthProvider'
 
+/** 비로그인 찜 클릭이 로그인 화면(`AuthPage`의 `state.notice`)에 남기는 안내. 목록 하트와 상세 찜 버튼이 같이 쓴다. */
+export const WISH_LOGIN_NOTICE = '로그인하면 공연을 찜할 수 있어요.'
+
 const EMPTY_WISHED = new Set<number>()
 
 /**

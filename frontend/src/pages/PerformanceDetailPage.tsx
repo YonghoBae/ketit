@@ -1,6 +1,6 @@
 import { performanceTitle } from '../features/market/performanceTitle'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, Navigate, useNavigate, useParams } from 'react-router'
+import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router'
 import { won } from '../data/mockData'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
 import PosterImage from '../features/common/PosterImage'
@@ -10,6 +10,7 @@ import { usePerformanceDetail } from '../api/usePerformanceDetail'
 import { catalogApi, genreLabel } from '../api/catalog'
 import { useAuth } from '../auth/AuthProvider'
 import PerformanceListings from '../features/market/PerformanceListings'
+import { WISH_LOGIN_NOTICE } from '../features/market/wish'
 import { BoltIcon, HeartIcon, SearchIcon } from '../AppShell/icons'
 
 const dateRange = new Intl.DateTimeFormat('ko-KR', {
@@ -162,6 +163,7 @@ export default function PerformanceDetailPage() {
 function usePerformanceWish(performanceId: number | null) {
   const { token } = useAuth()
   const navigate = useNavigate()
+  const location = useLocation()
   const [wished, setWished] = useState(false)
   const [showWishlistLink, setShowWishlistLink] = useState(false)
   const requestId = useRef(0)
@@ -184,9 +186,9 @@ function usePerformanceWish(performanceId: number | null) {
   const toggle = () => {
     if (performanceId === null) return
     // 비로그인 클릭은 막지 않고 로그인으로 보낸다. 버튼을 숨기면 기능이 있다는 사실 자체가
-    // 보이지 않는다 — 실제로 "찜 기능이 어디 있냐"는 말을 들었다.
+    // 보이지 않는다 — 실제로 "찜 기능이 어디 있냐"는 말을 들었다. 로그인하면 이 공연으로 돌아온다.
     if (!token) {
-      navigate('/login')
+      navigate('/login', { state: { from: `${location.pathname}${location.search}`, notice: WISH_LOGIN_NOTICE } })
       return
     }
     const next = !wished
