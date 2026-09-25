@@ -23,7 +23,7 @@ describe('ticket OCR interaction', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: '티켓 읽는 중…' })).not.toBeInTheDocument())
     if (value === 'partial') {
       expect(screen.queryByText('읽은 정보 확인')).not.toBeInTheDocument()
-      expect(screen.getByText(/읽어낸 정보가 없어요/)).toBeInTheDocument()
+      expect(screen.getByText(/공연을 찾지 못했어요/)).toBeInTheDocument()
     }
     if (value === 'empty') {
       expect(screen.queryByText('읽은 정보 확인')).not.toBeInTheDocument()
@@ -59,7 +59,9 @@ describe('ticket OCR interaction', () => {
     const { onApply } = setup(vi.fn().mockResolvedValue({ ...empty, seatType: 'RESERVED', rowNo: 12, seatNumbers: [5] }))
     upload(); readTicket()
 
-    expect(await screen.findByText(/읽어낸 정보가 없어요/)).toBeInTheDocument()
+    // 좌석은 읽었으므로 "읽어낸 정보가 없어요"는 틀린 말이다. 막힌 이유(공연)를 그대로 말한다.
+    expect(await screen.findByText(/공연을 찾지 못했어요/)).toBeInTheDocument()
+    expect(screen.queryByText(/읽어낸 정보가 없어요/)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '확인한 정보 적용' })).not.toBeInTheDocument()
     expect(onApply).not.toHaveBeenCalled()
   })

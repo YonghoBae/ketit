@@ -35,6 +35,9 @@ export default function FileAttachment({ label, value, onChange, rules, hint, di
   const input = useRef<HTMLInputElement>(null)
   const [rejection, setRejection] = useState('')
   const [over, setOver] = useState(false)
+  // 터치 기기에는 끌어다 놓을 곳이 없다. OS 선택기가 카메라·앨범을 여는 것에 맞춰 부른다.
+  const [touch] = useState(() => !!window.matchMedia?.('(pointer: coarse)').matches)
+  const video = rules.some((rule) => rule.mimeTypes.some((type) => type.startsWith('video/')))
   const locked = disabled || busy
   const feedback = [rejection, error].filter(Boolean).join(' ')
   const add = (selected: FileList | File[] | null) => {
@@ -76,8 +79,8 @@ export default function FileAttachment({ label, value, onChange, rules, hint, di
         ? <Button id={`${id}-select`} variant="secondary" disabled={locked} onClick={() => input.current?.click()} className="col-start-1 row-start-1 size-12 min-h-12 self-end rounded-full border-transparent! bg-transparent! p-0 text-ink-secondary hover:bg-soft!" aria-label="사진 첨부" aria-describedby={`${id}-hint${feedback ? ` ${id}-error` : ''}`}><svg aria-hidden="true" viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg></Button>
         : <div {...dropHandlers} data-testid="dropzone" className={`grid place-items-center gap-2 rounded-md border-2 border-dashed p-5 text-center transition-colors ${over ? 'border-green-deep bg-green-soft' : 'border-line bg-soft'} ${locked ? 'opacity-60' : ''}`}>
             <CameraIcon className="size-7 text-ink-secondary" />
-            <p className="text-sm text-ink">{over ? '여기에 놓으세요' : '파일을 여기에 끌어다 놓거나'}</p>
-            <Button id={`${id}-select`} variant="secondary" disabled={locked} onClick={() => input.current?.click()} aria-describedby={`${id}-hint${feedback ? ` ${id}-error` : ''}`}>파일 선택</Button>
+            {!touch && <p className="text-sm text-ink">{over ? '여기에 놓으세요' : '파일을 여기에 끌어다 놓거나'}</p>}
+            <Button id={`${id}-select`} variant="secondary" disabled={locked} onClick={() => input.current?.click()} aria-describedby={`${id}-hint${feedback ? ` ${id}-error` : ''}`}>{touch ? video ? '촬영·앨범에서 선택' : '사진 찍기·앨범에서 선택' : '파일 선택'}</Button>
           </div>}
       <p role="status" className={compact && !busy && !value.length ? 'sr-only' : `${compact ? 'col-span-3' : ''} text-xs text-ink-secondary`}>{busy ? '업로드 중입니다.' : `선택한 파일 ${value.length}개`}</p>
       {value.length > 0 && <ul className={compact ? 'col-span-3 flex gap-2 overflow-x-auto' : 'space-y-2'} aria-label="선택한 파일">

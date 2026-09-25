@@ -45,6 +45,19 @@ describe('FileAttachment', () => {
     expect(screen.queryByAltText('new.png')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '파일 선택' })).toHaveAccessibleDescription(expect.stringContaining('JPEG·PNG 파일만 올릴 수 있어요'))
   })
+  it('터치 기기에서는 끌어다 놓기 안내 대신 촬영·앨범 선택으로 부른다', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)', media: query }))
+    try {
+      render(<Harness />)
+      expect(screen.getByRole('button', { name: '사진 찍기·앨범에서 선택' })).toBeInTheDocument()
+      expect(screen.queryByText('파일을 여기에 끌어다 놓거나')).not.toBeInTheDocument()
+    } finally { vi.unstubAllGlobals() }
+  })
+  it('데스크톱에서는 끌어다 놓기 안내와 파일 선택을 그대로 보인다', () => {
+    render(<Harness />)
+    expect(screen.getByText('파일을 여기에 끌어다 놓거나')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '파일 선택' })).toBeInTheDocument()
+  })
   it('removes files, restores keyboard focus and permits selecting the same file again', () => {
     render(<Harness />)
     const image = file()
