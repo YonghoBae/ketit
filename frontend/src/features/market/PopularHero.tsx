@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { won } from '../../data/mockData'
 import styles from './PopularHero.module.css'
@@ -12,8 +12,11 @@ export type PopularHeroItem = {
   periodLabel?: string
   listingCount?: number
   lowestUnitPrice?: number
-  /** `D-2` 같은 임박 표시. 계산은 호출부가 한다 — 여기서 시각을 읽으면 렌더가 불순해진다. */
-  ddayLabel?: string
+  /**
+   * `D-2` 같은 임박 표시. 계산은 호출부가 한다 — 여기서 시각을 읽으면 렌더가 불순해진다.
+   * 초마다 바뀌는 카운트다운은 스스로 다시 그리는 노드(`CountdownLabel`)로 넘긴다.
+   */
+  ddayLabel?: ReactNode
 }
 
 function Poster({ item, load, priority, onSettled }: { item: PopularHeroItem; load: boolean; priority: boolean; onSettled: () => void }) {

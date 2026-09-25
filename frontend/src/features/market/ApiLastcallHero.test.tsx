@@ -90,6 +90,56 @@ describe('임박 공연 배너', () => {
     expect(spy).toHaveBeenCalledTimes(1)
   })
 
+  describe('다시 그리는 간격', () => {
+    // 카운트다운이 없는데 1초마다 배너 전체(카드 30장)를 다시 그리던 결함의 회귀 방지다.
+    const intervalDelays = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.map((call) => call[1])
+
+    it('오늘 회차가 없으면 1초 타이머를 두지 않고 1분 간격으로만 깬다', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      vi.setSystemTime(new Date('2026-10-05T02:00:00+09:00'))
+      const setIntervalSpy = vi.spyOn(window, 'setInterval')
+      vi.spyOn(lastcall, 'loadLastcall').mockResolvedValue({
+        items: [
+          item(1, 101, '2026-10-06T19:00:00+09:00', '내일 공연'),
+          item(2, 102, '2026-10-08T19:00:00+09:00', '모레 이후 공연'),
+        ],
+        nextCursor: null,
+        hasNext: false,
+      })
+      render(<MemoryRouter><ApiLastcallHero /></MemoryRouter>)
+      await waitFor(() => expect(dots()).toHaveLength(2))
+      expect(screen.getAllByText('내일').length).toBeGreaterThan(0)
+      expect(intervalDelays(setIntervalSpy)).not.toContain(1000)
+      expect(intervalDelays(setIntervalSpy)).toContain(60_000)
+    })
+
+    it('오늘 회차가 있으면 카드가 몇 장이든 1초 타이머는 하나이고 카운트다운이 초마다 준다', async () => {
+      vi.useFakeTimers()
+      vi.setSystemTime(new Date('2026-10-05T15:00:00+09:00'))
+      const setIntervalSpy = vi.spyOn(window, 'setInterval')
+      vi.spyOn(lastcall, 'loadLastcall').mockResolvedValue({
+        items: [
+          item(1, 101, '2026-10-05T19:00:00+09:00', '저녁 공연'),
+          item(2, 102, '2026-10-05T20:00:00+09:00', '밤 공연'),
+          item(3, 103, '2026-10-06T19:00:00+09:00', '내일 공연'),
+        ],
+        nextCursor: null,
+        hasNext: false,
+      })
+      render(<MemoryRouter><ApiLastcallHero /></MemoryRouter>)
+      await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+      expect(dots()).toHaveLength(3)
+      // 세 벌 복제라 카운트다운은 여섯 개가 뜨지만 초 시계는 하나를 나눠 쓴다.
+      expect(screen.getAllByText('04:00:00')).toHaveLength(3)
+      expect(screen.getAllByText('05:00:00')).toHaveLength(3)
+      expect(intervalDelays(setIntervalSpy).filter((delay) => delay === 1000)).toHaveLength(1)
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+      expect(screen.getAllByText('03:59:59')).toHaveLength(3)
+      expect(screen.getAllByText('04:59:59')).toHaveLength(3)
+    })
+  })
+
   describe('회차 시작 시각이 지나면', () => {
     const page = (...items: ReturnType<typeof item>[]) => ({ items, nextCursor: null, hasNext: false })
 
