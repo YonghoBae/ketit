@@ -140,6 +140,105 @@ describe('ApiSearchPage', () => {
     expect(document.querySelectorAll('.skeleton').length).toBeGreaterThan(0)
   })
 
+  // 40건 너머를 볼 방법이 없었다. 머리글은 전체 건수를 말하는데 목록은 첫 페이지에서 끝났다.
+  it('더 보기로 같은 조건의 다음 페이지를 이어 받고, 끝까지 받으면 버튼을 뗀다', async () => {
+    const second = { ...listing, listingId: 32, rowNo: 'B', unitPrice: 130000 }
+    const urls: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      urls.push(url)
+      if (url.includes('/api/search/filter-options')) return new Response(JSON.stringify(filterOptions), { status: 200 })
+      if (url.includes('/api/search/listings')) {
+        const page = url.includes('cursor=c1')
+          ? { items: [second], nextCursor: null, hasNext: false, clearedSelections: [] }
+          : { items: [listing], nextCursor: 'c1', hasNext: true, clearedSelections: [] }
+        return new Response(JSON.stringify(page), { status: 200 })
+      }
+      if (url.includes('/api/performances/7')) return new Response(JSON.stringify(performance), { status: 200 })
+      return new Response(null, { status: 404 })
+    }))
+    const user = userEvent.setup()
+    render(<MemoryRouter initialEntries={['/search?q=아이유']}><ApiSearchPage /></MemoryRouter>)
+
+    await user.click(await screen.findByRole('button', { name: '더 보기' }))
+    await waitFor(() => expect(screen.getAllByText('아이유 콘서트')).toHaveLength(2))
+    const next = urls.find((url) => url.includes('/api/search/listings') && url.includes('cursor=c1'))
+    expect(next).toContain(`keyword=${encodeURIComponent('아이유')}`)
+    expect(screen.queryByRole('button', { name: '더 보기' })).not.toBeInTheDocument()
+  })
+
+  it('다음 페이지가 실패하면 받은 카드는 두고 그 자리에서 다시 시도한다', async () => {
+    let failing = true
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/api/search/filter-options')) return new Response(JSON.stringify(filterOptions), { status: 200 })
+      if (url.includes('/api/search/listings')) {
+        if (!url.includes('cursor=c1')) {
+          return new Response(JSON.stringify({ items: [listing], nextCursor: 'c1', hasNext: true, clearedSelections: [] }), { status: 200 })
+        }
+        if (failing) return new Response(null, { status: 503 })
+        return new Response(JSON.stringify({ items: [{ ...listing, listingId: 32 }], nextCursor: null, hasNext: false, clearedSelections: [] }), { status: 200 })
+      }
+      if (url.includes('/api/performances/7')) return new Response(JSON.stringify(performance), { status: 200 })
+      return new Response(null, { status: 404 })
+    }))
+    const user = userEvent.setup()
+    render(<MemoryRouter initialEntries={['/search?q=아이유']}><ApiSearchPage /></MemoryRouter>)
+
+    await user.click(await screen.findByRole('button', { name: '더 보기' }))
+    expect(await screen.findByText('다음 매물을 불러오지 못했어요.')).toBeInTheDocument()
+    expect(screen.getByText('아이유 콘서트')).toBeInTheDocument()
+
+    failing = false
+    await user.click(screen.getByRole('button', { name: '다시 시도' }))
+    await waitFor(() => expect(screen.getAllByText('아이유 콘서트')).toHaveLength(2))
+    expect(screen.queryByText('다음 매물을 불러오지 못했어요.')).not.toBeInTheDocument()
+  })
+
+  it('건수는 천 단위로 끊어 적고, 불러오는 동안에는 숫자를 내지 않는다', async () => {
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/api/search/filter-options')) {
+        return new Response(JSON.stringify({ ...filterOptions, totalCount: 1234 }), { status: 200 })
+      }
+      if (url.includes('/api/search/listings')) {
+        await gate
+        return new Response(JSON.stringify({ items: [listing], nextCursor: 'c1', hasNext: true, clearedSelections: [] }), { status: 200 })
+      }
+      if (url.includes('/api/performances/7')) return new Response(JSON.stringify(performance), { status: 200 })
+      return new Response(null, { status: 404 })
+    }))
+    render(<MemoryRouter initialEntries={['/search?q=아이유']}><ApiSearchPage /></MemoryRouter>)
+
+    const heading = await screen.findByRole('heading', { level: 2 })
+    await screen.findByRole('group', { name: '장르' })
+    expect(heading).not.toHaveTextContent('건')
+
+    release()
+    await waitFor(() => expect(heading).toHaveTextContent('1,234건'))
+  })
+
+  // 옵션 조회가 실패하면 건수가 초깃값 0으로 남아 카드가 보이는데도 "0건"이었다.
+  it('건수 조회가 실패해도 0건이라고 적지 않는다 — 끝까지 받았으면 받은 개수를 적는다', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/api/search/filter-options')) return new Response(null, { status: 503 })
+      if (url.includes('/api/search/listings')) {
+        return new Response(JSON.stringify({ items: [listing], nextCursor: null, hasNext: false, clearedSelections: [] }), { status: 200 })
+      }
+      if (url.includes('/api/performances/7')) return new Response(JSON.stringify(performance), { status: 200 })
+      return new Response(null, { status: 404 })
+    }))
+    render(<MemoryRouter initialEntries={['/search?q=아이유']}><ApiSearchPage /></MemoryRouter>)
+
+    await screen.findByText('아이유 콘서트')
+    const heading = screen.getByRole('heading', { level: 2 })
+    await waitFor(() => expect(heading).toHaveTextContent('1건'))
+    expect(heading).not.toHaveTextContent('0건')
+  })
+
   it('검색 전에는 추천 탐색만 보이고 검색 API를 호출하지 않는다', () => {
     const urls = stubApi()
     render(<MemoryRouter initialEntries={['/search']}><ApiSearchPage /></MemoryRouter>)
