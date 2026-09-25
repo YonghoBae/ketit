@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import NotificationsPage from './NotificationsPage'
 
@@ -9,6 +9,15 @@ const read = { id: 8804, type: 'SETTLEMENT_PAID', refId: 9088, title: '정산이
 const chat = { id: 9040, type: 'CHAT_MESSAGE_RECEIVED', refId: 7783, title: '판매자님의 새 메시지', body: '티켓 전달 장소를 확인해 주세요.', readAt: null, createdAt: '2026-09-03T18:11:31+09:00' }
 
 afterEach(() => vi.unstubAllGlobals())
+
+function Where() {
+  const location = useLocation()
+  return <p data-testid="where">{location.pathname + location.search}</p>
+}
+
+function renderWithRoutes() {
+  render(<MemoryRouter initialEntries={['/notifications']}><Routes><Route path="/notifications" element={<NotificationsPage />} /><Route path="*" element={<Where />} /></Routes></MemoryRouter>)
+}
 
 describe('NotificationsPage', () => {
   it('조회 실패를 빈 목록으로 표시하지 않고 재시도 성공 후에만 표시한다', async () => {
@@ -20,27 +29,76 @@ describe('NotificationsPage', () => {
     await user.click(screen.getByRole('button', { name: '다시 불러오기' }))
     expect(await screen.findByText('받은 알림이 없습니다')).toBeInTheDocument()
   })
-  it('최신 알림과 전체 안 읽은 수를 표시하고 한 건을 명시적으로 읽음 처리한다', async () => {
-    const requests: { url: string; init?: RequestInit }[] = []
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input); requests.push({ url, init })
-      if (url.includes('/api/notifications/9021/read')) return new Response(JSON.stringify({ id: 9021, readAt: '2026-09-03T18:12:00+09:00', unreadCount: 0 }))
-      if (url.includes('/api/notifications')) return new Response(JSON.stringify({ items: [unread, read], nextCursor: null, hasNext: false, unreadCount: 1 }))
-      return new Response(null, { status: 404 })
-    }))
-    const user = userEvent.setup()
+  it('최신 알림과 전체 안 읽은 수를 표시하고 카드가 그 주문으로 이어진다', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ items: [unread, read], nextCursor: null, hasNext: false, unreadCount: 1 }))))
     render(<MemoryRouter><NotificationsPage /></MemoryRouter>)
 
     expect(await screen.findByText('안 읽은 알림 1개')).toBeInTheDocument()
     const first = screen.getAllByRole('listitem')[0]
     expect(within(first).getByText('결제가 완료되었습니다')).toBeInTheDocument()
     expect(within(first).getByLabelText('안 읽음')).toBeInTheDocument()
-    expect(within(first).getByRole('link', { name: '관련 내용 보기' })).toHaveAttribute('href', '/trade/9107')
+    expect(within(first).getByRole('link', { name: /결제가 완료되었습니다/ })).toHaveAttribute('href', '/trade/9107')
+    expect(within(first).queryByRole('button', { name: '읽음 처리' })).not.toBeInTheDocument()
+  })
 
-    await user.click(within(first).getByRole('button', { name: '읽음 처리' }))
+  it('링크가 있는 알림은 카드 전체가 링크이고 누르면 읽음 처리 후 이동한다', async () => {
+    const requests: { url: string; init?: RequestInit }[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input); requests.push({ url, init })
+      if (url.includes('/api/notifications/9021/read')) return new Response(JSON.stringify({ id: 9021, readAt: '2026-09-03T18:12:00+09:00', unreadCount: 0 }))
+      return new Response(JSON.stringify({ items: [unread, read], nextCursor: null, hasNext: false, unreadCount: 1 }))
+    }))
+    const user = userEvent.setup()
+    renderWithRoutes()
+
+    const first = (await screen.findAllByRole('listitem'))[0]
+    const link = within(first).getByRole('link')
+    // 삭제 버튼은 링크 안이 아니라 옆에 있다 — <a> 안 <button>은 잘못된 HTML이다.
+    expect(within(link).queryByRole('button')).not.toBeInTheDocument()
+    expect(within(first).getByRole('button', { name: '알림 삭제' })).toBeInTheDocument()
+
+    await user.click(within(first).getByText('주문 상세에서 확인해 주세요.'))
+    expect(await screen.findByTestId('where')).toHaveTextContent('/trade/9107')
     await waitFor(() => expect(requests.some(({ url, init }) => url.includes('/api/notifications/9021/read') && init?.method === 'POST')).toBe(true))
-    expect(screen.getByText('안 읽은 알림 0개')).toBeInTheDocument()
-    expect(within(first).queryByLabelText('안 읽음')).not.toBeInTheDocument()
+  })
+
+  it('갈 곳이 없는 알림은 카드를 누르면 읽음 처리만 한다', async () => {
+    const offer = { id: 9060, type: 'OFFER_RECEIVED', refId: 512, title: '새 가격제안이 도착했습니다', body: '150,000원 제안이 들어왔습니다.', readAt: null, createdAt: '2026-09-03T18:10:31+09:00' }
+    const requests: { url: string; init?: RequestInit }[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input); requests.push({ url, init })
+      if (url.includes('/api/notifications/9060/read')) return new Response(JSON.stringify({ id: 9060, readAt: '2026-09-03T18:12:00+09:00', unreadCount: 0 }))
+      return new Response(JSON.stringify({ items: [offer], nextCursor: null, hasNext: false, unreadCount: 1 }))
+    }))
+    const user = userEvent.setup()
+    renderWithRoutes()
+
+    const item = (await screen.findAllByRole('listitem'))[0]
+    expect(within(item).queryByRole('link')).not.toBeInTheDocument()
+    await user.click(within(item).getByRole('button', { name: /새 가격제안이 도착했습니다/ }))
+    await waitFor(() => expect(requests.some(({ url, init }) => url.includes('/api/notifications/9060/read') && init?.method === 'POST')).toBe(true))
+    expect(await screen.findByText('안 읽은 알림 0개')).toBeInTheDocument()
+    expect(within(item).queryByLabelText('안 읽음')).not.toBeInTheDocument()
+    // 읽은 뒤에는 누를 것이 없다 — 남는 버튼은 삭제뿐이다.
+    expect(within(item).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['알림 삭제'])
+    expect(screen.queryByTestId('where')).not.toBeInTheDocument()
+  })
+
+  it('백엔드가 푸시에 싣는 경로와 같은 곳으로 보낸다', async () => {
+    const at = '2026-09-03T18:10:31+09:00'
+    const items = [
+      { id: 1, type: 'ORDER_TICKET_RECEIVED', refId: 9107, title: '수령 확인', body: 'b', readAt: null, createdAt: at },
+      { id: 2, type: 'PURCHASE_ABANDONED', refId: 301, title: '결제 중단', body: 'b', readAt: null, createdAt: at },
+      { id: 3, type: 'PURCHASE_REVIEW_REQUIRED', refId: 302, title: '결제 확인 중', body: 'b', readAt: null, createdAt: at },
+      { id: 4, type: 'OFFER_ACCEPTED', refId: 77, title: '제안 수락', body: 'b', readAt: null, createdAt: at },
+      { id: 5, type: 'OFFER_REJECTED', refId: 78, title: '제안 거절', body: 'b', readAt: null, createdAt: at },
+      { id: 6, type: 'LINKED_ACCOUNT_VERIFIED', refId: 12, title: '계좌 인증', body: 'b', readAt: null, createdAt: at },
+    ]
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ items, nextCursor: null, hasNext: false, unreadCount: 6 }))))
+    render(<MemoryRouter><NotificationsPage /></MemoryRouter>)
+
+    const hrefs = (await screen.findAllByRole('listitem')).map((item) => within(item).getByRole('link').getAttribute('href'))
+    expect(hrefs).toEqual(['/trade/9107', '/tickets/301', '/tickets/302', '/my/purchases?tab=offers', '/my/purchases?tab=offers', '/my'])
   })
 
   it('판매 알림도 그 주문 상세로 이어진다', async () => {
@@ -49,7 +107,7 @@ describe('NotificationsPage', () => {
     render(<MemoryRouter><NotificationsPage /></MemoryRouter>)
 
     const item = (await screen.findAllByRole('listitem'))[0]
-    expect(within(item).getByRole('link', { name: '관련 내용 보기' })).toHaveAttribute('href', '/trade/9107')
+    expect(within(item).getByRole('link', { name: /티켓이 판매되었습니다/ })).toHaveAttribute('href', '/trade/9107')
   })
 
   it('거래와 채팅 알림을 구분하고 채팅 알림은 해당 대화방으로 이어진다', async () => {
@@ -66,7 +124,7 @@ describe('NotificationsPage', () => {
     await user.click(screen.getByRole('button', { name: '채팅 1' }))
     await waitFor(() => expect(urls.some((url) => url.includes('category=CHAT'))).toBe(true))
     const item = screen.getByText('판매자님의 새 메시지').closest('li')!
-    expect(within(item).getByRole('link', { name: '관련 내용 보기' })).toHaveAttribute('href', '/chat/7783')
+    expect(within(item).getByRole('link', { name: /판매자님의 새 메시지/ })).toHaveAttribute('href', '/chat/7783')
   })
 
   it('안 읽음 필터와 커서를 조회 요청에 반영한다', async () => {
@@ -104,7 +162,7 @@ describe('NotificationsPage', () => {
     expect(requests).toContainEqual(expect.objectContaining({ url: expect.stringContaining('/api/notifications/read-all'), method: 'POST' }))
 
     const settlement = screen.getByText('정산이 완료되었습니다').closest('li')!
-    await user.click(within(settlement).getByRole('button', { name: '삭제' }))
+    await user.click(within(settlement).getByRole('button', { name: '알림 삭제' }))
     expect(screen.getByRole('heading', { name: '알림을 삭제할까요?' })).toBeInTheDocument()
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '삭제' }))
     await waitFor(() => expect(screen.queryByText('정산이 완료되었습니다')).not.toBeInTheDocument())
