@@ -10,6 +10,7 @@
 2. 브라우저에서 UUID 하나를 만든다. 이 값은 토스 위젯의 `orderId`이자 구매 API의 `Idempotency-Key`다.
 3. 카드 청구액을 `unitPrice × quantity + shippingFee - pointsUsed`로 설정하고 토스 위젯을 연다.
 4. 성공 콜백의 `paymentKey`, `orderId`, `amount`를 세션에 보관한 시도 값과 대조한다. URL만으로 성공 처리하지 않는다.
+   - 실패·취소 콜백(`code`, `message`, `orderId`)은 토스 `message`를 한 줄로 보여 주고 결제 버튼을 그대로 둔다. 다시 결제하면 콜백의 `orderId`가 보관한 시도와 같을 때 그 시도를 버려 새 UUID로 시작한다 — 청구가 없다는 확정 결과이고 그 키로 구매 API를 부른 적도 없다.
 5. 같은 UUID를 `Idempotency-Key`로 보내 구매 API를 한 번 호출한다. `orderId`는 본문에 넣지 않는다.
    - 일반 구매: `POST /api/listings/{listingId}/purchase`, 본문에 `paymentKey`, `amount`, `deliveryMethod`, `expectedUnitPrice`, `pointsUsed`.
    - 제안가 구매: `POST /api/price-offers/{priceOfferId}/purchase`, 본문에 `paymentKey`, `amount`, `deliveryMethod`, `pointsUsed`.

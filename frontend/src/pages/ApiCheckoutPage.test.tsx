@@ -284,3 +284,49 @@ describe('위젯에서 돌아왔는데 매물 상세를 못 읽을 때', () => {
     // 지금은 홈으로 튕긴다. 안내 없는 이 이동은 별건이다(실제 API 모드 감사 FE #10).
   })
 })
+
+describe('결제창에서 실패·취소로 돌아왔을 때', () => {
+  const attempt = {
+    orderId: 'failed-key-1', listingId: 5121, offerId: null, deliveryMethod: 'PIN',
+    pointsUsed: 0, amount: 100000, unitPrice: 100000, source: 'widget',
+  }
+  const failCallback = `?deliveryMethod=PIN&pointsUsed=0&code=PAY_PROCESS_CANCELED&message=${encodeURIComponent('사용자에 의해 결제가 취소되었습니다.')}&orderId=failed-key-1`
+
+  beforeEach(() => sessionStorage.setItem('ketit.checkout.attempt', JSON.stringify(attempt)))
+
+  it('토스가 준 사유를 보여 주고 결제 버튼을 다시 띄운다', async () => {
+    mockApi({ methods: [] })
+    renderCheckout(failCallback)
+    expect(await screen.findByRole('alert')).toHaveTextContent('사용자에 의해 결제가 취소되었습니다. 청구되지 않았으니 다시 결제할 수 있어요.')
+    await waitFor(() => expect(payButton()).toBeEnabled())
+  })
+
+  it('사유가 없으면 일반 문구를 보여 준다', async () => {
+    mockApi({ methods: [] })
+    renderCheckout('?code=UNKNOWN&orderId=failed-key-1')
+    expect(await screen.findByRole('alert')).toHaveTextContent('결제가 취소됐거나 실패했어요.')
+  })
+
+  it('다시 결제하면 새 주문번호로 결제창을 열고 지난 실패 안내를 걷는다', async () => {
+    mockApi({ methods: [] })
+    renderCheckout(failCallback)
+    await waitFor(() => expect(payButton()).toBeEnabled())
+    await userEvent.click(payButton())
+    await waitFor(() => expect(requestPayment).toHaveBeenCalled())
+    const [{ orderId, failUrl }] = requestPayment.mock.calls[0] as unknown as [{ orderId: string; failUrl: string }]
+    expect(orderId).not.toBe('failed-key-1')
+    expect(failUrl).not.toContain('code=')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('등록 카드로 다시 결제해도 실패한 시도의 키를 쓰지 않는다', async () => {
+    const calls = mockApi({ methods: [card] })
+    sessionStorage.setItem('ketit.checkout.attempt', JSON.stringify({ ...attempt, source: 7 }))
+    renderCheckout(failCallback)
+    await screen.findByText('신한 자동결제')
+    await userEvent.click(payButton())
+    await waitFor(() => expect(screen.getByText(/안전결제가 완료됐어요/)).toBeInTheDocument())
+    const purchase = calls.find((call) => call.url.includes('/purchase'))
+    expect(new Headers(purchase?.init?.headers).get('Idempotency-Key')).not.toBe('failed-key-1')
+  })
+})
