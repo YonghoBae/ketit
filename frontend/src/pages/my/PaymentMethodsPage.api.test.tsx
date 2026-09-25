@@ -173,4 +173,63 @@ describe('PaymentMethodsPage API contract', () => {
     const revokedCard = screen.getByText('해지한 카드').closest('li') as HTMLElement
     expect(within(revokedCard).getByText('해지 완료')).toBeInTheDocument()
   })
+
+  it('카드 자동완성을 막지 않고, 유효기간은 카드 표기처럼 월 다음 연이다', async () => {
+    const user = userEvent.setup()
+    const title = await renderLoaded()
+    await user.click(within(title.closest('li') as HTMLElement).getByRole('button', { name: '카드 교체' }))
+
+    const form = screen.getByLabelText('카드번호').closest('form') as HTMLFormElement
+    expect(form).not.toHaveAttribute('autocomplete', 'off')
+    expect(screen.getByLabelText('카드번호')).toHaveAttribute('autocomplete', 'cc-number')
+    expect(screen.getByLabelText('카드번호')).toHaveAttribute('name', 'cc-number')
+    const month = screen.getByLabelText('유효기간 월')
+    const year = screen.getByLabelText('유효기간 연도')
+    expect(month).toHaveAttribute('autocomplete', 'cc-exp-month')
+    expect(year).toHaveAttribute('autocomplete', 'cc-exp-year')
+    expect(month.compareDocumentPosition(year) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // 카드사 인증에만 쓰는 값은 브라우저가 기억하지 않게 둔다.
+    expect(screen.getByLabelText('카드 비밀번호 앞 2자리')).toHaveAttribute('autocomplete', 'off')
+    expect(screen.getByLabelText('생년월일 또는 사업자등록번호')).toHaveAttribute('autocomplete', 'off')
+  })
+
+  it('자동완성이 연도를 네 자리로 채워도 뒤 두 자리로 보낸다', async () => {
+    const user = userEvent.setup()
+    const update = vi.spyOn(tradeApi, 'updatePaymentMethod').mockResolvedValue({ ...method, maskedNumber: '123456******9913', version: 4 })
+    const title = await renderLoaded()
+    await user.click(within(title.closest('li') as HTMLElement).getByRole('button', { name: '카드 교체' }))
+    await user.type(screen.getByLabelText('카드번호'), '1234567890129913')
+    await user.type(screen.getByLabelText('유효기간 월'), '03')
+    // 자동완성은 한 번에 값을 넣는다 — 한 글자씩 치는 것이 아니라 붙여넣기와 같다.
+    await user.click(screen.getByLabelText('유효기간 연도'))
+    await user.paste('2029')
+    expect(screen.getByLabelText('유효기간 연도')).toHaveValue('29')
+    await user.type(screen.getByLabelText('카드 비밀번호 앞 2자리'), '34')
+    await user.type(screen.getByLabelText('생년월일 또는 사업자등록번호'), '960101')
+    await user.click(screen.getByRole('button', { name: '카드 교체' }))
+
+    expect(update.mock.calls[0][2]).toMatchObject({ cardExpirationYear: '29', cardExpirationMonth: '03' })
+  })
+
+  it('별칭 검증 오류는 별칭 칸 밑에 뜨고 목록 재조회를 권하지 않는다', async () => {
+    const user = userEvent.setup()
+    const update = vi.spyOn(tradeApi, 'updatePaymentMethod')
+    const title = await renderLoaded()
+    const card = title.closest('li') as HTMLElement
+    await user.click(within(card).getByRole('button', { name: '별칭 수정' }))
+    await user.clear(within(card).getByLabelText('카드 별칭'))
+    await user.click(within(card).getByRole('button', { name: '별칭 저장' }))
+
+    expect(within(card).getByLabelText('카드 별칭')).toHaveAttribute('aria-invalid', 'true')
+    expect(within(card).getByRole('alert')).toHaveTextContent('별칭을 1~30자로 입력해주세요.')
+    expect(screen.queryByRole('button', { name: '다시 불러오기' })).not.toBeInTheDocument()
+    expect(update).not.toHaveBeenCalled()
+  })
+
+  it('해지 확인의 마지막 버튼은 경고색이다', async () => {
+    const user = userEvent.setup()
+    const title = await renderLoaded()
+    await user.click(within(title.closest('li') as HTMLElement).getByRole('button', { name: '카드 해지' }))
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: '카드 해지' })).toHaveClass('text-red-800')
+  })
 })
