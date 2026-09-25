@@ -184,7 +184,21 @@ public class ChatService {
         boolean buyer = room.getBuyerId() == userId;
         room.advanceRead(buyer, id.asLong());
         long effective = room.lastRead(buyer);
+        clearChatNotifications(roomId, userId, effective);
         return new Read(roomId, buyer ? "BUYER" : "SELLER", effective, unread(roomId, effective));
+    }
+
+    /**
+     * 읽은 데까지의 채팅 알림을 알림함에서도 읽음으로 한다({@code OFFER-CHAT-013}).
+     *
+     * <p>방을 다 읽었으면 그 방 알림 전부, 아직 안 읽은 메시지가 남았으면 그 첫 메시지보다 먼저
+     * 생긴 알림만이다. 뒤처진 읽음 요청이 아직 못 본 메시지의 알림까지 지우지 않게 한다.
+     * 같은 트랜잭션이라 읽음 마커가 롤백되면 이것도 되돌아간다.
+     */
+    private void clearChatNotifications(long roomId, long userId, long lastRead) {
+        Instant createdBefore = messages.findFirstByRoomIdAndIdGreaterThanOrderByIdAsc(roomId, lastRead)
+                .map(ChatMessage::getCreatedAt).orElse(null);
+        notifications.markChatRoomRead(userId, roomId, createdBefore);
     }
 
     /**

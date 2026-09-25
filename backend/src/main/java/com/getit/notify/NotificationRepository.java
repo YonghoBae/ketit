@@ -81,6 +81,29 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
             """)
     int markAllRead(@Param("userId") Long userId, @Param("now") Instant now);
 
+    /**
+     * 그 방의 안 읽은 채팅 알림을 읽음으로 한다({@code OFFER-CHAT-013}). 채팅 알림의
+     * {@code ref_id}는 방 id다({@link NotificationPublisher#notifyChatMessage}).
+     *
+     * <p>알림은 메시지 id를 들고 있지 않아 {@code createdBefore}(아직 안 읽은 첫 메시지의 생성
+     * 시각)로 자른다. 메시지와 그 알림은 같은 전송 트랜잭션에서 방 잠금 아래 차례로 만들어지므로,
+     * 읽은 메시지의 알림은 그다음 메시지보다 먼저 생긴다.
+     */
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            update Notification n
+               set n.readAt = :now
+             where n.userId = :userId
+               and n.type = 'CHAT_MESSAGE_RECEIVED'
+               and n.refId = :roomId
+               and n.readAt is null
+               and n.dismissedAt is null
+               and (:createdBefore is null or n.createdAt < :createdBefore)
+            """)
+    int markChatRoomRead(@Param("userId") Long userId, @Param("roomId") Long roomId,
+            @Param("createdBefore") Instant createdBefore, @Param("now") Instant now);
+
     @Transactional
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""

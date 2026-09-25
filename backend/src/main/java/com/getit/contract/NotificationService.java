@@ -1,5 +1,7 @@
 package com.getit.contract;
 
+import java.time.Instant;
+
 /**
  * 알림 발행. <b>구현은 BE-1(계정·알림), 호출은 BE-2·BE-3 전부다.</b>
  *
@@ -45,6 +47,18 @@ public interface NotificationService {
      * 한 건으로 합쳐지고, 푸시를 누르면 해당 채팅방으로 이동한다.
      */
     void notifyChatMessage(Long userId, Long roomId, String title, String body);
+
+    /**
+     * 채팅방 읽음에 맞춰 그 방의 안 읽은 채팅 알림을 읽음으로 바꾼다({@code OFFER-CHAT-013}).
+     *
+     * <p>호출자(방 읽음) 트랜잭션에 얹힌다. 읽음 마커가 롤백되면 알림 읽음도 함께 되돌아간다.
+     * 이미 읽었거나 숨긴 알림은 건드리지 않는다 — 처음 읽은 시각을 덮어쓰지 않는다
+     * ({@code ACC-NOTIF-001}).
+     *
+     * @param createdBefore 이 시각 <b>전에</b> 만든 알림만 읽음으로 한다. 아직 안 읽은 첫 메시지의
+     *                      생성 시각을 넘긴다. {@code null}이면 그 방의 채팅 알림 전부다
+     */
+    void markChatRoomRead(Long userId, Long roomId, Instant createdBefore);
 
     /**
      * 웹 알림함에 한 건 남기고, 구독한 기기에는 웹 푸시로도 보낸다. <b>문자는 보내지 않는다.</b>

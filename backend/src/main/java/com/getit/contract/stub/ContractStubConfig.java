@@ -137,6 +137,11 @@ public class ContractStubConfig {
             }
 
             @Override
+            public void markChatRoomRead(Long userId, Long roomId, Instant createdBefore) {
+                // 버린 알림뿐이라 읽음으로 바꿀 것도 없다.
+            }
+
+            @Override
             public void notifyPush(Long userId, String type, Long refId, String title, String body,
                     String path) {
                 log.warn("NotificationService가 아직 없어 알림을 버린다(BE-1). user={}, type={}, ref={}",

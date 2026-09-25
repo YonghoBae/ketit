@@ -54,6 +54,7 @@
 | OFFER-CHAT-010 | A dropped WebSocket connection never invalidates a message and reconnection recovers gaps by REST from the last read message. |
 | OFFER-CHAT-011 | A participant deletes a closed order's room from their own view only while its rows are kept; a later message brings it back for both participants, and once both participants have deleted it more than 30 days ago, a confirmed order's dispute window has closed, the order has never been disputed and no administrator has reviewed the room in a dispute, the room, its messages and their image rows and files are purged. |
 | OFFER-CHAT-012 | A new message notifies the counterpart only when they are not currently subscribed to that room; the judgement is per room, not per user. |
+| OFFER-CHAT-013 | Marking a room read also marks as read that participant's unread chat notifications for the room created before its first still-unread message, or all of them when none remains. |
 | OFFER-OFFER-001 | A price offer never changes listing.price and its acceptance never runs agent matching. |
 | OFFER-OFFER-002 | The seller chooses only negotiable or not at listing registration, with no minimum offer price input. |
 | OFFER-OFFER-003 | A non-negotiable listing, a DUTCH listing, a listing that is no longer AVAILABLE, or the listing's own seller exposes no price offer action. |
@@ -128,6 +129,12 @@
   - 보고 있는지는 STOMP 구독·해지·연결끊김으로 정한다. 한 회원이 여러 기기로 같은 방을 열어 두면 마지막 하나가 나갈 때까지 보고 있는 것으로 본다.
   - 알림함 원본과 발송 대기줄은 함께 움직인다. 보낼 때 둘 다 만들고, 건너뛸 때 둘 다 만들지 않는다.
   - **서버가 한 대라는 전제 위에 있다.** 두 대로 늘리면 판정이 갈려 다른 서버에 붙은 사람을 보고 있지 않다고 보고 알림이 중복된다. 틀리는 방향이 안전한 쪽이며 알림이 사라지지는 않는다.
+
+- **OFFER-CHAT-013** 방을 읽음 처리하면 그 참여자가 받은 그 방의 안 읽은 채팅 알림도 읽음으로 바뀐다(2026-09-25 신설).
+  - 방에서 이미 읽은 대화의 알림이 알림함과 헤더 종에 안 읽음으로 남으면, 회원은 읽은 것을 알림함에서 한 번 더 지워야 한다.
+  - **읽은 데까지만이다.** 알림은 메시지 id를 들고 있지 않으므로, 읽음 처리 뒤에도 안 읽은 메시지가 남아 있으면 그 첫 메시지보다 먼저 생긴 알림만 읽음으로 한다. 남은 메시지가 없으면 그 방의 채팅 알림 전부다. 재연결로 늦게 도착한 낮은 `lastReadMessageId`가 아직 못 본 메시지의 알림을 지우지 않게 한다.
+  - 방 읽음과 같은 트랜잭션에서 바뀐다. 이미 읽은 알림의 처음 읽은 시각과 숨긴 알림은 건드리지 않으며(`ACC-NOTIF-001`), 다른 방의 채팅 알림과 거래 알림은 대상이 아니다.
+  - 방·메시지 조회는 여전히 읽음이 아니다. 읽음은 방 읽음 처리라는 명시적 호출로만 일어난다.
 
 ## 5. 가격제안 요구사항
 
@@ -229,6 +236,7 @@
 | AC-OFFER-CHAT-010 | WebSocket 연결이 끊긴 동안 상대가 메시지 4건 전송 | 클라이언트가 재연결해 마지막 읽은 메시지 이후를 REST로 조회 | 누락된 4건이 시간순으로 반환되고 서버측 재전송 큐는 존재하지 않으며 메시지 중복 0건 |
 | AC-OFFER-CHAT-011 | 메시지 1건이 오간 방 하나, 주문은 `PAID` | 구매자가 숨김을 호출하고, 주문을 `CONFIRMED`로 바꾼 뒤 다시 호출·숨김 목록 조회·복원하며, 다시 숨긴 뒤 판매자가 메시지 1건 전송 | `PAID`에서는 409이고 목록에 그대로 남으며 숨김 가능 여부가 거짓. `CONFIRMED`에서는 숨김 성공 후 일반 목록 0건·숨김 목록 1건·판매자 목록 1건이고 원본 행은 불변. 복원하면 구매자 일반 목록 1건이며, 다시 숨긴 뒤 판매자의 새 메시지가 오면 구매자 일반 목록에 되살아나고 안 읽은 수가 반영된다. 비참여자의 숨김·복원은 403. 별도로, 양쪽이 모두 31일 전에 삭제한 방 A와 B, 한쪽만 31일 전에 삭제한 방 C, 양쪽이 29일 전에 삭제한 방 D가 있고 B에는 관리자 분쟁 채팅 열람 기록이 있을 때 보관 스케줄러가 한 번 돌면 A의 방·메시지·첨부 이미지 행만 0건이 되고 B·C·D는 그대로 남는다. 또, 양쪽이 31일 전에 삭제한 `CONFIRMED` 주문의 방 중 공연 시작이 23시간 전인 방과 60일 뒤인 방은 남고 25시간 전인 방만 파기되며, 판정이 끝난 분쟁이 있는 주문의 방도 남는다. 파기된 방의 첨부 이미지 파일은 디스크에서 사라지고 남은 방의 파일은 그대로다 |
 | AC-OFFER-CHAT-012 | 참여자 둘인 방 하나, 구매자가 푸시 구독 보유 | 구매자가 그 방을 구독하지 않은 채 판매자가 1건 전송, 이어서 구매자가 그 방을 STOMP로 구독한 뒤 1건 더, 다시 구독을 끊고 1건 더 | 구매자 앞 `notification` 행이 2건이고 `WEB_PUSH` 대기줄은 `dedup_key`가 `CHAT_ROOM:{roomId}`라 1줄로 합쳐진다. 구독 중에 보낸 건은 `notification`도 대기줄도 늘리지 않는다. 판매자 앞 알림은 전 구간 0건이고 chat_message는 3건 |
+| AC-OFFER-CHAT-013 | 판매자가 그 방을 보고 있지 않을 때 구매자가 메시지 3건을 보내 판매자 앞 채팅 알림 3건이 생기고, 그중 첫 건은 이미 읽음이며, 판매자에게 다른 방의 채팅 알림 1건과 같은 `ref_id`의 거래 알림 1건이 따로 있다 | 판매자가 둘째 메시지까지 읽음 처리하고, 이어 첫째 메시지로 읽음 처리를 다시 보내고, 메시지 목록을 조회한 뒤, 셋째 메시지까지 읽음 처리 | 둘째까지 읽으면 그 방의 안 읽은 채팅 알림은 셋째 것 1건만 남고 첫 건의 `read_at`은 처음 값 그대로다. 낮은 id의 재요청과 메시지 조회는 알림을 바꾸지 않는다. 셋째까지 읽으면 그 방의 안 읽은 채팅 알림 0건이고, 다른 방의 채팅 알림과 거래 알림은 안 읽음으로 남아 안 읽은 채팅 수는 1이다 |
 
 ### 7.2 가격제안
 
