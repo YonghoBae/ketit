@@ -49,12 +49,16 @@ export default function ChatComposer({
           placeholder={placeholder}
           value={text}
           maxLength={200}
+          enterKeyHint="send"
           onChange={(e) => setText(limitText(e.target.value, 200))}
           className="h-12 min-w-0 flex-1 rounded-md border border-line bg-surface px-4 text-sm text-ink shadow-sm placeholder:text-ink-secondary focus-visible:outline-brand-green!"
         />
         <button
           type="submit"
           aria-label="전송"
+          // 탭해도 포커스가 입력창에 남아 키보드가 닫히지 않는다. 보낸 뒤 버튼이 disabled가 되면
+          // 포커스가 body로 빠지기 때문이다. 클릭·키보드·스크린리더 활성화는 그대로다.
+          onMouseDown={(e) => e.preventDefault()}
           disabled={!text.trim()}
           className="grid size-12 shrink-0 place-items-center rounded-full border border-brand-green bg-brand-green text-white transition-colors hover:bg-brand-green/85 disabled:cursor-not-allowed disabled:border-line disabled:bg-line disabled:text-ink-secondary"
         >

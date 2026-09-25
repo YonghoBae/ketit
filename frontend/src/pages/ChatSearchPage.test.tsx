@@ -228,6 +228,17 @@ describe('ChatSearchPage', () => {
     expect(screen.getByRole('button', { name: '9월 20일 (일) 조건 넣기' })).toBeInTheDocument()
   })
 
+  it('전송 버튼을 눌러도 입력창 포커스가 남아 키보드가 닫히지 않는다', async () => {
+    stubApi()
+    render(<MemoryRouter initialEntries={['/search']}><ChatSearchPage /></MemoryRouter>)
+
+    const box = screen.getByLabelText('메시지')
+    expect(box).toHaveAttribute('enterkeyhint', 'send')
+    await userEvent.type(box, '아이유')
+    await userEvent.click(screen.getByRole('button', { name: '전송' }))
+    expect(box).toHaveFocus()
+  })
+
   it('200자를 넘겨 입력할 수 없다', async () => {
     render(<MemoryRouter initialEntries={['/search']}><ChatSearchPage /></MemoryRouter>)
 
