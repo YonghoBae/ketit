@@ -7,6 +7,7 @@ import TicketTear from './TicketTear'
 import PosterImage from '../common/PosterImage'
 import { sessionShort } from '../common/datetime'
 import { deliveryLabel } from '../common/deliveryLabels'
+import { zoneLabel } from '../common/zoneLabel'
 
 
 /**
@@ -26,8 +27,8 @@ type SeatFields = {
 /** 좌석 표기. 스탠딩은 층·열이 없고, 지정석은 있는 값만 이어붙인다. */
 function seatLabel(item: SeatFields) {
   return item.seatType === 'STANDING'
-    ? `${item.seatGrade} ${item.zone ?? ''}`.trim()
-    : [item.seatGrade, item.floor ? `${item.floor}층` : '', item.zone, item.rowNo ? `${item.rowNo}열` : ''].filter(Boolean).join(' ')
+    ? `${item.seatGrade} ${zoneLabel(item.zone)}`.trim()
+    : [item.seatGrade, item.floor ? `${item.floor}층` : '', zoneLabel(item.zone), item.rowNo ? `${item.rowNo}열` : ''].filter(Boolean).join(' ')
 }
 
 /**

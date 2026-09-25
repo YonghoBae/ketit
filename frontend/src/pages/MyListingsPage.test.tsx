@@ -109,6 +109,15 @@ describe('판매자가 읽을 수 있는 말로 쓴다', () => {
     expect(screen.queryByText(/REQUESTED/)).not.toBeInTheDocument()
   })
 
+  // 한 줄 truncate는 `[부산]`·`앵콜` 같은 공연명 꼬리를 지워 같은 공연의 회차를 구분할 수 없게 했다.
+  it('판매 내역 제목을 한 줄로 자르지 않고 두 줄까지 보인다', async () => {
+    vi.mocked(listingWorkspace.soldOrders).mockResolvedValue({ items: [sold], nextCursor: null, hasNext: false })
+    open('/my/listings?view=sold')
+    const title = await screen.findByRole('heading', { level: 2, name: '팔린 공연' })
+    expect(title).toHaveClass('line-clamp-2')
+    expect(title).not.toHaveClass('truncate')
+  })
+
   it('숨긴 매물에 `판매 가능`을 같이 달지 않는다', async () => {
     // 숨김과 판매 가능이 한 카드에 나란히 붙어 있었다 — 읽으면 모순이다.
     vi.mocked(listingWorkspace.mine).mockResolvedValue(page([{ ...row, deletedAt: '2026-09-10T12:00:00+09:00' }]))

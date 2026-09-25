@@ -11,6 +11,7 @@ import { ShieldIcon } from '../AppShell/icons'
 import { atFloor } from '../features/home-dutch/model'
 import DutchPriceBlock from '../features/ticket/DutchPriceBlock'
 import { sessionAt } from '../features/common/datetime'
+import { zoneLabel } from '../features/common/zoneLabel'
 
 const deliveryInfo = {
   PIN: { label: '모바일 PIN', fee: 0 },
@@ -53,7 +54,7 @@ export default function ApiTicketDetailPage() {
   const mine = !!user && !!listing.sellerId && user.id === listing.sellerId
   const seat = listing.seatType === 'STANDING'
     ? `${listing.seatGrade} · 입장번호 ${listing.entryNo?.join(', ') ?? '-'}`
-    : [listing.seatGrade, listing.floor ? `${listing.floor}층` : '', listing.zone, listing.rowNo ? `${listing.rowNo}열` : '', listing.seatNumbers?.length ? `${listing.seatNumbers.join(', ')}번` : ''].filter(Boolean).join(' ')
+    : [listing.seatGrade, listing.floor ? `${listing.floor}층` : '', zoneLabel(listing.zone), listing.rowNo ? `${listing.rowNo}열` : '', listing.seatNumbers?.length ? `${listing.seatNumbers.join(', ')}번` : ''].filter(Boolean).join(' ')
   const discountRate = listing.discountRate ?? Math.floor(((listing.faceValue - listing.currentUnitPrice) * 100) / listing.faceValue)
   const total = listing.currentUnitPrice * listing.quantity + fee
   const dutch = listing.type === 'DUTCH' ? listing.dutch ?? null : null

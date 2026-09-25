@@ -5,6 +5,7 @@ import { catalogApi } from '../../api/catalog'
 import { tradeApi, type Order } from '../../api/commerce'
 import { won } from '../../data/mockData'
 import { sessionAt } from '../common/datetime'
+import { zoneLabel } from '../common/zoneLabel'
 import { ApiError } from '../../api/client'
 import { USE_MOCK_API } from '../../config/runtime'
 import { reviewWorkspace } from '../reviews/workspace'
@@ -24,7 +25,7 @@ function seatLine(listing: NonNullable<Order['listing']>): string {
   const parts = [
     listing.seatGrade,
     listing.floor == null ? null : `${listing.floor}층`,
-    listing.zone == null ? null : `${listing.zone}구역`,
+    zoneLabel(listing.zone),
     listing.rowNo == null ? null : `${listing.rowNo}열`,
   ].filter(Boolean)
   return parts.join(' ')

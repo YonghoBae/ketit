@@ -66,7 +66,7 @@ export default function AgentEndedCard({
   return (
     <article className={`${cardClass} grid gap-2.5`}>
       <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0"><h3 className="truncate text-sm font-bold text-ink">{title}</h3>{eventInfo && <p className="mt-1 truncate text-xs text-ink-secondary">{eventInfo}</p>}</div>
+        <div className="min-w-0"><h3 className="line-clamp-2 text-sm font-bold text-ink [overflow-wrap:anywhere]">{title}</h3>{eventInfo && <p className="mt-1 truncate text-xs text-ink-secondary">{eventInfo}</p>}</div>
         <span className={`shrink-0 rounded-pill px-2 py-0.5 text-[11px] font-extrabold ${TONE[agent.status] ?? TONE.CANCELLED}`}>
           {LABEL[agent.status] ?? agent.status}
         </span>

@@ -181,7 +181,7 @@ export default function MyListingsPage() {
       {sold?.length === 0 && <EmptyNote action={{ label: '판매 등록하기', to: '/sell' }}>아직 판매된 매물이 없습니다.</EmptyNote>}
       {!!sold?.length && <ul className="grid gap-4">{sold.map((order) => <li key={order.id} className="grid gap-2 rounded-lg border border-line bg-surface p-4 sm:p-6">
         <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0"><h2 className="truncate text-base font-bold">{order.listing.performanceTitle}</h2><p className="mt-1 text-xs text-ink-secondary">{sessionAt(order.listing.sessionStartsAt)} · {order.listing.seatGrade} · {order.quantity}매</p></div>
+          <div className="min-w-0"><h2 className="line-clamp-2 text-base font-bold [overflow-wrap:anywhere]">{order.listing.performanceTitle}</h2><p className="mt-1 text-xs text-ink-secondary">{sessionAt(order.listing.sessionStartsAt)} · {order.listing.seatGrade} · {order.quantity}매</p></div>
           <span className="shrink-0 rounded-pill bg-green-soft px-2 py-1 text-xs font-bold text-brand-green">{order.status === 'CONFIRMED' ? '거래 완료' : '판매 완료'}</span>
         </div>
         <div className="flex items-end justify-between"><span className="text-xs text-ink-secondary">정산 {order.settlementState ? settlementLabels[order.settlementState] ?? order.settlementState : '대기'}</span><strong className="text-lg font-bold">{won(order.totalAmount)}</strong></div>

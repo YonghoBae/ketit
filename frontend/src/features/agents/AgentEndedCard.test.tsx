@@ -77,4 +77,12 @@ describe('AgentEndedCard', () => {
     expect(screen.queryByRole('button', { name: '같은 조건으로 다시 등록' })).not.toBeInTheDocument()
     expect(screen.getByText('이미 다시 등록했어요')).toBeInTheDocument()
   })
+
+  // 한 줄 truncate는 `[부산]`·`앵콜` 같은 공연명 꼬리를 지웠다. 다른 카드처럼 두 줄까지 보인다.
+  it('공연명을 한 줄로 자르지 않고 두 줄까지 보인다', () => {
+    wrap(<AgentEndedCard agent={agent} title="인사이드 미" busy={false} onRecreate={vi.fn()} />)
+    const title = screen.getByRole('heading', { level: 3, name: '인사이드 미' })
+    expect(title).toHaveClass('line-clamp-2')
+    expect(title).not.toHaveClass('truncate')
+  })
 })

@@ -489,7 +489,7 @@ describe('가격 입력', () => {
     next()
     fireEvent.change(await screen.findByLabelText('판매가', {}, slow), { target: { value: '100000' } })
     next()
-    expect(await screen.findByText(/VIP 2층 · B · 12열 5번 · 1매/, {}, slow)).toBeInTheDocument()
+    expect(await screen.findByText(/VIP 2층 · B구역 · 12열 5번 · 1매/, {}, slow)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '판매 등록하기' }))
     await waitFor(() => expect(listingWorkspace.create).toHaveBeenCalledWith('mock-token', expect.objectContaining({ floor: 2, zone: 'B' })))
   })

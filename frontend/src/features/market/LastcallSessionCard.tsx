@@ -53,7 +53,7 @@ export default function LastcallSessionCard({ item }: { item: LastcallItem }) {
             {sessionShort(item.sessionStartsAt)}
           </span>
         </div>
-        <h3 className="truncate text-[13px] font-medium text-ink-secondary">{title}</h3>
+        <h3 className="line-clamp-2 text-[13px] font-medium text-ink-secondary [overflow-wrap:anywhere]">{title}</h3>
         <p className="truncate text-xs text-ink-secondary">{item.venueName}</p>
         <div className="mt-auto">
           {item.lowestUnitPrice === null ? (

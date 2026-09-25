@@ -5,6 +5,7 @@ import { CameraIcon } from '../../AppShell/icons'
 import Button from '../common/Button'
 import { buttonClass } from '../common/buttonStyles'
 import TextField from '../common/TextField'
+import { zoneLabel } from '../common/zoneLabel'
 import Modal from '../common/Modal'
 import UnsavedChangesGuard from '../common/UnsavedChangesGuard'
 import { ErrorState, FieldErrors, LoadingState } from '../common/AsyncState'
@@ -426,7 +427,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
             <div className="min-w-0 text-sm text-ink-secondary">
               <p className="break-words text-base font-bold text-ink [overflow-wrap:anywhere]">{performance?.title}</p>
               <p className="tabular-nums">{sessionText}</p>
-              <p>{draft.seatGrade}{draft.seatType === 'RESERVED' ? ` ${draft.floor}층${draft.zone ? ` · ${draft.zone}` : ''} · ${draft.rowNo}열 ${draft.numbers}번` : ` 입장 ${draft.numbers}번`} · {draft.quantity}매</p>
+              <p>{draft.seatGrade}{draft.seatType === 'RESERVED' ? ` ${draft.floor}층${draft.zone ? ` · ${zoneLabel(draft.zone)}` : ''} · ${draft.rowNo}열 ${draft.numbers}번` : ` 입장 ${draft.numbers}번`} · {draft.quantity}매</p>
               <p className="mt-1 text-xs font-semibold text-brand-green">{draft.type === 'NORMAL' ? '일반 판매' : '자동인하'}</p>
               <p className="text-lg font-bold text-ink tabular-nums">{draft.type === 'NORMAL' ? won(Number(draft.price) || 0) : `${won(Number(draft.startPrice) || 0)} → ${won(Number(draft.floorPrice) || 0)}`}</p>
             </div>
