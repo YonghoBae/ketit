@@ -1,8 +1,8 @@
-import { useState } from 'react'
 import { usePerformanceGenres } from '../api/usePerformanceGenres'
 import { usePopularShelf } from '../api/usePopularShelf'
 import { useWishedIds } from '../features/market/wish'
 import GenreTabs from '../features/market/GenreTabs'
+import { useGenreParam } from '../features/market/genreParam'
 import RankingRow from '../features/market/RankingRow'
 import { ErrorState } from '../features/common/AsyncState'
 import { ListingListSkeleton } from '../features/common/Skeleton'
@@ -29,11 +29,13 @@ import { EmptyNote } from '../features/my/ui'
  * 장르 목록은 `PERF-VIEW-006` 기준이라 **뜨는 탭마다 결과가 있다.** 그래서 "장르는 있는데
  * 전부 비었다"를 따로 다루던 `onSettled` 집계가 필요 없어졌다.
  *
+ * 고른 장르는 `?genre=`에 남는다(`useGenreParam`) — 공연을 봤다 뒤로 와도 같은 장르다.
+ *
  * 보이는 제목은 백바(`AppShell`의 `chromeByRoute`)가 그린다 — 이 h1은 `sr-only`다.
  */
 export default function RankingPage() {
-  const [genre, setGenre] = useState('')
   const genres = usePerformanceGenres(true, 'popular')
+  const [genre, setGenre] = useGenreParam(genres)
   const { items, loading, error, retry } = usePopularShelf(genre)
   const wish = useWishedIds()
 

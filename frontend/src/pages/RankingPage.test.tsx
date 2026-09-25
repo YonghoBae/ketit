@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { MemoryRouter, Route, RouterProvider, Routes, createMemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import AppShell from '../AppShell/AppShell'
 import RankingPage from './RankingPage'
@@ -157,5 +157,44 @@ describe('RankingPage', () => {
     // 서버가 고장났는데 "볼 게 없다"고 말하면 사용자가 다시 시도할 이유를 잃는다.
     expect(await screen.findByRole('button', { name: '다시 시도' })).toBeInTheDocument()
     expect(screen.queryByText('아직 순위에 오를 만큼 조회된 공연이 없어요')).not.toBeInTheDocument()
+  })
+
+  it('고른 장르가 URL에 남아 공연을 봤다 뒤로 와도 같은 장르다', async () => {
+    const fetchMock = stubFetchWithRankedGenres()
+    const router = createMemoryRouter([
+      { path: '/ranking', element: <RankingPage /> },
+      { path: '/performances/:performanceId', element: <p>공연 상세</p> },
+    ], { initialEntries: ['/ranking'] })
+    render(<RouterProvider router={router} />)
+    await screen.findByRole('list', { name: '조회수 순 공연 목록' })
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: '뮤지컬' }))
+    // 탭 전환은 replace다 — 장르마다 히스토리가 쌓이면 뒤로가기가 화면을 떠나지 않는다.
+    expect(router.state.location.search).toBe(`?genre=${encodeURIComponent('뮤지컬')}`)
+    expect(router.state.historyAction).toBe('REPLACE')
+
+    await router.navigate('/performances/1')
+    await screen.findByText('공연 상세')
+    await router.navigate(-1)
+
+    // useState였을 때는 여기서 `전체`로 돌아가 스크롤이 다른 목록 위로 복원됐다.
+    expect(await screen.findByRole('button', { name: '뮤지컬' })).toHaveAttribute('aria-pressed', 'true')
+    const last = fetchMock.mock.calls.filter((call) => isPopularCall(call[0] as string)).at(-1)
+    expect(new URL(last![0] as string, 'http://localhost').searchParams.get('genre')).toBe('뮤지컬')
+
+    await user.click(screen.getByRole('button', { name: '전체' }))
+    expect(router.state.location.search).toBe('')
+  })
+
+  it('목록에 없는 장르가 URL에 오면 전체로 읽는다', async () => {
+    const fetchMock = stubFetchWithRankedGenres()
+    renderAt('/ranking?genre=없는장르')
+
+    await waitFor(() => expect(screen.getByRole('button', { name: '전체' })).toHaveAttribute('aria-pressed', 'true'))
+    await waitFor(() => {
+      const last = fetchMock.mock.calls.filter((call) => isPopularCall(call[0] as string)).at(-1)
+      expect(new URL(last![0] as string, 'http://localhost').searchParams.has('genre')).toBe(false)
+    })
   })
 })

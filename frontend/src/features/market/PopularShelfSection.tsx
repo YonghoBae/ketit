@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { usePopularShelf } from '../../api/usePopularShelf'
 import { usePerformanceGenres } from '../../api/usePerformanceGenres'
 import { useWishedIds } from './wish'
@@ -6,6 +5,7 @@ import { ErrorState } from '../common/AsyncState'
 import { PerformanceShelfSkeleton } from '../common/Skeleton'
 import Button from '../common/Button'
 import GenreTabs from './GenreTabs'
+import { useGenreParam } from './genreParam'
 import HomeShelf from './HomeShelf'
 import { RankedPerformanceList } from './RankedPerformanceList'
 
@@ -16,10 +16,15 @@ import { RankedPerformanceList } from './RankedPerformanceList'
  * 이름으로 그리고, 테스트 넷이 그 문자열을 잡는다. 순위 번호의 뜻은 조회수다.
  *
  * 결과가 없을 때도 제목과 장르 탭을 유지하고 안내를 표시한다.
+ *
+ * 고른 장르는 홈 URL의 `?genre=`에 남는다(`useGenreParam`). `history.state`가 아니라 쿼리인
+ * 이유 — 홈은 이미 쿼리를 받는 화면이고(`/?lastcall=`), `MarketEntry`가 가로채는 것은
+ * `lastcall=1&view=calendar` 조합뿐이며 다른 홈 구획은 `genre`를 읽지 않아 부딪힐 것이 없다.
+ * `/ranking`과 같은 이름이라 두 화면이 한 규칙으로 읽힌다.
  */
 export default function PopularShelfSection() {
-  const [genre, setGenre] = useState('')
   const genres = usePerformanceGenres(true, 'popular')
+  const [genre, setGenre] = useGenreParam(genres)
   const { items, loading, error, retry } = usePopularShelf(genre)
   const wish = useWishedIds()
 

@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, RouterProvider, createMemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import PopularShelfSection from './PopularShelfSection'
 
@@ -148,5 +148,27 @@ describe('PopularShelfSection', () => {
       const lastPopularCall = fetchMock.mock.calls.filter((call) => isPopularCall(call[0] as string)).at(-1)
       expect(new URL(lastPopularCall![0] as string, 'http://localhost').searchParams.get('genre')).toBe('뮤지컬')
     })
+  })
+
+  it('고른 장르를 홈 URL의 ?genre=에 남기고 다른 쿼리는 건드리지 않는다', async () => {
+    stubFetch(() => json({ items: [1, 2, 3, 4, 5].map(item), windowHours: 24 }))
+    const router = createMemoryRouter([
+      { path: '/', element: <PopularShelfSection /> },
+      { path: '/performances/:performanceId', element: <p>공연 상세</p> },
+    ], { initialEntries: ['/?lastcall=today'] })
+    render(<RouterProvider router={router} />)
+    await screen.findByRole('list', { name: '조회수 순 공연 목록' })
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: '뮤지컬' }))
+    const params = new URLSearchParams(router.state.location.search)
+    expect(params.get('genre')).toBe('뮤지컬')
+    expect(params.get('lastcall')).toBe('today')
+    expect(router.state.historyAction).toBe('REPLACE')
+
+    await router.navigate('/performances/1')
+    await screen.findByText('공연 상세')
+    await router.navigate(-1)
+    expect(await screen.findByRole('button', { name: '뮤지컬' })).toHaveAttribute('aria-pressed', 'true')
   })
 })
