@@ -278,7 +278,8 @@ export default function LastcallPage() {
   // `replace`다. 날짜와 보기는 이 화면 안의 상태이지 이동한 자리가 아닌데, push하면 칸을
   // 누를 때마다 히스토리가 한 칸씩 쌓여 뒤로가기(모바일은 스와이프)가 앱을 벗어나지 못하고
   // 고른 날짜를 거꾸로 되짚는다. 주소는 그대로 남으므로 링크를 공유하거나 새로고침하면
-  // 보던 날짜로 돌아오는 것은 같다. 백바는 `backTo`로 홈에 직접 간다(`AppShell`).
+  // 보던 날짜로 돌아오는 것은 같다. 히스토리가 쌓이지 않으니 백바(히스토리 뒤로)도
+  // 한 번에 들어오기 전 화면으로 나간다(`AppShell`).
   const updateQuery = (patch: Record<string, string>) => setParams(current => {
     const next = new URLSearchParams(current)
     Object.entries(patch).forEach(([key, value]) => next.set(key, value))

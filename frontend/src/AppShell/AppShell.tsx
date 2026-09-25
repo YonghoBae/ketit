@@ -75,17 +75,19 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
   { path: '/', chrome: { wide: true, bottomNav: true, padBottom: 'pb-24' } },
   // 임박 공연은 하단 탭이 아니다(탭은 홈·자동구매·판매·채팅·마이). 헤더 달력 아이콘과
   // 홈 본문에서만 들어오므로 백바가 없으면 화면 안에 나갈 길이 없다.
-  // 뒤로는 히스토리가 아니라 홈으로 간다. 이 화면은 날짜·보기를 주소로 들고 있어서,
-  // 히스토리 뒤로는 그 단계를 하나씩 되짚느라 백바를 눌러도 화면을 벗어나지 못했다.
-  // 진입로(헤더 달력·홈 본문)가 사실상 홈 하나라 돌아갈 자리도 홈이다.
-  { path: '/lastcall', chrome: { backBar: { title: '임박 공연', backTo: '/' }, wide: true, bottomNav: true, padBottom: 'pb-24' } },
+  // 뒤로는 히스토리 뒤로다(S15P21B105-331). 예전엔 `backTo: '/'`로 홈을 replace로 새로 열었는데,
+  // 그러면 홈이 맨 위에서 다시 그려져 `전체보기`를 눌렀던 아래 구획 자리를 잃고, 히스토리에
+  // 홈이 두 칸 남아 시스템 뒤로와 백바가 다르게 움직였다. 날짜·보기 전환은 `replace`라
+  // 히스토리를 쌓지 않으므로(`LastcallPage`) 뒤로 한 번이면 들어오기 전 화면이다.
+  // 히스토리가 없으면(직접 진입) `BackButton`이 홈으로 보낸다.
+  { path: '/lastcall', chrome: { backBar: { title: '임박 공연' }, wide: true, bottomNav: true, padBottom: 'pb-24' } },
   // 순위도 탭이 아니다. 홈의 "인기 순위" 전체보기 링크로만 들어오므로 백바가 없으면
   // 나갈 길이 없다 — 바로 위 /lastcall 줄과 같은 함정이다.
   { path: '/ranking', chrome: { backBar: { title: '인기 순위' }, wide: true, bottomNav: true, padBottom: 'pb-24' } },
-  // 홈 두 구획의 전체보기도 탭이 아니다. 들어오는 길이 홈 구획 머리글의 `전체보기` 하나라
-  // 돌아갈 자리도 홈으로 확정된다 — `/lastcall`과 같은 이유로 `backTo`를 쓴다.
-  { path: '/dutch', chrome: { backBar: { title: '자동인하 티켓', backTo: '/' }, wide: true, bottomNav: true, padBottom: 'pb-24' } },
-  { path: '/recent', chrome: { backBar: { title: '신규 티켓', backTo: '/' }, wide: true, bottomNav: true, padBottom: 'pb-24' } },
+  // 홈 두 구획의 전체보기도 탭이 아니다. 뒤로는 `/lastcall`과 같이 히스토리 뒤로라, 홈의
+  // 그 구획 자리(스크롤)로 돌아간다.
+  { path: '/dutch', chrome: { backBar: { title: '자동인하 티켓' }, wide: true, bottomNav: true, padBottom: 'pb-24' } },
+  { path: '/recent', chrome: { backBar: { title: '신규 티켓' }, wide: true, bottomNav: true, padBottom: 'pb-24' } },
   {
     path: '/tickets/:ticketId',
     // 하단 탭 대신 화면 자체의 고정 액션바가 자리를 쓴다.

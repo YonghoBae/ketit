@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'react'
 import { useLocation, useNavigationType } from 'react-router'
+import { restoreScroll } from './restoreScroll'
 
 const storageKey = 'ketit:scroll-positions'
 
@@ -26,13 +27,12 @@ export default function ScrollRestoration() {
       ? saved[location.key] ?? 0
       : samePage ? window.scrollY : 0
     previousPathname.current = location.pathname
-    const frame = requestAnimationFrame(() => {
-      // jsdom은 메서드만 노출하고 구현하지 않는다. 브라우저에서만 복원한다.
-      if (!navigator.userAgent.includes('jsdom')) window.scrollTo({ top: target, behavior: 'auto' })
-    })
+    // 뒤로 온 목록은 재조회 동안 문서가 짧다. 한 번만 옮기면 목표가 그 높이에 잘리므로
+    // 문서가 자랄 때까지 몇 프레임 기다린다(`restoreScroll`).
+    const stop = restoreScroll(target)
 
     return () => {
-      cancelAnimationFrame(frame)
+      stop()
       try {
         sessionStorage.setItem(storageKey, JSON.stringify({ ...positions(), [location.key]: window.scrollY }))
       } catch {
