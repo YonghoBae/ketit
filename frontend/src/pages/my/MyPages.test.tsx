@@ -248,7 +248,20 @@ describe('내 정보 & 설정', () => {
     renderAt('/my')
     await screen.findByText('제이엠')
     await user.click(within(screen.getByRole('main')).getByRole('button', { name: '로그아웃' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '로그아웃' }))
     expect(screen.getByRole('status')).toHaveTextContent('로그인 세션')
+  })
+
+  it('로그아웃은 확인을 한 번 더 받고, 취소하면 아무것도 하지 않는다', async () => {
+    const user = userEvent.setup()
+    renderAt('/my')
+    await screen.findByText('제이엠')
+    await user.click(within(screen.getByRole('main')).getByRole('button', { name: '로그아웃' }))
+    expect(screen.getByRole('dialog')).toHaveTextContent('로그아웃할까요?')
+    expect(screen.queryByText(/로그인 세션/)).not.toBeInTheDocument()
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '취소' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByText(/로그인 세션/)).not.toBeInTheDocument()
   })
 
   it('never exposes more than a masked card tail', () => {
