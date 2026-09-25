@@ -1,4 +1,5 @@
 import { act, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import ApiTicketDetailPage from './ApiTicketDetailPage'
@@ -171,5 +172,51 @@ describe('ApiTicketDetailPage', () => {
       // 더 내려가지 않으니 기다릴 이유도 없다.
       expect(screen.queryByRole('link', { name: '원하는 가격이 되면 자동구매' })).not.toBeInTheDocument()
     })
+  })
+})
+
+describe('결제 버튼 고정', () => {
+  it('모바일에서는 가격제안·결제를 바닥 고정 바에 두고 md부터 본문으로 돌린다', async () => {
+    mockApi()
+    renderPage()
+    const pay = await screen.findByRole('link', { name: '240,000원 안전결제' })
+    const bar = screen.getByTestId('detail-action-bar')
+    expect(bar).toContainElement(pay)
+    expect(bar).toContainElement(screen.getByRole('link', { name: '가격제안 · 2회 남음' }))
+    // 고정·safe-area는 md 미만에서만, 데스크톱은 종전처럼 본문 안의 버튼이다.
+    expect(bar).toHaveClass('fixed', 'bottom-0', 'md:static', 'pb-[max(0.75rem,env(safe-area-inset-bottom))]')
+    // 보조 행동은 바에 싣지 않는다 — 바가 커지면 본문을 더 가린다.
+    expect(bar).not.toContainElement(screen.getByRole('link', { name: '더 싸게 나오면 자동구매' }))
+  })
+
+  it('살 수 없는 매물에는 고정 바가 없다', async () => {
+    mockApi({ status: 'SOLD', offerAvailable: false, remainingOfferCount: null })
+    renderPage()
+    await screen.findByText('현재 판매 완료 상태라 구매할 수 없어요.')
+    expect(screen.queryByTestId('detail-action-bar')).not.toBeInTheDocument()
+  })
+})
+
+describe('불러오지 못한 매물', () => {
+  function mockStatus(status: number, code: string) {
+    return vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({ code, message: 'x' }), { status, headers: { 'Content-Type': 'application/json' } }))
+  }
+
+  it('없는 매물은 홈으로 튕기지 않고 안내와 나가는 길을 보여 준다', async () => {
+    mockStatus(404, 'LISTING_NOT_FOUND')
+    renderPage()
+    expect(await screen.findByText('판매가 끝났거나 내려간 티켓이에요')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '다른 티켓 찾기' })).toHaveAttribute('href', '/search')
+    expect(screen.getByRole('link', { name: '홈으로' })).toHaveAttribute('href', '/')
+  })
+
+  it('조회 오류는 다시 시도할 수 있다', async () => {
+    const fetchMock = mockStatus(500, 'INTERNAL_ERROR')
+    renderPage()
+    const retry = await screen.findByRole('button', { name: '다시 시도' })
+    expect(screen.getByRole('link', { name: '마켓으로 돌아가기' })).toHaveAttribute('href', '/')
+    fetchMock.mockImplementation(async (input) => new Response(JSON.stringify(String(input).includes('/api/listings/') ? listing : performance), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    await userEvent.click(retry)
+    expect(await screen.findByRole('link', { name: '240,000원 안전결제' })).toBeInTheDocument()
   })
 })

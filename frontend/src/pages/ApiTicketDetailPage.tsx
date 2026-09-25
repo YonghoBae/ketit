@@ -1,6 +1,6 @@
 import { performanceTitle } from '../features/market/performanceTitle'
 import { useState } from 'react'
-import { Link, Navigate, useParams } from 'react-router'
+import { Link, useParams } from 'react-router'
 import { useListingDetail } from '../api/useListingDetail'
 import { useAuth } from '../auth/AuthProvider'
 import { won } from '../data/mockData'
@@ -30,7 +30,7 @@ export default function ApiTicketDetailPage() {
   const { ticketId } = useParams()
   const { token, user } = useAuth()
   const listingId = ticketId && /^\d+$/.test(ticketId) ? Number(ticketId) : null
-  const { data, loading, error, notFound, refresh } = useListingDetail(listingId, token)
+  const { data, loading, error, notFound, reload, refresh } = useListingDetail(listingId, token)
   // 자동인하로 가격이 내려간 것을 이 화면에 머무는 동안 본 적이 있는지. 처음 받은 가격에는
   // 움직임도 안내도 붙이지 않는다 — 들어오자마자 "내려갔어요"라고 하면 거짓말이다.
   const [seenPrice, setSeenPrice] = useState<number | null>(null)
@@ -41,9 +41,24 @@ export default function ApiTicketDetailPage() {
     setSeenPrice(price)
   }
 
-  if (listingId === null || notFound) return <Navigate to="/" replace />
+  // 없는 매물은 홈으로 튕기지 않고 그 자리에서 말한다. 찜·최근 본·알림에서 들어온 사람은
+  // 링크가 낡았다는 것을 모르고, 말없이 홈이 뜨면 앱이 고장 난 것처럼 보인다. 소프트 삭제된
+  // 매물도 404라(`listing-api.md` 읽기 조건) 응답에 공연 번호가 없다 — 같은 공연으로 잇지
+  // 못하고 검색으로 보낸다. 판매 완료는 404가 아니라 본문의 상태 분기가 맡는다.
+  if (listingId === null || notFound) return <div role="status" className="flex flex-col items-center gap-1 rounded-md bg-surface px-6 py-10 text-center shadow-sm">
+    <p className="text-base font-bold text-ink">판매가 끝났거나 내려간 티켓이에요</p>
+    <p className="text-xs text-ink-secondary">판매자가 매물을 내렸거나 주소가 잘못됐어요.</p>
+    <div className="mt-3 flex flex-wrap justify-center gap-2">
+      <Link to="/search" className="inline-flex min-h-11 items-center rounded-md bg-ink px-4 text-sm font-bold text-surface">다른 티켓 찾기</Link>
+      <Link to="/" className="inline-flex min-h-11 items-center rounded-md border border-line px-4 text-sm font-bold text-ink">홈으로</Link>
+    </div>
+  </div>
   if (loading) return <LoadingState message="티켓 정보를 불러오는 중이에요." />
-  if (error || !data) return <ErrorState error={error} title="매물을 불러오지 못했어요." action={<Link className="inline-flex min-h-11 items-center font-bold text-brand-green" to="/">마켓으로 돌아가기</Link>} />
+  // 조회는 다시 불러도 안전하다(MOBILE_UI.md) — 네트워크가 잠깐 끊긴 사람을 마켓으로 돌려보내지 않는다.
+  if (error || !data) return <ErrorState error={error} title="매물을 불러오지 못했어요." action={<div className="flex flex-wrap gap-2">
+    <button type="button" onClick={reload} className="inline-flex min-h-11 items-center rounded-md bg-ink px-4 font-bold text-surface">다시 시도</button>
+    <Link className="inline-flex min-h-11 items-center px-2 font-bold text-brand-green" to="/">마켓으로 돌아가기</Link>
+  </div>} />
 
   const { listing, performance } = data
   // 전달 방법은 결제 화면이 고른다(`ApiCheckoutPage`, 기본값 첫 번째). 여기서도 고르게 했더니
@@ -135,9 +150,14 @@ export default function ApiTicketDetailPage() {
           {/* 자동인하가 성립하는 이유를 버튼 바로 위에서 한 번 말한다. 기다리면 싸지는 것만 보이면
               기다리는 쪽이 늘 옳아 보인다 — 그 사이 다른 사람이 산다는 쪽이 이 방식의 절반이다. */}
           {dropping && <p className="text-center text-xs text-ink-secondary">기다리면 더 내려가지만, 그 전에 다른 사람이 살 수 있어요.</p>}
-          <div className={`grid gap-2 ${listing.offerAvailable ? 'sm:grid-cols-2' : ''}`}>
-          {listing.offerAvailable && <Link to={`/tickets/${listing.listingId}/offers`} className="flex min-h-[52px] items-center justify-center rounded-md border border-line bg-surface px-4 text-sm font-bold text-ink">가격제안{listing.remainingOfferCount === null ? '' : ` · ${listing.remainingOfferCount}회 남음`}</Link>}
-          <Link to={`/checkout/${listing.listingId}`} className="flex min-h-[52px] items-center justify-center rounded-md bg-ink px-4 text-base font-bold text-surface">{dropping ? `지금 ${won(total)}에 안전결제` : `${won(total)} 안전결제`}</Link>
+          {/* 모바일에서는 가격제안·결제 두 버튼만 화면 바닥에 고정한다. 포스터(268px)와 자동인하
+              블록이 위에 붙으면 결제 버튼이 첫 화면(412×915) 아래로 밀렸다. 같은 노드가 `md:`부터는
+              본문 안으로 돌아온다 — 데스크톱은 2단이라 버튼이 첫 화면 안에 있다. 바 높이는 버튼
+              52px + 위아래 여백 + safe-area이고, 본문은 크롬 표의 `padBottom`(pb-28)이 그만큼 비운다.
+              결제 금액이 버튼 문구에 들어 있어 가격을 따로 되풀이하지 않는다. */}
+          <div data-testid="detail-action-bar" className={`fixed inset-x-0 bottom-0 z-30 grid gap-2 border-t border-line bg-surface px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:static md:z-auto md:border-0 md:bg-transparent md:p-0 ${listing.offerAvailable ? 'grid-cols-[minmax(0,2fr)_minmax(0,3fr)] md:grid-cols-2' : ''}`}>
+          {listing.offerAvailable && <Link to={`/tickets/${listing.listingId}/offers`} className="flex min-h-[52px] items-center justify-center rounded-md border border-line bg-surface px-2 text-center text-sm leading-tight font-bold text-ink md:px-4">가격제안{listing.remainingOfferCount === null ? '' : ` · ${listing.remainingOfferCount}회 남음`}</Link>}
+          <Link to={`/checkout/${listing.listingId}`} className="flex min-h-[52px] items-center justify-center rounded-md bg-ink px-2 text-center text-base leading-tight font-bold text-surface md:px-4">{dropping ? `지금 ${won(total)}에 안전결제` : `${won(total)} 안전결제`}</Link>
           </div>
           {/* 에스크로 안내는 버튼 아래 한 줄이다. 초록 상자로 두면 결제 버튼보다 먼저 눈에 든다. */}
           <p className="flex items-center justify-center gap-1 text-xs text-ink-secondary"><ShieldIcon className="size-3.5" />결제 대금은 구매확정까지 KETIT이 보관해요.</p>
