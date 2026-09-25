@@ -66,6 +66,9 @@ export default function ApiAgentListPage() {
   const [venues, setVenues] = useState<Record<number, string>>({})
   const [starts, setStarts] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(true)
+  // 목록을 한 번이라도 받았는지. 연장·취소·재등록 뒤의 재조회는 보이던 카드를 둔 채 돌린다 —
+  // 목록 전체를 LoadingState로 바꾸면 스크롤이 맨 위로 튄다. 실패해도 목록은 두고 오류만 위에 뜬다.
+  const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [busyId, setBusyId] = useState<number | null>(null)
   const [notice, setNotice] = useState((location.state as { notice?: string } | null)?.notice ?? '')
@@ -96,6 +99,7 @@ export default function ApiAgentListPage() {
       setPosters(Object.fromEntries(performances.map((item) => [item.id, item.posterUrl])))
       setVenues(Object.fromEntries(performances.map((item) => [item.id, item.venueName])))
       setStarts(nextStarts)
+      setLoaded(true)
     } catch (cause) { setError(cause) } finally { setLoading(false) }
   }, [token])
   // eslint-disable-next-line react/set-state-in-effect
@@ -163,7 +167,7 @@ export default function ApiAgentListPage() {
       action={error instanceof ApiError && error.code === 'PAYMENT_METHOD_INVALID'
         ? <Link className={buttonClass()} to="/my/payments">결제수단 관리로 가기</Link>
         : <Button onClick={() => void load()}>다시 불러오기</Button>} />}
-    {loading ? <LoadingState message="자동구매 목록을 불러오는 중이에요." /> : <>
+    {loading && !loaded ? <LoadingState message="자동구매 목록을 불러오는 중이에요." /> : <>
       <TabBar
         active={tab}
         onSelect={setTab}

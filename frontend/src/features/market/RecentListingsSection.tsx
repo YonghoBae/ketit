@@ -1,14 +1,42 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { RecentListingItem, RecentListingPage } from '../../api/recentListings'
 import { ErrorState } from '../common/AsyncState'
 import Button from '../common/Button'
-import { ListingListSkeleton } from '../common/Skeleton'
+import { Skeleton } from '../common/Skeleton'
 import { ApiListingRow } from './ApiListingCard'
 import HomeShelf from './HomeShelf'
-import { useShelf } from './shelf'
 import { relativeTime } from './relativeTime'
 
 export type RecentListingsLoader = (signal: AbortSignal) => Promise<RecentListingPage>
+
+/**
+ * 2행 가로 스크롤 트랙. 실제 목록과 스켈레톤이 같은 문자열을 쓴다 — 스켈레톤만 세로로 쌓으면
+ * 약 260px 자리에 870px짜리 뼈대가 섰다가 줄어들며 아래 구획이 튄다.
+ */
+const trackClass = '-mx-4 grid snap-x grid-flow-col grid-rows-2 gap-x-3 gap-y-4 overflow-x-auto scroll-pl-4 px-4 [grid-auto-columns:85%] [scrollbar-width:none] sm:[grid-auto-columns:47%] md:-mx-6 md:scroll-pl-6 md:px-6 lg:[grid-auto-columns:32%] [&::-webkit-scrollbar]:hidden'
+
+/**
+ * `ApiListingRow` 자리. 테두리·안쪽 여백·64px 3:4 포스터가 같아 행 높이가 같고, 글줄은 제목·좌석·
+ * 가격·경과 시각 네 줄의 높이를 따른다. 여섯 칸은 호출부(`MarketPage`)가 부르는 `limit`과 같다.
+ */
+function RecentListingsSkeleton() {
+  return (
+    <div className={trackClass}>
+      <p role="status" className="sr-only">신규 티켓을 불러오는 중이에요.</p>
+      {Array.from({ length: 6 }, (_, index) => (
+        <div key={index} aria-hidden="true" data-testid="recent-skeleton-row" className="flex min-w-0 items-stretch gap-3 rounded-lg border border-line bg-surface p-3">
+          <Skeleton className="aspect-[3/4] w-16 shrink-0 self-start rounded-md" />
+          <div className="flex min-w-0 flex-1 flex-col">
+            <span className="flex h-[18.5px] items-center"><Skeleton className="h-3 w-4/5 rounded-sm" /></span>
+            <span className="flex h-[17px] items-center"><Skeleton className="h-2.5 w-3/5 rounded-sm" /></span>
+            <span className="mt-1 flex h-6 items-center"><Skeleton className="h-4 w-1/2 rounded-sm" /></span>
+            <span className="mt-1 flex h-3.5 items-center"><Skeleton className="h-2.5 w-1/4 rounded-sm" /></span>
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
 
 /**
  * `4분 전`. "적어도 이만큼 지났다"는 뜻이라 각 단계를 내림한다 — 반올림하면 59분 45초가
@@ -30,8 +58,7 @@ export type RecentListingsLoader = (signal: AbortSignal) => Promise<RecentListin
  * 것과 같은 결. Task 9의 `PopularShelfSection`은 이 게이트가 빠져 있는 채로 남아 있는 known
  * handover item이다). 게이트는 호출부(MarketPage, Task 11)가 `USE_REAL_API`를 보고
  * `load={USE_REAL_API ? loadRecentListings : null}`처럼 결정한다 — 이 컴포넌트는 `load`가
- * nullable이라는 계약만 지키면 된다. `useShelf`가 `load === null`을 이미 "로딩 없이 빈 목록"으로
- * 처리하므로 이 파일에 분기를 더 두지 않는다.
+ * nullable이라는 계약만 지키면 된다. `load === null`이면 스켈레톤도 없이 아무것도 그리지 않는다.
  */
 export default function RecentListingsSection({ load }: {
   load: RecentListingsLoader | null
@@ -52,29 +79,54 @@ export default function RecentListingsSection({ load }: {
     document.addEventListener('visibilitychange', onVisibilityChange)
     return () => document.removeEventListener('visibilitychange', onVisibilityChange)
   }, [load, retry])
-  // 응답의 pricedAt(서버가 이 응답 전체를 계산한 시각)을 붙잡는다. useShelf는 items만 주고
-  // pricedAt은 버리므로, 여기서 load를 감싸는 김에 같이 읽어 둔다. 렌더 중에 Date.now()를 부르면
-  // 리렌더마다 다른 순간을 기준으로 삼게 되어 두 행이 같은 응답인데 서로 다른 시계로 "N분 전"을
-  // 계산할 수 있다 — dutch 피드가 pricedAt 하나로 카드 전체 가격을 맞추는 것과 같은 이유로,
-  // 이 응답의 모든 행도 pricedAt 하나로 맞춘다.
-  const [pricedAt, setPricedAt] = useState<number | null>(null)
-  // revision을 의존성에 넣어 재시도할 때마다 새 함수 참조를 주고, useShelf의 effect가 그걸 보고 다시 부른다.
-  const effectiveLoad = useMemo(() => {
-    if (!load) return null
-    // 재시도 횟수가 바뀌면 동일한 loader라도 새 요청 함수가 필요하다.
+  // 응답의 pricedAt(서버가 이 응답 전체를 계산한 시각)을 items와 한 상태에 붙잡는다. 렌더 중에
+  // Date.now()를 부르면 리렌더마다 다른 순간을 기준으로 삼게 되어 두 행이 같은 응답인데 서로 다른
+  // 시계로 "N분 전"을 계산할 수 있다 — dutch 피드가 pricedAt 하나로 카드 전체 가격을 맞추는 것과
+  // 같은 이유로, 이 응답의 모든 행도 pricedAt 하나로 맞춘다.
+  //
+  // `useShelf`를 쓰지 않는다. 그 훅은 요청 함수가 바뀔 때마다 목록을 비우고 로딩으로 돌아가는데,
+  // 이 구획은 탭 복귀마다 다시 부른다 — 약 260px 2행 가로 스크롤 자리에 스켈레톤이 번쩍 뜨고 가로
+  // 스크롤 위치도 처음으로 돌아갔다. 그래서 **한 번이라도 받은 뒤에는 새 응답이 올 때까지 보이던
+  // 목록을 그대로 둔다.** 뒤에서 도는 재조회가 실패해도 마찬가지다 — 사용자가 부른 조회가 아니라
+  // 알릴 것이 없고, 다음 탭 복귀가 다시 부른다.
+  const [state, setState] = useState<{
+    items: RecentListingItem[]
+    pricedAt: number | null
+    loaded: boolean
+    error: Error | null
+  }>({ items: [], pricedAt: null, loaded: false, error: null })
+  useEffect(() => {
+    if (!load) return
+    // 재시도 횟수가 바뀌면 동일한 loader라도 다시 부른다.
     void revision
-    return async (signal: AbortSignal) => {
-      const page = await load(signal)
-      signal.throwIfAborted()
-      setPricedAt(Date.parse(page.pricedAt))
-      return page
-    }
+    const controller = new AbortController()
+    load(controller.signal)
+      .then((page) => {
+        if (controller.signal.aborted) return
+        setState({ items: page.items, pricedAt: Date.parse(page.pricedAt), loaded: true, error: null })
+      })
+      .catch((cause: unknown) => {
+        // StrictMode의 두 번째 효과가 첫 요청을 끊는다. 그것을 실패로 그리면 화면이 비어 보인다.
+        if (controller.signal.aborted) return
+        setState((current) => current.loaded ? current : {
+          ...current,
+          error: cause instanceof Error ? cause : new Error('목록을 불러오지 못했습니다.'),
+        })
+      })
+    return () => controller.abort()
   }, [load, revision])
-  const { items, loading, error } = useShelf<RecentListingItem>(effectiveLoad)
+  const retryAfterError = () => {
+    setState((current) => ({ ...current, error: null }))
+    retry()
+  }
 
-  if (loading) return <ListingListSkeleton count={6} message="신규 티켓을 불러오는 중이에요." layout="list" />
-  if (error) {
-    return <ErrorState error={error} title="신규 티켓을 불러오지 못했어요." action={<Button onClick={retry}>다시 시도</Button>} />
+  if (!load) return null
+  const { items, pricedAt, loaded, error } = state
+  if (!loaded) {
+    if (error) {
+      return <ErrorState error={error} title="신규 티켓을 불러오지 못했어요." action={<Button onClick={retryAfterError}>다시 시도</Button>} />
+    }
+    return <HomeShelf title="신규 티켓" to="/recent" label="최근 등록순 티켓 목록" body={<RecentListingsSkeleton />} />
   }
   if (items.length === 0) return null
 
@@ -94,15 +146,14 @@ export default function RecentListingsSection({ load }: {
         항목 폭은 `grid-auto-columns`로 준다. 모바일 85%는 다음 열을 15% 남겨 잘린 조각을
         보이게 하려는 값이다 — 폭을 100%로 잡으면 넘길 수 있다는 것 자체가 안 보인다.
       */}
-      <ul className="-mx-4 grid snap-x grid-flow-col grid-rows-2 gap-x-3 gap-y-4 overflow-x-auto scroll-pl-4 px-4 [grid-auto-columns:85%] [scrollbar-width:none] sm:[grid-auto-columns:47%] md:-mx-6 md:scroll-pl-6 md:px-6 lg:[grid-auto-columns:32%] [&::-webkit-scrollbar]:hidden">
+      <ul className={trackClass}>
         {items.map((item) => (
           <li key={item.listingId} className="snap-start">
             {/*
-              pricedAt은 items가 채워지기 전에 이미 설정돼 있다 — effectiveLoad가 같은 await
-              체인에서 pricedAt을 먼저 기록한 뒤 페이지를 useShelf에 돌려주기 때문이다. items가
-              비어 있으면 위에서 이미 null을 반환했으므로 여기 도달했다는 것 자체가 pricedAt이
-              있다는 뜻이다. 그래도 타입을 속이지 않도록 createdAt으로 안전하게 대체한다(그 경우
-              "방금 전"이 나오는데, 실제로는 도달하지 않는 분기다).
+              pricedAt은 items와 같은 setState로 들어온다. items가 비어 있으면 위에서 이미 null을
+              반환했으므로 여기 도달했다는 것 자체가 pricedAt이 있다는 뜻이다. 그래도 타입을
+              속이지 않도록 createdAt으로 안전하게 대체한다(그 경우 "방금 전"이 나오는데, 실제로는
+              도달하지 않는 분기다).
             */}
             <ApiListingRow item={item} postedLabel={relativeTime(item.createdAt, pricedAt ?? Date.parse(item.createdAt))} />
           </li>

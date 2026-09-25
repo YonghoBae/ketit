@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import RecentListingsSection, { type RecentListingsLoader } from './RecentListingsSection'
@@ -64,6 +64,62 @@ describe('신규 티켓', () => {
     expect(load).toHaveBeenCalledTimes(2)
   })
 
+  it('탭 복귀로 다시 불러오는 동안 보이던 카드와 가로 스크롤 위치를 지우지 않는다', async () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    const load = vi.fn<RecentListingsLoader>()
+      .mockResolvedValueOnce({ items, pricedAt, ...noMore })
+      .mockReturnValueOnce(new Promise(() => {}))
+    const { container } = show(load)
+    await screen.findAllByText('80,000원')
+    const track = container.querySelector('ul')!
+    track.scrollLeft = 120
+    visibility.mockReturnValue('hidden')
+    fireEvent(document, new Event('visibilitychange'))
+    visibility.mockReturnValue('visible')
+    fireEvent(document, new Event('visibilitychange'))
+    expect(load).toHaveBeenCalledTimes(2)
+    expect(screen.getAllByText('80,000원')).toHaveLength(5)
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    // 같은 노드가 남아야 스크롤 위치가 유지된다 — 스켈레톤으로 갈았다 되돌리면 0으로 돌아간다.
+    expect(container.querySelector('ul')).toBe(track)
+    expect(track.scrollLeft).toBe(120)
+  })
+
+  it('탭 복귀 재조회가 실패해도 보이던 목록을 그대로 둔다', async () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    const load = vi.fn<RecentListingsLoader>()
+      .mockResolvedValueOnce({ items, pricedAt, ...noMore })
+      .mockRejectedValueOnce(new Error('조회 실패'))
+    show(load)
+    await screen.findAllByText('80,000원')
+    visibility.mockReturnValue('hidden')
+    fireEvent(document, new Event('visibilitychange'))
+    visibility.mockReturnValue('visible')
+    fireEvent(document, new Event('visibilitychange'))
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2))
+    await act(async () => { await Promise.resolve() })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getAllByText('80,000원')).toHaveLength(5)
+  })
+
+  it('첫 로드 스켈레톤은 실제 목록과 같은 2행 가로 트랙에 행 모양이다', () => {
+    const { container } = show(() => new Promise(() => {}))
+    expect(screen.getByRole('status')).toHaveTextContent('신규 티켓을 불러오는 중이에요.')
+    // 제목 줄도 먼저 선다 — 데이터가 오는 순간 제목이 끼어들며 아래가 밀리지 않게.
+    expect(screen.getByRole('heading', { name: '신규 티켓' })).toBeInTheDocument()
+    const rows = screen.getAllByTestId('recent-skeleton-row')
+    expect(rows).toHaveLength(6)
+    const track = rows[0].parentElement!
+    expect(track.className).toContain('grid-rows-2')
+    expect(track.className).toContain('grid-flow-col')
+    expect(track.className).toContain('overflow-x-auto')
+    // 행 틀은 `ApiListingRow`와 같다 — 테두리·p-3·64px 3:4 포스터.
+    expect(rows[0].className).toContain('border-line')
+    expect(rows[0].className).toContain('p-3')
+    expect(rows[0].querySelector('.skeleton')!.className).toContain('aspect-[3/4] w-16')
+    expect(container.querySelector('.flex-col.gap-6')).toBeNull()
+  })
+
   it('빈 목록도 탭 복귀 시 다시 조회해 새 매물을 표시한다', async () => {
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     const load = vi.fn<RecentListingsLoader>()
@@ -84,13 +140,13 @@ describe('신규 티켓', () => {
     // Date.now()를 렌더에서 썼다면 "4분 전"이 몇 년째 지난 것처럼 보였을 것이다.
     vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2099-01-01T00:00:00Z'))
     show(fakeLoad)
-    await screen.findByRole('heading', { name: '신규 티켓' })
+    await screen.findAllByText('80,000원')
     // baseItem.createdAt은 2026-09-21T11:56:00Z, pricedAt은 2026-09-21T12:00:00Z → 정확히 4분 전.
     expect(screen.getAllByText('4분 전')).toHaveLength(5)
   })
   it('등록 역순 목록을 그린다 — 더보기는 없다(검색이 PRICE_ASC로 동결돼 있어 오해를 준다)', async () => {
     show(fakeLoad)
-    expect(await screen.findByRole('heading', { name: '신규 티켓' })).toBeInTheDocument()
+    expect((await screen.findAllByText('80,000원')).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('link', { name: /티켓 보기|매물/ })).toHaveLength(5)
     expect(screen.queryByRole('link', { name: '더보기' })).not.toBeInTheDocument()
   })
@@ -100,7 +156,7 @@ describe('신규 티켓', () => {
     // 나뉘어 있어 하나만 남으면 의미가 없다 — 가로로 흐르지만 1행이면 티켓링크 짜임이
     // 아니고, 2행이지만 안 넘어가면 6개 중 뒤 것을 볼 길이 없다.
     const { container } = render(<MemoryRouter><RecentListingsSection load={fakeLoad} /></MemoryRouter>)
-    await screen.findByRole('heading', { name: '신규 티켓' })
+    await screen.findAllByText('80,000원')
     const list = container.querySelector('ul')!
     expect(list.className).toContain('grid-rows-2')
     // 열 방향으로 채워야 최신순이 위→아래→오른쪽으로 읽힌다. 행 방향이면 최신 둘이 좌우로 갈린다.
@@ -112,7 +168,7 @@ describe('신규 티켓', () => {
     // 홈 카드가 구획마다 다른 모양이면 어느 쪽이 중요한지가 크기가 아니라 모양으로 갈린다.
     // 두 구획은 마지막 한 줄의 내용으로만 달라야 한다(저기는 `다음 가격 · countdown`).
     const { container } = render(<MemoryRouter><RecentListingsSection load={fakeLoad} /></MemoryRouter>)
-    await screen.findByRole('heading', { name: '신규 티켓' })
+    await screen.findAllByText('80,000원')
     const row = container.querySelector('ul a')!
     expect(row.className).toContain('border-line')
     expect(screen.getAllByText('80,000원')[0].className).toContain('text-[19px]')
@@ -127,7 +183,7 @@ describe('신규 티켓', () => {
     // `overflow-x-auto`가 잘라내지 못하고, 스크롤러 밖 정지 위치에 남아 문서 폭을 늘린다.
     // 배포본에서 360px 화면의 문서가 609px이 됐고 하단 탭바까지 같이 넘쳤다.
     const { container } = render(<MemoryRouter><RecentListingsSection load={fakeLoad} /></MemoryRouter>)
-    await screen.findByRole('heading', { name: '신규 티켓' })
+    await screen.findAllByText('80,000원')
     const rows = container.querySelectorAll('ul a')
     expect(rows).toHaveLength(5)
     rows.forEach((row) => expect(row.className).toContain('relative'))
@@ -148,7 +204,9 @@ describe('신규 티켓', () => {
     show(load)
     expect(await screen.findByRole('alert')).toHaveTextContent('조회 실패')
     fireEvent.click(screen.getByRole('button', { name: '다시 시도' }))
-    expect(await screen.findByRole('heading', { name: '신규 티켓' })).toBeInTheDocument()
+    // 다시 시도는 사용자가 부른 조회라 첫 로드와 같은 스켈레톤을 거친다.
+    expect(screen.getByRole('status')).toHaveTextContent('신규 티켓을 불러오는 중이에요.')
+    expect(await screen.findAllByText('80,000원')).toHaveLength(5)
     expect(load).toHaveBeenCalledTimes(2)
   })
 

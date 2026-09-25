@@ -161,3 +161,36 @@ describe('ApiAgentListPage 탭·등록·취소', () => {
     expect(await screen.findByText('이미 다시 등록했어요')).toBeInTheDocument()
   })
 })
+
+describe('ApiAgentListPage 재조회', () => {
+  // 연장·취소·재등록 뒤 목록 전체를 LoadingState로 바꾸면 스크롤이 맨 위로 튄다.
+  it('취소 뒤 다시 불러오는 동안 보이던 카드를 지우지 않는다', async () => {
+    vi.spyOn(tradeApi, 'cancelAutomaticPurchase').mockResolvedValue(undefined as never)
+    const list = vi.spyOn(tradeApi, 'automaticPurchases')
+      .mockResolvedValueOnce({ items: [{ ...agent, status: 'ACTIVE' }], nextCursor: null, hasNext: false })
+      .mockReturnValueOnce(new Promise(() => {}))
+    vi.spyOn(catalogApi, 'performance').mockResolvedValue({ id: 214, title: '레미제라블 내한공연' } as never)
+    render(<MemoryRouter><ApiAgentListPage /></MemoryRouter>)
+
+    await userEvent.click(await screen.findByRole('button', { name: '레미제라블 내한공연 자동구매 취소' }))
+    await userEvent.click(await screen.findByRole('button', { name: '취소할게요' }))
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2))
+    expect(screen.getByText('매칭 대기')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /진행 중/ })).toBeInTheDocument()
+    expect(screen.queryByText('자동구매 목록을 불러오는 중이에요.')).not.toBeInTheDocument()
+  })
+
+  it('재조회가 실패해도 목록은 두고 오류만 위에 띄운다', async () => {
+    vi.spyOn(tradeApi, 'cancelAutomaticPurchase').mockResolvedValue(undefined as never)
+    vi.spyOn(tradeApi, 'automaticPurchases')
+      .mockResolvedValueOnce({ items: [{ ...agent, status: 'ACTIVE' }], nextCursor: null, hasNext: false })
+      .mockRejectedValueOnce(new Error('목록 조회 실패'))
+    vi.spyOn(catalogApi, 'performance').mockResolvedValue({ id: 214, title: '레미제라블 내한공연' } as never)
+    render(<MemoryRouter><ApiAgentListPage /></MemoryRouter>)
+
+    await userEvent.click(await screen.findByRole('button', { name: '레미제라블 내한공연 자동구매 취소' }))
+    await userEvent.click(await screen.findByRole('button', { name: '취소할게요' }))
+    expect(await screen.findByText('목록 조회 실패')).toBeInTheDocument()
+    expect(screen.getByText('매칭 대기')).toBeInTheDocument()
+  })
+})

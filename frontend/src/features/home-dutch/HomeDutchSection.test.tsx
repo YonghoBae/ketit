@@ -108,6 +108,43 @@ describe('홈 Dutch', () => {
     expect(await screen.findByText('70,000원')).toBeInTheDocument()
   })
 
+  it('재조회(창 포커스·탭 복귀·0초)가 도는 동안 보이던 카드를 지우지 않는다', async () => {
+    const load = vi.fn<DutchLoader>().mockResolvedValueOnce(page()).mockReturnValueOnce(new Promise(() => {}))
+    show(load)
+    await screen.findByText('80,000원')
+    fireEvent(window, new Event('focus'))
+    expect(load).toHaveBeenCalledTimes(2)
+    // 예전에는 재조회마다 카드 셋을 숨기고 `티켓 가격을 확인하고 있어요.`만 그렸다.
+    expect(screen.getByText('80,000원')).toBeInTheDocument()
+    expect(screen.queryByText('티켓 가격을 확인하고 있어요.')).not.toBeInTheDocument()
+  })
+
+  it('빈 목록을 받은 뒤의 재조회는 구획을 다시 세우지 않는다', async () => {
+    const load = vi.fn<DutchLoader>().mockResolvedValueOnce(page([])).mockReturnValueOnce(new Promise(() => {}))
+    const { container } = show(load)
+    await waitFor(() => expect(container).toBeEmptyDOMElement())
+    fireEvent(window, new Event('focus'))
+    expect(load).toHaveBeenCalledTimes(2)
+    expect(container).toBeEmptyDOMElement()
+  })
+
+  it('실패 뒤 다시 시도는 첫 로드처럼 로딩을 보이고 낡은 카드를 되살리지 않는다', async () => {
+    let resolve!: (value: ReturnType<typeof page>) => void
+    const load = vi.fn<DutchLoader>()
+      .mockResolvedValueOnce(page())
+      .mockRejectedValueOnce(new Error('재조회 실패'))
+      .mockReturnValueOnce(new Promise((done) => { resolve = done }))
+    show(load)
+    await screen.findByText('80,000원')
+    fireEvent(window, new Event('focus'))
+    await screen.findByRole('alert')
+    fireEvent.click(screen.getByRole('button', { name: '다시 시도' }))
+    expect(screen.getByText('티켓 가격을 확인하고 있어요.')).toBeInTheDocument()
+    expect(screen.queryByText('80,000원')).not.toBeInTheDocument()
+    await act(async () => resolve(page()))
+    expect(screen.getByText('80,000원')).toBeInTheDocument()
+  })
+
   it('가격 갱신 실패 시 프론트에서 가격을 낮추거나 오래된 카드를 표시하지 않는다', async () => {
     const load = vi.fn<DutchLoader>().mockResolvedValueOnce(page()).mockRejectedValue(new Error('재조회 실패'))
     show(load)
