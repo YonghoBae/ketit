@@ -209,7 +209,7 @@ export default function PopularHero({ items, description, heading = '많이 본 
       <div className="relative z-30 flex shrink-0 items-center justify-between gap-3">
         <div>{eyebrow && <span className="text-xs font-bold text-brand-green">{eyebrow}</span>}<h2 id="popular-heading" className="text-[26px] font-extrabold leading-tight tracking-[-0.05em] [text-wrap:balance]">{heading}</h2>{description && <p className="mt-1 text-xs text-ink-secondary">{description}</p>}</div>
         <div className="relative z-30 flex shrink-0 items-center gap-3">
-        {moreTo && <Link to={moreTo} className="text-sm font-semibold text-ink-secondary">전체보기</Link>}
+        {moreTo && <Link to={moreTo} className="-mr-2 inline-flex min-h-11 shrink-0 items-center px-2 text-sm font-semibold text-ink-secondary">전체보기</Link>}
         {items.length > 1 && <div className="hidden gap-2 md:flex"><button type="button" onClick={() => scrollToPosition(positionRef.current - 1)} aria-label={`이전 ${itemLabel}`} className="pointer-events-auto grid size-11 touch-manipulation place-items-center rounded-full border border-line bg-surface text-xl text-ink hover:border-green">‹</button><button type="button" onClick={() => scrollToPosition(positionRef.current + 1)} aria-label={`다음 ${itemLabel}`} className="pointer-events-auto grid size-11 touch-manipulation place-items-center rounded-full border border-line bg-surface text-xl text-ink hover:border-green">›</button></div>}
         </div>
       </div>
@@ -285,8 +285,8 @@ export default function PopularHero({ items, description, heading = '많이 본 
       </div>
       {/* 점 표시는 탭 영역이 44px이라 레이아웃 상자가 바 높이보다 26px 크다. 그대로 두면
           이 구획만 아래 여백이 다른 구획의 세 배가 된다 — 탭 영역은 두고 상자만 당긴다. */}
-      <div className="-my-2 flex shrink-0 items-center justify-center gap-1.5" aria-label={`${items.length}개 중 ${selected + 1}번째 공연`}>
-        {items.map((item, index) => <button key={item.id} type="button" aria-label={`${index + 1}번째 ${itemLabel} 보기`} aria-current={selected === index ? 'true' : undefined} onClick={() => scrollTo(index)} className={`min-h-11 rounded-full px-1 transition-opacity motion-reduce:transition-none ${selected === index ? 'opacity-100' : 'opacity-55'}`}><span className={`block h-1.5 rounded-full transition-[width,background-color] motion-reduce:transition-none ${selected === index ? 'w-7 bg-brand-green' : 'w-2 bg-ink-secondary'}`} /></button>)}
+      <div className="-my-2 flex shrink-0 items-center justify-center" aria-label={`${items.length}개 중 ${selected + 1}번째 공연`}>
+        {items.map((item, index) => <button key={item.id} type="button" aria-label={`${index + 1}번째 ${itemLabel} 보기`} aria-current={selected === index ? 'true' : undefined} onClick={() => scrollTo(index)} className={`min-h-11 rounded-full px-2 transition-opacity motion-reduce:transition-none ${selected === index ? 'opacity-100' : 'opacity-55'}`}><span className={`block h-1.5 rounded-full transition-[width,background-color] motion-reduce:transition-none ${selected === index ? 'w-7 bg-brand-green' : 'w-2 bg-ink-secondary'}`} /></button>)}
       </div>
       </div>
     </section>

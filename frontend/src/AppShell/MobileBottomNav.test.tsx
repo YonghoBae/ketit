@@ -43,4 +43,13 @@ describe('MobileBottomNav chat unread indicator', () => {
     expect(await screen.findByRole('link', { name: '채팅' })).toHaveAttribute('href', '/chat')
     expect(screen.queryByText(/읽지 않은 메시지/)).not.toBeInTheDocument()
   })
+
+  it('큰 글꼴에서도 탭 라벨이 자기 칸을 넘지 않는다', async () => {
+    // 150% 글꼴에서 `마이페이지`가 칸 폭을 넘어 옆 탭과 겹쳤다. 문구는 그대로 두고 칸 안에서 자른다.
+    vi.spyOn(chatWorkspace, 'rooms').mockResolvedValue({ items: [] as never, nextCursor: null, hasNext: false })
+    renderNav()
+    const label = (await screen.findByRole('link', { name: '마이페이지' })).lastElementChild
+    expect(label).toHaveClass('max-w-full', 'truncate')
+    expect(label).not.toHaveClass('whitespace-nowrap')
+  })
 })

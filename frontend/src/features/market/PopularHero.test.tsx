@@ -69,4 +69,12 @@ describe('PopularHero', () => {
     fireEvent.error(screen.getByRole('img', { name: '첫 번째 공연 포스터' }))
     expect(screen.getByRole('img', { name: '첫 번째 공연 포스터 준비 중' })).toHaveClass('aspect-[3/4]')
   })
+
+  it('전체보기와 배너 점은 44px 높이·충분한 폭의 탭 영역을 갖는다', () => {
+    // 점은 8px인데 버튼 폭이 16px뿐이라 옆 점을 누르기 쉬웠다. 보이는 점 크기는 그대로다.
+    render(<MemoryRouter><PopularHero items={items} heading="임박 공연" moreTo="/lastcall" /></MemoryRouter>)
+    expect(screen.getByRole('link', { name: '전체보기' })).toHaveClass('inline-flex', 'min-h-11')
+    const dot = screen.getByRole('button', { name: /2번째 .* 보기/ })
+    expect(dot).toHaveClass('min-h-11', 'px-2')
+  })
 })

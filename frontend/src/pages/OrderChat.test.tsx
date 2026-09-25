@@ -68,6 +68,12 @@ describe('order chat', () => {
     expect(chatWorkspace.room).toHaveBeenCalledWith('mock-token', 7781)
     expect(screen.queryByRole('button', { name: '가격제안' })).not.toBeInTheDocument()
   })
+  it('거래 정보 바의 링크는 글자가 작아도 44px 높이로 누를 수 있다', async () => {
+    mount(); await ready()
+    // MOBILE_UI.md — `상세 ›`는 36px, `프로필 ›`·`거래 문제 신고`는 24px 높이였다.
+    expect(screen.getByRole('link', { name: '주문 상세' })).toHaveClass('min-h-11')
+    expect(screen.getByRole('link', { name: /프로필 ›/ })).toHaveClass('min-h-11')
+  })
   it('shows an empty room', async () => {
     vi.mocked(chatWorkspace.messages).mockResolvedValue({ items: [], hasNext: false, nextCursor: null })
     mount(); await ready(); expect(screen.getByText(/첫 메시지를 보내 티켓 전달 방법을 확인해보세요/)).toBeInTheDocument()

@@ -37,7 +37,7 @@ export default function HomeShelf({ title, to, label, subheader, body, children 
     <section aria-labelledby={headingId} className="flex min-w-0 flex-col gap-3">
       <div className="flex items-center justify-between gap-3">
         <h2 id={headingId} className="text-[26px] font-extrabold leading-tight tracking-[-0.05em] text-ink [text-wrap:balance]">{title}</h2>
-        {to && <Link to={to} className="text-sm font-semibold text-ink-secondary">전체보기</Link>}
+        {to && <Link to={to} className="-mr-2 inline-flex min-h-11 shrink-0 items-center px-2 text-sm font-semibold text-ink-secondary">전체보기</Link>}
       </div>
       {subheader}
       {body !== undefined ? body : <Carousel label={label}>{children}</Carousel>}
