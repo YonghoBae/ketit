@@ -31,8 +31,13 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.*;
 
+// WebSocket 전송 로그는 websocketAuthenticates…가 간헐적으로 ERROR 프레임을 못 받는 원인을 남기려고
+// 켠다(S15P21B105-268). 실패 때 "서버가 ERROR를 못 보냈다"(Failed to send STOMP ERROR)와
+// "다른 전송이 진행 중이라 버퍼에 남았다"(Another send already in progress)가 이 클래스 로그에 찍힌다.
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = "getit.scheduling.enabled=false")
+        properties = {"getit.scheduling.enabled=false",
+                "logging.level.org.springframework.web.socket.messaging.StompSubProtocolHandler=DEBUG",
+                "logging.level.org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator=TRACE"})
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 class ChatApiTest {

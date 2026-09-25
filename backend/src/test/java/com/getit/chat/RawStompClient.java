@@ -45,8 +45,15 @@ final class RawStompClient implements AutoCloseable, WebSocket.Listener {
             // "아무것도 안 왔다"와 "다른 게 왔다"를 구분할 수 없으면 원인을 못 찾는다.
             seen.add(frame.lines().findFirst().orElse(""));
         }
+        // 연결 상태를 같이 남긴다. 서버가 ERROR를 보내고 닫았다면 1002(PROTOCOL_ERROR)로 닫힌다 —
+        // 닫혔는데 ERROR가 없으면 서버가 프레임을 잃은 것이고, 열려 있으면 서버가 거부하지 않은 것이다.
         throw new AssertionError("STOMP " + prefix + " 프레임을 " + AWAIT_TIMEOUT_SECONDS
-                + "초 안에 받지 못했습니다. 그동안 받은 프레임: " + seen);
+                + "초 안에 받지 못했습니다. 그동안 받은 프레임: " + seen + ", 연결: " + closeState());
+    }
+    private String closeState() {
+        if (!closed.isDone()) { return "열림"; }
+        try { return "닫힘(코드 " + closed.getNow(null) + ")"; }
+        catch (Exception e) { return "오류로 닫힘(" + e.getCause() + ")"; }
     }
     @Override public void onOpen(WebSocket webSocket) { webSocket.request(1); }
     @Override public CompletionStage<?> onText(WebSocket ws, CharSequence data, boolean last) {
