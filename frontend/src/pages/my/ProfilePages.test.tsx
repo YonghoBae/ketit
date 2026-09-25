@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Link, MemoryRouter, Route, Routes } from 'react-router'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -130,6 +130,22 @@ describe('profile read and privacy', () => {
     renderAt('/my'); await screen.findByRole('alert')
     expect(screen.queryByText('preview@example.com')).not.toBeInTheDocument()
     if (status === 401) expect(screen.getByRole('link', { name: '다시 로그인' })).toHaveAttribute('href', '/login')
+  })
+  it('keeps the menu and logout on /my when the own profile fails to load', async () => {
+    const me = vi.spyOn(profileWorkspace, 'me').mockRejectedValueOnce(new ApiError(500, 'INTERNAL_ERROR', '실패'))
+    renderAt('/my'); await screen.findByRole('alert')
+
+    expect(screen.queryByRole('region', { name: '내 프로필 요약' })).not.toBeInTheDocument()
+    const menu = screen.getByRole('navigation', { name: '마이페이지 메뉴' })
+    for (const [name, href] of [['등록 카드', '/my/payments'], ['정산 계좌', '/my/accounts'], ['고객센터', '/my/support']])
+      expect(within(menu).getByRole('link', { name: new RegExp(name) })).toHaveAttribute('href', href)
+    expect(screen.getByRole('link', { name: /구매 관리/ })).toHaveAttribute('href', '/my/purchases')
+    expect(screen.getByRole('button', { name: '로그아웃' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '다시 불러오기' }))
+    expect(await screen.findByRole('region', { name: '내 프로필 요약' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(me).toHaveBeenCalledTimes(2)
   })
   it('keeps the server suspension status even when its expiry is past', async () => {
     const own = await profileWorkspace.me('preview')

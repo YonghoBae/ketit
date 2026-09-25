@@ -88,6 +88,9 @@ export default function MyHomePage() {
   }
   return <div className="grid w-full gap-4">
     <h1 className="sr-only">MY</h1>
+    {/* 로딩·오류는 프로필 카드 자리만 대신한다. 아래 거래 현황·메뉴·로그아웃은 `/me` 값을
+        하나도 쓰지 않으므로 조회가 실패해도 그대로 둔다 — 예전엔 전부 `profile &&` 안에 있어
+        실패하면 모바일에서 카드·정산·고객센터·로그아웃 어디로도 갈 수 없었다. */}
     {loading && <LoadingState />}
     {!!error && <ProfileError error={error} retry={() => void reload()} />}
     {profile && <>
@@ -98,27 +101,27 @@ export default function MyHomePage() {
           {profile.reactivationPendingListingCount > 0 && <p>다시 활성화할 매물이 {profile.reactivationPendingListingCount}개 있습니다. <Link className="font-bold text-brand-green underline" to="/my/listings">내 매물 관리</Link>에서 확인해주세요.</p>}
         </section>
       )}
-      <section aria-labelledby="my-quick-links-title">
-        <h2 id="my-quick-links-title" className="mb-2 px-1 text-base font-extrabold">거래 현황</h2>
-        <div className="grid grid-cols-3 divide-x divide-line overflow-hidden rounded-md bg-surface shadow-sm">
-          {quickLinks.map(([label, to, type]) => <QuickLink key={to} label={label} to={to} icon={<QuickLinkIcon type={type} />} />)}
-        </div>
-      </section>
-      {/* 데스크톱에서도 한 단이다. 768px 옆의 여백은 남는 자리가 아니라 `chromeByRoute`가
-          정한 읽기 단 폭이고(frontend/CLAUDE.md), 메뉴는 위에서 아래로 훑는 목록이라
-          두 단으로 쪼개면 눈이 내려갔다 다시 올라와야 한다. `DealCard`가 2열인 것은
-          그쪽이 카드 목록이기 때문이지 폭이 남아서가 아니다. */}
-      <nav aria-label="마이페이지 메뉴">
-        {/* `MenuItem`의 value를 비워 둔다. 여기서 채울 수 있는 값은 포인트 잔액뿐인데
-            그건 바로 위 프로필 카드가 이미 말한다 — 한 화면에 같은 숫자를 두 번 두지
-            않는다. 카드 수·배송지처럼 다른 값은 메뉴 화면에서 따로 조회해야 하고,
-            값 하나 때문에 MY 진입을 느리게 만들지 않는다. */}
-        {menuGroups.map((group) => <MenuGroup key={group.title} title={group.title}>
-          {group.entries.map(([label, to]) => <MenuItem key={to} icon={null} label={label} value="" to={to} />)}
-        </MenuGroup>)}
-      </nav>
-      <Button variant="secondary" busy={busy} onClick={() => void signOut()} className="md:hidden">로그아웃</Button>
-      {notice && <p role="status">{notice}</p>}
     </>}
+    <section aria-labelledby="my-quick-links-title">
+      <h2 id="my-quick-links-title" className="mb-2 px-1 text-base font-extrabold">거래 현황</h2>
+      <div className="grid grid-cols-3 divide-x divide-line overflow-hidden rounded-md bg-surface shadow-sm">
+        {quickLinks.map(([label, to, type]) => <QuickLink key={to} label={label} to={to} icon={<QuickLinkIcon type={type} />} />)}
+      </div>
+    </section>
+    {/* 데스크톱에서도 한 단이다. 768px 옆의 여백은 남는 자리가 아니라 `chromeByRoute`가
+        정한 읽기 단 폭이고(frontend/CLAUDE.md), 메뉴는 위에서 아래로 훑는 목록이라
+        두 단으로 쪼개면 눈이 내려갔다 다시 올라와야 한다. `DealCard`가 2열인 것은
+        그쪽이 카드 목록이기 때문이지 폭이 남아서가 아니다. */}
+    <nav aria-label="마이페이지 메뉴">
+      {/* `MenuItem`의 value를 비워 둔다. 여기서 채울 수 있는 값은 포인트 잔액뿐인데
+          그건 바로 위 프로필 카드가 이미 말한다 — 한 화면에 같은 숫자를 두 번 두지
+          않는다. 카드 수·배송지처럼 다른 값은 메뉴 화면에서 따로 조회해야 하고,
+          값 하나 때문에 MY 진입을 느리게 만들지 않는다. */}
+      {menuGroups.map((group) => <MenuGroup key={group.title} title={group.title}>
+        {group.entries.map(([label, to]) => <MenuItem key={to} icon={null} label={label} value="" to={to} />)}
+      </MenuGroup>)}
+    </nav>
+    <Button variant="secondary" busy={busy} onClick={() => void signOut()} className="md:hidden">로그아웃</Button>
+    {notice && <p role="status">{notice}</p>}
   </div>
 }
