@@ -188,6 +188,15 @@ describe('order chat', () => {
     await act(async () => resolve({ roomId: 7781, lastReadMessageId: 2, unreadCount: 1 }))
     expect(chatWorkspace.markRead).toHaveBeenLastCalledWith('mock-token', 7781, 3)
   })
+  it('shows a polite notice while the realtime connection is down', async () => {
+    mount(); await ready()
+    act(() => socket.callbacks[0].state('disconnected'))
+    expect(screen.getByText('연결이 끊겼어요 · 다시 연결하는 중…')).toHaveAttribute('role', 'status')
+    expect(screen.getByText('연결이 끊겼어요 · 다시 연결하는 중…')).toHaveAttribute('aria-live', 'polite')
+    expect(screen.queryByRole('button', { name: '다시 시도' })).not.toBeInTheDocument()
+    act(() => socket.callbacks[0].state('connected'))
+    expect(screen.queryByText(/연결이 끊겼어요/)).not.toBeInTheDocument()
+  })
   it('allows explicit transport retry after retry exhaustion', async () => {
     mount(); await ready()
     act(() => socket.callbacks[0].state('failed'))

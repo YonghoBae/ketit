@@ -90,7 +90,7 @@ function Room({ roomId, token }: { roomId: number; token: string | null }) {
           {chat.room.myRole === 'BUYER' && <><span className="text-line">·</span><Link to={`/trade/${chat.room.orderId}/dispute`} className="inline-flex min-h-6 items-center text-ink-secondary">거래 문제 신고</Link></>}
         </div>
       </section>
-      {chat.connection === 'failed' && <div className="flex items-center justify-between rounded-md bg-orange-soft px-3 py-2 text-xs"><span>연결이 불안정해요.</span><Button variant="secondary" onClick={chat.reconnect}>다시 시도</Button></div>}
+      {(chat.connection === 'disconnected' || chat.connection === 'failed') && <div className="flex min-h-11 items-center justify-between gap-2 rounded-md bg-orange-soft px-3 py-2 text-xs"><span role="status" aria-live="polite">{chat.connection === 'failed' ? '연결이 끊겼어요.' : '연결이 끊겼어요 · 다시 연결하는 중…'}</span>{chat.connection === 'failed' && <Button variant="secondary" onClick={chat.reconnect}>다시 시도</Button>}</div>}
       {!!chat.recoveryError && <ChatError error={chat.recoveryError} retry={() => void chat.recover()} />}
       {chat.olderBusy && <p role="status" className="py-2 text-center text-xs text-ink-secondary">이전 대화를 불러오는 중...</p>}
       {!!chat.pageError && <ChatError error={chat.pageError} retry={() => void chat.older()} />}
