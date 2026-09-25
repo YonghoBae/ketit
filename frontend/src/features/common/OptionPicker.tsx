@@ -14,13 +14,15 @@ export type PickerOption = { value: string; label: string; sub?: string }
  * <p>시트·포커스·트리거는 껍데기가 이미 한다. 여기가 더하는 것은 라벨 한 줄과 옵션 목록뿐이다.
  * 고를 것이 짧고 라벨이 한 단어면 `ChoiceChips`가 낫다 — 한 번의 탭으로 끝난다.
  */
-export default function OptionPicker({ label, placeholder, value, options, onPick, sheetTitle }: {
+export default function OptionPicker({ label, placeholder, value, options, onPick, sheetTitle, error }: {
   label: string
   placeholder: string
   value: string
   options: PickerOption[]
   onPick: (next: string) => void
   sheetTitle: string
+  /** 칸 바로 아래 그리는 오류. `TextField`의 `error`와 같은 모양이다. */
+  error?: string
 }) {
   const labelId = useId()
   const picked = options.find((option) => option.value === value)
@@ -29,7 +31,7 @@ export default function OptionPicker({ label, placeholder, value, options, onPic
     <div className="grid min-w-0 gap-1.5">
       <span id={labelId} className="text-sm font-semibold">{label}</span>
       <PickerField
-        label={label} labelledBy={labelId} title={sheetTitle} placeholder={placeholder}
+        label={label} labelledBy={labelId} title={sheetTitle} placeholder={placeholder} invalid={Boolean(error)}
         text={picked && <>
           <span className="block truncate text-base text-ink">{picked.label}</span>
           {picked.sub && <span className="block truncate text-xs text-ink-secondary tabular-nums">{picked.sub}</span>}
@@ -55,6 +57,7 @@ export default function OptionPicker({ label, placeholder, value, options, onPic
           </ul>
         )}
       </PickerField>
+      {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
     </div>
   )
 }

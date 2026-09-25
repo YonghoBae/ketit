@@ -102,8 +102,18 @@ describe('ApiAgentCreatePage', () => {
     await user.type(screen.getByLabelText('장당 최대가격'), '120000')
     await user.click(screen.getByRole('button', { name: '자동구매 등록하기' }))
 
-    expect(await screen.findByText('구매할 공연을 선택해주세요.')).toBeInTheDocument()
+    // 폼 맨 위가 아니라 공연 칸 안에 그리고, 그 칸으로 포커스를 옮긴다. 버튼은 맨 아래라
+    // 위에 그리기만 하면 누른 사람에게는 아무 일도 없던 것처럼 보였다.
+    const alert = await screen.findByText('구매할 공연을 선택해주세요.')
+    expect(within(screen.getByRole('group', { name: '공연' })).getByRole('alert')).toBe(alert)
+    await waitFor(() => expect(screen.getByLabelText('공연 검색')).toHaveFocus())
     expect(requests.some((url) => url.endsWith('/api/automatic-purchases'))).toBe(false)
+  })
+
+  it('공연 검색은 공연명으로 안내한다', async () => {
+    vi.spyOn(tradeApi, 'paymentMethods').mockResolvedValue({ items: [method], nextCursor: null, hasNext: false } as never)
+    render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
+    expect(await screen.findByLabelText('공연 검색')).toHaveAttribute('placeholder', '공연명')
   })
 
   it('검색 결과가 없으면 그렇게 말한다', async () => {
@@ -145,17 +155,36 @@ describe('ApiAgentCreatePage', () => {
     expect(quantity).toHaveValue(20)
   })
 
-  it('장당 최대가격은 1,000만원을 넘겨 입력할 수 없다', async () => {
-    vi.spyOn(tradeApi, 'paymentMethods').mockResolvedValue({ items: [method], nextCursor: null, hasNext: false } as never)
+  // 판매 등록의 돈 칸과 같다 — 쉼표로 적고, 한도를 넘기면 치는 즉시 칸 옆에서 말한다.
+  it('장당 최대가격은 쉼표로 적고, 1,000만원을 넘기면 칸 옆에서 막는다', async () => {
+    const requests: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input); requests.push(url)
+      if (url.includes('/api/performances?')) return new Response(JSON.stringify({ items: [performance], nextCursor: null, hasNext: false }))
+      if (url.endsWith('/api/payment-methods')) return new Response(JSON.stringify({ items: [method], nextCursor: null, hasNext: false }))
+      return new Response(null, { status: 404 })
+    }))
     const user = userEvent.setup()
     render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
 
     const price = await screen.findByLabelText('장당 최대가격')
-    expect(price).toHaveAttribute('max', '10000000')
+    expect(price).toHaveAttribute('inputmode', 'numeric')
+    expect(price).not.toHaveAttribute('type', 'number')
     expect(screen.getByText('최대 1,000만원')).toBeInTheDocument()
 
+    await user.type(price, '120000')
+    expect(price).toHaveValue('120,000')
+
+    await user.clear(price)
     await user.type(price, '10001000')
-    expect(price).toHaveValue(10_000_000)
+    expect(price).toHaveValue('10,001,000')
+    expect(price).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByRole('alert')).toHaveTextContent('장당 최대가격은 1,000만원까지 입력할 수 있어요.')
+
+    await pickPerformance(user)
+    await user.click(screen.getByRole('button', { name: '자동구매 등록하기' }))
+    await waitFor(() => expect(price).toHaveFocus())
+    expect(requests.some((url) => url.endsWith('/api/automatic-purchases'))).toBe(false)
   })
 
   it('기다릴 시간을 고르면 그 선택이 화면에 남는다', async () => {
@@ -166,6 +195,131 @@ describe('ApiAgentCreatePage', () => {
     await user.click(screen.getByRole('radio', { name: '3시간' }))
     expect(screen.getByRole('radio', { name: '3시간' })).toHaveAttribute('aria-checked', 'true')
     expect(screen.getByRole('radio', { name: '1시간' })).toHaveAttribute('aria-checked', 'false')
+  })
+})
+
+describe('자동결제 카드와 등록 거절', () => {
+  const second = { ...method, id: 9, alias: '국민 예비', maskedNumber: '552003******1177' }
+
+  function stub(methods: () => Response, create: () => Response = () => new Response(JSON.stringify(agent), { status: 201 })) {
+    const requests: { url: string; init?: RequestInit }[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input); requests.push({ url, init })
+      if (url.includes('/api/performances?')) return new Response(JSON.stringify({ items: [performance], nextCursor: null, hasNext: false }))
+      if (url.endsWith('/api/payment-methods')) return methods()
+      if (url.endsWith('/api/automatic-purchases') && init?.method === 'POST') return create()
+      return new Response(null, { status: 404 })
+    }))
+    return requests
+  }
+  const methodPage = (...items: typeof method[]) => () => new Response(JSON.stringify({ items, nextCursor: null, hasNext: false }))
+  const posts = (requests: { url: string; init?: RequestInit }[]) =>
+    requests.filter(({ url, init }) => url.endsWith('/api/automatic-purchases') && init?.method === 'POST')
+
+  // 고르지 않으면 `Number('')`가 `paymentMethodId: 0`을 실어 서버 왕복 뒤에야 막혔다.
+  it('카드를 고르지 않으면 카드 칸 옆에서 막는다', async () => {
+    const requests = stub(methodPage(method, second))
+    const user = userEvent.setup()
+    render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
+
+    await pickPerformance(user)
+    await user.type(screen.getByLabelText('장당 최대가격'), '120000')
+    await user.click(screen.getByRole('button', { name: '자동구매 등록하기' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('자동결제 카드를 선택해주세요.')
+    const card = screen.getByRole('button', { name: /^자동결제 카드/ })
+    expect(card).toHaveAttribute('aria-invalid', 'true')
+    await waitFor(() => expect(card).toHaveFocus())
+    expect(posts(requests)).toHaveLength(0)
+
+    await pickCard(user)
+    expect(screen.queryByText('자동결제 카드를 선택해주세요.')).toBeNull()
+  })
+
+  it('쓸 수 있는 카드가 한 장뿐이면 미리 골라 둔다', async () => {
+    const requests = stub(methodPage(method, { ...second, status: 'REVOKED' }))
+    const user = userEvent.setup()
+    render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
+
+    await pickPerformance(user)
+    expect(screen.getByRole('button', { name: /^자동결제 카드/ })).toHaveTextContent('신한 자동결제')
+    await user.type(screen.getByLabelText('장당 최대가격'), '120000')
+    await user.click(screen.getByRole('button', { name: '자동구매 등록하기' }))
+
+    await waitFor(() => expect(posts(requests)).toHaveLength(1))
+    expect(JSON.parse(String(posts(requests)[0].init?.body))).toMatchObject({ paymentMethodId: 7 })
+  })
+
+  // 조회가 실패한 것과 카드가 없는 것은 다르다. 같은 화면이면 카드가 있는 사람을 등록 화면으로 보낸다.
+  it('카드 목록을 못 읽으면 등록 안내 대신 다시 불러오기를 준다', async () => {
+    let calls = 0
+    stub(() => {
+      calls += 1
+      return calls === 1
+        ? new Response(JSON.stringify({ code: 'INTERNAL_ERROR', message: 'nope' }), { status: 500 })
+        : methodPage(method)()
+    })
+    const user = userEvent.setup()
+    render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
+
+    expect(await screen.findByText('자동결제 카드를 불러오지 못했어요.')).toBeInTheDocument()
+    expect(screen.queryByText('사용 가능한 자동결제 카드가 없습니다.')).toBeNull()
+    expect(screen.queryByRole('button', { name: '결제수단 등록하기' })).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: '다시 불러오기' }))
+    expect(await screen.findByLabelText('공연 검색')).toBeInTheDocument()
+    expect(calls).toBe(2)
+  })
+
+  it('카드가 정말 없으면 결제수단 등록으로 안내한다', async () => {
+    stub(methodPage())
+    render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
+    expect(await screen.findByText('사용 가능한 자동결제 카드가 없습니다.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '결제수단 등록하기' })).toBeInTheDocument()
+  })
+
+  // 422의 `fieldErrors[].field`는 요청 필드 이름이다(trade-api.md §3.2). 그 칸 옆에 그리고,
+  // 접힌 세부 조건 안의 칸이면 펼친다. 칸이 없는 필드는 버튼 위에 남긴다.
+  it('서버가 거절한 필드는 그 칸 옆에, 칸이 없는 것은 버튼 위에 그린다', async () => {
+    stub(methodPage(method), () => new Response(JSON.stringify({
+      code: 'VALIDATION_FAILED', message: '입력값을 확인해주세요.', fieldErrors: [
+        { field: 'maxUnitPrice', code: 'MAX_UNIT_PRICE_INVALID', message: '장당 최대가격은 1,000원 단위여야 합니다.' },
+        { field: 'deliveryMethods', code: 'DELIVERY_METHOD_INVALID', message: '전달 방식이 올바르지 않습니다.' },
+        { field: 'somethingElse', code: 'UNKNOWN', message: '알 수 없는 항목입니다.' },
+      ],
+    }), { status: 422 }))
+    const user = userEvent.setup()
+    render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
+
+    await pickPerformance(user)
+    await user.type(screen.getByLabelText('장당 최대가격'), '120000')
+    await user.click(screen.getByRole('button', { name: '자동구매 등록하기' }))
+
+    const price = screen.getByLabelText('장당 최대가격')
+    await waitFor(() => expect(price).toHaveAttribute('aria-invalid', 'true'))
+    expect(screen.getByText('장당 최대가격은 1,000원 단위여야 합니다.')).toHaveAttribute('role', 'alert')
+    await waitFor(() => expect(price).toHaveFocus())
+    expect(screen.getByRole('button', { name: /세부 조건/ })).toHaveAttribute('aria-expanded', 'true')
+    const delivery = screen.getByText('전달 방식이 올바르지 않습니다.')
+    expect(delivery).toHaveAttribute('role', 'alert')
+    expect(delivery.closest('fieldset')?.querySelector('legend')).toHaveTextContent('전달 방식')
+    const leftovers = screen.getByRole('list', { name: '입력 오류' })
+    expect(leftovers).toHaveTextContent('알 수 없는 항목입니다.')
+    expect(leftovers).not.toHaveTextContent('1,000원 단위')
+  })
+
+  it('결제수단 상태 거절은 카드 칸 옆에 그린다', async () => {
+    stub(methodPage(method), () => new Response(JSON.stringify({ code: 'PAYMENT_METHOD_INVALID', message: '사용할 수 없는 결제수단입니다.' }), { status: 409 }))
+    const user = userEvent.setup()
+    render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
+
+    await pickPerformance(user)
+    await user.type(screen.getByLabelText('장당 최대가격'), '120000')
+    await user.click(screen.getByRole('button', { name: '자동구매 등록하기' }))
+
+    const card = screen.getByRole('button', { name: /^자동결제 카드/ })
+    await waitFor(() => expect(card).toHaveAttribute('aria-invalid', 'true'))
+    expect(screen.getAllByText('사용할 수 없는 결제수단입니다.')).toHaveLength(1)
   })
 })
 

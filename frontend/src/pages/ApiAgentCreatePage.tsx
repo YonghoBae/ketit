@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { catalogApi } from '../api/catalog'
-import { mutationKey, type MutationKey } from '../api/client'
+import { ApiError, mutationKey, type MutationKey } from '../api/client'
 import { listingApi, tradeApi, type PaymentMethod } from '../api/commerce'
 import type { ListingDetail, PerformanceSession, PerformanceSummary } from '../api/types'
 import { won } from '../data/mockData'
@@ -14,12 +14,14 @@ import ChoiceChips from '../features/common/ChoiceChips'
 import { chipClass } from '../features/common/choiceChipStyles'
 import { formatSeoul, recordAt } from '../features/common/datetime'
 import OptionPicker from '../features/common/OptionPicker'
+import TextField from '../features/common/TextField'
 import SearchField from '../features/market/SearchField'
 import { ShowCard } from '../features/sell/sellControls'
 
 const inputClass = 'min-h-[44px] w-full min-w-0 rounded-md border border-line bg-surface px-3 text-base text-ink'
 const MAX_UNIT_PRICE = 10_000_000
 const MAX_QUANTITY = 20
+const PRICE_OVER_MESSAGE = '장당 최대가격은 1,000만원까지 입력할 수 있어요.'
 // 미리보기용. 지금 고른 대기 시간이면 언제 만료되는지 보여 준다.
 const expiryDate = (minutes: number) => new Date(Math.floor(Date.now() / 60_000) * 60_000 + minutes * 60_000)
 
@@ -39,6 +41,27 @@ type Delivery = typeof deliveryOptions[number][0]
 // 평점은 0.00–5.00 실수지만(ERD §3.8) 숫자를 직접 적게 하지 않는다. 판매자 평점 분포상
 // 의미 있는 칸은 넷뿐이고, 자유 입력은 4.37 같은 값을 만들어 매칭만 좁힌다.
 const scoreOptions = [['', '제한 없음'], ['3.5', '3.5 이상'], ['4', '4.0 이상'], ['4.5', '4.5 이상']] as const
+
+/**
+ * 서버 오류를 칸 옆에 그릴 수 있는 필드. `fieldErrors[].field`가 요청 필드 이름 그대로다
+ * (trade-api.md §3.2). 여기 없는 필드는 등록 버튼 위 목록으로 남긴다 — 고칠 칸을 못 찾은
+ * 오류를 버리면 무엇이 틀렸는지 알 방법이 없다.
+ */
+const PLACED_FIELDS = new Set([
+  'performanceId', 'maxUnitPrice', 'quantity', 'paymentMethodId', 'expiresAt',
+  'sessionId', 'seatType', 'seatGrades', 'minFloor', 'maxFloor', 'zones', 'minRowNo', 'maxRowNo',
+  'minFrontNumber', 'maxFrontNumber', 'adjacentOnly', 'deliveryMethods', 'minSellerReviewScore',
+])
+/** 결제수단 상태 오류는 422가 아니라 403·404·409다(trade-api.md §3.2). 값은 카드 칸 하나를 가리킨다. */
+const PAYMENT_METHOD_CODES = new Set(['FORBIDDEN', 'PAYMENT_METHOD_NOT_FOUND', 'PAYMENT_METHOD_INVALID'])
+
+function serverFieldErrors(cause: unknown): Record<string, string> {
+  if (!(cause instanceof ApiError)) return {}
+  if (PAYMENT_METHOD_CODES.has(cause.code)) return { paymentMethodId: cause.userMessage }
+  const found: Record<string, string> = {}
+  for (const item of cause.fieldErrors) if (PLACED_FIELDS.has(item.field)) found[item.field] ??= item.message
+  return found
+}
 
 /** 복수 선택 조건의 켬·끔. 빈 배열이 곧 제한 없음이라 지우는 쪽도 같은 함수다. */
 const toggle = <T,>(list: T[], item: T) => list.includes(item) ? list.filter((value) => value !== item) : [...list, item]
@@ -98,7 +121,16 @@ export default function ApiAgentCreatePage() {
   const [searching, setSearching] = useState(false)
   const [methods, setMethods] = useState<PaymentMethod[]>([])
   const [loading, setLoading] = useState(true)
+  // 제출 거절. 칸 옆에 그리는 것은 `errors`이고, 이건 등록 버튼 위에 남는 요약이다.
   const [error, setError] = useState<unknown>(null)
+  // 카드 목록 조회 실패. 비어 있는 것과 갈라야 한다 — 같은 화면이면 카드가 있는 사람에게
+  // `사용 가능한 자동결제 카드가 없습니다`와 `결제수단 등록하기`를 띄우게 된다.
+  const [methodsError, setMethodsError] = useState<unknown>(null)
+  const [methodsReload, setMethodsReload] = useState(0)
+  const [searchError, setSearchError] = useState<unknown>(null)
+  // 칸 옆에 그리는 오류. 키는 요청 필드 이름이다(화면 검증과 서버 `fieldErrors`가 같은 키를 쓴다).
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const formRef = useRef<HTMLFormElement>(null)
   const [saving, setSaving] = useState(false)
   const [performanceId, setPerformanceId] = useState('')
   const [paymentMethodId, setPaymentMethodId] = useState('')
@@ -148,10 +180,15 @@ export default function ApiAgentCreatePage() {
         return null
       }
     }
-    Promise.all([tradeApi.paymentMethods(token), loadSource()])
+    Promise.all([tradeApi.paymentMethods(token).catch((cause: unknown) => { if (active) setMethodsError(cause); return null }), loadSource()])
       .then(([methodPage, prefill]) => {
         if (!active) return
-        setMethods(methodPage.items.filter((method) => method.status === 'ACTIVE' && method.revocation === 'NONE'))
+        if (methodPage) {
+          const usable = methodPage.items.filter((method) => method.status === 'ACTIVE' && method.revocation === 'NONE')
+          setMethods(usable)
+          // 한 장뿐이면 고를 것이 없다. 비워 두면 그 한 장을 여는 시트를 한 번 더 거쳐야 한다.
+          if (usable.length === 1) setPaymentMethodId((current) => current || String(usable[0].id))
+        }
         if (prefill) {
           setPicked(prefill.performance); setPerformanceId(String(prefill.performance.id))
           if (prefill.listing) {
@@ -162,17 +199,17 @@ export default function ApiAgentCreatePage() {
           }
         }
       })
-      .catch((cause) => { if (active) setError(cause) })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [token, sourceId, performanceParam])
+  }, [token, sourceId, performanceParam, methodsReload])
+  const retryMethods = () => { setMethodsError(null); setLoading(true); setMethodsReload((count) => count + 1) }
 
   const searchRequest = useRef(0)
   useEffect(() => () => { searchRequest.current++ }, [])
 
   const search = async (more: boolean, term = searchedQuery) => {
     const request = ++searchRequest.current
-    setSearching(true)
+    setSearching(true); setSearchError(null)
     try {
       const page = await catalogApi.performances({ q: term, limit: 20, ...(more && cursor ? { cursor } : {}) })
       if (request !== searchRequest.current) return
@@ -181,7 +218,7 @@ export default function ApiAgentCreatePage() {
         : page.items)
       setCursor(page.nextCursor); setSearchedQuery(term)
     } catch (cause) {
-      if (request === searchRequest.current) setError(cause)
+      if (request === searchRequest.current) setSearchError(cause)
     } finally {
       if (request === searchRequest.current) setSearching(false)
     }
@@ -196,8 +233,14 @@ export default function ApiAgentCreatePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, picked])
 
+  const clearError = (key: string) => setErrors((current) => {
+    if (!(key in current)) return current
+    const rest = { ...current }
+    delete rest[key]
+    return rest
+  })
   const pick = (performance: PerformanceSummary) => {
-    setPicked(performance); setPerformanceId(String(performance.id))
+    setPicked(performance); setPerformanceId(String(performance.id)); clearError('performanceId')
     setPerformances([]); setCursor(null)
   }
   const unpick = () => {
@@ -284,14 +327,52 @@ export default function ApiAgentCreatePage() {
   // 새 멱등키를 뽑는다 — 첫 POST가 서버엔 닿고 응답만 유실됐다면 자동구매가 두 건 생긴다.
   const expiryBase = useRef<number | null>(null)
 
+  /**
+   * 첫 오류로 화면을 옮긴다. 판매 등록의 `focusFirstError`와 같은 일을 한다 — 등록 버튼은 맨
+   * 아래인데 틀린 칸은 대개 위라, 옮기지 않으면 버튼을 눌러도 아무 일 없는 것처럼 보인다.
+   *
+   * 판매 쪽과 달리 `aria-invalid`와 `role="alert"`을 한 선택자로 묻는다. 공연 칸은 검색창이라
+   * 오류를 `alert` 문장으로만 그리는데, `aria-invalid`를 먼저 찾으면 그 아래 가격 칸으로 건너뛴다.
+   * 문장이 잡히면 같은 묶음의 첫 컨트롤로 포커스를 옮긴다.
+   */
+  const focusFirstError = () => {
+    requestAnimationFrame(() => {
+      const target = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"], [role="alert"]')
+      if (!target) return
+      target.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      const control = target.matches('input, button') ? target
+        : target.closest('fieldset')?.querySelector<HTMLElement>('input, button')
+      control?.focus({ preventScroll: true })
+    })
+  }
+
+  /** 필수 넷의 화면 검증. 폼이 `noValidate`라 `required`·`min`·`step`은 이제 아무것도 막지 않는다. */
+  const validate = () => {
+    const found: Record<string, string> = {}
+    if (!performanceId) found.performanceId = '구매할 공연을 선택해주세요.'
+    const price = Number(maxUnitPrice)
+    if (!maxUnitPrice) found.maxUnitPrice = '장당 최대가격을 입력해주세요.'
+    else if (price > MAX_UNIT_PRICE) found.maxUnitPrice = PRICE_OVER_MESSAGE
+    // 1,000원 이상·1,000원 단위(`MAX_UNIT_PRICE_INVALID`). 서버 왕복 없이 여기서 말한다.
+    else if (price < 1000 || price % 1000 !== 0) found.maxUnitPrice = '1,000원 단위로 입력해주세요.'
+    const count = Number(quantity)
+    if (!quantity || !Number.isInteger(count) || count < 1 || count > MAX_QUANTITY) found.quantity = `매수는 1~${MAX_QUANTITY}매로 입력해주세요.`
+    // 고르지 않으면 `Number('')`가 `paymentMethodId: 0`을 실어 보냈다.
+    if (!methods.some((method) => String(method.id) === paymentMethodId)) found.paymentMethodId = '자동결제 카드를 선택해주세요.'
+    return found
+  }
+
   async function submit(event: React.FormEvent) {
     event.preventDefault()
     if (!token) return
-    if (!performanceId) { setError(new Error('구매할 공연을 선택해주세요.')); return }
-    if (Number(maxUnitPrice) > MAX_UNIT_PRICE) { setError(new Error('장당 최대가격은 1,000만원까지 입력할 수 있어요.')); return }
+    const found = validate()
+    setErrors(found); setError(null)
     // 서버도 같은 것을 막지만(`ZONE_INVALID`) 여기서 끊는다 — 접힌 칸 안의 오타 하나로 왕복할 일이 아니다.
-    if (zoneTooMany || zoneTooLong) { setError(new Error(zoneMessage)); setConditionsOpen(true); return }
-    setSaving(true); setError(null)
+    // 문구는 칸 아래 `zone-hint`가 이미 말하고 있어 다시 적지 않는다.
+    const zoneInvalid = zoneTooMany || zoneTooLong
+    if (zoneInvalid) setConditionsOpen(true)
+    if (Object.keys(found).length || zoneInvalid) { focusFirstError(); return }
+    setSaving(true)
     try {
       expiryBase.current ??= Math.floor(Date.now() / 60_000) * 60_000
       const body = {
@@ -319,7 +400,7 @@ export default function ApiAgentCreatePage() {
     } catch (cause) {
       // 거절당했으면 접힌 칸을 연다. 422가 가리키는 필드가 접혀 있으면 무엇을 고치라는 건지
       // 알 방법이 없다 — 오류만 뜨고 고칠 칸은 안 보이는 화면이 된다.
-      setError(cause); setConditionsOpen(true)
+      setError(cause); setErrors(serverFieldErrors(cause)); setConditionsOpen(true); focusFirstError()
     } finally { setSaving(false) }
   }
 
@@ -343,12 +424,26 @@ export default function ApiAgentCreatePage() {
   // 지금 가격 이상이면 등록 직후 즉시 탐색(AP-MATCH-001)이 바로 산다. 모르고 누르면 기다리려던 사람이 바로 결제된다.
   const buysNow = usingSource && Number(maxUnitPrice) >= source.currentUnitPrice
 
+  /** 칸 옆 오류 한 줄. 범위처럼 필드 둘이 한 칸이면 먼저 온 것을 쓴다. `TextField`의 오류와 같은 모양이다. */
+  const inlineError = (...fields: string[]) => {
+    const message = fields.map((field) => errors[field]).find(Boolean)
+    return message ? <p role="alert" className="text-sm text-red-800">{message}</p> : null
+  }
+  // 칸 옆에 그리지 못한 오류만 버튼 위에 남긴다. 결제수단 상태 오류는 카드 칸이 이미 말한다.
+  const cardError = error instanceof ApiError && PAYMENT_METHOD_CODES.has(error.code)
+  const unplaced = error instanceof ApiError
+    ? new ApiError(error.status, error.code, error.message, error.fieldErrors.filter((item) => !PLACED_FIELDS.has(item.field)))
+    : error
+  // 한도를 넘긴 값은 치는 즉시 말한다. `max` 속성은 더 큰 값을 치는 것을 막지 않는다(판매 등록의 `money`).
+  const priceError = errors.maxUnitPrice ?? (Number(maxUnitPrice) > MAX_UNIT_PRICE ? PRICE_OVER_MESSAGE : undefined)
+
   if (loading) return <LoadingState message="등록 정보를 불러오는 중이에요." />
   return <div className="grid w-full min-w-0 gap-5">
     <h1 className="sr-only">자동구매 등록</h1>
-    {error !== null && <><ErrorState error={error} /><FieldErrors error={error} /></>}
-    {methods.length === 0 ? <div className="rounded-md bg-surface p-5"><p className="font-bold">사용 가능한 자동결제 카드가 없습니다.</p><Button className="mt-3" onClick={() => navigate('/my/payments')}>결제수단 등록하기</Button></div> :
-    <form onSubmit={submit} className="grid min-w-0 gap-4 rounded-md bg-surface p-5 shadow-sm">
+    {methodsError !== null
+      ? <ErrorState error={methodsError} title="자동결제 카드를 불러오지 못했어요." action={<Button onClick={retryMethods}>다시 불러오기</Button>} />
+      : methods.length === 0 ? <div className="rounded-md bg-surface p-5"><p className="font-bold">사용 가능한 자동결제 카드가 없습니다.</p><Button className="mt-3" onClick={() => navigate('/my/payments')}>결제수단 등록하기</Button></div> :
+    <form ref={formRef} onSubmit={submit} noValidate className="grid min-w-0 gap-4 rounded-md bg-surface p-5 shadow-sm">
       <fieldset className="grid min-w-0 gap-2">
         <legend className="mb-1.5 text-sm font-semibold">공연</legend>
         {picked
@@ -367,22 +462,35 @@ export default function ApiAgentCreatePage() {
               <Button variant="secondary" type="button" onClick={unpick}>다른 공연 고르기</Button>
             </>
           : <>
-              <SearchField value={query} onChange={setQuery} placeholder="공연명, 아티스트" label="공연 검색" maxLength={100} />
+              {/* `q`는 공연명 부분 일치다(performance-catalog-api.md). 아티스트로 찾게 안내하면 결과가 없는 검색을 부른다. */}
+              <SearchField value={query} onChange={setQuery} placeholder="공연명" label="공연 검색" maxLength={100} />
+              {inlineError('performanceId')}
               {!query.trim() && <p className="text-sm text-ink-secondary">사고 싶은 공연을 검색해 선택하세요.</p>}
+              {searchError !== null && <ErrorState error={searchError} action={<Button type="button" onClick={() => void search(false, query.trim())}>다시 검색</Button>} />}
               {searching && performances.length === 0 && <LoadingState message="공연을 찾고 있어요." />}
               {!searching && searchedQuery && performances.length === 0
-                && <p role="status" className="min-w-0 text-sm text-ink-secondary"><span className="block max-w-full truncate" title={searchedQuery}>'{searchedQuery}'</span><span>검색 결과가 없어요. 공연명이나 아티스트로 다시 찾아보세요.</span></p>}
+                && <p role="status" className="min-w-0 text-sm text-ink-secondary"><span className="block max-w-full truncate" title={searchedQuery}>'{searchedQuery}'</span><span>검색 결과가 없어요. 공연명으로 다시 찾아보세요.</span></p>}
               {performances.length > 0 && <ul className="grid gap-2" aria-label="공연 검색 결과">
                 {performances.map((show) => <li key={show.id}><ShowCard show={show} onClick={() => pick(show)} /></li>)}
               </ul>}
               {cursor && <Button variant="secondary" type="button" busy={searching} onClick={() => void search(true)}>공연 더 보기</Button>}
             </>}
       </fieldset>
-      <div className="grid min-w-0 grid-cols-2 gap-3"><div className="grid min-w-0 gap-1.5"><label htmlFor="agent-max-price" className="text-sm font-semibold">장당 최대가격</label><input id="agent-max-price" required min={1000} max={MAX_UNIT_PRICE} step={1000} inputMode="numeric" type="number" className={inputClass} value={maxUnitPrice} onChange={(event) => setMaxUnitPrice(event.target.value === '' ? '' : String(Math.min(Number(event.target.value), MAX_UNIT_PRICE)))} aria-describedby={`max-price-limit${usingSource ? ' max-price-hint' : ''}`} /><span id="max-price-limit" className="text-xs text-ink-secondary">최대 1,000만원</span></div><div className="grid min-w-0 gap-1.5"><label htmlFor="agent-quantity" className="text-sm font-semibold">매수</label><input id="agent-quantity" required min={1} max={MAX_QUANTITY} inputMode="numeric" type="number" className={inputClass} value={quantity} onChange={(event) => setQuantity(event.target.value === '' ? '' : String(Math.min(Number(event.target.value), MAX_QUANTITY)))} aria-describedby="quantity-hint" /><span id="quantity-hint" className="text-xs text-ink-secondary">1~20매</span></div></div>
+      {/* 돈 칸은 판매 등록의 `money`와 같다 — 천 단위 쉼표로 적고 숫자만 남겨 상태에 넣는다.
+          `type="number"`로는 쉼표를 넣을 수 없어 text로 받고 `inputMode`로 숫자 키패드를 유지한다. */}
+      <div className="grid min-w-0 grid-cols-2 gap-3">
+        <TextField id="agent-max-price" label="장당 최대가격" inputMode="numeric" className="tabular-nums" hint="최대 1,000만원"
+          value={maxUnitPrice ? Number(maxUnitPrice).toLocaleString('ko-KR') : ''} error={priceError}
+          aria-describedby={usingSource ? 'max-price-hint' : undefined}
+          onChange={(event) => { setMaxUnitPrice(event.target.value.replace(/\D/g, '').replace(/^0+/, '').slice(0, 9)); clearError('maxUnitPrice') }} />
+        <TextField id="agent-quantity" label="매수" type="number" min={1} max={MAX_QUANTITY} inputMode="numeric" hint="1~20매"
+          value={quantity} error={errors.quantity}
+          onChange={(event) => { setQuantity(event.target.value === '' ? '' : String(Math.min(Number(event.target.value), MAX_QUANTITY))); clearError('quantity') }} />
+      </div>
       {usingSource && <p id="max-price-hint" className={`-mt-2 text-xs ${buysNow ? 'font-bold text-ink' : 'text-ink-secondary'}`}>{buysNow ? `지금 가격(${won(source.currentUnitPrice)}) 이상이라 등록하자마자 구매될 수 있어요.` : `지금 가격 ${won(source.currentUnitPrice)}`}</p>}
       <OptionPicker
         label="자동결제 카드" placeholder="카드를 선택하세요" sheetTitle="자동결제 카드 선택"
-        value={paymentMethodId} onPick={setPaymentMethodId}
+        value={paymentMethodId} onPick={(next) => { setPaymentMethodId(next); clearError('paymentMethodId') }} error={errors.paymentMethodId}
         options={methods.map((method) => ({ value: String(method.id), label: method.alias, sub: method.maskedNumber }))}
       />
       {/* 선택 조건 10가지는 접어 둔다. 설계 §7.2가 "폼이 길면 에이전트를 아무도 만들지 않는다"고
@@ -403,20 +511,23 @@ export default function ApiAgentCreatePage() {
           {/* 회차는 공연을 고른 뒤에만 고를 수 있다. 목록이 스무 회차를 넘기도 해서 칩이 아니라 시트다. */}
           {sessions.length > 0 && <OptionPicker
             label="회차" placeholder="전 회차" sheetTitle="회차 선택"
-            value={sessionId} onPick={setSessionId}
+            value={sessionId} onPick={setSessionId} error={errors.sessionId}
             options={[{ value: '', label: '전 회차' }, ...sessions.map((session) => ({ value: String(session.id), label: sessionTime(session.startsAt) }))]}
           />}
           <fieldset className="grid min-w-0 gap-2">
             <legend className="mb-1.5 text-sm font-semibold">좌석 형태</legend>
             <ChoiceChips label="좌석 형태" options={seatTypeOptions} value={seatType} onToggle={changeSeatType} />
+            {inlineError('seatType')}
           </fieldset>
           {seatType === 'RESERVED' && Number(quantity) >= 2 && <label className="flex min-h-[44px] items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={adjacentOnly} onChange={(event) => setAdjacentOnly(event.target.checked)} /> 연석만 매칭</label>}
+          {inlineError('adjacentOnly')}
           {/* 등급은 공연마다 다르므로 KOPIS가 파싱한 그 공연의 등급만 건다. 못 읽은 공연은 줄이 없다 —
               `VIP석`처럼 직접 적게 하면 판매자 표기와 한 글자만 달라도 영원히 안 잡힌다(`AP-MATCH-006`). */}
           {grades.length > 0 && <fieldset className="grid min-w-0 gap-2">
             <legend className="mb-1.5 text-sm font-semibold">좌석 등급</legend>
             <ChoiceChips multiple label="좌석 등급" options={grades.map((grade) => [grade, grade] as const)} value={seatGrades}
               onToggle={(next) => setSeatGrades((current) => toggle(current, next))} />
+            {inlineError('seatGrades')}
           </fieldset>}
           {/* 층은 **후보에 매이지 않는다**(`AP-REG-009`). 예전에는 그 공연에 지금 올라온 매물에서
               집계한 후보 중에서만 고르게 했는데, 그러면 매물이 하나도 없는 공연에서 층을 걸 방법이
@@ -438,12 +549,14 @@ export default function ApiAgentCreatePage() {
                 ? ` 지금 올라온 매물은 ${floorOptions.join('·')}층이에요.`
                 : ' 아직 올라온 매물이 없어요 — 원하는 층을 적어 두면 그 층 매물이 올라올 때 잡습니다.')}
             </p>
+            {inlineError('minFloor', 'maxFloor')}
           </fieldset>}
           {zoneOptions.length > 0 && <fieldset className="grid min-w-0 gap-2">
             <legend className="mb-1.5 text-sm font-semibold">구역</legend>
             <ChoiceChips multiple label="구역" options={zoneOptions.map((zone) => [zone, zone] as const)}
               value={pickedZones} onToggle={(next) => setPickedZones((current) => toggle(current, next))} />
             <p className="text-xs text-ink-secondary">지금 올라온 매물에 있는 구역이에요. 티켓에 다르게 적힌 자리는 잡히지 않아요.</p>
+            {inlineError('zones')}
           </fieldset>}
           {zoneFreeInput && <fieldset className="grid min-w-0 gap-2">
             <legend className="mb-1.5 text-sm font-semibold">구역</legend>
@@ -475,6 +588,7 @@ export default function ApiAgentCreatePage() {
               </button>)}
             </div>}
             <p id="zone-hint" className={`text-xs ${zoneTooMany || zoneTooLong ? 'font-bold text-orange' : 'text-ink-secondary'}`}>{zoneMessage}</p>
+            {inlineError('zones')}
           </fieldset>}
           {/* 열은 지정석에만 있다(ERD §3.6). 범위가 `row_no_num`과 비교되므로 숫자로 적힌 열만
               걸린다 — 조건을 켜면 `가열`·`A열` 매물은 후보에서 빠지고, 그건 사용자가 모르면
@@ -491,6 +605,7 @@ export default function ApiAgentCreatePage() {
               한쪽만 적어도 되고, 비우면 가리지 않아요.
               {(minRowNo || maxRowNo) && <> <b>숫자로 적힌 열만 잡혀요 — '가열'·'A열'처럼 적은 매물은 빠집니다.</b></>}
             </p>
+            {inlineError('minRowNo', 'maxRowNo')}
           </fieldset>}
           {/* 앞번호는 좌석 형태를 골랐을 때만 보낼 수 있다(`FRONT_NUMBER_REQUIRES_SEAT_TYPE`). */}
           {seatType !== '' && <fieldset className="grid min-w-0 gap-2">
@@ -502,15 +617,18 @@ export default function ApiAgentCreatePage() {
                 value={maxFrontNumber} onChange={(event) => setMaxFrontNumber(event.target.value)} />
             </div>
             <p className="text-xs text-ink-secondary">{seatType === 'RESERVED' ? '좌석번호' : '입장번호'}가 모두 이 범위 안인 매물만 봐요. 한쪽만 적어도 되고, 비우면 가리지 않아요.</p>
+            {inlineError('minFrontNumber', 'maxFrontNumber')}
           </fieldset>}
           <fieldset className="grid min-w-0 gap-2">
             <legend className="mb-1.5 text-sm font-semibold">전달 방식</legend>
             <ChoiceChips multiple label="전달 방식" options={deliveryOptions} value={deliveryMethods}
               onToggle={(next) => setDeliveryMethods((current) => toggle(current, next))} />
+            {inlineError('deliveryMethods')}
           </fieldset>
           <fieldset className="grid min-w-0 gap-2">
             <legend className="mb-1.5 text-sm font-semibold">판매자 최소 평점</legend>
             <ChoiceChips label="판매자 최소 평점" options={scoreOptions} value={minScore} onToggle={setMinScore} />
+            {inlineError('minSellerReviewScore')}
           </fieldset>
         </div>}
       </div>
@@ -518,7 +636,10 @@ export default function ApiAgentCreatePage() {
         <legend className="mb-2 text-sm font-semibold">만료 시각</legend>
         <ChoiceChips label="만료 시각" options={waitOptions} value={waitMinutes} onToggle={setWaitMinutes} />
         <p className="mt-2 text-sm text-ink-secondary">{recordAt(expiryDate(Number(waitMinutes)))}에 만료</p>
+        {inlineError('expiresAt')}
       </fieldset>
+      {/* 칸 옆에 그리지 못한 거절은 버튼 바로 위에 둔다. 폼 맨 위에 그리면 버튼을 누른 사람 눈에 닿지 않는다. */}
+      {error !== null && !cardError && <><ErrorState error={error} /><FieldErrors error={unplaced} /></>}
       <Button type="submit" disabled={saving} className="w-full">{saving ? '등록 중…' : '자동구매 등록하기'}</Button>
     </form>}
   </div>
