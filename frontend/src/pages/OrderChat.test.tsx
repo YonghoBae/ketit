@@ -184,6 +184,55 @@ describe('order chat', () => {
     await userEvent.click(screen.getByRole('button', { name: '전송' }))
     expect(chatWorkspace.sendText).toHaveBeenCalledTimes(1)
   })
+  describe('scroll position', () => {
+    let scrollIntoView: ReturnType<typeof vi.fn>
+    beforeEach(() => {
+      scrollIntoView = vi.fn()
+      Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, writable: true, value: scrollIntoView })
+      Object.defineProperty(document.documentElement, 'scrollHeight', { configurable: true, value: 5000 })
+    })
+    afterEach(() => {
+      Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, writable: true, value: () => {} })
+      Reflect.deleteProperty(document.documentElement, 'scrollHeight')
+      Object.defineProperty(window, 'scrollY', { configurable: true, value: 0 })
+    })
+    const scrollTo = (y: number) => { Object.defineProperty(window, 'scrollY', { configurable: true, value: y }); fireEvent.scroll(window) }
+    const bottomY = () => 5000 - window.innerHeight
+    it('opens at the latest message without animation', async () => {
+      mount(); await ready()
+      await waitFor(() => expect(scrollIntoView).toHaveBeenCalledWith({ block: 'end', behavior: 'auto' }))
+      expect(scrollIntoView).toHaveBeenCalledTimes(1)
+      // 대화 목록 뒤, 입력창까지 지난 문서 끝 지점으로 내린다.
+      const target = scrollIntoView.mock.contexts[0] as Element
+      expect(screen.getByLabelText('메시지').compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+    it('always follows my own sent message even while reading history', async () => {
+      vi.spyOn(chatWorkspace, 'sendText').mockResolvedValue({ ...m(3), senderId: 4021, text: '보냈어요' })
+      mount(); await ready(); await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1))
+      scrollTo(300)
+      fireEvent.change(screen.getByLabelText('메시지'), { target: { value: '보냈어요' } })
+      await userEvent.click(screen.getByRole('button', { name: '전송' }))
+      await screen.findByText('보냈어요', { selector: 'p' })
+      expect(scrollIntoView).toHaveBeenCalledTimes(2)
+    })
+    it('follows a counterpart message only when near the bottom', async () => {
+      mount(); await ready(); await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1))
+      scrollTo(bottomY() - 80)
+      act(() => socket.callbacks[0].message(m(3)))
+      expect(scrollIntoView).toHaveBeenCalledTimes(2)
+      scrollTo(300)
+      act(() => socket.callbacks[0].message(m(4)))
+      expect(screen.getByText('대화 4')).toBeInTheDocument()
+      expect(scrollIntoView).toHaveBeenCalledTimes(2)
+    })
+    it('keeps the history position when older pages load', async () => {
+      vi.mocked(chatWorkspace.messages).mockResolvedValueOnce({ items: [m(3), m(2)], hasNext: true, nextCursor: 'older' }).mockResolvedValueOnce({ items: [m(1)], hasNext: false, nextCursor: null })
+      mount(); await ready(); await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1))
+      scrollUpToHistory()
+      expect(await screen.findByText('대화 1')).toBeInTheDocument()
+      expect(scrollIntoView).toHaveBeenCalledTimes(1)
+    })
+  })
   it('marks only visible latest messages read and suppresses duplicate requests', async () => {
     mount(); await ready()
     expect(chatWorkspace.markRead).not.toHaveBeenCalled()

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { useAuth } from '../auth/AuthProvider'
 import { useBackBarTitle } from '../AppShell/backBarTitle'
@@ -27,6 +27,11 @@ function Room({ roomId, token }: { roomId: number; token: string | null }) {
   const latest = useRef<HTMLDivElement>(null)
   const latestId = Math.max(0, ...chat.messages.map(message => message.messageId))
   const previousScrollY = useRef(0)
+  const bottom = useRef<HTMLDivElement>(null)
+  const nearBottom = useRef(true)
+  const shownLatestId = useRef<number | null>(null)
+  const shown = !chat.loading && !chat.error && !!chat.room && !!token
+  const myId = chat.room ? (chat.room.myRole === 'BUYER' ? chat.room.buyerId : chat.room.sellerId) : 0
   const listingId = chat.room?.listingId
   const [listing, setListing] = useState<ListingDetail | null>(null)
   const [performance, setPerformance] = useState<PerformanceDetail | null>(null)
@@ -68,6 +73,32 @@ function Room({ roomId, token }: { roomId: number; token: string | null }) {
     window.addEventListener('scroll', onScroll, { passive: true })
     return () => window.removeEventListener('scroll', onScroll)
   }, [nextCursor, olderBusy, older])
+  // 채팅방은 최신 메시지에서 연다. ScrollRestoration은 이 라우트에 진입한 커밋에서 이미
+  // rAF로 top 0(PUSH) 또는 저장 위치(POP)를 걸어 두었고, 첫 페이지는 비동기로 도착하므로
+  // 여기서 건 rAF가 그보다 뒤에 돌아 최종 위치가 된다. 애니메이션은 두지 않는다.
+  useEffect(() => {
+    if (!shown) return
+    const frame = requestAnimationFrame(() => { bottom.current?.scrollIntoView({ block: 'end', behavior: 'auto' }); nearBottom.current = true })
+    return () => cancelAnimationFrame(frame)
+  }, [shown])
+  // 새 메시지가 도착하기 전의 위치로 판단해야 하므로 스크롤할 때마다 기록해 둔다.
+  useEffect(() => {
+    const update = () => { nearBottom.current = document.documentElement.scrollHeight - window.innerHeight - window.scrollY <= 120 }
+    window.addEventListener('scroll', update, { passive: true })
+    return () => window.removeEventListener('scroll', update)
+  }, [])
+  // 최신 ID가 커질 때만 따라 내려간다. 이전 페이지는 최신 ID를 바꾸지 않으므로 위 스크롤 보존과 겹치지 않는다.
+  // 내가 보낸 메시지는 항상, 상대 메시지는 맨 아래 근처에 있을 때만 — 과거를 읽는 중이면 그대로 둔다.
+  useLayoutEffect(() => {
+    if (!shown) { shownLatestId.current = null; return }
+    const previous = shownLatestId.current
+    shownLatestId.current = latestId
+    if (previous === null || latestId <= previous) return
+    const newest = chat.messages.find(message => message.messageId === latestId)
+    if (newest?.senderId !== myId && !nearBottom.current) return
+    bottom.current?.scrollIntoView({ block: 'end', behavior: 'auto' })
+    nearBottom.current = true
+  }, [shown, latestId, chat.messages, myId])
   const total = chat.room ? chat.room.unitPrice * chat.room.quantity : 0
   return <div className="mx-auto grid w-full min-w-0 gap-3">
     <h1 className="sr-only">주문 채팅</h1>
@@ -95,9 +126,12 @@ function Room({ roomId, token }: { roomId: number; token: string | null }) {
       {!!chat.recoveryError && <ChatError error={chat.recoveryError} retry={() => void chat.recover()} />}
       {chat.olderBusy && <p role="status" className="py-2 text-center text-xs text-ink-secondary">이전 대화를 불러오는 중...</p>}
       {!!chat.pageError && <ChatError error={chat.pageError} retry={() => void chat.older()} />}
-      <section className="-mx-4 min-h-[calc(100dvh-12rem)] px-4 pt-3 pb-[calc(11rem+env(safe-area-inset-bottom))] md:mx-0 md:min-h-[55dvh] md:rounded-lg md:pb-3" aria-label="대화 내용"><MessageList messages={chat.messages} myId={chat.room.myRole === 'BUYER' ? chat.room.buyerId : chat.room.sellerId} token={token} /><div ref={latest} className="min-h-px" aria-label="최신 메시지 위치" /></section>
+      <section className="-mx-4 min-h-[calc(100dvh-12rem)] px-4 pt-3 pb-[calc(11rem+env(safe-area-inset-bottom))] md:mx-0 md:min-h-[55dvh] md:rounded-lg md:pb-3" aria-label="대화 내용"><MessageList messages={chat.messages} myId={myId} token={token} /><div ref={latest} className="min-h-px" aria-label="최신 메시지 위치" /></section>
       {!!chat.readError && <p className="text-center text-xs text-ink-secondary">읽음 상태를 동기화하지 못했어요. <button type="button" className="font-bold underline" onClick={() => void chat.read(latestId, true)}>재시도</button></p>}
       <OrderChatComposer token={token} roomId={roomId} onSent={chat.sent} onAccessError={chat.failAccess} />
+      {/* 모바일에서는 입력창이 fixed라 대화 영역의 하단 여백 끝이, 데스크톱에서는 입력창 아래가 문서 끝이다.
+          이 지점을 화면 아래에 맞추면 두 배치 모두 최신 메시지가 입력창 바로 위에 온다. */}
+      <div ref={bottom} aria-hidden="true" />
     </>}
   </div>
 }
