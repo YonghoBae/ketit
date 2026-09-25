@@ -367,4 +367,96 @@ describe('임박 공연 — 전용 엔드포인트', () => {
     expect(await screen.findByText('이 날짜에는 임박 공연이 없어요')).toBeInTheDocument()
     expect(calendar.mock.calls.map(([only]) => only.from)).toEqual(['2027-02-01', '2027-02-01'])
   })
+
+  /**
+   * 날짜 없이 들어오면 공연이 있는 가장 가까운 날로 연다(2026-09-25 배포본 실측 재현 —
+   * 오늘 0개, 26일 24개, 27일 16개). 기대값이 날짜에 달려 있어 여기서만 `Date`를 고정한다.
+   * 타이머는 가짜로 바꾸지 않으므로 testing-library의 비동기 대기와 얽히지 않는다.
+   */
+  describe('날짜 없이 들어올 때', () => {
+    const september = [
+      { date: '2026-09-24', performanceCount: 9 },
+      { date: '2026-09-26', performanceCount: 24 },
+      { date: '2026-09-27', performanceCount: 16 },
+    ]
+
+    afterEach(() => vi.useRealTimers())
+
+    function atNoonOfSeptember25() {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date('2026-09-25T03:00:00Z'))
+    }
+
+    it('오늘이 비었으면 공연이 있는 가장 가까운 날을 고르고 주소에 남긴다', async () => {
+      atNoonOfSeptember25()
+      vi.spyOn(lastcall, 'loadLastcallCalendar').mockResolvedValue(september)
+      const list = vi.spyOn(lastcall, 'loadLastcall').mockImplementation(async (q) => (q.from === '2026-09-26'
+        ? { items: [row(1, '2026-09-26T10:00:00Z', '연극 A')], nextCursor: null, hasNext: false }
+        : emptyPage))
+      renderPage('/lastcall')
+
+      expect(await screen.findByText('연극 A')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '9월 26일, 임박 공연 24개' })).toHaveAttribute('aria-pressed', 'true')
+      // 지난 날(24일)은 공연이 있어도 고르지 않는다.
+      expect(screen.getByRole('button', { name: '9월 24일, 임박 공연 9개' })).toHaveAttribute('aria-pressed', 'false')
+      await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('date=2026-09-26'))
+      expect(screen.queryByText('이 날짜에는 임박 공연이 없어요')).not.toBeInTheDocument()
+      expect(list.mock.calls.some(([only]) => only.from === '2026-09-26')).toBe(true)
+    })
+
+    it('달력이 오기 전에는 오늘의 빈 상태를 먼저 그리지 않는다', async () => {
+      atNoonOfSeptember25()
+      let answer: (days: lastcall.LastcallDay[]) => void = () => {}
+      vi.spyOn(lastcall, 'loadLastcallCalendar').mockReturnValue(new Promise((resolve) => { answer = resolve }))
+      vi.spyOn(lastcall, 'loadLastcall').mockResolvedValue(emptyPage)
+      renderPage('/lastcall')
+
+      expect(await screen.findByText('임박 공연을 불러오는 중이에요.')).toBeInTheDocument()
+      expect(screen.queryByText('이 날짜에는 임박 공연이 없어요')).not.toBeInTheDocument()
+      await act(async () => answer(september))
+      await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('date=2026-09-26'))
+    })
+
+    it('날짜를 준 링크는 비어 있어도 그 날을 연다', async () => {
+      atNoonOfSeptember25()
+      vi.spyOn(lastcall, 'loadLastcallCalendar').mockResolvedValue(september)
+      vi.spyOn(lastcall, 'loadLastcall').mockResolvedValue(emptyPage)
+      renderPage('/lastcall?view=calendar&date=2026-09-25')
+
+      expect(await screen.findByText('이 날짜에는 임박 공연이 없어요')).toBeInTheDocument()
+      expect(await screen.findByRole('button', { name: '9월 25일, 오늘' })).toHaveAttribute('aria-pressed', 'true')
+      expect(screen.getByTestId('location')).toHaveTextContent('date=2026-09-25')
+    })
+
+    it('이번 달 남은 날에 공연이 없으면 오늘의 빈 상태에 머문다', async () => {
+      atNoonOfSeptember25()
+      vi.spyOn(lastcall, 'loadLastcallCalendar').mockResolvedValue([{ date: '2026-09-24', performanceCount: 9 }])
+      vi.spyOn(lastcall, 'loadLastcall').mockResolvedValue(emptyPage)
+      renderPage('/lastcall')
+
+      expect(await screen.findByText('이 날짜에는 임박 공연이 없어요')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '9월 25일, 오늘' })).toHaveAttribute('aria-pressed', 'true')
+      expect(screen.getByTestId('location')).not.toHaveTextContent('date=')
+    })
+
+    it('오늘에 공연이 있으면 오늘을 연다', async () => {
+      atNoonOfSeptember25()
+      vi.spyOn(lastcall, 'loadLastcallCalendar').mockResolvedValue([...september, { date: '2026-09-25', performanceCount: 3 }])
+      vi.spyOn(lastcall, 'loadLastcall').mockResolvedValue(emptyPage)
+      renderPage('/lastcall')
+
+      expect(await screen.findByRole('button', { name: '9월 25일, 오늘, 임박 공연 3개' })).toHaveAttribute('aria-pressed', 'true')
+    })
+  })
+
+  it('보기 토글은 44px이고 제목과 겹치는 안내문을 두지 않는다', async () => {
+    vi.spyOn(lastcall, 'loadLastcallCalendar').mockResolvedValue([])
+    vi.spyOn(lastcall, 'loadLastcall').mockResolvedValue(emptyPage)
+    renderPage('/lastcall?view=calendar&date=2027-02-01')
+
+    for (const name of ['달력 보기', '목록 보기']) expect(screen.getByRole('button', { name })).toHaveClass('min-h-11')
+    // `마감 임박`은 화면에 쓰지 않는 이름이다(frontend/CLAUDE.md 기능 이름 표).
+    expect(screen.queryByText(/마감 임박/)).not.toBeInTheDocument()
+    await screen.findByText('이 날짜에는 임박 공연이 없어요')
+  })
 })
