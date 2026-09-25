@@ -21,12 +21,25 @@ const previewPopular: PopularPerformances = {
     lowestUnitPrice: 0,
   })),
 }
-const quickLinks = [
-  { label: '오늘 마감', to: '/?lastcall=today' },
-  { label: '이번 주 공연', to: '/?lastcall=week' },
-  { label: '뮤지컬', query: '뮤지컬' },
-  { label: '콘서트', query: '콘서트' },
-]
+const kstDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' })
+
+/**
+ * 빠른 탐색 칩. 임박 공연 두 칩은 `/lastcall`로 직접 간다 — 예전 `/?lastcall=today`는
+ * `MarketEntry`의 리다이렉트 조건(`lastcall=1&view=calendar`)에 맞지 않아 홈에 머물렀다.
+ *
+ * `오늘 마감`은 **오늘 날짜를 명시한다.** `date`가 없으면 임박 공연 화면이 기본 날짜를 스스로
+ * 고르는데, 그 규칙은 "오늘"이 아닐 수 있다(가장 가까운 공연일). 칩이 말하는 것은 오늘이므로
+ * 오늘이 비어 있어도 오늘을 보여 준다. 날짜는 공연일과 같은 서울 기준이다.
+ * `이번 주 공연`은 목록 보기다 — 목록 보기가 오늘부터 7일을 보여 주고, 달력 주 단위 범위는 없다.
+ */
+function quickLinks(now: Date) {
+  return [
+    { label: '오늘 마감', to: `/lastcall?view=calendar&date=${kstDate.format(now)}` },
+    { label: '이번 주 공연', to: '/lastcall?view=list' },
+    { label: '뮤지컬', query: '뮤지컬' },
+    { label: '콘서트', query: '콘서트' },
+  ]
+}
 
 export default function SearchDiscovery({
   recent,
@@ -93,7 +106,7 @@ export default function SearchDiscovery({
       <section aria-labelledby="quick-searches">
         <h2 id="quick-searches" className="text-base font-extrabold text-ink">빠르게 둘러보기</h2>
         <div className="mt-3 flex flex-wrap gap-2">
-          {quickLinks.map((item) => item.query ? (
+          {quickLinks(new Date()).map((item) => item.query ? (
             <button key={item.label} type="button" onClick={() => onSearch(item.query!)} className="min-h-11 rounded-pill border border-line bg-surface px-4 text-sm font-semibold text-ink">{item.label}</button>
           ) : (
             <Link key={item.label} to={item.to!} className="inline-flex min-h-11 items-center rounded-pill border border-line bg-surface px-4 text-sm font-semibold text-ink">{item.label}</Link>
