@@ -425,7 +425,7 @@ Content-Type: image/png
 
 멱등성: 본질적으로 멱등하다(단조 증가). `Idempotency-Key`를 요구하지 않는다.
 
-부수 효과: `chat_room` 1행의 해당 컬럼 갱신. 알림·외부 호출 없음. 상대방에게 읽음 이벤트를 보내지 않는다 — 메시지별 읽음 표시를 만들지 않기 때문이다.
+부수 효과: `chat_room` 1행의 해당 컬럼 갱신과, 같은 트랜잭션에서 요청자가 받은 그 방의 안 읽은 `CHAT_MESSAGE_RECEIVED` 알림을 읽은 데까지 읽음으로 바꾸는 것(OFFER-CHAT-013 — 갱신 뒤 마커보다 큰 메시지가 남아 있으면 그 첫 메시지의 `created_at`보다 먼저 생긴 알림만, 없으면 그 방 전부). 새 알림 발행·외부 호출 없음. 상대방에게 읽음 이벤트를 보내지 않는다 — 메시지별 읽음 표시를 만들지 않기 때문이다.
 
 오류
 
@@ -438,7 +438,7 @@ Content-Type: image/png
 | `MESSAGE_NOT_IN_ROOM` | 422 | `lastReadMessageId`가 그 방의 메시지가 아님 |
 | `VALIDATION_FAILED` | 422 | `lastReadMessageId`가 양의 정수가 아님 |
 
-- **요구사항**: OFFER-CHAT-008
+- **요구사항**: OFFER-CHAT-008, OFFER-CHAT-013
 
 ---
 
@@ -912,7 +912,7 @@ Content-Type: image/png
 | 2 | `GET /api/chat-rooms/{roomId}` | USER | OFFER-CHAT-001, OFFER-CHAT-008 |
 | 3 | `GET /api/chat-rooms/{roomId}/messages` | USER | OFFER-CHAT-008, OFFER-CHAT-009, OFFER-CHAT-010 |
 | 4 | `POST /api/chat-rooms/{roomId}/messages` | USER | OFFER-CHAT-004, OFFER-CHAT-005, OFFER-CHAT-006, OFFER-CHAT-007, OFFER-CHAT-008, OFFER-CHAT-009 |
-| 5 | `POST /api/chat-rooms/{roomId}/read` | USER | OFFER-CHAT-008 |
+| 5 | `POST /api/chat-rooms/{roomId}/read` | USER | OFFER-CHAT-008, OFFER-CHAT-013 |
 | 6 | `DELETE /api/chat-rooms/{roomId}` | USER | OFFER-CHAT-011 |
 | 7 | `POST /api/chat-rooms/{roomId}/restore` | USER | OFFER-CHAT-011 |
 | 8 | `GET /api/chat-images/{imageId}` | USER | OFFER-CHAT-001, OFFER-CHAT-006 |
@@ -937,7 +937,7 @@ Content-Type: image/png
 | **채팅 보관 스케줄러** | 고정 지연 스케줄러(`getit.scheduling.chat-retention-interval`, 기본 1시간) | `buyer_hidden_at`·`seller_hidden_at`이 모두 30일보다 오래됐고, 주문이 `CONFIRMED`면 `performance_session.starts_at + 24h`가 지났으며(`ESCROW-STATE-006`), 그 주문의 `dispute` 행이 없고, `admin_dispute_chat_audit`에 그 방의 행이 없는 방을 한 번에 최대 500개 골라, 한 트랜잭션에서 `chat_message_image` → `chat_message` → `chat_room` 순서로 지운다. 커밋 뒤 첨부 이미지 파일도 지운다. 한쪽만 삭제한 방, 새 메시지로 삭제가 풀린 방은 대상이 아니다 | OFFER-CHAT-011, ESCROW-STATE-006 |
 | **커밋 이후 WebSocket 발행** | 메시지·제안 관련 모든 결과 트랜잭션의 `afterCommit` | §5의 `MESSAGE_CREATED`·`PRICE_OFFER_EVENT`를 발행한다. 발행 실패는 롤백·상태 변경을 유발하지 않으며 재전송 큐를 두지 않는다 | OFFER-CHAT-009, OFFER-CHAT-010 |
 
-### 6.3 요구사항 → 구현 지점 (28개 전수)
+### 6.3 요구사항 → 구현 지점 (29개)
 
 | 요구사항 | 구현 지점 |
 |---|---|
@@ -950,6 +950,7 @@ Content-Type: image/png
 | OFFER-CHAT-009 | 엔드포인트 4의 부수효과 3, §5.2 커밋 순서 불변식, 내부 트리거 5 |
 | OFFER-CHAT-010 | 엔드포인트 3의 `afterMessageId`, §5.3 재연결 복구 |
 | OFFER-CHAT-011 | 엔드포인트 6·7, `chat_room`의 `buyer_hidden_at`·`seller_hidden_at`, 엔드포인트 1의 일반·숨김 목록 조건과 `canHide`, 메시지 생성 시 자동 복원, 내부 트리거 채팅 보관 스케줄러 |
+| OFFER-CHAT-013 | 엔드포인트 5의 부수효과(그 방 `CHAT_MESSAGE_RECEIVED` 알림의 `read_at`) |
 | OFFER-OFFER-001 | 엔드포인트 7·9의 부수효과(공개가 불변, 매칭 미실행) |
 | OFFER-OFFER-002 | 엔드포인트 7의 400(스키마에 없는 필드), §1.4의 `minOfferedPrice` 파생값. 등록 스키마 자체는 LIST가 정본 |
 | OFFER-OFFER-003 | `listing-api.md`의 `offerAvailable`(자기 매물·`DUTCH`·`negotiable=false`·`AVAILABLE` 아님이면 false), 엔드포인트 7의 409 `OFFER_NOT_ALLOWED` |

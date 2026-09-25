@@ -151,6 +151,65 @@ class ChatApiTest {
                 .query(String.class).single()).isEqualTo("나간 뒤");
     }
 
+    /**
+     * 방을 읽으면 읽은 데까지의 그 방 채팅 알림도 읽음이 된다({@code OFFER-CHAT-013}). 헤더 종의
+     * 빨간 점이 이미 읽은 대화 때문에 남지 않게 한다.
+     *
+     * <p>아직 안 본 메시지의 알림, 다른 방의 채팅 알림, 같은 ref_id의 거래 알림, 이미 읽은 알림의
+     * 처음 읽은 시각은 건드리지 않는다.
+     */
+    @Test
+    void readingTheRoomMarksItsChatNotificationsReadUpToTheMarker() throws Exception {
+        long first = sendText("첫째");
+        long second = sendText("둘째");
+        sendText("셋째");
+        long otherRoomChat = insertNotification(SELLER, "CHAT_MESSAGE_RECEIVED", roomId + 1000, null);
+        long sameRefOrder = insertNotification(SELLER, "ORDER_PAID", roomId, null);
+        long alreadyRead = jdbc.sql("SELECT id FROM notification WHERE user_id=:u AND body='첫째'")
+                .param("u", SELLER).query(Long.class).single();
+        jdbc.sql("UPDATE notification SET read_at='2026-09-01 00:00:00.000000' WHERE id=:id")
+                .param("id", alreadyRead).update();
+
+        read(seller, second).andExpect(status().isOk()).andExpect(jsonPath("$.unreadCount").value(1));
+
+        assertThat(unreadChatBodies(SELLER)).containsExactly("셋째");
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM notification WHERE id=:id AND read_at='2026-09-01 00:00:00'")
+                .param("id", alreadyRead).query(Long.class).single()).as("처음 읽은 시각 유지").isOne();
+
+        read(seller, first).andExpect(status().isOk()).andExpect(jsonPath("$.lastReadMessageId").value(second));
+        assertThat(unreadChatBodies(SELLER)).containsExactly("셋째");
+
+        mvc.perform(get("/api/chat-rooms/" + roomId + "/messages").header("Authorization", bearer(seller)))
+                .andExpect(status().isOk());
+        assertThat(unreadChatBodies(SELLER)).as("조회는 읽음이 아니다").containsExactly("셋째");
+
+        long third = jdbc.sql("SELECT MAX(id) FROM chat_message WHERE room_id=:r").param("r", roomId)
+                .query(Long.class).single();
+        read(seller, third).andExpect(status().isOk()).andExpect(jsonPath("$.unreadCount").value(0));
+
+        assertThat(unreadChatBodies(SELLER)).isEmpty();
+        assertThat(jdbc.sql("SELECT id FROM notification WHERE user_id=:u AND read_at IS NULL ORDER BY id")
+                .param("u", SELLER).query(Long.class).list()).containsExactly(otherRoomChat, sameRefOrder);
+        mvc.perform(get("/api/notifications").header("Authorization", bearer(seller)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.unreadChatCount").value(1));
+    }
+
+    private List<String> unreadChatBodies(long userId) {
+        return jdbc.sql("""
+                SELECT body FROM notification
+                WHERE user_id=:u AND type='CHAT_MESSAGE_RECEIVED' AND ref_id=:r AND read_at IS NULL
+                ORDER BY id
+                """).param("u", userId).param("r", roomId).query(String.class).list();
+    }
+
+    private long insertNotification(long userId, String type, long refId, String readAt) {
+        jdbc.sql("""
+                INSERT INTO notification(user_id,type,ref_id,title,body,read_at,created_at)
+                VALUES (:u,:t,:r,'제목','본문',:readAt,NOW(6))
+                """).param("u", userId).param("t", type).param("r", refId).param("readAt", readAt).update();
+        return jdbc.sql("SELECT MAX(id) FROM notification").query(Long.class).single();
+    }
+
     private long chatNotifications() {
         return jdbc.sql("SELECT COUNT(*) FROM notification WHERE type = 'CHAT_MESSAGE_RECEIVED'")
                 .query(Long.class).single();

@@ -78,6 +78,16 @@ public class NotificationPublisher implements com.getit.contract.NotificationSer
     /**
      * {@inheritDoc}
      *
+     * <p>발행과 같은 이유로 {@code @Transactional}을 붙이지 않는다 — 방 읽음 트랜잭션에 얹힌다.
+     */
+    @Override
+    public void markChatRoomRead(Long userId, Long roomId, Instant createdBefore) {
+        notificationRepository.markChatRoomRead(userId, roomId, createdBefore, Instant.now());
+    }
+
+    /**
+     * {@inheritDoc}
+     *
      * <p>합치기 키를 받지 않는다. 채팅과 달리 건마다 다른 사건이라, 합치면 어느 건인지 알 수 없다.
      */
     @Override
