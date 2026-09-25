@@ -21,6 +21,7 @@ import com.getit.payment.PaymentRepository;
 import com.getit.refund.RefundRepository;
 import com.getit.settlement.SettlementRepository;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -642,31 +643,47 @@ class DisputeApiTest {
     }
 
     @Test
-    @DisplayName("분쟁 알림 SMS 대기줄 경로는 dispute.id가 아니라 주문 id를 쓴다 (AP-NOTIFY-001)")
-    void disputeSmsLinksToOrderNotDispute() throws Exception {
+    @DisplayName("분쟁 접수·판정 알림 경로는 두 당사자 모두 분쟁 상세(/disputes/{disputeId})다 (AP-NOTIFY-001)")
+    void disputeNotificationsLinkToDisputeDetail() throws Exception {
         // SMS를 대기줄에 넣으려면 켜짐 설정과 인증된 번호가 있어야 한다(ACC-PHONE-004).
-        jdbcClient.sql("""
-                        UPDATE `user` SET phone_number = '01077778888', phone_verified_at = NOW(6)
-                         WHERE id = :id
-                        """).param("id", BUYER).update();
-        jdbcClient.sql("""
-                        INSERT INTO notification_channel_setting (user_id, channel, enabled, updated_at)
-                        VALUES (:userId, 'SMS', TRUE, NOW(6))
-                        """).param("userId", BUYER).update();
+        enableSms(BUYER, "01077778888");
+        enableSms(SELLER, "01077779999");
 
         long disputeId = openAndGetId();
+        resolve(disputeId, "SELLER_WON", 0, 1).andExpect(status().isOk());
 
-        // 두 값이 달라야 이 테스트가 무언가를 판별한다.
+        // 두 값이 달라야 주문 id와 분쟁 id를 혼동했는지 판별된다.
         assertThat(disputeId).isNotEqualTo(orderId);
         // 발송은 여기서 하지 않는다 — 대기줄 등록까지만 확인한다(AP-NOTIFY-001).
         org.mockito.Mockito.verifyNoInteractions(smsSender);
-        String path = jdbcClient.sql("""
-                        SELECT path FROM notification_delivery
-                         WHERE user_id = :userId AND channel = 'SMS'
-                        """).param("userId", BUYER).query(String.class).single();
-        assertThat(path)
-                .isEqualTo("/trade/" + orderId + "/dispute")
-                .doesNotContain("/trade/" + disputeId + "/dispute");
+        for (long userId : new long[] {BUYER, SELLER}) {
+            List<String> paths = jdbcClient.sql("""
+                            SELECT d.path FROM notification_delivery d
+                              JOIN notification n ON n.id = d.notification_id
+                             WHERE d.user_id = :userId AND d.channel = 'SMS'
+                               AND n.type IN ('DISPUTE_OPENED', 'DISPUTE_RESOLVED')
+                            """).param("userId", userId).query(String.class).list();
+            // 접수 한 건 + 판정 한 건. 접수 폼(/trade/{orderId}/dispute)은 분쟁이 이미 있으면 오류다.
+            assertThat(paths).as("user %d", userId)
+                    .hasSize(2)
+                    .containsOnly("/disputes/" + disputeId);
+        }
+
+        // 판매자도 그 경로가 부르는 상세를 볼 수 있어야 같은 경로를 줄 수 있다.
+        mockMvc.perform(get("/api/disputes/" + disputeId)
+                        .header("Authorization", "Bearer " + sellerToken))
+                .andExpect(status().isOk());
+    }
+
+    private void enableSms(long userId, String phoneNumber) {
+        jdbcClient.sql("""
+                        UPDATE `user` SET phone_number = :phone, phone_verified_at = NOW(6)
+                         WHERE id = :id
+                        """).param("phone", phoneNumber).param("id", userId).update();
+        jdbcClient.sql("""
+                        INSERT INTO notification_channel_setting (user_id, channel, enabled, updated_at)
+                        VALUES (:userId, 'SMS', TRUE, NOW(6))
+                        """).param("userId", userId).update();
     }
 
     // ---- 도우미 -----------------------------------------------------------

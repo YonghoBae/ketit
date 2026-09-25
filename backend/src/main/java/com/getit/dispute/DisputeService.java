@@ -179,10 +179,10 @@ public class DisputeService {
 
         notificationService.notify(order.getBuyerId(), "DISPUTE_OPENED", dispute.getId(),
                 "분쟁이 접수되었습니다", "확인 후 결과를 알려 드리겠습니다.",
-                disputePath(order.getId()));
+                disputePath(dispute.getId()));
         notificationService.notify(context.sellerId(), "DISPUTE_OPENED", dispute.getId(),
                 "구매자가 분쟁을 접수했습니다", "확인이 끝날 때까지 정산이 보류됩니다.",
-                disputePath(order.getId()));
+                disputePath(dispute.getId()));
 
         return DisputeResponse.of(dispute, order, stored);
     }
@@ -464,9 +464,9 @@ public class DisputeService {
                 : "거래가 확정되어 정산이 진행됩니다.";
 
         notificationService.notify(order.getBuyerId(), "DISPUTE_RESOLVED", dispute.getId(),
-                title, buyerBody, disputePath(order.getId()));
+                title, buyerBody, disputePath(dispute.getId()));
         notificationService.notify(sellerId, "DISPUTE_RESOLVED", dispute.getId(), title, sellerBody,
-                disputePath(order.getId()));
+                disputePath(dispute.getId()));
     }
 
     // ---- 내부 -----------------------------------------------------------
@@ -517,13 +517,15 @@ public class DisputeService {
     }
 
     /**
-     * 분쟁 화면 경로.
+     * 분쟁 알림이 여는 화면 경로 — 분쟁 상세다.
      *
-     * <p><b>{@code dispute.id}가 아니라 주문 id를 쓴다.</b> 알림의 {@code refId}는 분쟁
-     * 식별자인데 화면 경로는 주문 아래에 있다 — 이 둘을 혼동하면 남의 주문으로 가거나 404다.
+     * <p><b>주문 아래의 {@code /trade/{orderId}/dispute}가 아니다.</b> 그건 접수 폼이라, 분쟁이
+     * 이미 있는 주문에서 열면 오류다(접수·판정 알림은 전부 분쟁이 생긴 뒤에 나간다). 분쟁 상세
+     * ({@code GET /api/disputes/{disputeId}})는 구매자·판매자 둘 다 볼 수 있으므로 두 당사자에게
+     * 같은 경로를 준다. 알림의 {@code refId}도 같은 {@code dispute.id}다.
      */
-    private static String disputePath(Long orderId) {
-        return "/trade/" + orderId + "/dispute";
+    private static String disputePath(Long disputeId) {
+        return "/disputes/" + disputeId;
     }
 
 }
