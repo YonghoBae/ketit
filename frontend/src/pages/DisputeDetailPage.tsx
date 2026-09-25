@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link, Navigate, useParams } from 'react-router'
+import { Link, Navigate, useLocation, useParams } from 'react-router'
 import type { Dispute } from '../api'
 import { useAuth } from '../auth/AuthProvider'
 import Button from '../features/common/Button'
@@ -17,6 +17,7 @@ const reasons: Record<string, string> = {
 export default function DisputeDetailPage() {
   const { disputeId } = useParams()
   const { token: authToken } = useAuth()
+  const location = useLocation()
   const token = disputeToken(authToken)
   const id = disputeId && /^[1-9]\d*$/.test(disputeId) ? Number(disputeId) : null
   const [data, setData] = useState<Dispute | null>(null)
@@ -36,7 +37,7 @@ export default function DisputeDetailPage() {
     return () => { active = false }
   }, [id, token])
   if (!id) return <Navigate to="/my/purchases" replace />
-  if (!token) return <Navigate to="/login" replace />
+  if (!token) return <Navigate to="/login" replace state={{ from: `${location.pathname}${location.search}` }} />
 
   const openEvidence = async (evidenceId: number, name: string) => {
     try {

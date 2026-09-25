@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, Navigate } from 'react-router'
+import { Link, Navigate, useLocation } from 'react-router'
 import type { MyDisputeItem } from '../../api'
 import { useAuth } from '../../auth/AuthProvider'
 import { ErrorState, LoadingState } from '../../features/common/AsyncState'
@@ -19,6 +19,7 @@ const reasonLabels: Record<MyDisputeItem['reason'], string> = {
 
 export default function DisputeListPage() {
   const { token: authToken } = useAuth()
+  const location = useLocation()
   const token = disputeToken(authToken)
   const [items, setItems] = useState<MyDisputeItem[] | null>(null)
   const [error, setError] = useState<unknown>(null)
@@ -48,7 +49,7 @@ export default function DisputeListPage() {
     finally { setLoadingMore(false) }
   }
 
-  if (!token) return <Navigate to="/login" replace />
+  if (!token) return <Navigate to="/login" replace state={{ from: `${location.pathname}${location.search}` }} />
 
   return <div className="grid gap-4">
     <h1 className="sr-only">분쟁 심사 내역</h1>

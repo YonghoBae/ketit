@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Navigate, useNavigate, useParams } from 'react-router'
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router'
 import { ApiError, type DisputeReason, type Order } from '../api'
 import { useAuth } from '../auth/AuthProvider'
 import { USE_MOCK_API } from '../config/runtime'
@@ -24,6 +24,7 @@ export default function DisputePage() {
   const { orderId } = useParams()
   const navigate = useNavigate()
   const { token: authToken } = useAuth()
+  const location = useLocation()
   const token = disputeToken(authToken)
   const { getOrder, disputeOrder } = useStore()
   // 숫자 주문번호(채팅·주문 상세에서 오는 경로)는 API 계열 주문을 읽고,
@@ -51,7 +52,7 @@ export default function DisputePage() {
   }, [orderId, token, numericOrder])
 
   if (!orderId) return <Navigate to="/my/purchases" replace />
-  if (!token) return <Navigate to="/login" replace />
+  if (!token) return <Navigate to="/login" replace state={{ from: `${location.pathname}${location.search}` }} />
   const requestToken = token
   if (USE_MOCK_API && !numericOrder && !previewOrder) return <Navigate to="/" replace />
   if (loading) return <LoadingState message="주문의 문제 신고 가능 상태를 확인하는 중이에요." />
