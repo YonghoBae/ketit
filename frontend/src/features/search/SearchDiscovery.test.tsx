@@ -1,10 +1,26 @@
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import SearchDiscovery from './SearchDiscovery'
 import { recentSearchLabel } from './recentSearchLabel'
 
 describe('SearchDiscovery', () => {
+  afterEach(() => { vi.useRealTimers() })
+
+  it('임박 공연 칩은 임박 공연 화면으로 간다 — 오늘은 서울 기준 오늘 날짜를 명시한다', () => {
+    // 서울 2026-09-26 00:30, UTC로는 아직 25일이다. 날짜가 UTC로 계산되면 하루 어긋난다.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-09-25T15:30:00Z'))
+    render(
+      <MemoryRouter>
+        <SearchDiscovery recent={[]} onSearch={vi.fn()} onRemove={vi.fn()} onClear={vi.fn()} />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByRole('link', { name: '오늘 마감' })).toHaveAttribute('href', '/lastcall?view=calendar&date=2026-09-26')
+    expect(screen.getByRole('link', { name: '이번 주 공연' })).toHaveAttribute('href', '/lastcall?view=list')
+  })
+
   it('긴 최근 검색어가 화면 폭을 밀지 않고 말줄임 처리된다', () => {
     const query = '공백없이아주긴최근검색어'.repeat(20)
     render(
