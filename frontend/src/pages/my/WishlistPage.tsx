@@ -1,8 +1,8 @@
-import { useState } from 'react'
 import { useBackBarTitle } from '../../AppShell/backBarTitle'
 import { refCard } from '../../features/my/derive'
 import { DealCard, EmptyNote, HeartButton, TabBar } from '../../features/my/ui'
 import { useStore } from '../../data/store'
+import { useWishlistTab } from './wishlistTab'
 
 /**
  * 원본 `wishlist` 5804. 탭 카운트는 배열에서 계산한다.
@@ -13,7 +13,8 @@ import { useStore } from '../../data/store'
  */
 export default function WishlistPage() {
   const { wishlist, recentlyViewed, tickets, reverseListings, toggleWishlist } = useStore()
-  const [tab, setTab] = useState('wished')
+  // 탭은 실제 화면과 같이 `?tab=viewed`에 둔다.
+  const [tab, setTab] = useWishlistTab()
   useBackBarTitle(tab === 'wished' ? `찜한 공연 (${wishlist.length})` : `최근 본 공연 (${recentlyViewed.length})`)
 
   const shown = tab === 'wished' ? wishlist : recentlyViewed

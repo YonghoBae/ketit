@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, RouterProvider, createMemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import ApiRecentViewedPage from './ApiRecentViewedPage'
 import ApiWishlistPage from './ApiWishlistPage'
@@ -107,4 +107,35 @@ it('찜한 것이 없으면 둘러보기 경로를 준다', async () => {
 
   expect(await screen.findByText('찜한 공연이 없어요')).toBeInTheDocument()
   expect(screen.getByRole('link', { name: '공연 둘러보기' })).toHaveAttribute('href', '/')
+})
+
+it('찜/최근 본 탭은 ?tab=viewed에 남고 모르는 값은 찜 탭이다', async () => {
+  stubApi({
+    '/api/performances/wishes': { items: [{ ...soldOut, wishedAt: '2026-09-16T12:00:00Z' }] },
+    '/api/performances/viewed': { items: [{ ...withListings, viewedAt: '2026-09-17T00:00:00Z', wished: false }] },
+  })
+  const router = createMemoryRouter([
+    { path: '/my/wishlist', element: <ApiWishlistPage /> },
+    { path: '/performances/:performanceId', element: <p>공연 상세</p> },
+  ], { initialEntries: ['/my/wishlist?tab=nope'] })
+  render(<RouterProvider router={router} />)
+
+  expect(await screen.findByText('연극 라면')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '찜한 공연' })).toHaveAttribute('aria-pressed', 'true')
+
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: '최근 본' }))
+  expect(router.state.location.search).toBe('?tab=viewed')
+  expect(router.state.historyAction).toBe('REPLACE')
+  expect(await screen.findByText('아이유 콘서트')).toBeInTheDocument()
+
+  // 공연을 봤다 뒤로 와도 `최근 본`이다 — useState였을 때는 `찜한 공연`으로 돌아갔다.
+  await router.navigate('/performances/7')
+  await screen.findByText('공연 상세')
+  await router.navigate(-1)
+  expect(await screen.findByText('아이유 콘서트')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '최근 본' })).toHaveAttribute('aria-pressed', 'true')
+
+  await user.click(screen.getByRole('button', { name: '찜한 공연' }))
+  expect(router.state.location.search).toBe('')
 })

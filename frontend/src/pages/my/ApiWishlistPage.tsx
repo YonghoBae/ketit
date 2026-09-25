@@ -5,6 +5,7 @@ import { useAuth } from '../../auth/AuthProvider'
 import PerformanceShelf from '../../features/market/PerformanceShelf'
 import { useShelf, useWishToggle } from '../../features/market/shelf'
 import { TabBar } from '../../features/my/ui'
+import { useWishlistTab } from './wishlistTab'
 
 /**
  * 찜한 공연(`PERF-WISH-002`).
@@ -31,7 +32,7 @@ function wishedOf(item: ShelfItem | undefined) {
 
 export default function ApiWishlistPage() {
   const { token } = useAuth()
-  const [tab, setTab] = useState<'wished' | 'viewed'>('wished')
+  const [tab, setTab] = useWishlistTab()
   // 두 탭이 서로 다른 타입을 준다. 반환 타입을 적지 않으면 추론이
   // `Promise<{items: Wished[]}> | Promise<{items: Viewed[]}>`가 되고, useShelf가 요구하는
   // `Promise<{items: T[]}>` 한 꼴로 합쳐지지 않는다(빌드 67이 여기서 깨졌다).
@@ -80,7 +81,7 @@ export default function ApiWishlistPage() {
       <h1 className="sr-only">찜한 공연</h1>
       <TabBar
         active={tab}
-        onSelect={(id) => { setRemoved(new Set()); setTab(id as 'wished' | 'viewed') }}
+        onSelect={(id) => { setRemoved(new Set()); setTab(id) }}
         // 건수를 적지 않는다. 두 목록 다 20건씩 커서로 받아 총건수를 모르고,
         // 받은 페이지 길이를 총건수인 양 적으면 틀린 수가 된다(TabBar 주석).
         tabs={[{ id: 'wished', label: '찜한 공연' }, { id: 'viewed', label: '최근 본' }]}
