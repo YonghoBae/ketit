@@ -1,10 +1,9 @@
 import { useMemo, useState } from 'react'
-import { Link, Navigate, useLocation, useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import type { SearchChip, SearchFilters } from '../api/catalog'
 import { useFilterOptions } from '../api/useFilterOptions'
 import { useListingSearch } from '../api/useListingSearch'
-import { useAuth } from '../auth/AuthProvider'
-import { ErrorState, LoadingState } from '../features/common/AsyncState'
+import { ErrorState } from '../features/common/AsyncState'
 import { ListingListSkeleton } from '../features/common/Skeleton'
 import ApiListingCard from '../features/market/ApiListingCard'
 import SearchField from '../features/market/SearchField'
@@ -28,10 +27,11 @@ const PAGE = 40
  * <p>필터 항목은 `SRCH-FLT-001`의 열 개 닫힌 집합이고 정렬은 낮은가격순 하나뿐이므로
  * (`SRCH-FLT-002`) 화면의 무게는 전부 필터에 있다. 값마다 건수를 보여주는 것이 그 무게를
  * 감당하는 방법이다 — 누르기 전에 결과를 알 수 있다.
+ *
+ * <p>로그인을 묻지 않는다. 검색과 필터 옵션은 공개 읽기다(`docs/api/search-api.md` §3) —
+ * 홈 검색창을 누른 손님을 로그인 화면으로 돌려보내면 둘러볼 방법이 없다.
  */
 export default function ApiSearchPage() {
-  const { token, loading: authLoading } = useAuth()
-  const location = useLocation()
   const [params, setParams] = useSearchParams()
   const [selected, setSelected] = useState<SearchFilters>({})
   const [sheetOpen, setSheetOpen] = useState(false)
@@ -45,8 +45,8 @@ export default function ApiSearchPage() {
     () => ({ ...selected, keyword: q.trim() || undefined }),
     [selected, q],
   )
-  const { options } = useFilterOptions(filters, Boolean(token) && searched && !queryTooLong)
-  const result = useListingSearch({ ...filters, limit: PAGE }, Boolean(token) && searched && !queryTooLong)
+  const { options } = useFilterOptions(filters, searched && !queryTooLong)
+  const result = useListingSearch({ ...filters, limit: PAGE }, searched && !queryTooLong)
 
   // 걸린 조건을 칩으로 되돌린다. 화면에 보이지 않는 조건이 검색에 걸리지 않게 하려는 것이다.
   // 검색어와 장르는 칩으로 만들지 않는다 — 검색창과 장르 줄이 이미 그 상태를 보여주고
@@ -57,11 +57,6 @@ export default function ApiSearchPage() {
   )
 
   const genres = options.genres
-
-  if (authLoading) return <LoadingState message="로그인 정보를 확인하는 중이에요." />
-  if (!token) {
-    return <Navigate to="/login" replace state={{ from: `${location.pathname}${location.search}` }} />
-  }
 
   const drop = (chip: SearchChip) => setSelected((current) => remove(current, chip))
   const search = (query: string) => {

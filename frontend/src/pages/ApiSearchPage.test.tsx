@@ -1,8 +1,15 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import ApiSearchPage from './ApiSearchPage'
+
+// 테스트 모드의 기본 인증 문맥은 목업 토큰을 들고 있다. 손님 상태를 재현하려면 직접 비운다.
+const auth = vi.hoisted(() => ({ token: 'mock-token' as string | null }))
+vi.mock('../auth/AuthProvider', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../auth/AuthProvider')>()),
+  useAuth: () => ({ token: auth.token, user: null, loading: false }),
+}))
 
 const listing = {
   listingId: 31, performanceId: 7, sessionId: 9, sessionStartsAt: '2026-09-20T19:30:00+09:00',
@@ -51,9 +58,36 @@ function stubApi() {
   return urls
 }
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  auth.token = 'mock-token'
+})
 
 describe('ApiSearchPage', () => {
+  // 검색과 필터 옵션은 공개 읽기다(docs/api/search-api.md §3). 홈 검색창을 누른 손님이
+  // 로그인 화면으로 튕기던 것을 막는다.
+  it('로그인하지 않아도 검색하고 필터 옵션을 받는다 — 토큰 없이 부른다', async () => {
+    auth.token = null
+    const urls = stubApi()
+    const fetchMock = vi.mocked(fetch)
+    render(
+      <MemoryRouter initialEntries={['/search?q=아이유']}>
+        <Routes>
+          <Route path="/search" element={<ApiSearchPage />} />
+          <Route path="/login" element={<p>로그인 화면</p>} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('아이유 콘서트')).toBeInTheDocument()
+    expect(screen.queryByText('로그인 화면')).not.toBeInTheDocument()
+    expect(await screen.findByRole('group', { name: '장르' })).toBeInTheDocument()
+    expect(urls.some((url) => url.includes('/api/search/listings'))).toBe(true)
+    expect(urls.some((url) => url.includes('/api/search/filter-options'))).toBe(true)
+    const searchCalls = fetchMock.mock.calls.filter(([input]) => String(input).includes('/api/search/'))
+    searchCalls.forEach(([, init]) => expect(new Headers(init?.headers).has('Authorization')).toBe(false))
+  })
+
   // 검색을 챗봇으로 바꾸지 않았다는 것을 이 단언이 지킨다. 검색 화면에는 검색창과 필터가
   // 있고, 챗봇은 링크로 따로 들어간다.
   it('검색이 실패하면 다시 시도할 수 있다 — 화면을 떠났다 오지 않아도 된다', async () => {
