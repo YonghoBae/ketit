@@ -9,11 +9,22 @@ import { useEffect, useState } from 'react'
  *
  * <p>하단 탭 위에 띄우고 잠시 뒤 스스로 사라진다. 실패는 이걸로 알리지 않는다 — 오류는
  * 사라지면 안 되므로 `ErrorState`가 본문에 남긴다.
+ *
+ * <p>**`role="status"` 상자는 메시지가 없어도 비워 둔 채 그려 둔다.** 라이브 영역을 메시지와
+ * 함께 새로 마운트하면 스크린리더가 영역을 등록하기 전에 내용이 들어와 첫 알림을 읽지 않는
+ * 경우가 있다(특히 iOS VoiceOver). 영역은 그대로 두고 안의 글자만 바꾼다.
  */
 export default function Toast({ message, onDone, duration = 4000 }: { message: string; onDone: () => void; duration?: number }) {
-  if (!message) return null
-  // 메시지가 바뀌면 새 컴포넌트를 마운트해 퇴장 상태를 자연스럽게 초기화한다.
-  return <ToastMessage key={message} message={message} onDone={onDone} duration={duration} />
+  return (
+    <div
+      role="status"
+      className="pointer-events-none fixed inset-x-0 z-40 flex justify-center px-4
+        bottom-[calc(5.5rem+env(safe-area-inset-bottom))] md:bottom-8"
+    >
+      {/* 메시지가 바뀌면 새 컴포넌트를 마운트해 퇴장 상태를 자연스럽게 초기화한다. */}
+      {message && <ToastMessage key={message} message={message} onDone={onDone} duration={duration} />}
+    </div>
+  )
 }
 
 function ToastMessage({ message, onDone, duration }: { message: string; onDone: () => void; duration: number }) {
@@ -26,12 +37,6 @@ function ToastMessage({ message, onDone, duration }: { message: string; onDone: 
   }, [message, duration, onDone])
 
   return (
-    <div
-      role="status"
-      className={`pointer-events-none fixed inset-x-0 z-40 flex justify-center px-4 transition-opacity duration-200 motion-reduce:transition-none ${leaving ? 'opacity-0' : 'opacity-100'}
-        bottom-[calc(5.5rem+env(safe-area-inset-bottom))] md:bottom-8`}
-    >
-      <p className="max-w-sm rounded-pill bg-ink px-4 py-3 text-center text-sm font-semibold text-white shadow-lg">{message}</p>
-    </div>
+    <p className={`max-w-sm rounded-pill bg-ink px-4 py-3 text-center text-sm font-semibold text-white shadow-lg transition-opacity duration-200 motion-reduce:transition-none ${leaving ? 'opacity-0' : 'opacity-100'}`}>{message}</p>
   )
 }

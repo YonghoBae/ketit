@@ -21,4 +21,9 @@ describe('HomeShelf', () => {
     render(<MemoryRouter><HomeShelf title="신규 티켓" label="목록"><li>카드</li></HomeShelf></MemoryRouter>)
     expect(screen.queryByRole('link', { name: /전체보기/ })).not.toBeInTheDocument()
   })
+
+  it('전체보기는 글자가 작아도 44px 높이로 누를 수 있다', () => {
+    render(<MemoryRouter><HomeShelf title="인기 순위" to="/ranking" label="목록"><li>카드</li></HomeShelf></MemoryRouter>)
+    expect(screen.getByRole('link', { name: /전체보기/ })).toHaveClass('inline-flex', 'min-h-11')
+  })
 })

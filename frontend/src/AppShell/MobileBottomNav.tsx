@@ -47,7 +47,10 @@ export default function MobileBottomNav() {
                 </span>
               )}
             </span>
-            <span className={`whitespace-nowrap text-[11px] leading-none ${active ? 'font-extrabold' : 'font-bold'}`}>{tab.label}</span>
+            {/* 큰 글꼴(150%)에서 `마이페이지`가 칸 폭(약 79px)을 넘어 옆 탭 라벨과 겹쳤다.
+                칸 안에서 말줄임으로 자른다. `truncate`가 넘침을 가리므로 줄 높이를 `leading-none`
+                보다 넉넉히 두어 한글 글리프 위아래가 잘리지 않게 한다. */}
+            <span className={`max-w-full truncate px-0.5 text-[11px] leading-tight ${active ? 'font-extrabold' : 'font-bold'}`}>{tab.label}</span>
           </Link>
         )
       })}

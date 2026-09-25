@@ -104,8 +104,10 @@ export default function SearchField({
           type="button"
           onClick={clear}
           aria-label="검색어 지우기"
-          className="grid size-7 shrink-0 place-items-center rounded-full bg-soft text-ink-secondary"
+          className="-mx-2 grid size-11 shrink-0 place-items-center text-ink-secondary"
         >
+          {/* 보이는 원은 28px 그대로 두고 버튼 상자만 44px로 키운다(MOBILE_UI.md). */}
+          <span className="grid size-7 place-items-center rounded-full bg-soft">
           <svg
             viewBox="0 0 24 24"
             width={14}
@@ -118,13 +120,14 @@ export default function SearchField({
           >
             <path d="M6 6l12 12M18 6L6 18" />
           </svg>
+          </span>
         </button>
       )}
       <button
         type="button"
         onClick={submit}
         aria-label="검색 실행"
-        className="grid size-9 shrink-0 place-items-center rounded-full text-brand-green transition-colors hover:bg-green-soft"
+        className="-mr-1 grid size-11 shrink-0 place-items-center rounded-full text-brand-green transition-colors hover:bg-green-soft"
       >
         <SearchIcon className="size-5" />
       </button>
