@@ -24,14 +24,21 @@ import Button from './Button'
  * <p>`<dialog>`를 떠나면서 얻는 것이 하나 더 있다. 네이티브 dialog는 닫히는 순간 요소가
  * 사라져 **나갈 때 전환을 줄 수 없었다.** Radix는 닫힘 상태(`data-state="closed"`)를 잠깐
  * 유지하므로 들어올 때와 나갈 때 모두 움직인다.
+ *
+ * <p>`viewer`는 사진 한 장을 크게 보는 검은 전체 화면이다(채팅 사진). 흰 상자·제목 줄 없이
+ * 닫기 버튼만 위에 띄우고, 제목은 대화상자 이름으로만 남긴다. 모달로 만든 까닭은 포커스
+ * 가둠·Escape·배경 스크롤 잠금을 그대로 받기 위해서다. 핀치 확대는 막지 않는다 — Radix의
+ * 스크롤 잠금은 `allowPinchZoom`으로 두 손가락 제스처를 통과시키고, 여기서도 `touch-action`을
+ * 걸지 않는다.
  */
-export default function Modal({ open, onClose, title, children, placement = 'center', tall = false }: {
+export default function Modal({ open, onClose, title, children, placement = 'center', tall = false, viewer = false }: {
   open: boolean
   onClose: () => void
   title: string
   children: ReactNode
   placement?: 'center' | 'bottom'
   tall?: boolean
+  viewer?: boolean
 }) {
   const bottom = placement === 'bottom'
   // 닫힌 뒤 포커스를 여는 버튼으로 돌려놓는다. Radix는 `Dialog.Trigger`를 쓸 때만 그 버튼을
@@ -48,7 +55,7 @@ export default function Modal({ open, onClose, title, children, placement = 'cen
       <Dialog.Portal>
         {/* daisyUI의 `.modal`은 `<dialog>`를 전제로 `[open]`에서 보이게 되어 있다. Radix는
             열릴 때만 렌더하므로 `modal-open`으로 같은 상태를 만든다. */}
-        <Dialog.Overlay className="modal-backdrop-fade fixed inset-0 z-[999] bg-black/40" />
+        <Dialog.Overlay className={`modal-backdrop-fade fixed inset-0 z-[999] ${viewer ? 'bg-black' : 'bg-black/40'}`} />
         {/* 나가는 움직임은 `index.css`의 키프레임이 준다. Radix가 `animationend`를 기다려
             요소를 떼므로 transition으로는 즉시 사라진다. */}
         <Dialog.Content
@@ -59,8 +66,16 @@ export default function Modal({ open, onClose, title, children, placement = 'cen
             event.preventDefault()
             back.focus()
           }}
-          className={`modal modal-open pointer-events-none text-ink ${bottom ? 'modal-bottom sm:modal-middle' : ''}`}
+          className={viewer ? 'fixed inset-0 z-[1000] grid place-items-center bg-black text-white' : `modal modal-open pointer-events-none text-ink ${bottom ? 'modal-bottom sm:modal-middle' : ''}`}
         >
+          {viewer ? <>
+            <Dialog.Title className="sr-only">{title}</Dialog.Title>
+            {children}
+            <Dialog.Close asChild>
+              {/* 사진 위에 떠 있으므로 배경을 반투명 검정으로 깐다 — 흰 사진 위에서도 보인다. */}
+              <button type="button" aria-label="닫기" className="absolute right-[max(0.5rem,env(safe-area-inset-right))] top-[max(0.5rem,env(safe-area-inset-top))] grid size-11 place-items-center rounded-full bg-black/60 text-2xl leading-none text-white hover:bg-black/80">×</button>
+            </Dialog.Close>
+          </> : (
           <div className={`modal-box pointer-events-auto border border-line bg-surface shadow-lg ${
             !bottom ? 'overscroll-contain max-h-[85dvh] w-[calc(100%-2rem)] max-w-lg'
               : tall ? 'flex h-dvh max-h-dvh flex-col overflow-hidden rounded-none p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:h-[85dvh] sm:max-h-[85dvh] sm:max-w-2xl sm:rounded-2xl'
@@ -81,6 +96,7 @@ export default function Modal({ open, onClose, title, children, placement = 'cen
                 브라우저가 바로 그 바 뒤에 붙여 놓지 않게 아래 여백을 준다. */}
             {tall ? <div className="-mx-4 flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain px-4 [&_input]:scroll-mb-24 [&_select]:scroll-mb-24 [&_textarea]:scroll-mb-24">{children}</div> : children}
           </div>
+          )}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
