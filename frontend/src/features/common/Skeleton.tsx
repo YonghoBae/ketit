@@ -32,7 +32,7 @@ export function ListingCardSkeleton() {
  *
  * 기본값 `layout="grid"`는 `sm` 이상에서 2~4열로 펼치는 화면(`ApiSearchPage`·`PerformanceShelf`·
  * `PopularShelfSection`)이 쓰는 모양이라 그대로 둔다. `layout="list"`는 모든 폭에서 세로
- * 한 줄로 쌓는 화면(`RecentListingsSection`처럼 캐로셀·그리드가 아닌 목록)을 위한 것이다 —
+ * 한 줄로 쌓는 화면(`RankingPage`처럼 캐로셀·그리드가 아닌 목록)을 위한 것이다 —
  * 실제 목록이 항상 `flex flex-col`인데 스켈레톤만 태블릿 이상에서 그리드로 펼치면, 데이터가
  * 오는 순간 열이 줄어들며 레이아웃이 튄다.
  */

@@ -11,7 +11,8 @@
 - 서버가 준 `currentUnitPrice`, `discountRate`, `dutch.floorPrice`, `dutch.nextUnitPrice`, `dutch.nextDropAt`을 그대로 표시한다.
 - 응답을 받은 시점의 `Date.now()`와 `pricedAt` 차이를 clock offset으로 저장한다. countdown은 `Date.now() + offset`과 `nextDropAt`의 차이다.
 - 0초가 되면 같은 목록 endpoint를 다시 호출하며, 서버의 새 응답 전체가 도착한 뒤에만 가격을 교체한다.
-- 재조회 실패 시 가격을 자체 변경하지 않고 오류와 수동 재시도를 제공한다.
+- **로딩 문구는 응답을 한 번도 받지 못했을 때만 그린다**(2026-09-25, S15P21B105-332). 0초·창 포커스·탭 복귀의 재조회 동안에는 보이던 카드를 그대로 두고, 새 응답이 오면 그때 통째로 바꾼다. 예전에는 재조회마다 카드를 숨기고 `티켓 가격을 확인하고 있어요.`만 그려, 배포본 412px에서 카드 셋이 수시로 접혔다 펴졌다. 빈 목록을 받은 뒤의 재조회도 구획을 다시 세우지 않는다.
+- 재조회 실패 시 가격을 자체 변경하지 않고 오류와 수동 재시도를 제공한다. 실패한 스냅샷의 카드는 내린다 — 다음 인하 시각이 지난 가격을 살아 있는 값처럼 두지 않기 위해서다. 그래서 `다시 시도`는 첫 로드처럼 로딩 문구를 거친다.
 - pending 요청을 합치고 component unmount 시 fetch와 interval을 정리한다.
 - `nextUnitPrice`와 `nextDropAt`이 모두 `null`이면 최저가 도달 상태로 표시하고 countdown하지 않는다.
 - **카드는 `다음 174,000원 · 00:09:58`을 그린다**(2026-09-22). 승인 시안 `prototype_04_lastcall.html`의 `dutch-card`가 카드의 절반을 여기에 쓰고, `frontend/DESIGN.md`가 인하 예고를 `{color.green-deep}` 글자로 못박았다. 예전에는 `countdown()`과 `nextUnitPrice`를 계산만 하고 그리지 않아, 카드가 말할 수 있는 상태가 `최저가 도달` 하나뿐이었다 — 제목은 "가격이 내려가는 티켓"(2026-09-23에 `자동인하 티켓`으로 줄이기 전 이름)인데 내용은 "이미 다 내려간 티켓"이었다.
