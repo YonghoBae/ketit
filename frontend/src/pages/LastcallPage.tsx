@@ -267,8 +267,30 @@ export default function LastcallPage() {
   const [params, setParams] = useSearchParams()
   const requestedDate = params.get('date') ?? ''
   const parsedDate = new Date(`${requestedDate}T00:00:00+09:00`)
-  const selectedDate = /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) &&
-    Number.isFinite(parsedDate.getTime()) && dateKey(parsedDate) === requestedDate ? requestedDate : dateKey(now)
+  const validDate = /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) &&
+    Number.isFinite(parsedDate.getTime()) && dateKey(parsedDate) === requestedDate ? requestedDate : null
+  // 달력은 보고 있는 달의 날짜별 회차 수다. 어느 달의 것인지 함께 들고 있어야 아래
+  // "가장 가까운 날"이 다른 달 값을 보고 고르지 않는다.
+  const [calendar, setCalendar] = useState<{ range: string; days: LastcallDay[] }>({ range: '', days: [] })
+  /**
+   * **날짜를 고르지 않고 들어오면 공연이 있는 가장 가까운 날로 연다**(2026-09-25). 헤더
+   * 아이콘·홈 배너 `전체보기`는 `date` 없이 들어오는데, 예전에는 그러면 무조건 오늘이
+   * 골라져 오늘 공연이 0개인 날 첫 화면이 `이 날짜에는 임박 공연이 없어요`였다 — 바로 위
+   * 달력에는 26일 24개, 27일 16개가 떠 있었다.
+   *
+   * 오늘을 포함해 오늘 이후, 이번 달 안에서만 찾는다. 달을 넘겨 찾으려면 달력을 한 번 더
+   * 불러야 하고, 이번 달에 없으면 오늘의 빈 상태가 곧 사실이다. `date`가 있으면(칸을 눌렀거나
+   * 공유 링크) 손대지 않는다 — 비었더라도 그 사람이 고른 날이다. 날짜 모양이 틀린 `date`도
+   * "고른 것"으로 보고 지금처럼 오늘로 물러난다.
+   */
+  const monthOfToday = todayKey.slice(0, 7)
+  const nearestDate = !params.has('date') && calendar.range.startsWith(monthOfToday)
+    ? calendar.days
+        .filter((day) => day.performanceCount > 0 && day.date >= todayKey && day.date.startsWith(monthOfToday))
+        .map((day) => day.date)
+        .sort()[0] ?? null
+    : null
+  const selectedDate = validDate ?? nearestDate ?? todayKey
   const year = Number(selectedDate.slice(0, 4))
   const month = Number(selectedDate.slice(5, 7)) - 1
   // **기본은 달력 보기다.** 이 화면의 이름이 공연일을 말하고 주된 사용법도 날짜로 훑는
@@ -284,12 +306,14 @@ export default function LastcallPage() {
     Object.entries(patch).forEach(([key, value]) => next.set(key, value))
     return next
   }, { replace: true })
-  const setView = (value: ViewMode) => updateQuery({ view: value, date: selectedDate })
+  // 날짜를 아직 고르지 않았으면 보기만 바꾼다. 달력이 오기 전에 누르면 오늘이 주소에
+  // 박혀, 위의 "가장 가까운 날"이 다시는 돌지 않는다.
+  const setView = (value: ViewMode) => updateQuery(params.has('date') ? { view: value, date: selectedDate } : { view: value })
   const setSelectedDate = (date: string) => updateQuery({ date })
   const { tickets } = useStore()
   const range = monthRange(year, month)
 
-  const [days, setDays] = useState<LastcallDay[]>([])
+  const days = calendar.days
   // 받아 둔 목록은 어느 날짜의 것인지를 함께 들고 있는다. 날짜가 바뀌면 이 값이 곧
   // "아직 안 받았다"가 되므로, 효과 안에서 목록을 비우는 setState가 필요 없다 — 그렇게
   // 하면 렌더가 한 번 더 돌고, 앞 날짜의 카드가 새 날짜 머리글 아래에 스치듯 보인다.
@@ -312,6 +336,9 @@ export default function LastcallPage() {
   const fresh = loaded.range === rangeKey
   const rows = fresh ? loaded.rows : []
   const cursor = fresh ? loaded.cursor : null
+  // 날짜 없이 들어와 달력을 기다리는 동안은 오늘 목록을 그리지 않는다. 그 사이에 오늘
+  // 목록이 먼저 오면 `없어요`가 잠깐 섰다가 가장 가까운 날로 바뀐다.
+  const awaitingNearest = USE_REAL_API && view === 'calendar' && !params.has('date') && !calendar.range.startsWith(monthOfToday)
   const loading = USE_REAL_API && (!fresh || loadingMore)
   // 실패는 자기 질의가 현재일 때만 화면에 남는다 — 달을 넘기거나 날짜를 바꾸면 키가
   // 달라져 오류가 렌더 중에 걷힌다.
@@ -327,10 +354,18 @@ export default function LastcallPage() {
     if (!USE_REAL_API) return
     const controller = new AbortController()
     loadLastcallCalendar({ from: range.from, to: range.to }, controller.signal)
-      .then(setDays)
+      .then((received) => setCalendar({ range: `${range.from}|${range.to}`, days: received }))
       .catch((cause: Error) => { if (!controller.signal.aborted) setCalendarFailure({ key: calendarKey, cause }) })
     return () => controller.abort()
   }, [range.from, range.to, reload, calendarKey])
+
+  // 고른 가장 가까운 날을 주소에 남긴다. 화면은 이미 그 날을 그리고 있다(`selectedDate`는
+  // 렌더 중에 정해진다) — 이것은 새로고침·공유가 같은 날로 돌아오게 하는 뒤처리다. 칸
+  // 누르기와 같은 `replace`라 히스토리가 쌓이지 않는다.
+  useEffect(() => {
+    if (nearestDate && nearestDate !== todayKey) updateQuery({ date: nearestDate })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `updateQuery`는 매 렌더 새로 만들어진다. 고른 날이 정해질 때만 반응한다
+  }, [nearestDate, todayKey])
 
   /**
    * 조회 구간을 **커서가 마를 때까지** 이어 받는다. `at`이 없으면 첫 페이지다. 구간은
@@ -540,7 +575,7 @@ export default function LastcallPage() {
     </h2>
     {/* 구간 사이는 20px, 머리글과 첫 구간은 12px이다 — 머리글이 자기 목록에 붙어야 한다. */}
     <div className="grid min-w-0 gap-5">
-      {loading && !rows.length
+      {awaitingNearest || (loading && !rows.length)
         ? <LoadingState message="임박 공연을 불러오는 중이에요." />
         : visibleCount
           ? (USE_REAL_API
@@ -552,13 +587,13 @@ export default function LastcallPage() {
   </section>
 
   return <section className="grid gap-5" aria-labelledby="lastcall-title">
-    <div><h1 id="lastcall-title" className="sr-only">공연일로 찾는 임박 공연</h1><p className="mt-2 text-sm text-ink-secondary">가까워진 공연을 마감 임박 순으로 확인하세요.</p></div>
+    <h1 id="lastcall-title" className="sr-only">공연일로 찾는 임박 공연</h1>
 
     <div className="flex flex-col gap-3 rounded-md bg-surface p-3 sm:flex-row sm:items-center sm:justify-between">
       {/* 달력이 왼쪽이다. 이 화면의 기본 진입은 헤더 달력 아이콘이고, 날짜로 훑는 것이
           임박 공연의 주된 사용법이다 — 왼쪽이 먼저 읽히고, 기본값도 달력 보기다. */}
       <div className="grid grid-cols-2 rounded-pill border border-line bg-surface p-1" role="group" aria-label="보기 방식">
-        {(['calendar', 'list'] as const).map((mode) => <button key={mode} type="button" aria-pressed={view === mode} onClick={() => setView(mode)} className={`min-h-9 rounded-pill px-4 text-sm font-bold ${view === mode ? 'bg-ink text-surface' : 'text-ink-secondary'}`}>{mode === 'list' ? '목록 보기' : '달력 보기'}</button>)}
+        {(['calendar', 'list'] as const).map((mode) => <button key={mode} type="button" aria-pressed={view === mode} onClick={() => setView(mode)} className={`min-h-11 rounded-pill px-4 text-sm font-bold ${view === mode ? 'bg-ink text-surface' : 'text-ink-secondary'}`}>{mode === 'list' ? '목록 보기' : '달력 보기'}</button>)}
       </div>
       {/* 월 이동은 달력이 있을 때만 그린다. 실데이터 전체보기는 오늘부터 7일이라 달과
           무관하고, 거기 화살표를 남겨 두면 눌러도 목록이 그대로인 죽은 컨트롤이 된다 —
