@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createPreviewOffers } from './previewOffers'
-import { canPayOffer, validateOffer } from './offerRules'
+import { canPayOffer, minimumOfferPrice, validateOffer } from './offerRules'
 import { loadOffers } from './loadOffers'
 import { ApiError } from '../../api/client'
 
@@ -14,6 +14,14 @@ describe('price offer rules and preview transitions', () => {
     expect(validateOffer('1e4', item, [])).toContain('정수')
     expect(validateOffer('100000', item, [])).toContain('공개 가격')
     expect(validateOffer('50000', { ...item, remainingOfferCount: null }, [])).not.toBe('')
+  })
+  it('uses the server minimum for both the hint and validation, falling back to the face-value formula', async () => {
+    const item = await createPreviewOffers().listing('preview-buyer', 7101)
+    expect(minimumOfferPrice({ ...item, faceValue: 132000, minOfferedPrice: null })).toBe(14000)
+    const server = { ...item, faceValue: 132000, minOfferedPrice: 15000 }
+    expect(minimumOfferPrice(server)).toBe(15000)
+    expect(validateOffer('14000', server, [])).toBe('최소 제안가는 15,000원이에요.')
+    expect(validateOffer('15000', server, [])).toBe('')
   })
   it('blocks own, Dutch and sold listings', async () => {
     const api = createPreviewOffers()
