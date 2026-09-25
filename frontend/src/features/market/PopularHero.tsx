@@ -273,7 +273,7 @@ export default function PopularHero({ items, description, heading = '많이 본 
               <div className="flex min-w-0 flex-col p-2.5 sm:p-4">
                 {/* 제목은 두 줄을 미리 잡고 공연장은 한 줄로 자른다. 줄 수가 달라지면 카드 높이가
                     제각각이 되어 캐러셀 아랫단이 들쭉날쭉해지고 아래 점 표시까지 밀린다. */}
-                <h3 className="line-clamp-2 min-h-[2.75em] break-keep text-sm font-bold leading-snug sm:text-base">{item.title}</h3>
+                <h3 className="line-clamp-2 min-h-[2.75em] text-sm font-bold leading-snug sm:text-base">{item.title}</h3>
                 {item.periodLabel && <p className="mt-2 text-xs font-medium text-ink-secondary">{item.periodLabel}</p>}
                 <p className="mt-1 line-clamp-1 text-xs text-ink-secondary">{item.venueName}</p>
                 <div className="mt-2 sm:mt-3">
