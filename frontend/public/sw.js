@@ -10,7 +10,7 @@ self.addEventListener('push', (event) => {
   // 사용자는 알림이 왔다는 사실조차 모른다.
   let payload = {}
   try { payload = event.data ? event.data.json() : {} } catch { payload = {} }
-  const title = payload.title || 'GETIT'
+  const title = payload.title || 'KETIT'
   event.waitUntil(self.registration.showNotification(title, {
     body: payload.body || '',
     // 서버가 채워 보낸 값을 그대로 쓴다. 같은 tag의 알림은 브라우저가

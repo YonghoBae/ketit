@@ -38,6 +38,6 @@ export default function ApiSellCreatePage() {
         두 번 읽고 `h2 → h1` 순서가 되어 계층이 뒤집힌다. */}
     {loading ? <LoadingState message="판매자 정보를 확인하고 있어요." /> : error ? <ErrorState error={error} action={<Button onClick={() => setRetry((value) => value + 1)}>다시 불러오기</Button>} /> : data && token &&
       <ListingEditor key={`${listingId ?? 'new'}-${retry}`} api={listingWorkspace} token={token} eligibility={data.eligibility} original={data.original}
-        onReload={() => setRetry((value) => value + 1)} onSaved={() => navigate('/my/listings', { replace: true, state: { notice: listingId ? '변경 내용을 저장했습니다. 최신 매물 상태를 확인해주세요.' : '매물을 등록했습니다. 최신 매물 상태를 확인해주세요.' } })} />}
+        onReload={() => setRetry((value) => value + 1)} onSaved={() => navigate('/my/listings', { replace: true, state: { notice: listingId ? '매물을 수정했어요.' : '판매 중 목록에 올렸어요.' } })} />}
   </div>
 }

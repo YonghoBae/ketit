@@ -32,8 +32,9 @@ export default function TicketOcr({ api, token, disabled, onApply, variant = 'ca
   const [error, setError] = useState('')
   const [result, setResult] = useState<OcrAutofillResult | null>(null)
   const [applied, setApplied] = useState(false)
-  /** 응답은 왔는데 읽어낸 값이 하나도 없는 경우. 아무 상태도 안 두면 화면이 침묵한다. */
-  const [empty, setEmpty] = useState(false)
+  /** 응답은 왔는데 적용할 값이 없는 경우. 아무 상태도 안 두면 화면이 침묵한다.
+   *  `partial`은 좌석 등은 읽었지만 공연을 못 찾은 경우다 — "읽어낸 정보가 없어요"라고 하면 거짓말이다. */
+  const [empty, setEmpty] = useState<false | 'none' | 'partial'>(false)
   const [previewCase, setPreviewCase] = useState('normal')
   const request = useRef(0)
   const pending = useRef(false)
@@ -58,7 +59,7 @@ export default function TicketOcr({ api, token, disabled, onApply, variant = 'ca
       // 회차·좌석은 공연에 종속된 값이다. 공연을 특정하지 못한 부분 판독을 적용하면
       // 사용자가 나중에 고른 다른 공연에 티켓 정보가 잘못 붙을 수 있으므로 적용하지 않는다.
       if (response.performanceId !== null) setResult(response)
-      else setEmpty(true)
+      else setEmpty(Object.values(response).some((value) => value !== null) ? 'partial' : 'none')
     } catch (failure) { if (id === request.current) setError(requestMessage(failure)) }
     finally { if (id === request.current) { pending.current = false; setBusy(false) } }
   }
@@ -84,7 +85,9 @@ export default function TicketOcr({ api, token, disabled, onApply, variant = 'ca
     </div>}
     {/* 사진 탓을 하지 않는다. 서버는 키 없음·타임아웃·모델 오류도 전부 빈 결과로 돌려준다(LIST-OCR-004) —
         "사진이 흐리거나"라고 적으면 멀쩡한 사진을 다시 찍게 만든다. */}
-    {empty && <p role="status" className="rounded-md bg-soft p-4 text-sm">읽어낸 정보가 없어요. 다른 사진으로 다시 시도하거나 아래에서 직접 입력해주세요.</p>}
+    {empty && <p role="status" className="rounded-md bg-soft p-4 text-sm">{empty === 'partial'
+      ? '공연을 찾지 못했어요. 아래에서 공연을 먼저 검색해 선택한 뒤 나머지를 직접 입력해주세요.'
+      : '읽어낸 정보가 없어요. 다른 사진으로 다시 시도하거나 아래에서 직접 입력해주세요.'}</p>}
     {applied && <p role="status" className="text-sm">입력란에 적용했어요. 공연·회차·좌석을 확인하고 매수와 판매가를 입력해주세요.</p>}
   </section>
 }

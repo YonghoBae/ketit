@@ -199,7 +199,7 @@ describe('listing registration and editing', () => {
     fireEvent.click(await screen.findByRole('button', { name: /티켓 사진으로 채우기/ }))
     fireEvent.change(await screen.findByLabelText('티켓 이미지 선택'), { target: { files: [new File(['ticket'], 'ticket.png', { type: 'image/png' })] } })
     fireEvent.click(screen.getByRole('button', { name: '티켓 읽기' }))
-    expect(await screen.findByText(/읽어낸 정보가 없어요/)).toBeInTheDocument()
+    expect(await screen.findByText(/공연을 찾지 못했어요/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '직접 입력하기' }))
     fireEvent.click(screen.getByRole('button', { name: '닫기' }))
     fireEvent.change(await screen.findByLabelText('공연 검색'), { target: { value: '미리보기' } })
