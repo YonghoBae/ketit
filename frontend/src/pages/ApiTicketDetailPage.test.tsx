@@ -76,12 +76,25 @@ describe('ApiTicketDetailPage', () => {
     mockApi()
     renderPage()
     expect(await screen.findByRole('heading', { level: 2, name: performance.title })).toBeInTheDocument()
-    expect(screen.getByText('R석 1층 F14 8열 11, 12번')).toBeInTheDocument()
+    expect(screen.getByText('R석 1층 F14구역 8열 11, 12번')).toBeInTheDocument()
     expect(screen.getByText('2매 · 연석 보증')).toBeInTheDocument()
     expect(screen.getByText('티켓요정')).toBeInTheDocument()
     expect(screen.getByText('★ 4.6')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '가격제안 · 2회 남음' })).toHaveAttribute('href', '/tickets/5121/offers')
     expect(screen.getByRole('link', { name: '240,000원 안전결제' })).toHaveAttribute('href', '/checkout/5121')
+  })
+
+  // 배포본에서 `A석 2층 2 2열 34번`으로 나왔다 — 숫자 구역이 단위 없이 층·열 사이에 끼면
+  // 무엇인지 알 수 없다. 이미 `구역`으로 끝나는 값에는 두 번 붙이지 않는다.
+  it('구역 값에 단위를 붙이고 이미 붙어 있으면 그대로 둔다', async () => {
+    mockApi({ seatGrade: 'A석', floor: 2, zone: '2', rowNo: '2', seatNumbers: [34] })
+    const { unmount } = renderPage()
+    expect(await screen.findByText('A석 2층 2구역 2열 34번')).toBeInTheDocument()
+    unmount()
+    vi.restoreAllMocks()
+    mockApi({ seatGrade: 'A석', floor: 2, zone: 'B 구역', rowNo: '2', seatNumbers: [34] })
+    renderPage()
+    expect(await screen.findByText('A석 2층 B 구역 2열 34번')).toBeInTheDocument()
   })
 
   it('shows delivery methods as read-only facts — checkout picks one', async () => {

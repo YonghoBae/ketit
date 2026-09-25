@@ -79,4 +79,12 @@ describe('AgentRunningCard', () => {
     expect(screen.getByRole('button', { name: '인사이드 미 자동구매 취소' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '뮤지컬 데스노트 자동구매 취소' })).toBeInTheDocument()
   })
+
+  // 한 줄 truncate는 `[부산]`·`앵콜` 같은 공연명 꼬리를 지웠다. 다른 카드처럼 두 줄까지 보인다.
+  it('공연명을 한 줄로 자르지 않고 두 줄까지 보인다', () => {
+    render(<AgentRunningCard {...props} onExtend={vi.fn()} onCancel={vi.fn()} />)
+    const title = screen.getByRole('heading', { level: 3, name: '인사이드 미' })
+    expect(title).toHaveClass('line-clamp-2')
+    expect(title).not.toHaveClass('truncate')
+  })
 })

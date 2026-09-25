@@ -68,4 +68,12 @@ describe('LastcallSessionCard', () => {
     const { container } = show(base)
     expect(container.querySelector('[class*="repeating-linear-gradient"]')).toBeInTheDocument()
   })
+
+  // 한 줄 truncate는 `[부산]`·`앵콜` 같은 공연명 꼬리를 지웠다. 다른 카드처럼 두 줄까지 보인다.
+  it('공연명을 한 줄로 자르지 않고 두 줄까지 보인다', () => {
+    show(base)
+    const title = screen.getByRole('heading', { level: 3 })
+    expect(title).toHaveClass('line-clamp-2')
+    expect(title).not.toHaveClass('truncate')
+  })
 })
