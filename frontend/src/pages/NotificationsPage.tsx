@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { accountApi, type NotificationCategory, type NotificationItem } from '../api/account'
 import { useAuth } from '../auth/AuthProvider'
+import { TrashIcon } from '../AppShell/icons'
 import Button from '../features/common/Button'
-import { buttonClass } from '../features/common/buttonStyles'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
 import { EmptyNote } from '../features/my/ui'
 import { noticeAt } from '../features/common/datetime'
@@ -15,6 +15,16 @@ function destination(item: NotificationItem): string | null {
   if (item.type === 'CHAT_MESSAGE_RECEIVED') return `/chat/${item.refId}`
   if (item.type.startsWith('AUTO_PURCHASE_') || item.type === 'AGENT_EXPIRED') return '/agents'
   if (['PURCHASE_DONE', 'SALE_DONE', 'ORDER_TICKET_SENT', 'ORDER_SELLER_CANCELLED', 'ORDER_CONFIRMED', 'SETTLEMENT_PAID', 'REFUND_COMPLETED', 'PENALTY_COMPENSATION'].includes(item.type)) return `/trade/${item.refId}`
+  // 아래는 백엔드가 알림을 만들 때 함께 넣는 푸시 경로와 같다. refId가 무엇인지는 docs/api/account-api.md §7.
+  if (item.type === 'ORDER_TICKET_RECEIVED') return `/trade/${item.refId}`
+  // refId는 매물이다. 결제가 끝나지 않았으니 갈 주문이 없다.
+  if (item.type === 'PURCHASE_ABANDONED' || item.type === 'PURCHASE_REVIEW_REQUIRED') return `/tickets/${item.refId}`
+  // refId는 제안 번호라 경로에 쓰지 않는다. 구매자의 제안은 구매 관리의 가격제안 탭이 모아 보여 준다.
+  if (item.type === 'OFFER_ACCEPTED' || item.type === 'OFFER_REJECTED') return '/my/purchases?tab=offers'
+  // 연결 계좌 전용 화면이 없어 서버도 마이로 보낸다.
+  if (item.type === 'LINKED_ACCOUNT_VERIFIED') return '/my'
+  // OFFER_RECEIVED는 매물별 제안 화면(/tickets/{매물}/offers)으로 가야 하는데 refId가 제안 번호라
+  // 매물 번호를 알 수 없다. 추측해서 엉뚱한 매물로 보내느니 링크를 두지 않는다.
   return null
 }
 
@@ -142,7 +152,19 @@ export default function NotificationsPage() {
       ) : (
         <ul className="grid gap-3">{items.map((item) => {
           const to = destination(item)
-          return <li key={item.id} className={`rounded-md border p-4 ${item.readAt ? 'border-line bg-surface' : 'border-green-line bg-green-soft'}`}><article className="grid gap-2"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><div className="flex items-center gap-2">{!item.readAt && <span className="size-2 shrink-0 rounded-full bg-green" aria-label="안 읽음" />}<h2 className="font-bold text-ink">{item.title}</h2></div><p className="mt-1 text-sm leading-6 text-ink-secondary">{item.body}</p></div><time className="shrink-0 text-xs text-ink-secondary" dateTime={item.createdAt}>{noticeAt(item.createdAt)}</time></div><div className="flex flex-wrap justify-end gap-2"><Button variant="secondary" disabled={deletingId === item.id} onClick={() => setPendingDelete(item)}>삭제</Button>{!item.readAt && <Button variant="secondary" disabled={readingId === item.id} onClick={() => void markRead(item)}>{readingId === item.id ? '처리 중…' : '읽음 처리'}</Button>}{to && <Link className={buttonClass('secondary')} to={to} onClick={() => void markRead(item)}>관련 내용 보기</Link>}</div></article></li>
+          // 카드 본문이 곧 주 동작이다 — 링크가 있으면 읽음 처리 후 이동, 없으면 읽음 처리만.
+          // <button>·<a> 안에는 블록 제목을 둘 수 없어 span으로 그린다.
+          const content = <span className="flex items-start justify-between gap-3"><span className="min-w-0"><span className="flex items-center gap-2">{!item.readAt && <span className="size-2 shrink-0 rounded-full bg-green" aria-label="안 읽음" />}<span className="font-bold text-ink">{item.title}</span></span><span className="mt-1 block text-sm leading-6 text-ink-secondary">{item.body}</span></span><time className="shrink-0 text-xs text-ink-secondary" dateTime={item.createdAt}>{noticeAt(item.createdAt)}</time></span>
+          const body = 'min-w-0 flex-1 rounded-md py-4 pl-4 text-left'
+          // 삭제는 주 동작의 형제다. 안에 넣으면 <a>·<button> 중첩이 된다.
+          return <li key={item.id} className={`flex items-start rounded-md border ${item.readAt ? 'border-line bg-surface' : 'border-green-line bg-green-soft'}`}>
+            {to
+              ? <Link className={`block ${body}`} to={to} onClick={() => void markRead(item)}>{content}</Link>
+              : item.readAt
+                ? <div className={body}>{content}</div>
+                : <button type="button" className={body} disabled={readingId === item.id} aria-busy={readingId === item.id || undefined} onClick={() => void markRead(item)}>{content}</button>}
+            <button type="button" aria-label="알림 삭제" disabled={deletingId === item.id} onClick={() => setPendingDelete(item)} className="m-1 grid size-11 shrink-0 place-items-center rounded-md text-ink-secondary disabled:opacity-50"><TrashIcon className="size-[18px]" /></button>
+          </li>
         })}</ul>
       )}
       {hasNext && <Button variant="secondary" disabled={loadingMore} onClick={() => nextCursor && void load(nextCursor)}>{loadingMore ? '불러오는 중…' : '알림 더 보기'}</Button>}
