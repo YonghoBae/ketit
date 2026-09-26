@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { useAuth } from '../../auth/AuthProvider'
 import { ApiError } from '../../api/client'
@@ -39,7 +39,9 @@ function PointHistory({ token }: { token: string | null }) {
   // 새로고침 버튼·커서 오류 복구는 첫 페이지부터 다시 본다.
   const refresh = useCallback(() => { if (cursors.length === 1) void reload(); else setCursors([undefined]) }, [cursors.length, reload])
   const loadingRef = useRef(loading)
-  useEffect(() => { loadingRef.current = loading }, [loading])
+  // 화면에 새 잔액이 그려진 직후 복귀 신호가 와도 무시하지 않게 커밋과 같은 틈에 맞춘다.
+  // useEffect로 두면 그려진 뒤 효과가 돌기 전까지 여전히 '불러오는 중'으로 보여 복귀가 버려졌다.
+  useLayoutEffect(() => { loadingRef.current = loading }, [loading])
   useEffect(() => {
     // 창 복귀는 한 번만 센다. focus까지 들으면 알림 한 번 보고 돌아올 때 요청이 2~3번 겹친다.
     const returned = () => {
