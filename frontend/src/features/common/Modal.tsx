@@ -106,6 +106,12 @@ function release(entry: HistoryEntry) {
  * 스크롤해도 닫기가 위로 사라지지 않고, 본문이 짧아도 안쪽 `mt-auto` 버튼바가 화면 바닥에
  * 붙는다. 안쪽 여백은 `p-4`라 본문이 쓰는 `-mx-4`(고정 버튼바)가 가장자리에 정확히 닿는다.
  *
+ * <p>`footer`는 바텀시트 아래에 붙는 버튼 줄이다(검색 필터의 초기화·적용). 넘기면 시트가
+ * 머리·본문·바닥 세 칸이 되고 **본문만 스크롤한다** — 버튼을 본문 끝에 두면 값이 많을 때
+ * 끝까지 내려야 적용할 수 있었다(412×915 실측). 바닥 칸이 `safe-area-inset-bottom`을 진다.
+ * 키보드는 `interactive-widget=resizes-content`가 `dvh`를 줄여 시트째 위로 올리므로 버튼 줄이
+ * 키보드 뒤로 들어가지 않는다. 버튼 줄은 스크롤 칸 밖이라 본문 입력을 가리지도 않는다.
+ *
  * <p>`<dialog>`를 떠나면서 얻는 것이 하나 더 있다. 네이티브 dialog는 닫히는 순간 요소가
  * 사라져 **나갈 때 전환을 줄 수 없었다.** Radix는 닫힘 상태(`data-state="closed"`)를 잠깐
  * 유지하므로 들어올 때와 나갈 때 모두 움직인다.
@@ -116,11 +122,13 @@ function release(entry: HistoryEntry) {
  * 스크롤 잠금은 `allowPinchZoom`으로 두 손가락 제스처를 통과시키고, 여기서도 `touch-action`을
  * 걸지 않는다.
  */
-export default function Modal({ open, onClose, title, children, placement = 'center', tall = false, viewer = false, historyEntry = true }: {
+export default function Modal({ open, onClose, title, children, footer, placement = 'center', tall = false, viewer = false, historyEntry = true }: {
   open: boolean
   onClose: () => void
   title: string
   children: ReactNode
+  /** 바텀시트(`placement="bottom"`, `tall` 아님) 아래에 고정할 버튼 줄. */
+  footer?: ReactNode
   placement?: 'center' | 'bottom'
   tall?: boolean
   viewer?: boolean
@@ -129,6 +137,7 @@ export default function Modal({ open, onClose, title, children, placement = 'cen
   historyEntry?: boolean
 }) {
   const bottom = placement === 'bottom'
+  const pinned = bottom && !tall && footer !== undefined
   // 닫힌 뒤 포커스를 여는 버튼으로 돌려놓는다. Radix는 `Dialog.Trigger`를 쓸 때만 그 버튼을
   // 기억하는데 우리는 `open`을 밖에서 넘기므로, 열리는 순간 포커스가 어디 있었는지 직접
   // 붙잡는다. 이게 없으면 닫을 때 포커스가 `body`로 떨어져 키보드 사용자가 처음부터 다시
@@ -194,8 +203,9 @@ export default function Modal({ open, onClose, title, children, placement = 'cen
           <div className={`modal-box pointer-events-auto border border-line bg-surface shadow-lg ${
             !bottom ? 'overscroll-contain max-h-[85dvh] w-[calc(100%-2rem)] max-w-lg'
               : tall ? 'flex h-dvh max-h-dvh flex-col overflow-hidden rounded-none p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:h-[85dvh] sm:max-h-[85dvh] sm:max-w-2xl sm:rounded-2xl'
-                : 'overscroll-contain max-h-[85dvh] pb-[max(1.5rem,env(safe-area-inset-bottom))]'}`}>
-            <div className={`mb-4 flex items-center justify-between gap-4 ${tall ? 'shrink-0' : ''}`}>
+                : pinned ? 'flex max-h-[85dvh] flex-col overflow-hidden pb-0'
+                  : 'overscroll-contain max-h-[85dvh] pb-[max(1.5rem,env(safe-area-inset-bottom))]'}`}>
+            <div className={`mb-4 flex items-center justify-between gap-4 ${tall || pinned ? 'shrink-0' : ''}`}>
               {/* 풀스크린 시트는 그 자체가 화면이라 제목이 `h1`이다. 가운데 모달은 자기 화면에
                   이미 `h1`이 있으므로 `h2`로 남는다 — 한 문서에 `h1`이 둘이면 안 된다. */}
               <Dialog.Title asChild>
@@ -209,7 +219,13 @@ export default function Modal({ open, onClose, title, children, placement = 'cen
                 뒤 페이지가 따라 움직이지 않는다. */}
             {/* `scroll-mb-*` — 본문 아래에 고정 버튼바가 있으므로, 탭으로 옮겨 온 입력을
                 브라우저가 바로 그 바 뒤에 붙여 놓지 않게 아래 여백을 준다. */}
-            {tall ? <div className="-mx-4 flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain px-4 [&_input]:scroll-mb-24 [&_select]:scroll-mb-24 [&_textarea]:scroll-mb-24">{children}</div> : children}
+            {tall ? <div className="-mx-4 flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain px-4 [&_input]:scroll-mb-24 [&_select]:scroll-mb-24 [&_textarea]:scroll-mb-24">{children}</div>
+              : pinned ? <>
+                {/* 가로 여백은 `modal-box`의 1.5rem을 음수로 걷어 냈다가 다시 준다 — 스크롤 칸이
+                    가장자리까지 닿아야 칩의 포커스 테두리가 잘리지 않는다. */}
+                <div className="-mx-6 min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-4">{children}</div>
+                <div className="-mx-6 shrink-0 border-t border-line bg-surface px-6 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">{footer}</div>
+              </> : children}
           </div>
           )}
         </Dialog.Content>

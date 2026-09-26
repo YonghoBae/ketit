@@ -69,6 +69,9 @@ function LocationProbe() {
   return <output data-testid="location">{location.search}</output>
 }
 
+/** 필터 시트의 적용 버튼. 건수를 알면 `N건 보기`, 모르면 `적용`이다. */
+const APPLY = /^(적용|[\d,]+건 보기)$/
+
 const searchOf = () => new URLSearchParams(screen.getByTestId('location').textContent ?? '')
 
 
@@ -164,7 +167,7 @@ describe('ApiSearchPage', () => {
 
     await user.click(await screen.findByRole('button', { name: /필터/ }))
     await user.click(await screen.findByRole('button', { name: /^2매/ }))
-    await user.click(screen.getByRole('button', { name: '적용' }))
+    await user.click(screen.getByRole('button', { name: APPLY }))
 
     const chip = await screen.findByRole('button', { name: '2매 조건 빼기' })
     await user.click(chip)
@@ -173,6 +176,54 @@ describe('ApiSearchPage', () => {
 
   // 첫 프레임에 "매물이 없어요"가 번쩍이던 버그를 막는다. 아직 물어보지도 않았는데 없다고
   // 말하는 셈이었다. 불러오는 동안에는 나올 모양대로 자리를 잡아 둔다.
+  // 412×915에서 구역·날짜 값이 많으면 적용 버튼이 본문 끝에 있어 끝까지 내려야 눌렀다.
+  it('필터 시트의 초기화·적용은 스크롤 칸 밖 바닥에 있고, 적용에 초안의 건수를 붙인다', async () => {
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const urls: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      urls.push(url)
+      if (url.includes('/api/search/filter-options')) {
+        // 초안(2매)으로 센 건수는 붙잡아 두었다가 푼다 — 그 사이 버튼에서 숫자가 빠져야 한다.
+        if (url.includes('quantity=2')) {
+          await gate
+          return new Response(JSON.stringify({ ...filterOptions, totalCount: 1210 }), { status: 200 })
+        }
+        return new Response(JSON.stringify(filterOptions), { status: 200 })
+      }
+      if (url.includes('/api/search/listings')) {
+        return new Response(JSON.stringify({ items: [listing], nextCursor: null, hasNext: false, clearedSelections: [] }), { status: 200 })
+      }
+      if (url.includes('/api/performances/7')) return new Response(JSON.stringify(performance), { status: 200 })
+      return new Response(null, { status: 404 })
+    }))
+    const user = userEvent.setup()
+    render(<MemoryRouter initialEntries={['/search?q=아이유']}><ApiSearchPage /><LocationProbe /></MemoryRouter>)
+
+    await screen.findByText('아이유 콘서트')
+    await user.click(screen.getByRole('button', { name: /필터/ }))
+    const sheet = await screen.findByRole('dialog', { name: '필터' })
+    // 열 때의 조건이면 화면이 이미 받은 건수를 쓴다.
+    const apply = await within(sheet).findByRole('button', { name: '312건 보기' })
+    const reset = within(sheet).getByRole('button', { name: '초기화' })
+    const scroller = within(sheet).getByRole('button', { name: /^2매/ }).closest('.overflow-y-auto')
+    expect(scroller).not.toBeNull()
+    expect(scroller).toHaveClass('overscroll-contain')
+    expect(scroller!.contains(apply)).toBe(false)
+    expect(scroller!.contains(reset)).toBe(false)
+    expect(apply.parentElement?.parentElement?.className).toContain('safe-area-inset-bottom')
+
+    await user.click(within(sheet).getByRole('button', { name: /^2매/ }))
+    expect(within(sheet).getByRole('button', { name: '적용' })).toBeInTheDocument()
+    expect(urls.some((url) => url.includes('/api/search/filter-options') && url.includes('quantity=2')
+      && url.includes(`keyword=${encodeURIComponent('아이유')}`))).toBe(true)
+
+    release()
+    await user.click(await within(sheet).findByRole('button', { name: '1,210건 보기' }))
+    await waitFor(() => expect(searchOf().get('quantity')).toBe('2'))
+  })
+
   it('불러오는 동안 빈 상태가 아니라 뼈대를 보여준다', async () => {
     // 끝나지 않는 응답으로 로딩 상태를 붙잡는다.
     vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})))
@@ -310,7 +361,7 @@ describe('ApiSearchPage', () => {
     await user.click(within(genres).getByRole('button', { name: /연극/ }))
     await user.click(screen.getByRole('button', { name: /필터/ }))
     await user.click(await screen.findByRole('button', { name: /^2매/ }))
-    await user.click(screen.getByRole('button', { name: '적용' }))
+    await user.click(screen.getByRole('button', { name: APPLY }))
 
     await waitFor(() => expect(searchOf().get('quantity')).toBe('2'))
     expect(searchOf().getAll('genres')).toEqual(['연극'])

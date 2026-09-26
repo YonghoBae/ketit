@@ -198,7 +198,7 @@ export default function ApiSearchPage() {
       {/* 닫을 때 떼지 않는다. 떼면 Radix가 나가는 움직임을 줄 틈이 없어 즉시 사라진다.
           초안은 `key`로 초기화한다 — 열 때마다 숫자가 올라가 새 컴포넌트가 된다. */}
       {searched && <FilterSheet key={sheetKey} open={sheetOpen} onClose={() => setSheetOpen(false)}
-        options={options} value={selected} onApply={setSelected} />
+        options={options} value={selected} keyword={q.trim() || undefined} onApply={setSelected} />
       }
     </div>
   )
