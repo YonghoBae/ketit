@@ -2,6 +2,8 @@ import { performanceTitle } from '../features/market/performanceTitle'
 import { useState } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router'
 import { CheckCircleIcon } from '../AppShell/icons'
+import { useBackBarParent } from '../AppShell/backBarParent'
+import { groupByPerformance } from '../data/performances'
 import {
   discountPct,
   sellersByTicket,
@@ -32,9 +34,12 @@ const safetyNotes = [
 
 export default function TicketDetailPage() {
   const { ticketId } = useParams()
-  const { getTicket } = useStore()
+  const { getTicket, tickets } = useStore()
   const navigate = useNavigate()
   const ticket = getTicket(ticketId ?? '')
+  // 백바 뒤로는 이 티켓의 공연 상세다. 목업은 공연명으로 묶은 공연(`data/performances.ts`)이다.
+  const performanceId = ticket ? groupByPerformance(tickets).find((p) => p.tickets.some((t) => t.id === ticket.id))?.id : undefined
+  useBackBarParent(performanceId ? `/performances/${performanceId}` : null)
   // 표시 전용 로컬 state — 가격·주문에 영향을 주지 않는다.
   const [delivery, setDelivery] = useState(0)
   const [sessionId, setSessionId] = useState(ticket?.sessionId ?? '')

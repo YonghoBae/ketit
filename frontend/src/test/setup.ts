@@ -1,5 +1,6 @@
 import { beforeEach } from 'vitest'
 import { clearListingSearchCache } from '../api/useListingSearch'
+import { resetHistoryTrail } from '../AppShell/historyTrail'
 import '@testing-library/jest-dom/vitest'
 import { configure } from '@testing-library/react'
 
@@ -98,5 +99,7 @@ if (typeof globalThis.localStorage?.getItem !== 'function') {
 }
 
 // 조회 훅의 메모리 캐시는 모듈 수준이라 같은 파일의 테스트끼리 응답을 물려받는다.
-// 테스트마다 다른 목을 세우므로 매번 비운다.
-beforeEach(() => { clearListingSearchCache() })
+// 테스트마다 다른 목을 세우므로 매번 비운다. 백바가 읽는 히스토리 기록(`historyTrail`)도
+// 모듈 수준이고, 메모리 라우터의 첫 항목 key가 늘 `default`라 비우지 않으면 앞 테스트의
+// 항목과 섞인다.
+beforeEach(() => { clearListingSearchCache(); resetHistoryTrail() })

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { useAuth } from '../../auth/AuthProvider'
+import { useBackBarParent } from '../../AppShell/backBarParent'
 import { catalogApi } from '../../api/catalog'
 import { tradeApi, type Order } from '../../api/commerce'
 import { won } from '../../data/mockData'
@@ -102,6 +103,8 @@ export default function OrderChatSummary({ orderId }: { orderId: number }) {
     finally { setBusy(false) }
   }
   const isBuyer = !!data && user?.id === data.buyerId
+  // 백바 뒤로는 보는 사람의 거래 목록이다 — 구매자는 구매 관리, 판매자는 판매 관리.
+  useBackBarParent(data ? (isBuyer ? '/my/purchases' : '/my/listings') : null)
   // 주문 상세의 `dispute`는 아직 비어 온다(OrderDetailResponse). 구매자는 자기 분쟁 목록에서
   // 이 주문의 분쟁을 찾아 상세로 보낸다. 못 찾으면 목록으로 보낸다. 판매자에게는 목록이 없다.
   const [disputeId, setDisputeId] = useState<number | null>(null)

@@ -2,6 +2,7 @@ import { Suspense } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router'
 import RequireAuth from './auth/RequireAuth'
 import AppShell from './AppShell/AppShell'
+import { useHistoryTrail } from './AppShell/historyTrail'
 import { USE_REAL_API } from './config/runtime'
 import { useServiceWorkerNavigation } from './features/notifications/deviceNotifications'
 import {
@@ -38,6 +39,8 @@ function MarketEntry() {
 export default function App() {
   // 알림 클릭이 보낸 이동을 라우터로 받는다. 로그인 화면까지 포함해 모든 라우트가 받아야 해서 여기 둔다.
   useServiceWorkerNavigation()
+  // 백바 뒤로가 "바로 앞 항목이 상위 화면인가"를 알도록 라우터 이동을 받아 적는다(`historyTrail`).
+  useHistoryTrail()
   return (
     <Suspense fallback={<RouteLoading />}>
       <Routes>
