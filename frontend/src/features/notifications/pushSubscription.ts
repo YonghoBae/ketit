@@ -14,6 +14,15 @@ export function pushSupport(): PushSupport {
   return 'SUPPORTED'
 }
 
+/**
+ * 알림 권한의 현재 값. 권유 카드는 'default'일 때만 뜬다 — 이미 허용했거나 거절한 사용자에게
+ * 다시 켜라고 권하면, 누를 수 있는데 아무 일도 일어나지 않는 버튼이 된다.
+ */
+export function pushPermission(): NotificationPermission {
+  if (pushSupport() !== 'SUPPORTED' || !('Notification' in window)) return 'denied'
+  return Notification.permission
+}
+
 /** base64url 공개키를 applicationServerKey가 요구하는 바이트열로 바꾼다. 빼먹으면 subscribe가 조용히 실패한다. */
 function toApplicationServerKey(base64url: string): Uint8Array<ArrayBuffer> {
   const padded = base64url + '='.repeat((4 - (base64url.length % 4)) % 4)

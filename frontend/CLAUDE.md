@@ -44,6 +44,8 @@ public/sw.js    웹 푸시 서비스워커
 
 **`public/sw.js`는 빌드를 거치지 않는다.** Vite가 `public/`을 그대로 복사하므로 TypeScript도 import도 쓸 수 없다 — 브라우저가 바로 실행하는 평범한 JS여야 한다. 서비스워커는 자기 URL 아래만 제어하므로 위치도 루트(`/sw.js`)여야 한다.
 
+**알림을 눌러도 열린 탭을 새로 불러오지 않는다**(S15P21B105-364). 워커는 탭을 앞으로 가져온 뒤 `postMessage({type:'navigate', path})`만 보내고, `App`의 `useServiceWorkerNavigation`(`features/notifications/deviceNotifications.ts`)이 react-router로 옮긴다. 예전의 `client.navigate()`는 문서를 다시 읽어 쓰던 채팅 초안·분쟁 설명을 날렸다. 열린 탭이 없을 때만 `openWindow`다. 채팅방에 들어가면 그 방 기기 알림을 닫는다 — tag는 알림함 행 id라 방마다 다르므로 `data.path`(`/chat/{roomId}`)로 가린다. 푸시 켜기 권유(`PushPrompt`)는 채팅방과 결제 직후 주문 화면(`TradePage`, `state.notice`가 있는 첫 진입)에만 있고, 지원 브라우저·권한 `default`·구독 없음·닫은 적 없음일 때만 뜬다(`ketit.push-prompt-dismissed`).
+
 **화면별 크롬은 `AppShell.tsx`의 `chromeByRoute` 한 곳에만 둔다.** 페이지 컴포넌트는 자기 헤더·하단탭을 모른다. 새 라우트를 추가하면 그 표에 한 줄 넣는다. **데스크톱 본문 폭도 그 표가 정한다.** 값은 둘뿐이다 — `wide: true`면 1200px, 아니면 `max-w-3xl`(768px). 페이지 안에 `max-w-*`를 두지 않는다. 예전엔 페이지마다 640~896으로 여덟 가지가 있었고 푸터(1200)와 정렬선이 어긋났다.
 
 주의: **표에 없는 라우트는 `defaultChrome`을 받고 그건 `wide: true`다.** 읽기·폼 화면을 새로 만들면서 표에 줄을 넣지 않으면 1200px로 나온다. `Chrome.wide`의 JSDoc은 아직 "기본은 `max-w-3xl`"이라고 적혀 있는데 코드와 어긋난다 — 고칠 때 이 문단도 같이 고친다.

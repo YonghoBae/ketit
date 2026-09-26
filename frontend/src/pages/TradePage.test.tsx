@@ -125,4 +125,16 @@ describe('TradePage', () => {
     renderAt({ pathname: '/trade/33', state: { notice: '안전결제가 완료됐어요.' } })
     expect(await screen.findByText('안전결제가 완료됐어요.')).toBeInTheDocument()
   })
+
+  it('결제 직후 첫 진입에만 이 기기로 알림 받기를 권한다', async () => {
+    // 판매자와 채팅할 일이 곧 생긴다. 완료 안내(state.notice)가 있을 때만 권유 카드가 뜬다.
+    renderAt({ pathname: '/trade/33', state: { notice: '안전결제가 완료됐어요.' } })
+    expect(await screen.findByRole('region', { name: '이 기기로 알림 받기' })).toBeInTheDocument()
+  })
+
+  it('결제 직후가 아니면 주문 화면에서 알림을 권하지 않는다', async () => {
+    renderAt('/trade/33')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(screen.queryByRole('region', { name: '이 기기로 알림 받기' })).not.toBeInTheDocument()
+  })
 })

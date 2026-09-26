@@ -7,6 +7,8 @@ import { useStore } from '../data/store'
 import TicketStub from '../features/trade/TicketStub'
 import EscrowTimeline from '../features/trade/EscrowTimeline'
 import OrderChatSummary from '../features/chat/OrderChatSummary'
+import PushPrompt from '../features/notifications/PushPrompt'
+import { useAuth } from '../auth/AuthProvider'
 
 export default function TradePage() {
   const { orderId } = useParams()
@@ -14,12 +16,19 @@ export default function TradePage() {
   return <PrototypeTradePage />
 }
 
-/** 결제 화면이 주문을 만든 뒤 여기로 `replace` 이동하며 `state.notice`로 완료를 알린다. */
+/**
+ * 결제 화면이 주문을 만든 뒤 여기로 `replace` 이동하며 `state.notice`로 완료를 알린다.
+ * 그 첫 진입에만 푸시 켜기 권유를 띄운다 — 판매자와 채팅할 일이 곧 생긴다(S15P21B105-364).
+ * 토스트가 사라져도 권유는 남도록 진입 시점의 값으로 고정한다.
+ */
 function ServerTradePage({ orderId }: { orderId: number }) {
   const location = useLocation()
+  const { token } = useAuth()
   const [notice, setNotice] = useState((location.state as { notice?: string } | null)?.notice ?? '')
+  const [justPaid] = useState(notice !== '')
   const clearNotice = useCallback(() => setNotice(''), [])
   return <>
+    {justPaid && <div className="mb-4"><PushPrompt token={token} /></div>}
     <OrderChatSummary orderId={orderId} />
     <Toast message={notice} onDone={clearNotice} />
   </>
