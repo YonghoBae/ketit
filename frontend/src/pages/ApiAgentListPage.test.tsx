@@ -50,6 +50,40 @@ describe('ApiAgentListPage 회차 표시', () => {
   })
 })
 
+describe('ApiAgentListPage 1시간 연장', () => {
+  const minute = (ms: number) => Math.floor(ms / 60_000) * 60_000
+
+  // 버그: `지금 + 1시간`을 보내 2시간 50분 남은 자동구매가 1시간으로 줄었다.
+  it('현재 만료에 1시간을 더해 보낸다', async () => {
+    const expiresAt = new Date(Date.now() + 170 * 60_000).toISOString()
+    const extend = vi.spyOn(tradeApi, 'extendAutomaticPurchase').mockResolvedValue({ ...agent, version: 1 } as never)
+    vi.spyOn(tradeApi, 'automaticPurchases').mockResolvedValue({ items: [{ ...agent, expiresAt }], nextCursor: null, hasNext: false })
+    vi.spyOn(catalogApi, 'performance').mockResolvedValue({ id: 214, title: '레미제라블 내한공연' } as never)
+    render(<MemoryRouter><ApiAgentListPage /></MemoryRouter>)
+
+    await userEvent.click(await screen.findByRole('button', { name: '레미제라블 내한공연 1시간 연장' }))
+    await waitFor(() => expect(extend).toHaveBeenCalledOnce())
+    const body = extend.mock.calls[0][2] as { version: number; expiresAt: string }
+    expect(body.version).toBe(0)
+    expect(Date.parse(body.expiresAt)).toBe(minute(Date.parse(expiresAt) + 60 * 60_000))
+    expect(await screen.findByText(/까지 연장했습니다\.$/)).toBeInTheDocument()
+  })
+
+  it('공연 마지막 회차 시작 시각을 넘기지 않는다', async () => {
+    const expiresAt = new Date(Date.now() + 30 * 60_000).toISOString()
+    const final = new Date(minute(Date.now()) + 50 * 60_000).toISOString()
+    vi.spyOn(catalogApi, 'sessions').mockResolvedValue({ items: [{ id: 733, startsAt: final }], nextCursor: null, hasNext: false } as never)
+    const extend = vi.spyOn(tradeApi, 'extendAutomaticPurchase').mockResolvedValue({ ...agent, version: 1 } as never)
+    vi.spyOn(tradeApi, 'automaticPurchases').mockResolvedValue({ items: [{ ...agent, sessionId: 733, expiresAt }], nextCursor: null, hasNext: false })
+    vi.spyOn(catalogApi, 'performance').mockResolvedValue({ id: 214, title: '레미제라블 내한공연' } as never)
+    render(<MemoryRouter><ApiAgentListPage /></MemoryRouter>)
+
+    await userEvent.click(await screen.findByRole('button', { name: '레미제라블 내한공연 1시간 연장' }))
+    await waitFor(() => expect(extend).toHaveBeenCalledOnce())
+    expect((extend.mock.calls[0][2] as { expiresAt: string }).expiresAt).toBe(final)
+  })
+})
+
 describe('ApiAgentListPage 재등록 실패 안내', () => {
   it('재등록이 결제수단 때문에 거절되면 이유와 갈 곳을 보여준다', async () => {
     vi.spyOn(tradeApi, 'recreateAutomaticPurchase')

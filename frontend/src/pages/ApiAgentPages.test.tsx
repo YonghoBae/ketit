@@ -815,7 +815,7 @@ describe('ApiAgentListPage', () => {
     await waitFor(() => expect(patched).toHaveLength(2))
     expect(patched[1]).toBe(3)
     expect(patched[1]).not.toBe(patched[0])
-    expect(await screen.findByText('만료 시각을 1시간 뒤로 연장했습니다.')).toBeInTheDocument()
+    expect(await screen.findByText(/까지 연장했습니다\.$/)).toBeInTheDocument()
   })
 
   it('ACTIVE 자동구매를 version과 함께 취소하고 목록을 갱신한다', async () => {

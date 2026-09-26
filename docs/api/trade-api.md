@@ -1194,7 +1194,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 - `status = 'ACTIVE'`가 아니면 `409 AGENT_NOT_MUTABLE`이다.
 - `version` 불일치는 `409 VERSION_CONFLICT`다.
-- `expiresAt`은 **연장 요청 시각을 기준으로** 다시 `min(now + 24h, 공연 마지막 회차 시작시각)` 이내여야 한다. 위반은 422 `EXPIRES_AT_OUT_OF_RANGE`다. 화면은 `10분 / 30분 / 1시간 / 3시간` 빠른 선택과 직접 입력을 제공한다.
+- `expiresAt`은 **연장 요청 시각을 기준으로** 다시 `min(now + 24h, 공연 마지막 회차 시작시각)` 이내여야 한다. 위반은 422 `EXPIRES_AT_OUT_OF_RANGE`다. 화면은 `1시간 연장` 버튼 하나이며 새 만료를 `min(max(현재 만료, now) + 1h, 위 상한)`으로 보낸다 — `now + 1h`로 보내면 1시간 넘게 남은 에이전트의 만료가 오히려 줄어든다. 더 늘어날 게 없으면 버튼을 막고 이유를 보여 주며, `created_at = now`로 대기 순서가 뒤로 밀린다는 것(AP-REG-004)을 버튼 옆에 적는다.
 
 부수 효과: `expires_at` 갱신, `created_at = now`, `version + 1`을 한 트랜잭션에 기록하고 커밋 이후 매칭을 다시 실행한다. 외부 호출 0회. **자동 연장은 존재하지 않는다**(AP-REG-006).
 

@@ -6,6 +6,7 @@ import { recordAt, remaining } from '../common/datetime'
 import { StatusPill, cardClass } from '../my/ui'
 import AgentConditionSheet from './AgentConditionSheet'
 import { conditionChips } from './agentConditions'
+import { extensionBlockedMessages, planExtension } from './agentExtension'
 
 const chipClass = 'rounded-pill bg-soft px-2 py-0.5 text-[11.5px] font-bold text-ink-secondary'
 const leadChipClass = 'rounded-pill bg-soft px-2 py-0.5 text-[11.5px] font-extrabold text-ink tabular-nums'
@@ -21,12 +22,14 @@ const VISIBLE_CHIPS = 5
  * 그대로 따라온다(설계 §3.2).
  */
 export default function AgentRunningCard({
-  agent, title, eventInfo, sessionStartsAt, posterUrl, now, busy, onExtend, onCancel,
+  agent, title, eventInfo, sessionStartsAt, finalSessionStartsAt, posterUrl, now, busy, onExtend, onCancel,
 }: {
   agent: AutomaticPurchase
   title: string
   eventInfo?: string
   sessionStartsAt?: string | null
+  /** 공연 마지막 회차 시작 시각. 연장 상한이며 모르면 24시간만 본다(AP-REG-003). */
+  finalSessionStartsAt?: string | null
   posterUrl: string | null
   /** 목록이 1분마다 올려 주는 시각. 카드마다 타이머를 두지 않는다. */
   now: number
@@ -40,6 +43,7 @@ export default function AgentRunningCard({
   // 매칭이 끝난 PAYMENT_PENDING은 만료를 세어 봐야 의미가 없다 — `결제 확인 중` 옆에
   // `만료됨`이 붙어 모순처럼 읽힌다. 종결 카드와 같이 등록 시각을 보여 준다.
   const left = active ? remaining(agent.expiresAt, now) : null
+  const extension = active ? planExtension(agent.expiresAt, now, finalSessionStartsAt) : null
 
   return (
     <article className={`${cardClass} grid gap-3`}>
@@ -77,11 +81,21 @@ export default function AgentRunningCard({
         </div>
       </button>
       {active ? (
-        <div className="flex gap-2">
-          <Button variant="secondary" disabled={busy} aria-label={`${title} 1시간 연장`} onClick={onExtend}>1시간 연장</Button>
-          <Button variant="danger" disabled={busy} aria-label={`${title} 자동구매 취소`} onClick={onCancel}>
-            자동구매 취소
-          </Button>
+        <div className="grid gap-2">
+          <div className="flex gap-2">
+            <Button variant="secondary" disabled={busy || !extension?.ok} aria-label={`${title} 1시간 연장`}
+              aria-describedby={`agent-${agent.id}-extend-note`} onClick={onExtend}>1시간 연장</Button>
+            <Button variant="danger" disabled={busy} aria-label={`${title} 자동구매 취소`} onClick={onCancel}>
+              자동구매 취소
+            </Button>
+          </div>
+          {/* 연장은 created_at을 지금으로 바꿔 대기 순서를 맨 뒤로 보낸다(AP-REG-004). 모르고 누르면
+              먼저 걸어 둔 자리를 잃는다. 더 늘릴 수 없으면 그 이유가 이 줄을 대신한다. */}
+          <p id={`agent-${agent.id}-extend-note`} className="text-xs text-ink-secondary">
+            {extension && !extension.ok
+              ? extensionBlockedMessages[extension.reason]
+              : '연장하면 같은 조건을 기다리는 다른 자동구매보다 순서가 뒤로 밀려요.'}
+          </p>
         </div>
       ) : (
         <p className="text-xs text-ink-secondary">결제 결과가 나올 때까지 조건을 바꿀 수 없어요.</p>
