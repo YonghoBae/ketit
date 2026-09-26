@@ -6,7 +6,7 @@ import { ApiError, accountApi, type PhoneVerificationIssued } from '../api'
 import PasswordResetPage from './PasswordResetPage'
 
 vi.mock('../config/runtime', () => ({ USE_MOCK_API: false, USE_REAL_API: true }))
-const auth = vi.hoisted(() => ({ token: null as string | null, logout: vi.fn(async () => undefined) }))
+const auth = vi.hoisted(() => ({ token: null as string | null, user: null as { email: string } | null, logout: vi.fn(async () => undefined) }))
 vi.mock('../auth/AuthProvider', () => ({ useAuth: () => auth }))
 
 const issued: PhoneVerificationIssued = {
@@ -42,6 +42,7 @@ function renderPage() {
 
 afterEach(() => {
   auth.token = null
+  auth.user = null
   auth.logout.mockClear()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
@@ -78,6 +79,64 @@ describe('PasswordResetPage', () => {
 
     expect(await screen.findByText('비밀번호가 일치하지 않습니다.')).toBeInTheDocument()
     expect(accountApi.resetPassword).not.toHaveBeenCalled()
+  })
+
+  it('rejects a too-short password before asking the server', async () => {
+    vi.spyOn(accountApi, 'resetPassword').mockResolvedValue(undefined)
+    const user = userEvent.setup()
+    renderPage()
+
+    await passPhoneVerification(user)
+    await user.type(await screen.findByLabelText('새 비밀번호'), 'short')
+    await user.type(screen.getByLabelText('새 비밀번호 확인'), 'short')
+    await user.click(screen.getByRole('button', { name: '비밀번호 변경' }))
+
+    expect(await screen.findByText('비밀번호는 8자 이상이어야 합니다.')).toBeInTheDocument()
+    expect(screen.getByLabelText('새 비밀번호')).toHaveFocus()
+    expect(accountApi.resetPassword).not.toHaveBeenCalled()
+  })
+
+  it('lets the new password be revealed', async () => {
+    const user = userEvent.setup()
+    renderPage()
+
+    await passPhoneVerification(user)
+    await user.type(await screen.findByLabelText('새 비밀번호'), 'password123')
+    await user.click(screen.getByRole('button', { name: '새 비밀번호 보기' }))
+
+    expect(screen.getByLabelText('새 비밀번호')).toHaveAttribute('type', 'text')
+  })
+
+  it('carries no account name or logout notice when the visitor is signed out', async () => {
+    const user = userEvent.setup()
+    const { container } = renderPage()
+
+    await passPhoneVerification(user)
+    await screen.findByLabelText('새 비밀번호')
+
+    expect(container.querySelector('input[autocomplete="username"]')).toBeNull()
+    expect(screen.queryByText(/다시 로그인해야 해요/)).not.toBeInTheDocument()
+  })
+
+  it('names the account and warns about signing out everywhere in change mode', async () => {
+    auth.token = 'access-token'
+    auth.user = { email: 'ketit@example.com' }
+    const user = userEvent.setup()
+    const { container } = render(
+      <MemoryRouter initialEntries={['/password-reset?mode=change']}>
+        <Routes>
+          <Route path="/password-reset" element={<PasswordResetPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    await passPhoneVerification(user)
+    await screen.findByLabelText('새 비밀번호')
+
+    const username = container.querySelector('input[autocomplete="username"]')
+    expect(username).toHaveValue('ketit@example.com')
+    expect(username?.closest('form')).toBe(screen.getByLabelText('새 비밀번호').closest('form'))
+    expect(screen.getByText('변경하면 이 기기에서 로그아웃되고, 다른 기기에서도 다시 로그인해야 해요.')).toBeInTheDocument()
   })
 
   it('sends the ticket pair and the new password, then moves to login', async () => {

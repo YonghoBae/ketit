@@ -4,6 +4,7 @@ import { USE_MOCK_API } from '../../config/runtime'
 import Button from '../common/Button'
 import { buttonClass } from '../common/buttonStyles'
 import TextField from '../common/TextField'
+import { normalizePhoneNumber } from './phoneNumber'
 
 const phonePattern = /^010\d{8}$/
 
@@ -103,7 +104,7 @@ export default function PhoneVerificationPanel({
 
   async function requestCode(event: FormEvent) {
     event.preventDefault()
-    const normalized = phoneNumber.replace(/\D/g, '')
+    const normalized = normalizePhoneNumber(phoneNumber)
     setPhoneError('')
     setCheckError('')
     setMessage('')
@@ -198,7 +199,9 @@ export default function PhoneVerificationPanel({
           inputMode="numeric"
           autoComplete="tel"
           placeholder="01012345678"
-          maxLength={13}
+          // 13은 `010-1234-5678`에 딱 맞는 길이라 자동완성이 채우는 `+82 10-1234-5678`(16자)이
+          // 잘려 뒷자리가 사라졌다. `+82 (0)10-1234-5678`(19자)까지 받을 만큼 둔다.
+          maxLength={20}
           value={phoneNumber}
           onChange={(event) => setPhoneNumber(event.target.value)}
           error={phoneError}

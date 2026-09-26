@@ -6,6 +6,7 @@ import { ApiError } from '../api'
 import { useAuth } from '../auth/AuthProvider'
 import { USE_MOCK_API } from '../config/runtime'
 import PhoneVerificationPanel from '../features/account/PhoneVerificationPanel'
+import { PASSWORD_HINT, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, newPasswordError } from '../features/account/passwordRules'
 import Button from '../features/common/Button'
 import TextField from '../features/common/TextField'
 
@@ -48,10 +49,10 @@ function validate(values: FormValues, isLogin: boolean): Record<string, string> 
   if (!isLogin && values.nickname === '') errors.nickname = '닉네임을 입력해주세요.'
   if (values.email === '') errors.email = '이메일을 입력해주세요.'
   else if (!EMAIL_PATTERN.test(values.email)) errors.email = '이메일 형식이 올바르지 않습니다.'
-  if (values.password === '') errors.password = '비밀번호를 입력해주세요.'
   // 길이 규칙은 가입에서만 본다. 로그인에서 막으면 규칙이 바뀌기 전에 가입한 사람이
   // 자기 비밀번호를 그대로 넣고도 제출조차 못 한다.
-  else if (!isLogin && values.password.length < 8) errors.password = '비밀번호는 8자 이상이어야 합니다.'
+  const passwordError = isLogin ? (values.password === '' ? '비밀번호를 입력해주세요.' : '') : newPasswordError(values.password)
+  if (passwordError) errors.password = passwordError
   // 확인 입력은 화면의 오타 방지 장치다. 서버로 보내지 않는다 — 보내면 같은 규칙이 두 곳에 생긴다.
   if (!isLogin && values.passwordConfirm !== values.password) errors.passwordConfirm = '비밀번호가 일치하지 않습니다.'
   return errors
@@ -101,6 +102,10 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+  // 가입이 EMAIL_DUPLICATE로 막히면 그 이메일 칸 아래에 로그인·비밀번호 찾기를 건다.
+  // 이미 가입한 사람이 가입을 다시 시도한 경우가 대부분이라, 다른 이메일을 권하기보다
+  // 그 계정으로 들어가는 길을 먼저 보여준다. 이메일을 고치면 거둔다.
+  const [emailTaken, setEmailTaken] = useState(false)
   // 티켓은 id와 코드가 한 쌍이다 — 코드가 소유 증표라 id만 들고 있으면 가입이 403이다.
   const [ticket, setTicket] = useState<{ id: number; code: string } | null>(null)
   // 인증 티켓이 서버에서 무효가 되면 패널을 새로 마운트해 "코드 받기" 상태로 되돌린다.
@@ -126,6 +131,7 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
     event.preventDefault()
     setError('')
     setFieldErrors({})
+    setEmailTaken(false)
     const verified = ticket
     if (!isLogin && verified === null) return
     const trimmedEmail = email.trim()
@@ -149,8 +155,16 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
           setTicket(null)
           setPanelKey((value) => value + 1)
         }
-        setError(resolveMessage(cause, isLogin))
-        const serverFields = Object.fromEntries(cause.fieldErrors.map((item) => [item.field, item.message]))
+        const serverFields: Record<string, string> = Object.fromEntries(cause.fieldErrors.map((item) => [item.field, item.message]))
+        if (!isLogin && cause.code === 'EMAIL_DUPLICATE') {
+          // 폼 아래 일반 오류로 두면 어느 칸의 문제인지, 무엇을 하면 되는지를 말하지 못한다.
+          // 서버의 필드 문구(`다른 이메일을 입력해주세요.`)도 덮는다 — 바로 아래 링크가
+          // 그 계정으로 로그인하라고 권하는데 위에서 다른 이메일을 쓰라고 하면 서로 어긋난다.
+          serverFields.email = errorMessages.EMAIL_DUPLICATE
+          setEmailTaken(true)
+        } else {
+          setError(resolveMessage(cause, isLogin))
+        }
         setFieldErrors(serverFields)
         focusFirstError(serverFields)
       } else {
@@ -184,9 +198,23 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
         {state?.notice && <p className="mt-5 rounded-md border border-green-line bg-green-soft px-4 py-3 text-sm leading-5 text-brand-green" role="status">{state.notice}</p>}
         <form className="mt-7 grid gap-5" onSubmit={submit} noValidate>
           {!isLogin && <TextField id="auth-nickname" label="닉네임" value={nickname} onChange={(event) => { setNickname(event.target.value); clearFieldError('nickname') }} minLength={1} maxLength={30} required autoComplete="nickname" error={fieldErrors.nickname} />}
-          <TextField id="auth-email" label="이메일" type="email" value={email} onChange={(event) => { setEmail(event.target.value); clearFieldError('email') }} maxLength={120} required autoComplete="email" error={fieldErrors.email} />
-          <TextField id="auth-password" label="비밀번호" type="password" value={password} onChange={(event) => { setPassword(event.target.value); clearFieldError('password') }} minLength={8} maxLength={72} required autoComplete={isLogin ? 'current-password' : 'new-password'} error={fieldErrors.password} hint={!isLogin ? '8자 이상 72자 이하로 입력해주세요.' : undefined} />
-          {!isLogin && <TextField id="auth-passwordConfirm" label="비밀번호 확인" type="password" value={passwordConfirm} onChange={(event) => { setPasswordConfirm(event.target.value); clearFieldError('passwordConfirm') }} minLength={8} maxLength={72} required autoComplete="new-password" error={fieldErrors.passwordConfirm} />}
+          {/* 로그인·가입 모두 `username`이다. 비밀번호 관리자는 이 값을 계정 식별자로 저장하고
+              다음 로그인에 짝지어 채운다 — `email`이면 연락처 이메일로 읽어 비밀번호와 묶지 않는다.
+              `type="email"`은 그대로 둔다(휴대폰 키보드에 @가 뜬다). */}
+          <div className="grid gap-2">
+            <TextField id="auth-email" label="이메일" type="email" value={email} onChange={(event) => { setEmail(event.target.value); clearFieldError('email'); setEmailTaken(false) }} maxLength={120} required autoComplete="username" error={fieldErrors.email} />
+            {emailTaken && (
+              <p className="text-sm text-ink-secondary">
+                이미 가입했다면{' '}
+                <Link className="inline-flex min-h-11 items-center font-extrabold text-brand-green" to="/login" state={{ from: destination }}>로그인</Link>
+                하거나{' '}
+                <Link className="inline-flex min-h-11 items-center font-extrabold text-brand-green" to="/password-reset">비밀번호 찾기</Link>
+                를 이용해주세요.
+              </p>
+            )}
+          </div>
+          <TextField id="auth-password" label="비밀번호" type="password" revealable value={password} onChange={(event) => { setPassword(event.target.value); clearFieldError('password') }} minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH} required autoComplete={isLogin ? 'current-password' : 'new-password'} error={fieldErrors.password} hint={!isLogin ? PASSWORD_HINT : undefined} />
+          {!isLogin && <TextField id="auth-passwordConfirm" label="비밀번호 확인" type="password" revealable value={passwordConfirm} onChange={(event) => { setPasswordConfirm(event.target.value); clearFieldError('passwordConfirm') }} minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH} required autoComplete="new-password" error={fieldErrors.passwordConfirm} />}
           {error && <p className="rounded-md bg-red-50 px-4 py-3 text-sm leading-5 text-red-800" role="alert">{error}</p>}
           <Button type="submit" busy={submitting} disabled={!isLogin && ticket === null} className="w-full">{submitting ? '처리 중…' : (isLogin ? '로그인' : '가입하고 로그인')}</Button>
           {!isLogin && ticket === null && <p className="text-xs text-ink-secondary">휴대전화 인증을 먼저 완료해주세요.</p>}
