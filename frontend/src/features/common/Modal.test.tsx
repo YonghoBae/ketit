@@ -179,3 +179,15 @@ it('작성 중 화면에서도 뒤로는 시트만 닫고 이탈 확인을 띄�
     router.dispose()
   }
 })
+
+// 버튼 줄이 본문 끝에 있으면 값이 많을 때 끝까지 내려야 눌렀다. 본문만 스크롤한다.
+it('바텀시트의 footer는 스크롤 칸 밖에 두고 안전 영역을 비운다', () => {
+  render(<Modal open onClose={() => {}} title="필터" placement="bottom" footer={<button>적용</button>}><button>값</button></Modal>)
+
+  const body = screen.getByRole('button', { name: '값' }).parentElement!
+  const footer = screen.getByRole('button', { name: '적용' }).parentElement!
+  expect(body).toHaveClass('overflow-y-auto', 'overscroll-contain', 'flex-1')
+  expect(body.contains(footer)).toBe(false)
+  expect(footer).toHaveClass('shrink-0')
+  expect(footer.className).toContain('safe-area-inset-bottom')
+})
