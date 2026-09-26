@@ -1,8 +1,11 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ChatSearchPage from './ChatSearchPage'
+
+// 목업 인증에는 회원이 없어 대화를 저장할 키가 없다. 저장·복원을 보려면 회원이 있어야 한다.
+vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ token: 'mock-token', user: { id: 1 }, loading: false }) }))
 
 const listing = {
   listingId: 31, performanceId: 7, sessionId: 9, sessionStartsAt: '2026-09-20T19:30:00+09:00',
@@ -46,9 +49,10 @@ const filterOptions = {
 }
 
 afterEach(() => vi.unstubAllGlobals())
+beforeEach(() => sessionStorage.clear())
 
 describe('ChatSearchPage', () => {
-  function stubApi(chat: object = chatResponse, requests: { url: string; init?: RequestInit }[] = []) {
+  function stubApi(chat: object = chatResponse, requests: { url: string; init?: RequestInit }[] = [], performances: object[] = []) {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
       requests.push({ url, init })
@@ -58,10 +62,14 @@ describe('ChatSearchPage', () => {
         return new Response(JSON.stringify({ items: [listing], nextCursor: null, hasNext: false, clearedSelections: [] }), { status: 200 })
       }
       if (url.includes('/api/performances/7')) return new Response(JSON.stringify(performance), { status: 200 })
+      if (url.includes('/api/performances?')) return new Response(JSON.stringify({ items: performances, nextCursor: null, hasNext: false }), { status: 200 })
       return new Response(null, { status: 404 })
     }))
     return requests
   }
+
+  const empty = { ...chatResponse, totalCount: 0, refinements: [], search: { items: [], nextCursor: null, hasNext: false, clearedSelections: [] } }
+  const chatCalls = (requests: { url: string }[]) => requests.filter(({ url }) => url.includes('/api/search/chat')).length
 
   it('문장을 보내면 대화에 쌓이고 전체 건수와 좁히기 제안을 함께 보여준다', async () => {
     const requests = stubApi()
@@ -148,12 +156,40 @@ describe('ChatSearchPage', () => {
     expect(get).toContain('keyword=%EC%95%84%EC%9D%B4%EC%9C%A0')
   })
 
-  it('0건이면 자동구매로 갈 길을 준다', async () => {
-    stubApi({ ...chatResponse, totalCount: 0, refinements: [], search: { items: [], nextCursor: null, hasNext: false, clearedSelections: [] } })
+  it('0건이고 검색어가 공연 하나를 가리키면 그 공연과 조건을 자동구매 등록에 넘긴다', async () => {
+    const requests = stubApi({
+      ...empty,
+      interpretation: { ...chatResponse.interpretation, filters: { ...chatResponse.interpretation.filters, seatTypes: ['RESERVED'], seatGrades: ['VIP'], zones: ['A'], deliveryMethods: ['PIN', 'SHIPPING'] } },
+    }, [], [performance])
     render(<MemoryRouter initialEntries={['/search?q=아이유']}><ChatSearchPage /></MemoryRouter>)
 
     expect(await screen.findByText(/조건에 맞는 매물이 없어요/)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '이 조건으로 자동구매 걸기' })).toBeInTheDocument()
+    const link = screen.getByRole('link', { name: '이 조건으로 자동구매 걸기' })
+    const target = new URL(link.getAttribute('href')!, 'http://x')
+    expect(target.pathname).toBe('/agents/new')
+    expect(target.searchParams.get('performance')).toBe('7')
+    // 공연이 정해졌으면 검색어는 넘기지 않는다 — 폼이 공연 검색칸을 그리지 않는다.
+    expect(target.searchParams.has('q')).toBe(false)
+    expect(target.searchParams.get('quantity')).toBe('2')
+    expect(target.searchParams.get('seatType')).toBe('RESERVED')
+    expect(target.searchParams.getAll('seatGrade')).toEqual(['VIP'])
+    expect(target.searchParams.getAll('zone')).toEqual(['A'])
+    // 폼이 걸 수 없는 전달 방식(`SHIPPING`)은 넘기지 않는다.
+    expect(target.searchParams.getAll('delivery')).toEqual(['PIN'])
+    const lookup = requests.find(({ url }) => url.includes('/api/performances?'))!.url
+    expect(lookup).toContain('q=%EC%95%84%EC%9D%B4%EC%9C%A0')
+  })
+
+  it('0건인데 공연이 하나로 정해지지 않으면 `이 조건으로`라고 말하지 않고 검색어를 공연 검색칸에 넘긴다', async () => {
+    stubApi(empty, [], [performance, { ...performance, id: 8, title: '아이유 팬미팅' }])
+    render(<MemoryRouter initialEntries={['/search?q=아이유']}><ChatSearchPage /></MemoryRouter>)
+
+    const link = await screen.findByRole('link', { name: '자동구매 등록하기' })
+    expect(screen.queryByRole('link', { name: '이 조건으로 자동구매 걸기' })).not.toBeInTheDocument()
+    const target = new URL(link.getAttribute('href')!, 'http://x')
+    expect(target.searchParams.has('performance')).toBe(false)
+    expect(target.searchParams.get('q')).toBe('아이유')
+    expect(target.searchParams.get('quantity')).toBe('2')
   })
 
   // 키가 없거나 모델이 죽으면 모든 문장이 이 경로로 온다(SRCH-BOT-018). 여기서 화면이
@@ -263,7 +299,8 @@ describe('ChatSearchPage', () => {
     // `조건에 맞는 매물이 없어요`를 덧붙이지 않는다 — 없다는 말을 두 번 하는 셈이다.
     expect(screen.queryByText(/조건에 맞는 매물이 없어요/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '연극 조건 넣기' })).toHaveTextContent('149')
-    expect(screen.getByRole('link', { name: '이 조건으로 자동구매 걸기' })).toBeInTheDocument()
+    // 공연을 가리킬 검색어가 없다. 자동구매는 공연이 필수라 `이 조건으로`가 아니다.
+    expect(screen.getByRole('link', { name: '자동구매 등록하기' })).toBeInTheDocument()
   })
 
   // 날짜도 같은 모양이다. 언제 볼지를 정해서 물었으므로 날짜를 빼고 아무 날짜나 보여주면
@@ -338,5 +375,63 @@ describe('ChatSearchPage', () => {
     // 노치가 bg-surface 색상을 가진다 (절취선 끝의 동그란 노치)
     const notches = container.querySelectorAll('section div > div > ul [class*="bg-surface"] [class*="rounded-full"][class*="bg-surface"]')
     expect(notches.length).toBeGreaterThan(0)
+  })
+
+  describe('상세에 갔다 돌아오면', () => {
+    it('대화와 조건을 되살리고 같은 `?q=`를 모델에 다시 보내지 않는다', async () => {
+      const requests = stubApi()
+      const first = render(<MemoryRouter initialEntries={['/search/chat?q=아이유']}><ChatSearchPage /></MemoryRouter>)
+      await userEvent.click(await screen.findByRole('button', { name: 'R석 조건 넣기' }))
+      await screen.findByRole('button', { name: '등급 R 조건 빼기' })
+      first.unmount()
+
+      // 뒤로 가기는 같은 히스토리 항목(같은 `location.key`)으로 돌아온다.
+      render(<MemoryRouter initialEntries={['/search/chat?q=아이유']}><ChatSearchPage /></MemoryRouter>)
+      expect(await screen.findByText(/312건 중 1건이에요/)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '등급 R 조건 빼기' })).toBeInTheDocument()
+      expect(chatCalls(requests)).toBe(1)
+
+      // 되살린 조건 위에서 이어 간다 — 연석을 빼도 앞서 건 등급 R과 검색어는 남는다.
+      await userEvent.click(screen.getAllByRole('button', { name: '연석만 보기 조건 빼기' }).at(-1)!)
+      await waitFor(() => expect(requests.filter(({ url }) => url.includes('/api/search/listings'))).toHaveLength(2))
+      const last = requests.filter(({ url }) => url.includes('/api/search/listings')).at(-1)!.url
+      expect(last).toContain('seatGrades=R')
+      expect(last).toContain('keyword=')
+      expect(chatCalls(requests)).toBe(1)
+    })
+
+    it('새로 들어와도 마지막으로 물은 문장과 같으면 다시 묻지 않는다', async () => {
+      const requests = stubApi()
+      const first = render(<MemoryRouter initialEntries={['/search/chat?q=아이유']}><ChatSearchPage /></MemoryRouter>)
+      await screen.findByText(/312건 중 1건이에요/)
+      first.unmount()
+
+      render(<MemoryRouter initialEntries={[{ pathname: '/search/chat', search: '?q=아이유', key: 'again' }]}><ChatSearchPage /></MemoryRouter>)
+      expect(await screen.findByText(/312건 중 1건이에요/)).toBeInTheDocument()
+      expect(chatCalls(requests)).toBe(1)
+    })
+
+    it('다른 문장을 들고 새로 들어오면 앞 대화에 이어 묻는다', async () => {
+      const requests = stubApi()
+      const first = render(<MemoryRouter initialEntries={['/search/chat?q=아이유']}><ChatSearchPage /></MemoryRouter>)
+      await screen.findByText(/312건 중 1건이에요/)
+      first.unmount()
+
+      render(<MemoryRouter initialEntries={[{ pathname: '/search/chat', search: '?q=아이유 2장', key: 'next' }]}><ChatSearchPage /></MemoryRouter>)
+      expect(await screen.findByText('아이유 2장')).toBeInTheDocument()
+      await waitFor(() => expect(screen.getAllByText(/312건 중 1건이에요/)).toHaveLength(2))
+      expect(screen.getByText('아이유', { selector: 'div' })).toBeInTheDocument()
+      expect(chatCalls(requests)).toBe(2)
+    })
+
+    it('다른 회원의 대화는 되살리지 않는다', async () => {
+      sessionStorage.setItem('ketit:search-chat:2', JSON.stringify({
+        turns: [{ role: 'user', text: '남의 질문' }, { role: 'bot', total: 0, items: [], chips: [], refinements: [], message: '남의 답', fallback: false }],
+        filters: {}, lastAsked: '남의 질문', entryKey: null,
+      }))
+      render(<MemoryRouter initialEntries={['/search/chat']}><ChatSearchPage /></MemoryRouter>)
+      expect(screen.getByText(/어떤 공연을 찾으세요/)).toBeInTheDocument()
+      expect(screen.queryByText('남의 답')).not.toBeInTheDocument()
+    })
   })
 })
