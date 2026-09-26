@@ -5,6 +5,27 @@ export const MAX_WINDOW_MS = 24 * 60 * 60_000
 /** 이보다 적게 늘어나면 연장할 게 없다고 본다. 몇 초 늘리자고 순서를 뒤로 미룰 이유가 없다. */
 const MIN_GAIN_MS = 60_000
 
+/**
+ * 만료 시각 상한 `min(now + 24h, 공연 마지막 회차 시작시각)`(AP-REG-003)과, 둘 중 무엇이 상한을
+ * 정했는지. 등록·연장·재등록이 같은 식을 쓴다 — 서버가 422 `EXPIRES_AT_OUT_OF_RANGE`로 막는 기준이다.
+ * 마지막 회차를 모르면(`null`) 24시간만 본다. 그 경우의 초과는 서버가 막는다.
+ */
+export function expiryCap(now: number, finalSessionStartsAt?: string | null): { cap: number; reason: 'MAX_WINDOW' | 'FINAL_SESSION' } {
+  const windowCap = now + MAX_WINDOW_MS
+  const finalStart = finalSessionStartsAt ? new Date(finalSessionStartsAt).getTime() : Number.POSITIVE_INFINITY
+  return { cap: Math.min(windowCap, finalStart), reason: finalStart < windowCap ? 'FINAL_SESSION' : 'MAX_WINDOW' }
+}
+
+/**
+ * 등록 폼이 고른 만료 시각이 허용 범위 안인지. 서버와 같은 경계다 — `now`보다 뒤이고 상한 이하
+ * (trade-api.md `EXPIRES_AT_OUT_OF_RANGE`). 범위 안이면 `null`, 밖이면 어느 쪽을 넘었는지.
+ */
+export function expiryProblem(expiresAt: number, now: number, finalSessionStartsAt?: string | null): 'PAST' | 'MAX_WINDOW' | 'FINAL_SESSION' | null {
+  if (!Number.isFinite(expiresAt) || expiresAt <= now) return 'PAST'
+  const { cap, reason } = expiryCap(now, finalSessionStartsAt)
+  return expiresAt > cap ? reason : null
+}
+
 export type ExtensionPlan =
   | { ok: true; expiresAt: Date; capped: boolean }
   | { ok: false; reason: 'MAX_WINDOW' | 'FINAL_SESSION' }
@@ -25,10 +46,7 @@ export function planExtension(
   finalSessionStartsAt?: string | null,
 ): ExtensionPlan {
   const current = new Date(expiresAt).getTime()
-  const windowCap = now + MAX_WINDOW_MS
-  const finalStart = finalSessionStartsAt ? new Date(finalSessionStartsAt).getTime() : Number.POSITIVE_INFINITY
-  const cap = Math.min(windowCap, finalStart)
-  const reason = finalStart < windowCap ? 'FINAL_SESSION' : 'MAX_WINDOW'
+  const { cap, reason } = expiryCap(now, finalSessionStartsAt)
 
   const base = Math.max(current, now)
   // 분 단위로 내린다. 올리면 상한을 넘을 수 있다.

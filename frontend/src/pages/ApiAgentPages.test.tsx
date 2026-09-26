@@ -334,7 +334,8 @@ describe('자동결제 카드와 등록 거절', () => {
 })
 
 describe('좌석 조건', () => {
-  const session = { id: 55, performanceId: 101, startsAt: '2026-09-12T19:00:00+09:00' }
+  // 회차는 늘 일주일 뒤 저녁 7시(서울)다. 지난 회차면 만료 상한(AP-REG-003)이 지금보다 앞서 등록이 막힌다.
+  const session = { id: 55, performanceId: 101, startsAt: `${new Date(Date.now() + 9 * 3_600_000 + 7 * 86_400_000).toISOString().slice(0, 10)}T19:00:00+09:00` }
   const seatGrades = { performanceId: 101, seatGradeParsed: true, faceValueInputRequired: false, grades: [{ name: 'VIP', faceValue: 150000 }, { name: 'R', faceValue: 120000 }] }
   // 층·구역 후보는 그 공연의 매물에서 온다(AP-REG-009). 구매자는 여기 있는 값만 고른다.
   const seatOptions = { performanceId: 101, floors: [{ value: 1, count: 3 }, { value: 2, count: 1 }], zones: [{ value: 'A구역', count: 3 }] }
@@ -496,7 +497,8 @@ describe('좌석 조건', () => {
  * 걸어 두는 것이 에이전트의 본래 쓰임이라, 후보가 비었다고 줄을 지우면 구역을 영영 못 건다.
  */
 describe('구역 직접 입력', () => {
-  const session = { id: 55, performanceId: 101, startsAt: '2026-09-12T19:00:00+09:00' }
+  // 회차는 늘 일주일 뒤 저녁 7시(서울)다. 지난 회차면 만료 상한(AP-REG-003)이 지금보다 앞서 등록이 막힌다.
+  const session = { id: 55, performanceId: 101, startsAt: `${new Date(Date.now() + 9 * 3_600_000 + 7 * 86_400_000).toISOString().slice(0, 10)}T19:00:00+09:00` }
   const emptyOptions = { performanceId: 101, floors: [], zones: [] }
 
   function stubEmptyCatalog(requests: { url: string; init?: RequestInit }[] = []) {
@@ -926,5 +928,120 @@ describe('결과를 모르는 재시도가 자동구매를 두 건 만들지 않
     await waitFor(() => expect(postKeys(requests)).toHaveLength(2))
     const [first, second] = postKeys(requests)
     expect(second).not.toBe(first)
+  })
+})
+
+// 빠른 선택은 3시간까지뿐이었다. 설계와 AP-REG-003은 `min(now + 24h, 마지막 회차 시작)` 안에서
+// 직접 고르게 한다 — 서버 422 `EXPIRES_AT_OUT_OF_RANGE`와 같은 기준으로 화면이 먼저 막는다.
+describe('만료 시각 직접 선택', () => {
+  const NOW = Date.parse('2026-09-25T12:00:00+09:00')
+
+  function stub(sessions: { id: number; performanceId: number; startsAt: string }[] = []) {
+    const requests: { url: string; init?: RequestInit }[] = []
+    vi.spyOn(Date, 'now').mockReturnValue(NOW)
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input); requests.push({ url, init })
+      if (url.includes('/api/performances?')) return new Response(JSON.stringify({ items: [performance], nextCursor: null, hasNext: false }))
+      if (url.includes('/sessions')) return new Response(JSON.stringify({ items: sessions, nextCursor: null, hasNext: false }))
+      if (url.endsWith('/api/payment-methods')) return new Response(JSON.stringify({ items: [method], nextCursor: null, hasNext: false }))
+      if (url.endsWith('/api/automatic-purchases')) return new Response(JSON.stringify(agent), { status: 201 })
+      return new Response(null, { status: 404 })
+    }))
+    return requests
+  }
+  const posts = (requests: { url: string; init?: RequestInit }[]) =>
+    requests.filter(({ url, init }) => url.endsWith('/api/automatic-purchases') && init?.method === 'POST')
+
+  async function fill(user: ReturnType<typeof userEvent.setup>) {
+    await pickPerformance(user)
+    await pickCard(user)
+    await user.type(screen.getByLabelText('장당 최대가격'), '120000')
+  }
+  async function pickDate(user: ReturnType<typeof userEvent.setup>, date: string) {
+    await user.click(screen.getByRole('button', { name: /^만료 날짜/ }))
+    await user.click(await screen.findByRole('gridcell', { name: date }))
+  }
+  async function pickTime(user: ReturnType<typeof userEvent.setup>, hour: string, minute: string) {
+    await user.click(screen.getByRole('button', { name: /^만료 시각 선택/ }))
+    const sheet = await screen.findByRole('dialog')
+    await user.click(within(within(sheet).getByRole('radiogroup', { name: '시' })).getByRole('radio', { name: hour }))
+    await user.click(within(within(sheet).getByRole('radiogroup', { name: '분' })).getByRole('radio', { name: minute }))
+    await user.click(within(sheet).getByRole('button', { name: '확인' }))
+  }
+
+  it('날짜·시각을 골라 그 시각을 만료로 보낸다', async () => {
+    const requests = stub()
+    const user = userEvent.setup()
+    render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
+    await fill(user)
+
+    // 빠른 선택은 그대로 남는다. 직접 선택은 고르던 1시간 뒤(5분 격자)에서 시작한다.
+    expect(screen.getByRole('radio', { name: '3시간' })).toBeInTheDocument()
+    await user.click(screen.getByRole('radio', { name: '직접 선택' }))
+    expect(screen.getByRole('button', { name: /^만료 날짜/ })).toHaveTextContent('9/25(금)')
+    expect(screen.getByRole('button', { name: /^만료 시각 선택/ })).toHaveTextContent('13:00')
+    expect(screen.getByText('지금부터 24시간 안, 2026. 9. 26. 오후 12:00까지 고를 수 있어요.')).toBeInTheDocument()
+
+    // 달력은 오늘 앞과 상한 날짜 뒤를 누를 수 없다.
+    await user.click(screen.getByRole('button', { name: /^만료 날짜/ }))
+    expect(await screen.findByRole('gridcell', { name: '2026-09-27' })).toBeDisabled()
+    expect(screen.getByRole('gridcell', { name: '2026-09-24' })).toBeDisabled()
+    await user.click(screen.getByRole('gridcell', { name: '2026-09-26' }))
+    await pickTime(user, '11', '30')
+    expect(screen.getByText('2026. 9. 26. 오전 11:30에 만료')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '자동구매 등록하기' }))
+    await waitFor(() => expect(posts(requests)).toHaveLength(1))
+    expect(JSON.parse(String(posts(requests)[0].init?.body)).expiresAt).toBe('2026-09-26T02:30:00.000Z')
+  })
+
+  it('지금부터 24시간을 넘으면 칸 옆에 말하고 등록을 막는다', async () => {
+    const requests = stub()
+    const user = userEvent.setup()
+    render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
+    await fill(user)
+    await user.click(screen.getByRole('radio', { name: '직접 선택' }))
+    await pickDate(user, '2026-09-26')
+    await pickTime(user, '12', '05')
+
+    const group = screen.getByRole('group', { name: '만료 시각' })
+    expect(within(group).getByRole('alert')).toHaveTextContent('만료는 지금부터 24시간 안으로만 고를 수 있어요.')
+    await user.click(screen.getByRole('button', { name: '자동구매 등록하기' }))
+    await waitFor(() => expect(within(group).getByRole('button', { name: /^만료 날짜/ })).toHaveFocus())
+    expect(posts(requests)).toHaveLength(0)
+
+    // 정확히 24시간은 받는다 — 서버 경계가 `<=`다.
+    await pickTime(user, '12', '00')
+    expect(within(group).queryByRole('alert')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '자동구매 등록하기' }))
+    await waitFor(() => expect(posts(requests)).toHaveLength(1))
+    expect(JSON.parse(String(posts(requests)[0].init?.body)).expiresAt).toBe('2026-09-26T03:00:00.000Z')
+  })
+
+  it('공연 마지막 회차가 더 이르면 그 시작이 상한이다', async () => {
+    const requests = stub([
+      { id: 1, performanceId: 101, startsAt: '2026-09-25T14:00:00+09:00' },
+      { id: 2, performanceId: 101, startsAt: '2026-09-25T13:00:00+09:00' },
+    ])
+    const user = userEvent.setup()
+    render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
+    await fill(user)
+
+    // 빠른 선택도 같은 기준이다. 3시간 뒤는 마지막 회차(오후 2시)를 넘는다.
+    await user.click(screen.getByRole('radio', { name: '3시간' }))
+    const group = screen.getByRole('group', { name: '만료 시각' })
+    expect(await within(group).findByRole('alert')).toHaveTextContent('공연 마지막 회차가 시작하는 2026. 9. 25. 오후 2:00까지만 기다릴 수 있어요.')
+    await user.click(screen.getByRole('button', { name: '자동구매 등록하기' }))
+    expect(posts(requests)).toHaveLength(0)
+
+    await user.click(screen.getByRole('radio', { name: '직접 선택' }))
+    expect(screen.getByText('공연 마지막 회차가 시작하는 2026. 9. 25. 오후 2:00까지 고를 수 있어요.')).toBeInTheDocument()
+    // 3시간에서 넘어왔으니 15:00에서 시작한다 — 상한 밖이라 그대로 오류다.
+    expect(within(group).getByRole('alert')).toBeInTheDocument()
+    await pickTime(user, '14', '00')
+    expect(within(group).queryByRole('alert')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '자동구매 등록하기' }))
+    await waitFor(() => expect(posts(requests)).toHaveLength(1))
+    expect(JSON.parse(String(posts(requests)[0].init?.body)).expiresAt).toBe('2026-09-25T05:00:00.000Z')
   })
 })
