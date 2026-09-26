@@ -1291,6 +1291,7 @@ DB 제약으로 표현하지 않고 애플리케이션에서 검증하는 규칙
 | `agent.min_floor`·`agent.max_floor`는 `seat_type = 'RESERVED'`일 때만 입력 가능하고 각각 -10~99 | AP-REG-001 |
 | 둘 다 있으면 `agent.min_floor <= agent.max_floor` | AP-REG-001 |
 | `agent.expires_at <= min(now + 24h, 마지막 회차 시작시각)` | AP-REG-003 |
+| 한 `user_id`·`performance_id`에 `status IN ('ACTIVE','PAYMENT_PENDING')`인 `agent`는 최대 1행(새 등록·재생성에만 적용하고 규칙 이전의 중복 행은 소급하지 않는다). 부분 유니크를 MySQL이 표현하지 못해 등록·재생성 트랜잭션이 `user` 행을 `FOR UPDATE`로 잡은 뒤 `ix_agent_user`로 센다 | AP-REG-010 |
 | `shipping_fee = 3000`은 `delivery_method = 'SHIPPING'`일 때만, 그 외 0 | 고정 배송비 |
 | `total_amount = unit_price × quantity + shipping_fee` (`order`는 `price` 기준) | 금액 스냅샷 |
 | `payment.total_amount >= 2` (자동구매 승인 금액) | 단가가 1,000원 단위이고 `quantity >= 1`이니 이 값은 자명하게 성립한다. 그래도 명시해두는 이유는 AP-PAY-002의 대사 축 때문이다 — 거기서 **"정확히 1원인 항목은 GETIT 승인이 아니다"라는 제외 규칙이 바로 이 하한에 기대고 있다.** 이 불변식이 깨지면 제공자 자체 월 청구(정확히 1원)와 GETIT 승인을 금액만으로 구분할 수 없게 된다 |
@@ -1458,6 +1459,7 @@ DB 제약으로 표현하지 않고 애플리케이션에서 검증하는 규칙
 | 요구사항 | 지지하는 엔터티·컬럼·제약 |
 |---|---|
 | AP-REG-001 ~ AP-REG-007 | `agent`(조건 컬럼 전체, `status`, `version`, `created_at`, `expires_at`), `payment_method.status`·`billing_key`, `ix_agent_expiry`, §4.5의 등록 검증 불변식, §5.2 전이표 |
+| AP-REG-010 | `agent.user_id`·`performance_id`·`status`, `ix_agent_user`, §4.5의 공연당 하나 불변식 |
 | AP-REG-008 | `payment_method.revocation_requested_at`·`billing_key`, `payment_method.provider_idempotency_key`, `ix_agent_payment_method`, §5.2·§5.7 |
 | AP-MATCH-001 ~ AP-MATCH-003 | `ix_agent_candidate`, `ix_listing_recovery`, `ix_listing_reservation`, `ix_dutch_started`, `listing.created_at`, `agent.created_at` |
 | AP-MATCH-004 ~ AP-MATCH-007 | `agent`의 타입 컬럼과 세 JSON 배열, `listing`의 좌석·거래방식·`seller_attested_adjacent`, `user.review_score`, `ix_listing_match` |

@@ -44,6 +44,20 @@ public interface AgentRepository extends JpaRepository<Agent, Long> {
     /** 원본이 이미 재생성됐는지({@code AP-REG-007}). {@code ux_agent_source}를 탄다. */
     boolean existsBySourceAgentId(Long sourceAgentId);
 
+    /**
+     * 회원 행을 배타 잠금으로 잡는다. 등록·재생성이 같은 회원끼리 줄을 서게 하는 자리다
+     * ({@code AP-REG-010}).
+     *
+     * <p>잠글 대상이 (회원, 공연) 조합인데 그런 행이 없어 회원 행을 잡는다. 같은 회원의
+     * 다른 공연 등록도 잠깐 기다리게 되지만 잠금 구간에 외부 호출이 없어 짧다.
+     */
+    @Query(value = "SELECT id FROM `user` WHERE id = :userId FOR UPDATE", nativeQuery = true)
+    Optional<Long> lockOwner(@Param("userId") Long userId);
+
+    /** 한 회원이 한 공연에 둔 에이전트 수. {@code ix_agent_user (user_id, status)}를 탄다. */
+    long countByUserIdAndPerformanceIdAndStatusIn(
+            Long userId, Long performanceId, java.util.Collection<AgentStatus> statuses);
+
     /** 결제수단 해지가 정리 대상을 찾는 축. {@code ix_agent_payment_method}를 탄다. */
     List<Agent> findByPaymentMethodIdAndStatusIn(Long paymentMethodId, List<AgentStatus> statuses);
 

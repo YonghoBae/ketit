@@ -49,4 +49,12 @@ public enum AgentStatus {
     public boolean isRecreatable() {
         return RECREATABLE.contains(this);
     }
+
+    /**
+     * 아직 끝나지 않은 상태 — 한 공연에 한 회원이 하나만 둘 수 있다({@code AP-REG-010}).
+     *
+     * <p>{@code PAYMENT_PENDING}도 센다. 결제가 거절되면 다시 매칭 대상이 되지는 않지만,
+     * 결과가 나오기 전에 새 에이전트를 받으면 같은 공연에 청구가 둘 걸릴 수 있다.
+     */
+    public static final Set<AgentStatus> IN_PROGRESS = EnumSet.of(ACTIVE, PAYMENT_PENDING);
 }

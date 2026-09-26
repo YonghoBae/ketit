@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { catalogApi } from '../api/catalog'
 import { ApiError, mutationKey, type MutationKey } from '../api/client'
 import { listingApi, tradeApi, type PaymentMethod } from '../api/commerce'
@@ -10,7 +10,9 @@ import { ChevronLeftIcon } from '../AppShell/icons'
 import { DELIVERY_LABELS, parseZones, ZONE_MAX_COUNT, ZONE_MAX_LENGTH } from '../features/agents/agentConditions'
 import { withoutUnit } from '../features/common/withoutUnit'
 import { expiryCap, expiryProblem } from '../features/agents/agentExtension'
+import { IN_PROGRESS_STATUSES, ONE_PER_PERFORMANCE_CODE, ONE_PER_PERFORMANCE_MESSAGE } from '../features/agents/agentLimit'
 import Button from '../features/common/Button'
+import { buttonClass } from '../features/common/buttonStyles'
 import { ErrorState, FieldErrors, LoadingState } from '../features/common/AsyncState'
 import ChoiceChips from '../features/common/ChoiceChips'
 import { chipClass } from '../features/common/choiceChipStyles'
@@ -347,6 +349,25 @@ export default function ApiAgentCreatePage() {
   }, [performanceId])
 
   /**
+   * 이 공연에 이미 진행 중인 내 자동구매가 있는지(`AP-REG-010`). 있으면 등록은 409로 끝나므로
+   * 공연을 고른 순간 미리 말한다. 조회가 실패하면 모르는 것으로 두고 막지 않는다 — 판정은
+   * 서버가 하고, 여기서 틀리게 막으면 걸 수 있는 사람이 못 건다.
+   */
+  const [alreadyRunning, setAlreadyRunning] = useState(false)
+  useEffect(() => {
+    setAlreadyRunning(false)
+    if (!token || !performanceId) return
+    let active = true
+    const id = Number(performanceId)
+    tradeApi.automaticPurchases(token, undefined, { performanceId: id, status: IN_PROGRESS_STATUSES })
+      .then((page) => {
+        if (active) setAlreadyRunning(page.items.some((item) => item.performanceId === id && IN_PROGRESS_STATUSES.includes(item.status)))
+      })
+      .catch(() => undefined)
+    return () => { active = false }
+  }, [token, performanceId])
+
+  /**
    * 넘어온 등급·구역을 그 공연의 후보에 맞춘다. **후보에서만 고르는 규칙은 넘어온 값에도 같다** —
    * 후보에 없는 값을 채우면 어느 칩도 켜지지 않은 채 본문에만 실리는 보이지 않는 조건이 된다.
    * 버린 값은 한 줄로 알린다.
@@ -540,7 +561,10 @@ export default function ApiAgentCreatePage() {
     } catch (cause) {
       // 거절당했으면 접힌 칸을 연다. 422가 가리키는 필드가 접혀 있으면 무엇을 고치라는 건지
       // 알 방법이 없다 — 오류만 뜨고 고칠 칸은 안 보이는 화면이 된다.
-      setError(cause); setErrors(serverFieldErrors(cause)); setConditionsOpen(true); focusFirstError()
+      setError(cause); setErrors(serverFieldErrors(cause)); focusFirstError()
+      // 공연당 하나(`AP-REG-010`)에 걸린 것은 조건 칸의 문제가 아니라 펼칠 이유가 없다.
+      if (cause instanceof ApiError && cause.code === ONE_PER_PERFORMANCE_CODE) setAlreadyRunning(true)
+      else setConditionsOpen(true)
     } finally { setSaving(false) }
   }
 
@@ -571,6 +595,7 @@ export default function ApiAgentCreatePage() {
   }
   // 칸 옆에 그리지 못한 오류만 버튼 위에 남긴다. 결제수단 상태 오류는 카드 칸이 이미 말한다.
   const cardError = error instanceof ApiError && PAYMENT_METHOD_CODES.has(error.code)
+  const limitError = error instanceof ApiError && error.code === ONE_PER_PERFORMANCE_CODE
   const unplaced = error instanceof ApiError
     ? new ApiError(error.status, error.code, error.message, error.fieldErrors.filter((item) => !PLACED_FIELDS.has(item.field)))
     : error
@@ -610,6 +635,9 @@ export default function ApiAgentCreatePage() {
                 }} />
                 <span className="min-w-0"><span className="block text-sm font-semibold text-ink">이 티켓과 같은 좌석 조건으로 찾기</span><span className="block text-xs text-ink-secondary">{seatSummary(source)}</span></span>
               </label>}
+              {/* 제출 전에 미리 말한다. 버튼을 막지는 않는다 — 다른 탭에서 방금 취소했을 수 있고 판정은 서버가 한다. */}
+              {alreadyRunning && !limitError && <p role="status" className="text-sm font-bold text-ink">{ONE_PER_PERFORMANCE_MESSAGE}{' '}
+                <Link to="/agents" className="font-bold text-brand-green underline">진행 중 자동구매 보기</Link></p>}
               <Button variant="secondary" type="button" onClick={unpick}>다른 공연 고르기</Button>
             </>
           : <>
@@ -815,7 +843,13 @@ export default function ApiAgentCreatePage() {
         {expiryError && <p role="alert" className="text-sm text-red-800">{expiryError}</p>}
       </fieldset>
       {/* 칸 옆에 그리지 못한 거절은 버튼 바로 위에 둔다. 폼 맨 위에 그리면 버튼을 누른 사람 눈에 닿지 않는다. */}
-      {error !== null && !cardError && <><ErrorState error={error} /><FieldErrors error={unplaced} /></>}
+      {/* 공연당 하나(`AP-REG-010`)는 고칠 칸이 없다. 고칠 곳은 목록의 진행 중 탭이라 그리로 보낸다. */}
+      {limitError
+        ? <div role="alert" className="rounded-md border border-orange-soft bg-surface p-5 text-sm text-ink">
+            <p className="font-bold">{ONE_PER_PERFORMANCE_MESSAGE}</p>
+            <Link to="/agents" className={`${buttonClass('secondary')} mt-3`}>진행 중 자동구매 보기</Link>
+          </div>
+        : error !== null && !cardError && <><ErrorState error={error} /><FieldErrors error={unplaced} /></>}
       <Button type="submit" disabled={saving} className="w-full">{saving ? '등록 중…' : '자동구매 등록하기'}</Button>
     </form>}
     {pristine.current !== null && formSnapshot !== pristine.current && <UnsavedChangesGuard saved={saved} />}

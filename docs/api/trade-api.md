@@ -254,6 +254,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 - `PAYMENT_PENDING` 또는 종결 상태의 에이전트를 수정·연장·취소하려 하면 `409 AGENT_NOT_MUTABLE`(AP-REG-005).
 - 재생성이 허용되지 않는 상태(`ACTIVE`, `PAYMENT_PENDING`, `DONE`)를 원본으로 재생성하려 하면 `409 AGENT_NOT_RECREATABLE`(AP-REG-007).
+- 같은 공연에 이미 진행 중(`ACTIVE`·`PAYMENT_PENDING`)인 본인 에이전트가 있는데 등록·재생성하면 `409 AGENT_ALREADY_ACTIVE_FOR_PERFORMANCE`(AP-REG-010). 값이 틀린 것이 아니라 지금 상태와 부딪친 것이라 422가 아니다.
 
 ### 1.12 공통 오류코드
 
@@ -942,10 +943,13 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | 403 | `FORBIDDEN` | 타인 소유 결제수단 |
 | 404 | `PAYMENT_METHOD_NOT_FOUND` | 어느 사용자에게도 없는 결제수단 |
 | 409 | `PAYMENT_METHOD_INVALID` | 결제수단이 `REVOKED`·식별자 미확정·해지 지연 중 |
+| 409 | `AGENT_ALREADY_ACTIVE_FOR_PERFORMANCE` | 같은 공연에 본인의 `ACTIVE`·`PAYMENT_PENDING` 에이전트가 이미 있음(AP-REG-010). 아무것도 생성하지 않는다 |
 | 409 | `IDEMPOTENCY_KEY_REUSED` | 같은 키·다른 지문 |
 | 422 | `VALIDATION_FAILED` | §3.2 검증 실패 |
 
-- **요구사항**: AP-REG-001, AP-REG-002, AP-REG-003, AP-MATCH-001, AP-MATCH-003, AP-MATCH-005, AP-MATCH-006, AP-MATCH-007, AP-PAY-009
+**공연당 하나의 판정 순서.** 값 검증(422)과 결제수단 판정(403·404·409) 뒤에 센다. 같은 회원의 등록·재생성은 트랜잭션 첫 문장에서 `user` 행을 `SELECT … FOR UPDATE`로 잡아 줄을 세우므로, 동시에 두 건이 들어와도 하나만 생성되고 나머지는 이 409다. 같은 `Idempotency-Key`의 재전송은 핸들러 전에 원 응답을 재생하므로(§1.5) 이 판정에 닿지 않는다.
+
+- **요구사항**: AP-REG-001, AP-REG-002, AP-REG-003, AP-REG-010, AP-MATCH-001, AP-MATCH-003, AP-MATCH-005, AP-MATCH-006, AP-MATCH-007, AP-PAY-009
 
 ### GET /api/automatic-purchases
 
@@ -1291,6 +1295,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 - 그 외 상태(`ACTIVE`, `PAYMENT_PENDING`, `DONE`)는 `409 AGENT_NOT_RECREATABLE`이며 아무것도 생성하지 않는다.
 - 결제수단이 `REVOKED`·식별자 미확정·해지 지연 중이면 `409 PAYMENT_METHOD_INVALID`이며 생성하지 않는다.
 - 원본이 이미 재생성된 적이 있으면 `409 AGENT_ALREADY_RECREATED`이며 아무것도 생성하지 않는다.
+- 같은 공연에 본인의 **다른** `ACTIVE`·`PAYMENT_PENDING` 에이전트가 있으면 `409 AGENT_ALREADY_ACTIVE_FOR_PERFORMANCE`이며 아무것도 생성하지 않는다(AP-REG-010). 원본은 종결 상태라 세지 않는다. 이 거절은 원본의 재생성 1회를 쓰지 않으므로, 막던 것을 취소하면 같은 원본으로 다시 요청할 수 있다. 판정 순서와 경합 처리는 등록과 같다.
 
 부수 효과: 새 `agent` 행 커밋, 커밋 이후 에이전트 활성화 트리거로 매칭 실행. 외부 호출 0회. **자동 재생성은 존재하지 않으며 재생성은 언제나 사용자 호출이다**(AP-REG-006).
 
@@ -1304,11 +1309,12 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | 404 | `PAYMENT_METHOD_NOT_FOUND` | 어느 사용자에게도 없는 결제수단 |
 | 409 | `AGENT_NOT_RECREATABLE` | 원본 상태가 재생성 허용 목록에 없음 |
 | 409 | `AGENT_ALREADY_RECREATED` | 원본이 이미 재생성됨 |
+| 409 | `AGENT_ALREADY_ACTIVE_FOR_PERFORMANCE` | 같은 공연에 본인의 다른 진행 중 에이전트가 있음(AP-REG-010) |
 | 409 | `PAYMENT_METHOD_INVALID` | 결제수단 상태 불가 |
 | 409 | `IDEMPOTENCY_KEY_REUSED` | 같은 키·다른 지문 |
 | 422 | `VALIDATION_FAILED` | `expiresAt` 등 §3.2 검증 실패 |
 
-- **요구사항**: AP-REG-001, AP-REG-002, AP-REG-003, AP-REG-006, AP-REG-007, AP-MATCH-001, AP-MATCH-003, AP-PAY-004(실패 후 재등록 경로), AP-PAY-009
+- **요구사항**: AP-REG-001, AP-REG-002, AP-REG-003, AP-REG-006, AP-REG-007, AP-REG-010, AP-MATCH-001, AP-MATCH-003, AP-PAY-004(실패 후 재등록 경로), AP-PAY-009
 
 ---
 
@@ -2273,13 +2279,13 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | 4 | `DELETE /api/payment-methods/{paymentMethodId}` | USER | AP-REG-005, AP-REG-008, AP-NOTIFY-001 |
 | 5 | `POST /api/linked-accounts` | USER | AP-REG-008, AP-ORDER-004 |
 | 6 | `POST /api/linked-accounts/{linkedAccountId}/verify` | USER | AP-REG-008, AP-NOTIFY-001 |
-| 7 | `POST /api/automatic-purchases` | USER | AP-REG-001, AP-REG-002, AP-REG-003, AP-MATCH-001, AP-MATCH-003, AP-MATCH-005, AP-MATCH-006, AP-MATCH-007, AP-PAY-009 |
+| 7 | `POST /api/automatic-purchases` | USER | AP-REG-001, AP-REG-002, AP-REG-003, AP-REG-010, AP-MATCH-001, AP-MATCH-003, AP-MATCH-005, AP-MATCH-006, AP-MATCH-007, AP-PAY-009 |
 | 8 | `GET /api/automatic-purchases` | USER | AP-REG-005, AP-NOTIFY-003 |
 | 9 | `GET /api/automatic-purchases/{agentId}` | USER | AP-REG-005, AP-PAY-005, AP-PAY-007, AP-NOTIFY-003 |
 | 10 | `PATCH /api/automatic-purchases/{agentId}` | USER | AP-REG-003, AP-REG-004, AP-REG-005, AP-MATCH-001, AP-MATCH-003, AP-MATCH-006 |
 | 11 | `POST /api/automatic-purchases/{agentId}/extend` | USER | AP-REG-003, AP-REG-004, AP-REG-005, AP-REG-006, AP-MATCH-001, AP-MATCH-003 |
 | 12 | `DELETE /api/automatic-purchases/{agentId}` | USER | AP-REG-005, AP-REG-006 |
-| 13 | `POST /api/automatic-purchases/{agentId}/recreate` | USER | AP-REG-001, AP-REG-002, AP-REG-003, AP-REG-006, AP-REG-007, AP-MATCH-001, AP-MATCH-003, AP-PAY-004, AP-PAY-009 |
+| 13 | `POST /api/automatic-purchases/{agentId}/recreate` | USER | AP-REG-001, AP-REG-002, AP-REG-003, AP-REG-006, AP-REG-007, AP-REG-010, AP-MATCH-001, AP-MATCH-003, AP-PAY-004, AP-PAY-009 |
 | 14 | `POST /api/listings/{listingId}/purchase` | USER | AP-MATCH-007, AP-MATCH-008, AP-PAY-001, AP-PAY-003, AP-PAY-004, AP-PAY-005, AP-PAY-009, AP-PAY-010, AP-NOTIFY-004, AP-ORDER-001, ESCROW-PT-005 |
 | 15 | `POST /api/price-offers/{priceOfferId}/purchase` | USER | AP-MATCH-001, AP-MATCH-008, AP-PAY-001, AP-PAY-005, AP-PAY-009, AP-PAY-010, AP-NOTIFY-004, AP-ORDER-001, ESCROW-PT-005 |
 | 16 | `GET /api/orders/{orderId}` | USER·ADMIN | AP-PAY-003, AP-NOTIFY-003, AP-ORDER-001, AP-ORDER-003 |
@@ -2336,6 +2342,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | AP-REG-006 | 11, 12, 13 | — | 사용자 |
 | AP-REG-007 | 13 | — | 사용자 |
 | AP-REG-008 | 1, 2, 3, 4, 5, 6 | 지연 해지 마무리 | 사용자 |
+| AP-REG-010 | 7, 13 | — | 사용자 |
 | AP-MATCH-001 | 7, 10, 11, 13, 15 | 더치 틱, 복구 스캔, 예약 만료 | 사용자 + 내부 |
 | AP-MATCH-002 | — | 매물 등록·수정 트리거 매칭 | 내부 |
 | AP-MATCH-003 | 7, 10, 11, 13 | 복구 스캔 | 사용자 + 내부 |
