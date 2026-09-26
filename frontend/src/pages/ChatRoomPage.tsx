@@ -35,6 +35,10 @@ function Room({ roomId, token }: { roomId: number; token: string | null }) {
   const listingId = chat.room?.listingId
   const [listing, setListing] = useState<ListingDetail | null>(null)
   const [performance, setPerformance] = useState<PerformanceDetail | null>(null)
+  // 과거를 읽는 중에 상대 메시지가 오면 따라 내려가지 않는 대신 입력창 위에 알약을 띄운다.
+  // 스크린리더에는 상대 새 메시지를 한 줄로 알린다(맨 아래에 있어도 — 화면에 나타난 것만으로는 읽히지 않는다).
+  const [unseen, setUnseen] = useState(false)
+  const announcer = useRef<HTMLParagraphElement>(null)
   useBackBarTitle(chat.room?.counterpartNickname ?? '채팅방')
   useEffect(() => {
     const node = latest.current
@@ -83,7 +87,10 @@ function Room({ roomId, token }: { roomId: number; token: string | null }) {
   }, [shown])
   // 새 메시지가 도착하기 전의 위치로 판단해야 하므로 스크롤할 때마다 기록해 둔다.
   useEffect(() => {
-    const update = () => { nearBottom.current = document.documentElement.scrollHeight - window.innerHeight - window.scrollY <= 120 }
+    const update = () => {
+      nearBottom.current = document.documentElement.scrollHeight - window.innerHeight - window.scrollY <= 120
+      if (nearBottom.current) setUnseen(false)
+    }
     window.addEventListener('scroll', update, { passive: true })
     return () => window.removeEventListener('scroll', update)
   }, [])
@@ -95,10 +102,16 @@ function Room({ roomId, token }: { roomId: number; token: string | null }) {
     shownLatestId.current = latestId
     if (previous === null || latestId <= previous) return
     const newest = chat.messages.find(message => message.messageId === latestId)
-    if (newest?.senderId !== myId && !nearBottom.current) return
+    // 안내 문구는 화면 상태가 아니라 스크린리더로 내보내는 출력이라 렌더를 한 번 더 돌리지 않고 DOM에 바로 쓴다.
+    if (newest && newest.senderId !== myId && announcer.current) announcer.current.textContent = `${chat.room?.counterpartNickname ?? '상대'}님의 새 메시지: ${newest.type === 'TEXT' ? (newest.text ?? '').replace(/\s+/g, ' ').slice(0, 80) : `사진 ${newest.images.length}장`}`
+    if (newest?.senderId !== myId && !nearBottom.current) { setUnseen(true); return }
+    toLatest()
+  }, [shown, latestId, chat.messages, myId, chat.room?.counterpartNickname])
+  function toLatest() {
     bottom.current?.scrollIntoView({ block: 'end', behavior: 'auto' })
     nearBottom.current = true
-  }, [shown, latestId, chat.messages, myId])
+    setUnseen(false)
+  }
   const total = chat.room ? chat.room.unitPrice * chat.room.quantity : 0
   return <div className="mx-auto grid w-full min-w-0 gap-3">
     <h1 className="sr-only">주문 채팅</h1>
@@ -128,7 +141,10 @@ function Room({ roomId, token }: { roomId: number; token: string | null }) {
       {!!chat.pageError && <ChatError error={chat.pageError} retry={() => void chat.older()} />}
       <section className="-mx-4 min-h-[calc(100dvh-12rem)] px-4 pt-3 pb-[calc(11rem+env(safe-area-inset-bottom))] md:mx-0 md:min-h-[55dvh] md:rounded-lg md:pb-3" aria-label="대화 내용"><MessageList messages={chat.messages} myId={myId} token={token} /><div ref={latest} className="min-h-px" aria-label="최신 메시지 위치" /></section>
       {!!chat.readError && <p className="text-center text-xs text-ink-secondary">읽음 상태를 동기화하지 못했어요. <button type="button" className="font-bold underline" onClick={() => void chat.read(latestId, true)}>재시도</button></p>}
-      <OrderChatComposer token={token} roomId={roomId} onSent={chat.sent} onAccessError={chat.failAccess} />
+      <p ref={announcer} className="sr-only" role="status" aria-live="polite" />
+      <OrderChatComposer token={token} roomId={roomId} onSent={chat.sent} onAccessError={chat.failAccess}>
+        {unseen && <button type="button" onClick={toLatest} className="pointer-events-auto inline-flex min-h-11 items-center gap-1 rounded-pill bg-ink px-4 text-xs font-extrabold text-surface shadow-md">새 메시지 <span aria-hidden="true">↓</span></button>}
+      </OrderChatComposer>
       {/* 모바일에서는 입력창이 fixed라 대화 영역의 하단 여백 끝이, 데스크톱에서는 입력창 아래가 문서 끝이다.
           이 지점을 화면 아래에 맞추면 두 배치 모두 최신 메시지가 입력창 바로 위에 온다. */}
       <div ref={bottom} aria-hidden="true" />

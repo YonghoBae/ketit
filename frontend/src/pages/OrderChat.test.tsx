@@ -225,6 +225,35 @@ describe('order chat', () => {
       expect(screen.getByText('대화 4')).toBeInTheDocument()
       expect(scrollIntoView).toHaveBeenCalledTimes(2)
     })
+    it('shows a new-message pill while reading history and returns to the latest when pressed', async () => {
+      mount(); await ready(); await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1))
+      expect(screen.queryByRole('button', { name: /새 메시지/ })).not.toBeInTheDocument()
+      scrollTo(300)
+      act(() => socket.callbacks[0].message(m(3)))
+      expect(scrollIntoView).toHaveBeenCalledTimes(1)
+      expect(screen.getByText('거래 상대님의 새 메시지: 대화 3')).toHaveAttribute('aria-live', 'polite')
+      // 입력창 위에 붙는다 — 입력창 상자 안에 그린다.
+      const pill = screen.getByRole('button', { name: /새 메시지/ })
+      expect(screen.getByRole('region', { name: '메시지 작성' })).toContainElement(pill)
+      await userEvent.click(pill)
+      expect(scrollIntoView).toHaveBeenCalledTimes(2)
+      expect(screen.queryByRole('button', { name: /새 메시지/ })).not.toBeInTheDocument()
+    })
+    it('hides the pill once the reader scrolls back to the bottom', async () => {
+      mount(); await ready(); await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1))
+      scrollTo(300)
+      act(() => socket.callbacks[0].message(m(3)))
+      expect(screen.getByRole('button', { name: /새 메시지/ })).toBeInTheDocument()
+      scrollTo(bottomY() - 40)
+      expect(screen.queryByRole('button', { name: /새 메시지/ })).not.toBeInTheDocument()
+    })
+    it('announces a counterpart message but shows no pill when already at the bottom', async () => {
+      mount(); await ready(); await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1))
+      scrollTo(bottomY())
+      act(() => socket.callbacks[0].message({ ...m(3), type: 'IMAGE', text: null, images: [{ imageId: 1, imageUrl: '/api/chat-images/1', originalName: 'a.png', mimeType: 'image/png', size: 1 }, { imageId: 2, imageUrl: '/api/chat-images/2', originalName: 'b.png', mimeType: 'image/png', size: 1 }] }))
+      expect(screen.getByText('거래 상대님의 새 메시지: 사진 2장')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /새 메시지/ })).not.toBeInTheDocument()
+    })
     it('keeps the history position when older pages load', async () => {
       vi.mocked(chatWorkspace.messages).mockResolvedValueOnce({ items: [m(3), m(2)], hasNext: true, nextCursor: 'older' }).mockResolvedValueOnce({ items: [m(1)], hasNext: false, nextCursor: null })
       mount(); await ready(); await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1))
@@ -283,6 +312,17 @@ describe('order chat', () => {
     fireEvent.click(screen.getByRole('button', { name: /전송/ }))
     expect(send).toHaveBeenCalledTimes(1)
     await act(async () => resolve(m(3)))
+  })
+  it('shows how many photos are being sent until the upload finishes', async () => {
+    let resolve!: (value: ChatMessage) => void
+    vi.spyOn(chatWorkspace, 'sendImages').mockReturnValue(new Promise(r => { resolve = r }))
+    const { container } = mount(); await ready()
+    fireEvent.change(container.querySelector('input[type=file]')!, { target: { files: [new File(['x'], 'a.png', { type: 'image/png' }), new File(['y'], 'b.png', { type: 'image/png' })] } })
+    await screen.findByAltText('b.png')
+    fireEvent.click(screen.getByRole('button', { name: '전송' }))
+    expect(await screen.findByText('사진 2장 보내는 중…')).toHaveAttribute('role', 'status')
+    await act(async () => resolve({ ...m(3), senderId: 4021, type: 'IMAGE', text: null, images: [] }))
+    expect(screen.queryByText(/보내는 중…/)).not.toBeInTheDocument()
   })
   it('restores every missing page after reconnect without losing concurrent events', async () => {
     mount(); await ready()
@@ -354,6 +394,43 @@ describe('order chat', () => {
     await userEvent.click(screen.getByRole('tab', { name: '안읽음' }))
     expect(screen.getByRole('link', { name: /판매 채팅/ })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /구매 채팅/ })).not.toBeInTheDocument()
+  })
+  it('안읽음 필터는 걸러서 빈 페이지를 건너 다음 페이지의 안 읽은 방을 보여 준다', async () => {
+    const rooms = vi.spyOn(chatWorkspace, 'rooms').mockImplementation(async (_token, cursor) => cursor === 'p2'
+      ? { items: [{ ...roomItem(true), roomId: 7782, unreadCount: 2, performanceTitle: '뒤 페이지 채팅' }], hasNext: false, nextCursor: null }
+      : { items: [{ ...roomItem(true), roomId: 7781, unreadCount: 0, performanceTitle: '읽은 채팅' }], hasNext: true, nextCursor: 'p2' })
+    mount('/chat')
+    await screen.findByRole('link', { name: /읽은 채팅/ })
+    await userEvent.click(screen.getByRole('tab', { name: '안읽음' }))
+    expect(await screen.findByRole('link', { name: /뒤 페이지 채팅/ })).toBeInTheDocument()
+    expect(rooms).toHaveBeenLastCalledWith(expect.any(String), 'p2')
+    expect(screen.queryByText('선택한 채팅방이 없어요.')).not.toBeInTheDocument()
+    // 건너뛴 첫 페이지로는 돌아가지 않는다 — 돌아가면 또 건너뛰어 제자리다.
+    expect(screen.queryByRole('navigation', { name: '채팅방 페이지' })).not.toBeInTheDocument()
+  })
+  it('안읽음 필터에서 남은 페이지 어디에도 안 읽은 방이 없으면 그때 빈 안내를 띄운다', async () => {
+    vi.spyOn(chatWorkspace, 'rooms').mockImplementation(async (_token, cursor) => cursor === 'p2'
+      ? { items: [{ ...roomItem(true), roomId: 7782, performanceTitle: '둘째 채팅' }], hasNext: false, nextCursor: null }
+      : { items: [{ ...roomItem(true), performanceTitle: '첫째 채팅' }], hasNext: true, nextCursor: 'p2' })
+    mount('/chat')
+    await screen.findByRole('link', { name: /첫째 채팅/ })
+    await userEvent.click(screen.getByRole('tab', { name: '안읽음' }))
+    expect(await screen.findByText('선택한 채팅방이 없어요.')).toBeInTheDocument()
+  })
+  it('다음 페이지로 넘긴 뒤 안읽음 필터가 빈 페이지를 건너도 이전 페이지는 보이던 페이지로 돌아간다', async () => {
+    const pagesByCursor: Record<string, { items: ChatRoomItem[]; hasNext: boolean; nextCursor: string | null }> = {
+      '': { items: [{ ...roomItem(true), roomId: 1, unreadCount: 1, performanceTitle: '첫 페이지 안읽음' }], hasNext: true, nextCursor: 'p2' },
+      p2: { items: [{ ...roomItem(true), roomId: 2, performanceTitle: '읽음' }], hasNext: true, nextCursor: 'p3' },
+      p3: { items: [{ ...roomItem(true), roomId: 3, unreadCount: 4, performanceTitle: '셋째 페이지 안읽음' }], hasNext: false, nextCursor: null },
+    }
+    vi.spyOn(chatWorkspace, 'rooms').mockImplementation(async (_token, cursor) => pagesByCursor[cursor ?? ''])
+    mount('/chat')
+    await userEvent.click(await screen.findByRole('tab', { name: '안읽음' }))
+    await screen.findByRole('link', { name: /첫 페이지 안읽음/ })
+    await userEvent.click(screen.getByRole('button', { name: '다음 페이지' }))
+    expect(await screen.findByRole('link', { name: /셋째 페이지 안읽음/ })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '이전 페이지' }))
+    expect(await screen.findByRole('link', { name: /첫 페이지 안읽음/ })).toBeInTheDocument()
   })
   it('centers the empty room guidance without inactive pagination', async () => {
     vi.spyOn(chatWorkspace, 'rooms').mockResolvedValue({ items: [], hasNext: false, nextCursor: null })

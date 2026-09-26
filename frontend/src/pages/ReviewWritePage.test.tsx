@@ -83,6 +83,16 @@ it('filters non-confirmed responses and hides known already-written entries', as
   open('/my/reviews/write'); await screen.findByText('확정 공연')
   expect(screen.queryByText('미확정 공연')).not.toBeInTheDocument(); expect(screen.queryByRole('link', { name: '리뷰 작성' })).not.toBeInTheDocument()
 })
+it('걸러서 빈 페이지 뒤에 다음 페이지가 있으면 이어서 불러와 확정 주문을 보여 준다', async () => {
+  const orders = vi.spyOn(reviewWorkspace, 'orders').mockImplementation(async (_token, cursor) => cursor === 'p2'
+    ? { items: [{ id: 9110, status: 'CONFIRMED', sellerId: 733, listing: { performanceTitle: '뒤 페이지 확정 공연' } }], nextCursor: null, hasNext: false }
+    : { items: [{ id: 9108, status: 'PAID', sellerId: 733, listing: { performanceTitle: '미확정 공연' } }], nextCursor: 'p2', hasNext: true })
+  open('/my/reviews/write')
+  expect(await screen.findByText('뒤 페이지 확정 공연')).toBeInTheDocument()
+  expect(orders).toHaveBeenLastCalledWith('preview-review', 'p2')
+  expect(screen.queryByText('이 페이지에 확정 주문이 없습니다.')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '이전 페이지' })).toBeDisabled()
+})
 it('폼 위에 어떤 공연·회차·판매자에 대한 리뷰인지 한 줄로 보여 준다', async () => {
   const performance = vi.spyOn(reviewWorkspace, 'performance')
   open()
