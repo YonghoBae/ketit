@@ -5,6 +5,7 @@ import { ApiError, tradeApi, type BuyerOrderItem } from '../../api'
 import { useAuth } from '../../auth/AuthProvider'
 import { USE_MOCK_API } from '../../config/runtime'
 import { ErrorState, LoadingState } from '../../features/common/AsyncState'
+import { loadAllOrders } from '../../features/my/allOrders'
 import { isClosedOrder } from '../../features/my/derive'
 import { DealCard, EmptyNote, TabBar } from '../../features/my/ui'
 import { orderStatusLabel } from '../../data/mockData'
@@ -125,7 +126,7 @@ function ApiPurchaseHistoryPage() {
       if (!active) return
       setLoading(true); setError(null)
       if (!token) { setError(new ApiError(401, 'UNAUTHENTICATED', '로그인이 필요합니다.')); setLoading(false); return }
-      tradeApi.orders(token, { limit: 100 }).then((page) => { if (active) setOrders(page.items) }).catch((cause) => { if (active) setError(cause) }).finally(() => { if (active) setLoading(false) })
+      loadAllOrders((cursor) => tradeApi.orders(token, { limit: 100, cursor })).then((items) => { if (active) setOrders(items) }).catch((cause) => { if (active) setError(cause) }).finally(() => { if (active) setLoading(false) })
     })
     return () => { active = false }
   }, [token, retry])

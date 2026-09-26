@@ -72,7 +72,14 @@ export default function MyListingsPage() {
   const deleted = view === 'hidden'
   // 숨긴 매물은 상태를 가리지 않는다 — 숨김 자체가 축이다.
   const status = deleted ? undefined : sellingStatuses
-  const [sold, setSold] = useState<SellerOrderItem[] | null>(null)
+  // 판매 내역은 주문이라 매물 목록과 커서·오류·재시도를 따로 가진다. 예전에는 오류 하나를
+  // 같이 써서 판매 내역 조회가 실패해도 `다시 불러오기`가 매물 목록의 더 보기를 불렀고,
+  // 첫 20건 뒤를 볼 방법도 없었다.
+  const [sold, setSold] = useState<{ items: SellerOrderItem[]; nextCursor: string | null } | null>(null)
+  const [soldError, setSoldError] = useState<unknown>(null)
+  const [soldMore, setSoldMore] = useState(false)
+  const [soldRetry, setSoldRetry] = useState(0)
+  const soldRequest = useRef(0)
   // 매물별 받은 제안 건수. 실패해도 목록은 그대로 그린다 — 건수는 부가 정보다.
   const [offerCounts, setOfferCounts] = useState<Record<number, number>>({})
   const [page, setPage] = useState<OwnedListingPage | null>(null)
@@ -139,14 +146,29 @@ export default function MyListingsPage() {
       .catch(() => { if (active) setOfferCounts({}) })
     return () => { active = false }
   }, [token, retry])
+  // `retry`가 아니라 `soldRetry`에 반응한다. `retry`는 자동인하 갱신이 1초 단위로 올리므로
+  // 거기 묶으면 더 보기로 받아 둔 판매 내역이 인하 시각마다 첫 페이지로 되돌아간다.
   useEffect(() => {
-    if (view !== 'sold' || !token) return
-    let active = true
+    if (view !== 'sold') return
+    const generation = ++soldRequest.current
+    // eslint-disable-next-line react/set-state-in-effect
+    setSoldError(null); setSoldMore(false)
+    if (!token) { setSoldError(new Error('로그인이 필요합니다.')); return }
     listingWorkspace.soldOrders(token, { limit: 20 })
-      .then((result) => { if (active) setSold(result.items) })
-      .catch((cause) => { if (active) setError(cause) })
-    return () => { active = false }
-  }, [view, token, retry])
+      .then((result) => { if (generation === soldRequest.current) setSold({ items: result.items, nextCursor: result.hasNext ? result.nextCursor : null }) })
+      .catch((cause) => { if (generation === soldRequest.current) setSoldError(cause) })
+    const invalidate = () => { soldRequest.current++ }; return invalidate
+  }, [view, token, soldRetry])
+  const loadMoreSold = async () => {
+    if (!token || !sold?.nextCursor || soldMore) return
+    const generation = soldRequest.current
+    setSoldMore(true); setSoldError(null)
+    try {
+      const result = await listingWorkspace.soldOrders(token, { limit: 20, cursor: sold.nextCursor })
+      if (generation === soldRequest.current) setSold((current) => current && { items: [...current.items, ...result.items.filter((item) => !current.items.some((old) => old.id === item.id))], nextCursor: result.hasNext ? result.nextCursor : null })
+    } catch (cause) { if (generation === soldRequest.current) setSoldError(cause) }
+    finally { if (generation === soldRequest.current) setSoldMore(false) }
+  }
   const loadMore = async () => {
     if (!token || !page?.nextCursor || more) return
     const generation = request.current
@@ -177,9 +199,10 @@ export default function MyListingsPage() {
       tabs={[{ id: 'selling', label: '판매 중' }, { id: 'sold', label: '판매 내역' }, { id: 'hidden', label: '숨긴 매물' }]}
     />
     {view === 'sold' && <>
-      {sold === null && !error && <LoadingState />}
-      {sold?.length === 0 && <EmptyNote action={{ label: '판매 등록하기', to: '/sell' }}>아직 판매된 매물이 없습니다.</EmptyNote>}
-      {!!sold?.length && <ul className="grid gap-4">{sold.map((order) => <li key={order.id} className="grid gap-2 rounded-lg border border-line bg-surface p-4 sm:p-6">
+      {sold === null && !soldError && <LoadingState />}
+      {!!soldError && <ErrorState error={soldError} action={<Button onClick={() => sold ? void loadMoreSold() : setSoldRetry((value) => value + 1)}>다시 불러오기</Button>} />}
+      {sold?.items.length === 0 && <EmptyNote action={{ label: '판매 등록하기', to: '/sell' }}>아직 판매된 매물이 없습니다.</EmptyNote>}
+      {!!sold?.items.length && <ul className="grid gap-4">{sold.items.map((order) => <li key={order.id} className="grid gap-2 rounded-lg border border-line bg-surface p-4 sm:p-6">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0"><h2 className="line-clamp-2 text-base font-bold [overflow-wrap:anywhere]">{order.listing.performanceTitle}</h2><p className="mt-1 text-xs text-ink-secondary">{sessionAt(order.listing.sessionStartsAt)} · {order.listing.seatGrade} · {order.quantity}매</p></div>
           <span className="shrink-0 rounded-pill bg-green-soft px-2 py-1 text-xs font-bold text-brand-green">{order.status === 'CONFIRMED' ? '거래 완료' : '판매 완료'}</span>
@@ -187,9 +210,10 @@ export default function MyListingsPage() {
         <div className="flex items-end justify-between"><span className="text-xs text-ink-secondary">정산 {order.settlementState ? settlementLabels[order.settlementState] ?? order.settlementState : '대기'}</span><strong className="text-lg font-bold">{won(order.totalAmount)}</strong></div>
         <Link className={buttonClass('secondary')} to={`/trade/${order.id}`}>거래 상세</Link>
       </li>)}</ul>}
+      {sold?.nextCursor && <Button variant="secondary" busy={soldMore} onClick={() => void loadMoreSold()}>판매 내역 더 보기</Button>}
     </>}
     {view !== 'sold' && loading && <LoadingState />}
-    {!!error && <ErrorState error={error} action={<Button onClick={() => page ? void loadMore() : setRetry((value) => value + 1)}>다시 불러오기</Button>} />}
+    {view !== 'sold' && !!error && <ErrorState error={error} action={<Button onClick={() => page ? void loadMore() : setRetry((value) => value + 1)}>다시 불러오기</Button>} />}
     {view !== 'sold' && !loading && page?.items.length === 0 && <EmptyNote action={{ label: '판매 등록하기', to: '/sell' }}>{view === 'hidden' ? '숨긴 매물이 없습니다.' : '판매 중인 매물이 없습니다.'}</EmptyNote>}
     {view !== 'sold' && page && <ul className="grid gap-4">{page.items.map((item) => <li key={item.listingId} className="grid gap-4 rounded-lg border border-line bg-surface p-4 sm:p-6">
       {/* 포스터를 붙인다. 마켓·검색·홈 카드에는 다 있는데 여기만 글자뿐이라, 정작 자기
