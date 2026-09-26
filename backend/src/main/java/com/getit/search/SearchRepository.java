@@ -65,13 +65,18 @@ public class SearchRepository {
      * PERF-BROWSE-002: 공연 한 건의 매물 목록. 열 필터는 걸지 않고 공연(과 선택적으로 회차)만
      * 범위로 삼되, 선별과 정렬은 {@link #search}와 같은 SQL을 탄다.
      */
-    List<Hit> browse(long performanceId, Long sessionId, PriceCursorCodec.Cursor cursor, int limit, Instant now) {
+    List<Hit> browse(long performanceId, Long sessionId, String seatGrade, PriceCursorCodec.Cursor cursor, int limit, Instant now) {
         List<String> predicates = new ArrayList<>(List.of(AVAILABLE, "s.performance_id = :performanceId"));
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("performanceId", performanceId);
         if (sessionId != null) {
             predicates.add("l.session_id = :sessionId");
             params.put("sessionId", sessionId);
+        }
+        if (seatGrade != null) {
+            // 검색의 seatGrades와 같은 이진 비교다 — 기본 콜레이션은 `vip`를 `VIP`로 읽는다.
+            predicates.add("l.seat_grade COLLATE utf8mb4_0900_bin = :seatGrade");
+            params.put("seatGrade", seatGrade);
         }
         return page(new Conditions(" WHERE " + String.join(" AND ", predicates), params), cursor, limit, now);
     }

@@ -48,11 +48,13 @@ public class SearchService {
 
     /**
      * PERF-BROWSE-002: 공연 한 건의 매물 목록. 열 필터를 받지 않는 대신 공연(과 선택적으로
-     * 회차)을 범위로 삼고, 선별·정렬은 {@link #search}와 같은 SQL을 탄다.
+     * 회차·좌석 등급)을 범위로 삼고, 선별·정렬은 {@link #search}와 같은 SQL을 탄다. 커서는 정렬
+     * 키만 담으므로 다음 페이지도 같은 회차·등급을 다시 실어 보내야 같은 목록이 이어진다.
      */
-    public SearchResponse.ListingPage browseByPerformance(long performanceId, Long sessionId, String cursor, int limit) {
+    public SearchResponse.ListingPage browseByPerformance(
+            long performanceId, Long sessionId, String seatGrade, String cursor, int limit) {
         PriceCursorCodec.Cursor decoded = cursors.decode(cursor);
-        var hits = repository.browse(performanceId, sessionId, decoded, limit, Instant.now());
+        var hits = repository.browse(performanceId, sessionId, seatGrade, decoded, limit, Instant.now());
         boolean hasNext = hits.size() > limit;
         var visible = hits.subList(0, Math.min(hits.size(), limit));
         String next = null;

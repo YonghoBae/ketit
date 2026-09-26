@@ -122,11 +122,31 @@ public class PerformanceService {
      */
     @Transactional(readOnly = true)
     public SearchResponse.ListingPage getListings(
-            Long performanceId, String rawSessionId, String rawCursor, String rawLimit) {
+            Long performanceId, String rawSessionId, String seatGrade, String rawCursor, String rawLimit) {
         int limit = parseLimit(rawLimit);
         requirePerformance(performanceId);
         Long sessionId = parseSessionId(performanceId, rawSessionId);
-        return searchService.browseByPerformance(performanceId, sessionId, rawCursor, limit);
+        requireSeatGrade(seatGrade);
+        return searchService.browseByPerformance(performanceId, sessionId, seatGrade, rawCursor, limit);
+    }
+
+    /**
+     * 좌석 등급은 {@code listing.seat_grade}(VARCHAR(30))와 정확히 일치로 대조한다. 그 공연에 없는
+     * 등급은 오류가 아니라 0건이다 — 등급 목록은 KOPIS 카탈로그이고 매물은 그 밖의 표기도 가질 수
+     * 있어(등급 파싱 실패 공연은 판매자가 직접 적는다), "없는 등급"을 서버가 판정할 근거가 없다.
+     */
+    private void requireSeatGrade(String seatGrade) {
+        if (seatGrade == null) {
+            return;
+        }
+        if (seatGrade.isBlank()) {
+            throw ApiException.validation(List.of(new FieldErrorItem(
+                    "seatGrade", "REQUIRED", "좌석 등급이 비어 있습니다.")));
+        }
+        if (seatGrade.length() > 30) {
+            throw ApiException.validation(List.of(new FieldErrorItem(
+                    "seatGrade", "TOO_LONG", "좌석 등급은 30자를 넘을 수 없습니다.")));
+        }
     }
 
     /**

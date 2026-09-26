@@ -1,7 +1,6 @@
 import { performanceTitle } from '../features/market/performanceTitle'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router'
-import { won } from '../data/mockData'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
 import PosterImage from '../features/common/PosterImage'
 import { posterImageUrl } from '../features/common/posterImageUrl'
@@ -11,6 +10,8 @@ import { usePerformanceViewLog } from '../api/usePerformanceViewLog'
 import { catalogApi, genreLabel } from '../api/catalog'
 import { useAuth } from '../auth/AuthProvider'
 import PerformanceListings from '../features/market/PerformanceListings'
+import SeatGradePicker from '../features/market/SeatGradePicker'
+import { usePerformanceListings } from '../features/market/usePerformanceListings'
 import { WISH_LOGIN_NOTICE } from '../features/market/wish'
 import { BoltIcon, HeartIcon, SearchIcon } from '../AppShell/icons'
 
@@ -46,10 +47,15 @@ export default function PerformanceDetailPage() {
   usePerformanceViewLog(performanceId)
   const wish = usePerformanceWish(performanceId)
   const [selectedSessionId, setSelectedSessionId] = useState<number | null>(null)
+  // 회차와 같이 화면 상태로 둔다. 회차를 바꿔도 등급은 유지한다 — 등급이 사려는 좌석이고 회차는 날짜다.
+  const [selectedGrade, setSelectedGrade] = useState<string | null>(null)
   const gradeEntries = useMemo(
     () => (data?.performance.seatGradeParsed ? Object.entries(data.performance.seatGradePrices) : []),
     [data],
   )
+  // 등급이 둘 이상일 때만 고른다. 하나면 고를 것이 없고, 목록에 없는 값이 남아 있으면 버린다.
+  const activeGrade = gradeEntries.length > 1 && gradeEntries.some(([grade]) => grade === selectedGrade) ? selectedGrade : null
+  const listings = usePerformanceListings(performanceId, selectedSessionId, activeGrade)
 
   const selectedSession = useMemo(
     () => data?.sessions.find((session) => session.id === selectedSessionId) ?? null,
@@ -95,7 +101,8 @@ export default function PerformanceDetailPage() {
           {/* 세 행동을 한 줄에 둔다. 전체 폭 버튼 셋을 쌓았더니 첫 화면이 버튼으로 찼다.
               찜은 공연 단위다(PERF-WISH-001). 아이콘만 두었더니 있는 줄도 모르겠다는 말을 들어
               라벨을 붙인다. 비로그인에도 보이고, 누르면 로그인으로 보낸다.
-              좌석등급·수량 같은 조건은 검색이 맡는다 — 같은 필터를 두 경로에 두면 갈라진다(PERF-BROWSE-002). */}
+              수량·구역 같은 조건은 검색이 맡는다 — 같은 필터를 두 경로에 두면 갈라진다(PERF-BROWSE-002).
+              회차·좌석 등급만 공연에 종속된 축이라 아래에서 고른다. */}
           <div className="flex gap-2">
             <button type="button" aria-pressed={wish.wished} onClick={wish.toggle} className={`${action} ${wish.wished ? 'border-wish/35 bg-wish/8' : ''}`}>
               {/* 채움색은 찜 전용 빨강이다. 초록은 진행·확인 신호로 남긴다(index.css --color-wish). */}
@@ -129,24 +136,14 @@ export default function PerformanceDetailPage() {
             )}
           </section>
 
-          <PerformanceListings performance={performance} sessionId={selectedSessionId} />
+          {/* 등급은 회차와 같이 공연에 종속된 축이라 이 경로에서 서버가 좁힌다(PERF-BROWSE-002).
+              판매자가 공연 등급 목록에서 고른 값이라 매물의 seatGrade가 등급 이름과 맞는다. 예전에는
+              등급별 정가를 매물 아래 읽기 전용 표로 두었는데, "좌석 선택은 왜 없냐"·"정가는 왜
+              아래에 있냐"는 말을 들어 정가를 선택 행 안으로 올렸다. 등급 파싱에 실패한 공연은
+              판매자가 등급을 직접 적어 이름이 맞는다는 보장이 없으므로 그리지 않는다. */}
+          <SeatGradePicker grades={gradeEntries} selected={activeGrade} onSelect={setSelectedGrade} />
 
-          {/* 등급은 정가를 읽는 축일 뿐 매물을 좁히지 않는다(PERF-BROWSE-002). 예전에는 등급을
-              누르는 칩으로 그려, 매물 목록이 바뀔 것처럼 보였다. 읽는 값이라 표로 둔다. 매물 아래에
-              두는 이유는 사러 온 사람에게 이것이 먼저가 아니기 때문이다. */}
-          {gradeEntries.length > 0 && (
-            <section aria-labelledby="grade-title" className="flex flex-col gap-2">
-              <h3 id="grade-title" className="text-base font-extrabold text-ink">좌석 등급별 정가</h3>
-              <dl className="divide-y divide-line rounded-md border border-line bg-surface px-4">
-                {gradeEntries.map(([grade, price]) => (
-                  <div key={grade} className="flex min-h-11 items-center justify-between gap-3 text-sm">
-                    <dt className="text-ink-secondary">{grade}</dt>
-                    <dd className="font-bold text-ink tabular-nums">{won(price)}</dd>
-                  </div>
-                ))}
-              </dl>
-            </section>
-          )}
+          <PerformanceListings performance={performance} sessionId={selectedSessionId} seatGrade={activeGrade} listings={listings} />
         </div>
       </div>
     </div>

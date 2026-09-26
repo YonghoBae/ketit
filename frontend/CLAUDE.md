@@ -233,7 +233,7 @@ performanceId=&status=ACTIVE,PAYMENT_PENDING`으로 미리 묻고 같은 문구�
 | `market/TicketTear` | 마켓·검색·MY 목록 | 매물 카드의 절취선 |
 | `market/ApiListingCard` | 검색·챗봇·라스트콜·목업 공연 상세 | 티켓 매물 카드의 정본. `compact`와 `actionLabel`을 함께 쓰면 좁은 캐러셀용 세로 카드가 되며 주 동작은 전체 폭 44px 이상이다. 목업 `Ticket`은 `mockListingItem` 한 곳에서 실제 검색 응답 형태로 변환한다 |
 | `market/PerformanceCard` | 마켓 | 공연 한 건. 매물 건수·최저가·더치 배지. 목록의 단위가 매물이 아니라 공연이다 |
-| `market/PerformanceListings` | 공연 상세 | 그 공연의 매물 목록. 선별·정렬은 서버가 검색과 같은 술어로 한다 |
+| `market/PerformanceListings` | 공연 상세 | 그 공연의 매물 목록. 선별·정렬은 서버가 검색과 같은 술어로 한다. 받기는 `usePerformanceListings`(회차·등급을 서버에 넘기고 20건씩 `더 보기`), 등급 선택은 `SeatGradePicker`가 맡는다 |
 | `trade/TicketStub` | 거래 진행 | 주문 카드(가로 절취선) |
 | `trade/EvidencePicker` | 분쟁 | 이미지·MP4 첨부 |
 | `my/ui` (값 11개 + 타입 2개) | MY 4곳 + 마켓·검색·자동구매 | `EmptyNote` `DealCard` `Badge` `StatusPill` `CardFace` `TabBar` `MenuGroup` `MenuItem` `HeartButton` `BackendPendingButton` `cardClass`. `my/` 아래 있지만 앱 전역이다. 아이콘은 `AppShell/icons.tsx`에 둔다 — 여기 있던 `ClockIcon`은 아무도 쓰지 않았고 굵기도 공용 규칙(stroke 2)과 달랐다 |
@@ -407,6 +407,8 @@ performanceId=&status=ACTIVE,PAYMENT_PENDING`으로 미리 묻고 같은 문구�
 **마켓 목록의 단위는 매물이 아니라 공연이다**(`PERF-BROWSE-001`). 같은 공연의 매물이 카드 열 장으로 늘어서면 목록이 읽히지 않는다. 공연 카드 한 장으로 접고 실제 매물은 `/performances/:id`에서 연다(`PERF-BROWSE-002`). 조건을 걸어 매물을 직접 고르는 경로는 `/search`가 그대로 맡는다 — 공연은 검색 필터 항목이 아니라 진입점이라 `GET /api/search/listings`에 `performanceId`를 붙이지 않는다(`SRCH-FLT-001`).
 
 **공연 카드에 더치 금액을 적지 않는다.** 더치 현재가는 조회 시각의 함수라(`SRCH-FLT-003`) 목록을 다시 그릴 때마다 값이 달라진다. 최저가는 일반매물만 보고 더치는 건수 배지로만 싣는다. 그래서 매물 건수가 1 이상인데 최저가가 없는 카드는 정상이다 — 그 공연에 더치만 있다는 뜻이다.
+
+**공연 상세는 회차 바로 아래에서 좌석 등급을 고른다**(2026-09-26, S15P21B105-385). 행마다 `등급 · 정가`이고, 고르면 `GET /api/performances/{id}/listings?seatGrade=`로 서버가 좁힌다(`PERF-BROWSE-002`) — 화면에서 거르면 페이지로 받는 목록의 뒤 페이지가 빠진다. 판매 등록이 등급을 파싱한 공연에서는 이 등급 목록 안에서만 고르게 하므로 이름이 그대로 맞는다. 파싱에 실패한 공연(`seatGradeParsed=false`)은 판매자가 등급을 직접 적어 맞는다는 보장이 없어 그리지 않고, 등급이 하나면 고를 것이 없어 정가 한 줄만 둔다. 예전의 매물 아래 `좌석 등급별 정가` 표는 없앴다 — 정가가 선택 행 안에 있다. **등급 행에 매물 수를 적지 않는다** — 목록을 20건씩 받아 전체 수를 모른다. 같은 이유로 목록 제목 옆 `N건`도 끝까지 받았을 때만 적는다. 나머지는 `더 보기`로 이어 붙이고, 다음 페이지가 실패하면 받은 목록을 둔 채 그 자리에 `다시 시도`를 둔다. 등급 선택은 회차와 같이 화면 상태이고 회차를 바꿔도 유지한다. 0건이면 `이 조건의 매물이 없어요`와 `seatGrade`를 넘기는 자동구매 링크다.
 
 **`/performances/:id`는 id 모양으로 두 구현을 가른다**(`PerformanceDetailRoute`). 숫자면 실제 API 화면, 아니면 목업 화면이다. 목업에는 공연 축이 없어 티켓 id를 슬러그로 쓴다(`data/performances.ts`). 전역 스위치가 아니라 id 모양으로 가르는 이유는, 목업 모드에서도 숫자 id로 API 화면을 띄워 계약을 확인하는 테스트가 있기 때문이다.
 
