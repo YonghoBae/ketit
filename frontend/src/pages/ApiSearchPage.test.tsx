@@ -255,7 +255,8 @@ describe('ApiSearchPage', () => {
     render(<MemoryRouter initialEntries={['/search?q=아이유']}><ApiSearchPage /></MemoryRouter>)
 
     await user.click(await screen.findByRole('button', { name: '더 보기' }))
-    await waitFor(() => expect(screen.getAllByText('아이유 콘서트')).toHaveLength(2))
+    // 같은 공연이라 기존 묶음에 붙는다.
+    await waitFor(() => expect(screen.getByText('매물 2건')).toBeInTheDocument())
     const next = urls.find((url) => url.includes('/api/search/listings') && url.includes('cursor=c1'))
     expect(next).toContain(`keyword=${encodeURIComponent('아이유')}`)
     expect(screen.queryByRole('button', { name: '더 보기' })).not.toBeInTheDocument()
@@ -285,7 +286,7 @@ describe('ApiSearchPage', () => {
 
     failing = false
     await user.click(screen.getByRole('button', { name: '다시 시도' }))
-    await waitFor(() => expect(screen.getAllByText('아이유 콘서트')).toHaveLength(2))
+    await waitFor(() => expect(screen.getByText('매물 2건')).toBeInTheDocument())
     expect(screen.queryByText('다음 매물을 불러오지 못했어요.')).not.toBeInTheDocument()
   })
 
@@ -413,5 +414,141 @@ describe('ApiSearchPage', () => {
     stubApi()
     render(<MemoryRouter initialEntries={['/search']}><ApiSearchPage /></MemoryRouter>)
     expect(screen.getByLabelText('티켓 검색')).toHaveFocus()
+  })
+  describe('공연별 보기', () => {
+    const titles: Record<number, string> = { 7: '아이유 콘서트', 8: '뮤지컬 레베카', 9: '연극 햄릿' }
+    /** 공연 id와 가격만 다른 매물. 서버가 낮은가격순으로 준다고 보고 넘긴 순서를 그대로 쓴다. */
+    const item = (listingId: number, performanceId: number, unitPrice: number) => ({
+      ...listing, listingId, performanceId, unitPrice, rowNo: String(listingId), performanceTitle: titles[performanceId],
+    })
+    /** 커서 없는 첫 페이지와 `cursor=c1` 둘째 페이지를 준다. */
+    function stubPages(first: unknown[], second?: unknown[]) {
+      const urls: string[] = []
+      vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        urls.push(url)
+        if (url.includes('/api/search/filter-options')) return new Response(JSON.stringify(filterOptions), { status: 200 })
+        if (url.includes('/api/search/listings')) {
+          const page = url.includes('cursor=c1')
+            ? { items: second ?? [], nextCursor: null, hasNext: false, clearedSelections: [] }
+            : { items: first, nextCursor: second ? 'c1' : null, hasNext: Boolean(second), clearedSelections: [] }
+          return new Response(JSON.stringify(page), { status: 200 })
+        }
+        const match = url.match(/\/api\/performances\/(\d+)$/)
+        if (match) {
+          const id = Number(match[1])
+          return new Response(JSON.stringify({ ...performance, id, title: titles[id], sessionCount: 3 }), { status: 200 })
+        }
+        return new Response(null, { status: 404 })
+      }))
+      return urls
+    }
+    const groupNames = () => screen.getAllByRole('article').map((article) => article.getAttribute('aria-labelledby')
+      && document.getElementById(article.getAttribute('aria-labelledby')!)?.textContent)
+    const ticketLinks = (name: string) => within(screen.getByRole('article', { name }))
+      .getAllByRole('link').filter((link) => link.getAttribute('href')?.startsWith('/tickets/'))
+
+    it('기본은 공연별이다 — 처음 나온 순서로 묶고, 머리에 최저가·건수를 적고 공연 상세로 보낸다', async () => {
+      stubPages([item(1, 8, 50000), item(2, 7, 60000), item(3, 8, 70000)])
+      render(<MemoryRouter initialEntries={['/search?q=공연']}><ApiSearchPage /></MemoryRouter>)
+
+      await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(2))
+      // 다시 정렬하지 않는다 — 서버가 준 첫 매물이 레베카라 레베카가 앞이다.
+      expect(groupNames()).toEqual(['뮤지컬 레베카', '아이유 콘서트'])
+      const rebecca = screen.getByRole('article', { name: '뮤지컬 레베카' })
+      expect(within(rebecca).getByText('최저 50,000원')).toBeInTheDocument()
+      expect(within(rebecca).getByText('매물 2건')).toBeInTheDocument()
+      expect(within(rebecca).getByText(/3회차/)).toBeInTheDocument()
+      expect(within(rebecca).getAllByRole('link')[0]).toHaveAttribute('href', '/performances/8')
+      expect(ticketLinks('뮤지컬 레베카').map((link) => link.getAttribute('href'))).toEqual(['/tickets/1', '/tickets/3'])
+      expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('공연 2개')
+      expect(screen.getByRole('button', { name: '공연별' })).toHaveAttribute('aria-pressed', 'true')
+    })
+
+    it('묶음마다 3건만 보이고 나머지는 그 자리에서 펼치고 접는다', async () => {
+      stubPages([1, 2, 3, 4, 5].map((id) => item(id, 7, 50000 + id)))
+      const user = userEvent.setup()
+      render(<MemoryRouter initialEntries={['/search?q=아이유']}><ApiSearchPage /></MemoryRouter>)
+
+      const more = await screen.findByRole('button', { name: '이 공연 매물 2건 더 보기' })
+      expect(ticketLinks('아이유 콘서트')).toHaveLength(3)
+      expect(more).toHaveAttribute('aria-expanded', 'false')
+
+      await user.click(more)
+      expect(ticketLinks('아이유 콘서트')).toHaveLength(5)
+      await user.click(screen.getByRole('button', { name: '접기' }))
+      expect(ticketLinks('아이유 콘서트')).toHaveLength(3)
+    })
+
+    it('더 보기로 받은 매물은 기존 묶음에 붙고 새 공연은 뒤에 선다 — 펼친 묶음은 그대로다', async () => {
+      stubPages(
+        [item(1, 7, 50000), item(2, 7, 51000), item(3, 7, 52000), item(4, 7, 53000), item(5, 8, 54000)],
+        [item(6, 9, 55000), item(7, 7, 56000)],
+      )
+      const user = userEvent.setup()
+      render(<MemoryRouter initialEntries={['/search?q=공연']}><ApiSearchPage /></MemoryRouter>)
+
+      await user.click(await screen.findByRole('button', { name: '이 공연 매물 1건 더 보기' }))
+      // 뒤 페이지가 남았으면 받은 개수를 전부처럼 적지 않는다.
+      expect(within(screen.getByRole('article', { name: '아이유 콘서트' })).getByText('매물 4건 이상')).toBeInTheDocument()
+      // 한 건뿐인 묶음은 `1건 이상`을 적지 않는다.
+      expect(within(screen.getByRole('article', { name: '뮤지컬 레베카' })).queryByText(/매물 \d+건/)).not.toBeInTheDocument()
+      expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('공연 2개 이상')
+
+      await user.click(screen.getByRole('button', { name: '더 보기' }))
+      await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(3))
+      expect(groupNames()).toEqual(['아이유 콘서트', '뮤지컬 레베카', '연극 햄릿'])
+      expect(within(screen.getByRole('article', { name: '아이유 콘서트' })).getByText('매물 5건')).toBeInTheDocument()
+      expect(ticketLinks('아이유 콘서트')).toHaveLength(5)
+      expect(screen.getByRole('button', { name: '접기' })).toBeInTheDocument()
+      expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('공연 3개')
+      expect(screen.getByRole('heading', { level: 2 })).not.toHaveTextContent('이상')
+    })
+
+    it('매물별로 바꾸면 URL에 view=listing을 남기고, 조건을 바꿔도 유지하며, 검색 요청에는 싣지 않는다', async () => {
+      const urls = stubPages([item(1, 7, 50000), item(2, 7, 60000)])
+      const user = userEvent.setup()
+      render(<MemoryRouter initialEntries={['/search?q=아이유']}><ApiSearchPage /><LocationProbe /></MemoryRouter>)
+
+      await screen.findByRole('article', { name: '아이유 콘서트' })
+      await user.click(screen.getByRole('button', { name: '매물별' }))
+      expect(searchOf().get('view')).toBe('listing')
+      expect(screen.queryByRole('article')).not.toBeInTheDocument()
+      // 한 장씩 늘어놓는 카드는 장마다 공연명을 적는다.
+      expect(screen.getAllByText('아이유 콘서트')).toHaveLength(2)
+      expect(screen.getByRole('heading', { level: 2 })).not.toHaveTextContent('공연')
+
+      const genres = await screen.findByRole('group', { name: '장르' })
+      await user.click(within(genres).getByRole('button', { name: /연극/ }))
+      await waitFor(() => expect(searchOf().getAll('genres')).toEqual(['연극']))
+      expect(searchOf().get('view')).toBe('listing')
+
+      await user.click(screen.getByRole('button', { name: '공연별' }))
+      expect(searchOf().has('view')).toBe(false)
+      expect(searchOf().getAll('genres')).toEqual(['연극'])
+      expect(await screen.findByRole('article', { name: '아이유 콘서트' })).toBeInTheDocument()
+      expect(urls.filter((url) => url.includes('/api/search/')).some((url) => url.includes('view='))).toBe(false)
+    })
+
+    it('view=listing으로 들어오면 매물별로 그리고 검색 요청에는 싣지 않는다', async () => {
+      const urls = stubPages([item(1, 7, 50000)])
+      render(<MemoryRouter initialEntries={['/search?q=아이유&view=listing']}><ApiSearchPage /></MemoryRouter>)
+
+      expect(await screen.findByRole('link', { name: /아이유 콘서트/ })).toHaveAttribute('href', '/tickets/1')
+      expect(screen.getByRole('button', { name: '매물별' })).toHaveAttribute('aria-pressed', 'true')
+      expect(screen.queryByRole('article')).not.toBeInTheDocument()
+      const searches = urls.filter((url) => url.includes('/api/search/'))
+      expect(searches.length).toBeGreaterThan(0)
+      expect(searches.some((url) => url.includes('view='))).toBe(false)
+    })
+
+    it('결과가 없으면 묶음 없이 빈 상태를 보이고 공연 수를 적지 않는다', async () => {
+      stubPages([])
+      render(<MemoryRouter initialEntries={['/search?q=없는공연']}><ApiSearchPage /></MemoryRouter>)
+
+      expect(await screen.findByText('조건에 맞는 매물이 없어요')).toBeInTheDocument()
+      expect(screen.queryByRole('article')).not.toBeInTheDocument()
+      expect(screen.getByRole('heading', { level: 2 })).not.toHaveTextContent('공연')
+    })
   })
 })
