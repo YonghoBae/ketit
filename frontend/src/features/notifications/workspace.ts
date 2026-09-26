@@ -1,9 +1,10 @@
 import { accountApi } from '../../api/account'
 import { USE_MOCK_API } from '../../config/runtime'
-import { currentSubscription, disablePush, enablePush, pushSupport, warmPushKey } from './pushSubscription'
+import { currentSubscription, disablePush, enablePush, pushPermission, pushSupport, warmPushKey } from './pushSubscription'
 
 export type PushWorkspace = {
   pushSupport: typeof pushSupport
+  pushPermission: typeof pushPermission
   currentSubscription: typeof currentSubscription
   enablePush: typeof enablePush
   disablePush: typeof disablePush
@@ -18,6 +19,8 @@ export function createPushPreview(): PushWorkspace {
   let subscribed = false
   return {
     pushSupport: () => 'SUPPORTED',
+    // 미리보기는 브라우저 권한을 건드리지 않는다. 구독을 켜면 허용한 것으로 본다.
+    pushPermission: () => (subscribed ? 'granted' : 'default'),
     currentSubscription: async () => (subscribed ? ({ endpoint: 'https://push.example/preview' } as PushSubscription) : null),
     enablePush: async () => { subscribed = true; return 'ENABLED' },
     disablePush: async () => { subscribed = false },
@@ -27,7 +30,7 @@ export function createPushPreview(): PushWorkspace {
 
 export const pushWorkspace: PushWorkspace = USE_MOCK_API
   ? createPushPreview()
-  : { pushSupport, currentSubscription, enablePush, disablePush, warmPushKey }
+  : { pushSupport, pushPermission, currentSubscription, enablePush, disablePush, warmPushKey }
 
 export type NotificationSettingsWorkspace = Pick<typeof accountApi, 'notificationSettings' | 'updateNotificationSettings'>
 

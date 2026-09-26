@@ -11,6 +11,8 @@ import { ChatError } from '../features/chat/ChatFeedback'
 import MessageList from '../features/chat/MessageList'
 import OrderChatComposer from '../features/chat/OrderChatComposer'
 import { useOrderChat } from '../features/chat/useOrderChat'
+import PushPrompt from '../features/notifications/PushPrompt'
+import { closeDeviceNotifications } from '../features/notifications/deviceNotifications'
 import { catalogApi } from '../api/catalog'
 import { listingApi } from '../api/commerce'
 import { USE_MOCK_API } from '../config/runtime'
@@ -40,6 +42,8 @@ function Room({ roomId, token }: { roomId: number; token: string | null }) {
   const [unseen, setUnseen] = useState(false)
   const announcer = useRef<HTMLParagraphElement>(null)
   useBackBarTitle(chat.room?.counterpartNickname ?? '채팅방')
+  // 방에 들어왔으면 이 방의 기기 알림은 읽은 것이다. 알림 센터에 남겨 두지 않는다.
+  useEffect(() => { void closeDeviceNotifications(`/chat/${roomId}`) }, [roomId])
   useEffect(() => {
     const node = latest.current
     if (!node || !latestId || !('IntersectionObserver' in window)) return
@@ -136,6 +140,7 @@ function Room({ roomId, token }: { roomId: number; token: string | null }) {
         </div>
       </section>
       {(chat.connection === 'disconnected' || chat.connection === 'failed') && <div className="flex min-h-11 items-center justify-between gap-2 rounded-md bg-orange-soft px-3 py-2 text-xs"><span role="status" aria-live="polite">{chat.connection === 'failed' ? '연결이 끊겼어요.' : '연결이 끊겼어요 · 다시 연결하는 중…'}</span>{chat.connection === 'failed' && <Button variant="secondary" onClick={chat.reconnect}>다시 시도</Button>}</div>}
+      <PushPrompt token={token} />
       {!!chat.recoveryError && <ChatError error={chat.recoveryError} retry={() => void chat.recover()} />}
       {chat.olderBusy && <p role="status" className="py-2 text-center text-xs text-ink-secondary">이전 대화를 불러오는 중...</p>}
       {!!chat.pageError && <ChatError error={chat.pageError} retry={() => void chat.older()} />}

@@ -462,4 +462,19 @@ describe('order chat', () => {
     await userEvent.click(await screen.findByRole('button', { name: '주문 채팅으로' }))
     await ready(); expect(chatWorkspace.room).toHaveBeenLastCalledWith('mock-token', 7781)
   })
+  it('방에 들어오면 이 방의 기기 알림만 닫고 푸시 켜기를 한 번 권한다', async () => {
+    window.localStorage.removeItem('ketit.push-prompt-dismissed')
+    const mine = { data: { path: '/chat/7781' }, close: vi.fn() }
+    const other = { data: { path: '/chat/7782' }, close: vi.fn() }
+    const getNotifications = vi.fn().mockResolvedValue([mine, other])
+    Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: Object.assign(new EventTarget(), { getRegistration: vi.fn().mockResolvedValue({ getNotifications }) }) })
+    try {
+      mount(); await ready()
+      await waitFor(() => expect(mine.close).toHaveBeenCalled())
+      expect(other.close).not.toHaveBeenCalled()
+      expect(await screen.findByRole('region', { name: '이 기기로 알림 받기' })).toBeInTheDocument()
+    } finally {
+      delete (navigator as { serviceWorker?: unknown }).serviceWorker
+    }
+  })
 })

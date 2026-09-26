@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from 'react-router'
 import RequireAuth from './auth/RequireAuth'
 import AppShell from './AppShell/AppShell'
 import { USE_REAL_API } from './config/runtime'
+import { useServiceWorkerNavigation } from './features/notifications/deviceNotifications'
 import {
   AdminDisputesRoute, AdminGate, AdminDisputePreview, ChatSearchPage,
   AgentHomePage, AgentChatPage, AgentCreatePage, ApiAgentCreatePage, AgentMatchPage,
@@ -35,6 +36,8 @@ function MarketEntry() {
 }
 
 export default function App() {
+  // 알림 클릭이 보낸 이동을 라우터로 받는다. 로그인 화면까지 포함해 모든 라우트가 받아야 해서 여기 둔다.
+  useServiceWorkerNavigation()
   return (
     <Suspense fallback={<RouteLoading />}>
       <Routes>
