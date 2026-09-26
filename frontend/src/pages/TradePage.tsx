@@ -1,5 +1,6 @@
-import { useState } from 'react'
-import { Link, Navigate, useParams } from 'react-router'
+import { useCallback, useState } from 'react'
+import { Link, Navigate, useLocation, useParams } from 'react-router'
+import Toast from '../features/common/Toast'
 import { CheckIcon } from '../AppShell/icons'
 import { orderOriginLabel, won } from '../data/mockData'
 import { useStore } from '../data/store'
@@ -9,8 +10,19 @@ import OrderChatSummary from '../features/chat/OrderChatSummary'
 
 export default function TradePage() {
   const { orderId } = useParams()
-  if (/^[1-9][0-9]*$/.test(orderId ?? '')) return <OrderChatSummary key={orderId} orderId={Number(orderId)} />
+  if (/^[1-9][0-9]*$/.test(orderId ?? '')) return <ServerTradePage key={orderId} orderId={Number(orderId)} />
   return <PrototypeTradePage />
+}
+
+/** 결제 화면이 주문을 만든 뒤 여기로 `replace` 이동하며 `state.notice`로 완료를 알린다. */
+function ServerTradePage({ orderId }: { orderId: number }) {
+  const location = useLocation()
+  const [notice, setNotice] = useState((location.state as { notice?: string } | null)?.notice ?? '')
+  const clearNotice = useCallback(() => setNotice(''), [])
+  return <>
+    <OrderChatSummary orderId={orderId} />
+    <Toast message={notice} onDone={clearNotice} />
+  </>
 }
 
 function PrototypeTradePage() {

@@ -12,6 +12,7 @@ import { atFloor } from '../features/home-dutch/model'
 import DutchPriceBlock from '../features/ticket/DutchPriceBlock'
 import { sessionAt } from '../features/common/datetime'
 import { seatLabel } from '../features/ticket/seatLabel'
+import { listingStatusLabel } from '../features/ticket/listingStatus'
 
 const deliveryInfo = {
   PIN: { label: '모바일 PIN', fee: 0 },
@@ -20,10 +21,7 @@ const deliveryInfo = {
   OTHER: { label: '직접 협의', fee: 0 },
 } as const
 
-const statusLabel = {
-  AVAILABLE: '구매 가능', RESERVED: '예약 중', PAYMENT_PENDING: '결제 진행 중',
-  SUSPENDED_BY_POLICY: '판매 중지', SOLD: '판매 완료',
-} as const
+const statusLabel = listingStatusLabel
 
 
 export default function ApiTicketDetailPage() {

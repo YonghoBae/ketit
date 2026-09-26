@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, Navigate, useParams, useSearchParams } from 'react-router'
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import { ApiError, createIdempotencyKey, priceOffersApi, tradeApi, type PaymentMethod, type PaymentStatus, type PriceOffer } from '../api'
 import { useListingDetail } from '../api/useListingDetail'
 import { useAuth } from '../auth/AuthProvider'
@@ -13,8 +13,18 @@ import { CardFace, cardClass } from '../features/my/ui'
 import { deliveryLabel } from '../features/common/deliveryLabels'
 import { sessionAt } from '../features/common/datetime'
 import { seatLabel } from '../features/ticket/seatLabel'
+import { listingStatusLabel } from '../features/ticket/listingStatus'
 
 const ATTEMPT_KEY = 'ketit.checkout.attempt'
+/** 주문 화면이 토스트로 띄우는 완료 안내. */
+const COMPLETED_NOTICE = '안전결제가 완료됐어요.'
+/** 토스 성공 콜백 쿼리. 결과를 확정하면 주소에서 걷어 낸다. */
+const SUCCESS_CALLBACK_KEYS = ['paymentKey', 'orderId', 'amount']
+
+/** 포인트 칸 표시 — 천 단위 쉼표. 비운 칸은 비운 채로 둔다. */
+function pointsText(value: number | null): string {
+  return value === null ? '' : value.toLocaleString('ko-KR')
+}
 /** 등록 카드가 아니라 결제위젯으로 내겠다는 선택. */
 const WIDGET = 'widget'
 
@@ -72,7 +82,8 @@ export default function ApiCheckoutPage() {
   const [offerLookup, setOfferLookup] = useState<{ offer: PriceOffer | null; unitPrice: number | null; loading: boolean }>({ offer: null, unitPrice: null, loading: offerId !== null })
   const [now, setNow] = useState(Date.now)
   const [deliveryMethod, setDeliveryMethod] = useState(params.get('deliveryMethod') ?? '')
-  const [pointsUsed, setPointsUsed] = useState(Number(params.get('pointsUsed')) || 0)
+  // 비운 칸(null)은 0포인트로 계산한다. 0을 강제로 채우면 지우고 다시 칠 수가 없다.
+  const [pointsUsed, setPointsUsed] = useState<number | null>(Number(params.get('pointsUsed')) || null)
   const [submitting, setSubmitting] = useState(false)
   const [widget, setWidget] = useState<Awaited<ReturnType<typeof mountTossWidget>> | null>(null)
   const [widgetError, setWidgetError] = useState<Error | null>(null)
@@ -82,8 +93,10 @@ export default function ApiCheckoutPage() {
   const [source, setSource] = useState<number | typeof WIDGET | null>(null)
   const [picking, setPicking] = useState(false)
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus | null>(null)
-  const [completedOrderId, setCompletedOrderId] = useState<number | null>(null)
   const mountedAmount = useRef<number | null>(null)
+  /** 자동 확인을 이미 보낸 콜백(`orderId:paymentKey`). StrictMode 이중 effect·재렌더에서 한 번만 보낸다. */
+  const autoConfirmed = useRef<string | null>(null)
+  const navigate = useNavigate()
 
   const listing = detail.data?.listing
   const selectedDelivery = deliveryMethod || listing?.delivery[0] || ''
@@ -91,7 +104,10 @@ export default function ApiCheckoutPage() {
   // 제안 진입에서는 공개가로 대신 계산하지 않는다 — 제안을 못 읽었으면 결제 버튼이 없다.
   const unitPrice = offerRequested ? offerLookup.unitPrice ?? 0 : listing?.currentUnitPrice ?? 0
   const offerPayable = Boolean(offer && offer.status === 'ACCEPTED' && offer.expiresAt && Date.parse(offer.expiresAt) > now)
-  const amounts = useMemo(() => calculateCheckout(unitPrice, listing?.quantity ?? 0, selectedDelivery, pointsUsed, user?.pointBalance ?? 0), [listing?.quantity, pointsUsed, selectedDelivery, unitPrice, user?.pointBalance])
+  // 결제 버튼을 그리지 않는 매물 상태. 공개가 구매는 AVAILABLE만 받는다(trade-api.md §4).
+  // 제안가 결제는 수락으로 예약된 RESERVED가 정상이고(OFFER-RESV-001), 그 밖의 경우는 제안 안내가 맡는다.
+  const blockedStatus = listing && listing.status !== 'AVAILABLE' && !(offerRequested && listing.status === 'RESERVED') ? listing.status : null
+  const amounts = useMemo(() => calculateCheckout(unitPrice, listing?.quantity ?? 0, selectedDelivery, pointsUsed ?? 0, user?.pointBalance ?? 0), [listing?.quantity, pointsUsed, selectedDelivery, unitPrice, user?.pointBalance])
   const { shippingFee, maxPoints, pointsUsed: safePoints, cardAmount } = amounts
   const callbackPaymentKey = params.get('paymentKey')
   const callbackOrderId = params.get('orderId')
@@ -99,8 +115,12 @@ export default function ApiCheckoutPage() {
   const callbackCode = params.get('code')
   const callbackMessage = params.get('message')
   const clientKey = import.meta.env.VITE_TOSS_CLIENT_KEY as string | undefined
-  const callbackAttempt = readAttempt()
+  // 돌아온 순간의 시도 기록으로 콜백을 대조한다. 확정된 거절(4xx)이 저장소의 시도를 지워도
+  // 이 콜백이 "남의 것"으로 바뀌지는 않는다 — 매 렌더 다시 읽으면 거절 뒤에 불일치 경고가 떴다.
+  const [callbackAttempt] = useState(readAttempt)
   const validCallback = Boolean(callbackPaymentKey && isMatchingCallback(callbackAttempt, { orderId: callbackOrderId, amount: callbackAmount, listingId }))
+  // 시도 기록이 아직 남아 있으면 결과를 모르는 것이다(5xx·네트워크) — 같은 키로 다시 확인할 수 있다.
+  const callbackRetryable = Boolean(callbackAttempt && readAttempt()?.orderId === callbackAttempt.orderId)
 
   useEffect(() => {
     if (!token || offerId === null || listingId === null) return
@@ -133,7 +153,8 @@ export default function ApiCheckoutPage() {
 
   useEffect(() => {
     // 등록 카드로 내는 사람에게 결제창을 준비시킬 이유가 없다.
-    if (source !== WIDGET) return
+    // 살 수 없는 매물이면 결제창을 그릴 자리가 없다.
+    if (source !== WIDGET || blockedStatus) return
     if (!clientKey || !user || cardAmount <= 0 || callbackPaymentKey || mountedAmount.current === cardAmount) return
     let active = true
     setWidget(null); setWidgetError(null)
@@ -141,7 +162,18 @@ export default function ApiCheckoutPage() {
       .then((next) => { if (active) { mountedAmount.current = cardAmount; setWidget(next) } })
       .catch((cause: unknown) => { if (active) setWidgetError(cause instanceof Error ? cause : new Error('결제창을 불러오지 못했습니다.')) })
     return () => { active = false }
-  }, [callbackPaymentKey, cardAmount, clientKey, source, user])
+  }, [blockedStatus, callbackPaymentKey, cardAmount, clientKey, source, user])
+
+  /**
+   * 주문이 생기면 주문 화면으로 `replace` 이동한다. 완료 화면을 이 페이지의 state로만 그리면
+   * 새로고침·뒤로가기에 콜백 쿼리만 남아(시도 기록은 지웠으니) 불일치 경고가 떴다.
+   * 콜백 주소가 히스토리에서 빠지므로 다시 들어올 길도 없다.
+   */
+  const complete = async (orderId: number) => {
+    writeAttempt(null)
+    await refreshUser().catch(() => undefined)
+    navigate(`/trade/${orderId}`, { replace: true, state: { notice: COMPLETED_NOTICE } })
+  }
 
   const confirmPurchase = async (attempt: CheckoutAttempt, paymentKey?: string, paymentMethodId?: number) => {
     if (!token || submitting) return
@@ -151,12 +183,10 @@ export default function ApiCheckoutPage() {
       const result = attempt.offerId
         ? await tradeApi.purchaseOffer(token, attempt.offerId, body, attempt.orderId)
         : await tradeApi.purchaseListing(token, attempt.listingId, { ...body, expectedUnitPrice: attempt.unitPrice }, attempt.orderId)
-      if (result.orderId && result.orderStatus === 'PAID') {
-        writeAttempt(null); setCompletedOrderId(result.orderId)
-        await refreshUser().catch(() => undefined)
-      } else {
+      if (result.orderId && result.orderStatus === 'PAID') await complete(result.orderId)
+      else {
         const current = await tradeApi.payment(token, result.paymentId).catch(() => null)
-        if (current?.state === 'PAID' && current.orderId) { writeAttempt(null); setCompletedOrderId(current.orderId) }
+        if (current?.state === 'PAID' && current.orderId) await complete(current.orderId)
         else setPaymentStatus(current ?? { id: result.paymentId, state: 'UNDER_REVIEW', orderId: null, nextAction: '관리자 확인 중입니다.' })
       }
     } catch (cause) {
@@ -173,7 +203,17 @@ export default function ApiCheckoutPage() {
         // 그리고 status가 0인 ApiError(NETWORK_ERROR·INVALID_RESPONSE — 응답을 못 읽었을 뿐
         // 서버는 성공했을 수 있다. 새 키로 다시 보내면 이미 자기가 산 티켓에 대고
         // 409 LISTING_NOT_AVAILABLE을 보게 된다).
-        if (cause.status >= 400 && cause.status < 500 && cause.code !== 'IDEMPOTENCY_REQUEST_IN_PROGRESS') writeAttempt(null)
+        if (cause.status >= 400 && cause.status < 500 && cause.code !== 'IDEMPOTENCY_REQUEST_IN_PROGRESS') {
+          writeAttempt(null)
+          // 콜백으로 돌아와 확정적으로 거절됐으면 그 콜백은 끝난 것이다. 매물이 보이는 화면이면
+          // 콜백 쿼리를 걷어 결제 화면으로 되돌린다 — 오류는 남기고, 다시 결제하면 새 키다.
+          // 상세를 못 읽은 화면은 그대로 둔다(쿼리를 걷으면 상세 404가 홈으로 보내 오류가 사라진다).
+          if (paymentKey && listing) {
+            const rest = new URLSearchParams(params)
+            for (const key of SUCCESS_CALLBACK_KEYS) rest.delete(key)
+            setParams(rest, { replace: true })
+          }
+        }
         // 거절된 카드를 그대로 두면 다음 클릭이 같은 요청을 반복한다.
         if (paymentMethodId && isRefusedMethod(cause.code, attempt.offerId)) {
           const rest = methods.filter((method) => method.id !== paymentMethodId)
@@ -183,6 +223,20 @@ export default function ApiCheckoutPage() {
     }
     finally { setSubmitting(false) }
   }
+
+  // 토스 성공 콜백이 시도 기록과 맞으면 곧바로 승인을 확인한다. 카드 인증까지 마친 사람에게
+  // 버튼을 한 번 더 누르게 하면, 누르지 않고 떠난 결제는 주문 없이 인증만 남는다.
+  // 키는 시도 기록의 orderId 그대로다 — 수동 재시도와 같은 키라 두 번 보내도 주문은 하나다.
+  // 상세 조회가 끝난 뒤에 보낸다 — 확정된 거절 뒤 결제 화면으로 되돌릴지(위 catch)가 매물을 읽었는지에 달렸다.
+  useEffect(() => {
+    if (!token || !validCallback || !callbackAttempt || !callbackPaymentKey || detail.loading) return
+    const key = `${callbackAttempt.orderId}:${callbackPaymentKey}`
+    if (autoConfirmed.current === key) return
+    autoConfirmed.current = key
+    void confirmPurchase(callbackAttempt, callbackPaymentKey)
+    // confirmPurchase는 매 렌더 새로 만들어진다. 한 번만 보내는 것은 ref가 맡는다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, validCallback, callbackAttempt, callbackPaymentKey, detail.loading])
 
   const methodLabel = (method: PaymentMethod) =>
     `${method.alias} · ${issuer(method.issuerCode).name}카드${method.cardType ? ` ${method.cardType}` : ''} ${shortNumber(method.maskedNumber)}`
@@ -223,7 +277,21 @@ export default function ApiCheckoutPage() {
   }
 
   if (listingId === null) return <Navigate to="/" replace />
-  if (completedOrderId) return <div className="rounded-md bg-surface p-8 text-center"><p className="text-xl font-bold">안전결제가 완료됐어요.</p><p className="mt-2 text-sm text-ink-secondary">서버에서 확인된 주문번호 {completedOrderId}</p><p className="mt-2 text-sm text-ink-secondary">주문 채팅에서 판매자와 티켓 전달 방법을 확인할 수 있어요.</p><div className="mt-5 grid gap-2 sm:grid-cols-2"><Link to={`/trade/${completedOrderId}`} className="inline-flex min-h-12 items-center justify-center rounded-md bg-ink px-6 font-bold text-surface">주문·채팅 확인</Link><Link to="/my/purchases" className="inline-flex min-h-12 items-center justify-center rounded-md border border-line px-6 font-bold text-ink">구매 내역 보기</Link></div></div>
+
+  // 콜백 승인 확인 자리. 자동 확인이 도는 동안은 진행 한 줄이고, 버튼은 결과를 모르는 실패
+  // (시도 기록이 남은 5xx·네트워크) 뒤에만 나온다. 확정된 거절 뒤에 같은 키로 누르면 같은 거절이 재생될 뿐이다.
+  // 서버가 UNDER_REVIEW라고 답한 뒤에도 버튼을 두지 않는다 — 결과는 결제 조회가 말한다.
+  const callbackConfirm = validCallback && callbackAttempt && !paymentStatus
+    ? (error && !submitting
+      ? (callbackRetryable && <button type="button" onClick={() => confirmPurchase(callbackAttempt, callbackPaymentKey!)} className="min-h-[52px] rounded-md bg-ink text-base font-bold text-surface">결제 결과 확인하기</button>)
+      : <p role="status" className="rounded-md bg-surface p-4 text-center text-sm font-semibold">서버에서 승인 결과를 확인하고 있어요…</p>)
+    : null
+  /** 이 결제가 토스 결제창을 여는가. 등록 카드·포인트 전액은 여기서 바로 승인까지 간다. */
+  const opensWidget = cardAmount > 0 && source === WIDGET
+  const waitingReason = submitting ? null
+    : cardAmount > 0 && source === null ? '결제수단을 불러오고 있어요'
+    : opensWidget && clientKey && !widget && !widgetError ? '결제창을 준비하고 있어요'
+    : null
 
   // 위젯에서 돌아온 순간엔 카드가 이미 긁혔다. 매물 상세를 못 읽는다고 승인 확인까지 막으면
   // 청구만 남고 주문이 안 생긴다 — 회차 경과·판매자 숨김으로 그 매물이 404가 되는 것은 정상 경로다.
@@ -231,10 +299,10 @@ export default function ApiCheckoutPage() {
   if (validCallback && callbackAttempt && (detail.loading || !listing || !detail.data)) {
     return <div className="flex w-full flex-col gap-5">
       <div><p className="text-xs font-bold text-brand-green">KETIT SAFE PAY</p><h1 className="sr-only">결제 승인 확인</h1></div>
-      <p role="note" className="rounded-md bg-orange-soft p-4 text-sm font-semibold">매물 정보를 불러오지 못했지만 결제는 이미 진행됐어요. 아래에서 승인 결과를 확인해 주세요.</p>
+      {!detail.loading && <p role="note" className="rounded-md bg-orange-soft p-4 text-sm font-semibold">매물 정보를 불러오지 못했지만 결제는 이미 진행됐어요.</p>}
       {paymentStatus && <section role="status" className="rounded-md border border-green-line bg-green-soft p-4"><h2 className="font-bold">결제 결과 확인 중</h2><p className="mt-1 text-sm">{paymentStatus.nextAction}</p><p className="mt-2 text-xs text-ink-secondary">결제 번호 {paymentStatus.id} · 중복 결제를 시도하지 마세요.</p></section>}
       {error && <ErrorState error={error instanceof ApiError ? new Error(error.userMessage) : error} title="결제를 처리하지 못했어요." />}
-      <button type="button" disabled={submitting} onClick={() => confirmPurchase(callbackAttempt, callbackPaymentKey!)} className="min-h-[52px] rounded-md bg-ink text-base font-bold text-surface disabled:opacity-45">{submitting ? '서버에서 승인 확인 중...' : '결제 결과 확인하기'}</button>
+      {callbackConfirm}
     </div>
   }
 
@@ -253,9 +321,10 @@ export default function ApiCheckoutPage() {
       </dl>
       {offerId && <p className="mt-1 text-xs font-bold text-green-deep">수락된 제안 #{offerId}</p>}</div></section>
     <section><h2 className="font-bold">전달 방법</h2><div className="mt-2 flex flex-wrap gap-2">{listing.delivery.map((method) => <button key={method} type="button" aria-pressed={selectedDelivery === method} disabled={Boolean(callbackPaymentKey)} onClick={() => { setDeliveryMethod(method); mountedAmount.current = null }} className={`min-h-11 rounded-md border px-4 text-sm font-semibold ${selectedDelivery === method ? 'border-green-deep bg-green-soft' : 'border-line bg-surface'}`}>{deliveryLabel(method)}</button>)}</div></section>
-    <section className="rounded-md bg-surface p-4"><div className="flex items-end justify-between"><h2 className="font-bold">포인트</h2><button type="button" disabled={Boolean(callbackPaymentKey)} onClick={() => { setPointsUsed(maxPoints); mountedAmount.current = null }} className="min-h-11 text-sm font-bold text-green-deep">전액 사용</button></div><p className="text-xs text-ink-secondary">사용 가능 {won(maxPoints)}</p><input aria-label="사용할 포인트" type="number" min={0} max={maxPoints} step={1} disabled={Boolean(callbackPaymentKey)} value={safePoints} onChange={(event) => { setPointsUsed(Math.min(maxPoints, Math.max(0, Number(event.target.value) || 0))); mountedAmount.current = null }} className="mt-2 min-h-11 w-full rounded-md border border-line px-3" /></section>
+    <section className="rounded-md bg-surface p-4"><div className="flex items-end justify-between"><h2 className="font-bold">포인트</h2><button type="button" disabled={Boolean(callbackPaymentKey)} onClick={() => { setPointsUsed(maxPoints); mountedAmount.current = null }} className="min-h-11 text-sm font-bold text-green-deep">전액 사용</button></div><p className="text-xs text-ink-secondary">사용 가능 {won(maxPoints)}</p>{/* type="number"는 쉼표를 못 그리고 비운 칸을 0으로 되돌려 지울 수가 없었다. 숫자 키패드는 inputMode로 둔다. */}
+      <input aria-label="사용할 포인트" type="text" inputMode="numeric" autoComplete="off" placeholder="0" disabled={Boolean(callbackPaymentKey)} value={pointsUsed === null ? '' : pointsText(safePoints)} onChange={(event) => { const digits = event.target.value.replace(/\D/g, ''); setPointsUsed(digits === '' ? null : Math.min(maxPoints, Number(digits))); mountedAmount.current = null }} className="mt-2 min-h-11 w-full rounded-md border border-line px-3 tabular-nums" /></section>
     <dl className="rounded-md bg-surface p-4 text-sm"><div className="flex justify-between"><dt>티켓 금액</dt><dd>{won(unitPrice * listing.quantity)}</dd></div>{shippingFee > 0 && <div className="mt-2 flex justify-between"><dt>배송비</dt><dd>{won(shippingFee)}</dd></div>}<div className="mt-2 flex justify-between"><dt>플랫폼 수수료</dt><dd>0원</dd></div><div className="mt-2 flex justify-between"><dt>포인트 사용</dt><dd>-{won(safePoints)}</dd></div><div className="mt-3 flex justify-between border-t border-line pt-3 font-bold"><dt>카드 결제금액</dt><dd>{won(cardAmount)}</dd></div></dl>
-    {cardAmount > 0 && !callbackPaymentKey && <section className="rounded-md bg-surface p-4"><h2 className="font-bold">결제수단</h2>
+    {cardAmount > 0 && !callbackPaymentKey && !blockedStatus && <section className="rounded-md bg-surface p-4"><h2 className="font-bold">결제수단</h2>
       {methodsFailed && <p role="note" className="mt-2 text-xs text-ink-secondary">등록된 카드를 불러오지 못해 새 카드로 결제합니다.</p>}
       {/* 고른 것 한 줄만 보여준다. 카드가 몇 장이든 결제 화면 높이가 변하지 않는다. */}
       {methods.length > 0 && <button type="button" onClick={() => setPicking(true)} className="mt-2 flex w-full items-center gap-3 rounded-md border border-line bg-surface p-3 text-left transition-colors duration-200 ease-out hover:bg-soft active:scale-[0.99]">
@@ -275,6 +344,14 @@ export default function ApiCheckoutPage() {
     {callbackPaymentKey && !validCallback && <p role="alert" className="rounded-md bg-orange-soft p-4 text-sm font-semibold">결제 정보가 현재 주문과 일치하지 않습니다. URL 정보만으로 주문을 확정하지 않았습니다.</p>}
     {paymentStatus && <section role="status" className="rounded-md border border-green-line bg-green-soft p-4"><h2 className="font-bold">결제 결과 확인 중</h2><p className="mt-1 text-sm">{paymentStatus.nextAction}</p><p className="mt-2 text-xs text-ink-secondary">결제 번호 {paymentStatus.id} · 중복 결제를 시도하지 마세요.</p></section>}
     {error && <ErrorState error={error instanceof ApiError ? new Error(error.userMessage) : error} title="결제를 처리하지 못했어요." />}
-    {validCallback && callbackAttempt ? <button type="button" disabled={submitting} onClick={() => confirmPurchase(callbackAttempt, callbackPaymentKey!)} className="min-h-[52px] rounded-md bg-ink text-base font-bold text-surface disabled:opacity-45">{submitting ? '서버에서 승인 확인 중...' : '결제 결과 확인하기'}</button> : !callbackPaymentKey && (offerRequested && !offerPayable ? (offerLoading ? <LoadingState message="수락된 제안을 확인하는 중이에요." /> : <p role="alert" className="rounded-md bg-orange-soft p-4 text-sm font-semibold">이 제안으로는 결제할 수 없어요. 수락된 제안인지, 예약 시간이 남았는지 가격제안 목록에서 확인해 주세요.</p>) : <button type="button" disabled={submitting || (cardAmount > 0 && source === WIDGET && (!clientKey || !widget)) || (cardAmount > 0 && source === null)} onClick={startPayment} className="min-h-[52px] rounded-md bg-ink text-base font-bold text-surface disabled:cursor-not-allowed disabled:opacity-45">{submitting ? '결제창 여는 중...' : cardAmount === 0 ? '포인트로 전액 결제하기' : `${won(cardAmount)} 결제하기`}</button>)}
+    {validCallback && callbackAttempt ? callbackConfirm : !callbackPaymentKey && (blockedStatus
+      // 상세와 같은 안내다. 팔린 매물에 결제 버튼을 두면 누를 때마다 409 LISTING_NOT_AVAILABLE이다.
+      ? <div className="grid gap-2"><p role="status" className="rounded-md bg-soft p-4 text-center text-sm font-bold text-ink-secondary">현재 {listingStatusLabel[blockedStatus]} 상태라 구매할 수 없어요.</p><Link to={`/tickets/${listing.listingId}`} className="flex min-h-11 items-center justify-center text-sm font-bold text-ink underline underline-offset-4">매물 상세로 가기</Link></div>
+      : offerRequested && !offerPayable ? (offerLoading ? <LoadingState message="수락된 제안을 확인하는 중이에요." /> : <p role="alert" className="rounded-md bg-orange-soft p-4 text-sm font-semibold">이 제안으로는 결제할 수 없어요. 수락된 제안인지, 예약 시간이 남았는지 가격제안 목록에서 확인해 주세요.</p>)
+      : <div className="grid gap-2">
+        <button type="button" disabled={submitting || (opensWidget && (!clientKey || !widget)) || (cardAmount > 0 && source === null)} onClick={startPayment} className="min-h-[52px] rounded-md bg-ink text-base font-bold text-surface disabled:cursor-not-allowed disabled:opacity-45">{submitting ? (opensWidget ? '결제창 여는 중…' : '결제하는 중…') : cardAmount === 0 ? '포인트로 전액 결제하기' : `${won(cardAmount)} 결제하기`}</button>
+        {/* 눌리지 않는 버튼에는 이유 한 줄. 결제창 준비 실패는 위 ErrorState가 말한다. */}
+        {waitingReason && <p className="text-center text-xs text-ink-secondary">{waitingReason}</p>}
+      </div>)}
   </div>
 }

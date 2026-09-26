@@ -1,6 +1,7 @@
+import { StrictMode } from 'react'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { MemoryRouter, Route, Routes, useLocation, useNavigate, useParams } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ApiCheckoutPage from './ApiCheckoutPage'
 import { sessionAt } from '../features/common/datetime'
@@ -30,7 +31,7 @@ const listing = {
 const card = { id: 7, issuerCode: '41', cardType: '신용', maskedNumber: '100576******8098', alias: '신한 자동결제', status: 'ACTIVE', version: 0, revocation: 'NONE' }
 
 type Call = { url: string; init?: RequestInit }
-function mockApi(options: { methods?: unknown[]; methodsFail?: boolean; purchase?: () => Response } = {}) {
+function mockApi(options: { methods?: unknown[]; methodsFail?: boolean; purchase?: () => Response | Promise<Response>; listing?: Record<string, unknown> } = {}) {
   const calls: Call[] = []
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input); calls.push({ url, init })
@@ -39,16 +40,32 @@ function mockApi(options: { methods?: unknown[]; methodsFail?: boolean; purchase
       return new Response(JSON.stringify({ items: options.methods ?? [], nextCursor: null, hasNext: false }))
     }
     if (url.includes('/purchase')) return options.purchase?.() ?? new Response(JSON.stringify({ paymentId: 1, orderId: 33, orderStatus: 'PAID' }))
-    if (url.includes('/api/listings/')) return new Response(JSON.stringify(listing))
+    if (url.includes('/api/listings/')) return new Response(JSON.stringify(options.listing ?? listing))
     if (url.includes('/api/performances/')) return new Response(JSON.stringify(performance))
     return new Response(null, { status: 404 })
   }))
   return calls
 }
 
-function renderCheckout(query = '') {
-  return render(<MemoryRouter initialEntries={[`/checkout/5121${query}`]}><Routes><Route path="/checkout/:ticketId" element={<ApiCheckoutPage />} /></Routes></MemoryRouter>)
+/** 주문 화면 자리. 결제 화면이 넘긴 완료 안내와, 뒤로 갔을 때 어디로 가는지를 본다. */
+function TradeProbe() {
+  const { orderId } = useParams()
+  const location = useLocation()
+  const navigate = useNavigate()
+  return <div><p>주문 화면 {orderId}</p><p>{(location.state as { notice?: string } | null)?.notice}</p><button type="button" onClick={() => navigate(-1)}>뒤로</button></div>
 }
+
+function renderCheckout(query = '', options: { from?: string; strict?: boolean } = {}) {
+  const entries = options.from ? [options.from, `/checkout/5121${query}`] : [`/checkout/5121${query}`]
+  const tree = <MemoryRouter initialEntries={entries} initialIndex={entries.length - 1}><Routes>
+    <Route path="/checkout/:ticketId" element={<ApiCheckoutPage />} />
+    <Route path="/trade/:orderId" element={<TradeProbe />} />
+    <Route path="/tickets/:ticketId" element={<p>매물 상세 화면</p>} />
+  </Routes></MemoryRouter>
+  return render(options.strict ? <StrictMode>{tree}</StrictMode> : tree)
+}
+const purchasesOf = (calls: Call[]) => calls.filter(({ url }) => url.includes('/purchase'))
+const keyOf = (call: Call | undefined) => new Headers(call?.init?.headers).get('Idempotency-Key')
 const payButton = () => screen.getByRole('button', { name: /결제하기/ })
 
 beforeEach(() => vi.stubEnv('VITE_TOSS_CLIENT_KEY', 'test-client-key'))
@@ -129,7 +146,7 @@ describe('ApiCheckoutPage 결제수단 선택', () => {
     expect(await screen.findByText('국민 예비')).toBeInTheDocument()
 
     await userEvent.click(payButton())
-    await screen.findByText(/안전결제가 완료됐어요/)
+    await screen.findByText('주문 화면 33')
     const purchases = calls.filter(({ url }) => url.includes('/purchase'))
     expect(purchases).toHaveLength(2)
     expect(JSON.parse(String(purchases[1].init?.body))).toMatchObject({ paymentMethodId: 8 })
@@ -247,33 +264,61 @@ describe('위젯에서 돌아왔는데 매물 상세를 못 읽을 때', () => {
 
   beforeEach(() => sessionStorage.setItem('ketit.checkout.attempt', JSON.stringify(attempt)))
 
-  it.each([[404], [500]])('상세가 %i여도 승인 확인 버튼에 도달한다', async (status) => {
-    mockDetailBroken(status)
+  // 예전에는 콜백으로 돌아와도 `결제 결과 확인하기`를 한 번 더 눌러야 주문이 생겼다(S15P21B105-359).
+  // 카드 인증을 마친 사람이 그 버튼을 누르지 않고 떠나면 주문 없이 인증만 남는다 — 이제 자동으로 확인한다.
+  it.each([[404], [500]])('상세가 %i여도 누르지 않고 시도 기록의 매물로 주문을 만든다', async (status) => {
+    const calls = mockDetailBroken(status)
     renderCheckout(callback)
-    expect(await screen.findByRole('button', { name: '결제 결과 확인하기' })).toBeEnabled()
-  })
-
-  it('승인 확인이 시도 기록의 매물로 주문을 만든다', async () => {
-    const calls = mockDetailBroken(404)
-    renderCheckout(callback)
-    await userEvent.click(await screen.findByRole('button', { name: '결제 결과 확인하기' }))
-    await waitFor(() => expect(screen.getByText(/안전결제가 완료됐어요/)).toBeInTheDocument())
-    const purchase = calls.find((call) => call.url.includes('/purchase'))
-    expect(purchase?.url).toContain('/api/listings/5121/purchase')
-    expect(JSON.parse(String(purchase?.init?.body))).toMatchObject({ paymentKey: 'tviva20260919', amount: 100000 })
+    expect(await screen.findByText('주문 화면 33')).toBeInTheDocument()
+    const purchases = purchasesOf(calls)
+    expect(purchases).toHaveLength(1)
+    expect(purchases[0].url).toContain('/api/listings/5121/purchase')
+    expect(JSON.parse(String(purchases[0].init?.body))).toMatchObject({ paymentKey: 'tviva20260919', amount: 100000 })
     // 멱등키는 시도 기록의 orderId 그대로여야 재시도가 주문을 두 번 만들지 않는다.
-    expect(new Headers(purchase?.init?.headers).get('Idempotency-Key')).toBe('attempt-key-1')
+    expect(keyOf(purchases[0])).toBe('attempt-key-1')
     expect(sessionStorage.getItem('ketit.checkout.attempt')).toBeNull()
   })
 
-  it('승인 확인이 실패해도 다시 시도할 수 있다', async () => {
-    mockDetailBroken(404, () => new Response(JSON.stringify({ code: 'INTERNAL_ERROR', message: 'nope' }), { status: 500 }))
+  it('자동 확인 중에는 확인 버튼 대신 진행 중이라고 말한다', async () => {
+    let answer!: (response: Response) => void
+    mockDetailBroken(404, () => new Promise<Response>((resolve) => { answer = resolve }) as unknown as Response)
+    renderCheckout(callback)
+    expect(await screen.findByText('서버에서 승인 결과를 확인하고 있어요…')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '결제 결과 확인하기' })).not.toBeInTheDocument()
+    await waitFor(() => expect(typeof answer).toBe('function'))
+    expect(screen.getByText('서버에서 승인 결과를 확인하고 있어요…')).toBeInTheDocument()
+    answer(new Response(JSON.stringify({ paymentId: 1, orderId: 33, orderStatus: 'PAID' })))
+    expect(await screen.findByText('주문 화면 33')).toBeInTheDocument()
+  })
+
+  it('StrictMode의 이중 effect에서도 확인 요청은 한 번이다', async () => {
+    const calls = mockDetailBroken(404)
+    renderCheckout(callback, { strict: true })
+    await screen.findByText('주문 화면 33')
+    expect(purchasesOf(calls)).toHaveLength(1)
+  })
+
+  it('결과를 모르는 실패(5xx) 뒤에만 버튼이 나오고 같은 키로 다시 확인한다', async () => {
+    let attempt = 0
+    const calls = mockDetailBroken(404, () => (attempt++ === 0
+      ? new Response(JSON.stringify({ code: 'INTERNAL_ERROR', message: 'nope' }), { status: 500 })
+      : new Response(JSON.stringify({ paymentId: 1, orderId: 33, orderStatus: 'PAID' }))))
     renderCheckout(callback)
     await userEvent.click(await screen.findByRole('button', { name: '결제 결과 확인하기' }))
-    await waitFor(() => expect(screen.getByText(/결제를 처리하지 못했어요/)).toBeInTheDocument())
-    expect(screen.getByRole('button', { name: '결제 결과 확인하기' })).toBeEnabled()
-    // 5xx는 결과를 모르는 것이므로 키를 버리지 않는다.
-    expect(sessionStorage.getItem('ketit.checkout.attempt')).not.toBeNull()
+    await screen.findByText('주문 화면 33')
+    const purchases = purchasesOf(calls)
+    expect(purchases).toHaveLength(2)
+    expect(keyOf(purchases[1])).toBe(keyOf(purchases[0]))
+  })
+
+  it('확정된 거절(4xx) 뒤에는 같은 거절이 재생될 뿐이라 버튼을 두지 않는다', async () => {
+    const calls = mockDetailBroken(404, () => new Response(JSON.stringify({ code: 'LISTING_NOT_AVAILABLE', message: '이미 판매된 매물입니다.' }), { status: 409 }))
+    renderCheckout(callback)
+    expect(await screen.findByText('결제를 처리하지 못했어요.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '결제 결과 확인하기' })).not.toBeInTheDocument()
+    // 콜백은 돌아온 순간의 시도로 대조한다 — 거절이 시도를 지웠다고 "일치하지 않습니다"로 바뀌지 않는다.
+    expect(screen.queryByText(/결제 정보가 현재 주문과 일치하지 않습니다/)).not.toBeInTheDocument()
+    expect(purchasesOf(calls)).toHaveLength(1)
   })
 
   it('콜백이 시도 기록과 안 맞으면 승인 확인 버튼도 결제 요청도 없다', async () => {
@@ -283,6 +328,40 @@ describe('위젯에서 돌아왔는데 매물 상세를 못 읽을 때', () => {
     expect(screen.queryByRole('button', { name: '결제 결과 확인하기' })).not.toBeInTheDocument()
     expect(calls.some((call) => call.url.includes('/purchase'))).toBe(false)
     // 지금은 홈으로 튕긴다. 안내 없는 이 이동은 별건이다(실제 API 모드 감사 FE #10).
+  })
+})
+
+describe('위젯에서 돌아와 결제가 끝났을 때', () => {
+  const attempt = {
+    orderId: 'attempt-key-2', listingId: 5121, offerId: null, deliveryMethod: 'PIN',
+    pointsUsed: 0, amount: 100000, unitPrice: 100000, source: 'widget',
+  }
+  const callback = '?deliveryMethod=PIN&pointsUsed=0&paymentKey=tviva20260920&orderId=attempt-key-2&amount=100000'
+
+  beforeEach(() => sessionStorage.setItem('ketit.checkout.attempt', JSON.stringify(attempt)))
+
+  it('주문 화면으로 바꿔 가며 완료 안내를 넘기고, 뒤로 가면 콜백 주소가 아니라 그 전 화면이다', async () => {
+    // 완료 화면을 이 페이지 state로만 그리면 새로고침·뒤로에 콜백 쿼리만 남아 불일치 경고가 떴다.
+    const calls = mockApi({ methods: [] })
+    renderCheckout(callback, { from: '/tickets/5121' })
+    expect(await screen.findByText('주문 화면 33')).toBeInTheDocument()
+    expect(screen.getByText('안전결제가 완료됐어요.')).toBeInTheDocument()
+    expect(purchasesOf(calls)).toHaveLength(1)
+    await userEvent.click(screen.getByRole('button', { name: '뒤로' }))
+    expect(await screen.findByText('매물 상세 화면')).toBeInTheDocument()
+  })
+
+  it('확정된 거절이면 콜백 쿼리를 걷고 새 키로 다시 결제할 수 있게 한다', async () => {
+    const calls = mockApi({ methods: [], purchase: () => new Response(JSON.stringify({ code: 'PAYMENT_DECLINED', message: '카드사가 거절했습니다.' }), { status: 422 }) })
+    renderCheckout(callback)
+    expect(await screen.findByText('결제를 처리하지 못했어요.')).toBeInTheDocument()
+    expect(screen.queryByText(/결제 정보가 현재 주문과 일치하지 않습니다/)).not.toBeInTheDocument()
+    await waitFor(() => expect(payButton()).toBeEnabled())
+    await userEvent.click(payButton())
+    await waitFor(() => expect(requestPayment).toHaveBeenCalled())
+    const [{ orderId }] = requestPayment.mock.calls[0] as unknown as [{ orderId: string }]
+    expect(orderId).not.toBe('attempt-key-2')
+    expect(purchasesOf(calls)).toHaveLength(1)
   })
 })
 
@@ -326,7 +405,7 @@ describe('결제창에서 실패·취소로 돌아왔을 때', () => {
     renderCheckout(failCallback)
     await screen.findByText('신한 자동결제')
     await userEvent.click(payButton())
-    await waitFor(() => expect(screen.getByText(/안전결제가 완료됐어요/)).toBeInTheDocument())
+    await screen.findByText('주문 화면 33')
     const purchase = calls.find((call) => call.url.includes('/purchase'))
     expect(new Headers(purchase?.init?.headers).get('Idempotency-Key')).not.toBe('failed-key-1')
   })
@@ -355,5 +434,71 @@ describe('결제 화면 요약', () => {
     renderCheckout()
     expect(await screen.findByText('스탠딩 · 입장번호 120, 121')).toBeInTheDocument()
     expect(screen.getByText('전량 2매')).toBeInTheDocument()
+  })
+})
+
+describe('살 수 없는 매물', () => {
+  it.each([['SOLD', '판매 완료'], ['RESERVED', '예약 중'], ['PAYMENT_PENDING', '결제 진행 중'], ['SUSPENDED_BY_POLICY', '판매 중지']])('%s이면 결제 버튼 대신 상세와 같은 안내와 상세 링크를 둔다', async (status, label) => {
+    const calls = mockApi({ methods: [card], listing: { ...listing, status } })
+    renderCheckout()
+    expect(await screen.findByText(`현재 ${label} 상태라 구매할 수 없어요.`)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '매물 상세로 가기' })).toHaveAttribute('href', '/tickets/5121')
+    expect(screen.queryByRole('button', { name: /결제하기/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '결제수단' })).not.toBeInTheDocument()
+    expect(mountTossWidget).not.toHaveBeenCalled()
+    expect(purchasesOf(calls)).toHaveLength(0)
+  })
+})
+
+describe('포인트 칸', () => {
+  it('비울 수 있고 비우면 0포인트로 계산한다', async () => {
+    pointBalance = 50000
+    mockApi({ methods: [card] })
+    renderCheckout('?pointsUsed=3000')
+    const input = await screen.findByRole('textbox', { name: '사용할 포인트' })
+    expect(input).toHaveValue('3,000')
+    await userEvent.clear(input)
+    expect(input).toHaveValue('')
+    expect(payButton()).toHaveTextContent('100,000원 결제하기')
+  })
+
+  it('천 단위로 끊어 보여 주고 사용 가능한 만큼만 받는다', async () => {
+    pointBalance = 20000
+    mockApi({ methods: [card] })
+    renderCheckout()
+    const input = await screen.findByRole('textbox', { name: '사용할 포인트' })
+    expect(input).toHaveAttribute('inputmode', 'numeric')
+    await userEvent.type(input, '12345')
+    expect(input).toHaveValue('12,345')
+    expect(payButton()).toHaveTextContent('87,655원 결제하기')
+    await userEvent.type(input, '9')
+    expect(input).toHaveValue('20,000')
+  })
+})
+
+describe('결제 버튼 문구', () => {
+  it('등록 카드로 내는 중에는 결제창이 아니라 결제하는 중이라고 말한다', async () => {
+    let answer!: (response: Response) => void
+    mockApi({ methods: [card], purchase: () => new Promise<Response>((resolve) => { answer = resolve }) })
+    renderCheckout()
+    await screen.findByText('신한 자동결제')
+    await userEvent.click(payButton())
+    expect(await screen.findByRole('button', { name: '결제하는 중…' })).toBeDisabled()
+    answer(new Response(JSON.stringify({ paymentId: 1, orderId: 33, orderStatus: 'PAID' })))
+    expect(await screen.findByText('주문 화면 33')).toBeInTheDocument()
+  })
+
+  it('결제창이 준비되기 전에는 누를 수 없는 이유를 한 줄 적는다', async () => {
+    let ready!: () => void
+    vi.mocked(mountTossWidget).mockImplementationOnce(() => new Promise((resolve) => {
+      ready = () => resolve({ requestPayment, setAmount: async () => undefined, renderPaymentMethods: async () => undefined } as unknown as Awaited<ReturnType<typeof mountTossWidget>>)
+    }))
+    mockApi({ methods: [] })
+    renderCheckout()
+    expect(await screen.findByText('결제창을 준비하고 있어요')).toBeInTheDocument()
+    expect(payButton()).toBeDisabled()
+    ready()
+    await waitFor(() => expect(payButton()).toBeEnabled())
+    expect(screen.queryByText('결제창을 준비하고 있어요')).not.toBeInTheDocument()
   })
 })

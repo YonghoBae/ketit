@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import App from '../App'
 import { StoreProvider } from '../data/store'
 
-function renderAt(path: string) {
+function renderAt(path: string | { pathname: string; state: unknown }) {
   return render(
     <StoreProvider>
       <MemoryRouter initialEntries={[path]}>
@@ -118,5 +118,11 @@ describe('TradePage', () => {
     renderAt('/trade/order-1')
     expect(screen.getByText('현장 입장 확인을 위함이며')).toBeInTheDocument()
     expect(screen.getByText('공연 시작 24시간 후')).toBeInTheDocument()
+  })
+
+  it('결제 화면이 넘긴 완료 안내를 서버 주문 화면에서 토스트로 띄운다', async () => {
+    // 결제 화면은 주문이 생기면 여기로 replace 이동한다. 완료 화면을 따로 두지 않는다.
+    renderAt({ pathname: '/trade/33', state: { notice: '안전결제가 완료됐어요.' } })
+    expect(await screen.findByText('안전결제가 완료됐어요.')).toBeInTheDocument()
   })
 })
