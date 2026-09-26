@@ -99,3 +99,74 @@ it('구매확정 전에 되돌릴 수 없는 정산 동작을 확인한다', asy
 
   expect(tradeApi.confirmOrder).toHaveBeenCalledWith('access-token', 9107, 3)
 })
+
+const sellerPaid = { ...order, status: 'PAID', buyerId: 7, sellerId: 8, totalAmount: 213000, allowedActions: ['MARK_TICKET_SENT', 'CANCEL'], autoConfirmAt: '2026-11-27T20:30:00+09:00' } as unknown as Order
+
+it('판매 취소는 사유를 적은 뒤 페널티와 되돌릴 수 없음을 한 번 더 묻는다', async () => {
+  const user = userEvent.setup()
+  vi.mocked(tradeApi.order).mockResolvedValue(sellerPaid)
+  vi.spyOn(tradeApi, 'cancelOrder').mockResolvedValue({ ...sellerPaid, status: 'REFUND_PENDING', allowedActions: [] } as never)
+  auth.user = { id: 8 }
+  render(<MemoryRouter><OrderChatSummary orderId={9107} /></MemoryRouter>)
+
+  await user.click(await screen.findByRole('button', { name: '판매 취소' }))
+  await user.type(screen.getByLabelText('취소 사유'), '공연 일정이 겹쳤어요')
+  await user.click(screen.getByRole('button', { name: '취소 확정' }))
+  expect(tradeApi.cancelOrder).not.toHaveBeenCalled()
+
+  const dialog = screen.getByRole('dialog', { name: '판매를 취소할까요?' })
+  // floor(213,000 × 0.1) = 21,300 (ESCROW-PT-001)
+  expect(dialog).toHaveTextContent('21,300원')
+  expect(dialog).toHaveTextContent('되돌릴 수 없어요')
+  await user.click(within(dialog).getByRole('button', { name: '판매 취소' }))
+  expect(tradeApi.cancelOrder).toHaveBeenCalledWith('access-token', 9107, 3, '공연 일정이 겹쳤어요')
+})
+
+it('판매자의 티켓 전달 완료도 바텀시트로 한 번 더 묻는다', async () => {
+  const user = userEvent.setup()
+  vi.mocked(tradeApi.order).mockResolvedValue(sellerPaid)
+  vi.spyOn(tradeApi, 'markTicketSent').mockResolvedValue({ ...sellerPaid, status: 'TICKET_SENT', allowedActions: [] } as never)
+  auth.user = { id: 8 }
+  render(<MemoryRouter><OrderChatSummary orderId={9107} /></MemoryRouter>)
+
+  await user.click(await screen.findByRole('button', { name: '티켓 전달 완료' }))
+  expect(tradeApi.markTicketSent).not.toHaveBeenCalled()
+  const dialog = screen.getByRole('dialog', { name: '티켓을 전달했나요?' })
+  await user.click(within(dialog).getByRole('button', { name: '아직 보내지 않았어요' }))
+  expect(tradeApi.markTicketSent).not.toHaveBeenCalled()
+
+  await user.click(screen.getByRole('button', { name: '티켓 전달 완료' }))
+  await user.click(within(screen.getByRole('dialog', { name: '티켓을 전달했나요?' })).getByRole('button', { name: '전달 완료' }))
+  expect(tradeApi.markTicketSent).toHaveBeenCalledWith('access-token', 9107, 3)
+})
+
+it('자동확정·문제 신고 기한을 서울 시각으로 보여 준다', async () => {
+  vi.mocked(tradeApi.order).mockResolvedValue({ ...sellerPaid, allowedActions: ['MARK_TICKET_RECEIVED', 'OPEN_DISPUTE'] } as Order)
+  auth.user = { id: 7 }
+  const { unmount } = render(<MemoryRouter><OrderChatSummary orderId={9107} /></MemoryRouter>)
+  expect(await screen.findByText('2026. 11. 27. 오후 8:30에 자동으로 구매확정돼요. 문제 신고도 그때까지 할 수 있어요.')).toBeInTheDocument()
+  unmount()
+
+  vi.mocked(tradeApi.order).mockResolvedValue({ ...sellerPaid, status: 'CONFIRMED', allowedActions: ['OPEN_DISPUTE'] } as Order)
+  render(<MemoryRouter><OrderChatSummary orderId={9107} /></MemoryRouter>)
+  expect(await screen.findByText('구매확정 뒤에도 2026. 11. 27. 오후 8:30까지는 문제 신고를 할 수 있어요.')).toBeInTheDocument()
+})
+
+it('분쟁 중인 주문의 구매자를 그 신고 상세로 보낸다', async () => {
+  vi.mocked(tradeApi.order).mockResolvedValue({ ...sellerPaid, status: 'DISPUTED', allowedActions: [] } as Order)
+  vi.spyOn(tradeApi, 'disputes').mockResolvedValue({ items: [{ id: 41, orderId: 9000 }, { id: 88, orderId: 9107 }], nextCursor: null, hasNext: false } as never)
+  auth.user = { id: 7 }
+  render(<MemoryRouter><OrderChatSummary orderId={9107} /></MemoryRouter>)
+
+  expect(await screen.findByText(/자동 구매확정이 멈췄어요/)).toBeInTheDocument()
+  expect(await screen.findByRole('link', { name: '신고 내용 보기' })).toHaveAttribute('href', '/disputes/88')
+  expect(screen.queryByText(/자동으로 구매확정돼요/)).not.toBeInTheDocument()
+})
+
+it('분쟁을 목록에서 못 찾으면 분쟁 심사 내역으로 보낸다', async () => {
+  vi.mocked(tradeApi.order).mockResolvedValue({ ...sellerPaid, status: 'DISPUTED', allowedActions: [] } as Order)
+  vi.spyOn(tradeApi, 'disputes').mockRejectedValue(new Error('down'))
+  auth.user = { id: 7 }
+  render(<MemoryRouter><OrderChatSummary orderId={9107} /></MemoryRouter>)
+  expect(await screen.findByRole('link', { name: '분쟁 심사 내역 보기' })).toHaveAttribute('href', '/my/disputes')
+})

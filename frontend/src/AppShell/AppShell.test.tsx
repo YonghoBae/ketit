@@ -271,10 +271,8 @@ describe('route chrome', () => {
     const backBar = screen.getByRole('banner', { name: '화면 헤더' })
     expect(within(backBar).getByText('거래 진행')).toBeInTheDocument()
     expect(within(backBar).getByRole('button', { name: '뒤로' })).toBeInTheDocument()
-    expect(within(backBar).getByRole('link', { name: '판매자와 채팅' })).toHaveAttribute(
-      'href',
-      '/chat',
-    )
+    // 역할을 모르는 크롬이 판매자에게도 `판매자와 채팅`을 띄웠다. 채팅 진입은 본문이 맡는다.
+    expect(within(backBar).queryByRole('link', { name: /채팅/ })).not.toBeInTheDocument()
   })
 })
 

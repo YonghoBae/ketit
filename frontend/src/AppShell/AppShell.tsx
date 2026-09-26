@@ -7,7 +7,7 @@ import DesktopHeader from './DesktopHeader'
 import MobileBottomNav from './MobileBottomNav'
 import MobileHeader from './MobileHeader'
 import Footer from './Footer'
-import { MessageIcon, SearchIcon } from './icons'
+import { SearchIcon } from './icons'
 import NotificationBell from './NotificationBell'
 import { UnreadNotificationsProvider } from '../features/notifications/UnreadNotifications'
 import { UnreadChatsProvider } from '../features/chat/UnreadChats'
@@ -179,10 +179,9 @@ const chromeByRoute: { path: string; chrome: Chrome }[] = [
   {
     path: '/trade/:orderId',
     chrome: {
-      backBar: {
-        title: '거래 진행',
-        action: { icon: <MessageIcon />, label: '판매자와 채팅', to: '/chat' },
-      },
+      // 우측 채팅 버튼을 두지 않는다. 크롬은 보는 사람이 판매자인지 모르고 방 id도 몰라
+      // `판매자와 채팅`이 판매자에게도 떠서 채팅 목록으로만 갔다. 방은 본문의 `주문 채팅으로`가 찾는다.
+      backBar: { title: '거래 진행' },
       wide: true,
       bottomNav: true,
       padBottom: 'pb-24',

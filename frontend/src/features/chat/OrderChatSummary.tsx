@@ -4,7 +4,7 @@ import { useAuth } from '../../auth/AuthProvider'
 import { catalogApi } from '../../api/catalog'
 import { tradeApi, type Order } from '../../api/commerce'
 import { won } from '../../data/mockData'
-import { sessionAt } from '../common/datetime'
+import { recordAt, sessionAt } from '../common/datetime'
 import { zoneLabel } from '../common/zoneLabel'
 import { ApiError } from '../../api/client'
 import { USE_MOCK_API } from '../../config/runtime'
@@ -29,6 +29,29 @@ function seatLine(listing: NonNullable<Order['listing']>): string {
     listing.rowNo == null ? null : `${listing.rowNo}열`,
   ].filter(Boolean)
   return parts.join(' ')
+}
+
+/** 판매자 취소 페널티 — 주문 총액의 10%, 원 미만 버림(ESCROW-PT-001). */
+function cancellationPenalty(totalAmount: number): number {
+  return Math.floor(totalAmount * 0.1)
+}
+
+/**
+ * `다음 할 일`에 붙는 기한 한 줄. 서버의 `autoConfirmAt`(공연 시작 +24시간, AP-ORDER-003)은
+ * 자동확정 시각이자 분쟁 접수 기한이다(ESCROW-STATE-006) — 같은 시각이라 한 줄로 말한다.
+ */
+function deadlineLine(order: Order, isBuyer: boolean): string | null {
+  if (!order.autoConfirmAt) return null
+  const at = recordAt(order.autoConfirmAt)
+  if (order.status === 'PAID' || order.status === 'TICKET_SENT') {
+    return isBuyer
+      ? `${at}에 자동으로 구매확정돼요. 문제 신고도 그때까지 할 수 있어요.`
+      : `구매자가 확정하지 않아도 ${at}에 자동으로 구매확정돼요.`
+  }
+  if (order.status === 'CONFIRMED' && isBuyer && order.allowedActions?.includes('OPEN_DISPUTE')) {
+    return `구매확정 뒤에도 ${at}까지는 문제 신고를 할 수 있어요.`
+  }
+  return null
 }
 
 const statusLabels = {
@@ -65,16 +88,35 @@ export default function OrderChatSummary({ orderId }: { orderId: number }) {
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [receiptOpen, setReceiptOpen] = useState(false)
   const [cancelOpen, setCancelOpen] = useState(false)
+  /** 사유를 적은 뒤 한 번 더 묻는 시트. 판매 취소는 카드 페널티가 붙고 되돌릴 수 없다(ESCROW-PT-001). */
+  const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false)
+  const [sentOpen, setSentOpen] = useState(false)
   /** 방금 수령을 기록했는가. 기록 뒤에는 `구매확정` 버튼이 하나 더 생길 뿐이라 다음에 할 일이 이어진다는 것이 보이지 않았다(ESCROW-STATE-010). */
   const [justReceived, setJustReceived] = useState(false)
   const [reason, setReason] = useState('')
   const mutate = async (action: () => Promise<unknown>, onDone?: () => void) => {
     if (busy) return
     setBusy(true); setActionError(null); setJustReceived(false)
-    try { await action(); setConfirmOpen(false); setReceiptOpen(false); setCancelOpen(false); setReason(''); onDone?.(); await reload() }
+    try { await action(); setConfirmOpen(false); setReceiptOpen(false); setCancelOpen(false); setCancelConfirmOpen(false); setSentOpen(false); setReason(''); onDone?.(); await reload() }
     catch (cause) { setActionError(cause) }
     finally { setBusy(false) }
   }
+  const isBuyer = !!data && user?.id === data.buyerId
+  // 주문 상세의 `dispute`는 아직 비어 온다(OrderDetailResponse). 구매자는 자기 분쟁 목록에서
+  // 이 주문의 분쟁을 찾아 상세로 보낸다. 못 찾으면 목록으로 보낸다. 판매자에게는 목록이 없다.
+  const [disputeId, setDisputeId] = useState<number | null>(null)
+  const disputed = data?.status === 'DISPUTED' && isBuyer
+  const disputedOrderId = disputed ? data.id : null
+  useEffect(() => {
+    if (!disputedOrderId || !token || USE_MOCK_API) return
+    let active = true
+    tradeApi.disputes(token)
+      .then((page) => { if (active) setDisputeId(page.items.find(item => item.orderId === disputedOrderId)?.id ?? null) })
+      .catch(() => { if (active) setDisputeId(null) })
+    return () => { active = false }
+  }, [disputedOrderId, token])
+  const deadline = data ? deadlineLine(data, isBuyer) : null
+  const penalty = data ? cancellationPenalty(data.totalAmount) : 0
   return <div className="grid w-full gap-4"><h1 className="sr-only">주문 상세</h1>
     {loading && <LoadingState />}{!!error && <ChatError error={error} retry={() => void reload()} />}
     {data && <>
@@ -96,13 +138,16 @@ export default function OrderChatSummary({ orderId }: { orderId: number }) {
       </section>}
       <section className="grid gap-3 rounded-lg border border-line bg-surface p-4"><h2 className="font-bold text-ink">다음 할 일</h2>
         <div className="grid gap-2 sm:grid-cols-2"><OrderChatLink orderId={data.id} />
-          {data.allowedActions?.includes('MARK_TICKET_SENT') && <Button busy={busy} onClick={() => token && void mutate(() => tradeApi.markTicketSent(token, data.id, data.version))}>티켓 전달 완료</Button>}
+          {data.allowedActions?.includes('MARK_TICKET_SENT') && <Button busy={busy} onClick={() => setSentOpen(true)}>티켓 전달 완료</Button>}
           {data.allowedActions?.includes('MARK_TICKET_RECEIVED') && <Button busy={busy} onClick={() => setReceiptOpen(true)}>티켓 수령 확인</Button>}
           {data.allowedActions?.includes('CONFIRM') && <Button busy={busy} onClick={() => setConfirmOpen(true)}>구매확정</Button>}
           {data.allowedActions?.includes('OPEN_DISPUTE') && <Link className={buttonClass('secondary')} to={`/trade/${data.id}/dispute`}>문제 신고</Link>}
           {data.allowedActions?.includes('CANCEL') && <Button variant="danger" disabled={busy} onClick={() => setCancelOpen(value => !value)}>판매 취소</Button>}
         </div>
-        {cancelOpen && <form className="grid gap-2 rounded-md bg-soft p-3" onSubmit={event => { event.preventDefault(); if (token && reason.trim()) void mutate(() => tradeApi.cancelOrder(token, data.id, data.version, reason.trim())) }}><label className="text-sm font-bold" htmlFor="cancel-reason">취소 사유</label><textarea id="cancel-reason" value={reason} maxLength={500} onChange={event => setReason(limitText(event.target.value, 500))} className="min-h-24 rounded-md border border-line bg-surface p-3" placeholder="구매자에게 전달할 취소 사유를 입력하세요." /><Button type="submit" variant="danger" busy={busy} disabled={!reason.trim()}>취소 확정</Button></form>}
+        {cancelOpen && <form className="grid gap-2 rounded-md bg-soft p-3" onSubmit={event => { event.preventDefault(); if (reason.trim()) setCancelConfirmOpen(true) }}><label className="text-sm font-bold" htmlFor="cancel-reason">취소 사유</label><textarea id="cancel-reason" value={reason} maxLength={500} onChange={event => setReason(limitText(event.target.value, 500))} className="min-h-24 rounded-md border border-line bg-surface p-3" placeholder="구매자에게 전달할 취소 사유를 입력하세요." /><Button type="submit" variant="danger" busy={busy} disabled={!reason.trim()}>취소 확정</Button></form>}
+        {deadline && <p className="text-sm text-ink-secondary">{deadline}</p>}
+        {data.status === 'DISPUTED' && <p className="text-sm text-ink-secondary">{isBuyer ? '문제 신고가 접수돼 자동 구매확정이 멈췄어요. 심사 결과는 알림으로 알려 드려요.' : '구매자가 문제를 신고해 자동 구매확정과 정산이 멈췄어요. 심사 결과는 알림으로 알려 드려요.'}</p>}
+        {disputed && <Link className={buttonClass('secondary')} to={disputeId ? `/disputes/${disputeId}` : '/my/disputes'}>{disputeId ? '신고 내용 보기' : '분쟁 심사 내역 보기'}</Link>}
         {/* 수령 확인은 구매확정이 아니다(ESCROW-STATE-010). 구매확정은 TICKET_SENT에서만 받으므로(ESCROW-STATE-002)
             같은 자리에서 이어서 누를 수 있게 말해 준다 — 자동으로 확정하지는 않는다. */}
         {justReceived && data.allowedActions?.includes('CONFIRM') && <p role="status" className="rounded-md bg-green-soft p-3 text-sm text-ink">티켓 수령을 기록했어요. 아직 구매확정은 아니에요 — 이상이 없으면 <b>구매확정</b>을 눌러 주세요.</p>}
@@ -124,6 +169,21 @@ export default function OrderChatSummary({ orderId }: { orderId: number }) {
         <div className="mt-4 flex gap-2">
           <Button variant="secondary" disabled={busy} onClick={() => setReceiptOpen(false)}>아직 받지 못했어요</Button>
           <Button busy={busy} onClick={() => token && void mutate(() => tradeApi.markTicketReceived(token, data.id, data.version), () => setJustReceived(true))}>수령 확인</Button>
+        </div>
+      </Modal>
+      <Modal open={sentOpen} onClose={() => { if (!busy) setSentOpen(false) }} title="티켓을 전달했나요?" placement="bottom">
+        <p className="text-sm leading-6 text-ink-secondary">구매자에게 티켓을 실제로 보낸 뒤에만 눌러 주세요. 전달 완료를 누르면 구매자가 구매확정을 할 수 있게 되고, 판매 취소는 더 이상 할 수 없어요.</p>
+        <div className="mt-4 flex gap-2">
+          <Button variant="secondary" disabled={busy} onClick={() => setSentOpen(false)}>아직 보내지 않았어요</Button>
+          <Button busy={busy} onClick={() => token && void mutate(() => tradeApi.markTicketSent(token, data.id, data.version))}>전달 완료</Button>
+        </div>
+      </Modal>
+      <Modal open={cancelConfirmOpen} onClose={() => { if (!busy) setCancelConfirmOpen(false) }} title="판매를 취소할까요?" placement="bottom">
+        <p className="text-sm leading-6 text-ink-secondary">판매를 취소하면 구매자에게 결제 금액 전액이 환불되고, 등록한 카드로 <b className="text-ink">취소 페널티 {won(penalty)}</b>(주문 금액의 10%)이 결제돼요. 페널티는 구매자에게 포인트로 보상돼요.</p>
+        <p className="mt-2 text-sm font-semibold leading-6 text-ink">취소한 주문은 되돌릴 수 없어요.</p>
+        <div className="mt-4 flex gap-2">
+          <Button variant="secondary" disabled={busy} onClick={() => setCancelConfirmOpen(false)}>돌아가기</Button>
+          <Button variant="danger" busy={busy} onClick={() => token && reason.trim() && void mutate(() => tradeApi.cancelOrder(token, data.id, data.version, reason.trim()))}>판매 취소</Button>
         </div>
       </Modal>
     </>}
