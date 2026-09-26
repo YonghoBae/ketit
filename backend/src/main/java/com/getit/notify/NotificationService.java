@@ -1,5 +1,6 @@
 package com.getit.notify;
 
+import com.getit.notify.dto.NotificationBulkDeleteResponse;
 import com.getit.notify.dto.NotificationItem;
 import com.getit.notify.dto.NotificationListResponse;
 import com.getit.notify.dto.NotificationReadResponse;
@@ -126,6 +127,17 @@ public class NotificationService {
             notificationRepository.dismiss(notificationId, Kst.now());
         }
         return new NotificationCountResponse(unreadCount(userId));
+    }
+
+    /**
+     * 읽은 알림 일괄 숨김({@code ACC-NOTIF-002}). 대상이 없어도 200이고 {@code deletedCount}가
+     * 0이다 — 같은 요청을 반복해도 결과가 같다.
+     */
+    @Transactional
+    public NotificationBulkDeleteResponse dismissAllRead() {
+        Long userId = currentUserProvider.requireUserId();
+        int deleted = notificationRepository.dismissAllRead(userId, Kst.now());
+        return new NotificationBulkDeleteResponse(deleted, unreadCount(userId));
     }
 
     private long unreadCount(Long userId) {

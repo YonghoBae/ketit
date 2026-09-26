@@ -1,13 +1,20 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { accountApi } from '../api/account'
+import { createNotificationInboxPreview, notificationInboxWorkspace } from '../features/notifications/workspace'
 import NotificationsPage from './NotificationsPage'
 
 const unread = { id: 9021, type: 'PURCHASE_DONE', refId: 9107, title: '결제가 완료되었습니다', body: '주문 상세에서 확인해 주세요.', readAt: null, createdAt: '2026-09-03T18:10:31+09:00' }
 const read = { id: 8804, type: 'SETTLEMENT_PAID', refId: 9088, title: '정산이 완료되었습니다', body: '정산 이체가 완료되었습니다.', readAt: '2026-09-03T09:14:02+09:00', createdAt: '2026-09-03T08:41:18+09:00' }
 const chat = { id: 9040, type: 'CHAT_MESSAGE_RECEIVED', refId: 7783, title: '판매자님의 새 메시지', body: '티켓 전달 장소를 확인해 주세요.', readAt: null, createdAt: '2026-09-03T18:11:31+09:00' }
 
+// 테스트는 목업 모드라 알림함이 미리보기를 본다. 여기서는 요청 모양을 확인하려고 실제 클라이언트로 되돌린다.
+beforeEach(() => {
+  const { notifications, readNotification, readAllNotifications, deleteNotification, deleteReadNotifications } = accountApi
+  Object.assign(notificationInboxWorkspace, { notifications, readNotification, readAllNotifications, deleteNotification, deleteReadNotifications })
+})
 afterEach(() => vi.unstubAllGlobals())
 
 function Where() {
@@ -198,5 +205,77 @@ describe('NotificationsPage', () => {
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '삭제' }))
     await waitFor(() => expect(screen.queryByText('정산이 완료되었습니다')).not.toBeInTheDocument())
     expect(requests).toContainEqual(expect.objectContaining({ url: expect.stringContaining('/api/notifications/8804'), method: 'DELETE' }))
+  })
+
+  it('읽은 알림 삭제는 읽은 알림이 있을 때만 보이고, 확인하면 요청한 뒤 목록을 다시 불러온다', async () => {
+    const requests: { url: string; method?: string }[] = []
+    let deleted = false
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input); requests.push({ url, method: init?.method })
+      if (url.endsWith('/api/notifications/delete-read')) { deleted = true; return new Response(JSON.stringify({ deletedCount: 1, unreadCount: 1 })) }
+      if (url.includes('unreadOnly=true')) return new Response(JSON.stringify({ items: [unread], nextCursor: null, hasNext: false, unreadCount: 1 }))
+      return new Response(JSON.stringify({ items: deleted ? [unread] : [unread, read], nextCursor: null, hasNext: false, unreadCount: 1 }))
+    }))
+    const user = userEvent.setup()
+    render(<MemoryRouter><NotificationsPage /></MemoryRouter>)
+
+    await screen.findByText('정산이 완료되었습니다')
+    // 안 읽음만 보기에는 읽은 알림이 없으니 버튼도 없다.
+    await user.click(screen.getByRole('button', { name: '안 읽음만' }))
+    await waitFor(() => expect(screen.queryByText('정산이 완료되었습니다')).not.toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: '읽은 알림 삭제' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '안 읽음만' }))
+
+    await user.click(await screen.findByRole('button', { name: '읽은 알림 삭제' }))
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByRole('heading', { name: '읽은 알림을 모두 삭제할까요?' })).toBeInTheDocument()
+    expect(within(dialog).getByText(/안 읽은 알림은 남아요/)).toBeInTheDocument()
+    const listsBefore = requests.filter(({ url }) => url.includes('/api/notifications?')).length
+    await user.click(within(dialog).getByRole('button', { name: '삭제' }))
+
+    await waitFor(() => expect(screen.queryByText('정산이 완료되었습니다')).not.toBeInTheDocument())
+    expect(requests).toContainEqual(expect.objectContaining({ url: expect.stringContaining('/api/notifications/delete-read'), method: 'POST' }))
+    expect(requests.filter(({ url }) => url.includes('/api/notifications?')).length).toBeGreaterThan(listsBefore)
+    expect(screen.getByText('결제가 완료되었습니다')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    // 남은 알림이 모두 안 읽은 것이면 버튼이 사라진다.
+    expect(screen.queryByRole('button', { name: '읽은 알림 삭제' })).not.toBeInTheDocument()
+  })
+
+  it('읽은 알림이 하나도 없으면 읽은 알림 삭제를 보여 주지 않는다', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ items: [unread], nextCursor: null, hasNext: false, unreadCount: 1 }))))
+    render(<MemoryRouter><NotificationsPage /></MemoryRouter>)
+    await screen.findByText('결제가 완료되었습니다')
+    expect(screen.queryByRole('button', { name: '읽은 알림 삭제' })).not.toBeInTheDocument()
+  })
+
+  it('읽은 알림 삭제가 실패하면 확인 창에 이유를 보여 주고 목록을 그대로 둔다', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith('/api/notifications/delete-read')) return new Response(JSON.stringify({ code: 'INTERNAL_ERROR', message: '서버 오류' }), { status: 500 })
+      return new Response(JSON.stringify({ items: [unread, read], nextCursor: null, hasNext: false, unreadCount: 1 }))
+    }))
+    const user = userEvent.setup()
+    render(<MemoryRouter><NotificationsPage /></MemoryRouter>)
+
+    await user.click(await screen.findByRole('button', { name: '읽은 알림 삭제' }))
+    const dialog = screen.getByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: '삭제' }))
+    expect(await within(dialog).findByText('읽은 알림을 삭제하지 못했어요.')).toBeInTheDocument()
+    expect(screen.getByText('정산이 완료되었습니다')).toBeInTheDocument()
+  })
+})
+
+describe('알림함 미리보기', () => {
+  it('읽은 알림만 숨기고 안 읽은 알림과 안 읽은 수는 그대로 둔다', async () => {
+    const preview = createNotificationInboxPreview([
+      { ...unread },
+      { ...read },
+      { ...chat, readAt: '2026-09-03T18:20:00+09:00' },
+    ])
+    expect(await preview.deleteReadNotifications('t')).toEqual({ deletedCount: 2, unreadCount: 1 })
+    const page = await preview.notifications('t')
+    expect(page.items.map((item) => item.id)).toEqual([unread.id])
+    expect(page.unreadCount).toBe(1)
+    expect(await preview.deleteReadNotifications('t')).toEqual({ deletedCount: 0, unreadCount: 1 })
   })
 })

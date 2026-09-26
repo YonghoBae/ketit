@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router'
-import { accountApi, type NotificationCategory, type NotificationItem } from '../api/account'
+import type { NotificationCategory, NotificationItem } from '../api/account'
 import { useAuth } from '../auth/AuthProvider'
 import { TrashIcon } from '../AppShell/icons'
 import Button from '../features/common/Button'
@@ -9,6 +9,7 @@ import { EmptyNote } from '../features/my/ui'
 import { noticeAt } from '../features/common/datetime'
 import Modal from '../features/common/Modal'
 import { useUnreadNotifications } from '../features/notifications/unreadNotificationsContext'
+import { notificationInboxWorkspace as inbox } from '../features/notifications/workspace'
 
 /** 서버가 준 경로는 앱 안 경로일 때만 쓴다. `//host`는 다른 사이트로 가는 주소라 받지 않는다. */
 function isAppPath(path: string | null | undefined): path is string {
@@ -61,6 +62,11 @@ export default function NotificationsPage() {
   const [readingAll, setReadingAll] = useState(false)
   const [deletingId, setDeletingId] = useState<number | null>(null)
   const [pendingDelete, setPendingDelete] = useState<NotificationItem | null>(null)
+  const [confirmingDeleteRead, setConfirmingDeleteRead] = useState(false)
+  const [deletingRead, setDeletingRead] = useState(false)
+  const [deleteReadError, setDeleteReadError] = useState<unknown>(null)
+  // 서버 전체가 아니라 불러온 목록 기준이다. 안 읽음만 보기에서는 읽은 알림이 없으니 숨는다.
+  const hasRead = items.some((item) => item.readAt)
 
   const load = useCallback(async (cursor?: string) => {
     if (!token) return
@@ -68,7 +74,7 @@ export default function NotificationsPage() {
     else setLoading(true)
     setError(null)
     try {
-      const page = await accountApi.notifications(token, { unreadOnly, category, cursor, limit: 20 })
+      const page = await inbox.notifications(token, { unreadOnly, category, cursor, limit: 20 })
       setItems((current) => cursor ? [...current, ...page.items] : page.items)
       setUnreadCount(page.unreadCount)
       setUnreadTransactionCount(page.unreadTransactionCount)
@@ -92,7 +98,7 @@ export default function NotificationsPage() {
     setReadingId(item.id)
     setError(null)
     try {
-      const result = await accountApi.readNotification(token, item.id)
+      const result = await inbox.readNotification(token, item.id)
       setUnreadCount(result.unreadCount)
       setHeaderUnreadCount(result.unreadCount)
       if (item.type === 'CHAT_MESSAGE_RECEIVED') setUnreadChatCount((count) => Math.max(0, count - 1))
@@ -112,7 +118,7 @@ export default function NotificationsPage() {
     setReadingAll(true)
     setError(null)
     try {
-      const result = await accountApi.readAllNotifications(token)
+      const result = await inbox.readAllNotifications(token)
       setUnreadCount(result.unreadCount)
       setHeaderUnreadCount(result.unreadCount)
       setUnreadChatCount(0)
@@ -133,7 +139,7 @@ export default function NotificationsPage() {
     setDeletingId(id)
     setError(null)
     try {
-      const result = await accountApi.deleteNotification(token, id)
+      const result = await inbox.deleteNotification(token, id)
       setUnreadCount(result.unreadCount)
       setHeaderUnreadCount(result.unreadCount)
       if (!pendingDelete.readAt) {
@@ -149,10 +155,33 @@ export default function NotificationsPage() {
     }
   }
 
+  async function deleteReadNotifications() {
+    if (!token) return
+    setDeletingRead(true)
+    setDeleteReadError(null)
+    try {
+      await inbox.deleteReadNotifications(token)
+      setConfirmingDeleteRead(false)
+      // 다른 분류의 읽은 알림도 함께 숨겨졌고, 다음 페이지가 앞으로 당겨진다 — 처음부터 다시 읽는다.
+      await load()
+    } catch (cause) {
+      setDeleteReadError(cause)
+    } finally {
+      setDeletingRead(false)
+    }
+  }
+
+  function closeDeleteRead() {
+    if (deletingRead) return
+    setConfirmingDeleteRead(false)
+    setDeleteReadError(null)
+  }
+
   return (
     <div className="grid gap-5">
       <div className="grid gap-3">
-        <div className="flex items-center justify-between gap-3"><h1 className="sr-only">알림</h1><p className="text-sm text-ink-secondary">안 읽은 알림 {unreadCount}개</p><div className="flex items-center gap-3">{unreadCount > 0 && <button type="button" disabled={readingAll} onClick={() => void markAllRead()} className="min-h-11 px-1 text-sm font-bold text-green-deep">{readingAll ? '처리 중…' : '모두 읽음'}</button>}<button type="button" aria-pressed={unreadOnly} onClick={() => setUnreadOnly((value) => !value)} className={`min-h-10 rounded-sm px-3 text-sm font-bold ${unreadOnly ? 'bg-green-soft text-green-deep' : 'bg-soft text-ink-secondary'}`}>안 읽음만</button></div></div>
+        {/* 좁은 화면·큰 글꼴에서는 동작 묶음이 다음 줄로 내려간다. 한 줄에 우겨 넣으면 가로로 넘친다. */}
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1"><h1 className="sr-only">알림</h1><p className="text-sm text-ink-secondary">안 읽은 알림 {unreadCount}개</p><div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1">{unreadCount > 0 && <button type="button" disabled={readingAll} onClick={() => void markAllRead()} className="min-h-11 px-1 text-sm font-bold text-green-deep">{readingAll ? '처리 중…' : '모두 읽음'}</button>}{hasRead && <button type="button" onClick={() => setConfirmingDeleteRead(true)} className="min-h-11 px-1 text-sm font-bold text-ink-secondary">읽은 알림 삭제</button>}<button type="button" aria-pressed={unreadOnly} onClick={() => setUnreadOnly((value) => !value)} className={`min-h-10 rounded-sm px-3 text-sm font-bold ${unreadOnly ? 'bg-green-soft text-green-deep' : 'bg-soft text-ink-secondary'}`}>안 읽음만</button></div></div>
         <div role="group" aria-label="알림 종류" className="grid grid-cols-3 rounded-md bg-soft p-1">
           {[
             { value: 'ALL' as const, label: '전체', count: unreadCount },
@@ -187,6 +216,11 @@ export default function NotificationsPage() {
       <Modal open={pendingDelete !== null} onClose={() => { if (deletingId === null) setPendingDelete(null) }} title="알림을 삭제할까요?" placement="bottom">
         <p className="text-sm leading-6 text-ink-secondary">삭제한 알림은 내 알림함에서 숨겨지며 다시 확인할 수 없습니다.</p>
         <div className="mt-5 grid grid-cols-2 gap-2"><Button variant="secondary" disabled={deletingId !== null} onClick={() => setPendingDelete(null)}>취소</Button><Button variant="danger" busy={deletingId !== null} onClick={() => void deleteNotification()}>삭제</Button></div>
+      </Modal>
+      <Modal open={confirmingDeleteRead} onClose={closeDeleteRead} title="읽은 알림을 모두 삭제할까요?" placement="bottom">
+        <p className="text-sm leading-6 text-ink-secondary">거래·채팅의 읽은 알림이 모두 내 알림함에서 숨겨지며 다시 확인할 수 없습니다. 안 읽은 알림은 남아요.</p>
+        {deleteReadError !== null && <div className="mt-4"><ErrorState error={deleteReadError} title="읽은 알림을 삭제하지 못했어요." /></div>}
+        <div className="mt-5 grid grid-cols-2 gap-2"><Button variant="secondary" disabled={deletingRead} onClick={closeDeleteRead}>취소</Button><Button variant="danger" busy={deletingRead} onClick={() => void deleteReadNotifications()}>삭제</Button></div>
       </Modal>
     </div>
   )
