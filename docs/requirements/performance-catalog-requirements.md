@@ -86,6 +86,7 @@
 | PERF-VIEW-005 | The popular list accepts an optional genre filter and ranks only performances of that genre, keeping the window and eligibility rules of PERF-VIEW-002. |
 | PERF-VIEW-006 | The genre list offered alongside the popular ranking contains only genres that have at least one performance in that ranking, using the same window and eligibility rules as PERF-VIEW-002. |
 | PERF-VIEW-007 | The recently-viewed list is a cursor page ordered by each performance's latest view time then performance id, both descending; `limit` defaults to 20 and is accepted only in 1..50, a request without `cursor` returns the first page, and following `nextCursor` reaches the member's whole history without repeating a performance. |
+| PERF-VIEW-008 | A member removes one performance, or all of them, from their own recently-viewed list without deleting any view record, so the popular ranking is unchanged; viewing a removed performance again returns it to the list even inside the PERF-VIEW-001 one-hour window. |
 | PERF-WISH-001 | A wish is kept per member and per performance, and wishing the same performance twice leaves one row. |
 | PERF-WISH-002 | The wish list carries the same purchasable listing count and lowest price as the performance list. |
 | PERF-WISH-003 | Wishes survive the listings going away, and a performance whose period has ended is excluded from the list without deleting the row. |
@@ -331,7 +332,7 @@ KOPIS 원본 포스터는 한 장이 10MB를 넘기도 한다. 목록 화면이 
 - **PERF-VIEW-004** 최근 본 공연 목록은 본인의 조회 기록을 최근 순으로 돌려주며, 한 공연은 한 줄이다.
   - **한 시간 창 때문에 같은 공연의 행이 여럿 생긴다**(`PERF-VIEW-001`). 목록은 공연마다 가장 최근 조회 시각만 보고 한 줄로 접는다 — 같은 공연이 세 번 나오는 목록은 "최근 본" 목록이 아니다.
   - 본인 것만 본다. 다른 회원의 목록을 조회하는 경로는 만들지 않는다.
-  - **지우는 기능을 만들지 않는다.** 원본 시안의 `전체 삭제`는 동작이 없었고, 기록을 지우면 인기 순위의 근거가 함께 사라진다. 두 용도가 한 테이블을 공유한 대가이며, 화면에서 그 버튼을 없애는 쪽으로 맞춘다.
+  - **회원이 목록에서 지운 공연은 빠진다**(`PERF-VIEW-008`, 2026-09-26 개정). 원래 문안은 "지우는 기능을 만들지 않는다"였다 — 기록을 지우면 인기 순위의 근거가 함께 사라지기 때문이다. 지금도 기록은 지우지 않고, 목록에서 빼는 표시만 따로 둔다.
 - **PERF-VIEW-005** 인기 목록은 선택적인 장르 필터를 받는다. 장르를 주면 그 장르의 공연만 순위를 매기고, 창 길이와 포함 조건은 `PERF-VIEW-002` 그대로다. 없는 장르는 빈 목록이며 오류가 아니다.
 - **PERF-VIEW-006** 인기 목록과 함께 제공하는 장르 목록은 **그 순위에 공연이 하나 이상 있는 장르만** 담으며, 창 길이와 포함 조건은 `PERF-VIEW-002` 그대로다.
   - 화면의 장르 탭이 이 목록으로 만들어진다. 조건이 다르면 **탭은 있는데 눌러도 빈 화면**이 된다. 실제로 탭이 `PERF-BROWSE-003`(거래 가능한 매물이 있는 공연 수)으로 만들어져 있었고, 매물은 있지만 24시간 안에 아무도 보지 않은 장르가 늘 빈 결과를 냈다 — 배포 기준으로 `서커스/마술`·`복합`이 그랬다.
@@ -343,6 +344,11 @@ KOPIS 원본 포스터는 한 장이 10MB를 넘기도 한다. 목록 화면이 
   - **커서는 접은 뒤의 시각에 건다.** 같은 공연의 옛 행(`PERF-VIEW-001`의 한 시간 창)으로 자르면, 최근에 다시 본 공연이 뒤 페이지에서 옛 시각으로 한 번 더 나온다.
   - 페이지를 넘기는 사이에 다시 본 공연은 맨 앞으로 올라가므로 이미 지나온 페이지에 속하게 된다. 그 공연은 이번 순회에서 다시 나오지 않으며, 처음부터 다시 받으면 맨 위에 있다.
   - 상한이 공통 규약(100)보다 작은 50인 것은 줄마다 매물 집계와 찜 여부를 붙이기 때문이다. 그 너머는 커서가 맡는다.
+- **PERF-VIEW-008** 회원은 최근 본 목록에서 공연을 하나씩 또는 전부 지울 수 있다. 조회 기록은 지우지 않으므로 인기 순위는 바뀌지 않으며, 지운 공연을 다시 보면 목록에 다시 나온다.
+  - **지우는 것은 목록의 표시이지 기록이 아니다**(2026-09-26 신설). 조회 기록은 인기 순위의 근거라(`PERF-VIEW-002`) 열람 쪽에서 지우면 집계가 함께 바뀐다. 그래서 회원·공연마다 "목록에서 뺐다"는 표시를 따로 남기고, 목록은 그 공연을 페이지를 자르기 **전에** 뺀다 — 커서(`PERF-VIEW-007`)는 그대로 조회 시각에 걸리므로 순회 중에 지워도 겹치거나 건너뛰는 공연이 없다.
+  - **다시 보면 돌아온다.** 판정은 조회 시각이 아니라 표시의 유무다. 한 시간 창(`PERF-VIEW-001`) 안의 재조회는 조회 행을 만들지 않아서, "지운 뒤에 본 시각이 있는가"로 판정하면 지운 직후 다시 본 공연이 돌아오지 않는다. 조회 요청이 오면 창 판정보다 먼저 그 공연의 표시를 지운다. 조회 행 규칙은 그대로다.
+  - 전체 지우기는 그 순간까지 본 공연 모두에 표시를 남긴다. 그 뒤에 처음 본 공연은 목록에 나온다.
+  - 본 적이 없는 공연(없는 공연 포함)을 지워도 성공이다. 목록에 없다는 결과가 요청과 같다.
 
 ### 3.6 찜(관심 공연)
 
@@ -408,6 +414,7 @@ KOPIS 원본 포스터는 한 장이 10MB를 넘기도 한다. 목록 화면이 
 | AC-PERF-VIEW-005 | 최근 24시간에 뮤지컬 공연 11을 30명이·연극 공연 12를 90명이 보았고 둘 다 거래 가능한 매물이 있다 | 구매자가 장르를 뮤지컬로 지정해 인기 목록을 조회한다 | 공연 11만 목록에 있다. 조회한 회원이 더 많아도 다른 장르는 담기지 않는다 |
 | AC-PERF-VIEW-006 | 뮤지컬 공연 11에는 거래 가능한 매물과 최근 24시간 조회가 있고, 연극 공연 12에는 거래 가능한 매물이 있지만 24시간 안에 조회가 없다 | 구매자가 인기 목록의 장르 목록을 조회한다 | `뮤지컬`만 담기고 공연 수는 1이다. `연극`은 담기지 않는다 — 그 장르를 인기 목록에 넣으면 빈 목록이 나오기 때문이다 |
 | AC-PERF-VIEW-007 | 회원 A가 공연 7을 05:00과 01:00에, 공연 9와 공연 8을 둘 다 03:00:00.123456에 열었다 | A가 `limit=1`로 최근 본 공연을 조회하고 `nextCursor`를 따라 두 번 더 조회한 뒤, `cursor` 없이 한 번 더 조회한다 | 세 페이지가 차례로 공연 7·공연 9·공연 8이고 마지막 페이지만 `hasNext = false`·`nextCursor = null`이다. 공연 7은 01:00 행이 있어도 뒤 페이지에 다시 나오지 않는다. `cursor` 없는 조회는 세 줄을 한 페이지로 돌려준다 |
+| AC-PERF-VIEW-008 | 회원 A가 공연 7을 09:30에, 공연 8을 09:40에 열었고 회원 B도 공연 7을 열었다 | A가 10:00에 공연 8을 목록에서 지우고, 10:05에 전체를 지운 뒤, 10:10에 공연 7을 다시 연다 | 공연 8을 지운 뒤 A의 목록은 공연 7 한 줄이고, 전체를 지운 뒤에는 빈 목록이다. 그동안 `performance_view` 행은 3건 그대로이고 인기 목록의 수치도 그대로이며 B의 목록은 바뀌지 않는다. 10:10 조회는 한 시간 창 안이라 조회 행을 만들지 않지만 공연 7이 목록에 다시 나오고, 공연 8은 나오지 않는다 |
 | AC-PERF-WISH-001 | 회원 A와 공연 7 | A가 공연 7을 두 번 찜하고 한 번 해제한다 | 두 번째 찜에서도 성공 응답이고 행은 1건이며, 해제 뒤 0건이다 |
 | AC-PERF-WISH-002 | 찜한 공연 7에 거래 가능한 `NORMAL` 매물 3건(최저 36,000원)과 `DUTCH` 1건 | A가 찜 목록을 조회한다 | 매물 수는 4, 최저가는 36,000원이다 — 공연 목록이 같은 공연에 대해 내는 값과 같다 |
 | AC-PERF-WISH-003 | 찜한 공연 7의 매물이 모두 팔리고, 찜한 공연 8의 공연 기간이 어제 끝났다 | A가 찜 목록을 조회한다 | 공연 7은 매물 수 0으로 목록에 있고, 공연 8은 목록에 없으며 두 찜 행 모두 삭제되지 않았다 |

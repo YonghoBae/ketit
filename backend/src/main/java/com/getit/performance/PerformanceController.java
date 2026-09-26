@@ -264,6 +264,27 @@ public class PerformanceController {
         return shelfService.recentlyViewed(currentUser.requireUserId(), cursor, limit);
     }
 
+    /**
+     * 최근 본 목록에서 한 공연을 지운다({@code PERF-VIEW-008}). 조회 기록은 지우지 않는다 —
+     * 인기 순위의 근거다({@code PERF-VIEW-002}).
+     */
+    @DeleteMapping("/viewed/{performanceId}")
+    @Operation(summary = "최근 본 공연 하나 지우기", description = "최근 본 목록에서 그 공연을 뺍니다. 조회 기록과 인기 순위는 바뀌지 않고, 다시 보면 목록에 다시 나옵니다. 본 적이 없어도 성공입니다.")
+    public ResponseEntity<Void> hideViewed(
+            @Parameter(description = "공연 식별자", required = true)
+            @PathVariable Long performanceId) {
+        shelfService.hideViewed(currentUser.requireUserId(), performanceId, Instant.now());
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/viewed")
+    @Operation(summary = "최근 본 공연 전체 지우기", description = "최근 본 목록을 비웁니다. 조회 기록과 인기 순위는 바뀌지 않고, 지운 공연도 다시 보면 목록에 다시 나옵니다.")
+    public ResponseEntity<Void> hideAllViewed(HttpServletRequest request) {
+        requireOnly(request, Set.of());
+        shelfService.hideAllViewed(currentUser.requireUserId(), Instant.now());
+        return ResponseEntity.noContent().build();
+    }
+
     @PutMapping("/{performanceId}/wish")
     @Operation(summary = "공연 찜", description = "그 공연을 찜합니다. 이미 찜한 상태여도 성공이며 행은 늘지 않습니다.")
     public ResponseEntity<Void> wish(

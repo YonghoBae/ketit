@@ -2,6 +2,7 @@ import { useBackBarTitle } from '../../AppShell/backBarTitle'
 import { refCard } from '../../features/my/derive'
 import { DealCard, EmptyNote, HeartButton, TabBar } from '../../features/my/ui'
 import { useStore } from '../../data/store'
+import { ClearViewedButton, RemoveViewedButton } from '../../features/market/RecentViewedControls'
 import { useWishlistTab } from './wishlistTab'
 
 /**
@@ -12,7 +13,7 @@ import { useWishlistTab } from './wishlistTab'
  * 실제 화면(`ApiWishlistPage`)과 같은 축으로 맞춘다.
  */
 export default function WishlistPage() {
-  const { wishlist, recentlyViewed, tickets, reverseListings, toggleWishlist } = useStore()
+  const { wishlist, recentlyViewed, tickets, reverseListings, toggleWishlist, clearRecentlyViewed, removeRecentlyViewed } = useStore()
   // 탭은 실제 화면과 같이 `?tab=viewed`에 둔다.
   const [tab, setTab] = useWishlistTab()
   useBackBarTitle(tab === 'wished' ? `찜한 공연 (${wishlist.length})` : `최근 본 공연 (${recentlyViewed.length})`)
@@ -30,6 +31,7 @@ export default function WishlistPage() {
           { id: 'viewed', label: '최근 본', count: recentlyViewed.length },
         ]}
       />
+      {tab === 'viewed' && recentlyViewed.length > 0 && <ClearViewedButton onConfirm={clearRecentlyViewed} />}
       <div className="grid gap-4 md:grid-cols-2">
         {shown.length === 0 && <EmptyNote action={{ label: '매물 둘러보기', to: '/' }}>{tab === 'wished' ? '찜한 공연이 없어요' : '최근 본 공연이 없어요'}</EmptyNote>}
         {shown.map((ref) => {
@@ -46,11 +48,16 @@ export default function WishlistPage() {
               sub={card.sub}
               to={card.to}
               aside={
-                <HeartButton
-                  title={card.ticket.title}
-                  active={wishlist.some((item) => item.ticketId === ref.ticketId)}
-                  onToggle={() => toggleWishlist(ref.ticketId)}
-                />
+                <span className="flex">
+                  <HeartButton
+                    title={card.ticket.title}
+                    active={wishlist.some((item) => item.ticketId === ref.ticketId)}
+                    onToggle={() => toggleWishlist(ref.ticketId)}
+                  />
+                  {tab === 'viewed' && (
+                    <RemoveViewedButton title={card.ticket.title} onRemove={() => removeRecentlyViewed(ref.id)} />
+                  )}
+                </span>
               }
             />
           )

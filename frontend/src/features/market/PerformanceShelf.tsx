@@ -6,6 +6,7 @@ import Button from '../common/Button'
 import { PerformanceRowListSkeleton } from '../common/Skeleton'
 import { EmptyNote } from '../my/ui'
 import PerformanceShelfRow from './PerformanceShelfRow'
+import { ClearViewedButton } from './RecentViewedControls'
 
 /**
  * 최근 본 공연(`PERF-VIEW-004`)과 찜 목록(`PERF-WISH-002`)이 공유하는 목록.
@@ -16,6 +17,9 @@ import PerformanceShelfRow from './PerformanceShelfRow'
  * 한 줄은 `PerformanceShelfRow`(작은 포스터 + 글)다. 예전에는 마켓·검색의 `PerformanceCard`를
  * 썼는데 포스터가 폭 전체라 412px에서 한 화면에 한두 개만 보였다(S15P21B105-383).
  * 최근 본 탭의 항목은 `viewedAt`을 갖고 있어 행이 언제 봤는지를 함께 적는다.
+ *
+ * `removal`을 넘기면(최근 본 탭) 행마다 ×와 목록 위의 `전체 삭제`를 그린다(`PERF-VIEW-008`).
+ * 찜 탭에는 없다 — 찜을 지우는 것은 하트다.
  */
 export default function PerformanceShelf({
   items,
@@ -26,6 +30,7 @@ export default function PerformanceShelf({
   onToggleWish,
   isWished,
   more,
+  removal,
 }: {
   items: (ShelfPerformance & { viewedAt?: string })[]
   loading: boolean
@@ -36,6 +41,8 @@ export default function PerformanceShelf({
   isWished: (performanceId: number) => boolean
   /** 커서로 이어 받는 상태(`PERF-VIEW-007`·`PERF-WISH-004`). 없으면 `더 보기`를 그리지 않는다. */
   more?: { hasNext: boolean; loading: boolean; error: Error | null; onLoadMore: () => void }
+  /** 최근 본 목록에서 지우기. `error`는 한 줄 지우기가 실패해 되돌렸을 때의 안내다. */
+  removal?: { onRemove: (performanceId: number) => void; onClearAll: () => Promise<unknown>; error: string | null }
 }) {
   // `오늘`·`어제`의 기준. 행마다 따로 읽으면 자정 근처에서 두 행이 서로 다른 날을 기준으로 삼는다.
   const [now] = useState(() => Date.now())
@@ -45,6 +52,9 @@ export default function PerformanceShelf({
 
   return (
     <div className="flex flex-col gap-6">
+    <div>
+    {removal && <ClearViewedButton onConfirm={removal.onClearAll} />}
+    {removal?.error && <p role="alert" className="mb-2 text-sm font-medium text-red-800">{removal.error}</p>}
     <ul className="grid grid-cols-1 content-start gap-3 md:grid-cols-2">
       {items.map((item) => (
         <li key={item.id}>
@@ -53,10 +63,12 @@ export default function PerformanceShelf({
             now={now}
             wished={isWished(item.id)}
             onToggleWish={() => onToggleWish(item.id, !isWished(item.id))}
+            onRemove={removal ? () => removal.onRemove(item.id) : undefined}
           />
         </li>
       ))}
     </ul>
+    </div>
       {/* 받은 카드는 두고 목록 끝에서만 알린다 — 다음 페이지 실패로 앞 페이지를 지울 이유가 없다. */}
       {more?.error
         ? <ErrorState error={more.error} title="다음 목록을 불러오지 못했어요."

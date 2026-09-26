@@ -155,6 +155,10 @@ public class PerformanceViewRepository {
      *
      * <p>{@code after}가 {@code null}이면 첫 페이지다. 커서는 앞 페이지 마지막 줄의
      * {@code (viewed_at, performance_id)}다({@code PERF-VIEW-007}).
+     *
+     * <p>회원이 목록에서 지운 공연은 접기 <b>전에</b> 뺀다({@code PERF-VIEW-008}). 페이지를 자른
+     * 뒤에 거르면 페이지가 짧아지고, 커서가 걸리는 {@code (viewed_at, performance_id)}는 그대로라
+     * 순회 중에 지워도 다음 페이지가 겹치거나 건너뛰지 않는다.
      */
     List<ViewedRow> recentlyViewed(long userId, Cursor after, int limit) {
         // 커서 조건은 접은 뒤의 값(MAX(viewed_at))에 걸어야 하므로 WHERE가 아니라 HAVING이다.
@@ -165,8 +169,10 @@ public class PerformanceViewRepository {
                 """;
         var spec = jdbc.sql("""
                         SELECT performance_id, MAX(viewed_at) AS viewed_at
-                        FROM performance_view
-                        WHERE user_id = :userId
+                        FROM performance_view v
+                        WHERE v.user_id = :userId
+                          AND NOT EXISTS (SELECT 1 FROM performance_view_hide h
+                                          WHERE h.user_id = v.user_id AND h.performance_id = v.performance_id)
                         GROUP BY performance_id
                         %s
                         ORDER BY viewed_at DESC, performance_id DESC
@@ -179,6 +185,50 @@ public class PerformanceViewRepository {
         }
         return spec.query((rs, rowNum) -> new ViewedRow(rs.getLong("performance_id"), Utc.fromDb(rs, "viewed_at")))
                 .list();
+    }
+
+    /**
+     * 최근 본 목록에서 그 공연을 지운다({@code PERF-VIEW-008}). 조회 기록은 건드리지 않는다.
+     *
+     * <p>본 적이 없는 공연(없는 공연 포함)은 아무것도 쓰지 않는다 — 지울 줄이 없으니 결과가
+     * 요청과 같다. 이미 지웠으면 시각만 새로 쓴다.
+     */
+    void hide(long userId, long performanceId, Instant now) {
+        jdbc.sql("""
+                        INSERT INTO performance_view_hide (user_id, performance_id, hidden_at)
+                        SELECT :userId, :performanceId, :now FROM DUAL
+                        WHERE EXISTS (SELECT 1 FROM performance_view
+                                      WHERE user_id = :userId AND performance_id = :performanceId)
+                        ON DUPLICATE KEY UPDATE hidden_at = :now
+                        """)
+                .param("userId", userId)
+                .param("performanceId", performanceId)
+                .param("now", Utc.toDb(now))
+                .update();
+    }
+
+    /** 최근 본 목록을 전부 지운다({@code PERF-VIEW-008}). 본 공연마다 한 줄씩 쓴다. */
+    void hideAll(long userId, Instant now) {
+        jdbc.sql("""
+                        INSERT INTO performance_view_hide (user_id, performance_id, hidden_at)
+                        SELECT DISTINCT :userId, performance_id, :now FROM performance_view
+                        WHERE user_id = :userId
+                        ON DUPLICATE KEY UPDATE hidden_at = :now
+                        """)
+                .param("userId", userId)
+                .param("now", Utc.toDb(now))
+                .update();
+    }
+
+    /**
+     * 그 공연을 다시 봤으니 목록에 되돌린다({@code PERF-VIEW-008}). 한 시간 창 안의 재조회는
+     * 조회 행을 만들지 않으므로({@code PERF-VIEW-001}) 조회 시각으로 판정하지 않고 표시를 지운다.
+     */
+    void unhide(long userId, long performanceId) {
+        jdbc.sql("DELETE FROM performance_view_hide WHERE user_id = :userId AND performance_id = :performanceId")
+                .param("userId", userId)
+                .param("performanceId", performanceId)
+                .update();
     }
 
     /** 최근 본 공연 한 줄. 공연 정보는 호출자가 카탈로그에서 채운다. */

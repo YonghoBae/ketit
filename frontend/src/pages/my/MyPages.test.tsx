@@ -113,11 +113,24 @@ describe('찜한 공연 · 최근 본', () => {
     expect(on.length).toBeLessThan(hearts.length)
   })
 
+  it('removes one 최근 본 티켓 with its × button', async () => {
+    const user = userEvent.setup()
+    renderAt('/my/recent')
+    const removes = screen.getAllByRole('button', { name: /최근 본 목록에서 삭제$/ })
+    await user.click(removes[0])
+    expect(screen.getAllByRole('article')).toHaveLength(recentlyViewed.length - 1)
+  })
+
   it('empties 최근 본 티켓 when 전체 삭제 is pressed', async () => {
     const user = userEvent.setup()
     renderAt('/my/recent')
     expect(screen.getAllByRole('article')).toHaveLength(recentlyViewed.length)
     await user.click(screen.getByRole('button', { name: '전체 삭제' }))
+    // 한 번 더 묻는다(PERF-VIEW-008). 확인 전에는 그대로다.
+    const dialog = await screen.findByRole('dialog')
+    // 모달이 뒤를 가리므로(aria-hidden) 숨은 요소까지 센다.
+    expect(screen.getAllByRole('article', { hidden: true })).toHaveLength(recentlyViewed.length)
+    await user.click(within(dialog).getByRole('button', { name: '전체 삭제' }))
     expect(screen.queryAllByRole('article')).toHaveLength(0)
     expect(screen.getByText('최근 본 티켓이 없어요')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '매물 둘러보기' })).toHaveAttribute('href', '/')
