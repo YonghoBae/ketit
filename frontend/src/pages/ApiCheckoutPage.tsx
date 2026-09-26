@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useParams, useSearchParams } from 'react-router'
-import { ApiError, createIdempotencyKey, tradeApi, type PaymentMethod, type PaymentStatus } from '../api'
+import { ApiError, createIdempotencyKey, priceOffersApi, tradeApi, type PaymentMethod, type PaymentStatus, type PriceOffer } from '../api'
 import { useListingDetail } from '../api/useListingDetail'
 import { useAuth } from '../auth/AuthProvider'
 import { won } from '../data/mockData'
@@ -62,8 +62,15 @@ export default function ApiCheckoutPage() {
   const detail = useListingDetail(listingId)
   const { token, user, refreshUser } = useAuth()
   const [params, setParams] = useSearchParams()
-  const offerId = /^\d+$/.test(params.get('offerId') ?? '') ? Number(params.get('offerId')) : null
-  const offeredUnitPrice = /^\d+$/.test(params.get('offerPrice') ?? '') ? Number(params.get('offerPrice')) : null
+  // 진입 계약은 `?priceOfferId=`다(features/offers/README). 옛 `?offerId=`도 제안가 결제로 받는다 —
+  // 제안 쿼리가 붙은 진입은 값이 잘못됐더라도 공개가 구매로 떨어뜨리지 않는다.
+  const offerParam = params.get('priceOfferId') ?? params.get('offerId')
+  const offerRequested = offerParam !== null
+  const offerId = /^\d+$/.test(offerParam ?? '') ? Number(offerParam) : null
+  // 제안 단가는 URL이 아니라 서버의 BUYER 제안 목록에서 읽는다.
+  // 위젯에서 돌아온 뒤 제안이 목록에서 빠졌으면(예: 이미 PAID) 표시 단가만 시도 기록으로 채운다.
+  const [offerLookup, setOfferLookup] = useState<{ offer: PriceOffer | null; unitPrice: number | null; loading: boolean }>({ offer: null, unitPrice: null, loading: offerId !== null })
+  const [now, setNow] = useState(Date.now)
   const [deliveryMethod, setDeliveryMethod] = useState(params.get('deliveryMethod') ?? '')
   const [pointsUsed, setPointsUsed] = useState(Number(params.get('pointsUsed')) || 0)
   const [submitting, setSubmitting] = useState(false)
@@ -80,7 +87,10 @@ export default function ApiCheckoutPage() {
 
   const listing = detail.data?.listing
   const selectedDelivery = deliveryMethod || listing?.delivery[0] || ''
-  const unitPrice = offerId && offeredUnitPrice ? offeredUnitPrice : listing?.currentUnitPrice ?? 0
+  const { offer, loading: offerLoading } = offerLookup
+  // 제안 진입에서는 공개가로 대신 계산하지 않는다 — 제안을 못 읽었으면 결제 버튼이 없다.
+  const unitPrice = offerRequested ? offerLookup.unitPrice ?? 0 : listing?.currentUnitPrice ?? 0
+  const offerPayable = Boolean(offer && offer.status === 'ACCEPTED' && offer.expiresAt && Date.parse(offer.expiresAt) > now)
   const amounts = useMemo(() => calculateCheckout(unitPrice, listing?.quantity ?? 0, selectedDelivery, pointsUsed, user?.pointBalance ?? 0), [listing?.quantity, pointsUsed, selectedDelivery, unitPrice, user?.pointBalance])
   const { shippingFee, maxPoints, pointsUsed: safePoints, cardAmount } = amounts
   const callbackPaymentKey = params.get('paymentKey')
@@ -91,6 +101,21 @@ export default function ApiCheckoutPage() {
   const clientKey = import.meta.env.VITE_TOSS_CLIENT_KEY as string | undefined
   const callbackAttempt = readAttempt()
   const validCallback = Boolean(callbackPaymentKey && isMatchingCallback(callbackAttempt, { orderId: callbackOrderId, amount: callbackAmount, listingId }))
+
+  useEffect(() => {
+    if (!token || offerId === null || listingId === null) return
+    let active = true
+    const settle = (found: PriceOffer | null) => {
+      if (!active) return
+      const stored = readAttempt()
+      setOfferLookup({ offer: found, unitPrice: found?.offeredPrice ?? (stored?.offerId === offerId ? stored.unitPrice : null), loading: false })
+    }
+    priceOffersApi.list(token, { role: 'BUYER', listingId })
+      .then(({ items }) => settle(items.find((item) => item.priceOfferId === offerId) ?? null))
+      .catch(() => settle(null))
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => { active = false; window.clearInterval(timer) }
+  }, [listingId, offerId, token])
 
   // 목록 조회가 실패해도 결제를 막지 않는다 — 위젯 경로로 떨어뜨린다.
   useEffect(() => {
@@ -173,6 +198,7 @@ export default function ApiCheckoutPage() {
   const startPayment = async () => {
     // 이 버튼은 상세가 있는 화면에서만 그려진다. 콜백 전용 경로에는 없다.
     if (submitting || !selectedDelivery || !listing) return
+    if (offerRequested && (offerId === null || !offerPayable)) return
     const performanceTitle = detail.data?.performance.title ?? '티켓'
     if (callbackCode) {
       // 실패·취소 콜백은 청구가 없다는 확정 결과이고 이 키로는 구매 API를 부른 적도 없다.
@@ -189,8 +215,7 @@ export default function ApiCheckoutPage() {
     if (!widget) return
     setSubmitting(true); setError(null)
     const query = new URLSearchParams({ deliveryMethod: selectedDelivery, pointsUsed: String(safePoints) })
-    if (offerId) query.set('offerId', String(offerId))
-    if (offeredUnitPrice) query.set('offerPrice', String(offeredUnitPrice))
+    if (offerId) query.set('priceOfferId', String(offerId))
     const returnUrl = `${window.location.origin}/checkout/${listing.listingId}?${query}`
     try {
       await widget.requestPayment({ orderId: attempt.orderId, orderName: `${performanceTitle} ${listing.quantity}매`, successUrl: returnUrl, failUrl: returnUrl, customerEmail: user?.email, customerName: user?.nickname, customerMobilePhone: user?.phoneNumber?.replace(/\D/g, '') })
@@ -250,6 +275,6 @@ export default function ApiCheckoutPage() {
     {callbackPaymentKey && !validCallback && <p role="alert" className="rounded-md bg-orange-soft p-4 text-sm font-semibold">결제 정보가 현재 주문과 일치하지 않습니다. URL 정보만으로 주문을 확정하지 않았습니다.</p>}
     {paymentStatus && <section role="status" className="rounded-md border border-green-line bg-green-soft p-4"><h2 className="font-bold">결제 결과 확인 중</h2><p className="mt-1 text-sm">{paymentStatus.nextAction}</p><p className="mt-2 text-xs text-ink-secondary">결제 번호 {paymentStatus.id} · 중복 결제를 시도하지 마세요.</p></section>}
     {error && <ErrorState error={error instanceof ApiError ? new Error(error.userMessage) : error} title="결제를 처리하지 못했어요." />}
-    {validCallback && callbackAttempt ? <button type="button" disabled={submitting} onClick={() => confirmPurchase(callbackAttempt, callbackPaymentKey!)} className="min-h-[52px] rounded-md bg-ink text-base font-bold text-surface disabled:opacity-45">{submitting ? '서버에서 승인 확인 중...' : '결제 결과 확인하기'}</button> : !callbackPaymentKey && <button type="button" disabled={submitting || (cardAmount > 0 && source === WIDGET && (!clientKey || !widget)) || (cardAmount > 0 && source === null)} onClick={startPayment} className="min-h-[52px] rounded-md bg-ink text-base font-bold text-surface disabled:cursor-not-allowed disabled:opacity-45">{submitting ? '결제창 여는 중...' : cardAmount === 0 ? '포인트로 전액 결제하기' : `${won(cardAmount)} 결제하기`}</button>}
+    {validCallback && callbackAttempt ? <button type="button" disabled={submitting} onClick={() => confirmPurchase(callbackAttempt, callbackPaymentKey!)} className="min-h-[52px] rounded-md bg-ink text-base font-bold text-surface disabled:opacity-45">{submitting ? '서버에서 승인 확인 중...' : '결제 결과 확인하기'}</button> : !callbackPaymentKey && (offerRequested && !offerPayable ? (offerLoading ? <LoadingState message="수락된 제안을 확인하는 중이에요." /> : <p role="alert" className="rounded-md bg-orange-soft p-4 text-sm font-semibold">이 제안으로는 결제할 수 없어요. 수락된 제안인지, 예약 시간이 남았는지 가격제안 목록에서 확인해 주세요.</p>) : <button type="button" disabled={submitting || (cardAmount > 0 && source === WIDGET && (!clientKey || !widget)) || (cardAmount > 0 && source === null)} onClick={startPayment} className="min-h-[52px] rounded-md bg-ink text-base font-bold text-surface disabled:cursor-not-allowed disabled:opacity-45">{submitting ? '결제창 여는 중...' : cardAmount === 0 ? '포인트로 전액 결제하기' : `${won(cardAmount)} 결제하기`}</button>)}
   </div>
 }

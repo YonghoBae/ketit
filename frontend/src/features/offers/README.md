@@ -24,7 +24,9 @@
 
 진입 계약은 `/checkout/{listingId}?priceOfferId={priceOfferId}`다. `CheckoutRoute`는 이 쿼리가 있으면 일반 공개가 구매 화면으로 보내지 않는다. BUYER 목록에서 본인 제안, listingId, ACCEPTED, RESERVED, 만료 시각을 확인하고 제안 단가와 수량을 표시한다.
 
-현재는 결제 확인 진입 화면까지 구현했다. 실제 제안가 카드 승인·주문 생성은 #82에서 연결한다. 연결 전에는 준비 중임을 표시하고 결제 버튼을 제공하지 않는다. #82는 URL의 금액을 신뢰하지 말고 서버 표현으로 재검증한 뒤 제안가 전용 purchase 계약을 사용해야 한다.
+실제 API 모드(2026-09-25, S15P21B105-315)에서는 이 진입을 `ApiCheckoutPage`가 받는다. 제안 단가는 URL이 아니라 `GET /api/price-offers?role=BUYER&listingId=`의 본인 제안 `offeredPrice`로 읽고, 그 제안이 `ACCEPTED`이고 `expiresAt` 전일 때만 결제 버튼을 그린다. 결제는 `POST /api/price-offers/{priceOfferId}/purchase`로만 나간다(본문에 `expectedUnitPrice` 없음, `trade-api.md` §4). 제안 쿼리가 붙은 진입은 번호가 잘못됐거나 제안을 못 찾아도 공개가 purchase로 떨어지지 않는다 — `CheckoutRoute.test.tsx`가 이를 고정한다. 옛 `?offerId=`도 같은 경로로 받는다.
+
+목업 모드의 결제 화면에는 제안가 경로가 없어서, 목업에서는 여전히 이 쿼리를 제안 확인 화면(`OffersPage checkout`)으로 보내고 결제 버튼을 제공하지 않는다.
 
 ## 검증
 
