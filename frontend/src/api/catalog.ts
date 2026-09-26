@@ -202,6 +202,13 @@ export const catalogApi = {
   viewedPerformances: (token: string, limit = 20, signal?: AbortSignal, cursor?: string) =>
     apiRequest<ShelfPage<ViewedPerformance>>(`/api/performances/viewed${toQuery({ limit, cursor })}`, { token, signal }),
   /**
+   * 최근 본 목록에서 지운다(`PERF-VIEW-008`). `id`를 주면 그 공연 하나, 없으면 전부다.
+   * 조회 기록은 서버가 지우지 않으므로 인기 순위는 그대로이고, 다시 보면 목록에 돌아온다.
+   * 본 적이 없는 공연도 204다 — 멱등하다.
+   */
+  hideViewedPerformance: (token: string, id?: number) =>
+    apiRequest<void>(id === undefined ? '/api/performances/viewed' : `/api/performances/viewed/${id}`, { method: 'DELETE', token }),
+  /**
    * 찜한 공연(`PERF-WISH-002`). 공연 기간이 끝난 공연은 서버가 빼고 돌려준다.
    * `cursor`를 주면 그 뒤를 이어 받는다(`PERF-WISH-004`).
    */

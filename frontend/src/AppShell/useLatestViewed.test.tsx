@@ -48,3 +48,15 @@ it('로그인하면 최근 본 첫 항목만 한 번 받고, 조회 기록이 �
   act(() => notifyPerformanceViewed())
   await waitFor(() => expect(calls).toHaveLength(2))
 })
+
+// PERF-VIEW-008: 목록에서 지운 뒤에도 같은 신호로 다시 받는다. 다 지웠으면 썸네일을 내린다.
+it('최근 본 목록을 비운 뒤 신호가 오면 썸네일이 사라진다', async () => {
+  auth.token = 'token-1'
+  const { result } = renderHook(() => useLatestViewed(), { wrapper })
+  await waitFor(() => expect(result.current?.title).toBe('아이유 콘서트'))
+
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ items: [] }), { status: 200 })))
+  act(() => notifyPerformanceViewed())
+
+  await waitFor(() => expect(result.current).toBeNull())
+})

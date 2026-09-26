@@ -4,6 +4,7 @@ import { catalogApi, type ViewedPerformance, type WishedPerformance } from '../.
 import { useAuth } from '../../auth/AuthProvider'
 import PerformanceShelf from '../../features/market/PerformanceShelf'
 import { useShelf, useWishToggle, type ShelfLoader } from '../../features/market/shelf'
+import { useViewedRemoval } from '../../features/market/viewedRemoval'
 import { TabBar } from '../../features/my/ui'
 import { useWishlistTab } from './wishlistTab'
 
@@ -21,6 +22,9 @@ import { useWishlistTab } from './wishlistTab'
  * 카드도 같은 {@link PerformanceShelf}다. 예전에는 찜이 MY 타일, 최근 본 티켓이 MY 메뉴로
  * 갈려 있어 같은 성격이 두 층위에 흩어져 있었다. `/my/recent`는 그대로 살아 있다 —
  * 링크와 뒤로가기가 깨지지 않게 두고, 여기서는 탭으로 오간다.
+ *
+ * <p>최근 본 탭에서만 행마다 ×와 목록 위 `전체 삭제`가 있다(`PERF-VIEW-008`). 찜 탭에서 지우는
+ * 것은 하트다.
  */
 /** 두 탭이 같은 선반에 올라간다. 찜 목록에는 `wished`가 없고 최근 본 목록에만 있다. */
 type ShelfItem = ViewedPerformance | WishedPerformance
@@ -47,7 +51,10 @@ export default function ApiWishlistPage() {
         : null,
     [token, tab],
   )
-  const { items, loading, error, hasNext, loadingMore, moreError, loadMore } = useShelf(load)
+  const { items: loaded, loading, error, hasNext: loadedHasNext, loadingMore, moreError, loadMore } = useShelf(load)
+  const removal = useViewedRemoval(token)
+  const items = tab === 'viewed' ? removal.visible(loaded) : loaded
+  const hasNext = loadedHasNext && !(tab === 'viewed' && removal.cleared)
   // 해제한 것을 목록에서 바로 지우지 않는다. 잘못 눌렀을 때 되돌릴 자리가 사라지고,
   // 목록이 손가락 아래에서 움직여 다음 카드를 잘못 누른다.
   const [removed, setRemoved] = useState<Set<number>>(new Set())
@@ -84,7 +91,7 @@ export default function ApiWishlistPage() {
       <h1 className="sr-only">찜한 공연</h1>
       <TabBar
         active={tab}
-        onSelect={(id) => { setRemoved(new Set()); setTab(id) }}
+        onSelect={(id) => { setRemoved(new Set()); removal.reset(); setTab(id) }}
         // 건수를 적지 않는다. 두 목록 다 20건씩 커서로 받아 총건수를 모르고,
         // 받은 페이지 길이를 총건수인 양 적으면 틀린 수가 된다(TabBar 주석).
         tabs={[{ id: 'wished', label: '찜한 공연' }, { id: 'viewed', label: '최근 본' }]}
@@ -98,6 +105,9 @@ export default function ApiWishlistPage() {
         isWished={isWished}
         onToggleWish={toggle}
         more={{ hasNext, loading: loadingMore, error: moreError, onLoadMore: loadMore }}
+        removal={tab === 'viewed'
+          ? { onRemove: removal.remove, onClearAll: removal.clearAll, error: removal.error }
+          : undefined}
       />
     </div>
   )

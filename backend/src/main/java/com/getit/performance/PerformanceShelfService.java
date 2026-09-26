@@ -30,8 +30,8 @@ import org.springframework.transaction.annotation.Transactional;
  * 쓴다. 건수·최저가를 여기서 다시 계산하면 공연 목록과 다른 숫자가 나온다({@code PERF-BROWSE-001}).
  *
  * <p>두 목록의 규칙이 갈리는 곳은 하나뿐이다. <b>찜은 매물이 0건이어도 남기고, 공연 기간이
- * 끝난 것만 뺀다</b>({@code PERF-WISH-003}). 최근 본 공연은 아무것도 빼지 않는다 — 본 것을
- * 못 봤다고 할 수는 없다.
+ * 끝난 것만 뺀다</b>({@code PERF-WISH-003}). 최근 본 공연은 서버가 아무것도 빼지 않는다 — 본
+ * 것을 못 봤다고 할 수는 없다. 빠지는 것은 회원이 직접 지운 공연뿐이다({@code PERF-VIEW-008}).
  */
 @Service
 public class PerformanceShelfService {
@@ -90,6 +90,21 @@ public class PerformanceShelfService {
                 ? cursorCodec.encode(new Cursor(rows.getLast().viewedAt(), rows.getLast().performanceId()))
                 : null;
         return new ViewedPerformanceResponse(items, nextCursor, hasNext);
+    }
+
+    /**
+     * 최근 본 목록에서 그 공연을 지운다({@code PERF-VIEW-008}). 조회 기록은 그대로라 인기 순위가
+     * 바뀌지 않는다. 본 적이 없거나 없는 공연이어도 성공이다 — 목록에 없다는 결과가 요청과 같다.
+     */
+    @Transactional
+    public void hideViewed(long userId, long performanceId, Instant now) {
+        views.hide(userId, performanceId, now);
+    }
+
+    /** 최근 본 목록을 전부 지운다({@code PERF-VIEW-008}). 조회 기록은 그대로다. */
+    @Transactional
+    public void hideAllViewed(long userId, Instant now) {
+        views.hideAll(userId, now);
     }
 
     /**

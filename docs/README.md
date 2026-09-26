@@ -15,14 +15,14 @@ GETIT은 티켓 중고거래 플랫폼이다. 일반거래·더치옥션·조건
 | [`requirements/listing-requirements.md`](requirements/listing-requirements.md) | 매물 등록·수정·좌석·배송·더치옥션·홈 DUTCH·홈 최신 매물·티켓 OCR 자동 채움 요구사항 44개 `LIST-*`(등록에는 판매자 인증 계좌가 필요하다) | 매물 등록 폼, 매물 상태 전이, 더치 가격·홈 노출 규칙, OCR 자동 채움 |
 | [`requirements/offer-chat-requirements.md`](requirements/offer-chat-requirements.md) | 채팅방·가격제안·10분 예약 요구사항 31개 `OFFER-*`. 채팅방은 결제(주문 생성) 시점에만 만들어진다 — 결제 전 협상은 가격제안만으로 한다(2026-09-01 개정) | 채팅, 가격제안, 수락 후 결제 권한 |
 | [`requirements/search-requirements.md`](requirements/search-requirements.md) | 검색 필터·정렬·검색 챗봇 요구사항 44개 `SRCH-*`. 줄거리·분위기 주제를 공연 집합으로 해석하는 규칙 포함(2026-09-25) | 검색 화면, 필터 조합, 챗봇 |
-| [`requirements/performance-catalog-requirements.md`](requirements/performance-catalog-requirements.md) | 공연·회차 카탈로그, KOPIS 야간 적재, 정가 검증, 공연 탐색·공식 구역·포스터 이미지 전달·소개 이미지 줄거리 요구사항 57개 `PERF-*` | 공연 탐색·회차 선택·정가 상한 |
+| [`requirements/performance-catalog-requirements.md`](requirements/performance-catalog-requirements.md) | 공연·회차 카탈로그, KOPIS 야간 적재, 정가 검증, 공연 탐색·공식 구역·포스터 이미지 전달·소개 이미지 줄거리 요구사항 60개 `PERF-*` | 공연 탐색·회차 선택·정가 상한 |
 | [`erd/getit-erd.md`](erd/getit-erd.md) | 플랫폼 스키마 전체. 엔터티 34개의 컬럼·제약·인덱스·상태 전이표(포인트·취소 페널티 포함) | 테이블/엔티티/마이그레이션을 만들 때. 컬럼 이름의 유일한 정본 |
 | [`api/trade-api.md`](api/trade-api.md) | 결제수단·연결계좌·에이전트·주문·관리자 엔드포인트 29개 + **공통 규약(§1)** | 자동구매 API. 인증·페이지네이션·`version`·`Idempotency-Key`·오류 형태의 정본 |
 | [`api/account-api.md`](api/account-api.md) | 계정·프로필·리뷰·알림·포인트 내역·웹 푸시 구독 엔드포인트 29개 | 회원 관련 API |
 | [`api/offer-chat-api.md`](api/offer-chat-api.md) | 채팅·가격제안 엔드포인트 13개(채팅방 개설 엔드포인트 없음 — 방은 결제 시 서버가 만든다) | 채팅/제안 API |
 | [`api/listing-api.md`](api/listing-api.md) | 매물 엔드포인트 10개(홈 DUTCH·홈 최신 매물·티켓 OCR 자동 채움 포함) + 매물 측 스케줄러 | 매물 API |
 | [`api/order-api.md`](api/order-api.md) | 주문·분쟁 엔드포인트 8개 | 주문 조회·전이·분쟁 접수 API |
-| [`api/performance-catalog-api.md`](api/performance-catalog-api.md) | 공연·회차·공연별 매물·공식 구역·포스터 이미지 엔드포인트 23개 | 공연 카탈로그 API |
+| [`api/performance-catalog-api.md`](api/performance-catalog-api.md) | 공연·회차·공연별 매물·공식 구역·포스터 이미지 엔드포인트 25개 | 공연 카탈로그 API |
 | [`api/search-api.md`](api/search-api.md) | 검색·챗봇 엔드포인트 3개 | 검색 API |
 | `api/*-api-review-table.md` (7개) | 각 API 문서의 엔드포인트별 근거 요구사항 ID와 공통 규약 준수를 한 행씩 정리한 검토 표 | 명세를 리뷰할 때, 새 엔드포인트의 근거 ID를 확인할 때 |
 | [`sequences/automatic-purchase-sequences.md`](sequences/automatic-purchase-sequences.md) | 자동구매 상호작용 15개(SEQ-01~15). 트랜잭션 경계와 커밋 이후 동작 | "이 호출이 어느 트랜잭션 안이고 무엇이 밖인가"를 확인할 때 |

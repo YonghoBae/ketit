@@ -1,14 +1,14 @@
 # 공연 카탈로그·회차 API 명세
 
 > 파생 원본: `docs/superpowers/specs/2026-08-25-getit-design.md` (§4 정가 규칙, §5 KOPIS 연동, §6 좌석 모델)
-> 요구사항: `docs/requirements/performance-catalog-requirements.md` (`PERF-*` 53개)
-> ERD: `docs/erd/getit-erd.md` §3.2 `performance`, §3.3 `performance_session`, §3.34 `performance_seat_zone`
+> 요구사항: `docs/requirements/performance-catalog-requirements.md` (`PERF-*` 60개)
+> ERD: `docs/erd/getit-erd.md` §3.2 `performance`, §3.3 `performance_session`, §3.34 `performance_seat_zone`, §3.35 `performance_view_hide`
 > 형식·공통 규약 정본: `docs/api/trade-api.md` §1
 > 작성일: 2026-08-27
 
 ## 1. 범위와 경계
 
-이 문서가 정의하는 엔드포인트는 정확히 23개다. 공통 규약(인증, 커서 페이지네이션, 시각·금액 표기, 오류 응답 형태, HTTP 상태 코드 규율, 비노출 규칙)은 `docs/api/trade-api.md` §1이 정본이며 여기서 다시 쓰지 않는다.
+이 문서가 정의하는 엔드포인트는 정확히 25개다. 공통 규약(인증, 커서 페이지네이션, 시각·금액 표기, 오류 응답 형태, HTTP 상태 코드 규율, 비노출 규칙)은 `docs/api/trade-api.md` §1이 정본이며 여기서 다시 쓰지 않는다.
 
 이 문서가 정본인 것:
 
@@ -30,7 +30,7 @@
 
 ### 1.1 공개 읽기
 
-이 문서의 엔드포인트 23개 중 조회 13개(공연 목록·장르·상세, 좌석등급·좌석 후보·공식 구역, 회차, 공연별 매물, 인기 목록·인기 장르, 임박 공연 목록·달력, 포스터 이미지)는 **공개 읽기**다. `Authorization` 헤더가 없어도 200이며 소유 조건이 없다. 조회 기록·최근 본 공연·찜 7개는 로그인 회원을, §7의 관리자 엔드포인트 3개는 `ADMIN`을 요구한다. 엔드포인트마다 **액터** 줄이 정본이다.
+이 문서의 엔드포인트 25개 중 조회 13개(공연 목록·장르·상세, 좌석등급·좌석 후보·공식 구역, 회차, 공연별 매물, 인기 목록·인기 장르, 임박 공연 목록·달력, 포스터 이미지)는 **공개 읽기**다. `Authorization` 헤더가 없어도 200이며 소유 조건이 없다. 조회 기록·최근 본 공연·찜 9개는 로그인 회원을, §7의 관리자 엔드포인트 3개는 `ADMIN`을 요구한다. 엔드포인트마다 **액터** 줄이 정본이다.
 
 ### 1.2 회차 확보를 별도 엔드포인트로 두지 않는 이유
 
@@ -635,6 +635,8 @@ GET /api/performances/88/listings?sessionId=341&seatGrade=VIP&limit=20
 
 **중복 여부를 응답으로 알리지 않는다.** 호출자가 그 사실로 할 일이 없고, 알려 주면 창 길이를 재는 데 쓸 수 있다.
 
+**최근 본 목록에서 지운 공연이면 목록에 되돌린다**(`PERF-VIEW-008`). 한 시간 창 판정보다 먼저 그 공연의 `performance_view_hide` 행을 지우므로, 창 안의 중복이라 조회 행을 만들지 않는 요청도 공연을 목록에 되돌린다.
+
 | 상태 | 코드 | 언제 |
 |---|---|---|
 | 401 | `UNAUTHENTICATED` | 토큰이 없거나 만료 |
@@ -866,9 +868,46 @@ GET /api/performances/88/listings?sessionId=341&seatGrade=VIP&limit=20
 | 401 | `UNAUTHENTICATED` | 토큰이 없거나 만료 |
 | 422 | `VALIDATION_FAILED` | `limit`이 정수가 아니거나 1 미만·50 초과 |
 
-**지우는 경로가 없다**(`PERF-VIEW-004`). 같은 기록이 인기 순위의 근거이기도 해서, 열람 쪽에서 지우면 집계가 함께 사라진다.
+**회원이 지운 공연은 담지 않는다**(`PERF-VIEW-008`). 페이지를 자르기 전에 빼므로 마지막 페이지가 아니면 페이지가 짧아지지 않고, 커서는 그대로 조회 시각에 걸리므로 순회 중에 지워도 겹치거나 건너뛰는 공연이 없다. 지우는 경로는 아래 두 개이며 조회 기록 자체는 지우지 않는다 — 같은 기록이 인기 순위의 근거다.
 
-- **요구사항**: PERF-VIEW-004, PERF-VIEW-007, PERF-BROWSE-001
+- **요구사항**: PERF-VIEW-004, PERF-VIEW-007, PERF-VIEW-008, PERF-BROWSE-001
+
+### DELETE /api/performances/viewed/{performanceId}
+
+최근 본 목록에서 그 공연을 뺀다(`PERF-VIEW-008`). 조회 기록은 지우지 않으므로 인기 순위와 임박 공연의 조회 회원 수는 바뀌지 않는다.
+
+- **액터**: 로그인 회원
+- **소유 조건**: 본인 목록만 바뀐다. 대상은 토큰의 회원과 경로의 공연으로 정해진다
+- **경로 파라미터**: `performanceId`
+- **본문**: 없다
+
+`204 No Content` — 뺐거나, 이미 뺀 상태였거나, 본 적이 없는 공연이다. **없는 공연도 404가 아니라 204다** — 찜 해제(`DELETE /api/performances/{performanceId}/wish`)와 달리 이 경로는 공연이 아니라 본인 목록의 한 줄을 다루고, 목록에 없다는 결과가 요청과 같다. 멱등하다.
+
+그 공연을 다시 보면(`POST /api/performances/{performanceId}/views`) 목록에 다시 나온다.
+
+| 상태 | 코드 | 언제 |
+|---|---|---|
+| 400 | `MALFORMED_REQUEST` | `performanceId`가 정수가 아니다 |
+| 401 | `UNAUTHENTICATED` | 토큰이 없거나 만료 |
+
+- **요구사항**: PERF-VIEW-008
+
+### DELETE /api/performances/viewed
+
+최근 본 목록을 전부 비운다(`PERF-VIEW-008`). 그 순간까지 본 공연 모두를 목록에서 빼며, 조회 기록은 지우지 않는다.
+
+- **액터**: 로그인 회원
+- **소유 조건**: 본인 목록만 바뀐다
+- **본문**: 없다
+
+`204 No Content` — 비웠거나 이미 비어 있었다. 멱등하다. 그 뒤에 본 공연은 목록에 나오고, 지운 공연도 다시 보면 돌아온다.
+
+| 상태 | 코드 | 언제 |
+|---|---|---|
+| 400 | `MALFORMED_REQUEST` | 쿼리 파라미터가 있다 |
+| 401 | `UNAUTHENTICATED` | 토큰이 없거나 만료 |
+
+- **요구사항**: PERF-VIEW-008
 
 ### PUT /api/performances/{performanceId}/wish
 
@@ -1240,9 +1279,11 @@ HTTP 경로가 없는 내부 동작이다. `POST /api/listings`(정본: `listing
 | 4-1 | `GET /api/performances/{performanceId}/seat-options` | AP-REG-009 |
 | 5 | `GET /api/performances/{performanceId}/sessions` | PERF-SESSION-001, PERF-SESSION-003, PERF-SESSION-005, PERF-SESSION-006, PERF-SESSION-007 |
 | 6 | `GET /api/performances/{performanceId}/listings` | PERF-BROWSE-002, SRCH-FLT-002, SRCH-FLT-003, SRCH-FLT-006 |
-| 7 | `POST /api/performances/{performanceId}/views` | PERF-VIEW-001, PERF-VIEW-003 |
+| 7 | `POST /api/performances/{performanceId}/views` | PERF-VIEW-001, PERF-VIEW-003, PERF-VIEW-008 |
 | 8 | `GET /api/performances/popular` | PERF-VIEW-002, PERF-VIEW-005, PERF-BROWSE-001 |
-| 9 | `GET /api/performances/viewed` | PERF-VIEW-003, PERF-VIEW-004, PERF-VIEW-007, PERF-BROWSE-001 |
+| 9 | `GET /api/performances/viewed` | PERF-VIEW-003, PERF-VIEW-004, PERF-VIEW-007, PERF-VIEW-008, PERF-BROWSE-001 |
+| 9-1 | `DELETE /api/performances/viewed/{performanceId}` | PERF-VIEW-008 |
+| 9-2 | `DELETE /api/performances/viewed` | PERF-VIEW-008 |
 | 10 | `PUT /api/performances/{performanceId}/wish` | PERF-WISH-001 |
 | 11 | `DELETE /api/performances/{performanceId}/wish` | PERF-WISH-001 |
 | 12 | `GET /api/performances/wished-ids` | PERF-WISH-001 |

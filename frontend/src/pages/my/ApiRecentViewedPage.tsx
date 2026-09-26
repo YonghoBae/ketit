@@ -4,14 +4,16 @@ import { catalogApi } from '../../api/catalog'
 import { useAuth } from '../../auth/AuthProvider'
 import PerformanceShelf from '../../features/market/PerformanceShelf'
 import { useShelf, useWishToggle } from '../../features/market/shelf'
+import { useViewedRemoval } from '../../features/market/viewedRemoval'
 
 /**
  * 최근 본 공연(`PERF-VIEW-004`). 단위는 매물이 아니라 공연이다.
  *
  * 20건씩 받고 `더 보기`로 끝까지 이어 받는다(`PERF-VIEW-007`).
  *
- * 원본 시안의 `전체 삭제`가 없다. 같은 기록이 인기 목록의 근거이기도 해서 열람 쪽에서 지우면
- * 집계가 함께 사라진다 — 시안의 그 버튼은 원래 동작이 없었다.
+ * 행마다 ×로 하나씩, 목록 위 `전체 삭제`로 전부 지운다(`PERF-VIEW-008`). 서버는 조회 기록을
+ * 지우지 않고 목록에서 빼는 표시만 남긴다 — 같은 기록이 인기 순위의 근거라서다. 그래서 지운
+ * 공연도 다시 보면 목록에 돌아온다.
  */
 export default function ApiRecentViewedPage() {
   const { token } = useAuth()
@@ -21,7 +23,10 @@ export default function ApiRecentViewedPage() {
       : null),
     [token],
   )
-  const { items, loading, error, hasNext, loadingMore, moreError, loadMore } = useShelf(load)
+  const { items: loaded, loading, error, hasNext: loadedHasNext, loadingMore, moreError, loadMore } = useShelf(load)
+  const removal = useViewedRemoval(token)
+  const items = removal.visible(loaded)
+  const hasNext = loadedHasNext && !removal.cleared
   // 건수는 끝까지 받았을 때만 적는다. 뒤가 남았는데 받은 수를 적으면 총건수처럼 읽힌다.
   useBackBarTitle(hasNext ? '최근 본 공연' : `최근 본 공연 (${items.length})`)
 
@@ -48,6 +53,7 @@ export default function ApiRecentViewedPage() {
         isWished={isWished}
         onToggleWish={toggle}
         more={{ hasNext, loading: loadingMore, error: moreError, onLoadMore: loadMore }}
+        removal={{ onRemove: removal.remove, onClearAll: removal.clearAll, error: removal.error }}
       />
     </div>
   )

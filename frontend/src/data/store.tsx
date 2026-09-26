@@ -63,6 +63,7 @@ type Store = {
   acceptPriceOffer(offerId: string): void
   toggleWishlist(ticketId: string): void
   clearRecentlyViewed(): void
+  removeRecentlyViewed(id: string): void
   addSellerListing(draft: SellerListingDraft): SellerListing
   addTargetReservation(draft: TargetReservationDraft): TargetReservation
   cancelTargetReservation(id: string): void
@@ -245,6 +246,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
       clearRecentlyViewed() {
         setRecentlyViewed([])
+      },
+      removeRecentlyViewed(id) {
+        setRecentlyViewed((current) => current.filter((item) => item.id !== id))
       },
       addSellerListing({ reverse, ...rest }) {
         const listing: SellerListing = { id: nextId('sl'), status: 'AVAILABLE', ...rest }

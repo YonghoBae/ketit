@@ -5,6 +5,7 @@ import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -24,7 +25,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * 최근 본 공연과 찜의 계약. 정본은 `PERF-VIEW-004`·`PERF-VIEW-007`·`PERF-WISH-001~004`와
+ * 최근 본 공연과 찜의 계약. 정본은 `PERF-VIEW-004`·`PERF-VIEW-007`·`PERF-VIEW-008`·`PERF-WISH-001~004`와
  * docs/api/performance-catalog-api.md다.
  *
  * <p>픽스처는 {@link PerformanceViewApiTest}와 같은 규칙이다 — 공유 테이블에서 <b>우리가
@@ -52,6 +53,8 @@ class PerformanceShelfApiTest {
 
     @BeforeEach
     void fixtures() {
+        jdbc.sql("DELETE FROM performance_view_hide WHERE user_id IN (:a, :b)")
+                .param("a", USER).param("b", OTHER_USER).update();
         jdbc.sql("DELETE FROM performance_wish WHERE user_id IN (:a, :b)")
                 .param("a", USER).param("b", OTHER_USER).update();
         jdbc.sql("DELETE FROM performance_view WHERE user_id IN (:a, :b)")
@@ -175,6 +178,111 @@ class PerformanceShelfApiTest {
                 .andExpect(jsonPath("$.items", hasSize(3)))
                 .andExpect(jsonPath("$.hasNext").value(false))
                 .andExpect(jsonPath("$.nextCursor").value(nullValue()));
+    }
+
+    @Test
+    @DisplayName("PERF-VIEW-008: 하나를 지우면 목록에서만 빠지고 조회 기록은 그대로이며 몇 번 지워도 성공이다")
+    void hidesOneViewedPerformance() throws Exception {
+        recordView(USER, WITH_LISTING, 30);
+        recordView(USER, SOLD_OUT, 10);
+        int before = viewCount(USER);
+
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(delete("/api/performances/viewed/{id}", SOLD_OUT).header("Authorization", authorization))
+                    .andExpect(status().isNoContent());
+        }
+        // 본 적 없는 공연·없는 공연도 204다 — 목록에 없다는 결과가 요청과 같다.
+        mvc.perform(delete("/api/performances/viewed/{id}", ENDED).header("Authorization", authorization))
+                .andExpect(status().isNoContent());
+        mvc.perform(delete("/api/performances/viewed/{id}", 999_999).header("Authorization", authorization))
+                .andExpect(status().isNoContent());
+
+        mvc.perform(get("/api/performances/viewed").header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(1)))
+                .andExpect(jsonPath("$.items[0].id").value(WITH_LISTING));
+        assertThat(viewCount(USER)).isEqualTo(before);
+        assertThat(hideCount(USER)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("PERF-VIEW-008: 전체를 지워도 조회 기록과 인기 순위는 그대로이고 남의 목록은 건드리지 않는다")
+    void hidesAllViewedWithoutTouchingRanking() throws Exception {
+        recordView(USER, WITH_LISTING, 30);
+        recordView(USER, WITH_LISTING, 90);
+        recordView(USER, SOLD_OUT, 10);
+        recordView(OTHER_USER, WITH_LISTING, 5);
+        int before = viewCount(USER);
+        String popularBefore = popular();
+
+        mvc.perform(delete("/api/performances/viewed").header("Authorization", authorization))
+                .andExpect(status().isNoContent());
+
+        mvc.perform(get("/api/performances/viewed").header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(0)))
+                .andExpect(jsonPath("$.hasNext").value(false));
+        assertThat(viewCount(USER)).isEqualTo(before);
+        // 공연당 한 줄이다 — WITH_LISTING의 조회 행이 둘이어도 표시는 하나다.
+        assertThat(hideCount(USER)).isEqualTo(2);
+        assertThat(popular()).isEqualTo(popularBefore);
+
+        mvc.perform(get("/api/performances/viewed")
+                        .header("Authorization", "Bearer " + tokens.issueAccessToken(OTHER_USER, Role.USER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(1)));
+    }
+
+    @Test
+    @DisplayName("PERF-VIEW-008: 지운 공연을 다시 보면 한 시간 창 안이어도 목록에 다시 나온다")
+    void reviewBringsHiddenPerformanceBack() throws Exception {
+        recordView(USER, WITH_LISTING, 10);
+        mvc.perform(delete("/api/performances/viewed").header("Authorization", authorization))
+                .andExpect(status().isNoContent());
+        int before = viewCount(USER);
+
+        // 10분 전에 봤으므로 이 조회는 PERF-VIEW-001의 중복이라 조회 행을 만들지 않는다.
+        mvc.perform(post("/api/performances/{id}/views", WITH_LISTING).header("Authorization", authorization))
+                .andExpect(status().isNoContent());
+
+        assertThat(viewCount(USER)).isEqualTo(before);
+        mvc.perform(get("/api/performances/viewed").header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(1)))
+                .andExpect(jsonPath("$.items[0].id").value(WITH_LISTING));
+    }
+
+    @Test
+    @DisplayName("PERF-VIEW-007·008: 순회 중에 지운 공연은 다음 페이지에서 빠지고 겹치거나 건너뛰는 공연이 없다")
+    void hidingKeepsCursorConsistent() throws Exception {
+        insertView(USER, SOLD_OUT, "2026-09-20 05:00:00.000000");
+        insertView(USER, ENDED, "2026-09-20 04:00:00.000000");
+        insertView(USER, WITH_LISTING, "2026-09-20 03:00:00.000000");
+
+        String first = mvc.perform(get("/api/performances/viewed").param("limit", "1").header("Authorization", authorization))
+                .andExpect(jsonPath("$.items[0].id").value(SOLD_OUT))
+                .andReturn().getResponse().getContentAsString();
+        // 이미 받은 줄과 아직 안 받은 줄을 하나씩 지운다.
+        mvc.perform(delete("/api/performances/viewed/{id}", SOLD_OUT).header("Authorization", authorization))
+                .andExpect(status().isNoContent());
+        mvc.perform(delete("/api/performances/viewed/{id}", ENDED).header("Authorization", authorization))
+                .andExpect(status().isNoContent());
+
+        mvc.perform(get("/api/performances/viewed").param("limit", "1")
+                        .param("cursor", nextCursor(first)).header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(1)))
+                .andExpect(jsonPath("$.items[0].id").value(WITH_LISTING))
+                .andExpect(jsonPath("$.hasNext").value(false));
+    }
+
+    @Test
+    @DisplayName("PERF-VIEW-008: 최근 본 목록 지우기는 로그인 회원만 한다")
+    void hidingRequiresAuthentication() throws Exception {
+        mvc.perform(delete("/api/performances/viewed/{id}", WITH_LISTING)).andExpect(status().isUnauthorized());
+        mvc.perform(delete("/api/performances/viewed")).andExpect(status().isUnauthorized());
+        mvc.perform(delete("/api/performances/viewed").param("all", "true").header("Authorization", authorization))
+                .andExpect(status().isBadRequest());
     }
 
     @Test
@@ -310,6 +418,22 @@ class PerformanceShelfApiTest {
     private void insertWish(long performanceId, String createdAt) {
         jdbc.sql("INSERT INTO performance_wish(user_id,performance_id,created_at) VALUES(:u,:p,:at)")
                 .param("u", USER).param("p", performanceId).param("at", createdAt).update();
+    }
+
+    private int viewCount(long userId) {
+        return jdbc.sql("SELECT COUNT(*) FROM performance_view WHERE user_id = :u")
+                .param("u", userId).query(Integer.class).single();
+    }
+
+    private int hideCount(long userId) {
+        return jdbc.sql("SELECT COUNT(*) FROM performance_view_hide WHERE user_id = :u")
+                .param("u", userId).query(Integer.class).single();
+    }
+
+    private String popular() throws Exception {
+        return mvc.perform(get("/api/performances/popular").param("limit", "20"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
     }
 
     private int wishCount() {

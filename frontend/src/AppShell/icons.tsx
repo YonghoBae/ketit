@@ -214,6 +214,16 @@ export function TrashIcon(props: IconProps) {
   )
 }
 
+/** 목록에서 한 줄 지우기 — 최근 본 공연 행의 끝. Lucide `x`. */
+export function XIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M18 6 6 18" />
+      <path d="m6 6 12 12" />
+    </Icon>
+  )
+}
+
 /** 비밀번호 보기 — 지금 가려져 있다. Lucide `eye`. */
 export function EyeIcon(props: IconProps) {
   return (

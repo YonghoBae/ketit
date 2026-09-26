@@ -1,6 +1,7 @@
 import { Link } from 'react-router'
 import type { ShelfPerformance } from '../../api/catalog'
 import PosterImage from '../common/PosterImage'
+import { RemoveViewedButton } from './RecentViewedControls'
 import { HeartButton } from '../my/ui'
 import { periodLabel } from './period'
 import { viewedAtLabel } from './viewedAtLabel'
@@ -18,16 +19,22 @@ import { viewedAtLabel } from './viewedAtLabel'
  * 없다 — 두 화면 다 `RequireAuth` 안이다.
  *
  * <p>`viewedAt`이 있으면(최근 본 탭) 언제 봤는지를 적는다. 찜 목록은 API에 시각이 없다.
+ *
+ * <p>`onRemove`가 있으면(최근 본 탭) 오른쪽 위에 ×를 두고 하트를 오른쪽 아래로 내린다
+ * (`PERF-VIEW-008`). 둘 다 44px이라 한 줄에 나란히 두면 제목 폭을 88px 넘게 잃고, 포스터 높이(96px)
+ * 안에 위아래로 두면 겹치지 않는다.
  */
 export default function PerformanceShelfRow({
   item,
   wished,
   onToggleWish,
+  onRemove,
   now,
 }: {
   item: ShelfPerformance & { viewedAt?: string }
   wished: boolean
   onToggleWish: () => void
+  onRemove?: () => void
   now: number
 }) {
   const soldOut = item.availableListingCount === 0
@@ -75,10 +82,17 @@ export default function PerformanceShelfRow({
           </time>
         )}
       </div>
-      {/* z-10 — 제목 링크의 stretched ::before 위에 떠 있어야 하트가 눌린다. */}
-      <div className="relative z-10 -mr-1.5 -mt-1.5 shrink-0 self-start">
-        <HeartButton title={item.title} active={wished} onToggle={onToggleWish} />
-      </div>
+      {/* z-10 — 제목 링크의 stretched ::before 위에 떠 있어야 버튼이 눌린다. */}
+      {onRemove ? (
+        <div className="relative z-10 -my-1.5 -mr-1.5 flex shrink-0 flex-col justify-between">
+          <RemoveViewedButton title={item.title} onRemove={onRemove} />
+          <HeartButton title={item.title} active={wished} onToggle={onToggleWish} />
+        </div>
+      ) : (
+        <div className="relative z-10 -mr-1.5 -mt-1.5 shrink-0 self-start">
+          <HeartButton title={item.title} active={wished} onToggle={onToggleWish} />
+        </div>
+      )}
     </article>
   )
 }

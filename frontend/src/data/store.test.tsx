@@ -280,6 +280,15 @@ describe('useStore — MY', () => {
     })
     expect(result.current.recentlyViewed).toHaveLength(0)
   })
+
+  it('removes one recently viewed entry', () => {
+    const { result } = renderHook(() => useStore(), { wrapper })
+    const [first, ...rest] = result.current.recentlyViewed
+    act(() => {
+      result.current.removeRecentlyViewed(first.id)
+    })
+    expect(result.current.recentlyViewed).toEqual(rest)
+  })
 })
 
 describe('useStore — 판매·자동인하', () => {

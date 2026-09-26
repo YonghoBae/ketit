@@ -4,6 +4,7 @@ import { MemoryRouter, RouterProvider, createMemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import ApiRecentViewedPage from './ApiRecentViewedPage'
 import ApiWishlistPage from './ApiWishlistPage'
+import { onPerformanceViewed } from '../../api/viewedEvents'
 
 vi.mock('../../auth/AuthProvider', () => ({
   useAuth: () => ({ token: 'test-token', user: { id: 9 }, loading: false, refreshUser: async () => undefined }),
@@ -223,4 +224,112 @@ it('최근 본 목록의 `더 보기`가 실패하면 받은 카드는 두고 �
   expect(await screen.findByText('아이유 콘서트')).toBeInTheDocument()
   expect(screen.queryByText('다음 목록을 불러오지 못했어요.')).not.toBeInTheDocument()
   expect(screen.getAllByRole('listitem')).toHaveLength(2)
+})
+
+/** 최근 본 목록 GET은 목록을, DELETE는 `deleteStatus`로 답한다. */
+function stubViewed(items: unknown[], deleteStatus = 204) {
+  const calls: { url: string; method: string }[] = []
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    const method = (init?.method ?? 'GET').toUpperCase()
+    calls.push({ url, method })
+    if (method === 'DELETE') {
+      return deleteStatus === 204
+        ? new Response(null, { status: 204 })
+        : new Response(JSON.stringify({ code: 'INTERNAL_ERROR', message: '잠시 후 다시 시도해 주세요.' }), { status: deleteStatus })
+    }
+    if (url.includes('/api/performances/viewed')) {
+      return new Response(JSON.stringify({ items, nextCursor: null, hasNext: false }), { status: 200 })
+    }
+    return new Response(null, { status: 204 })
+  }))
+  return calls
+}
+
+const viewedTwo = [
+  { ...soldOut, viewedAt: '2026-09-17T01:00:00Z', wished: false },
+  { ...withListings, viewedAt: '2026-09-17T00:00:00Z', wished: true },
+]
+
+// PERF-VIEW-008: 조회 기록은 그대로이고 목록에서만 뺀다.
+it('최근 본 행의 ×는 그 줄을 바로 빼고 DELETE를 보낸 뒤 우하단 썸네일을 다시 받게 한다', async () => {
+  const calls = stubViewed(viewedTwo)
+  const changed = vi.fn()
+  const off = onPerformanceViewed(changed)
+  const user = userEvent.setup()
+  render(<MemoryRouter><ApiRecentViewedPage /></MemoryRouter>)
+
+  await user.click(await screen.findByRole('button', { name: '연극 라면 최근 본 목록에서 삭제' }))
+
+  expect(screen.queryByText('연극 라면')).not.toBeInTheDocument()
+  expect(screen.getAllByRole('listitem')).toHaveLength(1)
+  await waitFor(() => expect(changed).toHaveBeenCalledTimes(1))
+  expect(calls.find((call) => call.method === 'DELETE')?.url).toContain('/api/performances/viewed/8')
+  // 하트와 ×는 다른 버튼이다 — 한 줄에 둘 다 있고 찜 상태는 그대로다.
+  expect(screen.getByRole('button', { name: /아이유 콘서트 찜 해제/ })).toBeInTheDocument()
+  off()
+})
+
+it('한 줄 지우기가 실패하면 그 줄을 되돌리고 알린다', async () => {
+  stubViewed(viewedTwo, 500)
+  const changed = vi.fn()
+  const off = onPerformanceViewed(changed)
+  const user = userEvent.setup()
+  render(<MemoryRouter><ApiRecentViewedPage /></MemoryRouter>)
+
+  await user.click(await screen.findByRole('button', { name: '연극 라면 최근 본 목록에서 삭제' }))
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('최근 본 목록에서 지우지 못했어요')
+  expect(screen.getByText('연극 라면')).toBeInTheDocument()
+  expect(screen.getAllByRole('listitem')).toHaveLength(2)
+  expect(changed).not.toHaveBeenCalled()
+  off()
+})
+
+it('전체 삭제는 확인을 받은 뒤 DELETE를 보내고 목록을 비운다', async () => {
+  const calls = stubViewed(viewedTwo)
+  const changed = vi.fn()
+  const off = onPerformanceViewed(changed)
+  const user = userEvent.setup()
+  const router = createMemoryRouter([{ path: '/my/wishlist', element: <ApiWishlistPage /> }],
+    { initialEntries: ['/my/wishlist?tab=viewed'] })
+  render(<RouterProvider router={router} />)
+
+  await screen.findByText('연극 라면')
+  await user.click(screen.getByRole('button', { name: '전체 삭제' }))
+  const dialog = await screen.findByRole('dialog')
+  // 확인 전에는 아무것도 보내지 않는다.
+  expect(calls.some((call) => call.method === 'DELETE')).toBe(false)
+  await user.click(within(dialog).getByRole('button', { name: '전체 삭제' }))
+
+  expect(await screen.findByText('최근 본 공연이 없어요')).toBeInTheDocument()
+  const deleted = calls.filter((call) => call.method === 'DELETE')
+  expect(deleted).toHaveLength(1)
+  expect(deleted[0].url).toMatch(/\/api\/performances\/viewed$/)
+  expect(changed).toHaveBeenCalledTimes(1)
+  off()
+})
+
+it('전체 삭제가 실패하면 확인창 안에 알리고 목록을 둔다', async () => {
+  stubViewed(viewedTwo, 500)
+  const user = userEvent.setup()
+  render(<MemoryRouter><ApiRecentViewedPage /></MemoryRouter>)
+
+  await screen.findByText('연극 라면')
+  await user.click(screen.getByRole('button', { name: '전체 삭제' }))
+  const dialog = await screen.findByRole('dialog')
+  await user.click(within(dialog).getByRole('button', { name: '전체 삭제' }))
+
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent('지우지 못했어요')
+  // 모달이 뒤를 가리므로(aria-hidden) 숨은 요소까지 센다.
+  expect(screen.getAllByRole('listitem', { hidden: true })).toHaveLength(2)
+})
+
+it('찜 탭에는 ×도 전체 삭제도 없다', async () => {
+  stubApi({ '/api/performances/wishes': { items: [{ ...soldOut, wishedAt: '2026-09-16T12:00:00Z' }] } })
+  render(<MemoryRouter><ApiWishlistPage /></MemoryRouter>)
+
+  expect(await screen.findByText('연극 라면')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /최근 본 목록에서 삭제/ })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '전체 삭제' })).not.toBeInTheDocument()
 })
