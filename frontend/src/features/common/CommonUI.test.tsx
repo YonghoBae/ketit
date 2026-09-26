@@ -20,10 +20,14 @@ describe('shared controls', () => {
     expect(screen.getByRole('button')).toHaveAttribute('aria-busy', 'true')
   })
   it('associates the label, help and error with the input', () => {
-    render(<TextField label="공연명" hint="공연명을 입력하세요" error="필수 항목입니다" />)
+    const { rerender } = render(<TextField label="공연명" hint="공연명을 입력하세요" />)
     const input = screen.getByRole('textbox', { name: '공연명' })
+    expect(input).toHaveAccessibleDescription('공연명을 입력하세요')
+    // 오류가 있으면 힌트는 화면에서도, 읽는 설명에서도 빠진다 — 같은 규칙이 두 번 찍히지 않게.
+    rerender(<TextField label="공연명" hint="공연명을 입력하세요" error="필수 항목입니다" />)
     expect(input).toHaveAttribute('aria-invalid', 'true')
-    expect(input).toHaveAccessibleDescription('공연명을 입력하세요 필수 항목입니다')
+    expect(input).toHaveAccessibleDescription('필수 항목입니다')
+    expect(screen.queryByText('공연명을 입력하세요')).not.toBeInTheDocument()
   })
   it('모달이 제목으로 이름을 얻고 Escape가 닫기 요청으로 온다', async () => {
     // 포커스 가둠·복귀는 Radix Dialog가 맡는다(Modal.test.tsx). 여기서는 공용 컨트롤로서

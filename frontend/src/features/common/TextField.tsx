@@ -22,7 +22,11 @@ export default function TextField({ label, hint, error, id, className = '', maxL
   const inputId = id ?? generatedId
   const [revealed, setRevealed] = useState(false)
   const canReveal = revealable && type === 'password'
-  const description = [props['aria-describedby'], hint && `${inputId}-hint`, error && `${inputId}-error`].filter(Boolean).join(' ') || undefined
+  /* 오류가 있으면 힌트를 숨긴다. 힌트는 규칙을 미리 알리는 말이고, 오류는 지금 값이 그 규칙의
+     어디를 어겼는지 말하므로 둘을 같이 두면 같은 규칙이 회색·빨강으로 두 번 찍힌다(`1,000원 단위` +
+     `…1,000원 단위로 입력해주세요.`). 화면 낭독기가 읽는 설명(`aria-describedby`)도 보이는 쪽만 가리킨다. */
+  const shownHint = error ? undefined : hint
+  const description = [props['aria-describedby'], shownHint && `${inputId}-hint`, error && `${inputId}-error`].filter(Boolean).join(' ') || undefined
   /* 오른쪽 끝 요소는 보기 버튼(44px)과 단위 두 가지다. 둘 다 있으면 단위를 버튼 왼쪽에
      세우고, 입력칸 오른쪽 안쪽 여백은 둘을 합친 만큼 비워 값이 그 아래로 들어가지 않게 한다. */
   const endPadding = canReveal ? (suffix ? 'pr-20' : 'pr-12') : suffix ? 'pr-9' : ''
@@ -50,7 +54,7 @@ export default function TextField({ label, hint, error, id, className = '', maxL
         </button>}
       </div>
       : input}
-    {hint && <p id={`${inputId}-hint`} className="text-xs text-ink-secondary">{hint}</p>}
+    {shownHint && <p id={`${inputId}-hint`} className="text-xs text-ink-secondary">{shownHint}</p>}
     {error && <p id={`${inputId}-error`} role="alert" className="text-sm text-red-800">{error}</p>}
   </div>
 }

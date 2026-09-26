@@ -9,6 +9,7 @@ import { chipClass } from '../common/choiceChipStyles'
 import { CheckIcon, ChevronLeftIcon } from '../../AppShell/icons'
 import { fieldClass, tileClass } from './sellControlUtils'
 import { limitText } from '../common/textLength'
+import { dutchSchedule } from './listingForm'
 
 /**
  * 판매 등록 위저드의 고르기 부품. 원칙은 하나다 — 타이핑은 좌석 번호와 가격만, 나머지는
@@ -265,17 +266,40 @@ export function SaleTypeTiles({ value, onPick, disabled }: { value: 'NORMAL' | '
   )
 }
 
-/** 자동인하 결과를 문장과 막대로. 숫자 네 개를 조합해 머릿속으로 그리게 하지 않는다. */
-export function DutchPreview({ startPrice, floorPrice, stepAmount, stepIntervalMin }: { startPrice: string; floorPrice: string; stepAmount: string; stepIntervalMin: string }) {
-  const start = Number(startPrice), floor = Number(floorPrice), step = Number(stepAmount), every = Number(stepIntervalMin)
-  if (![start, floor, step, every].every((n) => Number.isFinite(n) && n > 0) || floor > start) return null
-  const drops = Math.ceil((start - floor) / step)
-  const minutes = drops * every
-  const duration = minutes >= 1440 ? `${Math.round(minutes / 144) / 10}일` : minutes >= 60 ? `${Math.round(minutes / 6) / 10}시간` : `${minutes}분`
-  const interval = every % 1440 === 0 ? `${every / 1440}일` : every % 60 === 0 ? `${every / 60}시간` : `${every}분`
+/**
+ * 분을 `40분`·`4시간`·`36시간(1.5일)`·`60일`로. 하루~이틀은 시간과 날을 같이 적는다 — `1.5일`만으로는
+ * 몇 시쯤인지 가늠이 안 되고, 이틀을 넘으면 시간 수(`1440시간`)가 오히려 읽히지 않는다.
+ */
+const aboutDuration = (minutes: number) => {
+  if (minutes < 60) return `${minutes}분`
+  const hours = `${Math.round(minutes / 6) / 10}시간`
+  const days = `${Math.round(minutes / 144) / 10}일`
+  return minutes >= 2880 ? days : minutes >= 1440 ? `${hours}(${days})` : hours
+}
+const intervalLabel = (every: number) => every === 1440 ? '하루' : every % 1440 === 0 ? `${every / 1440}일` : every % 60 === 0 ? `${every / 60}시간` : `${every}분`
+
+/**
+ * 자동인하 결과를 문장과 막대로. 숫자 네 개를 조합해 머릿속으로 그리게 하지 않는다. 판매자가 알고 싶은
+ * 것은 "언제 얼마까지 내려가나"라 그 한 줄을 굵게 맨 위에 두고, 간격·폭은 그 아래 요약으로 내린다.
+ * 회차 시각을 알면 공연 시작 전에 최저가에 못 닿는지도 말한다 — 그 뒤로는 팔 수 없다.
+ */
+export function DutchPreview({ startPrice, floorPrice, stepAmount, stepIntervalMin, session, now }: {
+  startPrice: string; floorPrice: string; stepAmount: string; stepIntervalMin: string
+  /** 회차 시작(한국시 `YYYY-MM-DDTHH:mm`). 없으면 공연 시작과 비교하지 않는다. */
+  session?: string; now?: number
+}) {
+  const plan = dutchSchedule(startPrice, floorPrice, stepAmount, stepIntervalMin, session, now)
+  if (!plan) return null
+  const { start, floor, step, every, drops, minutes, priceAtSession } = plan
   return (
     <div className="grid gap-1 rounded-md bg-green-soft p-3 text-sm text-ink" role="status">
-      <p>{interval}마다 {won(step)}씩 · 약 {duration} 뒤 <strong>{won(floor)}</strong>에서 멈춤</p>
+      {drops === 0
+        ? <p className="text-base font-extrabold">시작가와 최저가가 같아 가격이 내려가지 않아요.</p>
+        : <>
+          <p className="text-base font-extrabold text-balance">약 {aboutDuration(minutes)} 뒤 최저가 {won(floor)}까지 내려가요</p>
+          <p className="text-ink-secondary tabular-nums">{intervalLabel(every)}마다 {won(step)}씩 · {drops}번 내려요</p>
+          {priceAtSession !== null && <p className="font-bold">공연 시작 전에는 최저가에 닿지 않아요. 시작할 때 약 {won(priceAtSession)}이에요.</p>}
+        </>}
       <div className="mt-1 h-2 rounded-pill bg-[linear-gradient(to_right,var(--color-ink),var(--color-brand-green))]" aria-hidden="true" />
       <div className="flex justify-between text-xs text-ink-secondary tabular-nums" aria-hidden="true"><span>{won(start)}</span><span>{won(floor)}</span></div>
     </div>
