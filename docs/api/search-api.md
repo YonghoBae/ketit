@@ -68,7 +68,7 @@ POST /api/search/chat             검색 전용 챗봇 질의
 | 8 | 검색어 | `keyword` | `performance.title`, `performance.venue_name`, `performance.cast_names`, `listing.description` | 네 필드 중 하나라도 부분 일치하면 통과. 나머지 필터와 AND(`SRCH-FLT-009`) |
 | 9 | 거래방식 | `deliveryMethods` | `listing.delivery` | 복수 선택. 매물의 거래방식 배열과 **교집합이 하나라도 있으면** 통과 |
 | 10 | 장르 | `genres` | `performance.genre` | 복수 선택. 각 값과 **문자열 완전 일치**. 값이 없는(NULL) 공연의 매물은 어떤 선택에도 걸리지 않는다(`SRCH-FLT-010`) |
-| 11 | 공연 집합 | `performanceIds` | `performance.id` | 복수. 최대 10개. **챗봇 주제 해석(§5.8)이 만든 값을 다음 요청으로 옮기는 용도이며 사람이 고르는 드롭다운이 아니다.** 옵션 목록이 없고 자동 해제 대상도 아니다. 없는 식별자는 오류가 아니라 걸리는 매물이 없을 뿐이다(`SRCH-FLT-011`) |
+| 11 | 공연 집합 | `performanceIds` | `performance.id` | 복수. 최대 30개. **챗봇 주제 판정(§5.8)이 만든 값을 다음 요청으로 옮기는 용도이며 사람이 고르는 드롭다운이 아니다.** 옵션 목록이 없고 자동 해제 대상도 아니다. 없는 식별자는 오류가 아니라 걸리는 매물이 없을 뿐이다(`SRCH-FLT-011`) |
 | 12 | 장당 가격 상한 | `maxUnitPrice` | 유효단가(§2.2) | 조회 시각의 유효단가가 이 값 이하인 매물만. DUTCH는 그 시각의 현재가로 비교한다. 옵션 목록도 자동 해제도 없다(`SRCH-FLT-012`) |
 | 13 | 관람연령 | `viewerAge` | `performance.min_age_months` | 관람자 만 나이. `min_age_months`가 `viewerAge × 12`보다 큰 공연의 매물만 뺀다. 관람연령을 모르는(NULL) 공연은 남긴다. 옵션 목록도 자동 해제도 없다(`SRCH-FLT-013`) |
 
@@ -77,7 +77,7 @@ POST /api/search/chat             검색 전용 챗봇 질의
 - `seatTypes` 허용값: `RESERVED`, `STANDING`.
 - `deliveryMethods` 허용값: `PIN`, `ONSITE`, `SHIPPING`, `OTHER`. UI 라벨은 `PIN` \| `현장` \| `배송` \| `기타`이며 라벨은 클라이언트가 붙인다.
 - `time` 허용값: `MORNING`, `AFTERNOON`, `EVENING`. 경계는 §7의 추가 결정에 고정한다.
-- `performanceIds`는 1 이상 정수의 콤마 목록이고 원소는 최대 10개다. 11개 이상은 `422 VALIDATION_FAILED`, 비정수는 `400 MALFORMED_REQUEST`다.
+- `performanceIds`는 1 이상 정수의 콤마 목록이고 원소는 최대 30개다. 31개 이상은 `422 VALIDATION_FAILED`, 비정수는 `400 MALFORMED_REQUEST`다.
 - `maxUnitPrice`는 원 단위 1 이상 정수이고 검증은 `quantity`와 같다(1 미만은 `422 VALIDATION_FAILED`).
 - `viewerAge`는 1 이상 정수(만 나이)이고 검증은 `quantity`와 같다.
 - `genres`에는 고정 허용값 집합이 **없다.** `performance.genre`에 적재된 문자열(`대중음악`, `뮤지컬` 등)을 그대로 쓰며 enum이 아니다(`SRCH-FLT-010`). 따라서 지금 매물이 없는 장르를 보내도 422가 아니라 **§4.3의 자동 해제 대상**이 되어 `clearedSelections`에 담기고 그 조건 없이 검색된다 — 다른 옵션형 필터와 같은 처리다(`SRCH-OPT-005`). 지금 매물이 있는 값은 §4의 `options.genres`가 알려준다. 구분자는 다른 복수 선택 파라미터와 같은 콤마이며, KOPIS 장르명에 콤마가 들어가지 않으므로 구분자가 값과 충돌하지 않는다.
@@ -177,7 +177,7 @@ DUTCH 매물의 유효단가는 페이지마다 다시 계산되므로, 페이�
 | `keyword` | 문자열 | N | 1–200자. 챗봇 대체 경로(§5.6)가 원문 전체를 이 파라미터로 돌려주므로 §5.1 `query`와 같은 상한이다 |
 | `deliveryMethods` | 콤마 목록 | N | `PIN` \| `ONSITE` \| `SHIPPING` \| `OTHER` |
 | `genres` | 콤마 목록 | N | 각 50자 이하 문자열(`performance.genre`의 컬럼 길이). enum이 아니므로 미등록 값은 422가 아니라 §4.3의 자동 해제 대상이다 |
-| `performanceIds` | 콤마 목록(정수) | N | 1 이상 정수, 최대 10개. 챗봇 응답의 `interpretation.filters`에서 온다(§5.8) |
+| `performanceIds` | 콤마 목록(정수) | N | 1 이상 정수, 최대 30개. 챗봇 응답의 `interpretation.filters`에서 온다(§5.8) |
 | `maxUnitPrice` | 정수 | N | 원 단위 1 이상. 장당 유효단가 상한 |
 | `viewerAge` | 정수 | N | 1 이상. 관람자 만 나이 |
 | `sort` | enum | N | `PRICE_ASC`만 허용. 기본값 `PRICE_ASC` |
@@ -439,7 +439,7 @@ GET /api/search/filter-options?dateFrom=2026-09-12&dateTo=2026-09-13&time=EVENIN
 | 2 | 시스템 프롬프트에 현재 시각(`Asia/Seoul`, ISO-8601 `+09:00`)과 §5.3의 슬롯 스키마를 넣어 모델을 Structured Outputs 모드로 **한 번** 호출한다. 엔드포인트와 모델은 설정값이며 기본값은 SSAFY GMS 프록시와 `gpt-5.4-mini`다(`backend/.env.example`). 제한시간 6초, 재시도 없음 | SRCH-BOT-002, SRCH-BOT-010, SRCH-BOT-017 |
 | 3 | 서버가 허용 필드·타입·enum만 통과시킨다. 위반이 하나라도 있으면 스키마 위반으로 §5.6의 대체 경로로 넘어간다 | SRCH-BOT-006 |
 | 4 | 서버가 문자열 값을 DB의 공연·회차·등급·거래방식·장르와 대조한다. 존재하지 않는 값은 조건에서 빼고 `unresolvedValues`로 알린다. 조건 전체를 실패시키지 않는다 | SRCH-BOT-007 |
-| 4-1 | `themeQuery`가 있으면 2단계와 동시에 시작해 둔 주제 해석(§5.8)의 결과로 공연 집합을 만든다. 임베딩 1회·재정렬 1회, 요청 시작부터 센 마감, 재시도 없음. 실패해도 대체 경로로 가지 않는다 | SRCH-BOT-022, SRCH-BOT-024 |
+| 4-1 | `themeQuery`가 있으면 4단계까지 해석된 나머지 조건을 통과한 공연 안에서 주제를 판정해(§5.8) 공연 집합을 만든다. 재정렬 1회와 범위가 클 때만 임베딩 1회, 판정 시작부터 센 마감, 재시도 없음. 실패해도 대체 경로로 가지 않는다 | SRCH-BOT-022, SRCH-BOT-024 |
 | 5 | 검증된 조건으로 §3과 같은 검색 서비스를 호출한다. 챗봇 전용 쿼리 경로를 만들지 않으므로 §2·§4의 규칙이 그대로 적용된다 | SRCH-BOT-008 |
 | 6 | 해석 결과를 필터 칩으로 조립한다 | SRCH-BOT-009 |
 | 7 | 칩·미지원 표현·미해석 값·검색 결과를 한 응답에 담아 반환한다 | SRCH-BOT-009 |
@@ -664,7 +664,7 @@ Structured Outputs로 강제하는 스키마는 아래 열아홉 키로 **고정
 
 상태·`version` 선행조건: 없음.
 
-부수효과: DB 쓰기 없음. 알림 없음. 외부 호출은 설정된 모델 **1회**와, 그와 동시에 도는 주제 해석의 임베딩 1회·재정렬 1회다(§5.8). 어느 것도 재시도하지 않는다. 요청 원문과 모델 응답은 처리 동안 메모리에만 두고 응답 후 버린다(`SRCH-BOT-016`).
+부수효과: DB 쓰기 없음. 알림 없음. 외부 호출은 설정된 모델 **1회**와, `themeQuery`가 있을 때 그 뒤에 도는 주제 판정의 재정렬 1회·임베딩 최대 1회다(§5.8). 어느 것도 재시도하지 않는다. 요청 원문과 모델 응답은 처리 동안 메모리에만 두고 응답 후 버린다(`SRCH-BOT-016`).
 
 오류
 
@@ -679,27 +679,27 @@ Structured Outputs로 강제하는 스키마는 아래 열아홉 키로 **고정
 
 - **요구사항**: SRCH-BOT-001 ~ SRCH-BOT-025, SRCH-FLT-001 ~ SRCH-FLT-013(같은 검색 서비스 재사용)
 
-### 5.8 주제 해석 (`SRCH-BOT-022`, `SRCH-BOT-023`, `SRCH-BOT-024`)
+### 5.8 주제 판정 (`SRCH-BOT-022`, `SRCH-BOT-023`, `SRCH-BOT-024`)
 
-`themeQuery`(예: `애절한 사랑 이야기`)를 공연 최대 10개로 확정해 공연 집합 필터(`performanceIds`)에 싣는다. 줄거리의 출처는 `PERF-SYNOP-001`이다.
+`themeQuery`(예: `애절한 사랑 이야기`)는 DB 필드로 거를 수 없는 조건이라 모델이 줄거리를 읽고 판정한다. 판정 대상은 **나머지 확실한 조건을 모두 통과한 매물이 있는 공연**이고, 맞다고 판정된 공연을 공연 집합 필터(`performanceIds`)에 싣는다. 줄거리의 출처는 `PERF-SYNOP-001`이다.
 
-**슬롯 호출(§5.2 2단계)과 동시에 시작한다.** 주제 해석은 `themeQuery`를 모르는 채로 요청 문장 전체로 돌고, 슬롯 결과의 `themeQuery`가 `null`이면 결과를 버린다.
+**슬롯 호출(§5.2 2단계)과 4단계 값 대조가 끝난 뒤에 한다.** `themeQuery`가 `null`이면 판정하지 않는다.
 
-1. **후보 모집단.** `AVAILABLE` 매물이 하나 이상 있고 `synopsis_embedding_model`이 설정된 임베딩 모델과 같은 공연. 줄거리가 없는 음악 공연은 제목·장르·출연진으로 임베딩돼 있고, 재정렬 목록에는 줄거리 자리에 `출연: …`이 들어간다.
-2. **임베딩.** 요청 문장을 설정된 임베딩 모델(기본 `text-embedding-3-large`, SSAFY GMS 프록시)로 한 번 임베딩하고, 모집단의 `synopsis_embedding`과 코사인 유사도로 후보를 뽑는다. 줄거리·소개 문장이 있는 공연에서 20개, 제목·출연진만 있는 음악 공연에서 10개를 **따로** 뽑는다 — 섞어서 30개를 뽑으면 제목에 `사랑`·`조선`이 든 음악 공연 1,216개가 앞을 채워 줄거리 공연이 후보에 들지 못했다(평가 세트 `퀴어 작품`의 정답이 32위, `조선·일제강점기`의 정답이 95위). 공연 수가 수천 건 규모라 별도 벡터 저장소 없이 서버가 메모리에서 전수 비교한다.
-3. **재정렬.** 후보를 `[0] 제목 (장르): 줄거리` 목록(줄거리는 앞 300자)으로 만들어 모델에 넘기고, 요청의 줄거리·분위기·주제에 맞는 것을 맞는 순서대로 최대 10개 받는다(Structured Outputs, `{ id, evidence }` 배열). `evidence`는 그 후보가 맞는 근거를 후보 설명에서 글자 그대로 옮긴 구절이다(음악 공연이면 제목·출연진의 아티스트 이름). **서버는 공백만 무시하고 그 구절이 후보 설명에 실제로 있는지 대조해, 없으면 그 후보를 버린다.** 날짜·좌석·매수 조건은 무시하라고 지시한다. 목록 밖 순번과 중복도 버린다.
-4. **마감.** 요청 시작부터 설정된 시간(기본 5초)까지만 기다린다. 두 호출 모두 재시도하지 않는다.
-5. **결과.** 슬롯의 `genres`가 해석됐으면 고른 공연 중 그 장르만 남긴다. 남은 것이 없으면 그 장르의 공연만으로 2~3단계를 한 번 더 한다 — 임베딩은 다시 부르지 않고 재정렬만 한 번 더 부른다. 남은 공연의 식별자를 `interpretation.filters.performanceIds`에 넣고, 칩 하나를 `{ "filter": "performanceIds", "value": [301, 318, 322], "label": "주제 · 애절한 사랑 이야기", "source": "themeQuery" }`로 만든다(라벨은 `themeQuery` 문구). 다음 페이지와 칩 수정은 이 필터로 `GET /api/search/listings`를 부르며 모델을 다시 부르지 않는다(`SRCH-BOT-023`).
+1. **범위.** `themeQuery`를 뺀 해석된 조건(날짜·시간대·좌석·층·구역·앞번호·수량·연석·검색어·거래방식·장르·가격 상한·관람연령)으로 §3과 같은 조건을 걸어, `AVAILABLE` 매물이 하나 이상 남는 공연을 모은다. 비었으면 판정하지 않는다 — 0건의 이유는 그 조건이다.
+2. **후보.** 범위가 설정된 수(`getit.search.theme.judge-all`, 기본 40) 이하면 범위 전부가 후보다. 임베딩을 부르지 않고, 임베딩이 없는 공연도 제목·출연진으로 후보가 된다. 넘으면 `themeQuery`만 설정된 임베딩 모델(기본 `text-embedding-3-large`, SSAFY GMS 프록시)로 한 번 임베딩하고, 범위 안에서 `synopsis_embedding_model`이 설정 모델과 같은 공연과 코사인 유사도를 잰다. 줄거리(`synopsis_kind = STORY`) 공연, 소개 문구(`INTRO`) 공연, 줄거리 없이 제목·출연진만 있는 공연을 **묶음마다 따로** 40개씩 뽑고, 같은 작품(지역·회차 표기를 뗀 제목)은 하나만 올린다. `themeQuery`에 음악 스타일 단어(`트로트`·`발라드`·`록`·`힙합`·`재즈`·`아이돌`·`인디` 등)가 있으면 그 `style_tag`가 붙은 공연도 60개까지 후보에 넣는다 — 제목에 스타일이 없는 콘서트는 임베딩으로 찾히지 않는다. 공연 수가 수천 건 규모라 별도 벡터 저장소 없이 서버가 메모리에서 전수 비교한다.
+3. **판정.** 후보를 `[0] 제목 (장르): 설명` 목록(설명은 앞 200자, 줄거리가 없으면 `출연: …`)으로 만들어 `themeQuery`와 함께 모델에 넘기고, 주제에 분명히 맞는 것을 맞는 순서대로 최대 20개 받는다(Structured Outputs, `{ id, evidence }` 배열). `evidence`는 그 후보가 맞는 근거를 후보 설명에서 글자 그대로 옮긴 구절이다(음악 공연이면 제목·출연진의 아티스트 이름). **서버는 공백만 무시하고 그 구절이 후보 설명에 실제로 있는지 대조해, 없으면 그 후보를 버린다.** 목록 밖 순번과 중복도 버린다.
+4. **마감.** 판정 시작부터 설정된 시간(`getit.search.theme.deadline`, 기본 6초)까지만 기다린다. 슬롯 호출 뒤에 시작하므로 주제가 있는 질문의 응답은 최대 약 8초다. 두 호출 모두 재시도하지 않는다.
+5. **결과.** 고른 작품마다 범위 안의 같은 작품 공연을 모두 담아 최대 30개를 `interpretation.filters.performanceIds`에 넣고, 칩 하나를 `{ "filter": "performanceIds", "value": [301, 318, 322], "label": "주제 · 애절한 사랑 이야기", "source": "themeQuery" }`로 만든다(라벨은 `themeQuery` 문구). 다음 페이지와 칩 수정은 이 필터로 `GET /api/search/listings`를 부르며 모델을 다시 부르지 않는다(`SRCH-BOT-023`).
 
 | 상황 | 처리 |
 |---|---|
-| 재정렬 호출이 마감까지 답하지 않음·오류·스키마 위반 | 임베딩 순서 상위 10개를 공연 집합으로 쓴다 |
-| 임베딩 호출이 마감까지 답하지 않음·오류 | 주제를 빼고 나머지 조건으로 검색한다. `unresolvedValues`에 `{ "filter": "themeQuery", "value": "<주제>", "reason": "UNAVAILABLE" }` |
-| 모집단이 비었거나, 재정렬이 빈 배열을 돌려줬거나, 장르로 거르고 남은 공연이 없음 | 없는 주제다(`SRCH-BOT-007`). `unresolvedValues`에 `reason: "NOT_FOUND"`로 담고 결과를 비우며, 장르 대안을 건수와 함께 준다 |
+| 재정렬·임베딩 호출이 마감까지 답하지 않음·오류·스키마 위반 | 주제를 빼고 나머지 조건으로 검색한다. `unresolvedValues`에 `{ "filter": "themeQuery", "value": "<주제>", "reason": "UNAVAILABLE" }` |
+| 재정렬이 빈 배열을 돌려줬거나 대조를 통과한 선택이 없음 | 없는 주제다(`SRCH-BOT-007`). `unresolvedValues`에 `reason: "NOT_FOUND"`로 담고 결과를 비우며, 장르 대안을 건수와 함께 준다 |
+| 나머지 조건만으로 매물이 0건 | 판정하지 않는다. `themeQuery`는 `unresolvedValues`에 담지 않는다 |
 
-어느 경우에도 §5.6의 원문 검색어 대체 경로로 가지 않는다 — 슬롯 해석은 이미 성공했다(`SRCH-BOT-024`). 슬롯 호출이 대체 경로로 떨어지면 주제 해석 결과도 쓰지 않는다. 요청 문장과 그 임베딩은 처리 동안 메모리에만 두고 버린다(`SRCH-BOT-016`).
+어느 경우에도 §5.6의 원문 검색어 대체 경로로 가지 않는다 — 슬롯 해석은 이미 성공했다(`SRCH-BOT-024`). 슬롯 호출이 대체 경로로 떨어지면 판정도 하지 않는다. 주제어와 그 임베딩은 처리 동안 메모리에만 두고 버린다(`SRCH-BOT-016`).
 
-**비용.** 주제가 없는 요청에도 임베딩 1회와 재정렬 1회가 나간다(재정렬 API `usage` 평균 약 5,400토큰). 동시에 시작하는 대가이며, 슬롯 결과를 기다린 뒤 부르면 중앙값이 1.7초에서 3.6초로 늘어난다(`docs/verification/kopis-synopsis-2026-09-25.md` §6).
+**비용.** 주제가 없는 요청에는 임베딩·재정렬이 나가지 않는다. 주제가 있으면 재정렬 1회와, 범위가 클 때만 임베딩 1회다. 슬롯 결과를 기다린 뒤 판정하므로 응답은 슬롯 호출과 판정 시간을 더한 만큼 걸린다.
 
 ---
 
@@ -723,7 +723,7 @@ Structured Outputs로 강제하는 스키마는 아래 열아홉 키로 **고정
 | SRCH-FLT-008 | `GET /api/search/filter-options` | §2.1 #4, §4.2 `options.zones` — 판매자 입력 문자열 목록에서 고른다 |
 | SRCH-FLT-009 | `GET /api/search/listings` | §2.1 #8 — `performance.title`·`performance.venue_name`·`performance.cast_names`·`listing.description` 대조, 나머지와 AND |
 | SRCH-FLT-010 | `GET /api/search/listings`, `GET /api/search/filter-options` | §2.1 #10, §4.2 `options.genres` — `performance.genre` 완전 일치, NULL은 어떤 선택에도 미포함 |
-| SRCH-FLT-011 | `GET /api/search/listings`, `GET /api/search/filter-options` | §2.1 #11 — `performance.id` IN, 최대 10개, 옵션 목록 없음, 자동 해제 없음 |
+| SRCH-FLT-011 | `GET /api/search/listings`, `GET /api/search/filter-options` | §2.1 #11 — `performance.id` IN, 최대 30개, 옵션 목록 없음, 자동 해제 없음 |
 | SRCH-FLT-012 | `GET /api/search/listings`, `GET /api/search/filter-options` | §2.1 #12 — 조회 시각 유효단가 ≤ `maxUnitPrice`, 옵션·자동 해제 없음 |
 | SRCH-FLT-013 | `GET /api/search/listings`, `GET /api/search/filter-options` | §2.1 #13 — `min_age_months` ≤ `viewerAge × 12` 또는 NULL, 옵션·자동 해제 없음 |
 | SRCH-BOT-001 | `POST /api/search/chat` | §5.2, §5.6 — 조건 변환만 수행. 등록·구매·상담·SQL 요청은 `OUT_OF_SCOPE` |
@@ -747,9 +747,9 @@ Structured Outputs로 강제하는 스키마는 아래 열아홉 키로 **고정
 | SRCH-BOT-019 | `POST /api/search/chat` | §5.2 — 파라미터 바인딩만, SQL·명령 해석 없음 |
 | SRCH-BOT-020 | `POST /api/search/chat` | §5.7 — `totalCount` |
 | SRCH-BOT-021 | `POST /api/search/chat` | §5.7 — `refinements[]` |
-| SRCH-BOT-022 | `POST /api/search/chat` | §5.8 1~3 — 매물 있는 공연의 줄거리 임베딩 후보(줄거리 20·제목 10), 모델은 순번과 근거 구절을 반환하고 서버가 구절을 대조 |
+| SRCH-BOT-022 | `POST /api/search/chat` | §5.8 1~3 — 나머지 조건을 통과한 공연만 판정, 40개 이하면 전부·넘으면 주제어 임베딩으로 줄거리·소개 문구·제목 묶음마다 40, 모델은 순번과 근거 구절을 반환하고 서버가 구절을 대조 |
 | SRCH-BOT-023 | `POST /api/search/chat`, `GET /api/search/listings` | §5.8 4 — `themeQuery` 칩과 `performanceIds`, 이후 요청은 모델 호출 없음 |
-| SRCH-BOT-024 | `POST /api/search/chat` | §5.8 4·표 — 요청 시작부터 센 마감, 재시도 없음, 재정렬 실패는 임베딩 순서, 임베딩 실패는 `UNAVAILABLE` |
+| SRCH-BOT-024 | `POST /api/search/chat` | §5.8 4·표 — 슬롯 뒤 판정 시작부터 센 마감, 재시도 없음, 재정렬·임베딩 실패는 `UNAVAILABLE`, 나머지 조건 0건이면 판정 안 함 |
 | SRCH-BOT-025 | `POST /api/search/chat` | §5.3 `viewerAge`, §5.6 — 동반자 나이는 관람연령 필터, 나이 없는 아이·유아는 기본값 |
 
 ---

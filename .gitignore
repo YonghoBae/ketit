@@ -51,3 +51,7 @@ tmp-qa/summary*.json
 tmp-qa/*.png
 # Office 임시 잠금 파일
 ~$*
+
+# 파이썬 도구 실행 부산물
+__pycache__/
+backend/tools/search-eval/qvec-cache.json

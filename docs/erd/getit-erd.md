@@ -161,6 +161,8 @@ erDiagram
     text synopsis "소개 이미지 전사본의 줄거리"
     blob synopsis_embedding
     varchar synopsis_embedding_model
+    varchar synopsis_kind "STORY | INTRO"
+    varchar style_tag "대중음악 스타일"
     datetime created_at
     datetime updated_at
   }
@@ -565,6 +567,8 @@ erDiagram
 | `synopsis` | `TEXT` | NULL | — | — | 비노출 | 소개 이미지 전사본에서 잘라내거나 골라낸 줄거리·작품 소개·아티스트 소개·곡목 원문(`PERF-SYNOP-001`). 모델이 쓴 문장은 들어가지 않는다. 검토된 데이터 마이그레이션으로만 쓴다(`PERF-SYNOP-002`) |
 | `synopsis_embedding` | `BLOB` | NULL | — | — | 비노출 | 제목·장르·줄거리를 이은 텍스트의 임베딩. float32 little-endian 배열. 애플리케이션이 만든다(`PERF-SYNOP-003`). 주제 검색 후보 순위에 쓴다(`SRCH-BOT-022`) |
 | `synopsis_embedding_model` | `VARCHAR(64)` | NULL | — | — | 비노출 | 그 임베딩을 만든 모델명. 설정된 모델과 다르면 검색이 이 벡터를 쓰지 않는다 |
+| `style_tag` | `VARCHAR(10)` | NULL | — | `트로트` \| `발라드` \| `록·밴드` \| `힙합` \| `재즈` \| `아이돌` \| `인디·포크` | 비노출 | 대중음악 공연의 음악 스타일. 가수·밴드로 판정해 데이터 마이그레이션이 넣고 모르면 NULL. 주제어에 스타일이 있으면 이 값이 붙은 공연이 주제 후보가 된다(`SRCH-BOT-022`) |
+| `synopsis_kind` | `VARCHAR(10)` | NOT NULL | `'STORY'` | `STORY` \| `INTRO` | 비노출 | `synopsis`가 이야기를 옮긴 것(`STORY`)인지 소개 이미지의 홍보·안내 문구인지(`INTRO`). 주제 후보를 두 묶음으로 따로 뽑는 데 쓴다(`PERF-SYNOP-001`, `SRCH-BOT-022`) |
 | `created_at` | `DATETIME(6)` | NOT NULL | — | — | 비노출 | 생성 시각 |
 | `updated_at` | `DATETIME(6)` | NOT NULL | — | — | 비노출 | 갱신 시각 |
 

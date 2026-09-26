@@ -100,7 +100,7 @@
 | PERF-POSTER-004 | The posters of the ten nearest imminent sessions holding a purchasable listing are pre-generated in the format and widths the home banner requests (JPEG at 320, 480 and 640 px) shortly after startup and every six hours, off the scheduler thread, and one failure does not stop the rest. |
 | PERF-SYNOP-001 | A performance's synopsis is only text transcribed from that performance's own KOPIS intro images — its story, work or artist introduction, and programme — cut from the transcription by fixed rules or by selecting whole lines; no model composes, summarises or completes it, no other source supplies it, and a performance whose images yield none stores none. |
 | PERF-SYNOP-002 | Synopses enter the catalog only through a reviewed data migration keyed by the KOPIS identifier; the nightly batch never writes, clears or overwrites a synopsis, a key with no matching row changes nothing, and a migration that changes a synopsis clears its embedding |
-| PERF-SYNOP-003 | The application embeds, off the request path and at most a configured number per run, every performance that has a synopsis and every performance in a music genre that holds an AVAILABLE listing, whose embedding is missing or from another model; a failed embedding call leaves the row unchanged for the next run |
+| PERF-SYNOP-003 | The application embeds, off the request path and at most a configured number per run, every performance that has a synopsis and every performance of any genre that holds an AVAILABLE listing, whose embedding is missing or from another model; a failed embedding call leaves the row unchanged for the next run |
 | PERF-SYNOP-004 | An embedding is stored together with the name of the model that produced it and both are written in one transaction; a performance without a synopsis has one only when it is a music performance embedded from its title, genre and cast |
 | PERF-VERIFY-001 | Before implementation the KOPIS response field names are confirmed with an issued API key, and a mismatch changes only the field mapping, never the ingestion boundary. |
 | PERF-VERIFY-002 | `seatscale` is stored as venue capacity reference only and is never used as a basis for any seat-selection, availability, or adjacency feature. |
@@ -293,6 +293,7 @@ KOPIS 원본 포스터는 한 장이 10MB를 넘기도 한다. 목록 화면이 
 챗봇이 "애절한 사랑 이야기"나 "꿈이 좌절되는 연극"을 찾으려면 공연마다 줄거리가 있어야 한다. 줄거리를 어디서 가져오는지가 이 절의 핵심이다. 실측 근거는 `docs/verification/kopis-synopsis-2026-09-25.md`다.
 
 - **PERF-SYNOP-001** 줄거리는 그 공연의 KOPIS 소개 이미지(`styurls`)를 글자 그대로 옮긴 전사본에서 정해진 규칙으로 잘라내거나 줄 단위로 골라낸 텍스트뿐이다. 줄거리가 없는 장르에서는 작품·분위기·아티스트 소개 문장과 곡목이 그 자리에 들어간다(2026-09-25 확대). 모델이 쓰거나 요약하거나 빈 곳을 채우지 않고, 다른 출처에서 가져오지 않으며, 이미지에 줄거리 구간이 없는 공연은 줄거리를 저장하지 않는다.
+  - **줄거리와 소개 문구를 가른다(`synopsis_kind`, 2026-09-26).** 이야기를 옮긴 것은 `STORY`, 소개 이미지의 홍보·안내 문구를 옮긴 것은 `INTRO`다. 매물 있는 비음악 공연 중 줄거리가 없던 작품 444개의 소개 이미지를 맥 Vision OCR로 읽고 예매·할인·장소·연락처·촬영·반입 같은 안내 줄과 제작진 명단 줄을 규칙으로 지우고 문장 모양 줄을 앞에 둔 800자를 `INTRO`로 넣었다(423개, OCR 내용이 없는 1개는 문서명에 `(뮤지컬)`이 붙은 나무위키 줄거리 절). 처음에는 안내 줄을 덜 지워 앞 800자가 관람 안내나 제작진 명단으로 채워진 공연이 있었다. 모델이 쓰거나 요약하지 않은 것은 같다. 홍보 문구는 "사랑·감동·웃음"이 가득해 줄거리와 섞어 후보를 뽑으면 줄거리를 밀어내므로, 주제 후보는 두 종류를 따로 뽑는다(`SRCH-BOT-022`).
   - **KOPIS 텍스트 필드 `sty`는 쓰지 않는다.** 무작위 199건 중 9%, 뮤지컬은 2%만 채워져 있다. 줄거리는 제작사가 만든 소개 이미지 안에 그림 글자로 들어 있고, 그 이미지는 무작위 199건 전부에 1장 이상 있었다.
   - **다른 출처는 검토했고 택하지 않았다.** 서울 문화행사 API는 KOPIS 서울 공연과 2%만 이어졌고, 한국문화정보원 API는 소개 텍스트가 있는 공연이 전체의 1%에 못 미쳤다. 위키백과는 동명의 다른 문서를 돌려줬고, 예매처는 robots.txt가 일반 수집을 막는다. 모델의 웹 검색은 제목만 같은 다른 극단 공연의 줄거리를 가져왔다(「루돌프와 산타클로스」). 소개 이미지는 KOPIS 공연 식별자에 묶여 있어 다른 공연과 섞일 수 없다.
   - **전사는 글자를 옮기는 일일 뿐이다.** OCR이든 이미지를 읽는 모델이든 보이는 글자를 그대로 옮기게 하고, 무엇이 줄거리인지는 아래 제목 규칙과 원문 줄 선택이 정한다.
@@ -303,8 +304,9 @@ KOPIS 원본 포스터는 한 장이 10MB를 넘기도 한다. 목록 화면이 
   - **사람이 검토하는 경로로 두는 이유.** 줄거리 추출은 이미지 전사 → 제목 규칙 → 규칙이 놓친 구간의 원문 줄 선택으로 이뤄지고, 마지막 단계는 사람(또는 사람이 지시한 에이전트)이 원문을 읽고 고른다. 예매 상위 뮤지컬·연극 100건에서 규칙만으로 76건, 원문 줄 선택까지 95건을 얻었다. 그 결과를 마이그레이션 파일로 두면 MR에서 문장 단위로 검토되고, 개발·운영에 같은 파일이 들어간다. 행 식별자가 아니라 `kopis_id`를 키로 쓰는 이유는 두 환경의 `performance.id`가 다르기 때문이다.
   - **서버가 전사하지 않는다.** 전사를 서버 배치에 두면 이미지 한 장에 GMS 과금 수백 단위(세로 8,789px 한 장이 281)가 매일 반복될 수 있고, 규칙이 놓친 구간은 여전히 사람이 골라야 한다. 대상은 매물이 붙는 뮤지컬·연극·무용이다 — 콘서트·클래식·국악의 소개 이미지는 일정·곡목·출연자가 대부분이고(장르별 표본 43건), 그 공연들은 제목의 아티스트명으로 이미 찾힌다.
   - 줄거리를 바꾸면 이전 임베딩은 새 줄거리와 맞지 않으므로 같은 마이그레이션이 임베딩과 모델명을 비운다. 새 임베딩은 `PERF-SYNOP-003`이 만든다.
-- **PERF-SYNOP-003** 애플리케이션은 줄거리가 있는 공연과, 줄거리가 없어도 `AVAILABLE` 매물이 있는 음악 공연(대중음악·서양음악(클래식)·한국음악(국악)) 중 설정된 모델의 임베딩이 없는 것을 요청 경로 밖에서 실행당 설정된 건수까지 임베딩하며, 임베딩 호출이 실패한 행은 그대로 두고 다음 실행에서 다시 시도한다.
-  - **음악 공연은 줄거리 없이도 임베딩한다.** 콘서트 소개 이미지는 대부분 예매·입장 안내라 사람이 골라도 소개 문장이 있는 콘서트가 32%뿐이었다. 콘서트의 분위기는 공연 소개가 아니라 아티스트의 음악 스타일이고, 아티스트는 제목과 출연진(`PERF-BATCH-009`)에 있다. 그래서 줄거리가 없으면 제목·장르·출연진을 이어 임베딩하고, 고르는 일은 재정렬 모델이 아티스트의 알려진 스타일로 한다(`SRCH-BOT-022`). 뮤지컬·연극은 내용을 줄거리로만 판단하므로 줄거리 없이 임베딩하지 않는다.
+- **PERF-SYNOP-003** 애플리케이션은 줄거리가 있는 공연과, 줄거리가 없어도 `AVAILABLE` 매물이 있는 공연(장르 무관) 중 설정된 모델의 임베딩이 없는 것을 요청 경로 밖에서 실행당 설정된 건수까지 임베딩하며, 임베딩 호출이 실패한 행은 그대로 두고 다음 실행에서 다시 시도한다.
+  - **음악 공연은 줄거리 없이도 임베딩한다.** 콘서트 소개 이미지는 대부분 예매·입장 안내라 사람이 골라도 소개 문장이 있는 콘서트가 32%뿐이었다. 콘서트의 분위기는 공연 소개가 아니라 아티스트의 음악 스타일이고, 아티스트는 제목과 출연진(`PERF-BATCH-009`)에 있다. 그래서 줄거리가 없으면 제목·장르·출연진을 이어 임베딩하고, 고르는 일은 재정렬 모델이 아티스트의 알려진 스타일로 한다(`SRCH-BOT-022`).
+  - **다른 장르도 줄거리 없이 임베딩한다(2026-09-26 개정).** 처음에는 뮤지컬·연극은 줄거리로만 판단한다며 제외했다. 그러자 매물 있는 아동 공연 수백 개(겨울왕국·백설공주·로보카폴리)가 줄거리가 없어 조건 없는 "동화 같은 공연" 질문의 후보가 될 수 없었다. 제목만으로 내용이 드러나는 작품이 많고, 후보가 되는 것과 고르는 것은 다르다 — 고르는 일은 여전히 재정렬 모델이 근거 구절과 함께 한다.
   - 임베딩 텍스트는 제목·장르·줄거리를 이은 것이다. 설정된 모델과 이름이 다른 임베딩도 "없는 것"으로 보고 다시 만든다 — 모델을 바꾸면 전부 다시 만들어진다.
   - 실패의 처리는 `PERF-BATCH-005`·`PERF-BATCH-007`과 같다. 한 건의 실패가 실행을 멈추지 않고, 실행 중 재시도 루프를 만들지 않는다.
   - 기본 모델은 `text-embedding-3-large`다. 같은 표본에서 `text-embedding-3-small`은 상위 5건 적중 30%, large는 58%였다.
@@ -436,7 +438,7 @@ KOPIS 원본 포스터는 한 장이 10MB를 넘기도 한다. 목록 화면이 
 | AC-PERF-POSTER-004 | 구매 가능 매물이 있는 임박 회차 12개, 그중 두 회차가 같은 포스터 URL을 쓰고 한 회차는 포스터가 없으며 한 포스터는 원본 서버가 실패한다 | 서버 기동 후 사전 생성이 한 번 돈다 | 회차 순으로 서로 다른 포스터 10장까지 각각 JPEG 320·480·640px 생성을 시도하고, 이어서 화면이 보내는 표기(`http://www.kopis.or.kr/…`, `format=jpeg`)로 요청하면 원본 다운로드 없이 캐시에서 나간다. 같은 URL은 한 번만, 포스터 없는 회차는 건너뛰고, 실패한 한 장이 나머지 생성을 막지 않는다. 실행 중 다음 주기가 와도 겹쳐 돌지 않는다 |
 | AC-PERF-SYNOP-001 | 뮤지컬 A의 소개 이미지에 `SYNOPSIS` 제목과 줄거리 문단이 있고, 뮤지컬 B의 소개 이미지에는 넘버 소개 위에 `Story` 제목만 있으며, KOPIS `sty`는 둘 다 비어 있다 | 줄거리 추출을 돌린다 | A는 이미지 속 문단이 글자 그대로 저장되고, B는 줄거리가 저장되지 않는다. 어느 공연도 모델이 쓴 문장이나 다른 출처의 문장을 갖지 않는다 |
 | AC-PERF-SYNOP-002 | 공연 A(`PF0001`)에 줄거리와 임베딩이 있고, 마이그레이션이 A의 줄거리를 새 문장으로 바꾸며 카탈로그에 없는 `PF9999`의 줄거리도 담고 있다 | 마이그레이션을 적용한 뒤 야간 배치가 A를 갱신한다 | A는 새 줄거리를 갖고 임베딩과 모델명이 비며, `PF9999`는 어떤 행도 만들거나 바꾸지 않는다. 배치 갱신 뒤에도 A의 줄거리는 그대로다 |
-| AC-PERF-SYNOP-003 | 줄거리는 있고 임베딩이 없는 공연 3건, `text-embedding-3-small`로 만든 임베딩을 가진 공연 1건, 줄거리 없이 매물이 있는 대중음악 공연 1건과 뮤지컬 1건이 있고, 설정 모델은 `text-embedding-3-large`이며 임베딩 호출 하나가 실패한다 | 임베딩 작업이 돈다 | 줄거리가 있는 행과 small 벡터 행, 대중음악 공연이 large 벡터와 모델명을 갖고(대중음악은 `제목 (장르). 출연: …`으로), 실패한 행과 줄거리 없는 뮤지컬은 그대로 남는다. 요청 처리 중에는 임베딩 작업이 돌지 않는다 |
+| AC-PERF-SYNOP-003 | 줄거리는 있고 임베딩이 없는 공연 3건, `text-embedding-3-small`로 만든 임베딩을 가진 공연 1건, 줄거리 없이 매물이 있는 대중음악 공연 1건과 뮤지컬 1건이 있고, 설정 모델은 `text-embedding-3-large`이며 임베딩 호출 하나가 실패한다 | 임베딩 작업이 돈다 | 줄거리가 있는 행과 small 벡터 행, 줄거리 없는 대중음악·뮤지컬 공연이 large 벡터와 모델명을 갖고(줄거리가 없으면 `제목 (장르). 출연: …`으로), 실패한 행은 그대로 남는다. 요청 처리 중에는 임베딩 작업이 돌지 않는다 |
 | AC-PERF-SYNOP-004 | 줄거리가 있는 공연 A의 임베딩이 만들어졌다 | 결과를 저장한다 | 벡터와 모델명 `text-embedding-3-large`가 한 트랜잭션으로 저장되고, 줄거리가 없는 공연에는 둘 다 없다 |
 
 ## 10. 미결 사항

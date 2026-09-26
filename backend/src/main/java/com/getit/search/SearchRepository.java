@@ -57,6 +57,13 @@ public class SearchRepository {
         this.mapper = mapper;
     }
 
+    /** SRCH-BOT-022: 조건을 통과한 매물이 있는 공연. 주제 판정의 범위다. */
+    List<Long> performanceIds(SearchFilters filters, Instant now) {
+        Conditions c = conditions(filters, null, now);
+        c.params().put("now", Utc.toDb(now));
+        return jdbc.sql("SELECT DISTINCT p.id" + FROM + c.sql()).params(c.params()).query(Long.class).list();
+    }
+
     List<Hit> search(SearchFilters filters, PriceCursorCodec.Cursor cursor, int limit, Instant now) {
         return page(conditions(filters, null, now), cursor, limit, now);
     }
