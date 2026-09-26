@@ -1230,6 +1230,7 @@ SMS 보조 알림은 `phone_verified_at`이 기록된 번호로만 발송한다(
       "refId": 9107,
       "title": "자동구매가 체결되었습니다",
       "body": "요청하신 조건의 매물을 결제했습니다. 주문 상세에서 확인해 주세요.",
+      "path": "/trade/9107",
       "readAt": null,
       "createdAt": "2026-08-27T18:10:31+09:00"
     },
@@ -1239,6 +1240,7 @@ SMS 보조 알림은 `phone_verified_at`이 기록된 번호로만 발송한다(
       "refId": 9088,
       "title": "정산이 완료되었습니다",
       "body": "구매확정된 주문의 정산 이체가 완료되었습니다.",
+      "path": null,
       "readAt": "2026-08-27T09:14:02+09:00",
       "createdAt": "2026-08-26T22:41:18+09:00"
     }
@@ -1251,6 +1253,7 @@ SMS 보조 알림은 `phone_verified_at`이 기록된 번호로만 발송한다(
 
 - `unreadCount`는 그 회원의 `read_at IS NULL AND dismissed_at IS NULL` 전체 개수이며 현재 페이지에 한정되지 않는다.
 - `refId`는 관련 리소스의 PK(주로 `order.id` 또는 `agent.id`)이고 논리 참조다.
+- `path`는 그 알림을 눌렀을 때 열 화면 경로다(`notification.path`). 서버가 알림을 만들 때 저장한 값이며 웹 푸시·SMS 링크와 같다. 이 필드를 저장하기 전에 만든 알림과 경로 없이 발행한 알림은 `null`이다 — 키를 빼지 않는다. 화면은 `path`가 있으면 그것을 쓰고, `null`이면 `type`·`refId`로 경로를 정한다(가격제안 도착처럼 `refId`만으로 정할 수 없으면 링크를 두지 않는다).
 - `body`에는 제공자 원문 payload, 카드번호 전체, CVC, 기관 인증정보, 내부 정기결제 식별자가 들어가지 않는다(공통 비노출 규칙).
 
 상태·`version` 선행조건: 없음(조회).

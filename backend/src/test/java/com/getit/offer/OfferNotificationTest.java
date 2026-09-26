@@ -1,6 +1,7 @@
 package com.getit.offer;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -117,6 +118,23 @@ class OfferNotificationTest {
         assertThat(deliveries(SELLER, "SMS")).isZero();
         // 보낸 사람에게는 가지 않는다.
         assertThat(notifications(BUYER_A)).isZero();
+    }
+
+    @Test
+    @DisplayName("제안 도착 알림은 알림함 목록에서도 그 매물의 제안 화면 경로를 싣는다")
+    void receivedNotificationCarriesTheListingOffersPath() throws Exception {
+        long offerId = offer(BUYER_A, 90000);
+
+        // refId는 제안 번호라 화면이 매물을 알 수 없다. 경로가 없으면 이 알림은 갈 곳이 없다.
+        mvc.perform(get("/api/notifications").header("Authorization", bearer(SELLER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].type").value("OFFER_RECEIVED"))
+                .andExpect(jsonPath("$.items[0].refId").value(offerId))
+                .andExpect(jsonPath("$.items[0].path").value("/tickets/" + LISTING + "/offers"));
+        // 푸시 클릭 대상과 알림함 경로가 같다.
+        assertThat(jdbc.sql("SELECT path FROM notification_delivery WHERE user_id = :id")
+                .param("id", SELLER).query(String.class).single())
+                .isEqualTo("/tickets/" + LISTING + "/offers");
     }
 
     @Test

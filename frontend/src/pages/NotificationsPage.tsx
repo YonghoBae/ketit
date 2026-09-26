@@ -10,7 +10,19 @@ import { noticeAt } from '../features/common/datetime'
 import Modal from '../features/common/Modal'
 import { useUnreadNotifications } from '../features/notifications/unreadNotificationsContext'
 
+/** 서버가 준 경로는 앱 안 경로일 때만 쓴다. `//host`는 다른 사이트로 가는 주소라 받지 않는다. */
+function isAppPath(path: string | null | undefined): path is string {
+  return typeof path === 'string' && path.startsWith('/') && !path.startsWith('//')
+}
+
 function destination(item: NotificationItem): string | null {
+  // 서버가 알림을 만들 때 저장한 경로가 정본이다 — 푸시를 눌렀을 때 열리는 화면과 같다.
+  if (isAppPath(item.path)) return item.path
+  // 아래는 경로를 저장하기 전에 만든 알림을 위한 폴백이다.
+  return guessedDestination(item)
+}
+
+function guessedDestination(item: NotificationItem): string | null {
   if (!item.refId) return null
   if (item.type === 'CHAT_MESSAGE_RECEIVED') return `/chat/${item.refId}`
   // 분쟁 알림의 refId는 주문이 아니라 분쟁 번호다. 판매자에게는 분쟁 목록이 없어서
@@ -26,8 +38,8 @@ function destination(item: NotificationItem): string | null {
   if (item.type === 'OFFER_ACCEPTED' || item.type === 'OFFER_REJECTED') return '/my/purchases?tab=offers'
   // 연결 계좌 전용 화면이 없어 서버도 마이로 보낸다.
   if (item.type === 'LINKED_ACCOUNT_VERIFIED') return '/my'
-  // OFFER_RECEIVED는 매물별 제안 화면(/tickets/{매물}/offers)으로 가야 하는데 refId가 제안 번호라
-  // 매물 번호를 알 수 없다. 추측해서 엉뚱한 매물로 보내느니 링크를 두지 않는다.
+  // 경로가 없는 옛 OFFER_RECEIVED는 매물별 제안 화면(/tickets/{매물}/offers)으로 가야 하는데 refId가
+  // 제안 번호라 매물 번호를 알 수 없다. 추측해서 엉뚱한 매물로 보내느니 링크를 두지 않는다.
   return null
 }
 

@@ -96,6 +96,23 @@ class NotificationApiTest {
     }
 
     @Test
+    @DisplayName("저장된 경로를 목록에 싣고, 경로 없이 저장된 옛 알림은 null이다 (account-api.md §7)")
+    void listCarriesStoredPathOrNull() throws Exception {
+        long legacy = insertNotification(OWNER, "SETTLEMENT_PAID", "옛 알림", false, 2);
+        long withPath = insertNotification(OWNER, "OFFER_RECEIVED", "새 가격제안", false, 1);
+        jdbcClient.sql("UPDATE notification SET path = '/tickets/77/offers' WHERE id = :id")
+                .param("id", withPath).update();
+
+        mockMvc.perform(get("/api/notifications").header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].id").value(withPath))
+                .andExpect(jsonPath("$.items[0].path").value("/tickets/77/offers"))
+                .andExpect(jsonPath("$.items[1].id").value(legacy))
+                // 키를 빼지 않고 null로 싣는다 — 화면이 "없음"과 "모름"을 가르지 않아도 된다.
+                .andExpect(jsonPath("$.items[1].path").value((Object) null));
+    }
+
+    @Test
     @DisplayName("unreadOnly=true는 안 읽은 것만 남긴다. boolean이 아니면 422다 (account-api.md §7)")
     void unreadOnlyFilter() throws Exception {
         insertNotification(OWNER, "AGENT_MATCHED", "안 읽음", false, 1);

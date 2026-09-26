@@ -9,6 +9,9 @@ import java.time.OffsetDateTime;
  *
  * <p>{@code body}에는 제공자 원문 payload·카드번호·CVC·기관 인증정보·내부 결제 식별자가 들어가지
  * 않는다(trade-api.md §1.8). 그 규칙을 지키는 지점은 알림을 <b>만드는</b> 쪽이다.
+ *
+ * <p>{@code path}는 눌렀을 때 열 화면이다. 경로를 저장하기 전 알림은 {@code null}이고, 화면이
+ * {@code type}·{@code refId}로 경로를 추측해 물러난다.
  */
 public record NotificationItem(
         Long id,
@@ -16,6 +19,7 @@ public record NotificationItem(
         Long refId,
         String title,
         String body,
+        String path,
         OffsetDateTime readAt,
         OffsetDateTime createdAt) {
 
@@ -26,6 +30,7 @@ public record NotificationItem(
                 notification.getRefId(),
                 notification.getTitle(),
                 notification.getBody(),
+                notification.getPath(),
                 Kst.at(notification.getReadAt()),
                 Kst.at(notification.getCreatedAt()));
     }

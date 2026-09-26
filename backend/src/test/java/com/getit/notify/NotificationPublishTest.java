@@ -93,6 +93,9 @@ class NotificationPublishTest {
         assertThat(countDeliveriesByChannel(VERIFIED, "SMS")).isEqualTo(1);
         long notificationId = notificationIdOf(VERIFIED);
         assertThat(deliveryNotificationIdOf(VERIFIED, "SMS")).isEqualTo(notificationId);
+        // 알림함 원본도 같은 경로를 든다 — 알림함에서 눌러도 문자 링크와 같은 화면으로 간다.
+        assertThat(jdbcClient.sql("SELECT path FROM notification WHERE id = :id")
+                .param("id", notificationId).query(String.class).single()).isEqualTo("/trade/9107");
     }
 
     @Test

@@ -8,6 +8,9 @@ import org.springframework.stereotype.Service;
  * 알림 발행. 계약의 정본은 {@link com.getit.contract.NotificationService}이고 규범 문장은
  * {@code AP-NOTIFY-001~003}·{@code ACC-PUSH-003}, 경계는 SEQ-13이다.
  *
+ * <p>화면 경로({@code path})는 대기줄 줄뿐 아니라 알림함 원본에도 저장한다. 알림함에서 눌러도
+ * 푸시를 눌렀을 때와 같은 화면으로 가야 하기 때문이다.
+ *
  * <p><b>웹 알림 원본과 발송 대기줄 줄을 호출자의 트랜잭션 안에서 함께 저장한다.</b> 발송은
  * 여기서 하지 않는다 — {@link NotificationDeliveryWorker}가 커밋 뒤에 한다. 그래서 호출자는
  * 발송을 기다리지 않고, 롤백되면 알림도 대기줄도 남지 않는다.
@@ -48,9 +51,10 @@ public class NotificationPublisher implements com.getit.contract.NotificationSer
             String path) {
         String clippedTitle = clip(title, TITLE_MAX);
         String clippedBody = clip(body, BODY_MAX);
+        String clippedPath = clip(path, PATH_MAX);
 
         Notification saved = notificationRepository.save(
-                Notification.create(userId, type, refId, clippedTitle, clippedBody));
+                Notification.create(userId, type, refId, clippedTitle, clippedBody, clippedPath));
 
         Instant now = Instant.now();
         for (NotificationChannel channel : channels) {
@@ -59,14 +63,14 @@ public class NotificationPublisher implements com.getit.contract.NotificationSer
                 continue;
             }
             enqueue(userId, channel.name(), saved.getId(),
-                    clippedTitle, clippedBody, path, null, now);
+                    clippedTitle, clippedBody, clippedPath, null, now);
         }
     }
 
     @Override
     public void notifyInApp(Long userId, String type, Long refId, String title, String body) {
         notificationRepository.save(Notification.create(
-                userId, type, refId, clip(title, TITLE_MAX), clip(body, BODY_MAX)));
+                userId, type, refId, clip(title, TITLE_MAX), clip(body, BODY_MAX), null));
     }
 
     @Override
@@ -106,15 +110,16 @@ public class NotificationPublisher implements com.getit.contract.NotificationSer
             String path, String dedupKey) {
         String clippedTitle = clip(title, TITLE_MAX);
         String clippedBody = clip(body, BODY_MAX);
+        String clippedPath = clip(path, PATH_MAX);
         Notification saved = notificationRepository.save(Notification.create(
-                userId, type, refId, clippedTitle, clippedBody));
+                userId, type, refId, clippedTitle, clippedBody, clippedPath));
 
         channels.stream()
                 .filter(channel -> WebPushChannel.WEB_PUSH.equals(channel.name()))
                 .filter(channel -> channel.canSend(userId))
                 .findFirst()
                 .ifPresent(channel -> enqueue(userId, channel.name(), saved.getId(), clippedTitle,
-                        clippedBody, path, dedupKey, Instant.now()));
+                        clippedBody, clippedPath, dedupKey, Instant.now()));
     }
 
     /**

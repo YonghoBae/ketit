@@ -39,6 +39,8 @@ export type NotificationItem = {
   refId: number | null
   title: string
   body: string
+  /** 눌렀을 때 열 화면. 서버가 알림을 만들 때 저장한 값이며, 그 전에 저장된 알림은 null이다. */
+  path?: string | null
   createdAt: string
   readAt: string | null
 }

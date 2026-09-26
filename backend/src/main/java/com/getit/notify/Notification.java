@@ -43,6 +43,14 @@ public class Notification extends BaseCreatedAtEntity {
     @Column(nullable = false, length = 500)
     private String body;
 
+    /**
+     * 눌렀을 때 열 화면 경로. 발행 시점에 호출자가 넘긴 값을 그대로 저장한다 — 가격제안처럼
+     * {@code refId}만으로는 화면을 알 수 없는 종류가 있어서다(제안 번호로는 매물을 모른다).
+     * 이 컬럼 이전 알림과 경로 없이 발행한 알림은 {@code null}이다.
+     */
+    @Column(length = 255)
+    private String path;
+
     @Column(name = "read_at")
     private Instant readAt;
 
@@ -57,13 +65,15 @@ public class Notification extends BaseCreatedAtEntity {
      * {@link com.getit.contract.NotificationService} 구현 하나뿐이고, 커밋 경계 규칙이
      * 거기 모여 있다.
      */
-    static Notification create(Long userId, String type, Long refId, String title, String body) {
+    static Notification create(Long userId, String type, Long refId, String title, String body,
+            String path) {
         Notification notification = new Notification();
         notification.userId = userId;
         notification.type = type;
         notification.refId = refId;
         notification.title = title;
         notification.body = body;
+        notification.path = path;
         return notification;
     }
 
@@ -89,6 +99,10 @@ public class Notification extends BaseCreatedAtEntity {
 
     public String getBody() {
         return body;
+    }
+
+    public String getPath() {
+        return path;
     }
 
     public Instant getReadAt() {
