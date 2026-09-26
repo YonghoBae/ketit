@@ -15,6 +15,7 @@ import { chipClass } from '../features/common/choiceChipStyles'
 import { formatSeoul, recordAt } from '../features/common/datetime'
 import OptionPicker from '../features/common/OptionPicker'
 import TextField from '../features/common/TextField'
+import UnsavedChangesGuard from '../features/common/UnsavedChangesGuard'
 import SearchField from '../features/market/SearchField'
 import { ShowCard } from '../features/sell/sellControls'
 
@@ -321,6 +322,18 @@ export default function ApiAgentCreatePage() {
     : '아직 올라온 매물이 없어 고를 구역이 없어요. 티켓에 적힌 구역 이름을 적어 두면 그 구역 매물이 올라올 때 잡습니다. 공연장마다 표기가 달라, 다르게 적힌 매물은 못 잡을 수 있어요.'
 
 
+  /**
+   * 작성 중 이탈 경고의 기준. 사용자가 바꿀 수 있는 값만 모은다. 기준은 **불러오기가 끝난
+   * 뒤의 폼**이다 — `?listing=`·`?performance=`로 미리 채운 값은 사용자가 쓴 것이 아니므로
+   * 그대로 나가도 묻지 않는다. 제출이 성공하면 `saved`가 서서 목록으로 가는 이동은 막지 않는다.
+   */
+  const formSnapshot = JSON.stringify([performanceId, paymentMethodId, maxUnitPrice, quantity, waitMinutes, seatType,
+    adjacentOnly, sessionId, seatGrades, minFloor, maxFloor, pickedZones, zoneText, minRowNo, maxRowNo,
+    minFrontNumber, maxFrontNumber, deliveryMethods, minScore, sameSeat, picked ? '' : query.trim()])
+  const pristine = useRef<string | null>(null)
+  const saved = useRef(false)
+  useEffect(() => { if (!loading) pristine.current ??= formSnapshot })
+
   const createKey = useRef<MutationKey>(null)
   // 만료 기준 시각을 createKey와 같은 수명으로 고정한다. 제출할 때마다 `Date.now()`를 읽으면
   // 재시도가 분 경계를 넘는 순간 `expiresAt`이 달라지고, 본문 지문이 달라지니 mutationKey가
@@ -396,6 +409,7 @@ export default function ApiAgentCreatePage() {
       // 결과를 모르는 재시도가 자동구매를 두 건 만들지 않도록 같은 본문엔 같은 키를 쓴다.
       // 대기 시간을 바꾸면 본문이 달라져 새 키가 나온다 — 다른 요청이니 그게 맞다.
       await tradeApi.createAutomaticPurchase(token, body, mutationKey(createKey, body))
+      saved.current = true
       navigate('/agents', { replace: true, state: { notice: '자동구매를 등록했습니다.' } })
     } catch (cause) {
       // 거절당했으면 접힌 칸을 연다. 422가 가리키는 필드가 접혀 있으면 무엇을 고치라는 건지
@@ -642,5 +656,6 @@ export default function ApiAgentCreatePage() {
       {error !== null && !cardError && <><ErrorState error={error} /><FieldErrors error={unplaced} /></>}
       <Button type="submit" disabled={saving} className="w-full">{saving ? '등록 중…' : '자동구매 등록하기'}</Button>
     </form>}
+    {pristine.current !== null && formSnapshot !== pristine.current && <UnsavedChangesGuard saved={saved} />}
   </div>
 }

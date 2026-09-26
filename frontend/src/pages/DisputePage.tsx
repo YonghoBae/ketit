@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router'
 import { ApiError, type DisputeReason, type Order } from '../api'
 import { useAuth } from '../auth/AuthProvider'
@@ -8,6 +8,7 @@ import Button from '../features/common/Button'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
 import CharCounter from '../features/common/CharCounter'
 import { limitText } from '../features/common/textLength'
+import UnsavedChangesGuard from '../features/common/UnsavedChangesGuard'
 import { createDispute, disputeToken, loadDisputeOrder } from '../features/disputes/workspace'
 import EvidencePicker from '../features/trade/EvidencePicker'
 
@@ -40,6 +41,8 @@ export default function DisputePage() {
   const [validation, setValidation] = useState('')
   const [submitError, setSubmitError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
+  // 접수가 성공하면 선다. 상세로 가는 이동까지 이탈 경고가 막으면 안 된다.
+  const saved = useRef(false)
 
   useEffect(() => {
     if ((USE_MOCK_API && !numericOrder) || !token || !orderId) return
@@ -75,6 +78,7 @@ export default function DisputePage() {
     setBusy(true)
     try {
       const result = await createDispute(requestToken, orderId, { version, reason, description: trimmed }, evidence)
+      saved.current = true
       if (USE_MOCK_API && !numericOrder) disputeOrder(orderId)
       navigate(`/disputes/${result.id}`, { replace: true })
     } catch (cause) { setSubmitError(cause) }
@@ -91,5 +95,6 @@ export default function DisputePage() {
     {validation && <p role="alert" className="rounded-md bg-orange-soft px-4 py-3 text-sm font-bold text-ink">{validation}</p>}
     {!!submitError && !(submitError instanceof ApiError && submitError.status === 422) && <ErrorState error={submitError} title="문제 신고를 접수하지 못했어요." />}
     <Button type="submit" busy={busy}>이 사유로 문제 신고 접수하기</Button>
+    {(reason !== '' || description !== '' || evidence.length > 0) && <UnsavedChangesGuard saved={saved} />}
   </form>
 }
