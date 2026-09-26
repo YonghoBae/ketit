@@ -149,6 +149,7 @@ erDiagram
     varchar genre
     varchar venue_name
     varchar cast_names "KOPIS prfcast"
+    int min_age_months "KOPIS prfage in months"
     varchar poster_url
     date starts_on
     date ends_on
@@ -552,6 +553,7 @@ erDiagram
 | `genre` | `VARCHAR(50)` | NULL | — | — | 공개 | 장르 |
 | `venue_name` | `VARCHAR(255)` | NULL | — | — | 공개 | 공연장명 |
 | `cast_names` | `VARCHAR(1000)` | NULL | — | — | 비노출 | KOPIS `prfcast`(출연진) 문자열 그대로. 검색어가 부분 일치로 대조한다(`PERF-BATCH-009`, `SRCH-FLT-009`) |
+| `min_age_months` | `INT` | NULL | — | — | 비노출 | KOPIS `prfage`(관람연령)를 개월로 푼 값(`만 7세 이상` → 84, `전체 관람가` → 0). 못 풀면 NULL. 관람연령 필터가 대조한다(`PERF-BATCH-009`, `SRCH-FLT-013`) |
 | `poster_url` | `VARCHAR(512)` | NULL | — | — | 공개 | 포스터 URL |
 | `starts_on` | `DATE` | NOT NULL | — | — | 공개 | 공연 시작일 |
 | `ends_on` | `DATE` | NOT NULL | — | — | 공개 | 공연 종료일 |
@@ -559,13 +561,13 @@ erDiagram
 | `seat_grade_parsed` | `BOOLEAN` | NOT NULL, DEFAULT FALSE | — | — | 공개 | `pcseguidance` 파싱 성공 여부. TRUE면 `seat_grade_prices`에 쌍이 1개 이상, FALSE면 정확히 `{}`이며 두 값은 항상 같은 트랜잭션에서 함께 갱신한다. 적재가 안 된 공연과 적재는 됐으나 파싱에 실패한 공연을 구분하기 위한 명시적 불리언이다(`PERF-PRICE-003`) |
 | `seat_grade_prices` | `JSON` | NOT NULL, DEFAULT (`'{}'`) | — | — | 공개 | `pcseguidance` 파싱 결과인 `{등급: 장당 정가}` 맵. 매물 등록 시 `face_value` 자동 입력에 쓰고 파싱 실패면 `{}`로 두어 판매자 직접 입력을 받는다(설계 §4) |
 | `last_synced_at` | `DATETIME(6)` | NULL | — | — | 비노출 | 마지막 KOPIS 적재 시각 |
-| `synopsis` | `TEXT` | NULL | — | — | 비노출 | 소개 이미지 전사본에서 잘라낸 줄거리 원문(`PERF-SYNOP-001`). 모델이 쓴 문장은 들어가지 않는다. 검토된 데이터 마이그레이션으로만 쓴다(`PERF-SYNOP-002`) |
+| `synopsis` | `TEXT` | NULL | — | — | 비노출 | 소개 이미지 전사본에서 잘라내거나 골라낸 줄거리·작품 소개·아티스트 소개·곡목 원문(`PERF-SYNOP-001`). 모델이 쓴 문장은 들어가지 않는다. 검토된 데이터 마이그레이션으로만 쓴다(`PERF-SYNOP-002`) |
 | `synopsis_embedding` | `BLOB` | NULL | — | — | 비노출 | 제목·장르·줄거리를 이은 텍스트의 임베딩. float32 little-endian 배열. 애플리케이션이 만든다(`PERF-SYNOP-003`). 주제 검색 후보 순위에 쓴다(`SRCH-BOT-022`) |
 | `synopsis_embedding_model` | `VARCHAR(64)` | NULL | — | — | 비노출 | 그 임베딩을 만든 모델명. 설정된 모델과 다르면 검색이 이 벡터를 쓰지 않는다 |
 | `created_at` | `DATETIME(6)` | NOT NULL | — | — | 비노출 | 생성 시각 |
 | `updated_at` | `DATETIME(6)` | NOT NULL | — | — | 비노출 | 갱신 시각 |
 
-**임베딩 두 컬럼은 함께 채워지거나 함께 비어 있다.** `synopsis_embedding`·`synopsis_embedding_model`은 둘 다 NULL이거나 둘 다 NULL이 아니며 한 트랜잭션에서 쓰고, `synopsis`가 NULL이면 둘 다 NULL이다(§4.5). `synopsis`만 있고 임베딩이 없는 상태는 정상이다 — 마이그레이션이 줄거리를 넣은 직후이며 `PERF-SYNOP-003`이 채운다. 줄거리는 API에 노출하지 않는다. 쓰는 곳은 챗봇 주제 해석 하나다.
+**임베딩 두 컬럼은 함께 채워지거나 함께 비어 있다.** `synopsis_embedding`·`synopsis_embedding_model`은 둘 다 NULL이거나 둘 다 NULL이 아니며 한 트랜잭션에서 쓰고, `synopsis`가 NULL이면 음악 공연(대중음악·클래식·국악)만 제목·장르·출연진으로 만든 임베딩을 가질 수 있다(§4.5, `PERF-SYNOP-003`). `synopsis`만 있고 임베딩이 없는 상태는 정상이다 — 마이그레이션이 줄거리를 넣은 직후이며 `PERF-SYNOP-003`이 채운다. 줄거리는 API에 노출하지 않는다. 쓰는 곳은 챗봇 주제 해석 하나다.
 
 **`seat_scale`은 누락을 메운 것이지 새 결정이 아니다.** 요구사항이 이미 이 값을 저장하도록 정해 두었는데(`PERF-BATCH-009`의 적재 필드 집합, `PERF-VERIFY-002`의 "참고값으로만 저장하며") 이 카탈로그에만 빠져 있었다. 그 사이 `performance-catalog-api.md` §2는 `seatScale`을 응답 필드로 명세했으므로, 컬럼이 없으면 그 계약을 구현할 방법이 없었다. 요구사항이 규범 원본이고 ERD는 그 파생이므로 ERD를 맞춘다.
 
@@ -1277,7 +1279,7 @@ DB 제약으로 표현하지 않고 애플리케이션에서 검증하는 규칙
 | 불변식 | 근거 |
 |---|---|
 | `listing.price <= listing.face_value`, `listing_dutch.start_price <= listing.face_value` | 정가 초과 판매 금지 |
-| `performance.synopsis_embedding`·`synopsis_embedding_model`은 둘 다 NULL이거나 둘 다 NULL이 아니고, `synopsis`가 NULL이면 둘 다 NULL | PERF-SYNOP-004 |
+| `performance.synopsis_embedding`·`synopsis_embedding_model`은 둘 다 NULL이거나 둘 다 NULL이 아니고, `synopsis`가 NULL이면 음악 장르일 때만 NULL이 아니다 | PERF-SYNOP-004 |
 | `RESERVED`는 `floor`·`row_no`·`seat_numbers` 필수, `STANDING`은 `entry_no` 필수이고 배열 길이 = `quantity` | 설계 §6·§7.1 |
 | `seller_attested_adjacent = TRUE`는 `seat_type = 'RESERVED' AND quantity >= 2` | 연석 보증 범위 |
 | `agent.adjacent_only = TRUE`는 `seat_type = 'RESERVED' AND quantity >= 2` | AP-MATCH-005 |

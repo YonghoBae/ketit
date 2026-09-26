@@ -64,6 +64,7 @@
 | SRCH-FLT-010 | Genre matches performance.genre by exact string comparison against the KOPIS-loaded value, and a listing whose performance carries no genre matches no genre selection. |
 | SRCH-FLT-011 | The performance-set filter keeps only listings of the given performances, at most ten identifiers, and is produced only by the chatbot's theme resolution, never offered as a dropdown option or cleared as a vanished selection. |
 | SRCH-FLT-012 | The maximum unit price filter keeps listings whose unit price at query time, including the DUTCH current price, is at or below the given amount per ticket. |
+| SRCH-FLT-013 | The viewer age filter drops listings of performances whose KOPIS minimum viewing age is known to exceed the given age, and keeps performances whose minimum age is unknown. |
 | SRCH-BOT-001 | The chatbot only converts natural language into search conditions and calls the existing search service. |
 | SRCH-BOT-002 | The external model is an OpenAI Responses API endpoint with Structured Outputs, configured by deployment, and no provider abstraction exists. |
 | SRCH-BOT-003 | Input length and format are validated before any model call. |
@@ -88,6 +89,7 @@
 | SRCH-BOT-022 | A story, mood or theme in the sentence is returned only as the themeQuery slot, and the server resolves it to at most ten performances that hold an AVAILABLE listing and a synopsis embedded by the configured model, by ranking those embeddings against the embedded request sentence and letting the model choose from the top candidates by list position; resolution starts together with the slot call and its result is used only when themeQuery is non-null |
 | SRCH-BOT-023 | A resolved theme reaches later requests only as a visible chip labelled with the theme text carrying a performance-set filter, so paging and chip edits never call a model again. |
 | SRCH-BOT-024 | Theme resolution makes one embedding call and one ranking call with no retry and ends at a configured deadline counted from the request start; a ranking call not answered by then or failed keeps the embedding order, an embedding call not answered by then or failed drops the theme and reports it unresolved, and a theme that no candidate matches is a missing subject condition under SRCH-BOT-007 |
+| SRCH-BOT-025 | The age of the youngest companion becomes the viewer age filter, and a child mentioned without an age takes a fixed default. |
 
 ## 4. 필터 옵션 집계 요구사항
 
@@ -113,7 +115,7 @@
 
 ## 5. 필터 항목·정렬 요구사항
 
-- **SRCH-FLT-001** 필터 항목은 공연 일시, 좌석유형+등급, 층, 구역, 앞번호 상한, 수량, 연석만 보기, 검색어, 거래방식, 장르, 공연 집합, 장당 가격 상한 열두 개로 고정한다(장르는 2026-09-10, 공연 집합·가격 상한은 2026-09-25 추가 — `SRCH-FLT-010`, `SRCH-FLT-011`, `SRCH-FLT-012`).
+- **SRCH-FLT-001** 필터 항목은 공연 일시, 좌석유형+등급, 층, 구역, 앞번호 상한, 수량, 연석만 보기, 검색어, 거래방식, 장르, 공연 집합, 장당 가격 상한, 관람연령 열세 개로 고정한다(장르는 2026-09-10, 공연 집합·가격 상한·관람연령은 2026-09-25 추가 — `SRCH-FLT-010`, `SRCH-FLT-011`, `SRCH-FLT-012`, `SRCH-FLT-013`).
   - **공연은 필터 항목이 아니라 검색의 진입점이다.** 구매자가 특정 공연의 매물을 보는 경로는 두 가지 — 공연 상세 화면에서 그 공연의 매물 목록으로 들어가거나, 검색어 조건(`SRCH-FLT-009`)에 공연명을 넣는 것 — 이며 어느 쪽도 드롭다운 필터가 아니다. 공연 선택 드롭다운을 필터로 추가하지 않는다. 등록된 매물이 걸린 공연 전체를 드롭다운에 담으면 목록이 길어지기만 하고, 이미 공연명 대조가 검색어에 포함되어 있어 새로 얻는 것이 없기 때문이다. **장르는 이 배제에 걸리지 않는다** — 공연 하나를 지목하는 것이 아니라 공연들을 묶는 분류라 목록이 KOPIS 장르 수로 한정되고, 장르명은 `performance.title`에도 `listing.description`에도 들어 있지 않아 검색어로 대체되지도 않는다. 이로써 위 열 항목은 **닫힌 집합**이다.
   - 거래방식은 `PIN`, `ONSITE`, `SHIPPING`, `OTHER`이며 UI 라벨은 `PIN`, `현장`, `배송`, `기타`다. 복수 선택이며 매물의 거래방식과 교집합이 하나라도 있으면 결과에 포함한다.
   - 좌석유형은 `RESERVED`, `STANDING`이고 등급은 좌석유형과 함께 고른다. `STANDING`을 고르면 층 항목은 노출하지 않는다. 열(row) 필터는 애초에 존재하지 않는다 — 열은 매물 상세 표시값일 뿐 검색 조건이 아니다.
@@ -149,6 +151,11 @@
   - **공연 선택 드롭다운이 아니다.** `SRCH-FLT-001`이 공연 드롭다운을 배제한 이유(목록이 길기만 하고 공연명은 검색어로 이미 찾힌다)는 사람이 공연을 고르는 경우의 이야기다. 이 필터는 사람이 고르지 않는다 — 챗봇이 "애절한 사랑 이야기" 같은 주제를 공연 몇 개로 확정한 결과를 다음 요청으로 옮기는 그릇이다(`SRCH-BOT-023`).
   - 옵션 집계를 만들지 않는 이유는 고를 목록이 아니기 때문이다. 다른 필터의 옵션 집계에는 이 조건도 AND로 적용한다 — 결과와 옵션의 기준이 갈라지면 건수가 어긋난다(`SRCH-FLT-006`과 같은 이유).
   - 자동 해제하지 않는 이유는 이 조건이 사라지면 주제가 통째로 사라지기 때문이다. 넣은 공연의 매물이 모두 팔리면 0건이 맞는 답이다.
+- **SRCH-FLT-013** 관람연령 필터는 KOPIS 관람연령이 주어진 나이보다 높다고 확인된 공연의 매물만 빼고, 관람연령을 모르는 공연의 매물은 남긴다.
+  - 값은 `performance.min_age_months`다. KOPIS `prfage`(`만 7세 이상`·`48개월 이상`·`전체 관람가`)를 개월로 푼 것이며 적재 필드다(`PERF-BATCH-009`). 비교는 `min_age_months ≤ viewerAge × 12`다.
+  - **모르는 공연을 남기는 이유.** 이미 적재된 공연은 갱신 패스가 다시 읽기 전까지 값이 없다(`PERF-BATCH-011`). 모르는 공연까지 빼면 필터를 거는 순간 매물 대부분이 사라진다. 이 필터는 "볼 수 없다고 확인된 공연을 빼는 것"이지 "볼 수 있다고 보증하는 것"이 아니다.
+  - 2026-09-25에 더했다. "아이랑 볼 공연"에 만 14세 이상 마술쇼가 섞였는데, 관람연령은 KOPIS 상세에 99% 채워져 있으면서 적재하지 않고 있었다.
+  - 옵션 집계가 없고 자동 해제 대상이 아니다(`maxUnitPrice`와 같다).
 - **SRCH-FLT-012** 장당 가격 상한 필터는 조회 시각의 유효단가(DUTCH는 그 시각의 현재가)가 주어진 금액 이하인 매물만 남긴다.
   - **장당 기준이다.** 비교 대상은 정렬 키와 같은 유효단가다(`SRCH-FLT-003`). 자동구매 조건의 `max_unit_price`(`AP-REG-001`)와 같은 뜻이라 두 곳에서 "상한"이 같은 숫자를 가리킨다.
   - **DUTCH 매물은 시간이 지나면 상한 안으로 들어온다.** 조회 시각에 계산하므로 지금 상한 밖인 DUTCH 매물이 몇 분 뒤 결과에 나타날 수 있다. 저장된 가격이 없으므로 따로 처리할 것이 없다.
@@ -168,7 +175,7 @@
   - 값 검증 실패이므로 422로 응답한다. 길이 상한은 §8의 가정을 따른다.
 - **SRCH-BOT-004** LLM은 DB에 접근하지 않고 DB ID를 만들지 않는다.
   - 공연명·날짜·등급 같은 값을 문자열과 정해진 enum으로만 반환하고, 그것을 실제 DB 값으로 해석하는 일은 전부 서버가 한다. 모델에게 식별자를 만들게 하면 존재하지 않는 행을 가리키는 조건이 생긴다.
-  - 주제 재정렬 호출(`SRCH-BOT-022`)도 같다. 서버가 고른 후보의 제목·장르·줄거리를 목록으로 넘기고, 모델은 목록 순번만 돌려준다. 순번을 공연으로 바꾸는 일은 서버가 하며, 목록 밖 순번은 버린다.
+  - 주제 재정렬 호출(`SRCH-BOT-022`)도 같다. 서버가 고른 후보의 제목·장르·줄거리를 목록으로 넘기고, 모델은 목록 순번과 근거 구절만 돌려준다. 순번을 공연으로 바꾸는 일은 서버가 하며, 목록 밖 순번과 후보 설명에 없는 구절을 댄 순번은 버린다.
 - **SRCH-BOT-005** LLM이 반환할 수 있는 슬롯은 §5의 검색 필터로 제한하며 스키마는 아래로 고정한다.
 
 ```json
@@ -189,6 +196,7 @@
   "keyword": null,
   "themeQuery": null,
   "maxUnitPrice": null,
+  "viewerAge": null,
   "sort": "PRICE_ASC",
   "unsupportedExpressions": []
 }
@@ -196,7 +204,7 @@
 
   - 스키마에 없는 키는 어떤 이유로도 추가하지 않는다. 필터가 늘어나면 스키마도 함께 늘리는 것이 유일한 확장 방법이다.
   - 슬롯과 필터의 대응은 이름이 같은 것끼리 1:1이며, 예외는 `performanceQuery` 하나다. 공연은 필터 항목이 아니므로(`SRCH-FLT-001`) `performanceQuery`는 **검색어 조건(`SRCH-FLT-009`)으로 매핑한다.** 즉 공연명과 매물 설명을 대상으로 대조한다. `performanceQuery`와 `keyword`가 둘 다 채워지면 각각을 검색어 조건으로 만들어 AND로 결합한다. 슬롯을 둘로 나눠 둔 이유는 모델이 문장에서 공연명으로 지목한 부분과 그 밖의 자유 검색어를 구분해 반환하는 편이 필터 칩 표시에 유리하기 때문이며, 서버 쪽 조건으로는 같은 술어다.
-  - `unsupportedExpressions`와 `sort`는 필터 값이 아니라 응답 구성 요소·정렬 지정이며, 나머지 열여섯 키가 열두 개 필터에 대응한다 — `performanceQuery`·`keyword`가 검색어에, `maxUnitPrice`가 장당 가격 상한에, `dateFrom`·`dateTo`·`time`이 공연 일시에, `seatTypes`·`seatGrades`가 좌석유형+등급에, `themeQuery`가 서버의 주제 해석을 거쳐 공연 집합에(`SRCH-BOT-022`), 나머지 일곱이 각각 하나씩이다.
+  - `unsupportedExpressions`와 `sort`는 필터 값이 아니라 응답 구성 요소·정렬 지정이며, 나머지 열일곱 키가 열세 개 필터에 대응한다 — `performanceQuery`·`keyword`가 검색어에, `maxUnitPrice`가 장당 가격 상한에, `viewerAge`가 관람연령에, `dateFrom`·`dateTo`·`time`이 공연 일시에, `seatTypes`·`seatGrades`가 좌석유형+등급에, `themeQuery`가 서버의 주제 해석을 거쳐 공연 집합에(`SRCH-BOT-022`), 나머지 일곱이 각각 하나씩이다.
   - `themeQuery`(2026-09-25 추가)는 줄거리·분위기·주제를 말한 부분이다(`애절한 사랑`, `꿈이 좌절되는`). 공연명·장르·날짜로 옮길 수 있는 말은 그 슬롯으로 가고 `themeQuery`에 들어가지 않는다.
 - **SRCH-BOT-006** 처리 3단계로 서버가 허용 필드·타입·enum만 통과시키고, 위반이 하나라도 있으면 스키마 위반으로 처리한다.
   - `seatTypes`는 `RESERVED`·`STANDING`, `deliveryMethods`는 `PIN`·`ONSITE`·`SHIPPING`·`OTHER`, `sort`는 `PRICE_ASC`만 허용한다.
@@ -239,10 +247,14 @@
   - **제안이지 관문이 아니다.** 사용자가 아무것도 고르지 않아도 결과는 이미 반환돼 있다. 되묻고 나서 결과를 주는 흐름을 만들지 않는다.
 - **SRCH-BOT-022** 문장 속 줄거리·분위기·주제는 `themeQuery` 슬롯으로만 돌아오며, 서버는 그것을 `AVAILABLE` 매물이 있고 설정된 모델로 임베딩된 줄거리가 있는 공연 최대 열 개로 해석한다. 해석은 요청 문장의 임베딩과 저장된 줄거리 임베딩의 유사도로 후보를 추린 뒤, 모델이 상위 후보 중에서 목록 순번으로 고르게 하는 방식이다. 해석은 슬롯 호출과 동시에 시작하고, 결과는 `themeQuery`가 채워졌을 때만 쓴다.
   - **후보를 추리고 모델이 고르는 두 단계인 이유는 실측이다.** 예매 상위 뮤지컬·연극의 줄거리 99건에 질문 12개를 던지고 검색 전에 정한 정답과 대조했더니(상위 5개 작품 기준) 제목 부분일치 8%, 임베딩만 58%, 임베딩 상위 20개를 모델이 다시 고르면 75%였고 1위가 정답인 질문은 12개 중 11개였다. "애절한 사랑"처럼 줄거리에 그 말이 없는 질문을 임베딩은 1/5만 맞혔고 재정렬 뒤 4/5가 됐다. 줄거리에 태그를 붙이거나 질문을 가상 줄거리로 바꾸는 방법은 오히려 떨어졌다(53%). 근거는 `docs/verification/kopis-synopsis-2026-09-25.md`.
+  - **줄거리 없는 음악 공연도 후보다.** 제목·장르·출연진으로 임베딩돼 있어(`PERF-SYNOP-003`) 재정렬 모델이 아티스트의 알려진 스타일로 고른다. 로컬에서 "잔잔한 발라드 콘서트"가 정승환·박강수·해바라기, "트로트 공연"이 무명전설·조항조, "재즈 공연"이 재즈페스타들로 나왔다. 발라드·트로트·힙합·재즈·아이돌 같은 음악 스타일은 장르가 아니라 `themeQuery`로 받는다 — 장르로 받으면 KOPIS 장르에 없는 값이라 없는 장르가 된다.
+  - **고른 후보마다 근거 구절을 받아 서버가 대조한다.** 모델은 후보 설명에서 근거를 글자 그대로 옮겨 적고, 서버는 그 구절이 후보 설명에 없으면 버린다. "분명히 맞는 것만 고르라"는 지시만으로는 개수를 채우려고 코미디를 "애절한 사랑"에 섞었다. 평가 세트(`backend/tools/search-eval/`) 주제·스타일 14문항에서 줄거리·제목 후보 분리와 이 대조를 넣자 적중 11/14 → 14/14, 평균 정밀도 49% → 77%였다(2026-09-25, 로컬 복제 DB). 재정렬에 추론(`reasoning: low`)을 켜면 요청 시작 5초 마감을 넘겨 임베딩 순서로 물러나는 일이 잦아 쓰지 않는다.
   - **후보는 매물이 있는 공연만이다.** 매물이 없는 공연을 골라 봐야 검색 결과가 없다. 장르 슬롯이 해석됐으면 고른 공연 중 그 장르만 남긴다.
   - **슬롯 결과를 기다리지 않고 동시에 시작하는 이유는 대기 시간이다.** 실제 슬롯 프롬프트로 20개 질문을 두 번 재 보니 슬롯만 부르는 지금 방식이 중앙값 1.27~1.72초, 슬롯과 주제 해석(임베딩 → 재정렬)을 동시에 돌리면 1.66~1.70초(p90 2.13초, 최대 2.99초)였다. 슬롯 → 임베딩 → 재정렬을 차례로 부르면 3.60초였다. 주제 해석은 `themeQuery`를 모르는 채로 시작하므로 문장 전체를 임베딩하고, 재정렬 모델에게 날짜·좌석·매수 조건은 무시하라고 지시한다.
   - **대가는 비용이다.** 주제가 없는 질문에도 재정렬 호출이 한 번 나가고 결과는 버려진다. 같은 20개 질문에서 `themeQuery`는 주제 질문 15개에 모두 채워졌고 주제 없는 질문 5개에는 모두 비어 있었다.
   - 줄거리는 `PERF-SYNOP-001`의 전사본이다. 줄거리가 없는 공연은 주제로 찾히지 않을 뿐 다른 조건으로는 그대로 찾힌다.
+  - **장르가 해석됐는데 고른 공연 중 그 장르가 없으면 그 장르 안에서 한 번 더 고른다.** 후보를 장르 없이 먼저 뽑으므로, 소개 문장이 짧은 장르(콘서트)는 뮤지컬·클래식에 밀려 상위 후보에 들지 못한다. 로컬에서 "잔잔한 발라드 콘서트"가 이 때문에 없는 주제가 됐고, 두 번째 선택을 넣은 뒤 이승철·로이킴 콘서트가 나왔다. 임베딩은 다시 부르지 않으며 재정렬 호출이 한 번 늘어 응답이 약 4.5초가 된다.
+  - **재정렬 모델이 쓰는 근거.** 뮤지컬·연극·무용의 내용은 후보의 줄거리·소개 문장만 근거로 한다. 가수·연주자·악단의 음악 스타일(발라드·록·아이돌)은 널리 알려진 사실을 써도 된다 — 콘서트 소개 문장에는 "발라드"라는 말이 거의 없어서, 이를 막으면 콘서트가 분위기로 찾히지 않는다. 내용 근거를 뮤지컬까지 넓히면 사랑 이야기에 무관한 작품이 섞였다(로컬 확인).
 - **SRCH-BOT-023** 해석된 주제는 주제 문구를 라벨로 단 칩 하나와 그 칩이 싣는 공연 집합 필터(`SRCH-FLT-011`)로만 다음 요청에 이어지며, 페이지를 넘기거나 칩을 고쳐도 모델을 다시 부르지 않는다.
   - **주제 문구를 매 요청 다시 해석하지 않는 이유.** 같은 문구라도 해석이 매번 같다는 보장이 없어서 페이지를 넘길 때마다 결과가 바뀔 수 있고, 수동 필터 검색이 모델을 부르게 된다. 해석은 챗봇 요청에서 한 번만 하고 결과를 식별자로 굳힌다.
   - 칩은 화면에 보이고 지울 수 있다. 지우면 공연 집합 조건이 함께 빠진다 — `SRCH-BOT-011`의 "보이지 않는 조건은 없다"를 그대로 지킨다.
@@ -250,6 +262,9 @@
   - **슬롯 호출의 대체 경로(`SRCH-BOT-018`)로 가지 않는다.** 주제 해석이 실패해도 날짜·등급 같은 나머지 조건은 이미 해석돼 있다. 그것까지 버리고 원문 검색어로 떨어질 이유가 없다.
   - 임베딩이 실패하면 그 사실을 알리고 주제 없이 나머지 조건으로 결과를 준다. 이것은 주제가 "없다"는 판정이 아니라 판정을 못 한 것이므로, 없는 주제처럼 결과를 비우지 않는다.
   - 마감은 요청 시작부터 세는 설정값이다(기본 5초). 슬롯 호출이 먼저 끝나도 주제 해석은 마감까지만 기다린다 — 동시 실행의 실측 최대가 2.99초였다.
+- **SRCH-BOT-025** 같이 볼 사람 중 가장 어린 사람의 나이는 관람연령 필터(`SRCH-FLT-013`)가 되고, 나이 없이 말한 아이는 정해진 기본값을 쓴다.
+  - `7살 아이랑`은 `viewerAge = 7`, `중학생 딸이랑`은 13이다. 나이 없는 `아이`·`어린이`·`초등학생`은 7, `유아`·`미취학`·`아기`는 3이다.
+  - `아동 공연` 여부는 조건이 아니다. KOPIS `child` 값이 2026-09-25 실측 388건 전부 `N`이라 쓸 수 없다. "동화 같은" 같은 내용은 주제(`SRCH-BOT-022`)가 맡는다.
 
 - **SRCH-BOT-019** LLM 출력을 SQL이나 실행 명령으로 해석하지 않는다.
   - 허용된 필드·타입·enum만 통과시키므로 사용자 입력에 프롬프트 인젝션이 포함되어도 검증된 검색 조건 외의 동작은 실행할 수 없다. 모델이 반환한 문자열은 전부 파라미터 바인딩으로만 쿼리에 들어간다.
@@ -276,6 +291,7 @@
 | AC-SRCH-FLT-010 | 장르가 `대중음악`인 공연의 매물, `뮤지컬`인 공연의 매물, 장르가 비어 있는 공연의 매물이 각각 1건씩 있고 셋 다 `AVAILABLE`이다 | 장르 `대중음악`으로 조회한다 | `대중음악` 매물 1건만 반환되고 뮤지컬 매물과 장르가 비어 있는 매물은 제외되며, 장르가 비어 있는 매물은 장르를 고르지 않은 조회에서만 다시 나타난다 |
 | AC-SRCH-FLT-011 | 공연 A의 매물 2건, B의 매물 1건, C의 매물 1건이 `AVAILABLE`이다 | `performanceIds=A,B`로 조회하고 필터 옵션을 조회한다 | A·B의 매물 3건만 반환되고, 옵션 집계에도 이 조건이 적용되며 `performanceIds` 자체의 옵션 목록은 없다. 식별자 11개를 보내면 422이고, A·B의 매물이 모두 팔려도 조건은 해제되지 않고 0건이다 |
 | AC-SRCH-FLT-012 | 유효단가 90,000원인 `NORMAL` 매물, 100,000원인 `NORMAL` 매물, 시작가 130,000원에서 지금 95,000원까지 내려온 `DUTCH` 매물이 있다 | `maxUnitPrice=100000`으로 조회하고 필터 옵션을 조회한다 | 세 매물이 모두 반환되고(상한 포함), 110,000원 `NORMAL` 매물은 빠진다. 옵션 건수에도 같은 상한이 적용되며 `maxUnitPrice`는 자동 해제되지 않는다 |
+| AC-SRCH-FLT-013 | 관람연령이 만 19세인 공연의 매물, 관람연령을 모르는 공연의 매물이 있다. 이어서 두 번째 공연의 관람연령을 만 8세로 적재한다 | `viewerAge=7`로 두 번 조회하고 `viewerAge=8`로 조회한다 | 첫 조회는 관람연령을 모르는 공연의 매물만 반환하고, 적재 뒤 `viewerAge=7`은 0건, `viewerAge=8`은 그 매물을 반환한다. `viewerAge=0`은 422이고 자동 해제되지 않는다 |
 | AC-SRCH-BOT-001 | 구매자가 "이 조건으로 자동구매 등록해줘"라고 입력한다 | 챗봇이 처리한다 | 에이전트를 생성하지 않고 지원하지 않는 요청임을 알리며, 어떤 상태도 변경되지 않는다 |
 | AC-SRCH-BOT-002 | 챗봇 요청이 들어온다 | 외부 호출 대상을 확인한다 | 설정된 엔드포인트와 모델을 Structured Outputs로 한 번 호출하며, 공급자 선택 분기나 공급자 인터페이스가 코드에 없다 |
 | AC-SRCH-BOT-003 | 허용 길이를 초과한 입력이 들어온다 | 챗봇이 처리한다 | 모델을 호출하지 않고 422로 거부한다 |
@@ -300,6 +316,7 @@
 | AC-SRCH-BOT-022 | 매물이 있는 발레 「지젤」(신분을 속인 사랑과 죽음)·연극 「꽃의 비밀」(코미디)과, 줄거리는 있지만 `AVAILABLE` 매물이 없는 「폭풍의 언덕」이 있다 | 구매자가 "애절한 사랑 이야기"라고 입력한다 | `themeQuery`가 `애절한 사랑 이야기`로 돌아오고, 공연 집합에 「지젤」이 들어가며 「꽃의 비밀」과 「폭풍의 언덕」은 들어가지 않는다. 재정렬 모델은 후보 목록 순번만 받고 돌려주며, 목록 밖 순번은 버려진다 |
 | AC-SRCH-BOT-023 | 챗봇 응답에 `주제 · 애절한 사랑 이야기` 칩과 공연 집합 필터가 담겼다 | 클라이언트가 그 필터로 `GET /api/search/listings` 다음 페이지를 요청하고, 이어서 그 칩을 지우고 재검색한다 | 두 요청 모두 모델·임베딩 호출이 없고, 다음 페이지는 같은 공연 집합으로 이어지며, 칩을 지운 요청에는 공연 집합 조건이 없다 |
 | AC-SRCH-BOT-024 | 주제가 있는 요청에서 ① 재정렬 호출이 마감까지 답하지 않고, ② 다른 요청에서는 임베딩 호출이 실패하며, ③ 또 다른 요청에서는 재정렬 모델이 빈 목록을 돌려준다 | 챗봇이 처리한다 | ①은 임베딩 순서 상위 열 개로 공연 집합을 만든다. ②는 주제 없이 나머지 조건의 결과를 주고 해석하지 못한 주제를 알린다. ③은 결과를 비우고 장르 대안을 건수와 함께 준다. 어느 경우에도 원문 검색어 대체 경로로 가지 않고 재시도하지 않는다. 주제가 없는 요청(`themeQuery = null`)에서는 주제 해석 결과가 조건에 들어가지 않는다 |
+| AC-SRCH-BOT-025 | 구매자가 "7살 아이랑 볼 공연", 다른 요청에서 "아이랑 볼 공연", 또 다른 요청에서 "뮤지컬"이라고 입력한다 | 챗봇이 처리한다 | 앞의 둘은 `viewerAge = 7`로 걸리고 `만 7세 관람 가능` 칩이 보인다. 세 번째는 관람연령 조건이 없다 |
 
 ## 8. 미결 사항
 
@@ -310,6 +327,7 @@
 - **앞번호 상한의 비교 대상(SRCH-FLT-007).** 원본 §8은 항목만 나열한다. 좌석 모델의 `RESERVED` 좌석번호·`STANDING` 입장번호 구분에 맞춰 비교 대상을 확정한다. 판정 술어(모든 번호가 상한 이하일 때 통과)는 이 문서의 가정이 아니라 `AP-MATCH-005`의 앞번호 상한 하위 규칙이 정의한 공유 정의이며, 검색은 그것을 그대로 쓴다.
 - **공연 일시 필터의 판정 기준(SRCH-FLT-001).** 원본 §8은 항목명만 적는다. `performance_session.starts_at` 기준 날짜 범위로 판정하고 시간대를 별도 조건으로 AND 결합하는 것으로 확정한다. 근거: 회차 시각이 공연 일시의 유일한 저장값이고(`PERF-SESSION-003`), 챗봇 슬롯 스키마도 `dateFrom`·`dateTo`·`time`을 이미 분리해 두고 있다.
 - **검색어의 대조 대상(SRCH-FLT-009).** 원본은 대상 필드를 적지 않았다. 판매자가 자유 입력하는 필드가 공연명과 매물 설명이므로 이 둘로 확정했고, 2026-09-25에 적재된 공연장명을 더했다.
+- **나이 없는 아이의 기본값(SRCH-BOT-025).** 원본에 근거가 없다. KOPIS 관람연령의 최빈값이 `만 7세 이상`(388건 중 199건)이고 초등학교 입학 나이와 같아서 `아이`를 7로, 미취학 표현은 KOPIS에 있는 가장 낮은 세 단위 값인 3으로 정한다.
 - **가격 상한의 기준(SRCH-FLT-012).** 원본 §8은 가격 필터를 두지 않았다. 사용자가 금액으로 묻는 요청을 받기로 하면서 기준을 장당 유효단가로 확정한다. 근거: 정렬 키와 자동구매 상한(`AP-REG-001`)이 이미 장당 유효단가다.
 - **장르 필터의 신설과 값 어휘(SRCH-FLT-010).** 원본 §8.1의 항목 목록에 장르가 없다. 화면의 메인 카테고리가 장르 단위로 나뉘어 있는데 서버에 조건이 없어 클라이언트가 한 페이지 안에서만 거르고 있었고, 그 방식으로는 뒤 페이지의 매물이 카테고리 화면에서 사라진다(이슈 116). 서버 필터로 확정하되 값은 별도 enum을 만들지 않고 `performance.genre`에 적재된 문자열을 그대로 쓴다. 근거: 그 컬럼이 KOPIS 적재본을 그대로 담고(`PERF-BATCH-009`), 공연 목록의 장르 조건도 이미 같은 문자열 완전 일치이기 때문이다.
 - **DB 대조에서 제외된 값의 표시 구분(SRCH-BOT-007).** 원본은 "사용자에게 알린다"까지만 적는다. 기준 없는 표현(미지원 표현)과 원인이 다르므로 별도 안내로 구분해 표시하는 것으로 확정한다.

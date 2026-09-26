@@ -173,22 +173,23 @@ public class SearchChatService {
         }
         if (result.slots().themeQuery() == null) {
             theme.cancel(true);
-            return interpret(request, result.slots(), null);
+            return interpret(request, result.slots(), null, until);
         }
-        return interpret(request, result.slots(), themes.await(theme, until));
+        return interpret(request, result.slots(), themes.await(theme, until), until);
     }
 
     /** §5.6 대체 경로 — 원문 전체를 검색어 하나로 삼아 같은 검색을 돈다. HTTP 200이다. */
     private SearchChatResponse fallback(SearchChatRequest request, String reason) {
         String keyword = request.query().strip();
         SearchFilters filters = new SearchFilters(null, null, null, List.of(), List.of(), List.of(), List.of(),
-                null, null, false, keyword, List.of(), List.of(), List.of(), null);
+                null, null, false, keyword, List.of(), List.of(), List.of(), null, null);
         List<Chip> chips = List.of(new Chip("keyword", keyword, "검색어 · " + keyword, "fallback"));
         return respond(new Interpretation(chips, AppliedFilters.of(filters)), List.of(), List.of(),
                 new Fallback(reason, FALLBACK_NOTICE), filters, request.limit());
     }
 
-    private SearchChatResponse interpret(SearchChatRequest request, SearchChatSlots slots, ThemeResolver.Outcome theme) {
+    private SearchChatResponse interpret(SearchChatRequest request, SearchChatSlots slots, ThemeResolver.Outcome theme,
+            Instant until) {
         List<Chip> chips = new ArrayList<>();
         List<Unresolved> unresolved = new ArrayList<>();
         List<Unsupported> unsupported = new ArrayList<>();
@@ -292,9 +293,11 @@ public class SearchChatService {
             if (theme.unavailable()) {
                 unresolved.add(new Unresolved("themeQuery", slots.themeQuery(), "UNAVAILABLE"));
             } else {
-                performanceIds = theme.picks().stream()
-                        .filter(e -> genres.isEmpty() || genres.contains(e.genre()))
-                        .map(ThemeResolver.Entry::performanceId).toList();
+                performanceIds = inGenres(theme, genres);
+                if (performanceIds.isEmpty() && !genres.isEmpty()) {
+                    // 장르 없이 뽑은 후보에 그 장르가 없었다. 그 장르 안에서 한 번 더 고른다(§5.8).
+                    performanceIds = inGenres(themes.within(theme, genres, until), genres);
+                }
                 if (performanceIds.isEmpty()) {
                     unresolved.add(new Unresolved("themeQuery", slots.themeQuery(), "NOT_FOUND"));
                 } else {
@@ -305,7 +308,7 @@ public class SearchChatService {
 
         SearchFilters filters = new SearchFilters(dateFrom, dateTo, time, slots.seatTypes(),
                 grades, slots.floors(), zones, slots.maxFrontNumber(), slots.quantity(), slots.adjacentOnly(),
-                keyword, deliveryMethods, genres, performanceIds, slots.maxUnitPrice());
+                keyword, deliveryMethods, genres, performanceIds, slots.maxUnitPrice(), slots.viewerAge());
         chips.addAll(chips(filters));
 
         for (String expression : slots.unsupportedExpressions()) {
@@ -313,6 +316,11 @@ public class SearchChatService {
         }
         return respond(new Interpretation(List.copyOf(chips), AppliedFilters.of(filters)),
                 List.copyOf(unsupported), List.copyOf(unresolved), null, filters, request.limit());
+    }
+
+    private static List<Long> inGenres(ThemeResolver.Outcome theme, List<String> genres) {
+        return theme.picks().stream().filter(e -> genres.isEmpty() || genres.contains(e.genre()))
+                .map(ThemeResolver.Entry::performanceId).toList();
     }
 
     /**
@@ -427,7 +435,7 @@ public class SearchChatService {
      */
     private static SearchFilters withoutSubject(SearchFilters f) {
         return new SearchFilters(null, null, f.time(), f.seatTypes(), f.seatGrades(), f.floors(),
-                f.zones(), f.maxFrontNumber(), f.quantity(), f.adjacentOnly(), null, f.deliveryMethods(), List.of(), List.of(), f.maxUnitPrice());
+                f.zones(), f.maxFrontNumber(), f.quantity(), f.adjacentOnly(), null, f.deliveryMethods(), List.of(), List.of(), f.maxUnitPrice(), f.viewerAge());
     }
 
     /**
@@ -546,6 +554,9 @@ public class SearchChatService {
         if (f.maxUnitPrice() != null) {
             chips.add(new Chip("maxUnitPrice", f.maxUnitPrice(), String.format("장당 %,d원 이하", f.maxUnitPrice()), "slot"));
         }
+        if (f.viewerAge() != null) {
+            chips.add(new Chip("viewerAge", f.viewerAge(), "만 " + f.viewerAge() + "세 관람 가능", "slot"));
+        }
         if (!f.deliveryMethods().isEmpty()) {
             chips.add(new Chip("deliveryMethods", f.deliveryMethods(), join(f.deliveryMethods(), d -> switch (d) {
                 case "PIN" -> "PIN";
@@ -566,7 +577,7 @@ public class SearchChatService {
 
     /**
      * §5.6 미지원 표현의 사유. 모델은 표현만 돌려주고 사유는 서버가 문자열로 가른다 — 스키마에 사유
-     * 키를 더하면 열여덟 키 고정({@code SRCH-BOT-005})이 깨진다.
+     * 키를 더하면 열아홉 키 고정({@code SRCH-BOT-005})이 깨진다.
      */
     static String classify(String expression) {
         if (OUT_OF_SCOPE.matcher(expression).find()) {

@@ -5,12 +5,15 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -32,19 +35,29 @@ import org.springframework.stereotype.Component;
 public class ThemeResolver {
     private static final Logger log = LoggerFactory.getLogger(ThemeResolver.class);
     private static final Duration CACHE_TTL = Duration.ofMinutes(5);
-    /** 재정렬에 넘기는 후보 수. 실측 실패는 대부분 정답이 상위 20에 들지 못한 경우였다. */
-    private static final int CANDIDATES = 30;
+    /**
+     * 재정렬에 넘기는 후보 수. 줄거리가 있는 공연과 제목·출연진만 있는 음악 공연을 따로 뽑는다 — 섞어서 30개를
+     * 뽑으면 제목에 "사랑"·"조선"이 든 음악 공연 1,216개가 앞을 채워, 평가 세트의 "퀴어 작품"(크루즈 32위)과
+     * "조선·일제강점기"(사의 찬미 95위)가 후보에 들지 못했다.
+     */
+    private static final int TOLD_CANDIDATES = 20;
+    private static final int TITLED_CANDIDATES = 10;
     private static final int PICKS = 10;
     /** 유사도 순으로 매물 존재를 확인할 앞쪽 폭. 매물 없는 공연이 앞을 채워도 후보가 모자라지 않게 넉넉히 본다. */
     private static final int AVAILABILITY_PROBE = 200;
-    private static final int SYNOPSIS_CHARS = 500;
+    /** 후보 설명 길이. 500자에서는 재정렬이 요청 시작 5초 마감을 넘겨 임베딩 순서로 물러나는 일이 잦았다. */
+    private static final int SYNOPSIS_CHARS = 300;
 
-    record Entry(long performanceId, String title, String genre, String synopsis, float[] vector) {
+    /** {@code told}: 줄거리·소개 문장이 있다. 없으면 {@code synopsis}는 출연진 설명이다. */
+    record Entry(long performanceId, String title, String genre, String synopsis, boolean told, float[] vector) {
     }
 
-    /** {@code picks}가 비었으면 맞는 공연이 없다(NOT_FOUND). {@code unavailable}이면 판정을 못 했다. */
-    record Outcome(List<Entry> picks, boolean unavailable) {
-        static final Outcome UNAVAILABLE = new Outcome(List.of(), true);
+    /**
+     * {@code picks}가 비었으면 맞는 공연이 없다(NOT_FOUND). {@code unavailable}이면 판정을 못 했다.
+     * {@code query}·{@code sentence}는 장르 안에서 다시 고를 때({@link #within}) 임베딩을 다시 부르지 않으려고 남긴다.
+     */
+    record Outcome(List<Entry> picks, boolean unavailable, String sentence, float[] query) {
+        static final Outcome UNAVAILABLE = new Outcome(List.of(), true, null, null);
     }
 
     private final JdbcClient jdbc;
@@ -90,26 +103,45 @@ public class ThemeResolver {
 
     private Outcome resolve(String sentence, Instant until) {
         List<Entry> entries = entries();
-        if (entries.isEmpty()) return new Outcome(List.of(), false);
+        if (entries.isEmpty()) return new Outcome(List.of(), false, sentence, null);
         float[] query = embeddings.embed(sentence, remaining(until));
         if (query == null) return Outcome.UNAVAILABLE;
+        return pick(sentence, query, entries, until);
+    }
 
-        List<Entry> ranked = entries.stream()
-                .sorted(Comparator.comparingDouble((Entry e) -> -cosine(query, e.vector())))
-                .limit(AVAILABILITY_PROBE).toList();
-        Set<Long> available = available(ranked.stream().map(Entry::performanceId).toList());
-        List<Entry> candidates = ranked.stream().filter(e -> available.contains(e.performanceId()))
-                .limit(CANDIDATES).toList();
-        if (candidates.isEmpty()) return new Outcome(List.of(), false);
+    /**
+     * 장르가 해석됐는데 고른 공연 중 그 장르가 하나도 없을 때, 그 장르 안에서만 후보를 다시 뽑아 고른다.
+     * 후보를 장르 없이 먼저 뽑으므로 소개 문장이 짧은 장르(콘서트)는 상위 후보에 들지 못한다 — 로컬에서
+     * "잔잔한 발라드 콘서트"가 이 때문에 없는 주제가 됐다. 임베딩은 다시 부르지 않는다.
+     */
+    Outcome within(Outcome first, List<String> genres, Instant until) {
+        if (first.query() == null || genres.isEmpty()) return first;
+        List<Entry> scoped = entries().stream().filter(e -> genres.contains(e.genre())).toList();
+        if (scoped.isEmpty()) return new Outcome(List.of(), false, first.sentence(), first.query());
+        return pick(first.sentence(), first.query(), scoped, until);
+    }
+
+    private Outcome pick(String sentence, float[] query, List<Entry> entries, Instant until) {
+        Map<Entry, Double> score = new IdentityHashMap<>();
+        entries.forEach(e -> score.put(e, cosine(query, e.vector())));
+        Comparator<Entry> similar = Comparator.comparingDouble(e -> -score.get(e));
+        List<Entry> told = entries.stream().filter(Entry::told).sorted(similar).limit(AVAILABILITY_PROBE).toList();
+        List<Entry> titled = entries.stream().filter(e -> !e.told()).sorted(similar).limit(AVAILABILITY_PROBE).toList();
+        Set<Long> available = available(Stream.concat(told.stream(), titled.stream()).map(Entry::performanceId).toList());
+        List<Entry> candidates = Stream.concat(
+                        told.stream().filter(e -> available.contains(e.performanceId())).limit(TOLD_CANDIDATES),
+                        titled.stream().filter(e -> available.contains(e.performanceId())).limit(TITLED_CANDIDATES))
+                .sorted(similar).toList();
+        if (candidates.isEmpty()) return new Outcome(List.of(), false, sentence, query);
 
         List<String> listing = candidates.stream().map(e -> e.title() + " (" + e.genre() + "): "
                 + (e.synopsis().length() > SYNOPSIS_CHARS ? e.synopsis().substring(0, SYNOPSIS_CHARS) : e.synopsis())).toList();
         List<Integer> order = model.rank(sentence, listing, remaining(until));
         if (order == null) {
             // 재정렬이 답하지 않으면 임베딩 순서로 물러난다(SRCH-BOT-024).
-            return new Outcome(candidates.stream().limit(PICKS).toList(), false);
+            return new Outcome(candidates.stream().limit(PICKS).toList(), false, sentence, query);
         }
-        return new Outcome(order.stream().map(candidates::get).toList(), false);
+        return new Outcome(order.stream().map(candidates::get).toList(), false, sentence, query);
     }
 
     private static Duration remaining(Instant until) {
@@ -133,12 +165,13 @@ public class ThemeResolver {
         try {
             // 설정된 모델과 이름이 같은 벡터만 쓴다 — 다른 모델의 벡터와는 비교가 성립하지 않는다(PERF-SYNOP-004).
             List<Entry> loaded = jdbc.sql("""
-                            SELECT id, title, genre, synopsis, synopsis_embedding FROM performance
-                            WHERE synopsis IS NOT NULL AND synopsis_embedding_model = :model
+                            SELECT id, title, genre, synopsis, cast_names, synopsis_embedding FROM performance
+                            WHERE synopsis_embedding_model = :model
                             """)
                     .param("model", embeddings.model())
                     .query((rs, n) -> new Entry(rs.getLong("id"), rs.getString("title"), rs.getString("genre"),
-                            rs.getString("synopsis"), OpenAiEmbeddingClient.fromBytes(rs.getBytes("synopsis_embedding"))))
+                            describe(rs.getString("synopsis"), rs.getString("cast_names")), rs.getString("synopsis") != null,
+                            OpenAiEmbeddingClient.fromBytes(rs.getBytes("synopsis_embedding"))))
                     .list();
             cache = new Cached(List.copyOf(loaded), Instant.now());
             return cache.entries();
@@ -146,6 +179,12 @@ public class ThemeResolver {
             log.warn("줄거리 색인을 읽지 못해 주제 해석을 건너뛴다", e);
             return new ArrayList<>();
         }
+    }
+
+    /** 재정렬 후보에 보이는 설명. 줄거리가 없는 음악 공연은 출연진을 보인다 — 모델이 아티스트로 판단한다. */
+    private static String describe(String synopsis, String cast) {
+        if (synopsis != null) return synopsis;
+        return cast == null ? "(소개 없음)" : "출연: " + cast;
     }
 
     void invalidate() {

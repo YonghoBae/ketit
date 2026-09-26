@@ -10,6 +10,8 @@ export type SearchFilters = {
   performanceIds?: number[]
   /** 장당 유효단가 상한(원, SRCH-FLT-012). */
   maxUnitPrice?: number
+  /** 관람자 만 나이(SRCH-FLT-013). 관람연령이 이보다 높다고 확인된 공연을 뺀다. */
+  viewerAge?: number
   /** 주제 칩의 이름. **서버에 보내지 않는다** — 조건은 `performanceIds`이고 이건 사람이 읽는 라벨이다(SRCH-BOT-023). */
   theme?: string
 }
@@ -89,7 +91,7 @@ export type SearchInterpretation = {
     dateFrom: string | null; dateTo: string | null; time: SearchFilters['time'] | null
     seatTypes: string[]; seatGrades: string[]; floors: number[]; zones: string[]
     maxFrontNumber: number | null; quantity: number | null; adjacentOnly: boolean | null
-    keyword: string | null; deliveryMethods: string[]; genres: string[]; performanceIds?: number[]; maxUnitPrice?: number | null
+    keyword: string | null; deliveryMethods: string[]; genres: string[]; performanceIds?: number[]; maxUnitPrice?: number | null; viewerAge?: number | null
     sort: SearchFilters['sort'] | null
   }
 }

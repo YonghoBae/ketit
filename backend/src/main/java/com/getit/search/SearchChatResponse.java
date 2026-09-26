@@ -30,12 +30,12 @@ public record SearchChatResponse(Interpretation interpretation, List<Unsupported
     public record AppliedFilters(LocalDate dateFrom, LocalDate dateTo, String time, List<String> seatTypes,
             List<String> seatGrades, List<Integer> floors, List<String> zones, Integer maxFrontNumber,
             Integer quantity, boolean adjacentOnly, String keyword, List<String> deliveryMethods,
-            List<String> genres, List<Long> performanceIds, Integer maxUnitPrice, String sort) {
+            List<String> genres, List<Long> performanceIds, Integer maxUnitPrice, Integer viewerAge, String sort) {
 
         static AppliedFilters of(SearchFilters f) {
             return new AppliedFilters(f.dateFrom(), f.dateTo(), f.time(), f.seatTypes(), f.seatGrades(), f.floors(),
                     f.zones(), f.maxFrontNumber(), f.quantity(), f.adjacentOnly(), f.keyword(), f.deliveryMethods(),
-                    f.genres(), f.performanceIds(), f.maxUnitPrice(), "PRICE_ASC");
+                    f.genres(), f.performanceIds(), f.maxUnitPrice(), f.viewerAge(), "PRICE_ASC");
         }
     }
 

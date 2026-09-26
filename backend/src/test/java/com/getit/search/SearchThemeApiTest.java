@@ -109,7 +109,7 @@ class SearchThemeApiTest {
     private void slots(String theme, List<String> genres) {
         when(client.interpret(anyString(), any(), any())).thenReturn(new OpenAiSearchClient.Result(
                 new SearchChatSlots(null, null, null, null, List.of(), List.of(), List.of(), List.of(), null, null, false,
-                        List.of(), genres, null, theme, null, "PRICE_ASC", List.of()), null));
+                        List.of(), genres, null, theme, null, null, "PRICE_ASC", List.of()), null));
     }
 
     private org.springframework.test.web.servlet.ResultActions chat(String query) throws Exception {
@@ -200,6 +200,28 @@ class SearchThemeApiTest {
                 .andExpect(jsonPath("$.interpretation.filters.performanceIds.length()").value(1));
     }
 
+    /** SRCH-BOT-022: 고른 공연에 해석된 장르가 없으면 그 장르 안에서 한 번 더 고른다. 임베딩은 다시 부르지 않는다. */
+    @Test
+    void emptyGenreAfterPickingRetriesWithinThatGenre() throws Exception {
+        performance(58020, "발라드 콘서트", "대중음악", "객석의 빈 공간마저 정교한 소리로 채워냅니다.", new float[] {0, 0, 1});
+        jdbc.sql("INSERT INTO performance_session(id,performance_id,starts_at,created_at) VALUES (58020,58020,'2026-10-15 10:00:00',UTC_TIMESTAMP(6))").update();
+        listing(58020, 58020, "AVAILABLE");
+        themes.invalidate();
+        slots("잔잔한 발라드", List.of("대중음악"));
+        when(embeddings.embed(anyString(), any())).thenReturn(new float[] {1, 0, 0});
+        // 첫 선택은 장르 없이 뽑은 후보에서 무용(지젤)을, 두 번째는 대중음악 후보만 받아 그것을 고른다.
+        when(client.rank(anyString(), anyList(), any())).thenReturn(List.of(0), List.of(0));
+
+        chat("잔잔한 발라드 콘서트").andExpect(status().isOk())
+                .andExpect(jsonPath("$.interpretation.filters.performanceIds[0]").value(58020))
+                .andExpect(jsonPath("$.interpretation.filters.performanceIds.length()").value(1));
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<String>> candidates = ArgumentCaptor.forClass(List.class);
+        verify(client, times(2)).rank(anyString(), candidates.capture(), any());
+        assertThat(candidates.getAllValues().get(1)).containsExactly("발라드 콘서트 (대중음악): 객석의 빈 공간마저 정교한 소리로 채워냅니다.");
+        verify(embeddings, times(1)).embed(anyString(), any());
+    }
+
     /** AC-SRCH-FLT-011: 공연 집합은 최대 열 개이고 비정수는 형식 오류다. */
     @Test
     void validatesThePerformanceSetFilter() throws Exception {
@@ -218,6 +240,13 @@ class SearchThemeApiTest {
         performance(58011, "옛 모델", "뮤지컬", "옛 모델로 만든 줄거리", new float[] {0, 0, 1});
         jdbc.sql("UPDATE performance SET synopsis_embedding_model = 'old-model' WHERE id = 58011").update();
         performance(58012, "실패할 줄거리", "뮤지컬", "호출이 실패하는 줄거리", null);
+        // 줄거리가 없는 음악 공연은 매물이 있으면 제목·출연진으로 임베딩한다. 줄거리 없는 뮤지컬은 대상이 아니다.
+        performance(58013, "발라드 콘서트", "대중음악", null, null);
+        performance(58014, "소개 없는 뮤지컬", "뮤지컬", null, null);
+        jdbc.sql("UPDATE performance SET cast_names = '가수 하나' WHERE id = 58013").update();
+        jdbc.sql("INSERT INTO performance_session(id,performance_id,starts_at,created_at) VALUES (58013,58013,'2026-10-20 10:00:00',UTC_TIMESTAMP(6)),(58014,58014,'2026-10-20 10:00:00',UTC_TIMESTAMP(6))").update();
+        listing(58013, 58013, "AVAILABLE");
+        listing(58014, 58014, "AVAILABLE");
         when(embeddings.embed(argThat(t -> t != null && t.contains("실패")), any())).thenReturn(null);
         when(embeddings.embed(argThat(t -> t != null && !t.contains("실패")), any())).thenReturn(new float[] {0.5f, 0.5f, 0});
 
@@ -226,6 +255,9 @@ class SearchThemeApiTest {
         assertThat(model(58010)).isEqualTo(MODEL);
         assertThat(model(58011)).isEqualTo(MODEL);
         assertThat(model(58012)).isNull();
+        assertThat(model(58013)).isEqualTo(MODEL);
+        assertThat(model(58014)).isNull();
+        verify(embeddings).embed(argThat(t -> t.equals("발라드 콘서트 (대중음악). 출연: 가수 하나")), any());
         byte[] stored = jdbc.sql("SELECT synopsis_embedding FROM performance WHERE id = 58010").query(byte[].class).single();
         assertThat(OpenAiEmbeddingClient.fromBytes(stored)).containsExactly(0.5f, 0.5f, 0f);
         verify(embeddings).embed(argThat(t -> t.startsWith("새 줄거리 (뮤지컬). 새로 들어온 줄거리")), any());

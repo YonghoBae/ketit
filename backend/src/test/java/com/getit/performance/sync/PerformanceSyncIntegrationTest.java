@@ -101,6 +101,9 @@ class PerformanceSyncIntegrationTest {
         // PERF-BATCH-009: 출연진(prfcast)도 적재 필드다.
         assertThat(jdbcClient.sql("SELECT cast_names FROM performance WHERE kopis_id = 'PF1'")
                 .query(String.class).single()).isEqualTo("배우 하나, 배우 둘 등");
+        // PERF-BATCH-009: 관람연령(prfage)은 개월로 풀어 적재한다.
+        assertThat(jdbcClient.sql("SELECT min_age_months FROM performance WHERE kopis_id = 'PF1'")
+                .query(Integer.class).single()).isEqualTo(84);
     }
 
     @Test
@@ -405,6 +408,7 @@ class PerformanceSyncIntegrationTest {
                 "공연장",
                 "FC1",
                 priceGuidance,
-                "배우 하나, 배우 둘 등");
+                "배우 하나, 배우 둘 등",
+                84);
     }
 }

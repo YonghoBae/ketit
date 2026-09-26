@@ -14,7 +14,7 @@ import java.util.Set;
 public final class SearchQuery {
     private static final Set<String> FILTER_KEYS = Set.of("dateFrom", "dateTo", "time",
             "seatTypes", "seatGrades", "floors", "zones", "maxFrontNumber", "quantity",
-            "adjacentOnly", "keyword", "deliveryMethods", "genres", "performanceIds", "maxUnitPrice");
+            "adjacentOnly", "keyword", "deliveryMethods", "genres", "performanceIds", "maxUnitPrice", "viewerAge");
     private static final Set<String> PAGE_KEYS = Set.of("sort", "cursor", "limit");
 
     private SearchQuery() {
@@ -59,7 +59,9 @@ public final class SearchQuery {
                 enums(values.get("deliveryMethods"), "deliveryMethods", Set.of("PIN", "ONSITE", "SHIPPING", "OTHER")),
                 genres, performanceIds,
                 // SRCH-FLT-012: 장당 유효단가 상한(원).
-                positive(values.get("maxUnitPrice"), "maxUnitPrice"));
+                positive(values.get("maxUnitPrice"), "maxUnitPrice"),
+                // SRCH-FLT-013: 관람자 나이(만). 관람연령이 알려진 공연 중 그 나이가 못 보는 것만 뺀다.
+                positive(values.get("viewerAge"), "viewerAge"));
     }
 
     public static int limit(String raw) {

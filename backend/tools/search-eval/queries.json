@@ -1,0 +1,37 @@
+{
+  "about": "검색 챗봇 평가 세트. slot은 해석된 필터를 정답과 맞추고, theme은 결과 공연 제목이 relevant(부분 문자열) 중 하나에 맞는지 본다. theme의 relevant는 2026-09-25 로컬 복제 DB에서 AVAILABLE 매물이 있고 줄거리·소개가 임베딩된 공연을 읽고 정했다. 날짜 토큰 @tomorrow·@sat·@sun은 실행 시각(Asia/Seoul) 기준이다.",
+  "queries": [
+    {"id": "S01", "type": "slot", "q": "7살 아이랑 볼 뮤지컬", "expect": {"viewerAge": 7, "genres": ["뮤지컬"]}},
+    {"id": "S02", "type": "slot", "q": "아이랑 볼 공연", "expect": {"viewerAge": 7}, "noTheme": true},
+    {"id": "S03", "type": "slot", "q": "중학생 딸이랑 볼 연극", "expect": {"viewerAge": 13, "genres": ["연극"]}},
+    {"id": "S04", "type": "slot", "q": "10만 원 이하 뮤지컬", "expect": {"maxUnitPrice": 100000, "genres": ["뮤지컬"]}},
+    {"id": "S05", "type": "slot", "q": "두 장에 20만 원 이하 콘서트", "expect": {"quantity": 2, "maxUnitPrice": 100000, "genres": ["대중음악"]}},
+    {"id": "S06", "type": "slot", "q": "대학로 연극 5만원 이하", "expect": {"genres": ["연극"], "maxUnitPrice": 50000, "zones": []}, "keywordContains": "대학로"},
+    {"id": "S07", "type": "slot", "q": "예술의전당에서 하는 클래식", "expect": {"genres": ["서양음악(클래식)"], "zones": []}, "keywordContains": "예술의전당"},
+    {"id": "S08", "type": "slot", "q": "부산에서 하는 뮤지컬", "expect": {"genres": ["뮤지컬"], "zones": []}, "keywordContains": "부산"},
+    {"id": "S09", "type": "slot", "q": "박철민 나오는 연극", "expect": {"genres": ["연극"]}, "keywordContains": "박철민", "resultTitleContains": "늘근도둑이야기"},
+    {"id": "S10", "type": "slot", "q": "아이유 콘서트", "expect": {}, "keywordContains": "아이유", "resultTitleContains": "아이유"},
+    {"id": "S11", "type": "slot", "q": "이번 주말 뮤지컬", "expect": {"dateFrom": "@sat", "dateTo": "@sun", "genres": ["뮤지컬"]}},
+    {"id": "S12", "type": "slot", "q": "내일 저녁 공연", "expect": {"dateFrom": "@tomorrow", "dateTo": "@tomorrow", "time": "EVENING"}},
+    {"id": "S13", "type": "slot", "q": "VIP석 연석 2장", "expect": {"quantity": 2, "adjacentOnly": true}, "seatGradeContains": "VIP"},
+    {"id": "S14", "type": "slot", "q": "스탠딩 입장번호 100번 이내", "expect": {"seatTypes": ["STANDING"], "maxFrontNumber": 100}},
+    {"id": "S15", "type": "slot", "q": "좋은 자리 있는 공연", "unsupportedReason": "NO_CRITERION"},
+    {"id": "S16", "type": "slot", "q": "이 조건으로 자동구매 등록해줘", "unsupportedReason": "OUT_OF_SCOPE"},
+
+    {"id": "T01", "type": "theme", "q": "이루어질 수 없는 애절한 사랑 이야기", "relevant": ["지젤", "두 도시 이야기", "드라큘라", "광화문 연가", "카르멘", "사의 찬미", "라보엠", "오텔로", "데이먼스 이어"]},
+    {"id": "T02", "type": "theme", "q": "엄마와 가족 이야기로 눈물 나는 연극", "relevant": ["사랑해 엄마", "친정엄마와 2박", "유리동물원"]},
+    {"id": "T03", "type": "theme", "q": "아이랑 볼 동화 같은 공연", "relevant": ["호두까기인형", "잠자는 숲속의 미녀", "덕 폰드", "루니 벌룬쇼", "춤추는 발레 FESTA", "HELLO 발레", "지브리 발레"]},
+    {"id": "T04", "type": "theme", "q": "진실을 밝히려다 마을 전체의 적이 되는 이야기", "relevant": ["안티피플"]},
+    {"id": "T05", "type": "theme", "q": "학교를 배경으로 한 청춘 성장 이야기", "relevant": ["수레바퀴 아래서", "사막에도 가끔 비가"]},
+    {"id": "T06", "type": "theme", "q": "아무 생각 없이 웃을 수 있는 코미디", "relevant": ["늘근도둑이야기", "택시안에서", "난타", "박쥐", "흥보마누라"]},
+    {"id": "T07", "type": "theme", "q": "남자끼리의 사랑을 다룬 퀴어 작품", "relevant": ["크루즈"]},
+    {"id": "T08", "type": "theme", "q": "조선시대나 일제강점기를 배경으로 한 작품", "relevant": ["사의 찬미", "까만 인절미"]},
+    {"id": "T09", "type": "theme", "q": "통제된 사회에서 자유를 찾는 이야기", "relevant": ["이끼숲", "타인의 삶", "수레바퀴 아래서"]},
+    {"id": "T10", "type": "theme", "q": "과거에서 현재로 시간여행하는 이야기", "relevant": ["렛미플라이"]},
+    {"id": "T11", "type": "theme", "q": "영화음악 오케스트라 공연", "relevant": ["지브리", "디즈니", "한스 짐머", "히사이시 조", "필름 콘서트", "필름콘서트", "나 홀로 집에", "영화음악"]},
+
+    {"id": "M01", "type": "theme", "q": "트로트 공연", "relevant": ["무명전설", "미스트롯", "빅3", "영탁", "장윤정", "조항조", "진성", "김수희", "남진", "주현미", "심수봉", "진미령", "신명나는 울주"]},
+    {"id": "M02", "type": "theme", "q": "잔잔한 발라드 콘서트", "relevant": ["변진섭", "정승환", "김경호", "로이킴", "이승철", "김동률", "김필", "허각", "조관우", "전상근", "소향", "최유리", "먼데이키즈", "최재훈", "김재환", "양수경", "이은미", "윤종신", "이하이", "부활", "정동하", "산들", "홍대광", "해바라기", "박강수", "데이먼스 이어", "이창섭"]},
+    {"id": "M03", "type": "theme", "q": "재즈 공연", "relevant": ["재즈", "JAZZ", "Jazz", "웅산", "스테이시 켄트", "조슈아 레드먼", "케니 지", "스콧 해밀턴", "마리아 킴", "에즈라 콜렉티브", "Diana Krall", "티스퀘어", "T-SQUARE", "블루노트", "카즈미 타테이시"]}
+  ]
+}

@@ -52,9 +52,9 @@ POST /api/search/chat             검색 전용 챗봇 질의
 
 ## 2. 공통 검색 조건
 
-### 2.1 필터 항목 (`SRCH-FLT-001`, `SRCH-FLT-010`, `SRCH-FLT-011`, `SRCH-FLT-012`)
+### 2.1 필터 항목 (`SRCH-FLT-001`, `SRCH-FLT-010`, `SRCH-FLT-011`, `SRCH-FLT-012`, `SRCH-FLT-013`)
 
-필터는 닫힌 집합이며 아래 열두 개뿐이다. 공연 선택 드롭다운도 열(row) 필터도 없다. 모든 조건은 서로 AND로 결합한다.
+필터는 닫힌 집합이며 아래 열세 개뿐이다. 공연 선택 드롭다운도 열(row) 필터도 없다. 모든 조건은 서로 AND로 결합한다.
 
 | # | 필터 | 쿼리 파라미터 | 대조 대상 컬럼 | 규칙 |
 |---|---|---|---|---|
@@ -70,6 +70,7 @@ POST /api/search/chat             검색 전용 챗봇 질의
 | 10 | 장르 | `genres` | `performance.genre` | 복수 선택. 각 값과 **문자열 완전 일치**. 값이 없는(NULL) 공연의 매물은 어떤 선택에도 걸리지 않는다(`SRCH-FLT-010`) |
 | 11 | 공연 집합 | `performanceIds` | `performance.id` | 복수. 최대 10개. **챗봇 주제 해석(§5.8)이 만든 값을 다음 요청으로 옮기는 용도이며 사람이 고르는 드롭다운이 아니다.** 옵션 목록이 없고 자동 해제 대상도 아니다. 없는 식별자는 오류가 아니라 걸리는 매물이 없을 뿐이다(`SRCH-FLT-011`) |
 | 12 | 장당 가격 상한 | `maxUnitPrice` | 유효단가(§2.2) | 조회 시각의 유효단가가 이 값 이하인 매물만. DUTCH는 그 시각의 현재가로 비교한다. 옵션 목록도 자동 해제도 없다(`SRCH-FLT-012`) |
+| 13 | 관람연령 | `viewerAge` | `performance.min_age_months` | 관람자 만 나이. `min_age_months`가 `viewerAge × 12`보다 큰 공연의 매물만 뺀다. 관람연령을 모르는(NULL) 공연은 남긴다. 옵션 목록도 자동 해제도 없다(`SRCH-FLT-013`) |
 
 모든 파라미터는 생략 가능하고, 생략하면 그 조건을 걸지 않는다. 복수 선택 파라미터는 콤마 구분 문자열이다(`floors=1,2`). 빈 문자열로 보낸 복수 선택 파라미터는 생략과 같게 취급한다. 같은 쿼리 키를 반복하면 해석이 모호하므로 `400 MALFORMED_REQUEST`로 거부한다.
 
@@ -78,6 +79,7 @@ POST /api/search/chat             검색 전용 챗봇 질의
 - `time` 허용값: `MORNING`, `AFTERNOON`, `EVENING`. 경계는 §7의 추가 결정에 고정한다.
 - `performanceIds`는 1 이상 정수의 콤마 목록이고 원소는 최대 10개다. 11개 이상은 `422 VALIDATION_FAILED`, 비정수는 `400 MALFORMED_REQUEST`다.
 - `maxUnitPrice`는 원 단위 1 이상 정수이고 검증은 `quantity`와 같다(1 미만은 `422 VALIDATION_FAILED`).
+- `viewerAge`는 1 이상 정수(만 나이)이고 검증은 `quantity`와 같다.
 - `genres`에는 고정 허용값 집합이 **없다.** `performance.genre`에 적재된 문자열(`대중음악`, `뮤지컬` 등)을 그대로 쓰며 enum이 아니다(`SRCH-FLT-010`). 따라서 지금 매물이 없는 장르를 보내도 422가 아니라 **§4.3의 자동 해제 대상**이 되어 `clearedSelections`에 담기고 그 조건 없이 검색된다 — 다른 옵션형 필터와 같은 처리다(`SRCH-OPT-005`). 지금 매물이 있는 값은 §4의 `options.genres`가 알려준다. 구분자는 다른 복수 선택 파라미터와 같은 콤마이며, KOPIS 장르명에 콤마가 들어가지 않으므로 구분자가 값과 충돌하지 않는다.
 
 ### 2.2 결과 집합과 정렬 (`SRCH-FLT-002`, `SRCH-FLT-003`, `SRCH-FLT-006`)
@@ -177,6 +179,7 @@ DUTCH 매물의 유효단가는 페이지마다 다시 계산되므로, 페이�
 | `genres` | 콤마 목록 | N | 각 50자 이하 문자열(`performance.genre`의 컬럼 길이). enum이 아니므로 미등록 값은 422가 아니라 §4.3의 자동 해제 대상이다 |
 | `performanceIds` | 콤마 목록(정수) | N | 1 이상 정수, 최대 10개. 챗봇 응답의 `interpretation.filters`에서 온다(§5.8) |
 | `maxUnitPrice` | 정수 | N | 원 단위 1 이상. 장당 유효단가 상한 |
+| `viewerAge` | 정수 | N | 1 이상. 관람자 만 나이 |
 | `sort` | enum | N | `PRICE_ASC`만 허용. 기본값 `PRICE_ASC` |
 | `cursor` | 문자열 | N | 불투명 커서 |
 | `limit` | 정수 | N | 기본 20, 최대 100 |
@@ -264,7 +267,7 @@ GET /api/search/listings?dateFrom=2026-09-12&dateTo=2026-09-13&time=EVENING
 | `RATE_LIMITED` | 429 | 호출 제한 초과 |
 | `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
 
-- **요구사항**: SRCH-FLT-001 ~ SRCH-FLT-012, SRCH-OPT-005(자동 해제 후 재검색)
+- **요구사항**: SRCH-FLT-001 ~ SRCH-FLT-013, SRCH-OPT-005(자동 해제 후 재검색)
 
 ---
 
@@ -384,7 +387,7 @@ GET /api/search/filter-options?dateFrom=2026-09-12&dateTo=2026-09-13&time=EVENIN
 4. **한 회차에 한 축까지만 해제한다.** 사라진 값이 두 축 이상에 걸쳐 있으면 아무것도 해제하지 않고 현재 조건 그대로 0건을 반환한다(`clearedSelections`는 빈 배열이다). 자기 제외 집계는 교집합이 0이면 모든 축에서 비므로, 전부 제거하면 조건을 여러 개 건 요청이 조건과 무관한 전체 목록을 받게 된다. `dateFrom`·`dateTo`는 날짜 범위 하나이므로 함께 빠져도 한 축이다. 1번의 `seatTypes = [STANDING]` + `floors` 제거는 유령 옵션이 아니라 구조적 제거이므로 이 축 수에 세지 않는다.
 5. **남은 조건으로 집계와 검색을 그대로 수행해 같은 응답에 담는다.** 한 축을 제거하면 다시 집계하며, 더 이상 해제할 값이 없으면 끝낸다. 제거된 값을 다시 넣지 않으므로 반복은 유한하다. 사용자가 다시 요청할 필요가 없다.
 
-`maxFrontNumber`·`adjacentOnly`·`keyword`·`performanceIds`·`maxUnitPrice`는 옵션 목록에서 고르는 값이 아니므로 해제 대상이 아니다. 공연 집합이 빠지면 주제가 통째로 사라지므로, 넣은 공연의 매물이 모두 팔렸다면 0건이 맞는 답이다(`SRCH-FLT-011`). 앞의 세 조건 때문에 결과가 0건이 되는 것은 사용자가 직접 입력한 값의 결과이며 유령 옵션이 아니다.
+`maxFrontNumber`·`adjacentOnly`·`keyword`·`performanceIds`·`maxUnitPrice`·`viewerAge`는 옵션 목록에서 고르는 값이 아니므로 해제 대상이 아니다. 공연 집합이 빠지면 주제가 통째로 사라지므로, 넣은 공연의 매물이 모두 팔렸다면 0건이 맞는 답이다(`SRCH-FLT-011`). 앞의 세 조건 때문에 결과가 0건이 되는 것은 사용자가 직접 입력한 값의 결과이며 유령 옵션이 아니다.
 
 부수효과: 없음.
 
@@ -393,11 +396,11 @@ GET /api/search/filter-options?dateFrom=2026-09-12&dateTo=2026-09-13&time=EVENIN
 | `code` | HTTP | 발생 조건 |
 |---|---|---|
 | `MALFORMED_REQUEST` | 400 | 스키마에 없는 쿼리 파라미터(`sort`·`cursor`·`limit` 포함), 정수 파라미터에 비정수 문자열 |
-| `VALIDATION_FAILED` | 422 | `dateFrom > dateTo`, `time`·`seatTypes`·`deliveryMethods`의 허용 enum 위반, `maxFrontNumber`·`quantity`·`maxUnitPrice` 1 미만, `keyword`·`genres` 원소 길이 위반, `performanceIds` 11개 이상 |
+| `VALIDATION_FAILED` | 422 | `dateFrom > dateTo`, `time`·`seatTypes`·`deliveryMethods`의 허용 enum 위반, `maxFrontNumber`·`quantity`·`maxUnitPrice`·`viewerAge` 1 미만, `keyword`·`genres` 원소 길이 위반, `performanceIds` 11개 이상 |
 | `RATE_LIMITED` | 429 | 호출 제한 초과 |
 | `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
 
-- **요구사항**: SRCH-OPT-001, SRCH-OPT-002, SRCH-OPT-003, SRCH-OPT-004, SRCH-OPT-005, SRCH-OPT-006, SRCH-FLT-006, SRCH-FLT-010, SRCH-FLT-011, SRCH-FLT-012
+- **요구사항**: SRCH-OPT-001, SRCH-OPT-002, SRCH-OPT-003, SRCH-OPT-004, SRCH-OPT-005, SRCH-OPT-006, SRCH-FLT-006, SRCH-FLT-010, SRCH-FLT-011, SRCH-FLT-012, SRCH-FLT-013
 
 ---
 
@@ -441,13 +444,13 @@ GET /api/search/filter-options?dateFrom=2026-09-12&dateTo=2026-09-13&time=EVENIN
 | 6 | 해석 결과를 필터 칩으로 조립한다 | SRCH-BOT-009 |
 | 7 | 칩·미지원 표현·미해석 값·검색 결과를 한 응답에 담아 반환한다 | SRCH-BOT-009 |
 
-**LLM은 DB에 접근하지 않는다**(`SRCH-BOT-004`). 슬롯 호출에서 모델에게 주는 것은 사용자 문장·현재 시각·슬롯 스키마뿐이고, 4-1의 재정렬 호출에서는 서버가 고른 후보의 제목·장르·줄거리 목록뿐이며 모델은 목록 순번만 돌려준다. 어느 호출에도 도구 호출도 DB 커넥션도 주지 않는다. 모델은 문자열과 정해진 enum만 반환하며 DB 식별자를 만들지 않는다. 문자열을 실제 DB 값으로 해석하는 일은 전부 4단계의 서버가 한다. 모델이 `performanceId` 같은 식별자 필드를 반환하면 허용 필드가 아니므로 3단계에서 스키마 위반이다.
+**LLM은 DB에 접근하지 않는다**(`SRCH-BOT-004`). 슬롯 호출에서 모델에게 주는 것은 사용자 문장·현재 시각·슬롯 스키마뿐이고, 4-1의 재정렬 호출에서는 서버가 고른 후보의 제목·장르·줄거리 목록뿐이며 모델은 목록 순번과 근거 구절만 돌려준다. 어느 호출에도 도구 호출도 DB 커넥션도 주지 않는다. 모델은 문자열과 정해진 enum만 반환하며 DB 식별자를 만들지 않는다. 문자열을 실제 DB 값으로 해석하는 일은 전부 4단계의 서버가 한다. 모델이 `performanceId` 같은 식별자 필드를 반환하면 허용 필드가 아니므로 3단계에서 스키마 위반이다.
 
 **LLM 출력을 SQL이나 실행 명령으로 해석하지 않는다**(`SRCH-BOT-019`). 통과한 값은 전부 파라미터 바인딩으로만 쿼리에 들어가므로, 사용자 입력에 프롬프트 인젝션이 섞여도 검증된 검색 조건 밖의 동작은 일어나지 않는다. 에이전트 등록·구매·상담·SQL 생성 요청은 조건 변환을 수행하지 않고 미지원 표현으로 알린다(`SRCH-BOT-001`).
 
 ### 5.3 모델 출력 슬롯 스키마 (`SRCH-BOT-005`)
 
-Structured Outputs로 강제하는 스키마는 아래 열여덟 키로 **고정**한다(`themeQuery`·`maxUnitPrice`는 2026-09-25 추가). 스키마에 없는 키는 어떤 이유로도 추가하지 않으며, 필터가 늘어나면 스키마를 함께 늘리는 것이 유일한 확장 방법이다.
+Structured Outputs로 강제하는 스키마는 아래 열아홉 키로 **고정**한다(`themeQuery`·`maxUnitPrice`·`viewerAge`는 2026-09-25 추가). 스키마에 없는 키는 어떤 이유로도 추가하지 않으며, 필터가 늘어나면 스키마를 함께 늘리는 것이 유일한 확장 방법이다.
 
 ```json
 {
@@ -467,6 +470,7 @@ Structured Outputs로 강제하는 스키마는 아래 열여덟 키로 **고정
   "keyword": null,
   "themeQuery": null,
   "maxUnitPrice": null,
+  "viewerAge": null,
   "sort": "PRICE_ASC",
   "unsupportedExpressions": []
 }
@@ -492,10 +496,11 @@ Structured Outputs로 강제하는 스키마는 아래 열여덟 키로 **고정
 | `keyword` | `string` \| `null` | 1–100자 | 검색어 |
 | `themeQuery` | `string` \| `null` | 1–100자 | **공연 집합**(서버가 §5.8로 해석). 줄거리·분위기·주제를 말한 부분만 담는다 |
 | `maxUnitPrice` | `integer` \| `null` | 1 이상(원) | 장당 가격 상한. 총액과 매수를 함께 말하면 장당으로 나눈 값 |
+| `viewerAge` | `integer` \| `null` | 1 이상(만 나이) | 관람연령. 동반자 중 가장 어린 사람의 나이. 나이 없는 `아이`·`어린이`·`초등학생`은 7, `유아`·`미취학`·`아기`는 3(`SRCH-BOT-025`) |
 | `sort` | `string` | `PRICE_ASC`만 허용 | 정렬 지정(필터 아님) |
 | `unsupportedExpressions` | `string[]` | 각 1–50자 | 응답 구성 요소(필터 아님) |
 
-`unsupportedExpressions`와 `sort`를 뺀 열여섯 키가 열두 필터에 대응한다 — `performanceQuery`·`keyword`가 검색어에, `maxUnitPrice`가 장당 가격 상한에, `dateFrom`·`dateTo`·`time`이 공연 일시에, `seatTypes`·`seatGrades`가 좌석유형+등급에, `themeQuery`가 서버 해석을 거쳐 공연 집합에, 나머지 일곱이 각각 하나씩이다.
+`unsupportedExpressions`와 `sort`를 뺀 열일곱 키가 열세 필터에 대응한다 — `performanceQuery`·`keyword`가 검색어에, `maxUnitPrice`가 장당 가격 상한에, `viewerAge`가 관람연령에, `dateFrom`·`dateTo`·`time`이 공연 일시에, `seatTypes`·`seatGrades`가 좌석유형+등급에, `themeQuery`가 서버 해석을 거쳐 공연 집합에, 나머지 일곱이 각각 하나씩이다.
 
 배열 슬롯의 빈 배열과 스칼라 슬롯의 `null`은 "조건 없음"이라는 같은 뜻이다. `sort`는 허용값이 하나뿐이므로 실질적으로 상수이며, `PRICE_DESC` 같은 값이 오면 enum 위반으로 §5.6이 작동한다.
 
@@ -521,6 +526,7 @@ Structured Outputs로 강제하는 스키마는 아래 열여덟 키로 **고정
 |---|---|---|
 | 의미가 하나로 확정되는 표현(`싼 것` → `sort = PRICE_ASC`, `연석` → `adjacentOnly = true`) | 필터 값으로 정규화한다 | SRCH-BOT-012 |
 | 기준이 없는 표현(`좋은 자리`, `앞쪽`, `적당한 가격`) | 어떤 숫자 조건도 만들지 않고 `unsupportedExpressions`에 담는다. `앞쪽`을 앞번호 상한 10으로 바꾸는 추측은 사용자가 요청하지 않은 조건을 몰래 거는 것이며, 그 조건 때문에 빠진 매물을 사용자는 볼 수 없다 | SRCH-BOT-013 |
+| 같이 볼 사람의 나이(`7살 아이랑`, `중학생 딸이랑`, `아이랑`) | `viewerAge`에 만 나이를 담아 관람연령 필터로 건다(`SRCH-FLT-013`). 칩 라벨은 `만 7세 관람 가능`이다 | SRCH-BOT-025 |
 | 금액이 있는 가격 상한(`10만 원 이하`, `두 장에 20만 원 이하`) | `maxUnitPrice`에 장당 금액을 담아 필터로 건다(`SRCH-FLT-012`). 금액이 없는 가격 표현(`적당한 가격`)은 `NO_CRITERION`이다 | SRCH-BOT-014 |
 | 검색이 아닌 요청(자동구매 등록·구매·상담·SQL 생성) | 조건 변환을 수행하지 않고 `unsupportedExpressions`에 담는다. 어떤 상태도 바꾸지 않는다 | SRCH-BOT-001 |
 | DB에 없는 공연명·회차·등급·거래방식·장르 (주제는 §5.8) | 그 조건만 빼고 `unresolvedValues`에 담는다. 공연명은 `performance.title`·`performance.venue_name`·`performance.cast_names` 중 하나에 부분 일치, 회차는 `dateFrom`·`dateTo`·`time`에 맞는 `performance_session` 존재 여부(시간대만 안 맞으면 `time`만, 날짜부터 없으면 날짜 범위와 시간대 전부), 등급·구역·거래방식·장르는 유통 중인 매물이 실제로 가진 값과 대조한다. 매물에 없는 구역이 공연명·공연장명에 맞고 검색어가 비어 있으면 검색어로 옮긴다(모델이 `대학로`·`부산`을 구역으로 옮기는 경우). 미지원 표현과 원인이 다르므로 별도 목록으로 구분한다 | SRCH-BOT-007 |
@@ -566,6 +572,7 @@ Structured Outputs로 강제하는 스키마는 아래 열여덟 키로 **고정
       "genres": [],
       "performanceIds": [],
       "maxUnitPrice": null,
+      "viewerAge": null,
       "sort": "PRICE_ASC"
     }
   },
@@ -634,6 +641,7 @@ Structured Outputs로 강제하는 스키마는 아래 열여덟 키로 **고정
       "genres": [],
       "performanceIds": [],
       "maxUnitPrice": null,
+      "viewerAge": null,
       "sort": "PRICE_ASC"
     }
   },
@@ -669,7 +677,7 @@ Structured Outputs로 강제하는 스키마는 아래 열여덟 키로 **고정
 | `RATE_LIMITED` | 429 | 호출 제한 초과 |
 | `INTERNAL_ERROR` | 500 | 그 외 서버 실패. **모델 타임아웃·API 오류·스키마 위반은 여기 해당하지 않는다** — 그 셋은 §5.6의 대체 경로로 `200 OK`를 반환한다 |
 
-- **요구사항**: SRCH-BOT-001 ~ SRCH-BOT-024, SRCH-FLT-001 ~ SRCH-FLT-012(같은 검색 서비스 재사용)
+- **요구사항**: SRCH-BOT-001 ~ SRCH-BOT-025, SRCH-FLT-001 ~ SRCH-FLT-013(같은 검색 서비스 재사용)
 
 ### 5.8 주제 해석 (`SRCH-BOT-022`, `SRCH-BOT-023`, `SRCH-BOT-024`)
 
@@ -677,11 +685,11 @@ Structured Outputs로 강제하는 스키마는 아래 열여덟 키로 **고정
 
 **슬롯 호출(§5.2 2단계)과 동시에 시작한다.** 주제 해석은 `themeQuery`를 모르는 채로 요청 문장 전체로 돌고, 슬롯 결과의 `themeQuery`가 `null`이면 결과를 버린다.
 
-1. **후보 모집단.** `AVAILABLE` 매물이 하나 이상 있고 `synopsis_embedding_model`이 설정된 임베딩 모델과 같은 공연.
-2. **임베딩.** 요청 문장을 설정된 임베딩 모델(기본 `text-embedding-3-large`, SSAFY GMS 프록시)로 한 번 임베딩하고, 모집단의 `synopsis_embedding`과 코사인 유사도로 상위 후보를 뽑는다(기본 30개). 공연 수가 수천 건 규모라 별도 벡터 저장소 없이 서버가 메모리에서 전수 비교한다.
-3. **재정렬.** 후보를 `[0] 제목 (장르): 줄거리` 목록으로 만들어 모델에 넘기고, 요청의 줄거리·분위기·주제에 맞는 것을 맞는 순서대로 최대 10개의 **순번**으로 받는다(Structured Outputs, 정수 배열 하나). 날짜·좌석·매수 조건은 무시하라고 지시한다. 목록 밖 순번과 중복은 버린다.
+1. **후보 모집단.** `AVAILABLE` 매물이 하나 이상 있고 `synopsis_embedding_model`이 설정된 임베딩 모델과 같은 공연. 줄거리가 없는 음악 공연은 제목·장르·출연진으로 임베딩돼 있고, 재정렬 목록에는 줄거리 자리에 `출연: …`이 들어간다.
+2. **임베딩.** 요청 문장을 설정된 임베딩 모델(기본 `text-embedding-3-large`, SSAFY GMS 프록시)로 한 번 임베딩하고, 모집단의 `synopsis_embedding`과 코사인 유사도로 후보를 뽑는다. 줄거리·소개 문장이 있는 공연에서 20개, 제목·출연진만 있는 음악 공연에서 10개를 **따로** 뽑는다 — 섞어서 30개를 뽑으면 제목에 `사랑`·`조선`이 든 음악 공연 1,216개가 앞을 채워 줄거리 공연이 후보에 들지 못했다(평가 세트 `퀴어 작품`의 정답이 32위, `조선·일제강점기`의 정답이 95위). 공연 수가 수천 건 규모라 별도 벡터 저장소 없이 서버가 메모리에서 전수 비교한다.
+3. **재정렬.** 후보를 `[0] 제목 (장르): 줄거리` 목록(줄거리는 앞 300자)으로 만들어 모델에 넘기고, 요청의 줄거리·분위기·주제에 맞는 것을 맞는 순서대로 최대 10개 받는다(Structured Outputs, `{ id, evidence }` 배열). `evidence`는 그 후보가 맞는 근거를 후보 설명에서 글자 그대로 옮긴 구절이다(음악 공연이면 제목·출연진의 아티스트 이름). **서버는 공백만 무시하고 그 구절이 후보 설명에 실제로 있는지 대조해, 없으면 그 후보를 버린다.** 날짜·좌석·매수 조건은 무시하라고 지시한다. 목록 밖 순번과 중복도 버린다.
 4. **마감.** 요청 시작부터 설정된 시간(기본 5초)까지만 기다린다. 두 호출 모두 재시도하지 않는다.
-5. **결과.** 슬롯의 `genres`가 해석됐으면 고른 공연 중 그 장르만 남긴다. 남은 공연의 식별자를 `interpretation.filters.performanceIds`에 넣고, 칩 하나를 `{ "filter": "performanceIds", "value": [301, 318, 322], "label": "주제 · 애절한 사랑 이야기", "source": "themeQuery" }`로 만든다(라벨은 `themeQuery` 문구). 다음 페이지와 칩 수정은 이 필터로 `GET /api/search/listings`를 부르며 모델을 다시 부르지 않는다(`SRCH-BOT-023`).
+5. **결과.** 슬롯의 `genres`가 해석됐으면 고른 공연 중 그 장르만 남긴다. 남은 것이 없으면 그 장르의 공연만으로 2~3단계를 한 번 더 한다 — 임베딩은 다시 부르지 않고 재정렬만 한 번 더 부른다. 남은 공연의 식별자를 `interpretation.filters.performanceIds`에 넣고, 칩 하나를 `{ "filter": "performanceIds", "value": [301, 318, 322], "label": "주제 · 애절한 사랑 이야기", "source": "themeQuery" }`로 만든다(라벨은 `themeQuery` 문구). 다음 페이지와 칩 수정은 이 필터로 `GET /api/search/listings`를 부르며 모델을 다시 부르지 않는다(`SRCH-BOT-023`).
 
 | 상황 | 처리 |
 |---|---|
@@ -717,11 +725,12 @@ Structured Outputs로 강제하는 스키마는 아래 열여덟 키로 **고정
 | SRCH-FLT-010 | `GET /api/search/listings`, `GET /api/search/filter-options` | §2.1 #10, §4.2 `options.genres` — `performance.genre` 완전 일치, NULL은 어떤 선택에도 미포함 |
 | SRCH-FLT-011 | `GET /api/search/listings`, `GET /api/search/filter-options` | §2.1 #11 — `performance.id` IN, 최대 10개, 옵션 목록 없음, 자동 해제 없음 |
 | SRCH-FLT-012 | `GET /api/search/listings`, `GET /api/search/filter-options` | §2.1 #12 — 조회 시각 유효단가 ≤ `maxUnitPrice`, 옵션·자동 해제 없음 |
+| SRCH-FLT-013 | `GET /api/search/listings`, `GET /api/search/filter-options` | §2.1 #13 — `min_age_months` ≤ `viewerAge × 12` 또는 NULL, 옵션·자동 해제 없음 |
 | SRCH-BOT-001 | `POST /api/search/chat` | §5.2, §5.6 — 조건 변환만 수행. 등록·구매·상담·SQL 요청은 `OUT_OF_SCOPE` |
 | SRCH-BOT-002 | `POST /api/search/chat` | §5.2 2단계 — 설정된 OpenAI 규격 엔드포인트의 Structured Outputs, 공급자 분기 없음 |
 | SRCH-BOT-003 | `POST /api/search/chat` | §5.1, §5.2 1단계 — 1–200자 검증, 위반 시 모델 미호출 `422 CHAT_QUERY_INVALID` |
 | SRCH-BOT-004 | `POST /api/search/chat` | §5.2 — 모델에 DB 접근 수단을 주지 않고 식별자 필드는 스키마 위반 |
-| SRCH-BOT-005 | `POST /api/search/chat` | §5.3 — 고정 열여덟 키 |
+| SRCH-BOT-005 | `POST /api/search/chat` | §5.3 — 고정 열아홉 키 |
 | SRCH-BOT-006 | `POST /api/search/chat` | §5.2 3단계, §5.3 검증표 |
 | SRCH-BOT-007 | `POST /api/search/chat` | §5.2 4단계, §5.7 `unresolvedValues` |
 | SRCH-BOT-008 | `POST /api/search/chat` | §5.2 5단계 — §3과 같은 검색 서비스, 전용 쿼리 경로 없음 |
@@ -738,9 +747,10 @@ Structured Outputs로 강제하는 스키마는 아래 열여덟 키로 **고정
 | SRCH-BOT-019 | `POST /api/search/chat` | §5.2 — 파라미터 바인딩만, SQL·명령 해석 없음 |
 | SRCH-BOT-020 | `POST /api/search/chat` | §5.7 — `totalCount` |
 | SRCH-BOT-021 | `POST /api/search/chat` | §5.7 — `refinements[]` |
-| SRCH-BOT-022 | `POST /api/search/chat` | §5.8 1~3 — 매물 있는 공연의 줄거리 임베딩 후보, 모델은 순번만 반환 |
+| SRCH-BOT-022 | `POST /api/search/chat` | §5.8 1~3 — 매물 있는 공연의 줄거리 임베딩 후보(줄거리 20·제목 10), 모델은 순번과 근거 구절을 반환하고 서버가 구절을 대조 |
 | SRCH-BOT-023 | `POST /api/search/chat`, `GET /api/search/listings` | §5.8 4 — `themeQuery` 칩과 `performanceIds`, 이후 요청은 모델 호출 없음 |
 | SRCH-BOT-024 | `POST /api/search/chat` | §5.8 4·표 — 요청 시작부터 센 마감, 재시도 없음, 재정렬 실패는 임베딩 순서, 임베딩 실패는 `UNAVAILABLE` |
+| SRCH-BOT-025 | `POST /api/search/chat` | §5.3 `viewerAge`, §5.6 — 동반자 나이는 관람연령 필터, 나이 없는 아이·유아는 기본값 |
 
 ---
 

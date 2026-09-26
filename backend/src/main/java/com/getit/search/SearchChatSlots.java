@@ -7,11 +7,11 @@ import java.util.Map;
 import java.util.Set;
 import tools.jackson.databind.JsonNode;
 
-/** SRCH-BOT-005/006: 모델이 지켜도 서버가 열여덟 슬롯을 다시 엄격하게 검증한다. */
+/** SRCH-BOT-005/006: 모델이 지켜도 서버가 열아홉 슬롯을 다시 엄격하게 검증한다. */
 record SearchChatSlots(String performanceQuery, LocalDate dateFrom, LocalDate dateTo, String time,
         List<String> seatTypes, List<String> seatGrades, List<Integer> floors, List<String> zones,
         Integer maxFrontNumber, Integer quantity, boolean adjacentOnly, List<String> deliveryMethods,
-        List<String> genres, String keyword, String themeQuery, Integer maxUnitPrice, String sort,
+        List<String> genres, String keyword, String themeQuery, Integer maxUnitPrice, Integer viewerAge, String sort,
         List<String> unsupportedExpressions) {
     private static final Set<String> TIMES = Set.of("MORNING", "AFTERNOON", "EVENING");
     private static final Set<String> SEATS = Set.of("RESERVED", "STANDING");
@@ -41,6 +41,8 @@ record SearchChatSlots(String performanceQuery, LocalDate dateFrom, LocalDate da
                 string(json.get("themeQuery"), 100, null),
                 // SRCH-BOT-014: 금액이 있는 상한만 장당 원 단위로 온다.
                 integer(json.get("maxUnitPrice")),
+                // SRCH-BOT-025: 관람자 나이(만). 나이를 말하지 않은 "아이"는 프롬프트가 정한 기본값이 온다.
+                integer(json.get("viewerAge")),
                 requiredString(json.get("sort"), 30, Set.of("PRICE_ASC")),
                 strings(json.get("unsupportedExpressions"), 50, null));
     }
@@ -107,6 +109,7 @@ record SearchChatSlots(String performanceQuery, LocalDate dateFrom, LocalDate da
         p.put("keyword", nullableString(100));
         p.put("themeQuery", nullableString(100));
         p.put("maxUnitPrice", Map.of("type", List.of("integer", "null"), "minimum", 1));
+        p.put("viewerAge", Map.of("type", List.of("integer", "null"), "minimum", 1));
         p.put("sort", Map.of("type", "string", "enum", List.of("PRICE_ASC")));
         p.put("unsupportedExpressions", array(Map.of("type", "string", "minLength", 1, "maxLength", 50)));
         return Map.of("type", "object", "properties", p, "required", List.copyOf(p.keySet()), "additionalProperties", false);

@@ -170,6 +170,7 @@ function toFilters(interpretation: Awaited<ReturnType<typeof catalogApi.searchCh
     genres: interpreted.genres,
     performanceIds: interpreted.performanceIds?.length ? interpreted.performanceIds : undefined,
     maxUnitPrice: interpreted.maxUnitPrice ?? undefined,
+    viewerAge: interpreted.viewerAge ?? undefined,
     theme: interpreted.performanceIds?.length ? theme : undefined,
     sort: interpreted.sort ?? undefined,
   } satisfies SearchFilters
@@ -255,6 +256,7 @@ export function chipsOf(filters: SearchFilters): SearchChip[] {
   if (filters.quantity) add('quantity', filters.quantity, `${filters.quantity}매`)
   if (filters.adjacentOnly) add('adjacentOnly', true, '연석만 보기')
   if (filters.maxUnitPrice) add('maxUnitPrice', filters.maxUnitPrice, `장당 ${filters.maxUnitPrice.toLocaleString('ko-KR')}원 이하`)
+  if (filters.viewerAge) add('viewerAge', filters.viewerAge, `만 ${filters.viewerAge}세 관람 가능`)
   return chips
 }
 
