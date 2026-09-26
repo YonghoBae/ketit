@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import Button from './Button'
-import { validateAttachmentBytes, validateAttachments, type AttachmentRule } from './attachmentPolicy'
+import { needsPreparing, prepareAttachments, validateAttachmentBytes, validateAttachments, type AttachmentRule } from './attachmentPolicy'
 import { CameraIcon } from '../../AppShell/icons'
 
 type Props = {
@@ -35,14 +35,23 @@ export default function FileAttachment({ label, value, onChange, rules, hint, di
   const input = useRef<HTMLInputElement>(null)
   const [rejection, setRejection] = useState('')
   const [over, setOver] = useState(false)
+  const [preparing, setPreparing] = useState(false)
   // 터치 기기에는 끌어다 놓을 곳이 없다. OS 선택기가 카메라·앨범을 여는 것에 맞춰 부른다.
   const [touch] = useState(() => !!window.matchMedia?.('(pointer: coarse)').matches)
   const video = rules.some((rule) => rule.mimeTypes.some((type) => type.startsWith('video/')))
-  const locked = disabled || busy
+  const locked = disabled || busy || preparing
   const feedback = [rejection, error].filter(Boolean).join(' ')
   const add = (selected: FileList | File[] | null) => {
     if (locked || !selected?.length) return
-    const added = Array.from(selected)
+    const picked = Array.from(selected)
+    // 5MB를 넘는 폰 원본도 받도록 먼저 기기에서 줄인다. 줄일 수 없는 환경이면 비동기 없이 바로 검증한다.
+    if (!needsPreparing(picked, rules)) { check(picked); return }
+    setPreparing(true)
+    void prepareAttachments(picked, rules)
+      .then(check, () => check(picked))
+      .finally(() => setPreparing(false))
+  }
+  const check = (added: File[]) => {
     // 한 장만 받는 칸(OCR)은 새로 고르면 바꾼다. 더해 붙이면 늘 개수 초과로 거절돼 `빼기`를 먼저 눌러야 했다.
     const single = rules.reduce((sum, rule) => sum + rule.maxCount, 0) === 1
     const next = single ? added : [...value, ...added]
@@ -64,7 +73,7 @@ export default function FileAttachment({ label, value, onChange, rules, hint, di
     onDrop: (event: React.DragEvent) => { event.preventDefault(); setOver(false); void add(event.dataTransfer.files) },
   }
   return (
-    <fieldset className={compact ? 'contents' : 'min-w-0 space-y-3'} aria-busy={busy || undefined}>
+    <fieldset className={compact ? 'contents' : 'min-w-0 space-y-3'} aria-busy={busy || preparing || undefined}>
       <legend className={compact ? 'sr-only' : 'mb-2 text-sm font-bold text-ink'}>{label}</legend>
       <p id={`${id}-hint`} className={compact ? 'sr-only' : 'text-xs leading-relaxed text-ink-secondary'}>
         {rules.map((rule) => `${rule.label} 최대 ${rule.maxCount}개 · 개당 ${rule.maxBytes / (1024 * 1024)}MB`).join(' / ')}
@@ -82,7 +91,7 @@ export default function FileAttachment({ label, value, onChange, rules, hint, di
             {!touch && <p className="text-sm text-ink">{over ? '여기에 놓으세요' : '파일을 여기에 끌어다 놓거나'}</p>}
             <Button id={`${id}-select`} variant="secondary" disabled={locked} onClick={() => input.current?.click()} aria-describedby={`${id}-hint${feedback ? ` ${id}-error` : ''}`}>{touch ? video ? '촬영·앨범에서 선택' : '사진 찍기·앨범에서 선택' : '파일 선택'}</Button>
           </div>}
-      <p role="status" className={compact && !busy && !value.length ? 'sr-only' : `${compact ? 'col-span-3' : ''} text-xs text-ink-secondary`}>{busy ? '업로드 중입니다.' : `선택한 파일 ${value.length}개`}</p>
+      <p role="status" className={compact && !busy && !preparing && !value.length ? 'sr-only' : `${compact ? 'col-span-3' : ''} text-xs text-ink-secondary`}>{busy ? '업로드 중입니다.' : preparing ? '사진을 줄이는 중이에요.' : `선택한 파일 ${value.length}개`}</p>
       {value.length > 0 && <ul className={compact ? 'col-span-3 flex gap-2 overflow-x-auto' : 'space-y-2'} aria-label="선택한 파일">
         {value.map((file, index) => <li key={`${file.name}-${file.lastModified}-${index}`} className={`flex min-w-0 items-center gap-3 rounded-md border border-line bg-surface ${compact ? 'shrink-0 gap-2 p-1.5' : 'p-3'}`}>
           <AttachmentPreview file={file} compact={compact} />

@@ -5,9 +5,12 @@ import Button from '../common/Button'
 import { cardClass } from '../my/ui'
 import { profileWorkspace } from './workspace'
 import Avatar from './Avatar'
+import { downscaleImage } from '../common/downscaleImage'
 
 const MAX_PROFILE_IMAGE_BYTES = 5 * 1024 * 1024
-const PROFILE_IMAGE_TYPES = new Set(['image/jpeg', 'image/png'])
+const PROFILE_IMAGE_TYPES = ['image/jpeg', 'image/png']
+/** 서버가 어차피 256×256으로 바꿔 저장하므로(`ACC-PROF-006`) 긴 변 1024px이면 충분하다. */
+const PROFILE_IMAGE_MAX_EDGE = 1024
 
 /**
  * 프로필 사진 등록·교체·삭제(`ACC-PROF-006`).
@@ -34,21 +37,20 @@ export default function ProfileImageCard({
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
 
-  async function upload(file: File | undefined) {
-    if (!file || busy) return
-    setNotice(''); setError('')
-    if (file.size > MAX_PROFILE_IMAGE_BYTES) {
-      setError('프로필 사진은 5MB 이하만 등록할 수 있어요.')
-      if (input.current) input.current.value = ''
-      return
-    }
-    if (!PROFILE_IMAGE_TYPES.has(file.type)) {
-      setError('JPEG 또는 PNG 형식의 사진만 등록할 수 있어요.')
-      if (input.current) input.current.value = ''
-      return
-    }
-    setBusy(true)
+  async function upload(picked: File | undefined) {
+    if (!picked || busy) return
+    setNotice(''); setError(''); setBusy(true)
     try {
+      // 폰 원본은 5MB를 쉽게 넘는다. 먼저 기기에서 줄이고, 줄이지 못했거나 줄여도 크면 아래에서 거절한다.
+      const file = await downscaleImage(picked, { maxEdge: PROFILE_IMAGE_MAX_EDGE, maxBytes: MAX_PROFILE_IMAGE_BYTES, acceptTypes: PROFILE_IMAGE_TYPES })
+      if (file.size > MAX_PROFILE_IMAGE_BYTES) {
+        setError('프로필 사진은 5MB 이하만 등록할 수 있어요.')
+        return
+      }
+      if (!PROFILE_IMAGE_TYPES.includes(file.type)) {
+        setError('JPEG 또는 PNG 형식의 사진만 등록할 수 있어요.')
+        return
+      }
       const next = await profileWorkspace.uploadProfileImage(token, file)
       onChanged(next)
       setNotice('사진을 저장했습니다.')
