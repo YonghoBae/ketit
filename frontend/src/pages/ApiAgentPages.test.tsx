@@ -1011,7 +1011,7 @@ describe('ApiAgentListPage', () => {
     await user.click(await screen.findByRole('button', { name: '취소할게요' }))
     await waitFor(() => expect(requests.some(({ url, init }) => url.includes('/api/automatic-purchases/4821?version=0') && init?.method === 'DELETE')).toBe(true))
     expect(await screen.findByText('자동구매를 취소했습니다.')).toBeInTheDocument()
-    expect(screen.getByText('지금 기다리는 자동구매가 없어요.')).toBeInTheDocument()
+    expect(screen.getByText('지금 기다리는 자동구매가 없어요')).toBeInTheDocument()
   })
 })
 
