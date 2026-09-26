@@ -31,6 +31,11 @@ public class SearchService {
         this.cursors = cursors;
     }
 
+    /** 조건을 통과한 매물이 있는 공연 식별자. 자동 해제는 하지 않는다 — 호출자가 이미 값을 대조했다. */
+    public List<Long> performanceIds(SearchFilters filters) {
+        return repository.performanceIds(filters, Instant.now());
+    }
+
     public SearchResponse.Page search(SearchFilters filters, String cursor, int limit) {
         PriceCursorCodec.Cursor decoded = cursors.decode(cursor);
         Resolved resolved = resolve(filters, Instant.now());

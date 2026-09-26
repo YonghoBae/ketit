@@ -11,6 +11,7 @@ import argparse
 import datetime as dt
 import json
 import pathlib
+import re
 import sys
 import time
 import urllib.error
@@ -51,6 +52,19 @@ def titles(response):
     return list(dict.fromkeys(i["performanceTitle"] for i in response["search"]["items"]))
 
 
+def work(title):
+    """지역·회차 표기를 뗀 작품 이름. ThemeResolver.work와 같은 규칙이다."""
+    plain = re.sub(r"\[[^\[\]]*\]", " ", re.sub(r"\([^()]*\)", " ", title))
+    return re.sub(r"\s+", " ", plain).strip()
+
+
+def picked_titles(base, ids):
+    """주제가 고른 공연 전부의 제목. 첫 페이지만 보면 재현율이 낮게 잡힌다. 목록 API는 모델을 부르지 않는다."""
+    url = f"{base}/api/search/listings?limit=100&performanceIds=" + ",".join(map(str, ids))
+    page = json.load(urllib.request.urlopen(url, timeout=30))
+    return list(dict.fromkeys(i["performanceTitle"] for i in page["items"]))
+
+
 def grade_slot(case, response):
     f = response["interpretation"]["filters"]
     misses = []
@@ -73,11 +87,23 @@ def grade_slot(case, response):
     return {"pass": not misses, "misses": misses}
 
 
-def grade_theme(case, response):
-    got = titles(response) if response["interpretation"]["filters"].get("performanceIds") else []
-    matched = [t for t in got if any(r in t for r in case["relevant"])]
+def grade_theme(case, response, base):
+    ids = response["interpretation"]["filters"].get("performanceIds") or []
+    got = picked_titles(base, ids) if ids else []
+    def hit(t):
+        if "works" in case:
+            return work(t) in case["works"]
+        return any(r in t for r in case["relevant"]) and not any(x in t for x in case.get("exclude", []))
+    # 판정을 못 한 작품(unsure)은 맞은 것도 틀린 것도 아니다 — 정밀도 분모에서 뺀다.
+    got = [t for t in got if work(t) not in case.get("unsure", [])]
+    matched = [t for t in got if hit(t)]
+    works = {work(t) for t in matched}
+    # 챗봇은 공연을 최대 30개 담지만 사람이 보는 앞쪽은 10개 안팎이다. 정답이 많은 질문도 10개를 찾으면 만점이다.
+    total = len(case["works"]) if "works" in case else case.get("relevantWorks", len(works))
+    want = min(total or 1, 10)
     return {"pass": bool(matched), "returned": len(got), "matched": len(matched),
-            "precision": round(len(matched) / len(got), 2) if got else 0.0, "titles": got}
+            "precision": round(len(matched) / len(got), 2) if got else 0.0,
+            "recall": round(min(len(works), want) / want, 2), "titles": got}
 
 
 def main():
@@ -102,9 +128,10 @@ def main():
         if response.get("fallback"):
             result = {"pass": False, "misses": [f"fallback {response['fallback'].get('reason')}"]}
         else:
-            result = (grade_slot if case["type"] == "slot" else grade_theme)(case, response)
+            result = grade_slot(case, response) if case["type"] == "slot" else grade_theme(case, response, args.base)
         results.append({"id": case["id"], "q": case["q"], "seconds": elapsed, **result})
-        detail = result.get("misses") or (f"{result['matched']}/{result['returned']} {result['titles'][:4]}" if "titles" in result else "")
+        detail = result.get("misses") or (f"정밀 {result['matched']}/{result['returned']} 재현 {result['recall']:.0%} {result['titles'][:4]}"
+                                          if "titles" in result else "")
         print(f"{'✓' if result['pass'] else '✗'} {case['id']} {case['q']} ({elapsed}s) — {detail}", flush=True)
 
     slots = [r for r in results if r["id"].startswith("S")]
@@ -112,7 +139,8 @@ def main():
     print(f"\nslot {sum(r['pass'] for r in slots)}/{len(slots)}", end="")
     if themes:
         print(f" · theme 적중 {sum(r['pass'] for r in themes)}/{len(themes)}"
-              f" · 평균 정밀도 {sum(r['precision'] for r in themes) / len(themes):.0%}", end="")
+              f" · 평균 정밀도 {sum(r['precision'] for r in themes) / len(themes):.0%}"
+              f" · 평균 재현율 {sum(r['recall'] for r in themes) / len(themes):.0%}", end="")
     print(f" · 최대 {max(r['seconds'] for r in results)}s")
     json.dump(results, open(args.out, "w"), ensure_ascii=False, indent=1)
     return 0 if all(r["pass"] for r in results) else 1

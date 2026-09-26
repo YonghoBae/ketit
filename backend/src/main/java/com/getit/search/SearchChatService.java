@@ -17,7 +17,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
@@ -163,19 +162,11 @@ public class SearchChatService {
 
     public SearchChatResponse chat(long userId, SearchChatRequest request, Instant now) {
         rateLimit.acquire(userId, now);
-        // SRCH-BOT-022: 주제 해석은 슬롯 호출과 동시에 시작한다. 슬롯에 주제가 없으면 결과를 버린다.
-        Instant until = themes.deadlineFrom(Instant.now());
-        CompletableFuture<ThemeResolver.Outcome> theme = themes.start(request.query(), until);
         OpenAiSearchClient.Result result = client.interpret(request.query(), now, catalogPrompt());
         if (result.failure() != null) {
-            theme.cancel(true);
             return fallback(request, result.failure());
         }
-        if (result.slots().themeQuery() == null) {
-            theme.cancel(true);
-            return interpret(request, result.slots(), null, until);
-        }
-        return interpret(request, result.slots(), themes.await(theme, until), until);
+        return interpret(request, result.slots());
     }
 
     /** §5.6 대체 경로 — 원문 전체를 검색어 하나로 삼아 같은 검색을 돈다. HTTP 200이다. */
@@ -188,8 +179,7 @@ public class SearchChatService {
                 new Fallback(reason, FALLBACK_NOTICE), filters, request.limit());
     }
 
-    private SearchChatResponse interpret(SearchChatRequest request, SearchChatSlots slots, ThemeResolver.Outcome theme,
-            Instant until) {
+    private SearchChatResponse interpret(SearchChatRequest request, SearchChatSlots slots) {
         List<Chip> chips = new ArrayList<>();
         List<Unresolved> unresolved = new ArrayList<>();
         List<Unsupported> unsupported = new ArrayList<>();
@@ -287,20 +277,23 @@ public class SearchChatService {
             }
         }
 
-        // §5.8 — 주제. 고른 공연 중 해석된 장르만 남기고, 남은 것이 없으면 없는 주제다(SRCH-BOT-007).
+        SearchFilters certain = new SearchFilters(dateFrom, dateTo, time, slots.seatTypes(),
+                grades, slots.floors(), zones, slots.maxFrontNumber(), slots.quantity(), slots.adjacentOnly(),
+                keyword, deliveryMethods, genres, List.of(), slots.maxUnitPrice(), slots.viewerAge());
+
+        // §5.8 — 주제. 확실한 조건을 통과한 매물이 있는 공연 안에서만 판정한다(SRCH-BOT-022). 조건만으로 0건이면
+        // 판정할 공연이 없으니 부르지 않는다 — 결과가 0건인 이유는 조건이다.
         List<Long> performanceIds = List.of();
-        if (theme != null) {
-            if (theme.unavailable()) {
-                unresolved.add(new Unresolved("themeQuery", slots.themeQuery(), "UNAVAILABLE"));
-            } else {
-                performanceIds = inGenres(theme, genres);
-                if (performanceIds.isEmpty() && !genres.isEmpty()) {
-                    // 장르 없이 뽑은 후보에 그 장르가 없었다. 그 장르 안에서 한 번 더 고른다(§5.8).
-                    performanceIds = inGenres(themes.within(theme, genres, until), genres);
-                }
-                if (performanceIds.isEmpty()) {
+        if (slots.themeQuery() != null) {
+            List<Long> scope = search.performanceIds(certain);
+            if (!scope.isEmpty()) {
+                ThemeResolver.Outcome theme = themes.judge(slots.themeQuery(), scope, themes.deadlineFrom(Instant.now()));
+                if (theme.unavailable()) {
+                    unresolved.add(new Unresolved("themeQuery", slots.themeQuery(), "UNAVAILABLE"));
+                } else if (theme.performanceIds().isEmpty()) {
                     unresolved.add(new Unresolved("themeQuery", slots.themeQuery(), "NOT_FOUND"));
                 } else {
+                    performanceIds = theme.performanceIds();
                     chips.add(new Chip("performanceIds", performanceIds, "주제 · " + slots.themeQuery(), "themeQuery"));
                 }
             }
@@ -316,11 +309,6 @@ public class SearchChatService {
         }
         return respond(new Interpretation(List.copyOf(chips), AppliedFilters.of(filters)),
                 List.copyOf(unsupported), List.copyOf(unresolved), null, filters, request.limit());
-    }
-
-    private static List<Long> inGenres(ThemeResolver.Outcome theme, List<String> genres) {
-        return theme.picks().stream().filter(e -> genres.isEmpty() || genres.contains(e.genre()))
-                .map(ThemeResolver.Entry::performanceId).toList();
     }
 
     /**

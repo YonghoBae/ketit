@@ -20,8 +20,6 @@ import org.springframework.stereotype.Component;
 public class SynopsisEmbeddingJob {
     private static final Duration CALL_LIMIT = Duration.ofSeconds(10);
     /** 줄거리 없이도 임베딩하는 장르. 이 장르의 분위기는 아티스트의 음악 스타일이다(SRCH-BOT-022). */
-    static final List<String> MUSIC_GENRES = List.of("대중음악", "서양음악(클래식)", "한국음악(국악)");
-
     static String text(String title, String genre, String synopsis, String cast) {
         String head = title + " (" + genre + "). ";
         if (synopsis != null) return head + synopsis;
@@ -34,8 +32,9 @@ public class SynopsisEmbeddingJob {
     private final int batchSize;
     private final AtomicBoolean running = new AtomicBoolean();
 
+    /** 배치 기본 500: 배포 직후 소개 문구·제목 약 1,200건을 50건씩 채우면 4시간이 걸렸다. 호출은 여전히 한 건씩이다. */
     public SynopsisEmbeddingJob(JdbcClient jdbc, OpenAiEmbeddingClient embeddings, ThemeResolver themes,
-            @Value("${getit.search.synopsis-embedding.batch-size:50}") int batchSize) {
+            @Value("${getit.search.synopsis-embedding.batch-size:500}") int batchSize) {
         this.jdbc = jdbc;
         this.embeddings = embeddings;
         this.themes = themes;
@@ -61,17 +60,18 @@ public class SynopsisEmbeddingJob {
     int run() {
         record Row(long id, String title, String genre, String synopsis, String cast) {
         }
-        // 줄거리가 있는 공연, 그리고 줄거리가 없어도 매물이 있는 음악 공연(PERF-SYNOP-003). 콘서트 소개 이미지는
-        // 대부분 안내문이라 줄거리·소개가 32%뿐이었다. 음악 공연은 제목·출연진의 아티스트로 찾는다.
+        // 줄거리가 있는 공연, 그리고 줄거리가 없어도 매물이 있는 공연(PERF-SYNOP-003). 줄거리 없는 공연은
+        // 제목·장르·출연진으로 임베딩한다 — 매물 있는 아동 공연 수백 개(겨울왕국·백설공주·로보카폴리)가 줄거리가
+        // 없어 "동화 같은 공연"의 후보가 될 수 없었다. 음악 장르만 넣던 때의 제한을 뺐다.
         List<Row> rows = jdbc.sql("""
                         SELECT p.id, p.title, p.genre, p.synopsis, p.cast_names FROM performance p
                         WHERE (p.synopsis_embedding_model IS NULL OR p.synopsis_embedding_model <> :model)
-                          AND (p.synopsis IS NOT NULL OR (p.genre IN (:music) AND EXISTS (
+                          AND (p.synopsis IS NOT NULL OR EXISTS (
                                 SELECT 1 FROM performance_session s JOIN listing l ON l.session_id = s.id
-                                WHERE s.performance_id = p.id AND l.status = 'AVAILABLE' AND l.deleted_at IS NULL)))
+                                WHERE s.performance_id = p.id AND l.status = 'AVAILABLE' AND l.deleted_at IS NULL))
                         ORDER BY p.id LIMIT :batch
                         """)
-                .param("model", embeddings.model()).param("batch", batchSize).param("music", MUSIC_GENRES)
+                .param("model", embeddings.model()).param("batch", batchSize)
                 .query((rs, n) -> new Row(rs.getLong("id"), rs.getString("title"), rs.getString("genre"),
                         rs.getString("synopsis"), rs.getString("cast_names")))
                 .list();
