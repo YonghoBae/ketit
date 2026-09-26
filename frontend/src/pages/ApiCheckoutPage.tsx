@@ -11,6 +11,8 @@ import { calculateCheckout, isMatchingCallback, type CheckoutAttempt } from '../
 import Modal from '../features/common/Modal'
 import { CardFace, cardClass } from '../features/my/ui'
 import { deliveryLabel } from '../features/common/deliveryLabels'
+import { sessionAt } from '../features/common/datetime'
+import { seatLabel } from '../features/ticket/seatLabel'
 
 const ATTEMPT_KEY = 'ketit.checkout.attempt'
 /** 등록 카드가 아니라 결제위젯으로 내겠다는 선택. */
@@ -216,7 +218,15 @@ export default function ApiCheckoutPage() {
   if (!listing || !detail.data) return <ErrorState error={detail.error} title="결제 정보를 불러오지 못했어요." />
 
   return <div className="flex w-full flex-col gap-5"><div><p className="text-xs font-bold text-brand-green">KETIT SAFE PAY</p><h1 className="sr-only">{offerId ? '제안가 안전결제' : '안전결제'}</h1></div>
-    <section className={`${cardClass} flex gap-4`}>{detail.data.performance.posterUrl && <img src={detail.data.performance.posterUrl} alt="" className="aspect-[2/3] w-20 rounded-sm object-cover" />}<div><h2 className="font-bold">{detail.data.performance.title}</h2><p className="text-sm text-ink-secondary">{listing.seatGrade} · 전량 {listing.quantity}매</p>{offerId && <p className="mt-1 text-xs font-bold text-green-deep">수락된 제안 #{offerId}</p>}</div></section>
+    <section className={`${cardClass} flex gap-4`}>{detail.data.performance.posterUrl && <img src={detail.data.performance.posterUrl} alt="" className="aspect-[2/3] w-20 shrink-0 self-start rounded-sm object-cover" />}<div className="min-w-0 flex-1">
+      {/* 회차가 여럿인 공연은 제목만으로 무엇을 사는지 알 수 없다 — 상세와 같은 일시·좌석 줄을 싣는다. */}
+      <h2 className="line-clamp-2 break-words font-bold">{detail.data.performance.title}</h2>
+      <dl className="mt-1 text-sm text-ink-secondary">
+        <div className="flex gap-2"><dt className="shrink-0">일시</dt><dd className="min-w-0 break-words font-semibold text-ink">{sessionAt(listing.sessionStartsAt)}</dd></div>
+        <div className="mt-0.5 flex gap-2"><dt className="shrink-0">좌석</dt><dd className="min-w-0 break-words font-semibold text-ink">{seatLabel(listing)}</dd></div>
+        <div className="mt-0.5 flex gap-2"><dt className="shrink-0">매수</dt><dd className="min-w-0 font-semibold text-ink">전량 {listing.quantity}매</dd></div>
+      </dl>
+      {offerId && <p className="mt-1 text-xs font-bold text-green-deep">수락된 제안 #{offerId}</p>}</div></section>
     <section><h2 className="font-bold">전달 방법</h2><div className="mt-2 flex flex-wrap gap-2">{listing.delivery.map((method) => <button key={method} type="button" aria-pressed={selectedDelivery === method} disabled={Boolean(callbackPaymentKey)} onClick={() => { setDeliveryMethod(method); mountedAmount.current = null }} className={`min-h-11 rounded-md border px-4 text-sm font-semibold ${selectedDelivery === method ? 'border-green-deep bg-green-soft' : 'border-line bg-surface'}`}>{deliveryLabel(method)}</button>)}</div></section>
     <section className="rounded-md bg-surface p-4"><div className="flex items-end justify-between"><h2 className="font-bold">포인트</h2><button type="button" disabled={Boolean(callbackPaymentKey)} onClick={() => { setPointsUsed(maxPoints); mountedAmount.current = null }} className="min-h-11 text-sm font-bold text-green-deep">전액 사용</button></div><p className="text-xs text-ink-secondary">사용 가능 {won(maxPoints)}</p><input aria-label="사용할 포인트" type="number" min={0} max={maxPoints} step={1} disabled={Boolean(callbackPaymentKey)} value={safePoints} onChange={(event) => { setPointsUsed(Math.min(maxPoints, Math.max(0, Number(event.target.value) || 0))); mountedAmount.current = null }} className="mt-2 min-h-11 w-full rounded-md border border-line px-3" /></section>
     <dl className="rounded-md bg-surface p-4 text-sm"><div className="flex justify-between"><dt>티켓 금액</dt><dd>{won(unitPrice * listing.quantity)}</dd></div>{shippingFee > 0 && <div className="mt-2 flex justify-between"><dt>배송비</dt><dd>{won(shippingFee)}</dd></div>}<div className="mt-2 flex justify-between"><dt>플랫폼 수수료</dt><dd>0원</dd></div><div className="mt-2 flex justify-between"><dt>포인트 사용</dt><dd>-{won(safePoints)}</dd></div><div className="mt-3 flex justify-between border-t border-line pt-3 font-bold"><dt>카드 결제금액</dt><dd>{won(cardAmount)}</dd></div></dl>

@@ -11,7 +11,7 @@ import { ShieldIcon } from '../AppShell/icons'
 import { atFloor } from '../features/home-dutch/model'
 import DutchPriceBlock from '../features/ticket/DutchPriceBlock'
 import { sessionAt } from '../features/common/datetime'
-import { zoneLabel } from '../features/common/zoneLabel'
+import { seatLabel } from '../features/ticket/seatLabel'
 
 const deliveryInfo = {
   PIN: { label: '모바일 PIN', fee: 0 },
@@ -67,9 +67,7 @@ export default function ApiTicketDetailPage() {
   const available = listing.status === 'AVAILABLE'
   // sellerId는 상세 응답에만 있고 비로그인은 user가 null이다 — 둘 다 있을 때만 판정한다.
   const mine = !!user && !!listing.sellerId && user.id === listing.sellerId
-  const seat = listing.seatType === 'STANDING'
-    ? `${listing.seatGrade} · 입장번호 ${listing.entryNo?.join(', ') ?? '-'}`
-    : [listing.seatGrade, listing.floor ? `${listing.floor}층` : '', zoneLabel(listing.zone), listing.rowNo ? `${listing.rowNo}열` : '', listing.seatNumbers?.length ? `${listing.seatNumbers.join(', ')}번` : ''].filter(Boolean).join(' ')
+  const seat = seatLabel(listing)
   const discountRate = listing.discountRate ?? Math.floor(((listing.faceValue - listing.currentUnitPrice) * 100) / listing.faceValue)
   const total = listing.currentUnitPrice * listing.quantity + fee
   const dutch = listing.type === 'DUTCH' ? listing.dutch ?? null : null

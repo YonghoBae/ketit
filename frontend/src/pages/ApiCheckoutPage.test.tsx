@@ -1,8 +1,9 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ApiCheckoutPage from './ApiCheckoutPage'
+import { sessionAt } from '../features/common/datetime'
 
 const requestPayment = vi.fn(async () => undefined)
 vi.mock('../payments/tossWidget', () => ({
@@ -328,5 +329,31 @@ describe('결제창에서 실패·취소로 돌아왔을 때', () => {
     await waitFor(() => expect(screen.getByText(/안전결제가 완료됐어요/)).toBeInTheDocument())
     const purchase = calls.find((call) => call.url.includes('/purchase'))
     expect(new Headers(purchase?.init?.headers).get('Idempotency-Key')).not.toBe('failed-key-1')
+  })
+})
+
+describe('결제 화면 요약', () => {
+  it('상세와 같은 표기로 회차 일시와 좌석을 보여 준다', async () => {
+    mockApi()
+    renderCheckout()
+    const summary = (await screen.findByRole('heading', { name: '레미제라블 내한공연' })).closest('section')!
+    // 회차가 여럿인 공연에서 제목·등급만으로는 어느 회차·자리를 사는지 알 수 없었다.
+    expect(within(summary).getByText(sessionAt(listing.sessionStartsAt))).toBeInTheDocument()
+    expect(within(summary).getByText('R석 1층 F14구역 8열 11번')).toBeInTheDocument()
+    expect(within(summary).getByText('전량 1매')).toBeInTheDocument()
+  })
+
+  it('스탠딩은 입장번호를 보여 준다', async () => {
+    const standing = { ...listing, seatType: 'STANDING', seatGrade: '스탠딩', floor: null, zone: null, rowNo: null, seatNumbers: null, entryNo: [120, 121], quantity: 2 }
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/api/payment-methods')) return new Response(JSON.stringify({ items: [], nextCursor: null, hasNext: false }))
+      if (url.includes('/api/listings/')) return new Response(JSON.stringify(standing))
+      if (url.includes('/api/performances/')) return new Response(JSON.stringify(performance))
+      return new Response(null, { status: 404 })
+    }))
+    renderCheckout()
+    expect(await screen.findByText('스탠딩 · 입장번호 120, 121')).toBeInTheDocument()
+    expect(screen.getByText('전량 2매')).toBeInTheDocument()
   })
 })
