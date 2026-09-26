@@ -192,7 +192,7 @@ export const catalogApi = {
   /** 최근 24시간 조회가 많은 공연(`PERF-VIEW-002`). 공개 읽기다. `genre`를 주면 그 장르로 좁힌다(`PERF-VIEW-005`). */
   popularPerformances: async (params: { limit?: number; genre?: string } = {}, signal?: AbortSignal) =>
     mapPopularPerformances(await apiRequest<unknown>(`/api/performances/popular${toQuery({ limit: 5, ...params })}`, { signal })),
-  /** 공연 상세를 열었다는 기록(`PERF-VIEW-001`). 같은 회원·공연은 서버가 한 시간에 한 번만 센다. */
+  /** 공연을 보았다는 기록(`PERF-VIEW-001`) — 공연 상세와 매물(티켓) 상세가 부른다. 같은 회원·공연은 서버가 한 시간에 한 번만 센다. */
   recordPerformanceView: (token: string, id: number) =>
     apiRequest<void>(`/api/performances/${id}/views`, { method: 'POST', token }),
   /**

@@ -621,7 +621,7 @@ GET /api/performances/88/listings?sessionId=341&limit=20
 
 ### POST /api/performances/{performanceId}/views
 
-공연 상세를 열었다는 사실을 기록한다. 인기 목록의 유일한 근거다(`PERF-VIEW-001`).
+공연을 보았다는 사실을 기록한다 — 화면은 공연 상세와 그 공연의 매물(티켓) 상세를 열 때 부르며, 매물 상세에서는 그 매물의 `performanceId`를 싣는다. 인기 목록의 유일한 근거이자 본인의 최근 본 공연이다(`PERF-VIEW-001`·`PERF-VIEW-003`).
 
 - **액터**: 로그인 회원
 - **소유 조건**: 없다. 자기 조회만 기록되며 본문에 회원을 싣지 않는다 — 회원은 토큰에서 온다

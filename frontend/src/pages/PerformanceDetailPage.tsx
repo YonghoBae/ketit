@@ -7,6 +7,7 @@ import PosterImage from '../features/common/PosterImage'
 import { posterImageUrl } from '../features/common/posterImageUrl'
 import { EmptyNote } from '../features/my/ui'
 import { usePerformanceDetail } from '../api/usePerformanceDetail'
+import { usePerformanceViewLog } from '../api/usePerformanceViewLog'
 import { catalogApi, genreLabel } from '../api/catalog'
 import { useAuth } from '../auth/AuthProvider'
 import PerformanceListings from '../features/market/PerformanceListings'
@@ -207,21 +208,4 @@ function usePerformanceWish(performanceId: number | null) {
   }
 
   return { wished, showWishlistLink, toggle }
-}
-
-/**
- * 공연 상세를 열었다는 기록(`PERF-VIEW-001`). 인기 목록의 유일한 근거다.
- *
- * <p>비로그인은 보내지 않는다 — 서버가 회원만 기록하므로 보내도 401이다.
- *
- * <p>실패해도 아무것도 하지 않는다. 조회 기록은 보조 정보이고, 이것 때문에 공연 상세에
- * 오류를 띄우면 정작 보려던 화면을 못 본다. 같은 회원·공연의 한 시간 창 중복은 서버가
- * 판단하므로 화면은 들어올 때마다 그냥 보낸다.
- */
-function usePerformanceViewLog(performanceId: number | null) {
-  const { token } = useAuth()
-  useEffect(() => {
-    if (!token || performanceId === null) return
-    void catalogApi.recordPerformanceView(token, performanceId).catch(() => {})
-  }, [token, performanceId])
 }

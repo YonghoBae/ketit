@@ -79,7 +79,7 @@
 | PERF-LAST-005 | Per-session listing count, lowest NORMAL price, and DUTCH count are computed with the same purchasable predicate as PERF-BROWSE-001, so the per-session counts of one performance sum to that performance's count. |
 | PERF-LAST-006 | Each imminent-performance row carries its lowest effective unit price at query time including DUTCH current prices, its highest discount rate against face value, and its performance's 24-hour distinct viewer count. |
 | PERF-LAST-007 | Calendar density is the distinct session count per Asia/Seoul date and equals the number of rows the list returns for that same date; dates with no session are omitted. |
-| PERF-VIEW-001 | A performance detail view by a signed-in buyer is recorded once per member, per performance, per hour. |
+| PERF-VIEW-001 | A signed-in buyer opening a performance detail, or the detail of a listing (ticket) of that performance, is recorded as a view of that performance once per member, per performance, per hour. |
 | PERF-VIEW-002 | The popular list ranks performances by the number of distinct members who viewed them over the last 24 hours and returns only performances that currently have at least one AVAILABLE listing. |
 | PERF-VIEW-003 | View records carry no visitor identity beyond the member id, and serve only the popular ranking and the member's own recently-viewed list. |
 | PERF-VIEW-004 | The recently-viewed list returns the member's own performances in reverse view order, one row per performance. |
@@ -313,7 +313,8 @@ KOPIS 원본 포스터는 한 장이 10MB를 넘기도 한다. 목록 화면이 
 
 ### 3.5 조회 기록과 인기 목록
 
-- **PERF-VIEW-001** 로그인한 구매자가 공연 상세를 열면 조회를 기록하고, 같은 회원·같은 공연은 한 시간에 한 번만 센다.
+- **PERF-VIEW-001** 로그인한 구매자가 공연 상세 또는 그 공연의 매물(티켓) 상세를 열면 그 공연의 조회를 기록하고, 같은 회원·같은 공연은 한 시간에 한 번만 센다.
+  - **티켓 상세도 그 공연을 본 것이다**(2026-09-26 개정). 홈의 카드는 공연 상세를 거치지 않고 티켓 상세로 바로 간다. 공연 상세만 세면 홈에서 티켓을 본 공연이 최근 본 공연(`PERF-VIEW-004`)에 남지 않았고, 인기 순위도 가장 많이 쓰이는 진입로의 관심을 놓쳤다. 두 화면을 오가도 같은 회원·공연은 한 시간 창 안에서 한 번이고, 순위는 회원 수를 세므로(`PERF-VIEW-002`) 같은 사람이 두 화면을 본다고 무게가 늘지 않는다.
   - 새로고침으로 순위를 올릴 수 있으면 순위가 뜻을 잃는다. 한 시간 창은 같은 사람이 같은 공연을 다시 보는 것이 자연스러운 간격이면서 조작 비용은 충분히 높은 값으로 잡았다.
   - **비로그인 조회는 기록하지 않는다.** 익명 방문자를 세려면 IP나 세션 식별자를 저장해야 하고, 그 순간 개인정보 판단과 봇 판별이 따라온다. 지금 규모에서 얻는 정확도보다 비용이 크다. 그래서 이 지표는 "로그인 회원이 많이 본 공연"이며, 화면 문구도 그 이상을 약속하지 않는다.
 - **PERF-VIEW-002** 인기 목록은 최근 24시간에 **조회한 회원 수** 순으로 공연을 정렬하고, **지금 거래 가능한 매물이 하나 이상 있는 공연만** 담는다.
@@ -399,7 +400,7 @@ KOPIS 원본 포스터는 한 장이 10MB를 넘기도 한다. 목록 화면이 
 | AC-PERF-BROWSE-002 | 공연 A의 회차 2건에 걸린 `AVAILABLE` 매물 3건(계산 현재가 25,000원인 `DUTCH` 1건과 공개가 30,000원·50,000원인 `NORMAL` 2건)과 `SOLD` 매물 1건, 그리고 공연 B의 매물 2건 | 공연 A의 매물 목록을 조회하고, 이어서 공연 A의 회차 하나를 지목해 다시 조회 | 첫 조회는 공연 A의 회차를 지목한 `AVAILABLE` 매물 3건만 반환하고 `SOLD` 매물과 공연 B의 매물은 0건이며, 순서는 더치 25,000원·30,000원·50,000원으로 더치가 저장값이 아니라 조회 시각 계산값으로 맨 앞에 온다. 회차를 지목한 조회는 그 회차의 매물만 남기고 같은 선별·정렬 술어를 그대로 쓴다 |
 | AC-PERF-VERIFY-001 | 발급된 KOPIS API 키 | 구현 착수 전 실제 응답으로 필드명을 확인 | 세 필드명 확인 결과가 기록되고, 이름이 다르면 매핑만 수정하며 매일 배치·판매자 회차 입력·문자열 정가 파싱 세 결정은 불변, 등급·정가 필드 부재 시 전 공연이 파싱 실패로 적재됨 |
 | AC-PERF-BROWSE-003 | `연극` 공연 3건(그중 1건만 거래 가능한 매물 보유), `대중음악` 공연 1건(매물 보유), 장르가 빈 공연 1건 | 거래 가능한 공연만 세도록 장르 목록을 조회한다 | 두 줄이며 `연극 1`·`대중음악 1`이다. 장르가 빈 공연은 담기지 않고, 각 장르를 골라 목록을 조회하면 그 건수와 목록 길이가 같다 |
-| AC-PERF-VIEW-001 | 회원 A가 공연 7을 09:00에 열고 09:30에 다시 열고 10:10에 또 연다 | 서버가 조회를 기록한다 | `performance_view` 행은 2건이다(09:00·10:10). 09:30 요청은 한 시간 창 안이라 새 행을 만들지 않는다 |
+| AC-PERF-VIEW-001 | 회원 A가 공연 7의 상세를 09:00에 열고, 09:30에 공연 7의 매물 상세를 열고, 10:10에 공연 7의 다른 매물 상세를 연다 | 서버가 조회를 기록한다 | `performance_view` 행은 2건이다(09:00·10:10). 매물 상세도 공연 7의 조회로 남는다. 09:30 요청은 한 시간 창 안이라 새 행을 만들지 않는다 |
 | AC-PERF-VIEW-002 | 최근 24시간에 공연 7을 40명이·공연 8을 90명이 보았고 공연 8에는 거래 가능한 매물이 없다. 공연 7을 본 회원 하나는 세 번 보았다 | 구매자가 인기 목록을 조회한다 | 공연 7이 목록에 있고 공연 8은 없다. 조회한 회원이 더 많아도 살 수 없는 공연은 담기지 않는다. 공연 7의 수치는 42가 아니라 40이다 — 세 번 본 회원도 1로 센다 |
 | AC-PERF-VIEW-003 | 조회 기록 테이블을 확인한다 | 저장된 컬럼을 확인한다 | 회원 식별자·공연 식별자·시각뿐이며 IP·기기·유입 경로 컬럼이 없다 |
 | AC-PERF-VIEW-004 | 회원 A가 공연 7을 09:00과 10:10에, 공연 8을 09:40에 열었다 | A가 최근 본 공연을 조회한다 | 두 줄이며 순서는 공연 7·공연 8이다. 공연 7의 행이 둘이어도 목록에는 한 줄이고, 회원 B의 조회는 담기지 않는다 |
