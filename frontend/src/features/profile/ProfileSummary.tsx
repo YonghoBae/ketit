@@ -2,18 +2,31 @@ import type { PublicProfile } from '../../api/profiles'
 import type { SellerStatus } from '../../api/types'
 import { cardClass } from '../my/ui'
 import Avatar from './Avatar'
+import { vibeTier } from './vibeTier'
 
 const sellerStatusLabels: Record<SellerStatus, string> = { ACTIVE: '판매 가능', TEMPORARILY_SUSPENDED: '일시 판매 정지', PERMANENTLY_SUSPENDED: '영구 판매 정지' }
+const sellerStatusTones: Record<SellerStatus, string> = { ACTIVE: 'bg-green-soft text-green-deep', TEMPORARILY_SUSPENDED: 'bg-orange-soft text-ink', PERMANENTLY_SUSPENDED: 'bg-red-50 text-red-800' }
+/** SellerReviews와 같은 형식 — 평균은 소수 한 자리로 맞춘다. */
+const scoreFormat = new Intl.NumberFormat('ko-KR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+
+/**
+ * 공개 프로필 맨 위 카드. 닉네임·판매 상태와 세 숫자(평점·Vibe·판매자 취소)를 한 번씩만 보여 준다.
+ * 리뷰 개수는 리뷰 목록 응답에만 있어(`GET /api/users/{id}/reviews`) 바로 아래 리뷰 제목이 맡는다.
+ */
 export default function ProfileSummary({ profile }: { profile: PublicProfile }) {
   return <section className={`${cardClass} grid gap-4`} aria-label="판매자 공개 정보">
-    <div className="flex items-center gap-3"><Avatar nickname={profile.nickname} imageUrl={profile.profileImageUrl} /><h2 className="min-w-0 break-all text-xl font-extrabold">{profile.nickname}</h2></div>
-    <dl className="grid grid-cols-2 gap-4 text-sm">
-      <div><dt className="text-xs text-ink-secondary">판매 상태</dt><dd className="mt-1 font-bold">{sellerStatusLabels[profile.sellerStatus] ?? '상태 확인 필요'}</dd></div>
-      <div><dt className="text-xs text-ink-secondary">리뷰 평점</dt><dd className="mt-1 font-bold">{profile.reviewScore === null ? '아직 받은 리뷰가 없습니다' : `${profile.reviewScore} / 5`}</dd></div>
-      <div><dt className="text-xs text-ink-secondary">판매자 취소</dt><dd className="mt-1 font-bold">{profile.sellerCancelledOrderCount}건</dd></div>
-      <div><dt className="text-xs text-ink-secondary">Encore Vibe</dt><dd className="mt-1 font-bold text-brand-green">{profile.encoreVibeScore} / 100</dd></div>
+    <div className="flex items-center gap-3"><Avatar nickname={profile.nickname} imageUrl={profile.profileImageUrl} />
+      <div className="grid min-w-0 justify-items-start gap-1"><h2 className="min-w-0 break-all text-xl font-extrabold">{profile.nickname}</h2>
+        <span className={`rounded-pill px-2 py-0.5 text-xs font-semibold ${sellerStatusTones[profile.sellerStatus] ?? 'bg-soft text-ink-secondary'}`}>{sellerStatusLabels[profile.sellerStatus] ?? '상태 확인 필요'}</span></div>
+    </div>
+    <dl className="grid grid-cols-3 divide-x divide-line rounded-md bg-soft py-3 text-center">
+      <Stat label="평점" value={profile.reviewScore === null ? '–' : scoreFormat.format(profile.reviewScore)} note={profile.reviewScore === null ? '아직 없어요' : '5점 만점'} />
+      <Stat label="Vibe" value={String(profile.encoreVibeScore)} note={vibeTier(profile.encoreVibeScore).name} />
+      <Stat label="판매자 취소" value={`${profile.sellerCancelledOrderCount}건`} />
     </dl>
-    <meter className="h-3 w-full accent-green-700" aria-label="Encore Vibe" min={0} max={100} value={profile.encoreVibeScore}>{profile.encoreVibeScore} / 100</meter>
-    <p className="text-xs text-ink-secondary">평점과 Encore Vibe는 서로 다른 지표입니다.</p>
   </section>
+}
+
+function Stat({ label, value, note }: { label: string; value: string; note?: string }) {
+  return <div className="grid min-w-0 content-start gap-0.5 px-1"><dt className="text-[11.5px] text-ink-secondary">{label}</dt><dd className="text-[19px] font-extrabold">{value}</dd>{note && <dd className="break-keep text-[11.5px] text-muted">{note}</dd>}</div>
 }

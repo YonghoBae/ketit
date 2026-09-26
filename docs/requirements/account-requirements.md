@@ -77,6 +77,7 @@
 | ACC-REV-005 | Writing a review recalculates the seller's review_score as the average of all that seller's review scores in the same transaction. |
 | ACC-REV-006 | A seller with no review has review_score NULL, which mismatches any agent that sets min_seller_review_score. |
 | ACC-VIBE-001 | Writing a review increments the seller's encore_vibe_score by a fixed amount keyed to that review's score, clamped to 0-100, starting from a baseline of 50. |
+| ACC-VIBE-002 | The screen shows encore_vibe_score together with one of four audience-reaction tiers derived only from that score: 0-39 조용한 객석, 40-59 박수, 60-79 환호, 80-100 앵콜. |
 | ACC-SANCT-001 | sell_suspended_until is non-null only while seller_status is TEMPORARILY_SUSPENDED and is NULL for ACTIVE and PERMANENTLY_SUSPENDED. |
 | ACC-SANCT-002 | Buyer-side endpoints never inspect seller_status, so the scope of a sanction defined by AP-ORDER-006 needs no per-endpoint restatement. |
 | ACC-SANCT-003 | A permission denial caused by a sanction carries seller_status and, for a temporary suspension, sell_suspended_until in its response body. |
@@ -261,6 +262,10 @@
   - 판매 제재(`seller_violation`, 주문 취소)로 인한 감점은 이 점수에 반영하지 않는다. 이 점수는 오직 리뷰 점수만의 함수다. 위반·취소 페널티까지 반영하려면 별도 ID로 확장한다(범위 밖).
   - 공개 프로필과 본인 프로필 양쪽에 노출한다(§6의 두 표현 모두에 더해진다).
 
+- **ACC-VIBE-002** 화면은 `encore_vibe_score`를 네 구간의 객석 반응 등급과 함께 표시한다 — 0~39 `조용한 객석`, 40~59 `박수`, 60~79 `환호`, 80~100 `앵콜`.
+  - 등급은 점수에서만 파생되는 표시값이다. 서버는 등급을 저장하거나 응답에 싣지 않으며, 화면은 서버가 준 점수를 다시 계산하지 않고 구간만 나눈다.
+  - 경계값은 아래 구간에 포함한다(39는 `조용한 객석`, 40은 `박수`).
+
 ## 8. 판매자 제재 상태 요구사항
 
 제재의 발생 조건, 누적 횟수별 기간, 판정 절차는 `AP-ORDER-006`과 에스크로 주문 요구사항 문서가 정본이다. 이 절은 **이미 제재 상태인 회원이 무엇을 할 수 있고 없는가**와 **그 상태를 누구에게 어떻게 보이는가**만 정의한다.
@@ -331,6 +336,7 @@
 | AC-ACC-REV-005 | 점수 5·3 리뷰를 받아 review_score가 4.0인 판매자와 그 판매자의 새 CONFIRMED 주문 | 구매자가 점수 1로 리뷰 작성 | 같은 트랜잭션에서 review 1건 생성과 review_score 3.0 기록. 트랜잭션 롤백 시 review 미생성이고 review_score 4.0 유지 |
 | AC-ACC-REV-006 | 리뷰가 0건인 판매자의 AVAILABLE 매물과 min_seller_review_score 4.0을 지정한 ACTIVE 에이전트, 그리고 min_seller_review_score 미지정 에이전트 | 두 에이전트에 대해 매칭 실행 | review_score NULL이므로 4.0을 지정한 에이전트는 불일치로 후보 탈락. 미지정 에이전트는 다른 조건 충족 시 정상 체결 |
 | AC-ACC-VIBE-001 | encore_vibe_score가 50인 신규 판매자 | 1점 리뷰, 이어서 5점 리뷰, 이어서 4점 리뷰를 순서대로 받음 | 1점 리뷰 후 45, 5점 리뷰 후 50, 4점 리뷰 후 53. 매 단계 review_score는 전체 평균으로 별도 재계산되고 encore_vibe_score와 값이 다르게 움직임(둘은 독립). 어떤 단계에서도 0~100 범위를 벗어나지 않음 |
+| AC-ACC-VIBE-002 | encore_vibe_score가 각각 0·39·40·59·60·79·80·100인 판매자 8명 | 각 판매자의 공개 프로필을 연다 | 등급이 순서대로 조용한 객석·조용한 객석·박수·박수·환호·환호·앵콜·앵콜로 점수와 함께 표시됨. 프로필·리뷰 API 응답 필드와 encore_vibe_score 값은 불변 |
 | AC-ACC-SANCT-001 | ACTIVE·TEMPORARILY_SUSPENDED·PERMANENTLY_SUSPENDED 판매자 각 1명 | 세 회원의 sell_suspended_until 확인, 이어서 PERMANENTLY_SUSPENDED 회원에게 종료 시각을 쓰는 엔드포인트를 탐색해 호출 | TEMPORARILY_SUSPENDED만 non-null이고 나머지 둘은 NULL. `sell_suspended_until`을 직접 쓰는 엔드포인트가 존재하지 않으므로 그 호출은 404이고(`escrow-order-requirements.md` §1.2 (d)) 세 값 모두 불변. 이 컬럼을 쓰는 경로는 `AP-ORDER-006`의 제재 적용과 `ACC-SANCT-006`의 만료 스케줄러뿐 |
 | AC-ACC-SANCT-002 | TEMPORARILY_SUSPENDED 판매자 | 매물 구매, 채팅 전송, 분쟁 증빙 제출을 각각 수행하고 각 요청 처리 경로를 확인 | 세 요청 모두 성공하고, 구매자 측 엔드포인트에서 seller_status를 읽는 검사 0건 |
 | AC-ACC-SANCT-003 | TEMPORARILY_SUSPENDED 판매자와 PERMANENTLY_SUSPENDED 판매자 | 각자 AP-ORDER-006이 금지한 판매자 행위를 하나씩 요청 | 두 응답 모두 본문에 seller_status를 포함하고, 임시 정지 건만 sell_suspended_until을 함께 포함하며 영구 정지 건은 그 값이 NULL. 두 경우 모두 상태 변경 0건 |

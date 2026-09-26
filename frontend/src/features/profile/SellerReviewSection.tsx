@@ -1,10 +1,10 @@
 import SellerReviews from '../reviews/SellerReviews'
-import { Link, useLocation } from 'react-router'
 
-export default function SellerReviewSection({ sellerId }: { sellerId: number }) {
-  // 리뷰 화면 안에서 같은 목록으로 가는 링크는 제자리 이동일 뿐이라 뺀다(공개 리뷰 화면·MY 받은 리뷰).
-  const { pathname } = useLocation()
-  const path = pathname.replace(/\/+$/, '')
-  const onReviewScreen = path === `/users/${sellerId}/reviews` || path === '/my/reviews'
-  return <><SellerReviews sellerId={sellerId} />{!onReviewScreen && <Link className="inline-flex min-h-11 items-center font-bold text-brand-green" to={`/users/${sellerId}/reviews`}>판매자 리뷰 보기</Link>}</>
+/**
+ * 판매자가 받은 리뷰 목록. 공개 프로필·공개 리뷰 화면·MY 받은 리뷰가 같이 쓴다.
+ * `판매자 리뷰 보기` 링크는 두지 않는다 — 공개 프로필에서는 같은 목록이 바로 위에 있고,
+ * 나머지 둘은 그 링크가 가리키는 화면 자신이다.
+ */
+export default function SellerReviewSection({ sellerId, showSummary }: { sellerId: number; showSummary?: boolean }) {
+  return <SellerReviews sellerId={sellerId} showSummary={showSummary} />
 }
