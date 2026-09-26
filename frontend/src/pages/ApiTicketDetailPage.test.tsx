@@ -1,8 +1,16 @@
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { StrictMode } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import ApiTicketDetailPage from './ApiTicketDetailPage'
+
+// 로그인 여부만 바꿔 끼운다. 기본값은 테스트(목업 모드)의 기본 문맥과 같은 `mock-token`이다.
+const auth = vi.hoisted(() => ({ token: 'mock-token' as string | null }))
+vi.mock('../auth/AuthProvider', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../auth/AuthProvider')>()
+  return { ...actual, useAuth: () => ({ ...actual.useAuth(), token: auth.token }) }
+})
 
 const performance = {
   id: 214, title: '레미제라블 내한공연', genre: '뮤지컬', venueName: '블루스퀘어 신한카드홀',
@@ -35,6 +43,43 @@ function renderPage() {
 afterEach(() => {
   vi.useRealTimers()
   vi.restoreAllMocks()
+  auth.token = 'mock-token'
+})
+
+describe('최근 본 공연 기록', () => {
+  /** 조회 기록 요청(`POST /api/performances/{id}/views`)만 골라 낸다. */
+  function viewCalls() {
+    return vi.mocked(globalThis.fetch).mock.calls
+      .filter(([input, init]) => String(input).includes('/views') && init?.method === 'POST')
+      .map(([input]) => String(input))
+  }
+
+  it('티켓을 열면 그 매물의 공연을 한 번 기록한다 — StrictMode에서도 한 번이다', async () => {
+    mockApi()
+    render(<StrictMode><MemoryRouter initialEntries={['/tickets/5121']}><Routes><Route path="/tickets/:ticketId" element={<ApiTicketDetailPage />} /></Routes></MemoryRouter></StrictMode>)
+    await screen.findByRole('heading', { level: 2, name: performance.title })
+    await vi.waitFor(() => expect(viewCalls()).toHaveLength(1))
+    expect(viewCalls()[0]).toMatch(/\/api\/performances\/214\/views$/)
+  })
+
+  it('비로그인은 기록을 보내지 않는다', async () => {
+    auth.token = null
+    mockApi()
+    renderPage()
+    await screen.findByRole('heading', { level: 2, name: performance.title })
+    expect(viewCalls()).toHaveLength(0)
+  })
+
+  it('기록이 실패해도 티켓 상세는 그대로 보인다', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      if (init?.method === 'POST') return new Response(JSON.stringify({ code: 'INTERNAL_ERROR', message: 'x' }), { status: 500, headers: { 'Content-Type': 'application/json' } })
+      const payload = String(input).includes('/api/listings/') ? listing : performance
+      return new Response(JSON.stringify(payload), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    })
+    renderPage()
+    await vi.waitFor(() => expect(viewCalls()).toHaveLength(1))
+    expect(screen.getByRole('link', { name: '240,000원 안전결제' })).toBeInTheDocument()
+  })
 })
 
 describe('자동구매로 잇기', () => {

@@ -2,6 +2,7 @@ import { performanceTitle } from '../features/market/performanceTitle'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { useListingDetail } from '../api/useListingDetail'
+import { usePerformanceViewLog } from '../api/usePerformanceViewLog'
 import { useAuth } from '../auth/AuthProvider'
 import { won } from '../data/mockData'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
@@ -29,6 +30,9 @@ export default function ApiTicketDetailPage() {
   const { token, user } = useAuth()
   const listingId = ticketId && /^\d+$/.test(ticketId) ? Number(ticketId) : null
   const { data, loading, error, notFound, reload, refresh } = useListingDetail(listingId, token)
+  // 티켓을 본 것도 그 공연을 본 것이다(`PERF-VIEW-001`). 홈 카드는 공연 상세를 거치지 않고
+  // 여기로 온다 — 기록하지 않으면 홈에서 본 공연이 최근 본 공연에 남지 않는다.
+  usePerformanceViewLog(data?.listing.performanceId ?? null)
   // 자동인하로 가격이 내려간 것을 이 화면에 머무는 동안 본 적이 있는지. 처음 받은 가격에는
   // 움직임도 안내도 붙이지 않는다 — 들어오자마자 "내려갔어요"라고 하면 거짓말이다.
   const [seenPrice, setSeenPrice] = useState<number | null>(null)
