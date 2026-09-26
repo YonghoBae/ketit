@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { planExtension } from './agentExtension'
+import { expiryProblem, planExtension } from './agentExtension'
 
 const NOW = Date.parse('2026-09-25T12:00:00+09:00')
 const at = (minutes: number) => new Date(NOW + minutes * 60_000).toISOString()
@@ -38,5 +38,25 @@ describe('planExtension', () => {
     expect(plan.ok && plan.expiresAt.getTime() % 60_000).toBe(0)
     const capped = planExtension(NOW + 23 * 3_600_000 + 30_500, NOW)
     expect(capped.ok && capped.expiresAt.getTime()).toBeLessThanOrEqual(NOW + 24 * 3_600_000)
+  })
+})
+
+describe('expiryProblem', () => {
+  it('지금 이후이고 24시간 이하면 받는다 — 경계는 서버와 같이 `<=`다', () => {
+    expect(expiryProblem(NOW + 60_000, NOW)).toBeNull()
+    expect(expiryProblem(NOW + 24 * 60 * 60_000, NOW)).toBeNull()
+    expect(expiryProblem(NOW + 24 * 60 * 60_000 + 60_000, NOW)).toBe('MAX_WINDOW')
+  })
+
+  it('지금이거나 지난 시각, 고르지 않은 값은 PAST다', () => {
+    expect(expiryProblem(NOW, NOW)).toBe('PAST')
+    expect(expiryProblem(Number.NaN, NOW)).toBe('PAST')
+  })
+
+  it('마지막 회차 시작이 더 이르면 그게 상한이다', () => {
+    expect(expiryProblem(Date.parse(at(130)), NOW, at(130))).toBeNull()
+    expect(expiryProblem(Date.parse(at(131)), NOW, at(130))).toBe('FINAL_SESSION')
+    // 마지막 회차가 24시간보다 뒤면 24시간이 이긴다.
+    expect(expiryProblem(Date.parse(at(25 * 60)), NOW, at(30 * 60))).toBe('MAX_WINDOW')
   })
 })

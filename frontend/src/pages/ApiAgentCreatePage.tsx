@@ -8,28 +8,43 @@ import { won } from '../data/mockData'
 import { useAuth } from '../auth/AuthProvider'
 import { ChevronLeftIcon } from '../AppShell/icons'
 import { DELIVERY_LABELS, parseZones, ZONE_MAX_COUNT, ZONE_MAX_LENGTH } from '../features/agents/agentConditions'
+import { expiryCap, expiryProblem } from '../features/agents/agentExtension'
 import Button from '../features/common/Button'
 import { ErrorState, FieldErrors, LoadingState } from '../features/common/AsyncState'
 import ChoiceChips from '../features/common/ChoiceChips'
 import { chipClass } from '../features/common/choiceChipStyles'
 import { formatSeoul, recordAt } from '../features/common/datetime'
 import OptionPicker from '../features/common/OptionPicker'
+import PickerField from '../features/common/PickerField'
 import TextField from '../features/common/TextField'
 import UnsavedChangesGuard from '../features/common/UnsavedChangesGuard'
 import SearchField from '../features/market/SearchField'
-import { ShowCard } from '../features/sell/sellControls'
+import { seoulInput, seoulTimestamp } from '../features/sell/listingForm'
+import { dateLabel } from '../features/sell/sellControlUtils'
+import { DatePicker, ShowCard, TimePicker } from '../features/sell/sellControls'
 
 const inputClass = 'min-h-[44px] w-full min-w-0 rounded-md border border-line bg-surface px-3 text-base text-ink'
 const MAX_UNIT_PRICE = 10_000_000
 const MAX_QUANTITY = 20
 const PRICE_OVER_MESSAGE = '장당 최대가격은 1,000만원까지 입력할 수 있어요.'
-// 미리보기용. 지금 고른 대기 시간이면 언제 만료되는지 보여 준다.
-const expiryDate = (minutes: number) => new Date(Math.floor(Date.now() / 60_000) * 60_000 + minutes * 60_000)
+/** 분 단위로 내린 지금. 빠른 선택의 만료 기준과 범위 검사가 같은 시계를 본다. */
+const nowMinute = () => Math.floor(Date.now() / 60_000) * 60_000
 
 const seatTypeOptions = [['', '제한 없음'], ['RESERVED', '지정석'], ['STANDING', '스탠딩']] as const
 type SeatType = typeof seatTypeOptions[number][0]
 
-const waitOptions = [['10', '10분'], ['30', '30분'], ['60', '1시간'], ['180', '3시간']] as const
+/**
+ * 빠른 선택 넷과 `직접 선택`. 설계 §7(자동구매 등록)이 둘을 함께 약속한다 — 빠른 선택만으로는
+ * 허용 범위 24시간(AP-REG-003) 중 3시간까지만 걸 수 있었다.
+ */
+const CUSTOM = 'custom'
+const waitOptions = [['10', '10분'], ['30', '30분'], ['60', '1시간'], ['180', '3시간'], [CUSTOM, '직접 선택']] as const
+
+/** 직접 고른 만료의 첫 값. 지금 고른 빠른 선택의 만료를 시각 격자(5분)에 맞게 올린다. */
+function customStart(minutes: number) {
+  const step = 5 * 60_000
+  return seoulInput(new Date(Math.ceil((nowMinute() + minutes * 60_000) / step) * step).toISOString())
+}
 
 /**
  * 전달 방식. `SHIPPING`을 빼고 판매 등록이 내주는 세 가지만 건다 — 판매자가 고를 수 없는 값을
@@ -137,11 +152,16 @@ export default function ApiAgentCreatePage() {
   const [paymentMethodId, setPaymentMethodId] = useState('')
   const [maxUnitPrice, setMaxUnitPrice] = useState('')
   const [quantity, setQuantity] = useState('1')
-  const [waitMinutes, setWaitMinutes] = useState('60')
+  const [waitMinutes, setWaitMinutes] = useState<string>('60')
+  // `직접 선택`의 값. 서울 시각 'YYYY-MM-DDTHH:mm' — 판매 등록의 회차 일시와 같은 모양이다.
+  const [customExpiry, setCustomExpiry] = useState('')
   const [seatType, setSeatType] = useState<SeatType>('')
   const [adjacentOnly, setAdjacentOnly] = useState(false)
   // 공연을 고르면 따라오는 선택지. 회차와 좌석 등급은 공연마다 다르므로 공연이 정해진 뒤에 받는다.
   const [sessions, setSessions] = useState<PerformanceSession[]>([])
+  // 회차를 끝까지 받았는지. 첫 페이지만으로 최댓값을 잡으면 실제 마지막 회차보다 이른 값이 상한이
+  // 되어, 서버가 받는 만료까지 화면이 막는다. 다 받지 못했으면 24시간만 보고 나머지는 서버에 맡긴다.
+  const [sessionsComplete, setSessionsComplete] = useState(false)
   const [grades, setGrades] = useState<string[]>([])
   const [sessionId, setSessionId] = useState('')
   const [seatGrades, setSeatGrades] = useState<string[]>([])
@@ -269,7 +289,7 @@ export default function ApiAgentCreatePage() {
   // 실패는 삼키고 그 줄만 그리지 않는다 — 등급을 못 읽었다고 자동구매를 막을 이유가 없다.
   const loadedFor = useRef('')
   useEffect(() => {
-    if (!performanceId) { setSessions([]); setGrades([]); setSeatOptionsLoaded(false); return }
+    if (!performanceId) { setSessions([]); setSessionsComplete(false); setGrades([]); setSeatOptionsLoaded(false); return }
     // 공연을 바꾸면 앞 공연에 속한 조건은 버린다. 다른 공연의 회차를 보내면 422다.
     if (loadedFor.current && loadedFor.current !== performanceId) clearSeatConditions()
     loadedFor.current = performanceId
@@ -277,12 +297,13 @@ export default function ApiAgentCreatePage() {
     let active = true
     const id = Number(performanceId)
     void Promise.all([
-      catalogApi.sessions(id).then((page) => page.items).catch(() => [] as PerformanceSession[]),
+      catalogApi.sessions(id).then((page) => ({ items: page.items, complete: !page.nextCursor }))
+        .catch(() => ({ items: [] as PerformanceSession[], complete: false })),
       catalogApi.seatGrades(id).then((page) => page.grades.map((grade) => grade.name)).catch(() => [] as string[]),
       catalogApi.seatOptions(id).catch(() => ({ floors: [], zones: [] })),
     ]).then(([nextSessions, nextGrades, seatOptions]) => {
       if (!active) return
-      setSessions(nextSessions); setGrades(nextGrades)
+      setSessions(nextSessions.items); setSessionsComplete(nextSessions.complete); setGrades(nextGrades)
       setFloorOptions(seatOptions.floors.map((floor) => floor.value))
       setZoneOptions(seatOptions.zones.map((zone) => zone.value))
       setSeatOptionsLoaded(true)
@@ -327,7 +348,7 @@ export default function ApiAgentCreatePage() {
    * 뒤의 폼**이다 — `?listing=`·`?performance=`로 미리 채운 값은 사용자가 쓴 것이 아니므로
    * 그대로 나가도 묻지 않는다. 제출이 성공하면 `saved`가 서서 목록으로 가는 이동은 막지 않는다.
    */
-  const formSnapshot = JSON.stringify([performanceId, paymentMethodId, maxUnitPrice, quantity, waitMinutes, seatType,
+  const formSnapshot = JSON.stringify([performanceId, paymentMethodId, maxUnitPrice, quantity, waitMinutes, customExpiry, seatType,
     adjacentOnly, sessionId, seatGrades, minFloor, maxFloor, pickedZones, zoneText, minRowNo, maxRowNo,
     minFrontNumber, maxFrontNumber, deliveryMethods, minScore, sameSeat, picked ? '' : query.trim()])
   const pristine = useRef<string | null>(null)
@@ -339,6 +360,34 @@ export default function ApiAgentCreatePage() {
   // 재시도가 분 경계를 넘는 순간 `expiresAt`이 달라지고, 본문 지문이 달라지니 mutationKey가
   // 새 멱등키를 뽑는다 — 첫 POST가 서버엔 닿고 응답만 유실됐다면 자동구매가 두 건 생긴다.
   const expiryBase = useRef<number | null>(null)
+
+  /**
+   * 공연 마지막 회차 시작시각 — 만료 상한의 한쪽(AP-REG-003). 연장 버튼(`planExtension`)과 같은
+   * 식을 쓴다. 회차를 끝까지 받은 공연만 안다.
+   */
+  const finalSessionStartsAt = sessionsComplete && sessions.length
+    ? sessions.reduce((last, session) => Date.parse(session.startsAt) > Date.parse(last) ? session.startsAt : last, sessions[0].startsAt)
+    : null
+  // 날짜와 시각을 둘 다 골랐는지. 한쪽만 고르면 'T13:00'이나 '2026-09-26T'가 된다.
+  const customComplete = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(customExpiry)
+  /** 지금 고른 만료. 빠른 선택은 기준 시각(`expiryBase`)에서 세고, 직접 선택은 고른 서울 시각 그대로다. */
+  const expiresAtMs = (base: number) => waitMinutes === CUSTOM
+    ? (customComplete ? Date.parse(seoulTimestamp(customExpiry)) : Number.NaN)
+    : base + Number(waitMinutes) * 60_000
+  /** 만료 범위 오류 문구. 서버 422 `EXPIRES_AT_OUT_OF_RANGE`와 같은 기준이라 여기서 먼저 말한다. */
+  const expiryMessage = (now: number, base: number) => {
+    if (waitMinutes === CUSTOM && !customComplete) return '만료 날짜와 시각을 모두 골라주세요.'
+    const problem = expiryProblem(expiresAtMs(base), now, finalSessionStartsAt)
+    if (problem === 'PAST') return '지금 이후의 시각을 골라주세요.'
+    if (problem === 'MAX_WINDOW') return '만료는 지금부터 24시간 안으로만 고를 수 있어요.'
+    if (problem === 'FINAL_SESSION') return `공연 마지막 회차가 시작하는 ${recordAt(finalSessionStartsAt!)}까지만 기다릴 수 있어요.`
+    return undefined
+  }
+  const pickWait = (next: string) => {
+    if (next === CUSTOM && waitMinutes !== CUSTOM && !customExpiry) setCustomExpiry(customStart(Number(waitMinutes)))
+    setWaitMinutes(next); clearError('expiresAt')
+  }
+  const changeCustomExpiry = (next: string) => { setCustomExpiry(next); clearError('expiresAt') }
 
   /**
    * 첫 오류로 화면을 옮긴다. 판매 등록의 `focusFirstError`와 같은 일을 한다 — 등록 버튼은 맨
@@ -372,6 +421,10 @@ export default function ApiAgentCreatePage() {
     if (!quantity || !Number.isInteger(count) || count < 1 || count > MAX_QUANTITY) found.quantity = `매수는 1~${MAX_QUANTITY}매로 입력해주세요.`
     // 고르지 않으면 `Number('')`가 `paymentMethodId: 0`을 실어 보냈다.
     if (!methods.some((method) => String(method.id) === paymentMethodId)) found.paymentMethodId = '자동결제 카드를 선택해주세요.'
+    // 누른 시각으로 다시 잰다. 빠른 선택은 재시도에도 같은 만료를 보내도록 고정한 기준을 쓴다.
+    const now = Date.now()
+    const expiry = expiryMessage(now, expiryBase.current ?? Math.floor(now / 60_000) * 60_000)
+    if (expiry) found.expiresAt = expiry
     return found
   }
 
@@ -404,7 +457,7 @@ export default function ApiAgentCreatePage() {
         maxFrontNumber: seatType && maxFrontNumber ? Number(maxFrontNumber) : null,
         adjacentOnly: seatType === 'RESERVED' && Number(quantity) >= 2 && adjacentOnly,
         deliveryMethods, minSellerReviewScore: minScore ? Number(minScore) : null,
-        expiresAt: new Date(expiryBase.current + Number(waitMinutes) * 60_000).toISOString(),
+        expiresAt: new Date(expiresAtMs(expiryBase.current)).toISOString(),
       }
       // 결과를 모르는 재시도가 자동구매를 두 건 만들지 않도록 같은 본문엔 같은 키를 쓴다.
       // 대기 시간을 바꾸면 본문이 달라져 새 키가 나온다 — 다른 요청이니 그게 맞다.
@@ -450,6 +503,17 @@ export default function ApiAgentCreatePage() {
     : error
   // 한도를 넘긴 값은 치는 즉시 말한다. `max` 속성은 더 큰 값을 치는 것을 막지 않는다(판매 등록의 `money`).
   const priceError = errors.maxUnitPrice ?? (Number(maxUnitPrice) > MAX_UNIT_PRICE ? PRICE_OVER_MESSAGE : undefined)
+  // 만료도 범위를 넘은 순간 말한다 — 제출해야 알면 날짜·시각을 다시 여는 왕복이 한 번 더 든다.
+  // 직접 선택은 날짜·시각을 다 고른 뒤에만, 빠른 선택은 마지막 회차가 더 이를 때만 걸린다.
+  const renderNow = nowMinute()
+  const expiryBaseNow = expiryBase.current ?? renderNow
+  const liveExpiryError = waitMinutes === CUSTOM && !customExpiry ? undefined : expiryMessage(renderNow, expiryBaseNow)
+  const expiryError = errors.expiresAt ?? liveExpiryError
+  const expiryPreview = expiresAtMs(expiryBaseNow)
+  const { cap: expiryLimit, reason: expiryLimitReason } = expiryCap(renderNow, finalSessionStartsAt)
+  const customDate = customExpiry.slice(0, 10)
+  const customTime = customExpiry.slice(11, 16)
+  const joinCustom = (date: string, time: string) => changeCustomExpiry(date || time ? `${date}T${time}` : '')
 
   if (loading) return <LoadingState message="등록 정보를 불러오는 중이에요." />
   return <div className="grid w-full min-w-0 gap-5">
@@ -646,11 +710,31 @@ export default function ApiAgentCreatePage() {
           </fieldset>
         </div>}
       </div>
-      <fieldset>
+      <fieldset className="grid min-w-0 gap-2">
         <legend className="mb-2 text-sm font-semibold">만료 시각</legend>
-        <ChoiceChips label="만료 시각" options={waitOptions} value={waitMinutes} onToggle={setWaitMinutes} />
-        <p className="mt-2 text-sm text-ink-secondary">{recordAt(expiryDate(Number(waitMinutes)))}에 만료</p>
-        {inlineError('expiresAt')}
+        <ChoiceChips label="만료 시각" options={waitOptions} value={waitMinutes} onToggle={pickWait} />
+        {/* 날짜·시각은 판매 등록의 회차 일시와 같은 바텀시트다(`PickerField` + `DatePicker`·`TimePicker`).
+            달력은 오늘부터 상한 날짜까지만 누를 수 있고, 시각의 상한은 아래 한 줄과 인라인 오류가 말한다. */}
+        {waitMinutes === CUSTOM && <div className="grid min-w-0 grid-cols-2 gap-3">
+          <div className="grid min-w-0 gap-2 text-sm font-bold text-ink">날짜
+            <PickerField label="만료 날짜" title="만료 날짜 고르기" text={customDate ? dateLabel(customDate) : ''} placeholder="날짜 선택" invalid={Boolean(expiryError)}>
+              {(close) => <DatePicker value={customDate} min={seoulInput(new Date(renderNow).toISOString()).slice(0, 10)}
+                max={seoulInput(new Date(expiryLimit).toISOString()).slice(0, 10)} onPick={(next) => { joinCustom(next, customTime); close() }} />}
+            </PickerField>
+          </div>
+          <div className="grid min-w-0 gap-2 text-sm font-bold text-ink">시각
+            <PickerField label="만료 시각 선택" title="만료 시각 고르기" text={customTime} placeholder="시각 선택" invalid={Boolean(expiryError)}>
+              {(close) => <TimePicker value={customTime} onPick={(next) => joinCustom(customDate, next)} onDone={close} />}
+            </PickerField>
+          </div>
+        </div>}
+        {waitMinutes === CUSTOM && <p className="text-xs text-ink-secondary">
+          {expiryLimitReason === 'FINAL_SESSION'
+            ? `공연 마지막 회차가 시작하는 ${recordAt(expiryLimit)}까지 고를 수 있어요.`
+            : `지금부터 24시간 안, ${recordAt(expiryLimit)}까지 고를 수 있어요.`}
+        </p>}
+        {Number.isFinite(expiryPreview) && !expiryError && <p className="text-sm text-ink-secondary">{recordAt(expiryPreview)}에 만료</p>}
+        {expiryError && <p role="alert" className="text-sm text-red-800">{expiryError}</p>}
       </fieldset>
       {/* 칸 옆에 그리지 못한 거절은 버튼 바로 위에 둔다. 폼 맨 위에 그리면 버튼을 누른 사람 눈에 닿지 않는다. */}
       {error !== null && !cardError && <><ErrorState error={error} /><FieldErrors error={unplaced} /></>}
