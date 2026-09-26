@@ -48,7 +48,7 @@ export default function AgentRunningCard({
   const extension = active ? planExtension(agent.expiresAt, now, finalSessionStartsAt) : null
 
   return (
-    <article className={`${cardClass} grid gap-3`}>
+    <article className={`${cardClass} grid min-w-0 grid-cols-1 gap-3`}>
       <button
         type="button"
         onClick={() => setSheetOpen(true)}

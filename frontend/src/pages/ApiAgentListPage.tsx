@@ -252,7 +252,9 @@ export default function ApiAgentListPage({ showCreateAction = false }: { showCre
               <Link className={`${buttonClass('accent')} mt-3`} to="/agents/new">자동구매 등록하기</Link>
             </>}
           </div>
-        : <div className="grid gap-4 md:grid-cols-2">
+        // 열을 minmax(0, 1fr)로 못박는다. 열 정의가 없으면 auto 트랙이라 카드 안 `truncate` 줄(회차 · 공연장)의
+        // 글자 폭이 그대로 카드 폭이 돼 화면 밖으로 늘어났다 — 말줄임이 걸리지 않았다(S15P21B105-392).
+        : <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {shown.map((item) => {
               const title = titles[item.performanceId] ?? `공연 #${item.performanceId}`
               if (RUNNING.has(item.status)) {
