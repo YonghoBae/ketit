@@ -14,7 +14,7 @@ import CharCounter from '../common/CharCounter'
 import { limitText } from '../common/textLength'
 import SearchField from '../market/SearchField'
 import { won } from '../../data/mockData'
-import { DUTCH_ORDER_MESSAGE, draftFromListing, listingPayload, newListingDraft, payoutPreview, sameZoneInList, seoulInput, validateListing, withoutUnit, zoneChoices, type GradeResult, type ListingDraft } from './listingForm'
+import { DUTCH_ORDER_MESSAGE, draftFromListing, dutchStepOptions, listingPayload, newListingDraft, payoutPreview, sameZoneInList, seoulInput, validateListing, withoutUnit, zoneChoices, type GradeResult, type ListingDraft } from './listingForm'
 import type { ListingWorkspace, SellerEligibility } from './listingWorkspace'
 import TicketOcr from './TicketOcr'
 import { applyOcrSuggestion } from './ocrSuggestions'
@@ -29,7 +29,6 @@ import { dateLabel, fieldClass, floorLabel, sessionLabel } from './sellControlUt
 /** 배송은 제공하지 않는다(2026-09-18 결정). 전달은 당사자가 PIN·현장·직접 협의로 알아서 한다. 옛 매물이 SHIPPING을 갖고 있으면 그 칩만 읽기용으로 보인다. */
 const deliveryOptions = [['PIN', '모바일 PIN'], ['ONSITE', '현장 전달'], ['OTHER', '직접 협의']] as const
 const seatTypeOptions = [['RESERVED', '지정석'], ['STANDING', '스탠딩']] as const
-const stepAmountOptions = ['1000', '2000', '5000', '10000']
 /** 한 매물의 매수 상한. 서버 계약은 1 이상만 정하지만, 좌석 번호 칸이 매수만큼 생기는 화면에서 무제한은 화면을 깨뜨린다. */
 const MAX_QUANTITY = 20
 const stepIntervalOptions = [['10', '10분'], ['30', '30분'], ['60', '1시간'], ['180', '3시간'], ['1440', '하루']] as const
@@ -179,6 +178,12 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
   const [editingPrice, setEditingPrice] = useState<keyof ListingDraft | null>(null)
   /** 구역 목록이 있는데 티켓의 구역이 목록에 없을 때 여는 직접 입력칸(PERF-ZONE-003). */
   const [zoneTyping, setZoneTyping] = useState(false)
+  /**
+   * 판매자가 "얼마씩"을 직접 눌렀는지. 누르기 전에는 가격이 바뀔 때마다 새 선택지의 첫 값(약 1%)을
+   * 기본으로 따라간다 — 예전 기본 1,000원이 30만 원 시작가의 선택지에는 없다. 한 번 누른 값, 수정하는
+   * 자동인하의 값, 기본과 다른 값으로 되살린 초안은 가격이 바뀌어도 두고 선택지에 남긴다.
+   */
+  const stepPicked = useRef(Boolean(original?.dutch) || (restored ? restored.draft.stepAmount !== newListingDraft.stepAmount : false))
   const [submitError, setSubmitError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
   const submitting = useRef(false)
@@ -447,6 +452,14 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
   // 직접 입력 중에는 친 값을 칩으로 덧붙이지 않는다 — 한 글자마다 칩이 생겼다 사라진다. 값은 입력칸이 보여준다.
   const zoneOptions = zoneChoices(managedZones, seatOptions?.zones ?? [], zoneTyping ? '' : draft.zone)
   const zoneSuggestion = zoneTyping ? sameZoneInList(draft.zone, zoneOptions) : null
+  const stepOptions = dutchStepOptions(draft.startPrice, draft.floorPrice, faceValue)
+  const stepChoices = [...new Set([...stepOptions, draft.stepAmount])].filter(Boolean).sort((a, b) => Number(a) - Number(b))
+  const defaultStep = stepOptions[0]
+  useEffect(() => {
+    if (stepPicked.current || lockedDutch || draft.type !== 'DUTCH' || draft.stepAmount === defaultStep) return
+    change('stepAmount', defaultStep)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [defaultStep, draft.type, draft.stepAmount, lockedDutch])
   const row = (label: string, value: string, strong = false) =>
     <div className={`flex items-center justify-between gap-3 ${strong ? 'text-base font-bold' : 'text-sm'}`}><span>{label}</span><b className="tabular-nums">{value}</b></div>
 
@@ -598,7 +611,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
             {money('price', '판매가', { max: faceValue, overMessage: '판매가는 정가를 넘을 수 없습니다.', hint: UNIT_HINT })}
             {/* 상한 초과는 필드 오류(`판매가는 정가를 넘을 수 없습니다.`)가 이미 말한다. 여기서
                 한 번 더 적으면 같은 말이 빨간 글씨로 두 줄 쌓인다. 이 줄은 정상값일 때만 쓴다. */}
-            {faceValue && Number(draft.price) > 0 && Number(draft.price) <= faceValue &&
+            {faceValue && !shown.price && Number(draft.price) > 0 && Number(draft.price) <= faceValue &&
               <p className="text-xs text-ink-secondary tabular-nums">정가보다 <span className="font-bold text-brand-green">{Math.round((1 - Number(draft.price) / faceValue) * 100)}% 낮음</span></p>}
           </div>
           {/* `flex`로 감싸지 않으면 칩이 그리드 칸 폭을 그대로 먹어 큰 버튼으로 보인다. */}
@@ -606,17 +619,19 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
         </> : <>
           <fieldset disabled={lockedDutch} className="grid gap-3">
             <div className="grid grid-cols-2 gap-3">{money('startPrice', '시작가', { max: faceValue, overMessage: '시작가는 정가를 넘을 수 없습니다.', hint: UNIT_HINT })}{money('floorPrice', '최저가', { max: faceValue, overMessage: '최저가는 정가를 넘을 수 없습니다.', liveError: dutchPriceOrderInvalid ? DUTCH_ORDER_MESSAGE : undefined, hint: UNIT_HINT })}</div>
-            {/* 인하 폭·주기는 앱이 정한 고정 목록이라 칩이다 — 셀렉트는 `좌석 등급`처럼 개수를
-                데이터가 정하는 목록의 것이다. 옛 매물이 목록 밖 값을 갖고 있으면 그 칩만 덧붙인다. */}
+            {/* 인하 폭·주기는 앱이 정한 짧은 목록이라 칩이다 — 셀렉트는 `좌석 등급`처럼 개수를
+                데이터가 정하는 목록의 것이다. 폭은 가격에 맞춰 넷을 고르고(`dutchStepOptions`), 이미
+                고른 값이 목록에서 빠지면(옛 매물·초안·가격을 고친 뒤) 그 칩만 덧붙인다. 직접 입력은 없다. */}
             <div className="grid gap-2"><Label>얼마씩</Label>
-              <ChoiceChips label="얼마씩" options={[...new Set([...stepAmountOptions, draft.stepAmount])].filter(Boolean).map((value) => [value, Number.isFinite(Number(value)) ? won(Number(value)) : value] as const)}
-                value={draft.stepAmount} onToggle={(value) => change('stepAmount', value)} /></div>
+              <ChoiceChips label="얼마씩" options={stepChoices.map((value) => [value, Number.isFinite(Number(value)) ? won(Number(value)) : value] as const)}
+                value={draft.stepAmount} onToggle={(value) => { stepPicked.current = true; change('stepAmount', value) }} /></div>
             <div className="grid gap-2"><Label>몇분마다</Label>
               <ChoiceChips label="몇분마다" options={stepIntervalOptions.some(([value]) => value === draft.stepIntervalMin) ? stepIntervalOptions : [...stepIntervalOptions, [draft.stepIntervalMin, `${draft.stepIntervalMin}분`] as const]}
                 value={draft.stepIntervalMin} onToggle={(value) => change('stepIntervalMin', value)} /></div>
             {(shown.stepAmount || shown.stepIntervalMin) && <p role="alert" className="text-sm text-red-800">{shown.stepAmount ?? shown.stepIntervalMin}</p>}
           </fieldset>
-          <DutchPreview startPrice={draft.startPrice} floorPrice={draft.floorPrice} stepAmount={draft.stepAmount} stepIntervalMin={draft.stepIntervalMin} />
+          <DutchPreview startPrice={draft.startPrice} floorPrice={draft.floorPrice} stepAmount={draft.stepAmount} stepIntervalMin={draft.stepIntervalMin}
+            session={lockedDutch ? undefined : draft.session} />
           <p className="text-xs text-ink-secondary">{lockedDutch ? '진행 중인 자동인하는 가격 조건을 바꿀 수 없어요.' : '등록 후에는 가격 조건을 바꿀 수 없어요.'}</p>
         </>}
         <div className="grid gap-2">

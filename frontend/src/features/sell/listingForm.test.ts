@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Listing, PerformanceSummary } from '../../api'
-import { SHIPPING_FEE, draftFromListing, listingPayload, newListingDraft, payoutPreview, seoulInput, validateListing, sameZoneInList, withoutUnit, zoneChoices } from './listingForm'
+import { DUTCH_STEP_FALLBACK, SHIPPING_FEE, draftFromListing, dutchSchedule, dutchStepOptions, listingPayload, newListingDraft, payoutPreview, seoulInput, validateListing, sameZoneInList, withoutUnit, zoneChoices } from './listingForm'
 
 const show: PerformanceSummary = { id: 1, title: '공연', genre: 'CONCERT', venueName: '공연장', posterUrl: null, startsOn: '2026-09-01', endsOn: '2026-10-01' }
 const grades = { faceValueInputRequired: false, grades: [{ name: 'VIP', faceValue: 132000 }] }
@@ -141,5 +141,56 @@ describe('열 표기', () => {
   it('숫자·영문·완성된 한글 열은 받고, 조합 중에 멈춘 자모는 막는다', () => {
     for (const rowNo of ['12', 'A', '가', 'VIP1']) expect(validateListing({ ...valid, rowNo }, show, grades, undefined, now)).not.toHaveProperty('rowNo')
     for (const rowNo of ['ㄹㄷ', '1ㄱ', 'ㅏ']) expect(validateListing({ ...valid, rowNo }, show, grades, undefined, now).rowNo).toBe('완성된 글자로 적어 주세요.')
+  })
+})
+
+describe('가격 오류 문구', () => {
+  const errorsFor = (patch: Partial<typeof valid>) => validateListing({ ...valid, ...patch }, show, grades, undefined, now)
+  it('판매가·시작가·최저가 모두 1,000원 미만은 하한을, 눈금 밖은 단위를 짧게 말한다', () => {
+    expect(errorsFor({ price: '1500' }).price).toBe('1,000원 단위로 적어 주세요.')
+    expect(errorsFor({ price: '500' }).price).toBe('1,000원 이상으로 적어 주세요.')
+    expect(errorsFor({ price: '' }).price).toBe('1,000원 이상으로 적어 주세요.')
+    const dutch = errorsFor({ type: 'DUTCH', startPrice: '100500', floorPrice: '900' })
+    expect(dutch.startPrice).toBe('1,000원 단위로 적어 주세요.')
+    expect(dutch.floorPrice).toBe('1,000원 이상으로 적어 주세요.')
+  })
+})
+
+describe('dutchStepOptions', () => {
+  it('가격을 모르면 고정 넷이다', () => {
+    expect(dutchStepOptions('', '', undefined)).toEqual(DUTCH_STEP_FALLBACK)
+  })
+  it('시작가의 약 1·2·5·10%를 1,000원 단위로 반올림하고 1,000원 아래로 내리지 않는다', () => {
+    expect(dutchStepOptions('300000', '', 330000)).toEqual(['3000', '6000', '15000', '30000'])
+    expect(dutchStepOptions('120000', '', undefined)).toEqual(['1000', '2000', '6000', '12000'])
+    // 2만 원: 200·400·1,000·2,000원 → 1,000원이 겹쳐 둘만 남는다.
+    expect(dutchStepOptions('20000', '', undefined)).toEqual(['1000', '2000'])
+  })
+  it('시작가가 없으면 정가로 계산한다', () => {
+    expect(dutchStepOptions('', '', 150000)).toEqual(['2000', '3000', '8000', '15000'])
+  })
+  it('시작가−최저가보다 큰 폭은 빼고, 다 빠지면 가장 작은 것 하나를 남긴다', () => {
+    expect(dutchStepOptions('300000', '290000', undefined)).toEqual(['3000', '6000'])
+    expect(dutchStepOptions('300000', '299000', undefined)).toEqual(['3000'])
+    // 순서가 틀렸거나 같으면 거르지 않는다 — 그 오류는 최저가 칸이 말한다.
+    expect(dutchStepOptions('100000', '120000', undefined)).toEqual(['1000', '2000', '5000', '10000'])
+  })
+})
+
+describe('dutchSchedule', () => {
+  const at = Date.parse('2026-09-20T10:00:00+09:00')
+  it('LIST-DUTCH-001처럼 ⌈(시작가−최저가)/하락폭⌉ 단계 × 간격 뒤 최저가에 닿는다', () => {
+    expect(dutchSchedule('100000', '60000', '10000', '10', undefined, at)).toMatchObject({ drops: 4, minutes: 40, priceAtSession: null })
+    expect(dutchSchedule('120000', '100000', '6000', '60', undefined, at)).toMatchObject({ drops: 4, minutes: 240 })
+  })
+  it('공연 시작 전에 최저가에 못 닿으면 시작할 때의 가격을 준다', () => {
+    // 3시간 25분 뒤 공연: ⌊205/60⌋ = 3단계 → 120,000 − 3×6,000 = 102,000원.
+    expect(dutchSchedule('120000', '100000', '6000', '60', '2026-09-20T13:25', at)?.priceAtSession).toBe(102000)
+    // 4시간 뒤면 닿는다.
+    expect(dutchSchedule('120000', '100000', '6000', '60', '2026-09-20T14:00', at)?.priceAtSession).toBeNull()
+  })
+  it('값이 모자라거나 최저가가 시작가보다 높으면 그리지 않는다', () => {
+    expect(dutchSchedule('', '60000', '10000', '10', undefined, at)).toBeNull()
+    expect(dutchSchedule('100000', '120000', '10000', '10', undefined, at)).toBeNull()
   })
 })
