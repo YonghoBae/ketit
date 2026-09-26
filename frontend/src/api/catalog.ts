@@ -6,6 +6,12 @@ export type SearchFilters = {
   seatTypes?: string[]; seatGrades?: string[]; floors?: number[]; zones?: string[]
   maxFrontNumber?: number; quantity?: number; adjacentOnly?: boolean; keyword?: string
   deliveryMethods?: string[]; genres?: string[]; sort?: 'PRICE_ASC'; cursor?: string; limit?: number
+  /** 챗봇이 주제를 해석해 고른 공연(SRCH-FLT-011). 사람이 고르는 필터가 아니라 다음 요청으로 옮기는 값이다. */
+  performanceIds?: number[]
+  /** 장당 유효단가 상한(원, SRCH-FLT-012). */
+  maxUnitPrice?: number
+  /** 주제 칩의 이름. **서버에 보내지 않는다** — 조건은 `performanceIds`이고 이건 사람이 읽는 라벨이다(SRCH-BOT-023). */
+  theme?: string
 }
 
 /** 인기 목록. `windowHours`를 서버가 주므로 화면이 창 길이를 숫자로 박지 않는다. */
@@ -83,7 +89,7 @@ export type SearchInterpretation = {
     dateFrom: string | null; dateTo: string | null; time: SearchFilters['time'] | null
     seatTypes: string[]; seatGrades: string[]; floors: number[]; zones: string[]
     maxFrontNumber: number | null; quantity: number | null; adjacentOnly: boolean | null
-    keyword: string | null; deliveryMethods: string[]; genres: string[]
+    keyword: string | null; deliveryMethods: string[]; genres: string[]; performanceIds?: number[]; maxUnitPrice?: number | null
     sort: SearchFilters['sort'] | null
   }
 }
@@ -200,8 +206,9 @@ export const catalogApi = {
   /** 찜하기·해제. 둘 다 멱등하다 — 같은 상태로 두 번 눌러도 성공이다(`PERF-WISH-001`). */
   wishPerformance: (token: string, id: number, wished: boolean) =>
     apiRequest<void>(`/api/performances/${id}/wish`, { method: wished ? 'PUT' : 'DELETE', token }),
-  search: (filters: SearchFilters = {}, signal?: AbortSignal) => apiRequest<Page<ListingSummary> & { clearedSelections: SearchClearedSelection[] }>(`/api/search/listings${toQuery(filters)}`, { signal }),
-  filterOptions: (filters: Omit<SearchFilters, 'sort' | 'cursor' | 'limit'> = {}) =>
+  // `theme`은 칩 라벨이라 떼고 보낸다. 스키마에 없는 파라미터는 400이다.
+  search: ({ theme: _theme, ...filters }: SearchFilters = {}, signal?: AbortSignal) => apiRequest<Page<ListingSummary> & { clearedSelections: SearchClearedSelection[] }>(`/api/search/listings${toQuery(filters)}`, { signal }),
+  filterOptions: ({ theme: _theme, ...filters }: Omit<SearchFilters, 'sort' | 'cursor' | 'limit'> = {}) =>
     apiRequest<Record<string, unknown>>(`/api/search/filter-options${toQuery(filters)}`),
   searchChat: (token: string, query: string, limit = 20, signal?: AbortSignal) =>
     apiRequest<SearchChatResponse>('/api/search/chat', { method: 'POST', token, body: { query, limit }, signal }),

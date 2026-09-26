@@ -182,6 +182,49 @@ describe('ChatSearchPage', () => {
     expect(screen.getByRole('button', { name: '이번 주말 콘서트 2장' })).toBeInTheDocument()
   })
 
+  // 금액이 있는 상한은 장당 상한 필터가 된다(SRCH-BOT-014). 칩으로 보이고 다음 요청에 실린다.
+  it('가격 상한을 칩으로 보이고 좁히기에 싣는다', async () => {
+    const requests = stubApi({
+      ...chatResponse,
+      interpretation: {
+        chips: [{ filter: 'maxUnitPrice', value: 100000, label: '장당 100,000원 이하', source: 'slot' }],
+        filters: { ...chatResponse.interpretation.filters, keyword: null, quantity: null, adjacentOnly: false, genres: [], maxUnitPrice: 100000 },
+      },
+      unsupportedExpressions: [],
+    })
+    render(<MemoryRouter initialEntries={['/search/chat?q=10만 원 이하']}><ChatSearchPage /></MemoryRouter>)
+
+    expect(await screen.findByRole('button', { name: '장당 100,000원 이하 조건 빼기' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /R석 조건 넣기/ }))
+    await waitFor(() => expect(requests.some((r) => r.url.includes('/api/search/listings') && r.url.includes('maxUnitPrice=100000'))).toBe(true))
+  })
+
+  // 주제는 공연 몇 개로 굳혀 다음 요청에 싣는다. 라벨은 사람이 읽는 이름이라 서버에 보내지 않는다(SRCH-BOT-023).
+  it('주제로 찾으면 주제 칩을 보이고, 좁히기에는 공연 집합을 싣고, 칩을 빼면 공연 집합 없이 다시 찾는다', async () => {
+    const requests = stubApi({
+      ...chatResponse,
+      interpretation: {
+        chips: [{ filter: 'performanceIds', value: [7], label: '주제 · 애절한 사랑', source: 'themeQuery' }],
+        filters: { ...chatResponse.interpretation.filters, keyword: null, quantity: null, adjacentOnly: false, genres: [], performanceIds: [7] },
+      },
+      unsupportedExpressions: [],
+    })
+    render(<MemoryRouter initialEntries={['/search/chat?q=애절한 사랑 이야기']}><ChatSearchPage /></MemoryRouter>)
+
+    expect(await screen.findByRole('button', { name: '주제 · 애절한 사랑 조건 빼기' })).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: /R석 조건 넣기/ }))
+    await waitFor(() => expect(requests.some((r) => r.url.includes('/api/search/listings') && r.url.includes('seatGrades=R'))).toBe(true))
+    const narrowed = requests.filter((r) => r.url.includes('/api/search/'))
+    expect(narrowed.every((r) => !r.url.includes('theme='))).toBe(true)
+    expect(narrowed.some((r) => r.url.includes('/api/search/listings') && r.url.includes('performanceIds=7'))).toBe(true)
+
+    const before = requests.length
+    await userEvent.click((await screen.findAllByRole('button', { name: '주제 · 애절한 사랑 조건 빼기' })).at(-1)!)
+    await waitFor(() => expect(requests.slice(before).some((r) => r.url.includes('/api/search/listings'))).toBe(true))
+    expect(requests.slice(before).every((r) => !r.url.includes('performanceIds'))).toBe(true)
+  })
+
   // 무엇을 볼지가 없으면 그 자체가 답이다. 조건을 빼고 전체를 보여주면 `뮤지컬`을 물은
   // 사람에게 국악·연극을 내놓게 된다(SRCH-BOT-007).
   it('없는 장르를 물으면 없다고 말하고 있는 장르를 건수와 함께 권한다', async () => {

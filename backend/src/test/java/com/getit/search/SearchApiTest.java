@@ -133,6 +133,44 @@ class SearchApiTest {
                 .andExpect(jsonPath("$.items[0].unitPrice").value(15000));
     }
 
+    /** AC-SRCH-FLT-012: 장당 상한은 조회 시각 유효단가로 비교한다. DUTCH는 지금 현재가다. */
+    @Test
+    void maxUnitPriceComparesTheLiveUnitPriceIncludingDutch() throws Exception {
+        listing(1, 56002, 90000); listing(2, 56002, 100000); listing(3, 56002, 110000); listing(4, 56002, 30000);
+        jdbc.sql("UPDATE listing SET type = 'DUTCH', price = NULL WHERE id = 4").update();
+        // 시작가 130,000원, 10분마다 5,000원. 75분 지났으니 7번 내려 95,000원이다.
+        jdbc.sql("INSERT INTO listing_dutch VALUES (4,130000,50000,5000,10,DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 75 MINUTE))").update();
+        mvc.perform(get("/api/search/listings").param("maxUnitPrice", "100000")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(3))
+                .andExpect(jsonPath("$.items[0].listingId").value(1))
+                .andExpect(jsonPath("$.items[1].listingId").value(4))
+                .andExpect(jsonPath("$.items[1].unitPrice").value(95000))
+                .andExpect(jsonPath("$.items[2].listingId").value(2));
+        mvc.perform(get("/api/search/filter-options").param("maxUnitPrice", "100000")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalCount").value(3))
+                .andExpect(jsonPath("$.clearedSelections").isEmpty());
+        mvc.perform(get("/api/search/listings").param("maxUnitPrice", "0")).andExpect(status().isUnprocessableContent());
+    }
+
+    /** AC-SRCH-FLT-009: 검색어는 출연진도 본다. */
+    @Test
+    void keywordAlsoMatchesTheCast() throws Exception {
+        jdbc.sql("UPDATE performance SET cast_names = '조승우, 홍광호 등' WHERE id = 56002").update();
+        listing(1, 56001, 20000); listing(2, 56004, 20000);
+        mvc.perform(get("/api/search/listings").param("keyword", "홍광호")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].listingId").value(2));
+    }
+
+    /** AC-SRCH-FLT-009: 검색어는 공연장명도 본다. */
+    @Test
+    void keywordAlsoMatchesTheVenueName() throws Exception {
+        listing(1, 56001, 20000); listing(2, 56004, 20000);
+        mvc.perform(get("/api/search/listings").param("keyword", "테스트 공연장")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].listingId").value(1));
+    }
+
     @Test
     void dutchTickBoundaryUsesFloorNotRounding() {
         listing(1, 56002, 30000);
@@ -348,8 +386,8 @@ class SearchApiTest {
         List<String> names = new ArrayList<>();
         search.path("parameters").forEach(p -> names.add(p.path("name").asText()));
         assertThat(names).containsExactlyInAnyOrder("dateFrom", "dateTo", "time", "seatTypes", "seatGrades", "floors", "zones",
-                "maxFrontNumber", "quantity", "adjacentOnly", "keyword", "deliveryMethods", "genres", "sort", "cursor", "limit");
-        assertThat(options.path("parameters").size()).isEqualTo(13);
+                "maxFrontNumber", "quantity", "adjacentOnly", "keyword", "deliveryMethods", "genres", "performanceIds", "maxUnitPrice", "sort", "cursor", "limit");
+        assertThat(options.path("parameters").size()).isEqualTo(15);
         assertThat(search.path("security").isMissingNode() || search.path("security").isEmpty()).isTrue();
     }
 

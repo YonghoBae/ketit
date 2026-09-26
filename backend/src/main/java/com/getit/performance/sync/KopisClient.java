@@ -26,6 +26,7 @@ public interface KopisClient {
             String posterUrl,
             String venueName,
             String facilityId,
-            String priceGuidance) {
+            String priceGuidance,
+            String castNames) {
     }
 }

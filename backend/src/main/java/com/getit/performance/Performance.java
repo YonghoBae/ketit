@@ -42,6 +42,10 @@ public class Performance extends BaseTimeEntity {
     @Column(name = "venue_name", length = 255)
     private String venueName;
 
+    /** KOPIS {@code prfcast}. 검색어가 대조한다({@code SRCH-FLT-009}). 없으면 NULL. */
+    @Column(name = "cast_names", length = 1000)
+    private String castNames;
+
     @Column(name = "poster_url", length = 512)
     private String posterUrl;
 
@@ -92,6 +96,7 @@ public class Performance extends BaseTimeEntity {
             Integer seatScale,
             boolean seatGradeParsed,
             Map<String, Integer> seatGradePrices,
+            String castNames,
             Instant syncedAt) {
         Performance performance = new Performance();
         performance.kopisId = kopisId;
@@ -105,6 +110,7 @@ public class Performance extends BaseTimeEntity {
                 seatScale,
                 seatGradeParsed,
                 seatGradePrices,
+                castNames,
                 syncedAt);
         return performance;
     }
@@ -120,10 +126,12 @@ public class Performance extends BaseTimeEntity {
             Integer seatScale,
             boolean seatGradeParsed,
             Map<String, Integer> seatGradePrices,
+            String castNames,
             Instant syncedAt) {
         this.title = title;
         this.genre = genre;
         this.venueName = venueName;
+        this.castNames = castNames;
         this.posterUrl = posterUrl;
         this.startsOn = startsOn;
         this.endsOn = endsOn;
@@ -151,6 +159,10 @@ public class Performance extends BaseTimeEntity {
 
     public String getVenueName() {
         return venueName;
+    }
+
+    public String getCastNames() {
+        return castNames;
     }
 
     public String getPosterUrl() {

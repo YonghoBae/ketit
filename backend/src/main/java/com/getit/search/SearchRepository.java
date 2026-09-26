@@ -41,6 +41,7 @@ public class SearchRepository {
              FROM listing l
              JOIN performance_session s ON s.id = l.session_id
              JOIN performance p ON p.id = s.performance_id
+             LEFT JOIN listing_dutch d ON d.listing_id = l.id
             """;
     // 시각대는 애플리케이션이 해석해 오프셋으로 바인딩한다. DB 세션 타임존에 의존하지 않는다.
     private static final String LOCAL_START = "TIMESTAMPADD(SECOND, :kstOffset, s.starts_at)";
@@ -83,7 +84,7 @@ public class SearchRepository {
                   l.seller_attested_adjacent, l.delivery, l.face_value, l.negotiable, l.status,
                   l.version, l.created_at, u.review_score,
                 """ + PRICE + " AS unit_price " + FROM
-                + " JOIN `user` u ON u.id = l.seller_id LEFT JOIN listing_dutch d ON d.listing_id = l.id "
+                + " JOIN `user` u ON u.id = l.seller_id "
                 + c.sql() + ") result WHERE 1 = 1 ";
         c.params().put("now", Utc.toDb(now));
         if (cursor != null) {
@@ -213,6 +214,8 @@ public class SearchRepository {
             // SRCH-FLT-010: 적재 문자열 완전 일치. IN이 NULL을 걸러 장르 미상 공연의 매물은 어떤 선택에도 안 걸린다.
             in(predicates, params, "p.genre COLLATE utf8mb4_0900_bin", "genres", f.genres());
         }
+        // SRCH-FLT-011: 옵션 축이 아니므로 어떤 집계에서도 빼지 않는다 — 결과와 옵션 건수가 같은 기준을 쓴다.
+        in(predicates, params, "p.id", "performanceIds", f.performanceIds());
         if (f.adjacentOnly()) {
             predicates.add("l.seat_type = 'RESERVED' AND l.seller_attested_adjacent = TRUE");
         }
@@ -223,8 +226,17 @@ public class SearchRepository {
                     + numbers + ", '$[*]' COLUMNS (number BIGINT PATH '$')) n WHERE n.number <= :maxFrontNumber) = JSON_LENGTH(" + numbers + ")");
             params.put("maxFrontNumber", f.maxFrontNumber());
         }
+        if (f.maxUnitPrice() != null) {
+            // SRCH-FLT-012: 정렬 키와 같은 조회 시각 유효단가. DUTCH는 지금 현재가로 비교한다.
+            predicates.add("(" + PRICE + ") <= :maxUnitPrice");
+            params.put("maxUnitPrice", f.maxUnitPrice());
+            params.put("now", Utc.toDb(now));
+        }
         if (f.keyword() != null) {
-            predicates.add("(p.title LIKE :keyword ESCAPE '!' OR l.description LIKE :keyword ESCAPE '!')");
+            // SRCH-FLT-009: 공연명·공연장명·출연진·매물 설명.
+            predicates.add("(p.title LIKE :keyword ESCAPE '!' OR p.venue_name LIKE :keyword ESCAPE '!'"
+                    + " OR p.cast_names LIKE :keyword ESCAPE '!'"
+                    + " OR l.description LIKE :keyword ESCAPE '!')");
             params.put("keyword", "%" + f.keyword().replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%");
         }
         return new Conditions(" WHERE " + String.join(" AND ", predicates), params);

@@ -14,7 +14,7 @@ import java.util.Set;
 public final class SearchQuery {
     private static final Set<String> FILTER_KEYS = Set.of("dateFrom", "dateTo", "time",
             "seatTypes", "seatGrades", "floors", "zones", "maxFrontNumber", "quantity",
-            "adjacentOnly", "keyword", "deliveryMethods", "genres");
+            "adjacentOnly", "keyword", "deliveryMethods", "genres", "performanceIds", "maxUnitPrice");
     private static final Set<String> PAGE_KEYS = Set.of("sort", "cursor", "limit");
 
     private SearchQuery() {
@@ -44,11 +44,22 @@ public final class SearchQuery {
             throw invalid("keyword");
         }
         oneOf(values.get("sort"), "sort", Set.of("PRICE_ASC"));
+        // SRCH-FLT-011: 챗봇 주제 해석이 만든 공연 집합. 비정수는 400, 11개 이상은 422(search-api.md §2.1).
+        List<String> rawIds = csv(values.get("performanceIds"));
+        if (rawIds.stream().anyMatch(v -> !v.matches("[0-9]{1,18}"))) {
+            throw ApiException.of(ErrorCode.MALFORMED_REQUEST);
+        }
+        List<Long> performanceIds = rawIds.stream().map(Long::parseLong).toList();
+        if (performanceIds.size() > 10 || performanceIds.contains(0L)) {
+            throw invalid("performanceIds");
+        }
         return new SearchFilters(from, to, time, types, grades, floors, zones,
                 positive(values.get("maxFrontNumber"), "maxFrontNumber"),
                 positive(values.get("quantity"), "quantity"), "true".equals(adjacent), keyword,
                 enums(values.get("deliveryMethods"), "deliveryMethods", Set.of("PIN", "ONSITE", "SHIPPING", "OTHER")),
-                genres);
+                genres, performanceIds,
+                // SRCH-FLT-012: 장당 유효단가 상한(원).
+                positive(values.get("maxUnitPrice"), "maxUnitPrice"));
     }
 
     public static int limit(String raw) {

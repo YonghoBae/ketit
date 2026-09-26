@@ -30,12 +30,12 @@ public record SearchChatResponse(Interpretation interpretation, List<Unsupported
     public record AppliedFilters(LocalDate dateFrom, LocalDate dateTo, String time, List<String> seatTypes,
             List<String> seatGrades, List<Integer> floors, List<String> zones, Integer maxFrontNumber,
             Integer quantity, boolean adjacentOnly, String keyword, List<String> deliveryMethods,
-            List<String> genres, String sort) {
+            List<String> genres, List<Long> performanceIds, Integer maxUnitPrice, String sort) {
 
         static AppliedFilters of(SearchFilters f) {
             return new AppliedFilters(f.dateFrom(), f.dateTo(), f.time(), f.seatTypes(), f.seatGrades(), f.floors(),
                     f.zones(), f.maxFrontNumber(), f.quantity(), f.adjacentOnly(), f.keyword(), f.deliveryMethods(),
-                    f.genres(), "PRICE_ASC");
+                    f.genres(), f.performanceIds(), f.maxUnitPrice(), "PRICE_ASC");
         }
     }
 
@@ -43,7 +43,7 @@ public record SearchChatResponse(Interpretation interpretation, List<Unsupported
     public record Unsupported(String expression, String reason) {
     }
 
-    /** {@code reason}은 NOT_FOUND 하나다. */
+    /** {@code reason}: NOT_FOUND | UNAVAILABLE(주제 해석 호출 실패, {@code themeQuery}만). */
     public record Unresolved(String filter, Object value, String reason) {
     }
 
