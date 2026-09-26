@@ -56,18 +56,6 @@ export function sameZoneInList(typed: string, choices: readonly (readonly [strin
   return hit ? hit[0] : null
 }
 
-/**
- * 칸 끝의 단위를 뗀 값. `A구역`·`12열`처럼 적으면 제안하고, 단위만 있거나 단위로 끝나지 않으면
- * `null`이다. 자동구매 조건은 정확히 일치로 대조하므로(`AP-MATCH-005`) 구매자가 적는 `A`와
- * 판매자가 적은 `A구역`은 서로 다른 자리가 된다. 강제로 떼지는 않는다 — `가구역`처럼 단위까지가
- * 이름인 공연장도 있어 판매자가 고른다.
- */
-export function withoutUnit(value: string, unit: string): string | null {
-  const trimmed = value.trim()
-  if (!trimmed.endsWith(unit)) return null
-  const rest = trimmed.slice(0, -unit.length).trim()
-  return rest || null
-}
 /** 조합 중에 멈춘 한글 자모(`ㄹㄷ`). 삼성 키보드는 숫자 칸에도 자음이 들어간다. */
 const hangulJamo = /[\u1100-\u11ff\u3131-\u318e]/
 

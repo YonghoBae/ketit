@@ -593,17 +593,39 @@ describe('구역 직접 입력', () => {
     expect(requests.some(({ url, init }) => url.endsWith('/api/automatic-purchases') && init?.method === 'POST')).toBe(false)
   })
 
-  // 양식을 적어 두지 않으면 사람마다 다른 모양으로 적어 놓고 왜 안 잡히는지 묻게 된다.
+  // 안내는 한 줄이다 — 이름만·쉼표. 글자 수·개수 한계는 어길 때만 말한다(위 두 테스트).
   // 예시가 `A구역`이 아니라 `A`인 것은 판매 등록이 저장하는 값이 그 모양이기 때문이다.
-  it('양식과 예시를 칸 옆에 적어 둔다', async () => {
+  it('이름만 쉼표로 적으라고 한 줄로 안내하고 한계는 평소 적지 않는다', async () => {
     stubEmptyCatalog()
     const user = userEvent.setup()
     render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
 
     await pickPerformance(user)
     await openConditions(user)
-    expect(await screen.findByLabelText('구역 직접 입력')).toHaveAttribute('placeholder', '예: A, B, 플로어')
-    expect(screen.getByText(/쉼표로 구분 · 값마다 1~30자 · 최대 10개/)).toBeTruthy()
+    expect(await screen.findByLabelText('구역 직접 입력')).toHaveAttribute('placeholder', '예: A, B, 플로어…')
+    expect(screen.getByText('티켓에 적힌 구역 이름만 적어 주세요. 여러 개는 쉼표로 나눠요.')).toBeTruthy()
+    expect(screen.getByText('아직 매물이 없어요. 적어 둔 구역의 매물이 올라오면 바로 잡아요.')).toBeTruthy()
+    expect(screen.queryByText(/30자|10개/)).toBeNull()
+  })
+
+  // 판매 등록은 `A`로 적게 안내하므로(`withoutUnit`) `A구역`으로 걸면 정확히 일치 대조에서 빗나간다.
+  it('구역으로 끝나는 값은 단위를 뗀 값을 권하고, 누를 때만 바꾼다', async () => {
+    stubEmptyCatalog()
+    const user = userEvent.setup()
+    render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
+
+    await pickPerformance(user)
+    await openConditions(user)
+    const field = await screen.findByLabelText('구역 직접 입력')
+    await user.type(field, 'A구역, 플로어')
+
+    expect(screen.getByText(/‘A’로 적을까요\?/)).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: '이걸로 바꾸기' })).toHaveLength(1)
+    expect(field).toHaveValue('A구역, 플로어')
+    await user.click(screen.getByRole('button', { name: '이걸로 바꾸기' }))
+
+    expect(field).toHaveValue('A, 플로어')
+    expect(screen.queryByText(/로 적을까요\?/)).toBeNull()
   })
 
   // 고를 수 있는 값이 있는데 적게 하면 오타가 들어온다.
