@@ -3,7 +3,7 @@ import { useBackBarTitle } from '../../AppShell/backBarTitle'
 import { catalogApi, type ViewedPerformance, type WishedPerformance } from '../../api/catalog'
 import { useAuth } from '../../auth/AuthProvider'
 import PerformanceShelf from '../../features/market/PerformanceShelf'
-import { useShelf, useWishToggle } from '../../features/market/shelf'
+import { useShelf, useWishToggle, type ShelfLoader } from '../../features/market/shelf'
 import { TabBar } from '../../features/my/ui'
 import { useWishlistTab } from './wishlistTab'
 
@@ -34,23 +34,26 @@ export default function ApiWishlistPage() {
   const { token } = useAuth()
   const [tab, setTab] = useWishlistTab()
   // 두 탭이 서로 다른 타입을 준다. 반환 타입을 적지 않으면 추론이
-  // `Promise<{items: Wished[]}> | Promise<{items: Viewed[]}>`가 되고, useShelf가 요구하는
-  // `Promise<{items: T[]}>` 한 꼴로 합쳐지지 않는다(빌드 67이 여기서 깨졌다).
-  const load = useMemo<((signal: AbortSignal) => Promise<{ items: ShelfItem[] }>) | null>(
+  // `Promise<ShelfPage<Wished>> | Promise<ShelfPage<Viewed>>`가 되고, useShelf가 요구하는
+  // `ShelfLoader<T>` 한 꼴로 합쳐지지 않는다(빌드 67이 여기서 깨졌다).
+  // 두 탭 다 20건씩 받고 `더 보기`로 끝까지 이어 받는다(`PERF-WISH-004`·`PERF-VIEW-007`).
+  const load = useMemo<ShelfLoader<ShelfItem> | null>(
     () =>
       token
-        ? (signal: AbortSignal) =>
+        ? (signal: AbortSignal, cursor?: string) =>
             tab === 'wished'
-              ? catalogApi.wishedPerformances(token, 20, signal)
-              : catalogApi.viewedPerformances(token, 20, signal)
+              ? catalogApi.wishedPerformances(token, 20, signal, cursor)
+              : catalogApi.viewedPerformances(token, 20, signal, cursor)
         : null,
     [token, tab],
   )
-  const { items, loading, error } = useShelf(load)
+  const { items, loading, error, hasNext, loadingMore, moreError, loadMore } = useShelf(load)
   // 해제한 것을 목록에서 바로 지우지 않는다. 잘못 눌렀을 때 되돌릴 자리가 사라지고,
   // 목록이 손가락 아래에서 움직여 다음 카드를 잘못 누른다.
   const [removed, setRemoved] = useState<Set<number>>(new Set())
-  useBackBarTitle(tab === 'wished' ? `찜한 공연 (${items.length - removed.size})` : `최근 본 공연 (${items.length})`)
+  // 건수는 끝까지 받았을 때만 적는다. 뒤가 남았는데 받은 수를 적으면 총건수처럼 읽힌다.
+  const label = tab === 'wished' ? '찜한 공연' : '최근 본 공연'
+  useBackBarTitle(hasNext ? label : `${label} (${tab === 'wished' ? items.length - removed.size : items.length})`)
 
   // 찜 탭에서는 전부 찜한 것이므로 해제한 것만 빼면 된다. 최근 본 탭은 서버가 준 값을 쓴다.
   const initial = useCallback(
@@ -94,6 +97,7 @@ export default function ApiWishlistPage() {
         loadingMessage={tab === 'wished' ? '찜한 공연을 불러오는 중이에요.' : '최근 본 공연을 불러오는 중이에요.'}
         isWished={isWished}
         onToggleWish={toggle}
+        more={{ hasNext, loading: loadingMore, error: moreError, onLoadMore: loadMore }}
       />
     </div>
   )

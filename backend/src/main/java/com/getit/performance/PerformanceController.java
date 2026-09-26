@@ -64,7 +64,7 @@ public class PerformanceController {
 
     private static final Set<String> POPULAR_QUERY_PARAMETERS = Set.of("limit", "genre");
     private static final Set<String> GENRE_QUERY_PARAMETERS = Set.of("hasAvailableListings");
-    private static final Set<String> SHELF_QUERY_PARAMETERS = Set.of("limit");
+    private static final Set<String> SHELF_QUERY_PARAMETERS = Set.of("cursor", "limit");
     private static final Set<String> LASTCALL_QUERY_PARAMETERS = Set.of("from", "to", "cursor", "limit");
     private static final Set<String> LASTCALL_CALENDAR_QUERY_PARAMETERS = Set.of("from", "to");
 
@@ -254,11 +254,13 @@ public class PerformanceController {
     @GetMapping("/viewed")
     @Operation(summary = "최근 본 공연 조회", description = "본인이 최근에 본 공연을 최근 순으로 돌려줍니다. 한 공연은 한 줄입니다.")
     public ViewedPerformanceResponse getViewed(
+            @Parameter(description = "이전 응답의 nextCursor. 생략하면 첫 페이지")
+            @RequestParam(required = false) String cursor,
             @Parameter(description = "조회 개수, 기본 20·최대 50", example = "20")
             @RequestParam(required = false) Integer limit,
             HttpServletRequest request) {
         requireOnly(request, SHELF_QUERY_PARAMETERS);
-        return shelfService.recentlyViewed(currentUser.requireUserId(), limit);
+        return shelfService.recentlyViewed(currentUser.requireUserId(), cursor, limit);
     }
 
     @PutMapping("/{performanceId}/wish")
@@ -305,11 +307,13 @@ public class PerformanceController {
     @GetMapping("/wishes")
     @Operation(summary = "찜한 공연 조회", description = "찜한 공연을 최근 찜한 순으로 돌려줍니다. 공연 기간이 끝난 공연은 담지 않습니다.")
     public WishedPerformanceResponse getWishes(
+            @Parameter(description = "이전 응답의 nextCursor. 생략하면 첫 페이지")
+            @RequestParam(required = false) String cursor,
             @Parameter(description = "조회 개수, 기본 20·최대 50", example = "20")
             @RequestParam(required = false) Integer limit,
             HttpServletRequest request) {
         requireOnly(request, SHELF_QUERY_PARAMETERS);
-        return shelfService.wished(currentUser.requireUserId(), limit, LocalDate.now(SEOUL));
+        return shelfService.wished(currentUser.requireUserId(), cursor, limit, LocalDate.now(SEOUL));
     }
 
     @GetMapping("/{performanceId}/listings")

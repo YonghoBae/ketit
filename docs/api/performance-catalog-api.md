@@ -810,7 +810,7 @@ GET /api/performances/88/listings?sessionId=341&limit=20
 
 ### GET /api/performances/viewed
 
-본인이 최근에 본 공연을 최근 순으로 돌려준다(`PERF-VIEW-004`).
+본인이 최근에 본 공연을 최근 순으로 돌려준다(`PERF-VIEW-004`). 커서 페이지다(`PERF-VIEW-007`).
 
 - **액터**: 로그인 회원
 - **소유 조건**: 본인 것만 본다. 회원은 토큰에서 오며 쿼리로 다른 회원을 지목할 수 없다
@@ -818,7 +818,10 @@ GET /api/performances/88/listings?sessionId=341&limit=20
 
 | 파라미터 | 타입 | 기본값 | 설명 |
 |---|---|---|---|
-| `limit` | int | 20 | 최대 50 |
+| `cursor` | string | — | 이전 응답의 `nextCursor`. 생략하면 첫 페이지 |
+| `limit` | int | 20 | 1~50 |
+
+순서는 공연마다의 **가장 최근** 조회 시각, 같으면 공연 식별자이며 둘 다 내림차순이다. 커서는 앞 페이지 마지막 줄의 그 두 값이고, 한 공연의 옛 조회 행으로 자르지 않는다 — 최근에 다시 본 공연이 뒤 페이지에서 옛 시각으로 한 번 더 나오게 된다(`PERF-VIEW-007`). 응답 모양은 공통 커서 페이지다(`trade-api.md` §1.3).
 
 `200 OK`
 
@@ -826,7 +829,7 @@ GET /api/performances/88/listings?sessionId=341&limit=20
 {
   "items": [
     {
-      "performanceId": 7,
+      "id": 7,
       "title": "황세현 첫번째 단독 콘서트",
       "genre": "대중음악",
       "venueName": "연남스페이스",
@@ -840,7 +843,9 @@ GET /api/performances/88/listings?sessionId=341&limit=20
       "viewedAt": "2026-09-17T10:10:00Z",
       "wished": true
     }
-  ]
+  ],
+  "nextCursor": "eyJjcmVhdGVkQXQiOiIyMDI2LTA5LTE3VDE5OjEwOjAwKzA5OjAwIiwiaWQiOjd9",
+  "hasNext": true
 }
 ```
 
@@ -849,15 +854,18 @@ GET /api/performances/88/listings?sessionId=341&limit=20
 | `viewedAt` | 그 공연을 **가장 최근에** 본 시각. 한 시간 창 때문에 행이 여럿이어도 목록은 공연당 한 줄이다(`PERF-VIEW-004`) |
 | `availableListingCount`·`lowestNormalPrice`·`dutchListingCount`·`lowestUnitPrice` | 공연 목록(`GET /api/performances`)의 같은 이름 필드와 **같은 값, 같은 판정**이다(`PERF-BROWSE-001`). 필드 이름까지 맞춘 것은 화면이 카드 컴포넌트를 공유하기 때문이다 |
 | `wished` | 그 공연을 찜했는지. 목록에서 바로 하트를 그릴 수 있게 싣는다 |
+| `nextCursor` | 다음 페이지 커서. 불투명 문자열이며 `hasNext = false`면 `null`이다 |
+| `hasNext` | 다음 페이지가 있는지 |
 
 | 상태 | 코드 | 언제 |
 |---|---|---|
+| 400 | `MALFORMED_REQUEST` | 스키마에 없는 쿼리 파라미터, 또는 해석할 수 없는 `cursor` |
 | 401 | `UNAUTHENTICATED` | 토큰이 없거나 만료 |
 | 422 | `VALIDATION_FAILED` | `limit`이 정수가 아니거나 1 미만·50 초과 |
 
 **지우는 경로가 없다**(`PERF-VIEW-004`). 같은 기록이 인기 순위의 근거이기도 해서, 열람 쪽에서 지우면 집계가 함께 사라진다.
 
-- **요구사항**: PERF-VIEW-004, PERF-BROWSE-001
+- **요구사항**: PERF-VIEW-004, PERF-VIEW-007, PERF-BROWSE-001
 
 ### PUT /api/performances/{performanceId}/wish
 
@@ -945,14 +953,17 @@ GET /api/performances/88/listings?sessionId=341&limit=20
 
 ### GET /api/performances/wishes
 
-찜한 공연을 찜한 순서(최근 먼저)로 돌려준다(`PERF-WISH-002`).
+찜한 공연을 찜한 순서(최근 먼저)로 돌려준다(`PERF-WISH-002`). 커서 페이지다(`PERF-WISH-004`).
 
 - **액터**: 로그인 회원
 - **쿼리**:
 
 | 파라미터 | 타입 | 기본값 | 설명 |
 |---|---|---|---|
-| `limit` | int | 20 | 최대 50 |
+| `cursor` | string | — | 이전 응답의 `nextCursor`. 생략하면 첫 페이지 |
+| `limit` | int | 20 | 1~50 |
+
+순서는 찜한 시각, 같으면 찜 식별자이며 둘 다 내림차순이다. 커서는 앞 페이지 마지막 행의 그 두 값이다. 응답 모양은 공통 커서 페이지다(`trade-api.md` §1.3).
 
 `200 OK`
 
@@ -960,7 +971,7 @@ GET /api/performances/88/listings?sessionId=341&limit=20
 {
   "items": [
     {
-      "performanceId": 7,
+      "id": 7,
       "title": "황세현 첫번째 단독 콘서트",
       "genre": "대중음악",
       "venueName": "연남스페이스",
@@ -973,7 +984,9 @@ GET /api/performances/88/listings?sessionId=341&limit=20
       "lowestUnitPrice": 33000,
       "wishedAt": "2026-09-16T12:00:00Z"
     }
-  ]
+  ],
+  "nextCursor": null,
+  "hasNext": false
 }
 ```
 
@@ -983,12 +996,19 @@ GET /api/performances/88/listings?sessionId=341&limit=20
 | `lowestNormalPrice` | `NORMAL` 매물의 최저 공개가. 없으면 `null`이다(`DUTCH`만 남은 경우) |
 | `dutchListingCount` | 더치 매물 수 |
 | `lowestUnitPrice` | 더치 현재가를 포함한 조회 시각 최저가. 카드가 적는 값이며 매물이 0건이면 `null`이다(`PERF-BROWSE-001`) |
+| `nextCursor`·`hasNext` | `GET /api/performances/viewed`와 같다 |
 
-**공연 기간이 끝난 공연은 담지 않는다**(`PERF-WISH-003`). 행을 지우는 것은 아니며, 사용자가 해제하지 않은 것을 서버가 지우지 않는다.
+**공연 기간이 끝난 공연은 담지 않는다**(`PERF-WISH-003`). 행을 지우는 것은 아니며, 사용자가 해제하지 않은 것을 서버가 지우지 않는다. **빼는 것은 페이지를 자르기 전이다**(`PERF-WISH-004`) — 자른 뒤에 빼면 끝난 공연이 많은 페이지가 짧아지거나 비어, `hasNext = true`인데 아무것도 없는 페이지가 생긴다.
+
+| 상태 | 코드 | 언제 |
+|---|---|---|
+| 400 | `MALFORMED_REQUEST` | 스키마에 없는 쿼리 파라미터, 또는 해석할 수 없는 `cursor` |
+| 401 | `UNAUTHENTICATED` | 토큰이 없거나 만료 |
+| 422 | `VALIDATION_FAILED` | `limit`이 정수가 아니거나 1 미만·50 초과 |
 
 **인기 목록과 규칙이 반대인 곳이 하나 있다.** 인기 목록은 매물 없는 공연을 빼지만(`PERF-VIEW-002`) 찜 목록은 남긴다 — 찜은 "올라오면 살 생각이 있다"는 뜻이라 매물 유무와 무관하다.
 
-- **요구사항**: PERF-WISH-001, PERF-WISH-002, PERF-WISH-003, PERF-BROWSE-001
+- **요구사항**: PERF-WISH-001, PERF-WISH-002, PERF-WISH-003, PERF-WISH-004, PERF-BROWSE-001
 
 ## 7. 관리자 API
 
@@ -1219,12 +1239,12 @@ HTTP 경로가 없는 내부 동작이다. `POST /api/listings`(정본: `listing
 | 6 | `GET /api/performances/{performanceId}/listings` | PERF-BROWSE-002, SRCH-FLT-002, SRCH-FLT-003, SRCH-FLT-006 |
 | 7 | `POST /api/performances/{performanceId}/views` | PERF-VIEW-001, PERF-VIEW-003 |
 | 8 | `GET /api/performances/popular` | PERF-VIEW-002, PERF-VIEW-005, PERF-BROWSE-001 |
-| 9 | `GET /api/performances/viewed` | PERF-VIEW-003, PERF-VIEW-004, PERF-BROWSE-001 |
+| 9 | `GET /api/performances/viewed` | PERF-VIEW-003, PERF-VIEW-004, PERF-VIEW-007, PERF-BROWSE-001 |
 | 10 | `PUT /api/performances/{performanceId}/wish` | PERF-WISH-001 |
 | 11 | `DELETE /api/performances/{performanceId}/wish` | PERF-WISH-001 |
 | 12 | `GET /api/performances/wished-ids` | PERF-WISH-001 |
 | 13 | `GET /api/performances/{performanceId}/wish` | PERF-WISH-001 |
-| 14 | `GET /api/performances/wishes` | PERF-WISH-001, PERF-WISH-002, PERF-WISH-003, PERF-BROWSE-001 |
+| 14 | `GET /api/performances/wishes` | PERF-WISH-001, PERF-WISH-002, PERF-WISH-003, PERF-WISH-004, PERF-BROWSE-001 |
 | 15 | `GET /api/admin/performance-sync-runs` | PERF-BATCH-002, PERF-BATCH-003, PERF-BATCH-005, PERF-BATCH-006, PERF-BATCH-007 |
 | 16 | `GET /api/performances/lastcall` | PERF-LAST-001, PERF-LAST-002, PERF-LAST-003, PERF-LAST-004, PERF-LAST-005, PERF-LAST-006, PERF-BROWSE-001 |
 | 17 | `GET /api/performances/lastcall/calendar` | PERF-LAST-003, PERF-LAST-007 |

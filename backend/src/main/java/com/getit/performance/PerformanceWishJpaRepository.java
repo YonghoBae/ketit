@@ -1,5 +1,7 @@
 package com.getit.performance;
 
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import org.springframework.data.domain.Pageable;
@@ -16,8 +18,32 @@ public interface PerformanceWishJpaRepository extends JpaRepository<PerformanceW
     @Transactional
     long deleteByUserIdAndPerformanceId(Long userId, Long performanceId);
 
-    /** 찜한 순서(최근 먼저). 끝난 공연을 거르는 것은 서비스가 한다 — 기간 판정이 규칙이다. */
-    List<PerformanceWish> findByUserIdOrderByCreatedAtDescIdDesc(Long userId, Pageable pageable);
+    /**
+     * 찜 목록의 첫 페이지. 찜한 순서(최근 먼저)이며 <b>기간이 끝난 공연을 여기서 뺀다</b>
+     * ({@code PERF-WISH-003}, {@code PERF-WISH-004}).
+     *
+     * <p>예전에는 행을 먼저 자르고 서비스가 끝난 공연을 걸렀다. 한 번에 한 페이지만 주던
+     * 때는 그래도 됐지만, 커서로 이어 받게 되면 끝난 공연이 많은 페이지가 짧아지거나 비어서
+     * "더 있다"면서 아무것도 안 보이는 페이지가 생긴다. 자르기 전에 걸러야 페이지가 꽉 찬다.
+     */
+    @Query("""
+            SELECT w FROM PerformanceWish w, Performance p
+            WHERE p.id = w.performanceId AND w.userId = :userId AND p.endsOn >= :today
+            ORDER BY w.createdAt DESC, w.id DESC
+            """)
+    List<PerformanceWish> findListed(
+            @Param("userId") Long userId, @Param("today") LocalDate today, Pageable pageable);
+
+    /** {@link #findListed}의 다음 페이지. 커서는 앞 페이지 마지막 행의 {@code (created_at, id)}다. */
+    @Query("""
+            SELECT w FROM PerformanceWish w, Performance p
+            WHERE p.id = w.performanceId AND w.userId = :userId AND p.endsOn >= :today
+              AND (w.createdAt < :createdAt OR (w.createdAt = :createdAt AND w.id < :id))
+            ORDER BY w.createdAt DESC, w.id DESC
+            """)
+    List<PerformanceWish> findListedAfter(
+            @Param("userId") Long userId, @Param("today") LocalDate today,
+            @Param("createdAt") Instant createdAt, @Param("id") Long id, Pageable pageable);
 
     /**
      * 이 회원이 찜한 공연 식별자 전체.

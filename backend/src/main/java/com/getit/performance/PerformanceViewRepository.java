@@ -1,5 +1,7 @@
 package com.getit.performance;
 
+import com.getit.common.page.Cursor;
+import com.getit.common.time.Utc;
 import com.getit.listing.ListingSql;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -150,20 +152,32 @@ public class PerformanceViewRepository {
      *
      * <p>{@code ix_view_dedup (user_id, performance_id, viewed_at)}을 그대로 탄다. 이 조회를
      * 위해 테이블이나 인덱스를 새로 두지 않는 근거다.
+     *
+     * <p>{@code after}가 {@code null}이면 첫 페이지다. 커서는 앞 페이지 마지막 줄의
+     * {@code (viewed_at, performance_id)}다({@code PERF-VIEW-007}).
      */
-    List<ViewedRow> recentlyViewed(long userId, int limit) {
-        return jdbc.sql("""
+    List<ViewedRow> recentlyViewed(long userId, Cursor after, int limit) {
+        // 커서 조건은 접은 뒤의 값(MAX(viewed_at))에 걸어야 하므로 WHERE가 아니라 HAVING이다.
+        // WHERE viewed_at < :at으로 자르면 커서 뒤에 본 적도 있는 공연이 옛 시각으로 다시 나온다.
+        String having = after == null ? "" : """
+                HAVING MAX(viewed_at) < :viewedAt
+                    OR (MAX(viewed_at) = :viewedAt AND performance_id < :performanceId)
+                """;
+        var spec = jdbc.sql("""
                         SELECT performance_id, MAX(viewed_at) AS viewed_at
                         FROM performance_view
                         WHERE user_id = :userId
                         GROUP BY performance_id
+                        %s
                         ORDER BY viewed_at DESC, performance_id DESC
                         LIMIT :limit
-                        """)
+                        """.formatted(having))
                 .param("userId", userId)
-                .param("limit", limit)
-                .query((rs, rowNum) -> new ViewedRow(
-                        rs.getLong("performance_id"), rs.getTimestamp("viewed_at").toInstant()))
+                .param("limit", limit);
+        if (after != null) {
+            spec = spec.param("viewedAt", Utc.toDb(after.createdAt())).param("performanceId", after.id());
+        }
+        return spec.query((rs, rowNum) -> new ViewedRow(rs.getLong("performance_id"), Utc.fromDb(rs, "viewed_at")))
                 .list();
     }
 
