@@ -62,6 +62,24 @@ describe('NotificationsPage', () => {
     await waitFor(() => expect(requests.some(({ url, init }) => url.includes('/api/notifications/9021/read') && init?.method === 'POST')).toBe(true))
   })
 
+  it('서버가 준 경로가 있으면 그리로 보낸다 — 가격제안 도착은 그 매물의 제안 화면이다', async () => {
+    const at = '2026-09-03T18:10:31+09:00'
+    const items = [
+      { id: 1, type: 'OFFER_RECEIVED', refId: 512, path: '/tickets/77/offers', title: '새 가격제안이 도착했습니다', body: 'b', readAt: null, createdAt: at },
+      // 추측 매핑과 다른 경로를 주면 서버 값을 따른다.
+      { id: 2, type: 'PURCHASE_DONE', refId: 9107, path: '/trade/9999', title: '결제 완료', body: 'b', readAt: null, createdAt: at },
+      // 경로가 없는 옛 알림은 기존 매핑으로 물러난다.
+      { id: 3, type: 'SALE_DONE', refId: 9108, path: null, title: '판매 완료', body: 'b', readAt: null, createdAt: at },
+      // 앱 밖 주소는 받지 않고 기존 매핑으로 물러난다.
+      { id: 4, type: 'ORDER_CONFIRMED', refId: 9109, path: '//evil.example/x', title: '구매 확정', body: 'b', readAt: null, createdAt: at },
+    ]
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ items, nextCursor: null, hasNext: false, unreadCount: 4 }))))
+    render(<MemoryRouter><NotificationsPage /></MemoryRouter>)
+
+    const hrefs = (await screen.findAllByRole('listitem')).map((item) => within(item).getByRole('link').getAttribute('href'))
+    expect(hrefs).toEqual(['/tickets/77/offers', '/trade/9999', '/trade/9108', '/trade/9109'])
+  })
+
   it('갈 곳이 없는 알림은 카드를 누르면 읽음 처리만 한다', async () => {
     const offer = { id: 9060, type: 'OFFER_RECEIVED', refId: 512, title: '새 가격제안이 도착했습니다', body: '150,000원 제안이 들어왔습니다.', readAt: null, createdAt: '2026-09-03T18:10:31+09:00' }
     const requests: { url: string; init?: RequestInit }[] = []

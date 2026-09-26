@@ -827,6 +827,7 @@ erDiagram
 | `ref_id` | `BIGINT` | NULL | 논리 참조 | — | 본인 | 관련 리소스 PK(주로 `order.id` 또는 `agent.id`) |
 | `title` | `VARCHAR(120)` | NOT NULL | — | — | 본인 | 제목 |
 | `body` | `VARCHAR(500)` | NOT NULL | — | — | 본인 | 본문. 제공자 원문 payload, 카드번호 전체, CVC, 기관 인증정보, 내부 정기결제 식별자를 넣지 않는다 |
+| `path` | `VARCHAR(255)` | NULL | — | — | 본인 | 눌렀을 때 열 화면 경로(2026-09-26 신설). 발행 시점에 만든 값을 저장하며 `notification_delivery.path`(§3.31)와 같은 값이다 — `ref_id`만으로 화면을 정할 수 없는 종류(가격제안 도착은 `ref_id`가 제안이라 매물을 모른다)가 있어서다. 이 컬럼 이전 알림과 경로 없이 발행한 알림은 NULL |
 | `read_at` | `DATETIME(6)` | NULL | — | — | 본인 | 읽은 시각 |
 | `dismissed_at` | `DATETIME(6)` | NULL | — | `ix_notification_user_dismissed (user_id, dismissed_at, created_at)` | 미노출 | 사용자가 알림함에서 숨긴 시각. 원본과 발송 기록은 보존한다 |
 | `created_at` | `DATETIME(6)` | NOT NULL | — | `ix_notification_user` | 본인 | 저장 시각. 결과 트랜잭션 안에서 커밋하고 발송은 `notification_delivery`를 거쳐 스케줄러가 한다 |
