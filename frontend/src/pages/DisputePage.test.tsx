@@ -1,18 +1,14 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router'
+import { createMemoryRouter, RouterProvider } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import App from '../App'
 import { StoreProvider } from '../data/store'
 
-function renderAt(path: string) {
-  return render(
-    <StoreProvider>
-      <MemoryRouter initialEntries={[path]}>
-        <App />
-      </MemoryRouter>
-    </StoreProvider>,
-  )
+// 이탈 경고(`UnsavedChangesGuard`)가 `useBlocker`를 쓰므로 데이터 라우터로 띄운다 — 실제 앱(main.tsx)과 같다.
+function renderAt(path: string, previous?: string) {
+  const router = createMemoryRouter([{ path: '*', element: <App /> }], { initialEntries: previous ? [previous, path] : [path] })
+  return { ...render(<StoreProvider><RouterProvider router={router} /></StoreProvider>), router }
 }
 
 const submit = () => screen.getByRole('button', { name: '이 사유로 문제 신고 접수하기' })
@@ -113,6 +109,39 @@ describe('DisputePage', () => {
     await user.type(screen.getByRole('textbox'), '좌석이 달라요.')
     await user.click(submit())
     expect(await screen.findByText(/결과 전까지 정산과 환불이 보류됩니다/)).toBeInTheDocument()
+  })
+
+  it('작성 중 나가려 하면 한 번 더 묻고, 계속 작성하면 입력이 남는다', async () => {
+    const user = userEvent.setup()
+    const { router } = renderAt('/trade/order-1/dispute', '/trade/order-1')
+    await user.click(screen.getByRole('radio', { name: '티켓 정보 불일치' }))
+    await user.type(screen.getByRole('textbox'), '좌석이 달라요.')
+    await act(async () => { await router.navigate(-1) })
+    expect(await screen.findByRole('dialog', { name: '입력 중인 내용을 삭제할까요?' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '계속 작성' }))
+    expect(router.state.location.pathname).toBe('/trade/order-1/dispute')
+    expect(screen.getByRole('textbox')).toHaveValue('좌석이 달라요.')
+    await act(async () => { await router.navigate(-1) })
+    await user.click(await screen.findByRole('button', { name: '나가기' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/trade/order-1'))
+  })
+
+  it('아무것도 입력하지 않았으면 묻지 않고 바로 나간다', async () => {
+    const { router } = renderAt('/trade/order-1/dispute', '/trade/order-1')
+    await act(async () => { await router.navigate(-1) })
+    expect(router.state.location.pathname).toBe('/trade/order-1')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('접수에 성공하면 상세로 가는 이동을 막지 않는다', async () => {
+    const user = userEvent.setup()
+    const { router } = renderAt('/trade/order-1/dispute', '/trade/order-1')
+    await user.click(screen.getByRole('radio', { name: '기타 분쟁 사유' }))
+    await user.type(screen.getByRole('textbox'), '기타 사유입니다.')
+    await user.click(submit())
+    expect(await screen.findByRole('heading', { level: 1, name: '문제 신고 상세' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toMatch(/^\/disputes\//)
+    expect(screen.queryByRole('dialog', { name: '입력 중인 내용을 삭제할까요?' })).not.toBeInTheDocument()
   })
 
   it('redirects an unknown order id to the market home', () => {

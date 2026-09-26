@@ -1,6 +1,7 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { useState, type ReactNode } from 'react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router'
+import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { tradeApi } from '../api/commerce'
 import ApiAgentCreatePage from './ApiAgentCreatePage'
@@ -9,6 +10,15 @@ import ApiAgentListPage from './ApiAgentListPage'
 const performance = { id: 101, title: '뮤지컬 데스노트', genre: '뮤지컬', venueName: '충무아트센터', posterUrl: null, startsOn: '2026-09-10', endsOn: '2026-09-20', seatScale: 1000, seatGradeParsed: true, seatGradePrices: { VIP: 150000 }, sessionCount: 2 }
 const method = { id: 7, issuerCode: '41', cardType: '신용', maskedNumber: '100576******8098', alias: '신한 자동결제', status: 'ACTIVE', version: 0, revocation: 'NONE' }
 const agent = { id: 4821, performanceId: 101, sessionId: null, maxUnitPrice: 120000, quantity: 2, paymentMethodId: 7, expiresAt: '2026-09-03T15:00:00+09:00', status: 'ACTIVE', version: 0, seatType: 'RESERVED', seatGrades: [], minFloor: null, maxFloor: null, zones: [], minRowNo: null, maxRowNo: null, minFrontNumber: null, maxFrontNumber: null, adjacentOnly: true, deliveryMethods: [], minSellerReviewScore: null, createdAt: '2026-09-03T10:00:00+09:00', orderId: null, payment: null }
+
+/**
+ * 등록 폼의 이탈 경고(`UnsavedChangesGuard`)는 `useBlocker`라 데이터 라우터 안에서만 돈다.
+ * 실제 앱(main.tsx)과 같게 `createMemoryRouter`로 띄우되, 기존 테스트의 모양은 그대로 둔다.
+ */
+function MemoryRouter({ initialEntries, children }: { initialEntries?: string[]; children: ReactNode }) {
+  const [router] = useState(() => createMemoryRouter([{ path: '*', element: children }], { initialEntries }))
+  return <RouterProvider router={router} />
+}
 
 /** 공연은 이제 select가 아니라 검색으로 고른다. 목록을 미리 받아 두지 않는다. */
 async function pickPerformance(user: ReturnType<typeof userEvent.setup>, title = '뮤지컬 데스노트') {
@@ -710,6 +720,57 @@ describe('티켓 상세에서 들어온 자동구매 등록', () => {
     render(<MemoryRouter initialEntries={['/agents?listing=777']}><ApiAgentCreatePage /></MemoryRouter>)
     expect(await screen.findByLabelText('공연 검색')).toBeInTheDocument()
     expect(screen.queryByRole('checkbox', { name: /같은 좌석 조건/ })).not.toBeInTheDocument()
+  })
+
+  /** 이탈 경고를 보려면 되돌아갈 앞 화면과 등록 뒤 목록이 있어야 한다. */
+  function renderWithHistory(path: string) {
+    const router = createMemoryRouter([
+      { path: '/agents', element: <p>자동구매 목록</p> },
+      { path: '/listings/777', element: <p>티켓 상세</p> },
+      { path: '*', element: <ApiAgentCreatePage /> },
+    ], { initialEntries: ['/listings/777', path] })
+    render(<RouterProvider router={router} />)
+    return router
+  }
+
+  it('미리 채운 값만 있으면 묻지 않고 바로 나간다', async () => {
+    for (const path of ['/agents/new?listing=777', '/agents/new?performance=101']) {
+      stubApi([])
+      const router = renderWithHistory(path)
+      expect(await screen.findByRole('button', { name: '다른 공연 고르기' })).toBeInTheDocument()
+      await act(async () => { await router.navigate(-1) })
+      expect(router.state.location.pathname).toBe('/listings/777')
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      router.dispose()
+    }
+  })
+
+  it('직접 바꾼 값이 있으면 나가기 전에 한 번 더 묻는다', async () => {
+    stubApi([])
+    const user = userEvent.setup()
+    const router = renderWithHistory('/agents/new?listing=777')
+    await user.type(await screen.findByLabelText('장당 최대가격'), '9000')
+    await act(async () => { await router.navigate(-1) })
+    expect(await screen.findByRole('dialog', { name: '입력 중인 내용을 삭제할까요?' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '계속 작성' }))
+    expect(router.state.location.pathname).toBe('/agents/new')
+    expect(screen.getByLabelText('장당 최대가격')).toHaveValue('9,000')
+    await act(async () => { await router.navigate(-1) })
+    await user.click(await screen.findByRole('button', { name: '나가기' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/listings/777'))
+  })
+
+  it('등록에 성공하면 목록으로 가는 이동을 막지 않는다', async () => {
+    const requests: { url: string; init?: RequestInit }[] = []
+    stubApi(requests)
+    const user = userEvent.setup()
+    const router = renderWithHistory('/agents/new?listing=777')
+    await pickCard(user)
+    await user.type(await screen.findByLabelText('장당 최대가격'), '9000')
+    await user.click(screen.getByRole('button', { name: '자동구매 등록하기' }))
+    expect(await screen.findByText('자동구매 목록')).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/agents')
+    expect(screen.queryByRole('dialog', { name: '입력 중인 내용을 삭제할까요?' })).not.toBeInTheDocument()
   })
 })
 
