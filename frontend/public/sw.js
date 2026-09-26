@@ -15,9 +15,11 @@ self.addEventListener('push', (event) => {
     // 서버가 채워 보낸 값을 그대로 쓴다. 같은 tag의 알림은 브라우저가
     // 교체하므로, 재시도로 두 번 온 같은 알림이 한 건으로 보인다.
     tag: payload.tag || undefined,
-    // ponytail: icon·badge가 없다 — public/에 래스터 아이콘이 없어 안드로이드는 브라우저
-    // 기본 마크와 기본 상태표시줄 배지를 보여준다. icon-192.png·badge-72.png를 넣게 되면
-    // icon: '/icon-192.png', badge: '/badge-72.png'를 여기 추가한다.
+    // 둘 다 favicon.svg를 래스터화한 것이다. 알림 아이콘은 SVG를 받지 않는 플랫폼이 있어
+    // PNG로 둔다. 안드로이드 상태표시줄 배지는 알파 채널만 쓰는 단색 마스크라, badge는
+    // 배경 사각형을 뺀 흰 글자(K·IT)만 투명 바탕에 그렸다 — 사각형을 남기면 흰 네모로 보인다.
+    icon: '/icon-192.png',
+    badge: '/badge-72.png',
     data: { path: payload.path || '/' },
   }))
 })
