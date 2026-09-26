@@ -143,7 +143,8 @@ describe('listing registration and editing', () => {
     // 층과 좌석 번호가 비어 있다 — 열만 채운다
     fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
     next()
-    expect(await screen.findByText(/입력 2곳을 확인해주세요/)).toBeInTheDocument()
+    // 요약은 첫 오류 칸의 이름을 댄다 — 화면 순서(층 → 구역 → 열 → 번호)로 층이 첫째다.
+    expect(await screen.findByText('층 외 1곳을 확인해주세요.')).toBeInTheDocument()
     expect(screen.queryByLabelText('판매가')).not.toBeInTheDocument()
     expect(listingWorkspace.create).not.toHaveBeenCalled()
     await waitFor(() => expect(screen.getByLabelText('층')).toHaveFocus())
@@ -260,7 +261,7 @@ describe('listing registration and editing', () => {
     fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
     fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5' } })
     next()
-    expect(await screen.findByText(/입력 1곳을 확인해주세요/)).toBeInTheDocument()
+    expect(await screen.findByText('좌석 등급을 확인해주세요.')).toBeInTheDocument()
     await waitFor(() => expect(within(screen.getByLabelText('좌석 등급')).getAllByRole('radio')[0]).toHaveFocus())
   })
 
@@ -797,7 +798,7 @@ describe('가격 입력', () => {
     await pickShow(); next()
     await pickGrade()
     expect(screen.queryByRole('radiogroup', { name: '층' })).not.toBeInTheDocument()
-    expect(screen.getByText('지금 올라온 매물은 1층이에요.')).toBeInTheDocument()
+    expect(screen.getByText(/지금 올라온 매물은 1층이에요\./)).toBeInTheDocument()
     pickFloor('2')
     fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
     fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5' } })
@@ -808,6 +809,84 @@ describe('가격 입력', () => {
     expect(await screen.findByText(/VIP 2층 · B구역 · 12열 5번 · 1매/, {}, slow)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '판매 등록하기' }))
     await waitFor(() => expect(listingWorkspace.create).toHaveBeenCalledWith('mock-token', expect.objectContaining({ floor: 2, zone: 'B' }), expect.any(String)))
+  })
+  /* 예전엔 `다음`을 눌러야 무엇이 틀렸는지 알았다. 지금은 칸을 벗어날 때 그 칸만 검증하고,
+     오류가 난 칸은 고치는 즉시 오류를 걷는다. 빈 칸은 들렀다 나가는 것만으로 빨갛게 하지 않는다. */
+  it('칸을 벗어나면 그 칸의 오류를 바로 알리고, 고치면 곧바로 지운다', async () => {
+    renderSell()
+    await pickShow(); next()
+    await pickGrade()
+    const row = screen.getByLabelText('열')
+    fireEvent.focus(row); fireEvent.blur(row)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(row).not.toHaveAttribute('aria-invalid')
+
+    fireEvent.change(row, { target: { value: 'ㄹㄷ' } })
+    // 치는 동안에는 띄우지 않는다.
+    expect(screen.queryByText('완성된 글자로 적어 주세요.')).not.toBeInTheDocument()
+    fireEvent.blur(row)
+    expect(screen.getByRole('alert')).toHaveTextContent('완성된 글자로 적어 주세요.')
+    expect(row).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByText('열을 확인해주세요.')).toBeInTheDocument()
+    fireEvent.change(row, { target: { value: '12' } })
+    expect(screen.queryByText('완성된 글자로 적어 주세요.')).not.toBeInTheDocument()
+    expect(row).not.toHaveAttribute('aria-invalid')
+    expect(screen.queryByText('열을 확인해주세요.')).not.toBeInTheDocument()
+  })
+  it('좌석 번호는 칸 묶음을 벗어날 때만 채우지 않은 칸을 알린다', async () => {
+    renderSell()
+    await pickShow(); next()
+    await pickGrade()
+    fireEvent.click(screen.getByRole('button', { name: '매수 늘리기' }))
+    const [first, second] = [screen.getByLabelText('좌석 번호 1'), screen.getByLabelText('좌석 번호 2')]
+    fireEvent.change(first, { target: { value: '5' } })
+    // 1번 칸에서 2번 칸으로 옮기는 중에는 아직 치는 사람이다.
+    fireEvent.blur(first, { relatedTarget: second })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    fireEvent.blur(second, { relatedTarget: null })
+    expect(screen.getByRole('alert')).toHaveTextContent('번호 칸을 모두 채워주세요')
+    expect(second).toHaveAttribute('aria-invalid', 'true')
+    expect(first).not.toHaveAttribute('aria-invalid')
+    fireEvent.change(second, { target: { value: '6' } })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+  it('층은 스테퍼로 지하까지 고르고 라벨 옆에 지하 표기를 읽어 준다', async () => {
+    renderSell()
+    await pickShow(); next()
+    await pickGrade()
+    fireEvent.click(screen.getByRole('button', { name: '층 내리기' }))
+    expect(screen.getByLabelText('층')).toHaveValue('-1')
+    expect(screen.getByText(/지하 1층/)).toBeInTheDocument()
+  })
+  it('구역·열에 단위를 붙여 적으면 칸을 벗어날 때 뗀 값을 권하고, 바꾸는 것은 판매자가 한다', async () => {
+    const seatZones = vi.spyOn(listingWorkspace, 'seatZones').mockResolvedValue({ performanceId: 101, zones: [] })
+    const seatOptions = vi.spyOn(listingWorkspace, 'seatOptions').mockResolvedValue({ performanceId: 101, floors: [], zones: [] })
+    renderSell()
+    await pickShow(); next()
+    await pickGrade()
+    const row = screen.getByLabelText('열')
+    fireEvent.change(row, { target: { value: '12열' } })
+    expect(screen.queryByText(/로 적을까요/)).not.toBeInTheDocument()
+    fireEvent.blur(row)
+    expect(screen.getByText('‘12’로 적을까요?')).toBeInTheDocument()
+    expect(row).toHaveValue('12열')
+    fireEvent.click(screen.getByRole('button', { name: '이걸로 바꾸기' }))
+    expect(row).toHaveValue('12')
+    expect(screen.queryByText(/로 적을까요/)).not.toBeInTheDocument()
+
+    const zone = screen.getByLabelText('구역')
+    fireEvent.change(zone, { target: { value: 'A 구역' } })
+    fireEvent.blur(zone)
+    fireEvent.click(screen.getByRole('button', { name: '이걸로 바꾸기' }))
+    expect(zone).toHaveValue('A')
+    seatZones.mockRestore(); seatOptions.mockRestore()
+  })
+  it('좌석 칸은 티켓 표기와 확인 요약처럼 층 → 구역 → 열 → 번호 순서다', async () => {
+    renderSell()
+    await pickShow(); next()
+    await pickGrade()
+    const order = [screen.getByLabelText('층'), screen.getByRole('radiogroup', { name: '구역' }), screen.getByLabelText('열'), screen.getByLabelText('좌석 번호 1')]
+    for (let i = 1; i < order.length; i += 1) expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
   it('판매가와 시작가는 정가를 넘으면 그 자리에서 막는다', async () => {
     // `<input type="number">`의 `max`는 더 큰 값을 타이핑하는 걸 막지 않는다 — 상한을 걸어

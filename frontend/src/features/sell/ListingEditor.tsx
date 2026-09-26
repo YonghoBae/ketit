@@ -14,7 +14,7 @@ import CharCounter from '../common/CharCounter'
 import { limitText } from '../common/textLength'
 import SearchField from '../market/SearchField'
 import { won } from '../../data/mockData'
-import { DUTCH_ORDER_MESSAGE, draftFromListing, listingPayload, newListingDraft, payoutPreview, sameZoneInList, seoulInput, validateListing, zoneChoices, type GradeResult, type ListingDraft } from './listingForm'
+import { DUTCH_ORDER_MESSAGE, draftFromListing, listingPayload, newListingDraft, payoutPreview, sameZoneInList, seoulInput, validateListing, withoutUnit, zoneChoices, type GradeResult, type ListingDraft } from './listingForm'
 import type { ListingWorkspace, SellerEligibility } from './listingWorkspace'
 import TicketOcr from './TicketOcr'
 import { applyOcrSuggestion } from './ocrSuggestions'
@@ -23,8 +23,8 @@ import { clearListingDraft, listingDraftKey, loadListingDraft, saveListingDraft,
 import ChoiceChips from '../common/ChoiceChips'
 import { chipClass } from '../common/choiceChipStyles'
 import PickerField from '../common/PickerField'
-import { DatePicker, DutchPreview, GradePicker, Label, NumberCells, Question, SaleTypeTiles, ShowCard, StepBar, Stepper, TimePicker, ToggleChip } from './sellControls'
-import { dateLabel, fieldClass, sessionLabel } from './sellControlUtils'
+import { DatePicker, DutchPreview, FloorStepper, GradePicker, Label, NumberCells, Question, SaleTypeTiles, ShowCard, StepBar, Stepper, TimePicker, ToggleChip } from './sellControls'
+import { dateLabel, fieldClass, floorLabel, sessionLabel } from './sellControlUtils'
 
 /** 배송은 제공하지 않는다(2026-09-18 결정). 전달은 당사자가 PIN·현장·직접 협의로 알아서 한다. 옛 매물이 SHIPPING을 갖고 있으면 그 칩만 읽기용으로 보인다. */
 const deliveryOptions = [['PIN', '모바일 PIN'], ['ONSITE', '현장 전달'], ['OTHER', '직접 협의']] as const
@@ -89,13 +89,28 @@ function SessionDateTimeField({ value, error, min, max, onChange }: {
  * `ocrSuggestions.ts` 그대로고, 이 파일은 순서와 컨트롤만 바꿨다.
  */
 const STEPS = ['공연·회차', '좌석', '가격·전달', '확인'] as const
-/** 단계별로 보여줄 검증 키. `다음`은 자기 단계의 오류만 막는다. */
+/**
+ * 단계별로 보여줄 검증 키. `다음`은 자기 단계의 오류만 막는다. 순서는 화면에 그리는 순서다 —
+ * 하단 요약이 첫 오류 칸 이름을 이 순서로 고른다. 좌석은 티켓 표기·확인 요약과 같은 층 → 구역 → 열 → 번호다.
+ */
 const stepFields: Record<number, string[]> = {
   0: ['performance', 'session'],
   // 구역이 빠져 있으면 좌석 단계가 구역 오류를 막지 않고, 제출 때 오류를 가진 단계를 못 찾아 확인 화면에 머문다.
-  1: ['quantity', 'numbers', 'floor', 'rowNo', 'zone', 'seatGrade', 'faceValue'],
-  2: ['delivery', 'price', 'startPrice', 'floorPrice', 'stepAmount', 'stepIntervalMin'],
+  1: ['seatGrade', 'faceValue', 'quantity', 'floor', 'zone', 'rowNo', 'numbers'],
+  2: ['price', 'startPrice', 'floorPrice', 'stepAmount', 'stepIntervalMin', 'delivery'],
   3: ['description', 'form'],
+}
+const fieldOrder = Object.values(stepFields).flat()
+/** 하단 요약에 넣는 칸 이름. `numbers`는 좌석 형태에 따라 좌석 번호·입장 번호다. */
+const fieldNames: Record<string, string> = {
+  performance: '공연', session: '공연 회차 일시', seatGrade: '좌석 등급', faceValue: '정가', quantity: '매수',
+  floor: '층', zone: '구역', rowNo: '열', price: '판매가', startPrice: '시작가', floorPrice: '최저가',
+  stepAmount: '얼마씩', stepIntervalMin: '몇분마다', delivery: '전달 방법', description: '설명',
+}
+/** 을/를. 받침이 있으면 `을`이다(`층을`·`좌석 등급을`, `구역을`… `매수를`). */
+const objectParticle = (word: string) => {
+  const code = word.charCodeAt(word.length - 1) - 0xac00
+  return code >= 0 && code <= 11171 && code % 28 === 0 ? '를' : '을'
 }
 
 export default function ListingEditor({ api, token, eligibility, original, onSaved, onReload }: {
@@ -302,6 +317,25 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
     if (!performance || !grades) return { performance: '공연을 먼저 선택해주세요.' }
     return validateListing(draft, performance, grades, original)
   }
+  /**
+   * 칸 단위 즉시 검증. 오류는 칸을 벗어날 때(blur) 그 칸만 드러내고, 한 번 드러난 칸은 매 렌더의
+   * 검증 결과를 따른다 — 고치는 즉시 사라지고 문구도 지금 값에 맞춘다. 드러나지 않은 칸은 치는
+   * 동안 오류를 띄우지 않는다. 예전엔 `다음`을 눌러야 무엇이 틀렸는지 알았다. 검증 자체는
+   * `validateListing` 하나다 — 칸마다 규칙을 따로 두면 `다음`과 blur가 다른 말을 한다.
+   */
+  const live = validate()
+  const fixed = Object.keys(errors).filter((key) => key !== 'form' && !(key in live))
+  if (fixed.length) setErrors((current) => Object.fromEntries(Object.entries(current).filter(([key]) => !fixed.includes(key))))
+  const shown: Record<string, string> = Object.fromEntries(Object.entries(errors).filter(([key]) => !fixed.includes(key)).map(([key, message]) => [key, key === 'form' ? message : live[key] ?? message]))
+  /** 비어 있는 칸은 들렀다 나간 것만으로 빨갛게 만들지 않는다 — 빈 칸은 `다음`이 알린다. */
+  const reveal = (key: string, empty: boolean) => {
+    if (empty && !errors[key]) return
+    const message = validate()[key]
+    if (message) setErrors((current) => ({ ...current, [key]: message }))
+  }
+  /** 단위를 붙여 적은 칸(`A구역`·`12열`). 칸을 벗어난 뒤에만 제안한다 — 치는 도중 `A구`에서 깜빡이지 않게. */
+  const [unitHints, setUnitHints] = useState<string[]>([])
+  const hintUnit = (key: string) => setUnitHints((current) => current.includes(key) ? current : [...current, key])
   const next = () => {
     if (syncing) return
     const all = validate()
@@ -354,8 +388,18 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
     finally { submitting.current = false; setBusy(false) }
   }
 
-  const text = (key: keyof ListingDraft, label: string, props: { type?: string; hint?: string; placeholder?: string; step?: number; min?: number; max?: number; maxLength?: number; inputMode?: 'numeric'; disabled?: boolean } = {}) =>
-    <TextField label={label} value={String(draft[key])} error={errors[key]} {...props} onChange={(event) => change(key, event.target.value as never)} />
+  const text = (key: keyof ListingDraft, label: string, { onBlur, ...props }: { hint?: string; placeholder?: string; maxLength?: number; disabled?: boolean; onBlur?: () => void } = {}) =>
+    <TextField label={label} value={String(draft[key])} error={shown[key]} {...props}
+      onBlur={() => { reveal(key, !String(draft[key]).trim()); onBlur?.() }}
+      onChange={(event) => change(key, event.target.value as never)} />
+  /** `A구역` → `‘A’로 적을까요?`. 자동으로 떼지 않는다 — `가구역`처럼 단위까지가 이름인 표기도 있다. */
+  const unitSuggestion = (key: 'zone' | 'rowNo', unit: string) => {
+    const suggestion = unitHints.includes(key) ? withoutUnit(draft[key], unit) : null
+    return suggestion && <p role="status" className="flex flex-wrap items-center gap-2 text-sm text-ink">
+      ‘{suggestion}’로 적을까요?
+      <button type="button" className="font-bold text-brand-green underline" onClick={() => change(key, suggestion)}>이걸로 바꾸기</button>
+    </p>
+  }
   /**
    * 돈 칸. `120000`은 자리수를 세어야 읽히므로 천 단위 쉼표로 적는다 — 바로 아래 읽어주는
    * 줄은 이미 `120,000원`이라 한 화면에 두 표기가 섞여 있었다. 값은 숫자만 남겨 초안에
@@ -374,13 +418,19 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
     const over = opts.max !== undefined && Number(raw) > opts.max
     return <TextField label={label} inputMode="numeric" className="tabular-nums" disabled={opts.disabled} suffix="원" hint={opts.hint}
       value={raw ? Number(raw).toLocaleString('ko-KR') : ''}
-      error={errors[key] ?? (over ? opts.overMessage : opts.liveError)}
-      onFocus={() => setEditingPrice(key)} onBlur={() => setEditingPrice((current) => current === key ? null : current)}
+      error={shown[key] ?? (over ? opts.overMessage : opts.liveError)}
+      onFocus={() => setEditingPrice(key)} onBlur={() => { setEditingPrice((current) => current === key ? null : current); reveal(key, !raw) }}
       onChange={(event) => change(key, event.target.value.replace(/\D/g, '') as never)} />
   }
   const faceValue = grades?.faceValueInputRequired ? Number(draft.faceValue) : grades?.grades.find((grade) => grade.name === draft.seatGrade)?.faceValue
   const sessionText = draft.session ? sessionLabel(draft.session) : ''
-  const errorCount = Object.keys(errors).filter((key) => key !== 'form').length
+  const errorKeys = Object.keys(shown).filter((key) => key !== 'form').sort((a, b) => fieldOrder.indexOf(a) - fieldOrder.indexOf(b))
+  const errorCount = errorKeys.length
+  const numbersName = draft.seatType === 'RESERVED' ? '좌석 번호' : '입장 번호'
+  const firstErrorName = errorKeys[0] === 'numbers' ? numbersName : fieldNames[errorKeys[0]]
+  /** `층을 확인해주세요` · `층 외 1곳을 확인해주세요`. 이름이 없는 칸이면 예전처럼 개수만 말한다. */
+  const errorSummary = !firstErrorName ? `입력 ${errorCount}곳을 확인해주세요.`
+    : errorCount === 1 ? `${firstErrorName}${objectParticle(firstErrorName)} 확인해주세요.` : `${firstErrorName} 외 ${errorCount - 1}곳을 확인해주세요.`
   const prerequisiteFix = submitError instanceof ApiError && submitError.status === 409 && Object.hasOwn(prerequisiteFixes, submitError.code) ? prerequisiteFixes[submitError.code] : undefined
   /**
    * 버전·상태 충돌. 같은 입력으로 다시 보내도 같은 409라 제출을 막고 최신 상태를 다시 받게 한다.
@@ -443,7 +493,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
           }} />
         </Modal>}
         {!performance && <p className="text-sm text-ink-secondary">공연을 검색해 선택하면 다음으로 갈 수 있어요.</p>}
-        {errors.performance && <p role="alert" className="text-sm text-red-800">{errors.performance}</p>}
+        {shown.performance && <p role="alert" className="text-sm text-red-800">{shown.performance}</p>}
         {!!metadataError && <ErrorState error={metadataError} action={<Button onClick={() => setMetadataRetry((value) => value + 1)}>공연 정보 다시 불러오기</Button>} />}
         {performance && <div className="grid gap-3">
           <Label>회차</Label>
@@ -455,7 +505,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
           {/* 달력의 하한은 공연 시작일이 아니라 '오늘과 공연 시작일 중 늦은 쪽'이다. 공연 기간이
               이미 시작된 장기 공연에서는 지난 날짜가 전부 눌리는데, 고르고 나면 `미래의 공연 회차를
               입력해주세요`로 되돌아온다 — 못 고르게 하는 쪽이 짧다. */}
-          <SessionDateTimeField value={draft.session} error={errors.session} max={performance.endsOn}
+          <SessionDateTimeField value={draft.session} error={shown.session} max={performance.endsOn}
             min={performance.startsOn > seoulInput(new Date().toISOString()).slice(0, 10) ? performance.startsOn : seoulInput(new Date().toISOString()).slice(0, 10)}
             onChange={(value) => change('session', value)} />
         </div>}
@@ -467,56 +517,75 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
         {!!metadataError && <ErrorState error={metadataError} action={<Button onClick={() => setMetadataRetry((value) => value + 1)}>공연 정보 다시 불러오기</Button>} />}
         {grades && (grades.faceValueInputRequired
           ? <div className="grid grid-cols-2 gap-3">{text('seatGrade', '좌석 등급', { maxLength: 30 })}{money('faceValue', '정가')}</div>
-          : <div className="grid gap-2"><Label>좌석 등급</Label><GradePicker grades={grades.grades} value={draft.seatGrade} error={errors.seatGrade} onPick={(name) => change('seatGrade', name)} /></div>)}
+          : <div className="grid gap-2"><Label>좌석 등급</Label><GradePicker grades={grades.grades} value={draft.seatGrade} error={shown.seatGrade} onPick={(name) => change('seatGrade', name)} /></div>)}
         <div className="grid gap-2"><Label>좌석 형태</Label><ChoiceChips label="좌석 형태" options={seatTypeOptions} value={draft.seatType} onToggle={(value) => { change('seatType', value); change('adjacent', false); change('numbers', '') }} /></div>
         <div className="flex items-center justify-between gap-3"><Label>매수</Label><Stepper label="매수" value={draft.quantity} max={MAX_QUANTITY} onChange={(value) => change('quantity', value)} /></div>
-        {errors.quantity && <p role="alert" className="text-sm text-red-800">{errors.quantity}</p>}
+        {shown.quantity && <p role="alert" className="text-sm text-red-800">{shown.quantity}</p>}
         {Number(draft.quantity) > MAX_QUANTITY && <p role="alert" className="text-sm text-red-800">한 매물에는 {MAX_QUANTITY}매까지 등록할 수 있어요. 더 많으면 나눠서 등록해주세요.</p>}
-        {draft.seatType === 'RESERVED' && <div className="grid gap-3">
+        {/* 칸 순서는 티켓 표기·확인 요약과 같은 층 → 구역 → 열 → 번호다(`stepFields`와 같다). */}
+        {draft.seatType === 'RESERVED' && <div className="grid gap-2">
           {/* 층은 후보에 매이지 않는다 — -10~99의 정수면 된다(LIST-REG-008). 예전엔 `seat-options`에 층이 하나라도
               있으면 그 층들만 칩으로 고르게 해서, 1층 매물만 있는 공연에 2층 티켓을 올릴 방법이 없었다.
-              집계한 층은 버리지 않고 참고 한 줄로 남긴다. */}
-          {text('floor', '층', { type: 'number', step: 1, min: -10, max: 99,
-            hint: seatOptions?.floors.length ? `지금 올라온 매물은 ${seatOptions.floors.map(({ value }) => value).join('·')}층이에요.` : undefined })}
-          {text('rowNo', '열', { maxLength: 20 })}
+              집계한 층은 버리지 않고 참고 한 줄로 남긴다. 지하는 음수라 `지하 1층`을 라벨 옆에 읽어 준다. */}
+          <div className="flex items-center justify-between gap-3">
+            <Label hint={Number(draft.floor) < 0 ? floorLabel(draft.floor) : undefined}>층</Label>
+            <FloorStepper value={draft.floor} invalid={Boolean(shown.floor)} describedBy={shown.floor ? 'floor-error' : 'floor-hint'}
+              onChange={(value) => change('floor', value)} onBlur={() => reveal('floor', !draft.floor.trim())} />
+          </div>
+          <p id="floor-hint" className="text-xs text-ink-secondary">
+            지하는 −로 내려요.{seatOptions?.floors.length ? ` 지금 올라온 매물은 ${seatOptions.floors.map(({ value }) => floorLabel(String(value))).join('·')}이에요.` : ''}
+          </p>
+          {shown.floor && <p id="floor-error" role="alert" className="text-sm text-red-800">{shown.floor}</p>}
         </div>}
-        <div className="grid gap-2">
-          <Label>{draft.seatType === 'RESERVED' ? '좌석 번호' : '입장 번호'}</Label>
-          <NumberCells label={draft.seatType === 'RESERVED' ? '좌석 번호' : '입장 번호'} value={draft.numbers} count={Number(draft.quantity) || 1} onChange={(value) => change('numbers', value)} />
-          {errors.numbers && <p role="alert" className="text-sm text-red-800">{errors.numbers}</p>}
-        </div>
         {/* 구역 후보가 있으면 API가 제공한 표준 값을 선택한다. 같은 자리를 `A`·`A구역`·`A 구역`으로
             적으면 자동구매 조건은 그 문자열과 정확히 일치할 때만 걸리므로 한쪽만 잡힌다. 그래서
-            `선택`만 적어 두던 자리에 양식을 적는다 — 예시는 `LIST-REG-004`가 든 그대로
-            (`가/나/다`, `A/B/C`, `201·202`) 접미사가 없다. 쉼표만 막는 이유는 그것이 자동구매
-            구역 조건의 구분자라서다(`AP-REG-009`) — 쉼표가 든 구역은 어떤 구매자도 조건으로
-            적을 수 없다. 그 밖의 글자는 막지 않는다. 공연장 표기를 우리가 좁힐 수 없다. */}
+            단위 없이 이름만 적도록 안내하고, `구역`을 붙여 적으면 칸을 벗어날 때 뗀 값을 권한다 —
+            예시는 `LIST-REG-004`가 든 그대로(`가/나/다`, `A/B/C`, `201·202`) 접미사가 없다. 쉼표만
+            막는 이유는 그것이 자동구매 구역 조건의 구분자라서다(`AP-REG-009`). 쉼표·30자 규칙은
+            평소엔 적지 않고 어길 때 오류로만 말한다 — 판매자 대부분은 닿지 않는 규칙이다. */}
         {zoneOptions.length ? <div className="grid gap-2">
           <Label>구역</Label>
           {/* 구역은 선택 항목이라 고른 칩을 다시 누르면 비운다. */}
           <ChoiceChips label="구역" options={zoneOptions} value={draft.zone}
             onToggle={(value) => { setZoneTyping(false); change('zone', draft.zone === value && !zoneTyping ? '' : value) }} />
-          <p className="text-xs text-ink-secondary">{managedZones.length ? '공연 구역 목록이에요.' : '이 공연 티켓에 쓰인 구역이에요.'} 티켓의 구역이 목록에 없으면 직접 적어 주세요.</p>
+          <p className="text-xs text-ink-secondary">티켓에 적힌 구역을 골라 주세요. 목록에 없으면 직접 적을 수 있어요.</p>
           {/* 목록에 없는 구역을 적을 길. 예전에는 목록이 생기는 순간 직접 입력칸이 사라져, 목록에 없는
               티켓은 구역을 비워 올릴 수밖에 없었다. 서버는 목록 밖 값을 막지 않는다(LIST-REG-004). */}
           {zoneTyping
             ? <div className="grid gap-2">
-                <TextField label="구역 직접 입력" value={draft.zone} maxLength={30} placeholder="예: A · 가 · 201 · 플로어"
-                  hint="티켓 표기 그대로 · 쉼표 없이 30자까지" error={errors.zone}
+                <TextField label="구역 직접 입력" value={draft.zone} maxLength={30} placeholder="예: A · 가 · 201 · 플로어…"
+                  hint="티켓에 적힌 구역 이름만 적어 주세요. ‘구역’은 빼요(A구역 → A)." error={shown.zone}
+                  onBlur={() => { reveal('zone', !draft.zone.trim()); hintUnit('zone') }}
                   onChange={(event) => change('zone', event.target.value)} />
-                {zoneSuggestion && <p role="status" className="flex flex-wrap items-center gap-2 text-sm text-ink">
+                {zoneSuggestion ? <p role="status" className="flex flex-wrap items-center gap-2 text-sm text-ink">
                   목록의 ‘{zoneSuggestion}’과 같은 구역인가요?
                   <button type="button" className="font-bold text-brand-green underline" onClick={() => { change('zone', zoneSuggestion); setZoneTyping(false) }}>이걸로 고르기</button>
-                </p>}
+                </p> : unitSuggestion('zone', '구역')}
                 <button type="button" className="w-fit text-sm font-bold text-ink-secondary underline" onClick={() => setZoneTyping(false)}>목록에서 고르기</button>
               </div>
             : <button type="button" className="w-fit text-sm font-bold text-ink-secondary underline"
                 onClick={() => { if (zoneOptions.some(([value]) => value === draft.zone)) change('zone', ''); setZoneTyping(true) }}>목록에 없어요 · 직접 입력</button>}
-          {!zoneTyping && errors.zone && <p role="alert" className="text-sm text-red-800">{errors.zone}</p>}
-        </div> : text('zone', '구역', {
-          maxLength: 30, placeholder: '예: A · 가 · 201 · 플로어',
-          hint: '공연 정보에 구역 후보가 없어 직접 입력합니다 · 티켓 표기 그대로 · 쉼표 없이 30자까지',
-        })}
+          {!zoneTyping && shown.zone && <p role="alert" className="text-sm text-red-800">{shown.zone}</p>}
+        </div> : <div className="grid gap-2">
+          {text('zone', '구역', {
+            maxLength: 30, placeholder: '예: A · 가 · 201 · 플로어…',
+            hint: '티켓에 적힌 구역 이름만 적어 주세요(A구역 → A). 없으면 비워 두세요.', onBlur: () => hintUnit('zone'),
+          })}
+          {unitSuggestion('zone', '구역')}
+        </div>}
+        {/* 열은 `가`·`A`도 된다(ERD §3.6 `row_no` 문자열). 막지 않되 조합 중에 멈춘 자모만 오류로 돌린다.
+            숫자로 적힌 열만 구매자의 열 범위 조건에 걸린다(AP-MATCH-005) — 판매자가 고를 수 있는 일이라 적어 둔다. */}
+        {draft.seatType === 'RESERVED' && <div className="grid gap-2">
+          {text('rowNo', '열', { maxLength: 20, placeholder: '예: 12 · A · 가…',
+            hint: '‘열’은 빼고 적어 주세요(12열 → 12). 숫자로 된 열만 열 범위로 찾는 구매자에게 걸려요.', onBlur: () => hintUnit('rowNo') })}
+          {unitSuggestion('rowNo', '열')}
+        </div>}
+        <div className="grid gap-2">
+          <Label>{numbersName}</Label>
+          <NumberCells label={numbersName} value={draft.numbers} count={Number(draft.quantity) || 1} invalid={Boolean(shown.numbers)}
+            onChange={(value) => change('numbers', value)} onLeave={() => reveal('numbers', !draft.numbers.replace(/[,\s]/g, ''))} />
+          {shown.numbers && <p role="alert" className="text-sm text-red-800">{shown.numbers}</p>}
+        </div>
         {draft.seatType === 'RESERVED' && Number(draft.quantity) >= 2 && <div className="flex"><ToggleChip label="연석 (붙은 자리)" on={draft.adjacent} onToggle={(next) => change('adjacent', next)} /></div>}
       </>}
 
@@ -545,7 +614,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
             <div className="grid gap-2"><Label>몇분마다</Label>
               <ChoiceChips label="몇분마다" options={stepIntervalOptions.some(([value]) => value === draft.stepIntervalMin) ? stepIntervalOptions : [...stepIntervalOptions, [draft.stepIntervalMin, `${draft.stepIntervalMin}분`] as const]}
                 value={draft.stepIntervalMin} onToggle={(value) => change('stepIntervalMin', value)} /></div>
-            {(errors.stepAmount || errors.stepIntervalMin) && <p role="alert" className="text-sm text-red-800">{errors.stepAmount ?? errors.stepIntervalMin}</p>}
+            {(shown.stepAmount || shown.stepIntervalMin) && <p role="alert" className="text-sm text-red-800">{shown.stepAmount ?? shown.stepIntervalMin}</p>}
           </fieldset>
           <DutchPreview startPrice={draft.startPrice} floorPrice={draft.floorPrice} stepAmount={draft.stepAmount} stepIntervalMin={draft.stepIntervalMin} />
           <p className="text-xs text-ink-secondary">{lockedDutch ? '진행 중인 자동인하는 가격 조건을 바꿀 수 없어요.' : '등록 후에는 가격 조건을 바꿀 수 없어요.'}</p>
@@ -553,7 +622,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
         <div className="grid gap-2">
           <Label>전달 방법</Label>
           <ChoiceChips multiple label="전달 방법" options={draft.delivery.includes('SHIPPING') ? [...deliveryOptions, ['SHIPPING', '배송'] as const] : deliveryOptions} value={draft.delivery} onToggle={(method) => change('delivery', draft.delivery.includes(method) ? draft.delivery.filter((item) => item !== method) : [...draft.delivery, method])} />
-          {errors.delivery && <p role="alert" className="text-sm text-red-800">{errors.delivery}</p>}
+          {shown.delivery && <p role="alert" className="text-sm text-red-800">{shown.delivery}</p>}
         </div>
       </>}
 
@@ -565,7 +634,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
             <div className="min-w-0 text-sm text-ink-secondary">
               <p className="break-words text-base font-bold text-ink [overflow-wrap:anywhere]">{performance?.title}</p>
               <p className="tabular-nums">{sessionText}</p>
-              <p>{draft.seatGrade}{draft.seatType === 'RESERVED' ? ` ${draft.floor}층${draft.zone ? ` · ${zoneLabel(draft.zone)}` : ''} · ${draft.rowNo}열 ${draft.numbers}번` : ` 입장 ${draft.numbers}번`} · {draft.quantity}매</p>
+              <p>{draft.seatGrade}{draft.seatType === 'RESERVED' ? ` ${floorLabel(draft.floor)}${draft.zone ? ` · ${zoneLabel(draft.zone)}` : ''} · ${draft.rowNo}열 ${draft.numbers}번` : ` 입장 ${draft.numbers}번`} · {draft.quantity}매</p>
               <p className="mt-1 text-xs font-semibold text-brand-green">{draft.type === 'NORMAL' ? '일반 판매' : '자동인하'}</p>
               <p className="text-lg font-bold text-ink tabular-nums">{draft.type === 'NORMAL' ? won(Number(draft.price) || 0) : `${won(Number(draft.startPrice) || 0)} → ${won(Number(draft.floorPrice) || 0)}`}</p>
             </div>
@@ -581,13 +650,13 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
           <label className="grid gap-2 text-sm font-bold text-ink">설명 (선택)<textarea className={`${fieldClass} min-h-24 max-h-64 py-3`} maxLength={1000} placeholder="시야, 수령 방법 등 구매자가 알면 좋은 것" value={draft.description} onChange={(event) => change('description', limitText(event.target.value, 1000))} /></label>
           <CharCounter value={draft.description} max={1000} />
         </div>
-        {errors.description && <p role="alert" className="text-sm text-red-800">{errors.description}</p>}
+        {shown.description && <p role="alert" className="text-sm text-red-800">{shown.description}</p>}
       </>}
     </fieldset>
 
-    {errors.form && <p role="alert">{errors.form}</p>}
+    {shown.form && <p role="alert">{shown.form}</p>}
     {/* 요약은 role="status"다. 필드 오류가 이미 role="alert"이므로 alert을 하나 더 두면 스크린리더가 같은 사건을 두 번 읽는다. */}
-    {errorCount > 0 && <p role="status" className="text-sm text-red-800">입력 {errorCount}곳을 확인해주세요.</p>}
+    {errorCount > 0 && <p role="status" className="text-sm text-red-800">{errorSummary}</p>}
     {!!submitError && <><ErrorState error={submitError} action={conflict ? <Button onClick={() => { clearListingDraft(draftKey); onReload() }}>최신 상태 다시 불러오기 (입력 초기화)</Button> : undefined} /><FieldErrors error={submitError} />
       {prerequisiteFix && <div className="grid gap-2">
         {/* 가드를 거치지 않고 나간다 — 초안을 보관해 두니 `나가기`를 물을 까닭이 없다. 돌아오면 폼이 되살린다. */}
