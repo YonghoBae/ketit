@@ -19,6 +19,14 @@ import org.springframework.stereotype.Component;
 @Component
 public class SynopsisEmbeddingJob {
     private static final Duration CALL_LIMIT = Duration.ofSeconds(10);
+    /** 줄거리 없이도 임베딩하는 장르. 이 장르의 분위기는 아티스트의 음악 스타일이다(SRCH-BOT-022). */
+    static final List<String> MUSIC_GENRES = List.of("대중음악", "서양음악(클래식)", "한국음악(국악)");
+
+    static String text(String title, String genre, String synopsis, String cast) {
+        String head = title + " (" + genre + "). ";
+        if (synopsis != null) return head + synopsis;
+        return cast == null ? head : head + "출연: " + cast;
+    }
 
     private final JdbcClient jdbc;
     private final OpenAiEmbeddingClient embeddings;
@@ -51,26 +59,31 @@ public class SynopsisEmbeddingJob {
 
     /** 이번 실행에서 벡터를 쓴 행 수. */
     int run() {
-        record Row(long id, String title, String genre, String synopsis) {
+        record Row(long id, String title, String genre, String synopsis, String cast) {
         }
+        // 줄거리가 있는 공연, 그리고 줄거리가 없어도 매물이 있는 음악 공연(PERF-SYNOP-003). 콘서트 소개 이미지는
+        // 대부분 안내문이라 줄거리·소개가 32%뿐이었다. 음악 공연은 제목·출연진의 아티스트로 찾는다.
         List<Row> rows = jdbc.sql("""
-                        SELECT id, title, genre, synopsis FROM performance
-                        WHERE synopsis IS NOT NULL
-                          AND (synopsis_embedding_model IS NULL OR synopsis_embedding_model <> :model)
-                        ORDER BY id LIMIT :batch
+                        SELECT p.id, p.title, p.genre, p.synopsis, p.cast_names FROM performance p
+                        WHERE (p.synopsis_embedding_model IS NULL OR p.synopsis_embedding_model <> :model)
+                          AND (p.synopsis IS NOT NULL OR (p.genre IN (:music) AND EXISTS (
+                                SELECT 1 FROM performance_session s JOIN listing l ON l.session_id = s.id
+                                WHERE s.performance_id = p.id AND l.status = 'AVAILABLE' AND l.deleted_at IS NULL)))
+                        ORDER BY p.id LIMIT :batch
                         """)
-                .param("model", embeddings.model()).param("batch", batchSize)
-                .query((rs, n) -> new Row(rs.getLong("id"), rs.getString("title"), rs.getString("genre"), rs.getString("synopsis")))
+                .param("model", embeddings.model()).param("batch", batchSize).param("music", MUSIC_GENRES)
+                .query((rs, n) -> new Row(rs.getLong("id"), rs.getString("title"), rs.getString("genre"),
+                        rs.getString("synopsis"), rs.getString("cast_names")))
                 .list();
         int written = 0;
         for (Row row : rows) {
-            // 제목·장르·줄거리를 잇는다(PERF-SYNOP-003). 검증 실측이 이 형태였다.
-            float[] vector = embeddings.embed(row.title() + " (" + row.genre() + "). " + row.synopsis(), CALL_LIMIT);
+            // 제목·장르·줄거리를 잇는다(PERF-SYNOP-003). 검증 실측이 이 형태였다. 줄거리가 없으면 출연진을 잇는다.
+            float[] vector = embeddings.embed(text(row.title(), row.genre(), row.synopsis(), row.cast()), CALL_LIMIT);
             if (vector == null) continue;
             // 그사이 마이그레이션이 줄거리를 바꿨으면 옛 줄거리의 벡터를 쓰지 않는다.
             written += jdbc.sql("""
                             UPDATE performance SET synopsis_embedding = :vector, synopsis_embedding_model = :model
-                            WHERE id = :id AND synopsis = :synopsis
+                            WHERE id = :id AND synopsis <=> :synopsis
                             """)
                     .param("vector", OpenAiEmbeddingClient.toBytes(vector)).param("model", embeddings.model())
                     .param("id", row.id()).param("synopsis", row.synopsis())

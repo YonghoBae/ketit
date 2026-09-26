@@ -183,6 +183,23 @@ describe('ChatSearchPage', () => {
   })
 
   // 금액이 있는 상한은 장당 상한 필터가 된다(SRCH-BOT-014). 칩으로 보이고 다음 요청에 실린다.
+  // 동반자 나이는 관람연령 필터가 된다(SRCH-BOT-025). 칩으로 보이고 다음 요청에 실린다.
+  it('관람연령을 칩으로 보이고 좁히기에 싣는다', async () => {
+    const requests = stubApi({
+      ...chatResponse,
+      interpretation: {
+        chips: [{ filter: 'viewerAge', value: 7, label: '만 7세 관람 가능', source: 'slot' }],
+        filters: { ...chatResponse.interpretation.filters, keyword: null, quantity: null, adjacentOnly: false, genres: [], viewerAge: 7 },
+      },
+      unsupportedExpressions: [],
+    })
+    render(<MemoryRouter initialEntries={['/search/chat?q=7살 아이랑 볼 공연']}><ChatSearchPage /></MemoryRouter>)
+
+    expect(await screen.findByRole('button', { name: '만 7세 관람 가능 조건 빼기' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /R석 조건 넣기/ }))
+    await waitFor(() => expect(requests.some((r) => r.url.includes('/api/search/listings') && r.url.includes('viewerAge=7'))).toBe(true))
+  })
+
   it('가격 상한을 칩으로 보이고 좁히기에 싣는다', async () => {
     const requests = stubApi({
       ...chatResponse,

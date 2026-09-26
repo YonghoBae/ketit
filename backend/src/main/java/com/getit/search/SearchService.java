@@ -165,7 +165,7 @@ public class SearchService {
         List<String> delivery = keepEach("deliveryMethods", f.deliveryMethods(), v -> contains(b.get(Facet.DELIVERY), v), cleared);
         List<String> genres = keepEach("genres", f.genres(), v -> contains(b.get(Facet.GENRE), v), cleared);
         return new SearchFilters(from, to, time, types, grades, floors, zones, f.maxFrontNumber(), quantity, f.adjacentOnly(),
-                f.keyword(), delivery, genres, f.performanceIds(), f.maxUnitPrice());
+                f.keyword(), delivery, genres, f.performanceIds(), f.maxUnitPrice(), f.viewerAge());
     }
 
     private static boolean contains(List<Bucket> buckets, Object value) {

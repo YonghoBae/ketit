@@ -152,6 +152,22 @@ class SearchApiTest {
         mvc.perform(get("/api/search/listings").param("maxUnitPrice", "0")).andExpect(status().isUnprocessableContent());
     }
 
+    /** AC-SRCH-FLT-013: 관람연령이 나이보다 높은 공연만 빠지고, 관람연령을 모르는 공연은 남는다. */
+    @Test
+    void viewerAgeDropsOnlyPerformancesKnownToBeTooOld() throws Exception {
+        jdbc.sql("UPDATE performance SET min_age_months = 228 WHERE id = 56001").update();
+        listing(1, 56001, 20000); listing(2, 56004, 20000);
+        mvc.perform(get("/api/search/listings").param("viewerAge", "7")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].listingId").value(2));
+        jdbc.sql("UPDATE performance SET min_age_months = 96 WHERE id = 56002").update();
+        mvc.perform(get("/api/search/listings").param("viewerAge", "7")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(0));
+        mvc.perform(get("/api/search/listings").param("viewerAge", "8")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1));
+        mvc.perform(get("/api/search/listings").param("viewerAge", "0")).andExpect(status().isUnprocessableContent());
+    }
+
     /** AC-SRCH-FLT-009: 검색어는 출연진도 본다. */
     @Test
     void keywordAlsoMatchesTheCast() throws Exception {
@@ -386,8 +402,8 @@ class SearchApiTest {
         List<String> names = new ArrayList<>();
         search.path("parameters").forEach(p -> names.add(p.path("name").asText()));
         assertThat(names).containsExactlyInAnyOrder("dateFrom", "dateTo", "time", "seatTypes", "seatGrades", "floors", "zones",
-                "maxFrontNumber", "quantity", "adjacentOnly", "keyword", "deliveryMethods", "genres", "performanceIds", "maxUnitPrice", "sort", "cursor", "limit");
-        assertThat(options.path("parameters").size()).isEqualTo(15);
+                "maxFrontNumber", "quantity", "adjacentOnly", "keyword", "deliveryMethods", "genres", "performanceIds", "maxUnitPrice", "viewerAge", "sort", "cursor", "limit");
+        assertThat(options.path("parameters").size()).isEqualTo(16);
         assertThat(search.path("security").isMissingNode() || search.path("security").isEmpty()).isTrue();
     }
 

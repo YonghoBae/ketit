@@ -46,6 +46,10 @@ public class Performance extends BaseTimeEntity {
     @Column(name = "cast_names", length = 1000)
     private String castNames;
 
+    /** KOPIS {@code prfage}를 개월로 푼 관람 하한. 관람연령 필터가 쓴다({@code SRCH-FLT-013}). 못 풀면 NULL. */
+    @Column(name = "min_age_months")
+    private Integer minAgeMonths;
+
     @Column(name = "poster_url", length = 512)
     private String posterUrl;
 
@@ -97,6 +101,7 @@ public class Performance extends BaseTimeEntity {
             boolean seatGradeParsed,
             Map<String, Integer> seatGradePrices,
             String castNames,
+            Integer minAgeMonths,
             Instant syncedAt) {
         Performance performance = new Performance();
         performance.kopisId = kopisId;
@@ -111,6 +116,7 @@ public class Performance extends BaseTimeEntity {
                 seatGradeParsed,
                 seatGradePrices,
                 castNames,
+                minAgeMonths,
                 syncedAt);
         return performance;
     }
@@ -127,11 +133,13 @@ public class Performance extends BaseTimeEntity {
             boolean seatGradeParsed,
             Map<String, Integer> seatGradePrices,
             String castNames,
+            Integer minAgeMonths,
             Instant syncedAt) {
         this.title = title;
         this.genre = genre;
         this.venueName = venueName;
         this.castNames = castNames;
+        this.minAgeMonths = minAgeMonths;
         this.posterUrl = posterUrl;
         this.startsOn = startsOn;
         this.endsOn = endsOn;
@@ -163,6 +171,10 @@ public class Performance extends BaseTimeEntity {
 
     public String getCastNames() {
         return castNames;
+    }
+
+    public Integer getMinAgeMonths() {
+        return minAgeMonths;
     }
 
     public String getPosterUrl() {
