@@ -15,8 +15,23 @@ import { filtersFromParams, toSearchParams } from '../features/search/filterPara
 import SearchDiscovery from '../features/search/SearchDiscovery'
 import { useRecentSearches } from '../features/search/useRecentSearches'
 import Button from '../features/common/Button'
+import PerformanceGroups from '../features/search/PerformanceGroups'
+import { groupByPerformance } from '../features/search/groupByPerformance'
 
 const PAGE = 40
+
+/**
+ * 결과 보기 방식. 기본은 공연별이고 `?view=listing`이면 매물을 한 장씩 늘어놓는다.
+ * 검색 조건처럼 URL에 두지만 **검색 조건이 아니다** — `filtersFromParams`가 모르는 키라
+ * API 요청에 실리지 않는다. 기본값이면 쿼리에서 뺀다.
+ */
+type ResultView = 'performance' | 'listing'
+const viewOf = (params: URLSearchParams): ResultView => (params.get('view') === 'listing' ? 'listing' : 'performance')
+/** `toSearchParams`는 검색 조건만 새로 쓴다. 보기 방식은 조건을 바꿔도 그대로 둔다. */
+function keepView(next: URLSearchParams, current: URLSearchParams) {
+  if (viewOf(current) === 'listing') next.set('view', 'listing')
+  return next
+}
 
 /**
  * 머리글 건수. 모르면 `null`이고 머리글에서 숫자를 뺀다 — "0건"이라고 적고 카드를 보여 주면
@@ -49,13 +64,21 @@ export default function ApiSearchPage() {
   // 조건을 바꿀 때마다 히스토리를 쌓지 않는다 — 뒤로 가기가 조건 하나씩 되감는 버튼이 된다.
   const selected = useMemo(() => filtersFromParams(params), [params])
   const setSelected = (update: SearchFilters | ((current: SearchFilters) => SearchFilters)) =>
-    setParams((current) => toSearchParams(
+    setParams((current) => keepView(toSearchParams(
       current.get('q') ?? '',
       typeof update === 'function' ? update(filtersFromParams(current)) : update,
-    ), { replace: true })
+    ), current), { replace: true })
   // 검색어를 바꿔도 조건은 그대로 둔다. 조건이 상태에만 있던 때부터의 동작이다.
   const setQuery = (value: string) =>
-    setParams((current) => toSearchParams(value, filtersFromParams(current)), { replace: true })
+    setParams((current) => keepView(toSearchParams(value, filtersFromParams(current)), current), { replace: true })
+  const view = viewOf(params)
+  const setView = (next: ResultView) =>
+    setParams((current) => {
+      const updated = new URLSearchParams(current)
+      if (next === 'listing') updated.set('view', 'listing')
+      else updated.delete('view')
+      return updated
+    }, { replace: true })
   const [sheetOpen, setSheetOpen] = useState(false)
   const [sheetKey, setSheetKey] = useState(0)
   const q = params.get('q') ?? ''
@@ -80,6 +103,8 @@ export default function ApiSearchPage() {
 
   const genres = options.genres
   const count = countOf(options.totalCount, result)
+  const groups = useMemo(() => groupByPerformance(result.items), [result.items])
+  const showGroups = view === 'performance' && !result.loading && !result.error && groups.length > 0
 
   const drop = (chip: SearchChip) => setSelected((current) => remove(current, chip))
   const search = (query: string) => {
@@ -166,10 +191,22 @@ export default function ApiSearchPage() {
         </p>
       )}
 
-      {searched && <h2 className="text-base font-extrabold text-ink">
-        {count !== null && <span className="tabular-nums">{count.toLocaleString('ko-KR')}건 </span>}
-        <span className="text-xs font-semibold text-ink-secondary">{count !== null && '· '}낮은가격순</span>
-      </h2>}
+      {searched && <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <h2 className="text-base font-extrabold text-ink">
+          {count !== null && <span className="tabular-nums">{count.toLocaleString('ko-KR')}건 </span>}
+          <span className="text-xs font-semibold text-ink-secondary">{count !== null && '· '}낮은가격순</span>
+          {/* 받은 매물로 센 공연 수다. 다음 페이지가 남았으면 공연도 더 있을 수 있다. */}
+          {showGroups && <span className="text-xs font-semibold text-ink-secondary tabular-nums"> · 공연 {groups.length.toLocaleString('ko-KR')}개{result.hasMore ? ' 이상' : ''}</span>}
+        </h2>
+        <div role="group" aria-label="결과 보기" className="flex rounded-pill border border-line bg-surface p-0.5">
+          {([['performance', '공연별'], ['listing', '매물별']] as const).map(([value, label]) => (
+            <button key={value} type="button" aria-pressed={view === value} onClick={() => setView(value)}
+              className={`min-h-9 rounded-pill px-3.5 text-xs font-bold transition-colors duration-200 ease-out ${view === value ? 'bg-ink text-surface' : 'text-ink-secondary hover:text-ink'}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>}
 
       {searched && (result.loading ? (
         <ListingListSkeleton count={4} />
@@ -179,9 +216,13 @@ export default function ApiSearchPage() {
         <EmptyNote hint="조건을 줄이거나 자동구매로 등록해 보세요." action={{ label: '자동구매 등록하기', to: '/agents/new' }}>조건에 맞는 매물이 없어요</EmptyNote>
       ) : (
         <div className="flex flex-col gap-4">
-          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
-            {result.items.map((item) => <ApiListingCard key={item.listingId} item={item} />)}
-          </div>
+          {view === 'performance'
+            ? <PerformanceGroups groups={groups} hasMore={result.hasMore} />
+            : (
+              <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+                {result.items.map((item) => <ApiListingCard key={item.listingId} item={item} />)}
+              </div>
+            )}
           {/* 다음 페이지 오류는 목록 끝에서만 알린다. 이미 받은 카드를 오류 화면으로 바꿀 이유가 없다. */}
           {result.moreError
             ? <ErrorState error={result.moreError} title="다음 매물을 불러오지 못했어요."
