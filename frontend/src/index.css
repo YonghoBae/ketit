@@ -258,6 +258,12 @@ body {
     outline-offset: 2px;
     border-radius: var(--radius-sm);
   }
+
+  /* 오류 칸의 링은 테두리와 같은 빨강이다. 초록 링을 그대로 두면 빨간 테두리(`TextField`의
+     `border-red-700`) 바깥에 초록 줄이 한 겹 더 떠서 "맞다"와 "틀렸다"를 동시에 말했다. */
+  [aria-invalid="true"]:focus-visible {
+    outline-color: var(--color-red-700);
+  }
 }
 
 @layer base {

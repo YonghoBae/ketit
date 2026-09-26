@@ -152,18 +152,56 @@ export function Stepper({ label, value, min = 1, max = 99, onChange }: { label: 
 }
 
 /**
+ * 층. 지하는 음수다(-10~99, `LIST-REG-008`). 예전 `type="number"` 칸은 삼성 키보드에서 한글
+ * 자음이 들어갔고, 숫자 키패드에 `-`가 없어 지하층을 칠 수 없었다. 매수와 같은 −/+로 옮기고
+ * 가운데 칸은 숫자와 맨 앞 `-`만 받는다. 비어 있을 때 +는 1층, −는 지하 1층에서 시작한다 —
+ * 첫 누름이 0층이면 무엇이 바뀌었는지 알 수 없다.
+ */
+export function FloorStepper({ value, min = -10, max = 99, invalid, describedBy, onChange, onBlur }: {
+  value: string; min?: number; max?: number; invalid?: boolean; describedBy?: string
+  onChange: (next: string) => void; onBlur?: () => void
+}) {
+  const typed = /^-?\d+$/.test(value) ? Number(value) : null
+  const step = (delta: number) => onChange(String(typed === null ? (delta > 0 ? 1 : -1) : Math.min(max, Math.max(min, typed + delta))))
+  const clean = (raw: string) => (raw.trim().startsWith('-') ? '-' : '') + raw.replace(/\D/g, '').slice(0, 2)
+  return (
+    <div className={`flex items-center rounded-pill border bg-surface ${invalid ? 'border-red-700' : 'border-line'}`}>
+      <button type="button" aria-label="층 내리기" className="grid size-11 place-items-center text-lg disabled:opacity-30" disabled={typed !== null && typed <= min} onClick={() => step(-1)}>−</button>
+      <input aria-label="층" type="text" inputMode="numeric" maxLength={3} value={value} aria-invalid={invalid || undefined} aria-describedby={describedBy}
+        onChange={(event) => onChange(clean(event.target.value))} onBlur={onBlur}
+        className="w-12 border-0 bg-transparent text-center text-base font-extrabold text-ink tabular-nums" />
+      <button type="button" aria-label="층 올리기" className="grid size-11 place-items-center text-lg disabled:opacity-30" disabled={typed !== null && typed >= max} onClick={() => step(1)}>+</button>
+    </div>
+  )
+}
+
+/**
  * 좌석 번호 칸 = 매수. 예전엔 "매수만큼 쉼표로 구분해서 입력" 한 칸이었다. 값은 여전히
  * 쉼표 문자열 하나(`draft.numbers`)라 검증·페이로드는 그대로다.
+ *
+ * 1매면 칸 하나가 위의 층·열 칸과 같은 전체 폭이고, 2매부터 같은 폭 칸을 모바일 2열(넓은 화면
+ * 4열)로 줄바꿈한다. 예전 `auto-fill`은 1매에서도 칸이 5.5rem에 머물러 위아래 칸과 크기가 달랐다.
+ * `onLeave`는 포커스가 칸 묶음을 벗어날 때만 부른다 — 1번 칸에서 2번 칸으로 옮기는 사이에
+ * "모두 채워주세요"가 뜨면 아직 치는 중인 사람을 탓하게 된다.
  */
-export function NumberCells({ label, value, count, onChange }: { label: string; value: string; count: number; onChange: (next: string) => void }) {
+export function NumberCells({ label, value, count, invalid = false, onChange, onLeave }: {
+  label: string; value: string; count: number; invalid?: boolean; onChange: (next: string) => void; onLeave?: () => void
+}) {
   const cells = value.split(',').map((part) => part.trim())
   const size = Math.max(1, Math.min(count, 20))
   const shown = Array.from({ length: size }, (_, index) => cells[index] ?? '')
   const update = (index: number, next: string) => onChange(shown.map((cell, i) => (i === index ? next : cell)).join(', '))
+  // 오류가 있으면 틀린 칸만 빨갛게 — 비었거나 양의 정수가 아닌 칸, 없으면 겹친 번호, 그것도 없으면 전부.
+  const bad = shown.map((cell) => !/^[1-9]\d*$/.test(cell))
+  const repeated = shown.map((cell) => shown.filter((other) => other === cell).length > 1)
+  const marked = !invalid ? shown.map(() => false) : bad.some(Boolean) ? bad : repeated.some(Boolean) ? repeated : shown.map(() => true)
   return (
-    <div className="grid grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-2">
+    <div className={`grid gap-2 ${size === 1 ? 'grid-cols-1' : 'grid-cols-2 sm:grid-cols-4'}`}
+      onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) onLeave?.() }}>
       {shown.map((cell, index) => (
-        <input key={index} aria-label={`${label} ${index + 1}`} inputMode="numeric" maxLength={6} value={cell} onChange={(event) => update(index, limitText(event.target.value, 6))} className={`${fieldClass} px-2 text-center`} />
+        <input key={index} aria-label={`${label} ${index + 1}`} inputMode="numeric" maxLength={6} value={cell} aria-invalid={marked[index] || undefined}
+          onChange={(event) => update(index, limitText(event.target.value, 6))}
+          className={`${marked[index] ? fieldClass.replace('border-line', 'border-red-700') : fieldClass} px-2 text-center`} />
       ))}
     </div>
   )

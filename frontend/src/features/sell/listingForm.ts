@@ -56,6 +56,21 @@ export function sameZoneInList(typed: string, choices: readonly (readonly [strin
   return hit ? hit[0] : null
 }
 
+/**
+ * 칸 끝의 단위를 뗀 값. `A구역`·`12열`처럼 적으면 제안하고, 단위만 있거나 단위로 끝나지 않으면
+ * `null`이다. 자동구매 조건은 정확히 일치로 대조하므로(`AP-MATCH-005`) 구매자가 적는 `A`와
+ * 판매자가 적은 `A구역`은 서로 다른 자리가 된다. 강제로 떼지는 않는다 — `가구역`처럼 단위까지가
+ * 이름인 공연장도 있어 판매자가 고른다.
+ */
+export function withoutUnit(value: string, unit: string): string | null {
+  const trimmed = value.trim()
+  if (!trimmed.endsWith(unit)) return null
+  const rest = trimmed.slice(0, -unit.length).trim()
+  return rest || null
+}
+/** 조합 중에 멈춘 한글 자모(`ㄹㄷ`). 삼성 키보드는 숫자 칸에도 자음이 들어간다. */
+const hangulJamo = /[\u1100-\u11ff\u3131-\u318e]/
+
 export type GradeResult = { faceValueInputRequired: boolean; grades: { name: string; faceValue: number }[] }
 const integer = (value: string) => /^-?\d+$/.test(value.trim()) && Number.isSafeInteger(Number(value))
 const positive = (value: string) => integer(value) && Number(value) > 0
@@ -79,6 +94,7 @@ export function validateListing(draft: ListingDraft, performance: PerformanceSum
     if (!integer(draft.floor)) errors.floor = '층은 정수로 입력해주세요.'
     else if (Number(draft.floor) < -10 || Number(draft.floor) > 99) errors.floor = '층은 -10~99 사이로 입력해주세요.'
     if (!draft.rowNo.trim()) errors.rowNo = '열을 입력해주세요.'
+    else if (hangulJamo.test(draft.rowNo)) errors.rowNo = '완성된 글자로 적어 주세요.'
   }
   // 구역명의 쉼표는 자동구매 구역 조건의 구분자다(AP-REG-009). 쉼표가 든 구역으로 올리면
   // 그 자리는 어떤 구매자도 조건으로 적을 수 없어 자동구매에 영영 안 잡힌다(LIST-REG-004).
