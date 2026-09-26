@@ -17,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
@@ -26,7 +27,7 @@ import com.getit.search.SearchChatResponse.Refinement;
 import org.springframework.stereotype.Service;
 
 /**
- * 검색 전용 챗봇. 정본은 search-api.md §5와 {@code SRCH-BOT-001~019}다.
+ * 검색 전용 챗봇. 정본은 search-api.md §5와 {@code SRCH-BOT-001~024}다.
  *
  * <p>하는 일은 문장을 검색 조건으로 바꿔 수동 필터와 <b>같은</b> {@link SearchService}를 부르는 것뿐이다
  * ({@code SRCH-BOT-001}·{@code SRCH-BOT-008}). 모델 출력은 값으로만 다루고 어떤 상태도 바꾸지 않는다
@@ -149,35 +150,45 @@ public class SearchChatService {
     private final OpenAiSearchClient client;
     private final SearchChatRepository repository;
     private final SearchService search;
+    private final ThemeResolver themes;
 
     public SearchChatService(SearchChatRateLimit rateLimit, OpenAiSearchClient client,
-            SearchChatRepository repository, SearchService search) {
+            SearchChatRepository repository, SearchService search, ThemeResolver themes) {
         this.rateLimit = rateLimit;
         this.client = client;
         this.repository = repository;
         this.search = search;
+        this.themes = themes;
     }
 
     public SearchChatResponse chat(long userId, SearchChatRequest request, Instant now) {
         rateLimit.acquire(userId, now);
+        // SRCH-BOT-022: 주제 해석은 슬롯 호출과 동시에 시작한다. 슬롯에 주제가 없으면 결과를 버린다.
+        Instant until = themes.deadlineFrom(Instant.now());
+        CompletableFuture<ThemeResolver.Outcome> theme = themes.start(request.query(), until);
         OpenAiSearchClient.Result result = client.interpret(request.query(), now, catalogPrompt());
         if (result.failure() != null) {
+            theme.cancel(true);
             return fallback(request, result.failure());
         }
-        return interpret(request, result.slots());
+        if (result.slots().themeQuery() == null) {
+            theme.cancel(true);
+            return interpret(request, result.slots(), null);
+        }
+        return interpret(request, result.slots(), themes.await(theme, until));
     }
 
     /** §5.6 대체 경로 — 원문 전체를 검색어 하나로 삼아 같은 검색을 돈다. HTTP 200이다. */
     private SearchChatResponse fallback(SearchChatRequest request, String reason) {
         String keyword = request.query().strip();
         SearchFilters filters = new SearchFilters(null, null, null, List.of(), List.of(), List.of(), List.of(),
-                null, null, false, keyword, List.of(), List.of());
+                null, null, false, keyword, List.of(), List.of(), List.of(), null);
         List<Chip> chips = List.of(new Chip("keyword", keyword, "검색어 · " + keyword, "fallback"));
         return respond(new Interpretation(chips, AppliedFilters.of(filters)), List.of(), List.of(),
                 new Fallback(reason, FALLBACK_NOTICE), filters, request.limit());
     }
 
-    private SearchChatResponse interpret(SearchChatRequest request, SearchChatSlots slots) {
+    private SearchChatResponse interpret(SearchChatRequest request, SearchChatSlots slots, ThemeResolver.Outcome theme) {
         List<Chip> chips = new ArrayList<>();
         List<Unresolved> unresolved = new ArrayList<>();
         List<Unsupported> unsupported = new ArrayList<>();
@@ -210,6 +221,21 @@ public class SearchChatService {
                 grades.add(grade);
             } else {
                 unresolved.add(new Unresolved("seatGrades", grade, "NOT_FOUND"));
+            }
+        }
+
+        // §5.2 4단계 — 구역. 모델은 공연장·지역 이름('대학로', '부산')을 좌석 구역으로 잘못 옮기곤 한다.
+        // 유통 중인 매물에 없는 구역이 공연명·공연장명에 맞으면 검색어로 옮기고, 아니면 빼고 알린다.
+        Set<String> zonesFound = repository.existingZones(slots.zones());
+        List<String> zones = new ArrayList<>();
+        for (String zone : slots.zones()) {
+            if (zonesFound.contains(zone)) {
+                zones.add(zone);
+            } else if (keyword == null && repository.performanceExists(zone)) {
+                keyword = zone;
+                chips.add(new Chip("keyword", keyword, "검색어 · " + keyword, "slot"));
+            } else {
+                unresolved.add(new Unresolved("zones", zone, "NOT_FOUND"));
             }
         }
 
@@ -260,9 +286,26 @@ public class SearchChatService {
             }
         }
 
+        // §5.8 — 주제. 고른 공연 중 해석된 장르만 남기고, 남은 것이 없으면 없는 주제다(SRCH-BOT-007).
+        List<Long> performanceIds = List.of();
+        if (theme != null) {
+            if (theme.unavailable()) {
+                unresolved.add(new Unresolved("themeQuery", slots.themeQuery(), "UNAVAILABLE"));
+            } else {
+                performanceIds = theme.picks().stream()
+                        .filter(e -> genres.isEmpty() || genres.contains(e.genre()))
+                        .map(ThemeResolver.Entry::performanceId).toList();
+                if (performanceIds.isEmpty()) {
+                    unresolved.add(new Unresolved("themeQuery", slots.themeQuery(), "NOT_FOUND"));
+                } else {
+                    chips.add(new Chip("performanceIds", performanceIds, "주제 · " + slots.themeQuery(), "themeQuery"));
+                }
+            }
+        }
+
         SearchFilters filters = new SearchFilters(dateFrom, dateTo, time, slots.seatTypes(),
-                grades, slots.floors(), slots.zones(), slots.maxFrontNumber(), slots.quantity(), slots.adjacentOnly(),
-                keyword, deliveryMethods, genres);
+                grades, slots.floors(), zones, slots.maxFrontNumber(), slots.quantity(), slots.adjacentOnly(),
+                keyword, deliveryMethods, genres, performanceIds, slots.maxUnitPrice());
         chips.addAll(chips(filters));
 
         for (String expression : slots.unsupportedExpressions()) {
@@ -323,6 +366,10 @@ public class SearchChatService {
         if (unresolved.stream().anyMatch(u -> "keyword".equals(u.filter()))) {
             return "genres";
         }
+        // 주제에 맞는 공연이 없으면 무엇을 볼지가 없다. 판정을 못 한 경우(UNAVAILABLE)는 막지 않는다(SRCH-BOT-024).
+        if (unresolved.stream().anyMatch(u -> "themeQuery".equals(u.filter()) && "NOT_FOUND".equals(u.reason()))) {
+            return "genres";
+        }
         if (unresolved.stream().anyMatch(u -> "genres".equals(u.filter())) && filters.genres().isEmpty()) {
             return "genres";
         }
@@ -380,7 +427,7 @@ public class SearchChatService {
      */
     private static SearchFilters withoutSubject(SearchFilters f) {
         return new SearchFilters(null, null, f.time(), f.seatTypes(), f.seatGrades(), f.floors(),
-                f.zones(), f.maxFrontNumber(), f.quantity(), f.adjacentOnly(), null, f.deliveryMethods(), List.of());
+                f.zones(), f.maxFrontNumber(), f.quantity(), f.adjacentOnly(), null, f.deliveryMethods(), List.of(), List.of(), f.maxUnitPrice());
     }
 
     /**
@@ -496,6 +543,9 @@ public class SearchChatService {
         if (f.adjacentOnly()) {
             chips.add(new Chip("adjacentOnly", true, "연석만 보기", "slot"));
         }
+        if (f.maxUnitPrice() != null) {
+            chips.add(new Chip("maxUnitPrice", f.maxUnitPrice(), String.format("장당 %,d원 이하", f.maxUnitPrice()), "slot"));
+        }
         if (!f.deliveryMethods().isEmpty()) {
             chips.add(new Chip("deliveryMethods", f.deliveryMethods(), join(f.deliveryMethods(), d -> switch (d) {
                 case "PIN" -> "PIN";
@@ -516,7 +566,7 @@ public class SearchChatService {
 
     /**
      * §5.6 미지원 표현의 사유. 모델은 표현만 돌려주고 사유는 서버가 문자열로 가른다 — 스키마에 사유
-     * 키를 더하면 열여섯 키 고정({@code SRCH-BOT-005})이 깨진다.
+     * 키를 더하면 열여덟 키 고정({@code SRCH-BOT-005})이 깨진다.
      */
     static String classify(String expression) {
         if (OUT_OF_SCOPE.matcher(expression).find()) {

@@ -97,6 +97,14 @@ function say(response: Awaited<ReturnType<typeof catalogApi.searchChat>>, shown:
   response.unresolvedValues
     .filter((issue) => issue.filter !== 'dateFrom' && issue.filter !== 'dateTo')
     .forEach((issue) => {
+      // 주제(SRCH-BOT-024): 맞는 공연이 없는 것과 해석을 못 한 것은 다르다. 앞은 없다는 답이고,
+      // 뒤는 주제를 빼고 나머지 조건으로 찾은 결과다.
+      if (issue.filter === 'themeQuery') {
+        lines.push(issue.reason === 'UNAVAILABLE'
+          ? `'${issue.value}'${topic(String(issue.value))} 지금 해석하지 못해서 빼고 찾았어요.`
+          : `'${issue.value}'에 맞는 공연 매물이 없어요.`)
+        return
+      }
       lines.push(issue.filter === 'genres' || issue.filter === 'keyword'
         ? `${issue.value} 매물이 없어요.`
         : `'${issue.value}'${topic(String(issue.value))} 찾지 못해서 빼고 찾았어요.`)
@@ -109,7 +117,8 @@ function say(response: Awaited<ReturnType<typeof catalogApi.searchChat>>, shown:
   // 검색 밖 요청도 마찬가지다. `검색으로 할 수 있는 일이 아니에요`에 `조건에 맞는 매물이
   // 없어요`를 붙이면 조건을 잘못 걸어 0건이 된 것처럼 읽힌다.
   const alreadySaidEmpty = response.unresolvedValues.some((issue) =>
-    ['genres', 'keyword', 'dateFrom', 'dateTo'].includes(issue.filter ?? ''))
+    ['genres', 'keyword', 'dateFrom', 'dateTo'].includes(issue.filter ?? '')
+    || (issue.filter === 'themeQuery' && issue.reason === 'NOT_FOUND'))
     || response.unsupportedExpressions.some((issue) => issue.reason === 'OUT_OF_SCOPE')
   // 조건을 만들지 못한 0건에 `조건에 맞는 매물이 없어요`라고 하면 앞 문장과 모순이다 —
   // 방금 조건 분석에 실패했다고 말해 놓고 조건에 맞는 것이 없다고 하는 셈이고, 사용자는
@@ -141,7 +150,10 @@ export function found(total: number, shown: number, conditions: number) {
   return conditions === 0 ? `전체 ${n}건 중 ${shown}건이에요.` : `${n}건 중 ${shown}건이에요.`
 }
 
-function toFilters(interpreted: Awaited<ReturnType<typeof catalogApi.searchChat>>['interpretation']['filters']) {
+function toFilters(interpretation: Awaited<ReturnType<typeof catalogApi.searchChat>>['interpretation']) {
+  const interpreted = interpretation.filters
+  // 주제 칩의 라벨만 서버 칩에서 가져온다. 조건은 `performanceIds`다(SRCH-BOT-023).
+  const theme = interpretation.chips.find((chip) => chip.filter === 'performanceIds')?.label.replace(/^주제 · /, '')
   return {
     dateFrom: interpreted.dateFrom ?? undefined,
     dateTo: interpreted.dateTo ?? undefined,
@@ -156,6 +168,9 @@ function toFilters(interpreted: Awaited<ReturnType<typeof catalogApi.searchChat>
     keyword: interpreted.keyword ?? undefined,
     deliveryMethods: interpreted.deliveryMethods,
     genres: interpreted.genres,
+    performanceIds: interpreted.performanceIds?.length ? interpreted.performanceIds : undefined,
+    maxUnitPrice: interpreted.maxUnitPrice ?? undefined,
+    theme: interpreted.performanceIds?.length ? theme : undefined,
     sort: interpreted.sort ?? undefined,
   } satisfies SearchFilters
 }
@@ -164,7 +179,7 @@ function toFilters(interpreted: Awaited<ReturnType<typeof catalogApi.searchChat>
 export async function ask(token: string, query: string, signal?: AbortSignal) {
   const response = await catalogApi.searchChat(token, query, PAGE, signal)
   const items = await withPerformances(response.search.items, signal)
-  const filters = toFilters(response.interpretation.filters)
+  const filters = toFilters(response.interpretation)
   const turn: Turn = {
     role: 'bot',
     total: response.totalCount,
@@ -220,6 +235,7 @@ export function chipsOf(filters: SearchFilters): SearchChip[] {
   const add = (filter: SearchChip['filter'], value: SearchChip['value'], label: string) =>
     chips.push({ filter, value, label, source: 'slot' })
   if (filters.keyword) add('keyword', filters.keyword, `검색어 · ${filters.keyword}`)
+  if (filters.performanceIds?.length) add('performanceIds', filters.performanceIds, `주제 · ${filters.theme ?? '고른 공연'}`)
   filters.genres?.forEach((genre) => add('genres', genre, `장르 ${genre}`))
   // 날짜는 범위 하나이므로 칩도 하나다. `9월 19일부터`·`9월 20일까지`로 쪼개면 "이번 주말"
   // 한 덩어리가 조건 두 개로 보이고, 빼기도 어느 쪽을 눌러야 하는지 알 수 없다.
@@ -238,6 +254,7 @@ export function chipsOf(filters: SearchFilters): SearchChip[] {
   filters.zones?.forEach((zone) => add('zones', zone, `${zone} 구역`))
   if (filters.quantity) add('quantity', filters.quantity, `${filters.quantity}매`)
   if (filters.adjacentOnly) add('adjacentOnly', true, '연석만 보기')
+  if (filters.maxUnitPrice) add('maxUnitPrice', filters.maxUnitPrice, `장당 ${filters.maxUnitPrice.toLocaleString('ko-KR')}원 이하`)
   return chips
 }
 
@@ -330,6 +347,8 @@ export function apply(filters: SearchFilters, refinement: SearchRefinement): Sea
  */
 export function remove(filters: SearchFilters, chip: SearchChip): SearchFilters {
   const next: Record<string, unknown> = { ...filters }
+  // 주제는 공연 몇 개로 굳힌 하나의 조건이다. 칩을 빼면 공연 집합과 라벨을 함께 비운다.
+  if (chip.filter === 'performanceIds') return { ...filters, performanceIds: undefined, theme: undefined }
   if (chip.filter === 'dateFrom' || chip.filter === 'dateTo') {
     // 날짜는 범위 하나다. 한쪽만 빼면 "언제부터인지 모르는 조건"이 남는다.
     return { ...filters, dateFrom: undefined, dateTo: undefined }

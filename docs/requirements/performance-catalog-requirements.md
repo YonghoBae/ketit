@@ -14,6 +14,7 @@
 - `performance`와 그 좌석등급·정가 데이터의 출처와 신뢰도
 - `performance_session`의 생성 주체와 유일성
 - 공연별 공식 구역 목록(§7.1)과 포스터 이미지 전달(§7.2)
+- 공연 줄거리의 출처와 추출 범위(§7.3). 줄거리로 매물을 찾는 규칙은 `SRCH-BOT-022`가 정본이다
 
 ### 1.1 범위 밖
 
@@ -51,7 +52,7 @@
 | PERF-BATCH-006 | Every run records started time, finished time, attempted/updated/created/skipped counts, per-item failure reasons, and the reason when the run itself aborted. |
 | PERF-BATCH-007 | Skipped items are retried only by the next nightly run; no intra-run automatic retry loop exists. |
 | PERF-BATCH-008 | A performance that KOPIS stops returning is never deleted or hidden, because listings and sessions reference it. |
-| PERF-BATCH-009 | The loaded field set is exactly performance title, period, genre, poster URL, venue name, and `seatscale` from KOPIS plus seat grades and face values from `pcseguidance`. |
+| PERF-BATCH-009 | The loaded field set is exactly performance title, period, genre, poster URL, venue name, cast (`prfcast`), and `seatscale` from KOPIS plus seat grades and face values from `pcseguidance`. |
 | PERF-BATCH-010 | A performance already present in the catalog is not re-fetched by the discovery pass; only identifiers absent from `performance` consume detail calls. |
 | PERF-BATCH-011 | A separate refresh pass re-reads at most a configured number of catalog rows per run, restricted to performances that have not ended and start within a configured horizon, oldest `last_synced_at` first. |
 | PERF-PRICE-001 | Seat grades and per-grade face values are populated only by parsing the `pcseguidance` string during the batch. |
@@ -94,6 +95,10 @@
 | PERF-POSTER-002 | Each source, identified after normalising scheme and host spellings of the same file, is downloaded at most once and each (source, width, format) variant is generated at most once while cached; both are kept on a size-capped disk cache that drops the least recently used files first, and are served with a 30-day public immutable cache and a stable ETag. |
 | PERF-POSTER-003 | A source that cannot be fetched or decoded fails only that image request, leaves nothing in the cache, and never fails the catalog read that carries its URL; the image fetch is not a KOPIS OpenAPI call and consumes no batch call budget. |
 | PERF-POSTER-004 | The posters of the ten nearest imminent sessions holding a purchasable listing are pre-generated in the format and widths the home banner requests (JPEG at 320, 480 and 640 px) shortly after startup and every six hours, off the scheduler thread, and one failure does not stop the rest. |
+| PERF-SYNOP-001 | A performance's synopsis is only text transcribed from that performance's own KOPIS intro images and cut from the transcription by fixed heading rules; no model composes, summarises or completes it, no other source supplies it, and a performance whose images yield no synopsis section stores none. |
+| PERF-SYNOP-002 | Synopses enter the catalog only through a reviewed data migration keyed by the KOPIS identifier; the nightly batch never writes, clears or overwrites a synopsis, a key with no matching row changes nothing, and a migration that changes a synopsis clears its embedding |
+| PERF-SYNOP-003 | The application embeds every synopsis that has no embedding from the configured model, off the request path and at most a configured number per run, and a failed embedding call leaves the row unchanged for the next run |
+| PERF-SYNOP-004 | An embedding is stored together with the name of the model that produced it, both are written in one transaction, and a performance without a synopsis has neither |
 | PERF-VERIFY-001 | Before implementation the KOPIS response field names are confirmed with an issued API key, and a mismatch changes only the field mapping, never the ingestion boundary. |
 | PERF-VERIFY-002 | `seatscale` is stored as venue capacity reference only and is never used as a basis for any seat-selection, availability, or adjacency feature. |
 
@@ -126,7 +131,9 @@ KOPIS는 일일 호출 제한이 있고, KOPIS가 죽어도 GETIT은 멀쩡해�
 - **PERF-BATCH-008** KOPIS가 더 이상 반환하지 않는 공연도 삭제하거나 숨기지 않는다.
   - 이미 `listing`과 `performance_session`이 그 공연을 참조하고 있고, 종료된 공연의 과거 주문·분쟁도 같은 행을 참조한다.
   - 공연이 카탈로그에서 사라져야 하는지는 공연 기간과 회차 시작시각으로 판단할 문제이지 적재 배치가 행을 지울 문제가 아니다.
-- **PERF-BATCH-009** 적재 대상 필드는 KOPIS에서 오는 공연명·공연기간·장르·포스터 URL·공연장명·`seatscale`, 그리고 `pcseguidance`에서 파싱한 좌석등급과 등급별 정가로 한정한다.
+- **PERF-BATCH-009** 적재 대상 필드는 KOPIS에서 오는 공연명·공연기간·장르·포스터 URL·공연장명·출연진(`prfcast`)·`seatscale`, 그리고 `pcseguidance`에서 파싱한 좌석등급과 등급별 정가로 한정한다.
+  - 출연진은 2026-09-25에 더했다. 버리고 있었는데 "조승우 나오는 뮤지컬"처럼 배우로 묻는 검색이 제목에 이름이 없으면 0건이었다(`SRCH-FLT-009`). KOPIS 문자열 그대로 저장하며(`이성준, 김지훈 등`) 1000자를 넘으면 자른다. 무작위 199건 중 69%, 뮤지컬은 26%만 채워져 있다. 이미 적재된 공연은 발견 패스가 다시 읽지 않으므로(`PERF-BATCH-010`) 예매 상위 공연을 대상으로 데이터 마이그레이션이 채우고, 나머지는 갱신 패스(`PERF-BATCH-011`)가 읽을 때 채워진다.
+  - 줄거리는 배치가 적재하지도 지우지도 않는다. 검토된 데이터 마이그레이션으로만 들어온다(`PERF-SYNOP-002`).
   - 포스터는 KOPIS가 준 이미지 URL 문자열만 저장하고 이미지를 내려받지 않는다.
   - 공연기간은 시작일과 종료일 두 값이며, 회차 시각은 여기 포함되지 않는다(§6).
   - `seatscale`(공연장 총 객석수)은 적재하고 저장한다. 다만 저장 목적은 참고값 표시 하나뿐이며, 좌석 선택·잔여좌석·연석 판정의 근거로 쓰지 않는다는 제약은 `PERF-VERIFY-002`가 정본이다.
@@ -276,6 +283,27 @@ KOPIS 원본 포스터는 한 장이 10MB를 넘기도 한다. 목록 화면이 
   - 대상은 홈 임박 배너가 그리는 것과 같은 모집단이다(`PERF-LAST-001`·`PERF-LAST-002`). 같은 포스터를 쓰는 회차가 여럿이면 한 장으로 센다.
   - **스케줄러 스레드를 붙잡지 않는 이유.** 기본 스케줄러는 스레드 하나이고 결제 대사·매물 만료가 같은 스레드를 쓴다. 큰 원본 다운로드가 그것들을 늦추면 안 된다. 앞선 실행이 끝나지 않았으면 이번 실행은 건너뛴다.
 
+### 7.3 공연 줄거리(2026-09-25 신설)
+
+챗봇이 "애절한 사랑 이야기"나 "꿈이 좌절되는 연극"을 찾으려면 공연마다 줄거리가 있어야 한다. 줄거리를 어디서 가져오는지가 이 절의 핵심이다. 실측 근거는 `docs/verification/kopis-synopsis-2026-09-25.md`다.
+
+- **PERF-SYNOP-001** 줄거리는 그 공연의 KOPIS 소개 이미지(`styurls`)를 글자 그대로 옮긴 전사본에서 정해진 제목 규칙으로 잘라낸 텍스트뿐이다. 모델이 쓰거나 요약하거나 빈 곳을 채우지 않고, 다른 출처에서 가져오지 않으며, 이미지에 줄거리 구간이 없는 공연은 줄거리를 저장하지 않는다.
+  - **KOPIS 텍스트 필드 `sty`는 쓰지 않는다.** 무작위 199건 중 9%, 뮤지컬은 2%만 채워져 있다. 줄거리는 제작사가 만든 소개 이미지 안에 그림 글자로 들어 있고, 그 이미지는 무작위 199건 전부에 1장 이상 있었다.
+  - **다른 출처는 검토했고 택하지 않았다.** 서울 문화행사 API는 KOPIS 서울 공연과 2%만 이어졌고, 한국문화정보원 API는 소개 텍스트가 있는 공연이 전체의 1%에 못 미쳤다. 위키백과는 동명의 다른 문서를 돌려줬고, 예매처는 robots.txt가 일반 수집을 막는다. 모델의 웹 검색은 제목만 같은 다른 극단 공연의 줄거리를 가져왔다(「루돌프와 산타클로스」). 소개 이미지는 KOPIS 공연 식별자에 묶여 있어 다른 공연과 섞일 수 없다.
+  - **전사는 글자를 옮기는 일일 뿐이다.** OCR이든 이미지를 읽는 모델이든 보이는 글자를 그대로 옮기게 하고, 무엇이 줄거리인지는 아래 제목 규칙과 원문 줄 선택이 정한다.
+  - **줄거리 구간은 제목 규칙으로 자른다.** 전사본에서 `SYNOPSIS`·`시놉시스`·`줄거리`·`STORY`·`스토리` 제목 줄 다음부터 다음 제목(`CAST`·`CREATIVE`·`NOTICE`·`PROGRAM`·`넘버`·`관람 안내` 등) 전까지이며, 문장 끝맺음이 두 번 이상 있어야 줄거리로 본다 — 넘버 소개나 수상 이력 위에 붙은 `Story` 제목을 걸러내기 위해서다. 예매 상위 뮤지컬·연극 100건에서 이 규칙만으로 76건을 얻었다.
+  - **틀린 줄거리보다 없는 줄거리가 낫다.** 줄거리가 없는 공연도 제목·장르·공연장으로는 계속 찾힌다. 틀린 줄거리는 엉뚱한 공연을 추천한다.
+- **PERF-SYNOP-002** 줄거리는 KOPIS 공연 식별자를 키로 한 검토된 데이터 마이그레이션으로만 카탈로그에 들어온다. 야간 배치는 줄거리를 쓰지도 지우지도 덮어쓰지도 않고, 맞는 행이 없는 키는 아무것도 바꾸지 않으며, 줄거리를 바꾸는 마이그레이션은 그 공연의 임베딩을 지운다.
+  - **사람이 검토하는 경로로 두는 이유.** 줄거리 추출은 이미지 전사 → 제목 규칙 → 규칙이 놓친 구간의 원문 줄 선택으로 이뤄지고, 마지막 단계는 사람(또는 사람이 지시한 에이전트)이 원문을 읽고 고른다. 예매 상위 뮤지컬·연극 100건에서 규칙만으로 76건, 원문 줄 선택까지 95건을 얻었다. 그 결과를 마이그레이션 파일로 두면 MR에서 문장 단위로 검토되고, 개발·운영에 같은 파일이 들어간다. 행 식별자가 아니라 `kopis_id`를 키로 쓰는 이유는 두 환경의 `performance.id`가 다르기 때문이다.
+  - **서버가 전사하지 않는다.** 전사를 서버 배치에 두면 이미지 한 장에 GMS 과금 수백 단위(세로 8,789px 한 장이 281)가 매일 반복될 수 있고, 규칙이 놓친 구간은 여전히 사람이 골라야 한다. 대상은 매물이 붙는 뮤지컬·연극·무용이다 — 콘서트·클래식·국악의 소개 이미지는 일정·곡목·출연자가 대부분이고(장르별 표본 43건), 그 공연들은 제목의 아티스트명으로 이미 찾힌다.
+  - 줄거리를 바꾸면 이전 임베딩은 새 줄거리와 맞지 않으므로 같은 마이그레이션이 임베딩과 모델명을 비운다. 새 임베딩은 `PERF-SYNOP-003`이 만든다.
+- **PERF-SYNOP-003** 애플리케이션은 설정된 모델로 만든 임베딩이 없는 줄거리를 요청 경로 밖에서 실행당 설정된 건수까지 임베딩하며, 임베딩 호출이 실패한 행은 그대로 두고 다음 실행에서 다시 시도한다.
+  - 임베딩 텍스트는 제목·장르·줄거리를 이은 것이다. 설정된 모델과 이름이 다른 임베딩도 "없는 것"으로 보고 다시 만든다 — 모델을 바꾸면 전부 다시 만들어진다.
+  - 실패의 처리는 `PERF-BATCH-005`·`PERF-BATCH-007`과 같다. 한 건의 실패가 실행을 멈추지 않고, 실행 중 재시도 루프를 만들지 않는다.
+  - 기본 모델은 `text-embedding-3-large`다. 같은 표본에서 `text-embedding-3-small`은 상위 5건 적중 30%, large는 58%였다.
+- **PERF-SYNOP-004** 임베딩은 그것을 만든 모델 이름과 함께 한 트랜잭션에서 저장되며, 줄거리가 없는 공연은 둘 다 갖지 않는다.
+  - 모델 이름을 남기는 이유는 다른 모델이 만든 벡터끼리는 비교할 수 없기 때문이다. 검색은 설정된 모델과 이름이 같은 벡터만 쓴다(`SRCH-BOT-022`).
+
 ## 8. 구현 전 검증 요구사항
 
 ### 3.5 조회 기록과 인기 목록
@@ -382,6 +410,10 @@ KOPIS 원본 포스터는 한 장이 10MB를 넘기도 한다. 목록 화면이 
 | AC-PERF-POSTER-002 | 캐시가 빈 상태의 KOPIS 포스터 URL 하나 | 같은 URL로 `width=320`과 `width=640` WebP를 동시에 요청하고, 같은 두 요청을 다시 보내고, 받은 ETag를 `If-None-Match`에 실어 한 번 더 요청한다 | 원본 다운로드는 1회, 변형 파일은 2개다. 응답은 `Cache-Control: max-age=2592000, public, immutable`과 ETag를 싣는다. 두 번째 요청 쌍은 다운로드 0회이고 같은 ETag다. `If-None-Match` 요청은 304다. 같은 파일을 `https://kopis.or.kr/…`와 `http://www.kopis.or.kr/…`로 요청해도 원본 다운로드는 1회이고 ETag가 같다. 캐시 상한을 원본 두 장 반 크기로 두고 서로 다른 포스터 일곱 장을 요청하면, 캐시 총량이 상한 아래로 돌아오고 가장 먼저 만든 변형이 지워지며 마지막 변형은 남는다 |
 | AC-PERF-POSTER-003 | `poster_url`이 가리키는 원본 서버가 404를 돌려주는 공연 | 그 URL로 포스터를 요청하고, 이어서 같은 공연의 상세와 목록을 조회한다 | 포스터 요청만 실패하고 캐시 파일 0건이다. 상세와 목록은 200이고 `posterUrl`이 저장값 그대로다. 배치 호출 예산은 소모되지 않는다. 원본 서버가 200과 HTML 오류 페이지를 돌려주면 그 요청은 502이고 캐시 파일 0건이며, 원본이 정상 이미지로 돌아온 뒤의 요청은 다시 내려받아 성공한다 |
 | AC-PERF-POSTER-004 | 구매 가능 매물이 있는 임박 회차 12개, 그중 두 회차가 같은 포스터 URL을 쓰고 한 회차는 포스터가 없으며 한 포스터는 원본 서버가 실패한다 | 서버 기동 후 사전 생성이 한 번 돈다 | 회차 순으로 서로 다른 포스터 10장까지 각각 JPEG 320·480·640px 생성을 시도하고, 이어서 화면이 보내는 표기(`http://www.kopis.or.kr/…`, `format=jpeg`)로 요청하면 원본 다운로드 없이 캐시에서 나간다. 같은 URL은 한 번만, 포스터 없는 회차는 건너뛰고, 실패한 한 장이 나머지 생성을 막지 않는다. 실행 중 다음 주기가 와도 겹쳐 돌지 않는다 |
+| AC-PERF-SYNOP-001 | 뮤지컬 A의 소개 이미지에 `SYNOPSIS` 제목과 줄거리 문단이 있고, 뮤지컬 B의 소개 이미지에는 넘버 소개 위에 `Story` 제목만 있으며, KOPIS `sty`는 둘 다 비어 있다 | 줄거리 추출을 돌린다 | A는 이미지 속 문단이 글자 그대로 저장되고, B는 줄거리가 저장되지 않는다. 어느 공연도 모델이 쓴 문장이나 다른 출처의 문장을 갖지 않는다 |
+| AC-PERF-SYNOP-002 | 공연 A(`PF0001`)에 줄거리와 임베딩이 있고, 마이그레이션이 A의 줄거리를 새 문장으로 바꾸며 카탈로그에 없는 `PF9999`의 줄거리도 담고 있다 | 마이그레이션을 적용한 뒤 야간 배치가 A를 갱신한다 | A는 새 줄거리를 갖고 임베딩과 모델명이 비며, `PF9999`는 어떤 행도 만들거나 바꾸지 않는다. 배치 갱신 뒤에도 A의 줄거리는 그대로다 |
+| AC-PERF-SYNOP-003 | 줄거리는 있고 임베딩이 없는 공연 3건, `text-embedding-3-small`로 만든 임베딩을 가진 공연 1건이 있고, 설정 모델은 `text-embedding-3-large`, 실행당 상한은 3이며 임베딩 호출 하나가 실패한다 | 임베딩 작업이 돈다 | 최대 3건만 호출하고, 성공한 행은 large 벡터와 모델명을 갖고, 실패한 행은 그대로 남아 다음 실행에서 다시 시도된다. small 벡터를 가진 행도 대상이다. 요청 처리 중에는 임베딩 작업이 돌지 않는다 |
+| AC-PERF-SYNOP-004 | 줄거리가 있는 공연 A의 임베딩이 만들어졌다 | 결과를 저장한다 | 벡터와 모델명 `text-embedding-3-large`가 한 트랜잭션으로 저장되고, 줄거리가 없는 공연에는 둘 다 없다 |
 
 ## 10. 미결 사항
 

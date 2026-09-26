@@ -27,7 +27,7 @@ class OpenAiSearchClientTest {
     private static final String SLOTS = """
             {"performanceQuery":"아이유","dateFrom":"2026-09-12","dateTo":"2026-09-13","time":null,
              "seatTypes":["RESERVED"],"seatGrades":["VIP"],"floors":[1],"zones":[],"maxFrontNumber":null,
-             "quantity":2,"adjacentOnly":true,"deliveryMethods":[],"genres":[],"keyword":null,"sort":"PRICE_ASC",
+             "quantity":2,"adjacentOnly":true,"deliveryMethods":[],"genres":[],"keyword":null,"themeQuery":null,"maxUnitPrice":null,"sort":"PRICE_ASC",
              "unsupportedExpressions":["좋은 자리"]}
             """;
 
@@ -94,7 +94,7 @@ class OpenAiSearchClientTest {
         assertThat(sent.path("store").asBoolean()).isFalse();
         assertThat(sent.at("/text/format/strict").asBoolean()).isTrue();
         assertThat(sent.at("/text/format/schema/additionalProperties").asBoolean()).isFalse();
-        assertThat(sent.at("/text/format/schema/required").size()).isEqualTo(16);
+        assertThat(sent.at("/text/format/schema/required").size()).isEqualTo(18);
         assertThat(sent.path("instructions").asString()).contains("2026-09-10T21:00:00+09:00");
         assertThat(sent.at("/input/0/content").asString()).isEqualTo("이번 주말 아이유 VIP 1층 연석 2장");
         assertThat(sent.has("tools")).isFalse();

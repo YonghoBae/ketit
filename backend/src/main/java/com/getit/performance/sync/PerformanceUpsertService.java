@@ -41,6 +41,7 @@ public class PerformanceUpsertService {
                             seatScale,
                             prices.parsed(),
                             prices.prices(),
+                            detail.castNames(),
                             syncedAt);
                     return Outcome.UPDATED;
                 })
@@ -56,6 +57,7 @@ public class PerformanceUpsertService {
                             seatScale,
                             prices.parsed(),
                             prices.prices(),
+                            detail.castNames(),
                             syncedAt));
                     return Outcome.CREATED;
                 });
