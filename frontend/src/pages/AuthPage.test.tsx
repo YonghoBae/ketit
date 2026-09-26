@@ -206,9 +206,60 @@ describe('AuthPage', () => {
     await passPhoneVerification(user)
     await user.click(screen.getByRole('button', { name: '가입하고 로그인' }))
 
+    // 폼 아래 일반 오류가 아니라 이메일 칸의 오류다. 서버의 `다른 이메일을 입력해주세요.`는
+    // 바로 아래의 로그인 권유와 어긋나 덮는다.
     expect(await screen.findByText('이미 사용 중인 이메일입니다.')).toBeInTheDocument()
-    expect(screen.getByLabelText('이메일')).toHaveAccessibleDescription('다른 이메일을 입력해주세요.')
+    expect(screen.getByLabelText('이메일')).toHaveAccessibleDescription('이미 사용 중인 이메일입니다.')
     expect(screen.getByLabelText('이메일')).toHaveValue('used@example.com')
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(screen.getByRole('link', { name: '비밀번호 찾기' })).toHaveAttribute('href', '/password-reset')
+    expect(screen.getAllByRole('link', { name: '로그인' })).toHaveLength(2)
+  })
+
+  it('withdraws the login shortcut once the duplicate email is edited', async () => {
+    vi.spyOn(accountApi, 'signup').mockRejectedValue(new ApiError(409, 'EMAIL_DUPLICATE', '이미 사용 중인 이메일입니다.', []))
+    const user = userEvent.setup()
+    renderAuth('/signup')
+
+    await user.type(screen.getByLabelText('닉네임'), '케티')
+    await user.type(screen.getByLabelText('이메일'), 'used@example.com')
+    await user.type(screen.getByLabelText('비밀번호'), 'password123')
+    await user.type(screen.getByLabelText('비밀번호 확인'), 'password123')
+    await passPhoneVerification(user)
+    await user.click(screen.getByRole('button', { name: '가입하고 로그인' }))
+    expect(await screen.findByRole('link', { name: '비밀번호 찾기' })).toBeInTheDocument()
+    expect(screen.getByLabelText('이메일')).toHaveFocus()
+
+    await user.type(screen.getByLabelText('이메일'), 'x')
+
+    expect(screen.queryByRole('link', { name: '비밀번호 찾기' })).not.toBeInTheDocument()
+    expect(screen.queryByText('이미 사용 중인 이메일입니다.')).not.toBeInTheDocument()
+  })
+
+  it('marks the email as the account name for password managers on both screens', () => {
+    const { unmount } = renderAuth('/login')
+    expect(screen.getByLabelText('이메일')).toHaveAttribute('autocomplete', 'username')
+    expect(screen.getByLabelText('이메일')).toHaveAttribute('type', 'email')
+    expect(screen.getByLabelText('비밀번호')).toHaveAttribute('autocomplete', 'current-password')
+    unmount()
+
+    renderAuth('/signup')
+    expect(screen.getByLabelText('이메일')).toHaveAttribute('autocomplete', 'username')
+    expect(screen.getByLabelText('비밀번호')).toHaveAttribute('autocomplete', 'new-password')
+  })
+
+  it('lets the password be checked before submitting', async () => {
+    const user = userEvent.setup()
+    renderAuth('/signup')
+
+    await user.type(screen.getByLabelText('비밀번호'), 'password123')
+    await user.click(screen.getByRole('button', { name: '비밀번호 보기' }))
+
+    expect(screen.getByLabelText('비밀번호')).toHaveAttribute('type', 'text')
+    expect(screen.getByLabelText('비밀번호')).toHaveValue('password123')
+    // 두 칸은 따로 연다 — 하나를 열었다고 확인 칸까지 드러내지 않는다.
+    expect(screen.getByLabelText('비밀번호 확인')).toHaveAttribute('type', 'password')
+    expect(screen.getByRole('button', { name: '비밀번호 확인 보기' })).toHaveAttribute('aria-pressed', 'false')
   })
 
   it('keeps the original destination when moving between login and signup', async () => {

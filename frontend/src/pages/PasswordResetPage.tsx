@@ -6,6 +6,7 @@ import { ApiError, accountApi } from '../api'
 import { useAuth } from '../auth/AuthProvider'
 import { USE_MOCK_API } from '../config/runtime'
 import PhoneVerificationPanel from '../features/account/PhoneVerificationPanel'
+import { PASSWORD_HINT, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, newPasswordError } from '../features/account/passwordRules'
 import Button from '../features/common/Button'
 import { buttonClass } from '../features/common/buttonStyles'
 import TextField from '../features/common/TextField'
@@ -27,6 +28,7 @@ export default function PasswordResetPage() {
   const location = useLocation()
   const auth = useAuth()
   const changingPassword = auth.token !== null && new URLSearchParams(location.search).get('mode') === 'change'
+  const accountEmail = changingPassword ? auth.user?.email ?? '' : ''
   const [password, setPassword] = useState('')
   const [passwordConfirm, setPasswordConfirm] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -51,8 +53,15 @@ export default function PasswordResetPage() {
     clearError()
     const verified = ticket
     if (verified === null) return
-    if (password !== passwordConfirm) {
-      setFieldErrors({ passwordConfirm: '비밀번호가 일치하지 않습니다.' })
+    // 가입과 같은 규칙을 제출 전에 본다. 예전에는 7자를 넣어도 서버 422가 돌아온 뒤에야
+    // 알았다. 서버가 같은 판정을 다시 하므로 여기는 왕복을 줄이는 장치일 뿐이다.
+    const invalid: Record<string, string> = {}
+    const passwordError = newPasswordError(password)
+    if (passwordError) invalid.newPassword = passwordError
+    if (password !== passwordConfirm) invalid.passwordConfirm = '비밀번호가 일치하지 않습니다.'
+    if (Object.keys(invalid).length > 0) {
+      setFieldErrors(invalid)
+      document.getElementById(invalid.newPassword ? 'reset-newPassword' : 'reset-passwordConfirm')?.focus()
       return
     }
     setSubmitting(true)
@@ -104,8 +113,15 @@ export default function PasswordResetPage() {
         {signupOffered && <Link className={`mt-3 w-full ${buttonClass('secondary')}`} to="/signup">회원가입 하러 가기</Link>}
         {ticket !== null && !signupOffered && (
           <form className="mt-7 grid gap-5 border-t border-line pt-5" onSubmit={submit} noValidate>
-            <TextField label="새 비밀번호" type="password" value={password} onChange={(event) => setPassword(event.target.value)} minLength={8} maxLength={72} required autoComplete="new-password" error={fieldErrors.newPassword} hint="8자 이상 72자 이하로 입력해주세요." />
-            <TextField label="새 비밀번호 확인" type="password" value={passwordConfirm} onChange={(event) => setPasswordConfirm(event.target.value)} minLength={8} maxLength={72} required autoComplete="new-password" error={fieldErrors.passwordConfirm} />
+            {/* 비밀번호 관리자는 새 비밀번호를 어느 계정에 덮어쓸지 같은 폼의 `username`으로 정한다.
+                이 화면은 이메일을 묻지 않으므로(ACC-AUTH-008) 로그인해 들어온 변경 모드에서만
+                아는 이메일을 숨겨 싣는다. 모르는 값을 지어 넣지는 않는다. */}
+            {accountEmail && <input type="email" name="username" autoComplete="username" value={accountEmail} readOnly hidden />}
+            <TextField id="reset-newPassword" label="새 비밀번호" type="password" revealable value={password} onChange={(event) => setPassword(event.target.value)} minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH} required autoComplete="new-password" error={fieldErrors.newPassword} hint={PASSWORD_HINT} />
+            <TextField id="reset-passwordConfirm" label="새 비밀번호 확인" type="password" revealable value={passwordConfirm} onChange={(event) => setPasswordConfirm(event.target.value)} minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH} required autoComplete="new-password" error={fieldErrors.passwordConfirm} />
+            {/* 재설정은 이 회원의 세션을 전부 폐기한다(ACC-AUTH-008). 이 기기도 로그인 화면으로
+                돌아가므로, 누르기 전에 알린다. */}
+            {changingPassword && <p className="text-sm text-ink-secondary">변경하면 이 기기에서 로그아웃되고, 다른 기기에서도 다시 로그인해야 해요.</p>}
             <Button type="submit" busy={submitting} className="w-full">{submitting ? '처리 중…' : '비밀번호 변경'}</Button>
           </form>
         )}
