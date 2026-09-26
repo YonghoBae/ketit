@@ -51,12 +51,21 @@ describe('MobileBottomNav chat unread indicator', () => {
   })
 
   it('큰 글꼴에서도 탭 라벨이 자기 칸을 넘지 않는다', async () => {
-    // 150% 글꼴에서 `마이페이지`가 칸 폭을 넘어 옆 탭과 겹쳤다. 문구는 그대로 두고 칸 안에서 자른다.
+    // 150% 글꼴에서 옛 라벨 `마이페이지`가 칸 폭을 넘어 옆 탭과 겹쳤다. 더 큰 글꼴에 대비해 칸 안에서 자른다.
     vi.spyOn(chatWorkspace, 'rooms').mockResolvedValue({ items: [] as never, nextCursor: null, hasNext: false })
     renderNav()
     const label = (await screen.findByRole('link', { name: '마이페이지' })).lastElementChild
     expect(label).toHaveClass('max-w-full', 'truncate')
     expect(label).not.toHaveClass('whitespace-nowrap')
+  })
+
+  it('MY 탭은 `마이`로 보이고 보조기술에는 `마이페이지`로 읽힌다', async () => {
+    // 보이는 글자로 시작하는 접근 이름이어야 음성 제어로 `마이`를 말해 누를 수 있다(WCAG 2.5.3).
+    vi.spyOn(chatWorkspace, 'rooms').mockResolvedValue({ items: [] as never, nextCursor: null, hasNext: false })
+    renderNav()
+    const my = await screen.findByRole('link', { name: '마이페이지' })
+    expect(my).toHaveAttribute('href', '/my')
+    expect(my).toHaveTextContent(/^마이$/)
   })
 })
 
