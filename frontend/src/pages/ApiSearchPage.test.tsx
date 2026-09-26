@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import ApiSearchPage from './ApiSearchPage'
 
@@ -62,6 +62,15 @@ afterEach(() => {
   vi.unstubAllGlobals()
   auth.token = 'mock-token'
 })
+
+/** 화면이 지금 URL에 무엇을 적었는지 본다. 필터는 URL이 정본이다(MOBILE_UI.md). */
+function LocationProbe() {
+  const location = useLocation()
+  return <output data-testid="location">{location.search}</output>
+}
+
+const searchOf = () => new URLSearchParams(screen.getByTestId('location').textContent ?? '')
+
 
 describe('ApiSearchPage', () => {
   // 검색과 필터 옵션은 공개 읽기다(docs/api/search-api.md §3). 홈 검색창을 누른 손님이
@@ -290,5 +299,68 @@ describe('ApiSearchPage', () => {
 
     expect(screen.getByRole('alert')).toHaveTextContent('검색어는 200자 이하로 입력해주세요.')
     expect(urls.some((url) => url.includes('/api/search/listings'))).toBe(false)
+  })
+  // 결과를 눌렀다 뒤로 오면 화면이 새로 그려진다. 조건이 상태에만 있으면 그때 전부 풀렸다.
+  it('고른 장르와 필터를 URL에 적는다 — 검색어는 그대로 남는다', async () => {
+    stubApi()
+    const user = userEvent.setup()
+    render(<MemoryRouter initialEntries={['/search?q=아이유']}><ApiSearchPage /><LocationProbe /></MemoryRouter>)
+
+    const genres = await screen.findByRole('group', { name: '장르' })
+    await user.click(within(genres).getByRole('button', { name: /연극/ }))
+    await user.click(screen.getByRole('button', { name: /필터/ }))
+    await user.click(await screen.findByRole('button', { name: /^2매/ }))
+    await user.click(screen.getByRole('button', { name: '적용' }))
+
+    await waitFor(() => expect(searchOf().get('quantity')).toBe('2'))
+    expect(searchOf().getAll('genres')).toEqual(['연극'])
+    expect(searchOf().get('q')).toBe('아이유')
+
+    await user.click(await screen.findByRole('button', { name: '2매 조건 빼기' }))
+    await waitFor(() => expect(searchOf().has('quantity')).toBe(false))
+    expect(searchOf().getAll('genres')).toEqual(['연극'])
+  })
+
+  it('URL로 들어오면 조건을 되살려 검색하고, 알 수 없거나 틀린 값은 버린다', async () => {
+    const urls = stubApi()
+    render(
+      <MemoryRouter initialEntries={['/search?q=아이유&genres=연극&quantity=2&floors=abc&time=NIGHT&unknown=1']}>
+        <ApiSearchPage />
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByRole('button', { name: '2매 조건 빼기' })).toBeInTheDocument()
+    const genres = await screen.findByRole('group', { name: '장르' })
+    expect(within(genres).getByRole('button', { name: /연극/ })).toHaveAttribute('aria-pressed', 'true')
+    await waitFor(() => expect(urls.some((url) => url.includes('/api/search/listings')
+      && url.includes('quantity=2') && url.includes(`genres=${encodeURIComponent('연극')}`))).toBe(true))
+    const listings = urls.filter((url) => url.includes('/api/search/listings'))
+    expect(listings.some((url) => /floors=|time=|unknown=/.test(url))).toBe(false)
+  })
+
+  it('검색어를 바꿔도 걸어 둔 조건은 URL에 남는다', async () => {
+    stubApi()
+    const user = userEvent.setup()
+    render(<MemoryRouter initialEntries={['/search?q=아이유&quantity=2']}><ApiSearchPage /><LocationProbe /></MemoryRouter>)
+
+    const input = screen.getByLabelText('티켓 검색')
+    await user.clear(input)
+    await user.type(input, '뮤지컬{Enter}')
+
+    await waitFor(() => expect(searchOf().get('q')).toBe('뮤지컬'))
+    expect(searchOf().get('quantity')).toBe('2')
+  })
+
+  // 상세에서 돌아오거나 `?q=` 링크로 들어올 때마다 키보드가 올라와 결과를 가렸다.
+  it('검색어가 있으면 검색창에 포커스를 주지 않는다', () => {
+    stubApi()
+    render(<MemoryRouter initialEntries={['/search?q=아이유']}><ApiSearchPage /></MemoryRouter>)
+    expect(screen.getByLabelText('티켓 검색')).not.toHaveFocus()
+  })
+
+  it('검색어가 없으면 바로 입력할 수 있게 검색창에 포커스를 준다', () => {
+    stubApi()
+    render(<MemoryRouter initialEntries={['/search']}><ApiSearchPage /></MemoryRouter>)
+    expect(screen.getByLabelText('티켓 검색')).toHaveFocus()
   })
 })

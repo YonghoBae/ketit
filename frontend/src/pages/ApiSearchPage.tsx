@@ -11,6 +11,7 @@ import { EmptyNote } from '../features/my/ui'
 import FilterSheet from '../features/search/FilterSheet'
 import GenreChips from '../features/market/GenreChips'
 import { chipsOf, remove } from '../features/search/chat'
+import { filtersFromParams, toSearchParams } from '../features/search/filterParams'
 import SearchDiscovery from '../features/search/SearchDiscovery'
 import { useRecentSearches } from '../features/search/useRecentSearches'
 import Button from '../features/common/Button'
@@ -44,7 +45,17 @@ function countOf(totalCount: number | null, result: { loading: boolean; error: E
  */
 export default function ApiSearchPage() {
   const [params, setParams] = useSearchParams()
-  const [selected, setSelected] = useState<SearchFilters>({})
+  // 고른 조건은 URL에 둔다(MOBILE_UI.md). 상태에만 두면 결과를 눌렀다 뒤로 올 때 전부 풀린다.
+  // 조건을 바꿀 때마다 히스토리를 쌓지 않는다 — 뒤로 가기가 조건 하나씩 되감는 버튼이 된다.
+  const selected = useMemo(() => filtersFromParams(params), [params])
+  const setSelected = (update: SearchFilters | ((current: SearchFilters) => SearchFilters)) =>
+    setParams((current) => toSearchParams(
+      current.get('q') ?? '',
+      typeof update === 'function' ? update(filtersFromParams(current)) : update,
+    ), { replace: true })
+  // 검색어를 바꿔도 조건은 그대로 둔다. 조건이 상태에만 있던 때부터의 동작이다.
+  const setQuery = (value: string) =>
+    setParams((current) => toSearchParams(value, filtersFromParams(current)), { replace: true })
   const [sheetOpen, setSheetOpen] = useState(false)
   const [sheetKey, setSheetKey] = useState(0)
   const q = params.get('q') ?? ''
@@ -74,7 +85,7 @@ export default function ApiSearchPage() {
   const search = (query: string) => {
     const normalized = query.trim()
     if (normalized) recentSearches.remember(normalized)
-    setParams(normalized ? { q: normalized } : {}, { replace: true })
+    setQuery(normalized)
   }
 
   return (
@@ -84,12 +95,14 @@ export default function ApiSearchPage() {
       <SearchField
         label="티켓 검색"
         value={q}
-        onChange={(value) => setParams(value ? { q: value } : {}, { replace: true })}
+        onChange={setQuery}
         onSubmit={search}
         placeholder="공연명으로 검색"
         maxLength={200}
         live={false}
-        autoFocus
+        // 검색어가 있으면 결과를 보러 온 것이다 — 상세에서 돌아오거나 `?q=` 링크로 들어올 때
+        // 키보드가 올라와 결과를 가리지 않게 한다.
+        autoFocus={!q}
       />
 
       {/* 챗봇 진입점. 검색은 조건을 직접 고르는 화면이고 챗봇은 문장으로 묻는 화면이라
