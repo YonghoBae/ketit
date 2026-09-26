@@ -4,6 +4,7 @@ import Brand from './Brand'
 import Button from '../features/common/Button'
 import { buttonClass } from '../features/common/buttonStyles'
 import TextField from '../features/common/TextField'
+import LogoutConfirmModal from '../features/common/LogoutConfirmModal'
 import { PlusIcon, UserIcon } from './icons'
 import NotificationBell from './NotificationBell'
 import { notificationLabel } from './notificationBellLabel'
@@ -29,6 +30,8 @@ export default function DesktopHeader() {
   const { unreadCount } = useUnreadNotifications()
   const [query, setQuery] = useState('')
   const composing = useRef(false)
+  /** 로그아웃은 MY 홈과 같은 확인을 한 번 더 받는다. 바로 옆 MY 링크를 누르려다 잘못 눌리기 쉽다. */
+  const [confirmingLogout, setConfirmingLogout] = useState(false)
   const signOut = async () => {
     const request = logout()
     navigate('/', { replace: true })
@@ -80,7 +83,8 @@ export default function DesktopHeader() {
               <UserIcon className="size-4" />
               MY
             </Link>
-            <button type="button" className="min-h-11 px-2 text-xs font-semibold text-ink-secondary" onClick={() => void signOut()}>로그아웃</button>
+            <button type="button" className="min-h-11 px-2 text-xs font-semibold text-ink-secondary" onClick={() => setConfirmingLogout(true)}>로그아웃</button>
+            <LogoutConfirmModal open={confirmingLogout} onCancel={() => setConfirmingLogout(false)} onConfirm={() => { setConfirmingLogout(false); void signOut() }} />
           </> : (
             <Link to="/login" state={{ from: `${pathname}${location.search}` }} className="flex min-h-11 items-center gap-1.5 px-2 text-xs font-semibold text-ink-secondary">
               <UserIcon className="size-4" /> 로그인
