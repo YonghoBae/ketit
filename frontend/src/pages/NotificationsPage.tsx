@@ -13,6 +13,9 @@ import { useUnreadNotifications } from '../features/notifications/unreadNotifica
 function destination(item: NotificationItem): string | null {
   if (!item.refId) return null
   if (item.type === 'CHAT_MESSAGE_RECEIVED') return `/chat/${item.refId}`
+  // 분쟁 알림의 refId는 주문이 아니라 분쟁 번호다. 판매자에게는 분쟁 목록이 없어서
+  // 이 링크가 판매자가 분쟁 상세에 들어가는 길이다.
+  if (item.type === 'DISPUTE_OPENED' || item.type === 'DISPUTE_RESOLVED') return `/disputes/${item.refId}`
   if (item.type.startsWith('AUTO_PURCHASE_') || item.type === 'AGENT_EXPIRED') return '/agents'
   if (['PURCHASE_DONE', 'SALE_DONE', 'ORDER_TICKET_SENT', 'ORDER_SELLER_CANCELLED', 'ORDER_CONFIRMED', 'SETTLEMENT_PAID', 'REFUND_COMPLETED', 'PENALTY_COMPENSATION'].includes(item.type)) return `/trade/${item.refId}`
   // 아래는 백엔드가 알림을 만들 때 함께 넣는 푸시 경로와 같다. refId가 무엇인지는 docs/api/account-api.md §7.
