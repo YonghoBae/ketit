@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useLocation, useNavigate } from 'react-router'
 import { ApiError, createIdempotencyKey, type Listing, type PerformanceSummary } from '../../api'
 import { CameraIcon } from '../../AppShell/icons'
 import Button from '../common/Button'
@@ -8,6 +8,7 @@ import TextField from '../common/TextField'
 import { zoneLabel } from '../common/zoneLabel'
 import Modal from '../common/Modal'
 import UnsavedChangesGuard from '../common/UnsavedChangesGuard'
+import { formStepOf, nextFormStepState } from '../common/formStepHistory'
 import { ErrorState, FieldErrors, LoadingState } from '../common/AsyncState'
 import CharCounter from '../common/CharCounter'
 import { limitText } from '../common/textLength'
@@ -106,7 +107,32 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
   // 손대지 않은 초안. 되살린 초안도 '저장하지 않은 입력'이므로 가드는 이것과 비교한다.
   const [pristine] = useState<ListingDraft>(() => original ? draftFromListing(original) : { ...newListingDraft, delivery: ['PIN'] })
   const [restored] = useState(() => loadListingDraft(draftKey, pristine, original?.version ?? null))
-  const [step, setStep] = useState(() => restored ? Math.min(Math.max(restored.step, minStep), STEPS.length - 1) : minStep)
+  const clampStep = (value: number) => Math.min(Math.max(value, minStep), STEPS.length - 1)
+  // 단계는 history 한 칸씩이다(`formStepHistory`). 지금 단계의 정본은 location state이고,
+  // `다음`은 같은 주소로 한 칸 쌓고 `이전`·뒤로 제스처는 한 칸 되감는다. 앱의 뒤로 제스처가
+  // 시트 전체를 닫아 네 단계 입력을 한 번에 잃게 하던 것을 막는다.
+  const location = useLocation()
+  const navigate = useNavigate()
+  const entry = formStepOf(location.state)
+  // 첫 그림에서 history와 초안의 단계를 맞춘다.
+  // - 단계 표식 없는 항목(＋로 새로 연 시트)에 되살린 초안이 3단계면, 1·2·3단계 항목을 다시
+  //   쌓는다. 안 그러면 뒤로 한 번에 시트가 닫혀 앞 단계로 돌아갈 길이 없다.
+  // - 표식은 있는데 초안이 없으면(등록을 마치고 판매 관리에서 뒤로 온 경우) 그 표식은 지난
+  //   작성의 것이다 — 빈 폼을 3단계에 세우지 않고 폼의 첫 항목까지 되감는다.
+  const [sync] = useState(() => {
+    if (!entry) {
+      const target = restored ? clampStep(restored.step) : minStep
+      return target > minStep ? { target, rewind: 0 } : null
+    }
+    if (!restored && !original && entry.step > minStep) return { target: minStep, rewind: entry.depth }
+    return null
+  })
+  const [pendingStep, setPendingStep] = useState<number | null>(sync?.target ?? null)
+  const entryStep = clampStep(entry?.step ?? minStep)
+  if (pendingStep !== null && entryStep === pendingStep) setPendingStep(null)
+  const step = pendingStep ?? entryStep
+  /** history를 맞추는 동안은 단계 버튼을 잠근다 — 그 사이 쌓으면 라우터가 맞추던 이동을 취소한다. */
+  const syncing = pendingStep !== null
   const [draft, setDraft] = useState<ListingDraft>(() => restored?.draft ?? pristine)
   const initialDraft = useRef(JSON.stringify(pristine))
   const saved = useRef(false)
@@ -152,6 +178,15 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
   const selectedPerformance = useRef(performanceId)
   const formRef = useRef<HTMLFormElement>(null)
   const sellerBlocked = !original && (!eligibility.verifiedAccount || !eligibility.activeCard || eligibility.sellerStatus !== 'ACTIVE')
+  /** 제출 검증이 앞 단계로 데려갈 때의 목적지. 그 단계에서는 오류를 지우지 않고 첫 오류로 포커스한다. */
+  const [jumpTarget, setJumpTarget] = useState<number | null>(null)
+  const [shownStep, setShownStep] = useState(step)
+  if (shownStep !== step) {
+    setShownStep(step)
+    // 단계를 옮기면 지난 단계의 오류 요약이 남지 않게 비운다(`이전`이 하던 일). 뒤로 제스처도 같다.
+    if (jumpTarget === step) setJumpTarget(null)
+    else setErrors({})
+  }
   const change = <K extends keyof ListingDraft>(key: K, value: ListingDraft[K]) => setDraft((current) => ({ ...current, [key]: value }))
   const dirty = JSON.stringify(draft) !== initialDraft.current || performanceId !== (original?.performanceId ?? 0) || negotiable !== (original?.negotiable ?? false)
 
@@ -167,6 +202,23 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
   // 폼이 사라지는 길은 등록 성공·가드의 `나가기`·`최신 상태 다시 불러오기`(재마운트)다. 셋 다
   // 이 초안을 버린다는 뜻이다. 탭이 버려지거나 새로고침될 때는 언마운트가 돌지 않아 초안이 남는다.
   useEffect(() => () => { if (!keepDraft.current) clearListingDraft(draftKey) }, [draftKey])
+  const synced = useRef(false)
+  useEffect(() => {
+    if (!sync || synced.current || sellerBlocked) return
+    synced.current = true
+    if (sync.rewind) { void navigate(-sync.rewind); return }
+    const here = { pathname: location.pathname, search: location.search, hash: location.hash }
+    void (async () => {
+      let entryLocation = location
+      for (let next = minStep + 1; next <= sync.target; next += 1) {
+        const state = nextFormStepState(entryLocation, next)
+        // 하나씩 기다린다 — 이어서 부르면 라우터가 앞 이동을 취소해 마지막 한 칸만 남는다.
+        await navigate(here, { state })
+        entryLocation = { ...entryLocation, state }
+      }
+    })()
+  }, [sync, sellerBlocked, navigate, location, minStep])
+  const focusAfterJump = useRef(false)
 
   /** 첫 오류로 화면을 옮긴다. 오류 표시 자체는 TextField가 role="alert"·aria-invalid로 그린다. */
   const focusFirstError = () => {
@@ -180,6 +232,13 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
       if (target?.matches('input, textarea, select, button, [tabindex]')) target.focus({ preventScroll: true })
     })
   }
+  // 제출 검증이 앞 단계로 되감았으면, 그 단계가 그려진 뒤에 첫 오류로 옮긴다. 되감기는
+  // popstate를 기다리므로 되감기를 부른 자리에서 옮기면 아직 확인 단계의 칸을 찾는다.
+  useEffect(() => {
+    if (!focusAfterJump.current || jumpTarget !== null) return
+    focusAfterJump.current = false
+    focusFirstError()
+  })
 
   useEffect(() => {
     selectedPerformance.current = performanceId
@@ -244,23 +303,28 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
     return validateListing(draft, performance, grades, original)
   }
   const next = () => {
+    if (syncing) return
     const all = validate()
     const mine = Object.fromEntries(Object.entries(all).filter(([key]) => stepFields[step].includes(key)))
     setErrors(mine); setSubmitError(null)
     if (Object.keys(mine).length) { focusFirstError(); return }
-    setStep((current) => Math.min(current + 1, STEPS.length - 1))
+    if (step < STEPS.length - 1) void navigate({ pathname: location.pathname, search: location.search, hash: location.hash }, { state: nextFormStepState(location, step + 1) })
   }
-  const back = () => { setErrors({}); setStep((current) => Math.max(current - 1, minStep)) }
+  const back = () => { if (!syncing && entry && entry.depth > 0) void navigate(-1) }
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
     if (step < STEPS.length - 1) { next(); return }
-    if (submitting.current || metadataLoading) return
+    if (submitting.current || metadataLoading || syncing) return
     const validation = validate()
     setErrors(validation); setSubmitError(null)
     if (Object.keys(validation).length) {
       // 앞 단계 오류면 그 단계로 데려간다. 확인 화면에서 "안 된다"만 보이면 고칠 곳이 없다.
       const firstStep = Number(Object.keys(stepFields).find((s) => stepFields[Number(s)].some((key) => key in validation)) ?? 3)
-      setStep(firstStep); focusFirstError(); return
+      // 단계 항목을 그만큼 되감는다 — 단계만 바꾸면 history와 어긋나 다음 뒤로가 엉뚱한 단계로 간다.
+      if (firstStep < step && entry && entry.depth >= step - firstStep) {
+        setJumpTarget(firstStep); focusAfterJump.current = true; void navigate(firstStep - step)
+      } else focusFirstError()
+      return
     }
     if (!grades) return
     // 등록은 입력이 그대로면 앞 시도를 그대로 다시 보낸다(`submission` 참고). 수정은 `version`이 중복 적용을 막는다.
@@ -538,10 +602,10 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
         긴 본문 끝에 버튼이 놓이는 게 맞았다. 지금은 시트 안의 스크롤 영역이라 풀어 두면
         버튼이 스크롤 아래로 숨는다(1280px 실측). */}
     <div className="sticky bottom-0 -mx-4 mt-auto grid grid-cols-[auto_1fr] gap-2 border-t border-line bg-surface p-3">
-      {step > minStep ? <Button variant="secondary" className="px-5" onClick={back}>이전</Button> : <span />}
+      {step > minStep ? <Button variant="secondary" className="px-5" disabled={syncing} onClick={back}>이전</Button> : <span />}
       {step < STEPS.length - 1
-        ? <Button type="submit" disabled={step === 0 && (!performance || !grades || metadataLoading)}>다음</Button>
-        : <Button type="submit" variant="accent" busy={busy} disabled={metadataLoading || !!metadataError || !grades || conflict}>{busy ? '저장 중…' : original ? '변경 내용 저장' : '판매 등록하기'}</Button>}
+        ? <Button type="submit" disabled={syncing || (step === 0 && (!performance || !grades || metadataLoading))}>다음</Button>
+        : <Button type="submit" variant="accent" busy={busy} disabled={syncing || metadataLoading || !!metadataError || !grades || conflict}>{busy ? '저장 중…' : original ? '변경 내용 저장' : '판매 등록하기'}</Button>}
     </div>
   </form>
 }

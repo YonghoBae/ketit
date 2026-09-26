@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createMemoryRouter, RouterProvider } from 'react-router'
+import { createBrowserRouter, createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api'
 import App from '../App'
@@ -92,11 +92,12 @@ describe('listing registration and editing', () => {
     const description = await screen.findByLabelText('설명 (선택)')
     const initial = (description as HTMLTextAreaElement).value
     fireEvent.change(description, { target: { value: '작성 중' } })
-    await act(async () => { await router.navigate(-1) })
+    // 단계마다 history 한 칸이므로 확인(4단계)에서 화면 밖은 세 칸 뒤다.
+    await act(async () => { await router.navigate(-3) })
     fireEvent.click(await screen.findByRole('button', { name: '계속 작성' }))
     expect(router.state.location.pathname).toBe('/sell/7101/edit')
     fireEvent.change(screen.getByLabelText('설명 (선택)'), { target: { value: initial } })
-    await act(async () => { await router.navigate(-1) })
+    await act(async () => { await router.navigate(-3) })
     expect(router.state.location.pathname).toBe('/my/listings')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
@@ -441,9 +442,15 @@ describe('listing registration and editing', () => {
     expect(stored).not.toMatch(/token|password|account/i)
     view.unmount()
     sessionStorage.setItem('ketit:sell-draft:1:new', stored!)
-    renderSell()
+    const { router } = renderSell()
     expect(await screen.findByLabelText('판매가', {}, slow)).toHaveValue('100,000')
     expect(screen.getByText('작성하던 내용을 이어서 불러왔어요.')).toBeInTheDocument()
+    // 되살린 단계까지 history 항목을 다시 쌓는다 — 뒤로 한 번에 시트가 닫히지 않고 앞 단계로 간다.
+    await waitFor(() => expect(screen.getByRole('button', { name: '다음' })).toBeEnabled())
+    await act(async () => { await router.navigate(-1) })
+    expect(await seatStep()).toBeInTheDocument()
+    await act(async () => { await router.navigate(1) })
+    expect(await screen.findByLabelText('판매가', {}, slow)).toHaveValue('100,000')
     next()
     expect(await screen.findByText('KETIT 미리보기 공연', {}, slow)).toBeInTheDocument()
   })
@@ -566,6 +573,126 @@ describe('판매 등록 시트', () => {
   it('매물 수정도 같은 시트다', async () => {
     renderSell('/sell/7101/edit', '/my/listings')
     await screen.findByRole('dialog', { name: '매물 수정' }, slow)
+  })
+})
+
+/**
+ * 단계는 history 한 칸씩이다(`formStepHistory`). 뒤로 제스처는 이전 단계로 가고, 첫 단계에서의
+ * 뒤로와 닫기만 시트를 닫는다 — 입력이 있으면 그때만 이탈 확인이 받는다.
+ */
+describe('판매 등록 단계와 뒤로', () => {
+  const guard = () => screen.queryByRole('dialog', { name: '입력 중인 내용을 삭제할까요?' })
+  async function toPriceStep() {
+    await pickShow(); next()
+    await pickGrade()
+    pickFloor()
+    fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
+    fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5' } })
+    next()
+    await screen.findByLabelText('판매가', {}, slow)
+  }
+  it('좌석에서 가격 단계로 간 뒤 뒤로 가면 좌석 단계로 돌아오고 이탈 확인은 뜨지 않는다', async () => {
+    const { router } = renderSell('/sell', '/my/listings')
+    await toPriceStep()
+    await act(async () => { await router.navigate(-1) })
+    await seatStep()
+    expect(screen.getByLabelText('열')).toHaveValue('12')
+    expect(guard()).not.toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/sell')
+    // 앞으로 가면 다시 가격 단계다.
+    await act(async () => { await router.navigate(1) })
+    expect(await screen.findByLabelText('판매가', {}, slow)).toBeInTheDocument()
+    // `이전` 버튼도 같은 history 한 칸이다.
+    back()
+    await seatStep()
+    back()
+    expect(await screen.findByRole('radiogroup', { name: '회차' })).toBeInTheDocument()
+    // 첫 단계에서의 뒤로는 시트를 닫으려 하고, 입력이 있으니 한 번 묻는다.
+    await act(async () => { await router.navigate(-1) })
+    fireEvent.click(await screen.findByRole('button', { name: '나가기' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/my/listings'))
+  })
+  it('첫 단계에서 입력 없이 뒤로 가면 묻지 않고 시트가 닫힌다', async () => {
+    const { router } = renderSell('/sell', '/my/listings')
+    await screen.findByRole('dialog', { name: '판매 등록' }, slow)
+    await act(async () => { await router.navigate(-1) })
+    await waitFor(() => expect(router.state.location.pathname).toBe('/my/listings'))
+    expect(guard()).not.toBeInTheDocument()
+  })
+  it('단계를 넘긴 뒤 닫기는 이전 단계가 아니라 시트를 연 화면으로 돌아간다', async () => {
+    const { router } = renderSell('/sell', '/my/listings')
+    await toPriceStep()
+    fireEvent.click(screen.getByRole('button', { name: '닫기' }))
+    fireEvent.click(await screen.findByRole('button', { name: '나가기' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/my/listings'))
+  })
+  it('링크로 바로 들어와 단계를 넘긴 뒤 닫으면 홈으로 보낸다', async () => {
+    const { router } = renderSell()
+    await pickShow(); next()
+    await seatStep()
+    fireEvent.click(screen.getByRole('button', { name: '닫기' }))
+    fireEvent.click(await screen.findByRole('button', { name: '나가기' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'))
+  })
+  it('등록을 마친 뒤 뒤로 돌아오면 지난 단계가 아니라 빈 첫 단계다', async () => {
+    vi.mocked(listingWorkspace.create).mockResolvedValueOnce(await previewListingWorkspace.get(7101))
+    const { router } = renderSell('/sell', '/my/listings')
+    await fill()
+    fireEvent.click(screen.getByRole('button', { name: '판매 등록하기' }))
+    await screen.findByRole('heading', { name: '판매 관리' })
+    await act(async () => { await router.navigate(-1) })
+    expect(await screen.findByLabelText('공연 검색', {}, slow)).toHaveValue('')
+    await waitFor(() => expect(router.state.location.state).toBeNull())
+    // 되감은 곳이 폼의 첫 항목이라 한 번 더 뒤로면 시트를 연 화면이다.
+    await act(async () => { await router.navigate(-1) })
+    await waitFor(() => expect(router.state.location.pathname).toBe('/my/listings'))
+  })
+  // Modal의 history 표식(historyEntry)은 라우터 state(usr)를 복사하므로 단계 표식이 그대로 남는다.
+  it('단계 위에 모달이 열려 있으면 뒤로는 모달만 닫고, 그다음 뒤로가 이전 단계, 첫 단계의 뒤로가 이탈 확인이다', async () => {
+    sessionStorage.clear()
+    const seatGrades = vi.spyOn(listingWorkspace, 'seatGrades').mockResolvedValue({ performanceId: 101, seatGradeParsed: true, faceValueInputRequired: false,
+      grades: ['VIP', 'R', 'S', 'A', 'B', 'C', 'D'].map((name, i) => ({ name, faceValue: 100000 - i * 1000 })) })
+    window.history.replaceState({ idx: 0 }, '', '/my/listings')
+    const router = createBrowserRouter([{ path: '*', element: <App /> }])
+    const view = render(<AuthProvider><StoreProvider><RouterProvider router={router} /></StoreProvider></AuthProvider>)
+    try {
+      await act(async () => { await router.navigate('/sell') })
+      fireEvent.change(await screen.findByLabelText('공연 검색', {}, slow), { target: { value: '미리보기' } })
+      fireEvent.click(await screen.findByRole('button', { name: /KETIT 미리보기 공연/ }, slow))
+      const sessions = await previewListingWorkspace.sessions(101)
+      fireEvent.click(await screen.findByRole('radio', { name: sessionLabel(seoul(sessions.items[0].startsAt)) }, slow))
+      fireEvent.click(screen.getByRole('button', { name: '다음' }))
+      fireEvent.click(await screen.findByLabelText('좌석 등급', {}, slow))
+      expect(await screen.findByRole('dialog', { name: '좌석 등급 고르기' })).toBeInTheDocument()
+
+      act(() => window.history.back())
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: '좌석 등급 고르기' })).not.toBeInTheDocument())
+      await new Promise(r => setTimeout(r, 50))
+      expect(screen.getByLabelText('좌석 등급')).toBeInTheDocument()
+      expect(guard()).not.toBeInTheDocument()
+
+      act(() => window.history.back())
+      expect(await screen.findByRole('radiogroup', { name: '회차' }, slow)).toBeInTheDocument()
+      expect(guard()).not.toBeInTheDocument()
+
+      fireEvent.click(screen.getByLabelText('날짜'))
+      await screen.findByRole('grid', { name: '날짜' }, slow)
+      act(() => window.history.back())
+      await waitFor(() => expect(screen.queryByRole('grid', { name: '날짜' })).not.toBeInTheDocument())
+      await new Promise(r => setTimeout(r, 50))
+      expect(guard()).not.toBeInTheDocument()
+      expect(window.location.pathname).toBe('/sell')
+
+      act(() => window.history.back())
+      expect(await screen.findByRole('dialog', { name: '입력 중인 내용을 삭제할까요?' })).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: '나가기' }))
+      await waitFor(() => expect(window.location.pathname).toBe('/my/listings'))
+    } finally {
+      view.unmount()
+      router.dispose()
+      seatGrades.mockRestore()
+      window.history.replaceState(null, '', '/')
+    }
   })
 })
 
