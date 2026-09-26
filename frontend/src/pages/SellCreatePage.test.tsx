@@ -380,7 +380,10 @@ describe('listing registration and editing', () => {
     fireEvent.click(screen.getByRole('button', { name: '닫기' }))
     fireEvent.click(await screen.findByRole('button', { name: '나가기' }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/my/listings'))
-    expect(sessionStorage.getItem('ketit:sell-draft:1:new')).toBeNull()
+    // 라우터 상태가 먼저 바뀌고 폼 언마운트(초안 삭제)는 그다음 렌더에서 일어난다. 로컬 실측으로
+    // 주소가 바뀐 뒤 약 4ms 동안 초안이 남아 있었고, CI처럼 느리면 그 창이 길어져 바로 검사하면
+    // 간헐적으로 실패했다(develop #14·#15, MR-422). 지워질 때까지 기다린다.
+    await waitFor(() => expect(sessionStorage.getItem('ketit:sell-draft:1:new')).toBeNull(), slow)
   })
   it('수정 초안은 매물별로 두고, 매물 버전이 바뀌었으면 되살리지 않는다', async () => {
     const view = renderSell('/sell/7101/edit')
