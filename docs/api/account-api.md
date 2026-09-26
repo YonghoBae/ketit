@@ -1757,6 +1757,7 @@ VAPID 공개키를 조회한다(추가 결정 D3).
 | ACC-REV-005 | 같은 엔드포인트 부수효과 2 — 같은 트랜잭션에서 전체 평균 재계산 |
 | ACC-REV-006 | §1.6 `reviewScore = null`, `GET /api/users/{userId}/reviews`의 0건 응답. 비교 규칙은 `AP-MATCH-005`·`AP-MATCH-006`이 정본 |
 | ACC-VIBE-001 | §1.6 `encoreVibeScore`(baseline 50, null 없음), `POST /api/orders/{orderId}/reviews` 부수효과 3(점수별 고정 가감치 증분, 0~100 클램프) |
+| ACC-VIBE-002 | 이 문서의 범위 밖 — 화면 표시 규칙이다. 등급은 §1.6 `encoreVibeScore`에서 파생되며 응답 필드를 더하지 않는다. 시행 지점은 프론트 `features/profile/vibeTier.ts`. 엔드포인트 없음 |
 | ACC-SANCT-001 | §1.5 응답 형태, §1.6, `GET /api/users/{userId}/violations`. `sell_suspended_until`을 직접 쓰는 엔드포인트 부재(404) |
 | ACC-SANCT-002 | §1.4 — 이 문서의 어떤 엔드포인트도 `seller_status`를 검사하지 않는다 |
 | ACC-SANCT-003 | §1.5 — 거부 응답 본문에 `sellerStatus`와 `sellSuspendedUntil` 동봉, 상태 변경 0건 |

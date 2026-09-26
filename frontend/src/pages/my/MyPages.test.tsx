@@ -309,7 +309,7 @@ describe('내 정보 & 설정', () => {
 
   it('shows own public reviews without invented levels or purchase history', async () => {
     renderAt('/my/reviews')
-    expect(await screen.findByText('아직 받은 리뷰가 없습니다.')).toBeInTheDocument()
+    expect(await screen.findByText('첫 거래 리뷰를 기다리고 있어요.')).toBeInTheDocument()
     expect(screen.queryByText('KETIT Lv.42')).not.toBeInTheDocument()
     expect(screen.queryByText(/관람 공연:/)).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: '확정 주문 · 거래 리뷰' })).toBeInTheDocument()

@@ -20,7 +20,7 @@ it('submits an optional empty comment and refetches reviews and profile after su
   await screen.findByText('예시 구매자')
   expect(create).toHaveBeenCalledWith('preview-review', 9107, { score: 3 })
   expect(list).toHaveBeenCalledWith(733, undefined); expect(seller).toHaveBeenCalledWith(733)
-  expect(screen.getByText('Encore Vibe 65 / 100')).toBeInTheDocument()
+  expect(screen.getByRole('meter', { name: 'Encore Vibe' })).toHaveAttribute('aria-valuenow', '65')
   expect(screen.queryByRole('button', { name: /수정|삭제|리뷰 등록/ })).not.toBeInTheDocument()
 })
 it('requires a rating before requesting', async () => {
