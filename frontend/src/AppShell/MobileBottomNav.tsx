@@ -40,7 +40,7 @@ export default function MobileBottomNav() {
           <Link
             key={tab.to}
             to={tab.to}
-            aria-label={tab.to === '/chat' && unreadCount > 0 ? `채팅, 읽지 않은 메시지 ${unreadCount}건` : undefined}
+            aria-label={tab.to === '/chat' && unreadCount > 0 ? `채팅, 읽지 않은 메시지 ${unreadCount}건` : tab.name}
             aria-current={active ? 'page' : undefined}
             onClick={(event) => {
               // 지금 보는 탭 루트를 다시 누르면 같은 주소를 쌓지 않고 맨 위로 올린다. 쿼리가 붙은
@@ -63,8 +63,8 @@ export default function MobileBottomNav() {
                 </span>
               )}
             </span>
-            {/* 큰 글꼴(150%)에서 `마이페이지`가 칸 폭(약 79px)을 넘어 옆 탭 라벨과 겹쳤다.
-                칸 안에서 말줄임으로 자른다. `truncate`가 넘침을 가리므로 줄 높이를 `leading-none`
+            {/* 큰 글꼴(150%)에서 옛 라벨 `마이페이지`가 칸 폭(약 79px)을 넘어 옆 탭 라벨과 겹쳤다.
+                라벨을 `마이`로 줄인 뒤에도 더 큰 글꼴을 위해 칸 안에서 말줄임으로 자른다. `truncate`가 넘침을 가리므로 줄 높이를 `leading-none`
                 보다 넉넉히 두어 한글 글리프 위아래가 잘리지 않게 한다. */}
             <span className={`max-w-full truncate px-0.5 text-[11px] leading-tight ${active ? 'font-extrabold' : 'font-bold'}`}>{tab.label}</span>
           </Link>
