@@ -49,3 +49,5 @@ deploy/web/
 tmp-qa/raw*.json
 tmp-qa/summary*.json
 tmp-qa/*.png
+# Office 임시 잠금 파일
+~$*
