@@ -14,6 +14,8 @@ const reasons: Record<string, string> = {
   FALSE_FACE_VALUE: '정가 허위', OTHER: '기타 분쟁 사유',
 }
 
+const EVIDENCE_URL_TTL_MS = 60_000
+
 export default function DisputeDetailPage() {
   const { disputeId } = useParams()
   const { token: authToken } = useAuth()
@@ -43,7 +45,9 @@ export default function DisputeDetailPage() {
       const blob = await loadEvidence(token, id, evidenceId)
       const url = URL.createObjectURL(blob)
       const anchor = document.createElement('a'); anchor.href = url; anchor.download = name; anchor.click()
-      window.setTimeout(() => URL.revokeObjectURL(url), 0)
+      // 곧바로 해제하지 않는다. 일부 안드로이드 브라우저는 `click()`이 돌아온 뒤에야 다운로드를
+      // 시작해, 0ms 뒤 해제하면 받을 파일이 이미 사라져 실패했다. blob은 이미 메모리에 있으므로 1분이면 넉넉하다.
+      window.setTimeout(() => URL.revokeObjectURL(url), EVIDENCE_URL_TTL_MS)
     } catch (cause) { setError(cause) }
   }
   return <div className="grid w-full gap-4">

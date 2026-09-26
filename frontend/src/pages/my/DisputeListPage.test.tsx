@@ -29,4 +29,17 @@ describe('분쟁 심사 내역', () => {
     expect(screen.getAllByRole('listitem')).toHaveLength(3)
     expect(screen.queryByRole('button', { name: '분쟁 더 보기' })).not.toBeInTheDocument()
   })
+
+  it('첫 조회가 실패하면 다시 시도로 처음부터 다시 받는다', async () => {
+    const load = vi.spyOn(workspace, 'loadMyDisputes')
+      .mockRejectedValueOnce(new Error('일시 오류'))
+      .mockResolvedValueOnce({ items: [item(1)], nextCursor: null, hasNext: false })
+    const user = userEvent.setup()
+    render(<MemoryRouter><DisputeListPage /></MemoryRouter>)
+
+    await user.click(await screen.findByRole('button', { name: '다시 시도' }))
+    expect(await screen.findByText('주문 901 · 2026. 9. 20.')).toBeInTheDocument()
+    expect(load).toHaveBeenCalledTimes(2)
+    expect(load).toHaveBeenLastCalledWith('preview-dispute')
+  })
 })

@@ -35,6 +35,39 @@ describe('my listing management', () => {
     await waitFor(() => expect(listingWorkspace.mine).toHaveBeenLastCalledWith('mock-token', { status: undefined, deleted: true, limit: 20 }))
   })
 
+  it('retries the sold history itself, not the listing cursor, when it fails', async () => {
+    // 판매 내역 조회가 실패했을 때 `다시 불러오기`가 매물 목록의 다음 페이지를 불렀다 —
+    // 판매 내역은 그대로 비어 있고 보이지도 않는 매물만 한 페이지 더 받았다.
+    vi.mocked(listingWorkspace.mine).mockResolvedValue(page([row], 'listing-next'))
+    vi.mocked(listingWorkspace.soldOrders)
+      .mockRejectedValueOnce(new ApiError(500, 'INTERNAL_ERROR', '일시 오류'))
+      .mockResolvedValueOnce({ items: [sold], nextCursor: null, hasNext: false })
+    open('/my/listings?view=sold')
+    await waitFor(() => expect(listingWorkspace.mine).toHaveBeenCalledTimes(1))
+    fireEvent.click(await screen.findByRole('button', { name: '다시 불러오기' }))
+    expect(await screen.findByText('팔린 공연')).toBeInTheDocument()
+    expect(listingWorkspace.soldOrders).toHaveBeenCalledTimes(2)
+    expect(listingWorkspace.mine).toHaveBeenCalledTimes(1)
+    expect(listingWorkspace.mine).not.toHaveBeenCalledWith('mock-token', expect.objectContaining({ cursor: 'listing-next' }))
+  })
+
+  it('pages the sold history past the first 20 with its own cursor', async () => {
+    const second: SellerOrderItem = { ...sold, id: 9108, listing: { ...sold.listing, performanceTitle: '두 번째 공연' } }
+    vi.mocked(listingWorkspace.soldOrders)
+      .mockResolvedValueOnce({ items: [sold], nextCursor: 'sold-next', hasNext: true })
+      .mockResolvedValueOnce({ items: [sold, second], nextCursor: null, hasNext: false })
+    open('/my/listings?view=sold')
+    await screen.findByText('팔린 공연')
+    // 매물 목록의 더 보기와 헷갈리지 않게 이름이 다르다.
+    expect(screen.queryByRole('button', { name: '매물 더 보기' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '판매 내역 더 보기' }))
+    expect(await screen.findByText('두 번째 공연')).toBeInTheDocument()
+    expect(listingWorkspace.soldOrders).toHaveBeenLastCalledWith('mock-token', { limit: 20, cursor: 'sold-next' })
+    // 겹쳐 온 주문은 한 번만 그린다.
+    expect(screen.getAllByText('팔린 공연')).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: '판매 내역 더 보기' })).not.toBeInTheDocument()
+  })
+
   it('drops the listing-status filter when leaving the listing tab', async () => {
     // 상태 필터는 매물에만 있는 축이다. 판매 내역으로 들고 가면 빈 목록이 된다.
     open('/my/listings?status=AVAILABLE')
