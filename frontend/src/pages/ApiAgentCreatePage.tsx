@@ -8,6 +8,7 @@ import { won } from '../data/mockData'
 import { useAuth } from '../auth/AuthProvider'
 import { ChevronLeftIcon } from '../AppShell/icons'
 import { DELIVERY_LABELS, parseZones, ZONE_MAX_COUNT, ZONE_MAX_LENGTH } from '../features/agents/agentConditions'
+import { withoutUnit } from '../features/common/withoutUnit'
 import { expiryCap, expiryProblem } from '../features/agents/agentExtension'
 import Button from '../features/common/Button'
 import { ErrorState, FieldErrors, LoadingState } from '../features/common/AsyncState'
@@ -401,7 +402,16 @@ export default function ApiAgentCreatePage() {
   const zoneTooLong = tooLongZone !== undefined
   const zoneMessage = zoneTooMany ? `구역은 최대 ${ZONE_MAX_COUNT}개까지예요. 지금 ${typedZones.length}개 적었어요.`
     : tooLongZone ? `구역 하나는 ${ZONE_MAX_LENGTH}자까지예요. '${tooLongZone.slice(0, 8)}…'가 ${tooLongZone.length}자예요.`
-    : '아직 올라온 매물이 없어 고를 구역이 없어요. 티켓에 적힌 구역 이름을 적어 두면 그 구역 매물이 올라올 때 잡습니다. 공연장마다 표기가 달라, 다르게 적힌 매물은 못 잡을 수 있어요.'
+    : '아직 매물이 없어요. 적어 둔 구역의 매물이 올라오면 바로 잡아요.'
+  /**
+   * `A구역` → `‘A’로 적을까요?`. 판매 등록과 같은 제안이다(`withoutUnit`) — 판매 등록은 `A`로
+   * 적게 안내하므로 구매자가 `A구역`으로 걸면 정확히 일치 대조(`AP-MATCH-005`)에서 빗나간다.
+   * 자동으로 떼지 않는다 — `가구역`처럼 단위까지가 이름인 표기도 있다.
+   */
+  const zoneUnitHints = typedZones.flatMap((zone) => {
+    const suggestion = withoutUnit(zone, '구역')
+    return suggestion ? [[zone, suggestion] as const] : []
+  })
 
 
   /**
@@ -706,15 +716,14 @@ export default function ApiAgentCreatePage() {
                 그대로"라고 하면 구매자에게 **아직 존재하지도 않는 사람**을 기준으로 적으라는 말이
                 된다. 티켓은 양쪽이 지금 손에 들고 있는 유일한 공통 기준이고, 판매 등록도 같은 말로
                 안내한다(`티켓에 적힌 구역 이름만`) — 두 화면이 같은 것을 가리켜야 표기가 수렴한다.
-                예시가 `A구역`이 아니라 `A`인 이유도 같다. 티켓에 그렇게 적혀 있다. */}
-            <p className="text-xs text-ink-secondary">
-              <b className="text-ink">양식</b> 티켓에 적힌 구역 이름 <b className="text-ink">그대로</b> · 쉼표로 구분 ·
-              값마다 1~{ZONE_MAX_LENGTH}자 · 최대 {ZONE_MAX_COUNT}개
-            </p>
+                예시가 `A구역`이 아니라 `A`인 이유도 같다. 티켓에 그렇게 적혀 있다.
+                글자 수·개수 한계는 평소 적지 않고 어길 때만 아래 문구와 칩 경고로 말한다 — 대부분은
+                닿지 않는 규칙이 안내를 길게 만들어 정작 할 말이 묻혔다(판매 등록과 같다). */}
+            <p className="text-xs text-ink-secondary">티켓에 적힌 구역 이름만 적어 주세요. 여러 개는 쉼표로 나눠요.</p>
             <input type="text" className={`${inputClass} ${zoneTooMany || zoneTooLong ? 'border-orange' : ''}`}
               aria-label="구역 직접 입력" aria-describedby="zone-hint" aria-invalid={zoneTooMany || zoneTooLong || undefined}
               maxLength={ZONE_MAX_COUNT * (ZONE_MAX_LENGTH + 2)}
-              placeholder="예: A, B, 플로어" value={zoneText} onChange={(event) => setZoneText(event.target.value)} />
+              placeholder="예: A, B, 플로어…" value={zoneText} onChange={(event) => setZoneText(event.target.value)} />
             {/* 적은 그대로가 아니라 **파싱한 값**이 조건이 된다. 무엇이 나가는지 보이지 않으면
                 `A,,B`를 적은 사람이 빈 조각까지 갔다고 생각한다. 칩을 누르면 그 값만 빠지고
                 입력칸도 같이 다시 쓰인다 — 파싱이 멱등이라 왕복해도 값이 흔들리지 않는다.
@@ -729,6 +738,11 @@ export default function ApiAgentCreatePage() {
                 <span aria-hidden="true">×</span><span className="sr-only">지우기</span>
               </button>)}
             </div>}
+            {zoneUnitHints.map(([zone, suggestion]) => <p key={zone} role="status" className="flex flex-wrap items-center gap-2 text-sm text-ink">
+              ‘{suggestion}’로 적을까요?
+              <button type="button" className="font-bold text-brand-green underline"
+                onClick={() => setZoneText(parseZones(typedZones.map((kept) => kept === zone ? suggestion : kept).join(', ')).join(', '))}>이걸로 바꾸기</button>
+            </p>)}
             <p id="zone-hint" className={`text-xs ${zoneTooMany || zoneTooLong ? 'font-bold text-orange' : 'text-ink-secondary'}`}>{zoneMessage}</p>
             {inlineError('zones')}
           </fieldset>}
