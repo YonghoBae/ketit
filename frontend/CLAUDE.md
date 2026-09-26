@@ -199,6 +199,7 @@ public/sw.js    웹 푸시 서비스워커
 | `trade/EvidencePicker` | 분쟁 | 이미지·MP4 첨부 |
 | `my/ui` (값 11개 + 타입 2개) | MY 4곳 + 마켓·검색·자동구매 | `EmptyNote` `DealCard` `Badge` `StatusPill` `CardFace` `TabBar` `MenuGroup` `MenuItem` `HeartButton` `BackendPendingButton` `cardClass`. `my/` 아래 있지만 앱 전역이다. 아이콘은 `AppShell/icons.tsx`에 둔다 — 여기 있던 `ClockIcon`은 아무도 쓰지 않았고 굵기도 공용 규칙(stroke 2)과 달랐다 |
 | `common/CharCounter` | 매물 설명 · 후기 · 분쟁 설명 | 수백 자를 치는 칸의 글자 수 표시. **`maxLength`와 같은 UTF-16 코드유닛으로 센다** — 자바 `String.length()`·`@Size`도 같은 기준이라 화면과 서버가 같은 값에서 막힌다. 코드포인트(`[...value].length`)로 바꾸면 이모지가 섞인 값에서 화면은 통과시키고 서버가 거부한다. 닉네임 30자처럼 실수로 넘지 않는 짧은 칸에는 붙이지 않는다. 세 화면이 각자 그리던 것을 합친 것이다 |
+| `common/LogoutConfirmModal` | MY 홈 · 데스크톱 헤더 | 로그아웃 전에 `로그아웃할까요?`를 한 번 더 묻는다(취소/로그아웃). 로그아웃 버튼이 두 곳이라 확인 문구가 갈라지지 않게 한 벌만 둔다. 요청 중(`busy`)에는 Escape·배경으로 닫히지 않는다 |
 | `profile/Avatar` | 마이 홈 · 공개 프로필 · 채팅 목록 | 회원을 가리키는 원형 표시. 사진이 있으면 사진, 없으면 닉네임 첫 글자다(`ACC-PROF-006`). 크기는 `sm`(채팅) `md`(나머지) 둘. 장식이라 `aria-hidden` — 바로 옆에 닉네임이 글자로 있어 여기까지 읽히면 이름이 두 번 들린다. 세 화면이 각자 원을 그려 크기·배경·이니셜 계산이 갈려 있던 것을 합친 것이다 |
 
 ### 홈은 가로 선반 네 구획이다(2026-09-20 설계)

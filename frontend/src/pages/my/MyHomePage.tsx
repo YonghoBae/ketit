@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router'
 import { useAuth } from '../../auth/AuthProvider'
 import { USE_MOCK_API } from '../../config/runtime'
 import Button from '../../features/common/Button'
-import Modal from '../../features/common/Modal'
+import LogoutConfirmModal from '../../features/common/LogoutConfirmModal'
 import { LoadingState } from '../../features/common/AsyncState'
 import { cardClass, MenuGroup, MenuItem } from '../../features/my/ui'
 import { useMyProfile } from '../../features/profile/useProfileResource'
@@ -125,10 +125,7 @@ export default function MyHomePage() {
       </MenuGroup>)}
     </nav>
     <Button variant="secondary" busy={busy} onClick={() => setConfirmingLogout(true)} className="md:hidden">로그아웃</Button>
-    {confirmingLogout && <Modal open onClose={() => { if (!busy) setConfirmingLogout(false) }} title="로그아웃">
-      <p className="mb-4 text-sm leading-6">로그아웃할까요?</p>
-      <div className="flex gap-2"><Button variant="secondary" disabled={busy} onClick={() => setConfirmingLogout(false)}>취소</Button><Button busy={busy} onClick={() => { setConfirmingLogout(false); void signOut() }}>로그아웃</Button></div>
-    </Modal>}
+    <LogoutConfirmModal open={confirmingLogout} busy={busy} onCancel={() => setConfirmingLogout(false)} onConfirm={() => { setConfirmingLogout(false); void signOut() }} />
     {notice && <p role="status">{notice}</p>}
   </div>
 }
