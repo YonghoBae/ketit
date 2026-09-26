@@ -165,7 +165,22 @@ pipeline {
                     env.RUN_FRONTEND = (all || code.any { it.startsWith('frontend/') }).toString()
                     env.RUN_BACKEND = (all || code.any { it.startsWith('backend/') }).toString()
                     env.DOCS_ONLY = (env.RUN_FRONTEND == 'false' && env.RUN_BACKEND == 'false').toString()
-                    echo "MR 변경 파일 ${files.size()}개 → 프론트: ${env.RUN_FRONTEND}, 백엔드: ${env.RUN_BACKEND}, 문서 전용: ${env.DOCS_ONLY}"
+                    // 프론트는 바뀐 파일과 관련된 테스트만 돌린다(vitest related, 빌드는 늘 전체). CI 이미지·CPU 2개
+                    // 실측: 전체 323초, 관련 18파일 96초, 76파일 219초. 설정·테스트 공통 설정이 바뀌었거나
+                    // 파일이 지워졌으면 전체를 돈다 — 지운 파일을 쓰던 테스트는 관련 목록에 안 잡힌다.
+                    def fe = code.findAll { it.startsWith('frontend/') }
+                    def deleted = []
+                    if (!all && !fe.isEmpty()) {
+                        try {
+                            deleted = sh(returnStdout: true,
+                                         script: 'git diff --name-only --diff-filter=D "origin/${CHANGE_TARGET}...HEAD"')
+                                    .trim().split('\n').findAll { it }
+                        } catch (err) { deleted = ['?'] }
+                    }
+                    boolean related = !all && !fe.isEmpty() && deleted.isEmpty() &&
+                            fe.every { it.startsWith('frontend/src/') && !it.startsWith('frontend/src/test/') }
+                    env.FRONTEND_RELATED = related ? fe.collect { it.substring('frontend/'.length()) }.join(' ') : ''
+                    echo "MR 변경 파일 ${files.size()}개 → 프론트: ${env.RUN_FRONTEND}(${related ? '관련 테스트만' : '전체'}), 백엔드: ${env.RUN_BACKEND}, 문서 전용: ${env.DOCS_ONLY}"
                 }
             }
         }
@@ -191,6 +206,8 @@ pipeline {
                         // `src/config/runtime.ts`가 `MODE === 'test'`면 환경변수와 무관하게
                         // 목업을 쓴다 — 테스트가 실제 백엔드를 부르는 일은 없다.
                         sh '''
+                            TESTS="npm run test"
+                            if [ -n "${FRONTEND_RELATED:-}" ]; then TESTS="npx vitest related --run ${FRONTEND_RELATED}"; fi
                             docker run --rm \
                               --user 1000:1000 \
                               -e npm_config_cache=/tmp/.npm \
@@ -200,7 +217,7 @@ pipeline {
                               -v "${WORKSPACE_ON_HOST}/frontend":/app \
                               -w /app \
                               node:22-alpine \
-                              sh -c "npm ci && npm run test && npm run build"
+                              sh -c "npm ci && ${TESTS} && npm run build"
                         '''
                     }
                 }
