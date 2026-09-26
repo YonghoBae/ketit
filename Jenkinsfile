@@ -99,6 +99,9 @@ pipeline {
         // 있으면 새 커밋의 빌드가 그 뒤에 줄을 선다(S15P21B105-302). develop·master는 끊지 않는다:
         // compose 기동 도중에 끊으면 환경이 반쯤 바뀐 채 남는다. CHANGE_ID는 MR 빌드에만 있다.
         disableConcurrentBuilds(abortPrevious: env.CHANGE_ID != null)
+        // develop은 병합이 몰리면 2분 기다렸다가 그사이 들어온 병합을 한 빌드로 묶는다. MR 37개가
+        // 연달아 병합되면 develop 빌드가 쉬지 않고 돌아 executor 하나를 계속 차지했다(S15P21B105-302).
+        quietPeriod(env.BRANCH_NAME == 'develop' ? 120 : 0)
         buildDiscarder(logRotator(numToKeepStr: '20'))
         timeout(time: 30, unit: 'MINUTES')
     }
@@ -143,6 +146,34 @@ pipeline {
         //   docs/·*.md만 → 둘 다 건너뜀, 그 밖(Jenkinsfile·deploy/ 등) → 둘 다 돈다.
         // MR 빌드에서만 판단하고 develop은 늘 둘 다 돈다. 세 점 diff는 갈라진 지점 이후의 MR 변경만
         // 본다 — 대상 브랜치와 합친 결과든 MR 원본이든 같다. 목록을 못 얻으면 둘 다 돈다.
+        // develop은 마지막 성공 빌드 이후 바뀐 쪽만 테스트한다. 병합마다 전체를 다시 돌려 서버 시간의
+        // 40%를 썼다(최근 3시간 develop 8건 88분, MR 14건 116분). 안 바뀐 쪽은 그 코드로 이미 통과했다.
+        // 배포해야 하므로 테스트만 빼고 빌드(프론트 dist·백엔드 jar)는 늘 한다. 기준 커밋이 없으면 전체.
+        stage('develop 변경 범위') {
+            when { branch 'develop' }
+            steps {
+                script {
+                    env.SKIP_FRONTEND_TESTS = 'false'
+                    env.SKIP_BACKEND_TESTS = 'false'
+                    def base = env.GIT_PREVIOUS_SUCCESSFUL_COMMIT
+                    def files = []
+                    if (base) {
+                        try {
+                            files = sh(returnStdout: true, script: "git diff --name-only ${base} HEAD")
+                                    .trim().split('\n').findAll { it }
+                        } catch (err) { base = null }
+                    }
+                    if (base) {
+                        def code = files.findAll { !(it.startsWith('docs/') || it.endsWith('.md')) }
+                        boolean other = code.any { !(it.startsWith('frontend/') || it.startsWith('backend/')) }
+                        env.SKIP_FRONTEND_TESTS = (!other && !code.any { it.startsWith('frontend/') }).toString()
+                        env.SKIP_BACKEND_TESTS = (!other && !code.any { it.startsWith('backend/') }).toString()
+                    }
+                    echo "develop 기준 ${base ?: '없음(전체)'} 이후 변경 ${files.size()}개 → 프론트 테스트 생략: ${env.SKIP_FRONTEND_TESTS}, 백엔드 테스트 생략: ${env.SKIP_BACKEND_TESTS}"
+                }
+            }
+        }
+
         stage('변경 범위') {
             when { changeRequest() }
             steps {
@@ -210,6 +241,7 @@ pipeline {
                         // 목업을 쓴다 — 테스트가 실제 백엔드를 부르는 일은 없다.
                         sh '''
                             TESTS="npm run test"
+                            if [ "${SKIP_FRONTEND_TESTS:-false}" = true ]; then TESTS="true"; fi
                             if [ -n "${FRONTEND_RELATED:-}" ]; then TESTS="npx vitest related --run ${FRONTEND_RELATED}"; fi
                             docker run --rm \
                               --user 1000:1000 \
@@ -242,6 +274,9 @@ pipeline {
                         // 재시도로 덮으면 진짜 회귀도 같이 덮인다. 유일하게 흔들렸던
                         // OfferConcurrencyTest는 S15P21B105-105에서 기대값을 고쳤다.
                         sh '''
+                            # develop에서 백엔드가 안 바뀌었으면 테스트 없이 배포할 jar만 만든다.
+                            GRADLE_TASKS="cleanTest test bootJar"
+                            if [ "${SKIP_BACKEND_TESTS:-false}" = true ]; then GRADLE_TASKS="bootJar"; fi
                             docker run --rm \
                               --network host \
                               -v /var/run/docker.sock:/var/run/docker.sock \
@@ -250,7 +285,7 @@ pipeline {
                               -w /src \
                               -e GRADLE_USER_HOME=/gradle-home \
                               eclipse-temurin:21-jdk \
-                              ./gradlew --no-daemon cleanTest test bootJar
+                              ./gradlew --no-daemon ${GRADLE_TASKS}
                         '''
                     }
                     post {
