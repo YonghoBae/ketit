@@ -95,7 +95,10 @@ pipeline {
     options {
         timestamps()
         // 배포는 겹치면 안 된다. 두 빌드가 같은 compose 프로젝트를 동시에 바꾼다.
-        disableConcurrentBuilds()
+        // MR 빌드는 새 커밋이 오면 이전 빌드를 끊는다 — 곧 버려질 결과가 executor를 10분씩 잡고
+        // 있으면 새 커밋의 빌드가 그 뒤에 줄을 선다(S15P21B105-302). develop·master는 끊지 않는다:
+        // compose 기동 도중에 끊으면 환경이 반쯤 바뀐 채 남는다. CHANGE_ID는 MR 빌드에만 있다.
+        disableConcurrentBuilds(abortPrevious: env.CHANGE_ID != null)
         buildDiscarder(logRotator(numToKeepStr: '20'))
         timeout(time: 30, unit: 'MINUTES')
     }
