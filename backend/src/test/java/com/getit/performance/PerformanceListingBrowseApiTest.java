@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.getit.TestcontainersConfiguration;
+import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -150,6 +151,83 @@ class PerformanceListingBrowseApiTest {
     }
 
     @Test
+    @DisplayName("AC-PERF-BROWSE-002: 좌석 등급을 지목하면 그 등급만 같은 술어로 남기고, 회차와 함께 걸 수 있다")
+    void narrowsBySeatGrade() throws Exception {
+        normal(1, SESSION_A1, 50000, "VIP");
+        normal(2, SESSION_A1, 30000, "R");
+        normal(3, SESSION_A2, 40000, "VIP");
+        dutch(4, SESSION_A1);
+        normal(5, SESSION_B1, 20000, "VIP");
+
+        // 더치(VIP, 현재가 25,000원)가 여전히 맨 앞이고 다른 공연의 VIP는 없다.
+        mvc.perform(get("/api/performances/" + PERF_A + "/listings").param("seatGrade", "VIP"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(3)))
+                .andExpect(jsonPath("$.items[0].listingId").value(4))
+                .andExpect(jsonPath("$.items[1].listingId").value(3))
+                .andExpect(jsonPath("$.items[2].listingId").value(1));
+
+        mvc.perform(get("/api/performances/" + PERF_A + "/listings")
+                        .param("sessionId", String.valueOf(SESSION_A2))
+                        .param("seatGrade", "VIP"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(1)))
+                .andExpect(jsonPath("$.items[0].listingId").value(3));
+
+        // 정확 일치다. 대소문자가 다른 등급은 다른 등급이다.
+        mvc.perform(get("/api/performances/" + PERF_A + "/listings").param("seatGrade", "vip"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(0)));
+    }
+
+    @Test
+    @DisplayName("없는 등급은 오류가 아니라 0건이고, 빈 값·30자 초과는 422다")
+    void seatGradeValidation() throws Exception {
+        normal(1, SESSION_A1, 50000, "VIP");
+        mvc.perform(get("/api/performances/" + PERF_A + "/listings").param("seatGrade", "S"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(0)))
+                .andExpect(jsonPath("$.hasNext").value(false));
+        mvc.perform(get("/api/performances/" + PERF_A + "/listings").param("seatGrade", "가".repeat(31)))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("seatGrade"));
+        mvc.perform(get("/api/performances/" + PERF_A + "/listings").param("seatGrade", " "))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("seatGrade"));
+        // 30자까지는 받는다(listing.seat_grade VARCHAR(30)).
+        mvc.perform(get("/api/performances/" + PERF_A + "/listings").param("seatGrade", "가".repeat(30)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("커서를 이어 받아도 같은 등급만 이어진다")
+    void cursorKeepsSeatGrade() throws Exception {
+        normal(1, SESSION_A1, 10000, "VIP");
+        normal(2, SESSION_A1, 20000, "R");
+        normal(3, SESSION_A1, 30000, "VIP");
+        normal(4, SESSION_A1, 40000, "R");
+        normal(5, SESSION_A1, 50000, "VIP");
+
+        String first = mvc.perform(get("/api/performances/" + PERF_A + "/listings")
+                        .param("seatGrade", "VIP").param("limit", "2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(2)))
+                .andExpect(jsonPath("$.items[0].listingId").value(1))
+                .andExpect(jsonPath("$.items[1].listingId").value(3))
+                .andExpect(jsonPath("$.hasNext").value(true))
+                .andReturn().getResponse().getContentAsString();
+        String cursor = JsonPath.read(first, "$.nextCursor");
+
+        mvc.perform(get("/api/performances/" + PERF_A + "/listings")
+                        .param("seatGrade", "VIP").param("limit", "2").param("cursor", cursor))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(1)))
+                .andExpect(jsonPath("$.items[0].listingId").value(5))
+                .andExpect(jsonPath("$.hasNext").value(false));
+    }
+
+    @Test
     @DisplayName("매물 0건인 공연은 빈 목록이고, 없는 공연만 404다")
     void emptyIsNotNotFound() throws Exception {
         mvc.perform(get("/api/performances/" + PERF_B + "/listings"))
@@ -186,12 +264,16 @@ class PerformanceListingBrowseApiTest {
     }
 
     private void normal(long id, long session, int price) {
+        normal(id, session, price, "VIP");
+    }
+
+    private void normal(long id, long session, int price, String seatGrade) {
         jdbc.sql("""
                 INSERT INTO listing (id,seller_id,session_id,type,quantity,seat_type,seat_grade,floor,zone,row_no,
                   seat_numbers,seller_attested_adjacent,delivery,price,face_value,negotiable,status,version,created_at,updated_at)
-                VALUES (:id,57001,:session,'NORMAL',2,'RESERVED','VIP',1,'A','12','[8,9]',TRUE,
+                VALUES (:id,57001,:session,'NORMAL',2,'RESERVED',:grade,1,'A','12','[8,9]',TRUE,
                   '["PIN","ONSITE"]',:price,100000,FALSE,'AVAILABLE',0,'2026-09-01 00:00:00','2026-09-01 00:00:00')
-                """).param("id", id).param("session", session).param("price", price).update();
+                """).param("id", id).param("session", session).param("price", price).param("grade", seatGrade).update();
     }
 
     /** 시작가 50,000원에서 10분마다 5,000원씩 51분 내렸으므로 조회 시각 현재가는 25,000원이다. */

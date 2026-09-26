@@ -58,9 +58,10 @@ public class PerformanceController {
             Set.of("q", "genre", "startsFrom", "startsTo", "hasAvailableListings", "cursor", "limit");
     private static final Set<String> SESSION_QUERY_PARAMETERS =
             Set.of("upcomingOnly", "cursor", "limit");
-    // PERF-BROWSE-002: 좌석등급·수량·연석 같은 검색 전용 필터는 여기 없다. 보내면 400이다.
+    // PERF-BROWSE-002: 회차·좌석 등급은 공연에 종속된 축이라 여기서 좁힌다. 수량·연석·구역 같은
+    // 검색 전용 필터는 여기 없다. 보내면 400이다.
     private static final Set<String> LISTING_QUERY_PARAMETERS =
-            Set.of("sessionId", "cursor", "limit");
+            Set.of("sessionId", "seatGrade", "cursor", "limit");
 
     private static final Set<String> POPULAR_QUERY_PARAMETERS = Set.of("limit", "genre");
     private static final Set<String> GENRE_QUERY_PARAMETERS = Set.of("hasAvailableListings");
@@ -324,13 +325,15 @@ public class PerformanceController {
             @PathVariable Long performanceId,
             @Parameter(description = "그 공연의 회차 하나로 좁히기")
             @RequestParam(required = false) String sessionId,
+            @Parameter(description = "좌석 등급 하나로 좁히기(정확 일치, 30자 이하)")
+            @RequestParam(required = false) String seatGrade,
             @Parameter(description = "이전 응답의 불투명 커서")
             @RequestParam(required = false) String cursor,
             @Parameter(description = "조회 개수, 기본 20·최대 100", example = "20")
             @RequestParam(required = false) String limit,
             HttpServletRequest request) {
         requireOnly(request, LISTING_QUERY_PARAMETERS);
-        return performanceService.getListings(performanceId, sessionId, cursor, limit);
+        return performanceService.getListings(performanceId, sessionId, seatGrade, cursor, limit);
     }
 
     private void requireOnly(HttpServletRequest request, Set<String> allowed) {

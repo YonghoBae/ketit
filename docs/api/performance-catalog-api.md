@@ -543,12 +543,15 @@ GET /api/performances/101/sessions?upcomingOnly=true&limit=20
 | 파라미터 | 타입 | 기본값 | 설명 |
 |---|---|---|---|
 | `sessionId` | int | 없음 | 그 공연의 회차 하나로 더 좁힌다. 이 공연에 속하지 않는 회차 id면 422 |
+| `seatGrade` | string | 없음 | 좌석 등급 하나로 더 좁힌다. `listing.seat_grade`와 정확히 일치(대소문자 구분)하는 매물만 남기며 `sessionId`와 함께 걸 수 있다. 1~30자이고 빈 값·30자 초과는 422. 매물이 없는 등급은 오류가 아니라 빈 `items` |
 | `cursor` | string | 없음 | 불투명 커서 |
 | `limit` | int | 20 | 최대 100 |
 
-**필터는 이 셋뿐이다.** 좌석유형·등급·층·구역·앞번호 상한·수량·연석·거래방식·장르는 여기 두지 않는다. 그것들은 `GET /api/search/listings`의 필터 집합이고, 같은 조건을 두 경로에 두면 반드시 갈라진다. 조건을 더 걸어야 하는 구매자는 검색으로 가며, 검색어에 공연명을 넣는 경로가 `SRCH-FLT-009`로 이미 열려 있다.
+**필터는 이 넷뿐이다.** 좌석유형·층·구역·앞번호 상한·수량·연석·거래방식·장르는 여기 두지 않는다. 그것들은 `GET /api/search/listings`의 필터 집합이고, 같은 조건을 두 경로에 두면 반드시 갈라진다. 조건을 더 걸어야 하는 구매자는 검색으로 가며, 검색어에 공연명을 넣는 경로가 `SRCH-FLT-009`로 이미 열려 있다.
 
-`sessionId`를 예외로 둔 이유는 회차가 공연에 종속된 축이기 때문이다. 공연이 이미 경로로 고정돼 있어 이 파라미터는 `SRCH-FLT-001`이 배제한 "공연 선택 드롭다운"에 해당하지 않는다(`PERF-BROWSE-002`).
+`sessionId`·`seatGrade`를 예외로 둔 이유는 둘 다 공연에 종속된 축이기 때문이다. 회차는 그 공연의 회차이고, 등급 이름은 그 공연의 등급 목록(`seat_grade_prices`, 판매 등록이 등급을 고르는 목록)에서 나온다. 공연이 이미 경로로 고정돼 있어 두 파라미터는 `SRCH-FLT-001`이 배제한 "공연 선택 드롭다운"에 해당하지 않는다(`PERF-BROWSE-002`). 등급은 하나만 받는다 — 공연 상세가 한 번에 한 등급을 고르고, 여러 등급을 묶는 조건은 검색의 `seatGrades`가 맡는다. 화면이 받은 목록을 스스로 등급으로 거르지 않는 이유는 목록이 페이지로 오기 때문이다 — 첫 페이지만 거르면 뒤 페이지의 그 등급 매물이 빠진다.
+
+커서는 정렬 키만 담는다. 다음 페이지를 받을 때도 같은 `sessionId`·`seatGrade`를 다시 실어야 같은 목록이 이어진다.
 
 - **선별**: `SRCH-FLT-006`. `listing.status = 'AVAILABLE'`이고 `deleted_at IS NULL`인 매물만. 이 문서가 술어를 다시 정의하지 않는다.
 - **정렬**: `SRCH-FLT-002`와 `SRCH-FLT-003`. 낮은가격순이며 `DUTCH`는 저장된 컬럼이 아니라 조회 시각 기준 계산식으로 자리를 잡는다. 동가 처리(판매자 `review_score` 내림차순 → `listing.id` 오름차순)도 같다.
@@ -557,7 +560,7 @@ GET /api/performances/101/sessions?upcomingOnly=true&limit=20
 요청 예시
 
 ```
-GET /api/performances/88/listings?sessionId=341&limit=20
+GET /api/performances/88/listings?sessionId=341&seatGrade=VIP&limit=20
 ```
 
 응답 `200 OK`
@@ -606,8 +609,8 @@ GET /api/performances/88/listings?sessionId=341&limit=20
 
 | `code` | HTTP | 발생 조건 |
 |---|---|---|
-| `MALFORMED_REQUEST` | 400 | 스키마에 없는 쿼리 파라미터(좌석등급·수량 등 검색 전용 필터 포함), 해석할 수 없는 `cursor` |
-| `VALIDATION_FAILED` | 422 | `limit`이 정수가 아니거나 1 미만·100 초과, `sessionId`가 정수가 아니거나 그 공연에 속하지 않음 |
+| `MALFORMED_REQUEST` | 400 | 스키마에 없는 쿼리 파라미터(`seatGrades`·`quantity` 등 검색 전용 필터 포함), 해석할 수 없는 `cursor` |
+| `VALIDATION_FAILED` | 422 | `limit`이 정수가 아니거나 1 미만·100 초과, `sessionId`가 정수가 아니거나 그 공연에 속하지 않음, `seatGrade`가 비었거나 30자 초과 |
 | `NOT_FOUND` | 404 | `performanceId`에 해당하는 공연이 없음 |
 | `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
 
