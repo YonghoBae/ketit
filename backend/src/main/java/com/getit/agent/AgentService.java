@@ -76,6 +76,8 @@ public class AgentService {
     @Transactional
     public Long register(CreateAgentRequest request) {
         Long userId = currentUserProvider.requireUserId();
+        // 트랜잭션의 첫 문장이어야 한다. requireOnePerPerformance를 보라.
+        agentRepository.lockOwner(userId);
         Instant now = Instant.now();
 
         AgentValidator.Candidate candidate = new AgentValidator.Candidate(
@@ -100,6 +102,7 @@ public class AgentService {
 
         validator.validate(candidate, now);
         paymentMethodReader.requireUsable(candidate.paymentMethodId());
+        requireOnePerPerformance(userId, candidate.performanceId());
 
         // 활성화 트리거와 응답 생성은 이 트랜잭션 밖이다. AgentRegistrationService를 보라.
         return agentRepository.save(toNewAgent(userId, candidate)).getId();
@@ -108,6 +111,8 @@ public class AgentService {
     @Transactional
     public Long recreate(Long sourceAgentId, RecreateAgentRequest request) {
         Long userId = currentUserProvider.requireUserId();
+        // 트랜잭션의 첫 문장이어야 한다. requireOnePerPerformance를 보라.
+        agentRepository.lockOwner(userId);
         Instant now = Instant.now();
 
         Agent source = requireOwnAgent(sourceAgentId, userId);
@@ -134,6 +139,8 @@ public class AgentService {
                 source.getMaxFrontNumber(), source.isAdjacentOnly(),
                 source.getDeliveryMethods(), source.getMinSellerReviewScore(), expiresAt), now);
         paymentMethodReader.requireUsable(paymentMethodId);
+        // 원본은 종결 상태라 세지 않는다. 막히는 것은 같은 공연에 다른 진행 중 에이전트가 있을 때다.
+        requireOnePerPerformance(userId, source.getPerformanceId());
 
         // 원본은 종결 상태와 version을 그대로 유지한다.
         // 유니크 인덱스(ux_agent_source)가 최종 방어선이다. 동시에 두 요청이 같은 원본으로
@@ -339,6 +346,27 @@ public class AgentService {
                     }
                     throw AgentErrors.agentNotFound();
                 });
+    }
+
+    /**
+     * 한 공연에 진행 중인 에이전트는 회원당 하나다({@code AP-REG-010}).
+     *
+     * <p><b>경합은 회원 행 잠금이 막는다.</b> 같은 회원의 두 요청이 동시에 들어오면 둘 다 0건을
+     * 세고 둘 다 INSERT할 수 있으므로, 등록·재생성 트랜잭션이 맨 앞에서 {@code user} 행을
+     * {@code FOR UPDATE}로 잡는다. 뒤에 온 쪽은 앞 트랜잭션이 커밋할 때까지 기다린 뒤 센다.
+     *
+     * <p>잠금이 <b>첫 문장</b>이어야 하는 이유: MySQL 기본 격리수준(REPEATABLE READ)은 첫
+     * 일반 SELECT에서 스냅숏을 뜬다. 결제수단 조회가 잠금보다 먼저 가면 스냅숏이 앞 트랜잭션
+     * 커밋 전에 떠져, 잠금을 기다린 뒤에도 그 행이 안 보여 0건으로 센다.
+     *
+     * <p>멱등키 재전송은 여기까지 오지 않는다 — 인터셉터가 핸들러보다 앞에서 원 응답을
+     * 재생하므로 제한에 걸리지 않는다.
+     */
+    private void requireOnePerPerformance(Long userId, Long performanceId) {
+        if (agentRepository.countByUserIdAndPerformanceIdAndStatusIn(
+                userId, performanceId, AgentStatus.IN_PROGRESS) > 0) {
+            throw AgentErrors.agentAlreadyActiveForPerformance();
+        }
     }
 
     /** {@code ACTIVE}가 아니면 어떤 상태도 바꾸지 않고 409로 끝낸다({@code AP-REG-005}). */

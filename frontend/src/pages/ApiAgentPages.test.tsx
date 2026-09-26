@@ -333,6 +333,71 @@ describe('자동결제 카드와 등록 거절', () => {
   })
 })
 
+describe('한 공연에 자동구매 하나(AP-REG-010)', () => {
+  const message = '이 공연엔 이미 자동구매가 걸려 있어요. 목록에서 조건을 바꾸거나 취소한 뒤 다시 등록해 주세요.'
+
+  /** `running`은 공연을 고른 뒤 미리 묻는 진행 중 목록 조회의 답이다. */
+  function stub(running: () => Response, create: () => Response = () => new Response(JSON.stringify(agent), { status: 201 })) {
+    const requests: { url: string; init?: RequestInit }[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input); requests.push({ url, init })
+      if (url.includes('/api/performances?')) return new Response(JSON.stringify({ items: [performance], nextCursor: null, hasNext: false }))
+      if (url.endsWith('/api/payment-methods')) return new Response(JSON.stringify({ items: [method], nextCursor: null, hasNext: false }))
+      if (url.includes('/api/automatic-purchases?') && (init?.method ?? 'GET') === 'GET') return running()
+      if (url.endsWith('/api/automatic-purchases') && init?.method === 'POST') return create()
+      return new Response(null, { status: 404 })
+    }))
+    return requests
+  }
+  const page = (...items: typeof agent[]) => () => new Response(JSON.stringify({ items, nextCursor: null, hasNext: false }))
+
+  it('409를 받으면 칸이 아니라 등록 버튼 위에 안내와 진행 중 목록 링크를 그린다', async () => {
+    stub(page(), () => new Response(JSON.stringify({ code: 'AGENT_ALREADY_ACTIVE_FOR_PERFORMANCE', message: 'server' }), { status: 409 }))
+    const user = userEvent.setup()
+    render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
+
+    await pickPerformance(user)
+    await user.type(screen.getByLabelText('장당 최대가격'), '120000')
+    await user.click(screen.getByRole('button', { name: '자동구매 등록하기' }))
+
+    const alert = (await screen.findByText(message)).closest('[role="alert"]')!
+    expect(alert).not.toBeNull()
+    // 버튼 바로 위다. 공연 칸 안이 아니다.
+    expect(alert.nextElementSibling).toBe(screen.getByRole('button', { name: '자동구매 등록하기' }))
+    expect(within(alert as HTMLElement).getByRole('link', { name: '진행 중 자동구매 보기' })).toHaveAttribute('href', '/agents')
+    // 고칠 칸이 없으니 세부 조건을 펼치지 않는다.
+    expect(screen.getByRole('button', { name: /세부 조건/ })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getAllByText(message)).toHaveLength(1)
+  })
+
+  it('공연을 고르면 그 공연에 진행 중인 내 자동구매가 있는지 미리 알린다', async () => {
+    const requests = stub(page({ ...agent, status: 'PAYMENT_PENDING' }))
+    const user = userEvent.setup()
+    render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
+
+    await pickPerformance(user)
+    const notice = await screen.findByText(message)
+    expect(within(screen.getByRole('group', { name: '공연' })).getByRole('status')).toBe(notice)
+    expect(within(notice).getByRole('link', { name: '진행 중 자동구매 보기' })).toHaveAttribute('href', '/agents')
+    // 그 공연·진행 중 상태로만 묻는다.
+    const query = new URL(requests.find(({ url }) => url.includes('/api/automatic-purchases?'))!.url, 'http://x').searchParams
+    expect(query.get('performanceId')).toBe('101')
+    expect(query.get('status')).toBe('ACTIVE,PAYMENT_PENDING')
+    // 막지는 않는다 — 판정은 서버가 한다.
+    expect(screen.getByRole('button', { name: '자동구매 등록하기' })).toBeEnabled()
+  })
+
+  it('진행 중인 것이 없거나 조회가 실패하면 아무 말도 하지 않는다', async () => {
+    stub(() => new Response(null, { status: 500 }))
+    const user = userEvent.setup()
+    render(<MemoryRouter><ApiAgentCreatePage /></MemoryRouter>)
+
+    await pickPerformance(user)
+    await screen.findByRole('button', { name: '다른 공연 고르기' })
+    expect(screen.queryByText(message)).toBeNull()
+  })
+})
+
 describe('좌석 조건', () => {
   // 회차는 늘 일주일 뒤 저녁 7시(서울)다. 지난 회차면 만료 상한(AP-REG-003)이 지금보다 앞서 등록이 막힌다.
   const session = { id: 55, performanceId: 101, startsAt: `${new Date(Date.now() + 9 * 3_600_000 + 7 * 86_400_000).toISOString().slice(0, 10)}T19:00:00+09:00` }

@@ -42,7 +42,7 @@
 
 | ID | 제목 | 주 요구사항 |
 |---|---|---|
-| SEQ-01 | 등록과 기존 매물 탐색 | AP-REG-001·002·003·008, AP-MATCH-003 |
+| SEQ-01 | 등록과 기존 매물 탐색 | AP-REG-001·002·003·008·010, AP-MATCH-003 |
 | SEQ-02 | 신규 매물 즉시 매칭 | AP-MATCH-001·002·004~008, AP-PAY-001 |
 | SEQ-03 | 더치 틱과 AVAILABLE 복구 스캔 | AP-MATCH-001·003·009 |
 | SEQ-04 | 카드 자동결제 성공 | AP-PAY-002·003·010, AP-NOTIFY-001 |
@@ -62,7 +62,7 @@
 
 ## 1. 등록과 매칭 트리거
 
-> SEQ-01은 자동결제 카드 등록이 토스페이먼츠 빌링키 발급 단일 호출로 끝난다는 사실과, 이어서 에이전트 등록이 즉시 기존 매물을 탐색한 뒤 응답한다는 사실을 보인다. 요구사항: AP-REG-001, AP-REG-002, AP-REG-003, AP-REG-008, AP-MATCH-001, AP-MATCH-003, AP-MATCH-004, AP-MATCH-005, AP-PAY-001.
+> SEQ-01은 자동결제 카드 등록이 토스페이먼츠 빌링키 발급 단일 호출로 끝난다는 사실과, 이어서 에이전트 등록이 즉시 기존 매물을 탐색한 뒤 응답한다는 사실을 보인다. 요구사항: AP-REG-001, AP-REG-002, AP-REG-003, AP-REG-008, AP-REG-010, AP-MATCH-001, AP-MATCH-003, AP-MATCH-004, AP-MATCH-005, AP-PAY-001.
 
 ### SEQ-01 등록과 기존 매물 탐색
 ```mermaid
@@ -118,6 +118,9 @@ sequenceDiagram
     Note right of API: AP-REG-001 필수 5종 검증. AP-REG-002 카드 한도 조회 0회. AP-REG-003 expires_at 은 now+24h 이내이며 마지막 회차 시작시각 이전
     rect rgb(226, 240, 255)
         Note over API,DB: 에이전트 생성 트랜잭션. 상태 소유자 = 구매자 API. 외부 호출 0회
+        API->>DB: SELECT user WHERE id=본인 FOR UPDATE — 트랜잭션 첫 문장. 같은 회원의 등록·재생성이 여기서 줄을 선다. AP-REG-010
+        API->>DB: SELECT COUNT(*) agent WHERE user_id=본인 AND performance_id AND status IN (ACTIVE, PAYMENT_PENDING)
+        Note right of API: 1 이상이면 409 AGENT_ALREADY_ACTIVE_FOR_PERFORMANCE 로 롤백하고 아무것도 만들지 않는다
         API->>DB: INSERT agent status=ACTIVE, version=0, created_at=now
         DB-->>API: commit
     end

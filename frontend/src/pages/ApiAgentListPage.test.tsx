@@ -95,6 +95,20 @@ describe('ApiAgentListPage 재등록 실패 안내', () => {
     expect(await screen.findByText(/결제수단을 등록하거나 교체한 뒤/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '결제수단 관리로 가기' })).toHaveAttribute('href', '/my/payments')
   })
+
+  // 원본이 끝났어도 같은 공연에 진행 중인 다른 자동구매가 있으면 409다(AP-REG-010).
+  it('같은 공연에 진행 중인 자동구매가 있어 거절되면 그렇게 말하고 진행 중 탭으로 보낸다', async () => {
+    vi.spyOn(tradeApi, 'recreateAutomaticPurchase')
+      .mockRejectedValue(new ApiError(409, 'AGENT_ALREADY_ACTIVE_FOR_PERFORMANCE', 'nope'))
+    await renderWith('PAYMENT_FAILED')
+    await userEvent.click(screen.getByRole('button', { name: /이전 기록/ }))
+    await userEvent.click(screen.getByRole('button', { name: '같은 조건으로 다시 등록' }))
+
+    expect(await screen.findByText('이 공연엔 이미 자동구매가 걸려 있어요. 목록에서 조건을 바꾸거나 취소한 뒤 다시 등록해 주세요.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '진행 중 자동구매 보기' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: /진행 중/ })).toHaveAttribute('aria-pressed', 'true'))
+    expect(screen.queryByText(/이미 자동구매가 걸려 있어요/)).not.toBeInTheDocument()
+  })
 })
 
 describe('ApiAgentListPage 재등록 성공', () => {

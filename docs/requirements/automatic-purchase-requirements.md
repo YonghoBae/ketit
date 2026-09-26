@@ -54,6 +54,7 @@
 | AP-REG-007 | Recreate copies conditions into a new id and created_at after payment-method validation. |
 | AP-REG-008 | Revocation terminates linked ACTIVE agents and is deferred for PAYMENT_PENDING agents. |
 | AP-REG-009 | Zone choices are aggregated from the performance's available listings and may be typed only when that aggregate is empty; floor is a range that never depends on the aggregate. |
+| AP-REG-010 | A member may hold at most one ACTIVE or PAYMENT_PENDING agent per performance; registration and recreate beyond that are rejected. |
 | AP-MATCH-001 | All five matching trigger classes execute immediately or through the recovery scan. |
 | AP-MATCH-002 | Listing-triggered candidates use agent.created_at then agent.id. |
 | AP-MATCH-003 | Agent/recovery candidates use listing.created_at then listing.id and reapply agent priority. |
@@ -185,6 +186,13 @@ seller_status        = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
 - **AP-REG-008** 결제수단 등록·수정·해지는 외부 호출 전에 `provider_idempotency_key`를 커밋하고 재시도마다 재사용한다(AP-PAY-002와 같은 원리). 계좌 인증(SSAFY, 판매자 전용)은 여전히 `financial_operation` 시작 마커를 쓴다. 결제수단 해지는 연결된 ACTIVE 에이전트를 PAYMENT_METHOD_INVALID로 종료하고 PAYMENT_PENDING 에이전트는 결제 결과 확정 뒤 해지한다.
   - GETIT은 카드번호 전체와 CVC를 저장하지 않는다. 토스페이먼츠 빌링키, 카드사, 마스킹 번호, 별칭만 저장한다.
   - 등록은 빌링키 발급 **단일 호출**이다(카드번호·유효기간·카드 비밀번호 앞 2자리·생년월일 또는 사업자등록번호). 응답 유실은 같은 `provider_idempotency_key`로 재시도해 원 응답을 재생받는 것으로 판별한다. 카드 교체는 새 빌링키를 다시 발급해 값을 덮어쓰는 것이며, 기존 빌링키를 "수정"하는 별도 API가 아니다. 해지는 빌링키 삭제 API를 호출하며, GETIT 쪽 `REVOKED` 커밋이 먼저이므로 삭제 호출이 실패해도 사용자 관점의 해지는 이미 성립한다(빌링키 삭제의 재호출 안전성은 **원문 미확인**).
+- **AP-REG-010** 한 회원이 한 공연에 진행 중으로 둘 수 있는 에이전트는 하나다. 진행 중은 `ACTIVE`·`PAYMENT_PENDING`이며, 이미 하나가 있으면 등록(`AP-REG-001`)과 재생성(`AP-REG-007`)을 `409 AGENT_ALREADY_ACTIVE_FOR_PERFORMANCE`로 거부하고 아무것도 생성하지 않는다(2026-09-26 제품 결정).
+  - **독점을 막기 위한 규칙이다.** 에이전트는 조건이 맞는 매물을 먼저 등록한 순서로 잡으므로(`AP-MATCH-002`) 한 사람이 같은 공연에 조건을 조금씩 바꾼 에이전트를 여러 개 걸어 두면 그 공연의 새 매물을 혼자 쓸어 간다. 만료 상한 24시간(`AP-REG-003`)은 그대로 두고 개수로 막는다.
+  - **종결된 에이전트는 세지 않는다**(`DONE`·`PAYMENT_FAILED`·`PAYMENT_METHOD_INVALID`·`CANCELLED`·`EXPIRED`). 취소하거나 끝나면 곧바로 다시 걸 수 있다. `PAYMENT_PENDING`을 세는 것은 결제 결과가 나오기 전에 새 에이전트를 받으면 같은 공연에 청구가 둘 걸릴 수 있어서다.
+  - **공연 단위다.** 회차·좌석 조건이 달라도 같은 공연이면 하나로 센다. 다른 공연에는 영향이 없다.
+  - **재생성도 같은 제한을 받는다.** 원본은 종결 상태여야만 재생성되므로(`AP-REG-007`) 원본 자신은 세지 않고, 같은 공연에 **다른** 진행 중 에이전트가 있을 때만 막힌다. 이 거절은 원본의 재생성 1회를 쓰지 않는다 — 막던 것을 취소하면 같은 원본을 다시 재생성할 수 있다. 수정·연장(`AP-REG-004`)은 새 에이전트를 만들지 않으므로 해당이 없다.
+  - **소급하지 않는다.** 이 규칙 이전에 같은 공연에 여러 개를 걸어 둔 회원의 에이전트는 그대로 두고 취소하지 않는다. 막는 것은 새 등록·재생성뿐이며, 그 회원은 진행 중인 것이 하나 이하로 줄어들 때까지 그 공연에 새로 걸 수 없다.
+  - **동시 요청에도 하나만 생긴다.** 같은 회원의 등록·재생성 두 건이 동시에 들어와도 둘 다 세지 않고 지나가 둘 다 생성되는 일이 없어야 한다. 같은 `Idempotency-Key`의 재전송은 원 응답을 재생하므로(trade-api.md §1.5) 이 제한에 걸리지 않는다.
 
 ## 5. 매칭 요구사항
 
@@ -366,6 +374,7 @@ seller_status        = ACTIVE, TEMPORARILY_SUSPENDED, PERMANENTLY_SUSPENDED
 | AC-AP-REG-007 | PAYMENT_FAILED 에이전트와 ACTIVE 카드 | 같은 조건으로 재생성 요청 | 새 agent가 새 id·현재 created_at·version 0·ACTIVE로 생성, 원본은 PAYMENT_FAILED 유지, 카드가 REVOKED면 409 상태 충돌이고 미생성, 같은 원본에 재생성을 두 번째로 요청하면 409 AGENT_ALREADY_RECREATED이고 agent 행은 늘지 않는다 | 0 | 알림 없음 | 카드 승인 호출 없음 |
 | AC-AP-REG-008 | 같은 카드를 참조하는 ACTIVE 에이전트 1건과 PAYMENT_PENDING 에이전트 1건 | 구매자가 결제수단 해지 요청 | payment_method REVOKED 즉시 커밋(빌링키 삭제 호출보다 먼저), ACTIVE agent PAYMENT_METHOD_INVALID, PAYMENT_PENDING agent는 결제 확정 후 종결 | 빌링키 삭제 1회. 실패해도 GETIT 쪽은 이미 REVOKED라 사용자 관점 해지는 성립 | 해지 웹 알림 저장 성공 후 스케줄러가 웹 푸시(기본) 또는 SMS(켠 경우)로 발송 | 해지 성공(제공자 쪽 삭제 실패는 감사 대상으로만 남음) |
 | AC-AP-REG-009 | 한 공연에 `1층 A구역`·`2층 B구역` 매물이 AVAILABLE로 있고 `3층 C구역` 매물은 SOLD임. 매물이 하나도 없는 공연도 하나 있음 | 구매자가 두 공연의 후보를 조회하고, 매물 없는 공연에는 층을 `1~3`으로, 구역을 ` A구역 , , B구역 ,A구역`으로 적어 등록 | 앞 공연의 후보는 층 `[1, 2]`·구역 `[A구역, B구역]`뿐이고 SOLD 매물의 `3층`·`C구역`은 없음. 고른 뒤 그 매물이 팔려 후보에서 사라져도 agent의 `zones`·`min_floor`·`max_floor`는 그대로 남음. **매물 없는 공연에서도 층 범위는 그대로 입력·저장되고**(`min_floor = 1`·`max_floor = 3`) 구역만 직접 입력으로 열려 파싱 결과 `["A구역", "B구역"]`이 저장됨(앞뒤 공백 제거·빈 조각과 중복 버림, 가운데 공백과 대소문자는 그대로). 11개째 값이나 31자 값은 422 `ZONE_INVALID`, 스탠딩에 층 범위는 422 `FLOOR_REQUIRES_RESERVED_SEAT_TYPE` | 0 | 알림 없음 | 외부 호출 없음 |
+| AC-AP-REG-010 | 공연 A에 ACTIVE 에이전트 1건을 가진 구매자, 같은 공연 A의 PAYMENT_FAILED 원본 1건, 에이전트가 없는 공연 B | 공연 A에 새로 등록, 원본을 재생성, 공연 B에 등록, 공연 A에 같은 회원이 등록 요청 두 건을 동시에 보냄 | 공연 A 등록과 재생성은 409 `AGENT_ALREADY_ACTIVE_FOR_PERFORMANCE`이고 agent 행 불변(재생성 1회도 쓰지 않음). 공연 B는 ACTIVE로 생성. 기존 것이 PAYMENT_PENDING이어도 409, CANCELLED·EXPIRED면 공연 A에 다시 생성. 동시 두 건(에이전트 없는 상태에서 시작)은 정확히 1건 생성·나머지 409. 같은 `Idempotency-Key` 재전송은 원 응답 재생이고 행이 늘지 않음. 규칙 이전의 중복 에이전트는 상태 불변 | 0 | 알림 없음 | 카드 승인 호출 없음 |
 
 ### 10.2 매칭
 
@@ -453,6 +462,7 @@ Task 1–5 산출물의 교차 정합 결과다. 각 `AP-*` 요구사항은 아�
 | TRACE-AP-REG-007 | 새 `agent` 행(새 `id`·`created_at`·`version = 0`), 원본 종결 상태 불변, `payment_method` 선택 가능 불변식 | 13 recreate | SEQ-05 | §10.1 AC-AP-REG-007 |
 | TRACE-AP-REG-008 | `payment_method`(`status`, `billing_key`, `provider_idempotency_key`, `revocation_requested_at`) + `financial_operation`(`LINKED_ACCOUNT` 소유의 `ACCOUNT_AUTH_OPEN`·`ACCOUNT_AUTH_CHECK`·`HISTORY_LOOKUP`만 — 결제수단은 더 이상 이 테이블을 쓰지 않는다), `ix_agent_payment_method`, `ix_payment_method_revocation`, §5.2·§5.7 | 1 등록, 2 목록 조회, 3 카드 교체, 4 해지, 5 계좌 연결, 6 1원 인증 / 내부: 지연 해지 마무리 | SEQ-01(빌링키 발급과 Idempotency-Key 재시도), SEQ-12(해지, GETIT REVOKED 선커밋), SEQ-14(계좌 인증 마커, SSAFY 그대로) | §10.1 AC-AP-REG-008 |
 | TRACE-AP-REG-009 | `listing.floor`·`listing.zone`(`status = AVAILABLE`·`deleted_at IS NULL` 집계), `agent.min_floor`·`agent.max_floor`(집계에 매이지 않음)·`agent.zones` | `GET /api/performances/{performanceId}/seat-options` | — | §10.1 AC-AP-REG-009 |
+| TRACE-AP-REG-010 | `agent.user_id`·`performance_id`·`status`(`ACTIVE`·`PAYMENT_PENDING`), `ix_agent_user (user_id, status)`, `user` 행 배타 잠금(등록·재생성 트랜잭션 첫 문장), ERD §4.5 | 7 `POST /api/automatic-purchases`, 13 recreate, 8 `GET /api/automatic-purchases`(화면의 사전 안내) | SEQ-01 | §10.1 AC-AP-REG-010 |
 | TRACE-AP-MATCH-001 | `ix_agent_candidate`, `ix_listing_recovery`, `ix_listing_reservation`, `ix_dutch_started`, §5.1 `AVAILABLE → PAYMENT_PENDING` | 7, 10, 11, 13, 15 / 내부: 더치 틱, AVAILABLE 복구 스캔, 예약 만료 처리 | SEQ-01, SEQ-02, SEQ-03 | §10.2 AC-AP-MATCH-001 |
 | TRACE-AP-MATCH-002 | `ix_agent_candidate (status, performance_id, session_id, quantity, max_unit_price, created_at, id)` | 내부: 매물 등록·수정 트리거 매칭 | SEQ-02, SEQ-05 | §10.2 AC-AP-MATCH-002 |
 | TRACE-AP-MATCH-003 | `ix_listing_recovery (status, created_at, id)` + `ix_agent_candidate` 재적용 | 7, 10, 11, 13 / 내부: 복구 스캔 | SEQ-01, SEQ-03 | §10.2 AC-AP-MATCH-003 |

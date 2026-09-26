@@ -43,6 +43,8 @@ class AgentApiTest {
     private static final long OTHER = 8002L;
     private static final long PERFORMANCE = 9001L;
     private static final long SESSION = 9101L;
+    private static final long PERFORMANCE_2 = 9002L;
+    private static final long SESSION_2 = 9102L;
     private static final long CARD = 9201L;
     private static final long OTHER_CARD = 9202L;
     private static final long REVOKED_CARD = 9203L;
@@ -502,9 +504,10 @@ class AgentApiTest {
     @Test
     @DisplayName("목록은 본인 것만 주고 상태로 거를 수 있다")
     void listIsScopedAndFilterable() throws Exception {
-        long active = createAgent();
         long cancelled = createAgent();
+        // 같은 공연에 진행 중인 것은 하나뿐이므로(AP-REG-010) 먼저 것을 끝낸 뒤 둘째를 건다.
         jdbcClient.sql("UPDATE agent SET status = 'CANCELLED' WHERE id = :id").param("id", cancelled).update();
+        long active = createAgent();
 
         mockMvc.perform(get("/api/automatic-purchases").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
@@ -585,6 +588,160 @@ class AgentApiTest {
 
         // 두 번째 요청이 행을 남기지 않았는지 — 원본 + 첫 재생성 = 2건
         org.assertj.core.api.Assertions.assertThat(countAgents()).isEqualTo(2);
+    }
+
+    // ---- 공연당 하나(AP-REG-010) --------------------------------------------
+
+    @Test
+    @DisplayName("같은 공연에 진행 중인 에이전트가 있으면 두 번째 등록은 409이고 행이 늘지 않는다")
+    void secondAgentForSamePerformanceIsConflict() throws Exception {
+        createAgent();
+
+        mockMvc.perform(createRequest(body(CARD, 90000, 1, null, "[]", "", false)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("AGENT_ALREADY_ACTIVE_FOR_PERFORMANCE"));
+        org.assertj.core.api.Assertions.assertThat(countAgents()).isEqualTo(1);
+
+        // PAYMENT_PENDING도 진행 중으로 센다.
+        jdbcClient.sql("UPDATE agent SET status = 'PAYMENT_PENDING'").update();
+        mockMvc.perform(createRequest(body(CARD, 90000, 1, null, "[]", "", false)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("AGENT_ALREADY_ACTIVE_FOR_PERFORMANCE"));
+    }
+
+    /**
+     * 등록 화면이 공연을 고른 순간 이 조회로 미리 알린다. 프런트의 {@code toQuery}는 반복 값을
+     * 쉼표로 이어 보내므로 그 모양도 반복 파라미터와 같게 풀려야 한다.
+     */
+    @Test
+    @DisplayName("진행 중 목록을 공연으로 거를 수 있고 status는 쉼표로 이어 보내도 된다")
+    void listFiltersInProgressByPerformance() throws Exception {
+        long running = createAgent();
+        insertPerformance(PERFORMANCE_2, SESSION_2);
+        jdbcClient.sql("""
+                INSERT INTO agent (user_id, payment_method_id, performance_id, max_unit_price, quantity,
+                                   expires_at, status, version, created_at, updated_at)
+                VALUES (:user, :card, :performance, 50000, 1, DATE_ADD(NOW(6), INTERVAL 1 HOUR),
+                        'ACTIVE', 0, NOW(6), NOW(6))
+                """).param("user", OWNER).param("card", CARD).param("performance", PERFORMANCE_2).update();
+
+        mockMvc.perform(get("/api/automatic-purchases?status=ACTIVE,PAYMENT_PENDING&performanceId=" + PERFORMANCE)
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(running));
+    }
+
+    @Test
+    @DisplayName("진행 중인 것이 종결되면 같은 공연에 다시 등록할 수 있다")
+    void terminatedAgentDoesNotCount() throws Exception {
+        long first = createAgent();
+        mockMvc.perform(delete("/api/automatic-purchases/" + first + "?version=0")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(createRequest(body(CARD, 90000, 1, null, "[]", "", false)))
+                .andExpect(status().isCreated());
+
+        // 종결 상태는 전부 세지 않는다.
+        jdbcClient.sql("UPDATE agent SET status = 'EXPIRED' WHERE status = 'ACTIVE'").update();
+        mockMvc.perform(createRequest(body(CARD, 90000, 1, null, "[]", "", false)))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("다른 공연과 다른 회원은 제한과 무관하다")
+    void limitIsPerMemberAndPerformance() throws Exception {
+        createAgent();
+        insertPerformance(PERFORMANCE_2, SESSION_2);
+
+        String otherPerformance = """
+                {"performanceId":%d,"maxUnitPrice":50000,"quantity":1,"paymentMethodId":%d,
+                 "expiresAt":"%s"}
+                """.formatted(PERFORMANCE_2, CARD, plusHoursKst(3));
+        mockMvc.perform(createRequest(otherPerformance)).andExpect(status().isCreated());
+
+        mockMvc.perform(post("/api/automatic-purchases")
+                        .header("Authorization", "Bearer " + otherToken)
+                        .header("Idempotency-Key", "other-member-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body(OTHER_CARD, 90000, 1, null, "[]", "", false)))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("같은 키의 재전송은 제한에 걸리지 않고 원 응답을 재생한다")
+    void replayIsNotBlockedByLimit() throws Exception {
+        String payload = body(CARD, 120000, 1, null, "[]", "", false);
+        for (int i = 0; i < 2; i++) {
+            mockMvc.perform(post("/api/automatic-purchases")
+                            .header("Authorization", "Bearer " + token)
+                            .header("Idempotency-Key", "limit-replay-1")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(payload))
+                    .andExpect(status().isCreated());
+        }
+        org.assertj.core.api.Assertions.assertThat(countAgents()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("재생성도 같은 공연에 다른 진행 중 에이전트가 있으면 409다")
+    void recreateIsLimitedToo() throws Exception {
+        long source = createAgent();
+        jdbcClient.sql("UPDATE agent SET status = 'PAYMENT_FAILED' WHERE id = :id")
+                .param("id", source).update();
+        long blocker = createAgent();
+
+        mockMvc.perform(recreate(source, "recreate-limit-1"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("AGENT_ALREADY_ACTIVE_FOR_PERFORMANCE"));
+        org.assertj.core.api.Assertions.assertThat(countAgents()).isEqualTo(2);
+
+        // 막던 것을 취소하면 같은 원본을 다시 재생성할 수 있다 — 409가 재생성 1회를 쓰지 않았다.
+        mockMvc.perform(delete("/api/automatic-purchases/" + blocker + "?version=0")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+        mockMvc.perform(recreate(source, "recreate-limit-2"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.sourceAgentId").value(source));
+    }
+
+    /**
+     * 같은 회원의 요청이 동시에 몰려도 하나만 생긴다. 잠금이 없으면 여럿이 0건을 세고
+     * 여럿이 INSERT한다. 두 건만으로는 경합 창이 좁아 잠금을 빼도 우연히 통과하므로
+     * 여덟 건을 한꺼번에 푼다.
+     */
+    @Test
+    @DisplayName("동시 등록 여러 건 중 하나만 생기고 나머지는 409다")
+    void concurrentRegistrationsCreateOnlyOne() throws Exception {
+        int requests = 8;
+        var ready = new java.util.concurrent.CountDownLatch(requests);
+        var go = new java.util.concurrent.CountDownLatch(1);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(requests);
+        java.util.List<Integer> statuses = new java.util.ArrayList<>();
+        try {
+            var futures = new java.util.ArrayList<java.util.concurrent.Future<Integer>>();
+            for (int i = 0; i < requests; i++) {
+                int price = 10000 * (i + 1);
+                futures.add(pool.submit(() -> {
+                    ready.countDown();
+                    go.await();
+                    return mockMvc.perform(createRequest(body(CARD, price, 1, null, "[]", "", false)))
+                            .andReturn().getResponse().getStatus();
+                }));
+            }
+            ready.await();
+            go.countDown();
+            for (var future : futures) {
+                statuses.add(future.get());
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        org.assertj.core.api.Assertions.assertThat(statuses).containsOnlyOnce(201);
+        org.assertj.core.api.Assertions.assertThat(statuses).filteredOn(s -> s != 201).containsOnly(409);
+        org.assertj.core.api.Assertions.assertThat(countAgents()).isEqualTo(1);
     }
 
     @Test
@@ -677,6 +834,17 @@ class AgentApiTest {
                 """).param("payment", paymentId).param("listing", listingId).param("buyer", OWNER)
                 .param("agent", agentId).update();
         return jdbcClient.sql("SELECT MAX(id) FROM `order`").query(Long.class).single();
+    }
+
+    private void insertPerformance(long id, long sessionId) {
+        jdbcClient.sql("""
+                INSERT INTO performance (id, kopis_id, title, starts_on, ends_on, created_at, updated_at)
+                VALUES (:id, :kopisId, '다른 공연', '2026-09-01', '2026-12-31', NOW(6), NOW(6))
+                """).param("id", id).param("kopisId", "PF-AGENT-" + id).update();
+        jdbcClient.sql("""
+                INSERT INTO performance_session (id, performance_id, starts_at, created_at)
+                VALUES (:id, :performanceId, DATE_ADD(NOW(6), INTERVAL 30 DAY), NOW(6))
+                """).param("id", sessionId).param("performanceId", id).update();
     }
 
     private void insertUser(long id, String email, String nickname) {

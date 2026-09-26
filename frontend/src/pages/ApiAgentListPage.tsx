@@ -14,6 +14,7 @@ import AgentRunningCard from '../features/agents/AgentRunningCard'
 import AgentEndedCard from '../features/agents/AgentEndedCard'
 import { recordAt, sessionAt } from '../features/common/datetime'
 import { extensionBlockedMessages, planExtension } from '../features/agents/agentExtension'
+import { ONE_PER_PERFORMANCE_CODE, ONE_PER_PERFORMANCE_MESSAGE } from '../features/agents/agentLimit'
 
 const RUNNING = new Set<AutomaticPurchase['status']>(['ACTIVE', 'PAYMENT_PENDING'])
 /** 한 공연의 회차를 끝까지 받을 때의 페이지 상한(100건씩). 서버가 커서를 계속 돌려줘도 여기서 멈춘다. */
@@ -46,6 +47,8 @@ const errorMessages: Record<string, string> = {
   PAYMENT_METHOD_INVALID: '연결된 카드를 쓸 수 없습니다. 결제수단을 등록하거나 교체한 뒤 다시 시도해주세요.',
   AGENT_NOT_RECREATABLE: '아직 끝나지 않은 자동구매예요. 결과가 나온 뒤에 다시 등록할 수 있습니다.',
   AGENT_ALREADY_RECREATED: '이미 같은 조건으로 다시 등록했어요. 새 조건으로 등록해주세요.',
+  // 같은 공연에 진행 중인 다른 자동구매가 있다(`AP-REG-010`). 원본이 끝났어도 재등록은 이 제한을 받는다.
+  [ONE_PER_PERFORMANCE_CODE]: ONE_PER_PERFORMANCE_MESSAGE,
   VERSION_CONFLICT: '다른 곳에서 먼저 변경됐습니다. 최신 목록을 다시 불러왔어요.',
   IDEMPOTENCY_KEY_REUSED: '요청 내용이 변경되었습니다. 다시 시도해주세요.',
   IDEMPOTENCY_REQUEST_IN_PROGRESS: '이전 요청을 처리하고 있습니다. 잠시 후 다시 시도해주세요.',
@@ -182,7 +185,10 @@ export default function ApiAgentListPage({ showCreateAction = false }: { showCre
       error={error instanceof ApiError && errorMessages[error.code] ? new Error(errorMessages[error.code]) : error}
       action={error instanceof ApiError && error.code === 'PAYMENT_METHOD_INVALID'
         ? <Link className={buttonClass()} to="/my/payments">결제수단 관리로 가기</Link>
-        : <Button onClick={() => void load()}>다시 불러오기</Button>} />}
+        // 막고 있는 자동구매는 진행 중 탭에 있다. 재등록은 이전 기록 탭에서 누르므로 그리로 옮겨 준다.
+        : error instanceof ApiError && error.code === ONE_PER_PERFORMANCE_CODE
+          ? <Button onClick={() => { setError(null); setTab('running') }}>진행 중 자동구매 보기</Button>
+          : <Button onClick={() => void load()}>다시 불러오기</Button>} />}
     {loading && !loaded ? <LoadingState message="자동구매 목록을 불러오는 중이에요." /> : <>
       {showCreateAction && items.length > 0 && <div className="flex justify-end"><Link to="/agents/new" className={buttonClass('accent')}>+ 자동구매</Link></div>}
       <TabBar
