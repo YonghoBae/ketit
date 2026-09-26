@@ -142,6 +142,8 @@ export type ShelfPerformance = {
 
 export type ViewedPerformance = ShelfPerformance & { viewedAt: string; wished: boolean }
 export type WishedPerformance = ShelfPerformance & { wishedAt: string }
+/** 선반 한 페이지. 공통 커서 모양이다(trade-api.md §1.3) — 마지막 페이지면 `nextCursor`가 null이다. */
+export type ShelfPage<T> = { items: T[]; nextCursor: string | null; hasNext: boolean }
 
 export type PerformanceSyncFailureReason = 'REQUIRED_FIELD_MISSING' | 'MALFORMED_RESPONSE' | 'KOPIS_CALL_FAILED' | 'PERSIST_FAILED'
 export type PerformanceSyncRun = {
@@ -193,12 +195,18 @@ export const catalogApi = {
   /** 공연 상세를 열었다는 기록(`PERF-VIEW-001`). 같은 회원·공연은 서버가 한 시간에 한 번만 센다. */
   recordPerformanceView: (token: string, id: number) =>
     apiRequest<void>(`/api/performances/${id}/views`, { method: 'POST', token }),
-  /** 본인이 최근에 본 공연(`PERF-VIEW-004`). 공연당 한 줄이고 최근 순이다. */
-  viewedPerformances: (token: string, limit = 20, signal?: AbortSignal) =>
-    apiRequest<{ items: ViewedPerformance[] }>(`/api/performances/viewed${toQuery({ limit })}`, { token, signal }),
-  /** 찜한 공연(`PERF-WISH-002`). 공연 기간이 끝난 공연은 서버가 빼고 돌려준다. */
-  wishedPerformances: (token: string, limit = 20, signal?: AbortSignal) =>
-    apiRequest<{ items: WishedPerformance[] }>(`/api/performances/wishes${toQuery({ limit })}`, { token, signal }),
+  /**
+   * 본인이 최근에 본 공연(`PERF-VIEW-004`). 공연당 한 줄이고 최근 순이다.
+   * `cursor`를 주면 그 뒤를 이어 받는다(`PERF-VIEW-007`).
+   */
+  viewedPerformances: (token: string, limit = 20, signal?: AbortSignal, cursor?: string) =>
+    apiRequest<ShelfPage<ViewedPerformance>>(`/api/performances/viewed${toQuery({ limit, cursor })}`, { token, signal }),
+  /**
+   * 찜한 공연(`PERF-WISH-002`). 공연 기간이 끝난 공연은 서버가 빼고 돌려준다.
+   * `cursor`를 주면 그 뒤를 이어 받는다(`PERF-WISH-004`).
+   */
+  wishedPerformances: (token: string, limit = 20, signal?: AbortSignal, cursor?: string) =>
+    apiRequest<ShelfPage<WishedPerformance>>(`/api/performances/wishes${toQuery({ limit, cursor })}`, { token, signal }),
   /** 내가 찜한 공연 식별자 전체. 목록이 카드마다 묻지 않고 하트를 겹쳐 그리는 근거다. */
   wishedIds: (token: string, signal?: AbortSignal) =>
     apiRequest<{ performanceIds: number[] }>('/api/performances/wished-ids', { token, signal }),

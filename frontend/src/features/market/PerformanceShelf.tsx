@@ -1,6 +1,7 @@
 import { Link } from 'react-router'
 import type { ShelfPerformance } from '../../api/catalog'
 import { ErrorState } from '../common/AsyncState'
+import Button from '../common/Button'
 import { PerformanceShelfSkeleton } from '../common/Skeleton'
 import { EmptyNote } from '../my/ui'
 import PerformanceCard from './PerformanceCard'
@@ -24,6 +25,7 @@ export default function PerformanceShelf({
   loadingMessage,
   onToggleWish,
   isWished,
+  more,
 }: {
   items: ShelfPerformance[]
   loading: boolean
@@ -32,6 +34,8 @@ export default function PerformanceShelf({
   loadingMessage: string
   onToggleWish: (performanceId: number, wished: boolean) => void
   isWished: (performanceId: number) => boolean
+  /** 커서로 이어 받는 상태(`PERF-VIEW-007`·`PERF-WISH-004`). 없으면 `더 보기`를 그리지 않는다. */
+  more?: { hasNext: boolean; loading: boolean; error: Error | null; onLoadMore: () => void }
 }) {
   if (loading) return <PerformanceShelfSkeleton count={3} message={loadingMessage} />
   if (error) return <ErrorState error={error} title="목록을 불러오지 못했어요." />
@@ -67,6 +71,11 @@ export default function PerformanceShelf({
         </li>
       ))}
     </ul>
+      {/* 받은 카드는 두고 목록 끝에서만 알린다 — 다음 페이지 실패로 앞 페이지를 지울 이유가 없다. */}
+      {more?.error
+        ? <ErrorState error={more.error} title="다음 목록을 불러오지 못했어요."
+            action={<Button variant="secondary" onClick={more.onLoadMore}>다시 시도</Button>} />
+        : more?.hasNext && <Button variant="secondary" busy={more.loading} onClick={more.onLoadMore}>더 보기</Button>}
       {/* 목록이 짧으면 화면이 비어 보인다. 빈 자리를 장식으로 채우지 않고 다음 행동을 둔다 —
           이 두 화면의 다음 행동은 하나뿐이다(더 둘러보기). */}
       <Link to="/" className="btn btn-outline min-h-[52px] text-sm font-bold">마켓에서 더 둘러보기</Link>

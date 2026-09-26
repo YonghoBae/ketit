@@ -139,3 +139,64 @@ it('찜/최근 본 탭은 ?tab=viewed에 남고 모르는 값은 찜 탭이다',
   await user.click(screen.getByRole('button', { name: '찜한 공연' }))
   expect(router.state.location.search).toBe('')
 })
+
+it('찜 목록은 `더 보기`로 다음 커서를 이어 받고 끝나면 버튼이 사라진다', async () => {
+  const calls: string[] = []
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input)
+    calls.push(url)
+    const body = url.includes('cursor=c1')
+      ? { items: [{ ...withListings, wishedAt: '2026-09-15T12:00:00Z' }], nextCursor: null, hasNext: false }
+      : { items: [{ ...soldOut, wishedAt: '2026-09-16T12:00:00Z' }], nextCursor: 'c1', hasNext: true }
+    return new Response(JSON.stringify(body), { status: 200 })
+  }))
+  const user = userEvent.setup()
+  render(<MemoryRouter><ApiWishlistPage /></MemoryRouter>)
+
+  expect(await screen.findByText('연극 라면')).toBeInTheDocument()
+  // cursor 없이 부르는 첫 페이지는 예전과 같은 요청이다.
+  expect(calls[0]).toContain('/api/performances/wishes?limit=20')
+  expect(calls[0]).not.toContain('cursor=')
+
+  await user.click(screen.getByRole('button', { name: '더 보기' }))
+
+  expect(await screen.findByText('아이유 콘서트')).toBeInTheDocument()
+  expect(calls[1]).toContain('/api/performances/wishes?limit=20&cursor=c1')
+  // 앞 페이지 카드는 그대로 두고 뒤에 붙인다.
+  const cards = screen.getAllByRole('listitem')
+  expect(cards).toHaveLength(2)
+  expect(within(cards[0]).getByText('연극 라면')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '더 보기' })).not.toBeInTheDocument()
+})
+
+it('최근 본 목록의 `더 보기`가 실패하면 받은 카드는 두고 다시 시도할 수 있다', async () => {
+  let failNext = true
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.includes('cursor=v1')) {
+      if (failNext) {
+        failNext = false
+        return new Response(JSON.stringify({ code: 'INTERNAL_ERROR', message: '잠시 후 다시 시도해 주세요.' }), { status: 500 })
+      }
+      return new Response(JSON.stringify({
+        items: [{ ...withListings, viewedAt: '2026-09-17T00:00:00Z', wished: false }], nextCursor: null, hasNext: false,
+      }), { status: 200 })
+    }
+    return new Response(JSON.stringify({
+      items: [{ ...soldOut, viewedAt: '2026-09-17T01:00:00Z', wished: false }], nextCursor: 'v1', hasNext: true,
+    }), { status: 200 })
+  }))
+  const user = userEvent.setup()
+  render(<MemoryRouter><ApiRecentViewedPage /></MemoryRouter>)
+
+  await user.click(await screen.findByRole('button', { name: '더 보기' }))
+
+  expect(await screen.findByText('다음 목록을 불러오지 못했어요.')).toBeInTheDocument()
+  expect(screen.getByText('연극 라면')).toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: '다시 시도' }))
+
+  expect(await screen.findByText('아이유 콘서트')).toBeInTheDocument()
+  expect(screen.queryByText('다음 목록을 불러오지 못했어요.')).not.toBeInTheDocument()
+  expect(screen.getAllByRole('listitem')).toHaveLength(2)
+})

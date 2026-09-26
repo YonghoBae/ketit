@@ -85,9 +85,11 @@
 | PERF-VIEW-004 | The recently-viewed list returns the member's own performances in reverse view order, one row per performance. |
 | PERF-VIEW-005 | The popular list accepts an optional genre filter and ranks only performances of that genre, keeping the window and eligibility rules of PERF-VIEW-002. |
 | PERF-VIEW-006 | The genre list offered alongside the popular ranking contains only genres that have at least one performance in that ranking, using the same window and eligibility rules as PERF-VIEW-002. |
+| PERF-VIEW-007 | The recently-viewed list is a cursor page ordered by each performance's latest view time then performance id, both descending; `limit` defaults to 20 and is accepted only in 1..50, a request without `cursor` returns the first page, and following `nextCursor` reaches the member's whole history without repeating a performance. |
 | PERF-WISH-001 | A wish is kept per member and per performance, and wishing the same performance twice leaves one row. |
 | PERF-WISH-002 | The wish list carries the same purchasable listing count and lowest price as the performance list. |
 | PERF-WISH-003 | Wishes survive the listings going away, and a performance whose period has ended is excluded from the list without deleting the row. |
+| PERF-WISH-004 | The wish list is a cursor page ordered by wish time then wish id, both descending; `limit` defaults to 20 and is accepted only in 1..50, a request without `cursor` returns the first page, and performances excluded by PERF-WISH-003 are removed before the page is cut, so a page is short only when it is the last. |
 | PERF-ZONE-001 | An administrator replaces a performance's official zone list as a whole with an ordered list of at most 100 distinct names, each trimmed, non-blank, at most 30 characters and free of commas; an empty list clears it. |
 | PERF-ZONE-002 | A performance's official zone list is a public read returned in the administrator's saved order, independent of listings, and is empty when none has been registered. |
 | PERF-ZONE-003 | The listing form offers the official zones as its zone choices when any exist, otherwise the zones of the performance's purchasable listings, and a free-text zone when both are empty or when the seller states the ticket's zone is not listed, then suggests the listed value a typed zone differs from only in spacing, case or a trailing 구역; server-side zone validation stays that of LIST-REG-004. |
@@ -334,6 +336,11 @@ KOPIS 원본 포스터는 한 장이 10MB를 넘기도 한다. 목록 화면이 
   - 세는 단위는 **공연 수**다(`PERF-BROWSE-003`과 같다). 순위의 정렬 축인 조회한 회원 수가 아니다 — 이 목록은 순서를 만들지 않고 "무엇을 누를 수 있는가"만 말한다.
   - 건수를 화면에 적을지는 화면이 정한다. 홈 선반은 적지 않는다 — 선반이 그리는 것은 상위 몇 건이라 목록 길이와 어긋나기 때문이다.
   - 클라이언트가 전체 목록을 받아 거를 수 없다. 상한이 20건이라 상위 20건 안에 그 장르가 없으면 화면이 빈다 — 검색의 장르 필터가 서버로 내려간 것과 같은 이유다(`SRCH-FLT-010`).
+- **PERF-VIEW-007** 최근 본 공연 목록은 커서 페이지다. 순서는 공연마다의 가장 최근 조회 시각, 같으면 공연 식별자이며 둘 다 내림차순이다. `limit`은 기본 20, 1~50만 받는다. `cursor` 없이 부르면 첫 페이지이고, `nextCursor`를 따라가면 본인의 조회 기록 전체에 닿으며 같은 공연이 두 번 나오지 않는다.
+  - **예전에는 20건에서 끝났다**(2026-09-26 신설). `limit`만 받고 다른 쿼리는 400이라, 21번째부터는 볼 방법이 없었다. 커서의 모양은 공통 규약(`trade-api.md` §1.3)을 따른다.
+  - **커서는 접은 뒤의 시각에 건다.** 같은 공연의 옛 행(`PERF-VIEW-001`의 한 시간 창)으로 자르면, 최근에 다시 본 공연이 뒤 페이지에서 옛 시각으로 한 번 더 나온다.
+  - 페이지를 넘기는 사이에 다시 본 공연은 맨 앞으로 올라가므로 이미 지나온 페이지에 속하게 된다. 그 공연은 이번 순회에서 다시 나오지 않으며, 처음부터 다시 받으면 맨 위에 있다.
+  - 상한이 공통 규약(100)보다 작은 50인 것은 줄마다 매물 집계와 찜 여부를 붙이기 때문이다. 그 너머는 커서가 맡는다.
 
 ### 3.6 찜(관심 공연)
 
@@ -346,6 +353,9 @@ KOPIS 원본 포스터는 한 장이 10MB를 넘기도 한다. 목록 화면이 
 - **PERF-WISH-003** 매물이 없어져도 찜은 남고, 공연 기간이 끝난 공연은 행을 지우지 않고 목록에서만 뺀다.
   - 매물이 0건인 공연을 목록에서 빼면 "찜했는데 사라졌다"가 된다. 찜의 뜻은 "이 공연이 올라오면 살 생각이 있다"이므로 매물 유무와 무관하게 남는다 — 인기 목록이 매물 없는 공연을 빼는 것과 의도가 반대다(`PERF-VIEW-002`).
   - 끝난 공연은 다시 살 수 없어 목록에 둘 이유가 없다. 다만 행을 지우지는 않는다 — 배치가 공연 기간을 다시 읽어 고칠 수 있고(`PERF-BATCH-011`), 사용자가 지우지 않은 것을 서버가 지우면 되돌릴 수 없다.
+- **PERF-WISH-004** 찜 목록은 커서 페이지다. 순서는 찜한 시각, 같으면 찜 식별자이며 둘 다 내림차순이다. `limit`은 기본 20, 1~50만 받는다. `cursor` 없이 부르면 첫 페이지이고, `PERF-WISH-003`이 빼는 공연은 **페이지를 자르기 전에** 빼므로 마지막 페이지가 아니면 페이지가 짧아지지 않는다.
+  - **예전에는 20건에서 끝났다**(2026-09-26 신설). 한 번에 한 페이지만 주던 때는 행을 자른 뒤 끝난 공연을 걸러도 됐지만, 이어 받게 되면 끝난 공연이 많은 페이지가 비어 "더 있다"면서 아무것도 보이지 않는다.
+  - 상한 50의 근거는 `PERF-VIEW-007`과 같다.
 
 - **PERF-VERIFY-001** 구현 착수 전에 발급받은 API 키로 KOPIS 응답 필드명(`pcseguidance`, `dtguidance`, `seatscale`)을 실제 호출로 확인하며, 이름이 다르면 필드 매핑만 고치고 적재 경계는 바꾸지 않는다.
   - 확인 요청은 `curl "http://kopis.or.kr/openApi/restful/pblprfr/PF251017?service=YOUR_KEY"`이다.
@@ -395,9 +405,11 @@ KOPIS 원본 포스터는 한 장이 10MB를 넘기도 한다. 목록 화면이 
 | AC-PERF-VIEW-004 | 회원 A가 공연 7을 09:00과 10:10에, 공연 8을 09:40에 열었다 | A가 최근 본 공연을 조회한다 | 두 줄이며 순서는 공연 7·공연 8이다. 공연 7의 행이 둘이어도 목록에는 한 줄이고, 회원 B의 조회는 담기지 않는다 |
 | AC-PERF-VIEW-005 | 최근 24시간에 뮤지컬 공연 11을 30명이·연극 공연 12를 90명이 보았고 둘 다 거래 가능한 매물이 있다 | 구매자가 장르를 뮤지컬로 지정해 인기 목록을 조회한다 | 공연 11만 목록에 있다. 조회한 회원이 더 많아도 다른 장르는 담기지 않는다 |
 | AC-PERF-VIEW-006 | 뮤지컬 공연 11에는 거래 가능한 매물과 최근 24시간 조회가 있고, 연극 공연 12에는 거래 가능한 매물이 있지만 24시간 안에 조회가 없다 | 구매자가 인기 목록의 장르 목록을 조회한다 | `뮤지컬`만 담기고 공연 수는 1이다. `연극`은 담기지 않는다 — 그 장르를 인기 목록에 넣으면 빈 목록이 나오기 때문이다 |
+| AC-PERF-VIEW-007 | 회원 A가 공연 7을 05:00과 01:00에, 공연 9와 공연 8을 둘 다 03:00:00.123456에 열었다 | A가 `limit=1`로 최근 본 공연을 조회하고 `nextCursor`를 따라 두 번 더 조회한 뒤, `cursor` 없이 한 번 더 조회한다 | 세 페이지가 차례로 공연 7·공연 9·공연 8이고 마지막 페이지만 `hasNext = false`·`nextCursor = null`이다. 공연 7은 01:00 행이 있어도 뒤 페이지에 다시 나오지 않는다. `cursor` 없는 조회는 세 줄을 한 페이지로 돌려준다 |
 | AC-PERF-WISH-001 | 회원 A와 공연 7 | A가 공연 7을 두 번 찜하고 한 번 해제한다 | 두 번째 찜에서도 성공 응답이고 행은 1건이며, 해제 뒤 0건이다 |
 | AC-PERF-WISH-002 | 찜한 공연 7에 거래 가능한 `NORMAL` 매물 3건(최저 36,000원)과 `DUTCH` 1건 | A가 찜 목록을 조회한다 | 매물 수는 4, 최저가는 36,000원이다 — 공연 목록이 같은 공연에 대해 내는 값과 같다 |
 | AC-PERF-WISH-003 | 찜한 공연 7의 매물이 모두 팔리고, 찜한 공연 8의 공연 기간이 어제 끝났다 | A가 찜 목록을 조회한다 | 공연 7은 매물 수 0으로 목록에 있고, 공연 8은 목록에 없으며 두 찜 행 모두 삭제되지 않았다 |
+| AC-PERF-WISH-004 | A가 공연 7과 공연 8을 같은 시각에(공연 8을 나중에) 찜했고, 그 뒤에 기간이 끝난 공연 9를 찜했다 | A가 `limit=1`로 찜 목록을 조회하고 `nextCursor`로 한 번 더 조회한다 | 첫 페이지는 공연 8 한 줄에 `hasNext = true`이고 — 공연 9가 가장 최근이지만 빈 페이지가 되지 않는다 — 둘째 페이지는 공연 7에 `hasNext = false`다. `limit=2`로 부르면 두 줄에 `hasNext = false`다 |
 | AC-PERF-VERIFY-002 | `seatscale` 값이 적재된 공연장 | 좌석 선택·잔여좌석·연석 판정 화면을 조회 | `seatscale`을 근거로 하는 좌석 관련 기능 0건, 좌석 정보는 전부 판매자 입력값으로만 표시됨 |
 | AC-PERF-LAST-001 | 회차 A(2026-10-07 14:00), B(2026-10-05 19:00), C(2026-10-07 14:00, A보다 큰 식별자)가 각각 구매 가능 매물 1건씩 보유하고 A의 매물이 97,000원·B가 20,000원 | `from=2026-10-01`, `to=2026-10-31`로 목록 조회 | B, A, C 순으로 나온다. 가격이 가장 높은 A가 B 다음에 오며 가격은 순서에 영향을 주지 않는다 |
 | AC-PERF-LAST-002 | 회차 A는 구매 가능 매물 1건, 회차 B는 매물 0건, 회차 C는 `status`가 `AVAILABLE`이 아닌 매물만 1건 | 세 회차를 모두 포함하는 범위로 목록 조회 | A만 나온다. B와 C는 빠진다 |
