@@ -1,6 +1,91 @@
 import * as Dialog from '@radix-ui/react-dialog'
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import Button from './Button'
+
+/*
+ * 뒤로 제스처 = 닫기. 열린 모달마다 history에 표식 항목을 하나 쌓고, 그 항목에서 뒤로
+ * 나오는 `popstate`를 라우터보다 먼저 받아 맨 위 모달만 닫는다.
+ *
+ * - 표식은 지금의 `history.state`(react-router의 `usr`·`key`·`idx`)를 그대로 복사하고
+ *   `idx`만 하나 올린다. 주소도 바꾸지 않는다. 라우터가 이 항목을 보게 되더라도(모달 안
+ *   링크로 이동한 뒤 되돌아올 때) 같은 화면의 한 칸 뒤 항목으로 읽힌다. `idx`를 그대로 두면
+ *   라우터가 delta 0을 계산하고, blocker가 걸린 화면에서는 `history.go(0)` — 새로고침 — 을
+ *   부른다(react-router `router.js`의 blocker 분기).
+ * - 표식을 벗어나는 `popstate`는 capture 단계에서 받아 `stopImmediatePropagation`으로
+ *   라우터에 넘기지 않는다. 주소가 그대로라 라우터가 할 일이 없고, 넘기면 blocker와
+ *   `ScrollRestoration`이 이 가짜 이동에 반응한다.
+ * - 닫기 버튼·배경·Esc로 닫으면 쌓은 항목을 `history.back()`으로 되감는다. 단 지금 항목이
+ *   내 표식일 때만이다 — 모달 안 링크로 라우트가 바뀌었으면 되감기가 그 이동을 취소해 버린다.
+ */
+const markerKey = 'ketitModal'
+type HistoryEntry = { id: number; wanted: boolean; pushed: boolean; close: () => void }
+const stack: HistoryEntry[] = []
+let pendingBacks = 0
+let nextId = 0
+let listening = false
+
+function markerOf(state: unknown) {
+  return state && typeof state === 'object' ? (state as Record<string, unknown>)[markerKey] : undefined
+}
+
+function pushMarker(entry: HistoryEntry) {
+  const current: unknown = window.history.state
+  const base = current && typeof current === 'object' ? current as Record<string, unknown> : {}
+  const idx = typeof base.idx === 'number' ? base.idx + 1 : base.idx
+  window.history.pushState({ ...base, idx, [markerKey]: entry.id }, '')
+  entry.pushed = true
+}
+
+function onPopState(event: PopStateEvent) {
+  if (pendingBacks > 0) {
+    // 우리가 부른 `history.back()`이 돌아온 것이다.
+    pendingBacks -= 1
+    event.stopImmediatePropagation()
+    // 되감기가 끝나기 전에 새로 열린 모달은 표식을 여기서 쌓는다. 되감기가 진행 중일 때
+    // `pushState`를 부르면 되감기가 새 표식을 지워 버린다.
+    if (pendingBacks === 0) for (const entry of stack) if (!entry.pushed) pushMarker(entry)
+    return
+  }
+  const top = stack.at(-1)
+  if (!top?.pushed) return
+  // 맨 위 표식에서 바로 아래 항목(아래 모달의 표식, 없으면 화면 자체)으로 나온 경우만 닫는다.
+  // 그 밖의 이동(모달 안에서 라우트가 바뀐 뒤의 뒤로 등)은 라우터 몫이다.
+  if (markerOf(event.state) !== stack.at(-2)?.id) return
+  event.stopImmediatePropagation()
+  stack.pop()
+  top.pushed = false
+  top.close()
+  // 진행 중이라 `onClose`가 무시된 모달(결제 중 등)은 열린 채로 남는다. 방금 빠진 표식을
+  // 다시 쌓아 다음 뒤로도 이 모달이 받게 한다.
+  if (top.wanted) {
+    stack.push(top)
+    pushMarker(top)
+  }
+}
+
+function acquire(entry: HistoryEntry) {
+  if (!listening) {
+    window.addEventListener('popstate', onPopState, { capture: true })
+    listening = true
+  }
+  stack.push(entry)
+  if (pendingBacks === 0) pushMarker(entry)
+}
+
+function release(entry: HistoryEntry) {
+  const at = stack.indexOf(entry)
+  if (at < 0) return
+  stack.splice(at, 1)
+  if (!entry.pushed) return
+  entry.pushed = false
+  // 아래 모달이 먼저 닫히면 그 표식은 위 표식 밑에 묻혀 있어 되감을 수 없다. 그대로 둔다.
+  if (at !== stack.length) return
+  // 되감기가 진행 중이면 `history.state`가 아직 옛 값이다. 그때는 우리 스택을 믿는다.
+  if (pendingBacks === 0 && markerOf(window.history.state) !== entry.id) return
+  pendingBacks += 1
+  window.history.back()
+}
 
 /**
  * 모달·바텀시트. **동작은 Radix Dialog**(MIT)가, **표면과 전환은 daisyUI 5의 `modal`**이 준다.
@@ -31,7 +116,7 @@ import Button from './Button'
  * 스크롤 잠금은 `allowPinchZoom`으로 두 손가락 제스처를 통과시키고, 여기서도 `touch-action`을
  * 걸지 않는다.
  */
-export default function Modal({ open, onClose, title, children, placement = 'center', tall = false, viewer = false }: {
+export default function Modal({ open, onClose, title, children, placement = 'center', tall = false, viewer = false, historyEntry = true }: {
   open: boolean
   onClose: () => void
   title: string
@@ -39,6 +124,9 @@ export default function Modal({ open, onClose, title, children, placement = 'cen
   placement?: 'center' | 'bottom'
   tall?: boolean
   viewer?: boolean
+  /** 열릴 때 history에 표식을 쌓아 뒤로 제스처가 이 모달을 닫게 한다. 모달이 이미 라우트
+   *  한 칸인 경우(`SheetScreen`)와 라우터 이동 도중에 뜨는 확인창(`UnsavedChangesGuard`)은 끈다. */
+  historyEntry?: boolean
 }) {
   const bottom = placement === 'bottom'
   // 닫힌 뒤 포커스를 여는 버튼으로 돌려놓는다. Radix는 `Dialog.Trigger`를 쓸 때만 그 버튼을
@@ -49,6 +137,33 @@ export default function Modal({ open, onClose, title, children, placement = 'cen
   useEffect(() => {
     if (open && document.activeElement instanceof HTMLElement) opener.current = document.activeElement
   }, [open])
+
+  const onCloseRef = useRef(onClose)
+  useLayoutEffect(() => { onCloseRef.current = onClose })
+  const entryRef = useRef<HistoryEntry | null>(null)
+  // layout effect라 `flushSync` 안에서 닫힘이 커밋되면 정리까지 동기로 끝난다 — `popstate`
+  // 처리기가 그 직후 `wanted`를 보고 표식을 되살릴지 정한다.
+  useLayoutEffect(() => {
+    if (!open || !historyEntry) return
+    let entry = entryRef.current
+    if (!entry) {
+      entry = { id: ++nextId, wanted: true, pushed: false, close: () => flushSync(() => onCloseRef.current()) }
+      entryRef.current = entry
+      acquire(entry)
+    }
+    entry.wanted = true
+    const current = entry
+    return () => {
+      current.wanted = false
+      // StrictMode는 정리 직후 effect를 다시 돌린다. 한 틱 미뤄 그 사이 다시 열렸으면 둔다 —
+      // 바로 되감으면 `back()`과 새 `pushState`가 엇갈린다.
+      queueMicrotask(() => {
+        if (current.wanted) return
+        if (entryRef.current === current) entryRef.current = null
+        release(current)
+      })
+    }
+  }, [open, historyEntry])
 
   return (
     <Dialog.Root open={open} onOpenChange={(next) => { if (!next) onClose() }}>

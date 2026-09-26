@@ -17,7 +17,7 @@ export default function UnsavedChangesGuard({ saved }: { saved: RefObject<boolea
     return () => window.removeEventListener('beforeunload', warn)
   }, [saved])
 
-  return <Modal open={blocker.state === 'blocked'} onClose={() => blocker.reset?.()} title="입력 중인 내용을 삭제할까요?">
+  return <Modal open={blocker.state === 'blocked'} historyEntry={false} onClose={() => blocker.reset?.()} title="입력 중인 내용을 삭제할까요?">
     <p className="mb-4 text-sm">저장하지 않은 내용은 화면을 나가면 사라집니다.</p>
     <div className="flex justify-end gap-2">
       <Button variant="secondary" onClick={() => blocker.reset?.()}>계속 작성</Button>
