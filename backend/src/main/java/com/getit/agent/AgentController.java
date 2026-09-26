@@ -4,6 +4,7 @@ import com.getit.agent.dto.AgentResponse;
 import com.getit.agent.dto.AgentStateResponse;
 import com.getit.agent.dto.CreateAgentRequest;
 import com.getit.agent.dto.ExtendAgentRequest;
+import com.getit.agent.dto.HiddenAgentsResponse;
 import com.getit.agent.dto.RecreateAgentRequest;
 import com.getit.agent.dto.UpdateAgentRequest;
 import com.getit.common.error.ApiException;
@@ -28,7 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * 자동구매 에이전트 API. 계약의 정본은 docs/api/trade-api.md §3이다.
  *
- * <p>일곱 경로 전부 인증이 필요하며 본인 소유 에이전트만 다룬다.
+ * <p>아홉 경로 전부 인증이 필요하며 본인 소유 에이전트만 다룬다.
  *
  * <p>{@code Idempotency-Key}는 <b>생성 두 경로에만</b> 붙는다. 나머지는 외부 호출이 없어
  * 요구하지 않는다(§1.6). 대신 변경 세 경로가 {@code version}을 요구한다.
@@ -105,6 +106,22 @@ public class AgentController {
     @Idempotent(operation = "RECREATE_AUTOMATIC_PURCHASE", resourceType = "AGENT")
     public AgentResponse recreate(@PathVariable Long agentId, @RequestBody RecreateAgentRequest request) {
         return registrationService.recreate(agentId, request);
+    }
+
+    /**
+     * 종결된 에이전트를 목록에서 숨긴다({@code AP-REG-011}). 본문이 없고 {@code version}도 받지 않는다 —
+     * 숨김은 상태 전이가 아니라 소유자의 표시 값이라 {@code version}을 올리지 않는다.
+     */
+    @PostMapping("/{agentId}/hide")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void hide(@PathVariable Long agentId) {
+        agentService.hide(agentId);
+    }
+
+    /** 본인의 종결된 에이전트를 한 번에 숨긴다. 진행 중인 것은 남는다({@code AP-REG-011}). */
+    @PostMapping("/hide-ended")
+    public HiddenAgentsResponse hideEnded() {
+        return new HiddenAgentsResponse(agentService.hideEnded());
     }
 
     private static List<AgentStatus> parseStatuses(List<String> raw) {

@@ -22,6 +22,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -162,7 +163,7 @@ public class AgentService {
     @Transactional(readOnly = true)
     public AgentResponse createdResponse(Long agentId) {
         Agent agent = agentRepository.findById(agentId).orElseThrow();
-        return AgentResponse.created(agent, orderIdOf(agent),
+        return AgentResponse.created(agent, recreatedOf(agent), orderIdOf(agent),
                 paymentSummaryOf(agent, AgentPaymentSummary::listItem));
     }
 
@@ -189,8 +190,10 @@ public class AgentService {
                 .collect(Collectors.toMap(Payment::getAgentId, AgentPaymentSummary::listItem));
         Map<Long, Long> orders = orderRepository.findByAgentIdIn(ids).stream()
                 .collect(Collectors.toMap(Order::getAgentId, Order::getId));
+        Set<Long> recreated = ids.isEmpty() ? Set.of() : Set.copyOf(agentRepository.findRecreatedSourceIds(ids));
         List<AgentResponse> mapped = items.stream()
-                .map(agent -> AgentResponse.listItem(agent, payments.get(agent.getId()), orders.get(agent.getId())))
+                .map(agent -> AgentResponse.listItem(agent, payments.get(agent.getId()),
+                        orders.get(agent.getId()), recreated.contains(agent.getId())))
                 .toList();
 
         if (!hasNext) {
@@ -206,6 +209,7 @@ public class AgentService {
         Agent agent = requireOwnAgent(agentId, userId);
         return AgentResponse.detail(
                 agent,
+                recreatedOf(agent),
                 paymentMethodReader.findSummary(agent.getPaymentMethodId()).orElse(null),
                 orderIdOf(agent),
                 paymentSummaryOf(agent, AgentPaymentSummary::detail));
@@ -259,7 +263,7 @@ public class AgentService {
 
         flushForVersion();
         activateAfterCommit(agent);
-        return AgentResponse.created(agent, orderIdOf(agent),
+        return AgentResponse.created(agent, recreatedOf(agent), orderIdOf(agent),
                 paymentSummaryOf(agent, AgentPaymentSummary::listItem));
     }
 
@@ -298,7 +302,37 @@ public class AgentService {
         return AgentStateResponse.cancelled(agent);
     }
 
+    // ---- 숨김 -----------------------------------------------------------
+
+    /**
+     * 종결된 에이전트 하나를 목록에서 숨긴다({@code AP-REG-011}).
+     *
+     * <p>상태·{@code version}·결제·주문·재생성 판정은 그대로다. 이미 숨긴 것을 다시 숨기면 아무것도
+     * 바꾸지 않고 성공한다 — 응답을 못 받은 재시도가 오류로 보이면 안 된다.
+     */
+    @Transactional
+    public void hide(Long agentId) {
+        Long userId = currentUserProvider.requireUserId();
+        Agent agent = requireOwnAgent(agentId, userId);
+        if (!agent.getStatus().isHideable()) {
+            throw AgentErrors.agentNotHideable();
+        }
+        agentRepository.hide(agentId, AgentStatus.HIDEABLE, Instant.now());
+    }
+
+    /** 본인의 종결된 에이전트를 전부 숨기고 숨긴 개수를 돌려준다. 진행 중인 것은 남는다. */
+    @Transactional
+    public int hideEnded() {
+        Long userId = currentUserProvider.requireUserId();
+        return agentRepository.hideAllEnded(userId, AgentStatus.HIDEABLE, Instant.now());
+    }
+
     // ---- 내부 -----------------------------------------------------------
+
+    /** 이 에이전트로 재생성한 것이 있는가. 재생성본의 숨김과 무관하다(AP-REG-007·AP-REG-011). */
+    private boolean recreatedOf(Agent agent) {
+        return agentRepository.existsBySourceAgentId(agent.getId());
+    }
 
     /**
      * 변경 응답을 만들기 <b>전에</b> 강제로 플러시한다.

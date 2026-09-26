@@ -697,10 +697,13 @@ erDiagram
 | `expires_at` | `DATETIME(6)` | NOT NULL | — | `ix_agent_expiry (status, expires_at)` | 본인 | 만료 시각. 현재부터 최대 24시간이며 공연 마지막 회차 시작시각을 넘지 못한다 |
 | `status` | `VARCHAR(30)` | NOT NULL, DEFAULT `'ACTIVE'` | — | `ix_agent_candidate`, `ix_agent_expiry` | 본인 | `ACTIVE`·`PAYMENT_PENDING`·`DONE`·`PAYMENT_FAILED`·`PAYMENT_METHOD_INVALID`·`CANCELLED`·`EXPIRED` |
 | `version` | `INT` | NOT NULL, DEFAULT 0 | — | — | 본인 | 변경 동시성 토큰 |
+| `hidden_at` | `DATETIME(6)` | NULL | — | — | 비노출 | 소유자가 목록에서 숨긴 시각(`AP-REG-011`). NULL이면 목록에 보인다. 종결 상태에서만 채워지고 한 번 채우면 바뀌지 않는다. 상태가 아니라 표시 값이라 `version`·`updated_at`을 건드리지 않고, 상세 조회·재생성 판정(`ux_agent_source`)은 이 값을 보지 않는다 |
 | `created_at` | `DATETIME(6)` | NOT NULL | — | `ix_agent_candidate` | 본인 | 우선순위 축. **수정·연장 시 현재 시각으로 갱신해 대기열 뒤로 이동한다**(AP-REG-004) |
 | `updated_at` | `DATETIME(6)` | NOT NULL | — | — | 비노출 | 갱신 시각 |
 
 `session_id`는 `performance_id`에 속한 회차여야 하며 애플리케이션이 검증한다. 인덱스 대상 스칼라 조건은 타입 컬럼이고 복수 선택 세 개만 JSON 배열이다(동결된 canonical agent schema).
+
+**2026-09-26 개정: `hidden_at`을 추가했다(`AP-REG-011`, V78).** 끝난 자동구매가 목록에 끝없이 쌓여 소유자가 지울 수 있게 한 것이다. 행을 지우지 않는 이유는 `payment.agent_id`·`order.agent_id`·`agent.source_agent_id`가 이 행을 참조하기 때문이고, 새 상태를 만들지 않은 이유는 숨김이 전이가 아니라 소유자의 표시 값이기 때문이다 — `listing.deleted_at`·`chat_room.buyer_hidden_at`과 같은 소프트 숨김 관용구다. 목록 질의는 `ix_agent_user`로 좁힌 뒤의 NULL 여부만 보므로 별도 인덱스를 두지 않는다. 되돌리는 경로는 없다.
 
 ### 3.9 `payment`
 

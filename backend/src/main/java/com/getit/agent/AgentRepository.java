@@ -1,10 +1,12 @@
 package com.getit.agent;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -18,10 +20,14 @@ public interface AgentRepository extends JpaRepository<Agent, Long> {
      *
      * <p>{@code statuses}가 비어 있으면 상태로 거르지 않는다. {@code performanceId}가 null이면
      * 공연으로 거르지 않는다. 커서가 없으면 처음부터 읽는다.
+     *
+     * <p>소유자가 숨긴 행({@code hidden_at IS NOT NULL})은 늘 뺀다({@code AP-REG-011}). 상세 조회와
+     * 재생성 판정({@link #existsBySourceAgentId})은 숨김과 무관하다.
      */
     @Query("""
             select a from Agent a
             where a.userId = :userId
+              and a.hiddenAt is null
               and (:performanceId is null or a.performanceId = :performanceId)
               and (:#{#statuses.isEmpty()} = true or a.status in :statuses)
               and (
@@ -41,8 +47,49 @@ public interface AgentRepository extends JpaRepository<Agent, Long> {
 
     Optional<Agent> findByIdAndUserId(Long id, Long userId);
 
-    /** 원본이 이미 재생성됐는지({@code AP-REG-007}). {@code ux_agent_source}를 탄다. */
+    /**
+     * 원본이 이미 재생성됐는지({@code AP-REG-007}). {@code ux_agent_source}를 탄다.
+     *
+     * <p><b>숨김을 보지 않는다.</b> 재생성본을 목록에서 숨겨도 원본의 재생성 1회는 이미 쓴 것이다
+     * ({@code AP-REG-011}).
+     */
     boolean existsBySourceAgentId(Long sourceAgentId);
+
+    /**
+     * 주어진 에이전트 중 이미 재생성된 원본의 id. 목록 응답의 {@code recreated}를 채운다.
+     *
+     * <p>재생성본이 숨겨졌거나 다른 페이지에 있어도 원본은 재생성됐다고 답해야 하므로, 목록
+     * 응답의 {@code sourceAgentId}로 화면이 짐작하게 두지 않고 서버가 직접 센다.
+     */
+    @Query("select a.sourceAgentId from Agent a where a.sourceAgentId in :ids")
+    List<Long> findRecreatedSourceIds(@Param("ids") Collection<Long> ids);
+
+    /**
+     * 종결된 에이전트 하나를 목록에서 숨긴다({@code AP-REG-011}). 바뀐 행 수를 돌려준다.
+     *
+     * <p>벌크 갱신이라 {@code @Version}과 {@code updated_at}을 건드리지 않는다 — {@link Agent#getHiddenAt()}을 보라.
+     * 이미 숨긴 행은 {@code hidden_at is null}에 걸려 0을 돌려주고 처음 숨긴 시각이 남는다.
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            update Agent a set a.hiddenAt = :now
+            where a.id = :id
+              and a.status in :hideable
+              and a.hiddenAt is null
+            """)
+    int hide(@Param("id") Long id, @Param("hideable") Collection<AgentStatus> hideable,
+            @Param("now") Instant now);
+
+    /** 한 회원의 종결된 에이전트를 전부 숨긴다. 진행 중인 것은 남는다({@code AP-REG-011}). */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            update Agent a set a.hiddenAt = :now
+            where a.userId = :userId
+              and a.status in :hideable
+              and a.hiddenAt is null
+            """)
+    int hideAllEnded(@Param("userId") Long userId,
+            @Param("hideable") Collection<AgentStatus> hideable, @Param("now") Instant now);
 
     /**
      * 회원 행을 배타 잠금으로 잡는다. 등록·재생성이 같은 회원끼리 줄을 서게 하는 자리다

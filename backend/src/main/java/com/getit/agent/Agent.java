@@ -145,6 +145,17 @@ public class Agent {
     @Column(name = "version", nullable = false)
     private int version;
 
+    /**
+     * 소유자가 목록에서 숨긴 시각. NULL이면 목록에 보인다({@code AP-REG-011}).
+     *
+     * <p>상태가 아니라 소유자의 표시 값이다. 그래서 엔터티 메서드가 없고 {@link AgentRepository}의
+     * 벌크 갱신만 쓴다 — 더티 체킹으로 쓰면 {@code @Version}이 올라가, 목록을 연 다른 탭이 들고 있는
+     * {@code version}이 숨김 하나 때문에 낡는다. 숨길 수 있는 것은 종결 상태뿐이고 종결 상태에서
+     * 나가는 전이가 없으므로 {@code version}으로 막을 경쟁도 없다.
+     */
+    @Column(name = "hidden_at", insertable = false, updatable = false)
+    private Instant hiddenAt;
+
     /** 우선순위 축. 수정·연장이 현재 시각으로 갱신한다 — 위 클래스 주석 참조. */
     @CreatedDate
     @Column(name = "created_at", nullable = false)
@@ -367,6 +378,10 @@ public class Agent {
 
     public int getVersion() {
         return version;
+    }
+
+    public Instant getHiddenAt() {
+        return hiddenAt;
     }
 
     public Instant getCreatedAt() {
