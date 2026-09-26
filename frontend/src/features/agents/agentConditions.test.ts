@@ -48,10 +48,10 @@ describe('conditionChips', () => {
 })
 
 describe('conditionRows', () => {
-  it('고르지 않은 조건도 제한 없음으로 남긴다', () => {
+  it('고르지 않은 조건은 보이지 않는다', () => {
     const rows = conditionRows(base)
-    expect(rows).toContainEqual({ label: '좌석 등급', value: '제한 없음' })
-    expect(rows).toContainEqual({ label: '판매자 평점', value: '제한 없음' })
+    expect(rows).toHaveLength(3)
+    expect(rows.map((row) => row.value)).not.toContain('제한 없음')
   })
 
   it('가격과 매수는 항상 값이 있다', () => {
@@ -65,8 +65,8 @@ describe('conditionRows', () => {
     expect(rows[1]).toEqual({ label: '매수', value: '2매 · 연석만' })
   })
 
-  it('열 줄은 안 걸었어도 제한 없음으로 남는다', () => {
-    expect(conditionRows(base)).toContainEqual({ label: '열', value: '제한 없음' })
+  it('열은 실제로 범위를 걸었을 때만 보인다', () => {
+    expect(conditionRows(base).some((row) => row.label === '열')).toBe(false)
     expect(conditionRows({ ...base, minRowNo: 3 })).toContainEqual({ label: '열', value: '3열 이상' })
   })
 })

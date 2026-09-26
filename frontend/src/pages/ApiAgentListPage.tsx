@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router'
 import { catalogApi } from '../api/catalog'
+import type { PerformanceSummary } from '../api/types'
 import { ApiError, createIdempotencyKey } from '../api/client'
 import { tradeApi, type AutomaticPurchase } from '../api/commerce'
 import { useAuth } from '../auth/AuthProvider'
@@ -50,7 +51,7 @@ const errorMessages: Record<string, string> = {
   IDEMPOTENCY_REQUEST_IN_PROGRESS: '이전 요청을 처리하고 있습니다. 잠시 후 다시 시도해주세요.',
 }
 
-export default function ApiAgentListPage() {
+export default function ApiAgentListPage({ showCreateAction = false }: { showCreateAction?: boolean }) {
   const { token } = useAuth()
   const location = useLocation()
   const [params, setParams] = useSearchParams()
@@ -65,6 +66,7 @@ export default function ApiAgentListPage() {
   const [titles, setTitles] = useState<Record<number, string>>({})
   const [posters, setPosters] = useState<Record<number, string | null>>({})
   const [venues, setVenues] = useState<Record<number, string>>({})
+  const [performancesById, setPerformancesById] = useState<Record<number, PerformanceSummary>>({})
   const [starts, setStarts] = useState<Record<string, string>>({})
   /** 공연별 마지막 회차 시작 시각 — 연장 상한(AP-REG-003). 회차를 받아 온 공연만 안다. */
   const [finals, setFinals] = useState<Record<number, string>>({})
@@ -106,6 +108,7 @@ export default function ApiAgentListPage() {
       setTitles(Object.fromEntries(performances.map((item) => [item.id, item.title])))
       setPosters(Object.fromEntries(performances.map((item) => [item.id, item.posterUrl])))
       setVenues(Object.fromEntries(performances.map((item) => [item.id, item.venueName])))
+      setPerformancesById(Object.fromEntries(performances.map((item) => [item.id, item])))
       setStarts(nextStarts)
       setFinals(nextFinals)
       setLoaded(true)
@@ -181,6 +184,7 @@ export default function ApiAgentListPage() {
         ? <Link className={buttonClass()} to="/my/payments">결제수단 관리로 가기</Link>
         : <Button onClick={() => void load()}>다시 불러오기</Button>} />}
     {loading && !loaded ? <LoadingState message="자동구매 목록을 불러오는 중이에요." /> : <>
+      {showCreateAction && items.length > 0 && <div className="flex justify-end"><Link to="/agents/new" className={buttonClass('accent')}>+ 자동구매</Link></div>}
       <TabBar
         active={tab}
         onSelect={setTab}
@@ -194,14 +198,14 @@ export default function ApiAgentListPage() {
             <p className="text-sm text-ink-secondary">
               {tab === 'running' ? '지금 기다리는 자동구매가 없어요.' : '끝난 자동구매가 없어요.'}
             </p>
-            <Link className={buttonClass()} to="/agents/new">자동구매 등록하기</Link>
+            {items.length === 0 && <Link className={buttonClass()} to="/agents/new">자동구매 등록하기</Link>}
           </div>
         : <div className="grid gap-4 md:grid-cols-2">
             {shown.map((item) => {
               const title = titles[item.performanceId] ?? `공연 #${item.performanceId}`
               if (RUNNING.has(item.status)) {
                 return <AgentRunningCard key={item.id} agent={item} title={title}
-                  eventInfo={eventInfoOf(item)} sessionStartsAt={startsOf(item)} finalSessionStartsAt={finals[item.performanceId] ?? null}
+                  eventInfo={eventInfoOf(item)} performance={performancesById[item.performanceId]} sessionStartsAt={startsOf(item)} finalSessionStartsAt={finals[item.performanceId] ?? null}
                   posterUrl={posters[item.performanceId] ?? null} now={now} busy={busyId === item.id}
                   onExtend={() => void mutate(item.id, 'extend')} onCancel={() => setCancelTarget(item)} />
               }

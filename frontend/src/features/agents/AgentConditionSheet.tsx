@@ -1,3 +1,4 @@
+import type { PerformanceSummary } from '../../api/types'
 import type { AutomaticPurchase } from '../../api/commerce'
 import Modal from '../common/Modal'
 import { conditionRows } from './agentConditions'
@@ -10,7 +11,7 @@ import { conditionRows } from './agentConditions'
  * 배경 스크롤 잠금이 이미 들어 있고 데스크톱에서는 가운데 모달이 된다.
  */
 export default function AgentConditionSheet({
-  open, agent, title, eventInfo, sessionStartsAt, expiresLabel, onClose,
+  open, agent, title, eventInfo, performance, sessionStartsAt, expiresLabel, onClose,
 }: {
   open: boolean
   agent: AutomaticPurchase
@@ -18,14 +19,22 @@ export default function AgentConditionSheet({
   /** 만료 **시각**(절대값). 카드는 남은 시간만 보여주므로 확실히 알고 싶은 사람을 위해 여기 둔다. */
   expiresLabel: string
   eventInfo?: string
+  /** 공연 자체의 정보. 조건만 나열하지 않고 어떤 공연을 기다리는지 먼저 보여 준다. */
+  performance?: Pick<PerformanceSummary, 'posterUrl' | 'venueName' | 'startsOn' | 'endsOn'>
   /** 조건에 건 회차의 시작 시각. 모르면 `지정 회차`로 적는다. */
   sessionStartsAt?: string | null
   onClose: () => void
 }) {
   return (
     <Modal open={open} onClose={onClose} title="자동구매 조건" placement="bottom">
-      <p className="mb-1 text-sm font-bold text-ink">{title}</p>
-      {eventInfo && <p className="mb-4 text-xs text-ink-secondary">{eventInfo}</p>}
+      <div className="mb-5 flex min-w-0 gap-3 rounded-md bg-soft p-3">
+        {performance?.posterUrl && <img src={performance.posterUrl} alt="" className="h-16 w-12 shrink-0 rounded-sm object-cover" />}
+        <div className="min-w-0">
+          <p className="truncate text-sm font-bold text-ink">{title}</p>
+          {performance && <p className="mt-1 text-xs text-ink-secondary">{performance.venueName} · {performance.startsOn === performance.endsOn ? performance.startsOn : `${performance.startsOn} ~ ${performance.endsOn}`}</p>}
+          {eventInfo && <p className="mt-1 text-xs font-semibold text-brand-green">{eventInfo}</p>}
+        </div>
+      </div>
       <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-2.5 text-sm">
         <dt className="whitespace-nowrap text-ink-secondary">만료 시각</dt>
         <dd className="font-bold tabular-nums">{expiresLabel}</dd>
