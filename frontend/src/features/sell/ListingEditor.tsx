@@ -40,7 +40,7 @@ const stepIntervalOptions = [['10', '10분'], ['30', '30분'], ['60', '1시간']
 /** 판매가·시작가·최저가 칸의 힌트. 규칙은 `listingForm.priceUnit`이다. */
 const UNIT_HINT = '1,000원 단위'
 const prerequisiteFixes: Record<string, { to: string; label: string }> = {
-  LINKED_ACCOUNT_NOT_VERIFIED: { to: '/my/accounts', label: '정산 계좌 인증하러 가기' },
+  LINKED_ACCOUNT_NOT_VERIFIED: { to: '/my/accounts?from=sell', label: '정산 계좌 인증하러 가기' },
   PAYMENT_METHOD_NOT_REGISTERED: { to: '/my/payments', label: '결제수단 등록하러 가기' },
 }
 

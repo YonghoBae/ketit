@@ -299,7 +299,7 @@ describe('listing registration and editing', () => {
     vi.mocked(listingWorkspace.eligibility).mockResolvedValue({ userId: 1, verifiedAccount: false, activeCard: false, sellerStatus: 'TEMPORARILY_SUSPENDED' })
     renderSell()
     expect(await screen.findByRole('alert')).toHaveTextContent('정산 계좌 인증')
-    expect(screen.getByRole('link', { name: '정산 계좌 인증하러 가기' })).toHaveAttribute('href', '/my/accounts')
+    expect(screen.getByRole('link', { name: '정산 계좌 인증하러 가기' })).toHaveAttribute('href', '/my/accounts?from=sell')
     expect(screen.getByRole('alert')).toHaveTextContent('판매가 제한')
     // 폼을 비활성으로 깔아 두는 대신 아예 그리지 않는다. `다음`을 disabled로 확인하던 자리다.
     expect(screen.queryByRole('button', { name: '다음' })).not.toBeInTheDocument()
@@ -331,7 +331,7 @@ describe('listing registration and editing', () => {
     fireEvent.change(screen.getByLabelText('설명 (선택)'), { target: { value: '시야 좋아요' } })
     fireEvent.click(screen.getByRole('button', { name: '판매 등록하기' }))
     const link = await screen.findByRole('link', { name: '정산 계좌 인증하러 가기' })
-    expect(link).toHaveAttribute('href', '/my/accounts')
+    expect(link).toHaveAttribute('href', '/my/accounts?from=sell')
     expect(screen.queryByRole('button', { name: /최신 상태 다시/ })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '판매 등록하기' })).not.toBeDisabled()
     // 초안을 보관하니 가드가 `나가기`를 묻지 않는다.

@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { ApiError } from '../../api/client'
 import type { UserProfile } from '../../api/types'
 import Button from '../common/Button'
+import Modal from '../common/Modal'
 import { cardClass } from '../my/ui'
 import { profileWorkspace } from './workspace'
 import Avatar from './Avatar'
@@ -36,6 +37,9 @@ export default function ProfileImageCard({
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
+  // 삭제에는 되돌리기가 없다 — 다시 쓰려면 파일을 다시 골라 올려야 한다. 예전엔 버튼 한 번에 바로
+  // 지워졌고 `사진 변경` 바로 아래라 잘못 누르기 쉬웠다. 그래서 한 번 더 묻는다.
+  const [confirmOpen, setConfirmOpen] = useState(false)
 
   async function upload(picked: File | undefined) {
     if (!picked || busy) return
@@ -64,6 +68,7 @@ export default function ProfileImageCard({
 
   async function remove() {
     if (busy) return
+    setConfirmOpen(false)
     setNotice(''); setError(''); setBusy(true)
     try {
       await profileWorkspace.deleteProfileImage(token)
@@ -96,10 +101,17 @@ export default function ProfileImageCard({
         </div>
       </div>
       {profile.profileImageUrl && (
-        <Button variant="secondary" onClick={() => void remove()} disabled={busy}>사진 삭제</Button>
+        <Button variant="secondary" onClick={() => setConfirmOpen(true)} disabled={busy}>사진 삭제</Button>
       )}
       {notice && <p role="status" className="text-sm">{notice}</p>}
       {error && <p role="alert" className="text-sm">{error}</p>}
+      <Modal open={confirmOpen} onClose={() => setConfirmOpen(false)} title="프로필 사진을 삭제할까요?" placement="bottom">
+        <p className="text-sm leading-6 text-ink-secondary">삭제하면 닉네임 첫 글자로 표시돼요. 다시 쓰려면 사진을 새로 올려야 해요.</p>
+        <div className="mt-4 flex gap-2">
+          <Button variant="secondary" onClick={() => setConfirmOpen(false)}>취소</Button>
+          <Button onClick={() => void remove()}>삭제</Button>
+        </div>
+      </Modal>
     </section>
   )
 }

@@ -16,8 +16,8 @@ async function fillAccount(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText('예금주명'), '입력 예금주')
 }
 
-function renderPanel() {
-  return render(<MemoryRouter><SettlementAccountPanel token="access-token" /></MemoryRouter>)
+function renderPanel(path = '/my/accounts') {
+  return render(<MemoryRouter initialEntries={[path]}><SettlementAccountPanel token="access-token" /></MemoryRouter>)
 }
 
 afterEach(() => vi.restoreAllMocks())
@@ -53,6 +53,36 @@ describe('SettlementAccountPanel', () => {
     expect(verify).toHaveBeenCalledWith('access-token', 15, '7412', expect.any(String))
     expect(screen.queryByText('기존 예금주')).not.toBeInTheDocument()
     expect(screen.getByText(/이제 매물을 등록할 수 있습니다/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '판매 등록하기' })).toHaveAttribute('href', '/sell')
+  })
+
+  it('returns to the sell flow after verification when entered from the sell prerequisites', async () => {
+    vi.spyOn(tradeApi, 'linkedAccounts').mockResolvedValue({ verified: null, pending })
+    vi.spyOn(tradeApi, 'verifyLinkedAccount').mockResolvedValue({ ...pending, verified: true, verifiedAt: '2026-09-03T11:00:00+09:00' })
+    const user = userEvent.setup()
+    renderPanel('/my/accounts?from=sell')
+    await screen.findByText('조회 예금주')
+    expect(screen.queryByRole('link', { name: '판매 등록 계속하기' })).not.toBeInTheDocument()
+
+    await user.type(screen.getByLabelText('1원 인증 코드'), '7412')
+    await user.click(screen.getByRole('button', { name: '계좌 인증 완료' }))
+
+    expect(await screen.findByRole('link', { name: '판매 등록 계속하기' })).toHaveAttribute('href', '/sell')
+  })
+
+  it('lists banks in 가나다 order by their Korean name and says unlisted banks are unsupported', async () => {
+    vi.spyOn(tradeApi, 'linkedAccounts').mockResolvedValue({ verified: null, pending: null })
+    const user = userEvent.setup()
+    renderPanel()
+    await user.click(await screen.findByRole('button', { name: '정산 계좌 연결' }))
+
+    const select = screen.getByLabelText('은행')
+    const names = within(select).getAllByRole('option').slice(1).map((option) => option.textContent ?? '')
+    const readAs = (name: string) => name.replace(/^[A-Z]+/, '')
+    expect(names).toEqual([...names].sort((a, b) => readAs(a).localeCompare(readAs(b), 'ko')))
+    // 교육용 금융망의 개인 데모 계좌가 001에 열리므로 남긴다.
+    expect(names).toContain('한국은행')
+    expect(select).toHaveAccessibleDescription('목록에 없는 은행은 아직 지원하지 않아요')
   })
 
   it('reuses the idempotency key while an unknown connection result is retried', async () => {
