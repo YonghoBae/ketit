@@ -67,7 +67,7 @@ export default function AgentEndedCard({
   const chips = conditionChips(agent).slice(0, 2)
   const reason = reasonFor(agent)
   return (
-    <article className={`${cardClass} grid gap-2.5`}>
+    <article className={`${cardClass} grid min-w-0 grid-cols-1 gap-2.5`}>
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0"><h3 className="line-clamp-2 text-sm font-bold text-ink [overflow-wrap:anywhere]">{title}</h3>{eventInfo && <p className="mt-1 truncate text-xs text-ink-secondary">{eventInfo}</p>}</div>
         <div className="flex shrink-0 items-start gap-1">
