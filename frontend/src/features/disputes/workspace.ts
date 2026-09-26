@@ -62,7 +62,11 @@ export async function loadMyDisputes(token: string, cursor?: string): Promise<Pa
   if (!USE_MOCK_API) return tradeApi.disputes(token, cursor)
   const items = [...previewDisputes.values()]
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .map(({ id, orderId, reason, status, resolution, createdAt }) => ({ id, orderId, reason, status, resolution, createdAt }))
+    // 미리보기 분쟁에는 공연이 없다. 리뷰 미리보기와 같은 예시 공연명을 쓰고, 회차가 없으면 접수 시각으로 채운다.
+    .map(({ id, orderId, reason, status, resolution, createdAt, order }) => ({
+      id, orderId, reason, status, resolution, createdAt,
+      performanceTitle: 'KETIT 예시 공연', sessionStartsAt: order.sessionStartsAt ?? createdAt,
+    }))
   return { items, nextCursor: null, hasNext: false }
 }
 

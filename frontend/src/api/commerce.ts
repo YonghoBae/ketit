@@ -155,7 +155,10 @@ export type Dispute = {
   order: { id: number; status: OrderStatus; version: number; totalAmount?: number; sessionStartsAt?: string }
 }
 
-export type MyDisputeItem = Pick<Dispute, 'id' | 'orderId' | 'reason' | 'status' | 'resolution' | 'createdAt'>
+/** `performanceTitle`·`sessionStartsAt`은 주문의 매물 → 회차 → 공연을 따라간 값이다(order-api.md `GET /api/disputes`). */
+export type MyDisputeItem = Pick<Dispute, 'id' | 'orderId' | 'reason' | 'status' | 'resolution' | 'createdAt'> & {
+  performanceTitle: string; sessionStartsAt: string
+}
 
 export type CheckoutPayment = {
   paymentKey?: string

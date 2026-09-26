@@ -359,6 +359,8 @@ class DisputeApiTest {
                 .andExpect(jsonPath("$.items[0].orderId").value(orderId))
                 .andExpect(jsonPath("$.items[0].reason").value("TICKET_NOT_DELIVERED"))
                 .andExpect(jsonPath("$.items[0].status").value("OPEN"))
+                .andExpect(jsonPath("$.items[0].performanceTitle").value("분쟁 테스트 공연"))
+                .andExpect(jsonPath("$.items[0].sessionStartsAt").value(org.hamcrest.Matchers.endsWith("+09:00")))
                 .andExpect(jsonPath("$.hasNext").value(false))
                 .andExpect(jsonPath("$.nextCursor").doesNotExist());
 
@@ -398,6 +400,46 @@ class DisputeApiTest {
                 .andExpect(jsonPath("$.items.length()").value(1))
                 .andExpect(jsonPath("$.items[0].id").value(first))
                 .andExpect(jsonPath("$.hasNext").value(false));
+    }
+
+    @Test
+    @DisplayName("분쟁 목록 항목마다 자기 주문의 공연명·회차 시각이 실린다 — 다른 공연의 주문과 섞이지 않는다")
+    void buyerDisputeListCarriesPerformanceOfEachOrder() throws Exception {
+        long first = openAndGetId("TICKET_NOT_DELIVERED");
+        jdbcClient.sql("UPDATE dispute SET created_at = '2026-09-01 00:00:00' WHERE id = :id").param("id", first).update();
+        // 같은 구매자에게 다른 공연·회차의 매물·주문을 하나 더 만들고, 분쟁은 DB에 직접 넣는다(주문당 분쟁 하나는 서비스 규칙).
+        jdbcClient.sql("""
+                INSERT INTO performance (id, kopis_id, title, starts_on, ends_on, created_at, updated_at)
+                VALUES (:id, 'PF-DISPUTE-2', '두 번째 공연', '2026-10-01', '2026-10-31', NOW(6), NOW(6))
+                """).param("id", PERFORMANCE + 1).update();
+        jdbcClient.sql("""
+                INSERT INTO performance_session (id, performance_id, starts_at, created_at)
+                VALUES (:id, :pid, '2026-10-10 11:00:00', NOW(6))
+                """).param("id", SESSION + 1).param("pid", PERFORMANCE + 1).update();
+        listingId = insertListing(true);
+        jdbcClient.sql("UPDATE listing SET session_id = :session WHERE id = :id")
+                .param("session", SESSION + 1).param("id", listingId).update();
+        // insertOrder()는 결제 provider_order_id가 고정이라 두 번 부르면 유일 제약에 걸린다.
+        Payment payment = paymentRepository.saveAndFlush(Payment.forHuman(
+                listingId, BUYER, null, 105_000, 2, 3_000, 0, "dispute-test-2", null, null));
+        long secondOrder = orderRepository.saveAndFlush(Order.paid(
+                payment.getId(), listingId, BUYER, null,
+                105_000, 2, 3_000, TOTAL, "SHIPPING")).getId();
+        jdbcClient.sql("""
+                INSERT INTO dispute(order_id,reason,description,status,created_at,updated_at)
+                VALUES (:order,'OTHER','두 번째 공연 분쟁','OPEN','2026-09-02 00:00:00',NOW(6))
+                """).param("order", secondOrder).update();
+
+        mockMvc.perform(get("/api/disputes")
+                        .header("Authorization", "Bearer " + buyerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.items[0].orderId").value(secondOrder))
+                .andExpect(jsonPath("$.items[0].performanceTitle").value("두 번째 공연"))
+                // DB는 UTC다. 11:00Z는 KST 20:00이다.
+                .andExpect(jsonPath("$.items[0].sessionStartsAt").value("2026-10-10T20:00:00+09:00"))
+                .andExpect(jsonPath("$.items[1].id").value(first))
+                .andExpect(jsonPath("$.items[1].performanceTitle").value("분쟁 테스트 공연"));
     }
 
     @Test
