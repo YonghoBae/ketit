@@ -110,6 +110,19 @@ describe('NotificationsPage', () => {
     expect(within(item).getByRole('link', { name: /티켓이 판매되었습니다/ })).toHaveAttribute('href', '/trade/9107')
   })
 
+  it('분쟁 알림은 refId(분쟁 번호)로 분쟁 상세에 이어진다', async () => {
+    // 전에는 분쟁 알림에 링크가 없었고, 푸시 경로(/trade/{주문}/dispute)는 이미 분쟁 중인
+    // 주문이라 "문제 신고를 접수할 수 없어요"를 보여 줬다. 판매자에게는 분쟁 목록도 없다.
+    const opened = { id: 9050, type: 'DISPUTE_OPENED', refId: 88, title: '분쟁이 접수되었습니다', body: '관리자가 검토합니다.', readAt: null, createdAt: '2026-09-03T18:10:31+09:00' }
+    const resolved = { id: 9051, type: 'DISPUTE_RESOLVED', refId: 88, title: '분쟁 판정이 나왔습니다', body: '판정 결과를 확인해 주세요.', readAt: null, createdAt: '2026-09-03T18:12:31+09:00' }
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ items: [resolved, opened], nextCursor: null, hasNext: false, unreadCount: 2 }))))
+    render(<MemoryRouter><NotificationsPage /></MemoryRouter>)
+
+    const items = await screen.findAllByRole('listitem')
+    expect(items).toHaveLength(2)
+    for (const item of items) expect(within(item).getByRole('link')).toHaveAttribute('href', '/disputes/88')
+  })
+
   it('거래와 채팅 알림을 구분하고 채팅 알림은 해당 대화방으로 이어진다', async () => {
     const urls: string[] = []
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {

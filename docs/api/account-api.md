@@ -1205,7 +1205,7 @@ SMS 보조 알림은 `phone_verified_at`이 기록된 번호로만 발송한다(
 | `OFFER_REJECTED` | 구매자 | 웹 푸시만 | 가격제안 거절 | OFFER-OFFER-014 |
 | `CHAT_MESSAGE_RECEIVED` | 상대 참여자 | 웹 푸시만 | 그 방을 보고 있지 않을 때 새 메시지. 같은 방은 하나로 합친다. `refId`는 방 id이고, 그 방을 읽음 처리하면(`POST /api/chat-rooms/{roomId}/read`) 읽은 데까지의 알림이 함께 읽음이 된다 | OFFER-CHAT-012, OFFER-CHAT-013 |
 
-- 새 종류를 만들면 이 표에 한 줄 넣는다. `refId`가 무엇을 가리키는지는 종류마다 다르다(주문·매물·자동구매·제안·채팅방).
+- 새 종류를 만들면 이 표에 한 줄 넣는다. `refId`가 무엇을 가리키는지는 종류마다 다르다(주문·매물·자동구매·제안·채팅방·분쟁). `DISPUTE_OPENED`·`DISPUTE_RESOLVED`의 `refId`는 주문이 아니라 `dispute.id`다.
 - `category=CHAT`은 `CHAT_MESSAGE_RECEIVED`만, `category=TRANSACTION`은 그 밖의 전부다(아래 목록 조회).
 
 ### GET /api/notifications
