@@ -77,7 +77,7 @@ export default function SellPrerequisites({
         {/* 제재 중이라도 계좌·카드가 비어 있으면 링크를 남긴다. 제재가 풀린 뒤에도 필요한
             준비라서, 숨기면 지금 할 수 있는 유일한 일을 가리게 된다. */}
         {!eligibility.verifiedAccount && (
-          <Link to="/my/accounts" className={buttonClass()}>
+          <Link to="/my/accounts?from=sell" className={buttonClass()}>
             정산 계좌 인증하러 가기
           </Link>
         )}

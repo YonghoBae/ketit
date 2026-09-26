@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { API_BASE_URL } from '../../api/client'
 
 /**
@@ -47,11 +48,14 @@ export default function Avatar({
   size?: 'sm' | 'md'
 }) {
   const shape = `grid shrink-0 place-items-center overflow-hidden rounded-full ${sizes[size]}`
+  // 사진을 못 불러오면(지워진 키·네트워크) 깨진 이미지 아이콘 대신 이니셜로 물러난다. 실패한 URL을
+  // 기억해 두므로 부모가 새 사진 주소를 주면 다시 시도한다 — 불리언 하나면 교체한 사진도 이니셜로 남는다.
+  const [failedUrl, setFailedUrl] = useState<string | null>(null)
 
-  if (imageUrl) {
+  if (imageUrl && failedUrl !== imageUrl) {
     return (
       <span aria-hidden="true" className={shape}>
-        <img src={resolveImageUrl(imageUrl)} alt="" width={px[size]} height={px[size]} className="size-full object-cover" />
+        <img src={resolveImageUrl(imageUrl)} alt="" width={px[size]} height={px[size]} className="size-full object-cover" onError={() => setFailedUrl(imageUrl)} />
       </span>
     )
   }

@@ -234,8 +234,28 @@ describe('profile image card', () => {
     const file = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'photo.jpg', { type: 'image/jpeg' })
     await user.upload(await screen.findByLabelText('사진 변경'), file)
     await user.click(await screen.findByRole('button', { name: '사진 삭제' }))
+    await user.click(await screen.findByRole('button', { name: '삭제' }))
 
     expect(await screen.findByText('사진을 삭제했습니다.')).toBeInTheDocument()
+  })
+
+  it('사진 삭제는 확인을 거친다 — 취소하면 지우지 않는다', async () => {
+    const remove = vi.spyOn(profileWorkspace, 'deleteProfileImage')
+    const user = userEvent.setup()
+    renderAt()
+
+    const file = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'photo.jpg', { type: 'image/jpeg' })
+    await user.upload(await screen.findByLabelText('사진 변경'), file)
+    await screen.findByText('사진을 저장했습니다.')
+    await user.click(screen.getByRole('button', { name: '사진 삭제' }))
+
+    expect(await screen.findByRole('dialog', { name: '프로필 사진을 삭제할까요?' })).toBeInTheDocument()
+    expect(remove).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: '취소' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(remove).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: '사진 삭제' })).toBeInTheDocument()
   })
 
   it('사진을 지운 뒤에도 닉네임 저장이 버전 충돌 없이 된다', async () => {
@@ -245,6 +265,7 @@ describe('profile image card', () => {
     const file = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'photo.jpg', { type: 'image/jpeg' })
     await user.upload(await screen.findByLabelText('사진 변경'), file)
     await user.click(await screen.findByRole('button', { name: '사진 삭제' }))
+    await user.click(await screen.findByRole('button', { name: '삭제' }))
     await screen.findByText('사진을 삭제했습니다.')
 
     await user.clear(screen.getByLabelText('닉네임'))

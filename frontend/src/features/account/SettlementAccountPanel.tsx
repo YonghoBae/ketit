@@ -1,15 +1,30 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { Link, useSearchParams } from 'react-router'
 import { ApiError, mutationKey, type MutationKey, tradeApi, type LinkedAccount, type LinkedAccountRegistration, type LinkedAccountState } from '../../api'
 import { USE_MOCK_API } from '../../config/runtime'
 import Button from '../common/Button'
+import { buttonClass } from '../common/buttonStyles'
 import TextField from '../common/TextField'
 import { cardClass, EmptyNote, StatusPill } from '../my/ui'
 
+/**
+ * 정산 계좌 은행 목록. **가나다순이고, 영문 머리글(`KEB`·`SC`)은 떼고 읽은 이름으로 줄 세운다** —
+ * 사람들은 하나은행을 ㅎ에서, SC제일은행을 ㅈ에서 찾는다. 로캘 정렬을 그대로 쓰면 둘이 맨 끝으로
+ * 밀려 목록 어디에도 없는 것처럼 보인다.
+ *
+ * 코드는 SSAFY 금융망 은행 코드다(`inquireBankCodes`). 계약 문서에 목록 자체는 없고, 1원 송금
+ * (`openAccountAuth`)은 은행 코드를 받지 않으며 저장되는 `bank_code`는 예금주 조회 응답값이다
+ * (`ACC-BANK-002`). 그래서 여기서 고른 값은 사용자의 확인용이고 인증 성패를 바꾸지 않는다.
+ *
+ * `한국은행`(001)을 남겨 두는 이유: 실제 은행과 달리 교육용 금융망에서는 개인 계좌가 001에 열린다.
+ * 가입 시 서버가 여는 데모 계좌의 상품이 `001-…`이다(`GETIT_SSAFY_DEMAND_DEPOSIT_PRODUCT`).
+ * 지우면 그 계좌를 가진 사람이 자기 은행을 찾지 못한다.
+ */
 const BANKS: ReadonlyArray<readonly [code: string, name: string]> = [
-  ['004', '국민은행'], ['088', '신한은행'], ['011', '농협은행'], ['020', '우리은행'], ['081', 'KEB하나은행'],
-  ['003', '기업은행'], ['090', '카카오뱅크'], ['999', '싸피은행'], ['001', '한국은행'], ['002', '산업은행'],
-  ['023', 'SC제일은행'], ['027', '시티은행'], ['032', '대구은행'], ['034', '광주은행'], ['035', '제주은행'],
-  ['037', '전북은행'], ['039', '경남은행'], ['045', '새마을금고'],
+  ['039', '경남은행'], ['034', '광주은행'], ['004', '국민은행'], ['003', '기업은행'], ['011', '농협은행'],
+  ['032', '대구은행'], ['002', '산업은행'], ['045', '새마을금고'], ['027', '시티은행'], ['088', '신한은행'],
+  ['999', '싸피은행'], ['020', '우리은행'], ['037', '전북은행'], ['023', 'SC제일은행'], ['035', '제주은행'],
+  ['090', '카카오뱅크'], ['081', 'KEB하나은행'], ['001', '한국은행'],
 ]
 const bankName = (code: string) => BANKS.find(([value]) => value === code)?.[1]
 
@@ -45,6 +60,11 @@ export default function SettlementAccountPanel({ token }: { token: string }) {
   const connectKey = useRef<MutationKey>(null)
   const errorBanner = useRef<HTMLDivElement>(null)
   const verifyKey = useRef<MutationKey>(null)
+  // 판매 등록 전제 화면(`SellPrerequisites`)은 `?from=sell`을 붙여 여기로 보낸다. 인증을 마친 사람이
+  // 하던 일로 돌아갈 길이 문구 한 줄뿐이었다 — 판매 초안은 `/sell`이 스스로 복원한다.
+  const [searchParams] = useSearchParams()
+  const fromSell = searchParams.get('from') === 'sell'
+  const [justVerified, setJustVerified] = useState(false)
 
   const load = useCallback(async () => {
     if (USE_MOCK_API) return
@@ -89,7 +109,7 @@ export default function SettlementAccountPanel({ token }: { token: string }) {
     setVerifying(true)
     try {
       const verified = USE_MOCK_API ? { ...state.pending, verified: true, verifiedAt: new Date().toISOString() } : await tradeApi.verifyLinkedAccount(token, state.pending.id, authCode, mutationKey(verifyKey, request))
-      setState({ verified, pending: null }); setAuthCode(''); setMessage('정산 계좌 인증이 완료되었습니다. 이제 매물을 등록할 수 있습니다.'); verifyKey.current = null
+      setState({ verified, pending: null }); setAuthCode(''); setJustVerified(true); setMessage('정산 계좌 인증이 완료되었습니다. 이제 매물을 등록할 수 있습니다.'); verifyKey.current = null
     } catch (cause) { handleError(cause) } finally { setVerifying(false) }
   }
 
@@ -102,8 +122,9 @@ export default function SettlementAccountPanel({ token }: { token: string }) {
     </>}
     {error && <div ref={errorBanner} tabIndex={-1} role="alert" className="rounded-md bg-orange-soft p-3 text-sm font-semibold text-ink">{error}{resultUnknown && <button type="button" className="ml-2 underline" onClick={() => state.pending ? void verify() : void connect()}>같은 요청 다시 확인</button>}</div>}
     {message && <p role="status" className="rounded-md border border-green-line bg-green-soft p-3 text-sm font-bold text-brand-green">{message}</p>}
-    {!state.pending && <Button variant="secondary" onClick={() => { setShowForm((value) => !value); setError(''); setFieldErrors({}) }}>{state.verified ? '정산 계좌 교체' : '정산 계좌 연결'}</Button>}
-    {showForm && <form className="grid gap-4 rounded-md border border-line bg-surface p-4 shadow-sm" onSubmit={connect} noValidate autoComplete="off"><div><h3 className="font-bold text-ink">{state.verified ? '새 정산 계좌 연결' : '정산 계좌 연결'}</h3><p className="mt-1 text-xs leading-5 text-ink-secondary">인증에 성공하기 전까지 기존 정산 계좌는 그대로 유지됩니다.</p></div><div className="grid gap-2"><label htmlFor="linked-account-bank" className="text-sm font-bold text-ink">은행</label><select id="linked-account-bank" autoFocus value={draft.bankCode} onChange={(event) => setDraft({ ...draft, bankCode: event.target.value })} aria-invalid={fieldErrors.bankCode ? true : undefined} className="min-h-12 w-full min-w-0 rounded-md border border-line bg-surface px-3 text-base text-ink"><option value="">은행을 선택해주세요</option>{BANKS.map(([code, name]) => <option key={code} value={code}>{name}</option>)}</select>{fieldErrors.bankCode && <p role="alert" className="text-sm text-red-800">{fieldErrors.bankCode}</p>}</div><TextField label="계좌번호" inputMode="numeric" placeholder="하이픈 없이 숫자만" maxLength={16} value={draft.accountNo} onChange={(event) => setDraft({ ...draft, accountNo: event.target.value.replace(/\D/g, '') })} error={fieldErrors.accountNo} /><TextField label="예금주명" maxLength={60} value={draft.holderName} onChange={(event) => setDraft({ ...draft, holderName: event.target.value })} error={fieldErrors.holderName} hint="최종 예금주명은 금융기관 조회 결과로 표시됩니다." /><div className="flex gap-2"><Button type="submit" busy={connecting}>{connecting ? '연결 중…' : '1원 보내기'}</Button><Button variant="secondary" onClick={() => { setShowForm(false); setDraft(emptyDraft()); connectKey.current = null }}>취소</Button></div></form>}
+    {justVerified && state.verified && !state.pending && <Link to="/sell" className={buttonClass()}>{fromSell ? '판매 등록 계속하기' : '판매 등록하기'}</Link>}
+    {!state.pending && <Button variant="secondary" onClick={() => { setShowForm((value) => !value); setError(''); setFieldErrors({}); setJustVerified(false) }}>{state.verified ? '정산 계좌 교체' : '정산 계좌 연결'}</Button>}
+    {showForm && <form className="grid gap-4 rounded-md border border-line bg-surface p-4 shadow-sm" onSubmit={connect} noValidate autoComplete="off"><div><h3 className="font-bold text-ink">{state.verified ? '새 정산 계좌 연결' : '정산 계좌 연결'}</h3><p className="mt-1 text-xs leading-5 text-ink-secondary">인증에 성공하기 전까지 기존 정산 계좌는 그대로 유지됩니다.</p></div><div className="grid gap-2"><label htmlFor="linked-account-bank" className="text-sm font-bold text-ink">은행</label><select id="linked-account-bank" aria-describedby="linked-account-bank-hint" autoFocus value={draft.bankCode} onChange={(event) => setDraft({ ...draft, bankCode: event.target.value })} aria-invalid={fieldErrors.bankCode ? true : undefined} className="min-h-12 w-full min-w-0 rounded-md border border-line bg-surface px-3 text-base text-ink"><option value="">은행을 선택해주세요</option>{BANKS.map(([code, name]) => <option key={code} value={code}>{name}</option>)}</select><p id="linked-account-bank-hint" className="text-xs text-ink-secondary">목록에 없는 은행은 아직 지원하지 않아요</p>{fieldErrors.bankCode && <p role="alert" className="text-sm text-red-800">{fieldErrors.bankCode}</p>}</div><TextField label="계좌번호" inputMode="numeric" placeholder="하이픈 없이 숫자만" maxLength={16} value={draft.accountNo} onChange={(event) => setDraft({ ...draft, accountNo: event.target.value.replace(/\D/g, '') })} error={fieldErrors.accountNo} /><TextField label="예금주명" maxLength={60} value={draft.holderName} onChange={(event) => setDraft({ ...draft, holderName: event.target.value })} error={fieldErrors.holderName} hint="최종 예금주명은 금융기관 조회 결과로 표시됩니다." /><div className="flex gap-2"><Button type="submit" busy={connecting}>{connecting ? '연결 중…' : '1원 보내기'}</Button><Button variant="secondary" onClick={() => { setShowForm(false); setDraft(emptyDraft()); connectKey.current = null }}>취소</Button></div></form>}
   </section>
 }
 
