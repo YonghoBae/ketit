@@ -32,14 +32,14 @@ const acceptedOffer = (overrides: Record<string, unknown> = {}) => ({
 })
 
 type Call = { url: string; init?: RequestInit }
-function mockApi(offers: unknown[] = [acceptedOffer()]) {
+function mockApi(offers: unknown[] = [acceptedOffer()], listingBody: Record<string, unknown> = listing) {
   const calls: Call[] = []
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input); calls.push({ url, init })
     if (url.endsWith('/api/payment-methods')) return new Response(JSON.stringify({ items: [card], nextCursor: null, hasNext: false }))
     if (url.includes('/api/price-offers?')) return new Response(JSON.stringify({ items: offers, nextCursor: null, hasNext: false }))
     if (url.includes('/purchase')) return new Response(JSON.stringify({ paymentId: 1, orderId: 33, orderStatus: 'PAID' }), { status: 201 })
-    if (url.includes('/api/listings/')) return new Response(JSON.stringify(listing))
+    if (url.includes('/api/listings/')) return new Response(JSON.stringify(listingBody))
     if (url.includes('/api/performances/')) return new Response(JSON.stringify(performance))
     return new Response(null, { status: 404 })
   }))
@@ -47,7 +47,7 @@ function mockApi(offers: unknown[] = [acceptedOffer()]) {
 }
 
 const renderRoute = (query: string) =>
-  render(<MemoryRouter initialEntries={[`/checkout/5121${query}`]}><Routes><Route path="/checkout/:ticketId" element={<CheckoutRoute />} /></Routes></MemoryRouter>)
+  render(<MemoryRouter initialEntries={[`/checkout/5121${query}`]}><Routes><Route path="/checkout/:ticketId" element={<CheckoutRoute />} /><Route path="/trade/:orderId" element={<p>주문 화면</p>} /></Routes></MemoryRouter>)
 const purchases = (calls: Call[]) => calls.filter(({ url, init }) => init?.method === 'POST' && url.includes('/purchase'))
 
 beforeEach(() => vi.stubEnv('VITE_TOSS_CLIENT_KEY', 'test-client-key'))
@@ -68,7 +68,8 @@ describe('CheckoutRoute 제안가 결제 (실제 API)', () => {
     const body = JSON.parse(String(purchase.init?.body))
     expect(body).toMatchObject({ paymentMethodId: 7, amount: 176000, deliveryMethod: 'PIN', pointsUsed: 0 })
     expect(body.expectedUnitPrice).toBeUndefined()
-    expect(await screen.findByText('안전결제가 완료됐어요.')).toBeInTheDocument()
+    // 완료 안내는 주문 화면이 토스트로 띄운다(TradePage).
+    expect(await screen.findByText('주문 화면')).toBeInTheDocument()
   })
 
   it.each([
@@ -85,11 +86,20 @@ describe('CheckoutRoute 제안가 결제 (실제 API)', () => {
   })
 
   it('제안 쿼리가 없으면 공개가 purchase로 결제한다', async () => {
-    const calls = mockApi()
+    // 공개가 구매는 AVAILABLE 매물만 받는다 — 예약(RESERVED)된 매물이면 결제 버튼 대신 안내가 나온다.
+    const calls = mockApi([acceptedOffer()], { ...listing, status: 'AVAILABLE' })
     renderRoute('')
     await userEvent.click(await screen.findByRole('button', { name: '200,000원 결제하기' }))
     await waitFor(() => expect(purchases(calls)).toHaveLength(1))
     expect(purchases(calls)[0].url).toMatch(/\/api\/listings\/5121\/purchase$/)
     expect(calls.some(({ url }) => url.includes('/api/price-offers'))).toBe(false)
+  })
+
+  it('제안 쿼리 없이 예약된 매물에 들어오면 결제 버튼 대신 구매할 수 없다고 말한다', async () => {
+    const calls = mockApi()
+    renderRoute('')
+    expect(await screen.findByText('현재 예약 중 상태라 구매할 수 없어요.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /결제하기/ })).not.toBeInTheDocument()
+    expect(purchases(calls)).toHaveLength(0)
   })
 })

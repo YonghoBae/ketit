@@ -10,11 +10,13 @@
 2. 브라우저에서 UUID 하나를 만든다. 이 값은 토스 위젯의 `orderId`이자 구매 API의 `Idempotency-Key`다.
 3. 카드 청구액을 `unitPrice × quantity + shippingFee - pointsUsed`로 설정하고 토스 위젯을 연다.
 4. 성공 콜백의 `paymentKey`, `orderId`, `amount`를 세션에 보관한 시도 값과 대조한다. URL만으로 성공 처리하지 않는다.
+   - 대조는 돌아온 순간의 시도 기록으로 한다. 맞으면 매물 상세 조회가 끝난 뒤 **누르지 않아도 한 번** 5번의 구매 API를 부른다(ref로 StrictMode 이중 effect·재렌더에도 한 번). `결제 결과 확인하기` 버튼은 결과를 모르는 실패(5xx·네트워크 — 시도 기록이 남은 경우) 뒤에만 나오고 같은 키로 다시 보낸다. 확정된 거절(4xx) 뒤에는 버튼을 두지 않고, 매물을 읽은 화면이면 콜백 쿼리를 걷어 결제 화면으로 되돌린다(다시 결제하면 새 키).
    - 실패·취소 콜백(`code`, `message`, `orderId`)은 토스 `message`를 한 줄로 보여 주고 결제 버튼을 그대로 둔다. 다시 결제하면 콜백의 `orderId`가 보관한 시도와 같을 때 그 시도를 버려 새 UUID로 시작한다 — 청구가 없다는 확정 결과이고 그 키로 구매 API를 부른 적도 없다.
 5. 같은 UUID를 `Idempotency-Key`로 보내 구매 API를 한 번 호출한다. `orderId`는 본문에 넣지 않는다.
    - 일반 구매: `POST /api/listings/{listingId}/purchase`, 본문에 `paymentKey`, `amount`, `deliveryMethod`, `expectedUnitPrice`, `pointsUsed`.
    - 제안가 구매: `POST /api/price-offers/{priceOfferId}/purchase`, 본문에 `paymentKey`, `amount`, `deliveryMethod`, `pointsUsed`.
-6. `orderId != null`, `orderStatus = PAID`인 서버 응답만 주문 성공으로 표시한다. `202 UNDER_REVIEW`는 성공으로 표시하지 않고 `GET /api/payments/{paymentId}`의 안전한 상태와 `nextAction`을 보여준다.
+6. `orderId != null`, `orderStatus = PAID`인 서버 응답만 주문 성공으로 표시한다. 성공하면 `/trade/{orderId}`로 `replace` 이동하고 완료 안내는 주문 화면 토스트(`state.notice`)가 띄운다 — 콜백 주소가 히스토리에 남지 않아 새로고침·뒤로가기에 불일치 경고가 뜨지 않는다. `202 UNDER_REVIEW`는 성공으로 표시하지 않고 `GET /api/payments/{paymentId}`의 안전한 상태와 `nextAction`을 보여준다.
+   - 결제 버튼은 매물이 `AVAILABLE`일 때만(제안가 결제는 `RESERVED`도) 그린다. 그 밖의 상태는 상세와 같은 `구매할 수 없어요` 안내와 상세 링크다.
 7. 포인트 전액 결제는 위젯을 열지 않고 `paymentKey`와 `amount`를 생략한 채 같은 구매 API를 호출한다.
 
 현재 대응 구현은 `ApiCheckoutPage.tsx`, `checkout.ts`, `tossWidget.ts`, `commerce.ts`다. 콜백 시도에는 카드 원문이나 비밀키를 저장하지 않는다.
