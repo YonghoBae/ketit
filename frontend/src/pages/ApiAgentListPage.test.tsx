@@ -182,6 +182,15 @@ describe('ApiAgentListPage 탭·등록·취소', () => {
     expect(await screen.findByRole('link', { name: '자동구매 등록하기' })).toHaveAttribute('href', '/agents/new')
   })
 
+  it('이전 기록만 남은 빈 진행 탭에서는 등록 동선을 하나만 보인다', async () => {
+    vi.spyOn(tradeApi, 'automaticPurchases').mockResolvedValue({ items: [{ ...agent, status: 'EXPIRED' }], nextCursor: null, hasNext: false })
+    vi.spyOn(catalogApi, 'performance').mockResolvedValue({ id: 214, title: '레미제라블 내한공연' } as never)
+    render(<MemoryRouter><ApiAgentListPage showCreateAction /></MemoryRouter>)
+
+    expect(await screen.findByRole('link', { name: '+ 자동구매' })).toHaveAttribute('href', '/agents/new')
+    expect(screen.queryByRole('link', { name: '자동구매 등록하기' })).not.toBeInTheDocument()
+  })
+
   // 목록이 원본을 알아본다 — 다시 눌러도 409만 나는 버튼은 미리 지운다(AP-REG-007).
   it('재생성된 원본의 버튼을 내린다', async () => {
     vi.spyOn(tradeApi, 'automaticPurchases').mockResolvedValue({

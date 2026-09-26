@@ -90,22 +90,22 @@ export function conditionChips(agent: AutomaticPurchase, sessionStartsAt?: strin
 }
 
 /**
- * 시트에 싣는 라벨–값. **고르지 않은 조건도 남긴다** — 카드와 반대다. 시트는 "내가 뭘
- * 걸었나"를 확인하는 자리라, 빠진 줄이 있으면 안 정한 건지 못 본 건지 알 수 없다.
+ * 시트에 싣는 라벨–값. 가격·매수·회차는 항상 보이고, 나머지는 실제로 건 조건만 남긴다.
+ * 선택하지 않은 값을 `제한 없음`으로 반복하면 공연·핵심 조건을 확인하기 어려워진다.
  */
 export function conditionRows(agent: AutomaticPurchase, sessionStartsAt?: string | null): { label: string; value: string }[] {
-  const none = '제한 없음'
-  return [
+  const rows = [
     { label: '장당 상한', value: won(agent.maxUnitPrice) },
     { label: '매수', value: agent.adjacentOnly ? `${agent.quantity}매 · 연석만` : `${agent.quantity}매` },
     { label: '회차', value: sessionText(agent, sessionStartsAt, sessionAt) },
-    { label: '좌석 형태', value: agent.seatType ? (SEAT_TYPE[agent.seatType] ?? agent.seatType) : none },
-    { label: '좌석 등급', value: agent.seatGrades.length ? agent.seatGrades.join(' · ') : none },
-    { label: '층', value: floorRange(agent) || none },
-    { label: '구역', value: agent.zones.length ? agent.zones.join(' · ') : none },
-    { label: '열', value: rowRange(agent) || none },
-    { label: '앞번호', value: frontNumber(agent) || none },
-    { label: '거래방식', value: agent.deliveryMethods.length ? agent.deliveryMethods.map((m) => DELIVERY[m] ?? m).join(' · ') : none },
-    { label: '판매자 평점', value: agent.minSellerReviewScore !== null ? `★ ${agent.minSellerReviewScore.toFixed(1)} 이상` : none },
   ]
+  if (agent.seatType) rows.push({ label: '좌석 형태', value: SEAT_TYPE[agent.seatType] ?? agent.seatType })
+  if (agent.seatGrades.length) rows.push({ label: '좌석 등급', value: agent.seatGrades.join(' · ') })
+  if (floorRange(agent)) rows.push({ label: '층', value: floorRange(agent) })
+  if (agent.zones.length) rows.push({ label: '구역', value: agent.zones.join(' · ') })
+  if (rowRange(agent)) rows.push({ label: '열', value: rowRange(agent) })
+  if (frontNumber(agent)) rows.push({ label: '앞번호', value: frontNumber(agent) })
+  if (agent.deliveryMethods.length) rows.push({ label: '거래방식', value: agent.deliveryMethods.map((m) => DELIVERY[m] ?? m).join(' · ') })
+  if (agent.minSellerReviewScore !== null) rows.push({ label: '판매자 평점', value: `★ ${agent.minSellerReviewScore.toFixed(1)} 이상` })
+  return rows
 }

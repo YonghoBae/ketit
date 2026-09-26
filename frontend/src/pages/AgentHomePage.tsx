@@ -11,7 +11,9 @@ export default function AgentHomePage() {
   }
   return <div className="grid min-w-0 gap-4">
     <h1 className="sr-only">자동구매</h1>
-    <div className="flex justify-end"><Link to="/agents/new" className={buttonClass('accent')}>+ 자동구매</Link></div>
-    {USE_REAL_API ? <ApiAgentListPage /> : <AgentListPage />}
+    {USE_REAL_API ? <ApiAgentListPage showCreateAction /> : <>
+      <div className="flex justify-end"><Link to="/agents/new" className={buttonClass('accent')}>+ 자동구매</Link></div>
+      <AgentListPage />
+    </>}
   </div>
 }

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import type { PerformanceSummary } from '../../api/types'
 import type { AutomaticPurchase } from '../../api/commerce'
 import PosterImage from '../common/PosterImage'
 import Button from '../common/Button'
@@ -22,11 +23,12 @@ const VISIBLE_CHIPS = 5
  * 그대로 따라온다(설계 §3.2).
  */
 export default function AgentRunningCard({
-  agent, title, eventInfo, sessionStartsAt, finalSessionStartsAt, posterUrl, now, busy, onExtend, onCancel,
+  agent, title, eventInfo, performance, sessionStartsAt, finalSessionStartsAt, posterUrl, now, busy, onExtend, onCancel,
 }: {
   agent: AutomaticPurchase
   title: string
   eventInfo?: string
+  performance?: Pick<PerformanceSummary, 'posterUrl' | 'venueName' | 'startsOn' | 'endsOn'>
   sessionStartsAt?: string | null
   /** 공연 마지막 회차 시작 시각. 연장 상한이며 모르면 24시간만 본다(AP-REG-003). */
   finalSessionStartsAt?: string | null
@@ -105,6 +107,7 @@ export default function AgentRunningCard({
         agent={agent}
         title={title}
         eventInfo={eventInfo}
+        performance={performance}
         sessionStartsAt={sessionStartsAt}
         expiresLabel={recordAt(agent.expiresAt)}
         onClose={() => setSheetOpen(false)}
