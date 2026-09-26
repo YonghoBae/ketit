@@ -109,6 +109,30 @@ it('찜한 것이 없으면 둘러보기 경로를 준다', async () => {
   expect(screen.getByRole('link', { name: '공연 둘러보기' })).toHaveAttribute('href', '/')
 })
 
+// 포스터가 폭 전체인 카드 대신 작은 포스터 + 글의 행이다(S15P21B105-383).
+it('최근 본 탭은 행마다 언제 봤는지 적고 찜 탭은 적지 않는다', async () => {
+  stubApi({
+    '/api/performances/wishes': { items: [{ ...soldOut, wishedAt: '2025-09-16T12:00:00Z' }] },
+    '/api/performances/viewed': { items: [{ ...withListings, viewedAt: '2025-09-17T01:00:00Z', wished: false }] },
+  })
+  const router = createMemoryRouter([{ path: '/my/wishlist', element: <ApiWishlistPage /> }],
+    { initialEntries: ['/my/wishlist?tab=viewed'] })
+  render(<RouterProvider router={router} />)
+
+  const row = within((await screen.findAllByRole('listitem'))[0])
+  expect(row.getByRole('link', { name: '아이유 콘서트' })).toHaveAttribute('href', '/performances/7')
+  expect(row.getByText('대중음악 · KETIT 홀')).toBeInTheDocument()
+  expect(row.getByText('36,000')).toBeInTheDocument()
+  expect(row.getByRole('button', { name: '아이유 콘서트 찜하기' })).toBeInTheDocument()
+  const seen = row.getByText('2025년 9월 17일 봄')
+  expect(seen.tagName).toBe('TIME')
+  expect(seen).toHaveAttribute('dateTime', '2025-09-17T01:00:00Z')
+
+  await userEvent.setup().click(screen.getByRole('button', { name: '찜한 공연' }))
+  expect(await screen.findByText('연극 라면')).toBeInTheDocument()
+  expect(document.querySelector('li time')).toBeNull()
+})
+
 it('찜/최근 본 탭은 ?tab=viewed에 남고 모르는 값은 찜 탭이다', async () => {
   stubApi({
     '/api/performances/wishes': { items: [{ ...soldOut, wishedAt: '2026-09-16T12:00:00Z' }] },

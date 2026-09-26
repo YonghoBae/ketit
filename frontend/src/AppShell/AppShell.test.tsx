@@ -127,13 +127,14 @@ describe('mobile header', () => {
   })
 })
 
-describe('AI chatbot floating button', () => {
+describe('floating buttons (AI chatbot + recent/wish shortcut)', () => {
   it.each(['/', '/search', '/agents', '/my', '/my/wishlist'])(
     'shows on the main mobile surface %s',
     async (path) => {
       renderAt(path)
       if (path === '/my') await screen.findByText('제이엠')
       expect(screen.getByRole('link', { name: 'AI 티켓 챗봇 열기' })).toHaveAttribute('href', '/search/chat')
+      expect(screen.getByRole('link', { name: '최근 본·찜한 공연 보기' })).toHaveAttribute('href', '/my/wishlist?tab=viewed')
     },
   )
 
@@ -144,8 +145,16 @@ describe('AI chatbot floating button', () => {
       if (path === '/chat/thread-1') await screen.findByRole('alert')
       if (path === '/sell') await screen.findByLabelText('공연 검색')
       expect(screen.queryByRole('link', { name: 'AI 티켓 챗봇 열기' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('link', { name: '최근 본·찜한 공연 보기' })).not.toBeInTheDocument()
     },
   )
+
+  // 목업은 스토어의 최근 본 첫 항목(`recentlyViewed`)을 썸네일로 쓴다.
+  it('shows the latest viewed poster on the recent shortcut', () => {
+    renderAt('/')
+    const recent = screen.getByRole('link', { name: '최근 본·찜한 공연 보기' })
+    expect(recent.querySelector('img')).not.toBeNull()
+  })
 
   // 내리는 동안 카드 오른쪽(가격·하트·`나머지 N개 보기`)을 덮지 않게 접고, 올리면 되돌린다.
   it('folds away while scrolling down and returns on scroll up', () => {

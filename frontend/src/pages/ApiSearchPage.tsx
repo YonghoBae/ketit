@@ -107,7 +107,7 @@ export default function ApiSearchPage() {
 
       {/* 챗봇 진입점. 검색은 조건을 직접 고르는 화면이고 챗봇은 문장으로 묻는 화면이라
           별개다. 적어 둔 검색어가 있으면 들고 넘어간다.
-          모바일에는 `AiChatbotFab`이 같은 곳으로 가는 버튼을 띄우므로 md 이상에서만 보인다 —
+          모바일에는 `FloatingButtons`이 같은 곳으로 가는 버튼을 띄우므로 md 이상에서만 보인다 —
           그쪽 FAB이 `md:hidden`이라 이걸 지우면 데스크톱에 챗봇 진입점이 없어진다. */}
       <Link
         to={`/search/chat${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ''}`}

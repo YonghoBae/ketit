@@ -14,7 +14,8 @@ import NotificationBell from './NotificationBell'
 import { UnreadNotificationsProvider } from '../features/notifications/UnreadNotifications'
 import { UnreadChatsProvider } from '../features/chat/UnreadChats'
 import ScrollRestoration from './ScrollRestoration'
-import AiChatbotFab from './AiChatbotFab'
+import FloatingButtons from './FloatingButtons'
+import useLatestViewed from './useLatestViewed'
 import ErrorBoundary from '../features/common/ErrorBoundary'
 import SheetScreen from './SheetScreen'
 import { AdminDesktopNavigation, AdminHeader, AdminMobileNavigation } from './AdminNavigation'
@@ -323,18 +324,21 @@ export function parentFor(pathname: string): string | undefined {
 
 // `/agents/new`는 폼 끝의 `등록` 버튼이 FAB 자리와 겹친다 — 조건을 적는 중인 화면에서
 // 다른 곳으로 새는 입구를 둘 이유도 없다.
-const aiFabHiddenRoutes = [
+const fabHiddenRoutes = [
   '/search/chat', '/chat/*', '/trade/*', '/sell', '/sell/*', '/checkout/*',
   '/agents/new', '/agents/new/chat', '/agents/:agentId/chat',
 ]
 
-function showsAiFab(pathname: string, chrome: Chrome) {
-  return chrome.bottomNav && !aiFabHiddenRoutes.some((path) => matchPath(path, pathname))
+function showsFab(pathname: string, chrome: Chrome) {
+  return chrome.bottomNav && !fabHiddenRoutes.some((path) => matchPath(path, pathname))
 }
 
 export default function AppShell() {
   const { pathname } = useLocation()
   const chrome = chromeFor(pathname)
+  const fab = showsFab(pathname, chrome)
+  // 셸이 한 번 불러 두면 화면을 옮길 때마다 다시 받지 않는다(FAB는 라우트마다 붙었다 떨어진다).
+  const latestViewed = useLatestViewed()
   const isAdmin = Boolean(matchPath('/admin/*', pathname))
   const width = chrome.wide ? 'max-w-[1200px]' : 'max-w-3xl'
   const previousPath = useRef(pathname)
@@ -406,8 +410,11 @@ export default function AppShell() {
       {/* 푸터는 데스크톱 전용이다. 모바일에서는 세 링크(검색·채팅·알림)가 헤더와 하단 탭에
           이미 있어 중복이고, 원본 시안에도 푸터가 없다(2026-09-19 결정).
           바깥 div의 여백은 남긴다 — 하단 고정 탭이 마지막 콘텐츠를 덮지 않게 하는 자리다. */}
+      {/* 우하단 버튼이 둘로 쌓이면서 한 개일 때보다 52px 높아졌다. 그만큼 끝까지 내렸을 때 마지막
+          콘텐츠를 버튼 위로 올릴 자리를 둔다 — 한 개일 때보다 더 가리지 않게. */}
+      {fab && <div aria-hidden="true" className="h-14 shrink-0 md:hidden" />}
       {!chrome.hideFooter && <div className={chrome.bottomNav ? 'pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0' : 'pb-28 md:pb-0'}><div className="hidden md:block"><Footer width={width} /></div></div>}
-      {showsAiFab(pathname, chrome) && <AiChatbotFab />}
+      {fab && <FloatingButtons latestViewed={latestViewed} />}
       {isAdmin && <AdminMobileNavigation />}
       {chrome.bottomNav && <MobileBottomNav />}
     </div>
