@@ -287,3 +287,97 @@ describe('ApiAgentListPage 재조회', () => {
     expect(screen.getByText('매칭 대기')).toBeInTheDocument()
   })
 })
+
+// 끝난 자동구매가 이전 기록에 끝없이 쌓였다(AP-REG-011). 행은 서버에 남고 목록에서만 빠진다.
+describe('ApiAgentListPage 이전 기록 지우기', () => {
+  const performance = { id: 214, title: '레미제라블 내한공연' } as never
+
+  it('카드의 휴지통은 확인을 받고 그 한 건만 지운 뒤 목록을 다시 받는다', async () => {
+    const list = vi.spyOn(tradeApi, 'automaticPurchases')
+      .mockResolvedValueOnce({ items: [{ ...agent, status: 'EXPIRED' }], nextCursor: null, hasNext: false })
+      .mockResolvedValue({ items: [], nextCursor: null, hasNext: false })
+    vi.spyOn(catalogApi, 'performance').mockResolvedValue(performance)
+    const hide = vi.spyOn(tradeApi, 'hideAutomaticPurchase').mockResolvedValue(undefined)
+    render(<MemoryRouter initialEntries={['/agents?sub=ended']}><ApiAgentListPage /></MemoryRouter>)
+
+    // 그대로 두기는 아무것도 부르지 않는다.
+    await userEvent.click(await screen.findByRole('button', { name: '이 기록 삭제' }))
+    await userEvent.click(await screen.findByRole('button', { name: '그대로 두기' }))
+    expect(hide).not.toHaveBeenCalled()
+
+    await userEvent.click(screen.getByRole('button', { name: '이 기록 삭제' }))
+    expect(await screen.findByRole('dialog', { name: '이 기록을 지울까요?' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '지울게요' }))
+
+    await waitFor(() => expect(hide).toHaveBeenCalledWith('access-token', 41))
+    expect(await screen.findByText('이전 기록을 지웠어요.')).toBeInTheDocument()
+    expect(await screen.findByText('끝난 자동구매가 없어요')).toBeInTheDocument()
+    expect(list).toHaveBeenCalledTimes(2)
+  })
+
+  it('기록 비우기는 개수를 묻고 끝난 것을 한 번에 지운다', async () => {
+    vi.spyOn(tradeApi, 'automaticPurchases')
+      .mockResolvedValueOnce({ items: [
+        { ...agent, id: 41, status: 'EXPIRED' }, { ...agent, id: 42, status: 'CANCELLED' }, { ...agent, id: 43, status: 'ACTIVE' },
+      ], nextCursor: null, hasNext: false })
+      .mockResolvedValue({ items: [{ ...agent, id: 43, status: 'ACTIVE' }], nextCursor: null, hasNext: false })
+    vi.spyOn(catalogApi, 'performance').mockResolvedValue(performance)
+    const hideEnded = vi.spyOn(tradeApi, 'hideEndedAutomaticPurchases').mockResolvedValue({ hiddenCount: 2 })
+    render(<MemoryRouter initialEntries={['/agents?sub=ended']}><ApiAgentListPage /></MemoryRouter>)
+
+    await userEvent.click(await screen.findByRole('button', { name: '기록 비우기' }))
+    expect(await screen.findByRole('dialog', { name: '끝난 자동구매 2개를 목록에서 지울까요?' })).toBeInTheDocument()
+    expect(screen.getByText('결제·주문 기록은 그대로 남아요. 진행 중인 자동구매는 지우지 않아요.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '비울게요' }))
+
+    await waitFor(() => expect(hideEnded).toHaveBeenCalledWith('access-token'))
+    expect(await screen.findByText('끝난 자동구매 2개를 목록에서 지웠어요.')).toBeInTheDocument()
+    expect(await screen.findByText('끝난 자동구매가 없어요')).toBeInTheDocument()
+    // 기록이 없으면 비우기 버튼도 없다.
+    expect(screen.queryByRole('button', { name: '기록 비우기' })).not.toBeInTheDocument()
+  })
+
+  it('첫 페이지 뒤에 더 있으면 개수 대신 모두라고 묻는다', async () => {
+    vi.spyOn(tradeApi, 'automaticPurchases').mockResolvedValue({ items: [{ ...agent, status: 'EXPIRED' }], nextCursor: 'next', hasNext: true })
+    vi.spyOn(catalogApi, 'performance').mockResolvedValue(performance)
+    render(<MemoryRouter initialEntries={['/agents?sub=ended']}><ApiAgentListPage /></MemoryRouter>)
+
+    await userEvent.click(await screen.findByRole('button', { name: '기록 비우기' }))
+    expect(await screen.findByRole('dialog', { name: '끝난 자동구매를 모두 목록에서 지울까요?' })).toBeInTheDocument()
+  })
+
+  it('진행 중 탭에는 지우기 버튼이 없다', async () => {
+    vi.spyOn(tradeApi, 'automaticPurchases').mockResolvedValue({ items: [
+      { ...agent, id: 41, status: 'ACTIVE' }, { ...agent, id: 42, status: 'EXPIRED' },
+    ], nextCursor: null, hasNext: false })
+    vi.spyOn(catalogApi, 'performance').mockResolvedValue(performance)
+    render(<MemoryRouter><ApiAgentListPage /></MemoryRouter>)
+
+    expect(await screen.findByRole('button', { name: '레미제라블 내한공연 1시간 연장' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '이 기록 삭제' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '기록 비우기' })).not.toBeInTheDocument()
+  })
+
+  it('지우기가 거절되면 이유를 말하고 목록을 다시 받는다', async () => {
+    const list = vi.spyOn(tradeApi, 'automaticPurchases').mockResolvedValue({ items: [{ ...agent, status: 'EXPIRED' }], nextCursor: null, hasNext: false })
+    vi.spyOn(catalogApi, 'performance').mockResolvedValue(performance)
+    vi.spyOn(tradeApi, 'hideAutomaticPurchase').mockRejectedValue(new ApiError(409, 'AGENT_NOT_HIDEABLE', 'nope'))
+    render(<MemoryRouter initialEntries={['/agents?sub=ended']}><ApiAgentListPage /></MemoryRouter>)
+
+    await userEvent.click(await screen.findByRole('button', { name: '이 기록 삭제' }))
+    await userEvent.click(await screen.findByRole('button', { name: '지울게요' }))
+
+    expect(await screen.findByText('진행 중인 자동구매는 지울 수 없어요. 먼저 취소해 주세요.')).toBeInTheDocument()
+    expect(list).toHaveBeenCalledTimes(2)
+  })
+
+  // 재등록본을 지우면 목록의 sourceAgentId로는 원본이 재등록됐는지 모른다 — 서버의 recreated를 본다.
+  it('재등록본이 목록에 없어도 서버가 recreated라 하면 재등록 버튼을 그리지 않는다', async () => {
+    vi.spyOn(tradeApi, 'automaticPurchases').mockResolvedValue({ items: [{ ...agent, status: 'EXPIRED', recreated: true }], nextCursor: null, hasNext: false })
+    vi.spyOn(catalogApi, 'performance').mockResolvedValue(performance)
+    render(<MemoryRouter initialEntries={['/agents?sub=ended']}><ApiAgentListPage /></MemoryRouter>)
+
+    expect(await screen.findByText('이미 다시 등록했어요')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '같은 조건으로 다시 등록' })).not.toBeInTheDocument()
+  })
+})

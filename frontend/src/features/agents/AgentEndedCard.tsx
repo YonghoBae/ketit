@@ -4,6 +4,7 @@ import Button from '../common/Button'
 import { buttonClass } from '../common/buttonStyles'
 import { dayOnly } from '../common/datetime'
 import { cardClass } from '../my/ui'
+import { TrashIcon } from '../../AppShell/icons'
 import { conditionChips } from './agentConditions'
 
 const LABEL: Record<string, string> = {
@@ -51,7 +52,7 @@ const reasonFor = (item: AutomaticPurchase) =>
  * 등록일로 대신한다 — 만료 예정 시각을 종결 카드에 박는 것보다 정직하다(설계 §3.5).
  */
 export default function AgentEndedCard({
-  agent, title, eventInfo, busy, recreated, onRecreate,
+  agent, title, eventInfo, busy, recreated, onRecreate, onHide,
 }: {
   agent: AutomaticPurchase
   title: string
@@ -60,6 +61,8 @@ export default function AgentEndedCard({
   /** 이 원본으로 이미 재생성한 자동구매가 목록에 있는가(AP-REG-007, 원본당 재생성 한 번). */
   recreated?: boolean
   onRecreate: () => void
+  /** 목록에서 지우기(`AP-REG-011`). 확인은 목록이 모달로 받는다 — 되돌리는 API가 없다. */
+  onHide?: () => void
 }) {
   const chips = conditionChips(agent).slice(0, 2)
   const reason = reasonFor(agent)
@@ -67,9 +70,16 @@ export default function AgentEndedCard({
     <article className={`${cardClass} grid gap-2.5`}>
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0"><h3 className="line-clamp-2 text-sm font-bold text-ink [overflow-wrap:anywhere]">{title}</h3>{eventInfo && <p className="mt-1 truncate text-xs text-ink-secondary">{eventInfo}</p>}</div>
-        <span className={`shrink-0 rounded-pill px-2 py-0.5 text-[11px] font-extrabold ${TONE[agent.status] ?? TONE.CANCELLED}`}>
-          {LABEL[agent.status] ?? agent.status}
-        </span>
+        <div className="flex shrink-0 items-start gap-1">
+          <span className={`rounded-pill px-2 py-0.5 text-[11px] font-extrabold ${TONE[agent.status] ?? TONE.CANCELLED}`}>
+            {LABEL[agent.status] ?? agent.status}
+          </span>
+          {/* 44px 터치 영역은 두되 카드 머리 높이는 늘리지 않는다 — 음수 여백으로 모서리에 붙인다. */}
+          {onHide && <button type="button" aria-label="이 기록 삭제" disabled={busy} onClick={onHide}
+            className="-mr-2 -mt-2.5 grid size-11 place-items-center rounded-md text-ink-secondary hover:bg-soft disabled:opacity-50">
+            <TrashIcon className="size-[18px]" />
+          </button>}
+        </div>
       </div>
       <div className="flex flex-wrap gap-1.5">
         {chips.map((chip, index) => (

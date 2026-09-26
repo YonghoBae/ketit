@@ -13,6 +13,11 @@ export type AutomaticPurchase = {
   deliveryMethods: ('PIN' | 'ONSITE' | 'SHIPPING' | 'OTHER')[]
   minSellerReviewScore: number | null; createdAt: string; orderId: number | null
   sourceAgentId: number | null
+  /**
+   * 이 자동구매로 이미 재등록했는가(`AP-REG-007`). 재등록본을 목록에서 지웠거나(`AP-REG-011`)
+   * 다른 페이지에 있어도 참이다 — 목록의 `sourceAgentId`만으로는 그 경우를 알아볼 수 없다.
+   */
+  recreated?: boolean
   payment?: { state: string; totalAmount?: number } | null
 }
 
@@ -69,7 +74,7 @@ export type LinkedAccountRegistration = {
 }
 
 export type AutomaticPurchaseCreateRequest = Omit<AutomaticPurchase,
-  'id' | 'status' | 'version' | 'createdAt' | 'orderId' | 'payment' | 'sourceAgentId'>
+  'id' | 'status' | 'version' | 'createdAt' | 'orderId' | 'payment' | 'sourceAgentId' | 'recreated'>
 
 export type Order = {
   id: number; listingId: number; buyerId: number; sellerId: number; status: OrderStatus
@@ -286,6 +291,10 @@ export const tradeApi = {
   updateAutomaticPurchase: (token: string, id: number, body: Record<string, unknown>) => apiRequest<AutomaticPurchase>(`/api/automatic-purchases/${id}`, { method: 'PATCH', token, body }),
   extendAutomaticPurchase: (token: string, id: number, body: Record<string, unknown>) => apiRequest<AutomaticPurchase>(`/api/automatic-purchases/${id}/extend`, { method: 'POST', token, body }),
   cancelAutomaticPurchase: (token: string, id: number, version: number) => apiRequest<void>(`/api/automatic-purchases/${id}${toQuery({ version })}`, { method: 'DELETE', token }),
+  /** 끝난 자동구매 하나를 목록에서 지운다(`AP-REG-011`). 행·상태는 남고 되돌리는 API는 없다. */
+  hideAutomaticPurchase: (token: string, id: number) => apiRequest<void>(`/api/automatic-purchases/${id}/hide`, { method: 'POST', token }),
+  /** 끝난 자동구매를 전부 목록에서 지운다. 진행 중인 것은 남는다. */
+  hideEndedAutomaticPurchases: (token: string) => apiRequest<{ hiddenCount: number }>('/api/automatic-purchases/hide-ended', { method: 'POST', token }),
   recreateAutomaticPurchase: (token: string, id: number, body: { expiresAt: string; paymentMethodId?: number }, idempotencyKey = createIdempotencyKey()) => apiRequest<AutomaticPurchase>(`/api/automatic-purchases/${id}/recreate`, { method: 'POST', token, body, idempotencyKey }),
   purchaseListing: (token: string, listingId: number, body: CheckoutPayment, idempotencyKey = createIdempotencyKey()) => apiRequest<PurchaseResult>(`/api/listings/${listingId}/purchase`, { method: 'POST', token, body, idempotencyKey }),
   purchaseOffer: (token: string, offerId: number, body: OfferCheckoutPayment, idempotencyKey = createIdempotencyKey()) => apiRequest<PurchaseResult & { priceOfferId?: number }>(`/api/price-offers/${offerId}/purchase`, { method: 'POST', token, body, idempotencyKey }),

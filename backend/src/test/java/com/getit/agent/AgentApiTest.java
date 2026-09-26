@@ -744,6 +744,144 @@ class AgentApiTest {
         org.assertj.core.api.Assertions.assertThat(countAgents()).isEqualTo(1);
     }
 
+    // ---- 목록에서 숨김(AP-REG-011) -----------------------------------------
+
+    @Test
+    @DisplayName("종결된 에이전트를 숨기면 204이고 목록에서 빠지지만 상태·version·상세는 그대로다")
+    void hideEndedAgent() throws Exception {
+        long agentId = createAgent();
+        jdbcClient.sql("UPDATE agent SET status = 'EXPIRED' WHERE id = :id").param("id", agentId).update();
+
+        mockMvc.perform(hide(agentId, token)).andExpect(status().isNoContent());
+
+        mockMvc.perform(get("/api/automatic-purchases").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items").isEmpty());
+        // 상태로 걸러도 숨긴 것은 나오지 않는다.
+        mockMvc.perform(get("/api/automatic-purchases?status=EXPIRED").header("Authorization", "Bearer " + token))
+                .andExpect(jsonPath("$.items").isEmpty());
+        // 행을 지우지 않는다 — 상세는 계속 열리고 상태와 version이 바뀌지 않는다.
+        mockMvc.perform(get("/api/automatic-purchases/" + agentId).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("EXPIRED"))
+                .andExpect(jsonPath("$.version").value(0))
+                .andExpect(jsonPath("$.allowedActions", org.hamcrest.Matchers.containsInAnyOrder("RECREATE", "HIDE")));
+        org.assertj.core.api.Assertions.assertThat(hiddenAtOf(agentId)).isNotNull();
+    }
+
+    @Test
+    @DisplayName("진행 중인 에이전트는 숨길 수 없고 아무것도 바뀌지 않는다")
+    void hideInProgressIsConflict() throws Exception {
+        long agentId = createAgent();
+
+        mockMvc.perform(hide(agentId, token))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("AGENT_NOT_HIDEABLE"));
+
+        jdbcClient.sql("UPDATE agent SET status = 'PAYMENT_PENDING' WHERE id = :id").param("id", agentId).update();
+        mockMvc.perform(hide(agentId, token))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("AGENT_NOT_HIDEABLE"));
+
+        org.assertj.core.api.Assertions.assertThat(hiddenAtOf(agentId)).isNull();
+    }
+
+    @Test
+    @DisplayName("타인 에이전트 숨김은 403, 없는 에이전트는 404다")
+    void hideOwnership() throws Exception {
+        long agentId = createAgent();
+        jdbcClient.sql("UPDATE agent SET status = 'CANCELLED' WHERE id = :id").param("id", agentId).update();
+
+        mockMvc.perform(hide(agentId, otherToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        mockMvc.perform(hide(999999L, token))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("AGENT_NOT_FOUND"));
+
+        org.assertj.core.api.Assertions.assertThat(hiddenAtOf(agentId)).isNull();
+    }
+
+    @Test
+    @DisplayName("이미 숨긴 것을 다시 숨겨도 204이고 처음 숨긴 시각이 남는다")
+    void hideIsIdempotent() throws Exception {
+        long agentId = createAgent();
+        jdbcClient.sql("UPDATE agent SET status = 'CANCELLED' WHERE id = :id").param("id", agentId).update();
+
+        mockMvc.perform(hide(agentId, token)).andExpect(status().isNoContent());
+        Instant first = hiddenAtOf(agentId);
+        mockMvc.perform(hide(agentId, token)).andExpect(status().isNoContent());
+
+        org.assertj.core.api.Assertions.assertThat(hiddenAtOf(agentId)).isEqualTo(first);
+    }
+
+    @Test
+    @DisplayName("한 번에 숨기면 본인의 종결된 것만 숨기고 개수를 주며 진행 중인 것은 남는다")
+    void hideAllEnded() throws Exception {
+        long done = createAgent();
+        jdbcClient.sql("UPDATE agent SET status = 'DONE' WHERE id = :id").param("id", done).update();
+        long failed = createAgent();
+        jdbcClient.sql("UPDATE agent SET status = 'PAYMENT_FAILED' WHERE id = :id").param("id", failed).update();
+        long active = createAgent();
+        // 남의 종결 에이전트는 건드리지 않는다.
+        jdbcClient.sql("""
+                INSERT INTO agent (user_id, payment_method_id, performance_id, max_unit_price, quantity,
+                                   seat_grades, zones, delivery_methods, expires_at, status, version,
+                                   created_at, updated_at)
+                VALUES (:user, :card, :performance, 50000, 1, '[]', '[]', '[]', NOW(6), 'EXPIRED', 0,
+                        NOW(6), NOW(6))
+                """).param("user", OTHER).param("card", OTHER_CARD).param("performance", PERFORMANCE).update();
+
+        mockMvc.perform(post("/api/automatic-purchases/hide-ended").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hiddenCount").value(2));
+
+        mockMvc.perform(get("/api/automatic-purchases").header("Authorization", "Bearer " + token))
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(active));
+        mockMvc.perform(get("/api/automatic-purchases").header("Authorization", "Bearer " + otherToken))
+                .andExpect(jsonPath("$.items.length()").value(1));
+        // 다시 눌러도 새로 숨길 것이 없다.
+        mockMvc.perform(post("/api/automatic-purchases/hide-ended").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hiddenCount").value(0));
+        // 숨김은 version을 올리지 않는다.
+        mockMvc.perform(get("/api/automatic-purchases/" + done).header("Authorization", "Bearer " + token))
+                .andExpect(jsonPath("$.status").value("DONE"))
+                .andExpect(jsonPath("$.version").value(0))
+                // DONE은 재생성 대상이 아니지만 숨길 수는 있다.
+                .andExpect(jsonPath("$.allowedActions", org.hamcrest.Matchers.contains("HIDE")));
+    }
+
+    @Test
+    @DisplayName("숨겨도 재생성 판정은 그대로다 — 숨긴 원본은 다시 재생성할 수 없고 재생성본을 숨겨도 원본은 recreated다")
+    void hidingKeepsRecreationRule() throws Exception {
+        long source = createAgent();
+        jdbcClient.sql("UPDATE agent SET status = 'PAYMENT_FAILED' WHERE id = :id").param("id", source).update();
+        String created = mockMvc.perform(recreate(source, "hide-recreate-1"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.recreated").value(false))
+                .andReturn().getResponse().getContentAsString();
+        long copy = Long.parseLong(created.replaceAll(".*\"id\"\\s*:\\s*(\\d+).*", "$1"));
+
+        // 재생성본이 끝나 숨겨져도 원본은 이미 재생성된 것으로 보인다.
+        jdbcClient.sql("UPDATE agent SET status = 'EXPIRED' WHERE id = :id").param("id", copy).update();
+        mockMvc.perform(hide(copy, token)).andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/automatic-purchases").header("Authorization", "Bearer " + token))
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(source))
+                .andExpect(jsonPath("$.items[0].recreated").value(true));
+
+        // 원본을 숨겨도 재생성 1회는 이미 쓴 것이다(AP-REG-007).
+        mockMvc.perform(hide(source, token)).andExpect(status().isNoContent());
+        mockMvc.perform(recreate(source, "hide-recreate-2"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("AGENT_ALREADY_RECREATED"));
+        mockMvc.perform(get("/api/automatic-purchases/" + source).header("Authorization", "Bearer " + token))
+                .andExpect(jsonPath("$.recreated").value(true));
+        org.assertj.core.api.Assertions.assertThat(countAgents()).isEqualTo(2);
+    }
+
     @Test
     @DisplayName("일시정지 경로는 존재하지 않는다")
     void pauseDoesNotExist() throws Exception {
@@ -790,6 +928,19 @@ class AgentApiTest {
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         return Long.parseLong(response.replaceAll(".*\"id\"\\s*:\\s*(\\d+).*", "$1"));
+    }
+
+    private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder hide(
+            long agentId, String bearer) {
+        return post("/api/automatic-purchases/" + agentId + "/hide").header("Authorization", "Bearer " + bearer);
+    }
+
+    private Instant hiddenAtOf(long agentId) {
+        return jdbcClient.sql("SELECT hidden_at FROM agent WHERE id = :id")
+                .param("id", agentId)
+                .query((rs, n) -> Utc.fromDb(rs, "hidden_at"))
+                // NULL이 정상 값이라 single()을 쓰지 않는다.
+                .list().get(0);
     }
 
     private long countAgents() {

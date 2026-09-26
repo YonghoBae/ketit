@@ -57,4 +57,16 @@ public enum AgentStatus {
      * 결과가 나오기 전에 새 에이전트를 받으면 같은 공연에 청구가 둘 걸릴 수 있다.
      */
     public static final Set<AgentStatus> IN_PROGRESS = EnumSet.of(ACTIVE, PAYMENT_PENDING);
+
+    /**
+     * 소유자가 목록에서 숨길 수 있는 상태 — {@link #IN_PROGRESS}가 아닌 다섯 종결 상태다({@code AP-REG-011}).
+     *
+     * <p>진행 중인 것을 숨기면 결제가 걸린 자동구매가 화면에서 사라진다. {@code DONE}은 재생성
+     * 대상이 아니지만 숨길 수는 있다 — 주문은 주문 목록에 그대로 남는다.
+     */
+    public static final Set<AgentStatus> HIDEABLE = EnumSet.complementOf(EnumSet.of(ACTIVE, PAYMENT_PENDING));
+
+    public boolean isHideable() {
+        return HIDEABLE.contains(this);
+    }
 }

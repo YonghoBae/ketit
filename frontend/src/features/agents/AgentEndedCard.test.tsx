@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import type { AutomaticPurchase } from '../../api/commerce'
@@ -84,5 +85,19 @@ describe('AgentEndedCard', () => {
     const title = screen.getByRole('heading', { level: 3, name: '인사이드 미' })
     expect(title).toHaveClass('line-clamp-2')
     expect(title).not.toHaveClass('truncate')
+  })
+
+  // 목록에서 지우기(AP-REG-011). 44px 터치 영역이고 누르면 목록이 확인을 받는다.
+  it('지우기 버튼은 onHide를 줄 때만 그리고 누르면 부른다', async () => {
+    const onHide = vi.fn()
+    const { unmount } = wrap(<AgentEndedCard agent={agent} title="인사이드 미" busy={false} onRecreate={vi.fn()} />)
+    expect(screen.queryByRole('button', { name: '이 기록 삭제' })).not.toBeInTheDocument()
+    unmount()
+
+    wrap(<AgentEndedCard agent={agent} title="인사이드 미" busy={false} onRecreate={vi.fn()} onHide={onHide} />)
+    const button = screen.getByRole('button', { name: '이 기록 삭제' })
+    expect(button).toHaveClass('size-11')
+    await userEvent.click(button)
+    expect(onHide).toHaveBeenCalledOnce()
   })
 })

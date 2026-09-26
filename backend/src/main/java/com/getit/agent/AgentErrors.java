@@ -60,6 +60,16 @@ public final class AgentErrors {
                 "이 공연엔 이미 자동구매가 걸려 있어요. 목록에서 조건을 바꾸거나 취소한 뒤 다시 등록해 주세요.");
     }
 
+    /**
+     * 진행 중({@code ACTIVE}·{@code PAYMENT_PENDING})인 에이전트는 목록에서 숨길 수 없다({@code AP-REG-011}).
+     *
+     * <p>값이 아니라 지금 상태와 부딪친 것이라 409다. 멈추려면 먼저 취소한다.
+     */
+    public static ApiException agentNotHideable() {
+        return ApiException.of(HttpStatus.CONFLICT, "AGENT_NOT_HIDEABLE",
+                "진행 중인 자동구매는 지울 수 없어요. 먼저 취소해 주세요.");
+    }
+
     public static ApiException paymentMethodNotFound() {
         return ApiException.of(HttpStatus.NOT_FOUND, "PAYMENT_METHOD_NOT_FOUND",
                 "결제수단을 찾을 수 없습니다.");

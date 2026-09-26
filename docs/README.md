@@ -9,7 +9,7 @@ GETIT은 티켓 중고거래 플랫폼이다. 일반거래·더치옥션·조건
 | 문서 | 무엇이 들어있나 | 언제 보나 |
 |---|---|---|
 | [`superpowers/specs/2026-08-25-getit-design.md`](superpowers/specs/2026-08-25-getit-design.md) | 전체 설계 원본. 전제·아키텍처·거래 모델·상태머신·수수료·테스트 전략 | 처음 합류했을 때, 그리고 "왜 이렇게 설계했나"를 알아야 할 때 |
-| [`requirements/automatic-purchase-requirements.md`](requirements/automatic-purchase-requirements.md) | 자동구매(예약구매) 요구사항 49개 `AP-*`. 상태 어휘, 매칭·카드결제·복구·알림·정산 연계 | 자동구매 관련 어떤 작업이든. 상태 어휘의 정본 |
+| [`requirements/automatic-purchase-requirements.md`](requirements/automatic-purchase-requirements.md) | 자동구매(예약구매) 요구사항 51개 `AP-*`. 상태 어휘, 매칭·카드결제·복구·알림·정산 연계 | 자동구매 관련 어떤 작업이든. 상태 어휘의 정본 |
 | [`requirements/escrow-order-requirements.md`](requirements/escrow-order-requirements.md) | 주문 생명주기와 수동구매·제안가 결제 요구사항 36개 `ESCROW-*`, 분쟁, 금액 계산, 취소 페널티·포인트 | 주문 상태 전이, 분쟁, 에스크로 금액, 판매자 취소 페널티. **HTTP 오류코드 관례(§1.2)도 여기** |
 | [`requirements/account-requirements.md`](requirements/account-requirements.md) | 회원·인증·프로필·리뷰·알림함·판매자 제재 요구사항 45개 `ACC-*` | 로그인, 휴대전화 인증, 신뢰점수, 제재 표시 |
 | [`requirements/listing-requirements.md`](requirements/listing-requirements.md) | 매물 등록·수정·좌석·배송·더치옥션·홈 DUTCH·홈 최신 매물·티켓 OCR 자동 채움 요구사항 44개 `LIST-*`(등록에는 판매자 인증 계좌가 필요하다) | 매물 등록 폼, 매물 상태 전이, 더치 가격·홈 노출 규칙, OCR 자동 채움 |
@@ -17,7 +17,7 @@ GETIT은 티켓 중고거래 플랫폼이다. 일반거래·더치옥션·조건
 | [`requirements/search-requirements.md`](requirements/search-requirements.md) | 검색 필터·정렬·검색 챗봇 요구사항 44개 `SRCH-*`. 줄거리·분위기 주제를 공연 집합으로 해석하는 규칙 포함(2026-09-25) | 검색 화면, 필터 조합, 챗봇 |
 | [`requirements/performance-catalog-requirements.md`](requirements/performance-catalog-requirements.md) | 공연·회차 카탈로그, KOPIS 야간 적재, 정가 검증, 공연 탐색·공식 구역·포스터 이미지 전달·소개 이미지 줄거리 요구사항 57개 `PERF-*` | 공연 탐색·회차 선택·정가 상한 |
 | [`erd/getit-erd.md`](erd/getit-erd.md) | 플랫폼 스키마 전체. 엔터티 34개의 컬럼·제약·인덱스·상태 전이표(포인트·취소 페널티 포함) | 테이블/엔티티/마이그레이션을 만들 때. 컬럼 이름의 유일한 정본 |
-| [`api/trade-api.md`](api/trade-api.md) | 결제수단·연결계좌·에이전트·주문·관리자 엔드포인트 27개 + **공통 규약(§1)** | 자동구매 API. 인증·페이지네이션·`version`·`Idempotency-Key`·오류 형태의 정본 |
+| [`api/trade-api.md`](api/trade-api.md) | 결제수단·연결계좌·에이전트·주문·관리자 엔드포인트 29개 + **공통 규약(§1)** | 자동구매 API. 인증·페이지네이션·`version`·`Idempotency-Key`·오류 형태의 정본 |
 | [`api/account-api.md`](api/account-api.md) | 계정·프로필·리뷰·알림·포인트 내역·웹 푸시 구독 엔드포인트 29개 | 회원 관련 API |
 | [`api/offer-chat-api.md`](api/offer-chat-api.md) | 채팅·가격제안 엔드포인트 13개(채팅방 개설 엔드포인트 없음 — 방은 결제 시 서버가 만든다) | 채팅/제안 API |
 | [`api/listing-api.md`](api/listing-api.md) | 매물 엔드포인트 10개(홈 DUTCH·홈 최신 매물·티켓 OCR 자동 채움 포함) + 매물 측 스케줄러 | 매물 API |

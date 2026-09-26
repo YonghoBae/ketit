@@ -50,6 +50,8 @@ const errorMessages: Record<string, string> = {
   AGENT_ALREADY_RECREATED: '이미 같은 조건으로 다시 등록했어요. 새 조건으로 등록해주세요.',
   // 같은 공연에 진행 중인 다른 자동구매가 있다(`AP-REG-010`). 원본이 끝났어도 재등록은 이 제한을 받는다.
   [ONE_PER_PERFORMANCE_CODE]: ONE_PER_PERFORMANCE_MESSAGE,
+  // 버튼은 이전 기록에만 있어 평소엔 닿지 않는다. 낡은 목록에서 눌렀을 때의 안전망이다(AP-REG-011).
+  AGENT_NOT_HIDEABLE: '진행 중인 자동구매는 지울 수 없어요. 먼저 취소해 주세요.',
   VERSION_CONFLICT: '다른 곳에서 먼저 변경됐습니다. 최신 목록을 다시 불러왔어요.',
   IDEMPOTENCY_KEY_REUSED: '요청 내용이 변경되었습니다. 다시 시도해주세요.',
   IDEMPOTENCY_REQUEST_IN_PROGRESS: '이전 요청을 처리하고 있습니다. 잠시 후 다시 시도해주세요.',
@@ -82,6 +84,12 @@ export default function ApiAgentListPage({ showCreateAction = false }: { showCre
   const [busyId, setBusyId] = useState<number | null>(null)
   const [notice, setNotice] = useState((location.state as { notice?: string } | null)?.notice ?? '')
   const [cancelTarget, setCancelTarget] = useState<AutomaticPurchase | null>(null)
+  /** 목록에서 지울 이전 기록 한 건, 또는 `기록 비우기` 확인 중인지(`AP-REG-011`). 되돌리는 API가 없어 둘 다 확인을 받는다. */
+  const [hideTarget, setHideTarget] = useState<AutomaticPurchase | null>(null)
+  const [clearOpen, setClearOpen] = useState(false)
+  const [clearing, setClearing] = useState(false)
+  /** 첫 페이지 뒤에 더 있는가. 그러면 `기록 비우기`가 지울 개수를 화면이 모른다 — 서버는 전부 지운다. */
+  const [hasMore, setHasMore] = useState(false)
 
   // 1분에 한 번만 올린다. 카드마다 타이머를 두지 않는다(설계 §3.4).
   const [now, setNow] = useState(() => Date.now())
@@ -109,6 +117,7 @@ export default function ApiAgentListPage({ showCreateAction = false }: { showCre
         }
       })
       setItems(page.items)
+      setHasMore(page.hasNext)
       setTitles(Object.fromEntries(performances.map((item) => [item.id, item.title])))
       setPosters(Object.fromEntries(performances.map((item) => [item.id, item.posterUrl])))
       setVenues(Object.fromEntries(performances.map((item) => [item.id, item.venueName])))
@@ -174,6 +183,29 @@ export default function ApiAgentListPage({ showCreateAction = false }: { showCre
     } finally { setBusyId(null) }
   }
 
+  /**
+   * 이전 기록 지우기. 행과 상태는 서버에 남고 목록에서만 빠진다(`AP-REG-011`) — 결제·주문 기록과
+   * 재등록 1회 판정도 그대로다. 409(`AGENT_NOT_HIDEABLE`)면 들고 있던 목록이 낡은 것이라 새로 받는다.
+   */
+  async function hide(target: { one: AutomaticPurchase } | { all: true }) {
+    if (!token) return
+    if ('one' in target) setBusyId(target.one.id); else setClearing(true)
+    setError(null)
+    try {
+      if ('one' in target) {
+        await tradeApi.hideAutomaticPurchase(token, target.one.id)
+        setNotice('이전 기록을 지웠어요.')
+      } else {
+        const { hiddenCount } = await tradeApi.hideEndedAutomaticPurchases(token)
+        setNotice(`끝난 자동구매 ${hiddenCount}개를 목록에서 지웠어요.`)
+      }
+      await load()
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 409) await load()
+      setError(cause)
+    } finally { setBusyId(null); setClearing(false) }
+  }
+
   const running = items.filter((item) => RUNNING.has(item.status))
   const ended = items.filter((item) => !RUNNING.has(item.status))
   const shown = tab === 'running' ? running : ended
@@ -182,6 +214,7 @@ export default function ApiAgentListPage({ showCreateAction = false }: { showCre
   // 등록이 아니라서 자동구매가 하나도 없는 첫 사용자에게만 같은 안내를 준다.
   const offerCreate = items.length === 0 || (tab === 'running' && showCreateAction)
   // 이미 재생성된 원본은 목록에서 알아본다 — 다시 눌러도 409만 나는 버튼을 지운다(AP-REG-007).
+  // 서버가 준 `recreated`가 정본이다 — 재등록본을 지웠거나 다음 페이지에 있으면 목록으로는 모른다.
   const recreatedSources = new Set(items.map((item) => item.sourceAgentId).filter((id): id is number => id !== null))
 
   return <div className="grid gap-5">
@@ -203,6 +236,12 @@ export default function ApiAgentListPage({ showCreateAction = false }: { showCre
           { id: 'ended', label: '이전 기록', count: ended.length },
         ]}
       />
+      {tab === 'ended' && ended.length > 0 && <div className="-my-2 flex justify-end">
+        <button type="button" disabled={clearing} onClick={() => setClearOpen(true)}
+          className="min-h-11 rounded-md px-2 text-sm font-bold text-ink-secondary hover:text-ink disabled:opacity-50">
+          기록 비우기
+        </button>
+      </div>}
       {shown.length === 0
         ? <div className={`${cardClass} grid justify-items-center gap-2 px-6 py-10 text-center`}>
             <p className="text-base font-bold text-ink">
@@ -224,7 +263,8 @@ export default function ApiAgentListPage({ showCreateAction = false }: { showCre
               }
               return <AgentEndedCard key={item.id} agent={item} title={title} busy={busyId === item.id}
                 eventInfo={eventInfoOf(item)}
-                recreated={recreatedSources.has(item.id)} onRecreate={() => void mutate(item.id, 'recreate')} />
+                recreated={item.recreated === true || recreatedSources.has(item.id)} onRecreate={() => void mutate(item.id, 'recreate')}
+                onHide={() => setHideTarget(item)} />
             })}
             {tab === 'running' && showCreateAction && <Link to="/agents/new"
               className="flex min-h-14 items-center justify-center gap-2 rounded-md border-2 border-dashed border-line px-4 py-3 text-sm font-bold text-ink-secondary transition-colors hover:border-green-deep hover:bg-green-soft hover:text-green-deep">
@@ -243,6 +283,34 @@ export default function ApiAgentListPage({ showCreateAction = false }: { showCre
         <Button variant="secondary" onClick={() => setCancelTarget(null)}>그대로 두기</Button>
         <Button variant="danger" onClick={() => { const target = cancelTarget; setCancelTarget(null); if (target) void mutate(target.id, 'cancel') }}>
           취소할게요
+        </Button>
+      </div>
+    </Modal>
+    <Modal
+      open={hideTarget !== null}
+      onClose={() => setHideTarget(null)}
+      title="이 기록을 지울까요?"
+      placement="bottom"
+    >
+      <p className="text-sm text-ink-secondary">목록에서만 지워지고 결제·주문 기록은 그대로 남아요. 지운 기록은 다시 볼 수 없어요.</p>
+      <div className="mt-5 flex gap-2">
+        <Button variant="secondary" onClick={() => setHideTarget(null)}>그대로 두기</Button>
+        <Button variant="danger" onClick={() => { const target = hideTarget; setHideTarget(null); if (target) void hide({ one: target }) }}>
+          지울게요
+        </Button>
+      </div>
+    </Modal>
+    <Modal
+      open={clearOpen}
+      onClose={() => setClearOpen(false)}
+      title={hasMore ? '끝난 자동구매를 모두 목록에서 지울까요?' : `끝난 자동구매 ${ended.length}개를 목록에서 지울까요?`}
+      placement="bottom"
+    >
+      <p className="text-sm text-ink-secondary">결제·주문 기록은 그대로 남아요. 진행 중인 자동구매는 지우지 않아요.</p>
+      <div className="mt-5 flex gap-2">
+        <Button variant="secondary" onClick={() => setClearOpen(false)}>그대로 두기</Button>
+        <Button variant="danger" onClick={() => { setClearOpen(false); void hide({ all: true }) }}>
+          비울게요
         </Button>
       </div>
     </Modal>
