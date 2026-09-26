@@ -295,9 +295,11 @@ export function chromeFor(pathname: string): Chrome {
   return chromeByRoute.find((r) => matchPath(r.path, pathname))?.chrome ?? defaultChrome
 }
 
+// `/agents/new`는 폼 끝의 `등록` 버튼이 FAB 자리와 겹친다 — 조건을 적는 중인 화면에서
+// 다른 곳으로 새는 입구를 둘 이유도 없다.
 const aiFabHiddenRoutes = [
   '/search/chat', '/chat/*', '/trade/*', '/sell', '/sell/*', '/checkout/*',
-  '/agents/new/chat', '/agents/:agentId/chat',
+  '/agents/new', '/agents/new/chat', '/agents/:agentId/chat',
 ]
 
 function showsAiFab(pathname: string, chrome: Chrome) {

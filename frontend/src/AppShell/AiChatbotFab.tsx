@@ -1,29 +1,57 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
+import useTypingFocus from './useTypingFocus'
 
-/** 하단 네비게이션 위에서 현재 화면의 맥락을 유지한 채 AI 검색을 여는 모바일 전용 버튼. */
-export default function AiChatbotFab() {
-  const [editing, setEditing] = useState(false)
+/** 이만큼은 움직여야 방향으로 친다. 손가락 떨림이나 관성 끝의 1~2px로 버튼이 깜빡이지 않게. */
+const SCROLL_SLOP = 8
+
+/**
+ * 아래로 스크롤하는 동안 `true`. 위로 되돌리거나 맨 위 근처로 오면 `false`.
+ *
+ * <p>FAB는 우하단 56px 원이라 목록을 내리는 동안 카드 오른쪽 끝(가격·하트·`나머지 N개 보기`)을
+ * 덮는다. 내리는 중은 콘텐츠를 읽는 중이고, 올리는 것은 무언가를 찾는 신호라 그때 되돌린다.
+ */
+function useScrollingDown() {
+  const [down, setDown] = useState(false)
 
   useEffect(() => {
-    const isEditor = (target: EventTarget | null) =>
-      target instanceof HTMLInputElement ||
-      target instanceof HTMLTextAreaElement ||
-      target instanceof HTMLSelectElement ||
-      (target instanceof HTMLElement && target.isContentEditable)
-    const onFocusIn = (event: FocusEvent) => setEditing(isEditor(event.target))
-    const onFocusOut = () => setEditing(false)
-    document.addEventListener('focusin', onFocusIn)
-    document.addEventListener('focusout', onFocusOut)
-    return () => {
-      document.removeEventListener('focusin', onFocusIn)
-      document.removeEventListener('focusout', onFocusOut)
+    let last = window.scrollY
+    const onScroll = () => {
+      const y = window.scrollY
+      if (y <= SCROLL_SLOP) {
+        setDown(false)
+        last = y
+        return
+      }
+      if (Math.abs(y - last) < SCROLL_SLOP) return
+      setDown(y > last)
+      last = y
     }
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
   }, [])
+
+  return down
+}
+
+/**
+ * 하단 네비게이션 위에서 현재 화면의 맥락을 유지한 채 AI 검색을 여는 모바일 전용 버튼.
+ *
+ * <p>입력 중에는 아예 그리지 않고(하단 탭과 같은 `useTypingFocus`), 아래로 스크롤하는 동안은
+ * 오른쪽 밖으로 접어 둔다. 접힌 동안은 `inert`라 포커스·탭이 닿지 않는다. 움직임은
+ * `motion-reduce`에서 전환 없이 바로 바뀐다.
+ */
+export default function AiChatbotFab() {
+  const editing = useTypingFocus()
+  const collapsed = useScrollingDown()
 
   if (editing) return null
 
-  return <div className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom)+1rem)] right-4 z-30 flex items-center md:hidden">
+  return <div
+    data-collapsed={collapsed || undefined}
+    inert={collapsed}
+    className={`fixed bottom-[calc(5rem+env(safe-area-inset-bottom)+1rem)] right-4 z-30 flex items-center transition-[translate,opacity] duration-200 ease-out motion-reduce:transition-none md:hidden ${collapsed ? 'pointer-events-none translate-x-[calc(100%+1rem)] opacity-0' : ''}`}
+  >
     <Link
       to="/search/chat"
       aria-label="AI 티켓 챗봇 열기"

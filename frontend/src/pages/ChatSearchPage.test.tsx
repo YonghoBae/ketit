@@ -282,6 +282,15 @@ describe('ChatSearchPage', () => {
     expect(box).toHaveFocus()
   })
 
+  it('입력 중에는 하단 탭이 물러나므로 입력줄을 화면 바닥으로 내린다', async () => {
+    render(<MemoryRouter initialEntries={['/search']}><ChatSearchPage /></MemoryRouter>)
+    const form = screen.getByLabelText('메시지').closest('form')!
+
+    expect(form).toHaveClass('bottom-[72px]!')
+    await userEvent.click(screen.getByLabelText('메시지'))
+    expect(form).not.toHaveClass('bottom-[72px]!')
+  })
+
   it('200자를 넘겨 입력할 수 없다', async () => {
     render(<MemoryRouter initialEntries={['/search']}><ChatSearchPage /></MemoryRouter>)
 

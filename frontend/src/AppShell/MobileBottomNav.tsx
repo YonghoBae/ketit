@@ -2,6 +2,7 @@ import { Link, useLocation } from 'react-router'
 import { isMobileTabActive } from './navActive'
 import { useUnreadChats } from '../features/chat/unreadChatsContext'
 import { tabs } from './mobileTabs'
+import useTypingFocus from './useTypingFocus'
 
 /**
  * 탭 루트는 뒤로 버튼을 두지 않는다 — 목적지이지 단계가 아니다. `AppShell`의
@@ -18,10 +19,18 @@ import { tabs } from './mobileTabs'
  *
  * <p>판매도 다른 탭과 같은 높이·활성 규칙을 써서 하단바의 현재 위치 표시를 흐리지 않는다.
  * 가운데 배치 자체로 우선순위를 만들고, 활성 상태에서만 브랜드 색과 밑줄을 사용한다.
+ *
+ * <p>입력 칸에 포커스가 있는 동안은 그리지 않는다(`useTypingFocus`). 키보드가 열리면
+ * `resizes-content` 뷰포트가 줄면서 탭이 키보드 바로 위로 올라와 입력 화면(`/search`·
+ * `/agents/new`·`/search/chat`)의 보이는 영역을 72px 더 먹었다. 본문 `padBottom`은 그대로
+ * 둔다 — 입력 중에 여백이 줄었다 늘면 스크롤 위치가 튄다.
  */
 export default function MobileBottomNav() {
   const { pathname, search, hash } = useLocation()
   const { unreadCount } = useUnreadChats()
+  const typing = useTypingFocus()
+
+  if (typing) return null
 
   return (
     <nav aria-label="주요 화면" className="fixed inset-x-0 bottom-0 z-50 flex h-[calc(4.5rem+env(safe-area-inset-bottom))] w-full items-start justify-around border-t border-line bg-surface/95 px-2 pt-2 pb-[env(safe-area-inset-bottom)] backdrop-blur-lg md:hidden">

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router'
+import useTypingFocus from '../AppShell/useTypingFocus'
 import type { SearchChip, SearchFilters, SearchRefinement } from '../api/catalog'
 import { useAuth } from '../auth/AuthProvider'
 import { searchCopy } from '../data/mockData'
@@ -41,6 +42,8 @@ export default function ChatSearchPage() {
   const [retry, setRetry] = useState<(() => void) | null>(null)
   const latest = useRef<HTMLLIElement>(null)
   const started = useRef(false)
+  // 하단 탭이 입력 중에 숨는 것과 같은 판정이어야 입력줄이 탭과 어긋나지 않는다.
+  const typing = useTypingFocus()
 
   // 새 답의 **시작**으로 내린다. 끝으로 내리면 "몇 건 찾았어요"를 지나쳐 카드만 보인다.
   useEffect(() => {
@@ -218,8 +221,10 @@ export default function ChatSearchPage() {
 
       {error && <ErrorState error={error} title="검색하지 못했어요." action={retry && <Button onClick={retry}>다시 시도</Button>} />}
 
-      {/* 하단 탭이 있는 화면이라 그 높이(72px)만큼 올린다. 겹치면 입력창이 가려진다. */}
-      <ChatComposer label="메시지" placeholder={searchCopy.placeholder} onSend={send} className="bottom-[72px]! md:bottom-auto!" />
+      {/* 하단 탭이 있는 화면이라 그 높이(72px)만큼 올린다. 겹치면 입력창이 가려진다.
+          입력 중에는 탭이 물러나므로(`useTypingFocus`) 화면 바닥까지 내린다 — 72px를 그대로
+          두면 키보드와 입력줄 사이에 빈 띠가 남는다. safe area는 입력줄의 하단 여백이 맡는다. */}
+      <ChatComposer label="메시지" placeholder={searchCopy.placeholder} onSend={send} className={typing ? 'md:bottom-auto!' : 'bottom-[72px]! md:bottom-auto!'} />
     </div>
   )
 }
