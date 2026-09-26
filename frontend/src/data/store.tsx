@@ -297,3 +297,11 @@ export function useStore(): Store {
   if (!store) throw new Error('useStore must be used inside StoreProvider')
   return store
 }
+
+/**
+ * 스토어가 없어도 되는 곳(앱 셸)이 쓴다. 셸만 따로 그리는 테스트는 `StoreProvider` 없이 마운트하므로,
+ * 셸이 `useStore`를 부르면 그 테스트가 모두 깨진다.
+ */
+export function useOptionalStore(): Store | null {
+  return useContext(StoreContext)
+}
