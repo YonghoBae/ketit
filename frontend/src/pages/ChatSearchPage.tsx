@@ -12,7 +12,8 @@ import Carousel from '../features/common/Carousel'
 import { ListingCardSkeleton, Skeleton } from '../features/common/Skeleton'
 import ApiListingCard from '../features/market/ApiListingCard'
 import { EmptyNote } from '../features/my/ui'
-import { apply, ask, refine, remove, type Turn } from '../features/search/chat'
+import { agentLink, apply, ask, refine, remove, type Turn } from '../features/search/chat'
+import { chatStorageKey, loadChat, saveChat } from '../features/search/chatStorage'
 
 const SAMPLES = ['이번 주말 콘서트 2장', '10만원 이하 뮤지컬', '다음 주 저녁 공연']
 
@@ -30,8 +31,20 @@ function Samples({ onPick, disabled }: { onPick: (sample: string) => void; disab
   )
 }
 
+/**
+ * 0건 답의 다음 행동. **공연이 정해졌을 때만 `이 조건으로`라고 말한다** — 자동구매는 공연이
+ * 필수라, 공연 없이 넘기면 폼에서 공연부터 골라야 하고 그때 넘어간 것은 조건의 일부뿐이다.
+ */
+function AgentLink({ to, specified }: { to: string; specified: boolean }) {
+  return (
+    <Link to={to} className="flex min-h-12 items-center justify-center rounded-pill bg-ink px-4 text-sm font-bold text-surface">
+      {specified ? '이 조건으로 자동구매 걸기' : '자동구매 등록하기'}
+    </Link>
+  )
+}
+
 export default function ChatSearchPage() {
-  const { token, loading: authLoading } = useAuth()
+  const { token, user, loading: authLoading } = useAuth()
   const location = useLocation()
   const [params] = useSearchParams()
   const [turns, setTurns] = useState<Turn[]>([])
@@ -44,6 +57,18 @@ export default function ChatSearchPage() {
   const started = useRef(false)
   // 하단 탭이 입력 중에 숨는 것과 같은 판정이어야 입력줄이 탭과 어긋나지 않는다.
   const typing = useTypingFocus()
+  // 저장하는 대화의 나머지 두 값. 화면에 그리지 않으므로 state가 아니다(`chatStorage`).
+  const lastAsked = useRef<string | null>(null)
+  const entryKey = useRef<string | null>(null)
+  // 회원 id를 모르면(프로필 조회 실패) 저장하지 않는다 — 누구의 대화인지 모르는 키를 만들지 않는다.
+  const storageKey = user ? chatStorageKey(user.id) : null
+
+  // 복원보다 **먼저** 선언한다. 같은 커밋에서 복원 효과보다 늦게 돌면 아직 빈 `turns`로 저장본을
+  // 덮는다. 요청 중에는 저장하지 않는다 — 답이 없는 사용자 턴은 되살릴 것이 아니다.
+  useEffect(() => {
+    if (!storageKey || !started.current || busy) return
+    saveChat(storageKey, { turns, filters, lastAsked: lastAsked.current, entryKey: entryKey.current })
+  }, [storageKey, turns, filters, busy])
 
   // 새 답의 **시작**으로 내린다. 끝으로 내리면 "몇 건 찾았어요"를 지나쳐 카드만 보인다.
   useEffect(() => {
@@ -86,10 +111,16 @@ export default function ChatSearchPage() {
     await execute(work, intended)
   }
 
+  const askAndRemember = async (query: string) => {
+    const result = await ask(token!, query)
+    lastAsked.current = query
+    return result
+  }
+
   const send = (text: string) => {
     const query = text.trim()
     if (!query || query.length > 200) return
-    void run(query, () => ask(token!, query))
+    void run(query, () => askAndRemember(query))
   }
 
   const pick = (refinement: SearchRefinement) => {
@@ -102,14 +133,34 @@ export default function ChatSearchPage() {
     void run(`${chip.label} 빼기`, () => refine(next), next)
   }
 
-  // 마켓 검색창에서 문장을 들고 넘어오는 경로. 최초 1회만 시작한다.
+  /**
+   * 들어올 때 한 번 — 이 탭에 남은 대화를 되살리고, `?q=`가 새로 온 것이면 그 문장을 묻는다.
+   *
+   * <p>`?q=`는 검색 화면이 적어 둔 검색어를 들고 넘어오는 경로다(`ApiSearchPage`의 챗봇 링크).
+   * 예전에는 마운트마다 대화가 비어 있어서 그 문장이 곧 새 대화의 첫 질문이었다. 대화가 남는 지금도
+   * **새 질문**이라는 뜻은 같지만 앞 대화를 지우지는 않고 이어 붙인다 — 문장 질문은 앞 조건을
+   * 물려받지 않으므로(`SRCH-BOT-011`) 이어 붙여도 새로 시작한 것과 같은 검색이고, 지우면 방금
+   * 보던 답을 다시 볼 길이 없어진다.
+   *
+   * <p>다시 묻지 않는 경우는 둘이다. 같은 히스토리 항목으로 돌아온 것(상세에서 뒤로·새로고침 —
+   * `location.key`가 같다)과, 그 문장이 마지막으로 모델에 보낸 문장인 것. 둘 다 이미 답이 화면에
+   * 있는데 최대 6초(`SRCH-BOT-017`)를 또 기다리게 하던 경로다.
+   */
   useEffect(() => {
-    const q = params.get('q')?.trim()
-    if (!q || started.current || !token) return
+    if (authLoading || !token || started.current) return
     started.current = true
-    void run(q, () => ask(token, q))
+    const saved = storageKey ? loadChat(storageKey) : null
+    if (saved) {
+      setTurns(saved.turns); setFilters(saved.filters)
+      lastAsked.current = saved.lastAsked; entryKey.current = saved.entryKey
+    }
+    const q = params.get('q')?.trim()
+    if (!q || q.length > 200 || entryKey.current === location.key) return
+    entryKey.current = location.key
+    if (saved && saved.turns.length > 0 && q === saved.lastAsked) return
+    void run(q, () => askAndRemember(q))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [params, token])
+  }, [authLoading, token, storageKey])
 
   if (authLoading) return <EmptyNote>로그인 정보를 확인하는 중이에요</EmptyNote>
   if (!token) {
@@ -193,9 +244,7 @@ export default function ChatSearchPage() {
                     <Samples onPick={send} disabled={busy} />
                   </div>
                 ) : (
-                  <Link to="/agents/new" className="flex min-h-12 items-center justify-center rounded-pill bg-ink px-4 text-sm font-bold text-surface">
-                    이 조건으로 자동구매 걸기
-                  </Link>
+                  <AgentLink {...agentLink(turn.filters ?? filters, turn.performanceId)} />
                 ))}
               </div>
             )}

@@ -119,6 +119,28 @@ function seatSummary(listing: ListingDetail) {
   ].filter(Boolean).join(' · ')
 }
 
+/**
+ * 챗봇에서 넘어온 조건(`agentLink`)을 읽는다. 모양이 틀린 값은 칸마다 버린다 — 손으로 고친
+ * 주소 하나로 폼이 422를 받을 조건을 품고 시작하지 않게 한다. 등급·구역은 여기서 후보를 모르므로
+ * 그대로 두고 `applyCarried`가 거른다.
+ */
+function readCarried(params: URLSearchParams, enabled: boolean) {
+  const empty = { q: '', quantity: null as string | null, seatType: '' as SeatType, seatGrades: [] as string[], zones: [] as string[], deliveryMethods: [] as Delivery[] }
+  if (!enabled) return empty
+  const unique = (values: string[], max: number, limit: number) =>
+    [...new Set(values.map((value) => value.trim()).filter((value) => value && value.length <= max))].slice(0, limit)
+  const quantity = /^\d+$/.test(params.get('quantity') ?? '') ? Number(params.get('quantity')) : 0
+  const seatType = params.get('seatType')
+  return {
+    q: (params.get('q') ?? '').trim().slice(0, 100),
+    quantity: quantity >= 1 && quantity <= MAX_QUANTITY ? String(quantity) : null,
+    seatType: seatType === 'RESERVED' || seatType === 'STANDING' ? seatType as SeatType : '',
+    seatGrades: unique(params.getAll('seatGrade'), 50, 20),
+    zones: unique(params.getAll('zone'), ZONE_MAX_LENGTH, ZONE_MAX_COUNT),
+    deliveryMethods: [...new Set(params.getAll('delivery'))].filter((value): value is Delivery => deliveryOptions.some(([option]) => option === value)),
+  }
+}
+
 export default function ApiAgentCreatePage() {
   const { token } = useAuth()
   const navigate = useNavigate()
@@ -127,11 +149,15 @@ export default function ApiAgentCreatePage() {
   const sourceId = /^\d+$/.test(params.get('listing') ?? '') ? Number(params.get('listing')) : null
   // 공연 상세·팔린 매물에서 들어온 경우(`/agents/new?performance=`). 매물이 없으니 공연만 채운다.
   const performanceParam = /^\d+$/.test(params.get('performance') ?? '') ? Number(params.get('performance')) : null
+  // 챗봇 0건 답의 `자동구매`에서 들어온 경우(`features/search/chat.ts`의 `agentLink`). 폼이 받을 수
+  // 있는 조건만 온다. 매물에서 들어왔으면 그 매물의 조건이 이기므로 읽지 않는다.
+  const [carried] = useState(() => readCarried(params, sourceId === null))
   const [source, setSource] = useState<ListingDetail | null>(null)
   const [sameSeat, setSameSeat] = useState(true)
   const [performances, setPerformances] = useState<PerformanceSummary[]>([])
   const [picked, setPicked] = useState<PerformanceSummary | null>(null)
-  const [query, setQuery] = useState('')
+  // 공연이 정해지지 않은 채 넘어온 검색어는 공연 검색칸에 채워 둔다. 고르는 것은 사람이다.
+  const [query, setQuery] = useState(performanceParam === null ? carried.q : '')
   const [searchedQuery, setSearchedQuery] = useState('')
   const [cursor, setCursor] = useState<string | null>(null)
   const [searching, setSearching] = useState(false)
@@ -151,11 +177,11 @@ export default function ApiAgentCreatePage() {
   const [performanceId, setPerformanceId] = useState('')
   const [paymentMethodId, setPaymentMethodId] = useState('')
   const [maxUnitPrice, setMaxUnitPrice] = useState('')
-  const [quantity, setQuantity] = useState('1')
+  const [quantity, setQuantity] = useState(carried.quantity ?? '1')
   const [waitMinutes, setWaitMinutes] = useState<string>('60')
   // `직접 선택`의 값. 서울 시각 'YYYY-MM-DDTHH:mm' — 판매 등록의 회차 일시와 같은 모양이다.
   const [customExpiry, setCustomExpiry] = useState('')
-  const [seatType, setSeatType] = useState<SeatType>('')
+  const [seatType, setSeatType] = useState<SeatType>(carried.seatType)
   const [adjacentOnly, setAdjacentOnly] = useState(false)
   // 공연을 고르면 따라오는 선택지. 회차와 좌석 등급은 공연마다 다르므로 공연이 정해진 뒤에 받는다.
   const [sessions, setSessions] = useState<PerformanceSession[]>([])
@@ -179,9 +205,13 @@ export default function ApiAgentCreatePage() {
   const [maxRowNo, setMaxRowNo] = useState('')
   const [minFrontNumber, setMinFrontNumber] = useState('')
   const [maxFrontNumber, setMaxFrontNumber] = useState('')
-  const [deliveryMethods, setDeliveryMethods] = useState<Delivery[]>([])
+  const [deliveryMethods, setDeliveryMethods] = useState<Delivery[]>(carried.deliveryMethods)
   const [minScore, setMinScore] = useState('')
   const [conditionsOpen, setConditionsOpen] = useState(false)
+  // 넘어온 등급·구역 중 그 공연 후보에 없어 버린 것. 말없이 버리면 넘긴 조건이 걸린 줄 안다.
+  const [carriedDropped, setCarriedDropped] = useState<string | null>(null)
+  // 넘어온 등급·구역은 후보를 받은 뒤 **한 번만** 옮긴다. 공연을 바꾸면 이미 쓴 것이다.
+  const carriedPending = useRef(carried.seatGrades.length > 0 || carried.zones.length > 0)
 
   useEffect(() => {
     let active = true
@@ -304,12 +334,43 @@ export default function ApiAgentCreatePage() {
     ]).then(([nextSessions, nextGrades, seatOptions]) => {
       if (!active) return
       setSessions(nextSessions.items); setSessionsComplete(nextSessions.complete); setGrades(nextGrades)
+      const nextZones = seatOptions.zones.map((zone) => zone.value)
       setFloorOptions(seatOptions.floors.map((floor) => floor.value))
-      setZoneOptions(seatOptions.zones.map((zone) => zone.value))
+      setZoneOptions(nextZones)
       setSeatOptionsLoaded(true)
+      if (carriedPending.current) { carriedPending.current = false; applyCarried(nextGrades, nextZones) }
     })
     return () => { active = false }
+    // `applyCarried`는 넘어온 값(`carried`, 첫 렌더에 고정)과 ref만 읽는다. 공연이 바뀔 때만 다시 받는다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [performanceId])
+
+  /**
+   * 넘어온 등급·구역을 그 공연의 후보에 맞춘다. **후보에서만 고르는 규칙은 넘어온 값에도 같다** —
+   * 후보에 없는 값을 채우면 어느 칩도 켜지지 않은 채 본문에만 실리는 보이지 않는 조건이 된다.
+   * 버린 값은 한 줄로 알린다.
+   *
+   * 구역 후보가 하나도 없으면 폼이 직접 입력을 여는 경우라(`AP-REG-009`) 그 칸에 적어 둔다 —
+   * 사용자가 적었을 것을 대신 적은 것이고, 양식 검사도 그대로 받는다.
+   *
+   * 미리 채운 값은 사용자가 쓴 것이 아니므로 이탈 경고의 기준도 같이 옮긴다. 단 그사이 사용자가
+   * 이미 무언가를 바꿨으면 기준을 그대로 둔다 — 옮기면 그 변경이 경고에서 빠진다.
+   */
+  function applyCarried(nextGrades: string[], nextZones: string[]) {
+    const keptGrades = carried.seatGrades.filter((grade) => nextGrades.includes(grade))
+    const droppedGrades = carried.seatGrades.filter((grade) => !nextGrades.includes(grade))
+    const freeInput = nextZones.length === 0
+    const keptZones = freeInput ? [] : carried.zones.filter((zone) => nextZones.includes(zone))
+    const droppedZones = freeInput ? [] : carried.zones.filter((zone) => !nextZones.includes(zone))
+    if (pristine.current === latestSnapshot.current) pristine.current = null
+    setSeatGrades(keptGrades)
+    if (freeInput) setZoneText(carried.zones.join(', ')); else setPickedZones(keptZones)
+    const parts = [
+      droppedGrades.length ? `${droppedGrades.map((grade) => `'${grade}'`).join(', ')} 등급` : '',
+      droppedZones.length ? `${droppedZones.map((zone) => `'${zone}'`).join(', ')} 구역` : '',
+    ].filter(Boolean)
+    setCarriedDropped(parts.length ? `${parts.join(', ')}은 이 공연에서 고를 수 없어서 뺐어요.` : null)
+  }
 
   // 좌석 형태를 풀면 그것에 매인 조건도 같이 푼다. 남겨 두면 422다 —
   // 층은 `RESERVED`에서만, 앞번호는 좌석 형태를 골랐을 때만 보낼 수 있다(trade-api.md §자동구매).
@@ -353,7 +414,9 @@ export default function ApiAgentCreatePage() {
     minFrontNumber, maxFrontNumber, deliveryMethods, minScore, sameSeat, picked ? '' : query.trim()])
   const pristine = useRef<string | null>(null)
   const saved = useRef(false)
-  useEffect(() => { if (!loading) pristine.current ??= formSnapshot })
+  // 비동기로 채우는 값(`applyCarried`)이 "아직 아무도 손대지 않았나"를 묻는 데 쓴다.
+  const latestSnapshot = useRef('')
+  useEffect(() => { latestSnapshot.current = formSnapshot; if (!loading) pristine.current ??= formSnapshot })
 
   const createKey = useRef<MutationKey>(null)
   // 만료 기준 시각을 createKey와 같은 수명으로 고정한다. 제출할 때마다 `Date.now()`를 읽으면
@@ -585,6 +648,7 @@ export default function ApiAgentCreatePage() {
           </span>
           <ChevronLeftIcon className={`size-5 shrink-0 text-ink-secondary ${conditionsOpen ? 'rotate-90' : '-rotate-90'}`} aria-hidden="true" />
         </button>
+        {carriedDropped && <p role="status" className="text-xs font-bold text-ink">{carriedDropped}</p>}
         {conditionsOpen && <div id="agent-conditions" className="grid min-w-0 gap-4 border-t border-line pt-3">
           {/* 회차는 공연을 고른 뒤에만 고를 수 있다. 목록이 스무 회차를 넘기도 해서 칩이 아니라 시트다. */}
           {sessions.length > 0 && <OptionPicker

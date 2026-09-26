@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { found, refinementsOf } from './chat'
+import { agentLink, found, refinementsOf } from './chat'
 import type { SearchFilters } from '../../api/catalog'
 
 const EMPTY = {} as SearchFilters
@@ -89,5 +89,36 @@ describe('found · 건수 한 줄', () => {
 
   it('다 보여줬으면 몇 건인지만 말한다', () => {
     expect(found(12, 12, 1)).toBe('12건이에요.')
+  })
+})
+
+describe('agentLink', () => {
+  const read = (to: string) => new URL(to, 'http://x').searchParams
+
+  it('공연이 정해지면 공연과 폼이 받는 조건을 넘기고 `이 조건으로`라고 말할 수 있다', () => {
+    const link = agentLink({ keyword: '아이유', quantity: 2, seatTypes: ['RESERVED'], seatGrades: ['VIP', 'R'], zones: ['A'], deliveryMethods: ['PIN', 'SHIPPING'], dateFrom: '2026-10-01', genres: ['콘서트'] }, 7)
+    expect(link.specified).toBe(true)
+    expect(link.to.startsWith('/agents/new?')).toBe(true)
+    const params = read(link.to)
+    expect(params.get('performance')).toBe('7')
+    expect(params.has('q')).toBe(false)
+    expect(params.get('quantity')).toBe('2')
+    expect(params.get('seatType')).toBe('RESERVED')
+    expect(params.getAll('seatGrade')).toEqual(['VIP', 'R'])
+    expect(params.getAll('zone')).toEqual(['A'])
+    expect(params.getAll('delivery')).toEqual(['PIN'])
+    // 폼에 같은 칸이 없는 조건은 옮기지 않는다.
+    expect(params.has('dateFrom')).toBe(false)
+    expect(params.has('genres')).toBe(false)
+  })
+
+  it('공연이 없으면 검색어를 공연 검색칸 값으로 넘긴다', () => {
+    const link = agentLink({ keyword: '데스노트' }, null)
+    expect(link.specified).toBe(false)
+    expect(read(link.to).get('q')).toBe('데스노트')
+  })
+
+  it('좌석 형태가 둘이거나 매수가 폼 범위 밖이면 넘기지 않는다', () => {
+    expect(agentLink({ seatTypes: ['RESERVED', 'STANDING'], quantity: 30 }).to).toBe('/agents/new')
   })
 })

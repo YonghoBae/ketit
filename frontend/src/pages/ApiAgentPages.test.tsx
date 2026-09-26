@@ -776,6 +776,90 @@ describe('티켓 상세에서 들어온 자동구매 등록', () => {
   })
 })
 
+describe('챗봇에서 넘어온 자동구매 등록', () => {
+  const seatGrades = { performanceId: 101, seatGradeParsed: true, faceValueInputRequired: false, grades: [{ name: 'VIP', faceValue: 150000 }, { name: 'R', faceValue: 120000 }] }
+
+  function stubApi(requests: { url: string; init?: RequestInit }[], zones: string[] = ['A구역']) {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input); requests.push({ url, init })
+      if (url.endsWith('/api/performances/101')) return new Response(JSON.stringify(performance))
+      if (url.includes('/api/performances?')) return new Response(JSON.stringify({ items: [performance], nextCursor: null, hasNext: false }))
+      if (url.includes('/sessions')) return new Response(JSON.stringify({ items: [], nextCursor: null, hasNext: false }))
+      if (url.endsWith('/seat-grades')) return new Response(JSON.stringify(seatGrades))
+      if (url.endsWith('/seat-options')) return new Response(JSON.stringify({ performanceId: 101, floors: [], zones: zones.map((value) => ({ value, count: 1 })) }))
+      if (url.endsWith('/api/payment-methods')) return new Response(JSON.stringify({ items: [method], nextCursor: null, hasNext: false }))
+      if (url.endsWith('/api/automatic-purchases')) return new Response(JSON.stringify(agent), { status: 201 })
+      return new Response(null, { status: 404 })
+    }))
+  }
+
+  const posted = (requests: { url: string; init?: RequestInit }[]) => {
+    const request = requests.find(({ url, init }) => url.endsWith('/api/automatic-purchases') && init?.method === 'POST')
+    return request && JSON.parse(String(request.init?.body))
+  }
+
+  // 등급·구역은 서버가 준 후보에서만 고른다. 넘어온 값도 같은 규칙을 받는다 — 후보에 없는 값을
+  // 채우면 어느 칩도 켜지지 않은 채 본문에만 실리는 조건이 된다.
+  it('공연·매수·좌석 형태·전달 방식을 채우고, 등급·구역은 후보에 있는 것만 남기고 뺀 것을 알린다', async () => {
+    const requests: { url: string; init?: RequestInit }[] = []
+    stubApi(requests)
+    const user = userEvent.setup()
+    render(<MemoryRouter initialEntries={['/agents/new?performance=101&quantity=2&seatType=RESERVED&seatGrade=VIP&seatGrade=S&zone=A구역&zone=Z&delivery=PIN&delivery=SHIPPING']}><ApiAgentCreatePage /></MemoryRouter>)
+
+    expect(await screen.findByRole('button', { name: '다른 공연 고르기' })).toBeInTheDocument()
+    expect(screen.getByLabelText('매수')).toHaveValue(2)
+    expect(await screen.findByText("'S' 등급, 'Z' 구역은 이 공연에서 고를 수 없어서 뺐어요.")).toBeInTheDocument()
+
+    await openConditions(user)
+    expect(screen.getByRole('radio', { name: '지정석' })).toBeChecked()
+    expect(screen.getByRole('button', { name: 'VIP' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'A구역' })).toHaveAttribute('aria-pressed', 'true')
+
+    await pickCard(user)
+    await user.type(screen.getByLabelText('장당 최대가격'), '100000')
+    await user.click(screen.getByRole('button', { name: '자동구매 등록하기' }))
+    await waitFor(() => expect(posted(requests)).toBeTruthy())
+    expect(posted(requests)).toMatchObject({ performanceId: 101, quantity: 2, seatType: 'RESERVED', seatGrades: ['VIP'], zones: ['A구역'], deliveryMethods: ['PIN'] })
+  })
+
+  it('구역 후보가 하나도 없으면 넘어온 구역을 직접 입력 칸에 적어 둔다', async () => {
+    stubApi([], [])
+    const user = userEvent.setup()
+    render(<MemoryRouter initialEntries={['/agents/new?performance=101&zone=A&zone=B']}><ApiAgentCreatePage /></MemoryRouter>)
+
+    await screen.findByRole('button', { name: '다른 공연 고르기' })
+    await openConditions(user)
+    expect(await screen.findByLabelText('구역 직접 입력')).toHaveValue('A, B')
+    expect(screen.queryByText(/고를 수 없어서 뺐어요/)).not.toBeInTheDocument()
+  })
+
+  it('공연이 정해지지 않았으면 검색어를 공연 검색칸에 채워 고르게 한다', async () => {
+    const requests: { url: string; init?: RequestInit }[] = []
+    stubApi(requests)
+    render(<MemoryRouter initialEntries={['/agents/new?q=데스노트&quantity=99']}><ApiAgentCreatePage /></MemoryRouter>)
+
+    expect(await screen.findByLabelText('공연 검색')).toHaveValue('데스노트')
+    expect(await screen.findByRole('button', { name: /뮤지컬 데스노트/ })).toBeInTheDocument()
+    // 폼 범위를 넘는 매수는 받지 않는다.
+    expect(screen.getByLabelText('매수')).toHaveValue(1)
+  })
+
+  it('넘어온 값만 있으면 묻지 않고 바로 나간다', async () => {
+    stubApi([])
+    const router = createMemoryRouter([
+      { path: '/search/chat', element: <p>챗봇</p> },
+      { path: '*', element: <ApiAgentCreatePage /> },
+    ], { initialEntries: ['/search/chat', '/agents/new?performance=101&quantity=2&seatGrade=VIP&zone=A구역'] })
+    render(<RouterProvider router={router} />)
+    await screen.findByRole('button', { name: '다른 공연 고르기' })
+    await waitFor(() => expect(screen.getByText(/VIP · A구역/)).toBeInTheDocument())
+    await act(async () => { await router.navigate(-1) })
+    expect(router.state.location.pathname).toBe('/search/chat')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    router.dispose()
+  })
+})
+
 describe('ApiAgentListPage', () => {
   it('version 충돌이 나면 목록을 새로 받아 다음 시도가 최신 version을 쓴다', async () => {
     // 목록을 받은 뒤 다른 탭이나 자동 매칭이 version을 올린다.

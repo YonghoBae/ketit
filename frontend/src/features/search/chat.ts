@@ -20,6 +20,14 @@ export type Turn =
        * 못한 것은 사용자가 할 다음 행동이 다르다 — 앞은 자동구매, 뒤는 다시 말하기다.
        */
       fallback: boolean
+      /**
+       * 0건 턴에서 검색어가 가리키는 공연이 하나로 정해지면 그 공연. 자동구매 등록으로 넘길 때
+       * 쓴다(`agentLink`). 챗봇 조건에는 공연 id가 없으므로(`SRCH-FLT-001`) 검색어를 공연명으로
+       * 한 번 더 찾아 정확히 한 건일 때만 채운다. 옛 저장본에는 없을 수 있다.
+       */
+      performanceId?: number | null
+      /** 이 턴을 만든 조건. 지난 0건 턴의 자동구매 링크가 지금 조건이 아니라 그때 조건을 넘기게 한다. */
+      filters?: SearchFilters
     }
 
 /** 한 번에 보여줄 개수. 이보다 많으면 좁히기를 권한다(SRCH-BOT-020). */
@@ -176,11 +184,30 @@ function toFilters(interpretation: Awaited<ReturnType<typeof catalogApi.searchCh
   } satisfies SearchFilters
 }
 
+/**
+ * 0건일 때 검색어가 공연 하나를 가리키는가. 매물이 없으니 결과에서 공연을 알 수 없고, 검색어는
+ * 공연명과 매물 설명을 함께 대조하므로(`SRCH-FLT-009`) 그 자체로 공연이 아니다. 공연명 검색이
+ * 정확히 한 건일 때만 그 공연으로 본다 — 두 건 이상이면 사용자가 고르게 한다. 실패는 삼킨다:
+ * 공연을 못 정해도 자동구매 등록으로 가는 길은 남는다.
+ */
+async function solePerformance(total: number, keyword: string | undefined, fallback: boolean) {
+  if (total !== 0 || !keyword || fallback) return null
+  try {
+    const page = await catalogApi.performances({ q: keyword, limit: 2 })
+    return page.items.length === 1 && !page.nextCursor ? page.items[0].id : null
+  } catch {
+    return null
+  }
+}
+
 /** 첫 턴 — 문장을 조건으로 바꾸고 결과까지 받는다. */
 export async function ask(token: string, query: string, signal?: AbortSignal) {
   const response = await catalogApi.searchChat(token, query, PAGE, signal)
-  const items = await withPerformances(response.search.items, signal)
   const filters = toFilters(response.interpretation)
+  const [items, performanceId] = await Promise.all([
+    withPerformances(response.search.items, signal),
+    solePerformance(response.totalCount, filters.keyword, response.fallback !== null),
+  ])
   const turn: Turn = {
     role: 'bot',
     total: response.totalCount,
@@ -192,6 +219,8 @@ export async function ask(token: string, query: string, signal?: AbortSignal) {
     refinements: response.refinements,
     message: say(response, items.length, chipsOf(filters).length),
     fallback: response.fallback !== null,
+    performanceId,
+    filters,
   }
   return { turn, filters }
 }
@@ -210,7 +239,10 @@ export async function refine(filters: SearchFilters, signal?: AbortSignal): Prom
     catalogApi.filterOptions(conditions),
   ])
   const total = Number((options as { totalCount?: number }).totalCount ?? page.items.length)
-  const items = await withPerformances(page.items, signal)
+  const [items, performanceId] = await Promise.all([
+    withPerformances(page.items, signal),
+    solePerformance(total, filters.keyword, false),
+  ])
   const chips = chipsOf(filters)
   return {
     role: 'bot',
@@ -221,7 +253,40 @@ export async function refine(filters: SearchFilters, signal?: AbortSignal): Prom
     message: total === 0 ? '조건에 맞는 매물이 없어요.' : found(total, items.length, chips.length),
     // 칩·제안에서 온 턴은 이미 조건이다. 해석할 문장이 없으니 대체 경로도 없다.
     fallback: false,
+    performanceId,
+    filters,
   }
+}
+
+/** 자동구매 등록 폼이 받는 전달 방식. 폼이 `SHIPPING`을 걸지 않는 이유와 같다(`ApiAgentCreatePage`). */
+const AGENT_DELIVERY = new Set(['PIN', 'ONSITE', 'OTHER'])
+const AGENT_MAX_QUANTITY = 20
+
+/**
+ * 0건 턴의 `자동구매` 링크. 챗봇 조건 중 등록 폼이 받는 것만 쿼리로 옮긴다 — 매수·좌석 형태·등급·
+ * 구역·전달 방식. 공연이 정해지면 `performance=`, 아니면 검색어를 폼의 공연 검색칸에 `q=`로 채운다.
+ *
+ * 등급·구역은 여기서 거르지 않는다. 그 공연에 무엇이 있는지는 폼이 공연을 정한 뒤에 받는
+ * 후보(`seat-grades`·`seat-options`)로만 알 수 있어, 후보에 없는 값을 버리고 알리는 일은 폼이 한다.
+ * 날짜·시간대·장르·층·앞번호·연석은 옮기지 않는다 — 폼에 같은 칸이 없거나(날짜·장르), 모양이
+ * 다르다(층은 목록이 아니라 범위, 앞번호·연석은 좌석 형태에 매인다).
+ *
+ * `specified`가 거짓이면 `이 조건으로`라고 말할 수 없다. 공연 없는 조건은 자동구매가 될 수 없다
+ * (공연이 필수다) — 화면은 문구를 바꾼다.
+ */
+export function agentLink(filters: SearchFilters, performanceId?: number | null) {
+  const query = new URLSearchParams()
+  if (performanceId) query.set('performance', String(performanceId))
+  else if (filters.keyword) query.set('q', filters.keyword)
+  if (filters.quantity && Number.isInteger(filters.quantity) && filters.quantity >= 1 && filters.quantity <= AGENT_MAX_QUANTITY) {
+    query.set('quantity', String(filters.quantity))
+  }
+  if (filters.seatTypes?.length === 1) query.set('seatType', filters.seatTypes[0])
+  filters.seatGrades?.forEach((grade) => query.append('seatGrade', grade))
+  filters.zones?.forEach((zone) => query.append('zone', zone))
+  filters.deliveryMethods?.filter((method) => AGENT_DELIVERY.has(method)).forEach((method) => query.append('delivery', method))
+  const search = query.toString()
+  return { to: `/agents/new${search ? `?${search}` : ''}`, specified: Boolean(performanceId) }
 }
 
 /** `2026-09-19`를 `9월 19일`로. 칩은 사용자가 읽는 것이므로 ISO를 그대로 쓰지 않는다. */
