@@ -241,7 +241,9 @@ Authorization: Bearer <access-token>
       "reason": "TICKET_NOT_DELIVERED",
       "status": "OPEN",
       "resolution": null,
-      "createdAt": "2026-09-03T21:40:00+09:00"
+      "createdAt": "2026-09-03T21:40:00+09:00",
+      "performanceTitle": "2026 서울 재즈 페스티벌",
+      "sessionStartsAt": "2026-09-05T19:00:00+09:00"
     },
     {
       "id": 88,
@@ -249,7 +251,9 @@ Authorization: Bearer <access-token>
       "reason": "FALSE_ADJACENCY",
       "status": "RESOLVED",
       "resolution": "SELLER_WON",
-      "createdAt": "2026-08-29T10:12:00+09:00"
+      "createdAt": "2026-08-29T10:12:00+09:00",
+      "performanceTitle": "2026 서울 재즈 페스티벌",
+      "sessionStartsAt": "2026-08-28T20:00:00+09:00"
     }
   ],
   "nextCursor": null,
@@ -266,8 +270,11 @@ Authorization: Bearer <access-token>
 | `status` | `OPEN`·`RESOLVED` |
 | `resolution` | `RESOLVED`일 때만 non-null이며 `BUYER_WON`(환불 승인)·`SELLER_WON`(환불 거절)이다. 승소·패소 표현을 쓰지 않는다(`ESCROW-STATE-007`) |
 | `createdAt` | 접수 시각 |
+| `performanceTitle` | `performance.title`. 주문의 매물 → 회차 → 공연을 따라간다. 이름은 주문 목록의 `listing.performanceTitle`과 같다 |
+| `sessionStartsAt` | `performance_session.starts_at`(KST). 이름은 주문 목록·관리자 큐의 `sessionStartsAt`과 같다 |
 
-- 설명(`description`)·증빙·주문 요약·`version`은 이 목록에 없다. 모두 `GET /api/disputes/{disputeId}`에서 읽는다.
+- 공연명·회차 시각은 목록 한 번의 조회에서 조인으로 읽는다. 항목마다 따로 읽지 않는다(2026-09-26 추가 — 전에는 없어 화면이 주문 번호만 보여 줬다).
+- 설명(`description`)·증빙·그 밖의 주문 요약·`version`은 이 목록에 없다. 모두 `GET /api/disputes/{disputeId}`에서 읽는다.
 - **상태·`version` 전제조건**: 없다(조회 전용).
 - **멱등성**: 해당 없음.
 - **부수효과**: 없다. DB 전이 0건, 알림 0건, 외부 호출 0건.
