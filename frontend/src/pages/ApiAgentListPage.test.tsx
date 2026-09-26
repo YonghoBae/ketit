@@ -186,7 +186,7 @@ describe('ApiAgentListPage 탭·등록·취소', () => {
     vi.spyOn(catalogApi, 'performance').mockResolvedValue({ id: 214, title: '레미제라블 내한공연' } as never)
     render(<MemoryRouter><ApiAgentListPage /></MemoryRouter>)
     await screen.findByText('매칭 대기')
-    expect(screen.queryByRole('link', { name: '자동구매 등록' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /등록/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument()
   })
 
@@ -196,13 +196,49 @@ describe('ApiAgentListPage 탭·등록·취소', () => {
     expect(await screen.findByRole('link', { name: '자동구매 등록하기' })).toHaveAttribute('href', '/agents/new')
   })
 
-  it('이전 기록만 남은 빈 진행 탭에서는 등록 동선을 하나만 보인다', async () => {
+  // 등록 동선은 목록 흐름 안에 있다 — 탭 위에 `+ 자동구매` 버튼 하나만 뜬 줄을 두지 않는다.
+  it('이전 기록만 있고 진행 중이 비면 빈 상태가 등록으로 보낸다', async () => {
     vi.spyOn(tradeApi, 'automaticPurchases').mockResolvedValue({ items: [{ ...agent, status: 'EXPIRED' }], nextCursor: null, hasNext: false })
     vi.spyOn(catalogApi, 'performance').mockResolvedValue({ id: 214, title: '레미제라블 내한공연' } as never)
     render(<MemoryRouter><ApiAgentListPage showCreateAction /></MemoryRouter>)
 
-    expect(await screen.findByRole('link', { name: '+ 자동구매' })).toHaveAttribute('href', '/agents/new')
+    expect(await screen.findByText('지금 기다리는 자동구매가 없어요')).toBeInTheDocument()
+    expect(screen.getByText(/맞는 매물이 나오는 즉시 결제해요/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '자동구매 등록하기' })).toHaveAttribute('href', '/agents/new')
+    expect(screen.queryByRole('link', { name: '+ 자동구매' })).not.toBeInTheDocument()
+    // 등록 동선은 하나뿐이다 — 빈 상태에 목록 끝 타일까지 겹쳐 그리지 않는다.
+    expect(screen.getAllByRole('link', { name: /등록/ })).toHaveLength(1)
+  })
+
+  it('진행 중 목록이 있으면 목록 끝에 등록 타일을 둔다', async () => {
+    vi.spyOn(tradeApi, 'automaticPurchases').mockResolvedValue({ items: [{ ...agent, status: 'ACTIVE' }], nextCursor: null, hasNext: false })
+    vi.spyOn(catalogApi, 'performance').mockResolvedValue({ id: 214, title: '레미제라블 내한공연' } as never)
+    render(<MemoryRouter><ApiAgentListPage showCreateAction /></MemoryRouter>)
+
+    const tile = await screen.findByRole('link', { name: '새 자동구매 등록' })
+    expect(tile).toHaveAttribute('href', '/agents/new')
+    // 카드 그리드의 마지막 칸이다 — 탭 위가 아니라 목록 흐름 끝에 온다.
+    expect(tile.parentElement?.lastElementChild).toBe(tile)
+    expect(tile.parentElement).toContainElement(screen.getByText('매칭 대기'))
+    expect(screen.queryByRole('link', { name: '+ 자동구매' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: '자동구매 등록하기' })).not.toBeInTheDocument()
+  })
+
+  it('이전 기록 탭에는 등록 동선을 두지 않는다', async () => {
+    vi.spyOn(tradeApi, 'automaticPurchases').mockResolvedValue({ items: [{ ...agent, status: 'ACTIVE' }], nextCursor: null, hasNext: false })
+    vi.spyOn(catalogApi, 'performance').mockResolvedValue({ id: 214, title: '레미제라블 내한공연' } as never)
+    render(<MemoryRouter initialEntries={['/agents?sub=ended']}><ApiAgentListPage showCreateAction /></MemoryRouter>)
+
+    expect(await screen.findByText('끝난 자동구매가 없어요')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /등록/ })).not.toBeInTheDocument()
+  })
+
+  it('자동구매가 하나도 없으면 이전 기록 탭에도 등록 안내를 준다', async () => {
+    vi.spyOn(tradeApi, 'automaticPurchases').mockResolvedValue({ items: [], nextCursor: null, hasNext: false })
+    render(<MemoryRouter initialEntries={['/agents?sub=ended']}><ApiAgentListPage showCreateAction /></MemoryRouter>)
+
+    expect(await screen.findByText('끝난 자동구매가 없어요')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '자동구매 등록하기' })).toHaveAttribute('href', '/agents/new')
   })
 
   // 목록이 원본을 알아본다 — 다시 눌러도 409만 나는 버튼은 미리 지운다(AP-REG-007).

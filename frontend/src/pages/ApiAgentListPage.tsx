@@ -12,6 +12,7 @@ import Modal from '../features/common/Modal'
 import { cardClass, TabBar } from '../features/my/ui'
 import AgentRunningCard from '../features/agents/AgentRunningCard'
 import AgentEndedCard from '../features/agents/AgentEndedCard'
+import { PlusIcon } from '../AppShell/icons'
 import { recordAt, sessionAt } from '../features/common/datetime'
 import { extensionBlockedMessages, planExtension } from '../features/agents/agentExtension'
 import { ONE_PER_PERFORMANCE_CODE, ONE_PER_PERFORMANCE_MESSAGE } from '../features/agents/agentLimit'
@@ -176,6 +177,10 @@ export default function ApiAgentListPage({ showCreateAction = false }: { showCre
   const running = items.filter((item) => RUNNING.has(item.status))
   const ended = items.filter((item) => !RUNNING.has(item.status))
   const shown = tab === 'running' ? running : ended
+  // 등록 동선은 목록 흐름 안에 둔다 — 탭 위에 버튼 하나만 뜬 줄은 탭과 목록 사이 시선을 끊었다.
+  // 진행 중이 비면 빈 상태가, 있으면 목록 끝 타일이 등록으로 보낸다. 이전 기록 탭의 다음 행동은
+  // 등록이 아니라서 자동구매가 하나도 없는 첫 사용자에게만 같은 안내를 준다.
+  const offerCreate = items.length === 0 || (tab === 'running' && showCreateAction)
   // 이미 재생성된 원본은 목록에서 알아본다 — 다시 눌러도 409만 나는 버튼을 지운다(AP-REG-007).
   const recreatedSources = new Set(items.map((item) => item.sourceAgentId).filter((id): id is number => id !== null))
 
@@ -190,7 +195,6 @@ export default function ApiAgentListPage({ showCreateAction = false }: { showCre
           ? <Button onClick={() => { setError(null); setTab('running') }}>진행 중 자동구매 보기</Button>
           : <Button onClick={() => void load()}>다시 불러오기</Button>} />}
     {loading && !loaded ? <LoadingState message="자동구매 목록을 불러오는 중이에요." /> : <>
-      {showCreateAction && items.length > 0 && <div className="flex justify-end"><Link to="/agents/new" className={buttonClass('accent')}>+ 자동구매</Link></div>}
       <TabBar
         active={tab}
         onSelect={setTab}
@@ -200,11 +204,14 @@ export default function ApiAgentListPage({ showCreateAction = false }: { showCre
         ]}
       />
       {shown.length === 0
-        ? <div className={`${cardClass} grid justify-items-center gap-3 py-10 text-center`}>
-            <p className="text-sm text-ink-secondary">
-              {tab === 'running' ? '지금 기다리는 자동구매가 없어요.' : '끝난 자동구매가 없어요.'}
+        ? <div className={`${cardClass} grid justify-items-center gap-2 px-6 py-10 text-center`}>
+            <p className="text-base font-bold text-ink">
+              {tab === 'running' ? '지금 기다리는 자동구매가 없어요' : '끝난 자동구매가 없어요'}
             </p>
-            {items.length === 0 && <Link className={buttonClass()} to="/agents/new">자동구매 등록하기</Link>}
+            {offerCreate && <>
+              <p className="text-balance text-sm text-ink-secondary">원하는 공연·좌석·가격을 걸어 두면 맞는 매물이 나오는 즉시 결제해요.</p>
+              <Link className={`${buttonClass('accent')} mt-3`} to="/agents/new">자동구매 등록하기</Link>
+            </>}
           </div>
         : <div className="grid gap-4 md:grid-cols-2">
             {shown.map((item) => {
@@ -219,6 +226,10 @@ export default function ApiAgentListPage({ showCreateAction = false }: { showCre
                 eventInfo={eventInfoOf(item)}
                 recreated={recreatedSources.has(item.id)} onRecreate={() => void mutate(item.id, 'recreate')} />
             })}
+            {tab === 'running' && showCreateAction && <Link to="/agents/new"
+              className="flex min-h-14 items-center justify-center gap-2 rounded-md border-2 border-dashed border-line px-4 py-3 text-sm font-bold text-ink-secondary transition-colors hover:border-green-deep hover:bg-green-soft hover:text-green-deep">
+              <PlusIcon />새 자동구매 등록
+            </Link>}
           </div>}
     </>}
     <Modal
