@@ -21,7 +21,7 @@ export default function SheetScreen({ title, children }: { title: string; childr
   const navigate = useNavigate()
   const { key } = useLocation()
   return (
-    <Modal open tall placement="bottom" title={title} onClose={() => (key === 'default' ? navigate('/') : navigate(-1))}>
+    <Modal open tall historyEntry={false} placement="bottom" title={title} onClose={() => (key === 'default' ? navigate('/') : navigate(-1))}>
       {children}
     </Modal>
   )
