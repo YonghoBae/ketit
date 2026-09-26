@@ -144,9 +144,21 @@ pipeline {
             when { changeRequest() }
             steps {
                 script {
-                    def files = sh(returnStdout: true,
+                    // MR을 자기 커밋 그대로(HEAD) 테스트하므로 checkout은 대상 브랜치를 받아 오지 않는다.
+                    // 비교 전에 매번 새로 받는다 — 안 받으면 옛 빌드가 남긴 대상 브랜치와 비교하거나(작업
+                    // 폴더 재사용), 없으면 'unknown revision'으로 빌드가 죽는다(MR-382 #8). 실패하면
+                    // 빌드를 죽이지 않고 둘 다 돌린다.
+                    def files = []
+                    try {
+                        withCredentials([gitUsernamePassword(credentialsId: 'gitlab-ketit')]) {
+                            sh 'git fetch --no-tags --quiet origin "+refs/heads/${CHANGE_TARGET}:refs/remotes/origin/${CHANGE_TARGET}"'
+                        }
+                        files = sh(returnStdout: true,
                                    script: 'git diff --name-only "origin/${CHANGE_TARGET}...HEAD"')
-                            .trim().split('\n').findAll { it }
+                                .trim().split('\n').findAll { it }
+                    } catch (err) {
+                        echo "변경 파일을 구하지 못해 프론트·백엔드를 모두 돌린다: ${err.message}"
+                    }
                     def code = files.findAll { !(it.startsWith('docs/') || it.endsWith('.md')) }
                     def other = code.findAll { !(it.startsWith('frontend/') || it.startsWith('backend/')) }
                     boolean all = files.isEmpty() || !other.isEmpty()
