@@ -30,14 +30,14 @@ export default function BackBar({
   title,
   action,
   back = true,
-  backTo,
+  parent,
   width = 'max-w-[1200px]',
 }: {
   title: string
   action?: BackBarAction
   back?: boolean
-  /** 히스토리 대신 언제나 갈 자리. `BackButton`의 `to`다. */
-  backTo?: string
+  /** 뒤로가 가는 상위 화면. `BackButton`의 `parent`다. 없으면 히스토리 뒤로다. */
+  parent?: string
   /** 데스크톱에서 본문과 같은 폭 클래스. AppShell이 넘긴다. */
   width?: string
 }) {
@@ -49,7 +49,7 @@ export default function BackBar({
       className={`sticky top-0 z-20 grid min-h-13 grid-cols-[1fr_minmax(0,auto)_1fr] items-center border-b border-line-subtle bg-surface px-2 md:static md:mx-auto md:h-auto md:w-full ${width} md:grid-cols-[auto_1fr_auto] md:gap-2 md:border-0 md:bg-transparent md:px-6 md:pt-8`}
     >
       {back ? (
-        <BackButton className="justify-self-start" to={backTo} />
+        <BackButton className="justify-self-start" parent={parent} />
       ) : (
         <span />
       )}

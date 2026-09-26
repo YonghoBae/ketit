@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { tradeApi, type Order } from '../../api/commerce'
 import { catalogApi } from '../../api/catalog'
 import OrderChatSummary from './OrderChatSummary'
+import { BackBarParentContext } from '../../AppShell/backBarParent'
 
 vi.mock('../../config/runtime', () => ({ USE_MOCK_API: false }))
 const auth = vi.hoisted(() => ({ token: 'access-token', user: null as { id: number } | null }))
@@ -169,4 +170,19 @@ it('분쟁을 목록에서 못 찾으면 분쟁 심사 내역으로 보낸다', 
   auth.user = { id: 7 }
   render(<MemoryRouter><OrderChatSummary orderId={9107} /></MemoryRouter>)
   expect(await screen.findByRole('link', { name: '분쟁 심사 내역 보기' })).toHaveAttribute('href', '/my/disputes')
+})
+
+it.each([
+  ['구매자', 11, '/my/purchases'],
+  ['판매자', 22, '/my/listings'],
+])('백바 뒤로를 보는 사람의 거래 목록으로 돌린다 — %s', async (_role, userId, parent) => {
+  auth.user = { id: userId }
+  vi.mocked(tradeApi.order).mockResolvedValue({ ...order, buyerId: 11 } as Order)
+  const setParent = vi.fn()
+  render(
+    <BackBarParentContext.Provider value={setParent}>
+      <MemoryRouter><OrderChatSummary orderId={9107} /></MemoryRouter>
+    </BackBarParentContext.Provider>,
+  )
+  await vi.waitFor(() => expect(setParent).toHaveBeenLastCalledWith(parent))
 })

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 // `node:fs`는 쓸 수 없고, 그래야 프론트 코드가 노드 API로 새지 않는다.
 import appSource from '../App.tsx?raw'
 import myHomeSource from '../pages/my/MyHomePage.tsx?raw'
-import { chromeFor } from './AppShell'
+import { chromeFor, parentFor } from './AppShell'
 import { tabs } from './mobileTabs'
 
 /**
@@ -66,6 +66,43 @@ describe('chromeByRoute', () => {
     expect(rows.length).toBeGreaterThan(5)
 
     expect(rows.filter((to) => tabRoots.has(to))).toEqual([])
+  })
+
+  it('gives every back button an upper screen except the catch-all', () => {
+    // 백바 뒤로는 히스토리가 아니라 상위 화면이다(S15P21B105-386). 새 라우트에 `parent`를 빼먹으면
+    // 그 화면만 조용히 히스토리 뒤로로 돌아간다. 없는 주소(`*`)만 제자리가 없어 비운다.
+    // 리다이렉트만 하는 옛 주소(`/my/offers` 등)는 화면이 없어 뺀다.
+    const redirects = new Set([...appSource.matchAll(/<Route path="([^"]+)" element={<Navigate /g)].map((match) => match[1]))
+    const withoutParent = routesInApp()
+      .filter((path) => !OUTSIDE_APPSHELL.includes(path) && !redirects.has(path))
+      .filter((path) => {
+        const chrome = chromeFor(probe(path))
+        return chrome.backBar && chrome.backBar.back !== false && !chrome.sheet
+      })
+      .filter((path) => parentFor(probe(path)) === undefined)
+
+    expect(withoutParent).toEqual(['*'])
+  })
+
+  it.each([
+    ['/my/listings', '/my'],
+    ['/my/purchases', '/my'],
+    ['/my/reviews/write', '/my/reviews'],
+    ['/users/42/reviews', '/users/42'],
+    ['/trade/7/review', '/trade/7'],
+    ['/trade/7/dispute', '/trade/7'],
+    ['/trade/7', '/my/purchases'],
+    ['/tickets/9', '/'],
+    ['/tickets/9/offers', '/tickets/9'],
+    ['/checkout/9', '/tickets/9'],
+    ['/chat/3', '/chat'],
+    ['/agents/new', '/agents'],
+    ['/disputes/5', '/my/disputes'],
+    ['/admin/disputes/5', '/admin/disputes'],
+    ['/admin/disputes', '/'],
+    ['/lastcall', '/'],
+  ])('sends the back button of %s up to %s', (path, parent) => {
+    expect(parentFor(path)).toBe(parent)
   })
 
   it('keeps the catch-all last so it does not swallow the table', () => {
