@@ -2,10 +2,12 @@ import { useEffect, type RefObject } from 'react'
 import { useBlocker } from 'react-router'
 import Modal from './Modal'
 import Button from './Button'
+import { isFormStepMove } from './formStepHistory'
 
 /** Mount only while the form has unsaved input. Saved writes may navigate immediately. */
 export default function UnsavedChangesGuard({ saved }: { saved: RefObject<boolean> }) {
-  const blocker = useBlocker(() => !saved.current)
+  // 단계형 폼이 같은 주소에 쌓은 단계 항목 사이의 이동은 화면을 나가는 것이 아니다.
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => !saved.current && !isFormStepMove(currentLocation, nextLocation))
 
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
