@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { ApiError, type Listing, type PerformanceSummary } from '../../api'
+import { ApiError, createIdempotencyKey, type Listing, type PerformanceSummary } from '../../api'
 import { CameraIcon } from '../../AppShell/icons'
 import Button from '../common/Button'
 import { buttonClass } from '../common/buttonStyles'
@@ -18,7 +18,7 @@ import type { ListingWorkspace, SellerEligibility } from './listingWorkspace'
 import TicketOcr from './TicketOcr'
 import { applyOcrSuggestion } from './ocrSuggestions'
 import SellPrerequisites from './SellPrerequisites'
-import { clearListingDraft, listingDraftKey, loadListingDraft, saveListingDraft } from './draftStorage'
+import { clearListingDraft, listingDraftKey, loadListingDraft, saveListingDraft, type PendingSubmission } from './draftStorage'
 import ChoiceChips from '../common/ChoiceChips'
 import { chipClass } from '../common/choiceChipStyles'
 import PickerField from '../common/PickerField'
@@ -141,6 +141,13 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
   const [submitError, setSubmitError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
   const submitting = useRef(false)
+  /**
+   * 결과를 모르는 등록 시도의 본문과 멱등키(`LIST-REG-009`). 입력이 그대로면 다시 눌러도 같은
+   * 본문·같은 키를 보낸다 — 본문을 새로 만들면 자동인하의 `startedAt`(누른 시각)이 달라져 서버가
+   * 다른 요청으로 보고, 키를 새로 뽑으면 첫 요청이 서버에 닿았을 때 매물이 두 건 생긴다.
+   * 초안과 함께 저장소에 두므로 새로고침 뒤 다시 눌러도 같다.
+   */
+  const submission = useRef<PendingSubmission | null>(restored?.submission ?? null)
   const searchRequest = useRef(0)
   const selectedPerformance = useRef(performanceId)
   const formRef = useRef<HTMLFormElement>(null)
@@ -150,10 +157,12 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
 
   // 판매 조건 화면이 떠 있는 동안에는 그 화면의 설정 링크로 나가도 초안을 남긴다 — 조건을 채우고 돌아올 사람이다.
   useEffect(() => { keepDraft.current = sellerBlocked }, [sellerBlocked])
+  const storeDraft = () => saveListingDraft(draftKey, { draft, step, negotiable, performanceId, version: original?.version ?? null, ...(submission.current ? { submission: submission.current } : {}) })
   useEffect(() => {
     if (saved.current) return
-    if (dirty) saveListingDraft(draftKey, { draft, step, negotiable, performanceId, version: original?.version ?? null })
+    if (dirty) storeDraft()
     else clearListingDraft(draftKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dirty, draft, step, negotiable, performanceId, draftKey, original?.version])
   // 폼이 사라지는 길은 등록 성공·가드의 `나가기`·`최신 상태 다시 불러오기`(재마운트)다. 셋 다
   // 이 초안을 버린다는 뜻이다. 탭이 버려지거나 새로고침될 때는 언마운트가 돌지 않아 초안이 남는다.
@@ -254,15 +263,30 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
       setStep(firstStep); focusFirstError(); return
     }
     if (!grades) return
-    const payload = listingPayload(draft, performanceId, grades.faceValueInputRequired, negotiable, original)
+    // 등록은 입력이 그대로면 앞 시도를 그대로 다시 보낸다(`submission` 참고). 수정은 `version`이 중복 적용을 막는다.
+    const fingerprint = JSON.stringify([draft, performanceId, negotiable])
+    const attempt = original ? null : submission.current?.fingerprint === fingerprint ? submission.current
+      : { fingerprint, payload: listingPayload(draft, performanceId, grades.faceValueInputRequired, negotiable), key: createIdempotencyKey() }
+    const payload = attempt?.payload ?? listingPayload(draft, performanceId, grades.faceValueInputRequired, negotiable, original)
     if (original && Object.keys(payload).length === 1) { setErrors({ form: '변경한 내용이 없습니다.' }); return }
+    // 요청보다 먼저 저장한다 — 응답을 기다리는 사이 탭이 버려져도 돌아와서 같은 키로 보낸다.
+    if (attempt) { submission.current = attempt; storeDraft() }
     submitting.current = true; setBusy(true)
     try {
-      const result = original ? await api.update(token, original.listingId, payload) : await api.create(token, payload)
+      const result = original ? await api.update(token, original.listingId, payload) : await api.create(token, payload, attempt!.key)
       saved.current = true
+      submission.current = null
       clearListingDraft(draftKey)
       onSaved(result.listingId)
-    } catch (error) { setSubmitError(error) }
+    } catch (error) {
+      // 4xx는 서버가 결과를 확정한 응답이고 그 응답이 키에 묶여 재생된다. 키를 들고 있으면 조건을
+      // 채우고 돌아와 다시 눌러도 같은 거절만 돌아온다. 처리 중 충돌만은 같은 키로 다시 보내야 한다.
+      // 네트워크 끊김·5xx는 결과를 모르므로 그대로 둔다.
+      if (attempt && error instanceof ApiError && error.status >= 400 && error.status < 500 && error.code !== 'IDEMPOTENCY_REQUEST_IN_PROGRESS') {
+        submission.current = null; storeDraft()
+      }
+      setSubmitError(error)
+    }
     finally { submitting.current = false; setBusy(false) }
   }
 
@@ -294,8 +318,12 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
   const sessionText = draft.session ? sessionLabel(draft.session) : ''
   const errorCount = Object.keys(errors).filter((key) => key !== 'form').length
   const prerequisiteFix = submitError instanceof ApiError && submitError.status === 409 && Object.hasOwn(prerequisiteFixes, submitError.code) ? prerequisiteFixes[submitError.code] : undefined
-  /** 버전·상태 충돌. 같은 입력으로 다시 보내도 같은 409라 제출을 막고 최신 상태를 다시 받게 한다. */
+  /**
+   * 버전·상태 충돌. 같은 입력으로 다시 보내도 같은 409라 제출을 막고 최신 상태를 다시 받게 한다.
+   * 멱등 409 둘은 뺀다 — 처리 중이면 잠시 뒤 같은 키로, 키 재사용이면 새 키로 다시 보내면 된다.
+   */
   const conflict = submitError instanceof ApiError && submitError.status === 409 && !prerequisiteFix
+    && submitError.code !== 'IDEMPOTENCY_REQUEST_IN_PROGRESS' && submitError.code !== 'IDEMPOTENCY_KEY_REUSED'
   const lockedDutch = original?.type === 'DUTCH'
   const preview = payoutPreview(draft)
   // 시작가를 한 자리씩 치는 동안에는 순서 경고를 미룬다. 최저가 30,000원이 이미 있을 때 50,000을 치면

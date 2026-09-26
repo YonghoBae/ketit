@@ -10,7 +10,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.getit.TestcontainersConfiguration;
 import com.getit.common.security.JwtTokenService;
 import com.getit.common.security.Role;
-import jakarta.persistence.EntityManager;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -20,13 +21,13 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import tools.jackson.databind.ObjectMapper;
 
 /**
  * {@code POST}·{@code GET}·{@code PATCH /api/listings}의 계약.
  *
- * <p>인수조건 {@code AC-LIST-REG-001~007}, {@code AC-LIST-SEAT-001~004},
+ * <p>인수조건 {@code AC-LIST-REG-001~007·009}, {@code AC-LIST-SEAT-001~004},
  * {@code AC-LIST-PRICE-001~006}, {@code AC-LIST-STATE-002}, {@code AC-LIST-DELIV-001~002},
  * {@code AC-PERF-SESSION-003·005·007}, {@code AC-PERF-PRICE-004·005}를 덮는다.
  *
@@ -36,7 +37,6 @@ import tools.jackson.databind.ObjectMapper;
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
-@Transactional
 class ListingApiTest {
 
     private static final long SELLER = 52001;
@@ -53,10 +53,30 @@ class ListingApiTest {
     @Autowired private JdbcClient jdbc;
     @Autowired private JwtTokenService tokens;
     @Autowired private ObjectMapper mapper;
-    @Autowired private EntityManager entityManager;
 
     private String sellerToken;
     private String buyerToken;
+
+    /**
+     * 트랜잭션 롤백 대신 지워서 되돌린다.
+     *
+     * <p>등록은 {@code Idempotency-Key}를 요구하고({@code LIST-REG-009}), 멱등 레코드는
+     * {@code REQUIRES_NEW}로 따로 커밋되며 {@code owner_user_id}가 {@code user}를 FK로 가리킨다.
+     * 테스트 트랜잭션으로 감싸면 첫 등록이 매칭 경로에서 판매자 행을 {@code FOR UPDATE}로 잡은 채
+     * 끝나지 않아, 같은 테스트의 두 번째 등록이 그 FK 검사에서 잠금 대기로 멈춘다(실측: 50초 뒤
+     * {@code Lock wait timeout}). 그래서 이 클래스는 요청마다 커밋하고 끝에 지운다.
+     */
+    @AfterEach
+    void cleanUp() {
+        jdbc.sql("DELETE FROM idempotency_record WHERE owner_user_id IN (52001,52002,52003,52004)").update();
+        jdbc.sql("DELETE FROM listing_dutch WHERE listing_id IN (SELECT id FROM listing WHERE seller_id IN (52001,52002,52003))").update();
+        jdbc.sql("DELETE FROM listing WHERE seller_id IN (52001,52002,52003)").update();
+        jdbc.sql("DELETE FROM performance_session WHERE performance_id IN (52001,52002)").update();
+        jdbc.sql("DELETE FROM payment_method WHERE user_id IN (52001,52002,52003,52004)").update();
+        jdbc.sql("DELETE FROM linked_account WHERE user_id IN (52001,52002,52003,52004)").update();
+        jdbc.sql("DELETE FROM performance WHERE id IN (52001,52002)").update();
+        jdbc.sql("DELETE FROM `user` WHERE id IN (52001,52002,52003,52004)").update();
+    }
 
     @BeforeEach
     void fixtures() {
@@ -99,7 +119,7 @@ class ListingApiTest {
     /** AC-LIST-REG-001·002, AC-LIST-SEAT-003, AC-PERF-PRICE-004: 지정석 연석 등록. */
     @Test
     void registersReservedListingAndFillsFaceValueFromCatalog() throws Exception {
-        mvc.perform(post("/api/listings")
+        mvc.perform(create()
                         .header("Authorization", "Bearer " + sellerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(reservedBody(2, "[5,7]", 105000, true, 200000)))
@@ -121,7 +141,7 @@ class ListingApiTest {
     /** AC-LIST-REG-003, AC-LIST-SEAT-004: 스탠딩은 층·열이 NULL이고 연석 보증이 false다. */
     @Test
     void registersStandingListingWithoutFloorOrRow() throws Exception {
-        mvc.perform(post("/api/listings")
+        mvc.perform(create()
                         .header("Authorization", "Bearer " + sellerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -142,7 +162,7 @@ class ListingApiTest {
     /** AC-LIST-REG-004: 생략한 구역·설명은 NULL이며 대체 문자열이 들어가지 않는다. */
     @Test
     void omittedZoneAndDescriptionStayNull() throws Exception {
-        mvc.perform(post("/api/listings")
+        mvc.perform(create()
                         .header("Authorization", "Bearer " + sellerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(reservedBody(1, "[5]", 105000, false, null)))
@@ -158,7 +178,7 @@ class ListingApiTest {
      */
     @Test
     void rejectsCommaInZoneAndKeepsOtherNotations() throws Exception {
-        mvc.perform(post("/api/listings")
+        mvc.perform(create()
                         .header("Authorization", "Bearer " + sellerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(zoneBody("A,B")))
@@ -167,7 +187,7 @@ class ListingApiTest {
                 .andExpect(jsonPath("$.fieldErrors[0].code").value("ZONE_COMMA_NOT_ALLOWED"));
 
         for (String zone : new String[] {"A", "가", "201", "플로어", "A 구역", "A-1"}) {
-            mvc.perform(post("/api/listings")
+            mvc.perform(create()
                             .header("Authorization", "Bearer " + sellerToken)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(zoneBody(zone)))
@@ -179,7 +199,7 @@ class ListingApiTest {
     /** AC-LIST-REG-006, AC-LIST-PRICE-003: 더치 등록은 price가 없고 dutch가 채워진다. */
     @Test
     void registersDutchListingWithoutPrice() throws Exception {
-        mvc.perform(post("/api/listings")
+        mvc.perform(create()
                         .header("Authorization", "Bearer " + sellerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(dutchBody(100000, 60000, 10000, 10)))
@@ -195,14 +215,14 @@ class ListingApiTest {
     @Test
     void rejectsRegistrationWithoutAccountOrPaymentMethod() throws Exception {
         // 본문이 비어 있어도 409다 — 0단계가 스키마 검증보다 앞선다.
-        mvc.perform(post("/api/listings")
+        mvc.perform(create()
                         .header("Authorization", "Bearer " + tokens.issueAccessToken(SELLER_NO_ACCOUNT, Role.USER))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("LINKED_ACCOUNT_NOT_VERIFIED"));
 
-        mvc.perform(post("/api/listings")
+        mvc.perform(create()
                         .header("Authorization", "Bearer " + tokens.issueAccessToken(SELLER_NO_CARD, Role.USER))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
@@ -213,7 +233,7 @@ class ListingApiTest {
     /** AC-LIST-DELIV-002: 배송비 필드는 어떤 이름으로 실어도 400이고 매물은 생성되지 않는다. */
     @Test
     void rejectsShippingFeeField() throws Exception {
-        mvc.perform(post("/api/listings")
+        mvc.perform(create()
                         .header("Authorization", "Bearer " + sellerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -223,6 +243,64 @@ class ListingApiTest {
                                  "shippingFee":10000}
                                 """))
                 .andExpect(status().isBadRequest());
+
+        org.assertj.core.api.Assertions.assertThat(countListings()).isZero();
+    }
+
+    /**
+     * AC-LIST-REG-009: 응답을 못 받은 판매자가 같은 키·같은 본문으로 다시 보내면 원 응답이
+     * 재생되고 매물은 한 건뿐이다. 같은 키로 본문을 바꾸면 409이고 두 번째 매물은 생기지 않는다.
+     */
+    @Test
+    void sameKeyReplaysOriginalResponseAndDifferentBodyIsRejected() throws Exception {
+        String key = UUID.randomUUID().toString();
+        String body = reservedBody(1, "[5]", 105000, false, null);
+
+        String first = mvc.perform(post("/api/listings")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long listingId = mapper.readTree(first).path("listingId").asLong();
+
+        mvc.perform(post("/api/listings")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.listingId").value(listingId))
+                .andExpect(jsonPath("$.version").value(0));
+
+        mvc.perform(post("/api/listings")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(reservedBody(1, "[6]", 105000, false, null)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"));
+
+        org.assertj.core.api.Assertions.assertThat(countListings()).isEqualTo(1);
+    }
+
+    /** AC-LIST-REG-009: 키가 없으면 400이고 판매 조건 검사(`LIST-REG-007`)보다도 앞선다. */
+    @Test
+    void registrationRequiresIdempotencyKey() throws Exception {
+        mvc.perform(post("/api/listings")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(reservedBody(1, "[5]", 105000, false, null)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REQUIRED"));
+
+        mvc.perform(post("/api/listings")
+                        .header("Authorization", "Bearer " + tokens.issueAccessToken(SELLER_NO_ACCOUNT, Role.USER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REQUIRED"));
 
         org.assertj.core.api.Assertions.assertThat(countListings()).isZero();
     }
@@ -241,14 +319,14 @@ class ListingApiTest {
     /** AC-PERF-SESSION-005·007: 기간 밖과 이미 지난 회차는 422이고 회차·매물 모두 미생성. */
     @Test
     void rejectsSessionOutOfPeriodAndAlreadyStarted() throws Exception {
-        mvc.perform(post("/api/listings")
+        mvc.perform(create()
                         .header("Authorization", "Bearer " + sellerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(reservedBodyAt("2030-01-05T19:30:00+09:00")))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("SESSION_OUT_OF_PERIOD"));
 
-        mvc.perform(post("/api/listings")
+        mvc.perform(create()
                         .header("Authorization", "Bearer " + sellerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(reservedBodyAt("2026-09-05T19:30:00+09:00")))
@@ -305,7 +383,6 @@ class ListingApiTest {
         // 25분 전에 시작한 것으로 되돌린다 — 하락 2회.
         jdbc.sql("UPDATE listing_dutch SET started_at = DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 25 MINUTE) WHERE listing_id = :id")
                 .param("id", listingId).update();
-        detach();
 
         mvc.perform(get("/api/listings/{id}", listingId))
                 .andExpect(status().isOk())
@@ -321,7 +398,6 @@ class ListingApiTest {
         long listingId = register(reservedBody(1, "[5]", 105000, false, null));
         jdbc.sql("UPDATE listing SET deleted_at = UTC_TIMESTAMP(6) WHERE id = :id")
                 .param("id", listingId).update();
-        detach();
 
         mvc.perform(get("/api/listings/{id}", listingId))
                 .andExpect(status().isNotFound())
@@ -380,7 +456,6 @@ class ListingApiTest {
         long listingId = register(reservedBody(1, "[5]", 105000, false, null));
         jdbc.sql("UPDATE listing SET status = 'PAYMENT_PENDING' WHERE id = :id")
                 .param("id", listingId).update();
-        detach();
 
         mvc.perform(patch("/api/listings/{id}", listingId)
                         .header("Authorization", "Bearer " + sellerToken)
@@ -404,7 +479,6 @@ class ListingApiTest {
         long listingId = register(dutchBody(100000, 60000, 10000, 10));
         jdbc.sql("UPDATE listing_dutch SET started_at = DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 5 MINUTE) WHERE listing_id = :id")
                 .param("id", listingId).update();
-        detach();
 
         mvc.perform(patch("/api/listings/{id}", listingId)
                         .header("Authorization", "Bearer " + sellerToken)
@@ -472,7 +546,7 @@ class ListingApiTest {
         String base = reservedBody(1, "[5]", 105000, false, null);
         for (String body : java.util.List.of(base.replace("\"RESERVED\"", "null"),
                 base.replace("[5]", "[null]"), base.replace("\"PIN\"", "null"))) {
-            mvc.perform(post("/api/listings").header("Authorization", "Bearer " + sellerToken)
+            mvc.perform(create().header("Authorization", "Bearer " + sellerToken)
                             .contentType(MediaType.APPLICATION_JSON).content(body))
                     .andExpect(status().isUnprocessableEntity());
         }
@@ -481,7 +555,7 @@ class ListingApiTest {
     @Test
     void forbiddenFieldsRemainForbiddenWhenExplicitlyNull() throws Exception {
         String body = reservedBody(1, "[5]", 105000, false, null).replace("\"type\":", "\"entryNo\":null,\"type\":");
-        mvc.perform(post("/api/listings").header("Authorization", "Bearer " + sellerToken)
+        mvc.perform(create().header("Authorization", "Bearer " + sellerToken)
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("SEAT_FIELDS_NOT_ALLOWED"));
@@ -500,7 +574,7 @@ class ListingApiTest {
 
     @Test
     void eligibilityPrecedesUnknownFieldValidation() throws Exception {
-        mvc.perform(post("/api/listings")
+        mvc.perform(create()
                         .header("Authorization", "Bearer " + tokens.issueAccessToken(SELLER_NO_ACCOUNT, Role.USER))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"shippingFee\":3000}"))
                 .andExpect(status().isConflict())
@@ -558,7 +632,6 @@ class ListingApiTest {
         long id = register(reservedBody(1, "[5]", 105000, false, null));
         jdbc.sql("UPDATE listing SET status='RESERVED',reserved_buyer_id=:buyer,reserved_until=DATE_ADD(UTC_TIMESTAMP(6), INTERVAL 10 MINUTE) WHERE id=:id")
                 .param("buyer", BUYER).param("id", id).update();
-        detach();
         mvc.perform(get("/api/listings/{id}", id)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.reservedBuyerId").doesNotExist())
                 .andExpect(jsonPath("$.reservedUntil").doesNotExist());
@@ -574,20 +647,19 @@ class ListingApiTest {
 
     // ---- 픽스처 헬퍼 -------------------------------------------------------
 
+    /** 등록 요청. 요청마다 새 멱등키를 싣는다 — 같은 키 재요청은 아래 멱등 테스트만 쓴다. */
+    private static MockHttpServletRequestBuilder create() {
+        return post("/api/listings").header("Idempotency-Key", UUID.randomUUID().toString());
+    }
+
     private long register(String body) throws Exception {
-        String response = mvc.perform(post("/api/listings")
+        String response = mvc.perform(create()
                         .header("Authorization", "Bearer " + sellerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         return mapper.readTree(response).path("listingId").asLong();
-    }
-
-    /** 원시 SQL 변경을 서비스가 보게 한다. 같은 트랜잭션의 1차 캐시를 비운다. */
-    private void detach() {
-        entityManager.flush();
-        entityManager.clear();
     }
 
     private Integer countListings() {
