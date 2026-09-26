@@ -1,0 +1,43 @@
+/** 한 번 누를 때 늘리는 길이. */
+export const EXTEND_STEP_MS = 60 * 60_000
+/** 만료 상한 — 연장 요청 시각부터 24시간(AP-REG-003, trade-api.md `extend`). */
+export const MAX_WINDOW_MS = 24 * 60 * 60_000
+/** 이보다 적게 늘어나면 연장할 게 없다고 본다. 몇 초 늘리자고 순서를 뒤로 미룰 이유가 없다. */
+const MIN_GAIN_MS = 60_000
+
+export type ExtensionPlan =
+  | { ok: true; expiresAt: Date; capped: boolean }
+  | { ok: false; reason: 'MAX_WINDOW' | 'FINAL_SESSION' }
+
+/**
+ * `1시간 연장`이 보낼 새 만료 시각.
+ *
+ * <p><b>지금이 아니라 현재 만료에 더한다.</b> `지금 + 1시간`을 보내면 2시간 50분 남은 자동구매가
+ * 1시간으로 줄어든다. 이미 지난 만료라면(목록이 1분마다만 갱신된다) 지금부터 센다.
+ *
+ * <p>상한은 서버와 같은 식 `min(now + 24h, 공연 마지막 회차 시작시각)`이다(AP-REG-003). 넘으면
+ * 상한으로 자르고, 더 늘어날 게 없으면 거절 이유를 돌려준다. 마지막 회차를 모르면 24시간만
+ * 본다 — 그 경우의 초과는 서버가 422로 막는다.
+ */
+export function planExtension(
+  expiresAt: string | number | Date,
+  now: number,
+  finalSessionStartsAt?: string | null,
+): ExtensionPlan {
+  const current = new Date(expiresAt).getTime()
+  const windowCap = now + MAX_WINDOW_MS
+  const finalStart = finalSessionStartsAt ? new Date(finalSessionStartsAt).getTime() : Number.POSITIVE_INFINITY
+  const cap = Math.min(windowCap, finalStart)
+  const reason = finalStart < windowCap ? 'FINAL_SESSION' : 'MAX_WINDOW'
+
+  const base = Math.max(current, now)
+  // 분 단위로 내린다. 올리면 상한을 넘을 수 있다.
+  const target = Math.floor(Math.min(base + EXTEND_STEP_MS, cap) / 60_000) * 60_000
+  if (target - base < MIN_GAIN_MS) return { ok: false, reason }
+  return { ok: true, expiresAt: new Date(target), capped: cap < base + EXTEND_STEP_MS }
+}
+
+export const extensionBlockedMessages: Record<Extract<ExtensionPlan, { ok: false }>['reason'], string> = {
+  MAX_WINDOW: '이미 최대로 연장했어요. 만료는 지금부터 24시간까지만 늘릴 수 있어요.',
+  FINAL_SESSION: '공연 마지막 회차가 시작하기 전까지만 기다릴 수 있어요.',
+}

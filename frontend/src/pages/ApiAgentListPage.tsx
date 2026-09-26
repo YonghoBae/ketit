@@ -11,7 +11,8 @@ import Modal from '../features/common/Modal'
 import { cardClass, TabBar } from '../features/my/ui'
 import AgentRunningCard from '../features/agents/AgentRunningCard'
 import AgentEndedCard from '../features/agents/AgentEndedCard'
-import { sessionAt } from '../features/common/datetime'
+import { recordAt, sessionAt } from '../features/common/datetime'
+import { extensionBlockedMessages, planExtension } from '../features/agents/agentExtension'
 
 const RUNNING = new Set<AutomaticPurchase['status']>(['ACTIVE', 'PAYMENT_PENDING'])
 /** 한 공연의 회차를 끝까지 받을 때의 페이지 상한(100건씩). 서버가 커서를 계속 돌려줘도 여기서 멈춘다. */
@@ -65,6 +66,8 @@ export default function ApiAgentListPage() {
   const [posters, setPosters] = useState<Record<number, string | null>>({})
   const [venues, setVenues] = useState<Record<number, string>>({})
   const [starts, setStarts] = useState<Record<string, string>>({})
+  /** 공연별 마지막 회차 시작 시각 — 연장 상한(AP-REG-003). 회차를 받아 온 공연만 안다. */
+  const [finals, setFinals] = useState<Record<number, string>>({})
   const [loading, setLoading] = useState(true)
   // 목록을 한 번이라도 받았는지. 연장·취소·재등록 뒤의 재조회는 보이던 카드를 둔 채 돌린다 —
   // 목록 전체를 LoadingState로 바꾸면 스크롤이 맨 위로 튄다. 실패해도 목록은 두고 오류만 위에 뜬다.
@@ -91,14 +94,20 @@ export default function ApiAgentListPage() {
       const withSession = [...new Set(page.items.filter((item) => item.sessionId !== null).map((item) => item.performanceId))]
       const sessionMaps = await Promise.all(withSession.map((id) => sessionStarts(id)))
       const nextStarts: Record<string, string> = {}
+      const nextFinals: Record<number, string> = {}
       sessionMaps.forEach((map, index) => {
-        for (const [sessionId, startsAt] of Object.entries(map)) nextStarts[`${withSession[index]}:${sessionId}`] = startsAt
+        for (const [sessionId, startsAt] of Object.entries(map)) {
+          nextStarts[`${withSession[index]}:${sessionId}`] = startsAt
+          const final = nextFinals[withSession[index]]
+          if (!final || Date.parse(startsAt) > Date.parse(final)) nextFinals[withSession[index]] = startsAt
+        }
       })
       setItems(page.items)
       setTitles(Object.fromEntries(performances.map((item) => [item.id, item.title])))
       setPosters(Object.fromEntries(performances.map((item) => [item.id, item.posterUrl])))
       setVenues(Object.fromEntries(performances.map((item) => [item.id, item.venueName])))
       setStarts(nextStarts)
+      setFinals(nextFinals)
       setLoaded(true)
     } catch (cause) { setError(cause) } finally { setLoading(false) }
   }, [token])
@@ -120,13 +129,17 @@ export default function ApiAgentListPage() {
     if (!token) return
     const item = items.find((candidate) => candidate.id === id)
     if (!item) return
+    // 연장은 누른 시각으로 다시 잰다 — 카드가 쓰는 `now`는 1분마다만 오른다.
+    // eslint-disable-next-line react/purity
+    const extension = action === 'extend' ? planExtension(item.expiresAt, Date.now(), finals[item.performanceId]) : null
+    if (extension && !extension.ok) { setError(null); setNotice(extensionBlockedMessages[extension.reason]); return }
     setBusyId(id); setError(null)
     try {
       if (action === 'cancel') await tradeApi.cancelAutomaticPurchase(token, id, item.version)
       // The expiry is intentionally based on the click time, not render time.
       // eslint-disable-next-line react/purity
       const nextExpiry = new Date(Date.now() + 60 * 60_000).toISOString()
-      if (action === 'extend') await tradeApi.extendAutomaticPurchase(token, id, { version: item.version, expiresAt: nextExpiry })
+      if (extension?.ok) await tradeApi.extendAutomaticPurchase(token, id, { version: item.version, expiresAt: extension.expiresAt.toISOString() })
       if (action === 'recreate') {
         // 만료 시각이 클릭 시각 기준이라 재시도마다 본문이 달라진다. 본문과 키를 함께 붙들어
         // 두지 않으면 결과를 모르는 재시도가 자동구매를 두 건 만든다(서버는 본문 해시도 본다).
@@ -136,7 +149,7 @@ export default function ApiAgentListPage() {
         await tradeApi.recreateAutomaticPurchase(token, id, attempt.body, attempt.key)
         recreateAttempt.current = null
       }
-      setNotice(action === 'cancel' ? '자동구매를 취소했습니다.' : action === 'extend' ? '만료 시각을 1시간 뒤로 연장했습니다.' : '같은 조건으로 자동구매를 다시 등록했습니다.')
+      setNotice(action === 'cancel' ? '자동구매를 취소했습니다.' : extension?.ok ? `만료 시각을 ${recordAt(extension.expiresAt)}까지 연장했습니다.` : '같은 조건으로 자동구매를 다시 등록했습니다.')
       // 재등록된 자동구매는 ACTIVE라 진행 중 탭에 있다 — 지난 탭에 머물면 방금 만든 걸 볼 수 없다.
       if (action === 'recreate') setTab('running')
       await load()
@@ -188,7 +201,7 @@ export default function ApiAgentListPage() {
               const title = titles[item.performanceId] ?? `공연 #${item.performanceId}`
               if (RUNNING.has(item.status)) {
                 return <AgentRunningCard key={item.id} agent={item} title={title}
-                  eventInfo={eventInfoOf(item)} sessionStartsAt={startsOf(item)}
+                  eventInfo={eventInfoOf(item)} sessionStartsAt={startsOf(item)} finalSessionStartsAt={finals[item.performanceId] ?? null}
                   posterUrl={posters[item.performanceId] ?? null} now={now} busy={busyId === item.id}
                   onExtend={() => void mutate(item.id, 'extend')} onCancel={() => setCancelTarget(item)} />
               }

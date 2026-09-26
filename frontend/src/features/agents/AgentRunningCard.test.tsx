@@ -50,6 +50,27 @@ describe('AgentRunningCard', () => {
     expect(onCancel).toHaveBeenCalledOnce()
   })
 
+  // 연장은 created_at을 지금으로 바꿔 대기 순서를 뒤로 보낸다(AP-REG-004).
+  it('연장하면 순서가 뒤로 밀린다고 알린다', () => {
+    render(<AgentRunningCard {...props} onExtend={vi.fn()} onCancel={vi.fn()} />)
+    const button = screen.getByRole('button', { name: '인사이드 미 1시간 연장' })
+    expect(button).toBeEnabled()
+    expect(button).toHaveAccessibleDescription(/순서가 뒤로 밀려요/)
+  })
+
+  it('만료가 이미 상한이면 연장을 막고 이유를 말한다', () => {
+    const maxed = { ...agent, expiresAt: new Date(NOW + 24 * 60 * 60_000).toISOString() }
+    render(<AgentRunningCard {...props} agent={maxed} onExtend={vi.fn()} onCancel={vi.fn()} />)
+    expect(screen.getByRole('button', { name: '인사이드 미 1시간 연장' })).toBeDisabled()
+    expect(screen.getByText(/지금부터 24시간까지만/)).toBeInTheDocument()
+  })
+
+  it('마지막 회차 시작 시각에 닿으면 더 기다릴 수 없다고 말한다', () => {
+    render(<AgentRunningCard {...props} finalSessionStartsAt={agent.expiresAt} onExtend={vi.fn()} onCancel={vi.fn()} />)
+    expect(screen.getByRole('button', { name: '인사이드 미 1시간 연장' })).toBeDisabled()
+    expect(screen.getByText(/마지막 회차가 시작하기 전까지만/)).toBeInTheDocument()
+  })
+
   it('결제 확인 중에는 조작할 수 없다고 말한다', () => {
     render(<AgentRunningCard {...props} agent={{ ...agent, status: 'PAYMENT_PENDING' }} onExtend={vi.fn()} onCancel={vi.fn()} />)
     expect(screen.getByText('결제 확인 중')).toBeInTheDocument()
