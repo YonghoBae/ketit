@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import App from '../App'
@@ -27,6 +27,32 @@ describe('mobile bottom nav', () => {
     }
     expect(within(nav).queryByRole('link', { name: '임박 공연' })).not.toBeInTheDocument()
     expect(within(nav).queryByRole('link', { name: '챗봇' })).not.toBeInTheDocument()
+  })
+
+  // resizes-content라 키보드가 열리면 탭이 키보드 바로 위로 올라와 입력 화면을 72px 더 먹었다.
+  it('hides while a text field has focus and comes back on blur', () => {
+    renderAt('/')
+    const field = document.createElement('input')
+    document.body.append(field)
+
+    act(() => field.focus())
+    expect(screen.queryByRole('navigation', { name: '주요 화면' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'AI 티켓 챗봇 열기' })).not.toBeInTheDocument()
+
+    act(() => field.blur())
+    expect(screen.getByRole('navigation', { name: '주요 화면' })).toBeInTheDocument()
+    field.remove()
+  })
+
+  it('stays when focus lands on a control that opens no keyboard', () => {
+    renderAt('/')
+    const box = document.createElement('input')
+    box.type = 'checkbox'
+    document.body.append(box)
+
+    act(() => box.focus())
+    expect(screen.getByRole('navigation', { name: '주요 화면' })).toBeInTheDocument()
+    box.remove()
   })
 })
 
@@ -111,7 +137,7 @@ describe('AI chatbot floating button', () => {
     },
   )
 
-  it.each(['/search/chat', '/chat/thread-1', '/trade/order-1', '/sell', '/checkout/jekyll'])(
+  it.each(['/search/chat', '/chat/thread-1', '/trade/order-1', '/sell', '/checkout/jekyll', '/agents/new'])(
     'stays out of focused task screen %s',
     async (path) => {
       renderAt(path)
@@ -120,6 +146,28 @@ describe('AI chatbot floating button', () => {
       expect(screen.queryByRole('link', { name: 'AI 티켓 챗봇 열기' })).not.toBeInTheDocument()
     },
   )
+
+  // 내리는 동안 카드 오른쪽(가격·하트·`나머지 N개 보기`)을 덮지 않게 접고, 올리면 되돌린다.
+  it('folds away while scrolling down and returns on scroll up', () => {
+    const scrollTo = (y: number) => {
+      Object.defineProperty(window, 'scrollY', { value: y, configurable: true, writable: true })
+      fireEvent.scroll(window)
+    }
+    renderAt('/')
+    const fab = () => screen.getByRole('link', { name: 'AI 티켓 챗봇 열기', hidden: true }).parentElement!
+
+    expect(fab()).not.toHaveAttribute('data-collapsed')
+    scrollTo(300)
+    expect(fab()).toHaveAttribute('data-collapsed')
+    expect(fab()).toHaveAttribute('inert')
+    // 몇 px 흔들린 것은 방향으로 치지 않는다.
+    scrollTo(297)
+    expect(fab()).toHaveAttribute('data-collapsed')
+    scrollTo(200)
+    expect(fab()).not.toHaveAttribute('data-collapsed')
+    expect(fab()).not.toHaveAttribute('inert')
+    scrollTo(0)
+  })
 })
 
 // 2차 이관 23화면의 라우트 골격. 웨이브가 각 페이지 본문을 채운다.
