@@ -126,6 +126,10 @@ pipeline {
         // 공개 키이므로 비밀이 아니고 Credentials로 감출 이유도 없다. 자기 상점 키가 생기면
         // 여기만 바꾼다. 서버 쪽 짝은 deploy/.env의 GETIT_TOSS_WIDGET_SECRET_KEY다.
         TOSS_CLIENT_KEY = 'test_gck_docs_Ovk5rk1EwkEbP0W43n07xlzm'
+        // 고객센터 이메일 문의 주소(프론트 VITE_SUPPORT_EMAIL). 화면에 그대로 보이는 주소라
+        // 비밀이 아니다. 팀이 실제로 받는 메일함이 정해지면 사람이 여기 채운다 — 비어 있는
+        // 동안은 고객센터에 "이메일로 문의하기" 버튼이 나오지 않는다.
+        SUPPORT_EMAIL = ''
 
         // Mattermost 알림 대상. 비밀이 아니므로 Credentials가 아니라 여기 둔다.
         // MM_TEAM·MM_CHANNEL은 화면에 보이는 한글 이름이 아니라 URL에 찍히는 이름이다
@@ -217,6 +221,7 @@ pipeline {
                               -e VITE_API_BASE_URL= \
                               -e VITE_USE_MOCK_API=false \
                               -e VITE_TOSS_CLIENT_KEY="${TOSS_CLIENT_KEY}" \
+                              -e VITE_SUPPORT_EMAIL="${SUPPORT_EMAIL}" \
                               -v "${WORKSPACE_ON_HOST}/frontend":/app \
                               -w /app \
                               node:22-alpine \
