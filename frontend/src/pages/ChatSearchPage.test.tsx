@@ -434,4 +434,94 @@ describe('ChatSearchPage', () => {
       expect(screen.queryByText('남의 답')).not.toBeInTheDocument()
     })
   })
+
+  describe('새 대화', () => {
+    const storageKey = 'ketit:search-chat:1'
+
+    it('대화가 없으면 버튼을 그리지 않는다', () => {
+      stubApi()
+      render(<MemoryRouter initialEntries={['/search/chat']}><ChatSearchPage /></MemoryRouter>)
+      expect(screen.getByText(/어떤 공연을 찾으세요/)).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '새 대화' })).not.toBeInTheDocument()
+    })
+
+    it('확인하면 턴·조건·저장본을 비우고 입력창으로 포커스를 옮긴다', async () => {
+      const requests = stubApi()
+      render(<MemoryRouter initialEntries={['/search/chat']}><ChatSearchPage /></MemoryRouter>)
+      await userEvent.type(screen.getByLabelText('메시지'), '아이유 좋은 자리')
+      await userEvent.click(screen.getByRole('button', { name: '전송' }))
+      await userEvent.click(await screen.findByRole('button', { name: 'R석 조건 넣기' }))
+      await screen.findByRole('button', { name: '등급 R 조건 빼기' })
+      expect(sessionStorage.getItem(storageKey)).not.toBeNull()
+
+      await userEvent.click(screen.getByRole('button', { name: '새 대화' }))
+      // 취소하면 그대로다.
+      await userEvent.click(await screen.findByRole('button', { name: '취소' }))
+      expect(screen.getByRole('button', { name: '등급 R 조건 빼기' })).toBeInTheDocument()
+
+      await userEvent.click(screen.getByRole('button', { name: '새 대화' }))
+      expect(await screen.findByRole('dialog', { name: '지금 대화를 지우고 새로 시작할까요?' })).toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: '새로 시작' }))
+
+      expect(screen.getByText(/어떤 공연을 찾으세요/)).toBeInTheDocument()
+      expect(screen.queryByText('아이유 좋은 자리')).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '등급 R 조건 빼기' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '새 대화' })).not.toBeInTheDocument()
+      expect(sessionStorage.getItem(storageKey)).toBeNull()
+      await waitFor(() => expect(screen.getByLabelText('메시지')).toHaveFocus())
+
+      // 조건도 비었다 — 다음 문장은 앞 조건 없이 모델에 간다.
+      await userEvent.type(screen.getByLabelText('메시지'), '뮤지컬')
+      await userEvent.click(screen.getByRole('button', { name: '전송' }))
+      await screen.findByText('뮤지컬')
+      await waitFor(() => expect(chatCalls(requests)).toBe(2))
+    })
+
+    it('진행 중이던 답이 비운 뒤에 도착해도 되살리지 않는다', async () => {
+      let answer!: () => void
+      vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.includes('/api/search/chat')) {
+          await new Promise<void>((resolve) => { answer = resolve })
+          return new Response(JSON.stringify(chatResponse), { status: 200 })
+        }
+        if (url.includes('/api/performances/7')) return new Response(JSON.stringify(performance), { status: 200 })
+        return new Response(null, { status: 404 })
+      }))
+      render(<MemoryRouter initialEntries={['/search/chat']}><ChatSearchPage /></MemoryRouter>)
+      await userEvent.type(screen.getByLabelText('메시지'), '아이유')
+      await userEvent.click(screen.getByRole('button', { name: '전송' }))
+      expect(await screen.findByText('찾고 있어요…')).toBeInTheDocument()
+      await waitFor(() => expect(answer).toBeTypeOf('function'))
+
+      await userEvent.click(screen.getByRole('button', { name: '새 대화' }))
+      await userEvent.click(await screen.findByRole('button', { name: '새로 시작' }))
+      expect(screen.queryByText('찾고 있어요…')).not.toBeInTheDocument()
+
+      answer()
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(screen.queryByText(/312건 중 1건이에요/)).not.toBeInTheDocument()
+      expect(screen.getByText(/어떤 공연을 찾으세요/)).toBeInTheDocument()
+      expect(sessionStorage.getItem(storageKey)).toBeNull()
+    })
+
+    it('`?q=`로 들어온 대화를 비운 뒤 같은 항목으로 돌아와도 그 문장을 다시 보내지 않는다', async () => {
+      const requests = stubApi()
+      const first = render(<MemoryRouter initialEntries={['/search/chat?q=아이유']}><ChatSearchPage /></MemoryRouter>)
+      await screen.findByText(/312건 중 1건이에요/)
+      await userEvent.click(screen.getByRole('button', { name: '새 대화' }))
+      await userEvent.click(await screen.findByRole('button', { name: '새로 시작' }))
+      expect(screen.getByText(/어떤 공연을 찾으세요/)).toBeInTheDocument()
+      // 남는 것은 `?q=`를 소비했다는 표식뿐이다.
+      expect(JSON.parse(sessionStorage.getItem(storageKey)!)).toEqual({ turns: [], filters: {}, lastAsked: null, entryKey: 'default' })
+      first.unmount()
+
+      // 새로고침·뒤로 가기는 같은 히스토리 항목이다.
+      render(<MemoryRouter initialEntries={['/search/chat?q=아이유']}><ChatSearchPage /></MemoryRouter>)
+      expect(screen.getByText(/어떤 공연을 찾으세요/)).toBeInTheDocument()
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(chatCalls(requests)).toBe(1)
+      expect(screen.queryByText('아이유', { selector: 'div' })).not.toBeInTheDocument()
+    })
+  })
 })

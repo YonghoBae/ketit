@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useState, type ReactNode, type Ref } from 'react'
 import useKeyboardInset from '../common/useKeyboardInset'
 import { limitText } from '../common/textLength'
 
@@ -17,6 +17,7 @@ export default function ChatComposer({
   onSend,
   children,
   className,
+  inputRef,
 }: {
   /** 입력창의 접근성 이름 */
   label: string
@@ -26,6 +27,8 @@ export default function ChatComposer({
   children?: ReactNode
   /** 하단 탭이 남아 있는 화면에서 위치를 올릴 때 쓴다. 겹치면 입력창이 가려진다. */
   className?: string
+  /** 입력창 노드. 화면이 입력창으로 포커스를 옮길 때 쓴다(챗봇 `새 대화`). */
+  inputRef?: Ref<HTMLInputElement>
 }) {
   const [text, setText] = useState('')
   const keyboardInset = useKeyboardInset()
@@ -44,6 +47,7 @@ export default function ChatComposer({
       {children}
       <div className="flex items-center gap-2">
         <input
+          ref={inputRef}
           type="text"
           aria-label={label}
           placeholder={placeholder}

@@ -1,5 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog'
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import Button from './Button'
 import { acquire, nextHistoryEntryId, release, type HistoryEntry } from './modalHistory'
@@ -40,7 +40,7 @@ import { acquire, nextHistoryEntryId, release, type HistoryEntry } from './modal
  * 스크롤 잠금은 `allowPinchZoom`으로 두 손가락 제스처를 통과시키고, 여기서도 `touch-action`을
  * 걸지 않는다.
  */
-export default function Modal({ open, onClose, title, children, footer, placement = 'center', tall = false, viewer = false, historyEntry = true }: {
+export default function Modal({ open, onClose, title, children, footer, placement = 'center', tall = false, viewer = false, historyEntry = true, returnFocus }: {
   open: boolean
   onClose: () => void
   title: string
@@ -53,6 +53,9 @@ export default function Modal({ open, onClose, title, children, footer, placemen
   /** 열릴 때 history에 표식을 쌓아 뒤로 제스처가 이 모달을 닫게 한다. 모달이 이미 라우트
    *  한 칸인 경우(`SheetScreen`)와 라우터 이동 도중에 뜨는 확인창(`UnsavedChangesGuard`)은 끈다. */
   historyEntry?: boolean
+  /** 닫힌 뒤 연 버튼이 사라졌으면 포커스를 둘 곳. 확인하면 그 버튼이 사라지는 화면(챗봇 `새 대화`)이
+   *  다음에 쓸 자리를 넘긴다 — 없으면 포커스가 `body`로 떨어진다. 취소처럼 버튼이 남으면 버튼으로 돌아간다. */
+  returnFocus?: RefObject<HTMLElement | null>
 }) {
   const bottom = placement === 'bottom'
   const pinned = bottom && !tall && footer !== undefined
@@ -103,7 +106,7 @@ export default function Modal({ open, onClose, title, children, footer, placemen
         <Dialog.Content
           aria-describedby={undefined}
           onCloseAutoFocus={(event) => {
-            const back = opener.current
+            const back = opener.current?.isConnected ? opener.current : returnFocus?.current
             if (!back?.isConnected) return
             event.preventDefault()
             back.focus()
