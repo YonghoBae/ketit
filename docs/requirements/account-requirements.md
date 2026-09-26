@@ -59,6 +59,7 @@
 | ACC-BANK-004 | Linking a new account replaces the previously verified one only at the moment the new one passes verification. |
 | ACC-BANK-005 | A seller must already have a verified linked account before registering a listing; purchase requires no linked account for either buyer or seller. |
 | ACC-NOTIF-001 | A user lists their own notifications newest first and marks them read, where read_at records when that user read it and never gates dispatch. |
+| ACC-NOTIF-002 | A user hides every notification they have already read from their own inbox in one request, leaving unread notifications and other users' notifications untouched. |
 | ACC-PUSH-001 | A push subscription is stored per device, and re-registering the same endpoint updates the owner instead of creating another row. |
 | ACC-PUSH-002 | A subscription the push service reports as gone is deleted, and no further delivery is attempted to it. |
 | ACC-PUSH-003 | Notification channels are switched per channel, and SMS is off until the member turns it on. |
@@ -181,6 +182,10 @@
   - 목록은 공유 계약의 커서 기반 페이지네이션을 따르며 본인 알림만 조회된다. 타인의 알림 조회는 403이다.
   - 읽음 처리는 `read_at`이 `NULL`인 알림에만 값을 쓰고, 이미 읽은 알림에 다시 요청해도 처음 읽은 시각을 덮어쓰지 않는다. 안 읽은 수는 `read_at IS NULL` 개수다.
   - 삭제는 원본 행을 지우지 않고 `dismissed_at`을 기록해 본인 알림함에서 숨긴다. 숨김과 전체 읽음은 자연 멱등이며 읽음 취소는 만들지 않는다.
+- **ACC-NOTIF-002** 회원은 이미 읽은 알림을 한 번의 요청으로 모두 본인 알림함에서 숨길 수 있다(2026-09-26 신설). 안 읽은 알림과 타인의 알림은 대상이 아니다.
+  - 숨김의 뜻은 `ACC-NOTIF-001`의 건별 삭제와 같다 — 행을 지우지 않고 `read_at IS NOT NULL AND dismissed_at IS NULL`인 본인 알림에 `dismissed_at`을 기록한다. 이미 숨긴 알림의 처음 숨긴 시각은 덮어쓰지 않는다.
+  - 대상은 분류(거래·채팅)와 무관하게 그 회원의 읽은 알림 전부다. 요청이 숨긴 개수를 돌려주며, 대상이 없어도 실패가 아니라 0이다(자연 멱등).
+  - 안 읽은 알림은 건드리지 않으므로 안 읽은 수(`read_at IS NULL AND dismissed_at IS NULL`)는 이 요청으로 바뀌지 않는다.
 
 ## 5-4. 웹 푸시 구독 요구사항
 
@@ -318,6 +323,7 @@
 | AC-ACC-BANK-004 | 계좌 A를 인증한 회원 | 계좌 B 연결을 시작해 인증에 실패한 뒤, 다시 시도해 성공 | 실패 시점에는 인증 계좌가 여전히 A이고 그 사이 발생한 정산 이체가 A로 실행됨, 성공 시점에만 인증 계좌가 B로 대체됨 |
 | AC-ACC-BANK-005 | 인증 계좌가 없는 판매자, 인증 계좌를 마친 다른 판매자, 계좌를 아예 연결하지 않은 구매자 | 첫 판매자가 매물 등록을 시도하고, 계좌 인증 후 재시도. 둘째 판매자는 바로 매물을 등록해 판매하고 구매확정까지 발생. 구매자는 계좌 연결 없이 수동구매·가격제안 결제·자동구매를 각각 시도, 이후 판매자 취소로 환불이 발생 | 첫 판매자의 첫 등록 시도는 거부되고, 계좌 인증 후 재시도만 성공. 둘째 판매자의 등록·구매확정은 계좌 미연결을 이유로 한 거부 없이 전부 성공하고 `settlement`는 즉시 실행됨(보류 없음). 구매자 쪽 세 결제 경로 모두 계좌 미연결을 이유로 한 거부 0건. `refund`는 구매자 계좌 연결 여부와 무관하게 카드 취소로 즉시 실행됨(보류 없음) |
 | AC-ACC-NOTIF-001 | 안 읽은 알림 3건을 가진 회원 A와 다른 회원 B | A가 알림 목록을 조회하고 1건을 읽음 처리한 뒤 같은 알림에 다시 읽음 처리를 요청하며, B가 A의 알림 조회를 시도 | 목록은 최신순 3건이고 안 읽은 수 3, 읽음 처리 후 그 행에만 `read_at` 기록되고 안 읽은 수 2, 재요청은 처음 읽은 시각을 덮어쓰지 않음, B의 조회는 403 |
+| AC-ACC-NOTIF-002 | 읽은 알림 2건(거래 1·채팅 1)과 안 읽은 알림 1건을 가진 회원 A, 읽은 알림 1건을 가진 회원 B | A가 읽은 알림 일괄 숨김을 요청한 뒤 한 번 더 요청하고, 토큰 없이도 요청 | 첫 요청은 200이고 숨긴 개수 2, A의 읽은 두 행에만 `dismissed_at`이 기록되며 행은 남음, A의 목록에는 안 읽은 1건만 남고 안 읽은 수 1 그대로, B의 알림은 불변. 두 번째 요청은 200이고 숨긴 개수 0. 토큰 없는 요청은 401 |
 | AC-ACC-PUSH-001 | 특정 `endpoint`로 이미 등록된 `push_subscription` 1건 | 같은 `endpoint`로 구독을 다시 등록 | `push_subscription` 행이 여전히 1건이고 `user_id`가 마지막 요청자로 갱신됨. 등록 요청 2회에도 행 생성은 1회뿐 |
 | AC-ACC-PUSH-002 | 유효한 `push_subscription` 1건 | 발송 시도에 대해 푸시 서비스가 404 또는 410을 응답 | 그 `push_subscription` 행이 삭제되고, 이후 같은 구독으로의 발송 시도는 0건 |
 | AC-ACC-PUSH-003 | `notification_channel_setting` 행이 없는 회원 | 그 회원에게 알림을 발행 | `notification` 행은 생성되나 SMS 발송 대기 항목은 0건. 회원이 SMS 채널을 켠 뒤 같은 종류의 알림을 다시 발행하면 SMS 발송 대기 항목이 생성됨 |
@@ -361,6 +367,6 @@
 - **A8. 관리자 권한 부여 경로.** 원본은 `ADMIN`이 분쟁·대사를 다룬다고만 하고 계정 생성 방법을 규정하지 않는다. 초기 데이터로만 부여하고 권한 승격 엔드포인트를 만들지 않는다(ACC-AUTH-004). 근거: 데모에 관리자 계정은 소수이고, 승격 경로는 그 자체가 취약점이다.
 - **A9. 공개 프로필 노출 범위.** 원본은 `user`의 항목만 나열하고 누구에게 무엇을 보일지 규정하지 않는다. 공개는 `nickname`·`review_score`·`seller_status`·누적 판매자 취소 건수·프로필 사진까지, 본인과 `ADMIN`에게만 `sell_suspended_until`·이메일·휴대전화번호로 확정한다(ACC-PROF-004). 공개 조회를 별도 엔드포인트로 두고 `ACC-AUTH-004`의 본인 리소스 제한에서 제외하는 것도 같은 가정에 포함한다. 근거: 구매자가 판매자를 판단하는 데 필요한 최소값과, `AP-MATCH-005`의 판매자 평점 조건이 참조하는 값이 일치해야 한다. 비로그인 방문자가 매물 목록에서 판매자 평점을 보지 못하면 구매 흐름 자체가 성립하지 않는다.
 - **A10. 1원 인증 상수.** 원본 §14.2는 1원 송금과 인증코드 검증 흐름만 적고 코드 길이·유효시간·시도 상한을 규정하지 않는다. 4자리 코드, 10분 만료, 5회 실패 후 폐기로 확정한다(ACC-BANK-002·ACC-BANK-003). 근거: 4자리는 입금 적요에 담기는 통상적인 길이이고, 유효시간을 휴대전화 인증(5분)보다 길게 잡은 것은 사용자가 은행 앱에서 입금 내역을 확인하고 돌아오는 시간이 필요하기 때문이다. 시도 상한은 4자리 공간에 대한 무차별 대입을 막는 최소값으로 5회를 썼다. 1원 인증은 코드 자체가 계좌 소유의 증명이라 이 상한이 무차별 대입을 막는다. 휴대전화 인증(ACC-PHONE-002)에서도 코드를 제출하지만 그쪽에서 코드가 증명하는 것은 번호 소유가 아니라 인증 건의 소유이고, 상한을 제공자 조회 예산과 한 칸에 합쳐 센다는 점이 갈리는 지점이다.
-- **A11. 알림함 표면.** 원본 §9.4와 `AP-NOTIFY-001~003`은 알림의 저장과 발송만 규정하고 사용자가 그것을 어떻게 읽는지는 규정하지 않는다. 최신순 커서 조회, 건별·전체 읽음 처리와 사용자별 숨김을 제공한다(ACC-NOTIF-001). 숨김은 `dismissed_at`으로 표현해 웹 알림 원본과 발송 이력을 보존하며 읽음 취소는 제공하지 않는다.
+- **A11. 알림함 표면.** 원본 §9.4와 `AP-NOTIFY-001~003`은 알림의 저장과 발송만 규정하고 사용자가 그것을 어떻게 읽는지는 규정하지 않는다. 최신순 커서 조회, 건별·전체 읽음 처리와 사용자별 숨김을 제공한다(ACC-NOTIF-001). 쌓인 알림을 한 번에 정리할 수 있게 읽은 알림 일괄 숨김을 더한다(ACC-NOTIF-002) — 안 읽은 알림까지 지우는 전체 삭제는 두지 않는다. 못 본 알림을 한 번의 실수로 잃게 되기 때문이다. 숨김은 `dismissed_at`으로 표현해 웹 알림 원본과 발송 이력을 보존하며 읽음 취소는 제공하지 않는다.
 - **A12. 판매 정지 만료의 수행 주체와 주기.** `AP-ORDER-006`은 임시 정지의 기간만 정하고 `TEMPORARILY_SUSPENDED → ACTIVE` 전이를 수행하는 주체를 규정하지 않는다. 그 전이는 ERD 문서 §5.9의 상태 정의에만 존재했다. 별도 배치 서버를 두지 않는다는 전제에 따라 앱 서버 내 스케줄러가 1분 주기로 `sell_suspended_until`이 지난 회원을 스캔하는 것으로 확정한다(ACC-SANCT-006). 근거: 자동확정 스케줄러와 같은 1분 주기를 써서 스케줄러 종류를 늘리지 않았고(더치 틱은 이후 10초로 내려 더 이상 같은 주기가 아니다), 만료가 1분 늦게 반영되는 것은 그 사이 판매자 행위가 계속 거부될 뿐이라 무해하다.
 - **A13. Encore Vibe 점수의 계산 모델.** 원본에 근거가 없는 순수 표시 기능이다. `review_score`(순수 평균)와 별개로 등급 아이콘에 쓸 0~100 점수를 baseline 50에서 시작해 리뷰 점수별 고정 가감치(1점 −5, 2점 −3, 3점 0, 4점 +3, 5점 +5)로 증분한다(ACC-VIBE-001). 근거: 평균은 리뷰가 쌓일수록 개별 리뷰의 영향력이 희석돼 오래된 판매자의 최근 변화가 잘 안 보이는데, 증분 점수는 매 리뷰가 고정폭으로 움직여 최근 평판 변화를 더 즉각적으로 드러낸다. `review_score`를 그대로 두고 별도 컬럼으로 둔 이유는 원본 §7.7의 "리뷰 평균 직접 차감 금지"를 건드리지 않기 위해서다 — 이 점수는 `review_score`가 아니다. 위반·취소 페널티는 포함하지 않는다: 반영하려면 그 페널티가 발생하는 트랜잭션(제재 판정, 주문 취소)마다 이 컬럼을 갱신하는 경로를 새로 열어야 하는데, 6주 데모에서는 "리뷰만의 함수"로 좁히는 편이 트랜잭션 개수가 적고 검증하기 쉽다.

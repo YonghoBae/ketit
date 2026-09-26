@@ -106,6 +106,9 @@ export const accountApi = {
     apiRequest<{ unreadCount: number }>('/api/notifications/read-all', { method: 'POST', token }),
   deleteNotification: (token: string, id: number) =>
     apiRequest<{ unreadCount: number }>(`/api/notifications/${id}`, { method: 'DELETE', token }),
+  /** 읽은 알림을 모두 알림함에서 숨긴다. 안 읽은 알림은 남는다(ACC-NOTIF-002). */
+  deleteReadNotifications: (token: string) =>
+    apiRequest<{ deletedCount: number; unreadCount: number }>('/api/notifications/delete-read', { method: 'POST', token }),
   /** VAPID 공개키. 키가 설정되지 않은 환경에서는 빈 문자열이 온다. 토큰이 필요 없다. */
   vapidPublicKey: () => apiRequest<{ publicKey: string }>('/api/push/vapid-public-key'),
   /**

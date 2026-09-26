@@ -113,4 +113,22 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
                and n.dismissedAt is null
             """)
     int dismiss(@Param("id") Long id, @Param("now") Instant now);
+
+    /**
+     * 그 회원의 읽은 알림을 한꺼번에 숨긴다({@code ACC-NOTIF-002}). 단건 삭제({@link #dismiss})와
+     * 같은 뜻이다 — 행을 지우지 않고 {@code dismissed_at}만 쓴다. 안 읽은 알림과 이미 숨긴
+     * 알림은 조건에서 빠지므로 안 읽은 수와 처음 숨긴 시각이 바뀌지 않는다.
+     *
+     * @return 이번 호출이 숨긴 개수
+     */
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            update Notification n
+               set n.dismissedAt = :now
+             where n.userId = :userId
+               and n.readAt is not null
+               and n.dismissedAt is null
+            """)
+    int dismissAllRead(@Param("userId") Long userId, @Param("now") Instant now);
 }

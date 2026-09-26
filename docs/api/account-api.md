@@ -51,7 +51,7 @@
 
 ### 1.1 이 문서가 정의하는 것
 
-회원가입·로그인·토큰 갱신·로그아웃·비밀번호 재설정(`ACC-AUTH-*`), 휴대전화 인증(`ACC-PHONE-*`), 본인 프로필과 공개 프로필(`ACC-PROF-*`), 주문 리뷰(`ACC-REV-*`), 알림함(`ACC-NOTIF-*`), 판매자 제재 상태의 노출과 위반 기록 조회(`ACC-SANCT-*`), 연결 계좌의 **읽기 표면**(`ACC-BANK-*` 중 조회에 해당하는 부분), 포인트 내역의 **읽기 표면**(`ESCROW-PT-*` 중 조회에 해당하는 부분, 2026-09-01 신설), 웹 푸시 구독의 등록·해지와 VAPID 공개키 조회(`ACC-PUSH-*` 중 이 구독 표면에 해당하는 부분, 2026-09-09 신설), 그리고 알림 수단(SMS) 켜기/끄기(`ACC-PUSH-003`, 2026-09-09 신설), 프로필 사진의 등록·교체·삭제와 공개 조회(`ACC-PROF-006`, 2026-09-20 신설)이다. 이 문서가 정의하는 엔드포인트는 정확히 26개다. 휴대전화 인증의 제공자 계약은 `docs/integrations/octomo-contract.md`가 정본이며 여기서 다시 정의하지 않는다.
+회원가입·로그인·토큰 갱신·로그아웃·비밀번호 재설정(`ACC-AUTH-*`), 휴대전화 인증(`ACC-PHONE-*`), 본인 프로필과 공개 프로필(`ACC-PROF-*`), 주문 리뷰(`ACC-REV-*`), 알림함(`ACC-NOTIF-*`), 판매자 제재 상태의 노출과 위반 기록 조회(`ACC-SANCT-*`), 연결 계좌의 **읽기 표면**(`ACC-BANK-*` 중 조회에 해당하는 부분), 포인트 내역의 **읽기 표면**(`ESCROW-PT-*` 중 조회에 해당하는 부분, 2026-09-01 신설), 웹 푸시 구독의 등록·해지와 VAPID 공개키 조회(`ACC-PUSH-*` 중 이 구독 표면에 해당하는 부분, 2026-09-09 신설), 그리고 알림 수단(SMS) 켜기/끄기(`ACC-PUSH-003`, 2026-09-09 신설), 프로필 사진의 등록·교체·삭제와 공개 조회(`ACC-PROF-006`, 2026-09-20 신설)이다. 이 문서가 정의하는 엔드포인트는 정확히 29개다. 휴대전화 인증의 제공자 계약은 `docs/integrations/octomo-contract.md`가 정본이며 여기서 다시 정의하지 않는다.
 
 ### 1.2 다른 문서가 정본인 것 (여기서 다시 정의하지 않는다)
 
@@ -69,7 +69,7 @@
 ### 1.3 이 문서에서 갈리는 두 규율
 
 - **소유 불일치는 403이다.** 오류 코드 규율의 정본은 `docs/requirements/escrow-order-requirements.md` §1.2이며, 타인 소유 리소스에 대한 행위는 존재를 은닉하지 않고 403으로 응답한다(`ACC-AUTH-004`, `AC-ACC-NOTIF-001`, `AC-ACC-REV-001`, `AC-ACC-SANCT-005`). 자동구매 API 문서 §1.1이 자기 금융 리소스에 대해 404를 쓰는 것은 그 문서 소관 리소스의 국소 규칙이며, 이 문서의 계정·알림·리뷰·위반 리소스에는 403을 적용한다.
-- **공개 읽기 엔드포인트는 본인 리소스 제한의 대상이 아니다.** `GET /api/users/{userId}`와 `GET /api/users/{userId}/reviews`는 토큰이 없어도 401이 아니고 타인을 조회해도 403이 아니라 200이다(`ACC-AUTH-004`, `ACC-PROF-004`). `Authorization: Bearer <access-token>`을 요구하는 것은 26개 중 **15개**다. 나머지 11개는 토큰을 얻기 전이거나 아예 필요 없는 경로다 — §2의 다섯(가입·로그인·갱신·로그아웃·비밀번호 재설정), §3의 둘(인증 발급·확인), 위 공개 읽기 둘, `GET /api/push/vapid-public-key`(구독을 만들기 전에 필요하고 값 자체가 공개 정보다, 추가 결정 D3), 그리고 `GET /api/user-images/{key}`(프로필 사진 파일 자체가 공개 자원이다, `ACC-PROF-006`).
+- **공개 읽기 엔드포인트는 본인 리소스 제한의 대상이 아니다.** `GET /api/users/{userId}`와 `GET /api/users/{userId}/reviews`는 토큰이 없어도 401이 아니고 타인을 조회해도 403이 아니라 200이다(`ACC-AUTH-004`, `ACC-PROF-004`). `Authorization: Bearer <access-token>`을 요구하는 것은 29개 중 **18개**다. 나머지 11개는 토큰을 얻기 전이거나 아예 필요 없는 경로다 — §2의 다섯(가입·로그인·갱신·로그아웃·비밀번호 재설정), §3의 둘(인증 발급·확인), 위 공개 읽기 둘, `GET /api/push/vapid-public-key`(구독을 만들기 전에 필요하고 값 자체가 공개 정보다, 추가 결정 D3), 그리고 `GET /api/user-images/{key}`(프로필 사진 파일 자체가 공개 자원이다, `ACC-PROF-006`).
 
 ### 1.4 전역으로 적용되어 엔드포인트마다 반복하지 않는 두 규칙
 
@@ -1174,7 +1174,7 @@ SMS 보조 알림은 `phone_verified_at`이 기록된 번호로만 발송한다(
 
 ## 7. 알림함 API
 
-`notification`과 발송 대기 항목은 결과 트랜잭션 안에서 저장되고, 발송은 트랜잭션 밖 스케줄러가 회원이 켠 채널로 수행한다(`AP-NOTIFY-001~003`이 정본). 삭제는 원본을 물리 삭제하지 않고 `dismissed_at`으로 본인의 알림함에서만 숨긴다. 읽음 취소는 제공하지 않는다(`ACC-NOTIF-001`).
+`notification`과 발송 대기 항목은 결과 트랜잭션 안에서 저장되고, 발송은 트랜잭션 밖 스케줄러가 회원이 켠 채널로 수행한다(`AP-NOTIFY-001~003`이 정본). 삭제는 원본을 물리 삭제하지 않고 `dismissed_at`으로 본인의 알림함에서만 숨긴다. 읽은 알림은 한 번에 숨길 수 있다(`ACC-NOTIF-002`). 읽음 취소는 제공하지 않는다(`ACC-NOTIF-001`).
 
 #### 알림 종류(`notification.type`)
 
@@ -1280,6 +1280,37 @@ SMS 보조 알림은 `phone_verified_at`이 기록된 번호로만 발송한다(
 ```json
 { "unreadCount": 0 }
 ```
+
+### POST /api/notifications/delete-read
+
+본인의 읽은 알림을 한꺼번에 알림함에서 숨긴다(`ACC-NOTIF-002`). 숨김의 뜻은 아래 건별 삭제와 같다 — 행과 발송 기록을 지우지 않고 `dismissed_at`만 기록한다.
+
+- **액터**: `USER`·`ADMIN`(본인 자신).
+- **소유 조건**: `user_id = :authUserId AND read_at IS NOT NULL AND dismissed_at IS NULL`인 행만 바꾼다. 타인의 알림을 지정하는 파라미터는 없다.
+- **헤더**: `Authorization` 필수.
+- **대상**: 분류(`TRANSACTION`·`CHAT`)와 무관하게 읽은 알림 전부. 안 읽은 알림은 남는다.
+
+요청 본문 없음.
+
+응답 `200 OK`
+
+```json
+{ "deletedCount": 12, "unreadCount": 3 }
+```
+
+- `deletedCount`는 이 요청이 새로 숨긴 개수다. 이미 숨긴 알림은 세지 않고 처음 숨긴 시각도 덮어쓰지 않는다.
+- `unreadCount`는 요청 뒤의 안 읽은 수이며, 안 읽은 알림은 대상이 아니므로 요청 전과 같다.
+
+멱등성: **자연 멱등이다.** 숨길 알림이 없으면 `200 { "deletedCount": 0, ... }`이다. `Idempotency-Key`를 요구하지 않는다.
+
+오류
+
+| `code` | HTTP | 발생 조건 |
+|---|---|---|
+| `UNAUTHENTICATED` | 401 | 토큰 없음·만료 |
+| `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
+
+- **요구사항**: ACC-NOTIF-002
 
 ### DELETE /api/notifications/{notificationId}
 
@@ -1713,6 +1744,7 @@ VAPID 공개키를 조회한다(추가 결정 D3).
 | `POST /api/notifications/{notificationId}/read` | ACC-NOTIF-001 |
 | `POST /api/notifications/read-all` | ACC-NOTIF-001 |
 | `DELETE /api/notifications/{notificationId}` | ACC-NOTIF-001 |
+| `POST /api/notifications/delete-read` | ACC-NOTIF-002 |
 | `GET /api/linked-accounts` | ACC-BANK-001, ACC-BANK-004, ACC-BANK-005 |
 | `GET /api/users/me/points` | ESCROW-PT-003, ESCROW-PT-005(`escrow-order-requirements.md` 정본) |
 | `GET /api/push/vapid-public-key` | 추가 결정 D3 (근거 ACC-PUSH-001) |
@@ -1721,7 +1753,7 @@ VAPID 공개키를 조회한다(추가 결정 D3).
 | `GET /api/users/me/notification-settings` | ACC-PUSH-003 (추가 결정 D4) |
 | `PATCH /api/users/me/notification-settings` | ACC-PUSH-003 (추가 결정 D4) |
 
-### 11.2 요구사항 → 구현 지점 (42개 전수)
+### 11.2 요구사항 → 구현 지점 (45개 전수)
 
 | ID | 구현 지점 |
 |---|---|
@@ -1744,6 +1776,7 @@ VAPID 공개키를 조회한다(추가 결정 D3).
 | ACC-BANK-004 | §8.1, `GET /api/linked-accounts`의 `verified` + `pending` 동시 노출 |
 | ACC-BANK-005 | §8.1, `GET /api/linked-accounts`가 계좌 0건에도 200(구매자에겐 문제 없음). 등록 시행 지점은 `listing-api.md`의 `LIST-REG-007` |
 | ACC-NOTIF-001 | `GET /api/notifications`(최신순, `unreadCount`, 본인 한정), 건별·전체 읽음(첫 시각 보존), 사용자별 숨김(`dismissed_at`, 타인 403). 읽음 취소 부재(404) |
+| ACC-NOTIF-002 | `POST /api/notifications/delete-read` — 본인의 읽은 알림만 `dismissed_at` 기록, 안 읽은 알림·타인 알림 불변, 대상 0건도 200(`deletedCount: 0`) |
 | ACC-PROF-001 | `POST /api/auth/signup` 부수효과 1, `GET /api/users/me` |
 | ACC-PROF-002 | `PATCH /api/users/me` — `version` 필수, 409 `VERSION_CONFLICT`·`NICKNAME_DUPLICATE`, 타인 변경 경로 부재 |
 | ACC-PROF-003 | `PATCH /api/users/me`(스키마에 `reviewScore` 없음 → 400), `POST /api/orders/{orderId}/reviews`(유일한 쓰기 경로는 리뷰 평균 재계산) |
@@ -1768,6 +1801,7 @@ VAPID 공개키를 조회한다(추가 결정 D3).
 | ACC-PUSH-002 | 이 문서의 범위 밖 — 시행 지점은 `WebPushChannel`·`NotificationDeliveryWorker`(발송 실패 응답에 따른 구독 삭제). 엔드포인트 없음 |
 | ACC-PUSH-003 | `GET`·`PATCH /api/users/me/notification-settings`(SMS 조회·변경, 행 없으면 `false`, 조회는 행을 만들지 않음), `docs/erd/getit-erd.md` §3(`notification_channel_setting`에 `WEB_PUSH` 행을 두지 않음) |
 | ACC-PUSH-004 | 이 문서의 범위 밖 — 시행 지점은 `AP-NOTIFY-001~003`(채널별 발송 여부 판정). 엔드포인트 없음 |
+| ACC-PUSH-005 | `POST /api/push/subscriptions` — 같은 회원·`installationId`의 새 endpoint는 기존 행을 교체하고 다른 설치의 구독은 유지 |
 
 ---
 

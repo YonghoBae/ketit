@@ -1,5 +1,6 @@
 package com.getit.notify;
 
+import com.getit.notify.dto.NotificationBulkDeleteResponse;
 import com.getit.notify.dto.NotificationListResponse;
 import com.getit.notify.dto.NotificationReadResponse;
 import com.getit.notify.dto.NotificationCountResponse;
@@ -61,6 +62,13 @@ public class NotificationController {
     @Operation(summary = "모든 알림 읽음 표시")
     public NotificationCountResponse markAllRead() {
         return notificationService.markAllRead();
+    }
+
+    @PostMapping("/delete-read")
+    @Operation(summary = "읽은 알림 모두 숨김",
+            description = "본인의 읽은 알림을 알림함에서 한꺼번에 숨깁니다. 안 읽은 알림은 남기며 발송 기록은 보존합니다.")
+    public NotificationBulkDeleteResponse dismissAllRead() {
+        return notificationService.dismissAllRead();
     }
 
     @DeleteMapping("/{notificationId}")

@@ -228,6 +228,50 @@ class NotificationApiTest {
     }
 
     @Test
+    @DisplayName("읽은 알림 삭제는 본인의 읽은 알림만 숨기고 안 읽은 것과 남의 것은 그대로 둔다 (AC-ACC-NOTIF-002)")
+    void dismissAllRead() throws Exception {
+        long readOne = insertNotification(OWNER, "SETTLEMENT_PAID", "읽은 첫째", true, 3);
+        long readTwo = insertNotification(OWNER, "CHAT_MESSAGE_RECEIVED", "읽은 채팅", true, 2);
+        long unreadOne = insertNotification(OWNER, "AGENT_MATCHED", "안 읽음", false, 1);
+        long othersRead = insertNotification(OTHER, "SETTLEMENT_PAID", "남의 읽은 알림", true, 1);
+
+        mockMvc.perform(post("/api/notifications/delete-read")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.deletedCount").value(2))
+                .andExpect(jsonPath("$.unreadCount").value(1));
+
+        mockMvc.perform(get("/api/notifications").header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(unreadOne))
+                .andExpect(jsonPath("$.unreadCount").value(1));
+
+        // 행은 지우지 않는다 — 단건 삭제와 같은 숨김이다.
+        assertThat(isDismissed(readOne)).isTrue();
+        assertThat(isDismissed(readTwo)).isTrue();
+        assertThat(isDismissed(unreadOne)).isFalse();
+        assertThat(isDismissed(othersRead)).isFalse();
+        assertThat(unreadCountOf(OWNER)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("숨길 읽은 알림이 없으면 200에 deletedCount 0이고, 토큰이 없으면 401이다 (AC-ACC-NOTIF-002)")
+    void dismissAllReadWithNothingToDelete() throws Exception {
+        long unreadOne = insertNotification(OWNER, "AGENT_MATCHED", "안 읽음", false, 1);
+
+        mockMvc.perform(post("/api/notifications/delete-read")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.deletedCount").value(0))
+                .andExpect(jsonPath("$.unreadCount").value(1));
+        assertThat(isDismissed(unreadOne)).isFalse();
+
+        mockMvc.perform(post("/api/notifications/delete-read"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
     @DisplayName("타인의 알림은 403이고 ADMIN도 예외가 아니다 (§1.3)")
     void othersNotificationIsForbidden() throws Exception {
         long id = insertNotification(OWNER, "AGENT_MATCHED", "체결", false, 1);
@@ -283,5 +327,11 @@ class NotificationApiTest {
         return jdbcClient.sql(
                         "SELECT COUNT(*) FROM notification WHERE user_id = :id AND read_at IS NULL")
                 .param("id", userId).query(Long.class).single();
+    }
+
+    private boolean isDismissed(long notificationId) {
+        return jdbcClient.sql(
+                        "SELECT COUNT(*) FROM notification WHERE id = :id AND dismissed_at IS NOT NULL")
+                .param("id", notificationId).query(Long.class).single() == 1L;
     }
 }
