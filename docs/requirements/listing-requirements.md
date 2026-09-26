@@ -40,6 +40,7 @@
 | LIST-REG-006 | A NORMAL listing stores price and a negotiable flag; a DUTCH listing stores start price, floor price, step amount, step interval, and start time in listing_dutch. |
 | LIST-REG-007 | Listing registration is rejected unless the seller already has a verified linked account and an active payment method (ACC-BANK-005 and ESCROW-PT-001 are canonical for why each is required). |
 | LIST-REG-008 | Registration bounds: quantity is an integer from 1 to 20, floor is an integer from -10 to 99, every seat number and entry number is a positive integer, and face value is at most 100,000,000 won; a violation is 422 VALIDATION_FAILED with the offending field named. |
+| LIST-REG-009 | Listing registration requires an Idempotency-Key and follows the shared idempotency contract (trade-api.md §1.5): the same key with the same body replays the original response without creating a second listing, and the same key with a different body is 409 IDEMPOTENCY_KEY_REUSED. |
 | LIST-SEAT-001 | row_no and entry_no are separate columns and are never merged into one seat-type-dependent column. |
 | LIST-SEAT-002 | The adjacency attestation checkbox is shown only for RESERVED listings of two or more tickets. |
 | LIST-SEAT-003 | Attested adjacency requires one session, one floor, one zone, and one row with no duplicate seat numbers, and never requires arithmetic continuity of those numbers. |
@@ -158,6 +159,11 @@ listing   = AVAILABLE, RESERVED, PAYMENT_PENDING, SUSPENDED_BY_POLICY, SOLD
   - 구매(수동구매·가격제안 결제·자동구매)에는 이 검사가 없다 — 구매자에게는 계좌 연결 자체가 필요 없고(결제는 등록해 둔 카드로 하거나 그때그때 토스 위젯으로 한다 — AP-PAY-010), 판매자 쪽도 구매 시점엔 다시 확인하지 않는다(등록 시점에 이미 확인됐고, `ACC-BANK-004`의 원자적 교체 규칙 덕분에 그 뒤로 계좌가 0개가 되는 순간이 없다. 결제수단은 판매자가 스스로 해지하지 않는 한 유지된다).
   - 이 검사를 등록 시점에 두는 이유는, 미루면 판매자가 물건을 팔고도 정산받을 계좌·페널티를 낼 카드가 없어 돈이 플랫폼 정산계좌에 무기한 묶이거나 페널티를 못 걷는 상황이 생기기 때문이다.
   - 시작가와 최저가에는 `LIST-PRICE-006`의 1,000원 단위·1,000원 하한이 함께 걸린다. 하락폭에는 걸지 않는다 — 하락폭이 1,000원 배수가 아니어도 시작가와 최저가가 배수이면 계산 결과가 최저가 아래로 내려가지 않아 체결 단가는 언제나 1,000원 이상이기 때문이다.
+
+- **LIST-REG-009** 매물 등록은 `Idempotency-Key`를 요구하며 공통 멱등 규약(`trade-api.md` §1.5)을 따른다. 같은 키·같은 본문의 재요청은 새 매물을 만들지 않고 원 응답을 재생하고, 같은 키·다른 본문은 409 `IDEMPOTENCY_KEY_REUSED`로 거부한다.
+  - 등록은 외부 금융망을 부르지 않지만 새 행을 만드는 명령이다. 판매자가 응답을 받지 못한 채(네트워크 끊김·시트 닫힘·새로고침) 다시 누르면 서버는 그것을 새 요청으로 받아 같은 좌석의 매물이 두 건 생긴다. 두 건 모두 매칭 대상이라 한 좌석이 두 구매자에게 팔릴 수 있다. 자동구매 생성이 같은 이유로 키를 요구한다(`trade-api.md` §1.6).
+  - 키 검사는 판매 조건 검사(`LIST-REG-007`)보다 앞선다. 키가 없으면 판매 조건과 무관하게 400이다.
+  - 4xx 응답도 저장·재생되므로, 거절(판매 조건 409·값 422)을 받은 클라이언트는 입력을 고치거나 조건을 채운 뒤 **새 키**로 보낸다. 같은 키를 유지하는 것은 결과를 모르는 재시도(응답 유실·5xx·`IDEMPOTENCY_REQUEST_IN_PROGRESS`)뿐이다.
 
 ## 5. 좌석 모델과 연석 요구사항
 
@@ -348,6 +354,7 @@ void tick() {
 | AC-LIST-REG-006 | 매물유형 `DUTCH` | 시작가 100,000·최저가 60,000·하락폭 10,000·간격 10분으로 등록, 이어서 최저가 120,000으로 등록 | 전자는 `listing_dutch` 1건 생성·`listing.price` 미사용, 후자는 422이고 미생성 |
 | AC-LIST-REG-007 | 계좌·결제수단 둘 다 없는 판매자 A, 계좌만 있고 결제수단은 없는 판매자 B, 계좌·결제수단 둘 다 있는 판매자 C | A가 등록을 시도하고, 계좌만 인증한 뒤 재시도. B가 등록을 시도하고, 결제수단까지 등록한 뒤 재시도. C는 바로 등록하고, 계좌 없는 구매자 D로 하여금 그 매물을 수동구매·가격제안 결제·자동구매 각각으로 사게 함 | A의 첫 시도는 409 상태 충돌, 계좌만 인증한 재시도도 여전히 409(결제수단 없음), 둘 다 갖춘 뒤에야 성공. B의 첫 시도도 409, 결제수단 등록 후 성공. C의 등록은 처음부터 성공하고, D의 세 결제 경로 모두 계좌 미연결을 이유로 한 거부 0건 |
 | AC-LIST-REG-008 | 정상 판매자, 정가 132,000원 지정석 공연 | 매수 21로 등록, 층 100으로 등록, 좌석번호 `[0]`로 등록, 정가 직접 입력 공연에서 정가 100,000,001원으로 등록 | 네 요청 모두 422 `VALIDATION_FAILED`이고 `fieldErrors[0].field`가 각각 `quantity`·`floor`·`seatNumbers`·`faceValue`이며 미생성. 매수 20·층 99·좌석번호 1·정가 100,000,000원은 생성 |
+| AC-LIST-REG-009 | 정상 판매자, 파싱 성공 공연 | 키 K로 등록 요청을 보내고, 응답을 버린 채 같은 K·같은 본문으로 다시 보내고, 이어서 같은 K로 좌석번호만 바꾼 본문을 보내고, 마지막으로 키 없이 보냄 | 첫 두 요청은 같은 `listingId`의 201이고 `listing`은 1건. 세 번째는 409 `IDEMPOTENCY_KEY_REUSED`이고 추가 생성 없음. 키 없는 요청은 400 `IDEMPOTENCY_KEY_REQUIRED`이고 계좌 없는 판매자가 보내도 같은 400 |
 | AC-LIST-SEAT-001 | 지정석 매물과 스탠딩 매물 각 1건 | 두 매물을 조회 | 지정석은 `row_no`에만, 스탠딩은 `entry_no`에만 값이 있고 두 컬럼이 각각 독립적으로 존재 |
 | AC-LIST-SEAT-002 | 지정석 1매 매물과 스탠딩 2매 매물의 등록 폼 | 두 경우 모두 연석 보증에 `true`를 담아 전송 | 두 요청 모두 422, 폼에도 확인란이 노출되지 않음 |
 | AC-LIST-SEAT-003 | 지정석 2매, 같은 회차·층·구역·열 | 좌석번호 5와 7로 연석 보증을 체크해 등록, 이어서 5와 5로 등록, 이어서 열이 다른 두 좌석으로 등록 | 첫 요청은 번호가 비연속이어도 `seller_attested_adjacent = true`로 생성, 나머지 두 요청은 422 |

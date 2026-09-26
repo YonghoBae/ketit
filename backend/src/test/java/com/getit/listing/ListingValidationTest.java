@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.getit.TestcontainersConfiguration;
 import com.getit.common.security.JwtTokenService;
 import com.getit.common.security.Role;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -17,7 +18,6 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 등록 요청의 값 검증. 정본은 listing-api.md §3의 "검증 순서"와 오류 표다.
@@ -31,7 +31,6 @@ import org.springframework.transaction.annotation.Transactional;
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
-@Transactional
 class ListingValidationTest {
 
     private static final long SELLER = 53001;
@@ -43,6 +42,19 @@ class ListingValidationTest {
     @Autowired private JwtTokenService tokens;
 
     private String token;
+
+    /** 롤백 대신 지운다. 이유는 {@code ListingApiTest.cleanUp}과 같다(멱등 레코드가 따로 커밋된다). */
+    @AfterEach
+    void cleanUp() {
+        jdbc.sql("DELETE FROM idempotency_record WHERE owner_user_id = 53001").update();
+        jdbc.sql("DELETE FROM listing_dutch WHERE listing_id IN (SELECT id FROM listing WHERE seller_id = 53001)").update();
+        jdbc.sql("DELETE FROM listing WHERE seller_id = 53001").update();
+        jdbc.sql("DELETE FROM performance_session WHERE performance_id IN (53001,53002)").update();
+        jdbc.sql("DELETE FROM payment_method WHERE user_id = 53001").update();
+        jdbc.sql("DELETE FROM linked_account WHERE user_id = 53001").update();
+        jdbc.sql("DELETE FROM performance WHERE id IN (53001,53002)").update();
+        jdbc.sql("DELETE FROM `user` WHERE id = 53001").update();
+    }
 
     @BeforeEach
     void fixtures() {
@@ -287,6 +299,7 @@ class ListingValidationTest {
 
     private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request(String body) {
         return post("/api/listings")
+                .header("Idempotency-Key", java.util.UUID.randomUUID().toString())
                 .header("Authorization", "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body);

@@ -49,7 +49,7 @@
 - 인증은 `Authorization: Bearer <access-token>`이다. `GET /api/listings/{listingId}`, `GET /api/home/dutch-listings`, `GET /api/home/recent-listings`는 공개 읽기이며 토큰 없이 호출할 수 있다.
 - 소유 조건을 만족하지 않는 변경 요청은 `403 FORBIDDEN`이다. 매물은 검색·상세가 공개된 리소스여서 존재를 숨길 이유가 없으므로 404로 위장하지 않는다(`escrow-order-requirements.md` §1.2).
 - 변경 엔드포인트는 정수 `version`을 요구하고 불일치 시 `409 VERSION_CONFLICT`다. 새 행은 `version = 0`이다.
-- 이 문서의 엔드포인트는 외부 금융망을 호출하지 않으므로 `Idempotency-Key`를 요구하지 않는다.
+- 이 문서의 엔드포인트는 외부 금융망을 호출하지 않으므로 `Idempotency-Key`를 요구하지 않는다. **예외는 `POST /api/listings` 하나다** — 새 행을 만드는 명령이라 응답을 못 받은 재시도가 매물을 두 건 만들기 때문이다(`LIST-REG-009`). 규약은 `trade-api.md` §1.5 그대로다.
 - 시각은 ISO-8601 `+09:00`, 금액은 정수 KRW, JSON은 `camelCase`이며 ERD 컬럼(`snake_case`)과 1:1 대응한다.
 - 오류 응답 형태는 `{ "code": ..., "message": ..., "fieldErrors": [] }`다.
 
@@ -151,8 +151,8 @@ discountRate     = ⌊(face_value - currentUnitPrice) × 100 / face_value⌋
 
 - **액터**: `USER`(판매자)
 - **소유 조건**: 생성 결과는 인증 사용자 소유(`listing.seller_id = :authUserId`)로 고정한다. 요청에 판매자 식별자를 싣지 않는다.
-- **선행조건**: 인증 사용자가 인증 완료 계좌(`linked_account.verified_at IS NOT NULL`)와 활성 결제수단(`payment_method.status = 'ACTIVE'`)을 둘 다 갖고 있어야 한다. 계좌가 없으면 409 `LINKED_ACCOUNT_NOT_VERIFIED`, 결제수단이 없으면 409 `PAYMENT_METHOD_NOT_REGISTERED`다. 다른 어떤 검증보다 먼저 확인한다(`LIST-REG-007`, 2026-09-01 개정 — 결제수단 조건은 취소 페널티 신설과 함께 추가). 계좌 규칙은 `account-api.md` §8이, 결제수단 등록은 `trade-api.md` §2가 정본이다. 결제수단은 판매자 취소 시 페널티를 청구할 대상이며, 자동구매용으로 이미 등록한 결제수단이 있으면 그대로 쓴다.
-- **헤더**: `Authorization` 필수. `Idempotency-Key`는 요구하지 않는다(외부 금융망 호출 없음)
+- **선행조건**: 인증 사용자가 인증 완료 계좌(`linked_account.verified_at IS NOT NULL`)와 활성 결제수단(`payment_method.status = 'ACTIVE'`)을 둘 다 갖고 있어야 한다. 계좌가 없으면 409 `LINKED_ACCOUNT_NOT_VERIFIED`, 결제수단이 없으면 409 `PAYMENT_METHOD_NOT_REGISTERED`다. `Idempotency-Key` 검사(`LIST-REG-009`)를 빼면 다른 어떤 검증보다 먼저 확인한다(`LIST-REG-007`, 2026-09-01 개정 — 결제수단 조건은 취소 페널티 신설과 함께 추가). 계좌 규칙은 `account-api.md` §8이, 결제수단 등록은 `trade-api.md` §2가 정본이다. 결제수단은 판매자 취소 시 페널티를 청구할 대상이며, 자동구매용으로 이미 등록한 결제수단이 있으면 그대로 쓴다.
+- **헤더**: `Authorization` 필수, `Idempotency-Key` 필수(스코프 `CREATE:/api/listings`, `LIST-REG-009`). 같은 키·같은 본문은 원 응답(201과 그 본문)을 재생하고 새 매물을 만들지 않는다. 같은 키·다른 본문은 409 `IDEMPOTENCY_KEY_REUSED`다. 4xx도 저장·재생되므로 거절을 받은 클라이언트는 고친 뒤 새 키로 보낸다(`trade-api.md` §1.5)
 - **`version`**: 없음. 새 행은 `version = 0`, `status = AVAILABLE`로 생성한다
 
 요청 스키마 — 공통 필드
@@ -278,6 +278,8 @@ discountRate     = ⌊(face_value - currentUnitPrice) × 100 / face_value⌋
 
 검증 순서
 
+멱등 판정이 모든 단계보다 먼저다 — `Idempotency-Key`가 없으면 400 `IDEMPOTENCY_KEY_REQUIRED`이고, 같은 키의 재요청은 여기서 재생되거나 409로 거부되어 아래 단계로 가지 않는다(`LIST-REG-009`, `trade-api.md` §1.5).
+
 0. 인증 완료 계좌 보유 여부 → 409 `LINKED_ACCOUNT_NOT_VERIFIED`. 활성 결제수단 보유 여부 → 409 `PAYMENT_METHOD_NOT_REGISTERED`. 스키마 검증보다도 먼저 확인한다(`LIST-REG-007`).
 1. 스키마 외 필드 → 400 `UNKNOWN_FIELD`. 값 검증보다 앞선다.
 2. 공통 필수 필드 → 422 `VALIDATION_FAILED`.
@@ -301,6 +303,9 @@ discountRate     = ⌊(face_value - currentUnitPrice) × 100 / face_value⌋
 
 | HTTP | `code` | 조건 |
 |---|---|---|
+| 400 | `IDEMPOTENCY_KEY_REQUIRED` | `Idempotency-Key` 누락(`LIST-REG-009`). 판매 조건 검사보다 앞선다 |
+| 409 | `IDEMPOTENCY_KEY_REUSED` | 같은 키로 다른 본문을 보냄(`LIST-REG-009`) |
+| 409 | `IDEMPOTENCY_REQUEST_IN_PROGRESS` | 같은 키의 요청이 아직 처리 중. 잠시 뒤 같은 키로 다시 보낸다 |
 | 409 | `LINKED_ACCOUNT_NOT_VERIFIED` | 판매자에게 인증 완료 계좌가 없음 |
 | 409 | `PAYMENT_METHOD_NOT_REGISTERED` | 판매자에게 활성 결제수단이 없음 |
 | 400 | `UNKNOWN_FIELD` | 배송비 등 스키마에 없는 필드 |
@@ -320,7 +325,7 @@ discountRate     = ⌊(face_value - currentUnitPrice) × 100 / face_value⌋
 | 422 | `PRICE_UNIT_INVALID` | 1,000 배수·1,000 하한 위반 |
 | 422 | `DUTCH_PARAMS_INVALID` | `floorPrice <= 0`, `floorPrice > startPrice`, `stepAmount < 1`, `stepIntervalMin < 1` |
 
-- **요구사항**: LIST-REG-001, LIST-REG-002, LIST-REG-003, LIST-REG-004, LIST-REG-005, LIST-REG-006, LIST-REG-007, LIST-SEAT-001, LIST-SEAT-002, LIST-SEAT-003, LIST-SEAT-004, LIST-PRICE-001, LIST-PRICE-002, LIST-PRICE-003, LIST-PRICE-004, LIST-PRICE-006, LIST-STATE-001, LIST-DELIV-001, LIST-DELIV-002
+- **요구사항**: LIST-REG-001, LIST-REG-002, LIST-REG-003, LIST-REG-004, LIST-REG-005, LIST-REG-006, LIST-REG-007, LIST-REG-009, LIST-SEAT-001, LIST-SEAT-002, LIST-SEAT-003, LIST-SEAT-004, LIST-PRICE-001, LIST-PRICE-002, LIST-PRICE-003, LIST-PRICE-004, LIST-PRICE-006, LIST-STATE-001, LIST-DELIV-001, LIST-DELIV-002
 
 ### GET /api/listings/{listingId}
 
@@ -1052,7 +1057,7 @@ void tick() {
 
 | # | 엔드포인트 | 액터 | 구현 요구사항 |
 |---|---|---|---|
-| 1 | `POST /api/listings` | USER(판매자) | LIST-REG-001, LIST-REG-002, LIST-REG-003, LIST-REG-004, LIST-REG-005, LIST-REG-006, LIST-REG-007, LIST-SEAT-001, LIST-SEAT-002, LIST-SEAT-003, LIST-SEAT-004, LIST-PRICE-001, LIST-PRICE-002, LIST-PRICE-003, LIST-PRICE-004, LIST-PRICE-006, LIST-STATE-001, LIST-DELIV-001, LIST-DELIV-002 |
+| 1 | `POST /api/listings` | USER(판매자) | LIST-REG-001, LIST-REG-002, LIST-REG-003, LIST-REG-004, LIST-REG-005, LIST-REG-006, LIST-REG-007, LIST-REG-009, LIST-SEAT-001, LIST-SEAT-002, LIST-SEAT-003, LIST-SEAT-004, LIST-PRICE-001, LIST-PRICE-002, LIST-PRICE-003, LIST-PRICE-004, LIST-PRICE-006, LIST-STATE-001, LIST-DELIV-001, LIST-DELIV-002 |
 | 2 | `GET /api/listings/{listingId}` | 공개 | LIST-PRICE-001, LIST-PRICE-005, LIST-DUTCH-001, LIST-DUTCH-002, LIST-SEAT-001, LIST-REG-004, OFFER-OFFER-003(`offer-chat-api.md` 정본), OFFER-OFFER-005(`offer-chat-api.md` 정본), OFFER-OFFER-006(`offer-chat-api.md` 정본) |
 | 3 | `PATCH /api/listings/{listingId}` | USER(판매자) | LIST-STATE-002, LIST-PRICE-002, LIST-PRICE-003, LIST-PRICE-004, LIST-PRICE-006, LIST-DUTCH-007, LIST-SEAT-002, LIST-SEAT-003, LIST-SEAT-004, LIST-DELIV-001, LIST-DELIV-002 |
 | 4 | `POST /api/listings/{listingId}/hide` | USER(판매자) | LIST-STATE-003 |
@@ -1077,6 +1082,7 @@ void tick() {
 | LIST-REG-006 | 1 | — | 사용자 |
 | LIST-REG-007 | 1 | — | 사용자 |
 | LIST-REG-008 | 1, 3 | — | 사용자 |
+| LIST-REG-009 | 1 | — | 사용자 |
 | LIST-SEAT-001 | 1, 2 | — | 사용자 |
 | LIST-SEAT-002 | 1, 3 | — | 사용자 |
 | LIST-SEAT-003 | 1, 3 | — | 사용자 |

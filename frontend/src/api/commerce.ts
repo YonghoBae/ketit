@@ -249,7 +249,8 @@ export type ListingCreateRequest = ListingBaseRequest &
   (NormalPriceRequest | DutchPriceRequest)
 
 export const listingApi = {
-  create: (token: string, body: ListingCreateRequest) => apiRequest<Listing>('/api/listings', { method: 'POST', token, body }),
+  /** `idempotencyKey`는 초안 단위로 유지한다 — 결과를 모르는 재시도가 매물을 두 건 만들지 않게(`LIST-REG-009`). */
+  create: (token: string, body: ListingCreateRequest, idempotencyKey: string) => apiRequest<Listing>('/api/listings', { method: 'POST', token, body, idempotencyKey }),
   get: (id: number) => apiRequest<Listing>(`/api/listings/${id}`),
   detail: (id: number, token?: string | null) => apiRequest<ListingDetail>(`/api/listings/${id}`, { token }),
   update: (token: string, id: number, body: Record<string, unknown>) => apiRequest<Listing>(`/api/listings/${id}`, { method: 'PATCH', token, body }),

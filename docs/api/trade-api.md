@@ -125,6 +125,7 @@
 | 결제수단·에이전트·주문·분쟁의 상태 변경 | 필수 | 외부 호출을 유발할 때만 필수 | Frozen Contracts, AP-REG-004·AP-REG-005 |
 | 결제수단·연결계좌의 제공자 변경 호출(등록·수정·해지·1원 인증) | 결제수단은 필수, 연결계좌는 없음 | 필수 | AP-REG-008 |
 | 에이전트 생성·재생성 | 없음(새 행) | 필수 | ERD §4.2(`CREATE:` 스코프) |
+| 매물 등록(`POST /api/listings`) | 없음(새 행) | 필수 — 외부 호출은 없지만 응답을 못 받은 재시도가 매물을 두 건 만든다 | LIST-REG-009 |
 | 매물 구매·제안가 결제 | 없음 | 필수 | AP-PAY-009 |
 | settlement 또는 refund를 만드는 명령 | 소유 `order`의 `version` 필수 | 필수 | Frozen Contracts |
 | 금융 대사(payment·settlement·refund reconcile) | **소유 애그리게이트 루트의 `version` 필수(stale-read 가드)** | 필수 | Frozen Contracts, AP-REC-001·AP-ORDER-008 |

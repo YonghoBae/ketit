@@ -30,7 +30,7 @@ export const realListingWorkspace = {
     for (const offer of page.items) counts[offer.listingId] = (counts[offer.listingId] ?? 0) + 1
     return counts
   },
-  create: (token: string, data: Record<string, unknown>) => listingApi.create(token, data as ListingCreateRequest),
+  create: (token: string, data: Record<string, unknown>, idempotencyKey: string) => listingApi.create(token, data as ListingCreateRequest, idempotencyKey),
   update: listingApi.update,
   hide: async (token: string, id: number, version: number) => { await listingApi.hide(token, id, version) },
   remove: listingApi.remove,

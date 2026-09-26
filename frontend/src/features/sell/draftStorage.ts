@@ -11,7 +11,14 @@ import type { ListingDraft } from './listingForm'
  * 매물 입력뿐이고 계좌·카드·연락처는 이 폼에 없다.
  *
  * 저장소가 막힌 환경(사파리 사생활 보호 모드의 쿼터 0 등)에서는 조용히 메모리 동작으로 물러난다.
+ *
+ * 등록 제출 중인 초안은 보낸 본문과 멱등키(`submission`)도 함께 둔다(`LIST-REG-009`). 응답을
+ * 못 받은 채 새로고침·탭 폐기가 일어나도 돌아와 다시 누르면 같은 키·같은 본문이 나가, 서버에
+ * 이미 닿은 첫 요청의 응답이 재생되고 매물이 두 건 생기지 않는다.
  */
+/** 결과를 모르는 등록 시도. `fingerprint`는 그때의 입력이고, 입력이 같으면 `payload`·`key`를 그대로 다시 보낸다. */
+export type PendingSubmission = { fingerprint: string; payload: Record<string, unknown>; key: string }
+
 export type StoredListingDraft = {
   draft: ListingDraft
   step: number
@@ -19,6 +26,8 @@ export type StoredListingDraft = {
   performanceId: number
   /** 수정 화면에서만 쓴다. 매물이 그사이 바뀌었으면(버전이 다르면) 옛 초안을 되살리지 않는다. */
   version: number | null
+  /** 새 매물 등록에서만 쓴다. 성공하거나 서버가 결과를 확정(4xx)하면 버린다. */
+  submission?: PendingSubmission
 }
 
 export const listingDraftKey = (userId: number, listingId?: number) => `ketit:sell-draft:${userId}:${listingId ?? 'new'}`
@@ -50,11 +59,22 @@ export function loadListingDraft(key: string, base: ListingDraft, version: numbe
       (draft as Record<string, unknown>)[field] = value
     }
   }
+  const submission = pendingSubmission(stored.submission)
   return {
     draft,
     step: Number.isInteger(stored.step) ? stored.step as number : 0,
     negotiable: stored.negotiable === true,
     performanceId: Number.isSafeInteger(stored.performanceId) && (stored.performanceId as number) > 0 ? stored.performanceId as number : 0,
     version,
+    ...(submission ? { submission } : {}),
   }
+}
+
+/** 모양이 하나라도 어긋나면 버린다 — 반쯤 맞는 키·본문을 보내느니 새 키로 보내는 편이 낫다. */
+function pendingSubmission(value: unknown): PendingSubmission | null {
+  if (!value || typeof value !== 'object') return null
+  const { fingerprint, payload, key } = value as Record<string, unknown>
+  if (typeof fingerprint !== 'string' || typeof key !== 'string' || !key) return null
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null
+  return { fingerprint, payload: payload as Record<string, unknown>, key }
 }
