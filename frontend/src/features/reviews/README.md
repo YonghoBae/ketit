@@ -7,7 +7,7 @@
 - `/my/reviews/write`: 인증된 구매자의 CONFIRMED 주문 목록을 커서로 조회한다. 목록 응답을 받은 뒤에도 상태를 확인하여 작성 진입을 제한한다.
 - `/trade/{orderId}/review`: 조회 및 제출 직전에 `/me`와 주문 상세로 구매자·CONFIRMED 여부를 확인한다. 최종 권한과 중복 보장은 서버 책임이다.
 - 작성 폼 위에 `리뷰 대상 · 공연명 · 회차 · 판매자 닉네임` 한 줄 카드를 둔다. 주문 상세는 `listing.performanceId`·`sessionStartsAt`·`sellerId`만 주므로 제목은 `GET /api/performances/{performanceId}`, 닉네임은 `GET /api/users/{userId}`로 읽고, 실패한 칸만 뺀다(폼은 막지 않는다).
-- 평균 평점은 소수 한 자리(`4.0 / 5`)로 표시한다. Encore Vibe는 `profile/VibeCard`로 그린다 — 점수·객석 반응 등급(`ACC-VIBE-002`)·50 시작 눈금·별점별 가감표(`ACC-VIBE-001`)가 한 장에 있다. `SellerReviews`의 `showSummary={false}`는 판매자 요약과 Vibe를 빼고 `받은 리뷰 N개` 제목만 둔다(공개 프로필 전용 — 위 카드와 겹친다). `판매자 리뷰 보기` 링크는 없다.
+- 평균 평점은 소수 한 자리(`4.0 / 5`)로 표시한다. 평점은 `Stars.tsx`로 그린다 — 표시(`StarRating`)는 평균을 별 폭 비율로 칠하고, 입력(`StarInput`)은 별을 누르면 그 별까지 칠한다(라디오 그룹이라 키보드로도 고른다). Encore Vibe는 화면에 그리지 않는다. `SellerReviews`의 `showSummary={false}`는 판매자 요약을 빼고 `받은 리뷰 N개` 제목만 둔다(공개 프로필 전용 — 위 카드와 겹친다). `판매자 리뷰 보기` 링크는 없다.
 - 빈 목록은 `첫 거래 리뷰를 기다리고 있어요.`이고, 첫 페이지에 다음 페이지도 없으면 페이지 이동을 그리지 않는다.
 - POST 본문은 score(1~5 정수), 선택 comment(최대 1000자)뿐이다. version이나 Idempotency-Key를 추가하지 않는다.
 - 성공·REVIEW_ALREADY_EXISTS 응답 후에는 입력을 닫고 판매자 프로필과 리뷰 첫 페이지를 다시 조회한다. 재조회 실패가 성공한 작성을 취소하지 않는다. 다른 오류 후 자동 재전송하지 않으며 주문 재조회 후에만 다시 입력한다.

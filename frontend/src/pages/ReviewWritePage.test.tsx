@@ -12,6 +12,13 @@ beforeEach(() => { vi.restoreAllMocks(); Object.assign(reviewWorkspace, workspac
 function open(path = '/trade/9107/review') {
   return render(<MemoryRouter initialEntries={[path]}><Routes><Route path="/trade/:orderId/review" element={<ReviewWritePage />} /><Route path="/my/reviews/write" element={<ReviewOrdersPage />} /></Routes></MemoryRouter>)
 }
+it('별을 누르면 그 별까지 칠하고 점수를 보여 준다', async () => {
+  open(); const user = userEvent.setup()
+  await user.click(await screen.findByRole('radio', { name: '4점' }))
+  expect(screen.getByRole('radio', { name: '4점' })).toBeChecked(); expect(screen.getByText('4점', { selector: 'span.font-bold' })).toBeInTheDocument()
+  const stars = screen.getAllByRole('radio').map(radio => radio.closest('label')!.querySelector('svg')!.getAttribute('class'))
+  expect(stars.map(c => c!.includes('text-amber-400'))).toEqual([true, true, true, true, false])
+})
 it('submits an optional empty comment and refetches reviews and profile after success', async () => {
   const create = vi.spyOn(reviewWorkspace, 'create'); const list = vi.spyOn(reviewWorkspace, 'list'); const seller = vi.spyOn(reviewWorkspace, 'seller')
   open(); const user = userEvent.setup()
@@ -20,7 +27,7 @@ it('submits an optional empty comment and refetches reviews and profile after su
   await screen.findByText('예시 구매자')
   expect(create).toHaveBeenCalledWith('preview-review', 9107, { score: 3 })
   expect(list).toHaveBeenCalledWith(733, undefined); expect(seller).toHaveBeenCalledWith(733)
-  expect(screen.getByRole('meter', { name: 'Encore Vibe' })).toHaveAttribute('aria-valuenow', '65')
+  expect(screen.getByRole('img', { name: '5점 만점에 4.2점' })).toBeInTheDocument(); expect(screen.queryByText(/Vibe/)).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /수정|삭제|리뷰 등록/ })).not.toBeInTheDocument()
 })
 it('requires a rating before requesting', async () => {

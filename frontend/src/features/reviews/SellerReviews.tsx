@@ -5,13 +5,13 @@ import { ReviewError } from './ReviewFeedback'
 import { LoadingState } from '../common/AsyncState'
 import Button from '../common/Button'
 import { cardClass, EmptyNote } from '../my/ui'
-import VibeCard from '../profile/VibeCard'
+import { StarRating } from './Stars'
 
 /** 평균 평점은 서버 값을 그대로 받되 소수 한 자리로 맞춘다 — `4.333333 / 5`가 그대로 나왔다. */
 const scoreFormat = new Intl.NumberFormat('ko-KR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 
 /**
- * `showSummary`가 거짓이면 판매자 요약(닉네임·평점·Vibe)을 그리지 않고 `받은 리뷰 N개` 제목만 둔다.
+ * `showSummary`가 거짓이면 판매자 요약(닉네임·평점)을 그리지 않고 `받은 리뷰 N개` 제목만 둔다.
  * 공개 프로필은 바로 위 카드가 같은 값을 이미 보여 줘 두 번 찍혔다. 요약이 없는 리뷰 화면
  * (공개 리뷰·MY 받은 리뷰·리뷰 작성 완료)은 기본값대로 요약을 둔다.
  */
@@ -32,11 +32,10 @@ function ReviewPages({ sellerId, showSummary }: { sellerId: number; showSummary:
     {!!error && <ReviewError error={error} retry={() => void reload()} />}
     {data && <>
       {data.seller ? <>
-        <div className={`${cardClass} grid gap-1`}><h2 className="break-all text-lg font-bold">{data.seller.nickname}님의 거래 리뷰</h2><p>평점 {data.page.reviewScore === null ? '평가 없음' : `${scoreFormat.format(data.page.reviewScore)} / 5`} · 리뷰 {data.page.reviewCount}개</p></div>
-        <VibeCard score={data.seller.encoreVibeScore} />
+        <div className={`${cardClass} grid gap-1`}><h2 className="break-all text-lg font-bold">{data.seller.nickname}님의 거래 리뷰</h2><p className="flex flex-wrap items-center gap-2">{data.page.reviewScore !== null && <StarRating score={data.page.reviewScore} size="h-5 w-5" />}<span>평점 {data.page.reviewScore === null ? '평가 없음' : `${scoreFormat.format(data.page.reviewScore)} / 5`} · 리뷰 {data.page.reviewCount}개</span></p></div>
       </> : <h2 className="text-base font-extrabold">받은 리뷰 {data.page.reviewCount}개</h2>}
       {data.page.items.length === 0 && <EmptyNote>첫 거래 리뷰를 기다리고 있어요.</EmptyNote>}
-      {data.page.items.map(review => <article key={review.id} className={`${cardClass} grid gap-2`}><h3 className="break-all font-bold">{review.reviewerNickname}</h3><p aria-label={`평점 ${review.score}점`}>{'★'.repeat(Math.max(0, Math.min(5, Math.floor(review.score))))} · {review.score} / 5</p>{review.comment ? <p className="whitespace-pre-wrap break-words text-sm">{review.comment}</p> : <p className="text-sm text-ink-secondary">작성된 내용이 없습니다.</p>}<time className="text-xs text-ink-secondary" dateTime={review.createdAt}>{new Date(review.createdAt).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' })}</time></article>)}
+      {data.page.items.map(review => <article key={review.id} className={`${cardClass} grid gap-2`}><h3 className="break-all font-bold">{review.reviewerNickname}</h3><StarRating score={review.score} />{review.comment ? <p className="whitespace-pre-wrap break-words text-sm">{review.comment}</p> : <p className="text-sm text-ink-secondary">작성된 내용이 없습니다.</p>}<time className="text-xs text-ink-secondary" dateTime={review.createdAt}>{new Date(review.createdAt).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' })}</time></article>)}
     </>}
     {/* 첫 페이지에 다음도 없으면 옮겨 갈 곳이 없다 — 눌리지 않는 버튼 둘을 남기지 않는다. */}
     {(cursors.length > 1 || !!data?.page.hasNext) && <nav aria-label="리뷰 페이지" className="flex flex-wrap items-center gap-3"><Button variant="secondary" disabled={loading || cursors.length === 1} onClick={() => setCursors(old => old.slice(0, -1))}>이전 페이지</Button><span>{cursors.length}페이지</span><Button variant="secondary" disabled={loading || !data?.page.hasNext} onClick={() => { if (data?.page.nextCursor) setCursors(old => [...old, data.page.nextCursor!]) }}>다음 페이지</Button></nav>}
