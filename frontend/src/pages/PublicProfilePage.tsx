@@ -7,7 +7,6 @@ import { profileWorkspace } from '../features/profile/workspace'
 import ProfileSummary from '../features/profile/ProfileSummary'
 import { ProfileError } from '../features/profile/ProfileFeedback'
 import SellerReviewSection from '../features/profile/SellerReviewSection'
-import VibeCard from '../features/profile/VibeCard'
 
 export default function PublicProfilePage() {
   const { userId } = useParams()
@@ -18,6 +17,6 @@ export default function PublicProfilePage() {
   const { data, loading, error, reload } = useProfileResource(userId ?? '', request)
   return <div className="grid w-full gap-4"><h1 className="sr-only">판매자 프로필</h1>
     {loading && <LoadingState />}{!!error && <ProfileError error={error} retry={() => void reload()} />}
-    {data && <><ProfileSummary profile={data} /><VibeCard score={data.encoreVibeScore} /><SellerReviewSection sellerId={data.id} showSummary={false} /></>}
+    {data && <><ProfileSummary profile={data} /><SellerReviewSection sellerId={data.id} showSummary={false} /></>}
   </div>
 }

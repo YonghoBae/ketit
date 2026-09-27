@@ -1,8 +1,9 @@
+import type { ReactNode } from 'react'
 import type { PublicProfile } from '../../api/profiles'
 import type { SellerStatus } from '../../api/types'
 import { cardClass } from '../my/ui'
 import Avatar from './Avatar'
-import { vibeTier } from './vibeTier'
+import { StarRating } from '../reviews/Stars'
 
 const sellerStatusLabels: Record<SellerStatus, string> = { ACTIVE: '판매 가능', TEMPORARILY_SUSPENDED: '일시 판매 정지', PERMANENTLY_SUSPENDED: '영구 판매 정지' }
 const sellerStatusTones: Record<SellerStatus, string> = { ACTIVE: 'bg-green-soft text-green-deep', TEMPORARILY_SUSPENDED: 'bg-orange-soft text-ink', PERMANENTLY_SUSPENDED: 'bg-red-50 text-red-800' }
@@ -10,7 +11,7 @@ const sellerStatusTones: Record<SellerStatus, string> = { ACTIVE: 'bg-green-soft
 const scoreFormat = new Intl.NumberFormat('ko-KR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 
 /**
- * 공개 프로필 맨 위 카드. 닉네임·판매 상태와 세 숫자(평점·Vibe·판매자 취소)를 한 번씩만 보여 준다.
+ * 공개 프로필 맨 위 카드. 닉네임·판매 상태와 두 숫자(평점·판매자 취소)를 한 번씩만 보여 준다.
  * 리뷰 개수는 리뷰 목록 응답에만 있어(`GET /api/users/{id}/reviews`) 바로 아래 리뷰 제목이 맡는다.
  */
 export default function ProfileSummary({ profile }: { profile: PublicProfile }) {
@@ -19,14 +20,13 @@ export default function ProfileSummary({ profile }: { profile: PublicProfile }) 
       <div className="grid min-w-0 justify-items-start gap-1"><h2 className="min-w-0 break-all text-xl font-extrabold">{profile.nickname}</h2>
         <span className={`rounded-pill px-2 py-0.5 text-xs font-semibold ${sellerStatusTones[profile.sellerStatus] ?? 'bg-soft text-ink-secondary'}`}>{sellerStatusLabels[profile.sellerStatus] ?? '상태 확인 필요'}</span></div>
     </div>
-    <dl className="grid grid-cols-3 divide-x divide-line rounded-md bg-soft py-3 text-center">
-      <Stat label="평점" value={profile.reviewScore === null ? '–' : scoreFormat.format(profile.reviewScore)} note={profile.reviewScore === null ? '아직 없어요' : '5점 만점'} />
-      <Stat label="Vibe" value={String(profile.encoreVibeScore)} note={vibeTier(profile.encoreVibeScore).name} />
+    <dl className="grid grid-cols-2 divide-x divide-line rounded-md bg-soft py-3 text-center">
+      <Stat label="평점" value={profile.reviewScore === null ? '–' : scoreFormat.format(profile.reviewScore)} note={profile.reviewScore === null ? '아직 없어요' : <StarRating score={profile.reviewScore} />} />
       <Stat label="판매자 취소" value={`${profile.sellerCancelledOrderCount}건`} />
     </dl>
   </section>
 }
 
-function Stat({ label, value, note }: { label: string; value: string; note?: string }) {
+function Stat({ label, value, note }: { label: string; value: string; note?: ReactNode }) {
   return <div className="grid min-w-0 content-start gap-0.5 px-1"><dt className="text-[11.5px] text-ink-secondary">{label}</dt><dd className="text-[19px] font-extrabold">{value}</dd>{note && <dd className="break-keep text-[11.5px] text-muted">{note}</dd>}</div>
 }

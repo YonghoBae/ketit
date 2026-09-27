@@ -57,10 +57,8 @@ it('평균 평점을 소수 한 자리로 보여 준다', async () => {
 it('정수 평균도 소수 한 자리로 맞춘다', async () => {
   open(); expect(await screen.findByText(/평점 4\.0 \/ 5/)).toBeInTheDocument()
 })
-it('Encore Vibe를 점수·객석 반응 등급·오르내리는 규칙과 함께 보여 준다', async () => {
-  open(); const meter = await screen.findByRole('meter', { name: 'Encore Vibe' })
-  expect(meter).toHaveAttribute('aria-valuenow', '60'); expect(meter).toHaveAttribute('aria-valuetext', '60점, 환호')
-  expect(screen.getByText(/모든 판매자는 50에서 시작해요/)).toBeInTheDocument()
-  expect(screen.getByRole('list', { name: '리뷰 별점별 점수 변화' })).toHaveTextContent('★1−5★2−3★30★4+3★5+5')
-  expect(screen.getByRole('listitem', { current: true })).toHaveTextContent('환호')
+it('Encore Vibe 대신 평균과 리뷰마다 별점을 별 모양으로 보여 준다', async () => {
+  open(); expect(await screen.findAllByRole('img', { name: '5점 만점에 4점' })).not.toHaveLength(0)
+  expect(screen.queryByRole('meter')).not.toBeInTheDocument(); expect(screen.queryByText(/Vibe/)).not.toBeInTheDocument()
+  expect(screen.getAllByRole('img', { name: /^5점 만점에 [1-5]점$/ }).length).toBeGreaterThan(1)
 })

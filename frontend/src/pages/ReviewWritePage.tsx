@@ -9,6 +9,7 @@ import { limitText } from '../features/common/textLength'
 import { cardClass } from '../features/my/ui'
 import { sessionShort } from '../features/common/datetime'
 import SellerReviews from '../features/reviews/SellerReviews'
+import { StarInput } from '../features/reviews/Stars'
 import { ReviewError } from '../features/reviews/ReviewFeedback'
 import { hasKnownReview, rememberReview, reviewWorkspace } from '../features/reviews/workspace'
 import { useReviewResource, useReviewToken } from '../features/reviews/useReviewResource'
@@ -71,7 +72,7 @@ function ReviewForm({ order, token, reload }: { order: ReviewOrder; token: strin
   if (complete) return <div className="grid gap-4"><p role="status" className={cardClass}>{error ? '이미 작성된 리뷰가 있습니다.' : '리뷰 작성이 완료되었습니다.'}</p><p className="text-sm">리뷰는 수정하거나 삭제할 수 없습니다.</p><SellerReviews sellerId={order.sellerId} /><Link className="inline-flex min-h-11 items-center font-bold text-brand-green" to={`/users/${order.sellerId}/reviews`}>판매자 리뷰 전체 보기</Link></div>
   if (uncertain) return <div className="grid gap-3"><ReviewError error={error} retry={reload} /><p className="text-sm">요청을 자동으로 다시 보내지 않습니다. 주문을 다시 조회한 후 확인해주세요.</p></div>
   return <form className={`${cardClass} grid gap-5`} onSubmit={event => void submit(event)}>
-    <fieldset disabled={busy} aria-describedby={validation ? 'review-validation' : undefined}><legend className="mb-2 font-bold">거래 평점 (필수)</legend><div className="flex flex-wrap gap-2">{[1, 2, 3, 4, 5].map(value => <label key={value} className={`flex min-h-12 cursor-pointer items-center gap-2 rounded-md border px-3 ${score === value ? 'border-green-deep bg-green-soft' : 'border-line'}`}><input type="radio" name="score" value={value} checked={score === value} onChange={() => { setScore(value); setValidation('') }} />{value}점</label>)}</div></fieldset>
+    <fieldset disabled={busy} aria-describedby={validation ? 'review-validation' : undefined}><legend className="mb-2 font-bold">거래 평점 (필수)</legend><div className="flex flex-wrap items-center gap-3"><StarInput name="score" value={score} onChange={value => { setScore(value); setValidation('') }} />{score > 0 && <span className="font-bold">{score}점</span>}</div></fieldset>
     <div className="grid gap-2"><label className="font-bold" htmlFor="review-comment">리뷰 내용 (선택)</label><textarea id="review-comment" rows={5} maxLength={1000} value={comment} disabled={busy} onChange={event => setComment(limitText(event.target.value, 1000))} aria-describedby="review-length review-policy" className="w-full min-w-0 rounded-md border border-line bg-surface p-3" /><CharCounter id="review-length" value={comment} max={1000} /></div>
     <p id="review-policy" className="text-sm text-ink-secondary">제출한 리뷰는 수정·삭제할 수 없습니다. 연락처 등 개인정보는 적지 마세요.</p>
     {validation && <p id="review-validation" role="alert" className="text-sm text-red-800">{validation}</p>}
