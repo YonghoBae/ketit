@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import PosterImage from '../features/common/PosterImage'
 import { HeartIcon } from './icons'
 import type { LatestViewed } from './useLatestViewed'
 import useTypingFocus from './useTypingFocus'
+import { recentShortcutOrigin } from './recentShortcutReturnTo'
 
 /** 이만큼은 움직여야 방향으로 친다. 손가락 떨림이나 관성 끝의 1~2px로 버튼이 깜빡이지 않게. */
 const SCROLL_SLOP = 8
@@ -56,6 +57,8 @@ function useScrollingDown() {
 export default function FloatingButtons({ latestViewed }: { latestViewed: LatestViewed | null }) {
   const editing = useTypingFocus()
   const collapsed = useScrollingDown()
+  const location = useLocation()
+  const returnTo = recentShortcutOrigin(location.pathname, location.search)
 
   if (editing) return null
 
@@ -90,6 +93,7 @@ export default function FloatingButtons({ latestViewed }: { latestViewed: Latest
     </Link>
     <Link
       to="/my/wishlist?tab=viewed"
+      state={returnTo ? { returnTo } : undefined}
       aria-label="최근 본·찜한 공연 보기"
       className="grid size-12 place-items-center overflow-hidden rounded-lg border-2 border-white bg-white text-ink-secondary shadow-[0_8px_24px_rgb(15_35_24/0.16)] outline outline-1 -outline-offset-1 outline-line transition-transform duration-150 active:scale-95"
     >
