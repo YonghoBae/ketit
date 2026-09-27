@@ -219,6 +219,10 @@ class SearchThemeApiTest {
             List<String> candidates = rankedCandidates();
             assertThat(candidates.getFirst()).startsWith("지젤");
             assertThat(candidates).filteredOn(c -> c.startsWith("지젤")).hasSize(1);
+
+            // 같은 주제어가 다시 오면 임베딩을 다시 부르지 않는다.
+            chat("이번 주말 애절한 사랑 뮤지컬").andExpect(status().isOk());
+            verify(embeddings).embed(org.mockito.ArgumentMatchers.eq("애절한 사랑"), any());
         } finally {
             ReflectionTestUtils.setField(themes, "judgeAll", 40);
         }
