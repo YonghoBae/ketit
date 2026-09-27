@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -77,12 +78,22 @@ public class ThemeResolver {
     private final Duration deadline;
     private int judgeAll;
     private volatile Cached cache;
+    /**
+     * 주제어 임베딩을 기억한다. GMS 임베딩 한 번이 2.2~2.5초로 판정 시간의 절반이었다(2026-09-27 실측, 재정렬은
+     * 1.0~2.4초). 같은 주제어가 다시 오면 그만큼 빠진다. 벡터 하나 12KB, 500개면 6MB.
+     */
+    private final Map<String, float[]> themeVectors = java.util.Collections.synchronizedMap(new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, float[]> eldest) {
+            return size() > 500;
+        }
+    });
 
     private record Cached(List<Entry> entries, Instant loadedAt) {
     }
 
     public ThemeResolver(JdbcClient jdbc, OpenAiEmbeddingClient embeddings, OpenAiSearchClient model,
-            @Value("${getit.search.theme.deadline:PT6S}") Duration deadline,
+            @Value("${getit.search.theme.deadline:PT9S}") Duration deadline,
             @Value("${getit.search.theme.judge-all:40}") int judgeAll) {
         this.jdbc = jdbc;
         this.embeddings = embeddings;
@@ -103,8 +114,12 @@ public class ThemeResolver {
         if (small) {
             candidates = describe(scope);
         } else {
-            float[] query = embeddings.embed(theme, remaining(until));
-            if (query == null) return Outcome.UNAVAILABLE;
+            float[] query = themeVectors.get(theme);
+            if (query == null) {
+                query = embeddings.embed(theme, remaining(until));
+                if (query == null) return Outcome.UNAVAILABLE;
+                themeVectors.put(theme, query);
+            }
             candidates = nearest(query, Set.copyOf(scope), theme);
         }
         if (candidates.isEmpty()) return new Outcome(List.of(), false);
@@ -218,6 +233,7 @@ public class ThemeResolver {
     /** 임베딩 작업이 새 벡터를 썼다. 다음 요청이 다시 읽는다. */
     void invalidate() {
         cache = null;
+        themeVectors.clear();
     }
 
     private static double cosine(float[] a, float[] b) {

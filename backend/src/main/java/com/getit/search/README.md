@@ -20,10 +20,10 @@ OpenAI Responses API의 Strict Structured Outputs를 설정된 모델에 한 번
 
 ## 주제 검색 (SRCH-BOT-022~024, search-api.md §5.8)
 
-"애절한 사랑 이야기"처럼 줄거리·분위기를 말하면 `themeQuery` 슬롯에 담기고, `ThemeResolver`가 공연 최대 열 개로 확정해 `performanceIds` 필터와 `주제 · …` 칩으로 돌려준다. 다음 페이지·칩 수정은 그 필터로 `GET /api/search/listings`를 부르며 모델을 다시 부르지 않는다.
+"애절한 사랑 이야기"처럼 줄거리·분위기를 말하면 `themeQuery` 슬롯에 담기고, `ThemeResolver`가 공연 최대 30개로 확정해 `performanceIds` 필터와 `주제 · …` 칩으로 돌려준다. 다음 페이지·칩 수정은 그 필터로 `GET /api/search/listings`를 부르며 모델을 다시 부르지 않는다.
 
-- **슬롯 호출과 동시에 돈다.** 요청 문장 전체를 임베딩(`OpenAiEmbeddingClient`, 기본 `text-embedding-3-large`) → 매물 있는 공연의 줄거리 임베딩과 코사인 비교로 후보 30개 → `OpenAiSearchClient.rank`가 순번만 고른다. 차례로 부르면 중앙값 3.6초, 동시에 부르면 1.7초였다(`docs/verification/kopis-synopsis-2026-09-25.md` §6). 대가로 주제 없는 질문에도 임베딩·재정렬이 한 번씩 나간다.
-- 마감은 요청 시작부터 `getit.search.theme.deadline`(기본 5초). 재정렬 실패는 임베딩 순서, 임베딩 실패는 `unresolvedValues`의 `UNAVAILABLE`, 맞는 공연 없음은 `NOT_FOUND`로 결과를 비운다. 어느 쪽도 원문 검색어 대체 경로로 가지 않는다.
+- **슬롯 호출 뒤에 돈다(SRCH-BOT-024).** 확실한 조건으로 매물 있는 공연을 먼저 모으고, 40개 이하면 전부, 넘으면 주제어만 임베딩해 줄거리·소개·제목 묶음별 후보를 뽑아 `OpenAiSearchClient.rank`가 근거와 함께 고른다. 주제 없는 질문은 임베딩·재정렬을 부르지 않는다. 주제어 임베딩은 최근 500개를 기억한다 — GMS 임베딩 한 번이 2.2~2.5초다.
+- 마감은 판정 시작(슬롯 호출 뒤)부터 `getit.search.theme.deadline`(기본 9초). 임베딩·재정렬 실패는 `unresolvedValues`의 `UNAVAILABLE`로 주제를 빼고 찾고, 맞는 공연 없음은 `NOT_FOUND`로 결과를 비운다. 어느 쪽도 원문 검색어 대체 경로로 가지 않는다.
 - 벡터 저장소는 없다. `performance.synopsis_embedding`을 메모리에 올려(5분 TTL) 전수 비교한다.
 - **줄거리는 마이그레이션으로만 들어온다**(`V71__load_performance_synopsis.sql`, `PERF-SYNOP-002`). 소개 이미지를 전사해 원문 그대로 잘라낸 것이고 모델이 쓴 문장은 없다. 임베딩은 `SynopsisEmbeddingJob`이 10분마다 가상 스레드에서 채운다(`PERF-SYNOP-003`).
 - 테스트 `SearchThemeApiTest`는 트랜잭션으로 감싸지 않는다. 주제 해석이 다른 스레드의 다른 연결로 DB를 읽어 커밋 전 데이터를 못 보기 때문이다.
