@@ -2371,7 +2371,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 | 내부 트리거 | 실행 시점 | 하는 일 | 요구사항 |
 |---|---|---|---|
-| 더치 틱 | 1분 고정 지연 스케줄러(최근 70초 하락 경계 통과분) | 하락한 `AVAILABLE` 더치 매물마다 건별 트랜잭션으로 매칭 실행. 단가는 체결 시각 계산값 | AP-MATCH-001, AP-MATCH-009 |
+| 더치 틱 | 5초 고정 지연 스케줄러(최근 10초 하락 경계 통과분) | 하락한 `AVAILABLE` 더치 매물마다 건별 트랜잭션으로 매칭 실행. 단가는 체결 시각 계산값 | AP-MATCH-001, AP-MATCH-009 |
 | AVAILABLE 매물 복구 스캔 | 주기 스캔 | 이벤트 유실·서버 중단 구간의 매물을 `listing.created_at, listing.id` 순으로 재검사하고 매물별 멱등 매칭 실행 | AP-MATCH-001, AP-MATCH-003 |
 | 예약 만료 처리 | `ix_listing_reservation` 스캔 | `reserved_until` 경과 예약을 `EXPIRED`로 만들고 매물을 `AVAILABLE`로 복귀시킨 뒤 매칭 재실행 | AP-MATCH-001 |
 | 에이전트 만료 | `ix_agent_expiry` 스캔 | `min(expires_at, 공연 마지막 회차 시작시각)` 경과한 **`ACTIVE`만** `EXPIRED`로 전이. `PAYMENT_PENDING`은 건드리지 않는다 | AP-REC-003 |

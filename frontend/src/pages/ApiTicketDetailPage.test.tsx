@@ -129,7 +129,7 @@ describe('자동구매로 잇기', () => {
   })
 })
 
-const dutchBase = { startPrice: 130000, floorPrice: 60000, stepAmount: 10000, stepIntervalMin: 10, startedAt: '2026-09-03T09:00:00+09:00' }
+const dutchBase = { startPrice: 130000, floorPrice: 60000, stepAmount: 10000, stepIntervalSec: 600, startedAt: '2026-09-03T09:00:00+09:00' }
 
 /**
  * 가짜 시계에서 조회 응답(마이크로태스크)을 흘려보낸다. `shouldAdvanceTime`을 쓰지 않는 이유는

@@ -202,7 +202,7 @@ class ListingApiTest {
         mvc.perform(create()
                         .header("Authorization", "Bearer " + sellerToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(dutchBody(100000, 60000, 10000, 10)))
+                        .content(dutchBody(100000, 60000, 10000, 600)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.type").value("DUTCH"))
                 .andExpect(jsonPath("$.price").doesNotExist())
@@ -379,7 +379,7 @@ class ListingApiTest {
     /** 더치 상세는 매번 계산한 현재가를 싣고 저장 컬럼을 건드리지 않는다(LIST-DUTCH-001·002). */
     @Test
     void dutchDetailComputesCurrentPriceWithoutUpdatingRows() throws Exception {
-        long listingId = register(dutchBody(100000, 60000, 10000, 10));
+        long listingId = register(dutchBody(100000, 60000, 10000, 600));
         // 25분 전에 시작한 것으로 되돌린다 — 하락 2회.
         jdbc.sql("UPDATE listing_dutch SET started_at = DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 25 MINUTE) WHERE listing_id = :id")
                 .param("id", listingId).update();
@@ -476,7 +476,7 @@ class ListingApiTest {
     /** AC-LIST-DUTCH-007: 시작된 더치의 파라미터 수정과 NORMAL 되돌리기. */
     @Test
     void rejectsDutchParameterEditAfterStartAndReverseTypeChange() throws Exception {
-        long listingId = register(dutchBody(100000, 60000, 10000, 10));
+        long listingId = register(dutchBody(100000, 60000, 10000, 600));
         jdbc.sql("UPDATE listing_dutch SET started_at = DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 5 MINUTE) WHERE listing_id = :id")
                 .param("id", listingId).update();
 
@@ -485,7 +485,7 @@ class ListingApiTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"version":0,"dutch":{"startPrice":100000,"floorPrice":60000,
-                                 "stepAmount":5000,"stepIntervalMin":10,"startedAt":"2026-09-01T15:00:00+09:00"}}
+                                 "stepAmount":5000,"stepIntervalSec":600,"startedAt":"2026-09-01T15:00:00+09:00"}}
                                 """))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("DUTCH_AUCTION_STARTED"));
@@ -512,7 +512,7 @@ class ListingApiTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"version":0,"type":"DUTCH","dutch":{"startPrice":100000,"floorPrice":60000,
-                                 "stepAmount":10000,"stepIntervalMin":10,"startedAt":"2027-09-01T15:00:00+09:00"}}
+                                 "stepAmount":10000,"stepIntervalSec":600,"startedAt":"2027-09-01T15:00:00+09:00"}}
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.type").value("DUTCH"))
@@ -705,13 +705,13 @@ class ListingApiTest {
                 """.formatted(PARSED);
     }
 
-    private static String dutchBody(int startPrice, int floorPrice, int stepAmount, int stepIntervalMin) {
+    private static String dutchBody(int startPrice, int floorPrice, int stepAmount, int stepIntervalSec) {
         return """
                 {"performanceId":%d,"sessionStartsAt":"2027-09-12T19:30:00+09:00","quantity":1,
                  "seatType":"RESERVED","seatGrade":"VIP","floor":1,"rowNo":"12","seatNumbers":[5],
                  "delivery":["ONSITE"],"type":"DUTCH",
-                 "dutch":{"startPrice":%d,"floorPrice":%d,"stepAmount":%d,"stepIntervalMin":%d,
+                 "dutch":{"startPrice":%d,"floorPrice":%d,"stepAmount":%d,"stepIntervalSec":%d,
                           "startedAt":"2027-09-01T15:00:00+09:00"}}
-                """.formatted(PARSED, startPrice, floorPrice, stepAmount, stepIntervalMin);
+                """.formatted(PARSED, startPrice, floorPrice, stepAmount, stepIntervalSec);
     }
 }

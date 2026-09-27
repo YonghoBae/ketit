@@ -481,7 +481,7 @@ public class ListingService {
                 dutch.getStartPrice(),
                 dutch.getFloorPrice(),
                 dutch.getStepAmount(),
-                dutch.getStepIntervalMin(),
+                dutch.getStepIntervalSec(),
                 Kst.at(dutch.getStartedAt()),
                 Kst.at(ListingPricing.nextDropAt(dutch, now)),
                 ListingPricing.nextUnitPrice(dutch, now));
@@ -493,7 +493,7 @@ public class ListingService {
                 dutch.startPrice(),
                 dutch.floorPrice(),
                 dutch.stepAmount(),
-                dutch.stepIntervalMin(),
+                dutch.stepIntervalSec(),
                 dutch.startedAt());
     }
 
@@ -505,7 +505,7 @@ public class ListingService {
                 payload.startPrice(),
                 payload.floorPrice(),
                 payload.stepAmount(),
-                payload.stepIntervalMin(),
+                payload.stepIntervalSec(),
                 toInstant(payload.startedAt()));
     }
 
@@ -523,7 +523,7 @@ public class ListingService {
                 current.getStartPrice(),
                 current.getFloorPrice(),
                 current.getStepAmount(),
-                current.getStepIntervalMin(),
+                current.getStepIntervalSec(),
                 current.getStartedAt());
     }
 

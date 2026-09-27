@@ -235,7 +235,7 @@ erDiagram
     int start_price
     int floor_price
     int step_amount
-    int step_interval_min
+    int step_interval_sec
     datetime started_at
   }
 
@@ -670,8 +670,8 @@ erDiagram
 | `start_price` | `INT` | NOT NULL | — | — | 공개 | 시작가. `start_price <= listing.face_value` |
 | `floor_price` | `INT` | NOT NULL | — | — | 공개 | 최저가 |
 | `step_amount` | `INT` | NOT NULL | — | — | 공개 | 하락폭 |
-| `step_interval_min` | `INT` | NOT NULL | — | — | 공개 | 하락 간격(분) |
-| `started_at` | `DATETIME(6)` | NOT NULL | — | `ix_dutch_started (started_at)` | 공개 | 하락 기준 시각. 현재가 = `max(floor_price, start_price - step_amount × ⌊(now - started_at)/step_interval_min⌋)` |
+| `step_interval_sec` | `INT` | NOT NULL | — | — | 공개 | 하락 간격(초). 1 이상. `V83`에서 분(`step_interval_min`)을 ×60으로 옮겼다 |
+| `started_at` | `DATETIME(6)` | NOT NULL | — | `ix_dutch_started (started_at)` | 공개 | 하락 기준 시각. 현재가 = `max(floor_price, start_price - step_amount × ⌊(now - started_at)/step_interval_sec⌋)` |
 
 가격 갱신 UPDATE와 가격 변동 이력 테이블은 만들지 않는다. 수식이 곧 이력이다(설계 §2.1).
 

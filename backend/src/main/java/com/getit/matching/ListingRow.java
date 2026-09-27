@@ -59,10 +59,10 @@ public record ListingRow(
      * @param startPrice      시작가
      * @param floorPrice      하한가. 여기 도달하면 더 내려가지 않는다
      * @param stepAmount      한 틱당 하락폭
-     * @param stepIntervalMin 틱 간격(분)
+     * @param stepIntervalSec 틱 간격(초)
      * @param startedAt       하락 기산 시각
      */
     public record DutchParams(
-            int startPrice, int floorPrice, int stepAmount, int stepIntervalMin, Instant startedAt) {
+            int startPrice, int floorPrice, int stepAmount, int stepIntervalSec, Instant startedAt) {
     }
 }

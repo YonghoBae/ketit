@@ -41,7 +41,7 @@ public class ListingScheduler {
         this.matching = matching;
     }
 
-    @Scheduled(fixedDelayString = "${getit.scheduling.listing-interval:PT10S}")
+    @Scheduled(fixedDelayString = "${getit.scheduling.listing-interval:PT5S}")
     public void tick() {
         tick(Instant.now());
     }

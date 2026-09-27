@@ -388,7 +388,7 @@ class PerformanceLastcallApiTest {
                 """)
                 .param("id", id).param("seller", SELLER).param("session", session).update();
         jdbcClient.sql("""
-                INSERT INTO listing_dutch VALUES (:id,50000,15000,5000,10,DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 51 MINUTE))
+                INSERT INTO listing_dutch VALUES (:id,50000,15000,5000,600,DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 51 MINUTE))
                 """).param("id", id).update();
     }
 

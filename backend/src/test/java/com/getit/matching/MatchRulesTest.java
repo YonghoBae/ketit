@@ -227,7 +227,7 @@ class MatchRulesTest {
     class Dutch {
 
         private final ListingRow.DutchParams params =
-                new ListingRow.DutchParams(100_000, 70_000, 10_000, 10, NOW);
+                new ListingRow.DutchParams(100_000, 70_000, 10_000, 600, NOW);
 
         @Test
         @DisplayName("경과 시간만큼 틱이 지나 내려가고 하한가 아래로는 안 간다")
@@ -238,6 +238,17 @@ class MatchRulesTest {
             assertThat(DutchPricer.unitPriceAt(params, NOW.plus(35, ChronoUnit.MINUTES))).isEqualTo(70_000);
             // 하한가에 닿은 뒤로는 더 내려가지 않는다.
             assertThat(DutchPricer.unitPriceAt(params, NOW.plus(10, ChronoUnit.HOURS))).isEqualTo(70_000);
+        }
+
+        @Test
+        @DisplayName("간격은 초 단위다 — 시연용 1초 간격은 초마다 한 칸씩 내려간다")
+        void oneSecondIntervalDropsEverySecond() {
+            ListingRow.DutchParams demo = new ListingRow.DutchParams(100_000, 70_000, 10_000, 1, NOW);
+
+            assertThat(DutchPricer.unitPriceAt(demo, NOW.plusMillis(999))).isEqualTo(100_000);
+            assertThat(DutchPricer.unitPriceAt(demo, NOW.plusSeconds(1))).isEqualTo(90_000);
+            assertThat(DutchPricer.unitPriceAt(demo, NOW.plusSeconds(2))).isEqualTo(80_000);
+            assertThat(DutchPricer.unitPriceAt(demo, NOW.plusSeconds(60))).isEqualTo(70_000);
         }
 
         @Test

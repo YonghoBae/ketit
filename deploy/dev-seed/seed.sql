@@ -104,8 +104,8 @@ JOIN (
   SELECT 'LOCAL0004',   '지정석',    '3층',        '21',        12,     99000,        94000,               55000,          2500,             20,         200
 ) d ON d.k = p.kopis_id AND s.id = (SELECT MIN(s2.id) FROM performance_session s2 WHERE s2.performance_id = p.id);
 
-INSERT INTO listing_dutch (listing_id, start_price, floor_price, step_amount, step_interval_min, started_at)
-SELECT l.id, d.start_price, d.floor_price, d.step_amount, d.step_min, DATE_SUB(@now, INTERVAL d.age_min MINUTE)
+INSERT INTO listing_dutch (listing_id, start_price, floor_price, step_amount, step_interval_sec, started_at)
+SELECT l.id, d.start_price, d.floor_price, d.step_amount, d.step_min * 60, DATE_SUB(@now, INTERVAL d.age_min MINUTE)
 FROM listing l
 JOIN performance_session s ON s.id = l.session_id
 JOIN performance p ON p.id = s.performance_id

@@ -120,7 +120,7 @@ getit:
     # 자동인하 매물의 단가가 내려간 뒤 자동구매가 그것을 집기까지의 상한이다. 화면 가격은
     # LIST-DUTCH-001 수식으로 실시간 계산되므로 늘 정확하고, 이 값이 늦추는 것은 매칭뿐이다.
     # 조회 창은 ListingScheduleRepository가 이 값에서 파생한다 — 따로 적지 않는다.
-    listing-interval: PT10S
+    listing-interval: PT5S
     # 알림은 체감 지연이 곧 품질이라 다른 주기보다 촘촘하다(설계 §5.2).
     notification-delivery-interval: PT5S
 

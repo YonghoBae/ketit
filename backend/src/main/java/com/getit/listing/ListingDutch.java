@@ -34,8 +34,8 @@ public class ListingDutch {
     @Column(name = "step_amount", nullable = false)
     private int stepAmount;
 
-    @Column(name = "step_interval_min", nullable = false)
-    private int stepIntervalMin;
+    @Column(name = "step_interval_sec", nullable = false)
+    private int stepIntervalSec;
 
     /** 하락 기산 시각. 판매자가 지정하며 미래일 수 있다. */
     @Column(name = "started_at", nullable = false)
@@ -45,7 +45,7 @@ public class ListingDutch {
     }
 
     public static ListingDutch of(
-            Long listingId, int startPrice, int floorPrice, int stepAmount, int stepIntervalMin,
+            Long listingId, int startPrice, int floorPrice, int stepAmount, int stepIntervalSec,
             Instant startedAt) {
 
         ListingDutch dutch = new ListingDutch();
@@ -53,7 +53,7 @@ public class ListingDutch {
         dutch.startPrice = startPrice;
         dutch.floorPrice = floorPrice;
         dutch.stepAmount = stepAmount;
-        dutch.stepIntervalMin = stepIntervalMin;
+        dutch.stepIntervalSec = stepIntervalSec;
         dutch.startedAt = startedAt;
         return dutch;
     }
@@ -79,8 +79,8 @@ public class ListingDutch {
         return stepAmount;
     }
 
-    public int getStepIntervalMin() {
-        return stepIntervalMin;
+    public int getStepIntervalSec() {
+        return stepIntervalSec;
     }
 
     public Instant getStartedAt() {

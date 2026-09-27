@@ -66,7 +66,7 @@ class ListingSchedulerIntegrationTest {
     /** 10분 간격 10,000원 하락, 시작가 100,000원, 최저가 60,000원인 더치를 {@code startedAgo} 전에 시작한 것으로 둔다. */
     private void dutch(long id, String status, Duration startedAgo) {
         listing(id, FUTURE_SESSION, "DUTCH", status);
-        jdbc.sql("INSERT INTO listing_dutch(listing_id,start_price,floor_price,step_amount,step_interval_min,started_at) VALUES(:id,100000,60000,10000,10,:at)")
+        jdbc.sql("INSERT INTO listing_dutch(listing_id,start_price,floor_price,step_amount,step_interval_sec,started_at) VALUES(:id,100000,60000,10000,600,:at)")
                 .param("id", id).param("at", LocalDateTime.ofInstant(now.minus(startedAgo), ZoneOffset.UTC)).update();
     }
 

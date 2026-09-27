@@ -59,8 +59,8 @@ class ListingLifecycleApiTest {
      */
     @Test void ownedListingsCarryDutchTermsOnlyForDutchListings() throws Exception {
         jdbc.sql("UPDATE listing SET type='DUTCH', price=NULL, face_value=150000 WHERE id=53503").update();
-        jdbc.sql("INSERT INTO listing_dutch(listing_id,start_price,floor_price,step_amount,step_interval_min,started_at) "
-                + "VALUES(53503,150000,100000,1000,10,DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 25 MINUTE))").update();
+        jdbc.sql("INSERT INTO listing_dutch(listing_id,start_price,floor_price,step_amount,step_interval_sec,started_at) "
+                + "VALUES(53503,150000,100000,1000,600,DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 25 MINUTE))").update();
 
         var response = mvc.perform(get("/api/listings/mine").header("Authorization",seller).param("status","AVAILABLE"))
                 .andExpect(status().isOk())
@@ -79,8 +79,8 @@ class ListingLifecycleApiTest {
     /** 최저가에 닿으면 다음 하락이 없다 — 화면은 카운트다운 대신 `최저가 도달`을 적는다. */
     @Test void dutchTermsDropNextValuesAtFloor() throws Exception {
         jdbc.sql("UPDATE listing SET type='DUTCH', price=NULL, face_value=150000 WHERE id=53503").update();
-        jdbc.sql("INSERT INTO listing_dutch(listing_id,start_price,floor_price,step_amount,step_interval_min,started_at) "
-                + "VALUES(53503,150000,100000,1000,10,DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 600 MINUTE))").update();
+        jdbc.sql("INSERT INTO listing_dutch(listing_id,start_price,floor_price,step_amount,step_interval_sec,started_at) "
+                + "VALUES(53503,150000,100000,1000,600,DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 600 MINUTE))").update();
 
         var response = mvc.perform(get("/api/listings/mine").header("Authorization",seller).param("status","AVAILABLE"))
                 .andExpect(status().isOk())

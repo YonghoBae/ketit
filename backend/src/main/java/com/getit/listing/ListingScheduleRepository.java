@@ -36,7 +36,7 @@ public class ListingScheduleRepository {
 
     public ListingScheduleRepository(
             JdbcClient jdbc,
-            @Value("${getit.scheduling.listing-interval:PT10S}") Duration tickInterval) {
+            @Value("${getit.scheduling.listing-interval:PT5S}") Duration tickInterval) {
         this.jdbc = jdbc;
         this.windowSeconds = tickInterval.toSeconds() + OVERLAP_SECONDS;
     }
@@ -85,9 +85,9 @@ public class ListingScheduleRepository {
                           AND s.starts_at > :now
                           AND d.started_at <= :now
                           AND GREATEST(d.floor_price, d.start_price - d.step_amount
-                                * FLOOR(TIMESTAMPDIFF(SECOND, d.started_at, :now) / (d.step_interval_min * 60)))
+                                * FLOOR(TIMESTAMPDIFF(SECOND, d.started_at, :now) / d.step_interval_sec))
                             < GREATEST(d.floor_price, d.start_price - d.step_amount
-                                * FLOOR(GREATEST(0, TIMESTAMPDIFF(SECOND, d.started_at, :before)) / (d.step_interval_min * 60)))
+                                * FLOOR(GREATEST(0, TIMESTAMPDIFF(SECOND, d.started_at, :before)) / d.step_interval_sec))
                         ORDER BY l.id
                         LIMIT :limit
                         """)

@@ -27,3 +27,7 @@ export function dateLabel(value: string): string {
 }
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토']
+
+/** 하락 간격(초)을 `1초`·`10분`·`1시간`·`하루`로. 선택지에 없는 옛 값도 이 이름으로 칩이 된다. */
+export const intervalLabel = (every: number) => every === 86400 ? '하루' : every % 86400 === 0 ? `${every / 86400}일`
+  : every % 3600 === 0 ? `${every / 3600}시간` : every % 60 === 0 ? `${every / 60}분` : `${every}초`

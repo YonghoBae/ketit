@@ -88,7 +88,7 @@ POST /api/search/chat             검색 전용 챗봇 질의
 - 정렬은 낮은가격순 하나뿐이다. `sort` 파라미터는 값 `PRICE_ASC`만 허용하며 생략 시 기본값도 `PRICE_ASC`다. 가격 상한은 `maxUnitPrice`(§2.1 #12) 하나이고, 가격 하한·구간 파라미터는 존재하지 않으므로 그런 이름의 쿼리 파라미터를 보내면 스키마에 없는 필드로서 `400 MALFORMED_REQUEST`다.
 - 정렬 키는 **유효단가**다.
   - `listing.type = 'NORMAL'`이면 `listing.price`.
-  - `listing.type = 'DUTCH'`이면 `LIST-DUTCH-001`의 계산식을 SQL 표현식으로 평가한 값이다. 계산에 쓰는 파라미터는 `listing_dutch.start_price`·`floor_price`·`step_amount`·`step_interval_min`·`started_at`이며, 계산 결과를 DB에 쓰지 않으므로 정렬은 항상 **쿼리 실행 시각** 기준이다(`LIST-DUTCH-003`).
+  - `listing.type = 'DUTCH'`이면 `LIST-DUTCH-001`의 계산식을 SQL 표현식으로 평가한 값이다. 계산에 쓰는 파라미터는 `listing_dutch.start_price`·`floor_price`·`step_amount`·`step_interval_sec`·`started_at`이며, 계산 결과를 DB에 쓰지 않으므로 정렬은 항상 **쿼리 실행 시각** 기준이다(`LIST-DUTCH-003`).
 - 유효단가가 완전히 같은 매물끼리는 매물 판매자의 `user.review_score DESC`로 순서를 정한다(`review_score`가 `NULL`인 판매자는 가장 낮은 값 취급해 맨 뒤로 간다). 그마저 같으면 `listing.id ASC`다. 따라서 전체 정렬은 `유효단가 ASC, review_score DESC, listing.id ASC`다(2026-09-01 개정, `SRCH-FLT-002`).
   - 이건 순수 타이브레이크다. `review_score`를 가격과 합쳐 하나의 점수로 만들지 않으며, 가격 순서 자체는 이 규칙으로 절대 바뀌지 않는다. 정렬 선택지가 늘어난 것도 아니다 — `sort` 파라미터는 여전히 `PRICE_ASC` 하나뿐이고, 그 정렬 하나의 동점 처리 방식만 3단으로 확장됐다.
   - `review_score`는 `listing_dutch`의 유효단가처럼 조회 시점마다 재계산하는 값이 아니라 `user.review_score` 컬럼을 그대로 읽는다. 정렬에 추가되는 비용이 거의 없다.

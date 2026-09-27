@@ -20,7 +20,7 @@ export const fieldLabels: Record<string, string> = {
   type: '판매 방식', price: '판매가', faceValue: '정가', negotiable: '가격제안 허용',
   description: '설명',
   'dutch.startPrice': '시작가', 'dutch.floorPrice': '최저가',
-  'dutch.stepAmount': '하락폭', 'dutch.stepIntervalMin': '하락 간격',
+  'dutch.stepAmount': '하락폭', 'dutch.stepIntervalSec': '하락 간격',
   // 자동구매
   maxUnitPrice: '장당 최대가격', paymentMethodId: '자동결제 카드', expiresAt: '대기 시간',
   minSellerReviewScore: '판매자 최소 평점',

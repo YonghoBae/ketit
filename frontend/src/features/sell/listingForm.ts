@@ -4,12 +4,12 @@ export type ListingDraft = {
   session: string; quantity: string; seatType: 'RESERVED' | 'STANDING'; seatGrade: string
   floor: string; zone: string; rowNo: string; numbers: string; adjacent: boolean
   delivery: ListingCreateRequest['delivery']; type: 'NORMAL' | 'DUTCH'; faceValue: string
-  price: string; startPrice: string; floorPrice: string; stepAmount: string; stepIntervalMin: string
+  price: string; startPrice: string; floorPrice: string; stepAmount: string; stepIntervalSec: string
   description: string
 }
 export const newListingDraft: ListingDraft = {
   session: '', quantity: '1', seatType: 'RESERVED', seatGrade: '', floor: '', zone: '', rowNo: '', numbers: '', adjacent: false,
-  delivery: [], type: 'NORMAL', faceValue: '', price: '', startPrice: '', floorPrice: '', stepAmount: '1000', stepIntervalMin: '10', description: '',
+  delivery: [], type: 'NORMAL', faceValue: '', price: '', startPrice: '', floorPrice: '', stepAmount: '1000', stepIntervalSec: '600', description: '',
 }
 export function seoulInput(value: string): string {
   const date = new Date(value)
@@ -22,7 +22,7 @@ export function draftFromListing(item: Listing): ListingDraft {
     numbers: (item.seatType === 'RESERVED' ? item.seatNumbers : item.entryNo)?.join(', ') ?? '', adjacent: item.sellerAttestedAdjacent,
     delivery: [...item.delivery], type: item.type, faceValue: String(item.faceValue), price: String(item.price ?? ''),
     startPrice: String(item.dutch?.startPrice ?? ''), floorPrice: String(item.dutch?.floorPrice ?? ''),
-    stepAmount: String(item.dutch?.stepAmount ?? 1000), stepIntervalMin: String(item.dutch?.stepIntervalMin ?? 10), description: item.description ?? '',
+    stepAmount: String(item.dutch?.stepAmount ?? 1000), stepIntervalSec: String(item.dutch?.stepIntervalSec ?? 600), description: item.description ?? '',
   }
 }
 /**
@@ -107,7 +107,7 @@ export function validateListing(draft: ListingDraft, performance: PerformanceSum
     if (!priceUnit(draft.floorPrice)) errors.floorPrice = priceUnitMessage(draft.floorPrice)
     else if (priceUnit(draft.startPrice) && Number(draft.floorPrice) > Number(draft.startPrice)) errors.floorPrice = DUTCH_ORDER_MESSAGE
     if (!positive(draft.stepAmount)) errors.stepAmount = '하락폭은 1원 이상의 정수입니다.'
-    if (!positive(draft.stepIntervalMin)) errors.stepIntervalMin = '하락 간격은 1분 이상의 정수입니다.'
+    if (!positive(draft.stepIntervalSec)) errors.stepIntervalSec = '하락 간격은 1초 이상의 정수입니다.'
   } else if (original.dutch && original.dutch.startPrice > faceValue) errors.faceValue = '정가를 기존 더치 시작가보다 낮출 수 없습니다.'
   return errors
 }
@@ -135,11 +135,13 @@ export function dutchStepOptions(startPrice: string, floorPrice: string, faceVal
 }
 
 export type DutchSchedule = {
-  start: number; floor: number; step: number; every: number
+  start: number; floor: number; step: number
+  /** 하락 간격(초). `stepIntervalSec` 그대로다. */
+  every: number
   /** 최저가까지 내려가는 횟수. 0이면 시작가와 최저가가 같다. */
   drops: number
-  /** 최저가에 닿기까지 걸리는 분. */
-  minutes: number
+  /** 최저가에 닿기까지 걸리는 초. */
+  seconds: number
   /** 공연 시작 전에 최저가에 못 닿을 때 시작 시각의 가격. 닿거나 시각을 모르면 null. */
   priceAtSession: number | null
 }
@@ -149,17 +151,17 @@ export type DutchSchedule = {
  * 내려가고 최저가 아래로 가지 않는다. 그래서 최저가에 닿는 것은 ⌈(시작가−최저가) / 하락폭⌉번째
  * 단계이고, 그 시각은 그 단계 수 × 간격 뒤다. 시작 시각은 등록을 누른 때라 `now`로 어림한다.
  */
-export function dutchSchedule(startPrice: string, floorPrice: string, stepAmount: string, stepIntervalMin: string, session?: string, now = Date.now()): DutchSchedule | null {
-  const start = Number(startPrice), floor = Number(floorPrice), step = Number(stepAmount), every = Number(stepIntervalMin)
+export function dutchSchedule(startPrice: string, floorPrice: string, stepAmount: string, stepIntervalSec: string, session?: string, now = Date.now()): DutchSchedule | null {
+  const start = Number(startPrice), floor = Number(floorPrice), step = Number(stepAmount), every = Number(stepIntervalSec)
   if (![start, floor, step, every].every((n) => Number.isFinite(n) && n > 0) || floor > start) return null
   const drops = Math.ceil((start - floor) / step)
-  const minutes = drops * every
+  const seconds = drops * every
   const sessionAt = session ? Date.parse(seoulTimestamp(session)) : NaN
   const untilSession = sessionAt - now
-  const priceAtSession = Number.isFinite(untilSession) && untilSession > 0 && untilSession < minutes * 60000
-    ? Math.max(floor, start - step * Math.floor(untilSession / (every * 60000)))
+  const priceAtSession = Number.isFinite(untilSession) && untilSession > 0 && untilSession < seconds * 1000
+    ? Math.max(floor, start - step * Math.floor(untilSession / (every * 1000)))
     : null
-  return { start, floor, step, every, drops, minutes, priceAtSession }
+  return { start, floor, step, every, drops, seconds, priceAtSession }
 }
 
 /** 배송비. ESCROW-AMT-002가 고정한 플랫폼 상수다. */
@@ -196,7 +198,7 @@ export function listingPayload(d: ListingDraft, performanceId: number, manualFac
   }
   if (d.type === 'NORMAL') Object.assign(data, { price: Number(d.price), negotiable })
   else if (original?.type !== 'DUTCH') data.dutch = {
-    startPrice: Number(d.startPrice), floorPrice: Number(d.floorPrice), stepAmount: Number(d.stepAmount), stepIntervalMin: Number(d.stepIntervalMin),
+    startPrice: Number(d.startPrice), floorPrice: Number(d.floorPrice), stepAmount: Number(d.stepAmount), stepIntervalSec: Number(d.stepIntervalSec),
     startedAt: new Date(now + 9 * 3600000).toISOString().replace('Z', '+09:00'),
   }
   if (!original) Object.assign(data, { performanceId, sessionStartsAt: seoulTimestamp(d.session), type: d.type })

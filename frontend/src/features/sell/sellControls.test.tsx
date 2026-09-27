@@ -84,22 +84,27 @@ describe('NumberCells', () => {
 describe('DutchPreview', () => {
   const at = Date.parse('2026-09-20T10:00:00+09:00')
   it('언제 얼마까지 내려가는지를 굵은 한 줄로, 그 아래 단계를 요약한다', () => {
-    render(<DutchPreview startPrice="300000" floorPrice="200000" stepAmount="3000" stepIntervalMin="60" now={at} />)
+    render(<DutchPreview startPrice="300000" floorPrice="200000" stepAmount="3000" stepIntervalSec="3600" now={at} />)
     const headline = screen.getByText('약 34시간(1.4일) 뒤 최저가 200,000원까지 내려가요')
     expect(headline).toHaveClass('font-extrabold')
     expect(screen.getByRole('status')).toHaveTextContent('1시간마다 3,000원씩 · 34번 내려요')
   })
   it('공연 시작 전에 최저가에 못 닿으면 그 사실과 시작 때 가격을 말한다', () => {
-    render(<DutchPreview startPrice="120000" floorPrice="100000" stepAmount="6000" stepIntervalMin="60" session="2026-09-20T13:25" now={at} />)
+    render(<DutchPreview startPrice="120000" floorPrice="100000" stepAmount="6000" stepIntervalSec="3600" session="2026-09-20T13:25" now={at} />)
     expect(screen.getByRole('status')).toHaveTextContent('공연 시작 전에는 최저가에 닿지 않아요. 시작할 때 약 102,000원이에요.')
   })
   it('이틀을 넘으면 날로만, 하루 간격은 `하루마다`로 적는다', () => {
-    render(<DutchPreview startPrice="120000" floorPrice="60000" stepAmount="1000" stepIntervalMin="1440" now={at} />)
+    render(<DutchPreview startPrice="120000" floorPrice="60000" stepAmount="1000" stepIntervalSec="86400" now={at} />)
     expect(screen.getByRole('status')).toHaveTextContent('약 60일 뒤 최저가 60,000원까지 내려가요')
     expect(screen.getByRole('status')).toHaveTextContent('하루마다 1,000원씩 · 60번 내려요')
   })
+  it('시연용 1초 간격은 초로 적는다', () => {
+    render(<DutchPreview startPrice="100000" floorPrice="90000" stepAmount="1000" stepIntervalSec="1" now={at} />)
+    expect(screen.getByRole('status')).toHaveTextContent('약 10초 뒤 최저가 90,000원까지 내려가요')
+    expect(screen.getByRole('status')).toHaveTextContent('1초마다 1,000원씩 · 10번 내려요')
+  })
   it('시작가와 최저가가 같으면 내려가지 않는다고 말한다', () => {
-    render(<DutchPreview startPrice="100000" floorPrice="100000" stepAmount="1000" stepIntervalMin="10" now={at} />)
+    render(<DutchPreview startPrice="100000" floorPrice="100000" stepAmount="1000" stepIntervalSec="600" now={at} />)
     expect(screen.getByRole('status')).toHaveTextContent('시작가와 최저가가 같아 가격이 내려가지 않아요.')
   })
 })
