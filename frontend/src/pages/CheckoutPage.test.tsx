@@ -22,7 +22,7 @@ describe('CheckoutPage', () => {
     expect(screen.getByText('뮤지컬 지킬앤하이드')).toBeInTheDocument()
     expect(screen.getByText('결제 금액').nextElementSibling).toHaveTextContent('148,000원')
     expect(screen.getByText('•••• •••• •••• 4921')).toBeInTheDocument()
-    expect(screen.getByText('공식 양도')).toBeInTheDocument()
+    expect(screen.getByText('모바일 PIN')).toBeInTheDocument()
     // 아직 주문은 없다.
     expect(screen.queryByText('안전결제가 완료됐어요')).not.toBeInTheDocument()
   })
@@ -33,7 +33,7 @@ describe('CheckoutPage', () => {
       '190,000원',
     )
     expect(screen.getByText('배송비').nextElementSibling).toHaveTextContent(
-      '3,000원 (지류 · 실물배송)',
+      '3,000원 (지류 · 배송)',
     )
     expect(screen.getByText('플랫폼 중개 수수료').nextElementSibling).toHaveTextContent(
       '0원 (수수료 무료)',

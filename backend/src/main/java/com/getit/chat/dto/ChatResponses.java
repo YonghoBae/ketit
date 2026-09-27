@@ -12,13 +12,13 @@ public final class ChatResponses {
                           List<Image> images, OffsetDateTime createdAt) { }
     public record LastMessage(long messageId, String type, String preview, OffsetDateTime createdAt) { }
     public record RoomItem(long roomId, long listingId, String performanceTitle, String listingTitleSummary,
-                           String counterpartNickname,
+                           String counterpartNickname, String counterpartImageUrl,
                            BigDecimal counterpartReviewScore, String myRole, long orderId, long unreadCount,
                            boolean canHide, LastMessage lastMessage) { }
     public record RoomDetail(long roomId, long listingId, String listingType, String listingStatus, int unitPrice,
                              int faceValue, int quantity, long buyerId, long sellerId, String counterpartNickname,
-                             String myRole, long orderId, long unreadCount, Long myLastReadMessageId,
-                             OffsetDateTime createdAt) { }
+                             String counterpartImageUrl, String myRole, long orderId, long unreadCount,
+                             Long myLastReadMessageId, OffsetDateTime createdAt) { }
     public record Read(long roomId, String myRole, long lastReadMessageId, long unreadCount) { }
 
     // 소켓 계약에는 중첩 message.roomId가 없다(offer-chat-api.md §5.4).

@@ -133,6 +133,60 @@ class SearchApiTest {
                 .andExpect(jsonPath("$.items[0].unitPrice").value(15000));
     }
 
+    /** AC-SRCH-FLT-012: 장당 상한은 조회 시각 유효단가로 비교한다. DUTCH는 지금 현재가다. */
+    @Test
+    void maxUnitPriceComparesTheLiveUnitPriceIncludingDutch() throws Exception {
+        listing(1, 56002, 90000); listing(2, 56002, 100000); listing(3, 56002, 110000); listing(4, 56002, 30000);
+        jdbc.sql("UPDATE listing SET type = 'DUTCH', price = NULL WHERE id = 4").update();
+        // 시작가 130,000원, 10분마다 5,000원. 75분 지났으니 7번 내려 95,000원이다.
+        jdbc.sql("INSERT INTO listing_dutch VALUES (4,130000,50000,5000,10,DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 75 MINUTE))").update();
+        mvc.perform(get("/api/search/listings").param("maxUnitPrice", "100000")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(3))
+                .andExpect(jsonPath("$.items[0].listingId").value(1))
+                .andExpect(jsonPath("$.items[1].listingId").value(4))
+                .andExpect(jsonPath("$.items[1].unitPrice").value(95000))
+                .andExpect(jsonPath("$.items[2].listingId").value(2));
+        mvc.perform(get("/api/search/filter-options").param("maxUnitPrice", "100000")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalCount").value(3))
+                .andExpect(jsonPath("$.clearedSelections").isEmpty());
+        mvc.perform(get("/api/search/listings").param("maxUnitPrice", "0")).andExpect(status().isUnprocessableContent());
+    }
+
+    /** AC-SRCH-FLT-013: 관람연령이 나이보다 높은 공연만 빠지고, 관람연령을 모르는 공연은 남는다. */
+    @Test
+    void viewerAgeDropsOnlyPerformancesKnownToBeTooOld() throws Exception {
+        jdbc.sql("UPDATE performance SET min_age_months = 228 WHERE id = 56001").update();
+        listing(1, 56001, 20000); listing(2, 56004, 20000);
+        mvc.perform(get("/api/search/listings").param("viewerAge", "7")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].listingId").value(2));
+        jdbc.sql("UPDATE performance SET min_age_months = 96 WHERE id = 56002").update();
+        mvc.perform(get("/api/search/listings").param("viewerAge", "7")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(0));
+        mvc.perform(get("/api/search/listings").param("viewerAge", "8")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1));
+        mvc.perform(get("/api/search/listings").param("viewerAge", "0")).andExpect(status().isUnprocessableContent());
+    }
+
+    /** AC-SRCH-FLT-009: 검색어는 출연진도 본다. */
+    @Test
+    void keywordAlsoMatchesTheCast() throws Exception {
+        jdbc.sql("UPDATE performance SET cast_names = '조승우, 홍광호 등' WHERE id = 56002").update();
+        listing(1, 56001, 20000); listing(2, 56004, 20000);
+        mvc.perform(get("/api/search/listings").param("keyword", "홍광호")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].listingId").value(2));
+    }
+
+    /** AC-SRCH-FLT-009: 검색어는 공연장명도 본다. */
+    @Test
+    void keywordAlsoMatchesTheVenueName() throws Exception {
+        listing(1, 56001, 20000); listing(2, 56004, 20000);
+        mvc.perform(get("/api/search/listings").param("keyword", "테스트 공연장")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].listingId").value(1));
+    }
+
     @Test
     void dutchTickBoundaryUsesFloorNotRounding() {
         listing(1, 56002, 30000);
@@ -226,6 +280,28 @@ class SearchApiTest {
         }
         mvc.perform(get("/api/search/filter-options").param("zones", "C"))
                 .andExpect(jsonPath("$.appliedFilters.zones").isEmpty()).andExpect(jsonPath("$.totalCount").value(1));
+    }
+
+    @Test
+    void twoAxesDisappearingAtOnceClearsNothingAndReturnsZero() throws Exception {
+        listing(1, 56002, 30000); listing(2, 56002, 30000);
+        jdbc.sql("UPDATE listing SET zone = 'C', floor = 2 WHERE id = 2").update();
+        // 한 축만 사라지면 지금까지대로 해제한다 — 2번 매물에 구역 C가 있으므로 A만 유령이다.
+        mvc.perform(get("/api/search/filter-options").param("zones", "A,C").param("floors", "2"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalCount").value(1))
+                .andExpect(jsonPath("$.clearedSelections", hasSize(1)))
+                .andExpect(jsonPath("$.clearedSelections[0].filter").value("zones"));
+        // 구역 C와 층 1을 함께 걸면 두 축이 동시에 사라진다. 전부 해제해 전체 2건을 내놓는 대신 0건이다.
+        for (String path : List.of("/api/search/listings", "/api/search/filter-options")) {
+            mvc.perform(get(path).param("zones", "C").param("floors", "1"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.clearedSelections").isEmpty());
+        }
+        mvc.perform(get("/api/search/filter-options").param("zones", "C").param("floors", "1"))
+                .andExpect(jsonPath("$.totalCount").value(0))
+                .andExpect(jsonPath("$.appliedFilters.zones[0]").value("C"))
+                .andExpect(jsonPath("$.appliedFilters.floors[0]").value(1));
+        mvc.perform(get("/api/search/listings").param("zones", "C").param("floors", "1"))
+                .andExpect(jsonPath("$.items").isEmpty());
     }
 
     @Test
@@ -326,8 +402,8 @@ class SearchApiTest {
         List<String> names = new ArrayList<>();
         search.path("parameters").forEach(p -> names.add(p.path("name").asText()));
         assertThat(names).containsExactlyInAnyOrder("dateFrom", "dateTo", "time", "seatTypes", "seatGrades", "floors", "zones",
-                "maxFrontNumber", "quantity", "adjacentOnly", "keyword", "deliveryMethods", "genres", "sort", "cursor", "limit");
-        assertThat(options.path("parameters").size()).isEqualTo(13);
+                "maxFrontNumber", "quantity", "adjacentOnly", "keyword", "deliveryMethods", "genres", "performanceIds", "maxUnitPrice", "viewerAge", "sort", "cursor", "limit");
+        assertThat(options.path("parameters").size()).isEqualTo(16);
         assertThat(search.path("security").isMissingNode() || search.path("security").isEmpty()).isTrue();
     }
 

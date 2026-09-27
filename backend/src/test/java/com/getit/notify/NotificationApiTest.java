@@ -2,6 +2,7 @@ package com.getit.notify;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -95,6 +96,23 @@ class NotificationApiTest {
     }
 
     @Test
+    @DisplayName("저장된 경로를 목록에 싣고, 경로 없이 저장된 옛 알림은 null이다 (account-api.md §7)")
+    void listCarriesStoredPathOrNull() throws Exception {
+        long legacy = insertNotification(OWNER, "SETTLEMENT_PAID", "옛 알림", false, 2);
+        long withPath = insertNotification(OWNER, "OFFER_RECEIVED", "새 가격제안", false, 1);
+        jdbcClient.sql("UPDATE notification SET path = '/tickets/77/offers' WHERE id = :id")
+                .param("id", withPath).update();
+
+        mockMvc.perform(get("/api/notifications").header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].id").value(withPath))
+                .andExpect(jsonPath("$.items[0].path").value("/tickets/77/offers"))
+                .andExpect(jsonPath("$.items[1].id").value(legacy))
+                // 키를 빼지 않고 null로 싣는다 — 화면이 "없음"과 "모름"을 가르지 않아도 된다.
+                .andExpect(jsonPath("$.items[1].path").value((Object) null));
+    }
+
+    @Test
     @DisplayName("unreadOnly=true는 안 읽은 것만 남긴다. boolean이 아니면 422다 (account-api.md §7)")
     void unreadOnlyFilter() throws Exception {
         insertNotification(OWNER, "AGENT_MATCHED", "안 읽음", false, 1);
@@ -172,6 +190,88 @@ class NotificationApiTest {
     }
 
     @Test
+    @DisplayName("전체 읽음은 본인의 표시 중인 알림만 한 번에 읽음 처리한다")
+    void markAllRead() throws Exception {
+        insertNotification(OWNER, "AGENT_MATCHED", "첫째", false, 1);
+        insertNotification(OWNER, "AGENT_MATCHED", "둘째", false, 2);
+        insertNotification(OTHER, "AGENT_MATCHED", "남의 알림", false, 1);
+
+        mockMvc.perform(post("/api/notifications/read-all")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.unreadCount").value(0));
+
+        assertThat(unreadCountOf(OWNER)).isZero();
+        assertThat(unreadCountOf(OTHER)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("삭제는 본인 알림함에서만 숨기고 반복 요청은 멱등이다")
+    void dismissNotification() throws Exception {
+        long id = insertNotification(OWNER, "AGENT_MATCHED", "숨길 알림", false, 1);
+
+        mockMvc.perform(delete("/api/notifications/" + id)
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.unreadCount").value(0));
+        mockMvc.perform(delete("/api/notifications/" + id)
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.unreadCount").value(0));
+        mockMvc.perform(get("/api/notifications")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(0));
+
+        assertThat(jdbcClient.sql("SELECT COUNT(*) FROM notification WHERE id = :id")
+                .param("id", id).query(Long.class).single()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("읽은 알림 삭제는 본인의 읽은 알림만 숨기고 안 읽은 것과 남의 것은 그대로 둔다 (AC-ACC-NOTIF-002)")
+    void dismissAllRead() throws Exception {
+        long readOne = insertNotification(OWNER, "SETTLEMENT_PAID", "읽은 첫째", true, 3);
+        long readTwo = insertNotification(OWNER, "CHAT_MESSAGE_RECEIVED", "읽은 채팅", true, 2);
+        long unreadOne = insertNotification(OWNER, "AGENT_MATCHED", "안 읽음", false, 1);
+        long othersRead = insertNotification(OTHER, "SETTLEMENT_PAID", "남의 읽은 알림", true, 1);
+
+        mockMvc.perform(post("/api/notifications/delete-read")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.deletedCount").value(2))
+                .andExpect(jsonPath("$.unreadCount").value(1));
+
+        mockMvc.perform(get("/api/notifications").header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(unreadOne))
+                .andExpect(jsonPath("$.unreadCount").value(1));
+
+        // 행은 지우지 않는다 — 단건 삭제와 같은 숨김이다.
+        assertThat(isDismissed(readOne)).isTrue();
+        assertThat(isDismissed(readTwo)).isTrue();
+        assertThat(isDismissed(unreadOne)).isFalse();
+        assertThat(isDismissed(othersRead)).isFalse();
+        assertThat(unreadCountOf(OWNER)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("숨길 읽은 알림이 없으면 200에 deletedCount 0이고, 토큰이 없으면 401이다 (AC-ACC-NOTIF-002)")
+    void dismissAllReadWithNothingToDelete() throws Exception {
+        long unreadOne = insertNotification(OWNER, "AGENT_MATCHED", "안 읽음", false, 1);
+
+        mockMvc.perform(post("/api/notifications/delete-read")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.deletedCount").value(0))
+                .andExpect(jsonPath("$.unreadCount").value(1));
+        assertThat(isDismissed(unreadOne)).isFalse();
+
+        mockMvc.perform(post("/api/notifications/delete-read"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
     @DisplayName("타인의 알림은 403이고 ADMIN도 예외가 아니다 (§1.3)")
     void othersNotificationIsForbidden() throws Exception {
         long id = insertNotification(OWNER, "AGENT_MATCHED", "체결", false, 1);
@@ -227,5 +327,11 @@ class NotificationApiTest {
         return jdbcClient.sql(
                         "SELECT COUNT(*) FROM notification WHERE user_id = :id AND read_at IS NULL")
                 .param("id", userId).query(Long.class).single();
+    }
+
+    private boolean isDismissed(long notificationId) {
+        return jdbcClient.sql(
+                        "SELECT COUNT(*) FROM notification WHERE id = :id AND dismissed_at IS NOT NULL")
+                .param("id", notificationId).query(Long.class).single() == 1L;
     }
 }

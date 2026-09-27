@@ -12,7 +12,11 @@ export type PayMode = 'AUTO_PAY' | 'NOTIFY_ONLY'
 export type Ticket = {
   id: string
   title: string
-  category: '콘서트' | '뮤지컬'
+  /**
+   * 목업 카테고리 체계다. `CategoryTabs`는 `전체`·`콘서트`·`뮤지컬`만 그리므로 `연극`은
+   * 그 탭에 걸리지 않는다 — 임박 공연 fixture처럼 마켓·검색 목록을 타지 않는 데이터에만 쓴다.
+   */
+  category: '콘서트' | '뮤지컬' | '연극'
   venue: string
   dateLabel: string
   dday: string
@@ -68,7 +72,7 @@ export type OrderOrigin = 'CHECKOUT' | 'AGENT'
 export type Order = {
   id: string
   ticketId: string
-  /** 구매 내역의 관람 예정/지난 관람 구분 기준. 실제 API의 listing.sessionStartsAt과 같다. */
+  /** 공연 일시. 실제 API의 listing.sessionStartsAt과 같다. 구매 관리 탭은 이 값이 아니라 `status`로 가른다. */
   sessionStartsAt: string
   status: OrderStatus
   method: string
@@ -143,21 +147,21 @@ export const tickets: Ticket[] = [
     id: 'jekyll',
     sessionId: 'jekyll-0825',
     transferNote:
-      '모바일 티켓이라 지류 발송 없이 결제 즉시 양도할 수 있어요. 공식 양도는 인터파크 티켓 양도 기능으로 공연 당일 12:00까지 전달되고, D-1 같은 임박 회차에도 안전해요.',
+      '모바일 티켓이라 결제 뒤 바로 PIN으로 전달할 수 있어요. 공연 당일 12:00까지 전달되고, D-1 같은 임박 회차에도 안전해요.',
     title: '뮤지컬 지킬앤하이드',
     category: '뮤지컬',
     venue: '샤롯데씨어터',
-    dateLabel: '8/25(월) 19:30',
+    dateLabel: '8/25(화) 19:30',
     dday: 'D-1',
     seatGrade: 'R석',
     seatDetail: '2층 3열',
     quantityLabel: '2매 연석',
     price: 148000,
     listPrice: 160000,
-    delivery: '모바일 · 공식양도',
+    delivery: '모바일 · PIN 전달',
     runtime: '160분 (인터미션 20분)',
     ageRating: '만 8세 이상',
-    deliveryOptions: ['공식 양도', '직접 수령'],
+    deliveryOptions: ['모바일 PIN', '현장 전달'],
     deliveryFee: 0,
     poster: '/assets/poster-jekyll.svg',
     casting: '지킬/하이드 홍광호 · 루시 선민 · 엠마 윤공주',
@@ -168,21 +172,21 @@ export const tickets: Ticket[] = [
     id: 'laughs',
     sessionId: 'laughs-0902',
     transferNote:
-      '지류 티켓이라 등기 발송으로 양도돼요. 공연 당일 12:00까지 도착하도록 발송되며, 직접 수령을 고르면 공연장에서 앱으로 양도해요.',
+      '지류 티켓이에요. 배송(배송비 3,000원)으로 보내고, 현장 전달을 고르면 공연장에서 직접 전달해요.',
     title: '뮤지컬 웃는 남자',
     category: '뮤지컬',
     venue: '세종문화회관 대극장',
-    dateLabel: '9/2(화) 19:30',
+    dateLabel: '9/2(수) 19:30',
     dday: 'D-9',
     seatGrade: 'VIP석',
     seatDetail: '1층 2열',
     quantityLabel: '1매',
     price: 178000,
     listPrice: 190000,
-    delivery: '지류 · 실물배송',
+    delivery: '지류 · 배송',
     runtime: '165분 (인터미션 20분)',
     ageRating: '만 8세 이상',
-    deliveryOptions: ['실물 배송', '직접 수령'],
+    deliveryOptions: ['배송', '현장 전달'],
     deliveryFee: 3000,
     poster: '/assets/poster-laughs.svg',
     casting: '박효신 · 박강현',
@@ -193,21 +197,21 @@ export const tickets: Ticket[] = [
     id: 'day6',
     sessionId: 'day6-0905',
     transferNote:
-      '모바일 티켓이라 지류 발송 없이 결제 즉시 양도할 수 있어요. 공식 양도는 예매처 티켓 양도 기능으로 공연 당일 12:00까지 전달돼요.',
+      '모바일 티켓이라 결제 뒤 바로 PIN으로 전달할 수 있어요. 공연 당일 12:00까지 전달돼요.',
     title: 'DAY6 2026 WORLD TOUR',
     category: '콘서트',
     venue: 'KSPO DOME',
-    dateLabel: '9/5(금) 20:00',
+    dateLabel: '9/5(토) 20:00',
     dday: 'D-12',
     seatGrade: '스탠딩',
     seatDetail: 'A구역 312번',
     quantityLabel: '1매',
     price: 121000,
     listPrice: 132000,
-    delivery: '모바일 · 공식양도',
+    delivery: '모바일 · PIN 전달',
     runtime: '180분 (인터미션 없음)',
     ageRating: '만 7세 이상',
-    deliveryOptions: ['공식 양도', '직접 수령'],
+    deliveryOptions: ['모바일 PIN', '현장 전달'],
     deliveryFee: 0,
     poster: '/assets/poster-day6.svg',
     casting: 'DAY6',
@@ -218,21 +222,21 @@ export const tickets: Ticket[] = [
     id: 'deathnote',
     sessionId: 'deathnote-0909',
     transferNote:
-      '모바일 티켓이라 지류 발송 없이 결제 즉시 양도할 수 있어요. 공식 양도는 예매처 티켓 양도 기능으로 공연 당일 12:00까지 전달돼요.',
+      '모바일 티켓이라 결제 뒤 바로 PIN으로 전달할 수 있어요. 공연 당일 12:00까지 전달돼요.',
     title: '뮤지컬 데스노트',
     category: '뮤지컬',
     venue: '충무아트센터 대극장',
-    dateLabel: '9/9(화) 19:30',
+    dateLabel: '9/9(수) 19:30',
     dday: 'D-16',
     seatGrade: 'VIP석',
     seatDetail: '1층 5열',
     quantityLabel: '2매 연석',
     price: 166000,
     listPrice: 170000,
-    delivery: '모바일 · 공식양도',
+    delivery: '모바일 · PIN 전달',
     runtime: '155분 (인터미션 20분)',
     ageRating: '만 8세 이상',
-    deliveryOptions: ['공식 양도', '직접 수령'],
+    deliveryOptions: ['모바일 PIN', '현장 전달'],
     deliveryFee: 0,
     poster: '/assets/poster-deathnote.svg',
     casting: '옥주현 · 김준수',
@@ -243,21 +247,21 @@ export const tickets: Ticket[] = [
     id: 'iu',
     sessionId: 'iu-0913',
     transferNote:
-      '지류 티켓이라 등기 발송으로 양도돼요. 공연 당일 12:00까지 도착하도록 발송되며, 직접 수령을 고르면 공연장에서 앱으로 양도해요.',
+      '지류 티켓이에요. 배송(배송비 3,000원)으로 보내고, 현장 전달을 고르면 공연장에서 직접 전달해요.',
     title: 'IU THE GOLDEN HOUR',
     category: '콘서트',
     venue: '고척스카이돔',
-    dateLabel: '9/13(토) 18:00',
+    dateLabel: '9/13(일) 18:00',
     dday: 'D-20',
     seatGrade: 'R석',
     seatDetail: '1층 12열',
     quantityLabel: '2매 연석',
     price: 149000,
     listPrice: 154000,
-    delivery: '지류 · 실물배송',
+    delivery: '지류 · 배송',
     runtime: '150분 (인터미션 없음)',
     ageRating: '만 7세 이상',
-    deliveryOptions: ['실물 배송', '직접 수령'],
+    deliveryOptions: ['배송', '현장 전달'],
     deliveryFee: 3000,
     poster: '/assets/poster-iu.svg',
     casting: '아이유',
@@ -266,29 +270,82 @@ export const tickets: Ticket[] = [
   },
 ]
 
-/** 라스트콜 달력의 같은 날짜 복수 매물 요약을 확인하기 위한 화면 전용 fixture. */
+/** 임박 공연 달력의 같은 날짜 복수 매물 요약을 확인하기 위한 화면 전용 fixture. */
 export const lastcallExtraTickets: Ticket[] = [
   {
     id: 'day6-encore',
     sessionId: 'day6-encore-0909',
-    transferNote: '모바일 티켓은 예매처 공식 양도로 전달돼요.',
+    transferNote: '모바일 티켓은 PIN으로 전달돼요.',
     title: 'DAY6 2026 ENCORE',
     category: '콘서트',
     venue: 'KSPO DOME',
-    dateLabel: '9/9(화) 20:00',
+    dateLabel: '9/9(수) 20:00',
     dday: 'D-16',
     seatGrade: '스탠딩',
     seatDetail: 'B구역 118번',
     quantityLabel: '1매',
     price: 124000,
     listPrice: 132000,
-    delivery: '모바일 · 공식양도',
+    delivery: '모바일 · PIN 전달',
     runtime: '180분 (인터미션 없음)',
     ageRating: '만 7세 이상',
-    deliveryOptions: ['공식 양도', '직접 수령'],
+    deliveryOptions: ['모바일 PIN', '현장 전달'],
     deliveryFee: 0,
     poster: '/assets/poster-day6.svg',
     casting: 'DAY6',
+    urgent: true,
+    dutch: false,
+  },
+  {
+    // 같은 공연·같은 회차에 매물이 둘이다. 임박 공연이 회차 단위로 접히는 경로를
+    // 미리보기와 테스트에서 확인하려면 이런 짝이 하나는 있어야 한다.
+    id: 'day6-encore-2',
+    sessionId: 'day6-encore-0909',
+    transferNote: '모바일 티켓은 PIN으로 전달돼요.',
+    title: 'DAY6 2026 ENCORE',
+    category: '콘서트',
+    venue: 'KSPO DOME',
+    dateLabel: '9/9(수) 20:00',
+    dday: 'D-16',
+    seatGrade: '스탠딩',
+    seatDetail: 'A구역 42번',
+    quantityLabel: '1매',
+    price: 118000,
+    listPrice: 132000,
+    delivery: '모바일 · PIN 전달',
+    runtime: '180분 (인터미션 없음)',
+    ageRating: '만 7세 이상',
+    deliveryOptions: ['모바일 PIN', '현장 전달'],
+    deliveryFee: 0,
+    poster: '/assets/poster-day6.svg',
+    casting: 'DAY6',
+    urgent: true,
+    dutch: false,
+  },
+  {
+    // 같은 시각(20:00)에 걸린 **다른 공연**이다. 위 DAY6가 같은 회차 매물 둘을 한 장으로
+    // 접는 경로라면, 이쪽은 한 구간에 카드가 여럿이라 캐러셀이 실제로 넘어가는 경로다 —
+    // 미리보기에서 그 화면을 볼 짝이 없어 매번 임시 데이터를 넣었다 빼야 했다.
+    id: 'ramen-party',
+    sessionId: 'ramen-party-0909',
+    transferNote: '모바일 티켓은 PIN으로 전달돼요.',
+    title: '연극 라면에 파송송',
+    category: '연극',
+    venue: '대학로 아트원씨어터 2관',
+    dateLabel: '9/9(수) 20:00',
+    dday: 'D-16',
+    seatGrade: 'S석',
+    seatDetail: '2층 1열',
+    quantityLabel: '1매',
+    price: 44000,
+    listPrice: 50000,
+    delivery: '모바일 · PIN 전달',
+    runtime: '110분 (인터미션 없음)',
+    ageRating: '만 13세 이상',
+    deliveryOptions: ['모바일 PIN', '현장 전달'],
+    deliveryFee: 0,
+    poster: '/assets/poster-laughs.svg',
+    casting: '박건우 · 이서진',
     urgent: true,
     dutch: false,
   },
@@ -316,7 +373,7 @@ export const initialAgents: Agent[] = [
     id: 'agent-2',
     title: 'DAY6 2026 WORLD TOUR',
     poster: '/assets/poster-day6.svg',
-    sessionLabel: '9/5(금) 회차',
+    sessionLabel: '9/5(토) 회차',
     conditionSummary: '스탠딩 · 1매 · 130,000원 이하',
     seatTypeLabel: '스탠딩',
     reviewScore: '무관',
@@ -379,7 +436,7 @@ export function searchTickets(all: Ticket[], q: string): Ticket[] {
   return all.filter((t) => t.title.toLowerCase().includes(needle))
 }
 
-/** 시드 카드와 같은 짧은 회차 표기: `8/25(월) 19:30` → `8/25`. */
+/** 시드 카드와 같은 짧은 회차 표기: `8/25(화) 19:30` → `8/25`. */
 export const shortSessionLabel = (sessions: string[]) =>
   sessions.length ? sessions.map((s) => s.split('(')[0]).join(', ') : '전체 회차'
 
@@ -393,7 +450,7 @@ export function agentFromDraft(draft: AgentDraft, seq: number): Agent {
     title: draft.title,
     poster: posterForTitle(draft.title),
     // 시드 카드(`initialAgents[0]`)와 같은 짧은 표기로 맞춘다:
-    // `8/25(월) 19:30` → `8/25`, `VIP석 / R석` → `VIP/R석`, `2매` → `2매 연석`.
+    // `8/25(화) 19:30` → `8/25`, `VIP석 / R석` → `VIP/R석`, `2매` → `2매 연석`.
     sessionLabel: shortSessionLabel(draft.sessions),
     conditionSummary: `${draft.seatGrade.replace(/석 \/ /g, '/')} · ${draft.quantityLabel}${
       draft.requireAdjacent ? ' 연석' : ''
@@ -423,7 +480,7 @@ export type Session = {
 }
 
 /**
- * 원본 detail `.showtime` 표기 — `8/25(월) 19:30`. 회차 픽커의 `8/25 월`을
+ * 원본 detail `.showtime` 표기 — `8/25(화) 19:30`. 회차 픽커의 `8/25 화`을
  * 그대로 쓰지 않고 원본 형식으로 되돌린다.
  */
 export const sessionShowtime = (session: Session) =>
@@ -440,41 +497,41 @@ export const sessionBoards: Record<string, SessionBoard> = {
   jekyll: {
     note: '8월 · 매물 14건',
     sessions: [
-      { id: 'jekyll-0824', dayLabel: '8/24 일', timeLabel: '14:00', lowestLabel: '최저 15.2만', dday: 'D-DAY', soldOut: false },
-      { id: 'jekyll-0825', dayLabel: '8/25 월', timeLabel: '19:30', lowestLabel: '최저 14.8만', dday: 'D-1', soldOut: false },
-      { id: 'jekyll-0827', dayLabel: '8/27 수', timeLabel: '19:30', lowestLabel: '최저 15.5만', dday: 'D-3', soldOut: false },
-      { id: 'jekyll-0828', dayLabel: '8/28 목', timeLabel: '14:00', lowestLabel: '매물 없음', dday: 'D-4', soldOut: true },
-      { id: 'jekyll-0829', dayLabel: '8/29 금', timeLabel: '19:30', lowestLabel: '최저 16.0만', dday: 'D-5', soldOut: false },
+      { id: 'jekyll-0824', dayLabel: '8/24 월', timeLabel: '14:00', lowestLabel: '최저 15.2만', dday: 'D-DAY', soldOut: false },
+      { id: 'jekyll-0825', dayLabel: '8/25 화', timeLabel: '19:30', lowestLabel: '최저 14.8만', dday: 'D-1', soldOut: false },
+      { id: 'jekyll-0827', dayLabel: '8/27 목', timeLabel: '19:30', lowestLabel: '최저 15.5만', dday: 'D-3', soldOut: false },
+      { id: 'jekyll-0828', dayLabel: '8/28 금', timeLabel: '14:00', lowestLabel: '매물 없음', dday: 'D-4', soldOut: true },
+      { id: 'jekyll-0829', dayLabel: '8/29 토', timeLabel: '19:30', lowestLabel: '최저 16.0만', dday: 'D-5', soldOut: false },
     ],
   },
   laughs: {
     note: '9월 · 매물 6건',
     sessions: [
-      { id: 'laughs-0902', dayLabel: '9/2 화', timeLabel: '19:30', lowestLabel: '최저 17.4만', dday: 'D-9', soldOut: false },
-      { id: 'laughs-0904', dayLabel: '9/4 목', timeLabel: '19:30', lowestLabel: '최저 17.8만', dday: 'D-11', soldOut: false },
-      { id: 'laughs-0906', dayLabel: '9/6 토', timeLabel: '14:00', lowestLabel: '매물 없음', dday: 'D-13', soldOut: true },
+      { id: 'laughs-0902', dayLabel: '9/2 수', timeLabel: '19:30', lowestLabel: '최저 17.4만', dday: 'D-9', soldOut: false },
+      { id: 'laughs-0904', dayLabel: '9/4 금', timeLabel: '19:30', lowestLabel: '최저 17.8만', dday: 'D-11', soldOut: false },
+      { id: 'laughs-0906', dayLabel: '9/6 일', timeLabel: '14:00', lowestLabel: '매물 없음', dday: 'D-13', soldOut: true },
     ],
   },
   day6: {
     note: '9월 · 매물 9건',
     sessions: [
-      { id: 'day6-0905', dayLabel: '9/5 금', timeLabel: '20:00', lowestLabel: '최저 12.1만', dday: 'D-12', soldOut: false },
-      { id: 'day6-0906', dayLabel: '9/6 토', timeLabel: '18:00', lowestLabel: '최저 12.6만', dday: 'D-13', soldOut: false },
-      { id: 'day6-0907', dayLabel: '9/7 일', timeLabel: '18:00', lowestLabel: '매물 없음', dday: 'D-14', soldOut: true },
+      { id: 'day6-0905', dayLabel: '9/5 토', timeLabel: '20:00', lowestLabel: '최저 12.1만', dday: 'D-12', soldOut: false },
+      { id: 'day6-0906', dayLabel: '9/6 일', timeLabel: '18:00', lowestLabel: '최저 12.6만', dday: 'D-13', soldOut: false },
+      { id: 'day6-0907', dayLabel: '9/7 월', timeLabel: '18:00', lowestLabel: '매물 없음', dday: 'D-14', soldOut: true },
     ],
   },
   deathnote: {
     note: '9월 · 매물 5건',
     sessions: [
-      { id: 'deathnote-0909', dayLabel: '9/9 화', timeLabel: '19:30', lowestLabel: '최저 16.6만', dday: 'D-16', soldOut: false },
-      { id: 'deathnote-0911', dayLabel: '9/11 목', timeLabel: '19:30', lowestLabel: '최저 16.9만', dday: 'D-18', soldOut: false },
+      { id: 'deathnote-0909', dayLabel: '9/9 수', timeLabel: '19:30', lowestLabel: '최저 16.6만', dday: 'D-16', soldOut: false },
+      { id: 'deathnote-0911', dayLabel: '9/11 금', timeLabel: '19:30', lowestLabel: '최저 16.9만', dday: 'D-18', soldOut: false },
     ],
   },
   iu: {
     note: '9월 · 매물 7건',
     sessions: [
-      { id: 'iu-0913', dayLabel: '9/13 토', timeLabel: '18:00', lowestLabel: '최저 14.9만', dday: 'D-20', soldOut: false },
-      { id: 'iu-0914', dayLabel: '9/14 일', timeLabel: '17:00', lowestLabel: '최저 15.3만', dday: 'D-21', soldOut: false },
+      { id: 'iu-0913', dayLabel: '9/13 일', timeLabel: '18:00', lowestLabel: '최저 14.9만', dday: 'D-20', soldOut: false },
+      { id: 'iu-0914', dayLabel: '9/14 월', timeLabel: '17:00', lowestLabel: '최저 15.3만', dday: 'D-21', soldOut: false },
     ],
   },
 }
@@ -549,15 +606,13 @@ export type TransferEvent = {
  * 두 타임라인(양도 진행 · 주문 상태 흐름)이 같은 주문에서 서로 다른 이야기를
  * 하지 않도록, 단계 진행 여부를 여기 한 곳에서만 판정한다.
  *
- * `TICKET_SENT`는 판매자의 이행 기록일 뿐 다른 전이의 전제가 아니다
- * (ESCROW-STATE-001). 구매확정은 `PAID`에서도 할 수 있으므로
- * (ESCROW-STATE-002) `PAID → CONFIRMED` 주문에서 티켓 전달은 **일어나지 않은
- * 채 지나간 단계**다 — 완료로 표시하지 않고 `해당 없음`으로 남긴다.
+ * 구매확정은 판매자의 `TICKET_SENT` 기록 뒤에만 가능하다. 따라서 `CONFIRMED`는
+ * 티켓 전달 단계를 거친 상태이며, 전달 단계를 건너뛴 주문은 만들지 않는다.
  */
 export function orderProgress(order: Order) {
-  const ticketSent = order.status === 'TICKET_SENT'
+  const ticketSent = order.status === 'TICKET_SENT' || order.status === 'CONFIRMED'
   const confirmed = order.status === 'CONFIRMED'
-  return { confirmed, ticketSent, ticketSentSkipped: confirmed && !ticketSent }
+  return { confirmed, ticketSent, ticketSentSkipped: false }
 }
 
 /** 원본 `trade` 화면의 양도 진행 타임라인. 1단계는 주문 값을 그대로 쓴다. */
@@ -657,7 +712,7 @@ export function escrowSteps(order: Order): EscrowStep[] {
 
 /** 원본 `agent-form-create`의 칩 텍스트. */
 export const agentFormOptions = {
-  sessions: ['8/25(월) 19:30', '8/27(수) 19:30', '8/29(금) 19:30', '8/30(토) 14:00'],
+  sessions: ['8/25(화) 19:30', '8/27(목) 19:30', '8/29(토) 19:30', '8/30(일) 14:00'],
   quantities: ['1매', '2매', '3매', '4매'],
   seatTypes: ['지정석', '스탠딩'],
   seatGrades: ['VIP석 / R석', 'S석 이상', '전체 등급'],
@@ -798,7 +853,7 @@ export const chatMessages: ChatMessage[] = [
     threadId: 'thread-jekyll',
     from: 'peer',
     kind: 'text',
-    text: '안녕하세요! 지킬앤하이드 8/25(월) 19:30 R석 2층 3열 2매 연석 양도합니다.',
+    text: '안녕하세요! 지킬앤하이드 8/25(화) 19:30 R석 2층 3열 2매 연석 양도합니다.',
   },
   {
     id: 'msg-2',
@@ -812,7 +867,7 @@ export const chatMessages: ChatMessage[] = [
     threadId: 'thread-jekyll',
     from: 'peer',
     kind: 'text',
-    text: '공연 당일 12시까지 인터파크 공식 양도로 보내드려요. 모바일 티켓이라 바로 예매처로 전송해드립니다.',
+    text: '공연 당일 12시까지 모바일 PIN으로 보내드려요. 결제가 확인되면 바로 보내드립니다.',
   },
   {
     id: 'msg-4',
@@ -871,12 +926,12 @@ export const agentChatScript: AgentChatTurn[] = [
   {
     id: 'ac-2',
     from: 'me',
-    text: '지킬앤하이드 8월 회차 찾고 있어. 15만원 아래였으면 좋겠고 R석 이상 2매 연석이면 좋겠어. 공식 양도면 돼.',
+    text: '지킬앤하이드 8월 회차 찾고 있어. 15만원 아래였으면 좋겠고 R석 이상 2매 연석이면 좋겠어. 모바일 PIN이면 돼.',
   },
   {
     id: 'ac-3',
     from: 'bot',
-    text: '좋아요. 지금까지는 지킬앤하이드 / 8월 회차 / R석 이상 / 2매 연석 / 15만원 이하 / 공식 양도로 이해했어요. 판매자는 양도 이력이 있는 사람만 볼까요?',
+    text: '좋아요. 지금까지는 지킬앤하이드 / 8월 회차 / R석 이상 / 2매 연석 / 15만원 이하 / 모바일 PIN으로 이해했어요. 판매자는 양도 이력이 있는 사람만 볼까요?',
     chips: ['양도 5회 이상', '본인인증 필수', '상관없어요'],
   },
   {
@@ -1002,30 +1057,6 @@ export const reviews: Review[] = [
   },
 ]
 
-export type Address = {
-  id: string
-  label: string
-  isDefault: boolean
-  address: string
-  receiver: string
-}
-
-export const addresses: Address[] = [
-  {
-    id: 'addr-home',
-    label: '우리집 (기본 배송지)',
-    isDefault: true,
-    address: '서울특별시 강남구 테헤란로 124 겟잇타워 8층 802호',
-    receiver: '제이엠 · 010-4821-9981',
-  },
-  {
-    id: 'addr-office',
-    label: '회사 (실물 티켓 수령)',
-    isDefault: false,
-    address: '서울특별시 서초구 서초대로 396 강남빌딩 12층',
-    receiver: '제이엠 · 010-4821-9981',
-  },
-]
 
 /** 카드 원문·CVC는 어디에도 두지 않는다. 마스킹 표기만. */
 export type PaymentMethod = {
@@ -1102,9 +1133,9 @@ export const faqEntries: FaqEntry[] = [
 ]
 
 export const supportCenter = {
-  title: 'KETIT 24시 고객 만족 센터',
-  description: '안전결제 분쟁, 환불, 거래 지연 1:1 전담 문의',
-  ctaLabel: '1:1 고객센터 상담 시작',
+  title: '거래 문제 신고 내역',
+  description: '거래 중 접수한 문제 신고와 처리 결과를 확인하세요.',
+  ctaLabel: '분쟁 심사 내역 보기',
 }
 
 /* ── 웨이브 C — 판매·자동인하 (원본 sell-create 4653 · reverse-* 4864) ──── */
@@ -1229,7 +1260,7 @@ export const sellerListings: SellerListing[] = [
     kind: 'NORMAL',
     status: 'AVAILABLE',
     badge: '판매 중',
-    subLabel: '9/13(토) 18:00 · D-20',
+    subLabel: '9/13(일) 18:00 · D-20',
     pricePerTicket: 149000,
     seatDetail: 'R석 1층 12열 21번, 22번 · 연석 보증',
   },
@@ -1375,20 +1406,16 @@ export const searchFilterChips: {
   sessionId?: string
 }[] = [
   { id: 'sort-price', label: '낮은가격순 정렬', defaultOn: true },
-  { id: 'session', label: '8/25(월) 19:30 (4)', defaultOn: true, sessionId: 'jekyll-0825' },
+  { id: 'session', label: '8/25(화) 19:30 (4)', defaultOn: true, sessionId: 'jekyll-0825' },
   { id: 'seat', label: '지정석 R석 (3)', defaultOn: true },
   { id: 'adjacent', label: '2매 연석 보증 (2)', defaultOn: true },
-  { id: 'mobile', label: '모바일 공식양도 (5)', defaultOn: false },
+  { id: 'mobile', label: '모바일 PIN (5)', defaultOn: false },
 ]
 
 export const searchCopy = {
   defaultQuery: '뮤지컬 지킬앤하이드 R석 2연석',
-  placeholder: '공연명 또는 자연어로 검색',
+  placeholder: '공연명으로 검색',
   sortLabel: '✓ 낮은가격순 (정가 대비 할인순)',
-  emptyTitle: '원하는 조건의 매물이 없으신가요?',
-  emptyBody:
-    '현재 검색 조건을 그대로 티켓 자동구매로 등록하면, 티켓이 등록되는 즉시 선착순 자동결제까지 수행해요.',
-  emptyCta: '현재 조건으로 자동구매 걸기',
 }
 
 /** 원본 `search` 결과 카드. 같은 공연의 서로 다른 매물이라 티켓과 1:1이 아니다. */
@@ -1473,7 +1500,7 @@ export const agentMatches: AgentMatch[] = [
     pricePerTicket: 148000,
     quantityLabel: '2매 연석 보증',
     seatLabel: 'R석 2층 3열 · 2매 연석 보증',
-    deliveryLabel: '모바일 공식 양도 (배송비 0원)',
+    deliveryLabel: '모바일 PIN',
     progressLabel: `${paymentMethodLabel}로 결제 처리 중`,
   },
   {
@@ -1484,7 +1511,7 @@ export const agentMatches: AgentMatch[] = [
     pricePerTicket: 121000,
     quantityLabel: '1매',
     seatLabel: '스탠딩 A구역 312번 · 1매',
-    deliveryLabel: '모바일 공식 양도 (배송비 0원)',
+    deliveryLabel: '모바일 PIN',
     progressLabel: '알림전용이라 결제는 승인 후에 진행돼요.',
   },
 ]

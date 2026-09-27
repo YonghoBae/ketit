@@ -14,7 +14,7 @@
    * 늘어난다(실측) — daisyUI는 사용 여부를 보지 않고 켜진 컴포넌트를 모두 내보낸다.
    * 부품을 하나씩 옮길 때마다 이 목록에 더한다.
    */
-  include: button, dock, modal, skeleton;
+  include: button, modal, skeleton, toggle;
 }
 
 @plugin "daisyui/theme" {
@@ -50,7 +50,7 @@
   --color-line-subtle: #f0f3f1;
   --color-soft: #f5f7f5;
   --color-surface: #ffffff;
-  --color-page: #f7f8f7;
+  --color-page: #f1f4f2;
 
   /* KETIT wordmark의 IT에서 추출한 브랜드 민트와 접근성 파생색. */
   --color-brand-green: #74d199;
@@ -86,8 +86,10 @@
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 
-  --font-sans: Pretendard, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
-    "Helvetica Neue", sans-serif;
+  /* 첫 줄이 번들에 실어 보내는 가변 폰트(`main.tsx`), 두 번째가 기기에 깔린 정적
+     Pretendard다. 둘 다 없을 때만 시스템 폰트로 내려간다. */
+  --font-sans: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont,
+    "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
 }
 
 .auth-status { min-height: 45vh; display: grid; place-items: center; color: var(--color-ink-secondary); }
@@ -166,15 +168,46 @@
   animation: fade-out 160ms ease-in forwards;
 }
 
+/*
+ * 자동인하 매물 상세에서 가격이 한 단계 내려간 순간. 숫자가 위에서 떨어져 자리를 잡는다 —
+ * "값이 바뀌었다"가 아니라 "내려갔다"로 읽히게 방향이 아래다. 새 가격이 서버에서 온 뒤에만
+ * 붙는다(`key`가 가격이라 요소가 새로 그려질 때 한 번 돈다).
+ */
+@keyframes price-drop {
+  from { opacity: 0; translate: 0 -40%; }
+}
+
+.price-drop {
+  animation: price-drop 360ms var(--ease-out, ease-out);
+}
+
 /* 움직임을 줄이라고 한 사용자에게는 주지 않는다. */
 @media (prefers-reduced-motion: reduce) {
   .modal > .modal-box,
-  .modal-backdrop-fade {
+  .modal-backdrop-fade,
+  .price-drop {
     animation: none;
   }
 }
 
 @layer base {
+html {
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+  /* 배포 모바일 WebView에서는 overflow-x: clip이어도 루트 문서 폭이 캐러셀 폭까지
+     늘어나 화면과 fixed 하단바가 함께 좌우로 밀릴 수 있다. 실제 viewport 스크롤러인
+     html은 hidden으로 고정하고, 앱 내부 캐러셀만 각자의 스크롤 영역에서 움직이게 한다. */
+  overflow-x: hidden;
+}
+
+body,
+#root {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
+}
+
 body {
   margin: 0;
   background: var(--color-page);
@@ -184,6 +217,13 @@ body {
   /* 가격·잔여시간·D-day가 목록에서 세로로 어긋나지 않게 한다.
      원본 getit.html이 갖고 있던 규칙인데 React 이관에서 누락됐다. */
   font-variant-numeric: tabular-nums;
+  /* 한글은 기본값(normal)에서 음절마다 줄이 바뀔 수 있어 "변천 / 사"처럼 단어가
+     쪼개진다. keep-all로 어절 단위로만 줄을 바꾸고, 공백 없는 긴 문자열(URL·영문
+     긴 단어·좌석 코드)은 break-word로 넘칠 때만 끊는다. anywhere가 아니라 break-word인
+     이유는 min-content 너비를 바꾸지 않아 flex·grid 항목 크기가 그대로이기 때문이다.
+     둘 다 상속되며, 요소별 break-all·[overflow-wrap:anywhere] 유틸리티가 이긴다. */
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 }
 
@@ -218,11 +258,21 @@ body {
     outline-offset: 2px;
     border-radius: var(--radius-sm);
   }
+
+  /* 오류 칸의 링은 테두리와 같은 빨강이다. 초록 링을 그대로 두면 빨간 테두리(`TextField`의
+     `border-red-700`) 바깥에 초록 줄이 한 겹 더 떠서 "맞다"와 "틀렸다"를 동시에 말했다. */
+  [aria-invalid="true"]:focus-visible {
+    outline-color: var(--color-red-700);
+  }
 }
 
 @layer base {
   html { scroll-padding-top: 5rem; }
-  button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
+  button, a, input, select, textarea, label, [role="radio"], [role="tab"] {
+    -webkit-tap-highlight-color: transparent;
+    /* 더블탭 확대를 기다리느라 생기는 300ms 지연을 없앤다. 핀치 확대는 그대로 둔다. */
+    touch-action: manipulation;
+  }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; }
     button:active:not(:disabled), a:active { transform: none; }

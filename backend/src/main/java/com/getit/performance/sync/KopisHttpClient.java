@@ -6,6 +6,8 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import javax.xml.parsers.DocumentBuilderFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -71,7 +73,9 @@ public class KopisHttpClient implements KopisClient {
                 httpsPoster(optionalText(element, "poster")),
                 venueName(optionalText(element, "fcltynm")),
                 optionalText(element, "mt10id"),
-                optionalText(element, "pcseguidance"));
+                optionalText(element, "pcseguidance"),
+                castNames(optionalText(element, "prfcast")),
+                minAgeMonths(optionalText(element, "prfage")));
     }
 
     /**
@@ -139,6 +143,41 @@ public class KopisHttpClient implements KopisClient {
             }
         }
         return -1;
+    }
+
+    /**
+     * 출연진 문자열({@code prfcast}, 예: {@code 이성준, 김지훈 등}). 컬럼 길이(1000자)를 넘으면 자른다 —
+     * 검색어 부분 일치에만 쓰므로 뒤쪽 이름 몇 개를 잃는 편이 적재 실패보다 낫다.
+     */
+    private static String castNames(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        return raw.length() > 1000 ? raw.substring(0, 1000) : raw;
+    }
+
+    private static final Pattern AGE_YEARS = Pattern.compile("(\\d{1,2})\\s*세\\s*이상");
+    private static final Pattern AGE_MONTHS = Pattern.compile("(\\d{1,3})\\s*개월\\s*이상");
+
+    /**
+     * 관람연령({@code prfage}, 예: {@code 만 7세 이상}·{@code 48개월 이상}·{@code 전체 관람가})을 개월로 푼다.
+     * 이 세 꼴이 2026-09-25 실측 388건 중 387건이다. 다른 꼴은 추측하지 않고 NULL로 둔다 — 필터는
+     * NULL을 거르지 않는다({@code SRCH-FLT-013}).
+     */
+    static Integer minAgeMonths(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        if (raw.contains("전체")) {
+            return 0;
+        }
+        // "만 7세 이상 (24개월 이상 입장)"처럼 둘 다 있으면 세 단위가 관람등급이다.
+        Matcher years = AGE_YEARS.matcher(raw);
+        if (years.find()) {
+            return Integer.parseInt(years.group(1)) * 12;
+        }
+        Matcher months = AGE_MONTHS.matcher(raw);
+        return months.find() ? Integer.parseInt(months.group(1)) : null;
     }
 
     @Override

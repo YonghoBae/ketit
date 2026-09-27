@@ -12,6 +12,7 @@ import com.getit.matching.MatchingRepository;
 import com.getit.order.Order;
 import com.getit.order.OrderRepository;
 import java.time.Instant;
+import java.util.Locale;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -106,8 +107,12 @@ public class PaymentFinalizer {
         }
         payment.succeed(providerPaymentKey);
 
+        // 매물 행은 한 번만 읽어 주문 생성과 판매 알림이 나눠 쓴다. SOLD로 옮기기 전에 읽지만
+        // 여기서 보는 값(판매자·더치 파라미터·거래방식)은 상태와 무관하다.
+        Optional<ListingRow> listing = matchingRepository.findListing(payment.getListingId());
+
         Order order = orderRepository.findByPaymentId(paymentId)
-                .orElseGet(() -> createOrderWithChatRoom(payment));
+                .orElseGet(() -> createOrderWithChatRoom(payment, listing));
 
         // 조건부 전이다. 잠금 밖에서 부르므로 이것이 유일한 방어선이다.
         matchingRepository.transitionListing(payment.getListingId(), "PAYMENT_PENDING", "SOLD");
@@ -127,8 +132,45 @@ public class PaymentFinalizer {
                 "결제가 완료되었습니다",
                 "주문이 생성되었습니다. 주문 상세에서 거래방식과 금액을 확인해 주세요.",
                 "/trade/" + order.getId());
+        listing.ifPresentOrElse(
+                row -> notifySale(row, payment, order),
+                () -> log.warn("판매 알림을 건너뛴다. 매물을 찾지 못했다. payment={}, listing={}",
+                        paymentId, payment.getListingId()));
         log.info("승인 확정. payment={}, order={}, listing={}", paymentId, order.getId(), payment.getListingId());
         return order.getId();
+    }
+
+    /**
+     * 판매 알림({@code AP-NOTIFY-004}).
+     *
+     * <p>구매 경로를 가리지 않고 판매자에게 한 건 나간다 — 다음 행동인 티켓 전달이 판매자
+     * 몫인데, 주문 생성은 판매자가 어디서도 관측할 수 없는 사건이기 때문이다. 자동구매는
+     * 판매자가 구매자와 말을 섞은 적조차 없어 더 그렇다.
+     *
+     * <p>본문에 체결 금액을 적는 이유는 더치 매물 때문이다. 하락가는 시각의 함수라 판매자도
+     * 얼마에 팔렸는지 모른다. 계산하지 않고 {@code payment}에 찍힌 스냅샷을 그대로 쓴다 —
+     * 여기서 다시 계산하면 이미 청구된 금액과 다른 값을 알릴 수 있다.
+     */
+    private void notifySale(ListingRow listing, Payment payment, Order order) {
+        String what = listing.isDutch() ? "더치옥션 매물이 " : "매물이 ";
+        notificationService.notify(
+                listing.sellerId(), "SALE_DONE", order.getId(),
+                "티켓이 판매되었습니다",
+                what + money(payment.getTotalAmount()) + "원에 판매되었습니다. "
+                        + "주문 상세에서 거래방식을 확인하고 티켓을 전달해 주세요.",
+                "/trade/" + order.getId());
+    }
+
+    /**
+     * 알림 본문에 넣을 금액. 천단위를 끊는다.
+     *
+     * <p>서버가 만드는 문구에 금액이 들어가는 첫 자리라 따를 관례가 없었다. 화면은
+     * {@code toLocaleString('ko-KR')}으로 {@code 200,000원}을 찍으므로 여기서도 같게 맞춘다 —
+     * 이 알림의 값어치가 판매자에게 체결가를 알리는 데 있는데, 자릿수를 눈으로 세게 하면
+     * 그 값어치가 깎인다. 로캘에 기대지 않는다. 구분자는 문구의 일부이지 표시 설정이 아니다.
+     */
+    private static String money(int amount) {
+        return String.format(Locale.ROOT, "%,d", amount);
     }
 
     /**
@@ -140,8 +182,8 @@ public class PaymentFinalizer {
      * <p>{@code chat_room}에 직접 INSERT 하지 않는다. 그 테이블의 쓰기 소유자는 BE-3이고,
      * 여기서는 {@link com.getit.contract.ChatRoomService} 접점으로만 연다.
      */
-    private Order createOrderWithChatRoom(Payment payment) {
-        Order order = orderRepository.save(buildOrder(payment));
+    private Order createOrderWithChatRoom(Payment payment, Optional<ListingRow> listing) {
+        Order order = orderRepository.save(buildOrder(payment, listing));
         chatRoomService.openForOrder(order.getId(), order.getListingId(), order.getBuyerId());
         return order;
     }
@@ -171,7 +213,8 @@ public class PaymentFinalizer {
                 payment.getBuyerId(), "AUTO_PURCHASE_PAYMENT_FAILED", payment.getAgentId(),
                 "자동구매 결제가 실패했습니다",
                 "결제가 승인되지 않아 자동구매가 종료되었습니다. 같은 조건으로 다시 등록할 수 있습니다.",
-                agentPath(payment.getAgentId()));
+                // 위에서 이미 에이전트를 PAYMENT_FAILED로 종결했다 — 지난 자동구매 탭이다.
+                agentPath(payment.getAgentId(), true));
         return payment.getListingId();
     }
 
@@ -265,7 +308,8 @@ public class PaymentFinalizer {
                 payment.getBuyerId(), "AUTO_PURCHASE_REVIEW_REQUIRED", payment.getAgentId(),
                 "결제 결과를 확인하고 있습니다",
                 "결제 결과 확인이 끝나는 대로 안내해 드리겠습니다.",
-                agentPath(payment.getAgentId()));
+                // 에이전트를 종결하지 않는다 — 아직 진행 중 탭에 있다.
+                agentPath(payment.getAgentId(), false));
     }
 
     /**
@@ -278,8 +322,8 @@ public class PaymentFinalizer {
      * <p>그래도 배송비는 <b>결제 스냅샷을 쓴다.</b> 돈은 이미 그 금액으로 승인됐으므로, 다시 고른
      * 거래방식이 다른 배송비를 가리키면 그건 규칙이 갈라졌다는 신호이지 금액을 고칠 근거가 아니다.
      */
-    private Order buildOrder(Payment payment) {
-        String deliveryMethod = resolveDeliveryMethod(payment);
+    private Order buildOrder(Payment payment, Optional<ListingRow> listing) {
+        String deliveryMethod = resolveDeliveryMethod(payment, listing);
         if (MatchRules.shippingFeeFor(deliveryMethod) != payment.getShippingFee()) {
             log.warn("재선택한 거래방식의 배송비가 결제 스냅샷과 다르다. 스냅샷을 따른다. payment={}, delivery={}",
                     payment.getId(), deliveryMethod);
@@ -296,8 +340,7 @@ public class PaymentFinalizer {
                 deliveryMethod);
     }
 
-    private String resolveDeliveryMethod(Payment payment) {
-        Optional<ListingRow> listing = matchingRepository.findListing(payment.getListingId());
+    private String resolveDeliveryMethod(Payment payment, Optional<ListingRow> listing) {
         Optional<Agent> agent = payment.getAgentId() == null
                 ? Optional.empty()
                 : agentRepository.findById(payment.getAgentId());
@@ -311,11 +354,18 @@ public class PaymentFinalizer {
     }
 
     /**
-     * 자동구매 상세 화면 경로. <b>수동구매 결제는 에이전트가 없어 {@code null}이다</b> —
+     * 자동구매 화면 경로. <b>수동구매 결제는 에이전트가 없어 {@code null}이다</b> —
      * 그때는 SMS에 링크를 넣지 않는다({@code AP-NOTIFY-001}).
+     *
+     * <p>목록 화면은 진행 중·지난 자동구매 두 탭으로 갈린다. {@code /reverse/{id}}는 목업
+     * 빌드에만 있는 라우트라 배포본에서 404가 났다(실측 2026-09-22) — 상세 화면은 없고
+     * 목록이 유일한 착지점이다({@code frontend/src/App.tsx}).
+     *
+     * @param ended 이 알림 시점에 에이전트가 이미 종결됐으면 {@code true}(지난 자동구매 탭).
+     *              아직 진행 중이면 {@code false} — 기본 경로가 진행 중 탭을 연다
      */
-    private static String agentPath(Long agentId) {
-        return agentId == null ? null : "/reverse/" + agentId;
+    private static String agentPath(Long agentId, boolean ended) {
+        return agentId == null ? null : ended ? "/my/purchases?tab=agents&sub=ended" : "/my/purchases?tab=agents";
     }
 
 }

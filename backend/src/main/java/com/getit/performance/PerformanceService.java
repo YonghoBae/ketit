@@ -10,6 +10,7 @@ import com.getit.performance.dto.PerformanceDetailResponse;
 import com.getit.performance.dto.GenreListResponse;
 import com.getit.performance.dto.PerformanceSummaryResponse;
 import com.getit.performance.dto.SeatGradeResponse;
+import com.getit.performance.dto.SeatOptionResponse;
 import com.getit.performance.dto.SessionResponse;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
@@ -38,16 +39,19 @@ public class PerformanceService {
     private final PerformanceRepository performanceRepository;
     private final PerformanceSessionRepository performanceSessionRepository;
     private final PerformanceCursorCodec cursorCodec;
+    private final SeatOptionRepository seatOptionRepository;
     private final SearchService searchService;
 
     public PerformanceService(
             PerformanceRepository performanceRepository,
             PerformanceSessionRepository performanceSessionRepository,
             PerformanceCursorCodec cursorCodec,
+            SeatOptionRepository seatOptionRepository,
             SearchService searchService) {
         this.performanceRepository = performanceRepository;
         this.performanceSessionRepository = performanceSessionRepository;
         this.cursorCodec = cursorCodec;
+        this.seatOptionRepository = seatOptionRepository;
         this.searchService = searchService;
     }
 
@@ -118,11 +122,31 @@ public class PerformanceService {
      */
     @Transactional(readOnly = true)
     public SearchResponse.ListingPage getListings(
-            Long performanceId, String rawSessionId, String rawCursor, String rawLimit) {
+            Long performanceId, String rawSessionId, String seatGrade, String rawCursor, String rawLimit) {
         int limit = parseLimit(rawLimit);
         requirePerformance(performanceId);
         Long sessionId = parseSessionId(performanceId, rawSessionId);
-        return searchService.browseByPerformance(performanceId, sessionId, rawCursor, limit);
+        requireSeatGrade(seatGrade);
+        return searchService.browseByPerformance(performanceId, sessionId, seatGrade, rawCursor, limit);
+    }
+
+    /**
+     * 좌석 등급은 {@code listing.seat_grade}(VARCHAR(30))와 정확히 일치로 대조한다. 그 공연에 없는
+     * 등급은 오류가 아니라 0건이다 — 등급 목록은 KOPIS 카탈로그이고 매물은 그 밖의 표기도 가질 수
+     * 있어(등급 파싱 실패 공연은 판매자가 직접 적는다), "없는 등급"을 서버가 판정할 근거가 없다.
+     */
+    private void requireSeatGrade(String seatGrade) {
+        if (seatGrade == null) {
+            return;
+        }
+        if (seatGrade.isBlank()) {
+            throw ApiException.validation(List.of(new FieldErrorItem(
+                    "seatGrade", "REQUIRED", "좌석 등급이 비어 있습니다.")));
+        }
+        if (seatGrade.length() > 30) {
+            throw ApiException.validation(List.of(new FieldErrorItem(
+                    "seatGrade", "TOO_LONG", "좌석 등급은 30자를 넘을 수 없습니다.")));
+        }
     }
 
     /**
@@ -170,6 +194,21 @@ public class PerformanceService {
     @Transactional(readOnly = true)
     public SeatGradeResponse getSeatGrades(Long performanceId) {
         return SeatGradeResponse.from(requirePerformance(performanceId));
+    }
+
+    /**
+     * 자동구매 조건으로 걸 수 있는 층·구역 후보({@code AP-REG-009}).
+     *
+     * <p>매물이 없으면 두 배열 모두 빈 목록이다. 공연이 없으면 404다 — 빈 목록과 없는 공연은
+     * 다르고, 화면이 "후보가 없다"와 "잘못된 링크"를 구분해야 한다.
+     */
+    @Transactional(readOnly = true)
+    public SeatOptionResponse getSeatOptions(Long performanceId) {
+        Performance performance = requirePerformance(performanceId);
+        return new SeatOptionResponse(
+                performance.getId(),
+                seatOptionRepository.findFloors(performance.getId()),
+                seatOptionRepository.findZones(performance.getId()));
     }
 
     /** 판매자가 매물을 등록하며 만들어진 회차 목록. 이 메서드는 회차를 생성하지 않는다. */

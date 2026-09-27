@@ -52,7 +52,7 @@ class PaymentMethodApiTest {
     private static final long PERFORMANCE = 4101L;
     private static final long SESSION = 4201L;
     private static final String CARD = """
-            "cardNumber":"1005760000008098","cardExpirationYear":"28",
+            "cardNumber":"1005760000008096","cardExpirationYear":"28",
             "cardExpirationMonth":"07","cardPassword":"12","customerIdentityNumber":"960101"
             """.replace("\n", "");
 
@@ -65,6 +65,8 @@ class PaymentMethodApiTest {
         static final AtomicReference<ProviderOutcome> OUTCOME =
                 new AtomicReference<>(ProviderOutcome.SUCCEEDED);
         static final AtomicReference<String> LAST_IDEMPOTENCY_KEY = new AtomicReference<>();
+        /** 제공자가 돌려주는 발급사 코드. 해외 카드사를 흉내 내려면 테스트가 바꾼다. */
+        static final AtomicReference<String> ISSUER_CODE = new AtomicReference<>("41");
 
         @Bean
         @Primary
@@ -81,7 +83,8 @@ class PaymentMethodApiTest {
                     }
                     // 발급사와 카드 종류도 제공자가 준다. 요청 본문에는 없는 값이다.
                     return new IssuedBillingKey(outcome,
-                            "billing-" + ISSUE_CALLS.get(), "100576******8098", "41", "신용");
+                            "billing-" + ISSUE_CALLS.get(), "100576******8096",
+                            ISSUER_CODE.get(), "신용");
                 }
 
                 @Override
@@ -121,6 +124,7 @@ class PaymentMethodApiTest {
         FakeGatewayConfig.ISSUE_CALLS.set(0);
         FakeGatewayConfig.DELETE_CALLS.set(0);
         FakeGatewayConfig.OUTCOME.set(ProviderOutcome.SUCCEEDED);
+        FakeGatewayConfig.ISSUER_CODE.set("41");
     }
 
     @BeforeEach
@@ -148,7 +152,7 @@ class PaymentMethodApiTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.issuerCode").value("41"))
                 .andExpect(jsonPath("$.cardType").value("신용"))
-                .andExpect(jsonPath("$.maskedNumber").value("100576******8098"))
+                .andExpect(jsonPath("$.maskedNumber").value("100576******8096"))
                 .andExpect(jsonPath("$.alias").value("신한 자동결제"))
                 .andExpect(jsonPath("$.status").value("ACTIVE"))
                 .andExpect(jsonPath("$.revocation").value("NONE"))
@@ -159,7 +163,7 @@ class PaymentMethodApiTest {
                 .andExpect(jsonPath("$.revocationRequestedAt").doesNotExist())
                 .andReturn().getResponse().getContentAsString();
 
-        assertThat(body).doesNotContain("1005760000008098");
+        assertThat(body).doesNotContain("1005760000008096");
         long id = idOf(body);
         assertThat(billingKeyOf(id)).isNotNull();
         assertThat(providerKeyOf(id)).isEqualTo(FakeGatewayConfig.LAST_IDEMPOTENCY_KEY.get());
@@ -255,6 +259,112 @@ class PaymentMethodApiTest {
 
         assertThat(countMethods(OWNER)).isZero();
         assertThat(FakeGatewayConfig.ISSUE_CALLS).hasValue(0);
+    }
+
+    @Test
+    @DisplayName("체크섬이 맞지 않는 16자리도 CARD_NUMBER_INVALID다 (§2)")
+    void cardNumberFailingChecksum() throws Exception {
+        // 형식만 보면 통과하는 번호다. 토스 테스트 상점은 이런 번호로도 빌링키를 내주고
+        // 사용자는 결제 시점에 처음 실패를 만난다 — 그래서 등록에서 막는다.
+        mockMvc.perform(post("/api/payment-methods/automatic")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .header("Idempotency-Key", "key-checksum")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"cardNumber":"1005760000008098","cardExpirationYear":"28",
+                                 "cardExpirationMonth":"07","cardPassword":"12",
+                                 "customerIdentityNumber":"960101","alias":"신한"}
+                                """))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("CARD_NUMBER_INVALID"));
+
+        assertThat(countMethods(OWNER)).isZero();
+        assertThat(FakeGatewayConfig.ISSUE_CALLS).hasValue(0);
+    }
+
+    @Test
+    @DisplayName("13월 같은 유효기간은 VALIDATION_FAILED이고 제공자를 부르지 않는다 (§2)")
+    void malformedExpirationMonth() throws Exception {
+        mockMvc.perform(post("/api/payment-methods/automatic")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .header("Idempotency-Key", "key-bad-month")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"cardNumber":"1005760000008096","cardExpirationYear":"28",
+                                 "cardExpirationMonth":"13","cardPassword":"12",
+                                 "customerIdentityNumber":"960101","alias":"신한"}
+                                """))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+
+        assertThat(countMethods(OWNER)).isZero();
+        assertThat(FakeGatewayConfig.ISSUE_CALLS).hasValue(0);
+    }
+
+    @Test
+    @DisplayName("카드 교체도 등록과 같은 형식 제약을 받는다 (§2 PATCH)")
+    void replacementRejectsMalformedCard() throws Exception {
+        long id = idOf(mockMvc.perform(register("key-replace-bad"))
+                .andReturn().getResponse().getContentAsString());
+        int issued = FakeGatewayConfig.ISSUE_CALLS.get();
+
+        mockMvc.perform(patchMethod(id, "key-replace-bad-patch", """
+                        {"version":0,"cardNumber":"1005760000008096",\
+                        "cardExpirationYear":"28","cardExpirationMonth":"13",\
+                        "cardPassword":"12","customerIdentityNumber":"960101"}"""))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+
+        assertThat(FakeGatewayConfig.ISSUE_CALLS).hasValue(issued);
+    }
+
+    @Test
+    @DisplayName("지난 유효기간은 CARD_EXPIRED이고 제공자를 부르지 않는다 (§2)")
+    void expiredCard() throws Exception {
+        mockMvc.perform(post("/api/payment-methods/automatic")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .header("Idempotency-Key", "key-expired")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"cardNumber":"1005760000008096","cardExpirationYear":"20",
+                                 "cardExpirationMonth":"01","cardPassword":"12",
+                                 "customerIdentityNumber":"960101","alias":"신한"}
+                                """))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("CARD_EXPIRED"));
+
+        assertThat(countMethods(OWNER)).isZero();
+        assertThat(FakeGatewayConfig.ISSUE_CALLS).hasValue(0);
+    }
+
+    @Test
+    @DisplayName("국내 승인이 안 되는 해외 카드는 빌링키가 나와도 등록을 거절한다 (§2)")
+    void foreignIssuerIsRejected() throws Exception {
+        // 토스는 해외 카드에도 빌링키를 내주지만 승인은 NOT_SUPPORTED_CARD_TYPE으로 거절된다.
+        FakeGatewayConfig.ISSUER_CODE.set("4V");
+
+        mockMvc.perform(register("key-foreign"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("CARD_NOT_REGISTRABLE"));
+
+        // 흔적은 REVOKED로 남고, 쓸 수 없는 빌링키는 제공자에서 지운다.
+        assertThat(statusOf(onlyMethodId(OWNER))).isEqualTo("REVOKED");
+        assertThat(FakeGatewayConfig.DELETE_CALLS).hasValue(1);
+    }
+
+    @Test
+    @DisplayName("해외 카드로의 교체는 쓰던 카드를 그대로 두고 거절한다 (§2 PATCH)")
+    void foreignIssuerReplacementKeepsCurrentCard() throws Exception {
+        long id = idOf(mockMvc.perform(register("key-keep"))
+                .andReturn().getResponse().getContentAsString());
+        FakeGatewayConfig.ISSUER_CODE.set("4M");
+
+        mockMvc.perform(patchMethod(id, "key-keep-swap", "{\"version\":0," + CARD + "}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("CARD_NOT_REGISTRABLE"));
+
+        assertThat(statusOf(id)).isEqualTo("ACTIVE");
+        assertThat(billingKeyOf(id)).isEqualTo("billing-1");
     }
 
     // ---- 목록 -----------------------------------------------------------

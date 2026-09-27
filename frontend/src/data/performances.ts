@@ -24,8 +24,6 @@ export function groupByPerformance(tickets: Ticket[]): MockPerformance[] {
 
   return [...groups.values()].map((group) => {
     const first = group[0]
-    // 최저가는 일반매물만 본다. 더치 현재가는 조회 시각의 함수라 목록에 실으면 값이 흔들린다.
-    const normalPrices = group.filter((t) => !t.dutch).map((t) => t.price)
     return {
       id: first.id,
       title: first.title,
@@ -34,7 +32,8 @@ export function groupByPerformance(tickets: Ticket[]): MockPerformance[] {
       posterUrl: first.poster,
       periodLabel: sessionRangeLabel(group),
       availableListingCount: group.length,
-      lowestNormalPrice: normalPrices.length ? Math.min(...normalPrices) : null,
+      // 더치를 포함한 최저가다(PERF-BROWSE-001). 목업의 더치 `price`는 이미 현재가다.
+      lowestUnitPrice: Math.min(...group.map((t) => t.price)),
       dutchListingCount: group.filter((t) => t.dutch).length,
       tickets: group,
     }
@@ -45,7 +44,7 @@ export function findMockPerformance(tickets: Ticket[], id: string): MockPerforma
   return groupByPerformance(tickets).find((performance) => performance.id === id) ?? null
 }
 
-/** `8/25(월) 19:30` 같은 표기에서 날짜만 추려 첫 회차~마지막 회차로 줄인다. */
+/** `8/25(화) 19:30` 같은 표기에서 날짜만 추려 첫 회차~마지막 회차로 줄인다. */
 function sessionRangeLabel(group: Ticket[]): string | null {
   const dates = [...new Set(group.map((t) => t.dateLabel.split('(')[0]))].sort()
   if (dates.length === 0) return null

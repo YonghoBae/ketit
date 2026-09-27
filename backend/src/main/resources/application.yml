@@ -117,6 +117,10 @@ getit:
     # 정산 이체는 "공연 시작 +24시간 경과"가 조건이라 주기가 짧아도 그 전에는 집어 가지 않는다.
     settlement-interval: PT1M
     settlement-reconcile-interval: PT1M
+    # 자동인하 매물의 단가가 내려간 뒤 자동구매가 그것을 집기까지의 상한이다. 화면 가격은
+    # LIST-DUTCH-001 수식으로 실시간 계산되므로 늘 정확하고, 이 값이 늦추는 것은 매칭뿐이다.
+    # 조회 창은 ListingScheduleRepository가 이 값에서 파생한다 — 따로 적지 않는다.
+    listing-interval: PT10S
     # 알림은 체감 지연이 곧 품질이라 다른 주기보다 촘촘하다(설계 §5.2).
     notification-delivery-interval: PT5S
 
@@ -170,12 +174,28 @@ getit:
     # (2026-09-18 실측: 250회 중 71번째부터 179회 연속 400, 잠시 쉬면 복구).
     # 0.5초(초당 2회)로는 120회 연속 전부 200이었다. 야간 배치라 느려도 된다.
     min-request-interval: ${KOPIS_MIN_REQUEST_INTERVAL:PT0.5S}
-    cron: ${KOPIS_SYNC_CRON:0 0 4 * * MON}
+    # 매일 04:00(Asia/Seoul, PERF-BATCH-001). 2026-09-25 전까지 기본값이 주 1회(MON)로 남아 요구사항과 어긋나 있었다.
+    cron: ${KOPIS_SYNC_CRON:0 0 4 * * *}
+
+  poster:
+    # KOPIS 원본 포스터는 한 장이 10MB를 넘기도 한다. 브라우저에는 이 디스크 캐시에
+    # 저장한 목록용 썸네일만 전달한다. 다중 인스턴스에서는 공유 볼륨 또는 CDN으로 옮긴다.
+    cache-dir: ${GETIT_POSTER_CACHE_DIR:./data/poster-cache}
+    allowed-hosts: ${GETIT_POSTER_ALLOWED_HOSTS:www.kopis.or.kr,kopis.or.kr}
+    max-source-bytes: ${GETIT_POSTER_MAX_SOURCE_BYTES:20971520}
+    # 디스크 캐시 총량 상한(기본 2GiB). 넘으면 오래 안 쓴 파일부터 지워 80%까지 줄인다.
+    max-cache-bytes: ${GETIT_POSTER_MAX_CACHE_BYTES:2147483648}
+    # 앱 시작 직후 홈 배너 후보를 만들고, 새 매물·회차가 생긴 경우를 위해 주기적으로 갱신한다.
+    prewarm-initial-delay: ${GETIT_POSTER_PREWARM_INITIAL_DELAY:PT5S}
+    prewarm-interval: ${GETIT_POSTER_PREWARM_INTERVAL:PT6H}
 
 app:
   chat:
     # 단일 앱 서버 로컬 원본 저장소. 다중 인스턴스는 공유 디스크가 필요하다.
     image-dir: ${CHAT_IMAGE_DIR:./data/chat-images}
+  user:
+    # 단일 앱 서버 로컬 저장소. 다중 인스턴스는 공유 디스크가 필요하다(chat.image-dir과 같은 제약).
+    image-dir: ${USER_IMAGE_DIR:./data/user-images}
 
 logging:
   level:

@@ -45,9 +45,11 @@ public class ListingLifecycleController {
     public MyListingsReader.Page mine(@RequestParam MultiValueMap<String,String> params,CursorPageRequest page) {
         Set<String> allowed=Set.of("status","deleted","cursor","limit");
         boolean unknownKey=params.keySet().stream().anyMatch(k->!allowed.contains(k));
-        boolean repeatedKey=params.values().stream().anyMatch(v->v.size()!=1);
+        // `status`만 여러 번 올 수 있다. 판매 관리의 `판매 중` 탭이 "팔린 것 빼고 전부"를
+        // 물어야 하는데, 상태 어휘를 늘리지 않고 그것을 표현하는 방법이 열거뿐이다.
+        boolean repeatedKey=params.entrySet().stream().anyMatch(e->!e.getKey().equals("status") && e.getValue().size()!=1);
         if(unknownKey || repeatedKey) throw ApiException.of(ErrorCode.MALFORMED_REQUEST);
-        return reader.read(params.getFirst("status"),params.getFirst("deleted"),page);
+        return reader.read(params.get("status"),params.getFirst("deleted"),page);
     }
 
     private static Integer version(JsonNode body) {

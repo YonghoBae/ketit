@@ -19,7 +19,7 @@ import java.util.List;
  * 누구인지는 당사자가 알 이유가 없고, {@code orderVersion}은 판정 명령의 stale-read 가드라
  * 관리자 콘솔에만 필요하다.
  *
- * <p>판정 메모는 어떤 응답에도 없다. {@code dispute}에 컬럼 자체가 없다.
+ * <p>판정 메모는 처리 관리자 식별자와 마찬가지로 관리자에게만 노출한다.
  */
 public record DisputeDetailResponse(
         Long id,
@@ -28,6 +28,7 @@ public record DisputeDetailResponse(
         String description,
         DisputeStatus status,
         DisputeResolution resolution,
+        String resolutionNote,
         int version,
         Long resolvedBy,
         Integer orderVersion,
@@ -50,6 +51,7 @@ public record DisputeDetailResponse(
                 dispute.getDescription(),
                 dispute.getStatus(),
                 dispute.getResolution(),
+                forAdmin ? dispute.getResolutionNote() : null,
                 dispute.getVersion(),
                 forAdmin ? dispute.getResolvedBy() : null,
                 forAdmin ? order.getVersion() : null,

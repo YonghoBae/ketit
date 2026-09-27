@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { ApiError } from '../../api'
+import { fieldLabels } from './fieldLabels'
 
 export function LoadingState({ message = '정보를 불러오는 중이에요.' }: { message?: string }) {
   return <p role="status" className="rounded-md bg-surface p-6 text-center text-sm text-ink-secondary">{message}</p>
@@ -19,10 +20,14 @@ export function ErrorState({
 }
 
 /**
- * 서버가 준 필드 오류. `labels`를 주면 필드명을 화면 라벨로 옮긴다 — 없으면 `seatNumbers`
- * 같은 API 필드명이 그대로 사용자에게 보인다.
+ * 서버가 준 필드 오류. 필드명은 공용 사전(`fieldLabels`)으로 옮기고, `labels`는 그 화면에서만
+ * 다르게 불러야 할 때 덮어쓴다. 사전에 없는 필드는 `listingVersion` 같은 영문 이름을 보여주는
+ * 대신 메시지만 남긴다 — 사용자에게 아무 뜻도 없는 내부 식별자다.
  */
 export function FieldErrors({ error, labels }: { error: unknown; labels?: Record<string, string> }) {
   if (!(error instanceof ApiError) || error.fieldErrors.length === 0) return null
-  return <ul className="rounded-md bg-orange-soft p-3 text-sm text-ink" aria-label="입력 오류">{error.fieldErrors.map((item) => <li key={`${item.field}-${item.code}`}><b>{labels?.[item.field] ?? item.field}</b>: {item.message}</li>)}</ul>
+  return <ul className="rounded-md bg-orange-soft p-3 text-sm text-ink" aria-label="입력 오류">{error.fieldErrors.map((item) => {
+    const label = labels?.[item.field] ?? fieldLabels[item.field]
+    return <li key={`${item.field}-${item.code}`}>{label ? <><b>{label}</b>: {item.message}</> : item.message}</li>
+  })}</ul>
 }

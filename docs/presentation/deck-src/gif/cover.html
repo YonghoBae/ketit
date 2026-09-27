@@ -1,0 +1,119 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.css">
+<style>
+  :root{--f:Pretendard,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;--g:#0EA668;--mute:#9DA39E}
+  *{margin:0;box-sizing:border-box}
+  html,body{width:1920px;height:1080px;background:#0B0B0B;overflow:hidden}
+  body{font-family:var(--f);color:#fff;-webkit-font-smoothing:antialiased}
+  .abs{position:absolute}
+  #stage{position:absolute;inset:0;perspective:2200px;perspective-origin:1355px 540px}
+  .layer{position:absolute;inset:0;transform-style:preserve-3d}
+  .face{position:absolute;inset:0;backface-visibility:hidden;transform-origin:1430px 540px}
+  .back{transform:rotateY(180deg)}
+  svg{position:absolute;inset:0;overflow:visible}
+  .bar{position:absolute;background:#fff}
+</style></head><body>
+
+<!-- 상단 마크 -->
+<div class="abs" style="left:1500px;top:96px;width:300px;text-align:right;font-size:30px;font-weight:700;letter-spacing:-.01em">KET<span style="color:var(--g)">IT</span></div>
+<div class="abs" style="left:1500px;top:140px;width:300px;text-align:right;font-size:14px;color:#4A504B">NO. 20260928-B105</div>
+<div class="abs" style="left:800px;top:224px;width:1012px;text-align:right;font-size:38px;color:#B9BDB2">공연 티켓 중고거래</div>
+
+<div id="stage">
+  <!-- 본권 -->
+  <div class="layer" id="body">
+    <svg width="1920" height="1080"><path id="pA" fill="none" stroke="#fff" stroke-width="5"/>
+      <line x1="1355" y1="383" x2="1355" y2="698" stroke="#fff" stroke-width="5" stroke-dasharray="16 14"/></svg>
+    <div class="abs" style="left:168px;top:386px;font-size:26px;font-weight:700">SSAFY 특화 프로젝트</div>
+    <div class="abs" style="left:164px;top:432px;font-size:134px;font-weight:800;letter-spacing:-.02em;line-height:1">KET<span style="color:var(--g)">IT</span></div>
+    <div class="abs" style="left:168px;top:604px;font-size:32px">2026.09.28 MON 09:00 &nbsp;·&nbsp; 삼성화재 유성캠퍼스 105호</div>
+    <div class="abs" style="left:168px;top:656px;font-size:26px;color:var(--mute)">NO. 20260928-B105</div>
+    <div class="abs" id="bcA" style="left:1046px;top:594px;width:265px;height:90px"></div>
+  </div>
+  <!-- 반권 -->
+  <div class="layer" id="stub">
+    <div class="face front" id="stubFront">
+      <svg width="1920" height="1080">
+        <path id="pB" fill="none" stroke="#fff" stroke-width="5"/>
+        <line x1="1355" y1="383" x2="1355" y2="698" stroke="#fff" stroke-width="5" stroke-dasharray="16 14"/>
+      </svg>
+      <div class="abs" style="left:1400px;top:424px;width:375px;text-align:center;font-size:37px;font-weight:800;letter-spacing:.02em">ADMIT ONE</div>
+      <div class="abs" id="bcB" style="left:1441px;top:502px;width:291px;height:90px"></div>
+      <div class="abs" style="left:1400px;top:610px;width:375px;text-align:center;font-size:32px;font-weight:700">105호</div>
+    </div>
+    <div class="face back" id="stubBack">
+      <svg width="1920" height="1080"><path id="pB2" fill="#0B0B0B" stroke="#fff" stroke-width="5"/></svg>
+      <div class="abs" style="left:1400px;top:520px;width:375px;text-align:center;font-size:30px;font-weight:700;color:#2F3630">KETIT</div>
+    </div>
+  </div>
+</div>
+
+<div class="abs" style="left:108px;top:896px;font-size:44px;font-weight:800">B105 팀</div>
+<div class="abs" style="left:108px;top:960px;font-size:32px">배용호 · 최민서 · 오승주 · 장우창 · 하수연 · 전주현</div>
+
+<script>
+const TY=336,BY=745,TEAR=1355,R=22,NR=33,K=R*0.5523,NK=NR*0.5523;
+const A=`M ${TEAR} ${TY+NR} C ${TEAR-NK} ${TY+NR}, ${TEAR-NR} ${TY+NK}, ${TEAR-NR} ${TY}`
+ + ` L 130 ${TY} C ${130-K} ${TY}, 108 ${TY+R-K}, 108 ${TY+R} L 108 ${BY-R}`
+ + ` C 108 ${BY-R+K}, ${130-K} ${BY}, 130 ${BY} L ${TEAR-NR} ${BY}`
+ + ` C ${TEAR-NR} ${BY-NK}, ${TEAR-NK} ${BY-NR}, ${TEAR} ${BY-NR}`;
+const B=`M ${TEAR} ${TY+NR} C ${TEAR+NK} ${TY+NR}, ${TEAR+NR} ${TY+NK}, ${TEAR+NR} ${TY}`
+ + ` L 1790 ${TY} C ${1790+K} ${TY}, 1812 ${TY+R-K}, 1812 ${TY+R} L 1812 ${BY-R}`
+ + ` C 1812 ${BY-R+K}, ${1790+K} ${BY}, 1790 ${BY} L ${TEAR+NR} ${BY}`
+ + ` C ${TEAR+NR} ${BY-NK}, ${TEAR+NK} ${BY-NR}, ${TEAR} ${BY-NR}`;
+pA.setAttribute('d',A); pB.setAttribute('d',B); pB2.setAttribute('d',B+' Z');
+
+const W=[4,8,4,12,4,6,10,4,8,4,12,6,4,10,4,8,12,4,6,4];
+function bc(el,w,h){ const sum=W.reduce((a,b)=>a+b,0), gap=(w-sum)/(W.length-1); let x=0;
+  W.forEach(bw=>{ const d=document.createElement('div'); d.className='bar';
+    d.style.cssText=`left:${x}px;top:0;width:${bw}px;height:${h}px`; el.appendChild(d); x+=bw+gap; }); }
+bc(bcA,265,90); bc(bcB,291,90);
+
+// ---- 타임라인 -------------------------------------------------------------
+// 공통: 대기 / 당김 / 끊김.  그 뒤가 갈린다.
+//  A  반권이 한 바퀴 구른 뒤 오른쪽에 내려앉는다
+//  B  반권은 날아가며 사라지고, 본권이 가운데로 미끄러진다
+const HOLD=200, T1=260, T2=130;
+const V = new URLSearchParams(location.search).get('v') || 'a';
+
+const K0={tx:0, ty:0, tz:0, rz:0,    ry:0,   rx:0};
+const K1={tx:10,ty:-6,tz:0, rz:1.5,  ry:-8,  rx:0};
+const K2={tx:26,ty:12,tz:0, rz:-3.5, ry:-22, rx:3};
+const A3={tx:132,ty:2, tz:-150,rz:12, ry:-215,rx:10}, A4={tx:78,ty:38,tz:-300,rz:-6,ry:-360,rx:0};
+const B3={tx:330,ty:126,tz:-120,rz:19,ry:-260,rx:14};
+const T3 = V==='a' ? 450 : 650, T4 = V==='a' ? 420 : 0;
+const GLIDE_AT = HOLD+T1+T2+60, GLIDE_D = 760, GLIDE_X = 228;  // B: 본권 중앙 정렬
+
+const eOut=u=>1-Math.pow(1-u,3), eIn=u=>u*u, eOut2=u=>1-Math.pow(1-u,2.2),
+      eIn2=u=>Math.pow(u,1.7), lin=u=>u;
+const SEG = V==='a' ? [[T1,K1,eOut],[T2,K2,eIn],[T3,A3,lin],[T4,A4,eOut2]]
+                    : [[T1,K1,eOut],[T2,K2,eIn],[T3,B3,eIn2]];
+const mix=(a,b,u)=>{const o={};for(const k in a)o[k]=a[k]+(b[k]-a[k])*u;return o;};
+
+function at(ms){
+  let s=K0, prev=K0, t=ms-HOLD, op=1;
+  if(t>=0){
+    let done=false;
+    for(const [d,to,ez] of SEG){
+      if(!d) continue;
+      if(t<d){ s=mix(prev,to,ez(t/d)); if(V==='b'&&to===B3){const u=t/d; op=u<0.4?1:1-(u-0.4)/0.6;} done=true; break; }
+      t-=d; prev=to; s=to;
+    }
+    if(!done && V==='b') op=0;
+  }
+  stub.style.transform=`translate3d(${s.tx}px,${s.ty}px,${s.tz}px) `
+    +`rotateZ(${s.rz}deg) rotateY(${s.ry}deg) rotateX(${s.rx}deg)`;
+  stub.style.transformOrigin='1430px 540px';
+  stubFront.style.opacity=op; stubBack.style.opacity=op;
+
+  // 본권 — 당길 땐 딸려 가고, 끊기는 순간 감쇠 진동. B는 이어서 가운데로.
+  let bx=0,by=0;
+  if(ms>=HOLD && ms<HOLD+T1)      bx=-3*eOut((ms-HOLD)/T1);
+  else if(ms>=HOLD+T1){ const u=(ms-HOLD-T1)/260; if(u<1){ const d=Math.exp(-4*u);
+    bx=-3*d*Math.cos(u*14); by=2.4*d*Math.sin(u*14); } }
+  if(V==='b' && ms>GLIDE_AT) bx += GLIDE_X*eOut2(Math.min(1,(ms-GLIDE_AT)/GLIDE_D));
+  body.style.transform=`translate3d(${bx}px,${by}px,0)`;
+}
+at(parseFloat(new URLSearchParams(location.search).get('t')||'0'));
+document.documentElement.setAttribute('data-ready','1');
+</script></body></html>

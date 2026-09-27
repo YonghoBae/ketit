@@ -33,6 +33,13 @@ public class AgentValidator {
 
     /** 단가는 1,000원 단위다. {@code quantity >= 1}과 함께 승인 금액 하한 2원을 보장한다(ERD §4.5). */
     private static final int UNIT_PRICE_STEP = 1_000;
+    /** 한 번의 자동구매에 과도한 승인 한도가 걸리지 않도록 장당 가격을 1,000만원으로 제한한다. */
+    private static final int MAX_UNIT_PRICE = 10_000_000;
+    /** 판매 매물의 등록 상한과 같다. 이를 넘으면 매칭 가능한 매물이 존재할 수 없다. */
+    private static final int MAX_QUANTITY = 20;
+
+    /** 구역 조건 개수 상한({@code AP-REG-009}). 후보 없는 공연에서 직접 적을 때의 한계이기도 하다. */
+    private static final int MAX_ZONES = 10;
 
     private static final Set<String> SEAT_TYPES = Set.of("RESERVED", "STANDING");
     private static final Set<String> DELIVERY_METHODS = Set.of("PIN", "ONSITE", "SHIPPING", "OTHER");
@@ -93,13 +100,13 @@ public class AgentValidator {
 
     private void validatePrices(Candidate c, List<FieldErrorItem> errors) {
         Integer price = c.maxUnitPrice();
-        if (price == null || price < UNIT_PRICE_STEP || price % UNIT_PRICE_STEP != 0) {
+        if (price == null || price < UNIT_PRICE_STEP || price > MAX_UNIT_PRICE || price % UNIT_PRICE_STEP != 0) {
             errors.add(new FieldErrorItem("maxUnitPrice", "MAX_UNIT_PRICE_INVALID",
-                    "장당 최대가격은 1,000원 단위로 입력해 주세요."));
+                    "장당 최대가격은 1,000원 단위로 1,000만원까지 입력해 주세요."));
         }
         Integer quantity = c.quantity();
-        if (quantity == null || quantity < 1) {
-            errors.add(new FieldErrorItem("quantity", "QUANTITY_INVALID", "매수는 1 이상이어야 합니다."));
+        if (quantity == null || quantity < 1 || quantity > MAX_QUANTITY) {
+            errors.add(new FieldErrorItem("quantity", "QUANTITY_INVALID", "매수는 1 이상 20 이하여야 합니다."));
         }
     }
 
@@ -113,22 +120,113 @@ public class AgentValidator {
             errors.add(new FieldErrorItem("seatGrades", "SEAT_GRADE_INVALID",
                     "좌석등급 조건은 비우려면 빈 배열을 보내 주세요."));
         }
-        if (c.floors() == null) {
-            errors.add(new FieldErrorItem("floors", "SEAT_GRADE_INVALID",
-                    "층 조건은 비우려면 빈 배열을 보내 주세요."));
-        } else if (!c.floors().isEmpty() && !"RESERVED".equals(seatType)) {
-            // 스탠딩에는 층 개념이 없다(설계 §7.2).
-            errors.add(new FieldErrorItem("floors", "FLOOR_REQUIRES_RESERVED_SEAT_TYPE",
-                    "층 조건은 지정석을 선택했을 때만 쓸 수 있습니다."));
+        validateFloors(c, seatType, errors);
+        if (c.zones() == null) {
+            errors.add(new FieldErrorItem("zones", "ZONE_INVALID",
+                    "구역 조건은 비우려면 빈 배열을 보내 주세요."));
+        } else if (c.zones().size() > MAX_ZONES) {
+            // 화면은 후보 목록에서 고르게 하지만(AP-REG-009) 후보가 없는 공연은 직접 적는다.
+            // 그때 몇 개까지인지는 서버가 정한다 — 화면 규칙만 있으면 다른 클라이언트가 안 지킨다.
+            errors.add(new FieldErrorItem("zones", "ZONE_INVALID",
+                    "구역 조건은 최대 " + MAX_ZONES + "개까지 걸 수 있습니다."));
+        } else if (c.zones().stream().anyMatch(zone -> zone == null || zone.isBlank() || zone.length() > 30)) {
+            // 구역은 listing.zone 문자열과 정확히 일치로 대조한다. 빈 문자열은 값이 아니다.
+            errors.add(new FieldErrorItem("zones", "ZONE_INVALID",
+                    "구역 값은 30자 이하의 문자열이어야 합니다."));
         }
-        if (c.maxFrontNumber() != null && seatType == null) {
-            // 앞번호가 좌석번호인지 입장번호인지 좌석유형 없이는 정해지지 않는다.
-            errors.add(new FieldErrorItem("maxFrontNumber", "FRONT_NUMBER_REQUIRES_SEAT_TYPE",
-                    "앞번호 상한은 좌석유형을 선택했을 때만 입력할 수 있습니다."));
-        }
+        validateRows(c, seatType, errors);
+        validateFrontNumbers(c, seatType, errors);
         if (c.adjacentOnly() && !("RESERVED".equals(seatType) && c.quantity() != null && c.quantity() >= 2)) {
             errors.add(new FieldErrorItem("adjacentOnly", "ADJACENCY_NOT_APPLICABLE",
                     "연석 조건은 지정석 2매 이상에서만 쓸 수 있습니다."));
+        }
+    }
+
+    /**
+     * 층 범위. 지정석에만 있다 — {@code listing.floor}는 {@code RESERVED} 필수·{@code STANDING}
+     * NULL이다(ERD §3.6).
+     *
+     * <p><b>후보 목록과 대조하지 않는다.</b> 그 공연에 지금 그런 층의 매물이 있는지는 보지 않는다 —
+     * 에이전트는 아직 오지 않은 매물을 기다리는 것이라, 지금 없는 층이라고 막으면 매물이 하나도
+     * 없는 공연에는 층을 걸 수 없게 된다({@code AP-REG-009}). 없는 층을 적으면 안 잡힐 뿐이다.
+     */
+    private void validateFloors(Candidate c, String seatType, List<FieldErrorItem> errors) {
+        Integer min = c.minFloor();
+        Integer max = c.maxFloor();
+        if (min == null && max == null) {
+            return;
+        }
+        if (!"RESERVED".equals(seatType)) {
+            errors.add(new FieldErrorItem("minFloor", "FLOOR_REQUIRES_RESERVED_SEAT_TYPE",
+                    "층 조건은 지정석을 선택했을 때만 쓸 수 있습니다."));
+            return;
+        }
+        // 상한은 listing.floor가 담을 수 있는 범위와 같게만 둔다(ERD §3.6).
+        if (outsideFloorBounds(min) || outsideFloorBounds(max)) {
+            errors.add(new FieldErrorItem("minFloor", "FLOOR_RANGE_INVALID",
+                    "층은 -10에서 99 사이여야 합니다."));
+            return;
+        }
+        if (min != null && max != null && min > max) {
+            errors.add(new FieldErrorItem("minFloor", "FLOOR_RANGE_INVALID",
+                    "층 하한은 상한보다 클 수 없습니다."));
+        }
+    }
+
+    private static boolean outsideFloorBounds(Integer floor) {
+        return floor != null && (floor < -10 || floor > 99);
+    }
+
+    /**
+     * 열 범위. 지정석에만 있다 — {@code row_no}는 {@code RESERVED} 필수·{@code STANDING} NULL이다
+     * (ERD §3.6).
+     *
+     * <p>여기서 "숫자 열만 걸린다"를 검증하지는 않는다. 그것은 구매자 입력의 문제가 아니라 매물
+     * 쪽 판정이며({@code AP-MATCH-005}), 조건 자체는 정수 범위로 언제나 정상이다.
+     */
+    private void validateRows(Candidate c, String seatType, List<FieldErrorItem> errors) {
+        Integer min = c.minRowNo();
+        Integer max = c.maxRowNo();
+        if (min == null && max == null) {
+            return;
+        }
+        if (!"RESERVED".equals(seatType)) {
+            errors.add(new FieldErrorItem("minRowNo", "ROW_REQUIRES_RESERVED_SEAT_TYPE",
+                    "열 조건은 지정석을 선택했을 때만 쓸 수 있습니다."));
+            return;
+        }
+        if ((min != null && min < 1) || (max != null && max < 1)) {
+            errors.add(new FieldErrorItem("minRowNo", "ROW_RANGE_INVALID", "열은 1 이상이어야 합니다."));
+            return;
+        }
+        if (min != null && max != null && min > max) {
+            errors.add(new FieldErrorItem("minRowNo", "ROW_RANGE_INVALID",
+                    "열 하한은 상한보다 클 수 없습니다."));
+        }
+    }
+
+    /**
+     * 앞번호 범위. 하한·상한 모두 좌석유형을 골랐을 때만 쓸 수 있고, 둘 다 있으면 하한 ≤ 상한이다
+     * ({@code AP-REG-001}).
+     *
+     * <p>좌석유형 없이는 앞번호가 좌석번호인지 입장번호인지 정해지지 않는다(설계 §7.2).
+     */
+    private void validateFrontNumbers(Candidate c, String seatType, List<FieldErrorItem> errors) {
+        Integer min = c.minFrontNumber();
+        Integer max = c.maxFrontNumber();
+        if ((min != null || max != null) && seatType == null) {
+            errors.add(new FieldErrorItem("maxFrontNumber", "FRONT_NUMBER_REQUIRES_SEAT_TYPE",
+                    "앞번호 조건은 좌석유형을 선택했을 때만 입력할 수 있습니다."));
+            return;
+        }
+        if ((min != null && min < 1) || (max != null && max < 1)) {
+            errors.add(new FieldErrorItem("minFrontNumber", "FRONT_NUMBER_RANGE_INVALID",
+                    "앞번호는 1 이상이어야 합니다."));
+            return;
+        }
+        if (min != null && max != null && min > max) {
+            errors.add(new FieldErrorItem("minFrontNumber", "FRONT_NUMBER_RANGE_INVALID",
+                    "앞번호 하한은 상한보다 클 수 없습니다."));
         }
     }
 
@@ -208,7 +306,12 @@ public class AgentValidator {
             Long paymentMethodId,
             String seatType,
             List<String> seatGrades,
-            List<Integer> floors,
+            Integer minFloor,
+            Integer maxFloor,
+            List<String> zones,
+            Integer minRowNo,
+            Integer maxRowNo,
+            Integer minFrontNumber,
             Integer maxFrontNumber,
             boolean adjacentOnly,
             List<String> deliveryMethods,

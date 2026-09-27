@@ -40,7 +40,7 @@ public class SsafyGatewayConfig {
     @ConditionalOnProperty(prefix = "getit.ssafy", name = "api-key")
     public AccountAuthGateway ssafyAccountAuthGateway(SsafyProperties properties) {
         log.info("SSAFY 금융망 계좌 인증 게이트웨이를 사용한다. baseUrl={}", properties.baseUrl());
-        return new SsafyAccountAuthGateway(client(properties));
+        return new SsafyAccountAuthGateway(client(properties), properties.demandDepositProduct());
     }
 
     /**

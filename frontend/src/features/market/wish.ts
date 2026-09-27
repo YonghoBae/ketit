@@ -2,6 +2,11 @@ import { useCallback, useEffect, useState } from 'react'
 import { catalogApi } from '../../api/catalog'
 import { useAuth } from '../../auth/AuthProvider'
 
+/** 비로그인 찜 클릭이 로그인 화면(`AuthPage`의 `state.notice`)에 남기는 안내. 목록 하트와 상세 찜 버튼이 같이 쓴다. */
+export const WISH_LOGIN_NOTICE = '로그인하면 공연을 찜할 수 있어요.'
+
+const EMPTY_WISHED = new Set<number>()
+
 /**
  * 목록 화면의 찜 상태(`PERF-WISH-001`).
  *
@@ -14,16 +19,14 @@ import { useAuth } from '../../auth/AuthProvider'
  */
 export function useWishedIds() {
   const { token } = useAuth()
-  const [wished, setWished] = useState<Set<number>>(new Set())
+  const [state, setState] = useState<{ token: string | null; wished: Set<number> }>({ token, wished: new Set() })
+  const wished = state.token === token ? state.wished : EMPTY_WISHED
 
   useEffect(() => {
-    if (!token) {
-      setWished(new Set())
-      return
-    }
+    if (!token) return
     const controller = new AbortController()
     catalogApi.wishedIds(token, controller.signal)
-      .then((res) => setWished(new Set(res.performanceIds)))
+      .then((res) => setState({ token, wished: new Set(res.performanceIds) }))
       .catch(() => {})
     return () => controller.abort()
   }, [token])
@@ -35,18 +38,18 @@ export function useWishedIds() {
     (performanceId: number) => {
       if (!token) return
       const next = !wished.has(performanceId)
-      setWished((current) => {
-        const copy = new Set(current)
+      setState((current) => {
+        const copy = new Set(current.token === token ? current.wished : [])
         if (next) copy.add(performanceId)
         else copy.delete(performanceId)
-        return copy
+        return { token, wished: copy }
       })
       void catalogApi.wishPerformance(token, performanceId, next).catch(() => {
-        setWished((current) => {
-          const copy = new Set(current)
+        setState((current) => {
+          const copy = new Set(current.token === token ? current.wished : [])
           if (next) copy.delete(performanceId)
           else copy.add(performanceId)
-          return copy
+          return { token, wished: copy }
         })
       })
     },

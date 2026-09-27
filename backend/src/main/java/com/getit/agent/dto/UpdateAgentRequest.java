@@ -33,8 +33,23 @@ public class UpdateAgentRequest {
     private List<String> seatGrades;
     private boolean seatGradesPresent;
 
-    private List<Integer> floors;
-    private boolean floorsPresent;
+    private Integer minFloor;
+    private boolean minFloorPresent;
+
+    private Integer maxFloor;
+    private boolean maxFloorPresent;
+
+    private List<String> zones;
+    private boolean zonesPresent;
+
+    private Integer minRowNo;
+    private boolean minRowNoPresent;
+
+    private Integer maxRowNo;
+    private boolean maxRowNoPresent;
+
+    private Integer minFrontNumber;
+    private boolean minFrontNumberPresent;
 
     private Integer maxFrontNumber;
     private boolean maxFrontNumberPresent;
@@ -124,17 +139,82 @@ public class UpdateAgentRequest {
         return seatGradesPresent;
     }
 
-    public List<Integer> getFloors() {
-        return floors;
+    public Integer getMinFloor() {
+        return minFloor;
     }
 
-    public void setFloors(List<Integer> value) {
-        this.floors = value;
-        this.floorsPresent = true;
+    public void setMinFloor(Integer value) {
+        this.minFloor = value;
+        this.minFloorPresent = true;
     }
 
-    public boolean hasFloors() {
-        return floorsPresent;
+    public boolean hasMinFloor() {
+        return minFloorPresent;
+    }
+
+    public Integer getMaxFloor() {
+        return maxFloor;
+    }
+
+    public void setMaxFloor(Integer value) {
+        this.maxFloor = value;
+        this.maxFloorPresent = true;
+    }
+
+    public boolean hasMaxFloor() {
+        return maxFloorPresent;
+    }
+
+    public List<String> getZones() {
+        return zones;
+    }
+
+    public void setZones(List<String> value) {
+        this.zones = value;
+        this.zonesPresent = true;
+    }
+
+    public boolean hasZones() {
+        return zonesPresent;
+    }
+
+    public Integer getMinRowNo() {
+        return minRowNo;
+    }
+
+    public void setMinRowNo(Integer value) {
+        this.minRowNo = value;
+        this.minRowNoPresent = true;
+    }
+
+    public boolean hasMinRowNo() {
+        return minRowNoPresent;
+    }
+
+    public Integer getMaxRowNo() {
+        return maxRowNo;
+    }
+
+    public void setMaxRowNo(Integer value) {
+        this.maxRowNo = value;
+        this.maxRowNoPresent = true;
+    }
+
+    public boolean hasMaxRowNo() {
+        return maxRowNoPresent;
+    }
+
+    public Integer getMinFrontNumber() {
+        return minFrontNumber;
+    }
+
+    public void setMinFrontNumber(Integer value) {
+        this.minFrontNumber = value;
+        this.minFrontNumberPresent = true;
+    }
+
+    public boolean hasMinFrontNumber() {
+        return minFrontNumberPresent;
     }
 
     public Integer getMaxFrontNumber() {

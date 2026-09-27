@@ -4,14 +4,18 @@ import Brand from './Brand'
 import Button from '../features/common/Button'
 import { buttonClass } from '../features/common/buttonStyles'
 import TextField from '../features/common/TextField'
-import { BellIcon, PlusIcon, UserIcon } from './icons'
+import LogoutConfirmModal from '../features/common/LogoutConfirmModal'
+import { PlusIcon, UserIcon } from './icons'
+import NotificationBell from './NotificationBell'
+import { notificationLabel } from './notificationBellLabel'
+import { useUnreadNotifications } from '../features/notifications/unreadNotificationsContext'
 import { isNavActive } from './navActive'
 import { useAuth } from '../auth/AuthProvider'
 
 const links = [
   { to: '/', label: '마켓' },
-  { to: '/lastcall?view=calendar', label: '라스트콜 달력' },
-  { to: '/search', label: '검색' },
+  { to: '/lastcall?view=calendar', label: '임박 공연 달력' },
+  { to: '/search', label: '티켓 검색' },
   { to: '/agents', label: '자동구매' },
   { to: '/chat', label: '채팅' },
 ]
@@ -23,8 +27,11 @@ export default function DesktopHeader() {
   const { pathname } = location
   const navigate = useNavigate()
   const { token, logout } = useAuth()
+  const { unreadCount } = useUnreadNotifications()
   const [query, setQuery] = useState('')
   const composing = useRef(false)
+  /** 로그아웃은 MY 홈과 같은 확인을 한 번 더 받는다. 바로 옆 MY 링크를 누르려다 잘못 눌리기 쉽다. */
+  const [confirmingLogout, setConfirmingLogout] = useState(false)
   const signOut = async () => {
     const request = logout()
     navigate('/', { replace: true })
@@ -51,7 +58,7 @@ export default function DesktopHeader() {
           })}
         </nav>
         <form role="search" aria-label="헤더 티켓 검색" className="ml-auto hidden w-[300px] min-w-0 items-end gap-2 xl:flex" onSubmit={(event) => { event.preventDefault(); if (!composing.current) navigate(`/search${query.trim() ? `?q=${encodeURIComponent(query.trim())}` : ''}`) }}>
-          <div className="min-w-0 [&_label]:sr-only"><TextField label="공연명, 아티스트 검색" type="search" value={query} onChange={(event) => setQuery(event.target.value)} onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }} onKeyDown={(event) => { if (event.key === 'Enter' && (composing.current || event.nativeEvent.isComposing)) event.preventDefault() }} placeholder="공연명, 아티스트 검색" /></div>
+          <div className="min-w-0 [&_label]:sr-only"><TextField label="공연명으로 검색" type="search" value={query} maxLength={200} onChange={(event) => setQuery(event.target.value)} onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }} onKeyDown={(event) => { if (event.key === 'Enter' && (composing.current || event.nativeEvent.isComposing)) event.preventDefault() }} placeholder="공연명으로 검색" /></div>
           <Button type="submit" variant="secondary">검색</Button>
         </form>
         <div className="ml-auto flex items-center gap-2">
@@ -62,8 +69,8 @@ export default function DesktopHeader() {
             <PlusIcon className="size-3 stroke-[2.5]" />
             판매
           </Link>
-          <Link to="/notifications" aria-label="알림" className={iconButton}>
-            <BellIcon />
+          <Link to="/notifications" aria-label={notificationLabel(unreadCount)} className={iconButton}>
+            <NotificationBell />
           </Link>
           {token ? <>
             <Link
@@ -76,7 +83,8 @@ export default function DesktopHeader() {
               <UserIcon className="size-4" />
               MY
             </Link>
-            <button type="button" className="min-h-11 px-2 text-xs font-semibold text-ink-secondary" onClick={() => void signOut()}>로그아웃</button>
+            <button type="button" className="min-h-11 px-2 text-xs font-semibold text-ink-secondary" onClick={() => setConfirmingLogout(true)}>로그아웃</button>
+            <LogoutConfirmModal open={confirmingLogout} onCancel={() => setConfirmingLogout(false)} onConfirm={() => { setConfirmingLogout(false); void signOut() }} />
           </> : (
             <Link to="/login" state={{ from: `${pathname}${location.search}` }} className="flex min-h-11 items-center gap-1.5 px-2 text-xs font-semibold text-ink-secondary">
               <UserIcon className="size-4" /> 로그인

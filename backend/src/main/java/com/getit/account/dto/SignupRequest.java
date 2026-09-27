@@ -24,9 +24,20 @@ import jakarta.validation.constraints.Size;
  * <b>존재하지 않는다</b>. 권한 승격 경로를 만들지 않기 위한 것이다({@code ACC-AUTH-004}).
  */
 public record SignupRequest(
-        @NotBlank @Email @Size(max = 120) String email,
-        @NotBlank @Size(min = 8, max = 72) String password,
-        @NotBlank @Size(min = 1, max = 30) String nickname,
-        @NotNull Long phoneVerificationId,
-        @NotBlank String code) {
+        @NotBlank(message = "이메일을 입력해 주세요.")
+        @Email(message = "이메일 형식이 올바르지 않습니다.")
+        @Size(max = 120, message = "이메일은 120자 이하로 입력해 주세요.")
+        String email,
+
+        @NotBlank(message = "비밀번호를 입력해 주세요.")
+        @Size(min = 8, max = 72, message = "비밀번호는 8자 이상 72자 이하로 입력해 주세요.")
+        String password,
+
+        @NotBlank(message = "닉네임을 입력해 주세요.")
+        @Size(min = 1, max = 30, message = "닉네임은 30자 이하로 입력해 주세요.")
+        String nickname,
+
+        @NotNull(message = "휴대전화 인증을 먼저 완료해 주세요.") Long phoneVerificationId,
+
+        @NotBlank(message = "인증 문자로 받은 코드를 입력해 주세요.") String code) {
 }

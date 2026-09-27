@@ -30,24 +30,43 @@ public class TicketOcrService {
             JsonNode node = extraction.get();
             if (!node.isObject() || node.size() != KEYS.size() || !node.propertyNames().containsAll(KEYS)) return OcrResponse.empty();
             String query = text(node, "performanceQuery", 200);
-            if (query == null) return OcrResponse.empty();
-            String normalized = normalize(query);
-            if (normalized.isBlank()) return OcrResponse.empty();
-            var match = jdbc.sql("SELECT id,title FROM performance ORDER BY id")
-                    .query((rs, n) -> new PerformanceMatch(rs.getLong("id"), rs.getString("title"), score(normalized, normalize(rs.getString("title")))))
-                    .list().stream().filter(p -> p.score() >= 0.65).max(Comparator.comparingDouble(PerformanceMatch::score));
-            if (match.isEmpty()) return OcrResponse.empty();
+            PerformanceMatch match = null;
+            if (query != null) {
+                String normalized = normalize(query);
+                if (!normalized.isBlank()) {
+                    List<PerformanceMatch> candidates = jdbc.sql("SELECT id,title FROM performance ORDER BY id")
+                            .query((rs, n) -> {
+                                String title = rs.getString("title");
+                                return new PerformanceMatch(rs.getLong("id"), title, matchScore(query, title));
+                            })
+                            .list().stream().filter(p -> p.score() >= 0.65)
+                            .sorted(Comparator.comparingDouble(PerformanceMatch::score).reversed()).toList();
+                    // 지역만 다른 같은 공연처럼 동점에 가까운 후보가 둘이면 임의로 고르지 않는다.
+                    if (!candidates.isEmpty() && (candidates.size() == 1
+                            || candidates.get(0).score() - candidates.get(1).score() >= 0.05)) {
+                        match = candidates.get(0);
+                    }
+                }
+            }
+            // 좌석과 회차는 선택된 공연에 종속된다. 카탈로그 공연을 특정하지 못한 값을
+            // 보존하면 사용자가 전혀 다른 공연을 검색해 선택해도 그 티켓의 좌석이 적용된다.
+            // LIST-OCR-004 계약대로 공연 매칭 실패는 전체 판독 실패로 취급한다.
+            if (match == null) return OcrResponse.empty();
             String seatType = text(node, "seatType", 20);
             if (seatType != null && !Set.of("RESERVED", "STANDING").contains(seatType)) return OcrResponse.empty();
             String date = text(node, "sessionStartsAt", 50);
             OffsetDateTime starts = date == null ? null : Kst.at(OffsetDateTime.parse(date).toInstant());
             String grade = text(node, "seatGrade", 30);
+            // 쉼표가 든 구역은 등록 자체가 거부된다(LIST-REG-004). 판독값으로 채워 두면 판매자가
+            // 적지도 않은 값 때문에 422를 받으므로 여기서 못 읽은 것으로 친다 — 이 서비스가 확신
+            // 없는 값을 null로 두는 것과 같은 처리이고, 구역은 선택 항목이라 비어도 등록된다.
             String zone = text(node, "zone", 30);
+            if (zone != null && zone.contains(",")) zone = null;
             Integer floor = integer(node, "floor"), row = integer(node, "rowNo"), face = integer(node, "faceValue");
             List<Integer> seats = numbers(node, "seatNumbers"), entry = numbers(node, "entryNo");
             if (face != null && face <= 0) return OcrResponse.empty();
             boolean reserved = "RESERVED".equals(seatType), standing = "STANDING".equals(seatType);
-            return new OcrResponse(match.get().id(), match.get().title(), starts, seatType,
+            return new OcrResponse(match == null ? null : match.id(), match == null ? null : match.title(), starts, seatType,
                     seatType == null ? null : grade, reserved ? floor : null, reserved ? zone : null,
                     reserved ? row : null, reserved ? seats : null, standing ? entry : null, face);
         } catch (RuntimeException e) {
@@ -83,6 +102,25 @@ public class TicketOcrService {
 
     private static String normalize(String value) {
         return Normalizer.normalize(value, Normalizer.Form.NFKC).toLowerCase(java.util.Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]", "");
+    }
+
+    /**
+     * 티켓에는 "뮤지컬" 같은 장르 표기가 붙고, 카탈로그에는 "[대전]" 같은 지역 표기가
+     * 붙는 경우가 많다. 전체 문자열 편집거리만 비교하면 같은 공연도 매칭에서 탈락하므로
+     * 카탈로그 제목의 괄호 수식어를 뺀 핵심 제목이 OCR 문구에 포함되는지도 함께 본다.
+     */
+    static double matchScore(String query, String title) {
+        String normalizedQuery = normalize(query);
+        String normalizedTitle = normalize(title);
+        double similarity = score(normalizedQuery, normalizedTitle);
+        if (normalizedQuery.contains(normalizedTitle) || normalizedTitle.contains(normalizedQuery)) {
+            similarity = Math.max(similarity, 0.98);
+        }
+        String coreTitle = normalize(title.replaceAll("[\\[（(].*?[\\]）)]", " "));
+        if (coreTitle.length() >= 3 && normalizedQuery.contains(coreTitle)) {
+            similarity = Math.max(similarity, 0.9);
+        }
+        return similarity;
     }
 
     static double score(String left, String right) {

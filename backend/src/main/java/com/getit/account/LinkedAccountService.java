@@ -38,7 +38,7 @@ import org.springframework.stereotype.Service;
 public class LinkedAccountService {
 
     /** 입금 적요에 실리는 서비스 상수. 사용자 입력이 아니고 저장하지도 않는다(ERD §3.4). */
-    private static final String AUTH_TEXT = "GETIT";
+    static final String AUTH_TEXT = "GETIT";
 
     /** {@code ACC-BANK-003}. 이 횟수만큼 실패하면 폐기되어 정답으로도 통과하지 않는다. */
     private static final int MAX_CHECK_FAILURES = 5;
@@ -71,7 +71,16 @@ public class LinkedAccountService {
      * 근거가 남는다.
      */
     public LinkedAccountResponse link(LinkAccountRequest request) {
-        Long userId = currentUserProvider.requireUserId();
+        return link(currentUserProvider.requireUserId(), request);
+    }
+
+    /**
+     * 같은 절차를 회원을 지정해 실행한다. 가입 시 데모 계좌 자동 개설이 쓴다
+     * ({@code S15P21B105-248}) — 그 시점에는 인증된 요청이 없어 {@link CurrentUserProvider}를
+     * 쓸 수 없다. <b>절차와 마커 규율은 위와 완전히 같다</b>; 규칙을 두 벌 두지 않으려고
+     * 본문을 여기 한 곳에만 둔다.
+     */
+    LinkedAccountResponse link(Long userId, LinkAccountRequest request) {
         if (linkedAccountRepository.existsByUserIdAndAccountNo(userId, request.accountNo())) {
             throw LinkedAccountErrors.duplicate();
         }
@@ -79,7 +88,7 @@ public class LinkedAccountService {
         // 1. 사용자 키. 마커 없이 부른다 — 재시도해도 같은 값이고 돈이 움직이지 않는다.
         String userKey = transactions.currentUserKey(userId);
         if (userKey == null) {
-            userKey = gateway.ensureUserKey(transactions.emailOf(userId));
+            userKey = gateway.ensureUserKey(transactions.providerUserId(userId));
             transactions.storeUserKey(userId, userKey);
         }
 
@@ -116,10 +125,17 @@ public class LinkedAccountService {
      * 이체할 곳을 잃는다 — 휴대전화 교체와 갈리는 지점이다.
      */
     public LinkedAccountResponse verify(Long linkedAccountId, VerifyAuthCodeRequest request) {
-        Long userId = currentUserProvider.requireUserId();
         LinkedAccount account = linkedAccountRepository.findById(linkedAccountId)
                 .orElseThrow(LinkedAccountErrors::notFound);
         currentUserProvider.requireOwner(account.getUserId());
+        return verify(account.getUserId(), linkedAccountId, request);
+    }
+
+    /** {@link #link(Long, LinkAccountRequest)}와 같은 이유로 열어 둔 내부 경로. 소유는 호출자가 안다. */
+    LinkedAccountResponse verify(
+            Long userId, Long linkedAccountId, VerifyAuthCodeRequest request) {
+        LinkedAccount account = linkedAccountRepository.findById(linkedAccountId)
+                .orElseThrow(LinkedAccountErrors::notFound);
         if (account.isVerified()) {
             throw LinkedAccountErrors.alreadyVerified();
         }

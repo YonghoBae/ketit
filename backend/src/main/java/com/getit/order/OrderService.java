@@ -133,6 +133,34 @@ public class OrderService {
     }
 
     /**
+     * 구매자의 티켓 수령 확인.
+     *
+     * <p>판매자의 버튼 누락 때문에 거래가 {@code PAID}에 멈추지 않도록, 실제로 티켓을 받은
+     * 구매자도 같은 전달 완료 상태를 기록할 수 있다. 이는 곧 구매확정이 아니며 정산도 만들지
+     * 않는다.
+     */
+    @Transactional
+    public OrderStateResponse markTicketReceived(Long orderId, Integer version) {
+        Long userId = currentUserProvider.requireUserId();
+        Order order = orderRepository.findById(orderId).orElseThrow(OrderErrors::orderNotFound);
+        OrderContextReader.OrderContext context = requireContext(order);
+        requireBuyer(order, userId);
+        requireVersion(version, order.getVersion());
+
+        if (!order.isPaid()) {
+            throw OrderErrors.orderNotMutable();
+        }
+        order.markTicketSent();
+        orderRepository.flush();
+
+        notificationService.notify(context.sellerId(), "ORDER_TICKET_RECEIVED", orderId,
+                "구매자가 티켓 수령을 확인했습니다",
+                "구매확정 전까지 거래 채팅을 확인해 주세요.",
+                "/trade/" + orderId);
+        return OrderStateResponse.of(order, autoConfirmAt(context));
+    }
+
+    /**
      * 구매확정({@code ESCROW-STATE-002}, {@code AP-ORDER-002}).
      *
      * <p>{@code order CONFIRMED}와 {@code settlement REQUESTED}를 <b>한 트랜잭션</b>으로

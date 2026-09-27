@@ -2,9 +2,18 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import { fileURLToPath } from 'node:url'
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [react(), tailwindcss()],
+  resolve: {
+    alias: {
+      '@route-components': fileURLToPath(new URL(
+        mode === 'test' ? './src/routeComponentsForTests.ts' : './src/routeComponents.ts',
+        import.meta.url,
+      )),
+    },
+  },
   test: {
     environment: 'jsdom',
     globals: true,
@@ -15,4 +24,4 @@ export default defineConfig({
     // (OrderChat.test.tsx의 ready()가 그 예다).
     testTimeout: 15000,
   },
-})
+}))

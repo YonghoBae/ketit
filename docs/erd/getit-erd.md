@@ -36,9 +36,11 @@
 | 엔터티 | 책임 | 소유·기록 주체 | 자동구매에서의 경계 |
 |---|---|---|---|
 | `user` | 회원, 판매자 신뢰점수, 판매 제재 상태 | 회원 본인(프로필), 제재 서비스(`seller_status`) | `seller_status`·`sell_suspended_until`이 매칭 후보와 매물 활성화를 제한한다 |
-| `performance` | KOPIS에서 주 1회 적재한 공연 마스터 | KOPIS 적재 배치 | 에이전트 조건의 최상위 축(`agent.performance_id`) |
+| `performance` | KOPIS에서 매일 밤 적재한 공연 마스터 | KOPIS 적재 배치 | 에이전트 조건의 최상위 축(`agent.performance_id`) |
 | `performance_session` | 공연 회차(날짜·시간) | 판매자가 없으면 생성, 있으면 재사용 | 회차 조건과 자동확정 기준 시각(`starts_at + 24h`)의 원본 |
-| `performance_view` | 로그인 회원의 공연 상세 조회 기록 | 조회한 회원 | 인기 목록의 유일한 근거(`PERF-VIEW-002`). 회원·공연·시각만 갖는다 |
+| `performance_view` | 로그인 회원의 공연 조회 기록(공연 상세·매물 상세, `PERF-VIEW-001`) | 조회한 회원 | 인기 목록의 유일한 근거(`PERF-VIEW-002`). 회원·공연·시각만 갖는다 |
+| `performance_view_hide` | 회원이 최근 본 목록에서 지운 공연(2026-09-26 신설, `PERF-VIEW-008`) | 그 회원 | 자동구매 흐름 밖. 조회 기록을 지우지 않고 목록에서만 빼는 표시다 — 인기 순위(`PERF-VIEW-002`)는 이 테이블을 보지 않는다 |
+| `performance_seat_zone` | 공연별 공식 구역 이름과 표시 순서(2026-09-23 신설) | 관리자 | 자동구매 흐름 밖. 매물 등록 폼의 구역 선택지다(`PERF-ZONE-003`). 에이전트의 구역 후보는 이 테이블이 아니라 매물 집계다(`AP-REG-009`) |
 | `linked_account` | 1원 인증을 마친 입금 계좌 | 계좌 소유자(판매자) | 정산 수취 계좌. 환불은 토스페이먼츠 카드 취소로 처리하므로 구매자는 이 테이블을 쓰지 않는다. `verified_at`이 NULL이면 이체 대상이 아니다 |
 | `payment_method` | 토스페이먼츠 빌링키와 마스킹 카드 정보 | 구매자·판매자 | 구매자에게는 자동구매 승인의 유일한 결제 수단이고, 판매자에게는 취소 페널티 청구 대상이다(`ESCROW-PT-001`, 2026-09-01 개정 — 매물 등록 전제조건이 됐다). 카드번호 전체와 CVC는 저장하지 않는다 |
 | `listing` | 판매 매물과 좌석·거래방식·가격 스냅샷의 원본 | 판매자 | 매칭의 대상이며 행 잠금으로 이중 판매를 막는 동시성 경계 |
@@ -121,6 +123,7 @@ erDiagram
   USER ||--o{ POINT_TRANSACTION : earns_spends
   ORDER ||--o| CANCELLATION_PENALTY : incurs
   USER ||--o{ CANCELLATION_PENALTY : owes
+  PERFORMANCE ||--o{ PERFORMANCE_SEAT_ZONE : names
 
   USER {
     bigint id PK
@@ -134,6 +137,7 @@ erDiagram
     datetime sell_suspended_until "임시 정지만"
     int point_balance
     varchar ssafy_user_key "NULL 허용. 최초 계좌 연결 시 발급"
+    varchar profile_image_key "NULL 허용. 사진 등록 시 발급"
     int version
     datetime created_at
     datetime updated_at
@@ -145,6 +149,8 @@ erDiagram
     varchar title
     varchar genre
     varchar venue_name
+    varchar cast_names "KOPIS prfcast"
+    int min_age_months "KOPIS prfage in months"
     varchar poster_url
     date starts_on
     date ends_on
@@ -152,6 +158,11 @@ erDiagram
     json seat_grade_prices "pcseguidance 파싱 결과"
     boolean seat_grade_parsed "파싱 성공 여부"
     datetime last_synced_at
+    text synopsis "소개 이미지 전사본의 줄거리"
+    blob synopsis_embedding
+    varchar synopsis_embedding_model
+    varchar synopsis_kind "STORY | INTRO"
+    varchar style_tag "대중음악 스타일"
     datetime created_at
     datetime updated_at
   }
@@ -201,6 +212,7 @@ erDiagram
     int floor
     varchar zone
     varchar row_no
+    int row_no_num "숫자 열만 파생. 비숫자는 NULL"
     json entry_no "STANDING 입장번호 배열"
     json seat_numbers "RESERVED 좌석번호 배열"
     boolean seller_attested_adjacent
@@ -237,7 +249,12 @@ erDiagram
     int quantity
     varchar seat_type
     json seat_grades
-    json floors
+    int min_floor
+    int max_floor
+    json zones
+    int min_row_no
+    int max_row_no
+    int min_front_number
     int max_front_number
     boolean adjacent_only
     json delivery_methods
@@ -429,6 +446,14 @@ erDiagram
     datetime created_at
   }
 
+  PERFORMANCE_SEAT_ZONE {
+    bigint id PK
+    bigint performance_id FK
+    varchar name "공연 안에서 유일"
+    int display_order
+    datetime created_at
+  }
+
   CHAT_ROOM {
     bigint id PK
     bigint listing_id FK
@@ -514,6 +539,7 @@ erDiagram
 | `role` | `VARCHAR(20)` | NOT NULL, DEFAULT `'USER'` | — | — | 비노출 | `USER`·`ADMIN`. 로그인 응답의 `role`이 읽는 값이다(`account-api.md` §2). **회원가입은 항상 `USER`를 만들고 `ADMIN`은 이 컬럼을 직접 쓰는 초기 데이터로만 부여한다** — 권한 승격 엔드포인트는 존재하지 않는다(`ACC-AUTH-004`). 2026-09-02 신설, 근거는 `account-api.md` §1.7 |
 | `point_balance` | `INT` | NOT NULL, DEFAULT 0 | — | — | 본인 | `point_transaction`(§3.27) 합계의 캐시(2026-09-01 신설, `ESCROW-PT-003`·`ESCROW-PT-005`). `review_score`·`encore_vibe_score`와 같은 패턴 — 원장은 별도 테이블, 여기엔 캐시값만 둔다 |
 | `ssafy_user_key` | `VARCHAR(60)` | NULL, DEFAULT NULL | — | — | **비노출** | SSAFY 금융망이 계정 생성 시 발급하는 사용자 키(랜덤 UUID). 1원 인증·예금주 조회의 요청 Header에 필요하다(2026-09-02 신설, `ACC-BANK-002`). **가입 시점에 발급하지 않는다** — 계좌 연결은 판매자만 하고 구매자는 환불이 카드 취소라 계좌가 필요 없으므로, 최초 계좌 연결(`POST /api/linked-accounts`) 시점에 발급받아 채운다. 그때까지 NULL이다. 제공자 식별자이므로 어떤 응답·로그에도 나가지 않는다 |
+| `profile_image_key` | `VARCHAR(36)` | NULL, DEFAULT NULL | — | `ux_user_profile_image_key (profile_image_key)` | 공개 | 프로필 사진 조회 키(랜덤 UUID, 2026-09-20 신설, `ACC-PROF-006`). 사진이 없으면 NULL이다. **회원 번호로 사진 주소를 만들지 않기 위한 컬럼이다** — 회원 번호가 연번이라 id 기반 주소는 전체 사진을 순서대로 긁을 수 있다. 교체하면 새 키를 발급하므로 이전 주소는 더는 열리지 않고, 그 덕에 긴 캐시를 안전하게 걸 수 있다. 파일 자체는 DB에 두지 않는다 |
 | `version` | `INT` | NOT NULL, DEFAULT 0 | — | — | 본인 | 변경 동시성 토큰. 닉네임 변경이 사용자 변경 경로가 되면서 필요해졌다(`ACC-PROF-002`). `seller_status`·`sell_suspended_until`을 바꾸는 제재 판정·만료 스케줄러는 이 토큰을 요구하지도 증가시키지도 않는다 |
 | `created_at` | `DATETIME(6)` | NOT NULL | — | — | 비노출 | 가입 시각 |
 | `updated_at` | `DATETIME(6)` | NOT NULL | — | — | 비노출 | 갱신 시각 |
@@ -525,10 +551,12 @@ erDiagram
 | 컬럼 | MySQL 타입 | NULL/기본값 | PK/FK | 유니크/인덱스 | API 노출 | 설명 |
 |---|---|---|---|---|---|---|
 | `id` | `BIGINT` | NOT NULL, AI | PK | — | 공개 | 공연 식별자 |
-| `kopis_id` | `VARCHAR(32)` | NOT NULL | — | `ux_performance_kopis` | 비노출 | KOPIS 공연 ID(예: `PF251017`). 주 1회 적재의 멱등 키 |
+| `kopis_id` | `VARCHAR(32)` | NOT NULL | — | `ux_performance_kopis` | 비노출 | KOPIS 공연 ID(예: `PF251017`). 야간 적재의 멱등 키 |
 | `title` | `VARCHAR(255)` | NOT NULL | — | `ix_performance_title (title)` | 공개 | 공연명 |
 | `genre` | `VARCHAR(50)` | NULL | — | — | 공개 | 장르 |
 | `venue_name` | `VARCHAR(255)` | NULL | — | — | 공개 | 공연장명 |
+| `cast_names` | `VARCHAR(1000)` | NULL | — | — | 비노출 | KOPIS `prfcast`(출연진) 문자열 그대로. 검색어가 부분 일치로 대조한다(`PERF-BATCH-009`, `SRCH-FLT-009`) |
+| `min_age_months` | `INT` | NULL | — | — | 비노출 | KOPIS `prfage`(관람연령)를 개월로 푼 값(`만 7세 이상` → 84, `전체 관람가` → 0). 못 풀면 NULL. 관람연령 필터가 대조한다(`PERF-BATCH-009`, `SRCH-FLT-013`) |
 | `poster_url` | `VARCHAR(512)` | NULL | — | — | 공개 | 포스터 URL |
 | `starts_on` | `DATE` | NOT NULL | — | — | 공개 | 공연 시작일 |
 | `ends_on` | `DATE` | NOT NULL | — | — | 공개 | 공연 종료일 |
@@ -536,8 +564,15 @@ erDiagram
 | `seat_grade_parsed` | `BOOLEAN` | NOT NULL, DEFAULT FALSE | — | — | 공개 | `pcseguidance` 파싱 성공 여부. TRUE면 `seat_grade_prices`에 쌍이 1개 이상, FALSE면 정확히 `{}`이며 두 값은 항상 같은 트랜잭션에서 함께 갱신한다. 적재가 안 된 공연과 적재는 됐으나 파싱에 실패한 공연을 구분하기 위한 명시적 불리언이다(`PERF-PRICE-003`) |
 | `seat_grade_prices` | `JSON` | NOT NULL, DEFAULT (`'{}'`) | — | — | 공개 | `pcseguidance` 파싱 결과인 `{등급: 장당 정가}` 맵. 매물 등록 시 `face_value` 자동 입력에 쓰고 파싱 실패면 `{}`로 두어 판매자 직접 입력을 받는다(설계 §4) |
 | `last_synced_at` | `DATETIME(6)` | NULL | — | — | 비노출 | 마지막 KOPIS 적재 시각 |
+| `synopsis` | `TEXT` | NULL | — | — | 비노출 | 소개 이미지 전사본에서 잘라내거나 골라낸 줄거리·작품 소개·아티스트 소개·곡목 원문(`PERF-SYNOP-001`). 모델이 쓴 문장은 들어가지 않는다. 검토된 데이터 마이그레이션으로만 쓴다(`PERF-SYNOP-002`) |
+| `synopsis_embedding` | `BLOB` | NULL | — | — | 비노출 | 제목·장르·줄거리를 이은 텍스트의 임베딩. float32 little-endian 배열. 애플리케이션이 만든다(`PERF-SYNOP-003`). 주제 검색 후보 순위에 쓴다(`SRCH-BOT-022`) |
+| `synopsis_embedding_model` | `VARCHAR(64)` | NULL | — | — | 비노출 | 그 임베딩을 만든 모델명. 설정된 모델과 다르면 검색이 이 벡터를 쓰지 않는다 |
+| `style_tag` | `VARCHAR(10)` | NULL | — | `트로트` \| `발라드` \| `록·밴드` \| `힙합` \| `재즈` \| `아이돌` \| `인디·포크` | 비노출 | 대중음악 공연의 음악 스타일. 가수·밴드로 판정해 데이터 마이그레이션이 넣고 모르면 NULL. 주제어에 스타일이 있으면 이 값이 붙은 공연이 주제 후보가 된다(`SRCH-BOT-022`) |
+| `synopsis_kind` | `VARCHAR(10)` | NOT NULL | `'STORY'` | `STORY` \| `INTRO` | 비노출 | `synopsis`가 이야기를 옮긴 것(`STORY`)인지 소개 이미지의 홍보·안내 문구인지(`INTRO`). 주제 후보를 두 묶음으로 따로 뽑는 데 쓴다(`PERF-SYNOP-001`, `SRCH-BOT-022`) |
 | `created_at` | `DATETIME(6)` | NOT NULL | — | — | 비노출 | 생성 시각 |
 | `updated_at` | `DATETIME(6)` | NOT NULL | — | — | 비노출 | 갱신 시각 |
+
+**임베딩 두 컬럼은 함께 채워지거나 함께 비어 있다.** `synopsis_embedding`·`synopsis_embedding_model`은 둘 다 NULL이거나 둘 다 NULL이 아니며 한 트랜잭션에서 쓰고, `synopsis`가 NULL이면 음악 공연(대중음악·클래식·국악)만 제목·장르·출연진으로 만든 임베딩을 가질 수 있다(§4.5, `PERF-SYNOP-003`). `synopsis`만 있고 임베딩이 없는 상태는 정상이다 — 마이그레이션이 줄거리를 넣은 직후이며 `PERF-SYNOP-003`이 채운다. 줄거리는 API에 노출하지 않는다. 쓰는 곳은 챗봇 주제 해석 하나다.
 
 **`seat_scale`은 누락을 메운 것이지 새 결정이 아니다.** 요구사항이 이미 이 값을 저장하도록 정해 두었는데(`PERF-BATCH-009`의 적재 필드 집합, `PERF-VERIFY-002`의 "참고값으로만 저장하며") 이 카탈로그에만 빠져 있었다. 그 사이 `performance-catalog-api.md` §2는 `seatScale`을 응답 필드로 명세했으므로, 컬럼이 없으면 그 계약을 구현할 방법이 없었다. 요구사항이 규범 원본이고 ERD는 그 파생이므로 ERD를 맞춘다.
 
@@ -605,8 +640,9 @@ erDiagram
 | `seat_type` | `VARCHAR(20)` | NOT NULL | — | — | 공개 | `RESERVED`·`STANDING` |
 | `seat_grade` | `VARCHAR(30)` | NOT NULL | — | — | 공개 | 좌석등급 |
 | `floor` | `INT` | NULL | — | — | 공개 | 층. `RESERVED`는 필수, `STANDING`은 NULL. 판매자 값이 NULL이면 층 조건을 요구한 에이전트와 불일치다(AP-MATCH-006) |
-| `zone` | `VARCHAR(30)` | NULL | — | — | 공개 | 구역. 공연장에 구역 체계가 있을 때만 입력하며 에이전트 조건에는 없다 |
+| `zone` | `VARCHAR(30)` | NULL | — | — | 공개 | 구역. 공연장에 구역 체계가 있을 때만 입력한다. 검색 필터(`SRCH-FLT-008`)와 에이전트 조건(`agent.zones`)이 이 문자열과 정확히 일치로 대조한다. **쉼표는 넣을 수 없다**(`LIST-REG-004`) — 에이전트 구역 조건의 구분자라 쉼표가 든 값은 어떤 구매자도 지목할 수 없다. 그 밖의 글자는 제한하지 않는다 |
 | `row_no` | `VARCHAR(20)` | NULL | — | — | 공개 | 열. `RESERVED` 필수, `STANDING` NULL. 공연장 표기가 숫자가 아닐 수 있어 문자열이다 |
+| `row_no_num` | `INT` | NULL, GENERATED STORED | — | `ix_listing_row_no_num` | 공개 | `row_no`가 **순수 숫자일 때만** 그 정수, 아니면 NULL. 저장 정본은 어디까지나 `row_no`이고 이 컬럼은 범위 비교 전용 파생값이다 — `가`열·`A`열 사이에 대소가 없어 문자열로는 범위를 판정할 수 없기 때문이다(`AP-MATCH-005`). 표시는 항상 판매자 표기 `row_no`를 쓴다 |
 | `entry_no` | `JSON` | NULL | — | — | 공개 | `STANDING` 입장번호 배열(길이 = `quantity`). `RESERVED`는 NULL |
 | `seat_numbers` | `JSON` | NULL | — | — | 공개 | `RESERVED` 좌석번호 배열(길이 = `quantity`, 중복 금지). `STANDING`은 NULL |
 | `seller_attested_adjacent` | `BOOLEAN` | NOT NULL, DEFAULT FALSE | — | — | 공개 | 판매자의 실제 연석 보증. `RESERVED` 2매 이상에만 TRUE가 될 수 있다 |
@@ -624,7 +660,7 @@ erDiagram
 | `created_at` | `DATETIME(6)` | NOT NULL | — | `ix_listing_recovery` | 공개 | 등록 시각. 에이전트·복구 스캔 매칭의 매물 우선순위 축(AP-MATCH-003) |
 | `updated_at` | `DATETIME(6)` | NOT NULL | — | — | 비노출 | 갱신 시각 |
 
-`entry_no`를 JSON 배열로 둔 근거: 설계 §6·§7.1은 스탠딩에 **매수만큼의 입장번호**를 요구하고, 같은 절은 "`row_no`와 `entry_no`는 별도 컬럼"이라며 좌석유형에 따라 한 컬럼의 의미가 바뀌는 설계를 금지한다. 따라서 `seat_numbers`는 지정석 좌석번호 전용, `entry_no`는 스탠딩 입장번호 전용으로 분리한다. `max_front_number`는 `RESERVED`에서 `seat_numbers`, `STANDING`에서 `entry_no`의 **모든 번호**와 비교한다. 배열의 번호가 하나라도 상한을 넘으면 불일치이며, 최솟값만 보지 않는다(AP-MATCH-005, `SRCH-FLT-007`).
+`entry_no`를 JSON 배열로 둔 근거: 설계 §6·§7.1은 스탠딩에 **매수만큼의 입장번호**를 요구하고, 같은 절은 "`row_no`와 `entry_no`는 별도 컬럼"이라며 좌석유형에 따라 한 컬럼의 의미가 바뀌는 설계를 금지한다. 따라서 `seat_numbers`는 지정석 좌석번호 전용, `entry_no`는 스탠딩 입장번호 전용으로 분리한다. `min_front_number`·`max_front_number`는 `RESERVED`에서 `seat_numbers`, `STANDING`에서 `entry_no`의 **모든 번호**와 비교한다. 배열의 번호가 하나라도 범위를 벗어나면 불일치이며, 최솟값만 보지 않는다(AP-MATCH-005, `SRCH-FLT-007`). 하한은 에이전트에만 있다 — 검색 필터는 `SRCH-FLT-001`의 닫힌 집합이라 축을 늘리지 않는다.
 
 ### 3.7 `listing_dutch`
 
@@ -646,13 +682,19 @@ erDiagram
 | `id` | `BIGINT` | NOT NULL, AI | PK | `ix_agent_candidate` | 본인 | 에이전트 식별자. 같은 `created_at`일 때의 우선순위 결정 축 |
 | `user_id` | `BIGINT` | NOT NULL | FK → `user.id` | `ix_agent_user (user_id, status)` | 본인 | 구매자 |
 | `payment_method_id` | `BIGINT` | NOT NULL | FK → `payment_method.id` | `ix_agent_payment_method (payment_method_id, status)` | 본인 | 사용할 자동결제 카드 하나. 해지 시 이 인덱스로 종료 대상 `ACTIVE` 에이전트를 찾는다 |
+| `source_agent_id` | `BIGINT` | NULL | FK → `agent.id` | `ux_agent_source (source_agent_id)` | 본인 | 재생성의 원본. 직접 등록한 에이전트는 NULL이다. **유니크라 원본 하나당 재생성이 한 번으로 강제된다**(`AP-REG-007`) |
 | `performance_id` | `BIGINT` | NOT NULL | FK → `performance.id` | `ix_agent_candidate` | 본인 | 공연 조건(필수) |
 | `session_id` | `BIGINT` | NULL | FK → `performance_session.id` | `ix_agent_candidate` | 본인 | 회차 조건. NULL이면 전 회차 허용 |
 | `max_unit_price` | `INT` | NOT NULL | — | `ix_agent_candidate` | 본인 | 장당 최대가격. `max_unit_price >= 체결 단가`만 후보다 |
 | `quantity` | `INT` | NOT NULL | — | `ix_agent_candidate` | 본인 | 매수. 정확히 일치해야 한다 |
 | `seat_type` | `VARCHAR(20)` | NULL | — | — | 본인 | 좌석유형 조건. NULL이면 둘 다 허용 |
 | `seat_grades` | `JSON` | NOT NULL, DEFAULT (`'[]'`) | — | — | 본인 | 좌석등급 복수 조건. `[]`는 제한 없음 |
-| `floors` | `JSON` | NOT NULL, DEFAULT (`'[]'`) | — | — | 본인 | 층 복수 조건. `[]`는 제한 없음 |
+| `min_floor` | `INT` | NULL | — | — | 본인 | 층 하한. NULL이면 제한 없음. `seat_type = RESERVED`일 때만 입력 가능하고 `-10`에서 `99` 사이여야 하며(`listing.floor`와 같은 범위) `max_floor`가 있으면 그 값 이하여야 한다. **후보 목록에 매이지 않는다** — 매물이 하나도 없는 공연에도 걸 수 있고, 없는 층이면 안 잡힐 뿐이다(`AP-REG-009`) |
+| `max_floor` | `INT` | NULL | — | — | 본인 | 층 상한. 나머지 규칙은 `min_floor`와 같다 |
+| `zones` | `JSON` | NOT NULL, DEFAULT (`'[]'`) | — | — | 본인 | 구역 복수 조건. `[]`는 제한 없음. `listing.zone` 문자열과 정확히 일치할 때만 통과하며 `zone`이 NULL인 매물은 불일치다. 후보는 그 공연의 매물에서 집계한다(`AP-REG-009`) |
+| `min_row_no` | `INT` | NULL | — | — | 본인 | 열 하한. NULL이면 제한 없음. `seat_type = RESERVED`일 때만 입력 가능하고 `max_row_no`가 있으면 그 값 이하여야 한다. **`listing.row_no_num`과 비교하므로 숫자로 적힌 열에만 걸린다**(`AP-MATCH-005`) |
+| `max_row_no` | `INT` | NULL | — | — | 본인 | 열 상한. 나머지 규칙은 `min_row_no`와 같다 |
+| `min_front_number` | `INT` | NULL | — | — | 본인 | 앞번호 하한. NULL이면 제한 없음. 좌석유형을 선택했을 때만 입력 가능하고 `max_front_number`가 있으면 그 값 이하여야 한다 |
 | `max_front_number` | `INT` | NULL | — | — | 본인 | 앞번호 상한. NULL이면 제한 없음. 좌석유형을 선택했을 때만 입력 가능 |
 | `adjacent_only` | `BOOLEAN` | NOT NULL, DEFAULT FALSE | — | — | 본인 | 연석 조건. FALSE는 제한 없음. TRUE는 `RESERVED` 2매 이상에서만 설정 가능하고 `seller_attested_adjacent = TRUE` 매물만 후보로 삼는다 |
 | `delivery_methods` | `JSON` | NOT NULL, DEFAULT (`'[]'`) | — | — | 본인 | 허용 거래방식 복수 조건. `[]`는 네 방식 전부 허용 |
@@ -660,10 +702,13 @@ erDiagram
 | `expires_at` | `DATETIME(6)` | NOT NULL | — | `ix_agent_expiry (status, expires_at)` | 본인 | 만료 시각. 현재부터 최대 24시간이며 공연 마지막 회차 시작시각을 넘지 못한다 |
 | `status` | `VARCHAR(30)` | NOT NULL, DEFAULT `'ACTIVE'` | — | `ix_agent_candidate`, `ix_agent_expiry` | 본인 | `ACTIVE`·`PAYMENT_PENDING`·`DONE`·`PAYMENT_FAILED`·`PAYMENT_METHOD_INVALID`·`CANCELLED`·`EXPIRED` |
 | `version` | `INT` | NOT NULL, DEFAULT 0 | — | — | 본인 | 변경 동시성 토큰 |
+| `hidden_at` | `DATETIME(6)` | NULL | — | — | 비노출 | 소유자가 목록에서 숨긴 시각(`AP-REG-011`). NULL이면 목록에 보인다. 종결 상태에서만 채워지고 한 번 채우면 바뀌지 않는다. 상태가 아니라 표시 값이라 `version`·`updated_at`을 건드리지 않고, 상세 조회·재생성 판정(`ux_agent_source`)은 이 값을 보지 않는다 |
 | `created_at` | `DATETIME(6)` | NOT NULL | — | `ix_agent_candidate` | 본인 | 우선순위 축. **수정·연장 시 현재 시각으로 갱신해 대기열 뒤로 이동한다**(AP-REG-004) |
 | `updated_at` | `DATETIME(6)` | NOT NULL | — | — | 비노출 | 갱신 시각 |
 
 `session_id`는 `performance_id`에 속한 회차여야 하며 애플리케이션이 검증한다. 인덱스 대상 스칼라 조건은 타입 컬럼이고 복수 선택 세 개만 JSON 배열이다(동결된 canonical agent schema).
+
+**2026-09-26 개정: `hidden_at`을 추가했다(`AP-REG-011`, V78).** 끝난 자동구매가 목록에 끝없이 쌓여 소유자가 지울 수 있게 한 것이다. 행을 지우지 않는 이유는 `payment.agent_id`·`order.agent_id`·`agent.source_agent_id`가 이 행을 참조하기 때문이고, 새 상태를 만들지 않은 이유는 숨김이 전이가 아니라 소유자의 표시 값이기 때문이다 — `listing.deleted_at`·`chat_room.buyer_hidden_at`과 같은 소프트 숨김 관용구다. 목록 질의는 `ix_agent_user`로 좁힌 뒤의 NULL 여부만 보므로 별도 인덱스를 두지 않는다. 되돌리는 경로는 없다.
 
 ### 3.9 `payment`
 
@@ -786,11 +831,13 @@ erDiagram
 |---|---|---|---|---|---|---|
 | `id` | `BIGINT` | NOT NULL, AI | PK | — | 본인 | 알림 식별자 |
 | `user_id` | `BIGINT` | NOT NULL | FK → `user.id` | `ix_notification_user (user_id, created_at)` | 본인 | 수신자 |
-| `type` | `VARCHAR(40)` | NOT NULL | — | — | 본인 | 알림 종류(체결, 결제 실패, 확인 대기, 정산, 환불 등) |
+| `type` | `VARCHAR(40)` | NOT NULL | — | — | 본인 | 알림 종류. 값 목록과 수신자·채널은 `docs/api/account-api.md` §7 「알림 종류」가 정본이다 |
 | `ref_id` | `BIGINT` | NULL | 논리 참조 | — | 본인 | 관련 리소스 PK(주로 `order.id` 또는 `agent.id`) |
 | `title` | `VARCHAR(120)` | NOT NULL | — | — | 본인 | 제목 |
 | `body` | `VARCHAR(500)` | NOT NULL | — | — | 본인 | 본문. 제공자 원문 payload, 카드번호 전체, CVC, 기관 인증정보, 내부 정기결제 식별자를 넣지 않는다 |
+| `path` | `VARCHAR(255)` | NULL | — | — | 본인 | 눌렀을 때 열 화면 경로(2026-09-26 신설). 발행 시점에 만든 값을 저장하며 `notification_delivery.path`(§3.31)와 같은 값이다 — `ref_id`만으로 화면을 정할 수 없는 종류(가격제안 도착은 `ref_id`가 제안이라 매물을 모른다)가 있어서다. 이 컬럼 이전 알림과 경로 없이 발행한 알림은 NULL |
 | `read_at` | `DATETIME(6)` | NULL | — | — | 본인 | 읽은 시각 |
+| `dismissed_at` | `DATETIME(6)` | NULL | — | `ix_notification_user_dismissed (user_id, dismissed_at, created_at)` | 미노출 | 사용자가 알림함에서 숨긴 시각. 원본과 발송 기록은 보존한다 |
 | `created_at` | `DATETIME(6)` | NOT NULL | — | `ix_notification_user` | 본인 | 저장 시각. 결과 트랜잭션 안에서 커밋하고 발송은 `notification_delivery`를 거쳐 스케줄러가 한다 |
 
 발송 결과는 저장하지 않는다. 웹 푸시와 SMS는 보조 채널이고 거래 상태의 원본이 아니며, 실패해도 이 행이 같은 내용을 웹 알림함에 남긴다(`AP-NOTIFY-002`).
@@ -820,6 +867,7 @@ erDiagram
 | `description` | `VARCHAR(1000)` | NOT NULL | — | — | 본인 | 필수 설명 |
 | `status` | `VARCHAR(20)` | NOT NULL, DEFAULT `'OPEN'` | — | `ix_dispute_order` | 본인 | `OPEN`·`RESOLVED` |
 | `resolution` | `VARCHAR(20)` | NULL | — | — | 본인 | `BUYER_WON`·`SELLER_WON`. `RESOLVED`일 때만 non-null |
+| `resolution_note` | `VARCHAR(500)` | NULL | — | — | ADMIN | 선택 판정 근거. 앞뒤 공백을 제거하며 공백만 입력하면 NULL로 저장한다 |
 | `resolved_by` | `BIGINT` | NULL | FK → `user.id` | — | ADMIN | 판정한 관리자. `seller_violation`의 감사 근거 |
 | `resolved_at` | `DATETIME(6)` | NULL | — | — | 본인 | 판정 시각 |
 | `version` | `INT` | NOT NULL, DEFAULT 0 | — | — | 본인 | 변경 동시성 토큰 |
@@ -836,6 +884,18 @@ erDiagram
 | `original_name` | `VARCHAR(255)` | NOT NULL | — | — | 본인 | 업로드 원본 파일명 |
 | `mime_type` | `VARCHAR(100)` | NOT NULL | — | — | 본인 | `image/jpeg`·`image/png`·`video/mp4`만 허용한다. 확장자가 아니라 실제 MIME으로 판정하며, 영상과 이미지는 같은 테이블에서 이 값으로만 구분한다(새 테이블 없음, `ESCROW-DISPUTE-003`) |
 | `size` | `INT` | NOT NULL | — | — | 본인 | 바이트 크기. 이미지는 장당 5MB 이하, 영상은 20MB 이하(재생 30초 이하) |
+
+### 3.17.1 `admin_dispute_chat_audit`
+
+| 컬럼 | MySQL 타입 | NULL/기본값 | PK/FK | 유니크/인덱스 | API 노출 | 설명 |
+|---|---|---|---|---|---|---|
+| `id` | `BIGINT` | NOT NULL, AI | PK | — | 비노출 | 관리자 채팅 열람 감사 식별자 |
+| `dispute_id` | `BIGINT` | NOT NULL | FK → `dispute.id` | `ix_admin_dispute_chat_audit_dispute (dispute_id, viewed_at)` | 비노출 | 열람한 분쟁 |
+| `room_id` | `BIGINT` | NOT NULL | FK → `chat_room.id` | — | 비노출 | 분쟁 주문과 연결된 거래 채팅방 |
+| `admin_id` | `BIGINT` | NOT NULL | FK → `user.id` | `ix_admin_dispute_chat_audit_admin (admin_id, viewed_at)` | 비노출 | 열람한 관리자 |
+| `viewed_at` | `DATETIME(6)` | NOT NULL | — | 위 두 인덱스 | 비노출 | 채팅 페이지를 조회한 시각 |
+
+관리자 열람은 채팅 참여자의 `last_read_message_id`와 숨김 시각을 변경하지 않는다. 이 테이블은 `ESCROW-DISPUTE-007`의 감사 기록이며 제품 API 응답에는 노출하지 않는다.
 
 ### 3.18 `seller_violation`
 
@@ -923,14 +983,14 @@ erDiagram
 | `order_id` | `BIGINT` | NOT NULL | FK → `` `order`.id `` | — | 본인 | 주문 생성 트랜잭션이 방을 만들면서 함께 채운다. 방이 주문 없이 먼저 존재하는 순간이 없으므로 NULL 상태가 없다(2026-09-01 개정, `OFFER-CHAT-001`) |
 | `seller_last_read_message_id` | `BIGINT` | NULL | 논리 참조(`chat_message.id`) | — | 본인 | 판매자가 마지막으로 읽은 메시지. 안 읽은 수는 `id >` 비교로 센다 |
 | `buyer_last_read_message_id` | `BIGINT` | NULL | 논리 참조(`chat_message.id`) | — | 본인 | 구매자가 마지막으로 읽은 메시지 |
-| `buyer_hidden_at` | `DATETIME(6)` | NULL | — | — | 비노출 | 구매자가 자기 목록에서 이 방을 감춘 시각(`OFFER-CHAT-011`). NULL이면 목록에 보인다 |
-| `seller_hidden_at` | `DATETIME(6)` | NULL | — | — | 비노출 | 판매자가 자기 목록에서 이 방을 감춘 시각(`OFFER-CHAT-011`). 구매자 쪽과 서로 독립이다 |
+| `buyer_hidden_at` | `DATETIME(6)` | NULL | — | — | 비노출 | 구매자가 이 방을 삭제한 시각(`OFFER-CHAT-011`). NULL이면 목록에 보인다. 판매자 쪽과 함께 30일이 지나면 방이 파기된다 |
+| `seller_hidden_at` | `DATETIME(6)` | NULL | — | — | 비노출 | 판매자가 이 방을 삭제한 시각(`OFFER-CHAT-011`). 구매자 쪽과 서로 독립이다 |
 | `created_at` | `DATETIME(6)` | NOT NULL | — | — | 본인 | 생성 시각 |
 | `updated_at` | `DATETIME(6)` | NOT NULL | — | `ix_chat_room_buyer` | 비노출 | 갱신 시각 |
 
 컬럼 목록은 공유 계약 §3이 고정했다. `(listing_id, buyer_id)`에 유일 제약을 두어 매물 × 구매자 조합마다 방 하나를 강제한다(`OFFER-CHAT-001`). 두 `last_read_message_id`를 `chat_message`에 FK로 걸지 않는 이유는 방 생성 시점에 메시지가 없어 NULL이고, 순환 FK(`chat_room` → `chat_message` → `chat_room`)를 만들지 않기 위해서다. 사용자가 상태를 직접 바꾸는 리소스가 아니므로 `version`을 두지 않는다.
 
-**2026-09-19 개정: `buyer_hidden_at`·`seller_hidden_at`을 추가했다(`OFFER-CHAT-011`).** 종료된 거래의 방을 목록에서 정리하기 위한 것으로, 참여자가 둘로 고정돼 있어 별도 테이블 없이 컬럼 두 개로 족하다. 방·메시지를 지우지 않는 이유는 `ESCROW-DISPUTE-004`가 거래 채팅을 분쟁 증빙으로 참조하기 때문이다 — `listing.deleted_at`과 같은 소프트 삭제 관용구다. 목록 질의는 `ix_chat_room_buyer`로 좁힌 뒤의 NULL 여부만 보므로 별도 인덱스를 두지 않는다.
+**2026-09-19 개정: `buyer_hidden_at`·`seller_hidden_at`을 추가했다(`OFFER-CHAT-011`).** 종료된 거래의 방을 목록에서 정리하기 위한 것으로, 참여자가 둘로 고정돼 있어 별도 테이블 없이 컬럼 두 개로 족하다. 누르는 즉시 방·메시지를 지우지 않는 이유는 `ESCROW-DISPUTE-004`가 거래 채팅을 분쟁 증빙으로 참조하기 때문이다 — `listing.deleted_at`과 같은 소프트 삭제 관용구다. **2026-09-23 개정: 화면 이름이 '삭제'가 됐고, 두 값이 모두 30일보다 오래됐고, `CONFIRMED` 주문이면 회차 `starts_at + 24h`가 지났으며, 그 주문의 `dispute` 행과 `admin_dispute_chat_audit`의 그 방 행이 없으면 보관 스케줄러가 `chat_message_image` → `chat_message` → `chat_room` 순서로 행을 지우고 커밋 뒤 이미지 파일도 지운다**(`ChatRetentionScheduler`, 기본 1시간 주기, `OFFER-CHAT-011`). 숨김 목록 조회는 요청자 역할의 값이 NULL이 아닌 행을 읽고, 직접 복원 또는 새 메시지 생성 시 해당 값을 NULL로 되돌린다. 목록 질의는 `ix_chat_room_buyer`로 좁힌 뒤의 NULL 여부만 보므로 별도 인덱스를 두지 않는다.
 
 **2026-09-01 개정: `read_only` 컬럼을 제거했다.** 결제 전 협상 채널이던 "구매자가 먼저 여는 방"이 없어지면서, 결제 전 문의·협상은 채팅이 아니라 가격제안(`price_offer`)만으로 이뤄진다(`OFFER-CHAT-001`). 낙찰받지 못한 다른 구매자의 방이라는 개념 자체가 사라졌으므로 — 애초에 결제로 주문이 생겨야만 방이 생기고, 방은 그 주문의 구매자·판매자 것뿐이다 — 방을 읽기 전용으로 만들 대상이 없다.
 
@@ -1023,12 +1083,13 @@ erDiagram
 |---|---|---|---|---|---|---|
 | `id` | `BIGINT` | NOT NULL, AI | PK | — | 비노출 | 구독 식별자 |
 | `user_id` | `BIGINT` | NOT NULL | FK → `user.id` | `ix_push_subscription_user (user_id)` | 비노출 | 구독 소유자 |
+| `installation_id` | `VARCHAR(64)` | NULL | — | `ux_push_subscription_installation (user_id, installation_id)` | 비노출 | 브라우저 설치 식별자. 기존 행은 NULL이며 다음 등록 때 채운다 |
 | `endpoint` | `VARCHAR(512)` | NOT NULL | — | `ux_push_subscription_endpoint (endpoint)` | 비노출 | 브라우저 푸시 서비스 URL |
 | `p256dh` | `VARCHAR(255)` | NOT NULL | — | — | 비노출 | 본문 암호화 공개키. 브라우저가 만든 재료이며 제공자 비밀값은 아니지만 응답에 나갈 이유가 없다 |
 | `auth` | `VARCHAR(64)` | NOT NULL | — | — | 비노출 | 본문 암호화 인증 비밀값. `p256dh`와 같은 이유로 비노출이다 |
 | `created_at` | `DATETIME(6)` | NOT NULL | — | — | 비노출 | 구독 등록 시각 |
 
-`endpoint` 유니크가 등록을 멱등하게 만든다. 같은 브라우저가 재구독하면 같은 값이 오므로 그때는 새 행을 만들지 않고 `user_id`만 갱신한다 — 기기를 다른 계정이 쓰면 소유자가 그렇게 바뀐다(`ACC-PUSH-001`). 길이 512는 utf8mb4에서 2048바이트로 MySQL 인덱스 한도 3072 안이며, 애플 엔드포인트는 200자 안쪽이고 FCM이 가장 길다.
+`endpoint` 유니크가 동일 endpoint 등록을 멱등하게 만들고, `(user_id, installation_id)` 유니크가 같은 브라우저 설치의 갱신된 endpoint를 한 행으로 유지한다(`ACC-PUSH-005`). 다른 설치의 구독은 각각 남아 여러 기기로 알림을 보낼 수 있다. 길이 512는 utf8mb4에서 2048바이트로 MySQL 인덱스 한도 3072 안이며, 애플 엔드포인트는 200자 안쪽이고 FCM이 가장 길다.
 
 ### 3.30 `notification_channel_setting` (2026-09-09 신설)
 
@@ -1077,7 +1138,9 @@ erDiagram
 
 **방문자 정보를 더 두지 않는다**(`PERF-VIEW-003`). IP·기기·유입 경로 컬럼이 없다 — 인기 순위가 필요로 하지 않고, 남기면 목적이 늘어난다.
 
-`ix_view_dedup`은 본인의 최근 본 공연 조회도 함께 받는다(`PERF-VIEW-004`) — `user_id` 선두에 `performance_id`별 최근 `viewed_at`을 읽는 형태라 같은 인덱스로 끝난다. 그래서 최근 본 공연을 위한 별도 테이블을 두지 않는다.
+`ix_view_dedup`은 본인의 최근 본 공연 조회도 함께 받는다(`PERF-VIEW-004`) — `user_id` 선두에 `performance_id`별 최근 `viewed_at`을 읽는 형태라 같은 인덱스로 끝난다. 그래서 최근 본 공연을 위한 별도 테이블을 두지 않는다. 회원이 목록에서 지운 공연만 §3.35가 따로 적는다.
+
+**이 테이블의 행은 지우지 않는다.** 최근 본 목록에서 지우는 것(`PERF-VIEW-008`)도 이 행이 아니라 §3.35의 표시를 남긴다 — 이 행을 지우면 인기 순위가 바뀐다.
 
 ### 3.33 `performance_wish` (2026-09-17 신설)
 
@@ -1089,6 +1152,36 @@ erDiagram
 | `created_at` | `DATETIME(6)` | NOT NULL | — | — | 본인 | 찜한 시각. 목록 정렬 기준 |
 
 **행을 지우는 것은 사용자의 해제뿐이다**(`PERF-WISH-003`). 매물이 없어져도, 공연 기간이 끝나도 서버가 지우지 않는다 — 기간은 배치가 다시 읽어 고칠 수 있고(`PERF-BATCH-011`), 목록에서 빼는 것으로 충분하다.
+
+### 3.34 `performance_seat_zone` (2026-09-23 신설)
+
+| 컬럼 | MySQL 타입 | NULL/기본값 | PK/FK | 유니크/인덱스 | API 노출 | 설명 |
+|---|---|---|---|---|---|---|
+| `id` | `BIGINT` | NOT NULL, AI | PK | — | 비노출 | 행 식별자 |
+| `performance_id` | `BIGINT` | NOT NULL | FK → `performance.id` `ON DELETE CASCADE` | `uk_performance_seat_zone_name` | 공개 | 소속 공연 |
+| `name` | `VARCHAR(30)` | NOT NULL | — | `uk_performance_seat_zone_name (performance_id, name)` | 공개 | 공식 구역 이름. 앞뒤 공백을 걷어내고 쉼표가 없는 30자 이하 값만 들어온다(`PERF-ZONE-001`). 매물의 `listing.zone`과 FK로 잇지 않는다 — 매물은 여전히 문자열을 저장한다(`LIST-REG-004`) |
+| `display_order` | `INT` | NOT NULL | — | — | 비노출(순서로만 드러남) | 표시 순서. 관리자가 저장한 배열의 위치 `0, 1, 2, …`다. 조회는 이 값의 오름차순이다(`PERF-ZONE-002`) |
+| `created_at` | `DATETIME(6)` | NOT NULL, DEFAULT `CURRENT_TIMESTAMP(6)` | — | — | 비노출 | 생성 시각 |
+
+**행을 고치지 않고 통째로 갈아 끼운다**(`PERF-ZONE-001`). 저장은 그 공연의 행을 모두 지우고 배열 순서대로 다시 넣는 한 트랜잭션이므로 `updated_at`과 `version`이 없다. 행이 0건이면 그 공연은 구역 관리를 하지 않는 것이다.
+
+**`uk_performance_seat_zone_name`은 테이블 기본 정렬 규칙 `utf8mb4_0900_ai_ci`를 따른다.** 대소문자·악센트만 다른 두 이름은 같은 값으로 충돌한다. 애플리케이션의 중복 검사는 대소문자를 구분하므로, 그런 두 이름을 한 번에 저장하면 422가 아니라 유니크 위반으로 떨어진다.
+
+**`ON DELETE CASCADE`는 §4.4의 `RESTRICT` 원칙의 예외다.** 공식 구역은 거래 데이터가 아니라 공연에 딸린 표시용 목록이라 공연 없이 남을 이유가 없다. 다만 `performance`를 지우는 경로가 없으므로(`PERF-BATCH-008`) 실제로 발동하지 않는다.
+
+### 3.35 `performance_view_hide` (2026-09-26 신설)
+
+| 컬럼 | MySQL 타입 | NULL/기본값 | PK/FK | 유니크/인덱스 | API 노출 | 설명 |
+|---|---|---|---|---|---|---|
+| `user_id` | `BIGINT` | NOT NULL | PK, FK → `user.id` | PK `(user_id, performance_id)` | 비노출 | 목록에서 지운 회원 |
+| `performance_id` | `BIGINT` | NOT NULL | PK, FK → `performance.id` | PK `(user_id, performance_id)` | 비노출 | 지운 공연 |
+| `hidden_at` | `DATETIME(6)` | NOT NULL | — | — | 비노출 | 마지막으로 지운 시각. 이미 지운 공연을 다시 지우면 이 값만 새로 쓴다 |
+
+**조회 기록이 아니라 목록 표시다**(`PERF-VIEW-008`). `performance_view`(§3.32)는 인기 순위의 근거라 지우지 않고, 최근 본 목록(`PERF-VIEW-004`)만 이 행이 있는 공연을 접기 전에 뺀다. 인기 순위·임박 공연의 조회 회원 수는 이 테이블을 읽지 않는다.
+
+**판정은 행의 유무다. 시각을 비교하지 않는다.** 그 공연의 조회 요청(`POST /api/performances/{performanceId}/views`)이 오면 한 시간 창 판정(`PERF-VIEW-001`)보다 먼저 이 행을 지운다 — 창 안의 재조회는 조회 행을 만들지 않으므로 `MAX(viewed_at) > hidden_at`으로 판정하면 지운 직후 다시 본 공연이 돌아오지 않는다. 한 건 지우기는 그 회원의 조회 행이 있는 공연에만 행을 쓰고, 전체 지우기는 그 회원이 본 공연마다 한 행을 쓴다.
+
+**대리 키가 없다.** 회원·공연당 한 행이고 외부에 식별자를 노출하지 않으므로 복합 기본키가 곧 유일성이며, 최근 본 목록의 `NOT EXISTS` 판정도 이 키를 탄다.
 
 ## 4. 제약과 인덱스
 
@@ -1124,10 +1217,11 @@ CREATE INDEX ix_listing_recovery ON listing (status, deleted_at, created_at, id)
 CREATE INDEX ix_payment_recovery ON payment (status, unknown_since, updated_at);
 CREATE UNIQUE INDEX ux_user_session_token ON user_session (refresh_token_hash);
 CREATE UNIQUE INDEX ux_push_subscription_endpoint ON push_subscription (endpoint);
+CREATE UNIQUE INDEX ux_push_subscription_installation ON push_subscription (user_id, installation_id);
 CREATE UNIQUE INDEX ux_notification_delivery_dedup ON notification_delivery (user_id, channel, dedup_key);
 ```
 
-위 목록 중 `ux_user_email`·`ux_chat_room_listing_buyer`·`ux_review_order`·`ux_user_session_token`·`ux_push_subscription_endpoint`·`ux_notification_delivery_dedup`은 §3.20–§3.26, §3.31의 새 테이블·컬럼과 함께 들어온 것이며 근거는 각 절이 인용한다. `ix_listing_recovery`에 `deleted_at`이 들어간 이유는 `AVAILABLE` 매물 복구 스캔과 회차 경과 비활성 스케줄러가 둘 다 `status = 'AVAILABLE' AND deleted_at IS NULL`을 함께 읽기 때문이다(§3.6).
+위 목록 중 `ux_user_email`·`ux_chat_room_listing_buyer`·`ux_review_order`·`ux_user_session_token`·`ux_push_subscription_endpoint`·`ux_push_subscription_installation`·`ux_notification_delivery_dedup`은 §3.20–§3.26, §3.31의 새 테이블·컬럼과 함께 들어온 것이며 근거는 각 절이 인용한다. `ix_listing_recovery`에 `deleted_at`이 들어간 이유는 `AVAILABLE` 매물 복구 스캔과 회차 경과 비활성 스케줄러가 둘 다 `status = 'AVAILABLE' AND deleted_at IS NULL`을 함께 읽기 때문이다(§3.6).
 
 `ix_agent_candidate`의 성능 한계(명시): 후보 선별은 `max_unit_price >= :price` 범위 조건과 `session_id IS NULL OR session_id = :id` 형태의 OR 조건을 `created_at`·`id`보다 **앞선** 컬럼에서 쓴다. 범위·OR 술어 뒤에 오는 컬럼은 인덱스가 정렬 순서를 제공하지 못한다. 그래서 우선순위 정렬은 filesort로 떨어진다. 6주 데모 규모(공연당 에이전트 수백 건)에서는 이 정도로 충분하다. 후보 스캔 건수가 커지면 `(status, performance_id, quantity, created_at, id)`로 정렬 축을 앞당기고 가격·회차는 필터로 미루는 형태를 재검토한다.
 
@@ -1151,6 +1245,7 @@ CREATE UNIQUE INDEX ux_notification_delivery_dedup ON notification_delivery (use
 | `ix_payment_method_open` | `payment (payment_method_id, status)` | AP-PAY-002의 직렬화 불변식(같은 결제수단에 `REQUESTED`/`UNKNOWN`이 있으면 승인 지연). 등록 카드로 낸 수동·제안가 결제도 포함한다(AP-PAY-010) |
 | `ix_agent_expiry` | `agent (status, expires_at)` | AP-REC-003 만료 스케줄러가 `ACTIVE`만 골라내고 `PAYMENT_PENDING`은 건드리지 않음 |
 | `ix_agent_payment_method` | `agent (payment_method_id, status)` | AP-REG-008 해지 시 종료 대상 `ACTIVE` 에이전트 탐색 |
+| `ux_agent_source` | `agent (source_agent_id)` UNIQUE | AP-REG-007 원본 하나당 재생성 한 번. `source_agent_id`가 NULL인 직접 등록 에이전트끼리는 유니크 인덱스에서 서로 충돌하지 않는다 |
 | `ix_payment_method_revocation` | `payment_method (revocation_requested_at)` | AP-REG-008 지연 해지의 재시작 후 이어받기 |
 | `ix_listing_match` | `listing (session_id, status, deleted_at, quantity)` | AP-MATCH-004 SQL 후보 선별. 모든 읽기 경로가 `deleted_at IS NULL`을 함께 보므로 상태 바로 뒤에 넣는다(§3.6) |
 | `ix_listing_reservation` | `listing (status, reserved_until)` | AP-MATCH-001 예약 만료 트리거 |
@@ -1168,6 +1263,8 @@ CREATE UNIQUE INDEX ux_notification_delivery_dedup ON notification_delivery (use
 | `ix_view_dedup` | `performance_view (user_id, performance_id, viewed_at)` | PERF-VIEW-001 같은 회원·공연의 한 시간 창 중복 판정, PERF-VIEW-004 본인의 최근 본 공연 조회 |
 | `ix_view_ranking` | `performance_view (viewed_at, performance_id)` | PERF-VIEW-002 최근 24시간 조회 수 집계 |
 | `ux_wish_member` | `performance_wish (user_id, performance_id)` | PERF-WISH-001 회원별·공연별 찜 유일성. 찜 목록 조회도 이 인덱스를 탄다 |
+| `PRIMARY` | `performance_view_hide (user_id, performance_id)` | PERF-VIEW-008 회원·공연당 표시 하나. 최근 본 목록(PERF-VIEW-004)이 지운 공연을 빼는 판정도 이 키를 탄다 |
+| `uk_performance_seat_zone_name` | `performance_seat_zone (performance_id, name)` UNIQUE | PERF-ZONE-001 공연 안 구역 이름 유일성. 선두 컬럼이 PERF-ZONE-002의 공연별 조회도 받는다(정렬 `display_order`는 filesort, 공연당 최대 100행) |
 | `ux_linked_account_user_no` | `linked_account (user_id, account_no)` | 같은 계좌 중복 연결 방지 |
 | `ix_idempotency_created` | `idempotency_record (created_at)` | 보관 기간 경과분 정리 |
 | `ix_user_session_user` | `user_session (user_id, revoked_at)` | ACC-AUTH-006·ACC-AUTH-007 로그인·로그아웃 시 그 사용자의 유효 세션 조회 |
@@ -1184,11 +1281,18 @@ CREATE UNIQUE INDEX ux_notification_delivery_dedup ON notification_delivery (use
 
 **공연 탐색(`PERF-BROWSE-001`·`PERF-BROWSE-002`)에는 새 인덱스를 두지 않는다.** 두 조회 모두 `performance → performance_session → listing` 순으로 타는데, 그 두 구간을 이미 있는 인덱스가 각각 덮는다. 공연 하나의 회차 id 집합은 `ux_session_performance_starts (performance_id, starts_at)`의 선두 컬럼으로 얻고, 그 회차들의 구매 가능 매물은 `ix_listing_match (session_id, status, deleted_at, quantity)`의 앞 세 컬럼이 그대로 `session_id = ? AND status = 'AVAILABLE' AND deleted_at IS NULL`에 대응한다. `listing`에 `performance_id`를 비정규화해 넣거나 공연 축 전용 인덱스를 만들 이유가 없다 — 매물이 공연을 직접 참조하지 않는다는 결정(§3.6 `session_id`)이 여기서도 유지된다.
 
+**임박 공연(`PERF-LAST-001`·`PERF-LAST-007`)은 `starts_at`으로 시작하는 다른 접근 경로이고, 여기에도 새 인덱스를 두지 않는다 — 다만 이유가 위 문단과 다르다.** 위 경로는 이미 있는 인덱스가 덮지만, 이 경로는 **덮지 못한다.** `ux_session_performance_starts`의 선두 컬럼이 `performance_id`라 `starts_at` 단독 range scan도 `ORDER BY starts_at`도 그 인덱스로 처리되지 않는다. 실측은 MySQL 8.4에 직접 시드한 **회차 12,000행 · 구매 가능 매물 9,000건**이다 — 매물 축으로 스펙 §1.2의 개발 환경 실측 2,272건의 약 4배다(회차 축의 전체 실측값은 스펙에 없다. 거기 적힌 것은 월별 공연×회차이고 10월이 1,303이다). 그 규모에서 두 질의 모두 `type=index` 전체 커버링 인덱스 스캔 **12,000행** + `Using filesort`로 돌았다. 그래서 `KEY ix_session_starts_at (starts_at, id)`를 얹고 다시 재 봤고, **얹지 않기로 했다.**
+
+- 하루를 보는 화면 질의(`from = to`)는 인덱스가 계획도 시간도 낫게 만든다 — `type=range`, 스캔 **599행**, filesort 없음. **주 비용이 회차 스캔과 정렬이었기 때문이다.** 인덱스 없이 총 2.45ms인데 그중 커버링 스캔이 0.905ms, 필터가 1.5ms, 정렬이 1.58ms에 끝난다(≈64%). 회차 599건마다 한 번씩 타는 `ix_listing_match` 존재 판정은 0.46ms(≈19%), `performance` 기본키 조회가 0.35ms(≈14%)다. 인덱스를 얹으면 총 1.33ms로 **약 45% 줄고** 벽시계도 `[3,3,2,3,3]` → `[3,2,2,2,2]`ms다
+- 홈 배너 질의(`to` 없음, `starts_at >= 오늘`)는 인덱스가 **고치지 못한다.** 10~12ms에서 9~11ms로 같고, 그 시간은 정렬이 아니라 `EXISTS` 세미조인이 쓴다 — 옵티마이저가 구매 가능 매물 9,000행을 `MATERIALIZED`로 말아 쥔다(`actual time=7.73`). 인덱스를 얹으면 옵티마이저가 그것을 쓰지 않고 오히려 계획이 `listing` `LooseScan` + `performance` 전체 스캔 해시 조인으로 뒤집혀, 선택도가 나아지지도 않으면서 계획만 불안해진다
+
+즉 인덱스가 값을 갖는 쪽은 화면 질의 하나이고(총 2.45 → 1.33ms), **홈을 열 때마다 도는 배너 질의는 그 인덱스를 아예 쓰지 않으면서 계획이 뒤집힌다.** 1.1ms를 얻으려고 홈 핫패스의 계획을 흔드는 대가가 더 크다고 봤다. 지금 규모(스펙 §1.2 실측 2,272 매물)에서 화면 질의는 2~3ms, 배너 질의는 10ms다. 병목이 되면 손댈 자리는 `starts_at` 인덱스가 아니라 **배너 질의에 상한(`to`)을 주는 것**이다 — 배너는 10장만 그리므로 "오늘부터 N일"로 좁히면 `EXISTS` 대상이 그만큼 줄고, 그때는 `ix_session_starts_at`도 함께 값을 갖는다. 근거: `docs/superpowers/specs/2026-09-22-lastcall-endpoint-design.md` §11.
+
 명시해 두는 성능 한계: 공연 목록의 `hasAvailableListings=true`와 집계 세 필드는 **공연 한 건마다 위 두 인덱스를 한 번씩 타는 형태**이며, 공연을 가로질러 한 번에 좁혀 주는 인덱스는 없다. 한 페이지가 최대 100건이라 6주 데모 규모에서는 충분하다. 카탈로그가 커져 이 집계가 병목이 되면 `performance`에 구매 가능 매물 수를 물리는 캐시 컬럼을 검토하되, 그때는 매물 상태가 바뀌는 모든 경로가 그 컬럼을 갱신해야 하므로 **`SRCH-FLT-006`의 술어와 갈라질 위험**을 함께 따진다. 지금 계산식으로 두는 이유가 그것이다.
 
 ### 4.4 외래키와 삭제 정책
 
-거래·금융 데이터는 삭제하지 않는다. 모든 외래키는 기본 동작인 `RESTRICT`를 쓰고 `CASCADE` 삭제를 두지 않는다. 예외는 `listing_dutch`(`listing_id`)와 `dispute_evidence`(`dispute_id`)로, 부모가 삭제될 수 있는 경로가 없으므로 실질적으로 동일하다. `financial_operation`의 소유 참조는 다형이므로 FK가 없고(§1), `notification.ref_id`는 논리 참조다. `chat_room`의 두 `last_read_message_id`도 논리 참조다 — `chat_room` → `chat_message` → `chat_room`의 순환 FK를 만들지 않기 위해서다(§3.22).
+거래·금융 데이터는 삭제하지 않는다. 모든 외래키는 기본 동작인 `RESTRICT`를 쓰고 `CASCADE` 삭제를 두지 않는다. 예외는 `listing_dutch`(`listing_id`)와 `dispute_evidence`(`dispute_id`)로, 부모가 삭제될 수 있는 경로가 없으므로 실질적으로 동일하다. `performance_seat_zone`(`performance_id`)은 `ON DELETE CASCADE`를 선언한 유일한 FK인데, `performance`를 지우는 경로가 없으므로(`PERF-BATCH-008`) 역시 발동하지 않는다(§3.34). `financial_operation`의 소유 참조는 다형이므로 FK가 없고(§1), `notification.ref_id`는 논리 참조다. `chat_room`의 두 `last_read_message_id`도 논리 참조다 — `chat_room` → `chat_message` → `chat_room`의 순환 FK를 만들지 않기 위해서다(§3.22).
 
 `listing`을 물리적으로 삭제하는 경로는 존재하지 않는다. `price_offer`·`chat_room`이 `listing_id`를 `RESTRICT`로 참조하므로 물리 삭제는 애초에 불가능할뿐더러, 이 시스템은 이력 유무와 무관하게 어떤 비즈니스 데이터도 물리 삭제하지 않는 방식을 택한다. 판매자의 매물 숨기기(`LIST-STATE-003`)와 영구 삭제(`LIST-STATE-009`) 둘 다 `listing.deleted_at`에 시각을 쓰는 소프트 삭제이며(§3.6), 영구 삭제는 여기에 `listing.permanently_deleted_at`까지 함께 써서 되돌릴 수 없게 만드는 것뿐이다.
 
@@ -1201,11 +1305,18 @@ DB 제약으로 표현하지 않고 애플리케이션에서 검증하는 규칙
 | 불변식 | 근거 |
 |---|---|
 | `listing.price <= listing.face_value`, `listing_dutch.start_price <= listing.face_value` | 정가 초과 판매 금지 |
+| `performance.synopsis_embedding`·`synopsis_embedding_model`은 둘 다 NULL이거나 둘 다 NULL이 아니고, `synopsis`가 NULL이면 음악 장르일 때만 NULL이 아니다 | PERF-SYNOP-004 |
 | `RESERVED`는 `floor`·`row_no`·`seat_numbers` 필수, `STANDING`은 `entry_no` 필수이고 배열 길이 = `quantity` | 설계 §6·§7.1 |
 | `seller_attested_adjacent = TRUE`는 `seat_type = 'RESERVED' AND quantity >= 2` | 연석 보증 범위 |
 | `agent.adjacent_only = TRUE`는 `seat_type = 'RESERVED' AND quantity >= 2` | AP-MATCH-005 |
-| `agent.max_front_number`는 `seat_type`이 non-null일 때만 입력 가능 | 설계 §7.2 |
+| `agent.min_front_number`·`agent.max_front_number`는 `seat_type`이 non-null일 때만 입력 가능 | 설계 §7.2 |
+| 둘 다 있으면 `agent.min_front_number <= agent.max_front_number` | AP-REG-001 |
+| `agent.min_row_no`·`agent.max_row_no`는 `seat_type = 'RESERVED'`일 때만 입력 가능 | AP-REG-001 |
+| 둘 다 있으면 `agent.min_row_no <= agent.max_row_no` | AP-REG-001 |
+| `agent.min_floor`·`agent.max_floor`는 `seat_type = 'RESERVED'`일 때만 입력 가능하고 각각 -10~99 | AP-REG-001 |
+| 둘 다 있으면 `agent.min_floor <= agent.max_floor` | AP-REG-001 |
 | `agent.expires_at <= min(now + 24h, 마지막 회차 시작시각)` | AP-REG-003 |
+| 한 `user_id`·`performance_id`에 `status IN ('ACTIVE','PAYMENT_PENDING')`인 `agent`는 최대 1행(새 등록·재생성에만 적용하고 규칙 이전의 중복 행은 소급하지 않는다). 부분 유니크를 MySQL이 표현하지 못해 등록·재생성 트랜잭션이 `user` 행을 `FOR UPDATE`로 잡은 뒤 `ix_agent_user`로 센다 | AP-REG-010 |
 | `shipping_fee = 3000`은 `delivery_method = 'SHIPPING'`일 때만, 그 외 0 | 고정 배송비 |
 | `total_amount = unit_price × quantity + shipping_fee` (`order`는 `price` 기준) | 금액 스냅샷 |
 | `payment.total_amount >= 2` (자동구매 승인 금액) | 단가가 1,000원 단위이고 `quantity >= 1`이니 이 값은 자명하게 성립한다. 그래도 명시해두는 이유는 AP-PAY-002의 대사 축 때문이다 — 거기서 **"정확히 1원인 항목은 GETIT 승인이 아니다"라는 제외 규칙이 바로 이 하한에 기대고 있다.** 이 불변식이 깨지면 제공자 자체 월 청구(정확히 1원)와 GETIT 승인을 금액만으로 구분할 수 없게 된다 |
@@ -1280,7 +1391,8 @@ DB 제약으로 표현하지 않고 애플리케이션에서 검증하는 규칙
 |---|---|---|---|
 | (신규) | `PAID` | 결제 결과 서비스 | `payment SUCCEEDED`, `ux_order_payment`·`ux_order_listing`·`ux_order_agent` 통과 |
 | `PAID` | `TICKET_SENT` | 판매자 | `version` 일치. 이행 표시일 뿐 구매확정이 아니다 |
-| `PAID`, `TICKET_SENT` | `CONFIRMED` | 구매자(구매확정) | `version` 일치, 분쟁 없음. 같은 트랜잭션에서 `settlement REQUESTED` 생성 |
+| `PAID` | `TICKET_SENT` | 구매자(수령 확인) | `version` 일치. 판매자가 표시를 빠뜨린 주문의 수령 기록이며 새 화살표가 아니다. `settlement`을 만들지 않는다(`ESCROW-STATE-010`) |
+| `TICKET_SENT` | `CONFIRMED` | 구매자(구매확정) | `TICKET_SENT`에서만(`ESCROW-STATE-002`), `version` 일치, 분쟁 없음. 같은 트랜잭션에서 `settlement REQUESTED` 생성 |
 | `PAID`, `TICKET_SENT` | `CONFIRMED` | 자동확정 스케줄러 | 회차 `starts_at + 24h` 경과, `DISPUTED` 아님. 같은 트랜잭션에서 `settlement REQUESTED` 생성 |
 | `PAID` | `REFUND_PENDING` | 판매자(취소) | `status = 'PAID'`(티켓 전송 전), `version` 일치. `refund REQUESTED`(`cause = SELLER_CANCEL`)를 같은 트랜잭션에서 생성 |
 | `PAID`, `TICKET_SENT` | `DISPUTED` | 구매자(분쟁 제기) | 자동확정 이전, 고정 사유 1개·필수 설명·증빙 제출. 자동확정과 정산을 중단한다 |
@@ -1372,6 +1484,7 @@ DB 제약으로 표현하지 않고 애플리케이션에서 검증하는 규칙
 | 요구사항 | 지지하는 엔터티·컬럼·제약 |
 |---|---|
 | AP-REG-001 ~ AP-REG-007 | `agent`(조건 컬럼 전체, `status`, `version`, `created_at`, `expires_at`), `payment_method.status`·`billing_key`, `ix_agent_expiry`, §4.5의 등록 검증 불변식, §5.2 전이표 |
+| AP-REG-010 | `agent.user_id`·`performance_id`·`status`, `ix_agent_user`, §4.5의 공연당 하나 불변식 |
 | AP-REG-008 | `payment_method.revocation_requested_at`·`billing_key`, `payment_method.provider_idempotency_key`, `ix_agent_payment_method`, §5.2·§5.7 |
 | AP-MATCH-001 ~ AP-MATCH-003 | `ix_agent_candidate`, `ix_listing_recovery`, `ix_listing_reservation`, `ix_dutch_started`, `listing.created_at`, `agent.created_at` |
 | AP-MATCH-004 ~ AP-MATCH-007 | `agent`의 타입 컬럼과 세 JSON 배열, `listing`의 좌석·거래방식·`seller_attested_adjacent`, `user.review_score`, `ix_listing_match` |
@@ -1390,5 +1503,5 @@ DB 제약으로 표현하지 않고 애플리케이션에서 검증하는 규칙
 | AP-ORDER-004 | `settlement`(`linked_account_id`, `amount`, 마커 3종), `linked_account.verified_at`, `ix_settlement_recovery` |
 | AP-ORDER-005 ~ AP-ORDER-007 | `refund`(`cause`, `payment_id`를 경유한 `provider_payment_key`), `ux_refund_order`, `ux_refund_payment`, `seller_violation`, `user.seller_status`·`sell_suspended_until`, `listing.SUSPENDED_BY_POLICY`, §5.4·§5.6·§5.9 |
 | AP-ORDER-008 | `settlement`의 마커 3종과 유니크 제약(SSAFY 계좌 이체, 변경 없음), `refund.provider_idempotency_key`(토스페이먼츠 카드 취소, 마커 불필요), `financial_operation`(`ACCOUNT_TRANSFER`, `HISTORY_LOOKUP`, `parent_operation_id` — 이제 `SETTLEMENT`/`LINKED_ACCOUNT`에만 쓰인다) |
-| `ACC-*`·`PERF-*`·`LIST-*`·`SRCH-*`·`OFFER-*`·`ESCROW-*` | 이 ERD가 담는 영역 밖 요구사항의 추적성은 각 영역 API 명세의 추적성 절이 정본이다. 이 문서는 그 문서들이 선언한 스키마(§3.1 `user`의 계정 컬럼, §3.2 `seat_grade_parsed`, §3.6 `deleted_at`, §3.17 `mime_type`의 `video/mp4`, §3.20–§3.25)만 받아 적는다 |
+| `ACC-*`·`PERF-*`·`LIST-*`·`SRCH-*`·`OFFER-*`·`ESCROW-*` | 이 ERD가 담는 영역 밖 요구사항의 추적성은 각 영역 API 명세의 추적성 절이 정본이다. 이 문서는 그 문서들이 선언한 스키마(§3.1 `user`의 계정 컬럼, §3.2 `seat_grade_parsed`, §3.6 `deleted_at`, §3.17 `mime_type`의 `video/mp4`, §3.20–§3.25, §3.34 `performance_seat_zone`의 `PERF-ZONE-001`·`PERF-ZONE-002`, §3.35 `performance_view_hide`의 `PERF-VIEW-008`)만 받아 적는다 |
 | AP-TEST-001 ~ AP-TEST-004 | 검증 대상은 `ux_payment_agent`·`ux_order_listing`·`ux_payment_provider_idem`·`ux_payment_provider_order`의 동시성 효과, 마커 컬럼의 재시작 복구, `notification` 행의 커밋 경계 |

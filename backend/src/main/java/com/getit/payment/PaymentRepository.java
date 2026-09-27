@@ -1,6 +1,7 @@
 package com.getit.payment;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Limit;
@@ -11,6 +12,9 @@ import org.springframework.data.repository.query.Param;
 public interface PaymentRepository extends JpaRepository<Payment, Long> {
 
     Optional<Payment> findByAgentId(Long agentId);
+
+    /** 에이전트 목록 응답의 결제 요약. 한 건씩 읽으면 N+1이 된다. */
+    List<Payment> findByAgentIdIn(Collection<Long> agentIds);
 
     /**
      * 같은 결제수단에 아직 열려 있는 다른 결제가 있는지 본다({@code AP-PAY-002}).

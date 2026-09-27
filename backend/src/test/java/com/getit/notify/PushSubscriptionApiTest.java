@@ -47,6 +47,7 @@ class PushSubscriptionApiTest {
     private static final long OWNER = 6301L;
     private static final long OTHER = 6302L;
     private static final String ENDPOINT = "https://web.push.apple.com/abc123";
+    private static final String INSTALLATION = "browser-installation-1";
 
     @Autowired
     private MockMvc mockMvc;
@@ -164,6 +165,26 @@ class PushSubscriptionApiTest {
     }
 
     @Test
+    @DisplayName("같은 브라우저 설치의 endpoint가 바뀌면 기존 행을 교체한다")
+    void replacesEndpointForSameInstallation() throws Exception {
+        register(ownerToken).andExpect(status().isNoContent());
+        String replacement = "https://web.push.apple.com/replacement";
+
+        mockMvc.perform(post("/api/push/subscriptions")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"endpoint":"%s","p256dh":"bmV3","auth":"bmV3","installationId":"%s"}
+                                """.formatted(replacement, INSTALLATION)))
+                .andExpect(status().isNoContent());
+
+        assertThat(jdbcClient.sql("SELECT COUNT(*) FROM push_subscription WHERE user_id=:u")
+                .param("u", OWNER).query(Long.class).single()).isEqualTo(1);
+        assertThat(ownerOf(replacement)).isEqualTo(OWNER);
+        assertThat(countSubscriptions()).isZero();
+    }
+
+    @Test
     @DisplayName("스키마에 없는 필드가 실리면 400이다")
     void unknownFieldIsBadRequest() throws Exception {
         mockMvc.perform(post("/api/push/subscriptions")
@@ -219,8 +240,8 @@ class PushSubscriptionApiTest {
                 .header("Authorization", "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
-                        {"endpoint":"%s","p256dh":"aGVsbG8","auth":"YXV0aA"}
-                        """.formatted(ENDPOINT)));
+                        {"endpoint":"%s","p256dh":"aGVsbG8","auth":"YXV0aA","installationId":"%s"}
+                        """.formatted(ENDPOINT, INSTALLATION)));
     }
 
     private long countSubscriptions() {

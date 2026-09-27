@@ -14,7 +14,7 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 /**
- * KOPIS에서 주 1회 적재한 공연 마스터. 스키마 정본은 docs/erd/getit-erd.md §3.2다.
+ * KOPIS에서 매일 밤 적재한 공연 마스터. 스키마 정본은 docs/erd/getit-erd.md §3.2다.
  *
  * <p>이 엔터티는 <b>적재 배치만 쓴다</b>. 사용자 요청 경로에서는 읽기만 하며 KOPIS를 동기 호출하지
  * 않는다(`PERF-BATCH-001`·`PERF-BATCH-002`). 그래서 {@code version}을 두지 않는다 —
@@ -29,7 +29,7 @@ public class Performance extends BaseTimeEntity {
     @Column(name = "id", nullable = false)
     private Long id;
 
-    /** 주 1회 적재의 멱등 키. 사용자 응답에 나가지 않는다(§3.2 비노출). */
+    /** 야간 적재의 멱등 키. 사용자 응답에 나가지 않는다(§3.2 비노출). */
     @Column(name = "kopis_id", nullable = false, length = 32)
     private String kopisId;
 
@@ -41,6 +41,14 @@ public class Performance extends BaseTimeEntity {
 
     @Column(name = "venue_name", length = 255)
     private String venueName;
+
+    /** KOPIS {@code prfcast}. 검색어가 대조한다({@code SRCH-FLT-009}). 없으면 NULL. */
+    @Column(name = "cast_names", length = 1000)
+    private String castNames;
+
+    /** KOPIS {@code prfage}를 개월로 푼 관람 하한. 관람연령 필터가 쓴다({@code SRCH-FLT-013}). 못 풀면 NULL. */
+    @Column(name = "min_age_months")
+    private Integer minAgeMonths;
 
     @Column(name = "poster_url", length = 512)
     private String posterUrl;
@@ -92,6 +100,8 @@ public class Performance extends BaseTimeEntity {
             Integer seatScale,
             boolean seatGradeParsed,
             Map<String, Integer> seatGradePrices,
+            String castNames,
+            Integer minAgeMonths,
             Instant syncedAt) {
         Performance performance = new Performance();
         performance.kopisId = kopisId;
@@ -105,6 +115,8 @@ public class Performance extends BaseTimeEntity {
                 seatScale,
                 seatGradeParsed,
                 seatGradePrices,
+                castNames,
+                minAgeMonths,
                 syncedAt);
         return performance;
     }
@@ -120,10 +132,14 @@ public class Performance extends BaseTimeEntity {
             Integer seatScale,
             boolean seatGradeParsed,
             Map<String, Integer> seatGradePrices,
+            String castNames,
+            Integer minAgeMonths,
             Instant syncedAt) {
         this.title = title;
         this.genre = genre;
         this.venueName = venueName;
+        this.castNames = castNames;
+        this.minAgeMonths = minAgeMonths;
         this.posterUrl = posterUrl;
         this.startsOn = startsOn;
         this.endsOn = endsOn;
@@ -151,6 +167,14 @@ public class Performance extends BaseTimeEntity {
 
     public String getVenueName() {
         return venueName;
+    }
+
+    public String getCastNames() {
+        return castNames;
+    }
+
+    public Integer getMinAgeMonths() {
+        return minAgeMonths;
     }
 
     public String getPosterUrl() {

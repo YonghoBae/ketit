@@ -128,4 +128,15 @@ class KopisHttpClientTest {
         assertThat(client.getSeatScale("FC003987")).isEqualTo(1250);
         server.verify();
     }
+
+    /** PERF-BATCH-009: 실측 388건의 세 꼴을 개월로 푼다. 다른 꼴은 추측하지 않는다. */
+    @Test
+    void parsesAgeLimitIntoMonths() {
+        assertThat(KopisHttpClient.minAgeMonths("만 7세 이상")).isEqualTo(84);
+        assertThat(KopisHttpClient.minAgeMonths("48개월 이상")).isEqualTo(48);
+        assertThat(KopisHttpClient.minAgeMonths("전체 관람가")).isZero();
+        assertThat(KopisHttpClient.minAgeMonths("만 7세 이상 (24개월 이상 입장)")).isEqualTo(84);
+        assertThat(KopisHttpClient.minAgeMonths("초등학생 이상")).isNull();
+        assertThat(KopisHttpClient.minAgeMonths(null)).isNull();
+    }
 }

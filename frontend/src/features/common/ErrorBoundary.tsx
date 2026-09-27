@@ -16,18 +16,19 @@ import Button from './Button'
  */
 export default class ErrorBoundary extends Component<
   { children: ReactNode; resetKey?: string },
-  { error: Error | null }
+  { error: Error | null; resetKey?: string }
 > {
-  state: { error: Error | null } = { error: null }
+  state: { error: Error | null; resetKey?: string } = { error: null }
+
+  static getDerivedStateFromProps(
+    props: { children: ReactNode; resetKey?: string },
+    state: { error: Error | null; resetKey?: string },
+  ) {
+    return props.resetKey !== state.resetKey ? { error: null, resetKey: props.resetKey } : null
+  }
 
   static getDerivedStateFromError(error: Error) {
     return { error }
-  }
-
-  componentDidUpdate(previous: { children: ReactNode; resetKey?: string }) {
-    if (this.state.error && previous.resetKey !== this.props.resetKey) {
-      this.setState({ error: null })
-    }
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {

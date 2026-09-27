@@ -1,60 +1,30 @@
+import { Suspense } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router'
 import RequireAuth from './auth/RequireAuth'
-import AdminDisputesRoute, { AdminGate } from './features/admin-disputes/Pages'
-import AdminDisputePreview from './features/admin-disputes/PreviewPage'
-import CardVariantsPreview from './pages/CardVariantsPreview'
-import ChatSearchPage from './pages/ChatSearchPage'
 import AppShell from './AppShell/AppShell'
-import AgentChatPage from './pages/AgentChatPage'
-import AgentCreatePage from './pages/AgentCreatePage'
-import ApiAgentCreatePage from './pages/ApiAgentCreatePage'
-import ApiAgentListPage from './pages/ApiAgentListPage'
-import AgentListPage from './pages/AgentListPage'
-import AgentMatchPage from './pages/AgentMatchPage'
-import ChatListPage from './pages/ChatListPage'
-import ChatRoomPage from './pages/ChatRoomPage'
-import CheckoutRoute from './pages/CheckoutRoute'
-import OffersPage from './pages/OffersPage'
-import DisputePage from './pages/DisputePage'
-import DisputeDetailPage from './pages/DisputeDetailPage'
-import MarketPage from './pages/MarketPage'
-import LastcallPage from './pages/LastcallPage'
-import SearchPage from './pages/SearchPage'
-import ApiSearchPage from './pages/ApiSearchPage'
-import ApiSellCreatePage from './pages/ApiSellCreatePage'
-import MyListingsPage from './pages/MyListingsPage'
+import { useHistoryTrail } from './AppShell/historyTrail'
 import { USE_REAL_API } from './config/runtime'
-import TicketDetailPage from './pages/TicketDetailPage'
-import ApiTicketDetailPage from './pages/ApiTicketDetailPage'
-import PerformanceDetailRoute from './pages/PerformanceDetailRoute'
-import PerformanceSyncRunsPage from './pages/PerformanceSyncRunsPage'
-import TradePage from './pages/TradePage'
-import AuthPage from './pages/AuthPage'
-import PasswordResetPage from './pages/PasswordResetPage'
-import AddressManagePage from './pages/my/AddressManagePage'
-import MyHomePage from './pages/my/MyHomePage'
-import PointsPage from './pages/my/PointsPage'
-import MyViolationsPage from './pages/my/MyViolationsPage'
-import PublicProfilePage from './pages/PublicProfilePage'
-import NotificationSettingsPage from './pages/my/NotificationSettingsPage'
-import NotificationsPage from './pages/NotificationsPage'
-import SettlementAccountPage from './pages/my/SettlementAccountPage'
-import NotFoundPage from './pages/NotFoundPage'
-import PaymentMethodsPage from './pages/my/PaymentMethodsPage'
-import ProfileEditPage from './pages/my/ProfileEditPage'
-import PurchaseHistoryPage from './pages/my/PurchaseHistoryPage'
-import ApiRecentViewedPage from './pages/my/ApiRecentViewedPage'
-import RecentViewedPage from './pages/my/RecentViewedPage'
-import ReviewsPage from './pages/my/ReviewsPage'
-import ReviewWritePage from './pages/ReviewWritePage'
-import ReviewOrdersPage from './pages/ReviewOrdersPage'
-import SellerReviewsPage from './pages/SellerReviewsPage'
-import SupportCenterPage from './pages/my/SupportCenterPage'
-import ApiWishlistPage from './pages/my/ApiWishlistPage'
-import WishlistPage from './pages/my/WishlistPage'
-import ReverseAgentPage from './pages/reverse/ReverseAgentPage'
-import ReverseDetailPage from './pages/reverse/ReverseDetailPage'
-import ReverseSetupPage from './pages/reverse/ReverseSetupPage'
+import { useServiceWorkerNavigation } from './features/notifications/deviceNotifications'
+import {
+  AdminDisputesRoute, AdminGate, AdminDisputePreview, ChatSearchPage,
+  AgentHomePage, AgentChatPage, AgentCreatePage, ApiAgentCreatePage, AgentMatchPage,
+  ChatListPage, ChatRoomPage, CheckoutRoute, OffersPage, DisputePage,
+  DisputeDetailPage, MarketPage, LastcallPage, RankingPage, DutchListingsPage,
+  RecentListingsPage, SearchPage, ApiSearchPage, ApiSellCreatePage,
+  MyListingsPage, TicketDetailPage, ApiTicketDetailPage, PerformanceDetailRoute,
+  PerformanceSyncRunsPage, TradePage, AuthPage, PasswordResetPage, MyHomePage,
+  AdminSeatZonesPage,
+  PointsPage, MyViolationsPage, PublicProfilePage, NotificationSettingsPage,
+  NotificationsPage, SettlementAccountPage, NotFoundPage, PaymentMethodsPage,
+  ProfileEditPage, PurchaseHistoryPage, ApiRecentViewedPage, RecentViewedPage,
+  ReviewsPage, ReviewWritePage, ReviewOrdersPage, SellerReviewsPage,
+  SupportCenterPage, DisputeListPage, ApiWishlistPage, WishlistPage,
+  ReverseAgentPage, ReverseDetailPage, ReverseSetupPage,
+} from '@route-components'
+
+function RouteLoading() {
+  return <div role="status" className="grid min-h-[40vh] place-items-center px-4 text-sm font-semibold text-ink-secondary">화면을 불러오는 중이에요.</div>
+}
 
 function MarketEntry() {
   const location = useLocation()
@@ -67,19 +37,29 @@ function MarketEntry() {
 }
 
 export default function App() {
+  // 알림 클릭이 보낸 이동을 라우터로 받는다. 로그인 화면까지 포함해 모든 라우트가 받아야 해서 여기 둔다.
+  useServiceWorkerNavigation()
+  // 백바 뒤로가 "바로 앞 항목이 상위 화면인가"를 알도록 라우터 이동을 받아 적는다(`historyTrail`).
+  useHistoryTrail()
   return (
-    <Routes>
-      <Route path="/login" element={<AuthPage mode="login" />} />
-      <Route path="/signup" element={<AuthPage mode="signup" />} />
-      <Route path="/password-reset" element={<PasswordResetPage />} />
-      <Route element={<AppShell />}>
+    <Suspense fallback={<RouteLoading />}>
+      <Routes>
+        <Route path="/login" element={<AuthPage mode="login" />} />
+        <Route path="/signup" element={<AuthPage mode="signup" />} />
+        <Route path="/password-reset" element={<PasswordResetPage />} />
+        <Route element={<AppShell />}>
         <Route path="/admin/disputes" element={<AdminDisputesRoute />} />
         <Route path="/admin/disputes/:disputeId" element={<AdminDisputesRoute />} />
-        {!USE_REAL_API && <Route path="/design/cards" element={<CardVariantsPreview />} />}
         {!USE_REAL_API && <Route path="/design/admin-disputes" element={<AdminDisputePreview />} />}
         {!USE_REAL_API && <Route path="/design/admin-disputes/:disputeId" element={<AdminDisputePreview />} />}
         <Route path="/" element={<MarketEntry />} />
         <Route path="/lastcall" element={<LastcallPage />} />
+        {/* 인기 순위 선반과 같은 근거로 실제 API에서만 연다 — 목업에는 조회수 순위를 지어낼 근거가 없다. */}
+        {USE_REAL_API && <Route path="/ranking" element={<RankingPage />} />}
+        {/* 홈 두 구획의 전체보기. 인기 순위와 같은 근거로 실제 API에서만 연다 — 목업에는
+            조회수·최신 등록 피드를 지어낼 근거가 없고, 홈에서도 그 두 구획은 목업에 없다. */}
+        {USE_REAL_API && <Route path="/dutch" element={<DutchListingsPage />} />}
+        {USE_REAL_API && <Route path="/recent" element={<RecentListingsPage />} />}
         <Route path="/users/:userId/reviews" element={<SellerReviewsPage />} />
         <Route path="/users/:userId" element={<PublicProfilePage />} />
 
@@ -91,8 +71,9 @@ export default function App() {
         <Route element={<RequireAuth />}>
           <Route path="/checkout/:ticketId" element={<CheckoutRoute />} />
           <Route path="/tickets/:ticketId/offers" element={<OffersPage />} />
-          <Route path="/my/offers" element={<OffersPage />} />
-          <Route path="/agents" element={USE_REAL_API ? <ApiAgentListPage /> : <AgentListPage />} />
+          {/* 가격제안은 구매 관리 안으로 들어갔다. 옛 링크는 그 탭으로 보낸다. */}
+          <Route path="/my/offers" element={<Navigate to="/my/purchases?tab=offers" replace />} />
+          <Route path="/agents" element={<AgentHomePage />} />
           <Route path="/agents/new" element={USE_REAL_API ? <ApiAgentCreatePage /> : <AgentCreatePage />} />
           {/* 목업 데이터만 있는 화면. 실제 API 모드에서는 라우트를 열지 않는다 — 배포본에 예시 데이터가 보이면 안 된다(2026-09-18). */}
           {!USE_REAL_API && <Route path="/agents/new/chat" element={<AgentChatPage />} />}
@@ -122,15 +103,17 @@ export default function App() {
           <Route path="/my/purchases" element={<PurchaseHistoryPage />} />
           {/* 판매 화면은 /my/listings 하나다. 예전 경로는 링크·북마크가 남아 있어 보낸다. */}
           <Route path="/my/sales" element={<Navigate to="/my/listings" replace />} />
-          <Route path="/my/addresses" element={<AddressManagePage />} />
           <Route path="/my/payments" element={<PaymentMethodsPage />} />
           <Route path="/my/notifications" element={<NotificationSettingsPage />} />
           <Route path="/my/support" element={<SupportCenterPage />} />
+          <Route path="/my/disputes" element={<DisputeListPage />} />
           <Route path="/notifications" element={<NotificationsPage />} />
           <Route path="/admin/performance-sync-runs" element={<AdminGate><PerformanceSyncRunsPage /></AdminGate>} />
+          <Route path="/admin/performance-seat-zones" element={<AdminGate><AdminSeatZonesPage /></AdminGate>} />
         </Route>
         <Route path="*" element={<NotFoundPage />} />
-      </Route>
-    </Routes>
+        </Route>
+      </Routes>
+    </Suspense>
   )
 }

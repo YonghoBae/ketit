@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, expect, it, vi } from 'vitest'
@@ -49,17 +49,58 @@ it('does not call private endpoints without authentication', async () => {
   render(view()); await screen.findByRole('link', { name: '다시 로그인' })
   expect(list).not.toHaveBeenCalled()
 })
-it('resets the cursor and refetches both resources when returning after payment or cancellation', async () => {
+const returnToTab = () => fireEvent(document, new Event('visibilitychange'))
+it('keeps the page the user is on and refreshes only the balance when returning to the tab', async () => {
   const balance = vi.spyOn(pointsWorkspace, 'balance')
   const list = vi.spyOn(pointsWorkspace, 'list')
   render(view()); await screen.findByText('70,000 P')
   await userEvent.click(screen.getByRole('button', { name: '다음 페이지' }))
-  await waitFor(() => expect(list).toHaveBeenLastCalledWith('owner', 'preview-next'))
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('2페이지'))
+  await waitFor(() => expect(screen.getByRole('button', { name: '이전 페이지' })).toBeEnabled())
+  const listCalls = list.mock.calls.length
   balance.mockResolvedValue(90000)
-  fireEvent(window, new Event('focus'))
+  returnToTab()
+  expect(await screen.findByText('90,000 P')).toBeInTheDocument()
+  expect(list).toHaveBeenCalledTimes(listCalls)
+  expect(screen.getByRole('status')).toHaveTextContent('2페이지')
+  // 2페이지(예시 21건 중 마지막 1건)를 그대로 보고 있다.
+  expect(within(screen.getByRole('region', { name: '포인트 거래 내역' })).getAllByRole('listitem')).toHaveLength(1)
+})
+it('refetches the first page on return without blanking what is already shown', async () => {
+  const balance = vi.spyOn(pointsWorkspace, 'balance')
+  const list = vi.spyOn(pointsWorkspace, 'list')
+  render(view()); await screen.findByText('70,000 P')
+  let finish!: (value: number) => void
+  balance.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+  returnToTab()
+  await waitFor(() => expect(finish).toBeDefined())
+  expect(screen.getByText('70,000 P')).toBeInTheDocument()
+  expect(screen.queryByText('포인트를 불러오는 중이에요.')).not.toBeInTheDocument()
+  await act(async () => finish(90000))
   expect(await screen.findByText('90,000 P')).toBeInTheDocument()
   expect(list).toHaveBeenLastCalledWith('owner', undefined)
-  expect(screen.getByRole('status')).toHaveTextContent('1페이지')
+})
+it('counts one return even when pageshow, visibilitychange and focus arrive together', async () => {
+  const balance = vi.spyOn(pointsWorkspace, 'balance')
+  render(view()); await screen.findByText('70,000 P')
+  const calls = balance.mock.calls.length
+  await act(async () => { fireEvent(window, new Event('focus')); await new Promise(resolve => setTimeout(resolve, 20)) })
+  expect(balance).toHaveBeenCalledTimes(calls)
+  const restored = new Event('pageshow') as PageTransitionEvent
+  Object.defineProperty(restored, 'persisted', { value: true })
+  await act(async () => { fireEvent(window, restored); await Promise.resolve(); returnToTab(); await new Promise(resolve => setTimeout(resolve, 20)) })
+  await screen.findByText('70,000 P')
+  expect(balance).toHaveBeenCalledTimes(calls + 1)
+})
+it('starts again at the first page from the refresh button', async () => {
+  const list = vi.spyOn(pointsWorkspace, 'list')
+  render(view()); await screen.findByText('70,000 P')
+  await userEvent.click(screen.getByRole('button', { name: '다음 페이지' }))
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('2페이지'))
+  await waitFor(() => expect(screen.getByRole('button', { name: '새로고침' })).toBeEnabled())
+  await userEvent.click(screen.getByRole('button', { name: '새로고침' }))
+  await waitFor(() => expect(list).toHaveBeenLastCalledWith('owner', undefined))
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('1페이지'))
 })
 it('discards the old account response after the token changes', async () => {
   let finish!: (value: number) => void

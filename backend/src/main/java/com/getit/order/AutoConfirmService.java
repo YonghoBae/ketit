@@ -47,7 +47,7 @@ public class AutoConfirmService {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean confirm(Long orderId) {
         Order order = orderRepository.findById(orderId).orElse(null);
-        if (order == null || !order.isConfirmable()) {
+        if (order == null || !order.isAutoConfirmable()) {
             return false;
         }
         if (contextReader.hasOpenDispute(orderId)) {

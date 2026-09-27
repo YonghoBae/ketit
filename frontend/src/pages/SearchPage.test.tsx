@@ -29,7 +29,7 @@ const HOT = '/search?q=지킬앤하이드'
 
 /** 회차 칩(8/25)이 기본 ON이라 8/24 회차 매물은 처음엔 걸러져 있다. */
 const showEverySession = (user: ReturnType<typeof userEvent.setup>) =>
-  user.click(screen.getByRole('button', { name: '8/25(월) 19:30 (4)' }))
+  user.click(screen.getByRole('button', { name: '8/25(화) 19:30 (4)' }))
 
 describe('SearchPage', () => {
   it('renders the dedicated search screen with the 8/25 회차 result', () => {
@@ -57,14 +57,14 @@ describe('SearchPage', () => {
   it('shows the five AI filter chips with the original on/off state', () => {
     renderAt(HOT)
     const group = screen.getByRole('group', { name: 'AI 변환 필터' })
-    const chips = ['낮은가격순 정렬', '8/25(월) 19:30 (4)', '지정석 R석 (3)', '2매 연석 보증 (2)']
+    const chips = ['낮은가격순 정렬', '8/25(화) 19:30 (4)', '지정석 R석 (3)', '2매 연석 보증 (2)']
     for (const label of chips) {
       expect(screen.getByRole('button', { name: label })).toHaveAttribute(
         'aria-pressed',
         'true',
       )
     }
-    expect(screen.getByRole('button', { name: '모바일 공식양도 (5)' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: '모바일 PIN (5)' })).toHaveAttribute(
       'aria-pressed',
       'false',
     )
@@ -76,7 +76,7 @@ describe('SearchPage', () => {
     const user = userEvent.setup()
     renderAt(HOT)
     await showEverySession(user)
-    await user.click(screen.getByRole('button', { name: '모바일 공식양도 (5)' }))
+    await user.click(screen.getByRole('button', { name: '모바일 PIN (5)' }))
     expect(screen.getByRole('heading', { name: '검색 결과 1건' })).toBeInTheDocument()
     expect(screen.getByText('모바일 · 가격제안 가능')).toBeInTheDocument()
     expect(screen.queryByText('신성록 · 아이비')).not.toBeInTheDocument()
@@ -94,8 +94,8 @@ describe('SearchPage', () => {
     renderAt('/search?q=홍광호')
     expect(screen.getByRole('heading', { name: '검색 결과 1건' })).toBeInTheDocument()
 
-    await user.clear(screen.getByRole('searchbox', { name: '공연 검색' }))
-    await user.type(screen.getByRole('searchbox', { name: '공연 검색' }), '신성록')
+    await user.clear(screen.getByRole('searchbox', { name: '티켓 검색' }))
+    await user.type(screen.getByRole('searchbox', { name: '티켓 검색' }), '신성록')
     await user.click(screen.getByRole('button', { name: '검색 실행' }))
     await waitFor(() => expect(screen.getByTestId('url')).toHaveTextContent(
       `/search?q=${encodeURIComponent('신성록')}`,
@@ -106,7 +106,7 @@ describe('SearchPage', () => {
 
   it('does not write an unfinished Korean composition to the URL', () => {
     renderAt('/search')
-    const input = screen.getByRole('searchbox', { name: '공연 검색' })
+    const input = screen.getByRole('searchbox', { name: '티켓 검색' })
     fireEvent.compositionStart(input)
     fireEvent.change(input, { target: { value: 'ㅂ' } })
     fireEvent.change(input, { target: { value: '빅뱅 콘' } })
@@ -136,11 +136,11 @@ describe('SearchPage', () => {
         </MemoryRouter>
       </StoreProvider>,
     )
-    expect(screen.getByRole('searchbox', { name: '공연 검색' })).toHaveValue('웃는 남자')
+    expect(screen.getByRole('searchbox', { name: '티켓 검색' })).toHaveValue('웃는 남자')
     await user.click(screen.getByRole('button', { name: '이전 검색' }))
-    expect(screen.getByRole('searchbox', { name: '공연 검색' })).toHaveValue('데이식스')
+    expect(screen.getByRole('searchbox', { name: '티켓 검색' })).toHaveValue('데이식스')
     await user.click(screen.getByRole('button', { name: '다음 검색' }))
-    expect(screen.getByRole('searchbox', { name: '공연 검색' })).toHaveValue('웃는 남자')
+    expect(screen.getByRole('searchbox', { name: '티켓 검색' })).toHaveValue('웃는 남자')
   })
 
   it('filters by category the way the market home does', async () => {
@@ -181,14 +181,6 @@ describe('SearchPage', () => {
     expect(screen.getByRole('heading', { name: '빠르게 둘러보기' })).toBeInTheDocument()
     expect(screen.queryByRole('group', { name: '카테고리' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: /검색 결과/ })).not.toBeInTheDocument()
-  })
-
-  it('offers the 자동구매 shortcut from the original screen', () => {
-    renderAt(HOT)
-    expect(screen.getByText('원하는 조건의 매물이 없으신가요?')).toBeInTheDocument()
-    expect(
-      screen.getByRole('link', { name: '현재 조건으로 자동구매 걸기' }),
-    ).toHaveAttribute('href', '/agents/new')
   })
 
   it('links a plain result card to its performance detail', () => {

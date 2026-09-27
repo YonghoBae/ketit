@@ -1,7 +1,7 @@
 # 계정·프로필·리뷰·알림 API 명세
 
 > 파생 원본: `docs/superpowers/specs/2026-08-25-getit-design.md` (§7.7, §9.4, §10, §11.3)
-> 요구사항: `docs/requirements/account-requirements.md` (동결된 35개 `ACC-*` ID + 웹 푸시 stage 1의 `ACC-PUSH-001~004` 4개 + MO 문자 인증의 `ACC-PHONE-005` 1개 + 비밀번호 재설정의 `ACC-AUTH-008` 1개, 총 41개)
+> 요구사항: `docs/requirements/account-requirements.md` (동결된 35개 `ACC-*` ID + 웹 푸시의 `ACC-PUSH-001~005` 5개 + MO 문자 인증의 `ACC-PHONE-005` 1개 + 비밀번호 재설정의 `ACC-AUTH-008` 1개 + 프로필 사진의 `ACC-PROF-006` 1개, 총 43개)
 > ERD: `docs/erd/getit-erd.md` (`user`, `linked_account`, `notification`, `seller_violation`, `point_transaction` 컬럼의 정본)
 > 형식 정본: `docs/api/trade-api.md` §1 (공통 규약). 이 문서는 그 규약을 그대로 따르고 다시 정의하지 않는다.
 > 작성일: 2026-08-27 · 상태: 동결(freeze)
@@ -22,6 +22,9 @@
   - [GET /api/users/me](#get-apiusersme)
   - [PATCH /api/users/me](#patch-apiusersme)
   - [GET /api/users/{userId}](#get-apiusersuserid)
+  - [PUT /api/users/me/profile-image](#put-apiusersmeprofile-image)
+  - [DELETE /api/users/me/profile-image](#delete-apiusersmeprofile-image)
+  - [GET /api/user-images/{key}](#get-apiuser-imageskey)
   - [GET /api/admin/users/{userId}](#get-apiadminusersuserid)
 - [5. 리뷰 API](#5-리뷰-api)
   - [POST /api/orders/{orderId}/reviews](#post-apiordersorderidreviews)
@@ -48,7 +51,7 @@
 
 ### 1.1 이 문서가 정의하는 것
 
-회원가입·로그인·토큰 갱신·로그아웃·비밀번호 재설정(`ACC-AUTH-*`), 휴대전화 인증(`ACC-PHONE-*`), 본인 프로필과 공개 프로필(`ACC-PROF-*`), 주문 리뷰(`ACC-REV-*`), 알림함(`ACC-NOTIF-*`), 판매자 제재 상태의 노출과 위반 기록 조회(`ACC-SANCT-*`), 연결 계좌의 **읽기 표면**(`ACC-BANK-*` 중 조회에 해당하는 부분), 포인트 내역의 **읽기 표면**(`ESCROW-PT-*` 중 조회에 해당하는 부분, 2026-09-01 신설), 웹 푸시 구독의 등록·해지와 VAPID 공개키 조회(`ACC-PUSH-*` 중 이 구독 표면에 해당하는 부분, 2026-09-09 신설), 그리고 알림 수단(SMS) 켜기/끄기(`ACC-PUSH-003`, 2026-09-09 신설)이다. 이 문서가 정의하는 엔드포인트는 정확히 23개다. 휴대전화 인증의 제공자 계약은 `docs/integrations/octomo-contract.md`가 정본이며 여기서 다시 정의하지 않는다.
+회원가입·로그인·토큰 갱신·로그아웃·비밀번호 재설정(`ACC-AUTH-*`), 휴대전화 인증(`ACC-PHONE-*`), 본인 프로필과 공개 프로필(`ACC-PROF-*`), 주문 리뷰(`ACC-REV-*`), 알림함(`ACC-NOTIF-*`), 판매자 제재 상태의 노출과 위반 기록 조회(`ACC-SANCT-*`), 연결 계좌의 **읽기 표면**(`ACC-BANK-*` 중 조회에 해당하는 부분), 포인트 내역의 **읽기 표면**(`ESCROW-PT-*` 중 조회에 해당하는 부분, 2026-09-01 신설), 웹 푸시 구독의 등록·해지와 VAPID 공개키 조회(`ACC-PUSH-*` 중 이 구독 표면에 해당하는 부분, 2026-09-09 신설), 그리고 알림 수단(SMS) 켜기/끄기(`ACC-PUSH-003`, 2026-09-09 신설), 프로필 사진의 등록·교체·삭제와 공개 조회(`ACC-PROF-006`, 2026-09-20 신설)이다. 이 문서가 정의하는 엔드포인트는 정확히 29개다. 휴대전화 인증의 제공자 계약은 `docs/integrations/octomo-contract.md`가 정본이며 여기서 다시 정의하지 않는다.
 
 ### 1.2 다른 문서가 정본인 것 (여기서 다시 정의하지 않는다)
 
@@ -66,7 +69,7 @@
 ### 1.3 이 문서에서 갈리는 두 규율
 
 - **소유 불일치는 403이다.** 오류 코드 규율의 정본은 `docs/requirements/escrow-order-requirements.md` §1.2이며, 타인 소유 리소스에 대한 행위는 존재를 은닉하지 않고 403으로 응답한다(`ACC-AUTH-004`, `AC-ACC-NOTIF-001`, `AC-ACC-REV-001`, `AC-ACC-SANCT-005`). 자동구매 API 문서 §1.1이 자기 금융 리소스에 대해 404를 쓰는 것은 그 문서 소관 리소스의 국소 규칙이며, 이 문서의 계정·알림·리뷰·위반 리소스에는 403을 적용한다.
-- **공개 읽기 엔드포인트는 본인 리소스 제한의 대상이 아니다.** `GET /api/users/{userId}`와 `GET /api/users/{userId}/reviews`는 토큰이 없어도 401이 아니고 타인을 조회해도 403이 아니라 200이다(`ACC-AUTH-004`, `ACC-PROF-004`). `Authorization: Bearer <access-token>`을 요구하는 것은 23개 중 **13개**다. 나머지 10개는 토큰을 얻기 전이거나 아예 필요 없는 경로다 — §2의 다섯(가입·로그인·갱신·로그아웃·비밀번호 재설정), §3의 둘(인증 발급·확인), 위 공개 읽기 둘, 그리고 `GET /api/push/vapid-public-key`(구독을 만들기 전에 필요하고 값 자체가 공개 정보다, 추가 결정 D3).
+- **공개 읽기 엔드포인트는 본인 리소스 제한의 대상이 아니다.** `GET /api/users/{userId}`와 `GET /api/users/{userId}/reviews`는 토큰이 없어도 401이 아니고 타인을 조회해도 403이 아니라 200이다(`ACC-AUTH-004`, `ACC-PROF-004`). `Authorization: Bearer <access-token>`을 요구하는 것은 29개 중 **18개**다. 나머지 11개는 토큰을 얻기 전이거나 아예 필요 없는 경로다 — §2의 다섯(가입·로그인·갱신·로그아웃·비밀번호 재설정), §3의 둘(인증 발급·확인), 위 공개 읽기 둘, `GET /api/push/vapid-public-key`(구독을 만들기 전에 필요하고 값 자체가 공개 정보다, 추가 결정 D3), 그리고 `GET /api/user-images/{key}`(프로필 사진 파일 자체가 공개 자원이다, `ACC-PROF-006`).
 
 ### 1.4 전역으로 적용되어 엔드포인트마다 반복하지 않는 두 규칙
 
@@ -95,12 +98,13 @@
 
 | 표현 | 필드 | 쓰이는 곳 |
 |---|---|---|
-| 공개 표현 | `id`, `nickname`, `reviewScore`, `encoreVibeScore`, `sellerStatus`, `sellerCancelledOrderCount` | `GET /api/users/{userId}` |
-| 본인 표현 | 공개 표현의 여섯 필드 + `email`, `phoneNumber`, `phoneVerified`, `sellSuspendedUntil`, `reactivationPendingListingCount`, `pointBalance`, `version` | `GET /api/users/me`, `PATCH /api/users/me`, `GET /api/admin/users/{userId}` |
+| 공개 표현 | `id`, `nickname`, `reviewScore`, `encoreVibeScore`, `sellerStatus`, `sellerCancelledOrderCount`, `profileImageUrl` | `GET /api/users/{userId}` |
+| 본인 표현 | 공개 표현의 일곱 필드 + `email`, `phoneNumber`, `phoneVerified`, `sellSuspendedUntil`, `reactivationPendingListingCount`, `pointBalance`, `version` | `GET /api/users/me`, `PATCH /api/users/me`, `GET /api/admin/users/{userId}` |
 
 - `reviewScore`는 리뷰가 하나도 없으면 `null`이다(`ACC-REV-006`). 값이 있으면 소수점 둘째 자리까지의 숫자다(`user.review_score`, `DECIMAL(3,2)`).
 - `encoreVibeScore`는 0~100 정수이고 리뷰가 없어도 `null`이 아니라 baseline 50이다(`ACC-VIBE-001`). `reviewScore`와 달리 전체 재계산이 아니라 리뷰 한 건마다 고정 가감치만큼 증분되는 별도 값이다.
 - `sellerCancelledOrderCount`는 그 판매자의 `CANCELLED` 주문 집계이며 별도 컬럼이 아니다(`ACC-PROF-005`).
+- `profileImageUrl`은 `user.profile_image_key`가 있으면 `/api/user-images/{key}`, 없으면 `null`이다(`ACC-PROF-006`). 회원 번호로 주소를 만들지 않으므로 이 필드가 유일한 조회 경로다.
 - `reactivationPendingListingCount`는 그 판매자의 `SUSPENDED_BY_POLICY` 매물 수 집계다(`ACC-SANCT-004`).
 - `pointBalance`는 `user.point_balance`를 그대로 노출한다(`ESCROW-PT-003`). 내역은 `GET /api/users/me/points`로 따로 조회하며 공개 표현에는 없다.
 - **계좌 정보, 결제수단, 주문 내역, 위반 기록은 두 표현 어디에도 넣지 않는다**(`ACC-PROF-004`). 위반 기록은 §6의 전용 엔드포인트로만 읽는다.
@@ -135,7 +139,7 @@
 - **목적**: 계정 생성.
 - **액터**: 비로그인 방문자. 인증 불필요.
 - **소유 조건**: 없음(새 계정을 만드는 요청이다). `seller_status`·`review_score`를 요청으로 지정하는 파라미터는 존재하지 않는다.
-- **헤더**: 없음. `Idempotency-Key`를 요구하지 않는다(외부 금융망 호출이 없다).
+- **헤더**: 없음. `Idempotency-Key`를 요구하지 않는다 — 가입 응답이 걸려 있는 트랜잭션 안에는 외부 호출이 없다. 아래 부수효과의 금융망 호출은 **커밋된 뒤**에 일어나고 그 결과가 응답을 바꾸지 않는다.
 - **`version`**: 없음(새 행은 `version = 0`).
 
 요청
@@ -194,6 +198,17 @@
 인증 건은 **배타 행 잠금으로 읽는다.** 같은 `phoneVerificationId`로 동시에 들어온 두 가입이 평범한 조회로는 둘 다 미소진 상태를 보고 통과해, 같은 번호가 서로 다른 두 계정에 인증된 채로 남는다(`ACC-PHONE-003` 위반). `user`에 번호 유니크 제약이 없어 아무도 중재하지 않는다.
 
 멱등성: 해당 없음. 같은 이메일·닉네임의 재요청은 409이며 `user`를 만들지 않는다. **같은 인증 건의 재요청도 409 `PHONE_CODE_DISCARDED`다** — 첫 가입이 그 건을 소진했다.
+
+부수효과: 데모 계좌 자동 개설
+
+가입 트랜잭션이 **커밋된 뒤** 서버가 그 회원 명의의 수시입출금 계좌를 금융망에 열고 1원 인증까지 끝낸다. 데모에서 정산을 받아 보려면 연결계좌가 있어야 하는데, 사용자가 쓸 만한 계좌번호를 구할 방법이 없기 때문이다.
+
+- **새 규칙이 아니다.** 절차는 `POST /api/linked-accounts`와 `POST /api/linked-accounts/{id}/verify`가 하는 것과 글자 그대로 같고(`trade-api.md` §2), `ACC-BANK-001~004`와 `financial_operation` 마커 규율을 그대로 지나간다. 1원도 실제로 나간다. 서버가 대신하는 것은 **사람이 은행 앱에서 적요를 읽어 옮겨 적는 한 걸음**뿐이며, 그것이 가능한 이유는 그 계좌를 우리가 열어 거래내역 조회 권한이 있기 때문이다. 사용자 소유 계좌에는 통하지 않는다.
+- **실패는 응답을 바꾸지 않는다.** 금융망이 어떤 이유로든 실패해도 가입은 `201`이고 회원은 남는다. 계좌가 없는 회원은 마이페이지에서 기존 수동 연결 경로를 그대로 쓴다. 재시도하는 주체는 없다.
+- 인증코드를 읽지 못하면 **인증 대기 상태의 연결계좌**가 남는다. 사용자가 그 화면에서 코드를 넣어 끝낼 수 있다.
+- 이미 인증된 연결계좌가 있는 회원에게는 아무 일도 하지 않는다.
+- 끄려면 `getit.ssafy.auto-open-account=false`. 상품 번호(`getit.ssafy.demand-deposit-product`)가 `apiKey`에 없으면 계좌 개설만 거절되고 가입은 정상이다.
+- **예금주명이 실명이 아니다.** 금융망 회원 이름이 이메일 로컬파트에서 파생되므로 `holder_name`에 `buyer01`처럼 박힌다. `holder_name`의 정본은 제공자 응답이라(`AC-ACC-BANK-002`) 우리가 덮어쓰지 않는다.
 
 부수 효과
 
@@ -636,6 +651,7 @@ SMS 보조 알림은 `phone_verified_at`이 기록된 번호로만 발송한다(
   "sellerStatus": "TEMPORARILY_SUSPENDED",
   "sellSuspendedUntil": "2026-09-03T18:00:00+09:00",
   "sellerCancelledOrderCount": 2,
+  "profileImageUrl": "/api/user-images/3f2a9c1e-8b7d-4a55-9f01-2c6de4b81a77",
   "reactivationPendingListingCount": 3,
   "pointBalance": 21300,
   "version": 5
@@ -660,7 +676,7 @@ SMS 보조 알림은 `phone_verified_at`이 기록된 번호로만 발송한다(
 | `UNAUTHENTICATED` | 401 | 토큰 없음·만료 |
 | `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
 
-- **요구사항**: ACC-PROF-001, ACC-PROF-004, ACC-PROF-005, ACC-SANCT-001, ACC-SANCT-004, ACC-REV-006, ESCROW-PT-003(`pointBalance` 노출)
+- **요구사항**: ACC-PROF-001, ACC-PROF-004, ACC-PROF-005, ACC-PROF-006, ACC-SANCT-001, ACC-SANCT-004, ACC-REV-006, ESCROW-PT-003(`pointBalance` 노출)
 
 ### PATCH /api/users/me
 
@@ -699,6 +715,7 @@ SMS 보조 알림은 `phone_verified_at`이 기록된 번호로만 발송한다(
   "sellerStatus": "TEMPORARILY_SUSPENDED",
   "sellSuspendedUntil": "2026-09-03T18:00:00+09:00",
   "sellerCancelledOrderCount": 2,
+  "profileImageUrl": "/api/user-images/3f2a9c1e-8b7d-4a55-9f01-2c6de4b81a77",
   "reactivationPendingListingCount": 3,
   "pointBalance": 21300,
   "version": 6
@@ -751,11 +768,12 @@ SMS 보조 알림은 `phone_verified_at`이 기록된 번호로만 발송한다(
   "reviewScore": 4.00,
   "encoreVibeScore": 62,
   "sellerStatus": "TEMPORARILY_SUSPENDED",
-  "sellerCancelledOrderCount": 2
+  "sellerCancelledOrderCount": 2,
+  "profileImageUrl": "/api/user-images/3f2a9c1e-8b7d-4a55-9f01-2c6de4b81a77"
 }
 ```
 
-- 리뷰가 없는 판매자는 `"reviewScore": null`이다(`ACC-REV-006`).
+- 리뷰가 없는 판매자는 `"reviewScore": null`이다(`ACC-REV-006`). 사진이 없는 판매자는 `"profileImageUrl": null`이다(`ACC-PROF-006`).
 - `sellSuspendedUntil`·이메일·휴대전화번호는 **이 응답에 없다**(`ACC-PROF-004`). 계좌·결제수단·주문 내역·위반 기록도 없다.
 
 상태·`version` 선행조건: 없음(조회).
@@ -773,7 +791,124 @@ SMS 보조 알림은 `phone_verified_at`이 기록된 번호로만 발송한다(
 
 401과 403은 이 엔드포인트에 존재하지 않는다.
 
-- **요구사항**: ACC-AUTH-004, ACC-PROF-004, ACC-PROF-005, ACC-REV-006
+- **요구사항**: ACC-AUTH-004, ACC-PROF-004, ACC-PROF-005, ACC-PROF-006, ACC-REV-006
+
+### PUT /api/users/me/profile-image
+
+본인 프로필 사진을 등록하거나 교체한다. 사진이 한 장뿐이므로 "없으면 만들고 있으면 바꾼다"가 곧 PUT이다.
+
+- **목적**: 프로필 사진 등록·교체.
+- **액터**: `USER`·`ADMIN`(본인 자신). 타인의 사진을 바꾸는 경로는 존재하지 않는다(`ACC-PROF-006`).
+- **소유 조건**: 인증 사용자 자신. 경로에 사용자 식별자가 없으므로 타인을 지정할 방법이 없다.
+- **헤더**: `Authorization` 필수. `Idempotency-Key`를 요구하지 않는다(외부 금융망 호출이 없다).
+- **`version`**: 요구하지 않는다. 통째로 바꾸는 사진 한 장이고 바꾸는 사람이 본인뿐이라 잃어버릴 중간 편집이 없다.
+
+요청
+
+`multipart/form-data`, 파트 `image` 하나.
+
+| 파트 | 필수 | 검증 |
+|---|---|---|
+| `image` | Y | 매직바이트가 JPEG 또는 PNG. 5MB 초과 또는 헤더상 총 픽셀 5천만 초과는 거절. 스키마에 없는 파트가 있으면 400 |
+
+응답 `200 OK`
+
+```json
+{
+  "profileImageUrl": "/api/user-images/3f2a9c1e-8b7d-4a55-9f01-2c6de4b81a77",
+  "version": 7
+}
+```
+
+- `version`은 `user.version`이 1 증가한 값이다. 닉네임 변경(`PATCH /api/users/me`)이 `version`을 함께 요구하므로(`ACC-PROF-002`), 사진 업로드 뒤 화면이 옛 `version`을 들고 있으면 다음 닉네임 저장이 409가 된다. 이 응답의 `version`으로 화면이 즉시 갱신한다.
+
+상태·`version` 선행조건: 없음. 등록과 교체를 구분하지 않는다 — 기존 사진이 있어도 없어도 같은 요청이 같은 방식으로 처리된다.
+
+멱등성: 해당 없음. 같은 파일을 다시 올려도 매번 새 키가 발급되고 옛 주소는 더는 열리지 않는다.
+
+부수 효과
+
+1. 업로드를 정사각 256×256 JPEG 한 장으로 변환해 `<root>/<key>.jpg`에 저장하고 원본은 버린다. 회원 번호가 경로에 없다(`ACC-PROF-006`).
+2. `user.profile_image_key`를 새로 발급한 키로 갱신하고 `version`을 1 증가시킨다.
+3. 이미 사진이 있었으면(교체) 트랜잭션 커밋 뒤 옛 파일을 지운다. 옛 파일을 먼저 지우지 않는다 — DB 커밋이 실패하면 사진이 사라지기 때문이다. 옛 키로의 조회는 이후 404다.
+4. 알림과 외부 호출이 없다.
+
+오류
+
+| `code` | HTTP | 발생 조건 |
+|---|---|---|
+| `MALFORMED_REQUEST` | 400 | 멀티파트 파싱 실패, `image` 파트 없음, 스키마에 없는 파트 |
+| `UNAUTHENTICATED` | 401 | 토큰 없음·만료 |
+| `VERSION_CONFLICT` | 409 | 같은 회원의 두 업로드가 동시에 `user`에 커밋을 시도해 하나가 `@Version` 충돌로 짐. `version`을 요구하지 않는 엔드포인트지만 내부적으로 `user.version`을 올리므로 일어날 수 있다. 진 쪽의 새 파일은 롤백 훅이 지운다 |
+| `PAYLOAD_TOO_LARGE` | 413 | 요청 본문이 서버 업로드 상한을 넘음(가격제안 채팅 이미지 전송의 413 규칙과 같다, `docs/api/offer-chat-api.md` §1.6) |
+| `UNSUPPORTED_MEDIA_TYPE` | 415 | `Content-Type`이 `multipart/form-data`가 아님(분쟁 증빙 업로드와 같은 공통 멀티파트 처리 규칙, `GlobalExceptionHandler`) |
+| `IMAGE_TOO_LARGE` | 422 | 5MB 초과, 또는 헤더상 총 픽셀 5천만 초과 |
+| `IMAGE_TYPE_NOT_ALLOWED` | 422 | 매직바이트가 JPEG·PNG가 아님, 또는 디코드 실패 |
+| `INTERNAL_ERROR` | 500 | 변환·저장 실패 |
+
+- **요구사항**: ACC-PROF-006
+
+### DELETE /api/users/me/profile-image
+
+본인 프로필 사진을 삭제한다.
+
+- **목적**: 프로필 사진 삭제.
+- **액터**: `USER`·`ADMIN`(본인 자신).
+- **소유 조건**: 인증 사용자 자신.
+- **헤더**: `Authorization` 필수.
+- **`version`**: 요구하지 않는다.
+
+요청: 본문 없음.
+
+응답 `204 No Content`.
+
+상태·`version` 선행조건: 없음. 사진이 없는 상태에서 호출해도 204다 — 없는 것을 지우는 것을 404로 만들면 두 번 누른 사용자에게 오류를 보여주게 된다.
+
+멱등성: 자연히 멱등이다. 몇 번을 호출해도 결과는 `profile_image_key = NULL`이다.
+
+부수 효과
+
+1. `user.profile_image_key`를 `NULL`로 갱신한다. 삭제의 정본은 이 컬럼이다.
+2. 실제 파일 삭제는 최선노력이다. 파일이 남아 있어도 어떤 회원에도 붙어 있지 않으므로 `GET /api/user-images/{key}`는 404다.
+3. `version`을 증가시키지 않는다. 알림과 외부 호출이 없다.
+
+오류
+
+| `code` | HTTP | 발생 조건 |
+|---|---|---|
+| `UNAUTHENTICATED` | 401 | 토큰 없음·만료 |
+| `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
+
+- **요구사항**: ACC-PROF-006
+
+### GET /api/user-images/{key}
+
+프로필 사진 파일을 내려준다. **인증이 필요하지 않다.**
+
+- **목적**: 공개 프로필과 채팅 상대방 표시가 참조하는 사진 파일 조회.
+- **액터**: 누구나(비로그인 방문자 포함).
+- **소유 조건**: 없다. `SecurityConfig`의 `PUBLIC_GET`에 포함된다.
+- **헤더**: 없음.
+- **경로 파라미터**: `key`(UUID 형식 문자열).
+
+응답 `200 OK` — `Content-Type: image/jpeg`, `X-Content-Type-Options: nosniff`, `Cache-Control: public, max-age=31536000, immutable`.
+
+- 긴 캐시를 거는 이유는 교체하면 새 키가 발급되어 이전 주소가 다시 쓰이지 않기 때문이다. 채팅 이미지의 `no-store`(참여자 전용 사설 이미지)와는 반대다.
+
+상태·`version` 선행조건: 없음(조회).
+
+멱등성: 해당 없음(조회).
+
+부수 효과: 없다.
+
+오류
+
+| `code` | HTTP | 발생 조건 |
+|---|---|---|
+| `USER_IMAGE_NOT_FOUND` | 404 | 그런 키가 없거나 어떤 회원에도 붙어 있지 않음. `key`가 UUID 형식이 아니어도 같은 404다 — 존재 여부를 구분하지 않는 것이 경로 조작 방어를 겸한다 |
+| `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
+
+- **요구사항**: ACC-PROF-006
 
 ### GET /api/admin/users/{userId}
 
@@ -799,6 +934,7 @@ SMS 보조 알림은 `phone_verified_at`이 기록된 번호로만 발송한다(
   "sellerStatus": "TEMPORARILY_SUSPENDED",
   "sellSuspendedUntil": "2026-09-03T18:00:00+09:00",
   "sellerCancelledOrderCount": 2,
+  "profileImageUrl": "/api/user-images/3f2a9c1e-8b7d-4a55-9f01-2c6de4b81a77",
   "reactivationPendingListingCount": 3,
   "pointBalance": 21300,
   "version": 6
@@ -822,7 +958,7 @@ SMS 보조 알림은 `phone_verified_at`이 기록된 번호로만 발송한다(
 | `USER_NOT_FOUND` | 404 | 그런 회원이 없음 |
 | `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
 
-- **요구사항**: ACC-AUTH-004, ACC-PROF-004
+- **요구사항**: ACC-AUTH-004, ACC-PROF-004, ACC-PROF-006
 
 ---
 
@@ -1038,7 +1174,39 @@ SMS 보조 알림은 `phone_verified_at`이 기록된 번호로만 발송한다(
 
 ## 7. 알림함 API
 
-`notification`과 발송 대기 항목은 결과 트랜잭션 안에서 저장되고, 발송은 트랜잭션 밖 스케줄러가 회원이 켠 채널로 수행한다(`AP-NOTIFY-001~003`이 정본). 이 절은 **저장된 알림을 사용자가 읽는 표면만** 정의한다. 알림 삭제와 읽음 취소는 만들지 않으므로 그 경로 호출은 404다(`ACC-NOTIF-001`).
+`notification`과 발송 대기 항목은 결과 트랜잭션 안에서 저장되고, 발송은 트랜잭션 밖 스케줄러가 회원이 켠 채널로 수행한다(`AP-NOTIFY-001~003`이 정본). 삭제는 원본을 물리 삭제하지 않고 `dismissed_at`으로 본인의 알림함에서만 숨긴다. 읽은 알림은 한 번에 숨길 수 있다(`ACC-NOTIF-002`). 읽음 취소는 제공하지 않는다(`ACC-NOTIF-001`).
+
+#### 알림 종류(`notification.type`)
+
+서버가 만드는 값은 아래가 전부다(2026-09-25, 코드의 `notify`·`notifyPush`·`notifyChatMessage` 호출 전수). **모든 종류가 알림함에 한 건 남는다.** 차이는 보조 채널이다 — "켠 채널"은 회원이 켠 웹 푸시·SMS 전부로 나가고(`ACC-PUSH-003`), "웹 푸시만"은 SMS를 켠 회원에게도 문자로 나가지 않는다.
+
+| `type` | 수신자 | 보조 채널 | 언제 | 근거 |
+|---|---|---|---|---|
+| `PURCHASE_DONE` | 구매자 | 켠 채널 | 수동·제안가 결제 승인 성공 | AP-NOTIFY-001 |
+| `PURCHASE_ABANDONED` | 구매자 | 켠 채널 | 멈춘 수동 결제를 정리(청구 없음, 매물 `AVAILABLE` 복귀) | AP-NOTIFY-001 |
+| `PURCHASE_REVIEW_REQUIRED` | 구매자 | 켠 채널 | 수동 결제 결과 판별 불가로 확인 중 | AP-NOTIFY-003 |
+| `SALE_DONE` | 판매자 | 켠 채널 | 매물이 팔림(수동·제안가·자동구매 승인 성공) | AP-NOTIFY-004 |
+| `AUTO_PURCHASE_PAYMENT_FAILED` | 구매자 | 켠 채널 | 자동구매 카드 승인 거절 | AP-NOTIFY-003 |
+| `AUTO_PURCHASE_REVIEW_REQUIRED` | 구매자 | 켠 채널 | 자동구매 결제 결과 판별 불가 | AP-PAY-007, AP-NOTIFY-003 |
+| `AUTO_PURCHASE_COMPENSATED` | 구매자 | 켠 채널 | 승인 뒤 주문을 만들지 못해 승인을 취소함 | AP-PAY-008, AP-NOTIFY-003 |
+| `AUTO_PURCHASE_EXPIRED` | 구매자 | 켠 채널 | 조건에 맞는 매물 없이 만료 | AP-REG-003 |
+| `ORDER_TICKET_SENT` | 구매자 | 켠 채널 | 판매자가 티켓 전달을 표시 | ESCROW-STATE-001 |
+| `ORDER_TICKET_RECEIVED` | 판매자 | 켠 채널 | 구매자가 수령을 기록 | ESCROW-STATE-010 |
+| `ORDER_CONFIRMED` | 구매자·판매자 | 켠 채널 | 구매확정 또는 자동확정 | ESCROW-STATE-002, ESCROW-STATE-003 |
+| `ORDER_SELLER_CANCELLED` | 구매자 | 켠 채널 | 판매자 취소 | ESCROW-STATE-005 |
+| `PENALTY_COMPENSATION` | 구매자 | 켠 채널 | 판매자 취소 페널티 청구가 성공해 포인트 적립 | ESCROW-PT-003 |
+| `REFUND_COMPLETED` | 구매자 | 켠 채널 | 환불(카드 취소) 완료 | ESCROW-PT-005 |
+| `DISPUTE_OPENED` | 구매자·판매자 | 켠 채널 | 분쟁 접수 | ESCROW-DISPUTE-001 |
+| `DISPUTE_RESOLVED` | 구매자·판매자 | 켠 채널 | 관리자 판정 | ESCROW-STATE-007 |
+| `SETTLEMENT_PAID` | 판매자 | 켠 채널 | 정산 이체 완료 | AP-NOTIFY-001 |
+| `LINKED_ACCOUNT_VERIFIED` | 회원 | 켠 채널 | 1원 인증으로 정산 계좌 연결 완료 | AP-NOTIFY-001 |
+| `OFFER_RECEIVED` | 판매자 | 웹 푸시만 | 가격제안 도착 | OFFER-OFFER-014 |
+| `OFFER_ACCEPTED` | 구매자 | 웹 푸시만 | 가격제안 수락 | OFFER-OFFER-014 |
+| `OFFER_REJECTED` | 구매자 | 웹 푸시만 | 가격제안 거절 | OFFER-OFFER-014 |
+| `CHAT_MESSAGE_RECEIVED` | 상대 참여자 | 웹 푸시만 | 그 방을 보고 있지 않을 때 새 메시지. 같은 방은 하나로 합친다. `refId`는 방 id이고, 그 방을 읽음 처리하면(`POST /api/chat-rooms/{roomId}/read`) 읽은 데까지의 알림이 함께 읽음이 된다 | OFFER-CHAT-012, OFFER-CHAT-013 |
+
+- 새 종류를 만들면 이 표에 한 줄 넣는다. `refId`가 무엇을 가리키는지는 종류마다 다르다(주문·매물·자동구매·제안·채팅방·분쟁). `DISPUTE_OPENED`·`DISPUTE_RESOLVED`의 `refId`는 주문이 아니라 `dispute.id`다.
+- `category=CHAT`은 `CHAT_MESSAGE_RECEIVED`만, `category=TRANSACTION`은 그 밖의 전부다(아래 목록 조회).
 
 ### GET /api/notifications
 
@@ -1048,7 +1216,7 @@ SMS 보조 알림은 `phone_verified_at`이 기록된 번호로만 발송한다(
 - **액터**: `USER`·`ADMIN`(본인 자신).
 - **소유 조건**: `notification.user_id = :authUserId`인 행만 반환한다. 타인의 알림을 지정하는 파라미터는 없다.
 - **헤더**: `Authorization` 필수.
-- **쿼리**: `unreadOnly`(`true`·`false`, 기본 `false`), `cursor`, `limit`(기본 20, 최대 100).
+- **쿼리**: `unreadOnly`(`true`·`false`, 기본 `false`), `category`(`ALL`·`TRANSACTION`·`CHAT`, 기본 `ALL`, 대소문자 무시 — 위 알림 종류 표의 분류), `cursor`, `limit`(기본 20, 최대 100).
 - **정렬**: `created_at DESC, id DESC`(`ix_notification_user`).
 
 응답 `200 OK`
@@ -1062,15 +1230,17 @@ SMS 보조 알림은 `phone_verified_at`이 기록된 번호로만 발송한다(
       "refId": 9107,
       "title": "자동구매가 체결되었습니다",
       "body": "요청하신 조건의 매물을 결제했습니다. 주문 상세에서 확인해 주세요.",
+      "path": "/trade/9107",
       "readAt": null,
       "createdAt": "2026-08-27T18:10:31+09:00"
     },
     {
       "id": 8804,
-      "type": "SETTLEMENT_SUCCEEDED",
+      "type": "SETTLEMENT_PAID",
       "refId": 9088,
       "title": "정산이 완료되었습니다",
       "body": "구매확정된 주문의 정산 이체가 완료되었습니다.",
+      "path": null,
       "readAt": "2026-08-27T09:14:02+09:00",
       "createdAt": "2026-08-26T22:41:18+09:00"
     }
@@ -1081,8 +1251,9 @@ SMS 보조 알림은 `phone_verified_at`이 기록된 번호로만 발송한다(
 }
 ```
 
-- `unreadCount`는 그 회원의 `read_at IS NULL` 전체 개수이며 현재 페이지에 한정되지 않는다.
+- `unreadCount`는 그 회원의 `read_at IS NULL AND dismissed_at IS NULL` 전체 개수이며 현재 페이지에 한정되지 않는다.
 - `refId`는 관련 리소스의 PK(주로 `order.id` 또는 `agent.id`)이고 논리 참조다.
+- `path`는 그 알림을 눌렀을 때 열 화면 경로다(`notification.path`). 서버가 알림을 만들 때 저장한 값이며 웹 푸시·SMS 링크와 같다. 이 필드를 저장하기 전에 만든 알림과 경로 없이 발행한 알림은 `null`이다 — 키를 빼지 않는다. 화면은 `path`가 있으면 그것을 쓰고, `null`이면 `type`·`refId`로 경로를 정한다(가격제안 도착처럼 `refId`만으로 정할 수 없으면 링크를 두지 않는다).
 - `body`에는 제공자 원문 payload, 카드번호 전체, CVC, 기관 인증정보, 내부 정기결제 식별자가 들어가지 않는다(공통 비노출 규칙).
 
 상태·`version` 선행조건: 없음(조회).
@@ -1097,10 +1268,57 @@ SMS 보조 알림은 `phone_verified_at`이 기록된 번호로만 발송한다(
 |---|---|---|
 | `MALFORMED_REQUEST` | 400 | `cursor` 해석 실패 |
 | `UNAUTHENTICATED` | 401 | 토큰 없음·만료 |
-| `VALIDATION_FAILED` | 422 | `limit > 100` 또는 정수가 아님, `unreadOnly`가 boolean이 아님 |
+| `VALIDATION_FAILED` | 422 | `limit > 100` 또는 정수가 아님, `unreadOnly`가 boolean이 아님, `category`가 `ALL`·`TRANSACTION`·`CHAT` 밖 |
 | `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
 
 - **요구사항**: ACC-NOTIF-001
+
+### POST /api/notifications/read-all
+
+본인의 표시 중인 모든 안 읽은 알림에 최초 읽은 시각을 기록한다. 이미 모두 읽었어도 `200 OK`이며 자연 멱등이다.
+
+```json
+{ "unreadCount": 0 }
+```
+
+### POST /api/notifications/delete-read
+
+본인의 읽은 알림을 한꺼번에 알림함에서 숨긴다(`ACC-NOTIF-002`). 숨김의 뜻은 아래 건별 삭제와 같다 — 행과 발송 기록을 지우지 않고 `dismissed_at`만 기록한다.
+
+- **액터**: `USER`·`ADMIN`(본인 자신).
+- **소유 조건**: `user_id = :authUserId AND read_at IS NOT NULL AND dismissed_at IS NULL`인 행만 바꾼다. 타인의 알림을 지정하는 파라미터는 없다.
+- **헤더**: `Authorization` 필수.
+- **대상**: 분류(`TRANSACTION`·`CHAT`)와 무관하게 읽은 알림 전부. 안 읽은 알림은 남는다.
+
+요청 본문 없음.
+
+응답 `200 OK`
+
+```json
+{ "deletedCount": 12, "unreadCount": 3 }
+```
+
+- `deletedCount`는 이 요청이 새로 숨긴 개수다. 이미 숨긴 알림은 세지 않고 처음 숨긴 시각도 덮어쓰지 않는다.
+- `unreadCount`는 요청 뒤의 안 읽은 수이며, 안 읽은 알림은 대상이 아니므로 요청 전과 같다.
+
+멱등성: **자연 멱등이다.** 숨길 알림이 없으면 `200 { "deletedCount": 0, ... }`이다. `Idempotency-Key`를 요구하지 않는다.
+
+오류
+
+| `code` | HTTP | 발생 조건 |
+|---|---|---|
+| `UNAUTHENTICATED` | 401 | 토큰 없음·만료 |
+| `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
+
+- **요구사항**: ACC-NOTIF-002
+
+### DELETE /api/notifications/{notificationId}
+
+알림 원본과 발송 기록을 보존하면서 본인의 알림함에서 숨긴다. `dismissed_at`이 이미 있으면 그대로 `200 OK`를 반환한다. 타인의 알림은 `403 FORBIDDEN`, 없는 알림은 `404 NOTIFICATION_NOT_FOUND`다.
+
+```json
+{ "unreadCount": 0 }
+```
 
 ### POST /api/notifications/{notificationId}/read
 
@@ -1328,16 +1546,19 @@ VAPID 공개키를 조회한다(추가 결정 D3).
 {
   "endpoint": "https://web.push.apple.com/abc123",
   "p256dh": "aGVsbG8",
-  "auth": "YXV0aA"
+  "auth": "YXV0aA",
+  "installationId": "f93dd1ba-80ca-49a7-949b-88ac3fb826ef"
 }
 ```
 
-- 세 필드는 브라우저가 주는 이름을 그대로 쓴다 — 프론트에서 이름을 바꿔 담으면 그 매핑이 또 하나의 계약이 된다.
+- `endpoint`·`p256dh`·`auth`는 브라우저가 주는 이름을 그대로 쓴다.
+- `installationId`는 브라우저 설치에서 한 번 만들고 유지하는 16~64자 식별자다. endpoint가 갱신돼도 같은 설치의 이전 행을 교체하기 위해 사용한다.
 - `p256dh`·`auth`는 브라우저의 본문 암호화 재료다. **어떤 응답에도 되돌려주지 않는다.**
 
 응답 `204 No Content`
 
 - **같은 `endpoint`로 다시 등록해도 행이 늘지 않는다.** 기존 행의 `user_id`·`p256dh`·`auth`만 갱신된다 — 재구독 시 브라우저가 같은 `endpoint`를 주므로, 멱등이 아니면 같은 기기에 알림이 여러 번 간다(`ACC-PUSH-001`).
+- **같은 사용자·`installationId`로 다른 endpoint를 등록하면 기존 행의 endpoint를 교체한다.** 다른 설치의 구독은 유지한다(`ACC-PUSH-005`).
 - **다른 사용자가 같은 `endpoint`로 등록하면 소유자가 그 사용자로 바뀐다.** 기기를 다른 계정이 쓰는 상황(공유 브라우저 재로그인 등)이며, 별도의 확인 절차는 없다.
 
 상태·`version` 선행조건: 없음. `push_subscription`은 `version`을 두지 않는다.
@@ -1352,10 +1573,10 @@ VAPID 공개키를 조회한다(추가 결정 D3).
 |---|---|---|
 | `MALFORMED_REQUEST` | 400 | 스키마에 없는 필드 포함 |
 | `UNAUTHENTICATED` | 401 | 토큰 없음·만료 |
-| `VALIDATION_FAILED` | 422 | `endpoint`가 절대 https URL이 아니거나 512자 초과, `p256dh`·`auth`가 base64url 문자열이 아님 |
+| `VALIDATION_FAILED` | 422 | `endpoint`가 절대 https URL이 아니거나 512자 초과, `p256dh`·`auth`가 base64url 문자열이 아니거나 `installationId` 형식이 잘못됨 |
 | `INTERNAL_ERROR` | 500 | 그 외 서버 실패 |
 
-- **요구사항**: ACC-PUSH-001
+- **요구사항**: ACC-PUSH-001, ACC-PUSH-005
 
 ### DELETE /api/push/subscriptions
 
@@ -1509,24 +1730,30 @@ VAPID 공개키를 조회한다(추가 결정 D3).
 | `POST /api/auth/password-reset` | ACC-AUTH-002, ACC-AUTH-005, ACC-AUTH-008, ACC-PHONE-002, ACC-PHONE-003, ACC-PHONE-005 |
 | `POST /api/phone-verifications` | ACC-PHONE-001, ACC-PHONE-002, ACC-PHONE-003, ACC-PHONE-005 |
 | `POST /api/phone-verifications/{phoneVerificationId}/check` | ACC-PHONE-001, ACC-PHONE-002, ACC-PHONE-003, ACC-PHONE-004, ACC-PHONE-005 |
-| `GET /api/users/me` | ACC-PROF-001, ACC-PROF-004, ACC-PROF-005, ACC-REV-006, ACC-VIBE-001, ACC-SANCT-001, ACC-SANCT-004 |
+| `GET /api/users/me` | ACC-PROF-001, ACC-PROF-004, ACC-PROF-005, ACC-PROF-006, ACC-REV-006, ACC-VIBE-001, ACC-SANCT-001, ACC-SANCT-004 |
 | `PATCH /api/users/me` | ACC-PROF-002, ACC-PROF-003 |
-| `GET /api/users/{userId}` | ACC-AUTH-004, ACC-PROF-004, ACC-PROF-005, ACC-REV-006, ACC-VIBE-001 |
-| `GET /api/admin/users/{userId}` | ACC-AUTH-004, ACC-PROF-004, ACC-VIBE-001 |
+| `GET /api/users/{userId}` | ACC-AUTH-004, ACC-PROF-004, ACC-PROF-005, ACC-PROF-006, ACC-REV-006, ACC-VIBE-001 |
+| `PUT /api/users/me/profile-image` | ACC-PROF-006 |
+| `DELETE /api/users/me/profile-image` | ACC-PROF-006 |
+| `GET /api/user-images/{key}` | ACC-PROF-006 |
+| `GET /api/admin/users/{userId}` | ACC-AUTH-004, ACC-PROF-004, ACC-PROF-006, ACC-VIBE-001 |
 | `POST /api/orders/{orderId}/reviews` | ACC-REV-001, ACC-REV-002, ACC-REV-003, ACC-REV-004, ACC-REV-005, ACC-PROF-003, ACC-VIBE-001 |
 | `GET /api/users/{userId}/reviews` | ACC-REV-003, ACC-REV-006, ACC-PROF-004 (추가 결정 D1) |
 | `GET /api/users/{userId}/violations` | ACC-SANCT-001, ACC-SANCT-005 (추가 결정 D2) |
 | `GET /api/notifications` | ACC-NOTIF-001 |
 | `POST /api/notifications/{notificationId}/read` | ACC-NOTIF-001 |
+| `POST /api/notifications/read-all` | ACC-NOTIF-001 |
+| `DELETE /api/notifications/{notificationId}` | ACC-NOTIF-001 |
+| `POST /api/notifications/delete-read` | ACC-NOTIF-002 |
 | `GET /api/linked-accounts` | ACC-BANK-001, ACC-BANK-004, ACC-BANK-005 |
 | `GET /api/users/me/points` | ESCROW-PT-003, ESCROW-PT-005(`escrow-order-requirements.md` 정본) |
 | `GET /api/push/vapid-public-key` | 추가 결정 D3 (근거 ACC-PUSH-001) |
-| `POST /api/push/subscriptions` | ACC-PUSH-001 |
+| `POST /api/push/subscriptions` | ACC-PUSH-001, ACC-PUSH-005 |
 | `DELETE /api/push/subscriptions` | ACC-PUSH-001 |
 | `GET /api/users/me/notification-settings` | ACC-PUSH-003 (추가 결정 D4) |
 | `PATCH /api/users/me/notification-settings` | ACC-PUSH-003 (추가 결정 D4) |
 
-### 11.2 요구사항 → 구현 지점 (41개 전수)
+### 11.2 요구사항 → 구현 지점 (45개 전수)
 
 | ID | 구현 지점 |
 |---|---|
@@ -1548,12 +1775,14 @@ VAPID 공개키를 조회한다(추가 결정 D3).
 | ACC-BANK-003 | §8.1 — 10분 만료, 5회 실패 후 폐기, 기존 인증 계좌 불변 |
 | ACC-BANK-004 | §8.1, `GET /api/linked-accounts`의 `verified` + `pending` 동시 노출 |
 | ACC-BANK-005 | §8.1, `GET /api/linked-accounts`가 계좌 0건에도 200(구매자에겐 문제 없음). 등록 시행 지점은 `listing-api.md`의 `LIST-REG-007` |
-| ACC-NOTIF-001 | `GET /api/notifications`(최신순, `unreadCount`, 본인 한정), `POST /api/notifications/{notificationId}/read`(첫 시각 보존, 타인 403). 삭제·읽음 취소 부재(404) |
+| ACC-NOTIF-001 | `GET /api/notifications`(최신순, `unreadCount`, 본인 한정), 건별·전체 읽음(첫 시각 보존), 사용자별 숨김(`dismissed_at`, 타인 403). 읽음 취소 부재(404) |
+| ACC-NOTIF-002 | `POST /api/notifications/delete-read` — 본인의 읽은 알림만 `dismissed_at` 기록, 안 읽은 알림·타인 알림 불변, 대상 0건도 200(`deletedCount: 0`) |
 | ACC-PROF-001 | `POST /api/auth/signup` 부수효과 1, `GET /api/users/me` |
 | ACC-PROF-002 | `PATCH /api/users/me` — `version` 필수, 409 `VERSION_CONFLICT`·`NICKNAME_DUPLICATE`, 타인 변경 경로 부재 |
 | ACC-PROF-003 | `PATCH /api/users/me`(스키마에 `reviewScore` 없음 → 400), `POST /api/orders/{orderId}/reviews`(유일한 쓰기 경로는 리뷰 평균 재계산) |
 | ACC-PROF-004 | §1.6 두 표현, `GET /api/users/me` / `GET /api/users/{userId}` / `GET /api/admin/users/{userId}` |
 | ACC-PROF-005 | §1.6 `sellerCancelledOrderCount`(`CANCELLED` 주문 집계, 별도 컬럼 없음) |
+| ACC-PROF-006 | `PUT /api/users/me/profile-image`(등록·교체), `DELETE /api/users/me/profile-image`(삭제, 자연 멱등), `GET /api/user-images/{key}`(공개 조회, 404 존재 은닉), 타인 지정 경로 부재(404) |
 | ACC-REV-001 | `POST /api/orders/{orderId}/reviews` — 구매자만(403), `ux_review_order`로 주문당 1건(409) |
 | ACC-REV-002 | 같은 엔드포인트 — `CONFIRMED`만 허용, 그 외 409 `ORDER_NOT_REVIEWABLE`. `SELLER_WON`으로 확정된 주문도 대상 |
 | ACC-REV-003 | 같은 엔드포인트 — `score` 1–5 정수(422), `comment` 선택 |
@@ -1561,6 +1790,7 @@ VAPID 공개키를 조회한다(추가 결정 D3).
 | ACC-REV-005 | 같은 엔드포인트 부수효과 2 — 같은 트랜잭션에서 전체 평균 재계산 |
 | ACC-REV-006 | §1.6 `reviewScore = null`, `GET /api/users/{userId}/reviews`의 0건 응답. 비교 규칙은 `AP-MATCH-005`·`AP-MATCH-006`이 정본 |
 | ACC-VIBE-001 | §1.6 `encoreVibeScore`(baseline 50, null 없음), `POST /api/orders/{orderId}/reviews` 부수효과 3(점수별 고정 가감치 증분, 0~100 클램프) |
+| ACC-VIBE-002 | 이 문서의 범위 밖 — 화면 표시 규칙이다. 등급은 §1.6 `encoreVibeScore`에서 파생되며 응답 필드를 더하지 않는다. 시행 지점은 프론트 `features/profile/vibeTier.ts`. 엔드포인트 없음 |
 | ACC-SANCT-001 | §1.5 응답 형태, §1.6, `GET /api/users/{userId}/violations`. `sell_suspended_until`을 직접 쓰는 엔드포인트 부재(404) |
 | ACC-SANCT-002 | §1.4 — 이 문서의 어떤 엔드포인트도 `seller_status`를 검사하지 않는다 |
 | ACC-SANCT-003 | §1.5 — 거부 응답 본문에 `sellerStatus`와 `sellSuspendedUntil` 동봉, 상태 변경 0건 |
@@ -1571,6 +1801,7 @@ VAPID 공개키를 조회한다(추가 결정 D3).
 | ACC-PUSH-002 | 이 문서의 범위 밖 — 시행 지점은 `WebPushChannel`·`NotificationDeliveryWorker`(발송 실패 응답에 따른 구독 삭제). 엔드포인트 없음 |
 | ACC-PUSH-003 | `GET`·`PATCH /api/users/me/notification-settings`(SMS 조회·변경, 행 없으면 `false`, 조회는 행을 만들지 않음), `docs/erd/getit-erd.md` §3(`notification_channel_setting`에 `WEB_PUSH` 행을 두지 않음) |
 | ACC-PUSH-004 | 이 문서의 범위 밖 — 시행 지점은 `AP-NOTIFY-001~003`(채널별 발송 여부 판정). 엔드포인트 없음 |
+| ACC-PUSH-005 | `POST /api/push/subscriptions` — 같은 회원·`installationId`의 새 endpoint는 기존 행을 교체하고 다른 설치의 구독은 유지 |
 
 ---
 

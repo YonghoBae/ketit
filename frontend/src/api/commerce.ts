@@ -4,10 +4,20 @@ import type { AgentStatus, Listing, ListingDetail, OrderStatus, OwnedListingFilt
 export type AutomaticPurchase = {
   id: number; performanceId: number; sessionId: number | null; maxUnitPrice: number
   quantity: number; paymentMethodId: number; expiresAt: string; status: AgentStatus; version: number
-  seatType: 'RESERVED' | 'STANDING' | null; seatGrades: string[]; floors: number[]
-  maxFrontNumber: number | null; adjacentOnly: boolean
+  seatType: 'RESERVED' | 'STANDING' | null; seatGrades: string[]; zones: string[]
+  /** 층 범위. 후보 목록에 매이지 않는다 — 매물 없는 공연에도 걸 수 있다(`AP-REG-009`). */
+  minFloor: number | null; maxFloor: number | null
+  /** 열 범위. 서버는 `listing.row_no_num`과 비교하므로 숫자로 적힌 열에만 걸린다(`AP-MATCH-005`). */
+  minRowNo: number | null; maxRowNo: number | null
+  minFrontNumber: number | null; maxFrontNumber: number | null; adjacentOnly: boolean
   deliveryMethods: ('PIN' | 'ONSITE' | 'SHIPPING' | 'OTHER')[]
   minSellerReviewScore: number | null; createdAt: string; orderId: number | null
+  sourceAgentId: number | null
+  /**
+   * 이 자동구매로 이미 재등록했는가(`AP-REG-007`). 재등록본을 목록에서 지웠거나(`AP-REG-011`)
+   * 다른 페이지에 있어도 참이다 — 목록의 `sourceAgentId`만으로는 그 경우를 알아볼 수 없다.
+   */
+  recreated?: boolean
   payment?: { state: string; totalAmount?: number } | null
 }
 
@@ -64,15 +74,28 @@ export type LinkedAccountRegistration = {
 }
 
 export type AutomaticPurchaseCreateRequest = Omit<AutomaticPurchase,
-  'id' | 'status' | 'version' | 'createdAt' | 'orderId' | 'payment'>
+  'id' | 'status' | 'version' | 'createdAt' | 'orderId' | 'payment' | 'sourceAgentId' | 'recreated'>
 
 export type Order = {
   id: number; listingId: number; buyerId: number; sellerId: number; status: OrderStatus
   unitPrice: number; quantity: number; shippingFee: number; totalAmount: number
   pointsUsed: number; cardChargedAmount: number; version: number
-  allowedActions?: ('CONFIRM' | 'OPEN_DISPUTE' | 'MARK_TICKET_SENT' | 'CANCEL')[]
+  allowedActions?: ('CONFIRM' | 'OPEN_DISPUTE' | 'MARK_TICKET_SENT' | 'MARK_TICKET_RECEIVED' | 'CANCEL')[]
   disputableUntil?: string
   disputeStatus?: 'OPEN' | 'RESOLVED' | null
+  /**
+   * 서버가 처음부터 실어 보내던 값인데 이 타입이 선언하지 않아 화면이 쓰지 못했다.
+   * 그래서 주문 상세에 무슨 공연인지·어느 좌석인지가 한 줄도 없었다.
+   */
+  listing?: {
+    id: number; performanceId: number; sessionId: number; sessionStartsAt: string
+    seatType: 'RESERVED' | 'STANDING'; seatGrade: string
+    floor: number | null; zone: string | null; rowNo: string | null
+    seatNumbers?: number[] | null; sellerAttestedAdjacent: boolean; status: string
+  }
+  deliveryMethod?: 'PIN' | 'ONSITE' | 'SHIPPING' | 'OTHER'
+  autoConfirmAt?: string | null
+  createdAt?: string
 }
 
 export type OrderListingSummary = {
@@ -105,7 +128,7 @@ export type BuyerOrderItem = {
   disputeStatus: 'OPEN' | 'RESOLVED' | null
   autoConfirmAt: string
   disputableUntil: string
-  allowedActions: ('CONFIRM' | 'OPEN_DISPUTE')[]
+  allowedActions: ('CONFIRM' | 'OPEN_DISPUTE' | 'MARK_TICKET_RECEIVED')[]
   createdAt: string
 }
 
@@ -135,6 +158,11 @@ export type Dispute = {
   version: number; resolvedAt?: string | null; createdAt: string
   evidence: DisputeEvidence[]
   order: { id: number; status: OrderStatus; version: number; totalAmount?: number; sessionStartsAt?: string }
+}
+
+/** `performanceTitle`·`sessionStartsAt`은 주문의 매물 → 회차 → 공연을 따라간 값이다(order-api.md `GET /api/disputes`). */
+export type MyDisputeItem = Pick<Dispute, 'id' | 'orderId' | 'reason' | 'status' | 'resolution' | 'createdAt'> & {
+  performanceTitle: string; sessionStartsAt: string
 }
 
 export type CheckoutPayment = {
@@ -226,7 +254,8 @@ export type ListingCreateRequest = ListingBaseRequest &
   (NormalPriceRequest | DutchPriceRequest)
 
 export const listingApi = {
-  create: (token: string, body: ListingCreateRequest) => apiRequest<Listing>('/api/listings', { method: 'POST', token, body }),
+  /** `idempotencyKey`는 초안 단위로 유지한다 — 결과를 모르는 재시도가 매물을 두 건 만들지 않게(`LIST-REG-009`). */
+  create: (token: string, body: ListingCreateRequest, idempotencyKey: string) => apiRequest<Listing>('/api/listings', { method: 'POST', token, body, idempotencyKey }),
   get: (id: number) => apiRequest<Listing>(`/api/listings/${id}`),
   detail: (id: number, token?: string | null) => apiRequest<ListingDetail>(`/api/listings/${id}`, { token }),
   update: (token: string, id: number, body: Record<string, unknown>) => apiRequest<Listing>(`/api/listings/${id}`, { method: 'PATCH', token, body }),
@@ -254,12 +283,18 @@ export const tradeApi = {
     apiRequest<LinkedAccount>('/api/linked-accounts', { method: 'POST', token, body, idempotencyKey }),
   verifyLinkedAccount: (token: string, id: number, authCode: string, idempotencyKey: string) =>
     apiRequest<LinkedAccount>(`/api/linked-accounts/${id}/verify`, { method: 'POST', token, body: { authCode }, idempotencyKey }),
-  automaticPurchases: (token: string, cursor?: string) => apiRequest<Page<AutomaticPurchase>>(`/api/automatic-purchases${toQuery({ cursor })}`, { token }),
+  /** `status`는 반복 가능하고(쉼표로 이어 보낸다) `performanceId`와 함께 서버가 거른다(trade-api.md `GET /api/automatic-purchases`). */
+  automaticPurchases: (token: string, cursor?: string, filter: { performanceId?: number; status?: AutomaticPurchase['status'][] } = {}) =>
+    apiRequest<Page<AutomaticPurchase>>(`/api/automatic-purchases${toQuery({ cursor, performanceId: filter.performanceId, status: filter.status })}`, { token }),
   automaticPurchase: (token: string, id: number) => apiRequest<AutomaticPurchase>(`/api/automatic-purchases/${id}`, { token }),
   createAutomaticPurchase: (token: string, body: AutomaticPurchaseCreateRequest, idempotencyKey = createIdempotencyKey()) => apiRequest<AutomaticPurchase>('/api/automatic-purchases', { method: 'POST', token, body, idempotencyKey }),
   updateAutomaticPurchase: (token: string, id: number, body: Record<string, unknown>) => apiRequest<AutomaticPurchase>(`/api/automatic-purchases/${id}`, { method: 'PATCH', token, body }),
   extendAutomaticPurchase: (token: string, id: number, body: Record<string, unknown>) => apiRequest<AutomaticPurchase>(`/api/automatic-purchases/${id}/extend`, { method: 'POST', token, body }),
   cancelAutomaticPurchase: (token: string, id: number, version: number) => apiRequest<void>(`/api/automatic-purchases/${id}${toQuery({ version })}`, { method: 'DELETE', token }),
+  /** 끝난 자동구매 하나를 목록에서 지운다(`AP-REG-011`). 행·상태는 남고 되돌리는 API는 없다. */
+  hideAutomaticPurchase: (token: string, id: number) => apiRequest<void>(`/api/automatic-purchases/${id}/hide`, { method: 'POST', token }),
+  /** 끝난 자동구매를 전부 목록에서 지운다. 진행 중인 것은 남는다. */
+  hideEndedAutomaticPurchases: (token: string) => apiRequest<{ hiddenCount: number }>('/api/automatic-purchases/hide-ended', { method: 'POST', token }),
   recreateAutomaticPurchase: (token: string, id: number, body: { expiresAt: string; paymentMethodId?: number }, idempotencyKey = createIdempotencyKey()) => apiRequest<AutomaticPurchase>(`/api/automatic-purchases/${id}/recreate`, { method: 'POST', token, body, idempotencyKey }),
   purchaseListing: (token: string, listingId: number, body: CheckoutPayment, idempotencyKey = createIdempotencyKey()) => apiRequest<PurchaseResult>(`/api/listings/${listingId}/purchase`, { method: 'POST', token, body, idempotencyKey }),
   purchaseOffer: (token: string, offerId: number, body: OfferCheckoutPayment, idempotencyKey = createIdempotencyKey()) => apiRequest<PurchaseResult & { priceOfferId?: number }>(`/api/price-offers/${offerId}/purchase`, { method: 'POST', token, body, idempotencyKey }),
@@ -268,9 +303,12 @@ export const tradeApi = {
   orders: (token: string, filters: { status?: string; cursor?: string; limit?: number } = {}) => apiRequest<Page<BuyerOrderItem>>(`/api/orders${toQuery(filters)}`, { token }),
   sellerOrders: (token: string, filters: { status?: string; cursor?: string; limit?: number } = {}) => apiRequest<Page<SellerOrderItem>>(`/api/seller/orders${toQuery(filters)}`, { token }),
   markTicketSent: (token: string, id: number, version: number) => apiRequest<Order>(`/api/orders/${id}/ticket-sent`, { method: 'POST', token, body: { version } }),
+  markTicketReceived: (token: string, id: number, version: number) => apiRequest<Order>(`/api/orders/${id}/ticket-received`, { method: 'POST', token, body: { version } }),
   confirmOrder: (token: string, id: number, version: number) => apiRequest<Order>(`/api/orders/${id}/confirm`, { method: 'POST', token, body: { version }, idempotencyKey: createIdempotencyKey() }),
   cancelOrder: (token: string, id: number, version: number, reason: string) => apiRequest<Order>(`/api/orders/${id}/cancel`, { method: 'POST', token, body: { version, reason }, idempotencyKey: createIdempotencyKey() }),
   createDispute: (token: string, id: number, body: FormData) => apiRequest<Dispute>(`/api/orders/${id}/disputes`, { method: 'POST', token, body }),
+  /** 최신 접수순 커서 페이지(ESCROW-DISPUTE-008, trade-api.md §1.3). */
+  disputes: (token: string, cursor?: string) => apiRequest<Page<MyDisputeItem>>(`/api/disputes${toQuery({ cursor })}`, { token }),
   dispute: (token: string, id: number) => apiRequest<Dispute>(`/api/disputes/${id}`, { token }),
   disputeEvidence: (token: string, disputeId: number, evidenceId: number) => apiBlobRequest(`/api/disputes/${disputeId}/evidence/${evidenceId}`, token),
 }

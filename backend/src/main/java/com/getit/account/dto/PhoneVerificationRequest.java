@@ -14,10 +14,11 @@ import jakarta.validation.constraints.Pattern;
  * @param channel {@code null}이면 {@link IssueChannel#MOBILE}로 본다. QR은 {@code PC}에만 발급한다
  */
 public record PhoneVerificationRequest(
-        @NotBlank @Pattern(regexp = "010\\d{8}",
+        @NotBlank(message = "휴대전화번호를 입력해 주세요.")
+        @Pattern(regexp = "010\\d{8}",
                 message = "휴대전화번호는 010으로 시작하는 숫자 11자리입니다.")
         String phoneNumber,
-        @NotNull VerificationPurpose purpose,
+        @NotNull(message = "인증 목적을 선택해 주세요.") VerificationPurpose purpose,
         IssueChannel channel) {
 
     public IssueChannel channelOrDefault() {

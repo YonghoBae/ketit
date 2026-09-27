@@ -28,6 +28,7 @@ class OfferRepository {
                     OfferResponses.seoul(createdAt), OfferResponses.seoul(updatedAt));
         }
     }
+    record PayableRow(long id, long listingId, long buyerId, int price, OfferStatus status, Instant expiresAt) { }
 
     Optional<Listing> listing(long id) { return listing("id = :id", id, false); }
     Optional<Listing> lockListing(long id) { return listing("id = :id", id, true); }
@@ -51,6 +52,16 @@ class OfferRepository {
 
     Optional<Row> find(long offerId) {
         return jdbc.sql(select() + " WHERE o.id = :id").param("id", offerId).query(this::map).optional();
+    }
+
+    Optional<PayableRow> lockPayable(long offerId) {
+        return jdbc.sql("""
+                SELECT id, listing_id, buyer_id, offered_price, status, expires_at
+                FROM price_offer WHERE id = :id FOR UPDATE
+                """).param("id", offerId).query((rs, n) -> new PayableRow(
+                        rs.getLong("id"), rs.getLong("listing_id"), rs.getLong("buyer_id"),
+                        rs.getInt("offered_price"), OfferStatus.valueOf(rs.getString("status")),
+                        instant(rs, "expires_at"))).optional();
     }
 
     int count(long listingId, long buyerId) {

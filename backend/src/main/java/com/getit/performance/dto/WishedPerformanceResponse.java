@@ -14,8 +14,11 @@ import java.util.List;
  *
  * <p>{@code availableListingCount}가 0인 항목이 정상이다({@code PERF-WISH-003}) — 매물이
  * 없어져도 찜은 남는다. 인기 목록이 매물 없는 공연을 빼는 것과 의도가 반대다.
+ *
+ * <p>공통 커서 페이지 모양이다(trade-api.md §1.3) — {@code nextCursor}는 마지막 항목의
+ * 정렬 키를 담은 불투명 문자열이고 {@code hasNext = false}이면 {@code null}이다.
  */
-public record WishedPerformanceResponse(List<Item> items) {
+public record WishedPerformanceResponse(List<Item> items, String nextCursor, boolean hasNext) {
 
     public record Item(
             Long id,
@@ -28,6 +31,7 @@ public record WishedPerformanceResponse(List<Item> items) {
             long availableListingCount,
             Integer lowestNormalPrice,
             long dutchListingCount,
+            Integer lowestUnitPrice,
             Instant wishedAt) {
 
         public static Item of(Performance performance, ListingRollup rollup, Instant wishedAt) {
@@ -42,6 +46,7 @@ public record WishedPerformanceResponse(List<Item> items) {
                     rollup.availableCount(),
                     rollup.lowestNormalPrice(),
                     rollup.dutchCount(),
+                    rollup.lowestUnitPrice(),
                     wishedAt);
         }
     }

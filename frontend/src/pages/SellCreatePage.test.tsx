@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router'
+import { createBrowserRouter, createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api'
 import App from '../App'
@@ -8,14 +8,15 @@ import { AuthProvider } from '../auth/AuthProvider'
 import { StoreProvider } from '../data/store'
 import { previewListingWorkspace } from '../features/sell/previewListingWorkspace'
 import { listingWorkspace } from '../features/sell/workspace'
-import { sessionLabel } from '../features/sell/sellControls'
+import { sessionLabel } from '../features/sell/sellControlUtils'
 
 vi.mock('../features/sell/workspace', async () => {
   const { previewListingWorkspace: demo } = await import('../features/sell/previewListingWorkspace')
   return { listingWorkspace: { ...demo, create: vi.fn(), update: vi.fn(), eligibility: vi.fn(demo.eligibility), ocrAutofill: vi.fn(demo.ocrAutofill) } }
 })
-function renderSell(path = '/sell') {
-  return render(<AuthProvider><StoreProvider><MemoryRouter initialEntries={[path]}><App /></MemoryRouter></StoreProvider></AuthProvider>)
+function renderSell(path = '/sell', previous?: string) {
+  const router = createMemoryRouter([{ path: '*', element: <App /> }], { initialEntries: previous ? [previous, path] : [path] })
+  return { ...render(<AuthProvider><StoreProvider><RouterProvider router={router} /></StoreProvider></AuthProvider>), router }
 }
 const next = () => fireEvent.click(screen.getByRole('button', { name: '다음' }))
 const back = () => fireEvent.click(screen.getByRole('button', { name: '이전' }))
@@ -29,11 +30,33 @@ async function pickShow() {
   const label = sessionLabel(seoul(sessions.items[0].startsAt))
   fireEvent.click(await screen.findByRole('radio', { name: label }, slow))
 }
+/** 좌석 단계가 그려질 때까지 기다린다. 등급은 이제 시트를 여는 버튼이라 라디오도 셀렉트도 아니다. */
+const seatStep = (opts = slow) => screen.findByLabelText('좌석 등급', {}, opts)
+/** 등급은 둘 이상이면 미리 선택되지 않는다 — 고르는 것은 판매자다. 등급이 적으면 타일이 바로 펼쳐져 있다. */
+async function pickGrade(name = 'VIP') {
+  fireEvent.click(within(await seatStep()).getByRole('radio', { name: new RegExp(`^${name}`) }))
+}
+/** 날짜 시트를 열어 그 날짜가 보일 때까지 달을 넘기고 고른다. */
+async function pickDate(date: string) {
+  fireEvent.click(screen.getByLabelText('날짜'))
+  await screen.findByRole('grid', { name: '날짜' }, slow)
+  for (let hop = 0; hop < 14 && !screen.queryByRole('gridcell', { name: date }); hop += 1) fireEvent.click(screen.getByRole('button', { name: '다음 달' }))
+  fireEvent.click(screen.getByRole('gridcell', { name: date }))
+}
+/** 시간 시트는 시·분을 따로 받고 확인으로 닫는다. '05'처럼 시와 분에 같이 있는 값이 있어 묶음 안에서 찾는다. */
+async function pickTime(time: string) {
+  fireEvent.click(screen.getByLabelText('시간'))
+  fireEvent.click(within(await screen.findByRole('radiogroup', { name: '시' }, slow)).getByRole('radio', { name: time.slice(0, 2) }))
+  fireEvent.click(within(screen.getByRole('radiogroup', { name: '분' })).getByRole('radio', { name: time.slice(3, 5) }))
+  fireEvent.click(screen.getByRole('button', { name: '확인' }))
+}
+/** 층은 후보가 있어도 숫자로 적는다(LIST-REG-008). 미리보기 공연의 올라온 매물은 1층뿐이다. */
+const pickFloor = (value = '1') => fireEvent.change(screen.getByLabelText('층'), { target: { value } })
 /** 4단계까지 정상값으로 채운다: VIP(기본) · 1층 12열 5번 · 1매 · 100,000원 · 모바일 PIN(기본). */
 async function fill() {
   await pickShow(); next()
-  await screen.findByRole('radio', { name: /VIP/ }, slow)
-  fireEvent.change(screen.getByLabelText('층'), { target: { value: '1' } })
+  await pickGrade()
+  pickFloor()
   fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
   fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5' } })
   next()
@@ -42,12 +65,57 @@ async function fill() {
   await screen.findByRole('button', { name: '판매 등록하기' }, slow)
 }
 beforeEach(() => {
+  // 초안은 탭 저장소에 남는다(draftStorage). 테스트끼리 초안을 물려받지 않게 비운다.
+  sessionStorage.clear()
   vi.clearAllMocks(); vi.mocked(listingWorkspace.eligibility).mockImplementation(previewListingWorkspace.eligibility)
   vi.mocked(listingWorkspace.ocrAutofill).mockImplementation(previewListingWorkspace.ocrAutofill)
   vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:test'), revokeObjectURL: vi.fn() }))
 })
 afterEach(() => vi.unstubAllGlobals())
 describe('listing registration and editing', () => {
+  it('입력 후 시트를 닫으려 하면 한 번 더 묻고, 취소하면 내용이 남는다', async () => {
+    const { router } = renderSell('/sell', '/my/listings')
+    fireEvent.change(await screen.findByLabelText('공연 검색'), { target: { value: '작성 중' } })
+    fireEvent.click(screen.getByRole('button', { name: '닫기' }))
+    expect(await screen.findByRole('dialog', { name: '입력 중인 내용을 삭제할까요?' })).toHaveTextContent('저장하지 않은 내용')
+    fireEvent.click(screen.getByRole('button', { name: '계속 작성' }))
+    expect(screen.getByLabelText('공연 검색')).toHaveValue('작성 중')
+    expect(router.state.location.pathname).toBe('/sell')
+    fireEvent.click(screen.getByRole('button', { name: '닫기' }))
+    fireEvent.click(await screen.findByRole('button', { name: '나가기' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/my/listings'))
+  })
+  it('수정 화면에서 뒤로 이동을 취소하고 입력을 원래대로 되돌리면 경고 없이 이동한다', async () => {
+    const { router } = renderSell('/sell/7101/edit', '/my/listings')
+    await seatStep()
+    next(); next()
+    const description = await screen.findByLabelText('설명 (선택)')
+    const initial = (description as HTMLTextAreaElement).value
+    fireEvent.change(description, { target: { value: '작성 중' } })
+    // 단계마다 history 한 칸이므로 확인(4단계)에서 화면 밖은 세 칸 뒤다.
+    await act(async () => { await router.navigate(-3) })
+    fireEvent.click(await screen.findByRole('button', { name: '계속 작성' }))
+    expect(router.state.location.pathname).toBe('/sell/7101/edit')
+    fireEvent.change(screen.getByLabelText('설명 (선택)'), { target: { value: initial } })
+    await act(async () => { await router.navigate(-3) })
+    expect(router.state.location.pathname).toBe('/my/listings')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+  it('새로고침 경고는 미저장 입력이 있을 때만 활성화된다', async () => {
+    renderSell()
+    const search = await screen.findByLabelText('공연 검색')
+    const before = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(before)
+    expect(before.defaultPrevented).toBe(false)
+    fireEvent.change(search, { target: { value: '작성 중' } })
+    const dirty = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(dirty)
+    expect(dirty.defaultPrevented).toBe(true)
+    fireEvent.change(search, { target: { value: '' } })
+    const clean = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(clean)
+    expect(clean.defaultPrevented).toBe(false)
+  })
   it('정산 예정액이 입력에 따라 바뀌고 수수료 0원을 보여준다', async () => {
     renderSell()
     await fill()
@@ -67,22 +135,35 @@ describe('listing registration and editing', () => {
     expect(screen.getByText(/티켓 금액 \(2매\)/).closest('div')).toHaveTextContent('200,000원')
   })
   it('단계의 오류 개수를 요약하고 첫 오류로 포커스를 옮기며 다음으로 넘기지 않는다', async () => {
+    // 포커스는 입력칸으로 옮긴다 — 층 후보가 없어 층을 직접 입력하는 공연으로 본다.
+    const seatOptions = vi.spyOn(listingWorkspace, 'seatOptions').mockResolvedValue({ performanceId: 101, floors: [], zones: [] })
     renderSell()
     await pickShow(); next()
-    await screen.findByRole('radio', { name: /VIP/ })
+    await pickGrade()
     // 층과 좌석 번호가 비어 있다 — 열만 채운다
     fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
     next()
-    expect(await screen.findByText(/입력 2곳을 확인해주세요/)).toBeInTheDocument()
+    // 요약은 첫 오류 칸의 이름을 댄다 — 화면 순서(층 → 구역 → 열 → 번호)로 층이 첫째다.
+    expect(await screen.findByText('층 외 1곳을 확인해주세요.')).toBeInTheDocument()
     expect(screen.queryByLabelText('판매가')).not.toBeInTheDocument()
     expect(listingWorkspace.create).not.toHaveBeenCalled()
     await waitFor(() => expect(screen.getByLabelText('층')).toHaveFocus())
+    seatOptions.mockRestore()
   })
   it('공연을 고르지 않으면 다음 버튼이 비활성이다', async () => {
     renderSell()
     await screen.findByLabelText('공연 검색')
     expect(screen.getByRole('button', { name: '다음' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: '판매 등록하기' })).not.toBeInTheDocument()
+  })
+  it('공백 없는 최대 길이 검색어도 결과 안내가 모바일 화면 폭을 밀어내지 않는다', async () => {
+    renderSell()
+    const search = await screen.findByLabelText('공연 검색')
+    fireEvent.change(search, { target: { value: 'a'.repeat(100) } })
+
+    const empty = await screen.findByRole('status', {}, slow)
+    expect(search).toHaveValue('a'.repeat(100))
+    expect(empty).toHaveClass('min-w-0', 'break-words', '[overflow-wrap:anywhere]')
   })
   it('검색 결과에 포스터 자리·장르·공연장·기간이 함께 보이고 고르면 카드 한 장으로 접힌다', async () => {
     renderSell()
@@ -95,35 +176,43 @@ describe('listing registration and editing', () => {
     fireEvent.click(screen.getByRole('button', { name: '변경' }))
     expect(await screen.findByLabelText('공연 검색')).toBeInTheDocument()
   })
-  it('회차는 칩으로 고르고 목록에 없을 때만 직접 입력이 열린다', async () => {
+  it('회차는 날짜·시간을 바로 고르고 칩은 빠른 선택으로만 쓴다', async () => {
     renderSell()
     fireEvent.change(await screen.findByLabelText('공연 검색'), { target: { value: '미리보기' } })
     fireEvent.click(await screen.findByRole('button', { name: /KETIT 미리보기 공연/ }))
     await screen.findByRole('radiogroup', { name: '회차' })
-    expect(screen.queryByLabelText('공연 회차 일시')).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '목록에 없어요' }))
-    expect(screen.getByLabelText('공연 회차 일시')).toBeInTheDocument()
+    // 확인 버튼 없이 고른 즉시 반영된다 — 예전엔 확정해도 화면이 그대로여서 버튼이 죽은 것처럼 보였다
+    expect(screen.queryByRole('button', { name: '목록에 없어요' })).not.toBeInTheDocument()
+    const date = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10)
+    await pickDate(date)
+    await pickTime('19:30')
+    // 시트는 OS 피커를 대신한다 — 고른 값은 앱 표기(`12/24(목)`)로 트리거에 남는다
+    expect(screen.getByLabelText('날짜')).toHaveTextContent(`${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`)
+    expect(screen.getByLabelText('시간')).toHaveTextContent('19:30')
+    // 칩을 누르면 같은 두 칸이 그 회차로 바뀐다
+    const chip = screen.getAllByRole('radio')[0]
+    fireEvent.click(chip)
+    expect(chip).toBeChecked()
+    expect(screen.getByLabelText('시간')).not.toHaveTextContent('19:30')
   })
 
-  it('keeps partial OCR values when the seller searches for an unmatched performance', async () => {
+  it('does not carry OCR seat values into a manually selected unrelated performance', async () => {
     const result = await previewListingWorkspace.ocrAutofill('token', new File([], 'ticket.png'))
     vi.mocked(listingWorkspace.ocrAutofill).mockResolvedValue({ ...result, performanceId: null, performanceTitle: null, seatGrade: 'UNKNOWN' })
     renderSell()
     fireEvent.click(await screen.findByRole('button', { name: /티켓 사진으로 채우기/ }))
     fireEvent.change(await screen.findByLabelText('티켓 이미지 선택'), { target: { files: [new File(['ticket'], 'ticket.png', { type: 'image/png' })] } })
     fireEvent.click(screen.getByRole('button', { name: '티켓 읽기' }))
-    fireEvent.click(await screen.findByRole('button', { name: '확인한 정보 적용' }))
+    expect(await screen.findByText(/공연을 찾지 못했어요/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '직접 입력하기' }))
+    fireEvent.click(screen.getByRole('button', { name: '닫기' }))
     fireEvent.change(await screen.findByLabelText('공연 검색'), { target: { value: '미리보기' } })
     fireEvent.click(await screen.findByRole('button', { name: /KETIT 미리보기 공연/ }))
     await screen.findByRole('radiogroup', { name: '회차' })
-    // 사진 회차가 목록 칩과 같으면 칩이 켜지고 자유 입력은 뜨지 않는다
-    expect(screen.getByRole('radio', { name: sessionLabel(seoul(result.sessionStartsAt!)) })).toBeChecked()
-    expect(screen.queryByLabelText('공연 회차 일시')).not.toBeInTheDocument()
+    expect(screen.queryByRole('radio', { checked: true })).not.toBeInTheDocument()
+    expect(screen.getByLabelText('날짜')).toHaveTextContent('날짜 선택')
     next()
-    await screen.findByRole('radio', { name: /VIP/ })
-    expect(screen.getByLabelText('좌석 번호 1')).toHaveValue('5')
-    expect(screen.getByRole('alert')).toHaveTextContent('UNKNOWN')
-    expect(screen.getByRole('alert')).toHaveTextContent('공연 등급을 다시 선택')
+    expect(await screen.findByRole('alert')).toHaveTextContent('미래의 공연 회차')
   })
   it('preserves OCR fields through catalog loading, allows edits and submits the same validated payload', async () => {
     vi.mocked(listingWorkspace.create).mockResolvedValue(await previewListingWorkspace.get(7101))
@@ -135,18 +224,18 @@ describe('listing registration and editing', () => {
     await screen.findByRole('radiogroup', { name: '회차' })
     expect(screen.getByRole('radio', { checked: true })).toBeInTheDocument()
     next()
-    await screen.findByRole('radio', { name: /VIP/ })
+    await seatStep()
     expect(screen.getByLabelText('좌석 번호 1')).toHaveValue('5')
     fireEvent.change(screen.getByLabelText('매수'), { target: { value: '2' } })
-    fireEvent.click(screen.getByRole('radio', { name: /^R\s?99,000원/ }))
+    await pickGrade('R')
     fireEvent.change(screen.getByLabelText('좌석 번호 2'), { target: { value: '6' } })
     next()
-    expect(await screen.findByLabelText('판매가')).toHaveValue(null)
+    expect(await screen.findByLabelText('판매가')).toHaveValue('')
     fireEvent.change(screen.getByLabelText('판매가'), { target: { value: '90000' } })
     next()
     fireEvent.click(await screen.findByRole('button', { name: '판매 등록하기' }))
     await screen.findByRole('heading', { name: '판매 관리' })
-    expect(listingWorkspace.create).toHaveBeenCalledWith('mock-token', expect.objectContaining({ quantity: 2, seatGrade: 'R', seatNumbers: [5, 6], price: 90000, delivery: ['PIN'] }))
+    expect(listingWorkspace.create).toHaveBeenCalledWith('mock-token', expect.objectContaining({ quantity: 2, seatGrade: 'R', seatNumbers: [5, 6], price: 90000, delivery: ['PIN'] }), expect.any(String))
     expect(vi.mocked(listingWorkspace.create).mock.calls[0][1]).not.toHaveProperty('faceValue')
   })
   it('submits a valid normal listing once and prevents duplicate pending submission', async () => {
@@ -156,16 +245,31 @@ describe('listing registration and editing', () => {
     const button = screen.getByRole('button', { name: '판매 등록하기' })
     fireEvent.click(button); fireEvent.click(button)
     expect(listingWorkspace.create).toHaveBeenCalledTimes(1)
-    expect(listingWorkspace.create).toHaveBeenCalledWith('mock-token', expect.objectContaining({ price: 100000, seatNumbers: [5], type: 'NORMAL' }))
+    expect(listingWorkspace.create).toHaveBeenCalledWith('mock-token', expect.objectContaining({ price: 100000, seatNumbers: [5], type: 'NORMAL' }), expect.any(String))
     expect(screen.getByRole('button', { name: '저장 중…' })).toBeDisabled()
     resolve(await previewListingWorkspace.get(7101))
     await screen.findByRole('heading', { name: '판매 관리' })
   })
+  /* 등급을 미리 골라 주면 손대지 않은 매물이 그 등급으로 등록된다. 등급은 가격 내림차순이라
+     그 값은 늘 최고가이고(내한공연은 785,000원짜리 VIP 패키지가 첫 칸이다) 정가 상한까지
+     같이 올라간다. 고를 것이 하나뿐일 때만 미리 채운다. */
+  it('등급이 둘 이상이면 미리 고르지 않고 판매자에게 맡긴다', async () => {
+    renderSell()
+    await pickShow(); next()
+    expect(within(await seatStep()).queryByRole('radio', { checked: true })).not.toBeInTheDocument()
+    pickFloor()
+    fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
+    fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5' } })
+    next()
+    expect(await screen.findByText('좌석 등급을 확인해주세요.')).toBeInTheDocument()
+    await waitFor(() => expect(within(screen.getByLabelText('좌석 등급')).getAllByRole('radio')[0]).toHaveFocus())
+  })
+
   it('rejects malformed seat input without modifying it', async () => {
     renderSell()
     await pickShow(); next()
-    await screen.findByRole('radio', { name: /VIP/ })
-    fireEvent.change(screen.getByLabelText('층'), { target: { value: '1' } })
+    await pickGrade()
+    pickFloor()
     fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
     fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5a' } })
     next()
@@ -177,35 +281,41 @@ describe('listing registration and editing', () => {
     vi.mocked(listingWorkspace.create).mockResolvedValue(await previewListingWorkspace.get(7102))
     renderSell()
     await pickShow(); next()
-    await screen.findByRole('radio', { name: /VIP/ })
-    fireEvent.change(screen.getByLabelText('층'), { target: { value: '1' } })
+    await pickGrade()
+    pickFloor()
     fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
     fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5' } })
     next()
     fireEvent.click(await screen.findByRole('radio', { name: /자동인하/ }))
     fireEvent.change(screen.getByLabelText('시작가'), { target: { value: '120000' } })
     fireEvent.change(screen.getByLabelText('최저가'), { target: { value: '100000' } })
-    fireEvent.change(screen.getByLabelText('얼마씩'), { target: { value: '5000' } })
-    fireEvent.change(screen.getByLabelText('얼마마다'), { target: { value: '60' } })
-    expect(screen.getByRole('status')).toHaveTextContent('1시간마다 5,000원씩 · 약 4시간 뒤 100,000원에서 멈춤')
+    // 선택지는 시작가 120,000원의 약 1%·2%·5%·10%다(1,000원 단위 반올림).
+    expect(within(screen.getByRole('radiogroup', { name: '얼마씩' })).getAllByRole('radio').map((chip) => chip.textContent)).toEqual(['1,000원', '2,000원', '6,000원', '12,000원'])
+    fireEvent.click(screen.getByRole('radio', { name: '6,000원' }))
+    fireEvent.click(screen.getByRole('radio', { name: '1시간' }))
+    expect(screen.getByRole('status')).toHaveTextContent('약 4시간 뒤 최저가 100,000원까지 내려가요')
+    expect(screen.getByRole('status')).toHaveTextContent('1시간마다 6,000원씩 · 4번 내려요')
     next()
     fireEvent.click(await screen.findByRole('button', { name: '판매 등록하기' }))
     await screen.findByRole('heading', { name: '판매 관리' })
-    expect(listingWorkspace.create).toHaveBeenCalledWith('mock-token', expect.objectContaining({ type: 'DUTCH', dutch: expect.objectContaining({ startPrice: 120000, floorPrice: 100000, stepAmount: 5000, stepIntervalMin: 60 }) }))
+    expect(listingWorkspace.create).toHaveBeenCalledWith('mock-token', expect.objectContaining({ type: 'DUTCH', dutch: expect.objectContaining({ startPrice: 120000, floorPrice: 100000, stepAmount: 6000, stepIntervalMin: 60 }) }), expect.any(String))
   })
   it('blocks registration when account, card or seller status is not eligible', async () => {
     vi.mocked(listingWorkspace.eligibility).mockResolvedValue({ userId: 1, verifiedAccount: false, activeCard: false, sellerStatus: 'TEMPORARILY_SUSPENDED' })
     renderSell()
     expect(await screen.findByRole('alert')).toHaveTextContent('정산 계좌 인증')
-    expect(screen.getByRole('link', { name: '결제·정산 설정하러 가기' })).toHaveAttribute('href', '/my/payments')
+    expect(screen.getByRole('link', { name: '정산 계좌 인증하러 가기' })).toHaveAttribute('href', '/my/accounts?from=sell')
     expect(screen.getByRole('alert')).toHaveTextContent('판매가 제한')
-    expect(screen.getByRole('button', { name: '다음' })).toBeDisabled()
+    // 폼을 비활성으로 깔아 두는 대신 아예 그리지 않는다. `다음`을 disabled로 확인하던 자리다.
+    expect(screen.queryByRole('button', { name: '다음' })).not.toBeInTheDocument()
+    // 헤더 검색창도 `공연명` 자리표시자를 쓰므로 폼 고유의 컨트롤로 확인한다.
+    expect(screen.queryByRole('button', { name: '티켓 사진으로 채우기' })).not.toBeInTheDocument()
     expect(listingWorkspace.create).not.toHaveBeenCalled()
   })
   it('preserves inputs on server errors and provides conflict reload instead of automatic retry', async () => {
     vi.mocked(listingWorkspace.update).mockRejectedValue(new ApiError(409, 'VERSION_CONFLICT', '충돌'))
     renderSell('/sell/7101/edit')
-    await screen.findByRole('radio', { name: /VIP/ })
+    await seatStep()
     next()
     await screen.findByLabelText('판매가')
     next()
@@ -216,6 +326,239 @@ describe('listing registration and editing', () => {
     expect(listingWorkspace.update).toHaveBeenCalledWith('mock-token', 7101, { version: 0, description: '변경 설명' })
     expect(listingWorkspace.update).toHaveBeenCalledTimes(1)
     expect(screen.getByRole('button', { name: /최신 상태 다시/ })).toBeInTheDocument()
+    // 버전 충돌은 같은 입력으로 다시 보내도 같은 409다 — 제출은 계속 막는다.
+    expect(screen.getByRole('button', { name: '변경 내용 저장' })).toBeDisabled()
+  })
+  it('등록 시점의 판매 조건 409는 제출을 막지 않고 고칠 곳으로 보내며, 돌아오면 입력을 되살린다', async () => {
+    vi.mocked(listingWorkspace.create).mockRejectedValueOnce(new ApiError(409, 'LINKED_ACCOUNT_NOT_VERIFIED', '정산 계좌 인증이 필요합니다.'))
+    const { router } = renderSell()
+    await fill()
+    fireEvent.change(screen.getByLabelText('설명 (선택)'), { target: { value: '시야 좋아요' } })
+    fireEvent.click(screen.getByRole('button', { name: '판매 등록하기' }))
+    const link = await screen.findByRole('link', { name: '정산 계좌 인증하러 가기' })
+    expect(link).toHaveAttribute('href', '/my/accounts?from=sell')
+    expect(screen.queryByRole('button', { name: /최신 상태 다시/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '판매 등록하기' })).not.toBeDisabled()
+    // 초안을 보관하니 가드가 `나가기`를 묻지 않는다.
+    fireEvent.click(link)
+    await waitFor(() => expect(router.state.location.pathname).toBe('/my/accounts'))
+    expect(screen.queryByRole('dialog', { name: '입력 중인 내용을 삭제할까요?' })).not.toBeInTheDocument()
+    await act(async () => { await router.navigate('/sell') })
+    expect(await screen.findByText('작성하던 내용을 이어서 불러왔어요.', {}, slow)).toBeInTheDocument()
+    expect(await screen.findByLabelText('설명 (선택)', {}, slow)).toHaveValue('시야 좋아요')
+    vi.mocked(listingWorkspace.create).mockResolvedValueOnce(await previewListingWorkspace.get(7101))
+    fireEvent.click(await screen.findByRole('button', { name: '판매 등록하기' }, slow))
+    await screen.findByRole('heading', { name: '판매 관리' })
+    expect(listingWorkspace.create).toHaveBeenLastCalledWith('mock-token', expect.objectContaining({ price: 100000, seatNumbers: [5], description: '시야 좋아요' }), expect.any(String))
+    // 등록에 성공하면 초안을 지운다.
+    expect(sessionStorage.getItem('ketit:sell-draft:1:new')).toBeNull()
+  })
+  it('결제수단 409도 같은 방식으로 등록 화면으로 보낸다', async () => {
+    vi.mocked(listingWorkspace.create).mockRejectedValueOnce(new ApiError(409, 'PAYMENT_METHOD_NOT_REGISTERED', '결제수단이 필요합니다.'))
+    renderSell()
+    await fill()
+    fireEvent.click(screen.getByRole('button', { name: '판매 등록하기' }))
+    expect(await screen.findByRole('link', { name: '결제수단 등록하러 가기' })).toHaveAttribute('href', '/my/payments')
+    expect(screen.getByRole('button', { name: '판매 등록하기' })).not.toBeDisabled()
+  })
+  /* LIST-REG-009. 응답을 못 받은 등록을 새 키·새 본문으로 다시 보내면, 첫 요청이 서버에 닿았을 때
+     같은 좌석의 매물이 두 건 생긴다. 자동인하는 본문의 `startedAt`이 누른 시각이라 본문까지 붙들어야 한다. */
+  it('응답을 못 받은 등록은 다시 눌러도, 새로고침 뒤에도 같은 멱등키·같은 본문을 보낸다', async () => {
+    const create = vi.mocked(listingWorkspace.create)
+    create.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockRejectedValueOnce(new ApiError(503, 'SERVICE_UNAVAILABLE', '잠시 후'))
+    const view = renderSell()
+    await pickShow(); next()
+    await pickGrade()
+    pickFloor()
+    fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
+    fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5' } })
+    next()
+    fireEvent.click(await screen.findByRole('radio', { name: /자동인하/ }))
+    fireEvent.change(screen.getByLabelText('시작가'), { target: { value: '120000' } })
+    fireEvent.change(screen.getByLabelText('최저가'), { target: { value: '100000' } })
+    fireEvent.click(screen.getByRole('radio', { name: '6,000원' }))
+    fireEvent.click(screen.getByRole('radio', { name: '1시간' }))
+    next()
+    fireEvent.click(await screen.findByRole('button', { name: '판매 등록하기' }))
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1))
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 5 * 60_000)
+    try {
+      fireEvent.click(await screen.findByRole('button', { name: '판매 등록하기' }))
+      await waitFor(() => expect(create).toHaveBeenCalledTimes(2))
+      const [[, firstBody, firstKey], [, secondBody, secondKey]] = create.mock.calls
+      expect(firstKey).toEqual(expect.any(String))
+      expect(secondKey).toBe(firstKey)
+      expect(secondBody).toEqual(firstBody)
+
+      // 탭 폐기·새로고침: 언마운트가 지우기 전의 저장소를 되돌려 흉내 낸다.
+      const stored = sessionStorage.getItem('ketit:sell-draft:1:new')
+      expect(stored).toContain(firstKey as string)
+      view.unmount()
+      sessionStorage.setItem('ketit:sell-draft:1:new', stored!)
+      create.mockResolvedValueOnce(await previewListingWorkspace.get(7102))
+      renderSell()
+      const submit = await screen.findByRole('button', { name: '판매 등록하기' }, slow)
+      await waitFor(() => expect(submit).not.toBeDisabled())
+      fireEvent.click(submit)
+      await screen.findByRole('heading', { name: '판매 관리' })
+      expect(create.mock.calls[2][2]).toBe(firstKey)
+      expect(create.mock.calls[2][1]).toEqual(firstBody)
+      expect(sessionStorage.getItem('ketit:sell-draft:1:new')).toBeNull()
+    } finally { clock.mockRestore() }
+  })
+  it('서버가 거절(4xx)한 등록은 키를 버리고, 입력을 고쳐 다시 보내면 새 키를 쓴다', async () => {
+    const create = vi.mocked(listingWorkspace.create)
+    create.mockRejectedValueOnce(new ApiError(422, 'SESSION_ALREADY_STARTED', '이미 시작한 회차예요.'))
+    renderSell()
+    await fill()
+    fireEvent.click(screen.getByRole('button', { name: '판매 등록하기' }))
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(sessionStorage.getItem('ketit:sell-draft:1:new')).not.toContain(create.mock.calls[0][2] as string))
+    create.mockResolvedValueOnce(await previewListingWorkspace.get(7101))
+    fireEvent.click(await screen.findByRole('button', { name: '판매 등록하기' }))
+    await screen.findByRole('heading', { name: '판매 관리' })
+    expect(create.mock.calls[1][2]).toEqual(expect.any(String))
+    expect(create.mock.calls[1][2]).not.toBe(create.mock.calls[0][2])
+  })
+  it('같은 키가 처리 중(409)이면 막지 않고 같은 키로 다시 보내게 한다', async () => {
+    const create = vi.mocked(listingWorkspace.create)
+    create.mockRejectedValueOnce(new ApiError(409, 'IDEMPOTENCY_REQUEST_IN_PROGRESS', '같은 요청이 처리 중입니다.'))
+    renderSell()
+    await fill()
+    fireEvent.click(screen.getByRole('button', { name: '판매 등록하기' }))
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1))
+    expect(screen.queryByRole('button', { name: /최신 상태 다시/ })).not.toBeInTheDocument()
+    create.mockResolvedValueOnce(await previewListingWorkspace.get(7101))
+    const submit = await screen.findByRole('button', { name: '판매 등록하기' })
+    expect(submit).not.toBeDisabled()
+    fireEvent.click(submit)
+    await screen.findByRole('heading', { name: '판매 관리' })
+    expect(create.mock.calls[1][2]).toBe(create.mock.calls[0][2])
+  })
+  it('탭이 버려졌다 다시 열려도 작성하던 단계와 입력이 남는다', async () => {
+    const view = renderSell()
+    await fill()
+    back()
+    expect(await screen.findByLabelText('판매가')).toHaveValue('100,000')
+    // 탭 폐기·새로고침은 React 언마운트 없이 문서가 사라진다. 언마운트가 지우기 전의 저장소를 되돌려 흉내 낸다.
+    const stored = sessionStorage.getItem('ketit:sell-draft:1:new')
+    expect(stored).not.toBeNull()
+    expect(stored).not.toMatch(/token|password|account/i)
+    view.unmount()
+    sessionStorage.setItem('ketit:sell-draft:1:new', stored!)
+    const { router } = renderSell()
+    expect(await screen.findByLabelText('판매가', {}, slow)).toHaveValue('100,000')
+    expect(screen.getByText('작성하던 내용을 이어서 불러왔어요.')).toBeInTheDocument()
+    // 되살린 단계까지 history 항목을 다시 쌓는다 — 뒤로 한 번에 시트가 닫히지 않고 앞 단계로 간다.
+    await waitFor(() => expect(screen.getByRole('button', { name: '다음' })).toBeEnabled())
+    await act(async () => { await router.navigate(-1) })
+    expect(await seatStep()).toBeInTheDocument()
+    await act(async () => { await router.navigate(1) })
+    expect(await screen.findByLabelText('판매가', {}, slow)).toHaveValue('100,000')
+    next()
+    expect(await screen.findByText('KETIT 미리보기 공연', {}, slow)).toBeInTheDocument()
+  })
+  it('가드에서 나가기를 고르면 초안을 버린다', async () => {
+    const { router } = renderSell('/sell', '/my/listings')
+    await pickShow()
+    await waitFor(() => expect(sessionStorage.getItem('ketit:sell-draft:1:new')).not.toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: '닫기' }))
+    fireEvent.click(await screen.findByRole('button', { name: '나가기' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/my/listings'))
+    // 라우터 상태가 먼저 바뀌고 폼 언마운트(초안 삭제)는 그다음 렌더에서 일어난다. 로컬 실측으로
+    // 주소가 바뀐 뒤 약 4ms 동안 초안이 남아 있었고, CI처럼 느리면 그 창이 길어져 바로 검사하면
+    // 간헐적으로 실패했다(develop #14·#15, MR-422). 지워질 때까지 기다린다.
+    await waitFor(() => expect(sessionStorage.getItem('ketit:sell-draft:1:new')).toBeNull(), slow)
+  })
+  it('수정 초안은 매물별로 두고, 매물 버전이 바뀌었으면 되살리지 않는다', async () => {
+    const view = renderSell('/sell/7101/edit')
+    await seatStep()
+    next(); next()
+    fireEvent.change(await screen.findByLabelText('설명 (선택)'), { target: { value: '수정 중' } })
+    const stored = sessionStorage.getItem('ketit:sell-draft:1:7101')
+    expect(JSON.parse(stored!)).toMatchObject({ version: 0, step: 3 })
+    expect(sessionStorage.getItem('ketit:sell-draft:1:new')).toBeNull()
+    view.unmount()
+    sessionStorage.setItem('ketit:sell-draft:1:7101', stored!)
+    const again = renderSell('/sell/7101/edit')
+    expect(await screen.findByLabelText('설명 (선택)', {}, slow)).toHaveValue('수정 중')
+    again.unmount()
+    sessionStorage.setItem('ketit:sell-draft:1:7101', JSON.stringify({ ...JSON.parse(stored!), version: 99 }))
+    renderSell('/sell/7101/edit')
+    await seatStep()
+    expect(screen.queryByText('작성하던 내용을 이어서 불러왔어요.')).not.toBeInTheDocument()
+  })
+  it('판매가·시작가·최저가 칸은 1,000원 단위를 미리 알리고 끝에 원을 붙인다', async () => {
+    renderSell()
+    await pickShow(); next()
+    await pickGrade()
+    pickFloor()
+    fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
+    fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5' } })
+    next()
+    const price = await screen.findByLabelText('판매가', {}, slow)
+    expect(price).toHaveAccessibleDescription('1,000원 단위')
+    expect(price.parentElement).toHaveTextContent('원')
+    fireEvent.click(screen.getByRole('radio', { name: /자동인하/ }))
+    expect(await screen.findByLabelText('시작가')).toHaveAccessibleDescription('1,000원 단위')
+    expect(screen.getByLabelText('최저가')).toHaveAccessibleDescription('1,000원 단위')
+  })
+  it('가격 칸에 오류가 뜨면 힌트는 숨기고 고칠 방법만 짧게 말한다', async () => {
+    renderSell()
+    await pickShow(); next()
+    await pickGrade()
+    pickFloor()
+    fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
+    fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5' } })
+    next()
+    const price = await screen.findByLabelText('판매가', {}, slow)
+    fireEvent.change(price, { target: { value: '1500' } }); fireEvent.blur(price)
+    expect(price).toHaveAccessibleDescription('1,000원 단위로 적어 주세요.')
+    expect(screen.queryByText('1,000원 단위')).not.toBeInTheDocument()
+    fireEvent.change(price, { target: { value: '500' } })
+    expect(price).toHaveAccessibleDescription('1,000원 이상으로 적어 주세요.')
+    fireEvent.change(price, { target: { value: '2000' } })
+    expect(price).toHaveAccessibleDescription('1,000원 단위')
+  })
+  it('자동인하 하락폭은 가격을 따라가고, 고른 값은 가격을 고쳐도 남긴다', async () => {
+    renderSell()
+    await pickShow(); next()
+    await pickGrade()
+    pickFloor()
+    fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
+    fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5' } })
+    next()
+    fireEvent.click(await screen.findByRole('radio', { name: '자동인하' }, slow))
+    const chips = () => within(screen.getByRole('radiogroup', { name: '얼마씩' })).getAllByRole('radio').map((chip) => chip.textContent)
+    fireEvent.change(screen.getByLabelText('시작가'), { target: { value: '300000' } })
+    fireEvent.change(screen.getByLabelText('최저가'), { target: { value: '250000' } })
+    // 300,000원의 약 1%·2%·5%·10% 가운데 시작가−최저가(50,000원)를 넘는 것은 없다. 누르기 전 기본은 첫 값이다.
+    expect(chips()).toEqual(['3,000원', '6,000원', '15,000원', '30,000원'])
+    expect(screen.getByRole('radio', { name: '3,000원' })).toHaveAttribute('aria-checked', 'true')
+    fireEvent.change(screen.getByLabelText('최저가'), { target: { value: '290000' } })
+    expect(chips()).toEqual(['3,000원', '6,000원'])
+    fireEvent.click(screen.getByRole('radio', { name: '6,000원' }))
+    fireEvent.change(screen.getByLabelText('시작가'), { target: { value: '100000' } })
+    fireEvent.change(screen.getByLabelText('최저가'), { target: { value: '50000' } })
+    expect(chips()).toEqual(['1,000원', '2,000원', '5,000원', '6,000원', '10,000원'])
+    expect(screen.getByRole('radio', { name: '6,000원' })).toHaveAttribute('aria-checked', 'true')
+  })
+  it('공연 검색 안내는 공연명만 말하고, 공연을 고른 뒤에도 티켓 사진으로 채울 수 있다', async () => {
+    renderSell()
+    expect(await screen.findByLabelText('공연 검색')).toHaveAttribute('placeholder', '공연명')
+    fireEvent.change(screen.getByLabelText('공연 검색'), { target: { value: '없는 공연' } })
+    expect(await screen.findByText(/검색 결과가 없어요/, {}, slow)).not.toHaveTextContent('아티스트')
+    fireEvent.change(screen.getByLabelText('공연 검색'), { target: { value: '미리보기' } })
+    fireEvent.click(await screen.findByRole('button', { name: /KETIT 미리보기 공연/ }, slow))
+    await screen.findByRole('radiogroup', { name: '회차' }, slow)
+    fireEvent.click(screen.getByRole('button', { name: /티켓 사진으로 채우기/ }))
+    fireEvent.change(await screen.findByLabelText('티켓 이미지 선택'), { target: { files: [new File(['ticket'], 'ticket.png', { type: 'image/png' })] } })
+    fireEvent.click(screen.getByRole('button', { name: '티켓 읽기' }))
+    fireEvent.click(await screen.findByRole('button', { name: '확인한 정보 적용' }))
+    expect(await screen.findByText(/사진에서 읽은 정보를 채웠어요/)).toBeInTheDocument()
+    expect(screen.getByRole('radio', { checked: true })).toBeInTheDocument()
+    next()
+    expect(await screen.findByLabelText('좌석 번호 1', {}, slow)).toHaveValue('5')
   })
   it('locks trading fields for sold listings and dutch pricing for existing auctions', async () => {
     const view = renderSell('/sell/7103/edit')
@@ -225,7 +568,7 @@ describe('listing registration and editing', () => {
     expect(screen.queryByRole('button', { name: '이전' })).not.toBeInTheDocument()
     view.unmount()
     renderSell('/sell/7102/edit')
-    await screen.findByRole('radio', { name: /VIP/ })
+    await seatStep()
     next()
     expect(await screen.findByLabelText('시작가')).toBeDisabled()
     expect(screen.getByRole('radio', { name: /일반 판매/ })).toBeDisabled()
@@ -236,11 +579,378 @@ describe('listing registration and editing', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('권한')
     expect(screen.queryByRole('button', { name: '변경 내용 저장' })).not.toBeInTheDocument()
   })
-  it('navigates to management with keyboard', async () => {
+  it('closes the sheet with the keyboard', async () => {
     const user = userEvent.setup()
-    renderSell(); await waitFor(() => expect(screen.getByLabelText('공연 검색')).toBeEnabled())
-    screen.getAllByRole('link', { name: '판매 관리' }).at(-1)!.focus()
+    const { router } = renderSell('/sell', '/my/listings')
+    await waitFor(() => expect(screen.getByLabelText('공연 검색')).toBeEnabled())
+    screen.getByRole('button', { name: '닫기' }).focus()
     await user.keyboard('{Enter}')
-    await screen.findByRole('heading', { name: '판매 관리' })
+    await waitFor(() => expect(router.state.location.pathname).toBe('/my/listings'))
   })
 })
+
+/**
+ * 판매 등록은 당근·번개장터처럼 아래에서 올라오는 시트다. 라우트는 그대로 `/sell`이라
+ * 뒤로가기·링크 공유·새로고침이 다 살아 있고, 닫기는 히스토리를 한 칸 되감는다.
+ */
+describe('판매 등록 시트', () => {
+  it('시트로 열리고 하단 탭은 뒤에 남는다', async () => {
+    renderSell()
+    const sheet = await screen.findByRole('dialog', { name: '판매 등록' }, slow)
+    expect(await within(sheet).findByLabelText('공연 검색', {}, slow)).toBeInTheDocument()
+    // 시트가 덮을 뿐이지 앱이 사라지는 게 아니다. 시트가 열린 동안 뒤쪽은 보조기술에서
+    // 감춰지므로(Radix가 aria-hidden을 건다) `hidden`으로 찾는다.
+    expect(screen.getByRole('navigation', { name: '주요 화면', hidden: true })).toBeInTheDocument()
+  })
+  it('닫기를 누르면 직전 화면으로 돌아간다', async () => {
+    const { router } = renderSell('/sell', '/my/listings')
+    await screen.findByRole('dialog', { name: '판매 등록' }, slow)
+    fireEvent.click(screen.getByRole('button', { name: '닫기' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/my/listings'))
+  })
+  it('링크로 바로 들어왔으면 닫을 때 홈으로 보낸다', async () => {
+    const { router } = renderSell()
+    await screen.findByRole('dialog', { name: '판매 등록' }, slow)
+    fireEvent.click(screen.getByRole('button', { name: '닫기' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'))
+  })
+  it('매물 수정도 같은 시트다', async () => {
+    renderSell('/sell/7101/edit', '/my/listings')
+    await screen.findByRole('dialog', { name: '매물 수정' }, slow)
+  })
+})
+
+/**
+ * 단계는 history 한 칸씩이다(`formStepHistory`). 뒤로 제스처는 이전 단계로 가고, 첫 단계에서의
+ * 뒤로와 닫기만 시트를 닫는다 — 입력이 있으면 그때만 이탈 확인이 받는다.
+ */
+describe('판매 등록 단계와 뒤로', () => {
+  const guard = () => screen.queryByRole('dialog', { name: '입력 중인 내용을 삭제할까요?' })
+  async function toPriceStep() {
+    await pickShow(); next()
+    await pickGrade()
+    pickFloor()
+    fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
+    fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5' } })
+    next()
+    await screen.findByLabelText('판매가', {}, slow)
+  }
+  it('좌석에서 가격 단계로 간 뒤 뒤로 가면 좌석 단계로 돌아오고 이탈 확인은 뜨지 않는다', async () => {
+    const { router } = renderSell('/sell', '/my/listings')
+    await toPriceStep()
+    await act(async () => { await router.navigate(-1) })
+    await seatStep()
+    expect(screen.getByLabelText('열')).toHaveValue('12')
+    expect(guard()).not.toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/sell')
+    // 앞으로 가면 다시 가격 단계다.
+    await act(async () => { await router.navigate(1) })
+    expect(await screen.findByLabelText('판매가', {}, slow)).toBeInTheDocument()
+    // `이전` 버튼도 같은 history 한 칸이다.
+    back()
+    await seatStep()
+    back()
+    expect(await screen.findByRole('radiogroup', { name: '회차' })).toBeInTheDocument()
+    // 첫 단계에서의 뒤로는 시트를 닫으려 하고, 입력이 있으니 한 번 묻는다.
+    await act(async () => { await router.navigate(-1) })
+    fireEvent.click(await screen.findByRole('button', { name: '나가기' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/my/listings'))
+  })
+  it('첫 단계에서 입력 없이 뒤로 가면 묻지 않고 시트가 닫힌다', async () => {
+    const { router } = renderSell('/sell', '/my/listings')
+    await screen.findByRole('dialog', { name: '판매 등록' }, slow)
+    await act(async () => { await router.navigate(-1) })
+    await waitFor(() => expect(router.state.location.pathname).toBe('/my/listings'))
+    expect(guard()).not.toBeInTheDocument()
+  })
+  it('단계를 넘긴 뒤 닫기는 이전 단계가 아니라 시트를 연 화면으로 돌아간다', async () => {
+    const { router } = renderSell('/sell', '/my/listings')
+    await toPriceStep()
+    fireEvent.click(screen.getByRole('button', { name: '닫기' }))
+    fireEvent.click(await screen.findByRole('button', { name: '나가기' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/my/listings'))
+  })
+  it('링크로 바로 들어와 단계를 넘긴 뒤 닫으면 홈으로 보낸다', async () => {
+    const { router } = renderSell()
+    await pickShow(); next()
+    await seatStep()
+    fireEvent.click(screen.getByRole('button', { name: '닫기' }))
+    fireEvent.click(await screen.findByRole('button', { name: '나가기' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'))
+  })
+  it('등록을 마친 뒤 뒤로 돌아오면 지난 단계가 아니라 빈 첫 단계다', async () => {
+    vi.mocked(listingWorkspace.create).mockResolvedValueOnce(await previewListingWorkspace.get(7101))
+    const { router } = renderSell('/sell', '/my/listings')
+    await fill()
+    fireEvent.click(screen.getByRole('button', { name: '판매 등록하기' }))
+    await screen.findByRole('heading', { name: '판매 관리' })
+    await act(async () => { await router.navigate(-1) })
+    expect(await screen.findByLabelText('공연 검색', {}, slow)).toHaveValue('')
+    await waitFor(() => expect(router.state.location.state).toBeNull())
+    // 되감은 곳이 폼의 첫 항목이라 한 번 더 뒤로면 시트를 연 화면이다.
+    await act(async () => { await router.navigate(-1) })
+    await waitFor(() => expect(router.state.location.pathname).toBe('/my/listings'))
+  })
+  // Modal의 history 표식(historyEntry)은 라우터 state(usr)를 복사하므로 단계 표식이 그대로 남는다.
+  it('단계 위에 모달이 열려 있으면 뒤로는 모달만 닫고, 그다음 뒤로가 이전 단계, 첫 단계의 뒤로가 이탈 확인이다', async () => {
+    sessionStorage.clear()
+    const seatGrades = vi.spyOn(listingWorkspace, 'seatGrades').mockResolvedValue({ performanceId: 101, seatGradeParsed: true, faceValueInputRequired: false,
+      grades: ['VIP', 'R', 'S', 'A', 'B', 'C', 'D'].map((name, i) => ({ name, faceValue: 100000 - i * 1000 })) })
+    window.history.replaceState({ idx: 0 }, '', '/my/listings')
+    const router = createBrowserRouter([{ path: '*', element: <App /> }])
+    const view = render(<AuthProvider><StoreProvider><RouterProvider router={router} /></StoreProvider></AuthProvider>)
+    try {
+      await act(async () => { await router.navigate('/sell') })
+      fireEvent.change(await screen.findByLabelText('공연 검색', {}, slow), { target: { value: '미리보기' } })
+      fireEvent.click(await screen.findByRole('button', { name: /KETIT 미리보기 공연/ }, slow))
+      const sessions = await previewListingWorkspace.sessions(101)
+      fireEvent.click(await screen.findByRole('radio', { name: sessionLabel(seoul(sessions.items[0].startsAt)) }, slow))
+      fireEvent.click(screen.getByRole('button', { name: '다음' }))
+      fireEvent.click(await screen.findByLabelText('좌석 등급', {}, slow))
+      expect(await screen.findByRole('dialog', { name: '좌석 등급 고르기' })).toBeInTheDocument()
+
+      act(() => window.history.back())
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: '좌석 등급 고르기' })).not.toBeInTheDocument())
+      await new Promise(r => setTimeout(r, 50))
+      expect(screen.getByLabelText('좌석 등급')).toBeInTheDocument()
+      expect(guard()).not.toBeInTheDocument()
+
+      act(() => window.history.back())
+      expect(await screen.findByRole('radiogroup', { name: '회차' }, slow)).toBeInTheDocument()
+      expect(guard()).not.toBeInTheDocument()
+
+      fireEvent.click(screen.getByLabelText('날짜'))
+      await screen.findByRole('grid', { name: '날짜' }, slow)
+      act(() => window.history.back())
+      await waitFor(() => expect(screen.queryByRole('grid', { name: '날짜' })).not.toBeInTheDocument())
+      await new Promise(r => setTimeout(r, 50))
+      expect(guard()).not.toBeInTheDocument()
+      expect(window.location.pathname).toBe('/sell')
+
+      act(() => window.history.back())
+      expect(await screen.findByRole('dialog', { name: '입력 중인 내용을 삭제할까요?' })).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: '나가기' }))
+      await waitFor(() => expect(window.location.pathname).toBe('/my/listings'))
+    } finally {
+      view.unmount()
+      router.dispose()
+      seatGrades.mockRestore()
+      window.history.replaceState(null, '', '/')
+    }
+  })
+})
+
+describe('가격 입력', () => {
+  it('자동인하 최저가가 시작가보다 높으면 최저가 칸 하나에만 경고하고, 시작가를 치는 동안에는 미룬다', async () => {
+    renderSell()
+    await pickShow(); next()
+    await pickGrade()
+    pickFloor()
+    fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
+    fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5' } })
+    next()
+    fireEvent.click(await screen.findByRole('radio', { name: '자동인하' }, slow))
+    const start = screen.getByLabelText('시작가')
+    const floor = screen.getByLabelText('최저가')
+    // 최저가를 먼저 채우고 시작가를 한 자리씩 친다 — 치는 도중(5,000원)에는 경고하지 않는다.
+    fireEvent.focus(floor); fireEvent.change(floor, { target: { value: '30000' } }); fireEvent.blur(floor)
+    fireEvent.focus(start); fireEvent.change(start, { target: { value: '5' } })
+    expect(screen.queryByText('최저가는 시작가보다 높을 수 없어요.')).not.toBeInTheDocument()
+    fireEvent.change(start, { target: { value: '50000' } }); fireEvent.blur(start)
+    expect(screen.queryByText('최저가는 시작가보다 높을 수 없어요.')).not.toBeInTheDocument()
+    // 최저가를 시작가보다 높게 치면 그 자리에서 경고한다.
+    fireEvent.focus(floor); fireEvent.change(floor, { target: { value: '60000' } })
+    expect(screen.getByText('최저가는 시작가보다 높을 수 없어요.')).toBeInTheDocument()
+    expect(floor).toHaveAttribute('aria-invalid', 'true')
+    expect(start).not.toHaveAttribute('aria-invalid', 'true')
+    // `다음`을 눌러도 같은 문구가 같은 칸에 한 번만 있다.
+    fireEvent.blur(floor); next()
+    expect(await screen.findAllByText('최저가는 시작가보다 높을 수 없어요.')).toHaveLength(1)
+  })
+  it('시작가가 비어 있으면 최저가에 순서 오류를 내지 않는다', async () => {
+    renderSell()
+    await pickShow(); next()
+    await pickGrade()
+    pickFloor()
+    fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
+    fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5' } })
+    next()
+    fireEvent.click(await screen.findByRole('radio', { name: '자동인하' }, slow))
+    fireEvent.change(screen.getByLabelText('최저가'), { target: { value: '30000' } })
+    next()
+    expect(await screen.findByText('1,000원 이상으로 적어 주세요.')).toBeInTheDocument()
+    expect(screen.queryByText('최저가는 시작가보다 높을 수 없어요.')).not.toBeInTheDocument()
+  })
+  it('구역 칩은 다시 누르면 비우고, 직접 입력한 구역 오류는 좌석 단계에서 막는다', async () => {
+    renderSell()
+    await pickShow(); next()
+    await pickGrade()
+    const zones = await screen.findByRole('radiogroup', { name: '구역' }, slow)
+    fireEvent.click(within(zones).getByRole('radio', { name: 'A' }))
+    expect(within(zones).getByRole('radio', { name: 'A' })).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(within(zones).getByRole('radio', { name: 'A' }))
+    expect(within(zones).getByRole('radio', { name: 'A' })).toHaveAttribute('aria-checked', 'false')
+  })
+  it('구역 목록에 없는 티켓은 직접 입력으로 올리고, 목록과 표기만 다르면 목록 값을 권한다', async () => {
+    vi.mocked(listingWorkspace.create).mockResolvedValue(await previewListingWorkspace.get(7101))
+    const user = userEvent.setup()
+    renderSell()
+    await pickShow(); next()
+    await pickGrade()
+    pickFloor()
+    fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
+    fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5' } })
+    // 미리보기 공연의 공식 구역은 A·B다.
+    await user.click(await screen.findByRole('button', { name: '목록에 없어요 · 직접 입력' }))
+    const typed = screen.getByLabelText('구역 직접 입력')
+    await user.type(typed, 'a 구역')
+    expect(screen.getByRole('status')).toHaveTextContent('목록의 ‘A’과 같은 구역인가요?')
+    await user.click(screen.getByRole('button', { name: '이걸로 고르기' }))
+    expect(within(screen.getByRole('radiogroup', { name: '구역' })).getByRole('radio', { name: 'A' })).toHaveAttribute('aria-checked', 'true')
+
+    // 목록에 정말 없는 구역은 그대로 올라간다. 서버는 목록 밖 값을 막지 않는다(LIST-REG-004).
+    await user.click(screen.getByRole('button', { name: '목록에 없어요 · 직접 입력' }))
+    expect(screen.getByLabelText('구역 직접 입력')).toHaveValue('')
+    await user.type(screen.getByLabelText('구역 직접 입력'), 'VIP 플로어')
+    expect(screen.queryByText(/과 같은 구역인가요/)).not.toBeInTheDocument()
+    next()
+    fireEvent.change(await screen.findByLabelText('판매가', {}, slow), { target: { value: '100000' } })
+    next()
+    fireEvent.click(await screen.findByRole('button', { name: '판매 등록하기' }))
+    await waitFor(() => expect(listingWorkspace.create).toHaveBeenCalledWith('mock-token', expect.objectContaining({ zone: 'VIP 플로어' }), expect.any(String)))
+  })
+  it('구역 후보가 없는 공연에서 쉼표가 든 구역은 좌석 단계의 다음에서 막는다', async () => {
+    const seatOptions = vi.spyOn(listingWorkspace, 'seatOptions').mockResolvedValue({ performanceId: 101, floors: [], zones: [] })
+    const seatZones = vi.spyOn(listingWorkspace, 'seatZones').mockResolvedValue({ performanceId: 101, zones: [] })
+    renderSell()
+    await pickShow(); next()
+    await pickGrade()
+    fireEvent.change(screen.getByLabelText('층'), { target: { value: '1' } })
+    fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
+    fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5' } })
+    fireEvent.change(screen.getByLabelText('구역'), { target: { value: 'A,B' } })
+    next()
+    // 예전에는 좌석 단계가 구역을 검사하지 않아 확인 화면까지 가서 고칠 칸 없는 오류를 받았다.
+    expect(await screen.findByText(/구역명에는 쉼표를 쓸 수 없어요/)).toBeInTheDocument()
+    expect(screen.queryByLabelText('판매가')).not.toBeInTheDocument()
+    seatOptions.mockRestore(); seatZones.mockRestore()
+  })
+  it('올라온 매물이 1층뿐인 공연에도 2층 티켓을 올리고, 확인 요약에 구역까지 보인다', async () => {
+    // 예전에는 층 후보가 하나라도 있으면 그 층만 칩으로 고르게 해서 2층 티켓은 등록할 길이 없었다.
+    renderSell()
+    await pickShow(); next()
+    await pickGrade()
+    expect(screen.queryByRole('radiogroup', { name: '층' })).not.toBeInTheDocument()
+    expect(screen.getByText(/지금 올라온 매물은 1층이에요\./)).toBeInTheDocument()
+    pickFloor('2')
+    fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
+    fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5' } })
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: '구역' })).getByRole('radio', { name: 'B' }))
+    next()
+    fireEvent.change(await screen.findByLabelText('판매가', {}, slow), { target: { value: '100000' } })
+    next()
+    expect(await screen.findByText(/VIP 2층 · B구역 · 12열 5번 · 1매/, {}, slow)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '판매 등록하기' }))
+    await waitFor(() => expect(listingWorkspace.create).toHaveBeenCalledWith('mock-token', expect.objectContaining({ floor: 2, zone: 'B' }), expect.any(String)))
+  })
+  /* 예전엔 `다음`을 눌러야 무엇이 틀렸는지 알았다. 지금은 칸을 벗어날 때 그 칸만 검증하고,
+     오류가 난 칸은 고치는 즉시 오류를 걷는다. 빈 칸은 들렀다 나가는 것만으로 빨갛게 하지 않는다. */
+  it('칸을 벗어나면 그 칸의 오류를 바로 알리고, 고치면 곧바로 지운다', async () => {
+    renderSell()
+    await pickShow(); next()
+    await pickGrade()
+    const row = screen.getByLabelText('열')
+    fireEvent.focus(row); fireEvent.blur(row)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(row).not.toHaveAttribute('aria-invalid')
+
+    fireEvent.change(row, { target: { value: 'ㄹㄷ' } })
+    // 치는 동안에는 띄우지 않는다.
+    expect(screen.queryByText('완성된 글자로 적어 주세요.')).not.toBeInTheDocument()
+    fireEvent.blur(row)
+    expect(screen.getByRole('alert')).toHaveTextContent('완성된 글자로 적어 주세요.')
+    expect(row).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByText('열을 확인해주세요.')).toBeInTheDocument()
+    fireEvent.change(row, { target: { value: '12' } })
+    expect(screen.queryByText('완성된 글자로 적어 주세요.')).not.toBeInTheDocument()
+    expect(row).not.toHaveAttribute('aria-invalid')
+    expect(screen.queryByText('열을 확인해주세요.')).not.toBeInTheDocument()
+  })
+  it('좌석 번호는 칸 묶음을 벗어날 때만 채우지 않은 칸을 알린다', async () => {
+    renderSell()
+    await pickShow(); next()
+    await pickGrade()
+    fireEvent.click(screen.getByRole('button', { name: '매수 늘리기' }))
+    const [first, second] = [screen.getByLabelText('좌석 번호 1'), screen.getByLabelText('좌석 번호 2')]
+    fireEvent.change(first, { target: { value: '5' } })
+    // 1번 칸에서 2번 칸으로 옮기는 중에는 아직 치는 사람이다.
+    fireEvent.blur(first, { relatedTarget: second })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    fireEvent.blur(second, { relatedTarget: null })
+    expect(screen.getByRole('alert')).toHaveTextContent('번호 칸을 모두 채워주세요')
+    expect(second).toHaveAttribute('aria-invalid', 'true')
+    expect(first).not.toHaveAttribute('aria-invalid')
+    fireEvent.change(second, { target: { value: '6' } })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+  it('층은 스테퍼로 지하까지 고르고 라벨 옆에 지하 표기를 읽어 준다', async () => {
+    renderSell()
+    await pickShow(); next()
+    await pickGrade()
+    fireEvent.click(screen.getByRole('button', { name: '층 내리기' }))
+    expect(screen.getByLabelText('층')).toHaveValue('-1')
+    expect(screen.getByText(/지하 1층/)).toBeInTheDocument()
+  })
+  it('구역·열에 단위를 붙여 적으면 칸을 벗어날 때 뗀 값을 권하고, 바꾸는 것은 판매자가 한다', async () => {
+    const seatZones = vi.spyOn(listingWorkspace, 'seatZones').mockResolvedValue({ performanceId: 101, zones: [] })
+    const seatOptions = vi.spyOn(listingWorkspace, 'seatOptions').mockResolvedValue({ performanceId: 101, floors: [], zones: [] })
+    renderSell()
+    await pickShow(); next()
+    await pickGrade()
+    const row = screen.getByLabelText('열')
+    fireEvent.change(row, { target: { value: '12열' } })
+    expect(screen.queryByText(/로 적을까요/)).not.toBeInTheDocument()
+    fireEvent.blur(row)
+    expect(screen.getByText('‘12’로 적을까요?')).toBeInTheDocument()
+    expect(row).toHaveValue('12열')
+    fireEvent.click(screen.getByRole('button', { name: '이걸로 바꾸기' }))
+    expect(row).toHaveValue('12')
+    expect(screen.queryByText(/로 적을까요/)).not.toBeInTheDocument()
+
+    const zone = screen.getByLabelText('구역')
+    fireEvent.change(zone, { target: { value: 'A 구역' } })
+    fireEvent.blur(zone)
+    fireEvent.click(screen.getByRole('button', { name: '이걸로 바꾸기' }))
+    expect(zone).toHaveValue('A')
+    seatZones.mockRestore(); seatOptions.mockRestore()
+  })
+  it('좌석 칸은 티켓 표기와 확인 요약처럼 층 → 구역 → 열 → 번호 순서다', async () => {
+    renderSell()
+    await pickShow(); next()
+    await pickGrade()
+    const order = [screen.getByLabelText('층'), screen.getByRole('radiogroup', { name: '구역' }), screen.getByLabelText('열'), screen.getByLabelText('좌석 번호 1')]
+    for (let i = 1; i < order.length; i += 1) expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+  it('판매가와 시작가는 정가를 넘으면 그 자리에서 막는다', async () => {
+    // `<input type="number">`의 `max`는 더 큰 값을 타이핑하는 걸 막지 않는다 — 상한을 걸어
+    // 뒀는데도 `다음`을 눌러야 막혔다. 지금은 치는 즉시 오류가 뜬다.
+    renderSell()
+    await pickShow(); next()
+    await pickGrade()
+    pickFloor()
+    fireEvent.change(screen.getByLabelText('열'), { target: { value: '12' } })
+    fireEvent.change(screen.getByLabelText('좌석 번호 1'), { target: { value: '5' } })
+    next()
+    // VIP 정가 132,000원
+    const price = await screen.findByLabelText('판매가', {}, slow)
+    fireEvent.change(price, { target: { value: '140000' } })
+    expect(price).toHaveValue('140,000')
+    expect(screen.getByText('판매가는 정가를 넘을 수 없습니다.')).toBeInTheDocument()
+    fireEvent.change(price, { target: { value: '120000' } })
+    expect(screen.queryByText('판매가는 정가를 넘을 수 없습니다.')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('radio', { name: '자동인하' }))
+    fireEvent.change(screen.getByLabelText('시작가'), { target: { value: '140000' } })
+    expect(screen.getByText('시작가는 정가를 넘을 수 없습니다.')).toBeInTheDocument()
+  })
+})
+

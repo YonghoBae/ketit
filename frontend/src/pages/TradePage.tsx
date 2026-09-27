@@ -1,26 +1,52 @@
-import { Link, Navigate, useParams } from 'react-router'
+import { useCallback, useState } from 'react'
+import { Link, Navigate, useLocation, useParams } from 'react-router'
+import Toast from '../features/common/Toast'
 import { CheckIcon } from '../AppShell/icons'
 import { orderOriginLabel, won } from '../data/mockData'
 import { useStore } from '../data/store'
 import TicketStub from '../features/trade/TicketStub'
 import EscrowTimeline from '../features/trade/EscrowTimeline'
 import OrderChatSummary from '../features/chat/OrderChatSummary'
+import PushPrompt from '../features/notifications/PushPrompt'
+import { useAuth } from '../auth/AuthProvider'
 
 export default function TradePage() {
   const { orderId } = useParams()
-  if (/^[1-9][0-9]*$/.test(orderId ?? '')) return <OrderChatSummary key={orderId} orderId={Number(orderId)} />
+  if (/^[1-9][0-9]*$/.test(orderId ?? '')) return <ServerTradePage key={orderId} orderId={Number(orderId)} />
   return <PrototypeTradePage />
+}
+
+/**
+ * 결제 화면이 주문을 만든 뒤 여기로 `replace` 이동하며 `state.notice`로 완료를 알린다.
+ * 그 첫 진입에만 푸시 켜기 권유를 띄운다 — 판매자와 채팅할 일이 곧 생긴다(S15P21B105-364).
+ * 토스트가 사라져도 권유는 남도록 진입 시점의 값으로 고정한다.
+ */
+function ServerTradePage({ orderId }: { orderId: number }) {
+  const location = useLocation()
+  const { token } = useAuth()
+  const [notice, setNotice] = useState((location.state as { notice?: string } | null)?.notice ?? '')
+  const [justPaid] = useState(notice !== '')
+  const clearNotice = useCallback(() => setNotice(''), [])
+  return <>
+    {justPaid && <div className="mb-4"><PushPrompt token={token} /></div>}
+    <OrderChatSummary orderId={orderId} />
+    <Toast message={notice} onDone={clearNotice} />
+  </>
 }
 
 function PrototypeTradePage() {
   const { orderId } = useParams()
-  const { getOrder, getTicket, confirmOrder } = useStore()
+  const { getOrder, getTicket, confirmOrder, markTicketSent } = useStore()
+  // 실제 API 화면(OrderChatSummary)과 같은 흐름이다 — 판매자가 전달을 표시하지 않았으면 구매자가
+  // 수령을 기록하고(ESCROW-STATE-010), 그 뒤에만 구매확정이 열린다(ESCROW-STATE-002).
+  const [justReceived, setJustReceived] = useState(false)
   const order = getOrder(orderId ?? '')
   const ticket = order && getTicket(order.ticketId)
 
   if (!order || !ticket) return <Navigate to="/" replace />
 
   const confirmed = order.status === 'CONFIRMED'
+  const ticketSent = order.status === 'TICKET_SENT'
   // DISPUTED 동안 구매확정·판매자 취소·자동확정이 모두 거부된다 (ESCROW-STATE-006).
   // 되돌리는 컨트롤도 두지 않는다.
   const disputed = order.status === 'DISPUTED'
@@ -62,7 +88,7 @@ function PrototypeTradePage() {
             </p>
             <p className="mt-1 text-sm text-ink-secondary">
               {confirmed
-                ? '판매자 정산계좌로 대금이 입금됐어요. 이 주문은 종결됐어요.'
+                ? '정산 전까지 문제 신고가 가능해요. 문제가 없으면 판매자에게 대금이 정산돼요.'
                 : disputed
                   ? '관리자가 증빙을 검토하는 동안 구매확정과 판매자 정산이 모두 멈춰요.'
                   : '판매자 양도부터 양도 확인까지 거래 상태를 계속 확인해요.'}
@@ -143,29 +169,45 @@ function PrototypeTradePage() {
                 구매확정 완료
               </p>
               <Link to="/my/reviews/write" className="inline-flex min-h-11 items-center justify-center font-bold text-brand-green">확정 주문 리뷰 보기</Link>
+              <Link
+                to={`/trade/${order.id}/dispute`}
+                className="inline-flex min-h-11 items-center justify-center rounded-md border border-line px-3 text-sm font-bold text-ink transition-colors hover:bg-soft"
+              >
+                문제 신고
+              </Link>
               <p className="text-xs text-ink-secondary">
-                구매확정은 되돌릴 수 없어요. 보관하던 대금은 판매자 정산계좌로 지급됐고, 이
-                주문은 더 이상 상태가 바뀌지 않아요.
+                구매확정은 되돌릴 수 없어요. 다만 판매자 정산 전까지는 문제가 있으면 신고할 수 있어요.
               </p>
             </div>
           ) : (
             <>
               {/* 원본 `.escrow-actions` — 문제 신고 | 구매확정 2열. */}
-              <div className="grid grid-cols-[1fr_1.3fr] gap-2.5">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[1fr_1.3fr]">
                 <Link
                   to={`/trade/${order.id}/dispute`}
                   className="flex min-h-[50px] items-center justify-center rounded-md border border-line px-3 text-center text-sm font-bold text-ink transition-colors hover:bg-soft"
                 >
                   문제 신고
                 </Link>
-                <button
-                  type="button"
-                  onClick={() => confirmOrder(order.id)}
-                  className="min-h-[50px] rounded-md bg-ink text-base font-bold text-surface transition-opacity hover:opacity-90"
-                >
-                  구매확정하기
-                </button>
+                {ticketSent ? (
+                  <button
+                    type="button"
+                    onClick={() => confirmOrder(order.id)}
+                    className="min-h-[50px] rounded-md bg-ink text-base font-bold text-surface transition-opacity hover:opacity-90"
+                  >
+                    구매확정하기
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => { markTicketSent(order.id); setJustReceived(true) }}
+                    className="min-h-[50px] rounded-md bg-ink text-base font-bold text-surface transition-opacity hover:opacity-90"
+                  >
+                    티켓 수령 확인
+                  </button>
+                )}
               </div>
+              {justReceived && ticketSent && <p role="status" className="rounded-md bg-green-soft p-3 text-sm text-ink">티켓 수령을 기록했어요. 아직 구매확정은 아니에요 — 이상이 없으면 <b>구매확정하기</b>를 눌러 주세요.</p>}
               <p className="rounded-md border border-line bg-surface p-3 text-xs leading-relaxed text-ink-secondary">
                 티켓 대금은 <b className="font-bold text-ink">공연 시작 후</b> 정산돼요.{' '}
                 <b className="font-bold text-ink">현장 입장 확인을 위함이며</b>, 문제 신고가

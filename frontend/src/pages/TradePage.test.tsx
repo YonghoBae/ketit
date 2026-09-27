@@ -1,11 +1,11 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import App from '../App'
 import { StoreProvider } from '../data/store'
 
-function renderAt(path: string) {
+function renderAt(path: string | { pathname: string; state: unknown }) {
   return render(
     <StoreProvider>
       <MemoryRouter initialEntries={[path]}>
@@ -80,15 +80,12 @@ describe('TradePage', () => {
     expect(screen.getByText('4. 구매확정 → 판매자 정산')).toBeInTheDocument()
   })
 
-  it('hides the dispute entry point once the order is confirmed', async () => {
-    const user = userEvent.setup()
+  it('keeps the dispute entry point while ticket delivery is pending', () => {
     renderAt('/trade/order-1')
     const dispute = screen.getByRole('link', { name: '문제 신고' })
     expect(dispute).toHaveAttribute('href', '/trade/order-1/dispute')
-    await user.click(screen.getByRole('button', { name: '구매확정하기' }))
-    expect(
-      screen.queryByRole('link', { name: '문제 신고' }),
-    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '구매확정하기' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '티켓 수령 확인' })).toBeInTheDocument()
   })
 
   it('redirects an unknown order id to the market home', () => {
@@ -96,53 +93,48 @@ describe('TradePage', () => {
     expect(screen.getByRole('heading', { level: 1, name: '마켓' })).toBeInTheDocument()
   })
 
-  it('confirms the purchase and closes the order', async () => {
-    const user = userEvent.setup()
+  it('explains that purchase confirmation waits for ticket delivery', () => {
     renderAt('/trade/order-1')
-    await user.click(screen.getByRole('button', { name: '구매확정하기' }))
-    expect(screen.getByText('구매확정이 완료됐어요')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '구매확정하기' })).not.toBeInTheDocument()
-    // 확정 뒤에도 화면은 무엇이 끝났는지 말한다 (빈 자리로 남지 않는다).
-    expect(screen.getByText('구매확정 완료')).toBeInTheDocument()
-    expect(screen.getByText(/구매확정은 되돌릴 수 없어요/)).toBeInTheDocument()
-    expect(screen.getByText('정산 완료')).toBeInTheDocument()
-    expect(screen.getByText('보관 해제')).toBeInTheDocument()
-    // CONFIRMED는 종결 — 상태를 바꾸는 컨트롤이 하나도 남지 않는다.
-    expect(screen.queryByRole('button', { name: /확정|취소|신고|환불/ })).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: /신고/ })).not.toBeInTheDocument()
-    expect(screen.queryByText('현장 입장 확인을 위함이며')).not.toBeInTheDocument()
+    expect(screen.getByText('2. 티켓 전달').closest('li')).toHaveTextContent('대기')
   })
 
-  it('never claims the ticket was transferred after confirming a PAID order', async () => {
-    const user = userEvent.setup()
+  it('판매자가 전달을 표시하지 않았으면 구매자가 수령을 기록하고, 그 자리에서 구매확정으로 잇는다', () => {
     renderAt('/trade/order-1')
-    await user.click(screen.getByRole('button', { name: '구매확정하기' }))
-    // ESCROW-STATE-001: 판매자 전달은 일어나지 않았다 — 완료로 주장하지 않는다.
-    for (const title of ['2. 티켓 전달']) {
-      const row = screen.getByText(title).closest('li')!
-      expect(row).toHaveTextContent('해당 없음')
-      expect(row).not.toHaveTextContent('완료')
-    }
-    expect(screen.queryByText(/알려드릴게요/)).not.toBeInTheDocument()
-    expect(screen.getAllByText('해당 없음')).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: '티켓 수령 확인' }))
+    // 수령 기록은 구매확정이 아니다(ESCROW-STATE-010) — 버튼이 바뀌고 다음 할 일을 말한다.
+    expect(screen.getByRole('status')).toHaveTextContent('아직 구매확정은 아니에요')
+    expect(screen.getByRole('button', { name: '구매확정하기' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '티켓 수령 확인' })).not.toBeInTheDocument()
   })
 
-  it('holds the escrow money while PAID and releases it on CONFIRMED', async () => {
-    const user = userEvent.setup()
+  it('holds the escrow money while ticket delivery is pending', () => {
     renderAt('/trade/order-1')
     const hold = screen.getByText('3. KETIT 대금 보관 (에스크로)').closest('li')!
     expect(hold).toHaveTextContent('보관 중')
-    // 아직 일어나지 않은 2단계 위에서 완료로 서지 않는다.
     expect(hold).not.toHaveTextContent('완료')
-    await user.click(screen.getByRole('button', { name: '구매확정하기' }))
-    expect(screen.getByText('3. KETIT 대금 보관 (에스크로)').closest('li')).toHaveTextContent(
-      '보관 해제',
-    )
   })
 
   it('shows the auto-confirm footnote only while the order is open', () => {
     renderAt('/trade/order-1')
     expect(screen.getByText('현장 입장 확인을 위함이며')).toBeInTheDocument()
     expect(screen.getByText('공연 시작 24시간 후')).toBeInTheDocument()
+  })
+
+  it('결제 화면이 넘긴 완료 안내를 서버 주문 화면에서 토스트로 띄운다', async () => {
+    // 결제 화면은 주문이 생기면 여기로 replace 이동한다. 완료 화면을 따로 두지 않는다.
+    renderAt({ pathname: '/trade/33', state: { notice: '안전결제가 완료됐어요.' } })
+    expect(await screen.findByText('안전결제가 완료됐어요.')).toBeInTheDocument()
+  })
+
+  it('결제 직후 첫 진입에만 이 기기로 알림 받기를 권한다', async () => {
+    // 판매자와 채팅할 일이 곧 생긴다. 완료 안내(state.notice)가 있을 때만 권유 카드가 뜬다.
+    renderAt({ pathname: '/trade/33', state: { notice: '안전결제가 완료됐어요.' } })
+    expect(await screen.findByRole('region', { name: '이 기기로 알림 받기' })).toBeInTheDocument()
+  })
+
+  it('결제 직후가 아니면 주문 화면에서 알림을 권하지 않는다', async () => {
+    renderAt('/trade/33')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(screen.queryByRole('region', { name: '이 기기로 알림 받기' })).not.toBeInTheDocument()
   })
 })

@@ -12,7 +12,6 @@ import {
   sessionBoards,
   tickets,
   transferEvents,
-  addresses,
   agentChatScript,
   agentMatches,
   chatMessages,
@@ -77,7 +76,7 @@ describe('agentFromDraft', () => {
     const agent = agentFromDraft(
       {
         title: '지킬앤하이드',
-        sessions: ['8/25(월) 19:30', '8/27(수) 19:30'],
+        sessions: ['8/25(화) 19:30', '8/27(목) 19:30'],
         quantityLabel: '2매',
         seatType: '지정석',
         seatGrade: 'VIP석 / R석',
@@ -158,11 +157,11 @@ describe('phase 2 fixtures', () => {
     const board = sessionBoards.jekyll
     expect(board.note).toBe('8월 · 매물 14건')
     expect(board.sessions.map((s) => s.dayLabel)).toEqual([
-      '8/24 일',
-      '8/25 월',
-      '8/27 수',
-      '8/28 목',
-      '8/29 금',
+      '8/24 월',
+      '8/25 화',
+      '8/27 목',
+      '8/28 금',
+      '8/29 토',
     ])
     expect(board.sessions.filter((s) => s.soldOut).map((s) => s.lowestLabel)).toEqual(['매물 없음'])
   })
@@ -173,14 +172,13 @@ describe('phase 2 fixtures', () => {
     expect(events[0].description).toBe('현대카드 •••• 4921 · 148,000원')
   })
 
-  it('never marks 양도 대기 done when a PAID order is confirmed without TICKET_SENT', () => {
-    // ESCROW-STATE-001/002: 구매확정은 판매자 전달을 사후에 사실로 만들지 않는다.
+  it('marks ticket delivery complete for a confirmed order', () => {
+    // 구매확정은 TICKET_SENT 뒤에만 가능하므로 완료 주문은 전달 기록을 항상 포함한다.
     const events = transferEvents({ ...initialOrders[0], status: 'CONFIRMED' })
     const waiting = events.find((e) => e.id === 'waiting')!
-    expect(waiting.done).toBe(false)
-    expect(waiting.skipped).toBe(true)
-    expect(waiting.timeLabel).toBe('해당 없음')
-    expect(waiting.description).not.toMatch(/알려드릴게요/)
+    expect(waiting.done).toBe(true)
+    expect(waiting.skipped).toBe(false)
+    expect(waiting.timeLabel).toBe('완료')
     expect(events.find((e) => e.id === 'confirmed')!.done).toBe(true)
   })
 
@@ -226,9 +224,9 @@ describe('phase 2 fixtures', () => {
 
   it('formats a round the way the original showtime does', () => {
     const [, own, other] = sessionBoards.jekyll.sessions
-    expect(sessionShowtime(own)).toBe('8/25(월) 19:30')
+    expect(sessionShowtime(own)).toBe('8/25(화) 19:30')
     expect(own.dday).toBe('D-1')
-    expect(sessionShowtime(other)).toBe('8/27(수) 19:30')
+    expect(sessionShowtime(other)).toBe('8/27(목) 19:30')
     expect(other.dday).toBe('D-3')
   })
 
@@ -260,7 +258,6 @@ const collections: Record<string, { id: string }[]> = {
   wishlist,
   recentlyViewed,
   reviews,
-  addresses,
   paymentMethods,
   faqEntries,
   reverseListings,

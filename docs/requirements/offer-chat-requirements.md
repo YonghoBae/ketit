@@ -52,7 +52,9 @@
 | OFFER-CHAT-008 | Unread count is derived per room from each participant's last_read_message_id without per-message read receipts. |
 | OFFER-CHAT-009 | Sending and listing messages use REST while new-message notification uses WebSocket after the MySQL commit. |
 | OFFER-CHAT-010 | A dropped WebSocket connection never invalidates a message and reconnection recovers gaps by REST from the last read message. |
-| OFFER-CHAT-011 | A participant hides a closed order's room from their own list only; the room, its messages, and the counterpart's list are unchanged, and a later message never unhides it. |
+| OFFER-CHAT-011 | A participant deletes a closed order's room from their own view only while its rows are kept; a later message brings it back for both participants, and once both participants have deleted it more than 30 days ago, a confirmed order's dispute window has closed, the order has never been disputed and no administrator has reviewed the room in a dispute, the room, its messages and their image rows and files are purged. |
+| OFFER-CHAT-012 | A new message notifies the counterpart only when they are not currently subscribed to that room; the judgement is per room, not per user. |
+| OFFER-CHAT-013 | Marking a room read also marks as read that participant's unread chat notifications for the room created before its first still-unread message, or all of them when none remains. |
 | OFFER-OFFER-001 | A price offer never changes listing.price and its acceptance never runs agent matching. |
 | OFFER-OFFER-002 | The seller chooses only negotiable or not at listing registration, with no minimum offer price input. |
 | OFFER-OFFER-003 | A non-negotiable listing, a DUTCH listing, a listing that is no longer AVAILABLE, or the listing's own seller exposes no price offer action. |
@@ -65,6 +67,7 @@
 | OFFER-OFFER-010 | The buyer may withdraw a PENDING offer and may not withdraw after ACCEPTED. |
 | OFFER-OFFER-011 | Offer status transitions are limited to PENDING to ACCEPTED, REJECTED, or WITHDRAWN, and ACCEPTED to PAID or EXPIRED. |
 | OFFER-OFFER-013 | Any transition that takes a listing out of AVAILABLE through a path other than offer acceptance also rejects that listing's remaining PENDING offers in the same transaction. |
+| OFFER-OFFER-014 | Offer creation notifies the seller, and acceptance and rejection notify the buyer, by in-app notification and web push but never SMS. |
 | OFFER-RESV-001 | Acceptance immediately reserves the listing for that buyer for 10 minutes with RESERVED, reserved_buyer_id, and reserved_until. |
 | OFFER-RESV-002 | During the reservation other manual purchases and agent matching are blocked while the public price stays unchanged. |
 | OFFER-RESV-003 | Absence of payment within 10 minutes turns the offer EXPIRED and the listing back to AVAILABLE. |
@@ -103,14 +106,35 @@
   - 서버는 WebSocket 미수신 메시지를 위한 별도 재전송 큐를 두지 않는다. 복구의 정본은 REST 조회다.
   - 조회는 커서 기반 페이지네이션을 따른다.
 
-- **OFFER-CHAT-011** 참여자는 거래가 끝난 주문의 방을 자기 목록에서만 감출 수 있다. 방도 메시지도 지우지 않는다.
-  - 화면은 '삭제'로 표시하지만 서버가 하는 일은 요청자 목록에서 빼는 것뿐이다. 메시지는 거래·분쟁 증빙이므로(`ESCROW-DISPUTE-004`) 물리 삭제 대상이 아니며, OFFER-CHAT-007의 메시지 삭제 부재와 충돌하지 않는다 — 메시지 단위로는 여전히 아무것도 지울 수 없다.
+- **OFFER-CHAT-011** 참여자는 거래가 끝난 주문의 방을 **삭제**할 수 있다. 삭제는 자기 목록에서만 빠지는 것이고 방·메시지 행은 그대로 남는다. 양쪽 참여자가 모두 삭제한 지 30일이 지나고 아래의 증빙 보존 조건을 모두 만족하면, 방과 메시지·첨부 이미지(행과 디스크 파일)를 파기한다(2026-09-23 개정, 2026-09-24 보존 조건 추가).
+  - **사용자에게는 삭제이고, 서버에는 30일 보관이다.** '숨기기'라는 말은 무엇을 위한 동작인지 전해지지 않았고(2026-09-23 사용자 피드백), 사용자가 기대하는 것은 목록 정리다. 메시지는 거래·분쟁 증빙이므로(`ESCROW-DISPUTE-004`) 누르는 즉시 지우지 않고 보관 기간을 둔다. 삭제 확인 창은 30일 보관을 알린다.
+  - **파기는 양쪽이 모두 삭제했을 때만 한다.** 한쪽이 아직 목록에 두고 있는 방은 그 사람의 정상적인 대화 기록이다. 30일은 두 번째 삭제 시각부터 센다.
+  - **분쟁을 걸 수 있는 동안은 파기하지 않는다.** 주문이 `CONFIRMED`면 분쟁 접수 기간(`ESCROW-STATE-006`)이 끝나야 한다. 확정은 공연 훨씬 전에도 할 수 있으므로, 이 조건이 없으면 일찍 확정하고 채팅을 지운 거래는 현장 입장이 거절돼 분쟁을 걸 때 이미 증빙이 없다. 취소·환불된 주문은 분쟁 대상이 아니라 이 조건을 보지 않는다.
+  - **분쟁이 한 번이라도 있었던 주문의 방은 파기하지 않는다.** 판정이 끝났어도 그 판정의 근거다.
+  - **관리자가 분쟁에서 그 방의 채팅을 열람한 기록(`admin_dispute_chat_audit`)이 있으면 파기하지 않는다.** 판정의 근거가 된 원본이다.
+  - 디스크의 첨부 이미지 파일도 지운다. 행만 지우면 파일이 영원히 남는다. 파일은 행 삭제가 확정된 뒤에 지운다.
+  - 파기되면 그 방은 없는 리소스다. 주문 상세에서 방으로 들어가는 경로도 404가 된다.
+  - OFFER-CHAT-007의 메시지 삭제 부재와 충돌하지 않는다 — 메시지 단위로는 여전히 아무것도 지울 수 없다.
   - 구매자와 판매자의 숨김은 서로 독립이다. 한쪽이 감춰도 상대 목록·안 읽은 수·메시지는 변하지 않는다.
   - **감출 수 있는 방은 주문이 `CONFIRMED`·`CANCELLED`·`REFUNDED`인 것뿐이다.** 진행 중(`PAID`·`TICKET_SENT`·`REFUND_PENDING`·`DISPUTED`)이면 상태 충돌로 거절한다 — 주소 교환·PIN 전달이 그 방에서 이뤄지므로(OFFER-CHAT-001) 진행 중인 거래의 연락 경로를 없앨 수 없다.
-  - **감춘 뒤 상대가 새 메시지를 보내도 목록에 되살아나지 않는다.** 정리한 방이 메시지 한 건으로 돌아오면 정리한 의미가 없다. 종결된 주문이라 새 메시지가 거래를 좌우하지도 않는다.
+  - 서버는 자기 삭제를 되돌리는 복원을 제공하지만, 화면에는 복원 경로를 두지 않는다 — 사용자에게는 삭제이기 때문이다. 복원은 상대방의 삭제 상태에 영향을 주지 않는다.
+  - **새 메시지가 생성되면 양쪽의 삭제를 모두 해제한다.** 이미 지운 방에서 새 소통이 시작된 사실을 놓치지 않도록 목록과 안 읽은 수에 다시 노출한다. 30일 보관도 그때부터 다시 센다.
   - 목록에서만 빠질 뿐 방 상세와 메시지 조회는 그대로 된다. 주문 상세에서 그 방으로 직접 들어오는 경로가 살아 있어야 하기 때문이다.
-  - 같은 방을 다시 감춰도 결과가 같고 처음 감춘 시각이 유지된다.
+  - 같은 방을 다시 삭제해도 결과가 같고 처음 삭제한 시각이 유지된다.
   - **방 목록이 그 방을 감출 수 있는지를 함께 알려준다.** 숨김 요청의 거절 판정과 같은 식을 쓰며, 클라이언트가 주문을 따로 조회하지 않고도 삭제 동작을 띄울지 정할 수 있어야 한다. 두 판정이 갈리면 화면에 보이는 버튼이 눌리는 순간 거절되므로 서버는 한 곳에서만 판정한다.
+
+- **OFFER-CHAT-012** 새 메시지 알림은 상대가 그 방을 보고 있지 않을 때만 보낸다.
+  - 보고 있는 사람에게는 WebSocket이 이미 즉시 전달했다(OFFER-CHAT-009). 거기에 알림을 더하면 화면에 떠 있는 메시지를 폰이 한 번 더 알리고, 읽고 있는 메시지가 알림함에 안 읽음으로 쌓인다.
+  - **판정은 방 단위다.** 그 방을 구독 중이면 보내지 않고, 앱을 닫았든 다른 방을 보고 있든 홈 화면에 있든 보낸다. 회원 단위로 판정하면 앱을 켜 두고 다른 방을 보는 동안 온 메시지를 알 수 없다.
+  - 보고 있는지는 STOMP 구독·해지·연결끊김으로 정한다. 한 회원이 여러 기기로 같은 방을 열어 두면 마지막 하나가 나갈 때까지 보고 있는 것으로 본다.
+  - 알림함 원본과 발송 대기줄은 함께 움직인다. 보낼 때 둘 다 만들고, 건너뛸 때 둘 다 만들지 않는다.
+  - **서버가 한 대라는 전제 위에 있다.** 두 대로 늘리면 판정이 갈려 다른 서버에 붙은 사람을 보고 있지 않다고 보고 알림이 중복된다. 틀리는 방향이 안전한 쪽이며 알림이 사라지지는 않는다.
+
+- **OFFER-CHAT-013** 방을 읽음 처리하면 그 참여자가 받은 그 방의 안 읽은 채팅 알림도 읽음으로 바뀐다(2026-09-25 신설).
+  - 방에서 이미 읽은 대화의 알림이 알림함과 헤더 종에 안 읽음으로 남으면, 회원은 읽은 것을 알림함에서 한 번 더 지워야 한다.
+  - **읽은 데까지만이다.** 알림은 메시지 id를 들고 있지 않으므로, 읽음 처리 뒤에도 안 읽은 메시지가 남아 있으면 그 첫 메시지보다 먼저 생긴 알림만 읽음으로 한다. 남은 메시지가 없으면 그 방의 채팅 알림 전부다. 재연결로 늦게 도착한 낮은 `lastReadMessageId`가 아직 못 본 메시지의 알림을 지우지 않게 한다.
+  - 방 읽음과 같은 트랜잭션에서 바뀐다. 이미 읽은 알림의 처음 읽은 시각과 숨긴 알림은 건드리지 않으며(`ACC-NOTIF-001`), 다른 방의 채팅 알림과 거래 알림은 대상이 아니다.
+  - 방·메시지 조회는 여전히 읽음이 아니다. 읽음은 방 읽음 처리라는 명시적 호출로만 일어난다.
 
 ## 5. 가격제안 요구사항
 
@@ -155,6 +179,15 @@
   - `OFFER-OFFER-009`는 "수락"이라는 한 가지 경로만 다룬다. 이 규칙은 나머지 경로를 채운다 — 그렇지 않으면 이미 팔린 매물에 낸 제안이 `PENDING`으로 영원히 남아 구매자에게 "검토 중"으로 잘못 보이고, `GET /api/price-offers` 목록에 끝나지 않는 행으로 쌓인다.
   - `listing.status = AVAILABLE`을 요구하는 수락 자체는 이미 이 상태에서 409로 막히므로(`OFFER-RESV-001`) 이중 수락 같은 위험은 없다. 이 규칙은 순전히 **정리**를 위한 것이다.
   - `REJECTED`로 바뀐 제안은 각 구매자의 3회 한도에 이미 포함되어 있다(`OFFER-OFFER-009`와 동일).
+
+- **OFFER-OFFER-014** 제안의 도착은 판매자에게, 수락과 거절은 구매자에게 알림 한 건을 보낸다.
+  - WebSocket은 그 화면을 보고 있는 사람에게만 닿는다(`OFFER-CHAT-009`). 앱을 보고 있지 않으면 제안이 온 것도 수락된 것도 알 수 없고, 제안에는 시한이 걸려 있어 모르는 사이에 죽는다.
+  - **수락 알림 본문에는 결제 시한을 적는다.** 수락은 매물을 그 구매자 전용으로 예약하고 시한 안에 결제하지 않으면 제안이 만료되며 매물이 풀린다(`OFFER-RESV-001`·`OFFER-RESV-003`). 시한을 모르면 알림을 받고도 놓친다.
+  - **거절 알림은 세 경로를 모두 포함한다.** 판매자의 직접 거절, 다른 제안이 수락되며 함께 거절된 경우(`OFFER-OFFER-009`), 매물이 `AVAILABLE`을 벗어나며 정리된 경우(`OFFER-OFFER-013`)다. 빼면 구매자의 제안이 조용히 죽는 경우가 남는다.
+  - 웹 알림함에 남기고 웹 푸시로 보내되 **문자로는 보내지 않는다.** 인기 매물이면 제안이 몰려 판매자에게 문자가 쏟아진다. 문자는 놓치면 돈이 걸리는 소식(결제·정산·분쟁)에만 쓴다.
+  - 발송 대기줄에서 합치지 않는다. 제안은 구매자당 매물당 3건이 상한이라 몰림이 없고(`OFFER-OFFER-006`), 합치면 어느 제안인지 알 수 없다.
+  - 철회·결제·만료는 알리지 않는다. 철회는 구매자 자신의 행위이고, 결제는 판매자가 판매 알림을 따로 받으며(`AP-NOTIFY-004`), 만료는 구매자 자신의 미결제라 알려도 늦다.
+  - 저장·발송 경계는 `AP-NOTIFY-001`이 그대로 적용된다. 롤백된 제안은 알림도 대기줄도 남기지 않는다.
 
 ## 6. 수락·예약·결제 권한 요구사항
 
@@ -201,7 +234,9 @@
 | AC-OFFER-CHAT-008 | 판매자가 마지막으로 읽은 이후 구매자가 메시지 3건 전송 | 판매자가 방 목록을 조회한 뒤 방에 들어가 읽음 처리 | 조회 시 해당 방 안 읽은 수 3, 읽음 처리 후 seller_last_read_id가 최신 메시지 id로 갱신되고 안 읽은 수 0, 메시지별 읽음 레코드 0건 |
 | AC-OFFER-CHAT-009 | WebSocket으로 연결된 두 참여자 | 한쪽이 REST로 메시지를 전송하고 커밋 직후 WebSocket 알림 발송이 실패 | chat_message는 커밋되어 REST 조회로 확인 가능, 롤백 없음, 알림은 커밋 이후에만 발송 시도됨 |
 | AC-OFFER-CHAT-010 | WebSocket 연결이 끊긴 동안 상대가 메시지 4건 전송 | 클라이언트가 재연결해 마지막 읽은 메시지 이후를 REST로 조회 | 누락된 4건이 시간순으로 반환되고 서버측 재전송 큐는 존재하지 않으며 메시지 중복 0건 |
-| AC-OFFER-CHAT-011 | 메시지 1건이 오간 방 하나, 주문은 `PAID` | 구매자가 숨김을 호출하고, 주문을 `CONFIRMED`로 바꾼 뒤 다시 호출하고, 한 번 더 호출하고, 이어서 판매자가 메시지 1건 전송 | `PAID`에서는 409이고 목록에 그대로 남으며 목록의 숨김 가능 여부가 거짓(구매자·판매자 모두). `CONFIRMED`로 바뀌면 같은 값이 참이 되고, 호출하면 성공해 구매자 목록 0건, 판매자 목록 1건, chat_room·chat_message 행 수 불변. 재호출도 성공이고 `buyer_hidden_at` 불변. 판매자의 새 메시지 뒤에도 구매자 목록 0건이며 구매자의 방 상세·메시지 조회는 계속 200. 비참여자 호출은 403 |
+| AC-OFFER-CHAT-011 | 메시지 1건이 오간 방 하나, 주문은 `PAID` | 구매자가 숨김을 호출하고, 주문을 `CONFIRMED`로 바꾼 뒤 다시 호출·숨김 목록 조회·복원하며, 다시 숨긴 뒤 판매자가 메시지 1건 전송 | `PAID`에서는 409이고 목록에 그대로 남으며 숨김 가능 여부가 거짓. `CONFIRMED`에서는 숨김 성공 후 일반 목록 0건·숨김 목록 1건·판매자 목록 1건이고 원본 행은 불변. 복원하면 구매자 일반 목록 1건이며, 다시 숨긴 뒤 판매자의 새 메시지가 오면 구매자 일반 목록에 되살아나고 안 읽은 수가 반영된다. 비참여자의 숨김·복원은 403. 별도로, 양쪽이 모두 31일 전에 삭제한 방 A와 B, 한쪽만 31일 전에 삭제한 방 C, 양쪽이 29일 전에 삭제한 방 D가 있고 B에는 관리자 분쟁 채팅 열람 기록이 있을 때 보관 스케줄러가 한 번 돌면 A의 방·메시지·첨부 이미지 행만 0건이 되고 B·C·D는 그대로 남는다. 또, 양쪽이 31일 전에 삭제한 `CONFIRMED` 주문의 방 중 공연 시작이 23시간 전인 방과 60일 뒤인 방은 남고 25시간 전인 방만 파기되며, 판정이 끝난 분쟁이 있는 주문의 방도 남는다. 파기된 방의 첨부 이미지 파일은 디스크에서 사라지고 남은 방의 파일은 그대로다 |
+| AC-OFFER-CHAT-012 | 참여자 둘인 방 하나, 구매자가 푸시 구독 보유 | 구매자가 그 방을 구독하지 않은 채 판매자가 1건 전송, 이어서 구매자가 그 방을 STOMP로 구독한 뒤 1건 더, 다시 구독을 끊고 1건 더 | 구매자 앞 `notification` 행이 2건이고 `WEB_PUSH` 대기줄은 `dedup_key`가 `CHAT_ROOM:{roomId}`라 1줄로 합쳐진다. 구독 중에 보낸 건은 `notification`도 대기줄도 늘리지 않는다. 판매자 앞 알림은 전 구간 0건이고 chat_message는 3건 |
+| AC-OFFER-CHAT-013 | 판매자가 그 방을 보고 있지 않을 때 구매자가 메시지 3건을 보내 판매자 앞 채팅 알림 3건이 생기고, 그중 첫 건은 이미 읽음이며, 판매자에게 다른 방의 채팅 알림 1건과 같은 `ref_id`의 거래 알림 1건이 따로 있다 | 판매자가 둘째 메시지까지 읽음 처리하고, 이어 첫째 메시지로 읽음 처리를 다시 보내고, 메시지 목록을 조회한 뒤, 셋째 메시지까지 읽음 처리 | 둘째까지 읽으면 그 방의 안 읽은 채팅 알림은 셋째 것 1건만 남고 첫 건의 `read_at`은 처음 값 그대로다. 낮은 id의 재요청과 메시지 조회는 알림을 바꾸지 않는다. 셋째까지 읽으면 그 방의 안 읽은 채팅 알림 0건이고, 다른 방의 채팅 알림과 거래 알림은 안 읽음으로 남아 안 읽은 채팅 수는 1이다 |
 
 ### 7.2 가격제안
 
@@ -219,6 +254,7 @@
 | AC-OFFER-OFFER-010 | 구매자 B의 PENDING 제안 1건과 다른 매물의 ACCEPTED 제안 1건 | 각각 철회를 요청 | PENDING은 WITHDRAWN으로 전이, ACCEPTED 철회는 409 상태 충돌이고 상태·예약 모두 불변 |
 | AC-OFFER-OFFER-011 | 각 상태의 price_offer 1건씩 | 정의되지 않은 전이(REJECTED에서 ACCEPTED, EXPIRED에서 PENDING 등)를 시도 | 모두 409 상태 충돌, 허용 전이는 PENDING에서 ACCEPTED·REJECTED·WITHDRAWN과 ACCEPTED에서 PAID·EXPIRED뿐 |
 | AC-OFFER-OFFER-013 | 같은 매물에 구매자 B의 PENDING 제안 1건(다른 매물의 PENDING 1건도 함께 보유)과 구매자 C의 PENDING 제안 1건 | 구매자 D가 그 매물을 정가로 즉시구매해 SOLD로 만듦 | 같은 트랜잭션에서 B·C의 그 매물 제안이 모두 REJECTED로 바뀌고, B의 다른 매물 PENDING은 그대로 유지됨. 이후 B가 그 매물 제안을 수락 시도하면 PRICE_OFFER_NOT_TRANSITIONABLE 409 |
+| AC-OFFER-OFFER-014 | 협상 가능한 일반매물 하나, 구매자 A·B가 각각 PENDING 제안 1건, 셋 다 푸시 구독 보유 | A의 제안 생성, 판매자가 A의 제안을 수락, 이어서 다른 매물에서 판매자가 제안을 직접 거절 | 생성 시 판매자 앞 `OFFER_RECEIVED` 1건, 수락 시 A 앞 `OFFER_ACCEPTED` 1건과 함께 거절된 B 앞 `OFFER_REJECTED` 1건, 직접 거절 시 그 구매자 앞 `OFFER_REJECTED` 1건. 각 알림마다 `WEB_PUSH` 대기줄 1줄이 생기고 `SMS` 줄은 전 구간 0건. 수락 알림 본문에 결제 시한(분)이 있고, 제안 트랜잭션을 롤백하면 `notification`과 대기줄이 0건 |
 
 ### 7.3 수락·예약·결제 권한
 

@@ -40,10 +40,11 @@ public class OpenAiTicketReader {
      *
      * <p>검색 챗봇(6초)보다 길다. 같은 구조화 출력이지만 이쪽은 <b>이미지를 업로드한다</b> —
      * 전송량이 문장 한 줄과 비교가 되지 않는다. 480×260 도형 이미지로 재니 1.5~1.8초였고
-     * 실제 티켓 사진은 그보다 수십 배 크다. 원래 3초였는데, 그 값은 사진 한 장을 올리는
-     * 경로에서 거의 항상 타임아웃이 된다.
+     * 실제 티켓 사진은 그보다 수십 배 크다. 1774×887, 2.5MB PNG를 개발 서버에서 읽을 때
+     * 기존 10초 제한에 걸려 정상 응답도 빈 판독으로 바뀌는 것을 확인했다. nginx의 API
+     * 프록시 제한(180초)보다 충분히 짧으면서 실제 사진을 처리할 수 있도록 30초를 허용한다.
      */
-    private static final Duration TIMEOUT = Duration.ofSeconds(10);
+    private static final Duration TIMEOUT = Duration.ofSeconds(30);
 
     @Autowired
     public OpenAiTicketReader(ObjectMapper mapper,

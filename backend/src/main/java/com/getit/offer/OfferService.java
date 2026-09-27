@@ -1,6 +1,7 @@
 package com.getit.offer;
 
 import com.getit.common.error.ApiException;
+import com.getit.common.error.ClientRequestMessages;
 import com.getit.common.error.ErrorCode;
 import com.getit.common.error.FieldErrorItem;
 import com.getit.contract.ListingStateService;
@@ -12,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Locale;
 import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,6 +34,8 @@ import tools.jackson.databind.JsonNode;
 public class OfferService {
     static final Duration RESERVATION = Duration.ofMinutes(10);
     static final int MAX_OFFERS_PER_LISTING = 3;
+    /** 구매자의 제안 목록 화면. 수락·거절 알림을 누르면 여기로 온다(App.tsx의 /my/offers 리다이렉트 대상). */
+    private static final String BUYER_OFFERS_PATH = "/my/purchases?tab=offers";
     private static final Set<String> ROLES = Set.of("BUYER", "SELLER");
     private static final Set<String> LIST_KEYS = Set.of("role", "listingId", "status", "cursor", "limit");
 
@@ -39,12 +43,15 @@ public class OfferService {
     private final ListingStateService states;
     private final OfferEventPublisher events;
     private final OfferCursorCodec cursors;
+    private final com.getit.contract.NotificationService notifications;
 
-    OfferService(OfferRepository offers, ListingStateService states, OfferEventPublisher events, OfferCursorCodec cursors) {
+    OfferService(OfferRepository offers, ListingStateService states, OfferEventPublisher events, OfferCursorCodec cursors,
+            com.getit.contract.NotificationService notifications) {
         this.offers = offers;
         this.states = states;
         this.events = events;
         this.cursors = cursors;
+        this.notifications = notifications;
     }
 
     // ---- POST /api/price-offers ------------------------------------------------------------
@@ -70,6 +77,7 @@ public class OfferService {
         long id = offers.create(listing.id(), buyerId, request.offeredPrice(), now);
         OfferRepository.Row row = offers.find(id).orElseThrow();
         events.afterCommit(row.listingId(), row.id(), "CREATED", row.price(), OfferStatus.PENDING, null, now);
+        notifyReceived(listing.sellerId(), row);
         return row.response();
     }
 
@@ -162,9 +170,11 @@ public class OfferService {
             if (offers.transition(other.id(), OfferStatus.PENDING, OfferStatus.REJECTED, null, now) == 1) {
                 rejected.add(other.id());
                 events.afterCommit(listing.id(), other.id(), "REJECTED", other.price(), OfferStatus.REJECTED, null, now);
+                notifyRejected(other.buyerId(), other.id());
             }
         }
         events.afterCommit(listing.id(), priceOfferId, "ACCEPTED", row.price(), OfferStatus.ACCEPTED, expires, now);
+        notifyAccepted(row);
         OfferRepository.Listing reserved = offers.listing(listing.id()).orElseThrow();
         return new OfferResponses.Accepted(priceOfferId, listing.id(), row.buyerId(), row.price(), OfferStatus.ACCEPTED,
                 OfferResponses.seoul(expires), reserved.status(), OfferResponses.seoul(reserved.reservedUntil()),
@@ -182,6 +192,7 @@ public class OfferService {
             throw OfferErrors.notTransitionable();
         }
         events.afterCommit(listing.id(), priceOfferId, "REJECTED", row.price(), OfferStatus.REJECTED, null, now);
+        notifyRejected(row.buyerId(), priceOfferId);
         return new OfferResponses.Rejected(priceOfferId, listing.id(), row.buyerId(), row.price(), OfferStatus.REJECTED,
                 null, OfferResponses.seoul(now));
     }
@@ -209,20 +220,75 @@ public class OfferService {
         for (OfferRepository.Row row : offers.byStatus(listingId, OfferStatus.PENDING)) {
             if (offers.transition(row.id(), OfferStatus.PENDING, OfferStatus.REJECTED, null, now) == 1) {
                 events.afterCommit(listingId, row.id(), "REJECTED", row.price(), OfferStatus.REJECTED, null, now);
+                notifyRejected(row.buyerId(), row.id());
             }
         }
+    }
+
+    // ---- 알림(OFFER-OFFER-014) ----------------------------------------------------------------
+
+    /**
+     * 제안이 도착했음을 판매자에게 알린다.
+     *
+     * <p><b>호출자의 트랜잭션 안에서 부른다</b>({@code AP-NOTIFY-001}). 롤백된 제안은 알림도
+     * 남기지 않는다. 문자로는 보내지 않는다 — 인기 매물이면 제안이 몰려 소란이 된다.
+     *
+     * <p>본문에 공연 제목을 넣지 않는다. {@link OfferRepository.Row}에도
+     * {@link OfferRepository.Listing}에도 없어 조인이 하나 더 필요한데, 이 호출은 트랜잭션
+     * 안이라 무거운 조회를 넣지 않는다.
+     */
+    private void notifyReceived(long sellerId, OfferRepository.Row row) {
+        notifications.notifyPush(sellerId, "OFFER_RECEIVED", row.id(),
+                "새 가격제안이 도착했습니다",
+                money(row.price()) + "원 제안이 들어왔습니다. 수락하거나 거절해 주세요.",
+                "/tickets/" + row.listingId() + "/offers");
+    }
+
+    /**
+     * 수락을 구매자에게 알린다.
+     *
+     * <p><b>시한을 본문에 적는다.</b> 수락은 매물을 그 구매자 전용으로 예약하고, 그 안에
+     * 결제하지 않으면 제안이 만료되며 매물이 풀린다({@code OFFER-RESV-001}·{@code -003}).
+     * 시한을 모르면 알림을 받고도 놓친다. 분 수는 {@link #RESERVATION}에서 꺼내 쓴다 —
+     * 문구에 숫자를 박아 두면 상수가 바뀔 때 한쪽만 바뀐다.
+     */
+    private void notifyAccepted(OfferRepository.Row row) {
+        notifications.notifyPush(row.buyerId(), "OFFER_ACCEPTED", row.id(),
+                "가격제안이 수락되었습니다",
+                money(row.price()) + "원에 수락되었습니다. " + RESERVATION.toMinutes()
+                        + "분 안에 결제하지 않으면 제안이 만료됩니다.",
+                BUYER_OFFERS_PATH);
+    }
+
+    /**
+     * 거절을 구매자에게 알린다.
+     *
+     * <p>판매자가 직접 거절한 경우뿐 아니라 <b>다른 제안이 수락되어 함께 거절된 경우</b>
+     * ({@code OFFER-OFFER-009})와 <b>매물이 {@code AVAILABLE}을 벗어나며 정리된 경우</b>
+     * ({@code OFFER-OFFER-013})에도 부른다. 빼면 내 제안이 조용히 죽는 경우가 남는다.
+     */
+    private void notifyRejected(long buyerId, long priceOfferId) {
+        notifications.notifyPush(buyerId, "OFFER_REJECTED", priceOfferId,
+                "가격제안이 거절되었습니다",
+                "다른 가격으로 다시 제안할 수 있습니다.",
+                BUYER_OFFERS_PATH);
+    }
+
+    private static String money(int amount) {
+        return String.format(Locale.ROOT, "%,d", amount);
     }
 
     // ---- PriceOfferService (BE-2 접점) --------------------------------------------------------
 
     /**
-     * 호출자(제안가 결제)의 트랜잭션 안이다. <b>매물 행을 먼저 잠근 뒤</b> 제안을 읽는다(OFFER-RESV-005) —
-     * 잠금 없이 읽으면 만료 스케줄러가 같은 순간 제안을 {@code EXPIRED}로 바꾸는 사이에 낡은 {@code ACCEPTED}를 본다.
+     * 호출자(제안가 결제)의 트랜잭션 안이다. <b>매물 행을 먼저 잠근 뒤</b> 제안도
+     * 잠금 읽기로 조회한다(OFFER-RESV-005). 일반 읽기는 MySQL REPEATABLE READ 스냅샷의
+     * 낡은 {@code ACCEPTED}를 볼 수 있으므로 만료가 이긴 경우에도 조건부 매물 전이까지 통과할 수 있다.
      * 호출자가 이어서 잡는 매물 잠금은 같은 트랜잭션의 같은 행이라 다시 기다리지 않는다.
      */
     public PriceOfferService.PayableOffer requirePayable(Long priceOfferId, Long buyerId) {
         offers.lockListingForOffer(priceOfferId).orElseThrow(OfferErrors::notFound);
-        OfferRepository.Row row = offers.find(priceOfferId).orElseThrow(OfferErrors::notFound);
+        OfferRepository.PayableRow row = offers.lockPayable(priceOfferId).orElseThrow(OfferErrors::notFound);
         if (row.buyerId() != buyerId) {
             throw OfferErrors.payerForbidden();
         }
@@ -280,7 +346,7 @@ public class OfferService {
                 throw OfferErrors.malformed();
             }
             if (!version.isIntegralNumber() || !version.canConvertToInt() || version.asInt() < 0) {
-                throw OfferErrors.invalid("listingVersion", "0 이상의 정수여야 합니다.");
+                throw OfferErrors.invalid("listingVersion", ClientRequestMessages.ACTION_RELOAD);
             }
             return version.asInt();
         }
@@ -296,11 +362,11 @@ public class OfferService {
         try {
             long value = Long.parseLong(raw);
             if (value < 1) {
-                throw OfferErrors.invalid(field, "1 이상이어야 합니다.");
+                throw OfferErrors.invalid(field, ClientRequestMessages.LIST_RELOAD);
             }
             return value;
         } catch (NumberFormatException e) {
-            throw OfferErrors.invalid(field, "정수여야 합니다.");
+            throw OfferErrors.invalid(field, ClientRequestMessages.LIST_RELOAD);
         }
     }
 
@@ -311,11 +377,11 @@ public class OfferService {
         try {
             int value = Integer.parseInt(raw);
             if (value < 1 || value > 100) {
-                throw OfferErrors.invalid("limit", "1 이상 100 이하여야 합니다.");
+                throw OfferErrors.invalid("limit", ClientRequestMessages.LIST_RELOAD);
             }
             return value;
         } catch (NumberFormatException e) {
-            throw OfferErrors.invalid("limit", "정수여야 합니다.");
+            throw OfferErrors.invalid("limit", ClientRequestMessages.LIST_RELOAD);
         }
     }
 }

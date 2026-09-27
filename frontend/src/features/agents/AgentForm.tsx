@@ -12,6 +12,7 @@ import {
 import { CheckIcon, ShieldIcon } from '../../AppShell/icons'
 import { useBackBarTitle } from '../../AppShell/backBarTitle'
 import { cardClass } from '../my/ui'
+import { limitText } from '../common/textLength'
 
 /** 원본 `.authority-option` 두 갈래. 설정 단계와 검토 단계가 같은 목록을 쓴다. */
 const payModes = [
@@ -286,7 +287,7 @@ export default function AgentForm({
   return (
     <>
       {/* 모바일에서는 백바가 같은 제목을 이미 보여준다 (AppShell chromeByRoute). */}
-      <h1 className="sr-only">자동구매 조건 설정</h1>
+      <h1 className="sr-only">자동구매 등록</h1>
       <div>
         <strong className="text-base font-bold text-ink">
           원하는 티켓의 상세 조건을 설정해주세요
@@ -306,7 +307,8 @@ export default function AgentForm({
           <input
             className={field}
             value={title}
-            onChange={(e) => setTitle(e.target.value)}
+            maxLength={200}
+            onChange={(e) => setTitle(limitText(e.target.value, 200))}
             placeholder="예: 지킬앤하이드"
           />
         </label>

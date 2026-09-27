@@ -51,6 +51,7 @@ public class AuthService {
     private final JwtTokenService tokenService;
     private final JwtProperties jwtProperties;
     private final TransactionTemplate transactionTemplate;
+    private final AutoLinkedAccountProvisioner autoLinkedAccountProvisioner;
 
     /**
      * 존재하지 않는 이메일로 로그인했을 때 비교할 더미 해시.
@@ -72,7 +73,8 @@ public class AuthService {
             PasswordEncoder passwordEncoder,
             JwtTokenService tokenService,
             JwtProperties jwtProperties,
-            PlatformTransactionManager transactionManager) {
+            PlatformTransactionManager transactionManager,
+            AutoLinkedAccountProvisioner autoLinkedAccountProvisioner) {
         this.userRepository = userRepository;
         this.sessionRepository = sessionRepository;
         this.verificationRepository = verificationRepository;
@@ -80,6 +82,7 @@ public class AuthService {
         this.tokenService = tokenService;
         this.jwtProperties = jwtProperties;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
+        this.autoLinkedAccountProvisioner = autoLinkedAccountProvisioner;
         this.dummyHash = passwordEncoder.encode(UUID.randomUUID().toString());
     }
 
@@ -113,7 +116,12 @@ public class AuthService {
             throw ApiException.of(ErrorCode.FORBIDDEN);
         }
         // (2) 원래의 가입 본문. 배타 잠금으로 티켓을 다시 읽고 소진한다.
-        return transactionTemplate.execute(status -> createUser(request));
+        MyProfileResponse profile = transactionTemplate.execute(status -> createUser(request));
+
+        // (3) 데모 계좌 자동 개설(S15P21B105-248). <b>가입이 커밋된 뒤다</b> — 외부 호출을
+        // 트랜잭션 안에 넣지 않는다. 실패해도 가입은 성공이며 provision()이 스스로 삼킨다.
+        autoLinkedAccountProvisioner.provision(profile.id());
+        return profile;
     }
 
     private MyProfileResponse createUser(SignupRequest request) {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { catalogApi, type SearchFilters } from './catalog'
+import { catalogApi, genreLabel, type SearchFilters } from './catalog'
 
 /** 한 값과 그 값을 골랐을 때의 건수. `GET /api/search/filter-options`의 항목 하나다. */
 export type FilterOption = { value: string | number; label: string; count: number }
@@ -9,7 +9,11 @@ export type FilterOption = { value: string | number; label: string; count: numbe
  * `seatGrades`만 항목에 좌석유형(`seatType`)이 붙어 온다.
  */
 export type FilterOptionSet = {
-  totalCount: number
+  /**
+   * 조건에 맞는 전체 건수. **지금 조건에 대한 응답이 오기 전과 조회가 실패했을 때는 `null`이다.**
+   * `0`으로 두면 카드가 보이는데 머리글은 "0건"이라고 말한다 — 모르는 것과 없는 것을 가른다.
+   */
+  totalCount: number | null
   dates: FilterOption[]
   timeSlots: FilterOption[]
   seatGrades: (FilterOption & { seatType?: string })[]
@@ -21,7 +25,7 @@ export type FilterOptionSet = {
 }
 
 const EMPTY: FilterOptionSet = {
-  totalCount: 0, dates: [], timeSlots: [], seatGrades: [], floors: [], zones: [],
+  totalCount: null, dates: [], timeSlots: [], seatGrades: [], floors: [], zones: [],
   quantities: [], deliveryMethods: [], genres: [],
 }
 
@@ -30,13 +34,16 @@ const AXES = ['dates', 'timeSlots', 'seatGrades', 'floors', 'zones', 'quantities
 /** 응답이 느슨한 `Record`라 여기서 한 번만 좁힌다 — 화면마다 캐스팅하지 않는다. */
 function parse(raw: Record<string, unknown>): FilterOptionSet {
   const buckets = (raw.options ?? {}) as Record<string, unknown>
-  const set = { ...EMPTY, totalCount: Number(raw.totalCount ?? 0) }
+  const set: FilterOptionSet = { ...EMPTY, totalCount: typeof raw.totalCount === 'number' ? raw.totalCount : null }
   AXES.forEach((axis) => {
     const values = buckets[axis]
     if (!Array.isArray(values)) return
     set[axis] = values.filter((v): v is FilterOption =>
       typeof v === 'object' && v !== null && 'value' in v && 'label' in v && 'count' in v)
   })
+  // 장르만 서버 라벨을 그대로 쓰지 않는다. 홈 탭·순위·공연 상세가 `콘서트`라고 부르는 것을
+  // 검색 필터에서만 `대중음악`이라고 적으면 같은 장르가 화면마다 다른 이름이 된다.
+  set.genres = set.genres.map((option) => ({ ...option, label: genreLabel(option.label) }))
   return set
 }
 
@@ -47,17 +54,23 @@ function parse(raw: Record<string, unknown>): FilterOptionSet {
  * 값으로 바꿨을 때의 건수를 보여줄 수 있다. 필터 화면이 원하는 동작이 그것이다.
  */
 export function useFilterOptions(filters: SearchFilters, enabled = true) {
-  const [options, setOptions] = useState<FilterOptionSet>(EMPTY)
   const key = JSON.stringify(filters)
+  // 어느 조건에 대한 응답인지 함께 든다. 조건이 바뀐 뒤에도 축 목록은 새 응답이 올 때까지
+  // 이전 것을 그대로 보여 주지만(시트가 비었다 차는 것을 막는다), 건수는 이전 조건의 값이라
+  // 지금 조건의 건수처럼 내보내지 않는다.
+  const [loaded, setLoaded] = useState<{ key: string; options: FilterOptionSet } | null>(null)
 
   useEffect(() => {
     if (!enabled) return
     let active = true
     catalogApi.filterOptions(JSON.parse(key) as SearchFilters)
-      .then((raw) => { if (active) setOptions(parse(raw)) })
-      .catch(() => { if (active) setOptions(EMPTY) })
+      .then((raw) => { if (active) setLoaded({ key, options: parse(raw) }) })
+      .catch(() => { if (active) setLoaded({ key, options: EMPTY }) })
     return () => { active = false }
   }, [key, enabled])
 
+  const options = loaded === null ? EMPTY
+    : loaded.key === key ? loaded.options
+      : { ...loaded.options, totalCount: null }
   return { options }
 }

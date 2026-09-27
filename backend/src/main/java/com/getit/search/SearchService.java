@@ -1,5 +1,6 @@
 package com.getit.search;
 
+import com.getit.common.page.PriceCursorCodec;
 import com.getit.search.SearchRepository.Bucket;
 import com.getit.search.SearchRepository.Facet;
 import com.getit.search.SearchResponse.ClearedSelection;
@@ -23,15 +24,20 @@ import org.springframework.transaction.annotation.Transactional;
 public class SearchService {
     private static final DateTimeFormatter DATE_LABEL = DateTimeFormatter.ofPattern("M월 d일 (E)", Locale.KOREAN);
     private final SearchRepository repository;
-    private final SearchCursorCodec cursors;
+    private final PriceCursorCodec cursors;
 
-    public SearchService(SearchRepository repository, SearchCursorCodec cursors) {
+    public SearchService(SearchRepository repository, PriceCursorCodec cursors) {
         this.repository = repository;
         this.cursors = cursors;
     }
 
+    /** 조건을 통과한 매물이 있는 공연 식별자. 자동 해제는 하지 않는다 — 호출자가 이미 값을 대조했다. */
+    public List<Long> performanceIds(SearchFilters filters) {
+        return repository.performanceIds(filters, Instant.now());
+    }
+
     public SearchResponse.Page search(SearchFilters filters, String cursor, int limit) {
-        SearchCursorCodec.Cursor decoded = cursors.decode(cursor);
+        PriceCursorCodec.Cursor decoded = cursors.decode(cursor);
         Resolved resolved = resolve(filters, Instant.now());
         // 가격은 옵션 집계 시각이 아닌 실제 목록 조회 시각에 다시 계산한다.
         var hits = repository.search(resolved.filters(), decoded, limit, Instant.now());
@@ -40,24 +46,26 @@ public class SearchService {
         String next = null;
         if (hasNext) {
             var last = visible.getLast();
-            next = cursors.encode(new SearchCursorCodec.Cursor(last.listing().unitPrice(), last.reviewScore(), last.listing().listingId()));
+            next = cursors.encode(new PriceCursorCodec.Cursor(last.listing().unitPrice(), last.reviewScore(), last.listing().listingId()));
         }
         return new SearchResponse.Page(visible.stream().map(SearchRepository.Hit::listing).toList(), next, hasNext, resolved.cleared());
     }
 
     /**
      * PERF-BROWSE-002: 공연 한 건의 매물 목록. 열 필터를 받지 않는 대신 공연(과 선택적으로
-     * 회차)을 범위로 삼고, 선별·정렬은 {@link #search}와 같은 SQL을 탄다.
+     * 회차·좌석 등급)을 범위로 삼고, 선별·정렬은 {@link #search}와 같은 SQL을 탄다. 커서는 정렬
+     * 키만 담으므로 다음 페이지도 같은 회차·등급을 다시 실어 보내야 같은 목록이 이어진다.
      */
-    public SearchResponse.ListingPage browseByPerformance(long performanceId, Long sessionId, String cursor, int limit) {
-        SearchCursorCodec.Cursor decoded = cursors.decode(cursor);
-        var hits = repository.browse(performanceId, sessionId, decoded, limit, Instant.now());
+    public SearchResponse.ListingPage browseByPerformance(
+            long performanceId, Long sessionId, String seatGrade, String cursor, int limit) {
+        PriceCursorCodec.Cursor decoded = cursors.decode(cursor);
+        var hits = repository.browse(performanceId, sessionId, seatGrade, decoded, limit, Instant.now());
         boolean hasNext = hits.size() > limit;
         var visible = hits.subList(0, Math.min(hits.size(), limit));
         String next = null;
         if (hasNext) {
             var last = visible.getLast();
-            next = cursors.encode(new SearchCursorCodec.Cursor(
+            next = cursors.encode(new PriceCursorCodec.Cursor(
                     last.listing().unitPrice(), last.reviewScore(), last.listing().listingId()));
         }
         return new SearchResponse.ListingPage(visible.stream().map(SearchRepository.Hit::listing).toList(), next, hasNext);
@@ -65,7 +73,7 @@ public class SearchService {
 
     /** PERF-BROWSE-001: 공연 카드가 싣는 매물 집계. 키가 없는 공연은 구매 가능 매물이 0건이다. */
     public Map<Long, SearchResponse.ListingRollup> rollupByPerformance(Collection<Long> performanceIds) {
-        return repository.rollupByPerformance(performanceIds);
+        return repository.rollupByPerformance(performanceIds, Instant.now());
     }
 
     public SearchResponse.FilterOptions options(SearchFilters filters) {
@@ -110,17 +118,42 @@ public class SearchService {
     }
 
     private Resolved resolve(SearchFilters original, Instant now) {
-        SearchFilters filters = original;
         List<ClearedSelection> cleared = new ArrayList<>();
+        SearchFilters filters = original;
+        // 스탠딩만 고른 조회에서 층은 조건으로 쓰지 않는다(§4.3). 유령 옵션이 아니라 구조적 제거이므로
+        // 집계를 보기 전에 떼어내고, 아래 유령 판정에서는 세지 않는다.
+        if (filters.standingOnly() && !filters.floors().isEmpty()) {
+            filters.floors().forEach(v -> cleared.add(new ClearedSelection("floors", v)));
+            filters = filters.withoutFloors();
+        }
         while (true) {
             Map<Facet, List<Bucket>> buckets = repository.aggregate(filters, now);
-            SearchFilters next = clearMissing(filters, buckets, cleared);
+            List<ClearedSelection> round = new ArrayList<>();
+            SearchFilters next = clearMissing(filters, buckets, round);
+            // 한 회차에 두 축 이상이 동시에 사라지면 그것은 값이 사라진 것이 아니라 이 조합에 매물이
+            // 없는 것이다. 자기 제외 집계는 교집합이 0이면 모든 축에서 비므로, 그대로 해제하면 조건
+            // 일곱 개를 건 요청이 조건과 무관한 전체 목록을 답으로 받는다. SRCH-OPT-005는 고른 값의
+            // 마지막 매물이 팔린 경우를 위한 규칙이고, 그 목적은 원인 모를 0건을 없애는 것이다 —
+            // 전체 목록을 내놓는 것은 그 목적을 달성하지 못하고 더 나쁘다. 0건으로 답한다.
+            if (ghostAxes(round) > 1) {
+                return new Resolved(filters, buckets, List.copyOf(cleared));
+            }
             if (filters.equals(next)) {
                 return new Resolved(filters, buckets, List.copyOf(cleared));
             }
+            cleared.addAll(round);
             // 조건은 제거만 한다. 반복마다 적어도 한 선택값이 줄어 유한 번에 종료한다.
             filters = next;
         }
+    }
+
+    /**
+     * 이번 회차에 사라진 값이 걸쳐 있는 조건 축의 수. {@code dateFrom}·{@code dateTo}는 날짜 범위
+     * 하나이므로 함께 빠져도 한 축이다(§4.3).
+     */
+    private static long ghostAxes(List<ClearedSelection> round) {
+        return round.stream().map(ClearedSelection::filter)
+                .map(name -> name.startsWith("date") ? "dates" : name).distinct().count();
     }
 
     private SearchFilters clearMissing(SearchFilters f, Map<Facet, List<Bucket>> b, List<ClearedSelection> cleared) {
@@ -133,13 +166,13 @@ public class SearchService {
         String time = keep("time", f.time(), b.get(Facet.DATETIME).stream().anyMatch(v -> v.qualifier().equals(f.time())), cleared);
         List<String> types = keepEach("seatTypes", f.seatTypes(), v -> b.get(Facet.SEAT).stream().anyMatch(x -> x.qualifier().equals(v)), cleared);
         List<String> grades = keepEach("seatGrades", f.seatGrades(), v -> contains(b.get(Facet.SEAT), v), cleared);
-        List<Integer> floors = keepEach("floors", f.floors(), v -> !f.standingOnly() && contains(b.get(Facet.FLOOR), v), cleared);
+        List<Integer> floors = keepEach("floors", f.floors(), v -> contains(b.get(Facet.FLOOR), v), cleared);
         List<String> zones = keepEach("zones", f.zones(), v -> contains(b.get(Facet.ZONE), v), cleared);
         Integer quantity = keep("quantity", f.quantity(), contains(b.get(Facet.QUANTITY), f.quantity()), cleared);
         List<String> delivery = keepEach("deliveryMethods", f.deliveryMethods(), v -> contains(b.get(Facet.DELIVERY), v), cleared);
         List<String> genres = keepEach("genres", f.genres(), v -> contains(b.get(Facet.GENRE), v), cleared);
         return new SearchFilters(from, to, time, types, grades, floors, zones, f.maxFrontNumber(), quantity, f.adjacentOnly(),
-                f.keyword(), delivery, genres);
+                f.keyword(), delivery, genres, f.performanceIds(), f.maxUnitPrice(), f.viewerAge());
     }
 
     private static boolean contains(List<Bucket> buckets, Object value) {

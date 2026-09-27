@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>자동구매 등록 · 단계형 · KETIT</title>
+<style>
+  :root{
+    --ink:#151816; --ink2:#585e5a; --muted2:#9da39e;
+    --line:#e7eae7; --line-subtle:#f0f3f1; --soft:#f5f7f5;
+    --surface:#fff; --page:#f1f4f2;
+    --green:#74d199; --green-deep:#267a4d; --green-soft:#effaf3; --green-line:#cbeed9;
+    --orange-soft:#fff2e8; --orange-deep:#b4521a;
+    --red-soft:#fef2f2; --red-deep:#991b1b;
+    --radius:14px; --radius-sm:8px; --pill:999px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:Pretendard,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+       background:var(--page);color:var(--ink);-webkit-font-smoothing:antialiased;touch-action:manipulation}
+  .phone{max-width:393px;margin:0 auto;min-height:100dvh;background:var(--page);
+         display:flex;flex-direction:column}
+  .num{font-variant-numeric:tabular-nums}
+  .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;
+           clip:rect(0,0,0,0);white-space:nowrap;border:0}
+
+  /* 백바 */
+  .backbar{height:52px;display:flex;align-items:center;gap:8px;padding:0 12px;background:var(--surface);
+           border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+  .backbar b{font-size:15px;font-weight:800;flex:1;text-align:center}
+  .backbar button{width:40px;height:40px;border:0;background:none;font-size:22px;cursor:pointer;color:var(--ink)}
+
+  .main{flex:1;padding:16px 16px 120px}
+
+  /* 단계 막대 */
+  .stepbar{display:flex;gap:4px;list-style:none;margin-bottom:22px}
+  .stepbar li{height:4px;flex:1;border-radius:var(--pill);background:var(--line)}
+  .stepbar li.done{background:var(--ink)}
+
+  /* 질문 제목 */
+  .q{font-size:24px;font-weight:800;letter-spacing:-.02em;line-height:1.3;text-wrap:balance}
+  .qsub{font-size:13.5px;color:var(--ink2);margin-top:6px;line-height:1.6}
+  .opt{display:inline-block;font-size:11px;font-weight:800;padding:2px 8px;border-radius:var(--pill);
+       background:var(--soft);color:var(--ink2);vertical-align:5px;margin-left:7px}
+  .req{background:var(--green-soft);color:var(--green-deep)}
+
+  .field{margin-top:20px}
+  .label{font-size:13.5px;font-weight:800;display:block;margin-bottom:8px}
+  .input{width:100%;min-height:48px;border:1px solid var(--line);border-radius:var(--radius-sm);
+         background:var(--surface);padding:0 14px;font-size:16px;font-family:inherit;color:var(--ink);
+         font-variant-numeric:tabular-nums}
+  .input:focus-visible{outline:2px solid var(--green-deep);outline-offset:2px}
+  .suffix{position:relative}
+  .suffix span{position:absolute;right:14px;top:50%;transform:translateY(-50%);font-size:14px;
+               color:var(--ink2);font-weight:700}
+  .hintline{font-size:12px;color:var(--muted2);margin-top:6px}
+
+  /* 칩 선택 */
+  .chiprow{display:flex;flex-wrap:wrap;gap:8px}
+  .selchip{min-height:44px;border-radius:var(--pill);border:1px solid var(--line);background:var(--surface);
+           padding:0 16px;font-size:14px;font-weight:700;color:var(--ink);cursor:pointer;font-family:inherit}
+  .selchip.on{background:var(--ink);border-color:var(--ink);color:#fff}
+  .selchip:focus-visible{outline:2px solid var(--green-deep);outline-offset:2px}
+
+  /* 공연 카드 */
+  .show{display:flex;gap:12px;align-items:center;border:1px solid var(--ink);border-radius:var(--radius-sm);
+        background:var(--surface);padding:12px}
+  .poster{width:48px;height:66px;border-radius:6px;flex:none;
+          background:linear-gradient(140deg,#f7c8e0,#e59ec4)}
+  .show b{display:block;font-size:15px;font-weight:800}
+  .show span{display:block;font-size:12px;color:var(--ink2);margin-top:2px}
+
+  /* 확인 단계 */
+  .summary{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:16px}
+  .sumrow{display:flex;gap:12px;font-size:13.5px;padding:8px 0;border-bottom:1px solid var(--line-subtle)}
+  .sumrow:last-child{border-bottom:0}
+  .sumrow dt{color:var(--muted2);width:82px;flex:none}
+  .sumrow dd{font-weight:700;flex:1}
+  .sumrow dd.skip{color:var(--muted2);font-weight:600}
+  .warn{background:var(--orange-soft);border-radius:var(--radius-sm);padding:12px 14px;margin-top:14px;
+        font-size:13px;line-height:1.6;color:var(--orange-deep);font-weight:700}
+
+  /* 하단 고정 */
+  .foot{position:fixed;left:0;right:0;bottom:0;max-width:393px;margin:0 auto;background:var(--surface);
+        border-top:1px solid var(--line);padding:12px 16px calc(12px + env(safe-area-inset-bottom));
+        display:flex;gap:10px;align-items:center}
+  .skip{min-height:48px;background:none;border:0;font-size:14px;font-weight:800;color:var(--ink2);
+        padding:0 6px;cursor:pointer;font-family:inherit;text-decoration:underline;text-underline-offset:3px}
+  .next{flex:1;min-height:52px;border:0;border-radius:var(--radius-sm);background:var(--ink);color:#fff;
+        font-size:15px;font-weight:800;cursor:pointer;font-family:inherit}
+  .next.green{background:var(--green-deep)}
+  .next:disabled{background:var(--line);color:var(--muted2);cursor:not-allowed}
+  .next:focus-visible,.skip:focus-visible{outline:2px solid var(--green-deep);outline-offset:2px}
+
+  .stepnote{font-size:12px;color:var(--muted2);text-align:center;margin-top:10px}
+</style>
+</head>
+<body>
+<div class="phone">
+  <div class="backbar"><button onclick="prev()" aria-label="뒤로">‹</button><b id="bbTitle">자동구매 등록</b><span style="width:40px"></span></div>
+
+  <div class="main">
+    <ol class="stepbar" id="bar" aria-label="진행 단계"></ol>
+
+    <!-- 1 공연 -->
+    <section class="s" data-step="0">
+      <h2 class="q">어떤 공연을<br>기다릴까요?<span class="opt req">필수</span></h2>
+      <p class="qsub">공연을 고르면 그 공연의 매물만 감시합니다.</p>
+      <div class="field">
+        <div class="show"><div class="poster"></div><div><b>인사이드 미</b><span>뮤지컬 · JTN 아트홀 (2관)</span></div></div>
+        <p class="hintline">다른 공연을 고르려면 눌러서 다시 검색하세요.</p>
+      </div>
+    </section>
+
+    <!-- 2 가격·매수 -->
+    <section class="s" data-step="1" hidden>
+      <h2 class="q">얼마까지,<br>몇 장 살까요?<span class="opt req">필수</span></h2>
+      <p class="qsub">이 금액 이하로 조건이 맞는 매물이 나오면 자동으로 결제합니다.</p>
+      <div class="field">
+        <label class="label" for="p">장당 최대 가격</label>
+        <div class="suffix"><input class="input" id="p" inputmode="numeric" value="120,000" style="padding-right:40px"><span>원</span></div>
+        <p class="hintline">1,000원 단위로 입력하세요.</p>
+      </div>
+      <div class="field">
+        <span class="label">매수</span>
+        <div class="chiprow">
+          <button class="selchip" onclick="pick(this)">1매</button>
+          <button class="selchip on" onclick="pick(this)">2매</button>
+          <button class="selchip" onclick="pick(this)">3매</button>
+          <button class="selchip" onclick="pick(this)">4매</button>
+        </div>
+        <p class="hintline">나눠서 사지 않습니다 — 딱 이 매수인 매물만 잡습니다.</p>
+      </div>
+    </section>
+
+    <!-- 3 좌석 (선택) -->
+    <section class="s" data-step="2" hidden>
+      <h2 class="q">자리 조건이<br>있나요?<span class="opt">선택</span></h2>
+      <p class="qsub">안 고르면 자리는 따지지 않고 가격만 맞으면 삽니다.</p>
+      <div class="field">
+        <span class="label">좌석 형태</span>
+        <div class="chiprow">
+          <button class="selchip on" onclick="only(this)">상관없음</button>
+          <button class="selchip" onclick="only(this)">지정석</button>
+          <button class="selchip" onclick="only(this)">스탠딩</button>
+        </div>
+      </div>
+      <div class="field">
+        <span class="label">좌석 등급 <span style="font-weight:600;color:var(--muted2)">여러 개 고를 수 있어요</span></span>
+        <div class="chiprow">
+          <button class="selchip" onclick="pick(this)">VIP</button>
+          <button class="selchip" onclick="pick(this)">R석</button>
+          <button class="selchip" onclick="pick(this)">S석</button>
+          <button class="selchip" onclick="pick(this)">A석</button>
+        </div>
+      </div>
+      <div class="field">
+        <span class="label">층</span>
+        <div class="chiprow">
+          <button class="selchip" onclick="pick(this)">1층</button>
+          <button class="selchip" onclick="pick(this)">2층</button>
+          <button class="selchip" onclick="pick(this)">3층</button>
+        </div>
+      </div>
+      <div class="field">
+        <label class="label" for="fn">앞번호 상한</label>
+        <input class="input" id="fn" inputmode="numeric" placeholder="예: 15번 이하까지만…">
+        <p class="hintline">비워두면 번호는 따지지 않습니다.</p>
+      </div>
+    </section>
+
+    <!-- 4 판매자·전달 (선택) -->
+    <section class="s" data-step="3" hidden>
+      <h2 class="q">받는 방법과<br>판매자 조건<span class="opt">선택</span></h2>
+      <p class="qsub">안 고르면 전부 허용합니다.</p>
+      <div class="field">
+        <span class="label">전달 방법</span>
+        <div class="chiprow">
+          <button class="selchip" onclick="pick(this)">모바일 PIN</button>
+          <button class="selchip" onclick="pick(this)">현장 전달</button>
+          <button class="selchip" onclick="pick(this)">직접 협의</button>
+        </div>
+      </div>
+      <div class="field">
+        <span class="label">판매자 최소 평점</span>
+        <div class="chiprow">
+          <button class="selchip on" onclick="only(this)">상관없음</button>
+          <button class="selchip" onclick="only(this)">★ 3.0</button>
+          <button class="selchip" onclick="only(this)">★ 4.0</button>
+          <button class="selchip" onclick="only(this)">★ 4.5</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5 결제·기간 -->
+    <section class="s" data-step="4" hidden>
+      <h2 class="q">어느 카드로,<br>언제까지?<span class="opt req">필수</span></h2>
+      <p class="qsub">조건이 맞으면 이 카드로 바로 결제됩니다.</p>
+      <div class="field">
+        <span class="label">자동결제 카드</span>
+        <div class="show" style="border-color:var(--line)"><div class="poster" style="width:52px;height:34px;border-radius:5px;background:linear-gradient(120deg,#2b4c7e,#567ebb)"></div>
+          <div><b>신한 자동결제</b><span class="num">1005 76** **** 8098</span></div></div>
+      </div>
+      <div class="field">
+        <span class="label">기다릴 시간</span>
+        <div class="chiprow">
+          <button class="selchip" onclick="only(this)">1시간</button>
+          <button class="selchip on" onclick="only(this)">3시간</button>
+          <button class="selchip" onclick="only(this)">6시간</button>
+          <button class="selchip" onclick="only(this)">24시간</button>
+        </div>
+        <p class="hintline num">2026년 9월 23일 (화) 오전 3:47에 만료됩니다.</p>
+      </div>
+    </section>
+
+    <!-- 6 확인 -->
+    <section class="s" data-step="5" hidden>
+      <h2 class="q">이 조건으로<br>등록할까요?</h2>
+      <p class="qsub">등록하면 조건이 맞는 순간 <b>확인 없이 결제</b>됩니다.</p>
+      <div class="field">
+        <dl class="summary">
+          <div class="sumrow"><dt>공연</dt><dd>인사이드 미</dd></div>
+          <div class="sumrow"><dt>가격·매수</dt><dd class="num">120,000원 이하 · 2매</dd></div>
+          <div class="sumrow"><dt>자리</dt><dd class="skip">건너뜀 — 자리 안 따짐</dd></div>
+          <div class="sumrow"><dt>전달·판매자</dt><dd class="skip">건너뜀 — 전부 허용</dd></div>
+          <div class="sumrow"><dt>카드</dt><dd class="num">신한 자동결제 · 8098</dd></div>
+          <div class="sumrow"><dt>기간</dt><dd class="num">3시간 (오전 3:47까지)</dd></div>
+        </dl>
+        <p class="warn">최대 <span class="num">240,000원</span>이 이 카드로 자동 청구됩니다.
+          매칭 전까지는 언제든 취소할 수 있어요.</p>
+      </div>
+    </section>
+
+    <p class="stepnote" id="note"></p>
+  </div>
+
+  <div class="foot">
+    <button class="skip" id="skipBtn" onclick="next()" hidden>건너뛰기</button>
+    <button class="next" id="nextBtn" onclick="next()">다음</button>
+  </div>
+</div>
+
+<script>
+  const STEPS = ['공연','가격·매수','자리','전달·판매자','결제·기간','확인']
+  const OPTIONAL = [false,false,true,true,false,false]
+  let step = 0
+
+  function render(){
+    document.querySelectorAll('.s').forEach(s => s.hidden = Number(s.dataset.step) !== step)
+    document.getElementById('bar').innerHTML =
+      STEPS.map((l,i)=>`<li class="${i<=step?'done':''}" ${i===step?'aria-current="step"':''}><span class="sr-only">${l}</span></li>`).join('')
+    const last = step === STEPS.length - 1
+    const nb = document.getElementById('nextBtn')
+    nb.textContent = last ? '자동구매 등록하기' : '다음'
+    nb.classList.toggle('green', last)
+    document.getElementById('skipBtn').hidden = !OPTIONAL[step]
+    document.getElementById('note').textContent = `${step+1} / ${STEPS.length} · ${STEPS[step]}` +
+      (OPTIONAL[step] ? ' (건너뛸 수 있어요)' : '')
+    document.getElementById('bbTitle').textContent = '자동구매 등록'
+    window.scrollTo(0,0)
+  }
+  function next(){ if(step < STEPS.length-1){ step++; render() } else { alert('등록!') } }
+  function prev(){ if(step > 0){ step--; render() } }
+  function pick(b){ b.classList.toggle('on') }
+  function only(b){ [...b.parentElement.children].forEach(c=>c.classList.remove('on')); b.classList.add('on') }
+  render()
+</script>
+</body>
+</html>

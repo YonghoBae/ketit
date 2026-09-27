@@ -45,6 +45,13 @@ public class OrderController {
         return orderService.markTicketSent(orderId, request.version());
     }
 
+    /** 판매자가 전달 완료를 누락한 경우 구매자가 실제 수령 사실을 기록한다. */
+    @PostMapping("/{orderId}/ticket-received")
+    public OrderStateResponse markTicketReceived(
+            @PathVariable Long orderId, @RequestBody VersionRequest request) {
+        return orderService.markTicketReceived(orderId, request.version());
+    }
+
     @PostMapping("/{orderId}/confirm")
     @Idempotent(operation = "CONFIRM_ORDER", resourceType = "ORDER", idPathVariable = "orderId")
     public OrderConfirmResponse confirm(

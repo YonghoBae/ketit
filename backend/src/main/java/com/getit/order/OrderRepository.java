@@ -1,5 +1,6 @@
 package com.getit.order;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -16,6 +17,9 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     /** 에이전트당 주문 하나({@code ux_order_agent}). 자동구매 응답의 {@code orderId}가 이 값이다. */
     Optional<Order> findByAgentId(Long agentId);
+
+    /** 목록 응답의 {@code orderId}를 일괄 조회한다. 한 건씩 읽으면 N+1이 된다. */
+    List<Order> findByAgentIdIn(Collection<Long> agentIds);
 
     /**
      * 자동확정 대상({@code AP-ORDER-003}, {@code ESCROW-STATE-003}).

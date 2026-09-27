@@ -81,7 +81,7 @@ export function BellIcon(props: IconProps) {
   )
 }
 
-/** 라스트콜 달력. Lucide `calendar-days`. */
+/** 임박 공연 달력. Lucide `calendar-days`. */
 export function CalendarIcon(props: IconProps) {
   return (
     <Icon {...props}>
@@ -183,24 +183,7 @@ export function CheckCircleIcon(props: IconProps) {
   )
 }
 
-/** 필터. Lucide `sliders-horizontal`. */
-export function SlidersIcon(props: IconProps) {
-  return (
-    <Icon {...props}>
-      <path d="M10 5H3" />
-      <path d="M12 19H3" />
-      <path d="M14 3v4" />
-      <path d="M16 17v4" />
-      <path d="M21 12h-9" />
-      <path d="M21 19h-5" />
-      <path d="M21 5h-7" />
-      <path d="M8 10v4" />
-      <path d="M8 12H3" />
-    </Icon>
-  )
-}
-
-/** 라스트콜 — 마감 임박. Lucide `flame`. */
+/** 임박 공연 — 마감 임박. Lucide `flame`. */
 export function FlameIcon(props: IconProps) {
   return (
     <Icon {...props}>
@@ -214,6 +197,51 @@ export function BoltIcon(props: IconProps) {
   return (
     <Icon {...props}>
       <path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z" />
+    </Icon>
+  )
+}
+
+/** 삭제 — 알림 카드 끝의 작은 버튼. Lucide `trash-2`. */
+export function TrashIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M10 11v6" />
+      <path d="M14 11v6" />
+      <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+      <path d="M3 6h18" />
+      <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+    </Icon>
+  )
+}
+
+/** 목록에서 한 줄 지우기 — 최근 본 공연 행의 끝. Lucide `x`. */
+export function XIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M18 6 6 18" />
+      <path d="m6 6 12 12" />
+    </Icon>
+  )
+}
+
+/** 비밀번호 보기 — 지금 가려져 있다. Lucide `eye`. */
+export function EyeIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />
+      <circle cx="12" cy="12" r="3" />
+    </Icon>
+  )
+}
+
+/** 비밀번호 가리기 — 지금 보이고 있다. Lucide `eye-off`. */
+export function EyeOffIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49" />
+      <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242" />
+      <path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143" />
+      <path d="m2 2 20 20" />
     </Icon>
   )
 }

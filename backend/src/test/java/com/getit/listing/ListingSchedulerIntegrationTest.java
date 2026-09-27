@@ -16,6 +16,7 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -36,6 +37,9 @@ class ListingSchedulerIntegrationTest {
     @Autowired ListingScheduleRepository repository;
     @Autowired ExpiredListingHider hider;
     @MockitoBean ListingMatchingService matching;
+
+    /** 틱 주기. 오프셋을 이 값과 창에서 계산해야 주기를 바꿔도 테스트가 거짓이 되지 않는다. */
+    @Value("${getit.scheduling.listing-interval}") Duration tickInterval;
 
     ListingScheduler scheduler;
     Instant now;
@@ -103,14 +107,16 @@ class ListingSchedulerIntegrationTest {
     /** AC-LIST-DUTCH-004: 창 안에서 단가가 내려간 AVAILABLE 더치만, 각각 1회. */
     @Test
     void matchesOnlyDutchListingsThatDroppedInsideTheWindow() {
-        dutch(55521, "AVAILABLE", Duration.ofMinutes(10).plusSeconds(20)); // 경계 20초 전 통과 — 대상
-        dutch(55522, "AVAILABLE", Duration.ofMinutes(30).plusSeconds(60)); // 경계 60초 전 통과지만 아래에서 숨김 — 제외
-        dutch(55523, "AVAILABLE", Duration.ofMinutes(15));                 // 경계 5분 전 통과 — 창 밖
-        dutch(55524, "SOLD", Duration.ofMinutes(10).plusSeconds(20));      // 팔린 매물 — 제외
-        dutch(55525, "AVAILABLE", Duration.ofMinutes(50).plusSeconds(20)); // 최저가 도달 후 구간만 증가 — 단가 불변
-        dutch(55526, "AVAILABLE", Duration.ofMinutes(40).plusSeconds(20)); // 이 구간에서 최저가에 도달 — 대상
+        // 창 한가운데. 숫자를 박으면 주기를 바꿀 때 이 테스트가 조용히 거짓이 된다.
+        long inside = repository.windowSeconds() / 2;
+        dutch(55521, "AVAILABLE", Duration.ofMinutes(10).plusSeconds(inside)); // 창 안에서 경계 통과 — 대상
+        dutch(55522, "AVAILABLE", Duration.ofMinutes(30).plusSeconds(inside)); // 창 안이지만 아래에서 숨김 — 제외
+        dutch(55523, "AVAILABLE", Duration.ofMinutes(15));                     // 경계 5분 전 통과 — 창 밖
+        dutch(55524, "SOLD", Duration.ofMinutes(10).plusSeconds(inside));      // 팔린 매물 — 제외
+        dutch(55525, "AVAILABLE", Duration.ofMinutes(50).plusSeconds(inside)); // 최저가 도달 후 구간만 증가 — 단가 불변
+        dutch(55526, "AVAILABLE", Duration.ofMinutes(40).plusSeconds(inside)); // 이 구간에서 최저가에 도달 — 대상
         jdbc.sql("UPDATE listing SET deleted_at = UTC_TIMESTAMP(6) WHERE id = 55522").update();
-        dutch(55527, "AVAILABLE", Duration.ofMinutes(10).plusSeconds(20));
+        dutch(55527, "AVAILABLE", Duration.ofMinutes(10).plusSeconds(inside));
 
         scheduler.tick(now);
 
@@ -120,15 +126,23 @@ class ListingSchedulerIntegrationTest {
         verifyNoMoreInteractions(matching);
     }
 
-    /** AC-LIST-DUTCH-005: 같은 경계가 연속한 두 틱의 창에 걸리면 두 번 호출되며 저장 흔적은 없다. */
+    /**
+     * AC-LIST-DUTCH-005: 같은 경계가 연속한 두 틱의 창에 걸리면 두 번 호출되며 저장 흔적은 없다.
+     *
+     * <p><b>창 &gt; 주기 불변식을 이 테스트가 고정한다.</b> 창이 주기보다 짧아지면 겹침이 사라져
+     * 두 번째 틱이 같은 경계를 보지 못하고, 그때는 두 틱 사이에 떨어진 하락을 영영 잃는다.
+     */
     @Test
     void overlappingWindowsCallMatchingTwiceWithoutStoringAnything() {
-        dutch(55531, "AVAILABLE", Duration.ofMinutes(10).plusSeconds(5));
+        long overlap = repository.windowSeconds() - tickInterval.toSeconds();
+        assertThat(overlap).as("조회 창은 틱 주기보다 길어야 한다").isPositive();
+        // 겹침 구간 안에서 경계를 통과시킨다 — 두 틱 모두의 창에 걸리는 유일한 자리다.
+        dutch(55531, "AVAILABLE", Duration.ofMinutes(10).plusSeconds(overlap - 1));
         int columns = jdbc.sql("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'listing_dutch'")
                 .query(Integer.class).single();
 
         scheduler.tick(now);
-        scheduler.tick(now.plusSeconds(60));
+        scheduler.tick(now.plus(tickInterval));
 
         verify(matching, times(2)).matchForListing(55531L);
         assertThat(columns).isEqualTo(6);

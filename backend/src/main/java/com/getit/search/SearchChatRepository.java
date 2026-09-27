@@ -19,9 +19,9 @@ public class SearchChatRepository {
         this.jdbc = jdbc;
     }
 
-    /** 공연명으로 지목된 문자열이 실제 공연 제목에 부분 일치하는지. 검색어 술어와 같은 LIKE·이스케이프다. */
+    /** 공연명으로 지목된 문자열이 공연 제목·공연장명·출연진에 부분 일치하는지. 검색어 술어(SRCH-FLT-009)와 같은 LIKE·이스케이프다. */
     boolean performanceExists(String performanceQuery) {
-        Integer count = jdbc.sql("SELECT COUNT(*) FROM performance WHERE title LIKE :q ESCAPE '!'")
+        Integer count = jdbc.sql("SELECT COUNT(*) FROM performance WHERE title LIKE :q ESCAPE '!' OR venue_name LIKE :q ESCAPE '!' OR cast_names LIKE :q ESCAPE '!'")
                 .param("q", "%" + escape(performanceQuery) + "%")
                 .query(Integer.class)
                 .single();
@@ -39,6 +39,21 @@ public class SearchChatRepository {
                           AND seat_grade COLLATE utf8mb4_0900_bin IN (:grades)
                         """)
                 .param("grades", grades)
+                .query(String.class)
+                .list());
+    }
+
+    /** 현재 유통 중인 매물에 실제로 있는 구역만 돌려준다. 검색과 같은 대소문자 구분 비교다. */
+    Set<String> existingZones(List<String> zones) {
+        if (zones.isEmpty()) {
+            return Set.of();
+        }
+        return Set.copyOf(jdbc.sql("""
+                        SELECT DISTINCT zone FROM listing
+                        WHERE status = 'AVAILABLE' AND deleted_at IS NULL
+                          AND zone COLLATE utf8mb4_0900_bin IN (:zones)
+                        """)
+                .param("zones", zones)
                 .query(String.class)
                 .list());
     }
