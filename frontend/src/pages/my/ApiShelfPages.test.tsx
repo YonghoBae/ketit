@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import ApiRecentViewedPage from './ApiRecentViewedPage'
 import ApiWishlistPage from './ApiWishlistPage'
 import { onPerformanceViewed } from '../../api/viewedEvents'
+import { BackBarParentContext } from '../../AppShell/backBarParent'
 
 vi.mock('../../auth/AuthProvider', () => ({
   useAuth: () => ({ token: 'test-token', user: { id: 9 }, loading: false, refreshUser: async () => undefined }),
@@ -36,6 +37,37 @@ function stubApi(paths: Record<string, unknown>) {
 }
 
 afterEach(() => vi.unstubAllGlobals())
+
+
+it('홈에서 최근 본 바로가기로 들어오면 홈을 뒤로가기 대상으로 쓴다', async () => {
+  const setParent = vi.fn()
+  stubApi({ '/api/performances/viewed': { items: [] } })
+  render(
+    <BackBarParentContext.Provider value={setParent}>
+      <MemoryRouter initialEntries={[{ pathname: '/my/wishlist', search: '?tab=viewed', state: { returnTo: '/' } }]}>
+        <ApiWishlistPage />
+      </MemoryRouter>
+    </BackBarParentContext.Provider>,
+  )
+
+  await screen.findByText('최근 본 공연이 없어요')
+  expect(setParent).toHaveBeenLastCalledWith('/')
+})
+
+it('직접 연 최근 본 화면은 라우트 기본값인 마이페이지 복귀를 유지한다', async () => {
+  const setParent = vi.fn()
+  stubApi({ '/api/performances/viewed': { items: [] } })
+  render(
+    <BackBarParentContext.Provider value={setParent}>
+      <MemoryRouter initialEntries={['/my/wishlist?tab=viewed']}>
+        <ApiWishlistPage />
+      </MemoryRouter>
+    </BackBarParentContext.Provider>,
+  )
+
+  await screen.findByText('최근 본 공연이 없어요')
+  expect(setParent).toHaveBeenLastCalledWith(null)
+})
 
 it('최근 본 공연은 서버가 준 공연을 그리고 매물 집계도 함께 보여준다', async () => {
   const calls = stubApi({

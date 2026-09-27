@@ -1,5 +1,8 @@
 import { useCallback, useMemo, useState } from 'react'
+import { useLocation } from 'react-router'
 import { useBackBarTitle } from '../../AppShell/backBarTitle'
+import { useBackBarParent } from '../../AppShell/backBarParent'
+import { recentShortcutReturnTo } from '../../AppShell/recentShortcutReturnTo'
 import { catalogApi, type ViewedPerformance, type WishedPerformance } from '../../api/catalog'
 import { useAuth } from '../../auth/AuthProvider'
 import PerformanceShelf from '../../features/market/PerformanceShelf'
@@ -36,6 +39,9 @@ function wishedOf(item: ShelfItem | undefined) {
 
 export default function ApiWishlistPage() {
   const { token } = useAuth()
+  const location = useLocation()
+  // 플로팅 바로가기에서 온 경우에만 그 출발 화면으로 돌아간다. 직접 진입은 라우트 기본값(MY)을 쓴다.
+  useBackBarParent(recentShortcutReturnTo(location.state))
   const [tab, setTab] = useWishlistTab()
   // 두 탭이 서로 다른 타입을 준다. 반환 타입을 적지 않으면 추론이
   // `Promise<ShelfPage<Wished>> | Promise<ShelfPage<Viewed>>`가 되고, useShelf가 요구하는
