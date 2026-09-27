@@ -1,6 +1,6 @@
 import { performanceTitle } from '../features/market/performanceTitle'
 import { useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, useLocation, useParams } from 'react-router'
 import { useListingDetail } from '../api/useListingDetail'
 import { usePerformanceViewLog } from '../api/usePerformanceViewLog'
 import { useAuth } from '../auth/AuthProvider'
@@ -10,6 +10,7 @@ import PosterImage from '../features/common/PosterImage'
 import { posterImageUrl } from '../features/common/posterImageUrl'
 import { ShieldIcon } from '../AppShell/icons'
 import { useBackBarParent } from '../AppShell/backBarParent'
+import { chatSearchReturnTo } from '../AppShell/chatSearchReturnTo'
 import { atFloor } from '../features/home-dutch/model'
 import DutchPriceBlock from '../features/ticket/DutchPriceBlock'
 import { sessionAt } from '../features/common/datetime'
@@ -28,14 +29,15 @@ const statusLabel = listingStatusLabel
 
 export default function ApiTicketDetailPage() {
   const { ticketId } = useParams()
+  const location = useLocation()
   const { token, user } = useAuth()
   const listingId = ticketId && /^\d+$/.test(ticketId) ? Number(ticketId) : null
   const { data, loading, error, notFound, reload, refresh } = useListingDetail(listingId, token)
   // 티켓을 본 것도 그 공연을 본 것이다(`PERF-VIEW-001`). 홈 카드는 공연 상세를 거치지 않고
   // 여기로 온다 — 기록하지 않으면 홈에서 본 공연이 최근 본 공연에 남지 않는다.
   usePerformanceViewLog(data?.listing.performanceId ?? null)
-  // 백바 뒤로는 이 매물의 공연 상세다. 매물을 받기 전에는 라우트 맵 기본값(홈)이다.
-  useBackBarParent(data ? `/performances/${data.listing.performanceId}` : null)
+  // 챗봇 결과에서 온 경우에만 대화로 돌려보낸다. 직접·검색 진입은 종전처럼 공연 상세가 상위다.
+  useBackBarParent(chatSearchReturnTo(location.state) ?? (data ? `/performances/${data.listing.performanceId}` : null))
   // 자동인하로 가격이 내려간 것을 이 화면에 머무는 동안 본 적이 있는지. 처음 받은 가격에는
   // 움직임도 안내도 붙이지 않는다 — 들어오자마자 "내려갔어요"라고 하면 거짓말이다.
   const [seenPrice, setSeenPrice] = useState<number | null>(null)

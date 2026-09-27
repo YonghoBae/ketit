@@ -51,6 +51,7 @@ export default function ApiListingCard({
   href,
   listingCount,
   actionLabel,
+  state,
 }: {
   item: ListingSearchItem
   compact?: boolean
@@ -59,6 +60,7 @@ export default function ApiListingCard({
   href?: string
   listingCount?: number
   actionLabel?: string
+  state?: { returnTo?: string }
 }) {
   const date = sessionDateLabel(item.sessionStartsAt)
   const seat = seatLabel(item)
@@ -76,6 +78,7 @@ export default function ApiListingCard({
     return (
       <Link
         to={destination}
+        state={state}
         className="flex flex-col gap-1 rounded-md border border-line bg-surface p-4 transition-transform hover:-translate-y-0.5"
       >
         <div className="flex flex-wrap items-center gap-1">
@@ -107,7 +110,7 @@ export default function ApiListingCard({
         <p className="truncate text-xs text-ink-secondary">{listingCount && listingCount > 1 ? `매물 ${listingCount}건` : `${seat} · ${item.quantity}매`}</p>
         <div className="mt-auto grid gap-2">
           <p><strong className="text-lg font-extrabold text-ink">{won(item.unitPrice)}</strong><span className="ml-1 text-xs text-ink-secondary">{listingCount && listingCount > 1 ? '부터' : '1매 기준'}</span></p>
-          <Link to={destination} className="inline-flex min-h-11 w-full items-center justify-center rounded-md bg-ink px-4 text-sm font-bold text-surface">{actionLabel}</Link>
+          <Link to={destination} state={state} className="inline-flex min-h-11 w-full items-center justify-center rounded-md bg-ink px-4 text-sm font-bold text-surface">{actionLabel}</Link>
         </div>
       </article>
     )
@@ -116,6 +119,7 @@ export default function ApiListingCard({
   return (
     <Link
       to={destination}
+      state={state}
       aria-label={actionLabel}
       className={`flex min-w-0 gap-3 rounded-md bg-surface p-3 transition-transform hover:-translate-y-0.5 ${compact ? '' : 'md:flex-col md:p-4'}`}
     >
