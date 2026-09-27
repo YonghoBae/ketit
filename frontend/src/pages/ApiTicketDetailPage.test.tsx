@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router'
@@ -76,7 +76,8 @@ describe('챗봇에서의 복귀', () => {
     )
 
     await screen.findByRole('heading', { level: 2, name: performance.title })
-    expect(setParent).toHaveBeenLastCalledWith('/performances/214')
+    // 뒤로가기 대상은 공연 조회가 끝난 다음 렌더에서 정해진다 — 느린 CI(CPU 2개)에서는 제목보다 늦어 null이 먼저 잡혔다.
+    await waitFor(() => expect(setParent).toHaveBeenLastCalledWith('/performances/214'))
   })
 })
 
