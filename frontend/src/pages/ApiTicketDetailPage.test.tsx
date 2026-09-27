@@ -4,6 +4,7 @@ import { StrictMode } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import ApiTicketDetailPage from './ApiTicketDetailPage'
+import { BackBarParentContext } from '../AppShell/backBarParent'
 
 // 로그인 여부만 바꿔 끼운다. 기본값은 테스트(목업 모드)의 기본 문맥과 같은 `mock-token`이다.
 const auth = vi.hoisted(() => ({ token: 'mock-token' as string | null }))
@@ -44,6 +45,39 @@ afterEach(() => {
   vi.useRealTimers()
   vi.restoreAllMocks()
   auth.token = 'mock-token'
+})
+
+
+describe('챗봇에서의 복귀', () => {
+  it('챗봇 결과에서 연 티켓만 챗봇을 뒤로가기 대상으로 쓴다', async () => {
+    const setParent = vi.fn()
+    mockApi()
+    render(
+      <BackBarParentContext.Provider value={setParent}>
+        <MemoryRouter initialEntries={[{ pathname: '/tickets/5121', state: { returnTo: '/search/chat' } }]}>
+          <Routes><Route path="/tickets/:ticketId" element={<ApiTicketDetailPage />} /></Routes>
+        </MemoryRouter>
+      </BackBarParentContext.Provider>,
+    )
+
+    await screen.findByRole('heading', { level: 2, name: performance.title })
+    expect(setParent).toHaveBeenLastCalledWith('/search/chat')
+  })
+
+  it('챗봇 외의 티켓 상세는 기존 공연 상세를 뒤로가기 대상으로 쓴다', async () => {
+    const setParent = vi.fn()
+    mockApi()
+    render(
+      <BackBarParentContext.Provider value={setParent}>
+        <MemoryRouter initialEntries={['/tickets/5121']}>
+          <Routes><Route path="/tickets/:ticketId" element={<ApiTicketDetailPage />} /></Routes>
+        </MemoryRouter>
+      </BackBarParentContext.Provider>,
+    )
+
+    await screen.findByRole('heading', { level: 2, name: performance.title })
+    expect(setParent).toHaveBeenLastCalledWith('/performances/214')
+  })
 })
 
 describe('최근 본 공연 기록', () => {

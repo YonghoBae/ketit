@@ -241,7 +241,7 @@ export default function ChatSearchPage() {
                       <Carousel label={`${turn.total}건 중 ${turn.items.length}건`}>
                         {turn.items.map((item) => (
                           <li key={item.listingId} className="w-[90%] shrink-0 sm:w-[58%]">
-                            <ApiListingCard item={item} compact notchClass="bg-surface" />
+                            <ApiListingCard item={item} compact notchClass="bg-surface" state={{ returnTo: '/search/chat' }} />
                           </li>
                         ))}
                       </Carousel>
