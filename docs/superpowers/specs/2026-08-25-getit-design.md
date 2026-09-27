@@ -380,17 +380,17 @@ GROUP BY floor ORDER BY floor
 ### 9.2 더치옥션 틱
 
 ```java
-@Scheduled(fixedDelay = 60_000)
+@Scheduled(fixedDelayString = "${getit.scheduling.listing-interval:PT5S}")
 void tick() {
-    for (Long id : dutchRepo.findRecentlyDropped()) {   // 최근 70초 내 하락 경계를 넘긴 AVAILABLE 더치
+    for (Long id : dutchRepo.findRecentlyDropped()) {   // 최근 10초 내 하락 경계를 넘긴 AVAILABLE 더치
         self.onListingAvailable(id);                    // 건별 트랜잭션
     }
 }
 ```
 
-경계 판정은 SQL 한 줄입니다 — `FLOOR(경과분/간격)` 값이 70초 전과 지금이 다른 것. 대부분의 분에는 0~2건입니다.
+경계 판정은 SQL 한 줄입니다 — `FLOOR(경과초/간격)` 값이 10초 전과 지금이 다른 것. 대부분의 틱에는 0~2건입니다.
 
-70초로 겹치게 잡습니다. 중복 호출이 무해하니 **놓치는 것보다 겹치는 게 낫습니다.**
+주기 5초에 창 10초로 겹치게 잡습니다. 하락 간격을 1초까지 고를 수 있어 틱이 길면 자동구매가 가격을 늦게 따라옵니다. 중복 호출이 무해하니 **놓치는 것보다 겹치는 게 낫습니다.**
 
 서버가 꺼져 있던 동안의 하락과 이벤트 처리 누락은 §2.2의 복구 스캔이 메꿉니다. 마지막 실행 시각이나 별도 이벤트 큐는 저장하지 않습니다. 스캔과 더치옥션 틱이 겹쳐도 매물 행 잠금과 주문 유일성 제약으로 중복 체결되지 않습니다.
 
@@ -433,7 +433,7 @@ listing               seller_id, session_id, type(NORMAL/DUTCH), quantity,
                       price, face_value, negotiable,
                       status(AVAILABLE/RESERVED/PAYMENT_PENDING/SUSPENDED_BY_POLICY/SOLD),
                       reserved_buyer_id?, reserved_until?
-listing_dutch         start_price, floor_price, step_amount, step_interval_min, started_at
+listing_dutch         start_price, floor_price, step_amount, step_interval_sec, started_at
 payment               listing_id, agent_id?, buyer_id, payment_method_id?, unit_price,
                       quantity, shipping_fee, total_amount, institution_tx_id,
                       status(REQUESTED/UNKNOWN/SUCCEEDED/FAILED/REVIEW_REQUIRED/CANCELLED)

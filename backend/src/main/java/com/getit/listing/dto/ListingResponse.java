@@ -67,7 +67,7 @@ public record ListingResponse(
             int startPrice,
             int floorPrice,
             int stepAmount,
-            int stepIntervalMin,
+            int stepIntervalSec,
             OffsetDateTime startedAt,
             OffsetDateTime nextDropAt,
             Integer nextUnitPrice) {

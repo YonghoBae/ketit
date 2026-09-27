@@ -174,7 +174,7 @@ describe('판매자가 읽을 수 있는 말로 쓴다', () => {
  */
 describe('자동인하 매물', () => {
   const dutchRow: OwnedListing = { ...row, listingId: 72, type: 'DUTCH', currentUnitPrice: 143000, faceValue: 170000,
-    dutch: { startPrice: 150000, floorPrice: 100000, stepAmount: 1000, stepIntervalMin: 10,
+    dutch: { startPrice: 150000, floorPrice: 100000, stepAmount: 1000, stepIntervalSec: 600,
       startedAt: '2026-09-02T11:00:00+09:00', nextDropAt: '2026-09-02T12:05:00+09:00', nextUnitPrice: 142000 } }
 
   it('최저가와 다음 인하를 카운트다운으로 보인다', async () => {

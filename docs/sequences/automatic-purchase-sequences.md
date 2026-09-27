@@ -234,8 +234,8 @@ sequenceDiagram
     participant DB as MySQL
     participant PO as PaymentOrchestrator
 
-    par 더치 틱 — 1분 고정 지연
-        DT->>DB: 최근 70초 안에 하락 경계를 넘은 AVAILABLE 더치 매물 조회
+    par 더치 틱 — 5초 고정 지연
+        DT->>DB: 최근 10초 안에 하락 경계를 넘은 AVAILABLE 더치 매물 조회
         DB-->>DT: 대상 매물 0~2건
         loop 매물마다 건별 트랜잭션
             DT->>LM: onListingAvailable 매물 트리거 매칭

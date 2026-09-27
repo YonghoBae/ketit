@@ -86,8 +86,8 @@ class PerformanceShelfApiTest {
         // 더치는 금액이 아니라 건수로만 실린다(PERF-BROWSE-001). 최저가 판정에서 빠지는지 본다.
         insertListing(59303, 59201, 0, "DUTCH");
         jdbc.sql("""
-                        INSERT INTO listing_dutch(listing_id,start_price,floor_price,step_amount,step_interval_min,started_at)
-                        VALUES(59303,90000,30000,1000,60,UTC_TIMESTAMP(6))
+                        INSERT INTO listing_dutch(listing_id,start_price,floor_price,step_amount,step_interval_sec,started_at)
+                        VALUES(59303,90000,30000,1000,3600,UTC_TIMESTAMP(6))
                         """).update();
     }
 

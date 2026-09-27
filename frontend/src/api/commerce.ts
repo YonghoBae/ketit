@@ -244,7 +244,7 @@ type DutchPriceRequest = {
     startPrice: number
     floorPrice: number
     stepAmount: number
-    stepIntervalMin: number
+    stepIntervalSec: number
     startedAt: string
   }
 }

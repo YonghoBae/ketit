@@ -819,9 +819,9 @@ class PurchaseApiTest {
         long id = jdbcClient.sql("SELECT MAX(id) FROM listing").query(Long.class).single();
         jdbcClient.sql("""
                         INSERT INTO listing_dutch
-                            (listing_id, start_price, floor_price, step_amount, step_interval_min,
+                            (listing_id, start_price, floor_price, step_amount, step_interval_sec,
                              started_at)
-                        VALUES (:id, :start, 60000, :step, 60,
+                        VALUES (:id, :start, 60000, :step, 3600,
                                 DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 130 MINUTE))
                         """)
                 .param("id", id).param("start", DUTCH_START_PRICE).param("step", DUTCH_STEP)

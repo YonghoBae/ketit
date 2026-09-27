@@ -45,7 +45,7 @@ describe('listing contract', () => {
     expect(listingPayload(draft, 1, true, false)).toHaveProperty('faceValue', 132000)
   })
   it('converts normal to dutch and standing without forbidden fields', () => {
-    const draft = { ...valid, type: 'DUTCH' as const, seatType: 'STANDING' as const, startPrice: '100000', floorPrice: '60000', stepAmount: '501', stepIntervalMin: '1' }
+    const draft = { ...valid, type: 'DUTCH' as const, seatType: 'STANDING' as const, startPrice: '100000', floorPrice: '60000', stepAmount: '501', stepIntervalSec: '1' }
     expect(validateListing(draft, show, grades, original, now)).toEqual({})
     const payload = listingPayload(draft, 1, false, true, original, now)
     expect(payload).toMatchObject({ version: 7, type: 'DUTCH', seatType: 'STANDING', entryNo: [5, 7], sellerAttestedAdjacent: false, dutch: { stepAmount: 501 } })
@@ -59,7 +59,7 @@ describe('listing contract', () => {
     }
   })
   it('never includes existing dutch parameters on edit', () => {
-    const item = { ...original, type: 'DUTCH' as const, price: null, dutch: { startPrice: 100000, floorPrice: 60000, stepAmount: 1000, stepIntervalMin: 10, startedAt: '2026-09-01T00:00:00+09:00' } }
+    const item = { ...original, type: 'DUTCH' as const, price: null, dutch: { startPrice: 100000, floorPrice: 60000, stepAmount: 1000, stepIntervalSec: 600, startedAt: '2026-09-01T00:00:00+09:00' } }
     const payload = listingPayload({ ...draftFromListing(item), zone: 'B' }, 1, false, false, item)
     expect(payload).toEqual({ version: 7, zone: 'B' })
   })
@@ -160,17 +160,17 @@ describe('dutchStepOptions', () => {
 describe('dutchSchedule', () => {
   const at = Date.parse('2026-09-20T10:00:00+09:00')
   it('LIST-DUTCH-001처럼 ⌈(시작가−최저가)/하락폭⌉ 단계 × 간격 뒤 최저가에 닿는다', () => {
-    expect(dutchSchedule('100000', '60000', '10000', '10', undefined, at)).toMatchObject({ drops: 4, minutes: 40, priceAtSession: null })
-    expect(dutchSchedule('120000', '100000', '6000', '60', undefined, at)).toMatchObject({ drops: 4, minutes: 240 })
+    expect(dutchSchedule('100000', '60000', '10000', '600', undefined, at)).toMatchObject({ drops: 4, seconds: 2400, priceAtSession: null })
+    expect(dutchSchedule('120000', '100000', '6000', '3600', undefined, at)).toMatchObject({ drops: 4, seconds: 14400 })
   })
   it('공연 시작 전에 최저가에 못 닿으면 시작할 때의 가격을 준다', () => {
     // 3시간 25분 뒤 공연: ⌊205/60⌋ = 3단계 → 120,000 − 3×6,000 = 102,000원.
-    expect(dutchSchedule('120000', '100000', '6000', '60', '2026-09-20T13:25', at)?.priceAtSession).toBe(102000)
+    expect(dutchSchedule('120000', '100000', '6000', '3600', '2026-09-20T13:25', at)?.priceAtSession).toBe(102000)
     // 4시간 뒤면 닿는다.
-    expect(dutchSchedule('120000', '100000', '6000', '60', '2026-09-20T14:00', at)?.priceAtSession).toBeNull()
+    expect(dutchSchedule('120000', '100000', '6000', '3600', '2026-09-20T14:00', at)?.priceAtSession).toBeNull()
   })
   it('값이 모자라거나 최저가가 시작가보다 높으면 그리지 않는다', () => {
-    expect(dutchSchedule('', '60000', '10000', '10', undefined, at)).toBeNull()
-    expect(dutchSchedule('100000', '120000', '10000', '10', undefined, at)).toBeNull()
+    expect(dutchSchedule('', '60000', '10000', '600', undefined, at)).toBeNull()
+    expect(dutchSchedule('100000', '120000', '10000', '600', undefined, at)).toBeNull()
   })
 })

@@ -15,7 +15,7 @@ import org.springframework.stereotype.Repository;
  * 홈 DUTCH 피드의 목록 projection. 정본은 listing-api.md {@code GET /api/home/dutch-listings}와 {@code LIST-DUTCH-008}이다.
  *
  * <p>적격 판정·정렬·상한을 SQL 한 번으로 끝낸다. 정렬 축의 현재가는 {@code LIST-DUTCH-001} 수식을 SQL로 옮긴 것이며
- * 검색({@code SearchRepository})과 같은 식이다 — 초 단위 경과를 간격으로 나눈 내림은 {@link ListingPricing}의 분 단위
+ * 검색({@code SearchRepository})과 같은 식이다 — 마이크로초 경과를 간격(초)으로 나눈 내림은 {@link ListingPricing}의 초 단위
  * 계산과 같은 값을 낸다. 응답에 실리는 가격 파생값은 같은 시각으로 {@link ListingPricing}이 다시 계산한다.
  */
 @Repository
@@ -23,11 +23,11 @@ public class HomeDutchRepository {
 
     /** 적격 조건이 {@code started_at <= :now}를 보장하므로 시작 전 분기는 필요 없다. */
     private static final String CURRENT_UNIT_PRICE = """
-            CASE WHEN d.step_interval_min <= 0 OR d.step_amount <= 0
+            CASE WHEN d.step_interval_sec <= 0 OR d.step_amount <= 0
               THEN GREATEST(d.start_price, d.floor_price)
               ELSE GREATEST(d.floor_price, d.start_price - d.step_amount *
                 FLOOR(TIMESTAMPDIFF(MICROSECOND, d.started_at, :now)
-                  / (CAST(d.step_interval_min AS DECIMAL(20,0)) * 60000000))) END
+                  / (CAST(d.step_interval_sec AS DECIMAL(20,0)) * 1000000))) END
             """;
 
     private final JdbcClient jdbc;
@@ -66,7 +66,7 @@ public class HomeDutchRepository {
                 SELECT result.* FROM (
                 SELECT l.id, p.id AS performance_id, p.title, p.poster_url, s.id AS session_id, s.starts_at,
                        l.seat_type, l.seat_grade, l.floor, l.zone, l.row_no, l.quantity, l.face_value, l.status,
-                       d.start_price, d.floor_price, d.step_amount, d.step_interval_min, d.started_at,
+                       d.start_price, d.floor_price, d.step_amount, d.step_interval_sec, d.started_at,
                        u.review_score,
                 """ + CURRENT_UNIT_PRICE + """
                   AS unit_price, (
@@ -111,7 +111,7 @@ public class HomeDutchRepository {
     private Row map(ResultSet rs, int rowNum) throws SQLException {
         long listingId = rs.getLong("id");
         ListingDutch dutch = ListingDutch.of(listingId, rs.getInt("start_price"), rs.getInt("floor_price"),
-                rs.getInt("step_amount"), rs.getInt("step_interval_min"), Utc.fromDb(rs, "started_at"));
+                rs.getInt("step_amount"), rs.getInt("step_interval_sec"), Utc.fromDb(rs, "started_at"));
         return new Row(listingId, rs.getLong("performance_id"), rs.getString("title"), rs.getString("poster_url"),
                 rs.getLong("session_id"), Utc.fromDb(rs, "starts_at"), rs.getString("seat_type"),
                 rs.getString("seat_grade"), rs.getObject("floor", Integer.class), rs.getString("zone"), rs.getString("row_no"),

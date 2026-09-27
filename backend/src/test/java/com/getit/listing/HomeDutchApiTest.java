@@ -65,7 +65,7 @@ class HomeDutchApiTest {
                 """).param("id", id).param("seller", seller).param("session", session).param("status", status)
                 .param("deletedAt", deletedAt == null ? null : utc(deletedAt), java.sql.Types.TIMESTAMP).update();
         // DATETIME(6)은 UTC 벽시계로 저장된다. JPA(hibernate jdbc.time_zone=UTC)가 쓰는 것과 같은 표현으로 넣는다.
-        jdbc.sql("INSERT INTO listing_dutch(listing_id,start_price,floor_price,step_amount,step_interval_min,started_at) VALUES (:id,100000,60000,10000,10,:at)")
+        jdbc.sql("INSERT INTO listing_dutch(listing_id,start_price,floor_price,step_amount,step_interval_sec,started_at) VALUES (:id,100000,60000,10000,600,:at)")
                 .param("id", id).param("at", utc(now.minus(startedAgo))).update();
     }
 

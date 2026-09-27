@@ -244,18 +244,18 @@ class ListingValidationTest {
     @Test
     void dutchParameterRules() throws Exception {
         // 시작가가 정가를 넘는다.
-        expectRejected(dutch(140000, 60000, 10000, 10), 422, "PRICE_EXCEEDS_FACE_VALUE");
+        expectRejected(dutch(140000, 60000, 10000, 600), 422, "PRICE_EXCEEDS_FACE_VALUE");
         // 최저가가 시작가보다 크다.
-        expectRejected(dutch(100000, 120000, 10000, 10), 422, "DUTCH_PARAMS_INVALID");
+        expectRejected(dutch(100000, 120000, 10000, 600), 422, "DUTCH_PARAMS_INVALID");
         // 시작가가 1,000원 눈금을 벗어난다.
-        expectRejected(dutch(100500, 60000, 10000, 10), 422, "PRICE_UNIT_INVALID");
+        expectRejected(dutch(100500, 60000, 10000, 600), 422, "PRICE_UNIT_INVALID");
         // 최저가가 1,000원 하한 아래다.
-        expectRejected(dutch(100000, 500, 10000, 10), 422, "PRICE_UNIT_INVALID");
+        expectRejected(dutch(100000, 500, 10000, 600), 422, "PRICE_UNIT_INVALID");
         // 간격이 0이다.
         expectRejected(dutch(100000, 60000, 10000, 0), 422, "DUTCH_PARAMS_INVALID");
 
         // 최저가는 정가와 비교하지 않는다 — 시작가만 막으면 이후 모든 시점이 정가 이하다.
-        mvc.perform(request(dutch(130000, 20000, 10000, 10))).andExpect(status().isCreated());
+        mvc.perform(request(dutch(130000, 20000, 10000, 600))).andExpect(status().isCreated());
     }
 
     /** 더치에 판매가를, 일반에 더치 조건을 실으면 각각 422다. */
@@ -266,7 +266,7 @@ class ListingValidationTest {
                  "seatType":"RESERVED","seatGrade":"VIP","floor":1,"rowNo":"12","seatNumbers":[5],
                  "delivery":["PIN"],"type":"DUTCH","price":100000,
                  "dutch":{"startPrice":100000,"floorPrice":60000,"stepAmount":10000,
-                          "stepIntervalMin":10,"startedAt":"2027-09-01T15:00:00+09:00"}}
+                          "stepIntervalSec":600,"startedAt":"2027-09-01T15:00:00+09:00"}}
                 """, 422, "VALIDATION_FAILED");
 
         expectRejected("""
@@ -274,7 +274,7 @@ class ListingValidationTest {
                  "seatType":"RESERVED","seatGrade":"VIP","floor":1,"rowNo":"12","seatNumbers":[5],
                  "delivery":["PIN"],"type":"NORMAL","price":105000,
                  "dutch":{"startPrice":100000,"floorPrice":60000,"stepAmount":10000,
-                          "stepIntervalMin":10,"startedAt":"2027-09-01T15:00:00+09:00"}}
+                          "stepIntervalSec":600,"startedAt":"2027-09-01T15:00:00+09:00"}}
                 """, 422, "VALIDATION_FAILED");
     }
 
@@ -326,13 +326,13 @@ class ListingValidationTest {
                 """.formatted(PARSED, price);
     }
 
-    private static String dutch(int startPrice, int floorPrice, int stepAmount, int stepIntervalMin) {
+    private static String dutch(int startPrice, int floorPrice, int stepAmount, int stepIntervalSec) {
         return """
                 {"performanceId":%d,"sessionStartsAt":"2027-09-12T19:30:00+09:00","quantity":1,
                  "seatType":"RESERVED","seatGrade":"VIP","floor":1,"rowNo":"12","seatNumbers":[5],
                  "delivery":["PIN"],"type":"DUTCH",
-                 "dutch":{"startPrice":%d,"floorPrice":%d,"stepAmount":%d,"stepIntervalMin":%d,
+                 "dutch":{"startPrice":%d,"floorPrice":%d,"stepAmount":%d,"stepIntervalSec":%d,
                           "startedAt":"2027-09-01T15:00:00+09:00"}}
-                """.formatted(PARSED, startPrice, floorPrice, stepAmount, stepIntervalMin);
+                """.formatted(PARSED, startPrice, floorPrice, stepAmount, stepIntervalSec);
     }
 }

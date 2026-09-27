@@ -67,7 +67,7 @@ class OfferApiTest {
         listing(NEGOTIABLE, "NORMAL", 100000, 100000, true);
         listing(FIXED, "NORMAL", 100000, 100000, false);
         listing(DUTCH, "DUTCH", null, 100000, false);
-        jdbc.sql("INSERT INTO listing_dutch(listing_id,start_price,floor_price,step_amount,step_interval_min,started_at) VALUES(:id,100000,60000,10000,10,UTC_TIMESTAMP(6))").param("id", DUTCH).update();
+        jdbc.sql("INSERT INTO listing_dutch(listing_id,start_price,floor_price,step_amount,step_interval_sec,started_at) VALUES(:id,100000,60000,10000,600,UTC_TIMESTAMP(6))").param("id", DUTCH).update();
         listing(FACE_132000, "NORMAL", 132000, 132000, true);
         listing(OTHER, "NORMAL", 100000, 100000, true);
     }

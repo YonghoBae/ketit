@@ -25,14 +25,15 @@ import ChoiceChips from '../common/ChoiceChips'
 import { chipClass } from '../common/choiceChipStyles'
 import PickerField from '../common/PickerField'
 import { DatePicker, DutchPreview, FloorStepper, GradePicker, Label, NumberCells, Question, SaleTypeTiles, ShowCard, StepBar, Stepper, TimePicker, ToggleChip } from './sellControls'
-import { dateLabel, fieldClass, floorLabel, sessionLabel } from './sellControlUtils'
+import { dateLabel, fieldClass, floorLabel, intervalLabel, sessionLabel } from './sellControlUtils'
 
 /** 배송은 제공하지 않는다(2026-09-18 결정). 전달은 당사자가 PIN·현장·직접 협의로 알아서 한다. 옛 매물이 SHIPPING을 갖고 있으면 그 칩만 읽기용으로 보인다. */
 const deliveryOptions = [['PIN', '모바일 PIN'], ['ONSITE', '현장 전달'], ['OTHER', '직접 협의']] as const
 const seatTypeOptions = [['RESERVED', '지정석'], ['STANDING', '스탠딩']] as const
 /** 한 매물의 매수 상한. 서버 계약은 1 이상만 정하지만, 좌석 번호 칸이 매수만큼 생기는 화면에서 무제한은 화면을 깨뜨린다. */
 const MAX_QUANTITY = 20
-const stepIntervalOptions = [['10', '10분'], ['30', '30분'], ['60', '1시간'], ['180', '3시간'], ['1440', '하루']] as const
+/** 하락 간격(초). `1초`·`1분`은 발표 시연용이다 — 자동인하가 움직이는 모습을 짧은 시간 안에 보여야 한다(S15P21B105-396). */
+const stepIntervalOptions = [['1', '1초'], ['60', '1분'], ['600', '10분'], ['1800', '30분'], ['3600', '1시간'], ['10800', '3시간'], ['86400', '하루']] as const
 /**
  * 등록 시점의 판매 조건 409(`LIST-REG-007`). 버전 충돌과 달리 매물 쪽에는 고칠 것이 없고
  * 판매자가 설정 화면에서 조건을 채우면 같은 입력 그대로 다시 보낼 수 있다. 그래서 제출을
@@ -97,7 +98,7 @@ const stepFields: Record<number, string[]> = {
   0: ['performance', 'session'],
   // 구역이 빠져 있으면 좌석 단계가 구역 오류를 막지 않고, 제출 때 오류를 가진 단계를 못 찾아 확인 화면에 머문다.
   1: ['seatGrade', 'faceValue', 'quantity', 'floor', 'zone', 'rowNo', 'numbers'],
-  2: ['price', 'startPrice', 'floorPrice', 'stepAmount', 'stepIntervalMin', 'delivery'],
+  2: ['price', 'startPrice', 'floorPrice', 'stepAmount', 'stepIntervalSec', 'delivery'],
   3: ['description', 'form'],
 }
 const fieldOrder = Object.values(stepFields).flat()
@@ -105,7 +106,7 @@ const fieldOrder = Object.values(stepFields).flat()
 const fieldNames: Record<string, string> = {
   performance: '공연', session: '공연 회차 일시', seatGrade: '좌석 등급', faceValue: '정가', quantity: '매수',
   floor: '층', zone: '구역', rowNo: '열', price: '판매가', startPrice: '시작가', floorPrice: '최저가',
-  stepAmount: '얼마씩', stepIntervalMin: '몇분마다', delivery: '전달 방법', description: '설명',
+  stepAmount: '얼마씩', stepIntervalSec: '얼마마다', delivery: '전달 방법', description: '설명',
 }
 /** 을/를. 받침이 있으면 `을`이다(`층을`·`좌석 등급을`, `구역을`… `매수를`). */
 const objectParticle = (word: string) => {
@@ -626,12 +627,12 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
             <div className="grid gap-2"><Label>얼마씩</Label>
               <ChoiceChips label="얼마씩" options={stepChoices.map((value) => [value, Number.isFinite(Number(value)) ? won(Number(value)) : value] as const)}
                 value={draft.stepAmount} onToggle={(value) => { stepPicked.current = true; change('stepAmount', value) }} /></div>
-            <div className="grid gap-2"><Label>몇분마다</Label>
-              <ChoiceChips label="몇분마다" options={stepIntervalOptions.some(([value]) => value === draft.stepIntervalMin) ? stepIntervalOptions : [...stepIntervalOptions, [draft.stepIntervalMin, `${draft.stepIntervalMin}분`] as const]}
-                value={draft.stepIntervalMin} onToggle={(value) => change('stepIntervalMin', value)} /></div>
-            {(shown.stepAmount || shown.stepIntervalMin) && <p role="alert" className="text-sm text-red-800">{shown.stepAmount ?? shown.stepIntervalMin}</p>}
+            <div className="grid gap-2"><Label>얼마마다</Label>
+              <ChoiceChips label="얼마마다" options={stepIntervalOptions.some(([value]) => value === draft.stepIntervalSec) ? stepIntervalOptions : [...stepIntervalOptions, [draft.stepIntervalSec, intervalLabel(Number(draft.stepIntervalSec))] as const]}
+                value={draft.stepIntervalSec} onToggle={(value) => change('stepIntervalSec', value)} /></div>
+            {(shown.stepAmount || shown.stepIntervalSec) && <p role="alert" className="text-sm text-red-800">{shown.stepAmount ?? shown.stepIntervalSec}</p>}
           </fieldset>
-          <DutchPreview startPrice={draft.startPrice} floorPrice={draft.floorPrice} stepAmount={draft.stepAmount} stepIntervalMin={draft.stepIntervalMin}
+          <DutchPreview startPrice={draft.startPrice} floorPrice={draft.floorPrice} stepAmount={draft.stepAmount} stepIntervalSec={draft.stepIntervalSec}
             session={lockedDutch ? undefined : draft.session} />
           <p className="text-xs text-ink-secondary">{lockedDutch ? '진행 중인 자동인하는 가격 조건을 바꿀 수 없어요.' : '등록 후에는 가격 조건을 바꿀 수 없어요.'}</p>
         </>}

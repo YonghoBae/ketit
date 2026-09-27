@@ -292,13 +292,15 @@ describe('listing registration and editing', () => {
     // 선택지는 시작가 120,000원의 약 1%·2%·5%·10%다(1,000원 단위 반올림).
     expect(within(screen.getByRole('radiogroup', { name: '얼마씩' })).getAllByRole('radio').map((chip) => chip.textContent)).toEqual(['1,000원', '2,000원', '6,000원', '12,000원'])
     fireEvent.click(screen.getByRole('radio', { name: '6,000원' }))
+    // 간격은 초 단위이고 맨 앞 `1초`·`1분`은 시연용이다.
+    expect(within(screen.getByRole('radiogroup', { name: '얼마마다' })).getAllByRole('radio').map((chip) => chip.textContent)).toEqual(['1초', '1분', '10분', '30분', '1시간', '3시간', '하루'])
     fireEvent.click(screen.getByRole('radio', { name: '1시간' }))
     expect(screen.getByRole('status')).toHaveTextContent('약 4시간 뒤 최저가 100,000원까지 내려가요')
     expect(screen.getByRole('status')).toHaveTextContent('1시간마다 6,000원씩 · 4번 내려요')
     next()
     fireEvent.click(await screen.findByRole('button', { name: '판매 등록하기' }))
     await screen.findByRole('heading', { name: '판매 관리' })
-    expect(listingWorkspace.create).toHaveBeenCalledWith('mock-token', expect.objectContaining({ type: 'DUTCH', dutch: expect.objectContaining({ startPrice: 120000, floorPrice: 100000, stepAmount: 6000, stepIntervalMin: 60 }) }), expect.any(String))
+    expect(listingWorkspace.create).toHaveBeenCalledWith('mock-token', expect.objectContaining({ type: 'DUTCH', dutch: expect.objectContaining({ startPrice: 120000, floorPrice: 100000, stepAmount: 6000, stepIntervalSec: 3600 }) }), expect.any(String))
   })
   it('blocks registration when account, card or seller status is not eligible', async () => {
     vi.mocked(listingWorkspace.eligibility).mockResolvedValue({ userId: 1, verifiedAccount: false, activeCard: false, sellerStatus: 'TEMPORARILY_SUSPENDED' })

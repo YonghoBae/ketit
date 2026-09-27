@@ -97,7 +97,7 @@ class RecentListingApiTest {
                   'AVAILABLE',0,:createdAt,:createdAt)
                 """).param("id", id).param("seller", SELLER).param("session", FUTURE_SESSION)
                 .param("createdAt", utc(createdAt)).update();
-        jdbc.sql("INSERT INTO listing_dutch(listing_id,start_price,floor_price,step_amount,step_interval_min,started_at) VALUES (:id,100000,60000,10000,10,:at)")
+        jdbc.sql("INSERT INTO listing_dutch(listing_id,start_price,floor_price,step_amount,step_interval_sec,started_at) VALUES (:id,100000,60000,10000,600,:at)")
                 .param("id", id).param("at", utc(startedAt)).update();
         return id;
     }

@@ -13,7 +13,7 @@ type DemoListing = Listing & { deletedAt: string | null }
 let items: DemoListing[] = [
   { ...base, deletedAt: null },
   { ...base, listingId: 7102, type: 'DUTCH', price: null, negotiable: false, deletedAt: null,
-    dutch: { startPrice: 100000, floorPrice: 60000, stepAmount: 1000, stepIntervalMin: 10, startedAt: new Date().toISOString() } },
+    dutch: { startPrice: 100000, floorPrice: 60000, stepAmount: 1000, stepIntervalSec: 600, startedAt: new Date().toISOString() } },
   { ...base, listingId: 7103, status: 'SOLD', deletedAt: null },
   { ...base, listingId: 7104, deletedAt: new Date().toISOString() },
 ]

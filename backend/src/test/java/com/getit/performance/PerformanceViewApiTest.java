@@ -387,8 +387,8 @@ class PerformanceViewApiTest {
         insertListing(listingId, sessionId, 30000);
         jdbc.sql("UPDATE listing SET type = 'DUTCH', price = NULL WHERE id = :id").param("id", listingId).update();
         jdbc.sql("""
-                        INSERT INTO listing_dutch(listing_id,start_price,floor_price,step_amount,step_interval_min,started_at)
-                        VALUES (:id,30000,10000,1000,10,UTC_TIMESTAMP(6))
+                        INSERT INTO listing_dutch(listing_id,start_price,floor_price,step_amount,step_interval_sec,started_at)
+                        VALUES (:id,30000,10000,1000,600,UTC_TIMESTAMP(6))
                         """).param("id", listingId).update();
         return id;
     }

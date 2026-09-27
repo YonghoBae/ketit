@@ -722,7 +722,7 @@ describe('티켓 상세에서 들어온 자동구매 등록', () => {
     faceValue: 50000, currentUnitPrice: 12000, discountRate: 76, negotiable: false, offerAvailable: false,
     minOfferedPrice: null, remainingOfferCount: null, description: null, status: 'AVAILABLE', version: 0,
     createdAt: '2026-09-23T10:00:00+09:00', pricedAt: '2026-09-23T10:00:00+09:00',
-    dutch: { startPrice: 40000, floorPrice: 1000, stepAmount: 1000, stepIntervalMin: 10, startedAt: '2026-09-23T09:00:00+09:00', nextDropAt: '2026-09-23T10:10:00+09:00', nextUnitPrice: 11000 },
+    dutch: { startPrice: 40000, floorPrice: 1000, stepAmount: 1000, stepIntervalSec: 600, startedAt: '2026-09-23T09:00:00+09:00', nextDropAt: '2026-09-23T10:10:00+09:00', nextUnitPrice: 11000 },
   }
 
   function stubApi(requests: { url: string; init?: RequestInit }[]) {

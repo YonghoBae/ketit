@@ -285,7 +285,7 @@ class PerformanceListingBrowseApiTest {
                   '["PIN"]',NULL,100000,FALSE,'AVAILABLE',0,'2026-09-01 00:00:00','2026-09-01 00:00:00')
                 """).param("id", id).param("session", session).update();
         jdbc.sql("""
-                INSERT INTO listing_dutch VALUES (:id,50000,15000,5000,10,DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 51 MINUTE))
+                INSERT INTO listing_dutch VALUES (:id,50000,15000,5000,600,DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 51 MINUTE))
                 """).param("id", id).update();
     }
 }

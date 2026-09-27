@@ -14,6 +14,6 @@ public record DutchPayload(
         Integer startPrice,
         Integer floorPrice,
         Integer stepAmount,
-        Integer stepIntervalMin,
+        Integer stepIntervalSec,
         OffsetDateTime startedAt) {
 }

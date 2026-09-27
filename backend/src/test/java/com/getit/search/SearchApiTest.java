@@ -122,7 +122,7 @@ class SearchApiTest {
         listing(1, 56002, 30000); listing(2, 56002, 30000);
         jdbc.sql("UPDATE listing SET type = 'DUTCH', price = NULL WHERE id = 2").update();
         jdbc.sql("""
-                INSERT INTO listing_dutch VALUES (2,50000,15000,5000,10,DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 51 MINUTE))
+                INSERT INTO listing_dutch VALUES (2,50000,15000,5000,600,DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 51 MINUTE))
                 """).update();
         mvc.perform(get("/api/search/listings"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].listingId").value(2))
@@ -139,7 +139,7 @@ class SearchApiTest {
         listing(1, 56002, 90000); listing(2, 56002, 100000); listing(3, 56002, 110000); listing(4, 56002, 30000);
         jdbc.sql("UPDATE listing SET type = 'DUTCH', price = NULL WHERE id = 4").update();
         // 시작가 130,000원, 10분마다 5,000원. 75분 지났으니 7번 내려 95,000원이다.
-        jdbc.sql("INSERT INTO listing_dutch VALUES (4,130000,50000,5000,10,DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 75 MINUTE))").update();
+        jdbc.sql("INSERT INTO listing_dutch VALUES (4,130000,50000,5000,600,DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 75 MINUTE))").update();
         mvc.perform(get("/api/search/listings").param("maxUnitPrice", "100000")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(3))
                 .andExpect(jsonPath("$.items[0].listingId").value(1))
@@ -191,7 +191,7 @@ class SearchApiTest {
     void dutchTickBoundaryUsesFloorNotRounding() {
         listing(1, 56002, 30000);
         jdbc.sql("UPDATE listing SET type = 'DUTCH', price = NULL WHERE id = 1").update();
-        jdbc.sql("INSERT INTO listing_dutch VALUES (1,50000,15000,5000,10,'2026-09-01 00:00:00')").update();
+        jdbc.sql("INSERT INTO listing_dutch VALUES (1,50000,15000,5000,600,'2026-09-01 00:00:00')").update();
         SearchFilters empty = SearchQuery.filters(java.util.Map.of(), true);
         assertThat(repository.search(empty, null, 20, Instant.parse("2026-09-01T00:09:59.999999Z")).getFirst().listing().unitPrice()).isEqualTo(50000);
         assertThat(repository.search(empty, null, 20, Instant.parse("2026-09-01T00:10:00Z")).getFirst().listing().unitPrice()).isEqualTo(45000);

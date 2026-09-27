@@ -37,7 +37,7 @@
 | LIST-REG-003 | A STANDING listing additionally requires exactly one entry number per ticket and rejects floor and row number. |
 | LIST-REG-004 | Zone and description are optional for both seat types and an absent zone is never substituted with a placeholder. |
 | LIST-REG-005 | Session is a mandatory registration field whose acquisition is canonical in PERF-SESSION-003, and its start time is validated by PERF-SESSION-005 and PERF-SESSION-007. |
-| LIST-REG-006 | A NORMAL listing stores price and a negotiable flag; a DUTCH listing stores start price, floor price, step amount, step interval, and start time in listing_dutch. |
+| LIST-REG-006 | A NORMAL listing stores price and a negotiable flag; a DUTCH listing stores start price, floor price, step amount, step interval in seconds, and start time in listing_dutch. |
 | LIST-REG-007 | Listing registration is rejected unless the seller already has a verified linked account and an active payment method (ACC-BANK-005 and ESCROW-PT-001 are canonical for why each is required). |
 | LIST-REG-008 | Registration bounds: quantity is an integer from 1 to 20, floor is an integer from -10 to 99, every seat number and entry number is a positive integer, and face value is at most 100,000,000 won; a violation is 422 VALIDATION_FAILED with the offending field named. |
 | LIST-REG-009 | Listing registration requires an Idempotency-Key and follows the shared idempotency contract (trade-api.md §1.5): the same key with the same body replays the original response without creating a second listing, and the same key with a different body is 409 IDEMPOTENCY_KEY_REUSED. |
@@ -54,8 +54,8 @@
 | LIST-DUTCH-001 | The current Dutch unit price is computed as max(floor price, start price - step amount x floor((now - start time) / step interval)) and is never written back to the database. |
 | LIST-DUTCH-002 | No Dutch price history table exists. |
 | LIST-DUTCH-003 | Lowest-price sorting evaluates the same Dutch formula as a SQL expression rather than a stored price column. |
-| LIST-DUTCH-004 | A @Scheduled(fixedDelay = 60_000) tick selects AVAILABLE Dutch listings that crossed a drop boundary within the last 70 seconds and invokes matching once per listing in its own transaction. |
-| LIST-DUTCH-005 | The 70-second window deliberately overlaps the 60-second period, and no last-run timestamp or event queue is stored. |
+| LIST-DUTCH-004 | A 5-second fixed-delay tick selects AVAILABLE Dutch listings that crossed a drop boundary within the last lookup window and invokes matching once per listing in its own transaction. |
+| LIST-DUTCH-005 | The lookup window is the tick period plus 5 seconds so that consecutive ticks deliberately overlap, and no last-run timestamp or event queue is stored. |
 | LIST-DUTCH-006 | Drops that occurred while the server was down are picked up by the recovery scan instead of a catch-up replay. |
 | LIST-DUTCH-007 | Dutch parameters and listing type cannot be edited after the auction has started. |
 | LIST-DUTCH-008 | The public home Dutch feed returns up to the requested limit of active sellable Dutch listings, ordering listings still dropping ahead of those at their floor price and then by current unit price, seller rating, and listing ID, with one server pricing timestamp for the whole response. |
@@ -225,20 +225,20 @@ listing   = AVAILABLE, RESERVED, PAYMENT_PENDING, SUSPENDED_BY_POLICY, SOLD
 ### 7.2 하락 틱
 
 ```java
-@Scheduled(fixedDelay = 60_000)
+@Scheduled(fixedDelayString = "${getit.scheduling.listing-interval:PT5S}")
 void tick() {
-    for (Long id : dutchRepo.findRecentlyDropped()) {   // 최근 70초 내 하락 경계를 넘긴 AVAILABLE 더치
+    for (Long id : dutchRepo.findRecentlyDropped()) {   // 최근 한 창(10초) 안에 하락 경계를 넘긴 AVAILABLE 더치
         self.onListingAvailable(id);                    // 건별 트랜잭션
     }
 }
 ```
 
-- **LIST-DUTCH-004** `@Scheduled(fixedDelay = 60_000)` 틱은 최근 70초 안에 하락 경계를 넘긴 `AVAILABLE` 더치 매물만 골라 매물 하나마다 별도 트랜잭션으로 매칭을 호출한다.
-  - 경계 판정은 SQL 한 줄이다. LIST-DUTCH-001 수식으로 계산한 단가가 70초 전과 지금이 다른 매물만 대상이며, 대부분의 분에는 0~2건이다. 구간 번호 `⌊경과분 / 간격⌋`이 아니라 단가를 비교하는 이유는 최저가다 — 최저가에 닿은 뒤에는 구간 번호가 늘어도 단가가 그대로이므로 하락이 아니고, 그 매물은 복구 스캔(LIST-DUTCH-006)이 맡는다.
+- **LIST-DUTCH-004** 5초 고정 지연 틱(`getit.scheduling.listing-interval`)은 최근 한 조회 창 안에 하락 경계를 넘긴 `AVAILABLE` 더치 매물만 골라 매물 하나마다 별도 트랜잭션으로 매칭을 호출한다.
+  - 경계 판정은 SQL 한 줄이다. LIST-DUTCH-001 수식으로 계산한 단가가 한 창 전과 지금이 다른 매물만 대상이며, 대부분의 틱에는 0~2건이다. 구간 번호 `⌊경과초 / 간격⌋`이 아니라 단가를 비교하는 이유는 최저가다 — 최저가에 닿은 뒤에는 구간 번호가 늘어도 단가가 그대로이므로 하락이 아니고, 그 매물은 복구 스캔(LIST-DUTCH-006)이 맡는다.
   - `AVAILABLE`이 아닌 더치 매물은 대상에서 제외한다. 매칭 함수 첫 줄에서 어차피 걸러지지만 조회 단계에서 빼는 편이 짧다.
   - 한 매물의 트랜잭션이 실패해도 같은 틱의 나머지 매물 처리를 중단하지 않는다.
-- **LIST-DUTCH-005** 조회 창을 주기(60초)보다 긴 70초로 잡아 연속한 두 틱의 대상이 겹치도록 하고, 마지막 실행 시각이나 별도 이벤트 큐를 저장하지 않는다.
-  - 매칭 함수는 매물 행을 잠그고 `AVAILABLE`이 아니면 즉시 종료하므로 같은 매물에 두 번 호출돼도 주문이 두 개 생기지 않는다. **중복 호출이 무해하니 놓치는 것보다 겹치는 게 낫다.** 반대로 창을 정확히 60초로 잡으면 스케줄러 지연 한 번에 하락 한 칸이 통째로 사라진다.
+- **LIST-DUTCH-005** 조회 창을 주기(5초)보다 5초 긴 10초로 잡아 연속한 두 틱의 대상이 겹치도록 하고, 마지막 실행 시각이나 별도 이벤트 큐를 저장하지 않는다.
+  - 매칭 함수는 매물 행을 잠그고 `AVAILABLE`이 아니면 즉시 종료하므로 같은 매물에 두 번 호출돼도 주문이 두 개 생기지 않는다. **중복 호출이 무해하니 놓치는 것보다 겹치는 게 낫다.** 반대로 창을 주기와 똑같이 잡으면 스케줄러 지연 한 번에 하락 한 칸이 통째로 사라진다.
 - **LIST-DUTCH-006** 서버가 꺼져 있던 동안 지나간 하락은 밀린 틱을 되돌려 실행하지 않고 `AVAILABLE` 매물 복구 스캔이 메꾼다.
   - 복구 스캔은 `AP-MATCH-001`이 정본이다. 재시작 후 첫 스캔이 그 매물을 다시 검사할 때 가격은 이미 수식으로 정확하므로, 놓친 하락 횟수를 따로 셀 필요가 없다.
 - **LIST-DUTCH-007** 옥션이 시작된 뒤에는 시작가·최저가·하락폭·하락간격·시작시각과 매물유형을 수정할 수 없다.
@@ -307,7 +307,7 @@ void tick() {
   - 가드를 매칭 선별이 아니라 `listing.status` 쓰기에 두는 이유는, 매칭 후보 선별(`AP-MATCH-004`)이 `listing.status`만 읽고 수동 구매(`ESCROW-BUY-001`)와 검색 결과(`SRCH-FLT-006`)도 같은 컬럼을 읽기 때문이다. 상태 컬럼을 진실로 유지하면 그 세 곳을 고칠 필요가 없다.
   - 이 쓰기는 복귀를 수행하는 트랜잭션 안에서 함께 일어난다. 별도 스캔이나 보정 배치를 두지 않는다.
 
-- **LIST-STATE-008** 회차 경과 매물 비활성 스케줄러는 `@Scheduled(fixedDelay = 60_000)` 주기로 `AVAILABLE` 상태이고 `deleted_at`이 NULL이면서 지목한 회차의 `starts_at`이 이미 지난 매물을 찾아, `LIST-STATE-003`이 정의한 것과 **같은 삭제·비활성 처리**(`deleted_at = now`)를 적용한다.
+- **LIST-STATE-008** 회차 경과 매물 비활성 스케줄러는 더치 틱(`LIST-DUTCH-004`)과 같은 5초 틱에서 `AVAILABLE` 상태이고 `deleted_at`이 NULL이면서 지목한 회차의 `starts_at`이 이미 지난 매물을 찾아, `LIST-STATE-003`이 정의한 것과 **같은 삭제·비활성 처리**(`deleted_at = now`)를 적용한다.
   - 새 `listing.status` 값을 만들지 않고 기존 `listing.status`도 바꾸지 않는다. 비활성 처리된 매물은 `deleted_at`이 non-null이 되며, 매칭 후보 선별(`AP-MATCH-004`)·수동 구매(`ESCROW-BUY-001`)·검색 결과(`SRCH-FLT-006`) 세 곳이 `listing.status = 'AVAILABLE'`과 함께 `deleted_at IS NULL`을 읽으므로 이 매물을 동시에 보지 않게 된다. 회차가 지난 것은 정책 위반이 아니므로 `SUSPENDED_BY_POLICY`로 적지 않는다.
   - 대상은 `AVAILABLE`뿐이다. `RESERVED`와 `PAYMENT_PENDING`은 10분 예약이나 카드 승인이 진행 중인 매물이므로 스케줄러가 건드리지 않고 각자의 규칙대로 끝맺는다. 그 결과 매물이 다시 `AVAILABLE`로 돌아오면 다음 회차 경과 스캔이 그때 집어간다. `SUSPENDED_BY_POLICY`와 `SOLD`는 이미 `AVAILABLE`이 아니므로 대상이 아니다.
   - 등록 시점 검증(`PERF-SESSION-007`)과 이 스케줄러가 짝을 이룬다. 전자는 지난 회차로 새 매물이 들어오는 것을 막고, 후자는 등록 이후 시간이 흘러 회차가 지나간 기존 매물을 유통에서 뺀다. 둘 중 하나만으로는 구멍이 남는다.
@@ -368,8 +368,8 @@ void tick() {
 | AC-LIST-DUTCH-001 | 시작가 100,000·최저가 60,000·하락폭 10,000·간격 10분·시작 후 25분 경과한 더치 매물 | 매물 상세를 조회 | 현재가 80,000원이 계산으로 반환되고 조회 전후로 `listing`·`listing_dutch`에 UPDATE가 발생하지 않음 |
 | AC-LIST-DUTCH-002 | 여러 번 하락한 더치 매물 | 스키마와 하락 이력을 확인 | 가격 이력 테이블이 존재하지 않고, 시작가·하락폭·간격·시작시각으로 과거 임의 시점 가격을 재계산할 수 있음 |
 | AC-LIST-DUTCH-003 | 현재가 80,000원 더치 매물과 90,000원·70,000원 일반매물 | 낮은가격순 정렬로 목록을 조회 | 70,000 → 80,000 → 90,000 순으로 반환되고 정렬 키가 저장된 더치 가격 컬럼이 아닌 SQL 수식 |
-| AC-LIST-DUTCH-004 | 최근 70초 안에 하락 경계를 넘긴 `AVAILABLE` 더치 2건, 경계를 넘지 않은 1건, 이미 `SOLD`인 1건 | 틱이 1회 실행됨 | 대상 2건에만 매칭이 각각 별도 트랜잭션으로 1회씩 호출되고, 한 건이 예외로 롤백돼도 나머지 한 건은 정상 처리 |
-| AC-LIST-DUTCH-005 | 같은 하락 경계가 연속한 두 틱의 70초 창에 모두 걸리는 더치 매물 | 두 틱이 연달아 실행됨 | 매칭이 2회 호출되지만 `order`는 최대 1건, 마지막 실행 시각이나 이벤트 큐 행이 생성되지 않음 |
+| AC-LIST-DUTCH-004 | 최근 한 조회 창(10초) 안에 하락 경계를 넘긴 `AVAILABLE` 더치 2건, 경계를 넘지 않은 1건, 이미 `SOLD`인 1건 | 틱이 1회 실행됨 | 대상 2건에만 매칭이 각각 별도 트랜잭션으로 1회씩 호출되고, 한 건이 예외로 롤백돼도 나머지 한 건은 정상 처리 |
+| AC-LIST-DUTCH-005 | 같은 하락 경계가 연속한 두 틱의 10초 창에 모두 걸리는 더치 매물 | 두 틱이 연달아 실행됨 | 매칭이 2회 호출되지만 `order`는 최대 1건, 마지막 실행 시각이나 이벤트 큐 행이 생성되지 않음 |
 | AC-LIST-DUTCH-006 | 하락 3회분 동안 서버가 중단됐던 더치 매물 | 서버 재시작 후 복구 스캔이 실행됨 | 밀린 3회 틱을 재생하지 않고 스캔이 현재 계산가로 매칭을 1회 실행 |
 | AC-LIST-DUTCH-007 | 시작된 더치 매물 | 하락폭을 5,000원으로 바꾸는 수정과 `NORMAL`로 바꾸는 수정을 각각 요청 | 두 요청 모두 409이고 `listing_dutch` 값과 `listing.type`이 변경되지 않음 |
 | AC-LIST-DUTCH-008 | 현재가가 서로 다른 활성 더치, 내려가는 중인 매물보다 싼 최저가 도달 더치, 같은 공연의 다른 매물 2건, `SOLD`·숨김·정책 정지·지난 회차 매물과 평점 `NULL` 판매자가 섞여 있음 | 공개 홈 피드를 `limit=3`으로 조회 | 제외 대상은 반환되지 않고 최저가 도달 및 같은 공연 매물은 포함되며, 전체 적격 집합에서 최저가 도달 여부 오름차순(내려가는 중이 먼저) → 현재가 오름차순 → 판매자 평점 내림차순(`NULL` 마지막) → listingId 오름차순으로 고른 최대 3건과 공통 `pricedAt`이 반환되고, 더 싼 최저가 도달 매물이 내려가는 중인 매물보다 뒤에 오며 listingId 중복이 없음 |
@@ -397,6 +397,6 @@ void tick() {
 
 1. **더치 계수 수정 금지(`LIST-DUTCH-007`)** — 원본은 진행 중 더치 매물의 수정 가능 여부를 적지 않았다. 가격이 시간의 함수이고 이력을 저장하지 않는다는 §2.1의 전제를 지키려면 계수는 시작 후 불변이어야 하므로 수정 불가로 확정했다.
 2. **판매자 수정·삭제의 허용 상태(`LIST-STATE-002`·`LIST-STATE-003`)** — 원본은 매물 수정이 매칭을 촉발한다고만 적고 어떤 상태에서 허용되는지는 적지 않았다. `RESERVED`·`PAYMENT_PENDING`·`SOLD`에서의 변경은 진행 중인 결제·예약의 스냅샷 근거를 흔들므로 `AVAILABLE` 한 상태로 한정했다. 단 `description`만 바꾸는 요청은 이 제한에서 뺐다(`LIST-STATE-002`) — 오타·설명 보완처럼 거래 조건과 무관한 실수를 고치자고 판매자가 예약·결제가 끝날 때까지 기다리게 하는 것은 지나치다고 판단했다. 가격·수량·좌석처럼 스냅샷에 실리는 필드는 여전히 `AVAILABLE`로만 한정한다.
-3. **회차 경과 매물 비활성 스케줄러의 주기(`LIST-STATE-008`)** — 원본 설계 문서는 회차가 지난 매물을 언제 유통에서 빼는지도, 그 스캔 주기도 적지 않는다. 지난 회차 매물이 계속 팔리면 구매자가 쓸 수 없는 티켓을 사고 그 주문은 `AP-ORDER-003`의 분쟁 기간(공연 시작 +24시간)이 이미 끝난 채로 생기므로 비활성 처리는 있어야 한다. 주기는 이 문서가 더치 틱(`LIST-DUTCH-004`)에 이미 쓰고 있는 1분(`fixedDelay = 60_000`)을 그대로 재사용하는 것으로 확정했다. 새 주기 상수를 만들 이유가 없고, 회차 경과 판정에 1분 미만의 정밀도가 필요하지 않다.
+3. **회차 경과 매물 비활성 스케줄러의 주기(`LIST-STATE-008`)** — 원본 설계 문서는 회차가 지난 매물을 언제 유통에서 빼는지도, 그 스캔 주기도 적지 않는다. 지난 회차 매물이 계속 팔리면 구매자가 쓸 수 없는 티켓을 사고 그 주문은 `AP-ORDER-003`의 분쟁 기간(공연 시작 +24시간)이 이미 끝난 채로 생기므로 비활성 처리는 있어야 한다. 주기는 더치 틱(`LIST-DUTCH-004`)과 같은 틱을 공유하는 것으로 확정했다. 새 주기 상수를 만들 이유가 없다. 더치 틱이 5초로 줄면서 이 스캔도 5초마다 돌지만 `ix_listing_recovery`를 타는 조회라 부담이 없다.
 4. **배송비 입력 필드에 대한 응답(`LIST-DELIV-002`)** — 원본은 배송비가 플랫폼 상수라고만 적었다. 값을 조용히 무시하면 판매자가 반영됐다고 오해하므로 거절하는 쪽을 택했고, 스키마에 없는 필드이므로 `escrow-order-requirements.md` §1.2 (a)의 400을 적용한다.
 5. **매물 가격의 1,000원 단위와 1,000원 하한(`LIST-PRICE-006`)** — 원본 설계 문서는 `listing.price`와 더치 시작가·최저가에 어떤 단위도 하한도 걸지 않는다. 그런데 `AP-PAY-002`는 "단가가 1,000원 단위이고 `quantity >= 1`이면 `total_amount >= 2`"라는 불변식을 근거로, 정확히 1원인 제공자 이력 항목을 GETIT 주문이 아닌 것으로 걸러낸다. 이 전제(단가가 1,000원 단위라는 것)를 실제로 강제하는 규칙이 어느 문서에도 없었다. 그 상태로는 1원짜리 매물 하나만 등록돼도 이 불변식이 깨져 대사 기준이 모호해진다. 그래서 이미 확정돼 있던 가격제안 단가의 1,000원 단위 조건(`OFFER-OFFER-004`)과 같은 눈금을 공개가격에도 그대로 적용하기로 했다. 즉 이 규칙 자체는 원본에 없던 것을 대사 불변식을 지키려고 새로 채택한 것이고, 값(1,000원)만은 원본이 이미 다른 곳에서 쓰던 상수를 그대로 가져온 것이다.
