@@ -160,4 +160,15 @@ class OpenAiSearchClientTest {
 
         assertThat(order).containsExactly(1, 2);
     }
+
+    /** SRCH-BOT-010: 주는 월요일에 시작한다. 일요일의 '이번 주말'은 오늘 하루이고 '다음 주'는 다음 월~일이다. */
+    @Test
+    void relativeDatesStartWeeksOnMonday() {
+        assertThat(OpenAiSearchClient.relativeDates(java.time.Instant.parse("2026-09-27T06:00:00Z")))
+                .contains("오늘 2026-09-27(일)", "이번 주 2026-09-27~2026-09-27", "이번 주말 2026-09-27~2026-09-27",
+                        "다음 주 2026-09-28~2026-10-04", "다음 주말 2026-10-03~2026-10-04", "다음 달 2026-10-01~2026-10-31");
+        assertThat(OpenAiSearchClient.relativeDates(java.time.Instant.parse("2026-09-10T12:00:00Z")))
+                .contains("오늘 2026-09-10(목)", "이번 주말 2026-09-12~2026-09-13", "다음 주 2026-09-14~2026-09-20",
+                        "다음 주말 2026-09-19~2026-09-20", "이번 달 2026-09-10~2026-09-30");
+    }
 }
