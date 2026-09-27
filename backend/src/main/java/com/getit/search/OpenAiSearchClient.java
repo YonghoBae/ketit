@@ -120,9 +120,9 @@ public class OpenAiSearchClient {
                     배우·가수·연주자 이름('조승우', '아이유')은 performanceQuery에 넣는다. 서버가 공연명과 출연진을 함께 대조한다.
                     자동구매 등록/구매 실행/상담/SQL 생성 요청은 모든 조건을 비우고 unsupportedExpressions에 해당 표현만 넣는다.
                     '구매'가 포함돼도 단순히 매물을 찾아달라는 문장은 검색이다.
-                    상대 날짜는 아래 현재 시각, Asia/Seoul 기준으로 YYYY-MM-DD 절대 범위로 변환한다.
-                    '이번 주'·'이번 달'처럼 지금이 속한 기간은 오늘부터 그 기간의 끝까지다 — 지나간 날짜는 넣지 않는다.
-                    '이번 주말'은 기간이 아니라 그 주의 토요일과 일요일이므로 오늘부터로 넓히지 않는다.
+                    상대 날짜는 YYYY-MM-DD 절대 범위로 바꾼다. 맨 아래 '기준 날짜'에 있는 표현은 그 범위를 그대로 쓰고
+                    요일을 직접 계산하지 않는다. 표에 없는 날짜만 현재 시각(Asia/Seoul)으로 계산하며, 지나간 날짜는 넣지 않는다.
+                    날짜로 바꾼 표현('주말'·'다음 주' 등)은 unsupportedExpressions에 넣지 않는다.
                     MORNING=[00:00,12:00), AFTERNOON=[12:00,18:00), EVENING=[18:00,24:00).
                     '오전'은 MORNING, '낮'·'오후'는 AFTERNOON, '저녁'·'밤'은 EVENING이다.
                     시간대는 공연 시각을 가리키는 말일 때만 넣는다 — '점심 뭐 먹지'처럼 공연과 무관한 문장에서는 넣지 않는다.
@@ -133,9 +133,9 @@ public class OpenAiSearchClient {
                     주제가 없으면 null이다.
                     조건이 없으면 배열은 [], 스칼라는 null, adjacentOnly=false, sort=PRICE_ASC다.
                     현재 시각(Asia/Seoul):
-                    """ + Kst.format(now) + (catalog == null ? "" : "\n" + catalog);
+                    """ + Kst.format(now) + "\n" + relativeDates(now) + (catalog == null ? "" : "\n" + catalog);
             Map<String, Object> payload = Map.of(
-                    "model", model, "store", false, "reasoning", Map.of("effort", "none"),
+                    "model", model, "store", false, "reasoning", Map.of("effort", "none"), "temperature", 0,
                     "max_output_tokens", 1400, "instructions", prompt,
                     "input", List.of(Map.of("role", "user", "content", query)),
                     "text", Map.of("format", Map.of("type", "json_schema", "name", "search_slots",
@@ -190,7 +190,8 @@ public class OpenAiSearchClient {
     /**
      * 주제 재정렬({@code SRCH-BOT-022}). 후보를 {@code [0] 제목 (장르): 줄거리} 목록으로 넘기고 맞는 순서대로
      * 순번을 받는다. 모델은 순번만 돌려주고 식별자를 만들지 않는다({@code SRCH-BOT-004}). 목록 밖 순번과
-     * 중복은 버린다. 실패하면 null이다 — 호출자가 임베딩 순서로 물러난다({@code SRCH-BOT-024}).
+     * 중복은 버린다. 실패하면 null이다 — 호출자가 주제를 {@code UNAVAILABLE}로 뺀다({@code SRCH-BOT-024}).
+     * temperature 0: 기본 샘플링이면 같은 질문·같은 후보에서 고른 수가 8~12개로 오갔다(2026-09-27, 4회).
      */
     List<Integer> rank(String query, List<String> candidates, Duration limit) {
         if (apiKey == null || apiKey.isBlank() || candidates.isEmpty()) return null;
@@ -205,7 +206,7 @@ public class OpenAiSearchClient {
             Map<String, Object> schema = Map.of("type", "object", "additionalProperties", false, "required", List.of("picks"),
                     "properties", Map.of("picks", Map.of("type", "array", "items", pick)));
             Map<String, Object> payload = Map.of(
-                    "model", model, "store", false, "reasoning", Map.of("effort", "none"), "max_output_tokens", 1500,
+                    "model", model, "store", false, "reasoning", Map.of("effort", "none"), "temperature", 0, "max_output_tokens", 1500,
                     "instructions", "사용자 요청의 줄거리·분위기·주제에 맞는 공연을 고른다. 뮤지컬·연극·무용의 내용은 후보의 줄거리·소개 "
                             + "문장만 근거로 한다. 가수·연주자·악단의 음악 스타일(발라드·록·아이돌 등)은 널리 알려진 사실을 써도 된다. "
                             + "모르는 것은 추측하지 않는다. "
@@ -249,6 +250,26 @@ public class OpenAiSearchClient {
     static boolean quotes(String candidate, String evidence) {
         String quote = evidence.replaceAll("\\s+", "");
         return quote.length() >= 2 && candidate.replaceAll("\\s+", "").contains(quote);
+    }
+
+    /**
+     * 상대 날짜 기준표(SRCH-BOT-010). 모델에게 요일 계산을 맡기면 일요일에 '이번 주말'을 다음 주 토·일로 잡았다
+     * (2026-09-27 실측). 주는 월요일에 시작한다. 지금이 속한 기간은 오늘부터다.
+     */
+    static String relativeDates(Instant now) {
+        java.time.LocalDate today = Kst.at(now).toLocalDate();
+        java.time.LocalDate sunday = today.with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.SUNDAY));
+        java.time.LocalDate saturday = sunday.minusDays(1);
+        java.time.LocalDate nextMonth = today.plusMonths(1).withDayOfMonth(1);
+        java.util.function.BiFunction<java.time.LocalDate, java.time.LocalDate, String> range = (a, b) -> a + "~" + b;
+        String weekday = today.getDayOfWeek().getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.KOREAN);
+        return "기준 날짜: 오늘 " + today + "(" + weekday + "), 내일 " + today.plusDays(1) + ", 모레 " + today.plusDays(2)
+                + ", 이번 주 " + range.apply(today, sunday)
+                + ", 이번 주말 " + range.apply(saturday.isBefore(today) ? today : saturday, sunday)
+                + ", 다음 주 " + range.apply(sunday.plusDays(1), sunday.plusDays(7))
+                + ", 다음 주말 " + range.apply(saturday.plusDays(7), sunday.plusDays(7))
+                + ", 이번 달 " + range.apply(today, nextMonth.minusDays(1))
+                + ", 다음 달 " + range.apply(nextMonth, nextMonth.plusMonths(1).minusDays(1));
     }
 
     private boolean hasTimeoutCause(Throwable failure) {
