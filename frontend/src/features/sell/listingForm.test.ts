@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Listing, PerformanceSummary } from '../../api'
-import { DUTCH_STEP_FALLBACK, SHIPPING_FEE, draftFromListing, dutchSchedule, dutchStepOptions, listingPayload, newListingDraft, payoutPreview, seoulInput, validateListing, sameZoneInList, zoneChoices } from './listingForm'
+import { DUTCH_STEP_FALLBACK, SHIPPING_FEE, draftFromListing, dutchSchedule, dutchStepBasis, dutchStepOptions, listingPayload, newListingDraft, payoutPreview, seoulInput, validateListing, sameZoneInList, zoneChoices } from './listingForm'
 
 const show: PerformanceSummary = { id: 1, title: '공연', genre: 'CONCERT', venueName: '공연장', posterUrl: null, startsOn: '2026-09-01', endsOn: '2026-10-01' }
 const grades = { faceValueInputRequired: false, grades: [{ name: 'VIP', faceValue: 132000 }] }
@@ -154,6 +154,14 @@ describe('dutchStepOptions', () => {
     expect(dutchStepOptions('300000', '299000', undefined)).toEqual(['3000'])
     // 순서가 틀렸거나 같으면 거르지 않는다 — 그 오류는 최저가 칸이 말한다.
     expect(dutchStepOptions('100000', '120000', undefined)).toEqual(['1000', '2000', '5000', '10000'])
+  })
+})
+
+describe('dutchStepBasis', () => {
+  it('칩 금액의 기준을 시작가 → 정가 순으로 말하고, 둘 다 모르면 적지 않는다', () => {
+    expect(dutchStepBasis('120000', 150000)).toBe('시작가의 약 1%·2%·5%·10%예요.')
+    expect(dutchStepBasis('', 150000)).toBe('정가의 약 1%·2%·5%·10%예요. 시작가를 넣으면 그에 맞춰 바뀌어요.')
+    expect(dutchStepBasis('', undefined)).toBeNull()
   })
 })
 
