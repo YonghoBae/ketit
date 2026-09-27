@@ -98,3 +98,8 @@ export function release(entry: HistoryEntry) {
 export function nextHistoryEntryId() {
   return ++nextId
 }
+
+/** 부른 `history.back()`의 `popstate`가 아직 오지 않았는지. 테스트가 되감기를 다음 테스트로 흘리지 않게 기다리는 데 쓴다. */
+export function hasPendingBack() {
+  return pendingBacks > 0
+}
