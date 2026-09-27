@@ -83,7 +83,8 @@ describe('admin dispute review', () => {
     fireEvent.click(await screen.findByRole('button', { name: '증빙 확인' }))
     await screen.findByAltText('좌석_증빙_긴파일명_확인용.png')
     expect(evidence).toHaveBeenCalledWith('admin-token', 88, 301)
-    expect(screen.getByRole('link', { name: '파일 다운로드' })).toHaveAttribute('href', 'blob:example')
+    // 다운로드 링크는 미리보기와 다른 렌더에서 붙는다 — 느린 CI에서 미리보기만 있고 링크가 아직 없었다.
+    await waitFor(() => expect(screen.getByRole('link', { name: '파일 다운로드' })).toHaveAttribute('href', 'blob:example'))
     view.unmount(); expect(URL.revokeObjectURL).toHaveBeenCalled()
   })
   it('evidence failure does not remove detail and can retry', async () => {
