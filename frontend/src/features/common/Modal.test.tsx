@@ -4,16 +4,20 @@ import userEvent from '@testing-library/user-event'
 import { createBrowserRouter, RouterProvider } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import Modal from './Modal'
+import { hasPendingBack } from './modalHistory'
 import UnsavedChangesGuard from './UnsavedChangesGuard'
 
-// jsdom의 `history.back()`은 다음 틱에 `popstate`를 보낸다. 모달이 닫히며 부른 되감기가
-// 다음 테스트로 새지 않도록 한 틱 기다린 뒤 주소를 되돌린다.
+// jsdom의 `history.back()`은 다음 틱에 `popstate`를 보낸다.
 const settle = () => new Promise(resolve => setTimeout(resolve, 20))
 
+// 모달이 닫히며 부른 되감기가 다음 테스트로 새지 않도록 그 `popstate`가 올 때까지 기다린다.
+// 20ms만 기다리던 때는 느린 CI에서 되감기가 다음 테스트까지 남아 새 모달이 표식을 쌓지 못했다
+// (`expected 3 to be 4`, MR !471 빌드). `back()`을 30ms 늦추면 로컬에서도 같은 실패가 난다.
 afterEach(async () => {
   cleanup()
   vi.restoreAllMocks()
   await settle()
+  await waitFor(() => expect(hasPendingBack()).toBe(false))
   window.history.replaceState(null, '', '/')
 })
 
