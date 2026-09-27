@@ -182,6 +182,7 @@ export function FloorStepper({ value, min = -10, max = 99, invalid, describedBy,
  *
  * 1매면 칸 하나가 위의 층·열 칸과 같은 전체 폭이고, 2매부터 같은 폭 칸을 모바일 2열(넓은 화면
  * 4열)로 줄바꿈한다. 예전 `auto-fill`은 1매에서도 칸이 5.5rem에 머물러 위아래 칸과 크기가 달랐다.
+ * 정렬·여백도 위 칸들과 같다. 좁은 칸 시절의 가운데 정렬이 남아 1매 전체 폭 칸에서 숫자만 가운데에 떠 있었다.
  * `onLeave`는 포커스가 칸 묶음을 벗어날 때만 부른다 — 1번 칸에서 2번 칸으로 옮기는 사이에
  * "모두 채워주세요"가 뜨면 아직 치는 중인 사람을 탓하게 된다.
  */
@@ -202,7 +203,7 @@ export function NumberCells({ label, value, count, invalid = false, onChange, on
       {shown.map((cell, index) => (
         <input key={index} aria-label={`${label} ${index + 1}`} inputMode="numeric" maxLength={6} value={cell} aria-invalid={marked[index] || undefined}
           onChange={(event) => update(index, limitText(event.target.value, 6))}
-          className={`${marked[index] ? fieldClass.replace('border-line', 'border-red-700') : fieldClass} px-2 text-center`} />
+          className={marked[index] ? fieldClass.replace('border-line', 'border-red-700') : fieldClass} />
       ))}
     </div>
   )

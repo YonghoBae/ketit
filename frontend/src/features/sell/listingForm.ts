@@ -134,6 +134,17 @@ export function dutchStepOptions(startPrice: string, floorPrice: string, faceVal
   return (fit.length ? fit : steps.slice(0, 1)).map(String)
 }
 
+/**
+ * "얼마씩" 칩 아래 한 줄. 칩 금액이 시작가를 치는 동안 계속 바뀌는데 기준이 화면에 없으면
+ * "1,000원이 갑자기 생겼다"로 보인다. 규칙이 `dutchStepOptions`와 같은 곳에 있어야 둘이 갈라지지 않는다.
+ * 가격을 전혀 모를 때는 고정 목록이라 적을 기준이 없다.
+ */
+export function dutchStepBasis(startPrice: string, faceValue?: number): string | null {
+  if (positive(startPrice)) return '시작가의 약 1%·2%·5%·10%예요.'
+  if (faceValue && faceValue > 0) return '정가의 약 1%·2%·5%·10%예요. 시작가를 넣으면 그에 맞춰 바뀌어요.'
+  return null
+}
+
 export type DutchSchedule = {
   start: number; floor: number; step: number
   /** 하락 간격(초). `stepIntervalSec` 그대로다. */

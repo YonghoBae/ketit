@@ -291,9 +291,10 @@ describe('listing registration and editing', () => {
     fireEvent.change(screen.getByLabelText('최저가'), { target: { value: '100000' } })
     // 선택지는 시작가 120,000원의 약 1%·2%·5%·10%다(1,000원 단위 반올림).
     expect(within(screen.getByRole('radiogroup', { name: '얼마씩' })).getAllByRole('radio').map((chip) => chip.textContent)).toEqual(['1,000원', '2,000원', '6,000원', '12,000원'])
+    expect(screen.getByText('시작가의 약 1%·2%·5%·10%예요.')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('radio', { name: '6,000원' }))
     // 간격은 초 단위이고 맨 앞 `1초`·`1분`은 시연용이다.
-    expect(within(screen.getByRole('radiogroup', { name: '얼마마다' })).getAllByRole('radio').map((chip) => chip.textContent)).toEqual(['1초', '1분', '10분', '30분', '1시간', '3시간', '하루'])
+    expect(within(screen.getByRole('radiogroup', { name: '얼마나 자주' })).getAllByRole('radio').map((chip) => chip.textContent)).toEqual(['1초', '1분', '10분', '30분', '1시간', '3시간', '하루'])
     fireEvent.click(screen.getByRole('radio', { name: '1시간' }))
     expect(screen.getByRole('status')).toHaveTextContent('약 4시간 뒤 최저가 100,000원까지 내려가요')
     expect(screen.getByRole('status')).toHaveTextContent('1시간마다 6,000원씩 · 4번 내려요')

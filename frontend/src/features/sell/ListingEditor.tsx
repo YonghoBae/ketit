@@ -15,7 +15,7 @@ import CharCounter from '../common/CharCounter'
 import { limitText } from '../common/textLength'
 import SearchField from '../market/SearchField'
 import { won } from '../../data/mockData'
-import { DUTCH_ORDER_MESSAGE, draftFromListing, dutchStepOptions, listingPayload, newListingDraft, payoutPreview, sameZoneInList, seoulInput, validateListing, zoneChoices, type GradeResult, type ListingDraft } from './listingForm'
+import { DUTCH_ORDER_MESSAGE, draftFromListing, dutchStepBasis, dutchStepOptions, listingPayload, newListingDraft, payoutPreview, sameZoneInList, seoulInput, validateListing, zoneChoices, type GradeResult, type ListingDraft } from './listingForm'
 import type { ListingWorkspace, SellerEligibility } from './listingWorkspace'
 import TicketOcr from './TicketOcr'
 import { applyOcrSuggestion } from './ocrSuggestions'
@@ -106,7 +106,7 @@ const fieldOrder = Object.values(stepFields).flat()
 const fieldNames: Record<string, string> = {
   performance: '공연', session: '공연 회차 일시', seatGrade: '좌석 등급', faceValue: '정가', quantity: '매수',
   floor: '층', zone: '구역', rowNo: '열', price: '판매가', startPrice: '시작가', floorPrice: '최저가',
-  stepAmount: '얼마씩', stepIntervalSec: '얼마마다', delivery: '전달 방법', description: '설명',
+  stepAmount: '얼마씩', stepIntervalSec: '얼마나 자주', delivery: '전달 방법', description: '설명',
 }
 /** 을/를. 받침이 있으면 `을`이다(`층을`·`좌석 등급을`, `구역을`… `매수를`). */
 const objectParticle = (word: string) => {
@@ -455,6 +455,7 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
   const zoneOptions = zoneChoices(managedZones, seatOptions?.zones ?? [], zoneTyping ? '' : draft.zone)
   const zoneSuggestion = zoneTyping ? sameZoneInList(draft.zone, zoneOptions) : null
   const stepOptions = dutchStepOptions(draft.startPrice, draft.floorPrice, faceValue)
+  const stepBasis = dutchStepBasis(draft.startPrice, faceValue)
   const stepChoices = [...new Set([...stepOptions, draft.stepAmount])].filter(Boolean).sort((a, b) => Number(a) - Number(b))
   const defaultStep = stepOptions[0]
   useEffect(() => {
@@ -626,9 +627,10 @@ export default function ListingEditor({ api, token, eligibility, original, onSav
                 고른 값이 목록에서 빠지면(옛 매물·초안·가격을 고친 뒤) 그 칩만 덧붙인다. 직접 입력은 없다. */}
             <div className="grid gap-2"><Label>얼마씩</Label>
               <ChoiceChips label="얼마씩" options={stepChoices.map((value) => [value, Number.isFinite(Number(value)) ? won(Number(value)) : value] as const)}
-                value={draft.stepAmount} onToggle={(value) => { stepPicked.current = true; change('stepAmount', value) }} /></div>
-            <div className="grid gap-2"><Label>얼마마다</Label>
-              <ChoiceChips label="얼마마다" options={stepIntervalOptions.some(([value]) => value === draft.stepIntervalSec) ? stepIntervalOptions : [...stepIntervalOptions, [draft.stepIntervalSec, intervalLabel(Number(draft.stepIntervalSec))] as const]}
+                value={draft.stepAmount} onToggle={(value) => { stepPicked.current = true; change('stepAmount', value) }} />
+              {stepBasis && <p className="text-xs text-ink-secondary">{stepBasis}</p>}</div>
+            <div className="grid gap-2"><Label>얼마나 자주</Label>
+              <ChoiceChips label="얼마나 자주" options={stepIntervalOptions.some(([value]) => value === draft.stepIntervalSec) ? stepIntervalOptions : [...stepIntervalOptions, [draft.stepIntervalSec, intervalLabel(Number(draft.stepIntervalSec))] as const]}
                 value={draft.stepIntervalSec} onToggle={(value) => change('stepIntervalSec', value)} /></div>
             {(shown.stepAmount || shown.stepIntervalSec) && <p role="alert" className="text-sm text-red-800">{shown.stepAmount ?? shown.stepIntervalSec}</p>}
           </fieldset>
