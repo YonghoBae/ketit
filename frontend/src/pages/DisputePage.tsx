@@ -1,12 +1,16 @@
-import { useEffect, useState, type FormEvent } from 'react'
-import { Navigate, useNavigate, useParams } from 'react-router'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router'
 import { ApiError, type DisputeReason, type Order } from '../api'
 import { useAuth } from '../auth/AuthProvider'
 import { USE_MOCK_API } from '../config/runtime'
 import { useStore } from '../data/store'
 import Button from '../features/common/Button'
+import { buttonClass } from '../features/common/buttonStyles'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
-import { createDispute, disputeToken, loadDisputeOrder } from '../features/disputes/workspace'
+import CharCounter from '../features/common/CharCounter'
+import { limitText } from '../features/common/textLength'
+import UnsavedChangesGuard from '../features/common/UnsavedChangesGuard'
+import { createDispute, disputeToken, findOrderDispute, loadDisputeOrder } from '../features/disputes/workspace'
 import EvidencePicker from '../features/trade/EvidencePicker'
 
 const reasons: { id: DisputeReason; label: string }[] = [
@@ -21,7 +25,8 @@ const reasons: { id: DisputeReason; label: string }[] = [
 export default function DisputePage() {
   const { orderId } = useParams()
   const navigate = useNavigate()
-  const { token: authToken } = useAuth()
+  const { token: authToken, user } = useAuth()
+  const location = useLocation()
   const token = disputeToken(authToken)
   const { getOrder, disputeOrder } = useStore()
   // 숫자 주문번호(채팅·주문 상세에서 오는 경로)는 API 계열 주문을 읽고,
@@ -29,6 +34,7 @@ export default function DisputePage() {
   const numericOrder = /^[1-9][0-9]*$/.test(orderId ?? '')
   const previewOrder = USE_MOCK_API && !numericOrder ? getOrder(orderId ?? '') : null
   const [apiOrder, setApiOrder] = useState<Order | null>(null)
+  const [existingDisputeId, setExistingDisputeId] = useState<number | null>(null)
   const [loadError, setLoadError] = useState<unknown>(null)
   const [loading, setLoading] = useState(!USE_MOCK_API || /^[1-9][0-9]*$/.test(orderId ?? ''))
   const [reason, setReason] = useState<DisputeReason | ''>('')
@@ -37,19 +43,29 @@ export default function DisputePage() {
   const [validation, setValidation] = useState('')
   const [submitError, setSubmitError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
+  // 접수가 성공하면 선다. 상세로 가는 이동까지 이탈 경고가 막으면 안 된다.
+  const saved = useRef(false)
 
   useEffect(() => {
     if ((USE_MOCK_API && !numericOrder) || !token || !orderId) return
     let active = true
     loadDisputeOrder(token, orderId)
-      .then(order => { if (active) setApiOrder(order) })
+      .then(async order => {
+        // 분쟁 알림(접수·판정)의 푸시 경로가 이 화면이다. 이미 분쟁이 있는 주문이면
+        // 신고 불가 오류 대신 그 분쟁 상세로 보내야 해서, 신고할 수 없는 주문일 때만 찾는다.
+        // 찾기 실패는 삼킨다 — 아래 "이미 접수된 분쟁" 안내가 받는다.
+        const disputeId = order && !order.allowedActions?.includes('OPEN_DISPUTE')
+          ? await findOrderDispute(token, order.id).catch(() => null)
+          : null
+        if (active) { setApiOrder(order); setExistingDisputeId(disputeId) }
+      })
       .catch(error => { if (active) setLoadError(error) })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [orderId, token, numericOrder])
 
   if (!orderId) return <Navigate to="/my/purchases" replace />
-  if (!token) return <Navigate to="/login" replace />
+  if (!token) return <Navigate to="/login" replace state={{ from: `${location.pathname}${location.search}` }} />
   const requestToken = token
   if (USE_MOCK_API && !numericOrder && !previewOrder) return <Navigate to="/" replace />
   if (loading) return <LoadingState message="주문의 문제 신고 가능 상태를 확인하는 중이에요." />
@@ -57,8 +73,24 @@ export default function DisputePage() {
 
   const version = apiOrder?.version ?? 0
   const canOpen = USE_MOCK_API && !numericOrder
-    ? previewOrder?.status === 'PAID' || previewOrder?.status === 'TICKET_SENT'
+    ? previewOrder?.status === 'PAID' || previewOrder?.status === 'TICKET_SENT' || previewOrder?.status === 'CONFIRMED'
     : apiOrder?.allowedActions?.includes('OPEN_DISPUTE') === true
+  if (existingDisputeId !== null) return <Navigate to={`/disputes/${existingDisputeId}`} replace />
+  if (!canOpen && apiOrder?.status === 'DISPUTED') {
+    // 판매자에게는 분쟁 목록이 없어(ESCROW-DISPUTE-008) 주문 번호로 분쟁을 찾지 못한다.
+    // 분쟁 알림의 refId가 분쟁 번호이므로 판매자는 알림함에서 상세로 들어간다.
+    const seller = user != null && apiOrder.sellerId === user.id
+    return <div role="status" className="rounded-md border border-line bg-surface p-5 text-sm text-ink">
+      <p className="font-bold">이미 접수된 분쟁이 있어요.</p>
+      <p className="mt-1 text-ink-secondary">관리자가 검토하는 동안 이 주문은 새로 신고할 수 없어요. 진행 상황은 분쟁 상세에서 확인해주세요.</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {seller
+          ? <Link to="/notifications" className={buttonClass('primary')}>알림에서 분쟁 보기</Link>
+          : <Link to="/my/disputes" className={buttonClass('primary')}>분쟁 내역 보기</Link>}
+        <Button variant="secondary" onClick={() => navigate(`/trade/${orderId}`)}>주문으로 돌아가기</Button>
+      </div>
+    </div>
+  }
   if (!canOpen) return <ErrorState error={new ApiError(409, 'ORDER_NOT_MUTABLE', '현재 주문 상태에서는 문제 신고를 접수할 수 없습니다.')} title="문제 신고를 접수할 수 없어요." action={<Button variant="secondary" onClick={() => navigate(`/trade/${orderId}`)}>주문으로 돌아가기</Button>} />
 
   async function submit(event: FormEvent) {
@@ -68,10 +100,11 @@ export default function DisputePage() {
     if (!reason) { setValidation('신고 사유를 선택해주세요.'); return }
     const trimmed = description.trim()
     if (!trimmed) { setValidation('상세 내용을 입력해주세요.'); return }
-    if ([...trimmed].length > 1000) { setValidation('상세 내용은 1000자까지 입력할 수 있습니다.'); return }
+    if (trimmed.length > 1000) { setValidation('상세 내용은 1000자까지 입력할 수 있습니다.'); return }
     setBusy(true)
     try {
       const result = await createDispute(requestToken, orderId, { version, reason, description: trimmed }, evidence)
+      saved.current = true
       if (USE_MOCK_API && !numericOrder) disputeOrder(orderId)
       navigate(`/disputes/${result.id}`, { replace: true })
     } catch (cause) { setSubmitError(cause) }
@@ -82,11 +115,12 @@ export default function DisputePage() {
     <h1 className="sr-only">거래 문제 신고 (분쟁)</h1>
     <div className="rounded-md border border-orange bg-orange-soft p-4"><strong className="text-sm font-bold text-ink">접수 즉시 정산이 보류돼요</strong><p className="mt-1 text-xs leading-relaxed text-ink">관리자가 증빙과 거래 채팅을 검토할 때까지 구매확정·판매자 정산·환불이 모두 멈춥니다.</p></div>
     <fieldset disabled={busy} className="flex flex-col gap-2"><legend className="mb-2 text-sm font-bold text-ink">신고 사유를 선택해주세요 (필수)</legend>{reasons.map(item => <label key={item.id} className={`flex min-h-[52px] cursor-pointer items-center gap-3 rounded-md border-2 px-4 py-2 text-sm ${reason === item.id ? 'border-green-deep bg-green-soft font-bold text-ink' : 'border-line bg-surface font-semibold text-ink'}`}><input type="radio" name="dispute-reason" value={item.id} checked={reason === item.id} onChange={() => { setReason(item.id); setValidation('') }} className="size-5 shrink-0 accent-green-deep" />{item.label}</label>)}</fieldset>
-    <label className="flex flex-col gap-1.5"><span className="text-sm font-bold text-ink">상세 내용 설명 (필수)</span><textarea value={description} disabled={busy} onChange={event => { setDescription(event.target.value); setValidation('') }} rows={5} maxLength={1000} aria-describedby="description-count" className="resize-none rounded-md border border-line bg-surface p-3 text-sm text-ink" /><span id="description-count" className="text-right text-xs text-ink-secondary">{[...description].length} / 1000자</span></label>
+    <label className="flex flex-col gap-1.5"><span className="text-sm font-bold text-ink">상세 내용 설명 (필수)</span><textarea value={description} disabled={busy} onChange={event => { setDescription(limitText(event.target.value, 1000)); setValidation('') }} rows={5} maxLength={1000} aria-describedby="description-count" className="resize-none rounded-md border border-line bg-surface p-3 text-sm text-ink" /><CharCounter id="description-count" value={description} max={1000} /></label>
     <EvidencePicker value={evidence} onChange={files => { setEvidence(files); setSubmitError(null) }} busy={busy} error={submitError instanceof ApiError && submitError.status === 422 ? submitError.userMessage : undefined} />
     <div className="rounded-md bg-soft p-4"><strong className="text-sm font-bold text-ink">관리자 분쟁 조정 절차</strong><p className="mt-1 text-xs leading-relaxed text-ink-secondary">제출 증빙·주문 정보·거래 채팅이 신고 사유를 명확히 뒷받침하면 전액 환불을 승인하고, 그렇지 않으면 환불을 거절합니다. 부분환불이나 자동 판정은 없습니다.</p></div>
     {validation && <p role="alert" className="rounded-md bg-orange-soft px-4 py-3 text-sm font-bold text-ink">{validation}</p>}
     {!!submitError && !(submitError instanceof ApiError && submitError.status === 422) && <ErrorState error={submitError} title="문제 신고를 접수하지 못했어요." />}
     <Button type="submit" busy={busy}>이 사유로 문제 신고 접수하기</Button>
+    {(reason !== '' || description !== '' || evidence.length > 0) && <UnsavedChangesGuard saved={saved} />}
   </form>
 }

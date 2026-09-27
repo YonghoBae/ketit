@@ -26,10 +26,11 @@ public class ChatController {
     @GetMapping("/api/chat-rooms")
     @Operation(summary = "내 채팅방 목록")
     public CursorPage<RoomItem> rooms(@RequestParam(required = false) String role,
+            @RequestParam(defaultValue = "false") boolean hidden,
             @RequestParam(required = false) String cursor, @RequestParam(required = false) String limit,
             HttpServletRequest request) {
-        QueryParameters.requireOnly(request, "role", "cursor", "limit");
-        return service.rooms(users.requireUserId(), role, cursor, limit);
+        QueryParameters.requireOnly(request, "role", "hidden", "cursor", "limit");
+        return service.rooms(users.requireUserId(), role, hidden, cursor, limit);
     }
 
     @GetMapping("/api/chat-rooms/{roomId}")
@@ -41,11 +42,19 @@ public class ChatController {
 
     @DeleteMapping("/api/chat-rooms/{roomId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @Operation(summary = "채팅방 숨김", description = "화면의 '삭제'. 거래가 끝난 방을 요청자 목록에서만 감춥니다. "
-            + "상대 목록과 메시지 원본은 그대로이며, 방 상세·메시지 조회는 계속 됩니다. 재전송해도 결과가 같습니다.")
+    @Operation(summary = "채팅방 삭제", description = "거래가 끝난 방을 요청자 목록에서 뺍니다. 상대 목록과 메시지 원본은 남고 "
+            + "방 상세·메시지 조회도 계속 됩니다. 양쪽이 모두 삭제한 지 30일이 지나면 파기됩니다(OFFER-CHAT-011). 재전송해도 결과가 같습니다.")
     public void hide(@PathVariable long roomId, HttpServletRequest request) {
         QueryParameters.requireOnly(request);
         service.hide(roomId, users.requireUserId());
+    }
+
+    @PostMapping("/api/chat-rooms/{roomId}/restore")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "숨긴 채팅방 복원", description = "요청자의 채팅 목록에 방을 다시 표시합니다.")
+    public void restore(@PathVariable long roomId, HttpServletRequest request) {
+        QueryParameters.requireOnly(request);
+        service.restore(roomId, users.requireUserId());
     }
 
     @GetMapping("/api/chat-rooms/{roomId}/messages")

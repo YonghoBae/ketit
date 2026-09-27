@@ -125,9 +125,27 @@ public class ContractStubConfig {
             }
 
             @Override
+            public void notifyInApp(Long userId, String type, Long refId, String title, String body) {
+                log.warn("NotificationService가 아직 없어 알림을 버린다(BE-1). user={}, type={}, ref={}",
+                        userId, type, refId);
+            }
+
+            @Override
             public void notifyChatMessage(Long userId, Long roomId, String title, String body) {
                 log.warn("NotificationService가 아직 없어 채팅 알림을 버린다(BE-1). user={}, room={}",
                         userId, roomId);
+            }
+
+            @Override
+            public void markChatRoomRead(Long userId, Long roomId, Instant createdBefore) {
+                // 버린 알림뿐이라 읽음으로 바꿀 것도 없다.
+            }
+
+            @Override
+            public void notifyPush(Long userId, String type, Long refId, String title, String body,
+                    String path) {
+                log.warn("NotificationService가 아직 없어 알림을 버린다(BE-1). user={}, type={}, ref={}",
+                        userId, type, refId);
             }
         };
     }
@@ -137,13 +155,26 @@ public class ContractStubConfig {
     public AccountAuthGateway accountAuthGatewayStub() {
         return new AccountAuthGateway() {
             @Override
-            public String ensureUserKey(String email) {
+            public String ensureUserKey(String providerUserId) {
                 throw notImplemented("AccountAuthGateway.ensureUserKey", "BE-1");
             }
 
             @Override
             public java.util.Optional<AccountHolder> lookupHolder(String userKey, String accountNo) {
                 throw notImplemented("AccountAuthGateway.lookupHolder", "BE-1");
+            }
+
+            @Override
+            public java.util.Optional<String> openDemoAccount(String userKey) {
+                // 던지지 않는다. 자동 개설은 실패해도 가입이 성공해야 하는 부가 기능이고,
+                // 키가 없는 로컬·테스트에서 빈 값은 "자동 개설 안 함"이라는 정상 상태다.
+                return java.util.Optional.empty();
+            }
+
+            @Override
+            public java.util.Optional<String> findAuthCode(
+                    String userKey, String accountNo, String authText) {
+                return java.util.Optional.empty();
             }
 
             @Override

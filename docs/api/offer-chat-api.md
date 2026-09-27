@@ -36,6 +36,7 @@
 GET    /api/chat-rooms                          GET    /api/chat-rooms/{roomId}
 GET    /api/chat-rooms/{roomId}/messages        POST   /api/chat-rooms/{roomId}/messages
 POST   /api/chat-rooms/{roomId}/read            DELETE /api/chat-rooms/{roomId}
+POST   /api/chat-rooms/{roomId}/restore
 GET    /api/chat-images/{imageId}
 POST   /api/price-offers                        GET    /api/price-offers
 POST   /api/price-offers/{priceOfferId}/accept  POST   /api/price-offers/{priceOfferId}/reject
@@ -118,7 +119,7 @@ OFFER-CHAT-007과 OFFER-OFFER-008에 따라 아래 기능은 만들지 않는다
 
 ## 2. 채팅방 API
 
-방을 만드는 공개 엔드포인트는 없다. 아래 네 엔드포인트는 전부 주문 생성 트랜잭션이 이미 만들어 둔 방을 다룬다(`OFFER-CHAT-001`, §6.2).
+방을 만드는 공개 엔드포인트는 없다. 아래 다섯 엔드포인트는 전부 주문 생성 트랜잭션이 이미 만들어 둔 방을 다룬다(`OFFER-CHAT-001`, §6.2).
 
 ### GET /api/chat-rooms
 
@@ -126,7 +127,7 @@ OFFER-CHAT-007과 OFFER-OFFER-008에 따라 아래 기능은 만들지 않는다
 
 - **액터**: `USER`
 - **소유 조건**: `chat_room.buyer_id = :authUserId OR listing.seller_id = :authUserId`
-- **쿼리 파라미터**: `role`(`BUYER`·`SELLER`, 생략 시 전체), `cursor`, `limit`(기본 20, 최대 100)
+- **쿼리 파라미터**: `role`(`BUYER`·`SELLER`, 생략 시 전체), `hidden`(기본 `false`; `true`면 요청자가 감춘 방만 조회), `cursor`, `limit`(기본 20, 최대 100)
 - **정렬**: 마지막 메시지의 `(created_at, id)` 내림차순. 메시지가 없는 방은 `chat_room.created_at`을 쓴다.
 
 응답 `200 OK`
@@ -140,6 +141,7 @@ OFFER-CHAT-007과 OFFER-OFFER-008에 따라 아래 기능은 만들지 않는다
       "performanceTitle": "IU HEREH WORLD TOUR",
       "listingTitleSummary": "IU HEREH WORLD TOUR 2매 · 지정석 A석",
       "counterpartNickname": "티켓요정",
+      "counterpartImageUrl": "/api/user-images/3fa2c1e0-...",
       "counterpartReviewScore": 4.60,
       "myRole": "BUYER",
       "orderId": 61042,
@@ -161,8 +163,9 @@ OFFER-CHAT-007과 OFFER-OFFER-008에 따라 아래 기능은 만들지 않는다
 - `unreadCount`는 내 역할에 해당하는 `last_read_message_id`보다 큰 `chat_message.id`의 개수다. NULL이면 방의 전체 메시지 수다. 상한 없이 정확히 센다 — 한 방의 메시지 수가 데모 규모에서 문제되지 않는다.
 - `orderId`는 항상 non-null이다 — 방은 주문 생성 시에만 만들어지기 때문이다(OFFER-CHAT-001).
 - `canHide`는 이 방을 `DELETE /api/chat-rooms/{roomId}`로 감출 수 있는지다(OFFER-CHAT-011). 서버가 그 요청에서 쓰는 판정을 그대로 실어 보내므로, 클라이언트가 주문을 따로 조회하지 않고도 삭제 동작을 띄울지 정할 수 있고 409 `ORDER_IN_PROGRESS`를 맞기 전에 막을 수 있다. 두 값이 갈리지 않도록 서버는 한 곳에서만 판정한다.
-- `canHide`는 역할과 무관하다 — 주문 상태만 보므로 같은 방이면 구매자와 판매자에게 같은 값이다. 이미 감춘 방은 목록에 나오지 않으므로 이 필드는 아직 보이는 방에 대해서만 뜻이 있다.
+- `canHide`는 역할과 무관하다 — 주문 상태만 보므로 같은 방이면 구매자와 판매자에게 같은 값이다. `hidden=true` 응답에서도 같은 값을 유지한다.
 - `performanceTitle`은 그 방이 딸린 매물의 공연 제목 그대로다. `listingTitleSummary`가 공연 제목·매수·좌석을 한 문장으로 합친 표시용 문자열인 것과 달리 제목만 담는다 — 목록 한 줄에 상대 닉네임과 나란히 놓을 때 쓴다. **두 필드의 합성 규칙은 서버만 안다.** 클라이언트가 `listingTitleSummary`를 구분자로 잘라 제목을 얻으려 하면 제목 자체에 들어간 구분자에서 깨지므로, 제목이 필요하면 이 필드를 쓴다(2026-09-19 신설).
+- `counterpartImageUrl`은 `/api/user-images/{key}`이고, 상대가 사진을 등록하지 않았으면 `null`이다. **이 응답은 요청자 본인의 사진 주소를 어떤 필드로도 담지 않는다** — `counterpartNickname`과 마찬가지로 상대방 것만 나온다(`ACC-PROF-006`).
 - `lastMessage.type = 'IMAGE'`이면 `preview`는 `"사진 3장"` 형태의 서버 생성 문자열이다.
 
 상태 선행조건: 없음.
@@ -177,7 +180,7 @@ OFFER-CHAT-007과 OFFER-OFFER-008에 따라 아래 기능은 만들지 않는다
 | `UNAUTHENTICATED` | 401 | 토큰 없음·만료 |
 | `VALIDATION_FAILED` | 422 | `limit > 100` 또는 정수가 아님, `role`이 정의되지 않은 값 |
 
-- **요구사항**: OFFER-CHAT-001, OFFER-CHAT-008
+- **요구사항**: OFFER-CHAT-001, OFFER-CHAT-008, OFFER-CHAT-011
 
 ### GET /api/chat-rooms/{roomId}
 
@@ -201,6 +204,7 @@ OFFER-CHAT-007과 OFFER-OFFER-008에 따라 아래 기능은 만들지 않는다
   "buyerId": 40219,
   "sellerId": 31088,
   "counterpartNickname": "티켓요정",
+  "counterpartImageUrl": "/api/user-images/3fa2c1e0-...",
   "myRole": "BUYER",
   "orderId": 61042,
   "unreadCount": 3,
@@ -212,6 +216,7 @@ OFFER-CHAT-007과 OFFER-OFFER-008에 따라 아래 기능은 만들지 않는다
 이 응답은 결제 이후에만 존재하는 주문 채팅을 조회한다. 결제 전 가격제안 목록·상태는 `GET /api/price-offers`가 정본이며 이 방과 아무 연결이 없다(2026-09-01 개정).
 
 - `unitPrice`는 `NORMAL`이면 `listing.price`(가격제안을 거쳐 체결됐어도 협상 단가가 아니라 그 시점의 공개가·확정가), `DUTCH`이면 체결 시점의 계산 단가다.
+- `counterpartImageUrl`은 `/api/user-images/{key}`이고, 상대가 사진을 등록하지 않았으면 `null`이다. **이 응답은 요청자 본인의 사진 주소를 어떤 필드로도 담지 않는다** — `counterpartNickname`과 마찬가지로 상대방 것만 나온다(`ACC-PROF-006`).
 
 상태 선행조건: 없음.
 
@@ -420,7 +425,7 @@ Content-Type: image/png
 
 멱등성: 본질적으로 멱등하다(단조 증가). `Idempotency-Key`를 요구하지 않는다.
 
-부수 효과: `chat_room` 1행의 해당 컬럼 갱신. 알림·외부 호출 없음. 상대방에게 읽음 이벤트를 보내지 않는다 — 메시지별 읽음 표시를 만들지 않기 때문이다.
+부수 효과: `chat_room` 1행의 해당 컬럼 갱신과, 같은 트랜잭션에서 요청자가 받은 그 방의 안 읽은 `CHAT_MESSAGE_RECEIVED` 알림을 읽은 데까지 읽음으로 바꾸는 것(OFFER-CHAT-013 — 갱신 뒤 마커보다 큰 메시지가 남아 있으면 그 첫 메시지의 `created_at`보다 먼저 생긴 알림만, 없으면 그 방 전부). 새 알림 발행·외부 호출 없음. 상대방에게 읽음 이벤트를 보내지 않는다 — 메시지별 읽음 표시를 만들지 않기 때문이다.
 
 오류
 
@@ -433,13 +438,13 @@ Content-Type: image/png
 | `MESSAGE_NOT_IN_ROOM` | 422 | `lastReadMessageId`가 그 방의 메시지가 아님 |
 | `VALIDATION_FAILED` | 422 | `lastReadMessageId`가 양의 정수가 아님 |
 
-- **요구사항**: OFFER-CHAT-008
+- **요구사항**: OFFER-CHAT-008, OFFER-CHAT-013
 
 ---
 
 ### DELETE /api/chat-rooms/{roomId}
 
-거래가 끝난 방을 요청자 목록에서만 감춘다. 화면은 '삭제'로 표시하지만 방도 메시지도 지우지 않는다(OFFER-CHAT-011).
+거래가 끝난 방을 삭제한다. 요청자 목록에서만 빠지고 방·메시지 행은 30일 보관 뒤 파기 조건을 만족할 때 지운다(OFFER-CHAT-011). 화면의 이름도 '삭제'다.
 
 - **액터**: `USER`(그 방의 구매자 또는 판매자)
 - **소유 조건**: `GET /api/chat-rooms/{roomId}`와 동일. 불일치는 403 `ROOM_ACCESS_FORBIDDEN`이다.
@@ -449,14 +454,14 @@ Content-Type: image/png
 
 - 갱신 컬럼은 요청자 역할에 따라 `chat_room.buyer_hidden_at` 또는 `chat_room.seller_hidden_at`이다.
 - **감춘 뒤에도** `GET /api/chat-rooms/{roomId}`와 `GET /api/chat-rooms/{roomId}/messages`는 그대로 `200 OK`다. 빠지는 것은 `GET /api/chat-rooms` 목록뿐이다. 주문 상세에서 그 방으로 직접 들어오는 경로를 살려 두기 위해서다.
-- **상대가 새 메시지를 보내도 목록에 되살아나지 않는다.** 감춘 사람의 `hidden_at`은 그대로다.
+- 새 메시지가 저장되면 구매자와 판매자의 `hidden_at`을 모두 NULL로 되돌려 양쪽 목록에 방을 다시 노출한다.
 - 상대방의 목록·안 읽은 수·메시지는 아무 영향을 받지 않는다.
 
 상태 선행조건: 그 방 주문의 `order.status`가 `CONFIRMED`·`CANCELLED`·`REFUNDED` 중 하나여야 한다. `PAID`·`TICKET_SENT`·`REFUND_PENDING`·`DISPUTED`는 409 `ORDER_IN_PROGRESS`다.
 
 멱등성: 본질적으로 멱등하다. 이미 감춘 방을 다시 감춰도 `204`이고 처음 감춘 시각이 유지된다. `Idempotency-Key`를 요구하지 않는다.
 
-부수 효과: `chat_room` 1행의 해당 컬럼 갱신. `chat_message`·`chat_message_image` 불변. 알림·외부 호출·WebSocket 발행 없음.
+부수 효과: `chat_room` 1행의 해당 컬럼 갱신. 이 요청으로는 `chat_message`·`chat_message_image`가 바뀌지 않는다 — 파기는 §6.2의 보관 스케줄러가 한다. 알림·외부 호출·WebSocket 발행 없음.
 
 오류
 
@@ -466,6 +471,28 @@ Content-Type: image/png
 | `ROOM_ACCESS_FORBIDDEN` | 403 | 그 방의 구매자·판매자가 아님 |
 | `CHAT_ROOM_NOT_FOUND` | 404 | `roomId` 없음 |
 | `ORDER_IN_PROGRESS` | 409 | 주문이 아직 종결되지 않음 |
+
+- **요구사항**: OFFER-CHAT-011
+
+---
+
+### POST /api/chat-rooms/{roomId}/restore
+
+요청자가 삭제한 방을 일반 채팅 목록에 다시 표시한다(OFFER-CHAT-011). 화면에는 이 경로를 쓰는 곳이 없다 — 사용자에게는 삭제이기 때문이다. 이미 파기된 방은 404 `CHAT_ROOM_NOT_FOUND`다.
+
+- **액터**: `USER`(그 방의 구매자 또는 판매자)
+- **소유 조건**: `GET /api/chat-rooms/{roomId}`와 동일. 불일치는 403 `ROOM_ACCESS_FORBIDDEN`이다.
+- 요청 본문 없음. 응답 `204 No Content`, 본문 없음.
+- 요청자 역할의 `buyer_hidden_at` 또는 `seller_hidden_at`만 NULL로 되돌리며 상대방 상태는 바꾸지 않는다.
+- 이미 표시 중인 방에 다시 요청해도 `204`인 멱등 동작이다. 주문 상태 선행조건은 없다.
+
+오류
+
+| 코드 | HTTP | 발생 조건 |
+|---|---|---|
+| `UNAUTHENTICATED` | 401 | 토큰 없음·만료 |
+| `ROOM_ACCESS_FORBIDDEN` | 403 | 그 방의 구매자·판매자가 아님 |
+| `CHAT_ROOM_NOT_FOUND` | 404 | `roomId` 없음 |
 
 - **요구사항**: OFFER-CHAT-011
 
@@ -885,9 +912,10 @@ Content-Type: image/png
 | 2 | `GET /api/chat-rooms/{roomId}` | USER | OFFER-CHAT-001, OFFER-CHAT-008 |
 | 3 | `GET /api/chat-rooms/{roomId}/messages` | USER | OFFER-CHAT-008, OFFER-CHAT-009, OFFER-CHAT-010 |
 | 4 | `POST /api/chat-rooms/{roomId}/messages` | USER | OFFER-CHAT-004, OFFER-CHAT-005, OFFER-CHAT-006, OFFER-CHAT-007, OFFER-CHAT-008, OFFER-CHAT-009 |
-| 5 | `POST /api/chat-rooms/{roomId}/read` | USER | OFFER-CHAT-008 |
+| 5 | `POST /api/chat-rooms/{roomId}/read` | USER | OFFER-CHAT-008, OFFER-CHAT-013 |
 | 6 | `DELETE /api/chat-rooms/{roomId}` | USER | OFFER-CHAT-011 |
-| 7 | `GET /api/chat-images/{imageId}` | USER | OFFER-CHAT-001, OFFER-CHAT-006 |
+| 7 | `POST /api/chat-rooms/{roomId}/restore` | USER | OFFER-CHAT-011 |
+| 8 | `GET /api/chat-images/{imageId}` | USER | OFFER-CHAT-001, OFFER-CHAT-006 |
 | 8 | `POST /api/price-offers` | USER(구매자) | OFFER-OFFER-001, OFFER-OFFER-002, OFFER-OFFER-003, OFFER-OFFER-004, OFFER-OFFER-005, OFFER-OFFER-006, OFFER-OFFER-007 |
 | 9 | `GET /api/price-offers` | USER | OFFER-OFFER-009, OFFER-OFFER-011 |
 | 10 | `POST /api/price-offers/{priceOfferId}/accept` | USER(판매자) | OFFER-OFFER-001, OFFER-OFFER-008, OFFER-OFFER-009, OFFER-OFFER-011, OFFER-RESV-001, OFFER-RESV-002, OFFER-RESV-005, OFFER-RESV-006 |
@@ -906,9 +934,10 @@ Content-Type: image/png
 | **UNKNOWN 제안가 결제의 대사 결말** | 관리자 대사(`POST /api/admin/payments/{paymentId}/reconcile`, 자동구매 API §5가 정본)의 결과 트랜잭션 | 제안가 결제의 승인 응답이 불명확해 `payment UNKNOWN`·`listing PAYMENT_PENDING`이 된 건은 10분 시계가 더 이상 적용되지 않는다. 대사가 **`SUCCEEDED`로 확정하면 `price_offer.status = 'PAID'`**이며 `reserved_until`이 이미 지났어도 만료시키지 않는다. **`FAILED`로 확정하면 `price_offer.status = 'EXPIRED'`**이고 매물은 `AP-PAY-004`에 따라 `AVAILABLE`로 복귀하며 그 복귀가 `AP-MATCH-001`의 트리거이므로 매칭이 1회 재실행된다. 이 만료도 3회 한도에 포함된 채로 남는다 | OFFER-RESV-007, OFFER-RESV-003 |
 | **주문 생성 트랜잭션의 채팅방 생성** | `POST /api/listings/{listingId}/purchase`, `POST /api/price-offers/{priceOfferId}/purchase`, 에이전트 체결, 더치 체결의 주문 생성 트랜잭션 | 그 `매물 + 구매자` 조합의 `chat_room`을 새로 만들고 `order_id`를 처음부터 채운다. 이 트랜잭션 이전에는 그 조합의 방이 존재하지 않는다. 같은 트랜잭션이므로 주문이 롤백되면 방도 롤백된다. `(listing_id, buyer_id)` 유니크 제약을 지난다 | OFFER-CHAT-001 |
 | **잔여 제안 정리** | 매물이 수락이 아닌 경로로 `AVAILABLE`을 벗어나는 트랜잭션(주문 생성, 판매자의 매물 삭제·비활성화 `LIST-STATE-003`) | 그 매물에 남아있는 `PENDING` 제안을 같은 트랜잭션에서 전부 `REJECTED`로 바꾼다 — 수락(`OFFER-OFFER-009`)이 아닌 경로로 팔리거나 매물이 사라져도 제안이 방치되지 않게 한다 | OFFER-OFFER-013 |
+| **채팅 보관 스케줄러** | 고정 지연 스케줄러(`getit.scheduling.chat-retention-interval`, 기본 1시간) | `buyer_hidden_at`·`seller_hidden_at`이 모두 30일보다 오래됐고, 주문이 `CONFIRMED`면 `performance_session.starts_at + 24h`가 지났으며(`ESCROW-STATE-006`), 그 주문의 `dispute` 행이 없고, `admin_dispute_chat_audit`에 그 방의 행이 없는 방을 한 번에 최대 500개 골라, 한 트랜잭션에서 `chat_message_image` → `chat_message` → `chat_room` 순서로 지운다. 커밋 뒤 첨부 이미지 파일도 지운다. 한쪽만 삭제한 방, 새 메시지로 삭제가 풀린 방은 대상이 아니다 | OFFER-CHAT-011, ESCROW-STATE-006 |
 | **커밋 이후 WebSocket 발행** | 메시지·제안 관련 모든 결과 트랜잭션의 `afterCommit` | §5의 `MESSAGE_CREATED`·`PRICE_OFFER_EVENT`를 발행한다. 발행 실패는 롤백·상태 변경을 유발하지 않으며 재전송 큐를 두지 않는다 | OFFER-CHAT-009, OFFER-CHAT-010 |
 
-### 6.3 요구사항 → 구현 지점 (28개 전수)
+### 6.3 요구사항 → 구현 지점 (29개)
 
 | 요구사항 | 구현 지점 |
 |---|---|
@@ -920,7 +949,8 @@ Content-Type: image/png
 | OFFER-CHAT-008 | 엔드포인트 1·2의 `unreadCount`, 엔드포인트 5, 두 `last_read_message_id` 컬럼 |
 | OFFER-CHAT-009 | 엔드포인트 4의 부수효과 3, §5.2 커밋 순서 불변식, 내부 트리거 5 |
 | OFFER-CHAT-010 | 엔드포인트 3의 `afterMessageId`, §5.3 재연결 복구 |
-| OFFER-CHAT-011 | 엔드포인트 6, `chat_room`의 `buyer_hidden_at`·`seller_hidden_at`, 엔드포인트 1의 목록 제외 조건과 `canHide`(2·3은 제외하지 않음) |
+| OFFER-CHAT-011 | 엔드포인트 6·7, `chat_room`의 `buyer_hidden_at`·`seller_hidden_at`, 엔드포인트 1의 일반·숨김 목록 조건과 `canHide`, 메시지 생성 시 자동 복원, 내부 트리거 채팅 보관 스케줄러 |
+| OFFER-CHAT-013 | 엔드포인트 5의 부수효과(그 방 `CHAT_MESSAGE_RECEIVED` 알림의 `read_at`) |
 | OFFER-OFFER-001 | 엔드포인트 7·9의 부수효과(공개가 불변, 매칭 미실행) |
 | OFFER-OFFER-002 | 엔드포인트 7의 400(스키마에 없는 필드), §1.4의 `minOfferedPrice` 파생값. 등록 스키마 자체는 LIST가 정본 |
 | OFFER-OFFER-003 | `listing-api.md`의 `offerAvailable`(자기 매물·`DUTCH`·`negotiable=false`·`AVAILABLE` 아님이면 false), 엔드포인트 7의 409 `OFFER_NOT_ALLOWED` |

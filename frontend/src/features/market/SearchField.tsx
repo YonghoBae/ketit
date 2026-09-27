@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { SearchIcon } from '../../AppShell/icons'
+import { limitText } from '../common/textLength'
 
 /**
  * 마켓 홈과 검색 화면이 쓰는 공통 검색창. 두 화면이 각자 그리던 것을 합쳤다 —
@@ -11,15 +12,18 @@ import { SearchIcon } from '../../AppShell/icons'
 export default function SearchField({
   value,
   onChange,
+  onDraftChange,
   onSubmit,
   placeholder,
   label = '공연 검색',
-  maxLength,
+  maxLength = 200,
   live = true,
   autoFocus = false,
 }: {
   value: string
   onChange: (next: string) => void
+  /** Immediate input notification for unsaved-form guards, before search debounce. */
+  onDraftChange?: (next: string) => void
   onSubmit?: (query: string) => void
   placeholder: string
   label?: string
@@ -29,6 +33,7 @@ export default function SearchField({
 }) {
   const [draft, setDraft] = useState(value)
   const composing = useRef(false)
+  const input = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     if (!composing.current) setDraft(value)
@@ -42,6 +47,9 @@ export default function SearchField({
 
   const submit = () => {
     if (composing.current) return
+    // 제출하면 포커스를 놓는다. 모바일에서 키보드가 그대로 떠 있으면 방금 받은 결과를
+    // 절반쯤 가리고, 입력에 포커스가 있는 동안 챗봇 FAB도 숨는다(`FloatingButtons`).
+    input.current?.blur()
     onSubmit?.(draft.trim())
     if (!onSubmit) onChange(draft)
   }
@@ -49,6 +57,7 @@ export default function SearchField({
   const clear = () => {
     composing.current = false
     onChange('')
+    onDraftChange?.('')
     onSubmit?.('')
     setDraft('')
   }
@@ -67,12 +76,17 @@ export default function SearchField({
       <SearchIcon className="size-5 shrink-0 text-ink-secondary" />
       <span className="sr-only">{label}</span>
       <input
+        ref={input}
         type="search"
         value={draft}
-        onChange={(event) => setDraft(event.target.value)}
+        onChange={(event) => {
+          const next = limitText(event.target.value, maxLength)
+          setDraft(next)
+          onDraftChange?.(next)
+        }}
         onCompositionStart={() => { composing.current = true }}
         onCompositionEnd={(event) => {
-          finishComposition(event.currentTarget.value)
+          finishComposition(limitText(event.currentTarget.value, maxLength))
         }}
         onKeyDown={(event) => {
           if (event.key !== 'Enter') return
@@ -90,8 +104,10 @@ export default function SearchField({
           type="button"
           onClick={clear}
           aria-label="검색어 지우기"
-          className="grid size-7 shrink-0 place-items-center rounded-full bg-soft text-ink-secondary"
+          className="-mx-2 grid size-11 shrink-0 place-items-center text-ink-secondary"
         >
+          {/* 보이는 원은 28px 그대로 두고 버튼 상자만 44px로 키운다(MOBILE_UI.md). */}
+          <span className="grid size-7 place-items-center rounded-full bg-soft">
           <svg
             viewBox="0 0 24 24"
             width={14}
@@ -104,13 +120,14 @@ export default function SearchField({
           >
             <path d="M6 6l12 12M18 6L6 18" />
           </svg>
+          </span>
         </button>
       )}
       <button
         type="button"
         onClick={submit}
         aria-label="검색 실행"
-        className="grid size-9 shrink-0 place-items-center rounded-full text-brand-green transition-colors hover:bg-green-soft"
+        className="-mr-1 grid size-11 shrink-0 place-items-center rounded-full text-brand-green transition-colors hover:bg-green-soft"
       >
         <SearchIcon className="size-5" />
       </button>

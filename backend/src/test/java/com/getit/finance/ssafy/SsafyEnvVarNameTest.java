@@ -45,7 +45,7 @@ class SsafyEnvVarNameTest {
     @Test
     @DisplayName("base URL을 주지 않으면 제공자 운영 URL을 쓴다")
     void baseUrlDefaults() {
-        SsafyProperties properties = new SsafyProperties("key", null, null, null);
+        SsafyProperties properties = new SsafyProperties("key", null, null, null, null);
 
         assertThat(properties.baseUrl()).isEqualTo(SsafyProperties.DEFAULT_BASE_URL);
     }

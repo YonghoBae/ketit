@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { SearchFilters } from '../../api/catalog'
-import type { FilterOption, FilterOptionSet } from '../../api/useFilterOptions'
+import { useFilterOptions, type FilterOption, type FilterOptionSet } from '../../api/useFilterOptions'
 import Button from '../common/Button'
 import Modal from '../common/Modal'
 
@@ -12,12 +12,17 @@ import Modal from '../common/Modal'
  * 있다. 건수 0인 값은 서버가 애초에 내려주지 않는다.
  *
  * 정렬 컨트롤은 없다 — 낮은가격순 하나뿐이다(`SRCH-FLT-002`).
+ *
+ * 초기화·적용은 시트 바닥에 고정한다(`Modal`의 `footer`). 적용 버튼은 **지금 초안으로 몇 건이
+ * 나오는지**를 `N건 보기`로 말한다 — 모르는 동안(조회 중·실패)은 숫자 없이 `적용`이다.
  */
-export default function FilterSheet({ open, onClose, options, value, onApply }: {
+export default function FilterSheet({ open, onClose, options, value, keyword, onApply }: {
   open: boolean
   onClose: () => void
   options: FilterOptionSet
   value: SearchFilters
+  /** 화면 상단 검색어. 초안의 건수를 셀 때 같이 실어야 결과 화면과 같은 숫자가 나온다. */
+  keyword?: string
   onApply: (next: SearchFilters) => void
 }) {
   // 시트 안에서는 초안만 고치고, 적용을 눌러야 검색이 바뀐다. 고를 때마다 재검색하면
@@ -27,6 +32,12 @@ export default function FilterSheet({ open, onClose, options, value, onApply }: 
   const [draft, setDraft] = useState<SearchFilters>(value)
   const patch = (next: Partial<SearchFilters>) => setDraft((current) => ({ ...current, ...next }))
 
+  // 초안이 열 때의 조건 그대로면 화면이 이미 받은 건수를 쓴다 — 같은 질의를 두 번 보내지 않는다.
+  // 바뀐 뒤에는 초안으로 따로 센다. 응답 전에는 `null`이라 버튼에서 숫자가 빠진다.
+  const changed = JSON.stringify(draft) !== JSON.stringify(value)
+  const { options: draftOptions } = useFilterOptions({ ...draft, keyword }, open && changed)
+  const total = changed ? draftOptions.totalCount : options.totalCount
+
   const toggle = <T extends string | number>(list: T[] | undefined, item: T) => {
     const current = list ?? []
     const next = current.includes(item) ? current.filter((v) => v !== item) : [...current, item]
@@ -34,7 +45,14 @@ export default function FilterSheet({ open, onClose, options, value, onApply }: 
   }
 
   return (
-    <Modal open={open} onClose={onClose} title="필터" placement="bottom">
+    <Modal open={open} onClose={onClose} title="필터" placement="bottom" footer={
+      <div className="flex gap-2">
+        <Button variant="secondary" onClick={() => setDraft({})}>초기화</Button>
+        <Button className="flex-1" onClick={() => { onApply(draft); onClose() }}>
+          {total === null ? '적용' : `${total.toLocaleString('ko-KR')}건 보기`}
+        </Button>
+      </div>
+    }>
       <div className="flex flex-col gap-6">
         <Axis label="날짜" options={options.dates}>
           {(option) => (
@@ -111,11 +129,6 @@ export default function FilterSheet({ open, onClose, options, value, onApply }: 
               className="h-11 w-24 rounded-md border border-line bg-surface px-3 text-sm tabular-nums" />
             <span className="text-xs text-ink-secondary">이 번호 이하인 좌석만</span>
           </label>
-        </div>
-
-        <div className="flex gap-2">
-          <Button variant="secondary" onClick={() => setDraft({})}>초기화</Button>
-          <Button onClick={() => { onApply(draft); onClose() }}>적용</Button>
         </div>
       </div>
     </Modal>

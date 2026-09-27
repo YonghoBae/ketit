@@ -1,138 +1,53 @@
-import { useSearchParams } from 'react-router'
-import { searchTickets } from '../data/mockData'
-import { groupByPerformance } from '../data/performances'
+import { useCallback } from 'react'
+import { useAuth } from '../auth/AuthProvider'
 import { useStore } from '../data/store'
-import { EmptyNote } from '../features/my/ui'
-import CategoryTabs from '../features/market/CategoryTabs'
-import GenreChips from '../features/market/GenreChips'
-import { usePerformanceGenres } from '../api/usePerformanceGenres'
-import PerformanceCard from '../features/market/PerformanceCard'
 import LastcallHero from '../features/market/LastcallHero'
 import ApiLastcallHero from '../features/market/ApiLastcallHero'
-import { usePerformanceBrowse } from '../api/usePerformanceBrowse'
+import PopularShelfSection from '../features/market/PopularShelfSection'
 import { USE_REAL_API } from '../config/runtime'
-import { ErrorState, LoadingState } from '../features/common/AsyncState'
 import HomeDutchSection from '../features/home-dutch/HomeDutchSection'
 import { homeDutchPreview, previewDetailPath } from '../features/home-dutch/preview'
-import { loadHomeDutch } from '../api/homeDutch'
-import { periodLabel } from '../features/market/period'
-import WishHeart from '../features/market/WishHeart'
-import { useWishedIds } from '../features/market/wish'
-import Button from '../features/common/Button'
+import { homeDutchApi } from '../api/homeDutch'
+import RecentListingsSection from '../features/market/RecentListingsSection'
+import { loadRecentListings } from '../api/recentListings'
 
 /**
- * 마켓 목록의 단위는 매물이 아니라 공연이다(PERF-BROWSE-001).
+ * 홈은 위에서부터 네 구획이다(2026-09-20 설계) — 임박 공연 → 인기 순위 → 자동인하 티켓 →
+ * 신규 티켓. "지금 사야 하는 것 → 지금 인기 있는 것 → 기다리면 싸지는 것 → 방금 올라온 것"
+ * 순서다. 네 구획은 각자 로드하고 각자 실패한다 — 각 구획이 자기 오류를 자기
+ * 안에서 그리므로(`ErrorState`) 하나가 실패해도 나머지는 그대로 보인다.
  *
- * 같은 공연의 매물이 카드 열 장으로 늘어서면 목록이 읽히지 않는다. 공연 한 장으로 접고 실제
- * 매물은 공연 상세에서 연다 — 공연은 검색 필터가 아니라 진입점이라는 `SRCH-FLT-001`의 판단과
- * 같은 구조다. 조건을 걸어 매물을 직접 고르는 경로는 검색(`/search`)이 그대로 맡는다.
+ * 인기 순위·신규 티켓은 실제 API에서만 있다. 목업에는 조회수·최신 등록순 피드를
+ * 지어낼 근거가 없다 — 근거 없는 목업을 만들지 않는다는 원칙은 챗봇이 `USE_REAL_API`로
+ * 라우트째 걸러진 선례(`App.tsx`의 `/search/chat`)와 같다. 게이트는 여기, 호출부에 둔다 —
+ * `PopularShelfSection`은 이 스위치를 모른다. `RecentListingsSection`은 `load`가
+ * `null`이면 아무것도 부르지 않는 계약이라 목업 모드에는 `null`을 준다.
  */
 export default function MarketPage() {
   const { tickets } = useStore()
-  const [params, setParams] = useSearchParams()
-  const category = params.get('category') ?? ''
-  const api = usePerformanceBrowse(category, USE_REAL_API)
-  // 카드마다 찜 여부를 묻지 않는다 — 내 찜 공연 식별자를 한 번 받아 겹쳐 그린다.
-  const wish = useWishedIds()
-  // 장르는 적재된 값에서 온다. 하드코딩한 `콘서트`·`뮤지컬`은 KOPIS에 없어서 두 탭이 언제나
-  // 빈 목록이었다(PERF-BROWSE-003). 목업 미리보기는 목업 카테고리 체계를 그대로 쓴다.
-  const genres = usePerformanceGenres(USE_REAL_API)
-  const mockPerformances = groupByPerformance(
-    searchTickets(tickets, '').filter((t) => !category || t.category === category),
-  )
-  const dutchPerformanceTitles = category && !(USE_REAL_API && api.loading)
-    ? new Set((USE_REAL_API ? api.items : mockPerformances).map((item) => item.title))
-    : undefined
-
-  const next = (patch: Record<string, string>) => {
-    const merged = { ...(category ? { category } : {}), ...patch }
-    return Object.fromEntries(Object.entries(merged).filter(([, v]) => v))
-  }
+  const { token } = useAuth()
+  // 두 매물 구획은 로그인 토큰을 실어 부른다 — 서버가 본인이 올린 매물을 뺀다(`LIST-HOME-003`).
+  // 토큰이 바뀔 때만 새 함수라 로그인·로그아웃하면 다시 불러 제외가 따라온다.
+  // loadRecentListings를 그대로 넘기지 않는 이유가 하나 더 있다 — 시그니처가 (limit, signal, …)이라
+  // useShelf가 주는 signal이 limit 자리로 들어간다.
+  const loadDutch = useCallback((signal: AbortSignal) => homeDutchApi.list(signal, undefined, undefined, token), [token])
+  const loadRecent = useCallback((signal: AbortSignal) => loadRecentListings(6, signal, undefined, token), [token])
 
   return (
-    <div className="h-full min-h-0 overflow-hidden">
+    <div className="flex flex-col gap-8 md:gap-10">
       <h1 className="sr-only">마켓</h1>
-      <div className="h-full snap-y snap-mandatory overflow-y-auto overscroll-y-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {!USE_REAL_API && <LastcallHero tickets={tickets} />}
-        {USE_REAL_API && <ApiLastcallHero />}
-        <section aria-label="거래 대시보드" className="h-full snap-start snap-always overflow-hidden">
-          <div className="h-full overflow-y-auto overscroll-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            <div className="mx-auto w-full max-w-[1200px] px-4 pb-24 pt-6 md:px-6 md:pb-12 md:pt-8">
-      <section id="listings-section" aria-labelledby="listings-heading" className="flex flex-col gap-4">
-        <div>
-          <h2 id="listings-heading" className="text-xl font-extrabold text-ink">지금 거래 가능한 공연</h2>
-          <p className="mt-1 text-xs font-semibold text-brand-green">모든 매물이 정가 이하 · 중개 수수료 0원</p>
-        </div>
-        {USE_REAL_API ? (
-          <GenreChips
-            options={genres}
-            selected={category ? [category] : []}
-            // 마켓 홈은 한 장르만 본다 — 같은 칩을 다시 누르면 전체로 돌아간다.
-            onToggle={(value) => setParams(next({ category: value === category ? '' : value }), { replace: true })}
-          />
-        ) : (
-          <CategoryTabs
-            value={category}
-            onChange={(v) => setParams(next({ category: v }), { replace: true })}
-          />
-        )}
-        {USE_REAL_API && api.loading ? (
-          <LoadingState message="공연을 불러오는 중이에요." />
-        ) : USE_REAL_API && api.error ? (
-          <ErrorState error={api.error} title="공연을 불러오지 못했어요." action={<Button onClick={api.retry}>다시 시도</Button>} />
-        ) : USE_REAL_API && api.items.length > 0 ? (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5">
-            {api.items.map((item) => (
-              // 하트가 제목을 가리지 않게 제목·공연장 줄에만 오른쪽 여백을 준다(모바일 가로 카드).
-              <div key={item.id} className="relative [&_h3]:pr-10 [&_h3+p]:pr-10 sm:[&_h3]:pr-0 sm:[&_h3+p]:pr-0">
-              <PerformanceCard
-                to={`/performances/${item.id}`}
-                item={{
-                  id: item.id,
-                  title: item.title,
-                  genre: item.genre,
-                  venueName: item.venueName,
-                  posterUrl: item.posterUrl,
-                  periodLabel: periodLabel(item.startsOn, item.endsOn),
-                  availableListingCount: item.availableListingCount,
-                  lowestNormalPrice: item.lowestNormalPrice,
-                  dutchListingCount: item.dutchListingCount,
-                }}
-              />
-              <WishHeart
-                performanceId={item.id}
-                title={item.title}
-                signedIn={wish.signedIn}
-                wished={wish.isWished(item.id)}
-                onToggle={wish.toggle}
-              />
-              </div>
-            ))}
-          </div>
-        ) : mockPerformances.length === 0 || USE_REAL_API ? (
-          <EmptyNote
-            hint="조건을 걸어두면 매물이 등록되는 즉시 알려드려요."
-            action={{ label: '자동구매 걸기', to: '/agents/new' }}
-          >
-            조건에 맞는 공연이 없어요
-          </EmptyNote>
-        ) : (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5">
-            {mockPerformances.map((performance) => (
-              <PerformanceCard
-                key={performance.id}
-                to={`/performances/${performance.id}`}
-                item={performance}
-              />
-            ))}
-          </div>
-        )}
-      </section>
-      <div className="border-t border-line pt-6 md:pt-8"><HomeDutchSection load={USE_REAL_API ? loadHomeDutch : homeDutchPreview} preview={!USE_REAL_API} performanceTitles={dutchPerformanceTitles} detailPath={USE_REAL_API ? undefined : previewDetailPath} /></div>
-            </div>
-          </div>
-        </section>
+      {USE_REAL_API ? <ApiLastcallHero /> : <LastcallHero tickets={tickets} />}
+      {USE_REAL_API && <div className="[contain-intrinsic-size:auto_36rem] [content-visibility:auto]"><PopularShelfSection /></div>}
+      <div className="[contain-intrinsic-size:auto_32rem] [content-visibility:auto]">
+        <HomeDutchSection
+          load={USE_REAL_API ? loadDutch : homeDutchPreview}
+          preview={!USE_REAL_API}
+          detailPath={USE_REAL_API ? undefined : previewDetailPath}
+        />
       </div>
+      {USE_REAL_API && (
+        <div className="[contain-intrinsic-size:auto_28rem] [content-visibility:auto]"><RecentListingsSection load={loadRecent} /></div>
+      )}
     </div>
   )
 }

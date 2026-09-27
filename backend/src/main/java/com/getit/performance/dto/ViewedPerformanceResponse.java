@@ -15,8 +15,11 @@ import java.util.List;
  *
  * <p>{@code wished}를 함께 싣는 이유는 목록에서 바로 하트를 그리려면 찜 여부가 필요한데,
  * 항목마다 따로 물으면 스무 번 호출이 된다.
+ *
+ * <p>공통 커서 페이지 모양이다(trade-api.md §1.3) — {@code nextCursor}는 마지막 항목의
+ * 정렬 키를 담은 불투명 문자열이고 {@code hasNext = false}이면 {@code null}이다.
  */
-public record ViewedPerformanceResponse(List<Item> items) {
+public record ViewedPerformanceResponse(List<Item> items, String nextCursor, boolean hasNext) {
 
     public record Item(
             Long id,
@@ -29,6 +32,7 @@ public record ViewedPerformanceResponse(List<Item> items) {
             long availableListingCount,
             Integer lowestNormalPrice,
             long dutchListingCount,
+            Integer lowestUnitPrice,
             Instant viewedAt,
             boolean wished) {
 
@@ -44,6 +48,7 @@ public record ViewedPerformanceResponse(List<Item> items) {
                     rollup.availableCount(),
                     rollup.lowestNormalPrice(),
                     rollup.dutchCount(),
+                    rollup.lowestUnitPrice(),
                     viewedAt,
                     wished);
         }

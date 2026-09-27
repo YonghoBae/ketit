@@ -4,10 +4,12 @@ import com.getit.common.error.ApiException;
 import com.getit.common.error.ErrorCode;
 import com.getit.common.page.CursorPage;
 import com.getit.performance.dto.GenreListResponse;
+import com.getit.performance.dto.LastcallResponse;
 import com.getit.performance.dto.PerformanceDetailResponse;
 import com.getit.performance.dto.PerformanceSummaryResponse;
 import com.getit.performance.dto.PopularPerformanceResponse;
 import com.getit.performance.dto.SeatGradeResponse;
+import com.getit.performance.dto.SeatOptionResponse;
 import com.getit.performance.dto.SessionResponse;
 import com.getit.performance.dto.ViewedPerformanceResponse;
 import com.getit.performance.dto.WishedPerformanceResponse;
@@ -56,13 +58,16 @@ public class PerformanceController {
             Set.of("q", "genre", "startsFrom", "startsTo", "hasAvailableListings", "cursor", "limit");
     private static final Set<String> SESSION_QUERY_PARAMETERS =
             Set.of("upcomingOnly", "cursor", "limit");
-    // PERF-BROWSE-002: 좌석등급·수량·연석 같은 검색 전용 필터는 여기 없다. 보내면 400이다.
+    // PERF-BROWSE-002: 회차·좌석 등급은 공연에 종속된 축이라 여기서 좁힌다. 수량·연석·구역 같은
+    // 검색 전용 필터는 여기 없다. 보내면 400이다.
     private static final Set<String> LISTING_QUERY_PARAMETERS =
-            Set.of("sessionId", "cursor", "limit");
+            Set.of("sessionId", "seatGrade", "cursor", "limit");
 
-    private static final Set<String> POPULAR_QUERY_PARAMETERS = Set.of("limit");
+    private static final Set<String> POPULAR_QUERY_PARAMETERS = Set.of("limit", "genre");
     private static final Set<String> GENRE_QUERY_PARAMETERS = Set.of("hasAvailableListings");
-    private static final Set<String> SHELF_QUERY_PARAMETERS = Set.of("limit");
+    private static final Set<String> SHELF_QUERY_PARAMETERS = Set.of("cursor", "limit");
+    private static final Set<String> LASTCALL_QUERY_PARAMETERS = Set.of("from", "to", "cursor", "limit");
+    private static final Set<String> LASTCALL_CALENDAR_QUERY_PARAMETERS = Set.of("from", "to");
 
     /** 공연 기간의 "끝났다" 판정 기준 시간대(`PERF-WISH-003`). 회차 검증과 같은 기준이다. */
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
@@ -71,13 +76,16 @@ public class PerformanceController {
     private final PerformanceViewService viewService;
     private final PerformanceShelfService shelfService;
     private final CurrentUserProvider currentUser;
+    private final PerformanceLastcallService lastcallService;
 
     public PerformanceController(PerformanceService performanceService, PerformanceViewService viewService,
-            PerformanceShelfService shelfService, CurrentUserProvider currentUser) {
+            PerformanceShelfService shelfService, CurrentUserProvider currentUser,
+            PerformanceLastcallService lastcallService) {
         this.performanceService = performanceService;
         this.viewService = viewService;
         this.shelfService = shelfService;
         this.currentUser = currentUser;
+        this.lastcallService = lastcallService;
     }
 
     @GetMapping
@@ -124,6 +132,18 @@ public class PerformanceController {
         return performanceService.getGenres(hasAvailableListings);
     }
 
+    @GetMapping("/popular/genres")
+    @SecurityRequirements
+    @Operation(summary = "인기 순위 장르 목록",
+            description = "인기 순위에 오른 공연이 있는 장르와 그 공연 수를 돌려줍니다. 순위와 같은 창·같은 자격 조건입니다.")
+    public GenreListResponse getPopularGenres(HttpServletRequest request) {
+        requireOnly(request, Set.of());
+        List<GenreListResponse.Item> items = viewService.popularGenres(Instant.now()).stream()
+                .map(row -> new GenreListResponse.Item(row.genre(), row.performanceCount()))
+                .toList();
+        return new GenreListResponse(items);
+    }
+
     @GetMapping("/{performanceId}/seat-grades")
     @Operation(summary = "좌석 등급·정가 조회")
     public SeatGradeResponse getSeatGrades(
@@ -132,6 +152,16 @@ public class PerformanceController {
             HttpServletRequest request) {
         requireOnly(request, Set.of());
         return performanceService.getSeatGrades(performanceId);
+    }
+
+    @GetMapping("/{performanceId}/seat-options")
+    @Operation(summary = "자동구매 층·구역 후보 조회")
+    public SeatOptionResponse getSeatOptions(
+            @Parameter(description = "공연 식별자", required = true)
+            @PathVariable Long performanceId,
+            HttpServletRequest request) {
+        requireOnly(request, Set.of());
+        return performanceService.getSeatOptions(performanceId);
     }
 
     @GetMapping("/{performanceId}/sessions")
@@ -170,14 +200,52 @@ public class PerformanceController {
     public PopularPerformanceResponse getPopular(
             @Parameter(description = "조회 개수, 기본 5·최대 20", example = "5")
             @RequestParam(required = false, defaultValue = "5") int limit,
+            @Parameter(description = "장르. 생략하면 전체", example = "뮤지컬")
+            @RequestParam(required = false) String genre,
             HttpServletRequest request) {
         requireOnly(request, POPULAR_QUERY_PARAMETERS);
-        List<PopularPerformanceResponse.Item> items = viewService.popular(limit, Instant.now()).stream()
+        List<PopularPerformanceResponse.Item> items = viewService.popular(limit, genre, Instant.now()).stream()
                 .map(row -> new PopularPerformanceResponse.Item(row.performanceId(), row.title(), row.genre(),
-                        row.venueName(), row.posterUrl(), row.viewCount(), row.listingCount(),
+                        row.venueName(), row.posterUrl(), row.startsOn().toString(), row.endsOn().toString(),
+                        row.viewerCount(), row.listingCount(), row.dutchListingCount(), row.lowestNormalPrice(),
                         row.lowestUnitPrice()))
                 .toList();
         return new PopularPerformanceResponse(items, PerformanceViewService.RANKING_WINDOW.toHours());
+    }
+
+    /**
+     * 임박 공연 목록({@code PERF-LAST-001}). 가격으로 정렬하지 않는다 — 예전에 이 화면이
+     * 매물 검색을 빌려 써서 "제일 싼 100건"을 보여줬다.
+     */
+    @GetMapping("/lastcall")
+    @SecurityRequirements
+    @Operation(summary = "임박 공연 조회", description = "공연일이 가까운 회차를 이른 것부터 돌려줍니다. 구매 가능한 매물이 있는 회차만 담습니다.")
+    public CursorPage<LastcallResponse.Item> getLastcall(
+            @Parameter(description = "조회 시작 날짜(Asia/Seoul)", required = true, example = "2026-10-01")
+            @RequestParam(required = false) String from,
+            @Parameter(description = "조회 끝 날짜. 생략하면 상한 없음", example = "2026-10-31")
+            @RequestParam(required = false) String to,
+            @Parameter(description = "이전 응답의 불투명 커서")
+            @RequestParam(required = false) String cursor,
+            @Parameter(description = "조회 개수, 기본 20·최대 100", example = "20")
+            @RequestParam(required = false) String limit,
+            HttpServletRequest request) {
+        requireOnly(request, LASTCALL_QUERY_PARAMETERS);
+        return lastcallService.list(from, to, cursor, limit);
+    }
+
+    /** 달력 칸 밀도({@code PERF-LAST-007}). 최대 92행이라 페이지를 나누지 않는다. */
+    @GetMapping("/lastcall/calendar")
+    @SecurityRequirements
+    @Operation(summary = "임박 공연 달력 밀도 조회", description = "날짜별 회차 수를 돌려줍니다. 회차가 없는 날짜는 생략합니다.")
+    public LastcallResponse.Calendar getLastcallCalendar(
+            @Parameter(description = "조회 시작 날짜(Asia/Seoul)", required = true, example = "2026-10-01")
+            @RequestParam(required = false) String from,
+            @Parameter(description = "조회 끝 날짜(Asia/Seoul). 최대 92일", required = true, example = "2026-10-31")
+            @RequestParam(required = false) String to,
+            HttpServletRequest request) {
+        requireOnly(request, LASTCALL_CALENDAR_QUERY_PARAMETERS);
+        return lastcallService.calendar(from, to);
     }
 
     /**
@@ -187,11 +255,34 @@ public class PerformanceController {
     @GetMapping("/viewed")
     @Operation(summary = "최근 본 공연 조회", description = "본인이 최근에 본 공연을 최근 순으로 돌려줍니다. 한 공연은 한 줄입니다.")
     public ViewedPerformanceResponse getViewed(
+            @Parameter(description = "이전 응답의 nextCursor. 생략하면 첫 페이지")
+            @RequestParam(required = false) String cursor,
             @Parameter(description = "조회 개수, 기본 20·최대 50", example = "20")
             @RequestParam(required = false) Integer limit,
             HttpServletRequest request) {
         requireOnly(request, SHELF_QUERY_PARAMETERS);
-        return shelfService.recentlyViewed(currentUser.requireUserId(), limit);
+        return shelfService.recentlyViewed(currentUser.requireUserId(), cursor, limit);
+    }
+
+    /**
+     * 최근 본 목록에서 한 공연을 지운다({@code PERF-VIEW-008}). 조회 기록은 지우지 않는다 —
+     * 인기 순위의 근거다({@code PERF-VIEW-002}).
+     */
+    @DeleteMapping("/viewed/{performanceId}")
+    @Operation(summary = "최근 본 공연 하나 지우기", description = "최근 본 목록에서 그 공연을 뺍니다. 조회 기록과 인기 순위는 바뀌지 않고, 다시 보면 목록에 다시 나옵니다. 본 적이 없어도 성공입니다.")
+    public ResponseEntity<Void> hideViewed(
+            @Parameter(description = "공연 식별자", required = true)
+            @PathVariable Long performanceId) {
+        shelfService.hideViewed(currentUser.requireUserId(), performanceId, Instant.now());
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/viewed")
+    @Operation(summary = "최근 본 공연 전체 지우기", description = "최근 본 목록을 비웁니다. 조회 기록과 인기 순위는 바뀌지 않고, 지운 공연도 다시 보면 목록에 다시 나옵니다.")
+    public ResponseEntity<Void> hideAllViewed(HttpServletRequest request) {
+        requireOnly(request, Set.of());
+        shelfService.hideAllViewed(currentUser.requireUserId(), Instant.now());
+        return ResponseEntity.noContent().build();
     }
 
     @PutMapping("/{performanceId}/wish")
@@ -238,11 +329,13 @@ public class PerformanceController {
     @GetMapping("/wishes")
     @Operation(summary = "찜한 공연 조회", description = "찜한 공연을 최근 찜한 순으로 돌려줍니다. 공연 기간이 끝난 공연은 담지 않습니다.")
     public WishedPerformanceResponse getWishes(
+            @Parameter(description = "이전 응답의 nextCursor. 생략하면 첫 페이지")
+            @RequestParam(required = false) String cursor,
             @Parameter(description = "조회 개수, 기본 20·최대 50", example = "20")
             @RequestParam(required = false) Integer limit,
             HttpServletRequest request) {
         requireOnly(request, SHELF_QUERY_PARAMETERS);
-        return shelfService.wished(currentUser.requireUserId(), limit, LocalDate.now(SEOUL));
+        return shelfService.wished(currentUser.requireUserId(), cursor, limit, LocalDate.now(SEOUL));
     }
 
     @GetMapping("/{performanceId}/listings")
@@ -253,13 +346,15 @@ public class PerformanceController {
             @PathVariable Long performanceId,
             @Parameter(description = "그 공연의 회차 하나로 좁히기")
             @RequestParam(required = false) String sessionId,
+            @Parameter(description = "좌석 등급 하나로 좁히기(정확 일치, 30자 이하)")
+            @RequestParam(required = false) String seatGrade,
             @Parameter(description = "이전 응답의 불투명 커서")
             @RequestParam(required = false) String cursor,
             @Parameter(description = "조회 개수, 기본 20·최대 100", example = "20")
             @RequestParam(required = false) String limit,
             HttpServletRequest request) {
         requireOnly(request, LISTING_QUERY_PARAMETERS);
-        return performanceService.getListings(performanceId, sessionId, cursor, limit);
+        return performanceService.getListings(performanceId, sessionId, seatGrade, cursor, limit);
     }
 
     private void requireOnly(HttpServletRequest request, Set<String> allowed) {

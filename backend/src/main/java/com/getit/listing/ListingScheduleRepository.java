@@ -1,8 +1,10 @@
 package com.getit.listing;
 
 import com.getit.common.time.Utc;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -17,10 +19,31 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ListingScheduleRepository {
 
+    /**
+     * 조회 창이 틱 주기보다 이만큼 길다. 연속한 두 틱의 창이 겹쳐야 지연된 한 칸을 잃지 않는다
+     * ({@code LIST-DUTCH-005}). 틱 자체가 이 시간보다 오래 걸리면 그 사이의 하락을 놓치므로,
+     * 주기를 늘리면 이 값도 같이 보아야 한다.
+     */
+    private static final long OVERLAP_SECONDS = 5;
+
     private final JdbcClient jdbc;
 
-    public ListingScheduleRepository(JdbcClient jdbc) {
+    /**
+     * 조회 창. <b>틱 주기에서 파생한다</b> — 두 값을 따로 적으면 한쪽만 고쳐 창이 주기보다
+     * 짧아지고, 그러면 두 틱 사이에 떨어진 하락을 영영 집지 못한다.
+     */
+    private final long windowSeconds;
+
+    public ListingScheduleRepository(
+            JdbcClient jdbc,
+            @Value("${getit.scheduling.listing-interval:PT10S}") Duration tickInterval) {
         this.jdbc = jdbc;
+        this.windowSeconds = tickInterval.toSeconds() + OVERLAP_SECONDS;
+    }
+
+    /** 테스트가 오프셋을 이 값에서 계산한다 — 창을 바꿔도 테스트가 같이 따라오도록. */
+    long windowSeconds() {
+        return windowSeconds;
     }
 
     /**
@@ -43,7 +66,9 @@ public class ListingScheduleRepository {
     }
 
     /**
-     * 최근 70초 안에 단가가 실제로 내려간 {@code AVAILABLE} 더치 매물({@code LIST-DUTCH-004}).
+     * 최근 한 창 안에 단가가 실제로 내려간 {@code AVAILABLE} 더치 매물({@code LIST-DUTCH-004}).
+     *
+     * <p>창의 길이는 {@link #windowSeconds}이며 틱 주기에서 파생한다.
      *
      * <p>비교하는 것은 하락 구간 번호가 아니라 {@code LIST-DUTCH-001} 수식으로 계산한 단가다.
      * 최저가에 닿은 뒤에는 구간 번호가 계속 늘어도 단가가 그대로이므로 대상에서 빠진다 —
@@ -67,12 +92,9 @@ public class ListingScheduleRepository {
                         LIMIT :limit
                         """)
                 .param("now", Utc.toDb(now))
-                .param("before", Utc.toDb(now.minusSeconds(WINDOW_SECONDS)))
+                .param("before", Utc.toDb(now.minusSeconds(windowSeconds)))
                 .param("limit", limit)
                 .query(Long.class)
                 .list();
     }
-
-    /** 주기 60초보다 일부러 긴 조회 창. 연속한 두 틱이 겹치게 해 지연된 한 칸을 잃지 않는다({@code LIST-DUTCH-005}). */
-    static final long WINDOW_SECONDS = 70;
 }

@@ -1,4 +1,4 @@
-import { ApiError, tradeApi, type Dispute, type DisputeReason, type Order } from '../../api'
+import { ApiError, tradeApi, type Dispute, type DisputeReason, type MyDisputeItem, type Order, type Page } from '../../api'
 import { USE_MOCK_API } from '../../config/runtime'
 import { reviewWorkspace } from '../reviews/workspace'
 
@@ -20,9 +20,10 @@ export async function loadDisputeOrder(token: string, orderId: string): Promise<
   }
   if (!USE_MOCK_API) return tradeApi.order(token, Number(orderId))
   const preview = await reviewWorkspace.order(token, Number(orderId))
-  const open = preview.status === 'PAID' || preview.status === 'TICKET_SENT'
+  const open = preview.status === 'PAID' || preview.status === 'TICKET_SENT' || preview.status === 'CONFIRMED'
   return {
-    ...preview, listingId: 0, unitPrice: 0, quantity: 1, shippingFee: 0, totalAmount: 0,
+    // 리뷰 미리보기의 listing은 공연 id·회차만 있는 요약이라 Order.listing으로 넘기지 않는다.
+    ...preview, listing: undefined, listingId: 0, unitPrice: 0, quantity: 1, shippingFee: 0, totalAmount: 0,
     pointsUsed: 0, cardChargedAmount: 0, version: 0, allowedActions: open ? ['OPEN_DISPUTE'] : [],
   }
 }
@@ -55,6 +56,36 @@ export async function loadDispute(token: string, disputeId: number): Promise<Dis
   const item = previewDisputes.get(disputeId)
   if (!item) throw new ApiError(404, 'DISPUTE_NOT_FOUND', '분쟁을 찾을 수 없습니다.')
   return structuredClone(item)
+}
+
+export async function loadMyDisputes(token: string, cursor?: string): Promise<Page<MyDisputeItem>> {
+  if (!USE_MOCK_API) return tradeApi.disputes(token, cursor)
+  const items = [...previewDisputes.values()]
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    // 미리보기 분쟁에는 공연이 없다. 리뷰 미리보기와 같은 예시 공연명을 쓰고, 회차가 없으면 접수 시각으로 채운다.
+    .map(({ id, orderId, reason, status, resolution, createdAt, order }) => ({
+      id, orderId, reason, status, resolution, createdAt,
+      performanceTitle: 'KETIT 예시 공연', sessionStartsAt: order.sessionStartsAt ?? createdAt,
+    }))
+  return { items, nextCursor: null, hasNext: false }
+}
+
+/**
+ * 주문에 걸린 분쟁을 내 분쟁 목록에서 찾는다. 주문 상세의 `dispute` 요약은 아직 비어
+ * 오고(항상 `null`), 분쟁 알림의 푸시 경로는 `/trade/{orderId}/dispute`라서 신고 화면이
+ * 주문 번호만으로 분쟁을 찾아야 한다. 목록은 구매자 것뿐이므로(`ESCROW-DISPUTE-008`)
+ * 판매자는 늘 `null`이다. 최신 접수순이라 앞쪽 몇 쪽이면 충분하다 — 끝까지 돌지 않는다.
+ */
+export async function findOrderDispute(token: string, orderId: number, maxPages = 5): Promise<number | null> {
+  let cursor: string | undefined
+  for (let page = 0; page < maxPages; page++) {
+    const result = await loadMyDisputes(token, cursor)
+    const hit = result.items.find(item => item.orderId === orderId)
+    if (hit) return hit.id
+    if (!result.hasNext || !result.nextCursor) return null
+    cursor = result.nextCursor
+  }
+  return null
 }
 
 export async function loadEvidence(token: string, disputeId: number, evidenceId: number) {

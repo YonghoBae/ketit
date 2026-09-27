@@ -8,9 +8,10 @@ type Props = {
   children: ReactNode
   /** 뒤에 숨은 액션 버튼을 잘라낼 모서리. 카드 목록은 기본값, 구분선 목록은 `rounded-none`. */
   rounded?: string
+  actionClassName?: string
 }
 
-export default function SwipeActionRow({ actionLabel, accessibleLabel, disabled = false, onAction, children, rounded = 'rounded-lg' }: Props) {
+export default function SwipeActionRow({ actionLabel, accessibleLabel, disabled = false, onAction, children, rounded = 'rounded-lg', actionClassName = 'bg-red-700 text-white' }: Props) {
   const [open, setOpen] = useState(false)
   const start = useRef<{ x: number; y: number } | null>(null)
   const suppressClick = useRef(false)
@@ -50,7 +51,7 @@ export default function SwipeActionRow({ actionLabel, accessibleLabel, disabled 
           suppressClick.current = false
         }}
       >{children}</div>
-      <button type="button" aria-label={accessibleLabel} aria-expanded={open} disabled={disabled} onFocus={() => setOpen(true)} onClick={() => { onAction(); setOpen(false) }} className="w-20 shrink-0 bg-red-700 text-sm font-extrabold text-white disabled:opacity-50">
+      <button type="button" aria-label={accessibleLabel} aria-expanded={open} disabled={disabled} onFocus={() => setOpen(true)} onClick={() => { onAction(); setOpen(false) }} className={`w-20 shrink-0 text-sm font-extrabold disabled:opacity-50 ${actionClassName}`}>
         {actionLabel}
       </button>
     </div>

@@ -17,6 +17,7 @@ import com.getit.common.time.Kst;
 import com.getit.contract.AgentTerminationService;
 import com.getit.contract.AgentTerminationService.TerminationResult;
 import com.getit.contract.ProviderOutcome;
+import java.time.YearMonth;
 import java.util.List;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -52,6 +53,14 @@ public class PaymentMethodService {
 
     private static final Pattern CARD_NUMBER = Pattern.compile("\\d{16}");
 
+    /**
+     * 토스가 돌려주는 해외 카드사 코드. <b>화이트리스트가 아니라 블랙리스트다</b> — 토스가 새
+     * 국내 발급사를 추가했을 때 멀쩡한 카드를 막는 쪽이 훨씬 나쁘고, 막아야 하는 집합은
+     * 이 여섯 개로 닫혀 있다. 출처는 토스 카드사 코드표.
+     */
+    private static final java.util.Set<String> FOREIGN_ISSUERS =
+            java.util.Set.of("4V", "4M", "7A", "6D", "4J", "3C");
+
     private final PaymentMethodRepository paymentMethodRepository;
     private final BillingKeyGateway billingKeyGateway;
     private final AgentTerminationService agentTerminationService;
@@ -83,7 +92,8 @@ public class PaymentMethodService {
      */
     public PaymentMethodResponse register(RegisterCardRequest request) {
         Long userId = currentUserProvider.requireUserId();
-        String cardNumber = requireCardNumber(request.cardNumber());
+        String cardNumber = requireValidCard(request.cardNumber(),
+                request.cardExpirationYear(), request.cardExpirationMonth());
 
         // TX1 — 발급 전 행. 여기서 커밋해야 멱등키가 재시도 사이에 살아남는다.
         PaymentMethod pending = transactionTemplate.execute(status ->
@@ -147,7 +157,8 @@ public class PaymentMethodService {
             throw PaymentMethodErrors.incompleteCard();
         }
         String cardNumber = request.hasAllCardFields()
-                ? requireCardNumber(request.cardNumber())
+                ? requireValidCard(request.cardNumber(),
+                        request.cardExpirationYear(), request.cardExpirationMonth())
                 : null;
 
         Prepared prepared = transactionTemplate.execute(status -> {
@@ -261,6 +272,20 @@ public class PaymentMethodService {
                     load(id).markRegistrationFailed());
             throw PaymentMethodErrors.cardNotRegistrable();
         }
+        if (FOREIGN_ISSUERS.contains(issued.issuerCode())) {
+            // 빌링키는 나왔지만 이 카드로는 승인이 NOT_SUPPORTED_CARD_TYPE으로 거절된다
+            // (toss-payments-contract.md §테스트 카드번호, 실측). 등록을 성공으로 남기면
+            // 사용자는 결제 시점에 처음 실패를 만난다 — 여기서 끝낸다.
+            log.info("국내 승인이 되지 않는 카드다. 등록을 거절한다. paymentMethod={}, issuerCode={}",
+                    id, issued.issuerCode());
+            // 쓸 수 없는 빌링키를 제공자에 남기지 않는다. 실패해도 사용자 응답은 같다.
+            billingKeyGateway.delete(newProviderIdempotencyKey(), issued.billingKey());
+            if (!replacement) {
+                transactionTemplate.executeWithoutResult(status ->
+                        load(id).markRegistrationFailed());
+            }
+            throw PaymentMethodErrors.cardNotRegistrable();
+        }
         return transactionTemplate.execute(status -> {
             PaymentMethod method = load(id);
             String maskedNumber = issued.maskedNumber() == null
@@ -315,11 +340,54 @@ public class PaymentMethodService {
         }
     }
 
+    /**
+     * 16자리 숫자이면서 Luhn 체크섬이 맞아야 한다.
+     *
+     * <p>체크섬을 여기서 보는 이유 — 형식만 보면 {@code 1111222233334444} 같은 없는 번호가
+     * 등록까지 통과하고, 토스 테스트 환경은 빌링키를 내주기 때문에 사용자는 <b>결제 시점에</b>
+     * 처음 실패를 만난다. 카드번호는 자기검증 가능한 값이므로 제공자에 묻기 전에 거른다.
+     */
     private static String requireCardNumber(String raw) {
-        if (raw == null || !CARD_NUMBER.matcher(raw).matches()) {
+        if (raw == null || !CARD_NUMBER.matcher(raw).matches() || !luhnValid(raw)) {
             throw PaymentMethodErrors.cardNumberInvalid();
         }
         return raw;
+    }
+
+    /** 등록과 교체가 같은 검증을 받게 하는 한 곳. 둘 중 하나만 고치는 사고를 막는다. */
+    private static String requireValidCard(String cardNumber, String year, String month) {
+        String checked = requireCardNumber(cardNumber);
+        requireNotExpired(year, month);
+        return checked;
+    }
+
+    /**
+     * 유효기간이 오늘이 속한 달보다 앞서면 거절한다. 카드는 표기된 달의 말일까지 유효하다.
+     *
+     * <p>{@code YY}는 2000년대로 읽는다 — 카드 유효기간에 1900년대는 없다. 형식은 Bean
+     * Validation이 이미 봤으므로 여기서는 값만 비교한다.
+     */
+    private static void requireNotExpired(String year, String month) {
+        YearMonth expiry = YearMonth.of(2000 + Integer.parseInt(year), Integer.parseInt(month));
+        if (expiry.isBefore(YearMonth.from(Kst.at(Kst.now())))) {
+            throw PaymentMethodErrors.cardExpired();
+        }
+    }
+
+    /** ISO/IEC 7812 체크섬. 오른쪽에서 짝수 번째 자리를 두 배 하고 9를 넘으면 9를 뺀다. */
+    private static boolean luhnValid(String digits) {
+        int sum = 0;
+        for (int i = digits.length() - 1, position = 0; i >= 0; i--, position++) {
+            int digit = digits.charAt(i) - '0';
+            if (position % 2 == 1) {
+                digit *= 2;
+                if (digit > 9) {
+                    digit -= 9;
+                }
+            }
+            sum += digit;
+        }
+        return sum % 10 == 0;
     }
 
     /**

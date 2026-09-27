@@ -5,6 +5,11 @@
  * `md:flex-col`로 뒤집히는 마켓 카드에서는 가로선이 된다. 음수 마진이 카드
  * 패딩을 상쇄해 카드 바깥 모서리까지 닿고, 노치가 그 끝에 반씩 걸친다.
  *
+ * **노치 색상.** 노치는 카드를 뚫린 것처럼 보이는 장치이므로, 노치 색상이 카드
+ * 뒤의 배경색과 같아야 구멍처럼 읽힌다. 기본값은 `bg-page`로, 카드가 페이지
+ * 배경에 직접 놓일 때(마켓 검색, 한 줄 검색) 쓴다. 카드가 흰색 컨테이너 안에
+ * 놓일 때(챗봇 캐러셀)는 `notchClass="bg-surface"`를 넘겨 노치를 흰색으로 만든다.
+ *
  * 카드에 그림자를 두면 페이지색 노치 뒤로 그림자가 남아 파인 게 아니라 붙은
  * 것처럼 보인다. 이 형태를 쓰는 카드는 그림자 대신 hover 이동을 쓴다.
  * (`filter: drop-shadow()`는 알파를 따라가므로 마스크와는 함께 쓸 수 있지만,
@@ -15,9 +20,9 @@
  */
 const DOTS_Y =
   'bg-[repeating-linear-gradient(to_bottom,var(--color-muted2)_0_3px,transparent_3px_9px)]'
-const NOTCH = 'absolute size-4 rounded-full bg-page'
 
-export default function TicketTear({ className = '' }: { className?: string }) {
+export default function TicketTear({ className = '', notchClass = 'bg-page' }: { className?: string; notchClass?: string }) {
+  const NOTCH = `absolute size-4 rounded-full ${notchClass}`
   return (
     <div className={`relative -my-3 w-px shrink-0 self-stretch ${DOTS_Y} ${className}`}>
       <span

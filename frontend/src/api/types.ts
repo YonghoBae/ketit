@@ -17,6 +17,7 @@ export type UserProfile = {
   sellerCancelledOrderCount: number
   reactivationPendingListingCount: number
   version: number
+  profileImageUrl: string | null
 }
 
 export type PerformanceSummary = {
@@ -31,13 +32,15 @@ export type PerformanceSummary = {
 
 /**
  * PERF-BROWSE-001. 집계 세 필드는 목록에만 있고 상세에는 없다 — 그래서 PerformanceDetail이
- * 아니라 이 타입에 붙인다. lowestNormalPrice는 NORMAL 매물이 없으면 null이며, 더치 현재가는
- * 조회 시각의 함수라(SRCH-FLT-003) 목록에 금액으로 싣지 않고 건수만 싣는다.
+ * 아니라 이 타입에 붙인다. lowestNormalPrice는 NORMAL 매물이 없으면 null이다. 카드가 적는
+ * 값은 lowestUnitPrice — 더치 현재가(SRCH-FLT-003과 같은 식)를 포함한 조회 시각의 최저가이며
+ * 매물이 0건일 때만 null이다.
  */
 export type PerformanceListItem = PerformanceSummary & {
   availableListingCount: number
   lowestNormalPrice: number | null
   dutchListingCount: number
+  lowestUnitPrice: number | null
 }
 
 export type Listing = {
@@ -79,13 +82,16 @@ export type ListingDetail = Listing & {
   remainingOfferCount: number | null
 }
 
-export type OwnedListing = Pick<Listing, 'listingId' | 'performanceId' | 'sessionStartsAt' | 'type' | 'quantity' | 'seatType' | 'seatGrade' | 'faceValue' | 'currentUnitPrice' | 'delivery' | 'status' | 'version' | 'createdAt'> & {
+export type OwnedListing = Pick<Listing, 'listingId' | 'performanceId' | 'sessionStartsAt' | 'type' | 'quantity' | 'seatType' | 'seatGrade' | 'faceValue' | 'currentUnitPrice' | 'delivery' | 'status' | 'version' | 'createdAt' | 'dutch'> & {
   performanceTitle: string
+  /** 공연에서 온다 — 매물 자체의 값이 아니라 조인 결과다. `performanceTitle`과 같은 자리. */
+  posterUrl: string | null
   deletedAt: string | null
   reservedBuyerId: number | null
   reservedUntil: string | null
 }
-export type OwnedListingFilters = { status?: ListingStatus; deleted?: boolean; cursor?: string; limit?: number }
+/** `status`는 여러 개를 넘길 수 있다 — `판매 중` 탭이 "팔린 것 빼고 전부"를 묻는다. */
+export type OwnedListingFilters = { status?: ListingStatus | readonly ListingStatus[]; deleted?: boolean; cursor?: string; limit?: number }
 export type OwnedListingPage = { items: OwnedListing[]; nextCursor: string | null; pricedAt: string }
 
 export type ListingSummary = Omit<

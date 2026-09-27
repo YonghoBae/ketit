@@ -27,7 +27,7 @@ class OpenAiSearchClientTest {
     private static final String SLOTS = """
             {"performanceQuery":"아이유","dateFrom":"2026-09-12","dateTo":"2026-09-13","time":null,
              "seatTypes":["RESERVED"],"seatGrades":["VIP"],"floors":[1],"zones":[],"maxFrontNumber":null,
-             "quantity":2,"adjacentOnly":true,"deliveryMethods":[],"genres":[],"keyword":null,"sort":"PRICE_ASC",
+             "quantity":2,"adjacentOnly":true,"deliveryMethods":[],"genres":[],"keyword":null,"themeQuery":null,"maxUnitPrice":null,"viewerAge":null,"sort":"PRICE_ASC",
              "unsupportedExpressions":["좋은 자리"]}
             """;
 
@@ -94,7 +94,7 @@ class OpenAiSearchClientTest {
         assertThat(sent.path("store").asBoolean()).isFalse();
         assertThat(sent.at("/text/format/strict").asBoolean()).isTrue();
         assertThat(sent.at("/text/format/schema/additionalProperties").asBoolean()).isFalse();
-        assertThat(sent.at("/text/format/schema/required").size()).isEqualTo(16);
+        assertThat(sent.at("/text/format/schema/required").size()).isEqualTo(19);
         assertThat(sent.path("instructions").asString()).contains("2026-09-10T21:00:00+09:00");
         assertThat(sent.at("/input/0/content").asString()).isEqualTo("이번 주말 아이유 VIP 1층 연석 2장");
         assertThat(sent.has("tools")).isFalse();
@@ -146,5 +146,18 @@ class OpenAiSearchClientTest {
 
         assertThat(client.interpret("아이유", Instant.now()).failure()).isEqualTo("MODEL_API_ERROR");
         assertThat(calls.get()).isZero();
+    }
+
+    /** SRCH-BOT-022: 재정렬이 고른 후보는 근거 구절이 후보 설명에 글자 그대로 있어야 남는다. */
+    @Test
+    void rankKeepsOnlyPicksWhoseEvidenceIsQuotedFromTheCandidate() {
+        respondWith("""
+                {"picks":[{"id":1,"evidence":"신분을 속이고 사랑에"},{"id":0,"evidence":"애절한 사랑"},{"id":2,"evidence":"트롯"}]}
+                """);
+        List<Integer> order = client(Duration.ofSeconds(1)).rank("애절한 사랑", List.of(
+                "택시안에서 (연극): 웃음과 감동!", "지젤 (무용): 알브레히트는 신분을 속이고  사랑에 빠진다",
+                "무명전설 콘서트 (대중음악): 트롯 사내들의 서열전쟁"), Duration.ofSeconds(1));
+
+        assertThat(order).containsExactly(1, 2);
     }
 }

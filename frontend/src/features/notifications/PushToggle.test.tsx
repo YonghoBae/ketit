@@ -41,6 +41,20 @@ it('켜면 enablePush를 부르고 성공하면 켜짐이 된다', async () => {
   expect(screen.getByText('이 기기로 알림을 받습니다')).toBeInTheDocument()
 })
 
+it('구독 처리가 끝나기 전에도 클릭 즉시 켜짐으로 표시한다', async () => {
+  let finish!: (value: 'ENABLED') => void
+  vi.spyOn(pushWorkspace, 'enablePush').mockReturnValue(new Promise(resolve => { finish = resolve }))
+  view()
+  await waitFor(() => expect(toggle()).not.toBeChecked())
+
+  await userEvent.click(toggle()!)
+
+  expect(toggle()).toBeChecked()
+  expect(toggle()).toBeDisabled()
+  finish('ENABLED')
+  await waitFor(() => expect(toggle()).toBeEnabled())
+})
+
 it('권한을 거절해도 오류가 아니다 — 안내만 하고 role="alert"를 쓰지 않는다', async () => {
   vi.spyOn(pushWorkspace, 'enablePush').mockResolvedValue('DENIED')
   view()

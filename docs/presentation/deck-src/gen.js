@@ -1,0 +1,548 @@
+const pptxgen = require('pptxgenjs');
+const path = require('path');
+const DIR = __dirname;
+
+const P = v => v / 96;                 // px -> inch
+const S = v => v * 0.75;               // px -> pt
+
+const INK='151816', BG='0B0B0B', GREEN='0EA668', DEEP='0B5D3B', MINT='8FE0B0';
+const MUTE='646C66', FAINT='9DA39E', LINE='D7DBD9', WARN='B0392F', SOFT='EDF8F2';
+const F='Malgun Gothic';
+
+const GIF = process.env.KETIT_GIF === '1';   // 표지를 찢기 GIF로 대체할지
+const pres = new pptxgen();
+const SLIDES=[];
+function newSlide(){
+  const s = pres.addSlide();
+  s.__n = 0;
+  ['addText','addShape','addImage'].forEach(m=>{
+    const f = s[m].bind(s);
+    s[m] = function(){ s.__n++; return f.apply(null, arguments); };
+  });
+  SLIDES.push(s);
+  return s;
+}
+// 애니메이션 단계 경계. 이 지점 이후에 추가되는 도형이 다음 웨이브가 된다.
+function mark(s,k){ (s.__marks = s.__marks || {})[k] = s.__n; }
+pres.defineLayout({ name:'KETIT', width:P(1920), height:P(1080) });
+pres.layout = 'KETIT';
+pres.author = 'B105'; pres.title = 'KETIT 최종발표';
+
+// ---------- helpers ----------
+function T(s, text, o){
+  s.addText(text, Object.assign({
+    x:P(o.x), y:P(o.y), w:P(o.w), h:P(o.h||60),
+    fontFace:F, fontSize:S(o.size||32), bold:o.bold!==false,
+    color:o.color||INK, align:o.align||'left', valign:o.valign||'top',
+    margin:0, isTextBox:true, lineSpacingMultiple:o.lh||1.2
+  }, o.extra||{}));
+}
+function R(s, o){
+  const opt = { x:P(o.x), y:P(o.y), w:P(o.w), h:P(o.h),
+    fill: o.fill===null ? {type:'none'} : {color:o.fill||'FFFFFF'} };
+  if(o.line) opt.line = { color:o.line, width:S(o.lw||5) };
+  const type = o.r ? pres.ShapeType.roundRect : pres.ShapeType.rect;
+  if(o.r) opt.rectRadius = P(o.r);
+  s.addShape(type, opt);
+}
+function BAR(s, o){ // filled rect, no border
+  s.addShape(pres.ShapeType.rect, { x:P(o.x), y:P(o.y), w:P(o.w), h:P(o.h), fill:{color:o.c}, line:{color:o.c,width:0.1} });
+}
+function LN(s, x1,y1,x2,y2,c,w,dash){
+  const o = { x:P(Math.min(x1,x2)), y:P(Math.min(y1,y2)), w:P(Math.abs(x2-x1)), h:P(Math.abs(y2-y1)),
+    line:{ color:c, width:S(w||4) } };
+  if(dash) o.line.dashType='dash';
+  o.flipH = (x2<x1); o.flipV = (y2<y1);
+  s.addShape(pres.ShapeType.line, o);
+}
+function bez(p0,p1,p2,p3,t){
+  const u=1-t;
+  return [ u*u*u*p0[0]+3*u*u*t*p1[0]+3*u*t*t*p2[0]+t*t*t*p3[0],
+           u*u*u*p0[1]+3*u*u*t*p1[1]+3*u*t*t*p2[1]+t*t*t*p3[1] ];
+}
+function CURVE(s,p0,p1,p2,p3,c,w,steps){
+  steps = steps||28;
+  let prev = bez(p0,p1,p2,p3,0);
+  for(let i=1;i<=steps;i++){
+    const cur = bez(p0,p1,p2,p3,i/steps);
+    LN(s, prev[0],prev[1],cur[0],cur[1], c, w);
+    prev = cur;
+  }
+}
+function TRI(s, pts, c){ // pts: [[x,y],[x,y],[x,y]]
+  const xs=pts.map(p=>p[0]), ys=pts.map(p=>p[1]);
+  const x0=Math.min(...xs), y0=Math.min(...ys), w=Math.max(...xs)-x0, h=Math.max(...ys)-y0;
+  s.addShape(pres.ShapeType.custGeom || pres.ShapeType.triangle, {
+    x:P(x0), y:P(y0), w:P(w), h:P(h), fill:{color:c}, line:{color:c,width:0.5},
+    points: pts.map(p=>({x:P(p[0]-x0), y:P(p[1]-y0)})).concat([{close:true}])
+  });
+}
+function POLY(s, pts, c, w){
+  const xs=pts.map(q=>q[0]), ys=pts.map(q=>q[1]);
+  const x0=Math.min(...xs), y0=Math.min(...ys);
+  const bw=Math.max(...xs)-x0, bh=Math.max(...ys)-y0;
+  const pp = pts.map(q=>{
+    const o = { x:P(q[0]-x0), y:P(q[1]-y0) };
+    if(q[2]) o.curve = { type:'cubic',
+      x1:P(q[2][0]-x0), y1:P(q[2][1]-y0), x2:P(q[2][2]-x0), y2:P(q[2][3]-y0) };
+    return o;
+  });
+  s.addShape(pres.ShapeType.custGeom, { x:P(x0), y:P(y0), w:P(bw), h:P(bh),
+    fill:{type:'none'}, line:{ color:c, width:S(w) }, points:pp });
+}
+function barcode(s, x, y, w, h, c){
+  const widths=[4,8,4,12,4,6,10,4,8,4,12,6,4,10,4,8,12,4,6,4];
+  let cx=x; const gap=(w - widths.reduce((a,b)=>a+b,0)) / (widths.length-1);
+  widths.forEach(bw=>{ BAR(s,{x:cx,y:y,w:bw,h:h,c:c}); cx+=bw+gap; });
+}
+// light content slide: ticket header + footer
+function page(eyebrow, title, pageNo){
+  const s = newSlide();
+  s.background = { color:'FFFFFF' };
+  R(s,{x:96,y:90,w:1728,h:168,line:INK,lw:5,r:30,fill:'FFFFFF'});
+  if(eyebrow) T(s,eyebrow,{x:152,y:126,w:800,h:34,size:24,color:MUTE});
+  T(s,title,{x:152,y:158,w:1150,h:76,size:54});
+  // 절취선 + 노치
+  LN(s,1434,110,1434,238,INK,4,true);
+  s.addShape(pres.ShapeType.ellipse,{x:P(1401),y:P(57),w:P(66),h:P(66),fill:{color:'FFFFFF'},line:{color:INK,width:S(5)}});
+  BAR(s,{x:1393,y:36,w:82,h:54,c:'FFFFFF'});
+  s.addShape(pres.ShapeType.ellipse,{x:P(1401),y:P(225),w:P(66),h:P(66),fill:{color:'FFFFFF'},line:{color:INK,width:S(5)}});
+  BAR(s,{x:1393,y:258,w:82,h:54,c:'FFFFFF'});
+  // 반권
+  s.addText([{text:'KET',options:{color:INK}},{text:'IT',options:{color:GREEN}}],
+    {x:P(1472),y:P(112),w:P(300),h:P(40),fontFace:F,fontSize:S(30),bold:true,align:'center',margin:0,isTextBox:true});
+  barcode(s,1482,158,260,52,INK);
+  T(s,'NO. 20260928-B105',{x:1472,y:218,w:300,h:26,size:16,bold:false,color:FAINT,align:'center'});
+  // 푸터
+  BAR(s,{x:160,y:980,w:1600,h:2,c:LINE});
+  T(s,'KETIT · SSAFY 특화 프로젝트 · B105',{x:160,y:998,w:900,h:28,size:18,bold:false,color:FAINT});
+  T(s,String(pageNo),{x:860,y:998,w:900,h:28,size:18,bold:false,color:FAINT,align:'right'});
+  s.__chrome = s.__n;
+  return s;
+}
+function kick(s, parts){ // parts: [{t,green?}]
+  s.addText(parts.map(p=>({text:p.t, options:{color:p.g?DEEP:INK}})),
+    {x:P(160),y:P(880),w:P(1600),h:P(70),fontFace:F,fontSize:S(44),bold:true,margin:0,isTextBox:true});
+}
+function dark(pageNo){
+  const s = newSlide();
+  s.background = { color:BG };
+  s.addText([{text:'KET',options:{color:'FFFFFF'}},{text:'IT',options:{color:GREEN}}],
+    {x:P(1500),y:P(96),w:P(300),h:P(40),fontFace:F,fontSize:S(30),bold:true,align:'right',margin:0,isTextBox:true});
+  T(s,'NO. 20260928-B105',{x:1500,y:140,w:300,h:26,size:14,bold:false,color:'4A504B',align:'right'});
+  if(pageNo) T(s,String(pageNo),{x:1500,y:1006,w:300,h:26,size:16,bold:false,color:'4A504B',align:'right'});
+  s.__chrome = s.__n;
+  return s;
+}
+function pill(s, cx, y, w, label){
+  R(s,{x:cx-w/2,y:y,w:w,h:86,r:43,fill:BG,line:MINT,lw:3});
+  T(s,label,{x:cx-w/2,y:y+22,w:w,h:44,size:36,color:MINT,align:'center'});
+}
+function bigNum(s, text, color, sub, pillLabel, pillW){
+  if(pillLabel) pill(s,960,273,pillW,pillLabel);
+  T(s,text,{x:0,y:pillLabel?400:350,w:1920,h:380,size:pillLabel?300:340,color:color,align:'center',lh:1.0});
+  if(sub) T(s,sub,{x:0,y:790,w:1920,h:80,size:60,color:FAINT,align:'center'});
+}
+
+// ===================== 01 표지 =====================
+{
+if (GIF) {
+  // 표지가 두 장이다. PowerPoint는 GIF를 장표가 뜨는 순간 자동 재생하므로,
+  // "넘겨야 뜯긴다"를 만들려면 앞에 같은 그림의 정지 PNG를 한 장 두는 수밖에 없다.
+  // 정지 장표는 GIF의 첫 프레임 그대로라 넘어가는 순간이 보이지 않는다.
+  for (const f of ['cover_still.png', process.env.KETIT_GIFFILE || 'cover_b.gif']) {
+    const s = pres.addSlide();
+    s.background = { color: BG };
+    s.addImage({ path: path.join(DIR,'gif',f), x:0, y:0, w:P(1920), h:P(1080) });
+  }
+} else {
+  const s = dark(null);
+  const TY=336, BY=745, TEAR=1355, R=22, NR=33;
+  const K = R*0.5523, NK = NR*0.5523;
+  T(s,'공연 티켓 중고거래',{x:800,y:224,w:1012,h:60,size:38,bold:false,color:'B9BDB2',align:'right'});
+  mark(s,'bodyA');
+  // 본권 — 절취선 쪽은 테두리가 없다. 노치 4분원 두 개가 그 자리를 맺는다
+  POLY(s,[
+    [TEAR,TY+NR],
+    [TEAR-NR,TY, [TEAR-NK,TY+NR, TEAR-NR,TY+NK]],
+    [130,TY],
+    [108,TY+R, [130-K,TY, 108,TY+R-K]],
+    [108,BY-R],
+    [130,BY,   [108,BY-R+K, 130-K,BY]],
+    [TEAR-NR,BY],
+    [TEAR,BY-NR, [TEAR-NR,BY-NK, TEAR-NK,BY-NR]]
+  ],'FFFFFF',5);
+  T(s,'SSAFY 특화 프로젝트',{x:168,y:390,w:700,h:36,size:26,color:'FFFFFF'});
+  s.addText([{text:'KET',options:{color:'FFFFFF'}},{text:'IT',options:{color:GREEN}}],
+    {x:P(164),y:P(430),w:P(860),h:P(170),fontFace:F,fontSize:S(134),bold:true,margin:0,isTextBox:true,lineSpacingMultiple:1.1});
+  T(s,'2026.09.28 MON 09:00  ·  삼성화재 유성캠퍼스 105호',{x:168,y:606,w:900,h:44,size:32,bold:false,color:'FFFFFF'});
+  T(s,'NO. 20260928-B105',{x:168,y:656,w:600,h:36,size:26,bold:false,color:FAINT});
+  barcode(s,1046,594,265,90,'FFFFFF');
+  mark(s,'stubA');
+  // 반권 — 절취선 점선까지 통째로 떨어져 나간다
+  LN(s,TEAR,TY+NR+14,TEAR,BY-NR-14,'FFFFFF',5,true);
+  POLY(s,[
+    [TEAR,TY+NR],
+    [TEAR+NR,TY, [TEAR+NK,TY+NR, TEAR+NR,TY+NK]],
+    [1790,TY],
+    [1812,TY+R, [1790+K,TY, 1812,TY+R-K]],
+    [1812,BY-R],
+    [1790,BY,   [1812,BY-R+K, 1790+K,BY]],
+    [TEAR+NR,BY],
+    [TEAR,BY-NR, [TEAR+NR,BY-NK, TEAR+NK,BY-NR]]
+  ],'FFFFFF',5);
+  T(s,'ADMIT ONE',{x:1400,y:424,w:375,h:52,size:37,color:'FFFFFF',align:'center'});
+  barcode(s,1441,502,291,90,'FFFFFF');
+  T(s,'105호',{x:1400,y:612,w:375,h:44,size:32,color:'FFFFFF',align:'center'});
+  mark(s,'stubB');
+  T(s,'B105 팀',{x:108,y:898,w:400,h:60,size:44,color:'FFFFFF'});
+  T(s,'배용호 · 최민서 · 오승주 · 장우창 · 하수연 · 전주현',{x:108,y:960,w:1100,h:44,size:32,bold:false,color:'FFFFFF'});
+}
+}
+
+// ===================== 02 목차 =====================
+{
+  const s = dark(2);
+  const GOLDLINE='2F3630';
+  // 표제 + 위아래 장식선
+  function orn(y){
+    BAR(s,{x:800,y:y,w:150,h:2,c:GREEN});
+    BAR(s,{x:970,y:y,w:150,h:2,c:GREEN});
+    s.addShape(pres.ShapeType.diamond,{x:P(950),y:P(y-9),w:P(20),h:P(20),fill:{color:GREEN},line:{color:GREEN,width:0.5}});
+  }
+  orn(112);
+  T(s,'목차',{x:0,y:140,w:1920,h:110,size:84,color:'FFFFFF',align:'center',lh:1.0});
+  orn(268);
+  // 가운데 세로 축
+  BAR(s,{x:959,y:410,w:2,h:200,c:GOLDLINE});
+  BAR(s,{x:959,y:672,w:2,h:200,c:GOLDLINE});
+  s.addShape(pres.ShapeType.diamond,{x:P(946),y:P(628),w:P(28),h:P(28),fill:{color:GREEN},line:{color:GREEN,width:0.5}});
+  const rows=[
+    [210, 430,'01','기획 배경','03 – 09'],
+    [210, 660,'02','핵심 기능','10 – 13'],
+    [1010,430,'03','시연','14'],
+    [1010,660,'04','만들며 겪은 것','15 – 18']
+  ];
+  rows.forEach(r=>{
+    const [x,y,no,label,range]=r;
+    T(s,no,{x:x,y:y,w:210,h:76,size:58,color:GREEN});
+    BAR(s,{x:x,y:y+88,w:210,h:2,c:DEEP});
+    BAR(s,{x:x+250,y:y-4,w:2,h:98,c:GOLDLINE});
+    T(s,label,{x:x+296,y:y+6,w:440,h:62,size:46,color:'FFFFFF'});
+    T(s,range,{x:x+296,y:y+74,w:440,h:32,size:24,bold:false,color:'8A918B'});
+  });
+}
+
+// ===================== 03~06 검정 숫자 =====================
+{ const s=dark(3); bigNum(s,'3','FFFFFF'); }
+{ const s=dark(4); bigNum(s,'3분','FFFFFF','만에 전 회차가 매진됐다','못 산 사람',400); }
+{ const s=dark(5); bigNum(s,'90','FF8A80'); }
+{ const s=dark(6); bigNum(s,'90%','FF8A80','공연 당일에 취소하면 떼는 수수료','못 가게 된 사람',480); }
+
+// ===================== 07 취소표는 나오지 않는다 =====================
+{
+  const s = page('01 · 기획 배경','취소표는 나오지 않는다',7);
+  const base = 740, bw = 240;
+  const cols = [
+    {x:200, h:22,  pct:'0%',  lab:'10일 전까지', c:'C6CBC4', tc:MUTE},
+    {x:520, h:52,  pct:'10%', lab:'9–7일 전',    c:DEEP,     tc:DEEP},
+    {x:840, h:104, pct:'20%', lab:'6–3일 전',    c:DEEP,     tc:DEEP},
+    {x:1160,h:156, pct:'30%', lab:'2–1일 전',    c:DEEP,     tc:DEEP},
+    {x:1480,h:308, pct:'90%', lab:'공연 당일',   c:WARN,     tc:WARN}
+  ];
+  BAR(s,{x:160,y:base,w:1600,h:4,c:'C6CBC4'});
+  cols.forEach(c=>{
+    BAR(s,{x:c.x,y:base-c.h,w:bw,h:c.h,c:c.c});
+    T(s,c.pct,{x:c.x,y:base-c.h-52,w:bw,h:44,size:c.pct==='90%'?40:34,color:c.tc,align:'center'});
+    T(s,c.lab,{x:c.x,y:base+22,w:bw,h:38,size:27,bold:c.pct==='90%',color:c.tc,align:'center'});
+  });
+  T(s,'당일 취소 수수료 90% · 인터파크 취소 규정',{x:160,y:812,w:1600,h:34,size:24,bold:false,color:FAINT,align:'center'});
+  kick(s,[{t:'손해라서 '},{t:'아무도 취소하지 않는다',g:1}]);
+}
+
+// ===================== 08 버리거나, 팔거나 =====================
+{
+  const s = page('01 · 기획 배경','버리거나, 팔거나',8);
+  const base = 780;
+  BAR(s,{x:160,y:base,w:1600,h:4,c:'C6CBC4'});
+  // 중고폰: 완만
+  CURVE(s,[190,400],[560,450],[1100,520],[1740,570],'A8B0A8',6);
+  T(s,'중고폰',{x:1360,y:530,w:400,h:44,size:34,color:MUTE,align:'right'});
+  // 티켓: 공연일까지 완만 → 수직 급락
+  CURVE(s,[190,400],[500,412],[900,424],[1240,440],DEEP,8);
+  BAR(s,{x:1236,y:440,w:8,h:340,c:WARN});
+  s.addShape(pres.ShapeType.ellipse,{x:P(1224),y:P(768),w:P(28),h:P(28),fill:{color:WARN},line:{color:WARN,width:0.5}});
+  T(s,'티켓',{x:320,y:340,w:300,h:52,size:40,color:DEEP});
+  T(s,'공연일',{x:1270,y:396,w:340,h:44,size:34,color:WARN});
+  T(s,'0원',{x:1270,y:690,w:340,h:70,size:56,color:WARN});
+  kick(s,[{t:'그래서 '},{t:'중고로 나온다',g:1}]);
+}
+
+// ===================== 09 손을 뗄 수가 없다 =====================
+{
+  const s = page('01 · 기획 배경','손을 뗄 수가 없다',9);
+  T(s,'티켓베이에서',{x:160,y:320,w:1600,h:44,size:34,color:MUTE,align:'center'});
+  s.addImage({ path: path.join(DIR,'char1.png'), x:P(288), y:P(386), w:P(143), h:P(440) });
+  s.addImage({ path: path.join(DIR,'char2.png'), x:P(1490), y:P(386), w:P(139), h:P(440) });
+  R(s,{x:560,y:500,w:420,h:230,r:44,fill:'FFFFFF',line:INK,lw:4});
+  T(s,'하루 종일',{x:560,y:548,w:420,h:44,size:30,bold:false,color:MUTE,align:'center'});
+  T(s,'새로고침',{x:560,y:600,w:420,h:80,size:56,align:'center'});
+  R(s,{x:990,y:500,w:420,h:230,r:44,fill:'FFFFFF',line:INK,lw:4});
+  T(s,'하루 종일',{x:990,y:548,w:420,h:44,size:30,bold:false,color:MUTE,align:'center'});
+  T(s,'가격 인하',{x:990,y:600,w:420,h:80,size:56,align:'center'});
+  T(s,'구매자',{x:215,y:846,w:300,h:60,size:44,color:DEEP,align:'center'});
+  T(s,'판매자',{x:1411,y:846,w:300,h:60,size:44,color:DEEP,align:'center'});
+}
+
+// ===================== 10 공연 티켓이 알아서 거래된다 =====================
+{
+  const s = page('02 · 핵심 기능','공연 티켓이 알아서 거래된다',10);
+  T(s,'구매자',{x:160,y:330,w:400,h:44,size:32,color:MUTE});
+  T(s,'판매자',{x:1360,y:330,w:400,h:44,size:32,color:MUTE,align:'right'});
+  R(s,{x:160,y:390,w:620,h:190,r:22,fill:'FFFFFF',line:GREEN,lw:6});
+  T(s,'자동구매',{x:160,y:424,w:620,h:70,size:52,align:'center'});
+  T(s,'최대 170,000',{x:160,y:498,w:620,h:50,size:38,color:MUTE,align:'center'});
+  R(s,{x:1140,y:390,w:620,h:190,r:22,fill:'FFFFFF',line:GREEN,lw:6});
+  T(s,'더치옥션',{x:1140,y:424,w:620,h:70,size:52,align:'center'});
+  T(s,'190,000 → 내려간다',{x:1140,y:498,w:620,h:50,size:38,color:MUTE,align:'center'});
+  R(s,{x:820,y:700,w:280,h:110,r:55,fill:'FFFFFF',line:DEEP,lw:6});
+  T(s,'체결',{x:820,y:726,w:280,h:62,size:48,color:DEEP,align:'center'});
+  CURVE(s,[470,592],[470,700],[660,726],[786,752],DEEP,6);
+  TRI(s,[[812,755],[780,736],[784,774]],DEEP);
+  CURVE(s,[1450,592],[1450,700],[1260,726],[1134,752],DEEP,6);
+  TRI(s,[[1108,755],[1140,736],[1136,774]],DEEP);
+  kick(s,[{t:'걸어둔 상한과 내려온 값이 '},{t:'만나는 순간',g:1}]);
+}
+
+// ===================== 11 자동구매 파이프라인 =====================
+{
+  const s = page('02 · 자동구매','조건을 걸어두면 결제까지 끝난다',11);
+  R(s,{x:160,y:370,w:1600,h:260,r:22,fill:'FFFFFF',line:DEEP,lw:5});
+  const cw = 1600/5;
+  const steps=[['1','카드 · 계좌를\n등록한다',false],['2','조건을 건다',false],
+               ['3','KETIT이 지켜본다',true],['4','조건 맞으면 결제',true],['5','확정 뒤 정산',true]];
+  steps.forEach((st,i)=>{
+    const x = 160 + cw*i;
+    if(i>0) BAR(s,{x:x,y:370,w:3,h:260,c:LINE});
+    const cx = x + cw/2;
+    s.addShape(pres.ShapeType.ellipse,{x:P(cx-25),y:P(410),w:P(50),h:P(50),
+      fill:{color: st[2]?GREEN:'E8EAE6'}, line:{color: st[2]?GREEN:'E8EAE6', width:0.5}});
+    T(s,st[0],{x:cx-25,y:421,w:50,h:34,size:24,color: st[2]?'FFFFFF':'5D685F',align:'center'});
+    T(s,st[1],{x:x+20,y:486,w:cw-40,h:100,size:33,color: st[2]?DEEP:INK,align:'center',lh:1.25});
+  });
+  BAR(s,{x:160,y:656,w:640,h:6,c:'C6CBC4'});
+  BAR(s,{x:800,y:656,w:960,h:6,c:GREEN});
+  T(s,'사용자',{x:160,y:682,w:640,h:46,size:32,color:MUTE,align:'center'});
+  T(s,'KETIT',{x:800,y:682,w:960,h:46,size:32,color:DEEP,align:'center'});
+  kick(s,[{t:'사용자가 하는 건 '},{t:'①과 ②뿐',g:1}]);
+}
+
+// ===================== 12 가격은 시간이 내린다 =====================
+{
+  const s = page('02 · 더치옥션','가격은 시간이 내린다',12);
+  const xs=[160,560,960,1360,1760], ys=[420,520,620,720];
+  const w=8;
+  BAR(s,{x:xs[0],y:ys[0],w:xs[1]-xs[0],h:w,c:DEEP});
+  BAR(s,{x:xs[1]-w,y:ys[0],w:w,h:ys[1]-ys[0]+w,c:DEEP});
+  BAR(s,{x:xs[1],y:ys[1],w:xs[2]-xs[1],h:w,c:DEEP});
+  BAR(s,{x:xs[2]-w,y:ys[1],w:w,h:ys[2]-ys[1]+w,c:DEEP});
+  BAR(s,{x:xs[2],y:ys[2],w:xs[3]-xs[2],h:w,c:DEEP});
+  BAR(s,{x:xs[3]-w,y:ys[2],w:w,h:ys[3]-ys[2]+w,c:DEEP});
+  BAR(s,{x:xs[3],y:ys[3],w:xs[4]-xs[3],h:w,c:DEEP});
+  s.addShape(pres.ShapeType.ellipse,{x:P(148),y:P(408),w:P(30),h:P(30),fill:{color:DEEP},line:{color:DEEP,width:0.5}});
+  s.addShape(pres.ShapeType.ellipse,{x:P(1746),y:P(708),w:P(30),h:P(30),fill:{color:GREEN},line:{color:GREEN,width:0.5}});
+  T(s,'시작가 190,000원',{x:180,y:352,w:500,h:50,size:36});
+  T(s,'최저가 160,000원',{x:1260,y:752,w:500,h:50,size:36,color:DEEP,align:'right'});
+  kick(s,[{t:'판매자는 '},{t:'시작가와 최저가만',g:1},{t:' 정한다'}]);
+}
+
+// ===================== 13 챗봇 =====================
+{
+  const s = page('02 · 검색 챗봇','말로 찾는다',13);
+  R(s,{x:160,y:360,w:1600,h:130,r:22,fill:'FFFFFF',line:DEEP,lw:5});
+  T(s,'“다음 주 주말 저녁 콘서트, 싼 순서로”',{x:200,y:392,w:1520,h:70,size:44});
+  T(s,'↓',{x:160,y:520,w:1600,h:80,size:56,color:GREEN,align:'center'});
+  const chips=['2026.10.03 – 10.04','18:00 이후','뮤지컬','VIP 제외','가격 낮은 순'];
+  let cx=160;
+  chips.forEach(c=>{
+    const w = 90 + c.length*26;
+    R(s,{x:cx,y:630,w:w,h:76,r:38,fill:'FFFFFF',line:GREEN,lw:3});
+    T(s,c,{x:cx,y:650,w:w,h:44,size:30,color:DEEP,align:'center'});
+    cx += w + 20;
+  });
+  kick(s,[{t:'문장이 '},{t:'그대로 조건이 된다',g:1}]);
+}
+
+// ===================== 14 시연 =====================
+{
+  const s = page('03 · 시연','시연 시나리오',14);
+  const LX=160, RX=1020, CW=740, AX=920, AW=80;
+  T(s,'판매자',{x:LX,y:322,w:CW,h:46,size:32,color:DEEP});
+  BAR(s,{x:LX,y:372,w:CW,h:3,c:'D1F0DF'});
+  T(s,'구매자',{x:RX,y:322,w:CW,h:46,size:32,color:DEEP});
+  BAR(s,{x:RX,y:372,w:CW,h:3,c:'D1F0DF'});
+  const rows=[
+    ['티켓 사진 → 자동 채움 → 더치옥션 등록','기본',null,'',''],
+    [null,null,null,'챗봇 검색 · 공연 상세 · 찜','기본'],
+    [null,null,'←','가격제안 · 채팅','기본'],
+    [null,null,null,'자동구매 조건 등록 · 등록된 카드로','KEY'],
+    ['가격이 세 번 내려간다','',  '→','매칭 · 자동결제','KEY'],
+    [null,null,null,'웹 푸시 · 알림함','기본'],
+    ['정산 · 공연 +24시간','','←','구매확정 → 리뷰','기본']
+  ];
+  rows.forEach((r,i)=>{
+    const y = 400 + i*78;
+    if(r[0]){
+      R(s,{x:LX,y:y,w:CW,h:66,r:16,fill:'FFFFFF',line:LINE,lw:2});
+      T(s,r[0],{x:LX+24,y:y+16,w:CW-140,h:40,size:28});
+      if(r[1]) T(s,r[1],{x:LX+CW-110,y:y+22,w:86,h:30,size:19,color:MUTE,align:'right'});
+    }
+    if(r[2]) T(s,r[2],{x:AX,y:y+12,w:AW,h:44,size:36,color:GREEN,align:'center'});
+    if(r[3]){
+      const key = r[4]==='KEY';
+      R(s,{x:RX,y:y,w:CW,h:66,r:16,fill:'FFFFFF',line:key?GREEN:LINE,lw:key?4:2});
+      T(s,r[3],{x:RX+24,y:y+16,w:CW-140,h:40,size:28,color:key?DEEP:INK});
+      if(!key) T(s,r[4],{x:RX+CW-110,y:y+22,w:86,h:30,size:19,color:MUTE,align:'right'});
+    }
+  });
+}
+
+// ===================== 15 선착순의 구멍 =====================
+{
+  const s = page('04 · 겪은 것 · 자동구매','먼저 건 사람이 계속 1등이다',15);
+  T(s,'먼저 건 순서',{x:160,y:350,w:400,h:44,size:30,color:MUTE});
+  CURVE(s,[300,470],[560,400],[1280,400],[1540,470],GREEN,5);
+  TRI(s,[[1548,486],[1532,456],[1564,456]],GREEN);
+  T(s,'고치거나 연장하면',{x:660,y:326,w:600,h:50,size:36,color:DEEP,align:'center'});
+  const boxes=[['1',false],['2','dash'],['3',false],['4',false]];
+  boxes.forEach((b,i)=>{
+    const x = 160 + i*290;
+    R(s,{x:x,y:520,w:240,h:150,r:18,fill:'FFFFFF',line: b[1]?'A8B0A8':DEEP,lw:5});
+    T(s,b[0],{x:x,y:565,w:240,h:70,size:48,color: b[1]?'767E77':INK,align:'center'});
+  });
+  T(s,'···',{x:1230,y:560,w:120,h:70,size:48,color:'767E77',align:'center'});
+  R(s,{x:1400,y:520,w:240,h:150,r:18,fill:'FFFFFF',line:GREEN,lw:6});
+  T(s,'2',{x:1400,y:565,w:240,h:70,size:48,color:DEEP,align:'center'});
+  T(s,'맨 뒤',{x:1400,y:690,w:240,h:46,size:32,color:DEEP,align:'center'});
+  T(s,'그리고 24시간이 지나면 사라진다',{x:160,y:780,w:900,h:50,size:36,color:WARN});
+  kick(s,[{t:'한 자리를 '},{t:'오래 쥘 수 없게',g:1},{t:' 만들었다'}]);
+}
+
+// ===================== 16 모델은 우리 목록을 모른다 =====================
+{
+  const s = page('04 · 겪은 것 · 검색 챗봇','모델은 우리 목록을 모른다',16);
+  R(s,{x:160,y:350,w:1600,h:120,r:22,fill:'FFFFFF',line:DEEP,lw:5});
+  T(s,'“다음 주 주말 저녁 라이온킹 콘서트”',{x:200,y:382,w:1520,h:60,size:36});
+  const chips=[['10월 3일 – 4일',0],['저녁',0],['대중음악',0],['라이온킹',1]];
+  let cx=160;
+  chips.forEach(c=>{
+    const w = 90 + c[0].length*26;
+    R(s,{x:cx,y:520,w:w,h:76,r:38,fill:'FFFFFF',line: c[1]?WARN:GREEN,lw:3});
+    T(s,c[0],{x:cx,y:540,w:w,h:44,size:30,color: c[1]?WARN:DEEP,align:'center',
+      extra:{strike: c[1]?'sngStrike':undefined}});
+    cx += w + 20;
+  });
+  T(s,'라이온킹은 우리 목록에 없다',{x:160,y:680,w:900,h:50,size:34,color:WARN});
+  R(s,{x:1330,y:650,w:430,h:110,r:18,fill:'FFFFFF',line:WARN,lw:5});
+  T(s,'검색 결과 0건',{x:1330,y:678,w:430,h:64,size:48,color:WARN,align:'center'});
+  kick(s,[{t:'사용자는 '},{t:'왜 안 나오는지 모른다',g:1}]);
+}
+
+// ===================== 17 모델에게 DB를 줄 것인가 =====================
+{
+  const s = page('04 · 겪은 것 · 검색 챗봇','모델에게 DB를 줄 것인가',17);
+  const cards=[
+    {x:160, tag:'방법 A', k:'모델에게\nDB 조회 도구를 준다', r:'왕복이 늘어\n검색창이 느려진다', pick:false},
+    {x:990, tag:'방법 B · 채택', k:'모델은 뽑기만,\n서버가 대조한다', r:'호출 1회\n6초 넘으면 넘어간다', pick:true}
+  ];
+  cards.forEach(c=>{
+    R(s,{x:c.x,y:350,w:770,h:440,r:22,fill:'FFFFFF',line: c.pick?GREEN:LINE,lw: c.pick?6:3});
+    T(s,c.tag,{x:c.x+40,y:392,w:690,h:40,size:26,color: c.pick?DEEP:MUTE});
+    T(s,c.k,{x:c.x+40,y:452,w:690,h:140,size:46,color: c.pick?DEEP:INK,lh:1.3});
+    BAR(s,{x:c.x+40,y:640,w:690,h:2,c:LINE});
+    T(s,c.r,{x:c.x+40,y:668,w:690,h:100,size:30,color: c.pick?INK:WARN,lh:1.35});
+  });
+  kick(s,[{t:'대조는 '},{t:'우리 코드가 한다',g:1}]);
+}
+
+// ===================== 18 없는 조건을 만나면 =====================
+{
+  const s = page('04 · 겪은 것 · 검색 챗봇','없는 조건을 만나면',18);
+  const rows=[
+    {y:340, key:true,  lab:'무엇을 볼지\n정하는 조건', chips:['공연명','장르','날짜'],
+     head:'찾지 않는다', sub:'대신 그 조건의 다른 값을 권한다'},
+    {y:600, key:false, lab:'범위를\n좁히는 조건', chips:['시간대','좌석 등급','거래 방식'],
+     head:'그것만 빼고 찾는다', sub:'뺐다는 걸 말해준다'}
+  ];
+  rows.forEach(r=>{
+    R(s,{x:160,y:r.y,w:1600,h:220,r:22,fill:'FFFFFF',line: r.key?GREEN:LINE,lw: r.key?6:3});
+    T(s,r.lab,{x:200,y:r.y+58,w:260,h:110,size:30,color: r.key?DEEP:MUTE,lh:1.3});
+    let cx=500;
+    r.chips.forEach(c=>{
+      const w = 70 + c.length*30;
+      R(s,{x:cx,y:r.y+78,w:w,h:64,r:32,fill:'FFFFFF',line:DEEP,lw:3});
+      T(s,c,{x:cx,y:r.y+94,w:w,h:40,size:29,align:'center'});
+      cx += w + 16;
+    });
+    T(s,'→',{x:1150,y:r.y+82,w:70,h:56,size:40,color:GREEN,align:'center'});
+    T(s,r.head,{x:1250,y:r.y+66,w:510,h:50,size:36,color: r.key?DEEP:INK});
+    T(s,r.sub,{x:1250,y:r.y+122,w:510,h:40,size:26,bold:false,color:MUTE});
+  });
+  kick(s,[{t:'아무거나 '},{t:'보여주지 않는다',g:1}]);
+}
+
+// ===================== 19 팀 구성 =====================
+{
+  const s = page('','팀 구성',19);
+  const team=[['배','배용호','INFRA · AI · 팀장'],['최','최민서','BACKEND'],['오','오승주','BACKEND'],
+              ['장','장우창','FRONTEND'],['하','하수연','FRONTEND'],['전','전주현','FRONTEND']];
+  const cw = 1600/6, d = 200;
+  team.forEach((t,i)=>{
+    const cx = 160 + cw*i + cw/2;
+    s.addShape(pres.ShapeType.ellipse,{x:P(cx-d/2),y:P(380),w:P(d),h:P(d),
+      fill:{color:'FFFFFF'}, line:{color:GREEN, width:S(5)}});
+    T(s,t[0],{x:cx-d/2,y:432,w:d,h:110,size:84,color:DEEP,align:'center'});
+    T(s,t[1],{x:cx-cw/2,y:614,w:cw,h:46,size:32,align:'center'});
+    T(s,t[2],{x:cx-cw/2,y:664,w:cw,h:36,size:22,bold:false,color:MUTE,align:'center'});
+  });
+}
+
+// ===================== 20 마무리 =====================
+{
+  const s = dark(null);
+  R(s,{x:108,y:336,w:1704,h:409,r:22,fill:null,line:'FFFFFF',lw:5});
+  s.addText([{text:'KET',options:{color:'FFFFFF'}},{text:'IT',options:{color:GREEN}}],
+    {x:P(168),y:P(392),w:P(400),h:P(44),fontFace:F,fontSize:S(30),bold:true,margin:0,isTextBox:true});
+  T(s,'감사합니다',{x:168,y:446,w:900,h:130,size:92,color:'FFFFFF'});
+  T(s,'KETIT · SSAFY B105 특화 프로젝트',{x:168,y:596,w:900,h:44,size:30,bold:false,color:'CFD3CC'});
+  T(s,'NO. 20260928-B105',{x:168,y:648,w:600,h:36,size:22,bold:false,color:'8B918D'});
+  LN(s,1355,418,1355,668,'FFFFFF',3,true);
+  T(s,'Q & A',{x:1400,y:470,w:375,h:100,size:68,color:'FFFFFF',align:'center'});
+  T(s,'B105',{x:1400,y:586,w:375,h:50,size:30,color:FAINT,align:'center'});
+}
+
+// ===================== 21 백업 비교표 =====================
+{
+  const s = page('백업 · 질문이 나오면','기존 플랫폼에 없는 것','백업');
+  const rows=[['에스크로',1,1],['회차 · 좌석 단위',1,1],['새 매물 알림',1,1],
+              ['정가 상한',0,1],['조건 걸면 알아서 결제',0,1],['더치옥션',0,1],['말로 검색',0,1]];
+  const C1=1080, C2=1500, CW2=280;
+  T(s,'티켓베이',{x:C1,y:352,w:CW2,h:46,size:32,color:MUTE,align:'center'});
+  T(s,'KETIT',{x:C2,y:352,w:CW2,h:46,size:32,color:DEEP,align:'center'});
+  BAR(s,{x:C2-40,y:420,w:6,h:520,c:GREEN});
+  BAR(s,{x:C2+CW2+34,y:420,w:6,h:520,c:GREEN});
+  rows.forEach((r,i)=>{
+    const y = 430 + i*72;
+    T(s,r[0],{x:160,y:y,w:800,h:50,size:36,color: i<3?MUTE:INK});
+    if(r[1]) s.addShape(pres.ShapeType.ellipse,{x:P(C1+CW2/2-15),y:P(y+8),w:P(30),h:P(30),
+      fill:{type:'none'},line:{color:LINE,width:S(3)}});
+    else T(s,'✕',{x:C1,y:y+2,w:CW2,h:46,size:34,color:'C3C9C5',align:'center'});
+    s.addShape(pres.ShapeType.ellipse,{x:P(C2+CW2/2-17),y:P(y+6),w:P(34),h:P(34),
+      fill:{color:GREEN},line:{color:GREEN,width:0.5}});
+    if(i===2) BAR(s,{x:160,y:y+62,w:1600,h:3,c:INK});
+  });
+}
+
+require('fs').writeFileSync(path.join(DIR,'anim.json'), JSON.stringify(SLIDES.map(s=>({chrome:s.__chrome||0,total:s.__n,marks:s.__marks||{}}))));
+pres.writeFile({ fileName: path.join(DIR, process.env.KETIT_OUT || 'KETIT-최종발표.pptx') })
+  .then(f=>console.log('WROTE', f));

@@ -48,6 +48,16 @@ public class Agent {
     @Column(name = "payment_method_id", nullable = false)
     private Long paymentMethodId;
 
+    /**
+     * 재생성의 원본. 직접 등록한 에이전트는 {@code null}이다.
+     *
+     * <p>{@code ux_agent_source} 유니크 인덱스가 원본 하나당 재생성 한 번을 강제한다
+     * ({@code AP-REG-007}). NULL은 유니크 인덱스에서 서로 충돌하지 않으므로 직접 등록한
+     * 에이전트끼리는 제한받지 않는다.
+     */
+    @Column(name = "source_agent_id")
+    private Long sourceAgentId;
+
     @Column(name = "performance_id", nullable = false)
     private Long performanceId;
 
@@ -70,9 +80,46 @@ public class Agent {
     @Column(name = "seat_grades", nullable = false, columnDefinition = "json")
     private List<String> seatGrades = List.of();
 
+    /**
+     * 층 하한. 열·앞번호와 같은 범위 조건이다({@code AP-REG-001}).
+     *
+     * <p>2026-09-23까지는 {@code floors} JSON 복수 선택이었고, 그 공연에 지금 올라온 매물에서
+     * 집계한 후보 중에서만 고를 수 있었다. 그래서 <b>매물이 하나도 없는 공연에서는 층을 걸
+     * 방법이 아예 없었다</b> — 아직 오지 않은 매물을 기다리는 것이 에이전트의 본래 쓰임인데
+     * 그 경우에만 축 하나가 사라지는 셈이었다.
+     *
+     * <p>범위는 후보가 없어도 적을 수 있고, 없는 층을 적으면 안 잡힐 뿐이다. {@code listing.floor}가
+     * INT라 구역과 달리 구매자가 적은 {@code 1}과 판매자가 적은 {@code 1} 사이에 표기가 갈라질
+     * 여지도 없다.
+     */
+    @Column(name = "min_floor")
+    private Integer minFloor;
+
+    @Column(name = "max_floor")
+    private Integer maxFloor;
+
+    /**
+     * 구역 복수 조건. {@code listing.zone} 문자열과 정확히 일치할 때만 통과한다(AP-MATCH-005).
+     *
+     * <p>2026-09-23에 조건이 됐다. 구매자는 그 공연에 등록된 값 중에서만 고르므로 미래 매물의
+     * 표기를 예측할 필요가 없다(AP-REG-009). 자유 입력은 화면이 막는다.
+     */
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "floors", nullable = false, columnDefinition = "json")
-    private List<Integer> floors = List.of();
+    @Column(name = "zones", nullable = false, columnDefinition = "json")
+    private List<String> zones = List.of();
+
+    /**
+     * 열 하한. {@code listing.row_no_num}과 비교하므로 <b>숫자로 적힌 열에만 걸린다</b>
+     * ({@code AP-MATCH-005}). 지정석에만 있다.
+     */
+    @Column(name = "min_row_no")
+    private Integer minRowNo;
+
+    @Column(name = "max_row_no")
+    private Integer maxRowNo;
+
+    @Column(name = "min_front_number")
+    private Integer minFrontNumber;
 
     @Column(name = "max_front_number")
     private Integer maxFrontNumber;
@@ -98,6 +145,17 @@ public class Agent {
     @Column(name = "version", nullable = false)
     private int version;
 
+    /**
+     * 소유자가 목록에서 숨긴 시각. NULL이면 목록에 보인다({@code AP-REG-011}).
+     *
+     * <p>상태가 아니라 소유자의 표시 값이다. 그래서 엔터티 메서드가 없고 {@link AgentRepository}의
+     * 벌크 갱신만 쓴다 — 더티 체킹으로 쓰면 {@code @Version}이 올라가, 목록을 연 다른 탭이 들고 있는
+     * {@code version}이 숨김 하나 때문에 낡는다. 숨길 수 있는 것은 종결 상태뿐이고 종결 상태에서
+     * 나가는 전이가 없으므로 {@code version}으로 막을 경쟁도 없다.
+     */
+    @Column(name = "hidden_at", insertable = false, updatable = false)
+    private Instant hiddenAt;
+
     /** 우선순위 축. 수정·연장이 현재 시각으로 갱신한다 — 위 클래스 주석 참조. */
     @CreatedDate
     @Column(name = "created_at", nullable = false)
@@ -120,7 +178,12 @@ public class Agent {
             Integer quantity,
             String seatType,
             List<String> seatGrades,
-            List<Integer> floors,
+            Integer minFloor,
+            Integer maxFloor,
+            List<String> zones,
+            Integer minRowNo,
+            Integer maxRowNo,
+            Integer minFrontNumber,
             Integer maxFrontNumber,
             boolean adjacentOnly,
             List<String> deliveryMethods,
@@ -136,7 +199,12 @@ public class Agent {
         agent.quantity = quantity;
         agent.seatType = seatType;
         agent.seatGrades = List.copyOf(seatGrades);
-        agent.floors = List.copyOf(floors);
+        agent.minFloor = minFloor;
+        agent.maxFloor = maxFloor;
+        agent.zones = List.copyOf(zones);
+        agent.minRowNo = minRowNo;
+        agent.maxRowNo = maxRowNo;
+        agent.minFrontNumber = minFrontNumber;
         agent.maxFrontNumber = maxFrontNumber;
         agent.adjacentOnly = adjacentOnly;
         agent.deliveryMethods = List.copyOf(deliveryMethods);
@@ -148,10 +216,12 @@ public class Agent {
 
     /** 종결된 에이전트의 조건을 복사한다. 만료시각과 결제수단만 새로 받는다(§3 recreate). */
     public Agent copyForRecreate(Long newPaymentMethodId, Instant newExpiresAt) {
-        return register(
+        Agent copy = register(
                 userId, newPaymentMethodId, performanceId, sessionId, maxUnitPrice, quantity,
-                seatType, seatGrades, floors, maxFrontNumber, adjacentOnly, deliveryMethods,
+                seatType, seatGrades, minFloor, maxFloor, zones, minRowNo, maxRowNo, minFrontNumber, maxFrontNumber, adjacentOnly, deliveryMethods,
                 minSellerReviewScore, newExpiresAt);
+        copy.sourceAgentId = this.id;
+        return copy;
     }
 
     /**
@@ -166,7 +236,12 @@ public class Agent {
             Integer newQuantity,
             String newSeatType,
             List<String> newSeatGrades,
-            List<Integer> newFloors,
+            Integer newMinFloor,
+            Integer newMaxFloor,
+            List<String> newZones,
+            Integer newMinRowNo,
+            Integer newMaxRowNo,
+            Integer newMinFrontNumber,
             Integer newMaxFrontNumber,
             Boolean newAdjacentOnly,
             List<String> newDeliveryMethods,
@@ -179,7 +254,12 @@ public class Agent {
         this.quantity = newQuantity;
         this.seatType = newSeatType;
         this.seatGrades = List.copyOf(newSeatGrades);
-        this.floors = List.copyOf(newFloors);
+        this.minFloor = newMinFloor;
+        this.maxFloor = newMaxFloor;
+        this.zones = List.copyOf(newZones);
+        this.minRowNo = newMinRowNo;
+        this.maxRowNo = newMaxRowNo;
+        this.minFrontNumber = newMinFrontNumber;
         this.maxFrontNumber = newMaxFrontNumber;
         this.adjacentOnly = Boolean.TRUE.equals(newAdjacentOnly);
         this.deliveryMethods = List.copyOf(newDeliveryMethods);
@@ -220,6 +300,10 @@ public class Agent {
         return paymentMethodId;
     }
 
+    public Long getSourceAgentId() {
+        return sourceAgentId;
+    }
+
     public Long getPerformanceId() {
         return performanceId;
     }
@@ -244,8 +328,28 @@ public class Agent {
         return seatGrades == null ? List.of() : List.copyOf(seatGrades);
     }
 
-    public List<Integer> getFloors() {
-        return floors == null ? List.of() : List.copyOf(floors);
+    public Integer getMinFloor() {
+        return minFloor;
+    }
+
+    public Integer getMaxFloor() {
+        return maxFloor;
+    }
+
+    public List<String> getZones() {
+        return zones == null ? List.of() : List.copyOf(zones);
+    }
+
+    public Integer getMinRowNo() {
+        return minRowNo;
+    }
+
+    public Integer getMaxRowNo() {
+        return maxRowNo;
+    }
+
+    public Integer getMinFrontNumber() {
+        return minFrontNumber;
     }
 
     public Integer getMaxFrontNumber() {
@@ -274,6 +378,10 @@ public class Agent {
 
     public int getVersion() {
         return version;
+    }
+
+    public Instant getHiddenAt() {
+        return hiddenAt;
     }
 
     public Instant getCreatedAt() {

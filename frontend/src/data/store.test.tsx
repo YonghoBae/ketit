@@ -20,7 +20,7 @@ describe('useStore', () => {
     act(() => {
       result.current.addAgent({
         title: '뮤지컬 데스노트',
-        sessions: ['8/25(월) 19:30'],
+        sessions: ['8/25(화) 19:30'],
         quantityLabel: '2매',
         seatType: '지정석',
         seatGrade: 'VIP석 / R석',
@@ -82,17 +82,18 @@ describe('useStore', () => {
     expect(result.current.getOrder(id)!.deliveryFee).toBe(3000)
   })
 
-  it('confirms a PAID order', () => {
+  it('refuses to confirm before ticket delivery is recorded', () => {
     const { result } = renderHook(() => useStore(), { wrapper })
     act(() => {
       result.current.confirmOrder('order-1')
     })
-    expect(result.current.getOrder('order-1')!.status).toBe('CONFIRMED')
+    expect(result.current.getOrder('order-1')!.status).toBe('PAID')
   })
 
-  it('leaves an already CONFIRMED order untouched', () => {
+  it('confirms a TICKET_SENT order and leaves it unchanged on retry', () => {
     const { result } = renderHook(() => useStore(), { wrapper })
     act(() => {
+      result.current.markTicketSent('order-1')
       result.current.confirmOrder('order-1')
     })
     act(() => {
@@ -112,15 +113,16 @@ describe('useStore — 분쟁 (ESCROW-STATE-006)', () => {
     expect(result.current.getOrder('order-1')!.status).toBe('DISPUTED')
   })
 
-  it('leaves an already CONFIRMED order untouched', () => {
+  it('allows a dispute after purchase confirmation while settlement is pending', () => {
     const { result } = renderHook(() => useStore(), { wrapper })
     act(() => {
+      result.current.markTicketSent('order-1')
       result.current.confirmOrder('order-1')
     })
     act(() => {
       result.current.disputeOrder('order-1')
     })
-    expect(result.current.getOrder('order-1')!.status).toBe('CONFIRMED')
+    expect(result.current.getOrder('order-1')!.status).toBe('DISPUTED')
   })
 
   it('refuses to confirm a DISPUTED order', () => {
@@ -278,6 +280,15 @@ describe('useStore — MY', () => {
     })
     expect(result.current.recentlyViewed).toHaveLength(0)
   })
+
+  it('removes one recently viewed entry', () => {
+    const { result } = renderHook(() => useStore(), { wrapper })
+    const [first, ...rest] = result.current.recentlyViewed
+    act(() => {
+      result.current.removeRecentlyViewed(first.id)
+    })
+    expect(result.current.recentlyViewed).toEqual(rest)
+  })
 })
 
 describe('useStore — 판매·자동인하', () => {
@@ -289,7 +300,7 @@ describe('useStore — 판매·자동인하', () => {
         ticketId: 'jekyll',
         kind: 'NORMAL',
         badge: '판매 중',
-        subLabel: '9/2(화) 19:30 · D-6',
+        subLabel: '9/2(수) 19:30 · D-6',
         pricePerTicket: 150000,
         seatDetail: 'R석 1층 B구역 2열 14번, 15번',
       }).id

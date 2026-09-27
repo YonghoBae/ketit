@@ -1,6 +1,4 @@
-import { performanceTitle } from './performanceTitle'
 import { Link } from 'react-router'
-import { won } from '../../data/mockData'
 import PosterImage from '../common/PosterImage'
 
 /**
@@ -18,12 +16,16 @@ export type PerformanceCardData = {
   posterUrl: string | null
   periodLabel: string | null
   availableListingCount: number
-  /** NORMAL 매물이 없으면 null. 0이나 정가로 대체하지 않는다(PERF-BROWSE-001). */
-  lowestNormalPrice: number | null
+  /**
+   * 더치 현재가를 포함한 조회 시각의 최저가(PERF-BROWSE-001). 매물이 0건일 때만 null이다.
+   * 예전에는 NORMAL 최저가만 적어서 더치만 있는 공연이 `가격 변동 중`으로 나왔다 — 지금
+   * 얼마에 살 수 있는지를 답하지 못하는 카드였다.
+   */
+  lowestUnitPrice: number | null
   dutchListingCount: number
 }
 
-export default function PerformanceCard({ item, to }: { item: PerformanceCardData; to: string }) {
+export default function PerformanceCard({ item, to, rank }: { item: PerformanceCardData; to: string; rank?: number }) {
   const soldOut = item.availableListingCount === 0
 
   return (
@@ -31,36 +33,48 @@ export default function PerformanceCard({ item, to }: { item: PerformanceCardDat
       to={to}
       className="group flex min-w-0 self-start flex-col overflow-hidden rounded-md border border-line bg-surface transition-[border-color,transform] hover:-translate-y-0.5 hover:border-green focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-deep"
     >
-      <PosterImage
-          src={item.posterUrl}
-          alt=""
-          width={320}
-          height={440}
-          className="aspect-[2/3] w-full bg-soft object-contain"
-      />
+      <div className="relative">
+        <PosterImage
+            src={item.posterUrl}
+            alt=""
+            width={320}
+            height={440}
+            className="aspect-[3/4] w-full bg-soft object-cover"
+        />
+        {rank !== undefined && (
+          // KOPIS 포스터는 밝기가 제각각이라 흰 숫자만 얹으면 밝은 포스터에서 사라진다.
+          // 폭 전체에 걸친 그라디언트로 바탕을 먼저 어둡게 깔아 어떤 포스터에서도 읽히게 한다.
+          <div className="absolute inset-x-0 bottom-0 flex items-end bg-gradient-to-t from-black/75 to-transparent px-2 pb-1.5 pt-7">
+            {/* 숫자만 있으면 스크린리더가 포스터 위의 "1"을 뜻 없이 읽고, 테스트도 화면의
+                다른 "1"과 구별하지 못한다. 이름을 줘서 둘 다 해결한다. */}
+            <span aria-label={`${rank}위`} className="text-lg font-extrabold leading-none text-white tabular-nums">{rank}</span>
+          </div>
+        )}
+      </div>
       <div className="flex min-w-0 flex-col p-3">
-        {/* 두 줄에서 자른다. 하트를 피해 오른쪽 여백을 주자 긴 공연명이 네 줄까지 늘어져
-            카드 높이가 제목 길이에 끌려다녔다. */}
-        <h3 className="line-clamp-2 text-sm font-bold leading-5 text-ink sm:text-base">{performanceTitle(item.title, item.venueName)}</h3>
-        <p className="mt-1 line-clamp-2 text-xs leading-4 text-ink-secondary">
-          {[item.venueName, item.periodLabel].filter(Boolean).join(' · ') || '공연장 정보 없음'}
-        </p>
-        <div className="mt-2">
-          {item.lowestNormalPrice !== null ? (
-            <p className="text-lg font-bold text-ink">
-              {won(item.lowestNormalPrice)}
-              <span className="ml-1 text-xs font-normal text-ink-secondary">부터</span>
+        {/* 가격이 카드에서 가장 커야 한다 — 최저가부터 훑는 화면이라 제목은 보조 정보다.
+            공연장이 따로 줄을 갖지 않으니 [부산] 같은 접미사를 지우면 안 된다 —
+            performanceTitle()은 쓰지 않고 원문 제목을 그대로 보여준다.
+            두 줄에서 자르고, 한 줄짜리 제목도 카드가 들쭉날쭉하지 않게 두 줄 높이를 예약해 둔다. */}
+        <h3 className="line-clamp-2 min-h-[37px] text-[13px] font-medium leading-[1.42] tracking-[-0.02em] text-ink-secondary [text-wrap:pretty]">{item.title}</h3>
+        <div className="mt-1.5">
+          {item.lowestUnitPrice !== null ? (
+            // won()은 "원"까지 문자열에 굳혀서, 그걸 쓰면 접미사만 옅게 따로 칠할 수 없다.
+            // 숫자만 직접 포맷하고 "원~"을 별도 span으로 붙인다.
+            <p className="text-[19px] font-extrabold leading-none tracking-[-0.045em] text-ink">
+              {item.lowestUnitPrice.toLocaleString('ko-KR')}
+              <span className="text-xs font-semibold text-muted">원~</span>
             </p>
           ) : (
-            <p className="text-lg font-bold text-ink-secondary">
-              {soldOut ? '판매 중인 매물 없음' : item.dutchListingCount > 0 ? '가격 변동 중' : '가격 확인'}
+            <p className="text-[19px] font-extrabold leading-none tracking-[-0.045em] text-ink-secondary">
+              {soldOut ? '판매 중인 매물 없음' : '가격 확인'}
             </p>
           )}
         </div>
-        <div className="mt-2 flex flex-wrap gap-1 border-t border-line-subtle pt-2">
-          <span className="rounded-sm bg-soft px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary">매물 {item.availableListingCount}건</span>
-          {item.dutchListingCount > 0 && <span className="rounded-sm bg-orange-soft px-1.5 py-0.5 text-[11px] font-medium text-ink">자동인하 {item.dutchListingCount}건</span>}
-        </div>
+        <p className="mt-1.5 text-[11.5px] font-medium text-muted">
+          <span>매물 {item.availableListingCount}건</span>
+          {item.dutchListingCount > 0 && <> · <span>자동인하 {item.dutchListingCount}건</span></>}
+        </p>
       </div>
     </Link>
   )

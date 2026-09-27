@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useNavigate } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import App from '../App'
+import AgentListPage from './AgentListPage'
 import { StoreProvider } from '../data/store'
 
 /** 화면에 뒤로 버튼이 없는 탭 루트에서 히스토리를 한 칸 되감는다. */
@@ -21,6 +22,16 @@ function renderAt(path: string) {
   )
 }
 
+function renderListPage() {
+  return render(
+    <StoreProvider>
+      <MemoryRouter>
+        <AgentListPage />
+      </MemoryRouter>
+    </StoreProvider>,
+  )
+}
+
 /** 폼을 유효한 상태로 채운다 (검토 단계로 넘어갈 수 있는 최소 입력). */
 async function fillValidForm(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText('공연명'), '뮤지컬 데스노트')
@@ -29,9 +40,9 @@ async function fillValidForm(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('AgentListPage', () => {
-  it('lists the seeded conditions with their state and pay mode', () => {
-    renderAt('/agents')
-    expect(screen.getByText('진행 중인 자동구매 (2건)')).toBeInTheDocument()
+  it('lists the seeded conditions with their state and pay mode', async () => {
+    renderListPage()
+    expect(await screen.findAllByRole('link', { name: '진행 상태 보기' })).toHaveLength(2)
     expect(screen.getByText('VIP/R석 · 2매 연석 · 150,000원 이하')).toBeInTheDocument()
     expect(screen.getByText('자동 결제')).toBeInTheDocument()
     expect(screen.getByText('알림 전용')).toBeInTheDocument()
@@ -40,11 +51,13 @@ describe('AgentListPage', () => {
     expect(screen.getAllByText(/일시정지/)).toHaveLength(2)
   })
 
-  it('heads the screen with the original body headline', () => {
-    renderAt('/agents')
-    expect(
-      screen.getByRole('heading', { level: 1, name: '티켓 맞춤 자동구매' }),
-    ).toBeInTheDocument()
+  // 구매 관리 탭 안에 얹히는 조각이라 자기 제목·등록 버튼은 그리지 않는다 — 등록은
+  // 하단 탭(`/agents`)의 몫이고, 구매 관리가 이미 제목을 그린다(ApiAgentListPage와 같은 이유).
+  it('구매 관리 안에서는 자기 제목과 등록 버튼을 그리지 않는다', () => {
+    renderListPage()
+    expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '조건 직접 입력' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '대화로 조건 설정' })).not.toBeInTheDocument()
   })
 
   it('shows the review product header with a poster and the venue', async () => {
@@ -55,20 +68,8 @@ describe('AgentListPage', () => {
     expect(screen.getByText('충무아트센터 대극장 · 8/25, 8/27 회차')).toBeInTheDocument()
   })
 
-  it('offers both entry CTAs, the conversational one pointing at the 자동구매 대화', () => {
-    renderAt('/agents')
-    expect(screen.getByRole('link', { name: '조건 직접 입력' })).toHaveAttribute(
-      'href',
-      '/agents/new',
-    )
-    expect(screen.getByRole('link', { name: '대화로 조건 설정' })).toHaveAttribute(
-      'href',
-      '/agents/new/chat',
-    )
-  })
-
   it('points 진행 상태 보기 at that agent, not at the /my dead end', () => {
-    renderAt('/agents')
+    renderListPage()
     const progress = screen.getAllByRole('link', { name: '진행 상태 보기' })
     expect(progress).toHaveLength(2)
     expect(progress[0]).toHaveAttribute('href', '/agents/agent-1/match')
@@ -77,7 +78,7 @@ describe('AgentListPage', () => {
 
   it('lets a 감시 중 자동구매 actually be paused from the card', async () => {
     const user = userEvent.setup()
-    renderAt('/agents')
+    renderListPage()
     await user.click(
       screen.getByRole('button', { name: /^일시정지/ }),
     )
@@ -94,7 +95,7 @@ describe('AgentCreatePage', () => {
     await user.click(screen.getByRole('button', { name: '구매 조건 검토하기' }))
     expect(screen.getByText('공연명을 입력해주세요.')).toBeInTheDocument()
     expect(
-      screen.getByRole('heading', { level: 1, name: '자동구매 조건 설정' }),
+      screen.getByRole('heading', { level: 1, name: '자동구매 등록' }),
     ).toBeInTheDocument()
   })
 
@@ -138,9 +139,9 @@ describe('AgentCreatePage', () => {
     const user = userEvent.setup()
     renderAt('/agents/new')
     // 기본값은 원본과 같은 8/25 · 8/27 두 회차다.
-    const first = screen.getByRole('button', { name: '8/25(월) 19:30' })
-    const second = screen.getByRole('button', { name: '8/27(수) 19:30' })
-    const third = screen.getByRole('button', { name: '8/29(금) 19:30' })
+    const first = screen.getByRole('button', { name: '8/25(화) 19:30' })
+    const second = screen.getByRole('button', { name: '8/27(목) 19:30' })
+    const third = screen.getByRole('button', { name: '8/29(토) 19:30' })
     expect(first).toHaveAttribute('aria-pressed', 'true')
     expect(second).toHaveAttribute('aria-pressed', 'true')
     await user.click(third)
@@ -176,14 +177,14 @@ describe('AgentCreatePage', () => {
     expect(
       screen.getByRole('heading', { name: '이 조건으로 티켓 자동구매를 등록할까요?' }),
     ).toBeInTheDocument()
-    expect(screen.queryByText('진행 중인 자동구매 (3건)')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '진행 상태 보기' })).not.toBeInTheDocument()
 
     // 폼으로 돌아갔다가 확정하면 그때 딱 1건만 늘어난다 (첫 제출은 등록하지 않았다).
     await user.click(screen.getByRole('button', { name: '조건 변경' }))
     expect(screen.getByLabelText('공연명')).toHaveValue('뮤지컬 데스노트')
     await user.click(screen.getByRole('button', { name: '구매 조건 검토하기' }))
     await user.click(screen.getByRole('button', { name: '이 조건으로 자동구매 등록하기' }))
-    expect(screen.getByText('진행 중인 자동구매 (3건)')).toBeInTheDocument()
+    expect(await screen.findAllByRole('link', { name: '진행 상태 보기' })).toHaveLength(3)
   })
 
   it('does not walk back into the finished form', async () => {
@@ -202,7 +203,7 @@ describe('AgentCreatePage', () => {
     await fillValidForm(user)
     await user.click(screen.getByRole('button', { name: '구매 조건 검토하기' }))
     await user.click(screen.getByRole('button', { name: '이 조건으로 자동구매 등록하기' }))
-    expect(screen.getByText('진행 중인 자동구매 (3건)')).toBeInTheDocument()
+    expect(await screen.findAllByRole('link', { name: '진행 상태 보기' })).toHaveLength(3)
 
     await user.click(screen.getByRole('button', { name: '히스토리 뒤로' }))
     expect(screen.queryByLabelText('공연명')).not.toBeInTheDocument()
@@ -223,10 +224,7 @@ describe('AgentCreatePage', () => {
 
     await user.click(screen.getByRole('button', { name: '이 조건으로 자동구매 등록하기' }))
 
-    expect(
-      screen.getByRole('heading', { level: 1, name: '티켓 맞춤 자동구매' }),
-    ).toBeInTheDocument()
-    expect(screen.getByText('진행 중인 자동구매 (3건)')).toBeInTheDocument()
+    expect(await screen.findAllByRole('link', { name: '진행 상태 보기' })).toHaveLength(3)
     // 새 카드도 시드 카드와 같은 형식으로 선다.
     expect(screen.getByText('VIP/R석 · 2매 연석 · 165,000원 이하')).toBeInTheDocument()
   })
@@ -242,7 +240,7 @@ describe('AgentCreatePage', () => {
 
     // 원본에서 이 조건들이 보이는 곳은 카드가 아니라 검토 화면이다.
     expect(screen.getByText('희망 회차').nextElementSibling).toHaveTextContent(
-      '8/25(월) 19:30, 8/27(수) 19:30',
+      '8/25(화) 19:30, 8/27(목) 19:30',
     )
     expect(screen.getByText('좌석 형태 · 등급').nextElementSibling).toHaveTextContent(
       '지정석 · VIP석 / R석',
@@ -262,7 +260,7 @@ describe('AgentCreatePage', () => {
   })
 
   it('shows the seeded 희망 회차 next to the seeded condition summary', () => {
-    renderAt('/agents')
+    renderListPage()
     const card = screen.getAllByRole('article')[0]
     expect(within(card).getByText('8/25, 8/27')).toBeInTheDocument()
     expect(within(card).getByText('VIP/R석 · 2매 연석 · 150,000원 이하')).toBeInTheDocument()

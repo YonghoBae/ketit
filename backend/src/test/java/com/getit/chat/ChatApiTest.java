@@ -31,8 +31,13 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.*;
 
+// WebSocket 전송 로그는 websocketAuthenticates…가 간헐적으로 ERROR 프레임을 못 받는 원인을 남기려고
+// 켠다(S15P21B105-268). 실패 때 "서버가 ERROR를 못 보냈다"(Failed to send STOMP ERROR)와
+// "다른 전송이 진행 중이라 버퍼에 남았다"(Another send already in progress)가 이 클래스 로그에 찍힌다.
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = "getit.scheduling.enabled=false")
+        properties = {"getit.scheduling.enabled=false",
+                "logging.level.org.springframework.web.socket.messaging.StompSubProtocolHandler=DEBUG",
+                "logging.level.org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator=TRACE"})
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 class ChatApiTest {
@@ -55,13 +60,14 @@ class ChatApiTest {
     @Autowired PlatformTransactionManager transactions;
     @org.springframework.boot.test.web.server.LocalServerPort int port;
     @Autowired org.springframework.messaging.simp.broker.SimpleBrokerMessageHandler broker;
+    @Autowired ChatRoomPresenceRegistry presence;
     @org.springframework.test.context.bean.override.mockito.MockitoSpyBean ChatImageStorage storage;
     long listingId, orderId, roomId;
     String buyer, seller, outsider, admin;
 
     @BeforeEach
     void setup() throws Exception {
-        for (String table : List.of("notification_delivery", "notification", "chat_message_image", "chat_message", "chat_room", "`order`", "payment",
+        for (String table : List.of("admin_dispute_chat_audit", "dispute_evidence", "dispute", "notification_delivery", "notification", "chat_message_image", "chat_message", "chat_room", "`order`", "payment",
                 "listing", "performance_session", "performance", "`user`")) {
             jdbc.sql("DELETE FROM " + table).update();
         }
@@ -88,6 +94,134 @@ class ChatApiTest {
         seller = tokens.issueAccessToken(SELLER, Role.USER);
         outsider = tokens.issueAccessToken(OUTSIDER, Role.USER);
         admin = tokens.issueAccessToken(OUTSIDER, Role.ADMIN);
+    }
+
+    @Test
+    void messageCreatesInAppNotificationForCounterpartOnlyWithoutPushSubscription() throws Exception {
+        send(buyer, "{\"type\":\"TEXT\",\"text\":\"티켓 전달 장소를 확인해 주세요\"}")
+                .andExpect(status().isCreated());
+
+        var notification = jdbc.sql("""
+                SELECT user_id, type, ref_id, title, body FROM notification
+                WHERE type = 'CHAT_MESSAGE_RECEIVED'
+                """).query((rs, row) -> Map.of(
+                        "userId", rs.getLong("user_id"),
+                        "type", rs.getString("type"),
+                        "refId", rs.getLong("ref_id"),
+                        "title", rs.getString("title"),
+                        "body", rs.getString("body"))).single();
+        assertThat(notification).containsEntry("userId", SELLER)
+                .containsEntry("refId", roomId)
+                .containsEntry("title", "사용자" + BUYER + "님의 새 메시지")
+                .containsEntry("body", "티켓 전달 장소를 확인해 주세요");
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM notification_delivery WHERE user_id=:id")
+                .param("id", SELLER).query(Long.class).single()).isZero();
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM notification WHERE user_id=:id")
+                .param("id", BUYER).query(Long.class).single()).isZero();
+    }
+
+    /**
+     * 방을 보고 있는 사람에게는 알리지 않는다({@code OFFER-CHAT-012}). WebSocket이 이미
+     * 전달했으므로 폰이 한 번 더 울릴 이유가 없다.
+     *
+     * <p>구독을 끊은 뒤 같은 방에 온 메시지는 다시 알린다 — 표가 닫히는 경로가 새면 그 회원은
+     * 영영 "보고 있다"로 남아 알림이 조용히 멈춘다. 그래서 두 구간을 한 테스트에서 본다.
+     */
+    @Test
+    void watchingTheRoomSuppressesTheNotificationAndLeavingRestoresIt() throws Exception {
+        try (var socket = new RawStompClient(port)) {
+            socket.connect(seller);
+            socket.await("CONNECTED");
+            socket.send("SUBSCRIBE\nid:presence\ndestination:/sub/chat-rooms/" + roomId + "\n\n");
+            awaitSubscription();
+            awaitViewing(true);
+
+            send(buyer, "{\"type\":\"TEXT\",\"text\":\"보고 있는 동안\"}").andExpect(status().isCreated());
+            socket.await("MESSAGE");
+
+            assertThat(chatNotifications()).isZero();
+            assertThat(jdbc.sql("SELECT COUNT(*) FROM notification_delivery").query(Long.class).single()).isZero();
+        }
+        awaitViewing(false);
+
+        send(buyer, "{\"type\":\"TEXT\",\"text\":\"나간 뒤\"}").andExpect(status().isCreated());
+
+        assertThat(chatNotifications()).isEqualTo(1);
+        assertThat(jdbc.sql("SELECT body FROM notification WHERE type='CHAT_MESSAGE_RECEIVED'")
+                .query(String.class).single()).isEqualTo("나간 뒤");
+    }
+
+    /**
+     * 방을 읽으면 읽은 데까지의 그 방 채팅 알림도 읽음이 된다({@code OFFER-CHAT-013}). 헤더 종의
+     * 빨간 점이 이미 읽은 대화 때문에 남지 않게 한다.
+     *
+     * <p>아직 안 본 메시지의 알림, 다른 방의 채팅 알림, 같은 ref_id의 거래 알림, 이미 읽은 알림의
+     * 처음 읽은 시각은 건드리지 않는다.
+     */
+    @Test
+    void readingTheRoomMarksItsChatNotificationsReadUpToTheMarker() throws Exception {
+        long first = sendText("첫째");
+        long second = sendText("둘째");
+        sendText("셋째");
+        long otherRoomChat = insertNotification(SELLER, "CHAT_MESSAGE_RECEIVED", roomId + 1000, null);
+        long sameRefOrder = insertNotification(SELLER, "ORDER_PAID", roomId, null);
+        long alreadyRead = jdbc.sql("SELECT id FROM notification WHERE user_id=:u AND body='첫째'")
+                .param("u", SELLER).query(Long.class).single();
+        jdbc.sql("UPDATE notification SET read_at='2026-09-01 00:00:00.000000' WHERE id=:id")
+                .param("id", alreadyRead).update();
+
+        read(seller, second).andExpect(status().isOk()).andExpect(jsonPath("$.unreadCount").value(1));
+
+        assertThat(unreadChatBodies(SELLER)).containsExactly("셋째");
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM notification WHERE id=:id AND read_at='2026-09-01 00:00:00'")
+                .param("id", alreadyRead).query(Long.class).single()).as("처음 읽은 시각 유지").isOne();
+
+        read(seller, first).andExpect(status().isOk()).andExpect(jsonPath("$.lastReadMessageId").value(second));
+        assertThat(unreadChatBodies(SELLER)).containsExactly("셋째");
+
+        mvc.perform(get("/api/chat-rooms/" + roomId + "/messages").header("Authorization", bearer(seller)))
+                .andExpect(status().isOk());
+        assertThat(unreadChatBodies(SELLER)).as("조회는 읽음이 아니다").containsExactly("셋째");
+
+        long third = jdbc.sql("SELECT MAX(id) FROM chat_message WHERE room_id=:r").param("r", roomId)
+                .query(Long.class).single();
+        read(seller, third).andExpect(status().isOk()).andExpect(jsonPath("$.unreadCount").value(0));
+
+        assertThat(unreadChatBodies(SELLER)).isEmpty();
+        assertThat(jdbc.sql("SELECT id FROM notification WHERE user_id=:u AND read_at IS NULL ORDER BY id")
+                .param("u", SELLER).query(Long.class).list()).containsExactly(otherRoomChat, sameRefOrder);
+        mvc.perform(get("/api/notifications").header("Authorization", bearer(seller)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.unreadChatCount").value(1));
+    }
+
+    private List<String> unreadChatBodies(long userId) {
+        return jdbc.sql("""
+                SELECT body FROM notification
+                WHERE user_id=:u AND type='CHAT_MESSAGE_RECEIVED' AND ref_id=:r AND read_at IS NULL
+                ORDER BY id
+                """).param("u", userId).param("r", roomId).query(String.class).list();
+    }
+
+    private long insertNotification(long userId, String type, long refId, String readAt) {
+        jdbc.sql("""
+                INSERT INTO notification(user_id,type,ref_id,title,body,read_at,created_at)
+                VALUES (:u,:t,:r,'제목','본문',:readAt,NOW(6))
+                """).param("u", userId).param("t", type).param("r", refId).param("readAt", readAt).update();
+        return jdbc.sql("SELECT MAX(id) FROM notification").query(Long.class).single();
+    }
+
+    private long chatNotifications() {
+        return jdbc.sql("SELECT COUNT(*) FROM notification WHERE type = 'CHAT_MESSAGE_RECEIVED'")
+                .query(Long.class).single();
+    }
+
+    /** 구독·해지 이벤트는 전송 스레드 밖에서 처리된다. 표가 따라올 때까지 기다린다. */
+    private void awaitViewing(boolean expected) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (presence.isViewing(roomId, SELLER) != expected) {
+            if (System.nanoTime() > deadline) { throw new AssertionError("접속 표가 " + expected + "가 되지 않았습니다."); }
+            Thread.sleep(20);
+        }
     }
 
     @Test
@@ -128,6 +262,28 @@ class ChatApiTest {
     }
 
     @Test
+    void counterpartImageUrlShowsTheirsOnlyNeverMine() throws Exception {
+        String sellerImageKey = UUID.randomUUID().toString();
+        String buyerImageKey = UUID.randomUUID().toString();
+        jdbc.sql("UPDATE `user` SET profile_image_key=:key WHERE id=:id")
+                .param("key", sellerImageKey).param("id", SELLER).update();
+        jdbc.sql("UPDATE `user` SET profile_image_key=:key WHERE id=:id")
+                .param("key", buyerImageKey).param("id", BUYER).update();
+
+        // 구매자가 보는 목록·상세에는 판매자(상대) 사진만, 내 사진은 어디에도 없다.
+        mvc.perform(get("/api/chat-rooms").header("Authorization", bearer(buyer)))
+                .andExpect(jsonPath("$.items[0].counterpartImageUrl").value("/api/user-images/" + sellerImageKey));
+        mvc.perform(get("/api/chat-rooms/" + roomId).header("Authorization", bearer(buyer)))
+                .andExpect(jsonPath("$.counterpartImageUrl").value("/api/user-images/" + sellerImageKey));
+
+        // 판매자가 보는 목록·상세에는 구매자(상대) 사진만 나온다.
+        mvc.perform(get("/api/chat-rooms").header("Authorization", bearer(seller)))
+                .andExpect(jsonPath("$.items[0].counterpartImageUrl").value("/api/user-images/" + buyerImageKey));
+        mvc.perform(get("/api/chat-rooms/" + roomId).header("Authorization", bearer(seller)))
+                .andExpect(jsonPath("$.counterpartImageUrl").value("/api/user-images/" + buyerImageKey));
+    }
+
+    @Test
     void realPaymentFinalizationCreatesOneRoomAndRetryReusesIt() {
         long listing = listing("NORMAL", BUYER);
         jdbc.sql("UPDATE listing SET status='PAYMENT_PENDING' WHERE id=:id").param("id",listing).update();
@@ -161,6 +317,59 @@ class ChatApiTest {
     }
 
     @Test
+    void adminReadsOnlyDisputedOrderChatWithoutChangingParticipantMarkers() throws Exception {
+        long text = sendText("연석이라고 안내받았습니다");
+        mvc.perform(multipart("/api/chat-rooms/" + roomId + "/messages")
+                        .file(payload()).file(new MockMultipartFile("images", "seat.png", "image/png", PNG))
+                        .header("Authorization", bearer(seller)))
+                .andExpect(status().isCreated());
+        jdbc.sql("UPDATE `order` SET status='DISPUTED' WHERE id=:id").param("id", orderId).update();
+        jdbc.sql("UPDATE chat_room SET buyer_hidden_at=NOW(6), seller_hidden_at=NOW(6) WHERE id=:id")
+                .param("id", roomId).update();
+        jdbc.sql("""
+                INSERT INTO dispute(order_id,reason,description,status,version,created_at,updated_at)
+                VALUES (:orderId,'FALSE_ADJACENCY','거래 채팅 확인 필요','OPEN',0,NOW(6),NOW(6))
+                """).param("orderId", orderId).update();
+        long disputeId = jdbc.sql("SELECT id FROM dispute WHERE order_id=:orderId")
+                .param("orderId", orderId).query(Long.class).single();
+        Long buyerRead = jdbc.sql("SELECT buyer_last_read_message_id FROM chat_room WHERE id=:id")
+                .param("id", roomId).query(Long.class).optional().orElse(null);
+        Long sellerRead = jdbc.sql("SELECT seller_last_read_message_id FROM chat_room WHERE id=:id")
+                .param("id", roomId).query(Long.class).optional().orElse(null);
+
+        mvc.perform(get("/api/admin/disputes/" + disputeId + "/chat")
+                        .param("limit", "1").header("Authorization", bearer(admin)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.roomId").value(roomId))
+                .andExpect(jsonPath("$.items[0].senderRole").value("SELLER"))
+                .andExpect(jsonPath("$.items[0].images[0].imageUrl").exists())
+                .andExpect(jsonPath("$.hasNext").value(true));
+
+        assertThat(jdbc.sql("SELECT buyer_last_read_message_id FROM chat_room WHERE id=:id")
+                .param("id", roomId).query(Long.class).optional().orElse(null)).isEqualTo(buyerRead);
+        assertThat(jdbc.sql("SELECT seller_last_read_message_id FROM chat_room WHERE id=:id")
+                .param("id", roomId).query(Long.class).optional().orElse(null)).isEqualTo(sellerRead);
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM admin_dispute_chat_audit WHERE dispute_id=:id")
+                .param("id", disputeId).query(Long.class).single()).isEqualTo(1);
+
+        mvc.perform(get("/api/admin/disputes/" + disputeId + "/chat")
+                        .header("Authorization", bearer(buyer)))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/admin/disputes/999999/chat").header("Authorization", bearer(admin)))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("DISPUTE_CHAT_NOT_FOUND"));
+
+        long imageId = jdbc.sql("SELECT id FROM chat_message_image ORDER BY id DESC LIMIT 1")
+                .query(Long.class).single();
+        mvc.perform(get("/api/admin/disputes/" + disputeId + "/chat-images/" + imageId)
+                        .header("Authorization", bearer(admin)))
+                .andExpect(status().isOk()).andExpect(content().bytes(PNG));
+        mvc.perform(get("/api/admin/disputes/999999/chat-images/" + imageId)
+                        .header("Authorization", bearer(admin)))
+                .andExpect(status().isNotFound());
+        assertThat(text).isPositive();
+    }
+
+    @Test
     void hideRemovesRoomOnlyFromRequesterListAndOnlyWhenOrderIsClosed() throws Exception {
         long message = sendText("거래 끝나고 남은 대화");
         // 진행 중(PAID)에는 감출 수 없다 — 주소·PIN 전달이 이 방으로 온다.
@@ -182,6 +391,8 @@ class ChatApiTest {
         // 구매자 목록에서만 사라지고, 판매자 목록과 메시지 원본은 그대로다.
         mvc.perform(get("/api/chat-rooms").header("Authorization", bearer(buyer)))
                 .andExpect(jsonPath("$.items").isEmpty());
+        mvc.perform(get("/api/chat-rooms").param("hidden", "true").header("Authorization", bearer(buyer)))
+                .andExpect(jsonPath("$.items[0].roomId").value(roomId));
         mvc.perform(get("/api/chat-rooms").param("role", "BUYER").header("Authorization", bearer(buyer)))
                 .andExpect(jsonPath("$.items").isEmpty());
         mvc.perform(get("/api/chat-rooms").header("Authorization", bearer(seller)))
@@ -204,16 +415,26 @@ class ChatApiTest {
         assertThat(jdbc.sql("SELECT buyer_hidden_at FROM chat_room WHERE id=:id").param("id", roomId)
                 .query(java.sql.Timestamp.class).single()).isEqualTo(hiddenAt);
 
-        // 상대가 새 메시지를 보내도 되살아나지 않는다 — 정리한 방은 계속 정리된 채다.
+        // 상대의 새 메시지는 다시 확인해야 하므로 양쪽 목록에 방을 되살린다.
         mvc.perform(post("/api/chat-rooms/" + roomId + "/messages").header("Authorization", bearer(seller))
                 .contentType(MediaType.APPLICATION_JSON).content("{\"type\":\"TEXT\",\"text\":\"나중에\"}"))
                 .andExpect(status().isCreated());
         mvc.perform(get("/api/chat-rooms").header("Authorization", bearer(buyer)))
-                .andExpect(jsonPath("$.items").isEmpty());
+                .andExpect(jsonPath("$.items[0].roomId").value(roomId));
+
+        // 사용자가 숨김 목록에서 직접 복원할 수도 있다.
+        mvc.perform(delete("/api/chat-rooms/" + roomId).header("Authorization", bearer(buyer)))
+                .andExpect(status().isNoContent());
+        mvc.perform(post("/api/chat-rooms/" + roomId + "/restore").header("Authorization", bearer(buyer)))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/api/chat-rooms").header("Authorization", bearer(buyer)))
+                .andExpect(jsonPath("$.items[0].roomId").value(roomId));
 
         // 참여자만 감출 수 있다.
         for (String token : List.of(outsider, admin)) {
             mvc.perform(delete("/api/chat-rooms/" + roomId).header("Authorization", bearer(token)))
+                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ROOM_ACCESS_FORBIDDEN"));
+            mvc.perform(post("/api/chat-rooms/" + roomId + "/restore").header("Authorization", bearer(token)))
                     .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ROOM_ACCESS_FORBIDDEN"));
         }
         mvc.perform(delete("/api/chat-rooms/9223372036854775807").header("Authorization", bearer(buyer)))

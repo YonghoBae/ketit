@@ -7,11 +7,12 @@ import java.util.Map;
 import java.util.Set;
 import tools.jackson.databind.JsonNode;
 
-/** SRCH-BOT-005/006: 모델이 지켜도 서버가 열여섯 슬롯을 다시 엄격하게 검증한다. */
+/** SRCH-BOT-005/006: 모델이 지켜도 서버가 열아홉 슬롯을 다시 엄격하게 검증한다. */
 record SearchChatSlots(String performanceQuery, LocalDate dateFrom, LocalDate dateTo, String time,
         List<String> seatTypes, List<String> seatGrades, List<Integer> floors, List<String> zones,
         Integer maxFrontNumber, Integer quantity, boolean adjacentOnly, List<String> deliveryMethods,
-        List<String> genres, String keyword, String sort, List<String> unsupportedExpressions) {
+        List<String> genres, String keyword, String themeQuery, Integer maxUnitPrice, Integer viewerAge, String sort,
+        List<String> unsupportedExpressions) {
     private static final Set<String> TIMES = Set.of("MORNING", "AFTERNOON", "EVENING");
     private static final Set<String> SEATS = Set.of("RESERVED", "STANDING");
     private static final Set<String> DELIVERY = Set.of("PIN", "ONSITE", "SHIPPING", "OTHER");
@@ -36,6 +37,12 @@ record SearchChatSlots(String performanceQuery, LocalDate dateFrom, LocalDate da
                 strings(json.get("deliveryMethods"), 30, DELIVERY),
                 // SRCH-FLT-010: enum이 아니므로 허용값 집합을 걸지 않는다. 실재 여부는 4단계 DB 대조가 판정한다.
                 strings(json.get("genres"), 50, null), string(json.get("keyword"), 100, null),
+                // SRCH-BOT-022: 줄거리·분위기·주제. 값은 서버가 공연 집합으로 해석한다.
+                string(json.get("themeQuery"), 100, null),
+                // SRCH-BOT-014: 금액이 있는 상한만 장당 원 단위로 온다.
+                integer(json.get("maxUnitPrice")),
+                // SRCH-BOT-025: 관람자 나이(만). 나이를 말하지 않은 "아이"는 프롬프트가 정한 기본값이 온다.
+                integer(json.get("viewerAge")),
                 requiredString(json.get("sort"), 30, Set.of("PRICE_ASC")),
                 strings(json.get("unsupportedExpressions"), 50, null));
     }
@@ -100,6 +107,9 @@ record SearchChatSlots(String performanceQuery, LocalDate dateFrom, LocalDate da
         p.put("deliveryMethods", array(Map.of("type", "string", "enum", DELIVERY.stream().sorted().toList())));
         p.put("genres", array(Map.of("type", "string", "minLength", 1, "maxLength", 50)));
         p.put("keyword", nullableString(100));
+        p.put("themeQuery", nullableString(100));
+        p.put("maxUnitPrice", Map.of("type", List.of("integer", "null"), "minimum", 1));
+        p.put("viewerAge", Map.of("type", List.of("integer", "null"), "minimum", 1));
         p.put("sort", Map.of("type", "string", "enum", List.of("PRICE_ASC")));
         p.put("unsupportedExpressions", array(Map.of("type", "string", "minLength", 1, "maxLength", 50)));
         return Map.of("type", "object", "properties", p, "required", List.copyOf(p.keySet()), "additionalProperties", false);

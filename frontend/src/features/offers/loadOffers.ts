@@ -24,5 +24,12 @@ export async function loadOffers(api: OfferWorkspace, token: string, role: Offer
       listingErrors[id] = error
     }
   }
-  return { offers, listings, listingErrors }
+  // 어느 공연인지 없으면 목록이 `매물 #9201`이 되어 무엇에 온 제안인지 알 수 없다.
+  // 같은 공연이 여러 매물에 걸쳐도 한 번만 읽는다.
+  const performances: Record<number, string> = {}
+  for (const performanceId of new Set(Object.values(listings).map((row) => row.performanceId))) {
+    try { performances[performanceId] = await api.performanceTitle(token, performanceId) }
+    catch { /* 제목이 없어도 좌석·금액·다음 행동은 그대로 보여준다 */ }
+  }
+  return { offers, listings, listingErrors, performances }
 }

@@ -14,7 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 프로필 조회와 닉네임 변경. 계약의 정본은 docs/api/account-api.md §4이고 규범 문장은
  * {@code ACC-PROF-001~005}·{@code ACC-SANCT-001}·{@code ACC-SANCT-004}다.
  *
- * <p><b>표현이 두 개고 타입도 두 개다</b>(§1.6). 공개 조회는 여섯 필드만 담은
+ * <p><b>표현이 두 개고 타입도 두 개다</b>(§1.6). 공개 조회는 일곱 필드만 담은
  * {@link PublicProfileResponse}, 본인·관리자 조회는 {@link MyProfileResponse}다. 같은 응답에서
  * 요청자 신원에 따라 필드를 빼지 않는다({@code ACC-PROF-004}).
  *

@@ -1,8 +1,10 @@
 package com.getit.notify;
 
+import com.getit.notify.dto.NotificationBulkDeleteResponse;
 import com.getit.notify.dto.NotificationItem;
 import com.getit.notify.dto.NotificationListResponse;
 import com.getit.notify.dto.NotificationReadResponse;
+import com.getit.notify.dto.NotificationCountResponse;
 import com.getit.common.error.ApiException;
 import com.getit.common.error.ErrorCode;
 import com.getit.common.page.Cursor;
@@ -22,8 +24,8 @@ import org.springframework.transaction.annotation.Transactional;
  * <p><b>이 영역은 알림을 만들지 않는다.</b> 저장은 결과 트랜잭션 안에서, SMS는 커밋 이후에
  * 이뤄지며 그 절차는 {@code AP-NOTIFY-001~003}과 {@code S15P21B105-23}이 소유한다.
  *
- * <p>목록 조회는 {@code read_at}을 쓰지 않는다 — 읽음은 명시적 호출로만 기록된다. 알림 삭제와
- * 읽음 취소는 만들지 않으므로 그 경로 호출은 404다.
+ * <p>목록 조회는 {@code read_at}을 쓰지 않는다 — 읽음은 명시적 호출로만 기록된다. 사용자가
+ * 삭제한 알림은 물리 삭제하지 않고 {@code dismissed_at}으로 목록에서 제외한다.
  */
 @Service
 public class NotificationService {
@@ -43,13 +45,14 @@ public class NotificationService {
 
     /** 본인 알림 목록. 타인의 알림을 지정하는 파라미터가 없다 — 경로에 사용자 축이 없다. */
     @Transactional(readOnly = true)
-    public NotificationListResponse list(boolean unreadOnly, CursorPageRequest page) {
+    public NotificationListResponse list(boolean unreadOnly, NotificationCategory category, CursorPageRequest page) {
         Long userId = currentUserProvider.requireUserId();
         Cursor cursor = page.cursor();
 
         List<Notification> found = notificationRepository.findPage(
                 userId,
                 unreadOnly,
+                category.name(),
                 cursor == null ? null : cursor.createdAt(),
                 cursor == null ? null : cursor.id(),
                 org.springframework.data.domain.Limit.of(page.fetchSize()));
@@ -67,7 +70,9 @@ public class NotificationService {
                 rows.stream().map(NotificationItem::of).toList(),
                 nextCursor,
                 hasNext,
-                notificationRepository.countByUserIdAndReadAtIsNull(userId));
+                unreadCount(userId),
+                unreadTransactionCount(userId),
+                unreadChatCount(userId));
     }
 
     /**
@@ -100,6 +105,51 @@ public class NotificationService {
         return new NotificationReadResponse(
                 notificationId,
                 Kst.at(readAt),
-                notificationRepository.countByUserIdAndReadAtIsNull(userId));
+                unreadCount(userId));
+    }
+
+    @Transactional
+    public NotificationCountResponse markAllRead() {
+        Long userId = currentUserProvider.requireUserId();
+        notificationRepository.markAllRead(userId, Kst.now());
+        return new NotificationCountResponse(unreadCount(userId));
+    }
+
+    @Transactional
+    public NotificationCountResponse dismiss(Long notificationId) {
+        Long userId = currentUserProvider.requireUserId();
+        Notification notification = notificationRepository.findById(notificationId)
+                .orElseThrow(NotificationErrors::notificationNotFound);
+        if (!notification.getUserId().equals(userId)) {
+            throw ApiException.of(ErrorCode.FORBIDDEN);
+        }
+        if (notification.getDismissedAt() == null) {
+            notificationRepository.dismiss(notificationId, Kst.now());
+        }
+        return new NotificationCountResponse(unreadCount(userId));
+    }
+
+    /**
+     * 읽은 알림 일괄 숨김({@code ACC-NOTIF-002}). 대상이 없어도 200이고 {@code deletedCount}가
+     * 0이다 — 같은 요청을 반복해도 결과가 같다.
+     */
+    @Transactional
+    public NotificationBulkDeleteResponse dismissAllRead() {
+        Long userId = currentUserProvider.requireUserId();
+        int deleted = notificationRepository.dismissAllRead(userId, Kst.now());
+        return new NotificationBulkDeleteResponse(deleted, unreadCount(userId));
+    }
+
+    private long unreadCount(Long userId) {
+        return notificationRepository.countByUserIdAndReadAtIsNullAndDismissedAtIsNull(userId);
+    }
+
+    private long unreadChatCount(Long userId) {
+        return notificationRepository.countByUserIdAndTypeAndReadAtIsNullAndDismissedAtIsNull(
+                userId, "CHAT_MESSAGE_RECEIVED");
+    }
+
+    private long unreadTransactionCount(Long userId) {
+        return unreadCount(userId) - unreadChatCount(userId);
     }
 }

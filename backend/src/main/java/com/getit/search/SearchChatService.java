@@ -26,7 +26,7 @@ import com.getit.search.SearchChatResponse.Refinement;
 import org.springframework.stereotype.Service;
 
 /**
- * 검색 전용 챗봇. 정본은 search-api.md §5와 {@code SRCH-BOT-001~019}다.
+ * 검색 전용 챗봇. 정본은 search-api.md §5와 {@code SRCH-BOT-001~024}다.
  *
  * <p>하는 일은 문장을 검색 조건으로 바꿔 수동 필터와 <b>같은</b> {@link SearchService}를 부르는 것뿐이다
  * ({@code SRCH-BOT-001}·{@code SRCH-BOT-008}). 모델 출력은 값으로만 다루고 어떤 상태도 바꾸지 않는다
@@ -38,8 +38,15 @@ public class SearchChatService {
     static final String FALLBACK_NOTICE = "조건 분석에 실패해 검색어로 조회했습니다";
 
     private static final DateTimeFormatter DATE_LABEL = DateTimeFormatter.ofPattern("M월 d일");
-    /** 금액이 있는 표현만 가격 상한으로 본다. "적당한 가격"처럼 숫자 없는 표현은 기준 없는 표현이다. */
-    private static final Pattern AMOUNT = Pattern.compile("[0-9]|[일이삼사오육칠팔구십백천만억]+\\s*(원|만|천)");
+    /**
+     * 금액이 있는 표현만 가격 상한으로 본다. "적당한 가격"처럼 숫자 없는 표현은 기준 없는 표현이다.
+     *
+     * <p>숫자 하나로는 금액이 아니다. "5열 이내"는 숫자와 상한 표현을 둘 다 갖지만 가격 이야기가
+     * 아니고, 그렇게 분류하면 화면이 "가격 상한은 지원하지 않는다"고 엉뚱하게 답한다. 그래서
+     * 금액 단위(원·만·천·억)가 숫자에 붙어 있을 것을 요구한다.
+     */
+    private static final Pattern AMOUNT = Pattern.compile(
+            "[0-9][0-9,.]*\\s*(원|만|천|억)|[일이삼사오육칠팔구십백천만억]+\\s*(원|만|천)");
     /** 금액 뒤에 상한을 뜻하는 말이 붙어야 가격 상한이다. "10만 원"만으로는 기준이 없는 표현으로 남긴다. */
     private static final Pattern CEILING = Pattern.compile("이하|이내|미만|까지|아래|안에|넘지|예산|보다\\s*(싼|낮|적)");
     /** 동작을 요구하는 형태만 잡는다. "등록된 공연"처럼 서술어가 아닌 쓰임은 검색 밖 요청이 아니다. */
@@ -57,12 +64,15 @@ public class SearchChatService {
 
     static {
         // 순서가 곧 권하는 우선순위다. 사람이 티켓을 좁힐 때 먼저 정하는 것부터 둔다 —
-        // 언제 볼지, 무엇을 볼지, 어느 자리인지, 몇 장인지가 앞이고, 층·구역·전달방식은
-        // 그 다음이다. 건수가 큰 순서로 뽑으면 149건에서 `PIN 86건`처럼 눌러도 거의 줄지
-        // 않는 축이 1위가 된다 — 건수는 축의 유용성을 말해주지 않는다.
+        // 언제 볼지, 어느 자리인지, 몇 장인지가 앞이고, 층·구역·전달방식은 그 다음이다.
+        // 건수가 큰 순서로 뽑으면 149건에서 `PIN 86건`처럼 눌러도 거의 줄지 않는 축이
+        // 1위가 된다 — 건수는 축의 유용성을 말해주지 않는다.
+        //
+        // 장르는 날짜·시간대보다 뒤다. 무엇을 볼지는 사용자가 대개 문장에 이미 적고 오므로
+        // (그러면 `CONSTRAINED`가 이 축을 건너뛴다), 안 적은 경우에 세 번째 칸을 준다.
         REFINABLE.put("dates", "dateFrom");
-        REFINABLE.put("genres", "genres");
         REFINABLE.put("timeSlots", "time");
+        REFINABLE.put("genres", "genres");
         REFINABLE.put("seatGrades", "seatGrades");
         REFINABLE.put("quantities", "quantity");
         REFINABLE.put("floors", "floors");
@@ -93,6 +103,30 @@ public class SearchChatService {
     /** 한 번에 권하는 개수. 칩이 여덟 개면 고르는 것이 일이 된다. */
     private static final int MAX_REFINEMENTS = 3;
 
+    /**
+     * 장르를 권하는 순서. **건수로 고르지 않는다** — KOPIS에서 적재한 공연은 `서양음악(클래식)`이
+     * 압도적으로 많아서, 건수 최대를 대표로 뽑으면 어떤 검색이든 장르 제안이 늘 그것이 된다.
+     * 적재량이 많은 것과 이 서비스에서 표를 구하는 사람이 먼저 찾는 것은 다르다.
+     *
+     * <p>마켓 홈의 장르 탭이 같은 이유로 같은 순서를 쓴다 — {@code usePerformanceGenres.ts}의
+     * {@code PRIORITY}. **두 곳이 갈라지면 같은 장르가 홈과 챗봇에서 다른 자리에 선다.**
+     *
+     * <p>여기 없는 장르는 건수 최대로 남는다. 목록을 늘리는 것보다 그쪽이 안전하다.
+     */
+    private static final List<String> GENRE_PRIORITY = List.of(
+            "뮤지컬", "대중음악", "연극", "서양음악(클래식)", "한국음악(국악)", "서커스/마술", "무용(서양/한국무용)");
+
+    /**
+     * 장르 제안이 되려면 현재 결과에서 차지해야 하는 최소 비중. **순서만으로 고르면 곁가지가
+     * 1위가 된다** — `콘서트` 378건의 장르 집계가 `서양음악 196 · 대중음악 152 · … · 뮤지컬 3`인데
+     * (로컬 실측), 순서대로면 3건짜리 `뮤지컬`을 권하게 된다. 누르면 378건이 3건이 되는 제안은
+     * 좁히기가 아니라 이 검색과 무관한 장르로 갈아타는 것이다.
+     *
+     * <p>여기 못 미치는 장르는 뒤로 밀릴 뿐 후보에서 빠지지는 않는다. 장르가 일곱 개뿐이라
+     * 적어도 하나는 이 선을 넘지만, 전부 못 넘더라도 건수 최대가 대표로 남는다.
+     */
+    private static final double GENRE_MIN_SHARE = 0.10;
+
 
     private static boolean dateTimeConstrained(SearchFilters f) {
         return f.dateFrom() != null || f.dateTo() != null || f.time() != null;
@@ -115,13 +149,15 @@ public class SearchChatService {
     private final OpenAiSearchClient client;
     private final SearchChatRepository repository;
     private final SearchService search;
+    private final ThemeResolver themes;
 
     public SearchChatService(SearchChatRateLimit rateLimit, OpenAiSearchClient client,
-            SearchChatRepository repository, SearchService search) {
+            SearchChatRepository repository, SearchService search, ThemeResolver themes) {
         this.rateLimit = rateLimit;
         this.client = client;
         this.repository = repository;
         this.search = search;
+        this.themes = themes;
     }
 
     public SearchChatResponse chat(long userId, SearchChatRequest request, Instant now) {
@@ -137,7 +173,7 @@ public class SearchChatService {
     private SearchChatResponse fallback(SearchChatRequest request, String reason) {
         String keyword = request.query().strip();
         SearchFilters filters = new SearchFilters(null, null, null, List.of(), List.of(), List.of(), List.of(),
-                null, null, false, keyword, List.of(), List.of());
+                null, null, false, keyword, List.of(), List.of(), List.of(), null, null);
         List<Chip> chips = List.of(new Chip("keyword", keyword, "검색어 · " + keyword, "fallback"));
         return respond(new Interpretation(chips, AppliedFilters.of(filters)), List.of(), List.of(),
                 new Fallback(reason, FALLBACK_NOTICE), filters, request.limit());
@@ -176,6 +212,21 @@ public class SearchChatService {
                 grades.add(grade);
             } else {
                 unresolved.add(new Unresolved("seatGrades", grade, "NOT_FOUND"));
+            }
+        }
+
+        // §5.2 4단계 — 구역. 모델은 공연장·지역 이름('대학로', '부산')을 좌석 구역으로 잘못 옮기곤 한다.
+        // 유통 중인 매물에 없는 구역이 공연명·공연장명에 맞으면 검색어로 옮기고, 아니면 빼고 알린다.
+        Set<String> zonesFound = repository.existingZones(slots.zones());
+        List<String> zones = new ArrayList<>();
+        for (String zone : slots.zones()) {
+            if (zonesFound.contains(zone)) {
+                zones.add(zone);
+            } else if (keyword == null && repository.performanceExists(zone)) {
+                keyword = zone;
+                chips.add(new Chip("keyword", keyword, "검색어 · " + keyword, "slot"));
+            } else {
+                unresolved.add(new Unresolved("zones", zone, "NOT_FOUND"));
             }
         }
 
@@ -226,9 +277,31 @@ public class SearchChatService {
             }
         }
 
+        SearchFilters certain = new SearchFilters(dateFrom, dateTo, time, slots.seatTypes(),
+                grades, slots.floors(), zones, slots.maxFrontNumber(), slots.quantity(), slots.adjacentOnly(),
+                keyword, deliveryMethods, genres, List.of(), slots.maxUnitPrice(), slots.viewerAge());
+
+        // §5.8 — 주제. 확실한 조건을 통과한 매물이 있는 공연 안에서만 판정한다(SRCH-BOT-022). 조건만으로 0건이면
+        // 판정할 공연이 없으니 부르지 않는다 — 결과가 0건인 이유는 조건이다.
+        List<Long> performanceIds = List.of();
+        if (slots.themeQuery() != null) {
+            List<Long> scope = search.performanceIds(certain);
+            if (!scope.isEmpty()) {
+                ThemeResolver.Outcome theme = themes.judge(slots.themeQuery(), scope, themes.deadlineFrom(Instant.now()));
+                if (theme.unavailable()) {
+                    unresolved.add(new Unresolved("themeQuery", slots.themeQuery(), "UNAVAILABLE"));
+                } else if (theme.performanceIds().isEmpty()) {
+                    unresolved.add(new Unresolved("themeQuery", slots.themeQuery(), "NOT_FOUND"));
+                } else {
+                    performanceIds = theme.performanceIds();
+                    chips.add(new Chip("performanceIds", performanceIds, "주제 · " + slots.themeQuery(), "themeQuery"));
+                }
+            }
+        }
+
         SearchFilters filters = new SearchFilters(dateFrom, dateTo, time, slots.seatTypes(),
-                grades, slots.floors(), slots.zones(), slots.maxFrontNumber(), slots.quantity(), slots.adjacentOnly(),
-                keyword, deliveryMethods, genres);
+                grades, slots.floors(), zones, slots.maxFrontNumber(), slots.quantity(), slots.adjacentOnly(),
+                keyword, deliveryMethods, genres, performanceIds, slots.maxUnitPrice(), slots.viewerAge());
         chips.addAll(chips(filters));
 
         for (String expression : slots.unsupportedExpressions()) {
@@ -289,6 +362,10 @@ public class SearchChatService {
         if (unresolved.stream().anyMatch(u -> "keyword".equals(u.filter()))) {
             return "genres";
         }
+        // 주제에 맞는 공연이 없으면 무엇을 볼지가 없다. 판정을 못 한 경우(UNAVAILABLE)는 막지 않는다(SRCH-BOT-024).
+        if (unresolved.stream().anyMatch(u -> "themeQuery".equals(u.filter()) && "NOT_FOUND".equals(u.reason()))) {
+            return "genres";
+        }
         if (unresolved.stream().anyMatch(u -> "genres".equals(u.filter())) && filters.genres().isEmpty()) {
             return "genres";
         }
@@ -346,7 +423,7 @@ public class SearchChatService {
      */
     private static SearchFilters withoutSubject(SearchFilters f) {
         return new SearchFilters(null, null, f.time(), f.seatTypes(), f.seatGrades(), f.floors(),
-                f.zones(), f.maxFrontNumber(), f.quantity(), f.adjacentOnly(), null, f.deliveryMethods(), List.of());
+                f.zones(), f.maxFrontNumber(), f.quantity(), f.adjacentOnly(), null, f.deliveryMethods(), List.of(), List.of(), f.maxUnitPrice(), f.viewerAge());
     }
 
     /**
@@ -358,8 +435,9 @@ public class SearchChatService {
         List<?> values = options.options().get(axis);
         if (values == null) return List.of();
         String filter = REFINABLE.getOrDefault(axis, axis);
-        return values.stream().map(SearchChatService::asRefinable).filter(Objects::nonNull)
-                .sorted(Comparator.comparingLong(Refinable::count).reversed())
+        List<Refinable> refinables = values.stream().map(SearchChatService::asRefinable)
+                .filter(Objects::nonNull).toList();
+        return refinables.stream().sorted(bestFirst(axis, refinables))
                 .limit(MAX_REFINEMENTS)
                 .map(top -> new Refinement(filter, top.value(), top.label(), top.count()))
                 .toList();
@@ -382,8 +460,9 @@ public class SearchChatService {
                 continue;
             }
             // 등급만 SeatGrade 레코드이고 나머지는 Option이다. 둘 다 (값·표시·건수)를 갖는다.
-            values.stream().map(SearchChatService::asRefinable).filter(Objects::nonNull)
-                    .max(Comparator.comparingLong(Refinable::count))
+            List<Refinable> refinables = values.stream().map(SearchChatService::asRefinable)
+                    .filter(Objects::nonNull).toList();
+            refinables.stream().min(bestFirst(axis.getKey(), refinables))
                     .ifPresent(top -> result.add(
                             new Refinement(axis.getValue(), top.value(), top.label(), top.count())));
         }
@@ -391,6 +470,28 @@ public class SearchChatService {
     }
 
     private record Refinable(Object value, String label, long count) {
+    }
+
+    /**
+     * 한 축 안에서 무엇을 먼저 권할지. 앞선 것이 더 좋은 제안이므로 대표값 하나는 {@code min}으로,
+     * 0건 대안 세 개는 {@code sorted}로 같은 비교자를 쓴다.
+     *
+     * <p>장르만 {@link #GENRE_PRIORITY} 순서가 앞서고 그 안에서 건수 순이다. 단
+     * {@link #GENRE_MIN_SHARE}에 못 미치는 곁가지는 순서와 무관하게 뒤로 간다. 나머지 축은 건수
+     * 순 그대로 — 날짜나 시간대는 적재 편중이 없어 건수가 곧 사람들이 실제로 사는 자리를 말해준다.
+     */
+    private static Comparator<Refinable> bestFirst(String axis, List<Refinable> values) {
+        Comparator<Refinable> byCount = Comparator.comparingLong(Refinable::count).reversed();
+        if (!"genres".equals(axis)) return byCount;
+        long floor = (long) Math.ceil(values.stream().mapToLong(Refinable::count).sum() * GENRE_MIN_SHARE);
+        return Comparator.comparing((Refinable r) -> r.count() < floor)
+                .thenComparingInt(r -> genreRank(r.value()))
+                .thenComparing(byCount);
+    }
+
+    private static int genreRank(Object genre) {
+        int index = GENRE_PRIORITY.indexOf(String.valueOf(genre));
+        return index == -1 ? GENRE_PRIORITY.size() : index;
     }
 
     private static Refinable asRefinable(Object option) {
@@ -438,6 +539,12 @@ public class SearchChatService {
         if (f.adjacentOnly()) {
             chips.add(new Chip("adjacentOnly", true, "연석만 보기", "slot"));
         }
+        if (f.maxUnitPrice() != null) {
+            chips.add(new Chip("maxUnitPrice", f.maxUnitPrice(), String.format("장당 %,d원 이하", f.maxUnitPrice()), "slot"));
+        }
+        if (f.viewerAge() != null) {
+            chips.add(new Chip("viewerAge", f.viewerAge(), "만 " + f.viewerAge() + "세 관람 가능", "slot"));
+        }
         if (!f.deliveryMethods().isEmpty()) {
             chips.add(new Chip("deliveryMethods", f.deliveryMethods(), join(f.deliveryMethods(), d -> switch (d) {
                 case "PIN" -> "PIN";
@@ -458,7 +565,7 @@ public class SearchChatService {
 
     /**
      * §5.6 미지원 표현의 사유. 모델은 표현만 돌려주고 사유는 서버가 문자열로 가른다 — 스키마에 사유
-     * 키를 더하면 열여섯 키 고정({@code SRCH-BOT-005})이 깨진다.
+     * 키를 더하면 열아홉 키 고정({@code SRCH-BOT-005})이 깨진다.
      */
     static String classify(String expression) {
         if (OUT_OF_SCOPE.matcher(expression).find()) {

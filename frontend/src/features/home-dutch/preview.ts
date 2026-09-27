@@ -12,7 +12,7 @@ export function createPreviewLoader(scenario: PreviewScenario = 'normal'): Dutch
     if (scenario === 'error' && calls === 1) throw new Error('예시 조회 오류입니다. 다시 시도해주세요.')
     const delta = Date.now() - start
     const pricedAt = new Date(serverTime + delta).toISOString()
-    if (scenario === 'empty') return { items: [], pricedAt }
+    if (scenario === 'empty') return { items: [], pricedAt, nextCursor: null, hasNext: false }
     const floor = scenario === 'floor' || (scenario === 'boundary' && delta >= 5000)
     const items = ['뮤지컬 웃는 남자', 'DAY6 2026 WORLD TOUR', 'IU THE GOLDEN HOUR'].map((performanceTitle, index): DutchItem => ({
       listingId: 9301 + index, performanceId: 301 + index, performanceTitle, posterUrl: null,
@@ -22,7 +22,8 @@ export function createPreviewLoader(scenario: PreviewScenario = 'normal'): Dutch
       faceValue: 198000, currentUnitPrice: floor ? 100000 : 178000, discountRate: floor ? 49 : 10,
       dutch: { floorPrice: 100000, nextDropAt: floor ? null : new Date(serverTime + (scenario === 'boundary' ? 5000 : 600000)).toISOString(), nextUnitPrice: floor ? null : scenario === 'boundary' ? 100000 : 174000 },
     }))
-    return { items, pricedAt }
+    // 미리보기는 한 페이지짜리 스냅샷이다. 이어 받을 다음 페이지를 지어내지 않는다.
+    return { items, pricedAt, nextCursor: null, hasNext: false }
   }
 }
 export const homeDutchPreview = createPreviewLoader()

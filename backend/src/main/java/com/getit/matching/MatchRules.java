@@ -34,6 +34,12 @@ public final class MatchRules {
      * @param now 더치 단가를 계산할 기준 시각
      */
     public static boolean matches(Agent agent, ListingRow listing, Instant now) {
+        // 본인 매물은 잡지 않는다(AP-MATCH-010). 수동구매의 SELF_PURCHASE_FORBIDDEN과 같은 규칙을
+        // 자동구매에서 표현한 것이고, 여기서 막지 않으면 승인까지 나간 뒤 주문·채팅방 생성이
+        // 터진다 — 채팅방은 판매자와 구매자가 다른 사람임을 전제한다(OFFER-CHAT-001).
+        if (listing.sellerId().equals(agent.getUserId())) {
+            return false;
+        }
         // 부분 구매는 없다. 매수가 정확히 같지 않으면 후보가 아니다(AP-MATCH-007).
         if (agent.getQuantity() != listing.quantity()) {
             return false;
@@ -57,24 +63,77 @@ public final class MatchRules {
         if (!agent.getSeatGrades().isEmpty() && !agent.getSeatGrades().contains(listing.seatGrade())) {
             return false;
         }
-        if (!agent.getFloors().isEmpty()) {
-            // 판매자가 층을 적지 않았으면 판정할 수 없으므로 불일치다.
-            if (listing.floor() == null || !agent.getFloors().contains(listing.floor())) {
+        if (!matchesFloor(agent, listing)) {
+            return false;
+        }
+        if (!agent.getZones().isEmpty()) {
+            // 구역은 판매자 선택 입력이라 비어 있을 수 있다. 값이 없으면 판정 불가 = 불일치다
+            // (AP-MATCH-006). 대조는 정확히 일치뿐이다 — 부분 일치로 넓히면 자동결제가 다른
+            // 자리를 사 버린다(AP-MATCH-005).
+            if (listing.zone() == null || !agent.getZones().contains(listing.zone())) {
                 return false;
             }
         }
-        return matchesFrontNumber(agent, listing);
+        return matchesRow(agent, listing) && matchesFrontNumber(agent, listing);
     }
 
     /**
-     * 앞번호 상한은 <b>매물의 모든 번호가</b> 상한 이하일 때만 통과한다.
+     * 층 범위. 열·앞번호와 같은 모양이며 {@code listing.floor}와 정수로 비교한다
+     * ({@code AP-MATCH-005}).
+     *
+     * <p>판매자가 층을 적지 않았으면(스탠딩) 판정할 수 없으므로 불일치다({@code AP-MATCH-006}).
+     * 조건을 걸지 않으면 그런 매물도 그대로 후보다.
+     */
+    private static boolean matchesFloor(Agent agent, ListingRow listing) {
+        Integer min = agent.getMinFloor();
+        Integer max = agent.getMaxFloor();
+        if (min == null && max == null) {
+            return true;
+        }
+        Integer floor = listing.floor();
+        if (floor == null) {
+            return false;
+        }
+        return (min == null || floor >= min) && (max == null || floor <= max);
+    }
+
+    /**
+     * 열 범위는 <b>숫자로 적힌 열에만 걸린다</b>({@code AP-MATCH-005}).
+     *
+     * <p>{@code listing.row_no}는 {@code VARCHAR(20)}이다 — "공연장 표기가 숫자가 아닐 수 있어
+     * 문자열이다"(ERD §3.6). {@code 가}열과 {@code A}열 사이에는 대소가 없어 문자열로는 범위
+     * 판정이 성립하지 않으므로, 순수 숫자만 정수로 읽어 둔 {@code row_no_num}과 비교한다.
+     *
+     * <p>따라서 <b>조건을 건 순간 숫자가 아닌 열의 매물은 불일치</b>다. 판정에 필요한 판매자
+     * 값이 없는 것과 같은 취급이며({@code AP-MATCH-006}), 조건을 걸지 않으면 그런 매물도 그대로
+     * 후보다.
+     */
+    private static boolean matchesRow(Agent agent, ListingRow listing) {
+        Integer min = agent.getMinRowNo();
+        Integer max = agent.getMaxRowNo();
+        if (min == null && max == null) {
+            return true;
+        }
+        Integer row = listing.rowNoNum();
+        if (row == null) {
+            return false;
+        }
+        return (min == null || row >= min) && (max == null || row <= max);
+    }
+
+    /**
+     * 앞번호 범위는 <b>매물의 모든 번호가</b> 범위 안일 때만 통과한다.
      *
      * <p>최솟값만 보면 앞자리 1장과 뒷자리 1장을 묶은 2매 매물이 앞자리 조건을 통과해 버린다
-     * ({@code AP-MATCH-005}, ERD §3.6). 검색 필터도 같은 술어를 쓴다({@code SRCH-FLT-007}).
+     * ({@code AP-MATCH-005}, ERD §3.6).
+     *
+     * <p>상한 판정은 검색 필터와 같은 술어다({@code SRCH-FLT-007}). <b>하한은 에이전트에만
+     * 있다</b> — 검색 필터 항목은 {@code SRCH-FLT-001}의 닫힌 집합이라 축을 더하지 않는다.
      */
     private static boolean matchesFrontNumber(Agent agent, ListingRow listing) {
-        Integer bound = agent.getMaxFrontNumber();
-        if (bound == null) {
+        Integer min = agent.getMinFrontNumber();
+        Integer max = agent.getMaxFrontNumber();
+        if (min == null && max == null) {
             return true;
         }
         List<Integer> numbers = listing.frontNumbers();
@@ -82,7 +141,9 @@ public final class MatchRules {
             // 비교할 번호가 없으면 판정 불가 = 불일치.
             return false;
         }
-        return numbers.stream().allMatch(n -> n != null && n <= bound);
+        return numbers.stream().allMatch(n -> n != null
+                && (min == null || n >= min)
+                && (max == null || n <= max));
     }
 
     /**

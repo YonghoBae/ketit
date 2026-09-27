@@ -23,7 +23,7 @@ describe('AgentMatchPage', () => {
     expect(screen.getByText('설정한 조건을 100% 충족하는 티켓이 매칭되었어요')).toBeInTheDocument()
     expect(screen.getByText('148,000원 / 매')).toBeInTheDocument()
     expect(screen.getByText('선택 회차').nextElementSibling).toHaveTextContent(
-      '8/25(월) 19:30',
+      '8/25(화) 19:30',
     )
     expect(screen.getByText('좌석 정보').nextElementSibling).toHaveTextContent(
       'R석 2층 3열 · 2매 연석 보증',
@@ -35,7 +35,7 @@ describe('AgentMatchPage', () => {
       '휴대전화 인증 · ★ 4.8점 (14건 거래)',
     )
     expect(screen.getByText('양도 방식').nextElementSibling).toHaveTextContent(
-      '모바일 공식 양도 (배송비 0원)',
+      '모바일 PIN',
     )
   })
 
@@ -69,8 +69,8 @@ describe('AgentMatchPage', () => {
     expect(screen.getByText('알림전용이라 결제는 승인 후에 진행돼요.')).toBeInTheDocument()
   })
 
-  it('redirects an agent with no match to the 자동구매 home', () => {
+  it('redirects an agent with no match to the 자동구매 tab', () => {
     renderAt('/agents/nope/match')
-    expect(screen.getByRole('heading', { level: 1, name: '티켓 맞춤 자동구매' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: '자동구매' })).toBeInTheDocument()
   })
 })

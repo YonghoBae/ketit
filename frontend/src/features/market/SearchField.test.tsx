@@ -9,6 +9,15 @@ function ControlledSearch({ initial = '' }: { initial?: string }) {
 }
 
 describe('SearchField', () => {
+  it('API 상한보다 긴 값은 입력 상태에 저장하지 않는다', () => {
+    render(<SearchField value="" onChange={vi.fn()} placeholder="검색" maxLength={3} />)
+    const input = screen.getByRole('searchbox', { name: '공연 검색' })
+
+    fireEvent.change(input, { target: { value: '가나다라' } })
+
+    expect(input).toHaveValue('가나다')
+  })
+
   it('keeps Korean composition local and commits only after composition ends', () => {
     vi.useFakeTimers()
     render(<ControlledSearch />)
@@ -38,5 +47,12 @@ describe('SearchField', () => {
     rerender(<SearchField value="웃는 남자" onChange={vi.fn()} placeholder="검색" />)
     expect(input).toHaveValue('웃는 남자')
     vi.useRealTimers()
+  })
+
+  it('지우기·실행 버튼은 아이콘이 작아도 44px 터치 상자를 갖는다', () => {
+    // MOBILE_UI.md — 지우기는 28px, 실행은 36px 상자였다. 보이는 원·아이콘 크기는 그대로다.
+    render(<ControlledSearch initial="웃는 남자" />)
+    expect(screen.getByRole('button', { name: '검색어 지우기' })).toHaveClass('size-11')
+    expect(screen.getByRole('button', { name: '검색 실행' })).toHaveClass('size-11')
   })
 })

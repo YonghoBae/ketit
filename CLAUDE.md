@@ -17,10 +17,10 @@ Jenkinsfile   배포 파이프라인. 브랜치가 환경을 정한다(아래 "�
 getit.html    최초 시안. **프론트의 현재 기준은 frontend/design/prototype_04_lastcall.html이다**
 assets/       시안·문서용 이미지
 .agents/      에이전트 스킬. skills/ 아래만 추적한다(skills-lock.json이 출처·해시)
-tmp/          작업 중 산출물. node_modules까지 커밋돼 있다 — 검색·grep에서 제외한다
+tmp/          로컬 임시 작업 산출물. Git 추적 제외 — 검색·grep에서도 제외한다
 ```
 
-**`tmp/`는 리포 추적 파일 8,800개 중 7,800개를 차지한다**(`tmp/transcript-audit-0915/node_modules`). 전 리포 grep이 여기서 대부분의 시간을 쓰고 결과도 오염되므로 `git ls-files` 기반으로 찾거나 경로를 제외한다. 소스가 아니므로 여기에 맞춰 코드를 고치지 않는다.
+**`tmp/`는 `.gitignore`로 추적에서 제외한다.** 임시 이미지와 도구의 `node_modules`가 커밋되어 검색 결과를 오염시킨 전례가 있다. 소스 검색은 `git ls-files` 기반으로 찾거나 이 경로를 제외하고, 임시 산출물을 다시 커밋하지 않는다.
 
 **소스 트리 안의 `README.md`는 그 패키지·기능의 지침이다.** 건드리기 전에 읽는다 — `backend/src/main/java/com/getit/{search,offer,listing/ocr}/README.md`, `frontend/src/features/{admin-disputes,chat,home-dutch,offers,points,profile,reviews}/README.md`, `frontend/src/payments/README.md`, `frontend/src/features/common/{MOBILE_UI,FileAttachment}.md`.
 
@@ -90,13 +90,14 @@ AI 전용 디렉터리는 없고 앞으로도 만들 계획이 없다. 모델 �
 문서를 고친 뒤 돌린다. 전부 통과해야 한다.
 
 ```bash
-# 매니페스트 ID == 인수조건 행
+# 매니페스트 ID == 인수조건 행. dup은 같은 ID가 두 번 적힌 행 수다 — 둘 다 0이어야 한다
 for f in docs/requirements/*.md; do
   awk -F'|' -v F="$f" '
     $2 ~ /^ [A-Z]+-[A-Z]+-[0-9][0-9][0-9] $/ { id=$2; gsub(/^ | $/,"",id); m[id]++ }
     $2 ~ /^ AC-[A-Z]+-[A-Z]+-[0-9][0-9][0-9] $/ { id=$2; gsub(/^ AC-| $/,"",id); a[id]++ }
     END { d=0; for(i in m) if(!(i in a)) d++; for(i in a) if(!(i in m)) d++;
-          printf "%-50s %d/%d mismatch=%d\n", F, length(m), length(a), d }' "$f"
+          dup=0; for(i in m) if(m[i]>1) dup++; for(i in a) if(a[i]>1) dup++;
+          printf "%-50s %d/%d mismatch=%d dup=%d\n", F, length(m), length(a), d, dup }' "$f"
 done
 
 # 엔드포인트 경로 중복
@@ -112,7 +113,7 @@ python3 backend/tools/api-diff.py
 
 표 셀 안의 `|`는 `\|`로 이스케이프한다 — 안 하면 GFM이 열을 쪼개 뒷열이 사라진다.
 
-`api-diff.py`는 `docs/api/*.md`의 `### METHOD /api/...`와 컨트롤러 매핑을 맞춘다(경로 변수 이름은 무시). **"문서에만 있음"은 아직 구현하지 않은 것이라 정상이고, "명세 없음"이 계약이 갈라진 지점이다 — 거기가 0이어야 한다.** 2026-09-19 기준 일치 93 · 미구현 0 · 명세 없음 0.
+`api-diff.py`는 `docs/api/*.md`의 `### METHOD /api/...`와 컨트롤러 매핑을 맞춘다(경로 변수 이름은 무시). **"문서에만 있음"은 아직 구현하지 않은 것이라 정상이고, "명세 없음"이 계약이 갈라진 지점이다 — 거기가 0이어야 한다.** 2026-09-26 기준 일치 117 · 미구현 0 · 명세 없음 0.
 
 ## 브랜치·커밋·MR
 
@@ -127,17 +128,18 @@ MR 제목  <타입>(<범위>): <한국어 설명> [S15P21B105-<번호>]
 
 `master`와 `develop`에는 직접 push하지 않는다. `origin`은 SSAFY GitLab이고 작업은 feature 브랜치로 올려 `develop` 반영은 MR로 한다.
 
-**Jenkins 파이프라인이 있다(`Jenkinsfile`).** GitLab 푸시 웹훅이 깨우고(놓치면 30분 폴링이 줍는다), **모든 브랜치에서** 프론트 빌드와 백엔드 `cleanTest test`를 병렬로 돌린다. 재시도는 두지 않는다 — 실패는 실패로 남겨 배포를 막는다.
+**Jenkins 파이프라인이 있다(`Jenkinsfile`).** Jenkins job `getit`(Multibranch, GitLab Branch Source)이 **develop·master와 열린 MR만** 빌드한다 — 프론트 `npm run test && npm run build`와 백엔드 `cleanTest test`를 병렬로 돌린다. MR은 대상 브랜치와 합친 결과로 테스트하고, 결과는 MR에 파이프라인(`jenkinsci/mr-merge`)으로 뜬다. **MR 없이 push만 한 브랜치는 빌드하지 않는다** — 에이전트가 병렬 브랜치를 여러 개 돌려도 서버를 쓰지 않게 하려는 것이다. GitLab 웹훅(`/gitlab-webhook/post`, push·MR 이벤트)이 깨우고, 5분 주기 스캔이 놓친 것을 줍는다. 재시도는 두지 않는다 — 실패는 실패로 남겨 배포를 막는다. 2026-09-24 전까지는 job이 `*/develop`만 빌드해 브랜치 테스트가 없었다(S15P21B105-288·302).
 
 ```text
 develop  → 개발 환경 자동 배포   https://j15b105.p.ssafy.io:8443  (compose -p getit-dev)
 master   → 사람이 승인한 뒤 운영  https://j15b105.p.ssafy.io       (compose -p deploy)
-그 외     → 테스트만. 배포하지 않는다
+MR       → 테스트만. 배포하지 않는다
+그 외     → 빌드하지 않는다
 ```
 
-한 서버에 두 환경이 compose 프로젝트 이름으로만 갈린다. **`-p`를 빼거나 운영 프로젝트 이름(`deploy`)을 바꾸면 compose가 빈 볼륨을 새로 만들어 운영 데이터가 사라진 것처럼 보인다** — 실제로 한 번 겪었다. 배포 후 `/actuator/health`가 `UP`이 될 때까지 최대 200초 기다리고, 결과는 Mattermost `s15b105` 채널에 올라간다(배포가 있었을 때만 성공 알림).
+한 서버에 두 환경이 compose 프로젝트 이름으로만 갈린다. **`-p`를 빼거나 운영 프로젝트 이름(`deploy`)을 바꾸면 compose가 빈 볼륨을 새로 만들어 운영 데이터가 사라진 것처럼 보인다** — 실제로 한 번 겪었다. 배포 후 `/actuator/health`가 `UP`이 될 때까지 최대 200초 기다리고, 결과는 Mattermost `s15b105` 채널에 올라간다(배포가 있었을 때만 성공 알림). **master는 테스트 뒤 `운영 배포 승인`에서 멈춘다** — 20분 안에 누군가 배포를 눌러야 운영에 나가고, 안 누르면 취소된다(운영은 그대로). 승인이 파일 동기화보다 먼저라 대기 중에 운영 화면이 바뀌지 않는다(2026-09-25 master #1 대기 중 운영 `index.html`·백엔드 컨테이너 불변 확인). 다시 배포하려면 `getit » master`에서 Build Now 후 승인한다. 2026-09-25 전까지는 운영 배포 job이 꺼져 있어 운영이 9/8 빌드로 돌고 있었다.
 
-**그래도 테스트 결과는 MR 본문에 직접 적는다.** CI가 도는 것과 리뷰어가 무엇이 검증됐는지 아는 것은 다르다. 적혀 있지 않은 MR은 승인하지 않는다. `docs/conventions/git-convention.md` §286은 아직 "자동 CI 파이프라인은 없다"고 적혀 있다 — 그 문장은 낡았고, 고칠 때 이 절과 함께 고친다.
+**그래도 테스트 결과는 MR 본문에 직접 적는다.** CI가 도는 것과 리뷰어가 무엇이 검증됐는지 아는 것은 다르다. 적혀 있지 않은 MR은 승인하지 않는다.
 
 Conventional Commits. 타입은 `feat` `fix` `docs` `style` `refactor` `test` `chore` `perf` `merge` `revert` 열 개뿐이다. 설명은 한국어로 쓰고 끝에 마침표를 붙이지 않는다. 스코프는 `(frontend)` `(market)` `(trade)` `(search)`처럼 영역을 적는다. `style`은 CSS가 아니라 코드 포맷이며, 화면 변경은 `feat`나 `fix`다.
 

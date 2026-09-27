@@ -12,7 +12,7 @@ import jakarta.validation.constraints.Pattern;
  */
 public record VerifyAuthCodeRequest(
 
-        @NotBlank
+        @NotBlank(message = "인증 코드를 입력해 주세요.")
         @Pattern(regexp = "\\d{4}", message = "인증 코드는 숫자 4자리입니다.")
         String authCode) {
 }

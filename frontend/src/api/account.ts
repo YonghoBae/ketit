@@ -39,11 +39,19 @@ export type NotificationItem = {
   refId: number | null
   title: string
   body: string
+  /** 눌렀을 때 열 화면. 서버가 알림을 만들 때 저장한 값이며, 그 전에 저장된 알림은 null이다. */
+  path?: string | null
   createdAt: string
   readAt: string | null
 }
 
-export type NotificationPage = Page<NotificationItem> & { unreadCount: number }
+export type NotificationCategory = 'ALL' | 'TRANSACTION' | 'CHAT'
+
+export type NotificationPage = Page<NotificationItem> & {
+  unreadCount: number
+  unreadTransactionCount: number
+  unreadChatCount: number
+}
 
 export const accountApi = {
   /** code는 인증 발급 응답의 코드 원문이다. 티켓 id만으로는 소유를 증명하지 못한다. */
@@ -61,6 +69,12 @@ export const accountApi = {
   me: (token: string) => apiRequest<UserProfile>('/api/users/me', { token }),
   updateMe: (token: string, body: { version: number; nickname: string }) =>
     apiRequest<UserProfile>('/api/users/me', { method: 'PATCH', token, body }),
+  uploadProfileImage: (token: string, file: File) => {
+    const body = new FormData()
+    body.append('image', file)
+    return apiRequest<{ profileImageUrl: string; version: number }>('/api/users/me/profile-image', { method: 'PUT', token, body })
+  },
+  deleteProfileImage: (token: string) => apiRequest<void>('/api/users/me/profile-image', { method: 'DELETE', token }),
   /**
    * 인증 발급. purpose가 CHANGE일 때만 토큰이 필요하다 — 가입과 비밀번호 찾기는 로그인 전 경로다.
    * channel은 QR이 필요할 때만 'PC'로 보낸다. QR 발급도 제공자 호출 예산을 쓴다.
@@ -82,19 +96,26 @@ export const accountApi = {
     apiRequest<PhoneCheckResult>(`/api/phone-verifications/${id}/check`, {
       method: 'POST', token: options.token, body: { code },
     }),
-  notifications: (token: string, options: { unreadOnly?: boolean; cursor?: string; limit?: number } = {}) =>
+  notifications: (token: string, options: { unreadOnly?: boolean; category?: NotificationCategory; cursor?: string; limit?: number } = {}) =>
     apiRequest<NotificationPage>(
       `/api/notifications${toQuery(options)}`, { token },
     ),
   readNotification: (token: string, id: number) =>
     apiRequest<{ id: number; readAt: string; unreadCount: number }>(`/api/notifications/${id}/read`, { method: 'POST', token }),
+  readAllNotifications: (token: string) =>
+    apiRequest<{ unreadCount: number }>('/api/notifications/read-all', { method: 'POST', token }),
+  deleteNotification: (token: string, id: number) =>
+    apiRequest<{ unreadCount: number }>(`/api/notifications/${id}`, { method: 'DELETE', token }),
+  /** 읽은 알림을 모두 알림함에서 숨긴다. 안 읽은 알림은 남는다(ACC-NOTIF-002). */
+  deleteReadNotifications: (token: string) =>
+    apiRequest<{ deletedCount: number; unreadCount: number }>('/api/notifications/delete-read', { method: 'POST', token }),
   /** VAPID 공개키. 키가 설정되지 않은 환경에서는 빈 문자열이 온다. 토큰이 필요 없다. */
   vapidPublicKey: () => apiRequest<{ publicKey: string }>('/api/push/vapid-public-key'),
   /**
    * 구독 등록. 필드 이름은 브라우저가 주는 그대로다 — 여기서 바꿔 담으면
    * 그 매핑이 또 하나의 계약이 된다.
    */
-  registerPushSubscription: (token: string, body: { endpoint: string; p256dh: string; auth: string }) =>
+  registerPushSubscription: (token: string, body: { endpoint: string; p256dh: string; auth: string; installationId: string }) =>
     apiRequest<void>('/api/push/subscriptions', { method: 'POST', token, body }),
   /** 구독 해지. 이미 없는 구독이어도 204다. */
   unregisterPushSubscription: (token: string, endpoint: string) =>

@@ -11,4 +11,6 @@ public interface PushSubscriptionRepository extends JpaRepository<PushSubscripti
     List<PushSubscription> findByUserId(Long userId);
 
     Optional<PushSubscription> findByEndpoint(String endpoint);
+
+    Optional<PushSubscription> findByUserIdAndInstallationId(Long userId, String installationId);
 }

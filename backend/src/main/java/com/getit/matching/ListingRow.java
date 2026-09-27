@@ -24,6 +24,8 @@ public record ListingRow(
         String seatType,
         String seatGrade,
         Integer floor,
+        String zone,
+        Integer rowNoNum,
         List<Integer> entryNumbers,
         List<Integer> seatNumbers,
         boolean sellerAttestedAdjacent,

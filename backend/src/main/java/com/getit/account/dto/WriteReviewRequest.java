@@ -12,6 +12,10 @@ import jakarta.validation.constraints.Size;
  * 역직렬화 단계에서 걸려 400이다. {@code comment}는 생략 가능하고 최대 1000자다.
  */
 public record WriteReviewRequest(
-        @NotNull @Min(1) @Max(5) Integer score,
-        @Size(max = 1000) String comment) {
+        @NotNull(message = "별점을 선택해 주세요.")
+        @Min(value = 1, message = "별점은 1점부터 5점까지 줄 수 있어요.")
+        @Max(value = 5, message = "별점은 1점부터 5점까지 줄 수 있어요.")
+        Integer score,
+
+        @Size(max = 1000, message = "후기는 1000자 이하로 입력해 주세요.") String comment) {
 }

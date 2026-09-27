@@ -42,7 +42,7 @@
 
 | ID | 제목 | 주 요구사항 |
 |---|---|---|
-| SEQ-01 | 등록과 기존 매물 탐색 | AP-REG-001·002·003·008, AP-MATCH-003 |
+| SEQ-01 | 등록과 기존 매물 탐색 | AP-REG-001·002·003·008·010, AP-MATCH-003 |
 | SEQ-02 | 신규 매물 즉시 매칭 | AP-MATCH-001·002·004~008, AP-PAY-001 |
 | SEQ-03 | 더치 틱과 AVAILABLE 복구 스캔 | AP-MATCH-001·003·009 |
 | SEQ-04 | 카드 자동결제 성공 | AP-PAY-002·003·010, AP-NOTIFY-001 |
@@ -62,7 +62,7 @@
 
 ## 1. 등록과 매칭 트리거
 
-> SEQ-01은 자동결제 카드 등록이 토스페이먼츠 빌링키 발급 단일 호출로 끝난다는 사실과, 이어서 에이전트 등록이 즉시 기존 매물을 탐색한 뒤 응답한다는 사실을 보인다. 요구사항: AP-REG-001, AP-REG-002, AP-REG-003, AP-REG-008, AP-MATCH-001, AP-MATCH-003, AP-MATCH-004, AP-MATCH-005, AP-PAY-001.
+> SEQ-01은 자동결제 카드 등록이 토스페이먼츠 빌링키 발급 단일 호출로 끝난다는 사실과, 이어서 에이전트 등록이 즉시 기존 매물을 탐색한 뒤 응답한다는 사실을 보인다. 요구사항: AP-REG-001, AP-REG-002, AP-REG-003, AP-REG-008, AP-REG-010, AP-MATCH-001, AP-MATCH-003, AP-MATCH-004, AP-MATCH-005, AP-PAY-001.
 
 ### SEQ-01 등록과 기존 매물 탐색
 ```mermaid
@@ -118,6 +118,9 @@ sequenceDiagram
     Note right of API: AP-REG-001 필수 5종 검증. AP-REG-002 카드 한도 조회 0회. AP-REG-003 expires_at 은 now+24h 이내이며 마지막 회차 시작시각 이전
     rect rgb(226, 240, 255)
         Note over API,DB: 에이전트 생성 트랜잭션. 상태 소유자 = 구매자 API. 외부 호출 0회
+        API->>DB: SELECT user WHERE id=본인 FOR UPDATE — 트랜잭션 첫 문장. 같은 회원의 등록·재생성이 여기서 줄을 선다. AP-REG-010
+        API->>DB: SELECT COUNT(*) agent WHERE user_id=본인 AND performance_id AND status IN (ACTIVE, PAYMENT_PENDING)
+        Note right of API: 1 이상이면 409 AGENT_ALREADY_ACTIVE_FOR_PERFORMANCE 로 롤백하고 아무것도 만들지 않는다
         API->>DB: INSERT agent status=ACTIVE, version=0, created_at=now
         DB-->>API: commit
     end
@@ -322,8 +325,8 @@ sequenceDiagram
         OS->>DB: order 생성 status=PAID. ux_order_payment·ux_order_listing·ux_order_agent 통과
         PO->>DB: listing PAYMENT_PENDING → SOLD
         PO->>DB: agent PAYMENT_PENDING → DONE
-        PO->>NS: 체결 웹 알림 저장 요청
-        NS->>DB: INSERT notification. 제공자 원문·카드번호·CVC·빌링키를 넣지 않는다
+        PO->>NS: 구매자 체결 알림과 판매자 판매 알림 저장 요청. AP-NOTIFY-004
+        NS->>DB: INSERT notification 2건(구매자·판매자). 제공자 원문·카드번호·CVC·빌링키를 넣지 않는다
         NS->>DB: 보낼 수 있는 채널마다 INSERT notification_delivery(대기줄). AP-NOTIFY-001
         DB-->>PO: commit
     end
@@ -444,8 +447,8 @@ sequenceDiagram
         OS->>DB: order 생성 status=PAID
         RC->>DB: listing PAYMENT_PENDING → SOLD
         RC->>DB: agent PAYMENT_PENDING → DONE
-        RC->>NS: 체결 알림 저장
-        NS->>DB: INSERT notification
+        RC->>NS: 구매자 체결 알림과 판매자 판매 알림 저장. AP-NOTIFY-004
+        NS->>DB: INSERT notification 2건(구매자·판매자)
         NS->>DB: 보낼 수 있는 채널마다 INSERT notification_delivery(대기줄). AP-NOTIFY-001
         DB-->>RC: commit
     end
@@ -1010,7 +1013,7 @@ sequenceDiagram
         Buyer->>API: POST /api/orders/9107/confirm with version + Idempotency-Key
         rect rgb(226, 240, 255)
             Note over API,DB: 확정 트랜잭션. 외부 호출 0회. AP-ORDER-002
-            API->>DB: order PAID 또는 TICKET_SENT → CONFIRMED, version 1 증가
+            API->>DB: order TICKET_SENT → CONFIRMED, version 1 증가. PAID는 409 ORDER_NOT_MUTABLE(ESCROW-STATE-002)
             API->>DB: INSERT settlement status=REQUESTED, amount=order.total_amount, 수수료 0원, linked_account_id 바인딩, provider_request_id UUID 와 institution_tx_id 20자리 난수 배정. ERD 3.11 은 두 컬럼을 NOT NULL 로 둔다
             DB-->>API: commit
         end
@@ -1229,6 +1232,7 @@ sequenceDiagram
 | AP-REC-002 | SEQ-03, SEQ-08, SEQ-14 |
 | AP-REC-003 | SEQ-11 |
 | AP-NOTIFY-001 ~ AP-NOTIFY-003 | SEQ-13, SEQ-04, SEQ-05, SEQ-07 |
+| AP-NOTIFY-004 | SEQ-04, SEQ-06, SEQ-13 |
 | AP-ORDER-001 | SEQ-04, SEQ-14 |
 | AP-ORDER-002, AP-ORDER-003 | SEQ-14 |
 | AP-ORDER-004 | SEQ-14 |

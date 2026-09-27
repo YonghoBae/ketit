@@ -98,6 +98,7 @@ export default function SearchPage() {
 
       {/* 원본 `.search-head` */}
       <SearchField
+        label="티켓 검색"
         value={q}
         onChange={(v) => setParams(next({ q: v }), { replace: true })}
         onSubmit={search}
@@ -238,20 +239,6 @@ export default function SearchPage() {
           ))}
         </ul>
       )}
-
-      {/* 원본 `.agent-shortcut` */}
-      {searched && <section className="flex flex-col gap-3 rounded-md border border-green-line bg-green-soft p-4">
-        <div>
-          <strong className="text-sm font-bold text-ink">{searchCopy.emptyTitle}</strong>
-          <p className="mt-1 text-xs leading-relaxed text-ink">{searchCopy.emptyBody}</p>
-        </div>
-        <Link
-          to="/agents/new"
-          className="flex min-h-[48px] items-center justify-center rounded-md bg-ink text-sm font-bold text-surface transition-opacity hover:opacity-90"
-        >
-          {searchCopy.emptyCta}
-        </Link>
-      </section>}
     </div>
   )
 }

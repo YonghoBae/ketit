@@ -4,7 +4,7 @@
 
 > 파생 원본: `docs/superpowers/specs/2026-08-25-getit-design.md` (§§1–15)
 > 제공자 계약: `docs/integrations/toss-payments-contract.md` (VERDICT: PASS, 2026-09-01, 카드결제 전체를 대체) — 계좌 이체·1원 인증은 그대로 `docs/integrations/ssafy-card-payment-contract.md`(VERDICT: PASS, 2026-08-26)
-> 요구사항: `docs/requirements/automatic-purchase-requirements.md` (46개 `AP-*` ID), `docs/requirements/escrow-order-requirements.md` (32개 `ESCROW-*` ID)
+> 요구사항: `docs/requirements/automatic-purchase-requirements.md` (46개 `AP-*` ID), `docs/requirements/escrow-order-requirements.md` (36개 `ESCROW-*` ID)
 > ERD: `docs/erd/getit-erd.md` (엔터티·컬럼·제약·전이표의 정본)
 > 작성일: 2026-08-26. 이 문서의 메서드·경로·필드명·오류코드는 시퀀스 다이어그램이 참조하는 정본이다.
 
@@ -27,12 +27,15 @@
   - [POST /api/automatic-purchases/{agentId}/extend](#post-apiautomatic-purchasesagentidextend)
   - [DELETE /api/automatic-purchases/{agentId}](#delete-apiautomatic-purchasesagentid)
   - [POST /api/automatic-purchases/{agentId}/recreate](#post-apiautomatic-purchasesagentidrecreate)
+  - [POST /api/automatic-purchases/{agentId}/hide](#post-apiautomatic-purchasesagentidhide)
+  - [POST /api/automatic-purchases/hide-ended](#post-apiautomatic-purchaseshide-ended)
 - [4. 구매·주문·결제 API](#4-구매주문결제-api)
   - [POST /api/listings/{listingId}/purchase](#post-apilistingslistingidpurchase)
   - [POST /api/price-offers/{priceOfferId}/purchase](#post-apiprice-offerspriceofferidpurchase)
   - [GET /api/orders/{orderId}](#get-apiordersorderid)
   - [GET /api/payments/{paymentId}](#get-apipaymentspaymentid)
   - [POST /api/orders/{orderId}/ticket-sent](#post-apiordersorderidticket-sent)
+  - [POST /api/orders/{orderId}/ticket-received](#post-apiordersorderidticket-received)
   - [POST /api/orders/{orderId}/confirm](#post-apiordersorderidconfirm)
   - [POST /api/orders/{orderId}/cancel](#post-apiordersorderidcancel)
   - [POST /api/orders/{orderId}/disputes](#post-apiordersorderiddisputes)
@@ -46,7 +49,7 @@
 
 ## 0. 표기 규약과 범위
 
-- 경로는 `### METHOD /api/...` 형태의 제목 한 줄로 시작한다. 이 문서가 정의하는 사용자·관리자 엔드포인트는 정확히 26개다.
+- 경로는 `### METHOD /api/...` 형태의 제목 한 줄로 시작한다. 이 문서가 정의하는 사용자·관리자 엔드포인트는 정확히 27개다.
 - 식별자·필드명·enum은 영문, 설명은 한국어다. JSON 필드는 `camelCase`이고 ERD 컬럼은 `snake_case`다. 대응은 §1.9의 매핑 규칙 하나로 고정한다.
 - 상태·enum 값 집합은 요구사항 §3에 동결된 목록뿐이다. 이 문서는 새 상태를 만들지 않는다.
 - 스케줄러·복구 서비스가 수행하는 동작은 엔드포인트가 아니다. §6.2의 내부 트리거 표에 `내부`로 표기하고 HTTP 경로를 부여하지 않는다.
@@ -124,6 +127,8 @@
 | 결제수단·에이전트·주문·분쟁의 상태 변경 | 필수 | 외부 호출을 유발할 때만 필수 | Frozen Contracts, AP-REG-004·AP-REG-005 |
 | 결제수단·연결계좌의 제공자 변경 호출(등록·수정·해지·1원 인증) | 결제수단은 필수, 연결계좌는 없음 | 필수 | AP-REG-008 |
 | 에이전트 생성·재생성 | 없음(새 행) | 필수 | ERD §4.2(`CREATE:` 스코프) |
+| 에이전트 목록 숨김(`hide`·`hide-ended`) | 없음 — 상태 전이가 아니라 소유자 표시 값이고 `version`을 올리지 않는다 | 없음 — 외부 호출이 없고 재요청이 같은 결과다 | AP-REG-011 |
+| 매물 등록(`POST /api/listings`) | 없음(새 행) | 필수 — 외부 호출은 없지만 응답을 못 받은 재시도가 매물을 두 건 만든다 | LIST-REG-009 |
 | 매물 구매·제안가 결제 | 없음 | 필수 | AP-PAY-009 |
 | settlement 또는 refund를 만드는 명령 | 소유 `order`의 `version` 필수 | 필수 | Frozen Contracts |
 | 금융 대사(payment·settlement·refund reconcile) | **소유 애그리게이트 루트의 `version` 필수(stale-read 가드)** | 필수 | Frozen Contracts, AP-REC-001·AP-ORDER-008 |
@@ -252,6 +257,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 - `PAYMENT_PENDING` 또는 종결 상태의 에이전트를 수정·연장·취소하려 하면 `409 AGENT_NOT_MUTABLE`(AP-REG-005).
 - 재생성이 허용되지 않는 상태(`ACTIVE`, `PAYMENT_PENDING`, `DONE`)를 원본으로 재생성하려 하면 `409 AGENT_NOT_RECREATABLE`(AP-REG-007).
+- 같은 공연에 이미 진행 중(`ACTIVE`·`PAYMENT_PENDING`)인 본인 에이전트가 있는데 등록·재생성하면 `409 AGENT_ALREADY_ACTIVE_FOR_PERFORMANCE`(AP-REG-010). 값이 틀린 것이 아니라 지금 상태와 부딪친 것이라 422가 아니다.
 
 ### 1.12 공통 오류코드
 
@@ -284,11 +290,11 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | `linked_account` | `verified_at` non-null | `verified: true` | 위 + `verifiedAt` | 없음(정산 수취 계좌로만 사용 — 환불은 카드 취소) | 내부 |
 | `agent` | `ACTIVE` | `ACTIVE` | 조건 전체, `status`, `version`, `createdAt`, `expiresAt` | 수정, 연장, 취소 | 소유 구매자 |
 | `agent` | `PAYMENT_PENDING` | `PAYMENT_PENDING` | 위 + `payment.state` | 조회만 | — |
-| `agent` | `DONE` | `DONE` | 위 + `orderId` | 주문 상세 조회 | 소유 구매자 |
-| `agent` | `PAYMENT_FAILED` | `PAYMENT_FAILED` | 위 + `payment.state = FAILED` | 재생성 | 소유 구매자 |
-| `agent` | `PAYMENT_METHOD_INVALID` | `PAYMENT_METHOD_INVALID` | 위 | 다른 카드로 재생성 | 소유 구매자 |
-| `agent` | `CANCELLED` | `CANCELLED` | 위 | 재생성 | 소유 구매자 |
-| `agent` | `EXPIRED` | `EXPIRED` | 위 | 재생성 | 소유 구매자 |
+| `agent` | `DONE` | `DONE` | 위 + `orderId` | 주문 상세 조회, 목록에서 숨김 | 소유 구매자 |
+| `agent` | `PAYMENT_FAILED` | `PAYMENT_FAILED` | 위 + `payment.state = FAILED` | 재생성, 목록에서 숨김 | 소유 구매자 |
+| `agent` | `PAYMENT_METHOD_INVALID` | `PAYMENT_METHOD_INVALID` | 위 | 다른 카드로 재생성, 목록에서 숨김 | 소유 구매자 |
+| `agent` | `CANCELLED` | `CANCELLED` | 위 | 재생성, 목록에서 숨김 | 소유 구매자 |
+| `agent` | `EXPIRED` | `EXPIRED` | 위 | 재생성, 목록에서 숨김 | 소유 구매자 |
 | `listing` | `AVAILABLE` | `AVAILABLE` | 매물 공개 필드, `version` | 구매, 가격제안 | 구매자 |
 | `listing` | `RESERVED` | `RESERVED` | 위 | 예약 구매자만 제안가 결제 | 예약 구매자 |
 | `listing` | `PAYMENT_PENDING` | `PAYMENT_PENDING` | 위 | 없음 | — |
@@ -300,7 +306,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | `payment` | `SUCCEEDED` | `PAID` | 위 + `orderId` | 주문 흐름으로 이동 | 구매자 |
 | `payment` | `FAILED` | `FAILED` | 위 | 에이전트 재생성 또는 재구매 | 구매자 |
 | `payment` | `CANCELLED` | `OFFSET_BY_REFUND` | 위 + `refund.state` | 없음 | — |
-| `` `order` `` | `PAID` | `PAID` | 주문 필드 전체, `version`, `autoConfirmAt` | 발송 표시(판매자), 구매확정·분쟁(구매자), 취소(판매자) | 판매자·구매자 |
+| `` `order` `` | `PAID` | `PAID` | 주문 필드 전체, `version`, `autoConfirmAt` | 발송 표시(판매자), 수령 확인·분쟁(구매자), 취소(판매자). 구매확정은 `TICKET_SENT`부터 | 판매자·구매자 |
 | `` `order` `` | `TICKET_SENT` | `TICKET_SENT` | 위 | 구매확정·분쟁(구매자) | 구매자 |
 | `` `order` `` | `CONFIRMED` | `CONFIRMED` | 위 + `settlement.state` | 없음(종결) | — |
 | `` `order` `` | `DISPUTED` | `DISPUTED` | 위 + `dispute` 요약 | 관리자 판정 | `ADMIN` |
@@ -378,7 +384,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 ```json
 {
-  "cardNumber": "1005760000008098",
+  "cardNumber": "1005760000008096",
   "cardExpirationYear": "28",
   "cardExpirationMonth": "07",
   "cardPassword": "12",
@@ -389,8 +395,8 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 | 필드 | 필수 | 검증 |
 |---|---|---|
-| `cardNumber` | Y | 숫자 16자리. **저장하지 않고 응답·알림·로그에도 남기지 않는다.** 위반 시 422 `CARD_NUMBER_INVALID` |
-| `cardExpirationYear`/`cardExpirationMonth` | Y | 각 2자리. 저장하지 않는다 |
+| `cardNumber` | Y | 숫자 16자리이고 Luhn 체크섬(ISO/IEC 7812)이 맞아야 한다. **저장하지 않고 응답·알림·로그에도 남기지 않는다.** 위반 시 422 `CARD_NUMBER_INVALID` |
+| `cardExpirationYear`/`cardExpirationMonth` | Y | 각 2자리이고 월은 `01`–`12`다. `YY`는 2000년대로 읽는다. 오늘이 속한 달보다 앞서면 422 `CARD_EXPIRED`. 저장하지 않는다 |
 | `cardPassword` | Y | 카드 비밀번호 앞 2자리. 저장하지 않는다 |
 | `customerIdentityNumber` | Y | 생년월일 6자리 또는 사업자등록번호 10자리. 저장하지 않는다 |
 | `alias` | Y | 1–30자. 사용자 지정 별칭 |
@@ -438,8 +444,9 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 |---|---|---|
 | 400 | `IDEMPOTENCY_KEY_REQUIRED` | 멱등키 누락 |
 | 409 | `IDEMPOTENCY_KEY_REUSED` | 같은 키·다른 지문 |
-| 422 | `CARD_NUMBER_INVALID` | `cardNumber` 형식 위반 |
-| 422 | `CARD_NOT_REGISTRABLE` | 제공자의 명확한 거절(카드 없음·소유자 불일치·비정상·만료). 사용자 메시지는 "카드 정보를 확인해 주세요"이며 제공자 코드는 노출하지 않는다 |
+| 422 | `CARD_NUMBER_INVALID` | `cardNumber` 형식 또는 체크섬 위반 |
+| 422 | `CARD_EXPIRED` | 유효기간이 이미 지났다. 제공자를 부르기 전에 판정한다 |
+| 422 | `CARD_NOT_REGISTRABLE` | 제공자의 명확한 거절(카드 없음·소유자 불일치·비정상·만료), 또는 **빌링키는 발급됐지만 국내 승인이 되지 않는 해외 발급사 카드**(`issuerCode`가 `4V`·`4M`·`7A`·`6D`·`4J`·`3C`). 후자는 발급된 빌링키를 삭제하고 행을 `REVOKED`로 남긴다. 사용자 메시지는 "카드 정보를 확인해 주세요"이며 제공자 코드는 노출하지 않는다 |
 | 422 | `VALIDATION_FAILED` | `alias` 등 값 검증 실패 |
 | 503 | `PROVIDER_UNAVAILABLE` | 원 요청 미도달이 확인된 연결 실패 |
 | 503 | `PROVIDER_RESULT_UNKNOWN` | 결과 판별 불가. 마커 유지, 재승인·재등록 없음 |
@@ -514,7 +521,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 ```json
 {
   "version": 0,
-  "cardNumber": "1005760000009911",
+  "cardNumber": "1005760000009912",
   "cardExpirationYear": "29",
   "cardExpirationMonth": "03",
   "cardPassword": "34",
@@ -526,7 +533,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 |---|---|---|
 | `version` | Y | 불일치 시 409 `VERSION_CONFLICT` |
 | `alias` | N | 1–30자 |
-| `cardNumber`·`cardExpirationYear`·`cardExpirationMonth`·`cardPassword`·`customerIdentityNumber` | N | 카드 교체 시 다섯 필드 모두 필수. 저장하지 않는다. 포함되면 제공자 변경 호출이 발생한다 |
+| `cardNumber`·`cardExpirationYear`·`cardExpirationMonth`·`cardPassword`·`customerIdentityNumber` | N | 카드 교체 시 다섯 필드 모두 필수. **검증 규칙은 등록과 같다.** 저장하지 않는다. 포함되면 제공자 변경 호출이 발생한다 |
 
 `alias`와 카드 교체 필드 다섯 개가 전부 없으면 422 `VALIDATION_FAILED`다.
 
@@ -574,7 +581,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | 409 | `PAYMENT_METHOD_REVOCATION_PENDING` | 해지 지연 중 |
 | 409 | `PAYMENT_IN_PROGRESS` | 같은 결제수단에 `REQUESTED`/`UNKNOWN` 결제 존재 |
 | 409 | `IDEMPOTENCY_KEY_REUSED` | 같은 키·다른 지문 |
-| 422 | `CARD_NUMBER_INVALID` / `VALIDATION_FAILED` | 값 검증 실패 |
+| 422 | `CARD_NUMBER_INVALID` / `CARD_EXPIRED` / `VALIDATION_FAILED` | 값 검증 실패. 등록과 같은 규칙이다 |
 | 422 | `CARD_NOT_REGISTRABLE` | 제공자의 명확한 거절 |
 | 503 | `PROVIDER_UNAVAILABLE` / `PROVIDER_RESULT_UNKNOWN` | 제공자 실패·미확정 |
 
@@ -814,7 +821,12 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
   },
   "seatType": "RESERVED",
   "seatGrades": ["VIP"],
-  "floors": [1],
+  "minFloor": 1,
+  "maxFloor": 1,
+  "zones": ["A"],
+  "minRowNo": 3,
+  "maxRowNo": 12,
+  "minFrontNumber": 5,
   "maxFrontNumber": 15,
   "adjacentOnly": true,
   "deliveryMethods": ["PIN", "ONSITE"],
@@ -826,10 +838,12 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 }
 ```
 
-- 복수 선택 조건 `seatGrades`·`floors`·`deliveryMethods`는 **절대 `null`이 아니다.** `[]`가 제한 없음이고 비어 있지 않은 배열은 그중 하나 일치다.
-- `sessionId`·`seatType`·`maxFrontNumber`·`minSellerReviewScore`의 `null`과 `adjacentOnly = false`가 제한 없음이다.
+- 복수 선택 조건 `seatGrades`·`zones`·`deliveryMethods`는 **절대 `null`이 아니다.** `[]`가 제한 없음이고 비어 있지 않은 배열은 그중 하나 일치다.
+- `sessionId`·`seatType`·`minFloor`·`maxFloor`·`minRowNo`·`maxRowNo`·`minFrontNumber`·`maxFrontNumber`·`minSellerReviewScore`의 `null`과 `adjacentOnly = false`가 제한 없음이다.
 - `orderId`는 `status = DONE`일 때만 non-null이다. `payment`는 결제가 시작된 뒤 §1.13의 사용자 노출 상태(`AWAITING_RESULT`·`UNDER_REVIEW`·`PAID`·`FAILED`·`OFFSET_BY_REFUND`)로 채워진다.
 - `createdAt`은 우선순위 축이다. 수정·연장은 이 값을 현재 시각으로 갱신해 대기열 뒤로 이동시킨다(AP-REG-004).
+- `recreated`는 이 에이전트를 원본으로 한 재생성본이 있는지다(AP-REG-007, `ux_agent_source`). 목록·상세·생성 응답 모두에 싣는다. 재생성본이 목록에서 숨겨졌거나(AP-REG-011) 다른 페이지에 있어도 참이므로, 화면은 목록의 `sourceAgentId`로 짐작하지 않고 이 값을 본다.
+- 목록에서 숨긴 여부(`agent.hidden_at`)는 싣지 않는다. 숨긴 에이전트는 목록에 나오지 않을 뿐 상세는 그대로 조회된다.
 
 ### 3.2 공통 도메인 검증
 
@@ -839,17 +853,25 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 |---|---|---|
 | `PERFORMANCE_NOT_FOUND` | `performanceId`가 존재해야 한다 | AP-REG-001 |
 | `SESSION_NOT_IN_PERFORMANCE` | `sessionId`는 해당 공연의 회차여야 한다 | ERD §3.8 |
-| `MAX_UNIT_PRICE_INVALID` | `maxUnitPrice`는 1 이상 정수 KRW이며 1,000원 단위다. `quantity >= 1`과 함께 **자동구매 승인 금액 `payment.total_amount >= 2`를 보장**한다(ERD §4.5). 이 하한이 §4.3의 1원 항목 제외 규칙을 성립시킨다 | AP-REG-001, AP-PAY-002 |
-| `QUANTITY_INVALID` | `quantity`는 1 이상 정수 | AP-MATCH-007 |
+| `MAX_UNIT_PRICE_INVALID` | `maxUnitPrice`는 1,000원 이상 10,000,000원 이하의 정수 KRW이며 1,000원 단위다. `quantity >= 1`과 함께 **자동구매 승인 금액 `payment.total_amount >= 2`를 보장**한다(ERD §4.5). 이 하한이 §4.3의 1원 항목 제외 규칙을 성립시킨다 | AP-REG-001, AP-PAY-002 |
+| `QUANTITY_INVALID` | `quantity`는 1 이상 20 이하 정수. 판매 매물의 등록 상한과 같아 이 범위 밖의 매칭 불가능한 조건은 저장하지 않는다 | AP-MATCH-007 |
 | `SEAT_TYPE_INVALID` | `seatType`은 `RESERVED`·`STANDING`·`null` | 요구사항 §3.2 |
 | `SEAT_GRADE_INVALID` | `seatGrades` 항목은 문자열이며 배열은 `null`이 아니다 | AP-MATCH-006 |
-| `FLOOR_REQUIRES_RESERVED_SEAT_TYPE` | `floors`가 비어 있지 않으면 `seatType = RESERVED` | 설계 §7.2 |
-| `FRONT_NUMBER_REQUIRES_SEAT_TYPE` | `maxFrontNumber`는 `seatType`이 non-null일 때만 입력 가능 | AP-REG-001, 설계 §7.2 |
+| `FLOOR_REQUIRES_RESERVED_SEAT_TYPE` | `minFloor`·`maxFloor`는 `seatType = RESERVED`일 때만 입력 가능. 스탠딩에는 층이 없다 | AP-REG-001, ERD §3.6 |
+| `FLOOR_RANGE_INVALID` | 각각 -10~99 정수이고, 둘 다 있으면 `minFloor <= maxFloor` | AP-REG-001 |
+| `FRONT_NUMBER_REQUIRES_SEAT_TYPE` | `minFrontNumber`·`maxFrontNumber`는 `seatType`이 non-null일 때만 입력 가능 | AP-REG-001, 설계 §7.2 |
+| `FRONT_NUMBER_RANGE_INVALID` | 각각 1 이상 정수이고, 둘 다 있으면 `minFrontNumber <= maxFrontNumber` | AP-REG-001 |
+| `ROW_REQUIRES_RESERVED_SEAT_TYPE` | `minRowNo`·`maxRowNo`는 `seatType = RESERVED`일 때만 입력 가능. 스탠딩에는 열이 없다 | AP-REG-001, ERD §3.6 |
+| `ROW_RANGE_INVALID` | 각각 1 이상 정수이고, 둘 다 있으면 `minRowNo <= maxRowNo` | AP-REG-001 |
 | `ADJACENCY_NOT_APPLICABLE` | `adjacentOnly = true`는 `seatType = RESERVED AND quantity >= 2` | AP-MATCH-005 |
 | `DELIVERY_METHOD_INVALID` | `deliveryMethods` 항목은 `PIN`·`ONSITE`·`SHIPPING`·`OTHER` | 요구사항 §3.2 |
 | `REVIEW_SCORE_OUT_OF_RANGE` | `minSellerReviewScore`는 0.00–5.00 | ERD §3.8 |
 | `EXPIRES_AT_OUT_OF_RANGE` | `expiresAt <= min(now + 24h, 공연 마지막 회차 시작시각)`이고 `expiresAt > now` | AP-REG-003 |
-| `ZONE_NOT_A_CONDITION` | 구역(`zone`) 필드는 에이전트 조건에 존재하지 않는다. 보내면 거부한다 | 설계 §7.2 |
+| `ZONE_INVALID` | `zones`는 최대 10개이고 각 항목은 공백이 아닌 30자 이하 문자열이며 배열은 `null`이 아니다. 단수 `zone` 필드는 없다 — 보내면 스키마에 없는 필드라 400이다 | AP-REG-001, ERD §3.6 |
+
+**`ZONE_NOT_A_CONDITION`은 2026-09-23에 없앴다.** 구역은 이제 복수 선택 조건 `zones`다(`AP-REG-001`). 다만 후보가 있는 공연에서는 구매자가 그 목록에서만 고르고, 자유 입력은 후보가 하나도 없을 때만 화면이 연다(`AP-REG-009`). 서버는 어느 쪽이든 후보 목록을 강제하지 않는다 — 후보는 조회 시점의 집계라 검증 기준으로 삼으면 같은 요청이 매물 상황에 따라 되기도 하고 안 되기도 한다. 옛 클라이언트가 보내던 단수 `zone`은 여전히 스키마에 없는 필드라 400이다.
+
+**`zones` 항목은 판매자가 `listing.zone`에 적은 문자열 그대로다.** 위 예시가 `"A구역"`이 아니라 `"A"`인 것은 이 때문이며, `listing-api.md`·`search-api.md`의 `zone` 예시와 같은 값이다(2026-09-23에 맞췄다 — 이 문서만 `"A구역"`이라 명세대로 구현하면 `"A"`로 저장된 매물에 영원히 안 걸렸다). 구역 표기는 공연장마다 다르므로 `A`·`가`·`F14`·`플로어`가 전부 정상값이다. **허용 글자를 좁히지 않는 이유가 여기 있다** — 대조가 정확히 일치라, 글자 종류를 제한하면 그 표기로 저장된 매물을 구매자가 표현할 방법이 사라진다. 서버가 보는 것은 개수·길이뿐이다.
 
 결제수단 검증은 값 검증이 아니라 상태 검증이므로 422가 아니다.
 
@@ -878,7 +900,12 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
   "paymentMethodId": 7,
   "seatType": "RESERVED",
   "seatGrades": ["VIP"],
-  "floors": [1],
+  "minFloor": 1,
+  "maxFloor": 1,
+  "zones": ["A"],
+  "minRowNo": 3,
+  "maxRowNo": 12,
+  "minFrontNumber": 5,
   "maxFrontNumber": 15,
   "adjacentOnly": true,
   "deliveryMethods": ["PIN", "ONSITE"],
@@ -892,8 +919,8 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | `performanceId`, `maxUnitPrice`, `quantity`, `paymentMethodId`, `expiresAt` | Y | 422 `VALIDATION_FAILED` |
 | `sessionId` | N | `null` = 전 회차 |
 | `seatType` | N | `null` = 둘 다 허용 |
-| `seatGrades`, `floors`, `deliveryMethods` | N | `[]` = 제한 없음 |
-| `maxFrontNumber` | N | `null` = 제한 없음 |
+| `seatGrades`, `zones`, `deliveryMethods` | N | `[]` = 제한 없음 |
+| `minFloor`, `maxFloor`, `minRowNo`, `maxRowNo`, `minFrontNumber`, `maxFrontNumber` | N | `null` = 제한 없음 |
 | `adjacentOnly` | N | `false` = 제한 없음 |
 | `minSellerReviewScore` | N | `null` = 제한 없음 |
 
@@ -921,17 +948,20 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | 403 | `FORBIDDEN` | 타인 소유 결제수단 |
 | 404 | `PAYMENT_METHOD_NOT_FOUND` | 어느 사용자에게도 없는 결제수단 |
 | 409 | `PAYMENT_METHOD_INVALID` | 결제수단이 `REVOKED`·식별자 미확정·해지 지연 중 |
+| 409 | `AGENT_ALREADY_ACTIVE_FOR_PERFORMANCE` | 같은 공연에 본인의 `ACTIVE`·`PAYMENT_PENDING` 에이전트가 이미 있음(AP-REG-010). 아무것도 생성하지 않는다 |
 | 409 | `IDEMPOTENCY_KEY_REUSED` | 같은 키·다른 지문 |
 | 422 | `VALIDATION_FAILED` | §3.2 검증 실패 |
 
-- **요구사항**: AP-REG-001, AP-REG-002, AP-REG-003, AP-MATCH-001, AP-MATCH-003, AP-MATCH-005, AP-MATCH-006, AP-MATCH-007, AP-PAY-009
+**공연당 하나의 판정 순서.** 값 검증(422)과 결제수단 판정(403·404·409) 뒤에 센다. 같은 회원의 등록·재생성은 트랜잭션 첫 문장에서 `user` 행을 `SELECT … FOR UPDATE`로 잡아 줄을 세우므로, 동시에 두 건이 들어와도 하나만 생성되고 나머지는 이 409다. 같은 `Idempotency-Key`의 재전송은 핸들러 전에 원 응답을 재생하므로(§1.5) 이 판정에 닿지 않는다.
+
+- **요구사항**: AP-REG-001, AP-REG-002, AP-REG-003, AP-REG-010, AP-MATCH-001, AP-MATCH-003, AP-MATCH-005, AP-MATCH-006, AP-MATCH-007, AP-PAY-009
 
 ### GET /api/automatic-purchases
 
 본인 에이전트 목록을 조회한다.
 
 - **액터**: `USER`
-- **소유 조건**: `agent.user_id = :authUserId`인 행만 반환한다.
+- **소유 조건**: `agent.user_id = :authUserId`인 행만 반환한다. 소유자가 숨긴 행(`hidden_at IS NOT NULL`, AP-REG-011)은 `status` 필터와 무관하게 늘 뺀다.
 - **쿼리**: `status`(반복 가능, 예: `status=ACTIVE&status=PAYMENT_PENDING`), `performanceId`, `cursor`, `limit`(기본 20, 최대 100)
 - **정렬**: `created_at DESC, id DESC`
 
@@ -942,6 +972,8 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
   "items": [
     {
       "id": 4821,
+      "sourceAgentId": null,
+      "recreated": false,
       "status": "ACTIVE",
       "version": 0,
       "performanceId": 101,
@@ -951,7 +983,12 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
       "paymentMethodId": 7,
       "seatType": "RESERVED",
       "seatGrades": ["VIP"],
-      "floors": [1],
+      "minFloor": 1,
+      "maxFloor": 1,
+      "zones": ["A"],
+      "minRowNo": 3,
+      "maxRowNo": 12,
+      "minFrontNumber": 5,
       "maxFrontNumber": 15,
       "adjacentOnly": true,
       "deliveryMethods": ["PIN", "ONSITE"],
@@ -963,6 +1000,8 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
     },
     {
       "id": 4790,
+      "sourceAgentId": null,
+      "recreated": true,
       "status": "PAYMENT_FAILED",
       "version": 1,
       "performanceId": 101,
@@ -972,7 +1011,12 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
       "paymentMethodId": 7,
       "seatType": null,
       "seatGrades": [],
-      "floors": [],
+      "minFloor": null,
+      "maxFloor": null,
+      "zones": [],
+      "minRowNo": null,
+      "maxRowNo": null,
+      "minFrontNumber": null,
       "maxFrontNumber": null,
       "adjacentOnly": false,
       "deliveryMethods": [],
@@ -990,7 +1034,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 조회 전용이며 상태를 바꾸지 않는다. 오류: 401, 400 `MALFORMED_REQUEST`, 422 `VALIDATION_FAILED`(`limit`·`status` 값 오류).
 
-- **요구사항**: AP-REG-005(종결 상태는 조회만), AP-NOTIFY-003(비밀값 없는 상태 표시)
+- **요구사항**: AP-REG-005(종결 상태는 조회만), AP-REG-011(숨긴 행 제외), AP-NOTIFY-003(비밀값 없는 상태 표시)
 
 ### GET /api/automatic-purchases/{agentId}
 
@@ -1004,6 +1048,8 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 ```json
 {
   "id": 4835,
+  "sourceAgentId": 4790,
+  "recreated": false,
   "status": "PAYMENT_PENDING",
   "version": 1,
   "performanceId": 101,
@@ -1019,7 +1065,12 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
   },
   "seatType": "RESERVED",
   "seatGrades": ["VIP", "R"],
-  "floors": [1, 2],
+  "minFloor": 1,
+  "maxFloor": 2,
+  "zones": ["A"],
+  "minRowNo": null,
+  "maxRowNo": null,
+  "minFrontNumber": null,
   "maxFrontNumber": null,
   "adjacentOnly": true,
   "deliveryMethods": ["PIN"],
@@ -1040,12 +1091,12 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 }
 ```
 
-- `allowedActions`는 §1.13의 "허용 다음 행동"을 그대로 반영한다. `ACTIVE`는 `["PATCH", "EXTEND", "CANCEL"]`, `PAYMENT_PENDING`은 `[]`, 종결 상태는 `["RECREATE"]`다.
+- `allowedActions`는 §1.13의 "허용 다음 행동"을 그대로 반영한다. `ACTIVE`는 `["PATCH", "EXTEND", "CANCEL"]`, `PAYMENT_PENDING`은 `[]`, `DONE`은 `["HIDE"]`, 그 밖의 종결 상태는 `["RECREATE", "HIDE"]`다. 이미 숨긴 에이전트에도 `HIDE`가 남는다 — 재요청이 성공하는 멱등 명령이다.
 - `payment.state`는 사용자 노출 상태다. `REQUESTED`·`UNKNOWN`은 모두 `AWAITING_RESULT`으로만 보이고 기관거래고유번호·내부 요청 ID·제공자 응답은 노출하지 않는다.
 
 오류: 404 `AGENT_NOT_FOUND`(어느 사용자에게도 없음), 403 `FORBIDDEN`(타인 소유), 401.
 
-- **요구사항**: AP-REG-005, AP-PAY-005, AP-PAY-007, AP-NOTIFY-003
+- **요구사항**: AP-REG-005, AP-REG-011, AP-PAY-005, AP-PAY-007, AP-NOTIFY-003
 
 ### PATCH /api/automatic-purchases/{agentId}
 
@@ -1063,7 +1114,12 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
   "version": 0,
   "maxUnitPrice": 135000,
   "seatGrades": ["VIP", "R"],
-  "floors": [],
+  "minFloor": null,
+  "maxFloor": null,
+  "zones": [],
+  "minRowNo": null,
+  "maxRowNo": null,
+  "minFrontNumber": null,
   "maxFrontNumber": null,
   "deliveryMethods": ["PIN", "SHIPPING"],
   "expiresAt": "2026-08-26T21:00:00+09:00"
@@ -1084,7 +1140,12 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
   "paymentMethodId": 7,
   "seatType": "RESERVED",
   "seatGrades": ["VIP", "R"],
-  "floors": [],
+  "minFloor": null,
+  "maxFloor": null,
+  "zones": [],
+  "minRowNo": null,
+  "maxRowNo": null,
+  "minFrontNumber": null,
   "maxFrontNumber": null,
   "adjacentOnly": true,
   "deliveryMethods": ["PIN", "SHIPPING"],
@@ -1146,7 +1207,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 - `status = 'ACTIVE'`가 아니면 `409 AGENT_NOT_MUTABLE`이다.
 - `version` 불일치는 `409 VERSION_CONFLICT`다.
-- `expiresAt`은 **연장 요청 시각을 기준으로** 다시 `min(now + 24h, 공연 마지막 회차 시작시각)` 이내여야 한다. 위반은 422 `EXPIRES_AT_OUT_OF_RANGE`다. 화면은 `10분 / 30분 / 1시간 / 3시간` 빠른 선택과 직접 입력을 제공한다.
+- `expiresAt`은 **연장 요청 시각을 기준으로** 다시 `min(now + 24h, 공연 마지막 회차 시작시각)` 이내여야 한다. 위반은 422 `EXPIRES_AT_OUT_OF_RANGE`다. 화면은 `1시간 연장` 버튼 하나이며 새 만료를 `min(max(현재 만료, now) + 1h, 위 상한)`으로 보낸다 — `now + 1h`로 보내면 1시간 넘게 남은 에이전트의 만료가 오히려 줄어든다. 더 늘어날 게 없으면 버튼을 막고 이유를 보여 주며, `created_at = now`로 대기 순서가 뒤로 밀린다는 것(AP-REG-004)을 버튼 옆에 적는다.
 
 부수 효과: `expires_at` 갱신, `created_at = now`, `version + 1`을 한 트랜잭션에 기록하고 커밋 이후 매칭을 다시 실행한다. 외부 호출 0회. **자동 연장은 존재하지 않는다**(AP-REG-006).
 
@@ -1200,7 +1261,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | `expiresAt` | Y | 원본의 만료시각은 이미 지났을 수 있으므로 항상 새로 지정한다. §3.2의 두 상한을 요청 시각 기준으로 검증한다 |
 | `paymentMethodId` | N | 생략하면 원본의 결제수단을 그대로 쓴다. 어느 경우든 `ACTIVE` + 식별자 확정 + 해지 지연 아님을 검증한다 |
 
-그 외 조건(`performanceId`, `sessionId`, `maxUnitPrice`, `quantity`, `seatType`, `seatGrades`, `floors`, `maxFrontNumber`, `adjacentOnly`, `deliveryMethods`, `minSellerReviewScore`)은 원본에서 그대로 복사한다. 조건을 바꾸려면 재생성 후 `PATCH`를 호출한다.
+그 외 조건(`performanceId`, `sessionId`, `maxUnitPrice`, `quantity`, `seatType`, `seatGrades`, `minFloor`, `maxFloor`, `zones`, `minRowNo`, `maxRowNo`, `minFrontNumber`, `maxFrontNumber`, `adjacentOnly`, `deliveryMethods`, `minSellerReviewScore`)은 원본에서 그대로 복사한다. 조건을 바꾸려면 재생성 후 `PATCH`를 호출한다.
 
 응답 `201 Created`
 
@@ -1208,6 +1269,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 {
   "id": 4902,
   "sourceAgentId": 4790,
+  "recreated": false,
   "status": "ACTIVE",
   "version": 0,
   "performanceId": 101,
@@ -1217,7 +1279,12 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
   "paymentMethodId": 9,
   "seatType": null,
   "seatGrades": [],
-  "floors": [],
+  "minFloor": null,
+  "maxFloor": null,
+  "zones": [],
+  "minRowNo": null,
+  "maxRowNo": null,
+  "minFrontNumber": null,
   "maxFrontNumber": null,
   "adjacentOnly": false,
   "deliveryMethods": [],
@@ -1229,13 +1296,15 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 }
 ```
 
-새 `id`, `version = 0`, 현재 시각의 새 `createdAt`으로 생성한다. **원본은 종결 상태와 `version`을 그대로 유지한다.**
+새 `id`, `version = 0`, 현재 시각의 새 `createdAt`으로 생성한다. **원본은 종결 상태와 `version`을 그대로 유지한다.** `sourceAgentId`는 이번 재생성의 원본 `agentId`이며 `agent.source_agent_id`에 저장되는 값이다 — 재생성 응답에서만 채워지는 휘발성 필드가 아니다.
 
 상태 선행조건
 
 - 원본 상태가 `PAYMENT_FAILED`, `PAYMENT_METHOD_INVALID`, `CANCELLED`, `EXPIRED` 중 하나여야 한다.
 - 그 외 상태(`ACTIVE`, `PAYMENT_PENDING`, `DONE`)는 `409 AGENT_NOT_RECREATABLE`이며 아무것도 생성하지 않는다.
 - 결제수단이 `REVOKED`·식별자 미확정·해지 지연 중이면 `409 PAYMENT_METHOD_INVALID`이며 생성하지 않는다.
+- 원본이 이미 재생성된 적이 있으면 `409 AGENT_ALREADY_RECREATED`이며 아무것도 생성하지 않는다.
+- 같은 공연에 본인의 **다른** `ACTIVE`·`PAYMENT_PENDING` 에이전트가 있으면 `409 AGENT_ALREADY_ACTIVE_FOR_PERFORMANCE`이며 아무것도 생성하지 않는다(AP-REG-010). 원본은 종결 상태라 세지 않는다. 이 거절은 원본의 재생성 1회를 쓰지 않으므로, 막던 것을 취소하면 같은 원본으로 다시 요청할 수 있다. 판정 순서와 경합 처리는 등록과 같다.
 
 부수 효과: 새 `agent` 행 커밋, 커밋 이후 에이전트 활성화 트리거로 매칭 실행. 외부 호출 0회. **자동 재생성은 존재하지 않으며 재생성은 언제나 사용자 호출이다**(AP-REG-006).
 
@@ -1248,11 +1317,66 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | 404 | `AGENT_NOT_FOUND` | 어느 사용자에게도 없는 원본 에이전트 |
 | 404 | `PAYMENT_METHOD_NOT_FOUND` | 어느 사용자에게도 없는 결제수단 |
 | 409 | `AGENT_NOT_RECREATABLE` | 원본 상태가 재생성 허용 목록에 없음 |
+| 409 | `AGENT_ALREADY_RECREATED` | 원본이 이미 재생성됨 |
+| 409 | `AGENT_ALREADY_ACTIVE_FOR_PERFORMANCE` | 같은 공연에 본인의 다른 진행 중 에이전트가 있음(AP-REG-010) |
 | 409 | `PAYMENT_METHOD_INVALID` | 결제수단 상태 불가 |
 | 409 | `IDEMPOTENCY_KEY_REUSED` | 같은 키·다른 지문 |
 | 422 | `VALIDATION_FAILED` | `expiresAt` 등 §3.2 검증 실패 |
 
-- **요구사항**: AP-REG-001, AP-REG-002, AP-REG-003, AP-REG-006, AP-REG-007, AP-MATCH-001, AP-MATCH-003, AP-PAY-004(실패 후 재등록 경로), AP-PAY-009
+- **요구사항**: AP-REG-001, AP-REG-002, AP-REG-003, AP-REG-006, AP-REG-007, AP-REG-010, AP-MATCH-001, AP-MATCH-003, AP-PAY-004(실패 후 재등록 경로), AP-PAY-009
+
+### POST /api/automatic-purchases/{agentId}/hide
+
+종결된 에이전트 하나를 **목록에서 숨긴다.** 행·상태·`version`은 바뀌지 않는다(AP-REG-011).
+
+- **액터**: `USER`
+- **소유 조건**: `agent.id = :agentId AND user_id = :authUserId`
+- **헤더**: `Authorization` 필수. 외부 호출이 없고 재요청이 같은 결과이므로 `Idempotency-Key`는 요구하지 않는다.
+- **`version`**: **요구하지 않는다.** 종결 상태에서 나가는 전이가 없어 막을 동시 수정이 없고, 숨김은 `version`을 올리지 않는다(§1.6).
+- **본문**: 없다.
+
+응답 `204 No Content`
+
+상태 선행조건
+
+- `status`가 `DONE`·`PAYMENT_FAILED`·`PAYMENT_METHOD_INVALID`·`CANCELLED`·`EXPIRED` 중 하나여야 한다.
+- `ACTIVE`·`PAYMENT_PENDING`은 `409 AGENT_NOT_HIDEABLE`이며 아무것도 바꾸지 않는다. 멈추려면 먼저 취소한다(`DELETE /api/automatic-purchases/{agentId}`).
+- 이미 숨긴 에이전트에 다시 요청하면 `204`이고 처음 숨긴 시각(`agent.hidden_at`)이 그대로 남는다.
+
+부수 효과: `agent.hidden_at = 현재 시각`. 이후 `GET /api/automatic-purchases`에 나오지 않는다. 상세 조회, 연결된 결제·주문 조회, 재생성 1회 판정(AP-REG-007)은 숨김과 무관하다 — 숨긴 원본을 재생성하면 이미 재생성한 경우 `409 AGENT_ALREADY_RECREATED`이고, 재생성본을 숨겨도 원본의 `recreated`는 참이다. 되돌리는 경로는 없다. 외부 호출 0회, 알림 없음.
+
+오류
+
+| HTTP | `code` | 조건 |
+|---|---|---|
+| 403 | `FORBIDDEN` | 타인 소유 에이전트 |
+| 404 | `AGENT_NOT_FOUND` | 어느 사용자에게도 없는 에이전트 |
+| 409 | `AGENT_NOT_HIDEABLE` | `ACTIVE`·`PAYMENT_PENDING` |
+
+- **요구사항**: AP-REG-011
+
+### POST /api/automatic-purchases/hide-ended
+
+본인의 **종결된 에이전트를 한 번에** 목록에서 숨긴다. 진행 중(`ACTIVE`·`PAYMENT_PENDING`)인 것은 남는다(AP-REG-011).
+
+- **액터**: `USER`
+- **소유 조건**: `agent.user_id = :authUserId`인 행만 대상이다.
+- **헤더**: `Authorization` 필수. `Idempotency-Key`·`version`은 요구하지 않는다(단건 숨김과 같은 이유).
+- **본문**: 없다.
+
+응답 `200 OK`
+
+```json
+{ "hiddenCount": 12 }
+```
+
+`hiddenCount`는 이번 요청으로 새로 숨긴 수다. 이미 숨긴 것과 진행 중인 것은 세지 않으므로 다시 요청하면 `0`이다. 대상은 요청 시점의 종결 에이전트이며, 화면이 받아 둔 목록 페이지와 무관하게 전부다.
+
+부수 효과: 대상 행마다 `agent.hidden_at = 현재 시각`. 상태·`version` 불변, 외부 호출 0회, 알림 없음.
+
+오류: 401.
+
+- **요구사항**: AP-REG-011
 
 ---
 
@@ -1402,7 +1526,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 1. 선점 트랜잭션: `listing FOR UPDATE` → `AVAILABLE` 확인 → `pointsUsed` 검증(`0 <= pointsUsed <= min(totalAmount, user.point_balance)`) → `listing PAYMENT_PENDING`, `payment REQUESTED`(`agent_id = NULL`. `payment_method_id`는 등록 카드로 청구할 때만 그 값이고 위젯 경로·청구액 0원은 NULL이다 — 자동구매 판별자는 `agent_id`뿐이다, AP-PAY-010) 생성. 단가·매수·거래방식·배송비·총액·`pointsUsed`를 스냅샷하고 `provider_order_id`에 **요청의 `Idempotency-Key`를 그대로** 적어 커밋한다(위 `orderId` 절). **`pointsUsed = totalAmount`(카드 청구액 0원)면 토스 확정 호출 자체를 건너뛰고 바로 3번으로 간다** — 이 경우 `paymentKey`도 받지 않는다.
 2. `provider_idempotency_key`를 커밋한 뒤 DB 트랜잭션 밖에서 승인을 **정확히 한 번** 호출한다 — 위젯 경로는 `POST /v1/payments/confirm(paymentKey, orderId = provider_order_id, amount = totalAmount - pointsUsed)`, 등록 카드 경로는 `POST /v1/billing/{billingKey}(customerKey, orderId = provider_order_id, amount = totalAmount - pointsUsed)`다. 빌링키는 결제수단 검증이 읽은 값을 그대로 쓰고 어떤 응답·로그에도 싣지 않는다(§1.8). 카드 청구액이 0원이면 이 단계 자체가 없다.
 3. 결과 트랜잭션: 성공(또는 카드 청구액 0원) → `payment SUCCEEDED` + `order PAID` + `listing SOLD` 원자적 기록. 카드로 낸 경우 응답의 `paymentKey`를 `payment.provider_payment_key`에 저장. `pointsUsed > 0`이면 같은 트랜잭션에서 `point_transaction`(`-pointsUsed`, `PURCHASE_REDEMPTION`)을 기록하고 `user.point_balance`를 갱신한다(`ESCROW-PT-005`). 명확한 실패 → `payment FAILED` + `listing AVAILABLE`, 포인트는 차감하지 않는다. 불명확 → `payment UNKNOWN`(`unknown_since` 기록) 후 §4.3의 공통 대사 경로로 넘어간다(이 경우도 포인트는 아직 차감하지 않고 대사 확정 시점에 처리한다).
-4. 알림은 결과 트랜잭션 안에 저장하고, 발송은 트랜잭션 밖 스케줄러가 수행한다(AP-NOTIFY-001·002).
+4. 알림은 결과 트랜잭션 안에 저장하고, 발송은 트랜잭션 밖 스케줄러가 수행한다(AP-NOTIFY-001·002). 성공 확정은 **구매자 결제 완료 알림과 판매자 판매 알림 두 건**이며, 판매자 알림은 결제 스냅샷 금액과 티켓 전달 안내를 담는다(AP-NOTIFY-004). 더치 매물이면 그 금액이 체결 시각의 하락가다.
 5. 유실 응답 복구는 §4.3과 동일하다 — 같은 `provider_idempotency_key` 재시도가 1차, `GET /v1/payments/orders/{provider_order_id}` 조회가 보조 수단이다. **원 승인은 어떤 경우에도 재전송하지 않는다.**
 6. 이 주문이 나중에 전액 환불되면(판매자 취소 등) 3번에서 차감했던 `pointsUsed`만큼 `point_transaction`(`+pointsUsed`, `REDEMPTION_REVERSED`)으로 그대로 복원한다(`ESCROW-PT-005`). 카드로 낸 부분은 그 금액만 토스 취소하면 되므로 서로 겹치지 않는다.
 
@@ -1429,7 +1553,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | 422 | `VALIDATION_FAILED` | 값 검증 실패 |
 | 503 | `PROVIDER_UNAVAILABLE` | 원 요청 미도달이 확인된 연결 실패. `payment FAILED`, `listing AVAILABLE` |
 
-- **요구사항**: AP-PAY-010, AP-PAY-009, AP-MATCH-007, AP-MATCH-008, AP-PAY-001, AP-PAY-003, AP-PAY-004, AP-PAY-005, AP-ORDER-001, ESCROW-PT-005
+- **요구사항**: AP-PAY-010, AP-PAY-009, AP-MATCH-007, AP-MATCH-008, AP-PAY-001, AP-PAY-003, AP-PAY-004, AP-PAY-005, AP-NOTIFY-004, AP-ORDER-001, ESCROW-PT-005
 
 ### POST /api/price-offers/{priceOfferId}/purchase
 
@@ -1488,7 +1612,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 오류: 수동구매의 오류 집합(`POINTS_INSUFFICIENT`·`PAYMENT_SOURCE_INVALID`와 결제수단 404·403·409 포함)에서 `PRICE_CHANGED`·`SELF_PURCHASE_FORBIDDEN`을 제외하고 `403 FORBIDDEN`(타인의 가격제안), `404 PRICE_OFFER_NOT_FOUND`(어느 사용자에게도 없음), `409 PRICE_OFFER_NOT_PAYABLE`, `409 RESERVATION_EXPIRED`를 더한다.
 
-- **요구사항**: AP-MATCH-001(예약 만료 트리거), AP-MATCH-008, AP-PAY-001, AP-PAY-005, AP-PAY-009, AP-PAY-010, AP-ORDER-001, ESCROW-PT-005
+- **요구사항**: AP-MATCH-001(예약 만료 트리거), AP-MATCH-008, AP-PAY-001, AP-PAY-005, AP-PAY-009, AP-PAY-010, AP-NOTIFY-004, AP-ORDER-001, ESCROW-PT-005
 
 ### GET /api/orders/{orderId}
 
@@ -1538,7 +1662,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 - `autoConfirmAt`은 `performance_session.starts_at + 24h`로 계산한 파생값이며 별도 컬럼이 아니다. 거래방식과 판매자의 발송 표시 시각은 이 값을 바꾸지 않는다(AP-ORDER-003).
 - `settlement`는 판매자와 `ADMIN`에게만, `refund`는 구매자와 `ADMIN`에게만 노출한다. 각각 §1.13의 노출 상태(`REQUESTED`·`AWAITING_RESULT`·`SUCCEEDED`·`FAILED`·`UNDER_REVIEW`)를 쓴다.
-- `allowedActions`는 §1.13의 허용 다음 행동을 요청자 역할로 필터한 값이다. 판매자 시점의 `PAID`는 `["MARK_TICKET_SENT", "CANCEL"]`, `TICKET_SENT`는 `[]`다.
+- `allowedActions`는 §1.13의 허용 다음 행동을 요청자 역할로 필터한 값이다. 판매자 시점의 `PAID`는 `["MARK_TICKET_SENT", "CANCEL"]`, `TICKET_SENT`는 `[]`다. 구매자 시점의 `PAID`에는 `MARK_TICKET_RECEIVED`(아래 `POST /api/orders/{orderId}/ticket-received`)가 들어간다.
 - `unitPrice`는 `` `order`.price `` 컬럼의 API 표기다(§1.9).
 - 빌링키·제공자 멱등키·주문 식별자·결제 키·취소 키, 그리고 SSAFY 경계의 기관거래고유번호·내부 요청 ID·제공자 거래 식별자는 어떤 역할에도 노출하지 않는다.
 
@@ -1620,6 +1744,54 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 - **요구사항**: AP-ORDER-001, AP-ORDER-003, AP-NOTIFY-001
 
+### POST /api/orders/{orderId}/ticket-received
+
+판매자가 발송 표시를 빠뜨린 주문에 구매자가 티켓 수령을 기록한다. 결과는 `POST /api/orders/{orderId}/ticket-sent`와 같은 `PAID → TICKET_SENT`이며, 구매확정이 아니다.
+
+- **액터**: `USER`(구매자)
+- **소유 조건**: `order.buyer_id = :authUserId`. 판매자·제3자 호출은 403 `FORBIDDEN`이고, 존재하지 않는 `orderId`는 404 `ORDER_NOT_FOUND`다.
+- **헤더**: `Authorization` 필수. 외부 호출·정산·환불 생성이 없으므로 `Idempotency-Key`는 요구하지 않는다(§1.6).
+- **`version`**: 필수
+- **경로 파라미터**: `orderId` — `` `order`.id ``.
+
+요청
+
+```json
+{ "version": 0 }
+```
+
+| 필드 | 필수 | 검증 |
+|---|---|---|
+| `version` | Y | 정수. 없으면 400 `VERSION_REQUIRED`, 현재 `` `order`.version ``과 다르면 409 `VERSION_CONFLICT` |
+
+스키마에 없는 필드가 실리면 400 `MALFORMED_REQUEST`다(요구사항 §1.2 (a)).
+
+응답 `200 OK` — `POST /api/orders/{orderId}/ticket-sent`와 같은 모양이다.
+
+```json
+{ "id": 9107, "status": "TICKET_SENT", "version": 1, "autoConfirmAt": "2026-08-29T20:00:00+09:00" }
+```
+
+상태·version 선행조건: 검사 순서는 주문 존재(404) → 구매자 본인(403) → `version`(400·409) → 상태다. `status = 'PAID'`만 허용하며, 그 밖의 상태(판매자가 이미 표시한 `TICKET_SENT` 포함)는 409 `ORDER_NOT_MUTABLE`이고 상태를 바꾸지 않는다.
+
+멱등성: `Idempotency-Key`가 없으므로 응답 재생도 없다. 중복 요청은 `version`이 막는다 — 첫 요청이 `version`을 올리므로 같은 본문의 재전송은 409 `VERSION_CONFLICT`, 새 `version`으로 다시 보내면 상태가 이미 `TICKET_SENT`라 409 `ORDER_NOT_MUTABLE`이다. 어느 쪽도 상태·알림을 다시 만들지 않는다. 응답을 잃은 클라이언트는 `GET /api/orders/{orderId}`로 결과를 확인한다.
+
+부수 효과: `status = TICKET_SENT`, `version + 1`. `settlement`을 만들지 않고 구매확정도 아니다. `autoConfirmAt`은 바뀌지 않는다(AP-ORDER-003). 판매자에게 알림(`ORDER_TICKET_RECEIVED`)을 결과 트랜잭션 안에 저장하고, 발송은 트랜잭션 밖 스케줄러가 수행한다(AP-NOTIFY-001). 이후 구매자 `allowedActions`는 `TICKET_SENT`의 값(`["CONFIRM", "OPEN_DISPUTE"]`)이 된다.
+
+오류
+
+| `code` | HTTP | 발생 조건 |
+|---|---|---|
+| `UNAUTHENTICATED` | 401 | 토큰 없음·만료 |
+| `VERSION_REQUIRED` | 400 | 본문에 `version` 없음 |
+| `MALFORMED_REQUEST` | 400 | 스키마에 없는 필드, JSON 해석 실패 |
+| `FORBIDDEN` | 403 | 그 주문의 구매자가 아님 |
+| `ORDER_NOT_FOUND` | 404 | `orderId`에 해당하는 주문 없음 |
+| `VERSION_CONFLICT` | 409 | `version` 불일치(같은 요청의 재전송 포함) |
+| `ORDER_NOT_MUTABLE` | 409 | `status ≠ PAID` |
+
+- **요구사항**: ESCROW-STATE-010, ESCROW-STATE-001, AP-ORDER-001, AP-ORDER-003, AP-NOTIFY-001
+
 ### POST /api/orders/{orderId}/confirm
 
 구매자가 구매확정한다. **`settlement`을 만드는 명령이므로 `version`과 `Idempotency-Key`를 모두 요구한다.**
@@ -1652,7 +1824,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 상태·version 선행조건
 
-- `status ∈ {PAID, TICKET_SENT}`여야 한다. 그 외는 409 `ORDER_NOT_MUTABLE`이다.
+- `status = TICKET_SENT`여야 한다(`ESCROW-STATE-002`). `PAID`를 포함한 그 외는 409 `ORDER_NOT_MUTABLE`이다. 판매자가 전달을 표시하지 않은 주문은 구매자가 먼저 `POST /api/orders/{orderId}/ticket-received`로 수령을 기록한다.
 - 해당 주문에 `OPEN` 분쟁이 있으면 409 `ORDER_DISPUTED`다. 분쟁은 자동확정과 정산을 중단한다.
 - `version` 불일치는 409 `VERSION_CONFLICT`다.
 
@@ -1919,13 +2091,13 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 - `SUCCEEDED`: 한 트랜잭션에서 `payment SUCCEEDED` + `order PAID` + `listing SOLD` + (자동구매면) `agent DONE`을 기록한다. AP-PAY-003과 동일한 결과다. 수동·제안 결제(`agent_id = NULL`)는 에이전트 전이가 없다.
 - `FAILED`: 한 트랜잭션에서 `payment FAILED` + `listing AVAILABLE` + (자동구매면) `agent PAYMENT_FAILED`를 기록한다. AP-PAY-004와 동일한 결과이며, 커밋 이후 그 매물에 대해 다음 후보 매칭을 실행한다.
 - **새 승인 호출은 없다.** `payment`는 `financial_operation`을 쓰지 않으므로(§1.7) 이 명령이 확정하는 것은 `payment.status` 자체다. 근거는 관리자가 `GET /v1/payments/orders/{provider_order_id}` 조회나 제공자 콘솔의 out-of-band 증빙으로 확보한다 — 자동구매·수동구매·가격제안 세 경로 모두 같은 조회 API를 쓴다(§4.3).
-- 구매자 알림을 저장하고, 발송은 트랜잭션 밖 스케줄러가 수행한다(AP-NOTIFY-001, AP-NOTIFY-003 — 제공자 비밀값 없이 상태와 다음 행동만).
+- 구매자 알림을 저장하고, 발송은 트랜잭션 밖 스케줄러가 수행한다(AP-NOTIFY-001, AP-NOTIFY-003 — 제공자 비밀값 없이 상태와 다음 행동만). `SUCCEEDED` 판정은 체결이 그때 성립하므로 판매자 판매 알림도 함께 저장한다(AP-NOTIFY-004).
 
 멱등 동작: 같은 키·같은 지문은 원 응답 재생, 다른 지문은 409 `IDEMPOTENCY_KEY_REUSED`다.
 
 오류: 403 `FORBIDDEN`, 404 `PAYMENT_NOT_FOUND`, 409 `PAYMENT_NOT_REVIEWABLE`, 409 `VERSION_CONFLICT`, 409 `IDEMPOTENCY_KEY_REUSED`, 422 `VALIDATION_FAILED`, 400 `VERSION_REQUIRED`, 400 `IDEMPOTENCY_KEY_REQUIRED`.
 
-- **요구사항**: AP-REC-001, AP-PAY-003, AP-PAY-004, AP-PAY-007, AP-NOTIFY-003
+- **요구사항**: AP-REC-001, AP-PAY-003, AP-PAY-004, AP-PAY-007, AP-NOTIFY-003, AP-NOTIFY-004
 
 ### POST /api/admin/disputes/{disputeId}/resolve
 
@@ -1948,6 +2120,8 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 ```
 
 `resolution`은 `BUYER_WON` 또는 `SELLER_WON`뿐이다. 부분환불·분쟁 상담 같은 제3의 판정은 존재하지 않는다.
+
+`note`는 선택 판정 근거다. 공백만 입력하면 저장하지 않으며, 앞뒤 공백을 제거한 뒤 최대 500자까지 허용한다. 저장된 메모와 `resolvedBy`는 관리자 분쟁 상세에만 노출하고 `resolvedAt`은 거래 당사자 상세에도 노출한다.
 
 응답 `200 OK` — `BUYER_WON` (사유가 `FALSE_ADJACENCY`이고 판매자의 두 번째 확정 위반)
 
@@ -1999,7 +2173,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 부수 효과 — `BUYER_WON`
 
-1. 한 트랜잭션에서 `dispute RESOLVED`(`resolution`, `resolved_by`, `resolved_at`, `version + 1`), `order REFUND_PENDING`(`version + 1`), `refund REQUESTED`(`cause = DISPUTE_BUYER_WON`, `amount = order.total_amount`, `provider_idempotency_key` 커밋)를 기록한다. 상품금액과 배송비 전액이며 판매자에게 정산하지 않는다.
+1. 한 트랜잭션에서 `dispute RESOLVED`(`resolution`, `resolution_note`, `resolved_by`, `resolved_at`, `version + 1`), `order REFUND_PENDING`(`version + 1`), `refund REQUESTED`(`cause = DISPUTE_BUYER_WON`, `amount = order.total_amount`, `provider_idempotency_key` 커밋)를 기록한다. 상품금액과 배송비 전액이며 판매자에게 정산하지 않는다.
 2. `reason = FALSE_ADJACENCY`인 경우에만 제재를 같은 트랜잭션에 기록한다.
    - `seller_violation`을 `sequence_no = 기존 확정 횟수 + 1`로 삽입한다(`ux_seller_violation_dispute`가 한 분쟁의 이중 제재를 막는다).
    - 1회는 7일, 2회는 30일 `TEMPORARILY_SUSPENDED`(`sell_suspended_until` 기록), 3회 이상은 `PERMANENTLY_SUSPENDED`(`sell_suspended_until` NULL)다.
@@ -2022,7 +2196,7 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 
 오류: 403 `FORBIDDEN`, 404 `DISPUTE_NOT_FOUND`, 409 `DISPUTE_NOT_OPEN`, 409 `ORDER_NOT_MUTABLE`, 409 `VERSION_CONFLICT`, 409 `IDEMPOTENCY_KEY_REUSED`, 422 `VALIDATION_FAILED`(`resolution`·`note`), 400 `VERSION_REQUIRED`, 400 `IDEMPOTENCY_KEY_REQUIRED`.
 
-- **요구사항**: AP-ORDER-006, AP-ORDER-007, AP-ORDER-008, AP-PAY-011, AP-MATCH-005, AP-NOTIFY-001
+- **요구사항**: AP-ORDER-006, AP-ORDER-007, AP-ORDER-008, AP-PAY-011, AP-MATCH-005, AP-NOTIFY-001, ESCROW-DISPUTE-007
 
 ### POST /api/admin/settlements/{settlementId}/reconcile
 
@@ -2167,19 +2341,19 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | 4 | `DELETE /api/payment-methods/{paymentMethodId}` | USER | AP-REG-005, AP-REG-008, AP-NOTIFY-001 |
 | 5 | `POST /api/linked-accounts` | USER | AP-REG-008, AP-ORDER-004 |
 | 6 | `POST /api/linked-accounts/{linkedAccountId}/verify` | USER | AP-REG-008, AP-NOTIFY-001 |
-| 7 | `POST /api/automatic-purchases` | USER | AP-REG-001, AP-REG-002, AP-REG-003, AP-MATCH-001, AP-MATCH-003, AP-MATCH-005, AP-MATCH-006, AP-MATCH-007, AP-PAY-009 |
-| 8 | `GET /api/automatic-purchases` | USER | AP-REG-005, AP-NOTIFY-003 |
-| 9 | `GET /api/automatic-purchases/{agentId}` | USER | AP-REG-005, AP-PAY-005, AP-PAY-007, AP-NOTIFY-003 |
+| 7 | `POST /api/automatic-purchases` | USER | AP-REG-001, AP-REG-002, AP-REG-003, AP-REG-010, AP-MATCH-001, AP-MATCH-003, AP-MATCH-005, AP-MATCH-006, AP-MATCH-007, AP-PAY-009 |
+| 8 | `GET /api/automatic-purchases` | USER | AP-REG-005, AP-REG-011, AP-NOTIFY-003 |
+| 9 | `GET /api/automatic-purchases/{agentId}` | USER | AP-REG-005, AP-REG-011, AP-PAY-005, AP-PAY-007, AP-NOTIFY-003 |
 | 10 | `PATCH /api/automatic-purchases/{agentId}` | USER | AP-REG-003, AP-REG-004, AP-REG-005, AP-MATCH-001, AP-MATCH-003, AP-MATCH-006 |
 | 11 | `POST /api/automatic-purchases/{agentId}/extend` | USER | AP-REG-003, AP-REG-004, AP-REG-005, AP-REG-006, AP-MATCH-001, AP-MATCH-003 |
 | 12 | `DELETE /api/automatic-purchases/{agentId}` | USER | AP-REG-005, AP-REG-006 |
-| 13 | `POST /api/automatic-purchases/{agentId}/recreate` | USER | AP-REG-001, AP-REG-002, AP-REG-003, AP-REG-006, AP-REG-007, AP-MATCH-001, AP-MATCH-003, AP-PAY-004, AP-PAY-009 |
-| 14 | `POST /api/listings/{listingId}/purchase` | USER | AP-MATCH-007, AP-MATCH-008, AP-PAY-001, AP-PAY-003, AP-PAY-004, AP-PAY-005, AP-PAY-009, AP-PAY-010, AP-ORDER-001, ESCROW-PT-005 |
-| 15 | `POST /api/price-offers/{priceOfferId}/purchase` | USER | AP-MATCH-001, AP-MATCH-008, AP-PAY-001, AP-PAY-005, AP-PAY-009, AP-PAY-010, AP-ORDER-001, ESCROW-PT-005 |
+| 13 | `POST /api/automatic-purchases/{agentId}/recreate` | USER | AP-REG-001, AP-REG-002, AP-REG-003, AP-REG-006, AP-REG-007, AP-REG-010, AP-MATCH-001, AP-MATCH-003, AP-PAY-004, AP-PAY-009 |
+| 14 | `POST /api/listings/{listingId}/purchase` | USER | AP-MATCH-007, AP-MATCH-008, AP-PAY-001, AP-PAY-003, AP-PAY-004, AP-PAY-005, AP-PAY-009, AP-PAY-010, AP-NOTIFY-004, AP-ORDER-001, ESCROW-PT-005 |
+| 15 | `POST /api/price-offers/{priceOfferId}/purchase` | USER | AP-MATCH-001, AP-MATCH-008, AP-PAY-001, AP-PAY-005, AP-PAY-009, AP-PAY-010, AP-NOTIFY-004, AP-ORDER-001, ESCROW-PT-005 |
 | 16 | `GET /api/orders/{orderId}` | USER·ADMIN | AP-PAY-003, AP-NOTIFY-003, AP-ORDER-001, AP-ORDER-003 |
 | 17 | `GET /api/payments/{paymentId}` | USER·ADMIN | AP-PAY-005, AP-PAY-007, AP-NOTIFY-003, AP-ORDER-007 |
 | 18 | `GET /api/admin/payments/review-required` | ADMIN | AP-PAY-007, AP-REC-001 |
-| 19 | `POST /api/admin/payments/{paymentId}/reconcile` | ADMIN | AP-PAY-003, AP-PAY-004, AP-PAY-007, AP-REC-001, AP-NOTIFY-003 |
+| 19 | `POST /api/admin/payments/{paymentId}/reconcile` | ADMIN | AP-PAY-003, AP-PAY-004, AP-PAY-007, AP-REC-001, AP-NOTIFY-003, AP-NOTIFY-004 |
 | 20 | `POST /api/orders/{orderId}/ticket-sent` | USER(판매자) | AP-NOTIFY-001, AP-ORDER-001, AP-ORDER-003 |
 | 21 | `POST /api/orders/{orderId}/confirm` | USER(구매자) | AP-NOTIFY-001, AP-ORDER-001, AP-ORDER-002, AP-ORDER-004, AP-ORDER-008 |
 | 22 | `POST /api/orders/{orderId}/cancel` | USER(판매자) | AP-NOTIFY-001, AP-ORDER-001, AP-ORDER-005, AP-ORDER-007, AP-ORDER-008, AP-PAY-011, ESCROW-PT-001, ESCROW-PT-002, ESCROW-PT-003 |
@@ -2187,6 +2361,9 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | 24 | `POST /api/admin/disputes/{disputeId}/resolve` | ADMIN | AP-MATCH-005, AP-NOTIFY-001, AP-ORDER-006, AP-ORDER-007, AP-ORDER-008, AP-PAY-011 |
 | 25 | `POST /api/admin/settlements/{settlementId}/reconcile` | ADMIN | AP-REC-001, AP-ORDER-004, AP-ORDER-008 |
 | 26 | `POST /api/admin/refunds/{refundId}/reconcile` | ADMIN | AP-PAY-008, AP-REC-001, AP-ORDER-007, AP-ORDER-008, AP-PAY-011 |
+| 27 | `POST /api/orders/{orderId}/ticket-received` | USER(구매자) | AP-NOTIFY-001, AP-ORDER-001, AP-ORDER-003, ESCROW-STATE-010 |
+| 28 | `POST /api/automatic-purchases/{agentId}/hide` | USER | AP-REG-011 |
+| 29 | `POST /api/automatic-purchases/hide-ended` | USER | AP-REG-011 |
 
 ### 6.2 내부 트리거(엔드포인트 없음)
 
@@ -2229,6 +2406,8 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | AP-REG-006 | 11, 12, 13 | — | 사용자 |
 | AP-REG-007 | 13 | — | 사용자 |
 | AP-REG-008 | 1, 2, 3, 4, 5, 6 | 지연 해지 마무리 | 사용자 |
+| AP-REG-010 | 7, 13 | — | 사용자 |
+| AP-REG-011 | 8, 9, 28, 29 | — | 사용자 |
 | AP-MATCH-001 | 7, 10, 11, 13, 15 | 더치 틱, 복구 스캔, 예약 만료 | 사용자 + 내부 |
 | AP-MATCH-002 | — | 매물 등록·수정 트리거 매칭 | 내부 |
 | AP-MATCH-003 | 7, 10, 11, 13 | 복구 스캔 | 사용자 + 내부 |
@@ -2252,12 +2431,13 @@ JSON `camelCase`는 ERD `snake_case` 컬럼과 1:1로 대응한다(`maxUnitPrice
 | AP-REC-001 | 18, 19, 25, 26 | — | 관리자 |
 | AP-REC-002 | — | 서버 재시작 복구, 지연 승인 재개 | 내부 |
 | AP-REC-003 | — | 에이전트 만료 | 내부 |
-| AP-NOTIFY-001 | 1, 4, 6, 20, 21, 22, 23, 24 | 알림 저장과 발송 | 내부 |
+| AP-NOTIFY-001 | 1, 4, 6, 20, 21, 22, 23, 24, 27 | 알림 저장과 발송 | 내부 |
 | AP-NOTIFY-002 | — | 알림 저장과 발송 | 내부 |
 | AP-NOTIFY-003 | 1, 8, 9, 16, 17, 19 | 알림 저장과 발송 | 내부(노출 규칙은 응답에도 적용) |
-| AP-ORDER-001 | 14, 15, 16, 20, 21, 22 | — | 사용자 |
+| AP-NOTIFY-004 | 14, 15, 19 | 매물 등록·수정 트리거 매칭, 더치 틱, 결과 트랜잭션 | 사용자 + 내부 |
+| AP-ORDER-001 | 14, 15, 16, 20, 21, 22, 27 | — | 사용자 |
 | AP-ORDER-002 | 21 | 자동 구매확정 | 사용자 + 내부 |
-| AP-ORDER-003 | 16, 20, 23 | 자동 구매확정 | 내부 |
+| AP-ORDER-003 | 16, 20, 23, 27 | 자동 구매확정 | 내부 |
 | AP-ORDER-004 | 5, 21, 25 | 정산 이체 실행·복구 | 사용자 + 내부 |
 | AP-ORDER-005 | 22 | — | 사용자 |
 | AP-ORDER-006 | 23, 24 | 판매 정지 만료 | 관리자 + 내부 |

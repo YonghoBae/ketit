@@ -35,6 +35,7 @@ const profile: UserProfile = {
   sellerCancelledOrderCount: 0,
   reactivationPendingListingCount: 0,
   version: 0,
+  profileImageUrl: null,
 }
 
 beforeEach(() => {

@@ -88,6 +88,19 @@ class WebPushChannelTest {
     }
 
     @Test
+    @DisplayName("한 기기라도 성공하면 성공한 기기에 같은 알림을 재시도하지 않는다")
+    void doesNotRetryWholeDeliveryAfterPartialSuccess() {
+        PushSubscription delivered = PushSubscription.create(USER, "https://ok", "k1", "a1");
+        PushSubscription failed = PushSubscription.create(USER, "https://fail", "k2", "a2");
+        when(subscriptions.findByUserId(USER)).thenReturn(List.of(delivered, failed));
+        when(sender.send(any(), anyString())).thenReturn(201, 503);
+
+        channel.send(USER, delivery());
+
+        verify(sender, times(2)).send(any(), anyString());
+    }
+
+    @Test
     @DisplayName("payload에 제목·본문·경로·태그를 담는다")
     void payloadCarriesTitleBodyPathTag() {
         PushSubscription alive = PushSubscription.create(USER, "https://alive", "k", "a");

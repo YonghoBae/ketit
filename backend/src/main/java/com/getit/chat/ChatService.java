@@ -2,6 +2,7 @@ package com.getit.chat;
 
 import com.getit.chat.dto.ChatResponses.*;
 import com.getit.common.error.ApiException;
+import com.getit.common.error.ClientRequestMessages;
 import com.getit.common.error.ErrorCode;
 import com.getit.common.page.CursorPage;
 import com.getit.common.time.Kst;
@@ -31,11 +32,12 @@ public class ChatService {
     private final ChatImageStorage storage;
     private final ChatEventPublisher events;
     private final NotificationService notifications;
+    private final ChatRoomPresenceRegistry presence;
 
     public ChatService(ChatRoomRepository rooms, ChatMessageRepository messages,
                        ChatMessageImageRepository images, ChatQueryRepository queries,
                        ChatCursorCodec cursors, ChatImageStorage storage, ChatEventPublisher events,
-                       NotificationService notifications) {
+                       NotificationService notifications, ChatRoomPresenceRegistry presence) {
         this.rooms = rooms;
         this.messages = messages;
         this.images = images;
@@ -44,17 +46,18 @@ public class ChatService {
         this.storage = storage;
         this.events = events;
         this.notifications = notifications;
+        this.presence = presence;
     }
 
     public void requireMember(long roomId, long userId) { queries.require(roomId).requireMember(userId); }
 
-    public CursorPage<RoomItem> rooms(long userId, String role, String cursor, String rawLimit) {
+    public CursorPage<RoomItem> rooms(long userId, String role, boolean hidden, String cursor, String rawLimit) {
         if (role != null && !Set.of("BUYER", "SELLER").contains(role)) {
             throw ChatErrors.invalid("role", "BUYER 또는 SELLER여야 합니다.");
         }
         int limit = limit(rawLimit);
-        String scope = "rooms:" + userId + ":" + (role == null ? "ALL" : role);
-        var rows = queries.rooms(userId, role, cursors.decode(cursor, scope), limit + 1);
+        String scope = "rooms:" + userId + ":" + (role == null ? "ALL" : role) + ":" + (hidden ? "HIDDEN" : "VISIBLE");
+        var rows = queries.rooms(userId, role, hidden, cursors.decode(cursor, scope), limit + 1);
         boolean hasNext = rows.size() > limit;
         var page = rows.subList(0, Math.min(limit, rows.size()));
         var items = page.stream().map(row -> {
@@ -64,7 +67,7 @@ public class ChatService {
             LastMessage last = row.messageId() == null ? null : new LastMessage(row.messageId(), row.type(),
                     "IMAGE".equals(row.type()) ? "사진 " + row.imageCount() + "장" : row.text(),
                     Kst.at(row.messageTime()));
-            return new RoomItem(c.roomId(), c.listingId(), c.title(), title, c.nickname(userId),
+            return new RoomItem(c.roomId(), c.listingId(), c.title(), title, c.nickname(userId), c.imageUrl(userId),
                     c.isBuyer(userId) ? c.sellerScore() : c.buyerScore(), c.role(userId), c.orderId(),
                     row.unreadCount(), canHide(c), last);
         }).toList();
@@ -75,8 +78,8 @@ public class ChatService {
         var c = queries.require(roomId);
         c.requireMember(userId);
         return new RoomDetail(roomId, c.listingId(), c.listingType(), c.listingStatus(), c.unitPrice(),
-                c.faceValue(), c.quantity(), c.buyerId(), c.sellerId(), c.nickname(userId), c.role(userId),
-                c.orderId(), unread(roomId, c.read(userId)), c.read(userId), Kst.at(c.createdAt()));
+                c.faceValue(), c.quantity(), c.buyerId(), c.sellerId(), c.nickname(userId), c.imageUrl(userId),
+                c.role(userId), c.orderId(), unread(roomId, c.read(userId)), c.read(userId), Kst.at(c.createdAt()));
     }
 
     public CursorPage<Message> messages(long roomId, long userId, String rawAfter, String cursor, String rawLimit) {
@@ -125,6 +128,7 @@ public class ChatService {
         }
         // 방 단위로 전송·읽음 갱신을 직렬화한다. 생성 ID와 커밋 순서가 뒤바뀌지 않는다.
         ChatRoom room = rooms.findLockedById(roomId).orElseThrow(ChatErrors::roomNotFound);
+        room.restoreForNewMessage();
         ChatMessage message = messages.saveAndFlush(ChatMessage.create(roomId, userId, type, text));
         List<Image> savedImages = new ArrayList<>();
         for (int i = 0; i < validated.size(); i++) {
@@ -135,12 +139,32 @@ public class ChatService {
         room.advanceRead(room.getBuyerId() == userId, message.getId());
         var response = new Message(message.getId(), roomId, userId, type, text, List.copyOf(savedImages),
                 Kst.at(message.getCreatedAt()));
-        long recipientId = context.isBuyer(userId) ? context.sellerId() : context.buyerId();
+        notifyCounterpart(roomId, context, userId, type, text);
+        events.afterCommit(response);
+        return response;
+    }
+
+    /**
+     * 상대가 이 방을 보고 있지 않을 때만 알린다({@code OFFER-CHAT-012}).
+     *
+     * <p>보고 있는 사람에게는 {@link ChatEventPublisher}가 이미 WebSocket으로 즉시 전달했다
+     * ({@code OFFER-CHAT-009}). 거기에 푸시를 더하면 화면에 떠 있는 메시지를 폰이 한 번 더
+     * 알리고, 읽고 있는 메시지가 알림함에 안 읽음으로 쌓인다.
+     *
+     * <p><b>판정은 방 단위다.</b> 앱을 닫았든 다른 방을 보고 있든 홈 화면에 있든 알린다 —
+     * 회원 단위로 보면 앱을 켜 두고 다른 방을 보는 동안 온 메시지를 알 수 없다.
+     *
+     * <p>전송 트랜잭션 안에서 부른다. 맵 조회뿐이라 트랜잭션을 붙잡고 있지 않는다.
+     */
+    private void notifyCounterpart(long roomId, ChatQueryRepository.Context context, long senderId,
+                                   String type, String text) {
+        long recipientId = context.isBuyer(senderId) ? context.sellerId() : context.buyerId();
+        if (presence.isViewing(roomId, recipientId)) {
+            return;
+        }
         String body = "IMAGE".equals(type) ? "사진을 보냈어요." : preview(text);
         notifications.notifyChatMessage(recipientId, roomId,
                 context.nickname(recipientId) + "님의 새 메시지", body);
-        events.afterCommit(response);
-        return response;
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -150,7 +174,7 @@ public class ChatService {
         JsonNode id = payload.get("lastReadMessageId");
         if (id != null && !id.isNull() && !id.isIntegralNumber()) { throw ChatErrors.malformed(); }
         if (id == null || !id.canConvertToLong() || id.asLong() <= 0) {
-            throw ChatErrors.invalid("lastReadMessageId", "양의 정수가 필요합니다.");
+            throw ChatErrors.invalid("lastReadMessageId", ClientRequestMessages.ACTION_RELOAD);
         }
         ChatRoom room = rooms.findLockedById(roomId).orElseThrow(ChatErrors::roomNotFound);
         if (!messages.existsByIdAndRoomId(id.asLong(), roomId)) {
@@ -160,11 +184,26 @@ public class ChatService {
         boolean buyer = room.getBuyerId() == userId;
         room.advanceRead(buyer, id.asLong());
         long effective = room.lastRead(buyer);
+        clearChatNotifications(roomId, userId, effective);
         return new Read(roomId, buyer ? "BUYER" : "SELLER", effective, unread(roomId, effective));
     }
 
     /**
-     * 화면의 '삭제'. 방도 메시지도 지우지 않고 요청자 목록에서만 감춘다(OFFER-CHAT-011).
+     * 읽은 데까지의 채팅 알림을 알림함에서도 읽음으로 한다({@code OFFER-CHAT-013}).
+     *
+     * <p>방을 다 읽었으면 그 방 알림 전부, 아직 안 읽은 메시지가 남았으면 그 첫 메시지보다 먼저
+     * 생긴 알림만이다. 뒤처진 읽음 요청이 아직 못 본 메시지의 알림까지 지우지 않게 한다.
+     * 같은 트랜잭션이라 읽음 마커가 롤백되면 이것도 되돌아간다.
+     */
+    private void clearChatNotifications(long roomId, long userId, long lastRead) {
+        Instant createdBefore = messages.findFirstByRoomIdAndIdGreaterThanOrderByIdAsc(roomId, lastRead)
+                .map(ChatMessage::getCreatedAt).orElse(null);
+        notifications.markChatRoomRead(userId, roomId, createdBefore);
+    }
+
+    /**
+     * 화면의 '삭제'. 지금은 요청자 목록에서만 감추고, 행은 양쪽이 모두 삭제한 지 30일이 지나면
+     * {@link ChatRetentionScheduler}가 지운다(OFFER-CHAT-011).
      * 거래가 끝난 방만 감출 수 있다 — 진행 중인 주문의 주소·PIN 전달이 이 방으로 오기 때문이다.
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -174,6 +213,14 @@ public class ChatService {
         if (!canHide(c)) { throw ChatErrors.orderInProgress(); }
         ChatRoom room = rooms.findLockedById(roomId).orElseThrow(ChatErrors::roomNotFound);
         room.hide(c.isBuyer(userId), Instant.now());
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void restore(long roomId, long userId) {
+        var c = queries.require(roomId);
+        c.requireMember(userId);
+        ChatRoom room = rooms.findLockedById(roomId).orElseThrow(ChatErrors::roomNotFound);
+        room.restore(c.isBuyer(userId));
     }
 
     public record ImageDownload(Resource resource, String mimeType, int size) { }
@@ -208,7 +255,7 @@ public class ChatService {
     private static int limit(String value) {
         if (value == null) { return 20; }
         long limit = positive(value, "limit");
-        if (limit > 100) { throw ChatErrors.invalid("limit", "1~100이어야 합니다."); }
+        if (limit > 100) { throw ChatErrors.invalid("limit", ClientRequestMessages.LIST_RELOAD); }
         return (int) limit;
     }
     private static long positive(String value, String field) {
@@ -218,7 +265,7 @@ public class ChatService {
             if (number < 1) { throw new NumberFormatException(); }
             return number;
         } catch (NumberFormatException e) {
-            throw ChatErrors.invalid(field, "양의 정수가 필요합니다.");
+            throw ChatErrors.invalid(field, ClientRequestMessages.LIST_RELOAD);
         }
     }
 

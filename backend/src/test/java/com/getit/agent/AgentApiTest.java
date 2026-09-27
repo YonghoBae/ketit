@@ -43,6 +43,8 @@ class AgentApiTest {
     private static final long OTHER = 8002L;
     private static final long PERFORMANCE = 9001L;
     private static final long SESSION = 9101L;
+    private static final long PERFORMANCE_2 = 9002L;
+    private static final long SESSION_2 = 9102L;
     private static final long CARD = 9201L;
     private static final long OTHER_CARD = 9202L;
     private static final long REVOKED_CARD = 9203L;
@@ -61,6 +63,12 @@ class AgentApiTest {
 
     @BeforeEach
     void setUp() {
+        jdbcClient.sql("DELETE FROM `order`").update();
+        jdbcClient.sql("DELETE FROM payment").update();
+        jdbcClient.sql("DELETE FROM listing").update();
+        // source_agent_id는 agent를 자기참조하는 FK다. 부모가 자식보다 먼저 지워지면
+        // NO ACTION 제약에 걸리므로, 먼저 참조를 끊고 나서 지운다.
+        jdbcClient.sql("UPDATE agent SET source_agent_id = NULL").update();
         jdbcClient.sql("DELETE FROM agent").update();
         jdbcClient.sql("DELETE FROM payment_method").update();
         jdbcClient.sql("DELETE FROM performance_session").update();
@@ -95,13 +103,13 @@ class AgentApiTest {
     @Test
     @DisplayName("등록하면 ACTIVE·version 0으로 생기고 조건이 그대로 돌아온다")
     void register() throws Exception {
-        mockMvc.perform(createRequest(body(CARD, 120000, 2, "RESERVED", "[\"VIP\"]", "[1]", true)))
+        mockMvc.perform(createRequest(body(CARD, 120000, 2, "RESERVED", "[\"VIP\"]", "\"minFloor\":1,\"maxFloor\":1,", true)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("ACTIVE"))
                 .andExpect(jsonPath("$.version").value(0))
                 .andExpect(jsonPath("$.maxUnitPrice").value(120000))
                 .andExpect(jsonPath("$.seatGrades[0]").value("VIP"))
-                .andExpect(jsonPath("$.floors[0]").value(1))
+                .andExpect(jsonPath("$.minFloor").value(1)).andExpect(jsonPath("$.maxFloor").value(1))
                 .andExpect(jsonPath("$.adjacentOnly").value(true))
                 .andExpect(jsonPath("$.orderId").doesNotExist());
     }
@@ -122,7 +130,7 @@ class AgentApiTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.seatGrades").isArray())
                 .andExpect(jsonPath("$.seatGrades").isEmpty())
-                .andExpect(jsonPath("$.floors").isEmpty())
+                .andExpect(jsonPath("$.minFloor").isEmpty())
                 .andExpect(jsonPath("$.deliveryMethods").isEmpty())
                 .andExpect(jsonPath("$.seatType").value(org.hamcrest.Matchers.nullValue()));
     }
@@ -133,7 +141,7 @@ class AgentApiTest {
         mockMvc.perform(post("/api/automatic-purchases")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(body(CARD, 120000, 1, null, "[]", "[]", false)))
+                        .content(body(CARD, 120000, 1, null, "[]", "", false)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REQUIRED"));
     }
@@ -141,7 +149,7 @@ class AgentApiTest {
     @Test
     @DisplayName("같은 키·같은 지문의 재전송은 새 에이전트를 만들지 않고 원 응답을 재생한다")
     void idempotentReplay() throws Exception {
-        String payload = body(CARD, 120000, 1, null, "[]", "[]", false);
+        String payload = body(CARD, 120000, 1, null, "[]", "", false);
         // createRequest()는 매번 새 키를 붙이므로 여기서는 요청을 직접 짠다.
         String first = mockMvc.perform(post("/api/automatic-purchases")
                         .header("Authorization", "Bearer " + token)
@@ -170,7 +178,7 @@ class AgentApiTest {
     @Test
     @DisplayName("연석 조건은 지정석 2매 이상에서만 쓸 수 있다")
     void adjacencyNotApplicable() throws Exception {
-        mockMvc.perform(createRequest(body(CARD, 120000, 1, "RESERVED", "[]", "[]", true)))
+        mockMvc.perform(createRequest(body(CARD, 120000, 1, "RESERVED", "[]", "", true)))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.fieldErrors[?(@.code=='ADJACENCY_NOT_APPLICABLE')]").exists());
@@ -179,10 +187,161 @@ class AgentApiTest {
     @Test
     @DisplayName("층 조건은 지정석에서만, 단가는 1000원 단위다")
     void floorAndPriceRules() throws Exception {
-        mockMvc.perform(createRequest(body(CARD, 120500, 1, "STANDING", "[]", "[2]", false)))
+        mockMvc.perform(createRequest(body(CARD, 120500, 1, "STANDING", "[]", "\"minFloor\":2,\"maxFloor\":2,", false)))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.fieldErrors[?(@.code=='FLOOR_REQUIRES_RESERVED_SEAT_TYPE')]").exists())
                 .andExpect(jsonPath("$.fieldErrors[?(@.code=='MAX_UNIT_PRICE_INVALID')]").exists());
+    }
+
+    @Test
+    @DisplayName("장당 최대가격은 1,000만원 이하다")
+    void maxUnitPriceRange() throws Exception {
+        mockMvc.perform(createRequest(body(CARD, 10_001_000, 1, null, "[]", "", false)))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.fieldErrors[?(@.field=='maxUnitPrice' && @.code=='MAX_UNIT_PRICE_INVALID')]").exists());
+    }
+
+    /**
+     * 층은 후보 목록에 매이지 않는다({@code AP-REG-009}). 그 공연에 그런 층의 매물이 하나도
+     * 없어도 등록은 된다 — 안 잡힐 뿐이다. 서버가 보는 것은 범위의 모양뿐이다.
+     */
+    @Test
+    @DisplayName("층 범위는 후보와 무관하게 저장되고 하한이 상한보다 크면 422다")
+    void floorRangeIgnoresAggregate() throws Exception {
+        // 이 공연에는 매물이 한 건도 없다. 그래도 41~42층이 그대로 저장된다.
+        mockMvc.perform(createRequest(body(CARD, 120000, 1, "RESERVED", "[]", "\"minFloor\":41,\"maxFloor\":42,", false)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.minFloor").value(41))
+                .andExpect(jsonPath("$.maxFloor").value(42));
+
+        mockMvc.perform(createRequest(body(CARD, 120000, 1, "RESERVED", "[]", "\"minFloor\":5,\"maxFloor\":3,", false)))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.fieldErrors[?(@.code=='FLOOR_RANGE_INVALID')]").exists());
+
+        mockMvc.perform(createRequest(body(CARD, 120000, 1, "RESERVED", "[]", "\"minFloor\":100,\"maxFloor\":null,", false)))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.fieldErrors[?(@.code=='FLOOR_RANGE_INVALID')]").exists());
+    }
+
+    @Test
+    @DisplayName("매수는 판매 매물과 동일하게 1매 이상 20매 이하다")
+    void quantityRange() throws Exception {
+        mockMvc.perform(createRequest(body(CARD, 120000, 21, null, "[]", "", false)))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.fieldErrors[?(@.field=='quantity' && @.code=='QUANTITY_INVALID')]").exists());
+    }
+
+    @Test
+    @DisplayName("구역과 앞번호 범위를 조건으로 저장하고 응답에 그대로 싣는다")
+    void storesZonesAndFrontNumberRange() throws Exception {
+        String payload = """
+                {"performanceId":%d,"sessionId":%d,"maxUnitPrice":120000,"quantity":1,
+                 "paymentMethodId":%d,"seatType":"RESERVED","seatGrades":[],"minFloor":1,"maxFloor":1,
+                 "zones":["A구역","플로어"],"minFrontNumber":5,"maxFrontNumber":15,
+                 "adjacentOnly":false,"deliveryMethods":["PIN"],"expiresAt":"%s"}
+                """.formatted(PERFORMANCE, SESSION, CARD, plusHoursKst(3));
+
+        mockMvc.perform(createRequest(payload))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.zones[0]").value("A구역"))
+                .andExpect(jsonPath("$.zones[1]").value("플로어"))
+                .andExpect(jsonPath("$.minFrontNumber").value(5))
+                .andExpect(jsonPath("$.maxFrontNumber").value(15));
+    }
+
+    @Test
+    @DisplayName("열 범위는 지정석에서만 쓸 수 있고 하한이 상한보다 크면 422다")
+    void rowRangeRules() throws Exception {
+        String standing = """
+                {"performanceId":%d,"sessionId":%d,"maxUnitPrice":120000,"quantity":1,
+                 "paymentMethodId":%d,"seatType":"STANDING","seatGrades":[],"minFloor":null,"maxFloor":null,
+                 "zones":[],"minRowNo":3,
+                 "adjacentOnly":false,"deliveryMethods":["PIN"],"expiresAt":"%s"}
+                """.formatted(PERFORMANCE, SESSION, CARD, plusHoursKst(3));
+        mockMvc.perform(createRequest(standing))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.fieldErrors[?(@.code=='ROW_REQUIRES_RESERVED_SEAT_TYPE')]").exists());
+
+        String inverted = """
+                {"performanceId":%d,"sessionId":%d,"maxUnitPrice":120000,"quantity":1,
+                 "paymentMethodId":%d,"seatType":"RESERVED","seatGrades":[],"minFloor":null,"maxFloor":null,
+                 "zones":[],"minRowNo":12,"maxRowNo":3,
+                 "adjacentOnly":false,"deliveryMethods":["PIN"],"expiresAt":"%s"}
+                """.formatted(PERFORMANCE, SESSION, CARD, plusHoursKst(3));
+        mockMvc.perform(createRequest(inverted))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.fieldErrors[?(@.code=='ROW_RANGE_INVALID')]").exists());
+
+        String ok = """
+                {"performanceId":%d,"sessionId":%d,"maxUnitPrice":120000,"quantity":1,
+                 "paymentMethodId":%d,"seatType":"RESERVED","seatGrades":[],"minFloor":null,"maxFloor":null,
+                 "zones":[],"minRowNo":3,"maxRowNo":12,
+                 "adjacentOnly":false,"deliveryMethods":["PIN"],"expiresAt":"%s"}
+                """.formatted(PERFORMANCE, SESSION, CARD, plusHoursKst(3));
+        mockMvc.perform(createRequest(ok))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.minRowNo").value(3))
+                .andExpect(jsonPath("$.maxRowNo").value(12));
+    }
+
+    @Test
+    @DisplayName("구역은 열한 개째부터 422다 — 후보 없는 공연의 직접 입력 상한이 서버에도 있다")
+    void zoneCountCapped() throws Exception {
+        String many = """
+                {"performanceId":%d,"sessionId":%d,"maxUnitPrice":120000,"quantity":1,
+                 "paymentMethodId":%d,"seatType":null,"seatGrades":[],"minFloor":null,"maxFloor":null,
+                 "zones":["1","2","3","4","5","6","7","8","9","10","11"],
+                 "adjacentOnly":false,"deliveryMethods":["PIN"],"expiresAt":"%s"}
+                """.formatted(PERFORMANCE, SESSION, CARD, plusHoursKst(3));
+
+        mockMvc.perform(createRequest(many))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.fieldErrors[?(@.code=='ZONE_INVALID')]").exists());
+    }
+
+    @Test
+    @DisplayName("앞번호 하한이 상한보다 크면 422다")
+    void frontNumberRangeInverted() throws Exception {
+        String payload = """
+                {"performanceId":%d,"sessionId":%d,"maxUnitPrice":120000,"quantity":1,
+                 "paymentMethodId":%d,"seatType":"RESERVED","seatGrades":[],"minFloor":null,"maxFloor":null,
+                 "zones":[],"minFrontNumber":30,"maxFrontNumber":10,
+                 "adjacentOnly":false,"deliveryMethods":["PIN"],"expiresAt":"%s"}
+                """.formatted(PERFORMANCE, SESSION, CARD, plusHoursKst(3));
+
+        mockMvc.perform(createRequest(payload))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.fieldErrors[?(@.code=='FRONT_NUMBER_RANGE_INVALID')]").exists());
+    }
+
+    @Test
+    @DisplayName("좌석유형 없이 앞번호 하한만 보내면 422다")
+    void frontNumberNeedsSeatType() throws Exception {
+        String payload = """
+                {"performanceId":%d,"sessionId":%d,"maxUnitPrice":120000,"quantity":1,
+                 "paymentMethodId":%d,"seatType":null,"seatGrades":[],"minFloor":null,"maxFloor":null,
+                 "zones":[],"minFrontNumber":5,
+                 "adjacentOnly":false,"deliveryMethods":["PIN"],"expiresAt":"%s"}
+                """.formatted(PERFORMANCE, SESSION, CARD, plusHoursKst(3));
+
+        mockMvc.perform(createRequest(payload))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.fieldErrors[?(@.code=='FRONT_NUMBER_REQUIRES_SEAT_TYPE')]").exists());
+    }
+
+    @Test
+    @DisplayName("단수 zone 필드는 여전히 스키마에 없어 400이다")
+    void singularZoneFieldStillRejected() throws Exception {
+        String payload = """
+                {"performanceId":%d,"sessionId":%d,"maxUnitPrice":120000,"quantity":1,
+                 "paymentMethodId":%d,"seatType":null,"seatGrades":[],"minFloor":null,"maxFloor":null,
+                 "zone":"A구역",
+                 "adjacentOnly":false,"deliveryMethods":["PIN"],"expiresAt":"%s"}
+                """.formatted(PERFORMANCE, SESSION, CARD, plusHoursKst(3));
+
+        mockMvc.perform(createRequest(payload))
+                .andExpect(status().isBadRequest());
     }
 
     @Test
@@ -216,7 +375,7 @@ class AgentApiTest {
     @Test
     @DisplayName("해지된 결제수단은 422가 아니라 409다")
     void revokedPaymentMethodIsConflict() throws Exception {
-        mockMvc.perform(createRequest(body(REVOKED_CARD, 50000, 1, null, "[]", "[]", false)))
+        mockMvc.perform(createRequest(body(REVOKED_CARD, 50000, 1, null, "[]", "", false)))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("PAYMENT_METHOD_INVALID"));
     }
@@ -224,7 +383,7 @@ class AgentApiTest {
     @Test
     @DisplayName("타인 소유 결제수단은 존재를 숨기지 않고 403이다")
     void othersPaymentMethodIsForbidden() throws Exception {
-        mockMvc.perform(createRequest(body(OTHER_CARD, 50000, 1, null, "[]", "[]", false)))
+        mockMvc.perform(createRequest(body(OTHER_CARD, 50000, 1, null, "[]", "", false)))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
@@ -345,9 +504,10 @@ class AgentApiTest {
     @Test
     @DisplayName("목록은 본인 것만 주고 상태로 거를 수 있다")
     void listIsScopedAndFilterable() throws Exception {
-        long active = createAgent();
         long cancelled = createAgent();
+        // 같은 공연에 진행 중인 것은 하나뿐이므로(AP-REG-010) 먼저 것을 끝낸 뒤 둘째를 건다.
         jdbcClient.sql("UPDATE agent SET status = 'CANCELLED' WHERE id = :id").param("id", cancelled).update();
+        long active = createAgent();
 
         mockMvc.perform(get("/api/automatic-purchases").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
@@ -361,6 +521,19 @@ class AgentApiTest {
 
         mockMvc.perform(get("/api/automatic-purchases").header("Authorization", "Bearer " + otherToken))
                 .andExpect(jsonPath("$.items").isEmpty());
+    }
+
+    @Test
+    @DisplayName("목록의 DONE 에이전트는 orderId를 싣는다")
+    void listCarriesOrderIdForDone() throws Exception {
+        long agentId = createAgent();
+        jdbcClient.sql("UPDATE agent SET status = 'DONE' WHERE id = :id").param("id", agentId).update();
+        long orderId = insertOrderFor(agentId);
+
+        mockMvc.perform(get("/api/automatic-purchases")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.id == %d)].orderId".formatted(agentId)).value((int) orderId));
     }
 
     @Test
@@ -380,22 +553,14 @@ class AgentApiTest {
         long agentId = createAgent();
 
         // ACTIVE는 재생성 대상이 아니다.
-        mockMvc.perform(post("/api/automatic-purchases/" + agentId + "/recreate")
-                        .header("Authorization", "Bearer " + token)
-                        .header("Idempotency-Key", "recreate-1")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"expiresAt\":\"%s\"}".formatted(plusHoursKst(5))))
+        mockMvc.perform(recreate(agentId, "recreate-1"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("AGENT_NOT_RECREATABLE"));
 
         jdbcClient.sql("UPDATE agent SET status = 'PAYMENT_FAILED' WHERE id = :id")
                 .param("id", agentId).update();
 
-        mockMvc.perform(post("/api/automatic-purchases/" + agentId + "/recreate")
-                        .header("Authorization", "Bearer " + token)
-                        .header("Idempotency-Key", "recreate-2")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"expiresAt\":\"%s\"}".formatted(plusHoursKst(5))))
+        mockMvc.perform(recreate(agentId, "recreate-2"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("ACTIVE"))
                 .andExpect(jsonPath("$.version").value(0))
@@ -407,6 +572,314 @@ class AgentApiTest {
         mockMvc.perform(get("/api/automatic-purchases/" + agentId).header("Authorization", "Bearer " + token))
                 .andExpect(jsonPath("$.status").value("PAYMENT_FAILED"))
                 .andExpect(jsonPath("$.version").value(0));
+    }
+
+    @Test
+    @DisplayName("같은 원본을 두 번 재생성하지 않는다")
+    void recreateOncePerSource() throws Exception {
+        long source = createAgent();
+        jdbcClient.sql("UPDATE agent SET status = 'PAYMENT_FAILED' WHERE id = :id")
+                .param("id", source).update();
+
+        mockMvc.perform(recreate(source, "key-1")).andExpect(status().isCreated());
+        mockMvc.perform(recreate(source, "key-2"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("AGENT_ALREADY_RECREATED"));
+
+        // 두 번째 요청이 행을 남기지 않았는지 — 원본 + 첫 재생성 = 2건
+        org.assertj.core.api.Assertions.assertThat(countAgents()).isEqualTo(2);
+    }
+
+    // ---- 공연당 하나(AP-REG-010) --------------------------------------------
+
+    @Test
+    @DisplayName("같은 공연에 진행 중인 에이전트가 있으면 두 번째 등록은 409이고 행이 늘지 않는다")
+    void secondAgentForSamePerformanceIsConflict() throws Exception {
+        createAgent();
+
+        mockMvc.perform(createRequest(body(CARD, 90000, 1, null, "[]", "", false)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("AGENT_ALREADY_ACTIVE_FOR_PERFORMANCE"));
+        org.assertj.core.api.Assertions.assertThat(countAgents()).isEqualTo(1);
+
+        // PAYMENT_PENDING도 진행 중으로 센다.
+        jdbcClient.sql("UPDATE agent SET status = 'PAYMENT_PENDING'").update();
+        mockMvc.perform(createRequest(body(CARD, 90000, 1, null, "[]", "", false)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("AGENT_ALREADY_ACTIVE_FOR_PERFORMANCE"));
+    }
+
+    /**
+     * 등록 화면이 공연을 고른 순간 이 조회로 미리 알린다. 프런트의 {@code toQuery}는 반복 값을
+     * 쉼표로 이어 보내므로 그 모양도 반복 파라미터와 같게 풀려야 한다.
+     */
+    @Test
+    @DisplayName("진행 중 목록을 공연으로 거를 수 있고 status는 쉼표로 이어 보내도 된다")
+    void listFiltersInProgressByPerformance() throws Exception {
+        long running = createAgent();
+        insertPerformance(PERFORMANCE_2, SESSION_2);
+        jdbcClient.sql("""
+                INSERT INTO agent (user_id, payment_method_id, performance_id, max_unit_price, quantity,
+                                   expires_at, status, version, created_at, updated_at)
+                VALUES (:user, :card, :performance, 50000, 1, DATE_ADD(NOW(6), INTERVAL 1 HOUR),
+                        'ACTIVE', 0, NOW(6), NOW(6))
+                """).param("user", OWNER).param("card", CARD).param("performance", PERFORMANCE_2).update();
+
+        mockMvc.perform(get("/api/automatic-purchases?status=ACTIVE,PAYMENT_PENDING&performanceId=" + PERFORMANCE)
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(running));
+    }
+
+    @Test
+    @DisplayName("진행 중인 것이 종결되면 같은 공연에 다시 등록할 수 있다")
+    void terminatedAgentDoesNotCount() throws Exception {
+        long first = createAgent();
+        mockMvc.perform(delete("/api/automatic-purchases/" + first + "?version=0")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(createRequest(body(CARD, 90000, 1, null, "[]", "", false)))
+                .andExpect(status().isCreated());
+
+        // 종결 상태는 전부 세지 않는다.
+        jdbcClient.sql("UPDATE agent SET status = 'EXPIRED' WHERE status = 'ACTIVE'").update();
+        mockMvc.perform(createRequest(body(CARD, 90000, 1, null, "[]", "", false)))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("다른 공연과 다른 회원은 제한과 무관하다")
+    void limitIsPerMemberAndPerformance() throws Exception {
+        createAgent();
+        insertPerformance(PERFORMANCE_2, SESSION_2);
+
+        String otherPerformance = """
+                {"performanceId":%d,"maxUnitPrice":50000,"quantity":1,"paymentMethodId":%d,
+                 "expiresAt":"%s"}
+                """.formatted(PERFORMANCE_2, CARD, plusHoursKst(3));
+        mockMvc.perform(createRequest(otherPerformance)).andExpect(status().isCreated());
+
+        mockMvc.perform(post("/api/automatic-purchases")
+                        .header("Authorization", "Bearer " + otherToken)
+                        .header("Idempotency-Key", "other-member-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body(OTHER_CARD, 90000, 1, null, "[]", "", false)))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("같은 키의 재전송은 제한에 걸리지 않고 원 응답을 재생한다")
+    void replayIsNotBlockedByLimit() throws Exception {
+        String payload = body(CARD, 120000, 1, null, "[]", "", false);
+        for (int i = 0; i < 2; i++) {
+            mockMvc.perform(post("/api/automatic-purchases")
+                            .header("Authorization", "Bearer " + token)
+                            .header("Idempotency-Key", "limit-replay-1")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(payload))
+                    .andExpect(status().isCreated());
+        }
+        org.assertj.core.api.Assertions.assertThat(countAgents()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("재생성도 같은 공연에 다른 진행 중 에이전트가 있으면 409다")
+    void recreateIsLimitedToo() throws Exception {
+        long source = createAgent();
+        jdbcClient.sql("UPDATE agent SET status = 'PAYMENT_FAILED' WHERE id = :id")
+                .param("id", source).update();
+        long blocker = createAgent();
+
+        mockMvc.perform(recreate(source, "recreate-limit-1"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("AGENT_ALREADY_ACTIVE_FOR_PERFORMANCE"));
+        org.assertj.core.api.Assertions.assertThat(countAgents()).isEqualTo(2);
+
+        // 막던 것을 취소하면 같은 원본을 다시 재생성할 수 있다 — 409가 재생성 1회를 쓰지 않았다.
+        mockMvc.perform(delete("/api/automatic-purchases/" + blocker + "?version=0")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+        mockMvc.perform(recreate(source, "recreate-limit-2"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.sourceAgentId").value(source));
+    }
+
+    /**
+     * 같은 회원의 요청이 동시에 몰려도 하나만 생긴다. 잠금이 없으면 여럿이 0건을 세고
+     * 여럿이 INSERT한다. 두 건만으로는 경합 창이 좁아 잠금을 빼도 우연히 통과하므로
+     * 여덟 건을 한꺼번에 푼다.
+     */
+    @Test
+    @DisplayName("동시 등록 여러 건 중 하나만 생기고 나머지는 409다")
+    void concurrentRegistrationsCreateOnlyOne() throws Exception {
+        int requests = 8;
+        var ready = new java.util.concurrent.CountDownLatch(requests);
+        var go = new java.util.concurrent.CountDownLatch(1);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(requests);
+        java.util.List<Integer> statuses = new java.util.ArrayList<>();
+        try {
+            var futures = new java.util.ArrayList<java.util.concurrent.Future<Integer>>();
+            for (int i = 0; i < requests; i++) {
+                int price = 10000 * (i + 1);
+                futures.add(pool.submit(() -> {
+                    ready.countDown();
+                    go.await();
+                    return mockMvc.perform(createRequest(body(CARD, price, 1, null, "[]", "", false)))
+                            .andReturn().getResponse().getStatus();
+                }));
+            }
+            ready.await();
+            go.countDown();
+            for (var future : futures) {
+                statuses.add(future.get());
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        org.assertj.core.api.Assertions.assertThat(statuses).containsOnlyOnce(201);
+        org.assertj.core.api.Assertions.assertThat(statuses).filteredOn(s -> s != 201).containsOnly(409);
+        org.assertj.core.api.Assertions.assertThat(countAgents()).isEqualTo(1);
+    }
+
+    // ---- 목록에서 숨김(AP-REG-011) -----------------------------------------
+
+    @Test
+    @DisplayName("종결된 에이전트를 숨기면 204이고 목록에서 빠지지만 상태·version·상세는 그대로다")
+    void hideEndedAgent() throws Exception {
+        long agentId = createAgent();
+        jdbcClient.sql("UPDATE agent SET status = 'EXPIRED' WHERE id = :id").param("id", agentId).update();
+
+        mockMvc.perform(hide(agentId, token)).andExpect(status().isNoContent());
+
+        mockMvc.perform(get("/api/automatic-purchases").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items").isEmpty());
+        // 상태로 걸러도 숨긴 것은 나오지 않는다.
+        mockMvc.perform(get("/api/automatic-purchases?status=EXPIRED").header("Authorization", "Bearer " + token))
+                .andExpect(jsonPath("$.items").isEmpty());
+        // 행을 지우지 않는다 — 상세는 계속 열리고 상태와 version이 바뀌지 않는다.
+        mockMvc.perform(get("/api/automatic-purchases/" + agentId).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("EXPIRED"))
+                .andExpect(jsonPath("$.version").value(0))
+                .andExpect(jsonPath("$.allowedActions", org.hamcrest.Matchers.containsInAnyOrder("RECREATE", "HIDE")));
+        org.assertj.core.api.Assertions.assertThat(hiddenAtOf(agentId)).isNotNull();
+    }
+
+    @Test
+    @DisplayName("진행 중인 에이전트는 숨길 수 없고 아무것도 바뀌지 않는다")
+    void hideInProgressIsConflict() throws Exception {
+        long agentId = createAgent();
+
+        mockMvc.perform(hide(agentId, token))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("AGENT_NOT_HIDEABLE"));
+
+        jdbcClient.sql("UPDATE agent SET status = 'PAYMENT_PENDING' WHERE id = :id").param("id", agentId).update();
+        mockMvc.perform(hide(agentId, token))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("AGENT_NOT_HIDEABLE"));
+
+        org.assertj.core.api.Assertions.assertThat(hiddenAtOf(agentId)).isNull();
+    }
+
+    @Test
+    @DisplayName("타인 에이전트 숨김은 403, 없는 에이전트는 404다")
+    void hideOwnership() throws Exception {
+        long agentId = createAgent();
+        jdbcClient.sql("UPDATE agent SET status = 'CANCELLED' WHERE id = :id").param("id", agentId).update();
+
+        mockMvc.perform(hide(agentId, otherToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        mockMvc.perform(hide(999999L, token))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("AGENT_NOT_FOUND"));
+
+        org.assertj.core.api.Assertions.assertThat(hiddenAtOf(agentId)).isNull();
+    }
+
+    @Test
+    @DisplayName("이미 숨긴 것을 다시 숨겨도 204이고 처음 숨긴 시각이 남는다")
+    void hideIsIdempotent() throws Exception {
+        long agentId = createAgent();
+        jdbcClient.sql("UPDATE agent SET status = 'CANCELLED' WHERE id = :id").param("id", agentId).update();
+
+        mockMvc.perform(hide(agentId, token)).andExpect(status().isNoContent());
+        Instant first = hiddenAtOf(agentId);
+        mockMvc.perform(hide(agentId, token)).andExpect(status().isNoContent());
+
+        org.assertj.core.api.Assertions.assertThat(hiddenAtOf(agentId)).isEqualTo(first);
+    }
+
+    @Test
+    @DisplayName("한 번에 숨기면 본인의 종결된 것만 숨기고 개수를 주며 진행 중인 것은 남는다")
+    void hideAllEnded() throws Exception {
+        long done = createAgent();
+        jdbcClient.sql("UPDATE agent SET status = 'DONE' WHERE id = :id").param("id", done).update();
+        long failed = createAgent();
+        jdbcClient.sql("UPDATE agent SET status = 'PAYMENT_FAILED' WHERE id = :id").param("id", failed).update();
+        long active = createAgent();
+        // 남의 종결 에이전트는 건드리지 않는다.
+        jdbcClient.sql("""
+                INSERT INTO agent (user_id, payment_method_id, performance_id, max_unit_price, quantity,
+                                   seat_grades, zones, delivery_methods, expires_at, status, version,
+                                   created_at, updated_at)
+                VALUES (:user, :card, :performance, 50000, 1, '[]', '[]', '[]', NOW(6), 'EXPIRED', 0,
+                        NOW(6), NOW(6))
+                """).param("user", OTHER).param("card", OTHER_CARD).param("performance", PERFORMANCE).update();
+
+        mockMvc.perform(post("/api/automatic-purchases/hide-ended").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hiddenCount").value(2));
+
+        mockMvc.perform(get("/api/automatic-purchases").header("Authorization", "Bearer " + token))
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(active));
+        mockMvc.perform(get("/api/automatic-purchases").header("Authorization", "Bearer " + otherToken))
+                .andExpect(jsonPath("$.items.length()").value(1));
+        // 다시 눌러도 새로 숨길 것이 없다.
+        mockMvc.perform(post("/api/automatic-purchases/hide-ended").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hiddenCount").value(0));
+        // 숨김은 version을 올리지 않는다.
+        mockMvc.perform(get("/api/automatic-purchases/" + done).header("Authorization", "Bearer " + token))
+                .andExpect(jsonPath("$.status").value("DONE"))
+                .andExpect(jsonPath("$.version").value(0))
+                // DONE은 재생성 대상이 아니지만 숨길 수는 있다.
+                .andExpect(jsonPath("$.allowedActions", org.hamcrest.Matchers.contains("HIDE")));
+    }
+
+    @Test
+    @DisplayName("숨겨도 재생성 판정은 그대로다 — 숨긴 원본은 다시 재생성할 수 없고 재생성본을 숨겨도 원본은 recreated다")
+    void hidingKeepsRecreationRule() throws Exception {
+        long source = createAgent();
+        jdbcClient.sql("UPDATE agent SET status = 'PAYMENT_FAILED' WHERE id = :id").param("id", source).update();
+        String created = mockMvc.perform(recreate(source, "hide-recreate-1"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.recreated").value(false))
+                .andReturn().getResponse().getContentAsString();
+        long copy = Long.parseLong(created.replaceAll(".*\"id\"\\s*:\\s*(\\d+).*", "$1"));
+
+        // 재생성본이 끝나 숨겨져도 원본은 이미 재생성된 것으로 보인다.
+        jdbcClient.sql("UPDATE agent SET status = 'EXPIRED' WHERE id = :id").param("id", copy).update();
+        mockMvc.perform(hide(copy, token)).andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/automatic-purchases").header("Authorization", "Bearer " + token))
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(source))
+                .andExpect(jsonPath("$.items[0].recreated").value(true));
+
+        // 원본을 숨겨도 재생성 1회는 이미 쓴 것이다(AP-REG-007).
+        mockMvc.perform(hide(source, token)).andExpect(status().isNoContent());
+        mockMvc.perform(recreate(source, "hide-recreate-2"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("AGENT_ALREADY_RECREATED"));
+        mockMvc.perform(get("/api/automatic-purchases/" + source).header("Authorization", "Bearer " + token))
+                .andExpect(jsonPath("$.recreated").value(true));
+        org.assertj.core.api.Assertions.assertThat(countAgents()).isEqualTo(2);
     }
 
     @Test
@@ -429,23 +902,45 @@ class AgentApiTest {
                 .content(body);
     }
 
+    private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder recreate(
+            long sourceAgentId, String idempotencyKey) {
+        return post("/api/automatic-purchases/" + sourceAgentId + "/recreate")
+                .header("Authorization", "Bearer " + token)
+                .header("Idempotency-Key", idempotencyKey)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"expiresAt\":\"%s\"}".formatted(plusHoursKst(5)));
+    }
+
     private String body(long cardId, int price, int quantity, String seatType,
-            String seatGrades, String floors, boolean adjacentOnly) {
+            String seatGrades, String floorRange, boolean adjacentOnly) {
         return """
                 {"performanceId":%d,"sessionId":%d,"maxUnitPrice":%d,"quantity":%d,
-                 "paymentMethodId":%d,"seatType":%s,"seatGrades":%s,"floors":%s,
+                 "paymentMethodId":%d,"seatType":%s,"seatGrades":%s,%s
                  "adjacentOnly":%s,"deliveryMethods":["PIN"],"expiresAt":"%s"}
                 """.formatted(PERFORMANCE, SESSION, price, quantity, cardId,
                 seatType == null ? "null" : "\"" + seatType + "\"",
-                seatGrades, floors, adjacentOnly, plusHoursKst(3));
+                seatGrades, floorRange, adjacentOnly, plusHoursKst(3));
     }
 
     private long createAgent() throws Exception {
         String response = mockMvc.perform(
-                        createRequest(body(CARD, 120000, 2, "RESERVED", "[\"VIP\"]", "[1]", true)))
+                        createRequest(body(CARD, 120000, 2, "RESERVED", "[\"VIP\"]", "\"minFloor\":1,\"maxFloor\":1,", true)))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         return Long.parseLong(response.replaceAll(".*\"id\"\\s*:\\s*(\\d+).*", "$1"));
+    }
+
+    private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder hide(
+            long agentId, String bearer) {
+        return post("/api/automatic-purchases/" + agentId + "/hide").header("Authorization", "Bearer " + bearer);
+    }
+
+    private Instant hiddenAtOf(long agentId) {
+        return jdbcClient.sql("SELECT hidden_at FROM agent WHERE id = :id")
+                .param("id", agentId)
+                .query((rs, n) -> Utc.fromDb(rs, "hidden_at"))
+                // NULL이 정상 값이라 single()을 쓰지 않는다.
+                .list().get(0);
     }
 
     private long countAgents() {
@@ -457,6 +952,50 @@ class AgentApiTest {
                 .param("id", agentId)
                 .query((rs, n) -> Utc.fromDb(rs, "created_at"))
                 .single();
+    }
+
+    /** DONE 에이전트에 딸린 주문 하나를 만든다. 매물·결제도 최소한으로 함께 넣는다. */
+    private long insertOrderFor(long agentId) {
+        jdbcClient.sql("""
+                INSERT INTO listing
+                    (seller_id, session_id, type, quantity, seat_type, seat_grade, floor,
+                     seat_numbers, seller_attested_adjacent, delivery, price, face_value,
+                     status, created_at, updated_at)
+                VALUES (:seller, :session, 'FIXED', 2, 'RESERVED', 'VIP', 1,
+                        '[5]', TRUE, '["PIN"]', 120000, 120000, 'SOLD', NOW(6), NOW(6))
+                """).param("seller", OTHER).param("session", SESSION).update();
+        long listingId = jdbcClient.sql("SELECT MAX(id) FROM listing").query(Long.class).single();
+
+        jdbcClient.sql("""
+                INSERT INTO payment
+                    (listing_id, agent_id, buyer_id, payment_method_id, unit_price, quantity,
+                     shipping_fee, total_amount, provider_order_id, status, created_at, updated_at)
+                VALUES (:listing, :agent, :buyer, :card, 120000, 2, 0, 240000, :providerOrderId,
+                        'SUCCEEDED', NOW(6), NOW(6))
+                """).param("listing", listingId).param("agent", agentId).param("buyer", OWNER)
+                .param("card", CARD).param("providerOrderId", "order-agent-" + agentId).update();
+        long paymentId = jdbcClient.sql("SELECT MAX(id) FROM payment").query(Long.class).single();
+
+        jdbcClient.sql("""
+                INSERT INTO `order`
+                    (payment_id, listing_id, buyer_id, agent_id, price, quantity, shipping_fee,
+                     total_amount, delivery_method, status, created_at, updated_at)
+                VALUES (:payment, :listing, :buyer, :agent, 120000, 2, 0, 240000, 'PIN', 'PAID',
+                        NOW(6), NOW(6))
+                """).param("payment", paymentId).param("listing", listingId).param("buyer", OWNER)
+                .param("agent", agentId).update();
+        return jdbcClient.sql("SELECT MAX(id) FROM `order`").query(Long.class).single();
+    }
+
+    private void insertPerformance(long id, long sessionId) {
+        jdbcClient.sql("""
+                INSERT INTO performance (id, kopis_id, title, starts_on, ends_on, created_at, updated_at)
+                VALUES (:id, :kopisId, '다른 공연', '2026-09-01', '2026-12-31', NOW(6), NOW(6))
+                """).param("id", id).param("kopisId", "PF-AGENT-" + id).update();
+        jdbcClient.sql("""
+                INSERT INTO performance_session (id, performance_id, starts_at, created_at)
+                VALUES (:id, :performanceId, DATE_ADD(NOW(6), INTERVAL 30 DAY), NOW(6))
+                """).param("id", sessionId).param("performanceId", id).update();
     }
 
     private void insertUser(long id, String email, String nickname) {

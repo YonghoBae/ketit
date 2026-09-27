@@ -34,7 +34,7 @@ export const previewListingWorkspace: ListingWorkspace = {
   // 목록 응답에만 있는 집계 세 필드(PERF-BROWSE-001). 등록 폼은 쓰지 않지만 타입은 같다.
   performances: async ({ q } = {}) => ({
     items: !q || performance.title.includes(q)
-      ? [{ ...performance, availableListingCount: 0, lowestNormalPrice: null, dutchListingCount: 0 }]
+      ? [{ ...performance, availableListingCount: 0, lowestNormalPrice: null, dutchListingCount: 0, lowestUnitPrice: null }]
       : [],
     nextCursor: null,
     hasNext: false,
@@ -42,6 +42,8 @@ export const previewListingWorkspace: ListingWorkspace = {
   performance: async () => clone(performance),
   sessions: async () => ({ items: [{ id: 4410, performanceId: 101, startsAt: future }], nextCursor: null, hasNext: false }),
   seatGrades: async () => ({ performanceId: 101, seatGradeParsed: true, faceValueInputRequired: false, grades: [{ name: 'VIP', faceValue: 132000 }, { name: 'R', faceValue: 99000 }] }),
+  seatOptions: async () => ({ performanceId: 101, floors: [{ value: 1, count: 2 }], zones: [{ value: 'A', count: 2 }, { value: 'B', count: 1 }] }),
+  seatZones: async () => ({ performanceId: 101, zones: ['A', 'B'] }),
   eligibility: async () => ({ userId: 1, sellerStatus: 'ACTIVE', verifiedAccount: true, activeCard: true }),
   get: async (id) => {
     const item = itemFor(id)
@@ -49,9 +51,14 @@ export const previewListingWorkspace: ListingWorkspace = {
     return clone(item)
   },
   mine: async (_token: string, filters: OwnedListingFilters = {}): Promise<OwnedListingPage> => ({
-    items: clone(items.filter((item) => (!filters.status || item.status === filters.status) && (filters.deleted === undefined || !!item.deletedAt === filters.deleted))
-      .map((item) => ({ ...item, performanceTitle: performance.title, reservedBuyerId: null, reservedUntil: null }))), nextCursor: null, pricedAt: new Date().toISOString(),
+    items: clone(items.filter((item) => {
+      const wanted = filters.status === undefined ? null : ([] as string[]).concat(filters.status)
+      return (!wanted || wanted.includes(item.status)) && (filters.deleted === undefined || !!item.deletedAt === filters.deleted)
+    })
+      .map((item) => ({ ...item, performanceTitle: performance.title, posterUrl: performance.posterUrl ?? null, reservedBuyerId: null, reservedUntil: null }))), nextCursor: null, pricedAt: new Date().toISOString(),
   }),
+  // 첫 매물에만 제안이 와 있는 상태. 0건 매물은 버튼이 아예 뜨지 않는 것을 보려는 값이다.
+  pendingOfferCounts: async (): Promise<Record<number, number>> => ({ 7101: 3 }),
   soldOrders: async () => ({
     items: [{
       id: 9107, status: 'CONFIRMED', version: 0, buyerId: 5000, unitPrice: 100000, quantity: 2,

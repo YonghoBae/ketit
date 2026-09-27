@@ -10,7 +10,8 @@ import java.time.LocalDate;
  * <p>뒤의 집계 세 필드는 이 목록 전용이며 상세 응답에는 없다(PERF-BROWSE-001).
  * {@code lowestNormalPrice}는 NORMAL 매물이 없으면 null이다 — 0이나 정가로 대체하지 않는다.
  * 그래서 {@code availableListingCount}가 1 이상인데 최저가가 null인 조합은 정상이고,
- * 그 공연에 DUTCH 매물만 있다는 뜻이다.
+ * 그 공연에 DUTCH 매물만 있다는 뜻이다. {@code lowestUnitPrice}는 더치 현재가를 포함한 조회
+ * 시각의 최저가이고 카드가 적는 값이다 — 매물이 0건일 때만 null이다.
  */
 public record PerformanceSummaryResponse(
         Long id,
@@ -22,7 +23,8 @@ public record PerformanceSummaryResponse(
         LocalDate endsOn,
         long availableListingCount,
         Integer lowestNormalPrice,
-        long dutchListingCount) {
+        long dutchListingCount,
+        Integer lowestUnitPrice) {
 
     public static PerformanceSummaryResponse of(Performance performance, ListingRollup rollup) {
         return new PerformanceSummaryResponse(
@@ -35,6 +37,7 @@ public record PerformanceSummaryResponse(
                 performance.getEndsOn(),
                 rollup.availableCount(),
                 rollup.lowestNormalPrice(),
-                rollup.dutchCount());
+                rollup.dutchCount(),
+                rollup.lowestUnitPrice());
     }
 }

@@ -41,11 +41,24 @@ public class PushSubscriptionService {
     public void register(PushSubscriptionRequest request) {
         validate(request);
         Long userId = currentUserProvider.requireUserId();
-        subscriptions.findByEndpoint(request.endpoint())
-                .ifPresentOrElse(
-                        existing -> existing.reassign(userId, request.p256dh(), request.auth()),
-                        () -> subscriptions.save(PushSubscription.create(
-                                userId, request.endpoint(), request.p256dh(), request.auth())));
+        var sameEndpoint = subscriptions.findByEndpoint(request.endpoint());
+        var sameInstallation = subscriptions.findByUserIdAndInstallationId(
+                userId, request.installationId());
+
+        if (sameEndpoint.isPresent()) {
+            PushSubscription target = sameEndpoint.get();
+            sameInstallation.filter(existing -> !existing.getId().equals(target.getId()))
+                    .ifPresent(subscriptions::delete);
+            target.reassign(userId, request.installationId(), request.p256dh(), request.auth());
+            return;
+        }
+        if (sameInstallation.isPresent()) {
+            sameInstallation.get().replaceEndpoint(
+                    request.endpoint(), request.p256dh(), request.auth());
+            return;
+        }
+        subscriptions.save(PushSubscription.create(userId, request.endpoint(), request.p256dh(),
+                request.auth(), request.installationId()));
     }
 
     /**
@@ -86,6 +99,11 @@ public class PushSubscriptionService {
         } else if (request.auth().length() > 64) {
             errors.add(new FieldErrorItem("auth", "TOO_LONG",
                     "auth는 64자를 넘을 수 없습니다."));
+        }
+        if (request.installationId() == null
+                || !request.installationId().matches("^[A-Za-z0-9_-]{16,64}$")) {
+            errors.add(new FieldErrorItem("installationId", "INVALID_FORMAT",
+                    "installationId는 16~64자의 영문·숫자·하이픈 문자열이어야 합니다."));
         }
         if (!errors.isEmpty()) {
             throw ApiException.validation(errors);

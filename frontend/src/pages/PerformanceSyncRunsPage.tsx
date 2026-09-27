@@ -3,10 +3,11 @@ import { catalogApi, type PerformanceSyncFailureReason, type PerformanceSyncRun 
 import { useAuth } from '../auth/AuthProvider'
 import { ErrorState, LoadingState } from '../features/common/AsyncState'
 import Button from '../features/common/Button'
+import { formatSeoul } from '../features/common/datetime'
 import { EmptyNote } from '../features/my/ui'
 
 const failureLabels: Record<PerformanceSyncFailureReason, string> = { REQUIRED_FIELD_MISSING: '필수 정보 누락', MALFORMED_RESPONSE: '응답 형식 오류', KOPIS_CALL_FAILED: 'KOPIS 호출 실패', PERSIST_FAILED: '저장 실패' }
-const dateTime = (value: string) => new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date(value))
+const dateTime = (value: string) => formatSeoul(value, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
 
 function SyncRunCard({ run }: { run: PerformanceSyncRun }) {
   const completed = run.finishedAt !== null

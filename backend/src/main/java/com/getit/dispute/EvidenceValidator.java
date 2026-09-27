@@ -30,6 +30,13 @@ public class EvidenceValidator {
     private static final int MAX_VIDEO_BYTES = 20 * 1024 * 1024;
     private static final double MAX_VIDEO_SECONDS = 30.0;
 
+    /**
+     * {@code dispute_evidence.original_name} VARCHAR(255)와 같은 값이다. 자바 {@code length()}는
+     * UTF-16 코드유닛, MySQL은 문자를 세므로 이 검사가 컬럼보다 항상 엄격하다 — 이모지가 섞인
+     * 파일명이 여기를 통과하고 INSERT에서 터지는 일이 없다. <b>올리려면 컬럼도 같이 올려야 한다.</b>
+     */
+    private static final int MAX_FILE_NAME_LENGTH = 255;
+
     /** MP4 박스 구조를 훑는 데 필요한 앞부분만 읽는다. {@code moov}가 뒤에 오면 그만큼 더 본다. */
     private static final int MP4_PROBE_BYTES = 4 * 1024 * 1024;
 
@@ -76,7 +83,7 @@ public class EvidenceValidator {
                     throw DisputeErrors.evidenceTooLarge();
                 }
             }
-            validated.add(new ValidatedFile(part, mime));
+            validated.add(new ValidatedFile(part, mime, fileName(part)));
         }
         return validated;
     }
@@ -128,6 +135,22 @@ public class EvidenceValidator {
         }
     }
 
+    /**
+     * 저장할 파일명. 요청자가 정하는 값이라 경로와 길이를 여기서 끊는다 — 디렉터리 성분을 버리고
+     * 컬럼 길이를 넘으면 받지 않는다. 채팅 이미지({@code ChatImageStorage})와 같은 규칙이다.
+     */
+    private static String fileName(MultipartFile part) {
+        String name = part.getOriginalFilename();
+        name = name == null ? "" : name.replace('\\', '/');
+        name = name.substring(name.lastIndexOf('/') + 1);
+        if (name.isBlank() || name.length() > MAX_FILE_NAME_LENGTH
+                || name.chars().anyMatch(Character::isISOControl)) {
+            throw DisputeErrors.validation("evidence", "FILE_NAME_INVALID",
+                    "파일 이름이 너무 길거나 사용할 수 없는 문자가 있습니다. 이름을 줄여서 다시 올려 주세요.");
+        }
+        return name;
+    }
+
     private static byte[] read(MultipartFile part, int limit) {
         try (var in = part.getInputStream()) {
             return Mp4Probe.readHead(in, limit);
@@ -136,7 +159,10 @@ public class EvidenceValidator {
         }
     }
 
-    /** 검증을 통과한 파트와 <b>실제 바이트로 판정한</b> MIME. 저장은 이 값을 쓴다. */
-    public record ValidatedFile(MultipartFile part, String mimeType) {
+    /**
+     * 검증을 통과한 파트와 <b>실제 바이트로 판정한</b> MIME, 그리고 길이·경로를 끊어 낸 파일명.
+     * 저장은 이 값을 쓴다 — {@code part.getOriginalFilename()}을 다시 읽으면 검증을 우회한다.
+     */
+    public record ValidatedFile(MultipartFile part, String mimeType, String fileName) {
     }
 }

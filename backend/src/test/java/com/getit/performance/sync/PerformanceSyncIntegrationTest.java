@@ -98,6 +98,12 @@ class PerformanceSyncIntegrationTest {
                 .query(Integer.class).single()).isEqualTo(900);
         assertThat(jdbcClient.sql("SELECT seat_grade_parsed FROM performance WHERE kopis_id = 'PF1'")
                 .query(Boolean.class).single()).isTrue();
+        // PERF-BATCH-009: 출연진(prfcast)도 적재 필드다.
+        assertThat(jdbcClient.sql("SELECT cast_names FROM performance WHERE kopis_id = 'PF1'")
+                .query(String.class).single()).isEqualTo("배우 하나, 배우 둘 등");
+        // PERF-BATCH-009: 관람연령(prfage)은 개월로 풀어 적재한다.
+        assertThat(jdbcClient.sql("SELECT min_age_months FROM performance WHERE kopis_id = 'PF1'")
+                .query(Integer.class).single()).isEqualTo(84);
     }
 
     @Test
@@ -401,6 +407,8 @@ class PerformanceSyncIntegrationTest {
                 "https://example.com/poster.gif",
                 "공연장",
                 "FC1",
-                priceGuidance);
+                priceGuidance,
+                "배우 하나, 배우 둘 등",
+                84);
     }
 }

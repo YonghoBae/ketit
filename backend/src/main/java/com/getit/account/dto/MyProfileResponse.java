@@ -33,6 +33,7 @@ public record MyProfileResponse(
         long sellerCancelledOrderCount,
         long reactivationPendingListingCount,
         int pointBalance,
+        String profileImageUrl,
         int version) {
 
     /** 조회·수정 응답. 두 집계는 별도 컬럼이 아니라 매번 세는 값이다. */
@@ -51,11 +52,13 @@ public record MyProfileResponse(
                 sellerCancelledOrderCount,
                 reactivationPendingListingCount,
                 user.getPointBalance(),
+                ProfileImageResponse.urlOf(user.getProfileImageKey()),
                 user.getVersion());
     }
 
     /**
-     * 가입 직후의 표현. 두 집계는 정의상 0이다 — 주문도 매물도 아직 없다.
+     * 가입 직후의 표현. 두 집계는 정의상 0이다 — 주문도 매물도 아직 없다. {@code profileImageUrl}도
+     * 가입 직후라 항상 {@code null}이다.
      *
      * <p>집계를 실제로 세는 조회는 프로필 조회({@code GET /api/users/me})가 소유한다.
      */
@@ -73,6 +76,7 @@ public record MyProfileResponse(
                 0L,
                 0L,
                 user.getPointBalance(),
+                null,
                 user.getVersion());
     }
 }

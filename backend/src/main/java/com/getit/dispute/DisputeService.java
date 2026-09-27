@@ -12,6 +12,7 @@ import com.getit.contract.SellerSanctionService;
 import com.getit.dispute.dto.AdminDisputeItem;
 import com.getit.dispute.dto.DisputeDetailResponse;
 import com.getit.dispute.dto.DisputeResponse;
+import com.getit.dispute.dto.MyDisputeItem;
 import com.getit.dispute.dto.OpenDisputePayload;
 import com.getit.dispute.dto.ResolveDisputeRequest;
 import com.getit.dispute.dto.ResolveDisputeResponse;
@@ -68,6 +69,7 @@ public class DisputeService {
 
     private final DisputeRepository disputeRepository;
     private final AdminDisputeQueueReader queueReader;
+    private final MyDisputeReader mineReader;
     private final CursorCodec cursorCodec;
     private final DisputeEvidenceRepository evidenceRepository;
     private final OrderRepository orderRepository;
@@ -84,6 +86,7 @@ public class DisputeService {
     public DisputeService(
             DisputeRepository disputeRepository,
             AdminDisputeQueueReader queueReader,
+            MyDisputeReader mineReader,
             CursorCodec cursorCodec,
             DisputeEvidenceRepository evidenceRepository,
             OrderRepository orderRepository,
@@ -99,6 +102,7 @@ public class DisputeService {
 
         this.disputeRepository = disputeRepository;
         this.queueReader = queueReader;
+        this.mineReader = mineReader;
         this.cursorCodec = cursorCodec;
         this.evidenceRepository = evidenceRepository;
         this.orderRepository = orderRepository;
@@ -114,6 +118,21 @@ public class DisputeService {
     }
 
     // ---- 접수 -----------------------------------------------------------
+
+    /** 현재 구매자가 채팅·거래 화면에서 접수한 분쟁을 최신순으로 돌려준다. */
+    @Transactional(readOnly = true)
+    public CursorPage<MyDisputeItem> mine(CursorPageRequest page) {
+        Long buyerId = currentUserProvider.requireUserId();
+        List<MyDisputeReader.Row> rows = mineReader.findMine(buyerId, page.cursor(), page.fetchSize());
+        boolean hasNext = rows.size() > page.limit();
+        List<MyDisputeReader.Row> items = hasNext ? rows.subList(0, page.limit()) : rows;
+        List<MyDisputeItem> mapped = items.stream().map(MyDisputeReader.Row::toItem).toList();
+        if (!hasNext) {
+            return CursorPage.last(mapped);
+        }
+        MyDisputeReader.Row last = items.get(items.size() - 1);
+        return CursorPage.of(mapped, cursorCodec.encode(new Cursor(last.createdAt(), last.id())));
+    }
 
     /**
      * 분쟁 접수.
@@ -160,10 +179,10 @@ public class DisputeService {
 
         notificationService.notify(order.getBuyerId(), "DISPUTE_OPENED", dispute.getId(),
                 "분쟁이 접수되었습니다", "확인 후 결과를 알려 드리겠습니다.",
-                disputePath(order.getId()));
+                disputePath(dispute.getId()));
         notificationService.notify(context.sellerId(), "DISPUTE_OPENED", dispute.getId(),
                 "구매자가 분쟁을 접수했습니다", "확인이 끝날 때까지 정산이 보류됩니다.",
-                disputePath(order.getId()));
+                disputePath(dispute.getId()));
 
         return DisputeResponse.of(dispute, order, stored);
     }
@@ -237,7 +256,7 @@ public class DisputeService {
                 rows.add(DisputeEvidence.of(
                         disputeId,
                         path,
-                        file.part().getOriginalFilename(),
+                        file.fileName(),
                         file.mimeType(),
                         (int) file.part().getSize()));
             }
@@ -342,7 +361,8 @@ public class DisputeService {
         OrderContextReader.OrderContext context = contextReader.find(order.getListingId())
                 .orElseThrow(OrderErrors::orderNotFound);
 
-        dispute.resolve(request.resolution(), adminId, now);
+        String note = normalizeNote(request.note());
+        dispute.resolve(request.resolution(), note, adminId, now);
 
         Refund refund = null;
         Settlement settlement = null;
@@ -364,6 +384,17 @@ public class DisputeService {
 
         notifyResolution(order, context.sellerId(), dispute);
         return ResolveDisputeResponse.of(dispute, order, refund, settlement);
+    }
+
+    private static String normalizeNote(String note) {
+        if (note == null || note.isBlank()) {
+            return null;
+        }
+        String trimmed = note.strip();
+        if (trimmed.codePointCount(0, trimmed.length()) > 500) {
+            throw DisputeErrors.validation("note", "TOO_LONG", "판정 메모는 500자 이하여야 합니다.");
+        }
+        return trimmed;
     }
 
     private Refund createRefund(Order order) {
@@ -433,9 +464,9 @@ public class DisputeService {
                 : "거래가 확정되어 정산이 진행됩니다.";
 
         notificationService.notify(order.getBuyerId(), "DISPUTE_RESOLVED", dispute.getId(),
-                title, buyerBody, disputePath(order.getId()));
+                title, buyerBody, disputePath(dispute.getId()));
         notificationService.notify(sellerId, "DISPUTE_RESOLVED", dispute.getId(), title, sellerBody,
-                disputePath(order.getId()));
+                disputePath(dispute.getId()));
     }
 
     // ---- 내부 -----------------------------------------------------------
@@ -486,13 +517,15 @@ public class DisputeService {
     }
 
     /**
-     * 분쟁 화면 경로.
+     * 분쟁 알림이 여는 화면 경로 — 분쟁 상세다.
      *
-     * <p><b>{@code dispute.id}가 아니라 주문 id를 쓴다.</b> 알림의 {@code refId}는 분쟁
-     * 식별자인데 화면 경로는 주문 아래에 있다 — 이 둘을 혼동하면 남의 주문으로 가거나 404다.
+     * <p><b>주문 아래의 {@code /trade/{orderId}/dispute}가 아니다.</b> 그건 접수 폼이라, 분쟁이
+     * 이미 있는 주문에서 열면 오류다(접수·판정 알림은 전부 분쟁이 생긴 뒤에 나간다). 분쟁 상세
+     * ({@code GET /api/disputes/{disputeId}})는 구매자·판매자 둘 다 볼 수 있으므로 두 당사자에게
+     * 같은 경로를 준다. 알림의 {@code refId}도 같은 {@code dispute.id}다.
      */
-    private static String disputePath(Long orderId) {
-        return "/trade/" + orderId + "/dispute";
+    private static String disputePath(Long disputeId) {
+        return "/disputes/" + disputeId;
     }
 
 }

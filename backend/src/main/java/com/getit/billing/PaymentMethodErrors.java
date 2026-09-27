@@ -49,6 +49,17 @@ public final class PaymentMethodErrors {
     }
 
     /**
+     * 유효기간이 이미 지났다. 제공자에 묻지 않고 우리가 판정한다.
+     *
+     * <p>지난 카드는 제공자도 거절하지만 그 결과는 {@code CARD_NOT_REGISTRABLE} 하나로 뭉뚱그려져
+     * 사용자가 어느 칸을 고쳐야 하는지 모른다. 날짜 비교는 우리가 확실히 할 수 있는 판정이다.
+     */
+    public static ApiException cardExpired() {
+        return ApiException.of(HttpStatus.UNPROCESSABLE_CONTENT, "CARD_EXPIRED",
+                "유효기간이 지난 카드입니다.");
+    }
+
+    /**
      * 제공자의 명확한 거절(카드 없음·소유자 불일치·비정상·만료).
      *
      * <p><b>제공자 코드를 노출하지 않는다</b>(§1.8). 사용자가 할 수 있는 일이 "카드 정보 확인"

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { pushNotes as notes } from './pushNotes'
 import { pushWorkspace } from './workspace'
 
 /**
@@ -6,13 +7,6 @@ import { pushWorkspace } from './workspace'
  * 홈 화면 설치가 필요한 iOS, 권한을 거절한 사용자, 키가 없는 서버 모두 웹 알림함으로
  * 알림을 확인한다 — 그래서 이 컴포넌트에는 붉은 오류도 `role="alert"`도 없다.
  */
-const notes = {
-  UNSUPPORTED: '이 브라우저는 푸시 알림을 지원하지 않습니다. 웹 알림함에서 확인해주세요.',
-  NEEDS_INSTALL: '홈 화면에 추가한 뒤 그 아이콘으로 열면 푸시 알림을 받을 수 있습니다.',
-  ENABLED: '이 기기로 알림을 받습니다',
-  DENIED: '브라우저에서 알림을 차단했습니다. 브라우저 설정에서 허용해주세요.',
-  UNCONFIGURED: '지금은 푸시 알림을 보낼 수 없습니다.',
-}
 
 export default function PushToggle({ token }: { token: string | null }) {
   // 지원 여부가 먼저다. iOS 사파리 탭에서 enablePush()는 'DENIED'를 주는데, 그 어휘에
@@ -49,6 +43,9 @@ export default function PushToggle({ token }: { token: string | null }) {
     if (!token || busyRef.current) return
     busyRef.current = true
     staleRef.current = true
+    // 푸시는 서비스워커 준비·권한 확인·서버 등록까지 거쳐 SMS 설정보다 오래 걸린다.
+    // 클릭 즉시 토글을 움직이고, 실패했을 때만 브라우저의 실제 구독 상태로 되돌린다.
+    setOn(next)
     setBusy(true)
     setNote('')
     try {
@@ -84,7 +81,7 @@ export default function PushToggle({ token }: { token: string | null }) {
             </span>
             <input
               type="checkbox"
-              className="h-6 w-6 shrink-0 accent-green-deep"
+              className="toggle toggle-primary shrink-0"
               checked={on}
               disabled={busy || !token}
               onChange={(event) => void toggle(event.target.checked)}
@@ -94,7 +91,9 @@ export default function PushToggle({ token }: { token: string | null }) {
           <p className="px-4 py-3 text-sm leading-6 text-ink-secondary">{notes[support]}</p>
         )}
       </div>
-      {note && <p className="px-1 text-xs leading-5 text-ink-secondary">{note}</p>}
+      {/* 토글 결과는 클릭 한참 뒤에 바뀐다. 오류가 아니므로 role="alert"는 아니지만,
+          화면을 보지 않는 사용자에게도 결과가 전해져야 한다. */}
+      <p aria-live="polite" className="px-1 text-xs leading-5 text-ink-secondary">{note}</p>
     </section>
   )
 }

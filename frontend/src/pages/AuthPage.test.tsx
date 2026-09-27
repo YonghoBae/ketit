@@ -33,6 +33,7 @@ const profile: UserProfile = {
   sellerCancelledOrderCount: 0,
   reactivationPendingListingCount: 0,
   version: 0,
+  profileImageUrl: null,
 }
 
 const issued: PhoneVerificationIssued = {
@@ -205,9 +206,60 @@ describe('AuthPage', () => {
     await passPhoneVerification(user)
     await user.click(screen.getByRole('button', { name: '가입하고 로그인' }))
 
+    // 폼 아래 일반 오류가 아니라 이메일 칸의 오류다. 서버의 `다른 이메일을 입력해주세요.`는
+    // 바로 아래의 로그인 권유와 어긋나 덮는다.
     expect(await screen.findByText('이미 사용 중인 이메일입니다.')).toBeInTheDocument()
-    expect(screen.getByLabelText('이메일')).toHaveAccessibleDescription('다른 이메일을 입력해주세요.')
+    expect(screen.getByLabelText('이메일')).toHaveAccessibleDescription('이미 사용 중인 이메일입니다.')
     expect(screen.getByLabelText('이메일')).toHaveValue('used@example.com')
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(screen.getByRole('link', { name: '비밀번호 찾기' })).toHaveAttribute('href', '/password-reset')
+    expect(screen.getAllByRole('link', { name: '로그인' })).toHaveLength(2)
+  })
+
+  it('withdraws the login shortcut once the duplicate email is edited', async () => {
+    vi.spyOn(accountApi, 'signup').mockRejectedValue(new ApiError(409, 'EMAIL_DUPLICATE', '이미 사용 중인 이메일입니다.', []))
+    const user = userEvent.setup()
+    renderAuth('/signup')
+
+    await user.type(screen.getByLabelText('닉네임'), '케티')
+    await user.type(screen.getByLabelText('이메일'), 'used@example.com')
+    await user.type(screen.getByLabelText('비밀번호'), 'password123')
+    await user.type(screen.getByLabelText('비밀번호 확인'), 'password123')
+    await passPhoneVerification(user)
+    await user.click(screen.getByRole('button', { name: '가입하고 로그인' }))
+    expect(await screen.findByRole('link', { name: '비밀번호 찾기' })).toBeInTheDocument()
+    expect(screen.getByLabelText('이메일')).toHaveFocus()
+
+    await user.type(screen.getByLabelText('이메일'), 'x')
+
+    expect(screen.queryByRole('link', { name: '비밀번호 찾기' })).not.toBeInTheDocument()
+    expect(screen.queryByText('이미 사용 중인 이메일입니다.')).not.toBeInTheDocument()
+  })
+
+  it('marks the email as the account name for password managers on both screens', () => {
+    const { unmount } = renderAuth('/login')
+    expect(screen.getByLabelText('이메일')).toHaveAttribute('autocomplete', 'username')
+    expect(screen.getByLabelText('이메일')).toHaveAttribute('type', 'email')
+    expect(screen.getByLabelText('비밀번호')).toHaveAttribute('autocomplete', 'current-password')
+    unmount()
+
+    renderAuth('/signup')
+    expect(screen.getByLabelText('이메일')).toHaveAttribute('autocomplete', 'username')
+    expect(screen.getByLabelText('비밀번호')).toHaveAttribute('autocomplete', 'new-password')
+  })
+
+  it('lets the password be checked before submitting', async () => {
+    const user = userEvent.setup()
+    renderAuth('/signup')
+
+    await user.type(screen.getByLabelText('비밀번호'), 'password123')
+    await user.click(screen.getByRole('button', { name: '비밀번호 보기' }))
+
+    expect(screen.getByLabelText('비밀번호')).toHaveAttribute('type', 'text')
+    expect(screen.getByLabelText('비밀번호')).toHaveValue('password123')
+    // 두 칸은 따로 연다 — 하나를 열었다고 확인 칸까지 드러내지 않는다.
+    expect(screen.getByLabelText('비밀번호 확인')).toHaveAttribute('type', 'password')
+    expect(screen.getByRole('button', { name: '비밀번호 확인 보기' })).toHaveAttribute('aria-pressed', 'false')
   })
 
   it('keeps the original destination when moving between login and signup', async () => {
@@ -255,5 +307,105 @@ describe('AuthPage', () => {
 
     await user.click(screen.getByRole('button', { name: '뒤로' }))
     expect(await screen.findByRole('heading', { name: '마켓 도착' })).toBeInTheDocument()
+  })
+
+  it('names the empty field instead of sending an empty login', async () => {
+    vi.spyOn(accountApi, 'login').mockResolvedValue(session)
+    const user = userEvent.setup()
+    renderAuth('/login')
+
+    await user.click(screen.getByRole('button', { name: '로그인' }))
+
+    expect(await screen.findByText('이메일을 입력해주세요.')).toBeInTheDocument()
+    expect(screen.getByText('비밀번호를 입력해주세요.')).toBeInTheDocument()
+    expect(screen.getByLabelText('이메일')).toHaveFocus()
+    expect(accountApi.login).not.toHaveBeenCalled()
+  })
+
+  it('rejects a malformed email in the form instead of asking the server', async () => {
+    vi.spyOn(accountApi, 'login').mockResolvedValue(session)
+    const user = userEvent.setup()
+    renderAuth('/login')
+
+    await user.type(screen.getByLabelText('이메일'), 'msc503')
+    await user.type(screen.getByLabelText('비밀번호'), 'password123')
+    await user.click(screen.getByRole('button', { name: '로그인' }))
+
+    expect(await screen.findByText('이메일 형식이 올바르지 않습니다.')).toBeInTheDocument()
+    expect(accountApi.login).not.toHaveBeenCalled()
+  })
+
+  it('clears a field error as soon as that field is corrected', async () => {
+    const user = userEvent.setup()
+    renderAuth('/login')
+
+    await user.type(screen.getByLabelText('이메일'), 'msc503')
+    await user.click(screen.getByRole('button', { name: '로그인' }))
+    expect(await screen.findByText('이메일 형식이 올바르지 않습니다.')).toBeInTheDocument()
+
+    await user.type(screen.getByLabelText('이메일'), '@naver.com')
+
+    expect(screen.queryByText('이메일 형식이 올바르지 않습니다.')).not.toBeInTheDocument()
+    // 비밀번호 쪽 오류는 그 칸을 고치기 전까지 남는다.
+    expect(screen.getByText('비밀번호를 입력해주세요.')).toBeInTheDocument()
+  })
+
+  it('tells a failed login that the credentials are wrong', async () => {
+    vi.spyOn(accountApi, 'login').mockRejectedValue(
+      new ApiError(401, 'AUTHENTICATION_FAILED', '이메일 또는 비밀번호가 올바르지 않습니다.'),
+    )
+    const user = userEvent.setup()
+    renderAuth('/login')
+
+    await user.type(screen.getByLabelText('이메일'), 'msc503@naver.com')
+    await user.type(screen.getByLabelText('비밀번호'), 'wrongpassword')
+    await user.click(screen.getByRole('button', { name: '로그인' }))
+
+    expect(await screen.findByText('이메일 또는 비밀번호를 확인해주세요.')).toBeInTheDocument()
+  })
+
+  it('does not read a bare status code back to the user', async () => {
+    // 구조화된 본문이 없는 실패다 — CORS 거부가 이 모양으로 온다(403 + Invalid CORS request 평문).
+    // 예전에는 "요청 처리에 실패했습니다. (403)"이 그대로 폼에 떴다.
+    vi.spyOn(accountApi, 'login').mockRejectedValue(
+      new ApiError(403, 'UNKNOWN_ERROR', '요청 처리에 실패했습니다. (403)'),
+    )
+    const user = userEvent.setup()
+    renderAuth('/login')
+
+    await user.type(screen.getByLabelText('이메일'), 'msc503@naver.com')
+    await user.type(screen.getByLabelText('비밀번호'), 'password123')
+    await user.click(screen.getByRole('button', { name: '로그인' }))
+
+    expect(await screen.findByText('지금은 요청을 처리할 수 없습니다. 잠시 후 다시 시도해주세요.')).toBeInTheDocument()
+    expect(screen.queryByText(/\(403\)/)).not.toBeInTheDocument()
+  })
+
+  it('treats a 401 with no error code as a credential failure on login', async () => {
+    vi.spyOn(accountApi, 'login').mockRejectedValue(new ApiError(401, 'UNKNOWN_ERROR', '요청 처리에 실패했습니다. (401)'))
+    const user = userEvent.setup()
+    renderAuth('/login')
+
+    await user.type(screen.getByLabelText('이메일'), 'msc503@naver.com')
+    await user.type(screen.getByLabelText('비밀번호'), 'password123')
+    await user.click(screen.getByRole('button', { name: '로그인' }))
+
+    expect(await screen.findByText('이메일 또는 비밀번호를 확인해주세요.')).toBeInTheDocument()
+  })
+
+  it('blocks a too-short signup password in the form', async () => {
+    vi.spyOn(accountApi, 'signup').mockResolvedValue(profile)
+    const user = userEvent.setup()
+    renderAuth('/signup')
+
+    await user.type(screen.getByLabelText('닉네임'), '케티')
+    await user.type(screen.getByLabelText('이메일'), 'ketit@example.com')
+    await user.type(screen.getByLabelText('비밀번호'), 'short')
+    await user.type(screen.getByLabelText('비밀번호 확인'), 'short')
+    await passPhoneVerification(user)
+    await user.click(screen.getByRole('button', { name: '가입하고 로그인' }))
+
+    expect(await screen.findByText('비밀번호는 8자 이상이어야 합니다.')).toBeInTheDocument()
+    expect(accountApi.signup).not.toHaveBeenCalled()
   })
 })

@@ -35,7 +35,7 @@ class MatchRulesTest {
         @Test
         @DisplayName("판매자 값이 없으면 제한 없음이 아니라 불일치다")
         void missingSellerDataMismatches() {
-            Agent floorBound = agent().seatType("RESERVED").floors(List.of(1)).build();
+            Agent floorBound = agent().seatType("RESERVED").floors(1, 1).build();
             assertThat(MatchRules.matches(floorBound, listing().floor(null).build(), NOW)).isFalse();
             assertThat(MatchRules.matches(floorBound, listing().floor(1).build(), NOW)).isTrue();
         }
@@ -74,6 +74,86 @@ class MatchRulesTest {
         // 비교할 번호가 아예 없으면 판정 불가 = 불일치.
         assertThat(MatchRules.matches(bound, listing().quantity(2).seatNumbers(List.of()).build(), NOW))
                 .isFalse();
+    }
+
+    @Test
+    @DisplayName("앞번호 하한도 번호 전부에 적용한다 — 한 장이라도 앞이면 불일치다")
+    void frontNumberLowerBoundChecksEveryNumber() {
+        Agent bound = agent().seatType("RESERVED").minFrontNumber(10).quantity(2).build();
+
+        assertThat(MatchRules.matches(bound, listing().quantity(2).seatNumbers(List.of(3, 40)).build(), NOW))
+                .isFalse();
+        assertThat(MatchRules.matches(bound, listing().quantity(2).seatNumbers(List.of(10, 40)).build(), NOW))
+                .isTrue();
+    }
+
+    @Test
+    @DisplayName("하한과 상한을 같이 걸면 범위 안의 매물만 통과한다")
+    void frontNumberRangeNeedsBothEnds() {
+        Agent range = agent().seatType("RESERVED").minFrontNumber(10).maxFrontNumber(20).quantity(2).build();
+
+        assertThat(MatchRules.matches(range, listing().quantity(2).seatNumbers(List.of(12, 14)).build(), NOW))
+                .isTrue();
+        assertThat(MatchRules.matches(range, listing().quantity(2).seatNumbers(List.of(9, 14)).build(), NOW))
+                .isFalse();
+        assertThat(MatchRules.matches(range, listing().quantity(2).seatNumbers(List.of(12, 21)).build(), NOW))
+                .isFalse();
+    }
+
+    @Test
+    @DisplayName("구역 조건은 정확히 일치할 때만 통과하고, 구역이 없는 매물은 불일치다")
+    void zoneNeedsExactMatch() {
+        Agent wantsZone = agent().zones(List.of("A구역")).build();
+
+        assertThat(MatchRules.matches(wantsZone, listing().zone("A구역").build(), NOW)).isTrue();
+        // 부분 일치로 넓히면 자동결제가 다른 자리를 사 버린다(AP-MATCH-005).
+        assertThat(MatchRules.matches(wantsZone, listing().zone("A블록").build(), NOW)).isFalse();
+        assertThat(MatchRules.matches(wantsZone, listing().zone("A").build(), NOW)).isFalse();
+        // 구역은 판매자 선택 입력이라 비어 있을 수 있다. 판정 불가 = 불일치(AP-MATCH-006).
+        assertThat(MatchRules.matches(wantsZone, listing().zone(null).build(), NOW)).isFalse();
+        // 조건이 비어 있으면 구역 없는 매물도 통과한다.
+        assertThat(MatchRules.matches(agent().build(), listing().zone(null).build(), NOW)).isTrue();
+    }
+
+    @Test
+    @DisplayName("열 범위는 숫자로 적힌 열에만 걸리고, 비숫자 열은 조건을 건 순간 불일치다")
+    void rowRangeOnlyMatchesNumericRows() {
+        Agent range = agent().seatType("RESERVED").rowRange(5, 10).build();
+
+        assertThat(MatchRules.matches(range, listing().rowNoNum(7).build(), NOW)).isTrue();
+        assertThat(MatchRules.matches(range, listing().rowNoNum(4).build(), NOW)).isFalse();
+        assertThat(MatchRules.matches(range, listing().rowNoNum(11).build(), NOW)).isFalse();
+        // `가`열·`A`열은 row_no_num이 NULL이다. 대소를 매길 수 없으니 판정 불가 = 불일치.
+        assertThat(MatchRules.matches(range, listing().rowNoNum(null).build(), NOW)).isFalse();
+        // 조건을 걸지 않으면 비숫자 열 매물도 그대로 후보다.
+        assertThat(MatchRules.matches(agent().build(), listing().rowNoNum(null).build(), NOW)).isTrue();
+    }
+
+    /**
+     * 층은 2026-09-23에 복수 선택에서 범위가 됐다. 후보 목록에 매이지 않으므로 그 공연에 지금
+     * 없는 층도 걸 수 있고, 그때는 아무것도 안 잡힐 뿐이다({@code AP-REG-009}).
+     */
+    @Test
+    @DisplayName("층 범위는 범위 안의 층만 통과하고, 층이 없는 매물은 조건을 건 순간 불일치다")
+    void floorRangeMatchesInclusiveBounds() {
+        Agent range = agent().seatType("RESERVED").floors(1, 3).build();
+
+        assertThat(MatchRules.matches(range, listing().floor(1).build(), NOW)).isTrue();
+        assertThat(MatchRules.matches(range, listing().floor(3).build(), NOW)).isTrue();
+        assertThat(MatchRules.matches(range, listing().floor(4).build(), NOW)).isFalse();
+        // 스탠딩은 floor가 NULL이다. 판정 불가 = 불일치(AP-MATCH-006).
+        assertThat(MatchRules.matches(range, listing().floor(null).build(), NOW)).isFalse();
+        // 조건을 걸지 않으면 층 없는 매물도 그대로 후보다.
+        assertThat(MatchRules.matches(agent().build(), listing().floor(null).build(), NOW)).isTrue();
+    }
+
+    @Test
+    @DisplayName("열은 한쪽만 걸어도 된다")
+    void rowRangeAcceptsOneEnd() {
+        assertThat(MatchRules.matches(agent().seatType("RESERVED").rowRange(5, null).build(),
+                listing().rowNoNum(100).build(), NOW)).isTrue();
+        assertThat(MatchRules.matches(agent().seatType("RESERVED").rowRange(null, 5).build(),
+                listing().rowNoNum(100).build(), NOW)).isFalse();
     }
 
     @Test
@@ -188,7 +268,12 @@ class MatchRulesTest {
         private int quantity = 1;
         private String seatType;
         private List<String> seatGrades = List.of();
-        private List<Integer> floors = List.of();
+        private Integer minFloor;
+        private Integer maxFloor;
+        private List<String> zones = List.of();
+        private Integer minRowNo;
+        private Integer maxRowNo;
+        private Integer minFrontNumber;
         private Integer maxFrontNumber;
         private boolean adjacentOnly;
         private List<String> delivery = List.of();
@@ -209,8 +294,25 @@ class MatchRulesTest {
             return this;
         }
 
-        AgentBuilder floors(List<Integer> value) {
-            this.floors = value;
+        AgentBuilder floors(int min, int max) {
+            this.minFloor = min;
+            this.maxFloor = max;
+            return this;
+        }
+
+        AgentBuilder zones(List<String> value) {
+            this.zones = value;
+            return this;
+        }
+
+        AgentBuilder rowRange(Integer from, Integer to) {
+            this.minRowNo = from;
+            this.maxRowNo = to;
+            return this;
+        }
+
+        AgentBuilder minFrontNumber(Integer value) {
+            this.minFrontNumber = value;
             return this;
         }
 
@@ -236,7 +338,7 @@ class MatchRulesTest {
 
         Agent build() {
             return Agent.register(1L, 10L, 100L, sessionId, maxUnitPrice, quantity, seatType,
-                    seatGrades, floors, maxFrontNumber, adjacentOnly, delivery, minScore,
+                    seatGrades, minFloor, maxFloor, zones, minRowNo, maxRowNo, minFrontNumber, maxFrontNumber, adjacentOnly, delivery, minScore,
                     NOW.plus(3, ChronoUnit.HOURS));
         }
     }
@@ -246,6 +348,8 @@ class MatchRulesTest {
         private int quantity = 1;
         private String seatType = "RESERVED";
         private Integer floor = 1;
+        private String zone = "A구역";
+        private Integer rowNoNum = 12;
         private List<Integer> entryNumbers = List.of();
         private List<Integer> seatNumbers = List.of(5);
         private boolean adjacent;
@@ -266,6 +370,16 @@ class MatchRulesTest {
 
         ListingBuilder floor(Integer value) {
             this.floor = value;
+            return this;
+        }
+
+        ListingBuilder rowNoNum(Integer value) {
+            this.rowNoNum = value;
+            return this;
+        }
+
+        ListingBuilder zone(String value) {
+            this.zone = value;
             return this;
         }
 
@@ -306,7 +420,7 @@ class MatchRulesTest {
 
         ListingRow build() {
             return new ListingRow(500L, 20L, 100L, dutch == null ? "FIXED" : "DUTCH", quantity,
-                    seatType, "VIP", floor, entryNumbers, seatNumbers, adjacent, delivery,
+                    seatType, "VIP", floor, zone, rowNoNum, entryNumbers, seatNumbers, adjacent, delivery,
                     price, NOW, score, dutch);
         }
     }

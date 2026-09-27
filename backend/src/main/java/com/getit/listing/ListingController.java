@@ -19,6 +19,7 @@ import tools.jackson.core.JacksonException;
 import com.getit.common.error.ApiException;
 import com.getit.common.error.ErrorCode;
 import com.getit.common.error.FieldErrorItem;
+import com.getit.common.idempotency.Idempotent;
 import com.getit.common.security.CurrentUserProvider;
 import java.util.List;
 import java.util.Set;
@@ -29,8 +30,9 @@ import java.util.Set;
  * <p>세 경로 중 상세 조회만 공개 읽기다({@code §1.3}). 공개 여부는
  * {@code SecurityConfig.PUBLIC_GET}이 선언한다.
  *
- * <p>{@code Idempotency-Key}를 요구하지 않는다 — 이 영역의 엔드포인트는 외부 금융망을
- * 호출하지 않는다({@code §1.3}). 대신 수정이 {@code version}을 요구한다.
+ * <p>{@code Idempotency-Key}는 <b>등록 하나에만</b> 붙는다({@code LIST-REG-009}). 외부 호출은 없지만
+ * 등록은 새 행을 만드는 명령이라, 응답을 못 받은 판매자가 다시 누르면 같은 매물이 두 건
+ * 생긴다 — 자동구매 생성과 같은 이유다. 수정은 {@code version}이 이미 중복 적용을 막는다.
  *
  * <p>숨김·영구삭제·내 매물 목록·재활성({@code S15P21B105-53})과 OCR 자동 채움
  * ({@code S15P21B105-54})은 이 클래스에 아직 없다. 없는 경로는 404여야 하므로 자리만 잡아 두는
@@ -59,6 +61,7 @@ public class ListingController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
+    @Idempotent(operation = "CREATE_LISTING", resourceType = "LISTING")
     public ListingResponse register(@RequestBody JsonNode body) {
         eligibilityReader.requireEligible(currentUser.requireUserId());
         CreateListingRequest request = decode(body, CreateListingRequest.class);

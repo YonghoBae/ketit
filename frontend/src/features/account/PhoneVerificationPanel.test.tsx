@@ -61,6 +61,22 @@ describe('PhoneVerificationPanel', () => {
     expect(request).not.toHaveBeenCalled()
   })
 
+  /**
+   * `autocomplete="tel"`이 채우는 국제 형식. 예전에는 13자에서 잘려 `+82 10-1234-5`만 남았고,
+   * 숫자만 남기면 `8210…`이라 "010으로 시작" 오류로 끝났다.
+   */
+  it('accepts the +82 number autofill writes and sends it as 010', async () => {
+    const request = vi.spyOn(accountApi, 'requestPhoneVerification').mockResolvedValue(issued())
+    render(<PhoneVerificationPanel purpose="SIGNUP" onVerified={vi.fn()} />)
+
+    fireEvent.change(screen.getByLabelText('휴대전화번호'), { target: { value: '+82 10-1234-5678' } })
+    expect(screen.getByLabelText('휴대전화번호')).toHaveValue('+82 10-1234-5678')
+    await userEvent.setup().click(screen.getByRole('button', { name: '인증 코드 받기' }))
+
+    expect(request).toHaveBeenCalledWith('01012345678', 'SIGNUP', expect.anything())
+    expect(screen.queryByText(/010으로 시작/)).not.toBeInTheDocument()
+  })
+
   it('shows the code, the shortcode and the sms link after issuing', async () => {
     setCoarsePointer(true)
     const request = vi.spyOn(accountApi, 'requestPhoneVerification').mockResolvedValue(issued())

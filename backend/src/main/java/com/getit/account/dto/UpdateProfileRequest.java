@@ -15,5 +15,7 @@ import jakarta.validation.constraints.Size;
  */
 public record UpdateProfileRequest(
         Integer version,
-        @NotBlank @Size(min = 1, max = 30) String nickname) {
+        @NotBlank(message = "닉네임을 입력해 주세요.")
+        @Size(min = 1, max = 30, message = "닉네임은 30자 이하로 입력해 주세요.")
+        String nickname) {
 }

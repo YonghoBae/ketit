@@ -36,6 +36,40 @@ public final class AgentErrors {
                 "이 자동구매는 다시 등록할 수 없습니다.");
     }
 
+    /**
+     * 원본 하나당 재생성은 한 번뿐이다({@code AP-REG-007}).
+     *
+     * <p>유니크 인덱스({@code ux_agent_source})가 동시 요청에 대한 최종 방어선이므로,
+     * 그걸 우회한 {@code DataIntegrityViolationException}도 같은 오류로 변환한다 — 경합이든
+     * 순차 재시도든 클라이언트가 보는 결과는 같아야 한다.
+     */
+    public static ApiException agentAlreadyRecreated() {
+        return ApiException.of(HttpStatus.CONFLICT, "AGENT_ALREADY_RECREATED",
+                "이미 다시 등록한 자동구매입니다. 같은 조건을 한 건 더 걸려면 새로 등록해 주세요.");
+    }
+
+    /**
+     * 같은 공연에 이미 진행 중({@code ACTIVE}·{@code PAYMENT_PENDING})인 에이전트가 있다
+     * ({@code AP-REG-010}).
+     *
+     * <p>값이 틀린 게 아니라 지금 상태와 부딪친 것이라 422가 아니라 409다. 기존 것을 고치거나
+     * 취소하면 다시 등록할 수 있다.
+     */
+    public static ApiException agentAlreadyActiveForPerformance() {
+        return ApiException.of(HttpStatus.CONFLICT, "AGENT_ALREADY_ACTIVE_FOR_PERFORMANCE",
+                "이 공연엔 이미 자동구매가 걸려 있어요. 목록에서 조건을 바꾸거나 취소한 뒤 다시 등록해 주세요.");
+    }
+
+    /**
+     * 진행 중({@code ACTIVE}·{@code PAYMENT_PENDING})인 에이전트는 목록에서 숨길 수 없다({@code AP-REG-011}).
+     *
+     * <p>값이 아니라 지금 상태와 부딪친 것이라 409다. 멈추려면 먼저 취소한다.
+     */
+    public static ApiException agentNotHideable() {
+        return ApiException.of(HttpStatus.CONFLICT, "AGENT_NOT_HIDEABLE",
+                "진행 중인 자동구매는 지울 수 없어요. 먼저 취소해 주세요.");
+    }
+
     public static ApiException paymentMethodNotFound() {
         return ApiException.of(HttpStatus.NOT_FOUND, "PAYMENT_METHOD_NOT_FOUND",
                 "결제수단을 찾을 수 없습니다.");

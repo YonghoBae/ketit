@@ -13,7 +13,8 @@ public class KopisProperties {
     private int pageSize = 100;
     private int lookaheadDays = 6;
     private Duration minRequestInterval = Duration.ofMillis(500);
-    private String cron = "0 0 4 * * MON";
+    /** 매일 04:00(Asia/Seoul). PERF-BATCH-001의 야간 적재다. 한 번에 약 450회 이내 호출이라 dailyCallBudget 안에 든다. */
+    private String cron = "0 0 4 * * *";
     /** 한 실행에서 갱신 패스가 다시 읽을 최대 건수. 0이면 갱신을 하지 않는다. */
     private int refreshLimit = 200;
     /** 갱신 대상으로 삼을 공연 시작일의 지평(일). 오늘부터 이 날짜 안에 시작하는 것만 본다. */

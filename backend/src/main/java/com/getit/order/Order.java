@@ -167,8 +167,16 @@ public class Order extends BaseTimeEntity {
         return status == OrderStatus.PAID;
     }
 
-    /** 구매확정은 {@code PAID}와 {@code TICKET_SENT} 둘 다에서 가능하다. */
+    /** 구매확정은 판매자가 티켓 전달을 기록한 뒤에만 가능하다. */
     public boolean isConfirmable() {
+        return status == OrderStatus.TICKET_SENT;
+    }
+
+    /**
+     * 자동확정은 {@code PAID}도 대상이다({@code ESCROW-STATE-003}) — 판매자가 전달 표시를
+     * 빠뜨린 주문이 시한 뒤에도 확정되지 않으면 정산이 영영 생기지 않는다.
+     */
+    public boolean isAutoConfirmable() {
         return status == OrderStatus.PAID || status == OrderStatus.TICKET_SENT;
     }
 

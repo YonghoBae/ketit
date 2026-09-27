@@ -24,13 +24,13 @@ public record ReconcileRequest(
 
         Integer orderVersion,
 
-        @NotBlank
+        @NotBlank(message = "판정 결과를 선택해 주세요.")
         @Pattern(regexp = "SUCCEEDED|FAILED",
                 message = "판정은 SUCCEEDED 또는 FAILED뿐입니다.")
         String outcome,
 
-        @NotBlank
-        @Size(min = 1, max = 500)
+        @NotBlank(message = "판정 메모를 입력해 주세요.")
+        @Size(min = 1, max = 500, message = "판정 메모는 500자 이하로 입력해 주세요.")
         String note) {
 
     public boolean succeeded() {

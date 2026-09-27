@@ -1,11 +1,9 @@
 import { useMemo, useState } from 'react'
-import { Link, Navigate, useLocation, useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import type { SearchChip, SearchFilters } from '../api/catalog'
 import { useFilterOptions } from '../api/useFilterOptions'
 import { useListingSearch } from '../api/useListingSearch'
-import { useAuth } from '../auth/AuthProvider'
-import { searchCopy } from '../data/mockData'
-import { ErrorState, LoadingState } from '../features/common/AsyncState'
+import { ErrorState } from '../features/common/AsyncState'
 import { ListingListSkeleton } from '../features/common/Skeleton'
 import ApiListingCard from '../features/market/ApiListingCard'
 import SearchField from '../features/market/SearchField'
@@ -13,11 +11,38 @@ import { EmptyNote } from '../features/my/ui'
 import FilterSheet from '../features/search/FilterSheet'
 import GenreChips from '../features/market/GenreChips'
 import { chipsOf, remove } from '../features/search/chat'
+import { filtersFromParams, toSearchParams } from '../features/search/filterParams'
 import SearchDiscovery from '../features/search/SearchDiscovery'
 import { useRecentSearches } from '../features/search/useRecentSearches'
 import Button from '../features/common/Button'
+import PerformanceGroups from '../features/search/PerformanceGroups'
+import { groupByPerformance } from '../features/search/groupByPerformance'
 
 const PAGE = 40
+
+/**
+ * 결과 보기 방식. 기본은 공연별이고 `?view=listing`이면 매물을 한 장씩 늘어놓는다.
+ * 검색 조건처럼 URL에 두지만 **검색 조건이 아니다** — `filtersFromParams`가 모르는 키라
+ * API 요청에 실리지 않는다. 기본값이면 쿼리에서 뺀다.
+ */
+type ResultView = 'performance' | 'listing'
+const viewOf = (params: URLSearchParams): ResultView => (params.get('view') === 'listing' ? 'listing' : 'performance')
+/** `toSearchParams`는 검색 조건만 새로 쓴다. 보기 방식은 조건을 바꿔도 그대로 둔다. */
+function keepView(next: URLSearchParams, current: URLSearchParams) {
+  if (viewOf(current) === 'listing') next.set('view', 'listing')
+  return next
+}
+
+/**
+ * 머리글 건수. 모르면 `null`이고 머리글에서 숫자를 뺀다 — "0건"이라고 적고 카드를 보여 주면
+ * 둘 중 하나는 거짓이다. 필터 옵션 응답의 `totalCount`가 정본이고, 그 조회가 실패했어도
+ * 끝까지 받았다면 받은 개수가 곧 전체다.
+ */
+function countOf(totalCount: number | null, result: { loading: boolean; error: Error | null; hasMore: boolean; items: unknown[] }) {
+  if (result.loading || result.error) return null
+  if (totalCount !== null) return totalCount
+  return result.hasMore ? null : result.items.length
+}
 
 /**
  * 검색. 구매자가 조건을 **직접** 고르는 화면이다.
@@ -29,12 +54,31 @@ const PAGE = 40
  * <p>필터 항목은 `SRCH-FLT-001`의 열 개 닫힌 집합이고 정렬은 낮은가격순 하나뿐이므로
  * (`SRCH-FLT-002`) 화면의 무게는 전부 필터에 있다. 값마다 건수를 보여주는 것이 그 무게를
  * 감당하는 방법이다 — 누르기 전에 결과를 알 수 있다.
+ *
+ * <p>로그인을 묻지 않는다. 검색과 필터 옵션은 공개 읽기다(`docs/api/search-api.md` §3) —
+ * 홈 검색창을 누른 손님을 로그인 화면으로 돌려보내면 둘러볼 방법이 없다.
  */
 export default function ApiSearchPage() {
-  const { token, loading: authLoading } = useAuth()
-  const location = useLocation()
   const [params, setParams] = useSearchParams()
-  const [selected, setSelected] = useState<SearchFilters>({})
+  // 고른 조건은 URL에 둔다(MOBILE_UI.md). 상태에만 두면 결과를 눌렀다 뒤로 올 때 전부 풀린다.
+  // 조건을 바꿀 때마다 히스토리를 쌓지 않는다 — 뒤로 가기가 조건 하나씩 되감는 버튼이 된다.
+  const selected = useMemo(() => filtersFromParams(params), [params])
+  const setSelected = (update: SearchFilters | ((current: SearchFilters) => SearchFilters)) =>
+    setParams((current) => keepView(toSearchParams(
+      current.get('q') ?? '',
+      typeof update === 'function' ? update(filtersFromParams(current)) : update,
+    ), current), { replace: true })
+  // 검색어를 바꿔도 조건은 그대로 둔다. 조건이 상태에만 있던 때부터의 동작이다.
+  const setQuery = (value: string) =>
+    setParams((current) => keepView(toSearchParams(value, filtersFromParams(current)), current), { replace: true })
+  const view = viewOf(params)
+  const setView = (next: ResultView) =>
+    setParams((current) => {
+      const updated = new URLSearchParams(current)
+      if (next === 'listing') updated.set('view', 'listing')
+      else updated.delete('view')
+      return updated
+    }, { replace: true })
   const [sheetOpen, setSheetOpen] = useState(false)
   const [sheetKey, setSheetKey] = useState(0)
   const q = params.get('q') ?? ''
@@ -46,8 +90,8 @@ export default function ApiSearchPage() {
     () => ({ ...selected, keyword: q.trim() || undefined }),
     [selected, q],
   )
-  const { options } = useFilterOptions(filters, Boolean(token) && searched && !queryTooLong)
-  const result = useListingSearch({ ...filters, limit: PAGE }, Boolean(token) && searched && !queryTooLong)
+  const { options } = useFilterOptions(filters, searched && !queryTooLong)
+  const result = useListingSearch({ ...filters, limit: PAGE }, searched && !queryTooLong)
 
   // 걸린 조건을 칩으로 되돌린다. 화면에 보이지 않는 조건이 검색에 걸리지 않게 하려는 것이다.
   // 검색어와 장르는 칩으로 만들지 않는다 — 검색창과 장르 줄이 이미 그 상태를 보여주고
@@ -58,17 +102,15 @@ export default function ApiSearchPage() {
   )
 
   const genres = options.genres
-
-  if (authLoading) return <LoadingState message="로그인 정보를 확인하는 중이에요." />
-  if (!token) {
-    return <Navigate to="/login" replace state={{ from: `${location.pathname}${location.search}` }} />
-  }
+  const count = countOf(options.totalCount, result)
+  const groups = useMemo(() => groupByPerformance(result.items), [result.items])
+  const showGroups = view === 'performance' && !result.loading && !result.error && groups.length > 0
 
   const drop = (chip: SearchChip) => setSelected((current) => remove(current, chip))
   const search = (query: string) => {
     const normalized = query.trim()
     if (normalized) recentSearches.remember(normalized)
-    setParams(normalized ? { q: normalized } : {}, { replace: true })
+    setQuery(normalized)
   }
 
   return (
@@ -76,20 +118,25 @@ export default function ApiSearchPage() {
       <h1 className="sr-only">티켓 검색</h1>
 
       <SearchField
+        label="티켓 검색"
         value={q}
-        onChange={(value) => setParams(value ? { q: value } : {}, { replace: true })}
+        onChange={setQuery}
         onSubmit={search}
         placeholder="공연명으로 검색"
         maxLength={200}
         live={false}
-        autoFocus
+        // 검색어가 있으면 결과를 보러 온 것이다 — 상세에서 돌아오거나 `?q=` 링크로 들어올 때
+        // 키보드가 올라와 결과를 가리지 않게 한다.
+        autoFocus={!q}
       />
 
       {/* 챗봇 진입점. 검색은 조건을 직접 고르는 화면이고 챗봇은 문장으로 묻는 화면이라
-          별개다. 적어 둔 검색어가 있으면 들고 넘어간다. */}
+          별개다. 적어 둔 검색어가 있으면 들고 넘어간다.
+          모바일에는 `FloatingButtons`이 같은 곳으로 가는 버튼을 띄우므로 md 이상에서만 보인다 —
+          그쪽 FAB이 `md:hidden`이라 이걸 지우면 데스크톱에 챗봇 진입점이 없어진다. */}
       <Link
         to={`/search/chat${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ''}`}
-        className="flex min-h-12 items-center justify-between gap-2 rounded-md border border-line bg-surface px-4 text-sm text-ink transition-colors duration-200 ease-out hover:bg-soft"
+        className="hidden min-h-12 items-center justify-between gap-2 rounded-md border border-line bg-surface px-4 text-sm text-ink transition-colors duration-200 ease-out hover:bg-soft md:flex"
       >
         <span>찾는 걸 문장으로 물어보기</span>
         <span aria-hidden="true" className="text-xs font-bold text-ink-secondary">티켓 챗봇 ›</span>
@@ -144,36 +191,55 @@ export default function ApiSearchPage() {
         </p>
       )}
 
-      {searched && <h2 className="text-base font-extrabold text-ink">
-        {options.totalCount}건 <span className="text-xs font-semibold text-ink-secondary">· 낮은가격순</span>
-      </h2>}
+      {searched && <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <h2 className="text-base font-extrabold text-ink">
+          {count !== null && <span className="tabular-nums">{count.toLocaleString('ko-KR')}건 </span>}
+          <span className="text-xs font-semibold text-ink-secondary">{count !== null && '· '}낮은가격순</span>
+          {/* 받은 매물로 센 공연 수다. 다음 페이지가 남았으면 공연도 더 있을 수 있다. */}
+          {showGroups && <span className="text-xs font-semibold text-ink-secondary tabular-nums"> · 공연 {groups.length.toLocaleString('ko-KR')}개{result.hasMore ? ' 이상' : ''}</span>}
+        </h2>
+        <div role="group" aria-label="결과 보기" className="flex rounded-pill border border-line bg-surface p-0.5">
+          {([['performance', '공연별'], ['listing', '매물별']] as const).map(([value, label]) => (
+            <button key={value} type="button" aria-pressed={view === value} onClick={() => setView(value)}
+              className={`min-h-9 rounded-pill px-3.5 text-xs font-bold transition-colors duration-200 ease-out ${view === value ? 'bg-ink text-surface' : 'text-ink-secondary hover:text-ink'}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>}
 
       {searched && (result.loading ? (
         <ListingListSkeleton count={4} />
       ) : result.error ? (
         <ErrorState error={result.error} title="검색 결과를 불러오지 못했어요." action={<Button onClick={result.retry}>다시 시도</Button>} />
       ) : result.items.length === 0 ? (
-        <EmptyNote hint="조건을 줄이거나 자동구매로 등록해 보세요.">조건에 맞는 매물이 없어요</EmptyNote>
+        <EmptyNote hint="조건을 줄이거나 자동구매로 등록해 보세요." action={{ label: '자동구매 등록하기', to: '/agents/new' }}>조건에 맞는 매물이 없어요</EmptyNote>
       ) : (
-        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
-          {result.items.map((item) => <ApiListingCard key={item.listingId} item={item} />)}
+        <div className="flex flex-col gap-4">
+          {view === 'performance'
+            ? <PerformanceGroups groups={groups} hasMore={result.hasMore} />
+            : (
+              <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+                {result.items.map((item) => <ApiListingCard key={item.listingId} item={item} />)}
+              </div>
+            )}
+          {/* 다음 페이지 오류는 목록 끝에서만 알린다. 이미 받은 카드를 오류 화면으로 바꿀 이유가 없다. */}
+          {result.moreError
+            ? <ErrorState error={result.moreError} title="다음 매물을 불러오지 못했어요."
+                action={<Button variant="secondary" onClick={result.loadMore}>다시 시도</Button>} />
+            : result.hasMore && (
+              <Button variant="secondary" busy={result.loadingMore} onClick={result.loadMore} className="w-full sm:mx-auto sm:w-auto sm:min-w-40">
+                {result.loadingMore && <span aria-hidden="true" className="size-4 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent motion-reduce:animate-none" />}
+                더 보기
+              </Button>
+            )}
         </div>
       ))}
-
-      {searched && <section className="flex flex-col gap-3 rounded-md border border-green-line bg-green-soft p-4">
-        <div>
-          <strong className="text-sm font-bold text-ink">{searchCopy.emptyTitle}</strong>
-          <p className="mt-1 text-xs leading-relaxed text-ink">{searchCopy.emptyBody}</p>
-        </div>
-        <Link to="/agents/new" className="flex min-h-12 items-center justify-center rounded-md bg-ink text-sm font-bold text-surface transition-opacity hover:opacity-90">
-          {searchCopy.emptyCta}
-        </Link>
-      </section>}
 
       {/* 닫을 때 떼지 않는다. 떼면 Radix가 나가는 움직임을 줄 틈이 없어 즉시 사라진다.
           초안은 `key`로 초기화한다 — 열 때마다 숫자가 올라가 새 컴포넌트가 된다. */}
       {searched && <FilterSheet key={sheetKey} open={sheetOpen} onClose={() => setSheetOpen(false)}
-        options={options} value={selected} onApply={setSelected} />
+        options={options} value={selected} keyword={q.trim() || undefined} onApply={setSelected} />
       }
     </div>
   )

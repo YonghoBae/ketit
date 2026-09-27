@@ -1,6 +1,7 @@
 package com.getit.listing;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -101,10 +102,11 @@ class HomeDutchApiTest {
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.items", hasSize(4)))
-                .andExpect(jsonPath("$.items[0].listingId").value(10114))
-                .andExpect(jsonPath("$.items[1].listingId").value(10113))
-                .andExpect(jsonPath("$.items[2].listingId").value(10111))
-                .andExpect(jsonPath("$.items[3].listingId").value(10112))
+                // 내려가는 중 셋이 평점 순으로 먼저, 바닥에 닿은 10114가 맨 뒤다.
+                .andExpect(jsonPath("$.items[0].listingId").value(10113))
+                .andExpect(jsonPath("$.items[1].listingId").value(10111))
+                .andExpect(jsonPath("$.items[2].listingId").value(10112))
+                .andExpect(jsonPath("$.items[3].listingId").value(10114))
                 .andExpect(jsonPath("$.pricedAt").isString())
                 .andReturn().getResponse().getContentAsString();
 
@@ -113,14 +115,14 @@ class HomeDutchApiTest {
         assertThat(pricedAt.getOffset().getTotalSeconds()).isEqualTo(9 * 3600);
         assertThat(Duration.between(now, pricedAt.toInstant())).isLessThan(Duration.ofSeconds(30));
 
-        JsonNode floorReached = page.get("items").get(0);
+        JsonNode floorReached = page.get("items").get(3);
         assertThat(floorReached.get("currentUnitPrice").asInt()).isEqualTo(60000);
         assertThat(floorReached.get("discountRate").asInt()).isEqualTo(54);
         assertThat(floorReached.get("dutch").get("floorPrice").asInt()).isEqualTo(60000);
         assertThat(floorReached.get("dutch").get("nextUnitPrice").isNull()).isTrue();
         assertThat(floorReached.get("dutch").get("nextDropAt").isNull()).isTrue();
 
-        JsonNode dropping = page.get("items").get(1);
+        JsonNode dropping = page.get("items").get(0);
         assertThat(dropping.get("currentUnitPrice").asInt()).isEqualTo(80000);
         assertThat(dropping.get("discountRate").asInt()).isEqualTo(39);
         assertThat(dropping.get("dutch").get("nextUnitPrice").asInt()).isEqualTo(70000);
@@ -148,11 +150,39 @@ class HomeDutchApiTest {
 
         mvc.perform(get("/api/home/dutch-listings")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.items", hasSize(3)))
-                .andExpect(jsonPath("$.items[0].listingId").value(10114))
-                .andExpect(jsonPath("$.items[1].listingId").value(10113))
-                .andExpect(jsonPath("$.items[2].listingId").value(10111));
+                .andExpect(jsonPath("$.items[0].listingId").value(10113))
+                .andExpect(jsonPath("$.items[1].listingId").value(10111))
+                .andExpect(jsonPath("$.items[2].listingId").value(10112));
         mvc.perform(get("/api/home/dutch-listings").param("limit", "1")).andExpect(status().isOk())
-                .andExpect(jsonPath("$.items", hasSize(1))).andExpect(jsonPath("$.items[0].listingId").value(10114));
+                .andExpect(jsonPath("$.items", hasSize(1))).andExpect(jsonPath("$.items[0].listingId").value(10113));
+    }
+
+    /**
+     * 바닥에 닿은 매물은 빼지 않고 뒤로 민다. 현재가만으로 정렬하면 끝까지 내려간 매물이 곧 가장 싼 값이라
+     * limit=3인 홈 구획이 그것들로 채워지고, 그러면 홈에 countdown이 한 줄도 남지 않는다.
+     */
+    @Test
+    void putsFloorReachedListingsBehindTheOnesStillDropping() throws Exception {
+        // 바닥에 닿은 둘(60,000)이 내려가는 중인 하나(90,000)보다 싸다. 현재가만 보면 이 둘이 앞선다.
+        dutch(10131, SELLER_50, FUTURE_SESSION, "AVAILABLE", Duration.ofMinutes(200), null);
+        dutch(10132, SELLER_48, FUTURE_SESSION, "AVAILABLE", Duration.ofMinutes(200), null);
+        dutch(10133, SELLER_48, FUTURE_SESSION, "AVAILABLE", Duration.ofMinutes(15), null);
+
+        String body = mvc.perform(get("/api/home/dutch-listings").param("limit", "3")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(3)))
+                .andExpect(jsonPath("$.items[0].listingId").value(10133))
+                .andExpect(jsonPath("$.items[1].listingId").value(10131))
+                .andExpect(jsonPath("$.items[2].listingId").value(10132))
+                .andReturn().getResponse().getContentAsString();
+
+        JsonNode items = mapper.readTree(body).get("items");
+        // 맨 앞은 아직 내려가는 중이라 다음 가격과 다음 시각이 있다 — 홈 카드의 countdown이 여기서 나온다.
+        assertThat(items.get(0).get("currentUnitPrice").asInt()).isEqualTo(90000);
+        assertThat(items.get(0).get("dutch").get("nextUnitPrice").asInt()).isEqualTo(80000);
+        // 뒤 둘은 바닥이다. 빠지지 않고 뒤에 남는다.
+        assertThat(items.get(1).get("currentUnitPrice").asInt()).isEqualTo(60000);
+        assertThat(items.get(1).get("dutch").get("nextDropAt").isNull()).isTrue();
+        assertThat(items.get(2).get("dutch").get("nextDropAt").isNull()).isTrue();
     }
 
     @Test
@@ -165,7 +195,9 @@ class HomeDutchApiTest {
 
     @Test
     void validatesLimitAndRejectsUnknownOrRepeatedKeys() throws Exception {
-        for (String limit : new String[] {"0", "13", "abc", "1.5", ""}) {
+        // 상한이 12에서 100으로 올랐다(LIST-DUTCH-009) — 전체보기가 커서로 끝까지 받는다.
+        mvc.perform(get("/api/home/dutch-listings").param("limit", "100")).andExpect(status().isOk());
+        for (String limit : new String[] {"0", "101", "abc", "1.5", ""}) {
             mvc.perform(get("/api/home/dutch-listings").param("limit", limit)).andExpect(status().isUnprocessableContent())
                     .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                     .andExpect(jsonPath("$.fieldErrors[0].field").value("limit"));
@@ -176,15 +208,60 @@ class HomeDutchApiTest {
         mvc.perform(get("/api/home/dutch-listings").param("limit", "1", "2")).andExpect(status().isBadRequest());
     }
 
+
+    /** AC-LIST-DUTCH-009: 커서로 넘긴 페이지가 겹치지도 빠뜨리지도 않고, 마지막 페이지에서 멈춘다. */
     @Test
-    void isPublicButRejectsInvalidTokensAndIgnoresValidOnes() throws Exception {
+    void pagesThroughWithACursorWithoutRepeatingOrSkipping() throws Exception {
         seedCatalogue();
-        String anonymous = mvc.perform(get("/api/home/dutch-listings")).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        String authenticated = mvc.perform(get("/api/home/dutch-listings")
+
+        // 적격 4건의 순서는 내려가는 중 셋(80,000 · 평점 5.0 → 4.8 → NULL)이 먼저고, 더 싼
+        // 60,000짜리 최저가 도달(10114)이 맨 뒤다. 커서가 그 경계를 넘어가는지가 이 테스트의 요점이다.
+        JsonNode first = mapper.readTree(mvc.perform(get("/api/home/dutch-listings").param("limit", "2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(2)))
+                .andExpect(jsonPath("$.items[0].listingId").value(10113))
+                .andExpect(jsonPath("$.items[1].listingId").value(10111))
+                .andExpect(jsonPath("$.hasNext").value(true))
+                .andReturn().getResponse().getContentAsString());
+        String cursor = first.get("nextCursor").asString();
+        assertThat(cursor).isNotBlank();
+
+        // 2페이지는 1페이지 마지막 다음부터다. 평점 타이브레이크(5.0 → 4.8 → NULL)를 그대로 잇는다.
+        JsonNode second = mapper.readTree(mvc.perform(get("/api/home/dutch-listings")
+                        .param("limit", "2").param("cursor", cursor))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(2)))
+                .andExpect(jsonPath("$.items[0].listingId").value(10112))
+                .andExpect(jsonPath("$.items[1].listingId").value(10114))
+                // 마지막 페이지다 — 커서를 더 주면 클라이언트가 같은 페이지를 무한히 다시 받는다.
+                .andExpect(jsonPath("$.hasNext").value(false))
+                .andExpect(jsonPath("$.nextCursor").doesNotExist())
+                .andReturn().getResponse().getContentAsString());
+        assertThat(second.get("pricedAt").asString()).isNotBlank();
+    }
+
+    /** {@code hasNext}와 {@code nextCursor != null}은 언제나 같아야 한다. */
+    @Test
+    void lastPageReportsNoNextEvenWhenItIsExactlyFull() throws Exception {
+        seedCatalogue();
+
+        mvc.perform(get("/api/home/dutch-listings").param("limit", "4"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(4)))
+                .andExpect(jsonPath("$.hasNext").value(false))
+                .andExpect(jsonPath("$.nextCursor").doesNotExist());
+    }
+    @Test
+    void isPublicButRejectsInvalidTokensAndHidesTheViewersOwnListings() throws Exception {
+        seedCatalogue();
+        // 비로그인은 적격 매물을 모두 받는다. SELLER_48의 10111·10114가 들어 있다.
+        mvc.perform(get("/api/home/dutch-listings").param("limit", "100")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[*].listingId").value(containsInAnyOrder(10111, 10112, 10113, 10114)));
+        // SELLER_48로 로그인하면 자기 매물은 빠지고 다른 판매자의 매물만 남는다(LIST-HOME-003).
+        mvc.perform(get("/api/home/dutch-listings").param("limit", "100")
                         .header("Authorization", "Bearer " + tokens.issueAccessToken(SELLER_48, Role.USER)))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(mapper.readTree(authenticated).get("items")).isEqualTo(mapper.readTree(anonymous).get("items"));
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[*].listingId").value(containsInAnyOrder(10112, 10113)));
 
         mvc.perform(get("/api/home/dutch-listings").header("Authorization", "Bearer not-a-token"))
                 .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));

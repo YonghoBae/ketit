@@ -17,7 +17,7 @@ import { cardClass } from '../features/my/ui'
  * 원본 agent-chat (4280) · agent-chat-new (4308). 대화로 자동구매 조건을 만든다.
  *
  * `/agents/:agentId/chat`은 이미 정리된 조건의 대화 기록이라 원본대로 조건 확인
- * 화면(`/agents/new`)으로 넘긴다. `/agents/new/chat`은 여기서 조건 요약을 확정해
+ * 화면(`/agents`)으로 넘긴다. `/agents/new/chat`은 여기서 조건 요약을 확정해
  * `addAgent`를 부른다 — 폼 프리필은 `AgentForm`을 고쳐야 하는데 그 파일은 이 웨이브
  * 소유가 아니고, 요약 확정 쪽이 검증 메시지도 그대로 재사용할 수 있다.
  */

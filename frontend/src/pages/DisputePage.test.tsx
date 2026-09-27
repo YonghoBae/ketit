@@ -1,18 +1,18 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router'
-import { describe, expect, it } from 'vitest'
+import { createMemoryRouter, RouterProvider, useParams } from 'react-router'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Order } from '../api'
 import App from '../App'
+import * as auth from '../auth/AuthProvider'
 import { StoreProvider } from '../data/store'
+import * as workspace from '../features/disputes/workspace'
+import DisputePage from './DisputePage'
 
-function renderAt(path: string) {
-  return render(
-    <StoreProvider>
-      <MemoryRouter initialEntries={[path]}>
-        <App />
-      </MemoryRouter>
-    </StoreProvider>,
-  )
+// 이탈 경고(`UnsavedChangesGuard`)가 `useBlocker`를 쓰므로 데이터 라우터로 띄운다 — 실제 앱(main.tsx)과 같다.
+function renderAt(path: string, previous?: string) {
+  const router = createMemoryRouter([{ path: '*', element: <App /> }], { initialEntries: previous ? [previous, path] : [path] })
+  return { ...render(<StoreProvider><RouterProvider router={router} /></StoreProvider>), router }
 }
 
 const submit = () => screen.getByRole('button', { name: '이 사유로 문제 신고 접수하기' })
@@ -115,8 +115,122 @@ describe('DisputePage', () => {
     expect(await screen.findByText(/결과 전까지 정산과 환불이 보류됩니다/)).toBeInTheDocument()
   })
 
+  it('작성 중 나가려 하면 한 번 더 묻고, 계속 작성하면 입력이 남는다', async () => {
+    const user = userEvent.setup()
+    const { router } = renderAt('/trade/order-1/dispute', '/trade/order-1')
+    await user.click(screen.getByRole('radio', { name: '티켓 정보 불일치' }))
+    await user.type(screen.getByRole('textbox'), '좌석이 달라요.')
+    await act(async () => { await router.navigate(-1) })
+    expect(await screen.findByRole('dialog', { name: '입력 중인 내용을 삭제할까요?' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '계속 작성' }))
+    expect(router.state.location.pathname).toBe('/trade/order-1/dispute')
+    expect(screen.getByRole('textbox')).toHaveValue('좌석이 달라요.')
+    await act(async () => { await router.navigate(-1) })
+    await user.click(await screen.findByRole('button', { name: '나가기' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/trade/order-1'))
+  })
+
+  it('아무것도 입력하지 않았으면 묻지 않고 바로 나간다', async () => {
+    const { router } = renderAt('/trade/order-1/dispute', '/trade/order-1')
+    await act(async () => { await router.navigate(-1) })
+    expect(router.state.location.pathname).toBe('/trade/order-1')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('접수에 성공하면 상세로 가는 이동을 막지 않는다', async () => {
+    const user = userEvent.setup()
+    const { router } = renderAt('/trade/order-1/dispute', '/trade/order-1')
+    await user.click(screen.getByRole('radio', { name: '기타 분쟁 사유' }))
+    await user.type(screen.getByRole('textbox'), '기타 사유입니다.')
+    await user.click(submit())
+    expect(await screen.findByRole('heading', { level: 1, name: '문제 신고 상세' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toMatch(/^\/disputes\//)
+    expect(screen.queryByRole('dialog', { name: '입력 중인 내용을 삭제할까요?' })).not.toBeInTheDocument()
+  })
+
   it('redirects an unknown order id to the market home', () => {
     renderAt('/trade/nope/dispute')
     expect(screen.getByRole('heading', { level: 1, name: '마켓' })).toBeInTheDocument()
+  })
+})
+
+/**
+ * 분쟁 알림(접수·판정)의 푸시 경로는 `/trade/{주문}/dispute`다. 이미 분쟁이 있는 주문이면
+ * 신고 불가 오류 대신 그 분쟁으로 보내야 한다. 주문 상세의 분쟁 요약은 비어 오므로
+ * 분쟁 번호는 내 분쟁 목록에서 찾는다.
+ */
+describe('DisputePage — 이미 분쟁이 있는 주문', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  const order = (status: Order['status']): Order => ({
+    id: 9107, listingId: 1, buyerId: 7, sellerId: 8, status, unitPrice: 0, quantity: 1, shippingFee: 0,
+    totalAmount: 0, pointsUsed: 0, cardChargedAmount: 0, version: 3, allowedActions: [],
+  })
+  const signedInAs = (id: number) => vi.spyOn(auth, 'useAuth').mockReturnValue({
+    token: 'token', loading: false, user: { id } as NonNullable<ReturnType<typeof auth.useAuth>['user']>,
+    login: async () => undefined, signup: async () => undefined, logout: async () => undefined, refreshUser: async () => undefined,
+  })
+  function DisputeProbe() { return <p>분쟁 {useParams().disputeId}</p> }
+  function renderOrder() {
+    // 이탈 경고가 `useBlocker`를 쓰므로 위 renderAt처럼 데이터 라우터로 띄운다.
+    const router = createMemoryRouter([
+      { path: '/trade/:orderId/dispute', element: <DisputePage /> },
+      { path: '/disputes/:disputeId', element: <DisputeProbe /> },
+    ], { initialEntries: ['/trade/9107/dispute'] })
+    return render(<StoreProvider><RouterProvider router={router} /></StoreProvider>)
+  }
+
+  it('구매자는 그 주문의 분쟁 상세로 곧장 간다', async () => {
+    signedInAs(7)
+    vi.spyOn(workspace, 'loadDisputeOrder').mockResolvedValue(order('DISPUTED'))
+    const find = vi.spyOn(workspace, 'findOrderDispute').mockResolvedValue(88)
+    renderOrder()
+    expect(await screen.findByText('분쟁 88')).toBeInTheDocument()
+    expect(find).toHaveBeenCalledWith(expect.any(String), 9107)
+    expect(screen.queryByText('문제 신고를 접수할 수 없어요.')).not.toBeInTheDocument()
+  })
+
+  it('판정이 끝난 주문도 분쟁을 찾으면 그리로 간다', async () => {
+    signedInAs(7)
+    vi.spyOn(workspace, 'loadDisputeOrder').mockResolvedValue(order('REFUNDED'))
+    vi.spyOn(workspace, 'findOrderDispute').mockResolvedValue(88)
+    renderOrder()
+    expect(await screen.findByText('분쟁 88')).toBeInTheDocument()
+  })
+
+  it('분쟁을 못 찾은 판매자에게는 오류 대신 알림함으로 가는 안내를 보인다', async () => {
+    signedInAs(8)
+    vi.spyOn(workspace, 'loadDisputeOrder').mockResolvedValue(order('DISPUTED'))
+    vi.spyOn(workspace, 'findOrderDispute').mockResolvedValue(null)
+    renderOrder()
+    expect(await screen.findByText('이미 접수된 분쟁이 있어요.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '알림에서 분쟁 보기' })).toHaveAttribute('href', '/notifications')
+    expect(screen.queryByText('문제 신고를 접수할 수 없어요.')).not.toBeInTheDocument()
+  })
+
+  it('목록 조회가 실패한 구매자에게는 분쟁 내역 링크를 보인다', async () => {
+    signedInAs(7)
+    vi.spyOn(workspace, 'loadDisputeOrder').mockResolvedValue(order('DISPUTED'))
+    vi.spyOn(workspace, 'findOrderDispute').mockRejectedValue(new Error('network'))
+    renderOrder()
+    expect(await screen.findByText('이미 접수된 분쟁이 있어요.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '분쟁 내역 보기' })).toHaveAttribute('href', '/my/disputes')
+  })
+
+  it('신고할 수 있는 주문은 분쟁을 찾지 않고 신고 양식을 연다', async () => {
+    signedInAs(7)
+    vi.spyOn(workspace, 'loadDisputeOrder').mockResolvedValue({ ...order('PAID'), allowedActions: ['OPEN_DISPUTE'] })
+    const find = vi.spyOn(workspace, 'findOrderDispute')
+    renderOrder()
+    expect(await screen.findByRole('button', { name: '이 사유로 문제 신고 접수하기' })).toBeInTheDocument()
+    expect(find).not.toHaveBeenCalled()
+  })
+})
+
+describe('findOrderDispute', () => {
+  it('내 분쟁 목록을 넘겨 가며 그 주문의 분쟁 번호를 찾는다', async () => {
+    const created = await workspace.createDispute('preview-dispute', '1', { version: 0, reason: 'OTHER', description: '기타' }, [])
+    expect(await workspace.findOrderDispute('preview-dispute', created.orderId)).toBe(created.id)
+    expect(await workspace.findOrderDispute('preview-dispute', 424242)).toBeNull()
   })
 })

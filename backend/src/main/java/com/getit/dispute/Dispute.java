@@ -22,8 +22,7 @@ import java.time.Instant;
  * <p>제기자 컬럼이 없다. 분쟁은 구매자만 열 수 있고 그 구매자는 {@code order.buyer_id}이므로
  * 여기 다시 적으면 두 값이 갈라질 자리가 생긴다.
  *
- * <p>판정 사유 메모({@code note})도 컬럼이 없다. 요청은 받되 저장하지 않으며 어떤 응답에도
- * 넣지 않는다 — API 문서가 그렇게 못박고 있다.
+ * <p>판정 메모는 판정 근거를 사후 감사할 수 있도록 저장하며 관리자에게만 노출한다.
  */
 @Entity
 @Table(name = "dispute")
@@ -52,6 +51,9 @@ public class Dispute extends BaseTimeEntity {
     @Column(length = 20)
     private DisputeResolution resolution;
 
+    @Column(name = "resolution_note", length = 500)
+    private String resolutionNote;
+
     /** 판정한 관리자. {@code ADMIN} 응답에만 노출한다. */
     @Column(name = "resolved_by")
     private Long resolvedBy;
@@ -74,8 +76,9 @@ public class Dispute extends BaseTimeEntity {
         return dispute;
     }
 
-    public void resolve(DisputeResolution resolution, Long adminId, Instant now) {
+    public void resolve(DisputeResolution resolution, String note, Long adminId, Instant now) {
         this.resolution = resolution;
+        this.resolutionNote = note;
         this.resolvedBy = adminId;
         this.resolvedAt = now;
         this.status = DisputeStatus.RESOLVED;
@@ -107,6 +110,10 @@ public class Dispute extends BaseTimeEntity {
 
     public DisputeResolution getResolution() {
         return resolution;
+    }
+
+    public String getResolutionNote() {
+        return resolutionNote;
     }
 
     public Long getResolvedBy() {

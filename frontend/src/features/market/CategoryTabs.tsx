@@ -1,4 +1,4 @@
-export const categories = ['전체', '콘서트', '뮤지컬'] as const
+const categories = ['전체', '콘서트', '뮤지컬'] as const
 
 /** 마켓 홈과 검색 화면이 같은 세그먼트를 각자 그리고 있었다. 목록이 갈라지면 두 화면의 분류가 달라진다. */
 export default function CategoryTabs({

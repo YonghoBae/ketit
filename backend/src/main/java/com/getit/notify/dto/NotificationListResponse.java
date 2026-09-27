@@ -8,5 +8,6 @@ import java.util.List;
  * @param unreadCount 그 회원의 안 읽은 알림 <b>전체</b> 개수. 현재 페이지에 한정되지 않는다
  */
 public record NotificationListResponse(
-        List<NotificationItem> items, String nextCursor, boolean hasNext, long unreadCount) {
+        List<NotificationItem> items, String nextCursor, boolean hasNext, long unreadCount,
+        long unreadTransactionCount, long unreadChatCount) {
 }

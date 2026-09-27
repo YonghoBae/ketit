@@ -18,6 +18,15 @@ describe('real listing API contract', () => {
     expect(options.headers.has('Idempotency-Key')).toBe(false)
     expect(fetcher).toHaveBeenCalledTimes(1)
   })
+  it('실어 준 멱등키를 등록 요청의 Idempotency-Key 헤더로 보낸다(LIST-REG-009)', async () => {
+    const fetcher = vi.fn().mockResolvedValue(response({ listingId: 1 }))
+    vi.stubGlobal('fetch', fetcher)
+    await realListingWorkspace.create('token', { performanceId: 1 }, 'draft-key-1')
+    const [url, options] = fetcher.mock.calls[0]
+    expect(url).toBe('/api/listings')
+    expect(options.method).toBe('POST')
+    expect(options.headers.get('Idempotency-Key')).toBe('draft-key-1')
+  })
   it('uses fixed verified account schema and follows card cursors past deferred cards', async () => {
     const fetcher = vi.fn(async (url: string) => {
       if (url === '/api/users/me') return response({ id: 1, sellerStatus: 'ACTIVE' })

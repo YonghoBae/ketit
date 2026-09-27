@@ -58,6 +58,10 @@ class PurchaseApiTest {
     private static final long PERFORMANCE = 6101L;
     private static final long SESSION = 6201L;
     private static final int UNIT_PRICE = 100_000;
+    private static final int DUTCH_START_PRICE = 150_000;
+    private static final int DUTCH_STEP = 10_000;
+    /** 60분 간격으로 두 틱 내려간 값. {@code insertDutchListing}의 기산시각과 짝이다. */
+    private static final int DUTCH_TICK_PRICE = DUTCH_START_PRICE - 2 * DUTCH_STEP;
 
     @Autowired
     private MockMvc mockMvc;
@@ -99,6 +103,8 @@ class PurchaseApiTest {
         jdbcClient.sql("DELETE FROM `order`").update();
         jdbcClient.sql("DELETE FROM payment").update();
         jdbcClient.sql("DELETE FROM agent").update();
+        // listing보다 먼저 지운다 — 공유 기본키 FK라 자식이 남으면 매물이 지워지지 않는다.
+        jdbcClient.sql("DELETE FROM listing_dutch").update();
         jdbcClient.sql("DELETE FROM listing").update();
         jdbcClient.sql("DELETE FROM payment_method").update();
         jdbcClient.sql("DELETE FROM performance_session").update();
@@ -181,6 +187,50 @@ class PurchaseApiTest {
 
         verify(cardPaymentGateway, never()).confirm(anyString(), anyString(), anyString(), anyInt());
         verify(pointService).redeem(eq(BUYER), eq(UNIT_PRICE * 2), anyLong());
+    }
+
+    // ---- 판매 알림(AP-NOTIFY-004) ------------------------------------------
+
+    @Test
+    @DisplayName("일반 매물이 팔리면 판매자에게도 판매 알림이 간다")
+    void saleNotifiesSeller() throws Exception {
+        confirmSucceeds();
+
+        mockMvc.perform(purchase(body("PIN", UNIT_PRICE, UNIT_PRICE * 2, null)))
+                .andExpect(status().isCreated());
+
+        long orderId = orderRepository.findAll().getFirst().getId();
+        // UNIT_PRICE * 2 = 200,000. 금액을 계산식으로 적으면 구분자가 빠져도 통과하므로
+        // 판매자가 실제로 읽는 문자열을 그대로 적는다.
+        assertThat(notificationBody(SELLER, "SALE_DONE"))
+                .startsWith("매물이 200,000원에 판매되었습니다");
+        assertThat(notificationRefId(SELLER, "SALE_DONE")).isEqualTo(orderId);
+        // 구매자 쪽은 종전 그대로 한 건이고, 판매 알림은 받지 않는다.
+        assertThat(notificationCount(BUYER, "PURCHASE_DONE")).isEqualTo(1);
+        assertThat(notificationCount(BUYER, "SALE_DONE")).isZero();
+    }
+
+    /**
+     * 더치는 체결가가 시각의 함수라 판매자도 얼마에 팔렸는지 모른다. 그래서 금액이 본문에
+     * 있어야 하고, 그 값은 다시 계산한 값이 아니라 결제 스냅샷이어야 한다.
+     */
+    @Test
+    @DisplayName("더치 매물이 팔리면 판매 알림이 하락한 체결가를 싣는다")
+    void dutchSaleNotifiesSellerWithTickPrice() throws Exception {
+        long dutchListing = insertDutchListing();
+        confirmSucceeds();
+
+        mockMvc.perform(post("/api/listings/" + dutchListing + "/purchase")
+                        .header("Authorization", "Bearer " + buyerToken)
+                        .header("Idempotency-Key", "dutch-sale-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body("PIN", DUTCH_TICK_PRICE, DUTCH_TICK_PRICE * 2, null)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.unitPrice").value(DUTCH_TICK_PRICE));
+
+        // DUTCH_TICK_PRICE * 2 = 260,000. 두 틱 내려간 값이 그대로 실려야 한다.
+        assertThat(notificationBody(SELLER, "SALE_DONE"))
+                .startsWith("더치옥션 매물이 260,000원에 판매되었습니다");
     }
 
     // ---- 잠금 경쟁과 소유 ---------------------------------------------------
@@ -296,6 +346,8 @@ class PurchaseApiTest {
         assertThat(listingStatus(listingId)).isEqualTo("AVAILABLE");
         assertThat(paymentRepository.findAll().getFirst().getStatus()).isEqualTo(PaymentStatus.FAILED);
         assertThat(orderRepository.findAll()).isEmpty();
+        // 주문이 없으면 판매도 없다. 판매자에게 알릴 것이 생기지 않는다(AP-NOTIFY-004).
+        assertThat(notificationCount(SELLER, "SALE_DONE")).isZero();
     }
 
     @Test
@@ -745,6 +797,51 @@ class PurchaseApiTest {
                         : Utc.toDb(java.time.Instant.now().plusSeconds(600)))
                 .update();
         return jdbcClient.sql("SELECT MAX(id) FROM listing").query(Long.class).single();
+    }
+
+    /**
+     * 2매 더치 매물. 60분 간격 하락이 130분 지났으므로 두 틱 내려간 {@link #DUTCH_TICK_PRICE}가
+     * 체결가다 — 틱 경계에서 49분 떨어져 있어 테스트 실행 중에 값이 바뀌지 않는다.
+     */
+    private long insertDutchListing() {
+        jdbcClient.sql("""
+                        INSERT INTO listing
+                            (seller_id, session_id, type, quantity, seat_type, seat_grade, floor,
+                             seat_numbers, seller_attested_adjacent, delivery, price, face_value,
+                             status, created_at, updated_at)
+                        VALUES (:seller, :session, 'DUTCH', 2, 'RESERVED', 'VIP', 1,
+                                '[7,8]', TRUE, '["PIN","SHIPPING"]', NULL, :faceValue,
+                                'AVAILABLE', NOW(6), NOW(6))
+                        """)
+                .param("seller", SELLER).param("session", SESSION)
+                .param("faceValue", DUTCH_START_PRICE)
+                .update();
+        long id = jdbcClient.sql("SELECT MAX(id) FROM listing").query(Long.class).single();
+        jdbcClient.sql("""
+                        INSERT INTO listing_dutch
+                            (listing_id, start_price, floor_price, step_amount, step_interval_min,
+                             started_at)
+                        VALUES (:id, :start, 60000, :step, 60,
+                                DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 130 MINUTE))
+                        """)
+                .param("id", id).param("start", DUTCH_START_PRICE).param("step", DUTCH_STEP)
+                .update();
+        return id;
+    }
+
+    private long notificationCount(long userId, String type) {
+        return jdbcClient.sql("SELECT COUNT(*) FROM notification WHERE user_id = :uid AND type = :type")
+                .param("uid", userId).param("type", type).query(Long.class).single();
+    }
+
+    private String notificationBody(long userId, String type) {
+        return jdbcClient.sql("SELECT body FROM notification WHERE user_id = :uid AND type = :type")
+                .param("uid", userId).param("type", type).query(String.class).single();
+    }
+
+    private long notificationRefId(long userId, String type) {
+        return jdbcClient.sql("SELECT ref_id FROM notification WHERE user_id = :uid AND type = :type")
+                .param("uid", userId).param("type", type).query(Long.class).single();
     }
 
     private void insertUser(long id, String email, String nickname, int pointBalance) {

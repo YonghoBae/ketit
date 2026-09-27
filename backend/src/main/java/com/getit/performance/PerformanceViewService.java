@@ -38,29 +38,45 @@ public class PerformanceViewService {
     }
 
     /**
-     * 조회를 기록한다. 한 시간 창 안의 중복이면 아무것도 하지 않는다.
+     * 조회를 기록한다. 한 시간 창 안의 중복이면 조회 행은 쓰지 않는다.
      *
      * <p>중복 여부를 돌려주지 않는다 — 호출자가 그 사실로 할 일이 없고, 알려 주면 창 길이를
      * 재는 데 쓸 수 있다(`performance-catalog-api.md`).
+     *
+     * <p>최근 본 목록에서 지운 공연이면 그 표시를 <b>중복 판정보다 먼저</b> 지운다
+     * (`PERF-VIEW-008`). 지운 직후 다시 봐도 한 시간 창 안이면 조회 행이 생기지 않으므로,
+     * 조회 시각으로 판정하면 다시 본 공연이 목록에 돌아오지 않는다.
      */
     @Transactional
     public void record(long userId, long performanceId, Instant now) {
         if (!performances.existsById(performanceId)) {
             throw PerformanceErrors.performanceNotFound();
         }
+        ranking.unhide(userId, performanceId);
         if (ranking.viewedSince(userId, performanceId, now.minus(DEDUP_WINDOW))) {
             return;
         }
         views.save(new PerformanceView(userId, performanceId, now));
     }
 
-    /** 최근 24시간 조회가 많은 공연. 거래 가능한 매물이 있는 공연만 담는다. */
+    /**
+     * 최근 24시간 조회가 많은 공연. 거래 가능한 매물이 있는 공연만 담는다.
+     * {@code genre}가 {@code null}이면 전체를 대상으로 순위를 매긴다(`PERF-VIEW-005`).
+     */
     @Transactional(readOnly = true)
-    public List<PerformanceViewRepository.PopularRow> popular(int limit, Instant now) {
+    public List<PerformanceViewRepository.PopularRow> popular(int limit, String genre, Instant now) {
         if (limit < 1 || limit > MAX_LIMIT) {
             throw ApiException.validation(List.of(new FieldErrorItem(
                     "limit", "RANGE", "조회 개수는 1 이상 " + MAX_LIMIT + " 이하로 입력해 주세요.")));
         }
-        return ranking.popular(now.minus(RANKING_WINDOW), now, limit);
+        return ranking.popular(now.minus(RANKING_WINDOW), now, limit, genre);
+    }
+
+    /**
+     * 인기 순위에 오른 공연이 있는 장르({@code PERF-VIEW-006}). 순위와 같은 창·같은 자격 조건을 쓴다.
+     */
+    @Transactional(readOnly = true)
+    public List<PerformanceViewRepository.GenreCount> popularGenres(Instant now) {
+        return ranking.popularGenres(now.minus(RANKING_WINDOW), now);
     }
 }

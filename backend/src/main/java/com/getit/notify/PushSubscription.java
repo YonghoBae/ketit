@@ -37,20 +37,36 @@ public class PushSubscription extends BaseCreatedAtEntity {
     @Column(nullable = false, length = 64)
     private String auth;
 
+    @Column(name = "installation_id", length = 64)
+    private String installationId;
+
     protected PushSubscription() {
     }
 
     public static PushSubscription create(Long userId, String endpoint, String p256dh, String auth) {
+        return create(userId, endpoint, p256dh, auth, null);
+    }
+
+    public static PushSubscription create(Long userId, String endpoint, String p256dh, String auth,
+            String installationId) {
         PushSubscription subscription = new PushSubscription();
         subscription.userId = userId;
         subscription.endpoint = endpoint;
         subscription.p256dh = p256dh;
         subscription.auth = auth;
+        subscription.installationId = installationId;
         return subscription;
     }
 
-    void reassign(Long userId, String p256dh, String auth) {
+    void reassign(Long userId, String installationId, String p256dh, String auth) {
         this.userId = userId;
+        this.installationId = installationId;
+        this.p256dh = p256dh;
+        this.auth = auth;
+    }
+
+    void replaceEndpoint(String endpoint, String p256dh, String auth) {
+        this.endpoint = endpoint;
         this.p256dh = p256dh;
         this.auth = auth;
     }
@@ -73,5 +89,9 @@ public class PushSubscription extends BaseCreatedAtEntity {
 
     public String getAuth() {
         return auth;
+    }
+
+    public String getInstallationId() {
+        return installationId;
     }
 }

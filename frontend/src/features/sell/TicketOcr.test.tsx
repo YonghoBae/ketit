@@ -21,7 +21,10 @@ describe('ticket OCR interaction', () => {
     fireEvent.change(screen.getByLabelText('검증용 예시 응답'), { target: { value } })
     upload(); readTicket()
     await waitFor(() => expect(screen.queryByRole('button', { name: '티켓 읽는 중…' })).not.toBeInTheDocument())
-    if (value === 'partial') expect(screen.getByText('읽은 정보 확인')).toBeInTheDocument()
+    if (value === 'partial') {
+      expect(screen.queryByText('읽은 정보 확인')).not.toBeInTheDocument()
+      expect(screen.getByText(/공연을 찾지 못했어요/)).toBeInTheDocument()
+    }
     if (value === 'empty') {
       expect(screen.queryByText('읽은 정보 확인')).not.toBeInTheDocument()
       // 판독 실패는 통신 오류가 아니므로 alert가 아니다. 그래도 화면이 침묵하면 안 된다.
@@ -43,7 +46,7 @@ describe('ticket OCR interaction', () => {
   })
 
   it('reviews partial results before applying and sends the selected image', async () => {
-    const result = { ...empty, faceValue: 132000 }
+    const result = { ...empty, performanceId: 101, performanceTitle: '인사이드 미 [대전]', faceValue: 132000 }
     const { read, onApply } = setup(vi.fn().mockResolvedValue(result))
     upload(); readTicket()
     await screen.findByText('읽은 정보 확인')
@@ -51,6 +54,16 @@ describe('ticket OCR interaction', () => {
     expect(onApply).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: '확인한 정보 적용' }))
     expect(onApply).toHaveBeenCalledWith(result)
+  })
+  it('does not apply seat data when OCR could not identify a catalog performance', async () => {
+    const { onApply } = setup(vi.fn().mockResolvedValue({ ...empty, seatType: 'RESERVED', rowNo: 12, seatNumbers: [5] }))
+    upload(); readTicket()
+
+    // 좌석은 읽었으므로 "읽어낸 정보가 없어요"는 틀린 말이다. 막힌 이유(공연)를 그대로 말한다.
+    expect(await screen.findByText(/공연을 찾지 못했어요/)).toBeInTheDocument()
+    expect(screen.queryByText(/읽어낸 정보가 없어요/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '확인한 정보 적용' })).not.toBeInTheDocument()
+    expect(onApply).not.toHaveBeenCalled()
   })
   it('silently returns to manual entry on an all-null success', async () => {
     const { onApply } = setup(); upload(); readTicket()
@@ -85,10 +98,25 @@ describe('ticket OCR interaction', () => {
     expect(screen.queryByText('읽은 정보 확인')).not.toBeInTheDocument()
     expect(onApply).not.toHaveBeenCalled()
   })
+  it('한 장만 받으므로 새로 고르면 앞 사진을 바꾸고, 허용 형식을 안내한다', () => {
+    setup()
+    expect(screen.getByText(/JPEG·PNG · 새로 고르면 바뀌어요/)).toBeInTheDocument()
+    upload(new File(['a'], 'first.png', { type: 'image/png' }))
+    upload(new File(['b'], 'second.png', { type: 'image/png' }))
+    // 예전에는 더해 붙여 `사진은 1개까지`로 거절돼 `빼기`를 먼저 눌러야 했다.
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByAltText('first.png')).not.toBeInTheDocument()
+    expect(screen.getByAltText('second.png')).toBeInTheDocument()
+  })
+  it('요청 본문이 서버 상한을 넘은 413도 용량 안내로 보인다', async () => {
+    setup(vi.fn().mockRejectedValue(new ApiError(413, 'PAYLOAD_TOO_LARGE', '요청이 너무 큽니다.')))
+    upload(); readTicket()
+    expect(await screen.findByRole('alert')).toHaveTextContent('5MB 이하의 이미지를 선택해주세요.')
+  })
   it('rejects invalid file metadata before any request', () => {
     const { read } = setup()
     upload(new File(['pdf'], 'ticket.pdf', { type: 'application/pdf' }))
-    expect(screen.getByRole('alert')).toHaveTextContent('허용되지 않는 파일')
+    expect(screen.getByRole('alert')).toHaveTextContent('ticket.pdf: JPEG·PNG 파일만 올릴 수 있어요.')
     expect(screen.getByRole('button', { name: '티켓 읽기' })).toBeDisabled()
     expect(read).not.toHaveBeenCalled()
   })
