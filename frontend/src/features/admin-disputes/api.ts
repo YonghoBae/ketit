@@ -9,8 +9,8 @@ export type AdminChat = { disputeId: number; roomId: number; orderId: number; bu
 export type QueueItem = {
   disputeId: number; orderId: number; reason: Dispute['reason']; status: Status
   resolution: Resolution | null; version: number; orderStatus: Order['status']; orderVersion: number
-  buyerId: number; sellerId: number; totalAmount: number; deliveryMethod: string
-  sessionStartsAt: string; evidenceCount: { image: number; video: number }
+  buyerId: number; buyerNickname: string; sellerId: number; sellerNickname: string; totalAmount: number; deliveryMethod: string
+  performanceTitle: string; sessionStartsAt: string; evidenceCount: { image: number; video: number }
   settlementState: string | null; refundState: string | null; createdAt: string
 }
 export type Decision = { version: number; orderVersion: number; resolution: Resolution; note: string }

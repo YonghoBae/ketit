@@ -12,6 +12,7 @@
 
 - `GET /api/admin/disputes`는 `{items,nextCursor,hasNext}`를 반환한다.
 - `disputeId`, `orderId`, `evidenceCount.image/video`, resolution/orderStatus/buyerId/sellerId/totalAmount/deliveryMethod/sessionStartsAt/settlementState/refundState/status/version/orderVersion이 정본과 일치한다.
+- 2026-09-28: 목록 카드가 번호만 보여 어느 거래인지 알 수 없었다. 응답에 `performanceTitle`·`buyerNickname`·`sellerNickname`을 더하고(order-api.md `GET /api/admin/disputes`) 카드는 공연명·공연 일시·결제액·닉네임을 앞에, 번호를 맨 아래 한 줄에 둔다.
 - 서버는 limit+1을 조회하고 마지막 반환 항목의 createdAt/id로 cursor를 생성한다. 마지막/빈 페이지는 nextCursor=null, hasNext=false다. ASC 정렬 및 동점 id 조건이 있다.
 - 기존 FE 실제 transport는 이 계약을 그대로 사용한다. 배열 보정, 필드 fallback, pagination 추정, production mock fallback은 추가하지 않았다. 제품 코드 수정 없음.
 - 계약 코드 대조와 실서버 검증은 다르다. 로컬 backend/.env 및 frontend/.env가 없고 기본 8080 서버가 실행되지 않아 실제 ADMIN/USER 계정·목록·상세·증빙·판정·409 연동은 미검증이다. 테스트 서버 주소 및 안전한 계정/데이터 준비가 필요하다.

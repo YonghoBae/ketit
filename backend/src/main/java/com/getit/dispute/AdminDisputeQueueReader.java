@@ -22,6 +22,10 @@ import org.springframework.stereotype.Repository;
  *
  * <p>{@code seller_id}가 {@code order}가 아니라 {@code listing}에 있어 조인이 하나 더 붙는다.
  * 판매자 컬럼을 {@code order}에 중복하지 않는다는 ERD §3.10의 결정이 여기서 드러난다.
+ *
+ * <p>공연명과 두 당사자의 닉네임도 같은 조회에서 읽는다. 목록 카드가 {@code 분쟁 1 · 주문 4},
+ * {@code 구매자 13 · 판매자 3}처럼 번호만 보여 관리자가 어느 거래인지 알 수 없었다(2026-09-28).
+ * 번호는 그대로 남긴다 — 판정·조회 경로가 번호로 움직인다.
  */
 @Repository
 public class AdminDisputeQueueReader {
@@ -38,6 +42,8 @@ public class AdminDisputeQueueReader {
                    o.total_amount, o.delivery_method,
                    l.seller_id,
                    s.starts_at,
+                   p.title AS performance_title,
+                   ub.nickname AS buyer_nickname, us.nickname AS seller_nickname,
                    st.status AS settlement_status,
                    r.status AS refund_status,
                    (SELECT COUNT(*) FROM dispute_evidence e
@@ -48,6 +54,9 @@ public class AdminDisputeQueueReader {
             JOIN `order` o ON o.id = d.order_id
             JOIN listing l ON l.id = o.listing_id
             JOIN performance_session s ON s.id = l.session_id
+            JOIN performance p ON p.id = s.performance_id
+            JOIN `user` ub ON ub.id = o.buyer_id
+            JOIN `user` us ON us.id = l.seller_id
             LEFT JOIN settlement st ON st.order_id = d.order_id
             LEFT JOIN refund r ON r.order_id = d.order_id
             WHERE d.status IN (:statuses)
@@ -99,9 +108,12 @@ public class AdminDisputeQueueReader {
                 rs.getString("order_status"),
                 rs.getInt("order_version"),
                 rs.getLong("buyer_id"),
+                rs.getString("buyer_nickname"),
                 rs.getLong("seller_id"),
+                rs.getString("seller_nickname"),
                 rs.getInt("total_amount"),
                 rs.getString("delivery_method"),
+                rs.getString("performance_title"),
                 Utc.fromDb(rs, "starts_at"),
                 rs.getString("settlement_status"),
                 rs.getString("refund_status"),
@@ -130,9 +142,12 @@ public class AdminDisputeQueueReader {
             String orderStatus,
             int orderVersion,
             Long buyerId,
+            String buyerNickname,
             Long sellerId,
+            String sellerNickname,
             int totalAmount,
             String deliveryMethod,
+            String performanceTitle,
             Instant sessionStartsAt,
             String settlementState,
             String refundState,

@@ -428,9 +428,12 @@ Cache-Control: private, no-store
       "orderStatus": "DISPUTED",
       "orderVersion": 2,
       "buyerId": 4021,
+      "buyerNickname": "콘서트가자",
       "sellerId": 3110,
+      "sellerNickname": "티켓정리",
       "totalAmount": 213000,
       "deliveryMethod": "SHIPPING",
+      "performanceTitle": "로이킴 LIVE TOUR",
       "sessionStartsAt": "2026-08-28T20:00:00+09:00",
       "evidenceCount": { "image": 3, "video": 1 },
       "settlementState": "REQUESTED",
@@ -445,6 +448,7 @@ Cache-Control: private, no-store
 
 - `version`과 `orderVersion`은 `POST /api/admin/disputes/{disputeId}/resolve`가 함께 요구하는 두 값이다. 이 목록이 그 두 값을 한 번에 주므로 관리자 콘솔이 판정 전에 상세를 다시 읽지 않아도 된다.
 - `settlementState`가 `REQUESTED`인 항목은 `CONFIRMED`에서 넘어온 분쟁이다. 정산 행은 이미 있으나 외부 이체는 실행되지 않은 상태이며(`ESCROW-STATE-006`·`ESCROW-STATE-009`), `SELLER_WON`으로 판정하면 그 행이 그대로 살아 이체 시점 규칙을 따른다.
+- `performanceTitle`·`buyerNickname`·`sellerNickname`은 관리자가 어느 거래인지 알아보라고 싣는다(2026-09-28). 번호(`orderId`·`buyerId`·`sellerId`)만으로는 목록에서 거래를 알아볼 수 없었다. 번호는 그대로 남는다 — 판정·조회 경로가 번호로 움직인다. 닉네임은 `user.nickname`, 공연명은 주문의 매물 → 회차 → 공연을 따라간 `performance.title`이며 셋 다 null이 아니다.
 - `evidenceCount`는 `dispute_evidence`를 `mime_type`으로 나눈 개수다. 파일 목록과 경로는 이 응답에 없으며 `GET /api/disputes/{disputeId}`에서 읽는다.
 - **상태·`version` 전제조건**: 없다(조회 전용).
 - **부수효과**: 없다.

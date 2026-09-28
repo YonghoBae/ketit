@@ -6,7 +6,7 @@ import Button from '../common/Button'
 import Modal from '../common/Modal'
 import { LoadingState } from '../common/AsyncState'
 import { EmptyNote } from '../my/ui'
-import { recordAt } from '../common/datetime'
+import { recordAt, sessionAt } from '../common/datetime'
 import { limitText } from '../common/textLength'
 import { adminDisputeApi, reasonLabels, type AdminDispute, type AdminDisputeApi, type QueueItem, type Resolution, type Status } from './api'
 import Evidence from './Evidence'
@@ -59,10 +59,15 @@ function Queue({ api, token, base, status, cursor }: Props & { status: Status; c
     <p className="text-sm text-ink-secondary">오래 기다린 분쟁부터 표시합니다. 자동 판정이나 처리 기한은 없습니다.</p>
     <div className="flex flex-wrap items-center gap-3"><label>분쟁 상태 <select className="rounded-md border border-line bg-surface p-3" value={status} onChange={e => setParams({ status: e.target.value })}><option value="OPEN">심사 대기</option><option value="RESOLVED">판정 완료</option></select></label><Button variant="secondary" onClick={refresh}>목록 새로고침</Button></div>
     {error ? <AdminError error={error} retry={refresh} /> : !page ? <LoadingState /> : page.items.length === 0 ? <EmptyNote>해당 상태의 분쟁이 없습니다.</EmptyNote> : <ul className="grid gap-3">{page.items.filter((item, index, all) => all.findIndex(i => i.disputeId === item.disputeId) === index).map(item => <li key={item.disputeId} className={panel}>
-      <Link className="block break-all font-bold underline" to={`${base}/${item.disputeId}`}>분쟁 {item.disputeId} · 주문 {item.orderId}</Link>
+      {/* 어느 거래인지는 공연명·닉네임으로 알아본다(2026-09-28). 예전 카드는 `분쟁 1 · 주문 4`,
+          `구매자 13 · 판매자 3`처럼 번호만 보여 무엇을 가리키는지 알 수 없었다. 번호는 문의·로그와
+          맞춰 볼 때 쓰므로 맨 아래에 이름을 붙여 남긴다. */}
+      <Link className="block break-keep font-bold underline" to={`${base}/${item.disputeId}`}>{item.performanceTitle}</Link>
+      <p className="mt-1 text-xs text-ink-secondary">{sessionAt(item.sessionStartsAt)} 공연 · 결제 {item.totalAmount.toLocaleString('ko-KR')}원</p>
       <p className="mt-2 text-sm">{reasonLabels[item.reason]} · {item.status === 'OPEN' ? '심사 대기' : '판정 완료'}</p>
-      <p className="break-all text-sm">구매자 {item.buyerId} · 판매자 {item.sellerId}</p>
+      <p className="break-all text-sm">구매자 {item.buyerNickname} · 판매자 {item.sellerNickname}</p>
       <p className="text-xs text-ink-secondary">접수 {recordAt(item.createdAt)}</p>
+      <p className="mt-1 text-xs text-ink-secondary tabular-nums">분쟁 번호 {item.disputeId} · 주문 번호 {item.orderId} · 회원 번호 {item.buyerId}(구매자) · {item.sellerId}(판매자)</p>
     </li>)}</ul>}
     <div className="flex flex-wrap gap-3">{cursor && <Button variant="secondary" onClick={() => setParams({ status })}>첫 페이지</Button>}{page?.hasNext && page.nextCursor && <Button onClick={() => setParams({ status, cursor: page.nextCursor! })}>다음 페이지</Button>}</div>
   </div>
