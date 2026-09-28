@@ -72,5 +72,7 @@ export function useFilterOptions(filters: SearchFilters, enabled = true) {
   const options = loaded === null ? EMPTY
     : loaded.key === key ? loaded.options
       : { ...loaded.options, totalCount: null }
-  return { options }
+  // 지금 조건의 응답을 기다리는 중인가. 실패도 `totalCount: null`이라 건수만으로는 둘을 못 가른다.
+  const pending = enabled && loaded?.key !== key
+  return { options, pending }
 }

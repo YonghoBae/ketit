@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
+import { SlidersIcon } from '../AppShell/icons'
 import type { SearchChip, SearchFilters } from '../api/catalog'
 import { useFilterOptions } from '../api/useFilterOptions'
 import { useListingSearch } from '../api/useListingSearch'
@@ -117,18 +118,38 @@ export default function ApiSearchPage() {
     <div className="flex flex-col gap-4">
       <h1 className="sr-only">티켓 검색</h1>
 
-      <SearchField
-        label="티켓 검색"
-        value={q}
-        onChange={setQuery}
-        onSubmit={search}
-        placeholder="공연명으로 검색"
-        maxLength={200}
-        live={false}
-        // 검색어가 있으면 결과를 보러 온 것이다 — 상세에서 돌아오거나 `?q=` 링크로 들어올 때
-        // 키보드가 올라와 결과를 가리지 않게 한다.
-        autoFocus={!q}
-      />
+      {/* 필터는 검색창 오른쪽 버튼이다(2026-09-28). 한 줄을 통째로 쓰던 `필터` 알약을
+          옮겼다 — 고른 조건이 없으면 그 줄이 버튼 하나로 비어 있었다. 고른 조건 칩 줄은
+          조건이 있을 때만 생긴다. 검색 전에는 거를 결과가 없으므로 버튼을 두지 않는다. */}
+      {/* 버튼 높이는 검색창을 따라 늘인다(stretch) — 고정 크기를 주면 테두리 2px만큼 어긋난다. */}
+      <div className="flex gap-2">
+        <div className="min-w-0 flex-1">
+          <SearchField
+            label="티켓 검색"
+            value={q}
+            onChange={setQuery}
+            onSubmit={search}
+            placeholder="공연명으로 검색"
+            maxLength={200}
+            live={false}
+            // 검색어가 있으면 결과를 보러 온 것이다 — 상세에서 돌아오거나 `?q=` 링크로 들어올 때
+            // 키보드가 올라와 결과를 가리지 않게 한다.
+            autoFocus={!q}
+          />
+        </div>
+        {searched && (
+          <button type="button" onClick={() => { setSheetKey((n) => n + 1); setSheetOpen(true) }}
+            aria-label={chips.length > 0 ? `필터 ${chips.length}개 적용됨` : '필터'}
+            className="relative grid w-12 shrink-0 place-items-center rounded-md border border-line bg-surface text-ink transition-colors duration-200 ease-out hover:bg-soft">
+            <SlidersIcon />
+            {chips.length > 0 && (
+              <span aria-hidden="true" className="absolute -right-1.5 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-brand-green px-1 text-[11px] font-bold tabular-nums text-surface">
+                {chips.length}
+              </span>
+            )}
+          </button>
+        )}
+      </div>
 
       {/* 챗봇 진입점. 검색은 조건을 직접 고르는 화면이고 챗봇은 문장으로 묻는 화면이라
           별개다. 적어 둔 검색어가 있으면 들고 넘어간다.
@@ -157,12 +178,7 @@ export default function ApiSearchPage() {
         />
       )}
 
-      {searched && <div className="flex flex-wrap items-center gap-2">
-        <button type="button" onClick={() => { setSheetKey((n) => n + 1); setSheetOpen(true) }}
-          className="flex min-h-11 items-center gap-1.5 rounded-pill border border-ink bg-surface px-4 text-sm font-bold text-ink transition-colors duration-200 ease-out hover:bg-soft">
-          필터
-          {chips.length > 0 && <span className="tabular-nums text-brand-green">{chips.length}</span>}
-        </button>
+      {searched && chips.length > 0 && <div className="flex flex-wrap items-center gap-2">
         {chips.map((chip, index) => (
           <button key={`${chip.filter}-${index}`} type="button" onClick={() => drop(chip)}
             aria-label={`${chip.label} 조건 빼기`}
