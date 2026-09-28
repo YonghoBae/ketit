@@ -26,7 +26,7 @@ export default function DesktopHeader() {
   const location = useLocation()
   const { pathname } = location
   const navigate = useNavigate()
-  const { token, logout } = useAuth()
+  const { token, role, logout } = useAuth()
   const { unreadCount } = useUnreadNotifications()
   const [query, setQuery] = useState('')
   const composing = useRef(false)
@@ -73,6 +73,11 @@ export default function DesktopHeader() {
             <NotificationBell />
           </Link>
           {token ? <>
+            {/* 관리자만 본다. 관리자 헤더의 `사용자 서비스 보기`와 같은 자리라 두 화면을 한 곳에서 오간다.
+                숨기는 것은 편의일 뿐이고 권한은 서버와 `AdminGate`가 따로 본다. */}
+            {role === 'ADMIN' && (
+              <Link to="/admin/disputes" className="flex min-h-11 items-center px-3 py-2 text-xs font-semibold text-ink-secondary hover:text-ink">운영 관리</Link>
+            )}
             <Link
               to="/my"
               aria-current={isNavActive('/my', pathname) ? 'page' : undefined}

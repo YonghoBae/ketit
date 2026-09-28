@@ -5,9 +5,10 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import DesktopHeader from './DesktopHeader'
 
 const logout = vi.fn(() => new Promise<void>(() => undefined))
+const auth: { role: 'USER' | 'ADMIN' | null } = { role: 'USER' }
 
 vi.mock('../auth/AuthProvider', () => ({
-  useAuth: () => ({ token: 'access-token', logout }),
+  useAuth: () => ({ token: 'access-token', role: auth.role, logout }),
 }))
 
 function CurrentPath() {
@@ -23,7 +24,7 @@ function renderAt(path: string) {
   )
 }
 
-beforeEach(() => { logout.mockClear() })
+beforeEach(() => { logout.mockClear(); auth.role = 'USER' })
 
 it('leaves a protected screen for home immediately once logout is confirmed', async () => {
   const user = userEvent.setup()
@@ -49,4 +50,15 @@ it('asks once more before logging out, and cancelling does nothing', async () =>
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   expect(logout).not.toHaveBeenCalled()
   expect(screen.getByRole('status', { name: '현재 경로' })).toHaveTextContent('/my')
+})
+
+it('shows the admin entry only to ADMIN accounts', () => {
+  renderAt('/')
+  expect(screen.queryByRole('link', { name: '운영 관리' })).not.toBeInTheDocument()
+})
+
+it('links ADMIN accounts to the dispute queue from the header', () => {
+  auth.role = 'ADMIN'
+  renderAt('/')
+  expect(screen.getByRole('link', { name: '운영 관리' })).toHaveAttribute('href', '/admin/disputes')
 })
