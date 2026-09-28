@@ -73,7 +73,7 @@ function MyProfileOverview({ nickname, pointBalance, profileImageUrl }: { nickna
 
 export default function MyHomePage() {
   const { data: profile, loading, error, reload } = useMyProfile()
-  const { logout } = useAuth()
+  const { role, logout } = useAuth()
   const navigate = useNavigate()
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
@@ -105,6 +105,13 @@ export default function MyHomePage() {
         </section>
       )}
     </>}
+    {/* 모바일에서 관리자 화면으로 가는 유일한 길이다. 헤더는 좁고 하단 탭 다섯은 모든 사용자의
+        것이라, 마이 탭을 누르면 바로 보이는 프로필 카드 밑에 둔다. 메뉴 목록 끝에 두면 스크롤해야 보인다. */}
+    {role === 'ADMIN' && (
+      <nav aria-label="운영 관리" className="overflow-hidden rounded-md bg-surface shadow-sm">
+        <MenuItem icon={null} label="운영 관리" value="분쟁 심사 · 공연 관리" to="/admin/disputes" />
+      </nav>
+    )}
     <section aria-labelledby="my-quick-links-title">
       <h2 id="my-quick-links-title" className="mb-2 px-1 text-base font-extrabold">거래 현황</h2>
       <div className="grid grid-cols-3 divide-x divide-line overflow-hidden rounded-md bg-surface shadow-sm">
