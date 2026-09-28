@@ -25,8 +25,8 @@ export function createAdminPreview() {
       const rows: QueueItem[] = matching.slice(start, start + 2).map(d => ({
         disputeId: d.id, orderId: d.orderId, reason: d.reason, status: d.status, resolution: d.resolution,
         version: d.version, orderStatus: d.order.status, orderVersion: d.orderVersion,
-        buyerId: 4021, sellerId: 3110, totalAmount: 203000, deliveryMethod: 'SHIPPING',
-        sessionStartsAt: d.order.sessionStartsAt!, evidenceCount: { image: 1, video: 0 }, settlementState: null, refundState: null, createdAt: d.createdAt,
+        buyerId: 4021, buyerNickname: '콘서트가자', sellerId: 3110, sellerNickname: '티켓정리', totalAmount: 203000, deliveryMethod: 'SHIPPING',
+        performanceTitle: `예시 공연 ${d.id}`, sessionStartsAt: d.order.sessionStartsAt!, evidenceCount: { image: 1, video: 0 }, settlementState: null, refundState: null, createdAt: d.createdAt,
       }))
       const hasNext = matching.length > start + 2
       return { items: rows, nextCursor: hasNext ? 'preview-page-2' : null, hasNext }

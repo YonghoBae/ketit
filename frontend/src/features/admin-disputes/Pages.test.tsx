@@ -33,13 +33,15 @@ async function confirm(label = '전액 환불 승인') {
 describe('admin dispute review', () => {
   it('loads queue with actual identifiers, changes status and cursor then back', async () => {
     const list = vi.spyOn(preview.api, 'list'); open()
-    await screen.findByRole('link', { name: '분쟁 88 · 주문 9088' })
-    expect(screen.getAllByText('구매자 4021 · 판매자 3110')).toHaveLength(2)
+    await screen.findByRole('link', { name: '예시 공연 88' })
+    expect(screen.getAllByText('구매자 콘서트가자 · 판매자 티켓정리')).toHaveLength(2)
+    expect(screen.getByText('분쟁 번호 88 · 주문 번호 9088 · 회원 번호 4021(구매자) · 3110(판매자)')).toBeInTheDocument()
+    expect(screen.getAllByText(/결제 203,000원/)).toHaveLength(2)
     fireEvent.click(screen.getByRole('button', { name: '다음 페이지' }))
-    await screen.findByRole('link', { name: '분쟁 90 · 주문 9090' })
+    await screen.findByRole('link', { name: '예시 공연 90' })
     expect(list).toHaveBeenLastCalledWith('admin-token', 'OPEN', 'preview-page-2')
     fireEvent.click(screen.getByRole('button', { name: '뒤로' }))
-    await screen.findByRole('link', { name: '분쟁 88 · 주문 9088' })
+    await screen.findByRole('link', { name: '예시 공연 88' })
     fireEvent.change(screen.getByLabelText('분쟁 상태'), { target: { value: 'RESOLVED' } })
     await screen.findByText('해당 상태의 분쟁이 없습니다.')
   })
@@ -51,7 +53,7 @@ describe('admin dispute review', () => {
   it.each(['401', '403', '404', '목록'])('handles queue %s and retries reads', async fault => {
     preview.setFault(fault); open(); await screen.findByRole('alert')
     if (fault === '401') expect(screen.getByRole('link', { name: '다시 로그인' })).toHaveAttribute('href', '/login')
-    else { preview.setFault(''); fireEvent.click(screen.getByRole('button', { name: '다시 조회' })); await screen.findByRole('link', { name: '분쟁 88 · 주문 9088' }) }
+    else { preview.setFault(''); fireEvent.click(screen.getByRole('button', { name: '다시 조회' })); await screen.findByRole('link', { name: '예시 공연 88' }) }
   })
   it('renders detail, related members and no unnecessary personal fields', async () => {
     open('/admin/disputes/88'); await screen.findByText('구매자 예시'); await screen.findByText('판매자 예시')
@@ -101,8 +103,8 @@ describe('admin dispute review', () => {
     expect(resolve).toHaveBeenCalledWith('admin-token', 88, { version: 0, orderVersion: 2, resolution: result, note: '' }, expect.any(String))
     expect(detail).toHaveBeenCalledTimes(2)
     fireEvent.click(screen.getByRole('link', { name: '분쟁 목록으로' }))
-    await screen.findByRole('link', { name: '분쟁 89 · 주문 9089' })
-    expect(screen.queryByRole('link', { name: '분쟁 88 · 주문 9088' })).not.toBeInTheDocument()
+    await screen.findByRole('link', { name: '예시 공연 89' })
+    expect(screen.queryByRole('link', { name: '예시 공연 88' })).not.toBeInTheDocument()
   })
   it('blocks pending duplicates and keeps success unconfirmed', async () => {
     let finish!: (r: DecisionResult) => void
