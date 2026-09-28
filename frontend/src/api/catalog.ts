@@ -151,6 +151,8 @@ export type PerformanceSyncRun = {
   attemptedCount: number; createdCount: number; updatedCount: number; skippedCount: number
   budgetExhausted: boolean
   failures: { kopisId: string; reason: PerformanceSyncFailureReason }[]
+  /** 실행 자체가 끊긴 사유. 정상 종료면 `null`이다(`PERF-BATCH-006`). */
+  abortedReason: string | null
 }
 
 export const catalogApi = {
