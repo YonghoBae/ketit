@@ -14,7 +14,9 @@ import Modal from '../common/Modal'
  * 정렬 컨트롤은 없다 — 낮은가격순 하나뿐이다(`SRCH-FLT-002`).
  *
  * 초기화·적용은 시트 바닥에 고정한다(`Modal`의 `footer`). 적용 버튼은 **지금 초안으로 몇 건이
- * 나오는지**를 `N건 보기`로 말한다 — 모르는 동안(조회 중·실패)은 숫자 없이 `적용`이다.
+ * 나오는지**를 `N건 보기`로 말한다. 새 초안을 세는 동안에는 직전 건수를 그대로 둔다 —
+ * 값을 누를 때마다 `적용`으로 바뀌었다 돌아와 버튼 글자가 계속 흔들렸다(2026-09-28).
+ * 세지 못했으면(실패) 틀린 숫자를 두지 않고 숫자 없이 `적용`이다.
  */
 export default function FilterSheet({ open, onClose, options, value, keyword, onApply }: {
   open: boolean
@@ -35,8 +37,13 @@ export default function FilterSheet({ open, onClose, options, value, keyword, on
   // 초안이 열 때의 조건 그대로면 화면이 이미 받은 건수를 쓴다 — 같은 질의를 두 번 보내지 않는다.
   // 바뀐 뒤에는 초안으로 따로 센다. 응답 전에는 `null`이라 버튼에서 숫자가 빠진다.
   const changed = JSON.stringify(draft) !== JSON.stringify(value)
-  const { options: draftOptions } = useFilterOptions({ ...draft, keyword }, open && changed)
+  const { options: draftOptions, pending } = useFilterOptions({ ...draft, keyword }, open && changed)
   const total = changed ? draftOptions.totalCount : options.totalCount
+  // 마지막으로 안 건수. 렌더 중에 맞추는 파생 상태라 effect가 한 박자 늦게 그리지 않는다.
+  const [lastTotal, setLastTotal] = useState(total)
+  if (total !== null && total !== lastTotal) setLastTotal(total)
+  const counting = changed && pending
+  const shown = total ?? (counting ? lastTotal : null)
 
   const toggle = <T extends string | number>(list: T[] | undefined, item: T) => {
     const current = list ?? []
@@ -48,8 +55,8 @@ export default function FilterSheet({ open, onClose, options, value, keyword, on
     <Modal open={open} onClose={onClose} title="필터" placement="bottom" footer={
       <div className="flex gap-2">
         <Button variant="secondary" onClick={() => setDraft({})}>초기화</Button>
-        <Button className="flex-1" onClick={() => { onApply(draft); onClose() }}>
-          {total === null ? '적용' : `${total.toLocaleString('ko-KR')}건 보기`}
+        <Button className="flex-1 tabular-nums" onClick={() => { onApply(draft); onClose() }}>
+          {shown === null ? '적용' : `${shown.toLocaleString('ko-KR')}건 보기`}
         </Button>
       </div>
     }>

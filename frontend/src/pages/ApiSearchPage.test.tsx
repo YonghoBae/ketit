@@ -136,6 +136,23 @@ describe('ApiSearchPage', () => {
     expect(await screen.findByRole('button', { name: /필터/ })).toBeInTheDocument()
   })
 
+  it('필터는 검색창 옆 버튼이고, 고른 조건이 없으면 칩 줄을 그리지 않는다', async () => {
+    stubApi()
+    render(<MemoryRouter initialEntries={['/search?q=아이유']}><ApiSearchPage /></MemoryRouter>)
+
+    const filter = await screen.findByRole('button', { name: '필터' })
+    expect(filter.parentElement).toContainElement(screen.getByRole('search').parentElement)
+    expect(screen.queryByRole('button', { name: /조건 빼기/ })).not.toBeInTheDocument()
+  })
+
+  it('고른 조건 수를 필터 버튼이 말하고 칩 줄에 조건을 늘어놓는다', async () => {
+    stubApi()
+    render(<MemoryRouter initialEntries={['/search?q=아이유&quantity=2']}><ApiSearchPage /></MemoryRouter>)
+
+    expect(await screen.findByRole('button', { name: '필터 1개 적용됨' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '2매 조건 빼기' })).toBeInTheDocument()
+  })
+
   it('문장 해석을 요청하지 않는다 — 그 일은 챗봇 화면이 한다', async () => {
     const urls = stubApi()
     render(<MemoryRouter initialEntries={['/search?q=이번 주말 볼만한 뮤지컬']}><ApiSearchPage /></MemoryRouter>)
@@ -185,7 +202,7 @@ describe('ApiSearchPage', () => {
       const url = String(input)
       urls.push(url)
       if (url.includes('/api/search/filter-options')) {
-        // 초안(2매)으로 센 건수는 붙잡아 두었다가 푼다 — 그 사이 버튼에서 숫자가 빠져야 한다.
+        // 초안(2매)으로 센 건수는 붙잡아 두었다가 푼다 — 그 사이 버튼은 직전 건수를 그대로 둔다.
         if (url.includes('quantity=2')) {
           await gate
           return new Response(JSON.stringify({ ...filterOptions, totalCount: 1210 }), { status: 200 })
@@ -215,7 +232,9 @@ describe('ApiSearchPage', () => {
     expect(apply.parentElement?.parentElement?.className).toContain('safe-area-inset-bottom')
 
     await user.click(within(sheet).getByRole('button', { name: /^2매/ }))
-    expect(within(sheet).getByRole('button', { name: '적용' })).toBeInTheDocument()
+    // 세는 동안 `적용`으로 바뀌었다 돌아오면 버튼 글자가 흔들린다.
+    expect(within(sheet).queryByRole('button', { name: '적용' })).not.toBeInTheDocument()
+    expect(within(sheet).getByRole('button', { name: '312건 보기' })).toBeInTheDocument()
     expect(urls.some((url) => url.includes('/api/search/filter-options') && url.includes('quantity=2')
       && url.includes(`keyword=${encodeURIComponent('아이유')}`))).toBe(true)
 
