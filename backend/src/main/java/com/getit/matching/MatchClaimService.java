@@ -113,7 +113,7 @@ public class MatchClaimService {
             return Optional.empty();
         }
         List<Agent> candidates = agentRepository.findCandidates(
-                performanceId, listing.sessionId(), listing.quantity(), unitPrice, CANDIDATE_LIMIT);
+                performanceId, listing.sessionId(), listing.quantity(), unitPrice, now, CANDIDATE_LIMIT);
 
         for (Agent agent : candidates) {
             if (!MatchRules.matches(agent, listing, now)) {
